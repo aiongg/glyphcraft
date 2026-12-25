@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, LazyLock};
 
 use craft::ui::runtime::env::Env;
-use egui::{Id, Rect, Ui, pos2, vec2};
+use egui::{Align, Id, Layout, Rect, Ui, pos2, vec2};
 use glyphcraft_engine::changes::{self, Changes};
 use glyphcraft_engine::{DocState, HistoryEntry};
 use glyphcraft_model::{Font, KernFirst, Kerning, Shape, side_group};
@@ -16,8 +16,8 @@ use super::super::Edit;
 use super::super::frame::panels::{Body, PanelDef, Stands};
 use crate::app::names;
 use crate::places::PlaceCx;
-use crate::places::kit::Icon;
 use crate::places::kit::panel::{Button, DialogPress, HeadIcon, Row, RowTurn, Section, body_and_foot, dialog, dialog_foot, foot, list};
+use crate::places::kit::{Icon, way};
 use crate::places::shared::cell::{self, Cell};
 use crate::places::tokens::{Look, part};
 
@@ -121,9 +121,11 @@ fn ask(state: &mut State, ui: &Ui, cx: &mut PlaceCx<'_>, words: &HistoryWords, c
     let shown = egui::Modal::new(Id::unique("places.history.clear")).show(ui.ctx(), |ui| {
         ui.set_width(part::LEAST);
         dialog(ui, "history.clear", |ui| {
-            ui.label(egui::RichText::new(words.clear.as_str()).strong());
-            let said = if count == 1 { words.step.as_str().to_string() } else { words.steps.as_str().replace("{count}", &count.to_string()) };
-            ui.label(said);
+            ui.with_layout(way::layout(Layout::top_down(Align::Min)), |ui| {
+                ui.label(egui::RichText::new(words.clear.as_str()).strong());
+                let said = if count == 1 { words.step.as_str().to_string() } else { words.steps.as_str().replace("{count}", &count.to_string()) };
+                ui.label(said);
+            });
         });
         pressed = dialog_foot(ui, None, Button::new(words.cancel.as_str()), Button::new(words.confirm.as_str()));
     });

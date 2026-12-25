@@ -14,10 +14,10 @@ use super::super::Edit;
 use super::super::frame::own_tabs;
 use super::super::frame::panels::{Body, PanelDef, Stands};
 use crate::places::PlaceCx;
-use crate::places::kit::Icon;
 use crate::places::kit::panel::{
     Button, IconButton, MenuRow, Number, Reach, Section, Segment, Turn, body, buttons, one, pair, row, segments, tabs_over,
 };
+use crate::places::kit::{Icon, Way};
 use crate::places::properties::arrange::{self, ArrangeWords, To, reach, with};
 use crate::places::properties::hand::{Hand, batch, step};
 use crate::places::tokens::part;
@@ -193,12 +193,14 @@ fn show_tab(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
 }
 
 /// A row with words, a field, and two icons at the end. Gives the turn of the field and the place of the icon that was
-/// pressed, with the masters it was pressed for (`only` as in [`IconButton::reach`]).
+/// pressed, with the masters it was pressed for (`only` as in [`IconButton::reach`]). Icons that name `sides` of the drawing
+/// stand in the same order in every language: the left one at the left.
 fn turn_row(
     ui: &mut Ui,
     words: &str,
     field: Option<Number<'_>>,
     icons: [(Icon, &str); 2],
+    sides: bool,
     off: bool,
     only: Option<&str>,
 ) -> (Option<Turn<f64>>, Option<(usize, Reach)>) {
@@ -208,7 +210,10 @@ fn turn_row(
     let second = Rect::from_center_size(pos2(rect.right() + part::OUT - side / 2.0, rect.center().y), high);
     let first = second.translate(vec2(-side - part::XS, 0.0));
     let room = Rect::from_min_max(rect.min, pos2((first.left() - part::M).max(rect.left()), rect.bottom()));
-    let turn = field.and_then(|field| field.show(ui, room));
+    let way = Way::of(rect);
+    let turn = field.and_then(|field| field.show(ui, way.rect(room)));
+    let ends = [first, second].map(|at| way.rect(at));
+    let [first, second] = if sides && way.turns() { [way.rect(second), way.rect(first)] } else { ends };
     let mut pressed = None;
     for (nth, (at, (icon, name))) in [first, second].into_iter().zip(icons).enumerate() {
         if let Some(reach) = IconButton::new(icon, name).off(off).reach(ui, at, only) {
@@ -266,14 +271,14 @@ impl State {
             ui.push_id("rotate", |ui| {
                 let field = Number::new(words.angle.as_str(), Some(rotate)).icon(Icon::Angle).unit("°").common(&ANGLES).range(0.0..=360.0);
                 let icons = [(Icon::RotateCcw, words.rotate_left.as_str()), (Icon::RotateCw, words.rotate_right.as_str())];
-                let (turn, pressed) = turn_row(ui, words.rotate.as_str(), Some(field), icons, off, turns);
+                let (turn, pressed) = turn_row(ui, words.rotate.as_str(), Some(field), icons, true, off, turns);
                 set = settled(turn).map(|to| json!({ "rotate": to })).or(set.take());
                 let ids = ["transform.rotateCounterclockwise", "transform.rotateClockwise"];
                 act = pressed.and_then(|(nth, reach)| Some((*ids.get(nth)?, json!({ "angle": rotate }), reach))).or(act.take());
             });
             let field = Number::new(words.scale.as_str(), Some(scale)).icon(Icon::Scale).unit("%").common(&SCALES).range(0.1..=1_000.0);
             let icons = [(Icon::ScaleDown, words.scale_down.as_str()), (Icon::ScaleUp, words.scale_up.as_str())];
-            let (turn, pressed) = turn_row(ui, words.scale.as_str(), Some(field), icons, off, None);
+            let (turn, pressed) = turn_row(ui, words.scale.as_str(), Some(field), icons, false, off, None);
             set = settled(turn).map(|to| json!({ "scaleX": 100.0 + to, "scaleY": 100.0 + to })).or(set.take());
             // Down takes back what up did.
             let ids = ["transform.reverseScale", "transform.scale"];
@@ -281,13 +286,13 @@ impl State {
             ui.push_id("slant", |ui| {
                 let field = Number::new(words.angle.as_str(), Some(slant)).icon(Icon::Slant).unit("°").common(&SLANTS).range(0.0..=89.0);
                 let icons = [(Icon::SlantLeft, words.slant_left.as_str()), (Icon::SlantRight, words.slant_right.as_str())];
-                let (turn, pressed) = turn_row(ui, words.slant.as_str(), Some(field), icons, off, None);
+                let (turn, pressed) = turn_row(ui, words.slant.as_str(), Some(field), icons, true, off, None);
                 set = settled(turn).map(|to| json!({ "slant": to })).or(set.take());
                 let ids = ["transform.slantLeft", "transform.slantRight"];
                 act = pressed.and_then(|(nth, reach)| Some((*ids.get(nth)?, json!({ "angle": slant }), reach))).or(act.take());
             });
             let icons = [(Icon::MirrorAcross, words.flip_across.as_str()), (Icon::MirrorDown, words.flip_down.as_str())];
-            let (_, pressed) = turn_row(ui, words.reflect.as_str(), None, icons, off, only.as_deref());
+            let (_, pressed) = turn_row(ui, words.reflect.as_str(), None, icons, true, off, only.as_deref());
             let ids = ["transform.mirrorHorizontal", "transform.mirrorVertical"];
             act = pressed.and_then(|(nth, reach)| Some((*ids.get(nth)?, json!({}), reach))).or(act.take());
         });
@@ -413,7 +418,8 @@ fn beside(ui: &mut Ui, first: Button<'_>, second: Button<'_>) -> (Response, Resp
     let split = rect.left() + wide + more / 2.0;
     let left = Rect::from_min_max(rect.min, pos2(split, rect.bottom()));
     let right = Rect::from_min_max(pos2(split + part::S, rect.top()), rect.max);
-    (first.show(ui, left), second.show(ui, right))
+    let way = Way::of(rect);
+    (first.show(ui, way.rect(left)), second.show(ui, way.rect(right)))
 }
 
 fn rows(edit: &Edit, ui: &Ui) -> Vec<MenuRow> {

@@ -15,7 +15,7 @@ use super::super::frame::panels::{Body, PanelDef, Stands};
 use crate::canvas::color::swatch;
 use crate::places::PlaceCx;
 use crate::places::kit::panel::{self, Button, Choice, HeadIcon, List, MenuRow, Row, RowTurn, Section, Segment, Turn, follow};
-use crate::places::kit::{self, Icon};
+use crate::places::kit::{self, Icon, Way};
 use crate::places::tokens::{Look, font, part};
 use crate::places::used::{self, Thing};
 
@@ -271,7 +271,8 @@ fn color_row(
     let place = Cell::new(Rect::NOTHING);
     let paint = |ui: &Ui, rect: Rect| {
         place.set(rect);
-        kit::say(ui, rect.left_center(), Align2::LEFT_CENTER, &nth.to_string(), font(part::TEXT), look.quiet);
+        let way = Way::of(rect);
+        kit::say(ui, way.pos(rect.left_center()), way.anchor(Align2::LEFT_CENTER), &nth.to_string(), font(part::TEXT), look.quiet);
     };
     let row = Row::new(("palettes.color", nth), &name).quiet(&code).on(on == Some(nth)).paint(number + part::S + part::SWATCH, &paint);
     let turn = row.show(ui).1;
@@ -285,7 +286,7 @@ fn color_row(
         *open = Some(nth);
     }
     let at = place.get();
-    let at = Rect::from_min_max(pos2(at.right() - part::SWATCH, at.top()), at.max);
+    let at = Way::of(at).rect(Rect::from_min_max(pos2(at.right() - part::SWATCH, at.top()), at.max));
     let shade = swatch::shade(color);
     let button = panel::salted(ui, ("palettes.swatch", nth), |ui| panel::swatch(ui, at, words.edit_color.as_str(), shade, false));
     if button.clicked() {

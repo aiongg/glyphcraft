@@ -122,8 +122,17 @@ impl Draw {
                 .show(ui, |ui| {
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing = vec2(gap::S, 0.0);
-                        ui.label(egui::RichText::new(&why).font(font(size::TEXT)).color(look.text));
-                        kit::button(ui, words.move_freely.as_str(), false, true).clicked()
+                        // The box is as wide as this row, which goes from the left in every language; from the right its words come last.
+                        let say = |ui: &mut Ui| _ = ui.label(egui::RichText::new(&why).font(font(size::TEXT)).color(look.text));
+                        let turns = kit::way::from_right();
+                        if !turns {
+                            say(ui);
+                        }
+                        let pressed = kit::button(ui, words.move_freely.as_str(), false, true).clicked();
+                        if turns {
+                            say(ui);
+                        }
+                        pressed
                     })
                     .inner
                 })

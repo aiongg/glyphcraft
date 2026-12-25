@@ -17,6 +17,7 @@ use serde_json::json;
 use super::Edit;
 use crate::places::kit::panel::{Button, IconButton, popover};
 use crate::places::kit::text::lay_in;
+use crate::places::kit::way::{self, Way};
 use crate::places::kit::{self, Icon, icon};
 use crate::places::shared::cell;
 use crate::places::shared::doc::Doc;
@@ -302,6 +303,7 @@ impl Edit {
         ui.painter().rect_filled(row, 0.0, look.soft);
 
         let mut pressed = None;
+        let way = Way::of(row);
         let left = row.left() + part::SIDE + size::icon() + part::M;
         let right = kit::part(ui, row, (cx.slot, "missing row"), Layout::left_to_right(Align::Center), |ui| {
             let mut right = row.right() - part::M;
@@ -310,7 +312,7 @@ impl Edit {
                 let rect =
                     Rect::from_min_max(pos2(right - wide, row.center().y - part::slot() / 2.0), pos2(right, row.center().y + part::slot() / 2.0));
                 right = rect.left() - part::M;
-                rect
+                way.rect(rect)
             };
             let info = IconButton::new(Icon::Info, words.why.as_str()).show(ui, room(part::slot()));
             popover(ui, &info, words.why.as_str(), WIDE, |ui| pictures(ui, &words, cx));
@@ -330,14 +332,15 @@ impl Edit {
         });
 
         let sign = Rect::from_center_size(pos2(row.left() + part::SIDE + size::icon() / 2.0, row.center().y), vec2(size::icon(), size::icon()));
-        icon::paint(ui.painter(), sign, Icon::Warning, size::icon(), look.warn);
+        icon::paint(ui.painter(), way.rect(sign), Icon::Warning, size::icon(), look.warn);
         // What can't be used is never cut for the cause.
         let first = lay_in(ui.painter(), &missing, bold(part::TEXT), look.text, (right - left).max(0.0));
         let mut cut = first.elided;
         let x = if missing.is_empty() { left } else { left + first.size().x + part::L };
-        ui.painter().galley(Align2::LEFT_CENTER.anchor_size(pos2(left, row.center().y), first.size()).min, first, look.text);
+        let at = way.rect(Align2::LEFT_CENTER.anchor_size(pos2(left, row.center().y), first.size())).min;
+        ui.painter().galley(at, first, look.text);
         if !cause.is_empty() {
-            let room = Rect::from_min_max(pos2(x, row.top()), pos2(right.max(x), row.bottom()));
+            let room = way.rect(Rect::from_min_max(pos2(x, row.top()), pos2(right.max(x), row.bottom())));
             let marked = words.reason(&names, &told, &cx.view.doc, Signs::Marked);
             cut |= room.width() < LEAST || write_cause(ui, room, &marked, &told, cx);
         }
@@ -357,8 +360,8 @@ impl Edit {
     }
 }
 
-/// Writes the cause `text` from the left end of `room`, with the glyphs of its parts, twice as large, where it has a marker
-/// ([`Part::marked`]). Gives whether it was cut.
+/// Writes the cause `text` into `room` from where one begins to read, with the glyphs of its parts, twice as large, where it has
+/// a marker ([`Part::marked`]). Gives whether it was cut.
 fn write_cause(ui: &Ui, room: Rect, text: &str, told: &Told, cx: &PlaceCx<'_>) -> bool {
     let look = Look::of(ui);
     let face = || font(part::TEXT);
@@ -370,10 +373,12 @@ fn write_cause(ui: &Ui, room: Rect, text: &str, told: &Told, cx: &PlaceCx<'_>) -
     let of_marker = |c: char| u32::from(c).checked_sub(MARKER).and_then(|at| usize::try_from(at).ok()).and_then(|at| parts.get(at)).copied();
     let scale = 2.0 * part::TEXT / cx.view.em() as f32;
     let middle = room.center().y;
+    // The pieces follow each other as the sentence is written, which without a translation is from the left.
+    let way = if way::line_from_right(text) { Way::of(room) } else { Way::STILL };
     let mut x = room.left();
     let write = |x: &mut f32, text: &str| {
         let laid = lay_in(ui.painter(), text, face(), look.text, room.right() - *x);
-        let at = Align2::LEFT_CENTER.anchor_size(pos2(*x, middle), laid.size()).min;
+        let at = way.rect(Align2::LEFT_CENTER.anchor_size(pos2(*x, middle), laid.size())).min;
         *x += laid.size().x;
         let cut = laid.elided;
         ui.painter().galley(at, laid, look.text);
@@ -394,7 +399,7 @@ fn write_cause(ui: &Ui, room: Rect, text: &str, told: &Told, cx: &PlaceCx<'_>) -
                     write(&mut x, "\u{2026}");
                     return true;
                 }
-                let place = Rect::from_min_max(pos2(x, room.top()), pos2(x + wide, room.bottom()));
+                let place = way.rect(Rect::from_min_max(pos2(x, room.top()), pos2(x + wide, room.bottom())));
                 cell::fitted(ui.painter(), look, &cx.view, cx.ink, &part.name, (place, scale), look.text);
                 x += wide;
             }
@@ -442,6 +447,7 @@ fn pictures(ui: &mut Ui, words: &MissingWords, cx: &mut PlaceCx<'_>) {
     let letter = SHOWN.into_iter().find(|name| matches(cx, name));
 
     let room = ui.allocate_space(vec2(ui.available_width(), HIGH)).1;
+    // Light stands at the left in every language, as on the axis.
     let column = room.width() / 3.0;
     let base = room.top() + LETTER;
     for (i, weight) in [first, &middle, last].into_iter().enumerate() {

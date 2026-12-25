@@ -18,7 +18,7 @@ use super::{ColorWords, Colors, Here};
 use crate::app::Msg;
 use crate::app::files::BITMAP_EXTENSIONS;
 use crate::places::edit::layers::{batch, joined, step};
-use crate::places::kit::{self, Icon};
+use crate::places::kit::{self, Icon, Way};
 use crate::places::tokens::{Look, font, gap, size};
 use crate::places::{PlaceCx, put};
 
@@ -82,7 +82,8 @@ impl Colors {
             let room = ui.allocate_space(vec2(FIELD, size::control())).1;
             let typed = kit::typed_number(ui, room, cx.slot.with("pictureSize"), words.picture_size.as_str(), &pixels.to_string(), "", false);
             let unit = ui.allocate_space(vec2(FIELD, size::control())).1;
-            kit::say(ui, unit.left_center(), Align2::LEFT_CENTER, words.pixels.as_str(), font(size::SMALL), Look::of(ui).quiet);
+            let (at, anchor) = (Way::of(unit).pos(unit.left_center()), Way::of(unit).anchor(Align2::LEFT_CENTER));
+            kit::say(ui, at, anchor, words.pixels.as_str(), font(size::SMALL), Look::of(ui).quiet);
             let Some(entered) = typed.entered else { return };
             let Some(to) = entered.trim().parse::<f64>().ok().filter(|v| v.is_finite()) else {
                 cx.say(words.no_number.as_str());

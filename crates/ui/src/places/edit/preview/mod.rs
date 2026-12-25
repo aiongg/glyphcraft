@@ -31,7 +31,7 @@ use super::texts::{At, MAX_LETTERS, Own, Spot, Text};
 use super::{Canvas, Edit};
 use crate::places::PlaceCx;
 use crate::places::kit::panel::{Choice, IconButton, List, MenuRow, Number};
-use crate::places::kit::{self, Icon};
+use crate::places::kit::{self, Icon, Way};
 use crate::places::shared::doc::MAX_TEXT;
 use crate::places::shared::turned;
 use crate::places::tokens::{AS_IT_IS, Look, gap, part, size};
@@ -226,7 +226,7 @@ impl Preview {
         }
     }
 
-    /// The bar over the text: what shows, its styles and size, and at the right end how it looks. A narrow panel has two rows.
+    /// The bar over the text: what shows, its styles and size, and at the end how it looks. A narrow panel has two rows.
     fn controls(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
         let words = Env::of(ui).words::<PreviewWords>();
         let wide = ui.available_width();
@@ -235,7 +235,8 @@ impl Preview {
         ui.painter().hline(bar.x_range(), bar.bottom() - 0.5, Look::of(ui).rule());
         let line = |nth: f32| bar.top() + BAR / 2.0 + nth * (part::field() + part::S);
         let (left, right) = (bar.left() + part::SIDE, bar.right() - part::M);
-        let field = |x: f32, y: f32, wide: f32| Rect::from_min_size(pos2(x, y - part::field() / 2.0), vec2(wide, part::field()));
+        let way = Way::of(bar);
+        let field = |x: f32, y: f32, wide: f32| way.rect(Rect::from_min_size(pos2(x, y - part::field() / 2.0), vec2(wide, part::field())));
         let half = ((right - left - part::S) / 2.0).max(1.0);
         let (source, style) = if narrow { (half, half) } else { (SOURCE, STYLE) };
         let second = left + source + part::S;
@@ -266,7 +267,7 @@ impl Preview {
         let side = size::icon_button();
         let mut x = right - side * switches.len() as f32;
         for (icon, name, on) in switches {
-            let rect = Rect::from_min_size(pos2(x, low - side / 2.0), vec2(side, side));
+            let rect = way.rect(Rect::from_min_size(pos2(x, low - side / 2.0), vec2(side, side)));
             if IconButton::new(icon, name).on(*on).show(ui, rect).clicked() {
                 *on = !*on;
             }

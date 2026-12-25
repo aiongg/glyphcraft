@@ -821,7 +821,7 @@ pub(crate) fn put(object: &mut Value, key: &str, value: impl Into<Value>) {
 pub fn inset<R>(ui: &mut Ui, side: f32, add: impl FnOnce(&mut Ui) -> R) -> R {
     let room = ui.available_rect_before_wrap();
     let rect = Rect::from_min_max(egui::pos2(room.left() + side, room.top()), egui::pos2(room.right() - side, room.bottom()));
-    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect).layout(egui::Layout::top_down(egui::Align::Min)));
+    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect).layout(kit::way::layout(egui::Layout::top_down(egui::Align::Min))));
     child.spacing_mut().item_spacing = egui::Vec2::ZERO;
     let out = add(&mut child);
     let used = child.min_rect().height();

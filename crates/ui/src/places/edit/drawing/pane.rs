@@ -7,7 +7,7 @@ use std::sync::Arc;
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
 use craft::ui::runtime::focus::{self, FocusTarget};
-use egui::{Align, Align2, Layout, Rect, Response, Ui, pos2, vec2};
+use egui::{Align, Align2, Rect, Response, Ui, pos2, vec2};
 use glyphcraft_model::{Font, Glyph, Layer, Shape};
 use glyphcraft_tools::{Item, Selection};
 use serde_json::{Value, json};
@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 use super::{Draw, DrawWords, build};
 use crate::app::timing::time;
 use crate::places::edit::space::links::{self, Entered};
-use crate::places::kit::{self, Chip, number, press_on};
+use crate::places::kit::{self, Chip, number, press_on, way};
 use crate::places::shared::line::Side;
 use crate::places::shared::order::Order;
 use crate::places::shared::store::Drawn;
@@ -104,7 +104,7 @@ fn tile(ui: &mut Ui, cx: &PlaceCx<'_>, at: usize, drawn: &Drawn, name: &str, on:
 /// Tiles beside each other in rows.
 fn tiles(ui: &mut Ui, name: &str, add: impl FnOnce(&mut Ui)) {
     let area = Rect::from_min_max(pos2(ui.max_rect().left() - 5.0, ui.cursor().top()), pos2(ui.max_rect().right() + 5.0, f32::INFINITY));
-    let layout = Layout::left_to_right(Align::Min).with_main_wrap(true);
+    let layout = way::from_start(Align::Min).with_main_wrap(true);
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(area).layout(layout).id_salt(name));
     child.spacing_mut().item_spacing = vec2(2.0, 2.0);
     add(&mut child);

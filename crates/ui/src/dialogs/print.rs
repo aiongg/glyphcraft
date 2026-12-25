@@ -49,6 +49,7 @@ use super::late_text::LateText;
 use super::windows;
 use crate::app::{GlyphCraftApp, Msg};
 use crate::panels::widgets::{self, labelled};
+use crate::places::kit::way::{self, Way};
 use crate::shell::commands::{Module, UiCommand};
 
 craft::ui::words! {
@@ -974,7 +975,8 @@ pub fn view(ui: &mut Ui, m: &PrintModel, preview: &mut Preview, text: &mut LateT
     let mut low = room.bottom();
     let mut column = |ui: &mut Ui, left: f32, wide: f32, name: &str, add: &mut dyn FnMut(&mut Ui)| {
         let rect = Rect::from_min_size(room.min + Vec2::new(left, 0.0), Vec2::new(wide, HEIGHT));
-        let mut child = ui.new_child(UiBuilder::new().max_rect(rect).layout(Layout::top_down(Align::Min)).id_salt(name));
+        let layout = way::layout(Layout::top_down(Align::Min));
+        let mut child = ui.new_child(UiBuilder::new().max_rect(Way::of(room).rect(rect)).layout(layout).id_salt(name));
         let _ = Stack::new().show(&mut child, |ui, _| add(ui));
         low = low.max(child.min_rect().bottom());
     };
