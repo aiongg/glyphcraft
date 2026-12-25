@@ -238,11 +238,24 @@ impl Layer {
         attrs.axis_rules = PerAxis::as_read(attrs.axis_rules.in_order(axes).into_owned());
     }
 
-    /// The way back, into a font with `axes`: the first value belongs to the first of them, and so on.
+    /// The way back, onto `axes`: the first value belongs to the first of them, and so on.
     pub fn join_axes(&mut self, axes: &Axes) {
         let attrs = &mut self.info.attrs;
         attrs.coordinates = axes.at(attrs.coordinates.as_written().into_owned());
         attrs.axis_rules = axes.at(attrs.axis_rules.as_written().into_owned());
+    }
+}
+
+impl Font {
+    /// The axes a text names by their tags, for its layers to join ([`Layer::join_axes`]): an axis with the tag of one of this font is
+    /// that axis, and any other is none of its axes.
+    pub fn axes_by_tags(&self, tags: &[String]) -> Axes {
+        let mut named = Font::new("");
+        named.axes = tags.iter().map(|tag| Axis { tag: tag.clone(), ..Axis::default() }).collect();
+        let mut axes = named.with_ids_of(&[self]).axes.clone();
+        // What a layer has beyond the axes of the text must not come to belong to one here.
+        axes.count_from(self.axes.highest().max(self.highest_axis_named(None)));
+        axes
     }
 }
 
@@ -402,7 +415,7 @@ mod tests {
     #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 
     use super::*;
-    use crate::{Instance, Master};
+    use crate::{Glyph, GlyphTable, Instance, Master};
 
     fn axis(tag: &str) -> Axis {
         Axis { name: tag.into(), tag: tag.into(), ..Axis::default() }
@@ -516,6 +529,130 @@ mod tests {
             assert_eq!(json["axes"].as_array().unwrap().iter().map(|a| a["tag"].as_str().unwrap()).collect::<Vec<_>>(), tags, "{what}");
             assert_eq!((list(&json["masters"][0]["location"]), list(&json["instances"][0]["location"])), (master.to_vec(), style.to_vec()), "{what}");
         }
+    }
+
+    /// A font with the axes wght, wdth and opsz, as it is once opened, and a layer of a glyph for everything one can say per axis.
+    fn layered() -> Font {
+        let mut font = font(&["wght", "wdth", "opsz"], &[400.0, 75.0, 12.0], &[700.0, 90.0, 8.0]);
+        let up_to = |max: f64| AxisRule { min: None, max: Some(max) };
+        let between = |list: &[Option<f64>]| LayerAttrs { coordinates: PerAxis::as_read(list.to_vec()), ..LayerAttrs::default() };
+        let all = [
+            between(&[Some(500.0), None, Some(8.0)]),
+            between(&[None, None, Some(12.0)]),
+            between(&[None]),
+            between(&[Some(1.0), Some(2.0), Some(3.0), Some(9.0)]),
+            LayerAttrs { axis_rules: PerAxis::as_read(vec![AxisRule::default(), up_to(90.0)]), ..LayerAttrs::default() },
+        ];
+        let mut glyph = Glyph::new("special");
+        for (n, attrs) in all.into_iter().enumerate() {
+            let mut layer = Layer { id: format!("special-{n}"), ..Layer::new("m", 500.0) };
+            layer.info.attrs = attrs;
+            glyph.layers.push(layer);
+        }
+        font.glyphs = GlyphTable::from_glyphs(vec![Arc::new(Glyph::new("plain")), Arc::new(glyph)]);
+        let highest = font.highest_axis_named(None);
+        font.axes.count_from(highest);
+        font
+    }
+
+    /// What a file has for each layer of [`layered`]: its coordinates, or its ranges where it has none.
+    fn written(font: &Font) -> Vec<serde_json::Value> {
+        let json = serde_json::to_value(font).unwrap();
+        let glyphs = json["glyphs"].as_array().unwrap();
+        let layers = glyphs.iter().find(|glyph| glyph["name"] == "special").unwrap()["layers"].as_array().unwrap();
+        let list = |attrs: &serde_json::Value| attrs.get("coordinates").or(attrs.get("axis_rules")).cloned().unwrap_or_default();
+        layers.iter().map(|layer| list(&layer["info"]["attrs"])).collect()
+    }
+
+    /// An intermediate layer that says nothing more on any axis stays one, as does an alternate one: without an entry they would be
+    /// layers of no kind.
+    #[test]
+    fn what_a_layer_says_goes_with_its_axes_and_it_stays_a_special_layer() {
+        use serde_json::json;
+        type Change = fn(&mut Font);
+        fn remove(font: &mut Font, at: usize) {
+            let gone = font.axes.edit().remove(at).id;
+            font.forget_axis(gone);
+        }
+        let open = json!({});
+        let narrow = json!({"max": 90.0});
+        let cases: [(&str, Change, [serde_json::Value; 5]); 6] = [
+            (
+                "not changed",
+                |_| {},
+                [json!([500.0, null, 8.0]), json!([null, null, 12.0]), json!([null]), json!([1.0, 2.0, 3.0, 9.0]), json!([open, narrow])],
+            ),
+            (
+                "the last removed",
+                |font| remove(font, 2),
+                [json!([500.0]), json!([null]), json!([null]), json!([1.0, 2.0, 9.0]), json!([open, narrow])],
+            ),
+            (
+                "the first removed",
+                |font| remove(font, 0),
+                [json!([null, 8.0]), json!([null, 12.0]), json!([null]), json!([2.0, 3.0, 9.0]), json!([narrow])],
+            ),
+            ("all removed", |font| (0..3).for_each(|_| remove(font, 0)), [json!([null]), json!([null]), json!([null]), json!([9.0]), json!([open])]),
+            (
+                "reordered",
+                |font| font.axes.edit().rotate_right(1),
+                [json!([8.0, 500.0]), json!([12.0]), json!([null]), json!([3.0, 1.0, 2.0, 9.0]), json!([open, open, narrow])],
+            ),
+            (
+                "added in front",
+                |font| font.axes.edit().insert(0, axis("slnt")),
+                [
+                    json!([null, 500.0, null, 8.0]),
+                    json!([null, null, null, 12.0]),
+                    json!([null]),
+                    json!([null, 1.0, 2.0, 3.0, 9.0]),
+                    json!([open, open, narrow]),
+                ],
+            ),
+        ];
+        for (what, change, expected) in cases {
+            let mut font = layered();
+            let plain = font.glyphs.as_arcs()[0].clone();
+            change(&mut font);
+            assert_eq!(written(&font), expected, "{what}");
+            let again: Font = serde_json::from_value(serde_json::to_value(&font).unwrap()).unwrap();
+            assert_eq!(again, *font.as_file(), "{what}, read again");
+            assert_eq!(written(&again), expected, "{what}, written again");
+            assert!(Arc::ptr_eq(&plain, &font.glyphs.as_arcs()[0]), "{what}: a glyph without such a layer is not touched");
+        }
+    }
+
+    #[test]
+    fn a_layer_that_goes_as_text_says_the_same_when_it_comes_back() {
+        let mut font = layered();
+        font.axes.edit().rotate_right(1);
+        let says = |layer: &Layer, axes: &Axes| -> Vec<(Option<f64>, AxisRule)> {
+            let attrs = &layer.info.attrs;
+            (0..axes.len()).map(|place| (attrs.coordinates.at_place(axes, place), attrs.axis_rules.at_place(axes, place))).collect()
+        };
+        let swapped = ["wdth", "XHGT", "opsz"].map(str::to_string);
+        for layer in &font.glyphs.get("special").unwrap().layers {
+            let mut gone = layer.clone();
+            gone.leave_axes(&font.axes);
+            let text = serde_json::to_string(&gone).unwrap();
+            let mut back: Layer = serde_json::from_str(&text).unwrap();
+            assert_eq!(back, gone, "the numbers are those a text has");
+            back.join_axes(&font.axes);
+            assert_eq!(says(&back, &font.axes), says(layer, &font.axes), "{text}");
+        }
+        // The text names its axes, in an order of its own, one of them unknown here, and says more than it names.
+        let mut layer = Layer::new("m", 500.0);
+        layer.info.attrs.coordinates = PerAxis::as_read(vec![Some(80.0), Some(5.0), Some(9.0), Some(7.0)]);
+        let mut there = layer.clone();
+        there.join_axes(&font.axes_by_tags(&swapped));
+        let coordinates = |layer: &Layer| says(layer, &font.axes).into_iter().map(|(at, _)| at).collect::<Vec<_>>();
+        assert_eq!(coordinates(&there), [Some(9.0), None, Some(80.0)]);
+        assert_eq!(there.info.attrs.coordinates.len(), 4, "what belongs to none of our axes is kept");
+        // The same where all the axes it names have the numbers they have here.
+        let mut there = layer;
+        let read = layered();
+        there.join_axes(&read.axes_by_tags(&["wght".to_string()]));
+        assert_eq!(there.info.attrs.coordinates.in_order(&read.axes).into_owned(), [Some(80.0), None, None, Some(5.0), Some(9.0), Some(7.0)]);
     }
 
     #[test]

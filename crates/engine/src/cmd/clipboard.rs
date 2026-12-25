@@ -871,8 +871,10 @@ fn paste(s: &mut Session, p: &Value) -> Result<Value> {
         None => incoming(&p, units_per_em),
     };
     let read = match brought {
-        Ok(Incoming::Glyphs(glyphs, masters)) => {
-            let map = pasted_master_map(&masters, s.font()?);
+        Ok(Incoming::Glyphs(mut glyphs, masters)) => {
+            let font = s.font()?;
+            glyphs.iter_mut().flat_map(|glyph| &mut glyph.layers).for_each(|layer| layer.join_axes(&font.axes));
+            let map = pasted_master_map(&masters, font);
             return super::glyph_set::add_pasted_glyphs(s, glyphs, &map, "glyphsText");
         }
         Ok(Incoming::Fragment(read)) => Ok(read),

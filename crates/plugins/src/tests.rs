@@ -1,6 +1,6 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use glyphcraft_model::{Anchor, Font, Glyph, Layer, Node, NodeKind, Path, Shape};
+use glyphcraft_model::{Anchor, Axis, AxisRule, Font, Glyph, Layer, Node, NodeKind, Path, Shape};
 use serde_json::{Value, json};
 
 use super::*;
@@ -74,6 +74,19 @@ fn a_filter_shifts_every_node_and_keeps_the_rest_of_the_layer() {
     // Defaults apply when no parameters are given.
     let out = run_filter(&shift, &font, &glyph, &layer, Value::Null).unwrap();
     assert_eq!(points(&out).first(), Some(&(60.0, 0.0)));
+}
+
+/// A plug-in has no numbers of axes, only the axes in their order.
+#[test]
+fn a_plug_in_gets_the_place_of_a_layer_in_the_order_of_the_axes() {
+    let (mut font, glyph, mut layer) = sample();
+    let axis = |tag: &str| Axis { name: tag.into(), tag: tag.into(), ..Axis::default() };
+    font.axes = vec![axis("wght"), axis("wdth")].into();
+    layer.info.attrs.coordinates = font.axes.at([Some(500.0), Some(80.0)]);
+    layer.info.attrs.axis_rules = font.axes.at([AxisRule { min: Some(600.0), max: None }, AxisRule::default()]);
+    font.axes.edit().reverse();
+    let attrs = &LayerInput::from_layer(&font, &glyph, &layer).unwrap().layer["info"]["attrs"];
+    assert_eq!((&attrs["coordinates"], &attrs["axis_rules"]), (&json!([80.0, 500.0]), &json!([{}, {"min": 600.0}])));
 }
 
 #[test]
