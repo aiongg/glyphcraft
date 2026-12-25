@@ -1027,6 +1027,13 @@ fn turn_round(path: &mut Path) {
     if path.nodes.iter().any(Node::on_curve) { path.reverse() } else { path.turn() }
 }
 
+/// `path`, turned round as [`turn_round`] does.
+fn turned_round(path: &Path) -> Path {
+    let mut path = path.clone();
+    turn_round(&mut path);
+    path
+}
+
 /// Whether `shapes` are built as `like` are, but for the way closed paths run and the nodes they begin at.
 pub(super) fn same_but_for_order(shapes: &[Shape], like: &[Shape]) -> bool {
     let same = |(shape, like): (&Shape, &Shape)| match (shape, like) {
