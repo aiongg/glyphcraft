@@ -109,7 +109,9 @@ outside the window, and nothing of them comes back.
 
 A control of the kit makes its `Id` from the English behind the name it draws (`kit::key`), so it keeps the keyboard and what is
 typed when the language changes. Two English names with one translation cannot be told apart that way: such a control may get
-another `Id` at the change.
+another `Id` at the change, and where both stand in one room, their rows in the catalog need different words. A name with a
+count in it (`Rename 3 Glyphs`) is not read back either: its button gets another `Id` at the change, as it does when the count
+changes.
 
 What the window keeps between frames (what it says, the fault at a field, a note) is the English text or its parts, never
 a translation, so that it follows a change of language. A test runs the window in the test language and looks for its

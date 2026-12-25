@@ -1,7 +1,7 @@
 //! The settings of the Info box and the Transformations section, held in the session so that every host sees the same
 //! ones. They change view state alone: no document, no undo step, and they run while a drag is under way. The
-//! transform and selection commands take their values as parameters and do not read them; the pointer tools take the
-//! reference point.
+//! transform and selection commands take their values as parameters and do not read them; the Rotate and Scale tools go
+//! about the origin.
 //!
 //! Rows: `infoBox.setReferencePoint`, `infoBox.setSizeLock`, `transform.setOrigin`, `transform.setScaleLock`,
 //! `transform.setSettings`, `transform.getSettings`. The Fit Curve range is `fitCurve.setRange`.
@@ -43,7 +43,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Set Transformation Origin",
             [],
             None,
-            "{mode?: \"box\" | \"reference\" | \"metrics\" | \"layer\", boxPoint?: \"topLeft\" | \"top\" | \"topRight\" | \"left\" | \"center\" | \"right\" | \"bottomLeft\" | \"bottom\" | \"bottomRight\", metric?: \"baseline\" | \"halfXHeight\" | \"xHeight\" | \"halfCapHeight\" | \"capHeight\", point?: [x, y] | null} choose the fixed point of the Transformations section. `point` places the reference point (what a click with the Rotate or Scale tool does), which those tools turn and scale about; without `mode` the mode stays. `point: null` takes the reference point away, and mode \"reference\" becomes \"box\" → {origin: {mode, boxPoint, metric, point}, scale: {x, y, locked}, rotateAngle, slantAngle}",
+            "{mode?: \"box\" | \"reference\" | \"metrics\" | \"layer\", boxPoint?: \"topLeft\" | \"top\" | \"topRight\" | \"left\" | \"center\" | \"right\" | \"bottomLeft\" | \"bottom\" | \"bottomRight\", metric?: \"baseline\" | \"halfXHeight\" | \"xHeight\" | \"halfCapHeight\" | \"capHeight\", point?: [x, y] | null} choose the fixed point of the Transformations section. `point` places the reference point and makes the mode \"reference\" unless `mode` says another (a click with the Rotate or Scale tool sends it); without `point` and `mode` the mode stays. The Rotate and Scale tools turn and scale about the origin chosen here. `point: null` takes the reference point away, and mode \"reference\" becomes \"box\" → {origin: {mode, boxPoint, metric, point}, scale: {x, y, locked}, rotateAngle, slantAngle}",
             always,
             set_origin
         ),
@@ -125,6 +125,7 @@ fn set_origin(s: &mut Session, v: &Value) -> Result<Value> {
     };
     if placed.is_some() {
         next.point = placed;
+        next.mode = OriginMode::Reference;
     }
     if cleared {
         next.point = None;

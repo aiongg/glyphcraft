@@ -486,7 +486,7 @@ pub fn apply(plan: Alternates, d: &mut Decompiled) {
                 continue;
             }
             let mut layer = l.clone();
-            layer.info.attrs.axis_rules = rules.clone();
+            layer.info.attrs.axis_rules = font.axes.at(rules.iter().copied());
             for s in &mut layer.shapes {
                 if let Shape::Component(c) = s
                     && let Some(parent) = renames.get(&c.glyph)

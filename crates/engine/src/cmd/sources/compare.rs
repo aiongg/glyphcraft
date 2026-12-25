@@ -10,6 +10,7 @@
 //! again and looks the ids up, so a change whose place in BASE no longer holds the value the
 //! first comparison saw has a different id and is refused.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 
 use glyphcraft_geom::PathEl;
@@ -249,8 +250,9 @@ pub(super) struct MasterMap {
 
 impl MasterMap {
     pub(super) fn new(a: &Font, b: &Font) -> Self {
-        let pa: Vec<(&[f64], &str)> = a.masters.iter().map(|m| (m.location.as_slice(), m.name.as_str())).collect();
-        let pb: Vec<(&[f64], &str)> = b.masters.iter().map(|m| (m.location.as_slice(), m.name.as_str())).collect();
+        let b = &*b.with_ids_of(&[a]);
+        let pa: Vec<_> = a.masters.iter().map(|m| (m.location.in_order(&a.axes), m.name.as_str())).collect();
+        let pb: Vec<_> = b.masters.iter().map(|m| (m.location.in_order(&a.axes), m.name.as_str())).collect();
         let pairs = pair_by_place(&pa, &pb);
         let mut to_a = HashMap::new();
         let mut names: HashMap<String, String> = a.masters.iter().map(|m| (m.id.clone(), m.name.clone())).collect();
@@ -314,6 +316,9 @@ pub(super) struct Diff {
 
 /// The changes from A to B in the parts and glyphs `opts` names.
 pub(super) fn diff(a: &Font, b: &Font, opts: &Options) -> Result<Diff> {
+    // Places are compared axis by axis, whatever the order of the axes, and listed in the order of A's.
+    let a = &*a.as_file();
+    let b = &*b.with_ids_of(&[a]);
     let masters = MasterMap::new(a, b);
     let mut out = Builder::default();
     let mut pairs = HashMap::new();
@@ -334,8 +339,8 @@ pub(super) fn diff(a: &Font, b: &Font, opts: &Options) -> Result<Diff> {
         pairs.insert(List::Masters, masters.pairs.clone());
     }
     if want(Part::Instances) {
-        let pa: Vec<(&[f64], &str)> = a.instances.iter().map(|m| (m.location.as_slice(), m.name.as_str())).collect();
-        let pb: Vec<(&[f64], &str)> = b.instances.iter().map(|m| (m.location.as_slice(), m.name.as_str())).collect();
+        let pa: Vec<_> = a.instances.iter().map(|m| (m.location.in_order(&a.axes), m.name.as_str())).collect();
+        let pb: Vec<_> = b.instances.iter().map(|m| (m.location.in_order(&a.axes), m.name.as_str())).collect();
         let p = pair_by_place(&pa, &pb);
         let labels_a = keyed(a.instances.iter().map(|i| i.name.as_str()));
         let labels_b = keyed(b.instances.iter().map(|i| i.name.as_str()));
@@ -477,7 +482,7 @@ fn location_key(loc: &[f64]) -> String {
 }
 
 /// Items matched by location and name, then by location, then by name.
-fn pair_by_place(a: &[(&[f64], &str)], b: &[(&[f64], &str)]) -> Pairs {
+fn pair_by_place(a: &[(Cow<'_, [f64]>, &str)], b: &[(Cow<'_, [f64]>, &str)]) -> Pairs {
     let mut matched: Vec<Option<usize>> = vec![None; a.len()];
     let mut used = vec![false; b.len()];
     for pass in 0..3 {

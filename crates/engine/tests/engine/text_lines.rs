@@ -4,6 +4,7 @@
 // Integration tests may unwrap and panic, unlike shipped code (AGENTS.md › Never crash).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
+use glyphcraft_model::PerAxis;
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -44,10 +45,10 @@ fn glyph(name: &str, unicode: Option<char>, width: f64, anchors: &[(&str, f64, f
 /// and a ligature with two parts; an unkerned Cyrillic letter; a substitution, and positioning written in the code.
 fn font() -> Font {
     let mut f = Font::new("Lines");
-    f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
-    let master = |(id, at): (&&str, f64)| Master { id: (*id).into(), name: (*id).into(), location: vec![at], ..Master::default() };
+    f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
+    let master = |(id, at): (&&str, f64)| Master { id: (*id).into(), name: (*id).into(), location: PerAxis::as_read(vec![at]), ..Master::default() };
     f.masters = Arc::new(MASTERS.iter().zip([100.0, 900.0]).map(master).collect());
-    f.instances = Arc::new(vec![Instance { name: "Regular".into(), location: vec![400.0], ..Instance::default() }]);
+    f.instances = Arc::new(vec![Instance { name: "Regular".into(), location: PerAxis::as_read(vec![400.0]), ..Instance::default() }]);
     let mut a = glyph("A", Some('A'), 600.0, &[("top", 300.0, 700.0)]);
     a.kern_groups.right = Some("A".into());
     let mut v = glyph("V", Some('V'), 560.0, &[]);
@@ -125,8 +126,8 @@ fn from_a_full_build(s: &Session, place: &Place, texts: &[LineText]) -> Vec<Stri
         Place::Master(m) => layout_font_with(&font, m, PreviewKind::Full, &options),
         Place::Instance(i) => instance_layout_font_of(&font, *i, PreviewKind::Full, &options),
         Place::Location(at) => {
-            let instances = Arc::make_mut(&mut font.instances);
-            instances.push(Instance { name: "There".into(), location: at.clone(), ..Instance::default() });
+            let location = font.axes.at(at.iter().copied());
+            Arc::make_mut(&mut font.instances).push(Instance { name: "There".into(), location, ..Instance::default() });
             instance_layout_font_of(&font, 1, PreviewKind::Full, &options)
         }
     };
@@ -596,7 +597,7 @@ fn a_letter_a_feature_puts_in_has_the_width_of_its_form_for_a_range() {
             layer.id = format!("{master}-range");
             layer.width = width;
             layer.anchors = vec![Anchor::new("bottom", width / 2.0, -100.0)];
-            layer.info.attrs.axis_rules = vec![glyphcraft_engine::model::AxisRule { min: Some(600.0), max: None }];
+            layer.info.attrs.axis_rules = PerAxis::as_read(vec![glyphcraft_engine::model::AxisRule { min: Some(600.0), max: None }]);
             g.layers.push(layer);
         }
     };
@@ -668,7 +669,7 @@ fn marks_sit_at_the_anchors_of_the_parts_that_are_drawn() {
     let range = |parts: [[Component; 2]; 2]| -> Vec<Layer> {
         let layers = MASTERS.iter().zip(parts).map(|(master, parts)| {
             let mut l = of(&format!("{master}-range"), master, parts.map(Shape::Component).to_vec());
-            l.info.attrs.axis_rules = vec![glyphcraft_engine::model::AxisRule { min: Some(600.0), max: None }];
+            l.info.attrs.axis_rules = PerAxis::as_read(vec![glyphcraft_engine::model::AxisRule { min: Some(600.0), max: None }]);
             l
         });
         layers.collect()
@@ -758,7 +759,7 @@ fn marks_sit_at_the_anchors_of_the_parts_that_are_drawn() {
             let mut a = f.glyph_mut("a").unwrap();
             let mut between = a.layers[0].clone();
             between.id = "between".into();
-            between.info.attrs.coordinates = vec![Some(400.0)];
+            between.info.attrs.coordinates = PerAxis::as_read(vec![Some(400.0)]);
             between.anchors = vec![Anchor::new("top", 265.0, 550.0), Anchor::new("bottom", 300.0, 130.0)];
             a.layers.push(between);
             if case == NO_POLES {

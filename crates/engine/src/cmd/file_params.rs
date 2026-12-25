@@ -22,7 +22,7 @@ pub enum FileForm {
     /// Table items: `"TAG"` (no file), `"TAG=FILE"` (several comma-separated in one string), or
     /// `{tag, file?, from?: {font}}`, where `file` and `from.font` are paths. A list or one item.
     Tables,
-    /// An open document's title or path; anything else is a file read from disk. A list or one.
+    /// An open document's title, path or reference; anything else is a file read from disk. A list or one.
     Document,
     /// A path, or the data given inline as a list of objects, which hold no path.
     PathOrInline,
@@ -133,23 +133,27 @@ mod tests {
             "inside a `fonts` item: the `fonts` parameter is checked, and an item given as an object is refused under automation roots",
         ),
         ("audit.export", &["target"], "only \"document\": files are not audited, so no file is read"),
-        ("file.exportCheck", &["document"], "an open document's title or path; no file is read"),
+        ("file.exportCheck", &["document"], "an open document's title, path or reference; no file is read"),
         ("audit.clearCache", &["target"], "names a kept run; no file is read"),
         ("fontView.*", &["entries", "entry", "current", "clicked", "folder", "parent", "filter"], "a sidebar entry's path, not a file"),
         ("rules.apply", &["path"], "a node's place in the rule tree, as indexes from the top group"),
         ("file.classifyPath", &["path"], "only the name is looked at; no file is read"),
         ("variations.analyzeAvar", &["output"], "inside `contour`: the tag of the output axis whose level set is given"),
-        ("font.compareTable", &["fonts"], "open documents' positions, titles or paths; no file is opened"),
-        ("compareFonts.*", &["left", "right", "document"], "an open document's position, title or path; no file is opened"),
+        ("font.compareTable", &["fonts"], "open documents' positions, titles, paths or references; no file is opened"),
+        ("compareFonts.*", &["left", "right", "document"], "an open document's position, title, path or reference; no file is opened"),
         ("compareFamily.report", &["documents"], "open documents only; no file is opened"),
         ("project.*", &["project"], "an open project's id, path or title; no file is opened"),
         ("document.activate", &["path"], "an open document's path; no file is opened"),
-        ("file.exportWithProfiles", &["fonts"], "open documents' titles or paths; no file is opened"),
-        ("file.exportSettings", &["document"], "an open document's title or path; no file is opened"),
+        ("file.exportWithProfiles", &["fonts"], "open documents' titles, paths or references; no file is opened"),
+        ("file.exportSettings", &["document"], "an open document's title, path or reference; no file is opened"),
         ("file.reviewExternalChanges", &["font"], "an open document, whose own file is read again"),
         ("file.saveExportProfile", &["folder", "settings"], "a subfolder of a later export's destination, never climbing out of it"),
-        ("font.master.addFromOtherFont", &["sources", "font"], "an open document's position, title or path; no file is opened"),
-        ("font.overlayFonts", &["font", "layers"], "inside a `layers` item: an open document's position, title or path; no file is opened"),
+        ("font.master.addFromOtherFont", &["sources", "font"], "an open document's position, title, path or reference; no file is opened"),
+        (
+            "font.overlayFonts",
+            &["font", "layers"],
+            "inside a `layers` item: an open document's position, title, path or reference; no file is opened",
+        ),
         ("font.overlayFonts", &["output"], "'colorLayers' or 'masters'"),
         ("hint.ps.*", &["nodes", "node"], "[outline path index, node index] pairs"),
         ("path.replaceOutlinePattern", &["replacement"], "outline paths given inline"),

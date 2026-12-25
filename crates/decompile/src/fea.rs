@@ -375,7 +375,7 @@ fn master_locations(font: &FontRef, d: &Decompiled) -> Vec<Vec<(String, f64)>> {
         .iter()
         .map(|m| {
             axes.iter()
-                .zip(&m.location)
+                .zip(m.location.in_order(&d.font.axes).iter())
                 .map(|(a, design)| {
                     let (min, default, max) = (a.min_value().to_f64(), a.default_value().to_f64(), a.max_value().to_f64());
                     let n = if *design < default && default > min {

@@ -103,7 +103,7 @@ fn what_another_program_changed_is_taken_up_or_reported() {
     let [strike] = read.bitmap_strikes.as_slice() else { panic!("{warnings:?}") };
     assert_eq!(strike.glyph("A").unwrap().data, [0xA0, 0xE0]);
     assert!(strike.glyph("acute").is_none() && strike.glyph("Aacute").unwrap().references.is_empty());
-    for said in ["composite bitmaps are now plain", "match no glyph", "was removed"] {
+    for said in ["composite bitmaps are now plain", "matches no glyph", "was removed"] {
         assert!(warnings.iter().any(|w| w.contains(said)), "{said}: {warnings:?}");
     }
 }

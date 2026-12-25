@@ -267,13 +267,16 @@ pub fn check(spec: &ParamSpec, value: Value) -> Result<Value, String> {
             .ok_or_else(|| "the value is a percentage from 0 to below 50".to_string()),
         Rule::Tag => tag(&text()?).map(|()| value),
         Rule::TagList => {
+            // The export takes an entry as one tag, and no tag holds a comma.
+            let mut tags = Vec::new();
             for item in items(&value) {
                 let line = text_of(item).ok_or("every entry is a feature tag")?;
                 for piece in line.split(',').map(str::trim).filter(|p| !p.is_empty()) {
                     tag(piece)?;
+                    tags.push(Value::String(Str::new(piece)));
                 }
             }
-            Ok(value)
+            Ok(list_of(tags))
         }
         Rule::NameAndCode(sort) => name_and_code(&text()?, sort).map(|()| value),
         Rule::VendorId => vendor_id(&text()?).map(|()| value),

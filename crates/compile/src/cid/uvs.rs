@@ -125,7 +125,16 @@ fn parse(bytes: &[u8], cid_keyed: bool, warnings: &mut Vec<String>) -> Result<Ve
         out.push(Sequence { base, selector, target });
     }
     if !skipped.is_empty() {
-        warnings.push(format!("{} lines of the Unicode Variation Sequences file were skipped: {}", skipped.len(), list(&skipped)));
+        warnings.push(format!(
+            "{} {lines} skipped: {}",
+            skipped.len(),
+            list(&skipped),
+            lines = glyphcraft_model::noun(
+                skipped.len(),
+                "line of the Unicode Variation Sequences file was",
+                "lines of the Unicode Variation Sequences file were"
+            )
+        ));
     }
     Ok(out)
 }
@@ -245,7 +254,10 @@ pub(crate) fn finish_source(compiled: &mut Compiled, font: &Font) -> Result<(), 
         found.push((s.base, s.selector, by_name.get(s.glyph.as_str()).copied().ok_or_else(|| s.glyph.clone())));
     }
     if unusable > 0 {
-        compiled.warnings.push(format!("{unusable} variation sequences are skipped: not a character and a variation selector"));
+        compiled.warnings.push(format!(
+            "{unusable} {sequences} skipped: not a character and a variation selector",
+            sequences = glyphcraft_model::noun(unusable, "variation sequence is", "variation sequences are")
+        ));
     }
     write(compiled, found)
 }

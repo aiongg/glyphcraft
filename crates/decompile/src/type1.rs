@@ -2111,7 +2111,7 @@ pub fn to_font(ps: &PsFont, mut warnings: Vec<String>) -> Result<Decompiled, Dec
         units_per_em,
         version_major: (thousandths / 1000.0).floor().min(f64::from(u16::MAX)) as u16,
         version_minor: (thousandths % 1000.0) as u16,
-        axes: Arc::default(),
+        axes: Default::default(),
         metrics: Arc::new(defs),
         stems: Arc::new(stems),
         numbers: Arc::default(),

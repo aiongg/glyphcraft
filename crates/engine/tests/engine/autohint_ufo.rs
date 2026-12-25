@@ -252,7 +252,7 @@ fn a_layer_with_another_outline_and_no_hints_opens_without_the_default_layers_hi
     let (default, opened) = open(&ufo, None);
     assert!(!opened["warnings"].to_string().contains("hints were left out"), "{opened}");
     let (mut s, opened) = open(&ufo, Some("drafts"));
-    assert!(opened["warnings"].to_string().contains("hints were left out of 1 glyphs"), "{opened}");
+    assert!(opened["warnings"].to_string().contains("hints were left out of 1 glyph:"), "{opened}");
     assert_eq!((hints(&s, "I"), hints(&s, "S")), (hints(&default, "I"), 0));
     assert!(hints(&default, "I") > 0 && hints(&default, "S") > 0);
     let r = run(&mut s, "autohint.ps.run", json!({"glyphs": ["I", "S"]}));

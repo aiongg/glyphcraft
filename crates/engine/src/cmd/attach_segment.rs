@@ -197,7 +197,9 @@ fn check_kind(p: &Params, kind: Kind, layer: &Layer, list: &[usize]) -> Result<(
     let key = kind.list_key();
     let count = layer.info.hints.len();
     for &i in list {
-        let hint = layer.info.hints.get(i).ok_or_else(|| p.bad(format!("`{key}`: {i} does not resolve: the layer has {count} hints")))?;
+        let hint = layer.info.hints.get(i).ok_or_else(|| {
+            p.bad(format!("`{key}`: {i} does not resolve: the layer has {count} {hints}", hints = glyphcraft_model::noun(count, "hint", "hints")))
+        })?;
         if !kind.is(hint) {
             return Err(p.bad(format!("`{key}`: hint {i} is not a {}", kind.noun())));
         }

@@ -146,6 +146,9 @@ pub fn rename_in_code(font: &mut Font, subject: &Subject, mut scope: Scope) -> R
             let new = uses.take(result, code, &place, scope != Scope::Nothing, scope)?;
             files.push((*index, new.unwrap_or_else(|| code.clone())));
         }
+    } else {
+        // Only the entry's label changes, which no code goes by: each master's file counts as before.
+        files = own;
     }
     if let Rewriter::Label(label) = &rewriter {
         label.used_in_params(font, subject, named, &mut uses.still_used);
@@ -158,7 +161,7 @@ pub fn rename_in_code(font: &mut Font, subject: &Subject, mut scope: Scope) -> R
     }
     if features != *before {
         // Without the option a master's own file is left to the check that finds it outdated.
-        if scope != Scope::Nothing && !files.is_empty() {
+        if (scope != Scope::Nothing || !named) && !files.is_empty() {
             let masters = Arc::make_mut(&mut font.masters);
             for (index, code) in &files {
                 if let Some(master) = masters.get_mut(*index) {

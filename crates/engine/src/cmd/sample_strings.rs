@@ -26,7 +26,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Add Group",
             [],
             None,
-            "{name?: string, strings?: [string]} append a sample-string group (the Sample Strings section's plus button); without a name it is called New Group. At most 256 groups and 10,000 strings over all groups; a string holds at most 4,096 bytes and a name 128 characters → {groups, group: index of the new group}",
+            "{name?: string, strings?: [string]} append a sample-string group (the Sample Strings section's plus button); without a name it is called New Group (New Group 2, 3… when taken); a name another group has is refused. At most 256 groups and 10,000 strings over all groups; a string holds at most 4,096 bytes and a name 128 characters → {groups, group: index of the new group}",
             always,
             add
         ),
@@ -44,7 +44,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Rename Group",
             [],
             None,
-            "{group: name | index, name: string} give a sample-string group another name (the section's Name field); the limits are those of Add Group → {groups, group}",
+            "{group: name | index, name: string} give a sample-string group another name (the section's Name field); the limits are those of Add Group, and a name another group has is refused → {groups, group}",
             always,
             rename
         ),
@@ -100,7 +100,13 @@ fn checked_strings(p: &Params, key: &str, left: usize) -> Result<Option<Vec<Stri
 fn group_index(p: &Params, groups: &[Group]) -> Result<usize> {
     match p.get("group") {
         Some(Value::String(name)) => {
-            groups.iter().position(|g| g.name == *name).ok_or_else(|| p.bad(format!("there is no sample-string group `{name}`")))
+            // Stored settings can hold one name twice: then only the index says which is meant.
+            let mut named = groups.iter().enumerate().filter(|(_, g)| g.name == *name).map(|(i, _)| i);
+            match (named.next(), named.next()) {
+                (Some(at), None) => Ok(at),
+                (Some(_), Some(_)) => Err(p.bad(format!("several sample-string groups are called `{name}`; give the index of one"))),
+                _ => Err(p.bad(format!("there is no sample-string group `{name}`"))),
+            }
         }
         Some(Value::Number(n)) => n
             .as_u64()
@@ -124,9 +130,16 @@ fn add(s: &mut Session, v: &Value) -> Result<Value> {
         return Err(p.bad(format!("there are at most {MAX_GROUPS} sample-string groups")));
     }
     let used: usize = all.iter().map(|g| g.strings.len()).sum();
-    let name = checked_name(&p, p.opt_str("name")?.unwrap_or(NEW_GROUP))?;
+    let name = match p.opt_str("name")? {
+        Some(name) => {
+            checked_name(&p, name)?;
+            refuse_taken(&p, &all, None, name)?;
+            name.to_string()
+        }
+        None => free_name(&all, NEW_GROUP),
+    };
     let strings = checked_strings(&p, "strings", MAX_STRINGS.saturating_sub(used))?.unwrap_or_default();
-    all.push(Group { name: name.to_string(), strings });
+    all.push(Group { name, strings });
     store(s, &p, &all)?;
     Ok(answer(&all, all.len().saturating_sub(1)))
 }
@@ -138,6 +151,23 @@ fn remove(s: &mut Session, v: &Value) -> Result<Value> {
     all.remove(at);
     store(s, &p, &all)?;
     Ok(answer(&all, at.min(all.len().saturating_sub(1))))
+}
+
+/// Refuses a name a group other than `own` has: commands address a group by its name, so no two share one.
+fn refuse_taken(p: &Params, groups: &[Group], own: Option<usize>, name: &str) -> Result<()> {
+    if groups.iter().enumerate().any(|(i, g)| Some(i) != own && g.name == name) {
+        return Err(p.bad(format!("there is already a sample-string group `{name}`")));
+    }
+    Ok(())
+}
+
+/// `base`, or the first of `base 2`, `base 3`… that no group has.
+fn free_name(groups: &[Group], base: &str) -> String {
+    let taken = |name: &str| groups.iter().any(|g| g.name == name);
+    if !taken(base) {
+        return base.to_string();
+    }
+    (2..=groups.len().saturating_add(1)).map(|n| format!("{base} {n}")).find(|name| !taken(name)).unwrap_or_else(|| base.to_string())
 }
 
 /// `name` when it can name a group.
@@ -153,6 +183,7 @@ fn rename(s: &mut Session, v: &Value) -> Result<Value> {
     let mut all = groups(s.settings());
     let at = group_index(&p, &all)?;
     let name = checked_name(&p, p.opt_str("name")?.ok_or_else(|| p.bad("give `name`, the new name"))?)?;
+    refuse_taken(&p, &all, Some(at), name)?;
     if let Some(g) = all.get_mut(at) {
         g.name = name.to_string();
     }
@@ -177,4 +208,21 @@ fn reset(s: &mut Session, v: &Value) -> Result<Value> {
     Params::new("settings.resetSampleStrings", v)?;
     s.settings_mut().clear_reserved(Reserved::SampleStrings);
     Ok(answer(&groups(s.settings()), 0))
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::{Group, Params, group_index};
+
+    #[test]
+    fn a_name_that_several_groups_have_picks_none_of_them() {
+        let group = |name: &str| Group { name: name.into(), strings: Vec::new() };
+        let groups = [group("Twice"), group("Once"), group("Twice")];
+        let at = |v: serde_json::Value| Params::new("settings.removeSampleStringGroup", &v).and_then(|p| group_index(&p, &groups)).ok();
+        assert_eq!(at(json!({"group": "Twice"})), None);
+        assert_eq!(at(json!({"group": "Once"})), Some(1));
+        assert_eq!(at(json!({"group": 2})), Some(2));
+    }
 }

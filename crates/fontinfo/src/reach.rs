@@ -325,8 +325,9 @@ const GROUPS: &[(&[&str], Reach)] = &[
         both(EDITOR),
     ),
     (&["Use Line Breaks", "Write DisplayStrings", "Write lastChange"], both(SAVING)),
+    (&["Keep Overlapping Components"], when(split(Use::Merged, Use::NoEffect("a variable font keeps such components without it")), TRUETYPE)),
     (
-        &["Keep Overlapping Components", "Keep Transformed Components"],
+        &["Keep Transformed Components"],
         both(Use::NoEffect("such components stay components in TrueType outlines without it, and PostScript outlines have none")),
     ),
     (&["Keep UI-Font Bounding Box"], both(Use::NoEffect("the generated conjuncts never stack, so there is nothing for it to change"))),

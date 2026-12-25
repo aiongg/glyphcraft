@@ -558,8 +558,12 @@ pub(crate) fn monospace_flags(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &mut Si
         if !outliers.is_empty() {
             let names: Vec<&str> = outliers.iter().take(MAX_NAMES_IN_MESSAGE).map(String::as_str).collect();
             let more = if outliers.len() > MAX_NAMES_IN_MESSAGE { ", …" } else { "" };
-            let msg =
-                format!("The font is monospaced ({common} units) but {} glyphs have another width: {}{more}.", outliers.len(), names.join(", "));
+            let msg = format!(
+                "The font is monospaced ({common} units) but {} {glyphs} another width: {}{more}.",
+                outliers.len(),
+                names.join(", "),
+                glyphs = glyphcraft_model::noun(outliers.len(), "glyph has", "glyphs have")
+            );
             sink.push(
                 Hit::new("mono-outliers", msg)
                     .data("count", outliers.len() as f64)
@@ -833,10 +837,11 @@ pub(crate) fn caps_vertically_centred(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink:
     let difference = (top_space - bottom_space).abs();
     if difference > margin {
         let msg = format!(
-            "The capitals have {} units above them to hhea.ascender and {} below them to hhea.descender; the difference exceeds {}.",
+            "The capitals have {} {units} above them to hhea.ascender and {} below them to hhea.descender; the difference exceeds {}.",
             num(top_space),
             num(bottom_space),
-            num(margin)
+            num(margin),
+            units = glyphcraft_model::noun(num(top_space), "unit", "units")
         );
         let hit = Hit::new("not-centred", msg).data("above", top_space).data("below", bottom_space).data("margin", margin);
         sink.push(hit.place(field(ctx, "hhea", "ascender")));
@@ -1122,7 +1127,10 @@ fn type_network_scheme(ctx: &BinaryCtx<'_>, v: &Vertical, sink: &mut Sink) {
         if larger > 0 {
             let ratio = f64::from((above - below).abs()) / f64::from(larger);
             if ratio >= 0.3 {
-                let msg = format!("Text sits off center on the web: {above} units above the capitals, {below} below the baseline.");
+                let msg = format!(
+                    "Text sits off center on the web: {above} {units} above the capitals, {below} below the baseline.",
+                    units = glyphcraft_model::noun(above, "unit", "units")
+                );
                 sink.push(Hit::new("uncentred", msg).data("ratio", ratio).place(field(ctx, "hhea", "ascender")));
             }
         }

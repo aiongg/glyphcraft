@@ -1,6 +1,7 @@
 //! `document.takeFrom`: letters and kerning pairs of another font, or of an earlier state of this one, taken into the
 //! document as one undo step ([`crate::other_font`]).
 
+use std::borrow::Cow;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -51,15 +52,23 @@ fn version_file(_: &Session, _: &Params, _: &str) -> Result<PathBuf> {
     Err(crate::EngineError::Unsupported("versions of a file on disk in the browser".into()))
 }
 
-/// The other font, and whether it is the document's own at another time.
+/// The other font, its axes numbered as in the document, and whether it is the document's own at another time.
 fn other(s: &Session, p: &Params) -> Result<(Arc<Font>, bool)> {
     let doc = s.doc()?;
     let units = doc.font.units_per_em;
+    // In the numbers of the document its places can be taken: its own earlier state has them, any other font counts for itself.
+    let numbered = |then: Arc<Font>, state: bool| {
+        let to = if state { then.for_state(&doc.font) } else { then.with_ids_of(&[&*doc.font]) };
+        match to {
+            Cow::Owned(font) => Arc::new(font),
+            Cow::Borrowed(_) => Arc::clone(&then),
+        }
+    };
     match (p.opt_str("path")?, p.opt_str("version")?) {
         (Some(_), Some(_)) => Err(p.bad("give `path` or `version`, not both")),
-        (Some(path), None) => Ok((s.other_font(Path::new(path), units)?.font, false)),
-        (None, Some(id)) => Ok((s.other_font(&version_file(s, p, id)?, units)?.font, true)),
-        (None, None) => Ok((at_units_per_em(Arc::clone(&doc.saved), units)?.0, true)),
+        (Some(path), None) => Ok((numbered(s.other_font(Path::new(path), units)?.font, false), false)),
+        (None, Some(id)) => Ok((numbered(s.other_font(&version_file(s, p, id)?, units)?.font, false), true)),
+        (None, None) => Ok((numbered(at_units_per_em(Arc::clone(&doc.saved), units)?.0, true), true)),
     }
 }
 
@@ -120,7 +129,8 @@ fn take_from(s: &mut Session, p: &Value) -> Result<Value> {
     {
         return Err(p.bad(format!("the other font has no master that goes with `{id}`")));
     }
-    let plan = matched.plan(glyphs.iter().copied(), with_parts, only.as_deref(), kin);
+    let data = s.glyph_data()?;
+    let plan = matched.plan(&data, glyphs.iter().copied(), with_parts, only.as_deref(), kin);
     let added = matched.added(&plan);
     let writes = matched.pairs(&pairs, only.as_deref(), &added).map_err(|e| p.bad(e))?;
     let label = match (plan.letters.is_empty(), writes.changed == 0) {
@@ -130,7 +140,7 @@ fn take_from(s: &mut Session, p: &Value) -> Result<Value> {
     };
     let (hints, crowded) = s.edit(label, |font| {
         let before = font.clone();
-        let taken = matched.take(font, &plan, only.as_deref(), kin);
+        let taken = matched.take(font, &data, &plan, only.as_deref(), kin);
         writes.write(font);
         let names = matched.renamed.iter().map(|(there, here)| (*here, *there)).collect();
         let version = Version { font: &then, masters: matched.masters.clone(), names };
