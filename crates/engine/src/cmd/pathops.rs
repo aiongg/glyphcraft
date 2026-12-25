@@ -26,7 +26,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use glyphcraft_geom::fit::smoothing_accuracy;
-use glyphcraft_geom::{BezPath, CubicBez, Point, Rect, Shape as _, Vec2, cubics_to_quadratic_splines, round_point, round_to_grid};
+use glyphcraft_geom::{BezPath, CubicBez, ParamCurve as _, Point, Rect, Shape as _, Vec2, cubics_to_quadratic_splines, round_point, round_to_grid};
 use glyphcraft_model::{Font, Layer, LayerPartsMut, LayerSide, MAX_COORDINATE, Master, Node, NodeKind, Path, Shape, Transform};
 use glyphcraft_pathops::{self as po, BoolOp, OpenPaths, OrderRule, OverlapOptions, PathOpError, TIME_LIMIT, run_with_time_limit};
 use serde_json::{Value, json};
@@ -1596,6 +1596,18 @@ fn compatible(paths: &[&Path]) -> bool {
     })
 }
 
+/// `c` as `pieces` quadratic curves, each for an equal share of its parameter: the control and the end point of each.
+fn in_quads(c: &CubicBez, pieces: usize) -> Vec<(Point, Point)> {
+    let share = |k: usize| k as f64 / pieces.max(1) as f64;
+    let quad = |k: usize| {
+        let part = c.subsegment(share(k)..share(k + 1));
+        // The control point that is nearest to both handles.
+        let twice = |handle: Point, end: Point| 3.0 * handle.to_vec2() - end.to_vec2();
+        (((twice(part.p1, part.p0) + twice(part.p2, part.p3)) / 4.0).to_point(), part.p3)
+    };
+    (0..pieces).map(quad).collect()
+}
+
 /// The cubic segments of compatible `paths` as quadratic splines within `tolerance`, converted
 /// together so the paths stay compatible; new off-curve points rounded to `step`. Returns the
 /// new paths and how many segments of each changed; `None` when there is nothing to convert. The
@@ -1643,22 +1655,25 @@ fn quadratic_paths(paths: &[&Path], tolerance: f64, step: f64, mixed: bool) -> O
                     points.get(1..points.len().saturating_sub(1)).unwrap_or(&[]).iter().map(|&q| off(q)).collect()
                 })
                 .collect(),
-            // No common spline: each curve on its own, with an on-curve node between its pieces.
-            None => cubics
-                .iter()
-                .map(|c| {
-                    let quads: Vec<_> = c.to_quads(tolerance).map(|(_, _, q)| q).collect();
-                    let mut nodes = Vec::new();
-                    for (k, q) in quads.iter().enumerate() {
-                        nodes.push(off(q.p1));
-                        if k + 1 < quads.len() {
-                            let p = round_point(q.p2, step);
-                            nodes.push(Node::new(p.x, p.y, NodeKind::QCurve));
+            // No common spline: each curve in pieces, with an on-curve node between them, as many as the curve takes that
+            // needs most.
+            None => {
+                let pieces = cubics.iter().map(|c| c.to_quads(tolerance).count()).max().unwrap_or(1);
+                cubics
+                    .iter()
+                    .map(|c| {
+                        let mut nodes = Vec::new();
+                        for (k, (control, end)) in in_quads(c, pieces).into_iter().enumerate() {
+                            nodes.push(off(control));
+                            if k + 1 < pieces {
+                                let p = round_point(end, step);
+                                nodes.push(Node::new(p.x, p.y, NodeKind::QCurve));
+                            }
                         }
-                    }
-                    nodes
-                })
-                .collect(),
+                        nodes
+                    })
+                    .collect()
+            }
         };
         if per_path.iter().all(|n| !n.is_empty())
             && let Some(slot) = splines.get_mut(g)
@@ -1989,6 +2004,21 @@ mod tests {
         let named: Vec<&Node> = paths.iter().flat_map(|p| &p.nodes).filter(|n| n.info.name.is_some()).collect();
         assert_eq!(named.len(), 1);
         assert_eq!((named[0].x, named[0].y), (0.0, 0.0));
+    }
+
+    /// These curves need 60 and 58 pieces each by itself, and more than a common spline may have.
+    #[test]
+    fn curves_without_a_common_spline_get_as_many_nodes_in_every_master() {
+        let wave = |size: f64| {
+            let nodes = [(0.0, 0.0, Line), (size, 0.0, OffCurve), (0.0, size, OffCurve), (size, size, Curve)];
+            Path::new(false, nodes.into_iter().map(|(x, y, kind)| Node::new(x, y, kind)).collect())
+        };
+        let (large, small) = (wave(1000.0), wave(900.0));
+        let (made, count) = quadratic_paths(&[&small, &large], 0.001, 0.001, false).unwrap();
+        assert_eq!((count, made.len()), (1, 2));
+        assert_eq!(made[0].nodes.len(), 121, "a start, 60 controls and 60 ends");
+        assert!(made[0].same_structure(&made[1]));
+        assert!((made[0].nodes[2].x - small.to_bez().unwrap().segments().next().unwrap().eval(1.0 / 60.0).x).abs() < 0.01);
     }
 
     #[test]

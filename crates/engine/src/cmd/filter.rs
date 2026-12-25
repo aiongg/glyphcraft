@@ -743,7 +743,8 @@ fn param_json(p: &Param) -> Value {
 // ── filter.repeatLastFilter ─────────────────────────────────────────────────────────────────────
 
 /// The last filter run in this session, from the journal: a `filter.*` command of the registry,
-/// or `filter.apply`, run by itself or as a step of a `command.batch`.
+/// or `filter.apply`, run by itself or as a step of a `command.batch`. A step of a batch that is for
+/// one chosen layer (`everyMaster: false`) is given with `matchLayers: false`: repeated, it is for one layer again.
 pub(super) fn last_filter(s: &Session) -> Option<(String, Value)> {
     let is_filter = |id: &str| id == "filter.apply" || filters::registry().iter().any(|f| f.id() == id);
     s.journal().iter().rev().find_map(|(id, params)| {
@@ -751,11 +752,23 @@ pub(super) fn last_filter(s: &Session) -> Option<(String, Value)> {
             return Some((id.clone(), params.clone()));
         }
         let steps = params.get("steps").filter(|_| id == "command.batch")?.as_array()?;
+        let layers: HashSet<&str> = steps.iter().filter_map(|step| step.get("params")).flat_map(layers_in).collect();
+        let chosen = params.get("everyMaster") == Some(&Value::Bool(false)) && layers.len() == 1;
         steps.iter().rev().find_map(|step| {
             let id = step.get("command")?.as_str().filter(|id| is_filter(id))?;
-            Some((id.to_string(), step.get("params").cloned().unwrap_or_default()))
+            let mut params = step.get("params").cloned().unwrap_or_default();
+            if let Some(map) = params.as_object_mut().filter(|_| chosen) {
+                map.insert("matchLayers".into(), Value::Bool(false));
+            }
+            Some((id.to_string(), params))
         })
     })
+}
+
+/// The layers that the parameters of a step name.
+fn layers_in(params: &Value) -> impl Iterator<Item = &str> {
+    let listed = params.get("layers").and_then(Value::as_array).into_iter().flatten();
+    params.get("layer").into_iter().chain(listed).filter_map(Value::as_str)
 }
 
 fn can_repeat(s: &Session) -> std::result::Result<(), String> {
