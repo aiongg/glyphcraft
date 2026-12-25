@@ -190,7 +190,8 @@ pub struct Node {
 }
 
 /// A node in the native file: one flat object (`x`, `y`, `type`, then what is set of `smooth`,
-/// `tangent`, `locked`, `orientation`, `name`, `identifier`, `user_data`, `hoi`, `extra`).
+/// `tangent`, `super_smooth`, `locked`, `orientation`, `name`, `identifier`, `user_data`, `hoi`,
+/// `extra`).
 #[derive(Serialize)]
 struct NodeOut<'a> {
     x: f64,
@@ -201,6 +202,8 @@ struct NodeOut<'a> {
     smooth: bool,
     #[serde(skip_serializing_if = "is_false")]
     tangent: bool,
+    #[serde(skip_serializing_if = "is_false")]
+    super_smooth: bool,
     #[serde(skip_serializing_if = "is_false")]
     locked: bool,
     #[serde(skip_serializing_if = "Orientation::is_left")]
@@ -227,6 +230,8 @@ struct NodeIn {
     smooth: bool,
     #[serde(default)]
     tangent: bool,
+    #[serde(default)]
+    super_smooth: bool,
     #[serde(default)]
     locked: bool,
     #[serde(default)]
@@ -256,6 +261,7 @@ impl Serialize for Node {
             kind: self.kind,
             smooth: self.smooth,
             tangent: self.tangent,
+            super_smooth: i.super_smooth,
             locked: self.locked,
             orientation: self.orientation,
             name: i.name.as_deref(),
@@ -271,7 +277,8 @@ impl Serialize for Node {
 impl<'de> Deserialize<'de> for Node {
     fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
         let n = NodeIn::deserialize(d)?;
-        let info = NodeInfo { name: n.name, identifier: n.identifier, user_data: n.user_data, hoi: n.hoi, extra: n.extra };
+        let info =
+            NodeInfo { name: n.name, identifier: n.identifier, user_data: n.user_data, hoi: n.hoi, super_smooth: n.super_smooth, extra: n.extra };
         Ok(Node {
             x: n.x,
             y: n.y,
@@ -614,9 +621,16 @@ impl Path {
         out
     }
 
-    /// The contour as Bézier segments, without its stray handles ([`Path::stray_handles`]), or
-    /// what is wrong with its node list.
+    /// The contour as Bézier segments, without its stray handles ([`Path::stray_handles`]) and with
+    /// its super-smooth nodes at their effective places ([`Path::resolved`]), or what is wrong with
+    /// its node list.
     pub fn to_bez(&self) -> Result<BezPath, String> {
+        self.resolved().bez_segments(false)
+    }
+
+    /// The path through the nodes where they were drawn, for editing: [`Path::to_bez`] without
+    /// the effective places of super-smooth nodes. The outline does not run here.
+    pub fn to_drawn_bez(&self) -> Result<BezPath, String> {
         self.bez_segments(false)
     }
 
@@ -626,7 +640,7 @@ impl Path {
     /// from it then keep a closing point that sits on the start, as the reference compilers'
     /// do.
     pub fn to_contour(&self) -> Result<BezPath, String> {
-        self.bez_segments(true)
+        self.resolved().bez_segments(true)
     }
 
     fn bez_segments(&self, closing_line: bool) -> Result<BezPath, String> {

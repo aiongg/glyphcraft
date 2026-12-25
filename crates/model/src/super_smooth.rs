@@ -1,0 +1,183 @@
+//! Super-smooth nodes: on-curve nodes at which the outline has one tangent and one curvature.
+//!
+//! The state is [`crate::NodeInfo::super_smooth`]. It is independent of `smooth`, and a node keeps
+//! it whatever its neighbours become. The node's own coordinates stay the ones the person drew;
+//! the outline uses the **effective place**, worked out each time from the node's two handles and
+//! the handles after them: the point on the line between its two handles where the curvature of
+//! both segments is equal ([`glyphcraft_geom::joint::harmonize_node`]). The handles do not move, so:
+//! - two super-smooth nodes that follow one another do not affect each other;
+//! - an affine map of the drawing maps the effective places with it, so a component can be resolved
+//!   before or after its transform;
+//! - the nodes stay as many as they are, so masters that match go on matching.
+//!
+//! Only a node between two cubic segments has an effective place ([`Path::effective_place`] says
+//! why another has none). Such a node is drawn where it is, as the ordinary node it is.
+//!
+//! Which place a reader uses:
+//! - Whatever uses the outline goes through [`Path::resolved`] or a function that calls it:
+//!   [`Path::to_bez`], [`Path::to_contour`], [`resolved_shapes`], [`Layer::resolved`].
+//! - Whatever edits nodes, or shows them for editing, reads the nodes as they are, and
+//!   [`Path::to_drawn_bez`] for the path through them.
+//! - An edit that splits or rewrites a curve and keeps its look starts from [`Path::settled`].
+//!
+//! Resolving clears the state, since an effective place must not be resolved again: what is
+//! interpolated from effective places is no longer balanced exactly, and is an ordinary outline.
+
+use std::borrow::Cow;
+
+use glyphcraft_geom::joint::{Joint, Unchanged, harmonize_node};
+use glyphcraft_geom::{CubicBez, Point};
+
+use crate::{Layer, Node, NodeKind, Path, Shape};
+
+/// Why a node has no effective place.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NoPlace {
+    /// The node is a handle, ends an open path, or has a straight or quadratic segment beside it.
+    NotBetweenCurves,
+    /// One of the node's handles has no length.
+    NoHandle,
+    /// One of the curves is straight at the node and the other is not, or the numbers run out.
+    NoSolution,
+}
+
+impl NoPlace {
+    pub fn message(self) -> &'static str {
+        match self {
+            Self::NotBetweenCurves => "the node is not between two curves",
+            Self::NoHandle => "a handle of the node has no length",
+            Self::NoSolution => "one curve is straight at the node and the other is not",
+        }
+    }
+}
+
+impl Node {
+    /// Whether the node is marked super-smooth ([`crate::super_smooth`]).
+    pub fn is_super_smooth(&self) -> bool {
+        self.info.stored().is_some_and(|info| info.super_smooth)
+    }
+
+    /// Marks the node super-smooth, or takes the mark away.
+    pub fn set_super_smooth(&mut self, on: bool) {
+        if self.is_super_smooth() != on {
+            self.info.super_smooth = on;
+            self.info.tidy();
+        }
+    }
+}
+
+impl Path {
+    pub fn has_super_smooth(&self) -> bool {
+        self.nodes.iter().any(Node::is_super_smooth)
+    }
+
+    /// The node `by` places after `at` (before it, when negative), round a closed path.
+    fn beside(&self, at: usize, by: isize) -> Option<&Node> {
+        let to = at.checked_add_signed(by).filter(|to| *to < self.nodes.len());
+        let to = match to {
+            Some(to) => to,
+            None if self.closed => {
+                let len = isize::try_from(self.nodes.len()).ok()?;
+                usize::try_from(isize::try_from(at).ok()?.checked_add(by)?.checked_rem_euclid(len)?).ok()?
+            }
+            None => return None,
+        };
+        self.nodes.get(to)
+    }
+
+    /// The two cubic segments that meet at the node `at`, whether it is marked or not. `None` when
+    /// it is not an on-curve node between two of them.
+    pub fn joint(&self, at: usize) -> Option<Joint> {
+        let on = |by| self.beside(at, by).filter(|n| n.on_curve());
+        let handle = |by| self.beside(at, by).filter(|n| !n.on_curve()).map(Node::point);
+        let node = on(0).filter(|n| n.kind == NodeKind::Curve)?.point();
+        let next = on(3).filter(|n| n.kind == NodeKind::Curve)?.point();
+        Some(Joint {
+            before: CubicBez::new(on(-3)?.point(), handle(-2)?, handle(-1)?, node),
+            after: CubicBez::new(node, handle(1)?, handle(2)?, next),
+        })
+    }
+
+    /// Where the outline passes the node `at` when it is super-smooth, whether it is marked or not.
+    pub fn effective_place(&self, at: usize) -> Result<Point, NoPlace> {
+        let joint = self.joint(at).ok_or(NoPlace::NotBetweenCurves)?;
+        harmonize_node(joint).map(|j| j.node()).map_err(|e| match e {
+            Unchanged::NotAJoint => NoPlace::NoHandle,
+            Unchanged::StraightSide | Unchanged::NoFarHandleDirection | Unchanged::NoSolution => NoPlace::NoSolution,
+        })
+    }
+
+    /// The path as the outline has it: the super-smooth nodes at their effective places, as
+    /// ordinary nodes. One that has none stays where it is.
+    pub fn resolved(&self) -> Cow<'_, Path> {
+        self.placed(false)
+    }
+
+    /// The path with its super-smooth nodes drawn at their effective places, still super-smooth.
+    /// The outline is the same, and stays so when a curve beside such a node is split: that
+    /// keeps the curvature at the node, so the node is where the curvatures are equal already. For
+    /// edits that change how a curve is written and not how it looks.
+    pub fn settled(&self) -> Cow<'_, Path> {
+        self.placed(true)
+    }
+
+    fn placed(&self, keep_marks: bool) -> Cow<'_, Path> {
+        if !self.has_super_smooth() {
+            return Cow::Borrowed(self);
+        }
+        let mut out = self.clone();
+        for (at, node) in out.nodes.iter_mut().enumerate().filter(|(_, n)| n.is_super_smooth()) {
+            node.set_super_smooth(keep_marks);
+            if let Ok(to) = self.effective_place(at) {
+                node.move_to(to);
+                node.smooth = true;
+            }
+        }
+        Cow::Owned(out)
+    }
+}
+
+fn marked(shapes: &[Shape]) -> bool {
+    shapes.iter().any(|s| matches!(s, Shape::Path(p) if p.has_super_smooth()))
+}
+
+fn resolve(shapes: &mut [Shape]) {
+    for shape in shapes {
+        if let Shape::Path(p) = shape
+            && let Cow::Owned(new) = p.resolved()
+        {
+            *p = new;
+        }
+    }
+}
+
+/// `shapes` with their paths as the outline has them ([`Path::resolved`]).
+pub fn resolved_shapes(shapes: &[Shape]) -> Cow<'_, [Shape]> {
+    if !marked(shapes) {
+        return Cow::Borrowed(shapes);
+    }
+    let mut out = shapes.to_vec();
+    resolve(&mut out);
+    Cow::Owned(out)
+}
+
+impl Layer {
+    /// The layer with the paths of its drawing and its background as the outline has them
+    /// ([`Path::resolved`]).
+    pub fn resolved(&self) -> Cow<'_, Layer> {
+        let behind = self.info.background.as_ref().is_some_and(|b| marked(&b.shapes));
+        if !behind && !marked(&self.shapes) {
+            return Cow::Borrowed(self);
+        }
+        let mut out = self.clone();
+        resolve(&mut out.shapes);
+        if behind && let Some(background) = &mut out.info.background {
+            resolve(&mut background.shapes);
+        }
+        Cow::Owned(out)
+    }
+}
+
+#[cfg(test)]
+#[path = "super_smooth_tests.rs"]
+mod tests;
