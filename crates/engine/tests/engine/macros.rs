@@ -232,7 +232,14 @@ fn a_macro_saved_during_a_run_is_run_as_saved() {
     run(&mut s, "script.openScriptsFolder", json!({}));
     std::fs::create_dir_all(dir.join("Macros/Tools")).unwrap();
     let [beside, inside, deeper] = ["Beside", "Macros/Inside", "Macros/Tools/Deeper"].map(|file| dir.join(format!("{file}.fcmacro")));
-    let own = dir.join("Macros/Own.fcmacro");
+    let [own, linked] = ["Own", "Linked"].map(|name| dir.join(format!("Macros/{name}.fcmacro")));
+    // One of the folder is a link to a file elsewhere.
+    #[cfg(unix)]
+    {
+        let away = dir.join("Away.fcmacro");
+        std::fs::write(&away, json!({"format": "glyphcraft.macro", "version": 1, "title": "Linked", "steps": []}).to_string()).unwrap();
+        std::os::unix::fs::symlink(&away, &linked).unwrap();
+    }
     // The name, the file it is saved to (else the Macros folder), and what the run names it by.
     let cases = [
         ("Inner", None, json!("Inner")),
@@ -240,6 +247,7 @@ fn a_macro_saved_during_a_run_is_run_as_saved() {
         ("Inside", Some(&inside), json!("Inside")),
         ("Deeper", Some(&deeper), json!("Tools/Deeper")),
         ("Own", None, json!(own)),
+        ("Linked", None, json!(linked)),
     ];
     for (name, path, called) in cases {
         let save = |glyph: &str| {
