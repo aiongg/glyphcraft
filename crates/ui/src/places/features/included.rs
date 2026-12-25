@@ -102,6 +102,8 @@ pub struct Included {
     /// The window had the keyboard at the last look: other programs change files while it has not.
     focused: bool,
     pub list: Vec<Listed>,
+    /// How often the files were read: what was made of them before is old when it changes.
+    pub reads: u64,
     /// When the problems in the files were looked up.
     stamp: Option<Stamp>,
     /// The name of the file whose text shows.
@@ -117,16 +119,17 @@ impl Included {
         let (focused, returned) = app.window.as_ref().map_or((true, false), |ctx| ctx.input(|i| (i.focused, returns(i))));
         let back = focused && (!std::mem::replace(&mut self.focused, focused) || returned);
         let Some(doc) = app.session.active() else {
-            *self = Included::default();
+            *self = Included { reads: self.reads, ..Included::default() };
             return;
         };
         if self.read.as_ref().is_some_and(|read| read.document != doc.id) {
-            *self = Included { focused, ..Included::default() };
+            *self = Included { focused, reads: self.reads, ..Included::default() };
         }
         let texts = &mut app.view.typed_files;
         let over = self.list.iter().any(|l| l.gone && !texts.holds(doc.id, &l.file.name));
         if back || over || !self.read.as_ref().is_some_and(|read| read.holds(doc)) {
             self.read = Some(Read::of(doc));
+            self.reads = self.reads.wrapping_add(1);
             let files = include_files::files(&app.session).unwrap_or_default();
             let was = self.open_code();
             let shut: Vec<String> = self.list.iter().filter(|l| l.file.refusal().is_some()).map(|l| l.file.name.clone()).collect();
@@ -367,7 +370,7 @@ impl FeaturesPlace {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used, clippy::indexing_slicing)]
+#[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
 
@@ -375,7 +378,7 @@ mod tests {
     fn the_place_a_file_opens_a_feature_is_found_past_comments_and_mentions() {
         let code = "# feature liga {\nfeature aalt { feature liga; } aalt;\nfeature liga useExtension { sub f i by f_i; } liga;";
         let (start, end) = opening(code, "liga").unwrap();
-        assert_eq!((&code[start..end], &code[end..end + 13]), ("feature liga", " useExtension"));
+        assert_eq!((code.get(start..end), code.get(end..end + 13)), (Some("feature liga"), Some(" useExtension")));
         assert_eq!(opening(code, "smcp"), None);
         assert_eq!((parted("features/liga.fea"), parted("liga.fea")), (("features/", "liga.fea"), ("", "liga.fea")));
     }

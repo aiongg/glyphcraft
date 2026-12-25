@@ -292,30 +292,29 @@ impl Inliner {
         if !self.inside && (raw.starts_with(['/', '\\']) || raw.as_bytes().get(1) == Some(&b':')) {
             return Err(format!("the included file `{}` (line {}) is not named from the folder of the font", clip(raw), line()));
         }
-        let mut found = None;
+        // What the compiler may not read is not read here either: as there, one it may read stands in for it.
+        let check = if self.inside { None } else { crate::file_access::include_check() };
+        let (mut found, mut refused) = (None, None);
         for candidate in [self.root.join(raw), dir.join(raw)] {
-            if let Some(path) = self.real(&candidate) {
-                if self.inside && !path.starts_with(&self.root) {
-                    return Err(format!("the included file `{}` lies outside the folder of the imported file", clip(raw)));
-                }
-                found = Some(path);
-                break;
+            let Some(path) = self.real(&candidate) else { continue };
+            if self.inside && !path.starts_with(&self.root) {
+                return Err(format!("the included file `{}` lies outside the folder of the imported file", clip(raw)));
             }
+            if let Some(Err(why)) = check.as_ref().map(|check| (check.0)(&path)) {
+                refused.get_or_insert(why);
+                continue;
+            }
+            found = Some(path);
+            break;
         }
         let Some(path) = found else {
-            return Err(format!("the included file `{}` (line {}) does not exist", clip(raw), line()));
+            return Err(refused.unwrap_or_else(|| format!("the included file `{}` (line {}) does not exist", clip(raw), line())));
         };
         if let Some(text) = self.cache.get(&path) {
             return Ok((path, text.clone()));
         }
         if self.cache.len() >= glyphcraft_fea::MAX_INCLUDE_FILES {
             return Err(format!("the file includes more than {} files", glyphcraft_fea::MAX_INCLUDE_FILES));
-        }
-        // What the compiler may not read is not read here either.
-        if !self.inside
-            && let Some(check) = crate::file_access::include_check()
-        {
-            (check.0)(&path)?;
         }
         let text: std::sync::Arc<str> = match self.texts.get(&path) {
             Some(text) => text.strip_prefix('\u{feff}').map_or_else(|| text.clone(), Into::into),

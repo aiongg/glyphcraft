@@ -368,9 +368,9 @@ impl Place for FeaturesPlace {
         }
         if let Some(tag) = &self.files.chosen {
             let key = EntryKey { kind: EntryKind::Feature, name: tag.clone(), index: 0 };
-            self.rules.sync(&key, false, true, cx);
+            self.rules.sync(&key, false, Some(self.included.reads), cx);
         } else if let Some(entry) = &model.entry {
-            self.rules.sync(&entry.key, entry.automatic, false, cx);
+            self.rules.sync(&entry.key, entry.automatic, None, cx);
         }
         let paper = ui.max_rect();
         // Large letters leave the code half of the room.

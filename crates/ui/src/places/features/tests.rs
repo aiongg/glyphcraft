@@ -540,6 +540,18 @@ fn in_field(t: &mut TestApp) -> String {
     shown.unwrap()["value"].as_str().unwrap_or_default().to_string()
 }
 
+#[test]
+fn the_rules_of_a_feature_in_a_file_follow_the_text_of_the_file() {
+    let (mut t, folder) = including("rules", "feature smcp { sub n by n.sc; } smcp;");
+    press(&mut t, "Small Capitals");
+    assert!(comes(&mut t, "n → n.sc"));
+    run(&mut t, "font.features.setIncluded", json!({"include": "caps.fea", "code": "feature smcp { sub o by n.sc; } smcp;"}));
+    assert!(comes(&mut t, "o → n.sc"));
+    run(&mut t, "edit.undo", json!({}));
+    assert!(comes(&mut t, "n → n.sc"));
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
 /// `included::EDITS_FILES` is off: one reads a file here and changes it in another program.
 #[test]
 fn an_included_file_takes_no_typing_and_shows_what_another_program_wrote() {
@@ -874,6 +886,34 @@ fn what_is_typed_behind_a_save_goes_on_from_the_text_the_save_gave() {
             None if leaves || last != more[0] => assert_eq!((code(&t).as_str(), refused), (last, vec![]), "{}", t.app.status),
             None => assert_eq!((code(&t).as_str(), refused), (saved, vec![false]), "{}", t.app.status),
         }
+        let _ = std::fs::remove_file(&path);
+    }
+}
+
+/// The field may speak of the code from before the save once more in the pass after it, and the entry may have moved.
+#[test]
+fn what_is_typed_behind_a_save_finds_its_entry_a_pass_later_and_at_another_place() {
+    let was = "sub n by o;";
+    for moves in [false, true] {
+        let mut t = feature("ss01", was);
+        run(&mut t, "font.features.addFeature", json!({"tag": "calt", "code": "sub o by n;"}));
+        press(&mut t, "Stylistic Set 1");
+        type_in_code(&mut t, "# typed;");
+        let draft = t.app.view.font_info.features.drafts[0].clone();
+        let path = saved_as("typed-later");
+        let app = &mut t.app;
+        app.sent.push(Msg::run("file.saveAs", json!({"path": path})));
+        if moves {
+            app.sent.push(Msg::run("font.features.reorder", json!({"kind": "feature", "order": [1, 0]})));
+        }
+        app.drain();
+        let typed = "sub n by o;# typed; on";
+        let left = FeatureDraft { document: draft.document, key: draft.key, code: typed.into(), was: was.into(), ..Default::default() };
+        app.sent.push(Msg::View(ViewMsg::FeatureLeft(left)));
+        app.drain();
+        let codes: Vec<&str> = app.session.font().unwrap().features.features.iter().map(|f| f.code.as_str()).collect();
+        assert_eq!(codes, if moves { ["sub o by n;", typed] } else { [typed, "sub o by n;"] }, "{}", app.status);
+        assert!(app.view.font_info.features.drafts.is_empty());
         let _ = std::fs::remove_file(&path);
     }
 }

@@ -30,7 +30,7 @@ use glyphcraft_engine::include_files::File;
 use glyphcraft_model::{Features, Snippet};
 use serde_json::json;
 
-use super::{GlyphCraftApp, Msg, file_questions};
+use super::{GlyphCraftApp, Msg, ViewMsg, file_questions};
 use crate::panels::font_info::code_editor;
 use crate::places::features::included::EDITS_FILES;
 use crate::shell::font_info_tabs::{EntryKey, EntryKind, FeatureDraft};
@@ -315,8 +315,11 @@ fn given_since(app: &GlyphCraftApp, typed: &FeatureDraft) -> Option<(EntryKey, S
     let moved = locate(typed, &doc.font.features);
     let mut given = app.view.typed_given.iter().rev().filter(|g| g.document == typed.document && g.from == typed.was);
     let given = given.find(|g| g.key == typed.key || moved.as_ref() == Some(&g.key))?;
-    let now = given.key.snippet(&doc.font.features).is_some_and(|entry| entry.code == given.to);
-    now.then(|| (given.key.clone(), given.to.clone()))
+    // So may it after it got the code. One that has the code alone may be another entry.
+    let was = FeatureDraft { document: given.document, key: given.key.clone(), was: given.to.clone(), code_twin: true, ..FeatureDraft::default() };
+    let key = locate(&was, &doc.font.features)?;
+    let has = key.snippet(&doc.font.features).is_some_and(|entry| entry.code == given.to);
+    has.then(|| (key, given.to.clone()))
 }
 
 /// Whether nothing can be given now: a preview that something else than a place has open refuses every change.
@@ -535,11 +538,20 @@ pub(super) fn settled(app: &mut GlyphCraftApp) {
     }
 }
 
+/// Whether `msg` is what a field reports of the code typed in it.
+fn reports(msg: &Msg) -> bool {
+    match msg {
+        Msg::For(_, inner) => reports(inner),
+        Msg::View(view) => matches!(view, ViewMsg::FeatureDraft(_) | ViewMsg::FeatureLeft(_)),
+        _ => false,
+    }
+}
+
 /// Gives the documents what the person left: a field, or the document it was typed in. Returns what to say of those
 /// refused, each once: from then on they wait for [`keep`].
 pub(super) fn follow(app: &mut GlyphCraftApp) -> Vec<String> {
-    // While a save waits, so do reports from before a text was given.
-    if !app.held.waits() {
+    // While a save waits, so do reports from before a text was given; those that waited behind it run in this pass.
+    if !app.held.waits() && !app.sent.iter().any(reports) {
         app.view.typed_given.clear();
     }
     relocate(app);
