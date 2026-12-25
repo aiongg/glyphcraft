@@ -541,7 +541,7 @@ label = "Letters That Take a Mark"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{mark: name} → {mark, letters: [{glyph, group, form, holds?, locked?, reason?}]}"
+params = "{mark: name} → {mark, letters: [{glyph, group, form, holds?, locked?, reason?, waits?}]}"
 area = "components"
 milestone = "M6"
 summary = "Query: the letters known to carry a mark, those of the font and those it lacks, each with the form of the mark it would get and whether it lacks it, is missing, holds another form, is drawn its own way, lacks its letter, cannot be given it or has it already. Our own command."
@@ -561,7 +561,7 @@ label = "Add Accent"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{mark: name, glyphs?: [names]} → {mark, added, changed, skipped}"
+params = "{mark: name, glyphs?: [names]} → {mark, added, changed, waiting, skipped}"
 area = "components"
 milestone = "M6"
 summary = "Gives a mark to the letters known to carry it, in one undo step: missing letters are added, a letter that holds its letter alone gets the mark component on every master, one with another form of the mark is changed only when named. Our own command."
@@ -570,7 +570,7 @@ status = "inferred"
 own = true
 notes = "`crates/engine/src/cmd/mark_places.rs`; the rule for the result: `mark_giving.rs` beside it."
 guesses = [
-  "In every layer the mark ends up on an anchor, or as far from its base as other letters of the font have it; else the letter stays as it was and the reason is given. Where the base has nothing drawn yet the mark waits for its anchor.",
+  "In every layer the mark ends up on an anchor, or as far from its base as other letters of the font have it; else the letter stays as it was and the reason is given. Where the base has nothing drawn yet the mark waits for its anchor, and the answer names the letter and that base.",
   "Where alignment would move a part that is there, move the mark or count it in the width, it is turned off for the parts of that layer, as in a letter built anew.",
   "A mark that goes under one the letter has on the same side is not given, since that one would have to move; on another side it is.",
   "Another form of the mark that was placed by hand keeps its place when it is exchanged.",

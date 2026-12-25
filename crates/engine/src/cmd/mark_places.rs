@@ -29,7 +29,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Letters That Take a Mark",
             [],
             None,
-            "{mark: name} the letters known to carry the mark: those of the font in its order, then those it lacks. `group` is \"lacks\" (holds its letter without the mark), \"missing\" (not in the font, or nothing drawn), \"otherAccent\" (holds another form of the mark), \"ownDrawing\" (drawn or built otherwise), \"letterMissing\" (the font lacks a glyph it is built of), \"notPossible\" (the mark cannot be given; `reason` says why) or \"has\". `form` is the form of the mark the letter would get, `holds` the other one it has now → {mark, letters: [{glyph, group, form, holds?, locked?, reason?}]}",
+            "{mark: name} the letters known to carry the mark: those of the font in its order, then those it lacks. `group` is \"lacks\" (holds its letter without the mark), \"missing\" (not in the font, or nothing drawn), \"otherAccent\" (holds another form of the mark), \"ownDrawing\" (drawn or built otherwise), \"letterMissing\" (the font lacks a glyph it is built of), \"notPossible\" (the mark cannot be given; `reason` says why) or \"has\". `form` is the form of the mark the letter would get, `holds` the other one it has now; `waits` says what drawing the mark would wait for → {mark, letters: [{glyph, group, form, holds?, locked?, reason?, waits?}]}",
             has_doc,
             mark_places
         ),
@@ -38,7 +38,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Add Accent",
             [],
             None,
-            "{mark: name, glyphs?: [names] (default every letter glyph.markPlaces groups as \"lacks\" or \"missing\", locked ones aside)} gives the mark to the letters, in one undo step. A letter the font lacks is added; one that holds its letter alone gets the mark component on every master, on its anchor; one that holds another form of the mark, only when named here, has that component pointed at the new form. `mark` names a plain mark, and each letter takes the form its recipe prefers, or a form with a suffix, and each takes exactly that. A letter whose accent is drawn stays as it is, and so does one on which the mark would neither stand on an anchor nor where other letters have it, or would come under a mark that is there → {mark, added: [names], changed: [names], skipped: [{glyph, reason}]}",
+            "{mark: name, glyphs?: [names] (default every letter glyph.markPlaces groups as \"lacks\" or \"missing\", locked ones aside)} gives the mark to the letters, in one undo step. A letter the font lacks is added; one that holds its letter alone gets the mark component on every master, on its anchor; one that holds another form of the mark, only when named here, has that component pointed at the new form. `mark` names a plain mark, and each letter takes the form its recipe prefers, or a form with a suffix, and each takes exactly that. A letter whose accent is drawn stays as it is, and so does one on which the mark would neither stand on an anchor nor where other letters have it, or would come under a mark that is there. A letter whose base has nothing drawn yet gets the mark, which goes on its anchor with the first outline; `waiting` names those among the added and changed → {mark, added: [names], changed: [names], waiting: [{glyph, reason}], skipped: [{glyph, reason}]}",
             has_doc,
             add_mark
         ),
@@ -84,6 +84,14 @@ enum Group {
     Own(String),
     NoLetter(String),
     Has,
+}
+
+/// A letter that got the mark.
+struct Given {
+    /// The glyph is new to the font.
+    new: bool,
+    /// What drawing the mark waits for.
+    waits: Option<String>,
 }
 
 pub(super) struct Look<'a> {
@@ -208,8 +216,8 @@ impl<'a> Look<'a> {
         if all(State::Empty) { Group::Missing } else { Group::Lacks }
     }
 
-    /// Gives `letter` the mark in `font`: whether the glyph is new to it. An error leaves `font` half done.
-    fn give(&self, font: &mut Font, letter: &Letter) -> std::result::Result<bool, String> {
+    /// Gives `letter` the mark in `font`. An error leaves `font` half done.
+    fn give(&self, font: &mut Font, letter: &Letter) -> std::result::Result<Given, String> {
         let before = font.clone();
         let new = font.glyph(&letter.name).is_none();
         if new {
@@ -229,8 +237,8 @@ impl<'a> Look<'a> {
             let mut slot = font.glyph_mut(&letter.name).map_err(|e| e.to_string())?;
             *slot = glyph;
         }
-        giving.check(&before, font)?;
-        Ok(new)
+        let waits = giving.check(&before, font)?;
+        Ok(Given { new, waits })
     }
 }
 
@@ -261,11 +269,13 @@ fn mark_places(s: &mut Session, v: &Value) -> Result<Value> {
                 Group::NoLetter(why) => ("letterMissing", None, Some(why)),
                 Group::Has => ("has", None, None),
             };
+            let mut waits = None;
             // Whether it can be given is found by giving it, to a copy of the font.
-            if matches!(group, "lacks" | "missing" | "otherAccent")
-                && let Err(why) = look.give(&mut Font::clone(font), letter)
-            {
-                (group, reason) = ("notPossible", Some(why));
+            if matches!(group, "lacks" | "missing" | "otherAccent") {
+                match look.give(&mut Font::clone(font), letter) {
+                    Ok(given) => waits = given.waits,
+                    Err(why) => (group, reason) = ("notPossible", Some(why)),
+                }
             }
             out.insert("group".into(), json!(group));
             if let Some(held) = holds {
@@ -273,6 +283,9 @@ fn mark_places(s: &mut Session, v: &Value) -> Result<Value> {
             }
             if let Some(why) = reason {
                 out.insert("reason".into(), json!(why));
+            }
+            if let Some(what) = waits {
+                out.insert("waits".into(), json!(what));
             }
             if font.glyph(&letter.name).is_some_and(|g| g.info.locked) {
                 out.insert("locked".into(), json!(true));
@@ -312,7 +325,7 @@ fn add_mark(s: &mut Session, v: &Value) -> Result<Value> {
         None => letters.iter().filter(|l| !locked(&l.name) && matches!(look.group(l), Group::Lacks | Group::Missing)).collect(),
     };
     let mut next = Font::clone(&font);
-    let (mut added, mut changed) = (Vec::new(), Vec::new());
+    let (mut added, mut changed, mut waiting) = (Vec::new(), Vec::new(), Vec::new());
     for letter in wanted {
         crate::work::check()?;
         match look.group(letter) {
@@ -323,9 +336,12 @@ fn add_mark(s: &mut Session, v: &Value) -> Result<Value> {
                 // One that fails leaves no trace, not even an anchor on a part.
                 let mut trial = next.clone();
                 match look.give(&mut trial, letter) {
-                    Ok(new) => {
+                    Ok(given) => {
                         next = trial;
-                        if new { added.push(letter.name.clone()) } else { changed.push(letter.name.clone()) }
+                        if let Some(reason) = given.waits {
+                            waiting.push(json!({"glyph": letter.name, "reason": reason}));
+                        }
+                        if given.new { added.push(letter.name.clone()) } else { changed.push(letter.name.clone()) }
                     }
                     Err(reason) => skip(&letter.name, reason),
                 }
@@ -337,5 +353,5 @@ fn add_mark(s: &mut Session, v: &Value) -> Result<Value> {
         *f = next;
         Ok(())
     })?;
-    Ok(json!({"mark": look.mark.name, "added": added, "changed": changed, "skipped": skipped}))
+    Ok(json!({"mark": look.mark.name, "added": added, "changed": changed, "waiting": waiting, "skipped": skipped}))
 }
