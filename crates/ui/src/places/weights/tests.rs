@@ -205,6 +205,77 @@ fn tab_holds_the_next_problem_and_the_grid_shows_them_all() {
     assert_eq!(t.ok("ui.inspect", json!({}))["places"]["first"]["place"], json!("glyphs"));
 }
 
+/// Whether a text with `part` in it shows once the pointer rests on `at`.
+fn tells(t: &mut TestApp, at: egui::Pos2, part: &str) -> bool {
+    hover(t, at);
+    t.frames.advance(2.0);
+    t.frames(3);
+    t.frames.texts().iter().any(|run| run.text.contains(part))
+}
+
+/// The box of o turns by half on the way to Bold, so nothing is left of it in Medium.
+#[test]
+fn a_start_that_distorts_a_style_names_the_part_the_master_and_the_style() {
+    let mut t = started();
+    let bold = masters(&t.app.session)[1].clone();
+    t.app.session.execute("path.makeNodeFirst", &json!({"glyph": "o", "layer": bold, "point": [0, 2]})).unwrap();
+    go(&mut t, json!({"place": "weights", "glyph": "n", "view": "masters"}));
+    let row = rect(&mut t, "Different start node").center();
+    assert!(tells(&mut t, row, "The outer shape (path 1) begins at another node in "));
+    assert!(tells(&mut t, row, "Medium is distorted"));
+}
+
+/// Both drawings of o have the same nodes, and the foot of its Bold crosses the stem.
+#[test]
+fn a_drawing_that_matches_and_is_torn_is_no_drawing_without_problems() {
+    let mut t = started();
+    t.app
+        .session
+        .edit("torn", |font| {
+            for (layer, foot) in font.glyph_mut("o")?.layers.iter_mut().zip([180.0, -150.0]) {
+                let nodes = [(0.0, 0.0), (foot, 0.0), (200.0, 350.0), (100.0, 500.0), (0.0, 500.0)];
+                layer.shapes = vec![Shape::Path(Path::new(true, nodes.map(|(x, y)| Node::new(x, y, NodeKind::Line)).to_vec()))];
+            }
+            Ok(())
+        })
+        .unwrap();
+    go(&mut t, json!({"place": "weights", "glyph": "n", "view": "masters"}));
+    assert!(!no_problems(&mut t));
+    let row = rect(&mut t, "Path crosses itself").center();
+    assert!(tells(&mut t, row, "A path crosses itself in Bold, and not in Regular."));
+    click(&mut t, "Path crosses itself");
+    assert!(held(&mut t) == "o" && named(&mut t, "Fix") == 1, "it can be drawn again");
+}
+
+/// Another place asks for one of two glyphs with a fault, and for the drawing to look at.
+#[test]
+fn a_place_can_ask_for_the_problems_of_some_glyphs() {
+    let mut t = started();
+    let bold = masters(&t.app.session)[1].clone();
+    for glyph in ["h", "o"] {
+        t.app.session.execute("path.makeNodeFirst", &json!({"glyph": glyph, "layer": bold, "point": [0, 2]})).unwrap();
+    }
+    go(&mut t, json!({"place": "weights", "view": "masters", "glyph": "o", "problems": ["o"], "master": bold}));
+    t.frames(20);
+    assert_eq!((held(&mut t).as_str(), named(&mut t, "Different start node")), ("o", 1));
+    assert_eq!(t.ok("ui.inspect", json!({}))["places"]["first"]["weight"], json!(2), "Bold is held");
+    click(&mut t, "Show All");
+    assert_eq!((named(&mut t, "Different start node"), named(&mut t, "Show All")), (2, 0));
+    // Once the glyphs that were asked for are repaired, the others are back.
+    go(&mut t, json!({"place": "weights", "view": "masters", "glyph": "o", "problems": ["o"], "master": bold}));
+    fix(&mut t);
+    t.frames(20);
+    assert_eq!((named(&mut t, "Different start node"), named(&mut t, "Show All")), (1, 0));
+}
+
+#[test]
+fn glyphs_without_room_are_found_in_the_replies_of_commands_within_commands() {
+    let one = |glyph: &str| json!({"glyph": glyph, "layer": "m02", "share": 0.5});
+    let within = json!({"master": {}, "results": [{"glyphs": ["a", "g"], "limited": [one("a"), one("g")]}, {"limited": [one("a")]}]});
+    assert_eq!(super::limited(&json!({"results": [{}, within, null]})), ["a", "g"]);
+    assert!(super::limited(&json!({"results": [{"glyphs": ["a"]}]})).is_empty());
+}
+
 /// The letters to repair are those Checks counts, and what it keeps as a detail is only looked at.
 #[test]
 fn letters_to_repair_and_to_look_at_are_parted_as_in_checks() {
@@ -213,9 +284,7 @@ fn letters_to_repair_and_to_look_at_are_parted_as_in_checks() {
     let mut places = t.app.places.take().unwrap();
     let rule = places.with(&mut t.app, false, |_, cx| Rule::read(cx)).unwrap();
     let kink = super::faults::Kink { shape: 0, node: 0, angle: 9.0, location: vec![500.0], between: ("m01".into(), "m02".into()) };
-    for what in
-        [What::Undrawn, What::Points, What::Types, What::Shapes(1, 2), What::Parts, What::Anchors(None), What::Said("why".into())]
-    {
+    for what in [What::Undrawn, What::Points, What::Types, What::Shapes(1, 2), What::Parts, What::Anchors(None), What::Said("why".into())] {
         assert!(!rule.blends(&what), "{what:?}");
     }
     for what in [What::Order, What::Direction, What::Start, What::Kink(kink)] {
@@ -948,6 +1017,33 @@ fn a_font_with_one_weight_gets_a_second_one() {
     assert_ne!(sides(&t, "n", 0), sides(&t, "n", 1), "its strokes are thicker");
     assert_eq!(steps(&t), before + 1);
     assert_eq!(t.ok("ui.inspect", json!({}))["places"]["first"]["weight"], json!(1), "the new weight is held");
+}
+
+/// The stems of n are 100 units thick, 100 apart and 50 from either side. Bold would be 73 units thicker, and only 27 would be
+/// left of the counter.
+#[test]
+fn a_bold_leaves_the_counter_of_a_narrow_letter_open() {
+    let mut t = one_drawing();
+    let corners = [(50, 0), (150, 0), (150, 400), (250, 400), (250, 0), (350, 0), (350, 500), (50, 500)];
+    t.app
+        .session
+        .edit("stems", |font| {
+            let layer = &mut font.glyph_mut("n")?.layers[0];
+            let nodes = corners.map(|(x, y)| Node::new(f64::from(x), f64::from(y), NodeKind::Line));
+            layer.shapes = vec![Shape::Path(Path::new(true, nodes.to_vec()))];
+            layer.width = 400.0;
+            Ok(())
+        })
+        .unwrap();
+    t.frames(3);
+    pick(&mut t, "Add Master", "Heavier: Bold");
+    let font = t.app.session.font().unwrap().clone();
+    let layer = &font.glyph("n").unwrap().layers[1];
+    let [Shape::Path(path)] = layer.shapes.as_slice() else { panic!("{:?}", layer.shapes) };
+    let mut edges: Vec<f64> = path.nodes.iter().map(|n| n.x).collect();
+    edges.sort_by(f64::total_cmp);
+    edges.dedup();
+    assert_eq!((edges, layer.width), (vec![30.0, 170.0, 230.0, 370.0], 400.0));
 }
 
 #[test]

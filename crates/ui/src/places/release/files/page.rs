@@ -17,9 +17,9 @@ use crate::places::release::work::Running;
 use crate::places::shared::line::Line;
 use crate::places::shared::weights::Weight;
 use crate::places::tokens::{Look, font, part};
+use crate::places::weights;
 use crate::places::weights::faults::{self, What};
-use crate::places::weights::pane::tell;
-use crate::places::weights::{self, WeightsWords};
+use crate::places::weights::pane::{Telling, tell};
 use crate::places::{PlaceCx, Seen};
 
 /// Most files, glyphs and messages a list shows.
@@ -227,7 +227,7 @@ fn unblended(ui: &mut Ui, cx: &mut PlaceCx<'_>, plan: &Plan, letters: Vec<Arc<st
     let (repaired, left): (Vec<Arc<str>>, Vec<Arc<str>>) = letters.into_iter().partition(|name| plan.matchable.contains(name));
     let known = by_hand.take().filter(|known| Arc::ptr_eq(&known.font, &doc.font) && known.of == left);
     let known = known.unwrap_or_else(|| {
-        let told = what_is_wrong(cx, &left, &Env::of(ui).words::<WeightsWords>());
+        let told = what_is_wrong(cx, &left, &Telling::of(ui));
         ByHand { font: Arc::clone(&doc.font), of: left, told }
     });
     panel::list(ui, |ui| {
@@ -244,7 +244,7 @@ fn unblended(ui: &mut Ui, cx: &mut PlaceCx<'_>, plan: &Plan, letters: Vec<Arc<st
 }
 
 /// What is wrong with each of `letters`, which no order and no first point makes match.
-fn what_is_wrong(cx: &mut PlaceCx<'_>, letters: &[Arc<str>], words: &WeightsWords) -> Vec<(Arc<str>, String)> {
+fn what_is_wrong(cx: &mut PlaceCx<'_>, letters: &[Arc<str>], words: &Telling) -> Vec<(Arc<str>, String)> {
     let doc = Rc::clone(&cx.view.doc);
     let mut out = Vec::new();
     for name in letters.iter().take(LETTERS) {

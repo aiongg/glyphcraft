@@ -13,7 +13,7 @@ use super::columns::{self, Column, Source};
 use super::edit::{Edit, batch, step};
 use super::family::same;
 use super::faults::{Fault, What as Broken};
-use super::{Change, Drag, Show, Typing, Weights, WeightsWords, What, fill};
+use super::{Change, Drag, Show, THICKER, Typing, Weights, WeightsWords, What, fill};
 use crate::places::edit::space::links::{self, Entered};
 use crate::places::kit::{self, lay, number, press, say};
 use crate::places::shared::line::{Side, Stage};
@@ -296,8 +296,11 @@ impl Weights {
             // A width is given by the room on the right.
             What::Width => edit.set_side(Side::Right, delta),
         };
-        if let Some(command) = command {
-            cx.edit(command);
+        match command {
+            // It may find no room for all of it, which its reply says.
+            Some(command) if what == What::Stem => cx.ask(THICKER, &command.id, command.params),
+            Some(command) => cx.edit(command),
+            None => {}
         }
     }
 

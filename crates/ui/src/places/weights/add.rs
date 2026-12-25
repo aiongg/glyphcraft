@@ -3,6 +3,7 @@
 //! it is a style that is calculated.
 
 use craft::ui::runtime::commands::CommandRef;
+use glyphcraft_engine::stem_width;
 use glyphcraft_model::{Font, Layer, Master, axes};
 use serde_json::{Map, Value, json};
 
@@ -18,6 +19,15 @@ use crate::places::shared::weights::Weight;
 
 /// How much thicker a stroke is a hundred steps further on.
 const RATIO: f64 = 1.2;
+/// How much of the counter of a plain letter, and of the room beside it, thicker strokes take where the letters keep their
+/// width. The counter of the n is a quarter to a third smaller in the Bold of Oswald and Inter than in their Regular, and
+/// those letters are wider too.
+const OF_COUNTER: f64 = 0.4;
+const OF_SIDES: f64 = 0.5;
+/// The least part of a step that is made however little room there is: a Bold has to look like one.
+const LEAST: f64 = 0.5;
+/// How much of the change of an upright stroke a level one gets: 0.7 from the Regular to the Bold of Oswald and Inter.
+pub(super) const LEVEL: f64 = 0.7;
 /// The stroke of a font that has no letter to measure, as a part of the em.
 const STEM: f64 = 0.08;
 /// Most letters that are made thicker in one go.
@@ -59,6 +69,27 @@ enum How {
     Beyond,
     /// A second drawing, begun from the only one, which lies at this place and has this number.
     Second { here: f64, class: f64 },
+}
+
+/// What the letter a font is judged by says of its strokes: how thick they are, the room between them, and the room beside the
+/// letter that one stroke has.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct Plain {
+    stem: Option<f64>,
+    counter: Option<f64>,
+    side: Option<f64>,
+}
+
+/// How much thicker strokes get from the number `class` to `to`, in units; less than nothing for thinner ones.
+fn amount(plain: Plain, em: f64, class: f64, to: f64, sides: Sides) -> f64 {
+    let wanted = plain.stem.unwrap_or(em * STEM) * (RATIO.powf((to - class) / 100.0) - 1.0);
+    let mut most = wanted;
+    if sides == Sides::Give {
+        // Half of it goes into the counter from either side, and half into the room at each side.
+        let rooms = [plain.counter.map(|v| v * OF_COUNTER), plain.side.map(|v| 2.0 * v * OF_SIDES)];
+        most = rooms.into_iter().flatten().fold(wanted, f64::min).max(wanted * LEAST);
+    }
+    (if wanted > 0.0 { most } else { wanted }).round().clamp(-1000.0, 1000.0)
 }
 
 /// The usual weight after `from` on the way out, and past the usual ones a step of a hundred.
@@ -149,8 +180,18 @@ pub fn ready(
         return Some(Err(fill(words.too_many.as_str(), "count", &MAX_LETTERS.to_string())));
     }
     let start = view.at(doc.start);
-    let stem = scripts::plain_letter(doc).and_then(|name| stems.of(&start.get(&name), start.em()));
-    let command = command(doc, &plan, sides, stem, &fill(words.add_step.as_str(), "name", &plan.name))?;
+    let plain = scripts::plain_letter(doc).map(|name| {
+        let letter = start.get(&name);
+        let stem = stems.of(&letter, start.em());
+        // A letter without strokes, such as a box, says nothing of the room either.
+        let strokes = stem.is_some();
+        Plain {
+            stem,
+            counter: stem_width::counter(&letter.outline).filter(|_| strokes),
+            side: Some((letter.left() + letter.right()) / 2.0).filter(|_| strokes),
+        }
+    });
+    let command = command(doc, &plan, sides, plain.unwrap_or_default(), &fill(words.add_step.as_str(), "name", &plan.name))?;
     Some(Ok((plan, command)))
 }
 
@@ -262,8 +303,8 @@ fn too_many(doc: &Doc, plan: &Plan) -> bool {
     matches!(plan.how, How::Second { .. }) && doc.font.glyphs.len() > MAX_LETTERS
 }
 
-/// The command that adds the weight. `stem` is how thick an n of the start is.
-fn command(doc: &Doc, plan: &Plan, sides: Sides, stem: Option<f64>, label: &str) -> Option<CommandRef> {
+/// The command that adds the weight. `plain` is the n of the start.
+fn command(doc: &Doc, plan: &Plan, sides: Sides, plain: Plain, label: &str) -> Option<CommandRef> {
     let font = &doc.font;
     let start = doc.weights.get(doc.start)?;
     // Every other axis stays where the row of weights lies.
@@ -307,8 +348,7 @@ fn command(doc: &Doc, plan: &Plan, sides: Sides, stem: Option<f64>, label: &str)
                     steps.push(style(font, name, at, own));
                 }
             }
-            let stem = stem.unwrap_or(f64::from(font.units_per_em) * STEM);
-            let amount = (stem * (RATIO.powf((plan.class - class) / 100.0) - 1.0)).round().clamp(-1000.0, 1000.0);
+            let amount = amount(plain, f64::from(font.units_per_em), class, plan.class, sides);
             let drawn = |is: &dyn Fn(&Layer) -> bool| -> Vec<&str> {
                 font.glyphs.iter().filter(|g| g.layer(id).is_some_and(|l| !l.shapes.is_empty() && is(l))).map(|g| g.name.as_str()).collect()
             };
@@ -316,7 +356,11 @@ fn command(doc: &Doc, plan: &Plan, sides: Sides, stem: Option<f64>, label: &str)
             let mut thicker = Vec::new();
             if !letters.is_empty() && amount != 0.0 {
                 let counters = if sides == Sides::Give { "squish" } else { "auto" };
-                thicker.push(step("filter.changeWeight", json!({ "glyphs": letters, "layer": "$master", "amount": amount, "counters": counters })));
+                let level = (amount * LEVEL).round();
+                thicker.push(step(
+                    "filter.changeWeight",
+                    json!({ "glyphs": letters, "layer": "$master", "amount": amount, "horizontal": level, "counters": counters }),
+                ));
                 // A stroke grows by half on either side. A mark without a width of its own keeps none.
                 let wide = drawn(&|l| l.width > 0.0);
                 if sides == Sides::Stay && !wide.is_empty() {

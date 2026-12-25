@@ -44,6 +44,7 @@ pub mod steps;
 pub mod styles;
 pub mod word;
 
+use std::collections::HashSet;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -123,18 +124,21 @@ craft::ui::words! {
         fault_anchor: "glyphcraftWeights.faultAnchor" = "Not every drawing has the anchor {anchor}.";
         fault_anchors: "glyphcraftWeights.faultAnchors" = "{weight} has other anchors than {other}.";
         fault_kink: "glyphcraftWeights.faultKink" = "A node is smooth in {weight} and in {other}, and turns by {angle}° between them.";
+        /// The drawings blend, and one of them has a flaw that the others do not have.
+        fault_crosses: "glyphcraftWeights.faultCrosses" = "A path crosses itself in {weight}, and not in {other}.";
+        fault_closed: "glyphcraftWeights.faultClosed" = "A path has hardly any room inside in {weight}.";
+        fault_handle: "glyphcraftWeights.faultHandle" = "A handle points back into its curve in {weight}, and not in {other}.";
         smooth: "glyphcraftWeights.smooth" = "Smooth Node between Masters";
-        repair_start: "glyphcraftWeights.repairStart" = "Match Start Node";
-        repair_order: "glyphcraftWeights.repairOrder" = "Match Path Order";
-        repair_direction: "glyphcraftWeights.repairDirection" = "Match Path Direction";
-        /// Components on one side and paths on the other, or a component that is missing.
-        repair_parts: "glyphcraftWeights.repairParts" = "Match Components";
+        repair_order: "glyphcraftWeights.repairOrder" = "Fix Order";
         repair_again: "glyphcraftWeights.repairAgain" = "Redraw from Other Masters";
         /// Said once a drawing began again as a copy.
         copied_lighter: "glyphcraftWeights.copiedLighter" = "Copied from {other}: make it lighter now.";
         copied_bolder: "glyphcraftWeights.copiedBolder" = "Copied from {other}: make it bolder now.";
         /// Where the two differ in more than their weight, or one holds another weight than the one that was filled.
         copied: "glyphcraftWeights.copied" = "Copied from {other}: draw {weight} now.";
+        /// Said of glyphs whose strokes and counters left no room for all of a change of weight.
+        limited_one: "glyphcraftWeights.limitedOne" = "{letter} had no room for the whole change. Look at it.";
+        limited_many: "glyphcraftWeights.limitedMany" = "{count} glyphs had no room for the whole change. Look at them.";
         /// Said once a drawing began again as more than a copy.
         began_again: "glyphcraftWeights.beganAgain" = "{weight} is made from the other weights now.";
         heavier: "glyphcraftWeights.heavier" = "Heavier: {name}";
@@ -176,6 +180,14 @@ pub const DEF: PlaceDef = PlaceDef {
     shows: true,
     make: || Box::new(Weights::default()),
 };
+
+/// What the question that gives a letter another thickness is called.
+const THICKER: &str = "thicker";
+/// Most glyphs that another place asks for at once, and that a message opens in Edit.
+const MAX_ASKED: usize = 5_000;
+const MAX_OPENED: usize = 50;
+/// How deep the replies of commands within commands are read.
+const MAX_WITHIN: usize = 6;
 
 /// How many times the usual size the letters can have.
 const ZOOM: std::ops::RangeInclusive<f32> = 0.25..=20.0;
@@ -266,12 +278,16 @@ pub struct Weights {
     stems: Stems,
     /// How the drawing that doesn't blend begins again, for one state of the font, and its layer.
     again: Option<Begun>,
+    /// The words for what a command answers, which comes without a window.
+    says: Option<Arc<WeightsWords>>,
     /// What to say once the drawing that begins again is there.
     begun: Option<String>,
     /// The row of the held glyph in the compatibility of the masters is closed.
     shut: bool,
     /// That list scrolls to the row in the next pass.
     reveal: bool,
+    /// The glyphs another place asked for: the list has only their rows.
+    only: Option<HashSet<Arc<str>>>,
     /// The plain letters shown beside the held one.
     beside: Option<(Arc<Font>, Arc<str>, Vec<char>)>,
 }
@@ -303,12 +319,30 @@ impl Default for Weights {
             faults: Faults::default(),
             stems: Stems::default(),
             again: None,
+            says: None,
             begun: None,
             shut: false,
             reveal: false,
+            only: None,
             beside: None,
         }
     }
+}
+
+/// The glyphs that `reply`, or the reply of a command within it, calls `limited`: they got a smaller part of a change of weight
+/// than was asked for, or none. Each once, in the order of the reply.
+fn limited(reply: &Value) -> Vec<String> {
+    fn read(reply: &Value, depth: usize, out: &mut Vec<String>) {
+        let list = |key: &str| reply.get(key).and_then(Value::as_array).into_iter().flatten();
+        out.extend(list("limited").filter_map(|one| one.get("glyph")?.as_str()).map(str::to_string));
+        if depth > 0 {
+            list("results").for_each(|within| read(within, depth - 1, out));
+        }
+    }
+    let (mut out, mut seen) = (Vec::new(), HashSet::new());
+    read(reply, MAX_WITHIN, &mut out);
+    out.retain(|name| seen.insert(name.clone()));
+    out
 }
 
 /// `text` with `{name}` filled in.
@@ -350,10 +384,15 @@ impl Weights {
         }
     }
 
-    /// Goes to the place between the drawings where `name` may turn or breaks. One that does not blend has no picture
-    /// there.
-    fn show_fault(&mut self, cx: &PlaceCx<'_>, name: &str) {
+    /// Goes to the drawing of `name` that has a flaw, or to the place between the drawings where it may turn or breaks. One
+    /// that does not blend has no picture there.
+    fn show_fault(&mut self, cx: &mut PlaceCx<'_>, name: &str) {
         let Some((fault, glyph)) = self.faults.of(name).zip(cx.view.doc.font.glyph(name)) else { return };
+        if let Some(layer) = fault.flawed() {
+            (self.mode, self.show) = (Mode::Letter, Show::Drawings);
+            cx.hold_drawing(layer);
+            return;
+        }
         if self.faults.blends(&fault)
             && let Some(at) = fault.place(&cx.view.doc, glyph)
         {
@@ -451,6 +490,7 @@ impl Place for Weights {
     }
 
     fn middle(&mut self, ui: &mut Ui, canvas: &Response, cx: &mut PlaceCx<'_>) {
+        self.says = Some(Env::of(ui).words());
         self.hold_asked(cx);
         if self.faults.work(cx) {
             ui.ctx().request_repaint();
@@ -536,7 +576,9 @@ impl Place for Weights {
         true
     }
 
-    fn open(&mut self, at: &Value, _: &mut PlaceCx<'_>) {
+    /// `view`: a list, or the view of one glyph or of a word. `problems`: the names of glyphs, for a list of problems with only
+    /// their rows. `master`: the layer id of the drawing to hold.
+    fn open(&mut self, at: &Value, cx: &mut PlaceCx<'_>) {
         match at.get("view").and_then(Value::as_str) {
             Some("letter") => self.mode = Mode::Letter,
             Some("word") => self.mode = Mode::Word,
@@ -548,6 +590,18 @@ impl Place for Weights {
             None => {}
         }
         self.typing = None;
+        if let Some(names) = at.get("problems").and_then(Value::as_array) {
+            self.only = Some(names.iter().filter_map(Value::as_str).take(MAX_ASKED).map(Arc::from).collect());
+        } else if at.get("glyph").is_some() {
+            self.only = None;
+        }
+        if at.get("glyph").is_some() {
+            (self.shut, self.reveal) = (false, true);
+        }
+        if let Some(layer) = at.get("master").and_then(Value::as_str) {
+            self.lists.follow = true;
+            cx.hold_drawing(layer);
+        }
     }
 
     fn view(&mut self, what: Move, _: &mut PlaceCx<'_>) -> bool {
@@ -577,10 +631,19 @@ impl Place for Weights {
         if tag == ADDED && out.is_err() {
             self.hold_next = None;
         }
-        if tag == AGAIN
-            && let Some(words) = self.begun.take().filter(|_| out.is_ok())
-        {
-            cx.say_undo(words);
+        let begun = if tag == AGAIN { self.begun.take() } else { None };
+        let (Ok(reply), Some(words)) = (out, &self.says) else { return };
+        let names = if [ADDED, AGAIN, THICKER].contains(&tag) { limited(reply) } else { Vec::new() };
+        let no_room = match names.as_slice() {
+            [] => None,
+            [one] => Some(fill(words.limited_one.as_str(), "letter", &cx.view.doc.show(one))),
+            all => Some(fill(words.limited_many.as_str(), "count", &all.len().to_string())),
+        };
+        match (begun, no_room) {
+            (Some(begun), Some(no_room)) => cx.say_undo(format!("{begun} {no_room}")),
+            (Some(begun), None) => cx.say_undo(begun),
+            (None, Some(no_room)) => cx.say_open(no_room, names.into_iter().take(MAX_OPENED).collect()),
+            (None, None) => {}
         }
     }
 

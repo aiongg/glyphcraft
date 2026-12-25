@@ -26,6 +26,7 @@ use glyphcraft_engine::interp_cache::SessionInterpExt as _;
 use glyphcraft_model::{Font, Glyph, Layer, NodeKind, Path, Shape};
 use serde_json::{Value, json};
 
+use super::doc::Doc;
 use super::part_names::{Outline, Part};
 use super::store::parts;
 use crate::places::PlaceCx;
@@ -320,7 +321,7 @@ impl Watch {
                 bent && !stops(told) && (between || breaks(told).next().is_some())
             };
             let Some(first) = causes.iter().find(bends) else { continue };
-            let Some(cause) = self.told_of(font, about, first, cx) else { continue };
+            let Some(cause) = self.told_of(about, first, cx) else { continue };
             let mut distorted: Vec<usize> = causes.iter().filter(bends).flat_map(breaks).collect();
             distorted.sort_unstable();
             distorted.dedup();
@@ -346,68 +347,12 @@ impl Watch {
         }
         let causes = causes(glyph, cx);
         let told = causes.iter().find(|told| stops(told) && kind_of(told).is_some())?;
-        self.told_of(font, glyph, told, cx)
+        self.told_of(glyph, told, cx)
     }
 
     /// One of the engine's causes, with the master to name.
-    fn told_of(&self, font: &Font, glyph: &Glyph, told: &Value, cx: &mut PlaceCx<'_>) -> Option<Cause> {
-        let kind = kind_of(told)?;
-        let layer = |key: &str| told.get(key).and_then(Value::as_str).and_then(|id| glyph.layers.iter().find(|l| l.id == id));
-        let (first, second) = (layer("layer")?, layer("against")?);
-        let majority = told.get("majority").and_then(Value::as_bool).unwrap_or_default();
-        let (against, turned) = if majority {
-            (Against::Rest, false)
-        } else {
-            match self.changed_last(glyph, first, second, cx) {
-                Some(turned) => (Against::One, turned),
-                None => (Against::Either, false),
-            }
-        };
-        let (named, other) = if turned { (second, first) } else { (first, second) };
-        let doc = std::rc::Rc::clone(&cx.view.doc);
-        let number = |key: &str| told.get(key).and_then(Value::as_u64).unwrap_or_default();
-        let (count, others) = if turned { (number("others"), number("count")) } else { (number("count"), number("others")) };
-        let mut steps = told.get(if turned { "repairAgainst" } else { "repair" }).and_then(Value::as_array).cloned().unwrap_or_default();
-        let at = told.get("shape").and_then(Value::as_u64).and_then(|at| usize::try_from(at).ok()).unwrap_or_default();
-        let path = first.shapes.iter().take(at.saturating_add(1)).filter(|shape| matches!(shape, Shape::Path(_))).count().max(1);
-        let made = components(named).next().is_some() && !named.shapes.iter().any(|shape| matches!(shape, Shape::Path(_)));
-        let mut parts: Vec<Part> = Vec::new();
-        for name in components(if made { named } else { other }) {
-            if !parts.iter().any(|part| part.name == name) {
-                parts.push(Part::of(&doc, name));
-            }
-        }
-        let mut kind = kind;
-        if matches!(kind, Kind::Nodes | Kind::Types)
-            && let Some((segment, repair)) = one_segment(glyph, named, other, path - 1)
-        {
-            (kind, steps) = (segment, repair);
-        }
-        let (lacks, extra) = (lacking(named, other), lacking(other, named));
-        if kind == Kind::Components
-            && let (None, Some(extra)) = (lacks, extra)
-        {
-            // A repair never takes a component away.
-            steps = add_to_others(font, glyph, named, (against != Against::Rest).then_some(other), extra).unwrap_or_default();
-        }
-        Some(Cause {
-            kind,
-            layer: named.id.clone(),
-            master: named.master.clone(),
-            title: layer_title(font, named),
-            other: layer_title(font, other),
-            against,
-            path,
-            // The named drawing is the one that may run the wrong way.
-            outline: Outline::of(other, path - 1),
-            count,
-            others,
-            made,
-            parts,
-            lacks: lacks.map(|name| Part::of(&doc, name)),
-            extra: extra.map(|name| Part::of(&doc, name)),
-            repair: steps,
-        })
+    fn told_of(&self, glyph: &Glyph, told: &Value, cx: &PlaceCx<'_>) -> Option<Cause> {
+        cause_of(&cx.view.doc, glyph, told, |first, second| self.changed_last(glyph, first, second, cx))
     }
 
     /// Which of two drawings of a glyph was changed last: `false` for `first`. The one that is no longer as the file has it;
@@ -425,6 +370,62 @@ impl Watch {
         let last = self.changed.get(&(cx.view.doc.id, glyph.name.clone()))?;
         if *last == first.id { Some(false) } else { (*last == second.id).then_some(true) }
     }
+}
+
+/// `told`, one of the engine's causes, with the master of `glyph` to name. Where no majority says which of two drawings is at
+/// fault, `changed` says it: `false` for the first. `None` for anchors, which keep no weight from being calculated.
+pub fn cause_of(doc: &Doc, glyph: &Glyph, told: &Value, changed: impl FnOnce(&Layer, &Layer) -> Option<bool>) -> Option<Cause> {
+    let mut kind = kind_of(told)?;
+    let layer = |key: &str| told.get(key).and_then(Value::as_str).and_then(|id| glyph.layers.iter().find(|l| l.id == id));
+    let (first, second) = (layer("layer")?, layer("against")?);
+    let (against, turned) = if told.get("majority").and_then(Value::as_bool).unwrap_or_default() {
+        (Against::Rest, false)
+    } else {
+        changed(first, second).map_or((Against::Either, false), |turned| (Against::One, turned))
+    };
+    let (named, other) = if turned { (second, first) } else { (first, second) };
+    let number = |key: &str| told.get(key).and_then(Value::as_u64).unwrap_or_default();
+    let (count, others) = if turned { (number("others"), number("count")) } else { (number("count"), number("others")) };
+    let mut steps = told.get(if turned { "repairAgainst" } else { "repair" }).and_then(Value::as_array).cloned().unwrap_or_default();
+    let at = told.get("shape").and_then(Value::as_u64).and_then(|at| usize::try_from(at).ok()).unwrap_or_default();
+    let path = first.shapes.iter().take(at.saturating_add(1)).filter(|shape| matches!(shape, Shape::Path(_))).count().max(1);
+    let made = components(named).next().is_some() && !named.shapes.iter().any(|shape| matches!(shape, Shape::Path(_)));
+    let mut parts: Vec<Part> = Vec::new();
+    for name in components(if made { named } else { other }) {
+        if !parts.iter().any(|part| part.name == name) {
+            parts.push(Part::of(doc, name));
+        }
+    }
+    if matches!(kind, Kind::Nodes | Kind::Types)
+        && let Some((segment, repair)) = one_segment(glyph, named, other, path - 1)
+    {
+        (kind, steps) = (segment, repair);
+    }
+    let (lacks, extra) = (lacking(named, other), lacking(other, named));
+    if kind == Kind::Components
+        && let (None, Some(extra)) = (lacks, extra)
+    {
+        // A repair never takes a component away.
+        steps = add_to_others(&doc.font, glyph, named, (against != Against::Rest).then_some(other), extra).unwrap_or_default();
+    }
+    Some(Cause {
+        kind,
+        layer: named.id.clone(),
+        master: named.master.clone(),
+        title: layer_title(&doc.font, named),
+        other: layer_title(&doc.font, other),
+        against,
+        path,
+        // The named drawing is the one that may run the wrong way.
+        outline: Outline::of(other, path - 1),
+        count,
+        others,
+        made,
+        parts,
+        lacks: lacks.map(|name| Part::of(doc, name)),
+        extra: extra.map(|name| Part::of(doc, name)),
+        repair: steps,
+    })
 }
 
 /// Why the masters of `glyph` don't match, as the engine says it, the first cause first.

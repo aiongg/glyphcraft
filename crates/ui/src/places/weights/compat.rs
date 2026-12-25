@@ -9,13 +9,13 @@ use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
 use egui::{Align, Align2, Layout, Rect, ScrollArea, Stroke, Ui, Vec2, pos2, vec2};
 use glyphcraft_geom::Affine;
-use glyphcraft_model::{Glyph, Shape};
+use glyphcraft_model::{Font, Glyph, Shape};
 use serde_json::{Value, json};
 
 use super::again::{self, AGAIN, Again, Why};
-use super::faults::{self, Fault, Kink, What, outline};
+use super::faults::{self, Fault, Flaw, Kink, What, outline};
 use super::lists::Listing;
-use super::pane::{named, tell};
+use super::pane::{Telling, named, tell};
 use super::{Mode, Weights, WeightsWords, edit, fill};
 use crate::places::edit::checks::blending;
 use crate::places::kit::panel::{HeadIcon, MenuRow, Row, RowTurn, Section, body_and_foot, context_menu, empty, foot, list, tabs};
@@ -39,8 +39,15 @@ craft::ui::words! {
         reverse: "glyphcraftCompatibility.reverse" = "Different path direction";
         anchors: "glyphcraftCompatibility.anchors" = "Different anchors";
         kink: "glyphcraftCompatibility.kink" = "Kink between masters";
+        crosses: "glyphcraftCompatibility.crosses" = "Path crosses itself";
+        closed: "glyphcraftCompatibility.closed" = "Path closed up";
+        handle: "glyphcraftCompatibility.handle" = "Handle points back";
         /// The sign at a glyph that keeps variable fonts and calculated styles from being made.
         stops: "glyphcraftCompatibility.stops" = "Not compatible";
+        /// The sign at a glyph that is calculated and comes out wrong, where no style is named.
+        distorts: "glyphcraftCompatibility.distorts" = "Distorted";
+        /// The row over those of the glyphs that another place asked for: it brings back the others.
+        show_all: "glyphcraftCompatibility.showAll" = "Show All";
         none: "glyphcraftCompatibility.none" = "No problems";
         looking: "glyphcraftCompatibility.looking" = "Checking…";
         fix: "glyphcraftCompatibility.fix" = "Fix";
@@ -110,6 +117,9 @@ fn label(fault: &Fault, words: &CompatWords) -> String {
         What::Start => &words.start,
         What::Anchors(_) => &words.anchors,
         What::Kink(_) => &words.kink,
+        What::Broken(Flaw::Crosses) => &words.crosses,
+        What::Broken(Flaw::Closed) => &words.closed,
+        What::Broken(Flaw::Handle) => &words.handle,
         What::Said(text) => return text.clone(),
     };
     text.as_str().to_string()
@@ -248,10 +258,11 @@ impl Weights {
             above(self, ui, cx);
             return;
         }
-        let problems = self.problems();
+        let problems = self.problems(&cx.view.doc.font);
         let open = self.open_row(&problems, cx);
         let lines = font.masters.len().div_ceil(across(font.masters.len()));
-        let all = problems.len().max(1) as f32 * part::row() + if open.is_some() { lines as f32 * PICTURE } else { 0.0 };
+        let all = (problems.len().max(1) + usize::from(self.only.is_some())) as f32 * part::row()
+            + if open.is_some() { lines as f32 * PICTURE } else { 0.0 };
         let around = part::tabs() + part::foot() + part::L;
         // The frame scrolls the pane as a whole: both parts stay in what one sees of it, each with a scroll bar of its own.
         let pane = Rect::from_x_y_ranges(ui.max_rect().x_range(), ui.clip_rect().y_range());
@@ -274,8 +285,23 @@ impl Weights {
         ui.allocate_space(vec2(pane.width(), (pane.height() - gap::L - 1.0).max(0.0)));
     }
 
-    /// The rows: what does not blend before what one may look at, both in the order of the font.
-    fn problems(&self) -> Vec<Problem> {
+    /// The rows: what does not blend, then what comes out distorted, then what one may look at, each in the order of the
+    /// font. Another place may have asked for some of the glyphs; once none of these has a problem, all rows are back.
+    fn problems(&mut self, font: &Arc<Font>) -> Vec<Problem> {
+        let mut all = self.all_problems();
+        if let Some(only) = &self.only {
+            if all.iter().any(|p| only.contains(&p.name)) {
+                all.retain(|p| only.contains(&p.name));
+            } else if self.faults.settled(font) {
+                self.only = None;
+            } else {
+                all.clear();
+            }
+        }
+        all
+    }
+
+    fn all_problems(&self) -> Vec<Problem> {
         let one = |name: &Arc<str>, stops: bool| Some(Problem { name: Arc::clone(name), fault: self.faults.of(name)?, stops });
         let (bad, look) = (self.faults.list(), self.faults.to_look());
         bad.iter().filter_map(|name| one(name, true)).chain(look.iter().filter_map(|name| one(name, false))).collect()
@@ -287,7 +313,7 @@ impl Weights {
     }
 
     /// What repairs `fault` of the held glyph; `None` where somebody has to draw.
-    fn mend(&mut self, cx: &mut PlaceCx<'_>, fault: &Fault, words: &WeightsWords) -> Option<Mend> {
+    fn mend(&mut self, cx: &mut PlaceCx<'_>, fault: &Fault, words: &Telling) -> Option<Mend> {
         let held = Arc::clone(&cx.focus.glyph);
         if let Some(command) = fault.repair(words) {
             return Some(Mend::Now(command));
@@ -296,7 +322,7 @@ impl Weights {
             self.faults.smoothing(cx, &held, kink)?;
             let Kink { shape, node, .. } = kink;
             let smooth = edit::step("interpolation.repairKinks", json!({ "glyph": &*held, "point": [shape, node] }));
-            return Some(Mend::Now(edit::batch(words.smooth.as_str(), vec![smooth])));
+            return Some(Mend::Now(edit::batch(words.own.smooth.as_str(), vec![smooth])));
         }
         fault.begins_again().then(|| self.how_again(cx, &fault.layer)).flatten().map(Mend::Again)
     }
@@ -338,7 +364,8 @@ impl Weights {
     /// The calls of `audit.fix` that repair every glyph of `problems` which needs no new drawing. None of them moves a node:
     /// kinks stay for the person, glyph by glyph.
     fn calls(&self, problems: &[Problem]) -> Vec<Value> {
-        let mixed = self.faults.matchable();
+        let shown = |name: &Arc<str>| problems.iter().any(|p| p.name == *name);
+        let mixed: Vec<Arc<str>> = self.faults.matchable().into_iter().filter(shown).collect();
         let turned = |p: &&Problem| matches!(p.fault.what, What::Order | What::Direction | What::Start) && !p.fault.is_matchable();
         let turned: Vec<&str> = problems.iter().filter(turned).map(|p| &*p.name).collect();
         let mut calls = Vec::new();
@@ -354,7 +381,8 @@ impl Weights {
 
     /// The panel: its tab, the rows and the bottom row.
     fn compatibility(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, problems: &[Problem]) {
-        let (words, shared) = (Env::of(ui).words::<CompatWords>(), Env::of(ui).words::<WeightsWords>());
+        let (words, telling) = (Env::of(ui).words::<CompatWords>(), Telling::of(ui));
+        let shared = Arc::clone(&telling.own);
         let doc = Rc::clone(&cx.view.doc);
         let listing = self.lists.read(cx);
         let looked = self.faults.settled(&doc.font);
@@ -367,7 +395,7 @@ impl Weights {
             let own = doc.font.glyph(&problem.name).and_then(|glyph| problem.fault.at(glyph, held.as_deref()));
             own.map_or_else(|| Rc::clone(&problem.fault), Rc::new)
         });
-        let mend = fault.as_ref().and_then(|fault| self.mend(cx, fault, &shared));
+        let mend = fault.as_ref().and_then(|fault| self.mend(cx, fault, &telling));
         let again = |how: &Again| match how {
             Again::Copy { of, asks: true, .. } => fill(words.copy.as_str(), "name", &named(&shared, &doc, of)),
             _ => shared.repair_again.as_str().to_string(),
@@ -399,11 +427,13 @@ impl Weights {
 
         let reveal = std::mem::take(&mut self.reveal);
         let redraw = shared.repair_again.as_str();
+        // The row over the others takes the first place where only some glyphs are shown.
+        let part_only = self.only.is_some() && !problems.is_empty();
         // The icon of a row; a drawing that is lost by its repair has the repair in a menu, which says what comes instead.
         let icons = |nth: usize, fault: &Fault| -> Vec<HeadIcon<'_>> {
             let fix = || HeadIcon::new("fix", Icon::Fix, words.fix.as_str());
             match (&mend, &mends) {
-                _ if selected != Some(nth) => fault.repair(&shared).map(|_| fix().off(!ready)).into_iter().collect(),
+                _ if selected != Some(nth) => fault.repair(&telling).map(|_| fix().off(!ready)).into_iter().collect(),
                 (Some(Mend::Now(_)), _) => vec![fix().off(!ready)],
                 (Some(Mend::Again(how)), row) => match (&**how, row) {
                     // It says why instead of what it would do.
@@ -437,12 +467,16 @@ impl Weights {
             };
             let mut row = Row::new(("compatibility", &*problem.name), &name).paint(LETTER, &letter).quiet(&value);
             row = row.on(selected == Some(nth)).icons(icons(nth, &problem.fault));
+            let distorted =
+                if problem.fault.breaks.is_empty() { words.distorts.as_str().to_string() } else { telling.missing.distorted(&problem.fault.breaks) };
             if problem.stops {
                 row = row.sign(Icon::Warning, look.warn, words.stops.as_str());
+            } else if problem.fault.distorts() {
+                row = row.sign(Icon::Warning, look.warn, &distorted);
             }
             let (response, did) = row.show(ui);
             // The whole name: the glyph, what is wrong with it, and in which master.
-            let response = response.on_hover_text(format!("{}: {}", doc.show(&problem.name), tell(&shared, &doc, &problem.fault)));
+            let response = response.on_hover_text(format!("{}: {}", doc.show(&problem.name), tell(&telling, &doc, &problem.fault)));
             if reveal && selected == Some(nth) {
                 ui.scroll_to_rect(response.rect, None);
             }
@@ -461,7 +495,11 @@ impl Weights {
             }
         };
         let mut picture = None;
+        let mut every = false;
         let rows = |ui: &mut Ui| {
+            if part_only {
+                every = Row::new("compatibility.all", words.show_all.as_str()).show(ui).1.is_some();
+            }
             let Some((nth, problem, fault)) = open.and_then(|i| Some((i, problems.get(i)?, fault.as_ref()?))) else {
                 if problems.is_empty() {
                     empty(ui, if looked { words.none.as_str() } else { words.looking.as_str() });
@@ -475,6 +513,9 @@ impl Weights {
         };
         let (_, pressed) =
             body_and_foot(ui, "compatibility", |ui| Section::bare(ui, "compatibility.rows", |ui| list(ui, rows)), |ui| foot(ui, left, right));
+        if every {
+            self.only = None;
+        }
         let turn = picture.map(|(id, opens)| Turn::Picture(id, opens)).or(turn);
 
         let at = selected.unwrap_or_default();
@@ -528,7 +569,7 @@ impl Weights {
                         cx.edit(command);
                     }
                     ("fix", _) if selected != Some(nth) => {
-                        if let Some(command) = fault.repair(&shared) {
+                        if let Some(command) = fault.repair(&telling) {
                             self.finish(cx);
                             cx.edit(command);
                         }
@@ -548,8 +589,9 @@ impl Weights {
 
     /// Holds the glyph of the row after the held one's.
     pub(super) fn next_fault(&mut self, cx: &mut PlaceCx<'_>) {
-        let (bad, look) = (self.faults.list(), self.faults.to_look());
-        let list: Vec<Arc<str>> = bad.iter().chain(look.iter()).cloned().collect();
+        let problems = self.problems(&cx.view.doc.font);
+        let bad: Vec<Arc<str>> = problems.iter().filter(|p| p.stops).map(|p| Arc::clone(&p.name)).collect();
+        let list: Vec<Arc<str>> = problems.into_iter().map(|p| p.name).collect();
         let after = list.iter().position(|name| *name == cx.focus.glyph).map(|i| list.get(i + 1).or(list.first()).cloned());
         let next = after.unwrap_or_else(|| faults::next(&bad, &cx.view.doc.font, &cx.focus.glyph).or_else(|| list.first().cloned()));
         if let Some(name) = next {
