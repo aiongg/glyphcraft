@@ -3,6 +3,7 @@
 
 use std::rc::Rc;
 use std::sync::Arc;
+use std::time::Duration;
 
 use craft::ui::runtime::env::{Env, WordSet as _};
 use egui::{Align, Align2, Color32, Layout, Rect, Ui, pos2, vec2};
@@ -12,7 +13,9 @@ use super::effects::{self, Sample};
 use super::{Format, LEAD, POINTS, Page, Paper, Proof, ProofWords, To, Wording, language, styles, texts};
 use crate::app::tongue::Tongue;
 use crate::places::PlaceCx;
-use crate::places::kit::panel::{self, Button, Choice, List, MenuRow, Number, Row, Section, Segment, Text, Turn};
+use crate::places::kit::panel::{
+    self, Button, Choice, Feature, FeatureWords, List, MenuRow, Number, Row, Section, Segment, Text, Turn, feature_chips, features,
+};
 use crate::places::kit::{self, Icon, Way, say};
 use crate::places::shared::ink::Ink;
 use crate::places::shared::mine::Shelf;
@@ -67,6 +70,12 @@ pub fn example(ui: &Ui, view: &View, ink: &Ink, sample: &Sample, room: Rect, let
     effects::draw(&painter, view, ink, &after, (begins(x + arrow, &after), y), scale, colour);
 }
 
+/// [`example`] in the hint of a feature's chip.
+pub fn hint_picture(ui: &mut Ui, view: &View, ink: &Ink, sample: &Sample) {
+    let room = ui.allocate_space(vec2(EXAMPLE, LETTERS * 1.6)).1;
+    example(ui, view, ink, sample, room, LETTERS, Look::of(ui).ink);
+}
+
 /// Follows `turn` in a number that is no part of the font. `from` keeps what it was, for a drag that is given up.
 fn turned(value: &mut f64, from: &mut Option<f64>, turn: Option<Turn<f64>>) {
     match turn {
@@ -97,6 +106,7 @@ impl Proof {
             let mut rows = vec![
                 MenuRow::new("template", words.template.as_str()).off(true),
                 MenuRow::new("compare", words.compare.as_str()),
+                features::codes_row(ui, features::codes(cx)),
                 MenuRow::Line,
                 MenuRow::new("previous", words.previous.as_str()).key("↑").off(self.page == Page::Text),
                 MenuRow::new("next", words.next.as_str()).key("↓").off(self.page == Page::Languages),
@@ -108,6 +118,7 @@ impl Proof {
             let (_, picked) = panel::tabs(ui, id, &[words.title.as_str()], 0, (words.menu.as_str(), rows.as_slice()));
             match picked {
                 Some("compare") => cx.fire(crate::places::edit::panels::compare::command()),
+                Some(features::CODES_ROW) => features::switch_codes(cx),
                 Some("previous") => self.next_page(-1),
                 Some("next") => self.next_page(1),
                 Some(picked) => self.to = To::ALL.into_iter().find(|to| to.id() == picked).unwrap_or(self.to),
@@ -133,7 +144,13 @@ impl Proof {
         });
         Section::new("proof.text", words.text.as_str()).show(ui, cx, |ui, cx| self.text_form(ui, cx, words));
         Section::new("proof.page", words.page.as_str()).show(ui, cx, |ui, cx| self.page_form(ui, cx, words));
-        Section::new("proof.features", words.features.as_str()).shut().show(ui, cx, |ui, cx| self.switches(ui, cx, words));
+        let names = Env::of(ui).words::<FeatureWords>();
+        let section = Section::new("proof.features", words.features.as_str()).shut();
+        let section = features::head(section, &names, !self.features.is_empty(), !self.due.list().is_empty());
+        let pressed = section.show(ui, cx, |ui, cx| self.switches(ui, cx, words));
+        if features::head_pressed(cx, pressed) {
+            self.features.clear();
+        }
     }
 
     fn text_form(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &ProofWords) {
@@ -301,7 +318,9 @@ impl Proof {
 
     /// The features a reader switches: first those that change something on this page.
     fn switches(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &ProofWords) {
-        let look = Look::of(ui);
+        if let Some(wait) = self.due.step(cx) {
+            ui.ctx().request_repaint_after(Duration::from_secs_f64(wait.clamp(0.05, 5.0)));
+        }
         let t = Tongue::of(ui);
         let weight = cx.view.weight;
         let setting = self.shapers.of(cx, weight);
@@ -323,40 +342,38 @@ impl Proof {
         }
         let ink = cx.ink;
         let view = cx.view.clone();
-        let here = |tag: &String| self.effects.of(tag).is_some_and(|s| s.here) || self.features.contains_key(tag);
-        let (first, rest): (Vec<String>, Vec<String>) = tags.into_iter().partition(here);
+        let chips = tags.iter().map(|tag| Feature {
+            tag,
+            own: effects::own_name(&view.doc, tag),
+            on: self.features.get(tag).copied().unwrap_or(effects::default_on(tag)),
+            stale: self.due.feature(tag),
+        });
+        let (first, rest): (Vec<_>, Vec<_>) =
+            chips.partition(|one| self.effects.of(one.tag).is_some_and(|s| s.here) || self.features.contains_key(one.tag));
         let folds = !first.is_empty() && !rest.is_empty();
-        let mut switched = None;
+        let picture = |ui: &mut Ui, tag: &str| {
+            if let Some(sample) = self.effects.of(tag) {
+                hint_picture(ui, &view, ink, sample);
+            }
+        };
         let mut fold = false;
-        panel::list(ui, |ui| {
-            let mut row = |ui: &mut Ui, tag: &String| {
-                let on = self.features.get(tag).copied().unwrap_or(effects::ON.contains(&tag.as_str()));
-                let name = effects::title_in(&t, &view.doc, tag);
-                let paint = |ui: &Ui, rect: Rect| {
-                    if let Some(sample) = self.effects.of(tag) {
-                        example(ui, &view, ink, sample, rect, LETTERS, look.ink);
-                    }
-                };
-                // A press anywhere on the row switches it.
-                if Row::new(("feature", tag), &name).check(Some(on)).paint(EXAMPLE, &paint).quiet(tag).show(ui).1.is_some() {
-                    switched = Some((tag.clone(), !on));
-                }
-            };
-            first.iter().for_each(|tag| row(ui, tag));
-            if folds {
+        let mut switched = feature_chips(ui, cx, &first, &picture).switch.map(str::to_string);
+        if folds {
+            panel::list(ui, |ui| {
                 let (icon, count) = (if self.more { Icon::Down } else { Icon::Fold }, t.count(rest.len()));
                 fold = Row::new("more", words.more.as_str()).icon(icon).quiet(&count).show(ui).1.is_some();
-            }
-            if self.more || !folds {
-                rest.iter().for_each(|tag| row(ui, tag));
-            }
-        });
+            });
+        }
+        if self.more || !folds {
+            switched = switched.or(feature_chips(ui, cx, &rest, &picture).switch.map(str::to_string));
+        }
         if fold {
             self.more = !self.more;
         }
-        if let Some((tag, on)) = switched {
+        if let Some(tag) = switched {
+            let on = !self.features.get(&tag).copied().unwrap_or(effects::default_on(&tag));
             // What applications do by themselves needs no switch of its own.
-            if on == effects::ON.contains(&tag.as_str()) {
+            if on == effects::default_on(&tag) {
                 self.features.remove(&tag);
             } else {
                 self.features.insert(tag, on);

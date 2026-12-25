@@ -356,6 +356,19 @@ status = "inferred"
 notes = "GlyphCraft (UI.20): off by default. `--new-window` on the command line opens it for one start, and the shell command window.newWindow switches the open window and keeps the choice. While both window designs exist, Settings in the window with places ends General with this switch. It shows the window that is up, also one that `--new-window` opened; the choice is stored and takes effect with OK."
 
 [[setting]]
+id = "appearance.featureCodes"
+label = "Show Feature Codes"
+kind = "bool"
+section = "Appearance"
+values = ""
+area = "ui-chrome"
+milestone = "M5"
+summary = "Whether every chip that switches a feature of a text shows the feature's code of four letters instead of its short name. Off by default, it lasts across sessions. Not in the reference."
+ref = "docs/ui-places.md"
+status = "inferred"
+notes = "GlyphCraft: the command view.featureCodes switches it, from the menu of a panel with chips and from the right click of a chip, where it is called Show Codes. The settings window of the window with panels has a row for it under Appearance."
+
+[[setting]]
 id = "appearance.alwaysLightModeEditView"
 label = "Always use Light Mode: Edit View"
 kind = "bool"

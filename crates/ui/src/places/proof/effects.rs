@@ -31,6 +31,8 @@ pub const ON: [&str; 4] = ["calt", "clig", "kern", "liga"];
 /// How a script is written, and what applications ask for by themselves: nothing a reader switches.
 const NEEDED: &str = "ccmp locl init medi fina med2 fin2 fin3 isol rlig rclt rvrn mset stch nukt akhn rphf rkrf pref blwf abvf half pstf \
     vatu cjct pres abvs blws psts haln ljmo vjmo tjmo mark mkmk abvm blwm dist curs aalt rtlm rtla ltra ltrm vert vrt2 vkrn size";
+/// Features the shaper leaves alone until a text asks for them, although no reader switches them.
+const ASKED: [&str; 7] = ["aalt", "size", "vert", "vrt2", "vkrn", "rtlm", "rtla"];
 /// Pairs and groups that fonts join.
 const JOINED: &str = " fi fl ff ffi ffl fb fh fj fk ft tt ct st sp Th 1/2 3/4 1st 2a -> 10:20 (H) H-H ";
 /// Most characters of each text, and how wide a line of them is, in font units.
@@ -51,6 +53,11 @@ pub fn optional(tag: &str) -> bool {
     !NEEDED.split_whitespace().any(|t| t == tag)
 }
 
+/// Whether a text has the feature `tag` unless it says otherwise.
+pub fn default_on(tag: &str) -> bool {
+    ON.contains(&tag) || (!optional(tag) && !ASKED.contains(&tag))
+}
+
 /// What the feature is called: its registered name, else the tag.
 pub fn name(tag: &str) -> &str {
     glyphcraft_engine::features::registry::lookup(tag).map_or(tag, |t| t.name)
@@ -62,11 +69,15 @@ pub fn name_in<'a>(t: &'a Tongue, tag: &'a str) -> Cow<'a, str> {
     if name == tag { Cow::Borrowed(tag) } else { t.name(name) }
 }
 
+/// The name `tag` was given in this font.
+pub fn own_name<'a>(doc: &'a Doc, tag: &str) -> Option<&'a str> {
+    let own = doc.font.features.features.iter().filter(|entry| entry.name == tag).filter_map(|entry| entry.labels.first());
+    own.map(|label| label.value.trim()).find(|name| !name.is_empty())
+}
+
 /// What a feature is called in this font: the name it was given there, else [`name`].
 pub fn title(doc: &Doc, tag: &str) -> String {
-    let own = doc.font.features.features.iter().filter(|entry| entry.name == tag).filter_map(|entry| entry.labels.first());
-    let own = own.map(|label| label.value.trim()).find(|name| !name.is_empty());
-    own.unwrap_or_else(|| name(tag)).to_string()
+    own_name(doc, tag).unwrap_or_else(|| name(tag)).to_string()
 }
 
 /// [`title`] in the language of `t`: a name the font gives stays.

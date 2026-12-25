@@ -42,6 +42,7 @@ pub use self::kinds::{Format, Page, Paper, To, Wording};
 use self::page::{Block, Mark, Sheet};
 use self::set::Shapers;
 use self::styles::Styles;
+use super::features::due::Due;
 use super::shared::mine::{Shelf, Texts};
 use super::shared::pan::{self, Move, Off};
 use super::shared::weights::Weight;
@@ -102,7 +103,7 @@ craft::ui::words! {
         no_features: "glyphcraftProof.noFeatures" = "No optional features";
         reading: "glyphcraftProof.reading" = "Reading features…";
         /// The features that change nothing on the page, folded.
-        more: "glyphcraftProof.more" = "No effect here";
+        more: "glyphcraftProof.more" = "More";
         print: "glyphcraftProof.print" = "Print…";
         pdf: "glyphcraftProof.pdf" = "Save as PDF…";
         english: "glyphcraftProof.english" = "English";
@@ -337,6 +338,8 @@ pub struct Proof {
     shapers: Shapers,
     styles: Styles,
     effects: Effects,
+    /// The automatic features whose code no longer fits the font.
+    due: Due,
     made: Option<Made>,
     sheet: Option<Sheet>,
 }
@@ -374,6 +377,7 @@ impl Default for Proof {
             shapers: Shapers::default(),
             styles: Styles::default(),
             effects: Effects::default(),
+            due: Due::default(),
             made: None,
             sheet: None,
         }

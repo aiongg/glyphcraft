@@ -10,6 +10,7 @@ use super::frame::{self, Places, arrange};
 use super::{moved, used};
 use crate::app::GlyphCraftApp;
 use crate::app::clipboard::PasteKind;
+use crate::places::kit::panel::features as chips;
 use crate::places::shared::stand::Stand;
 use crate::shell::commands::{Module, UiCommand};
 use crate::shell::dock::PanelId;
@@ -27,6 +28,13 @@ const COMMANDS: &[UiCommand] = &[
         menu: &[],
         shortcut: None,
         params: "{on?: bool (default: the other one)} shows the window with places, or the one with panels; the choice is kept in the setting `appearance.newWindow`",
+    },
+    UiCommand {
+        id: chips::COMMAND,
+        label: "Show Feature Codes",
+        menu: &[],
+        shortcut: None,
+        params: "{on?: bool (default: the other one)} shows every chip of a feature with its code of four letters, or with its name; the choice is kept in the setting `appearance.featureCodes`",
     },
     UiCommand {
         id: "places.go",
@@ -152,6 +160,10 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
             app.session.settings_mut().set(SETTING, Value::Bool(on)).map_err(|e| e.to_string())?;
             switch(app, on);
             Ok(())
+        }
+        chips::COMMAND => {
+            let on = flag(p, "on")?.unwrap_or(app.session.settings().get_bool(chips::SETTING) != Some(true));
+            app.session.settings_mut().set(chips::SETTING, Value::Bool(on)).map_err(|e| e.to_string())
         }
         "places.go" => {
             let id = string(p, "place")?.ok_or("`place` is required")?;
