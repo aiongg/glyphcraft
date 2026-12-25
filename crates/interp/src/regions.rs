@@ -460,9 +460,11 @@ impl Designspace {
                     self.narrowed.push(a.font_axis);
                 }
                 Keep::All => {
-                    if !same(o, a.internal.default) && !same(a.internal.minimum, a.internal.maximum) {
+                    if o != a.internal.default && !same(a.internal.minimum, a.internal.maximum) {
                         let (lo, hi) = (end_at_origin(a.internal.minimum, o), end_at_origin(a.internal.maximum, o));
-                        let default = user_default(&a.map, o, [(a.external.minimum, lo), (a.external.maximum, hi)], None);
+                        // A master nearly where the origin stood takes its place, and its user value.
+                        let stated = Some(a.external.default).filter(|_| same(o, a.internal.default));
+                        let default = user_default(&a.map, o, [(a.external.minimum, lo), (a.external.maximum, hi)], stated);
                         a.internal = glyphcraft_model::AxisRange { minimum: lo, default: o, maximum: hi };
                         a.external.default = default;
                         a.map.default = default;
