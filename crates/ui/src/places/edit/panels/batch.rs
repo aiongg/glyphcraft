@@ -8,6 +8,7 @@ use serde_json::Value;
 
 use super::super::Edit;
 use super::super::frame::panels::{Body, PanelDef, Stands};
+use crate::app::tongue::Tongue;
 use crate::places::PlaceCx;
 use crate::places::change::recipe::{Make, Recipe, ending_of};
 use crate::places::change::skipped::Report;
@@ -15,9 +16,9 @@ use crate::places::change::steps::{Kind, MAX_STEPS, Step, Way};
 use crate::places::change::{Batch, BatchWords, File, Who};
 use crate::places::kit::panel::{
     Button, Choice, HeadIcon, IconButton, List, MenuRow, Number, Row, RowTurn, Section, Segment, Slider, Text, Turn, body_and_foot, check, chips,
-    long_list, menu, one, pair, row, segments,
+    long_list, menu, one, pair, row, segments, sides,
 };
-use crate::places::kit::{Icon, say};
+use crate::places::kit::{Icon, say, way};
 use crate::places::shared::letters::LetterWords;
 use crate::places::tokens::{Look, font, part};
 
@@ -94,12 +95,9 @@ fn show(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
     let mut recipe = batch.recipe().clone();
     let (going, ready, last) = (batch.progress(), batch.can_go(), batch.report(&cx.view.doc.font));
     let fresh = last.is_some() && batch.take_unseen();
-    let label = match (recipe.makes_new(), batch.count()) {
-        (true, 1) => words.add_one.as_str().to_string(),
-        (true, n) => words.add_many.fill(&[("n", n.to_string().as_str())]),
-        (false, 1) => words.change_one.as_str().to_string(),
-        (false, n) => words.change_many.fill(&[("n", n.to_string().as_str())]),
-    };
+    let count = batch.count();
+    let does = if recipe.makes_new() { &words.add } else { &words.change };
+    let label = does.text(count as u64, &Tongue::of(ui).count(count));
     let body = |ui: &mut Ui| {
         let who = which(ui, cx, batch, &mut recipe, &words);
         steps(ui, cx, &mut recipe, begun, &words);
@@ -117,7 +115,7 @@ fn show(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
         batch.who = who;
     }
     match pressed {
-        Some(Pressed::Go) => batch.go(&words, cx),
+        Some(Pressed::Go) => batch.go(cx),
         Some(Pressed::Stop) => batch.stop(),
         None => {}
     }
@@ -211,7 +209,7 @@ fn fields(ui: &mut Ui, step: &mut Step, em: f64, begun: &mut Option<f64>, words:
     }
     match step.kind {
         Kind::Sides | Kind::Move => {
-            let ([first, second], slot) = pair(ui);
+            let ([first, second], slot) = if step.kind == Kind::Sides { sides(ui) } else { pair(ui) };
             let (a, b) = if step.kind == Kind::Move {
                 let across = Number::new(words.horizontal.as_str(), Some(step.a)).letter("X").show(ui, first);
                 (across, Number::new(words.vertical.as_str(), Some(step.b)).letter("Y").show(ui, second))
@@ -280,7 +278,8 @@ fn result(ui: &mut Ui, cx: &mut PlaceCx<'_>, batch: &Batch, recipe: &mut Recipe,
 /// A row with a number that cannot be changed.
 fn counted(ui: &mut Ui, name: &str, count: usize) {
     let rect = row(ui, name);
-    say(ui, rect.left_center(), Align2::LEFT_CENTER, &count.to_string(), font(part::TEXT), Look::of(ui).text);
+    let way = way::Way::of(rect);
+    say(ui, way.pos(rect.left_center()), way.anchor(Align2::LEFT_CENTER), &count.to_string(), font(part::TEXT), Look::of(ui).text);
 }
 
 /// What the last run did, and the glyphs it skipped with the reason. A press on one holds it. A `fresh` one comes into view.
@@ -343,6 +342,7 @@ fn made(ui: &mut Ui, recipe: &mut Recipe, em: f64, begun: &mut Option<f64>, word
             // The slot is where the reset of a slider stands.
             let slot = Rect::from_center_size(pos2(rect.right() + part::OUT - part::slot() / 2.0, rect.center().y), vec2(part::slot(), part::slot()));
             let field = Rect::from_min_max(rect.min, pos2(slot.left() - part::XS, rect.bottom()));
+            let [slot, field] = [slot, field].map(|at| way::Way::of(rect).rect(at));
             let from = if height.is_none() { words.x_height.as_str() } else { "" };
             let turn = Number::new(words.height.as_str(), *height).range(1.0..=10_000.0).from(from).show(ui, field);
             if turn.is_some() {
@@ -405,9 +405,11 @@ fn suffix(ui: &mut Ui, ending: &mut String, words: &BatchWords) -> Option<String
 /// The bottom row: the button that carries the recipe out, or how far the run is and the one that stops it.
 fn below(ui: &mut Ui, going: Option<f32>, label: &str, ready: bool, words: &BatchWords) -> Option<Pressed> {
     let line = ui.available_rect_before_wrap();
+    let way = way::Way::of(line);
     let button = if let Some(done) = going {
         let text = format!("{:.0} %", (done * 100.0).floor());
-        say(ui, pos2(line.left() + part::SIDE, line.center().y), Align2::LEFT_CENTER, &text, font(part::TEXT), Look::of(ui).quiet);
+        let at = way.pos(pos2(line.left() + part::SIDE, line.center().y));
+        say(ui, at, way.anchor(Align2::LEFT_CENTER), &text, font(part::TEXT), Look::of(ui).quiet);
         Button::new(words.stop.as_str())
     } else {
         Button::new(label).main().off(!ready)
@@ -415,7 +417,7 @@ fn below(ui: &mut Ui, going: Option<f32>, label: &str, ready: bool, words: &Batc
     let right = line.right() - part::S;
     let wide = button.width(ui).min((right - line.left() - part::S).max(0.0));
     let rect = Rect::from_center_size(pos2(right - wide / 2.0, line.center().y), vec2(wide, part::field()));
-    button.show(ui, rect).clicked().then_some(if going.is_some() { Pressed::Stop } else { Pressed::Go })
+    button.show(ui, way.rect(rect)).clicked().then_some(if going.is_some() { Pressed::Stop } else { Pressed::Go })
 }
 
 /// The recipe among the work this computer keeps.

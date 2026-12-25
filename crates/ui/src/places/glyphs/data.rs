@@ -23,7 +23,9 @@ use super::forms::Forms;
 use super::joins::{Names, Split, splits};
 use crate::app::models::incompatibility::WORK_PER_PASS;
 use crate::app::sidebar::{path_value, unique_name};
+use crate::app::tongue::Tongue;
 use crate::places::PlaceCx;
+use crate::places::kit;
 use crate::places::shared::doc::Doc;
 use crate::places::shared::language_list::{key_of, plain_id};
 use crate::places::shared::languages::MAX_FOLLOWED;
@@ -151,6 +153,7 @@ impl Item {
 /// A list of letters under a title that was asked for: letters like one, the ones another place sent.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Shown {
+    /// In English: it is translated where it is drawn.
     pub title: String,
     pub names: Vec<Arc<str>>,
 }
@@ -1050,9 +1053,9 @@ impl Known {
     }
 
     /// The names of the languages one follows.
-    pub fn followed_names(&self) -> String {
+    pub fn followed_names(&self, t: &Tongue) -> String {
         let followed = self.followed();
-        let names: Vec<&str> = self.covers.iter().filter(|c| followed.contains(&c.key)).map(|c| c.name.as_str()).collect();
+        let names: Vec<_> = self.covers.iter().filter(|c| followed.contains(&c.key)).map(|c| t.name(&c.name)).collect();
         names.join(", ")
     }
 
@@ -1144,6 +1147,7 @@ impl Known {
     }
 
     fn listed(&mut self, cx: &mut PlaceCx<'_>, doc: &Doc, show: &Showing, words: &GlyphsWords, kinds: &LetterWords) -> Vec<Section> {
+        let t = Arc::clone(&cx.app.tongue);
         let order = &doc.order;
         let has = |test: &dyn Fn(&glyphcraft_model::Glyph) -> bool| -> Vec<Item> {
             let entries = order.entries.iter().filter(|e| doc.font.glyph(&e.name).is_some_and(|g| test(g)));
@@ -1191,16 +1195,16 @@ impl Known {
             Set::Tag(tag) => one(tag, has(&|g| g.info.tags.iter().any(|t| t.as_str() == tag))),
             Set::Changed => {
                 let day = self.facts.day.clone().unwrap_or_default();
-                let title = words.changed_on.as_str().replace("{day}", &day);
+                let title = words.changed_on.fill(&[("day", kit::date(&cx.app.host, &day).as_str())]);
                 one(&title, has(&|g| day_of(g.info.last_change.as_ref()) == Some(day.as_str())))
             }
             Set::Language(key) => {
                 let Some(cover) = self.covers.iter().find(|c| c.key == *key).cloned() else { return one("", Vec::new()) };
-                one(&cover.name, self.letters_of_language(cx, &cover.all))
+                one(&t.name(&cover.name), self.letters_of_language(cx, &cover.all))
             }
             Set::Ready(id) => {
                 let name = self.sets_have.iter().find(|s| s.id == *id).map(|s| s.name.clone()).unwrap_or_default();
-                one(&name, self.letters_of_set(cx, id))
+                one(&t.name(&name), self.letters_of_set(cx, id))
             }
             Set::Own(path) => {
                 let Some(own) = self.own.iter().find(|o| o.path == *path).cloned() else { return one("", Vec::new()) };
@@ -1216,7 +1220,7 @@ impl Known {
             }
             Set::Shown(shown) => {
                 let there = shown.names.iter().filter(|n| doc.font.glyph(n).is_some());
-                one(&shown.title, there.map(|n| Item::Has(Arc::clone(n))).collect())
+                one(&t.message(&shown.title), there.map(|n| Item::Has(Arc::clone(n))).collect())
             }
         }
     }

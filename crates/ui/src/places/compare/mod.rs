@@ -20,8 +20,9 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::UNIX_EPOCH;
 
-use craft::host::PickRequest;
-use craft::ui::runtime::env::Env;
+use craft::host::{Host, PickRequest};
+use craft::i18n::{DateFormat, DateStyle, DateTime, TimeZone};
+use craft::ui::runtime::env::{Env, WordSet as _};
 use egui::Ui;
 use glyphcraft_engine::Session;
 use glyphcraft_engine::file_access::{self, Scope};
@@ -78,6 +79,12 @@ craft::ui::words! {
         styles: "glyphcraftCompare.styles" = "Styles";
         /// Before the name of a style that differs.
         style: "glyphcraftCompare.style" = "Style";
+        /// A style, and what became of it.
+        style_is: template "glyphcraftCompare.styleIs" = "{style}: {value}";
+        exported: "glyphcraftCompare.exported" = "exported";
+        not_exported: "glyphcraftCompare.notExported" = "not exported";
+        /// A height, and the master it belongs to.
+        height_at: template "glyphcraftCompare.heightAt" = "{height}, {master}";
         features: "glyphcraftCompare.features" = "Features";
         classes: "glyphcraftCompare.classes" = "Classes";
         code: "glyphcraftCompare.code" = "Prefix";
@@ -340,6 +347,8 @@ pub struct Compare {
     /// What comes along with a glyph, by the answer and its name there.
     planned: Option<(u64, Arc<str>, Rc<Plan>)>,
     sides: kerning::Sides,
+    /// How dates are written in the language of the window; `None` in English, as the engine writes them.
+    dates: Option<Arc<DateFormat>>,
 }
 
 impl Default for Compare {
@@ -361,6 +370,7 @@ impl Default for Compare {
             came: None,
             planned: None,
             sides: kerning::Sides::default(),
+            dates: None,
         }
     }
 }
@@ -375,6 +385,8 @@ impl Compare {
             self.leave();
             return;
         }
+        let host = Host::try_of(ui).filter(|_| !cx.app.tongue.is_english());
+        self.dates = host.and_then(|host| Some(host.i18n()?.dates()));
         self.enter(cx);
         self.keep(ui, cx);
         self.grant(ui, cx);
@@ -462,7 +474,7 @@ impl Compare {
         let words = Env::of(ui).words::<CompareWords>();
         let request =
             PickRequest::open("document").title(words.choose_title.as_str()).filter(words.fonts.as_str(), crate::app::open::OPEN_EXTENSIONS);
-        cx.pick_for(request, words.no_window.as_str(), "path", json!({}));
+        cx.pick_for(request, CompareWords::english().no_window.as_str(), "path", json!({}));
     }
 
     fn question(&self, cx: &mut PlaceCx<'_>) -> Option<Question> {
@@ -585,7 +597,11 @@ impl Compare {
     }
 
     fn name_of(&self, with: &With, words: &CompareWords) -> String {
-        let when = |at: Option<u64>| at.and_then(|at| i64::try_from(at).ok()).and_then(crate::app::clock::local_minute_at);
+        let when = |at: Option<u64>| {
+            let at = i64::try_from(at?).ok()?;
+            let written = crate::app::clock::local_minute_at(at)?;
+            Some(self.dates.as_ref().map_or(written, |dates| dates.format(DateTime::from_unix(at, TimeZone::Local), DateStyle::DATE_TIME)))
+        };
         let saved = |when: &str| words.saved.fill(&[("when", when)]);
         match with {
             With::Saved if !self.filed() => words.as_opened.as_str().to_string(),

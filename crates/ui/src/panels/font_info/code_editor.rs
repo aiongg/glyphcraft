@@ -64,6 +64,7 @@ use serde_json::{Value, json};
 use super::code_find::{self, FindAction};
 use super::feature_previews;
 use crate::app::models::font_features::{CompletionModel, DiagnosticModel, EntryPane, FindModel};
+use crate::app::tongue::Tongue;
 use crate::app::{Msg, ViewMsg};
 use crate::shell::font_info_tabs::{CompletionAsk, EntryKey, EntryKind, FeatureDraft, FindState, select_entries};
 
@@ -72,11 +73,11 @@ craft::ui::words! {
     pub struct CodeEditorWords {
         code: "glyphcraftFeatureCode.code" = "Feature Code";
         automatic_hint: "glyphcraftFeatureCode.automaticHint" = "Generated automatically: turn off Generate Feature Automatically to edit the code";
-        line: "glyphcraftFeatureCode.line" = "Line";
-        fix: "glyphcraftFeatureCode.fix" = "Fix";
+        line: template "glyphcraftFeatureCode.line" = "Line {line}: {problem}";
+        fix: template "glyphcraftFeatureCode.fix" = "Fix: {label}";
         fix_tip: "glyphcraftFeatureCode.fixTip" = "Make the suggested correction";
-        problems: "glyphcraftFeatureCode.problems" = "Problems on line";
-        fixable: "glyphcraftFeatureCode.fixable" = "a fix is available";
+        problems: template "glyphcraftFeatureCode.problems" = "Problems on line {line}";
+        fixable: template "glyphcraftFeatureCode.fixable" = "Problems on line {line} (a fix is available)";
         details: "glyphcraftFeatureCode.details" = "Problem details";
     }
 }
@@ -772,6 +773,7 @@ fn gutter(
     let gutter = Rect::from_min_max(pos2(area.min.x - width, area.min.y), pos2(area.min.x, area.max.y));
     let clip = gutter.intersect(ui.clip_rect());
     let painter = ui.painter().with_clip_rect(clip);
+    let t = Tongue::of(ui);
     let message_painter = ui.painter().with_clip_rect(area.intersect(ui.clip_rect()));
     let open_id = open_line_id(field);
     let open: Option<u64> = ui.ctx().data(|d| d.get_temp(open_id));
@@ -798,11 +800,9 @@ fn gutter(
         if mark.fixable {
             paint_wrench(&painter, icon.translate(vec2(side, 0.0)), muted, stroke);
         }
-        message_painter.text(pos2(pos.x + span.end + 2.0 * gap, top), Align2::LEFT_TOP, mark.message, font.clone(), muted);
-        let mut label = format!("{} {}", words.problems.as_str(), mark.line);
-        if mark.fixable {
-            label = format!("{label} ({})", words.fixable.as_str());
-        }
+        message_painter.text(pos2(pos.x + span.end + 2.0 * gap, top), Align2::LEFT_TOP, t.message(mark.message), font.clone(), muted);
+        let line = mark.line.to_string();
+        let label = if mark.fixable { words.fixable.fill(&[("line", &line)]) } else { words.problems.fill(&[("line", &line)]) };
         let response = ui.interact(icon.intersect(clip), field.id.with(("glyphcraftFeatureCode.mark", mark.line)), Sense::click());
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label.clone()));
         if response.clicked() {
@@ -856,12 +856,13 @@ fn details(ui: &mut Ui, field: &Response, opener: Option<Response>, diagnostics:
     };
     let mut open = true;
     let out = Popover::new(words.details.clone(), Bind::bound(&mut open)).opened_by(&opener).show(ui, |ui, _| {
+        let t = Tongue::of(ui);
         let mut fixed = false;
         for d in &here {
-            let text = Text::new(format!("{} {}: {}", words.line.as_str(), d.line, d.message));
+            let text = Text::new(words.line.fill(&[("line", d.line.to_string().as_str()), ("problem", &t.message(&d.message))]));
             if d.error { text.tone(Tone::Bad) } else { text.shade(Shade::Muted) }.show(ui);
             for (at, label) in d.fixes.iter().enumerate() {
-                let button = Button::new(format!("{}: {label}", words.fix.as_str())).tooltip(words.fix_tip.clone()).id_salt(("fix", d.id, at));
+                let button = Button::new(words.fix.fill(&[("label", &t.message(label))])).tooltip(words.fix_tip.clone()).id_salt(("fix", d.id, at));
                 if button.show(ui).clicked() {
                     sent.push(Msg::run("font.features.applyFix", json!({ "error": d.id, "fix": at })));
                     fixed = true;

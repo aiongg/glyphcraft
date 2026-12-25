@@ -15,6 +15,7 @@ use super::{Kern, KernToolWords};
 use crate::places::PlaceCx;
 use crate::places::kit;
 use crate::places::kit::panel::{self, MenuRow, Segment};
+use crate::places::kit::way;
 use crate::places::shared::cell;
 use crate::places::shared::ink::Ink;
 use crate::places::shared::line::{Line, Side, Stage};
@@ -70,12 +71,18 @@ pub(super) fn room<R>(ui: &mut Ui, rect: Rect, name: &'static str, add: impl FnO
     kit::part(ui, rect, name, Layout::top_down(Align::Min), add)
 }
 
-/// The two letters of `pair` in `rect`, `size` points to the em or as much smaller as it takes, from the left or in the
-/// middle.
+/// The two letters of `pair` in `rect`, `size` points to the em or as much smaller as it takes, where one begins to read or
+/// in the middle. The left letter stands at the left in every language.
 pub(super) fn draw_pair(ui: &Ui, view: &View, ink: &Ink, pair: &Pair, (rect, size, middle): (Rect, f32, bool), colour: egui::Color32) {
     let line = Line::of(view, &[&pair.0, &pair.1]);
     let scale = (size / view.em() as f32).min(rect.width() / (line.width as f32).max(1.0));
-    let left = if middle { rect.center().x - line.width as f32 * scale / 2.0 } else { rect.left() };
+    let left = if middle {
+        rect.center().x - line.width as f32 * scale / 2.0
+    } else if way::from_right() {
+        rect.right() - line.width as f32 * scale
+    } else {
+        rect.left()
+    };
     let clip = ui.painter().with_clip_rect(rect.expand2(egui::vec2(part::XS, 0.0)).intersect(ui.clip_rect()));
     let stage = Stage { origin: pos2(left, rect.center().y + view.em() as f32 * scale * 0.35), scale };
     cell::line(&clip, Look::of(ui), view, ink, &line, stage, colour);

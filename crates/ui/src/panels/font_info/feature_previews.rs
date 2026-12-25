@@ -31,6 +31,8 @@ use glyphcraft_engine::features::tokens::token_ranges;
 use serde_json::json;
 
 use crate::app::models::font_features::{EntryPane, PreviewModel};
+use crate::app::notices::counted;
+use crate::app::tongue::Tongue;
 use crate::app::{Msg, ViewMsg};
 use crate::panels::kerning_tools::paint_run;
 use crate::shell::font_info_tabs::{EntryKey, PreviewAsk};
@@ -39,18 +41,19 @@ craft::ui::words! {
     /// The words of the previews of names and tokens in feature code.
     pub struct PreviewWords {
         preview: "glyphcraftFeaturePreview.preview" = "Name preview";
-        glyph: "glyphcraftFeaturePreview.glyph" = "Glyph";
-        unicode: "glyphcraftFeaturePreview.unicode" = "Unicode";
+        glyph: template "glyphcraftFeaturePreview.glyph" = "Glyph {name}";
+        unicode: template "glyphcraftFeaturePreview.unicode" = "Unicode: {values}";
         no_unicode: "glyphcraftFeaturePreview.noUnicode" = "No Unicode value";
         not_exported: "glyphcraftFeaturePreview.notExported" = "Does not export";
-        class: "glyphcraftFeaturePreview.class" = "Class";
-        members: "glyphcraftFeaturePreview.members" = "glyphs";
-        not_in_font: "glyphcraftFeaturePreview.notInFont" = "Not in the font";
-        anchor: "glyphcraftFeaturePreview.anchor" = "Anchor";
-        lookup: "glyphcraftFeaturePreview.lookup" = "Lookup";
+        /// A class with its `@`, and how many glyphs it has.
+        class: template "glyphcraftFeaturePreview.class" = "Class {name}: {glyphs}";
+        members: count "glyphcraftFeaturePreview.members" = "{n} glyphs" | "{n} glyphs";
+        not_in_font: template "glyphcraftFeaturePreview.notInFont" = "Not in the font: {names}";
+        anchor: template "glyphcraftFeaturePreview.anchor" = "Anchor {anchor}: {glyphs}";
+        lookup: template "glyphcraftFeaturePreview.lookup" = "Lookup {name}";
         more_rules: "glyphcraftFeaturePreview.moreRules" = "More rules follow";
-        /// After the count of glyphs of a class or token with more than are drawn.
-        first_shown: "glyphcraftFeaturePreview.firstShown" = "first drawn:";
+        /// How many glyphs a class or token has, and how many of them are drawn.
+        first_shown: template "glyphcraftFeaturePreview.firstShown" = "{glyphs}, first drawn: {n}";
         drawn: "glyphcraftFeaturePreview.drawn" = "Glyphs";
         no_glyphs: "glyphcraftFeaturePreview.noGlyphs" = "No glyphs";
     }
@@ -141,7 +144,8 @@ fn body(ui: &mut Ui, p: &PreviewModel, words: &PreviewWords) -> Option<String> {
         "glyph" => drawings(ui, p, words),
         _ => None,
     };
-    let mut lines = preview_lines(p, words).into_iter();
+    let t = Tongue::of(ui);
+    let mut lines = preview_lines(p, words, &t).into_iter();
     if let Some(title) = lines.next() {
         Text::new(title).role(TypeRole::Heading).show(ui);
     }
@@ -158,7 +162,7 @@ fn body(ui: &mut Ui, p: &PreviewModel, words: &PreviewWords) -> Option<String> {
         });
     }
     if let Some(problem) = &p.problem {
-        Text::new(problem.clone()).shade(Shade::Muted).show(ui);
+        Text::new(t.message(problem).into_owned()).shade(Shade::Muted).show(ui);
     }
     match p.kind.as_str() {
         "class" | "glyphs" => drawings(ui, p, words),
@@ -214,7 +218,7 @@ fn drawings(ui: &mut Ui, p: &PreviewModel, words: &PreviewWords) -> Option<Strin
 }
 
 /// The lines of text a preview shows, the first its title.
-pub(super) fn preview_lines(p: &PreviewModel, words: &PreviewWords) -> Vec<String> {
+pub(super) fn preview_lines(p: &PreviewModel, words: &PreviewWords, t: &Tongue) -> Vec<String> {
     let names = |list: &[String]| {
         let mut text = list.iter().take(MAX_PREVIEW_NAMES).cloned().collect::<Vec<_>>().join(" ");
         if list.len() > MAX_PREVIEW_NAMES {
@@ -223,33 +227,33 @@ pub(super) fn preview_lines(p: &PreviewModel, words: &PreviewWords) -> Vec<Strin
         text
     };
     let count = || {
-        let count = format!("{} {}", p.total, words.members.as_str());
-        if p.total > p.glyphs.len() { format!("{count}, {} {}", words.first_shown.as_str(), p.glyphs.len()) } else { count }
+        let count = counted(t, &words.members, p.total);
+        if p.total > p.glyphs.len() { words.first_shown.fill(&[("glyphs", &count), ("n", &t.count(p.glyphs.len()))]) } else { count }
     };
     let mut out = Vec::new();
     match p.kind.as_str() {
         "glyph" => {
-            out.push(format!("{} {}", words.glyph.as_str(), p.name.trim_start_matches('\\')));
+            out.push(words.glyph.fill(&[("name", p.name.trim_start_matches('\\'))]));
             if p.unicodes.is_empty() {
                 out.push(words.no_unicode.as_str().to_string());
             } else {
-                out.push(format!("{}: {}", words.unicode.as_str(), p.unicodes.join(" ")));
+                out.push(words.unicode.fill(&[("values", &p.unicodes.join(" "))]));
             }
             if p.hidden {
                 out.push(words.not_exported.as_str().to_string());
             }
         }
         "class" => {
-            out.push(format!("{} @{}: {}", words.class.as_str(), p.name.trim_start_matches('@'), count()));
+            out.push(words.class.fill(&[("name", &format!("@{}", p.name.trim_start_matches('@'))), ("glyphs", &count())]));
             for (anchor, glyphs) in &p.anchors {
-                out.push(format!("{} {anchor}: {glyphs}", words.anchor.as_str()));
+                out.push(words.anchor.fill(&[("anchor", anchor), ("glyphs", glyphs)]));
             }
             if !p.unknown.is_empty() {
-                out.push(format!("{}: {}", words.not_in_font.as_str(), names(&p.unknown)));
+                out.push(words.not_in_font.fill(&[("names", &names(&p.unknown))]));
             }
         }
         "lookup" => {
-            out.push(format!("{} {}", words.lookup.as_str(), p.name));
+            out.push(words.lookup.fill(&[("name", &p.name)]));
             out.extend(p.rules.iter().cloned());
             if p.more {
                 out.push(words.more_rules.as_str().to_string());
@@ -258,6 +262,7 @@ pub(super) fn preview_lines(p: &PreviewModel, words: &PreviewWords) -> Vec<Strin
         "number" => {
             out.push(format!("{} = {}", p.name, p.value));
             for (name, value, problem) in &p.values {
+                let (name, problem) = (t.message(name), t.message(problem));
                 out.push(match value {
                     Some(value) => format!("{name}: {value}"),
                     None => format!("{name}: {problem}"),

@@ -6,15 +6,15 @@
 //! map follows from the styles or the masters it gives the place another value, and the drawings stay where they are.
 
 use craft::ui::runtime::commands::CommandRef;
-use craft::ui::runtime::env::Env;
+use craft::ui::runtime::env::{Env, WordSet as _};
 use egui::{Rect, Ui, vec2};
 use glyphcraft_model::axes::{self, Mapping};
 use glyphcraft_model::{Axis, Font};
 
 use super::p30_axis::{points, stands_for};
 use crate::places::PlaceCx;
-use crate::places::kit::lay_line;
 use crate::places::kit::panel::{Number, Turn, follow, row, salted};
+use crate::places::kit::{Way, lay_line};
 use crate::places::shared::axis_names;
 use crate::places::tokens::{Look, font as face, part};
 
@@ -30,11 +30,12 @@ craft::ui::words! {
     }
 }
 
-/// Two fields in the room of one.
+/// Two fields in the room of one, in the order one reads.
 fn halves(room: Rect) -> [Rect; 2] {
     let wide = ((room.width() - part::M) / 2.0).max(0.0);
     let first = Rect::from_min_size(room.min, vec2(wide, room.height()));
-    [first, first.translate(vec2(wide + part::M, 0.0))]
+    let way = Way::of(room);
+    [first, first.translate(vec2(wide + part::M, 0.0))].map(|field| way.rect(field))
 }
 
 /// Whether the values of axis `i` differ from the coordinates of the drawings.
@@ -78,7 +79,7 @@ fn shown(map: &Mapping, v: f64) -> f64 {
     (map.to_user(v) * 1000.0).round() / 1000.0
 }
 
-/// The row of axis `i`. `label` calls the undo step of a move, and `to` gives the command that moves the thing to a
+/// The row of axis `i`. `label` calls the undo step of a move, in English, and `to` gives the command that moves the thing to a
 /// coordinate. Gives the coordinate it was moved to, once that is done.
 pub fn axis_row(
     ui: &mut Ui,
@@ -100,7 +101,7 @@ pub fn axis_row(
 
     let words = Env::of(ui).words::<LocationWords>();
     let map = axes::mapping(font, i);
-    let [left, right] = halves(room);
+    let [first, second] = halves(room);
     let mut common: Vec<f64> = placed.common.iter().map(|v| shown(&map, *v)).collect();
     common.sort_by(f64::total_cmp);
     common.dedup();
@@ -108,9 +109,9 @@ pub fn axis_row(
     // Only a value along a map of its own has to lie where the thing may stand.
     let range = placed.range.filter(|_| own).map(|(low, high)| (shown(&map, low), shown(&map, high))).map(|(a, b)| (a.min(b), a.max(b)));
     let value = placed.at.map(|v| shown(&map, v));
-    let value = salted(ui, ("location", i), |ui| field(&name, value, &common, range, placed).show(ui, left));
+    let value = salted(ui, ("location", i), |ui| field(&name, value, &common, range, placed).show(ui, first));
     let source_name = words.source_of.fill(&[("axis", name.as_str())]);
-    let source = salted(ui, ("source", i), |ui| field(&source_name, placed.at, placed.common, placed.range, placed).show(ui, right));
+    let source = salted(ui, ("source", i), |ui| field(&source_name, placed.at, placed.common, placed.range, placed).show(ui, second));
     if let Some(turn) = source {
         follow(cx, label, turn, to);
         return done(turn);
@@ -122,6 +123,6 @@ pub fn axis_row(
     }
     let at = placed.at?;
     let all = points(font, i, &axis.tag);
-    follow(cx, words.change_value.as_str(), turn, |v| stands_for(&all, &axis.tag, at, v));
+    follow(cx, LocationWords::english().change_value.as_str(), turn, |v| stands_for(&all, &axis.tag, at, v));
     None
 }

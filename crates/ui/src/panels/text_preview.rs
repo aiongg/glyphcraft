@@ -44,6 +44,7 @@ use serde_json::{Value, json};
 
 use super::widgets;
 use crate::app::models::text_preview::{Page, PageDirection, PageGlyph, TextPreviewModel};
+use crate::app::tongue::Tongue;
 use crate::app::{Msg, ViewMsg};
 use crate::shell::text_preview::{Area, BaseDirection, FIELD_LIMIT, MAX_QUERY_CHARS, Matching, Orientation, Pattern, SIZE_RANGE, grouped};
 
@@ -137,7 +138,7 @@ fn view(props: &mut Props<'_>, ui: &mut Ui) {
             return;
         }
         if let Some(message) = &model.message {
-            Text::new(message.clone()).shade(Shade::Muted).show(ui);
+            Text::new(Tongue::of(ui).message(message).into_owned()).shade(Shade::Muted).show(ui);
         }
         if model.waterfall.is_empty() {
             area(ui, model, &words, selection, sent);

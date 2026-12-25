@@ -46,6 +46,8 @@ use super::windows;
 use crate::app::models::Stamp;
 use crate::app::models::components::{caps_on_nodes, corners_on_nodes, segments_on_nodes, selected_components};
 use crate::app::models::font_view::{self, CellArt};
+use crate::app::plain_text;
+use crate::app::tongue::Tongue;
 use crate::app::{GlyphCraftApp, Msg};
 use crate::canvas::tools::scene;
 use crate::canvas::tools::targets::{selected_extra_nodes, selected_segments};
@@ -187,7 +189,7 @@ pub struct PickerState {
     /// The targets of the purpose's command, fixed when the picker opened.
     pub targets: Map<String, Value>,
     pub query: String,
-    /// What stands over the picker in place of the title of its purpose.
+    /// What stands over the picker in place of the title of its purpose, in English.
     pub title: Option<String>,
     /// The name of the master its pick is kept to ([`PickerState::keep_to`]).
     pub only: Option<String>,
@@ -679,9 +681,10 @@ impl StackDialog for GlyphPicker {
             Purpose::AddSegment | Purpose::SegmentGlyph => words.segment.clone(),
             Purpose::AddBrush | Purpose::BrushGlyph => words.brush.clone(),
         };
-        let title = self.shown.title.clone().map_or(own, Label::from);
+        let t = Tongue::of(ui);
+        let title = self.shown.title.as_ref().map_or(own, |title| Label::from(t.name(title).into_owned()));
         let title = match &self.shown.only {
-            Some(master) => Label::from(format!("{} {}", title.as_str(), crate::shell::every_master::only_in(master))),
+            Some(master) => Label::from(crate::shell::every_master::only_in_drawn(&t, title.as_str(), master)),
             None => title,
         };
         let GlyphPicker { shown, intent, open, pictures, .. } = self;
@@ -698,7 +701,7 @@ impl StackDialog for GlyphPicker {
                     intent.query = Some(q.chars().take(MAX_QUERY_CHARS).collect());
                 }
                 if let Some(e) = &shown.error {
-                    Text::new(e.clone()).show(ui);
+                    Text::new(plain_text::refusal(&t, e, None)).show(ui);
                 } else if shown.results.is_empty() {
                     Text::new(words.nothing.clone()).shade(Shade::Muted).show(ui);
                 } else {

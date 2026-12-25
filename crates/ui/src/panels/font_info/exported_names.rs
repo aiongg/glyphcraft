@@ -13,6 +13,7 @@ use egui::Ui;
 
 use crate::app::models::exported_names::{ExportedModel, ExportedName};
 use crate::app::models::font_exports::sentence;
+use crate::app::tongue::Tongue;
 
 craft::ui::words! {
     /// The words of the As Exported section.
@@ -25,10 +26,10 @@ craft::ui::words! {
         linked: "glyphcraftExported.linked" = "Linked Exports";
         named: "glyphcraftExported.named" = "Named Instances";
         stat: "glyphcraftExported.stat" = "Axis Values";
-        failed: "glyphcraftExported.failed" = "This entry cannot be exported:";
-        same_file: "glyphcraftExported.sameFile" = "Same file name as";
-        same_postscript: "glyphcraftExported.samePostscript" = "Same PostScript name as";
-        same_slot: "glyphcraftExported.sameSlot" = "Same style-linked style as";
+        failed: template "glyphcraftExported.failed" = "This entry cannot be exported: {why}";
+        same_file: template "glyphcraftExported.sameFile" = "Same file name as {entry}: {name}";
+        same_postscript: template "glyphcraftExported.samePostscript" = "Same PostScript name as {entry}: {name}";
+        same_slot: template "glyphcraftExported.sameSlot" = "Same style-linked style as {entry}: {name}";
         /// The mark of an entry of the list.
         conflict: "glyphcraftExported.conflict" = "Another active export has the same file name, PostScript name or style-linked style";
         copyright: "glyphcraftExported.copyright" = "Copyright";
@@ -112,28 +113,29 @@ fn warn(ui: &mut Ui, text: String) {
 }
 
 pub fn view(ui: &mut Ui, model: &ExportedModel) {
-    let words = Env::of(ui).words::<ExportedWords>();
+    let (words, t) = (Env::of(ui).words::<ExportedWords>(), Tongue::of(ui));
     Section::new(words.title.clone()).id_salt("exportsAsExported").show(ui, |ui, _| {
         if let Some(error) = &model.error {
-            warn(ui, format!("{} {}", words.failed.as_str(), sentence(error)));
+            warn(ui, words.failed.fill(&[("why", &sentence(&t.message(error)))]));
             return;
         }
         for c in &model.conflicts {
-            let label = match c.field.as_str() {
-                "fileName" => &words.same_file,
-                "postscriptName" => &words.same_postscript,
-                _ => &words.same_slot,
+            let values = [("entry", c.with.as_str()), ("name", c.value.as_str())];
+            let text = match c.field.as_str() {
+                "fileName" => words.same_file.fill(&values),
+                "postscriptName" => words.same_postscript.fill(&values),
+                _ => words.same_slot.fill(&values),
             };
-            warn(ui, format!("{} {}: {}", label.as_str(), c.with, c.value));
+            warn(ui, text);
         }
         for token in &model.tokens {
-            warn(ui, token.clone());
+            warn(ui, t.message(token).into_owned());
         }
         line(ui, words.file.clone(), ("exportedFile", 0), model.file.clone());
         if let (Some(weight), Some(width)) = (model.weight_class, model.width_class) {
             line(ui, words.classes.clone(), ("exportedClasses", 0), format!("{weight}, {width}"));
         }
-        line(ui, words.selection.clone(), ("exportedSelection", 0), model.selection.join(", "));
+        line(ui, words.selection.clone(), ("exportedSelection", 0), model.selection.iter().map(|flag| t.name(flag)).collect::<Vec<_>>().join(", "));
         if let Some(group) = &model.group {
             line(ui, words.group.clone(), ("exportedGroup", 0), format!("{} ({})", group.family, group.style));
             for (at, (style, name)) in group.others.iter().enumerate() {

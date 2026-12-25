@@ -16,6 +16,7 @@
 
 use std::cell::RefCell;
 use std::collections::BTreeSet;
+use std::sync::Arc;
 
 use craft::keymap::keymap::Overrides;
 use craft::keymap::{Binding, CommandDef, Keymap, Scopes};
@@ -26,7 +27,7 @@ use craft::ui::dialog::{DialogHost, DialogId, DialogResult, DialogStack, StackDi
 use craft::ui::display::{Shade, Text};
 use craft::ui::layout_components::Row;
 use craft::ui::runtime::commands::CommandRef;
-use craft::ui::runtime::env::{Env, WordSet as _};
+use craft::ui::runtime::env::Env;
 use craft::ui::style::TypeRole;
 use egui::Ui;
 use glyphcraft_engine::shortcuts::{Chord, system};
@@ -34,6 +35,8 @@ use serde_json::{Value, json};
 
 use super::settings::SettingsDialog;
 use crate::app::catalog::{Kind, definitions, kind};
+use crate::app::notices::counted;
+use crate::app::tongue::Tongue;
 use crate::app::{GlyphCraftApp, Msg, shortcuts};
 use crate::places::edit::kern::caret;
 use crate::places::frame::Places;
@@ -75,6 +78,7 @@ craft::ui::words! {
         export: "glyphcraftShortcuts.export" = "Export…";
         none: "glyphcraftShortcuts.none" = "Every command has its built-in shortcut.";
         one: "glyphcraftShortcuts.one" = "One command has a shortcut of your own.";
+        own: count "glyphcraftShortcuts.own" = "{n} command has a shortcut of your own." | "{n} commands have a shortcut of your own.";
         note: "glyphcraftShortcuts.note" = "Click a command's shortcut in the list, or select a command without one, and press the keys. A shortcut needs Command, Control, Option or Shift.";
         note_pc: "glyphcraftShortcuts.notePc" = "Click a command's shortcut in the list, or select a command without one, and press the keys. A shortcut needs Ctrl, Alt or Shift.";
         /// Why a key cannot be given to a command.
@@ -84,11 +88,11 @@ craft::ui::words! {
 
 /// The section: how many shortcuts are customized, and the buttons.
 pub fn section(ui: &mut Ui, customized: usize, sent: &mut Vec<Msg>) {
-    let words = Env::of(ui).words::<ShortcutSettingsWords>();
+    let (words, t) = (Env::of(ui).words::<ShortcutSettingsWords>(), Tongue::of(ui));
     let count = match customized {
         0 => words.none.as_str().to_string(),
         1 => words.one.as_str().to_string(),
-        n => format!("{n} commands have a shortcut of your own."),
+        n => counted(&t, &words.own, n),
     };
     Text::new(count).show(ui);
     let _ = Row::new().show(ui, |ui, _| {
@@ -147,13 +151,13 @@ fn allowed(def: &CommandDef) -> bool {
 }
 
 /// Whether the engine would take `binding` for `def`; the message says why not.
-fn accepts(def: &CommandDef, binding: &Binding) -> Result<(), String> {
+fn accepts(t: &Tongue, def: &CommandDef, binding: &Binding) -> Result<(), String> {
     if !listed(def) {
-        return Err(ShortcutSettingsWords::english().fixed.as_str().to_string());
+        return Err(t.words::<ShortcutSettingsWords>().fixed.as_str().to_string());
     }
-    let chord = Chord::custom(&binding.trigger.to_string())?;
+    let chord = Chord::custom(&binding.trigger.to_string()).map_err(|why| t.message(&why).into_owned())?;
     match system(&chord) {
-        Some(found) if found.blocked => Err(found.reason.to_string()),
+        Some(found) if found.blocked => Err(t.message(found.reason).into_owned()),
         _ => Ok(()),
     }
 }
@@ -173,12 +177,12 @@ fn named(ui: &Ui) -> Vec<CommandDef> {
 
 /// The dialog's rows for keys that stay where they are.
 /// `rail`: the tools' letters are those of the rail, which has rows of its own.
-fn fixed_rows(rail: bool) -> Vec<FixedRow> {
+fn fixed_rows(t: &Tongue, rail: bool) -> Vec<FixedRow> {
     let fixed = shortcuts::window_commands().into_iter().filter(|c| c.fixed && !(rail && c.section == shortcuts::TOOLS_SECTION));
     fixed
         .map(|c| {
             let keys = c.shortcut.unwrap_or_default();
-            let row = FixedRow::new(c.section, c.label, keys.clone());
+            let row = FixedRow::new(t.name(&c.section), t.command(&c.id, &c.label), keys.clone());
             match Binding::parse(&keys) {
                 Ok(binding) => row.chord(binding.trigger),
                 Err(_) => row,
@@ -188,16 +192,17 @@ fn fixed_rows(rail: bool) -> Vec<FixedRow> {
 }
 
 /// `tools`: the rows of the rail's tools, in the window that has it.
-fn options(tools: Option<Vec<FixedRow>>) -> Options {
+fn options(t: &Arc<Tongue>, tools: Option<Vec<FixedRow>>) -> Options {
+    let own = Arc::clone(t);
     Options::default().with(|o| {
         o.allow_keep = false;
         o.summary = false;
         o.areas = vec![Area::new("menus", "All Menus", in_menus), Area::new("commands", "Commands", allowed)];
         o.visible = Some(listed);
-        let others = fixed_rows(tools.is_some());
+        let others = fixed_rows(t, tools.is_some());
         o.fixed = tools.unwrap_or_default();
         o.fixed.extend(others);
-        o.accept = Some(Box::new(accepts));
+        o.accept = Some(Box::new(move |def: &CommandDef, binding: &Binding| accepts(&own, def, binding)));
     })
 }
 
@@ -285,7 +290,7 @@ impl ShortcutsEditor {
         let keymap = self.keymap.get_or_insert_with(|| Keymap::new(named(ui), Scopes::new(), platform).with_overrides(stored.clone()));
         // Made per pass: the host's dialogs are `Send`, and the options hold a closure that is not.
         let tools = self.rail.then(|| held_keys::rows(ui, self.tool));
-        let options = options(tools);
+        let options = options(&Tongue::of(ui), tools);
         if !std::mem::replace(&mut self.shown, true) && self.tool.is_some() {
             // The list of the fixed keys, in which the tool stands first.
             let at = ShortcutsDialog::new(keymap).options(&options).set_json_field(ui, &mut self.state, "area", &json!("fixed"));
@@ -512,10 +517,11 @@ mod tests {
     fn the_dialog_follows_the_engines_rules() {
         let binding = |text: &str| Binding::parse(text).unwrap();
         assert!(listed(&def("edit.undo")) && listed(&def("view.newTab")) && !listed(&def("tool.draw")) && !listed(&def("settings.get")));
-        assert!(accepts(&def("edit.undo"), &binding("Cmd+Alt+Shift+U")).is_ok());
-        assert!(accepts(&def("edit.undo"), &binding("U")).is_err());
-        assert!(accepts(&def("tool.draw"), &binding("Cmd+Alt+D")).is_err());
-        assert!(in_menus(&def("edit.undo")) && !fixed_rows(false).is_empty());
+        let t = Tongue::default();
+        assert!(accepts(&t, &def("edit.undo"), &binding("Cmd+Alt+Shift+U")).is_ok());
+        assert!(accepts(&t, &def("edit.undo"), &binding("U")).is_err());
+        assert!(accepts(&t, &def("tool.draw"), &binding("Cmd+Alt+D")).is_err());
+        assert!(in_menus(&def("edit.undo")) && !fixed_rows(&t, false).is_empty());
         let mut overrides = Overrides::new();
         overrides.insert("edit.undo", vec!["Cmd+Alt+U".into(), "Cmd+Alt+I".into()]);
         overrides.insert("edit.redo", Vec::new());

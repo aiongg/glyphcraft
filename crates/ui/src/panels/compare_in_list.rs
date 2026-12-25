@@ -7,6 +7,7 @@
 //! | Only Differences | `font.compareInTable {fonts, onlyDifferences}` |
 
 use craft::behavior::{ColumnKey, ColumnWidth, DisplayOrder, ItemSource};
+use craft::i18n::fmt;
 use craft::ui::choice::Checkbox;
 use craft::ui::contract::{Bind, ColumnSpec, Entry, Props as _, Show as _, ShowCollection as _, ShowContainer as _, Tracked};
 use craft::ui::display::{Shade, Text};
@@ -22,6 +23,9 @@ use serde_json::{Value, json};
 
 use crate::app::Msg;
 use crate::app::models::compare_list::{CompareListModel, CompareListRow};
+use crate::app::notices::counted;
+use crate::app::plain_text;
+use crate::app::tongue::Tongue;
 
 craft::ui::words! {
     /// The words of the Compare Fonts in List panel.
@@ -41,8 +45,8 @@ craft::ui::words! {
         no_value: "glyphcraftCompareInList.noValue" = "–";
         no_rows: "glyphcraftCompareInList.noRows" = "No glyph to list.";
         closed: "glyphcraftCompareInList.closed" = "Open a font to list its glyphs.";
-        of: "glyphcraftCompareInList.of" = "of";
-        listed: "glyphcraftCompareInList.listed" = "glyphs are listed.";
+        /// How many rows of all the table shows.
+        listed: count "glyphcraftCompareInList.listed" = "{n} of {total} glyphs are listed." | "{n} of {total} glyphs are listed.";
     }
 }
 
@@ -66,7 +70,7 @@ fn view(props: &mut Props<'_>, ui: &mut Ui) {
     let _ = Stack::new().fill_width().show(ui, |ui, _| {
         toolbar(ui, &words, model, sent);
         if let Some(error) = &model.error {
-            Text::new(error.clone()).show(ui);
+            Text::new(plain_text::refusal(&Tongue::of(ui), error, None)).show(ui);
         } else if model.fonts.is_empty() {
             Text::new(words.closed.clone()).shade(Shade::Muted).show(ui);
         } else {
@@ -159,7 +163,8 @@ fn table(ui: &mut Ui, words: &CompareInListWords, model: &CompareListModel) {
         },
     );
     if model.total > rows.len() {
-        Text::new(format!("{} {} {} {}", rows.len(), words.of.as_str(), model.total, words.listed.as_str())).shade(Shade::Muted).show(ui);
+        let t = Tongue::of(ui);
+        Text::new(fmt(&counted(&t, &words.listed, rows.len()), &[("total", &t.count(model.total))])).shade(Shade::Muted).show(ui);
     }
 }
 

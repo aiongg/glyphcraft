@@ -63,6 +63,8 @@ use serde_json::{Value, json};
 use super::rows;
 use super::{code_editor, expanded_code};
 use crate::app::models::font_features::{EntryPane, EntryRow, FeaturesModel, GroupModel, SnippetsModel};
+use crate::app::notices::counted;
+use crate::app::tongue::Tongue;
 use crate::app::{Msg, ViewMsg};
 use crate::icons;
 use crate::shell::font_info::{InfoDialog, open_params};
@@ -78,7 +80,7 @@ craft::ui::words! {
         add_class: "glyphcraftFeatures.addClass" = "Add a class";
         add_feature: "glyphcraftFeatures.addFeature" = "Add a feature";
         none: "glyphcraftFeatures.none" = "None";
-        more: "glyphcraftFeatures.more" = "more entries are not listed";
+        more: count "glyphcraftFeatures.more" = "{n} more entries are not listed" | "{n} more entries are not listed";
         filter: "glyphcraftFeatures.filter" = "Filter entries";
         no_match: "glyphcraftFeatures.noMatch" = "No entry matches";
         update_row: "glyphcraftFeatures.updateRow" = "Regenerate this entry";
@@ -88,7 +90,7 @@ craft::ui::words! {
         update_tip: "glyphcraftFeatures.updateTip" = "Regenerate every automatic prefix, class and feature, and add the ones the glyph names call for";
         compile: "glyphcraftFeatures.compile" = "Compile";
         changed_since: "glyphcraftFeatures.changedSince" = "Changed since the last compile";
-        more_problems: "glyphcraftFeatures.moreProblems" = "more problems outside the entries";
+        more_problems: count "glyphcraftFeatures.moreProblems" = "{n} more problems outside the entries" | "{n} more problems outside the entries";
         compile_tip: "glyphcraftFeatures.compileTip" = "Compile the feature code to preview it in Edit View";
         empty: "glyphcraftFeatures.empty" = "Add a prefix, class or feature with a plus button, or press Update.";
         automatic: "glyphcraftFeatures.automatic" = "Generate Feature Automatically";
@@ -308,6 +310,7 @@ fn sidebar_group(ui: &mut Ui, model: &FeaturesModel, group: &GroupModel, words: 
             Text::new(words.no_match.clone()).shade(Shade::Muted).show(ui);
             return;
         }
+        let t = Tongue::of(ui);
         let key_of = |at: usize| entries.get(at).map(|e| EntryKey { kind, name: e.name.clone(), index: at });
         // The list knows the entries the filter leaves; a selected one it hides stays selected until a row is picked.
         let mine: Vec<usize> = model.selected.iter().filter(|k| k.kind == kind).map(|k| k.index).filter(|at| positions.contains(at)).collect();
@@ -339,7 +342,7 @@ fn sidebar_group(ui: &mut Ui, model: &FeaturesModel, group: &GroupModel, words: 
                 );
             }
             if !e.title.is_empty() {
-                row = row.optional(e.title.clone());
+                row = row.optional(t.name(&e.title).into_owned());
             }
             row
         });
@@ -439,7 +442,7 @@ fn sidebar_group(ui: &mut Ui, model: &FeaturesModel, group: &GroupModel, words: 
             None => {}
         }
         if group.hidden > 0 {
-            Text::new(format!("{} {}", group.hidden, words.more.as_str())).shade(Shade::Muted).show(ui);
+            Text::new(counted(&Tongue::of(ui), &words.more, group.hidden)).shade(Shade::Muted).show(ui);
         }
     });
     if plus {
@@ -477,12 +480,13 @@ const MAX_UNPLACED: usize = 5;
 
 /// What the last compile found outside the entries, each with its targets, over the code.
 fn unplaced(ui: &mut Ui, model: &FeaturesModel, words: &FeaturesWords) {
+    let t = Tongue::of(ui);
     for d in model.unplaced.iter().take(MAX_UNPLACED) {
-        Text::new(d.message.clone()).tone(if d.error { Tone::Bad } else { Tone::Warn }).show(ui);
+        Text::new(t.message(&d.message).into_owned()).tone(if d.error { Tone::Bad } else { Tone::Warn }).show(ui);
     }
     let more = model.unplaced.len().saturating_sub(MAX_UNPLACED);
     if more > 0 {
-        Text::new(format!("{more} {}", words.more_problems.as_str())).shade(Shade::Muted).show(ui);
+        Text::new(counted(&t, &words.more_problems, more)).shade(Shade::Muted).show(ui);
     }
 }
 
@@ -592,19 +596,19 @@ fn notes_divider(ui: &mut Ui, height: f32, limits: (f32, f32), memory: &mut Pane
 }
 
 /// The language a name row shows.
-fn language_label(tag: &str, words: &FeaturesWords) -> Label {
-    if tag == DEFAULT_LANGUAGE { words.default_language.clone() } else { Label::from(language_name(tag).unwrap_or(tag).to_string()) }
+fn language_label(tag: &str, words: &FeaturesWords, t: &Tongue) -> Label {
+    if tag == DEFAULT_LANGUAGE { words.default_language.clone() } else { Label::from(t.name(language_name(tag).unwrap_or(tag)).into_owned()) }
 }
 
 /// The languages a name row offers, the default one first, then by name: its own and those no other name of the set
 /// uses.
-fn language_entries(current: &str, used: &[&str], words: &FeaturesWords) -> Vec<Entry<String>> {
-    let mut named: Vec<(&str, &str)> = LANGUAGES.iter().map(|(tag, _)| (language_name(tag).unwrap_or(tag), *tag)).collect();
+fn language_entries(current: &str, used: &[&str], words: &FeaturesWords, t: &Tongue) -> Vec<Entry<String>> {
+    let mut named: Vec<(Cow<'_, str>, &str)> = LANGUAGES.iter().map(|(tag, _)| (t.name(language_name(tag).unwrap_or(tag)), *tag)).collect();
     named.sort_unstable();
     std::iter::once(DEFAULT_LANGUAGE)
         .chain(named.into_iter().map(|(_, tag)| tag))
         .filter(|l| *l == current || !used.contains(l))
-        .map(|tag| Entry::new(tag.to_string(), language_label(tag, words)))
+        .map(|tag| Entry::new(tag.to_string(), language_label(tag, words, t)))
         .collect()
 }
 
@@ -619,7 +623,7 @@ fn label_rows(ui: &mut Ui, entry: &EntryPane, words: &FeaturesWords, sent: &mut 
         |language: &str, name: &str| Msg::run("font.features.setLabel", json!({ "tag": tag, "index": index, "language": language, "name": name }));
     for (at, (language, name)) in entry.labels.iter().enumerate() {
         Row::new().id_salt(("glyphcraftFeatures.label", at)).show(ui, |ui, _| {
-            let languages = language_entries(language, &used, words);
+            let languages = language_entries(language, &used, words, &Tongue::of(ui));
             if let Some(to) = Select::new(words.language.clone(), Bind::given(language.clone()), &languages).show(ui).events.committed()
                 && to != language
             {
@@ -638,7 +642,7 @@ fn label_rows(ui: &mut Ui, entry: &EntryPane, words: &FeaturesWords, sent: &mut 
     }
     let Some(free) = std::iter::once(DEFAULT_LANGUAGE).chain(LANGUAGES.iter().map(|(tag, _)| *tag)).find(|l| !used.contains(l)) else { return };
     Row::new().id_salt(("glyphcraftFeatures.newLabel", entry.key.index, used.len())).show(ui, |ui, _| {
-        let languages = language_entries(free, &used, words);
+        let languages = language_entries(free, &used, words, &Tongue::of(ui));
         let picked = Select::new(words.language.clone(), Bind::kept().reset(free.to_string()), &languages).show(ui);
         let language = picked.value().cloned().unwrap_or_else(|| free.to_string());
         let field = TextField::new(words.set_name.clone(), Bind::given(String::new())).placeholder(words.set_name_hint.clone());
@@ -666,8 +670,9 @@ fn snippet_menu(
     let button = Button::new(words.snippets.clone()).show(ui);
     let mut entries: Vec<Entry<String>> = Vec::new();
     let take = !entry.automatic;
+    let t = Tongue::of(ui);
     for title in &snippets.built_in {
-        entries.push(Entry::new(format!("\u{0}{title}"), title.clone()).enabled(take));
+        entries.push(Entry::new(format!("\u{0}{title}"), t.name(title).into_owned()).enabled(take));
     }
     for (group, titles) in &snippets.groups {
         entries.push(Entry::separator());

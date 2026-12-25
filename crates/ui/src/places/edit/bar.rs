@@ -4,7 +4,7 @@
 use std::hash::Hash;
 
 use craft::ui::runtime::env::Env;
-use egui::{Align, Align2, Id, Layout, Rect, ScrollArea, Ui, pos2, vec2};
+use egui::{Align, Align2, Id, Layout, Rect, Ui, pos2, vec2};
 use glyphcraft_engine::view_state::switch_key;
 use glyphcraft_tools::ToolOptions;
 use serde_json::{Value, json};
@@ -15,7 +15,8 @@ use crate::app::Msg;
 use crate::canvas::tools::options::SET;
 use crate::places::PlaceCx;
 use crate::places::kit::panel::{Button, IconButton, Number, Reach, Segment, Turn, segments};
-use crate::places::kit::{self, Icon, say};
+use crate::places::kit::way::scroll_row;
+use crate::places::kit::{self, Icon, Way, say};
 use crate::places::shared::turned;
 use crate::places::tokens::{Look, bold, font, part};
 use crate::shell::every_master;
@@ -59,7 +60,8 @@ pub fn label(ui: &mut Ui, words: &str) {
     let look = Look::of(ui);
     let wide = kit::lay(ui.painter(), words, font(part::TEXT), look.quiet).size().x;
     let rect = room(ui, wide.ceil() + 2.0);
-    say(ui, pos2(rect.left() + 2.0, rect.center().y), Align2::LEFT_CENTER, words, font(part::TEXT), look.quiet);
+    let way = Way::of(rect);
+    say(ui, way.pos(pos2(rect.left() + 2.0, rect.center().y)), way.anchor(Align2::LEFT_CENTER), words, font(part::TEXT), look.quiet);
 }
 
 pub fn number(ui: &mut Ui, number: Number<'_>, wide: f32) -> Option<Turn<f64>> {
@@ -184,8 +186,8 @@ fn every_button<'a>(ui: &Ui, words: &'a BarWords) -> IconButton<'a> {
 }
 
 impl Edit {
-    /// The bar: what the tool in hand has at the left, and at the right what all have. In a narrow window the left part
-    /// scrolls under the right one.
+    /// The bar: first what the tool in hand has, and at the end what all have. In a narrow window the first part scrolls under
+    /// the other one.
     pub(super) fn bar(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
         let whole = ui.available_rect_before_wrap();
         let words = Env::of(ui).words::<BarWords>();
@@ -195,16 +197,15 @@ impl Edit {
         let left = Rect::from_min_max(whole.min, pos2((middle - part::L).max(whole.left()), whole.bottom()));
         let right = Rect::from_min_max(pos2(middle, whole.top()), whole.max);
         let row = Layout::left_to_right(Align::Center);
-        kit::part(ui, left, "bar of the tool", row, |ui| {
+        let way = Way::of(whole);
+        kit::part(ui, way.rect(left), "bar of the tool", row, |ui| {
             kit::bare_scroll(ui);
-            ScrollArea::horizontal().id_salt("bar").auto_shrink([false, false]).show(ui, |ui| {
-                ui.with_layout(row, |ui| {
-                    ui.spacing_mut().item_spacing = vec2(part::S, 0.0);
-                    self.tool(|tool, canvas| tool.options(ui, canvas, cx));
-                });
+            scroll_row(ui, "bar", |ui| {
+                ui.spacing_mut().item_spacing = vec2(part::S, 0.0);
+                self.tool(|tool, canvas| tool.options(ui, canvas, cx));
             });
         });
-        kit::part(ui, right, "bar of all tools", row, |ui| {
+        kit::part(ui, way.rect(right), "bar of all tools", row, |ui| {
             ui.spacing_mut().item_spacing = vec2(part::S, 0.0);
             self.common(ui, cx);
         });

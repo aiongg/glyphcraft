@@ -24,6 +24,8 @@ const DASH: (f32, f32) = (4.0, 3.0);
 /// from the side it belongs to, and the least room between two of one letter.
 const LOW: f32 = 10.0;
 const ROW: f32 = 12.0;
+/// From the middle of a row to the end of the field that opens there.
+const OPEN: f32 = 20.0;
 const INSIDE: f32 = 4.0;
 const APART: f32 = 5.0;
 /// The narrowest letter that has numbers. The held one has them always.
@@ -101,6 +103,8 @@ struct Sided<'a> {
     stage: Stage,
     /// From the top of the line to its foot.
     high: Rangef,
+    /// The middle of the first row of numbers under it.
+    first: f32,
 }
 
 /// Paints both sides of a letter: a line each, and of the held one the room of the chosen side.
@@ -123,7 +127,7 @@ fn sides_of(one: &Sided<'_>, held: bool, tool: &Space, painter: &Painter, look: 
             painter.rect_filled(band, 0.0, look.side_rest);
             if !joins && !tool.numbers {
                 let (x, anchor) = if side == Side::Left { (edge + INSIDE, Align2::LEFT_CENTER) } else { (edge - INSIDE, Align2::RIGHT_CENTER) };
-                say_on(painter, pos2(x, one.high.max + LOW), anchor, &number(room.round()), font(size::CAPTION), look.quiet);
+                say_on(painter, pos2(x, one.first), anchor, &number(room.round()), font(size::CAPTION), look.quiet);
             }
         }
         let colour = match (held, ghost) {
@@ -156,6 +160,8 @@ pub(super) fn edges(tool: &Space, painter: &Painter, look: &Look, canvas: &Canva
             painter.hline(across, level, Stroke::new(1.0, look.good));
         }
         let shares = if tool.numbers || level.is_some() { shares_of(line) } else { Vec::new() };
+        let rows = if tool.numbers && level.is_some() { 2.0 } else { 1.0 };
+        let under = canvas.uncovered(high.max + LOW, ROW * (rows - 1.0) + OPEN);
         let mut held = None;
         for (i, letter) in line.letters.iter().enumerate().filter(|(_, l)| l.stands() && l.missing.is_none() && !l.is_around()) {
             let (from, to) = (stage.x(letter.x), stage.x(letter.x + letter.drawn.width));
@@ -164,7 +170,7 @@ pub(super) fn edges(tool: &Space, painter: &Painter, look: &Look, canvas: &Canva
             }
             let ours = spot == Some((l, i));
             let own = shares.get(i).map_or(Rangef::new(from, to), |(from, to)| Rangef::new(stage.x(*from), stage.x(*to)));
-            let mut first = high.max + LOW;
+            let mut first = under;
             // The numbers of the held letter are fields ([`numbers`]).
             if tool.numbers && !ours {
                 if letter.drawn.bounds.is_some() {
@@ -196,7 +202,7 @@ pub(super) fn edges(tool: &Space, painter: &Painter, look: &Look, canvas: &Canva
                     painter.circle_filled(pos2(edge, high.min - 4.0), 2.5, look.warn);
                 }
             }
-            let one = Sided { at: (l, i), line, letter, stage, high };
+            let one = Sided { at: (l, i), line, letter, stage, high, first: under };
             if ours {
                 held = Some(one);
             } else {
@@ -253,7 +259,8 @@ pub(super) fn numbers(tool: &mut Space, ui: &mut Ui, canvas: &mut Canvas, cx: &m
         lay(ui.painter(), &number(value.round()), face, colour(what))
     };
     let mut stand: Vec<(Typing, Arc<Galley>, Rect)> = Vec::new();
-    let mut first = bottom + LOW;
+    let start = bottom + LOW;
+    let mut first = start;
     if one.drawn.bounds.is_none() {
         let galley = text(Typing::Width);
         let rect = Rect::from_center_size(pos2(own.center(), first), galley.size());
@@ -268,6 +275,14 @@ pub(super) fn numbers(tool: &mut Space, ui: &mut Ui, canvas: &mut Canvas, cx: &m
             stand.extend(whats.into_iter().zip(galleys).zip(rects).map(|((what, galley), rect)| (what, galley, rect)));
             first += ROW * rows;
         }
+    }
+    // The signs come after the last row, a field that opens there reaches further down than its row.
+    let signs = [Side::Left, Side::Right].into_iter().any(|side| tool.off(&one.name, &one.view, side).is_some());
+    let need = first - start + if signs { HIGH } else { OPEN - ROW };
+    let up = canvas.uncovered(start, need) - start;
+    first += up;
+    for (.., rect) in &mut stand {
+        *rect = rect.translate(vec2(0.0, up));
     }
     let colours: Vec<Color32> = stand.iter().map(|(what, ..)| colour(*what)).collect();
 
@@ -286,9 +301,10 @@ pub(super) fn numbers(tool: &mut Space, ui: &mut Ui, canvas: &mut Canvas, cx: &m
             Typing::Width => fill(words.width_of.as_str(), "letter", &shown),
             Typing::Level(side) => {
                 let of = if side == Side::Left { words.left_at.as_str() } else { words.right_at.as_str() };
-                fill(&fill(of, "height", &height), "letter", &shown)
+                craft::i18n::fmt(of, &[("height", &height), ("letter", &shown)])
             }
         };
+        let key = (what, if matches!(what, Typing::Level(_)) { height.as_str() } else { "" }, &shown);
         // What one types into: a side that follows another says which one.
         let reads = match what {
             Typing::Side(side) if Space::joined(&one, cx, side) => words.joined.as_str().to_string(),
@@ -299,7 +315,7 @@ pub(super) fn numbers(tool: &mut Space, ui: &mut Ui, canvas: &mut Canvas, cx: &m
         if let Some((_, field)) = field.filter(|(typing, _)| *typing == what) {
             let fresh = tool.typing.is_some_and(|(_, fresh)| fresh);
             kit::text::take_room(ui.ctx(), cx.slot, field);
-            let typed = kit::typed_number(ui, field, cx.slot.with(("edit space typing", &name)), &name, &reads, "", fresh);
+            let typed = kit::typed_number(ui, field, cx.slot.with(("edit space typing", key)), &name, &reads, "", fresh);
             if fresh {
                 tool.typing = Some((what, !typed.has_focus));
             } else if !typed.has_focus {
@@ -321,8 +337,7 @@ pub(super) fn numbers(tool: &mut Space, ui: &mut Ui, canvas: &mut Canvas, cx: &m
             Typing::Width => kind.has_width(),
         };
         let follows = reads != galley.text();
-        let response =
-            press(ui, around, cx.slot.with(("edit space number", &name)), &format!("{name} {reads}"), can).on_hover_cursor(CursorIcon::Text);
+        let response = press(ui, around, cx.slot.with(("edit space number", key)), &format!("{name} {reads}"), can).on_hover_cursor(CursorIcon::Text);
         let response = if follows { response.on_hover_text(reads.as_str()) } else { response };
         ui.painter().galley(rect.min, galley, colour);
         // The name of a number that cannot change stands there all the same.
@@ -335,7 +350,8 @@ pub(super) fn numbers(tool: &mut Space, ui: &mut Ui, canvas: &mut Canvas, cx: &m
         }
     }
     if tool.drag.is_some_and(|drag| drag.every) {
-        kit::mark(ui, pos2(own.min + INSIDE, foot + HIGH / 2.0), Icon::Weights, words.every_weight.as_str(), look.hold);
+        let at = pos2(own.min + INSIDE, foot + HIGH / 2.0);
+        kit::way::as_it_is(|| kit::mark(ui, at, Icon::Weights, words.every_weight.as_str(), look.hold));
     }
     let under = widened(own, SIGNS);
     let mut agreed = None;
@@ -350,7 +366,7 @@ pub(super) fn numbers(tool: &mut Space, ui: &mut Ui, canvas: &mut Canvas, cx: &m
         }
     }
     if let Some(side) = agreed {
-        tool.agree(side, canvas, cx, &words);
+        tool.agree(side, canvas, cx);
     }
     if let Some((from, forward)) = tabbed {
         tool.next_number(from, forward, canvas, cx);

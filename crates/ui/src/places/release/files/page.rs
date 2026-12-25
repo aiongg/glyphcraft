@@ -4,14 +4,17 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use craft::host::Host;
+use craft::i18n::Lang;
 use craft::ui::runtime::env::Env;
 use egui::{Color32, Rect, Ui, pos2, vec2};
-use serde_json::json;
 
 use super::stops::head;
 use super::{FOLDERS, Files, FilesWords, Outcome, breaks, label, plan, steps, varies, version};
+use crate::app::plain_text;
+use crate::app::tongue::Tongue;
 use crate::places::kit::panel::{self, Button, Row, Section};
-use crate::places::kit::{self, Chip, Icon};
+use crate::places::kit::{self, Chip, Icon, Way};
 use crate::places::release::parts;
 use crate::places::release::work::Running;
 use crate::places::shared::line::Line;
@@ -60,7 +63,7 @@ impl Files {
     /// What becomes of the glyphs without a drawing.
     fn ask_empty(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &FilesWords) {
         let empty = self.plan.last().map(|plan| plan.empty.clone()).unwrap_or_default();
-        panel::over_list(ui, &words.empty.fill(&[("n", empty.len().to_string().as_str())]), "");
+        panel::over_list(ui, &words.empty.fill(&[("n", Tongue::of(ui).count(empty.len()).as_str())]), "");
         let chips: Vec<Chip> = empty.iter().take(LETTERS).map(|name| chip(cx, name)).collect();
         let picked = kit::chips(ui, "release.empty", &cx.view, cx.ink, &chips, EMPTY_GLYPH, |_| ());
         and_more(ui, empty.len(), LETTERS, words);
@@ -103,7 +106,7 @@ impl Files {
         let Some(last) = self.last.as_ref().filter(|l| l.of.0 == cx.view.doc.id) else { return };
         let out = &last.outcome;
         Section::new("export.last", words.last.as_str()).show(ui, cx, |ui, cx| {
-            came_of(ui, out, &words.exported.fill(&[("n", out.files.len().to_string().as_str())]), words);
+            came_of(ui, out, &words.exported.fill(&[("n", Tongue::of(ui).count(out.files.len()).as_str())]), words);
             if out.stopped {
                 parts::note(ui, words.stopped.as_str());
             }
@@ -117,6 +120,7 @@ impl Files {
     /// The files, each with a sample of its style, and its size once it was written. One that is not written stays, quiet,
     /// with the reason in place of its size.
     fn list(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &FilesWords, fresh: bool) {
+        let t = Tongue::of(ui);
         let doc = Rc::clone(&cx.view.doc);
         let family = self.family.of(&doc);
         let asked = !steps(self.formats, varies(cx)).is_empty();
@@ -129,7 +133,7 @@ impl Files {
                 return;
             }
             if let Some(why) = failure {
-                parts::told(ui, "check", why, font(part::TEXT), Look::of(ui).bad);
+                parts::told(ui, "check", &plain_text::refusal(&t, why, None), font(part::TEXT), Look::of(ui).bad);
                 return;
             }
             let Some(plan) = plan else {
@@ -141,7 +145,7 @@ impl Files {
                 return;
             }
             if let Some(folder) = folder {
-                let there = if plan.there > 0 { words.there.fill(&[("n", plan.there.to_string().as_str())]) } else { String::new() };
+                let there = if plan.there > 0 { words.there.fill(&[("n", t.count(plan.there).as_str())]) } else { String::new() };
                 panel::over_list(ui, &folder.to_string_lossy(), &there);
             }
             let letters = parts::own_letters(&doc, SAMPLE).unwrap_or_else(|| vec![Arc::clone(&cx.focus.glyph)]);
@@ -164,10 +168,15 @@ impl Files {
                         ("", style) => style,
                         (name, _) => name,
                     };
-                    let why = file.why.as_ref().map(|why| why.says(&doc, plan, words));
+                    let why = file.why.as_ref().map(|why| why.says(&t, &doc, plan, words));
                     let said = why.as_deref().unwrap_or_default();
                     let warns = plan.warns(&file.style, words).filter(|_| why.is_none());
-                    let size = written.iter().find(|one| one.name == *name).filter(|_| why.is_none()).map(|one| weigh(one.bytes)).unwrap_or_default();
+                    let size = written
+                        .iter()
+                        .find(|one| one.name == *name)
+                        .filter(|_| why.is_none())
+                        .map(|one| weigh(ui, one.bytes, words))
+                        .unwrap_or_default();
                     let face = font(part::TEXT);
                     let wide = kit::lay(ui.painter(), said, face.clone(), ink).size().x.ceil().min(ui.available_width() / 2.0);
                     let named = |ui: &Ui, room: Rect| kit::lay_line(ui, room.left_center(), name, face.clone(), ink, room.width());
@@ -194,25 +203,29 @@ fn chip(cx: &PlaceCx<'_>, name: &Arc<str>) -> Chip {
     Chip { name: Arc::clone(name), under: cx.view.doc.show(name), loose: true, tip: name.to_string(), ..Chip::default() }
 }
 
-/// `letters` at `weight`, from the left of `room`.
+/// `letters` at `weight`, at the start of `room`.
 fn sample(ui: &Ui, cx: &PlaceCx<'_>, weight: &Weight, letters: &[Arc<str>], room: Rect, colour: Color32) {
     parts::set(ui, cx, &Line::at(&cx.view, weight, letters), room, SAMPLE_SIZE, colour);
 }
 
-/// The size of a file in words.
-fn weigh(bytes: u64) -> String {
+/// The size of a file in words, its number as the region writes it.
+fn weigh(ui: &Ui, bytes: u64, words: &FilesWords) -> String {
     let kb = bytes as f64 / 1_000.0;
-    if kb < 1_000.0 { format!("{:.0} KB", kb.max(1.0)) } else { format!("{:.1} MB", kb / 1_000.0) }
+    let (size, decimals, unit) = if kb < 1_000.0 { (kb.max(1.0), 0, &words.kilobytes) } else { (kb / 1_000.0, 1, &words.megabytes) };
+    let host = Host::try_of_ctx(ui.ctx()).filter(|host| host.lang() != Lang::EN);
+    let n = host.as_ref().and_then(|host| Some(host.i18n()?.format().number(size, decimals)));
+    unit.fill(&[("n", n.unwrap_or_else(|| format!("{size:.decimals$}")).as_str())])
 }
 
-/// Buttons beside each other from the left, each as wide as its words. Gives the place of the one that was pressed.
+/// Buttons beside each other from where one begins to read, each as wide as its words. Gives the place of the one that was
+/// pressed.
 fn side_by_side<'a>(ui: &mut Ui, all: impl Iterator<Item = Button<'a>>) -> Option<usize> {
     let row = panel::one(ui);
     let (mut left, mut pressed) = (row.left(), None);
     for (nth, button) in all.enumerate() {
         let at = Rect::from_min_size(pos2(left, row.top()), vec2(button.width(ui), row.height()));
         left = at.right() + part::S;
-        if button.show(ui, at).clicked() {
+        if button.show(ui, Way::of(row).rect(at)).clicked() {
             pressed = Some(nth);
         }
     }
@@ -221,7 +234,7 @@ fn side_by_side<'a>(ui: &mut Ui, all: impl Iterator<Item = Button<'a>>) -> Optio
 
 fn and_more(ui: &mut Ui, count: usize, shown: usize, words: &FilesWords) {
     if count > shown {
-        parts::note(ui, &words.more.fill(&[("n", (count - shown).to_string().as_str())]));
+        parts::note(ui, &words.more.fill(&[("n", Tongue::of(ui).count(count - shown).as_str())]));
     }
 }
 
@@ -234,14 +247,15 @@ fn left_out(ui: &mut Ui, styles: &[String], words: &FilesWords) {
 
 /// `ended`, which says how it ended, then the errors, the styles that were left out and the warnings, each with its sign.
 fn came_of(ui: &mut Ui, out: &Outcome, ended: &str, words: &FilesWords) {
+    let t = Tongue::of(ui);
     parts::told(ui, "head", ended, font(part::TEXT), Look::of(ui).text);
-    for error in out.errors.iter().take(MESSAGES) {
-        head(ui, Icon::Fault, error);
+    for (nth, error) in out.errors.iter().take(MESSAGES).enumerate() {
+        ui.push_id(("error", nth), |ui| head(ui, Icon::Fault, &plain_text::refusal(&t, error, None)));
     }
     and_more(ui, out.errors.len(), MESSAGES, words);
     left_out(ui, &out.left_out, words);
-    for warning in out.warnings.iter().take(MESSAGES) {
-        breaks::loss(ui, warning, MESSAGES, words);
+    for (nth, warning) in out.warnings.iter().take(MESSAGES).enumerate() {
+        ui.push_id(("warning", nth), |ui| breaks::loss(ui, warning, MESSAGES, words));
     }
     and_more(ui, out.warnings.len(), MESSAGES, words);
 }
@@ -251,7 +265,7 @@ fn show_folder(ui: &mut Ui, cx: &mut PlaceCx<'_>, file: Option<&PathBuf>, words:
     let Some(file) = file.filter(|_| cx.old_window().opener.can_reveal()) else { return };
     let pressed = side_by_side(ui, std::iter::once(Button::new(words.show.as_str()))).is_some();
     if pressed && let Err(why) = cx.old_window().opener.reveal(file) {
-        cx.say(why);
+        cx.say(plain_text::refusal(&Tongue::of(ui), &why, None));
     }
 }
 

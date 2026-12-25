@@ -33,11 +33,16 @@ pub(super) fn options(tool: &mut Space, ui: &mut Ui, canvas: &mut Canvas, cx: &m
     // The plain arrows move the chosen side.
     let keys = |side: Side, other: &'static str| if tool.side == side { "\u{2190} \u{2192}" } else { other };
     let (left_keys, right_keys) = (keys(Side::Left, left_keys), keys(Side::Right, ""));
-    for (what, sign, name, key) in [
+    let mut fields = [
         (Typing::Side(Side::Left), Icon::SideLeft, words.left_bearing.as_str(), left_keys),
         (Typing::Width, Icon::Advance, words.advance.as_str(), ""),
         (Typing::Side(Side::Right), Icon::SideRight, words.right_bearing.as_str(), right_keys),
-    ] {
+    ];
+    // The bar fills from the right there, and the left side still stands at the left.
+    if kit::way::from_right() {
+        fields.reverse();
+    }
+    for (what, sign, name, key) in fields {
         let (now, reads) = match (&one, what) {
             (None, _) => (None, String::new()),
             (Some(one), Typing::Width) => (Some(one.drawn.width), Space::reads_width(cx, &links, one)),
@@ -114,13 +119,18 @@ fn around(tool: &mut Space, ui: &mut Ui, one: Option<&Held>, cx: &mut PlaceCx<'_
     let two = tool.compare.of(&doc, &name);
     let on = tool.between.on();
     let mut typed = None;
-    for (at, (letter, says)) in two.iter().zip([words.glyph_before.as_str(), words.glyph_after.as_str()]).enumerate() {
+    let mut fields: Vec<_> = two.iter().zip([words.glyph_before.as_str(), words.glyph_after.as_str()]).enumerate().collect();
+    // As in [`options`]: the letters stand as in a line of the font.
+    if kit::way::from_right() {
+        fields.reverse();
+    }
+    for (nth, (at, (letter, says))) in fields.into_iter().enumerate() {
         let letter = doc.show(letter);
         let rect = bar::room(ui, LETTER_FIELD);
         if let Some(text) = Text::new(says, Some(if on { &letter } else { "" })).placeholder(&letter).show(ui, rect) {
             typed = Some((at, text));
         }
-        if at == 0 {
+        if nth == 0 {
             stands(ui, &name, cx);
         }
     }

@@ -4,7 +4,7 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
-use craft::ui::runtime::env::Env;
+use craft::ui::runtime::env::{Env, WordSet as _};
 use craft::ui::runtime::focus::{self, FocusTarget};
 use egui::{Color32, Key, Rect, Response, Ui, Vec2, pos2, vec2};
 use glyphcraft_engine::cmd::font_view::FONT_FILTERS;
@@ -13,11 +13,13 @@ use serde_json::{Value, json};
 
 use super::add::Source;
 use super::data::{self, Cover, FOUND as FOUND_MOST, Item, Set, Wish};
-use super::{Glyphs, GlyphsWords, fill};
+use super::{Glyphs, GlyphsWords};
+use crate::app::notices::counted;
 use crate::app::sidebar::path_value;
+use crate::app::tongue::Tongue;
 use crate::places::PlaceCx;
 use crate::places::kit::panel::{self, HeadIcon, MenuRow, Row, Section};
-use crate::places::kit::{self, Icon, icon};
+use crate::places::kit::{self, Icon, Way, icon};
 use crate::places::shared::cell;
 use crate::places::shared::language_list::Row as Listed;
 use crate::places::shared::letters::LetterWords;
@@ -38,25 +40,29 @@ const MAX_TAGS: usize = 100;
 /// How far a set stands in for each folder it is in.
 const INDENT: f32 = 12.0;
 
-/// The letters `names` in `rect`, in the weight the font starts from, whatever weight one holds.
+/// The letters `names` in `rect`, a list from where one begins to read, in the weight the font starts from, whatever weight
+/// one holds.
 fn letters(ui: &Ui, cx: &PlaceCx<'_>, rect: Rect, names: &[Arc<str>]) {
     let look = Look::of(ui);
     let view = cx.view.at(cx.view.doc.start);
     let scale = SAMPLE / (view.em() as f32).max(1.0);
     let clip = ui.painter().with_clip_rect(ui.clip_rect().intersect(rect));
+    let way = Way::of(rect);
     let mut at = rect.left();
     for name in names.iter().filter(|name| view.doc.font.glyph(name).is_some()) {
         if !cell::stands(&view, name) {
             let wide = cell::width(&clip, look, &view, name, SAMPLE, scale).min((rect.right() - at).max(0.0));
-            cell::pale(&clip, look, &view, name, Rect::from_min_size(pos2(at, rect.top()), vec2(wide, rect.height())));
+            cell::pale(&clip, look, &view, name, way.rect(Rect::from_min_size(pos2(at, rect.top()), vec2(wide, rect.height()))));
             at += wide.max(4.0);
             continue;
         }
         let letter = view.shown(name).0;
         // A mark without a width stands left of its origin.
         let back = letter.bounds.map_or(0.0, |b| b.x0.min(0.0)) as f32 * scale;
-        cx.ink.letter(&clip, &letter, pos2(at - back, rect.center().y + SAMPLE * 0.3), scale, look.text);
-        at += (letter.width as f32 * scale - back).max(4.0);
+        let wide = (letter.width as f32 * scale - back).max(4.0);
+        let left = way.rect(Rect::from_x_y_ranges(at..=at + wide, rect.y_range())).left();
+        cx.ink.letter(&clip, &letter, pos2(left - back, rect.center().y + SAMPLE * 0.3), scale, look.text);
+        at += wide;
     }
 }
 
@@ -71,7 +77,7 @@ fn bar(ui: &Ui, row: &Response, drawn: usize, all: usize) {
     ui.painter().rect_filled(track, 1.0, look.track);
     let part = (drawn as f32 / all as f32).clamp(0.0, 1.0);
     let done = Rect::from_min_max(track.min, pos2(track.left() + track.width() * part, track.bottom()));
-    ui.painter().rect_filled(done, 1.0, look.marks.get(2).copied().unwrap_or(look.hold));
+    ui.painter().rect_filled(Way::of(track).rect(done), 1.0, look.marks.get(2).copied().unwrap_or(look.hold));
 }
 
 fn dot(ui: &Ui, rect: Rect, colour: Color32) {
@@ -160,21 +166,22 @@ impl Glyphs {
     fn pane_act(&mut self, what: &str, ui: &Ui, cx: &mut PlaceCx<'_>, words: &GlyphsWords) {
         match what {
             // Several chosen letters are the set; else one types or pastes them.
-            "set" if self.picked.len() > 1 => self.make_set(words.new_set.as_str(), cx),
+            "set" if self.picked.len() > 1 => self.make_set(GlyphsWords::english().new_set.as_str(), cx),
             // A language or a ready-made set that shows gives the new set its glyphs and its name.
             "set" if matches!(self.show.set, Set::Language(_) | Set::Ready(_)) && self.show.find.trim().is_empty() => {
                 let names: Vec<Arc<str>> = self.grid.items().map(|item| Arc::clone(item.name())).collect();
                 let kinds = Env::of(ui).words::<LetterWords>();
-                let name = self.set_name(&self.show.set, words, &kinds);
-                Self::make_set_of(&names, Some(&name), words.new_set.as_str(), cx);
+                // What is kept is in English.
+                let name = self.set_name(&self.show.set, words, &kinds, &Tongue::default());
+                Self::make_set_of(&names, Some(&name), GlyphsWords::english().new_set.as_str(), cx);
             }
-            "set" => Self::make_set_of(&[], None, words.new_set.as_str(), cx),
+            "set" => Self::make_set_of(&[], None, GlyphsWords::english().new_set.as_str(), cx),
             "smart" => self.open_smart(cx),
-            "folder" => self.new_folder(words.new_folder.as_str(), cx),
+            "folder" => self.new_folder(GlyphsWords::english().new_folder.as_str(), cx),
             "languages" => self.open_add(Source::Languages),
             "delete" => {
                 if let Set::Own(path) = self.show.set.clone() {
-                    self.remove_set(&path, ui, cx);
+                    self.remove_set(&path, cx);
                 }
             }
             _ => {}
@@ -240,7 +247,8 @@ impl Glyphs {
         if let Set::Shown(shown) = self.show.set.clone() {
             let set = Set::Shown(Rc::clone(&shown));
             let on = self.shows(&set);
-            row(ui, set, "shown", &shown.title, shown.names.len(), shown.names.iter().take(2).cloned().collect(), on);
+            let name = Tongue::of(ui).message(&shown.title);
+            row(ui, set, "shown", &name, shown.names.len(), shown.names.iter().take(2).cloned().collect(), on);
         }
         row(ui, Set::All, "all", kinds.all.as_str(), doc.order.entries.len(), sample(&doc.order), self.shows(&Set::All));
         for (kind, range) in &doc.order.sections {
@@ -250,7 +258,8 @@ impl Glyphs {
             let names = plain.take(2).map(|e| Arc::clone(&e.name)).collect();
             let set = Set::Kind(*kind);
             let on = self.shows(&set);
-            row(ui, set, kinds.kind(*kind), kinds.kind(*kind), range.len(), names, on);
+            let id = kit::key(ui, kinds.kind(*kind));
+            row(ui, set, &id, kinds.kind(*kind), range.len(), names, on);
         }
         if let Some(set) = go {
             self.turn_set(set, ui);
@@ -278,12 +287,13 @@ impl Glyphs {
             panel::list(ui, |ui| {
                 for (set, name, icon, count) in rows {
                     let quiet = count.to_string();
-                    let (mut response, _) = Row::new(("state", name), name).icon(icon).quiet(&quiet).on(self.shows(&set)).show(ui);
+                    let id = kit::key(ui, name);
+                    let (mut response, _) = Row::new(("state", &*id), name).icon(icon).quiet(&quiet).on(self.shows(&set)).show(ui);
                     if set == Set::Missing && response.hovered() && !self.known.followed().is_empty() {
-                        response = response.on_hover_text(self.known.followed_names());
+                        response = response.on_hover_text(self.known.followed_names(&Tongue::of(ui)));
                     }
                     if set == Set::Stale {
-                        let update = fill(words.set_right.as_str(), "count", &count.to_string());
+                        let update = counted(&Tongue::of(ui), &words.set_right, count);
                         let menu = [MenuRow::new("right", update)];
                         right |= panel::context_menu(ui, &response, name, &menu).is_some();
                     }
@@ -377,7 +387,7 @@ impl Glyphs {
                     // In a folder the icon stands in with the name.
                     let within = |ui: &Ui, rect: Rect| {
                         let at = Rect::from_center_size(pos2(rect.left() + inset + size::icon() / 2.0, rect.center().y), Vec2::splat(size::icon()));
-                        icon::paint(ui.painter(), at, icon, size::icon(), Look::of(ui).icon);
+                        icon::paint(ui.painter(), Way::of(rect).rect(at), icon, size::icon(), Look::of(ui).icon);
                     };
                     let row = Row::new(("own", &one.path), &one.name).quiet(&count).on(self.shows(&set));
                     let mut row = if deep > 0 { row.paint(inset + size::icon(), &within) } else { row.icon(icon) };
@@ -415,13 +425,13 @@ impl Glyphs {
         }
         match asked {
             Some(("change", path, _)) => self.change_set(&path, cx),
-            Some(("keep", path, to)) => self.move_set(&path, to, ui, cx),
+            Some(("keep", path, to)) => self.move_set(&path, to, cx),
             Some(("out", path, _)) => {
                 // One level up: beside the folder that holds it.
                 let parent: Vec<String> = path.iter().take(path.len().saturating_sub(2)).cloned().collect();
                 self.move_into(&path, &parent, cx);
             }
-            Some(("delete", path, _)) => self.remove_set(&path, ui, cx),
+            Some(("delete", path, _)) => self.remove_set(&path, cx),
             _ => {}
         }
         if let Some((path, at)) = dropped
@@ -463,7 +473,7 @@ impl Glyphs {
         cx.ask("moved", "fontView.moveFilter", params);
     }
 
-    pub(super) fn remove_set(&mut self, path: &[String], ui: &Ui, cx: &mut PlaceCx<'_>) {
+    pub(super) fn remove_set(&mut self, path: &[String], cx: &mut PlaceCx<'_>) {
         let remove = json!({ "command": "fontView.removeFilter", "params": { "filter": path_value(path) } });
         if !self.known.own.iter().any(|o| o.path == path && o.folder) {
             cx.ask("own", "fontView.removeFilter", json!({ "filter": path_value(path) }));
@@ -484,7 +494,7 @@ impl Glyphs {
             })
             .collect();
         steps.push(remove);
-        cx.ask("own", "command.batch", json!({ "label": Env::of(ui).words::<GlyphsWords>().remove_folder.as_str(), "steps": steps }));
+        cx.ask("own", "command.batch", json!({ "label": GlyphsWords::english().remove_folder.as_str(), "steps": steps }));
     }
 
     fn change_set(&mut self, path: &[String], cx: &mut PlaceCx<'_>) {
@@ -503,7 +513,7 @@ impl Glyphs {
         let query = self.query();
         let have = Rc::clone(&self.known.sets_have);
         let ready = self.known.ready_sets();
-        let names = Env::of(ui).words::<ReadyWords>();
+        let (names, t) = (Env::of(ui).words::<ReadyWords>(), Tongue::of(ui));
         let mut go = None;
         let add = HeadIcon::new("add", Icon::Plus, words.all_sets.as_str());
         let pressed = Section::new("glyphs.ready", words.glyph_sets_of.as_str()).icon(add).show(ui, cx, |ui, _| {
@@ -511,14 +521,14 @@ impl Glyphs {
                 for (one, ready) in have.iter().zip(ready.iter()) {
                     let set = Set::Ready(one.id.clone());
                     let on = self.shows(&set);
-                    if !query.as_ref().map_or(one.usual || on, |q| ready.finds(q)) {
+                    if !query.as_ref().map_or(one.usual || on, |q| ready.finds(q, &t)) {
                         continue;
                     }
                     let quiet = share(one.drawn, one.all);
-                    let (mut response, _) = Row::new(("ready", &one.id), &one.name).quiet(&quiet).on(on).show(ui);
+                    let (mut response, _) = Row::new(("ready", &one.id), &t.name(&one.name)).quiet(&quiet).on(on).show(ui);
                     bar(ui, &response, one.drawn, one.all);
                     if response.hovered() {
-                        response = response.on_hover_text(ready.about(&names));
+                        response = response.on_hover_text(ready.about(&names, &t));
                     }
                     if response.clicked() {
                         go = Some(set);
@@ -550,6 +560,7 @@ impl Glyphs {
         };
         let followed: Vec<String> = self.known.followed().to_vec();
         let (mut go, mut follow) = (None, None);
+        let t = Tongue::of(ui);
         let add = HeadIcon::new("add", Icon::Plus, words.add_language.as_str());
         let pressed = Section::new("glyphs.languages", words.languages.as_str()).icon(add).show(ui, cx, |ui, _| {
             panel::list(ui, |ui| {
@@ -557,11 +568,12 @@ impl Glyphs {
                     let set = Set::Language(cover.key.clone());
                     let (all, drawn) = (cover.all.len(), cover.all.len().saturating_sub(cover.undrawn));
                     let quiet = share(drawn, all);
-                    let (response, _) = Row::new(("language", &cover.key), &cover.name).quiet(&quiet).on(self.shows(&set)).show(ui);
+                    let name = t.name(&cover.name);
+                    let (response, _) = Row::new(("language", &cover.key), &name).quiet(&quiet).on(self.shows(&set)).show(ui);
                     bar(ui, &response, drawn, all);
                     let is = followed.contains(&cover.key);
                     let menu = [MenuRow::new("follow", if is { words.remove_language.as_str() } else { words.follow.as_str() })];
-                    if panel::context_menu(ui, &response, &cover.name, &menu).is_some() {
+                    if panel::context_menu(ui, &response, &name, &menu).is_some() {
                         follow = Some((cover.key.clone(), !is));
                     }
                     if response.clicked() {

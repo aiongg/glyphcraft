@@ -7,13 +7,14 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use craft::ui::runtime::env::Env;
+use craft::ui::runtime::env::{Env, WordSet as _};
 use egui::Ui;
 use glyphcraft_engine::Session;
 use serde_json::{Value, json};
 
 use super::recorded;
 use super::repairs::Pressed;
+use crate::app::tongue::Tongue;
 use crate::places::PlaceCx;
 use crate::places::release::work::Desk;
 
@@ -86,8 +87,7 @@ craft::ui::words! {
     /// The words of the button.
     pub struct BlendingWords {
         /// With the number of glyphs it repairs.
-        fix: template "glyphcraftBlending.fix" = "Fix {n} Glyphs";
-        fix_one: "glyphcraftBlending.fixOne" = "Fix 1 Glyph";
+        fix: count "glyphcraftBlending.fix" = "Fix {n} Glyph" | "Fix {n} Glyphs";
         /// The step in the history.
         step: "glyphcraftBlending.step" = "Fix";
         tip: "glyphcraftBlending.tip" = "Puts the shapes and first nodes of these glyphs in the same order in all weights, so that they match. No outline changes.";
@@ -96,8 +96,7 @@ craft::ui::words! {
 
 /// What the button says for `n` glyphs.
 pub fn name(ui: &Ui, n: usize) -> String {
-    let words = Env::of(ui).words::<BlendingWords>();
-    if n == 1 { words.fix_one.as_str().to_string() } else { words.fix.fill(&[("n", n.to_string().as_str())]) }
+    Env::of(ui).words::<BlendingWords>().fix.text(n as u64, &Tongue::of(ui).count(n))
 }
 
 /// The parameters of the `audit.fix` that repairs `letters`. No copy of a drawing is kept: none is drawn anew.
@@ -107,8 +106,8 @@ pub fn call<'n>(letters: impl IntoIterator<Item = &'n Arc<str>>) -> Value {
 }
 
 /// Repairs `letters`, which the engine called matchable, as the one undo step of the button.
-pub fn fix(ui: &Ui, cx: &mut PlaceCx<'_>, letters: &[Arc<str>]) {
-    repair(cx, Env::of(ui).words::<BlendingWords>().step.as_str(), vec![call(letters)]);
+pub fn fix(cx: &mut PlaceCx<'_>, letters: &[Arc<str>]) {
+    repair(cx, BlendingWords::english().step.as_str(), vec![call(letters)]);
 }
 
 /// Runs `calls` of `audit.fix` as the one undo step `label`: beside the window, or at once where a macro takes them down.

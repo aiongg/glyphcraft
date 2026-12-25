@@ -12,21 +12,22 @@
 //! | [`fields`] | the fields the pages are made of |
 //!
 //! This module holds the list of the pages, the search over all fields, and that list of fields, which Search reads too.
+//! A field is found by its name in the language of the window and by the English one. The names of parameters stay English.
 
-use craft::ui::runtime::env::Env;
+use craft::ui::runtime::env::{Env, WordSet as _};
 use egui::{Align, Key, Layout, Modifiers, Rect, Response, Ui, pos2, vec2};
 use glyphcraft_engine::fontinfo::{Scope, catalog, fields as known};
 use serde_json::{Value, json};
 
 use super::frame::finds::{self, Thing, Typed};
 use super::frame::search::Goal;
-use super::kit;
-use super::kit::Icon;
 use super::kit::panel::{self, Row, RowTurn, Section};
+use super::kit::{self, Icon, Way};
 use super::release::work::Checked;
 use super::tokens::{Look, part};
 use super::{Place, PlaceCx, inset};
 use crate::app::Msg;
+use crate::app::tongue::Tongue;
 use crate::panels::font_info::notes_tab;
 use crate::shell::params::string;
 use fields::{FIELD, Fields};
@@ -101,7 +102,10 @@ impl Page {
     }
 
     pub fn name(self, ui: &Ui) -> String {
-        let words = Env::of(ui).words::<InfoWords>();
+        self.of_words(&Env::of(ui).words::<InfoWords>())
+    }
+
+    fn of_words(self, words: &InfoWords) -> String {
         let name = match self {
             Page::Names => &words.names,
             Page::Credits => &words.credits,
@@ -208,7 +212,9 @@ pub fn asked(params: &Value) -> Result<Option<Where>, String> {
 /// A field of Font Info, for the searches.
 pub struct Entry {
     pub name: String,
+    pub english: String,
     pub others: Vec<String>,
+    /// What it is for, in English.
     pub about: String,
     pub page: Page,
     pub at: Where,
@@ -255,12 +261,21 @@ const NOTE: &str = "note";
 
 /// Every page and every field, a field of a page by its place there and the others under All parameters.
 pub fn entries(ui: &Ui) -> Vec<Entry> {
-    let page_of = |page: Page| Where { page: Some(page), ..Where::default() };
-    let mut out: Vec<Entry> =
-        Page::ALL.into_iter().map(|page| Entry { name: page.name(ui), others: Vec::new(), about: String::new(), page, at: page_of(page) }).collect();
+    let t = Tongue::of(ui);
+    let (words, english) = (Env::of(ui).words::<InfoWords>(), InfoWords::english());
+    let page_of = |page: Page| Entry {
+        name: page.of_words(&words),
+        english: page.of_words(&english),
+        others: Vec::new(),
+        about: String::new(),
+        page,
+        at: Where { page: Some(page), ..Where::default() },
+    };
+    let mut out: Vec<Entry> = Page::ALL.into_iter().map(page_of).collect();
     let about = |key: &str| catalog::lookup(key).map(|spec| spec.summary.to_string()).unwrap_or_default();
     out.extend(OWN.iter().map(|(page, key, name, others)| Entry {
-        name: (*name).to_string(),
+        name: t.name(name).into_owned(),
+        english: (*name).to_string(),
         others: others.split(", ").map(str::to_string).chain([(*key).to_string()]).collect(),
         about: about(key),
         page: *page,
@@ -275,7 +290,8 @@ pub fn entries(ui: &Ui) -> Vec<Entry> {
             }
             listed.push(field.key);
             out.push(Entry {
-                name: field.label.to_string(),
+                name: t.name(field.label).into_owned(),
+                english: field.label.to_string(),
                 others: vec![field.key.to_string()],
                 about: about(field.key),
                 page: Page::More,
@@ -288,6 +304,7 @@ pub fn entries(ui: &Ui) -> Vec<Entry> {
         let scope = [Scope::Font, Scope::Instance, Scope::Master].into_iter().find(|s| spec.scopes.allows(*s)).unwrap_or(Scope::Font);
         out.push(Entry {
             name: spec.name.to_string(),
+            english: spec.name.to_string(),
             others: spec.aliases.iter().map(|alias| (*alias).to_string()).collect(),
             about: spec.summary.to_string(),
             page: Page::More,
@@ -319,8 +336,8 @@ pub struct Info {
     at: usize,
     /// The search had the keyboard in the last pass.
     finding: bool,
-    /// Every field, made when one first searches.
-    things: Option<Vec<Thing>>,
+    /// Every field, made when one first searches, and for which language.
+    things: Option<(Option<u64>, Vec<Thing>)>,
     fields: Fields,
     /// The names every style writes.
     named: Checked<(u64, u64), Result<Vec<Named>, String>>,
@@ -416,9 +433,13 @@ impl Info {
 
     /// What the search finds, the best first: where it is, its name, its page.
     fn answers(&mut self, ui: &Ui) -> Vec<(Goal, String, String)> {
-        let things = self.things.get_or_insert_with(|| {
-            let thing = |entry: Entry| finds::field_of(&entry, entry.page.name(ui));
-            finds::beside_info(ui).into_iter().chain(entries(ui).into_iter().map(thing)).collect()
+        let t = Tongue::of(ui);
+        if self.things.as_ref().is_some_and(|(of, _)| *of != t.generation()) {
+            self.things = None;
+        }
+        let (_, things) = self.things.get_or_insert_with(|| {
+            let thing = |entry: Entry| finds::field_of(&t, &entry, entry.page.name(ui));
+            (t.generation(), finds::beside_info(ui).into_iter().chain(entries(ui).into_iter().map(thing)).collect())
         });
         let typed = Typed::new(&self.find);
         let mut found: Vec<(u8, &Thing)> = things.iter().filter_map(|thing| Some((thing.rank(&typed)?, thing))).collect();
@@ -479,7 +500,10 @@ impl Place for Info {
         let left = Rect::from_min_max(room.min, pos2(room.left() + wide, room.bottom()));
         let right = Rect::from_min_max(pos2(left.right() + 1.0, room.top()), room.max);
         ui.painter().rect_filled(room, 0.0, look.pane);
-        ui.painter().vline(left.right() + 0.5, room.y_range(), look.rule());
+        // The list of pages comes first: from the right it stands at the right.
+        let way = Way::of(room);
+        ui.painter().vline(way.x(left.right() + 0.5), room.y_range(), look.rule());
+        let (left, right) = (way.rect(left), way.rect(right));
         let mut going = kit::part(ui, left, "pages", Layout::top_down(Align::Min), |ui| inset(ui, part::SIDE, |ui| self.list(ui, cx, &words)));
         if !self.find.trim().is_empty() && going.is_none() {
             going = kit::part(ui, right, "answers", Layout::top_down(Align::Min), |ui| self.found(ui, &words));

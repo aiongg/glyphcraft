@@ -6,7 +6,7 @@
 use craft::color_ui::ui::gradient::{GradientEditor, GradientStops, StopRef, StopRows, StopRules};
 use craft::ui::contract::{Bind, Entry};
 use craft::ui::runtime::commands::CommandRef;
-use craft::ui::runtime::env::Env;
+use craft::ui::runtime::env::{Env, WordSet as _};
 use egui::{Ui, vec2};
 use glyphcraft_engine::color::Rgba;
 use glyphcraft_engine::color::layers::{self as kinds, ColorLayerKind};
@@ -271,8 +271,10 @@ impl Colors {
             .collect();
         let every = |command: &str, extra: &Value| -> Vec<Value> { kin.iter().map(|k| k.step(command, k.shapes, extra.clone())).collect() };
         let words = Env::of(ui).words::<ColorWords>();
+        // The names of the steps.
+        let steps = ColorWords::english();
         cx.section(ui, "edit.fill", words.fill.as_str(), None, false, |ui, cx| {
-            let label = words.fill.as_str();
+            let label = steps.fill.as_str();
             let now = Fill::of(first);
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing = vec2(gap::S, 0.0);
@@ -307,12 +309,12 @@ impl Colors {
                 let old = kept.unwrap_or_else(|| Stops { of: gradient.stops.clone(), shown });
                 let set = |stops: Value| {
                     let one = |k: &Shapes<'_>| k.step_if(true, "attributes.setGradientStops", json!({ "stops": stops }));
-                    let steps: Vec<Value> = kin.iter().filter_map(one).collect();
-                    CommandRef::with_params("command.batch", json!({ "label": words.stops.as_str(), "steps": steps }))
+                    let all: Vec<Value> = kin.iter().filter_map(one).collect();
+                    CommandRef::with_params("command.batch", json!({ "label": steps.stops.as_str(), "steps": all }))
                 };
                 for turn in bar.edit.events.iter().filter_map(|event| turn(event, |new: &GradientStops| stops_of(&old, new))) {
                     drags |= matches!(turn, Turn::Begin);
-                    follow(cx, words.stops.as_str(), turn, set);
+                    follow(cx, steps.stops.as_str(), turn, set);
                 }
                 self.stops = (drags && cx.changing()).then_some(old);
                 if bar.color_requested.is_some() {
@@ -339,7 +341,7 @@ impl Colors {
             }
         });
         cx.section(ui, "edit.stroke", words.stroke.as_str(), None, false, |ui, cx| {
-            let label = words.stroke.as_str();
+            let label = steps.stroke.as_str();
             let width = width_of(first);
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing = vec2(gap::S, 0.0);

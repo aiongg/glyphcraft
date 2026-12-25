@@ -4,6 +4,7 @@
 
 use std::sync::Arc;
 
+use craft::ui::runtime::env::WordSet as _;
 use egui::Ui;
 use glyphcraft_engine::Session;
 use glyphcraft_model::Font;
@@ -11,6 +12,8 @@ use serde_json::{Value, json};
 
 use super::stops::{buttons, head, named, show_masters};
 use super::{Files, FilesWords, Plan, list, text};
+use crate::app::plain_text;
+use crate::app::tongue::Tongue;
 use crate::places::edit::checks::found::large;
 use crate::places::kit::Icon;
 use crate::places::kit::panel::{Button, Section};
@@ -107,11 +110,12 @@ pub(super) fn told(warning: &str, glyphs: &[Arc<str>]) -> bool {
 /// A warning of one line, or one with a list below its first line: the first `shown` of the list.
 pub(super) fn loss(ui: &mut Ui, warning: &str, shown: usize, words: &FilesWords) {
     let (first, list) = warning.split_once('\n').unwrap_or((warning, ""));
-    head(ui, Icon::Warning, first);
-    list.lines().take(shown).for_each(|line| parts::note(ui, line));
+    let t = Tongue::of(ui);
+    head(ui, Icon::Warning, &plain_text::refusal(&t, first, None));
+    list.lines().take(shown).for_each(|line| parts::note(ui, &t.message(line)));
     let more = list.lines().count().saturating_sub(shown);
     if more > 0 {
-        parts::note(ui, &words.more.fill(&[("n", more.to_string().as_str())]));
+        parts::note(ui, &words.more.fill(&[("n", t.count(more).as_str())]));
     }
 }
 
@@ -152,7 +156,7 @@ impl Files {
                 ui.push_id(("break", nth), |ui| found.show(ui, cx, &all, words, ready));
             }
             if all.len() > ROWS {
-                parts::note(ui, &words.more.fill(&[("n", (all.len() - ROWS).to_string().as_str())]));
+                parts::note(ui, &words.more.fill(&[("n", Tongue::of(ui).count(all.len() - ROWS).as_str())]));
             }
         });
         true
@@ -171,19 +175,21 @@ impl Break {
     fn show(&self, ui: &mut Ui, cx: &mut PlaceCx<'_>, all: &[Arc<str>], words: &FilesWords, ready: bool) {
         let says = self.says(&cx.view.doc.show(&self.glyph), &cx.view.doc.font, words);
         head(ui, Icon::Warning, &says);
+        // The undo step has the English name of the button.
+        let english = FilesWords::english();
         let fix = match self.cause.as_str() {
-            "start" => Some(words.fix_start.as_str()),
-            "direction" => Some(words.fix_direction.as_str()),
-            "order" => Some(words.fix_order.as_str()),
+            "start" => Some((&words.fix_start, &english.fix_start)),
+            "direction" => Some((&words.fix_direction, &english.fix_direction)),
+            "order" => Some((&words.fix_order, &english.fix_order)),
             _ => None,
         };
         let fix = fix.filter(|_| !self.repair.is_empty());
         let mut row = vec![(Button::new(words.show_cause.as_str()), "")];
-        if let Some(fix) = fix {
-            row.insert(0, (Button::new(fix).off(!ready), ""));
+        if let Some((fix, _)) = fix {
+            row.insert(0, (Button::new(fix.as_str()).off(!ready), ""));
         }
         match (buttons(ui, &row), fix) {
-            (Some(0), Some(label)) => cx.run("command.batch", json!({ "label": label, "steps": self.repair })),
+            (Some(0), Some((_, step))) => cx.run("command.batch", json!({ "label": step.as_str(), "steps": self.repair })),
             (Some(_), _) => show_masters(cx, &self.glyph, all, std::slice::from_ref(&self.master)),
             (None, _) => {}
         }

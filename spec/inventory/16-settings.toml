@@ -862,6 +862,19 @@ status = "handbook"
 notes = "Moved from M14 to M6 by the M6 planning pass: components.importedFilesDisableAutoAlignSetting and open.alignsCompositeMetrics read it in M6. Built in M6.15 as a live setting of the user settings store (`settings.set`, default off); file.open reads it. Its checkbox is in Settings › User Settings (M14.1)."
 
 [[setting]]
+id = "user.language"
+label = "Language"
+kind = "text"
+section = "User Settings"
+values = ""
+area = "ui-chrome"
+milestone = "M14"
+summary = "The language of the window: the computer's, or one of those with a translation. It changes at once. Not in the reference, which follows the system."
+ref = "Settings › User Settings"
+status = "inferred"
+notes = "GlyphCraft (LOC.1): `system` or the code of a language, such as `de` or `zh-hant`; a code without a catalog counts as `system`. Command ids, the control channel, the command line and MCP stay English (docs/decisions/0011-interface-languages.md)."
+
+[[setting]]
 id = "user.disableLocalization"
 label = "Disable Localization"
 kind = "bool"
@@ -872,9 +885,9 @@ milestone = "M14"
 summary = "Forces the interface to English regardless of the system language. Takes effect after the app is restarted."
 ref = "Settings › User Settings"
 status = "handbook"
-notes = "GlyphCraft (M14.1): a live setting (settings.set, default off) with its checkbox. The interface is English only, so the setting is stored without effect."
+notes = "GlyphCraft (M14.1): a live setting (settings.set, default off) with its checkbox. The setting is stored without effect: `user.language` has English."
 guesses = [
-  "Disable Localization is stored and does nothing, because GlyphCraft has no translations yet.",
+  "Disable Localization is stored and does nothing; the Language setting takes its place.",
 ]
 
 [[setting]]

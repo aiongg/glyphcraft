@@ -20,8 +20,9 @@ use glyphcraft_textlayout::shaping::FeatureSetting;
 use super::lacking::{self, Lacking};
 use super::set::{self, Letter, Room, SetLine, Setting, sooner};
 use super::{Made, MadeKey, Page, Paper, Proof, ProofWords, Wording, colors, language, pairs, styles, texts};
+use crate::app::tongue::Tongue;
 use crate::places::kit::text::say_on;
-use crate::places::kit::{self, lay_line, number};
+use crate::places::kit::{self, Way, lay_line, number};
 use crate::places::shared::ink::Ink;
 use crate::places::shared::pan;
 use crate::places::shared::store::View;
@@ -524,6 +525,7 @@ impl Proof {
 
     pub(super) fn paper(&mut self, ui: &mut Ui, canvas: &Response, cx: &mut PlaceCx<'_>) {
         let words = Env::of(ui).words::<ProofWords>();
+        let t = Tongue::of(ui);
         let look = Look::of(ui);
         let room = ui.max_rect();
         ui.painter().rect_filled(room, 0.0, if look.dark { look.paper } else { look.line });
@@ -659,17 +661,18 @@ impl Proof {
                 && last + 1 == sheet.pages
                 && let Some((rect, painter)) = sheets.last()
             {
-                let more = words.styles_more.as_str().replace("{count}", &sheet.key.left_out.to_string());
+                let more = words.styles_more.fill(&[("count", t.count(sheet.key.left_out).as_str())]);
                 let foot = pos2(rect.left() + MARGIN * px, rect.bottom() - MARGIN / 2.0 * px);
                 say_on(painter, foot, Align2::LEFT_CENTER, &more, small.clone(), paper.note);
             }
         });
         let error = sheet.key.settings.iter().find_map(|s| s.error.as_ref()).and_then(|error| error.lines().next());
-        for (i, line) in error.map(str::to_string).into_iter().chain(lacking.says(&words)).enumerate() {
+        for (i, line) in error.map(|error| t.message(error).into_owned()).into_iter().chain(lacking.says(&words)).enumerate() {
             // The page scrolls under it, and its bar beside it.
             let rect = Rect::from_min_size(room.left_top() + vec2(0.0, i as f32 * NOTICE), vec2(room.width() - 16.0, NOTICE));
             ui.painter().rect_filled(rect, 0.0, look.pane);
-            lay_line(ui, rect.left_center() + vec2(16.0, 0.0), &line, font(size::SMALL), look.warn, rect.width() - 16.0);
+            let words = Way::of(rect).rect(rect.with_min_x(rect.left() + 16.0));
+            lay_line(ui, words.left_center(), &line, font(size::SMALL), look.warn, words.width());
             let response = ui.interact(rect, slot.with(("proof notice", i)), Sense::hover());
             response.widget_info(|| WidgetInfo::labeled(Role::Label, true, line.as_str()));
             response.on_hover_text(line.as_str());

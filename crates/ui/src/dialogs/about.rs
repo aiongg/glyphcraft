@@ -16,6 +16,7 @@ use egui::Ui;
 
 use super::windows;
 use crate::app::console::About;
+use crate::app::tongue::Tongue;
 use crate::app::{APP, GlyphCraftApp};
 use crate::panels::widgets;
 
@@ -56,9 +57,11 @@ pub fn backend_text(graphics: Option<&Graphics>) -> String {
     let known = graphics.filter(|g| !g.backend.trim().is_empty() || !g.adapter.trim().is_empty());
     let web = cfg!(target_arch = "wasm32");
     match (known, web) {
-        (Some(g), true) => format!("wgpu in the web browser, {} on {}", or_unknown(&g.backend), or_unknown(&g.adapter)),
+        (Some(g), true) => {
+            format!("wgpu in the web browser, {backend} on {adapter}", backend = or_unknown(&g.backend), adapter = or_unknown(&g.adapter))
+        }
         (None, true) => "wgpu in the web browser (WebGPU, or WebGL where the browser has no WebGPU)".into(),
-        (Some(g), false) => format!("wgpu, {} on {}", or_unknown(&g.backend), or_unknown(&g.adapter)),
+        (Some(g), false) => format!("wgpu, {backend} on {adapter}", backend = or_unknown(&g.backend), adapter = or_unknown(&g.adapter)),
         (None, false) => "wgpu (the adapter in use is not reported)".into(),
     }
 }
@@ -146,7 +149,7 @@ pub fn view(ui: &mut Ui, about: &AboutText) {
         Text::new(APP.name).show(ui);
         Text::new(w.blurb.clone()).show(ui);
         Text::new(w.version.fill(&[("version", about.version.as_str())]).to_string()).show(ui);
-        Text::new(w.graphics.fill(&[("backend", about.backend.as_str())]).to_string()).show(ui);
+        Text::new(w.graphics.fill(&[("backend", &*Tongue::of(ui).message(&about.backend))]).to_string()).show(ui);
         Text::new(w.licences.clone()).show(ui);
         Stack::new().room_height(list_height).show(ui, |ui, _| {
             widgets::scrolling(ui, |ui| {

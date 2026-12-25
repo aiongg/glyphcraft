@@ -26,6 +26,8 @@ const GHOST: f32 = 6.0;
 /// How far under a line the values stand, and under them what is said about the held one, in points.
 const LOW: f32 = 10.0;
 const ROW: f32 = 16.0;
+/// From the middle of a value to the end of what is written under it.
+const UNDER: f32 = ROW + 8.0;
 /// The least room between two values, and what a press takes around one.
 const APART: f32 = 3.0;
 const AROUND: Vec2 = vec2(4.0, 2.0);
@@ -44,7 +46,7 @@ fn high(canvas: &Canvas, line: &Line) -> Rangef {
 /// The middle of the value of a gap on the screen.
 pub(super) fn value_at(canvas: &Canvas, line: &Line, gap: &Gap) -> Pos2 {
     let stage = canvas.eye.stage(line, 0.0);
-    pos2((stage.x(gap.from) + stage.x(gap.to)) / 2.0, high(canvas, line).max + LOW)
+    pos2((stage.x(gap.from) + stage.x(gap.to)) / 2.0, canvas.uncovered(high(canvas, line).max + LOW, UNDER))
 }
 
 impl Canvas {
@@ -178,7 +180,7 @@ impl Kern {
         }
         let galley = lay(ui.painter(), &text, bold(size::CAPTION), look.hold);
         let rect = Rect::from_center_size(at, galley.size() + 2.0 * AROUND);
-        let name = format!("{text} at the gap");
+        let name = words.at_gap.fill(&[("value", &text)]);
         let from = locked(&t.view);
         let response = press(ui, rect, cx.slot.with("kern number"), &name, from.is_none());
         let response = match &from {
@@ -218,7 +220,7 @@ impl Kern {
         for (icon, note, colour) in notes {
             let at = pos2(x, at.y + ROW);
             let stands = match icon {
-                Some(icon) => kit::mark(ui, at, icon, &note, colour),
+                Some(icon) => kit::way::as_it_is(|| kit::mark(ui, at, icon, &note, colour)),
                 None => say(ui, at, Align2::LEFT_CENTER, &note, font(size::SMALL), colour),
             };
             x = stands.right() + gap::S;

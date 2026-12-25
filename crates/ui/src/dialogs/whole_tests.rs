@@ -45,9 +45,11 @@ fn parts(t: &mut TestApp) -> Vec<Part> {
 /// What is cut off in the dialog that shows. Its last row holds one of the buttons `last`; none: it has no such row.
 pub(crate) fn cut_off(t: &mut TestApp, window: Vec2, last: &[&str]) -> Vec<String> {
     let all = parts(t);
-    let Some(dialog) = all.iter().rev().find(|part| part.role == "dialog" || part.role == "alertDialog").map(|part| part.rect) else {
+    let Some(nth) = all.iter().rposition(|part| part.role == "dialog" || part.role == "alertDialog") else {
         return vec!["no dialog shows".into()];
     };
+    // What is in it follows it; what comes before is the window behind it.
+    let (dialog, all) = (all[nth].rect, &all[nth + 1..]);
     let mut wrong = Vec::new();
     if !Rect::from_min_size(egui::Pos2::ZERO, window).expand(0.5).contains_rect(dialog) {
         wrong.push(format!("it stands at {dialog}, outside the window"));

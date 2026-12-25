@@ -47,7 +47,7 @@ use crate::canvas;
 use crate::canvas::camera::Camera;
 use crate::canvas::text;
 use crate::canvas::tools::{ToolInput, bridge};
-use crate::places::kit;
+use crate::places::kit::{self, way};
 use crate::places::shared::missing;
 use crate::places::tokens::Look;
 use crate::places::weights::stem::Stems;
@@ -66,38 +66,38 @@ craft::ui::words! {
         first_stem: "glyphcraftDraw.firstStem" = "First stem";
         last_stem: "glyphcraftDraw.lastStem" = "Last stem";
         /// `{width}` is the thickness the other letters have.
-        make: "glyphcraftDraw.make" = "make {width}";
+        make: template "glyphcraftDraw.make" = "make {width}";
         no_stem: "glyphcraftDraw.noStem" = "No nodes on both sides";
         no_number: "glyphcraftDraw.noNumber" = "Not a number";
         loops: "glyphcraftDraw.loops" = "It follows this one already";
         /// Said of a sum with letters in it that no side can follow.
-        kept: "glyphcraftDraw.kept" = "Kept as a number: {value}";
+        kept: template "glyphcraftDraw.kept" = "Kept as a number: {value}";
         /// A letter made of components has the room of its first one, `{base}`.
-        aligned: "glyphcraftDraw.aligned" = "Space comes from {base}";
-        space_of: "glyphcraftDraw.spaceOf" = "Space of {letter}";
+        aligned: template "glyphcraftDraw.aligned" = "Space comes from {base}";
+        space_of: template "glyphcraftDraw.spaceOf" = "Space of {letter}";
         add_guide: "glyphcraftDraw.addGuide" = "Add a guide";
         guide_locked: "glyphcraftDraw.guideLocked" = "This guide is locked";
         /// At the pointer, when a drag does not move a component: `{name}` is an anchor.
-        held_by: "glyphcraftDraw.heldBy" = "Held by {name}.";
+        held_by: template "glyphcraftDraw.heldBy" = "Held by {name}.";
         placed: "glyphcraftDraw.placed" = "Placed for you.";
         move_freely: "glyphcraftDraw.moveFreely" = "Move it freely";
-        beside: "glyphcraftDraw.beside" = "{name}";
+        beside: template "glyphcraftDraw.beside" = "{name}";
         between: "glyphcraftDraw.between" = "In-between";
-        back_to: "glyphcraftDraw.backTo" = "Back to {weight}";
+        back_to: template "glyphcraftDraw.backTo" = "Back to {weight}";
         part_tip: "glyphcraftDraw.partTip" = "Glyph used inside another glyph; it follows changes of the original";
-        anchor: "glyphcraftDraw.anchor" = "Anchor: {name}";
+        anchor: template "glyphcraftDraw.anchor" = "Anchor: {name}";
         anchor_tip: "glyphcraftDraw.anchorTip" = "Point where a mark attaches to a base glyph";
         parts: "glyphcraftDraw.parts" = "Components";
         add_part: "glyphcraftDraw.addPart" = "Add Component\u{2026}";
         build: "glyphcraftDraw.build" = "Build from components";
-        build_from: "glyphcraftDraw.buildFrom" = "Build from {name}";
-        build_missing: "glyphcraftDraw.buildMissing" = "Add {name} and build";
+        build_from: template "glyphcraftDraw.buildFrom" = "Build from {name}";
+        build_missing: template "glyphcraftDraw.buildMissing" = "Add {name} and build";
         build_one: "glyphcraftDraw.buildOne" = "Add the component and build";
-        build_many: "glyphcraftDraw.buildMany" = "Add {count} components and build";
-        build_lacks: "glyphcraftDraw.buildLacks" = "Still to draw: {names}";
+        build_many: count "glyphcraftDraw.buildMany" = "Add {n} component and build" | "Add {n} components and build";
+        build_lacks: template "glyphcraftDraw.buildLacks" = "Still to draw: {names}";
         build_unknown: "glyphcraftDraw.buildUnknown" = "Nothing is known to build it from. Add its components yourself.";
-        now_draw: "glyphcraftDraw.nowDraw" = "Now draw {names}: it shows here at once";
-        open_part: "glyphcraftDraw.openPart" = "Draw {name}";
+        now_draw: template "glyphcraftDraw.nowDraw" = "Now draw {names}: it shows here at once";
+        open_part: template "glyphcraftDraw.openPart" = "Draw {name}";
         other_part: "glyphcraftDraw.otherPart" = "Change base glyph\u{2026}";
         dissolve: "glyphcraftDraw.dissolve" = "Turn into nodes";
         anchors: "glyphcraftDraw.anchors" = "Anchors";
@@ -124,6 +124,8 @@ pub struct Draw {
     fresh: bool,
     /// Space is held: only the letters show.
     clean: bool,
+    /// How much of the lower part of the paper a row lies over.
+    covered: f32,
     /// The Text tool is on: letters type.
     types: bool,
     /// What has the keyboard while the canvas does.
@@ -227,8 +229,8 @@ impl Draw {
 impl Draw {
     /// The canvas of today with its tools, and over it the numbers, the stems and the rulers, inside a text of Edit. The
     /// canvas is opaque: what Edit painted (the other letters, the height lines) comes in [`Layers::below`]. While Space is
-    /// held (`clean`) only the letters show.
-    pub fn drawing(&mut self, ui: &mut Ui, paper: Id, clean: bool, cx: &mut PlaceCx<'_>, layers: &mut Layers) {
+    /// held (`clean`) only the letters show. The numbers stay over what is `covered` of the lower part of the paper.
+    pub fn drawing(&mut self, ui: &mut Ui, paper: Id, (clean, covered): (bool, f32), cx: &mut PlaceCx<'_>, layers: &mut Layers) {
         let look = Look::of(ui);
         self.over = false;
         let room = ui.max_rect();
@@ -237,6 +239,7 @@ impl Draw {
         let app = cx.old_window();
         self.types = canvas::text::text_mode(&app.view);
         self.clean = clean && !self.types;
+        self.covered = covered;
         // Delete is the canvas's only while it is what was used last, in the slot one works in, and no menu or popover is open
         // over it.
         let covered = used::menu_open(ui.ctx());
@@ -346,7 +349,8 @@ impl Draw {
             aside,
             under: &under,
         };
-        let id = kit::part(ui, room, "canvas", Layout::top_down(egui::Align::Min), |ui| time("canvas", || canvas::show(ui, &mut props, sent)));
+        let layout = Layout::top_down(egui::Align::Min);
+        let id = way::as_it_is(|| kit::part(ui, room, "canvas", layout, |ui| time("canvas", || canvas::show(ui, &mut props, sent))));
         self.canvas = Some(id);
         used::reads_keys(ui.ctx(), cx.slot, id);
         if !(self.clean || self.types) {

@@ -15,7 +15,7 @@ use craft::ui::contract::{Bind, Props as _, Show as _, ShowContainer as _};
 use craft::ui::dialog::{DialogHost, DialogId, DialogResult, DialogStack, StackDialog, dialog_id};
 use craft::ui::layout_components::Stack;
 use craft::ui::patterns::form_dialogs::FormDialog;
-use craft::ui::runtime::env::{Env, Label};
+use craft::ui::runtime::env::{Env, Label, WordSet as _};
 use craft::ui::text::TextField;
 use egui::Ui;
 use glyphcraft_engine::fontinfo::rows::{RowKind, rows_of};
@@ -24,6 +24,7 @@ use glyphcraft_engine::model::plist::Value as Plist;
 use serde_json::{Value, json};
 
 use super::windows;
+use crate::app::tongue::Tongue;
 use crate::app::{GlyphCraftApp, Msg};
 use crate::shell::font_info::{InfoDialog, Target};
 
@@ -238,7 +239,7 @@ impl BitSet {
     }
 
     /// The boxes: the value each stores and its label.
-    fn entries(self, words: &Os2BitsWords) -> Vec<(i64, Label)> {
+    fn entries(self, words: &Os2BitsWords, t: &Tongue) -> Vec<(i64, Label)> {
         match self {
             BitSet::FsType => vec![
                 (1, words.restricted.clone()),
@@ -247,8 +248,8 @@ impl BitSet {
                 (8, words.no_subsetting.clone()),
                 (9, words.bitmap_only.clone()),
             ],
-            BitSet::CodePages => CODE_PAGES.iter().map(|(page, _, name)| (*page, format!("{page} {name}").into())).collect(),
-            BitSet::UnicodeRanges => (0i64..).zip(UNICODE_RANGES).map(|(bit, name)| (bit, format!("{bit} {name}").into())).collect(),
+            BitSet::CodePages => CODE_PAGES.iter().map(|(page, _, name)| (*page, format!("{page} {}", t.name(name)).into())).collect(),
+            BitSet::UnicodeRanges => (0i64..).zip(UNICODE_RANGES).map(|(bit, name)| (bit, format!("{bit} {}", t.name(name)).into())).collect(),
         }
     }
 
@@ -304,7 +305,8 @@ impl StackDialog for Os2BitsDialog {
     fn show(&mut self, ui: &mut Ui, _: &DialogStack) -> Option<DialogResult<Self::Result>> {
         let words = Env::of(ui).words::<Os2BitsWords>();
         let set = self.set;
-        let entries = set.entries(&words);
+        let entries = set.entries(&words, &Tongue::of(ui));
+        let english = set.entries(&Os2BitsWords::english(), &Tongue::default());
         let Os2BitsDialog { values, search, open, .. } = self;
         let shown = FormDialog::new(set.title(&words), Bind::bound(values)).shaped(windows::form(ui, "os2Bits")).opened(Bind::bound(open)).show(
             ui,
@@ -312,7 +314,9 @@ impl StackDialog for Os2BitsDialog {
                 let _ = TextField::search(words.search.clone(), Bind::bound(&mut *search)).show(ui);
                 let wanted = search.trim().to_lowercase();
                 Stack::new().show(ui, |ui, _| {
-                    for (value, label) in entries.iter().filter(|(_, l)| wanted.is_empty() || l.as_str().to_lowercase().contains(&wanted)) {
+                    let holds = |label: &Label| label.as_str().to_lowercase().contains(&wanted);
+                    let found = entries.iter().zip(&english).filter(|((_, label), (_, english))| wanted.is_empty() || holds(label) || holds(english));
+                    for ((value, label), _) in found {
                         let out = Checkbox::new(Bind::given(values.contains(value))).label(label.clone()).id_salt(("bit", *value)).show(ui);
                         if let Some(on) = out.events.committed() {
                             toggle(set, values, *value, *on);

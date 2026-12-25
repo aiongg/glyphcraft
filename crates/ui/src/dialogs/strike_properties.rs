@@ -10,6 +10,7 @@
 //! changes while the dialog is open; OK runs the command once, one undo step, and a value the command refuses (a name
 //! given twice) keeps the dialog open with the message.
 
+use craft::i18n::WordTemplate;
 use craft::ui::buttons::Button;
 use craft::ui::contract::{Bind, Show as _, ShowContainer as _};
 use craft::ui::display::{Shade, Text};
@@ -56,12 +57,12 @@ pub const SPECS: &[DialogSpec] = &[
 craft::ui::words! {
     /// The words of the Strike Properties table.
     pub struct StrikeWords {
-        name: "glyphcraftStrikeProperties.name" = "Property {n}";
-        value: "glyphcraftStrikeProperties.value" = "Value {n}";
+        name: template "glyphcraftStrikeProperties.name" = "Property {n}";
+        value: template "glyphcraftStrikeProperties.value" = "Value {n}";
         remove: "glyphcraftStrikeProperties.remove" = "Remove";
         add: "glyphcraftStrikeProperties.add" = "Add Property";
         none: "glyphcraftStrikeProperties.none" = "The strike has no properties";
-        more: "glyphcraftStrikeProperties.more" = "more";
+        more: template "glyphcraftStrikeProperties.more" = "{n} more";
     }
 }
 
@@ -246,7 +247,7 @@ fn row(ui: &mut Ui, rows: &mut DialogFields, _: &mut CustomContext, field: &Fiel
         Some(FieldValue::Json(v)) => properties(v).unwrap_or_default(),
         _ => Vec::new(),
     };
-    let numbered = |label: &Label, i: usize| Label::from(label.as_str().replace("{n}", &(i + 1).to_string()));
+    let numbered = |label: &WordTemplate, i: usize| Label::from(label.fill(&[("n", &(i + 1).to_string())]));
     let mut edit = None;
     let shown = Stack::new().show(ui, |ui, _| {
         if list.is_empty() {
@@ -274,7 +275,7 @@ fn row(ui: &mut Ui, rows: &mut DialogFields, _: &mut CustomContext, field: &Fiel
         }
         if list.len() > MAX_SHOWN_PROPERTIES {
             let hidden = list.len().saturating_sub(MAX_SHOWN_PROPERTIES);
-            let _ = Text::new(format!("{hidden} {}", words.more.as_str())).shade(Shade::Muted).show(ui);
+            let _ = Text::new(words.more.fill(&[("n", &hidden.to_string())])).shade(Shade::Muted).show(ui);
         }
         if list.len() < MAX_STRIKE_PROPERTIES && Button::new(words.add.clone()).show(ui).clicked() {
             edit = Some(Edit::Add);

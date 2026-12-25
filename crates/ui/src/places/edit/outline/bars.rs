@@ -18,7 +18,7 @@
 //! | Curve Interpolation | the axis, and the point on the way |
 
 use craft::ui::runtime::commands::CommandRef;
-use craft::ui::runtime::env::Env;
+use craft::ui::runtime::env::{Env, WordSet as _};
 use egui::Ui;
 use glyphcraft_engine::color::layers::{self as kinds, ColorLayerKind};
 use glyphcraft_geom::grid_step;
@@ -37,17 +37,18 @@ use crate::app::Msg;
 use crate::app::catalog::SELECT_TOOL;
 use crate::app::models::palette::{StrokeModel, TransformModel};
 use crate::app::targets::no_drawing;
+use crate::app::tongue::Tongue;
 use crate::canvas::{hinting, hoi};
 use crate::places::PlaceCx;
 use crate::places::edit::Canvas;
 use crate::places::edit::bar::{self, act, build, builder, grid, icon, icons, label, line, number, option, set, shown};
-use crate::places::kit::Icon;
 use crate::places::kit::panel::{Button, Choice, IconButton, List, Number, Segment, Slider, Turn, follow};
+use crate::places::kit::{Icon, way};
 use crate::places::properties::arrange;
 use crate::places::properties::hand::Hand;
 use crate::places::shared::axis_names;
 use crate::places::shared::turned;
-use crate::shell::every_master;
+use crate::shell::every_master::{self, EveryMasterWords};
 
 craft::ui::words! {
     pub struct ToolBarWords {
@@ -175,8 +176,9 @@ pub fn show(ui: &mut Ui, button: &str, hints: Hints, canvas: &Canvas, cx: &mut P
 }
 
 /// Why nothing can be changed here: the weight one holds has no drawing of its own.
-fn why_off(cx: &PlaceCx<'_>) -> Option<String> {
-    is_between(cx).then(|| cx.view.weight().map(|weight| no_drawing(&weight.name))).flatten()
+fn why_off(ui: &Ui, cx: &PlaceCx<'_>) -> Option<String> {
+    let weight = cx.view.weight().filter(|_| is_between(cx))?;
+    Some(Tongue::of(ui).message(&no_drawing(&weight.name)).into_owned())
 }
 
 /// Transforms what is selected, or the whole layer, by the command `id`.
@@ -195,20 +197,30 @@ fn transformation(cx: &mut PlaceCx<'_>, id: &str, mut extra: Value) -> Option<Ms
     model.targets.as_ref().map(|targets| targets.run(id, extra))
 }
 
+/// `buttons`, which name sides of the drawing, in the order the bar takes them so that they stand from the left in every
+/// language.
+fn from_the_left<T>(mut buttons: [T; 2]) -> [T; 2] {
+    if way::from_right() {
+        buttons.reverse();
+    }
+    buttons
+}
+
 fn select(ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &ToolBarWords) {
     let on = shown(cx, "view.showBoundingBox");
     if icon(ui, IconButton::new(Icon::Bbox, words.bbox.as_str()).key("Ctrl Alt Shift B").on(on)) {
         cx.run("view.showBoundingBox", json!({ "on": !on }));
     }
     line(ui);
-    let why = why_off(cx);
+    let why = why_off(ui, cx);
     let model = &cx.old_window().models.palette.transform;
     let (none, one) = (model.targets.is_none(), model.boolean.is_none());
-    let only = every_master::at_hand(cx.old_window()).map(|(_, name)| every_master::only_in(&name));
-    for (sign, name, id) in [
+    let only = every_master::at_hand(cx.old_window())
+        .map(|(_, name)| craft::i18n::fmt(Env::of(ui).words::<EveryMasterWords>().only_in.as_str(), &[("master", name.as_str())]));
+    for (sign, name, id) in from_the_left([
         (Icon::MirrorAcross, words.flip_across.as_str(), "transform.mirrorHorizontal"),
         (Icon::MirrorDown, words.flip_down.as_str(), "transform.mirrorVertical"),
-    ] {
+    ]) {
         if let Some(reach) = builder(ui, IconButton::new(sign, name).off(none).off_for(why.as_deref()), only.as_deref()) {
             // Selected corner components flip where they are.
             let corners = cx.old_window().models.palette.transform.corners.as_ref().map(|corners| Msg::run(id, corners.with(json!({}))));
@@ -368,8 +380,8 @@ fn pencil(ui: &mut Ui, canvas: &Canvas, cx: &mut PlaceCx<'_>, words: &ToolBarWor
         if let Some(line) = selected.as_ref().filter(|_| smoothed.is_some() || going) {
             ui.data_mut(|d| d.insert_temp(held, matches!(turn, Turn::Begin | Turn::To(_))));
             match value.and_then(|value| line.drawn_again(cx, value)) {
-                Some(command) => follow(cx, words.smoothing.as_str(), turn, |_| command.clone()),
-                None if matches!(turn, Turn::Begin) => cx.begin(words.smoothing.as_str()),
+                Some(command) => follow(cx, ToolBarWords::english().smoothing.as_str(), turn, |_| command.clone()),
+                None if matches!(turn, Turn::Begin) => cx.begin(ToolBarWords::english().smoothing.as_str()),
                 None if matches!(turn, Turn::Done(_)) => cx.commit(),
                 None => {}
             }
@@ -414,7 +426,7 @@ fn stroke_width(
     if let Some(line) = selected.filter(|_| on) {
         ui.data_mut(|d| d.insert_temp(held, matches!(turn, Turn::Begin | Turn::To(_))));
         let width = |to: f64| if to > 0.0 { json!(to) } else { Value::Null };
-        follow(cx, name, turn, |to| line.command("path.setStroke", json!({ "width": width(to) })));
+        follow(cx, ToolBarWords::english().thickness.as_str(), turn, |to| line.command("path.setStroke", json!({ "width": width(to) })));
     }
 }
 
@@ -431,7 +443,8 @@ fn thickness(ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &ToolBarWords) {
         Segment::icon(Edges::Both, Icon::StrokeCenter, words.both_sides.as_str()),
         Segment::icon(Edges::Right, Icon::StrokeRight, words.right_side.as_str()),
     ];
-    if let Some(to) = icons(ui, Some(now.edges), &edges) {
+    // The left side is the left segment in every language.
+    if let Some(to) = way::as_it_is(|| icons(ui, Some(now.edges), &edges)) {
         set(cx, "edges", json!(to));
     }
 }
@@ -441,7 +454,7 @@ fn pixel(ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &ToolBarWords) {
     let name = words.pixel.as_str();
     let field = Number::new(name, Some(grid(cx)).filter(|size| *size > 0.0)).icon(Icon::Pixel).range(1.0..=MAX_GRID);
     if let Some(turn) = number(ui, field.common(&[20.0, 25.0, 50.0, 100.0]), COMMON) {
-        follow(cx, name, turn, |to| CommandRef::with_params("font.settings.set", json!({ "gridSpacing": to })));
+        follow(cx, ToolBarWords::english().pixel.as_str(), turn, |to| CommandRef::with_params("font.settings.set", json!({ "gridSpacing": to })));
     }
     let forms = [
         Segment::icon(false, Icon::TipSquare, words.square_pixel.as_str()),
@@ -503,15 +516,15 @@ fn copy(ui: &mut Ui, words: &ToolBarWords) {
 }
 
 fn rotate(ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &ToolBarWords) {
-    let why = why_off(cx);
+    let why = why_off(ui, cx);
     let model = &cx.old_window().models.palette.transform;
     let (angle, none) = (model.rotate, model.targets.is_none());
     let field = Number::new(words.angle.as_str(), Some(angle)).icon(Icon::Angle).unit("°").range(-MAX_ANGLE..=MAX_ANGLE);
     setting(ui, cx, field.common(&[15.0, 30.0, 45.0, 90.0]), angle, |to| json!({ "rotate": to }));
-    for (sign, name, id) in [
+    for (sign, name, id) in from_the_left([
         (Icon::RotateCcw, words.turn_left.as_str(), "transform.rotateCounterclockwise"),
         (Icon::RotateCw, words.turn_right.as_str(), "transform.rotateClockwise"),
-    ] {
+    ]) {
         if icon(ui, IconButton::new(sign, name).off(none).off_for(why.as_deref())) {
             transform(cx, id, json!({ "angle": angle }));
         }
@@ -520,7 +533,7 @@ fn rotate(ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &ToolBarWords) {
 }
 
 fn scale(ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &ToolBarWords) {
-    let why = why_off(cx);
+    let why = why_off(ui, cx);
     let model = &cx.old_window().models.palette.transform;
     let ([by, _], none) = (model.scale, model.targets.is_none());
     let field = Number::new(words.scale.as_str(), Some(by)).icon(Icon::Scale).unit("%").range(1.0..=MAX_SCALE);

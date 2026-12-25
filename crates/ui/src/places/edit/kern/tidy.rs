@@ -6,6 +6,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
 
+use craft::ui::runtime::env::WordSet as _;
 use egui::Ui;
 use glyphcraft_model::Font;
 use glyphcraft_spacing::kerning::pairs::stored_pairs;
@@ -253,8 +254,8 @@ impl Kern {
             cx.say(words.compressed_none.as_str());
             return;
         }
-        cx.edit(values::batch(words.compress.as_str(), steps));
-        cx.say(fill(&fill(words.compressed.as_str(), "before", &before.to_string()), "after", &after.to_string()));
+        cx.edit(values::batch(KernToolWords::english().compress.as_str(), steps));
+        cx.say(words.compressed.fill(&[("before", &before.to_string()), ("after", &after.to_string())]));
     }
 
     /// The part over the list, while one is open.
@@ -324,7 +325,7 @@ impl Kern {
             Some(_) => {
                 let steps = plan.steps.clone();
                 self.finish(cx);
-                cx.edit(values::batch(words.take_label.as_str(), steps));
+                cx.edit(values::batch(KernToolWords::english().take_label.as_str(), steps));
                 true
             }
             None => false,
@@ -345,10 +346,10 @@ impl Kern {
             }
         };
         let more = if covered.more { "+" } else { "" };
-        if let Some(on) = panel::check(ui, &format!("{}: {idle}", words.idle.as_str()), Some(clean.idle), false) {
+        if let Some(on) = panel::check(ui, &words.idle_count.fill(&[("count", &idle.to_string())]), Some(clean.idle), false) {
             clean.idle = on;
         }
-        if let Some(on) = panel::check(ui, &format!("{}: {}{more}", words.covered.as_str(), covered.count), Some(clean.covered), false) {
+        if let Some(on) = panel::check(ui, &words.covered.fill(&[("count", &format!("{}{more}", covered.count))]), Some(clean.covered), false) {
             clean.covered = on;
         }
         let count = if clean.idle { idle } else { 0 } + if clean.covered { covered.count } else { 0 };
@@ -369,7 +370,7 @@ impl Kern {
         if clean.idle {
             steps.extend(delete_unused(&cx.view));
         }
-        cx.edit(values::batch(words.clean_label.as_str(), steps));
+        cx.edit(values::batch(KernToolWords::english().clean_label.as_str(), steps));
         true
     }
 }

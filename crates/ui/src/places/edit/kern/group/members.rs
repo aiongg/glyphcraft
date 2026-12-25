@@ -12,7 +12,7 @@ use super::super::reading::has_own_shape;
 use super::{GroupWords, Page};
 use crate::places::PlaceCx;
 use crate::places::kit::text::lay_in;
-use crate::places::kit::{self, Icon, icon, say};
+use crate::places::kit::{self, Icon, Way, icon, say};
 use crate::places::properties::p28_groups::{ALIKE, Both, Group, Pick, group_side};
 use crate::places::shared::cell::{self, Cell};
 use crate::places::shared::line::Side;
@@ -54,7 +54,7 @@ impl Grid {
         count.div_ceil(self.across.max(1)) as f32 * self.step.y
     }
 
-    /// The room of the cell at the place `nth`, from the corner of the grid.
+    /// The room of the cell at the place `nth`, from the corner of the grid, counted from the left.
     fn at(&self, nth: usize) -> Rect {
         let across = self.across.max(1);
         let min = vec2((nth % across) as f32 * self.step.x + (self.step.x - GAP - self.cell.x) / 2.0, (nth / across) as f32 * self.step.y);
@@ -82,12 +82,12 @@ impl Page {
         let scroll = ScrollArea::vertical().id_salt(("kerning group", self.side == Side::Left, self.shown())).auto_shrink([false, false]);
         let (mut pressed, mut dragged, mut added) = (None, None, None);
         scroll.show_viewport(ui, |ui, seen| {
-            let corner = ui.max_rect().min + vec2(AROUND, AROUND);
+            let (way, corner) = (Way::of(ui.max_rect()), ui.max_rect().min + vec2(AROUND, AROUND));
             ui.set_height(own + others + 2.0 * AROUND);
             for nth in grid.seen(seen.top() - AROUND, seen.bottom() - AROUND, names.len()) {
                 let Some(name) = names.get(nth) else { continue };
                 let on = self.glyphs.contains(name);
-                let rect = grid.at(nth).translate(corner.to_vec2());
+                let rect = way.rect(grid.at(nth).translate(corner.to_vec2()));
                 let response = self.cell(ui, cx, rect, (("member", nth), name, &**name, on));
                 if response.clicked() {
                     pressed = Some(Arc::clone(name));
@@ -101,9 +101,9 @@ impl Page {
             }
             let look = Look::of(ui);
             let head = Rect::from_min_size(corner + vec2(0.0, own), vec2(ui.max_rect().width() - 2.0 * AROUND, HEAD));
-            let title =
-                say(ui, pos2(head.left() + part::S, head.center().y), Align2::LEFT_CENTER, words.similar.as_str(), bold(part::TEXT), look.text);
-            say(ui, pos2(title.right() + part::M, head.center().y), Align2::LEFT_CENTER, &near.len().to_string(), font(part::TEXT), look.quiet);
+            let (from, start) = (way.pos(pos2(head.left() + part::S, head.center().y)), way.anchor(Align2::LEFT_CENTER));
+            let title = way.rect(say(ui, from, start, words.similar.as_str(), bold(part::TEXT), look.text));
+            say(ui, way.pos(pos2(title.right() + part::M, head.center().y)), start, &near.len().to_string(), font(part::TEXT), look.quiet);
             let there = all.of(self.side);
             for (nth, name) in near.iter().enumerate() {
                 let group = there.of(name).and_then(|nth| there.groups.get(nth));
@@ -111,10 +111,10 @@ impl Page {
                     Some(group) => super::super::fill(words.in_group.as_str(), "group", &group.name),
                     None => words.no_group.as_str().to_string(),
                 };
-                let rect = grid.at(nth).translate(corner.to_vec2() + vec2(0.0, own + HEAD));
+                let rect = way.rect(grid.at(nth).translate(corner.to_vec2() + vec2(0.0, own + HEAD)));
                 let response = self.cell(ui, cx, rect, (("similar", nth), name, below.as_str(), false));
                 let plus = Rect::from_min_size(rect.right_top() - vec2(size::icon() + part::XS, -part::XS), vec2(size::icon(), size::icon()));
-                icon::paint(ui.painter(), plus, Icon::Plus, part::L, if response.hovered() { look.hold } else { look.quiet });
+                icon::paint(ui.painter(), Way::of(rect).rect(plus), Icon::Plus, part::L, if response.hovered() { look.hold } else { look.quiet });
                 if response.on_hover_text(words.add_glyph.as_str()).clicked() {
                     added = Some(Arc::clone(name));
                 }
@@ -127,7 +127,7 @@ impl Page {
             self.drag(&name, &view);
         }
         if let (Some(name), Some(group)) = (added, self.shown().map(str::to_string)) {
-            self.put_along(&[name], &Pick::Into(group), cx, words);
+            self.put_along(&[name], &Pick::Into(group), cx);
         }
     }
 

@@ -8,6 +8,7 @@
 //!
 //! A typed value unlinks the edge it sets, as `hint.ps.setHintValues` says. Under the fields, the hint's warnings.
 
+use craft::i18n::fmt;
 use craft::theme::variant::Tone;
 use craft::ui::buttons::toggle_button::ToggleButton;
 use craft::ui::contract::{Bind, Props as _, Show as _, ShowContainer as _};
@@ -21,6 +22,8 @@ use serde_json::json;
 use super::widgets;
 use crate::app::Msg;
 use crate::app::models::hint_canvas::{PsHintBox, PsHintKind};
+use crate::app::notices::counted;
+use crate::app::tongue::Tongue;
 
 craft::ui::words! {
     /// The words of the PostScript hint Info box.
@@ -29,8 +32,8 @@ craft::ui::words! {
         vertical: "glyphcraftInfoBoxPsHint.vertical" = "Vertical hint";
         ghost_top: "glyphcraftInfoBoxPsHint.ghostTop" = "Top ghost hint";
         ghost_bottom: "glyphcraftInfoBoxPsHint.ghostBottom" = "Bottom ghost hint";
-        /// After the hint's kind when more than one hint is selected.
-        selected: template "glyphcraftInfoBoxPsHint.selected" = "{count} selected";
+        /// The first hint's kind when more than one hint is selected.
+        selected: count "glyphcraftInfoBoxPsHint.selected" = "{kind} ({n} selected)" | "{kind} ({n} selected)";
         origin: "glyphcraftInfoBoxPsHint.origin" = "Origin";
         size: "glyphcraftInfoBoxPsHint.size" = "Size";
         /// The button that makes a ghost hint mark a top edge.
@@ -42,16 +45,14 @@ craft::ui::words! {
 
 /// The box of `h`; what the person changed goes to `sent`.
 pub fn view(ui: &mut Ui, h: &PsHintBox, sent: &mut Vec<Msg>) {
-    let words = Env::of(ui).words::<PsHintWords>();
+    let (words, t) = (Env::of(ui).words::<PsHintWords>(), Tongue::of(ui));
     let kind = match h.kind {
         PsHintKind::Horizontal => &words.horizontal,
         PsHintKind::Vertical => &words.vertical,
         PsHintKind::GhostTop => &words.ghost_top,
         PsHintKind::GhostBottom => &words.ghost_bottom,
     };
-    let count = h.count.to_string();
-    let title =
-        if h.count > 1 { format!("{} ({})", kind.as_str(), words.selected.fill(&[("count", count.as_str())])) } else { kind.as_str().to_string() };
+    let title = if h.count > 1 { fmt(&counted(&t, &words.selected, h.count), &[("kind", kind.as_str())]) } else { kind.as_str().to_string() };
     let target = |extra: serde_json::Value| {
         let mut p = json!({"glyph": h.glyph, "layer": h.layer});
         if let (Some(m), Some(e)) = (p.as_object_mut(), extra.as_object()) {
@@ -79,7 +80,7 @@ pub fn view(ui: &mut Ui, h: &PsHintBox, sent: &mut Vec<Msg>) {
                 }
             });
             for w in &h.warnings {
-                Text::new(w.clone()).tone(Tone::Warn).show(ui);
+                Text::new(t.message(w).into_owned()).tone(Tone::Warn).show(ui);
             }
         });
     });

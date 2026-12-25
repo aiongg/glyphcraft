@@ -2,7 +2,7 @@
 
 use craft::behavior::kurbo::CubicBez;
 use craft::ui::runtime::commands::CommandRef;
-use craft::ui::runtime::env::Env;
+use craft::ui::runtime::env::{Env, WordSet as _};
 use egui::Ui;
 use glyphcraft_engine::cmd::tension::{MAX_TENSION, MIN_TENSION, master_tension};
 use glyphcraft_engine::pathops::tension::tension;
@@ -109,7 +109,7 @@ pub(super) fn curvature(ui: &mut Ui, hand: &Hand, cx: &mut PlaceCx<'_>) {
         let usual = hand.layer().map_or(MAX_TENSION, |layer| master_tension(hand.font(), &layer.master)).round();
         let number = Number::new(words.curvature.as_str(), value).unit("%").range(MIN_TENSION..=MAX_TENSION).decimals(0).off(off);
         if let Some(turn) = Slider::new(number).usual(usual, words.reset.as_str()).show(ui) {
-            follow(cx, words.change_curvature.as_str(), turn, |to| {
+            follow(cx, NodeWords::english().change_curvature.as_str(), turn, |to| {
                 CommandRef::with_params("path.setCurveTension", hand.own(&json!({ "segments": ends, "tension": to })))
             });
         }

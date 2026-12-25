@@ -4,6 +4,7 @@ use egui::{Align2, Id, Rect, Ui, pos2, vec2};
 
 use super::super::icon::{self, Icon};
 use super::super::text::{lay, say, write_line};
+use super::super::way::Way;
 use crate::places::tokens::{Look, font, part};
 
 /// The widths of the words before the fields of a panel: what the last pass had, and what this one has so far. All fields
@@ -84,29 +85,40 @@ pub fn row(ui: &mut Ui, words: &str) -> Rect {
     let look = Look::of(ui);
     let own = lay(ui.painter(), words, font(part::TEXT), look.quiet).size().x.ceil();
     let wide = column(ui, own).min(rect.width() / 2.0);
-    if write_line(ui, rect.left_center(), words, font(part::TEXT), look.quiet, wide) {
-        super::super::controls::tip(ui, ("form.words", words), Rect::from_min_size(rect.min, vec2(wide, rect.height())), words);
+    let way = Way::of(rect);
+    let before = way.rect(Rect::from_min_size(rect.min, vec2(wide, rect.height())));
+    if write_line(ui, before.left_center(), words, font(part::TEXT), look.quiet, wide) {
+        super::super::controls::tip(ui, ("form.words", words), before, words);
     }
-    Rect::from_min_max(pos2(rect.left() + wide + part::AFTER_WORDS, rect.top()), rect.max)
+    way.rect(Rect::from_min_max(pos2(rect.left() + wide + part::AFTER_WORDS, rect.top()), rect.max))
 }
 
 /// Two fields side by side, and the slot at the end of the row for one icon (link, lock, reset, delete), which is at the
-/// same place in every panel.
+/// same place in every panel. In the order one reads: from the right the first field is the right one. For two fields that are
+/// the left and the right of a glyph there is [`sides`].
 pub fn pair(ui: &mut Ui) -> ([Rect; 2], Rect) {
     let rect = one(ui);
     let end = rect.right() + part::OUT;
     let slot = Rect::from_center_size(pos2(end - part::slot() / 2.0, rect.center().y), vec2(part::slot(), part::slot()));
     let half = ((slot.left() - part::M - rect.left() - part::M) / 2.0).max(0.0);
     let first = Rect::from_min_size(rect.min, vec2(half, rect.height()));
-    ([first, first.translate(vec2(half + part::M, 0.0))], slot)
+    let way = Way::of(rect);
+    ([first, first.translate(vec2(half + part::M, 0.0))].map(|field| way.rect(field)), way.rect(slot))
 }
 
-/// Three fields side by side.
+/// [`pair`] for what is at the left and at the right of a glyph: the first field is the left one in every language.
+pub fn sides(ui: &mut Ui) -> ([Rect; 2], Rect) {
+    let ([first, second], slot) = pair(ui);
+    (if first.left() > second.left() { [second, first] } else { [first, second] }, slot)
+}
+
+/// Three fields side by side, in the order one reads.
 pub fn three(ui: &mut Ui) -> [Rect; 3] {
     let rect = one(ui);
     let third = ((rect.width() - 2.0 * part::M) / 3.0).max(0.0);
     let first = Rect::from_min_size(rect.min, vec2(third, rect.height()));
-    [first, first.translate(vec2(third + part::M, 0.0)), first.translate(vec2(2.0 * (third + part::M), 0.0))]
+    let way = Way::of(rect);
+    [0.0, 1.0, 2.0].map(|nth| way.rect(first.translate(vec2(nth * (third + part::M), 0.0))))
 }
 
 /// The rooms of the block Position: the reference point, X and Y, W and H, and the link of W with H.
@@ -132,7 +144,9 @@ pub fn position(ui: &mut Ui) -> Position {
     let x = Rect::from_min_size(pos2(left, rect.top()), vec2(half, part::field()));
     let across = vec2(half + part::M, 0.0);
     let down = vec2(0.0, part::field() + part::S);
-    Position { reference, x, y: x.translate(down), w: x.translate(across), h: x.translate(across + down), link }
+    let [reference, x, y, w, h, link] =
+        [reference, x, x.translate(down), x.translate(across), x.translate(across + down), link].map(|at| Way::of(rect).rect(at));
+    Position { reference, x, y, w, h, link }
 }
 
 /// Says under the field in `field` what its value comes from: a chain and `= a`. Takes a row of the flow; call it once for
@@ -141,8 +155,10 @@ pub fn linked(ui: &mut Ui, fields: &[(Rect, &str)]) {
     let row = ui.allocate_space(vec2(ui.available_width(), part::L + part::XS)).1;
     let look = Look::of(ui);
     for (field, from) in fields {
+        let way = Way::of(*field);
         let sign = Rect::from_center_size(pos2(field.left() + part::S + part::L / 2.0, row.center().y), vec2(part::L, part::L));
-        icon::paint(ui.painter(), sign, Icon::Chain, part::L, look.hold);
-        say(ui, pos2(sign.right() + part::XS, row.center().y), Align2::LEFT_CENTER, &format!("= {from}"), font(part::TEXT), look.hold);
+        icon::paint(ui.painter(), way.rect(sign), Icon::Chain, part::L, look.hold);
+        let (at, anchor) = (way.pos(pos2(sign.right() + part::XS, row.center().y)), way.anchor(Align2::LEFT_CENTER));
+        say(ui, at, anchor, &format!("= {from}"), font(part::TEXT), look.hold);
     }
 }

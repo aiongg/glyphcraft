@@ -11,6 +11,7 @@ use glyphcraft_model::{Font, Glyph, Layer, Shape, fc_keys};
 
 use super::special::{self, Reach};
 use super::{Layers, PaneWords, behind, is_special, is_version, name_of, own_color, peek, shown};
+use crate::app::tongue::Tongue;
 use crate::places::PlaceCx;
 use crate::places::edit::color::{ColorWords, Paint, gaps, name_of as color_name};
 use crate::places::kit::Icon;
@@ -52,6 +53,8 @@ pub(super) enum Key {
 pub(super) enum Thumb {
     Icon(Icon),
     Drawn(Rc<Drawn>, Option<Color32>),
+    /// A glyph of another font, and how much it is scaled to this font's em.
+    Scaled(Rc<Drawn>, f64, Color32),
     /// A path in the drawing it belongs to.
     Path {
         path: Rc<Drawn>,
@@ -68,6 +71,8 @@ pub(super) struct Item {
     pub name: String,
     pub value: String,
     pub eye: Option<bool>,
+    /// It stands in something that is hidden.
+    pub hidden: bool,
     pub lock: Option<bool>,
     pub thumb: Thumb,
     pub renames: bool,
@@ -86,11 +91,27 @@ impl Item {
             name: name.into(),
             value: String::new(),
             eye: None,
+            hidden: false,
             lock: None,
             thumb: Thumb::None,
             renames: false,
             key_name: "",
             sign: None,
+        }
+    }
+}
+
+/// Every row under one whose eye is off is hidden with it, whatever it would be by itself. A row that is `drawn` on the canvas
+/// hides nothing: what it holds is to be seen there.
+fn hide_under(rows: &mut [Item], drawn: impl Fn(&Key) -> bool) {
+    let mut under: Option<usize> = None;
+    for row in rows {
+        under = under.filter(|depth| row.depth > *depth);
+        if under.is_some() {
+            row.hidden = true;
+            row.eye = row.eye.map(|_| false);
+        } else if row.eye == Some(false) && !drawn(&row.key) {
+            under = Some(row.depth);
         }
     }
 }
@@ -174,7 +195,7 @@ impl Layers {
                 Shape::Path(path) => {
                     paths += 1;
                     let given = path.extra.get(glyphcraft_model::Family::Native, fc_keys::CONTOUR_NAME).and_then(|v| v.as_str());
-                    let name = given.map_or_else(|| words.path.as_str().replace("{number}", &paths.to_string()), str::to_string);
+                    let name = given.map_or_else(|| words.path.fill(&[("number", paths.to_string().as_str())]), str::to_string);
                     (name, Some(path.info.locked), true)
                 }
                 Shape::Component(c) => (cx.view.doc.show(&c.glyph), Some(c.info.locked), false),
@@ -185,7 +206,7 @@ impl Layers {
             item.lock = locked;
             item.renames = renames;
             if let Shape::Component(c) = shape {
-                item.sign = Some(("users", Icon::Grid, format!("Show Glyphs Using {}", cx.view.doc.show(&c.glyph))));
+                item.sign = Some(("users", Icon::Grid, words.show_users.fill(&[("glyph", cx.view.doc.show(&c.glyph).as_str())])));
             }
             item.thumb = match (pictures.drawn.get(i), &whole) {
                 (Some(path), Some(whole)) if matches!(shape, Shape::Path(_)) => Thumb::Path { path: Rc::clone(path), whole: Rc::clone(whole) },
@@ -223,10 +244,9 @@ impl Layers {
         }
 
         for layer in glyph.layers.iter().filter(|l| l.master == master && is_special(l)).take(SPECIALS) {
-            let full = special::name(font, reaches, layer, words);
-            let (name, value) = full.split_once(": ").map_or((full.as_str(), ""), |(n, v)| (n, v));
+            let (name, value) = special::name(font, reaches, layer, words);
             let mut item = Item::new(Key::Special(layer.id.clone()), 0, name);
-            item.value = value.to_string();
+            item.value = value;
             item.eye = Some(layer.info.visible);
             item.lock = locked(layer);
             item.thumb = self.behind.outline(font, &held, &layer.id).map_or(Thumb::None, |d| Thumb::Drawn(d, None));
@@ -236,7 +256,7 @@ impl Layers {
         for layer in versions(glyph, master) {
             let key = Key::Version(layer.id.clone());
             let name = name_of(layer);
-            let name = if name.is_empty() { words.version.as_str().replace("{when}", "?") } else { name.to_string() };
+            let name = if name.is_empty() { words.version.fill(&[("when", "?")]) } else { name.to_string() };
             let mut item = Item::new(key.clone(), 0, name);
             item.fold = (!layer.shapes.is_empty()).then(|| self.open(&key));
             item.eye = Some(self.behind.compares(&layer.id));
@@ -252,6 +272,8 @@ impl Layers {
 
         self.color_items(ui, cx, &mut out);
         self.background_items(ui, cx, font, glyph, master, words, &mut out);
+        let on_canvas = shown(font, cx, glyph).unwrap_or_default();
+        hide_under(&mut out, |key| super::act::layer_of(key, master) == Some(on_canvas.as_str()));
         out
     }
 
@@ -271,7 +293,7 @@ impl Layers {
         // The masters that lack color layers another one has.
         group.value = gaps.iter().map(|gap| format!("{}: +{}", gap.weight, gap.missing)).collect::<Vec<_>>().join(", ");
         if gaps.iter().any(|gap| !gap.steps.is_empty()) {
-            group.sign = Some(("missing", Icon::Warning, "Add Missing Color Layers".to_string()));
+            group.sign = Some(("missing", Icon::Warning, title.add_missing.as_str().to_string()));
         }
         group.thumb = Thumb::Icon(Icon::ColorLayer);
         let open = group.fold == Some(true);
@@ -333,7 +355,7 @@ impl Layers {
             item.eye = Some(entry.on);
             item.key_name = self.key_of(i, &kin);
             item.thumb = match self.behind.resolve(cx, entry) {
-                Ok((drawn, _, _)) => Thumb::Drawn(drawn, Some(behind::color(entry.tint, look))),
+                Ok((drawn, ratio, _)) => Thumb::Scaled(drawn, ratio, behind::color(entry.tint, look)),
                 Err(_) => Thumb::Icon(Icon::Warning),
             };
             inside.push((entry.group.as_ref().map(|g| g.to_string()), item));
@@ -342,6 +364,7 @@ impl Layers {
         if own.info.background.as_ref().is_some_and(|b| !b.shapes.is_empty() || !b.anchors.is_empty()) {
             let mut item = Item::new(Key::Outline, 1, words.outline.as_str());
             item.eye = Some(self.sketch);
+            item.thumb = self.behind.sketch(font, &held, master).map_or(Thumb::None, |d| Thumb::Drawn(d, None));
             inside.push((None, item));
         }
         // The picture of the drawing on the canvas.
@@ -407,6 +430,7 @@ impl Layers {
         reaches: &[Reach],
         words: &PaneWords,
     ) {
+        let t = Tongue::of(ui);
         let items = self.items(ui, cx, font, glyph, master, reaches, words);
         let lit = self.lit(cx, font, glyph, master);
         let on_canvas = shown(font, cx, glyph).unwrap_or_default();
@@ -424,16 +448,17 @@ impl Layers {
                 let edge = self.dragged.as_ref().zip(pointer).filter(|(_, at)| rect.contains(*at)).and_then(|(from, at)| {
                     super::act::lands(from, &item.key, Edge::at(rect, at.y, matches!(item.key, Key::Background | Key::Group(_))))
                 });
-                let letter = |ui: &Ui, rect: Rect, drawn: &Drawn, color: Color32| {
-                    let scale = rect.height() / (em.max(1.0) * 1.25);
+                let letter = |ui: &Ui, rect: Rect, drawn: &Drawn, ratio: f64, color: Color32| {
+                    let scale = rect.height() / (em.max(1.0) * 1.25) * ratio as f32;
                     let origin = pos2(rect.center().x - drawn.width as f32 * scale / 2.0, rect.top() + rect.height() * 0.74);
                     ink.letter(&ui.painter().with_clip_rect(rect), drawn, origin, scale, color);
                 };
                 let paint = |ui: &Ui, rect: Rect| match &item.thumb {
-                    Thumb::Drawn(drawn, color) => letter(ui, rect, drawn, color.unwrap_or_else(|| Look::of(ui).ink)),
+                    Thumb::Drawn(drawn, color) => letter(ui, rect, drawn, 1.0, color.unwrap_or_else(|| Look::of(ui).ink)),
+                    Thumb::Scaled(drawn, ratio, color) => letter(ui, rect, drawn, *ratio, *color),
                     Thumb::Path { path, whole } => {
-                        letter(ui, rect, whole, Look::of(ui).pale);
-                        letter(ui, rect, path, Look::of(ui).ink);
+                        letter(ui, rect, whole, 1.0, Look::of(ui).pale);
+                        letter(ui, rect, path, 1.0, Look::of(ui).ink);
                     }
                     Thumb::Icon(icon) => {
                         crate::places::kit::icon::paint(ui.painter(), rect, *icon, crate::places::tokens::size::icon(), Look::of(ui).icon)
@@ -445,6 +470,7 @@ impl Layers {
                     .value(&item.value)
                     .key(item.key_name)
                     .on(lit.contains(&item.key))
+                    .hidden(item.hidden)
                     .drawn(super::act::layer_of(&item.key, master) == Some(on_canvas.as_str()))
                     .renaming(self.renaming.as_ref() == Some(&item.key))
                     .drop(edge)
@@ -454,16 +480,16 @@ impl Layers {
                     row = row.fold(open);
                 }
                 if let Some(on) = item.eye {
-                    row = row.eye(on, if on { "Hide Layer" } else { "Show Layer" });
+                    row = row.eye(on, if on { words.hide_layer.as_str() } else { words.show_layer.as_str() });
                 }
                 if let Some(on) = item.lock {
-                    row = row.lock(on, if on { "Unlock Layer" } else { "Lock Layer" });
+                    row = row.lock(on, if on { words.unlock_layer.as_str() } else { words.lock_layer.as_str() });
                 }
                 if let Some((id, icon, name)) = &item.sign {
                     row = row.icons(vec![HeadIcon::new(id, *icon, name)]);
                 }
                 if item.key == Key::Drawing {
-                    row = row.export(true, "Exported");
+                    row = row.export(true, words.exported.as_str());
                 }
                 let (response, turn) = row.show(ui);
                 if response.drag_started() && self.renaming.is_none() {
@@ -483,7 +509,7 @@ impl Layers {
                     }
                     used::picks(ui.ctx(), Thing::of(self.pressed()));
                 }
-                let rows = self.row_menu(cx, glyph, master, &item.key, item, words);
+                let rows = self.row_menu(cx, glyph, master, &item.key, item, words, &t);
                 if let Some(picked) = panel::context_menu(ui, &response, &item.name, &rows) {
                     menus.push((item.key.clone(), picked));
                 }
@@ -511,7 +537,7 @@ impl Layers {
                 LayerTurn::Export(_) => {}
                 LayerTurn::Rename(name) => {
                     self.renaming = None;
-                    self.rename(cx, glyph, &key, &name, words);
+                    self.rename(cx, glyph, &key, &name);
                 }
                 LayerTurn::RenameEnd => self.renaming = None,
                 // An icon does what the row of the menu with its id does.
@@ -519,10 +545,10 @@ impl Layers {
             }
         }
         for (key, picked) in menus {
-            self.row_picked(ui, cx, glyph, master, &key, picked, words);
+            self.row_picked(ui, cx, glyph, master, &key, picked);
         }
         if let Some((from, to, edge)) = drop {
-            self.drop_row(ui, cx, glyph, master, &from, &to, edge, words);
+            self.drop_row(ui, cx, glyph, master, &from, &to, edge);
         }
     }
 

@@ -36,7 +36,7 @@ const MAX_NAME_CHARS: usize = 64;
 craft::ui::words! {
     /// The words of the Status Definitions dialog.
     pub struct StatusWords {
-        status: "glyphcraftStatusDefinitions.status" = "Status {n}";
+        status: template "glyphcraftStatusDefinitions.status" = "Status {n}";
         name: "glyphcraftStatusDefinitions.name" = "Name";
         code: "glyphcraftStatusDefinitions.code" = "Code";
         color: "glyphcraftStatusDefinitions.color" = "Color";
@@ -222,7 +222,7 @@ fn row(ui: &mut Ui, rows: &mut DialogFields, _: &mut CustomContext, field: &Fiel
             let _ = craft::ui::display::Text::new(words.none.clone()).shade(craft::ui::display::Shade::Muted).show(ui);
         }
         for (i, e) in list.iter().enumerate() {
-            let caption = Label::from(words.status.as_str().replace("{n}", &(i + 1).to_string()));
+            let caption = Label::from(words.status.fill(&[("n", &(i + 1).to_string())]));
             let _ = FormField::new(caption).show(ui, |ui, _| {
                 let _ = Row::new().wrap(true).show(ui, |ui, cx| {
                     let out = TextField::new(words.name.clone(), Bind::given(e.name.clone())).show(ui);

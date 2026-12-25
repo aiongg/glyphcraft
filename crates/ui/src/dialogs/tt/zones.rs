@@ -653,7 +653,7 @@ impl StackDialog for DefinitionsDialog {
         // The master went away (undo, another window): the editor goes with it.
         let Some(list) = self.list.clone() else { return Some(DialogResult::Cancel) };
         let words = Env::of(ui).words::<ZonesWords>();
-        let title = format!("{}: {}", self.kind.parameter(), list.master_name);
+        let title = format!("{}: {}", self.kind.parameter(), if list.family.is_some() { words.family_title.as_str() } else { &list.master_name });
         let mut controls = Vec::new();
         let DefinitionsDialog { editor, open, .. } = self;
         let dialog =

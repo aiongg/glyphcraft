@@ -13,7 +13,7 @@ use super::super::panel::{over_foot, room};
 use super::{Act, GroupWords, Page};
 use crate::places::PlaceCx;
 use crate::places::kit::panel::{self, IconButton, MenuRow, Row, RowTurn, Section, Segment, Strip, StripPick};
-use crate::places::kit::{self, Icon, icon};
+use crate::places::kit::{self, Icon, Way, icon};
 use crate::places::properties::p28_groups::{Both, Group, LEAD, Pick, draw_others, others, picture};
 use crate::places::shared::line::Side;
 use crate::places::tokens::{Look, part, size};
@@ -73,7 +73,7 @@ impl Page {
         let side = Section::bare(ui, "kern.groups.find", |ui| {
             let rect = panel::one(ui);
             let sides = [Segment::words(Side::Left, words.left_side.as_str()), Segment::words(Side::Right, words.right_side.as_str())];
-            let side = panel::segments(ui, rect, Some(self.side), &sides);
+            let side = kit::way::as_it_is(|| panel::segments(ui, rect, Some(self.side), &sides));
             let rect = panel::one(ui);
             kit::find(ui, rect, cx.slot.with("kern find group"), words.find.as_str(), &mut self.find, false);
             side
@@ -110,7 +110,7 @@ impl Page {
                 });
             });
         }
-        self.drop_or_draw(ui, cx, words);
+        self.drop_or_draw(ui, cx);
         act
     }
 
@@ -239,20 +239,19 @@ impl Page {
     /// The bottom row of the list.
     fn foot(&mut self, ui: &mut Ui, all: &Both, cx: &mut PlaceCx<'_>, words: &GroupWords) -> Option<Act> {
         let (line, side) = (ui.available_rect_before_wrap(), part::slot());
-        let square = |x: f32| Rect::from_min_size(pos2(x, line.center().y - side / 2.0), vec2(side, side));
+        let square = |x: f32| Way::of(line).rect(Rect::from_min_size(pos2(x, line.center().y - side / 2.0), vec2(side, side)));
         let (left, right) = (line.left() + part::S, line.right() - part::S - side);
         // With glyphs selected in the large view it makes the group of those at once.
         let selected = if self.open { self.glyphs.len() } else { 0 };
         let name = match selected {
             0 => words.new_group.as_str().to_string(),
-            1 => words.new_group_with_one.as_str().to_string(),
-            count => super::super::fill(words.new_group_with.as_str(), "count", &count.to_string()),
+            count => words.new_group_with.text(count as u64, &cx.app.tongue.count(count)),
         };
         let begins = IconButton::new(Icon::Plus, &name).show(ui, square(left));
         if selected == 0 {
             self.begin(ui, &begins, all, cx, words);
         } else if begins.clicked() {
-            self.put_selected(&Pick::New, cx, words);
+            self.put_selected(&Pick::New, cx);
         }
         let shapes = IconButton::new(Icon::Similar, words.from_shapes.as_str()).show(ui, square(left + side)).clicked();
         let joins = IconButton::new(Icon::Join, words.join.as_str()).off(self.chosen.len() != 2).show(ui, square(right - side)).clicked();
@@ -280,7 +279,7 @@ impl Page {
         match picked {
             None => self.growing = false,
             Some(Some(glyph)) => {
-                self.put_along(&[glyph], into.as_ref().unwrap_or(&Pick::New), cx, words);
+                self.put_along(&[glyph], into.as_ref().unwrap_or(&Pick::New), cx);
                 self.growing = true;
             }
             Some(None) => {}
@@ -298,7 +297,7 @@ impl Page {
         let into = into.map(|group| Pick::Into(group.name.clone()));
         self.adding = search;
         if let (Some(Some(glyph)), Some(into)) = (picked, into) {
-            self.put_along(&[glyph], &into, cx, words);
+            self.put_along(&[glyph], &into, cx);
         }
     }
 }

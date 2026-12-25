@@ -26,6 +26,8 @@ use super::list_edit::{self, CellEdit};
 use super::{FontViewWords, keys};
 use crate::app::font_view::Column;
 use crate::app::models::font_view::FontViewModel;
+use crate::app::plain_text;
+use crate::app::tongue::Tongue;
 use crate::app::{Msg, ViewMsg};
 
 craft::ui::words! {
@@ -60,6 +62,8 @@ craft::ui::words! {
         no_color: "glyphcraftFontViewColumn.noColor" = "No Color";
         /// The entry of the other pop-ups that returns to the glyph data's value.
         automatic: "glyphcraftFontViewColumn.automatic" = "Automatic";
+        /// The same entry with the glyph data's value.
+        automatic_value: template "glyphcraftFontViewColumn.automaticValue" = "Automatic ({value})";
     }
 }
 
@@ -109,6 +113,7 @@ pub fn show(ui: &mut Ui, model: &FontViewModel, sent: &mut Vec<Msg>) {
     let env = Env::of(ui);
     let words = env.words::<FontViewWords>();
     let headers = env.words::<ColumnWords>();
+    let t = Tongue::of(ui);
     let first = model.columns.first().copied().unwrap_or(Column::Name);
     let specs: Vec<ColumnSpec> = model
         .columns
@@ -133,7 +138,7 @@ pub fn show(ui: &mut Ui, model: &FontViewModel, sent: &mut Vec<Msg>) {
         .into_iter()
         .flat_map(|row| model.columns.iter().copied().filter(|c| list_edit::is_pop_up(*c)).map(move |c| (row, c)))
         .map(|(row, c)| {
-            let (current, entries) = list_edit::pop_up(model, row, c, &headers);
+            let (current, entries) = list_edit::pop_up(model, row, c, &headers, &t);
             (c, current, entries)
         })
         .collect();
@@ -161,7 +166,12 @@ pub fn show(ui: &mut Ui, model: &FontViewModel, sent: &mut Vec<Msg>) {
         .show_items(ui, &source, &mut |row, icx| {
             let cells = model.rows.get(*row).map(|r| r.cells.as_slice()).unwrap_or_default();
             let text = |c: Column| cells.get(c.index()).cloned().unwrap_or_default();
-            let mut list_row = ListRow::new(text(first)).cells(icx.cells()).striped(icx.row.striped);
+            // Colors, categories and yes or no have names of ours; the other cells hold what the font says.
+            let drawn = |c: Column| {
+                let raw = text(c);
+                if matches!(c, Column::Export | Column::Category | Column::Color) { t.name(&raw).into_owned() } else { raw }
+            };
+            let mut list_row = ListRow::new(drawn(first)).cells(icx.cells()).striped(icx.row.striped);
             if model.is_derived(*row, first) {
                 list_row = list_row.cell_muted(key(first));
             }
@@ -180,7 +190,7 @@ pub fn show(ui: &mut Ui, model: &FontViewModel, sent: &mut Vec<Msg>) {
                         .limit(list_edit::MAX_CELL_CHARS)
                         .id_salt(("glyphcraftFontView.cell", c.id(), glyph.name.as_str()));
                     if let Some(error) = draft.and_then(|d| d.error.clone()) {
-                        field = field.tooltip(error);
+                        field = field.tooltip(plain_text::refusal(&t, &error, None));
                     }
                     let (edits, row) = (&edits, *row);
                     list_row = list_row.cell_field(key(c), field, move |out| {
@@ -246,7 +256,7 @@ pub fn show(ui: &mut Ui, model: &FontViewModel, sent: &mut Vec<Msg>) {
                     });
                     continue;
                 }
-                list_row = list_row.cell(key(c), text(c));
+                list_row = list_row.cell(key(c), drawn(c));
             }
             list_row
         });

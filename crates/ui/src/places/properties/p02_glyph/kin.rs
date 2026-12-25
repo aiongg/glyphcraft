@@ -3,10 +3,11 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
+use craft::ui::runtime::env::{Env, WordSet as _};
 use egui::Ui;
 use glyphcraft_model::Font;
 
-use super::Way;
+use super::{GlyphFormWords, Way};
 use crate::places::PlaceCx;
 use crate::places::edit::space::alike::alike;
 use crate::places::edit::space::links::Links;
@@ -27,17 +28,17 @@ pub(crate) enum Same {
     Alternates,
 }
 
-const KINDS: [(Same, &str); 5] = [
-    (Same::Left, "Same left side"),
-    (Same::Right, "Same right side"),
-    (Same::Width, "Same width"),
-    (Same::Components, "Same components"),
-    (Same::Alternates, "Alternates"),
-];
-
 impl Same {
-    fn words(self) -> &'static str {
-        KINDS.iter().find(|(kind, _)| *kind == self).map_or("", |(_, words)| *words)
+    const ALL: [Same; 5] = [Same::Left, Same::Right, Same::Width, Same::Components, Same::Alternates];
+
+    fn name(self, words: &GlyphFormWords) -> &str {
+        match self {
+            Same::Left => words.same_left.as_str(),
+            Same::Right => words.same_right.as_str(),
+            Same::Width => words.same_width.as_str(),
+            Same::Components => words.same_components.as_str(),
+            Same::Alternates => words.alternates.as_str(),
+        }
     }
 
     /// The glyphs similar to `name`, without it.
@@ -100,8 +101,9 @@ impl Kin {
             return None;
         }
         let mut way = None;
-        let icon = HeadIcon::new("grid", Icon::Grid, "Show in Grid");
-        let pressed = Section::new("glyph.used", "Used in").count(users.len()).icon(icon).show(ui, cx, |ui, cx| {
+        let words = Env::of(ui).words::<GlyphFormWords>();
+        let icon = HeadIcon::new("grid", Icon::Grid, words.in_grid.as_str());
+        let pressed = Section::new("glyph.used", words.used_in.as_str()).count(users.len()).icon(icon).show(ui, cx, |ui, cx| {
             way = self.strip(ui, cx, name, 0, &users);
         });
         if pressed.is_some() { Some(Way::users(&doc, name)) } else { way }
@@ -110,11 +112,12 @@ impl Kin {
     /// The glyphs similar to `name` in what the list says.
     pub fn similar(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, name: &Arc<str>) -> Option<Way> {
         let mut way = None;
-        let icon = HeadIcon::new("grid", Icon::Grid, "Show in Grid");
-        let pressed = Section::new("glyph.similar", "Similar glyphs").icon(icon).show(ui, cx, |ui, cx| {
-            let choices = KINDS.map(|(kind, words)| Choice::new(kind, words));
+        let words = Env::of(ui).words::<GlyphFormWords>();
+        let icon = HeadIcon::new("grid", Icon::Grid, words.in_grid.as_str());
+        let pressed = Section::new("glyph.similar", words.similar.as_str()).icon(icon).show(ui, cx, |ui, cx| {
+            let choices = Same::ALL.map(|same| Choice::new(same, same.name(&words)));
             let rect = one(ui);
-            if let Some(same) = List::new("Similar in", Some(&self.same), &choices).show(ui, rect) {
+            if let Some(same) = List::new(words.similar_in.as_str(), Some(&self.same), &choices).show(ui, rect) {
                 self.same = same;
             }
             let names = self.names(cx, name);
@@ -123,7 +126,7 @@ impl Kin {
         if pressed.is_none() {
             return way;
         }
-        let title = format!("{}: {}", self.same.words(), cx.view.doc.show(name));
+        let title = format!("{}: {}", self.same.name(&GlyphFormWords::english()), cx.view.doc.show(name));
         let names = self.names(cx, name);
         (!names.is_empty()).then(|| Way::Grid(title, std::iter::once(name).chain(names.iter()).cloned().collect()))
     }

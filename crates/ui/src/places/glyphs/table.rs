@@ -11,6 +11,7 @@ use std::sync::Arc;
 use craft::ui::contract::overlay::Anchor;
 use craft::ui::contract::{Bind, Entry as Choice, Props as _, ShowContainer as _};
 use craft::ui::menu::{Menu, entry_rows};
+use craft::ui::runtime::env::Env;
 use egui::{Align2, Color32, Key, Painter, Pos2, Rect, Response, Role, Sense, Stroke, StrokeKind, Ui, WidgetInfo, pos2, vec2};
 use glyphcraft_model::{Font, Glyph, GlyphProps, PropsCache};
 use glyphcraft_spacing::Field;
@@ -24,7 +25,8 @@ use super::pane::{DIRECTIONS, KindOf};
 use super::{Glyphs, GlyphsWords, fill};
 use crate::places::PlaceCx;
 use crate::places::edit::missing;
-use crate::places::kit::{self, Icon, icon, number, press, say};
+use crate::places::kit::way::{self, Way as Reads};
+use crate::places::kit::{self, Icon, KitWords, icon, number, press, say};
 use crate::places::properties::p02_glyph::{facts::Taken, hex, shown_codes};
 use crate::places::shared::cell::{Cell, pale, stand, stands};
 use crate::places::shared::letters::{LetterWords, mark_of};
@@ -177,7 +179,7 @@ impl Col {
         }
     }
 
-    /// Numbers stand at the end of their column.
+    /// Numbers stand at the right of their column ([`write_in`]).
     fn number(self) -> bool {
         matches!(self, Col::Left | Col::Width | Col::Right)
     }
@@ -328,7 +330,20 @@ impl Table {
     }
 
     fn all(&self) -> impl Iterator<Item = Col> {
-        std::iter::once(Col::Letter).chain(self.cols.iter().copied())
+        std::iter::once(Col::Letter).chain(self.cols.iter().map(move |col| self.stands(*col)))
+    }
+
+    /// The column that stands at the place of `col`. From the right the two sides of a glyph change places, so that the left
+    /// one is still at the left of the other.
+    fn stands(&self, col: Col) -> Col {
+        let other = match col {
+            Col::Left => Col::Right,
+            Col::Right => Col::Left,
+            Col::LeftGroup => Col::RightGroup,
+            Col::RightGroup => Col::LeftGroup,
+            _ => return col,
+        };
+        if way::from_right() && self.cols.contains(&other) { other } else { col }
     }
 
     pub fn width(&self) -> f32 {
@@ -406,7 +421,7 @@ impl Table {
     pub fn go(&mut self, key: Key) {
         let all: Vec<Col> = self.all().collect();
         let now = all.iter().position(|c| *c == self.at).unwrap_or(0);
-        let to = if key == Key::ArrowLeft { now.saturating_sub(1) } else { now + 1 };
+        let to = if way::key(key) == Key::ArrowLeft { now.saturating_sub(1) } else { now + 1 };
         self.at = all.get(to).copied().unwrap_or(self.at);
     }
 
@@ -445,18 +460,19 @@ impl Table {
         self.places(0.0, 0.0).into_iter().find(here).map(|(_, from, to, _)| (from, to, covered))
     }
 
-    /// The head, over the rows: `rect` is what one sees of it, `left` where the first column begins.
-    pub fn head(&self, ui: &mut Ui, rect: Rect, left: f32, words: &GlyphsWords, hits: &mut Vec<Hit>) {
+    /// The head, over the rows: `rect` is what one sees of it, `left` where the first column begins, counted from the left
+    /// and turned by `reads`.
+    pub fn head(&self, ui: &mut Ui, (rect, left, reads): (Rect, f32, Reads), words: &GlyphsWords, hits: &mut Vec<Hit>) {
         let look = Look::of(ui);
         let whole = ui.interact(rect, ui.scope_id().with("table head"), Sense::click());
         ui.painter().rect_filled(rect, 0.0, look.pane);
-        for (col, from, to, _) in self.places(left, rect.left() - left) {
-            let cell = Rect::from_min_max(pos2(from, rect.top()), pos2(to, rect.bottom()));
+        for (col, from, to, _) in self.places(left, reads.rect(rect).left() - left) {
+            let cell = reads.rect(Rect::from_min_max(pos2(from, rect.top()), pos2(to, rect.bottom())));
             if !cell.intersects(rect) {
                 continue;
             }
             let title = col.words(words);
-            let response = press(ui, cell, ui.scope_id().with(("table head", col)), &format!("{} {title}", words.sort_by.as_str()), true);
+            let response = press(ui, cell, ui.scope_id().with(("table head", col)), &words.sort_by.fill(&[("column", title)]), true);
             ui.painter().rect_filled(cell, 0.0, if response.hovered() { look.hover } else { look.pane });
             let arrow = match self.sort {
                 Some((c, up)) if c == col => Some(if up { "↑" } else { "↓" }),
@@ -480,13 +496,14 @@ impl Table {
         ui.painter().hline(rect.x_range(), rect.bottom() - 0.5, look.rule());
     }
 
-    /// The row of letter `i`. `rect` is what one sees of it, `left` where the first column begins.
+    /// The row of letter `i`. `rect` is what one sees of it, `left` where the first column begins, counted from the left and
+    /// turned by `reads`.
     #[allow(clippy::too_many_arguments)]
     pub fn row(
         &self,
         ui: &mut Ui,
         cx: &PlaceCx<'_>,
-        (rect, left): (Rect, f32),
+        (rect, left, reads): (Rect, f32, Reads),
         i: usize,
         item: &Item,
         style: &Style,
@@ -500,14 +517,15 @@ impl Table {
             ui.painter().rect_filled(rect, 0.0, look.soft);
         }
         ui.painter().hline(rect.x_range(), rect.bottom() - 0.5, look.rule());
+        let told = Env::of(ui).words::<KitWords>();
         let font_now = Arc::clone(&cx.view.doc.font);
         let glyph = match item {
             Item::Has(name) => font_now.glyph(name),
             Item::Lacks(_) => None,
         };
         let props = glyph.and_then(|g| self.props.as_ref().and_then(|p| p.get(g)));
-        for (col, from, to, pinned) in self.places(left, rect.left() - left) {
-            let cell = Rect::from_min_max(pos2(from, rect.top()), pos2(to, rect.bottom() - 1.0));
+        for (col, from, to, pinned) in self.places(left, reads.rect(rect).left() - left) {
+            let cell = reads.rect(Rect::from_min_max(pos2(from, rect.top()), pos2(to, rect.bottom() - 1.0)));
             if !cell.intersects(rect) {
                 continue;
             }
@@ -532,6 +550,7 @@ impl Table {
                 (Col::Code, _) if let Some(taken) = taken => hex(&taken.codes),
                 (Col::Name, None) => item.name().to_string(),
                 (Col::Left | Col::Width | Col::Right, Some(_)) => room(cx, item, col),
+                (Col::Changed, Some(glyph)) => kit::date(&cx.app.host, &text(col, glyph, None, words, extra.kinds)),
                 (_, Some(glyph)) => text(col, glyph, props.map(|p| &**p), words, extra.kinds),
                 (_, None) => String::new(),
             };
@@ -540,10 +559,10 @@ impl Table {
             response.widget_info(|| {
                 let name = item.name();
                 let label = match col {
-                    Col::Letter if glyph.is_none() => format!("{name}, {}", words.lacks.as_str()),
+                    Col::Letter if glyph.is_none() => told.told.fill(&[("name", &**name), ("value", words.lacks.as_str())]),
                     Col::Letter => name.to_string(),
                     Col::Files => format!("{name} {}", col.words(words)),
-                    _ => format!("{name} {}: {shown}", col.words(words)),
+                    _ => told.named.fill(&[("name", format!("{name} {}", col.words(words)).as_str()), ("value", shown.as_str())]),
                 };
                 WidgetInfo::selected(Role::Button, true, if col == Col::Files { exports } else { on }, label)
             });
@@ -558,27 +577,28 @@ impl Table {
                     }
                 }
                 Col::State => {
+                    let reads = Reads::of(cell);
                     let mark = glyph.and_then(|g| mark_of(g.info.color.as_ref())).and_then(|m| look.marks.get(m));
                     let mut rest = cell;
                     if let Some(mark) = mark {
-                        ui.painter().circle_filled(pos2(cell.left() + gap::S + 4.0, cell.center().y), 4.0, *mark);
+                        ui.painter().circle_filled(reads.pos(pos2(cell.left() + gap::S + 4.0, cell.center().y)), 4.0, *mark);
                         rest.min.x += gap::M;
                     }
                     if extra.stale.contains(item.name()) {
                         let side = size::icon();
                         let at = Rect::from_center_size(pos2(cell.right() - side, cell.center().y), vec2(side, side));
-                        icon::paint(ui.painter(), at, Icon::Chain, side, look.warn);
+                        icon::paint(ui.painter(), reads.rect(at), Icon::Chain, side, look.warn);
                         rest.max.x = at.left();
                     }
                     if extra.unmatched.contains(item.name()) {
                         let side = size::icon();
                         let at = Rect::from_center_size(pos2(rest.right() - side, cell.center().y), vec2(side, side));
-                        icon::paint(ui.painter(), at, Icon::Warning, side, look.warn);
-                        let sign = ui.interact(at, ui.scope_id().with(("unmatched", i)), Sense::hover());
+                        icon::paint(ui.painter(), reads.rect(at), Icon::Warning, side, look.warn);
+                        let sign = ui.interact(reads.rect(at), ui.scope_id().with(("unmatched", i)), Sense::hover());
                         let _ = missing::tell(ui, sign, &cx.view.doc.font, item.name());
                         rest.max.x = at.left();
                     }
-                    write_in(ui, rest, &shown, font(size::TEXT), look.text, false);
+                    write_in(ui, reads.rect(rest), &shown, font(size::TEXT), look.text, false);
                 }
                 _ => {
                     let colour = match (glyph.is_some(), col) {
@@ -590,7 +610,7 @@ impl Table {
                     if matches!(col, Col::LeftGroup | Col::RightGroup) && font_now.glyph(&shown).is_some() && stands(&cx.view, &shown) {
                         let inside = ui.painter().with_clip_rect(ui.clip_rect().intersect(cell));
                         let place = Rect::from_min_size(pos2(cell.left() + gap::XS, cell.top()), vec2(GLYPH, cell.height()));
-                        small(&inside, cx, &shown, place, look, look.ink);
+                        small(&inside, cx, &shown, Reads::of(cell).rect(place), look, look.ink);
                         response.clone().on_hover_text(&shown);
                     } else {
                         write_in(ui, cell, &shown, font(size::TEXT), colour, col.number());
@@ -612,7 +632,7 @@ impl Table {
     #[allow(clippy::too_many_arguments)]
     fn write(&self, ui: &mut Ui, cx: &PlaceCx<'_>, cell: Rect, i: usize, writing: &Writing, shown: &str, words: &GlyphsWords, hits: &mut Vec<Hit>) {
         if writing.col.way() == Way::Choice {
-            hits.push(Hit::Choices(writing.col, cell.left_bottom()));
+            hits.push(Hit::Choices(writing.col, Reads::of(cell).pos(cell.left_bottom())));
             return;
         }
         let enter = ui.input(|input| input.key_pressed(Key::Enter));
@@ -649,14 +669,17 @@ fn room(cx: &PlaceCx<'_>, item: &Item, col: Col) -> String {
     number(value.round())
 }
 
-/// Words in a cell, cut where they have no room.
+/// Words in a cell, cut where they have no room. Those `at_end` are numbers: they end at the right in every language, so that
+/// their units stand under each other.
 fn write_in(ui: &Ui, cell: Rect, words: &str, face: egui::FontId, colour: egui::Color32, at_end: bool) {
     if words.is_empty() {
         return;
     }
     let inner = cell.shrink2(vec2(gap::S, 0.0));
     let galley = kit::text::lay_in(ui.painter(), words, face, colour, inner.width());
-    let (anchor, at) = if at_end { (Align2::RIGHT_CENTER, inner.right_center()) } else { (Align2::LEFT_CENTER, inner.left_center()) };
+    let reads = Reads::of(inner);
+    let start = (reads.anchor(Align2::LEFT_CENTER), reads.pos(inner.left_center()));
+    let (anchor, at) = if at_end { (Align2::RIGHT_CENTER, inner.right_center()) } else { start };
     let text = anchor.anchor_size(at, galley.size());
     kit::tell_cut(ui, text, &galley, words);
     ui.painter().galley(text.min, galley, colour);
@@ -848,7 +871,7 @@ impl Glyphs {
             };
             let (picked, open) = menu(ui, canvas, "table.cell", col.words(words), at, &list);
             match picked {
-                Some(Put::Kind(kind)) => fields::set_kind(&names, kind, cx, words),
+                Some(Put::Kind(kind)) => fields::set_kind(&names, kind, cx),
                 Some(Put::Mark(mark)) => self.set_mark(mark, cx),
                 Some(Put::Direction(at)) => {
                     let text = at.and_then(|i| DIRECTIONS.get(i)).copied().unwrap_or_default();

@@ -3,11 +3,13 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
+use craft::ui::runtime::env::WordSet as _;
 use glyphcraft_model::{Font, Glyph, Layer, Path, Shape};
 use serde_json::json;
 
 use super::special::{next_name, together};
 use super::{PaneWords, SAVED, batch, shown, step};
+use crate::app::tongue::Tongue;
 use crate::places::PlaceCx;
 
 /// Points of the drawing that a version has too.
@@ -20,8 +22,8 @@ pub struct Points {
 
 impl Points {
     /// What the button that takes them says.
-    pub fn words(&self, words: &PaneWords) -> String {
-        if self.count == 1 { words.use_point.as_str().to_string() } else { words.use_points.as_str().replace("{count}", &self.count.to_string()) }
+    pub fn words(&self, words: &PaneWords, t: &Tongue) -> String {
+        words.use_points.text(self.count as u64, &t.count(self.count))
     }
 }
 
@@ -105,14 +107,14 @@ pub fn some(cx: &mut PlaceCx<'_>, glyph: &Glyph, master: &str, from: &str, point
 
 /// Takes the version `from` as the letter, in every weight that has it. What the letter was becomes a version, except when it
 /// goes back to the file.
-pub fn all(cx: &mut PlaceCx<'_>, glyph: &Glyph, from: &str, words: &PaneWords) {
+pub fn all(cx: &mut PlaceCx<'_>, glyph: &Glyph, from: &str) {
     if from == SAVED {
         if let Some(saved) = saved(cx, glyph) {
             cx.run("file.revertGlyph", json!({ "glyphs": [glyph.name], "layers": changed(&saved, glyph) }));
         }
         return;
     }
-    let was = next_name(glyph, words);
+    let was = next_name(glyph);
     let one = |id: &String| step("layers.useAsMaster", json!({ "glyphs": [glyph.name], "layer": id, "name": was }));
     // The version goes to the end of its master's layers first: what the glyph was then comes right under the top.
     let last = |id: &String| {
@@ -122,7 +124,7 @@ pub fn all(cx: &mut PlaceCx<'_>, glyph: &Glyph, from: &str, words: &PaneWords) {
     };
     let ids = together(glyph, from);
     let steps = ids.iter().filter_map(last).chain(ids.iter().map(one)).collect();
-    batch(cx, words.use_letter.as_str(), steps);
+    batch(cx, PaneWords::english().use_letter.as_str(), steps);
 }
 
 #[cfg(test)]

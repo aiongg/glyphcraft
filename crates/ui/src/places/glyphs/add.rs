@@ -14,9 +14,11 @@ use glyphcraft_model::glyphdata::{GlyphData, MAX_NAME_BYTES, validate};
 
 use super::data::{Cover, Item, MAX_WISHES, Plan, Set, SetCover, Wish};
 use super::{Glyphs, GlyphsWords, dialog, fill};
+use crate::app::notices::counted;
+use crate::app::tongue::Tongue;
 use crate::places::PlaceCx;
 use crate::places::kit::panel::{self, Button, DialogPress, Row, RowTurn, Segment, Text};
-use crate::places::kit::{self, Icon, press_on, say};
+use crate::places::kit::{self, Icon, Way, press_on, say};
 use crate::places::shared::language_list::{Finder, Row as Listed};
 use crate::places::shared::languages::MAX_FOLLOWED;
 use crate::places::shared::ready_sets::{self, ReadySet, ReadyWords, SetRow};
@@ -36,7 +38,7 @@ craft::ui::words! {
         lacks: "glyphcraftAddGlyphs.lacks" = "+ {count}";
         from_components: "glyphcraftAddGlyphs.fromComponents" = "From components: {count}";
         empty: "glyphcraftAddGlyphs.empty" = "Empty: {count}";
-        add: "glyphcraftAddGlyphs.add" = "Add {count} Glyphs";
+        add: count "glyphcraftAddGlyphs.add" = "Add {n} Glyphs" | "Add {n} Glyphs";
         cancel: "glyphcraftAddGlyphs.cancel" = "Cancel";
     }
 }
@@ -219,9 +221,10 @@ impl Glyphs {
         let from = adding.from;
         let picked = adding.picked().to_vec();
         let asks = !picked.is_empty() || (from == Source::Type && !adding.text.trim().is_empty());
-        let main = fill(words.add.as_str(), "count", &count.to_string());
-        let built = fill(words.from_components.as_str(), "count", &wanted.built.len().to_string());
-        let empty = fill(words.empty.as_str(), "count", &wanted.empty().to_string());
+        let t = Tongue::of(ui);
+        let main = counted(&t, &words.add, count);
+        let built = fill(words.from_components.as_str(), "count", &t.count(wanted.built.len()));
+        let empty = fill(words.empty.as_str(), "count", &t.count(wanted.empty()));
         let tabs = [
             Segment::words(Source::Type, words.source.as_str()),
             Segment::words(Source::Languages, words.languages.as_str()),
@@ -253,8 +256,11 @@ impl Glyphs {
                 done.leave = preview(ui, &lacks, without, if asks { glyphs.nothing_missing.as_str() } else { "" });
                 let line = ui.allocate_space(vec2(ui.available_width(), size::line(18.0))).1;
                 let look = Look::of(ui);
-                let first = say(ui, line.left_center(), Align2::LEFT_CENTER, &built, font(part::TEXT), look.quiet);
-                say(ui, pos2(first.right() + 2.0 * part::M, line.center().y), Align2::LEFT_CENTER, &empty, font(part::TEXT), look.quiet);
+                let way = Way::of(line);
+                let anchor = way.anchor(Align2::LEFT_CENTER);
+                let first = way.rect(say(ui, way.pos(line.left_center()), anchor, &built, font(part::TEXT), look.quiet));
+                let next = way.pos(pos2(first.right() + 2.0 * part::M, line.center().y));
+                say(ui, next, anchor, &empty, font(part::TEXT), look.quiet);
             });
             let other = (from == Source::Languages).then(|| Button::new(glyphs.follow.as_str()).off(!new));
             done.press = panel::dialog_foot(ui, other, Button::new(words.cancel.as_str()), Button::new(&main).off(count == 0));
@@ -322,7 +328,7 @@ impl Glyphs {
             Source::Sets => {
                 let listing = cx.language_list();
                 let usual = |at: usize, _: &ReadySet| have.get(at).is_some_and(|set| set.usual);
-                let rows = ready_sets::rows(&ready, find, true, listing.scripts(), usual);
+                let rows = ready_sets::rows(&cx.app.tongue, &ready, find, true, listing.scripts(), usual);
                 rows.into_iter().filter_map(|row| if let SetRow::Set(at) = row { Some(at) } else { None }).collect()
             }
         };
@@ -464,19 +470,20 @@ impl Glyphs {
 /// The list of languages or sets, each with what the font lacks of it. Gives the one pressed, and whether it is to be checked.
 fn list(ui: &mut Ui, from: Source, lists: &Lists, picked: &[String], words: &AddWords, titles: &ReadyWords) -> Option<(String, bool)> {
     let mut pressed = None;
+    let t = Tongue::of(ui);
     let high = ROWS * part::row();
     dialog::paper(ui, 1, |ui| {
         ui.set_min_height(high);
         panel::long_list(ui, ("add", from as u8), high, lists.rows.len(), |ui, nth| {
             let Some((key, name, all, lack)) = lists.row(from, nth) else { return };
             let on = picked.iter().any(|one| one == key);
-            let quiet = if lack == 0 { all.to_string() } else { fill(words.lacks.as_str(), "count", &lack.to_string()) };
-            let (response, turn) = Row::new(("add", key), name).plain().check(Some(on)).quiet(&quiet).show(ui);
+            let quiet = if lack == 0 { all.to_string() } else { fill(words.lacks.as_str(), "count", &t.count(lack)) };
+            let (response, turn) = Row::new(("add", key), &t.name(name)).plain().check(Some(on)).quiet(&quiet).show(ui);
             if from == Source::Sets
                 && response.hovered()
                 && let Some(set) = lists.rows.get(nth).and_then(|at| lists.ready.get(*at))
             {
-                response.on_hover_text(set.about(titles));
+                response.on_hover_text(set.about(titles, &t));
             }
             if matches!(turn, Some(RowTurn::Press(_) | RowTurn::Open | RowTurn::Check(_))) {
                 pressed = Some((key.to_string(), !on));
@@ -507,7 +514,7 @@ fn preview(ui: &mut Ui, lacks: &Plan, without: &HashSet<Arc<str>>, nothing: &str
             for line in seen {
                 let row = ui.allocate_space(vec2(ui.available_width(), CELL.y)).1;
                 for (nth, wish) in lacks.wishes.iter().skip(line * columns).take(columns).enumerate() {
-                    let rect = egui::Rect::from_min_size(pos2(row.left() + nth as f32 * CELL.x, row.top()), CELL);
+                    let rect = Way::of(row).rect(egui::Rect::from_min_size(pos2(row.left() + nth as f32 * CELL.x, row.top()), CELL));
                     let out = is_out(without, &wish.name);
                     let response = press_on(ui, rect, ui.scope_id().with(("lacks", &wish.name)), &wish.name, true, !out);
                     if response.hovered() {

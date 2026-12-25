@@ -538,14 +538,16 @@ fn unknown_names(font: &Font, name: &str, value: &Value) -> Vec<String> {
     if count == 0 {
         return Vec::new();
     }
-    let what = match names::names_of(name) {
-        Names::Axis => "axis",
-        Names::Master => "master",
-        _ => "glyph",
-    };
     let more = count.saturating_sub(listed.len());
-    let rest = if more > 0 { format!(" and {more} more") } else { String::new() };
-    vec![format!("the font has no {what} named {}{rest}", listed.join(", "))]
+    let listed = listed.join(", ");
+    vec![match (names::names_of(name), more) {
+        (Names::Axis, 0) => format!("the font has no axis named {listed}"),
+        (Names::Axis, _) => format!("the font has no axis named {listed} and {more} more"),
+        (Names::Master, 0) => format!("the font has no master named {listed}"),
+        (Names::Master, _) => format!("the font has no master named {listed} and {more} more"),
+        (_, 0) => format!("the font has no glyph named {listed}"),
+        (_, _) => format!("the font has no glyph named {listed} and {more} more"),
+    }]
 }
 
 /// Why an export cannot use the stored value of the parameter `name` at `scope` (`refusal` in `font.info.rows`): a file

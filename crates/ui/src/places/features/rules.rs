@@ -16,8 +16,9 @@ use super::language::{self, Languages};
 use super::picture::With;
 use super::trial::{Trials, Want, warnings};
 use super::words::RuleWords;
+use crate::app::tongue::Tongue;
 use crate::places::kit::panel::{Button, IconButton, MenuRow, context_menu};
-use crate::places::kit::{self, Chip, Icon, icon, lay_line, press, press_on, say};
+use crate::places::kit::{self, Chip, Icon, Way, icon, lay_line, press, press_on, say, way};
 use crate::places::proof::set::Setting;
 use crate::places::shared::letters::Letters;
 use crate::places::tokens::{Look, font, part, size};
@@ -117,9 +118,10 @@ struct Stands {
 
 /// Words over the width of `ui`, on as many lines as they take.
 pub fn paragraph(ui: &mut Ui, text: &str, colour: Color32) -> Response {
-    let galley = ui.painter().layout(text.to_string(), font(part::TEXT), colour, ui.available_width());
+    let galley = kit::lay_lines(ui.painter(), text, font(part::TEXT), colour, ui.available_width());
     let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), galley.size().y), Sense::hover());
-    ui.painter().galley(rect.min, galley, colour);
+    let at = Way::of(rect).rect(Rect::from_min_size(rect.min, galley.size())).min;
+    ui.painter().galley(at, galley, colour);
     response.widget_info(|| WidgetInfo::labeled(Role::Label, true, text));
     response
 }
@@ -407,7 +409,8 @@ impl Rules {
             act = self.row(ui, (&*rule, index), rect, stands, with, entry).or(act.take());
             if on {
                 let room = Rect::from_min_max(pos2(rect.left() + part::L, rect.bottom()), pos2(rect.right() - part::L, f32::INFINITY));
-                let mut child = ui.new_child(UiBuilder::new().max_rect(room).layout(Layout::top_down(Align::Min)).id_salt("chosen rule"));
+                let mut child =
+                    ui.new_child(UiBuilder::new().max_rect(room).layout(way::layout(Layout::top_down(Align::Min))).id_salt("chosen rule"));
                 child.spacing_mut().item_spacing = Vec2::ZERO;
                 act = self.chosen_rule(&mut child, &rule, cx, words).or(act.take());
                 let high = child.min_rect().height();
@@ -422,20 +425,20 @@ impl Rules {
             self.under = high;
             ui.ctx().request_repaint();
         }
-        self.after_rows(ui, entry, pos2(area.left() + part::L, top(total) + part::M), words).or(act)
+        self.after_rows(ui, entry, (Way::of(area), pos2(area.left() + part::L, top(total) + part::M)), words).or(act)
     }
 
     /// What stands under the last rule: the button that adds one, or the way to where the app takes them from.
-    fn after_rows(&self, ui: &mut Ui, entry: &EntryKey, at: egui::Pos2, words: &RuleWords) -> Option<Act> {
+    fn after_rows(&self, ui: &mut Ui, entry: &EntryKey, (way, at): (Way, egui::Pos2), words: &RuleWords) -> Option<Act> {
         if self.filed {
-            let refused = self.book.beyond.refused.as_deref().map(|message| words.refusal(message));
+            let refused = self.book.beyond.refused.as_deref().map(|message| words.refusal(message, &Tongue::of(ui)));
             let (says, colour) = match &refused {
                 Some(refused) => (refused.as_str(), Look::of(ui).bad),
                 None if self.book.total == 0 => (words.empty_shared.as_str(), Look::of(ui).quiet),
                 None => return None,
             };
             let room = Rect::from_min_size(at, vec2((ui.max_rect().right() - at.x - part::L).max(40.0), FOOT));
-            paragraph(&mut ui.new_child(UiBuilder::new().max_rect(room)), says, colour);
+            paragraph(&mut ui.new_child(UiBuilder::new().max_rect(way.rect(room))), says, colour);
             return None;
         }
         let (button, act) = if self.automatic {
@@ -448,11 +451,12 @@ impl Rules {
             (Button::new(words.make.as_str()).icon(Icon::Plus).key("N"), Act::Make)
         } else {
             if self.book.total == 0 {
-                lay_line(ui, at + vec2(0.0, part::L), words.empty_shared.as_str(), font(part::TEXT), Look::of(ui).quiet, 200.0);
+                let at = way.rect(Rect::from_min_size(at + vec2(0.0, part::L), vec2(200.0, 0.0))).left_center();
+                lay_line(ui, at, words.empty_shared.as_str(), font(part::TEXT), Look::of(ui).quiet, 200.0);
             }
             return None;
         };
-        let rect = Rect::from_min_size(at, vec2(button.width(ui), part::field()));
+        let rect = way.rect(Rect::from_min_size(at, vec2(button.width(ui), part::field())));
         button.show(ui, rect).clicked().then_some(act)
     }
 
@@ -468,34 +472,41 @@ impl Rules {
         kit::controls::focus_ring(ui, &response, rect.shrink(2.0), look);
         let mut pressed = response.clone();
 
-        let y = rect.center().y;
+        let (way, y) = (Way::of(rect), rect.center().y);
+        let line = |x: f32, wide: f32| way.rect(Rect::from_min_size(pos2(x, y), vec2(wide, 0.0))).left_center();
         let left = rect.left() + part::L;
         let mut right = rect.right() - part::L;
-        lay_line(ui, pos2(left, y), words.does(rule, &entry.name), font(part::TEXT), look.quiet, KIND - part::M);
+        lay_line(ui, line(left, KIND - part::M), words.does(rule, &entry.name), font(part::TEXT), look.quiet, KIND - part::M);
         let own = rule.is_rule() && !rule.generated;
         if own {
             let at = Rect::from_center_size(pos2(right - part::slot() / 2.0, y), Vec2::splat(part::slot()));
-            let out = ui.push_id(index, |ui| IconButton::new(Icon::Trash, words.take_out.as_str()).key("Del").quiet().show(ui, at).clicked()).inner;
+            let out = ui
+                .push_id(index, |ui| IconButton::new(Icon::Trash, words.take_out.as_str()).key("Del").quiet().show(ui, way.rect(at)).clicked())
+                .inner;
             if out {
                 act = Some(Act::Do(index, "delete"));
             }
             right = at.left() - part::M;
         }
-        let note = self.where_it_holds(rule, words);
+        let note = self.where_it_holds(rule, words, &Tongue::of(ui));
         if !note.is_empty() {
             let wide = NOTE.min(rect.width() * 0.25);
             let colour = if rule.idle == Some(true) || self.warned.contains_key(&rule.id) { look.warn } else { look.quiet };
-            lay_line(ui, pos2(right - wide, y), &note, font(part::TEXT), colour, wide);
+            lay_line(ui, line(right - wide, wide), &note, font(part::TEXT), colour, wide);
             right -= wide + part::M;
         }
 
-        let room = Rect::from_min_max(pos2((left + KIND).min(right), rect.top()), pos2(right, rect.bottom()));
+        let room = way.rect(Rect::from_min_max(pos2((left + KIND).min(right), rect.top()), pos2(right, rect.bottom())));
+        // A rule is a sentence: what it takes stands where one begins to read. The glyphs on each side keep their order.
+        let way = Way::of(room);
         let zones = if own && rule.stuck().is_none() {
             let wide = ((room.width() - part::slot()) / 2.0).max(0.0);
             let from = Rect::from_min_size(pos2(room.left(), y - FIELD / 2.0), vec2(wide, FIELD));
             let to = from.translate(vec2(wide + part::slot(), 0.0));
+            let between = way.pos(pos2(from.right() + part::slot() / 2.0, y));
+            let [from, to] = [from, to].map(|at| way.rect(at));
             for (nth, at) in [from, to].into_iter().enumerate() {
-                let field = press(ui, at, id.with(("field", nth)), &format!("{}: {name}", words.change.as_str()), true);
+                let field = press(ui, at, id.with(("field", nth)), &kit::named(ui, words.change.as_str(), &name), true);
                 let edge = Stroke::new(1.0, if field.hovered() { look.track } else { look.edge });
                 ui.painter().rect(at, look.radius_chip, look.paper, edge, StrokeKind::Inside);
                 if field.clicked() {
@@ -503,18 +514,19 @@ impl Rules {
                 }
                 pressed = pressed.union(field);
             }
-            arrow(ui, pos2(from.right() + part::slot() / 2.0, y), look);
+            arrow(ui, between, look);
             let inside = vec2(part::M, 1.0);
             let mut zones = with.takes(ui, rule, from.shrink2(inside)).1;
             zones.extend(with.gives(ui, rule, to.shrink2(inside)));
             zones
         } else {
-            let (mut x, mut zones) = with.takes(ui, rule, room);
+            let (end, mut zones) = with.takes(ui, rule, room);
+            let mut x = way.x(end);
             if !matches!(rule.does, Does::Not | Does::Moves | Does::Code | Does::Runs) {
-                arrow(ui, pos2(x + size::icon() / 2.0, y), look);
+                arrow(ui, way.pos(pos2(x + size::icon() / 2.0, y)), look);
                 x += size::icon() + part::L;
             }
-            zones.extend(with.gives(ui, rule, Rect::from_min_max(pos2(x.min(room.right()), room.top()), room.max)));
+            zones.extend(with.gives(ui, rule, way.rect(Rect::from_min_max(pos2(x.min(room.right()), room.top()), room.max))));
             zones
         };
         for zone in zones {
@@ -557,7 +569,7 @@ impl Rules {
     }
 
     /// Where a rule holds, in a few words: nowhere, its languages, the shared rules it belongs to, some weights only.
-    fn where_it_holds(&self, rule: &Rule, words: &RuleWords) -> String {
+    fn where_it_holds(&self, rule: &Rule, words: &RuleWords, t: &Tongue) -> String {
         let holds = &rule.holds;
         let mut out: Vec<String> = Vec::new();
         if rule.idle.is_some() {
@@ -566,7 +578,7 @@ impl Rules {
         if let Some(script) = &holds.script {
             let tags = if holds.languages.is_empty() { vec![String::new()] } else { holds.languages.clone() };
             let names: Vec<String> =
-                tags.into_iter().map(|language| language::name(words, &(script.clone(), language), &self.languages.list)).collect();
+                tags.into_iter().map(|language| language::name_in(t, words, &(script.clone(), language), &self.languages.list)).collect();
             out.push(names.join(", "));
         }
         if holds.condition.is_some() {
@@ -596,7 +608,8 @@ impl Rules {
             let picked = kit::chips(ui, "letters of the set", &cx.view, cx.ink, &chips, CHIP, |ui| {
                 if more > 0 {
                     let rect = ui.allocate_space(vec2(48.0, CHIP)).1;
-                    say(ui, rect.left_center(), Align2::LEFT_CENTER, &format!("+{more}"), font(part::OVER_LIST), look.quiet);
+                    let (way, says) = (Way::of(rect), format!("+{more}"));
+                    say(ui, way.pos(rect.left_center()), way.anchor(Align2::LEFT_CENTER), &says, font(part::OVER_LIST), look.quiet);
                 }
             });
             act = picked.map(Act::Hold);
@@ -604,7 +617,7 @@ impl Rules {
         let warned = self.warned.get(&rule.id).map(Vec::as_slice).unwrap_or_default();
         for warning in warned {
             ui.add_space(part::XS);
-            paragraph(ui, warning, look.warn);
+            paragraph(ui, &cx.app.tongue.message(warning), look.warn);
         }
         if let Some(mends) = rule.idle {
             // A warning that names the rules says it already.
@@ -628,7 +641,7 @@ impl Rules {
         }
         if let Some(refused) = &self.refused {
             ui.add_space(part::XS);
-            paragraph(ui, &says_refused(refused, words), look.bad);
+            paragraph(ui, &says_refused(refused, words, &cx.app.tongue), look.bad);
         } else if !rule.generated && rule.stuck().is_some() {
             ui.add_space(part::XS);
             let says = if rule.included { &words.stuck_file } else { &words.stuck };
@@ -648,9 +661,9 @@ fn arrow(ui: &Ui, at: egui::Pos2, look: &Look) {
     icon::paint(ui.painter(), Rect::from_center_size(at, Vec2::splat(size::icon())), Icon::Becomes, size::icon(), look.icon);
 }
 
-pub fn says_refused(refused: &Refused, words: &RuleWords) -> String {
+pub fn says_refused(refused: &Refused, words: &RuleWords, t: &Tongue) -> String {
     match refused {
-        Refused::Engine(message) => words.refusal(message),
+        Refused::Engine(message) => words.refusal(message, t),
         Refused::Set => words.stuck_set.as_str().to_string(),
     }
 }

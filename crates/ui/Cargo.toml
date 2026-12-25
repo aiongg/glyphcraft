@@ -39,5 +39,9 @@ unicode-normalization.workspace = true
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 craft = { workspace = true, features = ["dialogs", "platform-clipboard-system", "print"] }
 
+[build-dependencies]
+craft-fonts-build = { workspace = true, features = ["subset"] }
+craft-i18n-build.workspace = true
+
 [dev-dependencies]
 craft = { workspace = true, features = ["screen-testing"] }

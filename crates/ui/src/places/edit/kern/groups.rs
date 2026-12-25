@@ -326,9 +326,9 @@ pub fn along(view: &View, families: &Families, side: GroupSide, glyphs: &[Arc<st
 craft::ui::words! {
     /// What the window says of groups that lost their last glyph.
     pub struct GoneWords {
-        one: "glyphcraftKernGroups.goneOne" = "Group {group} is gone, with its 1 pair. Undo brings them back.";
-        many: "glyphcraftKernGroups.goneMany" = "Group {group} is gone, with its {count} pairs. Undo brings them back.";
-        groups: "glyphcraftKernGroups.goneGroups" = "{groups} groups are gone, with {count} pairs. Undo brings them back.";
+        one: count "glyphcraftKernGroups.goneOne" =
+            "Group {group} is gone, with its {n} pair. Undo brings them back." | "Group {group} is gone, with its {n} pairs. Undo brings them back.";
+        groups: template "glyphcraftKernGroups.goneGroups" = "{groups} groups are gone, with {count} pairs. Undo brings them back.";
     }
 }
 
@@ -367,9 +367,8 @@ impl Gone {
     pub fn told(&self, words: &GoneWords) -> String {
         let pairs = self.pairs.to_string();
         match self.groups.as_slice() {
-            [group] if self.pairs == 1 => super::fill(words.one.as_str(), "group", group),
-            [group] => super::fill(&super::fill(words.many.as_str(), "count", &pairs), "group", group),
-            groups => super::fill(&super::fill(words.groups.as_str(), "groups", &groups.len().to_string()), "count", &pairs),
+            [group] => super::fill(&words.one.text(self.pairs as u64, &pairs), "group", group),
+            groups => words.groups.fill(&[("groups", &groups.len().to_string()), ("count", &pairs)]),
         }
     }
 }

@@ -1,7 +1,7 @@
 //! A smart component (card P12, [`Thing::Smart`](super::Thing::Smart)): its properties, each with a slider, and its place.
 
 use craft::ui::runtime::commands::CommandRef;
-use craft::ui::runtime::env::Env;
+use craft::ui::runtime::env::{Env, WordSet as _};
 use egui::{Align2, Ui, vec2};
 use serde_json::json;
 
@@ -12,7 +12,7 @@ use crate::app::models::components::{SmartModel, SmartRow};
 use crate::panels::smart_component::value_command;
 use crate::places::PlaceCx;
 use crate::places::kit::panel::{HeadIcon, Number, Section, Slider, follow, switch};
-use crate::places::kit::{Icon, say};
+use crate::places::kit::{Icon, Way, say};
 use crate::places::tokens::{Look, font, part};
 
 /// The form shows. Until then the place shows what it did before.
@@ -48,7 +48,7 @@ impl Form {
         let edit = HeadIcon::new("edit", Icon::Gear, words.edit.as_str()).off(parts.part.base.is_none());
         let pressed = Section::new("smart.properties", words.properties.as_str()).icon(edit).show(ui, cx, |ui, cx| {
             for property in &model.rows {
-                ui.push_id(("property", &property.name), |ui| value(ui, cx, &model, property, &words));
+                ui.push_id(("property", &property.name), |ui| value(ui, cx, &model, property));
             }
         });
         if let (Some("edit"), Some(base)) = (pressed, &parts.part.base) {
@@ -62,8 +62,8 @@ impl Form {
     }
 }
 
-fn value(ui: &mut Ui, cx: &mut PlaceCx<'_>, model: &SmartModel, property: &SmartRow, words: &SmartWords) {
-    let label = words.change.fill(&[("name", property.name.as_str())]);
+fn value(ui: &mut Ui, cx: &mut PlaceCx<'_>, model: &SmartModel, property: &SmartRow) {
+    let label = craft::i18n::fmt_plain(SmartWords::english().change.as_str(), &[("name", property.name.as_str())]);
     let command = |to: f64| match value_command(model, property, to, label.as_str()) {
         Msg::Run(command) => command,
         _ => CommandRef::with_params("command.batch", json!({ "label": label.as_str(), "steps": [] })),
@@ -75,7 +75,8 @@ fn value(ui: &mut Ui, cx: &mut PlaceCx<'_>, model: &SmartModel, property: &Smart
         return;
     }
     let line = ui.allocate_space(vec2(ui.available_width(), part::over_list())).1;
-    say(ui, line.left_center(), Align2::LEFT_CENTER, &property.name, font(part::TEXT), Look::of(ui).quiet);
+    let way = Way::of(line);
+    say(ui, way.pos(line.left_center()), way.anchor(Align2::LEFT_CENTER), &property.name, font(part::TEXT), Look::of(ui).quiet);
     let (low, high) = (property.min.min(property.max), property.min.max(property.max));
     let number = Number::new(&property.name, property.value).range(low..=high);
     let number = if high - low >= WHOLE { number } else { number.step((high - low).max(0.0) / STEPS).decimals(3) };

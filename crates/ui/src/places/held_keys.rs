@@ -10,8 +10,9 @@ use egui::Ui;
 use super::edit::frame::rail::SLOTS;
 use super::edit::panels::compare;
 use super::edit::tool::{Button, button};
-use super::kit::controls::shortcut;
+use super::kit::controls::{key_names, shortcut};
 use super::{edit, features, glyphs, proof, release, start, weights};
+use crate::app::tongue::Tongue;
 use crate::shell::dock::PanelWords;
 
 craft::ui::words! {
@@ -298,10 +299,11 @@ pub fn has(id: &str) -> bool {
 pub fn rows(ui: &Ui, first: Option<&str>) -> Vec<FixedRow> {
     let words = Env::of(ui).words::<ToolKeyWords>();
     let screens = Env::of(ui).words::<ScreenKeyWords>();
+    let t = Tongue::of(ui);
     let written = |at: &str| match at {
-        CONTROL if ui.ctx().os() != egui::os::OperatingSystem::Mac => "Ctrl".to_string(),
-        CONTROL => CONTROL.to_string(),
-        SPACE_DRAG => format!("Space {}", words.drag.as_str()),
+        CONTROL if ui.ctx().os() != egui::os::OperatingSystem::Mac => key_names(&t, "Ctrl"),
+        CONTROL => key_names(&t, CONTROL),
+        SPACE_DRAG => format!("{} {}", key_names(&t, "Space"), words.drag.as_str()),
         ALT_DRAG => format!("{} {}", shortcut(ui.ctx(), "Alt"), words.drag.as_str()),
         LETTER => screens.letter.as_str().to_string(),
         _ => shortcut(ui.ctx(), at),

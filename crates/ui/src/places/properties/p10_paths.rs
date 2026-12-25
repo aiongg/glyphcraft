@@ -4,7 +4,7 @@ use craft::ui::runtime::env::Env;
 use egui::Ui;
 
 use super::hand::Hand;
-use super::p08_path::{PathWords, align, distribute, numbered, pathfinder, place};
+use super::p08_path::{PathWords, align, distribute, pathfinder, place};
 use super::{Of, arrange, stroke};
 use crate::places::PlaceCx;
 use crate::places::kit::Icon;
@@ -22,7 +22,7 @@ impl Form {
         let Some(hand) = Hand::of(of.canvas.as_deref(), cx) else { return };
         let Some(paths) = arrange::paths(&hand) else { return };
         let words = Env::of(ui).words::<PathWords>();
-        what(ui, Kind::Icon(Icon::Shapes), &numbered(words.paths.as_str(), paths.len()), "", Vec::new());
+        what(ui, Kind::Icon(Icon::Shapes), &words.paths.text(paths.len() as u64, &cx.app.tongue.count(paths.len())), "", Vec::new());
         place(ui, &hand, cx);
         align(ui, &hand, cx);
         distribute(ui, &hand, cx);

@@ -182,6 +182,18 @@ fn is_empty(params: &Value) -> bool {
     params.is_null() || params.as_object().is_some_and(Map::is_empty)
 }
 
+/// Why the paste `id` has no drawing to go into, at a weight between two masters.
+fn off_between(app: &GlyphCraftApp, id: &str) -> Option<String> {
+    let spec = glyphcraft_engine::find_command(id)?;
+    super::targets::off_between(app, spec).map(|why| format!("{}: {why}", spec.label))
+}
+
+/// Whether `command` is a paste that reads the clipboard first: it names nothing to paste.
+pub(super) fn waits(command: &CommandRef) -> bool {
+    [PASTE, PASTE_SPECIAL, PASTE_ATTRIBUTES, PASTE_AFTER].contains(&command.id.as_str())
+        && ["json", "svg", "pdf", "text"].iter().all(|k| command.params.get(k).is_none_or(Value::is_null))
+}
+
 /// A clipboard command the person fired (menu item, shortcut), after its targets were filled. Returns the command to
 /// run, or `None` when it waits for the clipboard's text: Paste and Paste Special with nothing to paste ask the window
 /// for it. Copy and Cut in Font View copy the selected glyphs.
@@ -321,7 +333,7 @@ pub fn paste_msg(app: &mut GlyphCraftApp, text: &str, kind: PasteKind) -> Result
         if app.font_view_shows() || !app.targets_chosen() {
             return Err(super::select_glyph_first(id));
         }
-        if let Some(why) = super::targets::between_masters(app, &CommandRef::new(id)) {
+        if let Some(why) = off_between(app, id) {
             return Err(why);
         }
         if kind == PasteKind::After && !holds_glyphs(text) {
@@ -385,7 +397,7 @@ pub fn paste_msg(app: &mut GlyphCraftApp, text: &str, kind: PasteKind) -> Result
     if !app.targets_chosen() {
         return Err(super::select_glyph_first(PASTE));
     }
-    if let Some(why) = super::targets::between_masters(app, &CommandRef::new(PASTE)) {
+    if let Some(why) = off_between(app, PASTE) {
         return Err(why);
     }
     let mut command = crate::canvas::tools::targets::with_targets(app, CommandRef::new(PASTE));
@@ -450,6 +462,10 @@ fn reads_pdf(app: &GlyphCraftApp) -> bool {
 /// Starts reading the clipboard's PDF for a paste into the edited glyph, with `text` to paste should the clipboard
 /// hold no PDF. While another read runs, this paste is dropped with a message.
 fn start_pdf(app: &mut GlyphCraftApp, text: Option<String>) {
+    if let Some(why) = off_between(app, PASTE) {
+        app.status = why;
+        return;
+    }
     if app.clipboard.pending.is_some() {
         app.status = "Paste: the clipboard is still being read for the last paste".into();
         return;

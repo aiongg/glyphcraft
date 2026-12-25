@@ -152,7 +152,7 @@ fn rows(ui: &mut Ui, scheme: &Scheme, now: Paint, words: &ColorWords) -> Option<
             ui.spacing_mut().item_spacing = vec2(2.0, 0.0);
             for (i, color) in colors.iter().enumerate().skip(at * ACROSS).take(ACROSS) {
                 let Ok(row) = u16::try_from(i) else { continue };
-                let name = words.palette_color.as_str().replace("{number}", &(i + 1).to_string());
+                let name = words.palette_color.fill(&[("number", (i + 1).to_string().as_str())]);
                 if kit::dot(ui, &name, Some(shade(*color)), now == Paint::Row(row)) {
                     pressed = Some(Paint::Row(row));
                 }

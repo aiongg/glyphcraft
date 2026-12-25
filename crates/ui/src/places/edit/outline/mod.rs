@@ -296,7 +296,7 @@ impl Outline {
         let Some((line, letter)) = canvas.held() else { return };
         let area = letter_area(line, letter);
         let foot = canvas.eye.to_screen(((area.x0 + area.x1) / 2.0, area.y1).into());
-        let words = word(ui, |w| &w.draw_here).replace("{weight}", &weight);
+        let words = Env::of(ui).words::<EditWords>().draw_here.fill(&[("weight", weight.as_str())]);
         let wide = kit::lay(ui.painter(), &words, font(size::TEXT), Look::of(ui).text).size().x + 2.0 * gap::M;
         let room = vec2(wide, size::control() + 2.0);
         let desk = canvas.desk().shrink(gap::M);
@@ -417,8 +417,8 @@ impl Tool for Outline {
         cx.old_window().view.canvas = lent;
         canvas.layers.color.black = canvas.text().is_some_and(|text| text.black);
         canvas.layers.below = canvas.lift(ui.ctx());
-        let clean = canvas.clean;
-        self.draw.drawing(ui, paper_id, clean, cx, &mut canvas.layers);
+        let (clean, covered) = (canvas.clean, canvas.covered);
+        self.draw.drawing(ui, paper_id, (clean, covered), cx, &mut canvas.layers);
         let after = cx.old_window().view.canvas;
         if after.zoom != lent.zoom || after.center != lent.center {
             let before = canvas.eye;

@@ -5,9 +5,9 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use craft::ui::runtime::commands::CommandRef;
-use craft::ui::runtime::env::Env;
+use craft::ui::runtime::env::{Env, WordSet as _};
 use craft::ui::runtime::focus::{self, FocusTarget};
-use egui::{Align, Align2, Layout, Rect, Response, Ui, pos2, vec2};
+use egui::{Align, Align2, Rect, Response, Ui, pos2, vec2};
 use glyphcraft_model::{Font, Glyph, Layer, Shape};
 use glyphcraft_tools::{Item, Selection};
 use serde_json::{Value, json};
@@ -16,7 +16,7 @@ use super::{Draw, DrawWords, build};
 use crate::app::timing::time;
 use crate::places::edit::outline::is_between;
 use crate::places::edit::space::links::{self, Entered};
-use crate::places::kit::{self, Chip, number, press_on};
+use crate::places::kit::{self, Chip, number, press_on, way};
 use crate::places::shared::line::Side;
 use crate::places::shared::order::Order;
 use crate::places::shared::store::Drawn;
@@ -105,7 +105,7 @@ fn tile(ui: &mut Ui, cx: &PlaceCx<'_>, at: usize, drawn: &Drawn, name: &str, on:
 /// Tiles beside each other in rows.
 fn tiles(ui: &mut Ui, name: &str, add: impl FnOnce(&mut Ui)) {
     let area = Rect::from_min_max(pos2(ui.max_rect().left() - 5.0, ui.cursor().top()), pos2(ui.max_rect().right() + 5.0, f32::INFINITY));
-    let layout = Layout::left_to_right(Align::Min).with_main_wrap(true);
+    let layout = way::from_start(Align::Min).with_main_wrap(true);
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(area).layout(layout).id_salt(name));
     child.spacing_mut().item_spacing = vec2(2.0, 2.0);
     add(&mut child);
@@ -155,8 +155,8 @@ impl Draw {
             let own = Some(version_name(layer)).filter(|n| !n.is_empty()).unwrap_or(words.between.as_str());
             let rect = ui.allocate_space(vec2(ui.available_width(), 20.0)).1;
             let look = Look::of(ui);
-            kit::lay_line(ui, rect.left_center(), &words.beside.as_str().replace("{name}", own), font(size::SMALL), look.quiet, rect.width());
-            if wide(ui, &words.back_to.as_str().replace("{weight}", &name)) {
+            kit::lay_line(ui, rect.left_center(), &words.beside.fill(&[("name", own)]), font(size::SMALL), look.quiet, rect.width());
+            if wide(ui, &words.back_to.fill(&[("weight", name.as_str())])) {
                 let held = Arc::clone(&cx.focus.glyph);
                 self.at_layer = None;
                 cx.run("layers.select", json!({ "glyphs": [&*held], "layer": master }));
@@ -194,7 +194,7 @@ impl Draw {
                     build::show(ui, cx, recipe, words);
                 }
                 if wide(ui, words.add_part.as_str()) {
-                    add_part(cx, words);
+                    add_part(cx);
                 }
                 return;
             }
@@ -218,12 +218,12 @@ impl Draw {
             }
             let on: Vec<usize> = parts.iter().map(|(i, _)| *i).filter(|i| chosen.contains(i)).collect();
             if let Some((_, base)) = parts.iter().find(|(i, _)| on.first() == Some(i)) {
-                if wide(ui, &words.open_part.as_str().replace("{name}", &cx.view.doc.show(base))) {
+                if wide(ui, &words.open_part.fill(&[("name", cx.view.doc.show(base).as_str())])) {
                     opened = Some(Arc::clone(base));
                 }
                 if wide(ui, words.other_part.as_str()) {
                     let params =
-                        json!({ "purpose": "baseGlyph", "glyph": &*held, "layer": layer.id, "components": on, "title": words.other_part.as_str() });
+                        json!({ "purpose": "baseGlyph", "glyph": &*held, "layer": layer.id, "components": on, "title": DrawWords::english().other_part.as_str() });
                     cx.fire(CommandRef::with_params("editView.chooseGlyph", params));
                 }
                 if wide(ui, words.dissolve.as_str()) {
@@ -231,10 +231,10 @@ impl Draw {
                     let all = drawings(&doc.font, glyph, &on, |s| matches!(s, Shape::Component(_)));
                     let layers = if layer.is_master_layer() { all } else { vec![layer.id.clone()] };
                     let steps = layers.iter().map(|l| step("component.decompose", json!({ "glyph": &*held, "layer": l, "components": on })));
-                    cx.edit(batch(words.dissolve.as_str(), steps.collect()));
+                    cx.edit(batch(DrawWords::english().dissolve.as_str(), steps.collect()));
                 }
             } else if wide(ui, words.add_part.as_str()) {
-                add_part(cx, words);
+                add_part(cx);
             }
             if let Some(name) = opened {
                 cx.hold(&name);
@@ -327,7 +327,7 @@ impl Draw {
             if wide(ui, words.tidy.as_str()) {
                 let on = json!({ "glyph": &*held });
                 let steps = vec![step("path.tidyUpPathsForAllMasters", on.clone()), step("path.correctPathDirectionForAllMasters", on)];
-                cx.edit(batch(words.tidy.as_str(), steps));
+                cx.edit(batch(DrawWords::english().tidy.as_str(), steps));
             }
             if wide(ui, words.extremes.as_str()) {
                 let layers: Vec<&str> = glyph.layers.iter().filter(|l| l.is_master_layer()).map(|l| l.id.as_str()).collect();
@@ -341,8 +341,8 @@ impl Draw {
 }
 
 /// Asks for a letter and puts it into the held one, in every weight.
-pub fn add_part(cx: &mut PlaceCx<'_>, words: &DrawWords) {
+pub fn add_part(cx: &mut PlaceCx<'_>) {
     let held = Arc::clone(&cx.focus.glyph);
-    let params = json!({ "purpose": "addComponentAllMasters", "glyph": &*held, "title": words.add_part.as_str() });
+    let params = json!({ "purpose": "addComponentAllMasters", "glyph": &*held, "title": DrawWords::english().add_part.as_str() });
     cx.fire(CommandRef::with_params("editView.chooseGlyph", params));
 }

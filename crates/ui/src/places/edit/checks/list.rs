@@ -4,7 +4,7 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use craft::ui::runtime::env::Env;
+use craft::ui::runtime::env::{Env, WordSet as _};
 use craft_ext::ui::runtime::shown::{is_recent, passes};
 use egui::{Align2, Rect, Ui, UiBuilder, pos2, vec2};
 use glyphcraft_model::Font;
@@ -12,10 +12,11 @@ use glyphcraft_model::Font;
 use super::found::{About, Kind, Letter};
 use super::plain::PlainWords;
 use super::{Act, Answer, At, Checks, ChecksWords, Shows, dents, found, now, tint};
+use crate::app::tongue::Tongue;
 use crate::places::PlaceCx;
 use crate::places::kit::controls::focus_ring;
 use crate::places::kit::panel::{self, HeadIcon, RowTurn, Section, Segment, Strip, StripPick};
-use crate::places::kit::{self, Icon, lay, press_on, say};
+use crate::places::kit::{self, Icon, Way, lay, press_on, say};
 use crate::places::release::work::Checked;
 use crate::places::shared::cell::{self, Cell};
 use crate::places::tokens::{Look, bold, font, part, size};
@@ -180,7 +181,7 @@ impl Checks {
                 ui.ctx().request_repaint();
             }
             Some("grid") => {
-                let title = selected.map_or(words.title.as_str(), |row| self.label(&row.kind)).to_string();
+                let title = selected.map_or_else(|| ChecksWords::english().title.as_str().to_string(), |row| Self::english(&row.kind));
                 let names = selected.map_or_else(|| glyphs(&list.rows, &cx.view.doc.font), |row| glyphs([row], &cx.view.doc.font));
                 acts.push(Act::Grid(title, names));
             }
@@ -204,7 +205,7 @@ impl Checks {
     fn body(&self, ui: &mut Ui, cx: &PlaceCx<'_>, words: &ChecksWords, list: &List, acts: &mut Vec<Act>) {
         let look = Look::of(ui);
         if let Some(why) = failure(if self.shows == Shows::Files { &self.files } else { &self.whole }) {
-            panel::banner(ui, Icon::Fault, why, Vec::new());
+            panel::banner(ui, Icon::Fault, &Tongue::of(ui).message(why), Vec::new());
         }
         ui.add_space(part::M);
         Section::bare(ui, "checks.list", |ui| {
@@ -234,7 +235,7 @@ impl Checks {
                         kit::mark(ui, rect.left_center(), sign(Severity::Info), "", tint(look, Severity::Info));
                     };
                     let (_, turn) = panel::Row::new("checks.empty", title).paint(size::icon(), &paint).quiet(&count).show(ui);
-                    acts.extend(turn.map(|_| Act::Grid(title.to_string(), empty.to_vec())));
+                    acts.extend(turn.map(|_| Act::Grid(ChecksWords::english().empty.as_str().to_string(), empty.to_vec())));
                 }
                 let waits = !self.here() && !self.settled(cx) && self.agreed != Some(now(cx)) && found::large(&cx.view.doc.font);
                 if waits {
@@ -268,7 +269,9 @@ impl Checks {
             kit::mark(ui, rect.left_center(), icon, "", colour);
         };
         let count = if row.count > 0 { row.count.to_string() } else { String::new() };
-        let line = panel::Row::new(("fault", &key), self.label(kind)).paint(size::icon(), &paint).quiet(&count).icons(icons);
+        let t = Tongue::of(ui);
+        let label = self.label(kind, &t);
+        let line = panel::Row::new(("fault", &key), &label).paint(size::icon(), &paint).quiet(&count).icons(icons);
         let line = line.on(selected).off(self.pending(row));
         let (_, turn) = if row.ignored() {
             ui.push_id(("checks.ignored", &key), |ui| {
@@ -313,7 +316,8 @@ impl Checks {
             let [one, other] = dent.between.each_ref().map(|id| dents::called(doc, glyph, id));
             let between = format!("{one} – {other}");
             let paint = |ui: &Ui, room: Rect| {
-                let (look, room) = (Look::of(ui), room.with_min_x(room.left() + indent).shrink2(vec2(0.0, part::XS)));
+                let inner = Way::of(room).rect(room.with_min_x(room.left() + indent));
+                let (look, room) = (Look::of(ui), inner.shrink2(vec2(0.0, part::XS)));
                 cell::fitted(ui.painter(), look, &cx.view, ink, &letter.name, (room, room.height() / cx.view.em() as f32), look.ink);
             };
             let line = panel::Row::new(("checks.dent", i, nth), &letter.name).paint(indent + part::PICTURE, &paint).quiet(&between);
@@ -324,7 +328,7 @@ impl Checks {
         let more = all().count().saturating_sub(DENTS);
         if more > 0 {
             let (_, turn) = panel::Row::new("checks.dents.more", &format!("+{more}")).paint(indent, &|_, _| ()).show(ui);
-            acts.extend(turn.map(|_| Act::Grid(self.label(&row.kind).to_string(), glyphs([row], &doc.font))));
+            acts.extend(turn.map(|_| Act::Grid(Self::english(&row.kind), glyphs([row], &doc.font))));
         }
     }
 
@@ -332,8 +336,9 @@ impl Checks {
     fn strip(&self, ui: &mut Ui, cx: &PlaceCx<'_>, row: &Row, acts: &mut Vec<Act>) {
         let room = ui.available_rect_before_wrap();
         let corner = pos2(room.left() + size::icon() + part::S, room.top() + part::XS);
-        let mut child = ui.new_child(UiBuilder::new().max_rect(Rect::from_min_max(corner, room.max)).id_salt(("checks.strip", row.kind.key())));
-        let more = || Act::Grid(self.label(&row.kind).to_string(), glyphs([row], &cx.view.doc.font));
+        let under = Way::of(room).rect(Rect::from_min_max(corner, room.max));
+        let mut child = ui.new_child(UiBuilder::new().max_rect(under).id_salt(("checks.strip", row.kind.key())));
+        let more = || Act::Grid(Self::english(&row.kind), glyphs([row], &cx.view.doc.font));
         if row.kind.about == About::Pairs {
             acts.extend(pairs(&mut child, cx, row).map(|pick| pick.map_or_else(more, |i| Act::Go(Arc::clone(&row.kind), Some(i)))));
         } else {
@@ -359,6 +364,7 @@ fn pairs(ui: &mut Ui, cx: &PlaceCx<'_>, row: &Row) -> Option<Option<usize>> {
     let scale = part::STRIP_GLYPH / view.em() as f32;
     let high = part::strip();
     let area = ui.available_rect_before_wrap().expand2(vec2(part::XS, 0.0));
+    let way = Way::of(area);
     let face = font(part::OVER_LIST);
     let number = |left: usize| format!("+{left}");
     let number_wide =
@@ -380,11 +386,11 @@ fn pairs(ui: &mut Ui, cx: &PlaceCx<'_>, row: &Row) -> Option<Option<usize>> {
         if !stand.is_empty() && left + wide + after > area.right() {
             break;
         }
-        stand.push((i, names, wides, title, Rect::from_min_size(pos2(left, area.top()), vec2(wide, high))));
+        stand.push((i, names, wides, title, way.rect(Rect::from_min_size(pos2(left, area.top()), vec2(wide, high)))));
         left += wide;
     }
     let rest = row.letters.len().saturating_sub(stand.len());
-    let more = Rect::from_min_size(pos2(left, area.top()), vec2(number_wide(rest), high));
+    let more = way.rect(Rect::from_min_size(pos2(left, area.top()), vec2(number_wide(rest), high)));
     ui.allocate_space(vec2(ui.available_width(), high));
 
     let mut pick = None;
@@ -395,6 +401,7 @@ fn pairs(ui: &mut Ui, cx: &PlaceCx<'_>, row: &Row) -> Option<Option<usize>> {
         }
         focus_ring(ui, &response, rect, look);
         if let Some(wides) = wides {
+            // The first letter of a pair is the left one in every language.
             let mut x = rect.left() + part::XS;
             for (name, wide) in names.into_iter().zip(wides) {
                 let room = Rect::from_min_size(pos2(x, rect.top()), vec2(wide, high));

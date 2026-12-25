@@ -28,6 +28,8 @@ use egui::Ui;
 use glyphcraft_engine::word_lists::{MAX_NAME_CHARS, MAX_WORD_CHARS, MAX_WORDS, WordList, all};
 use serde_json::{Value, json};
 
+use crate::app::notices::counted;
+use crate::app::tongue::Tongue;
 use crate::app::{GlyphCraftApp, Msg};
 
 /// The section's id in `app.settings {section}`.
@@ -44,9 +46,9 @@ craft::ui::words! {
     pub struct WordListsWords {
         note: "glyphcraftWordLists.note" = "Space, Kern and Proof show the glyph you hold in these words. What you change here holds for every font on this computer.";
         lists: "glyphcraftWordLists.lists" = "Languages and lists";
-        one: "glyphcraftWordLists.one" = "1 word";
-        count: "glyphcraftWordLists.count" = "{count} words";
-        changed: "glyphcraftWordLists.changed" = "{count}, changed";
+        count: count "glyphcraftWordLists.count" = "{n} word" | "{n} words";
+        /// `{count}`: how many words, such as `12 words`.
+        changed: template "glyphcraftWordLists.changed" = "{count}, changed";
         removed: "glyphcraftWordLists.removed" = "removed";
         add: "glyphcraftWordLists.add" = "Add List";
         remove: "glyphcraftWordLists.remove" = "Remove List";
@@ -84,15 +86,12 @@ pub fn title(list: &WordList) -> String {
 }
 
 /// What stands at the end of a list's row.
-fn state(list: &WordList, words: &WordListsWords) -> String {
+fn state(list: &WordList, words: &WordListsWords, t: &Tongue) -> String {
     if list.removed {
         return words.removed.as_str().to_string();
     }
-    let count = match list.words.len() {
-        1 => words.one.as_str().to_string(),
-        n => words.count.as_str().replace("{count}", &n.to_string()),
-    };
-    if list.changed { words.changed.as_str().replace("{count}", &count) } else { count }
+    let count = counted(t, &words.count, list.words.len());
+    if list.changed { words.changed.fill(&[("count", &count)]) } else { count }
 }
 
 /// The words of typed text: what stands between spaces, line breaks, commas and semicolons, within the limits.
@@ -106,7 +105,7 @@ fn show_list(id: &str) -> Msg {
 }
 
 pub fn section(ui: &mut Ui, model: &WordListsModel, sent: &mut Vec<Msg>) {
-    let words = Env::of(ui).words::<WordListsWords>();
+    let (words, t) = (Env::of(ui).words::<WordListsWords>(), Tongue::of(ui));
     Text::new(words.note.clone()).role(TypeRole::Caption).shade(Shade::Muted).show(ui);
     let lists = &model.lists;
     let positions: Vec<usize> = (0..lists.len()).collect();
@@ -121,7 +120,7 @@ pub fn section(ui: &mut Ui, model: &WordListsModel, sent: &mut Vec<Msg>) {
     }
     let out = rows.show_items(ui, &source, &mut |at, _| {
         let Some(list) = lists.get(*at) else { return ListRow::new("") };
-        ListRow::new(title(list)).trailing(state(list, &words))
+        ListRow::new(title(list)).trailing(state(list, &words, &t))
     });
     for event in &out.events {
         if let CollectionEvent::Selection { change: SelectionChange::Set(keys), .. } = event

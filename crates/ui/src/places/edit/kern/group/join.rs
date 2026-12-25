@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use craft::ui::runtime::env::Env;
+use craft::ui::runtime::env::{Env, WordSet as _};
 use egui::{Rect, ScrollArea, Ui, pos2, vec2};
 use glyphcraft_spacing::metrics_source;
 use serde_json::{Value, json};
@@ -14,7 +14,7 @@ use crate::places::PlaceCx;
 use crate::places::glyphs::dialog;
 use crate::places::kit::panel::{self, Button, DialogPress, Segment, Strip};
 use crate::places::kit::text::lay_in;
-use crate::places::kit::{self, lay_line};
+use crate::places::kit::{self, Way, lay_line};
 use crate::places::properties::p28_groups::{down_from, draw_row, group_side, picture};
 use crate::places::shared::ink::Ink;
 use crate::places::shared::line::Side;
@@ -206,7 +206,7 @@ pub(super) fn show(ui: &mut Ui, mut state: Box<Joining>, cx: &mut PlaceCx<'_>, w
     if done.press != Some(DialogPress::Main) || off {
         return Some(state);
     }
-    cx.edit(values::batch(words.joined.as_str(), vec![json!({ "command": "kerning.joinGroups", "params": state.params() })]));
+    cx.edit(values::batch(GroupWords::english().joined.as_str(), vec![json!({ "command": "kerning.joinGroups", "params": state.params() })]));
     None
 }
 
@@ -222,9 +222,11 @@ fn differ(ui: &mut Ui, (state, all): (&Joining, &[Difference]), (view, ink): (&V
         let [a, b] = [format!("{first}, {a}"), format!("{second}, {b}")];
         let title = fill(words.differ.as_str(), "count", &all.len().to_string());
         let left = head.left() + part::SIDE;
-        lay_line(ui, pos2(left, head.center().y), &title, bold(part::TEXT), look.text, field(head).left() - part::M - left);
+        let (way, wide) = (Way::of(head), field(head).left() - part::M - left);
+        let from = way.rect(Rect::from_min_size(pos2(left, head.center().y), vec2(wide, 0.0))).min;
+        lay_line(ui, from, &title, bold(part::TEXT), look.text, wide);
         let same = all.first().map(|one| one.second).filter(|second| all.iter().all(|one| one.second == *second));
-        done.all = panel::segments(ui, field(head), same, &[Segment::words(false, a.as_str()), Segment::words(true, b.as_str())]);
+        done.all = panel::segments(ui, way.rect(field(head)), same, &[Segment::words(false, a.as_str()), Segment::words(true, b.as_str())]);
 
         kit::bare_scroll(ui);
         let scroll = ScrollArea::vertical().id_salt("join differences").max_height(ROWS).auto_shrink([false, true]);
@@ -232,9 +234,10 @@ fn differ(ui: &mut Ui, (state, all): (&Joining, &[Difference]), (view, ink): (&V
             for nth in seen {
                 let row = ui.allocate_space(vec2(ui.available_width(), ROW)).1;
                 let Some(one) = all.get(nth) else { continue };
+                let way = Way::of(row);
                 let glyph = Rect::from_min_size(row.min + vec2(part::S, 0.0), vec2(GLYPH, ROW));
                 if let Some(lead) = &one.lead {
-                    picture(ui, view, ink, lead, (glyph, LETTER));
+                    picture(ui, view, ink, lead, (way.rect(glyph), LETTER));
                 }
                 // The master of the values, then the glyphs, or the name of a group that has none.
                 let named = if one.lead.is_some() { "" } else { one.partner.as_str() };
@@ -248,11 +251,12 @@ fn differ(ui: &mut Ui, (state, all): (&Joining, &[Difference]), (view, ink): (&V
                 let room = Rect::from_min_max(pos2(from, row.top()), pos2((field(row).left() - part::M).max(from), row.bottom()));
                 let words = lay_in(ui.painter(), &words, font(part::TEXT), look.quiet, room.width());
                 let glyphs = Rect::from_min_max(pos2((from + words.size().x).min(room.right()), room.top()), room.max);
-                ui.painter().galley(pos2(from, row.center().y - words.size().y / 2.0), words, look.quiet);
-                draw_row(ui, view, ink, one.others.iter().map(String::as_str), glyphs);
+                let at = way.rect(Rect::from_min_size(pos2(from, row.center().y - words.size().y / 2.0), words.size())).min;
+                ui.painter().galley(at, words, look.quiet);
+                draw_row(ui, view, ink, one.others.iter().map(String::as_str), way.rect(glyphs));
                 let [a, b] = one.values.map(signed);
                 let choices = [Segment::words(false, a.as_str()), Segment::words(true, b.as_str())];
-                let chosen = ui.push_id(("difference", nth), |ui| panel::segments(ui, field(row), Some(one.second), &choices)).inner;
+                let chosen = ui.push_id(("difference", nth), |ui| panel::segments(ui, way.rect(field(row)), Some(one.second), &choices)).inner;
                 if let Some(second) = chosen {
                     done.one = Some((nth, second));
                 }

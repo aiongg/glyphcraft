@@ -10,13 +10,14 @@ use egui::{Ui, Vec2, vec2};
 
 use super::report_list::{self, Line};
 use super::windows;
+use crate::app::tongue::Tongue;
 use crate::app::{GlyphCraftApp, open_report};
 
 craft::ui::words! {
     /// The words of the open warnings' list.
     pub struct OpenReportWords {
         title: "glyphcraftOpenReport.title" = "Open Warnings";
-        message: "glyphcraftOpenReport.message" = "was opened, but not everything in its file could be read:";
+        message: template "glyphcraftOpenReport.message" = "{title} was opened, but not everything in its file could be read:";
         warnings: "glyphcraftOpenReport.warnings" = "Warnings";
         number: "glyphcraftOpenReport.number" = "No.";
         warning: "glyphcraftOpenReport.warning" = "Warning";
@@ -58,7 +59,7 @@ impl StackDialog for OpenReportDialog {
         if self.closing {
             return Some(DialogResult::Cancel);
         }
-        let words = Env::of(ui).words::<OpenReportWords>();
+        let (words, t) = (Env::of(ui).words::<OpenReportWords>(), Tongue::of(ui));
         let OpenReportDialog { title, warnings, seen, open, .. } = self;
         let warnings = &*warnings;
         let shown = FormDialog::new(words.title.clone(), Bind::bound(seen))
@@ -67,12 +68,12 @@ impl StackDialog for OpenReportDialog {
             .buttons(FormButtons::Close)
             .cancel_label(words.close.clone())
             .show(ui, |ui, _, _| {
-                Text::new(format!("{title} {}", words.message.as_str())).show(ui);
+                Text::new(words.message.fill(&[("title", title)])).show(ui);
                 let columns = vec![
                     ColumnSpec::new(NUMBER, words.number.clone(), ColumnWidth::Content),
                     ColumnSpec::new(WARNING, words.warning.clone(), ColumnWidth::fill(1.0)),
                 ];
-                let lines: Vec<Line> = warnings.iter().enumerate().map(|(i, w)| Line::new((i + 1).to_string()).cell(WARNING, w.clone())).collect();
+                let lines: Vec<Line> = warnings.iter().enumerate().map(|(i, w)| Line::new(t.count(i + 1)).cell(WARNING, t.message(w))).collect();
                 let _ = report_list::show(ui, words.warnings.clone(), columns, &lines, None);
                 true
             });

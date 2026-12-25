@@ -9,10 +9,11 @@
 use std::path::PathBuf;
 
 use craft::ui::runtime::commands::CommandRef;
-use craft::ui::runtime::env::WordSet as _;
 use glyphcraft_engine::{DocState, EngineError};
 use serde_json::{Map, Value, json};
 
+use super::notices::{Told, counted, of_command};
+use super::tongue::Tongue;
 use super::{GlyphCraftApp, Msg};
 use crate::shell::commands::{Module, UiCommand};
 use crate::shell::font_info_tabs::EntryKey;
@@ -52,17 +53,14 @@ const MAX_DEPTH: usize = 4;
 craft::ui::words! {
     /// What the status line says about an export.
     pub struct ExportStatusWords {
-        wrote: "glyphcraftExportStatus.wrote" = "wrote";
-        file: "glyphcraftExportStatus.file" = "file";
-        files: "glyphcraftExportStatus.files" = "files";
-        skipped: "glyphcraftExportStatus.skipped" = "skipped";
-        warnings: "glyphcraftExportStatus.warnings" = "warnings";
-        /// The folder follows.
-        into: "glyphcraftExportStatus.into" = "in";
-        /// The number of problems follows.
-        stopped: "glyphcraftExportStatus.stopped" = "nothing was written. Export Results lists";
-        problem: "glyphcraftExportStatus.problem" = "problem";
-        problems: "glyphcraftExportStatus.problems" = "problems";
+        wrote: count "glyphcraftExportStatus.wrote" = "wrote {n} file" | "wrote {n} files";
+        /// After the files: how many fonts were skipped, and how many warnings there are.
+        skipped: count "glyphcraftExportStatus.skipped" = "{n} skipped" | "{n} skipped";
+        warnings: count "glyphcraftExportStatus.warnings" = "{n} warnings" | "{n} warnings";
+        /// `{written}`: the files, as in "wrote 3 files".
+        into: template "glyphcraftExportStatus.into" = "{written} in {folder}";
+        stopped: count "glyphcraftExportStatus.stopped" =
+            "nothing was written. Export Results lists {n} problem" | "nothing was written. Export Results lists {n} problems";
     }
 }
 
@@ -316,23 +314,29 @@ pub fn after_run(app: &mut GlyphCraftApp, id: &str, reply: &Value) -> Option<Str
     };
     let skipped = items_skipped(reply, 0);
     let warnings = count(Group::Warning);
-    let words = ExportStatusWords::english();
-    let file_word = if files == 1 { words.file.as_str() } else { words.files.as_str() };
-    let mut status = format!("{}: {} {files} {file_word}", label(id), words.wrote.as_str());
-    if skipped > 0 {
-        status.push_str(&format!(", {skipped} {}", words.skipped.as_str()));
-    }
-    if warnings > 0 {
-        status.push_str(&format!(", {warnings} {}", words.warnings.as_str()));
-    }
     // With more to say the window of the results opens, which lists every file with its folder.
-    if let Some(folder) = rows.first().map(|r| r.text.as_str()).filter(|f| !f.is_empty())
-        && rows.iter().all(|r| r.group == Group::File && r.text == folder)
-    {
-        status.push_str(&format!(" {} {folder}", words.into.as_str()));
-    }
+    let folder = rows.first().map(|r| r.text.clone()).filter(|f| !f.is_empty());
+    let folder = folder.filter(|folder| rows.iter().all(|r| r.group == Group::File && r.text == *folder));
+    let write = |t: &Tongue| {
+        let words = t.words::<ExportStatusWords>();
+        let mut parts = vec![counted(t, &words.wrote, files)];
+        if skipped > 0 {
+            parts.push(counted(t, &words.skipped, skipped));
+        }
+        if warnings > 0 {
+            parts.push(counted(t, &words.warnings, warnings));
+        }
+        let mut written = parts.join(", ");
+        if let Some(folder) = &folder {
+            written = words.into.fill(&[("written", written.as_str()), ("folder", folder.as_str())]);
+        }
+        Some(of_command(t, id, &written))
+    };
+    let told = Told::of(&app.tongue, write);
+    let status = told.as_ref().map(|told| told.english.clone());
+    app.told = told;
     keep(app, id, rows);
-    Some(status)
+    status
 }
 
 /// How many fonts a reply says were skipped.
@@ -355,11 +359,14 @@ pub fn after_error(app: &mut GlyphCraftApp, id: &str, error: &EngineError) -> Op
     let listed = rows.iter().filter(|r| r.group == Group::Error).count();
     // The error names only so many.
     let more = data.get("more").and_then(Value::as_u64).and_then(|n| usize::try_from(n).ok()).unwrap_or(0);
-    let words = ExportStatusWords::english();
     let said = match listed.saturating_add(more) {
         0 => error.to_string(),
-        1 => format!("{} 1 {}", words.stopped.as_str(), words.problem.as_str()),
-        count => format!("{} {count} {}", words.stopped.as_str(), words.problems.as_str()),
+        count => {
+            let told = Told::refused(&app.tongue, id, |t| counted(t, &t.words::<ExportStatusWords>().stopped, count));
+            let said = told.english.clone();
+            app.told = Some(told);
+            said
+        }
     };
     keep(app, id, rows);
     Some(said)

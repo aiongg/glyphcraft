@@ -20,6 +20,7 @@ use super::list::ColumnWords;
 use crate::app::font_view::{CellDraft, Column};
 use crate::app::models::font_view::{COLOR_LABEL_NAMES, FontViewModel};
 use crate::app::models::glyph_props::{self, Edit, GlyphPropsModel, MetricField, PropField};
+use crate::app::tongue::Tongue;
 use crate::app::{Msg, ViewMsg};
 use crate::panels::context_menu::LabelTokens;
 
@@ -59,14 +60,14 @@ pub fn is_pop_up(column: Column) -> bool {
 
 /// The pop-up of `column` in `row`: the value it shows and its entries. An empty value returns the property to the
 /// glyph data's, which the entry names.
-pub fn pop_up(model: &FontViewModel, row: usize, column: Column, words: &ColumnWords) -> (String, Vec<Entry<String>>) {
+pub fn pop_up(model: &FontViewModel, row: usize, column: Column, words: &ColumnWords, t: &Tongue) -> (String, Vec<Entry<String>>) {
     let text = model.rows.get(row).and_then(|r| r.cells.get(column.index())).cloned().unwrap_or_default();
     let mut entries: Vec<Entry<String>> = Vec::new();
     let current = if column == Column::Color {
         entries.push(Entry::new(String::new(), words.no_color.clone()).empty_swatch());
         let unit = |v: u8| f32::from(v) / 255.0;
         for (i, (name, [r, g, b])) in COLOR_LABEL_NAMES.iter().zip(LabelTokens::standard().colors).enumerate() {
-            entries.push(Entry::new(i.to_string(), Label::from((*name).to_string())).swatch(Srgba::new(unit(r), unit(g), unit(b), 1.0)));
+            entries.push(Entry::new(i.to_string(), Label::from(t.name(name).into_owned())).swatch(Srgba::new(unit(r), unit(g), unit(b), 1.0)));
         }
         COLOR_LABEL_NAMES.iter().position(|n| *n == text).map_or(text, |i| i.to_string())
     } else {
@@ -77,10 +78,13 @@ pub fn pop_up(model: &FontViewModel, row: usize, column: Column, words: &ColumnW
             _ => CATEGORIES.iter().map(|c| (*c, *c)).collect(),
         };
         let name = |value: &str| choices.iter().find(|(v, _)| *v == value).map_or(value, |(_, n)| *n).to_string();
-        let automatic = words.automatic.as_str();
-        let label = if derived && !text.is_empty() { format!("{automatic} ({})", name(&text)) } else { automatic.to_string() };
-        entries.push(Entry::new(String::new(), Label::from(label)));
-        entries.extend(choices.iter().map(|(v, n)| Entry::new((*v).to_string(), Label::from((*n).to_string()))));
+        let label = if derived && !text.is_empty() {
+            Label::from(words.automatic_value.fill(&[("value", &t.name(&name(&text)))]))
+        } else {
+            words.automatic.clone()
+        };
+        entries.push(Entry::new(String::new(), label));
+        entries.extend(choices.iter().map(|(v, n)| Entry::new((*v).to_string(), Label::from(t.name(n).into_owned()))));
         if derived { String::new() } else { text }
     };
     // A stored value outside the list keeps its own entry.

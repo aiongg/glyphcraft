@@ -2,7 +2,7 @@
 //! any form, while that tool is on or the node does not travel straight.
 
 use craft::ui::runtime::commands::CommandRef;
-use craft::ui::runtime::env::{Env, Label};
+use craft::ui::runtime::env::{Env, Label, WordSet as _};
 use egui::{Rect, Sense, Ui, vec2};
 use serde_json::{Value, json};
 
@@ -110,7 +110,7 @@ fn knobs(ui: &mut Ui, cx: &mut PlaceCx<'_>, curve: &HoiBox, words: &BetweenWords
         let (rects, _) = pair(ui);
         for (axis, (rect, (name, letter, now))) in rects.into_iter().zip([(across, "X", *x), (up, "Y", *y)]).enumerate() {
             let Some(turn) = Number::new(name.as_str(), Some(now)).letter(letter).show(ui, rect) else { continue };
-            follow(cx, words.change.as_str(), turn, |to| {
+            follow(cx, BetweenWords::english().change.as_str(), turn, |to| {
                 let mut positions = curve.knobs.clone();
                 if let Some(value) = positions.get_mut(nth).and_then(|knob| knob.get_mut(axis)) {
                     *value = to;
