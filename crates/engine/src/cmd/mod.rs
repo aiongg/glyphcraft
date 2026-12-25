@@ -186,6 +186,7 @@ mod reference_font;
 mod rename_code;
 mod replace_drawing;
 mod result_notice;
+mod same_look;
 mod sample_strings;
 mod scale_upm;
 mod selection_describe;

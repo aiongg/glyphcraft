@@ -7,7 +7,7 @@
 use std::collections::BTreeSet;
 
 use glyphcraft_engine::Session;
-use glyphcraft_geom::PathEl;
+use glyphcraft_geom::{BezPath, PathEl};
 use glyphcraft_model::{Alignment, Anchor, Component, Glyph, Layer, Shape};
 use serde_json::{Value, json};
 
@@ -15,11 +15,15 @@ use super::make_shape::{Drawn, M, changed, lines, run, run_err, session};
 
 const MAKE: &str = "glyph.componentFromSelection";
 
-/// A shape without any symmetry, its corner at `x`, `y`; `side` -1 mirrors it.
+/// A shape without any symmetry, its corner at `x`, `y`; `side` -1 mirrors it. Its path runs counter-clockwise either way.
 fn hook(m: M, x: f64, y: f64, side: f64) -> Shape {
     let (w, h) = (m.w, m.reach + m.high);
     let points = [(0.0, 0.0), (w, 0.0), (w, 20.0), (30.0, 20.0), (30.0, h), (0.0, h)];
-    lines(&points.map(|(px, py)| (x + side * px, y + py))).remove(0)
+    let mut points = points.map(|(px, py)| (x + side * px, y + py));
+    if side < 0.0 {
+        points.reverse();
+    }
+    lines(&points).remove(0)
 }
 
 fn part(name: &str, x: f64) -> Shape {
@@ -42,12 +46,24 @@ fn nothing(_: M) -> Vec<Shape> {
 /// A layer: its id, its width, and every point it draws, in sixteenths of a unit.
 type Drawing = (String, f64, BTreeSet<(i64, i64)>);
 
-/// The layers of a glyph with what their components draw.
+/// The layers of a glyph with what their components draw. A component shows its glyph's layer of the same id, also on an
+/// intermediate layer, where `layer_outline_of` reads the master's.
 fn drawn(s: &Session, glyph: &str) -> Vec<Drawing> {
     let font = s.font().unwrap();
     let g = font.glyph(glyph).unwrap();
     let points = |l: &Layer| {
-        let path = font.layer_outline_of(g, l).unwrap();
+        let mut path = BezPath::new();
+        for shape in &l.shapes {
+            match shape {
+                Shape::Path(p) => path.extend(p.to_bez().unwrap()),
+                Shape::Component(c) => {
+                    let base = font.glyph(&c.glyph).unwrap();
+                    let read = base.layers.iter().find(|b| b.id == l.id).unwrap();
+                    path.extend(c.affine() * font.layer_outline_of(base, read).unwrap());
+                }
+                _ => {}
+            }
+        }
         let ends = path.elements().iter().filter_map(|e| match e {
             PathEl::MoveTo(p) | PathEl::LineTo(p) => Some(((p.x * 16.0).round() as i64, (p.y * 16.0).round() as i64)),
             _ => None,
@@ -70,7 +86,7 @@ fn parts(s: &Session, glyph: &str, layer: &str) -> Vec<(String, f64, bool, bool)
 }
 
 fn anchor(s: &Session, glyph: &str, layer: &str, name: &str) -> Option<(f64, f64)> {
-    let layer = s.font().unwrap().glyph(glyph).unwrap().layer(layer).unwrap();
+    let layer = s.font().unwrap().glyph(glyph).unwrap().layers.iter().find(|l| l.id == layer).unwrap();
     layer.anchors.iter().find(|a| a.name == name).map(|a| (a.x, a.y))
 }
 
@@ -252,4 +268,138 @@ fn a_name_is_free_or_that_of_the_empty_accent() {
         assert!(run_err(&mut s, MAKE, with(name)).contains("already a glyph"), "{name}");
     }
     assert_eq!(run(&mut s, MAKE, with("acutecomb"))["created"], json!(false));
+}
+
+/// Where the second letter of a ligature stands: after the first, which is wider in the bold.
+fn wide(m: M) -> f64 {
+    if m.w > 100.0 { 700.0 } else { 600.0 }
+}
+
+fn two_letters(m: M) -> Vec<Shape> {
+    vec![part("f", 0.0), part("i", wide(m))]
+}
+
+fn three_letters(m: M) -> Vec<Shape> {
+    vec![part("f", 0.0), part("f", wide(m)), part("i", 2.0 * wide(m))]
+}
+
+fn beside_a_path(m: M) -> Vec<Shape> {
+    vec![hook(m, 0.0, 0.0, 1.0), part("i", 200.0)]
+}
+
+/// Components become a part where alignment follows by itself, and where it would move them inside the new glyph.
+#[test]
+fn a_part_made_of_components_keeps_the_look() {
+    /// The glyph, the shapes, the component of the part and whether its alignment is off, how many warnings.
+    type Case = (&'static str, Drawn, &'static [usize], [(f64, bool); 2], usize);
+    let cases: &[Case] = &[
+        // Aligned as before: the part begins at its own zero and follows the f.
+        ("f_i", two_letters, &[1], [(600.0, false), (700.0, false)], 0),
+        // The i of the part keeps its distance; both masters of the part and of the letter say so.
+        ("f_f_i", three_letters, &[0, 2], [(0.0, true), (0.0, true)], 4),
+        // Beside a path nothing was aligned, and alone in the part the i would go to its zero.
+        ("n", beside_a_path, &[1], [(0.0, false), (0.0, false)], 2),
+    ];
+    for (name, drawing, shapes, placed, warnings) in cases {
+        let glyphs: &[(&str, Drawn)] = &[("f", letter), ("i", |m| vec![hook(m, 40.0, 0.0, 1.0)]), (*name, *drawing)];
+        let mut s = changed(glyphs, |font| {
+            font.glyph_mut("f").unwrap().layers[1].width = 700.0;
+            let count = font.glyph(name).unwrap().layers[0].shapes.len();
+            let mut glyph = font.glyph_mut(name).unwrap();
+            if *name != "n" {
+                glyph.layers[0].width = 600.0 * count as f64;
+                glyph.layers[1].width = 700.0 * (count - 1) as f64 + 600.0;
+            }
+        });
+        let was = drawn(&s, name);
+        let r = run(&mut s, MAKE, json!({"glyph": name, "shapes": shapes}));
+        assert_eq!(drawn(&s, name), was, "{name}: {r}");
+        let made = format!("_part.{name}");
+        for (layer, (x, off)) in ["light", "bold"].into_iter().zip(placed) {
+            let found = parts(&s, name, layer).into_iter().find(|p| p.0 == made).unwrap();
+            assert_eq!((found.1, found.3), (*x, *off), "{name}, {layer}: {r}");
+        }
+        assert_eq!(r["warnings"].as_array().unwrap().len(), *warnings, "{name}: {r}");
+    }
+}
+
+/// An anchor that was placed on an empty accent by hand stays, and the accent gets the one it lacks. The reply says that the
+/// accent does not hang by it.
+#[test]
+fn an_anchor_placed_by_hand_on_an_empty_accent_stays() {
+    let glyphs: &[(&str, Drawn)] = &[("e", letter), ("acutecomb", nothing), ("eacute", accented)];
+    let mut s = changed(glyphs, |font| {
+        for (layer, x) in font.glyph_mut("acutecomb").unwrap().layers.iter_mut().zip([111.0, 122.0]) {
+            layer.anchors = vec![Anchor::new("_top", x, 333.0)];
+        }
+    });
+    let was = drawn(&s, "eacute");
+    let r = run(&mut s, MAKE, json!({"glyph": "eacute", "shapes": [1]}));
+    assert_eq!((&r["name"], r["warnings"].as_array().unwrap().len()), (&json!("acutecomb"), 2), "{r}");
+    assert_eq!(drawn(&s, "eacute"), was);
+    for (layer, x) in [("light", 111.0), ("bold", 122.0)] {
+        assert_eq!(anchor(&s, "acutecomb", layer, "_top"), Some((x, 333.0)), "{layer}");
+        assert!(anchor(&s, "acutecomb", layer, "top").is_some(), "{layer}");
+    }
+}
+
+/// The empty accent stands in another letter too. It hangs there when that letter has the anchor, else the reply names it.
+#[test]
+fn other_letters_that_show_the_new_accent_out_of_place_are_named() {
+    let glyphs: &[(&str, Drawn)] =
+        &[("a", letter), ("e", letter), ("acutecomb", nothing), ("aacute", |_| vec![part("a", 0.0), part("acutecomb", 0.0)]), ("eacute", accented)];
+    for held in [true, false] {
+        let mut s = changed(glyphs, |font| {
+            for layer in font.glyph_mut("a").unwrap().layers.iter_mut().filter(|_| held) {
+                layer.anchors = vec![Anchor::new("top", 222.0, 490.0)];
+            }
+        });
+        let r = run(&mut s, MAKE, json!({"glyph": "eacute", "shapes": [1]}));
+        let named = r["warnings"].as_array().unwrap().iter().filter(|w| w.as_str().unwrap().contains("aacute")).count();
+        assert_eq!((named, r["warnings"].as_array().unwrap().len()), if held { (0, 0) } else { (1, 1) }, "{held}: {r}");
+    }
+}
+
+#[test]
+fn a_locked_empty_accent_is_left_alone() {
+    let glyphs: &[(&str, Drawn)] = &[("e", letter), ("acutecomb", nothing), ("eacute", accented)];
+    let mut s = changed(glyphs, |font| font.glyph_mut("acutecomb").unwrap().info.locked = true);
+    let was = drawn(&s, "eacute");
+    let r = run(&mut s, MAKE, json!({"glyph": "eacute", "shapes": [1]}));
+    assert_eq!((&r["name"], &r["created"]), (&json!("acutecomb.001"), &json!(true)), "{r}");
+    assert_eq!(drawn(&s, "eacute"), was);
+}
+
+/// On an intermediate layer of its own the letter gets the anchor there too, and the accent hangs by it.
+#[test]
+fn an_accent_hangs_on_an_intermediate_layer_too() {
+    let mut s = changed(&[("e", letter), ("eacute", accented)], |font| {
+        for (glyph, drawing) in [("e", letter as Drawn), ("eacute", accented as Drawn)] {
+            let mut middle = Layer::new("light", 600.0);
+            middle.id = "middle".into();
+            middle.info.attrs.coordinates = vec![Some(500.0)];
+            middle.shapes = drawing(M { w: 111.0, reach: 44.0, high: 70.0 });
+            font.glyph_mut(glyph).unwrap().layers.push(middle);
+        }
+    });
+    let was = drawn(&s, "eacute");
+    let r = run(&mut s, MAKE, json!({"glyph": "eacute", "shapes": [1]}));
+    assert_eq!((&r["name"], &r["warnings"]), (&json!("acutecomb"), &json!([])), "{r}");
+    assert_eq!(drawn(&s, "eacute"), was);
+    for layer in ["light", "bold", "middle"] {
+        let top = anchor(&s, "e", layer, "top");
+        assert!(top.is_some() && anchor(&s, "acutecomb", layer, "_top") == top, "{layer}: {top:?}");
+    }
+}
+
+/// A part that draws the same but holds the glyph itself on another master would make the glyph contain itself.
+#[test]
+fn a_part_that_holds_the_glyph_is_not_used() {
+    let mut s = changed(&[("x", hooks), ("_part.a", |m| vec![hook(m, 0.0, 0.0, 1.0)])], |font| {
+        font.glyph_mut("_part.a").unwrap().layers[1].shapes = vec![part("x", 0.0)];
+    });
+    let was = drawn(&s, "x");
+    let r = run(&mut s, MAKE, json!({"glyph": "x", "shapes": [0], "masters": "own"}));
+    assert_eq!((&r["name"], &r["created"]), (&json!("_part.x"), &json!(true)), "{r}");
+    assert_eq!(drawn(&s, "x"), was);
 }

@@ -10,7 +10,7 @@ use glyphcraft_engine::Session;
 use glyphcraft_hinting::{Edge, ps_hints};
 use glyphcraft_model::attach::{cap_hint, fit_layer};
 use glyphcraft_model::corner::{CornerHint, corner_hint};
-use glyphcraft_model::{Font, Glyph, Hoi, HoiAxis, HoiCurve, Layer, MAX_LAYER_HINTS, Master, Node, NodeKind, Path, Shape};
+use glyphcraft_model::{Component, Font, Glyph, Hoi, HoiAxis, HoiCurve, Layer, MAX_LAYER_HINTS, Master, Node, NodeKind, Path, Shape};
 use glyphcraft_testkit::{snapshot, temp_dir};
 use serde_json::{Value, json};
 
@@ -590,6 +590,19 @@ fn a_corner_of_a_hole_is_no_path_in_the_wrong_direction() {
     let r = run(&mut s, CORNER, json!({"glyph": "l", "points": [[1, 3], [1, 4]]}));
     assert_eq!((&r["created"], &r["linked"], &r["layers"]), (&json!(true), &json!(0), &json!(["light", "bold"])), "{r}");
     assert_eq!(outlines(&s, "l"), was);
+}
+
+/// The same with the box in a component, which says that the path is a hole.
+#[test]
+fn a_hole_in_a_component_is_no_path_in_the_wrong_direction() {
+    let mut s =
+        session(&[("o", |m| hole(m).drain(..1).collect()), ("l", |m| vec![Shape::Component(Component::new("o", 0.0, 0.0)), hole(m).remove(1)])]);
+    let path =
+        |s: &Session| s.font().unwrap().glyph("l").unwrap().layers.iter().map(|l| fit_layer(s.font().unwrap(), l).unwrap()).collect::<Vec<_>>();
+    assert_eq!(path(&s), [None, None]);
+    let r = run(&mut s, CORNER, json!({"glyph": "l", "points": [[1, 3], [1, 4]]}));
+    assert_eq!((&r["created"], &r["layers"]), (&json!(true), &json!(["light", "bold"])), "{r}");
+    assert!(path(&s).iter().all(|fit| fit.as_ref().is_some_and(|fit| fit.failed.is_empty())));
 }
 
 /// A node that divides the level edge goes into the shape, unless a hint is on it. The right corner has none and is linked all the

@@ -606,7 +606,7 @@ pub fn follow_drawings(old: &Font, new: &Font, data: &GlyphData, drawn: &[Drawn]
 
 /// Whether a layer has nothing whole drawn and just the anchors [`ready_parts`] gave it while it was empty: the names and
 /// the heights are the same. Its width may have changed since, and an outline may be begun.
-fn given_empty(font: &Font, data: &GlyphData, glyph: &str, layer: &str) -> bool {
+pub fn given_empty(font: &Font, data: &GlyphData, glyph: &str, layer: &str) -> bool {
     let Some(now) = font.glyph(glyph).and_then(|g| g.layer(layer)).filter(|l| whole_shapes(l) == 0) else { return false };
     let Some(bare) = bared(font, glyph, layer, true) else { return false };
     let usual = default_anchors(&bare, data, glyph, layer).unwrap_or_default();
