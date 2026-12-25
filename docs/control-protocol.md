@@ -132,7 +132,8 @@ as a user, or in a container, that can reach only those files.
   A text that a request typed and did not enter is entered as its own when the person goes on elsewhere. Once the person
   types in the field, the whole text is theirs.
 - While a root is set, a request installs no macro (`plugin.installFromFile` of a `.fcmacro` file, or one from an index): the
-  person would run it as their own. A script module can be installed. An index that a request names lists no macros, and one
+  person would run it as their own. A script module can be installed. An index that a request names, or gives the content of
+  (`fetched`), lists no macros, and one
   that it types in the Extension Manager is not added before the person changes it.
 - Two things a request can still see:
   - `ui.elements` and `ui.screenshot` show the window as the person sees it. The first leaves out paths outside, a
@@ -169,7 +170,8 @@ files are read from both and written to the second. Each is a whole path; with a
 The app's settings folder is never written to, also when it lies inside. The folders go on holding for what a request began
 after the switch is off. `agent.folders` gives them.
 
-**What a request can't do.** No command changes these settings. No request runs or installs a macro. While Settings are open in the window with places, and until the
+**What a request can't do.** No command changes these settings. No request runs or installs a macro, or stores a shortcut for one
+that is not installed. While Settings are open in the window with places, and until the
 window was drawn without them, every method that presses, types or chooses in the window (`ui.click`, `ui.text`, `ui.set`,
 `ui.menu.invoke`…) is refused, and input that is still on its way is dropped: only the person uses Settings. Pictures and lists of the
 window still work, and so do commands; `settings.set` changes the other settings. A request can open Settings, and close them with

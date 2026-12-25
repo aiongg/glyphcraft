@@ -68,9 +68,10 @@ const MAX_FETCHED_CHARS: usize = MAX_INDEX_BYTES / 3 * 4 + 4;
 fn reload_indexes(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("pluginManager.reloadIndexes", v)?;
     let given = p.opt_strings("indexes")?;
-    // The person may install from the list later: what a request put in it names no file that the request may not read, and
-    // no macro, which it may not install itself.
-    let confined = given.is_some() && crate::file_access::current().is_some();
+    // The person may install from the list later: what a request put in it, by the address of an index or by its content, names
+    // no file that the request may not read, and no macro, which it may not install itself.
+    let confined = crate::file_access::current().is_some();
+    let named = given.is_some();
     let sources = match given {
         Some(lines) if lines.len() > MAX_INDEXES => return Err(p.bad(format!("at most {MAX_INDEXES} indexes"))),
         Some(lines) => parse_sources(&lines.join("\n")),
@@ -88,7 +89,10 @@ fn reload_indexes(s: &mut Session, v: &Value) -> Result<Value> {
         let shown = redact(&source.location);
         match read_index(&source.location, fetched.get(i)) {
             Ok(mut index) => {
-                if confined && let Ok(base) = Location::of_source(&source.location) {
+                if confined
+                    && let Ok(base) = Location::of_source(&source.location)
+                    && (named || matches!(base, Location::Https(_)))
+                {
                     let inside = |reference: &str| match base.resolve(reference) {
                         Location::Local(path) => crate::file_access::check_read(&path).is_ok(),
                         Location::Https(_) => true,
