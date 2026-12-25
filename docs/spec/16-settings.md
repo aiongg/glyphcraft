@@ -48,7 +48,7 @@ settings. The window without places keeps the one above.
   languages.
 - Canvas holds node size, one opacity for guides and hints, marks at the selected anchor, Paper in dark mode and seven
   colours: Canvas, Outline, Corner nodes, Smooth nodes, Height lines, Background, Other layers. A colour field and the
-  drawing below show what Edit draws with, for light and for dark; Reset takes the choice away for light and dark together.
+  drawing (beside the fields where there is room, else below them) show what Edit draws with, for light and for dark; Reset takes the choice away for light and dark together.
 - The height lines show with `appearance.guideOpacity.metricLines`. A colour picked for them is drawn as picked: the opacity
   goes into the colours of both sets and its setting is cleared. Reset clears it too, and is offered for it alone.
 - Guides and hints writes `appearance.guideOpacity` and clears its values for local guides, global guides and hint
