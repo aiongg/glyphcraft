@@ -206,7 +206,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Interpolate Fonts…",
             ["Font"],
             None,
-            "{a: document title | path, b: document title | path, amount: percent (-100000..100000)} opens a new font between, or beyond, two single-master fonts: 0 gives a, 100 gives b, 50 the midpoint, values below 0 or above 100 extrapolate. Both fonts need the same units per em and the same glyphs, and each glyph the same shapes in the same order (paths with the same node count, node types and closedness; components of the same glyph) and the same anchors; the first difference is reported and nothing opens. Widths, nodes, component placements, anchors, the master's metrics, stems and zones, and the kerning interpolate; everything else is copied from a → {title, glyphs, amount}",
+            "{a: document title, path or reference, b: document title, path or reference, amount: percent (-100000..100000)} opens a new font between, or beyond, two single-master fonts: 0 gives a, 100 gives b, 50 the midpoint, values below 0 or above 100 extrapolate. Both fonts need the same units per em and the same glyphs, and each glyph the same shapes in the same order (paths with the same node count, node types and closedness; components of the same glyph) and the same anchors; the first difference is reported and nothing opens. Widths, nodes, component placements, anchors, the master's metrics, stems and zones, and the kerning interpolate; everything else is copied from a → {title, glyphs, amount}",
             always,
             interpolate
         )
