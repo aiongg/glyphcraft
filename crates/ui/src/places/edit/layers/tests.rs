@@ -986,6 +986,10 @@ fn a_picture_is_looked_at_as_an_outline_before_it_is_traced() {
     assert!(layers(&t)[0].info.image.is_some(), "the picture stays");
     tap(&mut t, "Trace");
     assert!(traced(&mut t, false), "folding takes the outline away");
+    t.app.tools.selection = glyphcraft_tools::Selection::from_items([glyphcraft_tools::Item::Point(0, 0)]);
+    t.frames(2);
+    pick_in(&mut t, "Picture", "Trace Image\u{2026}");
+    assert!(t.app.tools.selection.is_empty() && traced(&mut t, true), "the menu opens the section, whatever was selected");
     let _ = std::fs::remove_file(file);
 }
 

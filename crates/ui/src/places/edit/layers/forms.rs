@@ -31,7 +31,7 @@ craft::ui::words! {
         scale: "glyphcraftLayerForms.scale" = "Scale";
         rotation: "glyphcraftLayerForms.rotation" = "Rotation";
         opacity: "glyphcraftLayerForms.opacity" = "Opacity";
-        /// The section, and its button.
+        /// The section of the settings for a trace.
         trace: "glyphcraftLayerForms.traceSection" = "Trace";
         trace_image: "glyphcraftLayerForms.traceImage" = "Trace Image";
         /// How dark a point of the picture must be to count as ink.

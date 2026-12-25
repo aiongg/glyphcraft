@@ -49,7 +49,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Move Along Slant",
             ["Path"],
             None,
-            "{on?: bool} switches Move Along Slant (default: the other state): while it is on, the up and down keys in Edit View move the selection along the italic angle of the master (`selection.move` with `alongSlant`); left and right stay level, and in a master with no italic angle up and down stay upright. Kept in the user setting editing.moveAlongSlant → {on}",
+            "{on?: bool} switches Move Along Slant (default: the other state): while it is on, the up and down keys in Edit View move the selection along the italic angle of the master (`selection.move` with `alongSlant`); left and right stay level, and in a master with no italic angle, and for a selected picture, up and down stay upright. Kept in the user setting editing.moveAlongSlant → {on}",
             always,
             toggle_along_slant
         ),
