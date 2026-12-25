@@ -350,6 +350,21 @@ mod tests {
         app.session.execute("spacing.setWidth", &json!({"glyphs": ["A"], "value": 321})).unwrap();
         compare(&mut app);
         assert!(app.dialogs.open.is_none(), "nothing differs");
+
+        // A difference changes while the dialog is open: OK shows the new list, and what was left out stays out.
+        let set = |app: &mut GlyphCraftApp, glyph: &str, value: u32| {
+            app.session.execute("spacing.setWidth", &json!({"glyphs": [glyph], "value": value})).unwrap();
+        };
+        set(&mut app, "A", 500);
+        set(&mut app, "B", 501);
+        compare(&mut app);
+        let rows = form::inspect(&app)["fields"][0]["rows"].as_array().unwrap().clone();
+        let of_b = rows.iter().find(|r| r["text"].as_str().unwrap().starts_with("B,")).unwrap();
+        form::set(&mut app, "take", &json!([of_b["id"]])).unwrap();
+        set(&mut app, "B", 502);
+        assert!(form::confirm(&mut app).is_err(), "the list has changed");
+        assert_eq!(form::inspect(&app)["fields"][0]["value"], json!([]), "nothing is chosen for the person");
+        assert_eq!((width(&app, "A"), width(&app, "B")), (500.0, 502.0));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

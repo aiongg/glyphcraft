@@ -36,7 +36,7 @@ craft::ui::words! {
         alternates: "glyphcraftInfoFont.alternates" = "Keep alternates beside base glyph";
         arrows: "glyphcraftInfoFont.arrows" = "Arrow keys";
         shift: "glyphcraftInfoFont.shift" = "With Shift";
-        command: "glyphcraftInfoFont.command" = "With Cmd";
+        command: "glyphcraftInfoFont.command" = "With Command";
         ctrl: "glyphcraftInfoFont.ctrl" = "With Ctrl";
         file: "glyphcraftInfoFont.file" = "Files";
         format: "glyphcraftInfoFont.format" = "File format";

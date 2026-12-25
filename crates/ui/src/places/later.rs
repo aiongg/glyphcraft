@@ -12,7 +12,7 @@ craft::ui::words! {
         /// The page's title; `{place}` is the place's name.
         title: template "glyphcraftPlaces.laterTitle" = "{place} is not built yet";
         /// Under the title.
-        text: "glyphcraftPlaces.laterText" = "The window you know has everything it will do.";
+        text: "glyphcraftPlaces.laterText" = "To use this, turn off “New window design” in Settings.";
     }
 }
 

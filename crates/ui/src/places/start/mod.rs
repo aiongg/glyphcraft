@@ -39,7 +39,7 @@ craft::ui::words! {
         sample: "glyphcraftPlaceStart.sample" = "Sample text";
         size: "glyphcraftPlaceStart.size" = "Size";
         reset: "glyphcraftPlaceStart.reset" = "Reset";
-        dropping: "glyphcraftPlaceStart.dropping" = "Drop it to open it";
+        dropping: "glyphcraftPlaceStart.dropping" = "Drop to Open";
         now: "glyphcraftPlaceStart.now" = "Open now";
         not_saved: "glyphcraftPlaceStart.notSaved" = "Not saved yet";
         none: "glyphcraftPlaceStart.none" = "No fonts yet";
@@ -279,6 +279,11 @@ impl Start {
 }
 
 impl Place for Start {
+    /// The list begins with the font in front, so every other font has another row now.
+    fn another_font(&mut self) {
+        (self.at, self.reveal) = (0, true);
+    }
+
     fn parts(&self, _: &PlaceCx<'_>) -> Parts {
         Parts::NONE
     }

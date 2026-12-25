@@ -41,8 +41,8 @@ pub struct NodeInfo {
     pub identifier: Option<String>,
     #[serde(default, skip_serializing_if = "UserData::is_empty")]
     pub user_data: UserData,
-    /// Higher-order interpolation curves, per axis ([`crate::hoi`]). Edits treat them as they
-    /// treat the name and user data: they stay with the node.
+    /// Higher-order interpolation curves, per axis ([`crate::hoi`]). They stay with the node, as
+    /// the name and user data do, and the points they are drawn by move with it.
     #[serde(default, skip_serializing_if = "Hoi::is_empty")]
     pub hoi: Hoi,
     #[serde(default, skip_serializing_if = "Extra::is_empty")]
@@ -66,6 +66,30 @@ pub type NodeInfoBox = Rare<NodeInfo>;
 pub enum Dimension {
     Number(f64),
     Expression(String),
+}
+
+impl Dimension {
+    /// The size as a number, whether the file writes it as one or as text. `None` for an
+    /// expression that has to be resolved, and for a value that is not finite.
+    pub fn number(&self) -> Option<f64> {
+        match self {
+            Dimension::Number(n) => Some(*n),
+            Dimension::Expression(text) => text.trim().parse::<f64>().ok(),
+        }
+        .filter(|n| n.is_finite())
+    }
+
+    /// Puts `n` in the place of [`Dimension::number`], as text where it was text. An expression
+    /// stays.
+    pub fn set_number(&mut self, n: f64) {
+        if self.number().is_none() {
+            return;
+        }
+        match self {
+            Dimension::Number(v) => *v = n,
+            Dimension::Expression(text) => *text = format!("{n}"),
+        }
+    }
 }
 
 /// How a path or component is drawn in the editor and in colour fonts. `mask` is as the source's

@@ -60,7 +60,7 @@ const COMMANDS: &[UiCommand] = &[
         label: "Open Glyph from Compare Family",
         menu: &[],
         shortcut: None,
-        params: "{document: index|title|path, glyph: name} make the open document active and show the glyph there; refused when the document has no such glyph",
+        params: "{document: index|title|path|reference, glyph: name} make the open document active and show the glyph there; refused when the document has no such glyph",
     },
 ];
 
@@ -122,10 +122,11 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
 
 /// Activates the document and shows the glyph; a refused document or glyph changes nothing.
 fn open_glyph(app: &mut GlyphCraftApp, p: &Value) -> Result<(), String> {
-    let document = p.get("document").filter(|v| !v.is_null()).ok_or("`document` is required: an open document's position, title or path")?;
+    let document =
+        p.get("document").filter(|v| !v.is_null()).ok_or("`document` is required: an open document's position, title, path or reference")?;
     let glyph = string(p, "glyph")?.ok_or("`glyph` is required")?;
     let found = resolve_documents(&app.session, Some(&Value::Array(vec![document.clone()])))?;
-    let index = found.first().and_then(|id| app.session.documents().iter().position(|d| d.id == *id)).ok_or("no such open document")?;
+    let index = found.first().and_then(|id| app.session.position_of(*id)).ok_or("no such open document")?;
     let doc = app.session.documents().get(index).ok_or("no such open document")?;
     if doc.font.glyph(glyph).is_none() {
         return Err(format!("`{}` has no glyph `{}`", doc.title, quoted(glyph)));
@@ -140,7 +141,8 @@ fn open_glyph(app: &mut GlyphCraftApp, p: &Value) -> Result<(), String> {
 pub fn inspect(app: &GlyphCraftApp, state: &mut Map<String, Value>) {
     let st = &app.view.compare_family;
     let model = &app.models.compare_family;
-    let columns: Vec<Value> = model.columns.iter().map(|c| json!({"document": c.document, "title": c.title, "master": c.master})).collect();
+    let columns: Vec<Value> =
+        model.columns.iter().map(|c| json!({"document": app.session.position_of(c.document), "title": c.title, "master": c.master})).collect();
     state.insert(
         "compareFamily".into(),
         json!({

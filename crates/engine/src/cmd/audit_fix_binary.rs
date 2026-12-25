@@ -66,7 +66,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Recompile CFF",
             [],
             None,
-            "{font: path, face?: number|name, output?: path, outputDir?: path, inPlace?: bool, noClobber?: bool} rewrites the CFF table without what the CFF specification marks obsolete: an accented glyph drawn with endchar's seac form gets its base and accent charstrings drawn in (the accent moved by its offset, without its hints), dotsection goes, and so do the UniqueID and XUID keys (and UIDBase in a name-keyed font) and ForceBold; every charstring is then subroutinised again. Outlines, hints and widths stay as they were, checked by expanding every output charstring (default output: FONT.fixed.EXT) → {output, glyphs: count of charstrings changed, seacGlyphs: count, removedKeys: [key], bytesBefore, bytesAfter}",
+            "{font: path, face?: number|name, output?: path, outputDir?: path, inPlace?: bool, noClobber?: bool} rewrites the CFF table without what the CFF specification marks obsolete: an accented glyph drawn with endchar's seac form gets its base and accent charstrings drawn in (the accent moved by its offset, without its hints), dotsection goes, and so do the UniqueID and XUID keys (and UIDBase in a name-keyed font) and ForceBold; every charstring is then subroutinized again. Outlines, hints and widths stay as they were, checked by expanding every output charstring (default output: FONT.fixed.EXT) → {output, glyphs: count of charstrings changed, seacGlyphs: count, removedKeys: [key], bytesBefore, bytesAfter}",
             always,
             tables_recompile_cff
         )
@@ -657,6 +657,7 @@ fn fix_family(s: &mut Session, p: &Params) -> Result<Value> {
     let mut files: Vec<FamilyFile> = Vec::with_capacity(targets.len());
     // Where each file is read and written, with links and relative parts resolved.
     let (mut sources, mut places): (Vec<PathBuf>, Vec<PathBuf>) = (Vec::new(), Vec::new());
+    let mut written = std::collections::HashSet::new();
     for t in &targets {
         let input = PathBuf::from(t);
         let here = file_io::resolved(&input);
@@ -669,7 +670,7 @@ fn fix_family(s: &mut Session, p: &Params) -> Result<Value> {
         }
         let output = file_io::output_path(&input, &req, SUFFIX, None)?;
         let there = file_io::resolved(&output);
-        if places.contains(&there) {
+        if !written.insert(file_io::output_key(&output, req.in_place)) {
             return Err(p.bad(format!("two files would be written to {}: give inPlace or fix them apart", output.display())));
         }
         let truetype = matches!(source.kind, file_io::InputKind::TrueType);

@@ -788,7 +788,7 @@ fn probe_at(font: &Font, location: &[f64]) -> (Font, usize) {
     let instance = probe.instances.len();
     Arc::make_mut(&mut probe.instances).push(Instance {
         name: "Preview Location".into(),
-        location: location.to_vec(),
+        location: font.axes.at(location.iter().copied()),
         exports: false,
         ..Instance::default()
     });
@@ -874,7 +874,7 @@ fn same<T: PartialEq>(a: &Arc<T>, b: &Arc<T>) -> bool {
 /// is the same in both fonts.
 fn same_font_level(a: &Font, b: &Font) -> bool {
     a.units_per_em == b.units_per_em
-        && same(&a.axes, &b.axes)
+        && a.axes == b.axes
         && same(&a.masters, &b.masters)
         && same(&a.instances, &b.instances)
         && same(&a.info, &b.info)
@@ -1237,7 +1237,7 @@ impl SessionInterpExt for crate::Session {
 mod tests {
     use glyphcraft_geom::Shape as _;
     use glyphcraft_model::plist::Value;
-    use glyphcraft_model::{Axis, Component, Family, PartProperty, Path, SmartPole, SmartValue, SourceFormat};
+    use glyphcraft_model::{Axis, Component, Family, PartProperty, Path, PerAxis, SmartPole, SmartValue, SourceFormat};
 
     use super::*;
 
@@ -1254,14 +1254,14 @@ mod tests {
     /// Thin (100) and Black (900), an instance at 500; `a` 100 to 300 wide, `b` 200 to 600.
     fn font() -> Arc<Font> {
         let mut f = Font::new("Cache");
-        f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
+        f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
         f.masters = Arc::new(
             [("thin", 100.0), ("black", 900.0)]
                 .iter()
-                .map(|(id, w)| Master { id: (*id).into(), name: (*id).into(), location: vec![*w], ..Master::default() })
+                .map(|(id, w)| Master { id: (*id).into(), name: (*id).into(), location: PerAxis::as_read(vec![*w]), ..Master::default() })
                 .collect(),
         );
-        f.instances = Arc::new(vec![Instance { name: "Medium".into(), location: vec![500.0], ..Instance::default() }]);
+        f.instances = Arc::new(vec![Instance { name: "Medium".into(), location: PerAxis::as_read(vec![500.0]), ..Instance::default() }]);
         f.glyphs = GlyphTable::from_glyphs(vec![glyph("a", 100.0, 300.0), glyph("b", 200.0, 600.0)]);
         Arc::new(f)
     }
@@ -1542,7 +1542,7 @@ mod tests {
         Arc::make_mut(&mut f.extra).insert(Family::Designspace, "document", Value::String("<designspace/>".into()));
         let (unruled, _) = widths(&f, 3);
         assert_eq!(unruled, [360.0, 600.0], "without the rule nothing is swapped");
-        Arc::make_mut(&mut f.masters).iter_mut().filter(|m| m.id == "black").for_each(|m| m.location = vec![700.0]);
+        Arc::make_mut(&mut f.masters).iter_mut().filter(|m| m.id == "black").for_each(|m| m.location = PerAxis::as_read(vec![700.0]));
         assert_eq!(widths(&f, 4).0, [410.0, 700.0], "the black drawing now stands there");
     }
 
@@ -1578,7 +1578,7 @@ mod tests {
 
         // A change to the masters drops everything.
         let mut moved = Font::clone(&edited);
-        Arc::make_mut(&mut moved.masters)[1].location = vec![700.0];
+        Arc::make_mut(&mut moved.masters)[1].location = PerAxis::as_read(vec![700.0]);
         let moved = Arc::new(moved);
         assert!(!Arc::ptr_eq(&cache.designspace(&moved, 3).unwrap(), &ds));
         assert!(!Arc::ptr_eq(&cache.instance_layer(&moved, 3, "b", 0).unwrap(), &b));
@@ -1634,7 +1634,7 @@ mod tests {
         assert_eq!(bad.into_iter().collect::<Vec<_>>(), [name(2_990)]);
         assert!((count - 22..=count - 20).contains(&waiting), "one pass checks the glyphs in view and no more: {waiting} wait");
         let reason = cache.reason(&f, 1, &name(2_990)).unwrap();
-        assert_eq!(&*reason, "thin and black differ: 1 shapes against 2");
+        assert_eq!(&*reason, "thin and black differ: 1 shape against 2");
         assert!(cache.reason(&f, 1, &name(2_980)).is_none());
 
         let mut passes = 1;

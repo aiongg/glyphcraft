@@ -18,7 +18,7 @@ use serde_json::{Map, Value, json};
 
 use super::super::fields::{Field, Kind, MAX_CHOICES, MAX_FIELDS};
 use super::super::spec::{DialogSpec, Fields, Shaped};
-use super::no_link;
+use super::{OpenFonts, no_link};
 
 /// The engine's cap on the blend amount, in percent.
 const MAX_AMOUNT: f64 = 100_000.0;
@@ -224,7 +224,7 @@ fn variation_fields(session: &Session) -> Vec<Field> {
         Field::number("location", "Location", -MAX_COORDINATE, MAX_COORDINATE, place, "The new master's coordinate on the axis"),
         choice("from", "Copy of", masters(font), "The master the new one copies, with its layers and kerning"),
         Field::text("name", "Master Name", MAX_NAME_LEN, "The new master's name; empty names it after the original, the axis and the location"),
-        Field::bool("style", "Becomes a File", true, "Adds a style for the new master, so that it is written with the others"),
+        Field::bool("style", "Becomes a File", true, "Adds an instance for the new master, so that it is written with the others"),
     ]
 }
 
@@ -285,18 +285,8 @@ fn variation_params(values: &Map<String, Value>) -> Map<String, Value> {
 
 // ── Merge Fonts to Masters ──────────────────────────────────────────────────────────────────────
 
-/// The open documents as `(reference, label)`: the path a document was opened from, else its title.
-fn documents(session: &Session) -> Vec<(String, String)> {
-    session
-        .documents()
-        .iter()
-        .take(MAX_CHOICES)
-        .map(|d| (d.path.as_ref().map_or_else(|| d.title.clone(), |p| p.display().to_string()), d.title.clone()))
-        .collect()
-}
-
 fn merge_fields(session: &Session) -> Vec<Field> {
-    let (choices, labels): (Vec<String>, Vec<String>) = documents(session).into_iter().unzip();
+    let OpenFonts { choices, labels } = OpenFonts::of(session, |_| true);
     vec![
         Field {
             key: "fonts".into(),

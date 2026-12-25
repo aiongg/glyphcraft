@@ -1,6 +1,6 @@
 //! Glyphs, their layers, and what a layer holds.
 
-use glyphcraft_geom::{Affine, BezPath, Point};
+use glyphcraft_geom::{Affine, BezPath, Point, Vec2};
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -410,6 +410,39 @@ impl Node {
     }
     pub fn point(&self) -> Point {
         Point::new(self.x, self.y)
+    }
+    /// Puts the node at `to`. The points its interpolation curves are drawn by go as far.
+    pub fn move_to(&mut self, to: Point) {
+        let by = to - self.point();
+        (self.x, self.y) = (to.x, to.y);
+        // Writing through an empty box would allocate one.
+        if by == Vec2::ZERO || self.info.hoi.is_empty() {
+            return;
+        }
+        for axis in &mut self.info.hoi.0 {
+            if let Some((x, y)) = axis.curve.position_mut() {
+                *x += by.x;
+                *y += by.y;
+            }
+        }
+    }
+    /// Maps the node by `m`, with its interpolation curves.
+    pub fn map(&mut self, m: Affine) {
+        let to = m * self.point();
+        (self.x, self.y) = (to.x, to.y);
+        if self.info.hoi.is_empty() {
+            return;
+        }
+        let mirrored = m.determinant() < 0.0;
+        for axis in &mut self.info.hoi.0 {
+            if let Some((x, y)) = axis.curve.position_mut() {
+                let to = m * Point::new(*x, *y);
+                (*x, *y) = (to.x, to.y);
+            }
+            if mirrored {
+                axis.curve.mirror();
+            }
+        }
     }
     pub fn on_curve(&self) -> bool {
         self.kind != NodeKind::OffCurve

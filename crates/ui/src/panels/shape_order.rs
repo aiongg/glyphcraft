@@ -38,13 +38,13 @@ craft::ui::words! {
         /// Shown for a layer without shapes.
         empty: "glyphcraftShapeOrder.empty" = "No shapes";
         /// A row: the shape's index and what it is. `n` counts the nodes of a closed or an open path.
-        path: count "glyphcraftShapeOrder.path" = "{at}: Path ({n} nodes)" | "{at}: Path ({n} nodes)";
-        open: count "glyphcraftShapeOrder.open" = "{at}: Path ({n} nodes, open)" | "{at}: Path ({n} nodes, open)";
+        path: count "glyphcraftShapeOrder.path" = "{at}: Path ({n} node)" | "{at}: Path ({n} nodes)";
+        open: count "glyphcraftShapeOrder.open" = "{at}: Path ({n} node, open)" | "{at}: Path ({n} nodes, open)";
         component: template "glyphcraftShapeOrder.component" = "{at}: Component {glyph}";
         image: template "glyphcraftShapeOrder.image" = "{at}: Image";
         other: template "glyphcraftShapeOrder.other" = "{at}: Other shape";
-        more_shapes: count "glyphcraftShapeOrder.moreShapes" = "{n} more shapes not shown" | "{n} more shapes not shown";
-        more_layers: count "glyphcraftShapeOrder.moreLayers" = "{n} more layers not shown" | "{n} more layers not shown";
+        more_shapes: count "glyphcraftShapeOrder.moreShapes" = "{n} more shape not shown" | "{n} more shapes not shown";
+        more_layers: count "glyphcraftShapeOrder.moreLayers" = "{n} more layer not shown" | "{n} more layers not shown";
     }
 }
 

@@ -363,6 +363,8 @@ impl Kern {
             Some(_) => {}
             None => return false,
         }
+        // The change under way may have given a pair of the list a value of its own.
+        let covered = if self.changing() { Rc::new(self::covered(&cx.view)) } else { covered };
         self.finish(cx);
         let mut steps = Vec::new();
         if clean.covered {

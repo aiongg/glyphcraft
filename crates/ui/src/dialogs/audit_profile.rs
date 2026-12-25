@@ -165,7 +165,7 @@ fn names_part(ui: &mut Ui, words: &AuditProfileWords, d: &mut ProfileDraft) {
     let editable = !d.read_only;
     Field::new(words.name.clone()).show(ui, |ui, _| {
         if d.original.is_none() && editable {
-            TextField::new(words.name.clone(), Bind::bound(&mut d.id)).show(ui);
+            TextField::new(words.name.clone(), Bind::bound(&mut d.id)).select_on_focus().show(ui);
             d.id = d.id.chars().take(MAX_TEXT).collect();
         } else {
             Text::new(d.id.clone()).show(ui);
@@ -173,7 +173,7 @@ fn names_part(ui: &mut Ui, words: &AuditProfileWords, d: &mut ProfileDraft) {
     });
     Field::new(words.label.clone()).show(ui, |ui, _| {
         if editable {
-            TextField::new(words.label.clone(), Bind::bound(&mut d.label)).show(ui);
+            TextField::new(words.label.clone(), Bind::bound(&mut d.label)).select_on_focus().show(ui);
             d.label = d.label.chars().take(MAX_TEXT).collect();
         } else {
             Text::new(d.label.clone()).show(ui);

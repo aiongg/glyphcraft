@@ -132,8 +132,8 @@ fn axis_name(font: &Font, axis: usize) -> String {
     font.axes.get(axis).map(|a| if a.name.trim().is_empty() { a.tag.clone() } else { a.name.clone() }).unwrap_or_default()
 }
 
-fn rule_of(layer: &Layer, axis: usize) -> AxisRule {
-    layer.info.attrs.axis_rules.get(axis).copied().unwrap_or_default()
+fn rule_of(font: &Font, layer: &Layer, axis: usize) -> AxisRule {
+    layer.info.attrs.axis_rules.at_place(&font.axes, axis)
 }
 
 fn same_rules(a: &[AxisRule], b: &[AxisRule]) -> bool {
@@ -147,7 +147,8 @@ pub fn name(font: &Font, reaches: &[Reach], layer: &Layer, words: &PaneWords) ->
     let reach = |axis: usize| reaches.iter().find(|r| r.axis == axis);
     let (mut kind, mut applies) = (String::new(), String::new());
     if !attrs.axis_rules.is_empty() {
-        let ranges = attrs.axis_rules.iter().enumerate().filter_map(|(i, rule)| {
+        let ranges = attrs.axis_rules.in_order(&font.axes);
+        let ranges = ranges.iter().enumerate().filter_map(|(i, rule)| {
             let span = reach(i).map_or_else(|| (rule.min.map(number), rule.max.map(number)), |r| r.span(*rule));
             let range = match span {
                 (Some(from), Some(to)) => format!("{from}\u{2013}{to}"),
@@ -160,7 +161,8 @@ pub fn name(font: &Font, reaches: &[Reach], layer: &Layer, words: &PaneWords) ->
         (kind, applies) = (words.range.as_str().to_string(), ranges.collect::<Vec<_>>().join(", "));
     }
     if !attrs.coordinates.is_empty() {
-        let places = attrs.coordinates.iter().enumerate().filter_map(|(i, v)| {
+        let places = attrs.coordinates.in_order(&font.axes);
+        let places = places.iter().enumerate().filter_map(|(i, v)| {
             let shown = v.map(|v| reach(i).map_or_else(|| number(v), |r| r.shown(v)))?;
             Some(format!("{} {shown}", axis_name(font, i)))
         });
@@ -181,18 +183,19 @@ fn stands_at(font: &Font, layer: &Layer, place: &[f64]) -> bool {
 }
 
 /// The alternates of the range `rules`, in every weight.
-fn alternates(glyph: &Glyph, rules: &[AxisRule]) -> Vec<String> {
-    let fits = |l: &&Layer| !l.is_master_layer() && !l.info.attrs.axis_rules.is_empty() && same_rules(&l.info.attrs.axis_rules, rules);
+fn alternates(font: &Font, glyph: &Glyph, rules: &[AxisRule]) -> Vec<String> {
+    let own = |l: &Layer| same_rules(&l.info.attrs.axis_rules.in_order(&font.axes), rules);
+    let fits = |l: &&Layer| !l.is_master_layer() && !l.info.attrs.axis_rules.is_empty() && own(l);
     glyph.layers.iter().filter(fits).map(|l| l.id.clone()).collect()
 }
 
 /// The drawings that are renamed, used and removed together with `id`: the versions of its name, or the alternates of its
 /// range, in every weight. An in-between drawing stands alone, also one of an alternate.
-pub fn together(glyph: &Glyph, id: &str) -> Vec<String> {
+pub fn together(font: &Font, glyph: &Glyph, id: &str) -> Vec<String> {
     let Some(layer) = glyph.layers.iter().find(|l| l.id == id) else { return Vec::new() };
     let attrs = &layer.info.attrs;
     if !attrs.axis_rules.is_empty() && attrs.coordinates.is_empty() && !layer.is_master_layer() {
-        return alternates(glyph, &attrs.axis_rules);
+        return alternates(font, glyph, &attrs.axis_rules.in_order(&font.axes));
     }
     let name = name_of(layer);
     let named = is_version(layer) && !name.is_empty();
@@ -370,7 +373,7 @@ pub(super) fn adds(cx: &PlaceCx<'_>, reaches: &[Reach], words: &PaneWords) -> Ve
     if glyph.layers.iter().any(Layer::is_master_layer)
         && let Some(rules) = range_here(font, reaches, weight, cx.view.doc.along)
     {
-        let there = alternates(glyph, &rules);
+        let there = alternates(font, glyph, &rules);
         let add = if there.is_empty() {
             Add::Ask("layers.setAlternate", json!({ "glyph": glyph.name, "allMasters": true, "ranges": ranges(font, &rules) }))
         } else {
@@ -398,7 +401,7 @@ impl Layers {
                 let mut turned = None;
                 ui.push_id(("range", &reach.tag), |ui| {
                     Section::new("range.axis", &reach.name)
-                        .show(ui, cx, |ui, _| turned = from_to(ui, reach, rule_of(layer, reach.axis), off, &words));
+                        .show(ui, cx, |ui, _| turned = from_to(ui, reach, rule_of(&font, layer, reach.axis), off, &words));
                 });
                 let Some((first, turn)) = turned else { continue };
                 // On its way the range may become that of another drawing, which stays what it is.
@@ -422,7 +425,7 @@ impl Layers {
             });
             if let Some((reach, turn)) = turned {
                 follow(cx, StepWords::english().change_place.as_str(), turn, |v| {
-                    let own = |axis: usize| layer.info.attrs.coordinates.get(axis).copied().flatten();
+                    let own = |axis: usize| layer.info.attrs.coordinates.at_place(&font.axes, axis);
                     let at = |axis: usize| if axis == reach.axis { reach.design(v) } else { own(axis) };
                     let places: Map<String, Value> = font.axes.iter().enumerate().map(|(axis, a)| (a.tag.clone(), json!(at(axis)))).collect();
                     CommandRef::with_params("layers.setIntermediate", json!({ "glyph": glyph.name, "layers": [id], "coordinates": places }))
@@ -434,8 +437,8 @@ impl Layers {
 
 /// The place of the in-between drawing `layer` on an axis: its own, or that of the weight it belongs to.
 fn place_on(font: &Font, layer: &Layer, axis: usize) -> Option<f64> {
-    let own = layer.info.attrs.coordinates.get(axis).copied().flatten();
-    own.or_else(|| font.master(&layer.master).ok().map(|m| axes::design_value(&m.location, axis)))
+    let own = layer.info.attrs.coordinates.at_place(&font.axes, axis);
+    own.or_else(|| font.master(&layer.master).ok().map(|m| m.location.design(&font.axes, axis)))
 }
 
 /// Whether `layer` is an in-between drawing, which stands at a place of its own.
@@ -488,17 +491,18 @@ fn from_to(ui: &mut Ui, reach: &Reach, rule: AxisRule, off: bool, words: &PaneWo
 /// Sets From (`first`) or To of the alternate `id` of `glyph` on one axis, in every weight.
 fn set_range(font: &Font, glyph: &Glyph, id: &str, reach: &Reach, first: bool, v: f64) -> CommandRef {
     let old = glyph.layers.iter().find(|l| l.id == id).map(|l| l.info.attrs.axis_rules.clone()).unwrap_or_default();
-    let mut rules: Vec<AxisRule> = (0..font.axes.len()).map(|i| old.get(i).copied().unwrap_or_default()).collect();
+    let mut rules: Vec<AxisRule> = (0..font.axes.len()).map(|i| old.at_place(&font.axes, i)).collect();
     if let Some(rule) = rules.get_mut(reach.axis) {
         *rule = reach.with(*rule, first, v);
     }
-    CommandRef::with_params("layers.setAlternate", json!({ "glyph": glyph.name, "layers": alternates(glyph, &old), "ranges": ranges(font, &rules) }))
+    let layers = alternates(font, glyph, &old.in_order(&font.axes));
+    CommandRef::with_params("layers.setAlternate", json!({ "glyph": glyph.name, "layers": layers, "ranges": ranges(font, &rules) }))
 }
 
 /// Makes versions of the drawings that go together with `layer`. Those without a name get the next one, the same in every
 /// weight.
 pub(super) fn back_to_version(cx: &mut PlaceCx<'_>, glyph: &Glyph, layer: &Layer) {
-    let ids = together(glyph, &layer.id);
+    let ids = together(&cx.view.doc.font, glyph, &layer.id);
     let all: Vec<&Layer> = glyph.layers.iter().filter(|l| ids.contains(&l.id)).collect();
     let on = json!({ "glyph": glyph.name, "layers": ids });
     let mut steps = Vec::new();

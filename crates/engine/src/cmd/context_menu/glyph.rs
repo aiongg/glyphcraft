@@ -23,11 +23,9 @@ pub const COPY_FORMATS: [(&str, &str); 6] = [
 /// The swatches: the twelve label colours, then No Color (`value` null). `steps` colour `glyphs`; `layerSteps` colour
 /// their layer `layer` (all their layers' own label when `layer` is `None`: the command's default).
 pub fn colors(font: &Font, glyphs: &[String], layer: Option<&str>) -> Vec<Value> {
-    let shared: Option<Option<u8>> = {
-        let mut labels = glyphs.iter().filter_map(|n| font.glyph(n)).map(|g| match g.info.color {
-            Some(ColorLabel::Index(i)) => Some(i),
-            _ => None,
-        });
+    // A label of its own color is none of the swatches, nor No Color: as in Font View's menu.
+    let shared: Option<Option<ColorLabel>> = {
+        let mut labels = glyphs.iter().filter_map(|n| font.glyph(n)).map(|g| g.info.color);
         labels.next().filter(|first| labels.all(|l| l == *first))
     };
     let swatch = |value: Option<u8>, label: &str| {
@@ -41,7 +39,7 @@ pub fn colors(font: &Font, glyphs: &[String], layer: Option<&str>) -> Vec<Value>
         json!({
             "value": color,
             "label": label,
-            "checked": shared == Some(value),
+            "checked": shared == Some(value.map(ColorLabel::Index)),
             "steps": [step("glyph.setColorLabel", json!({"glyphs": glyphs, "color": color}))],
             "layerSteps": [step("glyph.setLayerColorLabel", Value::Object(layer_params))],
         })

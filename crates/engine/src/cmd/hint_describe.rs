@@ -217,11 +217,11 @@ fn delta_table(font: &Font, picked: &[(usize, &TtInstruction)]) -> Value {
     let statics: Vec<_> = font.instances.iter().filter(|i| i.kind.as_deref() != Some("variable")).collect();
     if statics.is_empty() {
         for m in font.masters.iter() {
-            add(delta_column_key(&m.location), &m.name, "master", &mut columns);
+            add(delta_column_key(&m.location.in_order(&font.axes)), &m.name, "master", &mut columns);
         }
     } else {
         for i in statics {
-            add(delta_column_key(&i.location), &i.name, "instance", &mut columns);
+            add(delta_column_key(&i.location.in_order(&font.axes)), &i.name, "instance", &mut columns);
         }
     }
     let cells_of: Vec<_> = picked

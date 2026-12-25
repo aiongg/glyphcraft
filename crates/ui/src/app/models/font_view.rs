@@ -12,13 +12,15 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use craft::behavior::kurbo::{BezPath, PathEl, Point, Shape as _};
+use craft::behavior::kurbo::{BezPath, PathEl, Point};
 use craft::ui::contract::{PlainData, Tracked};
 use glyphcraft_engine::cmd::status;
 use glyphcraft_engine::cmd::stroke::shown_outline;
+use glyphcraft_engine::interp_cache::parts_read;
 use glyphcraft_engine::model::glyphdata::GlyphData;
 use glyphcraft_engine::model::strike::BitmapStrike;
 use glyphcraft_engine::model::{ColorLabel, Font, Glyph, GlyphProps, Prop, PropSource, Shape, glyph_order, glyph_props, keeps_alternates, metric};
+use glyphcraft_spacing::{Field, glyph_metric};
 use serde_json::Value;
 
 use super::ProjectCx;
@@ -35,9 +37,6 @@ pub const MAX_CELL_POINTS: usize = 8_192;
 /// Line pieces per quadratic and per cubic segment: enough for a cell of the largest size.
 const QUAD_STEPS: usize = 6;
 const CUBIC_STEPS: usize = 8;
-/// How deep components are followed to find the glyphs a cell outline depends on, and how many.
-const MAX_DEPTH: usize = 8;
-const MAX_DEPS: usize = 64;
 /// Most cached outlines; past this the cache starts again empty.
 const MAX_CACHED: usize = 65_536;
 /// Most bytes of strike bitmaps the cells keep.
@@ -201,8 +200,8 @@ type CachedOutline = (Vec<Arc<Glyph>>, Arc<CellArt>, [f32; 2]);
 #[derive(Default)]
 pub struct OutlineCache {
     master: String,
-    /// What the colour drawings were made with (`canvas::color::stamp`).
-    color: u64,
+    /// What the colour drawings were made with: `canvas::color::stamp`, and the state of the files they draw from.
+    color: (u64, u64),
     entries: HashMap<String, CachedOutline>,
     strikes: StrikeCache,
 }
@@ -210,8 +209,9 @@ pub struct OutlineCache {
 /// Strike bitmaps kept across projections, by glyph name, for one strike of one strike list.
 #[derive(Default)]
 struct StrikeCache {
-    /// The font's strike list they were made from (its address) and the strike's size and depth.
-    source: usize,
+    /// The font's strike list they were made from and the strike's size and depth. The list is held, so no other one
+    /// can have its address.
+    source: Option<Arc<Vec<BitmapStrike>>>,
     strike: (u16, u8),
     entries: HashMap<String, Option<Arc<StrikeCell>>>,
     bytes: usize,
@@ -222,10 +222,10 @@ struct StrikeCache {
 impl StrikeCache {
     /// The bitmap of `glyph` in `strike`; `None` when the strike has none, or the cache is full.
     fn cell(&mut self, strikes: &Arc<Vec<BitmapStrike>>, strike: &BitmapStrike, glyph: &str) -> Option<Arc<StrikeCell>> {
-        let source = Arc::as_ptr(strikes) as usize;
-        if self.source != source || self.strike != (strike.ppem, strike.depth) || self.entries.len() > MAX_CACHED {
+        let same = self.source.as_ref().is_some_and(|held| Arc::ptr_eq(held, strikes));
+        if !same || self.strike != (strike.ppem, strike.depth) || self.entries.len() > MAX_CACHED {
             let next = self.next;
-            *self = StrikeCache { source, strike: (strike.ppem, strike.depth), next, ..StrikeCache::default() };
+            *self = StrikeCache { source: Some(Arc::clone(strikes)), strike: (strike.ppem, strike.depth), next, ..StrikeCache::default() };
         }
         if let Some(kept) = self.entries.get(glyph) {
             return kept.clone();
@@ -281,7 +281,8 @@ pub fn project(model: &mut Tracked<FontViewModel>, cache: &mut OutlineCache, fil
     let order = glyph_order(&font);
     let arcs = font.glyphs.as_arcs();
     let by_name: HashMap<&str, &Arc<Glyph>> = arcs.iter().map(|g| (g.name.as_str(), g)).collect();
-    let stamp = color::stamp(&font, &master);
+    let assets: Arc<glyphcraft_engine::kept_files::FilesSeen> = cx.session.files_seen();
+    let stamp = (color::stamp(&font, &master), assets.number());
     if cache.master != master || cache.color != stamp || cache.entries.len() > MAX_CACHED {
         let strikes = std::mem::take(&mut cache.strikes);
         *cache = OutlineCache { master: master.clone(), color: stamp, entries: HashMap::new(), strikes };
@@ -293,9 +294,8 @@ pub fn project(model: &mut Tracked<FontViewModel>, cache: &mut OutlineCache, fil
         StrikeShown { ppem: s.ppem, depth: s.depth, ascent, descent, magnification }
     });
     files.follow(cx.session.active().map(|d| d.id));
-    let assets = cx.session.assets();
     let mode = color::cell_mode(&font, &master, false);
-    let mut src = color::Sources { assets: assets.as_ref(), files, text: color::TEXT, palette: 0 };
+    let mut src = color::Sources { assets: &*assets, files, text: color::TEXT, palette: 0 };
     let defs = status::definitions(&font);
     let statuses: Vec<StatusChoice> = defs.iter().map(|d| StatusChoice { code: d.code, name: d.name.clone(), color: status_rgba(d.color) }).collect();
     let mut glyphs: Vec<&Arc<Glyph>> = Vec::with_capacity(order.len());
@@ -540,20 +540,13 @@ impl Cell<'_> {
     /// The metric columns' values in the shown master.
     fn number(&self, column: Column) -> Option<f64> {
         let layer = self.glyph.layer(self.master)?;
-        if column == Column::Width {
-            return Some(layer.width);
-        }
-        let outline = self.font.outline_of(self.glyph, self.master).ok()?;
-        if outline.elements().is_empty() {
-            return None;
-        }
-        let bounds = outline.bounding_box();
-        match column {
-            Column::Lsb => Some(bounds.x0),
-            Column::Rsb => Some(layer.width - bounds.x1),
-            _ => None,
-        }
-        .filter(|n| n.is_finite())
+        let field = match column {
+            Column::Lsb => Field::Left,
+            Column::Rsb => Field::Right,
+            Column::Width => Field::Width,
+            _ => return None,
+        };
+        glyph_metric(self.font, self.glyph, layer, field).ok().flatten().filter(|n| n.is_finite())
     }
 
     fn sort_value(&self, column: Column) -> SortValue {
@@ -632,27 +625,11 @@ fn vertical_reach(contours: &[Vec<[f32; 2]>]) -> [f32; 2] {
     contours.iter().flatten().filter(|[_, y]| y.is_finite()).fold([0.0_f32; 2], |[top, bottom], [_, y]| [top.max(*y), bottom.min(*y)])
 }
 
-/// The glyph and the glyphs its master layer reaches through components, at most [`MAX_DEPS`] of them.
-fn dependencies(glyph: &Arc<Glyph>, master: &str, by_name: &HashMap<&str, &Arc<Glyph>>) -> Vec<Arc<Glyph>> {
-    let mut out = vec![Arc::clone(glyph)];
-    let mut next = vec![(Arc::clone(glyph), 0usize)];
-    while let Some((g, depth)) = next.pop() {
-        if depth >= MAX_DEPTH {
-            continue;
-        }
-        for name in components(&g, master) {
-            if out.len() >= MAX_DEPS {
-                return out;
-            }
-            if let Some(base) = by_name.get(name)
-                && !out.iter().any(|d| Arc::ptr_eq(d, base))
-            {
-                out.push(Arc::clone(base));
-                next.push((Arc::clone(base), depth + 1));
-            }
-        }
-    }
-    out
+/// The glyph and every glyph its outline can be drawn from: components at any depth, and corners, caps, segments and
+/// brushes with theirs ([`parts_read`]).
+fn dependencies(font: &Font, glyph: &Arc<Glyph>, by_name: &HashMap<&str, &Arc<Glyph>>) -> Vec<Arc<Glyph>> {
+    let read = parts_read(font, std::slice::from_ref(&glyph.name));
+    read.iter().filter_map(|name| by_name.get(name.as_str()).map(|g| Arc::clone(g))).collect()
 }
 
 /// The cell outline of `glyph` with its highest and lowest point: the cached one while none of the glyphs it was made
@@ -666,7 +643,7 @@ fn art(
     mode: &color::Mode,
     src: &mut color::Sources<'_>,
 ) -> (Arc<CellArt>, [f32; 2]) {
-    let deps = dependencies(glyph, master, by_name);
+    let deps = dependencies(font, glyph, by_name);
     if let Some((held, art, reach)) = cache.entries.get(&glyph.name)
         && held.len() == deps.len()
         && held.iter().zip(&deps).all(|(a, b)| Arc::ptr_eq(a, b))
@@ -743,4 +720,26 @@ pub fn flatten(path: &BezPath) -> Vec<Vec<[f32; 2]>> {
     }
     out.retain(|c| c.iter().all(|[x, y]| x.is_finite() && y.is_finite()));
     out
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use glyphcraft_engine::Session;
+    use serde_json::json;
+
+    use super::*;
+
+    /// The list is told apart by its address, so it must not be freed while the cache stands for it.
+    #[test]
+    fn the_strike_cache_holds_the_list_it_was_made_from() {
+        let mut session = Session::with_document();
+        session.execute("bitmap.setStrikes", &json!({"add": [{"ppem": 12}]})).unwrap();
+        let strikes = Arc::clone(&session.font().unwrap().bitmap_strikes);
+        let before = Arc::strong_count(&strikes);
+        let mut cache = StrikeCache::default();
+        cache.cell(&strikes, strikes.first().unwrap(), "A");
+        assert_eq!(Arc::strong_count(&strikes), before + 1);
+    }
 }

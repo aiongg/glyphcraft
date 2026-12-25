@@ -253,14 +253,16 @@ fn a_locked_glyph_refuses_edits() {
     s.begin("Drag").unwrap();
     assert!(matches!(s.preview("path.addPath", &json!({"glyph": "A", "nodes": rect(0.0, 0.0, 1.0, 1.0)})), Err(EngineError::Locked(_))));
     s.cancel().unwrap();
-    // Other glyphs, and unlocking, are fine; after unlocking the glyph can be edited.
-    run(&mut s, "path.addPath", json!({"glyph": "B", "nodes": rect(0.0, 0.0, 1.0, 1.0)}));
-    run(&mut s, "glyph.setUnicodes", json!({"glyphs": ["A"], "unicodes": ["0041"]}));
-    s.edit("Unlock", |font| {
+    // An edit does not take the lock off on the way either.
+    let e = s.edit("Unlock", |font| {
         font.glyph_mut("A")?.info.locked = false;
         Ok(())
-    })
-    .unwrap();
+    });
+    assert!(matches!(e, Err(EngineError::Locked(ref g)) if g == "A"), "{e:?}");
+    // Other glyphs, and what is no drawing, are fine; after Unlock Glyph the glyph can be edited.
+    run(&mut s, "path.addPath", json!({"glyph": "B", "nodes": rect(0.0, 0.0, 1.0, 1.0)}));
+    run(&mut s, "glyph.setUnicodes", json!({"glyphs": ["A"], "unicodes": ["0041"]}));
+    run(&mut s, "glyph.toggleLocked", json!({"glyphs": ["A"], "locked": false}));
     run(&mut s, "path.addPath", json!({"glyph": "A", "nodes": rect(0.0, 0.0, 1.0, 1.0)}));
 }
 

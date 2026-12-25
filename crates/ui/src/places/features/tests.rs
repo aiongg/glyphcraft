@@ -338,6 +338,18 @@ fn a_rule_runs_before_another_and_goes_by_a_key() {
     assert_eq!(code(&t), "sub h' n by H;\n");
 }
 
+/// The rule one moves stays the chosen one, so the same key moves it further.
+#[test]
+fn a_rule_that_moved_is_moved_on_by_the_same_key() {
+    let mut t = feature("calt", "sub h' n by H;\nsub h' o by n;\nsub h' h by o;\n");
+    select(&mut t, "(h) n → H");
+    for _ in 0..2 {
+        key(&mut t, "ArrowDown", json!({"alt": true}));
+        t.frames(3);
+    }
+    assert_eq!(code(&t), "sub h' o by n;\nsub h' h by o;\nsub h' n by H;\n");
+}
+
 #[test]
 fn a_rule_the_app_wrote_is_taken_over_when_a_change_of_it_is_kept() {
     let mut t = started();
@@ -1468,8 +1480,37 @@ fn a_feature_typed_by_its_tag_is_the_one_that_is_added() {
     press(&mut t, "Add Feature…");
     enter(&mut t, "Search features", "liga");
     t.frames(3);
-    let names: Vec<String> = t.app.session.font().unwrap().features.features.iter().map(|f| f.name.clone()).collect();
-    assert_eq!(names, ["liga"]);
+    assert_eq!(names(&t, "feature"), ["liga"]);
+}
+
+fn chosen(t: &TestApp) -> Vec<String> {
+    t.app.view.font_info.features.selected.iter().map(|key| key.name.clone()).collect()
+}
+
+/// The picker hands what follows to the command that adds the feature.
+#[test]
+fn the_feature_one_adds_is_chosen_and_begins_its_first_rule() {
+    let mut t = feature("ss01", "sub n by o;");
+    press(&mut t, "Add Feature…");
+    enter(&mut t, "Search features", "calt");
+    t.frames(4);
+    assert_eq!((names(&t, "feature"), chosen(&t)), (vec!["ss01".to_string(), "calt".into()], vec!["calt".to_string()]));
+    assert_eq!(count(&mut t, "Kind of rule"), 1);
+}
+
+/// One feature more than before is not always one that somebody added here.
+#[test]
+fn a_feature_that_comes_back_or_comes_from_elsewhere_leaves_what_is_chosen() {
+    let mut t = feature("ss01", "sub n by o;");
+    run(&mut t, "font.features.addFeature", json!({"tag": "calt", "code": ""}));
+    t.frames(4);
+    assert_eq!(chosen(&t), ["ss01"], "added by a script");
+    run(&mut t, "font.features.remove", json!({"entries": [{"kind": "feature", "name": "calt"}]}));
+    t.frames(4);
+    run(&mut t, "edit.undo", json!({}));
+    t.frames(4);
+    assert_eq!((names(&t, "feature").len(), chosen(&t)), (2, vec!["ss01".to_string()]), "Undo brought it back");
+    assert_eq!(count(&mut t, "Kind of rule"), 0);
 }
 
 /// The kind of rule gives its first field the keyboard, and a letter is typed there by its name.
@@ -1512,4 +1553,84 @@ fn a_language_goes_with_its_rules() {
     let code = code(&t);
     assert!(code.contains("sub h by n;") && !code.contains("sub n by o;"), "{code}");
     assert_eq!((steps(&t), count(&mut t, "Remove Language: Turkish")), (before + 1, 0));
+}
+
+#[test]
+fn fractions_that_lack_small_figures_offer_to_make_them_from_the_figures() {
+    let mut t = started();
+    for (name, code) in [("one", "0031"), ("two", "0032"), ("onehalf", "00BD"), ("fraction", "2044")] {
+        add_letter(&mut t.app.session, name, Some(code));
+    }
+    // A numerator somebody drew stays as it is; an empty one is lacking like one that is not there.
+    add_letter(&mut t.app.session, "two.numr", None);
+    run(&mut t, "glyph.newGlyph", json!({"name": "one.numr"}));
+    run(&mut t, "font.features.addFeature", json!({"tag": "frac", "code": ""}));
+    run(&mut t, "font.features.setAutomatic", json!({"kind": "feature", "name": "frac", "automatic": true}));
+    go(&mut t, json!({"place": "features"}));
+    let shapes = |t: &TestApp, name: &str| t.app.session.font().unwrap().glyph(name).map(|g| g.layers[0].shapes.clone()).unwrap_or_default();
+    let (drawn, before) = (shapes(&t, "two.numr"), steps(&t));
+
+    press(&mut t, "Make Them from the Figures");
+    for name in ["one.numr", "one.dnom", "two.dnom"] {
+        assert!(!shapes(&t, name).is_empty(), "{name}");
+    }
+    assert_eq!(shapes(&t, "two.numr"), drawn);
+    assert!(code(&t).contains("lookup frac_numr"), "{}", code(&t));
+    assert_eq!(steps(&t), before + 1);
+    assert_eq!(count(&mut t, "Make Them from the Figures"), 0);
+}
+
+#[test]
+fn a_small_figure_empty_in_one_master_is_made_there_alone_and_a_locked_one_is_named() {
+    let mut t = started();
+    for (name, code) in [("one", "0031"), ("two", "0032"), ("fraction", "2044")] {
+        add_letter(&mut t.app.session, name, Some(code));
+    }
+    add_letter(&mut t.app.session, "one.dnom", None);
+    add_letter(&mut t.app.session, "two.dnom", None);
+    let masters = masters(&t.app.session);
+    let last = t.app.session.font().unwrap().masters.last().unwrap().name.clone();
+    run(&mut t, "glyph.newGlyph", json!({"name": "one.numr"}));
+    run(&mut t, "path.addRectangle", json!({"glyph": "one.numr", "layer": masters[0], "x": 0, "y": 0, "width": 100, "height": 100}));
+    run(&mut t, "glyph.newGlyph", json!({"name": "two.numr"}));
+    run(&mut t, "glyph.toggleLocked", json!({"glyph": "two.numr", "locked": true}));
+    run(&mut t, "font.features.addFeature", json!({"tag": "frac", "code": ""}));
+    run(&mut t, "font.features.setAutomatic", json!({"kind": "feature", "name": "frac", "automatic": true}));
+    go(&mut t, json!({"place": "features"}));
+    let shapes = |t: &TestApp, master: &str| t.app.session.font().unwrap().glyph("one.numr").unwrap().layer(master).unwrap().shapes.clone();
+    let drawn = shapes(&t, &masters[0]);
+    for line in ["No numerators for 1 in ", "Locked, so not made: two.numr"] {
+        assert!(t.frames.texts().iter().any(|run| run.text.starts_with(line)), "{line}");
+    }
+    assert!(t.frames.texts().iter().any(|run| run.text.contains(&last)));
+
+    press(&mut t, "Make Them from the Figures");
+    assert_eq!(shapes(&t, &masters[0]), drawn);
+    assert!(!shapes(&t, masters.last().unwrap()).is_empty());
+}
+
+/// Undo of a deleted feature adds none: no rule is begun for the one that is chosen.
+#[test]
+fn undo_of_a_deleted_feature_begins_no_rule() {
+    let mut t = started();
+    run(&mut t, "font.features.addFeature", json!({"tag": "liga", "code": "sub n by o;"}));
+    run(&mut t, "font.features.addFeature", json!({"tag": "dlig"}));
+    go(&mut t, json!({"place": "features"}));
+    t.frames(4);
+    run(&mut t, "font.features.remove", json!({"entries": [{"kind": "feature", "name": "liga"}]}));
+    t.frames(4);
+    let before = count(&mut t, FROM);
+    run(&mut t, "edit.undo", json!({}));
+    t.frames(4);
+    assert_eq!(count(&mut t, FROM), before);
+    // Nor is one that a step done again brings, the last step there is to do again.
+    go(&mut t, json!({"place": "proof"}));
+    run(&mut t, "font.features.addFeature", json!({"tag": "salt"}));
+    run(&mut t, "edit.undo", json!({}));
+    go(&mut t, json!({"place": "features"}));
+    t.frames(4);
+    let before = count(&mut t, FROM);
+    run(&mut t, "edit.redo", json!({}));
+    t.frames(4);
+    assert_eq!(count(&mut t, FROM), before);
 }

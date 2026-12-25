@@ -44,10 +44,10 @@ craft::ui::words! {
         anchors: "glyphcraftCompatibility.anchors" = "Different anchors";
         kink: "glyphcraftCompatibility.kink" = "Kink between masters";
         crosses: "glyphcraftCompatibility.crosses" = "Path crosses itself";
-        closed: "glyphcraftCompatibility.closed" = "Path closed up";
+        closed: "glyphcraftCompatibility.closed" = "Path nearly collapsed";
         handle: "glyphcraftCompatibility.handle" = "Handle points back";
         /// The sign at a glyph that keeps variable fonts and calculated styles from being made.
-        stops: "glyphcraftCompatibility.stops" = "Not compatible";
+        stops: "glyphcraftCompatibility.stops" = "Doesn’t match";
         /// The sign at a glyph that is calculated and comes out wrong, where no style is named.
         distorts: "glyphcraftCompatibility.distorts" = "Distorted";
         /// The row over those of the glyphs that another place asked for: it brings back the others.
@@ -57,14 +57,14 @@ craft::ui::words! {
         beyond: "glyphcraftCompatibility.beyond" = "Beyond the last master";
         extrapolated: "glyphcraftCompatibility.extrapolated" = "Beyond the last master, shapes are extrapolated";
         goes_past: "glyphcraftCompatibility.goesPast" = "Goes past the last master";
-        map_turns: "glyphcraftCompatibility.mapTurns" = "Axis map turns back";
+        map_turns: "glyphcraftCompatibility.mapTurns" = "Axis map goes backwards";
         end_at_last: "glyphcraftCompatibility.endAtLast" = "End at Last Master";
         looking: "glyphcraftCompatibility.looking" = "Checking…";
         fix: "glyphcraftCompatibility.fix" = "Fix";
         fix_all: "glyphcraftCompatibility.fixAll" = "Fix All";
         /// Why the repair of a glyph is off.
         alone: "glyphcraftCompatibility.alone" = "No drawing to redraw from";
-        apart: "glyphcraftCompatibility.apart" = "Other masters don't blend";
+        apart: "glyphcraftCompatibility.apart" = "Other masters don’t match";
         check: "glyphcraftCompatibility.check" = "Check Again";
         grid: "glyphcraftCompatibility.grid" = "Show in Grid";
         next: "glyphcraftCompatibility.next" = "Next Problem";
@@ -428,7 +428,7 @@ impl Weights {
         }
         if !turned.is_empty() {
             let checks = ["check.variations.contourOrder", "check.variations.wrongStartPoint"];
-            calls.push(json!({ "checks": checks, "glyphs": turned, "safeOnly": false, "keepOriginal": "none" }));
+            calls.push(json!({ "checks": checks, "glyphs": turned, "safeOnly": false, "keepOriginal": "none", "maxResults": blending::ALL_RESULTS }));
         }
         calls
     }

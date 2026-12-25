@@ -29,7 +29,7 @@ pub fn specs() -> Vec<CommandSpec> {
         "Describe Glyph Outlines",
         [],
         None,
-        "{glyphs?: [names] (default every glyph, in font order), from?: index into that list (default 0), count?: 1-2000 (default 2000), master?: id (default the first master), location?: {axis tag: internal coordinate} (axes left out take the master's coordinate), since?: revision} the outlines a glyph grid or text view fills, in font units, as SVG path data: strokes expanded, masks applied, components resolved; with `location`, each glyph interpolated there; with `since` (the current revision or one in the undo or redo history), a glyph that has not changed since then, nor any glyph its components use, is listed as {name, unchanged: true} only → {revision, master, glyphs: [{name, width (null when missing), outline, box: [xMin, yMin, xMax, yMax] | null, empty, missing (no layer on the master, or not interpolable at `location`)}], next: index of the next page | null}",
+        "{glyphs?: [names] (default every glyph, in font order), from?: index into that list (default 0), count?: 1-2000 (default 2000), master?: id (default the first master), location?: {axis tag: internal coordinate} (axes left out take the master's coordinate), since?: revision} the outlines a glyph grid or text view fills, in font units, as SVG path data: strokes expanded, masks applied, components resolved; with `location`, each glyph interpolated there; with `since` (the current revision or one in the undo or redo history), a glyph that has not changed since then, nor any glyph its components use, is listed as {name, unchanged: true} only; it compares two revisions of the font, so ask without it for a master or location you have not asked for before → {revision, master, glyphs: [{name, width (null when missing), outline, box: [xMin, yMin, xMax, yMax] | null, empty, missing (no layer on the master, or not interpolable at `location`)}], next: index of the next page | null}",
         has_doc,
         glyph_outlines
     )]
@@ -63,7 +63,7 @@ fn glyph_outlines(s: &mut Session, v: &Value) -> Result<Value> {
     let master_id = master.id.clone();
     let view = match p.opt_object("location")? {
         Some(map) => {
-            let loc = location_of(&p, &font, &master.location, map)?;
+            let loc = location_of(&p, &font, &master.location.in_order(&font.axes), map)?;
             let view = s.location_view(&loc, &page).map_err(|e| e.refusing(|why| p.bad(format!("`location`: {why}"))))?;
             let id = view.masters.first().map(|m| m.id.clone()).ok_or_else(|| p.bad("`location` gave no layer"))?;
             Some((view, id))
@@ -136,7 +136,7 @@ pub(super) fn font_at(doc: &DocState, revision: u64) -> Option<Arc<Font>> {
 /// Whether what every outline depends on beyond the glyphs themselves is the same in both fonts.
 pub(super) fn same_frame(now: &Font, then: &Font) -> bool {
     (Arc::ptr_eq(&now.masters, &then.masters) || now.masters == then.masters)
-        && (Arc::ptr_eq(&now.axes, &then.axes) || now.axes == then.axes)
+        && (now.axes.shares(&then.axes) || now.axes == then.axes)
         && format_version(now) == format_version(then)
 }
 

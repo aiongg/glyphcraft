@@ -10,10 +10,10 @@
 
 use craft::ui::runtime::commands::CommandRef;
 use glyphcraft_engine::cmd::special_layers::{Begins, begins_from, keeps_its_parts};
-use glyphcraft_engine::components::align::is_aligned;
 use glyphcraft_engine::interp::instance::is_drawn;
 use glyphcraft_engine::stem_width;
 use glyphcraft_model::{Font, Glyph, Layer, Shape, axes};
+use glyphcraft_spacing::derives_metrics;
 use serde_json::{Value, json};
 
 use super::add::LEVEL;
@@ -93,7 +93,7 @@ pub fn of(doc: &Doc, glyph: &Glyph, layer: &str) -> Again {
     // Parts bring the weight of their own letters; only the room they stand in is the other drawing's.
     if !own.shapes.iter().any(|s| matches!(s, Shape::Path(_))) {
         if let Some(from) = &copied
-            && (!is_aligned(font, own) || keeps_its_parts(font, glyph, own))
+            && (!derives_metrics(font, own) || doc.data.as_deref().is_some_and(|data| keeps_its_parts(font, data, glyph, own)))
             && let Some(more) = first_part(own).and_then(|part| Some(font.glyph(part)?.layer(layer)?.width - font.glyph(part)?.layer(from)?.width))
         {
             steps.push(step("spacing.setWidth", json!({ "glyphs": [name], "layer": layer, "value": (own.width + more).max(0.0).round() })));
@@ -117,7 +117,7 @@ pub fn of(doc: &Doc, glyph: &Glyph, layer: &str) -> Again {
         }
     }
     // A side that follows another letter follows it again.
-    let links = Links::read(font);
+    let links = Links::read_at(font, Some(layer));
     if [Side::Left, Side::Right].iter().any(|side| links.of(name, *side).is_some()) {
         steps.push(step("glyph.updateMetrics", json!({ "glyphs": [name], "layer": layer, "keepComposites": true })));
     }
@@ -127,7 +127,7 @@ pub fn of(doc: &Doc, glyph: &Glyph, layer: &str) -> Again {
 /// Whether the master `a` is bolder than `b`; `None` where they differ in something else, or not in their weight.
 pub fn bolder(font: &Font, a: &str, b: &str) -> Option<bool> {
     let i = font.axes.iter().position(|axis| axis.tag == "wght").filter(|_| heavier_only(font, a, b))?;
-    let weight = |id: &str| font.master(id).ok().map(|m| axes::mapping(font, i).to_user(axes::design_value(&m.location, i)));
+    let weight = |id: &str| font.master(id).ok().map(|m| axes::mapping(font, i).to_user(m.location.design(&font.axes, i)));
     Some(weight(a)? > weight(b)?)
 }
 
@@ -138,7 +138,7 @@ fn first_part(layer: &Layer) -> Option<&str> {
 /// Whether two masters differ in their weight and in nothing else.
 fn heavier_only(font: &Font, a: &str, b: &str) -> bool {
     let (Ok(a), Ok(b)) = (font.master(a), font.master(b)) else { return false };
-    let apart = |i: usize| (axes::design_value(&a.location, i) - axes::design_value(&b.location, i)).abs() >= APART;
+    let apart = |i: usize| (a.location.design(&font.axes, i) - b.location.design(&font.axes, i)).abs() >= APART;
     font.axes.iter().enumerate().all(|(i, axis)| apart(i) == (axis.tag == "wght"))
 }
 

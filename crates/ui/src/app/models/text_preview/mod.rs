@@ -332,7 +332,8 @@ pub fn project(models: &mut TextPreviewModels, cx: &mut ProjectCx<'_>, host: &Ho
     let doc = doc.unwrap_or_default();
 
     // The preview font, and the widths shaped through it that lines break on.
-    let font_key: FontKey = (doc.0, doc.1, master.clone());
+    let includes = cx.session.active().map_or(0, |d| cx.session.includes_seen(d).key);
+    let font_key: FontKey = (doc.0, doc.1, master.clone(), includes);
     let (shaper, wake) = cache.font.step(&font_key, cache.now, cx.session, host);
     let color_wake = match cx.session.font() {
         Ok(font) => cache.color.step(font, state.style.as_deref(), &master, doc, cache.now, cx.session, host),
@@ -660,13 +661,19 @@ fn row_master(font: &Font, shown: &str, size: f64, optical: bool) -> (String, Op
     let plain = (shown.to_string(), None);
     let Some(axis) = font.axes.iter().position(|a| a.tag.starts_with(OPTICAL_SIZE)).filter(|_| optical) else { return plain };
     let Some(home) = font.masters.iter().find(|m| m.id == shown) else { return plain };
-    let others =
-        |m: &glyphcraft_model::Master| m.location.iter().zip(&home.location).enumerate().all(|(i, (a, b))| i == axis || (a - b).abs() < 1e-9);
+    let others = |m: &glyphcraft_model::Master| {
+        m.location
+            .in_order(&font.axes)
+            .iter()
+            .zip(home.location.in_order(&font.axes).iter())
+            .enumerate()
+            .all(|(i, (a, b))| i == axis || (a - b).abs() < 1e-9)
+    };
     let family: Vec<(&str, f64)> = font
         .masters
         .iter()
         .filter(|m| others(m))
-        .filter_map(|m| m.location.get(axis).filter(|v| v.is_finite()).map(|v| (m.id.as_str(), *v)))
+        .filter_map(|m| m.location.in_order(&font.axes).get(axis).filter(|v| v.is_finite()).map(|v| (m.id.as_str(), *v)))
         .collect();
     let lo = family.iter().map(|(_, v)| *v).fold(f64::INFINITY, f64::min);
     let hi = family.iter().map(|(_, v)| *v).fold(f64::NEG_INFINITY, f64::max);

@@ -37,7 +37,12 @@ pub(crate) fn defined_twice_or_missing(ctx: &SourceCtx<'_>, _: &Params<'_>, sink
         }
     }
     for (c, names) in by_cid.iter().filter(|(_, n)| n.len() > 1) {
-        let message = format!("CID {c} has {} glyphs: {}.", names.len(), names_text(names.iter().copied()));
+        let message = format!(
+            "CID {c} has {} {glyphs}: {}.",
+            names.len(),
+            names_text(names.iter().copied()),
+            glyphs = glyphcraft_model::noun(names.len(), "glyph", "glyphs")
+        );
         let place = Location { glyph: names.first().map(|n| n.to_string()).unwrap_or_default(), ..Location::default() };
         sink.push(Hit::new("defined-twice", message).data("cid", f64::from(*c)).place(place));
     }

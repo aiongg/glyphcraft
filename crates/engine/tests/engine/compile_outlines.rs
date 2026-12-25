@@ -294,7 +294,7 @@ fn check_compatibility_fix_makes_the_line_of_one_master_a_curve() {
     // Another difference is still refused.
     let mut s = open("Other.glyphs", &text.replacen("(620,0,c)", "(620,0,c),\n(620,300,l)", 1));
     let e = s.execute("font.compile", &json!({ "formats": ["variable"], "checkCompatibility": "fix" })).unwrap_err().to_string();
-    assert!(e.contains("not compatible"), "{e}");
+    assert!(e.contains("do not match"), "{e}");
     // A font of one master has nothing to repair.
     let r = run(&mut composites(), "font.compile", json!({ "formats": ["ttf"], "checkCompatibility": "fix" }));
     assert!(!all_warnings(&r).iter().any(|w| w.contains("became curves")), "{r}");

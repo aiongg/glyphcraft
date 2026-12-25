@@ -11,8 +11,6 @@
 //! | The same place once the masters or axes changed | [`Stand::carried`] |
 //! | The font as it is there | [`crate::places::PlaceCx::view_at`] |
 
-use std::sync::Arc;
-
 use glyphcraft_model::{Axis, Font, Master, axes};
 
 use super::weights::{APART, Weight};
@@ -40,7 +38,7 @@ pub fn same(a: &[f64], b: &[f64]) -> bool {
 
 /// Where a master of `font` stands, with a value for every axis.
 pub fn values_of(font: &Font, master: &Master) -> Vec<f64> {
-    (0..font.axes.len()).map(|i| axes::design_value(&master.location, i)).collect()
+    (0..font.axes.len()).map(|i| master.location.design(&font.axes, i)).collect()
 }
 
 /// The master the font starts from.
@@ -103,9 +101,9 @@ impl Stand {
         let Some(origin) = origin(font) else { return Stand::default() };
         self.values.truncate(font.axes.len());
         for i in 0..font.axes.len() {
-            let home = axes::design_value(&origin.location, i);
+            let home = origin.location.design(&font.axes, i);
             let (low, high) = font.masters.iter().fold((home, home), |(low, high), master| {
-                let v = axes::design_value(&master.location, i);
+                let v = master.location.design(&font.axes, i);
                 (low.min(v), high.max(v))
             });
             let fit = |v: f64| if v.is_finite() { v.clamp(low, high) } else { home };
@@ -140,7 +138,7 @@ impl Stand {
         if let Some(there) = self.master.as_ref().and_then(|id| Stand::at_master(now, id)) {
             return there;
         }
-        let values = if Arc::ptr_eq(&before.axes, &now.axes) {
+        let values = if before.axes.shares(&now.axes) {
             self.values.clone()
         } else {
             // Of several axes with one tag each goes by its number among them.
@@ -160,14 +158,17 @@ impl Stand {
 mod tests {
     #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 
+    use glyphcraft_model::PerAxis;
+    use std::sync::Arc;
+
     use super::*;
 
     /// A font with these axes and a master at each of `places`, called `m0`, `m1` …; it starts from the first.
     fn font(tags: &[&str], places: &[&[f64]]) -> Font {
         let mut font = Font::new("Stands");
-        font.axes = Arc::new(tags.iter().map(|tag| Axis { name: (*tag).into(), tag: (*tag).into(), ..Axis::default() }).collect());
+        font.axes = tags.iter().map(|tag| Axis { name: (*tag).into(), tag: (*tag).into(), ..Axis::default() }).collect();
         let one = font.masters.first().unwrap().clone();
-        let masters = places.iter().enumerate().map(|(i, at)| Master { id: format!("m{i}"), location: at.to_vec(), ..one.clone() });
+        let masters = places.iter().enumerate().map(|(i, at)| Master { id: format!("m{i}"), location: PerAxis::as_read(at.to_vec()), ..one.clone() });
         font.masters = Arc::new(masters.collect());
         font
     }

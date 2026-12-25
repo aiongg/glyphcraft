@@ -5,9 +5,10 @@
 //! The entry is optional: Update writes it only when the font already has a `cpsp` entry (the
 //! user adds it from the Features tab's plus menu). Its code is one positioning rule that widens
 //! every capital by [`CPSP_SPACE`] units on each side, on the `Uppercase` class when the font has
-//! one to compile with, else on an inline list of the capitals.
+//! one to compile with, else on an inline list of the capitals. Beside an automatic class the
+//! capitals it does not hold are listed too.
 
-use super::classes::has_uppercase;
+use super::classes::{has_uppercase, in_uppercase};
 use super::{AutoContext, AutoEntry, Generator, MAX_GENERATED_BYTES};
 use crate::FeatureError;
 use crate::source_map::EntryKind;
@@ -47,15 +48,22 @@ impl Generator for Cpsp {
         // A disabled class is not compiled, an empty one holds nothing to widen, and Update
         // removes an automatic one without members.
         let mut classes = cx.existing().classes.iter().filter(|c| c.name == "Uppercase" && !c.disabled);
-        let has_class = classes.any(|c| if c.automatic { has_uppercase(cx) } else { !c.code.trim().is_empty() });
-        let target = if has_class {
-            "@Uppercase".to_string()
-        } else {
-            let bytes = capitals.iter().fold(0usize, |n, name| n.saturating_add(name.len()).saturating_add(1));
-            if bytes > MAX_GENERATED_BYTES {
-                return Err(FeatureError::Limit { what: "bytes of generated cpsp code", limit: MAX_GENERATED_BYTES });
-            }
-            format!("[{}]", capitals.join(" "))
+        let class = classes.find(|c| if c.automatic { has_uppercase(cx) } else { !c.code.trim().is_empty() });
+        // A class written by hand stands for what the user put in it. An automatic one holds the
+        // letters the glyph data calls capitals, which is less than [`is_capital`] takes.
+        let beside: Vec<&str> = match class {
+            None => capitals,
+            Some(c) if c.automatic => cx.glyphs().iter().filter(|g| is_capital(g) && !in_uppercase(g)).map(|g| g.name.as_str()).collect(),
+            Some(_) => Vec::new(),
+        };
+        let bytes = beside.iter().fold(0usize, |n, name| n.saturating_add(name.len()).saturating_add(1));
+        if bytes > MAX_GENERATED_BYTES {
+            return Err(FeatureError::Limit { what: "bytes of generated cpsp code", limit: MAX_GENERATED_BYTES });
+        }
+        let target = match (class, beside.is_empty()) {
+            (Some(_), true) => "@Uppercase".to_string(),
+            (Some(_), false) => format!("[@Uppercase {}]", beside.join(" ")),
+            (None, _) => format!("[{}]", beside.join(" ")),
         };
         let space = CPSP_SPACE;
         let advance = CPSP_SPACE.saturating_mul(2);
@@ -103,12 +111,16 @@ mod tests {
         );
     }
 
+    /// The same capitals are widened with and without the class: `B` is one by its code point only, which the
+    /// automatic class does not go by.
     #[test]
     fn cpsp_uses_the_uppercase_class_when_the_font_has_one() {
-        let mut features = Features::default();
-        features.classes.push(Snippet { name: "Uppercase".into(), code: "A B".into(), automatic: true, ..Snippet::default() });
-        let cx = AutoContext::new(glyphs(), Arc::new(features)).unwrap();
-        assert_eq!(CPSP.generate(&cx).unwrap()[0].code, "pos @Uppercase <5 0 10 0>;\n");
+        for (automatic, target) in [(true, "[@Uppercase B]"), (false, "@Uppercase")] {
+            let mut features = Features::default();
+            features.classes.push(Snippet { name: "Uppercase".into(), code: "A A.ss01".into(), automatic, ..Snippet::default() });
+            let cx = AutoContext::new(glyphs(), Arc::new(features)).unwrap();
+            assert_eq!(CPSP.generate(&cx).unwrap()[0].code, format!("pos {target} <5 0 10 0>;\n"), "{automatic}");
+        }
     }
 
     /// A disabled class is not in the compiled code, so the rule cannot use it.

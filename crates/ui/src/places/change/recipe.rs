@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::skipped::{Skipped, Why};
-use super::steps::{MAX_STEPS, Step};
+use super::steps::{Kind, MAX_STEPS, Step};
 
 /// Most characters of a name ending.
 const MAX_ENDING: usize = 32;
@@ -26,8 +26,15 @@ pub const MAX_FILE: usize = 1024 * 1024;
 pub struct Small {
     pub ending: String,
     pub feature: String,
-    pub up: f64,
+    /// `None`: the command's own default for the feature, which for numerators follows the figures.
+    pub up: Option<f64>,
     pub on: bool,
+}
+
+/// The sets of small figures that are made: an ending is one set's, the first of its sets that is on.
+pub fn turned_on(sets: &[Small]) -> impl Iterator<Item = &Small> {
+    let mut taken = HashSet::new();
+    sets.iter().filter(move |set| set.on && taken.insert(set.ending.as_str()))
 }
 
 /// What a change makes.
@@ -56,8 +63,8 @@ impl Make {
     }
 
     pub fn scripts() -> Make {
-        let set = |feature: &str, up: f64, on: bool| Small { ending: format!(".{feature}"), feature: feature.into(), up, on };
-        let sets = vec![set("sups", 350.0, true), set("subs", -150.0, true), set("numr", 280.0, false), set("dnom", 0.0, false)];
+        let set = |feature: &str, up: Option<f64>, on: bool| Small { ending: format!(".{feature}"), feature: feature.into(), up, on };
+        let sets = vec![set("sups", Some(350.0), true), set("subs", Some(-150.0), true), set("numr", None, false), set("dnom", Some(0.0), false)];
         Make::Small { size: 60.0, stems: 75.0, sets }
     }
 }
@@ -79,6 +86,10 @@ impl Recipe {
     pub fn sound(mut self) -> Recipe {
         self.steps.truncate(MAX_STEPS);
         self.steps = self.steps.into_iter().map(Step::sound).collect();
+        self.one_weight &= !self.takes_every_master();
+        if self.keeps_glyphs() {
+            self.make = Make::Same;
+        }
         let fit = |v: f64, low: f64, high: f64, other: f64| if v.is_finite() { v.clamp(low, high) } else { other };
         match &mut self.make {
             Make::Same => {}
@@ -93,7 +104,7 @@ impl Recipe {
                 sets.truncate(MAX_SMALL);
                 sets.retain(|s| ending_of(&s.ending).as_ref() == Some(&s.ending) && s.feature.len() == 4);
                 for set in sets {
-                    set.up = fit(set.up, -2000.0, 2000.0, 0.0);
+                    set.up = set.up.map(|up| fit(up, -2000.0, 2000.0, 0.0));
                 }
             }
         }
@@ -105,9 +116,30 @@ impl Recipe {
         self.make != Make::Same
     }
 
+    /// Whether a step works on every master whatever is chosen, so that there is no choice of masters.
+    pub fn takes_every_master(&self) -> bool {
+        self.steps.iter().any(|step| step.kind.takes_every_master())
+    }
+
+    /// Whether a step makes copies impossible: an accent makes the letters themselves.
+    pub fn keeps_glyphs(&self) -> bool {
+        self.steps.iter().any(|step| step.kind == Kind::Accent)
+    }
+
+    /// Whether its glyphs are those its steps find among the ones it is for. Copies are made first, and every one gets every
+    /// step.
+    pub fn finds(&self) -> bool {
+        !self.makes_new() && self.steps.iter().any(|step| step.kind.finds())
+    }
+
     /// Whether running it would change nothing.
     pub fn idle(&self) -> bool {
         self.make == Make::Same && self.steps.iter().all(Step::idle)
+    }
+
+    /// Whether a step names a glyph it cannot use: then nothing is done.
+    pub fn misfit(&self) -> bool {
+        self.steps.iter().any(Step::misfit)
     }
 
     /// The recipe as its file has it.
@@ -219,7 +251,7 @@ pub fn pairs(font: &Font, data: Option<&GlyphData>, recipe: &Recipe, names: &[Ar
             }
         }
         Make::Small { sets, .. } => {
-            for set in sets.iter().filter(|s| s.on) {
+            for set in turned_on(sets) {
                 for name in there.iter().copied() {
                     let left = if name.ends_with(set.ending.as_str()) {
                         Some((Arc::clone(name), Why::Suffix))
@@ -276,8 +308,15 @@ mod tests {
 
     use glyphcraft_model::{Font, Glyph};
 
-    use super::super::steps::Kind;
+    use super::super::steps::{Height, Side};
     use super::*;
+
+    #[test]
+    fn an_ending_is_made_by_one_set() {
+        let set = |feature: &str, on| Small { ending: ".sups".into(), feature: feature.into(), up: None, on };
+        let sets = [set("sups", false), set("subs", true), set("numr", true)];
+        assert_eq!(turned_on(&sets).map(|set| set.feature.as_str()).collect::<Vec<_>>(), ["subs"]);
+    }
 
     fn font(letters: &[(&str, Option<char>)]) -> Font {
         let mut font = Font::new("t");
@@ -338,9 +377,30 @@ mod tests {
         }
     }
 
+    /// The steps that find their glyphs come back too, with every master and without copies where they need that; the file of a
+    /// recipe without them has none of their keys.
+    #[test]
+    fn a_step_that_finds_its_glyphs_comes_back_from_its_file() {
+        let shape =
+            Step { part: "_corner.foot".into(), height: Height::XHeight, side: Side::Left, source: "n".into(), ..Step::new(Kind::Shape, 0.0) };
+        let accent = Step { part: "acutecomb".into(), ..Step::new(Kind::Accent, 0.0) };
+        let replace = Step { from: "acutecomb".into(), part: "acutecomb.001".into(), ..Step::new(Kind::Replace, 0.0) };
+        let back = |recipe: &Recipe| Recipe::read(recipe.written().as_bytes()).unwrap();
+        let of = |steps: &[&Step]| Recipe { make: Make::copies(), steps: steps.iter().copied().cloned().collect(), one_weight: true, again: false };
+
+        assert_eq!(back(&of(&[&shape])), of(&[&shape]));
+        assert_eq!(back(&of(&[&shape, &replace])), Recipe { one_weight: false, ..of(&[&shape, &replace]) });
+        assert_eq!(back(&of(&[&accent])), Recipe { one_weight: false, make: Make::Same, ..of(&[&accent]) });
+
+        let plain = of(&[&Step::new(Kind::Slant, 7.0)]);
+        assert_eq!(serde_json::to_value(&plain).unwrap()["steps"][0], json!({"kind": "slant", "a": 7.0, "b": 0.0, "way": "keep"}));
+        let odd = Step { part: "a".repeat(65), from: "b".into(), side: Side::Left, ..Step::new(Kind::Accent, 0.0) }.sound();
+        assert_eq!(odd, Step::new(Kind::Accent, 0.0), "no other glyph is meant by a name that is too long");
+    }
+
     #[test]
     fn a_recipe_comes_back_from_its_file_and_other_files_are_none() {
-        let steps: Vec<Step> = Kind::ALL.iter().map(|kind| Step::new(*kind, 7.0).sound()).take(MAX_STEPS).collect();
+        let steps: Vec<Step> = Kind::ALL.iter().filter(|kind| !kind.finds()).map(|kind| Step::new(*kind, 7.0).sound()).take(MAX_STEPS).collect();
         for make in [Make::Same, Make::copies(), Make::small_caps(), Make::scripts()] {
             let recipe = Recipe { make, steps: steps.clone(), one_weight: true, again: true };
             assert_eq!(Recipe::read(recipe.written().as_bytes()), Some(recipe));

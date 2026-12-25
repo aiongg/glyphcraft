@@ -38,7 +38,7 @@ craft::ui::words! {
         drop: "glyphcraftDeleteKernGroup.drop" = "Delete Kerning";
         now: "glyphcraftDeleteKernGroup.now" = "Pairs with the group";
         afterwards: "glyphcraftDeleteKernGroup.afterwards" = "Pairs afterwards";
-        glyph_pairs: count "glyphcraftDeleteKernGroup.glyphPairs" = "{n} glyph pairs" | "{n} glyph pairs";
+        glyph_pairs: count "glyphcraftDeleteKernGroup.glyphPairs" = "{n} glyph pair" | "{n} glyph pairs";
         exceptions: "glyphcraftDeleteKernGroup.exceptions" = "Exceptions";
         /// So many exceptions stay.
         kept: count "glyphcraftDeleteKernGroup.kept" = "{n} kept" | "{n} kept";

@@ -222,6 +222,92 @@ fn rerun_last_runs_the_same_macro_on_a_new_selection() {
     assert_eq!(undo_labels(&s), ["Set 610", "Set 610"]);
 }
 
+/// Only a window has tabs of its own: without one an id that looks like theirs is a name like any other.
+#[test]
+fn a_tab_named_like_a_windows_is_recorded_without_a_window() {
+    let mut s = Session::with_document();
+    let params = json!({"tab": "window:notes", "glyphs": ["A"]});
+    run(&mut s, "script.recordMacro", json!({"action": "start"}));
+    run(&mut s, "editView.setText", params.clone());
+    let out = run(&mut s, "script.recordMacro", json!({"action": "stop"}));
+    assert_eq!((&out["macro"]["steps"][0]["params"], &out["leftOut"]), (&params, &json!(0)));
+    assert!(s.journal().iter().any(|(id, given)| id == "editView.setText" && *given == params));
+}
+
+/// The list has what the folder has, also when a run that wrote a macro is undone; and the macro's steps are looked at as it runs.
+#[test]
+fn a_macro_written_by_a_run_that_fails_is_gone_from_the_list() {
+    let dir = temp_dir("macros-undone").join("Macros");
+    let mut s = Session::with_document();
+    s.extensions_mut().macros_dir = Some(dir.clone());
+    s.set_host_steps(|id, _| id == "layers.select");
+    let new = |name: &str| json!({"command": "glyph.newGlyph", "params": {"name": name}});
+    let save = |steps: Value| json!({"command": "script.saveActionSet", "params": {"name": "Made", "steps": steps, "replace": true}});
+    let play = json!({"command": "script.run", "params": {"macro": "Made"}});
+    run(&mut s, "command.batch", json!({"steps": [save(json!([new("a.one")])), play]}));
+    let kept = s.extensions().find_macro("Made").unwrap().1.clone();
+    for (steps, said) in [
+        (json!([new("a.two"), save(json!([{"command": "layers.select", "params": {}}])), play]), "send it by itself"),
+        (json!([save(json!([new("a.two")])), {"command": "glyph.newGlyph", "params": {"name": "a.one"}}]), "a.one"),
+    ] {
+        let e = s.execute("command.batch", &json!({"steps": steps})).unwrap_err().to_string();
+        assert!(e.contains(said), "{e}");
+        assert_eq!(s.extensions().find_macro("Made").unwrap().1, &kept);
+        assert!(s.font().unwrap().glyph("a.two").is_none());
+    }
+    std::fs::remove_file(dir.join("Made.fcmacro")).unwrap();
+    glyphcraft_engine::macros::poll(s.extensions_mut());
+    assert!(s.execute("command.batch", &json!({"steps": [save(json!([])), {"command": "glyph.newGlyph", "params": {"name": "a.one"}}]})).is_err());
+    assert!(s.extensions().find_macro("Made").is_none() && !dir.join("Made.fcmacro").exists());
+}
+
+/// A macro that is saved anew while another one runs it is run as it was saved, by its name and by its file, whichever way it
+/// was saved.
+#[test]
+fn a_macro_saved_during_a_run_is_run_as_saved() {
+    let dir = temp_dir("macros-saved-in-a-run");
+    let mut s = Session::with_document();
+    s.extensions_mut().macros_dir = Some(dir.join("Macros"));
+    run(&mut s, "script.openScriptsFolder", json!({}));
+    std::fs::create_dir_all(dir.join("Macros/Tools")).unwrap();
+    let [beside, inside, deeper] = ["Beside", "Macros/Inside", "Macros/Tools/Deeper"].map(|file| dir.join(format!("{file}.fcmacro")));
+    let [own, linked] = ["Own", "Linked"].map(|name| dir.join(format!("Macros/{name}.fcmacro")));
+    // One of the folder is a link to a file elsewhere.
+    #[cfg(unix)]
+    {
+        let away = dir.join("Away.fcmacro");
+        std::fs::write(&away, json!({"format": "glyphcraft.macro", "version": 1, "title": "Linked", "steps": []}).to_string()).unwrap();
+        std::os::unix::fs::symlink(&away, &linked).unwrap();
+    }
+    // The name, the file it is saved to (else the Macros folder), and what the run names it by.
+    let cases = [
+        ("Inner", None, json!("Inner")),
+        ("Beside", Some(&beside), json!(beside)),
+        ("Inside", Some(&inside), json!("Inside")),
+        ("Deeper", Some(&deeper), json!("Tools/Deeper")),
+        ("Own", None, json!(own)),
+        ("Linked", None, json!(linked)),
+    ];
+    for (name, path, called) in cases {
+        let save = |glyph: &str| {
+            let steps = json!([{"command": "glyph.newGlyph", "params": {"name": format!("{name}.{glyph}")}}]);
+            let mut params = json!({"name": name, "replace": true, "steps": steps});
+            if let Some(path) = path {
+                params["path"] = json!(path);
+            }
+            params
+        };
+        run(&mut s, "script.saveActionSet", save("one"));
+        let call = json!({"command": "script.run", "params": {"macro": called}});
+        let outer = json!({"steps": [call, {"command": "script.saveActionSet", "params": save("two")}, call]});
+        run(&mut s, "script.run", json!({"macro": outer}));
+        for glyph in ["one", "two"] {
+            assert!(s.font().unwrap().glyph(&format!("{name}.{glyph}")).is_some(), "{name}.{glyph}");
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn the_macros_folder_is_listed_saved_to_and_run_from() {
     let dir = temp_dir("macros-folder").join("Macros");

@@ -174,6 +174,17 @@ mod tests {
         app.drain();
         assert!(app.status.starts_with("view.setReferenceFont"), "{}", app.status);
         assert_eq!(app.view.reference_font, state);
+        // The file changes on disk: selecting it again reads it again, and so does the window getting the focus.
+        src.execute("path.addRectangle", &json!({"glyph": "A", "x": 600, "y": 0, "width": 100, "height": 100})).unwrap();
+        src.execute("file.exportStatic", &json!({"destination": ttf})).unwrap();
+        app.sent.push(shell(json!({ "path": path })));
+        app.drain();
+        let again = app.view.reference_font.loaded.0.clone().expect("the font is read");
+        assert!(!Arc::ptr_eq(&again, &reference), "the file as it is now");
+        std::fs::remove_file(&ttf).unwrap();
+        assert!(crate::shell::reference_font::look_again(&mut app.view.reference_font).is_err());
+        assert!(app.view.reference_font.loaded.0.is_none(), "no drawing of a file that is gone");
+
         app.sent.push(shell(json!({ "remove": path })));
         app.drain();
         assert!(app.view.reference_font.paths.is_empty() && app.view.reference_font.loaded.0.is_none());

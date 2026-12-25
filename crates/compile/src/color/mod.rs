@@ -189,7 +189,7 @@ pub fn outline_missing_targets(plan: &mut ExportPlan, glyphs: &[ResolvedGlyph], 
         if names.contains(g.glyph.as_str()) {
             for m in missing {
                 warnings
-                    .push(format!("glyph `{}`: the component of `{m}` on a colour layer is drawn as its outline: `{m}` is not in the font", g.glyph));
+                    .push(format!("glyph `{}`: the component of `{m}` on a color layer is drawn as its outline: `{m}` is not in the font", g.glyph));
             }
         }
     }
@@ -341,11 +341,11 @@ pub fn layer_glyphs(
                 Some(layer) => {
                     g.width = layer.width;
                     if let Err(message) = draw_shapes(font, layer, shape, &resolved.master, &by_name, &mut g) {
-                        warnings.push(format!("glyph `{}`: its colour layer glyph `{name}` was written empty: {message}", cg.glyph));
+                        warnings.push(format!("glyph `{}`: its color layer glyph `{name}` was written empty: {message}", cg.glyph));
                     }
                 }
                 None => warnings
-                    .push(format!("glyph `{}`: there is no layer `{}`; its colour layer glyph `{name}` was written empty", cg.glyph, shape.layer)),
+                    .push(format!("glyph `{}`: there is no layer `{}`; its color layer glyph `{name}` was written empty", cg.glyph, shape.layer)),
             }
             let made = MadeGlyph { name, source: MadeFrom::ColorLayer { glyph: cg.glyph.clone(), layer: shape.layer.clone() } };
             out.push((made, g));
@@ -378,7 +378,7 @@ fn unique_name(wanted: String, taken: &mut HashSet<String>, warnings: &mut Vec<S
     loop {
         let name = format!("{wanted}_{n}");
         if taken.insert(name.clone()) {
-            warnings.push(format!("a glyph called `{wanted}` exists, so the colour layer glyph of that name is called `{name}`"));
+            warnings.push(format!("a glyph called `{wanted}` exists, so the color layer glyph of that name is called `{name}`"));
             return name;
         }
         n = n.saturating_add(1);
@@ -418,7 +418,7 @@ fn draw_shapes(
             }
         }
     } else if shape.stroke.is_some() {
-        return Err("only full-colour layers have stroke layers".to_string());
+        return Err("only full-color layers have stroke layers".to_string());
     }
     let left_out = |s: &Shape| matches!(s, Shape::Component(c) if !kept.contains_key(c.glyph.as_str()));
     if layer.master != master || has_strokes_or_masks(&shapes, format_version(font)) || shapes.iter().any(left_out) {
@@ -513,7 +513,7 @@ mod tests {
     use glyphcraft_model::plist::{Number, Str, Value};
     use glyphcraft_model::{
         Color, ColorStop as GradientStop, Component, Dimension, Extend, Font, Gradient, GradientKind, Instance, Layer, LayerAttrs, Master,
-        PaletteEntry, Param, Path, ResolvedGlyph, Shape, Target,
+        PaletteEntry, Param, Path, PerAxis, ResolvedGlyph, Shape, Target,
     };
     use skrifa::color::{Brush, ColorGlyphFormat, ColorPainter, CompositeMode, Transform};
     use skrifa::instance::{LocationRef, Size};
@@ -646,7 +646,7 @@ mod tests {
             assert_eq!(bounds("A.color0"), (50.0, 0.0, 550.0, 500.0), "{flavour:?}");
             assert_eq!(bounds("A.color1"), (100.0, 100.0, 500.0, 600.0), "{flavour:?}");
             assert_eq!(bounds("A"), (50.0, 0.0, 550.0, 700.0), "{flavour:?}");
-            assert_eq!(metrics.advance_width(GlyphId::new(u32::from(gid(&out, "B.color0")))), Some(600.0), "{flavour:?}: the colour layer's advance");
+            assert_eq!(metrics.advance_width(GlyphId::new(u32::from(gid(&out, "B.color0")))), Some(600.0), "{flavour:?}: the color layer's advance");
             assert_eq!(font.charmap().map('A').map(|g| g.to_u32()), Some(u32::from(gid(&out, "A"))), "{flavour:?}");
             // A layer glyph is named from its base glyph's production name (CFF fonts keep their
             // names in the charset, not in `post`).
@@ -710,7 +710,7 @@ mod tests {
         assert_eq!((b.x_min, b.y_max), (50.0, 700.0), "the master layer stays as the outline");
 
         // An instance between masters exports interpolated colour layers.
-        Arc::make_mut(&mut f.instances).push(Instance { name: "Between".into(), location: vec![500.0], ..Default::default() });
+        Arc::make_mut(&mut f.instances).push(Instance { name: "Between".into(), location: PerAxis::as_read(vec![500.0]), ..Default::default() });
         let between = compile(&f, &Target::Instance(2), Flavour::TrueType, &Options::default()).unwrap();
         assert!(has_table(&between, b"COLR") && has_table(&between, b"CPAL"));
 
@@ -880,13 +880,13 @@ mod tests {
 
         // A variable font: the layer glyphs vary as any glyph, so the tables are written.
         let mut v = listed_font();
-        v.axes = Arc::new(vec![glyphcraft_model::Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }]);
+        v.axes = vec![glyphcraft_model::Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }].into();
         let masters = Arc::make_mut(&mut v.masters);
-        masters[0].location = vec![400.0];
+        masters[0].location = PerAxis::as_read(vec![400.0]);
         let mut bold = masters[0].clone();
         bold.id = "m02".into();
         bold.name = "Bold".into();
-        bold.location = vec![700.0];
+        bold.location = PerAxis::as_read(vec![700.0]);
         masters.push(bold);
         for i in 0..v.glyphs.len() {
             let mut g = v.glyphs.get_mut_at(i).unwrap();
@@ -1100,13 +1100,13 @@ mod tests {
         let mut f = Font::new("Var Colour");
         let palettes = Palettes::new(vec![vec![Rgba::new(255, 0, 0, 255), Rgba::new(0, 0, 255, 255)]]).unwrap();
         Arc::make_mut(&mut f.info).params.0.push(to_param(&palettes));
-        f.axes = Arc::new(vec![glyphcraft_model::Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }]);
+        f.axes = vec![glyphcraft_model::Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }].into();
         let masters = Arc::make_mut(&mut f.masters);
-        masters[0].location = vec![400.0];
+        masters[0].location = PerAxis::as_read(vec![400.0]);
         let mut bold = masters[0].clone();
         bold.id = "m02".into();
         bold.name = "Bold".into();
-        bold.location = vec![700.0];
+        bold.location = PerAxis::as_read(vec![700.0]);
         masters.push(bold);
         for i in 0..f.glyphs.len() {
             let mut g = f.glyphs.get_mut_at(i).unwrap();
@@ -1237,7 +1237,7 @@ mod tests {
     #[test]
     fn an_instance_between_masters_exports_its_interpolated_colour_layers() {
         let mut f = variable_colour_font();
-        Arc::make_mut(&mut f.instances).push(Instance { name: "Medium".into(), location: vec![550.0], ..Default::default() });
+        Arc::make_mut(&mut f.instances).push(Instance { name: "Medium".into(), location: PerAxis::as_read(vec![550.0]), ..Default::default() });
         let out = compile(&f, &Target::Instance(0), Flavour::TrueType, &Options::default()).unwrap();
         let font = FontRef::new(&out.bytes).unwrap();
         // Halfway: the rectangle is 63–692 by 0–600, the gradient at 10 % and 90 % of it.
@@ -1258,18 +1258,14 @@ mod tests {
         // The upright masters of [`variable_colour_font`], and italic ones at 1 on a discrete axis
         // whose palette layers use the other colour.
         let mut f = variable_colour_font();
-        Arc::make_mut(&mut f.axes).push(glyphcraft_model::Axis {
-            name: "Italic".into(),
-            tag: "ital".into(),
-            values: vec![0.0, 1.0],
-            ..Default::default()
-        });
+        f.axes.edit().push(glyphcraft_model::Axis { name: "Italic".into(), tag: "ital".into(), values: vec![0.0, 1.0], ..Default::default() });
         let italic = |id: &str| if id == "m01" { "m03" } else { "m04" };
         let masters = Arc::make_mut(&mut f.masters);
         let mut added: Vec<Master> = masters.clone();
-        masters.iter_mut().for_each(|m| m.location.push(0.0));
+        let slope = f.axes[f.axes.len() - 1].id;
+        masters.iter_mut().for_each(|m| m.location.set(slope, 0.0));
         for m in &mut added {
-            m.location.push(1.0);
+            m.location.set(slope, 1.0);
             m.id = italic(&m.id).into();
             m.name.push_str(" Italic");
         }
@@ -1290,7 +1286,7 @@ mod tests {
             g.layers.extend(layers);
         }
         for (name, ital) in [("Medium", 0.0), ("Medium Italic", 1.0)] {
-            Arc::make_mut(&mut f.instances).push(Instance { name: name.into(), location: vec![550.0, ital], ..Default::default() });
+            Arc::make_mut(&mut f.instances).push(Instance { name: name.into(), location: PerAxis::as_read(vec![550.0, ital]), ..Default::default() });
         }
         for (instance, entry) in [(0, 0), (1, 1)] {
             let out = compile(&f, &Target::Instance(instance), Flavour::TrueType, &Options::default()).unwrap();

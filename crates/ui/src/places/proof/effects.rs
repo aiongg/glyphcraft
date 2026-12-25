@@ -7,6 +7,7 @@
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use egui::{Color32, Painter, pos2};
@@ -106,8 +107,9 @@ struct Tried {
 #[derive(Default)]
 pub struct Effects {
     tried: Option<Tried>,
-    /// The letters the rules of a feature take, as words, for the code they were read from.
-    letters: Option<(Arc<Features>, HashMap<String, String>)>,
+    /// The letters the rules of a feature take, as words, for the code they were read from and the order, which says what
+    /// character each glyph is.
+    letters: Option<(Arc<Features>, Rc<Order>, HashMap<String, String>)>,
 }
 
 impl Sample {
@@ -181,10 +183,10 @@ impl Effects {
         let Some((at, name)) = next.and_then(|at| Some((at, tried.key.tags.get(at)?.clone()))) else { return false };
         let view = cx.view.clone();
         let code = &view.doc.font.features;
-        if self.letters.as_ref().is_none_or(|(of, _)| !Arc::ptr_eq(of, code)) {
-            self.letters = Some((Arc::clone(code), HashMap::new()));
+        if self.letters.as_ref().is_none_or(|(of, order, _)| !Arc::ptr_eq(of, code) || !Rc::ptr_eq(order, &view.doc.order)) {
+            self.letters = Some((Arc::clone(code), Rc::clone(&view.doc.order), HashMap::new()));
         }
-        let known = self.letters.as_ref().and_then(|(_, letters)| letters.get(&name)).cloned();
+        let known = self.letters.as_ref().and_then(|(.., letters)| letters.get(&name)).cloned();
         let text = known.unwrap_or_else(|| {
             let ask = json!({ "feature": name, "limit": RULES, "glyphs": 1 });
             letters_of(&view.doc, &cx.query("font.features.rules", &ask).unwrap_or_default())
@@ -198,7 +200,7 @@ impl Effects {
                 *found = example(font, &tried.key.master, &laid, &layout, &tried.key.shaper, &name);
             }
         }
-        if let Some((_, letters)) = &mut self.letters {
+        if let Some((.., letters)) = &mut self.letters {
             letters.insert(name, text);
         }
         true

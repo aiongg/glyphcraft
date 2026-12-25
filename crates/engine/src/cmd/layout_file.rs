@@ -24,7 +24,7 @@ pub fn specs() -> Vec<CommandSpec> {
 fn normalize_specs() -> Vec<CommandSpec> {
     vec![cmd!(
         "layout.normalize",
-        "Normalise Layout Rules",
+        "Normalize Layout Rules",
         [],
         None,
         "{font: path, face?: number|name, table?: \"gpos\"|\"gsub\"|\"gdef\"|\"all\", location?: {axis: number}, output?: path, noClobber?: bool} the font's kerning, mark and cursive attachment and ligature carets as canonical sorted text, one flat rule per line, grouped by feature and the language systems that share its lookups; a variable value prints as the default and its value at each master location ({…}), or as the one value at `location` (user coordinates); GSUB prints no rules; with `output` the text is written there instead of returned → {text} | {output, bytes}",

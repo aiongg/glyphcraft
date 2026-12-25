@@ -169,8 +169,9 @@ impl Edit {
         let response = ui.interact(row, cx.slot.with(("label row", id)), Sense::hover());
         response.widget_info(|| WidgetInfo::labeled(Role::Button, true, words.line.as_str()));
         let used = self.canvas.in_use() == Some(id);
-        // On a view that is zoomed in it lies over the letters of its line.
-        if used {
+        // Where the line begins above the paper, its label has left its place to stay in sight and lies over the letters. In its
+        // place it leaves in view what reaches into it, as an accent of its line or the foot of a letter over it.
+        if used && y > self.canvas.head_place(block) + 0.5 {
             let ground = Rect::from_min_max(pos2(desk.left() + EDGE, row.top() - AROUND), pos2(desk.right(), row.bottom() + AROUND));
             ui.painter().rect_filled(ground, 0.0, look.pane);
         }

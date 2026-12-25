@@ -33,7 +33,7 @@ enum Rule {
     Recent(usize),
     /// The marks of both sides and those kept before are joined. The newer one of a pair counts, and the oldest go when
     /// there are too many.
-    Marks(fn(&Value, &Value, usize) -> Value),
+    Marks { join: fn(&Value, &Value) -> Value, cut: fn(&Value, usize) -> (Value, bool) },
     /// A list of texts: when a side changes, all it has is kept, and what it took out goes. The texts that do not fit are
     /// left out.
     Own,
@@ -77,12 +77,13 @@ pub const PARTS: &[Part] = &[
     // They belong to the window, not to a place, so `ui.inspect` does not show them.
     part(SCRIPTS, &[("edit", "/scripts")], 256 * KB, Rule::Own),
     part("edit.batch", &[("edit", "/batch")], 24 * KB, Rule::Last),
-    part("kern.seen", &[("edit", "/tools/kern/seen"), ("kern", "/seen")], 48 * KB, Rule::Marks(seen::join)),
+    part("kern.seen", &[("edit", "/tools/kern/seen"), ("kern", "/seen")], 48 * KB, Rule::Marks { join: seen::join, cut: seen::cut }),
     part("features.text", &[("features", "/text")], 12 * KB, Rule::Last),
     part("weights.text", &[("weights", "/text")], 12 * KB, Rule::Last),
     part("weights.place", &[("weights", "/place")], KB, Rule::Last),
     part("compare.files", &[("edit", "/compare/files"), ("compare", "/files")], 28 * KB, Rule::Recent(compare::FILES)),
-    part("proof.texts", &[("proof", "/texts")], 64 * KB, Rule::Each),
+    // Five texts of 20,000 characters each, at 3 bytes a character.
+    part("proof.texts", &[("proof", "/texts")], 320 * KB, Rule::Each),
     part("release.formats", &[("release", "/files/formats")], KB, Rule::Last),
     part("release.folders", &[("release", "/files/folders")], 56 * KB, Rule::Each),
 ];
@@ -146,6 +147,27 @@ fn fits_in(limit: usize) -> impl FnMut(&Value) -> bool {
         }
         fits
     }
+}
+
+/// Which of the list `all` are kept: at most `most` of them, as far as they fit in `room` bytes.
+fn fitting(all: &[Value], most: usize, room: usize) -> Vec<bool> {
+    let (mut fits, mut count) = (fits_in(room), 0);
+    let stays = |one| {
+        let stays = count < most && fits(one);
+        count += usize::from(stays);
+        stays
+    };
+    all.iter().map(stays).collect()
+}
+
+/// Which texts of the list `all` the part with the rule [`Rule::Own`] keeps.
+fn own_fitting(part: &Part, all: &[Value]) -> Vec<bool> {
+    fitting(all, MAX_OWN, part.limit)
+}
+
+/// Which of all the texts of the panel Scripts [`Work::keep`] keeps.
+pub fn scripts_fitting(all: &[Value]) -> Vec<bool> {
+    PARTS.iter().find(|part| part.name == SCRIPTS).map(|part| own_fitting(part, all)).unwrap_or_default()
 }
 
 /// Nothing is there to keep. An empty text is something: somebody may have typed it.
@@ -212,7 +234,7 @@ pub struct Work {
     parts: BTreeMap<&'static str, Value>,
     /// The parts of which not everything fitted the last time.
     over: BTreeSet<&'static str>,
-    /// The places of those the person was not told of yet.
+    /// Those of them the person was not told of yet.
     untold: Vec<&'static str>,
 }
 
@@ -253,7 +275,7 @@ impl Work {
     /// As [`Work::take_over`], but only the marks. A workspace of an older version can have texts in it that the person
     /// took out since.
     pub fn take_marks(&mut self, found: Vec<Found>) {
-        self.take_over(found.into_iter().filter(|found| matches!(found.part.rule, Rule::Marks(_))).collect());
+        self.take_over(found.into_iter().filter(|found| matches!(found.part.rule, Rule::Marks { .. })).collect());
     }
 
     fn add(&mut self, part: &'static Part, value: &Value) {
@@ -262,7 +284,7 @@ impl Work {
         }
         let kept = self.parts.get(part.name);
         let next = match (part.rule, kept) {
-            (Rule::Marks(join), kept) => join(kept.unwrap_or(&Value::Null), value, part.limit),
+            (Rule::Marks { join, .. }, kept) => join(kept.unwrap_or(&Value::Null), value),
             (Rule::Own, kept) => own(kept, None, Some(value)),
             (Rule::Texts, Some(kept)) => texts(kept, value),
             // What is kept counts where both have an entry.
@@ -283,23 +305,28 @@ impl Work {
 
     /// Keeps `value`, as far as the part's limit allows.
     fn put(&mut self, part: &'static Part, value: Value) {
-        let some = |all: &[Value], most: usize, room: usize| {
-            let mut fits = fits_in(room);
-            let kept: Vec<Value> = all.iter().filter(|one| fits(one)).take(most).cloned().collect();
+        let some = |all: &[Value], stays: Vec<bool>| {
+            let kept: Vec<Value> = all.iter().zip(stays).filter(|(_, stays)| *stays).map(|(one, _)| one.clone()).collect();
             let whole = kept.len() == all.len();
             (kept, whole)
         };
         let (value, whole) = match part.rule {
             Rule::Own => {
-                let (kept, whole) = some(list(Some(&value)), MAX_OWN, part.limit);
+                let all = list(Some(&value));
+                let (kept, whole) = some(all, own_fitting(part, all));
                 (Some(Value::Array(kept)), whole)
             }
             Rule::Texts => {
+                let all = list(value.get("texts"));
                 // The object around the list takes 12 bytes.
-                let (kept, whole) = some(list(value.get("texts")), MAX_TEXTS, part.limit.saturating_sub(12));
+                let (kept, whole) = some(all, fitting(all, MAX_TEXTS, part.limit.saturating_sub(12)));
                 (Some(json!({ "texts": kept })), whole)
             }
-            Rule::Last | Rule::Each | Rule::Recent(_) | Rule::Marks(_) => {
+            Rule::Marks { cut, .. } => {
+                let (kept, whole) = cut(&value, part.limit);
+                (Some(kept), whole)
+            }
+            Rule::Last | Rule::Each | Rule::Recent(_) => {
                 let fits = size(&value) <= part.limit;
                 (fits.then_some(value), fits)
             }
@@ -315,15 +342,12 @@ impl Work {
         }
         if whole {
             self.over.remove(part.name);
-        } else if self.over.insert(part.name)
-            && let Some((place, _)) = part.at.first()
-            && !self.untold.contains(place)
-        {
-            self.untold.push(*place);
+        } else if self.over.insert(part.name) && !self.untold.contains(&part.name) {
+            self.untold.push(part.name);
         }
     }
 
-    /// The places of which something was too large to keep, each once until everything of the part fits again.
+    /// The parts of which something was too large to keep, each once until everything of it fits again.
     pub fn untold(&mut self) -> Vec<&'static str> {
         std::mem::take(&mut self.untold)
     }
@@ -331,6 +355,11 @@ impl Work {
     pub fn tells(&self) -> bool {
         !self.untold.is_empty()
     }
+}
+
+/// The place that the part `name` is of; the first one, when several have it.
+pub fn place_of(name: &str) -> Option<&'static str> {
+    PARTS.iter().find(|part| part.name == name)?.at.first().map(|(place, _)| *place)
 }
 
 /// What one instance of a place has of a part.
@@ -394,12 +423,12 @@ impl Kept {
                 (Rule::Recent(most), now) => recent(kept, was, now.as_ref(), most),
                 (Rule::Last, Some(value)) => value.clone(),
                 (Rule::Last, None) => Value::Null,
-                (Rule::Marks(join), Some(value)) => join(value, kept.unwrap_or(&Value::Null), one.part.limit),
+                (Rule::Marks { join, .. }, Some(value)) => join(value, kept.unwrap_or(&Value::Null)),
                 (Rule::Texts, Some(_)) => {
                     let sides = now.iter().filter(|g| g.part.name == one.part.name).filter_map(|g| g.value.as_ref());
                     sides.fold(Value::Null, |all, side| texts(&all, side))
                 }
-                (Rule::Marks(_) | Rule::Texts, None) => continue,
+                (Rule::Marks { .. } | Rule::Texts, None) => continue,
             };
             self.work.put(one.part, next);
         }
@@ -500,7 +529,7 @@ mod tests {
         let looks = |n: usize| (0..n).map(|i| json!(["One", format!("a{i}"), i])).collect::<Value>();
         match (part.name, part.rule) {
             ("kern.seen", _) => (json!(format!("FOne\n{}", lines(2))), json!(format!("FOne\n{}", lines(part.limit / 8)))),
-            (_, Rule::Marks(_)) => (looks(2), looks(part.limit / 16)),
+            (_, Rule::Marks { .. }) => (looks(2), looks(part.limit / 16)),
             (_, Rule::Own) => (json!(["noh"]), json!(["noh", long])),
             (_, Rule::Texts) => (json!({ "texts": [{ "text": "noh" }] }), json!({ "texts": [{ "text": "noh" }, { "text": long }] })),
             (_, Rule::Last) => (json!("noh"), json!(long)),
@@ -539,24 +568,22 @@ mod tests {
             match part.rule {
                 Rule::Last | Rule::Each | Rule::Recent(_) => assert_eq!(kept, Value::Null, "{}", part.name),
                 Rule::Own | Rule::Texts => assert_eq!(kept, small, "{}: what fits stays", part.name),
-                Rule::Marks(_) => assert!(size(&kept) > part.limit / 2, "{}: only the oldest go", part.name),
+                Rule::Marks { .. } => assert!(size(&kept) > part.limit / 2, "{}: only the oldest go", part.name),
             }
             let mut others = whole.clone();
             others["work"].as_object_mut().unwrap().remove(part.name);
             assert_eq!(read, others, "{}", part.name);
 
-            // Marks go by themselves; of anything else the person is told, once until all of it fits.
-            let told = usize::from(!matches!(part.rule, Rule::Marks(_)));
-            assert_eq!(setups.work.untold().len(), told, "{}", part.name);
-            if told == 1 {
-                setups.work.put(part, large.clone());
-                assert!(!setups.work.tells(), "{}", part.name);
-                setups.work.put(part, small.clone());
-                // What fitted last stays.
-                setups.work.put(part, large);
-                assert_eq!(setups.work.get(part.name), Some(&small), "{}", part.name);
-                assert_eq!(setups.work.untold().len(), 1, "{}", part.name);
-            }
+            // The person is told, once until all of it fits.
+            assert_eq!(setups.work.untold(), [part.name]);
+            setups.work.put(part, large.clone());
+            assert!(!setups.work.tells(), "{}", part.name);
+            setups.work.put(part, small.clone());
+            // What fitted last stays, and of marks the newest.
+            setups.work.put(part, large);
+            let stays = if matches!(part.rule, Rule::Marks { .. }) { &kept } else { &small };
+            assert_eq!(setups.work.get(part.name), Some(stays), "{}", part.name);
+            assert_eq!(setups.work.untold(), [part.name]);
         }
     }
 
@@ -688,14 +715,14 @@ mod tests {
                 Rule::Last => json!(fill(2)),
                 Rule::Each => json!({ "own": fill(10) }),
                 Rule::Recent(_) => json!([fill(4)]),
-                Rule::Marks(_) => values(part).1,
+                Rule::Marks { .. } => values(part).1,
                 Rule::Own => json!([fill(5)]),
                 Rule::Texts => json!({ "texts": [{ "text": fill(12 + 2 + 11 + 1) }] }),
             };
             setups.work.add(part, &value);
             let takes = size(setups.work.get(part.name).unwrap());
             assert!(takes <= part.limit, "{}: {takes}", part.name);
-            assert!(takes + 64 > part.limit || matches!(part.rule, Rule::Marks(_)), "{}: {takes}", part.name);
+            assert!(takes + 64 > part.limit || matches!(part.rule, Rule::Marks { .. }), "{}: {takes}", part.name);
         }
         setups.places = (0..1000).map(|i| json!({ "file": format!("/{i}/{}", "x".repeat(900)), "place": "edit" })).collect();
         let fonts: Value = (0..1000).map(|i| json!({ "font": format!("/{i}/{}", "x".repeat(900)), "languages": ["thai/th"] })).collect();
@@ -774,6 +801,33 @@ mod tests {
             let again = Places::of(Arrangement::read(&json!({ "first": { "place": "proof" } })), Setups::read(&stored));
             assert_eq!(has(&again.first), json!({ "own": "nono" }), "{begins_with}");
         }
+    }
+
+    /// Many pairs checked at once are more than the marks may take before any of them was kept.
+    #[test]
+    fn marks_over_their_limit_are_told_of_also_when_they_come_at_once() {
+        let part = PARTS.iter().find(|part| part.name == "kern.seen").unwrap();
+        let mut places = Places::of(Arrangement::read(&json!({ "first": { "place": "edit" } })), Setups::default());
+        let mark = |places: &mut Places, marks: Value| {
+            places.first.made.get_mut("edit").unwrap().take_work("kern.seen", &marks);
+            size(&places.stored_value()["work"]["kern.seen"])
+        };
+        let (small, large) = values(part);
+        assert_eq!((mark(&mut places, small.clone()), places.work_too_large()), (size(&small), false));
+        let kept = mark(&mut places, large);
+        assert!((part.limit / 2..=part.limit).contains(&kept), "{kept}");
+        assert!(places.work_too_large());
+    }
+
+    /// Every page of Proof at its longest, in a script whose letters take 3 bytes each.
+    #[test]
+    fn the_longest_proof_texts_are_all_kept() {
+        let long = "\u{e19}".repeat(20_000);
+        let texts: Map<String, Value> = ["own", "story", "languages", "capitals", "sizes"].iter().map(|id| ((*id).into(), json!(long))).collect();
+        let mut places = Places::of(Arrangement::read(&json!({ "first": { "place": "proof" } })), Setups::default());
+        places.first.made.get_mut("proof").unwrap().take_work("proof.texts", &json!(texts));
+        assert!(places.stored_value()["work"]["proof.texts"] == json!(texts));
+        assert!(!places.work_too_large());
     }
 
     /// What two sides have of one place, and what is kept of it.

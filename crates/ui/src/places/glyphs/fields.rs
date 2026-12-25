@@ -195,7 +195,7 @@ pub struct Start {
 impl Start {
     pub fn of(names: &[Arc<str>], cx: &PlaceCx<'_>) -> Start {
         let drawn = names.iter().map(|name| (Arc::clone(name), cx.view.get(name))).collect();
-        Start { view: cx.view.clone(), links: Links::read(&cx.view.doc.font), drawn }
+        Start { view: cx.view.clone(), links: Links::read_at(&cx.view.doc.font, cx.view.weight().and_then(Weight::nearest)), drawn }
     }
 
     /// Gives `field` of `names` the number `value` at the held weight, as [`set_room`] does.

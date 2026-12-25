@@ -272,6 +272,31 @@ impl<'a> Ctx<'a> {
     }
 }
 
+/// The smart glyphs that `glyph`'s master layers are made of and that have drawings for their properties (layers mapped
+/// to a pole) in some master but not in every one that reads them, each with those masters' ids in the font's order.
+/// Such a component cannot be drawn there.
+pub fn parts_without_poles<'f>(font: &'f Font, glyph: &Glyph) -> Vec<(&'f str, Vec<&'f str>)> {
+    let mut out: Vec<(&str, Vec<&str>)> = Vec::new();
+    for master in font.masters.iter() {
+        let Some(layer) = glyph.layer(&master.id) else { continue };
+        for shape in &layer.shapes {
+            let Shape::Component(c) = shape else { continue };
+            let Some(base) = font.glyph(&c.glyph).filter(|g| !g.info.parts.is_empty()) else { continue };
+            let read = c.pinned_layer(base).map_or(master.id.as_str(), |l| l.master.as_str());
+            let mapped = || base.layers.iter().filter(|l| !l.info.attrs.smart_poles.is_empty());
+            if mapped().next().is_none() || mapped().any(|l| l.master == read) {
+                continue;
+            }
+            match out.iter_mut().find(|(name, _)| *name == base.name.as_str()) {
+                Some((_, masters)) if masters.last() != Some(&master.id.as_str()) => masters.push(&master.id),
+                Some(_) => {}
+                None => out.push((&base.name, vec![&master.id])),
+            }
+        }
+    }
+    out
+}
+
 /// The pole layers of the smart glyph `base` for `master` (every master when it is empty), in
 /// the glyph's layer order: the layers mapped to a pole, and the master layer of a master that
 /// has one, which draws the top of every property its mapping does not name.

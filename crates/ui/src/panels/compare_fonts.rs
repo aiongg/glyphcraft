@@ -20,6 +20,7 @@ use craft::ui::pickers::Select;
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
 use egui::Ui;
+use glyphcraft_engine::doc_ref;
 use serde_json::{Map, Value, json};
 
 use crate::app::Msg;
@@ -104,11 +105,11 @@ fn view(props: &mut Props<'_>, ui: &mut Ui) {
 }
 
 /// The document and master pickers of one side (`name`: left or right).
-fn side_pickers(ui: &mut Ui, words: &CompareFontsWords, model: &CompareFontsModel, name: &str, side: Option<&(usize, String)>, sent: &mut Vec<Msg>) {
-    let docs: Vec<Entry<String>> = model.documents.iter().enumerate().map(|(i, d)| Entry::new(i.to_string(), d.title.clone())).collect();
-    let current = side.map(|(i, _)| *i);
+fn side_pickers(ui: &mut Ui, words: &CompareFontsWords, model: &CompareFontsModel, name: &str, side: Option<&(u64, String)>, sent: &mut Vec<Msg>) {
+    let docs: Vec<Entry<String>> = model.documents.iter().map(|d| Entry::new(doc_ref::of(d.id), d.title.clone())).collect();
+    let current = side.map(|(id, _)| *id);
     let masters: Vec<Entry<String>> = current
-        .and_then(|i| model.documents.get(i))
+        .and_then(|id| model.documents.iter().find(|d| d.id == id))
         .map(|d| d.masters.iter().map(|(id, label)| Entry::new(id.clone(), label.clone())).collect())
         .unwrap_or_default();
     let master =
@@ -120,21 +121,20 @@ fn side_pickers(ui: &mut Ui, words: &CompareFontsWords, model: &CompareFontsMode
     };
     let _ = Row::new().fill_width().show(ui, |ui, _| {
         Text::new(title.clone()).show(ui);
-        let doc = current.map(|i| i.to_string()).unwrap_or_default();
+        let doc = current.map(doc_ref::of).unwrap_or_default();
         if let Some(picked) = Select::new(document_label.clone(), Bind::given(doc.clone()), &docs).show(ui).events.committed()
             && *picked != doc
-            && let Ok(i) = picked.parse::<usize>()
         {
             let mut p = Map::new();
-            p.insert(name.into(), json!({ "document": i }));
+            p.insert(name.into(), json!({ "document": picked }));
             sent.push(shell("edit.compareFonts", Value::Object(p)));
         }
         if let Some(picked) = Select::new(master_label.clone(), Bind::given(master.clone()), &masters).show(ui).events.committed()
             && *picked != master
-            && let Some(i) = current
+            && current.is_some()
         {
             let mut p = Map::new();
-            p.insert(name.into(), json!({ "document": i, "master": picked }));
+            p.insert(name.into(), json!({ "document": doc, "master": picked }));
             sent.push(shell("edit.compareFonts", Value::Object(p)));
         }
     });

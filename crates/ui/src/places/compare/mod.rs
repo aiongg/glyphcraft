@@ -20,7 +20,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::UNIX_EPOCH;
 
-use craft::host::{Host, PickRequest};
+use craft::host::PickRequest;
 use craft::i18n::{DateFormat, DateStyle, DateTime, TimeZone};
 use craft::ui::runtime::env::{Env, WordSet as _};
 use egui::Ui;
@@ -35,6 +35,7 @@ use self::found::{Dir, Found, Letter, Pair};
 use self::other::{Compared, Other, With};
 use super::PlaceCx;
 use super::release::work::{Desk, Running};
+use crate::app::tongue::host_of;
 
 craft::ui::words! {
     /// The words of the panel Compare.
@@ -76,9 +77,9 @@ craft::ui::words! {
         names: "glyphcraftCompare.names" = "Names";
         heights: "glyphcraftCompare.heights" = "Heights";
         masters: "glyphcraftCompare.masters" = "Masters";
-        styles: "glyphcraftCompare.styles" = "Styles";
+        styles: "glyphcraftCompare.styles" = "Instances";
         /// Before the name of a style that differs.
-        style: "glyphcraftCompare.style" = "Style";
+        style: "glyphcraftCompare.style" = "Instance";
         /// A style, and what became of it.
         style_is: template "glyphcraftCompare.styleIs" = "{style}: {value}";
         exported: "glyphcraftCompare.exported" = "exported";
@@ -385,7 +386,7 @@ impl Compare {
             self.leave();
             return;
         }
-        let host = Host::try_of(ui).filter(|_| !cx.app.tongue.is_english());
+        let host = host_of(ui).filter(|_| !cx.app.tongue.is_english());
         self.dates = host.and_then(|host| Some(host.i18n()?.dates()));
         self.enter(cx);
         self.keep(ui, cx);
@@ -521,7 +522,10 @@ impl Compare {
         let read = old.map(|a| a.other.read.clone());
         self.hurry = false;
         let (font, saved, with) = (Arc::clone(&now.font), Arc::clone(&now.saved), now.with.clone());
-        let job = move |_: &mut Session, desk: &Desk| other::work(&font, &with, &saved, read, desk);
+        let job = move |s: &mut Session, desk: &Desk| {
+            let data = s.glyph_data().map_err(|e| e.to_string())?;
+            other::work(&font, &data, &with, &saved, read, desk)
+        };
         let running = self.scope.run(|| Running::start(cx, "compare fonts", job));
         self.job = running.map(|running| Job { of: now, running });
     }
@@ -628,7 +632,13 @@ impl Compare {
         {
             return Some(Rc::clone(plan));
         }
-        let plan = Rc::new(Matched::of(&cx.view.doc.font, &answer.other.read.font).plan([&**there], true, None, answer.of.with.kin()));
+        let plan = Rc::new(Matched::of(&cx.view.doc.font, &answer.other.read.font).plan(
+            cx.view.doc.data.as_deref()?,
+            [&**there],
+            true,
+            None,
+            answer.of.with.kin(),
+        ));
         self.planned = Some((answer.serial, Arc::clone(there), Rc::clone(&plan)));
         Some(plan)
     }

@@ -6,7 +6,7 @@
 //! that a command left without glyphs closes and is not kept for Reopen Last Closed Tab; a closed tab it left without
 //! glyphs is forgotten.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use glyphcraft_engine::model::{Font, param_flag};
@@ -144,6 +144,34 @@ pub fn renames(id: &str, params: &Value, reply: &Value) -> Vec<(String, String)>
     }
 }
 
+/// Most names [`Renamed`] keeps before it starts over.
+const MAX_RENAMED: usize = 100_000;
+
+/// The other names each glyph has had in this window, both ways, by document and name, the last at the end. Undo and
+/// Redo say nothing about what they rename, so this is how the tabs follow them.
+#[derive(Default)]
+pub struct Renamed {
+    names: HashMap<(u64, String), Vec<String>>,
+}
+
+impl Renamed {
+    fn note(&mut self, document: u64, from: &str, to: &str) {
+        if self.names.len() >= MAX_RENAMED {
+            self.names.clear();
+        }
+        for (name, other) in [(from, to), (to, from)] {
+            let others = self.names.entry((document, name.to_string())).or_default();
+            others.retain(|o| o != other);
+            others.push(other.to_string());
+        }
+    }
+
+    /// The last other name of `name` that `is_new` accepts.
+    fn other(&self, document: u64, name: &str, is_new: impl Fn(&str) -> bool) -> Option<&str> {
+        self.names.get(&(document, name.to_string()))?.iter().rev().map(String::as_str).find(|o| is_new(o))
+    }
+}
+
 /// After engine command `id` ran with `params` and returned `reply`: renamed glyphs keep their places in every tab of
 /// the active document and in Font View's selection, and removed glyphs leave its tabs. `before` is the active
 /// document's id and font before the command; `switched` says whether another document's tabs show now, whose tabs
@@ -154,13 +182,23 @@ pub(crate) fn after_command(app: &mut GlyphCraftApp, id: &str, params: &Value, r
         Some((was, old)) if was == doc && !switched && !Arc::ptr_eq(&old, &font) => old,
         _ => return,
     };
+    crate::shell::text_preview::follow_styles(&mut app.view.text_preview, &old, &font);
     for (from, to) in renames(id, params, reply) {
         if from != to {
+            app.view.tabs.renamed.note(doc, &from, &to);
             rename(app, &from, &to);
         }
     }
     // Glyph names a tab holds that the font did not have before (a display string may name one) stay.
-    let gone: HashSet<&str> = old.glyphs.iter().map(|g| g.name.as_str()).filter(|name| font.glyph(name).is_none()).collect();
+    let mut gone: HashSet<&str> = old.glyphs.iter().map(|g| g.name.as_str()).filter(|name| font.glyph(name).is_none()).collect();
+    // A renamed glyph under its other name again, as after Undo or Redo, is renamed, not gone.
+    let is_new = |name: &str| old.glyph(name).is_none() && font.glyph(name).is_some();
+    let back: Vec<(String, String)> =
+        gone.iter().filter_map(|name| Some((name.to_string(), app.view.tabs.renamed.other(doc, name, is_new)?.to_string()))).collect();
+    for (from, to) in back {
+        gone.remove(from.as_str());
+        rename(app, &from, &to);
+    }
     if !gone.is_empty() {
         remove(app, &|name: &str| gone.contains(name));
     }

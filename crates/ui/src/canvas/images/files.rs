@@ -17,7 +17,8 @@
 //! - Decoded pixels are kept shrunk to at most [`MAX_KEPT_SIDE`] on the longer side, by a whole factor. The cache
 //!   holds at most [`MAX_FILES`] files and [`MAX_FILE_BYTES`] bytes of pixels; past either it empties.
 //! - A file is read again when the window gets the focus back ([`ImageFiles::reread`]), so a changed or restored file
-//!   shows; switching documents empties the cache, as the same stored path may name another file.
+//!   shows; switching documents empties the cache, as the same stored path may name another file, and what a job
+//!   decoded for the document before is dropped.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -82,8 +83,11 @@ impl Loaded {
     }
 }
 
-/// A job's answer: the path, the read revision it was started at, and what it found.
-type Landing = Arc<Mutex<Vec<(String, u64, Loaded)>>>;
+/// A file of a document: the same stored path names another file in another one.
+type Named = (Option<u64>, String);
+
+/// A job's answer: the file, the read revision it was started at, and what it found.
+type Landing = Arc<Mutex<Vec<(Named, u64, Loaded)>>>;
 
 #[derive(Default)]
 pub struct ImageFiles {
@@ -92,7 +96,7 @@ pub struct ImageFiles {
     revision: u64,
     entries: HashMap<String, (u64, Loaded)>,
     bytes: usize,
-    running: HashSet<String>,
+    running: HashSet<Named>,
     landing: Landing,
     /// Moves whenever an entry is made.
     generation: u64,
@@ -118,9 +122,12 @@ impl ImageFiles {
     pub fn collect(&mut self) -> bool {
         let landed = std::mem::take(&mut *self.landing.lock().unwrap_or_else(PoisonError::into_inner));
         let any = !landed.is_empty();
-        for (path, revision, loaded) in landed {
-            self.running.remove(&path);
-            self.keep(path, revision, loaded);
+        for (named, revision, loaded) in landed {
+            self.running.remove(&named);
+            // Decoded for a document that is no longer the one the cache is of.
+            if named.0 == self.doc {
+                self.keep(named.1, revision, loaded);
+            }
         }
         any
     }
@@ -154,11 +161,16 @@ impl ImageFiles {
         self.generation
     }
 
+    /// Whether a job is decoding `path` of the document the cache is of.
+    fn decoding(&self, path: &str) -> bool {
+        self.running.iter().any(|(doc, p)| *doc == self.doc && p == path)
+    }
+
     /// What the cache holds for `path` when it needs no reading: an entry of the current read revision, or one being
     /// decoded.
     pub fn fresh(&self, path: &str) -> Option<&Loaded> {
         match self.entries.get(path) {
-            Some((r, loaded)) if *r == self.revision || self.running.contains(path) => Some(loaded),
+            Some((r, loaded)) if *r == self.revision || self.decoding(path) => Some(loaded),
             _ => None,
         }
     }
@@ -174,7 +186,7 @@ impl ImageFiles {
         let revision = self.revision;
         match self.entries.get(path) {
             Some((r, loaded)) if *r == revision => return loaded.clone(),
-            Some((_, loaded)) if self.running.contains(path) => return loaded.clone(),
+            Some((_, loaded)) if self.decoding(path) => return loaded.clone(),
             _ => {}
         }
         let header = match head(assets.as_ref(), path) {
@@ -193,17 +205,22 @@ impl ImageFiles {
             self.keep(path.to_string(), revision, loaded.clone());
             return loaded;
         }
+        // Nothing is kept yet for a file whose first job runs.
+        if self.decoding(path) {
+            return Loaded::Pending { size };
+        }
         if self.running.len() >= MAX_JOBS {
             // Asked again on a later pass, once a running job has landed.
             return self.entries.get(path).map_or(Loaded::Pending { size }, |(_, l)| l.clone());
         }
         let Some(host) = host else { return Loaded::Pending { size } };
-        self.running.insert(path.to_string());
+        let named = (self.doc, path.to_string());
+        self.running.insert(named.clone());
         let (store, file, out, wake) = (Arc::clone(assets), path.to_string(), Arc::clone(&self.landing), wake.cloned());
         let job = move || {
             let loaded = glyphcraft_engine::guard::catch_panic(|| decode(store.as_ref(), &file))
                 .unwrap_or_else(|e| Loaded::Failed(format!("the image could not be decoded ({e})")));
-            out.lock().unwrap_or_else(PoisonError::into_inner).push((file, revision, loaded));
+            out.lock().unwrap_or_else(PoisonError::into_inner).push((named, revision, loaded));
             if let Some(ctx) = wake {
                 ctx.request_repaint();
             }
@@ -332,4 +349,56 @@ pub fn shrunk(image: &Rgba8, max_side: u32) -> Option<Rgba8> {
         }
     }
     Some(Rgba8 { width: u32::try_from(nw).unwrap_or(u32::MAX), height: u32::try_from(nh).unwrap_or(u32::MAX), pixels })
+}
+
+#[cfg(test)]
+mod tests {
+    use craft::host::{Host, ManualJobs};
+    use glyphcraft_engine::Session;
+
+    use super::*;
+    use crate::canvas::images::tests::{png, temp_dir};
+
+    /// A file being decoded is not decoded a second time, and what a job finds goes to its own document only.
+    #[test]
+    fn one_job_for_a_file_of_a_document() {
+        let dir = temp_dir("one-job");
+        // Past the size decoded at once.
+        let path = png(&dir, "big.png", 2049, 2048).to_string_lossy().into_owned();
+        let assets = Session::with_document().assets();
+        let jobs = Arc::new(ManualJobs::new());
+        let host = Host::builder(crate::app::APP).jobs(Arc::<ManualJobs>::clone(&jobs)).build();
+        let mut cache = ImageFiles::default();
+        cache.follow(Some(1));
+        for _ in 0..2 {
+            assert!(matches!(cache.get(&assets, &path, Some(&host), None), Loaded::Pending { .. }));
+        }
+        assert_eq!(jobs.waiting(), 1);
+
+        // Another document names a file the same way.
+        cache.follow(Some(2));
+        cache.get(&assets, &path, Some(&host), None);
+        assert_eq!(jobs.waiting(), 2);
+        assert!(jobs.run_next());
+        cache.collect();
+        assert!(cache.peek(&path).is_none(), "the first document's picture is not this one's");
+        assert!(jobs.run_next());
+        cache.collect();
+        assert!(matches!(cache.peek(&path), Some(Loaded::Ready { .. })));
+        assert!(!cache.busy());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// A job that lands after another document came to the front says nothing of that one's file of the same name.
+    #[test]
+    fn what_a_job_decoded_for_another_document_is_dropped() {
+        let mut files = ImageFiles::default();
+        files.follow(Some(1));
+        let named = (Some(1), "img/a.png".to_string());
+        files.running.insert(named.clone());
+        files.follow(Some(2));
+        files.landing.lock().unwrap_or_else(PoisonError::into_inner).push((named, files.revision, Loaded::Failed("of the first".into())));
+        assert!(files.collect());
+        assert!(files.peek("img/a.png").is_none() && !files.busy());
+    }
 }
