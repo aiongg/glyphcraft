@@ -292,11 +292,12 @@ pub struct Begin {
 /// A pass begins. Whether a command Delete found nothing to delete in the part it was for.
 pub fn begin(ctx: &Context, now: Begin) -> bool {
     let (pressed, down) = ctx.input(|i| (i.pointer.any_pressed(), i.pointer.any_down()));
+    let pressed_at = pressed_at(ctx);
     let typed = ctx.input(|i| i.raw.events.iter().any(|event| matches!(event, Event::Text(_))));
     // The bar and its menus take the letters of their rows, and Help has a field.
     let typed = (typed || WindowHost::of(ctx).typing()) && !bar::is_open(ctx) && !bar::is_focused(ctx);
     let titles = with(ctx, |used| used.titles.take());
-    let on_menus = pressed && on_menu_bar(ctx, titles);
+    let on_menus = pressed_at.is_some_and(|at| on_menu_bar(ctx, at, titles));
     let (focused, steps) = (ctx.memory(|m| m.focused()), Steps::of(ctx));
     let (tells, goes_on) = with(ctx, |used| {
         let same = used.font.map(|(doc, _)| doc) == now.font.map(|(doc, _)| doc);
@@ -306,7 +307,7 @@ pub fn begin(ctx: &Context, now: Begin) -> bool {
         used.font = now.font;
         let stays = |pick: &Pick| pick.font == now.font && pick.looks.as_ref().is_none_or(|looks| *looks == now.looks);
         used.on_menus = on_menus;
-        if (pressed && !on_menus) || typed || !used.pick.as_ref().is_some_and(stays) {
+        if (pressed_at.is_some() && !on_menus) || typed || !used.pick.as_ref().is_some_and(stays) {
             used.pick = None;
         }
         if let Some(pick) = &mut used.pick {
@@ -344,10 +345,15 @@ pub fn begin(ctx: &Context, now: Begin) -> bool {
     tells
 }
 
-/// Whether the pointer is on one of the `titles` of the menu bar, not on something over them, or in a menu that is open under
-/// one.
-fn on_menu_bar(ctx: &Context, titles: Option<Rect>) -> bool {
-    let Some(at) = ctx.input(|i| i.pointer.interact_pos()) else { return false };
+/// Where a button of the pointer went down in this pass. A press beside an open menu counts too: it only closes the menu, and
+/// the framework takes it out of the input of the window.
+fn pressed_at(ctx: &Context) -> Option<Pos2> {
+    let press = |event: &Event| if let Event::PointerButton { pos, pressed: true, .. } = event { Some(*pos) } else { None };
+    keys::pass_events(ctx).iter().rev().find_map(|(_, event)| press(event))
+}
+
+/// Whether `at` is on one of the `titles` of the menu bar, not on something over them, or in a menu that is open under one.
+fn on_menu_bar(ctx: &Context, at: Pos2, titles: Option<Rect>) -> bool {
     let ground = || ctx.layer_id_at(at).is_none_or(|layer| layer.order == Order::Background);
     if titles.is_some_and(|titles| titles.contains(at)) && ground() {
         return true;
@@ -373,7 +379,7 @@ pub fn pressed(ui: &Ui, rect: Rect) -> bool {
 pub fn part<R>(ui: &mut Ui, rect: Rect, part: Part, add: impl FnOnce(&mut Ui) -> R) -> R {
     let here = pressed(ui, rect);
     // In a window of its own the part sees presses that the main window does not.
-    let anywhere = ui.input(|i| i.pointer.any_pressed());
+    let anywhere = pressed_at(ui.ctx()).is_some();
     let over = ui.layer_id().order != Order::Background;
     let at = ui.input(|i| i.pointer.interact_pos());
     // A panel in a window of its own has a pointer and a keyboard of its own.
