@@ -4,6 +4,8 @@
 
 use std::sync::Arc;
 
+use glyphcraft_model::fc_keys::SOURCE_INACTIVE;
+use glyphcraft_model::plist::Value;
 use glyphcraft_model::{Anchor, Axis, Component, Font, Glyph, Instance, Layer, Master, Node, NodeKind, Path, PerAxis, Shape};
 
 use glyphcraft_geom::contour_match::min_cost_matching;
@@ -416,6 +418,51 @@ fn masters_are_compared_with_their_neighbour_toward_the_default() {
     assert_eq!(x.len(), 1, "{x:#?}");
     assert_eq!(x[0].masters, ["m02".to_string(), "m04".to_string()], "Black is compared with Bold, not with Regular");
     assert_eq!(report.compatible.get("x"), Some(&false));
+}
+
+/// A drawing left out between the masters is not compared and stands in nobody's way; the ones that are used still are, also
+/// where the one they were compared with is left out. The master the calculation starts from counts whatever its mark says.
+#[test]
+fn a_drawing_that_is_left_out_between_masters_is_not_reported() {
+    let mark = |font: &mut Font, id: &str, on: bool| {
+        let mut g = font.glyph_mut("x").unwrap();
+        let data = &mut g.layers.iter_mut().find(|l| l.id == id).unwrap().info.user_data;
+        data.0.insert(SOURCE_INACTIVE, Value::Bool(on));
+    };
+    let compared = |font: &Font| -> Vec<Vec<String>> {
+        run_source(font, "check.variations.pathCount", &Structural).findings.iter().map(|f| f.location.masters.clone()).collect()
+    };
+    let shared = |font: &Font| {
+        let r = run_source(font, "check.variations.mastersShareLocation", &NoServices);
+        r.findings.iter().filter(|f| f.code == "layer-shares-location").count()
+    };
+    let pair = |a: &str, b: &str| vec![vec![a.to_string(), b.to_string()]];
+    let one = || shape(&rect(0.0, 0.0, 100.0, 100.0));
+
+    let mut font = font();
+    let mut g = glyph("x", vec![one()], vec![one(), shape(&rect(200.0, 0.0, 300.0, 100.0))]);
+    let mut brace = layer("m01", vec![one()]);
+    brace.id = "brace".into();
+    brace.info.attrs.coordinates = PerAxis::as_read(vec![Some(700.0)]);
+    g.layers.push(brace);
+    font.glyphs.push(g);
+    assert_eq!((compared(&font).len(), shared(&font)), (2, 1), "Bold differs from Regular, and the layer at its place from Bold");
+    mark(&mut font, "brace", true);
+    assert_eq!((compared(&font), shared(&font)), (pair("m01", "m02"), 0));
+    mark(&mut font, "m01", true);
+    assert_eq!(compared(&font), pair("m01", "m02"), "the default master is used in spite of its mark");
+    mark(&mut font, "m02", true);
+    mark(&mut font, "brace", false);
+    assert_eq!((compared(&font), shared(&font)), (Vec::new(), 0));
+
+    // Light is the first master, while the comparison goes out from Regular.
+    mark(&mut font, "m02", false);
+    mark(&mut font, "brace", true);
+    let light = Master { id: "m00".into(), name: "Light".into(), location: PerAxis::as_read(vec![300.0]), ..Default::default() };
+    Arc::make_mut(&mut font.masters).insert(0, light);
+    font.glyph_mut("x").unwrap().layers.push(layer("m00", vec![one()]));
+    let left = compared(&font);
+    assert!(left == pair("m00", "m02") || left == pair("m02", "m00"), "{left:?}");
 }
 
 #[test]

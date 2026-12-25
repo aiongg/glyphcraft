@@ -40,6 +40,7 @@ use glyphcraft_model::alternates::{coverage, has_range, partner};
 use glyphcraft_model::axes::design_spans;
 use glyphcraft_model::fc_keys::SOURCE_INACTIVE;
 use glyphcraft_model::plist::{Number, Value};
+pub use glyphcraft_model::sources::is_inactive;
 use glyphcraft_model::{Font, Glyph, GlyphTable, Layer};
 
 use crate::designspace::{Designspace, Location, MasterInfo};
@@ -88,16 +89,6 @@ pub struct GlyphSources {
     pub missing_masters: Vec<String>,
     /// The sources an inactive mark leaves out, main and alternate ones, in glyph order.
     pub inactive: Vec<Source>,
-}
-
-/// Whether `layer` is marked as left out of interpolation.
-pub fn is_inactive(layer: &Layer) -> bool {
-    match layer.info.user_data.get(SOURCE_INACTIVE) {
-        Some(Value::Number(n)) => n.value().as_f64() != 0.0,
-        Some(Value::Bool(on)) => *on,
-        Some(Value::String(s)) => s.as_str() == "1",
-        _ => false,
-    }
 }
 
 /// Marks `layer` as left out of interpolation, or takes the mark off.
