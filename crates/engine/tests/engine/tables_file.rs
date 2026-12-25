@@ -33,6 +33,29 @@ fn table(path: &Path, tag: &[u8; 4]) -> Option<Vec<u8>> {
     glyphcraft_tables::read(&bytes, 0).unwrap().get(*tag).map(<[u8]>::to_vec)
 }
 
+/// A table that cannot be written takes back the tables before it, with the folders made for them.
+#[test]
+fn a_failed_extraction_puts_back_what_it_wrote() {
+    let dir = temp("failed");
+    let (mut s, ttf) = font(&dir);
+    let (kept, made, blocked) = (dir.join("kept.bin"), dir.join("made"), dir.join("file"));
+    std::fs::write(&kept, "kept").unwrap();
+    std::fs::write(&blocked, "a file, not a folder").unwrap();
+    let tables = [
+        format!("head={}", kept.display()),
+        format!("name={}", made.join("name.bin").display()),
+        format!("post={}", blocked.join("post.bin").display()),
+    ];
+    for (command, key) in [("tables.extract", "tables"), ("tables.edit", "extract")] {
+        let mut params = json!({ "font": ttf });
+        params[key] = json!(tables);
+        assert!(s.execute(command, &params).is_err(), "{command}");
+        assert_eq!(std::fs::read(&kept).unwrap(), b"kept", "{command}");
+        assert!(!made.exists(), "{command} left {}", made.display());
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 #[test]
 fn tables_extract_add_delete_and_edit_work_on_files() {
     let dir = temp("edit");

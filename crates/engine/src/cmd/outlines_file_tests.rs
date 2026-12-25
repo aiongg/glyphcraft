@@ -390,3 +390,35 @@ fn decompose_takes_a_folder_of_fonts() {
     assert!(session.execute("outlines.decompose", &json!({"inputs": [empty], "outputDir": out})).is_err());
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Every output is checked before the first is written, on fonts and on sources.
+#[test]
+fn a_refused_output_leaves_the_others_unwritten() {
+    let dir = scratch("refused");
+    let s = drawn();
+    let ttf = glyphcraft_compile::compile_ttf(s.font().unwrap(), &glyphcraft_compile::Options::default()).unwrap();
+    let mut session = Session::new();
+    for extension in ["ttf", "glyphcraft"] {
+        let out = dir.join(format!("out-{extension}"));
+        std::fs::create_dir_all(&out).unwrap();
+        let inputs = ["a", "b"].map(|stem| dir.join(format!("{stem}.{extension}")));
+        for input in &inputs {
+            if extension == "ttf" {
+                std::fs::write(input, &ttf.bytes).unwrap();
+            } else {
+                crate::io::save(s.font().unwrap(), input, crate::io::SaveFormat::Native).unwrap();
+            }
+        }
+        let cubic = json!({"inputs": inputs, "outputDir": out, "noClobber": true, "to": "cubic"});
+        let decompose = json!({"inputs": inputs, "outputDir": out, "noClobber": true});
+        for (command, params, suffix) in [("outlines.decompose", decompose, ""), ("outlines.convertCurves", cubic, ".cubic")] {
+            let (first, second) = (out.join(format!("a{suffix}.{extension}")), out.join(format!("b{suffix}.{extension}")));
+            std::fs::write(&second, "kept").unwrap();
+            let error = session.execute(command, &params).unwrap_err().to_string();
+            assert!(error.contains("noClobber"), "{command}: {error}");
+            assert!(!first.exists(), "{command} wrote {}", first.display());
+            assert_eq!(std::fs::read(&second).unwrap(), b"kept");
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
