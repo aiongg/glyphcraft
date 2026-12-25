@@ -339,7 +339,7 @@ Shape order is the order components were added; it is the only ordering the rule
   - **Properties**: plus button adds a property (`smartGlyph.addProperty`). Each has a name, a
     minimum and a maximum (`smartGlyph.setProperty`). Rules: min < max; negatives allowed; default
     range 0–100 (`smart.propertyRangeRules`); name is free (`smart.propertyNamesFree`).
-  - **Layers**: for the selected layer, tick per property whether it is the minimum or the maximum,
+  - **Layers**: for the selected layer, at first the one the glyph shows, tick per property whether it is the minimum or the maximum,
     or neither (`smartGlyph.setLayerPole`).
 
 ### 6.2 Interpolation model
