@@ -338,6 +338,42 @@ fn change_weight_moves_anchors_with_the_stems_only_when_counters_are_kept() {
     assert_eq!(anchors(&s, "n"), vec![("top".into(), 320.0, 500.0), ("held".into(), 300.0, 500.0)]);
 }
 
+/// Shapes that would cross themselves with the whole change: a part of it, or none, and the reply names them.
+#[test]
+fn a_drawing_without_room_for_a_change_of_weight_gets_less_and_is_named() {
+    let part = [(470, 550), (40, 160), (500, 100), (460, 130), (450, 130)];
+    let none = [(140, 640), (300, 230), (440, 190), (150, 160), (600, 370), (520, 370)];
+    let mut s = fixture();
+    for (glyph, shape) in [("part", &part[..]), ("none", &none[..])] {
+        run(&mut s, "glyph.newGlyph", json!({"name": glyph}));
+        let nodes: Vec<Value> = shape.iter().map(|(x, y)| json!({"x": x, "y": y})).collect();
+        run(&mut s, "path.addPath", json!({"glyph": glyph, "nodes": nodes}));
+    }
+    let before = (points(&mut s, "part"), points(&mut s, "none"));
+    let out = run(&mut s, "filter.changeWeight", json!({"glyphs": ["H", "part", "none"], "amount": 40, "method": "cjk"}));
+    assert_eq!(out["glyphs"], json!(["H", "part"]));
+    let limited: Vec<(&str, bool, bool)> = out["limited"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| (v["glyph"].as_str().unwrap(), v["share"].as_f64().unwrap() > 0.0, v["share"].as_f64().unwrap() < 1.0))
+        .collect();
+    assert_eq!(limited, [("part", true, true), ("none", false, true)], "{out}");
+    assert_eq!(out["skipped"][0]["glyph"], "none");
+    assert_ne!(points(&mut s, "part"), before.0);
+    assert_eq!(points(&mut s, "none"), before.1);
+}
+
+#[test]
+fn a_level_stroke_can_get_less_than_an_upright_one() {
+    let mut s = fixture();
+    run(&mut s, "filter.changeWeight", json!({"glyph": "H", "amount": 30, "horizontal": 10, "counters": "squish"}));
+    let h = points(&mut s, "H");
+    assert_eq!(bounds(&mut s, "H"), (-15.0, 0.0, 615.0, 700.0));
+    let bar: Vec<f64> = h.iter().filter(|p| p.0 == 95.0 && p.1 > 100.0 && p.1 < 600.0).map(|p| p.1).collect();
+    assert!(((bar[0] - bar[1]).abs() - 70.0).abs() <= 1.0, "60 and 10, on whole units: {h:?}");
+}
+
 #[test]
 fn a_layer_of_components_alone_is_handled_and_an_aligned_composite_still_fits() {
     let mut s = anchored();

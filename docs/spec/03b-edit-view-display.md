@@ -505,7 +505,8 @@ is turned as its orientation tag says, so its size, crop and pixels are those of
 **Editing.** Drag to move; resize with the bounding box or the Scale tool; rotate with the
 Rotate tool; the Transformations palette also applies. Info box (`infoBox.image`): X, Y, width,
 height, rotation (`image.setTransform`), reveal file (`image.revealFile`), lock (`image.lock`).
-Locking makes an image unselectable; unlock from its context menu (`image.unlock`).
+Locking makes an image unselectable; unlock from its context menu (`image.unlock`). How strongly it is
+drawn is set with `image.setOpacity`, also while it is locked.
 
 **Cropping.** Ctrl+Alt+drag a handle (`image.setCrop`); context menu: Set Crop to Layer Bounds
 (`image.setCropToLayerBounds`) and Reset Crop (`image.resetCrop`).
