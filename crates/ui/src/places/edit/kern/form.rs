@@ -22,7 +22,7 @@ use crate::places::PlaceCx;
 use crate::places::kit::panel::{self, HeadIcon, IconButton, Kind, Number, Row, RowTurn, Section, Segment, Slider, Strip, StripPick};
 use crate::places::kit::{self, Icon};
 use crate::places::shared::line::Side;
-use crate::places::shared::store::View;
+use crate::places::shared::store::{View, WeightKey};
 use crate::places::tokens::{Look, part};
 
 /// How far the slider goes to both sides, in units; for a larger value it goes as many times as far as it takes.
@@ -49,7 +49,7 @@ pub(super) struct Exception {
 /// The exceptions, and the kerning, the weight and the pair they were found for.
 struct Found {
     index: Arc<KernIndex>,
-    weight: usize,
+    weight: WeightKey,
     pair: Pair,
     list: Vec<Exception>,
 }
@@ -249,10 +249,10 @@ impl Kern {
     /// The exceptions of the two groups of the held pair.
     fn exceptions(&mut self, form: &mut Form, ui: &mut Ui, t: &Target, canvas: &mut Canvas, cx: &mut PlaceCx<'_>, words: &KernToolWords) {
         let Some(index) = &t.view.doc.kerning else { return };
-        let same = |found: &Found| found.pair == t.pair && found.weight == t.view.weight && (Arc::ptr_eq(&found.index, index) || self.changing());
+        let same = |found: &Found| found.pair == t.pair && found.weight == t.view.key() && (Arc::ptr_eq(&found.index, index) || self.changing());
         if !form.found.as_ref().is_some_and(same) {
             let list = find(&t.view, &t.pair);
-            form.found = Some(Found { index: Arc::clone(index), weight: t.view.weight, pair: t.pair.clone(), list });
+            form.found = Some(Found { index: Arc::clone(index), weight: t.view.key(), pair: t.pair.clone(), list });
         }
         let Some(found) = &form.found else { return };
         let off = locked(&t.view).is_some();

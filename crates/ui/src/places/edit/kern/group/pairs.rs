@@ -22,7 +22,7 @@ use crate::places::kit::{self, Icon, icon, say};
 use crate::places::properties::p28_groups::{Both, Group, draw_row, group_side};
 use crate::places::shared::ink::Ink;
 use crate::places::shared::line::Side;
-use crate::places::shared::store::View;
+use crate::places::shared::store::{View, WeightKey};
 use crate::places::tokens::{Look, font, part, size};
 
 /// The height of the row of a partner and of an exception, and the size of the letters in them.
@@ -193,7 +193,7 @@ pub(super) fn read(view: &View, side: Side, group: &Group) -> Vec<Partner> {
 /// The partners, and the kerning, the weight and the group they were read for.
 struct Kept {
     index: Arc<KernIndex>,
-    weight: usize,
+    weight: WeightKey,
     side: Side,
     group: String,
     list: Rc<Vec<Partner>>,
@@ -212,13 +212,14 @@ impl State {
     fn list(&mut self, view: &View, side: Side, group: &Group, changing: bool) -> Rc<Vec<Partner>> {
         let Some(index) = &view.doc.kerning else { return Rc::default() };
         if let Some(kept) = &self.kept
-            && (kept.weight, kept.side, kept.group.as_str()) == (view.weight, side, group.name.as_str())
+            && (kept.side, kept.group.as_str()) == (side, group.name.as_str())
             && (Arc::ptr_eq(&kept.index, index) || changing)
+            && kept.weight == view.key()
         {
             return Rc::clone(&kept.list);
         }
         let list = Rc::new(read(view, side, group));
-        self.kept = Some(Kept { index: Arc::clone(index), weight: view.weight, side, group: group.name.clone(), list: Rc::clone(&list) });
+        self.kept = Some(Kept { index: Arc::clone(index), weight: view.key(), side, group: group.name.clone(), list: Rc::clone(&list) });
         list
     }
 }

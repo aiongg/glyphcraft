@@ -16,13 +16,13 @@ use super::reading;
 use super::values::{self, Held, Pair};
 use super::{Kern, KernToolWords, fill, locked, tell_between, typed_by};
 use crate::places::edit::frame::panels::PAIRS;
-use crate::places::shared::store::View;
+use crate::places::shared::store::{View, WeightKey};
 use crate::places::{PlaceCx, Press};
 
 /// A run of arrow presses on several pairs: shown on the canvas, not yet an undo step.
 pub struct Many {
     rows: Rc<Vec<Pair>>,
-    weight: usize,
+    weight: WeightKey,
     /// What it writes, with the values from before it.
     held: Vec<Held>,
     /// How far the second letters went to the right, in units.
@@ -75,7 +75,7 @@ impl Kern {
     /// The second letters of `rows` go `by` units to the right.
     fn move_many(&mut self, by: f64, rows: &Rc<Vec<Pair>>, cx: &mut PlaceCx<'_>, words: &KernToolWords) {
         let label = label(rows.len(), words);
-        if !self.many.as_ref().is_some_and(|m| m.weight == cx.view.weight && Rc::ptr_eq(&m.rows, rows)) {
+        if !self.many.as_ref().is_some_and(|m| Rc::ptr_eq(&m.rows, rows) && m.weight == cx.view.key()) {
             self.finish(cx);
             let held = values::hold_all(&cx.view, rows);
             if held.is_empty() {
@@ -83,7 +83,7 @@ impl Kern {
             }
             cx.begin(&label);
             tell_between(&cx.view.clone(), cx, words);
-            self.many = Some(Many { rows: Rc::clone(rows), weight: cx.view.weight, held, delta: 0.0, at: 0.0 });
+            self.many = Some(Many { rows: Rc::clone(rows), weight: cx.view.key(), held, delta: 0.0, at: 0.0 });
         }
         let now = cx.now();
         if let Some(many) = &mut self.many {

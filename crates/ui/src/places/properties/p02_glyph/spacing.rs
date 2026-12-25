@@ -16,13 +16,13 @@ use crate::places::glyphs::fields::{self, Start, same};
 use crate::places::kit::Icon;
 use crate::places::kit::panel::{Number, Section, Turn, follow, linked, three};
 use crate::places::shared::line::Side;
+use crate::places::shared::store::WeightKey;
 
 /// What the fields show for `names`.
 struct Shown {
     font: Arc<Font>,
     names: Vec<Arc<str>>,
-    /// The place of the weight.
-    weight: usize,
+    weight: WeightKey,
     /// The left side, the width and the right side.
     room: [Option<f64>; 3],
     /// The parts give the room of every one of them.
@@ -74,7 +74,7 @@ impl Spacing {
 
     /// What the fields show for `names`, worked out when they, the font or the weight change: there may be thousands.
     fn shown(&mut self, cx: &PlaceCx<'_>, names: &[Arc<str>]) -> Rc<Shown> {
-        let (font, weight) = (&cx.view.doc.font, cx.view.weight);
+        let (font, weight) = (&cx.view.doc.font, cx.view.key());
         if let Some(shown) = &self.shown
             && Arc::ptr_eq(&shown.font, font)
             && shown.weight == weight

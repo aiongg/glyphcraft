@@ -9,6 +9,7 @@ use glyphcraft_model::Font;
 use super::values::{self, Pair};
 use super::{Kern, Target};
 use crate::places::shared::line::Side;
+use crate::places::shared::store::WeightKey;
 
 /// The letters of one side of the pair.
 #[derive(Clone, Debug, Default)]
@@ -20,7 +21,7 @@ pub struct Members {
 /// Both sides, counted once for the pair and the font.
 pub struct Reach {
     font: Arc<Font>,
-    weight: usize,
+    weight: WeightKey,
     pair: Pair,
     left: Members,
     right: Members,
@@ -33,7 +34,7 @@ impl Reach {
             Members { all: values::members(&t.view, &t.pair, side).into_iter().map(|n| (Arc::clone(&n), own(&n))).collect() }
         };
         let (left, right) = (side(Side::Left), side(Side::Right));
-        Reach { font: Arc::clone(&t.view.doc.font), weight: t.view.weight, pair: t.pair.clone(), left, right }
+        Reach { font: Arc::clone(&t.view.doc.font), weight: t.view.key(), pair: t.pair.clone(), left, right }
     }
 
     pub fn at(&self, side: Side) -> &Members {
@@ -42,7 +43,7 @@ impl Reach {
 
     /// Whether it was counted for the pair at that weight.
     pub(super) fn is_of(&self, t: &Target) -> bool {
-        self.weight == t.view.weight && self.pair == t.pair
+        self.pair == t.pair && self.weight == t.view.key()
     }
 
     /// The letters that move with the one of the pair on a side.
@@ -60,7 +61,7 @@ impl Kern {
     /// The letters the held pair is kerned with. A drag changes the font in every pass and no letter but the held ones, so
     /// it goes on with what was counted before it.
     pub(super) fn reach(&mut self, t: &Target) -> Rc<Reach> {
-        let same = |r: &&Rc<Reach>| r.weight == t.view.weight && r.pair == t.pair && (Arc::ptr_eq(&r.font, &t.view.doc.font) || self.changing());
+        let same = |r: &&Rc<Reach>| r.is_of(t) && (Arc::ptr_eq(&r.font, &t.view.doc.font) || self.changing());
         if let Some(reach) = self.reach.as_ref().filter(same) {
             return Rc::clone(reach);
         }

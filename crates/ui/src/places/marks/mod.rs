@@ -39,6 +39,7 @@ use super::kit::panel::{self, IconButton, Number, Slider, Turn};
 use super::kit::{self, Icon};
 use super::properties::{Of, Thing, p27_mark};
 use super::shared::line::Cluster;
+use super::shared::store::WeightKey;
 use super::shared::weights::Weight;
 use super::tokens::{Look, part};
 use super::{Parts, Place, PlaceCx, PlaceDef, Press, Seen};
@@ -166,12 +167,12 @@ struct Asked {
     by: By,
     chosen: Arc<str>,
     only_missing: bool,
-    location: Vec<f64>,
+    weight: WeightKey,
 }
 
 type Groups = Rc<Vec<(Head, Vec<Cell>)>>;
 type Bases = Rc<Vec<(Head, Vec<Arc<str>>)>>;
-type Counts = (Vec<f64>, HashMap<Arc<str>, usize>);
+type Counts = (WeightKey, HashMap<Arc<str>, usize>);
 
 /// The state of one instance of Marks.
 pub struct Marks {
@@ -198,12 +199,12 @@ pub struct Marks {
     seen: Option<Rc<Known>>,
     cells: Option<(Asked, Groups)>,
     bases: Option<Bases>,
-    /// How many cells of each mark lack the anchor, at a place on the axes.
+    /// How many cells of each mark lack the anchor, at a weight.
     counts: Option<Counts>,
     drawn: Vec<page::Drawn>,
     drag: Option<page::Drag>,
     adding: Option<Adding>,
-    unbuilt: Option<(Rc<Known>, Rc<Vec<Unbuilt>>)>,
+    unbuilt: Option<(Rc<Known>, WeightKey, Rc<Vec<Unbuilt>>)>,
     dots: Option<(Rc<Known>, bool)>,
     /// The new form of a mark opens in Edit once the font has it.
     open_next: Option<Arc<str>>,
@@ -309,7 +310,7 @@ impl Marks {
     fn cells(&mut self, known: &Rc<Known>, cx: &PlaceCx<'_>) -> Groups {
         let chosen = self.chosen(known, cx);
         let Some(weight) = cx.view.weight() else { return Groups::default() };
-        let asked = Asked { by: self.by, chosen, only_missing: self.only_missing, location: weight.location.clone() };
+        let asked = Asked { by: self.by, chosen, only_missing: self.only_missing, weight: cx.view.key() };
         if let Some((was, groups)) = &self.cells
             && *was == asked
         {

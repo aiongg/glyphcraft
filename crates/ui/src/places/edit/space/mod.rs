@@ -52,7 +52,7 @@ use crate::places::kit::{self, Icon, number};
 use crate::places::properties::Thing;
 use crate::places::shared::doc::Doc;
 use crate::places::shared::line::Side;
-use crate::places::shared::store::{Drawn, View};
+use crate::places::shared::store::{Drawn, View, WeightKey};
 use crate::places::shared::weights::Weight;
 use crate::places::{PlaceCx, Press};
 
@@ -329,7 +329,7 @@ impl What {
 /// A change under way: shown on the canvas, not yet an undo step.
 struct Change {
     name: Arc<str>,
-    weight: usize,
+    weight: WeightKey,
     what: What,
     /// It goes to every drawing of the letter.
     every: bool,
@@ -466,7 +466,7 @@ impl Space {
     ) {
         let Some(held) = held(canvas) else { return };
         let Some(weight) = held.view.weight().cloned() else { return };
-        let same = |c: &Change| c.name == held.name && c.weight == held.view.weight && (c.what, c.every) == (what, every);
+        let same = |c: &Change| c.name == held.name && (c.what, c.every) == (what, every) && c.weight == held.view.key();
         let goes_on = cx.changing() && self.change.as_ref().is_some_and(|c| same(c) && c.pressed.is_some() == pressed.is_some());
         if !goes_on {
             if self.change.take().is_some() {
@@ -480,7 +480,7 @@ impl Space {
             Self::tell_between(&weight, cx, words);
             let base = Base { font: Arc::clone(&cx.view.doc.font), links: self.links(cx) };
             cx.begin(&fill(words.space_of.as_str(), "letter", &cx.view.doc.show(&held.name)));
-            self.change = Some(Change { name: held.name, weight: held.view.weight, what, every, delta: 0.0, pressed, base, kind });
+            self.change = Some(Change { name: held.name, weight: held.view.key(), what, every, delta: 0.0, pressed, base, kind });
         }
         let Some(change) = self.change.as_mut() else { return };
         (change.delta, change.pressed) = (delta, pressed);
@@ -534,7 +534,7 @@ impl Space {
     fn press(&mut self, what: What, by: f64, canvas: &Canvas, cx: &mut PlaceCx<'_>, words: &SpaceToolWords) {
         let held = held(canvas);
         let run = match (&self.change, &held) {
-            (Some(c), Some(h)) if c.pressed.is_some() && c.what == what && c.name == h.name && c.weight == h.view.weight => c.delta,
+            (Some(c), Some(h)) if c.pressed.is_some() && c.what == what && c.name == h.name && c.weight == h.view.key() => c.delta,
             _ => 0.0,
         };
         let at = cx.now();

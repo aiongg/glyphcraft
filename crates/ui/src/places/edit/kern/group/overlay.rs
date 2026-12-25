@@ -22,7 +22,7 @@ use crate::places::kit::{self, number, say};
 use crate::places::properties::p28_groups::{ALIKE, Both, Group, group_side};
 use crate::places::shared::cell::{self, Cell};
 use crate::places::shared::line::Side;
-use crate::places::shared::store::View;
+use crate::places::shared::store::{View, WeightKey};
 use crate::places::tokens::{Look, bold, font, part};
 
 /// The drawing as the card has it: its size, the em, where the baseline is, and where the edge of a left and of a right
@@ -100,7 +100,7 @@ type Pieces = Vec<(Style, Vec<Vec2>)>;
 /// The pieces of the members in their order, and what they were made for.
 struct Lines {
     found: Rc<Found>,
-    weight: usize,
+    weight: WeightKey,
     drawn: Vec<u64>,
     scale: f32,
     pieces: Vec<Pieces>,
@@ -350,7 +350,8 @@ impl Page {
         let glyphs: Vec<_> = shown.iter().map(|member| view.get(&member.name)).collect();
         let drawn: Vec<u64> = glyphs.iter().map(|glyph| glyph.id).collect();
         let kept = self.overlay.lines.take();
-        let same = |lines: &Lines| Rc::ptr_eq(&lines.found, found) && lines.weight == view.weight && lines.drawn == drawn && lines.scale == scale;
+        let weight = view.key();
+        let same = |lines: &Lines| Rc::ptr_eq(&lines.found, found) && lines.weight == weight && lines.drawn == drawn && lines.scale == scale;
         let lines = kept.filter(same).unwrap_or_else(|| {
             let nearest = view.weight().and_then(|weight| weight.nearest());
             let pieces = shown.iter().zip(&glyphs).map(|(member, glyph)| {
@@ -359,7 +360,7 @@ impl Page {
                 let beyond = edge.map(|edge| edge.beyond.as_slice()).unwrap_or_default();
                 cut(&glyph.outline, stand(view, self.side, member), (depth, beyond), (em, f64::from(scale)))
             });
-            Lines { found: Rc::clone(found), weight: view.weight, drawn: drawn.clone(), scale, pieces: pieces.collect() }
+            Lines { found: Rc::clone(found), weight: weight.clone(), drawn: drawn.clone(), scale, pieces: pieces.collect() }
         });
 
         let [thin, thick, thickest] = LINES;
