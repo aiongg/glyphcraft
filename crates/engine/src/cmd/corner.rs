@@ -275,7 +275,7 @@ fn put(p: &Params, hints: &mut Vec<Hint>, targets: &mut Vec<Option<CornerTarget>
     if let Some(i) = targets.iter().position(|t| t.is_some_and(|t| same_place(t, corner.target)))
         && let Some(slot) = hints.get_mut(i)
     {
-        *slot = corner.to_hint();
+        slot.say(corner.to_hint());
         return Ok((i, true));
     }
     if hints.len() >= MAX_LAYER_HINTS {

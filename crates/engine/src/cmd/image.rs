@@ -540,7 +540,15 @@ fn read_image(s: &Session, store: &dyn AssetStore, p: &Params, file: &str) -> Re
         _ => imagery::resolution(&bytes).unwrap_or((DEFAULT_PPI, DEFAULT_PPI)),
     };
     let parts = Parts { pos: (0.0, 0.0), scale: (POINTS_PER_INCH / ppi_x, POINTS_PER_INCH / ppi_y), angle: 0.0, slant: (0.0, 0.0) };
-    let image = Image { path: Some(stored), transform: parts.transform(), crop: None, alpha: None, locked: false, extra: Extra::new() };
+    let image = Image {
+        id: Default::default(),
+        path: Some(stored),
+        transform: parts.transform(),
+        crop: None,
+        alpha: None,
+        locked: false,
+        extra: Extra::new(),
+    };
     // A PDF whose page cannot be read is still placed, as a reference without a size.
     let pixels = match info.format {
         ImageFormat::Pdf => pdf_size(&bytes).ok(),

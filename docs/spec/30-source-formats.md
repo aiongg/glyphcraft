@@ -434,6 +434,7 @@ draws the same: an ordinary smooth node at the effective place. What gives our n
 |---|---|
 | Font-info fields with no Glyphs property or parameter (WOFF metadata, FOND, `year`, PostScript legacy fields, family blues) | custom parameters under the UFO key name (the reference already accepts many UFO spellings as parameter names) or font `userData` |
 | Font-info values that differ per master where Glyphs has one font-level value | master custom parameter or master `properties[]` override |
+| Code pages, selection bits and name records that a master states otherwise than the default source | parameters of each master, since the levels of a `.glyphs` file add up (implemented, `crates/model/src/master_lists.rs`) |
 | Float `unitsPerEm` | rounded value in `unitsPerEm`, exact value in `userData` (loss report) |
 | Point `name`, object libs | a point's name as the node's `name`; object libs in `userData`/`attr` of the object |
 | Point, contour, component and anchor `identifier` | not written; the loss report counts them |
@@ -721,9 +722,9 @@ pub struct Master {
     pub id: MasterId,
     pub name: SmolStr,
     pub location: Vec<DesignCoord>,                // parallel to Font::axes; DesignCoord allows (x, y)
-    pub metric_values: Vec<MetricValue>,           // {pos, over}; parallel to MetricDefs::metrics
-    pub stem_values: Vec<f64>,
-    pub number_values: Vec<f64>,
+    pub metric_values: Vec<MetricValue>,           // {pos, over}; in a file parallel to MetricDefs::metrics, in memory by the id of the metric
+    pub stem_values: Vec<f64>,                     // likewise, by the id of the stem
+    pub number_values: Vec<f64>,                   // likewise, by the id of the number
     pub guides: Vec<Guide>,                        // global guides
     pub properties: Vec<Property>,
     pub params: Params,                            // per-master overrides, incl. differing UFO font info

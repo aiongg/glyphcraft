@@ -16,13 +16,14 @@
 
 use std::collections::{HashMap, HashSet};
 
+use glyphcraft_fontinfo::made_names::follow_style_names;
 use glyphcraft_fontinfo::{MAX_FIELD_BYTES, MAX_INSTANCES, WEIGHT_CLASS_RANGE, WIDTH_CLASS_RANGE, target, value, warnings as warn};
 use glyphcraft_model::axes::{design_value, mapping};
 use glyphcraft_model::{Axes, Font, Instance, PerAxis, PropertyValue, StyleClass};
 use serde_json::{Map, json};
 
 use super::masters::moved_order;
-use super::style_links::{StyleLinks, unlink_copy};
+use super::style_links::{StyleLinks, own_families, unlink_copy};
 use super::*;
 use crate::params::{Params, kind};
 
@@ -75,7 +76,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Duplicate Instance",
             [],
             None,
-            "{instances: [id|name|index], to?: integer} copy the named instances or variable font settings as one undo step: each copy goes right after its original, or, with to, the copies go together at position to (from 0) of the list as it was. A copy keeps its original's settings, has no id of its own and is named after it with ` copy` (then ` copy 2`…); an instance with a Link Style or a stated style-linked family gives a copy without them, linked to no other; warns when it also keeps a PostScript name or file name → {instances: [index of each copy], names: [string], warnings: [string]}",
+            "{instances: [id|name|index], to?: integer} copy the named instances or variable font settings as one undo step: each copy goes right after its original, or, with to, the copies go together at position to (from 0) of the list as it was. A copy keeps its original's settings, has no id of its own and is named after it with ` copy` (then ` copy 2`…); an instance with a Link Style or a stated style-linked family gives a copy without them, linked to no other; a stated name that an export would build itself (full name, PostScript name, style-linked family) becomes the one it builds for the copy, every other stays and is listed in the warnings, which also say when the copy shares a PostScript name or file name with its original → {instances: [index of each copy], names: [string], warnings: [string]}",
             has_doc,
             duplicate
         ),
@@ -621,9 +622,6 @@ fn duplicate(s: &mut Session, v: &Value) -> Result<Value> {
             // An id names one entry.
             copy.id = None;
             let name = copy_name(target::instance_name(&copy), &mut taken, &mut numbers);
-            if copy.properties.get("postscriptFontName").is_some() || copy.params.get("fileName").is_some() {
-                warnings.push(format!("`{name}` keeps the PostScript name or file name of its original: change one before exporting both"));
-            }
             set_copy_name(&mut copy, name);
             unlink_copy(&mut copy);
             warnings.extend(warn::style_name(font, &copy));
@@ -650,9 +648,32 @@ fn duplicate(s: &mut Session, v: &Value) -> Result<Value> {
                 }
             }
         }
+        // The copies as their originals are, so that the names made from the style name go with the new one.
+        let mut before = Font { instances: std::sync::Arc::new(list.clone()), ..font.clone() };
+        for (&i, &k) in indexes.iter().zip(&originals) {
+            if let (Some(place), Some(original)) = (std::sync::Arc::make_mut(&mut before.instances).get_mut(i), font.instances.get(k)) {
+                *place = Instance { id: None, ..original.clone() };
+            }
+        }
         font.instances = std::sync::Arc::new(list);
+        follow_style_names(&before, font);
+        own_families(&before, font, &indexes);
+        let stay = super::made_names::follow(&before, font);
+        let shares = |i: &usize| before.instances.get(*i).zip(font.instances.get(*i)).is_some_and(|(original, copy)| shares_file(original, copy));
+        let shared = indexes.iter().zip(&names).filter(|(i, _)| shares(i));
+        let shared =
+            shared.map(|(_, name)| format!("`{name}` keeps the PostScript name or file name of its original: change one before exporting both"));
+        let warnings: Vec<String> = shared.chain(warnings).chain(stay).collect();
         Ok(json!({ "instances": indexes, "names": names, "warnings": warnings }))
     })
+}
+
+/// Whether `copy` states the PostScript name or the file name that `original` states.
+fn shares_file(original: &Instance, copy: &Instance) -> bool {
+    let param = |inst: &Instance, name: &str| inst.params.get(name).and_then(|v| v.as_str()).map(str::to_string);
+    let postscript = |inst: &Instance| param(inst, "postscriptFontName").or_else(|| inst.properties.value("postscriptFontName").map(str::to_string));
+    let same = |a: Option<String>, b: Option<String>| a.is_some() && a == b;
+    same(postscript(original), postscript(copy)) || same(param(original, "fileName"), param(copy, "fileName"))
 }
 
 /// The first of `name copy`, `name copy 2`… that no entry has; `numbers` holds where to go on for

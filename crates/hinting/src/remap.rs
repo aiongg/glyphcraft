@@ -1,99 +1,68 @@
-//! Node-reference upkeep: after a command changes the node structure of a layer with hints, the
-//! references of that layer are remapped in the same undo step.
+//! What names nodes and shapes by number kept on them after an edit, in the same undo step.
 //!
-//! Contract (`docs/plans/M10.md` § 3 › Node references). Each layer is remapped against the same
-//! layer before the edit, so every master keeps its own links (`hinting.ps.masters.transferByNodeLink`
-//! resolves them per master at export). A referenced node is found again by these steps, first
-//! match wins:
+//! A stored hint, a corner component, a cap and the link of a guide name a node by the numbers of the file. After an edit each such
+//! reference is rewritten: the number it had, the node that had this number before, the number that node has now. Which node is
+//! which says [`Kept`], by the ids of the document ([`follow_layers`], [`follow_masters`]) or, halfway through an edit and in fonts
+//! that are no document, by the rules that give those ids ([`remap_layer`], [`remap_after_edit`]).
 //!
-//! | Step | Finds the node when |
+//! A hint is compared with itself before the edit, whichever side of the layer it is on now, and each of its references for itself.
+//! One that says what it said follows its node; one the edit wrote stands. So a hint whose other end was dragged to a new node in the
+//! edit that inserted a node before the first one keeps both. A hint the edit added stands as a whole.
+//!
+//! A node that became one with another, as where overlapping paths are united or open ends are joined, is that one
+//! ([`Kept::node`]). A super-smooth node was where the outline passed it, and not where it was drawn. What becomes of a reference whose node is gone, or is on the other side of the layer now:
+//!
+//! | It is in | Then |
 //! |---|---|
-//! | 0 | the edit only added paths: every path of the layer is still there with the same nodes, in the same order, and the node keeps its index in it |
-//! | 1 | the node at the same (path, node) index has the same place and class (on or off curve) |
-//! | 2 | its path was permuted: every path of the layer reappears with the same node places and classes (paths reordered, reversed or given a new start node), or its own path at the same index does: the node of its class at its place |
-//! | 3 | its path at the same index has the same number of nodes, of the same classes, in the same order: the node moved, and keeps its index |
-//! | 4 | its path reappears permuted at another index (a path before it was removed or added): the node of its class at its place |
-//! | 5 | otherwise (nodes inserted, deleted or merged): a node of the same class lies at its place, or within [`NEAR`] of it (grid rounding); among several, the one in the same path, then with the same neighbours, then the closest index |
+//! | a PostScript hint | the end becomes a number, the node's last y (horizontal hints) or x (vertical hints) |
+//! | a TrueType instruction | the instruction is removed and reported; the others of a triple become plain Stem instructions |
+//! | a corner, cap or segment component, a brush | it is removed and reported |
+//! | a guide or a metric line | the link is dropped and reported (`remap_guides`) |
 //!
-//! Places decide before the index only for whole-path permutations, so a path moved by exactly
-//! the gap between two of its nodes, or onto the places of an identical path that moved too,
-//! keeps its links on the nodes that moved rather than on the nodes that landed on their old
-//! places.
+//! The global guides and metric lines name nodes of the foreground, so a drawing that is swapped with the background loses their
+//! links.
 //!
-//! A super-smooth node has two places: where it was drawn, and where the outline passed it. An edit that
-//! splits a curve beside it, or replaces the outline, writes it at the second one. It is looked for where it
-//! was drawn when its whole path is still there as drawn, in whatever order and at whatever index. Otherwise the
-//! on-curve nodes at the two places are compared, without those of paths that are still there whole. When one
-//! node is near both, the closer place counts. Of two nodes, the one in the path at the same index decides while
-//! the paths kept their order, then the one with more of its handles, then a super-smooth one, then the place
-//! in the outline. A node at the drawn place that has none of these is not the node that was drawn.
+//! Where an edit removes overlaps ([`Renumbered::overlap`], [`RemapMode::OverlapRemoval`]), a TrueType instruction and a corner on a
+//! node that is gone move to the nearest on-curve node the edit made, and so do those on an intersection of two segments that did not
+//! both stay what they were (the handbook's rule for Remove Overlaps at export, `hinting.tt.export.overlapRemovalMovesHints`).
 //!
-//! A node not found is gone. A PostScript end on a gone node becomes a number, the node's last y
-//! (horizontal hints) or x (vertical hints). A TrueType instruction on a gone node is removed and
-//! reported; with [`RemapMode::OverlapRemoval`] it moves to the nearest on-curve node the removal
-//! created, and so does an instruction on an intersection extra node (the handbook's rule for
-//! Remove Overlaps at export, `hinting.tt.export.overlapRemovalMovesHints`). A command that combines
-//! the paths of a layer side with each other says so ([`Renumbered::insert_merged`]); every other
-//! side is an [`RemapMode::Edit`].
+//! The `origin` of a corner, cap or segment component and of a brush counts the layer's shapes, components included, and a closed
+//! path's nodes in file order, so it is stored anew also when a shape before the path comes or goes. A cap names its first node, a
+//! segment component and a brush the node that ends their segment, so a node inserted before or inside the segment leaves them on
+//! it. One that sits on a component follows that.
 //!
-//! Corner components (`Corner` hints) follow their nodes by the same steps. Their `origin` counts
-//! the layer's shapes, components included, and a closed path's nodes in file order, so it is
-//! stored anew when a shape before the path is added or removed. A corner on a gone node is
-//! removed and reported, as a TrueType instruction is, and moves with them under
-//! [`RemapMode::OverlapRemoval`] (a corner on an extra node lands on the node the removal made
-//! there). Cap components, segment components and brushes (`Cap`, `Segment` and `Brush` hints)
-//! follow their stored node the same way: a cap its first node, the others the node that ends
-//! their segment, so a node inserted before or inside the segment leaves them on it. One whose
-//! stored node is gone is removed and reported, as a corner is.
+//! Left alone: layers in which nothing that a number could name came, went or changed places; the sides and layers the command lists
+//! in [`Renumbered`]; references that named nothing before the edit; hints that can't be read or are of a kind nobody knows. A layer
+//! that needs no change keeps its value, and a font that needs none its glyphs.
 //!
-//! A layer's background is remapped against the background before the edit, apart from the
-//! layer's own hints.
-//!
-//! Power-guide links follow their nodes by the same steps (`remap_guides`).
-//!
-//! Left alone: layers and backgrounds without hints, those whose stored hints the command changed
-//! (a command that edits hints keeps its own references right), those the command lists in
-//! [`Renumbered`] (it renumbered them itself, with [`renumber_side`], or put them in with their
-//! drawing, [`Renumbered::insert_replaced`]), references that dangled
-//! before the edit, and hints that do not parse. A layer that needs no change keeps its value; a font
-//! that needs none comes back as given.
-//!
-//! [`renumber_side`] is for a command that knows which paths it replaced (Expand Outline,
-//! Decompose): the old paths' new indices are given, so no node is matched by place. The other
-//! paths keep their nodes; references into a replaced path are gone, with the outcomes above.
-//!
-//! The engine runs [`remap_after_edit`] in `Session::keep_hints`: after each step of a batch or a
-//! macro, against the font before that step, and at the end of a command, after the component
-//! re-alignment, so all of it lands in the command's undo step. A simple step moves the outline
-//! with the hints stored as positions, which leaves the references right, or changes the nodes and
-//! leaves the hints as they are. What a step removed is gone for the steps after it, also when one
-//! of them draws the same outline again. Rows: `hinting.ps.manual.linkOnDrop`
-//! (links survive edits), `hinting.ps.masters.transferByNodeLink`,
+//! The engine runs [`follow_layers`] and [`follow_masters`] in `Session::edit`, so the next edit of the same command finds the
+//! references right. Rows: `hinting.ps.manual.linkOnDrop` (links survive edits), `hinting.ps.masters.transferByNodeLink`,
 //! `hinting.tt.export.overlapRemovalMovesHints` (the editor half).
 
 use std::borrow::Cow;
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use glyphcraft_geom::Point;
 use glyphcraft_model::attach;
-use glyphcraft_model::corner::{CornerTarget, corner_hint, is_corner};
+use glyphcraft_model::corner::{CornerTarget, corner_hint};
+use glyphcraft_model::guide_data::{Link, MetricLine};
 use glyphcraft_model::plist::Value;
-use glyphcraft_model::{Background, Font, Glyph, Hint, Layer, LayerSide, Node, NodeKind, Path, Renamed, Shape};
+use glyphcraft_model::{Font, Glyph, Hint, Kept, Layer, LayerSide, Node, Path, Renamed, Shape, hints_before};
 
 use crate::noderef::{Syntax, put};
 use crate::{Edge, HintingError, MAX_LAYER_HINTS, NodeOrder, NodeRef, PsHint, TtInstruction, TtKind, TtPoint};
 
-/// How far (font units, each axis) steps 2, 4 and 5 look for a node that an edit rounded to the grid.
-pub const NEAR: f64 = 0.5;
-/// Places closer than this are the same place.
-const SAME: f64 = 1e-6;
+/// Two chords closer to parallel than this have no intersection.
+const PARALLEL: f64 = 1e-6;
 
-/// What remapping did to one font.
+/// The sides of a layer, in the order in which [`glyphcraft_model::Before`] has them.
+pub(crate) const SIDES: [LayerSide; 2] = [LayerSide::Foreground, LayerSide::Background];
+
+/// What following the nodes did to a layer or a font.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct RemapReport {
-    /// Messages for removed TrueType instructions and corner components, one each: glyph, layer,
-    /// what.
+    /// Messages for removed TrueType instructions, corners and other attachments and links, one each: glyph, layer, what.
     pub removed: Vec<String>,
     /// PostScript edges turned into numbers.
     pub unlinked: usize,
@@ -106,111 +75,96 @@ impl RemapReport {
         self.removed.is_empty() && self.unlinked == 0 && self.moved == 0
     }
 
-    /// Adds what `other` did to this.
-    pub fn extend(&mut self, other: RemapReport) {
+    pub fn add(&mut self, other: RemapReport) {
         self.removed.extend(other.removed);
         self.unlinked += other.unlinked;
         self.moved += other.moved;
     }
 }
 
-/// A layer side: glyph, layer id, background.
-type Side = (String, String, bool);
-
-fn side_key(glyph: &str, layer: &str, side: LayerSide) -> Side {
-    (glyph.to_string(), layer.to_string(), side == LayerSide::Background)
+/// The reports of all edits of a command, by layer, so that those of a layer the command puts back as it was can go again.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Upkeep {
+    /// Of the guides and metric lines of the masters.
+    masters: RemapReport,
+    /// By glyph and layer id, in the order in which they came.
+    layers: Vec<((String, String), RemapReport)>,
 }
 
-/// What a command says of its own edit: the layer sides whose hint references it renumbered itself
-/// or put in with their drawing, which [`remap_after_edit`] leaves alone, with what that did, those
-/// whose paths it combined with each other, and the glyphs it renamed.
+impl Upkeep {
+    pub fn add(&mut self, glyph: &str, layer: &str, report: RemapReport) {
+        if !report.is_empty() {
+            self.layers.push(((glyph.to_string(), layer.to_string()), report));
+        }
+    }
+
+    pub fn add_for_masters(&mut self, report: RemapReport) {
+        self.masters.add(report);
+    }
+
+    pub fn extend(&mut self, other: Upkeep) {
+        self.masters.add(other.masters);
+        self.layers.extend(other.layers);
+    }
+
+    /// Drops what was reported of the layers `which`, by glyph and layer id.
+    pub fn forget(&mut self, which: &HashSet<(String, String)>) {
+        if !which.is_empty() {
+            self.layers.retain(|(layer, _)| !which.contains(layer));
+        }
+    }
+
+    /// Everything together.
+    pub fn total(self) -> RemapReport {
+        let mut all = self.masters;
+        self.layers.into_iter().for_each(|(_, report)| all.add(report));
+        all
+    }
+}
+
+/// What lies outside of the layers and names nodes by the same numbers in the document and in the file an edit takes parts of. It
+/// follows the nodes, since the program that wrote the file may not know it. Where its node is gone, its number stands if the drawing
+/// has the shape there that the file has there: in the file it is the right one.
+#[derive(Clone, Debug, Default)]
+pub struct InFile {
+    /// By glyph and layer id, of the layer's outline and of its background: whether the shape at each index is the one the file has there.
+    pub drawn: HashMap<String, HashMap<String, [Vec<bool>; 2]>>,
+    /// By glyph, the names of its stored selections.
+    pub selections: HashMap<String, HashSet<String>>,
+    /// The global guides, by the id of their master and their index after the edit.
+    pub guides: HashSet<(String, usize)>,
+    /// The links of the metric lines, by the id of their master and the line after the edit.
+    pub lines: HashSet<(String, MetricLine, Link)>,
+}
+
+/// What a command says of its own edit: which hints it renumbered itself, which layers it put back, and the glyphs it renamed.
 #[derive(Clone, Debug, Default)]
 pub struct Renumbered {
-    sides: HashSet<Side>,
-    /// The sides whose guides were put in with their drawing.
-    guided: HashSet<Side>,
-    merged: HashSet<Side>,
+    /// The layer sides whose hints stand as the edit left them: (glyph, layer id, background).
+    sides: HashSet<(String, String, bool)>,
+    /// The layers put back as an earlier state of the document or a file has them, (glyph, layer id): what their hints and guides
+    /// name is right as it is. With an empty layer id, the glyph's own data. With an empty glyph, the global guides of the master
+    /// of that id.
+    pub states: HashSet<(String, String)>,
+    /// The ids of the masters whose metric lines have the links of a file, which are right as they are.
+    lines: HashSet<String>,
+    /// What says the same in the document and in the file the edit took parts of.
+    pub in_file: InFile,
+    /// Whether the edit removes overlaps, so that what was on a node it took away moves to the nearest one it made.
+    pub overlap: bool,
     /// By name after the edit, the name a renamed glyph had before it; `None` for a glyph made under a
     /// name that a renamed one gave up.
     before: HashMap<String, Option<String>>,
-    /// What renumbering removed or unlinked, reported with the upkeep's own.
-    pub report: RemapReport,
 }
 
 impl Renumbered {
     pub fn insert(&mut self, glyph: &str, layer: &str, side: LayerSide) {
-        self.sides.insert(side_key(glyph, layer, side));
-    }
-
-    /// Lists both sides of a layer that was put in the place of another with its own hints and guides: neither those nor the
-    /// links of its guides are followed from the drawing that went.
-    pub fn insert_replaced(&mut self, glyph: &str, layer: &str) {
-        for side in [LayerSide::Foreground, LayerSide::Background] {
-            self.insert(glyph, layer, side);
-            self.insert_guided(glyph, layer, side);
-        }
-    }
-
-    /// Lists a side that got its shapes and guides from another drawing and kept its hints: these are followed, the links of the
-    /// guides are not.
-    pub fn insert_guided(&mut self, glyph: &str, layer: &str, side: LayerSide) {
-        self.guided.insert(side_key(glyph, layer, side));
-    }
-
-    /// Lists a side whose paths were combined with each other, so that a covered node went and crossings came: what was on
-    /// such a node moves to a crossing ([`RemapMode::OverlapRemoval`]).
-    pub fn insert_merged(&mut self, glyph: &str, layer: &str, side: LayerSide) {
-        self.merged.insert(side_key(glyph, layer, side));
-    }
-
-    /// Takes both sides of a layer off the lists, for one that is as it was before the edit again. The report goes with the
-    /// last one that was renumbered.
-    pub fn forget(&mut self, glyph: &str, layer: &str) {
-        for side in [LayerSide::Foreground, LayerSide::Background] {
-            let key = side_key(glyph, layer, side);
-            self.sides.remove(&key);
-            self.guided.remove(&key);
-            self.merged.remove(&key);
-        }
-        if self.sides.is_empty() {
-            self.report = RemapReport::default();
-        }
+        self.sides.insert((glyph.to_string(), layer.to_string(), side == LayerSide::Background));
     }
 
     pub fn contains(&self, glyph: &str, layer: &str, side: LayerSide) -> bool {
         // Most commands list nothing: skip building the key.
-        !self.sides.is_empty() && self.sides.contains(&side_key(glyph, layer, side))
-    }
-
-    /// Whether the guides of a side were put in with its drawing.
-    pub(crate) fn has_own_guides(&self, glyph: &str, layer: &str, side: LayerSide) -> bool {
-        !self.guided.is_empty() && self.guided.contains(&side_key(glyph, layer, side))
-    }
-
-    /// How the hints of a side follow its nodes.
-    fn mode(&self, glyph: &str, layer: &str, side: LayerSide) -> RemapMode {
-        if !self.merged.is_empty() && self.merged.contains(&side_key(glyph, layer, side)) { RemapMode::OverlapRemoval } else { RemapMode::Edit }
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.sides.is_empty() && self.guided.is_empty() && self.merged.is_empty() && self.report.is_empty()
-    }
-
-    /// Lists the sides of the glyphs in `renames`, all renamed at once, under their new names.
-    pub fn rename_sides(&mut self, renames: &[Renamed]) {
-        if (self.sides.is_empty() && self.guided.is_empty() && self.merged.is_empty()) || renames.is_empty() {
-            return;
-        }
-        let to: HashMap<&str, &str> = renames.iter().map(|r| (r.from.as_str(), r.to.as_str())).collect();
-        for sides in [&mut self.sides, &mut self.guided, &mut self.merged] {
-            *sides = std::mem::take(sides)
-                .into_iter()
-                .map(|(glyph, layer, back)| match to.get(glyph.as_str()) {
-                    Some(new) => ((*new).to_string(), layer, back),
-                    None => (glyph, layer, back),
-                })
-                .collect();
-        }
+        !self.sides.is_empty() && self.sides.contains(&(glyph.to_string(), layer.to_string(), side == LayerSide::Background))
     }
 
     /// Sets the glyphs the whole edit renamed, from their names before it to their names after it.
@@ -234,12 +188,23 @@ impl Renumbered {
         }
     }
 
-    /// Adds `other`'s sides and report to these.
-    pub fn extend(&mut self, other: Renumbered) {
-        self.sides.extend(other.sides);
-        self.guided.extend(other.guided);
-        self.merged.extend(other.merged);
-        self.report.extend(other.report);
+    /// Lists a layer, or one of the others of [`Renumbered::states`], that the edit put back as an earlier state of the document or
+    /// a file has it.
+    pub fn put_back(&mut self, glyph: &str, layer: &str) {
+        self.states.insert((glyph.to_string(), layer.to_string()));
+    }
+
+    pub fn is_put_back(&self, glyph: &str, layer: &str) -> bool {
+        !self.states.is_empty() && self.states.contains(&(glyph.to_string(), layer.to_string()))
+    }
+
+    /// Lists the metric lines of the master of this id as having the links of a file.
+    pub fn put_back_lines(&mut self, master: &str) {
+        self.lines.insert(master.to_string());
+    }
+
+    pub fn has_lines_put_back(&self, master: &str) -> bool {
+        self.lines.contains(master)
     }
 }
 
@@ -249,66 +214,13 @@ pub enum RemapMode {
     /// A removed node is gone (see the module doc).
     #[default]
     Edit,
-    /// Paths were combined with each other (Remove Overlap, Union): TrueType points that are gone,
-    /// and intersection points, move to the nearest on-curve node that created.
+    /// What was on a node that is gone moves to the nearest on-curve node the edit made.
     OverlapRemoval,
 }
 
-/// `new` with the hint references of every changed layer remapped against `old`, apart from the
-/// sides `skip` lists as renumbered or put in with their drawing; those it lists as merged follow by [`RemapMode::OverlapRemoval`],
-/// and a glyph it calls renamed is compared with the one it was. Returns `new` unchanged (the same
-/// `Arc`s) when no layer with hints changed its node structure.
-pub fn remap_after_edit(old: &Font, mut new: Font, skip: &Renumbered) -> Result<(Font, RemapReport), HintingError> {
-    let mut report = RemapReport::default();
-    // Before the glyphs are compared: removing or reordering metrics changes no glyph.
-    crate::remap_guides::renumber_line_links(old, &mut new, skip);
-    let (now, before) = (new.glyphs.as_arcs(), old.glyphs.as_arcs());
-    if std::ptr::eq(now, before) {
-        return Ok((new, report));
-    }
-    // Before the hints: guide links are followed on the sides whose hints were renumbered too, but not on those whose guides
-    // came with their drawing.
-    crate::remap_guides::remap_guide_links(old, &mut new, skip, &mut report);
-    let now = new.glyphs.as_arcs();
-    let mut edits: Vec<(usize, Vec<(usize, Layer)>)> = Vec::new();
-    for (i, g) in now.iter().enumerate() {
-        let Some(prev) = changed_from(old, i, g, skip) else { continue };
-        let mut layers = Vec::new();
-        for (li, layer) in g.layers.iter().enumerate() {
-            let own = !layer.info.hints.is_empty() && !skip.contains(&g.name, &layer.id, LayerSide::Foreground);
-            let back =
-                layer.info.background.as_ref().is_some_and(|b| !b.hints.is_empty()) && !skip.contains(&g.name, &layer.id, LayerSide::Background);
-            if !own && !back {
-                continue;
-            }
-            let Some(was) = prev.layers.iter().find(|l| l.id == layer.id) else { continue };
-            let mode = |side: LayerSide| skip.mode(&g.name, &layer.id, side);
-            let front = if own { remap_layer(was, layer, &g.name, mode(LayerSide::Foreground), &mut report) } else { None };
-            let back =
-                if back { remap_background(was, front.as_ref().unwrap_or(layer), &g.name, mode(LayerSide::Background), &mut report) } else { None };
-            if let Some(out) = back.or(front) {
-                layers.push((li, out));
-            }
-        }
-        if !layers.is_empty() {
-            edits.push((i, layers));
-        }
-    }
-    for (i, layers) in edits {
-        if let Some(mut g) = new.glyphs.get_mut_at(i) {
-            for (li, layer) in layers {
-                if let Some(slot) = g.layers.get_mut(li) {
-                    *slot = layer;
-                }
-            }
-        }
-    }
-    Ok((new, report))
-}
-
 /// The glyph of `old` that `new`, at index `i` of the edited font, was before the edit that renamed
-/// what `done` says; `None` for a glyph the edit added or left as it was.
-pub(crate) fn changed_from<'a>(old: &'a Font, i: usize, new: &Arc<Glyph>, done: &Renumbered) -> Option<&'a Arc<Glyph>> {
+/// what `done` says; `None` for a glyph the edit added or left as it was. One that both fonts share costs one comparison.
+pub fn changed_from<'a>(old: &'a Font, i: usize, new: &Arc<Glyph>, done: &Renumbered) -> Option<&'a Arc<Glyph>> {
     // Most edits rename nothing and leave the glyph where it was: skip the lookup by name, and do not
     // even look into the glyphs both fonts share.
     let prev = match old.glyphs.as_arcs().get(i) {
@@ -319,57 +231,111 @@ pub(crate) fn changed_from<'a>(old: &'a Font, i: usize, new: &Arc<Glyph>, done: 
     (!Arc::ptr_eq(prev, new)).then_some(prev)
 }
 
+/// How the ways of telling the shapes and nodes of a layer apart compare it before and after an edit.
+pub(crate) type Compare = for<'a> fn(&'a Layer, &'a Layer) -> Kept<'a>;
+
+fn by_number<'a>(was: &'a Layer, now: &'a Layer) -> Kept<'a> {
+    Kept::numbered(was, now)
+}
+
+fn by_rules<'a>(was: &'a Layer, now: &'a Layer) -> Kept<'a> {
+    Kept::worked_out(was, now)
+}
+
+/// Keeps the hints and the links of the local guides of `new`, which an edit made of `old`, on the nodes they were on. Both are
+/// states of one document, `new` numbered already. `done` is what the command says of its edit. What was removed goes into `upkeep`.
+pub fn follow_layers(old: &Font, new: &mut Font, done: &Renumbered, upkeep: &mut Upkeep) {
+    layers(old, new, done, by_number, upkeep);
+}
+
+/// [`follow_layers`] for the global guides of the masters and the links of their metric lines, whose metrics they follow as well.
+pub fn follow_masters(old: &Font, new: &mut Font, done: &Renumbered, upkeep: &mut Upkeep) {
+    masters(old, new, done, by_number, upkeep);
+}
+
+/// `new`, which was `old`, with everything [`follow_layers`] and [`follow_masters`] keep on its nodes, for fonts that are no
+/// document: which node is which is worked out. `new` comes back with the same glyphs when nothing needs to change.
+pub fn remap_after_edit(old: &Font, mut new: Font, done: &Renumbered) -> Result<(Font, RemapReport), HintingError> {
+    let mut upkeep = Upkeep::default();
+    masters(old, &mut new, done, by_rules, &mut upkeep);
+    layers(old, &mut new, done, by_rules, &mut upkeep);
+    Ok((new, upkeep.total()))
+}
+
+fn masters(old: &Font, new: &mut Font, done: &Renumbered, compare: Compare, upkeep: &mut Upkeep) {
+    // Before the glyphs are compared: removing or reordering metrics changes no glyph.
+    crate::remap_guides::renumber_line_links(old, new, done);
+    if !std::ptr::eq(old.glyphs.as_arcs(), new.glyphs.as_arcs()) {
+        let mut report = RemapReport::default();
+        crate::remap_guides::follow_in_masters(old, new, done, compare, &mut report);
+        upkeep.add_for_masters(report);
+    }
+}
+
+fn layers(old: &Font, new: &mut Font, done: &Renumbered, compare: Compare, upkeep: &mut Upkeep) {
+    let now = new.glyphs.as_arcs();
+    if std::ptr::eq(now, old.glyphs.as_arcs()) {
+        return;
+    }
+    let mut edits: Vec<(usize, Vec<(usize, Layer)>)> = Vec::new();
+    for (i, glyph) in now.iter().enumerate() {
+        let Some(prev) = changed_from(old, i, glyph, done) else { continue };
+        let mut found = Vec::new();
+        for (nth, layer) in glyph.layers.iter().enumerate() {
+            let name = &glyph.name;
+            let hinted = SIDES.map(|side| !hints(layer, side).is_empty() && !done.contains(name, &layer.id, side));
+            let linked = crate::remap_guides::has_links(layer);
+            if !(linked || hinted.contains(&true)) || done.is_put_back(name, &layer.id) {
+                continue;
+            }
+            let Some(was) = prev.layers.iter().find(|was| was.id == layer.id) else { continue };
+            if Kept::is_all(was, layer) {
+                continue;
+            }
+            let kept = compare(was, layer);
+            let mut report = RemapReport::default();
+            let guides = if linked { crate::remap_guides::follow_in_layer(was, layer, &kept, name, &mut report) } else { None };
+            let hints = follow_hints(was, layer, &kept, name, hinted, done.overlap, &mut report);
+            upkeep.add(name, &layer.id, report);
+            if guides.is_none() && hints.is_none() {
+                continue;
+            }
+            let mut out = guides.unwrap_or_else(|| layer.clone());
+            if let Some(hints) = hints {
+                set_hints(&mut out, hints);
+            }
+            found.push((nth, out));
+        }
+        if !found.is_empty() {
+            edits.push((i, found));
+        }
+    }
+    for (i, found) in edits {
+        if let Some(mut glyph) = new.glyphs.get_mut_at(i) {
+            for (nth, layer) in found {
+                if let Some(slot) = glyph.layers.get_mut(nth) {
+                    *slot = layer;
+                }
+            }
+        }
+    }
+}
+
 /// A node as a guide link names it: the index of its shape and of the node in it.
 pub type ShapeNode = (usize, usize);
 
-/// Where the nodes `wanted` of the shapes `old` are in `new`, found by the steps of the module
-/// doc: only the nodes that are elsewhere now (`Some`) or gone (`None`). A node that did not
-/// resolve before the edit is left out.
-pub(crate) fn node_moves(old: &[Shape], new: &[Shape], wanted: &BTreeSet<ShapeNode>) -> BTreeMap<ShapeNode, Option<ShapeNode>> {
-    let (old_slots, new_slots) = (slots(old), slots(new));
-    let (old_paths, new_paths) = (shape_paths(old), shape_paths(new));
-    if old_slots == new_slots && old_paths.len() == new_paths.len() && old_paths.iter().zip(&new_paths).all(|(a, b)| same_nodes(a, b)) {
-        return BTreeMap::new();
-    }
-    let old_paths = at_found_places(&old_paths, &new_paths);
-    let mut m = Matcher::of(old_paths.iter().map(|p| &**p).collect(), new_paths, None);
-    wanted
-        .iter()
-        .filter_map(|&(shape, node)| {
-            let path = old_slots.binary_search(&shape).ok()?;
-            let after = m.locate(NodeRef::new(path, node))?.and_then(|r| new_slots.get(r.path).map(|s| (*s, r.node)));
-            (after != Some((shape, node))).then_some(((shape, node), after))
-        })
-        .collect()
-}
-
-/// Where the nodes `wanted` of the shapes `old` are in `new`, for a selection: only those there is no doubt about, by the
-/// exact ones of the steps of the module doc. A node keeps its index in a path that kept its place in the list and has
-/// the same classes of nodes in the same order, unless another path of `old` has moved there. In a path that was
-/// reordered, reversed or given a new start node, and in one that lost or gained nodes, it is the one node of its class at
-/// its very place. The nodes left out are gone, or could be more than one: the one left of two paths alike is neither.
-pub fn certain_nodes(old: &[Shape], new: &[Shape], wanted: &BTreeSet<ShapeNode>) -> BTreeMap<ShapeNode, ShapeNode> {
-    if wanted.is_empty() {
-        return BTreeMap::new();
-    }
-    let (old_slots, new_slots) = (slots(old), slots(new));
-    let new_paths = shape_paths(new);
-    let old_paths = at_found_places(&shape_paths(old), &new_paths);
-    let mut m = Matcher::of(old_paths.iter().map(|p| &**p).collect(), new_paths, None);
-    wanted
-        .iter()
-        .filter_map(|&(shape, node)| {
-            let path = old_slots.binary_search(&shape).ok()?;
-            let now = m.certain(NodeRef::new(path, node))?;
-            Some(((shape, node), (*new_slots.get(now.path)?, now.node)))
-        })
-        .collect()
-}
-
-/// The hints of `new` remapped against `old` (the same layer of glyph `glyph` before the edit);
-/// `None` when nothing needs to change or the layer is left alone (module doc).
+/// `new` with its hints on the nodes they were on in `old`, the same layer of glyph `glyph` halfway through an edit, on both its
+/// sides; `None` when nothing needs to change. Which node is which is worked out: a node keeps its id through every change of its
+/// path, and one that was made anew is found by its place.
 pub fn remap_layer(old: &Layer, new: &Layer, glyph: &str, mode: RemapMode, report: &mut RemapReport) -> Option<Layer> {
-    remap_hints(old, new, glyph, &format!("layer `{}`", new.id), mode, None, report)
+    let hinted = SIDES.map(|side| !hints(new, side).is_empty());
+    if !hinted.contains(&true) || Kept::is_all(old, new) {
+        return None;
+    }
+    let found = follow_hints(old, new, &Kept::worked_out(old, new), glyph, hinted, mode == RemapMode::OverlapRemoval, report)?;
+    let mut out = new.clone();
+    set_hints(&mut out, found);
+    Some(out)
 }
 
 /// `layer` with each closed path's nodes listed from where the same path of `like`, another layer of
@@ -394,19 +360,16 @@ pub fn listed_like<'a>(layer: &'a Layer, like: &Layer) -> Cow<'a, Layer> {
         let first = p.counterpart(0, q).unwrap_or(0);
         turns.push(if p.list_like(q) { first } else { 0 });
     }
-    let renumbered = remap_hints(layer, &out, "", "", RemapMode::Edit, Some(Known::Turns(&turns)), &mut RemapReport::default());
-    Cow::Owned(renumbered.unwrap_or(out))
-}
-
-/// The hints of `side` of `new` renumbered for an edit that replaced or renumbered whole paths of
-/// that side and left the other paths' nodes as they were: `paths` holds the new index of each old
-/// path (paths only, in shape order), `None` for a replaced one. `old` is the layer before the edit
-/// and `new` must still hold the side's hints as they were. `None` when nothing needs to change.
-pub fn renumber_side(old: &Layer, new: &Layer, side: LayerSide, glyph: &str, paths: &[Option<usize>], report: &mut RemapReport) -> Option<Layer> {
-    match side {
-        LayerSide::Foreground => remap_hints(old, new, glyph, &format!("layer `{}`", new.id), RemapMode::Edit, Some(Known::Paths(paths)), report),
-        LayerSide::Background => background(old, new, glyph, RemapMode::Edit, Some(Known::Paths(paths)), report),
+    let found = {
+        let (was, now) = (Drawn::of(layer, LayerSide::Foreground), Drawn::of(&out, LayerSide::Foreground));
+        let step = Step { was: &was, now: &now, way: Way::Turns(&turns), created: None };
+        let pairs = was.hints.iter().map(|hint| Some((&step, hint))).collect();
+        after_steps(&now, pairs, "", &mut RemapReport::default())
+    };
+    if let Some(hints) = found {
+        out.info.hints = hints;
     }
+    Cow::Owned(out)
 }
 
 /// Whether the node references of `hint` are kept by this module when the hint sits on a layer
@@ -429,280 +392,452 @@ pub fn follows_nodes(hint: &Hint, shapes: &[Shape]) -> bool {
     matches!(shapes.get(shape), Some(Shape::Path(_)))
 }
 
-/// `new` with the hints of its background remapped against the background of `old` (the same
-/// layer before the edit), as [`remap_layer`] remaps the layer's own; `None` when nothing needs
-/// to change or the background is left alone (module doc).
-pub fn remap_background(old: &Layer, new: &Layer, glyph: &str, mode: RemapMode, report: &mut RemapReport) -> Option<Layer> {
-    background(old, new, glyph, mode, None, report)
+fn hints(layer: &Layer, side: LayerSide) -> &[Hint] {
+    match side {
+        LayerSide::Foreground => &layer.info.hints,
+        LayerSide::Background => layer.info.background.as_ref().map(|b| b.hints.as_slice()).unwrap_or_default(),
+    }
 }
 
-/// What a command knows of its edit, which then replaces the steps of the module doc.
+fn set_hints(layer: &mut Layer, [front, back]: [Option<Vec<Hint>>; 2]) {
+    if let Some(hints) = front {
+        layer.info.hints = hints;
+    }
+    if let Some(hints) = back
+        && let Some(background) = layer.info.background.as_mut()
+    {
+        background.hints = hints;
+    }
+}
+
+/// A side of a layer in messages.
+fn place(glyph: &str, layer: &Layer, side: LayerSide) -> String {
+    match side {
+        LayerSide::Foreground => format!("glyph `{glyph}`, layer `{}`", layer.id),
+        LayerSide::Background => format!("glyph `{glyph}`, background of layer `{}`", layer.id),
+    }
+}
+
+/// The hints of each of the `sides` of `now` on the nodes they were on in `was`; `None` for a side where nothing needs to change,
+/// and for both when neither does.
+fn follow_hints(
+    was: &Layer,
+    now: &Layer,
+    kept: &Kept<'_>,
+    glyph: &str,
+    sides: [bool; 2],
+    overlap: bool,
+    report: &mut RemapReport,
+) -> Option<[Option<Vec<Hint>>; 2]> {
+    if !sides.contains(&true) {
+        return None;
+    }
+    let before = hints_before(was, now);
+    let (old, new) = (SIDES.map(|side| Drawn::of(was, side)), SIDES.map(|side| Drawn::of(now, side)));
+    let mut found = [None, None];
+    for ((((to, asked), drawn), pairs), out) in SIDES.into_iter().zip(sides).zip(&new).zip(&before).zip(&mut found) {
+        if !asked {
+            continue;
+        }
+        let created = overlap.then(|| drawn.created(kept, to));
+        let mut steps =
+            SIDES.into_iter().zip(&old).map(|(from, was)| Step { was, now: drawn, way: Way::Kept { kept, from, to }, created: created.as_deref() });
+        let (Some(front), Some(back)) = (steps.next(), steps.next()) else { continue };
+        let pairs = pairs.iter().map(|there| {
+            let (side, at) = (*there)?;
+            let step = if side == LayerSide::Foreground { &front } else { &back };
+            Some((step, step.was.hints.get(at)?))
+        });
+        *out = after_steps(drawn, pairs.collect(), &place(glyph, now, to), report);
+    }
+    found.iter().any(Option::is_some).then_some(found)
+}
+
+/// The hints of `now` after the edit: `pairs` has for each of them how to follow it and the hint it was, `None` for one that
+/// stands. `None` when nothing changes.
+fn after_steps(now: &Drawn<'_>, pairs: Vec<Option<(&Step<'_>, &Hint)>>, place: &str, report: &mut RemapReport) -> Option<Vec<Hint>> {
+    if now.hints.len() > MAX_LAYER_HINTS {
+        return None;
+    }
+    let mut local = RemapReport::default();
+    let mut found: Vec<Next> = now
+        .hints
+        .iter()
+        .zip(pairs)
+        .map(|(hint, pair)| match pair {
+            Some((step, old)) => step.follow(old, hint, &mut local),
+            None => Next::Stands,
+        })
+        .collect();
+    let goes = |next: &Next| matches!(next, Next::Goes(_));
+    if found.iter().any(goes) {
+        // A triple hint that lost a member is no longer one: the others stay as plain Stem instructions.
+        let groups = triples(now);
+        let broken: BTreeSet<u32> = found.iter().enumerate().filter(|(_, next)| goes(next)).filter_map(|(i, _)| groups.get(&i).copied()).collect();
+        for (i, (next, hint)) in found.iter_mut().zip(now.hints).enumerate() {
+            if goes(next) || !groups.get(&i).is_some_and(|group| broken.contains(group)) {
+                continue;
+            }
+            let mut hint = hint.clone();
+            if let Next::Becomes(value) = next {
+                hint.value = value.clone();
+            }
+            let Some(Ok(mut stem)) = TtInstruction::from_hint(i, &hint, &now.order) else { continue };
+            if let TtKind::Stem { triple, .. } = &mut stem.kind {
+                *triple = None;
+            }
+            *next = Next::Becomes(stem.to_hint(hint.family, &now.order).value);
+        }
+    }
+    let out: Vec<Hint> = found
+        .into_iter()
+        .zip(now.hints)
+        .filter_map(|(next, hint)| match next {
+            Next::Stands => Some(hint.clone()),
+            Next::Becomes(value) => {
+                let mut hint = hint.clone();
+                hint.value = value;
+                Some(hint)
+            }
+            Next::Goes(why) => {
+                local.removed.push(format!("{place}: {why}"));
+                None
+            }
+        })
+        .collect();
+    if out == now.hints {
+        return None;
+    }
+    report.add(local);
+    Some(out)
+}
+
+/// Which triple hint each Stem instruction belongs to that is part of one, by its index among the hints.
+fn triples(drawn: &Drawn<'_>) -> HashMap<usize, u32> {
+    let hints = drawn.hints.iter().enumerate();
+    let mut found: Vec<(usize, TtInstruction)> =
+        hints.filter_map(|(i, hint)| Some((i, TtInstruction::from_hint(i, hint, &drawn.order)?.ok()?))).collect();
+    crate::tt::number_triples(found.iter_mut().map(|(_, instruction)| instruction));
+    let group = |kind: &TtKind| match kind {
+        TtKind::Stem { triple, .. } => *triple,
+        _ => None,
+    };
+    found.iter().filter_map(|(i, instruction)| Some((*i, group(&instruction.kind)?))).collect()
+}
+
+/// What becomes of a hint.
+enum Next {
+    Stands,
+    Becomes(Value),
+    /// It is removed, with what the person is told.
+    Goes(String),
+}
+
+/// A side of a layer as its hints name what is on it.
+struct Drawn<'a> {
+    shapes: &'a [Shape],
+    hints: &'a [Hint],
+    order: NodeOrder,
+    /// The shape index of each path.
+    slots: Vec<usize>,
+}
+
+/// An on-curve node and its place.
+type Spot = (NodeRef, f64, f64);
+
+impl<'a> Drawn<'a> {
+    fn of(layer: &'a Layer, side: LayerSide) -> Drawn<'a> {
+        let shapes = layer.parts(side).shapes;
+        Drawn { shapes, hints: hints(layer, side), order: NodeOrder::of_shapes(shapes), slots: slots(shapes) }
+    }
+
+    fn path(&self, path: usize) -> Option<&'a Path> {
+        match self.shapes.get(*self.slots.get(path)?)? {
+            Shape::Path(path) => Some(path),
+            _ => None,
+        }
+    }
+
+    fn node(&self, r: NodeRef) -> Option<&'a Node> {
+        self.path(r.path)?.nodes.get(r.node)
+    }
+
+    /// Where the outline passes a node: what stands for one that is gone.
+    fn place(&self, r: NodeRef) -> Option<Point> {
+        let (path, node) = (self.path(r.path)?, self.node(r)?);
+        let passed = if node.is_super_smooth() { path.effective_place(r.node).ok() } else { None };
+        Some(passed.filter(|at| at.x.is_finite() && at.y.is_finite()).unwrap_or_else(|| node.point()))
+    }
+
+    /// The node that the numbers of a shape and of a node in it name in a file.
+    fn read(&self, shape: usize, node: usize) -> Option<NodeRef> {
+        let path = self.slots.binary_search(&shape).ok()?;
+        Some(self.order.to_model(NodeRef::new(path, node)))
+    }
+
+    /// The numbers that name a node in a file, by its shape.
+    fn stored(&self, r: NodeRef) -> Option<(usize, usize)> {
+        let r = self.order.to_file(r);
+        Some((*self.slots.get(r.path)?, r.node))
+    }
+
+    /// The on-curve nodes on this side, `side`, that an edit made.
+    fn created(&self, kept: &Kept<'_>, side: LayerSide) -> Vec<Spot> {
+        let mut found = Vec::new();
+        for (path, shape) in self.slots.iter().enumerate() {
+            let Some(Shape::Path(drawn)) = self.shapes.get(*shape) else { continue };
+            let nodes = drawn.nodes.iter().enumerate().filter(|(i, node)| node.on_curve() && kept.is_new(side, *shape, *i));
+            found.extend(nodes.map(|(i, node)| (NodeRef::new(path, i), node.x, node.y)));
+        }
+        found
+    }
+}
+
+/// How it is known where the nodes went.
 #[derive(Clone, Copy)]
-enum Known<'a> {
-    /// The new index of each old path, `None` for a replaced one. The nodes of the others stay as they
-    /// were.
-    Paths(&'a [Option<usize>]),
+enum Way<'a> {
+    /// By comparing the layers: from the one side to the other.
+    Kept { kept: &'a Kept<'a>, from: LayerSide, to: LayerSide },
     /// How many places on the nodes of each path went, round its list. The paths stay in their order.
     Turns(&'a [usize]),
 }
 
-impl Known<'_> {
-    /// Where node `r` of a path of `len` nodes is after the edit; `None` when it is gone.
-    fn locate(self, r: NodeRef, len: usize) -> Option<NodeRef> {
-        match self {
-            Known::Paths(paths) => paths.get(r.path).copied().flatten().map(|path| NodeRef::new(path, r.node)),
-            Known::Turns(turns) => (r.node + turns.get(r.path).copied().unwrap_or(0)).checked_rem(len).map(|node| NodeRef::new(r.path, node)),
-        }
-    }
+/// A side of a layer before an edit and one after it, and how what was on the first came to the second.
+struct Step<'a> {
+    was: &'a Drawn<'a>,
+    now: &'a Drawn<'a>,
+    way: Way<'a>,
+    /// The nodes the edit made, where it removes overlaps: one that was on a node that is gone goes to the nearest of them.
+    created: Option<&'a [Spot]>,
 }
 
-/// [`remap_background`], with what the command knows of its edit.
-fn background(old: &Layer, new: &Layer, glyph: &str, mode: RemapMode, known: Option<Known<'_>>, report: &mut RemapReport) -> Option<Layer> {
-    let (was, now) = (old.info.background.as_ref()?, new.info.background.as_ref()?);
-    if now.hints.is_empty() || was.hints != now.hints || was.shapes == now.shapes {
-        return None;
-    }
-    // The hint readers work on a layer: a stand-in holding the background's shapes and hints.
-    let stand_in = |b: &Background| {
-        let mut l = Layer::new(new.master.clone(), new.width);
-        l.id.clone_from(&new.id);
-        l.shapes = b.shapes.clone();
-        l.info.hints = b.hints.clone();
-        l
-    };
-    let mut fixed = remap_hints(&stand_in(was), &stand_in(now), glyph, &format!("background of layer `{}`", new.id), mode, known, report)?;
-    let mut out = new.clone();
-    out.info.background.as_mut()?.hints = std::mem::take(&mut fixed.info.hints);
-    Some(out)
-}
-
-/// [`remap_layer`] for a layer or a background's stand-in; `place` names it in messages. `known`:
-/// what the command says of its edit ([`renumber_side`], [`listed_like`]).
-fn remap_hints(
-    old: &Layer,
-    new: &Layer,
-    glyph: &str,
-    place: &str,
-    mode: RemapMode,
-    known: Option<Known<'_>>,
-    report: &mut RemapReport,
-) -> Option<Layer> {
-    if old.info.hints != new.info.hints {
-        return None;
-    }
-    let (old_paths, new_paths) = (paths(old), paths(new));
-    let (old_slots, new_slots) = (path_slots(old), path_slots(new));
-    // An attachment's origin counts shapes, so it changes when only the shapes around a path do.
-    let slots_moved = old_slots != new_slots && old.info.hints.iter().any(|h| is_corner(h) || attach::is_attachment(h));
-    // Nodes that lie on each other can change places and leave the paths looking the same.
-    let turned = matches!(known, Some(Known::Turns(_)));
-    if !turned && !slots_moved && old_paths.len() == new_paths.len() && old_paths.iter().zip(&new_paths).all(|(a, b)| same_nodes(a, b)) {
-        return None;
-    }
-    if old.info.hints.len() > MAX_LAYER_HINTS {
-        return None;
-    }
-    // The stored values count in file order: a reference to the start node of a closed path whose
-    // node count changed is stored differently although its model index stayed.
-    let (old_order, new_order) = (NodeOrder::of(old), NodeOrder::of(new));
-    let corners = corners(old, &old_slots, &old_order);
-    let ps = ps_hints(&old.info.hints, &old_order);
-    let tt = tt_instructions(&old.info.hints, &old_order);
-    let mut refs = BTreeSet::new();
-    for c in &corners {
-        refs.extend(c.point.node());
-        if let TtPoint::Intersection { a, b } = c.point {
-            refs.extend([a, b]);
-        }
-    }
-    for (_, h) in &ps {
-        refs.extend([Some(h.origin), h.other].into_iter().flatten().filter_map(|e| match e {
-            Edge::Node(r) => Some(r),
-            Edge::Value(_) => None,
-        }));
-    }
-    for (_, t) in &tt {
-        for p in t.points() {
-            match p {
-                TtPoint::Node(r) => {
-                    refs.insert(r);
-                }
-                TtPoint::Intersection { a, b } => {
-                    refs.extend([a, b]);
-                }
-                TtPoint::Lsb | TtPoint::Rsb => {}
+impl Step<'_> {
+    /// Where the node that `r` named is, in the model's order: `Some(None)` when it is gone, `None` when it named none.
+    fn locate(&self, r: NodeRef) -> Option<Option<NodeRef>> {
+        let path = self.was.path(r.path)?;
+        path.nodes.get(r.node)?;
+        let now = match self.way {
+            Way::Kept { kept, from, to } => {
+                let there = self.was.slots.get(r.path).and_then(|shape| kept.node(from, *shape, r.node)).filter(|(side, ..)| *side == to);
+                there.and_then(|(_, shape, node)| Some(NodeRef::new(self.now.slots.binary_search(&shape).ok()?, node)))
             }
-        }
-    }
-    if refs.is_empty() {
-        return None;
-    }
-    let old_paths = at_found_places(&old_paths, &new_paths);
-    let mut m = Matcher::of(old_paths.iter().map(|p| &**p).collect(), new_paths, known);
-    // `None`: the node is gone. References that dangled before the edit are not in the map.
-    let map: BTreeMap<NodeRef, Option<NodeRef>> = refs.iter().filter_map(|r| m.locate(*r).map(|found| (*r, found))).collect();
-    let overlap = mode == RemapMode::OverlapRemoval;
-    let has_intersections = tt.iter().any(|(_, t)| t.points().iter().any(|p| matches!(p, TtPoint::Intersection { .. })))
-        || corners.iter().any(|c| matches!(c.point, TtPoint::Intersection { .. }));
-    let reordered = refs.iter().any(|r| old_order.closed_len(r.path) != new_order.closed_len(r.path));
-    if map.iter().all(|(k, v)| *v == Some(*k)) && !(overlap && has_intersections) && !reordered && !slots_moved {
-        return None;
-    }
-
-    let mut local = RemapReport::default();
-    // Per hint (by its index in the stored hints): its new value, `None` to remove it.
-    let mut edits: BTreeMap<usize, Option<Value>> = BTreeMap::new();
-    for c in &corners {
-        let Some((after, reattached)) = m.point_after(c.point, &map, overlap) else {
-            edits.insert(c.index, None);
-            local.removed.push(format!(
-                "glyph `{glyph}`, {place}: the {} `{}` on {} was removed: its node is gone",
-                c.noun,
-                c.name,
-                point_text(&c.point)
-            ));
-            continue;
-        };
-        let stored = |r: NodeRef| {
-            let f = new_order.to_file(r);
-            new_slots.get(f.path).map(|shape| (*shape, f.node))
-        };
-        let target =
-            match after {
-                TtPoint::Node(r) => stored(r).map(|(shape, node)| CornerTarget::Node { shape, node }),
-                TtPoint::Intersection { a, b } => stored(a)
-                    .zip(stored(b))
-                    .map(|((shape, node), (other_shape, other_node))| CornerTarget::Intersection { shape, node, other_shape, other_node }),
-                TtPoint::Lsb | TtPoint::Rsb => None,
-            };
-        let Some(target) = target.filter(|t| *t != c.target) else { continue };
-        let Some(mut value) = old.info.hints.get(c.index).map(|h| h.value.clone()) else { continue };
-        let Value::Dict(d) = &mut value else { continue };
-        let items = match target {
-            CornerTarget::Node { shape, node } => vec![shape, node],
-            CornerTarget::Intersection { shape, node, other_shape, other_node } => vec![shape, node, other_shape, other_node],
-        };
-        let origin = Syntax::of(d.get("origin")).indexes(&items);
-        put(d, "origin", origin);
-        local.moved += usize::from(reattached);
-        edits.insert(c.index, Some(value));
-    }
-    let outline = old.resolved();
-    for (index, mut h) in ps {
-        let horizontal = h.horizontal;
-        let mut changed = reordered;
-        for edge in std::iter::once(&mut h.origin).chain(h.other.as_mut()) {
-            let Edge::Node(r) = *edge else { continue };
-            match map.get(&r) {
-                Some(Some(n)) if *n != r => {
-                    *edge = Edge::Node(*n);
-                    changed = true;
-                }
-                Some(None) => {
-                    if let Some(node) = r.resolve(&outline) {
-                        *edge = Edge::Value(if horizontal { node.y } else { node.x });
-                        local.unlinked += 1;
-                        changed = true;
-                    }
-                }
-                _ => {}
+            Way::Turns(turns) => {
+                let turned = r.node + turns.get(r.path).copied().unwrap_or(0);
+                turned.checked_rem(path.nodes.len()).map(|node| NodeRef::new(r.path, node))
             }
-        }
-        if changed && let Some(stored) = old.info.hints.get(index) {
-            edits.insert(index, Some(h.to_hint(stored.family, &new_order).value));
+        };
+        Some(now.filter(|r| self.now.node(*r).is_some()))
+    }
+
+    /// Where the shape at index `shape` is; `None` when it is gone.
+    fn shape(&self, shape: usize) -> Option<usize> {
+        match self.way {
+            Way::Kept { kept, from, to } => kept.shape(from, shape).filter(|(side, _)| *side == to).map(|(_, shape)| shape),
+            Way::Turns(_) => Some(shape),
         }
     }
 
-    let mut broken_triples = BTreeSet::new();
-    let mut kept: Vec<(usize, bool, TtInstruction)> = Vec::with_capacity(tt.len());
-    for (index, mut t) in tt {
-        let mut changed = reordered;
+    /// [`Step::locate`], with the same number in the file for a reference that named nothing.
+    fn after(&self, r: NodeRef) -> Option<NodeRef> {
+        self.locate(r).unwrap_or_else(|| Some(self.now.order.to_model(self.was.order.to_file(r))))
+    }
+
+    fn follow(&self, old: &Hint, hint: &Hint, report: &mut RemapReport) -> Next {
+        if crate::ps::is_ps(hint) {
+            return self.ps(old, hint, report).map_or(Next::Stands, Next::Becomes);
+        }
+        if crate::tt::is_tt(hint) {
+            return self.tt(old, hint, report).unwrap_or(Next::Stands);
+        }
+        self.attached(old, hint, report).unwrap_or(Next::Stands)
+    }
+
+    /// The hint `hint`, which was `old`: read as numbers of the old drawing, an end that says what it said is the one to follow.
+    fn ps(&self, old: &Hint, hint: &Hint, report: &mut RemapReport) -> Option<Value> {
+        let read = |hint: &Hint, order: &NodeOrder| PsHint::from_hint(0, hint, order)?.ok();
+        let (old, left) = (read(old, &self.was.order)?, read(hint, &self.was.order)?);
+        let mut next = read(hint, &self.now.order)?;
+        let horizontal = next.horizontal;
+        let mut follow = |old: Edge, left: Edge| {
+            let (Edge::Node(r), Edge::Node(is)) = (old, left) else { return None };
+            if r != is {
+                return None;
+            }
+            if let Some(now) = self.after(r) {
+                return Some(Edge::Node(now));
+            }
+            let at = self.was.place(r)?;
+            report.unlinked += 1;
+            Some(Edge::Value(if horizontal { at.y } else { at.x }))
+        };
+        if let Some(edge) = follow(old.origin, left.origin) {
+            next.origin = edge;
+        }
+        if let Some(edge) = old.other.zip(left.other).and_then(|(old, left)| follow(old, left)) {
+            next.other = Some(edge);
+        }
+        Some(next.to_hint(hint.family, &self.now.order).value)
+    }
+
+    fn tt(&self, old: &Hint, hint: &Hint, report: &mut RemapReport) -> Option<Next> {
+        let read = |hint: &Hint, order: &NodeOrder| TtInstruction::from_hint(0, hint, order)?.ok();
+        let (old, left) = (read(old, &self.was.order)?, read(hint, &self.was.order)?);
+        let mut next = read(hint, &self.now.order)?;
         let mut gone = Vec::new();
-        for p in std::iter::once(&mut t.target).chain(t.origin.as_mut()).chain(t.other.as_mut()) {
-            let before = *p;
-            match m.point_after(before, &map, overlap) {
-                Some((after, reattached)) => {
-                    if after != before {
-                        local.moved += usize::from(reattached);
-                        *p = after;
-                        changed = true;
-                    }
+        let mut follow = |old: TtPoint, left: TtPoint, now: &mut TtPoint| {
+            if old != left {
+                return;
+            }
+            match self.point_after(old) {
+                Some((after, anew)) => {
+                    report.moved += usize::from(anew);
+                    *now = after;
                 }
-                None => gone.push(before),
+                None => gone.push(point_text(&old)),
+            }
+        };
+        follow(old.target, left.target, &mut next.target);
+        for (old, left, now) in [(old.origin, left.origin, &mut next.origin), (old.other, left.other, &mut next.other)] {
+            if let (Some(old), Some(left), Some(now)) = (old, left, now) {
+                follow(old, left, now);
             }
         }
-        if gone.is_empty() {
-            kept.push((index, changed, t));
-            continue;
+        if !gone.is_empty() {
+            let (kind, points) = (kind_name(&next.kind), gone.join(", "));
+            return Some(Next::Goes(format!("the {kind} instruction on {points} was removed: its node is gone")));
         }
-        edits.insert(index, None);
-        if let TtKind::Stem { triple: Some(group), .. } = t.kind {
-            broken_triples.insert(group);
-        }
-        let points = gone.iter().map(point_text).collect::<Vec<_>>().join(", ");
-        local.removed.push(format!("glyph `{glyph}`, {place}: the {} instruction on {points} was removed: its node is gone", kind_name(&t.kind)));
-    }
-    // A triple hint that lost a member is no longer one: the others stay as plain Stem instructions.
-    for (index, mut changed, mut t) in kept {
-        if let TtKind::Stem { triple, .. } = &mut t.kind
-            && triple.is_some_and(|g| broken_triples.contains(&g))
-        {
-            *triple = None;
-            changed = true;
-        }
-        if changed && let Some(stored) = old.info.hints.get(index) {
-            edits.insert(index, Some(t.to_hint(stored.family, &new_order).value));
-        }
+        Some(Next::Becomes(next.to_hint(hint.family, &self.now.order).value))
     }
 
-    if edits.is_empty() {
-        return None;
-    }
-    let mut out = new.clone();
-    // The hints of `new` are `old`'s (checked above), so the indexes line up.
-    let hints = std::mem::take(&mut out.info.hints);
-    out.info.hints = hints
-        .into_iter()
-        .enumerate()
-        .filter_map(|(i, mut h)| match edits.remove(&i) {
-            Some(None) => None,
-            Some(Some(value)) => {
-                h.value = value;
-                Some(h)
+    /// A corner, cap or segment component or a brush.
+    fn attached(&self, old: &Hint, hint: &Hint, report: &mut RemapReport) -> Option<Next> {
+        let (old, left) = (Attached::of(old)?, Attached::of(hint)?);
+        if old.target != left.target {
+            return None;
+        }
+        let goes = |on: String, what: &str| Some(Next::Goes(format!("the {} `{}` on {on} was removed: its {what} is gone", left.noun, left.name)));
+        let point = match old.target {
+            CornerTarget::Node { shape, node } => match self.was.shapes.get(shape)? {
+                Shape::Path(_) => TtPoint::Node(self.was.read(shape, node)?),
+                _ => {
+                    return match self.shape(shape) {
+                        Some(now) if now == shape => None,
+                        Some(now) => with_origin(hint, &[now, node]),
+                        None => goes(format!("shape {shape}"), "shape"),
+                    };
+                }
+            },
+            CornerTarget::Intersection { shape, node, other_shape, other_node } => {
+                TtPoint::Intersection { a: self.was.read(shape, node)?, b: self.was.read(other_shape, other_node)? }
             }
-            None => Some(h),
-        })
-        .collect();
-    if out.info.hints == new.info.hints {
-        return None;
+        };
+        let named = match point {
+            TtPoint::Node(r) => self.locate(r).is_some(),
+            TtPoint::Intersection { a, b } => self.locate(a).is_some() && self.locate(b).is_some(),
+            TtPoint::Lsb | TtPoint::Rsb => false,
+        };
+        if !named {
+            return None;
+        }
+        let Some((after, anew)) = self.point_after(point) else { return goes(point_text(&point), "node") };
+        let origin = match after {
+            TtPoint::Node(r) => {
+                let (shape, node) = self.now.stored(r)?;
+                vec![shape, node]
+            }
+            TtPoint::Intersection { a, b } => {
+                let ((shape, node), (other_shape, other_node)) = (self.now.stored(a)?, self.now.stored(b)?);
+                vec![shape, node, other_shape, other_node]
+            }
+            TtPoint::Lsb | TtPoint::Rsb => return None,
+        };
+        let same = match old.target {
+            CornerTarget::Node { shape, node } => origin == [shape, node],
+            CornerTarget::Intersection { shape, node, other_shape, other_node } => origin == [shape, node, other_shape, other_node],
+        };
+        if same {
+            return None;
+        }
+        report.moved += usize::from(anew);
+        with_origin(hint, &origin)
     }
-    report.removed.extend(local.removed);
-    report.unlinked += local.unlinked;
-    report.moved += local.moved;
-    Some(out)
+
+    /// `p` after the edit, and whether it moved to a node the edit made; `None` when it is gone.
+    fn point_after(&self, p: TtPoint) -> Option<(TtPoint, bool)> {
+        let anew = |x: f64, y: f64| {
+            let from = |(_, nx, ny): &Spot| (nx - x).hypot(ny - y);
+            let nearest = self.created?.iter().min_by(|a, b| from(a).total_cmp(&from(b)))?;
+            Some((TtPoint::Node(nearest.0), true))
+        };
+        match p {
+            TtPoint::Lsb | TtPoint::Rsb => Some((p, false)),
+            TtPoint::Node(r) => match self.after(r) {
+                Some(now) => Some((TtPoint::Node(now), false)),
+                None => self.was.place(r).and_then(|at| anew(at.x, at.y)),
+            },
+            TtPoint::Intersection { a, b } => {
+                let stays = |r: NodeRef| self.locate(r).is_none_or(|now| now == Some(r));
+                if self.created.is_some() && !(stays(a) && stays(b)) {
+                    let (x, y) = self.intersection(a, b)?;
+                    return anew(x, y);
+                }
+                Some((TtPoint::Intersection { a: self.after(a)?, b: self.after(b)? }, false))
+            }
+        }
+    }
+
+    /// Where the segments that ended at `a` and `b` crossed, by their chords; the middle of the two
+    /// end nodes when the chords are parallel.
+    fn intersection(&self, a: NodeRef, b: NodeRef) -> Option<(f64, f64)> {
+        let chord = |r: NodeRef| -> Option<((f64, f64), (f64, f64))> {
+            let path = self.was.path(r.path)?;
+            let len = path.nodes.len();
+            let start = (1..len).map(|k| (r.node + len - k) % len).find(|i| path.nodes.get(*i).is_some_and(Node::on_curve))?;
+            let (start, end) = (self.was.place(NodeRef::new(r.path, start))?, self.was.place(r)?);
+            Some(((start.x, start.y), (end.x, end.y)))
+        };
+        let ((x1, y1), (x2, y2)) = chord(a)?;
+        let ((x3, y3), (x4, y4)) = chord(b)?;
+        let d = (x1 - x2) * (y3 - y4) - (y1 - y2) * (x3 - x4);
+        if d.abs() < PARALLEL {
+            return Some(((x2 + x4) / 2.0, (y2 + y4) / 2.0));
+        }
+        let t = ((x1 - x3) * (y3 - y4) - (y1 - y3) * (x3 - x4)) / d;
+        let p = (x1 + t * (x2 - x1), y1 + t * (y2 - y1));
+        (p.0.is_finite() && p.1.is_finite()).then_some(p)
+    }
 }
 
-/// The PostScript hints among `hints` that parse, with their indexes.
-fn ps_hints(hints: &[Hint], order: &NodeOrder) -> Vec<(usize, PsHint)> {
-    hints.iter().enumerate().filter_map(|(i, h)| Some((i, PsHint::from_hint(i, h, order)?.ok()?))).collect()
+/// `hint` with the numbers of `origin` as its origin, written as the one it has.
+fn with_origin(hint: &Hint, origin: &[usize]) -> Option<Next> {
+    let mut value = hint.value.clone();
+    let Value::Dict(d) = &mut value else { return None };
+    let origin = Syntax::of(d.get("origin")).indexes(origin);
+    put(d, "origin", origin);
+    Some(Next::Becomes(value))
 }
 
-/// The TrueType instructions among `hints` that parse, with their indexes, triple hints numbered as
-/// [`crate::tt_instructions`] numbers them.
-fn tt_instructions(hints: &[Hint], order: &NodeOrder) -> Vec<(usize, TtInstruction)> {
-    let mut out: Vec<(usize, TtInstruction)> =
-        hints.iter().enumerate().filter_map(|(i, h)| Some((i, TtInstruction::from_hint(i, h, order)?.ok()?))).collect();
-    crate::tt::number_triples(out.iter_mut().map(|(_, t)| t));
-    out
+/// A corner, cap or segment component or a brush: its glyph and kind for messages, and what its origin names. A cap, segment
+/// component or brush names one node.
+struct Attached {
+    name: String,
+    noun: &'static str,
+    target: CornerTarget,
 }
 
-/// Whether every node of `p` keeps its reference.
-fn map_keeps(p: TtPoint, map: &BTreeMap<NodeRef, Option<NodeRef>>) -> bool {
-    let keeps = |r: NodeRef| map.get(&r).is_none_or(|v| *v == Some(r));
-    match p {
-        TtPoint::Node(r) => keeps(r),
-        TtPoint::Intersection { a, b } => keeps(a) && keeps(b),
-        TtPoint::Lsb | TtPoint::Rsb => true,
+impl Attached {
+    fn of(hint: &Hint) -> Option<Attached> {
+        if let Ok(Some(corner)) = corner_hint(hint) {
+            return Some(Attached { name: corner.name, noun: "corner component", target: corner.target });
+        }
+        let attachment = attach::attachment(hint).ok()??;
+        let (shape, node) = attachment.origin();
+        let noun = match attachment {
+            attach::Attachment::Cap(_) => "cap component",
+            attach::Attachment::Segment(_) => "segment component",
+            attach::Attachment::Brush(_) => "brush",
+        };
+        Some(Attached { name: attachment.name().to_string(), noun, target: CornerTarget::Node { shape, node } })
     }
 }
 
@@ -725,67 +860,15 @@ fn point_text(p: &TtPoint) -> String {
     }
 }
 
-/// The shape index of each path of the layer, in shape order.
-fn path_slots(layer: &Layer) -> Vec<usize> {
-    slots(&layer.shapes)
-}
-
-fn slots(shapes: &[Shape]) -> Vec<usize> {
+/// The shape index of each path among `shapes`.
+pub(crate) fn slots(shapes: &[Shape]) -> Vec<usize> {
     shapes.iter().enumerate().filter_map(|(i, s)| matches!(s, Shape::Path(_)).then_some(i)).collect()
-}
-
-/// A corner, cap or segment component or a brush the remap can follow: its index in the stored
-/// hints, its glyph and kind for messages, the target its origin stores, and the node or extra
-/// node it sits on in the model's order. A cap, segment component or brush stores one node.
-struct Corner {
-    index: usize,
-    name: String,
-    noun: &'static str,
-    target: CornerTarget,
-    point: TtPoint,
-}
-
-/// The layer's attachments (corner, cap and segment components and brushes) whose origin names a
-/// path; `slots` and `order` are the layer's. Others are left alone.
-fn corners(layer: &Layer, slots: &[usize], order: &NodeOrder) -> Vec<Corner> {
-    let at = |shape: usize, node: usize| slots.binary_search(&shape).ok().map(|path| order.to_model(NodeRef::new(path, node)));
-    layer
-        .info
-        .hints
-        .iter()
-        .enumerate()
-        .filter_map(|(index, h)| {
-            let (name, noun, target) = match corner_hint(h) {
-                Ok(Some(c)) => (c.name, "corner component", c.target),
-                _ => {
-                    let a = attach::attachment(h).ok()??;
-                    let (shape, node) = a.origin();
-                    let noun = match a {
-                        attach::Attachment::Cap(_) => "cap component",
-                        attach::Attachment::Segment(_) => "segment component",
-                        attach::Attachment::Brush(_) => "brush",
-                    };
-                    (a.name().to_string(), noun, CornerTarget::Node { shape, node })
-                }
-            };
-            let point = match target {
-                CornerTarget::Node { shape, node } => TtPoint::Node(at(shape, node)?),
-                CornerTarget::Intersection { shape, node, other_shape, other_node } => {
-                    TtPoint::Intersection { a: at(shape, node)?, b: at(other_shape, other_node)? }
-                }
-            };
-            Some(Corner { index, name, noun, target, point })
-        })
-        .collect()
 }
 
 /// The layer's paths in shape order, as node references count them.
 fn paths(layer: &Layer) -> Vec<&Path> {
-    shape_paths(&layer.shapes)
-}
-
-fn shape_paths(shapes: &[Shape]) -> Vec<&Path> {
-    shapes
+    layer
+        .shapes
         .iter()
         .filter_map(|s| match s {
             Shape::Path(p) => Some(p),
@@ -793,500 +876,3 @@ fn shape_paths(shapes: &[Shape]) -> Vec<&Path> {
         })
         .collect()
 }
-
-fn on_curve(n: &Node) -> bool {
-    n.kind != NodeKind::OffCurve
-}
-
-fn same_place(a: &Node, b: &Node) -> bool {
-    (a.x - b.x).abs() <= SAME && (a.y - b.y).abs() <= SAME
-}
-
-fn same_nodes(a: &Path, b: &Path) -> bool {
-    std::ptr::eq(a, b) || (a.nodes.len() == b.nodes.len() && a.nodes.iter().zip(&b.nodes).all(|(m, n)| m.kind == n.kind && same_place(m, n)))
-}
-
-/// The path of `new` that each path of `old` is, where all its nodes are at the places they were drawn at, in whatever order:
-/// the one at the same index first. Each path of `new` is used once.
-fn drawn_again(old: &[&Path], new: &[&Path]) -> Vec<Option<usize>> {
-    let (was, now): (Vec<PathKey>, Vec<PathKey>) = (old.iter().map(|p| path_key(p)).collect(), new.iter().map(|p| path_key(p)).collect());
-    let mut out: Vec<Option<usize>> = was.iter().enumerate().map(|(i, key)| (now.get(i) == Some(key)).then_some(i)).collect();
-    let mut free: HashMap<&PathKey, Vec<usize>> = HashMap::new();
-    for (i, key) in now.iter().enumerate().rev().filter(|(i, _)| out.get(*i).copied().flatten().is_none()) {
-        free.entry(key).or_default().push(i);
-    }
-    for (slot, key) in out.iter_mut().zip(&was).filter(|(slot, _)| slot.is_none()) {
-        *slot = free.get_mut(key).and_then(Vec::pop);
-    }
-    out
-}
-
-/// A node of `new` that a super-smooth node may be: how well it answers for it (in the path at the same index, with how many of
-/// its handles, super-smooth), and how far it is from the place it was looked for at.
-struct Candidate {
-    rank: (bool, usize, bool),
-    off: f64,
-    at: NodeRef,
-}
-
-/// `old` with each super-smooth node at the one of its two places where it is to be looked for in `new` (module doc).
-fn at_found_places<'a>(old: &[&'a Path], new: &[&Path]) -> Vec<Cow<'a, Path>> {
-    if !old.iter().any(|p| p.has_super_smooth()) {
-        return old.iter().map(|p| Cow::Borrowed(*p)).collect();
-    }
-    let grid = grid_of(new);
-    let again = drawn_again(old, new);
-    let others: HashSet<usize> = again.iter().flatten().copied().collect();
-    let in_order = old.len() == new.len() && again.iter().enumerate().all(|(i, now)| now.is_none_or(|now| now == i));
-    let best = |pi: usize, at: usize, place: Point| -> Option<Candidate> {
-        let handles = old.get(pi).map(|p| neighbours(p, at)).unwrap_or_default();
-        let (cx, cy) = cell(place.x, place.y);
-        let cells = (-1..=1i64).flat_map(move |dx| (-1..=1i64).map(move |dy| (cx.saturating_add(dx), cy.saturating_add(dy))));
-        let nodes = cells.filter_map(|at| grid.get(&at)).flatten().filter(|r| !others.contains(&r.path));
-        nodes
-            .filter_map(|r| {
-                let path = new.get(r.path)?;
-                let node = path.nodes.get(r.node)?;
-                let off = (node.x - place.x).abs().max((node.y - place.y).abs());
-                let beside = neighbours(path, r.node);
-                let kept = handles.iter().flatten().filter(|h| beside.iter().flatten().any(|n| same_place(n, h))).count();
-                let rank = (in_order && r.path == pi, kept, node.is_super_smooth());
-                (on_curve(node) && off <= NEAR).then_some(Candidate { rank, off, at: *r })
-            })
-            .max_by(|a, b| a.rank.cmp(&b.rank).then(b.off.total_cmp(&a.off)))
-    };
-    let placed = |(pi, path): (usize, &&'a Path)| {
-        let mut out = Cow::Borrowed(*path);
-        if again.get(pi).copied().flatten().is_some() {
-            return out;
-        }
-        for (at, node) in path.nodes.iter().enumerate().filter(|(_, n)| n.is_super_smooth()) {
-            let Ok(to) = path.effective_place(at) else { continue };
-            let stays = match (best(pi, at, node.point()), best(pi, at, to)) {
-                (Some(drawn), Some(passed)) if drawn.at == passed.at => drawn.off <= passed.off,
-                (Some(drawn), Some(passed)) => drawn.rank > passed.rank,
-                (Some(drawn), None) => drawn.rank != (false, 0, false),
-                (None, _) => false,
-            };
-            if !stays && let Some(node) = out.to_mut().nodes.get_mut(at) {
-                node.move_to(to);
-            }
-        }
-        out
-    };
-    old.iter().enumerate().map(placed).collect()
-}
-
-/// The new index of each path of `old` where `new` has more paths, those of `old` with the same nodes
-/// and in the same order among them.
-fn kept_paths(old: &[&Path], new: &[&Path]) -> Option<Vec<usize>> {
-    if new.len() <= old.len() {
-        return None;
-    }
-    let mut rest = new.iter().enumerate();
-    old.iter().map(|path| rest.find(|(_, now)| same_nodes(path, now)).map(|(i, _)| i)).collect()
-}
-
-/// The grid cell of a place; coordinates are finite and bounded by the model's check, and the
-/// casts saturate in any case.
-fn cell(x: f64, y: f64) -> (i64, i64) {
-    (x.floor() as i64, y.floor() as i64)
-}
-
-/// The nodes before and after `i` in `path` (wrapping on a closed path).
-fn neighbours(path: &Path, i: usize) -> [Option<&Node>; 2] {
-    let len = path.nodes.len();
-    let prev = match i.checked_sub(1) {
-        Some(p) => path.nodes.get(p),
-        None if path.closed && len > 1 => path.nodes.last(),
-        None => None,
-    };
-    let next = match path.nodes.get(i + 1) {
-        Some(n) => Some(n),
-        None if path.closed && len > 1 => path.nodes.first(),
-        None => None,
-    };
-    [prev, next]
-}
-
-/// Where a node was, and its class.
-#[derive(Clone, Copy)]
-struct Place {
-    x: f64,
-    y: f64,
-    on: bool,
-}
-
-impl Place {
-    fn of(n: &Node) -> Self {
-        Self { x: n.x, y: n.y, on: on_curve(n) }
-    }
-
-    /// Whether `n` is of this class and at this place.
-    fn holds(self, n: &Node) -> bool {
-        on_curve(n) == self.on && (n.x - self.x).abs() <= SAME && (n.y - self.y).abs() <= SAME
-    }
-}
-
-struct Matcher<'a> {
-    old: Vec<&'a Path>,
-    new: Vec<&'a Path>,
-    /// What the command says of its edit: it replaces the steps.
-    known: Option<Known<'a>>,
-    /// The new index of each old path, when paths were only added (step 0).
-    kept: Option<Vec<usize>>,
-    /// The new layer's nodes by grid cell, built on first use.
-    grid: Option<Grid>,
-    /// On-curve nodes of the new layer at places no old node had, built on first use.
-    created: Option<Vec<NodeRef>>,
-    /// The paths' node places, built on first use.
-    keys: Option<Keys>,
-    /// How references into each old path are found (module doc, steps 2 to 5).
-    path_match: HashMap<usize, PathMatch>,
-    /// What [`Matcher::certain`] works out, built on first use: the old layer's nodes by grid cell, and by index of a path,
-    /// whether another old path is there now, and where its nodes are in another order.
-    old_grid: Option<Grid>,
-    taken: HashMap<usize, bool>,
-    permuted: HashMap<usize, Option<usize>>,
-}
-
-/// Nodes by the grid cell of their place.
-type Grid = HashMap<(i64, i64), Vec<NodeRef>>;
-
-fn grid_of(paths: &[&Path]) -> Grid {
-    let mut grid = Grid::new();
-    for (pi, p) in paths.iter().enumerate() {
-        for (ni, n) in p.nodes.iter().enumerate() {
-            grid.entry(cell(n.x, n.y)).or_default().push(NodeRef::new(pi, ni));
-        }
-    }
-    grid
-}
-
-/// The nodes of `paths` of the class and at the very place of `o`.
-fn there<'g>(grid: &'g Grid, paths: &'g [&Path], o: Place) -> impl Iterator<Item = NodeRef> + 'g {
-    let (cx, cy) = cell(o.x, o.y);
-    let cells = (-1..=1i64).flat_map(move |dx| (-1..=1i64).map(move |dy| (cx.saturating_add(dx), cy.saturating_add(dy))));
-    let nodes = cells.filter_map(move |at| grid.get(&at)).flatten().copied();
-    nodes.filter(move |r| paths.get(r.path).and_then(|p| p.nodes.get(r.node)).is_some_and(|n| o.holds(n)))
-}
-
-/// The one thing of `found`, if there is no second.
-fn only<T>(mut found: impl Iterator<Item = T>) -> Option<T> {
-    let first = found.next()?;
-    found.next().is_none().then_some(first)
-}
-
-/// A path's node places and classes, sorted, so that two permutations of the same nodes have the
-/// same key. Places are counted in steps of [`SAME`].
-type PathKey = Vec<(bool, i64, i64)>;
-
-struct Keys {
-    old: Vec<PathKey>,
-    new: Vec<PathKey>,
-    /// How many old and how many new paths have each key.
-    old_count: HashMap<PathKey, usize>,
-    new_count: HashMap<PathKey, usize>,
-    /// Every old path reappears permuted, one to one.
-    rearranged: bool,
-}
-
-impl Keys {
-    fn of(old: &[&Path], new: &[&Path]) -> Self {
-        let (old, new): (Vec<PathKey>, Vec<PathKey>) = (old.iter().map(|p| path_key(p)).collect(), new.iter().map(|p| path_key(p)).collect());
-        let count = |keys: &[PathKey]| {
-            let mut c: HashMap<PathKey, usize> = HashMap::new();
-            for k in keys {
-                *c.entry(k.clone()).or_default() += 1;
-            }
-            c
-        };
-        let (old_count, new_count) = (count(&old), count(&new));
-        let rearranged = old.len() == new.len() && old_count == new_count;
-        Self { old, new, old_count, new_count, rearranged }
-    }
-}
-
-/// How references into one old path are found after step 1.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum PathMatch {
-    /// Steps 2 and 4: the path's nodes were permuted; find each by its place.
-    Permuted,
-    /// Step 3: same classes in the same order; the node keeps its index.
-    KeepIndex,
-    /// Step 5: the structure changed; find the node by its place or treat it as gone.
-    Changed,
-}
-
-fn path_key(p: &Path) -> PathKey {
-    // Coordinates are finite and bounded by the model's check; the casts saturate in any case.
-    let step = |v: f64| (v / SAME).round() as i64;
-    let mut k: PathKey = p.nodes.iter().map(|n| (on_curve(n), step(n.x), step(n.y))).collect();
-    k.sort_unstable();
-    k
-}
-
-impl<'a> Matcher<'a> {
-    fn of(old: Vec<&'a Path>, new: Vec<&'a Path>, known: Option<Known<'a>>) -> Self {
-        let kept = kept_paths(&old, &new);
-        Self {
-            old,
-            new,
-            known,
-            kept,
-            grid: None,
-            created: None,
-            keys: None,
-            path_match: HashMap::new(),
-            old_grid: None,
-            taken: HashMap::new(),
-            permuted: HashMap::new(),
-        }
-    }
-}
-
-impl Matcher<'_> {
-    fn old_node(&self, r: NodeRef) -> Option<&Node> {
-        self.old.get(r.path)?.nodes.get(r.node)
-    }
-
-    fn new_node(&self, r: NodeRef) -> Option<&Node> {
-        self.new.get(r.path)?.nodes.get(r.node)
-    }
-
-    /// Where `r` is after the edit: `Some(Some(new))`, `Some(None)` when its node is gone, `None`
-    /// when it dangled before.
-    fn locate(&mut self, r: NodeRef) -> Option<Option<NodeRef>> {
-        let o = self.old_node(r).map(Place::of)?;
-        if let Some(known) = self.known {
-            let len = self.old.get(r.path)?.nodes.len();
-            return Some(known.locate(r, len).filter(|n| self.new_node(*n).is_some()));
-        }
-        if let Some(path) = self.kept.as_ref().and_then(|paths| paths.get(r.path)) {
-            return Some(Some(NodeRef::new(*path, r.node)));
-        }
-        if self.new_node(r).is_some_and(|n| o.holds(n)) {
-            return Some(Some(r));
-        }
-        match self.path_match(r.path) {
-            PathMatch::KeepIndex => Some(Some(r)),
-            PathMatch::Permuted | PathMatch::Changed => Some(self.by_place(r, o)),
-        }
-    }
-
-    fn path_match(&mut self, path: usize) -> PathMatch {
-        if let Some(m) = self.path_match.get(&path) {
-            return *m;
-        }
-        let m = self.decide(path);
-        self.path_match.insert(path, m);
-        m
-    }
-
-    fn decide(&mut self, path: usize) -> PathMatch {
-        let Some(old) = self.old.get(path).copied() else { return PathMatch::Changed };
-        let (old_paths, new_paths) = (&self.old, &self.new);
-        let keys = self.keys.get_or_insert_with(|| Keys::of(old_paths, new_paths));
-        let Some(mine) = keys.old.get(path) else { return PathMatch::Changed };
-        if keys.rearranged || keys.new.get(path) == Some(mine) {
-            return PathMatch::Permuted;
-        }
-        let other_index = keys.new_count.contains_key(mine);
-        match self.new.get(path) {
-            Some(b) if old.nodes.len() == b.nodes.len() && old.nodes.iter().zip(&b.nodes).all(|(m, n)| on_curve(m) == on_curve(n)) => {
-                PathMatch::KeepIndex
-            }
-            _ if other_index => PathMatch::Permuted,
-            _ => PathMatch::Changed,
-        }
-    }
-
-    fn grid(&mut self) -> &Grid {
-        let new = &self.new;
-        self.grid.get_or_insert_with(|| grid_of(new))
-    }
-
-    fn keys(&mut self) -> &Keys {
-        let (old, new) = (&self.old, &self.new);
-        self.keys.get_or_insert_with(|| Keys::of(old, new))
-    }
-
-    /// Where `r` is after the edit, when only one node can be meant ([`certain_nodes`]).
-    fn certain(&mut self, r: NodeRef) -> Option<NodeRef> {
-        let o = self.old_node(r).map(Place::of)?;
-        if let Some(path) = self.kept.as_ref().and_then(|paths| paths.get(r.path)) {
-            return Some(NodeRef::new(*path, r.node));
-        }
-        let taken = self.is_taken(r.path);
-        // Of two nodes at one place in a path that lost one, it can't be told which is left.
-        let as_long = self.old.get(r.path).map(|p| p.nodes.len()) == self.new.get(r.path).map(|p| p.nodes.len());
-        if !taken && as_long && self.new_node(r).is_some_and(|n| o.holds(n)) {
-            return Some(r);
-        }
-        if let Some(path) = self.permuted(r.path) {
-            self.grid();
-            return only(there(self.grid.as_ref()?, &self.new, o).filter(|n| n.path == path));
-        }
-        let in_place = !taken && self.old.len() == self.new.len();
-        if in_place && matches!(self.path_match(r.path), PathMatch::KeepIndex) {
-            return Some(r);
-        }
-        self.grid();
-        let old = &self.old;
-        let was = self.old_grid.get_or_insert_with(|| grid_of(old));
-        // A path in its place lost or gained nodes: those of another path at the same place are not meant.
-        let meant = |n: &NodeRef| !in_place || n.path == r.path;
-        only(there(was, old, o).filter(meant))?;
-        only(there(self.grid.as_ref()?, &self.new, o).filter(meant))
-    }
-
-    /// Whether the path at index `path` is another one of the old paths now, or could be one: of two paths alike, one went.
-    fn is_taken(&mut self, path: usize) -> bool {
-        if let Some(taken) = self.taken.get(&path) {
-            return *taken;
-        }
-        let keys = self.keys();
-        let taken = keys.new.get(path).is_some_and(|now| {
-            let alike = keys.old_count.get(now).copied().unwrap_or(0);
-            if keys.old.get(path) == Some(now) { alike > 1 && keys.old.len() != keys.new.len() } else { alike > 0 }
-        });
-        self.taken.insert(path, taken);
-        taken
-    }
-
-    /// The index of the path that has the nodes of the old path `path`, each at its place, in whatever order.
-    fn permuted(&mut self, path: usize) -> Option<usize> {
-        if let Some(found) = self.permuted.get(&path) {
-            return *found;
-        }
-        let taken = self.is_taken(path);
-        let keys = self.keys();
-        let found = keys.old.get(path).and_then(|mine| {
-            if !taken && keys.new.get(path) == Some(mine) {
-                return Some(path);
-            }
-            let one = |count: &HashMap<PathKey, usize>| count.get(mine) == Some(&1);
-            if one(&keys.old_count) && one(&keys.new_count) { keys.new.iter().position(|now| now == mine) } else { None }
-        });
-        self.permuted.insert(path, found);
-        found
-    }
-
-    /// Steps 2, 4 and 5 of the module doc.
-    fn by_place(&mut self, r: NodeRef, o: Place) -> Option<NodeRef> {
-        let (cx, cy) = cell(o.x, o.y);
-        let mut near: Vec<NodeRef> = Vec::new();
-        let grid = self.grid();
-        for dx in -1..=1i64 {
-            for dy in -1..=1i64 {
-                if let Some(list) = grid.get(&(cx.saturating_add(dx), cy.saturating_add(dy))) {
-                    near.extend(list);
-                }
-            }
-        }
-        let mut best: Vec<(f64, NodeRef)> = near
-            .into_iter()
-            .filter_map(|c| {
-                let n = self.new_node(c)?;
-                let (dx, dy) = ((n.x - o.x).abs(), (n.y - o.y).abs());
-                (on_curve(n) == o.on && dx <= NEAR && dy <= NEAR).then_some((dx.max(dy), c))
-            })
-            .collect();
-        let closest = best.iter().map(|(d, _)| *d).fold(f64::INFINITY, f64::min);
-        best.retain(|(d, _)| *d <= closest + SAME);
-        if best.len() <= 1 {
-            return best.first().map(|(_, c)| *c);
-        }
-        let old_side: Vec<&Node> = self.old.get(r.path).map(|p| neighbours(p, r.node).into_iter().flatten().collect()).unwrap_or_default();
-        best.into_iter()
-            .map(|(_, c)| {
-                let matched = self
-                    .new
-                    .get(c.path)
-                    .map(|p| {
-                        let side: Vec<&Node> = neighbours(p, c.node).into_iter().flatten().collect();
-                        old_side.iter().filter(|o| side.iter().any(|n| same_place(n, o))).count()
-                    })
-                    .unwrap_or(0);
-                ((c.path != r.path, usize::MAX - matched, c.node.abs_diff(r.node)), c)
-            })
-            .min_by_key(|(k, _)| *k)
-            .map(|(_, c)| c)
-    }
-
-    /// `p` after the edit, and whether it moved to a node the overlap removal created; `None`
-    /// when it is removed.
-    fn point_after(&mut self, p: TtPoint, map: &BTreeMap<NodeRef, Option<NodeRef>>, overlap: bool) -> Option<(TtPoint, bool)> {
-        // A reference not in the map dangled before the edit and is kept as it was.
-        let after = |r: NodeRef| map.get(&r).copied().unwrap_or(Some(r));
-        match p {
-            TtPoint::Lsb | TtPoint::Rsb => Some((p, false)),
-            TtPoint::Node(r) => match after(r) {
-                Some(n) => Some((TtPoint::Node(n), false)),
-                None if overlap => {
-                    let o = self.old_node(r).map(Place::of)?;
-                    self.nearest_created(o.x, o.y).map(|n| (TtPoint::Node(n), true))
-                }
-                None => None,
-            },
-            TtPoint::Intersection { a, b } => {
-                if overlap && !map_keeps(p, map) {
-                    let (x, y) = self.intersection(a, b)?;
-                    return self.nearest_created(x, y).map(|n| (TtPoint::Node(n), true));
-                }
-                Some((TtPoint::Intersection { a: after(a)?, b: after(b)? }, false))
-            }
-        }
-    }
-
-    /// Where the segments ending at `a` and `b` cross, by their chords; the middle of the two
-    /// end nodes when the chords are parallel.
-    fn intersection(&self, a: NodeRef, b: NodeRef) -> Option<(f64, f64)> {
-        let chord = |r: NodeRef| -> Option<((f64, f64), (f64, f64))> {
-            let path = self.old.get(r.path)?;
-            let end = path.nodes.get(r.node)?;
-            let len = path.nodes.len();
-            let start = (1..len).map(|k| (r.node + len - k) % len).filter_map(|i| path.nodes.get(i)).find(|n| on_curve(n))?;
-            Some(((start.x, start.y), (end.x, end.y)))
-        };
-        let ((x1, y1), (x2, y2)) = chord(a)?;
-        let ((x3, y3), (x4, y4)) = chord(b)?;
-        let d = (x1 - x2) * (y3 - y4) - (y1 - y2) * (x3 - x4);
-        if d.abs() < SAME {
-            return Some(((x2 + x4) / 2.0, (y2 + y4) / 2.0));
-        }
-        let t = ((x1 - x3) * (y3 - y4) - (y1 - y3) * (x3 - x4)) / d;
-        let p = (x1 + t * (x2 - x1), y1 + t * (y2 - y1));
-        (p.0.is_finite() && p.1.is_finite()).then_some(p)
-    }
-
-    fn nearest_created(&mut self, x: f64, y: f64) -> Option<NodeRef> {
-        if self.created.is_none() {
-            let mut old_places: HashMap<(i64, i64), Vec<&Node>> = HashMap::new();
-            for n in self.old.iter().flat_map(|p| &p.nodes) {
-                old_places.entry(cell(n.x, n.y)).or_default().push(n);
-            }
-            let mut created = Vec::new();
-            for (pi, p) in self.new.iter().enumerate() {
-                for (ni, n) in p.nodes.iter().enumerate() {
-                    let (cx, cy) = cell(n.x, n.y);
-                    let known = (-1..=1i64)
-                        .flat_map(|dx| (-1..=1i64).map(move |dy| (cx.saturating_add(dx), cy.saturating_add(dy))))
-                        .filter_map(|k| old_places.get(&k))
-                        .flatten()
-                        .any(|o| same_place(o, n));
-                    if on_curve(n) && !known {
-                        created.push(NodeRef::new(pi, ni));
-                    }
-                }
-            }
-            self.created = Some(created);
-        }
-        let created = self.created.as_deref().unwrap_or_default();
-        created.iter().filter_map(|c| self.new_node(*c).map(|n| ((n.x - x).hypot(n.y - y), *c))).min_by(|a, b| a.0.total_cmp(&b.0)).map(|(_, c)| c)
-    }
-}
-
-#[cfg(test)]
-#[allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic)]
-mod tests;

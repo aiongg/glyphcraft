@@ -233,8 +233,7 @@ fn master_data(font: &Font) -> HashMap<String, MasterData> {
         .map(|m| {
             let stems = |horizontal: bool| -> Vec<f64> {
                 font.stems
-                    .iter()
-                    .zip(&m.stem_values)
+                    .with(&m.stem_values)
                     .filter(|(def, value)| def.horizontal == horizontal && value.is_finite())
                     .map(|(_, value)| *value)
                     .collect()
@@ -386,6 +385,7 @@ fn write_back(
     for c in out {
         let first = c.nodes.iter().find_map(|n| n.tag).and_then(|t| sources.get(t)).map(|(s, _)| *s);
         let mut path = Path::new(c.closed, Vec::with_capacity(c.nodes.len()));
+        path.id = first.and_then(old).map(|src| src.id).unwrap_or_default();
         if let Some(src) = first.filter(|s| claimed.insert(*s)).and_then(old) {
             path.info = src.info.clone();
             path.extra = src.extra.clone();
@@ -402,7 +402,7 @@ fn write_back(
             let mut node = source.cloned().unwrap_or_else(|| Node::new(x, y, mkind(n.kind)));
             node.x = x;
             node.y = y;
-            node.kind = mkind(n.kind);
+            node.set_kind(mkind(n.kind));
             node.smooth = n.smooth && n.on_curve();
             if !node.smooth {
                 node.tangent = false;

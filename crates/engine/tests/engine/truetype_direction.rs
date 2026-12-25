@@ -128,6 +128,7 @@ fn source() -> Font {
     f.glyph_mut("A").unwrap().layers[0].shapes =
         [Path::rect(0.0, 0.0, 300.0, 300.0), Path::rect(200.0, 200.0, 500.0, 500.0), curved].into_iter().map(Shape::Path).collect();
     f.glyph_mut("B").unwrap().layers[0].shapes = vec![Shape::Component(Component {
+        id: Default::default(),
         glyph: "A".into(),
         transform: Transform::Matrix([-1.0, 0.0, 0.0, 1.0, 900.0, 0.0]),
         info: Default::default(),

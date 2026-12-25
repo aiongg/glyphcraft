@@ -411,7 +411,7 @@ fn held_components(font: &Font, data: &GlyphData, t: &Targets, r: &ResolvedTarge
     let mut out = BTreeMap::new();
     // Read once: each look at the alignment reads the whole layer.
     let aligned: BTreeMap<usize, AlignMode> = if t.side == LayerSide::Foreground && !t.shapes.is_empty() {
-        aligned_components(font, data, r.layer).into_iter().collect()
+        aligned_components(font, data, r.glyph, r.layer).into_iter().collect()
     } else {
         BTreeMap::new()
     };
