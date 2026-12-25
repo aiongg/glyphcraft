@@ -848,6 +848,23 @@ fn search_opens_a_panel() {
     assert!(t.app.places.as_ref().unwrap().dock.is_open(crate::shell::dock::PanelId::Own("edit.history")));
 }
 
+/// A row that leads to a panel does so from Search too, and changes nothing in the font.
+#[test]
+fn search_opens_the_panel_a_row_leads_to() {
+    use crate::shell::dock::PanelId;
+    for (row, panel) in [("Auto Space", "edit.batch"), ("Transformations", "edit.transform")] {
+        let mut t = started();
+        go(&mut t, json!({"place": "glyphs", "glyph": "n"}));
+        let before = crate::places::testing::steps(&t);
+        answers(&mut t, row);
+        key(&mut t, "Return", json!({}));
+        t.frames(6);
+        let places = t.app.places.as_ref().unwrap();
+        assert_eq!((places.first.place, places.dock.is_open(PanelId::Own(panel))), ("edit", true), "{row}");
+        assert_eq!(crate::places::testing::steps(&t), before, "{row}");
+    }
+}
+
 #[test]
 fn reset_window_puts_the_panes_back_and_stays_in_the_place() {
     let mut t = started();

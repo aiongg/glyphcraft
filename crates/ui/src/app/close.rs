@@ -39,7 +39,7 @@ pub const COMMANDS: &[UiCommand] = &[
         label: "Quit GlyphCraft",
         menu: &["File"],
         shortcut: Some("Cmd+Q"),
-        params: "{discard?: bool} close the window and quit. Refused while a document or project has unsaved changes, unless discard is true, and while typed feature code can't go into its font or there is no room to keep an unsaved script: then a question about it opens (window.fileQuestion; proceed quits without it). A request is also refused while Settings or another dialog is open, since the window doesn't close under one. For a request, feature code that is only typed counts as unsaved: discard quits without it, and the result is then {discardedTyped: [name]}. In the window the menu item and Cmd+Q ask about each one instead (window.closePrompt)",
+        params: "{discard?: bool} close the window and quit. Refused while a document or project has unsaved changes, unless discard is true, and while typed feature code can't go into its font or there is no room to keep an unsaved script: then a question about it opens (window.fileQuestion; proceed quits without it). A request is also refused while Settings or another dialog than the question about unsaved changes is open. For a request, feature code that is only typed counts as unsaved: discard quits without it, and the result is then {discardedTyped: [name]}. In the window the menu item and Cmd+Q ask about each one instead (window.closePrompt)",
     },
     UiCommand {
         id: "window.closePrompt",
@@ -59,8 +59,9 @@ pub enum Item {
     Project(u64),
 }
 
-/// For how many `logic` calls a dialog that was just answered may still count as open.
-const GOING: u8 = 3;
+/// How many `logic` calls the window has to close in after it was asked to. A close is two of them away, a few more when a
+/// field still commits what is typed in it.
+const CLOSES_WITHIN: u8 = 8;
 
 /// What happens once every document is answered.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -110,8 +111,8 @@ pub struct ClosePrompt {
     saving: Option<Item>,
     /// Ask the window to close in the next `logic`.
     close_window: bool,
-    /// For how many `logic` calls a dialog has stood in the way of the close that was decided.
-    held: u8,
+    /// How many `logic` calls ago the window was asked to close.
+    since: u8,
 }
 
 impl ClosePrompt {
@@ -162,17 +163,6 @@ impl ClosePrompt {
     /// Takes the request to close the window.
     pub fn take_close_window(&mut self) -> bool {
         std::mem::take(&mut self.close_window)
-    }
-
-    /// After each `logic`, with whether a dialog waits for an answer. The window refuses a close under a dialog and doesn't
-    /// say so. A decision that stayed would let a later close through without asking about what it discards.
-    pub fn lapse(&mut self, dialog: bool) {
-        self.held = if self.approved && !self.close_window && dialog { self.held.saturating_add(1) } else { 0 };
-        if self.held > GOING {
-            self.held = 0;
-            self.keep_window();
-            self.stay();
-        }
     }
 
     /// The person quits without `scripts`, which a restart loses.
@@ -240,23 +230,42 @@ fn asked_first(app: &GlyphCraftApp) -> String {
     format!("{}. The window asks about it{after}: answer with window.fileQuestion", app.status)
 }
 
-/// Refuses while a dialog is open: the window would not close. The question about unsaved work doesn't count, since
-/// quitting ends it.
-fn under_dialog(app: &GlyphCraftApp) -> Result<(), String> {
-    if app.closing.is_open() {
-        return Ok(());
-    }
-    if app.view.settings.open {
-        return Err("app.quit: Settings are open, and the window can't close until they are closed".into());
-    }
-    if app.window.as_ref().is_some_and(crate::dialogs::windows::modal_open) {
-        return Err("app.quit: a dialog waits for an answer, and the window can't close until it has one".into());
+/// Refuses a request's quit while a dialog is open: the window doesn't close under one in a window of its own, and in any the
+/// person may be in the middle of something. The question about unsaved work doesn't count, since quitting ends it.
+pub(crate) fn under_dialog(app: &GlyphCraftApp) -> Result<(), String> {
+    under_settings(app)?;
+    if !app.closing.is_open() && app.window.as_ref().is_some_and(crate::dialogs::windows::modal_open) {
+        return Err("app.quit: a dialog is open: answer or close it, then quit again".into());
     }
     Ok(())
 }
 
-/// Before a request's `app.quit`: refuses under a dialog, and while a text is only typed, unless the request discards; neither the fonts nor
-/// the fields change then. With `discard` it throws the texts away and returns their names for the reply.
+pub(super) fn under_settings(app: &GlyphCraftApp) -> Result<(), String> {
+    if app.view.settings.open { Err("app.quit: Settings are open: quit again once they are closed".into()) } else { Ok(()) }
+}
+
+/// At the end of each `logic`: asks the window to close once that is decided. The window refuses under a dialog and doesn't say
+/// so. The decision is off then: kept, it would let a later close through without asking about the work it gives up.
+pub(super) fn settle(app: &mut GlyphCraftApp, ctx: &egui::Context) {
+    if app.closing.take_close_window() {
+        app.closing.since = 0;
+        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+    } else if app.closing.approved {
+        app.closing.since = app.closing.since.saturating_add(1);
+        if app.closing.since > CLOSES_WITHIN {
+            app.closing.keep_window();
+            app.closing.stay();
+            app.status = "The window stayed open: quit again to close it.".into();
+            app.status_failed = true;
+        } else {
+            // The count goes on while nothing else moves.
+            ctx.request_repaint();
+        }
+    }
+}
+
+/// Before a request's `app.quit`: refuses under a dialog, and while a text is only typed, unless the request discards; neither
+/// the fonts nor the fields change then. With `discard` it throws the texts away and returns their names for the reply.
 pub(super) fn without_typed(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<Vec<String>, String> {
     under_dialog(app)?;
     let discard = params::flag(&command.params, "discard")?.unwrap_or(false);
@@ -697,6 +706,7 @@ mod tests {
     use serde_json::json;
 
     use crate::app::{APP, GlyphCraftApp, Msg};
+    use crate::testing::TestApp;
 
     fn app_with_two_edited_fonts() -> GlyphCraftApp {
         let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
@@ -826,23 +836,22 @@ mod tests {
         }
     }
 
-    /// A close that a dialog holds up is off after a few frames: the next one asks about the work the decision gave up.
+    /// A quit that the window didn't follow, because Settings stood in the way for however long, is off: the next close asks
+    /// about the work it would have given up.
     #[test]
-    fn a_quit_that_a_dialog_holds_up_does_not_count_for_a_later_close() {
-        for dialog in [false, true] {
-            let mut app = app_with_two_edited_fonts();
-            app.run_now(Msg::Shell(CommandRef::with_params("app.quit", json!({"discard": true}))), false).unwrap();
-            for _ in 0..10 {
-                app.closing.lapse(dialog);
-            }
-            assert!(app.closing.quitting(), "the window has not been asked to close yet");
-            assert!(app.closing.take_close_window());
-            for _ in 0..10 {
-                app.closing.lapse(dialog);
-            }
-            assert_eq!(app.closing.quitting(), !dialog);
-            let decision = app.close_requested();
-            assert_eq!((matches!(decision, CloseDecision::Hold), app.closing.is_open()), (dialog, dialog));
+    fn a_quit_the_window_does_not_follow_is_off() {
+        for open_for in [0, 1, 2, 3, 20] {
+            let mut t = TestApp::new();
+            t.app.run_now(Msg::run("glyph.newGlyph", json!({"name": "a.one"})), false).unwrap();
+            let settings = |open: bool| Msg::Shell(CommandRef::with_params("app.settings", json!({ "open": open })));
+            t.app.run_now(settings(true), false).unwrap();
+            t.frames(4);
+            t.app.run_now(Msg::Shell(CommandRef::with_params("app.quit", json!({"discard": true}))), false).unwrap();
+            t.frames(open_for);
+            t.app.run_now(settings(false), false).unwrap();
+            t.frames(20);
+            assert!(!t.app.closing.quitting(), "{open_for}");
+            assert!(matches!(t.app.close_requested(), CloseDecision::Hold) && t.app.closing.is_open(), "{open_for}");
         }
     }
 

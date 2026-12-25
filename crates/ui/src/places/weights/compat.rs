@@ -452,8 +452,10 @@ impl Weights {
         self.finish(cx);
         // The field "Masters" of the panel takes the master that is held.
         self.select_master(&fault.layer, cx);
-        let step = json!({ "kind": "redraw" });
-        cx.go_at(crate::places::edit::DEF.id, Stand::at_master(&cx.view.doc.font, &fault.layer), json!({ "batch": true, "step": step }));
+        // The command brings the panel up. The held glyph is named so that Edit takes it into its line: a line that holds
+        // another one would leave that glyph as all that is selected.
+        let at = json!({ "place": "change", "step": { "kind": "redraw" }, "master": fault.layer, "glyph": &*cx.glyph });
+        cx.fire(CommandRef::with_params("places.go", at));
     }
 
     /// The calls of `audit.fix` that repair every glyph of `problems` which needs no new drawing. None of them moves a node:

@@ -833,6 +833,7 @@ fn a_request_can_not_quit_under_settings() {
     let before = held(&t).len();
     let error = t.app.run_request(ask("app.quit", json!({"discard": true}))).unwrap_err();
     assert!(error.contains("Settings are open"), "{error}");
+    assert!(t.error("ui.menu.invoke", json!({"command": "app.quit", "params": {"discard": true}})).contains("Settings are open"));
     assert_eq!((held(&t).len(), t.app.closing.quitting()), (before, false));
     t.app.run_now(ask("app.settings", json!({"open": false})), false).unwrap();
     t.frames(4);

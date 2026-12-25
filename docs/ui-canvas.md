@@ -526,7 +526,9 @@ spaced, whatever group it would be in, but those of marks; one can be pressed ou
 
 A recipe that begins with this step is for the master in use, so that a finished Regular is not spaced again with the Bold. Auto
 Space… in the menu Glyph opens the view with this step alone (`auto_space` in `places/commands.rs`), for the glyphs selected in
-Glyphs where there are several and the held one is among them, else for all.
+Glyphs where there are several and the held one is among them, else for all. From Glyphs every way into Batch Edit brings one of
+the letters selected there along (`Places::leads_selection`), so that the panel is about them, whatever Edit held before. A row
+of the menus that leads to a panel does so from Search too (`door` in `places/commands.rs`).
 
 The engine looks for the glyphs on a thread of its own. Until it answers, the list of before stays, the bottom row says
 Searching… and the button is off. A line over the sections says why the engine refused, or at which glyph the search ended

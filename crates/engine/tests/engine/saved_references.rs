@@ -1166,7 +1166,8 @@ fn a_name_taken_for_a_master_leaves_its_guides_alone() {
     run(&mut s, "document.mergeFromFile", json!({"path": path, "take": ids}));
     assert_eq!(s.font().unwrap().masters[0].name, "Another");
     assert_eq!(held(&mut s), ALL);
-    change(&mut s);
+    run(&mut s, "path.insertNode", json!({"glyph": "A", "segment": [1, 1]}));
+    run(&mut s, "glyph.setShapeOrder", json!({"glyph": "A", "order": [2, 0, 1]}));
     assert_eq!(held(&mut s), ALL, "edits after it");
     let _ = std::fs::remove_dir_all(&dir);
 }
