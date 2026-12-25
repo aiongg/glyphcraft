@@ -178,9 +178,10 @@ impl Rules {
 
     /// Chooses the rule `id`, which a command just wrote. Nothing is chosen when it is not among the rules that show.
     pub fn choose_made(&mut self, id: &str, cx: &mut PlaceCx<'_>) {
-        if let Some((index, rule)) = self.book.find(cx, true, |r| r.id == id) {
-            self.chosen = Some(Chosen { index, rule, open: None });
-            self.reveal = Some(index);
+        // An id goes by the place among the rules: the rule that was chosen may have given its own to a neighbor.
+        self.chosen = self.book.find(cx, true, |r| r.id == id).map(|(index, rule)| Chosen { index, rule, open: None });
+        if let Some(chosen) = &self.chosen {
+            self.reveal = Some(chosen.index);
         }
     }
 

@@ -9,6 +9,7 @@ use serde_json::json;
 
 use super::pick::tests::{pass, put};
 use super::{Mode, Weights};
+use crate::places::Place as _;
 use crate::places::follow::Then;
 use crate::places::frame::arrange::Beside;
 use crate::places::shared::pan::Move;
