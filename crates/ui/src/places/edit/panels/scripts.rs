@@ -250,7 +250,9 @@ fn did(entry: &LogEntry, typed: bool, words: &ScriptWords) -> Option<String> {
         return typed.then(|| entry.to_line());
     }
     if let Some(error) = error {
-        return Some(error.replace(['\n', '\r'], " "));
+        // It begins with the id of the command that ran the script, which says nothing about the script.
+        let why = error.strip_prefix(command.as_str()).and_then(|rest| rest.strip_prefix(": ")).unwrap_or(error);
+        return Some(why.replace(['\n', '\r'], " "));
     }
     let reply = result.as_ref()?;
     notice(command, reply).or_else(|| {

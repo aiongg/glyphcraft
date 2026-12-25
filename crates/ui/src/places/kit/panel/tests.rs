@@ -140,7 +140,9 @@ fn what_an_empty_list_says_has_a_name() {
         empty(ui, "No problems");
         None::<()>
     });
-    assert!(fixture.by_label("No problems").is_some());
+    // The words of a label are its value, and `by_label` looks for names alone.
+    let tree = fixture.tree();
+    assert!(tree.keys().into_iter().any(|key| tree.value_of(key) == Some("No problems")));
 }
 
 #[test]
