@@ -467,6 +467,38 @@ fn without_roots_a_request_changes_nothing_for_the_person() {
     assert!(super::act(&mut t.app, |app| app.session.export_outside()));
 }
 
+/// What a request held down in a window that closed is never let go there. The request settles all the same, and what the
+/// person does is theirs.
+#[test]
+fn a_release_for_a_closed_window_is_given_up() {
+    let folders = Folders::new("closed");
+    let mut t = started();
+    folders.confine(&mut t);
+    let open = json!({"id": 1, "method": "engine.execute", "params": {"command": "app.settings", "params": {}}});
+    assert_eq!(super::handle(&mut t.app, &open)["ok"], true);
+    let host = t.app.control.window.clone().unwrap();
+    host.inject_text(egui::ViewportId::from_hash_of("closed"), "a");
+    t.frames(SETTLES as usize);
+    assert!(!host.injected_idle(), "no pass takes it");
+    t.frames(super::LETS_GO as usize + SETTLES as usize);
+    assert!(host.injected_idle());
+    t.by_person();
+    t.frames(SETTLES as usize);
+    assert!(!confined(&mut t) && super::may_answer(&mut t.app));
+}
+
+/// The list of the context menu opens one when it is given a place.
+#[test]
+fn no_menu_opens_while_settings_are_open() {
+    let folders = Folders::new("menu");
+    let mut t = started();
+    folders.confine(&mut t);
+    t.ok("engine.execute", json!({"command": "app.settings", "params": {}}));
+    t.ok("ui.contextMenu.list", json!({}));
+    assert!(t.error("ui.contextMenu.list", json!({"x": 10, "y": 10})).contains("only the person"));
+    assert!(t.app.context_menus.canvas.is_none());
+}
+
 fn press_at(pressed: bool) -> egui::Event {
     egui::Event::PointerButton { pos: egui::pos2(5.0, 5.0), button: PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE }
 }

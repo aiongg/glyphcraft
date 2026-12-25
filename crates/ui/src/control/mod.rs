@@ -148,6 +148,9 @@ const POINTS: &[&str] = &["ui.click", "ui.drag", "ui.move", "ui.wheel"];
 /// a command, and the command runs in the frame after.
 pub(crate) const SETTLES: u64 = 4;
 
+/// Frames in which what a request held down is let go, one key or button each.
+const LETS_GO: u64 = 16;
+
 /// Most drains for messages that post further messages.
 const MOST_DRAINS: usize = 8;
 
@@ -215,6 +218,8 @@ pub struct Control {
     settings: Option<By>,
     /// Window input of a request was dropped, and who sent it was not told.
     dropped: bool,
+    /// Since when what a request held down is being let go ([`end_input`]).
+    lets_go: Option<Moment>,
     /// The first pass after the last frame, and the passes that drew no frame.
     drawn: Option<Moment>,
     undrawn: u64,
@@ -433,7 +438,7 @@ fn run(app: &mut GlyphCraftApp, method: &str, params: &Value) -> Result<Value, S
 }
 
 fn run_method(app: &mut GlyphCraftApp, method: &str, params: &Value) -> Result<Value, String> {
-    if acts_on_window(method) && settings_show(app) {
+    if acts_on_window(method, params) && settings_show(app) {
         app.control.stage = None;
         return Err(format!("{method}: {SETTINGS_SHOW}"));
     }
@@ -453,9 +458,12 @@ fn run_method(app: &mut GlyphCraftApp, method: &str, params: &Value) -> Result<V
     }
 }
 
-/// Whether `method` presses, types or chooses in the window.
-fn acts_on_window(method: &str) -> bool {
-    method.starts_with("ui.") && !READS.contains(&method) && !matches!(method, "ui.render" | "ui.tool.list" | "ui.contextMenu.list")
+/// Whether `method` presses, types, chooses or opens a menu in the window.
+fn acts_on_window(method: &str, params: &Value) -> bool {
+    // At a place it opens the menu there.
+    let placed = ["x", "y"].iter().any(|key| params.get(*key).is_some_and(|v| !v.is_null()));
+    let reads = READS.contains(&method) || matches!(method, "ui.render" | "ui.tool.list") || method == "ui.contextMenu.list" && !placed;
+    method.starts_with("ui.") && !reads
 }
 
 /// Whether Settings show in the window with places, or will, while automation roots confine the requests. They say which folders
@@ -504,11 +512,24 @@ pub(crate) fn settings_scope(app: &GlyphCraftApp) -> Result<Scope, String> {
 
 /// Drops the window input of a request and lets go what it holds down.
 fn end_input(app: &mut GlyphCraftApp) {
+    let now = now(app);
     let control = &mut app.control;
     let Some(host) = &control.window else { return };
     control.dropped |= control.input == Input::InFlight;
-    (control.input, control.queued_in) = (Input::Idle, None);
+    (control.input, control.queued_in, control.lets_go) = (Input::Idle, None, Some(now));
     host.end_injection();
+}
+
+/// Gives up on letting go what no window takes: one that closed draws no pass any more, and the request would never settle.
+fn stop_letting_go(control: &mut Control, now: Moment) {
+    let (Some(since), Some(host)) = (control.lets_go, &control.window) else { return };
+    if host.injected_idle() {
+        control.lets_go = None;
+    } else if since.undrawn_until(now) || now.frame.saturating_sub(since.frame) >= LETS_GO {
+        host.cancel_injected();
+        control.dropped |= control.input == Input::InFlight;
+        (control.input, control.queued_in, control.lets_go) = (Input::Idle, None, None);
+    }
 }
 
 /// Runs the method `name`.
@@ -645,6 +666,7 @@ fn note(app: &mut GlyphCraftApp) {
     }
     let now = now(app);
     let control = &mut app.control;
+    stop_letting_go(control, now);
     if control.by == By::Person {
         return;
     }
