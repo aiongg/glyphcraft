@@ -132,7 +132,7 @@ impl Draw {
         ui.add_space(gap::M + 2.0);
         heading::show(ui, cx);
         let doc = Rc::clone(&cx.view.doc);
-        let held = Arc::clone(&cx.focus.glyph);
+        let held = Arc::clone(&cx.glyph);
         let Some(glyph) = doc.font.glyph(&held).filter(|_| !is_between(cx)) else { return };
         let shown = masters::shown_layer(&doc.font, &cx.old_window().view.layers, glyph);
         let Some(layer) = shown else { return };
@@ -158,7 +158,7 @@ impl Draw {
             let look = Look::of(ui);
             kit::lay_line(ui, rect.left_center(), &words.beside.fill(&[("name", own)]), font(size::SMALL), look.quiet, rect.width());
             if wide(ui, &words.back_to.fill(&[("weight", name.as_str())])) {
-                let held = Arc::clone(&cx.focus.glyph);
+                let held = Arc::clone(&cx.glyph);
                 self.at_layer = None;
                 cx.run("layers.select", json!({ "glyphs": [&*held], "layer": master }));
             }
@@ -167,7 +167,7 @@ impl Draw {
 
     /// The letters this one is made of.
     fn parts(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, glyph: &Glyph, layer: &Layer, words: &DrawWords) {
-        let held = Arc::clone(&cx.focus.glyph);
+        let held = Arc::clone(&cx.glyph);
         let parts: Vec<(usize, Arc<str>)> = layer
             .shapes
             .iter()
@@ -248,7 +248,7 @@ impl Draw {
         if layer.shapes.is_empty() {
             return;
         }
-        let held = Arc::clone(&cx.focus.glyph);
+        let held = Arc::clone(&cx.glyph);
         let chosen: BTreeSet<String> = cx.old_window().tools.selection.anchors.clone();
         let count = (!layer.anchors.is_empty()).then_some(layer.anchors.len());
         cx.told_section(ui, "anchors", (words.anchors.as_str(), words.anchor_tip.as_str()), count, |ui, cx| {
@@ -266,7 +266,7 @@ impl Draw {
 
     /// The letters made with this one.
     fn changes_with(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &DrawWords) {
-        let held = Arc::clone(&cx.focus.glyph);
+        let held = Arc::clone(&cx.glyph);
         let order = Rc::clone(&cx.view.doc.order);
         if !self.users.as_ref().is_some_and(|(name, of, _)| *name == held && Rc::ptr_eq(of, &order)) {
             let reply = cx.query("glyph.listComposites", &json!({ "glyph": &*held, "recursive": true })).unwrap_or_default();
@@ -316,7 +316,7 @@ impl Draw {
             return;
         }
         self.find_faults(ui, cx, glyph, layer);
-        let held = Arc::clone(&cx.focus.glyph);
+        let held = Arc::clone(&cx.glyph);
         let faults = &self.faults;
         cx.section(ui, "clean", words.clean_up.as_str(), None, false, |ui, cx| {
             let found = [(&faults.doubled, faults.counts.0, words.doubled.as_str()), (&faults.slanted, faults.counts.1, words.slanted.as_str())];
@@ -343,7 +343,7 @@ impl Draw {
 
 /// Asks for a letter and puts it into the held one, in every weight.
 pub fn add_part(cx: &mut PlaceCx<'_>) {
-    let held = Arc::clone(&cx.focus.glyph);
+    let held = Arc::clone(&cx.glyph);
     let params = json!({ "purpose": "addComponentAllMasters", "glyph": &*held, "title": DrawWords::english().add_part.as_str() });
     cx.fire(CommandRef::with_params("editView.chooseGlyph", params));
 }

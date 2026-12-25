@@ -10,6 +10,7 @@ use super::frame::{self, Places, arrange};
 use super::{moved, used};
 use crate::app::GlyphCraftApp;
 use crate::app::clipboard::PasteKind;
+use crate::places::shared::stand::Stand;
 use crate::shell::commands::{Module, UiCommand};
 use crate::shell::dock::PanelId;
 use crate::shell::params::{flag, quoted, string};
@@ -32,7 +33,7 @@ const COMMANDS: &[UiCommand] = &[
         label: "Go to Place",
         menu: &[],
         shortcut: None,
-        params: "{place: start | glyphs | edit | marks | features | weights | proof | release, glyph?: name, master?: id (the weight it is drawn at is held), fit?: bool (edit: false leaves the zoom as it is, where the glyph is otherwise shown large), line?: new (edit: the glyph, or the caret, in a new line), side?: left | right (edit), weight?: index in the row of weights, axes?: {tag: number} (a place on the axes), layer?: id of a drawing (edit), pair?: [name, name] (edit), spot?: name of an anchor (marks), tool?: id of a tool (edit; the places draw, space and kern of older versions open edit with the tool select, space or kern, and change and compare open it with the panel Batch Edit or Compare), view?: masters | styles | axes | letter | word (weights), color?: shape | layers (edit: the color of the selected shapes, the list of color layers), rows?: {layer: id, shapes: [index]} (edit: the paths and components whose rows are lit in the panel Layers, once that drawing shows), checks?: font | files (edit: what the panel Checks is about), page?: combinations | one | missing | marks (marks), letters | checks | lines | names | credits | files (release), folder?: where Release writes, write?: bool (with page files and folder: write the files there now), with?: saved | id of a version, or path?: a font file (edit: the panel Compare sets the font against it), set?: id of a ready-made set, language?: script/id, or own?: path of an own set (glyphs), groups?: name of a glyph (edit, with the tool kern: the kerning groups large, at that glyph), second?: bool (the place beside the first)} shows a place, at a letter or a page; a value the place does not know is left out",
+        params: "{place: start | glyphs | edit | marks | features | weights | proof | release, glyph?: name, master?: id (goes to the place it is drawn at; weights: brings Masters to the front with it selected, and beside an Edit it is linked to no line moves), fit?: bool (edit: false leaves the zoom as it is, where the glyph is otherwise shown large), line?: new (edit: the glyph, or the caret, in a new line), side?: left | right (edit), weight?: index in the row of weights, axes?: {tag: number} (a place on the axes), layer?: id of a drawing (edit), pair?: [name, name] (edit), spot?: name of an anchor (marks), tool?: id of a tool (edit; the places draw, space and kern of older versions open edit with the tool select, space or kern, and change and compare open it with the panel Batch Edit or Compare), view?: masters | styles | axes | letter | word (weights), color?: shape | layers (edit: the color of the selected shapes, the list of color layers), rows?: {layer: id, shapes: [index]} (edit: the paths and components whose rows are lit in the panel Layers, once that drawing shows), checks?: font | files (edit: what the panel Checks is about), page?: combinations | one | missing | marks (marks), letters | checks | lines | names | credits | files (release), folder?: where Release writes, write?: bool (with page files and folder: write the files there now), with?: saved | id of a version, or path?: a font file (edit: the panel Compare sets the font against it), set?: id of a ready-made set, language?: script/id, or own?: path of an own set (glyphs), groups?: name of a glyph (edit, with the tool kern: the kerning groups large, at that glyph), second?: bool (the place beside the first)} shows a place, at a letter or a page; a value the place does not know is left out",
     },
     UiCommand {
         id: "places.arrange",
@@ -157,40 +158,31 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
                 if places.doc.is_none() && place != super::start::DEF.id {
                     return Err("no font is open".to_string());
                 }
-                let master = string(p, "master")?;
-                if master.is_some_and(|id| places.doc.as_ref().is_none_or(|doc| doc.font.masters.iter().all(|m| m.id != id))) {
-                    return Err("the font has no such master".to_string());
-                }
                 let second = p.get("second").and_then(Value::as_bool).unwrap_or(false);
-                if second && places.second.is_none() {
-                    places.beside(Some((place, arrange::Beside::Right)));
-                }
                 if let Some(glyph) = string(p, "glyph")?
                     && places.doc.as_ref().is_none_or(|d| d.font.glyph(glyph).is_none())
                 {
                     return Err("the font has no such glyph".to_string());
                 }
-                if let Some(at) = p.get("axes") {
-                    let at = at.as_object().ok_or("`axes` must be an object of numbers by axis tag")?;
-                    let doc = places.doc.clone().ok_or("no font is open")?;
-                    let slot = if second { places.second.as_ref() } else { Some(&places.first) };
-                    let held = slot.and_then(|slot| doc.weights.get(slot.focus.weight)).ok_or("the font has no weights")?;
-                    let mut location = held.location.clone();
-                    for (tag, v) in at {
-                        let axis = doc.font.axes.iter().position(|a| a.tag == *tag).ok_or_else(|| format!("the font has no axis `{tag}`"))?;
-                        let v = v.as_f64().filter(|v| v.is_finite()).ok_or_else(|| format!("`{tag}` must be a number"))?;
-                        if let Some(there) = location.get_mut(axis) {
-                            *there = v;
-                        }
+                let to = asked_place(places, p, place, second)?;
+                // A weight or a master that is named shows its own drawing, and none between the weights.
+                let own = to
+                    .as_ref()
+                    .filter(|_| ["weight", "master"].iter().any(|named| p.get(*named).is_some_and(|v| !v.is_null())))
+                    .and_then(|to| to.master().map(str::to_string));
+                if second && places.second.is_none() {
+                    places.beside(Some((place, arrange::Beside::Right)));
+                }
+                if let Some(id) = own {
+                    places.with(app, second, |_, cx| super::edit::layers::show_own(cx, &id));
+                }
+                if place == super::edit::DEF.id {
+                    places.go_at(app, second, place, p, to.as_ref());
+                } else {
+                    places.go(app, second, place, p);
+                    if let Some(to) = to {
+                        places.move_to(app, second, to);
                     }
-                    places.stand(app, second, &location);
-                }
-                if let Some(weight) = p.get("weight").and_then(Value::as_u64) {
-                    places.weight(app, second, usize::try_from(weight).unwrap_or(usize::MAX))?;
-                }
-                places.go(app, second, place, p);
-                if let Some(master) = master {
-                    places.with(app, second, |_, cx| hold_master(cx, master));
                 }
                 match panel {
                     Some(panel) => super::edit::frame::show_panel(places, app, panel, Some(true)),
@@ -251,6 +243,40 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     }
 }
 
+/// The place on the axes that `axes` and `weight` of `places.go` ask for, from where the side would stand without them
+/// ([`Places::view_there`]). `weight` counts in the row that goes through the place `axes` names.
+fn asked_place(places: &Places, p: &Value, place: &str, second: bool) -> Result<Option<Stand>, String> {
+    let (axes, weight, master) = (p.get("axes"), p.get("weight").and_then(Value::as_u64), string(p, "master")?);
+    if axes.is_none() && weight.is_none() && master.is_none() {
+        return Ok(None);
+    }
+    let mut view = places.view_there(second, place, p).ok_or("no font is open")?;
+    let mut to = view.weight().map(Stand::of).ok_or("the font has no weights")?;
+    if let Some(at) = axes {
+        let at = at.as_object().ok_or("`axes` must be an object of numbers by axis tag")?;
+        for (tag, v) in at {
+            let axis = view.doc.font.axes.iter().position(|a| a.tag == *tag).ok_or_else(|| format!("the font has no axis `{tag}`"))?;
+            let v = v.as_f64().filter(|v| v.is_finite()).ok_or_else(|| format!("`{tag}` must be a number"))?;
+            to = to.with(axis, v);
+        }
+        to = to.settled(&view.doc.font);
+        view = places.view_at(&to).ok_or("no font is open")?;
+    }
+    if let Some(weight) = weight {
+        let count = view.doc.weights.len();
+        let there = usize::try_from(weight).ok().and_then(|weight| view.doc.weights.get(weight));
+        to = there.map(Stand::of).ok_or_else(|| format!("the row has {count} weights"))?;
+    }
+    if let Some(master) = master {
+        to = Stand::at_master(&view.doc.font, master).ok_or("the font has no such master")?;
+        // Masters selects it by itself, and beside an Edit that it is linked to no line moves for that.
+        if place == super::weights::DEF.id {
+            return Ok(None);
+        }
+    }
+    Ok(Some(to))
+}
+
 /// The side of the window whose Edit the commands act on, `true` for the second: the one that has the keys, else the first.
 fn edit_side(places: &Places) -> Option<bool> {
     places.doc.as_ref()?;
@@ -265,10 +291,9 @@ pub fn peek_lacks(app: &GlyphCraftApp, peek: Peek) -> Option<&'static str> {
     if peek != Peek::Saved {
         return None;
     }
-    let slot = places.second.as_ref().filter(|_| second && !places.linked()).unwrap_or(&places.first);
     match app.session.active() {
         Some(doc) if doc.path.is_none() => Some("save the font first"),
-        Some(doc) if differs_from_saved(doc, &slot.focus.glyph) => None,
+        Some(doc) if differs_from_saved(doc, &places.glyph_of(second)) => None,
         _ => Some("the glyph is as it was saved"),
     }
 }
@@ -340,7 +365,7 @@ fn transform(app: &mut GlyphCraftApp) -> Result<(), String> {
     let (def, what) = if several { (super::edit::panels::batch::DEF, "batch") } else { (super::edit::panels::transform::DEF, "panel") };
     with(app, |places, app| {
         places.read(app);
-        let glyph = places.doc.as_ref().map(|_| places.active().focus.glyph.to_string()).ok_or("open a font first")?;
+        let glyph = places.doc.as_ref().map(|_| places.glyph_of(places.active_side()).to_string()).ok_or("open a font first")?;
         let second = places.on_second && places.second.is_some();
         places.go(app, second, super::edit::DEF.id, &serde_json::json!({ "glyph": glyph, "fit": comes, "transform": what }));
         super::edit::frame::show_panel(places, app, def.panel(), Some(true))
@@ -429,12 +454,6 @@ pub fn deletes_aside(app: &GlyphCraftApp, command: &CommandRef) -> bool {
     used::DELETES.contains(&command.id.as_str()) && used::delete_came(ctx) && !used::is_middle(ctx, slot.id, slot.place)
 }
 
-/// Holds the weight of the master `id`, with its own drawing and not one between it and another.
-fn hold_master(cx: &mut super::PlaceCx<'_>, id: &str) {
-    super::edit::layers::show_own(cx, id);
-    cx.hold_drawing(id);
-}
-
 /// Hands Select All, Delete and another master to the place that has the keys. `false` when the command is still to run.
 pub(super) fn by_place(places: &mut Places, app: &mut GlyphCraftApp, command: &CommandRef) -> bool {
     let ctx = app.window.clone();
@@ -454,7 +473,11 @@ pub(super) fn by_place(places: &mut Places, app: &mut GlyphCraftApp, command: &C
         && let Some(master) = asked_master(app, command)
     {
         let second = places.on_second && places.second.is_some();
-        return places.with(app, second, |_, cx| hold_master(cx, &master)).is_some();
+        let choose = |cx: &mut super::PlaceCx<'_>| {
+            super::edit::layers::show_own(cx, &master);
+            cx.move_to_master(&master);
+        };
+        return places.with(app, second, |_, cx| choose(cx)).is_some();
     }
     ctx.is_some_and(|ctx| deletes_elsewhere(&ctx, places, command))
 }
@@ -504,8 +527,8 @@ pub fn fired(app: &mut GlyphCraftApp, command: &CommandRef) -> bool {
 pub fn every_weight(app: &mut GlyphCraftApp, glyph: Option<&str>) -> Result<(), String> {
     with(app, |places, app| {
         places.read(app);
-        let name = glyph.map_or_else(|| places.active().focus.glyph.to_string(), str::to_string);
-        let doc = places.doc.as_ref().ok_or("no font is open")?;
+        let name = glyph.map_or_else(|| places.glyph_of(places.active_side()).to_string(), str::to_string);
+        let doc = &places.view_of(places.active_side()).ok_or("no font is open")?.doc;
         let there = doc.font.glyph(&name).ok_or_else(|| format!("there is no glyph `{}`", quoted(&name)))?;
         if !doc.weights.iter().any(|weight| weight.drawn.as_deref().is_some_and(|id| there.layer(id).is_some())) {
             return Err(format!("glyph `{}` has no drawing in any weight", quoted(&name)));

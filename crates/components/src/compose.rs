@@ -138,6 +138,12 @@ fn parts_of(font: &Font, data: &GlyphData, name: &str, lenient: bool) -> Result<
 /// When `font` already has a glyph called `name`, the result is that glyph with its master
 /// layers' shapes replaced; its anchors, other layers and metadata stay (Create Composite).
 pub fn composite_glyph(font: &Font, data: &GlyphData, name: &str, parts: &[String]) -> Result<Glyph, ComponentsError> {
+    composite_glyph_among(&first_places::Pairs::of(font), data, name, parts)
+}
+
+/// [`composite_glyph`] in the font of `pairs`, for a command that builds many letters.
+pub fn composite_glyph_among(pairs: &first_places::Pairs, data: &GlyphData, name: &str, parts: &[String]) -> Result<Glyph, ComponentsError> {
+    let font = pairs.font;
     check_name(name)?;
     if parts.is_empty() {
         return Err(ComponentsError::BadRecipe(format!("`{name}` needs at least one component")));
@@ -199,7 +205,7 @@ pub fn composite_glyph(font: &Font, data: &GlyphData, name: &str, parts: &[Strin
             }
         }
     }
-    first_places::as_in_other_letters(font, data, align_new_glyph(font, glyph)?, parts, &marks)
+    first_places::as_in_other_letters(pairs, data, align_new_glyph(font, glyph)?, parts, &marks)
 }
 
 /// `glyph` with its master layers aligned in a copy of `font` that holds it.

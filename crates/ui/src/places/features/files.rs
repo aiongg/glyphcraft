@@ -167,7 +167,7 @@ impl FeaturesPlace {
     /// The glyphs that come out of the font's characters with the feature `tag` and not without it: what
     /// follows a language, or glyphs no character has, is not among them. Nothing while there is no preview font.
     pub(super) fn made(&mut self, cx: &mut PlaceCx<'_>, tag: &str) -> Rc<Vec<Arc<str>>> {
-        let weight = cx.focus.weight;
+        let weight = cx.view.weight;
         let setting = self.shapers.of(cx, weight);
         let document = (cx.view.doc.id, cx.view.doc.revision);
         let Some((shaper, feature)) = setting.shaper().zip(glyphcraft_textlayout::tag(tag)) else { return Rc::default() };

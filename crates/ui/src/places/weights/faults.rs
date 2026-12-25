@@ -301,7 +301,7 @@ impl Faults {
         if self.waiting.is_empty() {
             return false;
         }
-        if let Some(at) = self.waiting.iter().position(|n| *n == cx.focus.glyph)
+        if let Some(at) = self.waiting.iter().position(|n| *n == cx.glyph)
             && let Some(name) = self.waiting.remove(at)
         {
             self.waiting.push_front(name);

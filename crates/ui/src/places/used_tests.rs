@@ -329,8 +329,8 @@ const ROWS: [Row; 13] = [
 
 /// The glyph and the weight one looks at.
 fn looks(t: &TestApp) -> (String, usize) {
-    let focus = &t.app.places.as_ref().unwrap().first.focus;
-    (focus.glyph.to_string(), focus.weight)
+    let places = t.app.places.as_ref().unwrap();
+    (places.glyph_of(false).to_string(), places.view_of(false).unwrap().weight)
 }
 
 /// Changes something the panel has nothing to do with.

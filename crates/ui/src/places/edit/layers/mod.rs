@@ -286,11 +286,11 @@ impl Layers {
         let fonts = cx.old_window().session.documents();
         let file = fonts.iter().find(|font| font.id == id).and_then(|font| font.path.as_deref()).map(Path::to_string_lossy);
         let other = self.behind.show_font(id, file.as_deref(), || fonts.iter().map(|font| font.id).collect());
-        if self.held == cx.focus.glyph && !other {
+        if self.held == cx.glyph && !other {
             return;
         }
         let first = self.held.is_empty();
-        self.held = Arc::clone(&cx.focus.glyph);
+        self.held = Arc::clone(&cx.glyph);
         self.behind.leave();
         self.rows.clear();
         self.led = None;
@@ -322,7 +322,7 @@ impl Layers {
         self.leave_with_canvas(&font, cx);
         // Nor does a layer that is gone, or one of another weight, stay among the rows.
         let drawn = cx.view.weight().and_then(|w| w.drawn.clone());
-        if let Some((glyph, master)) = font.glyph(&cx.focus.glyph).zip(drawn.as_deref()) {
+        if let Some((glyph, master)) = font.glyph(&cx.glyph).zip(drawn.as_deref()) {
             let there = |id: &str| id == master || glyph.layers.iter().any(|l| l.id == id && l.master == master);
             self.rows.retain(|row| act::layer_of(row, master).is_none_or(there));
             // A locked shape, which only its row shows as selected, gives way to what is selected on the canvas.
@@ -341,7 +341,7 @@ impl Layers {
                     *been |= on;
                 }
             }
-            if self.lead.as_ref().is_some_and(|lead| there(&lead.layer) || lead.glyph != cx.focus.glyph) {
+            if self.lead.as_ref().is_some_and(|lead| there(&lead.layer) || lead.glyph != cx.glyph) {
                 self.follow_lead(cx);
             } else if ui.input(|i| i.pointer.any_pressed()) {
                 // One goes on with something else before its drawing shows.
@@ -352,7 +352,7 @@ impl Layers {
             self.rows.retain(|row| !matches!(row, Key::Shape(..)));
         }
         if self.new.is_some()
-            && let Some(glyph) = cx.view.doc.font.glyph(&cx.focus.glyph).cloned()
+            && let Some(glyph) = cx.view.doc.font.glyph(&cx.glyph).cloned()
         {
             self.show_new(ui, cx, &glyph);
         }
@@ -366,7 +366,7 @@ impl Layers {
     /// Lights the rows of [`Layers::lead_to`], unless one has gone to another glyph. What is locked is lit in its row alone, so
     /// nothing is selected on the canvas.
     fn follow_lead(&mut self, cx: &mut PlaceCx<'_>) {
-        if let Some(lead) = self.lead.take().filter(|lead| lead.glyph == cx.focus.glyph) {
+        if let Some(lead) = self.lead.take().filter(|lead| lead.glyph == cx.glyph) {
             act::select(cx, Selection::new());
             (self.selected, self.shape) = (None, None);
             self.led = Some((lead.layer.clone(), false));
@@ -381,7 +381,7 @@ impl Layers {
             self.been = None;
             return;
         };
-        let on = font.glyph(&cx.focus.glyph).and_then(|glyph| shown(font, cx, glyph));
+        let on = font.glyph(&cx.glyph).and_then(|glyph| shown(font, cx, glyph));
         if on.as_ref() == Some(id) {
             self.been = on;
         } else if self.been.as_ref() == Some(id) {
@@ -393,7 +393,7 @@ impl Layers {
     /// Whether the row Properties shows is still there: an undo or another weight takes it away.
     fn stands(&self, cx: &mut PlaceCx<'_>, row: &Chosen) -> bool {
         let font = Arc::clone(&cx.view.doc.font);
-        let Some(glyph) = font.glyph(&cx.focus.glyph) else { return false };
+        let Some(glyph) = font.glyph(&cx.glyph) else { return false };
         if *row == Chosen::Picture {
             let on = shown(&font, cx, glyph);
             return glyph.layers.iter().any(|l| Some(&l.id) == on.as_ref() && l.info.image.is_some());
@@ -424,7 +424,7 @@ impl Layers {
         self.follow(cx);
         let mut things = if self.background { self.behind.things(cx, look) } else { self.behind.compared_things(cx, look) };
         let font = Arc::clone(&cx.view.doc.font);
-        let held = Arc::clone(&cx.focus.glyph);
+        let held = Arc::clone(&cx.glyph);
         let Some(glyph) = font.glyph(&held) else { return things };
         let Some(master) = cx.view.weight().and_then(|w| w.drawn.clone()) else { return things };
         let shown = shown(&font, cx, glyph).unwrap_or_default();
@@ -441,7 +441,7 @@ impl Layers {
     /// else.
     pub fn glyph_under(&mut self, cx: &mut PlaceCx<'_>, look: &Look) -> Option<Thing> {
         let font = Arc::clone(&cx.view.doc.font);
-        let held = Arc::clone(&cx.focus.glyph);
+        let held = Arc::clone(&cx.glyph);
         let glyph = font.glyph(&held)?;
         let on = draws_behind(cx)?;
         let shown = shown(&font, cx, glyph)?;
@@ -475,7 +475,7 @@ impl Layers {
         self.follow(cx);
         let words = Env::of(ui).words::<PaneWords>();
         let font = Arc::clone(&cx.view.doc.font);
-        let glyph = font.glyph(&cx.focus.glyph).filter(|_| canvas.held().is_some_and(|(_, l)| !l.name.is_empty())).cloned();
+        let glyph = font.glyph(&cx.glyph).filter(|_| canvas.held().is_some_and(|(_, l)| !l.name.is_empty())).cloned();
         let master = cx.view.weight().and_then(|w| w.drawn.clone());
         // Between two drawings the panel offers one for the place one holds.
         let reaches = special::reaches(&font);
@@ -571,7 +571,7 @@ pub fn draws_behind(cx: &mut PlaceCx<'_>) -> Option<DrawsOn> {
         return Some(DrawsOn::Outline);
     }
     let font = Arc::clone(&cx.view.doc.font);
-    let glyph = font.glyph(&cx.focus.glyph)?;
+    let glyph = font.glyph(&cx.glyph)?;
     let shown = masters::shown_layer(&font, &cx.old_window().view.layers, glyph)?;
     is_drawing_layer(shown).then_some(DrawsOn::Layer)
 }

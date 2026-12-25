@@ -168,7 +168,7 @@ fn several_chosen_letters_open_side_by_side_in_edit() {
         let old = &t.app.view;
         passes.push((
             slot.place,
-            slot.focus.glyph.to_string(),
+            t.app.places.as_ref().unwrap().glyph_of(false).to_string(),
             strip,
             old.tabs.font_view_shows(),
             old.glyph.clone(),

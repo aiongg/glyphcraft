@@ -317,8 +317,9 @@ fn a_row_shows_the_master_in_which_the_glyph_differs() {
     let row = rows(&mut t, "Spacing").pop().unwrap();
     click(&mut t, &row);
     let places = t.app.places.as_ref().unwrap();
-    let held = &places.doc.as_ref().unwrap().weights[places.first.focus.weight];
-    assert_eq!((&*places.first.focus.glyph, held.drawn.as_deref()), ("n", Some(bold.as_str())));
+    let view = places.view_of(false).unwrap();
+    let held = view.weight().unwrap();
+    assert_eq!((&*places.glyph_of(false), held.drawn.as_deref()), ("n", Some(bold.as_str())));
     let _ = std::fs::remove_dir_all(&dir);
 }
 

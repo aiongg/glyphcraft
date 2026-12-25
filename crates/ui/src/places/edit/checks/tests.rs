@@ -137,7 +137,7 @@ fn counts(t: &mut TestApp, row: &str, count: usize) -> bool {
 }
 
 fn held(t: &TestApp) -> Arc<str> {
-    Arc::clone(&t.app.places.as_ref().unwrap().first.focus.glyph)
+    t.app.places.as_ref().unwrap().glyph_of(false)
 }
 
 /// Nobody is made to wait for minutes, or to lose the window for want of memory, by opening the panel. The held letter
@@ -280,7 +280,8 @@ fn a_kink_is_named_with_its_masters_and_leads_to_the_place_between_them() {
     let first = t.ok("ui.inspect", json!({}))["places"]["first"].clone();
     assert_eq!((&first["place"], &first["glyph"]), (&json!("weights"), &json!("o")), "{first}");
     let slot = &t.app.places.as_ref().unwrap();
-    let held = &slot.doc.as_ref().unwrap().weights[slot.first.focus.weight];
+    let view = slot.view_of(false).unwrap();
+    let held = view.weight().unwrap();
     assert_eq!(held.location, [500.0], "halfway from 100 to 900");
     t.frames.record_paint();
     t.frame();

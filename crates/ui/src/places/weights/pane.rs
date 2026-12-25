@@ -8,7 +8,7 @@ use craft::ui::runtime::env::{Env, WordSet as _};
 use egui::{Align2, Rect, Ui, pos2, vec2};
 use serde_json::json;
 
-use super::columns::{self, Source};
+use super::columns::Source;
 use super::faults::{Fault, Flaw, What};
 use super::{Weights, WeightsWords, edit, fill, step_name};
 use crate::app::tongue::Tongue;
@@ -106,7 +106,7 @@ fn tell_own(Telling { own: words, t, .. }: &Telling, doc: &Doc, fault: &Fault) -
 impl Weights {
     pub(super) fn pane(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
         let words = Env::of(ui).words::<WeightsWords>();
-        if cx.view.doc.font.glyph(&cx.focus.glyph).is_none() {
+        if cx.view.doc.font.glyph(&cx.glyph).is_none() {
             return;
         }
         ui.add_space(gap::M + 2.0);
@@ -138,8 +138,9 @@ impl Weights {
 
     /// What one can do with the letter over all weights.
     fn this_letter(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &WeightsWords) {
-        let held = Arc::clone(&cx.focus.glyph);
-        let here = columns::of(cx, false, None, None).into_iter().find(|c| c.row == Some(cx.focus.weight));
+        let held = Arc::clone(&cx.glyph);
+        let here = self.held_column(cx);
+        let at = here.as_ref().map_or_else(|| cx.view.clone(), |column| Weights::view_at(column, cx));
         cx.section(ui, "letter", words.this_letter.as_str(), None, false, |ui, cx| {
             match here.as_ref().map(|c| (&c.source, &c.weight)) {
                 Some((Source::Between, weight)) if !cx.view.doc.font.axes.is_empty() => {
@@ -160,12 +161,12 @@ impl Weights {
                 }
                 _ => {}
             }
-            let name = cx.view.weight().map(|w| w.name.clone()).unwrap_or_default();
+            let name = here.as_ref().map(|column| &column.weight).or(at.weight()).map(|w| w.name.clone()).unwrap_or_default();
             let text = fill(words.same_width.as_str(), "weight", &name);
             if kit::row(ui, None, &text, "", false).clicked() {
                 self.finish(cx);
                 let label = step_name(WeightsWords::english().change_of.as_str(), "letter", &cx.view.doc.show(&held));
-                match edit::same_width(&cx.view, &held, &label) {
+                match edit::same_width(&at, &held, &label) {
                     Some(command) => cx.edit(command),
                     None => cx.say(words.same_already.as_str()),
                 }
@@ -196,7 +197,7 @@ impl Weights {
 
     /// The held letter among a few that say how dark the font is, at every drawing.
     fn thickness(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &WeightsWords) {
-        let held = Arc::clone(&cx.focus.glyph);
+        let held = Arc::clone(&cx.glyph);
         let doc = Rc::clone(&cx.view.doc);
         let beside = self.beside(&doc, &held);
         let mut letters = vec![Arc::clone(&held)];
@@ -207,7 +208,8 @@ impl Weights {
         }
         // With many drawings the ones around the held weight.
         let drawn: Vec<usize> = doc.weights.iter().enumerate().filter(|(_, w)| w.drawn.is_some()).map(|(i, _)| i).collect();
-        let near = drawn.iter().position(|i| *i >= cx.focus.weight).unwrap_or(drawn.len());
+        let selected = self.row_at(cx);
+        let near = drawn.iter().position(|i| *i >= selected).unwrap_or(drawn.len());
         let first = near.saturating_sub(DRAWINGS / 2).min(drawn.len().saturating_sub(DRAWINGS));
         let shown: Vec<usize> = drawn.into_iter().skip(first).take(DRAWINGS).collect();
         if shown.is_empty() {

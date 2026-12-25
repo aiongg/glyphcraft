@@ -78,8 +78,8 @@ pub(super) enum Kind {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Height {
     Baseline,
-    XHeight,
-    CapHeight,
+    X,
+    Cap,
     Ascender,
     Descender,
 }
@@ -93,8 +93,8 @@ impl Height {
     fn lines(self) -> &'static [&'static str] {
         match self {
             Height::Baseline => &[metric::BASELINE],
-            Height::XHeight => &[metric::X_HEIGHT, SHOULDER_HEIGHT],
-            Height::CapHeight => &[metric::CAP_HEIGHT],
+            Height::X => &[metric::X_HEIGHT, SHOULDER_HEIGHT],
+            Height::Cap => &[metric::CAP_HEIGHT],
             Height::Ascender => &[metric::ASCENDER],
             Height::Descender => &[metric::DESCENDER],
         }
@@ -128,8 +128,8 @@ impl<'a> Wanted<'a> {
         }
         let height = match p.str("height")? {
             "baseline" => Height::Baseline,
-            "xHeight" => Height::XHeight,
-            "capHeight" => Height::CapHeight,
+            "xHeight" => Height::X,
+            "capHeight" => Height::Cap,
             "ascender" => Height::Ascender,
             "descender" => Height::Descender,
             other => return Err(p.bad(format!("`height` must be baseline, xHeight, capHeight, ascender or descender, got \"{other}\""))),

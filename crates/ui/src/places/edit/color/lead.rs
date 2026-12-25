@@ -96,7 +96,7 @@ impl Colors {
     pub(super) fn take_carried(&mut self, cx: &mut PlaceCx<'_>) {
         let Some(carry) = self.carry.take() else { return };
         let font = std::sync::Arc::clone(&cx.view.doc.font);
-        let shown = font.glyph(&cx.focus.glyph).and_then(|glyph| masters::shown_layer(&font, &cx.old_window().view.layers, glyph));
+        let shown = font.glyph(&cx.glyph).and_then(|glyph| masters::shown_layer(&font, &cx.old_window().view.layers, glyph));
         if let Some(layer) = shown.filter(|l| carry.to.as_ref() == Some(&l.id)) {
             let app = cx.old_window();
             // The tools empty the selection when they come to another layer.

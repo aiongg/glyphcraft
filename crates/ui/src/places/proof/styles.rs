@@ -9,6 +9,7 @@ use glyphcraft_model::axes;
 
 use crate::places::kit::number;
 use crate::places::shared::doc::Doc;
+use crate::places::shared::stand::Stand;
 use crate::places::shared::weights::{Scale, Weight};
 use crate::places::weights::family::{Family, same};
 
@@ -44,8 +45,14 @@ impl Styles {
 }
 
 /// The place of a style in the row of weights, if it stands there.
-pub fn in_row(doc: &Doc, style: &Weight) -> Option<usize> {
+#[cfg(test)]
+fn in_row(doc: &Doc, style: &Weight) -> Option<usize> {
     doc.weights.iter().position(|w| w.drawn == style.drawn && same(&w.location, &style.location))
+}
+
+/// Where a style stands on the axes.
+pub fn stand(doc: &Doc, style: &Weight) -> Stand {
+    Stand::of(style).settled(&doc.font)
 }
 
 /// The place of the held style among `all`.

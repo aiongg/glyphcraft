@@ -115,7 +115,7 @@ fn pulled(tool: &mut Space, what: Typing, pull: Pull, canvas: &Canvas, cx: &mut 
 /// there and show in pale which ones would.
 fn around(tool: &mut Space, ui: &mut Ui, one: Option<&Held>, cx: &mut PlaceCx<'_>, words: &SpaceToolWords) {
     let doc = std::rc::Rc::clone(&cx.view.doc);
-    let name = one.map_or_else(|| Arc::clone(&cx.focus.glyph), |one| Arc::clone(&one.name));
+    let name = one.map_or_else(|| Arc::clone(&cx.glyph), |one| Arc::clone(&one.name));
     let two = tool.compare.of(&doc, &name);
     let on = tool.between.on();
     let mut typed = None;

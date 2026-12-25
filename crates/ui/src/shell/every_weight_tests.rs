@@ -161,3 +161,34 @@ fn a_hebrew_weight_brings_no_marks_into_the_status() {
     };
     assert_eq!(every.notice().as_deref(), Some("Not changed: שחור (is locked)"));
 }
+
+/// Aligning what is aligned in every master already is no step: one aligned horizontally only would lose that.
+#[test]
+fn aligning_what_is_aligned_everywhere_leaves_no_step() {
+    let mut t = started();
+    let ids = masters(&t.app.session);
+    for part in ["n", "o"] {
+        t.ok("engine.execute", json!({"command": "glyph.addComponent", "params": {"glyph": "h", "component": part, "allMasters": true}}));
+    }
+    t.app
+        .session
+        .edit("two parts, across only in the second master", |font| {
+            for (nth, layer) in font.glyph_mut("h")?.layers.iter_mut().enumerate() {
+                layer.shapes.retain(|shape| matches!(shape, Shape::Component(_)));
+                if let (1, Some(Shape::Component(part))) = (nth, layer.shapes.get_mut(1)) {
+                    part.info.alignment = glyphcraft_model::Alignment::Horizontal;
+                }
+            }
+            Ok(())
+        })
+        .unwrap();
+    go(&mut t, json!({"place": "edit", "glyph": "h"}));
+    t.ok("engine.execute", json!({"command": "edit.toggleMatchWhenEditing", "params": {"on": true}}));
+    let params = json!({"glyph": "h", "layer": ids[0], "components": [1]});
+    let alone = craft::ui::runtime::commands::CommandRef::with_params(super::ENABLE_ALIGNMENT, params.clone());
+    let steps = json!({"label": "Align", "steps": [{"command": super::ENABLE_ALIGNMENT, "params": params}]});
+    for command in [alone, craft::ui::runtime::commands::CommandRef::with_params(BATCH, steps)] {
+        let every = super::everywhere(&t.app, &command).unwrap_or_else(|| panic!("{} runs as it is", command.id));
+        assert_eq!(every.command.params["steps"], json!([]), "{}", command.id);
+    }
+}

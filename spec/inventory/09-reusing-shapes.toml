@@ -516,6 +516,78 @@ guesses = [
   "Swapping the base glyph keeps the component's slot in the shape order, its transform, its alignment setting and its stored attachment anchor; swapping a component in the reference app settles it.",
 ]
 
+[[command]]
+id = "component.replaceInGlyphs"
+label = "Replace in Glyphs"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{from: name, to: name, glyphs?: [names]} → {from, to, glyphs, skipped}"
+area = "components"
+milestone = "M6"
+summary = "One part exchanged for another in every glyph that uses it, or in the glyphs given: components, and corner, cap, segment and brush components, on every layer and in the backgrounds, in one undo step. Only the name of the part changes. Our own command."
+ref = "Reusing Shapes › Components › Editing Components"
+status = "inferred"
+own = true
+notes = "`crates/engine/src/cmd/replace_part.rs`; what stands on an anchor before and after: `holds.rs` beside it."
+guesses = [
+  "A glyph is taken whole or left whole: one layer that cannot take the new part leaves all its layers as they were.",
+  "A glyph is left as it is when an aligned component would no longer stand on the anchor it stood on (an anchor of the same name on another part is another anchor, unless that is the new part), when the new corner, cap, segment or brush glyph lacks an anchor the old one has, or when it cannot be fitted where the old one was.",
+  "So is a glyph with which another one is built, directly or through others, that would lose the anchor one of its parts stands on; the reason names that glyph.",
+  "A component pinned to a layer of the old part that the new one does not have keeps the glyph as it is.",
+  "Backup layers and backgrounds change with the others and are not checked, except that a glyph never gets itself as a component, directly or through others, or as a corner, cap, segment component or brush of its own.",
+]
+
+[[command]]
+id = "glyph.markPlaces"
+label = "Letters That Take a Mark"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{mark: name} → {mark, letters: [{glyph, group, form, holds?, locked?, reason?, waits?}]}"
+area = "components"
+milestone = "M6"
+summary = "Query: the letters known to carry a mark, those of the font and those it lacks, each with the form of the mark it would get and whether it lacks it, is missing, holds another form, is drawn its own way, lacks its letter, cannot be given it or has it already. Our own command."
+ref = "Reusing Shapes › Components › Building Composites"
+status = "inferred"
+own = true
+notes = "`crates/engine/src/cmd/mark_places.rs`."
+guesses = [
+  "A letter carries a mark when its recipe, from the glyph database, has the mark among its parts; a mark ligature in the recipe counts only for the ligature itself.",
+  "Each letter takes the form of a mark its recipe prefers, the `.case` one on a capital; a mark named with a suffix is taken by every letter as it is.",
+  "A letter with paths, or built of other parts than its recipe's, is drawn its own way, also when only one master is.",
+  "What cannot be given is found for all letters that lack the mark or are missing together, and for those with another form of it along with these. A locked letter is not tried.",
+]
+
+[[command]]
+id = "glyph.addMark"
+label = "Add Accent"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{mark: name, glyphs?: [names]} → {mark, added, changed, waiting, skipped}"
+area = "components"
+milestone = "M6"
+summary = "Gives a mark to the letters known to carry it, in one undo step: missing letters are added, a letter that holds its letter alone gets the mark component on every master, one with another form of the mark is changed only when named. Our own command."
+ref = "Reusing Shapes › Components › Building Composites"
+status = "inferred"
+own = true
+notes = "`crates/engine/src/cmd/mark_places.rs`; which letters get it is decided in `mark_decision.rs`, for all of them together; the rule for one letter: `mark_giving.rs`."
+guesses = [
+  "In every layer the mark ends up on an anchor, or as far from its base as other letters of the font have it; else the letter stays as it was and the reason is given. Where the base has nothing drawn yet, and gets the anchor with its first outline, the mark waits for it, and the answer names the letter and that base.",
+  "Where alignment would move a part that is there, move the mark or count it in the width, it is turned off for the parts of that layer, as in a letter built anew; also on a layer that had the mark already. A letter on which another part or the width would still change by more than a unit is left as it was; the parts that stood on another form of the mark follow the new one.",
+  "Nothing else in the font changes, neither a part nor a width, in any glyph, master or layer, by more than a unit. In a glyph built with the letter a part that stood on an anchor may go on the new mark, and on a layer that draws with a letter that had nothing there, what stands beside that letter follows its width and a part that stood on nothing may go on its anchors; where such a glyph would change otherwise, or a part of it lose the anchor it stands on, whether it moves or not, the letter is left as it is.",
+  "A letter without a layer for a master for which all its parts have one lacks the mark there, and gets the layer with the mark.",
+  "An automatic layer whose recipe has other parts than the letter with the mark refuses it, since the recipe would build the layer without the mark.",
+  "A mark that goes under one the letter has on the same side is not given, since that one would have to move; on another side it is.",
+  "Another form of the mark that was placed by hand keeps its place when it is exchanged.",
+  "Without `glyphs` the letters that lack the mark or are missing get it; a letter with another form of it changes only when named.",
+  "A letter whose accent is drawn stays as it is.",
+  "Parts without anchors to meet by get the default ones of Set Anchors, unless that would change another glyph; then the letters that need them are left as they are, and the reason names the glyph.",
+  "When a letter is refused, the others are given the mark without it; if the font would then still change where it may not, nothing is given at all.",
+  "The mark has to be a glyph of the font; it may still be empty.",
+]
+
 [[behavior]]
 id = "components.flipViaNegativeScaleOrMirror"
 area = "components"
@@ -884,10 +956,11 @@ milestone = "M6"
 summary = "An auto-aligned component cannot be dragged, nudged or repositioned through the Info box. The single exception is the blue case, which moves along the vertical axis only."
 ref = "Reusing Shapes › Components › Editing Components; Edit View › Info Box"
 status = "handbook"
-notes = "Documented, not yet observed. component.move and component.setTransform refuse the position change with a message; see the guess on component.move. `selection.move` (the arrow keys and drags) follows the same rule: a component aligned in both directions stays, one aligned horizontally takes only the vertical part, and the command fails with a message when nothing it names moves (see the guess on components.lockedCannotMove). A drag with the Select tool and an arrow key do not move a component aligned in both directions that an anchor holds or that is alone on its layer; one that only stands beside other shapes they free and move, as one command.batch of component.disableAutomaticAlignment and selection.move. The window says at the pointer, or for an arrow key at the component, why it stays, with a button that turns its alignment off in every weight."
+notes = "Documented, not yet observed. component.move and component.setTransform refuse the position change with a message; see the guess on component.move. `selection.move` (the arrow keys and drags) follows the same rule: a component aligned in both directions stays, one aligned horizontally takes only the vertical part, and the command fails with a message when nothing it names moves (see the guess on components.lockedCannotMove). A drag with the Select tool and an arrow key do not move a component aligned in both directions that an anchor holds or that is alone on its layer; one that only stands beside other shapes they free and move, as one command.batch of component.disableAutomaticAlignment and selection.move. The window says at the pointer, or for an arrow key at the component, why it stays, with a button that turns its alignment off. With Edit All Masters the drag, the arrow keys, that button, the switch Automatic alignment in Properties and the reset at the head of Position reach the masters built as the held one; without it, the held master alone."
 guesses = [
   "Dragging an aligned component that no anchor holds, or moving it with an arrow key, on a layer with other shapes, turns its alignment off and moves it, where the reference is documented to refuse: the choice is ours, for people who do not know the setting.",
   "The transformations of one glyph (transform.*, selection.setBoxSize, path.transformations) turn the alignment off of the components they moved when it would put one of them elsewhere, so that they are about the chosen point.",
+  "With Edit All Masters, a master whose shapes or node types differ from the held one keeps its alignment as it is and is named; beside the switch Properties says in which masters alignment is off, one or two by name and more by count. It speaks of masters only: an intermediate or alternate layer in which alignment is off is not named.",
 ]
 
 [[behavior]]

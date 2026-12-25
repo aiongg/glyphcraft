@@ -17,6 +17,7 @@ use serde_json::json;
 use super::{FrameWords, Places};
 use crate::app::GlyphCraftApp;
 use crate::places::kit::{self, Icon, icon, press};
+use crate::places::shared::stand::Stand;
 use crate::places::tokens::{Look, gap, size};
 use crate::places::weights::WeightsWords;
 use crate::places::weights::again::{self, Again};
@@ -46,7 +47,7 @@ impl Blend {
     /// Looks at the held letter when it changed. While something is dragged the last answer stands.
     fn follow(self, cx: &mut PlaceCx<'_>) -> Blend {
         let font = Arc::clone(&cx.view.doc.font);
-        let Some(glyph) = font.glyph(&cx.focus.glyph) else { return Blend::default() };
+        let Some(glyph) = font.glyph(&cx.glyph) else { return Blend::default() };
         if let Some((seen, masters)) = &self.of {
             let same = Arc::ptr_eq(seen, glyph) && Arc::ptr_eq(masters, &font.masters);
             if same || (cx.changing() && seen.name == glyph.name) {
@@ -102,11 +103,12 @@ pub fn sign(ui: &mut Ui, cell: Rect, id: Id, bad: &Bad, made: &dyn Place, cx: &m
     let view = "view.showMasterCompatibility";
     let shows = cx.old_window().view.display.master_compatibility;
     if response.clicked() {
-        cx.hold_drawing(&bad.master);
         // The points show where the letter is drawn.
-        if !(cx.place == edit::DEF.id && made.points_itself()) {
-            let glyph = Arc::clone(&cx.focus.glyph);
-            cx.go(edit::DEF.id, json!({ "glyph": &*glyph, "tool": "select" }));
+        if cx.place == edit::DEF.id && made.points_itself() {
+            cx.move_to_master(&bad.master);
+        } else {
+            let to = Stand::at_master(&cx.view.doc.font, &bad.master);
+            cx.go_at(edit::DEF.id, to, json!({ "glyph": &*cx.glyph, "tool": "select" }));
         }
         if !shows {
             cx.fire(CommandRef::with_params(view, json!({ "on": true })));
@@ -131,7 +133,7 @@ pub fn sign(ui: &mut Ui, cell: Rect, id: Id, bad: &Bad, made: &dyn Place, cx: &m
         }
         Some(Do::Hide) => cx.fire(CommandRef::with_params(view, json!({ "on": false }))),
         Some(Do::Weights) => {
-            let glyph = Arc::clone(&cx.focus.glyph);
+            let glyph = Arc::clone(&cx.glyph);
             cx.go(weights::DEF.id, json!({ "glyph": &*glyph, "view": "letter" }));
         }
         None => {}

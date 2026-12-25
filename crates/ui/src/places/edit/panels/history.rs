@@ -77,7 +77,7 @@ fn show(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
     let words = Env::of(ui).words::<HistoryWords>();
     let app = cx.old_window();
     let (back, ahead) = app.session.active().map_or((0, 0), |doc| (doc.history.undo.len(), doc.history.redo.len()));
-    let kept = cx.view.doc.font.glyph(&cx.focus.glyph).is_some() && !cx.is_as_opened();
+    let kept = cx.view.doc.font.glyph(&cx.glyph).is_some() && !cx.is_as_opened();
     let state = &mut edit.panels.history;
     let (mut go, pressed) = body_and_foot(
         ui,
@@ -358,7 +358,7 @@ fn icon(label: &str, changes: &Changes) -> Icon {
 
 /// Keeps the held glyph as it is drawn in every master, as one step.
 fn new_version(cx: &mut PlaceCx<'_>) {
-    let name = Arc::clone(&cx.focus.glyph);
+    let name = Arc::clone(&cx.glyph);
     let font = &cx.view.doc.font;
     let Some(glyph) = font.glyph(&name) else { return };
     let drawn = font.masters.iter().filter(|master| glyph.layer(&master.id).is_some());

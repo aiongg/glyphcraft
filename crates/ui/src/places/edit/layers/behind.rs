@@ -224,6 +224,13 @@ pub(super) fn file_name(path: &str) -> &str {
     path.rsplit(['/', '\\']).next().unwrap_or_default()
 }
 
+/// The weight of the row that is called `name`, by its whole name or by what the row calls it for short: away from where the font
+/// starts from, `Bold` is `Bold · Optical size 72`.
+fn style_at(cx: &PlaceCx<'_>, name: &str) -> Option<usize> {
+    let doc = &cx.view.doc;
+    doc.weights.iter().position(|w| w.name == name).or_else(|| doc.names.iter().position(|short| short == name))
+}
+
 impl Behind {
     /// What goes with the letter one left.
     pub fn leave(&mut self) {
@@ -408,7 +415,7 @@ impl Behind {
 
     /// The outline of `entry`, its scale against the held letter's em, and the letter's name.
     pub(super) fn resolve(&mut self, cx: &mut PlaceCx<'_>, entry: &Entry) -> Result<(Rc<Drawn>, f64, Arc<str>), Gone> {
-        let held = Arc::clone(&cx.focus.glyph);
+        let held = Arc::clone(&cx.glyph);
         let name = entry.letter.clone().unwrap_or_else(|| Arc::clone(&held));
         let font = match &entry.from {
             Source::Here => {
@@ -416,7 +423,7 @@ impl Behind {
                 return Ok((cx.view.get(&name), 1.0, name));
             }
             Source::Style(style) => {
-                let at = cx.view.doc.weights.iter().position(|w| *w.name == **style).ok_or(Gone::Letter)?;
+                let at = style_at(cx, style).ok_or(Gone::Letter)?;
                 return Ok((cx.view.at(at).get(&name), 1.0, name));
             }
             Source::Saved => {
@@ -444,10 +451,9 @@ impl Behind {
 
     /// Everything that is on, for the held letter.
     pub fn things(&mut self, cx: &mut PlaceCx<'_>, look: &Look) -> Vec<Thing> {
-        let held = Arc::clone(&cx.focus.glyph);
+        let held = Arc::clone(&cx.glyph);
         let em = cx.view.em();
         let own = cx.view.get(&held);
-        let style = cx.view.weight().map(|w| w.name.clone()).unwrap_or_default();
         let mut out = Vec::new();
         for entry in self.entries.clone().into_iter().filter(|e| e.on) {
             // A letter behind itself would only hide the drawing.
@@ -455,7 +461,7 @@ impl Behind {
             let here = match &entry.from {
                 Source::Here => true,
                 Source::Open(id) => *id == cx.view.doc.id,
-                Source::Style(name) => **name == *style,
+                Source::Style(name) => style_at(cx, name) == Some(cx.view.weight),
                 Source::Saved | Source::File(_) => false,
             };
             if same && here {
@@ -473,7 +479,7 @@ impl Behind {
 
     /// The kept versions that show.
     pub(super) fn compared_things(&mut self, cx: &mut PlaceCx<'_>, look: &Look) -> Vec<Thing> {
-        let held = Arc::clone(&cx.focus.glyph);
+        let held = Arc::clone(&cx.glyph);
         let font = Arc::clone(&cx.view.doc.font);
         let line = |tint: u8| Some(Stroke::new(1.25, color(tint, look)));
         let mut out = Vec::new();
@@ -510,7 +516,7 @@ impl Behind {
     /// The plain glyphs of the held one's kind that are most like it on the left side, on the right side and in width.
     pub(super) fn similar(&mut self, cx: &PlaceCx<'_>) -> Alike {
         let doc = &cx.view.doc;
-        let held = &cx.focus.glyph;
+        let held = &cx.glyph;
         // In a weight that is drawn: between two of them the outlines come a pass later.
         let view = cx.view.at(doc.start);
         let weight = view.key();

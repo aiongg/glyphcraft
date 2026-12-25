@@ -199,7 +199,7 @@ impl Draw {
 fn enter(side: Option<Side>, text: &str, now: f64, cx: &mut PlaceCx<'_>, words: &DrawWords) {
     let doc = Rc::clone(&cx.view.doc);
     let Some(weight) = cx.view.weight().cloned() else { return };
-    let held = Arc::clone(&cx.focus.glyph);
+    let held = Arc::clone(&cx.glyph);
     let letter = |n: &str| {
         let one = n.chars().next().filter(|_| n.chars().count() == 1).and_then(|c| doc.letter(c)).cloned();
         one.or_else(|| doc.font.glyph(n).map(|g| g.name.as_str().into()))
@@ -253,7 +253,7 @@ fn enter(side: Option<Side>, text: &str, now: f64, cx: &mut PlaceCx<'_>, words: 
 fn move_side(side: Side, delta: f64, cx: &mut PlaceCx<'_>) {
     let Some(weight) = cx.view.weight().cloned() else { return };
     let doc = Rc::clone(&cx.view.doc);
-    let held = Arc::clone(&cx.focus.glyph);
+    let held = Arc::clone(&cx.glyph);
     let links = Links::read(&doc.font);
     // The number a side has already ends its link all the same.
     if delta.abs() < 1e-6 && links.of(&held, side).is_none() {
@@ -270,7 +270,7 @@ fn move_side(side: Side, delta: f64, cx: &mut PlaceCx<'_>) {
     }
     let now = |name: &str, master: &str, side: Side| {
         let glyph = doc.font.glyph(name)?;
-        glyphcraft_spacing::glyph_metric(&doc.font, glyph, glyph.layer(master)?, links::field(side)).ok().flatten()
+        glyphcraft_spacing::glyph_metric(&doc.font, glyph, links::layer(glyph, master)?, links::field(side)).ok().flatten()
     };
     let mut all = links::release(&doc.font, &[(Arc::clone(&held), side)], now, &label);
     let moved = links::shift(&doc.font, &links.without(&held, side), &weight, &held, side, delta, &label);

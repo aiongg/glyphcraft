@@ -170,7 +170,7 @@ impl Rules {
         ui.painter().hline(rest.x_range(), rest.top().round() + 0.5, look.rule());
         let grid = Rect::from_min_max(rest.min + vec2(0.0, 1.0), rest.max);
         if grid.height() > 60.0 {
-            let held = Arc::clone(&cx.focus.glyph);
+            let held = Arc::clone(&cx.glyph);
             let picked = kit::part(ui, grid, "letters to pick", Layout::top_down(Align::Min), |ui| self.letters.show(ui, &view, cx.ink, &held, None));
             if let Some(name) = picked {
                 act = Some(Act::Add(vec![name]));
@@ -466,7 +466,7 @@ impl Rules {
         let command = draft.command(doc, tag);
         self.want = command.as_ref().ok().map(|(name, params)| Want {
             doc: (doc.id, doc.revision),
-            weight: cx.view.at(cx.focus.weight).key(),
+            weight: cx.view.at(cx.view.weight).key(),
             command: name,
             params: params.clone(),
         });

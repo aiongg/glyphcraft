@@ -25,9 +25,10 @@
 
 use std::collections::BTreeSet;
 
-use glyphcraft_components::propagate::{AnchorSource, base_layer, effective_anchors_with};
+use glyphcraft_components::propagate::{AnchorSource, EffectiveAnchor, base_layer, effective_anchors_with};
 use glyphcraft_geom::{Affine, Point};
 use glyphcraft_hinting::{RemapMode, Renumbered, remap_layer};
+use glyphcraft_model::ORIGIN_ANCHOR;
 use glyphcraft_model::corner::{self, CornerTarget};
 use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::{
@@ -388,6 +389,18 @@ fn with_shapes(layer: &Layer, d: Decomposed, glyph: &str, done: &mut Renumbered)
     out
 }
 
+/// The anchors of `effective`, a layer's anchors after propagation, that its components pass on and
+/// `layer` lacks: what the layer has to store once those components are paths. Stored anchors are
+/// read from the layer's `*origin` anchor and passed-on ones are not, so its position is added.
+pub(crate) fn passed_anchors(effective: Vec<EffectiveAnchor>, layer: &Layer) -> Vec<Anchor> {
+    let (ox, oy) = layer.anchors.iter().rfind(|a| a.name == ORIGIN_ANCHOR).map_or((0.0, 0.0), |a| (a.x, a.y));
+    effective
+        .into_iter()
+        .filter(|a| matches!(a.source, AnchorSource::Component { .. }) && !layer.anchors.iter().any(|own| own.name == a.name))
+        .map(|a| Anchor::new(a.name, a.x + ox, a.y + oy))
+        .collect()
+}
+
 /// What [`full_decomposition`] made of one layer.
 struct FullDecomposition {
     layer: Layer,
@@ -412,11 +425,7 @@ fn full_decomposition(
 ) -> std::result::Result<FullDecomposition, String> {
     let mut warnings = Vec::new();
     let passed: Vec<Anchor> = match effective_anchors_with(font, Some(data), glyph, &layer.id) {
-        Ok(list) => list
-            .into_iter()
-            .filter(|a| matches!(a.source, AnchorSource::Component { .. }) && !layer.anchors.iter().any(|own| own.name == a.name))
-            .map(|a| Anchor::new(a.name, a.x, a.y))
-            .collect(),
+        Ok(list) => passed_anchors(list, layer),
         Err(e) => {
             warnings.push(format!("glyph `{glyph}`: no anchors were added: {e}"));
             Vec::new()

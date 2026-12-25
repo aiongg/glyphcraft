@@ -1213,6 +1213,12 @@ on, so the engine track, where oracles prove correctness, goes first.
 
 ## Shipped so far
 
+- **ENG.3, one part in many glyphs** (engine only, no window for it yet): `component.replaceInGlyphs` exchanges a component, corner,
+  cap, segment component or brush in every glyph that uses it; `glyph.markPlaces` lists the letters that carry a mark and
+  `glyph.addMark` gives it to them; `distance` on `spacing.autoSpace` shifts the first spacing from that of n or H. A glyph on which
+  a part would lose the anchor it stands on stays as it was, with the reason, and so does a letter whose accent would change anything
+  else in the font. In Properties the switch for automatic alignment,
+  its reset and a position reach the same masters.
 - **UI.20, the new window** (`crates/ui/src/places`, with `--new-window`): Start, Glyphs, Edit, Marks, Features, Masters, Proof and
   Export in one frame, light and dark. Edit puts lines of text on a canvas on which one draws, spaces, kerns and hints, beside the
   panels Glyphs, Kerning, Properties, Layers, Transform, Text, Preview, Palettes, Checks, History, Batch Edit, Compare, Scripts,

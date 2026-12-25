@@ -1,5 +1,5 @@
 //! What a drag or an arrow cannot move says why, at the pointer or at the part: a component that an anchor holds, or that
-//! is alone in its letter. A button there lets go of it in every weight.
+//! is alone in its letter. A button there lets go of it, in every weight that matches while Edit All Masters is on.
 
 use std::sync::Arc;
 
@@ -10,7 +10,7 @@ use egui::{Area, Frame, Key, Margin, Order, Pos2, Rect, Ui, vec2};
 use glyphcraft_engine::components::align::{Standing, standing};
 use glyphcraft_model::{Font, Glyph, Layer, Shape};
 use glyphcraft_tools::{Item, Key as ToolKey};
-use serde_json::{Value, json};
+use serde_json::json;
 
 use super::{Draw, DrawWords, peeks};
 use crate::app::{GlyphCraftApp, Msg};
@@ -60,7 +60,7 @@ impl Draw {
     /// Arrows the canvas read in this pass and that do not move the one part that is held: they go no further, and the
     /// reason shows at the part.
     pub(super) fn tell_arrows(&mut self, room: Rect, cx: &mut PlaceCx<'_>) {
-        let letter = Arc::clone(&cx.focus.glyph);
+        let letter = Arc::clone(&cx.glyph);
         let app = cx.old_window();
         if !app.sent.iter().any(arrow) || app.view.edit_background {
             return;
@@ -85,7 +85,7 @@ impl Draw {
 
     /// A drag that began on a part at `at` and does not move it: remembers why.
     pub(super) fn tell_part(&mut self, at: Pos2, cx: &mut PlaceCx<'_>) {
-        let letter = Arc::clone(&cx.focus.glyph);
+        let letter = Arc::clone(&cx.glyph);
         let app = cx.old_window();
         if !matches!(app.tools.over, Over::Thing { .. }) || app.tools.changes() || app.view.edit_background || !peeks::selects(app.view.tool) {
             return;
@@ -105,7 +105,7 @@ impl Draw {
         let app = cx.old_window();
         let same = only(app) == Some(stays.shape)
             && app.session.font().is_ok_and(|font| active_layer(font, &app.view).is_some_and(|layer| layer.id == stays.layer))
-            && *cx.focus.glyph == *stays.letter;
+            && *cx.glyph == *stays.letter;
         if !same || ui.input(|i| i.key_pressed(Key::Escape)) {
             self.stays = None;
             return false;
@@ -143,27 +143,13 @@ impl Draw {
         let on_it = ui.input(|i| i.pointer.interact_pos()).is_some_and(|p| shown.response.rect.contains(p));
         if shown.inner {
             self.stays = None;
-            let steps = freeing(cx, &stays);
+            // With Edit All Masters the window takes the step to the masters that match.
+            let params = json!({ "glyph": &*stays.letter, "layer": stays.layer, "components": [stays.shape] });
+            let steps = [json!({ "command": "component.disableAutomaticAlignment", "params": params })];
             cx.edit(CommandRef::with_params("command.batch", json!({ "label": DrawWords::english().move_freely.as_str(), "steps": steps })));
         } else if !on_it && ui.input(|i| i.pointer.any_pressed()) {
             self.stays = None;
         }
         on_it
     }
-}
-
-/// The steps that take the part out of automatic placing: in every weight from the drawing of one, else in its drawing.
-fn freeing(cx: &PlaceCx<'_>, stays: &Stays) -> Vec<Value> {
-    let font = &cx.view.doc.font;
-    let Some(glyph) = font.glyph(&stays.letter) else { return Vec::new() };
-    let Some(here) = glyph.layers.iter().find(|l| l.id == stays.layer) else { return Vec::new() };
-    let base = |layer: &Layer| if let Some(Shape::Component(part)) = layer.shapes.get(stays.shape) { Some(part.glyph.clone()) } else { None };
-    let name = base(here);
-    let every = here.is_master_layer();
-    let layers = glyph.layers.iter().filter(|l| l.id == here.id || (every && l.is_master_layer() && base(l) == name));
-    let step = |layer: &Layer| {
-        let params = json!({ "glyph": glyph.name, "layer": layer.id, "components": [stays.shape] });
-        json!({ "command": "component.disableAutomaticAlignment", "params": params })
-    };
-    layers.map(step).collect()
 }

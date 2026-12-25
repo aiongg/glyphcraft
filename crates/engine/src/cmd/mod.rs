@@ -124,6 +124,7 @@ mod hint_tt_more;
 mod hoi;
 mod hoi_describe;
 mod hold_parts;
+mod holds;
 mod holes;
 mod image;
 pub mod import_drawings;
@@ -153,6 +154,9 @@ pub mod layers_menu;
 pub mod layers_rows;
 mod licences;
 mod loss_report;
+mod mark_decision;
+mod mark_giving;
+mod mark_places;
 mod master_refs;
 mod master_set;
 pub mod masters;
@@ -185,6 +189,7 @@ mod recovery;
 mod reference_font;
 mod rename_code;
 mod replace_drawing;
+mod replace_part;
 mod result_notice;
 mod same_look;
 mod sample_strings;
@@ -848,6 +853,8 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     tt_debug::specs,
     metrics_files::specs,
     component::specs,
+    replace_part::specs,
+    mark_places::specs,
     overlay::specs,
     files_store::specs,
     file_picker::specs,

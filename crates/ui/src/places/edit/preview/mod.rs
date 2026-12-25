@@ -15,25 +15,29 @@ mod picture;
 
 use std::path::Path;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use craft::host::PickRequest;
 use craft::ui::primitives::TextureCache;
 use craft::ui::runtime::env::{Env, WordSet as _};
 use egui::{Color32, ColorImage, Rect, Role, Sense, TextureOptions, Ui, WidgetInfo, pos2, vec2};
 use glyphcraft_imagery::{Rgba8, to_png};
+use glyphcraft_model::Font;
 use glyphcraft_textlayout::Item;
 use serde_json::{Value, json};
 
 use self::fit::Fit;
 use self::page::{Of, Page, UNIT};
 use self::picture::Sheet;
-use super::texts::{At, MAX_LETTERS, Own, Spot, Text};
+use super::texts::{MAX_LETTERS, Own, Spot, Text, read_at, write_at};
 use super::{Canvas, Edit, refused};
 use crate::places::PlaceCx;
 use crate::places::kit::panel::{Choice, IconButton, List, MenuRow, Number};
 use crate::places::kit::{self, Icon, Way};
-use crate::places::shared::doc::MAX_TEXT;
+use crate::places::shared::doc::{Doc, MAX_TEXT};
+use crate::places::shared::stand::Stand;
 use crate::places::shared::turned;
+use crate::places::shared::weights::nearest_along;
 use crate::places::tokens::{AS_IT_IS, Look, gap, part, size};
 use crate::shell::dock;
 
@@ -106,13 +110,18 @@ pub enum Style {
     #[default]
     Current,
     Every,
-    At(At),
+    /// The one that is as heavy as this place, where the held line stands on the other axes.
+    At(Stand),
 }
 
 /// What the panel remembers.
 pub struct Preview {
     source: Source,
     style: Style,
+    /// The font that the place of the style is of.
+    font: Option<Arc<Font>>,
+    /// The style as it was written, until a font is there to read it for.
+    kept: Option<Value>,
     size: f32,
     turned: bool,
     inverted: bool,
@@ -133,6 +142,8 @@ impl Default for Preview {
         Preview {
             source: Source::default(),
             style: Style::default(),
+            font: None,
+            kept: None,
             size: 48.0,
             turned: false,
             inverted: false,
@@ -171,6 +182,7 @@ pub fn picked(edit: &mut Edit, row: &'static str, cx: &mut PlaceCx<'_>) {
 /// The panel.
 pub fn show(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
     let Edit { preview, canvas, text_panel, .. } = edit;
+    preview.follow(cx);
     preview.controls(ui, cx);
     let mine = if preview.source == Source::Mine { text_panel.mine(&cx.view.doc.font) } else { Vec::new() };
     preview.paper(ui, canvas, mine, cx);
@@ -201,14 +213,27 @@ impl Preview {
 
     /// The style, which is one of a font.
     pub fn work(&self) -> [(&'static str, Value); 1] {
-        let at = if let Style::At(at) = &self.style { Some(at.write()) } else { None };
+        let at = if let Style::At(at) = &self.style { Some(write_at(at, self.font.as_deref())) } else { self.kept.clone() };
         [("edit.previewWeight", json!(at))]
     }
 
     pub fn take_weight(&mut self, weight: &Value) {
-        if let Some(at) = At::read(weight) {
+        self.kept = Some(weight.clone()).filter(|weight| weight.is_object());
+    }
+
+    /// The place of the style goes along with the masters and axes of the font.
+    fn follow(&mut self, cx: &PlaceCx<'_>) {
+        let doc = &cx.view.doc;
+        if let Some(at) = self.kept.take().and_then(|kept| read_at(&kept, doc)) {
             self.style = Style::At(at);
+        } else if let (Style::At(at), Some(before)) = (&mut self.style, &self.font) {
+            // A change that is still open may be given up.
+            if Arc::ptr_eq(before, &doc.font) || cx.changing() {
+                return;
+            }
+            *at = at.carried(before, &doc.font);
         }
+        self.font = Some(Arc::clone(&doc.font));
     }
 
     /// Writes the picture that was made to the file that was chosen for it.
@@ -285,12 +310,12 @@ impl Preview {
         let now = match &self.style {
             Style::Current => 0,
             Style::Every => 1,
-            Style::At(at) => at.find(weights).map_or(0, |nth| nth + 2),
+            Style::At(at) => as_heavy(at, &cx.view.doc).map_or(0, |nth| nth + 2),
         };
         let picked = List::new(words.style.as_str(), Some(&now), &choices).off(weights.len() < 2).show(ui, rect);
         if let Some(nth) = picked {
             self.style = match nth.checked_sub(2) {
-                Some(nth) => weights.get(nth).map(At::of).map_or(Style::Current, Style::At),
+                Some(nth) => weights.get(nth).map(Stand::of).map_or(Style::Current, Style::At),
                 None if nth == 1 => Style::Every,
                 None => Style::Current,
             };
@@ -304,25 +329,25 @@ impl Preview {
             Source::Line => canvas.text()?.clone(),
             Source::All => of_lines(canvas.stack.texts().next()?, canvas.stack.texts().flat_map(lines_of)),
             Source::Mine => {
-                let like = canvas.text().cloned().unwrap_or_else(|| Text::new(Vec::new(), At::default(), UNIT));
-                let lines = mine.iter().map(|text| (doc.items(&text.replace('\n', " "), MAX_TEXT), Own::default()));
-                of_lines(&Text { language: None, rtl: None, ..like }, lines)
+                let mut like = canvas.text().cloned().unwrap_or_else(|| Text::new(Vec::new(), cx.stand().clone(), UNIT));
+                (like.language, like.rtl) = (None, None);
+                let line = |text: &String| Row { items: doc.items(&text.replace('\n', " "), MAX_TEXT), at: None, features: None };
+                of_lines(&like, mine.iter().map(line))
             }
         };
         text.size = UNIT;
         match &self.style {
-            Style::At(at) if at.find(&doc.weights).is_some() => {
-                text.at = at.clone();
-                text.own.values_mut().for_each(|own| own.at = None);
+            Style::At(at) => {
+                if let Some(weight) = as_heavy(at, doc).and_then(|nth| doc.weights.get(nth)) {
+                    text = text.standing(Stand::of(weight));
+                }
             }
             Style::Every if doc.weights.len() > 1 => {
-                let lines: Vec<(Vec<Item>, Own)> = lines_of(&text).collect();
-                let all = doc.weights.iter().flat_map(|weight| {
-                    lines.iter().map(move |(items, own)| (items.clone(), Own { at: Some(At::of(weight)), features: own.features.clone() }))
-                });
+                let lines: Vec<Row> = lines_of(&text).collect();
+                let all = doc.weights.iter().flat_map(|weight| lines.iter().map(|line| Row { at: Some(Stand::of(weight)), ..line.clone() }));
                 text = of_lines(&text, all);
             }
-            _ => {}
+            Style::Every | Style::Current => {}
         }
         Some(text)
     }
@@ -487,32 +512,47 @@ struct Shown {
     paper: Color32,
 }
 
-/// The lines of a text, each with the weight and the features it is set in.
-fn lines_of(text: &Text) -> impl Iterator<Item = (Vec<Item>, Own)> + '_ {
-    text.rows().into_iter().enumerate().map(move |(row, items)| {
-        let own = Own { at: Some(text.at_of(row).clone()), features: Some(text.features_of(row).to_vec()) };
-        (text.items.items().get(items).unwrap_or_default().to_vec(), own)
+/// The weight of the row that is as heavy as the place `at`, or nearest to it. Without axes it is that of the same master.
+fn as_heavy(at: &Stand, doc: &Doc) -> Option<usize> {
+    let row = &*doc.weights;
+    let drawn = at.master().and_then(|id| row.iter().position(|weight| weight.drawn.as_deref() == Some(id)));
+    drawn.or_else(|| nearest_along(row, *at.values().get(doc.along?)?, doc.along?))
+}
+
+/// A line of the page. What it lacks is that of the text.
+#[derive(Clone)]
+struct Row {
+    items: Vec<Item>,
+    at: Option<Stand>,
+    features: Option<Vec<String>>,
+}
+
+/// The lines of a text, each with the place and the features it is set in.
+fn lines_of(text: &Text) -> impl Iterator<Item = Row> + '_ {
+    text.rows().into_iter().enumerate().map(move |(row, items)| Row {
+        items: text.items.items().get(items).unwrap_or_default().to_vec(),
+        at: Some(text.at_of(row).clone()),
+        features: Some(text.features_of(row).to_vec()),
     })
 }
 
 /// `lines` as one text that looks like `like`, as many as the canvas could hold.
-fn of_lines(like: &Text, lines: impl Iterator<Item = (Vec<Item>, Own)>) -> Text {
+fn of_lines(like: &Text, lines: impl Iterator<Item = Row>) -> Text {
     let (mut items, mut owns): (Vec<Item>, Vec<Own>) = (Vec::new(), Vec::new());
-    for (line, own) in lines {
-        if items.len() + line.len() >= MAX_LETTERS {
+    for line in lines {
+        if items.len() + line.items.len() >= MAX_LETTERS {
             break;
         }
         if !owns.is_empty() {
             items.push(Item::LineBreak);
         }
-        items.extend(line);
-        owns.push(own);
+        items.extend(line.items);
+        owns.push(Own::new(line.at, line.features));
     }
-    let mut text = Text::new(items, like.at.clone(), like.size);
+    let mut text = Text::new(items, like.at().clone(), like.size);
     (text.lead, text.black, text.features) = (like.lead, like.black, like.features.clone());
     (text.language, text.rtl) = (like.language.clone(), like.rtl);
-    text.own = owns.into_iter().enumerate().collect();
-    text
+    text.with_own(owns)
 }
 
 fn png(picture: ColorImage) -> Option<Vec<u8>> {

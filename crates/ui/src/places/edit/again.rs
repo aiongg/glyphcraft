@@ -34,7 +34,7 @@ pub(super) fn draws(button: &str) -> bool {
 impl Canvas {
     /// The glyph that was selected last, while none is.
     pub fn last_glyph(&self, cx: &PlaceCx<'_>) -> Option<Arc<str>> {
-        let name = &cx.focus.glyph;
+        let name = &cx.glyph;
         (self.held.is_none() && cx.view.doc.font.glyph(name).is_some()).then(|| Arc::clone(name))
     }
 

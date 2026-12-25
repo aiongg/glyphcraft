@@ -821,7 +821,7 @@ impl Layers {
                 return;
             }
         };
-        let edge = behind::first_edge(cx, letter.as_deref().unwrap_or(&cx.focus.glyph.clone()));
+        let edge = behind::first_edge(cx, letter.as_deref().unwrap_or(&cx.glyph.clone()));
         if !self.behind.add(from, letter, edge) {
             cx.say(words.full.as_str());
         }

@@ -220,7 +220,8 @@ pub fn sample_texts(ui: &mut Ui, model: &Model, sent: &mut Vec<Msg>) {
     // While one types, the page stays with the group typed in, also when the list moves it.
     let mut shown = selected;
     column(ui, contents, "prefs.samples.contents", |ui| {
-        if let Some(at) = sample_strings::strings_field(ui, &model.groups, selected, words.strings.clone(), 8, sent) {
+        let captions = Some([own.group_name.clone(), own.per_line.clone()]);
+        if let Some(at) = sample_strings::strings_field(ui, &model.groups, selected, words.strings.clone(), 8, captions, sent) {
             shown = at;
         }
     });
@@ -307,7 +308,7 @@ pub fn languages(ui: &mut Ui, model: &Model, sent: &mut Vec<Msg>) {
     });
     let look = Look::of(ui);
     ui.painter().hline(list.x_range(), below_search - 0.5, look.rule());
-    column(ui, contents, "prefs.languages.contents", |ui| languages::contents(ui, all, searched.shown, sent));
+    column(ui, contents, "prefs.languages.contents", |ui| languages::contents(ui, all, searched.shown, true, sent));
 
     let (above, below) = above_foot(Rect::from_min_max(pos2(list.left(), below_search.min(list.bottom())), list.max));
     let language = |nth: usize| searched.places.get(nth).and_then(|at| all.languages.get(*at));

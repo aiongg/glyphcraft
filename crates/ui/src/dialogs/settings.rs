@@ -362,7 +362,7 @@ fn sample_strings(ui: &mut Ui, model: &SettingsModel, sent: &mut Vec<Msg>, words
     if group != shown {
         sent.push(shell("app.settings", json!({ "group": group })));
     }
-    sample_strings::strings_field(ui, &model.groups, shown, words.strings.clone(), 4, sent);
+    sample_strings::strings_field(ui, &model.groups, shown, words.strings.clone(), 4, None, sent);
 }
 
 pub(super) fn sharing_section(ui: &mut Ui, model: &SharingModel, sent: &mut Vec<Msg>, words: &SettingsWords) {

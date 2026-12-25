@@ -8,7 +8,7 @@ use glyphcraft_tools::selection::{GuideRef, GuideScope};
 use glyphcraft_tools::{Item, Selection};
 use serde_json::{Value, json};
 
-use crate::places::testing::{drag, found, go, key, masters, press, reveal, started, steps};
+use crate::places::testing::{drag, found, go, key, masters, press, reveal, started, steps, two_axes};
 use crate::testing::TestApp;
 
 /// Edit at `glyph`, in a window high enough for the whole of Properties.
@@ -125,26 +125,133 @@ fn a_component_keeps_its_proportions_until_the_chain_is_open() {
     assert_eq!([scales(&t, 0).0, scales(&t, 1).0], [50.0, 50.0]);
 }
 
-/// A component beside another is aligned; off, it is placed by hand in the master, or in all of them.
+/// The letter pair, n beside o in both masters, with its o held. `off` says where that o is placed by hand, in Regular and
+/// in Bold, and Bold has an h besides unless it `matches`; `every` is Edit All Masters.
+fn pair_held(matches: bool, off: [bool; 2], every: bool) -> TestApp {
+    let mut t = edit("n");
+    run(&mut t, "glyph.newGlyph", json!({"name": "pair"}));
+    for part in ["n", "o"] {
+        run(&mut t, "glyph.addComponent", json!({"glyph": "pair", "component": part, "allMasters": true}));
+    }
+    let ids = masters(&t.app.session);
+    if !matches {
+        run(&mut t, "glyph.addComponent", json!({"glyph": "pair", "component": "h", "layer": ids[1]}));
+    }
+    for (master, off) in ids.iter().zip(off) {
+        if off {
+            run(&mut t, "component.disableAutomaticAlignment", json!({"glyph": "pair", "layer": master, "components": [1]}));
+        }
+    }
+    go(&mut t, json!({"place": "edit", "glyph": "pair"}));
+    t.frames(6);
+    every_master(&mut t, every);
+    hold(&mut t, [Item::Shape(1)]);
+    t
+}
+
+fn by_hand(t: &TestApp) -> [bool; 2] {
+    [0, 1].map(|master| component(t, "pair", master, 1).info.alignment == Alignment::Disabled)
+}
+
+/// The switch reaches the held master, and with Edit All Masters the masters built as it is; one that is not is named.
+/// Beside it stands where alignment is off while it is on elsewhere.
 #[test]
 fn automatic_alignment_is_a_switch_that_reaches_the_masters_it_is_to() {
-    for every in [false, true] {
-        let mut t = edit("n");
-        run(&mut t, "glyph.newGlyph", json!({"name": "pair"}));
-        for part in ["n", "o"] {
-            run(&mut t, "glyph.addComponent", json!({"glyph": "pair", "component": part, "allMasters": true}));
+    for (every, matches) in [(false, true), (true, true), (false, false), (true, false)] {
+        for off in [[false, false], [true, false], [false, true], [true, true]] {
+            let case = format!("every {every}, matches {matches}, off {off:?}");
+            let mut t = pair_held(matches, off, every);
+            for (master, name) in ["Regular", "Bold"].into_iter().enumerate() {
+                let noted = off[master] && !off[1 - master];
+                assert_eq!(found(&mut t, &format!("Off in {name}")).is_some(), noted, "{case}");
+            }
+            let reaches = every && matches;
+            let before = steps(&t);
+            tap(&mut t, "Automatic alignment");
+            // Where it is off in a master the switch reaches, it is aligned there; else all it reaches are placed by hand.
+            let now = !(off[0] || (reaches && off[1]));
+            assert_eq!((by_hand(&t), steps(&t)), ([now, if reaches { now } else { off[1] }], before + 1), "{case}");
+            assert_eq!(t.app.status.starts_with("Not changed: Bold"), every && !matches, "{case}: {}", t.app.status);
         }
-        go(&mut t, json!({"place": "edit", "glyph": "pair"}));
-        t.frames(6);
-        every_master(&mut t, every);
-        hold(&mut t, [Item::Shape(1)]);
-        let by_hand = |t: &TestApp| [0, 1].map(|master| component(t, "pair", master, 1).info.alignment == Alignment::Disabled);
-        let before = steps(&t);
-        tap(&mut t, "Automatic alignment");
-        assert_eq!((by_hand(&t), steps(&t)), ([true, every], before + 1));
-        tap(&mut t, "Automatic alignment");
-        assert_eq!((by_hand(&t), steps(&t)), ([false, false], before + 2));
     }
+}
+
+/// Aligning again gives each master what is off there: a part aligned horizontally only stays so, and a locked one stays
+/// off, in a master that is named.
+#[test]
+fn aligning_again_keeps_what_each_master_has() {
+    let mut t = pair_held(true, [true, false], true);
+    t.app
+        .session
+        .edit("horizontally only", |font| {
+            let mut glyph = font.glyph_mut("pair")?;
+            if let Some(Shape::Component(part)) = glyph.layers.get_mut(1).and_then(|layer| layer.shapes.get_mut(1)) {
+                part.info.alignment = Alignment::Horizontal;
+            }
+            Ok(())
+        })
+        .unwrap();
+    t.frames(4);
+    tap(&mut t, "Automatic alignment");
+    assert_eq!(by_hand(&t), [false, false]);
+    assert_eq!(component(&t, "pair", 1, 1).info.alignment, Alignment::Horizontal);
+
+    let mut t = pair_held(true, [true, true], true);
+    let bold = masters(&t.app.session)[1].clone();
+    run(&mut t, "component.lock", json!({"glyph": "pair", "layer": bold, "components": [1]}));
+    hold(&mut t, [Item::Shape(1)]);
+    tap(&mut t, "Automatic alignment");
+    assert_eq!(by_hand(&t), [false, true]);
+    assert!(t.app.status.starts_with("Not changed: Bold"), "{}", t.app.status);
+}
+
+/// A typed position moves the part by the same distance in the masters it reaches where it is placed by hand, and `reset`
+/// in the head of Position aligns it again in those.
+#[test]
+fn a_typed_position_and_reset_reach_the_same_masters() {
+    for (every, matches) in [(false, true), (true, true), (true, false)] {
+        for bold_off in [false, true] {
+            let case = format!("every {every}, matches {matches}, Bold off {bold_off}");
+            let mut t = pair_held(matches, [true, bold_off], every);
+            let x = |t: &TestApp| [0, 1].map(|master| component(t, "pair", master, 1).affine().as_coeffs()[4]);
+            let was = x(&t);
+            enter(&mut t, "Horizontal position", "37");
+            let reaches = every && matches;
+            let moved = if reaches && bold_off { 37.0 - was[0] } else { 0.0 };
+            assert_eq!(x(&t), [37.0, was[1] + moved], "{case}");
+            tap(&mut t, "Reset");
+            assert_eq!(by_hand(&t), [false, bold_off && !reaches], "{case}");
+        }
+    }
+}
+
+/// The note names one or two masters, and counts more.
+#[test]
+fn the_note_beside_the_switch_names_two_masters_and_counts_more() {
+    let mut t = started();
+    t.app.session = two_axes();
+    go(&mut t, json!({"place": "edit", "glyph": "n"}));
+    t.frames.screen(vec2(1440.0, 2400.0));
+    t.frames(6);
+    run(&mut t, "glyph.newGlyph", json!({"name": "pair"}));
+    for part in ["n", "o"] {
+        run(&mut t, "glyph.addComponent", json!({"glyph": "pair", "component": part, "allMasters": true}));
+    }
+    go(&mut t, json!({"place": "edit", "glyph": "pair"}));
+    t.frames(6);
+    hold(&mut t, [Item::Shape(1)]);
+    let ids = masters(&t.app.session);
+    let names: Vec<String> = t.app.session.font().unwrap().masters.iter().map(|m| m.name.clone()).collect();
+    let off = |t: &mut TestApp, master: usize| {
+        run(t, "component.disableAutomaticAlignment", json!({"glyph": "pair", "layer": ids[master], "components": [1]}));
+    };
+    off(&mut t, 1);
+    off(&mut t, 2);
+    assert!(found(&mut t, &format!("Off in {}, {}", names[1], names[2])).is_some());
+    off(&mut t, 3);
+    assert!(found(&mut t, "Off in 3 masters").is_some());
+    off(&mut t, 0);
+    assert!(found(&mut t, "Off in").is_none());
 }
 
 #[test]

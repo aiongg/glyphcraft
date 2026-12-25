@@ -48,6 +48,7 @@ use crate::canvas::color::{ColorArt, paint as canvas_paint, swatch};
 use crate::places::PlaceCx;
 use crate::places::kit;
 use crate::places::kit::panel::follow;
+use crate::places::shared::store::WeightKey;
 use crate::places::shared::weights::Weight;
 use crate::places::tokens::Look;
 use crate::shell::masters;
@@ -430,7 +431,7 @@ pub struct Colors {
     /// The color layers that do not show under the held letter.
     hidden: HashSet<String>,
     /// The font, the letter and the weight of the last pass.
-    told: Option<(u64, Arc<str>, usize)>,
+    told: Option<(u64, Arc<str>, WeightKey)>,
     /// The color layers from before one was added, and the passes left to wait for it.
     fresh: Option<(HashSet<String>, u8)>,
     /// Where one is led in the next pass, and the selection that goes along.
@@ -454,7 +455,7 @@ pub struct Colors {
 impl Colors {
     /// Once in every pass, after the letter and the weight are known.
     pub fn pass(&mut self, ui: &Ui, cx: &mut PlaceCx<'_>) {
-        let at = (cx.view.doc.id, Arc::clone(&cx.focus.glyph), cx.focus.weight);
+        let at = (cx.view.doc.id, Arc::clone(&cx.glyph), cx.view.key());
         if self.told.as_ref() != Some(&at) {
             let same_font = self.told.as_ref().is_some_and(|(doc, ..)| *doc == at.0);
             if let Some((_, left, _)) = self.told.replace(at).filter(|_| same_font) {
@@ -476,7 +477,7 @@ impl Colors {
     fn take_fresh(&mut self, cx: &mut PlaceCx<'_>) {
         let Some((before, wait)) = self.fresh.take() else { return };
         let Some(master) = cx.view.weight().and_then(|w| w.drawn.clone()) else { return };
-        let held = Arc::clone(&cx.focus.glyph);
+        let held = Arc::clone(&cx.glyph);
         let new = cx.view.doc.font.glyph(&held).and_then(|glyph| {
             let layers = kinds::color_layers(glyph, &master);
             layers.iter().find(|(l, _)| !before.contains(&l.id)).map(|(l, _)| l.id.clone())
@@ -497,7 +498,7 @@ impl Colors {
     pub fn here(&mut self, cx: &PlaceCx<'_>, look: &Look) -> Option<Here> {
         let font = Arc::clone(&cx.view.doc.font);
         let master = cx.view.weight()?.drawn.clone()?;
-        let name = Arc::clone(&cx.focus.glyph);
+        let name = Arc::clone(&cx.glyph);
         let glyph = Arc::clone(font.glyph(&name)?);
         glyph.layer(&master)?;
         let scheme = self.scheme(&font, &master, look)?;

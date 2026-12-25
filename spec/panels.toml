@@ -1290,6 +1290,7 @@ commands = [
     "settings.importShortcuts",
     "settings.removeLanguage",
     "settings.removeSampleStringGroup",
+    "settings.renameSampleStringGroup",
     "settings.removeWordList",
     "settings.resetColors",
     "settings.resetLanguages",

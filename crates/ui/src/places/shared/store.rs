@@ -108,8 +108,7 @@ impl WeightKey {
 
 struct Kept {
     drawn: Rc<Drawn>,
-    /// The glyph and every glyph it is made of.
-    made_of: Vec<Arc<Glyph>>,
+    made_of: Parts,
     /// The masters it was read with.
     masters: usize,
 }
@@ -141,21 +140,45 @@ pub struct Store {
 impl Kept {
     /// Whether the letter is still as `font` has it.
     fn holds(&self, font: &Font) -> bool {
-        self.masters == masters_of(font) && self.made_of.iter().all(|g| font.glyph(&g.name).is_some_and(|now| Arc::ptr_eq(now, g)))
+        self.masters == masters_of(font) && self.made_of.stand_in(font)
     }
 }
 
 fn key(weight: &Weight) -> At {
-    match &weight.drawn {
-        // Fonts without axes tell their masters apart by id.
-        Some(id) if weight.location.is_empty() => id.bytes().map(u64::from).collect(),
-        _ => weight.location.iter().map(|v| v.to_bits()).collect(),
-    }
+    key_at(&weight.location, weight.drawn.as_deref())
 }
 
-/// `glyph`, then every glyph it is made of, in any of its layers, with the corners, caps and brushes on them.
-pub fn parts(font: &Font, glyph: &Glyph) -> Vec<Arc<Glyph>> {
-    parts_read(font, std::slice::from_ref(&glyph.name)).iter().filter_map(|name| font.glyphs.get(name).cloned()).collect()
+/// What a letter at `location` is kept by. One a master draws goes by its id too: a font without axes, and one with two
+/// masters at one spot, tell them apart by nothing else.
+fn key_at(location: &[f64], drawn: Option<&str>) -> At {
+    location.iter().map(|v| v.to_bits()).chain(drawn.into_iter().flat_map(str::bytes).map(u64::from)).collect()
+}
+
+/// What a picture of a glyph was drawn from.
+#[derive(Default)]
+pub struct Parts {
+    /// The glyph, then every glyph it is made of, in any of its layers, with the corners, caps and brushes on them.
+    pub glyphs: Vec<Arc<Glyph>>,
+    /// Those of them the font lacks.
+    lacks: Vec<String>,
+}
+
+impl Parts {
+    pub fn of(font: &Font, glyph: &Glyph) -> Parts {
+        let mut parts = Parts::default();
+        for name in parts_read(font, std::slice::from_ref(&glyph.name)) {
+            match font.glyph(&name) {
+                Some(part) => parts.glyphs.push(Arc::clone(part)),
+                None => parts.lacks.push(name),
+            }
+        }
+        parts
+    }
+
+    /// Whether all of it is in `font` as it was.
+    pub fn stand_in(&self, font: &Font) -> bool {
+        self.glyphs.iter().all(|g| font.glyph(&g.name).is_some_and(|now| Arc::ptr_eq(now, g))) && self.lacks.iter().all(|n| font.glyph(n).is_none())
+    }
 }
 
 /// `glyph` as `master` has it, or what it lacks there.
@@ -276,14 +299,14 @@ impl Store {
             let width = there.layer(&master.id)?.width;
             Some(Drawn::new(shown_outline(view, there, &master.id).unwrap_or_default(), width))
         });
-        let made_of = parts(font, glyph);
+        let made_of = Parts::of(font, glyph);
         let lacks = unblended(font, view, name).map(Lacks::Blend);
         let drawn = match master {
             Some(master) if made.is_none() || lacks.is_some() => own(font, glyph, master),
             _ => Drawn { lacks, ..made.unwrap_or_else(|| Drawn::new(BezPath::new(), 0.0)) },
         };
         let drawn = Rc::new(drawn);
-        let at = location.iter().map(|v| v.to_bits()).collect();
+        let at = key_at(location, master.as_deref());
         let mut kept = self.kept.borrow_mut();
         if kept.len() > MAX_KEPT {
             kept.clear();
@@ -316,7 +339,7 @@ impl Store {
             kept.clear();
         }
         let drawn = Rc::new(own(font, glyph, master));
-        let made_of = parts(font, glyph);
+        let made_of = Parts::of(font, glyph);
         kept.insert(at, Kept { drawn: Rc::clone(&drawn), made_of, masters: masters_of(font) });
         drawn
     }
@@ -572,11 +595,12 @@ mod tests {
             glyph("_corner.letter", None, None),
             glyph("_corner.part", None, None),
             glyph("other", None, None),
+            glyph("bare", Some("absent"), Some("_corner.absent")),
         ];
         let font = Font { glyphs: GlyphTable::from_glyphs(glyphs), ..Font::new("Parts") };
         let kept = Kept {
             drawn: Rc::new(Drawn::new(BezPath::new(), 0.0)),
-            made_of: parts(&font, font.glyph("letter").unwrap()),
+            made_of: Parts::of(&font, font.glyph("letter").unwrap()),
             masters: masters_of(&font),
         };
         assert!(kept.holds(&font));
@@ -584,6 +608,13 @@ mod tests {
             let mut edited = font.clone();
             edited.glyph_mut(name).unwrap().layers[0].width += 10.0;
             assert_eq!(kept.holds(&edited), holds, "{name}");
+        }
+        let made_of = Parts::of(&font, font.glyph("bare").unwrap());
+        let kept = Kept { made_of, ..kept };
+        for (name, holds) in [("absent", false), ("_corner.absent", false), ("new", true)] {
+            let mut edited = font.clone();
+            edited.glyphs.push(Arc::unwrap_or_clone(glyph(name, None, None)));
+            assert_eq!(kept.holds(&edited), holds, "{name} comes in");
         }
     }
 }

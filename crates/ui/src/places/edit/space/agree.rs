@@ -5,8 +5,9 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use glyphcraft_engine::KeyInterp;
 use glyphcraft_model::Font;
-use glyphcraft_spacing::{evaluate, glyph_metric, in_sync_with};
+use glyphcraft_spacing::{evaluate_with, glyph_metric, in_sync_with};
 
 use super::super::Canvas;
 use super::links;
@@ -14,14 +15,14 @@ use super::{Space, held, step_name};
 use crate::places::PlaceCx;
 use crate::places::shared::doc::Doc;
 use crate::places::shared::line::Side;
-use crate::places::shared::store::View;
+use crate::places::shared::store::{View, WeightKey};
 use crate::places::shared::weights::Weight;
 
 /// The sides that were looked at, by letter and weight, each with the room it should have where that is not the one it has.
 #[derive(Default)]
 pub(super) struct Off {
     doc: Option<Rc<Doc>>,
-    seen: HashMap<(Arc<str>, usize, Side), Option<f64>>,
+    seen: HashMap<(Arc<str>, WeightKey, Side), Option<f64>>,
 }
 
 /// The room that the key of a side gives it at `weight`; `None` where it has that room, or no key.
@@ -30,11 +31,13 @@ pub fn asked(font: &Font, weight: &Weight, name: &str, side: Side) -> Option<f64
     let field = links::field(side);
     let keyed = links::keyed(font, name, side);
     let (mut off, mut room) = (false, 0.0);
+    // A key on an intermediate layer reads the other letter as it is calculated at that place.
+    let interp = KeyInterp::default();
     // Between two drawings the room is made of theirs, and one of them out of step is enough.
-    for (master, part) in weight.blend.iter().filter(|(_, part)| part.abs() > 1e-4) {
-        let layer = glyph.layer(master)?;
-        let wrong = keyed.contains(&master.as_str()) && in_sync_with(font, None, glyph, layer, field) == Some(false);
-        let has = if wrong { evaluate(font, name, &layer.id, field) } else { glyph_metric(font, glyph, layer, field) };
+    for (id, part) in links::drawings(font, weight, name) {
+        let layer = links::layer(glyph, &id)?;
+        let wrong = keyed.contains(&id.as_str()) && in_sync_with(font, Some(&interp), glyph, layer, field) == Some(false);
+        let has = if wrong { evaluate_with(font, Some(&interp), name, &layer.id, field) } else { glyph_metric(font, glyph, layer, field) };
         off |= wrong;
         room += part * has.ok()??;
     }
@@ -57,27 +60,27 @@ impl Space {
             return;
         }
         let links = self.links(cx);
-        let mut look = |name: &Arc<str>, at: usize| {
-            let Some(weight) = doc.weights.get(at) else { return };
+        let mut look = |name: &Arc<str>, weight: &Weight, key: &WeightKey| {
             for side in [Side::Left, Side::Right] {
                 if links.of(name, side).is_some() {
-                    self.off.seen.entry((Arc::clone(name), at, side)).or_insert_with(|| asked(&doc.font, weight, name, side));
+                    self.off.seen.entry((Arc::clone(name), key.clone(), side)).or_insert_with(|| asked(&doc.font, weight, name, side));
                 }
             }
         };
         for line in canvas.laid.lines.get(canvas.laid.seen(&canvas.eye)).unwrap_or_default() {
+            let (Some(weight), key) = (line.view.weight(), line.view.key()) else { continue };
             for letter in line.letters.iter().filter(|l| l.stands() && l.missing.is_none()) {
-                look(&letter.name, line.view.weight);
+                look(&letter.name, weight, &key);
             }
         }
-        if let Some((_, letter)) = canvas.held().filter(|(_, l)| l.stands() && l.missing.is_none()) {
-            (0..doc.weights.len()).for_each(|at| look(&letter.name, at));
+        if let Some((line, letter)) = canvas.held().filter(|(_, l)| l.stands() && l.missing.is_none()) {
+            line.view.doc.weights.iter().for_each(|weight| look(&letter.name, weight, &WeightKey::of(weight)));
         }
     }
 
     /// The room the side should have, where it has another one.
     pub(super) fn off(&self, name: &Arc<str>, view: &View, side: Side) -> Option<f64> {
-        self.off.seen.get(&(Arc::clone(name), view.weight, side)).copied().flatten()
+        self.off.seen.get(&(Arc::clone(name), view.key(), side)).copied().flatten()
     }
 
     /// Gives a side of the held letter the room of its key, and the sides that follow it theirs.

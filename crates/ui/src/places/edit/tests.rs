@@ -11,7 +11,8 @@ use glyphcraft_textlayout::Item;
 use serde_json::{Value, json};
 
 use super::eye::Eye;
-use super::texts::{At, Offer, Own, RECORD, Stack, Text, follow, followed, joined};
+use super::texts::{Offer, Own, RECORD, Stack, Text, follow, followed, joined};
+use crate::places::shared::stand::Stand;
 use crate::places::testing::{
     chord, drag, drag_with_space, enter, font, found, go, kept, key, masters, numbers, pinch, press, rect, show, sides, steps, swipe, type_into,
     window,
@@ -48,7 +49,7 @@ fn a_slow_pan_moves_a_letter_that_stands_on_whole_pixels() {
 #[test]
 fn a_step_of_the_texts_keeps_its_place_among_those_of_the_font() {
     let mut stack = Stack::default();
-    let id = stack.add(3, Text::new(items("a"), At::default(), 100.0), None).unwrap();
+    let id = stack.add(3, Text::new(items("a"), Stand::default(), 100.0), None).unwrap();
     for c in ["b", "c"] {
         stack.write(id, 3, |text| assert!(text.replace(text.items.len()..text.items.len(), items(c))));
     }
@@ -63,15 +64,15 @@ fn a_step_of_the_texts_keeps_its_place_among_those_of_the_font() {
 
 #[test]
 fn what_a_line_has_of_its_own_stays_with_it() {
-    let mut text = Text::new(items("one\ntwo\nthree"), At::default(), 100.0);
-    let bold = Own { at: Some(At { name: "Bold".into(), location: Vec::new() }), features: None };
-    text.own.insert(1, bold.clone());
+    let bold = Stand::new(Vec::new(), Some("bold".into()));
+    let mut text = Text::new(items("one\ntwo\nthree"), Stand::default(), 100.0).with_own([Own::default(), Own::new(Some(bold.clone()), None)]);
+    let own = |text: &Text| text.places().enumerate().filter(|(_, at)| **at == bold).map(|(row, _)| row).collect::<Vec<_>>();
     assert!(text.replace(0..0, items("x\n")));
-    assert_eq!(text.own.keys().copied().collect::<Vec<_>>(), [2]);
+    assert_eq!(own(&text), [2]);
     assert!(text.replace(8..8, items("\n")));
-    assert_eq!(text.own.keys().copied().collect::<Vec<_>>(), [2, 3], "a line broken in two");
+    assert_eq!(own(&text), [2, 3], "a line broken in two");
     assert!(text.replace(0..6, Vec::new()));
-    assert_eq!(text.own.keys().copied().collect::<Vec<_>>(), [1], "a joined line looks as the one it joined");
+    assert_eq!(own(&text), [1], "a joined line looks as the one it joined");
 }
 
 #[test]
@@ -139,7 +140,7 @@ fn draws(t: &mut TestApp) -> bool {
 }
 
 fn held(t: &TestApp) -> String {
-    t.app.places.as_ref().unwrap().first.focus.glyph.to_string()
+    t.app.places.as_ref().unwrap().glyph_of(false).to_string()
 }
 
 /// A menu that opens in another place points the old window at the letter held there. Edit, which showed h last, opens at h
@@ -1077,17 +1078,15 @@ fn a_line_is_in_use_after_the_one_that_was_copied_goes_with_undo() {
 #[test]
 fn a_text_is_broken_joined_and_measured_in_steps() {
     let mut stack = Stack::default();
-    let id = stack.add(0, Text::new(items("one\ntwo"), At::default(), 80.0), None).unwrap();
-    let bold = Own { at: Some(At { name: "Bold".into(), location: Vec::new() }), features: None };
-    stack.look(id, |text| {
-        text.own.insert(1, bold.clone());
-        text.lead = 1.5;
-    });
+    let bold = Stand::new(Vec::new(), Some("bold".into()));
+    let rows = [Own::default(), Own::new(Some(bold.clone()), Some(vec!["ss01".into()]))];
+    let id = stack.add(0, Text::new(items("one\ntwo"), Stand::default(), 80.0).with_own(rows), None).unwrap();
+    stack.look(id, |text| text.lead = 1.5);
     stack.caret(id, 5, 5);
     let under = stack.split(0, id).unwrap();
     assert_eq!(words(&stack), ["one\nt", "wo"]);
     let lower = stack.get(under).unwrap();
-    assert_eq!((lower.size, lower.lead, lower.own.get(&0)), (80.0, 1.5, Some(&bold)));
+    assert_eq!((lower.size, lower.lead, lower.at_of(0), lower.features_of(0)), (80.0, 1.5, &bold, ["ss01".to_string()].as_slice()));
     for size in [90.0, 100.0] {
         stack.measure(under, 0, size, 1.5);
     }
@@ -1100,6 +1099,64 @@ fn a_text_is_broken_joined_and_measured_in_steps() {
     let empty = stack.split(0, id).unwrap();
     assert_eq!(words(&stack), ["", "one\nt", "wo"], "at the beginning an empty one comes over it");
     assert_eq!(stack.beside(id, -1).map(|text| text.id), Some(empty));
+}
+
+/// What is meant for a line finds that one or none: a name is given once, on whatever canvas, and a line keeps its own when
+/// texts are broken and joined, and with a step that is taken back.
+#[test]
+fn a_line_keeps_its_name_and_no_other_one_gets_it() {
+    let (mut stack, mut other) = (Stack::default(), Stack::default());
+    let new = || Text::new(items("one\ntwo\nthree"), Stand::default(), 80.0);
+    let (id, there) = (stack.add(0, new(), None).unwrap(), other.add(0, new(), None).unwrap());
+    let rows = |stack: &Stack, id: u64| {
+        let text = stack.get(id).unwrap();
+        (0..text.rows().len()).map(|row| text.row_id(row).unwrap()).collect::<Vec<u64>>()
+    };
+    let all = rows(&stack, id);
+    assert!(id != there && rows(&other, there).iter().all(|row| !all.contains(row)));
+    // Broken inside the second line.
+    stack.caret(id, 5, 5);
+    let under = stack.split(0, id).unwrap();
+    let below = rows(&stack, under);
+    assert_eq!((rows(&stack, id), below[1]), (all[..2].to_vec(), all[2]));
+    assert!(!all.contains(&below[0]));
+    assert_eq!(stack.join(0, under), Some((id, 5)));
+    assert_eq!(rows(&stack, id), all);
+    assert!(stack.undo(0));
+    assert_eq!((rows(&stack, id), rows(&stack, under)), (all[..2].to_vec(), below.clone()));
+    assert!(stack.redo(0) && rows(&stack, id) == all);
+    // Written in: the line in which it was broken stays, and the one that came goes with the step.
+    stack.write(id, 0, |text| assert!(text.replace(1..1, items("\n"))));
+    let text = stack.get(id).unwrap();
+    assert_eq!([all[0], all[1], all[2]].map(|row| text.row_with(row)), [Some(0), Some(2), Some(3)]);
+    let came = text.row_id(1).unwrap();
+    assert!(stack.undo(0) && rows(&stack, id) == all);
+    assert_eq!(stack.get(id).unwrap().row_with(came), None);
+    // Rows that become lines of their own, and a copy.
+    let copy = stack.twice(0, id).unwrap();
+    assert!(rows(&stack, copy).iter().all(|row| !all.contains(row)));
+    stack.part(id, 0..13);
+    let parted: Vec<u64> = stack.mine().iter().filter(|text| text.id != copy).flat_map(|text| rows(&stack, text.id)).collect();
+    assert_eq!(parted, all);
+    // Broken over a selection of several rows: what is chosen goes with its rows, and each end keeps its own.
+    let long = stack.add(0, Text::new(items("ab\ncd\nef"), Stand::default(), 80.0), None).unwrap();
+    let of = rows(&stack, long);
+    stack.caret(long, 1, 7);
+    let lower = stack.split(0, long).unwrap();
+    assert_eq!((rows(&stack, long), rows(&stack, lower)), (vec![of[0]], vec![of[2]]));
+    // At the beginning an empty line comes over it, and an offered one becomes a person's with its rows.
+    stack.caret(long, 0, 0);
+    let over = stack.split(0, long).unwrap();
+    assert!(rows(&stack, long) == [of[0]] && rows(&stack, over) != [of[0]]);
+    stack.offer(Offer { by: "letter", name: String::new(), text: stack.get(long).unwrap().clone(), hold: None });
+    let offered = stack.strip().unwrap().text.id;
+    let named = rows(&stack, offered);
+    assert!(named != [of[0]] && stack.keep(0) == Some(offered) && rows(&stack, offered) == named);
+    let mut names: Vec<u64> = stack.mine().iter().flat_map(|text| rows(&stack, text.id).into_iter().chain([text.id])).collect();
+    let many = names.len();
+    names.sort_unstable();
+    names.dedup();
+    assert_eq!(names.len(), many);
 }
 
 /// While the caret stands in a line, Copy, Cut, Delete and Paste are about its text and leave the drawing alone.
@@ -1168,7 +1225,7 @@ fn a_pasted_text_makes_a_line_of_each_row() {
 
     let mut stack = Stack::default();
     let many = vec!["a"; 60].join("\n");
-    let id = stack.add(0, Text::new(items(&many), At::default(), 80.0), None).unwrap();
+    let id = stack.add(0, Text::new(items(&many), Stand::default(), 80.0), None).unwrap();
     stack.part(id, 0..many.len());
     let lines = words(&stack);
     assert_eq!((lines.len(), lines.join("\n")), (super::texts::MAX_TEXTS, many));
@@ -1189,10 +1246,10 @@ fn type_number(t: &mut TestApp, name: &str, text: &str) {
     t.frames(4);
 }
 
-/// Another place on an axis, given at one label, is that of every line and shows at every label. An axis no one knows is
-/// called what the font calls it.
+/// Another place on an axis, given at a label, is that of this line and of the strip while the line is in use, and of no other
+/// line. An axis no one knows is called what the font calls it.
 #[test]
-fn an_axis_changed_at_one_label_changes_at_all() {
+fn an_axis_changed_at_one_label_changes_at_no_other() {
     let mut s = crate::places::testing::two_axes();
     s.edit("an axis of its own", |font| {
         std::sync::Arc::make_mut(&mut font.axes)[1].tag = "BRED".into();
@@ -1202,15 +1259,20 @@ fn an_axis_changed_at_one_label_changes_at_all() {
     let texts = json!({"texts": [{"text": "n", "size": 60.0}, {"text": "nn", "size": 60.0}]});
     s.execute("font.record.note", &json!({"name": RECORD, "value": texts})).unwrap();
     let mut t = opened(s, json!({"place": "edit", "glyph": "n", "fit": false}));
+    // From the top: the labels, then the strip.
     let numbers = |t: &mut TestApp| {
         let all = t.ok("ui.elements", json!({"role": "spinButton", "prefix": "Breadth"}));
-        all["elements"].as_array().unwrap().iter().map(|e| e["value"].to_string()).collect::<Vec<_>>()
+        let top = |e: &&Value| e["rect"][1].as_f64().unwrap() as i64;
+        let mut all: Vec<&Value> = all["elements"].as_array().unwrap().iter().collect();
+        all.sort_by_key(top);
+        all.iter().map(|e| e["value"].to_string()).collect::<Vec<_>>()
     };
     let before = numbers(&mut t);
-    assert!(before.len() >= 3, "two labels and the strip: {before:?}");
+    assert!(before.len() >= 3 && before.iter().all(|n| *n == before[0]), "two labels and the strip: {before:?}");
     type_number(&mut t, "Breadth", "90");
     let after = numbers(&mut t);
-    assert!(after.len() == before.len() && after.iter().all(|n| *n == after[0] && *n != before[0]), "{before:?} {after:?}");
+    assert!(after[0] != before[0] && after.last() == after.first(), "{before:?} {after:?}");
+    assert_eq!(after.iter().filter(|n| **n == before[0]).count(), 1, "the other line: {after:?}");
 }
 
 /// The zoom is typed at the lower left, and Fit Glyph brings the held letter to the size of the paper.
@@ -1245,14 +1307,14 @@ fn the_size_of_a_line_is_typed_at_its_label() {
 #[test]
 fn an_empty_text_leaves_no_step_behind() {
     let mut stack = Stack::default();
-    stack.add(0, Text::new(items("a"), At::default(), 100.0), None).unwrap();
-    let empty = stack.add(0, Text::new(Vec::new(), At::default(), 100.0), None).unwrap();
+    stack.add(0, Text::new(items("a"), Stand::default(), 100.0), None).unwrap();
+    let empty = stack.add(0, Text::new(Vec::new(), Stand::default(), 100.0), None).unwrap();
     stack.sweep(Some(empty));
     assert_eq!(words(&stack), ["a", ""], "the one with the caret stays");
     stack.sweep(None);
     assert_eq!(words(&stack), ["a"]);
     assert!(stack.undo(0) && words(&stack).is_empty(), "the next step back is the one before");
-    let only = stack.add(0, Text::new(items("o"), At::default(), 100.0), None).unwrap();
+    let only = stack.add(0, Text::new(items("o"), Stand::default(), 100.0), None).unwrap();
     stack.remove(0, only);
     stack.sweep(None);
     assert_eq!(words(&stack), [""], "there is always a line to write in");
@@ -1424,7 +1486,7 @@ fn a_word_nobody_wrote_is_not_kept_beside_a_text() {
     let id = stack.mine()[0].id;
     stack.look(id, |text| text.size = 90.0);
     assert_eq!(kept(&stack), ["Thursday"]);
-    stack.add(0, Text::new(items("Told"), At::default(), 120.0), None).unwrap();
+    stack.add(0, Text::new(items("Told"), Stand::default(), 120.0), None).unwrap();
     assert_eq!(kept(&stack), ["Told"]);
     let mut again = Stack::default();
     again.read(&stack.saved(), &doc);
@@ -1436,7 +1498,7 @@ fn a_word_nobody_wrote_is_not_kept_beside_a_text() {
     assert!(stack.undo(0));
     assert_eq!(kept(&stack), ["Told"]);
     // Nobody wrote an offered text either, until somebody writes in it.
-    stack.offer(Offer { by: "letter", name: "n".into(), text: Text::new(items("nno"), At::default(), 120.0), hold: None });
+    stack.offer(Offer { by: "letter", name: "n".into(), text: Text::new(items("nno"), Stand::default(), 120.0), hold: None });
     assert_eq!(kept(&stack), ["Told"]);
     again.read(&stack.saved(), &doc);
     assert_eq!(again.mine().iter().map(|text| text.given).collect::<Vec<_>>(), [true, false, true], "it shows again after another font");
@@ -1464,7 +1526,7 @@ fn choosing_tools_changes_neither_the_texts_nor_the_font() {
 fn a_weight_between_two_drawings_shows_and_offers_a_drawing() {
     let drawn =
         |t: &TestApp| t.app.session.font().unwrap().glyph("n").unwrap().layers.iter().filter(|l| !l.info.attrs.coordinates.is_empty()).count();
-    let weight = |t: &TestApp| t.app.places.as_ref().unwrap().first.focus.weight;
+    let weight = |t: &TestApp| t.app.places.as_ref().unwrap().view_of(false).unwrap().weight;
     for tool in ["v", "p", "o"] {
         let mut t = edit_of(with_text("n", 400.0));
         let middle = on_screen(&t, 250.0, 250.0);
@@ -1501,7 +1563,7 @@ fn a_drawing_between_two_weights_says_so_and_a_chosen_weight_shows_its_own() {
         press(&mut t, "Draw Medium here");
         t.frames(8);
         assert!(draws_between(&t) && shows(&mut t, "layer at 500"), "{way}");
-        let weight = t.app.places.as_ref().unwrap().first.focus.weight;
+        let weight = t.app.places.as_ref().unwrap().view_of(false).unwrap().weight;
         let (name, nth) = if weight == 0 { ("Regular", "1") } else { ("Bold", "2") };
         match way {
             "key" => chord(&mut t, nth),
@@ -1516,7 +1578,7 @@ fn a_drawing_between_two_weights_says_so_and_a_chosen_weight_shows_its_own() {
         }
         t.frames(6);
         own(&mut t, way);
-        assert_eq!(t.app.places.as_ref().unwrap().first.focus.weight, weight, "{way}");
+        assert_eq!(t.app.places.as_ref().unwrap().view_of(false).unwrap().weight, weight, "{way}");
     }
 }
 
@@ -1587,12 +1649,8 @@ fn the_line_in_use_follows_an_axis_between_two_weights() {
     for part in [0.3, 0.6] {
         let at = (ends[0] + (ends[1] - ends[0]) * part).round();
         let mut places = t.app.places.take().unwrap();
-        let location = places.with(&mut t.app, false, |_, cx| {
-            let mut location = cx.view.weight().unwrap().location.clone();
-            location[cx.view.doc.along.unwrap()] = at;
-            location
-        });
-        places.stand(&mut t.app, false, &location.unwrap());
+        let to = places.stand_of(false).unwrap().with(places.doc.as_ref().unwrap().along.unwrap(), at);
+        places.move_to(&mut t.app, false, to);
         t.app.places = Some(places);
         t.frames(5);
         let state = crate::places::frame::work::whole("edit", t.app.places.as_ref().unwrap().first.made["edit"].as_ref());
@@ -1630,12 +1688,15 @@ fn a_letter_opened_from_a_word_stands_in_that_word() {
     let at = json!({"place": "edit", "glyph": "n", "fit": false, "word": "hon", "item": 2, "weight": 2});
     go(&mut t, at.clone());
     t.frames(6);
-    let focus = |t: &TestApp| t.app.places.as_ref().unwrap().first.focus.clone();
-    assert_eq!((&*focus(&t).glyph, focus(&t).weight), ("n", 2));
+    let held = |t: &TestApp| {
+        let places = t.app.places.as_ref().unwrap();
+        (places.glyph_of(false), places.view_of(false).unwrap().weight)
+    };
+    assert_eq!(held(&t), ("n".into(), 2));
     assert_eq!((written(&t), labels(&mut t)), (vec!["nn".to_string()], 2));
     go(&mut t, at);
     t.frames(6);
-    assert_eq!(&*focus(&t).glyph, "n");
+    assert_eq!(&*held(&t).0, "n");
     assert_eq!(labels(&mut t), 2, "nothing is offered twice");
     key(&mut t, "t", json!({}));
     t.ok("ui.text", json!({"text": "H"}));
@@ -1707,7 +1768,7 @@ fn a_letter_pressed_during_a_drag_changes_neither_tool_nor_place() {
     {
         let mut t = edit_of(with_text("n", 400.0));
         key(&mut t, tools, json!({}));
-        let (was, weight) = (tool(&t), t.app.places.as_ref().unwrap().first.focus.weight);
+        let (was, weight) = (tool(&t), t.app.places.as_ref().unwrap().view_of(false).unwrap().weight);
         // Across the letter, from beside it to beside it.
         let (from, to) = (on_screen(&t, -40.0, 250.0), on_screen(&t, 520.0, 250.0));
         let modifiers = Modifiers { shift, ..Modifiers::NONE };
@@ -1721,8 +1782,8 @@ fn a_letter_pressed_during_a_drag_changes_neither_tool_nor_place() {
         t.frames(2);
         t.frame_with(vec![button(to, false)]);
         t.frames(3);
-        let first = &t.app.places.as_ref().unwrap().first;
-        assert_eq!((first.place, tool(&t), first.focus.weight), ("edit", was, weight), "{tools}, {letter:?}");
+        let places = t.app.places.as_ref().unwrap();
+        assert_eq!((places.first.place, tool(&t), places.view_of(false).unwrap().weight), ("edit", was, weight), "{tools}, {letter:?}");
         let font = t.app.session.font().unwrap();
         let layers = &font.glyph("n").unwrap().layers;
         let there: Vec<_> = layers.iter().flat_map(|l| &l.info.guides).collect();
@@ -2296,18 +2357,24 @@ fn all_masters_stand_over_the_word_which_stays() {
     show(&mut t, "view.showInfo");
     go(&mut t, json!({"place": "edit", "glyph": "o", "fit": false}));
     t.frames(4);
-    let named = |t: &TestApp| ["Regular", "Bold"].map(|name| t.frames.texts().iter().filter(|run| run.text == name).count());
-    let (before, had) = (steps(&t), named(&t));
+    let paper = |t: &TestApp| t.app.view.canvas.rect;
+    let named = |t: &TestApp| {
+        let texts = t.frames.texts();
+        ["Regular", "Bold"].map(|name| texts.iter().filter(|run| run.text == name && paper(t).contains(run.rect.center())).count())
+    };
+    let before = steps(&t);
+    assert_eq!(named(&t), [1, 0], "the label of the word");
     t.ok("engine.execute", json!({"command": "edit.showAllMasters", "params": {}}));
     t.frames(8);
     assert_eq!((written(&t), held(&t), steps(&t)), (vec!["noh".to_string()], "o".to_string(), before));
-    let focus = t.app.places.as_ref().unwrap().first.focus.clone();
-    assert_eq!(named(&t), had.map(|count| count + 1), "each line has its name");
-    assert_eq!((&*focus.glyph, focus.weight), ("o", 0));
+    let weight = t.app.places.as_ref().unwrap().view_of(false).unwrap().weight;
+    // The two lines fill the paper, and their label has no name for two weights.
+    assert_eq!(named(&t), [1, 1], "each line has its name");
+    assert_eq!((held(&t).as_str(), weight), ("o", 0));
 
     // The numbers of the held letter end above the line of the next weight.
     let numbers = rect(&mut t, "Width 490");
-    let paper = t.app.view.canvas.rect;
+    let paper = paper(&t);
     let bold = t.frames.texts().iter().find(|run| run.text == "Bold" && paper.contains(run.rect.center())).unwrap().rect;
     let up = |t: &TestApp, y: f64| on_screen(t, 0.0, 0.0).y - on_screen(t, 0.0, y).y;
     let ascender = t.app.models.canvas.glyph.as_ref().unwrap().ascender;
@@ -2348,7 +2415,7 @@ fn undo_shows_what_it_changes() {
     let bar = |glyph: &str, layer: &str| json!({"command": "path.addRectangle", "params": {"glyph": glyph, "layer": layer, "x": 0, "y": 600, "width": 50, "height": 50}});
     let master = |t: &TestApp| {
         let places = t.app.places.as_ref().unwrap();
-        places.doc.as_ref().unwrap().weights[places.first.focus.weight].drawn.clone()
+        places.view_of(false).unwrap().weight().unwrap().drawn.clone()
     };
     let light = masters(&t.app.session)[0].clone();
     t.ok("engine.execute", bar("o", &light));
@@ -2954,7 +3021,7 @@ fn a_glyph_opens_in_a_new_line() {
 /// A digit alone changes nothing, whatever tool is on; with Ctrl it holds a master, in other places too.
 #[test]
 fn a_digit_holds_a_master_only_with_ctrl() {
-    let weight = |t: &TestApp| t.app.places.as_ref().unwrap().first.focus.weight;
+    let weight = |t: &TestApp| t.app.places.as_ref().unwrap().view_of(false).unwrap().weight;
     for at in [
         json!({"place": "edit", "tool": "select"}),
         json!({"place": "edit", "tool": "space"}),
