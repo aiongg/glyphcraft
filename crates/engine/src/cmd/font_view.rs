@@ -240,6 +240,14 @@ fn filter_name(p: &Params) -> Result<String> {
     gq::check_filter_name(p.str("name")?).map_err(|e| bad(p, "name", e))
 }
 
+/// A folder's name; an empty one is refused in the words the folder's dialog shows.
+fn folder_name(p: &Params, name: &str) -> Result<String> {
+    if name.trim().is_empty() {
+        return Err(p.bad("type a name for the folder"));
+    }
+    gq::check_filter_name(name).map_err(|e| bad(p, "name", e))
+}
+
 /// The names of `glyphs`, a single character typed for a glyph replaced by its name.
 fn opt_list_names(s: &mut Session, p: &Params) -> Result<Option<Vec<String>>> {
     let Some(texts) = p.opt_strings("glyphs")? else { return Ok(None) };
@@ -581,14 +589,17 @@ fn add_list_filter(s: &mut Session, v: &Value) -> Result<Value> {
 
 fn add_filter_folder(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("fontView.addFilterFolder", v)?;
-    let name = filter_name(&p)?;
+    let name = folder_name(&p, p.str("name")?)?;
     add(s, &p, "parent", Filter::Folder { name, children: Vec::new() })
 }
 
 fn edit_filter(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("fontView.editFilter", v)?;
     let (shelf, at) = filter_path(&p, "filter")?;
+    let mut items = shelf.read(s)?;
+    let current = gq::filter_at(&items, &at).map_err(|e| bad(&p, "filter", e))?.clone();
     let name = match p.opt_str("name")? {
+        Some(n) if matches!(current, Filter::Folder { .. }) => Some(folder_name(&p, n)?),
         Some(n) => Some(gq::check_filter_name(n).map_err(|e| bad(&p, "name", e))?),
         None => None,
     };
@@ -597,8 +608,6 @@ fn edit_filter(s: &mut Session, v: &Value) -> Result<Value> {
     if name.is_none() && rules.is_none() && glyphs.is_none() {
         return Err(p.bad("give `name`, `rules` or `glyphs`"));
     }
-    let mut items = shelf.read(s)?;
-    let current = gq::filter_at(&items, &at).map_err(|e| bad(&p, "filter", e))?.clone();
     let name = name.unwrap_or_else(|| current.name().to_string());
     let changed = match current {
         Filter::Smart { rules: old, .. } => {
