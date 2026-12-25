@@ -268,19 +268,21 @@ impl Lists {
         }
     }
 
-    /// The row that was to come: the first of its list that the font did not have. The change it comes with is the next one;
-    /// without it, it does not come.
+    /// The row that was to come: the first of its list that the font did not have. An axis comes with the next change or not at all; a
+    /// master or a style is waited for, as the dialog it comes from may stay open for a while.
     fn arrived(&mut self, doc: &Doc) -> Option<Pick> {
-        let (id, before, tab) = self.coming.take_if(|(_, before, _)| !Arc::ptr_eq(before, &doc.font))?;
-        if id != doc.id {
-            return None;
-        }
-        let font = &doc.font;
-        match tab {
+        let (id, before, tab) = self.coming.as_ref().filter(|(_, before, _)| !Arc::ptr_eq(before, &doc.font))?;
+        let (font, tab, same) = (&doc.font, *tab, *id == doc.id);
+        let row = match tab {
+            _ if !same => None,
             Tab::Masters => font.masters.iter().find(|one| before.master(&one.id).is_err()).map(|one| Pick::Master(one.id.clone())),
             Tab::Styles => font.instances.iter().position(|one| before.instances.iter().all(|had| had.style_id != one.style_id)).map(Pick::Style),
             Tab::Axes => font.axes.iter().position(|one| before.axes.iter().all(|had| had.id != one.id)).map(Pick::Axis),
+        };
+        if row.is_some() || !same || matches!(tab, Tab::Axes) {
+            self.coming = None;
         }
+        row
     }
 
     /// The rows of the front list, of which `marked` is selected.

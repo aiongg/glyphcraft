@@ -24,7 +24,7 @@ use glyphcraft_engine::Session;
 use glyphcraft_engine::cmd::stroke::shown_outline;
 use glyphcraft_engine::interp_cache::{SessionInterpExt as _, parts_read, unblended};
 use glyphcraft_model::alternates::switches_at;
-use glyphcraft_model::{Font, Glyph, axes, metric};
+use glyphcraft_model::{Axes, Font, Glyph, axes, metric};
 
 use super::doc::Doc;
 use super::weights::Weight;
@@ -109,8 +109,8 @@ impl WeightKey {
 struct Kept {
     drawn: Rc<Drawn>,
     made_of: Parts,
-    /// The masters it was read with.
-    masters: usize,
+    /// The masters it was read with, and the axes: the place it is kept by is a list in their order.
+    masters: (usize, Axes),
 }
 
 /// A letter to make at a place on the axes. At a drawn weight, `master` is what draws it when it cannot be made there.
@@ -140,7 +140,8 @@ pub struct Store {
 impl Kept {
     /// Whether the letter is still as `font` has it.
     fn holds(&self, font: &Font) -> bool {
-        self.masters == masters_of(font) && self.made_of.stand_in(font)
+        let (masters, axes) = masters_of(font);
+        self.masters.0 == masters && self.masters.1.shares(&axes) && self.made_of.stand_in(font)
     }
 }
 
@@ -202,8 +203,8 @@ fn gone_on(location: &[f64], from: &[f64], to: &[f64]) -> Option<Vec<f64>> {
     (there != location).then_some(there)
 }
 
-fn masters_of(font: &Font) -> usize {
-    Arc::as_ptr(&font.masters) as usize
+fn masters_of(font: &Font) -> (usize, Axes) {
+    (Arc::as_ptr(&font.masters) as usize, font.axes.clone())
 }
 
 impl Store {

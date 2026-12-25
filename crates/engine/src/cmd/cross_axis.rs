@@ -280,7 +280,6 @@ fn card_cells(font: &Font, defaults: &[f64], side: &[(String, f64)]) -> Value {
 fn draft(s: &mut Session, v: &Value) -> Result<Value> {
     let _p = Params::new("font.crossAxisMappings.draft", v)?;
     let font = s.font()?;
-    let master = font.masters.first();
     let place = font.masters.first().map(|m| m.location.in_order(&font.axes)).unwrap_or_default();
     let defaults: Vec<f64> = (0..font.axes.len()).map(|i| place.get(i).copied().unwrap_or(0.0)).collect();
     let axes: Vec<Value> = font.axes.iter().zip(&defaults).map(|(a, d)| json!({ "tag": a.tag, "name": a.name, "default": d })).collect();

@@ -499,14 +499,14 @@ impl Matched<'_> {
         plan.along.iter().chain(&plan.letters).filter(|n| self.here(n).is_none()).cloned().collect()
     }
 
-    /// Takes the letters of `plan` over into `font`, the font [`Matched::now`] on its way to change: at the drawing `only`
+    /// Takes the letters of `plan` over into `font`, the font [`Matched::now`] on its way to change, whose numbers the axes of
+    /// [`Matched::then`] have: at the drawing `only`
     /// of it, or at all of them. `kin` says that both are the same font at different times, so that everything else a
     /// letter holds comes back with it. Returns the layers whose hints came with them, and the letters with a layer that
     /// comes back where another source of the letter stands by now: that layer is left out of interpolation.
     pub(crate) fn take(&self, font: &mut Font, plan: &Plan, only: Option<&str>, kin: bool) -> (Renumbered, Vec<String>) {
-        let numbered = self.then.with_ids_of(&[&*font]);
-        let keyed = image_carry::keyed(&numbered);
-        let from = keyed.as_ref().unwrap_or(&numbered);
+        let keyed = image_carry::keyed(self.then);
+        let from = keyed.as_ref().unwrap_or(self.then);
         let copies = Copies::new(self.then, self.now);
         let mut taking = Taking { matched: self, from, kin, copies, places: Places::of(font), done: Renumbered::default(), left_out: Vec::new() };
         let mut codes: HashSet<u32> = font.glyphs.iter().flat_map(|g| g.unicodes.iter().copied()).collect();

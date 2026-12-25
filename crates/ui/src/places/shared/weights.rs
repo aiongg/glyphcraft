@@ -200,7 +200,7 @@ pub fn run(font: &Font, row: &[Weight], (along, passing): (Option<usize>, Option
         return Some(Scale { axis: 0, tag: String::new(), name: String::new(), at, home, stops, map: axes::mapping(font, usize::MAX) });
     };
     let named = font.axes.get(axis)?;
-    let of = |w: &Weight| w.location.design(&font.axes, axis);
+    let of = |w: &Weight| axes::design_value(&w.location, axis);
     let stops: Vec<f64> = row.iter().enumerate().filter(|(i, _)| Some(*i) != passing).map(|(_, w)| of(w)).collect();
     let (low, high) = (stops.first().copied()?, stops.last().copied()?);
     let origin = axes::origin(font).or(font.masters.first())?;
