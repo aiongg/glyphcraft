@@ -194,6 +194,7 @@ transform.slantRight
 transform.slantDown
 transform.slantUp
 transform.again
+transform.each
 transform.alignLeft
 transform.alignCenterHorizontal
 transform.alignRight

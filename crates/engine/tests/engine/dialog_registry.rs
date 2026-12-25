@@ -121,7 +121,10 @@ const WINDOW_DIALOGS: &[(&str, Answer)] = &[
     ("os2_bits.rs", Query("font.customParameters.editor")),
     ("overlay_fonts.rs", Dialogs(&["dialog.overlayFonts"])),
     ("panose.rs", Query("font.customParameters.editor")),
-    ("path.rs", Dialogs(&["dialog.transformations", "dialog.transformMetrics", "dialog.findOutline", "dialog.filterChangeWeight"])),
+    (
+        "path.rs",
+        Dialogs(&["dialog.transformations", "dialog.transformEach", "dialog.transformMetrics", "dialog.findOutline", "dialog.filterChangeWeight"]),
+    ),
     ("primitive_measurements.rs", Dialogs(&["dialog.primitiveMeasurements"])),
     ("print.rs", Query("font.proofStyles")),
     ("record_table.rs", Query("font.customParameters.editor")),
