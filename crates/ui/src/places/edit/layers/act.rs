@@ -15,6 +15,7 @@ use super::behind::{self, Source};
 use super::special::{self, TAG};
 use super::tree::{Item, Key, versions};
 use super::{Layers, PaneWords, Peek, StepWords, batch, edit_sketch, name_of, note, shown, step, take};
+use crate::app::targets::no_drawing;
 use crate::app::tongue::Tongue;
 use crate::places::PlaceCx;
 use crate::places::edit::Edit;
@@ -649,15 +650,16 @@ impl Layers {
         let line = ui.available_rect_before_wrap();
         let side = part::slot();
         let square = |x: f32| Way::of(line).rect(Rect::from_min_size(pos2(x, line.center().y - side / 2.0), vec2(side, side)));
-        let none = here.is_none();
+        let why = here.is_none().then(|| Tongue::of(ui).message(&no_layer(cx)).into_owned());
+        let why = why.as_deref();
         let mut x = line.left() + part::S;
-        let add = IconButton::new(Icon::Behind, words.add_glyph.as_str()).flies().off(none).show(ui, square(x));
+        let add = IconButton::new(Icon::Behind, words.add_glyph.as_str()).flies().off_for(why).show(ui, square(x));
         x += side;
-        let style = IconButton::new(Icon::Weights, words.add_style.as_str()).flies().off(none).show(ui, square(x));
+        let style = IconButton::new(Icon::Weights, words.add_style.as_str()).flies().off_for(why).show(ui, square(x));
         x += side;
-        let picture = IconButton::new(Icon::Picture, words.add_picture.as_str()).off(none).show(ui, square(x));
+        let picture = IconButton::new(Icon::Picture, words.add_picture.as_str()).off_for(why).show(ui, square(x));
         x += side + part::S;
-        let color = IconButton::new(Icon::ColorLayer, words.add_color.as_str()).flies().off(none).show(ui, square(x));
+        let color = IconButton::new(Icon::ColorLayer, words.add_color.as_str()).flies().off_for(why).show(ui, square(x));
 
         let lit = here.map_or_else(Vec::new, |(glyph, master)| {
             let font = Arc::clone(&cx.view.doc.font);
@@ -675,13 +677,13 @@ impl Layers {
         let trash = IconButton::new(Icon::Trash, words.delete_layer.as_str()).key("Del").off(!can_delete(&lit)).show(ui, square(x)).clicked();
         let by_key = can_delete(&picked) && used::takes(ui, || Thing::of(&picked));
         x -= side;
-        let layer = IconButton::new(Icon::LayerAdd, words.new_layer.as_str()).off(none).show(ui, square(x));
+        let layer = IconButton::new(Icon::LayerAdd, words.new_layer.as_str()).off_for(why).show(ui, square(x));
         // A group is made of the rows of the background that are selected.
         let grouped = lit.iter().any(|k| matches!(k, Key::Free(_) | Key::Behind(_)));
         x -= side;
         let group = IconButton::new(Icon::Folder, words.new_group.as_str()).off(!grouped).show(ui, square(x));
         x -= side;
-        let version = IconButton::new(Icon::VersionAdd, words.new_version.as_str()).off(none).show(ui, square(x));
+        let version = IconButton::new(Icon::VersionAdd, words.new_version.as_str()).off_for(why).show(ui, square(x));
 
         let Some((glyph, master)) = here else { return };
         let font = Arc::clone(&cx.view.doc.font);
@@ -906,5 +908,17 @@ pub(crate) fn menu_picked(edit: &mut Edit, picked: &'static str, _: &mut PlaceCx
     match Peek::of_command(picked) {
         Some(peek) => edit.canvas.layers.want(peek),
         None => edit.canvas.layers.asked = Some(picked),
+    }
+}
+
+/// Why the panel shows no drawing whose layers could change.
+fn no_layer(cx: &PlaceCx<'_>) -> String {
+    let weight = cx.view.weight();
+    match weight.map(|weight| weight.drawn.as_deref().ok_or(&weight.name)) {
+        Some(Err(weight)) => no_drawing(weight),
+        Some(Ok(master)) if cx.view.doc.font.glyph(&cx.glyph).is_some_and(|glyph| glyph.layer(master).is_none()) => {
+            "the glyph has no drawing in this master".to_string()
+        }
+        _ => "select a glyph first".to_string(),
     }
 }

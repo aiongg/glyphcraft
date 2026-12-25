@@ -57,6 +57,13 @@ const COMMANDS: &[UiCommand] = &[
         params: "{on?: bool} show or hide the pane at the right of the place that has the keys (omitted: toggle); refused while the window with panels shows",
     },
     UiCommand {
+        id: SPLIT,
+        label: "Split Window",
+        menu: &["View"],
+        shortcut: None,
+        params: "{on?: bool (default: the other one), place?: glyphs | edit | marks | features | weights | proof | release (default: Glyphs, or Edit beside Glyphs)} show or hide a second place beside the one that shows; a place that is named changes the one that stands there; refused while no font is open or the window with panels shows",
+    },
+    UiCommand {
         id: "view.resetWindow",
         label: "Reset Window",
         menu: &["View"],
@@ -106,8 +113,11 @@ pub const COLOR_SHAPE: &str = "places.colorShape";
 /// Shows the panel Transform.
 pub const TRANSFORM: &str = "transform.show";
 
+/// Shows or hides the second place.
+pub const SPLIT: &str = "view.splitWindow";
+
 /// The menu rows that only the window with places has.
-pub const ROWS: &[&str] = &["view.leftPane", "view.rightPane", "view.resetWindow", "view.showMarkCloud", TRANSFORM];
+pub const ROWS: &[&str] = &["view.leftPane", "view.rightPane", SPLIT, "view.resetWindow", "view.showMarkCloud", TRANSFORM];
 /// The menu row that only the window with panels has: Reset Window does its work here.
 pub const PANELS_ROW: &str = "window.resetLayout";
 
@@ -221,6 +231,19 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
         "view.leftPane" | "view.rightPane" => {
             let on = flag(p, "on")?;
             with(app, |places, _| places.show_pane(command.id == "view.leftPane", on))
+        }
+        SPLIT => {
+            let on = flag(p, "on")?;
+            let place = match string(p, "place")? {
+                Some(id) => {
+                    Some(super::def(moved::place(id)).filter(|def| def.shows && def.id != super::start::DEF.id).ok_or("there is no such place")?.id)
+                }
+                None => None,
+            };
+            with(app, |places, app| {
+                places.read(app);
+                places.split(app, place, on)
+            })
         }
         "view.resetWindow" => reset(app),
         COLOR_SHAPE => with(app, |places, app| {

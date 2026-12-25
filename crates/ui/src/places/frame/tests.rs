@@ -486,6 +486,41 @@ fn the_pane_rows_show_and_hide_one_pane() {
     assert_eq!(row(&mut t, "view.rightPane"), (json!(true), json!(true)));
 }
 
+/// The row in View and Search put a second place beside the one that shows and take it away; it comes back while all panes
+/// are hidden, and one that is named stands in it.
+#[test]
+fn a_second_place_opens_from_the_menu_and_from_search() {
+    let mut t = window();
+    go(&mut t, json!({"place": "edit"}));
+    let two = |t: &TestApp| {
+        let places = t.app.places.as_ref().unwrap();
+        (places.first.place, places.second.as_ref().filter(|_| places.is_split()).map(|slot| slot.place))
+    };
+    let choose = |t: &mut TestApp| {
+        t.ok("ui.menu.invoke", json!({"command": "view.splitWindow"}));
+        t.frames(3);
+    };
+    choose(&mut t);
+    assert_eq!(two(&t), ("edit", Some("glyphs")));
+    t.ok("engine.execute", json!({"command": "view.splitWindow", "params": {"place": "weights"}}));
+    t.frames(3);
+    assert_eq!(two(&t), ("edit", Some("weights")));
+
+    key(&mut t, "Backslash", json!({}));
+    assert_eq!(two(&t), ("edit", None), "hidden with all panes");
+    choose(&mut t);
+    assert_eq!(two(&t), ("edit", Some("weights")), "what stood there comes back");
+    choose(&mut t);
+    assert!(t.app.places.as_ref().unwrap().second.is_none());
+
+    let names = answers(&mut t, "side by side");
+    assert!(names.iter().any(|name| name.starts_with("Split Window")), "{names:?}");
+    key(&mut t, "Escape", json!({}));
+    go(&mut t, json!({"place": "glyphs"}));
+    choose(&mut t);
+    assert_eq!(two(&t), ("glyphs", Some("edit")));
+}
+
 /// The words of a place about its command stand in the place of the notice; those about a failure do not.
 #[test]
 fn what_a_place_says_of_its_command_stands_for_the_notice() {

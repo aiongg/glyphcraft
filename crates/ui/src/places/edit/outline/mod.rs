@@ -311,14 +311,31 @@ impl Outline {
         let desk = canvas.desk().shrink(gap::M);
         let x = (foot.x - room.x / 2.0).min(desk.right() - room.x).max(desk.left());
         let y = (foot.y + gap::S).min(desk.bottom() - room.y).max(desk.top());
-        let pressed = kit::part(ui, Rect::from_min_size(pos2(x, y), room), "draw here", Layout::left_to_right(Align::Center), |ui| {
-            kit::button(ui, &words, true, true).clicked()
-        });
+        let at = clear_of(Rect::from_min_size(pos2(x, y), room), &canvas.labelled, desk);
+        let pressed = kit::part(ui, at, "draw here", Layout::left_to_right(Align::Center), |ui| kit::button(ui, &words, true, true).clicked());
         if pressed {
             self.tried = None;
             canvas.layers.draw_between(ui, cx);
         }
     }
+}
+
+/// `rect` moved off `taken`, what stands over the canvas already: to the right of it, such as of Add Line under the last
+/// line, else, where `desk` has no room there, over it, such as over the label of the next line. In a paper too small for
+/// both it stays on it.
+pub(in crate::places::edit) fn clear_of(rect: Rect, taken: &[Rect], desk: Rect) -> Rect {
+    let mut at = rect;
+    // Each turn leaves one of them behind.
+    for _ in taken {
+        let Some(other) = taken.iter().find(|other| other.intersects(at)) else { break };
+        let right = other.right() + gap::S;
+        at = if right + at.width() <= desk.right() {
+            Rect::from_min_size(pos2(right, at.top()), at.size())
+        } else {
+            Rect::from_min_size(pos2(rect.left(), (other.top() - gap::S - at.height()).max(desk.top())), at.size())
+        };
+    }
+    at
 }
 
 /// The letter whose black a press was on. The one whose room it was in counts too with `room` set, when it has nothing drawn,

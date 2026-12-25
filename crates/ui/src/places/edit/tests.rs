@@ -11,6 +11,7 @@ use glyphcraft_textlayout::Item;
 use serde_json::{Value, json};
 
 use super::eye::Eye;
+use super::outline::clear_of;
 use super::texts::{Offer, Own, RECORD, Stack, Text, follow, followed, joined};
 use crate::places::shared::stand::Stand;
 use crate::places::testing::{
@@ -1560,6 +1561,30 @@ fn a_weight_between_two_drawings_shows_and_offers_a_drawing() {
             assert_ne!(weight(&t), 1, "{tool}: it shows with the weight it belongs to");
         }
         assert!(draws_between(&t), "{tool}: the new drawing is the one on the canvas");
+    }
+}
+
+/// The offer to draw stands beside Add Line under the last line, and over the label of the next line, not on them.
+#[test]
+fn the_offer_to_draw_covers_nothing_one_can_press() {
+    let mut t = edit_of(with_text("n", 143.0));
+    let middle = on_screen(&t, 250.0, 250.0);
+    go(&mut t, json!({"place": "edit", "weight": 1, "fit": false}));
+    t.frames(6);
+    click(&mut t, middle);
+    t.frames(2);
+    let (offer, add) = (rect(&mut t, "Draw Medium here"), rect(&mut t, "Add Line"));
+    assert!(!offer.intersects(add), "{offer:?} lies over {add:?}");
+
+    let desk = Rect::from_min_max(pos2(0.0, 0.0), pos2(400.0, 300.0));
+    let offer = Rect::from_min_max(pos2(10.0, 100.0), pos2(150.0, 130.0));
+    let add = Rect::from_min_max(pos2(4.0, 100.0), pos2(28.0, 126.0));
+    let label = Rect::from_min_max(pos2(0.0, 110.0), pos2(400.0, 134.0));
+    for (taken, moves) in [(vec![], (false, false)), (vec![add], (true, false)), (vec![label], (false, true)), (vec![add, label], (false, true))] {
+        let at = clear_of(offer, &taken, desk);
+        assert!(taken.iter().all(|other| !other.intersects(at)) && desk.contains_rect(at), "{at:?} on {taken:?}");
+        assert_eq!((at.left() > offer.left(), at.top() < offer.top()), moves, "{taken:?}");
+        assert_eq!(at.size(), offer.size());
     }
 }
 

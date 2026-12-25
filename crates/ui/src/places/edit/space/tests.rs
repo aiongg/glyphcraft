@@ -13,6 +13,7 @@ use glyphcraft_spacing::{Field, glyph_metric};
 use serde_json::{Value, json};
 
 use super::agree;
+use super::both_sides;
 use super::compare::Compare;
 use super::paint::{places, shares};
 use super::sides::{self as rules, Kind};
@@ -58,6 +59,19 @@ fn arrows_move_the_held_side_and_its_followers() {
     chord(&mut t, "z");
     chord(&mut t, "z");
     assert_eq!((sides(&t, "n", 0), sides(&t, "h", 0)), (n, h));
+}
+
+/// Between masters the sides are rarely whole; the numbers under the letters of the list are, so that those of two cells
+/// stay apart.
+#[test]
+fn the_numbers_under_the_letters_have_no_decimals_between_masters() {
+    let mut t = opened("n");
+    go(&mut t, json!({"place": "edit", "axes": {"wght": 333}}));
+    let view = t.app.places.as_ref().unwrap().view_of(false).unwrap();
+    let n = view.get("n");
+    assert!(n.left().fract() != 0.0 || n.right().fract() != 0.0, "{} {}", n.left(), n.right());
+    let said = both_sides(&view, "n");
+    assert!(!said.contains('.'), "{said}");
 }
 
 /// Up and Down go from one side to the other, Shift takes ten units, and Tab goes on to the next letter, with Shift back.

@@ -26,11 +26,18 @@ pub struct Choice<T> {
     key: &'static str,
     icon: Option<Icon>,
     off: bool,
+    why: String,
 }
 
 impl<T> Choice<T> {
     pub fn new(value: T, words: impl Into<String>) -> Choice<T> {
-        Choice { value, words: words.into(), note: String::new(), key: "", icon: None, off: false }
+        Choice { value, words: words.into(), note: String::new(), key: "", icon: None, off: false, why: String::new() }
+    }
+
+    /// Off for the reason `why`, which its tooltip in the menu gives.
+    #[must_use]
+    pub fn off_for(self, why: impl Into<String>) -> Self {
+        Choice { off: true, why: why.into(), ..self }
     }
 
     /// Quiet words after it in the open list.
@@ -141,6 +148,9 @@ impl<'a, T: Clone + PartialEq> List<'a, T> {
             let mut entry = Entry::new(nth, choice.words.clone()).enabled(!choice.off).checked(chosen == Some(nth));
             if let Some(icon) = choice.icon {
                 entry = entry.icon(icon.spec());
+            }
+            if !choice.why.is_empty() {
+                entry = entry.disabled_reason(choice.why.clone());
             }
             match (choice.key, choice.note.as_str()) {
                 ("", "") => entry,

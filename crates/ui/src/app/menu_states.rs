@@ -88,6 +88,7 @@ pub const SWITCHES: &[&str] = &[
     "script.recordMacro",
     "view.leftPane",
     "view.rightPane",
+    crate::places::commands::SPLIT,
 ];
 
 /// Edit menu rows that a focused list or text mode takes before the selection is asked (`app::clipboard`).
@@ -217,6 +218,7 @@ fn checked(app: &GlyphCraftApp, id: &str) -> Option<bool> {
         "window.palette" => crate::shell::window::palette_shows(app),
         "view.leftPane" => app.places.as_ref().is_some_and(|places| places.pane_shows(true)),
         "view.rightPane" => app.places.as_ref().is_some_and(|places| places.pane_shows(false)),
+        crate::places::commands::SPLIT => app.places.as_ref().is_some_and(|places| places.is_split()),
         "window.previewPanel" => shows(PanelId::Preview),
         "view.animateAxis" => app.view.preview.sweep.is_some(),
         "audit.showPanel" => shows(PanelId::FontAudit),
