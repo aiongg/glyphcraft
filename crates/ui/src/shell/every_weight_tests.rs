@@ -215,3 +215,59 @@ fn a_switch_in_every_master_names_its_step_by_the_way_it_went() {
         assert_eq!(every.command.params["steps"].as_array().map(Vec::len), Some(2), "{id} {given}");
     }
 }
+
+/// "Drawn from" gives each master its own layer of the component's glyph. A master without one, and one that stands elsewhere on
+/// the axis, keeps what it has and is named.
+#[test]
+fn a_component_is_drawn_from_its_own_layer_in_every_master() {
+    let mut t = started();
+    let ids = masters(&t.app.session);
+    let (light, bold) = (ids[0].clone(), ids[1].clone());
+    t.ok("engine.execute", json!({"command": "glyph.addComponent", "params": {"glyph": "h", "component": "o", "allMasters": true}}));
+    t.app
+        .session
+        .edit("layers of o, and places on the axis", |font| {
+            {
+                let mut o = font.glyph_mut("o")?;
+                for (id, master, name) in
+                    [("wide-l", &light, "Wide"), ("wide-b", &bold, "Wide"), ("only-l", &light, "Only"), ("only-b", &bold, "Other")]
+                {
+                    let mut layer = o.layer(master).cloned().unwrap();
+                    layer.id = id.into();
+                    layer.info.name = Some(name.into());
+                    o.layers.push(layer);
+                }
+            }
+            for (layer, at) in font.glyph_mut("h")?.layers.iter_mut().zip([200.0, 800.0]) {
+                let Some(Shape::Component(part)) = layer.shapes.get_mut(1) else { panic!("no component") };
+                part.set_location(&[("wght".to_string(), at)].into());
+            }
+            Ok(())
+        })
+        .unwrap();
+    go(&mut t, json!({"place": "edit", "glyph": "h"}));
+    t.ok("engine.execute", json!({"command": "edit.toggleMatchWhenEditing", "params": {"on": true}}));
+    for (key, chosen, in_bold) in [
+        ("layerName", json!(light), Some(json!(bold))),
+        ("layerName", json!(bold), None),
+        ("layerName", json!("wide-l"), Some(json!("wide-b"))),
+        ("layerName", json!("only-l"), None),
+        ("layerName", json!(""), Some(json!(""))),
+        ("location", json!({"wght": 450.0}), None),
+        ("location", json!({}), Some(json!({}))),
+    ] {
+        let params = json!({"glyph": "h", "layer": light, "component": 1, key: chosen});
+        let command = craft::ui::runtime::commands::CommandRef::with_params(crate::shell::drawn_from::COMMAND, params.clone());
+        let every = super::everywhere(&t.app, &command).unwrap_or_else(|| panic!("{key} {chosen} stays in one master"));
+        let named: Vec<&str> = every.left_out.iter().map(|(name, _)| name.as_str()).collect();
+        let Some(expected) = in_bold else {
+            assert_eq!((every.command.id.as_str(), &every.command.params), (command.id.as_str(), &params), "{key} {chosen}");
+            assert_eq!(named, ["Bold"], "{key} {chosen}");
+            continue;
+        };
+        let steps = every.command.params["steps"].as_array().unwrap();
+        let sent: Vec<(&Value, &Value)> = steps.iter().map(|step| (&step["params"]["layer"], &step["params"][key])).collect();
+        assert_eq!(sent, [(&json!(light), &chosen), (&json!(bold), &expected)], "{key} {chosen}");
+        assert!(named.is_empty(), "{key} {chosen}: {named:?}");
+    }
+}

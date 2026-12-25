@@ -16,6 +16,7 @@ pub mod components;
 pub mod context_menu;
 pub mod disk_watch;
 pub mod dock;
+pub mod drawn_from;
 pub mod encoding;
 pub mod every_master;
 pub mod every_weight;
