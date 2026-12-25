@@ -138,8 +138,9 @@ impl AboutText {
 /// The dialog's body: the name, the version, the graphics line and the licences in a list that scrolls.
 pub fn view(ui: &mut Ui, about: &AboutText) {
     let w = Env::of(ui).words::<AboutWords>();
-    // The paragraphs wrap at this width, so the dialog does not grow across the window.
-    ui.set_max_width(MAX_WIDTH_EMS * ui.text_style_height(&egui::TextStyle::Body));
+    // The paragraphs wrap at this width, so the dialog does not grow across the window, or at its edge where that is nearer.
+    let most = MAX_WIDTH_EMS * ui.text_style_height(&egui::TextStyle::Body);
+    ui.set_max_width(most.min(ui.available_width()));
     let list_height = ui.text_style_height(&egui::TextStyle::Body) * LIST_ROWS;
     Stack::new().show(ui, |ui, _| {
         Text::new(APP.name).show(ui);

@@ -179,9 +179,11 @@ spacing. At the left are a search over every field and the pages; a sign stands 
   `take_work`, outside every arrangement. Taking, saving or deleting a workspace leaves it alone.
   - A new part needs a row in `PARTS` (`frame/work.rs`): its name `<place>.<thing>`, where `ui.inspect` shows it in the
     state of the place, its limit in bytes and its rule. The limits of all parts are added up when the app is compiled:
-    with the arrangements they must fit into the 1 MB of the settings file.
+    with the arrangements they must fit into the 2 MB of the layout file.
   - Settings kept as `change.used`, one for each ready change, are not taken over: Batch Edit keeps one recipe,
     `edit.batch`.
+  - The panel Scripts shows the one editor of the Macro Panel wherever it stands, so no place gives its texts:
+    `app/script_texts.rs` has them, and `user_store` puts those the scripts folder lacks into the part `edit.scripts`.
   - A part that is too large costs only itself. Marks drop the oldest, lists of texts leave out what does not fit, and
     of anything else the last value that fitted stays. The window says so once, except for marks.
   - When both sides of the window have the part, the rule says what is kept: marks and texts are joined, lists of
@@ -261,7 +263,8 @@ the ranking by speakers are the owner's decision; keep them.
   since and Width have no property of the engine and are kept as rules in its rule language. Empty means still to be drawn:
   it leaves out what is meant to be blank (`isBlank` there, `glyphdata::is_blank` for a character), as Checks and Export do.
 - **Sets together** (`Showing::also`): sets of one group of the left pane add up, groups narrow each other (`Set::group`).
-- **What looks at every letter** (sets that fill themselves, letters out of step) waits while a button of the pointer is down.
+- **What looks at every letter** (sets that fill themselves, letters out of step, letters whose masters don't match) waits
+  while a button of the pointer is down. The masters are compared in parts, one in each pass (`Known::check_masters`).
 - **Typing over the grid** finds a letter or a sign: `Press::text` is what a key typed, and `Place::typed` gets a character that
   came without a key the window knows. Figures are the weights; `+ / , .` keep their own work. A sign that comes less than
   a second after another one goes on with it (`Glyphs::sign`): both go into the search field, which has the keyboard from

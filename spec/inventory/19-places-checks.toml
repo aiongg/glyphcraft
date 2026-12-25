@@ -5,7 +5,7 @@
 id = "places.edit.checks"
 area = "qa"
 milestone = "M5"
-summary = "The panel Checks lists what is wrong in the font, in the held glyph or in the files that would be made, a row for each kind of fault: errors, then warnings, then notes, each with its number. A press on a row shows its glyphs or pairs under it. A press on one of them goes to the place that repairs the fault, with the glyph held at the weight the fault is in, and selects the points of a fault of the drawing; a fault of the whole font leads there at once. The bottom row looks at everything again, shows the glyphs of the selected row, or of all rows, in Glyphs, and makes every repair that keeps the look of the glyphs. The menu of the panel opens the editor of the checks, saves the report as HTML, Markdown, text or JSON, shows what is ignored, and chooses the set of checks the font keeps as its own."
+summary = "The panel Checks lists what is wrong in the font, in the held glyph or in the files that would be made, a row for each kind of fault: errors, then warnings, then notes, each with its number. Glyphs whose masters don't match stand under the cause: nodes, node types, paths, components, order, direction, start node or open paths. A press on a row shows its glyphs or pairs under it. A press on one of them goes to the place that repairs the fault, with the glyph held at the weight the fault is in, and selects the points of a fault of the drawing; a fault of the whole font leads there at once. The bottom row looks at everything again, shows the glyphs of the selected row, or of all rows, in Glyphs, and makes every repair that keeps the look of the glyphs. The menu of the panel opens the editor of the checks, saves the report as HTML, Markdown, text or JSON, shows what is ignored, and chooses the set of checks the font keeps as its own."
 ref = "docs/ui-canvas.md"
 status = "inferred"
 
@@ -22,14 +22,6 @@ id = "places.edit.checksBackground"
 area = "qa"
 milestone = "M5"
 summary = "The checks run away from the window on a copy of the font, once it stood still for half a second, and the layer checks examine only glyphs that changed or whose components did. The whole font is checked while the list shows. Checks of the finished files run when one asks for the files in the list, and in Export. In a font with more than 20,000 drawings only the held glyph is checked before somebody presses Check Again."
-ref = "docs/ui-canvas.md"
-status = "inferred"
-
-[[behavior]]
-id = "places.edit.checksSign"
-area = "qa"
-milestone = "M5"
-summary = "While one draws, a warning sign at the held letter counts its faults and warnings of drawing, spacing and marks, in the colour of the worst. It stands beside the box of a part that is not drawn yet, not on it. A press opens Checks at this letter."
 ref = "docs/ui-canvas.md"
 status = "inferred"
 

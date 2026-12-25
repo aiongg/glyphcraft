@@ -84,7 +84,7 @@ impl Reach {
     }
 
     /// From and to of `rule` as a user reads them. An open side reaches to the end of the axis.
-    fn from_to(&self, rule: AxisRule) -> (f64, f64) {
+    fn user_range(&self, rule: AxisRule) -> (f64, f64) {
         let (least, most) = self.ends();
         let seen = |v: Option<f64>, open: f64| v.map_or(open, |v| self.map.to_user(v));
         if self.falls() { (seen(rule.max, least), seen(rule.min, most)) } else { (seen(rule.min, least), seen(rule.max, most)) }
@@ -433,7 +433,7 @@ fn place_on(font: &Font, layer: &Layer, axis: usize) -> Option<f64> {
 
 /// The fields From and To of `rule`, and what was done with one of them: `true` with From.
 fn from_to(ui: &mut Ui, reach: &Reach, rule: AxisRule, off: bool, words: &PaneWords) -> Option<(bool, Turn<f64>)> {
-    let ((from, to), (least, most)) = (reach.from_to(rule), reach.ends());
+    let ((from, to), (least, most)) = (reach.user_range(rule), reach.ends());
     let mut turned = None;
     // From goes no further than To, and To begins at From.
     for (first, label, title, now, ends) in [(true, &words.from, &words.from_on, from, least..=to), (false, &words.to, &words.to_on, to, from..=most)]

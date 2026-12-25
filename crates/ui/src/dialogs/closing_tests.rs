@@ -18,6 +18,7 @@ use glyphcraft_engine::Session;
 use glyphcraft_model::{AlignmentZone, Axis, Component, Font, Instance, Master, Node, NodeKind, Path as Outline, Shape};
 use serde_json::{Value, json};
 
+use super::whole_tests::{WINDOWS, as_before, cut_off, resize};
 use super::{SPECS, filters_with_params, form, generated_id};
 use crate::app::recovery::{Leftover, Problem, RecoveryHost, Snapshot};
 use crate::app::{APP, GlyphCraftApp, Msg, ViewMsg};
@@ -413,6 +414,12 @@ fn click(at: Pos2) -> Vec<Vec<Event>> {
     vec![vec![Event::PointerMoved(at)], vec![press(true)], vec![press(false)]]
 }
 
+/// What the button may be called that leaves the open dialog as it was.
+fn leaving(t: &TestApp) -> [&'static str; 6] {
+    let own = t.app.dialogs.open.as_ref().map_or("", |d| d.buttons[1]);
+    [own, "Cancel", "Close", "Done", "Later", "OK"]
+}
+
 /// The input of one way out of a dialog, a list of events a frame; `Err` says why it cannot be tried.
 fn way_out(t: &mut TestApp, way: &str) -> Result<Vec<Vec<Event>>, String> {
     /// Height of a dialog's header, in points.
@@ -427,8 +434,8 @@ fn way_out(t: &mut TestApp, way: &str) -> Result<Vec<Vec<Event>>, String> {
     }
     let found = buttons(t);
     let cross = way == "×";
-    let own = t.app.dialogs.open.as_ref().map_or("", |d| d.buttons[1]);
-    let labels: &[&str] = if cross { &["Close"] } else { &[own, "Cancel", "Close", "Done", "Later", "OK"] };
+    let leaves = leaving(t);
+    let labels: &[&str] = if cross { &["Close"] } else { &leaves };
     let named = |label: &&str| found.iter().rev().find(|b| b.label == **label && (b.down < HEADER) == cross);
     let at = labels.iter().find_map(named).map(|b| b.at).ok_or_else(|| format!("no such button among {found:?}"))?;
     Ok(click(at))
@@ -479,8 +486,36 @@ fn faults(shared: &mut TestApp, row: &Row, places: bool) -> Vec<String> {
     out
 }
 
-/// Tries every row, shared out over a few windows that run side by side: windows with panels, or with `places`.
-fn check(places: bool, rows: impl Fn() -> Vec<Row> + Sync) {
+/// What of the dialog of `row` is cut off, in each of the windows it has to fit in.
+fn cuts(shared: &mut TestApp, row: &Row, places: bool) -> Vec<String> {
+    let mut own = row.setup.map(|setup| app(Some(setup), places));
+    let t = own.as_mut().unwrap_or(shared);
+    let mut out = Vec::new();
+    for window in WINDOWS {
+        resize(t, window);
+        (row.open)(t);
+        t.frames(SETTLE);
+        let name = format!("{} {}", row.dialog, t.app.dialogs.open.as_ref().map_or("", |d| d.id.as_str()));
+        if shows(t) {
+            let last = if row.button { leaving(t).to_vec() } else { Vec::new() };
+            out.extend(cut_off(t, window.0, &last).into_iter().map(|wrong| format!("{name} in {window:?}: {wrong}")));
+        } else {
+            out.push(format!("{name} in {window:?}: does not open: {}", t.app.status));
+        }
+        for events in way_out(t, "Escape").unwrap_or_default() {
+            t.frame_with(events);
+            t.frames(SETTLE);
+        }
+        if shows(t) {
+            *t = app(row.setup, places);
+        }
+    }
+    as_before(t);
+    out
+}
+
+/// Tries every row with `faults`, shared out over a few windows that run side by side: windows with panels, or with `places`.
+fn check(places: bool, rows: impl Fn() -> Vec<Row> + Sync, faults: impl Fn(&mut TestApp, &Row, bool) -> Vec<String> + Sync) {
     const WINDOWS: usize = 4;
     let share = |first: usize| {
         let mut t = app(None, places);
@@ -537,13 +572,13 @@ fn every_dialog_type_has_a_row() {
 #[test]
 fn escape_the_cross_and_cancel_close_every_module_dialog() {
     let dir = folder("modules");
-    check(false, || modules(&dir));
+    check(false, || modules(&dir), faults);
     let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
 fn escape_the_cross_and_cancel_close_every_spec_dialog() {
-    check(false, specs);
+    check(false, specs, faults);
     let _ = std::fs::remove_dir_all(scratch());
 }
 
@@ -552,7 +587,19 @@ fn escape_the_cross_and_cancel_close_every_spec_dialog() {
 #[test]
 fn every_dialog_opens_and_closes_in_the_window_with_places() {
     let dir = folder("places");
-    check(true, || modules(&dir).into_iter().chain(specs()).filter(|row| row.dialog != "craft: the command palette").collect());
+    check(true, || in_places(&dir), faults);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The dialogs the window with places has.
+fn in_places(dir: &Path) -> Vec<Row> {
+    modules(dir).into_iter().chain(specs()).filter(|row| row.dialog != "craft: the command palette").collect()
+}
+
+#[test]
+fn nothing_of_any_dialog_is_cut_off() {
+    let dir = folder("whole");
+    check(true, || in_places(&dir), cuts);
     let _ = std::fs::remove_dir_all(&dir);
 }
 

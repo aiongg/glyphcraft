@@ -191,11 +191,8 @@ fn instructions(ui: &mut Ui, cx: &mut PlaceCx<'_>, b: &TtBox, words: &HintWords)
         let room = row(ui, words.pixels.as_str());
         let field = Number::new(words.pixels.as_str(), Some(f64::from(b.ppm))).range(f64::from(MIN_PPM)..=f64::from(MAX_PPM)).decimals(0);
         // The size of the picture is no change of the font: it goes along at once.
-        match field.show(ui, room) {
-            Some(Turn::To(v) | Turn::Done(v) | Turn::Put(v)) => {
-                cx.run("hint.tt.setPixelSize", json!({ "ppm": v as u16 }));
-            }
-            _ => {}
+        if let Some(Turn::To(v) | Turn::Done(v) | Turn::Put(v)) = field.show(ui, room) {
+            cx.run("hint.tt.setPixelSize", json!({ "ppm": v as u16 }));
         }
         let room = row(ui, words.direction.as_str());
         let ways = [Segment::icon("vertical", Icon::HintV, words.upright.as_str()), Segment::icon("horizontal", Icon::HintH, words.across.as_str())];

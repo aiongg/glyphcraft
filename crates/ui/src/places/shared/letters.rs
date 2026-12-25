@@ -505,6 +505,8 @@ impl Letters {
                             let on = entry.name == *held;
                             let response = ui.interact(rect, ui.scope_id().with(place.entry), Sense::click());
                             response.widget_info(|| WidgetInfo::selected(Role::Button, true, on, &*entry.name));
+                            // The name whole: a cell has no room for a long one.
+                            let response = response.on_hover_text(&*entry.name);
                             if on || response.hovered() {
                                 ui.painter().rect_filled(rect.shrink2(vec2(1.0, 0.5)), look.radius_chip, if on { look.soft } else { look.hover });
                             }

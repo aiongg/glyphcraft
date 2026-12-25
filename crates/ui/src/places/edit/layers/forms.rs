@@ -12,6 +12,7 @@ use super::behind::{self, Edge, Source};
 use super::fills::{Fills, Way};
 use super::{Layers, batch, shown, step};
 use crate::canvas::color::swatch;
+use crate::canvas::images::DEFAULT_ALPHA;
 use crate::places::PlaceCx;
 use crate::places::edit::color::{Here, Paint, gaps};
 use crate::places::kit::Icon;
@@ -83,6 +84,18 @@ impl Layers {
         }
         if lock {
             cx.run(if locked { "image.unlock" } else { "image.lock" }, on.clone());
+        }
+        let mut opacity = None;
+        Section::new("picture.opacity", "Opacity").show(ui, cx, |ui, _| {
+            // The lock is about the place.
+            let number = Number::new("Opacity", Some(number("alpha").unwrap_or(DEFAULT_ALPHA))).unit("%").range(0.0..=100.0).decimals(0);
+            opacity = Slider::new(number).show(ui);
+        });
+        if let Some(opacity) = opacity {
+            follow(cx, "Change Opacity", opacity, |v| {
+                let params = json!({ "glyph": &*held, "layer": layer, "opacity": v });
+                CommandRef::with_params("image.setOpacity", params)
+            });
         }
         let pressed = Section::bare(ui, "picture.do", |ui| {
             panel::buttons(ui, &[Button::new("Trace Image\u{2026}"), Button::new("Crop Picture").off(true), Button::new("Replace Picture\u{2026}")])
@@ -289,7 +302,7 @@ impl Layers {
                 self.repaint(&here, id, "Turn Gradient", turn, cx, |fills, to| fills.turn_to(to));
             }
             if let Some(turn) = opacity {
-                self.repaint(&here, id, "Change Opacity", turn, cx, |fills, to| fills.fade(to / 100.0));
+                self.fade(&here, id, turn, cx);
             }
             if let Some(turn) = thickness {
                 self.repaint(&here, id, "Change Stroke", turn, cx, |fills, to| fills.thicken(to));
@@ -307,6 +320,18 @@ impl Layers {
             }
             self.color.layer_popover(ui, &more, "properties", id, &here, cx);
         }
+    }
+
+    /// Makes the full-color layer `id` as opaque as the number `turn` is at. The glyph it was strongest in is kept, so that a
+    /// layer that went to 0 comes back as it was.
+    fn fade(&mut self, here: &Here, id: &str, turn: Turn<f64>, cx: &mut PlaceCx<'_>) {
+        let glyph = self.counted(&turn, &here.glyph);
+        let before = Here { glyph: Arc::clone(&glyph), ..here.clone() };
+        let kept = self.strong.take().filter(|strong| strong.name == glyph.name);
+        let kept = kept.filter(|strong| Fills::of(&before, id).is_some_and(|fills| fills.pales(strong)));
+        let strong = kept.unwrap_or(glyph);
+        self.strong = Some(Arc::clone(&strong));
+        self.repaint(here, id, "Change Opacity", turn, cx, |fills, to| fills.fade(to / 100.0, &strong));
     }
 
     /// Paints the full-color layer `id` as `steps` says for the number `turn` is at.

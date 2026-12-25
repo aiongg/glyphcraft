@@ -3,7 +3,8 @@
 //!
 //! It has named [`PARTS`], each with a limit of its own: one that is too large costs only itself. A place gives its
 //! parts with [`Place::work`] and takes them back with [`Place::take_work`]. Two sides of the window can show the same
-//! place, and the rule of each part says what is kept of the two.
+//! place, and the rule of each part says what is kept of the two. The texts of the panel Scripts ([`SCRIPTS`]) are the same
+//! wherever it shows: the window gives them itself ([`Work::keep`]) and takes them back (`app::script_texts`).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -59,6 +60,9 @@ const fn part(name: &'static str, at: &'static [(&'static str, &'static str)], l
     Part { name, at, limit, rule }
 }
 
+/// The part with the texts of the panel Scripts that the scripts folder lacks.
+pub const SCRIPTS: &str = "edit.scripts";
+
 /// Every part of the work.
 pub const PARTS: &[Part] = &[
     part("start.text", &[("start", "/text")], 12 * KB, Rule::Last),
@@ -67,6 +71,8 @@ pub const PARTS: &[Part] = &[
     part("edit.beside", &[("edit", "/tools/space/compare")], 24 * KB, Rule::Each),
     part("edit.behind", &[("edit", "/layers/behind")], 16 * KB, Rule::Last),
     part("edit.previewWeight", &[("edit", "/preview/weight")], 2 * KB, Rule::Last),
+    // They belong to the window, not to a place, so `ui.inspect` does not show them.
+    part(SCRIPTS, &[("edit", "/scripts")], 256 * KB, Rule::Own),
     part("edit.batch", &[("edit", "/batch")], 24 * KB, Rule::Last),
     part("kern.seen", &[("edit", "/tools/kern/seen"), ("kern", "/seen")], 48 * KB, Rule::Marks(seen::join)),
     part("features.text", &[("features", "/text")], 12 * KB, Rule::Last),
@@ -263,6 +269,13 @@ impl Work {
             _ => value.clone(),
         };
         self.put(part, next);
+    }
+
+    /// Keeps `value` as the part `name` in place of what was kept, as far as its limit allows.
+    pub fn keep(&mut self, name: &str, value: Value) {
+        if let Some(part) = PARTS.iter().find(|part| part.name == name) {
+            self.put(part, value);
+        }
     }
 
     /// Keeps `value`, as far as the part's limit allows.

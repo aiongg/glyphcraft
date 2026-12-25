@@ -10,7 +10,7 @@ use glyphcraft_textlayout::Item;
 use serde_json::{Value, json};
 
 use super::eye::Eye;
-use super::texts::{At, Own, RECORD, Stack, Text, follow, followed, joined};
+use super::texts::{At, Offer, Own, RECORD, Stack, Text, follow, followed, joined};
 use crate::places::testing::{
     chord, drag, drag_with_space, enter, font, found, go, kept, key, masters, press, rect, show, sides, steps, swipe, window,
 };
@@ -1343,6 +1343,16 @@ fn a_word_nobody_wrote_is_not_kept_beside_a_text() {
     assert_eq!(kept(&stack), ["aThursday", "Told"]);
     assert!(stack.undo(0));
     assert_eq!(kept(&stack), ["Told"]);
+    // Nobody wrote an offered text either, until somebody writes in it.
+    stack.offer(Offer { by: "letter", name: "n".into(), text: Text::new(items("nno"), At::default(), 120.0), hold: None });
+    assert_eq!(kept(&stack), ["Told"]);
+    again.read(&stack.saved(), &doc);
+    assert_eq!(again.mine().iter().map(|text| text.given).collect::<Vec<_>>(), [true, false, true], "it shows again after another font");
+    let offered = stack.strip().unwrap().text.id;
+    stack.write(offered, 0, |text| {
+        let _ = text.replace(0..0, items("h"));
+    });
+    assert_eq!(kept(&stack), ["Told", "hnno"]);
 }
 
 #[test]

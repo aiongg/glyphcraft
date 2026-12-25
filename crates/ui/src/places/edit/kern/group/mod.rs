@@ -166,6 +166,9 @@ struct Kept {
     names: Rc<Vec<Arc<str>>>,
 }
 
+/// The glyphs without a group, with the font and the side they were read for.
+type Free = (Arc<Font>, Side, Rc<Vec<Arc<str>>>);
+
 /// What the list and the large view share.
 pub struct Page {
     /// The large view lies over the canvas.
@@ -181,7 +184,7 @@ pub struct Page {
     wanted: Option<Wanted>,
     kept: Option<Kept>,
     /// The glyphs without a group.
-    free: Option<(Arc<Font>, Side, Rc<Vec<Arc<str>>>)>,
+    free: Option<Free>,
     /// The selected ones of the glyphs that show; the first is where Shift counts from.
     glyphs: Vec<Arc<str>>,
     /// Accented forms go with their letter, and which those are.

@@ -348,14 +348,16 @@ impl<'a> Text<'a> {
                 Some(text) => (text, faded(look.text, true)),
                 None => (dash, quiet),
             };
-            if self.shape.lines > 1 {
+            let cut = if self.shape.lines > 1 {
                 let laid = ui.painter().layout(words.to_string(), font(part::TEXT), ink, inner.right() - part::INSET - left);
                 ui.painter().with_clip_rect(ui.clip_rect().intersect(rect.shrink(1.0))).galley(pos2(left, rect.top() + part::S), laid, ink);
+                false
             } else {
-                super::super::lay_line(ui, pos2(left, rect.center().y), words, font(part::TEXT), ink, inner.right() - left);
-            }
+                super::super::write_line(ui, pos2(left, rect.center().y), words, font(part::TEXT), ink, inner.right() - left)
+            };
             ui.data_mut(|d| d.remove::<bool>(id));
-            tip(ui, response, self.name, self.key);
+            let told = if cut { format!("{}: {words}", self.name) } else { self.name.to_string() };
+            tip(ui, response, &told, self.key);
             return (Typed::default(), None);
         }
         // The sign and the room before the text belong to the field: a press there opens it too.
