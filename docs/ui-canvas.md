@@ -590,6 +590,9 @@ the held letter alone, and paints every other letter itself.
 - Each pass: point the old window at the letter and the drawing of its line (`frame::point`), give it a text of that one
   letter, set `view.canvas` to `Eye::lend`, show `canvas::show` with its metrics off, then `Eye::take_back`. So there is
   one view, at any size of text, and today's tools, snapping and panels work as they are.
+- A command that goes to another letter or master in the `ViewState` leads Edit there, as soon as the outermost message is over
+  (`frame/old_window.rs`): the line in use goes to the master, and the letter is held or offered. Edit never reads the
+  `ViewState` to learn where it stands. Between two masters the letter leads and a master does not.
 - `Tool::draws` says that the held letter is left out of the painted ones.
 - At a weight between two drawings the letters stay filled under the drawing tools too. A press or a drag on the held
   letter offers a drawing of it there (`Outline::offer_drawing`, `Layers::draw_between`). Space and Kern work there.
