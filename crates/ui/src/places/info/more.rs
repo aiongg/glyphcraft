@@ -26,9 +26,10 @@ use crate::app::models::font_info::{Editor, RowModel, RowSort, builtin, rows as 
 use crate::app::models::font_lists::{self, FontLists};
 use crate::app::plain_text;
 use crate::app::tongue::Tongue;
+use crate::panels::font_info::font_lists::{self as lists_view, FontList};
 use crate::panels::font_info::param_value::{self, Edit, number_json};
 use crate::panels::font_info::rows::{self, RowAction};
-use crate::panels::font_info::{font_lists as lists_view, tools_menu};
+use crate::panels::font_info::tools_menu;
 use crate::places::frame::finds::{Thing, Typed, field_of};
 use crate::places::kit::panel::{self, Button, Choice, FindPick, IconButton, List, Number, Row, Section, Segment, Text, Turn};
 use crate::places::kit::{self, Icon, Way};
@@ -56,6 +57,8 @@ craft::ui::words! {
         on: "glyphcraftInfoMore.on" = "On";
         edit: "glyphcraftInfoMore.edit" = "Edit…";
         wrong: "glyphcraftInfoMore.wrong" = "A number";
+        /// Why there is no section for the names of axis values.
+        no_axes: "glyphcraftInfoMore.noAxes" = "The font has no axes.";
     }
 }
 
@@ -317,7 +320,23 @@ impl More {
             if scope == Scope::Font {
                 let mut sent = Vec::new();
                 let has_axes = !cx.view.doc.font.axes.is_empty();
-                Stack::new().id_salt("lists").show(ui, |ui, _| lists_view::view(ui, &shown.lists, has_axes, &mut sent));
+                Stack::new().id_salt("lists").show(ui, |ui, _| {
+                    for list in FontList::ALL {
+                        let sought = fields.sought() == Some(list.key());
+                        if !list.shows(has_axes) {
+                            if sought {
+                                fields.found();
+                                fields.refuse(LISTS, words.no_axes.as_str());
+                            }
+                            continue;
+                        }
+                        let head = Rect::from_min_size(ui.cursor().min, vec2(ui.available_width(), part::field()));
+                        if fields.reach(ui, list.key(), head) {
+                            fields.found();
+                        }
+                        lists_view::section(ui, list, &shown.lists, &mut sent);
+                    }
+                });
                 carry_out(cx, fields, LISTS, sent);
                 fields.fault(ui, LISTS);
             }

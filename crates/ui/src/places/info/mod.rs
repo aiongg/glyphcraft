@@ -28,6 +28,7 @@ use super::tokens::{Look, part};
 use super::{Place, PlaceCx, inset};
 use crate::app::Msg;
 use crate::app::tongue::Tongue;
+use crate::panels::font_info::font_lists::{FontList, FontListWords};
 use crate::panels::font_info::notes_tab;
 use crate::shell::params::string;
 use fields::{FIELD, Fields};
@@ -259,7 +260,8 @@ const OWN: &[(Page, &str, &str, &str)] = &[
 /// The field of the page Note.
 const NOTE: &str = "note";
 
-/// Every page and every field, a field of a page by its place there and the others under All parameters.
+/// Every page, every field, a field of a page by its place there and the others under All parameters, and the sections of
+/// that page.
 pub fn entries(ui: &Ui) -> Vec<Entry> {
     let t = Tongue::of(ui);
     let (words, english) = (Env::of(ui).words::<InfoWords>(), InfoWords::english());
@@ -311,6 +313,15 @@ pub fn entries(ui: &Ui) -> Vec<Entry> {
             at: Where::field(Page::More, scope, spec.name),
         });
     }
+    let (lists, english) = (Env::of(ui).words::<FontListWords>(), FontListWords::english());
+    out.extend(FontList::ALL.into_iter().map(|list| Entry {
+        name: list.title(&lists).as_str().to_string(),
+        english: list.title(&english).as_str().to_string(),
+        others: list.other_words().split(", ").map(str::to_string).collect(),
+        about: String::new(),
+        page: Page::More,
+        at: Where::field(Page::More, Scope::Font, list.key()),
+    }));
     out
 }
 
