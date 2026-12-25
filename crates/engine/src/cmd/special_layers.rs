@@ -703,7 +703,7 @@ pub fn begins_from(font: &Font, glyph: &Glyph, id: &str) -> Begins {
 }
 
 /// Whether `layer` holds components elsewhere than automatic alignment would put them, so that a drawing copied from it
-/// keeps them there and its width too, whatever its bases do.
+/// keeps its width, whatever its bases do.
 pub fn keeps_its_parts(font: &Font, glyph: &Glyph, layer: &Layer) -> bool {
     crate::stated_placement::stays(font, glyph, layer)
 }

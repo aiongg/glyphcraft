@@ -121,7 +121,12 @@ pub fn aligned_components(font: &Font, layer: &Layer) -> Vec<(usize, AlignMode)>
 }
 
 /// The components of `layer` whose alignment is on and that alignment leaves in their place all the same, because of one
-/// that is not aligned. None on a layer that cannot be laid out.
+/// placed by hand. They would be laid out once that one is gone or aligned. None on a layer that cannot be laid out.
+pub fn released_components(font: &Font, layer: &Layer) -> HashSet<usize> {
+    if alignment_off(font) { HashSet::new() } else { released(font, layer, &LayerFacts::of(layer)) }
+}
+
+/// [`released_components`] of a font that allows alignment.
 fn released(font: &Font, layer: &Layer, facts: &LayerFacts) -> HashSet<usize> {
     let by_hand = |s: &Shape| matches!(s, Shape::Component(c) if !is_painted_pixel(c) && mode_of(font, facts, c).is_none());
     if !layer.shapes.iter().any(by_hand) {
@@ -228,11 +233,13 @@ pub fn holds_in_place(font: &Font, glyph: &Glyph, layer: &Layer) -> Result<Vec<H
     }
     let mut cache = AnchorCache::new();
     let Some(plan) = layout(font, glyph, &still, &mut cache, true)? else { return Ok(Vec::new()) };
+    let across: HashSet<usize> =
+        aligned_components(font, layer).into_iter().filter(|(_, mode)| *mode == AlignMode::Horizontal).map(|(i, _)| i).collect();
     let mut out = Vec::new();
     for p in plan.parts {
         let Some(held) = p.held else { continue };
         let mut found = hold(font, layer, p.shape, held, &mut cache);
-        if component_alignment(font, layer, p.shape) == Some(AlignMode::Horizontal)
+        if across.contains(&p.shape)
             && let Some(Shape::Component(c)) = layer.shapes.get(p.shape)
         {
             let [.., y] = c.affine().as_coeffs();

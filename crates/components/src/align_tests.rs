@@ -1,12 +1,14 @@
 //! Automatic alignment on fonts built in code: the setups of `docs/spec/09-reusing-shapes.md`
 //! § 5.4 and each stored alignment value.
 
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use glyphcraft_model::{Alignment, Anchor, Component, ComponentInfo, ComponentInfoBox, Font, Glyph, GlyphTable, Layer, Path, Shape, Transform};
 
 use crate::align::{
-    AlignMode, Standing, align_layer, aligned_components, aligned_placement, anchored_place, component_alignment, layer_alignment, standing,
+    AlignMode, Standing, align_layer, aligned_components, aligned_placement, anchored_place, component_alignment, layer_alignment,
+    released_components, standing,
 };
 use crate::propagate::AnchorCache;
 
@@ -394,7 +396,9 @@ fn each_stored_alignment_value_decides_the_component() {
     let layer = |g: &str| f.glyph(g).unwrap().layers[0].clone();
 
     assert_eq!(aligned_components(&f, &layer("plain")), vec![(0, AlignMode::Full), (1, AlignMode::Full)], "default on a layer of components");
-    assert_eq!(aligned_components(&f, &layer("off")), vec![], "a component placed by hand releases the letter beside it");
+    assert!(aligned_components(&f, &layer("off")).is_empty(), "a component placed by hand releases the letter beside it");
+    assert_eq!(released_components(&f, &layer("off")), HashSet::from([0]));
+    assert!(released_components(&f, &layer("plain")).is_empty() && released_components(&f, &layer("mixed")).is_empty());
     assert_eq!(align_layer(&f, "off", M).unwrap(), None);
     assert_eq!(pos(&aligned(&f, "horizontal"), 1), (300.0, 5.0), "horizontal only: the height is kept");
 
@@ -438,7 +442,7 @@ fn the_font_setting_turns_every_component_off() {
     let mut f = font(vec![letter_a(), top_mark("acutecomb"), composite("Aacute", vec![part_at("A", 9.0, 0.0), forced])]);
     Arc::make_mut(&mut f.info).settings.disables_automatic_alignment = Some(true);
     let l = f.glyph("Aacute").unwrap().layers[0].clone();
-    assert_eq!(aligned_components(&f, &l), vec![], "the font setting wins over forced components");
+    assert!(aligned_components(&f, &l).is_empty(), "the font setting wins over forced components");
     assert_eq!(align_layer(&f, "Aacute", M).unwrap(), None);
     assert!(aligned_placement(&f, "Aacute", M).unwrap().is_empty());
 }

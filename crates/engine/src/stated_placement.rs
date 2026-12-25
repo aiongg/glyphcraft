@@ -17,6 +17,7 @@ use std::sync::Arc;
 
 use glyphcraft_components::align::{align_layer_cached, aligned_components};
 use glyphcraft_components::{AnchorCache, ComponentsError};
+use glyphcraft_model::aligned_row::derives_width;
 use glyphcraft_model::plist::{Array, Str, Value};
 use glyphcraft_model::{Alignment, Family, Font, Glyph, Layer, Shape, SourceFormat, is_ufo_family};
 
@@ -51,7 +52,7 @@ pub(crate) fn keep(off: bool, mut font: Font) -> (Font, usize) {
     let mut found: Vec<(usize, Vec<(usize, Limits)>)> = Vec::new();
     for (i, g) in font.glyphs.as_arcs().iter().enumerate() {
         let layers: Vec<(usize, Limits)> =
-            g.layers.iter().enumerate().filter_map(|(k, l)| worked_out(&font, g, l, &mut cache).map(|a| (k, a))).collect();
+            g.layers.iter().enumerate().filter_map(|(k, l)| worked_out(&font, g, l, false, &mut cache).map(|a| (k, a))).collect();
         if !layers.is_empty() {
             found.push((i, layers));
         }
@@ -87,14 +88,15 @@ fn set_option(font: &mut Font, to: Option<bool>) {
 type Limits = Vec<(usize, Alignment)>;
 
 /// The alignment that keeps `layer` as drawn, for its components that follow the usual rules, and where that is not enough
-/// for all of them; `None` when those rules change nothing.
-fn worked_out(font: &Font, glyph: &Glyph, layer: &Layer, cache: &mut AnchorCache) -> Option<Limits> {
+/// for all of them; `None` when alignment changes nothing. With `stated`, components whose own alignment is set are kept in
+/// place too on a layer that has no others: a copy looks like its layer, while a file means what it states.
+fn worked_out(font: &Font, glyph: &Glyph, layer: &Layer, stated: bool, cache: &mut AnchorCache) -> Option<Limits> {
     let having = |wanted: fn(Alignment) -> bool| -> Vec<usize> {
         let is = |s: &Shape| matches!(s, Shape::Component(c) if wanted(c.info.alignment));
         layer.shapes.iter().enumerate().filter(|(_, s)| is(s)).map(|(i, _)| i).collect()
     };
     let usual = having(|a| a == Alignment::Default);
-    if usual.is_empty() || !would_change(font, glyph, layer, cache) {
+    if (usual.is_empty() && !stated) || !would_change(font, glyph, layer, cache) {
         return None;
     }
     // A letter that a component placed by hand keeps out of the row would come into it, and give the layer its width.
@@ -184,7 +186,7 @@ impl Copies {
         let mut placed = BTreeMap::new();
         for layer in of {
             let mut own = layer.clone();
-            if let Some(limits) = worked_out(&self.font, &glyph, layer, &mut self.cache) {
+            if let Some(limits) = worked_out(&self.font, &glyph, layer, true, &mut self.cache) {
                 limit(&mut own, &limits);
             }
             for (i, pair) in copy.shapes.iter_mut().zip(&own.shapes).enumerate() {
@@ -203,7 +205,7 @@ impl Copies {
     /// Whether alignment would move something on the layer `layer` of glyph `name`, so that a copy keeps it in place.
     pub(crate) fn holds(&mut self, name: &str, layer: &Layer) -> bool {
         let Some(glyph) = self.font.glyph(name).cloned() else { return false };
-        worked_out(&self.font, &glyph, layer, &mut self.cache).is_some()
+        worked_out(&self.font, &glyph, layer, true, &mut self.cache).is_some()
     }
 
     /// Keeps the components of `mine` in place as a copy of the layer `layer` of glyph `name` has them ([`Copies::place`]).
@@ -241,12 +243,13 @@ fn held(alignment: Alignment) -> u8 {
     }
 }
 
-/// Whether a copy of `layer` keeps its width and its components where they are ([`Copies`]), whatever their bases do.
+/// Whether a copy of `layer` keeps components in place that alignment would move ([`Copies`]), and so has a width that no
+/// base changes. A mark may still follow its anchor there.
 pub(crate) fn stays(font: &Font, glyph: &Glyph, layer: &Layer) -> bool {
-    worked_out(font, glyph, layer, &mut AnchorCache::new()).is_some_and(|limits| {
+    worked_out(font, glyph, layer, true, &mut AnchorCache::new()).is_some_and(|limits| {
         let mut copy = layer.clone();
         limit(&mut copy, &limits);
-        aligned_components(font, &copy).is_empty()
+        !derives_width(font, &copy)
     })
 }
 
@@ -289,7 +292,7 @@ fn stated(font: &Font, glyph: &Glyph, layer: &Layer, cache: &mut AnchorCache) ->
         }
     }
     let mut again = out.clone();
-    if let Some(limits) = worked_out(font, glyph, &out, cache) {
+    if let Some(limits) = worked_out(font, glyph, &out, false, cache) {
         limit(&mut again, &limits);
     }
     (again.shapes == layer.shapes).then_some(out)

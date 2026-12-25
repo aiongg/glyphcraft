@@ -236,6 +236,7 @@ fn a_copied_layer_keeps_the_width_of_a_mixed_composite() {
         // The two letters stand closer than their widths, as a kerned pair does.
         for (name, width, parts) in [
             ("pair", 1180.0, vec![("A", 0.0, 0.0, Forced), ("A", 580.0, 0.0, Rule)]),
+            ("forced", 1180.0, vec![("A", 0.0, 0.0, Forced), ("A", 580.0, 0.0, Forced)]),
             ("raised", 600.0, vec![("A", 0.0, 0.0, Rule), ("ring", 0.0, 0.0, Hand), ("acutecomb", 300.0, 260.0, Rule)]),
         ] {
             let mut l = Layer::new("m01", width);
@@ -255,7 +256,9 @@ fn a_copied_layer_keeps_the_width_of_a_mixed_composite() {
         Ok(())
     })
     .unwrap();
-    for (glyph, width, want) in [("pair", 1180.0, vec![Hand, Hand]), ("raised", 600.0, vec![Rule, Hand, Alignment::Horizontal])] {
+    let wanted =
+        [("pair", 1180.0, vec![Hand, Hand]), ("forced", 1180.0, vec![Hand, Hand]), ("raised", 600.0, vec![Rule, Hand, Alignment::Horizontal])];
+    for (glyph, width, want) in wanted {
         let first = s.font().unwrap().glyph(glyph).unwrap().layers[0].clone();
         let r = run(&mut s, "layers.addBackupLayer", json!({"glyphs": [glyph]}));
         let g = s.font().unwrap().glyph(glyph).unwrap();
@@ -267,5 +270,55 @@ fn a_copied_layer_keeps_the_width_of_a_mixed_composite() {
         assert_eq!((copy.width, places(copy)), (width, places(&first)), "{glyph}");
         let of = |shape: &Shape| if let Shape::Component(c) = shape { c.info.alignment } else { panic!("not a component") };
         assert_eq!(copy.shapes.iter().map(of).collect::<Vec<_>>(), want, "{glyph}");
+    }
+}
+
+/// A drawing copied from one whose letter alignment would move gets no width from its letters, also where a mark goes on
+/// following its anchor.
+#[test]
+fn a_copy_says_that_no_letter_gives_its_width() {
+    use Alignment::{Default as Rule, Forced};
+    let mut s = mixed();
+    let cases = [
+        ("shifted", 610.0, (5.0, 0.0, Rule), (305.0, 200.0, Forced), true),
+        ("raised", 600.0, (0.0, 0.0, Rule), (300.0, 260.0, Rule), false),
+        ("usual", 600.0, (0.0, 0.0, Rule), (300.0, 200.0, Rule), false),
+    ];
+    s.edit("fixture", |f| {
+        for (name, width, letter, mark, _) in cases {
+            let mut l = Layer::new("m01", width);
+            for (glyph, (x, y, alignment)) in [("A", letter), ("acutecomb", mark)] {
+                let mut c = Component::new(glyph, x, y);
+                c.info.alignment = alignment;
+                l.shapes.push(Shape::Component(c));
+            }
+            let mut g = Glyph::new(name);
+            g.layers.push(l);
+            f.glyphs.push(g);
+        }
+        Ok(())
+    })
+    .unwrap();
+    let font = s.font().unwrap();
+    for (name, .., keeps) in cases {
+        let g = font.glyph(name).unwrap();
+        assert_eq!(glyphcraft_engine::cmd::special_layers::keeps_its_parts(font, g, &g.layers[0]), keeps, "{name}");
+    }
+}
+
+/// `A` of `A.loose` would be laid out once its accent is aligned again.
+#[test]
+fn a_locked_letter_stays_when_the_accent_that_released_it_is_aligned_again() {
+    let accent = json!({"glyph": "A.loose", "components": [1]});
+    let mut s = mixed();
+    run(&mut s, "component.enableAutomaticAlignment", accent.clone());
+    assert_eq!(placed(&s, "A.loose"), (600.0, 0.0, 300.0), "without a lock the letter gives the width");
+    let locks = [("component.lock", json!({"glyph": "A.loose", "components": [0]})), ("path.lockPath", json!({"glyph": "A.loose", "shapes": [0]}))];
+    for (id, letter) in locks {
+        let mut s = mixed();
+        run(&mut s, id, letter);
+        assert_eq!(placed(&s, "A.loose"), (777.0, 40.0, 9.0), "{id}");
+        run(&mut s, "component.enableAutomaticAlignment", accent.clone());
+        assert_eq!(placed(&s, "A.loose"), (777.0, 40.0, 340.0), "{id}: the accent goes to the letter");
     }
 }

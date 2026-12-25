@@ -5,7 +5,7 @@
 //! canvas model calls
 //! [`display`] and the other functions here; the query returns the same data.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use glyphcraft_geom::{BezPath, NodeType};
 use glyphcraft_model::attach::fit_layer;
@@ -16,7 +16,7 @@ use serde_json::{Value, json};
 
 use super::stroke::{CornerCache, OpenCorners, drawn_outline, drawn_shapes, format_version, mask_mode, stroke_style};
 use super::*;
-use crate::components::align::{AlignMode, component_alignment};
+use crate::components::align::{AlignMode, aligned_components};
 use crate::interp_cache::SessionInterpExt as _;
 use crate::params::{Params, TargetKind, Targets};
 
@@ -125,13 +125,14 @@ pub fn display(font: &Font, data: Option<&GlyphData>, glyph: &Glyph, full: &Laye
         Ok(fill) => (fill != outline).then_some(fill),
         Err(_) => corners.filled(&layer.master, &glyph.name, &outline),
     };
+    let modes: HashMap<usize, AlignMode> = aligned_components(font, &layer).into_iter().collect();
     let components = layer
         .shapes
         .iter()
         .enumerate()
         .filter(|(_, s)| matches!(s, Shape::Component(_)))
         .take(MAX_COMPONENTS)
-        .filter_map(|(i, _)| component_mark(font, &glyph.name, &layer, i))
+        .filter_map(|(i, _)| component_mark(font, &glyph.name, &layer, i, &modes))
         .collect();
     let extra_nodes = extra_nodes(&layer);
     (layer, Display { descender, ascender, lines, zones, outline, fill, source, components, extra_nodes })
@@ -234,6 +235,11 @@ fn scope(def: &MetricDef) -> Option<&str> {
 /// The state of the component at shape index `shape` of `glyph`'s `layer`; `None` when that shape is not a
 /// component.
 pub fn state(font: &Font, glyph: &str, layer: &Layer, shape: usize) -> Option<State> {
+    state_among(font, glyph, layer, shape, &aligned_components(font, layer).into_iter().collect())
+}
+
+/// [`state`] with the aligned components of the layer, which one lookup gives for all its shapes.
+fn state_among(font: &Font, glyph: &str, layer: &Layer, shape: usize, modes: &HashMap<usize, AlignMode>) -> Option<State> {
     let Some(Shape::Component(c)) = layer.shapes.get(shape) else { return None };
     if font.glyph(&c.glyph).is_none() {
         return Some(State::Placeholder(Placeholder::Missing));
@@ -247,7 +253,7 @@ pub fn state(font: &Font, glyph: &str, layer: &Layer, shape: usize) -> Option<St
         // Any other failure (a cycle further down, an outline past the limits) is a bad reference.
         Err(_) => return Some(State::Placeholder(Placeholder::Circular)),
     }
-    Some(match component_alignment(font, layer, shape) {
+    Some(match modes.get(&shape) {
         Some(AlignMode::Full) => State::Aligned,
         Some(AlignMode::Horizontal) => State::Shiftable,
         None => State::Manual,
@@ -275,9 +281,9 @@ fn reaches(font: &Font, from: &str, target: &str, master: &str) -> bool {
     false
 }
 
-fn component_mark(font: &Font, glyph: &str, layer: &Layer, shape: usize) -> Option<ComponentMark> {
+fn component_mark(font: &Font, glyph: &str, layer: &Layer, shape: usize, modes: &HashMap<usize, AlignMode>) -> Option<ComponentMark> {
     let Some(Shape::Component(component)) = layer.shapes.get(shape) else { return None };
-    let state = state(font, glyph, layer, shape)?;
+    let state = state_among(font, glyph, layer, shape, modes)?;
     let base = component.glyph.clone();
     if let State::Placeholder(_) = state {
         let placeholder = Some(glyphcraft_tools::placeholder_box(font, component, &layer.master).map(|p| [p.x, p.y]));

@@ -44,7 +44,7 @@ pub(super) fn matched(
 
 /// Takes the components `moved` of the layer `t` names, which a change has just placed, out of automatic alignment when
 /// it would put one of them elsewhere. They go together, so that the layer looks as the change left it. Its width stays
-/// too, unless a letter with forced alignment stands before them and gives it. Returns `{glyph, layer, components}` for the reply, `None` when they all go on being placed.
+/// too, unless a letter with forced or horizontal alignment stands before them and gives it. Returns `{glyph, layer, components}` for the reply, `None` when they all go on being placed.
 pub(super) fn leave_where_put(font: &mut Font, t: &Targets, moved: &BTreeSet<usize>) -> Result<Option<Value>> {
     if t.side != LayerSide::Foreground || moved.is_empty() {
         return Ok(None);
