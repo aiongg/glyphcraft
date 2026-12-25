@@ -68,6 +68,7 @@ fn every_glyph_management_edit_is_one_undo_step() {
         ("glyph.addTag", json!({"glyphs": ["A", "B"], "tags": ["x", "y"]})),
         ("glyph.removeTag", json!({"glyphs": ["b"], "tag": "round"})),
         ("glyph.setSortName", json!({"glyphs": ["z"], "sortName": "0"})),
+        ("glyph.reorder", json!({"glyphs": ["A", "b"], "after": "z"})),
         ("glyph.setNote", json!({"glyphs": ["A", "B"], "note": "two glyphs"})),
     ];
     for (id, params) in cases {

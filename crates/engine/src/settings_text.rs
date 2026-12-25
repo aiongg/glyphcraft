@@ -9,7 +9,7 @@ use std::path::Path;
 use serde_json::{Map, Value};
 
 use crate::file_access;
-use crate::settings::{DefaultValue, Kind, MAX_DEPTH, MAX_FILE_BYTES, Reserved, SETTINGS, UserSettings, setting};
+use crate::settings::{DefaultValue, Kind, MAX_DEPTH, MAX_FILE_BYTES, MAX_NAME_CHARS, Reserved, SETTINGS, UserSettings, setting};
 
 /// The key of a value written as JSON text.
 pub const JSON_KEY: &str = "json";
@@ -74,6 +74,7 @@ fn describe(kind: Kind, default: DefaultValue) -> String {
         Kind::Choice(choices) => format!("one of {}", choices.iter().map(|c| format!("\"{c}\"")).collect::<Vec<_>>().join(", ")),
         Kind::Number { min, max } => format!("a number from {min} to {max}"),
         Kind::Text => "text".to_string(),
+        Kind::Name => format!("a name of at most {MAX_NAME_CHARS} characters"),
         Kind::Color => "a color as \"#rrggbb\" or \"#rrggbbaa\"".to_string(),
     };
     let default = match default {
@@ -104,7 +105,7 @@ pub fn told(id: &str, value: Value) -> Value {
         Value::Array(items) if id == Reserved::ExportSettings.id() => {
             Value::Array(items.into_iter().filter(|item| inside(item.get("path"))).collect())
         }
-        Value::String(text) if setting(id).is_some_and(|def| matches!(def.kind, Kind::Text)) => {
+        Value::String(text) if setting(id).is_some_and(|def| matches!(def.kind, Kind::Text | Kind::Name)) => {
             let stays = |line: &&str| file_access::told_error(line.to_string()) == **line;
             if text.lines().all(|line| stays(&line)) {
                 Value::String(text)

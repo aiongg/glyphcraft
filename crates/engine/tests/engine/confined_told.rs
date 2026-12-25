@@ -329,7 +329,7 @@ fn the_settings_text_of_a_request_can_be_imported_again() {
     let folders = Folders::new("settings");
     let mut s = Session::new();
     let place = json!(folders.outside("fonts"));
-    let named = SETTINGS.iter().filter(|def| matches!(def.kind, Kind::Text)).map(|def| def.id);
+    let named = SETTINGS.iter().filter(|def| matches!(def.kind, Kind::Text | Kind::Name)).map(|def| def.id);
     let named: Vec<&str> = named.filter(|id| s.execute("settings.set", &json!({"id": id, "value": place})).is_ok()).collect();
     assert!(!named.is_empty(), "a setting that holds a folder");
     let revision = s.settings().revision();
