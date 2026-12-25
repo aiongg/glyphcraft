@@ -2,12 +2,13 @@
 //! current master, and the auto-kerning proposal under review.
 
 use craft::ui::contract::{PlainData, Tracked};
+use glyphcraft_engine::cmd::pair_list::{PairListRow, char_map, row_pair};
 use glyphcraft_spacing::kerning::{Direction, KernIndex, Side};
 use serde_json::Value;
 
 use super::ProjectCx;
 use crate::shell::dock::PanelId;
-use crate::shell::kerning_review::{ListMode, PairListRow};
+use crate::shell::kerning_review::ListMode;
 
 /// Proposal lines the panel lists.
 pub const MAX_PROPOSAL_LINES: usize = 200;
@@ -98,10 +99,11 @@ fn values(cx: &ProjectCx<'_>, rows: &[PairListRow]) -> Vec<Option<f64>> {
     let Some(master) = crate::shell::masters::current_master(font, &cx.view.layers) else { return none() };
     let index = KernIndex::new(font);
     let Ok(table) = index.table(Direction::Ltr, &master.id) else { return none() };
+    let chars = char_map(font);
     rows.iter()
-        .map(|r| match r.lines.first().map(Vec::as_slice) {
-            Some([left, right]) if r.is_pair() => table.value(&Side::parse(left).ok()?, &Side::parse(right).ok()?),
-            _ => None,
+        .map(|r| {
+            let (left, right) = row_pair(font, &chars, r).filter(|_| r.is_pair())?.ok()?;
+            table.value(&Side::parse(&left).ok()?, &Side::parse(&right).ok()?)
         })
         .collect()
 }

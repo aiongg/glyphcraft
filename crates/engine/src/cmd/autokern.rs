@@ -368,89 +368,45 @@ type Profiles = (SideProfile, SideProfile);
 
 struct Measured {
     outline: std::result::Result<Outline, String>,
-    /// Clipped profiles per band: `None` until taken, `Some(None)` without ink in the band.
-    clipped: [Option<Option<Profiles>>; 2],
-    /// Profiles over the master's fine band, for closest approaches.
+    /// Profiles over a band that holds every outline.
     fine: Option<Profiles>,
 }
 
-/// What one master needs to measure a set of glyphs.
+/// What one master needs to measure closest approaches of a set of glyphs.
 pub(super) struct Kit {
     glyphs: HashMap<String, Measured>,
 }
 
 impl Kit {
-    /// Takes the outlines of every glyph in `needs`; with `step`, their clipped profiles over
-    /// the band each is paired with; with `fine`, profiles at most a unit apart over a band that
-    /// holds every outline. `Err` when the bands cannot be sampled at `step`.
-    pub(super) fn new(
-        font: &Font,
-        m: &Master,
-        step: Option<f64>,
-        depth: Option<f64>,
-        depth_share: f64,
-        needs: &[(String, usize)],
-        fine: bool,
-    ) -> std::result::Result<Kit, String> {
-        let metrics = master_metrics(font, m);
-        let (lower, _) = band(font, m, metric::X_HEIGHT, metrics.x_height);
-        let (caps, _) = band(font, m, metric::CAP_HEIGHT, metrics.cap_height);
-        let bands = [lower, caps];
-        if let Some(step) = step {
-            for b in bands {
-                profile::profiles(&BezPath::new(), b, step).map_err(|e| format!("master `{}`: {e}", font.master_label(m)))?;
-            }
-        }
-        let depth = depth.unwrap_or((depth_share * metrics.x_height).max(0.0));
+    /// Takes the outlines of the glyphs `names`, and their profiles at most a unit apart over a band that holds them all.
+    pub(super) fn new<'n>(font: &Font, m: &Master, names: impl IntoIterator<Item = &'n str>) -> Kit {
         let mut glyphs: HashMap<String, Measured> = HashMap::new();
-        for (name, band_index) in needs {
-            let entry = glyphs.entry(name.clone()).or_insert_with(|| Measured {
+        for name in names {
+            glyphs.entry(name.to_string()).or_insert_with(|| Measured {
                 outline: font.glyph(name).ok_or_else(|| "there is no such glyph".to_string()).and_then(|g| Outline::of(font, g, &m.id)),
-                clipped: [None, None],
                 fine: None,
             });
-            let (Some(step), Ok(outline), Some(slot), Some(band)) =
-                (step, &entry.outline, entry.clipped.get_mut(*band_index), bands.get(*band_index))
-            else {
-                continue;
-            };
-            if slot.is_some() {
-                continue;
-            }
-            let (l, r) = profile::profiles(&outline.path, *band, step).map_err(|e| format!("master `{}`: {e}", font.master_label(m)))?;
-            *slot = Some((l.inked_rows() > 0).then(|| (profile::clip_depth(&l, depth), profile::clip_depth(&r, depth))));
         }
-        if fine {
-            let (lo, hi) = glyphs
-                .values()
-                .filter_map(|g| g.outline.as_ref().ok())
-                .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), o| (lo.min(o.y0), hi.max(o.y1)));
-            if lo <= hi {
-                let band = Band { bottom: lo, top: hi };
-                let step = ((hi - lo) / FINE_ROWS).max(profile::MIN_PROFILE_STEP);
-                for g in glyphs.values_mut() {
-                    if let Ok(o) = &g.outline {
-                        g.fine = profile::profiles(&o.path, band, step).ok();
-                    }
+        let (lo, hi) = glyphs
+            .values()
+            .filter_map(|g| g.outline.as_ref().ok())
+            .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), o| (lo.min(o.y0), hi.max(o.y1)));
+        if lo <= hi {
+            let band = Band { bottom: lo, top: hi };
+            let step = ((hi - lo) / FINE_ROWS).max(profile::MIN_PROFILE_STEP);
+            for g in glyphs.values_mut() {
+                if let Ok(o) = &g.outline {
+                    g.fine = profile::profiles(&o.path, band, step).ok();
                 }
             }
         }
-        Ok(Kit { glyphs })
+        Kit { glyphs }
     }
 
     fn outline(&self, name: &str) -> std::result::Result<(&Measured, &Outline), String> {
         let m = self.glyphs.get(name).ok_or_else(|| format!("glyph `{name}` was not measured"))?;
         let o = m.outline.as_ref().map_err(|e| format!("glyph `{name}`: {e}"))?;
         Ok((m, o))
-    }
-
-    fn clipped(&self, name: &str, band: usize) -> std::result::Result<(&Profiles, &Outline), String> {
-        let (m, o) = self.outline(name)?;
-        match m.clipped.get(band) {
-            Some(Some(Some(p))) => Ok((p, o)),
-            Some(Some(None)) => Err(format!("glyph `{name}` has no ink between the band's heights")),
-            _ => Err(format!("glyph `{name}` was not measured over this band")),
-        }
     }
 
     /// The smallest horizontal distance between `left` and `right` standing side by side
@@ -587,9 +543,7 @@ fn kern_to_distance(s: &mut Session, v: &Value) -> Result<Value> {
                 Err((f, sd, reason)) => skipped.push(pair_skip(&f, &sd, id, reason)),
             }
         }
-        let names: HashSet<&String> = jobs.iter().flat_map(|j| [&j.left, &j.right]).collect();
-        let needs: Vec<(String, usize)> = names.into_iter().map(|name| (name.clone(), LOWER)).collect();
-        let kit = Kit::new(font, m, None, None, 0.0, &needs, true).map_err(|e| p.bad(e))?;
+        let kit = Kit::new(font, m, jobs.iter().flat_map(|j| [j.left.as_str(), j.right.as_str()]));
         let table = index.table(direction, id).map_err(|e| p.bad(e.to_string()))?;
         crate::work::plan(jobs.len());
         for j in &jobs {
