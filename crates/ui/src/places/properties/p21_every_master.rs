@@ -1,6 +1,7 @@
 //! A node while Edit All Masters is on (card P21, [`Thing::EveryMaster`](super::Thing::EveryMaster)): where it stands in
 //! each master, and which of them take what is changed here. A master whose drawing of the glyph is left out between masters
-//! has no row and takes only what adds or takes away something; while that drawing is the one in hand, it alone takes what only moves something.
+//! has no row and takes only what adds or takes away something. While that drawing is the one in hand, it alone takes what
+//! only moves something.
 
 use std::collections::BTreeSet;
 
