@@ -356,10 +356,10 @@ the ranking by speakers are the owner's decision; keep them.
   a second after another one goes on with it (`Glyphs::sign`): both go into the search field, which has the keyboard from
   there on. In such a name figures and `.` count as signs. Enter opens the first letter found of those
   that show; Escape empties the field and gives the keyboard back to the letters.
-- **A letter the font lacks** is added by Enter, over the letters and in the search field, and the line under the letters
-  says so before (`Glyphs::says_adds`), only while Enter does it where the keyboard is. What a person may not have wanted
-  is told with `PlaceCx::say_undo`: its button takes that step back while it is the last one. What a place says in
-  `Place::answer` stands in the place of the notice of the command, unless the command failed.
+- **A letter the font lacks** is added by Enter, over the letters and in the search field. While Enter does it where the
+  keyboard is, a button under the letters names what is added and does the same (`Glyphs::says_adds`). What a person may
+  not have wanted is told with `PlaceCx::say_undo`: its button takes that step back while it is the last one. What a
+  place says in `Place::answer` stands in the place of the notice of the command, unless the command failed.
 - **Enter and Space on the paper count as a click** for egui: ask `canvas.clicked_by(PointerButton::Primary)` for a press.
 - **A letter in a cell** stands where `cell::stand` says: on the line, or in the middle of the cell when it would leave it.
 - **A search field owns what is typed for it.** What comes after the press on it, or after the key that asks for it, waits
