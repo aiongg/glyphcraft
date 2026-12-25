@@ -172,6 +172,11 @@ pub fn has_key(custom: &Custom, id: &str) -> bool {
 
 /// What a press moves that is the key of one of the engine's spacing commands.
 fn spaced(press: Press, cx: &mut PlaceCx<'_>) -> Option<(What, f64)> {
+    line_command(press, cx).and_then(moved_by)
+}
+
+/// The engine's spacing or kerning command that a press is the key of, by the user's own keys and the built-in ones.
+pub fn line_command(press: Press, cx: &mut PlaceCx<'_>) -> Option<&'static str> {
     let key = match press.key {
         Key::ArrowLeft => ToolKey::Left,
         Key::ArrowRight => ToolKey::Right,
@@ -183,7 +188,7 @@ fn spaced(press: Press, cx: &mut PlaceCx<'_>) -> Option<(What, f64)> {
     if !(mods.cmd || mods.ctrl || mods.alt) {
         return None;
     }
-    input::text_mode_command(cx.old_window().catalog.custom(), key, mods).and_then(moved_by)
+    input::text_mode_command(cx.old_window().catalog.custom(), key, mods)
 }
 
 /// The glyph for a character or a name that was typed.
@@ -490,7 +495,10 @@ impl Space {
     /// Says why the room of a letter cannot be changed, or whose it is.
     fn refuse(kind: &Kind, cx: &mut PlaceCx<'_>, words: &SpaceToolWords) {
         let why = match kind {
-            Kind::Aligned(base) => fill(words.aligned.as_str(), "base", &cx.view.doc.show(base)),
+            Kind::Aligned(bases) => {
+                let shown: Vec<String> = bases.iter().map(|base| cx.view.doc.show(base).to_string()).collect();
+                fill(words.aligned.as_str(), "base", &shown.join(", "))
+            }
             _ => words.cannot.as_str().to_string(),
         };
         cx.say(why);

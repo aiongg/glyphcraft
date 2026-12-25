@@ -216,7 +216,7 @@ fn what_cannot_be_spaced_says_why() {
     assert_eq!(kind(font, "nothing", true, false), Kind::Missing);
     s.execute("glyph.newGlyph", &json!({"name": "a.alt"})).unwrap();
     s.execute("glyph.addComponent", &json!({"glyph": "a.alt", "component": "uni0061"})).unwrap();
-    assert_eq!(kind(s.font().unwrap(), "a.alt", true, false), Kind::Aligned("uni0061".into()));
+    assert_eq!(kind(s.font().unwrap(), "a.alt", true, false), Kind::Aligned(vec!["uni0061".into()]));
 }
 
 /// The window over the test font with `nmod`, a letter made of the n alone, in every weight.

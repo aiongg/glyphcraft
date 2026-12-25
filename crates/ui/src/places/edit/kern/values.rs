@@ -175,7 +175,8 @@ pub fn change(held: &[Held], delta: f64, label: &str) -> CommandRef {
     batch(label, held.iter().map(set).collect())
 }
 
-/// The pair without a value: it goes, and a letter on its own gets 0. `None` when there is nothing to take away.
+/// The pair kerned by 0: it goes, and a letter on its own, which its group would kern, gets 0. `None` when there is nothing to
+/// take away. [`deleted_for`] is what deleting it takes.
 pub fn clear(held: &[Held], label: &str) -> Option<CommandRef> {
     let one = |h: &Held| {
         let mut params = json!({ "left": h.left, "right": h.right, "master": h.master, "direction": h.direction.name() });
@@ -246,6 +247,22 @@ pub fn stored_for(view: &View, pairs: &[Pair], masters: &[String]) -> Vec<(Strin
                 out.push((master.clone(), reads.direction, json!({ "left": left, "right": right })));
             }
         }
+    }
+    out
+}
+
+/// What goes when `pairs` are deleted in the drawings `masters`. A pair that is an exception in some of them goes only there:
+/// where its group applies, the value is that of the other glyphs too.
+pub fn deleted_for(view: &View, pairs: &[Pair], masters: &[String]) -> Vec<(String, Direction, Value)> {
+    let Some(index) = &view.doc.kerning else { return Vec::new() };
+    let mut seen = HashSet::new();
+    let mut out = Vec::new();
+    for pair in pairs {
+        let Some(reads) = reads(view, pair) else { continue };
+        let open = |master: &&String| locks_at(index, master, &reads).is_some_and(|l| l.first == Lock::Open || l.second == Lock::Open);
+        let own: Vec<String> = masters.iter().filter(open).cloned().collect();
+        let stored = stored_for(view, std::slice::from_ref(pair), if own.is_empty() { masters } else { &own });
+        out.extend(stored.into_iter().filter(|(master, direction, sides)| seen.insert((master.clone(), *direction, sides.to_string()))));
     }
     out
 }

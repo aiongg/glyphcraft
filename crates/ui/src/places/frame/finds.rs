@@ -335,10 +335,14 @@ fn command(ui: &Ui, app: &GlyphCraftApp, name: String, mut under: String, comman
     let plain = no_parameters(&command);
     // A row that gives its command a word has no key: the key is the plain command's.
     let mut key = known.filter(|_| plain).and_then(|(_, built_in)| app.catalog.shortcut(&id, built_in));
-    // The keys of the older text mode do nothing in this window, but for those Space has: they stand with its name.
+    // The keys of the older text mode do nothing in this window, but for those Spacing and Text have: they stand with the
+    // name of the tool.
     if glyphcraft_engine::find_command(&id).is_some_and(|spec| spec.when == Some(TEXT_MODE)) {
+        let tools = Env::of(ui).words::<edit::EditWords>();
         if edit::space::has_key(app.catalog.custom(), &id) {
-            under = Env::of(ui).words::<edit::EditWords>().space.as_str().to_string();
+            under = tools.space.as_str().to_string();
+        } else if edit::kern::caret::has_key(app.catalog.custom(), &id) {
+            under = tools.text.as_str().to_string();
         } else {
             key = None;
         }

@@ -655,7 +655,8 @@ fn a_kept_text_keeps_its_size() {
     at_the_upper_left(&mut t);
 }
 
-/// Keys choose by letter, word, line and the whole text, and what is typed takes the place of the choice.
+/// Keys choose by letter, line and the whole text, and what is typed takes the place of the choice. Alt with an arrow leaves
+/// the caret where it is.
 #[test]
 fn keys_select_what_typing_replaces() {
     let after = |keys: &[(&str, serde_json::Value)]| {
@@ -673,8 +674,8 @@ fn keys_select_what_typing_replaces() {
     assert_eq!(after(&[("Home", shift.clone())]), "o");
     assert_eq!(after(&[("a", json!({"cmd": true}))]), "o");
     assert_eq!(after(&[("ArrowLeft", shift.clone()), ("ArrowLeft", shift.clone())]), "hno ho");
-    assert_eq!(after(&[("ArrowLeft", json!({"alt": true}))]), "hno ohnh");
-    assert_eq!(after(&[("ArrowLeft", json!({"alt": true, "shift": true}))]), "hno o");
+    assert_eq!(after(&[("ArrowLeft", json!({"alt": true}))]), "hno hnho");
+    assert_eq!(after(&[("ArrowLeft", json!({"alt": true, "shift": true}))]), "hno hnho");
     assert_eq!(after(&[("Home", json!({"cmd": true}))]), "ohno hnh");
     assert_eq!(after(&[("Home", json!({"cmd": true})), ("End", json!({"cmd": true, "shift": true}))]), "o");
 }
