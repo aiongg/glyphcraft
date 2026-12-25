@@ -418,7 +418,7 @@ ref = "TrueType Hinting › TrueType Zones › Deltas"
 status = "handbook"
 notes = "M10.17: prep adds or removes one pixel from the zone's fitted row at that PPM, after rounding and alignment; zones aligned to it follow. Tested in skrifa at one PPM and its neighbours. Documented, not yet observed."
 guesses = [
-  "A static instance takes the deltas of the column named after it, else those of the master it sits at, interpolated or not; the same holds for stem deltas. The reference's stored delta tables would settle what a column may name.",
+  "A static instance takes the deltas of the column named after it (a column that is a master's id is the master's), else those of the master it sits at, interpolated or not; the same holds for stem deltas. The reference's stored delta tables would settle what a column may name.",
   "An instance between the masters gets no zone or stem deltas, since a shift of whole pixels at one size has no value in between, and the export warns with the zones and stems concerned; a hinted font with a zone delta on both masters and an instance between them, exported from the reference app, would settle it.",
 ]
 

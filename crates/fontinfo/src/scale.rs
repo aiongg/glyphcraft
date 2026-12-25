@@ -4,7 +4,7 @@
 //!
 //! | Scaled | Kept |
 //! |---|---|
-//! | nodes of every path, in every layer and background, with their higher-order interpolation points and centres and their own stroke widths | component scales, rotations and slants, interpolation timings |
+//! | nodes of every path, in every layer and background, with their higher-order interpolation points and centres | component scales, rotations and slants, interpolation timings |
 //! | component offsets | metrics keys, italic angles, smart-component values |
 //! | anchors, layer and master guides (their positions, thickness and markers) | guide angles and magnetism (screen points) |
 //! | hint positions and widths (`place`) | hint node references, the width that names a ghost hint's kind |
@@ -480,6 +480,20 @@ impl Scaler {
         g.y = self.len(g.y, what)?;
         guide_data::scale_lengths(g, self.factor, self.factor, |v| round_to_grid(v, self.grid))
             .map_err(|_| ScaleError::OutOfRange { what: what.to_string() })
+    }
+
+    /// `{a, b}` with both numbers scaled, or `None` when the text is not of that form.
+    fn brace_text(&self, text: &str, what: &str) -> Result<Option<String>, ScaleError> {
+        let Some(inner) = text.trim().strip_prefix('{').and_then(|t| t.strip_suffix('}')) else { return Ok(None) };
+        let mut parts = Vec::with_capacity(2);
+        for part in inner.split(',') {
+            let Some(v) = part.trim().parse::<f64>().ok().filter(|v| v.is_finite()) else { return Ok(None) };
+            if parts.len() >= 2 {
+                return Ok(None);
+            }
+            parts.push(number_text(self.len(v, what)?));
+        }
+        Ok(Some(format!("{{{}}}", parts.join(", "))))
     }
 
     fn kern_table(&self, table: &mut KernTable) -> Result<(), ScaleError> {
