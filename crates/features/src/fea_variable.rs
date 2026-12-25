@@ -107,19 +107,6 @@ impl FeatureAxis {
         minimum > maximum || (minimum == maximum && self.mapping().falls())
     }
 
-    /// The external range drawn out to `masters` (internal coordinates) outside it, as the axis of a font with these masters
-    /// is (`glyphcraft_interp::designspace`).
-    pub(crate) fn external_with(&self, masters: impl Iterator<Item = f64>) -> AxisRange {
-        let AxisRange { minimum: a, maximum: b, .. } = self.internal;
-        let outside = |v: &f64| (*v < a.min(b) || *v > a.max(b)) && !same(*v, a) && !same(*v, b);
-        let mapping = self.mapping();
-        masters.filter(outside).map(|v| mapping.to_user(v)).fold(self.external, |r, user| AxisRange {
-            minimum: r.minimum.min(user),
-            maximum: r.maximum.max(user),
-            ..r
-        })
-    }
-
     /// Internal coordinate `v` normalized to −1…1, clamped to the range. On an axis whose internal
     /// values fall as its external ones rise, the external minimum is still −1.
     fn normalize(&self, v: f64) -> f64 {
@@ -180,8 +167,18 @@ pub struct FeatureAxes {
 
 impl FeatureAxes {
     /// The axes and masters of `font`, with the axis maps and ranges the designspace export
-    /// derives (`glyphcraft_model::axes::mapping`).
+    /// derives (`glyphcraft_model::axes::mapping`), drawn out to masters outside a range the source states.
     pub fn from_font(font: &Font) -> FeatureAxes {
+        Self::reaching(font, |_| true)
+    }
+
+    /// [`FeatureAxes::from_font`] for the variable font whose masters `layout` holds: one that a setting turns off draws no
+    /// axis out.
+    pub fn of_layout(font: &Font, layout: &crate::var_layout::VarLayout) -> FeatureAxes {
+        Self::reaching(font, |id| layout.masters().iter().any(|m| m.id == id))
+    }
+
+    fn reaching(font: &Font, kept: impl Fn(&str) -> bool) -> FeatureAxes {
         let axes = font
             .axes
             .iter()
@@ -189,7 +186,8 @@ impl FeatureAxes {
             .take(MAX_CONDITION_AXES)
             .map(|(i, axis)| {
                 let mapping = glyphcraft_model::axes::mapping(font, i);
-                let external = glyphcraft_model::axes::range(font, i);
+                let masters = font.masters.iter().filter(|m| kept(&m.id)).map(|m| glyphcraft_model::axes::design_value(&m.location, i));
+                let external = drawn_out(glyphcraft_model::axes::range(font, i), &mapping, masters);
                 let internal = AxisRange {
                     minimum: mapping.to_design(external.minimum),
                     default: mapping.to_design(external.default),
@@ -2206,6 +2204,18 @@ fn integer_text(v: f64) -> String {
 /// A number as its shortest decimal, without a trailing `.0`.
 fn number_text(v: f64) -> String {
     if v == 0.0 { "0".into() } else { format!("{v}") }
+}
+
+/// `range` (external) drawn out to `masters` (internal coordinates) outside it, as the axis of a font with these masters is
+/// (`glyphcraft_interp::designspace`).
+fn drawn_out(range: AxisRange, mapping: &Mapping, masters: impl Iterator<Item = f64>) -> AxisRange {
+    let (a, b) = (mapping.to_design(range.minimum), mapping.to_design(range.maximum));
+    let outside = |v: &f64| (*v < a.min(b) || *v > a.max(b)) && !same(*v, a) && !same(*v, b);
+    masters.filter(outside).map(|v| mapping.to_user(v)).fold(range, |r, user| AxisRange {
+        minimum: r.minimum.min(user),
+        maximum: r.maximum.max(user),
+        ..r
+    })
 }
 
 /// Whether two coordinates are the same, to the rounding of a computed one.

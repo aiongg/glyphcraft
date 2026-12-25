@@ -2142,19 +2142,27 @@ fn feature_code_goes_by_the_masters_the_font_keeps() {
             Arc::make_mut(&mut f.info).params.set("Axis Mappings", Value::Dict(map));
         }
         Arc::make_mut(&mut f.axes)[0].range = Some(glyphcraft_model::AxisRange { minimum: 100.0, default: 100.0, maximum: 400.0 });
-        Arc::make_mut(&mut f.features).prefixes.push(glyphcraft_model::Snippet {
-            name: "Conditions".into(),
-            code: "conditionset part { wght 250 400; } part;\nvariation rvrn part { sub a by o; } rvrn;".into(),
-            ..Default::default()
-        });
+        let snippet = |name: &str, code: String| glyphcraft_model::Snippet { name: name.into(), code, ..Default::default() };
+        // The limits of a condition are design values.
+        let (at_250, at_500) = if mapped { (70, 120) } else { (250, 500) };
+        let mut set = f.clone();
+        let code = "conditionset part { wght 250 400; } part;\nvariation rvrn part { sub a by o; } rvrn;";
+        Arc::make_mut(&mut set.features).prefixes.push(snippet("Conditions", code.into()));
+        let mut conditional = f;
+        for (name, limit) in [("ss01", at_250), ("ss02", at_500)] {
+            Arc::make_mut(&mut conditional.features).features.push(snippet(name, format!("condition {limit} < wght;\nsub a by o;")));
+        }
         // The second setting turns Black off, which stands at 900.
-        for (setting, maximum, users) in [(0, 900.0, &[(500.0, false), (900.0, false)][..]), (1, 400.0, &[][..])] {
-            let v = build(&f, Some(setting));
-            let font = FontRef::new(&v.compiled.bytes).unwrap();
+        for (setting, maximum) in [(0, 900.0), (1, 400.0)] {
+            let (set, conditional) = (build(&set, Some(setting)), build(&conditional, Some(setting)));
+            let font = FontRef::new(&set.compiled.bytes).unwrap();
             assert_eq!(font.axes().get(0).unwrap().max_value(), maximum, "setting {setting}, mapped {mapped}");
-            for (user, holds) in [(100.0, false), (200.0, false), (300.0, true), (390.0, true)].iter().chain(users) {
-                let place = font.axes().location([("wght", *user)]).coords()[0].to_f32();
-                assert_eq!(features_at(&v, place).contains("rvrn"), *holds, "setting {setting}, mapped {mapped}, at {user}");
+            for user in [100.0, 200.0, 300.0, 390.0, 450.0, 600.0, 900.0].into_iter().filter(|user| *user <= maximum) {
+                let place = font.axes().location([("wght", user)]).coords()[0].to_f32();
+                let case = format!("setting {setting}, mapped {mapped}, at {user}");
+                assert_eq!(features_at(&set, place).contains("rvrn"), (250.0..=400.0).contains(&user), "{case}");
+                let found = features_at(&conditional, place);
+                assert_eq!((found.contains("ss01"), found.contains("ss02")), (user >= 250.0, user >= 500.0), "{case}");
             }
         }
     }

@@ -89,27 +89,19 @@ impl VariableFeatures {
     /// layout the font does not have, a master the font does not have.
     pub fn new(font: &Font, layout: &VarLayout) -> Result<Self, FeatureError> {
         let bad = |m: String| FeatureError::Unsupported(format!("the variable feature code cannot be compiled: {m}"));
-        let feature_axes = FeatureAxes::from_font(font);
+        let feature_axes = FeatureAxes::of_layout(font, layout);
         let axes = layout
             .axes()
             .iter()
             .map(|tag| {
                 let text = tag.to_string();
-                let (i, a) = feature_axes
-                    .axes
-                    .iter()
-                    .enumerate()
-                    .find(|(_, a)| a.tag == text.trim_end())
-                    .ok_or_else(|| bad(format!("the font has no axis `{text}`")))?;
-                // The masters a setting turns off draw nothing out.
-                let kept = font.masters.iter().filter(|m| layout.masters().iter().any(|x| x.id == m.id));
-                let external = a.external_with(kept.map(|m| glyphcraft_model::axes::design_value(&m.location, i)));
+                let a = feature_axes.axes.iter().find(|a| a.tag == text.trim_end()).ok_or_else(|| bad(format!("the font has no axis `{text}`")))?;
                 Ok(Axis {
                     tag: *tag,
                     name: a.name.clone(),
-                    min: external.minimum,
-                    default: external.default,
-                    max: external.maximum,
+                    min: a.external.minimum,
+                    default: a.external.default,
+                    max: a.external.maximum,
                     hidden: false,
                     mapping: a.map.clone(),
                 })
@@ -141,9 +133,7 @@ impl VariableFeatures {
         let list = axes
             .axes
             .iter()
-            .enumerate()
-            .map(|(i, a)| {
-                let external = a.external_with(axes.masters.iter().filter_map(|m| m.location.get(i).copied()));
+            .map(|a| {
                 let mut bytes = [b' '; 4];
                 for (to, from) in bytes.iter_mut().zip(a.tag.bytes()) {
                     *to = from;
@@ -152,9 +142,9 @@ impl VariableFeatures {
                 Ok(Axis {
                     tag,
                     name: a.name.clone(),
-                    min: external.minimum,
-                    default: external.default,
-                    max: external.maximum,
+                    min: a.external.minimum,
+                    default: a.external.default,
+                    max: a.external.maximum,
                     hidden: false,
                     mapping: a.map.clone(),
                 })
