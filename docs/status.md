@@ -22,6 +22,12 @@ _Updated: 2026-12-23: the UI packages (UI.1 to UI.12 and UI.14) and plan36 round
   `glyph.addShape` with `replace` exchanges a drawn serif for the shape (`replace_drawing.rs`), and
   `glyph.addMark` with `replace` a drawn accent for the mark (`mark_replace.rs`). Not done: a mirrored stroke end, which is not
   linked.
+- **SMOOTH.1 (super-smooth nodes between two curves): on branch `super-smooth`.** The mark is `NodeInfo::super_smooth`, the place
+  is worked out in `crates/model/src/super_smooth.rs`. A path has three forms there: drawn, resolved (what everything that uses the
+  outline reads) and settled (for edits that keep the look). `crates/engine/src/cmd/keep_marks.rs` keeps the marks through path
+  operations. Limits: Reshape Segment is one pass, so the point can land slightly off the pointer beside a marked node; a component
+  with fitted corners is decomposed to ordinary nodes; a handle length set on both sides of a marked node slides its handles along
+  their line; the marks of a background are lost in an interpolated layer.
 - **UI.20 (the new window): built, behind `--new-window` and the setting `appearance.newWindow`.** The window with panels stays
   the default until the owner has worked with the new one.
   - Eight screens in one frame: Start, Glyphs, Edit, Marks, Features, Masters, Proof and Export. Edit has the lines of text, the
