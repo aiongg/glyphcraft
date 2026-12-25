@@ -555,7 +555,7 @@ fn read_master(v: Value, at: &str, axes: usize, stems: bool) -> Result<(Master, 
     Ok((master, present))
 }
 
-fn hex_code_points(v: &Value) -> Option<Vec<u32>> {
+pub(crate) fn hex_code_points(v: &Value) -> Option<Vec<u32>> {
     let text = match v {
         Value::String(s) => s.as_str().to_string(),
         Value::Number(n) => match n.value() {

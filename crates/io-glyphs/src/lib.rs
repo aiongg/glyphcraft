@@ -1009,7 +1009,8 @@ fn write_instance(i: &Instance, version: u32) -> Result<Value> {
     }
     info::push_params(&mut e, &i.params);
     info::push_user_data(&mut e, &i.user_data);
-    Ok(Value::Dict(finish(e, &i.extra)))
+    // The reader always takes `exports`, so an entry of that key is version 2's spelling of the field.
+    Ok(Value::Dict(finish(e, &without_key(&i.extra, "exports", true))))
 }
 
 fn read_metric(v: Value, at: &str) -> Result<MetricDef> {

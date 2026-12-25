@@ -72,3 +72,81 @@ fn a_component_whose_only_attribute_version_3_lacks_is_still_written() {
     drop(g);
     assert_eq!(write(&font).unwrap(), V3);
 }
+
+/// `text`, read as version `from`, after `edit` and a save in version `to`, with the lines of [`convert`].
+fn saved_as(text: &str, from: u32, to: u32, edit: impl Fn(&mut Font)) -> (String, Vec<String>) {
+    let mut font = read(text).unwrap();
+    assert_eq!(font.source.glyphs_version, Some(from));
+    edit(&mut font);
+    font.source.glyphs_version = Some(to);
+    let lines = convert(&mut font, from);
+    (write(&font).unwrap(), lines)
+}
+
+/// `V2` with one instance.
+fn v2_instance(body: &str) -> String {
+    replaced(V2, "unitsPerEm = 1000;", &format!("instances = (\n{{\n{body}\n}}\n);\nunitsPerEm = 1000;"))
+}
+
+#[test]
+fn an_instance_is_on_or_off_in_every_version_as_it_was_set() {
+    let v4 = |text: String| replaced(&replaced(&text, ".formatVersion = 3;", ".formatVersion = 4;"), "familyName = \"Test Sans\";\n", "");
+    let cases = [
+        (2, v2_instance("name = Bold;"), true),
+        (2, v2_instance("active = 0;\nname = Bold;"), false),
+        (2, v2_instance("exports = 0;\nname = Bold;"), false),
+        (2, v2_instance("active = 0;\nexports = 0;\nname = Bold;"), false),
+        (2, v2_instance("active = 1;\nexports = 0;\nname = Bold;"), false),
+        (3, v3_instance("name = Bold;"), true),
+        (3, v3_instance("exports = 0;\nname = Bold;"), false),
+        (4, v4(v3_instance("exports = 0;\nname = Bold;")), false),
+    ];
+    for (from, text, on) in cases {
+        for to in [2, 3, 4] {
+            for set in [None, Some(true), Some(false)] {
+                let (out, lines) = saved_as(&text, from, to, |f| {
+                    assert_eq!(f.instances[0].exports, on, "{text}");
+                    if let Some(set) = set {
+                        Arc::make_mut(&mut f.instances)[0].exports = set;
+                    }
+                });
+                assert!(lines.is_empty(), "{lines:?}");
+                assert_eq!(read(&out).unwrap().instances[0].exports, set.unwrap_or(on), "{on} set to {set:?}, {from} to {to}: {out}");
+                assert!(to == 2 || !out.contains("active = "), "{out}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_version_2_spelling_kept_beside_a_field_is_not_written_in_a_later_version() {
+    // Each spelled as the writer would not, and read.
+    let text = replaced(V2, "unicode = 0041;", "unicode = 41;");
+    let text = replaced(&text, "unicode = 00C1;", "unicode = \"00c1\";");
+    let text = replaced(&text, "position = \"{400, 810}\";", "position = \"{400,810}\";");
+    let text = replaced(&text, "transform = \"{1, 0, 0, 1, 285, 232}\";", "transform = \"{1,0,0,1,285,232}\";");
+    let text = replaced(&text, "weightValue = 180;", "weightValue = 100;");
+    let text = replaced(&text, "unitsPerEm = 1000;", "instances = (\n{\ninterpolationWeight = 100;\nname = Bold;\n}\n);\nunitsPerEm = 1000;");
+    for edited in [false, true] {
+        for to in [3, 4] {
+            let (out, lines) = saved_as(&text, 2, to, |f| {
+                if edited {
+                    f.glyph_mut("A").unwrap().unicodes.clear();
+                    f.glyph_mut("Aacute").unwrap().unicodes.clear();
+                }
+            });
+            assert!(lines.is_empty(), "{lines:?}");
+            for key in ["position", "transform", "weightValue", "interpolationWeight", "00c1", "unicode = 41"] {
+                assert!(!out.contains(key), "{key} to {to}: {out}");
+            }
+            let back = read(&out).unwrap();
+            assert_eq!(back.glyph("A").unwrap().unicodes, if edited { vec![] } else { vec![0x41] });
+            let a = &back.glyph("A").unwrap().layers[0].anchors[0];
+            assert_eq!((a.x, a.y), (400.0, 810.0));
+            assert_eq!(back.masters[0].location, [100.0]);
+        }
+    }
+    // And a decimal spelling is not read as hexadecimal.
+    let (out, _) = saved_as(&replaced(V3, "unicode = 65;", "unicode = 0065;"), 3, 2, |f| f.glyph_mut("A").unwrap().unicodes.clear());
+    assert!(read(&out).unwrap().glyph("A").unwrap().unicodes.is_empty(), "{out}");
+}
