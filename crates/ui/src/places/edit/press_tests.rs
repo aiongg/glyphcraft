@@ -24,11 +24,15 @@ fn opened(texts: Value, at: Value) -> TestApp {
     t
 }
 
-/// The fields for a number called `name`, the highest first: those of the panels at the right, or those beside them.
+/// The fields for a number called `name`, the highest first: those of the panels at the right, or those on the canvas. The
+/// options bar over it has some of the same names.
 fn fields(t: &mut TestApp, name: &str, at_right: bool) -> Vec<Value> {
-    let all = t.ok("ui.elements", json!({"role": "spinButton", "prefix": name}));
+    let paper = f64::from(rect(t, "Paper").top());
+    let all = t.ok("ui.elements", json!({"prefix": name}));
     let side = |e: &Value, i: usize| e["rect"][i].as_f64().unwrap_or(f64::NAN);
-    let fits = |e: &&Value| e["label"] == name && e["rect"].is_array() && (side(e, 0) > 1100.0) == at_right;
+    // The one that is open for typing is a text field.
+    let number = |e: &Value| e["role"] == "spinButton" || e["role"] == "textInput";
+    let fits = |e: &&Value| e["label"] == name && number(e) && side(e, 1) >= paper && (side(e, 0) > 1100.0) == at_right;
     let mut fields: Vec<Value> = all["elements"].as_array().unwrap().iter().filter(fits).cloned().collect();
     fields.sort_by(|a, b| side(a, 1).total_cmp(&side(b, 1)));
     assert!(!fields.is_empty(), "no `{name}` in {all}");

@@ -92,10 +92,16 @@ fn press(t: &mut TestApp, what: &Control) -> bool {
     pressed
 }
 
+/// How many dialogs stand on the screen: a place shows some by itself, as Add Glyphs, which [`openings`] does not know.
+fn dialogs_shown(t: &mut TestApp) -> usize {
+    let all = t.ok("ui.elements", json!({"limit": 2000}));
+    all["elements"].as_array().unwrap().iter().filter(|e| e["role"] == "dialog" || e["role"] == "alertDialog").count()
+}
+
 /// What pressing `what` does wrong.
 fn leads_nowhere(t: &mut TestApp, what: &Control) -> Option<String> {
     t.app.status.clear();
-    let (before, dialogs, done) = (sight(t), openings(t), steps(t));
+    let (before, dialogs, shown, done) = (sight(t), openings(t), dialogs_shown(t), steps(t));
     if !press(t, what) {
         return Some("cannot be pressed".to_string());
     }
@@ -106,7 +112,10 @@ fn leads_nowhere(t: &mut TestApp, what: &Control) -> Option<String> {
         t.frames(SETTLE);
     }
     // A dialog asks for its folder itself, without `picks`.
-    let opened = openings(t) != dialogs || t.app.picks.waiting() || t.app.host.files().pending_pick().is_some();
+    let opened = openings(t) != dialogs
+        || dialogs_shown(t) > shown
+        || t.app.picks.waiting()
+        || t.app.host.files().pending_pick().is_some();
     if lacks(&words) {
         Some(format!("lacks a parameter: {words}"))
     } else if opened {

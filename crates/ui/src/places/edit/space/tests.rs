@@ -377,7 +377,9 @@ fn a_drag_on_the_held_letter_moves_its_drawing_inside_the_width() {
     assert_eq!(steps(&t), before + 1);
     chord(&mut t, "z");
     assert_eq!(sides(&t, "o", 0), o);
-    let from = pos2(from.x - wide, from.y);
+    // The middle of the letter before it, as far as that stands on the paper.
+    let from = pos2(from.x - 0.88 * wide, from.y);
+    assert!(rect(&mut t, "Paper").shrink(20.0).contains(from), "{from:?}");
     drag(&mut t, PointerButton::Primary, from, pos2(from.x + 40.0, from.y));
     assert_eq!((sides(&t, "n", 0), sides(&t, "o", 0)), (n, o));
     assert!(found(&mut t, "Left of o").is_none(), "the press held the letter before it");

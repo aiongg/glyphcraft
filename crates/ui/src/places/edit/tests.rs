@@ -1637,9 +1637,10 @@ fn seldom_used_tools_are_on_the_rail_and_in_the_search() {
 }
 
 /// An anchor that is not selected must not look as if it were: only a selected one has the color of what one holds.
+/// The letter is large, for with little room the others have no name.
 #[test]
 fn only_a_selected_anchor_has_the_color_of_the_selection() {
-    let mut s = with_text("n", 200.0);
+    let mut s = with_text("n", 300.0);
     let glyph = s.font().unwrap().glyph("n").unwrap().clone();
     for (name, x) in [("bottom", 100.0), ("top", 300.0)] {
         for layer in glyph.layers.iter().filter(|l| !l.anchors.iter().any(|a| a.name == name)) {
@@ -1910,14 +1911,14 @@ fn a_number_under_the_letter_is_typed_whatever_tool_is_on() {
         show(&mut t, "view.showInfo");
         key(&mut t, name, json!({}));
         let before = steps(&t);
-        // Properties has a Width of its own.
+        // It is called by its value too. Properties and the options bar have a width of their own.
         let (foot, paper) = (on_screen(&t, 0.0, 0.0).y, t.app.view.canvas.rect);
         let all = t.ok("ui.elements", json!({"limit": 2000}));
         let at = |e: &Value| {
             let [left, top, right, bottom] = [0, 1, 2, 3].map(|i| e["rect"][i].as_f64().unwrap() as f32);
             pos2((left + right) / 2.0, (top + bottom) / 2.0)
         };
-        let mut under = all["elements"].as_array().unwrap().iter().filter(|e| e["label"] == "Width").map(at);
+        let mut under = all["elements"].as_array().unwrap().iter().filter(|e| e["label"].as_str().is_some_and(|n| n.starts_with("Width "))).map(at);
         let number = under.find(|at| paper.contains(*at) && at.y > foot).unwrap_or_else(|| panic!("it stands under the letter"));
         click(&mut t, number);
         chord(&mut t, "a");
