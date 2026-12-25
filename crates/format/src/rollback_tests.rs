@@ -324,17 +324,21 @@ fn a_file_put_back_has_its_date() {
     let path = dir.join("plain.txt");
     let date = SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000_000);
     for (none, limit) in [(false, MAX_BACKUP_BYTES), (true, MAX_BACKUP_BYTES), (true, 0)] {
-        other(&path, "original");
-        std::fs::File::options().write(true).open(&path).unwrap().set_modified(date).unwrap();
-        NO_SECOND_NAMES.set(none);
-        let run = atomic_within(limit, || {
-            write(&path, "changed");
-            Err::<(), ()>(())
-        });
-        NO_SECOND_NAMES.set(false);
-        assert_eq!(run, Err(((), Vec::new())));
-        assert_eq!(std::fs::read(&path).unwrap(), b"original");
-        assert_eq!(std::fs::metadata(&path).unwrap().modified().unwrap(), date, "no second names: {none}, {limit} bytes in memory");
+        // Also one that was written with what it held.
+        for text in ["changed", "original"] {
+            other(&path, "original");
+            std::fs::File::options().write(true).open(&path).unwrap().set_modified(date).unwrap();
+            NO_SECOND_NAMES.set(none);
+            let run = atomic_within(limit, || {
+                write(&path, text);
+                Err::<(), ()>(())
+            });
+            NO_SECOND_NAMES.set(false);
+            let name = format!("{text}, no second names: {none}, {limit} bytes in memory");
+            assert_eq!(run, Err(((), Vec::new())), "{name}");
+            assert_eq!(std::fs::read(&path).unwrap(), b"original", "{name}");
+            assert_eq!(std::fs::metadata(&path).unwrap().modified().unwrap(), date, "{name}");
+        }
     }
     std::fs::remove_dir_all(&dir).unwrap();
 }

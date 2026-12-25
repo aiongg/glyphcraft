@@ -348,33 +348,26 @@ pub fn write_together<T>(write: impl FnOnce() -> Result<T>) -> Result<T> {
 pub(crate) struct FailedSave {
     /// Says also what became of the files that were in place already.
     pub error: EngineError,
-    /// The files that could not be put back: what is there can be another program's.
-    pub left: Vec<PathBuf>,
-}
-
-impl FailedSave {
-    /// Those of `targets`, files and folders, that hold none of the files that were left.
-    pub fn put_back(&self, targets: &[PathBuf]) -> Vec<PathBuf> {
-        let left: Vec<PathBuf> = self.left.iter().map(|path| resolved(path)).collect();
-        targets.iter().filter(|target| !left.iter().any(|path| path.starts_with(resolved(target)))).cloned().collect()
-    }
+    /// Whether every file on the disk is as it was before the save, or the save was a single file.
+    pub undone: bool,
 }
 
 /// [`write_together`] for the files of one save, whose error also says that those already in place were put back. With
 /// `one_file` the save writes a single file, whole or not at all: one that is in place although its write failed, as when
-/// only the flush of its folder did, stays, and the error says that it was saved.
+/// only the flush of its folder did, stays, and the error says that it was saved. In a batch, the batch takes it back.
 pub(crate) fn save_together<T>(one_file: bool, write: impl FnOnce() -> Result<T>) -> std::result::Result<T, FailedSave> {
     if one_file {
-        return write().map_err(|error| FailedSave { error, left: Vec::new() });
+        return write().map_err(|error| FailedSave { error, undone: true });
     }
     let (run, put) = glyphcraft_format::written::collect(|| glyphcraft_format::rollback::atomic(write));
     run.map_err(|(e, left)| {
-        let error = if left.is_empty() && !matches!(e, EngineError::Cancelled) && put.files.iter().any(|file| !output::diverted(file)) {
+        let undone = left.is_empty();
+        let error = if undone && !matches!(e, EngineError::Cancelled) && put.files.iter().any(|file| !output::diverted(file)) {
             EngineError::Io(format!("{e}; the files this save had written already were put back as they were"))
         } else {
             naming(e, &left)
         };
-        FailedSave { error, left: left.into_iter().map(|left| left.path).collect() }
+        FailedSave { error, undone }
     })
 }
 
@@ -647,16 +640,16 @@ mod tests {
         };
 
         let failed = save_together(false, || both().and_then(|()| Err::<(), _>(stop()))).err().unwrap();
-        assert!(failed.left.is_empty() && failed.error.to_string().ends_with("put back as they were"), "{}", failed.error);
+        assert!(failed.undone && failed.error.to_string().ends_with("put back as they were"), "{}", failed.error);
         assert_eq!(std::fs::read(&old).unwrap(), b"old");
         assert!(!new.exists());
 
         let nothing = save_together(false, || Err::<(), _>(stop())).err().unwrap();
-        assert!(nothing.left.is_empty());
+        assert!(nothing.undone);
         assert_eq!(nothing.error.to_string(), stop().to_string(), "nothing was written");
 
         let cancelled = save_together(false, || both().and_then(|()| Err::<(), _>(EngineError::Cancelled))).err().unwrap();
-        assert!(cancelled.left.is_empty() && matches!(cancelled.error, EngineError::Cancelled));
+        assert!(cancelled.undone && matches!(cancelled.error, EngineError::Cancelled));
         assert_eq!(std::fs::read(&old).unwrap(), b"old");
 
         // A single file that is in place although its write failed is the save.
@@ -677,9 +670,7 @@ mod tests {
         .err()
         .unwrap();
         let error = failed.error.to_string();
-        assert!(!new.exists(), "{error}");
-        assert_eq!(failed.left, [old.clone()]);
-        assert_eq!(failed.put_back(&[dir.join("in"), dir.join("other"), old.clone()]), [dir.join("other")]);
+        assert!(!failed.undone && !new.exists(), "{error}");
         assert_eq!(std::fs::read(&old).unwrap(), b"another program's");
         let kept = std::fs::read_dir(&dir).unwrap().chain(std::fs::read_dir(dir.join("in")).unwrap()).map(|e| e.unwrap().path());
         let kept: Vec<_> = kept.filter(|path| path.extension().is_some_and(|e| e == "old")).collect();

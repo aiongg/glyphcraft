@@ -620,7 +620,8 @@ fn write_document(
     // font info of a package says how its glyph files are read, so a part of a save beside older files is another font.
     let mut carried = io::Created::default();
     let mut ufos = save.ufos();
-    let outcome = super::file_io::save_together(writes.is_empty() && save.is_one_file(), || {
+    let one_file = writes.is_empty() && save.is_one_file();
+    let outcome = super::file_io::save_together(one_file, || {
         crate::image_carry::write(&writes, &mut carried)?;
         save.write(&path)
     });
@@ -630,7 +631,8 @@ fn write_document(
             carried.remove();
             // Where not everything could be put back, some of the UFOs may be this save's: the next one asks before it
             // writes over them, as over the document's other files.
-            let stays = !failed.left.is_empty() || glyphcraft_format::output::diverted(&path);
+            let held = glyphcraft_format::output::diverted(&path);
+            let stays = !failed.undone || held;
             let doc = s.doc_mut()?;
             if stays && doc.path.as_ref() == Some(&path) && !ufos.is_empty() {
                 // One it did not get to is not the document's when another program makes it.
@@ -642,7 +644,10 @@ fn write_document(
                 ufos.extend_from_slice(doc.written_ufos());
                 doc.set_ext(crate::WrittenUfos(ufos));
             }
-            remember_files(doc, &failed.put_back(&begun), false);
+            // What was put back is as the document knows it. Anything else there by now is another program's.
+            if one_file || held {
+                remember_files(doc, &begun, false);
+            }
             return Err(failed.error);
         }
     };
@@ -1323,7 +1328,10 @@ fn export_ufo(s: &mut Session, p: &Value) -> Result<Value> {
         Ok(exported) => exported,
         Err(failed) => {
             created.remove();
-            remember_files(s.doc_mut()?, &failed.put_back(&begun), true);
+            // As after a save: on the disk the document knows its files as they were.
+            if glyphcraft_format::output::diverted(&destination) {
+                remember_files(s.doc_mut()?, &begun, true);
+            }
             return Err(failed.error);
         }
     };
