@@ -90,44 +90,65 @@ fn a_super_smooth_node_is_found_where_the_outline_passes_it() {
     let drawn = bowl();
     let place = drawn.effective_place(3).unwrap();
     assert!(place.x > 100.0, "far from where it is drawn");
-    let rounded = |mut p: Path| {
-        p.nodes.iter_mut().for_each(|n| (n.x, n.y) = (n.x.round(), n.y.round()));
-        p
-    };
     let settled = split_after(&drawn.settled());
     let mut elsewhere = split_after(&drawn);
     elsewhere.nodes[3].x = 40.0;
-    // What the edit made, and where the node is in it.
-    let table = [
-        ("a node inserted beside it", settled.clone(), Some(3)),
-        ("rounded to the grid", rounded(settled.clone()), Some(3)),
-        ("nodes inserted on both sides", with_a_node_before(&settled), Some(4)),
-        ("the drawing kept", with_a_node_before(&drawn), Some(4)),
-        ("replaced by the outline", with_a_node_before(&drawn.resolved()), Some(4)),
-        ("at neither place", elsewhere, None),
+    let mut rounded = settled.clone();
+    rounded.nodes.iter_mut().for_each(|n| (n.x, n.y) = (n.x.round(), n.y.round()));
+    let (both, replaced) = (with_a_node_before(&settled), with_a_node_before(&drawn.resolved()));
+    let at = |x: f64, y: f64| {
+        Path::new(true, [(x, y), (x + 50.0, y - 500.0), (x - 50.0, y - 500.0)].map(|(x, y)| Node::new(x, y, NodeKind::Line)).to_vec())
+    };
+    let (at_drawn, at_place) = (at(0.0, 0.0), at(place.x, place.y));
+    let kept = with_a_node_before(&drawn);
+    let mut plain = kept.clone();
+    plain.nodes[4].set_super_smooth(false);
+    // The path after the drawn one before the edit, the paths the edit made, and where the node is in them.
+    type Row<'a> = (&'a str, Option<&'a Path>, Vec<&'a Path>, Option<(usize, usize)>);
+    let table: Vec<Row> = vec![
+        ("a node inserted beside it", None, vec![&settled], Some((0, 3))),
+        ("rounded to the grid", None, vec![&rounded], Some((0, 3))),
+        ("nodes inserted on both sides", None, vec![&both], Some((0, 4))),
+        ("the drawing kept", None, vec![&kept], Some((0, 4))),
+        ("replaced by the outline", None, vec![&replaced], Some((0, 4))),
+        ("at neither place", None, vec![&elsewhere], None),
+        ("inserted, another path at the drawn place", Some(&at_drawn), vec![&settled, &at_drawn], Some((0, 3))),
+        ("inserted, the same path below it", Some(&drawn), vec![&settled, &drawn], Some((0, 3))),
+        ("replaced, another path at the drawn place", Some(&at_drawn), vec![&replaced, &at_drawn], Some((0, 4))),
+        ("at neither place, another path at the drawn one", Some(&at_drawn), vec![&elsewhere, &at_drawn], None),
+        ("kept, another path where the outline passes", Some(&at_place), vec![&kept, &at_place], Some((0, 4))),
+        ("made ordinary, another path where the outline passes", Some(&at_place), vec![&plain, &at_place], Some((0, 4))),
+        ("inserted, a path came before it", None, vec![&at_drawn, &settled], Some((1, 3))),
+        ("kept, a path came before it", None, vec![&at_place, &kept], Some((1, 4))),
     ];
-    for (what, path, expected) in table {
+    for (what, beside, made, expected) in table {
         let mut old = Layer::new("m01", 600.0);
-        old.shapes = vec![Shape::Path(drawn.clone())];
-        let hint = PsHint::stem(true, Edge::Node(NodeRef::new(0, 3)), Edge::Value(50.0));
+        old.shapes = std::iter::once(&drawn).chain(beside).map(|p| Shape::Path(p.clone())).collect();
+        // A vertical stem: the two places differ in x.
+        let hint = PsHint::stem(false, Edge::Node(NodeRef::new(0, 3)), Edge::Value(50.0));
         old.info.hints = vec![hint.to_hint(Family::Glyphs, &NodeOrder::of(&old))];
         let mut new = old.clone();
-        new.shapes = vec![Shape::Path(path)];
+        new.shapes = made.into_iter().map(|p| Shape::Path(p.clone())).collect();
 
         let mut report = RemapReport::default();
         let after = remap_layer(&old, &new, "a", RemapMode::Edit, &mut report);
         let hints = crate::ps_hints(after.as_ref().unwrap_or(&new)).unwrap();
-        assert_eq!(hints[0].1.origin, expected.map_or(Edge::Value(place.y), |n| Edge::Node(NodeRef::new(0, n))), "{what}: a hint");
+        let origin = hints[0].1.origin;
+        let right = match (origin, expected) {
+            (Edge::Node(at), Some((path, node))) => at == NodeRef::new(path, node),
+            (Edge::Value(v), None) => (v - place.x).abs() < 0.01,
+            _ => false,
+        };
+        assert!(right, "{what}: a hint at {origin:?}");
         assert_eq!(report.unlinked, usize::from(expected.is_none()), "{what}");
 
         let wanted = BTreeSet::from([(0, 3)]);
         let moves = node_moves(&old.shapes, &new.shapes, &wanted);
-        let linked = moves.get(&(0, 3)).copied().unwrap_or(Some((0, 3)));
-        assert_eq!(linked, expected.map(|n| (0, n)), "{what}: a guide link");
+        assert_eq!(moves.get(&(0, 3)).copied().unwrap_or(Some((0, 3))), expected, "{what}: a guide link");
         // A selection follows only to the very place.
         if what != "rounded to the grid" {
             let found = certain_nodes(&old.shapes, &new.shapes, &wanted);
-            assert_eq!(found.get(&(0, 3)).copied(), expected.map(|n| (0, n)), "{what}: a selection");
+            assert_eq!(found.get(&(0, 3)).copied(), expected, "{what}: a selection");
         }
     }
 }

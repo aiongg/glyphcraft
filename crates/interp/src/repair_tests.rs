@@ -138,7 +138,7 @@ fn a_super_smooth_node_beside_a_line_stays_where_it_was() {
         nodes.extend(handles);
         nodes.push((0.0, 0.0, if line { Line } else { Curve }));
         nodes.extend(end);
-        let Shape::Path(mut p) = path(true, &nodes) else { unreachable!() };
+        let Shape::Path(mut p) = path(true, &nodes) else { panic!("a path") };
         let node = p.nodes.iter().position(|n| (n.x, n.y) == (0.0, 0.0)).unwrap();
         p.nodes[node].set_super_smooth(true);
         Shape::Path(p)
@@ -147,7 +147,7 @@ fn a_super_smooth_node_beside_a_line_stays_where_it_was() {
     let (fixed, _) = repaired(&font).unwrap();
     assert!(compatible(&fixed));
     let of = |font: &Font, l: usize| {
-        let Shape::Path(p) = &font.glyph("a").unwrap().layers[l].shapes[0] else { unreachable!() };
+        let Shape::Path(p) = &font.glyph("a").unwrap().layers[l].shapes[0] else { panic!("a path") };
         p.clone()
     };
     let thin = of(&fixed, 0);
