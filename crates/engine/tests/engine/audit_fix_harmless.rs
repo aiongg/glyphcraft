@@ -243,6 +243,41 @@ fn a_repair_that_stops_the_weights_from_blending_is_taken_back() {
     }
 }
 
+/// The light weight has a node in the middle of a straight side. Without it the weights would no longer match, so that tidying is
+/// taken back. Where another contour lies over the node in both weights, uniting them settles the fault, and nothing is left to
+/// tell of.
+#[test]
+fn a_repair_that_was_taken_back_is_not_listed_when_a_later_step_settles_the_fault() {
+    use glyphcraft_engine::model::{Axis, Layer, Master, Node, NodeKind, Path};
+    use std::sync::Arc;
+    let shape = |points: &[(f64, f64)]| Shape::Path(Path::new(true, points.iter().map(|&(x, y)| Node::new(x, y, NodeKind::Line)).collect()));
+    let side = |x: f64| shape(&[(0.0, 0.0), (100.0, 0.0), (x, 150.0), (100.0, 300.0), (0.0, 300.0)]);
+    for (from, united, listed) in [(50.0, 2, 0), (300.0, 0, 1)] {
+        let other = shape(&[(from, 100.0), (from + 150.0, 100.0), (from + 150.0, 200.0), (from, 200.0)]);
+        let mut s = Session::with_document();
+        s.edit("setup", |font| {
+            font.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }].into();
+            let masters = Arc::make_mut(&mut font.masters);
+            masters.truncate(1);
+            masters[0].location = vec![400.0];
+            masters.push(Master { id: "m02".into(), name: "Bold".into(), location: vec![700.0], ..Default::default() });
+            let first = masters[0].id.clone();
+            let mut glyph = font.glyph_mut("o")?;
+            let (mut a, mut b) = (Layer::new(&first, 600.0), Layer::new("m02", 600.0));
+            a.shapes = vec![side(100.0), other.clone()];
+            b.shapes = vec![side(120.0), other.clone()];
+            glyph.layers = vec![a, b];
+            Ok(())
+        })
+        .unwrap();
+        let checks = ["check.outlines.collinearLines", "check.outlines.overlap"];
+        let r = run(&mut s, "audit.fix", json!({"checks": checks, "glyphs": ["o"]}));
+        assert_eq!(r["applied"].as_array().unwrap().len(), united, "{r}");
+        let back: Vec<(&Value, &Value)> = r["skipped"].as_array().unwrap().iter().map(|x| (&x["check"], &x["takenBack"])).collect();
+        assert_eq!(back, vec![(&json!("check.outlines.collinearLines"), &json!("blending")); listed], "{r}");
+    }
+}
+
 /// Rounding both weights makes the handles of the light one cross. There are no more faults than before, so the repair stays,
 /// and the reply names the new one. The inflection that comes with it is a note, which is not named. In the second case
 /// somebody ignores the new one, in the third the handles stay apart.
