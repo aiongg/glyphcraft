@@ -9,7 +9,7 @@ use craft::ui::testing::input::key_press;
 use egui::{Key, Modifiers, PointerButton, pos2};
 use serde_json::{Value, json};
 
-use crate::places::testing::{choose, drag, element, enter, go, key, masters, press, rect, said, started, steps, window};
+use crate::places::testing::{choose, drag, element, enter, go, hover, key, masters, press, rect, said, started, steps, window};
 use crate::places::{Place, PlaceCx};
 use crate::testing::TestApp;
 
@@ -508,6 +508,22 @@ fn search_shows_only_keys_that_work() {
     ] {
         assert!(answers(&mut t, name).iter().any(|n| n == name), "{name}");
         assert_eq!(shown(&t, &key_of(shortcut)), works, "{name}");
+        key(&mut t, "Escape", json!({}));
+        t.frames(3);
+    }
+}
+
+/// The arrow of a kerning key does not tell whether the pair gets wider or closer. The tooltip does.
+#[test]
+fn the_tooltip_of_a_kerning_command_says_wider_or_closer() {
+    let mut t = started();
+    for (name, says) in [("Increase Kerning on Left Side", "Text: wider"), ("Decrease Kerning on Left Side", "Text: closer")] {
+        answers(&mut t, name);
+        let row = rect(&mut t, name).center();
+        hover(&mut t, row);
+        t.frames.advance(2.0);
+        t.frames(3);
+        assert!(t.frames.texts().iter().any(|run| run.text == says), "{says}");
         key(&mut t, "Escape", json!({}));
         t.frames(3);
     }

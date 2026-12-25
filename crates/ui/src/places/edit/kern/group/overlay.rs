@@ -14,7 +14,6 @@ use glyphcraft_model::{Font, MAX_COORDINATE, metric};
 use glyphcraft_spacing::measure::slant_at;
 use serde_json::{Value, json};
 
-use super::super::reading::measured;
 use super::shapes::DEPTH;
 use super::{Act, GroupWords, Page};
 use crate::places::PlaceCx;
@@ -172,8 +171,8 @@ fn measure(cx: &mut PlaceCx<'_>, side: Side, group: &Group, names: &[Arc<str>]) 
         depths: HashMap::new(),
     };
     let mut told: HashMap<String, (f64, HashMap<String, Edge>)> = HashMap::new();
-    if let Some(lead) = group.lead().filter(|lead| measured(&doc, lead)) {
-        let glyphs: Vec<&str> = names.iter().map(|name| &**name).filter(|name| measured(&doc, name)).take(MEASURED).collect();
+    if let Some(lead) = group.lead() {
+        let glyphs: Vec<&str> = names.iter().map(|name| &**name).take(MEASURED).collect();
         let params = json!({
             "glyph": &**lead, "side": group_side(side).name(), "maxDifference": MAX_COORDINATE,
             "limit": ALIKE * cx.view.em(), "glyphs": glyphs,

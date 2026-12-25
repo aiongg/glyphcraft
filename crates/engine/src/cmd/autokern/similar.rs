@@ -10,7 +10,7 @@ pub(super) fn spec() -> CommandSpec {
         "List Glyphs with a Similar Side",
         [],
         None,
-        "{glyph: name, side: \"left\" | \"right\", maxDifference?: units (default 1.5% of the em), glyphs?: [names] (default: every exported letter and figure), masters?: [master ids] (default: every master; the largest difference counts), step?: units between profile samples (default 5), depth?: units each profile is clipped to, depthShare?: the same as a share of each master's x-height (give one of the two, default 0.4), limit?: units (tells at which heights a side differs by more than this)} the glyphs whose side differs from that of `glyph` by at most maxDifference, measured as kerning.buildGroups does. Lowercase is not compared with capitals and figures, nor one script without such heights with another, and a glyph that cannot be measured in some master is left out. None is similar where the depth is too small to tell sides apart → {glyphs: [{glyph, difference: units, group: the kerning group it is in on that side | null, masters?: [{master, edge, beyond: [[bottom, top]]}]}] (the most similar first), masters?: [{master, edge, depth}] (of `glyph`)}. `masters` comes with limit: edge is the x of the outermost point of the side between the measured heights, in the outline of an italic master slanted back; depth is how far inward from there the sides are compared; beyond are the heights where the glyph differs by more than limit",
+        "{glyph: name, side: \"left\" | \"right\", maxDifference?: units (default 1.5% of the em), glyphs?: [names] (default: every exported letter and figure), masters?: [master ids] (default: every master; the largest difference counts), step?: units between profile samples (default 5), depth?: units each profile is clipped to, depthShare?: the same as a share of each master's x-height (give one of the two, default 0.4), limit?: units (tells at which heights a side differs by more than this)} the glyphs whose side differs from that of `glyph` by at most maxDifference, measured as kerning.buildGroups does. Lowercase is not compared with capitals and figures, nor one script without such heights with another, nor a side where an Arabic form joins the next letter with a free one, and a glyph that cannot be measured in some master is left out. None is similar where the depth is too small to tell sides apart → {glyphs: [{glyph, difference: units, group: the kerning group it is in on that side | null, masters?: [{master, edge, beyond: [[bottom, top]]}]}] (the most similar first), masters?: [{master, edge, depth}] (of `glyph`)}. `masters` comes with limit: edge is the x of the outermost point of the side between the measured heights, in the outline of an italic master slanted back; depth is how far inward from there the sides are compared; beyond are the heights where the glyph differs by more than limit",
         has_doc,
         similar_glyphs
     )
@@ -37,7 +37,8 @@ fn similar_glyphs(s: &mut Session, v: &Value) -> Result<Value> {
         Some(names) => names,
         None => default_glyphs(font, &data),
     };
-    let alike = names.into_iter().filter(|name| *name != own && font.glyph(name).is_some_and(|g| Kind::of(g, &data) == kind));
+    let goes = |name: &str| font.glyph(name).is_some_and(|g| Kind::of(g, &data).goes_with(&kind, side));
+    let alike = names.into_iter().filter(|name| *name != own && goes(name));
     let needs: Vec<(String, Kind)> = std::iter::once(own.clone()).chain(alike).map(|name| (name, kind.clone())).collect();
     let mut shapes = Vec::new();
     let masters = master_ids(&p, font)?;
