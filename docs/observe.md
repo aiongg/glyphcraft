@@ -32,7 +32,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
 
 ## Counts
 
-**1912 rows to check: 3832 guesses and 1253 observe steps.**
+**1912 rows to check: 3833 guesses and 1253 observe steps.**
 
 | Group | Place | Rows |
 |---|---|---|
@@ -2671,6 +2671,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: The built-in default holds groups of our own choosing: spacing strings built around n, o, H and O with placeholders, figures, and traditional pangrams for Latin, Greek and Cyrillic; no source lists the reference defaults we may copy.
 - [ ] `places.edit.kerningCollisions` (behavior, M5, inferred): The tab Collisions of the panel Kerning draws the pairs that get…
   - Guess: Two letters stand near each other within 3 % of the em.
+  - Guess: Two letters stand far apart from twice the middle gap of the font's letters beside themselves without kerning, and at least 5 % of the em more than that gap.
 - [ ] `places.edit.textPanel` (behavior, M5, inferred): The panel Text lists texts for the canvas: words with the held…
   - Guess: A sample string is left out while the font lacks more than half of its characters.
 - [ ] `places.edit.ownTexts` (behavior, M5, inferred): Add to My Texts keeps what stands in the field of the…

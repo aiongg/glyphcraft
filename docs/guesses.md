@@ -6,7 +6,7 @@ Each entry is a choice GlyphCraft made where no written source says what the ref
 
 To add a guess, append a sentence to the row's `guesses` list and run `cargo xtask guesses`. A live command whose status is `inferred` or `memory` must have at least one entry, unless its row says `own = true` (no counterpart in the reference app). **Live** is yes when the row is a command registered in the engine or the shell; it is – for other row kinds.
 
-**4805 guesses on 2211 rows (956 of them live commands).**
+**4806 guesses on 2211 rows (956 of them live commands).**
 
 ## `00-app-basics.toml`
 
@@ -3221,6 +3221,7 @@ To add a guess, append a sentence to the row's `guesses` list and run `cargo xta
 | Row | Milestone | Status | Live | Guess |
 |---|---|---|---|---|
 | `places.edit.kerningCollisions` (behavior) | M5 | inferred | – | Two letters stand near each other within 3 % of the em. |
+| `places.edit.kerningCollisions` (behavior) | M5 | inferred | – | Two letters stand far apart from twice the middle gap of the font's letters beside themselves without kerning, and at least 5 % of the em more than that gap. |
 | `places.edit.kernGroups` (behavior) | M5 | inferred | – | In its new group a glyph has the kerning of that group; its own exceptions stay. A group that loses its last glyph goes with its pairs, and the window says how many went, with a button that takes it back; so does a group typed in the table of Glyphs. A new group of glyphs that have one gets a copy of its pairs. Out of every group a glyph keeps the kerning it had, as pairs of its own. |
 | `places.edit.kernGroups` (behavior) | M5 | inferred | – | An accented form goes with its letter when it is as wide, and on the left side also when it begins where the letter does. On the right side a horn and a caron written as an apostrophe keep it from going along. |
 
