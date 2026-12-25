@@ -317,6 +317,9 @@ fn answer(app: &mut GlyphCraftApp, method: &str, params: &Value) -> Answer {
     app.control.queued = 0;
     note_status(app);
     request_acts(app, method, params);
+    if method.starts_with("engine.") {
+        app.session.look_again();
+    }
     let scope = Scope::request(app.control.roots.clone());
     within(app, &scope, |app| {
         #[cfg(not(target_arch = "wasm32"))]

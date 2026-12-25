@@ -231,10 +231,11 @@ pub fn hide(app: &mut GlyphCraftApp, on: bool) {
     }
 }
 
-/// When the window gets the focus back, image files are read again: they may have changed on disk.
+/// When the window gets the focus back, the files beside the font are looked at again: they may have changed on disk.
 pub fn logic(app: &mut GlyphCraftApp, ctx: &egui::Context) {
     if ctx.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::WindowFocused(true)))) {
         app.images.files.reread();
+        app.session.look_again();
     }
 }
 

@@ -98,7 +98,9 @@ pub struct Art {
     files: ColorFiles,
     font: Option<Arc<Font>>,
     setting: Option<Setting>,
-    /// Counts the changes of the font and of the setting.
+    /// The state of the image and SVG files ([`crate::places::shared::doc::Doc::files`]).
+    beside: u64,
+    /// Counts the changes of the font, of the setting and of the files.
     turn: u64,
     weights: HashMap<String, Weight>,
     /// The letters between the drawings, by the bits of their place on the axes.
@@ -108,10 +110,10 @@ pub struct Art {
 
 impl Art {
     /// Before letters are asked for in a pass.
-    pub fn begin(&mut self, doc: u64, font: &Arc<Font>, setting: Setting) {
+    pub fn begin(&mut self, doc: u64, font: &Arc<Font>, beside: u64, setting: Setting) {
         self.files.follow(Some(doc));
-        if self.setting != Some(setting) {
-            self.setting = Some(setting);
+        if (self.setting, self.beside) != (Some(setting), beside) {
+            (self.setting, self.beside) = (Some(setting), beside);
             self.weights.clear();
             self.between.clear();
             self.turn += 1;

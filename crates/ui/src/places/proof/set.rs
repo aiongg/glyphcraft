@@ -112,7 +112,7 @@ impl Shapers {
                 self.slots.push(Kept { master: id.clone(), slot: FontSlot::default(), last: None });
             }
             let Some(kept) = self.slots.iter_mut().find(|k| k.master == id) else { continue };
-            let key: FontKey = (doc.id, doc.revision, id.clone());
+            let key: FontKey = (doc.id, doc.revision, id.clone(), doc.includes);
             let (shaper, wake) = kept.slot.step(&key, now, &app.session, &app.host);
             out.wake = sooner(out.wake, wake);
             if let Some(shaper) = shaper {
