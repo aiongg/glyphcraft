@@ -683,7 +683,7 @@ fn set_export(s: &mut Session, v: &Value) -> Result<Value> {
         Some(other) => return Err(p.bad(format!("`export` must be true or false, got {}", kind(other)))),
         None => return Err(p.bad("`export` is required")),
     };
-    s.edit("Exports", |font| {
+    s.edit(if export { "Include Glyph in Export" } else { "Leave Glyph Out of Export" }, |font| {
         for name in &names {
             let mut g = font.glyph_mut(name)?;
             if g.export != export {

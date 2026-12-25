@@ -12,6 +12,7 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use craft::host::Host;
 use craft::i18n::{Digits, Direction, Format, I18n, Lang, MessageMatch, Region, WordSet, Words};
 use craft::ui::fonts::{EmbeddedFace, I18nScripts, UiFonts};
+use craft::ui::runtime::env::Env;
 use egui::{Context, Ui};
 use glyphcraft_engine::settings::UserSettings;
 
@@ -158,6 +159,13 @@ pub(super) fn follow(app: &mut GlyphCraftApp) {
         }
         app.faces_for = Some(code.to_owned());
     }
+}
+
+/// The host the frame gave the window of `ui`, with its catalogs and how its language writes numbers and dates. `None` in views
+/// without an app. craft installs no host in the context, so `Host::try_of` finds none.
+pub fn host_of(ui: &Ui) -> Option<Arc<Host>> {
+    let env = Env::of(ui);
+    env.view().host().cloned()
 }
 
 /// The way from English to the language of the window.
@@ -332,26 +340,14 @@ impl Tongue {
         Tongue::of_ctx(ui.ctx())
     }
 
-    /// The language of the windows of `ctx`.
+    /// The language of the windows of `ctx`: what [`follow`] shared, and English for views without an app.
     pub fn of_ctx(ctx: &Context) -> Arc<Tongue> {
-        let host = Host::try_of_ctx(ctx);
-        let generation = host.as_ref().map(|host| host.generation());
-        let id = egui::Id::unique(IN_CONTEXT);
-        if let Some(tongue) = ctx.data(|d| d.get_temp::<Arc<Tongue>>(id))
-            && tongue.generation == generation
-        {
-            return tongue;
-        }
-        let tongue = Arc::new(host.map_or_else(Tongue::default, |host| Tongue::new(&host)));
-        ctx.data_mut(|d| d.insert_temp(id, Arc::clone(&tongue)));
-        tongue
+        ctx.data_mut(|d| Arc::clone(d.get_temp_mut_or_default::<Arc<Tongue>>(egui::Id::unique(IN_CONTEXT))))
     }
 
     /// Has the views of `ctx` draw with this one, so that it knows what they drew ([`Self::english_of`]).
     fn share(self: &Arc<Self>, ctx: &Context) {
-        if self.generation.is_some() {
-            ctx.data_mut(|d| d.insert_temp(egui::Id::unique(IN_CONTEXT), Arc::clone(self)));
-        }
+        ctx.data_mut(|d| d.insert_temp(egui::Id::unique(IN_CONTEXT), Arc::clone(self)));
     }
 
     /// Whether the texts show as they are written in the code.

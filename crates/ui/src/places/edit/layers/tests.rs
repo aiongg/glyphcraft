@@ -598,7 +598,12 @@ fn a_group_of_layers_hides_and_locks_takes_a_row_in_and_is_taken_apart() {
     assert_eq!(hidden(&mut t), 0);
 
     sign(&mut t, "Stems", "Lock Layer");
-    assert_eq!((locks(&t), steps(&t)), (vec![Some(true); 2], done + 4));
+    let last = |t: &TestApp| t.app.session.active().unwrap().history.undo.last().unwrap().label.to_string();
+    assert_eq!((locks(&t), steps(&t), last(&t)), (vec![Some(true); 2], done + 4, "Lock Layer".to_string()));
+    sign(&mut t, "Stems", "Unlock Layer");
+    assert_eq!((locks(&t), last(&t)), (vec![Some(false); 2], "Unlock Layer".to_string()));
+    chord(&mut t, "z");
+    assert_eq!(locks(&t), [Some(true); 2]);
     chord(&mut t, "z");
     assert_eq!(locks(&t), [Some(false); 2]);
 

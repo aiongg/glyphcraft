@@ -47,7 +47,7 @@ craft::ui::words! {
         no_rows: "glyphcraftCompareInList.noRows" = "No glyph to list.";
         closed: "glyphcraftCompareInList.closed" = "Open a font to list its glyphs.";
         /// How many rows of all the table shows.
-        listed: count "glyphcraftCompareInList.listed" = "{n} of {total} glyphs are listed." | "{n} of {total} glyphs are listed.";
+        listed: count "glyphcraftCompareInList.listed" = "{n} of {total} glyphs is listed." | "{n} of {total} glyphs are listed.";
     }
 }
 

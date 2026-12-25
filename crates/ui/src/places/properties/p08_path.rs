@@ -26,11 +26,11 @@ craft::ui::words! {
         /// How many nodes a path has.
         nodes: count "glyphcraftPathForm.nodes" = "{n} node" | "{n} nodes";
         /// `{n}` things of one kind that are selected.
-        chosen_nodes: count "glyphcraftPathForm.chosenNodes" = "{n} nodes" | "{n} nodes";
-        handles: count "glyphcraftPathForm.handles" = "{n} handles" | "{n} handles";
-        paths: count "glyphcraftPathForm.paths" = "{n} paths" | "{n} paths";
+        chosen_nodes: count "glyphcraftPathForm.chosenNodes" = "{n} node" | "{n} nodes";
+        handles: count "glyphcraftPathForm.handles" = "{n} handle" | "{n} handles";
+        paths: count "glyphcraftPathForm.paths" = "{n} path" | "{n} paths";
         /// Of several kinds, such as a path and a component.
-        objects: count "glyphcraftPathForm.objects" = "{n} objects" | "{n} objects";
+        objects: count "glyphcraftPathForm.objects" = "{n} object" | "{n} objects";
         closed: "glyphcraftPathForm.closed" = "Closed";
         subtract: "glyphcraftPathForm.subtract" = "Subtract from glyph";
         direction: "glyphcraftPathForm.direction" = "Direction";

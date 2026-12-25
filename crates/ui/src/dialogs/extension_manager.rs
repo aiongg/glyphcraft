@@ -45,7 +45,7 @@ craft::ui::words! {
         preview_of: template "glyphcraftExtensionManager.previewOf" = "Screenshot of {name}";
         close_preview: "glyphcraftExtensionManager.closePreview" = "Close Preview";
         downloading: "glyphcraftExtensionManager.downloading" = "Downloading…";
-        bytes: count "glyphcraftExtensionManager.bytes" = "{n} bytes" | "{n} bytes";
+        bytes: count "glyphcraftExtensionManager.bytes" = "{n} byte" | "{n} bytes";
         install_state: "glyphcraftExtensionManager.installState" = "Show";
         all: "glyphcraftExtensionManager.all" = "All";
         installed: "glyphcraftExtensionManager.installed" = "Installed";

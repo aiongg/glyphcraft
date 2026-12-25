@@ -59,7 +59,7 @@ craft::ui::words! {
         /// Before the new document's title in the status line.
         made: template "glyphcraftOverlay.made" = "Overlay Fonts made {title} ({glyphs})";
         /// After the new font's glyph count.
-        glyph_count: count "glyphcraftOverlay.glyphCount" = "{n} glyphs" | "{n} glyphs";
+        glyph_count: count "glyphcraftOverlay.glyphCount" = "{n} glyph" | "{n} glyphs";
     }
 }
 

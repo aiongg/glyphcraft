@@ -88,7 +88,7 @@ fn check(seed: u64, blanks: &[Arc<Font>]) -> Result<(), String> {
     let changed = changed(&before, &after);
     let fail = |why: &str| Err(format!("seed {seed}, {id} at {hand} of {glyphs:?}: {why}: \"{words}\"; changed {changed:?}; {reply}"));
 
-    if ["1 masters", " 0 of", "1 glyphs", "in 0 "].iter().any(|wrong| words.contains(wrong)) {
+    if ["1 masters", "in 1 master", " 0 of", "1 glyphs", "in 0 "].iter().any(|wrong| words.contains(wrong)) {
         return fail("a number that doesn't go with its word");
     }
     if changed.is_empty() && !words.is_empty() && !words.starts_with("Nothing changed.") {

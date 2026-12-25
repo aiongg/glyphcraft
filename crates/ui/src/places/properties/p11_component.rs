@@ -11,6 +11,7 @@ use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::{Env, WordSet as _};
 use egui::{Rect, Ui, pos2};
 use glyphcraft_engine::cmd::all_layers::{LayerMatch, layer_match};
+use glyphcraft_engine::find_command;
 use glyphcraft_model::{Alignment, Layer, LayerSide, Shape};
 use serde_json::{Map, Value, json};
 
@@ -43,6 +44,8 @@ craft::ui::words! {
         decompose: "glyphcraftComponentForm.decompose" = "Decompose Component";
         flatten: "glyphcraftComponentForm.flatten" = "Flatten Component";
         lock: "glyphcraftComponentForm.lock" = "Lock Component";
+        /// Only the undo step: in the menu a tick at the row above says it.
+        unlock: "glyphcraftComponentForm.unlock" = "Unlock Component";
         reset: "glyphcraftComponentForm.reset" = "Reset Scale and Rotation";
         anchor: "glyphcraftComponentForm.anchor" = "Anchor";
         aligned: "glyphcraftComponentForm.aligned" = "Automatic alignment";
@@ -246,7 +249,7 @@ impl Parts {
     fn align(&self, cx: &mut PlaceCx<'_>, id: &str, list: &[usize]) {
         if !list.is_empty() {
             let step = step(id, self.hand.own(&json!({ "components": list })));
-            cx.edit(batch(ComponentWords::english().aligned.as_str(), vec![step]));
+            cx.edit(batch(find_command(id).map_or(id, |spec| spec.label), vec![step]));
         }
     }
 
@@ -413,7 +416,7 @@ pub(super) fn picked(id: &str, of: &Of<'_>, cx: &mut PlaceCx<'_>) {
             let picker = json!({ "purpose": "baseGlyph", "title": words.replace_title.as_str(), "components": parts.unlocked() });
             cx.run(crate::dialogs::glyph_picker::COMMAND, parts.hand.own(&picker));
         }
-        "component.lock" if state.lockable.is_empty() => parts.each(cx, words.lock.as_str(), "component.unlock", |state| state.locked),
+        "component.lock" if state.lockable.is_empty() => parts.each(cx, words.unlock.as_str(), "component.unlock", |state| state.locked),
         "component.lock" => parts.each(cx, words.lock.as_str(), "component.lock", |state| state.lockable),
         "component.reset" => cx.edit(parts.set(&[("scaleX", 100.0), ("scaleY", 100.0), ("slant", 0.0), ("rotation", 0.0)])),
         "component.flatten" => parts.each(cx, words.flatten.as_str(), "component.flatten", |state| state.nested),

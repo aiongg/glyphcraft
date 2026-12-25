@@ -63,7 +63,7 @@ craft::ui::words! {
         delete_mark: "glyphcraftMarks.deleteMark" = "Delete Mark";
         missing_anchors: "glyphcraftMarks.missingAnchors" = "Missing anchors";
         no_anchor: "glyphcraftMarks.noAnchor" = "No anchor";
-        add_count: count "glyphcraftMarks.addCount" = "Add {n} Glyphs" | "Add {n} Glyphs";
+        add_count: count "glyphcraftMarks.addCount" = "Add {n} Glyph" | "Add {n} Glyphs";
         cancel: "glyphcraftMarks.cancel" = "Cancel";
         properties: "glyphcraftMarks.properties" = "Properties";
         all: "glyphcraftMarks.all" = "All";

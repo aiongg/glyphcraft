@@ -34,7 +34,7 @@ craft::ui::words! {
         changed_one: template "glyphcraftExternalChanges.changedOne" = "{font} was changed on disk by another program.";
         /// `{fonts}`: their names, with commas between them.
         changed_many: count "glyphcraftExternalChanges.changedMany" =
-            "{n} open fonts were changed on disk by another program: {fonts}" | "{n} open fonts were changed on disk by another program: {fonts}";
+            "{n} open font was changed on disk by another program: {fonts}" | "{n} open fonts were changed on disk by another program: {fonts}";
         unsaved: "glyphcraftExternalChanges.unsaved" = "Unsaved edits are kept; only the changes made on disk are offered.";
         review: "glyphcraftExternalChanges.review" = "Review…";
         reject_all: "glyphcraftExternalChanges.rejectAll" = "Reject All";

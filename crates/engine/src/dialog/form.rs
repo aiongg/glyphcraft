@@ -273,7 +273,7 @@ impl Built {
         if also.is_empty() {
             return json!({"command": self.runs(), "params": self.params_on(&self.targets)});
         }
-        let label = crate::find_command(self.spec.command).map_or(self.spec.title, |c| c.label);
+        let label = crate::step_names::label(self.spec.command, &Value::Object(self.params_on(&self.targets))).unwrap_or(self.spec.title);
         let steps: Vec<Value> = std::iter::once(&self.targets)
             .chain(also)
             .map(|targets| json!({"command": self.spec.command, "params": self.params_on(targets)}))

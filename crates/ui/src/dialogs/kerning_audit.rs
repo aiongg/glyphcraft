@@ -54,11 +54,11 @@ craft::ui::words! {
         close: "glyphcraftKerningAudit.close" = "Close";
         findings: "glyphcraftKerningAudit.findings" = "Glyph pairs closer than the threshold";
         none_found: "glyphcraftKerningAudit.noneFound" = "No glyph pair comes closer than the threshold.";
-        found: count "glyphcraftKerningAudit.found" = "{n} glyph pairs closer than the threshold" | "{n} glyph pairs closer than the threshold";
+        found: count "glyphcraftKerningAudit.found" = "{n} glyph pair closer than the threshold" | "{n} glyph pairs closer than the threshold";
         measured: count "glyphcraftKerningAudit.measured" = "{n} measured" | "{n} measured";
         skipped: count "glyphcraftKerningAudit.skipped" = "{n} skipped" | "{n} skipped";
         listed: count "glyphcraftKerningAudit.listed" = "{n} listed" | "{n} listed";
-        added: count "glyphcraftKerningAudit.added" = "{n} exceptions added" | "{n} exceptions added";
+        added: count "glyphcraftKerningAudit.added" = "{n} exception added" | "{n} exceptions added";
         master: "glyphcraftKerningAudit.master" = "Master";
         left: "glyphcraftKerningAudit.left" = "Left";
         right: "glyphcraftKerningAudit.right" = "Right";
@@ -72,8 +72,8 @@ craft::ui::words! {
         match_message: "glyphcraftKerningAudit.matchMessage" = "Give every master the same kerning pairs, so kerning interpolates. The kerning between any two glyphs stays the same.";
         do_match: "glyphcraftKerningAudit.match" = "Match";
         matched: "glyphcraftKerningAudit.matched" = "Kerning matched across masters";
-        filled: count "glyphcraftKerningAudit.filled" = "{n} pairs filled" | "{n} pairs filled";
-        exceptions: count "glyphcraftKerningAudit.exceptions" = "{n} exceptions added" | "{n} exceptions added";
+        filled: count "glyphcraftKerningAudit.filled" = "{n} pair filled" | "{n} pairs filled";
+        exceptions: count "glyphcraftKerningAudit.exceptions" = "{n} exception added" | "{n} exceptions added";
         /// How many kerning pairs a master had, and has now.
         pairs_before_after: template "glyphcraftKerningAudit.pairsBeforeAfter" = "{master}: {before} → {after} (pairs before → after)";
         details: "glyphcraftKerningAudit.details" = "Masters";

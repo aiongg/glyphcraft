@@ -16,7 +16,6 @@
 
 use std::collections::BTreeMap;
 
-use craft::host::Host;
 use craft::ui::buttons::Button;
 use craft::ui::choice::{Checkbox, Segmented};
 use craft::ui::contract::{Bind, Entry, Props as _, Show as _, ShowContainer as _, Sizing};
@@ -198,7 +197,7 @@ fn row(ui: &mut Ui, def: &'static ScreenDef, value: &Value, sent: &mut Vec<Msg>,
 /// The languages, each in its own name; one that no font can show is off and says so. A stored one without a catalog shows as
 /// the computer's.
 fn language(ui: &mut Ui, def: &ScreenDef, held: &str, sent: &mut Vec<Msg>, words: &RowWords, t: &Tongue) {
-    let host = Host::try_of_ctx(ui.ctx());
+    let host = tongue::host_of(ui);
     let choices = tongue::choices(host.as_ref().and_then(|host| host.i18n()), words.system_language.as_str());
     let held = choices.iter().find(|(code, _)| code.eq_ignore_ascii_case(held)).map_or(tongue::SYSTEM, |(code, _)| code.as_str()).to_owned();
     let entry = |(code, name): (String, String)| {

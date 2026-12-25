@@ -44,6 +44,7 @@ craft::ui::words! {
         rename: "glyphcraftStyleForm.rename" = "Rename Style";
         move_style: "glyphcraftStyleForm.move" = "Move Style";
         link: "glyphcraftStyleForm.link" = "Set Bold Style";
+        unlink: "glyphcraftStyleForm.unlink" = "Remove Bold Style";
     }
 }
 
@@ -172,9 +173,11 @@ fn apps(ui: &mut Ui, cx: &mut PlaceCx<'_>, font: &Font, index: usize, words: &St
     choices.extend(offers.iter().map(|i| Choice::new(Some(*i), named(*i))));
     let rect = row(ui, words.bold_of.as_str());
     let list = List::new(words.bold_of.as_str(), Some(&of), &choices).off(choices.len() < 2);
-    if let Some(to) = list.show(ui, rect).filter(|to| *to != of)
-        && let Some(command) = family::set_base(font, index, to, StyleWords::english().link.as_str())
-    {
-        cx.edit(command);
+    if let Some(to) = list.show(ui, rect).filter(|to| *to != of) {
+        let steps = StyleWords::english();
+        let label = if to.is_some() { &steps.link } else { &steps.unlink };
+        if let Some(command) = family::set_base(font, index, to, label.as_str()) {
+            cx.edit(command);
+        }
     }
 }
