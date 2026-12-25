@@ -2252,7 +2252,7 @@ milestone = "M5"
 summary = "Contextual kerning (kerning that applies only beside a third glyph) is kept in the source and not written into an exported font. The export's warnings say how many such pairs were left out and name their contexts as the source spells them."
 ref = "Spacing & Kerning › Kerning"
 status = "inferred"
-notes = "Only contexts with a value in a master the font is made from count. At most ten are named, each cut at 80 characters, and the rest are counted. Nothing is said when the export leaves out all layout tables on request."
+notes = "Only contexts with a value where a master of the font takes its kerning from count: its own, or the master it is linked to. At most ten are named, each cut at 80 characters, and the rest are counted."
 
 [[behavior]]
 id = "kerning.explicitKernFeature"

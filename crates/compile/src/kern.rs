@@ -12,6 +12,7 @@ use std::collections::BTreeMap;
 
 use glyphcraft_fea::{GlyphClass, GlyphId16};
 use glyphcraft_features::{FEATURE_WRITERS_KEY, KernGlyph, KernLimits, KernTags, MarkSpacing, kern_tags};
+use glyphcraft_model::link::metrics_source;
 use glyphcraft_model::{Font, ResolvedGlyph, noun};
 
 /// Most contexts the warning about contextual kerning names, and most characters of each: both
@@ -20,10 +21,11 @@ const MAX_NAMED_CONTEXTS: usize = 10;
 const MAX_CONTEXT_CHARS: usize = 80;
 
 /// Warns that the export leaves contextual kerning out (the model keeps a context as stored, so
-/// no writer can read it): the contexts with a value in one of `masters`, the masters of the font
-/// being written.
+/// no writer can read it): the contexts with a value where one of `masters`, the masters of the
+/// font being written, takes its kerning from ([`metrics_source`]).
 pub(crate) fn warn_contextual(font: &Font, masters: &[&str], warnings: &mut Vec<String>) {
-    let mut lost = font.kerning.context.iter().filter(|c| c.values.iter().any(|(m, _)| masters.contains(&m.as_str())));
+    let sources: Vec<&str> = masters.iter().map(|id| metrics_source(font, id).map_or(*id, |m| m.id.as_str())).collect();
+    let mut lost = font.kerning.context.iter().filter(|c| c.values.iter().any(|(m, _)| sources.contains(&m.as_str())));
     let named: Vec<String> = lost
         .by_ref()
         .take(MAX_NAMED_CONTEXTS)
