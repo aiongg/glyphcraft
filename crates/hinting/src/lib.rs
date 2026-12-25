@@ -74,9 +74,10 @@ pub use noderef::{Edge, NodeOrder, NodeRef, TtPoint};
 pub use point_map::{PointMap, VecPointMap};
 pub use ps::{PsHint, PsHintKind, ps_hints, set_ps_hints};
 pub use remap::{
-    RemapMode, RemapReport, Renumbered, ShapeNode, Upkeep, changed_from, follow_layers, follow_masters, follows_nodes, listed_like, remap_after_edit,
-    remap_layer,
+    InFile, RemapMode, RemapReport, Renumbered, ShapeNode, Upkeep, changed_from, follow_layers, follow_masters, follows_nodes, listed_like,
+    remap_after_edit, remap_layer,
 };
+pub use remap_guides::metric_place;
 pub use replay::{TouchedState, unmet_needs};
 pub use settings::{DeltaDir, Deltas, HintSettings, PsZone, TtStem, TtZone};
 pub use tt::{Direction, Rounding, StemRef, TtInstruction, TtKind, ZoneRef, set_tt_instructions, tt_instructions};

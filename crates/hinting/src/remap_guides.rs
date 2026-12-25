@@ -60,7 +60,7 @@ fn line_links_renamed(master: &Master, names: &HashMap<&str, &str>) -> Vec<(Metr
 
 /// Where the metric at `i` of the old list is in the new one; `None` when it was removed. A definition
 /// edited where it stands keeps its place.
-fn metric_place(old: &Font, new: &Font, i: usize) -> Option<usize> {
+pub fn metric_place(old: &Font, new: &Font, i: usize) -> Option<usize> {
     let was = old.metrics.get(i)?;
     if new.metrics.get(i) == Some(was) {
         return Some(i);
@@ -72,7 +72,7 @@ fn metric_place(old: &Font, new: &Font, i: usize) -> Option<usize> {
 /// of a removed metric go with it. A definition edited where it stands keeps its links. `done` says
 /// which glyphs the edit renamed.
 pub(crate) fn renumber_line_links(old: &Font, new: &mut Font, done: &Renumbered) {
-    if Arc::ptr_eq(&old.metrics, &new.metrics) || done.is_put_back("", "") {
+    if Arc::ptr_eq(&old.metrics, &new.metrics) {
         return;
     }
     let names = done.names_after();
@@ -81,7 +81,10 @@ pub(crate) fn renumber_line_links(old: &Font, new: &mut Font, done: &Renumbered)
     for (mi, master) in new.masters.iter().enumerate() {
         let links = guide_data::line_links(master);
         // Links the command itself set are left as it set them.
-        if links.is_empty() || !old.masters.iter().any(|m| m.id == master.id && line_links_renamed(m, &names) == links) {
+        if links.is_empty()
+            || done.has_lines_put_back(&master.id)
+            || !old.masters.iter().any(|m| m.id == master.id && line_links_renamed(m, &names) == links)
+        {
             continue;
         }
         let next: Vec<(MetricLine, Link)> =
@@ -248,7 +251,7 @@ pub(crate) fn follow_in_masters(old: &Font, new: &mut Font, done: &Renumbered, c
                 held.push((Holder::Guide(k), guide_data::links(guide), guide_data::links(was)));
             }
         }
-        let lines = if done.is_put_back("", "") { BTreeMap::new() } else { by_line(guide_data::line_links(master)) };
+        let lines = if done.has_lines_put_back(&master.id) { BTreeMap::new() } else { by_line(guide_data::line_links(master)) };
         if !lines.is_empty() {
             let placed = |(line, link): (MetricLine, Link)| {
                 let metric = if Arc::ptr_eq(&old.metrics, &new.metrics) { line.metric } else { metric_place(old, new, line.metric)? };
@@ -277,14 +280,22 @@ pub(crate) fn follow_in_masters(old: &Font, new: &mut Font, done: &Renumbered, c
             continue;
         }
         let change = |link: &Link| link.glyph.as_deref().and_then(|name| changes.get(name));
+        // Whether the number of a link whose node is gone is right all the same ([`crate::InFile`]).
+        let stands = |holder: Holder, link: &Link| {
+            let listed = match holder {
+                Holder::Guide(k) => done.in_file.guides.contains(&(master.id.clone(), k)),
+                Holder::Line(line) => done.in_file.lines.contains(&(master.id.clone(), line, link.clone())),
+            };
+            let layer = link.glyph.as_deref().and_then(|glyph| done.in_file.drawn.get(glyph)?.get(&master.id));
+            listed && layer.is_some_and(|[front, _]| front.get(link.shape) == Some(&true))
+        };
         let mut lists = Vec::new();
         for (holder, links, had) in &held {
-            let in_file = done.is_same_in_file("", if matches!(holder, Holder::Guide(_)) { master.id.as_str() } else { "" });
             let found = follow(links, had, |link| match change(link) {
                 None => Went::Nowhere,
                 Some(Change::Removed) => Went::Away,
                 Some(Change::Drawn(kept)) => match went(kept, link, LayerSide::Foreground, LayerSide::Foreground) {
-                    Went::Away if in_file => Went::Nowhere,
+                    Went::Away if stands(*holder, link) => Went::Nowhere,
                     went => went,
                 },
             });

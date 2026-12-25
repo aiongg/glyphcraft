@@ -907,7 +907,8 @@ fn replace_font(s: &mut Session, i: usize, label: &str, mut next: Font, file: &F
             return Ok(());
         }
         let mut done = glyphcraft_hinting::Renumbered::default();
-        super::shared::note_lists_of_file(&doc.font, &mut next, file, &[], masters, &mut done);
+        let source = super::shared::Source { file, masters: HashMap::new(), with_masters: masters };
+        super::shared::note_lists_of_file(&doc.font, &mut next, &source, &[], &mut done);
         doc.ids.number(&mut next, &doc.font, &[]);
         crate::follow_nodes(&doc.font, &mut next, &done, true, &mut upkeep);
         if let Some(name) = crate::locked_glyph_changed(&next, &doc.font) {
