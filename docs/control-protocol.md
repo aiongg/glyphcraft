@@ -99,7 +99,8 @@ as a user, or in a container, that can reach only those files.
 - What the window says to the person may name files outside the roots. While a root is set, a request gets
   a fixed sentence in place of such a message: in `status` of `ui.inspect` and `app.state`, in `places.said`, in
   `subject` and `text` of the rows of `exportResults`, in `error` of `print` and of `ui.dialog.inspect`, and in `error` and
-  `message` of an event. A request still gets its own failures in full, in its reply.
+  `message` of an event. It cannot reveal a row of the person's `exportResults` either.
+  A request still gets its own failures in full, in its reply.
 - A link in an open document that points outside the read root is treated as a missing file when
   a request reads it.
 
