@@ -32,7 +32,7 @@ use std::time::Duration;
 use glyphcraft_model::{AxisId, Font, Glyph, GlyphTable, Layer};
 use serde_json::{Value, json};
 
-use super::metric_defs::{JoinedReferences, ReferenceLists, take_unlisted};
+use super::metric_defs::{JoinedReferences, ReferenceLists};
 use super::{CommandSpec, cmd};
 use crate::io::{LeftFiles, SaveFormat};
 use crate::locks::{self, Lock};
@@ -287,40 +287,34 @@ fn review(s: &mut Session, v: &Value) -> Result<Value> {
     let (saved_read, cur_read, disk_read) = (alike(&saved), alike(&cur), alike(&disk));
     let base_read = base.map(|base| alike(&base));
     let base_read = base_read.as_ref().unwrap_or(&saved_read);
-    let diff = compare(base_read, &saved_read, &cur_read, &disk_read);
+    // Two fonts can mean different zones and stems by one number, and the same by two: they are compared by those of the document.
+    let lists = ReferenceLists::of(&cur_read);
+    let mut references = JoinedReferences::default();
+    let mut by_lists = |font: &Font| -> Result<Font> {
+        let (own, mut font) = (ReferenceLists::of(&font.for_state(&cur_read)), font.clone());
+        references.point(&mut font, &own, &lists)?;
+        Ok(font)
+    };
+    let (base_named, saved_named, disk_named) = (by_lists(base_read)?, by_lists(&saved_read)?, by_lists(&disk_read)?);
+    let diff = compare(&base_named, &saved_named, &cur_read, &disk_named);
     let text = match p.opt_str("glyph")? {
-        Some(name) => Some(glyph_text(&p, &cur_read, &disk_read, name)?),
+        Some(name) => Some(glyph_text(&p, &cur_read, &disk_named, name)?),
         None => None,
     };
     let mut accept = parse_accept(&p, &diff)?;
     // `disk` counts as the saved state does. What goes into the document goes onto the axes it has now.
     let mut theirs = disk.for_state(&cur);
-    let skipped = accept.as_mut().map(|picks| leave_locked(&cur, &theirs, &diff, picks)).unwrap_or_default();
+    let skipped = accept.as_mut().map(|picks| leave_locked(&cur_read, &disk_named, &diff, picks)).unwrap_or_default();
     let (accepted, rejected) = match &accept {
         Some(picks) => {
             let mut next = merge(&cur, &theirs, &diff, picks);
             // Each side's TrueType instructions count by its own zones and stems. Where the result has others, both are pointed at
             // those and merged again.
             let mut references = JoinedReferences::default();
-            let (lists, of_cur, of_file) = (ReferenceLists::of(&next), ReferenceLists::of(&cur), ReferenceLists::of(&theirs));
-            let everything = picks.count(&diff) == diff.items();
+            let lists = ReferenceLists::of(&next);
             let (mut mine, mut file) = ((*cur).clone(), (*theirs).clone());
-            let moved = references.point(&mut mine, &of_cur, &lists)?;
-            if references.point(&mut file, &of_file, &lists)? || moved {
-                // Where the file means another zone or stem than before by a number it did not change, no review lists that: it comes
-                // with the lists.
-                if everything || lists == of_file && lists != of_cur {
-                    // The file as it would be, had it changed nothing but the lists.
-                    let mut unchanged = base_read.clone();
-                    JoinedReferences::default().point(&mut unchanged, &ReferenceLists::of(base_read), &ReferenceLists::of(&disk_read))?;
-                    let layers = |g: &GlyphDiff| g.layers.iter().map(|(id, _)| (g.name.clone(), id.clone())).collect::<Vec<_>>();
-                    let listed: HashSet<(String, String)> = diff.glyphs.iter().flat_map(layers).collect();
-                    take_unlisted(&mut mine, &cur, |_, glyph, layer| {
-                        let (stored, pointed) = (layer_in(&theirs, glyph, layer)?, layer_in(&file, glyph, layer)?);
-                        let same = layer_in(&unchanged, glyph, layer).is_some_and(|l| l.info.hints == stored.info.hints);
-                        (!same && !listed.contains(&(glyph.name.clone(), layer.id.clone()))).then_some((stored, pointed))
-                    })?;
-                }
+            let moved = references.point(&mut mine, &ReferenceLists::of(&cur), &lists)?;
+            if references.point(&mut file, &ReferenceLists::of(&theirs), &lists)? || moved {
                 next = merge(&mine, &file, &diff, picks);
                 warnings.extend(references.finish(&mut next, &mut file)?);
                 theirs = Cow::Owned(file);
@@ -330,6 +324,7 @@ fn review(s: &mut Session, v: &Value) -> Result<Value> {
             warnings.extend(locks::keep(&mut next, &cur, &[]));
             // A list of styles taken from the file keeps its links as they are. Its names are the file's own only when everything is
             // taken; else they follow the family and style names with the rest of the document.
+            let everything = picks.count(&diff) == diff.items();
             if picks.parts.contains("info") && !picks.parts.contains("instances") {
                 let links = super::style_links::StyleLinks::of(&cur);
                 warnings.extend(links.follow_merge(&mut next, &[], everything.then_some(&*theirs)));
@@ -826,11 +821,6 @@ fn leave_locked(cur: &Font, disk: &Font, diff: &Diff, picks: &mut Picks) -> Vec<
         }
     }
     skipped
-}
-
-/// The layer of `font` for `layer` of `glyph`, by their name and id.
-fn layer_in<'f>(font: &'f Font, glyph: &Glyph, layer: &Layer) -> Option<&'f Layer> {
-    font.glyphs.get(&glyph.name)?.layers.iter().find(|l| l.id == layer.id)
 }
 
 /// The document with the picked items taken from the file.

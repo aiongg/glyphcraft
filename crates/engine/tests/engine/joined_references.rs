@@ -1,6 +1,7 @@
 //! TrueType instructions name zones and stems by their place in the lists of the main master. Where a document takes a part of a file
 //! whose lists are others (`document.mergeFromFile`, `file.reviewExternalChanges`), each goes on naming what it named, whichever side
-//! it is from; where the result does not have that, it is set to Auto and the reply says so.
+//! it is from; where the result does not have that, it is set to Auto and the reply says so. The two sides can also mean different ones by the
+//! same number: a merge of everything brings the file's, and a review lists the glyph.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use std::path::{Path, PathBuf};
@@ -210,23 +211,78 @@ fn everything_of_a_file_brings_what_its_instructions_mean_by_an_unchanged_number
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// The document at `mine` after `edit`, with `theirs` put in its place on disk by another program.
+fn reviewed(mine: &Path, theirs: &Path, locked: bool, edit: impl Fn(&mut Session)) -> Session {
+    let mut s = open(mine, locked);
+    edit(&mut s);
+    std::fs::copy(theirs, mine).unwrap();
+    s
+}
+
+fn lists_a(review: &Value) -> bool {
+    review["glyphs"].as_array().unwrap().iter().any(|g| g["glyph"] == "A")
+}
+
+/// Accepts what is left of the review: `A` names `stem` then, also in the file after a save, and nothing is left to review.
+fn accept_the_rest(s: &mut Session, path: &Path, stem: &str, case: &str) {
+    let reply = run(s, "file.reviewExternalChanges", json!({ "accept": "all" }));
+    assert_eq!(named_in(s, "A"), b(stem), "{case}: {reply}");
+    assert!(!reply["warnings"].to_string().contains("TrueType"), "{case}: {reply}");
+    assert_eq!(run(s, "file.reviewExternalChanges", json!({}))["changed"], false, "{case}");
+    run(s, "file.save", json!({}));
+    assert_eq!(named_in(&mut open(path, false), "A"), b(stem), "{case}, saved");
+}
+
 #[test]
-fn the_lists_of_an_external_change_bring_what_its_instructions_mean_by_an_unchanged_number() {
-    // At once, or the lists first and then the rest.
-    for (locked, steps) in [(false, vec![json!("all")]), (true, vec![json!("all")]), (false, vec![json!([{ "part": "masters" }]), json!("all")])] {
+fn a_review_lists_an_instruction_that_means_another_stem_by_an_unchanged_number() {
+    let no_edit = |_: &mut Session| {};
+    for locked in [false, true] {
         let (dir, mine, theirs) = same_number("review");
-        let mut s = open(&mine, locked);
-        std::fs::copy(&theirs, &mine).unwrap();
+        let mut s = reviewed(&mine, &theirs, locked, no_edit);
         let listed = run(&mut s, "file.reviewExternalChanges", json!({}));
-        assert!(!listed["glyphs"].as_array().unwrap().iter().any(|g| g["glyph"] == "A"), "the case is one the review does not list: {listed}");
-        for step in &steps {
-            let reply = run(&mut s, "file.reviewExternalChanges", json!({ "accept": step }));
-            assert_eq!(named_in(&mut s, "A"), b("thick"), "locked: {locked}, {step}: {reply}");
-            assert!(!reply["warnings"].to_string().contains("TrueType"), "locked: {locked}, {step}: {reply}");
-        }
-        assert_eq!(run(&mut s, "file.reviewExternalChanges", json!({}))["changed"], false, "locked: {locked}, {steps:?}");
-        run(&mut s, "file.save", json!({}));
-        assert_eq!(named_in(&mut open(&mine, false), "A"), b("thick"), "locked: {locked}, {steps:?}, saved");
+        assert!(lists_a(&listed), "{listed}");
+        accept_the_rest(&mut s, &mine, "thick", &format!("at once, locked: {locked}"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+    // The lists first: the document's own stem is gone, and the file's is still offered.
+    let (dir, mine, theirs) = same_number("review-lists");
+    let mut s = reviewed(&mine, &theirs, false, no_edit);
+    let reply = run(&mut s, "file.reviewExternalChanges", json!({ "accept": [{ "part": "masters" }] }));
+    assert_eq!(named_in(&mut s, "A"), b("auto"), "{reply}");
+    assert!(reply["warnings"].to_string().contains("the stem `thin`"), "{reply}");
+    accept_the_rest(&mut s, &mine, "thick", "the lists first");
+    let _ = std::fs::remove_dir_all(&dir);
+    // The letter first: thick is the second stem of the document.
+    let (dir, mine, theirs) = same_number("review-letter");
+    let mut s = reviewed(&mine, &theirs, false, no_edit);
+    let reply = run(&mut s, "file.reviewExternalChanges", json!({ "accept": [{ "glyph": "A" }] }));
+    assert_eq!(named_in(&mut s, "A"), b("thick"), "{reply}");
+    accept_the_rest(&mut s, &mine, "thick", "the letter first");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_review_finds_the_stem_of_the_file_beside_an_unsaved_edit_of_the_stems() {
+    // The document's numbers are others than the file's, or its lists the same with `A` on Auto.
+    let edits: [(&str, fn(&mut Session)); 2] = [
+        ("another stem in front", |s| {
+            run(s, "font.stems.remove", json!({ "stem": "thin" }));
+            run(s, "font.stems.remove", json!({ "stem": "thick" }));
+            stem(s, "fresh", "vertical");
+            stem(s, "thin", "vertical");
+            stem(s, "thick", "vertical");
+            run(s, "hint.tt.setStemReference", json!({ "glyph": "A", "instructions": [0], "stem": "thin" }));
+        }),
+        ("thin removed", |s| {
+            run(s, "font.stems.remove", json!({ "stem": "thin" }));
+        }),
+    ];
+    for (case, edit) in edits {
+        let (dir, mine, theirs) = same_number("review-edited");
+        let mut s = reviewed(&mine, &theirs, false, edit);
+        let listed = run(&mut s, "file.reviewExternalChanges", json!({}));
+        assert!(lists_a(&listed), "{case}: {listed}");
+        accept_the_rest(&mut s, &mine, "thick", case);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
@@ -238,9 +294,9 @@ fn an_external_change_leaves_what_only_the_document_changed_by_the_same_number()
     let mut other = open(&mine, false);
     square(&mut other, "B", 600, 50);
     run(&mut other, "file.saveAs", json!({ "path": theirs }));
-    let mut s = open(&mine, false);
-    first_stem_to_thick(&mut s);
-    std::fs::copy(&theirs, &mine).unwrap();
+    let mut s = reviewed(&mine, &theirs, false, first_stem_to_thick);
+    let listed = run(&mut s, "file.reviewExternalChanges", json!({}));
+    assert!(!lists_a(&listed), "{listed}");
     let reply = run(&mut s, "file.reviewExternalChanges", json!({ "accept": "all" }));
     assert_eq!(reply["rejected"], 0, "{reply}");
     assert_eq!(named_in(&mut s, "A"), b("thick"), "{reply}");

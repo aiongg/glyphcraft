@@ -22,7 +22,7 @@ use glyphcraft_hinting::settings::{TTF_STEMS, TTF_ZONES, derived_tt_stems, deriv
 use glyphcraft_hinting::tt::has_tt_instructions;
 use glyphcraft_hinting::{StemRef, TtInstruction, TtKind, ZoneRef, set_tt_instructions, tt_instructions};
 use glyphcraft_model::plist::Value as Plist;
-use glyphcraft_model::{AlignmentZone, Font, Glyph, Hint, Layer, MAX_NAME_LEN, Master, MetricDef, MetricId, MetricValue, StemDef, StemId, metric};
+use glyphcraft_model::{AlignmentZone, Font, Hint, Layer, MAX_NAME_LEN, Master, MetricDef, MetricId, MetricValue, StemDef, StemId, metric};
 use serde_json::{Map, Value, json};
 
 use super::*;
@@ -764,7 +764,7 @@ fn change_references(command: Option<&str>, font: &mut Font, mut change: impl Fn
 }
 
 /// A list of zones or stems: the definitions of its entries, where the font's make it, and their names.
-#[derive(PartialEq)]
+#[derive(Clone)]
 struct NamedList<T> {
     ids: Option<Vec<T>>,
     names: Vec<String>,
@@ -804,7 +804,8 @@ enum ZoneKey {
 /// Where each zone of `was` stands in `now`. One of a master's own is the one at the same position with the same size, or, where both
 /// masters have as many, the one in its turn that `was` does not have: it was edited there.
 fn zone_places(was: &[ZoneKey], now: &[ZoneKey]) -> Vec<Option<usize>> {
-    let mut found = places(was, now);
+    let place = |(i, zone): (usize, &ZoneKey)| if now.get(i) == Some(zone) { Some(i) } else { now.iter().position(|other| other == zone) };
+    let mut found: Vec<Option<usize>> = was.iter().enumerate().map(place).collect();
     let own =
         |list: &[ZoneKey]| -> Vec<usize> { list.iter().enumerate().filter(|(_, zone)| matches!(zone, ZoneKey::Own(_))).map(|(i, _)| i).collect() };
     let (before, after) = (own(was), own(now));
@@ -822,7 +823,7 @@ fn zone_places(was: &[ZoneKey], now: &[ZoneKey]) -> Vec<Option<usize>> {
 }
 
 /// The two lists that the TrueType instructions of a font name by place, for fonts whose glyphs come together ([`JoinedReferences`]).
-#[derive(PartialEq)]
+#[derive(Clone)]
 pub(super) struct ReferenceLists {
     zones: NamedList<ZoneKey>,
     stems: NamedList<StemId>,
@@ -846,11 +847,7 @@ impl ReferenceLists {
 /// not list such a layer, though the file can mean another zone or stem by the same number. `font` is `stored` with its instructions
 /// pointed at other lists, and `counterpart` returns the file's layer for one of `stored` (by the index of its glyph), as it is stored
 /// and as it was pointed at those lists. A locked glyph takes only what leaves it as it is stored.
-pub(super) fn take_unlisted<'f>(
-    font: &mut Font,
-    stored: &Font,
-    counterpart: impl Fn(usize, &Glyph, &Layer) -> Option<(&'f Layer, &'f Layer)>,
-) -> Result<()> {
+pub(super) fn take_unlisted<'f>(font: &mut Font, stored: &Font, counterpart: impl Fn(usize, &Layer) -> Option<(&'f Layer, &'f Layer)>) -> Result<()> {
     for at in 0..stored.glyphs.len() {
         crate::work::check()?;
         let Some((was, now)) = stored.glyphs.as_arcs().get(at).zip(font.glyphs.as_arcs().get(at)) else { continue };
@@ -859,7 +856,7 @@ pub(super) fn take_unlisted<'f>(
             if layer.info.hints.is_empty() {
                 continue;
             }
-            let Some((theirs, pointed)) = counterpart(at, was, layer) else { continue };
+            let Some((theirs, pointed)) = counterpart(at, layer) else { continue };
             let pointed = &pointed.info.hints;
             let held = was.info.locked && *pointed != layer.info.hints;
             if held || theirs.info.hints != layer.info.hints || now.info.hints == *pointed {
@@ -888,7 +885,8 @@ const NO_PLACE: usize = 1 << 24;
 
 /// The zones and stems that instructions name, where a font takes glyphs from another one: each font's instructions count by its own
 /// lists, and the result has one. Both are pointed at the lists of the result before the glyphs come together, so that it does not
-/// matter which side an instruction is from.
+/// matter which side an instruction is from. Fonts that are pointed at the same lists by one of these can also be compared: what those
+/// lists do not have gets one place, whichever of the fonts names it.
 #[derive(Default)]
 pub(super) struct JoinedReferences {
     /// What the places from [`NO_PLACE`] on stand for: "zone" or "stem", and the name; `None` for a number that named nothing.
@@ -897,14 +895,23 @@ pub(super) struct JoinedReferences {
     used: bool,
     /// The glyph's name and the hints of each layer whose instructions could not be pointed at other lists.
     left: Vec<(String, Vec<Hint>)>,
+    /// The lists of the fonts so far, with the places their zones and stems got.
+    seen: Vec<(ReferenceLists, [Vec<usize>; 2])>,
 }
 
 impl JoinedReferences {
     /// Points the instructions of the glyphs of `font`, which count by the lists `from`, at the lists `to`. Whether that can have
     /// changed any.
     pub(super) fn point(&mut self, font: &mut Font, from: &ReferenceLists, to: &ReferenceLists) -> Result<bool> {
-        let zones = self.targets("zone", from.zones.places(&to.zones, zone_places), &from.zones.names);
-        let stems = self.targets("stem", from.stems.places(&to.stems, places), &from.stems.names);
+        let mut zones = from.zones.places(&to.zones, zone_places);
+        let mut stems = from.stems.places(&to.stems, places);
+        for (lists, [of_zones, of_stems]) in &self.seen {
+            fill_in(&mut zones, &from.zones.places(&lists.zones, zone_places), of_zones);
+            fill_in(&mut stems, &from.stems.places(&lists.stems, places), of_stems);
+        }
+        let zones = self.targets("zone", zones, &from.zones.names);
+        let stems = self.targets("stem", stems, &from.stems.names);
+        self.seen.push((from.clone(), [zones.0.clone(), stems.0.clone()]));
         let stays = |(targets, _): &(Vec<usize>, usize), was: usize, now: usize| now <= was && targets.iter().enumerate().all(|(i, to)| *to == i);
         if stays(&zones, from.zones.len(), to.zones.len()) && stays(&stems, from.stems.len(), to.stems.len()) {
             return Ok(false);
@@ -936,13 +943,19 @@ impl JoinedReferences {
     /// The places of the entries of a list, called `names`, with one that stands for its entry where there is none, and the place for what
     /// named nothing.
     fn targets(&mut self, kind: &'static str, places: Vec<Option<usize>>, names: &[String]) -> (Vec<usize>, usize) {
-        let mut missing = |name: Option<String>| {
-            self.missing.push((kind, name));
-            NO_PLACE.saturating_add(self.missing.len()).saturating_sub(1)
+        let missing = &mut self.missing;
+        let mut new = |name: Option<String>| {
+            missing.push((kind, name));
+            NO_PLACE.saturating_add(missing.len()).saturating_sub(1)
         };
-        let to = |(i, to): (usize, Option<usize>)| to.unwrap_or_else(|| missing(Some(names.get(i).cloned().unwrap_or_default())));
+        let to = |(i, to): (usize, Option<usize>)| to.unwrap_or_else(|| new(Some(names.get(i).cloned().unwrap_or_default())));
         let targets = places.into_iter().enumerate().map(to).collect();
-        (targets, missing(None))
+        let nothing = missing.iter().position(|(of, name)| *of == kind && name.is_none());
+        let nothing = nothing.unwrap_or_else(|| {
+            missing.push((kind, None));
+            missing.len().saturating_sub(1)
+        });
+        (targets, NO_PLACE.saturating_add(nothing))
     }
 
     /// Sets the instructions of `font`, the result, that name a zone or stem it does not have to Auto, and returns what to tell the user.
@@ -1004,6 +1017,13 @@ fn list_names(font: &Font, m: &Master, key: &str) -> Vec<String> {
         None if font.metrics.len().saturating_add(m.zones.len()).max(font.stems.len()) > MAX_LIST_NAMES => Vec::new(),
         None if key == TTF_ZONES => derived_tt_zones(font, m).into_iter().map(|z| z.name).collect(),
         None => derived_tt_stems(font, m).into_iter().map(|s| s.name).collect(),
+    }
+}
+
+/// Gives the entries of a list that have no place the one that `places`, theirs in another list, got (`targets`).
+fn fill_in(found: &mut [Option<usize>], places: &[Option<usize>], targets: &[usize]) {
+    for (found, place) in found.iter_mut().zip(places) {
+        *found = found.or_else(|| targets.get((*place)?).copied());
     }
 }
 
@@ -1125,6 +1145,8 @@ mod tests {
         assert_eq!(zone_places(&was, &[own(500.0, 10.0), own(-16.0, -10.0)]), [None, Some(1), Some(0)]);
         assert_eq!(zone_places(&was, &[metric, own(-18.0, -10.0), own(500.0, 10.0)]), [Some(0), Some(1), Some(2)]);
         assert_eq!(zone_places(&was, &[metric, own(500.0, 10.0), own(700.0, 10.0)]), [Some(0), None, Some(1)]);
+        let twice = [own(500.0, 10.0), own(500.0, 10.0)];
+        assert_eq!(zone_places(&twice, &twice), [Some(0), Some(1)]);
     }
 
     #[test]
