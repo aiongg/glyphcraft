@@ -159,7 +159,7 @@ fn align_moves_a_whole_path_as_one_object_and_other_nodes_by_themselves() {
     let (first, second) = (all(0, &[0, 1, 2, 3]), all(1, &[0, 1, 2, 3]));
     // The on-curve nodes of the round shape, which is what a window has selected of it, and those with their handles.
     let (corners, every) = (all(2, &[0, 3, 6, 9]), all(2, &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]));
-    let mut mixed = points(&[first.clone()]);
+    let mut mixed = points(std::slice::from_ref(&first));
     mixed["shapes"] = json!([1]);
     // What is selected, the command, and how far each node goes: a shape's nodes all alike, or those named here.
     let cases: &[(&str, Value, &str, Moves)] = &[

@@ -12,7 +12,7 @@ use glyphcraft_model::{ColorLabel, Font, Glyph, GlyphInfo};
 use serde_json::{Value, json};
 
 use super::super::p28_groups::{down_from, picture};
-use super::hex;
+use super::{hex, shown_codes};
 use crate::places::glyphs::GlyphsWords;
 use crate::places::glyphs::fields::{self, Common, same};
 use crate::places::glyphs::pane::{KindOf, codes_of};
@@ -94,12 +94,15 @@ impl Taken {
 /// What several glyphs have in common, with the font and the glyphs it was read from.
 type CommonFor = (Arc<Font>, Vec<Arc<str>>, Rc<Common>);
 
+/// The scripts to choose from, with the font they were read from.
+type ScriptsFor = (Arc<Font>, Rc<Vec<Choice<String>>>);
+
 /// What the sections keep from pass to pass.
 #[derive(Default)]
 pub(crate) struct Facts {
     taken: Option<Taken>,
     common: Option<CommonFor>,
-    scripts: Option<(Arc<Font>, Rc<Vec<Choice<String>>>)>,
+    scripts: Option<ScriptsFor>,
     /// The field of the name is to take the keyboard.
     naming: bool,
 }
@@ -219,14 +222,16 @@ impl Facts {
         let Some(glyph) = doc.font.glyph(name) else { return };
         // The font may have changed since, by an undo or in another place.
         self.taken.take_if(|taken| taken.glyph != *name || !taken.stands(&doc.font));
-        let codes = hex(self.taken.as_ref().map_or(&glyph.unicodes, |taken| &taken.codes));
+        let codes = hex(&self.taken.as_ref().map_or_else(|| shown_codes(&glyph.unicodes), |taken| taken.codes.clone()));
         let rect = row(ui, "Unicode");
         if let Some(text) = Text::new("Unicode", Some(&codes)).placeholder("None").bad(self.taken.is_some()).show(ui, rect) {
             match codes_of(&text) {
                 None => cx.say(Env::of(ui).words::<GlyphsWords>().bad_code.as_str()),
                 Some(codes) => {
                     self.taken = Taken::find(&doc.font, to, &codes);
-                    if self.taken.is_none() && doc.font.glyph(to).is_some_and(|glyph| glyph.unicodes != codes) {
+                    if self.taken.is_none()
+                        && doc.font.glyph(to).is_some_and(|glyph| glyph.unicodes != codes && shown_codes(&glyph.unicodes) != codes)
+                    {
                         cx.run("glyph.setUnicodes", json!({ "glyphs": [&**to], "unicodes": codes }));
                     }
                 }

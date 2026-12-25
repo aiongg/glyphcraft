@@ -43,6 +43,7 @@ pub mod preview_host;
 pub mod print_host;
 pub mod recovery;
 pub mod saving;
+pub mod script_texts;
 pub mod shortcuts;
 pub mod sidebar;
 pub mod startup;
@@ -286,7 +287,7 @@ pub struct GlyphCraftApp {
     /// The gradient knob drag in progress (`canvas::color::knobs`).
     pub knobs: crate::canvas::color::knobs::KnobDrag,
     /// The press on an incompatibility bar or a line end of the Master Compatibility view (`canvas::compatibility`).
-    pub compat_press: Option<crate::canvas::compatibility::Press>,
+    pub compat_press: Option<crate::app::models::compatibility::EndDrag>,
     /// The last press on the canvas was such a one: what follows it up to the next press is not the tool's.
     pub compat_taken: bool,
     /// Where the pointer last was over the canvas, in the edited glyph's font units, while the Master Compatibility view

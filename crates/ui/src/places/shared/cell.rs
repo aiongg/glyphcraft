@@ -27,6 +27,7 @@ use super::order::{self, Kind};
 use super::scripts::is_drawn;
 use super::store::{Drawn, View};
 use crate::places::kit::text::{lay, number};
+use crate::places::properties::p02_glyph::shown_code;
 use crate::places::tokens::{Look, font, gap, size};
 
 /// How large a sign is in a cell without a baseline, of the height of the cell.
@@ -78,7 +79,7 @@ pub fn stands(view: &View, name: &str) -> bool {
 
 /// The sign the window's own font has for `name`. A mark stands on the ring that takes the place of its letter.
 pub fn sign(doc: &Doc, name: &str) -> Option<String> {
-    let code = doc.font.glyph(name)?.unicodes.first().copied()?;
+    let code = shown_code(&doc.font.glyph(name)?.unicodes)?;
     let c = char::from_u32(code).filter(|c| !order::blank(u32::from(*c)) && doc.writes(*c))?;
     let mark = doc.order.entry(name).is_some_and(|e| e.kind == Kind::Mark);
     Some(if mark { format!("{RING}{c}") } else { c.to_string() })
@@ -102,7 +103,7 @@ pub fn sign_of(doc: &Doc, data: Option<&GlyphData>, c: char) -> Option<String> {
 /// What stands in a text for the letter `name`, which is not drawn and has no [`sign`]: the number of its character, or its
 /// name when it has none. `None` for one that shows nothing.
 pub fn told(doc: &Doc, name: &str) -> Option<String> {
-    match doc.font.glyph(name)?.unicodes.first().copied() {
+    match shown_code(&doc.font.glyph(name)?.unicodes) {
         Some(code) if order::blank(code) => None,
         Some(code) => char::from_u32(code).map(number_of),
         None => Some(name.to_string()),

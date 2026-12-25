@@ -182,7 +182,9 @@ begins elsewhere, and say so.
 
 ### 5.2 Indicators
 
-- Edit View: red bar above the ascender line (`compatibility.editViewRedBar`).
+- Edit View: red bar above the ascender line (`compatibility.editViewRedBar`). GlyphCraft has a row
+  over the axes in its place, which names the styles that can't be calculated
+  (`compatibility.missingStyles`), the first cause and its repair (`places.edit.unavailable`).
 - Font View: red top-left corner on the cell (`fontView.cell.badgeIncompatible`).
 - Smart Filter "Incompatible masters", present by default
   (`compatibility.smartFilterIncompatibleMasters`).
