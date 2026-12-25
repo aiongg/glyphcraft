@@ -360,3 +360,18 @@ fn every_row_of_our_catalogs_can_be_read() {
         assert!(problems.is_empty(), "{code}: {problems:#?}");
     }
 }
+
+/// The lists of languages in Settings: ours in the language of the window, one name when both are the same, and the name a
+/// person gave as it is.
+#[test]
+fn a_language_in_settings_is_called_in_the_language_of_the_window() {
+    use glyphcraft_engine::language_list::Entry;
+    let t = tongue("de", "\tGerman\tDeutsch\n\tFrench\tFranz\u{f6}sisch\n");
+    let called = |t: &Tongue, name: &str, own: &str, built_in: bool| {
+        crate::dialogs::languages::title(t, &Entry { name: name.into(), own_name: own.into(), built_in, ..Entry::default() })
+    };
+    assert_eq!(called(&t, "French", "fran\u{e7}ais", true), "Franz\u{f6}sisch \u{2013} fran\u{e7}ais");
+    assert_eq!(called(&t, "German", "deutsch", true), "Deutsch");
+    assert_eq!(called(&t, "German", "", false), "German");
+    assert_eq!(called(&Tongue::default(), "German", "Deutsch", true), "German \u{2013} Deutsch");
+}

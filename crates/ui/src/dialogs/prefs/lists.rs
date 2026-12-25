@@ -284,7 +284,7 @@ pub fn word_lists(ui: &mut Ui, model: &Model, sent: &mut Vec<Msg>) {
     let picked = rows.show(ui, above, |at| {
         let Some(list) = lists.lists.get(at) else { return Line::default() };
         let quiet = if list.removed { words.removed.as_str().to_string() } else { t.count(list.words.len()) };
-        Line { name: word_lists::title(list), quiet, changed: list.changed && !list.removed }
+        Line { name: word_lists::title(&t, list), quiet, changed: list.changed && !list.removed }
     });
     if let Some(Picked::Row(at)) = picked
         && at != lists.shown
@@ -330,8 +330,11 @@ pub fn languages(ui: &mut Ui, model: &Model, sent: &mut Vec<Msg>) {
         changed: own.changed.as_str(),
     };
     let picked = rows.show(ui, above, |nth| {
-        let line =
-            |l: &glyphcraft_engine::language_list::Entry| Line { name: languages::title(l), quiet: String::new(), changed: l.built_in && l.changed };
+        let line = |l: &glyphcraft_engine::language_list::Entry| Line {
+            name: languages::title(&t, l),
+            quiet: String::new(),
+            changed: l.built_in && l.changed,
+        };
         language(nth).map(line).unwrap_or_default()
     });
     match picked {

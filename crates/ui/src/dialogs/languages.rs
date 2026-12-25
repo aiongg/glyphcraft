@@ -130,13 +130,15 @@ impl LanguagesModel {
     }
 }
 
-/// How a language is called: in English, and in its own name.
-pub fn title(language: &Entry) -> String {
-    if language.own_name.is_empty() || language.own_name == language.name {
-        language.name.clone()
-    } else {
-        format!("{} – {}", language.name, language.own_name)
-    }
+/// How a language is called: in the language of the window, and in its own name. One the person added keeps its name.
+pub fn title(t: &Tongue, language: &Entry) -> String {
+    both_names(t, &language.name, &language.own_name, language.built_in)
+}
+
+/// `name`, which a catalog can translate when it is one of `ours`, and `own` beside it when that says something else.
+pub(super) fn both_names(t: &Tongue, name: &str, own: &str, ours: bool) -> String {
+    let shown = if ours { t.name(name) } else { Cow::Borrowed(name) };
+    if own.is_empty() || own.to_lowercase() == shown.to_lowercase() { shown.into_owned() } else { format!("{shown} – {own}") }
 }
 
 /// The languages a search leaves, or the list of them. Kept while neither changes.
@@ -144,6 +146,8 @@ pub fn title(language: &Entry) -> String {
 struct Found {
     typed: String,
     list: Option<Arc<Listing>>,
+    /// The language of the window `list` is named in (`Tongue::generation`).
+    tongue: Option<u64>,
     font: OfFont,
     first: First,
     finder: Finder,
@@ -153,13 +157,15 @@ struct Found {
 }
 
 impl Found {
-    fn refresh(&mut self, model: &LanguagesModel, typed: &str) {
-        let same = |list: &Arc<Listing>| Arc::ptr_eq(&list.all, &model.languages) && self.font == model.font && self.first == model.first;
+    fn refresh(&mut self, t: &Tongue, model: &LanguagesModel, typed: &str) {
+        let spoken = self.tongue == t.generation();
+        let same = |list: &Arc<Listing>| spoken && Arc::ptr_eq(&list.all, &model.languages) && self.font == model.font && self.first == model.first;
         let list = self.list.take().filter(same).unwrap_or_else(|| {
             let glyphs = model.font.0.iter().flat_map(|f| f.glyphs.iter());
             let has: HashSet<u32> = glyphs.flat_map(|g| g.unicodes.iter().copied()).collect();
-            Arc::new(Listing::of(Arc::clone(&model.languages), |c| has.contains(&u32::from(c)), &model.first))
+            Arc::new(Listing::of_in(t, Arc::clone(&model.languages), |c| has.contains(&u32::from(c)), &model.first))
         });
+        self.tongue = t.generation();
         self.font = model.font.clone();
         self.first = model.first.clone();
         self.typed = typed.to_string();
@@ -234,7 +240,7 @@ pub(super) fn search(ui: &mut Ui, model: &LanguagesModel, fill: bool) -> Searche
     let field = TextField::search(words.search.clone(), Bind::bound(&mut typed)).placeholder(words.search.clone()).limit(MAX_SEARCH);
     let field = if fill { field.sizing(Sizing::FillWidth) } else { field };
     let _ = field.show(ui);
-    found.refresh(model, &typed);
+    found.refresh(&Tongue::of(ui), model, &typed);
     let places = Arc::clone(&found.places);
     let shown = model.languages.iter().position(|l| l.id == model.shown).or_else(|| places.first().copied());
     let (more, open) = (found.more, found.finder.open);
@@ -293,7 +299,7 @@ pub(super) fn contents(ui: &mut Ui, model: &LanguagesModel, shown: Option<usize>
 
 fn list(ui: &mut Ui, model: &LanguagesModel, places: &[usize], shown: Option<usize>, max_rows: u16, words: &LanguagesWords, sent: &mut Vec<Msg>) {
     let (languages, t) = (&model.languages, Tongue::of(ui));
-    let source = keyed(places, |at| *at).with_text(|at| Cow::Owned(languages.get(*at).map_or_else(String::new, title)));
+    let source = keyed(places, |at| *at).with_text(|at| Cow::Owned(languages.get(*at).map_or_else(String::new, |l| title(&t, l))));
     let mut picked = shown.map_or_else(Selection::default, Selection::single);
     let mut rows = List::<usize>::new(words.languages.clone()).max_rows(max_rows).select(SelectMode::Single).selection(Bind::bound(&mut picked));
     // The shown language comes into view when another one shows; after that one scrolls as one likes.
@@ -313,7 +319,7 @@ fn list(ui: &mut Ui, model: &LanguagesModel, places: &[usize], shown: Option<usi
             (true, true) => words.changed.fill(&[("script", &script)]),
             (true, false) => script.to_string(),
         };
-        ListRow::new(title(language)).trailing(state)
+        ListRow::new(title(&t, language)).trailing(state)
     });
     for event in &out.events {
         if let CollectionEvent::Selection { change: SelectionChange::Set(keys), .. } = event
@@ -439,7 +445,7 @@ mod tests {
     use glyphcraft_engine::Session;
     use serde_json::json;
 
-    use super::{Found, LanguagesModel, SECTION, section, show_language};
+    use super::{Found, LanguagesModel, SECTION, Tongue, section, show_language};
     use crate::app::{APP, GlyphCraftApp, Msg};
 
     /// The section shows the language a command names, and a language added there is found and changed.
@@ -474,7 +480,7 @@ mod tests {
         let found = |typed: &str| -> Vec<String> {
             let mut found = Found::default();
             found.finder.open = true;
-            found.refresh(&model, typed);
+            found.refresh(&Tongue::default(), &model, typed);
             found.places.iter().filter_map(|at| languages.get(*at)).map(|l| l.id.clone()).collect()
         };
         assert_eq!(found("zomori"), ["own-1"]);

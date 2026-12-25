@@ -33,12 +33,12 @@ fn fields(session: &mut Session, targets: &Map<String, Value>) -> Result<Vec<Fie
             shapes.len()
         ));
     }
-    let labels = shapes.iter().enumerate().map(|(i, s)| row(i, s)).collect();
+    let labels = shapes.iter().enumerate().map(|(i, s)| label(i, s)).collect();
     Ok(vec![Field::order("order", "Shapes", labels, "Bottom of the stack first. Drag a row onto another to move it there")])
 }
 
 /// The text of a shape's row, from its `layer.inspect` entry.
-fn row(index: usize, shape: &Value) -> String {
+fn label(index: usize, shape: &Value) -> String {
     let text = |key: &str| shape.get(key).and_then(Value::as_str).unwrap_or_default();
     match text("kind") {
         "path" => {
