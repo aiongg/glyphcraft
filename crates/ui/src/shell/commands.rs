@@ -191,7 +191,7 @@ pub fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> 
         return run(app, command);
     }
     let (module, _) = find(&command.id).ok_or_else(|| format!("no shell command `{}`", command.id))?;
-    (module.run)(app, command)
+    crate::dialogs::fonts::around(app, &command.id, |app| (module.run)(app, command))
 }
 
 /// Whether `id` has a key in [`SCOPED_KEYS`]: the window binds it nowhere else.

@@ -567,7 +567,7 @@ fn reports(msg: &Msg) -> bool {
 /// refused, each once: from then on they wait for [`keep`].
 pub(super) fn follow(app: &mut GlyphCraftApp) -> Vec<String> {
     // While a save waits, so do reports from before a text was given; those that waited behind it run in this pass.
-    if !app.held.waits() && !app.sent.iter().any(reports) {
+    if !app.held.waits() && !super::front::waiting(app).any(reports) {
         app.view.typed_given.clear();
     }
     relocate(app);

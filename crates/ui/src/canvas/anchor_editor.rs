@@ -20,7 +20,7 @@ use serde_json::{Map, Value, json};
 use super::overlays::OverlayWords;
 use crate::app::appearance::in_window;
 use crate::app::tongue::Tongue;
-use crate::app::{GlyphCraftApp, notices};
+use crate::app::{GlyphCraftApp, Msg, notices};
 use crate::shell::commands::{Module, UiCommand};
 use crate::shell::params::{quoted, string};
 
@@ -177,6 +177,14 @@ pub fn finish(app: &mut GlyphCraftApp) {
         edit.done = None;
         app.overlays.anchor = Some(edit);
     }
+}
+
+/// The command that enters the name typed in `edit` once another font is in front. What can't be a name is let go of. After
+/// Add Anchor it stays a step of its own.
+pub fn leave(edit: &AnchorEdit) -> Option<Msg> {
+    let name = edit.text.trim();
+    let enters = edit.done != Some(false) && !name.is_empty() && name != edit.anchor;
+    enters.then(|| Msg::run("anchor.rename", edit.params(&[("anchor", json!(edit.anchor)), ("name", json!(name))])))
 }
 
 /// Renames the anchor of `edit` to its text.

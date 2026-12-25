@@ -31,6 +31,8 @@ use crate::app::{GlyphCraftApp, ViewState};
 use crate::canvas::text::TabText;
 use crate::canvas::tools::ParkedSelection;
 
+mod open;
+mod picks;
 pub mod upkeep;
 
 /// Most Edit View tabs open at once.
@@ -96,6 +98,7 @@ struct DocumentTabs {
     master: Option<String>,
     selected: Vec<String>,
     anchor: Option<String>,
+    picks: picks::Picks,
 }
 
 /// The Edit View tabs of the active document, and the tab sets of the other open documents.
@@ -387,10 +390,14 @@ pub(crate) fn follow_document(app: &mut GlyphCraftApp) -> bool {
         }
         _ => {}
     }
+    open::end(app, shown);
+    crate::app::front::changed(app, shown);
     // The live tab's state goes back into its tab, so the set is whole while it is put away.
     let state = take_live(app);
     let selected = std::mem::take(&mut app.view.font_view.selected);
     let anchor = app.view.font_view.anchor.take();
+    let mut picks = picks::Picks::default();
+    picks.swap(&mut app.view);
     let tabs = &mut app.view.tabs;
     let live = tabs.live.and_then(|id| tabs.tabs.iter_mut().find(|t| t.id == id));
     let master = match live {
@@ -408,6 +415,7 @@ pub(crate) fn follow_document(app: &mut GlyphCraftApp) -> bool {
         master,
         selected,
         anchor,
+        picks,
     };
     if let Some(shown) = shown
         && open.contains(&shown)
@@ -415,7 +423,7 @@ pub(crate) fn follow_document(app: &mut GlyphCraftApp) -> bool {
         tabs.others.insert(shown, kept);
     }
     // A document shown for the first time opens on Font View.
-    let back = active.and_then(|now| tabs.others.remove(&now)).unwrap_or_default();
+    let mut back = active.and_then(|now| tabs.others.remove(&now)).unwrap_or_default();
     tabs.tabs = back.tabs;
     tabs.active = back.active.filter(|id| tabs.tabs.iter().any(|t| t.id == *id));
     tabs.closed = back.closed;
@@ -433,8 +441,21 @@ pub(crate) fn follow_document(app: &mut GlyphCraftApp) -> bool {
             app.view.layers.master = back.master;
         }
     }
+    back.picks.swap(&mut app.view);
+    super::kerning_tools::follow_document(app);
     app.view_changed();
     true
+}
+
+/// The glyphs selected in Font View of the session's active document, also while the window shows another one
+/// (`dialogs::fonts`).
+pub(crate) fn selected(app: &GlyphCraftApp) -> &[String] {
+    let tabs = &app.view.tabs;
+    let active = app.session.active().map(|doc| doc.id);
+    if tabs.document == active {
+        return &app.view.font_view.selected;
+    }
+    active.and_then(|id| tabs.others.get(&id)).map_or(&[], |kept| &kept.selected)
 }
 
 /// Takes the edit-view fields out of the view state, leaving fresh ones.
@@ -561,6 +582,9 @@ pub fn inspect(app: &GlyphCraftApp, state: &mut Map<String, Value>) {
     state.insert("closedTabs".into(), json!(view.tabs.closed.len()));
 }
 
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
+mod fonts_tests;
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic)]
 mod tests;

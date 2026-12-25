@@ -26,11 +26,11 @@ panels piece by piece, has its own contract: [`ui-places.md`](ui-places.md). The
 | `panels/widgets.rs` | the controls panels share: number fields, the key-or-number field, the nine-point grid, the scrolling panel body |
 | `places/` | the window with places ([`ui-places.md`](ui-places.md)) |
 | `canvas/` | the document area: `camera.rs`, `layers.rs` (`LAYERS`), the active-tool slot in `mod.rs` |
-| `dialogs/` | dialogs on the window's `DialogHost`: `MODULES` |
+| `dialogs/` | dialogs on the window's `DialogHost`: `ROWS`, each with whose font it works on (`fonts.rs`) |
 | `control/` | the control channel's method table: `MODULES` |
 
 Every list that packages extend is a slice with one line per module: `project()` arms,
-`shell::commands::MODULES`, `canvas::layers::LAYERS`, `dialogs::MODULES`, `control::MODULES`.
+`shell::commands::MODULES`, `canvas::layers::LAYERS`, `dialogs::ROWS`, `control::MODULES`.
 A package adds its own file and one line; it never edits another package's file.
 
 ## The three layers
@@ -403,7 +403,12 @@ field rules of the earlier UI: `Return` in a field that has the keyboard takes t
 leaves the dialog open.
 
 A dialog that is not a form over parameters (a picker, a table, a question with its own layout)
-stays a `dialogs::MODULES` module with its own `StackDialog`.
+stays a `dialogs::ROWS` module with its own `StackDialog`.
+
+Each row says whose font its dialog works on (`fonts::Whose`). A dialog asked for about the font in front is
+`Kept`: it stays with that font when another one comes to the front, and closes with it. Its row names the
+commands that open it. The module reads `app.session` as ever and gets its own font there; what it posts is run
+in that font. Call `fonts::act` before a module changes the font itself instead of posting.
 
 ## Framework pieces staged in craft-ext
 

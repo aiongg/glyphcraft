@@ -79,6 +79,13 @@ pub struct List {
 }
 
 impl List {
+    /// Another font is in front, which may have the same pairs.
+    pub(super) fn another_font(&mut self) {
+        (self.chosen, self.idle) = (Chosen::default(), Chosen::default());
+        (self.held, self.going, self.led, self.shown, self.idle_found) = (None, None, None, None, None);
+        self.typing = false;
+    }
+
     pub fn save(&self) -> Value {
         json!({ "byValue": self.by_value })
     }

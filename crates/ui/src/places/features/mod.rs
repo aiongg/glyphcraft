@@ -319,6 +319,10 @@ fn add(cx: &mut PlaceCx<'_>) {
 }
 
 impl Place for FeaturesPlace {
+    fn another_font(&mut self) {
+        self.properties = Properties::default();
+    }
+
     fn parts(&self, _: &PlaceCx<'_>) -> Parts {
         Parts { weights: false, ..Parts::ALL }
     }

@@ -465,12 +465,12 @@ fn request_acts(app: &mut GlyphCraftApp, method: &str, params: &Value) {
 /// Runs what was posted, and what that posts, in `scope`. Answers whether nothing is left.
 fn run_sent(app: &mut GlyphCraftApp, scope: &Scope) -> bool {
     for _ in 0..MOST_DRAINS {
-        if app.sent.is_empty() {
+        if crate::app::front::is_idle(app) {
             return true;
         }
         within(app, scope, GlyphCraftApp::drain_frame);
     }
-    app.sent.is_empty()
+    crate::app::front::is_idle(app)
 }
 
 /// Drops the window input of a request that a hidden window does not carry, once the person waits for its end. Answers

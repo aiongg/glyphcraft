@@ -1,6 +1,6 @@
 //! The app side of the tools: input in, the toolbox's answer carried out in order.
 //!
-//! 1. [`sync`] drops what no longer applies: a selection of another glyph, layer or side, what an edit removed, a
+//! 1. [`sync`] drops what no longer applies: a selection of another font, glyph, layer or side, what an edit removed, a
 //!    gesture whose interaction ended elsewhere (an undo). After an undo or redo that changed the glyph the selection is the
 //!    one it had then.
 //! 2. The toolbox runs with the edited glyph's scene, the selection and the canvas's view as it is now.
@@ -162,7 +162,7 @@ pub fn sync(app: &mut GlyphCraftApp) {
     let target = super::target(&app.session, &app.view);
     crate::canvas::compatibility::sync(app);
     if target != app.tools.target {
-        // Another glyph, layer or side: a gesture in progress ends without touching the new one.
+        // Another font, glyph, layer or side: a gesture in progress ends without touching the new one.
         let _ = app.tools.toolbox.cancel();
         app.compat_press = None;
         if app.tools.before.take().is_some() && app.session.interaction().is_some() {

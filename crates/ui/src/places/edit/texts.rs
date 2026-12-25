@@ -627,6 +627,7 @@ struct Places {
 type Noted = HashMap<(TextId, u64), Places>;
 
 /// The masters and axes of a font, and the places while it had them.
+#[derive(Clone)]
 struct Left {
     masters: Arc<Vec<Master>>,
     axes: Axes,
@@ -636,6 +637,24 @@ struct Left {
 impl Left {
     fn is_of(&self, font: &Font) -> bool {
         Arc::ptr_eq(&self.masters, &font.masters) && self.axes.shares(&font.axes)
+    }
+}
+
+/// The places of texts from before each change of the masters or axes, for the stack that is read from [`Stack::saved`]: it
+/// has the same texts in the same order, under other ids.
+pub struct Past {
+    /// Each text by its id, how often it was moved, and its lines.
+    texts: Vec<(TextId, u64, Vec<RowId>)>,
+    left: Vec<Left>,
+}
+
+impl Past {
+    /// The places of the text `nth` in `places`, under the ids of `text`.
+    fn of(&self, nth: usize, places: &Noted, text: &Text) -> Option<((TextId, u64), Places)> {
+        let (id, moves, rows) = self.texts.get(nth)?;
+        let there = places.get(&(*id, *moves))?;
+        let row = |(row, at): (&RowId, &Stand)| Some((text.row_id(rows.iter().position(|id| id == row)?)?, at.clone()));
+        Some(((text.id, text.moves), Places { at: there.at.clone(), rows: there.rows.iter().filter_map(row).collect() }))
     }
 }
 
@@ -1310,6 +1329,22 @@ impl Stack {
     pub fn saved(&self) -> Value {
         let offered = self.strip.iter().map(|offer| self.text_saved(&Text { given: true, ..self.at_rest(&offer.text).clone() }));
         json!({ "texts": self.mine.iter().map(|text| self.text_saved(text)).chain(offered).collect::<Vec<_>>() })
+    }
+
+    /// What [`Stack::saved`] has no room for.
+    pub fn past(&self) -> Past {
+        Past { texts: self.texts().map(|text| (text.id, text.moves, text.ids.clone())).collect(), left: self.left.clone() }
+    }
+
+    /// Takes the past of the stack whose texts were read here.
+    pub fn take_past(&mut self, past: &Past) {
+        if past.texts.len() != self.mine.len() {
+            // Not all of them could be read.
+            return;
+        }
+        let of = |places: &Noted| self.mine.iter().enumerate().filter_map(|(nth, text)| past.of(nth, places, text)).collect();
+        let left = past.left.iter().map(|left| Left { masters: Arc::clone(&left.masters), axes: left.axes.clone(), places: of(&left.places) });
+        self.left = left.collect();
     }
 
     /// The person's texts as a font or a window keeps them: words nobody wrote are left out beside a text somebody did, and

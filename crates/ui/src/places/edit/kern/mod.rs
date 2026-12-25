@@ -1075,6 +1075,11 @@ impl Tool for Kern {
         self.drag = None;
     }
 
+    fn another_font(&mut self) {
+        (self.typing, self.picked) = (None, None);
+        self.list.another_font();
+    }
+
     /// `pair` names the letters in the order one reads, as commands take them.
     fn open(&mut self, at: &Value, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
         let name = |i: usize| at.get("pair").and_then(|p| p.get(i)).and_then(Value::as_str).filter(|n| cx.view.doc.font.glyph(n).is_some());

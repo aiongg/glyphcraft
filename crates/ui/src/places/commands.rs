@@ -466,7 +466,7 @@ pub(super) fn by_place(places: &mut Places, app: &mut GlyphCraftApp, command: &C
     }
     // Fired without a name, New Glyph asks for one. The control channel runs the command as it is.
     if command.id == "glyph.newGlyph" && command.params.as_object().is_none_or(|p| p.is_empty()) && places.doc.is_some() {
-        places.new_glyph = Some(Default::default());
+        places.new_glyph = Some(super::glyphs::new::NewGlyph::open(&app.session));
         return true;
     }
     if command.id == SELECT_MASTER

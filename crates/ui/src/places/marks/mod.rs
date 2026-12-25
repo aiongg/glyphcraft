@@ -395,6 +395,11 @@ impl Marks {
 }
 
 impl Place for Marks {
+    fn another_font(&mut self) {
+        self.form = p27_mark::Form::default();
+        (self.selected, self.adding, self.open_next) = (None, None, None);
+    }
+
     fn parts(&self, _: &PlaceCx<'_>) -> Parts {
         Parts::ALL
     }

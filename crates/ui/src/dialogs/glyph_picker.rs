@@ -558,6 +558,7 @@ pub fn fired(app: &mut GlyphCraftApp, id: &str, params: &Value) -> bool {
         Ok(mut st) => {
             refresh(app, &mut st);
             app.view.components.picker = Some(st);
+            super::fonts::asked(app, COMMAND);
         }
         Err(e) => app.status = e,
     }
@@ -566,7 +567,7 @@ pub fn fired(app: &mut GlyphCraftApp, id: &str, params: &Value) -> bool {
 
 /// What the person did in the picker this pass.
 #[derive(Clone, Debug, Default, PartialEq)]
-struct Intent {
+pub(super) struct Intent {
     query: Option<String>,
     highlight: Option<String>,
     /// New was pressed.
@@ -652,7 +653,7 @@ impl Pictures {
 }
 
 /// The picker on the window's dialog host: shows the app's state and hands back what was typed and highlighted.
-struct GlyphPicker {
+pub(super) struct GlyphPicker {
     id: DialogId,
     shown: PickerState,
     intent: Intent,
@@ -799,7 +800,7 @@ pub fn run_dialog(host: &mut DialogHost, app: &mut GlyphCraftApp) {
     let new = intent.new;
     follow(app, &mut st, intent);
     if new {
-        if let Err(e) = make(app, &st) {
+        if let Err(e) = super::fonts::act(app).and_then(|()| make(app, &st)) {
             app.status = e;
         }
         app.view_changed();

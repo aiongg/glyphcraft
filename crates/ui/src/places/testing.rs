@@ -220,6 +220,16 @@ pub fn window() -> TestApp {
     t
 }
 
+/// Opens a copy of the font in front behind it, with the same names and ids in it.
+pub fn open_beside(t: &mut TestApp) {
+    let front = t.app.session.active().unwrap().id;
+    let copy = Font::clone(t.app.session.font().unwrap());
+    t.app.session.add_document(copy, None).unwrap();
+    let index = t.app.session.documents().iter().position(|doc| doc.id == front).unwrap();
+    t.app.session.execute("document.activate", &json!({"index": index})).unwrap();
+    t.frames(2);
+}
+
 /// Turns on a switch of the View menu, whose command is `id`.
 pub fn show(t: &mut TestApp, id: &str) {
     t.ok("engine.execute", json!({"command": id, "params": {"on": true}}));
@@ -240,7 +250,11 @@ pub fn key(t: &mut TestApp, key: &str, mods: Value) {
 
 /// The left side and the width of a letter at a weight.
 pub fn sides(t: &TestApp, glyph: &str, master: usize) -> (f64, f64) {
-    let font = t.app.session.font().unwrap();
+    sides_of(t.app.session.font().unwrap(), glyph, master)
+}
+
+/// [`sides`] in a font that need not be in front.
+pub fn sides_of(font: &Font, glyph: &str, master: usize) -> (f64, f64) {
     let id = &font.masters[master].id;
     let glyph = font.glyph(glyph).unwrap();
     let box_ = craft::behavior::kurbo::Shape::bounding_box(&font.outline_of(glyph, id).unwrap());
