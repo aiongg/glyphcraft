@@ -9,9 +9,9 @@ use glyphcraft_compile::drawing::resolve;
 use glyphcraft_compile::info::derive;
 use glyphcraft_engine::Session;
 use glyphcraft_io_ufo::{designspace, ufo};
-use glyphcraft_model::master_lists::{NAME_ENTRY, NAME_RECORDS, is_list_part};
+use glyphcraft_model::master_lists::{NAME_ENTRY, NAME_RECORDS, into_glyphs, into_ufo, is_list_part};
 use glyphcraft_model::plist::{Number, Str, Value as Plist};
-use glyphcraft_model::{Axis, Family, Font, Instance, Param, SourceFormat, Target};
+use glyphcraft_model::{Axis, Family, Font, Instance, Localized, Param, Property, PropertyValue, SourceFormat, Target};
 use glyphcraft_testkit::temp_dir;
 use serde_json::{Value, json};
 
@@ -306,6 +306,105 @@ fn a_name_a_master_does_not_state_follows_the_fonts() {
     for font in [font, designspace::read(&out.document, &out.ufos).unwrap()] {
         assert_eq!(copyrights(&font, "bold"), [(0x409, "New".to_string())]);
         assert!(copyrights(&font, "light").contains(&(0x40c, "Droits".to_string())));
+    }
+}
+
+/// What a master exports of its names in all languages and of the font's records is the same after every change of format,
+/// there and back, and after an instance's own information was laid over it, whether the levels added up or the master's list
+/// stands by itself.
+#[test]
+fn the_records_of_a_master_stay_through_changes_of_format_and_what_is_laid_over_it() {
+    let text = |key: &str, values: &[(&str, &str)]| Property {
+        key: key.into(),
+        value: PropertyValue::Localized(
+            values
+                .iter()
+                .map(|(language, value)| Localized { language: (*language).into(), value: (*value).into(), extra: Default::default() })
+                .collect(),
+        ),
+        extra: Default::default(),
+    };
+    let row = |text: &str| Param::new(NAME_ENTRY, Plist::String(Str::new(text)));
+    let none = Param::new(NAME_RECORDS, Plist::Array(Default::default()));
+    let names = |font: &Font, of: &Target| -> Vec<(u16, u16, String)> {
+        let info = derive(&resolve(font, of).unwrap(), "", &mut Vec::new());
+        let mut names: Vec<_> =
+            info.names.iter().filter(|r| [0, 9].contains(&r.id) || r.id >= 256).map(|r| (r.id, r.language, r.text.clone())).collect();
+        names.sort();
+        names
+    };
+    let designers = text("designers", &[("dflt", "Bo"), ("FRA", "Dessin")]);
+    let copyrights = text("copyrights", &[("dflt", "C"), ("FRA", "Droits")]);
+    let fonts = [
+        (vec![designers.clone()], vec![]),
+        (vec![designers.clone()], vec![row("300; Font")]),
+        (vec![designers.clone(), copyrights.clone()], vec![]),
+        (vec![designers, copyrights], vec![row("300; Font")]),
+    ];
+    let owns = [
+        None,
+        Some(text("designers", &[("dflt", "A2")])),
+        Some(text("designers", &[("dflt", "A2"), ("FRA", "Dessin")])),
+        Some(text("designers", &[("dflt", "A2"), ("FRA", "Autre")])),
+    ];
+    let laid = |font: &Font, key: &str, value: &str| {
+        let mut font = font.clone();
+        let mut info = glyphcraft_model::plist::Dict::new();
+        info.insert(key, Plist::String(Str::new(value)));
+        for i in Arc::make_mut(&mut font.instances) {
+            i.user_data.0.insert(glyphcraft_io_ufo::public_info::KEY, Plist::Dict(info.clone()));
+        }
+        let mut made = glyphcraft_interp::instance_font(&font, 1, &Default::default()).unwrap();
+        glyphcraft_io_ufo::public_info::apply(&font, 1, &mut made, None, &mut Vec::new());
+        let id = made.masters[0].id.clone();
+        names(&made, &Target::Master(id))
+    };
+    let base = read(&files("openTypeNameRecords", None, None));
+    for (properties, params) in &fonts {
+        for own in &owns {
+            for rows in [vec![], vec![row("301; Own")], vec![none.clone()]] {
+                let of = format!("the font {properties:?} {params:?}, the master {own:?} {rows:?}");
+                let mut font = base.clone();
+                let info = Arc::make_mut(&mut font.info);
+                info.properties.0.retain(|p| p.key != "designers");
+                info.properties.0.extend(properties.iter().cloned());
+                info.params.0.extend(params.iter().cloned());
+                let state = |font: &mut Font, i: usize| {
+                    let m = &mut Arc::make_mut(&mut font.masters)[i];
+                    m.properties.0.extend(own.clone());
+                    m.params.0.extend(rows.iter().cloned());
+                };
+
+                // In a `.glyphs` font the levels add up; a list of none is a UFO's.
+                if !rows.contains(&none) {
+                    let mut turned = font.clone();
+                    state(&mut turned, 1);
+                    turned.instances = Arc::default();
+                    turned.source.format = SourceFormat::Glyphs;
+                    let both = |font: &Font| [names(font, &master("light")), names(font, &master("bold"))];
+                    let want = both(&turned);
+                    for turn in 0..2 {
+                        into_ufo(&mut turned);
+                        turned.source.format = SourceFormat::Designspace;
+                        assert_eq!(both(&turned), want, "to a UFO, {turn}: {of}");
+                        assert_eq!(both(&reread(&turned)), want, "saved, {turn}: {of}");
+                        into_glyphs(&mut turned);
+                        turned.source.format = SourceFormat::Glyphs;
+                        assert_eq!(both(&turned), want, "to a `.glyphs`, {turn}: {of}");
+                    }
+                }
+
+                // In a UFO the master's list stands by itself, and an instance has what the default source exports.
+                state(&mut font, 0);
+                let want = names(&font, &master("light"));
+                assert_eq!(laid(&font, "openTypeOS2VendorID", "INST"), want, "another key laid over: {of}");
+                let designed: Vec<_> = want
+                    .into_iter()
+                    .map(|(id, language, text)| (id, language, if (id, language) == (9, 0x409) { "X".to_string() } else { text }))
+                    .collect();
+                assert_eq!(laid(&font, "openTypeNameDesigner", "X"), designed, "a designer laid over: {of}");
+            }
+        }
     }
 }
 

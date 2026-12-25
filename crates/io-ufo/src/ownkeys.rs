@@ -28,7 +28,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 use glyphcraft_model::axes::{AXIS_MAPPINGS, ORIGIN, ORIGIN_BY_NAME, ORIGIN_READ, design_value, named_origin};
-use glyphcraft_model::master_lists::{are_stated_whole, is_list_part, merged_names, states_records};
+use glyphcraft_model::master_lists::{are_stated_whole, is_list_part, merged_names, other_languages, states_records};
 use glyphcraft_model::{
     Family, Font, FontInfo, Glyph, GlyphTable, Instance, KernContext, KernFirst, KernTable, Master, MasterKerning, MetricDef, MetricValue, NumberDef,
     Param, Property, StemDef, metric, side_group, ufo_side,
@@ -284,8 +284,9 @@ fn as_older(info: &FontInfo, ours: &Master, back: &Master) -> (Vec<Param>, Vec<P
     let is_part = |p: &Param| is_list_part(&p.name);
     let params = back.params.0.iter().filter(|p| !is_part(p) || !empty(&p.value) && !same(p)).cloned().collect();
     let merged = merged_names(&info.properties, &back.properties, states_records(&back.properties, &back.params));
-    // Our names that say what the file does are the ones it was read with.
-    let kept = ours.properties.0.iter().filter(|p| merged.get(&p.key).is_some_and(|q| p.default_value() == q.default_value()));
+    // Our names that say what the file does are the ones it was read with. A language that no record can hold is not in the file.
+    let in_file = |p: &Property| other_languages(p).all(|l| glyphcraft_model::LANGUAGES.iter().any(|(tag, _)| *tag == l.language));
+    let kept = ours.properties.0.iter().filter(|p| in_file(p) && merged.get(&p.key).is_some_and(|q| p.default_value() == q.default_value()));
     let mut properties: Vec<Property> = kept.cloned().collect();
     let more: Vec<Property> = back.properties.0.iter().filter(|p| !properties.iter().any(|q| q.key == p.key)).cloned().collect();
     properties.extend(more);
