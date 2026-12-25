@@ -15,7 +15,7 @@ use std::collections::{HashMap, HashSet};
 use glyphcraft_hinting::{Instead, Renumbered, Source, Ways};
 use glyphcraft_model::fc_keys::STORED_SELECTIONS;
 use glyphcraft_model::plist::{Array, Dict, Num, Number, Str, Value as PValue};
-use glyphcraft_model::{Font, Glyph, Kept, Layer, LayerParts, LayerSide, MAX_NAME_LEN};
+use glyphcraft_model::{Font, Glyph, Kept, Layer, LayerSide, MAX_NAME_LEN};
 use serde_json::{Map, json};
 
 use super::*;
@@ -252,8 +252,69 @@ fn write(font: &mut Font, glyph: &str, name: &str, entry: Option<&Stored>) -> Re
     Ok(())
 }
 
+/// Which of some layers is the first that has a shape or node, for each side. A stored selection and a glyph can be of any length, so
+/// the layers are not asked one after another for each number.
+#[derive(Default)]
+struct Firsts([OnSide; 2]);
+
+/// How many shapes or nodes there are up to a layer, and which layer that is: only those with more than all before them.
+type Most = Vec<(usize, usize)>;
+
+#[derive(Default)]
+struct OnSide {
+    shapes: Most,
+    /// For each shape.
+    nodes: Vec<Most>,
+}
+
+impl Firsts {
+    fn of<'l>(layers: impl Iterator<Item = Option<&'l Layer>>) -> Firsts {
+        fn note(most: &mut Most, count: usize, nth: usize) {
+            if count > most.last().map_or(0, |(count, _)| *count) {
+                most.push((count, nth));
+            }
+        }
+        let mut firsts = Firsts::default();
+        for (nth, layer) in layers.enumerate() {
+            let Some(layer) = layer else { continue };
+            for (side, on) in [LayerSide::Foreground, LayerSide::Background].into_iter().zip(&mut firsts.0) {
+                let parts = layer.parts(side);
+                note(&mut on.shapes, parts.shapes.len(), nth);
+                if on.nodes.len() < parts.shapes.len() {
+                    on.nodes.resize_with(parts.shapes.len(), Vec::new);
+                }
+                for (shape, most) in on.nodes.iter_mut().enumerate().take(parts.shapes.len()) {
+                    note(most, parts.path(shape).map_or(0, |path| path.nodes.len()), nth);
+                }
+            }
+        }
+        firsts
+    }
+
+    fn side(&self, side: LayerSide) -> &OnSide {
+        let [front, back] = &self.0;
+        if side == LayerSide::Foreground { front } else { back }
+    }
+
+    fn first(most: &[(usize, usize)], at: usize) -> Option<usize> {
+        most.get(most.partition_point(|(count, _)| *count <= at)).map(|(_, nth)| *nth)
+    }
+
+    fn shape(&self, side: LayerSide, shape: usize) -> Option<usize> {
+        Firsts::first(&self.side(side).shapes, shape)
+    }
+
+    fn node(&self, side: LayerSide, (shape, node): (usize, usize)) -> Option<usize> {
+        Firsts::first(self.side(side).nodes.get(shape)?, node)
+    }
+}
+
 /// The layers of a glyph before an edit and after it, those that decide first in front.
-struct Layers<'a>(Vec<Pair<'a>>);
+struct Layers<'a> {
+    pairs: Vec<Pair<'a>>,
+    /// The first that had something is the one that decides.
+    firsts: Firsts,
+}
 
 struct Pair<'a> {
     was: &'a Layer,
@@ -289,30 +350,24 @@ impl<'a> Layers<'a> {
         };
         let mut pairs: Vec<Pair<'a>> = was.layers.iter().filter_map(pair).collect();
         pairs.sort_by_key(|pair| Some(pair.was.id.as_str()) != first);
-        Layers(pairs)
-    }
-
-    /// The first layer that had it on its side `side`, which is the one that decides.
-    fn first(&self, side: LayerSide, had: impl Fn(LayerParts<'_>) -> bool) -> Option<&Pair<'a>> {
-        self.0.iter().find(|pair| had(pair.was.parts(side)))
+        let firsts = Firsts::of(pairs.iter().map(|pair| Some(pair.was)));
+        Layers { pairs, firsts }
     }
 
     /// `None` for a node that no layer had.
     fn node(&self, side: LayerSide, (shape, node): (usize, usize)) -> Option<Found<(usize, usize)>> {
-        let pair = self.first(side, |parts| parts.node(shape, node).is_some())?;
+        let pair = self.pairs.get(self.firsts.node(side, (shape, node))?)?;
         Some(pair.found(side, (shape, node), |kept| kept.node(side, shape, node).map(|(side, shape, node)| (side, (shape, node)))))
     }
 
     fn shape(&self, side: LayerSide, shape: usize) -> Option<Found<usize>> {
-        let pair = self.first(side, |parts| parts.shapes.get(shape).is_some())?;
+        let pair = self.pairs.get(self.firsts.shape(side, shape)?)?;
         Some(pair.found(side, shape, |kept| kept.shape(side, shape)))
     }
 
     /// Whether some layer had one of these on its side `side`.
     fn had(&self, side: LayerSide, nodes: &[(usize, usize)], shapes: &[usize]) -> bool {
-        self.0.iter().map(|pair| pair.was.parts(side)).any(|parts| {
-            nodes.iter().any(|(shape, node)| parts.node(*shape, *node).is_some()) || shapes.iter().any(|shape| parts.shapes.get(*shape).is_some())
-        })
+        nodes.iter().any(|at| self.firsts.node(side, *at).is_some()) || shapes.iter().any(|at| self.firsts.shape(side, *at).is_some())
     }
 
     /// The side on which the nodes and shapes of `entry` were, and the one on which they are. They change sides when all that is
@@ -527,14 +582,15 @@ pub(crate) fn settle(old: &Font, next: &mut Font, source: &Source<'_>, done: &mu
         let mut layers: Vec<&Layer> = glyph.layers.iter().collect();
         layers.sort_by_key(|layer| Some(layer.id.as_str()) != first);
         let ways: Vec<Ways<'_>> = layers.into_iter().map(|now| Ways::new(source, &glyph.name, layer_before(now), now)).collect();
+        let firsts = Firsts::of(ways.iter().map(|ways| ways.read_in(unchanged)));
         let mut items = list.items.clone();
         let mut changed = false;
         for (entry, says) in items.iter_mut().zip(&says) {
             if !of_file && !theirs.contains(says) {
                 continue;
             }
-            let node_on = |side, at: (usize, usize)| ways.iter().find_map(|ways| ways.node_of_file(side, at, unchanged));
-            let shape_on = |side, at: usize| ways.iter().find_map(|ways| ways.shape_of_file(side, at, unchanged));
+            let node_on = |side, at: (usize, usize)| ways.get(firsts.node(side, at)?)?.node_of_file(side, at, unchanged);
+            let shape_on = |side, at: usize| ways.get(firsts.shape(side, at)?)?.shape_of_file(side, at, unchanged);
             let names_on = |side| {
                 says.nodes.iter().flatten().any(|at| node_on(side, *at).is_some())
                     || says.components.iter().flatten().any(|at| shape_on(side, *at).is_some())
@@ -653,7 +709,31 @@ fn get(s: &mut Session, v: &Value) -> Result<Value> {
 
 #[cfg(test)]
 mod tests {
-    use super::dedup;
+    use glyphcraft_model::{Layer, LayerSide, Node, NodeKind, Path, Shape};
+
+    use super::{Firsts, dedup};
+
+    /// The first layer that has a number is found without going through the layers, of which a file can have as many as numbers.
+    #[test]
+    fn the_first_layer_that_has_a_node_decides_and_is_found_quickly() {
+        let with = |paths: &[usize]| {
+            let path = |nodes: &usize| Shape::Path(Path::new(true, (0..*nodes).map(|_| Node::new(0.0, 0.0, NodeKind::Line)).collect()));
+            Layer { shapes: paths.iter().map(path).collect(), ..Layer::new("m01", 600.0) }
+        };
+        let layers = [with(&[2]), with(&[4, 1]), with(&[3, 5]), with(&[9])];
+        let firsts = Firsts::of(layers.iter().map(Some).chain([None]));
+        let node = |shape, node| firsts.node(LayerSide::Foreground, (shape, node));
+        assert_eq!([node(0, 1), node(0, 2), node(0, 3), node(0, 4), node(0, 9)], [Some(0), Some(1), Some(1), Some(3), None]);
+        assert_eq!([node(1, 0), node(1, 1), node(1, 5), node(2, 0)], [Some(1), Some(2), None, None]);
+        assert_eq!([0, 1, 2].map(|shape| firsts.shape(LayerSide::Foreground, shape)), [Some(0), Some(1), None]);
+        assert_eq!(firsts.node(LayerSide::Background, (0, 0)), None);
+
+        let start = std::time::Instant::now();
+        let layers: Vec<Layer> = (0..20_000).map(|_| with(&[1])).collect();
+        let firsts = Firsts::of(layers.iter().map(Some));
+        assert!((0..1_000_000).all(|at| firsts.node(LayerSide::Foreground, (0, 1 + at)).is_none()));
+        assert!(start.elapsed().as_secs() < 10, "the work grows with the lists, not with their product");
+    }
 
     /// A selection of every target a command takes is kept once each, in order, in linear time.
     #[test]

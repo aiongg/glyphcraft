@@ -701,6 +701,99 @@ fn what_a_program_left_as_it_was_follows_the_nodes() {
     }
 }
 
+/// Another program changes the letter `s` has open. With `knows_links` it is one that keeps the links and stored selections on their
+/// nodes; else it leaves them as they were. With `adds_guide` it draws a global guide of its own. Returns what everything is on in the
+/// file then.
+fn changed_by_another(path: &std::path::Path, knows_links: bool, adds_guide: bool, change: impl FnOnce(&mut Layer)) -> Vec<String> {
+    let mut other = Session::new();
+    run(&mut other, "file.open", json!({ "path": path }));
+    let selections = other.font().unwrap().glyph("A").unwrap().info.user_data.clone();
+    let master = other.font().unwrap().masters[0].clone();
+    other
+        .edit("draw", |font| {
+            change(font.glyph_mut("A")?.layer_mut("m01").unwrap());
+            Ok(())
+        })
+        .unwrap();
+    other
+        .edit("leave", |font| {
+            if !knows_links {
+                font.glyph_mut("A")?.info.user_data = selections;
+                Arc::make_mut(&mut font.masters)[0] = master;
+            }
+            if adds_guide {
+                let mut plain = font.masters[0].guides[0].clone();
+                guide_data::set_links(&mut plain, &[]).unwrap();
+                Arc::make_mut(&mut font.masters)[0].guides.push(plain);
+            }
+            Ok(())
+        })
+        .unwrap();
+    run(&mut other, "file.save", json!({}));
+    held(&mut other)
+}
+
+/// Nodes and a component that are named were moved in the file, and their paths and the letter got more behind them: neither a place nor
+/// an index says which they are, but the numbers do, which are what they were.
+#[test]
+fn what_was_moved_in_the_file_keeps_its_links_though_more_was_drawn() {
+    let (layer_alone, masters_alone) = (json!([{"glyph": "A", "layer": "m01"}]), json!([{"part": "masters"}]));
+    let takes = [
+        (false, vec![json!("all")]),
+        (false, vec![layer_alone.clone()]),
+        (true, vec![json!("all")]),
+        (true, vec![masters_alone.clone(), layer_alone.clone()]),
+        (true, vec![layer_alone, masters_alone]),
+    ];
+    for (n, (adds_guide, steps)) in takes.into_iter().enumerate() {
+        let (dir, path, mut s) = saved(&format!("moved-{n}"));
+        let theirs = changed_by_another(&path, true, adds_guide, |layer| {
+            for (shape, nodes) in [(0, vec![(1, 212.0, -10.0)]), (2, vec![(1, 412.0, -10.0), (3, 290.0, 515.0)])] {
+                let Shape::Path(path) = &mut layer.shapes[shape] else { panic!("not a path") };
+                nodes.into_iter().for_each(|(at, x, y)| (path.nodes[at].x, path.nodes[at].y) = (x, y));
+                path.nodes.push(Node::new(path.nodes[0].x, 250.0, NodeKind::Line));
+            }
+            layer.shapes[1] = Shape::Component(Component { id: layer.shapes[1].id(), ..Component::new("B", 40.0, 5.0) });
+            layer.shapes.push(Shape::Component(Component::new("B", 90.0, 0.0)));
+        });
+        let mut expected = ALL.map(str::to_string);
+        for (was, now) in [
+            ("stem 300 500", "stem 290 515"),
+            ("global 300 500", "global 290 515"),
+            ("line 200 0", "line 212 -10"),
+            ("stored 400 0", "stored 412 -10"),
+        ] {
+            *expected.iter_mut().find(|one| one.as_str() == was).unwrap() = now.into();
+        }
+        assert_eq!(theirs, expected);
+        for accept in &steps {
+            run(&mut s, "file.reviewExternalChanges", json!({ "accept": accept }));
+        }
+        assert_eq!(held(&mut s), expected, "{steps:?}");
+        let stored = s.query("edit.getStoredSelections", &json!({"glyph": "A"})).unwrap();
+        assert_eq!(stored["selections"][0]["shapes"], json!([1]));
+        run(&mut s, "path.insertNode", json!({"glyph": "A", "segment": [0, 1]}));
+        assert_eq!(held(&mut s), expected, "an edit after {steps:?}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+/// A program that doesn't know links deleted nodes: a number it left names the node that came after, and that is not taken for it.
+#[test]
+fn what_was_deleted_in_the_file_is_not_the_node_that_has_its_number_there() {
+    let (dir, path, mut s) = saved("deleted");
+    let theirs = changed_by_another(&path, false, false, |layer| {
+        for shape in [0, 2] {
+            let Shape::Path(path) = &mut layer.shapes[shape] else { panic!("not a path") };
+            path.nodes.remove(1);
+        }
+    });
+    assert!(theirs.contains(&"line 200 700".to_string()), "{theirs:?}");
+    run(&mut s, "file.reviewExternalChanges", json!({"accept": "all"}));
+    assert_eq!(held(&mut s), without(&["line 200 0", "stored 400 0"]));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// What can be taken from a file by itself: the drawing of a layer, what else the layer has, the glyph's own data and the masters.
 const PARTS: [&str; 4] = ["drawing", "layer", "glyph", "masters"];
 
