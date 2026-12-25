@@ -919,6 +919,7 @@ pub(crate) fn layout_tables(
     };
     let input = layout::LayoutInput {
         font,
+        whole: None,
         data,
         resolved,
         order,
@@ -937,7 +938,10 @@ pub(crate) fn layout_tables(
         debug_lookups: options.debug_lookups,
         ..Default::default()
     };
-    let mut tables = layout::build(&input, &layout_options, warnings)?;
+    let mut tables = layout::build(&input, &layout_options, warnings).map_err(|e| match e {
+        CompileError::Features(found) => CompileError::Features(glyphcraft_features::left_out::one_per_name(found)),
+        e => e,
+    })?;
     if options.stub_gsub && tables.compiled.gsub.is_none() {
         tables.compiled.gsub = Some(STUB_GSUB.to_vec());
     }

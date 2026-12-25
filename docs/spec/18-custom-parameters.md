@@ -568,7 +568,8 @@ One entry per line. An entry is a full glyph name, a name pattern with `*` anywh
 | `isAppleColorGlyph` | `0` or `1`: has a bitmap colour layer for sbix |
 | `hasSpecialLayers` | `0` or `1`: has an alternate (bracket) or intermediate (brace) layer |
 
-Automatic feature code is regenerated for the reduced glyph set; `Keep Glyphs` also prunes kerning.
+Automatic feature code is regenerated for the reduced glyph set, and code written by hand loses the
+rules that need a glyph left out (`compile.rulesWithoutGlyphs`); `Keep Glyphs` also prunes kerning.
 The two parameters are alternatives, not to be combined.
 
 A variable export checks outline compatibility on the glyph set these lists and `Export Glyphs`
