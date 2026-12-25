@@ -208,8 +208,9 @@ fn merge_from_file(s: &mut Session, p: &Value) -> Result<Value> {
         &take,
         "is not among the changes from the document to the file as they are now (one of them changed since it was listed, or the parts or glyphs differ): the document is unchanged",
     )?;
+    let everything = d.takes_all(&chosen);
     let skipped = leave_locked(base, &other, &mut chosen);
-    let (mut merged, mut warnings, file) = apply::apply(p.command(), base, &other, &d, &chosen)?;
+    let (mut merged, mut warnings, file) = apply::apply(p.command(), base, &other, &d, &chosen, everything)?;
     let renamed = apply::renamed(base, &other, &chosen);
     warnings.extend(crate::locks::keep(&mut merged, base, &renamed));
     merged
@@ -322,7 +323,7 @@ fn merge(_: &mut Session, p: &Value) -> Result<Value> {
         &take,
         "is not among the changes from BASE to OTHER as they are now (one of them changed since it was listed, or the parts or glyphs differ): nothing was written",
     )?;
-    let (merged, warnings, _) = apply::apply(p.command(), &base, &other, &d, &chosen)?;
+    let (merged, warnings, _) = apply::apply(p.command(), &base, &other, &d, &chosen, d.takes_all(&chosen))?;
     merged.check().map_err(|e| EngineError::Interaction(format!("the merged source would not be a consistent font ({e}): nothing was written")))?;
     if req.no_clobber && !req.in_place && glyphcraft_format::output::exists(&out_path) {
         return Err(EngineError::Io(format!("{} exists and noClobber is set", out_path.display())));
