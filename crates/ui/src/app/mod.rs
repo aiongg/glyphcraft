@@ -445,6 +445,8 @@ pub struct GlyphCraftApp {
     pub(crate) status_failed: bool,
     /// A place has a change open: begun, and neither committed nor cancelled.
     pub(crate) change_open: bool,
+    /// The masters the open change does not reach, said when it is kept.
+    change_left_out: Option<Told>,
     /// What is kept of the window with places between runs, as last read or shown.
     pub kept_places: Option<Value>,
     #[cfg(not(target_arch = "wasm32"))]
@@ -548,6 +550,7 @@ impl GlyphCraftApp {
             native_menu: None,
             status_failed: false,
             change_open: false,
+            change_left_out: None,
             kept_places: None,
             #[cfg(not(target_arch = "wasm32"))]
             file_panels: None,
@@ -1097,11 +1100,14 @@ impl GlyphCraftApp {
                     return Err(error.to_string());
                 }
                 self.change_open = true;
+                self.change_left_out = None;
                 Ok(())
             }
             _ if !self.change_open => Ok(()),
             Preview::Update(command) => {
-                let command = every_weight::everywhere(self, &command).map_or(command, |every| every.command);
+                let every = every_weight::everywhere(self, &command);
+                self.change_left_out = every.as_ref().and_then(|every| every.told(&self.tongue));
+                let command = every.map_or(command, |every| every.command);
                 let params = if command.params.is_null() { json!({}) } else { command.params };
                 timing::time("preview", || self.session.preview(&command.id, &params)).map(drop).map_err(|e| format!("{}: {e}", command.id))
             }
@@ -1128,6 +1134,9 @@ impl GlyphCraftApp {
         let committed = self.session.commit();
         // The step belongs to the tab that shows now, whatever the message that ended the change shows next.
         crate::canvas::tools::apply::follow(self);
+        if let Some(told) = self.change_left_out.take().filter(|_| committed.is_ok()) {
+            self.notify(told);
+        }
         committed.map(drop).map_err(|e| e.to_string())
     }
 
