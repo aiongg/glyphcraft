@@ -82,6 +82,12 @@ pub(crate) fn change(id: &str, params: &Value, scene: &Scene, current: &Selectio
                 let missing: Vec<String> = given.items().into_iter().filter(|i| !valid.contains(i)).take(10).map(|i| format!("{i:?}")).collect();
                 return Err(format!("these addresses are not in the edited layer: {}", missing.join(", ")));
             }
+            let mut shown = given.clone();
+            shown.retain_shown(scene);
+            if shown != given {
+                let hidden: Vec<String> = given.items().into_iter().filter(|i| !shown.contains(i)).take(10).map(|i| format!("{i:?}")).collect();
+                return Err(format!("these are hidden on the canvas; show them first: {}", hidden.join(", ")));
+            }
             applied(given)
         }
         "selection.selectInRegion" => {
@@ -90,7 +96,7 @@ pub(crate) fn change(id: &str, params: &Value, scene: &Scene, current: &Selectio
         }
         "annotation.selectAll" => {
             let mut s = Selection::new();
-            s.annotations.extend(0..scene.layer.info.annotations.len());
+            s.annotations.extend(0..scene.shown_annotations().len());
             Ok(Change::Select(s))
         }
         "path.focusOnSelectedPath" => {

@@ -21,7 +21,7 @@ use glyphcraft_model::{Font, Glyph, Layer, Master, Shape, ShapeAttrs};
 use glyphcraft_render::color::artwork::{self, Drawable, Item, Leaf};
 
 pub use self::files::{Bitmap, ColorFiles, Held};
-use crate::cmd::stroke::{layer_outline, shapes_outline};
+use crate::cmd::stroke::{drawn_outline, drawn_shapes};
 
 /// The Master Color parameter's dark-appearance counterpart.
 pub const MASTER_COLOR_DARK: &str = "Master Color Dark";
@@ -161,7 +161,7 @@ fn concat(parts: Vec<BezPath>) -> BezPath {
 
 /// The artwork of `glyph`'s vector colour layers in `master`.
 fn vector(font: &Font, glyph: &Glyph, master: &str, src: &mut Sources<'_>) -> Option<Content> {
-    let outline = |f: &Font, shapes: &[Shape], m: &str| shapes_outline(f, shapes, m).ok().map(concat);
+    let outline = |f: &Font, shapes: &[Shape], m: &str| drawn_shapes(f, shapes, m).ok().map(concat);
     let assets = src.assets;
     let files = &mut *src.files;
     let mut pattern = |attrs: &ShapeAttrs| files.pattern(assets, attrs);
@@ -220,7 +220,7 @@ pub fn content_from(font: &Font, glyph: &Glyph, mode: &Mode, exact: Option<&Laye
                 .iter()
                 .filter_map(|(id, c)| {
                     let layer = glyph.layer(id)?;
-                    let outline = layer_outline(font, layer).ok().map(concat)?;
+                    let outline = drawn_outline(font, layer).ok().map(concat)?;
                     (!outline.elements().is_empty()).then(|| Item::Fill(Drawable { clips: vec![outline], leaf: Leaf::Solid(*c) }))
                 })
                 .collect();
