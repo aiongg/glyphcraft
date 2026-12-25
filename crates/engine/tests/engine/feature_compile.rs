@@ -166,45 +166,16 @@ fn fixes_and_error_queries_refuse_what_they_cannot_do() {
     refused(&mut s, "font.features.applyFix", json!({"error": 0}), "changed since the last compile");
     refused(&mut s, "font.features.jumpToError", json!({"kind": "feature", "name": "liga"}), "changed since the last compile");
 
-    // Automatic code is read-only, also where it is compiled as it is stored.
+    // Automatic code is read-only.
     set_code(&mut s, "feature", "liga", "sub f i by F;\nsub a by b");
     s.edit("automatic", |font| {
         Arc::make_mut(&mut font.features).features.iter_mut().for_each(|e| e.automatic = true);
-        Arc::make_mut(&mut font.info).params.set("Update Features", glyphcraft_model::plist::Value::Bool(false));
         Ok(())
     })
     .unwrap();
     let r = run(&mut s, "font.features.compile", json!({}));
     let id = first_error(&r)["id"].clone();
     refused(&mut s, "font.features.applyFix", json!({"error": id}), "generated automatically");
-}
-
-/// An automatic entry that an export writes anew, or leaves out, is no error, and takes nothing from the place of an
-/// error in the code after it.
-#[test]
-fn an_error_in_hand_written_code_keeps_its_place_beside_outdated_automatic_code() {
-    let mut s = Session::with_document();
-    s.edit("code", |font| {
-        let entry =
-            |name: &str, code: &str, automatic| glyphcraft_model::Snippet { name: name.into(), code: code.into(), automatic, ..Default::default() };
-        // The font has no `gone_gone`, so an export writes no `dlig`.
-        Arc::make_mut(&mut font.features).features =
-            vec![entry("dlig", "sub gone gone by gone_gone;\n", true), entry("calt", "sub a by b;\nsub c by zzz;", false)];
-        Ok(())
-    })
-    .unwrap();
-    let stored = Arc::clone(&s.doc().unwrap().font);
-    let at = |d: &Value| (d["entry"].clone(), d["line"].clone(), d["column"].clone());
-    let calt = json!({"kind": "feature", "name": "calt", "index": 1});
-    for cached in [false, true] {
-        let r = run(&mut s, "font.features.compile", json!({"targets": "all"}));
-        assert_eq!((&r["errors"], &r["cached"]), (&json!(1), &json!(cached)), "{r}");
-        assert_eq!(at(first_error(&r)), (calt.clone(), json!(2), json!(10)));
-        assert_eq!(r["targetDiagnostics"], json!([]), "the check of every build finds the same error at the same place");
-    }
-    let r = run(&mut s, "font.features.check", json!({"kind": "feature", "name": "calt", "code": "\n\nsub c by zzz;"}));
-    assert_eq!((&r["errors"], at(first_error(&r))), (&json!(1), (calt, json!(3), json!(10))), "{r}");
-    assert!(Arc::ptr_eq(&stored, &s.doc().unwrap().font));
 }
 
 #[test]
