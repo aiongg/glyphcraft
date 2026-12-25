@@ -220,7 +220,7 @@ fn a_person_is_told_that_an_included_file_is_not_there() {
     let hedged = "or may not be read";
     assert!(asked(&mut s).contains(hedged));
     let exact = compile(&mut s);
-    assert!(exact.contains("file not found") && !exact.contains(hedged), "{exact}");
+    assert!(exact.contains("not found") && !exact.contains(hedged), "{exact}");
     assert!(asked(&mut s).contains(hedged));
     assert!(refused(&mut s, "font.features.rules", json!({"included": true})).contains("does not exist"));
     std::fs::remove_dir_all(dir.parent().unwrap()).unwrap();

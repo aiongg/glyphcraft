@@ -89,6 +89,8 @@ struct Splicer<'a> {
     files: &'a Loaded,
     order: &'a GlyphOrder,
     limits: &'a Limits,
+    /// Why a file has no text ([`crate::resolve::missing`]).
+    missing: &'static str,
     root_dir: &'a str,
     /// The bytes written so far, over all files.
     written: usize,
@@ -164,7 +166,7 @@ impl Splicer<'_> {
                     }
                     let raw = text.get(start..start.saturating_add(len)).unwrap_or("").trim_matches(|c: char| c.is_ascii_whitespace());
                     let Some(target) = resolve(self.root_dir, path, raw, |p| self.files.contains_key(p)) else {
-                        return Err(Diagnostic::at(path, tok.start..end, Severity::Error, format!("the included file `{raw}` was not found")));
+                        return Err(Diagnostic::at(path, tok.start..end, Severity::Error, format!("the included file `{raw}` was {}", self.missing)));
                     };
                     if depth >= self.limits.include_depth.min(crate::MAX_INCLUDE_DEPTH) {
                         return Err(Diagnostic::at(path, tok.start..end, Severity::Error, "includes are nested too deep"));
@@ -270,13 +272,13 @@ pub(crate) fn written(name: &str) -> String {
 }
 
 /// The files reached from `root`, with the code put in place.
-pub(crate) fn splice(root: &str, files: &Loaded, order: &GlyphOrder, limits: &Limits) -> Result<Spliced, Vec<Diagnostic>> {
+pub(crate) fn splice(root: &str, files: &Loaded, order: &GlyphOrder, limits: &Limits, missing: &'static str) -> Result<Spliced, Vec<Diagnostic>> {
     let cids = order.is_cid_keyed();
     if !cids && !files.values().any(|text| text.contains("include")) {
         return Ok(Spliced { files: files.clone(), map: SpliceMap::default(), warnings: Vec::new() });
     }
     let root_dir = parent(root);
-    let mut splicer = Splicer { files, order, limits, root_dir, written: 0, warnings: Vec::new() };
+    let mut splicer = Splicer { files, order, limits, missing, root_dir, written: 0, warnings: Vec::new() };
     let mut result: BTreeMap<String, Arc<str>> = BTreeMap::new();
     let mut map = SpliceMap::default();
     let mut changed = false;
@@ -321,7 +323,7 @@ mod tests {
 
     fn spliced(files: &[(&str, &str)], order: &GlyphOrder) -> Spliced {
         let files: Loaded = Arc::new(files.iter().map(|(p, t)| (p.to_string(), Arc::from(*t))).collect());
-        splice("root.fea", &files, order, &Limits::default()).unwrap_or_else(|d| panic!("{d:?}"))
+        splice("root.fea", &files, order, &Limits::default(), "not found").unwrap_or_else(|d| panic!("{d:?}"))
     }
 
     fn order() -> GlyphOrder {
@@ -367,7 +369,7 @@ mod tests {
     fn broken_code_is_passed_on_without_a_panic() {
         for code in ["include(", "lookup L { include( } L;", "[\\1 -", "[\\1-", "\\99999999", "} } include(x.fea)", "anon x {", "[\\4-\\1]"] {
             let files: Loaded = Arc::new(BTreeMap::from([("root.fea".to_string(), Arc::from(code))]));
-            let _ = splice("root.fea", &files, &order(), &Limits::default());
+            let _ = splice("root.fea", &files, &order(), &Limits::default(), "not found");
         }
     }
 }

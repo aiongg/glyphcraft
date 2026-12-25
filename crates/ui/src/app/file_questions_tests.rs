@@ -164,7 +164,7 @@ fn saving_from_the_close_question_asks_too() {
 }
 
 /// The question a person's Save opened has the path of a changed file the code stopped including. A request confined to
-/// the font's folder does not get it from `ui.inspect`.
+/// the font's folder does not get it from `ui.inspect`, nor from what is said when the person's Write fails.
 #[test]
 fn a_request_is_told_of_included_files_only_what_it_may_know() {
     use glyphcraft_engine::file_access::{AutomationRoots, confine};
@@ -188,6 +188,28 @@ fn a_request_is_told_of_included_files_only_what_it_may_know() {
     let told = confine(Some(&roots), || state(&app));
     assert_eq!(told["includes"].as_array().map(Vec::len), Some(1), "{told}");
     assert!(!told.to_string().contains("private") && !told.to_string().contains("x.fea"), "{told}");
+
+    let mut locked = std::fs::metadata(private.join("x.fea")).unwrap().permissions();
+    locked.set_readonly(true);
+    std::fs::set_permissions(private.join("x.fea"), locked).unwrap();
+    let failed = answer(&mut app, json!({"answer": "proceed"})).unwrap_err();
+    assert!(failed.contains("private") && app.status.contains("private"), "{failed}");
+    let ask = |app: &mut GlyphCraftApp, method: &str, params: Value| crate::control::handle(app, &json!({"method": method, "params": params}));
+    let read = |app: &mut GlyphCraftApp| ["ui.inspect", "app.state", "events.list"].map(|method| ask(app, method, json!({}))["result"].clone());
+    assert!(read(&mut app).iter().all(|told| told.to_string().contains("private")), "without roots a request is told");
+    app.control.roots = Some(roots);
+    let told = read(&mut app);
+    for told in &told {
+        let told = told.to_string();
+        assert!(!told.contains("private/x.fea") && told.contains("a message for the person"), "{told}");
+    }
+    // Its own failure it gets, and the person's stays the person's.
+    let own = ask(&mut app, "engine.execute", json!({"command": "glyph.newGlyph", "params": {"name": "A"}}));
+    let own = own["error"].as_str().unwrap();
+    let [inspected, _, events] = read(&mut app);
+    assert!(inspected["status"].as_str().unwrap().contains(own), "{inspected}");
+    let list = events["events"].as_array().unwrap();
+    assert!(list.iter().any(|e| e["error"] == own) && !events.to_string().contains("private/x.fea"), "{events}");
     let _ = std::fs::remove_dir_all(&base);
 }
 

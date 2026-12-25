@@ -80,8 +80,10 @@ pub struct OpenDialog {
     /// The text field taking the keyboard of the control channel (`ui.dialog.click`, then `ui.text` and `ui.key`).
     pub editing: Option<Editing>,
     /// Why the last preview failed (OK waits until a preview succeeds), or, in [`Mode::RunOnOk`], why OK's run failed
-    /// (until a field changes).
+    /// (until a field changes). Set with [`Self::fail`].
     pub error: Option<String>,
+    /// It failed for the person.
+    error_persons: bool,
     pub actions: &'static [Action],
     /// How the field values become the command's parameters, for a [`Fields::Shaped`] dialog.
     pub shaped: Option<Shaped>,
@@ -157,6 +159,16 @@ impl DialogKey {
 }
 
 impl OpenDialog {
+    pub(super) fn fail(&mut self, error: Option<String>) {
+        self.error = error;
+        self.error_persons = glyphcraft_engine::file_access::current().is_none();
+    }
+
+    /// [`Self::error`] as whoever asks may know it.
+    fn error_told(&self) -> Option<&str> {
+        self.error.as_deref().map(|error| crate::control::as_told(error, self.error_persons))
+    }
+
     /// The command's parameters: the targets and every field's value (shaped, for a [`Fields::Shaped`] dialog). An
     /// empty folder or file field and a list that only shows its rows are left out.
     pub fn params(&self) -> Value {
@@ -471,6 +483,7 @@ fn open_one(
         also,
         editing: None,
         error: None,
+        error_persons: false,
         actions: spec.actions,
         shaped,
         tabs,
@@ -591,7 +604,7 @@ fn preview(app: &mut GlyphCraftApp) {
     if let Some(d) = app.dialogs.open.as_mut() {
         d.told = told;
         d.said = said;
-        d.error = result.err().map(|e| e.to_string());
+        d.fail(result.err().map(|e| e.to_string()));
         if let Some(e) = &d.error {
             app.status = e.clone();
         }
@@ -719,7 +732,7 @@ fn confirm_by(app: &mut GlyphCraftApp, person: bool) -> Result<Value, String> {
     if d.mode == Mode::RunOnOk {
         return run_on_ok(app, person);
     }
-    if let Some(e) = &d.error {
+    if let Some(e) = d.error_told() {
         return Err(format!("{}: the preview failed, so OK has nothing to keep: {e}", d.title));
     }
     let (title, said, told) = (d.title.clone(), d.said.clone(), d.told.clone());
@@ -754,7 +767,7 @@ fn run_on_ok(app: &mut GlyphCraftApp, person: bool) -> Result<Value, String> {
         let message = format!("`{key}` needs a folder: set it with ui.dialog.set");
         let title = d.title.clone();
         if let Some(d) = app.dialogs.open.as_mut() {
-            d.error = Some(message.clone());
+            d.fail(Some(message.clone()));
             d.revision += 1;
         }
         app.status = message.clone();
@@ -774,7 +787,7 @@ fn run_on_ok(app: &mut GlyphCraftApp, person: bool) -> Result<Value, String> {
             }
             Err(e) => {
                 if let Some(d) = app.dialogs.open.as_mut() {
-                    d.error = Some(e.clone());
+                    d.fail(Some(e.clone()));
                     d.revision += 1;
                 }
                 app.status = e.clone();
@@ -835,7 +848,7 @@ fn run_on_ok(app: &mut GlyphCraftApp, person: bool) -> Result<Value, String> {
                 }
                 app.dialogs.open = None;
             } else if let Some(d) = app.dialogs.open.as_mut() {
-                d.error = Some(e.clone());
+                d.fail(Some(e.clone()));
                 d.revision += 1;
             }
             app.status = e.clone();
@@ -984,7 +997,7 @@ pub fn inspect(app: &GlyphCraftApp) -> Value {
         "fields": fields,
         "editing": d.editing.as_ref().map(|e| json!({"field": e.field, "text": e.text})),
         "params": d.params(),
-        "error": d.error,
+        "error": d.error_told(),
         "actions": if actions.is_empty() { Value::Null } else { json!(actions) },
         "buttons": buttons,
         "captions": captions,
