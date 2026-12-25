@@ -192,6 +192,9 @@ const NOT_DIALOGS: &[&str] = &[
     "menu_questions_tests.rs",
     "mod.rs",
     "path_tests.rs",
+    // Whether agents may use the window is the person's to say: no request reads or changes it.
+    "prefs/agents.rs",
+    "prefs/agents_tests.rs",
     "prefs/model.rs",
     "prefs/preview.rs",
     "prefs/rows.rs",

@@ -492,6 +492,9 @@ pub(super) fn thrown_by(app: &mut GlyphCraftApp, command: &CommandRef) -> Result
     }
     let typed = super::typed::only_typed(app);
     let Some((_, Question::Typed(q))) = app.view.file_questions.first() else { return Ok(Vec::new()) };
+    if q.command.id == "app.quit" {
+        super::close::under_settings(app)?;
+    }
     let named = |text: &Unkept| q.texts.iter().any(|t| t.is_same(text));
     if let Some(more) = typed.iter().find(|text| q.doc.is_none_or(|doc| text.is_of(doc)) && !named(text)) {
         return Err(format!("`{}` was typed since the question opened: answer cancel and begin again", more.name));

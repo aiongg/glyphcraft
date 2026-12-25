@@ -7,6 +7,7 @@ use craft::ui::runtime::commands::CommandRef;
 use egui::{CursorIcon, PointerButton, Rect, ViewportId, pos2, vec2};
 use glyphcraft_engine::interp::{Designspace, GlyphSources};
 use glyphcraft_model::{AlignmentZone, Component, Font, Instance, MetricValue, Node, NodeKind, Path, PerAxis, Shape};
+use glyphcraft_window::tabs::TabAct;
 use serde_json::json;
 
 use super::pick::tests::{pass, put};
@@ -480,6 +481,23 @@ fn a_drawing_does_not_begin_again_from_drawings_that_do_not_blend() {
     t.call("ui.click", json!({"element": button}));
     t.frames(4);
     assert_eq!(steps(&t), before);
+}
+
+/// With the held glyph one of several that are selected, the button brings up Batch Edit for those glyphs, also where Edit's
+/// line holds another one, and nothing changes before its own button is pressed.
+#[test]
+fn several_selected_glyphs_are_redrawn_in_batch_edit() {
+    let mut t = drawn_in(&[0, 2], 1);
+    t.frames.screen(vec2(1440.0, 1600.0));
+    go(&mut t, json!({"place": "edit", "glyph": "H"}));
+    go(&mut t, json!({"place": "weights", "glyph": "o"}));
+    t.app.tab(TabAct::Cells { selected: vec!["n".into(), "o".into()], anchor: None });
+    t.frames(4);
+    let before = steps(&t);
+    click(&mut t, "Redraw from Other Masters\u{2026}");
+    t.frames(30);
+    assert!(shows(&mut t, "Change 2 Glyphs"));
+    assert_eq!((t.app.view.tabs().selected().len(), steps(&t)), (2, before));
 }
 
 /// Gives l strokes as thick as `l` says in every weight, in an advance of 400 and 50 from its left, and o strokes as thick

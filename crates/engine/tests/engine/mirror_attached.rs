@@ -188,6 +188,7 @@ fn what_is_not_mirrored_exactly_is_listed() {
     let mut s = session();
     run(&mut s, "cornerComponent.add", json!({"glyph": "I", "points": [[0, 1]], "corner": "_corner.odd"}));
     run(&mut s, "capComponent.add", json!({"glyph": "I", "points": [[0, 2], [0, 3]], "cap": "_cap.even"}));
+    run(&mut s, "capComponent.setAlignment", json!({"glyph": "I", "caps": [1], "mode": "left"}));
     run(&mut s, "cornerComponent.add", json!({"glyph": "H", "points": [[0, 0]], "corner": "_corner.odd"}));
     run(&mut s, "cornerComponent.setAlignment", json!({"glyph": "H", "corners": [0], "mode": "none"}));
     let before = drawn(&s, "I");

@@ -11,7 +11,7 @@ use glyphcraft_engine::{CommandSpec, Session, command_specs};
 use glyphcraft_testkit::param_keys;
 use serde_json::{Value, json};
 
-/// In the name of the folder outside, and of a glyph that only a file in it names.
+/// In the name of the folder outside, and of a word that only a file in it has.
 const MARK: &str = "zzsecret";
 
 /// `in`, the read root, holds a font whose code includes `link/rules.fea`; `link` leads to a folder outside that has the
@@ -157,7 +157,7 @@ fn used(folders: &Folders) -> Session {
     run(&mut s, "audit.run", json!({"checks": ["check.outlines.openPath"]}));
     run(&mut s, "file.newProject", json!({"font": folders.outside("Other.glyphcraft")}));
     run(&mut s, "project.setExportDestination", json!({"folder": folders.outside("web")}));
-    // The second font can be built, the first one not: its code names a glyph the font lacks.
+    // The second font can be built, the first one not: its code has a word that is no rule.
     run(&mut s, "file.exportStatic", json!({"destination": folders.outside("Out.ttf"), "timestamp": 0}));
     run(&mut s, "document.activate", json!({"index": 0}));
     work(&mut s, folders);
@@ -222,10 +222,11 @@ fn open(s: &Session) -> (Vec<Option<PathBuf>>, Option<u64>) {
 /// holds the name of the folder outside or what a file in it says. Each of [`PARTS`] tests asks its share of the commands.
 fn walk(part: usize) {
     let folders = Folders::new(&format!("walk-{part}"));
-    std::fs::write(folders.outside("rules.fea"), "sub a by zzsecretglyph;\n").unwrap();
+    std::fs::write(folders.outside("rules.fea"), "sub a by b;zzsecretglyph").unwrap();
     let mut s = used(&folders);
     let as_it_was = open(&s);
-    // The person is told both, or the walk would look for what is nowhere.
+    // The person is told both, or the walk would look for what is nowhere. The message of a word that is no rule names the word;
+    // that of a glyph the font lacks doesn't name the glyph.
     let person = [("font.features.listErrors", "zzsecretglyph"), ("document.inspect", "zzsecret-folder"), ("settings.get", "zzsecret-folder")];
     for (id, mark) in person {
         assert!(told(&mut s, id, &json!({})).contains(mark), "{id} tells the person of {mark}");

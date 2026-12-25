@@ -139,6 +139,7 @@ craft::ui::words! {
 }
 
 const EDIT: &str = super::edit::DEF.id;
+const GLYPHS: &str = super::glyphs::DEF.id;
 
 /// The height of the line over the bottom, and of the notice about the file.
 const NOTICE: f32 = 36.0;
@@ -667,7 +668,8 @@ impl Places {
     }
 
     /// [`Places::go`] at the place `to` on the axes, else where the side stands. Edit opens what `at` names there, else the one
-    /// letter that was picked on the screen one comes from ([`Desk::picked`]), else it shows as it was left. No line moves.
+    /// letter that was picked on the screen one comes from ([`Desk::picked`]) or, for Batch Edit, one of those selected in Glyphs
+    /// ([`Places::leads_selection`]), else it shows as it was left. No line moves.
     pub fn go_at(&mut self, app: &mut GlyphCraftApp, second: bool, place: &'static str, at: &Value, to: Option<&Stand>) {
         if self.doc.is_none() {
             // Everything but Start waits for a font.
@@ -684,11 +686,12 @@ impl Places {
         let mut at = at.clone();
         let mut to = to.cloned();
         if place == EDIT && enters {
-            if self.opens_pick(&app.view.state, second, &at) {
+            let picked = || self.opens_pick(&app.view.state, second, &at).then(|| self.glyph_of(&app.view.state, second));
+            if let Some(letter) = self.leads_selection(app, &at).or_else(picked) {
                 if !at.is_object() {
                     at = json!({});
                 }
-                super::put(&mut at, "glyph", &*self.glyph_of(&app.view.state, second));
+                super::put(&mut at, "glyph", &*letter);
                 super::put(&mut at, "fit", false);
             }
             if sides::names(&at) {
@@ -1928,6 +1931,10 @@ pub(super) fn fire(places: &mut Places, app: &mut GlyphCraftApp, command: Comman
     places.settle(app);
     if super::commands::compares(&command) {
         run(places, app, super::edit::panels::compare::command());
+        return;
+    }
+    if let Some(door) = super::commands::door(app, &command) {
+        run(places, app, door);
         return;
     }
     if matches!(command.id.as_str(), "edit.undo" | "edit.redo") {
