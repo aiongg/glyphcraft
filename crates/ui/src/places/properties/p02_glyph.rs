@@ -4,6 +4,7 @@
 //! | Module | Holds |
 //! |---|---|
 //! | [`spacing`] | the sides and the width, and what they follow |
+//! | [`tall`] | the height and the vertical origin, in the same section |
 //! | [`parts`] | components and anchors |
 //! | [`facts`] | name, Unicode values, category, script, label, tags, export; Advanced; the note |
 //! | [`kin`] | the glyphs built from it, and the similar ones |
@@ -15,6 +16,7 @@ pub(crate) mod facts;
 pub(crate) mod kin;
 pub(crate) mod parts;
 pub(crate) mod spacing;
+mod tall;
 #[cfg(test)]
 mod tests;
 
@@ -108,6 +110,10 @@ craft::ui::words! {
         left: "glyphcraftGlyphForm.left" = "Left sidebearing";
         width: "glyphcraftGlyphForm.width" = "Advance width";
         right: "glyphcraftGlyphForm.right" = "Right sidebearing";
+        /// The advance of a glyph in a line from top to bottom, and how far below the ascender it begins.
+        height: "glyphcraftGlyphForm.height" = "Height";
+        vertical_origin: "glyphcraftGlyphForm.verticalOrigin" = "Vertical origin";
+        reset_vertical: "glyphcraftGlyphForm.resetVertical" = "Reset Height and Vertical Origin";
         /// The glyphs built from this one; `using` is what their list is called in Glyphs.
         used_in: "glyphcraftGlyphForm.usedIn" = "Used in";
         using: template "glyphcraftGlyphForm.using" = "Glyphs using {glyph}";
