@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 
 use super::data::own_of;
 use crate::dialogs::whole_tests::{WINDOWS, cut_off, resize};
-use crate::places::testing::{chord, go, kept, key, started, steps};
+use crate::places::testing::{chord, go, kept, key, reveal, started, steps};
 use crate::testing::TestApp;
 
 fn glyphs() -> TestApp {
@@ -146,6 +146,7 @@ fn a_changed_set_that_the_font_refuses_keeps_its_dialog() {
     t.frames(4);
     // The set of this computer gets the name the font has, and moves there.
     let row = called(&mut t, "Mine").pop().unwrap();
+    reveal(&mut t, &json!(row));
     t.ok("ui.click", json!({"element": row, "button": "right"}));
     t.frames(4);
     press(&mut t, "Change Set…");
