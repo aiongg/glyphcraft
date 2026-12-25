@@ -102,6 +102,7 @@ impl Files {
             ("computers", words.ttf.as_str(), now.computers, true),
             ("whole", words.variable.as_str(), now.whole, vary),
             ("web", words.web.as_str(), now.web, true),
+            ("woff", words.web_woff.as_str(), now.woff, true),
             ("webWhole", words.web_variable.as_str(), now.web_whole, vary),
         ];
         Section::new("export.formats", words.formats.as_str()).show(ui, cx, |ui, _| {
@@ -133,8 +134,9 @@ impl Files {
         let styles: Vec<_> = statics(&doc.font).collect();
         let chosen = self.chosen(&doc);
         let now = self.formats;
-        let single = containers(&[(now.print, "OTF"), (now.computers, "TTF"), (now.web, "WOFF2")]);
-        let whole = containers(&[(now.whole, "TTF"), (now.web_whole, "WOFF2")]);
+        let single = containers(&[(now.print, "OTF"), (now.computers, "TTF"), (now.woff, "WOFF"), (now.web, "WOFF2")]);
+        let outlines = if now.cff2 { "OTF" } else { "TTF" };
+        let whole = containers(&[(now.whole, outlines), (now.web_whole, "WOFF2")]);
         let count = styles.len() + usize::from(varies(cx) && !whole.is_empty());
         let family = self.family.of(&doc);
         let plan = self.plan.last();
