@@ -10,6 +10,7 @@ use glyphcraft_model::{Features, Font};
 use serde_json::{Value, json};
 
 use super::dents::{self, Dent};
+use super::digest::{self, Digest};
 use super::{blending, unattached};
 use crate::app::timing;
 use crate::places::release::letters;
@@ -136,6 +137,13 @@ pub struct Letter {
     pub dents: Vec<Dent>,
 }
 
+impl Letter {
+    /// Whether Fix All may repair something of it.
+    pub fn is_safe(&self) -> bool {
+        self.safe > 0 && !self.ignored
+    }
+}
+
 /// What tells one kind from another: its check, what it is about and what it means.
 pub type KindKey = (String, About, Grade);
 
@@ -162,6 +170,33 @@ pub struct Kind {
     pub fixable: usize,
     safe: usize,
     pub ignored: usize,
+    /// What its grade was told by: how many letters are drawn, and how the files are written.
+    by: (usize, Writing),
+}
+
+/// The faults of a kind that is about the font or about pairs, to be counted again after a repair.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Whole {
+    check: String,
+    about: About,
+    grade: Grade,
+    by: (usize, Writing),
+    count: usize,
+}
+
+impl Whole {
+    /// How many there were.
+    pub fn count(&self) -> usize {
+        self.count
+    }
+
+    /// How many are still there, by the `reply` of the call that was to repair them.
+    pub fn left(&self, reply: &Value) -> usize {
+        let (drawn, writing) = self.by;
+        let same = |raw: &&Value| text(raw, "check") == self.check && Grade::of_result(raw, drawn, writing) == Some(self.grade);
+        let items = digest::left(reply).filter(same).filter_map(|raw| Item::from_result(raw.clone()));
+        items.filter(|item| about_of(item) == self.about).map(|item| stands_for(&item)).sum()
+    }
 }
 
 impl Kind {
@@ -200,6 +235,7 @@ impl Kind {
             fixable: 0,
             safe: 0,
             ignored: 0,
+            by: (0, Writing::default()),
         })
     }
 
@@ -333,10 +369,13 @@ pub fn errors<'a>(kinds: impl IntoIterator<Item = &'a Arc<Kind>>) -> usize {
 pub struct Tried {
     /// The parameters of the calls of `audit.fix`, one after the other.
     pub calls: Vec<Value>,
+    /// What was looked at after each.
+    pub scopes: Vec<Scope>,
     /// How many faults fewer there are after them.
     pub fewer: usize,
     /// The font after them, which shares with the one before what they left alone.
     pub font: Option<Arc<Font>>,
+    pub told: Digest,
 }
 
 /// What [`try_all`] begins with.
@@ -365,7 +404,8 @@ pub fn try_all(session: &mut Session, desk: &Desk, start: Start) -> Result<Tried
         Some(kinds) => kinds,
         None => see(session)?,
     };
-    let before = faults(&kinds);
+    let (before, start) = (faults(&kinds), kinds.clone());
+    let mut told = Digest::default();
     let (mut calls, mut least, mut best) = (Vec::new(), before, Tried::default());
     while calls.len() < ROUNDS {
         let Some(mut call) = repair(&kinds) else { break };
@@ -376,7 +416,13 @@ pub fn try_all(session: &mut Session, desk: &Desk, start: Start) -> Result<Tried
             o.insert("keepOriginal".into(), json!("none"));
         }
         let reply = desk.run(session, "audit.fix", &call)?;
+        told.add(&call, &reply);
         if reply.get("applied").and_then(Value::as_array).is_none_or(Vec::is_empty) {
+            // It says why the faults the best round left are still there.
+            if best.font.is_some() && best.calls.len() == calls.len() {
+                told.settle(&start, &kinds);
+                best.told = told;
+            }
             break;
         }
         calls.push(call);
@@ -385,7 +431,9 @@ pub fn try_all(session: &mut Session, desk: &Desk, start: Start) -> Result<Tried
         if left < least {
             least = left;
             let font = Arc::clone(&session.doc().map_err(|e| e.to_string())?.font);
-            best = Tried { calls: calls.clone(), fewer: before.saturating_sub(left), font: Some(font) };
+            let mut told = told.clone();
+            told.settle(&start, &kinds);
+            best = Tried { calls: calls.clone(), fewer: before.saturating_sub(left), font: Some(font), told, scopes: scopes.clone() };
         }
     }
     Ok(best)
@@ -394,7 +442,7 @@ pub fn try_all(session: &mut Session, desk: &Desk, start: Start) -> Result<Tried
 /// The parameters of the `audit.fix` behind the button of a kind, for all of it or for the `letters` (places in
 /// [`Kind::letters`]), and the names of those it repairs.
 pub fn fix(kind: &Kind, letters: Option<&[usize]>) -> (Value, Vec<Arc<str>>) {
-    let mut params = json!({ "checks": kind.checks(), "safeOnly": false });
+    let mut params = json!({ "checks": kind.checks(), "safeOnly": false, "maxResults": blending::ALL_RESULTS });
     let Some(letters) = letters.filter(|_| kind.about == About::Letters) else { return (params, Vec::new()) };
     let there = letters.iter().filter_map(|i| kind.letters.get(*i)).filter(|letter| letter.fixable > 0 && !letter.ignored);
     let names: Vec<Arc<str>> = there.map(|letter| Arc::clone(&letter.name)).collect();
@@ -406,6 +454,17 @@ pub fn fix(kind: &Kind, letters: Option<&[usize]>) -> (Value, Vec<Arc<str>>) {
     (params, names)
 }
 
+/// What is known before the call of [`fix`] runs: those of the same `letters` that have no repair, so that it does not name
+/// them, and the faults when they are in no letter.
+pub fn before(kind: &Kind, letters: Option<&[usize]>) -> Digest {
+    let there = letters.filter(|_| kind.about == About::Letters).into_iter().flatten().filter_map(|i| kind.letters.get(*i));
+    let whole = kind.about != About::Letters && !EMPTY_LETTERS.contains(&kind.check.as_str());
+    Digest::before(
+        there.filter(|letter| letter.fixable == 0 && !letter.ignored).map(|letter| &letter.name),
+        whole.then(|| Whole { check: kind.check.clone(), about: kind.about, grade: kind.grade, by: kind.by, count: kind.count }),
+    )
+}
+
 /// What the button of one kind does, tried on a copy of the font.
 pub struct Alone {
     pub kind: KindKey,
@@ -415,6 +474,7 @@ pub struct Alone {
     pub font: Option<Arc<Font>>,
     /// The letters it repairs, when the engine names them.
     pub letters: Option<BTreeSet<String>>,
+    pub told: Digest,
 }
 
 /// Tries the button of each of `rows`, a kind with the letters that show, on the font `session` holds. The first ones
@@ -435,8 +495,10 @@ pub fn try_alone(session: &mut Session, desk: &Desk, rows: &[(Arc<Kind>, Vec<usi
             return Err(String::new());
         }
         let reply = reply.unwrap_or_default();
-        let works = repairs(kind, &reply);
-        out.push(Alone { kind: kind.key(), call, font: if works { Some(font(session)?) } else { None }, letters: repaired(&reply) });
+        let mut told = before(kind, Some(letters));
+        told.add(&call, &reply);
+        let made = if told.changed() { Some(font(session)?) } else { None };
+        out.push(Alone { kind: kind.key(), call, font: made, letters: repaired(&reply), told });
         session
             .edit("as it was", |f| {
                 *f = Font::clone(&start);
@@ -456,17 +518,6 @@ fn applied(reply: &Value) -> impl Iterator<Item = &Value> {
     reply.get("applied").and_then(Value::as_array).into_iter().flatten()
 }
 
-/// Whether the `audit.fix` that gave `reply` repaired something of `kind`. A call that ran and left all the faults of the
-/// font where they were did not.
-fn repairs(kind: &Kind, reply: &Value) -> bool {
-    let left = || {
-        let summary = reply.pointer("/remaining/summary")?;
-        ["fail", "warn", "info"].iter().map(|key| summary.get(key)?.as_u64()).sum::<Option<u64>>()
-    };
-    let whole = kind.about == About::Font && !EMPTY_LETTERS.contains(&kind.check.as_str());
-    applied(reply).next().is_some() && !(whole && left().is_some_and(|left| left > 0 && left >= kind.count as u64))
-}
-
 /// The letters `reply` says it changed; `None` when a call was about the whole font.
 fn repaired(reply: &Value) -> Option<BTreeSet<String>> {
     applied(reply).map(|entry| Some(entry.get("glyph")?.as_str()?.to_string())).collect()
@@ -479,12 +530,12 @@ fn repair(kinds: &[Arc<Kind>]) -> Option<Value> {
     if checks.is_empty() {
         return None;
     }
-    let mut params = json!({ "checks": checks, "safeOnly": true });
+    let mut params = json!({ "checks": checks, "safeOnly": true, "maxResults": blending::ALL_RESULTS });
     // A fault of the font is found only when every letter is looked at.
     if safe.iter().all(|kind| kind.about == About::Letters)
         && let Some(o) = params.as_object_mut()
     {
-        let letters = safe.iter().flat_map(|kind| &kind.letters).filter(|letter| letter.safe > 0 && !letter.ignored);
+        let letters = safe.iter().flat_map(|kind| &kind.letters).filter(|letter| letter.is_safe());
         o.insert("glyphs".into(), json!(letters.map(|letter| &*letter.name).collect::<BTreeSet<&str>>()));
     }
     Some(params)
@@ -546,6 +597,14 @@ fn pair(item: &Item) -> Option<[Arc<str>; 2]> {
     Some([side(0)?, side(1)?])
 }
 
+fn about_of(item: &Item) -> About {
+    match (item.glyph.as_deref().filter(|name| !name.is_empty()), pair(item)) {
+        (Some(_), _) => About::Letters,
+        (None, Some(_)) => About::Pairs,
+        (None, None) => About::Font,
+    }
+}
+
 /// Whether a check found so much that it says only the number.
 fn too_many(item: &Item) -> bool {
     item.raw.get("code").and_then(Value::as_str) == Some("too-many-results")
@@ -589,11 +648,7 @@ pub fn kinds(results: Option<&Value>, checks: &HashMap<String, Check>, writing: 
         let pair = pair(&item);
         // A fault of the font has an empty name there.
         let glyph = item.glyph.as_deref().filter(|name| !name.is_empty()).map(Arc::<str>::from);
-        let about = match (&glyph, &pair) {
-            (Some(_), _) => About::Letters,
-            (None, Some(_)) => About::Pairs,
-            (None, None) => About::Font,
-        };
+        let about = about_of(&item);
         let known = checks.get(&item.check);
         let Some(grade) = Grade::of_result(&item.raw, drawn, writing) else { continue };
         let blank = match &glyph {
@@ -622,6 +677,7 @@ pub fn kinds(results: Option<&Value>, checks: &HashMap<String, Check>, writing: 
                 fixable: 0,
                 safe: 0,
                 ignored: 0,
+                by: (drawn, writing),
             }
         });
         let key = match (&glyph, &pair) {

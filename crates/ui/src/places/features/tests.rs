@@ -338,6 +338,18 @@ fn a_rule_runs_before_another_and_goes_by_a_key() {
     assert_eq!(code(&t), "sub h' n by H;\n");
 }
 
+/// The rule one moves stays the chosen one, so the same key moves it further.
+#[test]
+fn a_rule_that_moved_is_moved_on_by_the_same_key() {
+    let mut t = feature("calt", "sub h' n by H;\nsub h' o by n;\nsub h' h by o;\n");
+    select(&mut t, "(h) n → H");
+    for _ in 0..2 {
+        key(&mut t, "ArrowDown", json!({"alt": true}));
+        t.frames(3);
+    }
+    assert_eq!(code(&t), "sub h' o by n;\nsub h' h by o;\nsub h' n by H;\n");
+}
+
 #[test]
 fn a_rule_the_app_wrote_is_taken_over_when_a_change_of_it_is_kept() {
     let mut t = started();

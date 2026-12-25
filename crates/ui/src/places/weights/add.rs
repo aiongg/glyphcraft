@@ -73,6 +73,12 @@ enum How {
     Second { here: f64, class: f64 },
 }
 
+/// A command that adds a weight, and which of its steps makes what is added.
+pub struct Adding {
+    pub command: CommandRef,
+    pub step: usize,
+}
+
 /// What the letter a font is judged by says of its strokes: how thick they are, the room between them, and the room beside the
 /// letter that one stroke has.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -169,8 +175,8 @@ pub fn choices(doc: &Doc, held: usize, words: &WeightsWords) -> Vec<((Which, Sid
     out
 }
 
-/// The plan for `which` with its command, or why it cannot be done here. `None` where the font has no room for it.
-pub fn ready(view: &View, (which, sides): (Which, Sides), held: usize, stems: &Stems, t: &Tongue) -> Option<Result<(Plan, CommandRef), String>> {
+/// The plan for `which` with the command that adds its style, or why it cannot be done here. `None` where the font has no room for it.
+pub fn ready(view: &View, (which, sides): (Which, Sides), held: usize, stems: &Stems, t: &Tongue) -> Option<Result<(Plan, Adding), String>> {
     let doc = &view.doc;
     let plan = plan(doc, which, held)?;
     if too_many(doc, &plan) {
@@ -189,8 +195,8 @@ pub fn ready(view: &View, (which, sides): (Which, Sides), held: usize, stems: &S
         }
     });
     let label = step_name(WeightsWords::english().add_step.as_str(), "name", &plan.name);
-    let command = command(doc, &plan, sides, plain.unwrap_or_default(), &label)?;
-    Some(Ok((plan, command)))
+    let adding = adding(doc, &plan, sides, plain.unwrap_or_default(), &label)?;
+    Some(Ok((plan, adding)))
 }
 
 /// Where the weight of `plan` lies on every axis once it is added.
@@ -209,7 +215,7 @@ pub fn place(doc: &Doc, plan: &Plan) -> Vec<f64> {
 }
 
 /// A style where the row of weights is held, by its name and the command that adds it. `None` where there is one.
-pub fn here(doc: &Doc, family: &Family, held: usize) -> Option<(String, CommandRef)> {
+pub fn here(doc: &Doc, family: &Family, held: usize) -> Option<(String, Adding)> {
     let font = &doc.font;
     let weight = doc.weights.get(held)?;
     let own = || family.styles.iter().filter(|s| s.row == Some(held));
@@ -233,8 +239,10 @@ pub fn here(doc: &Doc, family: &Family, held: usize) -> Option<(String, CommandR
     };
     let label = step_name(WeightsWords::english().add_step.as_str(), "name", &name);
     let mut steps = of_drawings(font);
-    // The drawing one holds may be among those already.
+    // The drawing one holds may be among those already, which are one for each master.
+    let mut made = weight.drawn.as_ref().and_then(|id| font.masters.iter().position(|m| m.id == *id)).unwrap_or_default();
     if steps.is_empty() || weight.drawn.is_none() {
+        made = steps.len();
         let place = places(font, &weight.location);
         // A drawing keeps the number of its value.
         match of_place.filter(|_| weight.drawn.is_none()) {
@@ -242,14 +250,17 @@ pub fn here(doc: &Doc, family: &Family, held: usize) -> Option<(String, CommandR
             None => steps.push(style(font, &name, place, class)),
         }
     }
-    Some((name, batch(&label, steps)))
+    Some((name, Adding { command: batch(&label, steps), step: made }))
 }
 
-/// `command`, which adds the calculated style `name`, with a master at its place: it begins as the others blend there.
-pub fn drawn(command: &CommandRef, name: &str) -> CommandRef {
-    let list = command.params.get("steps").and_then(Value::as_array).cloned().unwrap_or_default();
-    let steps = list.into_iter().chain([step("font.instance.toMaster", json!({ "instance": { "name": name } }))]).collect();
-    batch(command.params.get("label").and_then(Value::as_str).unwrap_or_default(), steps)
+/// `style`, which adds the calculated style `name`, with a master at its place: it begins as the others blend there. What is
+/// added is that master.
+pub fn drawn(style: &Adding, name: &str) -> Adding {
+    let params = &style.command.params;
+    let mut steps = params.get("steps").and_then(Value::as_array).cloned().unwrap_or_default();
+    let made = steps.len();
+    steps.push(step("font.instance.toMaster", json!({ "instance": { "name": name } })));
+    Adding { command: batch(params.get("label").and_then(Value::as_str).unwrap_or_default(), steps), step: made }
 }
 
 /// The name for a style at `weight`, a calculated one the row names by its place: `Condensed Bold` beside the drawing
@@ -336,8 +347,8 @@ fn too_many(doc: &Doc, plan: &Plan) -> bool {
     matches!(plan.how, How::Second { .. }) && doc.font.glyphs.len() > MAX_LETTERS
 }
 
-/// The command that adds the weight. `plain` is the n of the start.
-fn command(doc: &Doc, plan: &Plan, sides: Sides, plain: Plain, label: &str) -> Option<CommandRef> {
+/// The command that adds the weight, and its step that adds the style. `plain` is the n of the start.
+fn adding(doc: &Doc, plan: &Plan, sides: Sides, plain: Plain, label: &str) -> Option<Adding> {
     let font = &doc.font;
     let start = doc.weights.get(doc.start)?;
     // Every other axis stays where the row of weights lies.
@@ -345,9 +356,11 @@ fn command(doc: &Doc, plan: &Plan, sides: Sides, plain: Plain, label: &str) -> O
     place.insert("wght".into(), json!(plan.at));
     let added = style(font, &plan.name, place.clone(), plan.class);
     let mut steps = Vec::new();
+    let made;
     match plan.how {
         How::Style => {
             steps.extend(of_drawings(font));
+            made = steps.len();
             steps.extend(named_style(font, &plan.name, place, plan.class));
         }
         How::Beyond => {
@@ -357,6 +370,7 @@ fn command(doc: &Doc, plan: &Plan, sides: Sides, plain: Plain, label: &str) -> O
                 steps.push(step("axisMappings.addPoint", json!({ "axis": "wght", "internal": plan.at, "external": plan.class })));
             }
             steps.extend(of_drawings(font));
+            made = steps.len();
             steps.push(added);
             steps.push(step("font.instance.toMaster", json!({ "instance": { "name": plan.name } })));
         }
@@ -407,8 +421,9 @@ fn command(doc: &Doc, plan: &Plan, sides: Sides, plain: Plain, label: &str) -> O
                 "font.addVariation",
                 json!({ "axis": "wght", "from": { "id": id }, "location": plan.at, "name": plan.name, "keepWidths": sides == Sides::Give, "commands": thicker }),
             ));
+            made = steps.len();
             steps.push(added);
         }
     }
-    Some(batch(label, steps))
+    Some(Adding { command: batch(label, steps), step: made })
 }

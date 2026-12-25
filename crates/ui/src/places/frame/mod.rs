@@ -66,6 +66,7 @@ use super::edit::asked::Wish;
 use super::edit::checks::repairs::Repairs;
 use super::edit::frame::{self as edit_frame, Dock, Handed};
 use super::edit::kern::groups::GoneWords;
+use super::follow::Answer;
 use super::kit::{self, Way, field};
 use super::shared::doc::Doc;
 use super::shared::ink::Ink;
@@ -75,7 +76,7 @@ use super::shared::rows::Rows;
 use super::shared::stand::Stand;
 use super::shared::store::{Store, View};
 use super::tokens::{Look, gap, size};
-use super::{Ask, Parts, Place, PlaceCx, PlaceDef, Press, Question, Reads, def};
+use super::{Ask, Parts, Place, PlaceCx, PlaceDef, Press, Reads, def};
 use super::{info, moved, used};
 use crate::app::about::About;
 use crate::app::{GlyphCraftApp, Msg, Preview, timing};
@@ -286,7 +287,7 @@ pub struct Places {
     /// The repairs one pressed for in Checks.
     pub(in crate::places) repairs: Repairs,
     /// Replies on their way to the places that asked.
-    answers: Vec<Answer>,
+    pub(crate) answers: Vec<Answer>,
     /// The view models of the old window are read by something that shows, or a command from outside the places ran.
     pub old_models_due: bool,
     slots_made: u64,
@@ -724,32 +725,27 @@ impl Places {
         }
     }
 
-    /// Keeps the reply to `question` for the place that asked. `doc` is the font in front once the command had run, `None`
-    /// when it did not run.
-    pub(crate) fn answered(&mut self, question: Question, out: Result<Value, String>, doc: Option<u64>) {
-        self.answers.push(Answer { question, out, doc });
-    }
-
     /// The font `doc` can't be shown: the replies over it count as refusals.
     fn give_up(&mut self, doc: Option<u64>) {
-        for answer in self.answers.iter_mut().filter(|answer| answer.doc == doc) {
-            (answer.doc, answer.out) = (None, Err(GONE.into()));
+        for answer in self.answers.iter_mut().filter(|answer| answer.doc() == doc) {
+            (answer.ran, answer.out) = (None, Err(GONE.into()));
         }
     }
 
     /// Hands the replies that came to the places that asked for them. One over another font waits until that shows
     /// ([`left_behind`]): what it names is chosen, opened or undone there. Once that font is closed the reply counts as a
-    /// refusal, so that nothing waits for it.
+    /// refusal, so that nothing waits for it. What was to follow a command is done with its reply: nothing of that outlives
+    /// the reply ([`super::follow`]).
     fn deliver(&mut self, app: &mut GlyphCraftApp, ui: &Ui) {
         let shown = self.doc.as_ref().map(|doc| doc.id);
-        let elsewhere = |answer: &Answer| answer.doc.is_some() && answer.doc != shown;
+        let elsewhere = |answer: &Answer| answer.doc().is_some() && answer.doc() != shown;
         let is_open = |id: Option<u64>| app.session.documents().iter().any(|doc| Some(doc.id) == id);
         let (later, now): (Vec<Answer>, Vec<Answer>) =
-            std::mem::take(&mut self.answers).into_iter().partition(|answer| elsewhere(answer) && is_open(answer.doc));
+            std::mem::take(&mut self.answers).into_iter().partition(|answer| elsewhere(answer) && is_open(answer.doc()));
         self.answers = later;
         for answer in now {
             let gone = elsewhere(&answer);
-            let Answer { question, out, .. } = answer;
+            let Answer { question, out, ran } = answer;
             let out = if gone { Err(GONE.into()) } else { out };
             if let Some(gone) = question.gone {
                 if out.is_ok() {
@@ -759,8 +755,22 @@ impl Places {
                 continue;
             }
             let second = self.second.as_ref().is_some_and(|s| s.id == question.slot);
-            if second || self.first.id == question.slot {
+            if !second && self.first.id != question.slot {
+                continue;
+            }
+            if !question.tag.is_empty() {
                 self.with_place(app, second, question.place, |made, cx| made.answer(question.tag, &out, cx));
+            }
+            let (Some(then), Ok(reply)) = (question.then, &out) else { continue };
+            // The font that shows is the one the command left, and nobody has gone elsewhere.
+            let as_left = ran
+                .is_some_and(|(id, font)| id == question.doc && self.doc.as_ref().is_some_and(|doc| doc.id == id && Arc::ptr_eq(&doc.font, &font)));
+            let shows = self.slot(second).is_some_and(|slot| slot.place == question.place);
+            if as_left
+                && shows
+                && let Some(what) = then.made(&question.command, reply)
+            {
+                self.with_place(app, second, question.place, |made, cx| made.follow(then, &what, reply, cx));
             }
         }
     }
@@ -1081,14 +1091,6 @@ struct Now {
     passes: bool,
 }
 
-/// The reply to what a place asked, on its way there.
-struct Answer {
-    question: Question,
-    out: Result<Value, String>,
-    /// The font it is about.
-    doc: Option<u64>,
-}
-
 /// The reply over a font that shows no more.
 const GONE: &str = "the font does not show any more";
 
@@ -1132,7 +1134,7 @@ pub(crate) fn left_behind(app: &GlyphCraftApp, ctx: &egui::Context) -> Option<Ab
     if typed == Some(front) {
         return None;
     }
-    let replies = app.places.as_ref()?.answers.iter().filter_map(|answer| answer.doc);
+    let replies = app.places.as_ref()?.answers.iter().filter_map(Answer::doc);
     let open = |id: u64| app.session.documents().iter().find(|doc| doc.id == id);
     let doc = typed.into_iter().chain(replies).filter(|id| *id != front).find_map(open)?;
     Some(About::Font { id: doc.id, title: doc.title.clone() })

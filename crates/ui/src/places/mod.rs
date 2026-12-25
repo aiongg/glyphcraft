@@ -10,6 +10,7 @@
 //! | [`shared`] | the font as places read it, lines of letters, their drawing, the list of letters |
 //! | [`frame`] | the window around the places: top bar, panes, row of weights, keys, search, setups |
 //! | [`info`] | Font Info |
+//! | [`follow`] | what follows a command, carried out with its reply |
 //! | one folder per place | what that place shows and does |
 //!
 //! A place is a value that implements [`Place`]. The window makes one per slot, so two of a kind can stand side by
@@ -21,6 +22,7 @@ pub mod commands;
 pub mod compare;
 pub mod edit;
 pub mod features;
+pub mod follow;
 pub mod frame;
 pub mod glyphs;
 pub mod held_keys;
@@ -59,6 +61,7 @@ use crate::shell::line_work::LinesNow;
 use edit::asked::{InUse, LineRow, Wish};
 use edit::checks::repairs::{Pressed, Repairs};
 use edit::kern::groups::Gone;
+use follow::{Made, Then};
 use shared::doc::Doc;
 use shared::ink::Ink;
 use shared::languages::Chosen;
@@ -350,6 +353,13 @@ pub trait Place {
         let _ = (tag, out, cx);
     }
 
+    /// What was to follow a command of this place ([`PlaceCx::run_then`]): it ran and made `made`, and the font is as it left
+    /// it. `reply` is the whole of what it says. It comes after [`Place::answer`], and is not called when nothing follows
+    /// ([`follow`]).
+    fn follow(&mut self, then: Then, made: &Made, reply: &Value, cx: &mut PlaceCx<'_>) {
+        let _ = (then, made, reply, cx);
+    }
+
     /// How this instance looks, which an arrangement of the window keeps, a named workspace too: the page and the tool that
     /// show, sizes, folds, the order of a list. Nothing of the work belongs here ([`Place::work`]). [`Place::restore`] takes
     /// it back. The value may come from an older version: what cannot be read is left alone.
@@ -459,9 +469,12 @@ pub struct Question {
     /// The slot and the place that asked.
     pub slot: Id,
     pub place: &'static str,
-    /// What the place calls it.
+    /// The font that was in front as it asked.
+    pub doc: u64,
+    /// What the place calls it; empty when it wants no answer.
     pub tag: &'static str,
     pub command: CommandRef,
+    pub then: Option<Then>,
     /// The kerning pairs the command takes away: the window says so once it ran, in place of handing the reply to the place.
     pub gone: Option<Gone>,
 }
@@ -574,9 +587,21 @@ impl PlaceCx<'_> {
     /// Runs a command whose reply or refusal comes back to [`Place::answer`] under `tag`. A command that asks for a file
     /// answers `{"picker": true}` when it opened the file window, and runs once a file is chosen.
     pub fn ask(&mut self, tag: &'static str, id: &str, params: Value) {
+        self.question(tag, CommandRef::with_params(id, params), None, None);
+    }
+
+    /// Runs `command` as one undo step, and `then` with its reply ([`Place::follow`]): once, or never when the command is
+    /// refused or anything comes between ([`follow`]). The reply or the refusal comes to [`Place::answer`] as well, unless `tag`
+    /// is empty. When `command` opens a dialog that runs its own command on OK, the reply is that of the command OK ran; a
+    /// refusal stays in the dialog, and nothing comes after Cancel.
+    pub fn run_then(&mut self, tag: &'static str, command: CommandRef, then: Then) {
+        self.question(tag, command, Some(then), None);
+    }
+
+    fn question(&mut self, tag: &'static str, command: CommandRef, then: Option<Then>, gone: Option<Gone>) {
         self.end();
-        let command = CommandRef::with_params(id, params);
-        self.app.sent.push(Msg::Ask(Question { slot: self.slot, place: self.place, tag, command, gone: None }));
+        let doc = self.view.doc.id;
+        self.app.sent.push(Msg::Ask(Question { slot: self.slot, place: self.place, doc, tag, command, then, gone }));
     }
 
     /// [`PlaceCx::edit`] for `command`, by which glyphs change their kerning group. The window says what is `gone` with it,
@@ -585,8 +610,7 @@ impl PlaceCx<'_> {
         if gone.is_none() {
             return self.edit(command);
         }
-        self.end();
-        self.app.sent.push(Msg::Ask(Question { slot: self.slot, place: self.place, tag: "", command, gone }));
+        self.question("", command, None, gone);
     }
 
     /// Has faults repaired on a copy of the font beside the window. The frame puts the result in as one undo step, wherever

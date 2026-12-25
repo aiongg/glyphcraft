@@ -1735,7 +1735,7 @@ milestone = "M4"
 summary = "Dialog of Glyph → Add Glyphs… taking a free-text list of glyphs to create. Button labels are not given in the chapter."
 ref = "Font View › Adding New Glyphs › Adding Multiple Glyphs"
 status = "handbook"
-notes = "Generate (the tutorial's label) runs glyph.addGlyphs with the text and `onExisting: \"ask\"`; when a name is in the font already nothing is added and dialog.addGlyphsExisting follows. Nothing runs before Generate. The field is a box of eight lines; spaces and line breaks both separate items. Return starts a new line and Cmd+Return generates. Documented, not yet observed."
+notes = "Generate (the tutorial's label) runs glyph.addGlyphs with the text and `onExisting: \"ask\"`, or the `onExisting` it was opened with (Add Mark in Marks keeps what is there); with ask, when a name is in the font already nothing is added and dialog.addGlyphsExisting follows. Nothing runs before Generate. The field is a box of eight lines; spaces and line breaks both separate items. Return starts a new line and Cmd+Return generates. Documented, not yet observed."
 
 [[panel]]
 id = "dialog.addGlyphsExisting"

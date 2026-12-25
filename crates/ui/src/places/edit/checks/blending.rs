@@ -12,6 +12,7 @@ use egui::Ui;
 use glyphcraft_engine::Session;
 use serde_json::{Value, json};
 
+use super::digest::Digest;
 use super::recorded;
 use super::repairs::Pressed;
 use crate::app::tongue::Tongue;
@@ -28,12 +29,20 @@ pub const DIRECTION: &str = "places.direction";
 pub const START: &str = "places.start";
 /// The checks that say of such a letter once more where its shapes and first nodes would match better.
 const AGAIN: [&str; 2] = ["check.variations.contourOrder", "check.variations.wrongStartPoint"];
+/// What `maxResults` is in every `audit.fix` of the window: with fewer, some checks give only the number of what they still find,
+/// and nothing would tell which glyphs that is ([`Digest`]). The engine lists 100,000 at most, whatever one asks for.
+pub const ALL_RESULTS: usize = 1_000_000;
 /// What a result has beside what the engine gave it: the kind it goes to.
 pub const CAUSE: &str = "cause";
 
 /// The checks of the engine behind the kind `check`.
 pub fn checks(check: &str) -> Vec<&str> {
     if by_cause(check) { UNMATCHED.to_vec() } else { vec![check] }
+}
+
+/// Whether `check` says that the drawings of a letter don't match, or is a cause of that.
+pub fn unmatched(check: &str) -> bool {
+    UNMATCHED.contains(&check) || by_cause(check)
 }
 
 /// Whether `check` is a kind that goes by its cause.
@@ -102,7 +111,7 @@ pub fn name(ui: &Ui, n: usize) -> String {
 /// The parameters of the `audit.fix` that repairs `letters`. No copy of a drawing is kept: none is drawn anew.
 pub fn call<'n>(letters: impl IntoIterator<Item = &'n Arc<str>>) -> Value {
     let letters: Vec<&str> = letters.into_iter().map(|name| &**name).collect();
-    json!({ "checks": UNMATCHED, "glyphs": letters, "safeOnly": false, "keepOriginal": "none" })
+    json!({ "checks": UNMATCHED, "glyphs": letters, "safeOnly": false, "keepOriginal": "none", "maxResults": ALL_RESULTS })
 }
 
 /// Repairs `letters`, which the engine called matchable, as the one undo step of the button.
@@ -113,7 +122,7 @@ pub fn fix(cx: &mut PlaceCx<'_>, letters: &[Arc<str>]) {
 /// Runs `calls` of `audit.fix` as the one undo step `label`: beside the window, or at once where a macro takes them down.
 pub fn repair(cx: &mut PlaceCx<'_>, label: &str, calls: Vec<Value>) {
     if !recorded(cx) {
-        cx.repair(Pressed { label: label.to_string(), calls, ready: None });
+        cx.repair(Pressed { label: label.to_string(), calls, scopes: Vec::new(), told: Digest::default(), ready: None });
     } else if let [call] = calls.as_slice() {
         cx.run("audit.fix", call.clone());
     } else {

@@ -57,6 +57,7 @@ use self::list::Counts;
 use self::rules::Rules;
 use self::suggest::Suggested;
 use self::trial::Trials;
+use super::follow::{self, Then};
 use super::kit::panel::{self, Choice, List, Number, Text, Turn};
 use super::kit::{self, Icon, Way, way};
 use super::proof::effects::Effects;
@@ -297,6 +298,16 @@ impl FeaturesPlace {
         crate::control::own(cx.old_window(), |app| self.included.follow(app));
     }
 
+    /// Reads the rules of what is chosen: a feature that stands in a file or in shared code, or the entry.
+    fn sync_rules(&mut self, model: &FeaturesModel, cx: &mut PlaceCx<'_>) {
+        if let Some(tag) = &self.files.chosen {
+            let key = EntryKey { kind: EntryKind::Feature, name: tag.clone(), index: 0 };
+            self.rules.sync(&key, false, Some(self.included.reads), cx);
+        } else if let Some(entry) = &model.entry {
+            self.rules.sync(&entry.key, entry.automatic, None, cx);
+        }
+    }
+
     /// Starts a rule for the chosen feature.
     fn make(&mut self, cx: &mut PlaceCx<'_>) {
         let model = self.model(cx);
@@ -375,12 +386,7 @@ impl Place for FeaturesPlace {
         if std::mem::take(&mut self.rules.leaves) {
             self.files.chosen = None;
         }
-        if let Some(tag) = &self.files.chosen {
-            let key = EntryKey { kind: EntryKind::Feature, name: tag.clone(), index: 0 };
-            self.rules.sync(&key, false, Some(self.included.reads), cx);
-        } else if let Some(entry) = &model.entry {
-            self.rules.sync(&entry.key, entry.automatic, None, cx);
-        }
+        self.sync_rules(&model, cx);
         let paper = ui.max_rect();
         // Large letters leave the code half of the room.
         let top = Rect::from_min_max(paper.min, pos2(paper.right(), paper.center().y));
@@ -506,6 +512,13 @@ impl Place for FeaturesPlace {
         if !self.pane_answer(tag, out, cx) {
             self.rules.answer(tag, out);
         }
+    }
+
+    fn follow(&mut self, _: Then, made: &follow::Made, _: &Value, cx: &mut PlaceCx<'_>) {
+        let follow::Made::Rule(id) = made else { return };
+        let model = self.model(cx);
+        self.sync_rules(&model, cx);
+        self.rules.choose_made(id, cx);
     }
 
     fn save(&self) -> Value {
