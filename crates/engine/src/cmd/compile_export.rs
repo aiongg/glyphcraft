@@ -238,7 +238,7 @@ fn document_request(p: &Params, title: &str, timestamp: i64, autohinter: Option<
 fn export_all(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("file.exportAll", v)?;
     let docs = s.documents();
-    let chosen: Vec<usize> = match super::shared::font_list(&p, "documents")? {
+    let chosen: Vec<usize> = match super::shared::font_names(&p, "documents")? {
         None => (0..docs.len()).collect(),
         Some(names) => {
             let mut out = Vec::new();

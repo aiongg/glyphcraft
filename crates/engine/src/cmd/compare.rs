@@ -910,7 +910,7 @@ fn report(s: &mut Session, p: &Value) -> Result<Value> {
     let offset = p.opt_int("offset", 0, i64::from(u32::MAX))?.and_then(|n| usize::try_from(n).ok()).unwrap_or(0);
     let max_limit = i64::try_from(MAX_GLYPHS).unwrap_or(i64::MAX);
     let limit = p.opt_int("limit", 0, max_limit)?.and_then(|n| usize::try_from(n).ok()).unwrap_or(MAX_GLYPHS);
-    let indices: Vec<usize> = match p.opt_array("documents")? {
+    let indices: Vec<usize> = match super::shared::font_list(&p, "documents")? {
         None => (0..s.documents().len()).collect(),
         Some(list) => {
             if list.len() > MAX_REPORT_DOCUMENTS {

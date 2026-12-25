@@ -792,6 +792,46 @@ fn steps_without_session_params(command: &str, params: &Value, log: bool, depth:
     changed.then_some(Value::Array(kept))
 }
 
+/// Takes the ids of this session ([`names_session_ids`]) out of `steps` that are kept in a file, also out of the batches
+/// and macros among them: they run on the font and project that are active then. A step for another document or project
+/// than the active ones is an error, which names the step. In macro text ([`crate::doc_ref::lasting`] takes the ids out of
+/// it) the steps are only looked at.
+pub(crate) fn settle_steps(steps: &mut [Value], document: Option<u64>, project: Option<u64>, depth: u32) -> std::result::Result<(), String> {
+    for (i, step) in steps.iter_mut().enumerate() {
+        let Some(command) = step.get("command").and_then(Value::as_str).map(str::to_string) else { continue };
+        let Some(params) = step.get_mut("params") else { continue };
+        settle_params(&command, params, document, project, depth).map_err(|e| format!("step {} (`{command}`): {e}", i + 1))?;
+    }
+    Ok(())
+}
+
+fn settle_params(command: &str, params: &mut Value, document: Option<u64>, project: Option<u64>, depth: u32) -> std::result::Result<(), String> {
+    if names_another(command, params, document, project) {
+        return Err("it is for a document or project that is not the active one, and its number means another one in another session".into());
+    }
+    if let Some(map) = params.as_object_mut() {
+        map.retain(|key, value| !names_session_ids(command, key, value));
+    }
+    if depth >= crate::MAX_DEPTH {
+        return Ok(());
+    }
+    if command == "script.runText" {
+        for (i, line) in params.get("text").and_then(Value::as_str).unwrap_or_default().lines().enumerate() {
+            for mut step in crate::macros::text::parse_line(line).unwrap_or_default() {
+                settle_params(&step.command, &mut step.params, document, project, depth + 1).map_err(|e| format!("line {}: {e}", i + 1))?;
+            }
+        }
+    }
+    let path = steps_at(command);
+    if path.is_empty() {
+        return Ok(());
+    }
+    match path.iter().try_fold(params, |at, key| at.get_mut(*key)).and_then(Value::as_array_mut) {
+        Some(steps) => settle_steps(steps, document, project, depth + 1),
+        None => Ok(()),
+    }
+}
+
 /// `params` without the ids of this session ([`names_session_ids`]), also in the steps of a batch or macro, without the
 /// [`SESSION_PARAMS`] of `command` and without the passwords of its [`INDEX_PARAMS`].
 pub(crate) fn without_session_params<'a>(command: &str, params: &'a Value) -> std::borrow::Cow<'a, Value> {
