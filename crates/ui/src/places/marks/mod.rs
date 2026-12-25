@@ -410,7 +410,7 @@ impl Place for Marks {
     fn carry(&mut self, change: &FontChange) {
         let Some(names) = Names::of(change) else { return };
         let held = self.selected.iter_mut().flat_map(|held| [&mut held.base, &mut held.mark]);
-        held.chain([&mut self.mark, &mut self.base]).chain(&mut self.open_next).for_each(|name| names.shared(name));
+        held.chain([&mut self.mark, &mut self.base]).for_each(|name| names.shared(name));
     }
 
     fn another_font(&mut self) {
