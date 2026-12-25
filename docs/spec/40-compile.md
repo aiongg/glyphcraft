@@ -114,9 +114,14 @@ Input: the source model plus export options. Output: a list of errors and warnin
   whose anchors cannot be worked out keeps its own, with a warning; the rest of the master
   propagates. For a static instance between masters the anchors that smart and pinned
   components pass on are worked out in each master and then interpolated, so marks stand on the
-  part that is drawn; other components pass theirs on at the instance. The composite then has
-  these anchors as its own there, for everything that reads them: marks, ligature carets
-  (`caret_N`), the automatic `ccmp`, and anchor tokens and predicates in feature code.
+  part that is drawn; other components pass theirs on at the instance. This needs the same
+  components, pinned to the same layer, in every layer the composite is made from (backup layers
+  do not count), and the anchor from the same component in each. A composite whose layers differ
+  in this, such as one with a smart component only in the layers for a range, reads its smart and
+  pinned components at the instance like any other, so a mark can stand beside the part that is
+  drawn there. An anchor worked out in the masters counts as the composite's own at the instance,
+  for everything that reads anchors: marks, ligature carets (`caret_N`), the automatic `ccmp`, and
+  anchor tokens and predicates in feature code.
 
 ### 1.3 Outline preparation
 
