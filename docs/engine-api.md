@@ -101,9 +101,11 @@ from them keys it on one more number (`crates/engine/src/kept_files.rs`):
 - `files_seen().number()` for the image and SVG files. `files_seen()` is also the store to read them through.
 - `includes_seen(doc).key` for the files the feature code includes.
 
-Both are cheap enough for every frame. The disk is asked after `look_again()`, and for what is new: another document, path
-or folder in force, feature code that changed, an image nobody asked for before. A host calls `look_again()` when the files
-may have changed: when its window gets the focus, and before each request of an agent or a script.
+Both are cheap enough for every frame. The disk is asked after `look_again()`, after a command that wrote files, and for what
+is new: another document, path or folder in force, feature code that changed, an image nobody asked for before. A host calls
+`look_again()` when the files may have changed: when its window gets the focus, and before each request of an agent or a script.
+It calls `wrote_files()` after it wrote a file without a command, or whenever `glyphcraft_format::written::mark()` moved on its
+thread.
 
 ### Cheap comparison by field
 

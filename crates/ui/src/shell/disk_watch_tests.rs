@@ -36,12 +36,22 @@ fn app(name: &str, places: bool) -> (PathBuf, PathBuf, TestApp) {
 }
 
 /// Another program opens the file, gives `glyph` the width `value` and saves. Within the same moment only another number
-/// of digits tells the files apart.
+/// of digits tells the files apart. On a thread of its own: the app counts what its own thread writes.
 fn change(path: &Path, glyph: &str, value: i32) {
-    let mut other = Session::new();
-    other.execute("file.open", &json!({"path": path})).unwrap();
-    other.execute("spacing.setWidth", &json!({"glyphs": [glyph], "value": value})).unwrap();
-    other.execute("file.save", &json!({"strict": false})).unwrap();
+    let work = || {
+        let mut other = Session::new();
+        other.execute("file.open", &json!({"path": path})).unwrap();
+        other.execute("spacing.setWidth", &json!({"glyphs": [glyph], "value": value})).unwrap();
+        other.execute("file.save", &json!({"strict": false})).unwrap();
+    };
+    std::thread::scope(|scope| scope.spawn(work).join().unwrap());
+}
+
+/// The number of the image and SVG files, one of which is `file` beside the font.
+fn files_number(t: &TestApp, file: &str) -> u64 {
+    let seen = t.app.session.files_seen();
+    seen.exists(file);
+    seen.number()
 }
 
 /// The window gets the focus back.
@@ -101,11 +111,7 @@ fn a_change_from_outside_is_told_in_a_line_and_taken_in() {
 #[test]
 fn the_files_beside_a_font_that_changed_are_looked_at() {
     let (dir, path, mut t) = app("beside", true);
-    let number = |t: &TestApp| {
-        let seen = t.app.session.files_seen();
-        seen.exists("mark.svg");
-        seen.number()
-    };
+    let number = |t: &TestApp| files_number(t, "mark.svg");
     let first = number(&t);
     std::fs::write(dir.join("mark.svg"), "<svg/>").unwrap();
     focus(&mut t);
@@ -114,6 +120,26 @@ fn the_files_beside_a_font_that_changed_are_looked_at() {
     focus(&mut t);
     assert!(told(&t));
     assert_ne!(number(&t), first);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// What a request writes without a command counts for the next request, what the window writes so for the next frame.
+#[test]
+fn a_file_written_without_a_command_is_looked_at() {
+    let (dir, _, mut t) = app("no-command", true);
+    let picture = dir.join("mark.png");
+    let number = |t: &TestApp| files_number(t, "mark.png");
+    let first = number(&t);
+    t.ok("ui.render", json!({"glyphs": ["o"], "size": 100, "path": picture}));
+    let second = number(&t);
+    assert!(picture.is_file() && second != first);
+    glyphcraft_engine::extensions::write_file(&picture, b"another one").unwrap();
+    assert_eq!(number(&t), second);
+    t.frame();
+    let third = number(&t);
+    assert_ne!(third, second);
+    t.frames(3);
+    assert_eq!(number(&t), third);
     let _ = std::fs::remove_dir_all(&dir);
 }
 

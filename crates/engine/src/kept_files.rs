@@ -15,11 +15,12 @@
 //!
 //! - after [`Session::look_again`]: when the window gets the focus, when it finds that another program changed the files of
 //!   an open document, when such changes are reviewed or taken in, when a request of an agent or a script arrives, when
-//!   `font.features.compile` compiles a master and no result was made ahead for it, and for a proof or a drawn font
-//!   ([`crate::preview_font::drawn_font`]). Any other host calls it when files beside its documents may have changed;
+//!   `font.features.compile` compiles a master (unless it takes a result made ahead, which `force` rules out), and for a
+//!   proof or a drawn font ([`crate::preview_font::drawn_font`]). Any other host calls it when files beside its documents may have changed;
 //! - after a command that wrote files, whichever document it was for: the file one document writes can be one that another
-//!   includes or draws. This holds for a session that was detached for a job as well ([`Session::detached`]). What is
-//!   written without a command is told with [`Session::wrote_files`];
+//!   includes or draws. This holds for a session that was detached for a job as well ([`Session::detached`]). A host tells
+//!   what it writes without a command with [`Session::wrote_files`]; the window compares [`glyphcraft_format::written::mark`]
+//!   after each request and at the end of each frame;
 //! - for what is new: another document, another path or other folders in force, feature code or the text of an included
 //!   file that changed in the document, and an image nobody asked for since the number is there.
 //!
