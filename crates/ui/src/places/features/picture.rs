@@ -38,7 +38,7 @@ pub struct Pen<'a> {
     pub painter: Painter,
     pub view: &'a View,
     pub ink: &'a Ink,
-    pub look: Look,
+    pub look: &'a Look,
     pub size: f32,
 }
 
@@ -127,7 +127,7 @@ impl<'a> With<'a> {
     /// Draws what `rule` looks at from the beginning of `rect` on: what stands before, what changes, what stands after. Gives
     /// where they end and the sets one can open.
     pub fn takes(self, ui: &Ui, rule: &Rule, rect: Rect) -> (f32, Vec<Zone>) {
-        let (look, way) = (&Look::of(ui), Way::of(rect));
+        let (look, way) = (Look::of(ui), Way::of(rect));
         match rule.does {
             Does::Code => {
                 lay_line(ui, rect.left_center(), &rule.text, font(part::TEXT), look.quiet, rect.width());
@@ -160,7 +160,7 @@ impl<'a> With<'a> {
 
     /// Draws what `rule` makes of them from the beginning of `rect` on.
     pub fn gives(self, ui: &Ui, rule: &Rule, rect: Rect) -> Vec<Zone> {
-        let look = &Look::of(ui);
+        let look = Look::of(ui);
         let pen = self.pen(ui, rect);
         let said = match rule.does {
             Does::Not => self.words.stays.as_str(),

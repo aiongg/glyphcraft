@@ -256,7 +256,7 @@ impl Glyphs {
                 }
                 done.leave = preview(ui, &lacks, without, if asks { glyphs.nothing_missing.as_str() } else { "" });
                 let line = ui.allocate_space(vec2(ui.available_width(), size::line(18.0))).1;
-                let look = &Look::of(ui);
+                let look = Look::of(ui);
                 let way = Way::of(line);
                 let anchor = way.anchor(Align2::LEFT_CENTER);
                 let first = way.rect(say(ui, way.pos(line.left_center()), anchor, &built, font(part::TEXT), look.quiet));
@@ -497,7 +497,7 @@ fn list(ui: &mut Ui, from: Source, lists: &Lists, picked: &[String], words: &Add
 /// The glyphs the font lacks: those that are built from components in the color of the ink, the others pale, and those left
 /// out paler still. Gives the one pressed, and whether it is to be left out. `nothing` stands there when there are none.
 fn preview(ui: &mut Ui, lacks: &Plan, without: &HashSet<Arc<str>>, nothing: &str) -> Option<(Arc<str>, bool)> {
-    let look = &Look::of(ui);
+    let look = Look::of(ui);
     let mut pressed = None;
     dialog::paper(ui, part::M as i8, |ui| {
         let wide = ui.available_width();

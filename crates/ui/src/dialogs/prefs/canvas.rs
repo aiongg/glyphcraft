@@ -35,7 +35,7 @@ const PREVIEW_LEAST: f32 = 160.0;
 const PREVIEW_GAP: f32 = 9.0;
 
 pub fn colors(ui: &mut Ui, model: &Model, w: &PrefsWords, sent: &mut Vec<Msg>) {
-    let look = &Look::of(ui);
+    let look = Look::of(ui);
     let head = rows::cells(ui, ROW * 0.75).row;
     let way = Way::of(head);
     let names = NAMES.min(head.width() * 0.4);

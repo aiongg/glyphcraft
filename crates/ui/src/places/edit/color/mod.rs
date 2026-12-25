@@ -669,7 +669,7 @@ impl Colors {
 
     /// What one draws on, with its color: black or one of the color layers. Nothing for a letter without color.
     pub fn drawn_on(&mut self, ui: &mut Ui, at: &'static str, cx: &mut PlaceCx<'_>) {
-        let look = &Look::of(ui);
+        let look = Look::of(ui);
         let Some(here) = self.here(cx, look) else { return };
         let layers = here.layers();
         if layers.is_empty() {

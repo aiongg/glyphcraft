@@ -156,7 +156,7 @@ impl Files {
                         instance.is_some_and(|(index, instance)| label(index, instance) == file.style)
                     };
                     let weight = family.styles.iter().find(of).map(|style| &style.weight).or(cx.view.weight());
-                    let look = &Look::of(ui);
+                    let look = Look::of(ui);
                     let ink = if file.why.is_none() { look.ink } else { look.quiet };
                     let paint = |ui: &Ui, room: Rect| {
                         if let Some(weight) = weight {

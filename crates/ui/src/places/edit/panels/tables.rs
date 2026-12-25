@@ -145,7 +145,7 @@ fn show(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
         });
         let top = ui.cursor().top();
         let room = Rect::from_min_max(pos2(all.left(), top), pos2(all.right(), floor.max(top)));
-        let look = &Look::of(ui);
+        let look = Look::of(ui);
         ui.painter().hline(room.x_range(), room.top() + 0.5, look.rule());
         let split = (room.left() + TAGS).min(room.right());
         let way = Way::of(room);
@@ -189,7 +189,7 @@ fn show(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
 
 /// The tables of the file by their names, and those only the second file has.
 fn tags(ui: &mut Ui, words: &TableViewerWords, model: &TableViewerModel) -> Option<Value> {
-    let (look, t) = (&Look::of(ui), Tongue::of(ui));
+    let (look, t) = (Look::of(ui), Tongue::of(ui));
     let mut pressed = None;
     let mut tables: Vec<&TableItem> = model.tables.iter().collect();
     tables.sort_by_cached_key(|table| table.tag.to_lowercase());
@@ -328,7 +328,7 @@ fn record(ui: &mut Ui, row: &TreeRow, on: bool, digit: f32) -> Option<Value> {
 
 /// A text with the numbers of its lines, while one searches only those that match; the lines `marked` stand out.
 fn text(ui: &mut Ui, words: &TableViewerWords, pane: &TextPane, marked: Option<(usize, usize)>) {
-    let look = &Look::of(ui);
+    let look = Look::of(ui);
     let Some(text) = &pane.text else {
         let note = pane.note.as_deref().map_or(Cow::Borrowed(words.reading.as_str()), |note| Tongue::of(ui).message(note));
         inset(ui, part::SIDE, |ui| empty(ui, &note));

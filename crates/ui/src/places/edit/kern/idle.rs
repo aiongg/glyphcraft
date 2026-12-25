@@ -96,7 +96,7 @@ impl Kern {
 
     /// The rows. Gives the one that was pressed, the keys held with it, and whether its menu deletes.
     pub(super) fn idle_rows(&mut self, ui: &mut Ui, list: &[IdlePair], words: &KernToolWords) -> Option<(IdlePair, Modifiers, bool)> {
-        let look = &Look::of(ui);
+        let look = Look::of(ui);
         let lead = self.list.idle.lead().filter(|_| self.list.idle.reveal).and_then(|lead| list.iter().position(|r| r == lead));
         self.list.idle.reveal = false;
         let mut pressed = None;

@@ -630,7 +630,7 @@ impl Kern {
         words: &KernToolWords,
         hands: &mut Vec<Hand>,
     ) {
-        let look = &Look::of(ui);
+        let look = Look::of(ui);
         let view: &View = &cx.view;
         let kerned = reading::reads(view, pair).is_some();
         // A pair the font has no kerning for is not one that is kerned by 0.

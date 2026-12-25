@@ -566,7 +566,7 @@ fn mono() -> FontId {
 /// The text of `on` with the numbers of its lines, which stand at its left in every language, as code does. Gives the lines its
 /// last selection touches.
 fn code(ui: &mut Ui, words: &ConsoleWords, model: &ConsoleModel, on: &Which, sent: &mut Vec<Msg>) -> Option<(usize, usize)> {
-    let look = &Look::of(ui);
+    let look = Look::of(ui);
     let count = line_count(&model.editor).max(1);
     let face = mono();
     let digits = count.ilog10().max(1) + 1;
@@ -592,7 +592,7 @@ fn log(ui: &mut Ui, lines: &[String]) {
     if lines.is_empty() {
         return;
     }
-    let look = &Look::of(ui);
+    let look = Look::of(ui);
     let tall = size::line(LINE);
     let shown = lines.len().clamp(*LOGGED.start(), *LOGGED.end());
     let rect = ui.allocate_space(vec2(ui.available_width(), tall * shown as f32 + 2.0 * part::M)).1;

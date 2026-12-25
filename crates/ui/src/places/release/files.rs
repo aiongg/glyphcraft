@@ -989,7 +989,7 @@ impl Files {
 /// press changes it in the font.
 pub fn exports_check(ui: &mut Ui, cx: &mut PlaceCx<'_>, index: usize) -> egui::Response {
     let words = Env::of(ui).words::<FilesWords>();
-    let look = &Look::of(ui);
+    let look = Look::of(ui);
     let rect = ui.allocate_space(egui::vec2(size::icon_button(), size::control())).1;
     let doc = std::rc::Rc::clone(&cx.view.doc);
     let style = doc.font.instances.get(index);

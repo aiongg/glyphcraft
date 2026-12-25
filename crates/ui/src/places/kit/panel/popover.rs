@@ -258,7 +258,7 @@ pub enum DialogPress {
 
 /// The bottom row of a dialog: `other` where one begins to read, `cancel` and `main` at the other end.
 pub fn dialog_foot(ui: &mut Ui, other: Option<Button<'_>>, cancel: Button<'_>, main: Button<'_>) -> Option<DialogPress> {
-    let look = &Look::of(ui);
+    let look = Look::of(ui);
     let rect = ui.allocate_space(vec2(ui.available_width(), part::dialog_foot())).1;
     ui.painter().hline(rect.x_range(), rect.top() + 0.5, look.rule());
     let line = Rect::from_center_size(rect.center(), vec2((rect.width() - 2.0 * part::DIALOG_SIDE).max(0.0), part::field()));

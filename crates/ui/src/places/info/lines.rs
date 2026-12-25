@@ -324,7 +324,7 @@ pub fn page(ui: &mut Ui, cx: &mut PlaceCx<'_>, measured: &mut Measured, fields: 
 
 /// Two lines of text as programs set them, with the room of each behind it.
 fn picture(ui: &mut Ui, cx: &PlaceCx<'_>, lines: &Lines) {
-    let look = &Look::of(ui);
+    let look = Look::of(ui);
     let rect = ui.allocate_space(vec2(ui.available_width(), PICTURE)).1;
     let painter = ui.painter().with_clip_rect(ui.clip_rect().intersect(rect));
     painter.rect_filled(rect, 0.0, look.paper);

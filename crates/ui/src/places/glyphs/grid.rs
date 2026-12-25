@@ -606,7 +606,7 @@ impl Grid {
         let (Some((from, adds)), Some(now)) = (self.band, now) else { return };
         let band = Rect::from_two_pos(from, here(now));
         hits.push(Hit::Band(self.inside(band), adds));
-        let look = &Look::of(ui);
+        let look = Look::of(ui);
         let on_screen = way.rect(band.translate(origin.to_vec2()));
         ui.painter().rect(on_screen, 2.0, look.hold.gamma_multiply(0.10), Stroke::new(1.0, look.hold), egui::StrokeKind::Inside);
         // Held at the edge, the letters go on scrolling.
@@ -621,7 +621,7 @@ impl Grid {
 /// The title of a section with its count; a section of letters that are all missing has a plus. It begins at `at`, counted from
 /// the left and turned by `way`. `true` when the plus is pressed.
 fn head(ui: &Ui, way: kit::Way, at: Pos2, title: &str, has: usize, of: usize, words: &GlyphsWords) -> bool {
-    let look = &Look::of(ui);
+    let look = Look::of(ui);
     let anchor = way.anchor(Align2::LEFT_CENTER);
     let title_at = way.rect(say(ui, way.pos(at), anchor, title, bold(size::TEXT), look.text));
     if of == 0 {
@@ -678,7 +678,7 @@ fn letter(
     words: &GlyphsWords,
     hits: &mut Vec<Hit>,
 ) {
-    let look = &Look::of(ui);
+    let look = Look::of(ui);
     let view = &cx.view;
     let response = ui.interact(rect, ui.scope_id().with(("letter", i)), Sense::click());
     let lacks = match item {

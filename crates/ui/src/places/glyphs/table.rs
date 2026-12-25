@@ -464,7 +464,7 @@ impl Table {
     /// The head, over the rows: `rect` is what one sees of it, `left` where the first column begins, counted from the left
     /// and turned by `reads`.
     pub fn head(&self, ui: &mut Ui, (rect, left, reads): (Rect, f32, Reads), words: &GlyphsWords, hits: &mut Vec<Hit>) {
-        let look = &Look::of(ui);
+        let look = Look::of(ui);
         let whole = ui.interact(rect, ui.scope_id().with("table head"), Sense::click());
         ui.painter().rect_filled(rect, 0.0, look.pane);
         for (col, from, to, _) in self.places(left, reads.rect(rect).left() - left) {
@@ -513,7 +513,7 @@ impl Table {
         words: &GlyphsWords,
         hits: &mut Vec<Hit>,
     ) {
-        let look = &Look::of(ui);
+        let look = Look::of(ui);
         if on {
             ui.painter().rect_filled(rect, 0.0, look.soft);
         }
@@ -698,7 +698,7 @@ fn small(painter: &Painter, cx: &PlaceCx<'_>, name: &str, cell: Rect, look: &Loo
 
 /// The letter in its cell.
 fn picture(ui: &Ui, cx: &PlaceCx<'_>, cell: Rect, item: &Item, style: &Style, exports: bool) {
-    let look = &Look::of(ui);
+    let look = Look::of(ui);
     let letter = GLYPH;
     let code = match item {
         Item::Has(name) => {

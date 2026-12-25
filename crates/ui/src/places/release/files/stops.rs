@@ -324,7 +324,7 @@ pub(super) fn show_masters(cx: &mut PlaceCx<'_>, held: &Arc<str>, letters: &[Arc
 /// The sign of an error or a warning and `words`, over as many lines as they need. A screen reader reads them. Each needs a
 /// scope of ids of its own.
 pub(super) fn head(ui: &mut Ui, sign: Icon, words: &str) {
-    let look = &Look::of(ui);
+    let look = Look::of(ui);
     let (colour, ink) = if sign == Icon::Fault { (look.bad, look.bad) } else { (look.warn, look.text) };
     let lead = size::icon() + part::S;
     let galley = kit::lay_lines(ui.painter(), words, font(part::TEXT), ink, (ui.available_width() - lead).max(0.0));
@@ -338,7 +338,7 @@ pub(super) fn head(ui: &mut Ui, sign: Icon, words: &str) {
 
 /// The first of `letters` and how many more there are. Gives the one that was pressed.
 fn glyphs(ui: &mut Ui, cx: &PlaceCx<'_>, letters: &[Arc<str>], words: &FilesWords) -> Option<Arc<str>> {
-    let look = &Look::of(ui);
+    let look = Look::of(ui);
     let chip = |name: &Arc<str>| Chip { name: Arc::clone(name), tip: name.to_string(), ..Chip::default() };
     let chips: Vec<Chip> = letters.iter().take(GLYPHS).map(chip).collect();
     kit::chips(ui, "export.stops", &cx.view, cx.ink, &chips, GLYPH, |ui| {

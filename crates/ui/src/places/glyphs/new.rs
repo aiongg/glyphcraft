@@ -135,7 +135,7 @@ pub(crate) fn show(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
             window.begun |= typed.has_focus;
             typed_enter = enter && typed.has_focus;
             let line = ui.allocate_space(vec2(ui.available_width(), LINE)).1;
-            let (look, way) = (&Look::of(ui), Way::of(line));
+            let (look, way) = (Look::of(ui), Way::of(line));
             if let Ok(What::New { name, code } | What::There { name, code }) = &what {
                 // Pale while the font does not have it.
                 let color = if matches!(what, Ok(What::There { .. })) { look.text } else { look.quiet.gamma_multiply(0.5) };

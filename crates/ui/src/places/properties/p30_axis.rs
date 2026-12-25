@@ -233,7 +233,7 @@ impl Form {
 
     /// The ends of the axis and the place the font starts from, in the numbers a user sees.
     fn range(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, font: &Arc<Font>, index: usize, axis: &Axis, words: &AxisWords) {
-        let look = &Look::of(ui);
+        let look = Look::of(ui);
         let range = axes::range(font, index);
         let names = [words.minimum.as_str(), words.default.as_str(), words.maximum.as_str()];
         let over = ui.allocate_space(vec2(ui.available_width(), OVER)).1;
@@ -276,7 +276,7 @@ impl Form {
 
     /// The map as a line: across the numbers a user sees, up the design units.
     fn map(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, font: &Arc<Font>, axis: &Axis, all: &[Point], words: &AxisWords) {
-        let look = &Look::of(ui);
+        let look = Look::of(ui);
         let index = font.axes.iter().position(|a| a.tag == axis.tag).unwrap_or_default();
         let rect = ui.allocate_space(vec2(ui.available_width(), HIGH)).1;
         let id = ui.scope_id().with("axis.map.points");

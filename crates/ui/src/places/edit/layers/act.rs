@@ -338,7 +338,7 @@ impl Layers {
                 }
             }
             (Key::Color(id), Key::Color(onto)) => {
-                if let Some(here) = self.color.here(cx, &Look::of(ui)) {
+                if let Some(here) = self.color.here(cx, Look::of(ui)) {
                     let shown: Vec<String> = here.layers().iter().rev().map(|(l, _)| l.id.clone()).collect();
                     batch(cx, words.color.as_str(), here.reorder(&moved(&shown, id, onto, edge), id));
                 }
@@ -385,7 +385,7 @@ impl Layers {
             match key {
                 Key::Version(id) | Key::Special(id) => layers.extend(special::together(glyph, id)),
                 Key::Free(id) => layers.push(id.clone()),
-                Key::Color(id) => match self.color.here(cx, &Look::of(ui)) {
+                Key::Color(id) => match self.color.here(cx, Look::of(ui)) {
                     Some(here) => layers.extend(here.kin(id).into_iter().map(|l| l.id.clone())),
                     None => layers.push(id.clone()),
                 },

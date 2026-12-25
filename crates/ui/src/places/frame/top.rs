@@ -74,7 +74,7 @@ fn window_width(ui: &Ui) -> f32 {
 
 fn leading(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
     let words = Env::of(ui).words::<FrameWords>();
-    let look = &Look::of(ui);
+    let look = Look::of(ui);
     let wide = window_width(ui);
     let narrow = wide <= size::NARROW;
     ui.add_space(gap::S);
@@ -140,7 +140,7 @@ fn nav(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp, wide: f32) {
 
 fn trailing(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
     let words = Env::of(ui).words::<FrameWords>();
-    let look = &Look::of(ui);
+    let look = Look::of(ui);
     let wide = window_width(ui);
     let doc = places.doc.clone();
     let (modified, can_undo, can_redo) = doc.as_ref().map_or((false, false, false), |d| (d.modified, d.can_undo, d.can_redo));
@@ -170,7 +170,7 @@ fn trailing(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
 }
 
 fn search_button(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp, words: &FrameWords, wide: f32) {
-    let look = &Look::of(ui);
+    let look = Look::of(ui);
     let word = kit::lay(ui.painter(), words.search.as_str(), font(size::TEXT), look.quiet);
     let key = kit::lay(ui.painter(), &kit::controls::shortcut(ui.ctx(), "Ctrl K"), font(size::CAPTION), look.quiet);
     let with_key = wide > size::NARROWEST;

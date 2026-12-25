@@ -84,7 +84,7 @@ fn made_of_parts(font: &Font, glyph: &str, layer: &str) -> bool {
 
 impl Weights {
     pub(super) fn one_letter(&mut self, ui: &mut Ui, canvas: &Response, cx: &mut PlaceCx<'_>) {
-        let look = &Look::of(ui);
+        let look = Look::of(ui);
         let words = Env::of(ui).words::<WeightsWords>();
         let paper = ui.max_rect();
         let name = Arc::clone(&cx.glyph);
@@ -132,7 +132,7 @@ impl Weights {
     }
 
     fn column(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, cell: &Cell, words: &WeightsWords) {
-        let look = &Look::of(ui);
+        let look = Look::of(ui);
         let Cell { column, letter, rect, stage, held } = cell;
         let held = *held;
         let painter = ui.painter().with_clip_rect(ui.clip_rect().intersect(*rect));
@@ -215,7 +215,7 @@ impl Weights {
     /// Stem, left, width and right: each one a field once it is pressed, where there is a drawing to change. Tab writes the
     /// number and goes on to the next one of the same drawing.
     fn numbers(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, cell: &Cell, words: &WeightsWords) {
-        let look = &Look::of(ui);
+        let look = Look::of(ui);
         let Cell { column, letter, rect, .. } = cell;
         let glyph = Arc::clone(&cx.glyph);
         let stem = self.stems.of(letter, cx.view.em());

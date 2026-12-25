@@ -28,7 +28,7 @@ pub fn icon_button(ui: &mut Ui, icon: Icon, name: &str, keys: &str, on: Option<b
         Some(on) => press_on(ui, rect, id, name, enabled, on),
         None => press(ui, rect, id, name, enabled),
     };
-    let look = &Look::of(ui);
+    let look = Look::of(ui);
     let pressed = on == Some(true);
     if pressed || (enabled && response.hovered()) {
         ui.painter().rect_filled(rect, look.radius, if pressed { look.soft } else { look.hover });
@@ -105,7 +105,7 @@ pub fn focus_ring(ui: &Ui, response: &Response, rect: Rect, look: &Look) {
 
 /// A button with words on the full width it is given, or as wide as its words.
 pub fn button(ui: &mut Ui, words: &str, wide: bool, enabled: bool) -> Response {
-    let look = &Look::of(ui);
+    let look = Look::of(ui);
     let words_wide = lay(ui.painter(), words, font(size::TEXT), look.text).size().x;
     let width = if wide { ui.available_width() } else { words_wide + 2.0 * gap::M };
     let rect = room(ui, width, size::control() + 2.0);
@@ -126,7 +126,7 @@ pub fn button(ui: &mut Ui, words: &str, wide: bool, enabled: bool) -> Response {
 
 /// Choices beside each other on a track, one of them on. Returns the one that was pressed.
 pub fn segments<T: Copy + PartialEq>(ui: &mut Ui, now: T, choices: &[(T, &str, &str)]) -> Option<T> {
-    let look = &Look::of(ui);
+    let look = Look::of(ui);
     let laid: Vec<_> = choices.iter().map(|(_, words, _)| lay(ui.painter(), words, font(size::TEXT), look.quiet)).collect();
     let width: f32 = laid.iter().map(|g| g.size().x + 2.0 * gap::M).sum::<f32>() + 4.0;
     let track = room(ui, width, size::control());
@@ -154,7 +154,7 @@ pub fn segments<T: Copy + PartialEq>(ui: &mut Ui, now: T, choices: &[(T, &str, &
 
 /// A place in the top bar.
 pub fn nav_button(ui: &mut Ui, words: &str, id: &str, on: bool, side: f32) -> Response {
-    let look = &Look::of(ui);
+    let look = Look::of(ui);
     // The words do not move when they turn bold.
     let wide = lay(ui.painter(), words, font(size::TEXT), look.quiet).size().x;
     let rect = room(ui, wide + 2.0 * side, size::control());
@@ -181,7 +181,7 @@ pub fn pick_width(ui: &Ui, words: &str) -> f32 {
 /// Words with an arrow that open a list of choices. An entry can have other words while the list is closed
 /// (`Entry::closed_label`). Returns the choice picked.
 pub fn pick<T: craft::behavior::Value>(ui: &mut Ui, name: &str, now: &T, choices: &[craft::ui::contract::Entry<T>], width: f32) -> Option<T> {
-    let look = &Look::of(ui);
+    let look = Look::of(ui);
     let words = choices.iter().find(|e| e.value() == Some(now)).map(|e| e.face_label().as_str().to_string()).unwrap_or_default();
     let rect = room(ui, width, size::control());
     let response = ui.interact(rect, ui.scope_id().with(("pick", key(ui, name))), Sense::click());
@@ -211,7 +211,7 @@ pub fn size_slider(ui: &mut Ui, name: &str, value: &mut f32, range: std::ops::Ra
 
 /// As [`size_slider`], with a hint that says more than the name.
 pub fn size_slider_told(ui: &mut Ui, (name, hint): (&str, &str), value: &mut f32, range: std::ops::RangeInclusive<f32>, width: f32) -> bool {
-    let look = &Look::of(ui);
+    let look = Look::of(ui);
     let (low, high) = (*range.start(), *range.end());
     let rect = room(ui, width + 34.0, size::control());
     let way = Way::of(rect);
@@ -243,7 +243,7 @@ pub fn size_slider_told(ui: &mut Ui, (name, hint): (&str, &str), value: &mut f32
 /// The title of a section of a pane: it folds the section. `tip` says what the thing is that it names, and may be empty.
 /// Give each a scope of its own. Returns whether it was pressed.
 pub fn title(ui: &mut Ui, words: &str, tip: &str, count: Option<usize>, folded: bool, held: bool) -> bool {
-    let look = &Look::of(ui);
+    let look = Look::of(ui);
     let rect = room(ui, ui.available_width(), size::line(20.0));
     let way = Way::of(rect);
     let area = Rect::from_min_max(pos2(rect.left() - gap::M - 2.0, rect.top()), rect.max);
@@ -271,7 +271,7 @@ pub fn tip(ui: &Ui, id: impl std::hash::Hash + std::fmt::Debug, rect: Rect, word
 
 /// A round mark one can set. Returns whether it was pressed.
 pub fn dot(ui: &mut Ui, name: &str, fill: Option<egui::Color32>, on: bool) -> bool {
-    let look = &Look::of(ui);
+    let look = Look::of(ui);
     let rect = room(ui, 20.0, 24.0);
     let response = press_on(ui, rect, ui.scope_id().with(("dot", key(ui, name))), name, true, on);
     if response.hovered() {
@@ -286,7 +286,7 @@ pub fn dot(ui: &mut Ui, name: &str, fill: Option<egui::Color32>, on: bool) -> bo
 
 /// A row of a list: an icon, words, a quiet word at the end.
 pub fn row(ui: &mut Ui, icon: Option<Icon>, words: &str, quiet: &str, on: bool) -> Response {
-    let look = &Look::of(ui);
+    let look = Look::of(ui);
     let rect = room(ui, ui.available_width(), size::row(32.0));
     let response = press_on(ui, rect, ui.scope_id().with(("row", words)), words, true, on);
     if on || response.hovered() {
@@ -320,7 +320,7 @@ pub fn switch_told(ui: &mut Ui, words: &str, tip: &str, on: bool) -> bool {
 }
 
 fn switch_row(ui: &mut Ui, words: &str, on: bool) -> Response {
-    let look = &Look::of(ui);
+    let look = Look::of(ui);
     let rect = room(ui, ui.available_width(), size::row(32.0));
     let response = press_on(ui, rect, ui.scope_id().with(("switch", key(ui, words))), words, true, on);
     if response.hovered() {

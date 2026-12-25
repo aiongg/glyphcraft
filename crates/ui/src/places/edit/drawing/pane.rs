@@ -86,7 +86,7 @@ pub fn back_to_paper(ui: &Ui, cx: &PlaceCx<'_>, typed: &kit::Typed) {
 
 /// A letter with words under it: `at` tells it from others of its name.
 fn tile(ui: &mut Ui, cx: &PlaceCx<'_>, at: usize, drawn: &Drawn, name: &str, on: bool) -> Response {
-    let look = &Look::of(ui);
+    let look = Look::of(ui);
     let scale = LETTER / (cx.view.em() as f32 * 1.14);
     let wide = drawn.width as f32 * scale;
     let under = kit::text::lay_in(ui.painter(), name, font(size::CAPTION), look.quiet, 84.0);
@@ -155,7 +155,7 @@ impl Draw {
             ui.add_space(gap::S);
             let own = Some(version_name(layer)).filter(|n| !n.is_empty()).unwrap_or(words.between.as_str());
             let rect = ui.allocate_space(vec2(ui.available_width(), 20.0)).1;
-            let look = &Look::of(ui);
+            let look = Look::of(ui);
             kit::lay_line(ui, rect.left_center(), &words.beside.fill(&[("name", own)]), font(size::SMALL), look.quiet, rect.width());
             if wide(ui, &words.back_to.fill(&[("weight", name.as_str())])) {
                 let held = Arc::clone(&cx.glyph);
@@ -205,7 +205,7 @@ impl Draw {
                     let response = tile(ui, cx, *i, &cx.view.shown(base).0, base, chosen.contains(i));
                     if !cell::stands(&cx.view, base) {
                         let room = Rect::from_min_size(response.rect.min, vec2(response.rect.width(), LETTER)).shrink(2.0);
-                        cell::pale(ui.painter(), &Look::of(ui), &cx.view, base, room);
+                        cell::pale(ui.painter(), Look::of(ui), &cx.view, base, room);
                     }
                     if response.double_clicked() {
                         opened = Some(Arc::clone(base));

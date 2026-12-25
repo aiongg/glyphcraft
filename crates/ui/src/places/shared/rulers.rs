@@ -77,7 +77,7 @@ impl Rulers {
 
     /// Draws them over the paper.
     pub fn paint(&self, ui: &Ui) {
-        let look = &Look::of(ui);
+        let look = Look::of(ui);
         let face = font(size::RULER_NUMBER);
         let stroke = Stroke::new(1.0, look.dot);
         let whole = ui.painter();

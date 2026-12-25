@@ -32,7 +32,7 @@ const LEADS: [f64; 4] = [100.0, 120.0, 140.0, 160.0];
 
 /// The knob and track of a switch, in `rect`.
 pub fn track(ui: &Ui, rect: Rect, on: bool) {
-    let look = &Look::of(ui);
+    let look = Look::of(ui);
     ui.painter().rect_filled(rect, rect.height() / 2.0, if on { look.hold } else { look.track });
     let radius = rect.height() / 2.0;
     let knob = pos2(if on { rect.right() - radius } else { rect.left() + radius }, rect.center().y);
@@ -45,7 +45,7 @@ pub const TRACK: egui::Vec2 = vec2(26.0, 16.0);
 /// Draws an example at the end of `room` one begins to read at, no wider than the room: the letters before a feature and,
 /// after an arrow, what they become. The letters of each side stand as the font sets them.
 pub fn example(ui: &Ui, view: &View, ink: &Ink, sample: &Sample, room: Rect, letters: f32, colour: Color32) {
-    let look = &Look::of(ui);
+    let look = Look::of(ui);
     let (at, most, way) = (room.left_center(), room.width(), Way::of(room));
     let arrow = if sample.after.is_empty() { 0.0 } else { 26.0 };
     let one = letters / view.em() as f32;
@@ -301,7 +301,7 @@ impl Proof {
 
     /// The features a reader switches: first those that change something on this page.
     fn switches(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &ProofWords) {
-        let look = &Look::of(ui);
+        let look = Look::of(ui);
         let t = Tongue::of(ui);
         let weight = cx.view.weight;
         let setting = self.shapers.of(cx, weight);

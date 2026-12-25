@@ -391,7 +391,7 @@ impl Kern {
 
     /// The pairs `shown` that one sees; returns the one that was pressed.
     fn gap_rows(&self, ui: &mut Ui, cx: &PlaceCx<'_>, (view, held): (&View, Option<&Pair>), shown: &[usize], words: &KernToolWords) -> Option<Pair> {
-        let look = &Look::of(ui);
+        let look = Look::of(ui);
         let (gaps, _) = self.sheet.now(cx, view)?;
         let mut picked = None;
         kit::bare_scroll(ui);

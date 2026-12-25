@@ -59,7 +59,7 @@ pub fn badge_size(ui: &Ui, text: &str) -> Vec2 {
 /// press does, `keys` is the key that does the same. The text may be that name itself.
 #[allow(clippy::too_many_arguments)]
 pub fn badge(ui: &mut Ui, centre: Pos2, id: Id, own: bool, text: &str, name: &str, keys: &str, enabled: bool) -> Response {
-    let look = &Look::of(ui);
+    let look = Look::of(ui);
     let rect = Rect::from_center_size(centre, badge_size(ui, text));
     let label = if text == name { name.to_string() } else { Env::of(ui).words::<KitWords>().told.fill(&[("name", name), ("value", text)]) };
     let response = press(ui, rect, id, &label, enabled);

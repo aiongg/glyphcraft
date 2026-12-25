@@ -79,7 +79,7 @@ pub struct Lines {
 impl Lines {
     /// Shows `texts`, a row for each, over the width of `ui`. `id` differs for each list. Returns the row that was pressed.
     pub fn show(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, id: usize, texts: &[String], dress: Dress<'_>) -> Option<usize> {
-        let look = &Look::of(ui);
+        let look = Look::of(ui);
         let high = height();
         let room = ui.allocate_space(vec2(ui.available_width(), high * texts.len() as f32)).1;
         let clip = ui.clip_rect();

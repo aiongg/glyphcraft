@@ -492,7 +492,7 @@ fn pictures(ui: &mut Ui, work: &mut Work, words: &ImportOutlinesWords, done: &mu
 
 /// The open letter as it will be, and below it its code, or why the file can't become a part of it.
 fn whole_letter(ui: &Ui, rect: Rect, work: &Work) {
-    let look = &Look::of(ui);
+    let look = Look::of(ui);
     let Some(item) = work.plan.items.first() else { return };
     let frame = Rect::from_min_size(rect.min, vec2(rect.width(), PART_PICTURE));
     let edge = Stroke::new(1.0, if item.problem.is_some() { look.bad } else { look.edge });
@@ -512,7 +512,7 @@ fn code_words(item: &Item) -> String {
 
 /// The file at the place `at`: its picture, its name, and its code, or what to do about the name, or why it can't be imported.
 fn file(ui: &mut Ui, rect: Rect, at: usize, work: &mut Work, words: &ImportOutlinesWords, done: &mut Done) {
-    let look = &Look::of(ui);
+    let look = Look::of(ui);
     let Some(item) = work.plan.items.get(at) else { return };
     let wrong = item.taken || item.problem.is_some();
     let frame = Rect::from_min_size(rect.min, vec2(rect.width(), PICTURE));
@@ -567,7 +567,7 @@ fn left_out(ui: &Ui, frame: Rect, at: usize, work: &Work) {
 /// The drawing in `room` as it will stand in the font: the letter field fills the height. What the letter has already that
 /// the drawing becomes a part of is pale behind it.
 fn paint(ui: &Ui, room: Rect, at: usize, item: &Item, work: &Work) {
-    let (look, metrics) = (&Look::of(ui), &work.stand.metrics);
+    let (look, metrics) = (Look::of(ui), &work.stand.metrics);
     let scale = (room.height() - 2.0 * MARGIN) / (metrics.ascender - metrics.descender) as f32;
     if !(scale.is_finite() && scale > 0.0) {
         return;

@@ -222,7 +222,7 @@ impl Glyphs {
 
 /// A glyph with its name now and the one it gets, red with the reason where it cannot have that.
 fn row(ui: &mut Ui, nth: usize, one: &New, words: &RenameWords) {
-    let look = &Look::of(ui);
+    let look = Look::of(ui);
     let rect = ui.allocate_space(vec2(ui.available_width(), part::row())).1;
     let inner = rect.shrink2(vec2(part::SIDE, 0.0));
     let half = (inner.width() - size::icon()) / 2.0;

@@ -253,7 +253,7 @@ fn resolved(scheme: &Scheme, look: &Look, color: &Color) -> Rgba {
 impl Colors {
     /// The sections Fill and Stroke, while shapes of a full-color layer are selected.
     pub fn fill(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
-        let look = &Look::of(ui);
+        let look = Look::of(ui);
         let Some(here) = self.here(cx, look) else { return };
         if cx.old_window().view.edit_background {
             return;
@@ -375,7 +375,7 @@ impl Colors {
     /// The swatch of a shape's color, with its colors to choose from.
     #[allow(clippy::too_many_arguments)]
     fn shape_color(&mut self, ui: &mut Ui, what: &str, name: &str, here: &Here, now: Paint, set: &dyn Fn(Paint) -> Vec<Value>, cx: &mut PlaceCx<'_>) {
-        let look = &Look::of(ui);
+        let look = Look::of(ui);
         let swatch = popover::swatch(ui, name, here.scheme.shade(now, look.ink));
         if swatch.clicked() {
             self.toggle("shape", what);

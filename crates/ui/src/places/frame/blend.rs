@@ -89,7 +89,7 @@ enum Do {
 
 /// The sign in the upper corner of `cell`, the room of a weight, for the drawing `bad`.
 pub fn sign(ui: &mut Ui, cell: Rect, id: Id, bad: &Bad, made: &dyn Place, cx: &mut PlaceCx<'_>) {
-    let look = &Look::of(ui);
+    let look = Look::of(ui);
     let (frame, words) = (Env::of(ui).words::<FrameWords>(), Env::of(ui).words::<WeightsWords>());
     let side = size::icon() + gap::XS;
     let at = Rect::from_min_size(pos2(cell.right() - side - gap::XS, cell.top() + gap::XS), Vec2::splat(side));

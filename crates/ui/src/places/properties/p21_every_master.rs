@@ -150,7 +150,7 @@ fn values(ui: &Ui, rect: Rect, [x, y]: [&str; 2]) -> f32 {
 /// The row of a master. Gives what its check is to be. The `last` one that is checked stays.
 fn row(ui: &mut Ui, line: &Line, last: bool) -> Option<bool> {
     let rect = ui.allocate_space(vec2(ui.available_width(), part::row())).1;
-    let look = &Look::of(ui);
+    let look = Look::of(ui);
     let square = Rect::from_min_size(rect.min, vec2(part::BOX, rect.height()));
     let way = Way::of(rect);
     let turned = salted(ui, &line.id, |ui| check_at(ui, way.rect(square), &line.name, Some(line.on), line.at.is_none() || (line.on && last)));

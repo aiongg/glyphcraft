@@ -49,7 +49,7 @@ pub enum Pick {
 
 /// A swatch one presses for its colors.
 pub fn swatch(ui: &mut Ui, name: &str, fill: Option<Color32>) -> Response {
-    let look = &Look::of(ui);
+    let look = Look::of(ui);
     let rect = ui.allocate_space(vec2(LINE, size::control())).1;
     let response = kit::press(ui, rect, ui.scope_id().with(("swatch", kit::key(ui, name))), name, true);
     if response.hovered() {
@@ -62,7 +62,7 @@ pub fn swatch(ui: &mut Ui, name: &str, fill: Option<Color32>) -> Response {
 
 /// The same mark for a color that is as it is.
 pub fn still(ui: &mut Ui, fill: Color32) {
-    let look = &Look::of(ui);
+    let look = Look::of(ui);
     let rect = ui.allocate_space(vec2(LINE, size::control())).1;
     ui.painter().circle(rect.center(), 7.0, fill, Stroke::new(1.0, look.edge));
 }
@@ -71,7 +71,7 @@ pub fn still(ui: &mut Ui, fill: Color32) {
 pub fn show(ui: &mut Ui, opener: &Response, open: &mut bool, scheme: &Scheme, now: Paint, shared: usize) -> Vec<Pick> {
     let words = Env::of(ui).words::<ColorWords>();
     let picks = over(ui, opener, open, words.change_color.as_str(), |ui| {
-        let look = &Look::of(ui);
+        let look = Look::of(ui);
         let mut picks = Vec::new();
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing = vec2(gap::XS, 0.0);

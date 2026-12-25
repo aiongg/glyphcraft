@@ -115,7 +115,7 @@ impl Form {
             EntryKind::Class => cx.app.tongue.count(read.glyphs.len()),
             _ => String::new(),
         };
-        let (view, ink, look) = (cx.view.clone(), cx.ink, &Look::of(ui));
+        let (view, ink, look) = (cx.view.clone(), cx.ink, Look::of(ui));
         let few = read.glyphs.get(..PICTURED).unwrap_or(&read.glyphs);
         let paint = |ui: &Ui, rect: Rect| picture::small(ui, rect, (&view, ink), few, part::STRIP_GLYPH, look.ink);
         let sign = match key.kind {
@@ -194,7 +194,7 @@ impl Form {
 pub fn filed(ui: &mut Ui, tag: &str, made: &[Arc<str>], on: bool, cx: &mut PlaceCx<'_>) -> Option<bool> {
     let words = Env::of(ui).words::<FeatureFormWords>();
     let (english, title) = (effects::name(tag), effects::name_in(&cx.app.tongue, tag).into_owned());
-    let (view, ink, look) = (cx.view.clone(), cx.ink, &Look::of(ui));
+    let (view, ink, look) = (cx.view.clone(), cx.ink, Look::of(ui));
     let paint = |ui: &Ui, rect: Rect| picture::small(ui, rect, (&view, ink), made, part::STRIP_GLYPH, look.ink);
     let sign = if made.is_empty() { Kind::Icon(Icon::Joined) } else { Kind::Paint(&paint) };
     what(ui, sign, &title, if english == tag { "" } else { tag }, Vec::new());

@@ -191,7 +191,7 @@ impl Map {
 
     /// The lines at the places of the masters and styles, with their numbers.
     fn lines(&self, ui: &Ui, frame: &Frame, rect: Rect) {
-        let look = &Look::of(ui);
+        let look = Look::of(ui);
         let (inner, face, hair) = (frame.inner, font(size::CAPTION), Stroke::new(1.0, look.hair));
         let across = &frame.across;
         let mut free = f32::NEG_INFINITY;
@@ -231,7 +231,7 @@ impl Map {
 
     /// The names of the axes; in a font with more than [`NAMED`] lists to choose others from.
     fn names(&mut self, ui: &mut Ui, cx: &PlaceCx<'_>, frame: &Frame, rect: Rect, words: &MastersWords) {
-        let look = &Look::of(ui);
+        let look = Look::of(ui);
         let all = &cx.view.doc.font.axes;
         let names: Vec<String> = all.iter().map(|axis| axis_names::called(ui, &axis.tag, &axis.name)).collect();
         if all.len() <= NAMED {
@@ -288,7 +288,7 @@ fn cross(ui: &Ui, frame: &Frame, rect: Rect, held: &[f64]) {
 }
 
 fn dot(ui: &Ui, frame: &Frame, row: &Listed, held: &[f64], id: egui::Id, words: &MastersWords) {
-    let look = &Look::of(ui);
+    let look = Look::of(ui);
     let at = frame.at(&row.weight.location);
     let faint = |colour: egui::Color32| if behind(frame, row, held) { colour.gamma_multiply(BEHIND) } else { colour };
     if let Pick::Master(_) = row.pick {

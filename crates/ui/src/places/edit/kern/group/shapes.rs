@@ -261,7 +261,7 @@ pub(super) fn show(page: &mut Page, ui: &mut Ui, mut state: Box<Shaping>, cx: &m
         let high = if windows::is_apart(ui) { HIGH } else { most_high };
         let high = panel::dialog_room(ui).map_or(high, |room| high.min(room));
         let whole = ui.allocate_space(vec2(ui.available_width(), high)).1;
-        let look = &Look::of(ui);
+        let look = Look::of(ui);
         ui.painter().hline(whole.x_range(), whole.top() + 0.5, look.rule());
         let over = Rect::from_min_max(whole.min + vec2(0.0, 1.0), whole.max);
         let how = Rect::from_min_max(over.min, pos2(over.left() + HOW.min(over.width() / 2.0), over.bottom()));
@@ -343,7 +343,7 @@ impl Shaping {
 
     /// The groups that are offered.
     fn list(&self, ui: &mut Ui, (view, ink): (&View, &Ink), all: &Both, (words, own): (&GroupWords, &ShapeGroupsWords), done: &mut Done) {
-        let look = &Look::of(ui);
+        let look = Look::of(ui);
         if self.offered.is_empty() {
             if !self.waits {
                 let at = ui.max_rect().min + vec2(part::DIALOG_SIDE, part::DIALOG_SIDE);

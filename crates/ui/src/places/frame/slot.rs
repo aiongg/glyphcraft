@@ -16,7 +16,7 @@ use crate::places::{Parts, def};
 
 /// Shows a slot in `rect`; `second` is the one beside the first.
 pub fn show(ui: &mut Ui, rect: Rect, places: &mut Places, app: &mut GlyphCraftApp, second: bool) {
-    let look = &Look::of(ui);
+    let look = Look::of(ui);
     let Some((parts, clean)) = places.with(app, second, |made, cx| (made.parts(cx), made.clean())) else { return };
     let slot = if second { places.second.as_mut() } else { Some(&mut places.first) };
     if let Some(slot) = slot {
@@ -64,7 +64,7 @@ pub fn show(ui: &mut Ui, rect: Rect, places: &mut Places, app: &mut GlyphCraftAp
 
 /// The bar of the second place: which place it is, whether it follows the first, and closing it.
 fn guest_head(ui: &mut Ui, head: Rect, places: &mut Places, app: &mut GlyphCraftApp, parts: Parts) {
-    let look = &Look::of(ui);
+    let look = Look::of(ui);
     let words = Env::of(ui).words::<FrameWords>();
     ui.painter().rect_filled(head, 0.0, look.frame);
     let now = places.second.as_ref().map_or("", |s| s.place);
@@ -107,7 +107,7 @@ fn guest_head(ui: &mut Ui, head: Rect, places: &mut Places, app: &mut GlyphCraft
 }
 
 fn panes(ui: &mut Ui, rect: Rect, places: &mut Places, app: &mut GlyphCraftApp, second: bool, parts: Parts, clean: bool) {
-    let look = &Look::of(ui);
+    let look = Look::of(ui);
     let words = Env::of(ui).words::<FrameWords>();
     let bare = places.window.bare;
     let setup = if second { places.window.second.clone().unwrap_or_default() } else { places.window.first.clone() };
@@ -175,7 +175,7 @@ fn panes(ui: &mut Ui, rect: Rect, places: &mut Places, app: &mut GlyphCraftApp, 
 /// The middle of a place with the row of weights under it, as far as it has one and `row` asks for it.
 #[expect(clippy::too_many_arguments, reason = "the slot's parts, handed on by its two frames")]
 pub fn centre(ui: &mut Ui, rect: Rect, places: &mut Places, app: &mut GlyphCraftApp, second: bool, parts: Parts, clean: bool, row: bool) {
-    let look = &Look::of(ui);
+    let look = Look::of(ui);
     let words = Env::of(ui).words::<FrameWords>();
     let linked = second && places.window.second.as_ref().is_some_and(|setup| setup.linked);
     let mut middle = rect;
@@ -251,7 +251,7 @@ pub fn grip(ui: &Ui, rect: Rect, id: impl std::hash::Hash + std::fmt::Debug, nam
         used::passes(ui.ctx());
     }
     if response.hovered() || response.dragged() {
-        let look = &Look::of(ui);
+        let look = Look::of(ui);
         let line = Stroke::new(2.0, look.hold);
         if rect.width() < rect.height() {
             ui.painter().vline(rect.center().x - 0.5, rect.y_range(), line);

@@ -60,7 +60,7 @@ pub fn rows(ui: &Ui) -> Vec<MenuRow> {
 pub(super) fn over_foot(ui: &Ui) -> (Rect, Rect) {
     let all = ui.available_rect_before_wrap();
     let line = (all.bottom() - part::foot()).max(all.top());
-    let look = &Look::of(ui);
+    let look = Look::of(ui);
     ui.painter().rect_filled(Rect::from_min_max(pos2(all.left(), line), all.max), 0.0, look.pane);
     ui.painter().hline(all.x_range(), line + 0.5, look.rule());
     (Rect::from_min_max(all.min, pos2(all.right(), line)), Rect::from_min_max(pos2(all.left(), line + 1.0), all.max))
@@ -85,7 +85,7 @@ pub(super) fn draw_pair(ui: &Ui, view: &View, ink: &Ink, pair: &Pair, (rect, siz
     };
     let clip = ui.painter().with_clip_rect(rect.expand2(egui::vec2(part::XS, 0.0)).intersect(ui.clip_rect()));
     let stage = Stage { origin: pos2(left, rect.center().y + view.em() as f32 * scale * 0.35), scale };
-    cell::line(&clip, &Look::of(ui), view, ink, &line, stage, colour);
+    cell::line(&clip, Look::of(ui), view, ink, &line, stage, colour);
 }
 
 impl Kern {

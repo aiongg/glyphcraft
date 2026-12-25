@@ -498,7 +498,7 @@ impl Place for Info {
         let now = (cx.view.doc.id, cx.view.doc.revision);
         self.named.keep(cx, ui.ctx(), &now, "font info names", names::read);
         let words = Env::of(ui).words::<InfoWords>();
-        let look = &Look::of(ui);
+        let look = Look::of(ui);
         let room = ui.max_rect();
         let wide = if room.width() < NARROW { LIST_NARROW } else { LIST };
         let left = Rect::from_min_max(room.min, pos2(room.left() + wide, room.bottom()));

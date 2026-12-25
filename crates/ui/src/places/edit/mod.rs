@@ -2432,7 +2432,7 @@ impl Edit {
 
     /// The weights of the lines that have one of their own, behind their last letters.
     fn weights_of_lines(&self, ui: &Ui) {
-        let look = &Look::of(ui);
+        let look = Look::of(ui);
         let held = self.canvas.held().map(|(line, _)| (line.text, line.row));
         for line in self.canvas.laid.lines.get(self.canvas.laid.seen(&self.canvas.eye)).unwrap_or_default() {
             let own = self.canvas.stack.get(line.text).is_some_and(Text::has_own_places);
@@ -2638,7 +2638,7 @@ impl Place for Edit {
             self.point(ui, paper, cx);
         }
         self.canvas.follow_zoom();
-        let look = &Look::of(ui);
+        let look = Look::of(ui);
         let ink = cx.ink;
         let painter = ui.painter().clone();
         let open = self.canvas.held_spot().filter(|_| draws);

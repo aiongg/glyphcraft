@@ -191,7 +191,7 @@ pub(crate) fn group_side(side: Side) -> GroupSide {
 pub(crate) fn picture(ui: &Ui, view: &View, ink: &Ink, name: &str, (rect, high): (Rect, f32)) {
     let scale = high / view.em() as f32;
     let base = rect.center().y + high * 0.35;
-    let look = &Look::of(ui);
+    let look = Look::of(ui);
     cell::letter(ui.painter(), look, view, ink, name, Cell { room: rect, base, scale }, look.ink);
 }
 
@@ -405,7 +405,7 @@ pub(crate) fn draw_others(ui: &Ui, view: &View, ink: &Ink, group: &Group, room: 
 
 /// Draws the glyphs `names` in `room` of a row, as many as fit.
 pub(crate) fn draw_row<'n>(ui: &Ui, view: &View, ink: &Ink, names: impl IntoIterator<Item = &'n str>, room: Rect) {
-    let look = &Look::of(ui);
+    let look = Look::of(ui);
     cell::row(ui.painter(), look, view, ink, names, (room, part::ROW_GLYPH), look.quiet);
 }
 

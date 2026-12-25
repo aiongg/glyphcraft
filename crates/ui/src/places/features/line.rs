@@ -152,7 +152,7 @@ impl FeaturesPlace {
     /// Draws the lines at the top of the paper; returns where they end.
     pub(super) fn line(&mut self, ui: &mut Ui, model: &FeaturesModel, cx: &mut PlaceCx<'_>) -> f32 {
         let words = Env::of(ui).words::<FeaturesWords>();
-        let look = &Look::of(ui);
+        let look = Look::of(ui);
         let paper = ui.max_rect();
         let weight = cx.view.weight;
         let setting = self.shapers.of(cx, weight);
@@ -269,7 +269,7 @@ struct Drawing<'a> {
 impl Drawing<'_> {
     /// Draws a line from `y` on, with the word before it; returns where it ends.
     fn show(&self, ui: &Ui, line: &SetLine, (word, tint): (&str, egui::Color32), y: f32) -> f32 {
-        let look = &Look::of(ui);
+        let look = Look::of(ui);
         let size_ = self.shown.size;
         let scale = size_ / self.view.em() as f32;
         let end = (y + (HEIGHT * size_).max(part::field())).round();

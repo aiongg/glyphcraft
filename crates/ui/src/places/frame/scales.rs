@@ -116,7 +116,7 @@ pub struct Did {
 
 /// The head of an axis in `rect`: its name, its number and the way back to where the font starts from.
 pub fn head(ui: &mut Ui, rect: Rect, id: Id, axis: &Axis, stands: Stands, words: &FrameWords) -> Did {
-    let look = &Look::of(ui);
+    let look = Look::of(ui);
     let scale = &axis.scale;
     let mut did = Did::default();
     let mut right = rect.right();
@@ -203,7 +203,7 @@ fn value(axis: &Axis, dots: &[Dot], x: f32) -> Option<f64> {
 
 /// The track of an axis in `area`, with the handle where it stands. Returns where it was led to.
 pub fn track(ui: &mut Ui, area: Rect, id: Id, axis: &Axis, dots: &[Dot], line: Line) -> (Option<Response>, Option<f64>) {
-    let look = &Look::of(ui);
+    let look = Look::of(ui);
     let scale = &axis.scale;
     let (Some(first), Some(last)) = (dots.first(), dots.last()) else { return (None, None) };
     let y = area.center().y;

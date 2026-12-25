@@ -103,7 +103,7 @@ impl Form {
         let Some(weight) = cx.view.weight().cloned() else { return };
         let (view, ink) = (&cx.view, cx.ink);
         let paint = |ui: &Ui, room: Rect| {
-            let look = &Look::of(ui);
+            let look = Look::of(ui);
             cell::fitted(ui.painter(), look, view, ink, mark, (room, room.height() / view.em() as f32), look.ink);
         };
         panel::what(ui, Kind::Paint(&paint), mark, "", Vec::new());

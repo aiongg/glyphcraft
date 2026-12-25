@@ -57,7 +57,7 @@ pub fn line(ui: &mut Ui) {
 
 /// Quiet words before a control.
 pub fn label(ui: &mut Ui, words: &str) {
-    let look = &Look::of(ui);
+    let look = Look::of(ui);
     let wide = kit::lay(ui.painter(), words, font(part::TEXT), look.quiet).size().x;
     let rect = room(ui, wide.ceil() + 2.0);
     let way = Way::of(rect);

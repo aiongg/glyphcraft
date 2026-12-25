@@ -60,7 +60,7 @@ pub fn devices(ui: &mut Ui, model: &Model, w: &PrefsWords, sent: &mut Vec<Msg>) 
                 let side = rows::SLOT;
                 let copy = Rect::from_min_size(pos2(at.right() - side, at.center().y - side / 2.0), vec2(side, side));
                 let wide = (at.width() - side - part::M).max(1.0);
-                let look = &Look::of(ui);
+                let look = Look::of(ui);
                 let start = if way.turns() { cells.control.right() - wide } else { cells.control.left() };
                 kit::lay_line(ui, pos2(start, at.center().y), address, font(part::TEXT), look.text, wide);
                 if panel::IconButton::new(Icon::Copy, w.copy_address.as_str()).show(ui, way.rect(copy)).clicked() {
@@ -125,7 +125,7 @@ pub fn extensions(ui: &mut Ui, model: &Model, local: &mut Local, w: &PrefsWords,
     if indexes.rows.is_empty() {
         rows::note(ui, w.no_sources.as_str());
     }
-    let look = &Look::of(ui);
+    let look = Look::of(ui);
     for (nth, row) in indexes.rows.iter().enumerate() {
         let line = ui.allocate_space(vec2(ui.available_width(), rows::ROW)).1;
         let way = Way::of(line);
@@ -193,7 +193,7 @@ pub fn extensions(ui: &mut Ui, model: &Model, local: &mut Local, w: &PrefsWords,
         rows::note(ui, words.full.as_str());
     }
     if let Some(problem) = &indexes.problem {
-        let look = &Look::of(ui);
+        let look = Look::of(ui);
         let why = plain_text::refusal(&t, problem, None);
         let laid = kit::lay_lines(ui.painter(), &why, font(part::TEXT), look.text, ui.available_width());
         let row = ui.allocate_space(vec2(ui.available_width(), laid.size().y)).1;

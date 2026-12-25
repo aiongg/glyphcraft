@@ -177,7 +177,7 @@ impl<'a> Row<'a> {
 
     /// Shows it. The response is for a menu ([`super::context_menu`]) and for a drag.
     pub fn show(self, ui: &mut Ui) -> (Response, Option<RowTurn>) {
-        let look = &Look::of(ui);
+        let look = Look::of(ui);
         let given = ui.allocate_space(vec2(ui.available_width(), self.high)).1;
         let rect = if self.plain { given } else { over_margins(ui, given) };
         let id = ui.scope_id().with(self.id);
@@ -301,7 +301,7 @@ fn pressed(ui: &Ui, response: &Response) -> Option<RowTurn> {
 
 /// The small quiet words over a list: what its columns are, or how many it has. `left` stands where one begins to read.
 pub fn over_list(ui: &mut Ui, left: &str, right: &str) {
-    let look = &Look::of(ui);
+    let look = Look::of(ui);
     let rect = ui.allocate_space(vec2(ui.available_width(), part::over_list())).1;
     let rect = over_margins(ui, rect).shrink2(vec2(part::SIDE, 0.0));
     let (way, face) = (Way::of(rect), font(part::OVER_LIST));
@@ -501,7 +501,7 @@ impl<'a> LayerRow<'a> {
     }
 
     fn show_in(mut self, ui: &mut Ui, rect: Rect) -> (Response, Option<LayerTurn>) {
-        let look = &Look::of(ui);
+        let look = Look::of(ui);
         let response = pressable(ui, rect, ui.scope_id().with("layer"), self.name, (self.on, false, !self.renaming));
         let over = ui.rect_contains_pointer(rect);
         if over && !self.icons.is_empty() {
@@ -621,7 +621,7 @@ fn end(right: &mut f32, middle: f32) -> Rect {
 
 /// A sign of a row that is on or off. It can be pressed where nothing of it shows, too.
 fn toggle(ui: &Ui, at: Rect, id: &str, (shown, on, name): (Option<(Icon, Color32)>, bool, &str)) -> bool {
-    let look = &Look::of(ui);
+    let look = Look::of(ui);
     let response = press_on(ui, at, ui.scope_id().with(id), name, true, on);
     if response.hovered() {
         ui.painter().rect_filled(at, look.radius_chip, look.hover);
@@ -642,7 +642,7 @@ fn rename(ui: &mut Ui, rect: Rect, name: &str) -> Option<LayerTurn> {
     // The last pass it showed in, and whether it had the keyboard. After a gap it is another renaming.
     let held = ui.data(|d| d.get_temp::<(u64, bool)>(id)).is_some_and(|(last, held)| held && pass.saturating_sub(last) <= 1);
     let at = Rect::from_center_size(rect.center(), vec2(rect.width(), part::chip()));
-    let look = &Look::of(ui);
+    let look = Look::of(ui);
     ui.painter().rect(at, part::SWATCH_CORNER, look.paper, Stroke::new(1.0, look.hold), StrokeKind::Inside);
     let clip = at.shrink(1.0);
     let out = room(ui, clip, id.with("clip"), egui::Layout::default(), |ui| {
@@ -749,7 +749,7 @@ impl<'a> Strip<'a> {
         if self.names.is_empty() {
             return (None, None);
         }
-        let look = &Look::of(ui);
+        let look = Look::of(ui);
         let scale = part::STRIP_GLYPH / view.em() as f32;
         let high = part::strip();
         // The glyphs stand out over the margin, so that the first drawing begins on it.
@@ -829,7 +829,7 @@ impl<'a> Strip<'a> {
 
 /// What an empty list says: what one can put there.
 pub fn empty(ui: &mut Ui, words: &str) {
-    let look = &Look::of(ui);
+    let look = Look::of(ui);
     let line = Rect::from_min_size(ui.available_rect_before_wrap().min, vec2(ui.available_width(), part::row()));
     let line = over_margins(ui, line).shrink2(vec2(part::SIDE, 0.0));
     let laid = lay_lines(ui.painter(), words, font(part::TEXT), look.quiet, line.width());
@@ -842,7 +842,7 @@ pub fn empty(ui: &mut Ui, words: &str) {
 
 /// The room to drop something in. A press on it does the same by a dialog.
 pub fn drop_zone(ui: &mut Ui, icon: Icon, words: &str) -> Response {
-    let look = &Look::of(ui);
+    let look = Look::of(ui);
     let rect = ui.allocate_space(vec2(ui.available_width(), part::DROP)).1;
     let response = super::super::press(ui, rect, ui.scope_id().with(("panel.drop", super::super::key(ui, words))), words, true);
     let files = ui.input(|i| !i.raw.hovered_files.is_empty());

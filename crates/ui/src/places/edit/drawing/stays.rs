@@ -118,7 +118,7 @@ impl Draw {
         let area = Area::new(cx.slot.with("part stays")).order(Order::Foreground).fixed_pos(stays.at + vec2(gap::M, gap::M)).constrain_to(room);
         let shown = area.show(ui.ctx(), |ui| {
             // A layer of its own has the window's look, also over paper that is kept light.
-            let look = &Look::of(ui);
+            let look = Look::of(ui);
             let frame = Frame::new().fill(look.paper).stroke(look.control_edge(false)).corner_radius(look.radius_menu).inner_margin(Margin::same(8));
             frame
                 .show(ui, |ui| {

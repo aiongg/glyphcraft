@@ -140,7 +140,7 @@ fn letters() -> [BezPath; 5] {
 
 /// Draws the piece of a line into `at`, in the dark look when `dark`.
 pub fn drawing(ui: &Ui, model: &Model, at: Rect, dark: bool) {
-    let here = &Look::of(ui);
+    let here = Look::of(ui);
     let look = if dark { &model.looks[1] } else { &model.looks[0] };
     let color = |item: &str| {
         let [r, g, b, a] = model.colors.get(item, dark).unwrap_or([128, 128, 128, 255]);

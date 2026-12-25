@@ -29,7 +29,7 @@ impl Layers {
             _ => return false,
         };
         let words = Env::of(ui).words::<ColorWords>();
-        if let Some(here) = self.color.here(cx, &Look::of(ui)) {
+        if let Some(here) = self.color.here(cx, Look::of(ui)) {
             self.color.add(&here, new, &words, cx);
         }
         true

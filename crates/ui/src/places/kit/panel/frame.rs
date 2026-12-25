@@ -47,7 +47,7 @@ pub fn body_and_foot<R, F>(
     let above = Rect::from_min_max(all.min, pos2(all.right(), line));
     let under = Rect::from_min_max(pos2(all.left(), line), all.max);
     let out = room(ui, above, "panel.above", Layout::top_down(egui::Align::Min), |ui| body(ui, id, add));
-    let look = &Look::of(ui);
+    let look = Look::of(ui);
     ui.painter().rect_filled(under, 0.0, look.pane);
     ui.painter().hline(under.x_range(), under.top() + 0.5, look.rule());
     let under = Rect::from_min_max(pos2(under.left(), under.top() + 1.0), under.max);
@@ -204,7 +204,7 @@ impl<'a> Section<'a> {
         let turned = (cx.folded)(self.id);
         let shut = turned != self.shut;
         ui.push_id(self.id, |ui| {
-            let look = &Look::of(ui);
+            let look = Look::of(ui);
             let rect = ui.allocate_space(vec2(ui.available_width(), part::head() + 1.0)).1;
             ui.painter().hline(rect.x_range(), rect.top() + 0.5, look.rule());
             let way = Way::of(rect);
@@ -279,7 +279,7 @@ pub enum Kind<'a> {
 /// The head of Properties: the picture, the name of the thing, a quiet word at the end (its code, its number of nodes),
 /// and icons. Gives the id of the icon that was pressed.
 pub fn what(ui: &mut Ui, kind: Kind<'_>, name: &str, quiet: &str, icons: Vec<HeadIcon<'_>>) -> Option<&'static str> {
-    let look = &Look::of(ui);
+    let look = Look::of(ui);
     let rect = ui.allocate_space(vec2(ui.available_width(), part::what())).1;
     let room = Rect::from_center_size(pos2(rect.left() + part::SIDE + part::PICTURE / 2.0, rect.center().y), Vec2::splat(part::PICTURE));
     let way = Way::of(rect);
@@ -309,7 +309,7 @@ pub fn what(ui: &mut Ui, kind: Kind<'_>, name: &str, quiet: &str, icons: Vec<Hea
 /// A bar over the sections: what holds for all of the panel, such as "All masters". The sign of an error is red. Gives the
 /// id of the icon that was pressed.
 pub fn banner(ui: &mut Ui, icon: Icon, words: &str, icons: Vec<HeadIcon<'_>>) -> Option<&'static str> {
-    let look = &Look::of(ui);
+    let look = Look::of(ui);
     let rect = ui.allocate_space(vec2(ui.available_width(), part::head())).1;
     ui.painter().rect_filled(rect, 0.0, look.band);
     ui.painter().hline(rect.x_range(), rect.bottom() - 0.5, look.rule());
@@ -338,7 +338,7 @@ pub fn tabs_over(ui: &mut Ui, id: Id, all: &[&str], front: usize) -> Option<usiz
 }
 
 fn row_of_tabs(ui: &mut Ui, id: Id, all: &[&str], front: usize, more: (&str, &[MenuRow]), over: bool) -> (Option<usize>, Option<&'static str>) {
-    let look = &Look::of(ui);
+    let look = Look::of(ui);
     let rect = ui.allocate_space(vec2(ui.available_width(), part::tabs())).1;
     ui.painter().rect_filled(rect, 0.0, look.frame);
     let side = if all.len() > 2 { part::M } else { part::L };

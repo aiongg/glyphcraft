@@ -68,7 +68,7 @@ pub fn cells(ui: &mut Ui, high: f32) -> Cells {
 
 /// The label of a row, with the "i" that explains it.
 pub fn label(ui: &mut Ui, at: Rect, words: &str, help: Option<&str>) {
-    let look = &Look::of(ui);
+    let look = Look::of(ui);
     let way = Way::of(at);
     let icon = if help.is_some() { 18.0 } else { 0.0 };
     let painter = ui.painter();
@@ -88,7 +88,7 @@ pub fn label(ui: &mut Ui, at: Rect, words: &str, help: Option<&str>) {
 
 /// A line that says something about the row above, under its control.
 pub fn note(ui: &mut Ui, words: &str) {
-    let look = &Look::of(ui);
+    let look = Look::of(ui);
     let wide = ui.available_width();
     let left = LABEL.min(wide * 0.4) + part::L;
     let room = (wide - left).max(1.0);
@@ -117,7 +117,7 @@ pub fn found_heading(ui: &mut Ui, words: &str) {
 
 /// `words` with their middle `middle` points down, and a line `line` points down.
 fn headed(ui: &mut Ui, words: &str, line: Option<f32>, middle: f32) {
-    let look = &Look::of(ui);
+    let look = Look::of(ui);
     let rect = ui.allocate_space(vec2(ui.available_width(), middle + ROW / 2.0)).1;
     if let Some(line) = line {
         ui.painter().hline(rect.x_range(), rect.top() + line + 0.5, Stroke::new(1.0, look.line));
@@ -137,7 +137,7 @@ pub fn reset_button(ui: &mut Ui, at: Rect, name: &str) -> bool {
 
 /// A switch at the start of `at`.
 pub fn switch(ui: &mut Ui, at: Rect, id: egui::Id, name: &str, on: bool) -> bool {
-    let look = &Look::of(ui);
+    let look = Look::of(ui);
     let way = Way::of(at);
     let [wide, high] = part::SWITCH;
     let left = if way.turns() { at.right() - wide } else { at.left() };

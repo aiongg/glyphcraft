@@ -147,7 +147,7 @@ impl Page {
 impl Dragged {
     fn draw(&self, ui: &mut Ui, cx: &PlaceCx<'_>, count: usize) {
         let Some(at) = ui.input(|i| i.pointer.latest_pos()) else { return };
-        let look = &Look::of(ui);
+        let look = Look::of(ui);
         let layer = LayerId::new(Order::Tooltip, Id::unique("kerning groups dragged"));
         let over = ui.ctx().content_rect();
         let mut above = ui.new_child(egui::UiBuilder::new().layer_id(layer).max_rect(over));

@@ -146,7 +146,7 @@ pub fn height(ui: &Ui, width: f32) -> f32 {
 }
 
 pub fn show(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
-    let look = &Look::of(ui);
+    let look = Look::of(ui);
     let laid = lay(ui, ui.available_width());
     let icons = Env::of(ui).tokens.size.icon.lg;
     let mut chosen = None;

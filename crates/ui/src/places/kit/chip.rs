@@ -39,7 +39,7 @@ const CORNER: f32 = 12.0;
 
 /// Draws a chip with its letter `letter` points to the em.
 pub fn chip(ui: &mut Ui, view: &View, ink: &Ink, chip: &Chip, letter: f32) -> Response {
-    let look = &Look::of(ui);
+    let look = Look::of(ui);
     // The mockup draws a letter of 34 on a body of 2280 units for an em of 2000.
     let scale = letter / (view.em() as f32 * 1.14);
     let wide = cell::width(ui.painter(), look, view, &chip.name, letter, scale);
@@ -122,7 +122,7 @@ pub fn chips_out(
 
 /// The × at the corner of a chip; whether it was pressed.
 fn cross(ui: &Ui, chip: &Response, name: &str) -> bool {
-    let look = &Look::of(ui);
+    let look = Look::of(ui);
     let at = Rect::from_min_max(pos2(chip.rect.right() - CORNER, chip.rect.top()), pos2(chip.rect.right(), chip.rect.top() + CORNER));
     let at = Way::of(chip.rect).rect(at);
     let response = press(ui, at, chip.id.with("out"), name, true);

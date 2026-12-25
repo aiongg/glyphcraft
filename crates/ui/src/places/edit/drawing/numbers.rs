@@ -92,7 +92,7 @@ impl Draw {
 
     /// Words on the paper that do something. Returns whether they were pressed.
     pub(super) fn press_paper(&mut self, ui: &Ui, cx: &PlaceCx<'_>, label: &Label<'_>) -> bool {
-        let look = &Look::of(ui);
+        let look = Look::of(ui);
         let (rect, galley) = Self::write(ui, label);
         let response = press(ui, rect, cx.slot.with(("paper", label.what)), &format!("{} {}", label.name, label.text), true);
         self.over |= response.hovered();
@@ -150,7 +150,7 @@ impl Draw {
 
     /// The sides and the width under the letter.
     pub(super) fn numbers(&mut self, ui: &mut Ui, room: Rect, cx: &mut PlaceCx<'_>, edited: &Edited, camera: &Camera, free: bool) {
-        let look = &Look::of(ui);
+        let look = Look::of(ui);
         let words = Env::of(ui).words::<DrawWords>();
         let from = camera.to_screen(Point::new(0.0, edited.descender));
         let to = camera.to_screen(Point::new(edited.width, edited.descender));

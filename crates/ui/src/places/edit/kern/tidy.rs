@@ -275,7 +275,7 @@ impl Kern {
 
     /// Returns whether it is done.
     fn take_part(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, take: &mut Take, words: &KernToolWords) -> bool {
-        let look = &Look::of(ui);
+        let look = Look::of(ui);
         // Between two drawings it goes into the nearest one, which the button names.
         let Some(into) = cx.view.weight().and_then(|w| w.nearest()).map(str::to_string) else { return true };
         let weight = cx.view.doc.font.master(&into).map(|m| m.name.clone()).unwrap_or_default();

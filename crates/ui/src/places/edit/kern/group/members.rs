@@ -100,7 +100,7 @@ impl Page {
             if near.is_empty() {
                 return;
             }
-            let look = &Look::of(ui);
+            let look = Look::of(ui);
             let head = Rect::from_min_size(corner + vec2(0.0, own), vec2(ui.max_rect().width() - 2.0 * AROUND, HEAD));
             let (from, start) = (way.pos(pos2(head.left() + part::S, head.center().y)), way.anchor(Align2::LEFT_CENTER));
             let title = way.rect(say(ui, from, start, words.similar.as_str(), bold(part::TEXT), look.text));
@@ -134,7 +134,7 @@ impl Page {
 
     /// A cell with the glyph `name` and the words `below` it.
     fn cell(&self, ui: &Ui, cx: &PlaceCx<'_>, rect: Rect, (id, name, below, on): ((&'static str, usize), &Arc<str>, &str, bool)) -> egui::Response {
-        let look = &Look::of(ui);
+        let look = Look::of(ui);
         let response = ui.interact(rect, ui.scope_id().with(id), Sense::click_and_drag());
         response.widget_info(|| WidgetInfo::selected(Role::Button, true, on, &**name));
         if on || response.hovered() {

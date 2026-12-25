@@ -86,7 +86,7 @@ pub(super) fn live(ui: &mut Ui, rect: Rect, name: &str, text: &mut String, take:
 
 /// A box on paper with an edge, for the rows or the glyphs a dialog shows.
 pub(in crate::places) fn paper<R>(ui: &mut Ui, margin: i8, add: impl FnOnce(&mut Ui) -> R) -> R {
-    let look = &Look::of(ui);
+    let look = Look::of(ui);
     let frame = Frame::new().fill(look.paper).stroke(Stroke::new(1.0, look.edge)).corner_radius(look.radius).inner_margin(Margin::same(margin));
     let show = |ui: &mut Ui| {
         ui.spacing_mut().item_spacing = Vec2::ZERO;
@@ -97,7 +97,7 @@ pub(in crate::places) fn paper<R>(ui: &mut Ui, margin: i8, add: impl FnOnce(&mut
 
 /// Says why the engine did not do what the dialog asked for, in the language of the window.
 pub(in crate::places) fn refusal(ui: &mut Ui, why: &str) {
-    let look = &Look::of(ui);
+    let look = Look::of(ui);
     let why = plain_text::refusal(&Tongue::of(ui), why, None);
     let wide = ui.available_width();
     let laid = kit::lay_lines(ui.painter(), &why, font(part::TEXT), look.bad, wide);

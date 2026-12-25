@@ -311,7 +311,7 @@ impl Edit {
             ui.ctx().request_repaint();
         }
         let Some(told) = told else { return };
-        let (look, words, names) = (&Look::of(ui), Env::of(ui).words::<MissingWords>(), Env::of(ui).words::<PartWords>());
+        let (look, words, names) = (Look::of(ui), Env::of(ui).words::<MissingWords>(), Env::of(ui).words::<PartWords>());
         let paper = ui.max_rect();
         let row = Rect::from_min_max(pos2(paper.left(), (paper.bottom() - part::head()).max(paper.top())), paper.max);
         let missing = words.styles(&told);
@@ -389,7 +389,7 @@ impl Edit {
 /// Writes the cause `text` into `room` from where one begins to read, with the glyphs of its parts, twice as large, where it has
 /// a marker ([`Part::marked`]). Gives whether it was cut.
 fn write_cause(ui: &Ui, room: Rect, text: &str, told: &Told, cx: &PlaceCx<'_>) -> bool {
-    let look = &Look::of(ui);
+    let look = Look::of(ui);
     let face = || font(part::TEXT);
     let parts: Vec<&Part> = match &told.cause {
         Some(cause) if cause.kind == Kind::Kinds => cause.parts.iter().collect(),
@@ -456,7 +456,7 @@ fn show(told: &Told, cx: &mut PlaceCx<'_>) {
 
 /// Two masters and a weight between them, and what the masters need.
 fn pictures(ui: &mut Ui, words: &MissingWords, cx: &mut PlaceCx<'_>) {
-    let look = &Look::of(ui);
+    let look = Look::of(ui);
     let all = std::rc::Rc::clone(&cx.view.doc.weights);
     let drawn: Vec<&Weight> = all.iter().filter(|weight| weight.drawn.is_some()).collect();
     let (Some(first), Some(last)) = (drawn.first().copied(), drawn.last().copied()) else { return };

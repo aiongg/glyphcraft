@@ -115,7 +115,7 @@ impl Lacks {
 
     /// The buttons on the canvas.
     pub fn signs(&mut self, ui: &Ui, canvas: &Canvas, cx: &PlaceCx<'_>) {
-        let (words, look) = (Env::of(ui).words::<LacksWords>(), &Look::of(ui));
+        let (words, look) = (Env::of(ui).words::<LacksWords>(), Look::of(ui));
         let doc = &cx.view.doc;
         let desk = canvas.desk().shrink(gap::M);
         if !desk.is_positive() {

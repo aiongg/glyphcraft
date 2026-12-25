@@ -354,7 +354,7 @@ impl Preview {
 
     /// The text in the room that is left, which scrolls where it is longer.
     fn paper(&mut self, ui: &mut Ui, canvas: &mut Canvas, mine: Vec<String>, cx: &mut PlaceCx<'_>) {
-        let look = &Look::of(ui);
+        let look = Look::of(ui);
         let (ink, paper) = if self.inverted { (look.paper, look.ink) } else { (look.ink, look.paper) };
         let room = ui.available_rect_before_wrap();
         if !room.is_positive() {
@@ -482,7 +482,7 @@ impl Preview {
         let (wide, high) = (side(room.width()), side(room.height()));
         let (em, from, edge) = (points * grid, (from * grid).round(), (gap::S * grid).round());
 
-        let look = &Look::of(ui);
+        let look = Look::of(ui);
         let palette = canvas.layers.color.here(cx, look).map(|here| here.scheme.shown);
         let key = (
             ("glyphcraftEditPreview", self.page.turn, self.pixels.then_some(self.fit.turn), palette),

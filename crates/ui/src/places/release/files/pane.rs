@@ -141,7 +141,7 @@ impl Files {
                 kit::icon::paint(ui.painter(), Way::of(room).rect(at), Icon::Fault, size::icon(), Look::of(ui).bad);
             };
             panel::long_list(ui, "export.styles", ROWS * part::row(), count, |ui, nth| {
-                let look = &Look::of(ui);
+                let look = Look::of(ui);
                 if let Some((index, style)) = styles.get(nth) {
                     let name = family::name_of(style);
                     let own = |of: &family::Style| Some(Line::at(&cx.view, &of.weight, &parts::own_letters(&doc, name)?));
@@ -228,7 +228,7 @@ impl Files {
 /// The quiet row under what stops the export, with the way to the panel Checks: how many other findings there are. `stops`:
 /// something stands over it. It is there before they are counted, so that nothing under it moves when they are.
 fn others_row(ui: &mut Ui, cx: &mut PlaceCx<'_>, others: Others, stops: bool, words: &FilesWords) {
-    let look = &Look::of(ui);
+    let look = Look::of(ui);
     let count = match others {
         Others::Found { font, files } => Some(font.saturating_add(files)),
         Others::Looking | Others::Unknown => None,

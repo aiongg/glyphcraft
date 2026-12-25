@@ -173,7 +173,7 @@ pub(super) fn set_to_size(ui: &Ui, to: f64) -> Vec2 {
 /// The sign at a side that no longer has the room of the one it follows: the room it should have. Whether it was pressed,
 /// which sets it.
 pub(super) fn set_to(ui: &mut Ui, rect: Rect, id: Id, to: f64, words: &SpaceToolWords) -> bool {
-    let look = &Look::of(ui);
+    let look = Look::of(ui);
     let name = fill(words.set_to.as_str(), "value", &number(to.round()));
     let response = press(ui, rect, id, &name, true);
     ui.painter().rect(rect, look.radius_chip, look.paper, look.control_edge(response.hovered()), StrokeKind::Inside);

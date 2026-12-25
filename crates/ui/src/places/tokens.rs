@@ -181,12 +181,12 @@ pub const DARK: Look = Look {
 
 impl Look {
     /// The look `ui` is drawn in.
-    pub fn of(ui: &Ui) -> Look {
+    pub fn of(ui: &Ui) -> &'static Look {
         super::looks::of(ui)
     }
 
     /// The look of the window `painter` draws in, for a drawing that is handed no `Ui`.
-    pub fn of_painter(painter: &egui::Painter) -> Look {
+    pub fn of_painter(painter: &egui::Painter) -> &'static Look {
         super::looks::of_painter(painter)
     }
 

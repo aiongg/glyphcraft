@@ -133,7 +133,7 @@ fn show(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
         let ask = Section::bare(ui, "bitmaps.size", |ui| head(ui, &words, model, now, glyph, &choices));
         let top = ui.cursor().top();
         let room = Rect::from_min_max(pos2(all.left(), top), pos2(all.right(), floor.max(top)));
-        let look = &Look::of(ui);
+        let look = Look::of(ui);
         let [light, dark] = chosen_lines;
         let lines = if look.dark { dark } else { light }.unwrap_or(look.side);
         ui.painter().rect_filled(room, 0.0, look.paper);

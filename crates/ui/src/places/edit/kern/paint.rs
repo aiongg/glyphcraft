@@ -142,7 +142,7 @@ impl Kern {
         let Some(line) = laid.lines.get(t.line) else { return };
         let Some(beside) = line.gaps.get(t.gap) else { return };
         let words = Env::of(ui).words::<KernToolWords>();
-        let look = &Look::of(ui);
+        let look = Look::of(ui);
         let at = value_at(canvas, line, beside);
         if !canvas.eye.paper.contains(at) {
             return;

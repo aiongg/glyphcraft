@@ -23,7 +23,7 @@ pub fn lines(ui: &mut Ui, words: &str, face: FontId, colour: Color32) -> Rect {
 
 /// Quiet words over as many lines as they need.
 pub fn note(ui: &mut Ui, words: &str) {
-    let look = &Look::of(ui);
+    let look = Look::of(ui);
     lines(ui, words, font(size::SMALL), look.quiet);
 }
 
@@ -36,7 +36,7 @@ pub fn told(ui: &mut Ui, id: impl std::hash::Hash + std::fmt::Debug, words: &str
 
 /// The button of a page that is filled with the accent.
 pub fn main_button(ui: &mut Ui, words: &str, enabled: bool) -> Response {
-    let look = &Look::of(ui);
+    let look = Look::of(ui);
     let galley = kit::lay(ui.painter(), words, bold(size::TEXT), look.on_hold);
     let rect = ui.allocate_space(vec2(galley.size().x + 2.0 * gap::L, size::control() + gap::XS)).1;
     let response = kit::press(ui, rect, ui.scope_id().with(("main", kit::key(ui, words))), words, enabled);
@@ -57,7 +57,7 @@ pub fn beside(ui: &mut Ui, name: &str, add: impl FnOnce(&mut Ui)) {
 
 /// How far something is: a bar over the width that is left.
 pub fn bar(ui: &mut Ui, name: &str, part: f32) {
-    let look = &Look::of(ui);
+    let look = Look::of(ui);
     let rect = ui.allocate_space(vec2(ui.available_width(), 6.0)).1;
     let response = ui.interact(rect, ui.scope_id().with(("bar", kit::key(ui, name))), egui::Sense::hover());
     let percent = f64::from((part * 100.0).round());
@@ -73,7 +73,7 @@ pub fn bar(ui: &mut Ui, name: &str, part: f32) {
 
 /// Words on the line of a row, with quiet words at its end.
 pub fn line(ui: &mut Ui, words: &str, end: &str) {
-    let look = &Look::of(ui);
+    let look = Look::of(ui);
     let rect = ui.allocate_space(vec2(ui.available_width(), size::line(24.0))).1;
     let way = Way::of(rect);
     let end = way.rect(say(ui, way.pos(rect.right_center()), way.anchor(Align2::RIGHT_CENTER), end, font(size::SMALL), look.quiet));
@@ -108,5 +108,5 @@ pub fn set(ui: &Ui, cx: &PlaceCx<'_>, line: &Line, room: Rect, size: f32, colour
     let left = Way::of(room).rect(Rect::from_min_size(room.min, vec2(wide * scale, room.height()))).left();
     let origin = pos2(left, room.center().y + em * scale * BASE);
     let painter = ui.painter().with_clip_rect(ui.clip_rect().intersect(room.expand2(vec2(size / 4.0, 0.0))));
-    Stage { origin, scale }.draw(&painter, &Look::of(ui), cx.ink, line, colour);
+    Stage { origin, scale }.draw(&painter, Look::of(ui), cx.ink, line, colour);
 }

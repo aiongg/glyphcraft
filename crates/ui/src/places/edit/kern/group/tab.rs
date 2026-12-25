@@ -46,7 +46,7 @@ impl Page {
     /// The name and the number of the glyphs of the group, what opens it large, adds a glyph and takes one out, and the
     /// glyphs.
     fn members(&mut self, ui: &mut Ui, all: &Both, cx: &mut PlaceCx<'_>, words: &GroupWords) -> Option<Act> {
-        let look = &Look::of(ui);
+        let look = Look::of(ui);
         let view = cx.view.clone();
         let names = self.names(all, &view);
         let line = ui.allocate_space(vec2(ui.available_width(), HEAD)).1;
