@@ -117,7 +117,7 @@ one comes back to the window.
 | `key` | what a plain key does here. Name the key in the tooltip of the control that does the same, or in its row of a menu |
 | `read` | making ready what you keep for each font, before anybody asks for it: called whenever the window reads the font while the place shows. Another font may come before you show this one, so give nothing up here |
 | `line`, `lead` | for the place whose lines have places of their own on the axes, which is Edit: the line in use and where it stands, and what the strip, a command or the linked side asks of it (`edit/asked.rs`) |
-| `carry` | taking along what you remember by its place on the axes or by its number in the font. Every place that was made is told of each font that is read, also one that does not show |
+| `carry` | taking along what you remember by its place on the axes, by a glyph's name or by its number in the font. Every place that was made is told of each change of the font once, in their order, with the font before and after (`FontChange`), also one that does not show. What has an id needs nothing; a row without one goes through `carry::row_in`, when `carry::moves_rows` says so |
 | `open` | going to a thing of this place, from `cx.go("edit", json!({"tool": "space", "glyph": "n", "side": "left"}))` |
 | `settle` | forgetting your drag: the window made the change you had open an undo step |
 | `hidden` | stopping what works for you on other threads: the slot shows another place now |
