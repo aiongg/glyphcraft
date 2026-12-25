@@ -5,9 +5,10 @@
 //! `interpolation.checkCompatibility`). Here one master is chosen to be named ([`Cause::layer`]): the one that differs
 //! from most of the others; without a majority the one that was changed last; and if nobody changed one, both.
 //!
-//! Weights between can be calculated and be broken all the same, where a path begins at another node or runs the other way
-//! in a master: they are distorted ([`Told::distorts`]). Anchors that only one master has are no cause here. A glyph that
-//! matches and lacks styles all the same is made of one that doesn't: then [`Told::about`] is that one.
+//! Weights between can be calculated and be broken all the same, where a path begins at another node, runs the other
+//! way or stands in another order in a master: they are distorted ([`Told::distorts`]). Anchors that only one master
+//! has are no cause here. A glyph that matches and lacks styles all the same is made of one that doesn't: then
+//! [`Told::about`] is that one.
 //!
 //! [`Watch`] looks at the glyph in hand when it, a glyph it is made of or the masters changed, and not while something is
 //! dragged or a path is open. What it found last can be read anywhere in the window with [`of`].
@@ -306,25 +307,29 @@ impl Watch {
     }
 
     /// A glyph whose weights can all be calculated, but not from nodes that correspond: `held`, or the first one it is made
-    /// of with such a fault.
+    /// of with such a fault. The engine says which styles lose by it (`breaks`); without a style to look at, the weights
+    /// between are meant.
     fn distorted(&self, font: &Font, held: &Glyph, cx: &mut PlaceCx<'_>) -> Option<Told> {
-        let space = cx.old_window().session.designspace().ok()?;
         let mut made_of = Vec::new();
         parts(font, font.glyph(&held.name)?, 0, &mut made_of);
         for about in made_of.iter().take(MAX_PARTS) {
             let causes = causes(about, cx);
-            let bends = |told: &&Value| !stops(told) && matches!(kind_of(told), Some(Kind::Direction | Kind::Start));
+            let between = !has_styles(font);
+            let bends = |told: &&Value| {
+                let bent = matches!(kind_of(told), Some(Kind::Order | Kind::Direction | Kind::Start));
+                bent && !stops(told) && (between || breaks(told).next().is_some())
+            };
             let Some(first) = causes.iter().find(bends) else { continue };
             let Some(cause) = self.told_of(font, about, first, cx) else { continue };
-            let mut faulty: Vec<&str> = causes.iter().filter(bends).filter_map(|told| told.get("layer").and_then(Value::as_str)).collect();
-            faulty.dedup();
-            let distorted = missing::distorted(font, &space, &about.name, &faulty);
+            let mut distorted: Vec<usize> = causes.iter().filter(bends).flat_map(breaks).collect();
+            distorted.sort_unstable();
+            distorted.dedup();
             let name = |i: &usize| font.instances.get(*i).map(|instance| instance.name.clone()).unwrap_or_default();
             return Some(Told {
                 glyph: held.name.as_str().into(),
                 about: about.name.as_str().into(),
                 styles: distorted.iter().map(name).collect(),
-                between: distorted.is_empty(),
+                between,
                 missing: Vec::new(),
                 distorts: true,
                 distorted,
@@ -431,6 +436,12 @@ fn causes(glyph: &Glyph, cx: &mut PlaceCx<'_>) -> Vec<Value> {
 /// Whether a cause keeps the weights between from being calculated.
 fn stops(told: &Value) -> bool {
     told.get("stops").and_then(Value::as_bool).unwrap_or(true)
+}
+
+/// The styles that come out broken by a cause, by their place in the font.
+fn breaks(told: &Value) -> impl Iterator<Item = usize> {
+    let styles = told.get("breaks").and_then(Value::as_array).into_iter().flatten();
+    styles.filter_map(|style| style.get("index").and_then(Value::as_u64).and_then(|i| usize::try_from(i).ok()))
 }
 
 fn kind_of(told: &Value) -> Option<Kind> {
