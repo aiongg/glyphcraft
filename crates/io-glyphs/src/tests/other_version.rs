@@ -147,7 +147,8 @@ fn a_version_2_spelling_kept_beside_a_field_is_not_written_in_a_later_version() 
         }
     }
     // And a decimal spelling is not read as hexadecimal.
-    let (out, _) = saved_as(&replaced(V3, "unicode = 65;", "unicode = 0065;"), 3, 2, |f| f.glyph_mut("A").unwrap().unicodes.clear());
+    let (out, lines) = saved_as(&replaced(V3, "unicode = 65;", "unicode = 0065;"), 3, 2, |f| f.glyph_mut("A").unwrap().unicodes.clear());
+    assert!(lines.is_empty(), "{lines:?}");
     assert!(read(&out).unwrap().glyph("A").unwrap().unicodes.is_empty(), "{out}");
 }
 
@@ -372,4 +373,28 @@ fn a_file_is_written_in_one_version_whoever_changed_it() {
     let mut font = font.clone();
     font.source.set_glyphs_version(2);
     assert_eq!((font.source.glyphs_kept_version, write(&font).unwrap()), (None, text));
+}
+
+#[test]
+fn a_shape_named_in_text_is_followed_and_a_removed_name_stays_away() {
+    // Readers of hints take the places as numbers, as text, and without the braces.
+    for origin in ["(1,1)", "(\"1\",\"1\")", "\"{1, 1}\"", "\"1, 1\"", "\"{ 1 ,1 }\""] {
+        let mut font = read(V3).unwrap();
+        {
+            let mut g = font.glyph_mut("A").unwrap();
+            let l = &mut g.layers[0];
+            l.shapes.reverse();
+            let text = format!("{{name = _corner.a; origin = {origin}; type = Corner;}}");
+            l.info.hints = vec![glyphcraft_model::Hint { family: Family::Glyphs, value: glyphcraft_plist::openstep::parse(&text).unwrap().root }];
+        }
+        font.source.glyphs_version = Some(2);
+        let back = read(&write(&font).unwrap()).unwrap();
+        let layer = &back.glyph("A").unwrap().layers[0];
+        let hint = glyphcraft_model::corner::corner_hint(&layer.info.hints[0]).unwrap().unwrap();
+        assert_eq!(hint.target, glyphcraft_model::corner::CornerTarget::Node { shape: 0, node: 1 }, "{origin}");
+    }
+    // The master's name as its name parts give it stays beside the field; the field was emptied.
+    let named = replaced(V2, "id = \"3FB85DAF-C7EF\";", "id = \"3FB85DAF-C7EF\";\nname = Bold;\nweight = Bold;");
+    let (out, lines) = saved_as(&named, 2, 3, |f| Arc::make_mut(&mut f.masters)[0].name.clear());
+    assert!(lines.is_empty() && !out.contains("name = Bold;"), "{lines:?}: {out}");
 }

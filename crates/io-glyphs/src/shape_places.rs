@@ -2,7 +2,7 @@
 //!
 //! | Names a shape | Where |
 //! |---|---|
-//! | a corner, cap, segment, brush or head hint, in the first (and third) number of its points | the same layer side |
+//! | a corner, cap, segment or brush hint (and version 4's `Head`, which no source describes), in the first (and third) number of its points | the same layer side |
 //! | a link of a power guide without a glyph | the same layer side |
 //! | a link of a global guide, or of a metric line or zone | the named glyph's layer for the master |
 //! | a stored selection | any layer of the glyph; moved as the first master's layer is |
@@ -202,7 +202,6 @@ fn follow_hints(hints: &mut Vec<Hint>, places: &Places, gone: &mut Gone) {
 fn follow_point(v: &mut Value, places: &Places) -> bool {
     match v {
         Value::Array(a) => {
-            let index = |v: &Value| v.as_num().map(|n| n.as_f64()).and_then(whole);
             let Some(numbers) = a.items.iter().map(index).collect::<Option<Vec<_>>>() else { return true };
             let Some(next) = follow_numbers(&numbers, places) else { return false };
             for (item, (old, new)) in a.items.iter_mut().zip(numbers.iter().zip(&next)) {
@@ -213,9 +212,8 @@ fn follow_point(v: &mut Value, places: &Places) -> bool {
             true
         }
         Value::String(s) => {
-            let n = s.as_str().matches(',').count().saturating_add(1);
-            let numbers = crate::v2::braced_numbers(s.as_str(), n).and_then(|list| list.into_iter().map(whole).collect::<Option<Vec<_>>>());
-            let Some(numbers) = numbers else { return true };
+            let inner = s.as_str().trim().trim_start_matches('{').trim_end_matches('}');
+            let Some(numbers) = inner.split(',').map(text_index).collect::<Option<Vec<_>>>() else { return true };
             let Some(next) = follow_numbers(&numbers, places) else { return false };
             if next != numbers {
                 let next: Vec<f64> = next.iter().map(|n| *n as f64).collect();
@@ -233,6 +231,18 @@ fn follow_numbers(numbers: &[usize], places: &Places) -> Option<Vec<usize>> {
         return Some(numbers.to_vec());
     }
     numbers.iter().enumerate().map(|(i, n)| if i % 2 == 0 { places.get(*n) } else { Some(*n) }).collect()
+}
+
+/// A place, as a number or as text: what reads hints and stored selections takes both.
+fn index(v: &Value) -> Option<usize> {
+    match v {
+        Value::String(s) => text_index(s.as_str()),
+        _ => v.as_num().map(|n| n.as_f64()).and_then(whole),
+    }
+}
+
+fn text_index(s: &str) -> Option<usize> {
+    s.trim().parse().ok().and_then(whole)
 }
 
 /// A number that can be a place.
@@ -280,7 +290,7 @@ fn follow_selection(entry: &mut Value, places: &Places, gone: &mut Gone) {
             if of_nodes {
                 return follow_point(item, places);
             }
-            let Some(old) = item.as_num().map(|n| n.as_f64()).and_then(whole) else { return true };
+            let Some(old) = index(item) else { return true };
             match places.get(old) {
                 Some(new) => {
                     if new != old {

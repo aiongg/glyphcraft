@@ -26,7 +26,7 @@ use std::sync::Arc;
 
 use glyphcraft_model::{Axis, Extra, Family, Font, GlyphTable, Instance, Layer, Master, NumberDef, StemDef};
 use glyphcraft_plist::{Dict, Layout, Num, Str, Value};
-use serde_json::{Map, Value as Json};
+use serde_json::Value as Json;
 
 use crate::lenient::MAX_WARNINGS;
 use crate::{int, keep_layout, list, take};
@@ -690,7 +690,7 @@ impl NotRead<'_> {
                     if key == "extra"
                         && let Ok(extra) = serde_json::from_value::<Extra>(child.clone())
                     {
-                        self.entries(owner, place, object, &extra);
+                        self.entries(owner, place, &extra);
                     } else if key == "background" {
                         self.walk(key, &format!("{place}, the background"), child);
                     } else {
@@ -702,7 +702,7 @@ impl NotRead<'_> {
         }
     }
 
-    fn entries(&mut self, owner: &str, place: &str, object: &Map<String, Json>, extra: &Extra) {
+    fn entries(&mut self, owner: &str, place: &str, extra: &Extra) {
         for e in extra.of(Family::Glyphs) {
             let key = e.key.as_str();
             // Stand-ins are named by their place in their list.
@@ -714,14 +714,14 @@ impl NotRead<'_> {
                 if e.value.as_dict().is_some() && key_in(list, owner == "font", self.to).is_some() {
                     self.name(place, &format!("items of `{list}`"));
                 }
-            } else if !self.spells(owner, key, &e.value, object) {
+            } else if !self.spells(owner, key, &e.value) {
                 self.name(place, &format!("`{key}`"));
             }
         }
     }
 
     /// Whether an entry only spells a value a field holds, which a writer puts in its own form.
-    fn spells(&self, owner: &str, key: &str, value: &Value, object: &Map<String, Json>) -> bool {
+    fn spells(&self, owner: &str, key: &str, value: &Value) -> bool {
         let text = value.as_str().is_some();
         let braced = |n| value.as_str().is_some_and(|s| crate::v2::braced_numbers(s, n).is_some());
         let number = value.as_num().is_some();
@@ -729,7 +729,8 @@ impl NotRead<'_> {
             ("font", ".appVersion") => true,
             ("font", "kerning") => self.font.source.glyphs_v2_kerning,
             ("font", _) => self.v2_keys.iter().any(|k| k == key),
-            ("glyph", "unicode") => object.get("unicodes").and_then(Json::as_array).is_some_and(|u| !u.is_empty()),
+            // Read into the field, also when that was changed or emptied since.
+            ("glyph", "unicode") => crate::convert::reads_as_code_points(value, self.from),
             ("component", "transform") => braced(6),
             ("anchors", "position") => braced(2),
             ("masters" | "instances", "name") => text,
