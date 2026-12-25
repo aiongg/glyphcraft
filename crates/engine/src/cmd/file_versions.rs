@@ -112,16 +112,17 @@ fn renames_to(doc: &crate::DocState, earlier: &Font) -> Vec<Renamed> {
     if undo.iter().chain(redo.iter()).all(|e| e.renames.is_empty()) {
         return Vec::new();
     }
-    let the_one = |e: &HistoryEntry| std::ptr::eq(&*e.font, earlier);
-    let like_it = |e: &HistoryEntry| same_drawings(&e.font, earlier);
-    let is_earlier: [&dyn Fn(&HistoryEntry) -> bool; 2] = [&the_one, &like_it];
-    for is_earlier in is_earlier {
+    let mut the_one = |e: &HistoryEntry| std::ptr::eq(&*e.font, earlier);
+    let mut known = vec![std::ptr::null(); earlier.glyphs.len()];
+    let mut like_it = |e: &HistoryEntry| same_drawings(&e.font, earlier, &mut known);
+    let ways: [&mut dyn FnMut(&HistoryEntry) -> bool; 2] = [&mut the_one, &mut like_it];
+    for is_earlier in ways {
         let mut all = GlyphRenames::default();
-        if let Some(at) = undo.iter().rposition(is_earlier) {
+        if let Some(at) = undo.iter().rposition(&mut *is_earlier) {
             undo.iter().skip(at).for_each(|e| all.add(&e.renames));
             return glyph_renames::reversed(&all.pairs());
         }
-        if let Some(at) = redo.iter().rposition(is_earlier) {
+        if let Some(at) = redo.iter().rposition(&mut *is_earlier) {
             redo.iter().skip(at).rev().for_each(|e| all.add(&e.renames));
             return all.pairs().to_vec();
         }
@@ -129,10 +130,20 @@ fn renames_to(doc: &crate::DocState, earlier: &Font) -> Vec<Renamed> {
     Vec::new()
 }
 
-/// Whether the two have the same glyphs in the same order, drawn alike.
-fn same_drawings(a: &Font, b: &Font) -> bool {
-    let same = |(a, b): (&Arc<Glyph>, &Arc<Glyph>)| a.name == b.name && a.layers == b.layers && a.info.metrics_keys == b.info.metrics_keys;
-    a.glyphs.len() == b.glyphs.len() && a.glyphs.iter().zip(b.glyphs.iter()).all(same)
+/// Whether the two have the same glyphs in the same order, drawn alike. `known` keeps, for each glyph of `b`, the last one
+/// found to be like it: the fonts of a history share most of their glyphs, so each is looked into about once.
+fn same_drawings(a: &Font, b: &Font, known: &mut [*const Glyph]) -> bool {
+    a.glyphs.len() == b.glyphs.len()
+        && a.glyphs.iter().zip(b.glyphs.iter()).zip(known).all(|((a, b), known)| {
+            if *known == Arc::as_ptr(a) {
+                return true;
+            }
+            let same = a.name == b.name && a.layers == b.layers && a.info.metrics_keys == b.info.metrics_keys;
+            if same {
+                *known = Arc::as_ptr(a);
+            }
+            same
+        })
 }
 
 fn revert_to_saved(s: &mut Session, v: &Value) -> Result<Value> {

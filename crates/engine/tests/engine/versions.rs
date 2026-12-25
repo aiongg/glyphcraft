@@ -112,6 +112,8 @@ fn a_version_knows_the_glyphs_through_any_renames() {
     let at_once = |text: &str| ("font.renameGlyphsByNamelist", json!({"text": text, "glyphs": ["A", "B"]}));
     let new = |name: &str| ("glyph.newGlyph", json!({"name": name}));
     let remove = |name: &str| ("glyph.removeGlyph", json!({"glyphs": [name]}));
+    let add = |to: &str, base: &str| ("glyph.addComponent", json!({"glyph": to, "component": base}));
+    let lock = |name: &str| ("glyph.toggleLocked", json!({"glyphs": [name], "locked": true}));
     // What is done before the version is saved, and what after.
     let table = [
         ("nothing renamed", vec![], vec![new("fresh")]),
@@ -121,7 +123,11 @@ fn a_version_knows_the_glyphs_through_any_renames() {
         ("swapped at once", vec![], vec![at_once("0x0041 B\n0x0042 A\n")]),
         ("handed on at once", vec![], vec![at_once("0x0041 B\n0x0042 B.new\n")]),
         ("the name of a removed glyph", vec![], vec![remove("E"), rename("A", "E"), rename("E", "A.two")]),
-        ("renamed before the version", vec![new("part"), rename("part", "part.old"), new("part"), remove("part.old")], vec![new("part.old")]),
+        (
+            "renamed before the version",
+            vec![new("part"), rename("part", "part.old"), new("part"), remove("part.old"), add("E", "part"), lock("E")],
+            vec![new("part.old")],
+        ),
         ("renamed before and after", vec![rename("C", "C.old")], vec![rename("C.old", "C"), rename("A", "C.old")]),
     ];
     for (i, (what, earlier, later)) in table.into_iter().enumerate() {
