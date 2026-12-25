@@ -1,0 +1,392 @@
+//! The tabs of a font, each with the letter, master and layers it shows and what is selected there ([`Tabs`]).
+
+use std::collections::{BTreeMap, HashSet};
+
+use glyphcraft_model::{Font, Glyph, Layer, LayerSide, Master};
+use glyphcraft_textlayout::Text;
+use glyphcraft_tools::Selection;
+
+use crate::Change;
+use crate::names;
+use crate::shared::Shared;
+use crate::texts::Ids;
+
+/// Most tabs open at once.
+pub const MAX_TABS: usize = 1_000;
+/// Most closed tabs that can be opened again; the oldest is dropped first.
+pub const MAX_CLOSED_TABS: usize = 32;
+
+/// What a selection belongs to. The font is that whose state has it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Target {
+    pub glyph: String,
+    pub layer: String,
+    pub side: LayerSide,
+}
+
+/// What is selected, by its numbers in the layer of `target`.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Selected {
+    target: Option<Target>,
+    pub selection: Selection,
+    /// The paths whose nodes alone show.
+    pub focus: Option<Vec<usize>>,
+    /// The placed image is selected.
+    pub image: bool,
+}
+
+impl Selected {
+    pub fn target(&self) -> Option<&Target> {
+        self.target.as_ref()
+    }
+}
+
+/// One tab.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Tab {
+    id: u64,
+    /// The shown glyph; `None`, or one the font lacks: its first.
+    pub glyph: Option<String>,
+    pub text: Shared<Text>,
+    /// The master the tab draws in; `None`, or one the font lacks: its first. One that is taken out stays named, so that
+    /// Undo has the tab back in it.
+    pub master: Option<String>,
+    /// The glyphs shown in another layer than theirs of the master.
+    pub layers: BTreeMap<String, String>,
+    /// The selected rows of the Layers panel; none: that of the shown layer.
+    pub rows: Vec<String>,
+    pub side: LayerSide,
+    pub selected: Shared<Selected>,
+}
+
+impl Tab {
+    pub fn id(&self) -> u64 {
+        self.id
+    }
+
+    /// The master glyphs are drawn in.
+    pub fn current_master<'f>(&self, font: &'f Font) -> Option<&'f Master> {
+        self.master.as_deref().and_then(|id| font.master(id).ok()).or_else(|| font.masters.first())
+    }
+
+    pub fn shown_glyph<'f>(&self, font: &'f Font) -> Option<&'f Glyph> {
+        self.glyph.as_deref().and_then(|name| font.glyph(name)).or_else(|| font.glyphs.first()).map(|glyph| &**glyph)
+    }
+
+    /// The layer `glyph` is shown in: that of the edited item of the text, else the one picked for it, else that of the master.
+    pub fn shown_layer<'f>(&self, font: &'f Font, glyph: &'f Glyph) -> Option<&'f Layer> {
+        let has = |id: &str| glyph.layers.iter().find(|layer| layer.id == id);
+        let own = self.text.edited_index().and_then(|item| self.text.layer_of(item, &glyph.name));
+        let picked = || self.layers.get(&glyph.name).and_then(|id| has(id));
+        own.and_then(has).or_else(picked).or_else(|| glyph.layer(&self.current_master(font)?.id))
+    }
+
+    /// What the tools change.
+    pub fn target(&self, font: &Font) -> Option<Target> {
+        let glyph = self.shown_glyph(font)?;
+        Some(Target { glyph: glyph.name.clone(), layer: self.shown_layer(font, glyph)?.id.clone(), side: self.side })
+    }
+
+    /// What is selected belongs to one drawing: with another one nothing is.
+    fn retarget(&mut self, font: &Font) {
+        let target = self.target(font);
+        if self.selected.target != target {
+            self.selected = Shared::new(Selected { target, ..Selected::default() });
+        }
+    }
+}
+
+/// What a person, or a command, does with the tabs.
+#[derive(Clone, Debug)]
+pub enum TabAct {
+    /// A tab at the end of the strip, which draws in the master of the one before it, is shown.
+    New(Text),
+    /// `None`: Font View.
+    Show(Option<u64>),
+    Close(u64),
+    /// The tab that was closed last comes back.
+    Reopen,
+    Glyph(String),
+    /// The text of the tab. `goes`: the caret moved, so that the letter there is the shown one.
+    Text {
+        text: Text,
+        goes: bool,
+    },
+    Master(String),
+    /// Glyphs with the layer each is to show.
+    Layers(Vec<(String, String)>),
+    /// Items of the text with a layer of their own, or without one.
+    ItemLayers(Vec<(usize, Option<String>)>),
+    Rows(Vec<String>),
+    Side(LayerSide),
+    /// What is selected in the drawing that shows.
+    Select {
+        selection: Selection,
+        focus: Option<Vec<usize>>,
+        image: bool,
+    },
+    /// The selected glyphs of Font View, and the one a range starts from.
+    Cells {
+        selected: Vec<String>,
+        anchor: Option<String>,
+    },
+}
+
+/// The tabs of one font.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Tabs {
+    /// In the order of the strip, after Font View.
+    tabs: Vec<Tab>,
+    /// The tab that shows; `None` while Font View does.
+    active: Option<u64>,
+    /// The tab shown last, which is the one that is edited.
+    live: Option<u64>,
+    /// What is edited while no tab is.
+    blank: Tab,
+    /// Closed tabs and the place each had, the last closed at the end.
+    closed: Vec<(usize, Tab)>,
+    selected: Vec<String>,
+    anchor: Option<String>,
+}
+
+impl Tabs {
+    pub(crate) fn new(font: &Font) -> Tabs {
+        let mut tabs = Tabs::default();
+        tabs.blank.retarget(font);
+        tabs
+    }
+
+    pub fn tabs(&self) -> &[Tab] {
+        &self.tabs
+    }
+
+    pub fn get(&self, id: u64) -> Option<&Tab> {
+        self.tabs.iter().find(|tab| tab.id == id)
+    }
+
+    pub fn active(&self) -> Option<u64> {
+        self.active
+    }
+
+    pub fn closed(&self) -> &[(usize, Tab)] {
+        &self.closed
+    }
+
+    /// The tab one draws in: the one that shows, else the one shown last, else what shows without any.
+    pub fn live(&self) -> &Tab {
+        self.live.and_then(|id| self.get(id)).unwrap_or(&self.blank)
+    }
+
+    fn live_mut(&mut self) -> &mut Tab {
+        let live = self.live;
+        self.tabs.iter_mut().find(|tab| Some(tab.id) == live).unwrap_or(&mut self.blank)
+    }
+
+    /// The selected glyphs of Font View.
+    pub fn selected(&self) -> &[String] {
+        &self.selected
+    }
+
+    pub fn anchor(&self) -> Option<&str> {
+        self.anchor.as_deref()
+    }
+
+    pub(crate) fn act(&mut self, act: &TabAct, font: &Font, ids: &mut Ids) {
+        let font_view = self.active.is_none();
+        match act {
+            TabAct::New(text) => {
+                if self.tabs.len() < MAX_TABS {
+                    let id = ids.give();
+                    let glyph = text.current_glyph().or_else(|| (0..text.len()).find_map(|item| text.item_glyph(item)));
+                    let (glyph, master) = (glyph.map(str::to_string), self.live().master.clone());
+                    self.tabs.push(Tab { id, glyph, text: Shared::new(text.clone()), master, ..Tab::default() });
+                    self.show(Some(id));
+                }
+            }
+            TabAct::Show(id) => self.show(*id),
+            TabAct::Close(id) => self.close(*id),
+            TabAct::Reopen => {
+                if self.tabs.len() < MAX_TABS
+                    && let Some((at, tab)) = self.closed.pop()
+                {
+                    let id = tab.id;
+                    self.tabs.insert(at.min(self.tabs.len()), tab);
+                    self.show(Some(id));
+                }
+            }
+            TabAct::Glyph(name) if font.glyph(name).is_some() => self.live_mut().glyph = Some(name.clone()),
+            TabAct::Glyph(_) => {}
+            TabAct::Text { text, goes } => {
+                let tab = self.live_mut();
+                if *goes && let Some(name) = text.current_glyph() {
+                    tab.glyph = Some(name.to_string());
+                }
+                if *tab.text != *text {
+                    tab.text = Shared::new(text.clone());
+                }
+            }
+            TabAct::Master(id) if font.master(id).is_ok() => {
+                let tab = self.live_mut();
+                tab.master = Some(id.clone());
+                tab.layers.clear();
+                tab.rows.clear();
+                // The edited item keeps a layer of its own while the glyph has one in the master.
+                if !font_view
+                    && let Some(item) = tab.text.edited_index()
+                    && tab.text.layer(item).is_some()
+                {
+                    let glyph = tab.text.item_glyph(item).and_then(|name| font.glyph(name));
+                    let own = glyph.is_some_and(|glyph| glyph.layer(id).is_some()).then_some(id.as_str());
+                    Shared::make_mut(&mut tab.text).set_layer(item, own);
+                }
+            }
+            TabAct::Master(_) => {}
+            TabAct::Layers(picks) => {
+                let tab = self.live_mut();
+                let master = tab.current_master(font).map(|master| master.id.clone());
+                for (name, id) in picks {
+                    let Some(layer) = font.glyph(name).and_then(|glyph| glyph.layers.iter().find(|layer| layer.id == *id)) else { continue };
+                    if layer.is_master_layer() && master.as_ref() == Some(&layer.master) {
+                        tab.layers.remove(name);
+                    } else {
+                        tab.layers.insert(name.clone(), id.clone());
+                    }
+                }
+            }
+            TabAct::ItemLayers(items) => {
+                let text = &mut self.live_mut().text;
+                for (item, id) in items {
+                    let glyph = text.item_glyph(*item).and_then(|name| font.glyph(name));
+                    let has = |id: &String| glyph.is_some_and(|glyph| glyph.layers.iter().any(|layer| layer.id == *id));
+                    let id = id.as_ref().filter(|id| has(id)).map(String::as_str);
+                    if text.layer(*item) != id {
+                        Shared::make_mut(text).set_layer(*item, id);
+                    }
+                }
+            }
+            TabAct::Rows(rows) => self.live_mut().rows.clone_from(rows),
+            TabAct::Side(side) => self.live_mut().side = *side,
+            TabAct::Select { selection, focus, image } => {
+                let tab = self.live_mut();
+                tab.retarget(font);
+                let new = Selected { target: tab.selected.target.clone(), selection: selection.clone(), focus: focus.clone(), image: *image };
+                if *tab.selected != new {
+                    tab.selected = Shared::new(new);
+                }
+            }
+            TabAct::Cells { selected, anchor } => {
+                self.selected = selected.iter().filter(|name| font.glyph(name).is_some()).cloned().collect();
+                self.anchor = anchor.clone().filter(|name| font.glyph(name).is_some());
+            }
+        }
+        self.live_mut().retarget(font);
+    }
+
+    fn show(&mut self, id: Option<u64>) {
+        let id = id.filter(|id| self.get(*id).is_some());
+        self.live = id.or(self.live);
+        self.active = id;
+    }
+
+    fn close(&mut self, id: u64) {
+        let Some(at) = self.tabs.iter().position(|tab| tab.id == id) else { return };
+        let tab = self.tabs.remove(at);
+        self.blank_after(&tab);
+        if self.active == Some(id) {
+            let left = at.checked_sub(1).and_then(|at| self.tabs.get(at)).map(|tab| tab.id);
+            self.show(left);
+        }
+        self.closed.push((at, tab));
+        if self.closed.len() > MAX_CLOSED_TABS {
+            self.closed.remove(0);
+        }
+    }
+
+    /// `tab` is gone from the strip. Font View goes on in the master of the tab shown last.
+    fn blank_after(&mut self, tab: &Tab) {
+        if self.live == Some(tab.id) {
+            self.live = None;
+            self.blank = Tab { master: tab.master.clone(), ..Tab::default() };
+        }
+    }
+
+    /// The font changed: glyphs that have another name keep their places, those that are gone leave the tabs, and in place of a
+    /// layer that is gone shows the one of its master. A tab left without glyphs closes and is forgotten.
+    pub(crate) fn carry(&mut self, change: &Change) {
+        let (before, after, renames) = (&change.before, &change.after, change.renames.as_slice());
+        // A name a text has that the font never had stays: a display string may have one.
+        let had: HashSet<&str> = before.glyphs.iter().map(|glyph| names::now(&glyph.name, renames)).collect();
+        let gone = |name: &str| had.contains(name) && after.glyph(name).is_none();
+        let other_names = !renames.is_empty() || had.iter().any(|name| gone(name));
+        let old_name = |now: &str| renames.iter().find(|(_, to)| to == now).map_or_else(|| now.to_string(), |(from, _)| from.clone());
+        // What shows in place of the layer `id` of the glyph that is called `name` now; `None` while that has it.
+        let instead = |name: &str, id: &str| -> Option<Option<String>> {
+            let glyph = after.glyph(name)?;
+            if glyph.layers.iter().any(|layer| layer.id == id) {
+                return None;
+            }
+            let home = before.glyph(&old_name(name))?.layers.iter().find(|layer| layer.id == id).map(|layer| layer.master.clone());
+            Some(home.filter(|home| glyph.layer(home).is_some()))
+        };
+        // Whether the tab is left without glyphs.
+        let follow = |tab: &mut Tab| -> bool {
+            let mut text = Text::clone(&tab.text);
+            let mut dropped = false;
+            if other_names {
+                names::rename(&mut text, renames);
+                dropped = names::remove(&mut text, &gone);
+            }
+            if let Some(name) = tab.glyph.take() {
+                let name = names::now(&name, renames).to_string();
+                let is_gone = gone(&name);
+                dropped |= is_gone;
+                tab.glyph = if is_gone { text.current_glyph().map(str::to_string) } else { Some(name) };
+            }
+            for item in 0..text.len() {
+                let other = text.item_glyph(item).zip(text.layer(item)).and_then(|(name, id)| instead(name, id));
+                if let Some(home) = other {
+                    text.set_layer(item, home.as_deref());
+                }
+            }
+            if *tab.text != text {
+                tab.text = Shared::new(text);
+            }
+            let master = tab.current_master(after).map(|master| master.id.clone());
+            let layers = std::mem::take(&mut tab.layers);
+            let layers = layers.into_iter().map(|(name, id)| (names::now(&name, renames).to_string(), id)).filter(|(name, _)| !gone(name));
+            let layers = layers.filter_map(|(name, id)| match instead(&name, &id) {
+                Some(home) => home.filter(|home| Some(home) != master.as_ref()).map(|home| (name, home)),
+                None => Some((name, id)),
+            });
+            tab.layers = layers.collect();
+            if let Some(target) = &tab.selected.target {
+                let name = names::now(&target.glyph, renames);
+                if name != target.glyph {
+                    let target = Some(Target { glyph: name.to_string(), ..target.clone() });
+                    tab.selected = Shared::new(Selected { target, ..Selected::clone(&tab.selected) });
+                }
+            }
+            tab.retarget(after);
+            dropped && tab.text.is_empty()
+        };
+        let mut emptied = Vec::new();
+        for tab in &mut self.tabs {
+            if follow(tab) {
+                emptied.push(tab.id);
+            }
+        }
+        follow(&mut self.blank);
+        self.closed.retain_mut(|(_, tab)| !follow(tab));
+        for id in emptied {
+            if let Some(at) = self.tabs.iter().position(|tab| tab.id == id) {
+                let tab = self.tabs.remove(at);
+                self.blank_after(&tab);
+                self.active = self.active.filter(|active| *active != id);
+            }
+        }
+        self.blank.retarget(after);
+        let now = |name: &String| Some(names::now(name, renames).to_string()).filter(|name| after.glyph(name).is_some());
+        self.selected = self.selected.iter().filter_map(now).collect();
+        self.anchor = self.anchor.as_ref().and_then(now);
+    }
+}

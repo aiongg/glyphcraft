@@ -1,21 +1,18 @@
 //! A place on the axes of a font: what a line of Edit, or a side of the window, stands at.
 //!
 //! No axis is special here: a [`Stand`] has a value for each of them, the weight and any the designer made up alike. It is a
-//! value by itself, unlike a place in the row of weights, which says something only beside its row
-//! ([`super::store::View::weight`]).
+//! value by itself, unlike a place in a row of weights, which says something only beside its row.
 //!
 //! | Wish | Call |
 //! |---|---|
 //! | A place that can be shown, whatever was asked for | [`Stand::fitted`] |
 //! | The same, held by the master that stands there | [`Stand::settled`] |
 //! | The same place once the masters or axes changed | [`Stand::carried`] |
-//! | The font as it is there | [`crate::places::PlaceCx::view_at`] |
 
-use std::sync::Arc;
+use glyphcraft_model::{Axes, Axis, Font, Master, axes};
 
-use glyphcraft_model::{Axis, Font, Master, axes};
-
-use super::weights::{APART, Weight};
+/// How far two places on an axis lie apart at least.
+pub const APART: f64 = 1e-6;
 
 /// A place on the axes. Two are equal when they are [`APART`] on no axis and have the same master.
 #[derive(Clone, Debug, Default)]
@@ -53,11 +50,6 @@ impl Stand {
     /// [`Stand::settled`] makes a place of the font of it.
     pub fn new(values: Vec<f64>, master: Option<String>) -> Stand {
         Stand { values, master }
-    }
-
-    /// Where a weight of the row stands.
-    pub fn of(weight: &Weight) -> Stand {
-        Stand { values: weight.location.clone(), master: weight.drawn.clone() }
     }
 
     /// Where a master is drawn; `None` for one the font lacks.
@@ -133,20 +125,20 @@ impl Stand {
         to
     }
 
-    /// Where one stands once the masters or the axes went from those of `before` to those of `now`. At a master one goes along
+    /// Where one stands once the font, which had the axes `before`, is `now`. At a master one goes along
     /// with it. Elsewhere the values stay, each with its axis whatever its place among the others is; on a new axis it is where
     /// the font starts from.
-    pub fn carried(&self, before: &Font, now: &Font) -> Stand {
+    pub fn carried(&self, before: &Axes, now: &Font) -> Stand {
         if let Some(there) = self.master.as_ref().and_then(|id| Stand::at_master(now, id)) {
             return there;
         }
-        let values = if before.axes.shares(&now.axes) {
+        let values = if before.shares(&now.axes) {
             self.values.clone()
         } else {
             // Of several axes with one tag each goes by its number among them.
             let old = |(i, axis): (usize, &Axis)| {
                 let nth = now.axes.iter().take(i).filter(|other| other.tag == axis.tag).count();
-                let there = before.axes.iter().zip(&self.values).filter(|(other, _)| other.tag == axis.tag).nth(nth);
+                let there = before.iter().zip(&self.values).filter(|(other, _)| other.tag == axis.tag).nth(nth);
                 // What is no number is fitted to where the font starts from.
                 there.map_or(f64::NAN, |(_, v)| *v)
             };
@@ -159,6 +151,8 @@ impl Stand {
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
+
+    use std::sync::Arc;
 
     use super::*;
 
@@ -230,19 +224,19 @@ mod tests {
         let between = at(&[500.0, 60.0], None);
         // Bold goes to 800, past nobody; what stands between stays.
         let heavier = now(&["wght", "opsz"], &[&[400.0, 18.0], &[800.0, 18.0], &[400.0, 72.0]]);
-        assert_eq!(bold.carried(&before, &heavier), at(&[800.0, 18.0], Some("m1")));
-        assert_eq!(between.carried(&before, &heavier), between);
+        assert_eq!(bold.carried(&before.axes, &heavier), at(&[800.0, 18.0], Some("m1")));
+        assert_eq!(between.carried(&before.axes, &heavier), between);
         // A master that comes to stand where one is takes nobody along.
         let there = now(&["wght", "opsz"], &[&[400.0, 18.0], &[500.0, 60.0], &[400.0, 72.0]]);
-        assert_eq!(between.carried(&before, &there), at(&[500.0, 60.0], None));
+        assert_eq!(between.carried(&before.axes, &there), at(&[500.0, 60.0], None));
         // The axes in another order, a new one, and one that is gone.
         let turned = now(&["opsz", "wdth", "wght"], &[&[18.0, 100.0, 400.0], &[18.0, 100.0, 700.0], &[72.0, 50.0, 400.0]]);
-        assert_eq!(between.carried(&before, &turned), at(&[60.0, 100.0, 500.0], None));
+        assert_eq!(between.carried(&before.axes, &turned), at(&[60.0, 100.0, 500.0], None));
         let one = now(&["wght"], &[&[400.0], &[450.0]]);
-        assert_eq!(between.carried(&before, &one), at(&[450.0], None));
+        assert_eq!(between.carried(&before.axes, &one), at(&[450.0], None));
         // The master is gone: the place stays, as far as the others reach.
         let mut less = now(&["wght", "opsz"], &[&[400.0, 18.0], &[700.0, 18.0], &[400.0, 72.0]]);
         Arc::make_mut(&mut less.masters).remove(1);
-        assert_eq!(bold.carried(&before, &less), at(&[400.0, 18.0], None));
+        assert_eq!(bold.carried(&before.axes, &less), at(&[400.0, 18.0], None));
     }
 }
