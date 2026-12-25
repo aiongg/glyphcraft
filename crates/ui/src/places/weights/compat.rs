@@ -428,7 +428,7 @@ impl Weights {
         }
         if !turned.is_empty() {
             let checks = ["check.variations.contourOrder", "check.variations.wrongStartPoint"];
-            calls.push(json!({ "checks": checks, "glyphs": turned, "safeOnly": false, "keepOriginal": "none" }));
+            calls.push(json!({ "checks": checks, "glyphs": turned, "safeOnly": false, "keepOriginal": "none", "maxResults": blending::ALL_RESULTS }));
         }
         calls
     }

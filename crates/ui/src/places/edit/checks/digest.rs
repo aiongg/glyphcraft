@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use serde_json::Value;
 
-use super::found::Kind;
+use super::found::{Kind, Whole};
 use super::plain::PlainWords;
 use super::{ChecksWords, blending};
 use crate::app::tongue::Tongue;
@@ -14,9 +14,11 @@ use crate::shell::font_audit::run::Severity;
 /// Most checks one names that find more than before.
 const NAMED: usize = 3;
 
-/// Why a glyph stays as it is, in the order one reads it.
+/// Why something of a glyph stays, in the order one reads it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Why {
+    /// Some of its faults were repaired and others not, or a repair brought up one that no round came to.
+    Part,
     /// The repair was taken back: it left more faults, another shape, or weights that don't match.
     Faults,
     Shape,
@@ -28,54 +30,56 @@ enum Why {
     Drawing,
 }
 
+/// What stays: a fault of a glyph, by the check that finds it and the fix that was tried. Each is empty where the reply names none.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct Stay {
+    glyph: String,
+    check: String,
+    fix: String,
+}
+
 /// The checks that find more than before: by id, what the engine calls each and how many more there are.
 type Rises = BTreeMap<String, (String, usize)>;
 
 /// What the calls of `audit.fix` behind one press did.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Digest {
-    /// How many faults of the whole font there were, for the button of one that is about the font.
-    whole: Option<usize>,
+    /// The faults of the whole font, for the button of a kind that is about the font.
+    whole: Option<Whole>,
     /// Whether a call repaired anything.
     changed: bool,
     fixed: BTreeSet<String>,
-    /// The glyphs with something that stays, each with the fix that was tried, which is empty where none was.
-    stays: BTreeMap<(String, String), Why>,
+    stays: BTreeMap<Stay, Why>,
     raised: Rises,
 }
 
 impl Digest {
-    /// Before the calls: `letters` have no repair, so that no call names them. `whole`: how many faults of the font there are,
-    /// where the calls are about those.
-    pub fn before<'n>(letters: impl IntoIterator<Item = &'n Arc<str>>, whole: Option<usize>) -> Digest {
-        let stays = letters.into_iter().map(|name| ((name.to_string(), String::new()), Why::Drawing)).collect();
-        Digest { whole, stays, ..Digest::default() }
+    /// Before the calls: `letters` have no repair, so that no call names them. `whole`: the faults of the font, where the
+    /// calls are about those.
+    pub fn before<'n>(letters: impl IntoIterator<Item = &'n Arc<str>>, whole: Option<Whole>) -> Digest {
+        let stay = |name: &Arc<str>| Stay { glyph: name.to_string(), check: String::new(), fix: String::new() };
+        Digest { whole, stays: letters.into_iter().map(|name| (stay(name), Why::Drawing)).collect(), ..Digest::default() }
     }
 
     /// Adds what the next `call` did, by its `reply`.
     pub fn add(&mut self, call: &Value, reply: &Value) {
-        let text = |entry: &Value, key: &str| entry.get(key).and_then(Value::as_str).unwrap_or_default().to_string();
         // A call that ran and left all the faults of the font where they were repaired nothing.
-        let left = || {
-            let summary = reply.pointer("/remaining/summary")?;
-            ["fail", "warn", "info"].iter().map(|key| summary.get(key)?.as_u64()).sum::<Option<u64>>()
-        };
-        let futile = self.whole.is_some_and(|whole| left().is_some_and(|left| left > 0 && left >= whole as u64));
-        for entry in entries(reply, "applied").filter(|_| !futile) {
-            self.changed = true;
-            let glyph = text(entry, "glyph");
-            if !glyph.is_empty() {
-                self.stays.remove(&(glyph.clone(), text(entry, "fix")));
-                self.stays.remove(&(glyph.clone(), String::new()));
-                self.fixed.insert(glyph);
-            }
+        if !self.whole.as_ref().is_some_and(|whole| whole.stays(reply)) {
+            let done: BTreeSet<(&str, &str)> = entries(reply, "applied").map(|entry| (text(entry, "glyph"), text(entry, "fix"))).collect();
+            self.changed |= !done.is_empty();
+            let glyphs: BTreeSet<&str> = done.iter().map(|(glyph, _)| *glyph).filter(|glyph| !glyph.is_empty()).collect();
+            self.stays.retain(|stay, _| {
+                let (glyph, fix) = (stay.glyph.as_str(), stay.fix.as_str());
+                if fix.is_empty() { !glyphs.contains(glyph) } else { !done.contains(&(glyph, fix)) }
+            });
+            self.fixed.extend(glyphs.into_iter().map(str::to_string));
         }
         for entry in entries(reply, "skipped") {
             let glyph = text(entry, "glyph");
             if glyph.is_empty() {
                 continue;
             }
-            let why = match (text(entry, "takenBack").as_str(), text(entry, "held").as_str()) {
+            let why = match (text(entry, "takenBack"), text(entry, "held")) {
                 ("faults", _) => Why::Faults,
                 ("shape", _) => Why::Shape,
                 ("blending", _) => Why::Blending,
@@ -83,40 +87,51 @@ impl Digest {
                 (_, "components") => Why::Components,
                 _ => Why::Drawing,
             };
-            self.stays.insert((glyph, text(entry, "fix")), why);
+            let stay = Stay { glyph: glyph.to_string(), check: text(entry, "check").to_string(), fix: text(entry, "fix").to_string() };
+            self.stays.insert(stay, why);
         }
         self.unnamed(call, reply);
-        for entry in entries(reply, "raised") {
+        // Masters that don't match are one fault, whichever check finds it: a call that repairs it can't bring it up.
+        let known = entries(call, "checks").filter_map(Value::as_str).any(blending::unmatched);
+        for entry in entries(reply, "raised").filter(|entry| !(known && blending::unmatched(text(entry, "check")))) {
             let number = |key: &str| entry.get(key).and_then(Value::as_u64).unwrap_or_default();
             let more = usize::try_from(number("after").saturating_sub(number("before"))).unwrap_or(usize::MAX);
-            let (_, sum) = self.raised.entry(text(entry, "check")).or_insert_with(|| (text(entry, "label"), 0));
+            let (_, sum) = self.raised.entry(text(entry, "check").to_string()).or_insert_with(|| (text(entry, "label").to_string(), 0));
             *sum = sum.saturating_add(more);
         }
     }
 
-    /// The glyphs `call` asked for that `reply` says nothing of, though their fault is still there.
+    /// The faults that are still there in the glyphs `call` asked for, of which `reply` gives no reason. A call that names no
+    /// glyphs is about all.
     fn unnamed(&mut self, call: &Value, reply: &Value) {
-        let results = reply.pointer("/remaining/results").and_then(Value::as_array).into_iter().flatten();
-        let there: BTreeSet<&str> = results.filter_map(|result| result.pointer("/location/glyph")?.as_str()).collect();
-        // Some results are only counted when there are many.
-        let all = reply.pointer("/remaining/summary/truncated").and_then(Value::as_u64) == Some(0);
-        for glyph in entries(call, "glyphs").filter_map(Value::as_str) {
-            let named = self.fixed.contains(glyph) || self.stays.keys().any(|(name, _)| name == glyph);
-            if !named && (there.contains(glyph) || !all) {
-                self.stays.insert((glyph.to_string(), String::new()), Why::Drawing);
+        let asked: Option<BTreeSet<&str>> = call.get("glyphs").map(|_| entries(call, "glyphs").filter_map(Value::as_str).collect());
+        let named: BTreeSet<String> = self.stays.keys().map(|stay| stay.glyph.clone()).collect();
+        for result in left(reply) {
+            let Some(glyph) = result.pointer("/location/glyph").and_then(Value::as_str).filter(|glyph| !glyph.is_empty()) else { continue };
+            if named.contains(glyph) || asked.as_ref().is_some_and(|asked| !asked.contains(glyph)) {
+                continue;
             }
+            let why = if self.fixed.contains(glyph) { Why::Part } else { Why::Drawing };
+            self.stays.insert(Stay { glyph: glyph.to_string(), check: text(result, "check").to_string(), fix: String::new() }, why);
         }
     }
 
     /// After the calls of Fix All, whose rounds were looked at one by one: `before` and `after` them. What stays is what could
     /// be repaired and is still there, and new is only what no round settled.
     pub fn settle(&mut self, before: &[Arc<Kind>], after: &[Arc<Kind>]) {
-        let letters = after.iter().filter(|kind| kind.fault()).flat_map(|kind| &kind.letters);
-        let there: BTreeSet<&str> = letters.filter(|letter| letter.is_safe()).map(|letter| &*letter.name).collect();
-        self.stays.retain(|(glyph, _), _| there.contains(glyph.as_str()));
-        let named: BTreeSet<String> = self.stays.keys().map(|(glyph, _)| glyph.clone()).collect();
-        let silent = there.into_iter().filter(|glyph| !named.contains(*glyph));
-        self.stays.extend(silent.map(|glyph| ((glyph.to_string(), String::new()), Why::Drawing)));
+        let mut there: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+        for kind in after.iter().filter(|kind| kind.fault()) {
+            for letter in kind.letters.iter().filter(|letter| letter.is_safe()) {
+                there.entry(&*letter.name).or_default().insert(fault(&kind.check));
+            }
+        }
+        // The reason of a fault goes with that fault. One that names no check is about the whole glyph.
+        self.stays
+            .retain(|stay, _| there.get(stay.glyph.as_str()).is_some_and(|faults| stay.check.is_empty() || faults.contains(fault(&stay.check))));
+        let named: BTreeSet<String> = self.stays.keys().map(|stay| stay.glyph.clone()).collect();
+        for glyph in there.into_keys().filter(|glyph| !named.contains(*glyph)) {
+            self.stays.insert(Stay { glyph: glyph.to_string(), check: String::new(), fix: String::new() }, Why::Part);
+        }
         self.raised = risen(before, after);
     }
 
@@ -127,7 +142,7 @@ impl Digest {
 
     /// How many glyphs stay for each reason.
     fn reasons(&self) -> BTreeMap<Why, usize> {
-        let each: BTreeSet<(Why, &str)> = self.stays.iter().map(|((glyph, _), why)| (*why, glyph.as_str())).collect();
+        let each: BTreeSet<(Why, &str)> = self.stays.iter().map(|(stay, why)| (*why, stay.glyph.as_str())).collect();
         let mut out: BTreeMap<Why, usize> = BTreeMap::new();
         for (why, _) in each {
             *out.entry(why).or_default() += 1;
@@ -137,7 +152,7 @@ impl Digest {
 
     /// Why nothing was repaired: the reason most glyphs have, when there is one.
     pub fn nothing<'w>(&self, words: &'w ChecksWords) -> &'w str {
-        let reasons = self.reasons().into_iter().filter(|(why, _)| *why != Why::Drawing);
+        let reasons = self.reasons().into_iter().filter(|(why, _)| !matches!(why, Why::Part | Why::Drawing));
         // The first of those that are as many.
         let most = reasons.rev().max_by_key(|(_, n)| *n).map(|(why, _)| why);
         match most {
@@ -145,7 +160,7 @@ impl Digest {
             Some(Why::Shape) => words.other_shape.as_str(),
             Some(Why::Blending) => words.no_blend.as_str(),
             Some(Why::Locked) => words.locked.as_str(),
-            Some(Why::Components | Why::Drawing) | None => words.nothing_fixed.as_str(),
+            Some(Why::Part | Why::Components | Why::Drawing) | None => words.nothing_fixed.as_str(),
         }
     }
 
@@ -160,6 +175,7 @@ impl Digest {
         }];
         for (why, n) in self.reasons() {
             let words = match why {
+                Why::Part => &words.stay_part,
                 Why::Faults => &words.stay_faults,
                 Why::Shape => &words.stay_shape,
                 Why::Blending => &words.stay_blend,
@@ -201,6 +217,21 @@ fn risen(before: &[Arc<Kind>], after: &[Arc<Kind>]) -> Rises {
         }
     }
     out
+}
+
+/// What tells the fault behind `check` from others of a glyph: masters that don't match are one, whichever check finds it.
+fn fault(check: &str) -> &str {
+    if blending::unmatched(check) { "unmatched" } else { check }
+}
+
+/// What the checks of a call still find after it, but for what somebody ignores.
+pub fn left(reply: &Value) -> impl Iterator<Item = &Value> {
+    let results = reply.pointer("/remaining/results").and_then(Value::as_array).into_iter().flatten();
+    results.filter(|result| result.get("ignored").and_then(Value::as_bool) != Some(true))
+}
+
+fn text<'v>(entry: &'v Value, key: &str) -> &'v str {
+    entry.get(key).and_then(Value::as_str).unwrap_or_default()
 }
 
 /// The entries of the list `key` of a reply or a call.
@@ -269,32 +300,64 @@ mod tests {
         }
     }
 
-    /// Glyphs no reply names: one without a repair, one whose fault is still there, and one whose fault went with another.
+    /// The faults of o, h and e are still there, and only o has a reason in the reply. That of n went with another, H has no
+    /// repair, and nobody asked for x.
     #[test]
-    fn a_glyph_the_reply_does_not_name_stays_when_its_fault_is_still_there() {
-        let call = json!({"glyphs": ["o", "h", "n"]});
-        for (truncated, stay) in [(0, 2), (7, 3)] {
-            let without: Arc<str> = Arc::from("H");
+    fn what_stays_is_what_is_still_there() {
+        let (without, check): (Arc<str>, &str) = (Arc::from("H"), "check.outlines.openPath");
+        let results: Vec<Value> = ["o", "h", "e", "x"].iter().map(|glyph| json!({"check": check, "location": {"glyph": glyph}})).collect();
+        let reply = json!({
+            "applied": [{"glyph": "o", "fix": "close"}, {"glyph": "e", "fix": "close"}],
+            "skipped": [{"glyph": "o", "check": check, "fix": "close", "takenBack": "shape"}],
+            "remaining": {"results": results},
+        });
+        for (call, stay) in [(json!({"glyphs": ["o", "h", "n", "e"]}), 2), (json!({}), 3)] {
             let mut digest = Digest::before([&without], None);
-            let remaining = json!({"results": [{"location": {"glyph": "h"}}], "summary": {"truncated": truncated}});
-            digest.add(&call, &json!({"applied": [{"glyph": "o", "fix": "tidy"}], "remaining": remaining}));
-            assert_eq!(read(&digest), format!("Fixed in 1 glyph. Not fixed in {stay}: Fix can't repair that drawing."));
+            digest.add(&call, &reply);
+            let words = "Fixed in 2 glyphs. Faults left in 1. Not fixed in 1: the glyph would look different.";
+            assert_eq!(read(&digest), format!("{words} Not fixed in {stay}: Fix can't repair that drawing."));
         }
     }
 
-    /// A call can run and leave every fault of the font.
+    /// A call can run and leave every fault of the font. What does no harm, here lines that are as far apart by both numbers,
+    /// is no fault before the call, nor after it.
     #[test]
     fn a_fault_of_the_font_is_repaired_only_when_fewer_are_left() {
-        for (left, wanted) in [(2, "Nothing could be fixed"), (1, "Fixed."), (0, "Fixed.")] {
-            let mut digest = Digest::before([], Some(2));
-            let summary = json!({"fail": left, "warn": 0, "info": 0});
-            digest.add(&json!({}), &json!({"applied": [{"fix": "syncVersion"}], "remaining": {"summary": summary}}));
-            assert_eq!((read(&digest).as_str(), digest.changed()), (wanted, left < 2));
+        let results = |apart: &[f64]| -> Value {
+            let result = |apart: &f64| json!({"id": "r", "check": "check.metrics.hheaMatchesTypo", "severity": "fail", "message": "m", "location": {}, "data": {"apart": apart}});
+            apart.iter().map(result).collect()
+        };
+        let kinds = found::kinds(Some(&results(&[200.0, 100.0, 0.0])), &HashMap::new(), Writing::default(), &HashSet::new(), 90);
+        let [kind] = kinds.as_slice() else { panic!("{kinds:?}") };
+        let cases: [(&[f64], &str); 5] = [
+            (&[200.0, 100.0], "Nothing could be fixed"),
+            (&[200.0, 100.0, 0.0], "Nothing could be fixed"),
+            (&[200.0, 0.0], "Fixed."),
+            (&[0.0, 0.0], "Fixed."),
+            (&[], "Fixed."),
+        ];
+        for (left, wanted) in cases {
+            let mut digest = found::before(kind, None);
+            digest.add(&json!({}), &json!({"applied": [{"fix": "syncVersion"}], "remaining": {"results": results(left)}}));
+            assert_eq!((read(&digest).as_str(), digest.changed()), (wanted, wanted == "Fixed."), "{left:?}");
         }
     }
 
-    /// Fix All repairs in rounds. A repair that was taken back is not told when a later round settled the fault, and masters
-    /// that still don't match for another reason are nothing new.
+    /// Masters that still don't match for another reason are the same fault, but new where nobody asked about them.
+    #[test]
+    fn masters_that_do_not_match_for_another_reason_are_nothing_new() {
+        let raised = json!({"glyph": "o", "check": "check.variations.nodeTypeMismatch", "label": "Node types", "before": 0, "after": 1});
+        let reply = json!({"applied": [{"glyph": "o", "fix": "match"}], "raised": [raised]});
+        let o: Arc<str> = Arc::from("o");
+        for (call, new) in [(blending::call([&o]), false), (json!({"checks": ["check.outlines.openPath"], "glyphs": ["o"]}), true)] {
+            let mut digest = Digest::default();
+            digest.add(&call, &reply);
+            assert_eq!(read(&digest).contains("New: "), new, "{}", read(&digest));
+        }
+    }
+
+    /// Fix All repairs in rounds. The reason of a repair that was taken back goes when a later round settled the fault, also
+    /// from a glyph with another fault, here o. Masters that still don't match for another reason are nothing new.
     #[test]
     fn fix_all_tells_what_is_left_after_its_last_round() {
         let kinds = |found: &[(&str, &str)]| {
@@ -306,14 +369,22 @@ mod tests {
             found::kinds(Some(&json!(results)), &HashMap::new(), Writing::default(), &HashSet::new(), 90)
         };
         let (open, count, kind) = ("check.outlines.openPath", "check.variations.nodeCount", "check.variations.nodeTypeMismatch");
-        let before = kinds(&[(open, "n"), (open, "o"), (open, "h"), (count, "H")]);
-        let after = kinds(&[(open, "h"), (kind, "H")]);
-        let back = |glyph: &str| json!({"glyph": glyph, "fix": "close", "takenBack": "faults"});
+        let twice = "check.outlines.coincidentPoints";
+        let before = kinds(&[(open, "n"), (open, "o"), (open, "h"), (count, "H"), (twice, "o")]);
+        let after = kinds(&[(open, "h"), (kind, "H"), (twice, "o")]);
+        let back = |glyph: &str| json!({"glyph": glyph, "check": open, "fix": "close", "takenBack": "faults"});
+        let left: Vec<Value> =
+            [(open, "h"), (open, "o"), (count, "H")].iter().map(|(check, glyph)| json!({"check": check, "location": {"glyph": glyph}})).collect();
         let mut digest = Digest::default();
-        digest.add(&json!({}), &json!({"applied": [{"glyph": "n", "fix": "close"}], "skipped": [back("o"), back("h")]}));
+        let reply = json!({"applied": [{"glyph": "n", "fix": "close"}], "skipped": [back("o"), back("h")], "remaining": {"results": left}});
+        digest.add(&json!({"glyphs": ["n", "o", "h", "H"]}), &reply);
         digest.settle(&before, &after);
-        let words = "Fixed in 1 glyph. Not fixed in 1: that would make more faults than it repairs. Not fixed in 1: Fix can't repair that drawing.";
-        assert_eq!(read(&digest), words);
+        let words = [
+            "Fixed in 1 glyph. Faults left in 1.",
+            "Not fixed in 1: that would make more faults than it repairs.",
+            "Not fixed in 1: Fix can't repair that drawing.",
+        ];
+        assert_eq!(read(&digest), words.join(" "));
         digest.settle(&after, &before);
         assert!(read(&digest).ends_with("New: Open paths (2)."), "{}", read(&digest));
     }

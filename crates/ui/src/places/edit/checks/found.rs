@@ -10,7 +10,7 @@ use glyphcraft_model::{Features, Font};
 use serde_json::{Value, json};
 
 use super::dents::{self, Dent};
-use super::digest::Digest;
+use super::digest::{self, Digest};
 use super::{blending, unattached};
 use crate::app::timing;
 use crate::places::release::letters;
@@ -170,6 +170,29 @@ pub struct Kind {
     pub fixable: usize,
     safe: usize,
     pub ignored: usize,
+    /// What its grade was told by: how many letters are drawn, and how the files are written.
+    by: (usize, Writing),
+}
+
+/// The faults of a kind that is about the font, to be counted again after a repair.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Whole {
+    check: String,
+    grade: Grade,
+    by: (usize, Writing),
+    count: usize,
+}
+
+impl Whole {
+    /// Whether all of them are still there, by the `reply` of the call that was to repair them.
+    pub fn stays(&self, reply: &Value) -> bool {
+        let (drawn, writing) = self.by;
+        let same = |raw: &&Value| text(raw, "check") == self.check && Grade::of_result(raw, drawn, writing) == Some(self.grade);
+        let items = digest::left(reply).filter(same).filter_map(|raw| Item::from_result(raw.clone()));
+        let of_font = items.filter(|item| item.glyph.as_deref().is_none_or(str::is_empty) && pair(item).is_none());
+        let left: usize = of_font.map(|item| stands_for(&item)).sum();
+        left > 0 && left >= self.count
+    }
 }
 
 impl Kind {
@@ -208,6 +231,7 @@ impl Kind {
             fixable: 0,
             safe: 0,
             ignored: 0,
+            by: (0, Writing::default()),
         })
     }
 
@@ -407,7 +431,7 @@ pub fn try_all(session: &mut Session, desk: &Desk, start: Start) -> Result<Tried
 /// The parameters of the `audit.fix` behind the button of a kind, for all of it or for the `letters` (places in
 /// [`Kind::letters`]), and the names of those it repairs.
 pub fn fix(kind: &Kind, letters: Option<&[usize]>) -> (Value, Vec<Arc<str>>) {
-    let mut params = json!({ "checks": kind.checks(), "safeOnly": false });
+    let mut params = json!({ "checks": kind.checks(), "safeOnly": false, "maxResults": blending::ALL_RESULTS });
     let Some(letters) = letters.filter(|_| kind.about == About::Letters) else { return (params, Vec::new()) };
     let there = letters.iter().filter_map(|i| kind.letters.get(*i)).filter(|letter| letter.fixable > 0 && !letter.ignored);
     let names: Vec<Arc<str>> = there.map(|letter| Arc::clone(&letter.name)).collect();
@@ -420,11 +444,14 @@ pub fn fix(kind: &Kind, letters: Option<&[usize]>) -> (Value, Vec<Arc<str>>) {
 }
 
 /// What is known before the call of [`fix`] runs: those of the same `letters` that have no repair, so that it does not name
-/// them, and how many faults there are when they are the font's.
+/// them, and the faults when they are the font's.
 pub fn before(kind: &Kind, letters: Option<&[usize]>) -> Digest {
     let there = letters.filter(|_| kind.about == About::Letters).into_iter().flatten().filter_map(|i| kind.letters.get(*i));
     let whole = kind.about == About::Font && !EMPTY_LETTERS.contains(&kind.check.as_str());
-    Digest::before(there.filter(|letter| letter.fixable == 0 && !letter.ignored).map(|letter| &letter.name), whole.then_some(kind.count))
+    Digest::before(
+        there.filter(|letter| letter.fixable == 0 && !letter.ignored).map(|letter| &letter.name),
+        whole.then(|| Whole { check: kind.check.clone(), grade: kind.grade, by: kind.by, count: kind.count }),
+    )
 }
 
 /// What the button of one kind does, tried on a copy of the font.
@@ -492,7 +519,7 @@ fn repair(kinds: &[Arc<Kind>]) -> Option<Value> {
     if checks.is_empty() {
         return None;
     }
-    let mut params = json!({ "checks": checks, "safeOnly": true });
+    let mut params = json!({ "checks": checks, "safeOnly": true, "maxResults": blending::ALL_RESULTS });
     // A fault of the font is found only when every letter is looked at.
     if safe.iter().all(|kind| kind.about == About::Letters)
         && let Some(o) = params.as_object_mut()
@@ -635,6 +662,7 @@ pub fn kinds(results: Option<&Value>, checks: &HashMap<String, Check>, writing: 
                 fixable: 0,
                 safe: 0,
                 ignored: 0,
+                by: (drawn, writing),
             }
         });
         let key = match (&glyph, &pair) {

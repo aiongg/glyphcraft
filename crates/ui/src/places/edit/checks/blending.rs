@@ -29,6 +29,9 @@ pub const DIRECTION: &str = "places.direction";
 pub const START: &str = "places.start";
 /// The checks that say of such a letter once more where its shapes and first nodes would match better.
 const AGAIN: [&str; 2] = ["check.variations.contourOrder", "check.variations.wrongStartPoint"];
+/// What `maxResults` is in every `audit.fix` of the window: with fewer, some checks give only the number of what they still find,
+/// and nothing would tell which glyphs that is ([`Digest`]).
+pub const ALL_RESULTS: usize = 1_000_000;
 /// What a result has beside what the engine gave it: the kind it goes to.
 pub const CAUSE: &str = "cause";
 
@@ -108,7 +111,7 @@ pub fn name(ui: &Ui, n: usize) -> String {
 /// The parameters of the `audit.fix` that repairs `letters`. No copy of a drawing is kept: none is drawn anew.
 pub fn call<'n>(letters: impl IntoIterator<Item = &'n Arc<str>>) -> Value {
     let letters: Vec<&str> = letters.into_iter().map(|name| &**name).collect();
-    json!({ "checks": UNMATCHED, "glyphs": letters, "safeOnly": false, "keepOriginal": "none" })
+    json!({ "checks": UNMATCHED, "glyphs": letters, "safeOnly": false, "keepOriginal": "none", "maxResults": ALL_RESULTS })
 }
 
 /// Repairs `letters`, which the engine called matchable, as the one undo step of the button.

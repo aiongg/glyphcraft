@@ -100,7 +100,8 @@ craft::ui::words! {
         /// After a repair: how many glyphs it repaired, or that it repaired something of the whole font.
         fixed: count "glyphcraftChecks.fixed" = "Fixed in {n} glyph." | "Fixed in {n} glyphs.";
         fixed_font: "glyphcraftChecks.fixedFont" = "Fixed.";
-        /// Behind that: in how many glyphs something stays, and why.
+        /// Behind that: in how many glyphs some of the faults are left, and in how many the repair was not made, and why.
+        stay_part: template "glyphcraftChecks.stayPart" = "Faults left in {n}.";
         stay_faults: template "glyphcraftChecks.stayFaults" = "Not fixed in {n}: that would make more faults than it repairs.";
         stay_shape: template "glyphcraftChecks.stayShape" = "Not fixed in {n}: the glyph would look different.";
         stay_blend: template "glyphcraftChecks.stayBlend" = "Not fixed in {n}: the weights would no longer match.";
