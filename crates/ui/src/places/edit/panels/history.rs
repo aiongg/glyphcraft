@@ -9,7 +9,7 @@ use egui::{Align, Id, Layout, Rect, Ui, pos2, vec2};
 use glyphcraft_engine::changes::{self, Changes};
 use glyphcraft_engine::{DocState, HistoryEntry};
 use glyphcraft_model::{Font, KernFirst, Kerning, Shape, side_group};
-use glyphcraft_spacing::kerning::{GroupSide, KernIndex};
+use glyphcraft_spacing::kerning::GroupSide;
 use serde_json::{Value, json};
 
 use super::super::Edit;
@@ -20,7 +20,9 @@ use crate::app::tongue::Tongue;
 use crate::places::PlaceCx;
 use crate::places::kit::panel::{Button, DialogPress, HeadIcon, Row, RowTurn, Section, body_and_foot, dialog, dialog_foot, foot, list};
 use crate::places::kit::{Icon, way};
+use crate::places::properties::p28_groups::lead_of;
 use crate::places::shared::cell::{self, Cell};
+use crate::places::shared::doc::Doc;
 use crate::places::tokens::{Look, part};
 
 pub const DEF: PanelDef = PanelDef::new("edit.history", |w| &w.edit_history, |w| &w.edit_history_for, "panel-history", Stands::Dock, Body::Own(show));
@@ -188,7 +190,7 @@ fn row(state: &mut State, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &HistoryWord
         return turn.is_some();
     };
     let key = (older.0, newer.0);
-    let step = state.steps.entry(key).or_insert_with(|| Step::of(&label, (&older.1, &newer.1), cx.view.doc.kerning.as_deref()));
+    let step = state.steps.entry(key).or_insert_with(|| Step::of(&label, (&older.1, &newer.1), &cx.view.doc));
     let (view, ink, look) = (&cx.view, cx.ink, Look::of(ui));
     let scale = part::STRIP_GLYPH / view.em() as f32;
     let there = |name: &&Arc<str>| view.doc.font.glyph(name).is_some();
@@ -242,13 +244,13 @@ fn listed(doc: &DocState, ahead: usize, nth: usize) -> Option<(Arc<str>, [At; 2]
 }
 
 impl Step {
-    /// What the step called `label` did between two fonts. `groups` are those of the font as it is now.
-    fn of(label: &str, (older, newer): (&Font, &Font), groups: Option<&KernIndex>) -> Step {
+    /// What the step called `label` did between two fonts. `doc` has the groups as they are now.
+    fn of(label: &str, (older, newer): (&Font, &Font), doc: &Doc) -> Step {
         let changes = changes::between(older, newer);
         let icon = icon(label, &changes);
         let pair = changes.areas.contains(&"kerning").then(|| kerned(&older.kerning, &newer.kerning)).flatten();
         let pair = pair.and_then(|[first, second]| {
-            let glyph = |name: &str, sides: [GroupSide; 2]| glyph_of(newer, groups, name, sides);
+            let glyph = |name: &str, sides: [GroupSide; 2]| glyph_of(newer, doc, name, sides);
             Some(vec![glyph(first, [GroupSide::Right, GroupSide::Left])?, glyph(second, [GroupSide::Left, GroupSide::Right])?])
         });
         if let Some(names) = pair {
@@ -272,13 +274,13 @@ impl Step {
     }
 }
 
-/// The glyph `name` of a pair, or one of the group it names, which stands on one of `sides`.
-fn glyph_of(font: &Font, groups: Option<&KernIndex>, name: &str, sides: [GroupSide; 2]) -> Option<Arc<str>> {
+/// The glyph `name` of a pair, or the one the group it names goes by, which stands on one of `sides`.
+fn glyph_of(font: &Font, doc: &Doc, name: &str, sides: [GroupSide; 2]) -> Option<Arc<str>> {
     if font.glyph(name).is_some() {
         return Some(Arc::from(name));
     }
-    let (groups, group) = (groups?, side_group(name)?);
-    sides.into_iter().find_map(|side| groups.members(side, group).next().map(Arc::from))
+    let group = side_group(name)?;
+    sides.into_iter().find_map(|side| lead_of(doc, side, group))
 }
 
 /// The first pair with another value, in the spelling of the font.

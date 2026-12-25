@@ -61,7 +61,7 @@ use crate::app::{GlyphCraftApp, Msg, Preview, ViewMsg};
 use crate::shell::line_work::LinesNow;
 use edit::asked::{InUse, LineRow, Wish};
 use edit::checks::repairs::{Pressed, Repairs};
-use edit::kern::groups::Gone;
+use edit::kern::groups::Regrouped;
 use follow::{Made, Then};
 use shared::doc::Doc;
 use shared::ink::Ink;
@@ -490,8 +490,9 @@ pub struct Question {
     pub tag: &'static str,
     pub command: CommandRef,
     pub then: Option<Then>,
-    /// The kerning pairs the command takes away: the window says so once it ran, in place of handing the reply to the place.
-    pub gone: Option<Gone>,
+    /// For glyphs that change their kerning group: the window says it once the command ran, in place of handing the reply to
+    /// the place.
+    pub regrouped: Option<Regrouped>,
 }
 
 /// What a place asks of the window.
@@ -617,19 +618,19 @@ impl PlaceCx<'_> {
         self.question(tag, command, Some(then), None);
     }
 
-    fn question(&mut self, tag: &'static str, command: CommandRef, then: Option<Then>, gone: Option<Gone>) {
+    fn question(&mut self, tag: &'static str, command: CommandRef, then: Option<Then>, regrouped: Option<Regrouped>) {
         self.end();
         let doc = self.view.doc.id;
-        self.app.sent.push(Msg::Ask(Question { slot: self.slot, place: self.place, doc, tag, command, then, gone }));
+        self.app.sent.push(Msg::Ask(Question { slot: self.slot, place: self.place, doc, tag, command, then, regrouped }));
     }
 
-    /// [`PlaceCx::edit`] for `command`, by which glyphs change their kerning group. The window says what is `gone` with it,
-    /// with a button that takes it back.
-    pub(in crate::places) fn edit_regroup(&mut self, command: CommandRef, gone: Option<Gone>) {
-        if gone.is_none() {
+    /// [`PlaceCx::edit`] for `command`, by which glyphs change their kerning group. The window says what is `regrouped`, with
+    /// a button that takes it back.
+    pub(in crate::places) fn edit_regroup(&mut self, command: CommandRef, regrouped: Option<Regrouped>) {
+        if regrouped.is_none() {
             return self.edit(command);
         }
-        self.question("", command, None, gone);
+        self.question("", command, None, regrouped);
     }
 
     /// Has faults repaired on a copy of the font beside the window. The frame puts the result in as one undo step, wherever
