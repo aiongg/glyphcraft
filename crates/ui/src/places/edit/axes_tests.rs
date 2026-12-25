@@ -16,17 +16,17 @@ use crate::places::testing::{OPTICAL, chord, found, go, key, masters, optical, p
 use crate::testing::TestApp;
 
 /// Where the three lines of [`three`] stand, by weight and optical size, and the masters there.
-const PLACES: [[f64; 2]; 3] = [[100.0, 18.0], [900.0, 6.0], [100.0, 72.0]];
+pub(super) const PLACES: [[f64; 2]; 3] = [[100.0, 18.0], [900.0, 6.0], [100.0, 72.0]];
 const DRAWN: [usize; 3] = [0, 3, 4];
 
 /// A letter each, so that a letter says which line it is in. The last one is read from right to left.
-fn three() -> Value {
+pub(super) fn three() -> Value {
     let line = |text: &str, at: [f64; 2], rtl: Value| json!({"text": text, "size": 30.0, "rtl": rtl, "weight": {"name": "", "at": at, "axes": true}});
     json!({"texts": [line("no", PLACES[0], Value::Null), line("h", PLACES[1], Value::Null), line("H", PLACES[2], json!(true))]})
 }
 
 /// The window over `s`, in Edit at `at`, with the lines `texts` in the font.
-fn opened(mut s: Session, texts: &Value, mut at: Value) -> TestApp {
+pub(super) fn opened(mut s: Session, texts: &Value, mut at: Value) -> TestApp {
     s.execute("font.record.note", &json!({"name": RECORD, "value": texts})).unwrap();
     let mut t = TestApp::window(crate::Options { new_window: true, ..crate::Options::default() });
     t.app.session = s;
@@ -38,7 +38,7 @@ fn opened(mut s: Session, texts: &Value, mut at: Value) -> TestApp {
 }
 
 /// Where the weights of the lines are, as a save writes it.
-fn lines(t: &TestApp) -> Vec<Vec<f64>> {
+pub(super) fn lines(t: &TestApp) -> Vec<Vec<f64>> {
     lines_in(&t.app.places.as_ref().unwrap().first)
 }
 
@@ -50,13 +50,13 @@ fn lines_in(side: &crate::places::frame::Slot) -> Vec<Vec<f64>> {
 }
 
 /// Where the window stands: what every panel, Proof and Compare read.
-fn window(t: &TestApp) -> Vec<f64> {
+pub(super) fn window(t: &TestApp) -> Vec<f64> {
     let places = t.app.places.as_ref().unwrap();
     places.view_of(false).unwrap().weight().unwrap().location.clone()
 }
 
 /// The number fields `name`: the id, the place and the number of each, from the top. The last one is that of the strip.
-fn fields(t: &mut TestApp, name: &str) -> Vec<(String, Rect, f64)> {
+pub(super) fn fields(t: &mut TestApp, name: &str) -> Vec<(String, Rect, f64)> {
     let all = t.ok("ui.elements", json!({"role": "spinButton", "prefix": name, "limit": 2000}));
     let number = |v: &Value| v.as_f64().or_else(|| v.as_str()?.replace('\u{2212}', "-").parse().ok()).unwrap_or(f64::NAN);
     let one = |e: &Value| {
@@ -69,7 +69,7 @@ fn fields(t: &mut TestApp, name: &str) -> Vec<(String, Rect, f64)> {
 }
 
 /// Those of [`fields`] that stand at the labels of the lines.
-fn at_labels(t: &mut TestApp, name: &str) -> Vec<(String, Rect, f64)> {
+pub(super) fn at_labels(t: &mut TestApp, name: &str) -> Vec<(String, Rect, f64)> {
     let paper = t.app.view.canvas.rect;
     fields(t, name).into_iter().filter(|field| paper.contains(field.1.center())).collect()
 }
@@ -87,14 +87,14 @@ fn type_at(t: &mut TestApp, id: &str, text: &str, enters: bool) {
 }
 
 /// A click on the empty paper under all lines.
-fn click_empty(t: &mut TestApp) {
+pub(super) fn click_empty(t: &mut TestApp) {
     let paper = t.app.view.canvas.rect;
     t.ok("ui.click", json!({"x": paper.right() - 40.0, "y": paper.bottom() - 40.0}));
     t.frames(4);
 }
 
 /// What a place does in one pass, without the place that shows.
-fn pass<R>(t: &mut TestApp, f: impl FnOnce(&mut PlaceCx<'_>) -> R) -> R {
+pub(super) fn pass<R>(t: &mut TestApp, f: impl FnOnce(&mut PlaceCx<'_>) -> R) -> R {
     let mut places = t.app.places.take().unwrap();
     places.read(&mut t.app);
     let out = places.with(&mut t.app, false, |_, cx| f(cx)).unwrap();
@@ -103,7 +103,7 @@ fn pass<R>(t: &mut TestApp, f: impl FnOnce(&mut PlaceCx<'_>) -> R) -> R {
 }
 
 /// A canvas with `texts` over [`optical`], and the names of its lines.
-fn canvas(texts: &Value) -> (TestApp, Canvas, Vec<TextId>) {
+pub(super) fn canvas(texts: &Value) -> (TestApp, Canvas, Vec<TextId>) {
     let mut t = crate::places::testing::started();
     t.app.session = optical();
     t.frames(2);
@@ -119,16 +119,16 @@ fn canvas(texts: &Value) -> (TestApp, Canvas, Vec<TextId>) {
     (t, canvas, ids)
 }
 
-fn of(canvas: &Canvas) -> Vec<Vec<f64>> {
+pub(super) fn of(canvas: &Canvas) -> Vec<Vec<f64>> {
     canvas.stack.texts().map(|text| text.at().values().to_vec()).collect()
 }
 
-fn first(text: TextId) -> Spot {
+pub(super) fn first(text: TextId) -> Spot {
     Spot { text, item: 0, nth: 0 }
 }
 
 /// The place, the master and the width of n that everything reads now.
-fn here(cx: &PlaceCx<'_>) -> (Vec<f64>, Option<String>, f64) {
+pub(super) fn here(cx: &PlaceCx<'_>) -> (Vec<f64>, Option<String>, f64) {
     let weight = cx.view.weight().unwrap();
     (weight.location.clone(), weight.drawn.clone(), cx.view.get("n").width)
 }
@@ -151,7 +151,7 @@ fn at_label(canvas: &mut Canvas, id: TextId, axis: usize, to: f64, cx: &mut Plac
 }
 
 /// Where the rows of a line stand.
-fn rows(canvas: &Canvas, id: TextId) -> Vec<Vec<f64>> {
+pub(super) fn rows(canvas: &Canvas, id: TextId) -> Vec<Vec<f64>> {
     canvas.stack.get(id).unwrap().places().map(|at| at.values().to_vec()).collect()
 }
 

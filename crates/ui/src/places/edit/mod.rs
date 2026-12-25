@@ -589,6 +589,17 @@ impl Canvas {
         self.dragged(line, cx);
     }
 
+    /// Escape in the middle of a drag: the line is where it was before. `false` when no value of a line is dragged.
+    fn give_up_drag(&mut self, cx: &mut PlaceCx<'_>) -> bool {
+        let drags = self.stack.dragged().is_some();
+        if drags {
+            self.stack.cancel_drag();
+            self.lay(cx);
+            self.tell(cx);
+        }
+        drags
+    }
+
     /// The pass is over. `down`: a button is, so that a drag goes on that did not move in this pass.
     fn pass_over(&mut self, down: bool, cx: &mut PlaceCx<'_>) {
         let line = self.stack.pass_over(down);
@@ -2637,6 +2648,10 @@ impl Place for Edit {
                 }
             }
         }
+        // While a linked screen beside it has the keyboard, the key does not come to Edit.
+        if ui.input(|i| i.key_pressed(Key::Escape)) {
+            self.canvas.give_up_drag(cx);
+        }
         self.canvas.pass_over(ui.input(|i| i.pointer.any_down()), cx);
     }
 
@@ -2694,6 +2709,9 @@ impl Place for Edit {
     }
 
     fn key(&mut self, ui: &Ui, press: Press, cx: &mut PlaceCx<'_>) -> bool {
+        if press.key == Key::Escape && self.canvas.give_up_drag(cx) {
+            return true;
+        }
         if let Some(kern) = self.large_groups() {
             return kern.large_key(press, cx);
         }
@@ -3126,6 +3144,8 @@ pub(crate) fn refused(cx: &mut PlaceCx<'_>, why: &str) -> String {
 mod axes_tests;
 #[cfg(test)]
 mod between_tests;
+#[cfg(test)]
+mod place_tests;
 #[cfg(test)]
 mod press_tests;
 #[cfg(test)]
