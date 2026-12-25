@@ -26,16 +26,15 @@ enum Why {
     Locked,
     /// Its outline stands beside components, which Fix All leaves together.
     Components,
-    /// No repair fits its drawing.
+    /// No repair fits.
     Drawing,
 }
 
-/// What stays: a fault of a glyph, by the check that finds it and the fix that was tried. Each is empty where the reply names none.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-struct Stay {
-    glyph: String,
-    check: String,
-    fix: String,
+impl Why {
+    /// Whether it only says that something is left, as nothing tells more.
+    fn general(self) -> bool {
+        matches!(self, Why::Part | Why::Drawing)
+    }
 }
 
 /// The checks that find more than before: by id, what the engine calls each and how many more there are.
@@ -44,93 +43,103 @@ type Rises = BTreeMap<String, (String, usize)>;
 /// What the calls of `audit.fix` behind one press did.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Digest {
-    /// The faults of the whole font, for the button of a kind that is about the font.
+    /// The faults that are in no glyph, for the button of a kind of those, and how many of them the call left.
     whole: Option<Whole>,
+    rest: usize,
     /// Whether a call repaired anything.
     changed: bool,
     fixed: BTreeSet<String>,
-    stays: BTreeMap<Stay, Why>,
+    /// The faults that are still there, by glyph and [`fault`], which is empty for a glyph without a repair.
+    stays: BTreeMap<(String, String), Why>,
     raised: Rises,
 }
 
 impl Digest {
-    /// Before the calls: `letters` have no repair, so that no call names them. `whole`: the faults of the font, where the
-    /// calls are about those.
+    /// Before the calls: `letters` have no repair, so that no call names them. `whole`: the faults that are in no glyph, where
+    /// the calls are about those.
     pub fn before<'n>(letters: impl IntoIterator<Item = &'n Arc<str>>, whole: Option<Whole>) -> Digest {
-        let stay = |name: &Arc<str>| Stay { glyph: name.to_string(), check: String::new(), fix: String::new() };
-        Digest { whole, stays: letters.into_iter().map(|name| (stay(name), Why::Drawing)).collect(), ..Digest::default() }
+        let stays = letters.into_iter().map(|name| ((name.to_string(), String::new()), Why::Drawing)).collect();
+        Digest { whole, stays, ..Digest::default() }
     }
 
-    /// Adds what the next `call` did, by its `reply`.
+    /// Adds what the next `call` did, by its `reply`. What stays is what the checks still find: the reply only gives the
+    /// reasons, also for what a later step repaired all the same.
     pub fn add(&mut self, call: &Value, reply: &Value) {
-        // A call that ran and left all the faults of the font where they were repaired nothing.
-        if !self.whole.as_ref().is_some_and(|whole| whole.stays(reply)) {
-            let done: BTreeSet<(&str, &str)> = entries(reply, "applied").map(|entry| (text(entry, "glyph"), text(entry, "fix"))).collect();
-            self.changed |= !done.is_empty();
-            let glyphs: BTreeSet<&str> = done.iter().map(|(glyph, _)| *glyph).filter(|glyph| !glyph.is_empty()).collect();
-            self.stays.retain(|stay, _| {
-                let (glyph, fix) = (stay.glyph.as_str(), stay.fix.as_str());
-                if fix.is_empty() { !glyphs.contains(glyph) } else { !done.contains(&(glyph, fix)) }
-            });
-            self.fixed.extend(glyphs.into_iter().map(str::to_string));
-        }
-        for entry in entries(reply, "skipped") {
-            let glyph = text(entry, "glyph");
-            if glyph.is_empty() {
-                continue;
+        let checks: BTreeSet<&str> = names(call, "checks").map(fault).collect();
+        // A call that names no glyphs is about all.
+        let asked: Option<BTreeSet<&str>> = call.get("glyphs").map(|_| names(call, "glyphs").collect());
+        let left: BTreeSet<(&str, &str)> = left(reply)
+            .filter_map(|result| Some((result.pointer("/location/glyph")?.as_str()?, fault(text(result, "check")))))
+            .filter(|(glyph, _)| !glyph.is_empty() && asked.as_ref().is_none_or(|asked| asked.contains(glyph)))
+            .collect();
+
+        self.rest = self.whole.as_ref().map_or(0, |whole| whole.left(reply));
+        // A call can run and leave all those faults where they were.
+        if !self.whole.as_ref().is_some_and(|whole| self.rest > 0 && self.rest >= whole.count()) {
+            for entry in entries(reply, "applied") {
+                match (text(entry, "glyph"), &asked) {
+                    // A step for many glyphs names none.
+                    ("", Some(asked)) => {
+                        let still: BTreeSet<&str> = left.iter().map(|(glyph, _)| *glyph).collect();
+                        let gone = asked.iter().filter(|glyph| !still.contains(*glyph)).map(|glyph| (*glyph).to_string());
+                        let before = self.fixed.len();
+                        self.fixed.extend(gone);
+                        self.changed |= self.fixed.len() > before;
+                    }
+                    ("", None) => self.changed = true,
+                    (glyph, _) => {
+                        self.changed = true;
+                        self.fixed.insert(glyph.to_string());
+                    }
+                }
             }
+        }
+
+        // By glyph and fault, which is empty where the reply names no check.
+        let mut reasons: BTreeMap<(&str, &str), Why> = BTreeMap::new();
+        for entry in entries(reply, "skipped") {
             let why = match (text(entry, "takenBack"), text(entry, "held")) {
                 ("faults", _) => Why::Faults,
                 ("shape", _) => Why::Shape,
                 ("blending", _) => Why::Blending,
                 (_, "locked") => Why::Locked,
                 (_, "components") => Why::Components,
-                _ => Why::Drawing,
+                _ => continue,
             };
-            let stay = Stay { glyph: glyph.to_string(), check: text(entry, "check").to_string(), fix: text(entry, "fix").to_string() };
-            self.stays.insert(stay, why);
+            reasons.entry((text(entry, "glyph"), fault(text(entry, "check")))).or_insert(why);
         }
-        self.unnamed(call, reply);
-        // Masters that don't match are one fault, whichever check finds it: a call that repairs it can't bring it up.
-        let known = entries(call, "checks").filter_map(Value::as_str).any(blending::unmatched);
-        for entry in entries(reply, "raised").filter(|entry| !(known && blending::unmatched(text(entry, "check")))) {
-            let number = |key: &str| entry.get(key).and_then(Value::as_u64).unwrap_or_default();
-            let more = usize::try_from(number("after").saturating_sub(number("before"))).unwrap_or(usize::MAX);
-            let (_, sum) = self.raised.entry(text(entry, "check").to_string()).or_insert_with(|| (text(entry, "label").to_string(), 0));
-            *sum = sum.saturating_add(more);
+        self.stays
+            .retain(|(glyph, fault), _| !checks.contains(fault.as_str()) || asked.as_ref().is_some_and(|asked| !asked.contains(glyph.as_str())));
+        for (glyph, fault) in left {
+            let general = if self.fixed.contains(glyph) { Why::Part } else { Why::Drawing };
+            let why = reasons.get(&(glyph, fault)).or_else(|| reasons.get(&(glyph, ""))).copied().unwrap_or(general);
+            self.stays.insert((glyph.to_string(), fault.to_string()), why);
         }
-    }
 
-    /// The faults that are still there in the glyphs `call` asked for, of which `reply` gives no reason. A call that names no
-    /// glyphs is about all.
-    fn unnamed(&mut self, call: &Value, reply: &Value) {
-        let asked: Option<BTreeSet<&str>> = call.get("glyphs").map(|_| entries(call, "glyphs").filter_map(Value::as_str).collect());
-        let named: BTreeSet<String> = self.stays.keys().map(|stay| stay.glyph.clone()).collect();
-        for result in left(reply) {
-            let Some(glyph) = result.pointer("/location/glyph").and_then(Value::as_str).filter(|glyph| !glyph.is_empty()) else { continue };
-            if named.contains(glyph) || asked.as_ref().is_some_and(|asked| !asked.contains(glyph)) {
+        // Masters that don't match are one fault, whichever check finds it: a call that repairs it can't bring it up.
+        for entry in entries(reply, "raised") {
+            let check = text(entry, "check");
+            if blending::unmatched(check) && checks.contains(fault(check)) {
                 continue;
             }
-            let why = if self.fixed.contains(glyph) { Why::Part } else { Why::Drawing };
-            self.stays.insert(Stay { glyph: glyph.to_string(), check: text(result, "check").to_string(), fix: String::new() }, why);
+            let number = |key: &str| entry.get(key).and_then(Value::as_u64).unwrap_or_default();
+            let more = usize::try_from(number("after").saturating_sub(number("before"))).unwrap_or(usize::MAX);
+            let (_, sum) = self.raised.entry(check.to_string()).or_insert_with(|| (text(entry, "label").to_string(), 0));
+            *sum = sum.saturating_add(more);
         }
     }
 
     /// After the calls of Fix All, whose rounds were looked at one by one: `before` and `after` them. What stays is what could
     /// be repaired and is still there, and new is only what no round settled.
     pub fn settle(&mut self, before: &[Arc<Kind>], after: &[Arc<Kind>]) {
-        let mut there: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+        let mut there: BTreeSet<(String, String)> = BTreeSet::new();
         for kind in after.iter().filter(|kind| kind.fault()) {
-            for letter in kind.letters.iter().filter(|letter| letter.is_safe()) {
-                there.entry(&*letter.name).or_default().insert(fault(&kind.check));
-            }
+            let letters = kind.letters.iter().filter(|letter| letter.is_safe());
+            there.extend(letters.map(|letter| (letter.name.to_string(), fault(&kind.check).to_string())));
         }
-        // The reason of a fault goes with that fault. One that names no check is about the whole glyph.
-        self.stays
-            .retain(|stay, _| there.get(stay.glyph.as_str()).is_some_and(|faults| stay.check.is_empty() || faults.contains(fault(&stay.check))));
-        let named: BTreeSet<String> = self.stays.keys().map(|stay| stay.glyph.clone()).collect();
-        for glyph in there.into_keys().filter(|glyph| !named.contains(*glyph)) {
-            self.stays.insert(Stay { glyph: glyph.to_string(), check: String::new(), fix: String::new() }, Why::Part);
+        self.stays.retain(|of, _| there.contains(of));
+        for of in there {
+            self.stays.entry(of).or_insert(Why::Part);
         }
         self.raised = risen(before, after);
     }
@@ -140,19 +149,25 @@ impl Digest {
         self.changed
     }
 
-    /// How many glyphs stay for each reason.
+    /// How many glyphs stay for each reason. That something is left is told only of a glyph without another reason.
     fn reasons(&self) -> BTreeMap<Why, usize> {
-        let each: BTreeSet<(Why, &str)> = self.stays.iter().map(|(stay, why)| (*why, stay.glyph.as_str())).collect();
+        let mut each: BTreeMap<&str, BTreeSet<Why>> = BTreeMap::new();
+        for ((glyph, _), why) in &self.stays {
+            each.entry(glyph).or_default().insert(*why);
+        }
         let mut out: BTreeMap<Why, usize> = BTreeMap::new();
-        for (why, _) in each {
-            *out.entry(why).or_default() += 1;
+        for whys in each.values() {
+            let told = whys.iter().any(|why| !why.general());
+            for why in whys.iter().filter(|why| !told || !why.general()).take(if told { usize::MAX } else { 1 }) {
+                *out.entry(*why).or_default() += 1;
+            }
         }
         out
     }
 
     /// Why nothing was repaired: the reason most glyphs have, when there is one.
     pub fn nothing<'w>(&self, words: &'w ChecksWords) -> &'w str {
-        let reasons = self.reasons().into_iter().filter(|(why, _)| !matches!(why, Why::Part | Why::Drawing));
+        let reasons = self.reasons().into_iter().filter(|(why, _)| !why.general());
         // The first of those that are as many.
         let most = reasons.rev().max_by_key(|(_, n)| *n).map(|(why, _)| why);
         match most {
@@ -169,9 +184,10 @@ impl Digest {
         if !self.changed {
             return self.nothing(words).to_string();
         }
-        let mut out = vec![match self.fixed.len() {
-            0 => words.fixed_font.as_str().to_string(),
-            n => words.fixed.text(n as u64, &t.count(n)),
+        let mut out = vec![match (self.fixed.len(), self.rest) {
+            (0, 0) => words.fixed_font.as_str().to_string(),
+            (0, left) => words.fixed_part.fill(&[("n", t.count(left).as_str())]),
+            (n, _) => words.fixed.text(n as u64, &t.count(n)),
         }];
         for (why, n) in self.reasons() {
             let words = match why {
@@ -234,6 +250,11 @@ fn text<'v>(entry: &'v Value, key: &str) -> &'v str {
     entry.get(key).and_then(Value::as_str).unwrap_or_default()
 }
 
+/// The names in the list `key` of a call.
+fn names<'v>(call: &'v Value, key: &str) -> impl Iterator<Item = &'v str> {
+    entries(call, key).filter_map(Value::as_str)
+}
+
 /// The entries of the list `key` of a reply or a call.
 fn entries<'v>(of: &'v Value, key: &str) -> impl Iterator<Item = &'v Value> {
     of.get(key).and_then(Value::as_array).into_iter().flatten()
@@ -253,93 +274,139 @@ mod tests {
         digest.text(&ChecksWords::english(), &PlainWords::english(), &Tongue::default())
     }
 
-    /// What one reads after some calls, by what they replied.
+    /// A call for the faults `tidy` and `round` of `glyphs`, or of all without any.
+    fn asks(glyphs: &[&str]) -> Value {
+        let mut call = json!({"checks": ["tidy", "round"]});
+        if !glyphs.is_empty() {
+            call["glyphs"] = json!(glyphs);
+        }
+        call
+    }
+
+    /// Its reply: the glyphs with a step, what was skipped, and what the checks still find.
+    fn replies(applied: &[&str], skipped: &[Value], left: &[(&str, &str)]) -> Value {
+        let applied: Vec<Value> = applied.iter().map(|glyph| json!({"glyph": glyph, "fix": "f"})).collect();
+        let left: Vec<Value> = left.iter().map(|(glyph, check)| json!({"check": check, "location": {"glyph": glyph}})).collect();
+        json!({"applied": applied, "skipped": skipped, "remaining": {"results": left}})
+    }
+
+    /// What one reads after some calls. What stays is what the checks still find, whatever the replies say of it.
     #[test]
     fn the_words_say_how_many_were_repaired_why_the_others_stay_and_what_is_new() {
-        let done = |glyph: &str, fix: &str| json!({"glyph": glyph, "fix": fix});
-        let back = |glyph: &str, fix: &str, why: &str| json!({"glyph": glyph, "fix": fix, "takenBack": why, "reason": "taken back"});
-        let held = |glyph: &str, why: &str| json!({"glyph": glyph, "held": why, "reason": "held"});
+        let back = |glyph: &str, check: &str, why: &str| json!({"glyph": glyph, "check": check, "fix": "f", "takenBack": why});
+        let held = |glyph: &str, why: &str| json!({"glyph": glyph, "fix": "f", "held": why});
         let raised = |check: &str, label: &str, after: u64| json!({"glyph": "o", "check": check, "label": label, "before": 1, "after": after});
-        let crossed = raised("check.outlines.crossedHandles", "Crossed handles", 2);
+        let new = |raised: Vec<Value>| {
+            let mut reply = replies(&["o"], &[], &[]);
+            reply["raised"] = json!(raised);
+            reply
+        };
+        // A step for many glyphs names none.
+        let loose = |skipped: &[Value], left: &[(&str, &str)]| {
+            let mut reply = replies(&[], skipped, left);
+            reply["applied"] = json!([{"fix": "f"}]);
+            reply
+        };
         let many: Vec<Value> = ["a", "b", "c", "d"].iter().zip([2, 5, 3, 4]).map(|(id, n)| raised(id, &id.to_uppercase(), n)).collect();
+        let (all, one, two, font) = (asks(&["o", "h", "H", "n"]), asks(&["o"]), asks(&["o", "h"]), asks(&[]));
         let cases = [
             // Two layers of a glyph count once.
-            (vec![json!({"applied": [done("o", "round"), done("o", "round")]})], "Fixed in 1 glyph."),
+            (vec![(&one, replies(&["o", "o"], &[], &[]))], "Fixed in 1 glyph."),
             (
-                vec![json!({"applied": [done("o", "tidy"), done("h", "tidy")], "skipped": [back("H", "tidy", "blending"), held("n", "locked")]})],
+                vec![(&all, replies(&["o", "h"], &[back("H", "tidy", "blending"), held("n", "locked")], &[("H", "tidy"), ("n", "tidy")]))],
                 "Fixed in 2 glyphs. Not fixed in 1: the weights would no longer match. Not fixed in 1: locked.",
             ),
-            (vec![json!({"applied": [done("o", "round")], "raised": [crossed]})], "Fixed in 1 glyph. New: Crossed handles (1)."),
-            (vec![json!({"applied": [done("o", "round")], "raised": many})], "Fixed in 1 glyph. New: B (4), D (3), C (2), …."),
-            // A later call repairs what an earlier one could not.
+            (vec![(&one, new(vec![raised("check.outlines.crossedHandles", "Crossed handles", 2)]))], "Fixed in 1 glyph. New: Crossed handles (1)."),
+            (vec![(&one, new(many))], "Fixed in 1 glyph. New: B (4), D (3), C (2), …."),
+            // A locked component that was not in the way, and a step whose fault a later one settled.
+            (vec![(&two, replies(&["o", "h"], &[held("o", "locked"), back("h", "tidy", "shape")], &[]))], "Fixed in 2 glyphs."),
+            // A reason belongs to its fault. The other fault of the glyph is not told of beside it.
+            (
+                vec![(&one, replies(&["o"], &[back("o", "tidy", "shape")], &[("o", "tidy"), ("o", "round")]))],
+                "Fixed in 1 glyph. Not fixed in 1: the glyph would look different.",
+            ),
+            (vec![(&one, replies(&["o"], &[back("o", "tidy", "shape")], &[("o", "round")]))], "Fixed in 1 glyph. Faults left in 1."),
+            // A later call repairs what an earlier one could not, and is not about H.
             (
                 vec![
-                    json!({"applied": [done("h", "tidy")], "skipped": [back("o", "tidy", "faults"), back("H", "tidy", "shape")]}),
-                    json!({"applied": [done("o", "tidy")]}),
+                    (&all, replies(&["h"], &[back("o", "tidy", "faults"), back("H", "tidy", "shape")], &[("o", "tidy"), ("H", "tidy")])),
+                    (&one, replies(&["o"], &[], &[])),
                 ],
                 "Fixed in 2 glyphs. Not fixed in 1: the glyph would look different.",
             ),
+            // One that was repaired has a fault again.
+            (vec![(&one, replies(&["o"], &[], &[])), (&one, replies(&[], &[], &[("o", "round")]))], "Fixed in 1 glyph. Faults left in 1."),
             (
-                vec![json!({"applied": [done("o", "tidy")], "skipped": [held("h", "components")]})],
+                vec![(&two, replies(&["o"], &[held("h", "components")], &[("h", "tidy")]))],
                 "Fixed in 1 glyph. Not fixed in 1: Fix All leaves components together.",
             ),
-            (vec![json!({"applied": [{"fix": "syncVersion"}]})], "Fixed."),
+            (vec![(&font, loose(&[], &[]))], "Fixed."),
+            (vec![(&two, loose(&[held("h", "locked")], &[("h", "tidy")]))], "Fixed in 1 glyph. Not fixed in 1: locked."),
+            (vec![(&two, loose(&[], &[("o", "tidy"), ("h", "tidy")]))], "Nothing could be fixed"),
             (
-                vec![json!({"skipped": [back("o", "tidy", "shape"), back("h", "tidy", "blending"), back("H", "tidy", "blending")]})],
+                vec![(
+                    &all,
+                    replies(
+                        &[],
+                        &[back("o", "tidy", "shape"), back("h", "tidy", "blending"), back("H", "tidy", "blending")],
+                        &[("o", "tidy"), ("h", "tidy"), ("H", "tidy")],
+                    ),
+                )],
                 "Not fixed: the weights would no longer match. Press the glyph to draw it.",
             ),
-            (vec![json!({"skipped": [held("n", "locked")]})], "Not fixed: the glyph or one of its components is locked."),
-            (vec![json!({"applied": [], "skipped": []})], "Nothing could be fixed"),
+            (vec![(&all, replies(&[], &[held("n", "locked")], &[("n", "tidy")]))], "Not fixed: the glyph or one of its components is locked."),
+            (vec![(&all, replies(&[], &[], &[]))], "Nothing could be fixed"),
         ];
-        for (replies, wanted) in cases {
+        for (calls, wanted) in cases {
             let mut digest = Digest::default();
-            for reply in &replies {
-                digest.add(&json!({}), reply);
+            for (call, reply) in &calls {
+                digest.add(call, reply);
             }
-            assert_eq!(read(&digest), wanted, "{replies:?}");
+            assert_eq!(read(&digest), wanted, "{calls:?}");
         }
     }
 
-    /// The faults of o, h and e are still there, and only o has a reason in the reply. That of n went with another, H has no
-    /// repair, and nobody asked for x.
+    /// The faults of h and e are still there, and the reply gives no reason. That of n went with another, H has no repair, and
+    /// nobody asked for x.
     #[test]
-    fn what_stays_is_what_is_still_there() {
-        let (without, check): (Arc<str>, &str) = (Arc::from("H"), "check.outlines.openPath");
-        let results: Vec<Value> = ["o", "h", "e", "x"].iter().map(|glyph| json!({"check": check, "location": {"glyph": glyph}})).collect();
-        let reply = json!({
-            "applied": [{"glyph": "o", "fix": "close"}, {"glyph": "e", "fix": "close"}],
-            "skipped": [{"glyph": "o", "check": check, "fix": "close", "takenBack": "shape"}],
-            "remaining": {"results": results},
-        });
-        for (call, stay) in [(json!({"glyphs": ["o", "h", "n", "e"]}), 2), (json!({}), 3)] {
+    fn a_glyph_the_reply_does_not_name_stays_when_its_fault_is_still_there() {
+        let without: Arc<str> = Arc::from("H");
+        let reply = replies(&["o", "e"], &[], &[("h", "tidy"), ("e", "tidy"), ("x", "tidy")]);
+        for (call, stay) in [(asks(&["o", "h", "n", "e"]), 2), (asks(&[]), 3)] {
             let mut digest = Digest::before([&without], None);
             digest.add(&call, &reply);
-            let words = "Fixed in 2 glyphs. Faults left in 1. Not fixed in 1: the glyph would look different.";
-            assert_eq!(read(&digest), format!("{words} Not fixed in {stay}: Fix can't repair that drawing."));
+            assert_eq!(read(&digest), format!("Fixed in 2 glyphs. Faults left in 1. Not fixed in {stay}: Fix can't repair that."));
         }
     }
 
-    /// A call can run and leave every fault of the font. What does no harm, here lines that are as far apart by both numbers,
-    /// is no fault before the call, nor after it.
+    /// A call can run and leave every fault of the font, or of pairs. What does no harm, here lines that are as far apart by both
+    /// numbers, is no fault before the call, nor after it.
     #[test]
     fn a_fault_of_the_font_is_repaired_only_when_fewer_are_left() {
-        let results = |apart: &[f64]| -> Value {
-            let result = |apart: &f64| json!({"id": "r", "check": "check.metrics.hheaMatchesTypo", "severity": "fail", "message": "m", "location": {}, "data": {"apart": apart}});
-            apart.iter().map(result).collect()
-        };
-        let kinds = found::kinds(Some(&results(&[200.0, 100.0, 0.0])), &HashMap::new(), Writing::default(), &HashSet::new(), 90);
-        let [kind] = kinds.as_slice() else { panic!("{kinds:?}") };
-        let cases: [(&[f64], &str); 5] = [
-            (&[200.0, 100.0], "Nothing could be fixed"),
-            (&[200.0, 100.0, 0.0], "Nothing could be fixed"),
-            (&[200.0, 0.0], "Fixed."),
-            (&[0.0, 0.0], "Fixed."),
-            (&[], "Fixed."),
-        ];
-        for (left, wanted) in cases {
-            let mut digest = found::before(kind, None);
-            digest.add(&json!({}), &json!({"applied": [{"fix": "syncVersion"}], "remaining": {"results": results(left)}}));
-            assert_eq!((read(&digest).as_str(), digest.changed()), (wanted, wanted == "Fixed."), "{left:?}");
+        for place in [json!({}), json!({"pair": ["A", "V"]})] {
+            let results = |apart: &[f64]| -> Value {
+                let result = |apart: &f64| {
+                    json!({
+                        "id": "r", "check": "check.metrics.hheaMatchesTypo", "severity": "fail", "message": "m", "location": place,
+                        "data": {"apart": apart},
+                    })
+                };
+                apart.iter().map(result).collect()
+            };
+            let kinds = found::kinds(Some(&results(&[200.0, 100.0, 0.0])), &HashMap::new(), Writing::default(), &HashSet::new(), 90);
+            let [kind] = kinds.as_slice() else { panic!("{kinds:?}") };
+            let cases: [(&[f64], &str); 5] = [
+                (&[200.0, 100.0], "Nothing could be fixed"),
+                (&[200.0, 100.0, 0.0], "Nothing could be fixed"),
+                (&[200.0, 0.0], "Fixed in part: 1 left."),
+                (&[0.0, 0.0], "Fixed."),
+                (&[], "Fixed."),
+            ];
+            for (left, wanted) in cases {
+                let mut digest = found::before(kind, None);
+                digest.add(&asks(&[]), &json!({"applied": [{"fix": "syncVersion"}], "remaining": {"results": results(left)}}));
+                assert_eq!((read(&digest).as_str(), digest.changed()), (wanted, wanted.starts_with("Fixed")), "{left:?}");
+            }
         }
     }
 
@@ -377,12 +444,12 @@ mod tests {
             [(open, "h"), (open, "o"), (count, "H")].iter().map(|(check, glyph)| json!({"check": check, "location": {"glyph": glyph}})).collect();
         let mut digest = Digest::default();
         let reply = json!({"applied": [{"glyph": "n", "fix": "close"}], "skipped": [back("o"), back("h")], "remaining": {"results": left}});
-        digest.add(&json!({"glyphs": ["n", "o", "h", "H"]}), &reply);
+        digest.add(&json!({"checks": [open, count, twice], "glyphs": ["n", "o", "h", "H"]}), &reply);
         digest.settle(&before, &after);
         let words = [
             "Fixed in 1 glyph. Faults left in 1.",
             "Not fixed in 1: that would make more faults than it repairs.",
-            "Not fixed in 1: Fix can't repair that drawing.",
+            "Not fixed in 1: Fix can't repair that.",
         ];
         assert_eq!(read(&digest), words.join(" "));
         digest.settle(&after, &before);

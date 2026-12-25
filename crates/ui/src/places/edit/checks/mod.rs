@@ -100,6 +100,8 @@ craft::ui::words! {
         /// After a repair: how many glyphs it repaired, or that it repaired something of the whole font.
         fixed: count "glyphcraftChecks.fixed" = "Fixed in {n} glyph." | "Fixed in {n} glyphs.";
         fixed_font: "glyphcraftChecks.fixedFont" = "Fixed.";
+        /// With how many of its faults are left.
+        fixed_part: template "glyphcraftChecks.fixedPart" = "Fixed in part: {n} left.";
         /// Behind that: in how many glyphs some of the faults are left, and in how many the repair was not made, and why.
         stay_part: template "glyphcraftChecks.stayPart" = "Faults left in {n}.";
         stay_faults: template "glyphcraftChecks.stayFaults" = "Not fixed in {n}: that would make more faults than it repairs.";
@@ -107,7 +109,7 @@ craft::ui::words! {
         stay_blend: template "glyphcraftChecks.stayBlend" = "Not fixed in {n}: the weights would no longer match.";
         stay_locked: template "glyphcraftChecks.stayLocked" = "Not fixed in {n}: locked.";
         stay_components: template "glyphcraftChecks.stayComponents" = "Not fixed in {n}: Fix All leaves components together.";
-        stay_drawing: template "glyphcraftChecks.stayDrawing" = "Not fixed in {n}: Fix can't repair that drawing.";
+        stay_drawing: template "glyphcraftChecks.stayDrawing" = "Not fixed in {n}: Fix can't repair that.";
         /// Last: faults the repair brought up, each with how many more there are.
         raised: template "glyphcraftChecks.raised" = "New: {faults}.";
         /// A repair was not taken: the font is another one than at the press.
@@ -664,16 +666,16 @@ impl Checks {
                     // The trial made the same font already.
                     let made = self.alone(&kind).filter(|(alone, fresh)| *fresh && alone.call == params).map(|(alone, _)| alone);
                     let ready = made.and_then(|alone| Some(Ready { at: cx.view.doc.revision, font: alone.font.clone()?, told: alone.told.clone() }));
-                    cx.repair(Pressed { label, calls: vec![params], told, ready });
+                    cx.repair(Pressed { label, calls: vec![params], scopes: Vec::new(), told, ready });
                 }
             }
             Act::FixAll(tried) => {
                 let label = ChecksWords::english().fix_all.as_str().to_string();
                 if !recorded(cx) {
                     // The button can be pressed only while the trial is of the font as it is.
-                    let Tried { calls, font, told, .. } = tried;
+                    let Tried { calls, scopes, font, told, .. } = tried;
                     let ready = font.map(|font| Ready { at: cx.view.doc.revision, font, told });
-                    cx.repair(Pressed { label, calls, told: Digest::default(), ready });
+                    cx.repair(Pressed { label, calls, scopes, told: Digest::default(), ready });
                     return;
                 }
                 self.asks = Some((tried.told, Vec::new()));

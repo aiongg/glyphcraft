@@ -30,7 +30,7 @@ pub const START: &str = "places.start";
 /// The checks that say of such a letter once more where its shapes and first nodes would match better.
 const AGAIN: [&str; 2] = ["check.variations.contourOrder", "check.variations.wrongStartPoint"];
 /// What `maxResults` is in every `audit.fix` of the window: with fewer, some checks give only the number of what they still find,
-/// and nothing would tell which glyphs that is ([`Digest`]).
+/// and nothing would tell which glyphs that is ([`Digest`]). The engine lists 100,000 at most, whatever one asks for.
 pub const ALL_RESULTS: usize = 1_000_000;
 /// What a result has beside what the engine gave it: the kind it goes to.
 pub const CAUSE: &str = "cause";
@@ -122,7 +122,7 @@ pub fn fix(cx: &mut PlaceCx<'_>, letters: &[Arc<str>]) {
 /// Runs `calls` of `audit.fix` as the one undo step `label`: beside the window, or at once where a macro takes them down.
 pub fn repair(cx: &mut PlaceCx<'_>, label: &str, calls: Vec<Value>) {
     if !recorded(cx) {
-        cx.repair(Pressed { label: label.to_string(), calls, told: Digest::default(), ready: None });
+        cx.repair(Pressed { label: label.to_string(), calls, scopes: Vec::new(), told: Digest::default(), ready: None });
     } else if let [call] = calls.as_slice() {
         cx.run("audit.fix", call.clone());
     } else {

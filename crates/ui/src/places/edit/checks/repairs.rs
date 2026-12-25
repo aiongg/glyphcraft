@@ -17,6 +17,7 @@ use serde_json::Value;
 
 use super::ChecksWords;
 use super::digest::Digest;
+use super::found::{self, Scope, Start};
 use super::plain::PlainWords;
 use crate::app::tongue::Tongue;
 use crate::app::{GlyphCraftApp, notices};
@@ -31,6 +32,9 @@ pub struct Pressed {
     pub label: String,
     /// The parameters of the calls of `audit.fix`, one after the other.
     pub calls: Vec<Value>,
+    /// For Fix All, what to look at after each round. It is tried anew where `ready` is of another font: the calls after the
+    /// first come from what was found in that one.
+    pub scopes: Vec<Scope>,
     /// What is known before them ([`super::found::before`]).
     pub told: Digest,
     pub ready: Option<Ready>,
@@ -152,7 +156,13 @@ impl Repairs {
             return Some(Ok((ready.told, ready.font)));
         }
         let (calls, mut told) = (repair.pressed.calls.clone(), repair.pressed.told.clone());
+        let scopes = repair.pressed.scopes.clone();
         let job = move |session: &mut Session, desk: &Desk| -> Made {
+            if !scopes.is_empty() {
+                let tried = found::try_all(session, desk, Start { scopes, kinds: None, memory: None })?;
+                let made = tried.font.map_or_else(|| session.doc().map(|doc| Arc::clone(&doc.font)).map_err(|e| e.to_string()), Ok)?;
+                return Ok((tried.told, made));
+            }
             for (i, call) in calls.iter().enumerate() {
                 desk.begin(i, calls.len());
                 let reply = desk.run(session, "audit.fix", call)?;

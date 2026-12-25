@@ -7,7 +7,7 @@ use std::time::Duration;
 use glyphcraft_model::{Font, Shape};
 use serde_json::{Value, json};
 
-use super::{Desk, Digest, Pressed, Ready, Running};
+use super::{Desk, Digest, Pressed, Ready, Running, Scope};
 use crate::places::testing::{font, go, said, started};
 use crate::testing::TestApp;
 
@@ -77,7 +77,7 @@ fn press(t: &mut TestApp, all: bool) -> (Option<Desk>, Box<dyn FnOnce()>) {
     let made = repaired(t, &calls);
     let ready = all.then(|| Ready { at: t.app.session.active().unwrap().revision, font: Arc::clone(&made.1), told: made.0.clone() });
     let mut places = t.app.places.take().unwrap();
-    places.repairs.press(&t.app, Pressed { label: "Fix".into(), calls, told: Digest::default(), ready });
+    places.repairs.press(&t.app, Pressed { label: "Fix".into(), calls, scopes: Vec::new(), told: Digest::default(), ready });
     let mut out: (Option<Desk>, Box<dyn FnOnce()>) = (None, Box::new(|| {}));
     if !all {
         let (running, land) = Running::held();
@@ -158,7 +158,7 @@ fn repairs_pressed_one_after_the_other_all_land() {
     let mut places = t.app.places.take().unwrap();
     for check in ["check.outlines.openPath", "check.outlines.openPath"] {
         let calls = vec![json!({"checks": [check], "safeOnly": false, "keepOriginal": "none"})];
-        places.repairs.press(&t.app, Pressed { label: "Fix".into(), calls, told: Digest::default(), ready: None });
+        places.repairs.press(&t.app, Pressed { label: "Fix".into(), calls, scopes: Vec::new(), told: Digest::default(), ready: None });
     }
     t.app.places = Some(places);
     for _ in 0..600 {
@@ -172,4 +172,42 @@ fn repairs_pressed_one_after_the_other_all_land() {
     assert!(closed(&font));
     // The second had nothing left to do, and was not late.
     assert_eq!((count, said(&mut t).as_str()), (steps + 1, Some("Nothing could be fixed")));
+}
+
+/// Fix All behind another repair stands on a font that was not tried. It is tried then, and says what is left after its last
+/// round. The o has two shapes that run the same way round.
+#[test]
+fn fix_all_of_a_font_that_was_not_tried_is_tried_first() {
+    let mut t = started();
+    t.app
+        .session
+        .edit("a hole", |font| {
+            for layer in &mut font.glyph_mut("o")?.layers {
+                let mut inner = layer.shapes[0].clone();
+                if let Shape::Path(path) = &mut inner {
+                    for node in &mut path.nodes {
+                        (node.x, node.y) = (node.x * 0.5 + 125.0, node.y * 0.5 + 125.0);
+                    }
+                }
+                layer.shapes.push(inner);
+            }
+            Ok(())
+        })
+        .unwrap();
+    let id = t.app.session.active().unwrap().id;
+    let steps = state(&t, id).unwrap().1;
+    let mut places = t.app.places.take().unwrap();
+    let pressed = Pressed { label: "Fix All".into(), calls: Vec::new(), scopes: vec![Scope::Source], told: Digest::default(), ready: None };
+    places.repairs.press(&t.app, pressed);
+    t.app.places = Some(places);
+    for _ in 0..600 {
+        t.frame();
+        if t.app.places.as_ref().unwrap().repairs.queue.is_empty() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(state(&t, id).unwrap().1, steps + 1);
+    let told = said(&mut t);
+    assert!(told.as_str().is_some_and(|told| told.starts_with("Fixed in 1 glyph.")), "{told}");
 }

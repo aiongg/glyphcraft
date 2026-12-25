@@ -174,24 +174,28 @@ pub struct Kind {
     by: (usize, Writing),
 }
 
-/// The faults of a kind that is about the font, to be counted again after a repair.
+/// The faults of a kind that is about the font or about pairs, to be counted again after a repair.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Whole {
     check: String,
+    about: About,
     grade: Grade,
     by: (usize, Writing),
     count: usize,
 }
 
 impl Whole {
-    /// Whether all of them are still there, by the `reply` of the call that was to repair them.
-    pub fn stays(&self, reply: &Value) -> bool {
+    /// How many there were.
+    pub fn count(&self) -> usize {
+        self.count
+    }
+
+    /// How many are still there, by the `reply` of the call that was to repair them.
+    pub fn left(&self, reply: &Value) -> usize {
         let (drawn, writing) = self.by;
         let same = |raw: &&Value| text(raw, "check") == self.check && Grade::of_result(raw, drawn, writing) == Some(self.grade);
         let items = digest::left(reply).filter(same).filter_map(|raw| Item::from_result(raw.clone()));
-        let of_font = items.filter(|item| item.glyph.as_deref().is_none_or(str::is_empty) && pair(item).is_none());
-        let left: usize = of_font.map(|item| stands_for(&item)).sum();
-        left > 0 && left >= self.count
+        items.filter(|item| about_of(item) == self.about).map(|item| stands_for(&item)).sum()
     }
 }
 
@@ -365,6 +369,8 @@ pub fn errors<'a>(kinds: impl IntoIterator<Item = &'a Arc<Kind>>) -> usize {
 pub struct Tried {
     /// The parameters of the calls of `audit.fix`, one after the other.
     pub calls: Vec<Value>,
+    /// What was looked at after each.
+    pub scopes: Vec<Scope>,
     /// How many faults fewer there are after them.
     pub fewer: usize,
     /// The font after them, which shares with the one before what they left alone.
@@ -410,10 +416,15 @@ pub fn try_all(session: &mut Session, desk: &Desk, start: Start) -> Result<Tried
             o.insert("keepOriginal".into(), json!("none"));
         }
         let reply = desk.run(session, "audit.fix", &call)?;
+        told.add(&call, &reply);
         if reply.get("applied").and_then(Value::as_array).is_none_or(Vec::is_empty) {
+            // It says why the faults the best round left are still there.
+            if best.font.is_some() && best.calls.len() == calls.len() {
+                told.settle(&start, &kinds);
+                best.told = told;
+            }
             break;
         }
-        told.add(&call, &reply);
         calls.push(call);
         kinds = see(session)?;
         let left = faults(&kinds);
@@ -422,7 +433,7 @@ pub fn try_all(session: &mut Session, desk: &Desk, start: Start) -> Result<Tried
             let font = Arc::clone(&session.doc().map_err(|e| e.to_string())?.font);
             let mut told = told.clone();
             told.settle(&start, &kinds);
-            best = Tried { calls: calls.clone(), fewer: before.saturating_sub(left), font: Some(font), told };
+            best = Tried { calls: calls.clone(), fewer: before.saturating_sub(left), font: Some(font), told, scopes: scopes.clone() };
         }
     }
     Ok(best)
@@ -444,13 +455,13 @@ pub fn fix(kind: &Kind, letters: Option<&[usize]>) -> (Value, Vec<Arc<str>>) {
 }
 
 /// What is known before the call of [`fix`] runs: those of the same `letters` that have no repair, so that it does not name
-/// them, and the faults when they are the font's.
+/// them, and the faults when they are in no letter.
 pub fn before(kind: &Kind, letters: Option<&[usize]>) -> Digest {
     let there = letters.filter(|_| kind.about == About::Letters).into_iter().flatten().filter_map(|i| kind.letters.get(*i));
-    let whole = kind.about == About::Font && !EMPTY_LETTERS.contains(&kind.check.as_str());
+    let whole = kind.about != About::Letters && !EMPTY_LETTERS.contains(&kind.check.as_str());
     Digest::before(
         there.filter(|letter| letter.fixable == 0 && !letter.ignored).map(|letter| &letter.name),
-        whole.then(|| Whole { check: kind.check.clone(), grade: kind.grade, by: kind.by, count: kind.count }),
+        whole.then(|| Whole { check: kind.check.clone(), about: kind.about, grade: kind.grade, by: kind.by, count: kind.count }),
     )
 }
 
@@ -586,6 +597,14 @@ fn pair(item: &Item) -> Option<[Arc<str>; 2]> {
     Some([side(0)?, side(1)?])
 }
 
+fn about_of(item: &Item) -> About {
+    match (item.glyph.as_deref().filter(|name| !name.is_empty()), pair(item)) {
+        (Some(_), _) => About::Letters,
+        (None, Some(_)) => About::Pairs,
+        (None, None) => About::Font,
+    }
+}
+
 /// Whether a check found so much that it says only the number.
 fn too_many(item: &Item) -> bool {
     item.raw.get("code").and_then(Value::as_str) == Some("too-many-results")
@@ -629,11 +648,7 @@ pub fn kinds(results: Option<&Value>, checks: &HashMap<String, Check>, writing: 
         let pair = pair(&item);
         // A fault of the font has an empty name there.
         let glyph = item.glyph.as_deref().filter(|name| !name.is_empty()).map(Arc::<str>::from);
-        let about = match (&glyph, &pair) {
-            (Some(_), _) => About::Letters,
-            (None, Some(_)) => About::Pairs,
-            (None, None) => About::Font,
-        };
+        let about = about_of(&item);
         let known = checks.get(&item.check);
         let Some(grade) = Grade::of_result(&item.raw, drawn, writing) else { continue };
         let blank = match &glyph {
