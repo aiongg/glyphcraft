@@ -183,7 +183,7 @@ pub(super) fn shown_key(font: &Font, g: &Glyph, l: &Layer, f: Field) -> Option<(
         let parsed = parse_stored(text, scope, f, |n| font.glyph(n).is_some());
         let shown = match (&parsed, scope) {
             (Ok(k), _) => k.display(),
-            (Err(_), Scope::Local) => format!("=={}", text.strip_prefix('=').unwrap_or(text)),
+            (Err(_), Scope::Local) => format!("=={}", text.trim_start_matches('=')),
             (Err(_), Scope::Glyph) => text.to_string(),
         };
         (scope, parsed, shown)
