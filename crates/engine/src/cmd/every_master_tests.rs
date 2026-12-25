@@ -439,9 +439,9 @@ fn a_master_that_differs_by_direction_alone_matches_after_correct_path_direction
     }
 }
 
-/// Batch Edit names all masters: each is put right by its own need there too.
+/// Batch Edit names all masters: one that runs the other way is put right there too.
 #[test]
-fn listed_layers_get_their_directions_right_each_by_its_own_need() {
+fn listed_layers_get_their_directions_right() {
     let mut s = font(3);
     s.execute("path.correctPathDirectionForAllMasters", &json!({"glyph": "n"})).unwrap();
     let right = n(&s);
@@ -480,6 +480,51 @@ fn listed_layers_are_made_together_where_one_is_missing_or_stands_alone() {
         let quadratic = |shape: &Shape| matches!(shape, Shape::Path(path) if path.nodes.iter().all(|node| node.kind != NodeKind::Curve));
         assert!(layer.shapes.iter().all(quadratic), "{}: {reply}", layer.id);
     }
+}
+
+/// Each node of a path is paired with the one that stands where it does in the box of the path, whatever its list begins with, whichever
+/// way it runs, and however wide the master is; one whose nodes pair up as they are listed keeps them.
+#[test]
+fn the_nodes_of_every_master_pair_up_after_correct_path_direction() {
+    type Points = [(f64, f64); 4];
+    let square: Points = [(0.0, 0.0), (100.0, 0.0), (100.0, 100.0), (0.0, 100.0)];
+    let wide: Points = [(500.0, 0.0), (900.0, 0.0), (900.0, 110.0), (500.0, 110.0)];
+    let lean: Points = [(0.0, 0.0), (200.0, 0.0), (20.0, 400.0), (180.0, 400.0)];
+    let crossed: Points = [(0.0, 0.0), (200.0, 0.0), (-20.0, 400.0), (220.0, 400.0)];
+    let rhombus: Points = [(50.0, 0.0), (100.0, 50.0), (50.0, 100.0), (0.0, 50.0)];
+    let path = |points: &Points| Path::new(true, points.map(|(x, y)| Node::new(x, y, NodeKind::Line)).into());
+    for (own, other) in [(square, wide), (wide, square), (lean, crossed), (crossed, lean), (rhombus, rhombus)] {
+        for back in [false, true] {
+            for from in 0..4 {
+                let mut second = path(&other);
+                if back {
+                    second.reverse();
+                }
+                second.nodes.rotate_left(from);
+                let mut s = with_paths(&[path(&own), second]);
+                let (_, _, reply) = every(&mut s, "path.correctPathDirection", json!({"glyph": "n", "layer": "m01"}));
+                let glyph = n(&s);
+                let place = |points: &Points, at: (f64, f64)| points.iter().position(|point| *point == at).unwrap();
+                let order = |nth: usize, of: &Points| points(&glyph.layers[nth]).into_iter().map(|at| place(of, at)).collect::<Vec<_>>();
+                assert_eq!(order(0, &own), order(1, &other), "{own:?} {other:?}, back {back}, from {from}: {reply}");
+            }
+        }
+    }
+}
+
+/// A stem that lies over the bar in one master and only touches it in the other gives the same corners in both: no other nodes.
+#[test]
+fn corners_that_are_new_in_one_master_only_are_no_twist() {
+    let bar = |x: f64, y: f64, w: f64, h: f64| {
+        Path::new(true, [(x, y), (x + w, y), (x + w, y + h), (x, y + h)].map(|(x, y)| Node::new(x, y, NodeKind::Line)).into())
+    };
+    let mut s = font(2);
+    each(&mut s, |nth, layer| {
+        layer.shapes = vec![Shape::Path(bar(0.0, 400.0, 300.0, 100.0)), Shape::Path(bar(100.0, 0.0, 100.0, [450.0, 400.0][nth]))];
+    });
+    let (_, _, reply) = every(&mut s, "path.removeOverlap", json!({"glyph": "n", "layer": "m01"}));
+    assert_eq!((n(&s).layers[0].shapes.len(), points(&n(&s).layers[1]).len()), (1, 8), "{reply}");
+    assert_eq!(reply["apart"], json!([]), "{reply}");
 }
 
 /// Two masters that come out with as many nodes by chance, but not with the same ones, are named, and no mark stays in the font.

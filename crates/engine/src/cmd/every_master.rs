@@ -49,7 +49,7 @@ use serde_json::{Map, Value, json};
 
 use super::attachment_match::{attached, names_attached, on_other};
 use super::node::{Differs, TOGETHER, differs};
-use super::pathops::same_but_for_direction;
+use super::pathops::same_but_for_order;
 use super::widths::new_layer_width;
 use crate::clock::same_but_last_change;
 use crate::{EngineError, Result, Session};
@@ -295,9 +295,9 @@ fn layer_of<'g>(glyph: &'g Glyph, id: &str) -> Option<&'g Layer> {
     glyph.layers.iter().find(|l| l.id == id)
 }
 
-/// [`differs`]; with `each_way`, for a step that puts the directions right, not when only these differ.
+/// [`differs`]; with `each_way`, for a step that puts the direction and the start of paths right, not when only these differ.
 fn stands_apart(layer: &Layer, own: &Layer, lists: bool, each_way: bool) -> Option<Differs> {
-    differs(layer, own, lists).filter(|_| !(each_way && same_but_for_direction(&layer.shapes, &own.shapes)))
+    differs(layer, own, lists).filter(|_| !(each_way && same_but_for_order(&layer.shapes, &own.shapes)))
 }
 
 /// Whether `params` name parts of the drawing by their place in a list.
@@ -344,8 +344,8 @@ pub(super) struct EveryMaster {
     replaced: Vec<Value>,
     /// Why a layer did not take the running step, by glyph and layer.
     reasons: HashMap<(String, String), String>,
-    /// The layers whose nodes are not those of the layer in hand any more, by glyph and layer.
-    twisted: Vec<(String, String)>,
+    /// The layers whose nodes were not those of the layer in hand any more after a step: the glyph, the layer in hand and the layer.
+    twisted: Vec<(String, String, String)>,
     /// The steps name all the layers they are for.
     listed: bool,
 }
@@ -363,7 +363,7 @@ struct Part {
 
 impl Part {
     /// For a step on the layer `own` of `glyph`. `lists`: whether the step names parts by their place; `None` when it works
-    /// whatever is drawn. With `each_way`, a layer takes part also when only the direction of paths differs.
+    /// whatever is drawn. With `each_way`, a layer takes part also when only the direction or the start of paths differs.
     fn of(font: &Font, glyph: &str, own: &str, lists: Option<bool>, each_way: bool) -> Part {
         let mut part = Part { glyph: glyph.to_string(), own: own.to_string(), take: Vec::new(), leave: Vec::new() };
         let Some(glyph) = font.glyph(glyph) else { return part };
@@ -643,9 +643,11 @@ impl EveryMaster {
                 apart.push(json!({"glyph": name, "layer": other.id, "name": layer_title(after, other), "why": "shapes"}));
             }
         }
-        for (name, id) in self.twisted {
-            let Some(other) = after.glyph(&name).and_then(|glyph| layer_of(glyph, &id)) else { continue };
-            if listed.insert((name.clone(), id.clone())) {
+        for (name, own, id) in self.twisted {
+            let layer = |id: &str| after.glyph(&name).and_then(|glyph| layer_of(glyph, id));
+            // A later step may have drawn it anew, or put it back.
+            let Some(other) = layer(&id).filter(|other| layer(&own).is_some_and(|own| differs(other, own, false).is_none())) else { continue };
+            if changed(&self.before, after, &name, &id) && listed.insert((name.clone(), id.clone())) {
                 apart.push(json!({"glyph": name, "layer": id, "name": layer_title(after, other), "why": "twisted"}));
             }
         }
@@ -1031,10 +1033,10 @@ fn unmatched<'a>(font: &Font, glyphs: &[&'a str], layers: &[&'a str]) -> BTreeMa
     out
 }
 
-/// Whether the layer `id` of `glyph` is another one in `now` than in `was`. An empty layer that was added is no change.
+/// Whether the layer `id` of `glyph` is another one in `now` than in `was`. An empty layer that was added is no change, nor is a mark.
 fn changed(was: &Font, now: &Font, glyph: &str, id: &str) -> bool {
     match (was.glyph(glyph).and_then(|g| layer_of(g, id)), now.glyph(glyph).and_then(|g| layer_of(g, id))) {
-        (Some(was), Some(now)) => was != now,
+        (Some(was), Some(now)) => was != now && !marks::only_marks_differ(was, now),
         (None, Some(made)) => !(made.shapes.is_empty() && made.anchors.is_empty()),
         (Some(_), None) => true,
         (None, None) => false,
@@ -1282,6 +1284,11 @@ fn set_lock(shape: &mut Shape, on: bool) {
 fn add_up(out: &mut Map<String, Value>, more: Map<String, Value>) {
     for (key, value) in more {
         match (out.get_mut(&key), value) {
+            // A glyph may be in several sets of layers.
+            (Some(Value::Array(list)), Value::Array(more)) if ["glyphs", "skipped"].contains(&key.as_str()) => {
+                let known: HashSet<String> = list.iter().map(Value::to_string).collect();
+                list.extend(more.into_iter().filter(|entry| !known.contains(&entry.to_string())));
+            }
             (Some(Value::Array(list)), Value::Array(more)) => list.extend(more),
             (Some(had), Value::Number(more)) => {
                 if let (Some(a), Some(b)) = (had.as_u64(), more.as_u64()) {

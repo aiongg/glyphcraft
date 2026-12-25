@@ -8,19 +8,20 @@
 //!
 //! The marks are in the font while a step runs, and never before or after it.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
-use glyphcraft_model::plist::{Number, Value};
+use glyphcraft_model::plist::{Num, Number, Value};
 use glyphcraft_model::{Layer, Node, Path, Shape};
 
-use super::super::match_masters::direction;
 use super::super::node::differs;
+use super::super::pathops::pairs_up;
 use super::{Part, layer_of};
 use crate::{Result, Session};
 
 /// The commands that work out on each drawing how many nodes there are, or which paths.
 pub(super) const BY_DRAWING: &[&str] = &[
     "brush.decompose",
+    "cornerComponent.decompose",
     "filter.extrude",
     "filter.hatchOutline",
     "filter.offsetCurve",
@@ -64,8 +65,8 @@ pub(super) struct Marks(Vec<(String, String, Vec<String>)>);
 type Order = Vec<(usize, usize)>;
 
 impl Marks {
-    /// Marks the nodes of the layers of `parts`, for a step by the command `id`. A layer with a path that runs the other way than in
-    /// the layer in hand gets none: its nodes did not pair up before the step either.
+    /// Marks the nodes of the layers of `parts`, for a step by the command `id`. A layer whose nodes don't pair up with those of the
+    /// layer in hand before the step gets none.
     pub fn put(s: &mut Session, id: &str, parts: &[Part]) -> Result<Marks> {
         let last = (id == super::REPEAT).then(|| crate::cmd::filter::last_filter(s)).flatten();
         if !BY_DRAWING.contains(&last.as_ref().map_or(id, |(id, _)| id.as_str())) {
@@ -79,7 +80,7 @@ impl Marks {
                 // A locked glyph takes no edit, and no step changes it.
                 let Some(glyph) = font.glyph(&part.glyph).filter(|glyph| !glyph.info.locked) else { continue };
                 let Some(own) = layer_of(glyph, &part.own) else { continue };
-                let take = part.take.iter().filter(|id| layer_of(glyph, id).is_some_and(|other| run_alike(own, other)));
+                let take = part.take.iter().filter(|id| layer_of(glyph, id).is_some_and(|other| paired(own, other)));
                 let take: Vec<String> = take.cloned().collect();
                 if !take.is_empty() && seen.insert((part.glyph.as_str(), part.own.as_str())) {
                     out.push((part.glyph.clone(), part.own.clone(), take));
@@ -92,9 +93,9 @@ impl Marks {
     }
 
     /// Takes the marks off, and puts the shapes and nodes of each layer in the order of the layer in hand where that is all in
-    /// which the two differ. Gives the layers, by glyph and id, that have as many nodes of the same kinds as the one in hand but
-    /// not the same ones. A layer with hints or corner components, which go by the places of nodes, keeps its order.
-    pub fn take_off(self, s: &mut Session) -> Result<Vec<(String, String)>> {
+    /// which the two differ. Gives the layers that have as many nodes of the same kinds as the one in hand but not the same ones: the
+    /// glyph, the layer in hand and the layer. A layer with hints or corner components, which go by the places of nodes, keeps its order.
+    pub fn take_off(self, s: &mut Session) -> Result<Vec<(String, String, String)>> {
         let mut twisted = Vec::new();
         let mut orders: Vec<(String, String, Order)> = Vec::new();
         {
@@ -105,7 +106,7 @@ impl Marks {
                 for other in take.iter().filter_map(|id| layer_of(glyph, id)).filter(|other| !same_nodes(own, other)) {
                     match order_of(own, other).filter(|_| other.info.hints.is_empty()) {
                         Some(order) => orders.push((name.clone(), other.id.clone(), order)),
-                        None if differs(other, own, false).is_none() => twisted.push((name.clone(), other.id.clone())),
+                        None if differs(other, own, false).is_none() => twisted.push((name.clone(), own.id.clone(), other.id.clone())),
                         None => {}
                     }
                 }
@@ -140,12 +141,21 @@ impl Marks {
     }
 }
 
-/// Whether the closed paths at the same places of two layers run the same way round.
-fn run_alike(own: &Layer, other: &Layer) -> bool {
-    own.shapes.iter().zip(&other.shapes).all(|pair| match pair {
-        (Shape::Path(own), Shape::Path(other)) => direction(own).zip(direction(other)).is_none_or(|(own, other)| own == other),
-        _ => true,
-    })
+/// Whether the nodes of the paths at the same places of two layers belong together as they are listed.
+fn paired(own: &Layer, other: &Layer) -> bool {
+    own.shapes.iter().zip(&other.shapes).all(|pair| if let (Shape::Path(own), Shape::Path(other)) = pair { pairs_up(other, own) } else { true })
+}
+
+/// Whether the two differ in nothing but the marks.
+pub(super) fn only_marks_differ(a: &Layer, b: &Layer) -> bool {
+    let marked = |layer: &Layer| has_marks(&layer.shapes) || layer.info.background.as_ref().is_some_and(|back| has_marks(&back.shapes));
+    if !marked(a) && !marked(b) {
+        return false;
+    }
+    let (mut a, mut b) = (a.clone(), b.clone());
+    unmark(&mut a);
+    unmark(&mut b);
+    a == b
 }
 
 fn mark(layer: &mut Layer) {
@@ -183,15 +193,48 @@ fn unmark_in(shapes: &mut [Shape]) {
 
 /// The mark of each node on the curve from the start node on, `None` for one the step made, with its index. Of a path without such
 /// nodes, those of all.
-fn marks(path: &Path) -> Vec<(Option<&Value>, usize)> {
+fn marks(path: &Path) -> Vec<(Option<i64>, usize)> {
     let all = !path.nodes.iter().any(Node::on_curve);
+    let mark = |node: &Node| match node.info.user_data.0.get(KEY)? {
+        Value::Number(number) => {
+            if let Num::Int(mark) = number.value() {
+                Some(mark)
+            } else {
+                None
+            }
+        }
+        _ => None,
+    };
     let nodes = path.indices_from_start().filter_map(|at| Some((path.nodes.get(at)?, at)));
-    nodes.filter(|(node, _)| all || node.on_curve()).map(|(node, at)| (node.info.user_data.0.get(KEY), at)).collect()
+    nodes.filter(|(node, _)| all || node.on_curve()).map(|(node, at)| (mark(node), at)).collect()
 }
 
-/// Whether the same nodes stand at the same places of two layers.
+/// Whether nothing says that other nodes stand at the same places of two layers. A step gives a new node the mark of a node that was
+/// there before, or none, as it comes, so only a mark that stands once in a layer tells which node it is: two such marks at one
+/// place, or one of them at two places, are other nodes.
 fn same_nodes(own: &Layer, other: &Layer) -> bool {
-    differs(other, own, false).is_none() && own.shapes.iter().zip(&other.shapes).all(|(own, other)| turn_to(own, other) == Some(0))
+    if differs(other, own, false).is_some() {
+        return false;
+    }
+    let (here, there) = (places(own), places(other));
+    here.iter().all(|(mark, at)| there.get(mark).is_none_or(|other| at.is_none() || other.is_none() || at == other)) && {
+        let by_place: HashMap<(usize, usize), i64> = there.iter().filter_map(|(mark, at)| Some(((*at)?, *mark))).collect();
+        here.iter().all(|(mark, at)| at.and_then(|at| by_place.get(&at)).is_none_or(|other| other == mark))
+    }
+}
+
+/// Where each mark of `layer` stands: the shape and the place among its nodes; `None` for one that stands more than once.
+fn places(layer: &Layer) -> HashMap<i64, Option<(usize, usize)>> {
+    let mut out = HashMap::new();
+    for (nth, shape) in layer.shapes.iter().enumerate() {
+        let Shape::Path(path) = shape else { continue };
+        for (at, (mark, _)) in marks(path).into_iter().enumerate() {
+            if let Some(mark) = mark {
+                out.entry(mark).and_modify(|place| *place = None).or_insert(Some((nth, at)));
+            }
+        }
+    }
+    out
 }
 
 /// The order in which the shapes of `other` are those of `own`; `None` when there is none.
@@ -203,39 +246,43 @@ fn order_of(own: &Layer, other: &Layer) -> Option<Order> {
     let mut free: Vec<usize> = (0..count).collect();
     let mut out = Order::with_capacity(count);
     for (at, shape) in own.shapes.iter().enumerate() {
-        // Only what has marks can be told from another shape built like it.
-        let known = matches!(shape, Shape::Path(path) if marks(path).iter().any(|(mark, _)| mark.is_some()));
-        let mut places = free.iter().copied().filter(|place| *place == at).chain(free.iter().copied().filter(|place| known && *place != at));
-        let (place, by) = places.find_map(|place| Some((place, turn_to(shape, other.shapes.get(place)?)?)))?;
+        let turns = |place: usize, known: bool| Some((place, turn_to(shape, other.shapes.get(place)?, known)?));
+        // One with the same marks before one that is only built like it, which has to stand at the same place.
+        let same = free.iter().find_map(|place| turns(*place, true));
+        let (place, by) = same.or_else(|| turns(at, false).filter(|_| free.contains(&at)))?;
         free.retain(|other| *other != place);
         out.push((place, by));
     }
-    Some(out)
+    let mut ordered = other.clone();
+    put_in_order(&mut ordered.shapes, &out);
+    same_nodes(own, &ordered).then_some(out)
 }
 
-/// By how many nodes the list of `other` has to be turned to be that of `own`: the same nodes, of the same kinds. `None` when it
-/// is another shape.
-fn turn_to(own: &Shape, other: &Shape) -> Option<usize> {
+/// By how many nodes the list of `other` has to be turned to be that of `own`. With `known`, so that nodes with the same marks stand
+/// at the same places, and none with others; else only whether the two are built the same. `None` when it is another shape.
+fn turn_to(own: &Shape, other: &Shape, known: bool) -> Option<usize> {
     let (own, other) = match (own, other) {
         (Shape::Path(own), Shape::Path(other)) => (own, other),
-        (Shape::Component(own), Shape::Component(other)) => return (own.glyph == other.glyph).then_some(0),
-        (Shape::Image(_) | Shape::Raw(_), Shape::Image(_) | Shape::Raw(_)) => return Some(0),
+        (Shape::Component(own), Shape::Component(other)) => return (!known && own.glyph == other.glyph).then_some(0),
+        (Shape::Image(_) | Shape::Raw(_), Shape::Image(_) | Shape::Raw(_)) => return (!known).then_some(0),
         _ => return None,
     };
+    if !known {
+        return own.same_structure(other).then_some(0);
+    }
     let (want, have) = (marks(own), marks(other));
     if own.closed != other.closed || own.nodes.len() != other.nodes.len() || want.len() != have.len() {
         return None;
     }
-    let same = |by: usize| want.iter().zip(have.iter().cycle().skip(by)).all(|((a, _), (b, _))| a == b);
-    if same(0) && own.same_structure(other) {
-        return Some(0);
-    }
-    if !own.closed {
-        return None;
-    }
-    let first = want.iter().position(|(mark, _)| mark.is_some())?;
-    let begins = |by: &usize| have.iter().cycle().nth(by.saturating_add(first)).map(|(mark, _)| mark) == want.get(first).map(|(mark, _)| mark);
-    (1..have.len()).filter(begins).take(MAX_TRIES).filter(|by| same(*by)).find_map(|by| {
+    let fits = |by: usize| {
+        let pairs = || want.iter().zip(have.iter().cycle().skip(by)).filter_map(|((a, _), (b, _))| (*a).zip(*b));
+        pairs().next().is_some() && pairs().all(|(a, b)| a == b)
+    };
+    let last = if own.closed { have.len() } else { 1 };
+    (0..last.min(MAX_TRIES)).filter(|by| fits(*by)).find_map(|by| {
+        if by == 0 && own.same_structure(other) {
+            return Some(0);
+        }
         let (_, start) = have.get(by)?;
         let turn = start.saturating_add(own.nodes.len()).checked_sub(own.start())?.checked_rem(own.nodes.len())?;
         let mut turned = other.clone();
@@ -304,6 +351,14 @@ mod tests {
             path.nodes.insert(1, node);
         }
         assert!(!same_nodes(&own, &other) && order_of(&own, &other).is_none());
+
+        // A node without a mark, or with one that stands twice, says nothing.
+        let mut other = own.clone();
+        if let Shape::Path(path) = &mut other.shapes[1] {
+            path.nodes[0].info = Default::default();
+            path.nodes[1].info = path.nodes[3].info.clone();
+        }
+        assert!(same_nodes(&own, &other));
         unmark(&mut own);
         assert!(own.shapes.iter().all(|shape| matches!(shape, Shape::Path(path) if path.nodes.iter().all(|node| node.info == Default::default()))));
     }

@@ -93,7 +93,9 @@ fn with_parts(font: &mut Font) {
 
 /// An upright stem in each of `count` layers.
 fn bars(rng: &mut Rng, name: &str, middle: Point, count: usize) -> Vec<Path> {
-    let corners = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)];
+    // Some cross themselves: which way round such a path runs is not to be told from its area.
+    let top = if rng.one_in(3) { -1.0 } else { 1.0 };
+    let corners = [(-1.0, -1.0), (1.0, -1.0), (top, 1.0), (-top, 1.0)];
     let first = rng.below(4);
     let mut drawn = || {
         let node = |(at, (x, y)): (usize, (f64, f64))| {
@@ -267,6 +269,29 @@ fn fill(rng: &mut Rng, font: &mut Font, name: &str) {
     match rng.below(20) {
         0 => shapes.clear(),
         1 => _ = shapes.pop(),
+        6 | 7 => {
+            // The other way round, and begun at another node.
+            if let Some(Shape::Path(path)) = shapes.first_mut().filter(|shape| matches!(shape, Shape::Path(path) if path.closed)) {
+                path.reverse();
+                let on: Vec<usize> = (0..path.nodes.len()).filter(|at| path.nodes[*at].on_curve()).collect();
+                path.nodes.rotate_left(rng.pick(&on).unwrap_or(0));
+            }
+        }
+        8 | 9 => {
+            // Wide, and at another place.
+            let at = |x: f64| (x * 1.8 + 90.0).round();
+            for shape in shapes {
+                match shape {
+                    Shape::Path(path) => path.nodes.iter_mut().for_each(|node| node.x = at(node.x)),
+                    Shape::Component(component) => {
+                        if let Transform::Decomposed { pos, .. } = &mut component.transform {
+                            pos.0 = at(pos.0);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
         2 => {
             if let Some(Shape::Path(path)) = shapes.first_mut() {
                 let on: Vec<usize> = (1..path.nodes.len()).filter(|at| path.nodes[*at].on_curve()).collect();
