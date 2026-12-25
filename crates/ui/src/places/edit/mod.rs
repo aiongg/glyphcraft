@@ -424,6 +424,8 @@ impl Canvas {
     /// Glyphs of the font have other names: the texts and the held letter keep theirs.
     fn rename(&mut self, names: &Names<'_>) {
         self.stack.rename(names);
+        let waits = |canvas: &Canvas| [canvas.lead.is_some(), canvas.follows.is_some(), canvas.part_view.wanted.is_some()];
+        let waited = waits(self);
         for name in [&mut self.letter, &mut self.follows, &mut self.opened_for] {
             name.iter_mut().for_each(|name| names.shared(name));
             name.take_if(|name| &**name == NO_GLYPH);
@@ -445,6 +447,10 @@ impl Canvas {
             names.shared(&mut part.base);
         }
         self.part_view.wanted.take_if(|part| &*part.host == NO_GLYPH || &*part.base == NO_GLYPH);
+        if waits(self) != waited {
+            // Those that name a place are about the letter that doesn't come.
+            self.turns.retain(|what| !what.names_place());
+        }
     }
 
     /// The held letter and its line. Kern's gap hangs on it ([`Line::gap_of`]), and so does the letter open for drawing.
@@ -2507,7 +2513,7 @@ impl Edit {
             self.words.forget_first();
             let word = self.words.first_in(doc, with);
             let text = Text::new(doc.items(&word, MAX_TEXT), with.at.clone(), FIRST);
-            canvas.stack.words(&json!({ "texts": [text.saved(Some(&doc.font))] }), doc);
+            canvas.stack.words(&json!({ "texts": [text.saved(Some(&texts::Codes::of(&doc.font)))] }), doc);
             canvas.fresh = Some(Fresh { size: Some(text.size), eye: None });
         }
         // Where the line in use stands and which letter it shows is known before the texts are laid out.
@@ -3262,10 +3268,14 @@ impl Place for Edit {
 
     fn carry(&mut self, change: &FontChange) {
         if self.font == Some(change.document) {
+            let spelled = self.canvas.stack.spelled();
             if let Some(names) = Names::of(change).filter(|names| !names.same_glyphs()) {
                 self.canvas.rename(&names);
             }
             self.canvas.stack.carry(&change.after, change.kind == ChangeKind::Preview);
+            if let Some(spelled) = spelled {
+                self.canvas.stack.respell(&spelled);
+            }
             self.canvas.layers.carry(change);
             self.panels.palettes.carry(change);
             self.panels.properties.carry(change);

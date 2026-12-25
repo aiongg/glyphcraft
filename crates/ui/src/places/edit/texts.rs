@@ -18,13 +18,14 @@
 //! and before the canvas goes ([`Stack::noted`]). Another canvas may show the same font: [`joined`] is the one rule for
 //! what the font holds then.
 
+use std::cell::OnceCell;
 use std::collections::{BTreeMap, HashMap};
 use std::ops::{Range, RangeInclusive};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use glyphcraft_model::{Axes, Font, Master};
+use glyphcraft_model::{Axes, Font, Glyph, Master};
 use glyphcraft_textlayout::{Item, PLACEHOLDER, PreviewShaper, Text as Items};
 use serde_json::{Map, Value, json};
 
@@ -429,9 +430,10 @@ impl Text {
     }
 
     /// As the record and [`Stack::saved`] hold it.
-    pub(super) fn saved(&self, font: Option<&Font>) -> Value {
+    pub(super) fn saved(&self, codes: Option<&Codes<'_>>) -> Value {
+        let font = codes.map(|codes| codes.font);
         let mut out = json!({
-            "text": spell_in(self.items.items(), font), "weight": write_at(&self.at, font), "size": self.size, "lead": self.lead,
+            "text": spell_in(self.items.items(), codes), "weight": write_at(&self.at, font), "size": self.size, "lead": self.lead,
             "heights": self.heights, "black": self.black, "features": self.features, "rtl": self.rtl, "language": self.language, "plain": self.plain,
         });
         let lines: Map<String, Value> = self
@@ -523,10 +525,31 @@ pub fn spell(items: &[Item]) -> String {
     spell_in(items, None)
 }
 
-/// [`spell`], where a glyph of `font` that does not have the character it was typed as any more goes by its name.
-fn spell_in(items: &[Item], font: Option<&Font>) -> String {
+/// A font that texts are written for.
+pub(super) struct Codes<'f> {
+    font: &'f Font,
+    /// The glyph each character stands for, once a typed letter asks for it.
+    glyphs: OnceCell<HashMap<u32, &'f Arc<Glyph>>>,
+}
+
+impl<'f> Codes<'f> {
+    pub(super) fn of(font: &'f Font) -> Codes<'f> {
+        Codes { font, glyphs: OnceCell::new() }
+    }
+
+    /// Whether the glyph `name` is there and `c` is another one's or nobody's.
+    fn lost(&self, name: &str, c: char) -> bool {
+        let font = self.font;
+        let glyphs = self.glyphs.get_or_init(|| font.encoded_glyphs());
+        font.glyph(name).is_some() && glyphs.get(&u32::from(c)).is_none_or(|glyph| glyph.name.as_str() != name)
+    }
+}
+
+/// [`spell`], where a typed letter whose character does not stand for its glyph any more goes by its name, as it shows
+/// ([`super::lay::lay`]).
+fn spell_in(items: &[Item], codes: Option<&Codes<'_>>) -> String {
     let mut out = String::new();
-    let lost = |name: &str, c: char| font.and_then(|font| font.glyph(name)).is_some_and(|glyph| !glyph.unicodes.contains(&u32::from(c)));
+    let lost = |name: &str, c: char| codes.is_some_and(|codes| codes.lost(name, c));
     for item in items {
         match item {
             Item::Glyph { name, typed: Some(c) } if lost(name, *c) => {
@@ -1428,14 +1451,37 @@ impl Stack {
         old
     }
 
-    fn text_saved(&self, text: &Text) -> Value {
-        self.at_rest(text).saved(self.font.as_deref())
+    fn codes(&self) -> Option<Codes<'_>> {
+        self.font.as_deref().map(Codes::of)
+    }
+
+    fn text_saved(&self, text: &Text, codes: Option<&Codes<'_>>) -> Value {
+        self.at_rest(text).saved(codes)
+    }
+
+    /// How the person's texts are written now, when another canvas took one of them out; for [`Stack::respell`].
+    pub(super) fn spelled(&self) -> Option<Vec<Value>> {
+        let codes = self.codes();
+        self.known.iter().any(|known| known.gone).then(|| self.mine.iter().map(|text| self.text_saved(text, codes.as_ref())).collect())
+    }
+
+    /// The font changed, and with it how the texts are written, which was `before`: one that another canvas took out is still known
+    /// as that, and does not come back as a new one.
+    pub(super) fn respell(&mut self, before: &[Value]) {
+        let Some(now) = self.spelled() else { return };
+        for known in self.known.iter_mut().filter(|known| known.gone) {
+            if let Some((_, now)) = before.iter().zip(&now).find(|(before, _)| **before == known.here) {
+                known.here = now.clone();
+            }
+        }
     }
 
     /// The texts with all that [`Stack::read`] takes. The offered one is among them as words nobody wrote.
     pub fn saved(&self) -> Value {
-        let offered = self.strip.iter().map(|offer| self.text_saved(&Text { given: true, ..self.at_rest(&offer.text).clone() }));
-        json!({ "texts": self.mine.iter().map(|text| self.text_saved(text)).chain(offered).collect::<Vec<_>>() })
+        let codes = self.codes();
+        let codes = codes.as_ref();
+        let offered = self.strip.iter().map(|offer| self.text_saved(&Text { given: true, ..self.at_rest(&offer.text).clone() }, codes));
+        json!({ "texts": self.mine.iter().map(|text| self.text_saved(text, codes)).chain(offered).collect::<Vec<_>>() })
     }
 
     /// What [`Stack::saved`] has no room for.
@@ -1458,7 +1504,8 @@ impl Stack {
     /// an offered text always.
     pub fn kept(&self) -> Value {
         let all = self.is_given();
-        let texts = self.mine.iter().filter(|text| all || !text.given).map(|text| self.text_saved(text));
+        let codes = self.codes();
+        let texts = self.mine.iter().filter(|text| all || !text.given).map(|text| self.text_saved(text, codes.as_ref()));
         json!({ "texts": texts.collect::<Vec<_>>() })
     }
 
@@ -1503,14 +1550,15 @@ impl Stack {
     pub fn fit(&mut self, from: f32, to: f32) {
         self.end_drag();
         let font = self.font.clone();
+        let codes = font.as_deref().map(Codes::of);
         if let Some(offer) = self.strip.as_mut().filter(|offer| offer.text.size == from) {
             offer.text.size = to;
         }
         for text in self.mine.iter_mut().filter(|text| text.size == from) {
-            let before = text.saved(font.as_deref());
+            let before = text.saved(codes.as_ref());
             Rc::make_mut(text).size = to;
             for known in self.known.iter_mut().filter(|known| known.here == before) {
-                known.here = text.saved(font.as_deref());
+                known.here = text.saved(codes.as_ref());
             }
         }
         self.revision += 1;
@@ -1543,7 +1591,7 @@ impl Stack {
         self.read(value, doc);
         // Those with words are the ones that were read, in this order.
         let there = list(value).iter().filter(|text| text.get("text").is_some_and(Value::is_string));
-        self.known =
-            there.zip(&self.mine).map(|(there, text)| Known { there: there.clone(), here: text.saved(Some(&doc.font)), gone: false }).collect();
+        let codes = Codes::of(&doc.font);
+        self.known = there.zip(&self.mine).map(|(there, text)| Known { there: there.clone(), here: text.saved(Some(&codes)), gone: false }).collect();
     }
 }

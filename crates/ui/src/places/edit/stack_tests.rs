@@ -233,23 +233,36 @@ fn words_keep_a_renamed_glyph() {
     assert_eq!(words(&stack), [Item::glyph("n.new"), typed("n.new"), Item::glyph("o")]);
 }
 
-/// A typed letter whose glyph gets the name and the character of another letter is that glyph also when the texts are read again.
+/// A typed letter stays its glyph when the texts are read again, also where a rename gave its character to nobody, or another glyph
+/// has it since.
 #[test]
 fn a_renamed_glyph_comes_back_with_the_texts() {
-    let mut session = Session::with_document();
-    session.report_font_changes();
-    let before = Doc::read(&mut session, None).unwrap();
-    let mut stack = Stack::default();
-    stack.carry(&before.font, false);
-    stack.add(0, Text::new(before.items("no", 9), Stand::home(&before.font), 80.0), None).unwrap();
-    session.execute("glyph.rename", &json!({"glyph": "n", "newName": "eng"})).unwrap();
-    for change in session.take_font_changes() {
-        stack.rename(&Names::of(&change).unwrap());
-        stack.carry(&change.after, false);
+    let rename = |to: &str| ("glyph.rename", json!({"glyph": "n", "newName": to}));
+    let another = [
+        rename("n.old"),
+        ("glyph.newGlyph", json!({"name": "n", "unicodes": ["006E"]})),
+        ("glyph.setExport", json!({"glyphs": ["n.old"], "export": false})),
+    ];
+    for (steps, name, now) in [(&[rename("eng")][..], "eng", None), (&another[..], "n.old", Some("n"))] {
+        let mut session = Session::with_document();
+        session.report_font_changes();
+        let before = Doc::read(&mut session, None).unwrap();
+        let mut stack = Stack::default();
+        stack.carry(&before.font, false);
+        stack.add(0, Text::new(before.items("no", 9), Stand::home(&before.font), 80.0), None).unwrap();
+        for (command, params) in steps {
+            session.execute(command, params).unwrap();
+        }
+        for change in session.take_font_changes() {
+            if let Some(names) = Names::of(&change) {
+                stack.rename(&names);
+            }
+            stack.carry(&change.after, false);
+        }
+        let after = Doc::read(&mut session, Some(&before)).unwrap();
+        assert_eq!(after.letter('n').map(|name| &**name), now, "what the character stands for");
+        let mut back = Stack::default();
+        back.read(&stack.saved(), &after);
+        assert_eq!(back.mine()[0].items.items(), [Item::glyph(name), after.items("o", 1).remove(0)]);
     }
-    let after = Doc::read(&mut session, Some(&before)).unwrap();
-    assert!(after.letter('n').is_none(), "the character went with the name");
-    let mut back = Stack::default();
-    back.read(&stack.saved(), &after);
-    assert_eq!(back.mine()[0].items.items(), [Item::glyph("eng"), after.items("o", 1).remove(0)]);
 }
