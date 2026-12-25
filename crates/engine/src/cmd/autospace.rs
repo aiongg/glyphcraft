@@ -546,8 +546,16 @@ fn optical_whites(
 }
 
 /// The new sidebearings of one layer, or why it is skipped.
-fn plan_layer(font: &Font, g: &Glyph, l: &Layer, capital: bool, ms: &MasterSpacing, opts: &Options) -> std::result::Result<Plan, String> {
-    if spacing::derives_metrics(font, l) {
+fn plan_layer(
+    font: &Font,
+    data: &GlyphData,
+    g: &Glyph,
+    l: &Layer,
+    capital: bool,
+    ms: &MasterSpacing,
+    opts: &Options,
+) -> std::result::Result<Plan, String> {
+    if spacing::derives_metrics(font, data, g, l) {
         return Err("automatic alignment sets its metrics".into());
     }
     if spacing::effective_key(g, l, Field::Width).is_some() {
@@ -697,7 +705,7 @@ fn auto_space(s: &mut Session, v: &Value) -> Result<Value> {
                     skip(&mut skipped, Some(name), Some(id), "the glyph has no layer for this master");
                     continue;
                 };
-                let plan = match plan_layer(font, g, l, *capital, &ms, &opts) {
+                let plan = match plan_layer(font, &data, g, l, *capital, &ms, &opts) {
                     Ok(plan) => plan,
                     Err(reason) => {
                         skip(&mut skipped, Some(name), Some(id), reason);
@@ -758,6 +766,7 @@ fn left_share(p: &Params) -> Result<f64> {
 fn center_in_width(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("spacing.centerInWidth", v)?;
     let font = s.font()?;
+    let data = s.glyph_data()?;
     let scope = common::scope(&p, font)?;
     let share = left_share(&p)?;
     let names = bases_first(font, scope.glyphs);
@@ -785,7 +794,7 @@ fn center_in_width(s: &mut Session, v: &Value) -> Result<Value> {
                     skip(&mut skipped, Some(name), Some(id), "the glyph has no such layer");
                     continue;
                 };
-                if spacing::derives_metrics(font, l) {
+                if spacing::derives_metrics(font, &data, g, l) {
                     skip(&mut skipped, Some(name), Some(id), "automatic alignment sets its metrics");
                     continue;
                 }
@@ -909,6 +918,7 @@ fn clear_key(g: &mut Glyph, id: &str, field: Field) {
 fn copy_metrics(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("edit.copyMetrics", v)?;
     let font = s.font()?;
+    let data = s.glyph_data()?;
     let from = p.str("from")?;
     let source = font.glyph(from).ok_or_else(|| p.bad(format!("`from`: there is no glyph `{from}`")))?;
     let what = what_list(&p)?;
@@ -964,7 +974,7 @@ fn copy_metrics(s: &mut Session, v: &Value) -> Result<Value> {
                     skip(&mut skipped, Some(name), Some(id), "the glyph has no such layer");
                     continue;
                 };
-                if horizontal && spacing::derives_metrics(font, l) {
+                if horizontal && spacing::derives_metrics(font, &data, g, l) {
                     skip(&mut skipped, Some(name), Some(id), "automatic alignment sets its metrics");
                     continue;
                 }

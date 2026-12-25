@@ -50,20 +50,21 @@ fn inter_timings() {
     // The out-of-sync cache: the first full scan, then the update after a width edit to `n`
     // (which many metrics keys read) and after a rename of `a`.
     let mut font = std::sync::Arc::new(font);
+    let data = glyphcraft_model::glyphdata::GlyphData::new().unwrap();
     let mut cache = glyphcraft_spacing::SyncCache::default();
     let t = Instant::now();
-    cache.update(&font);
+    cache.update(&font, &data);
     let sync_first = t.elapsed();
     std::sync::Arc::make_mut(&mut font).glyph_mut("n").unwrap().layers[0].width += 10.0;
     let computed = cache.computed();
     let t = Instant::now();
-    cache.update(&font);
+    cache.update(&font, &data);
     let sync_width = t.elapsed();
     let width_glyphs = cache.computed() - computed;
     glyphcraft_model::rename_glyphs(std::sync::Arc::make_mut(&mut font), &[("a".into(), "a.renamed".into())]).unwrap();
     let computed = cache.computed();
     let t = Instant::now();
-    cache.update(&font);
+    cache.update(&font, &data);
     let sync_rename = t.elapsed();
     let rename_glyphs = cache.computed() - computed;
     println!(

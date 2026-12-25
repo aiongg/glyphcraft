@@ -439,7 +439,7 @@ impl Weights {
         match &self.links {
             Some((seen, links)) if Arc::ptr_eq(seen, font) => Rc::clone(links),
             _ => {
-                let links = Rc::new(Links::read(font));
+                let links = Rc::new(Links::read(font, cx.view.doc.data.as_deref()));
                 self.links = Some((Arc::clone(font), Rc::clone(&links)));
                 links
             }

@@ -421,7 +421,7 @@ impl Space {
         match &self.links {
             Some((seen, links)) if Arc::ptr_eq(seen, font) => Rc::clone(links),
             _ => {
-                let links = Rc::new(Links::read(font));
+                let links = Rc::new(Links::read(font, cx.view.doc.data.as_deref()));
                 self.links = Some((Arc::clone(font), Rc::clone(&links)));
                 links
             }
@@ -653,7 +653,7 @@ impl Space {
         let now = side_of(&held.drawn, side);
         let (delta, kept) = match sides::take(&base, &weight, &held.name, Some(side), text, kind == Kind::Free, |n| letter_of(&doc, n)) {
             Taken::Number { value, named } => (value - now, named.then_some(value)),
-            Taken::More(more) => (more - links::offset(&doc.font, &weight, &held.name, side).unwrap_or(now), None),
+            Taken::More(more) => (more - links::offset(&doc.font, &base.links, &weight, &held.name, side).unwrap_or(now), None),
             Taken::Link(key) => {
                 cx.edit(links::hold(&doc.font, &base.links, &[(Arc::clone(&held.name), side)], &key, &label));
                 return;

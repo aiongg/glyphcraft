@@ -180,7 +180,7 @@ pub(crate) fn set_metric(s: &mut Session, v: &Value, id: &'static str, label: &s
                 font.glyph_mut(name)?.layers.push(Layer::new(&layer, 0.0));
             }
             let (glyph, l) = find_layer(&p, font, name, &layer)?;
-            if spacing::derived_field(font, l, field) {
+            if spacing::derived_field(font, &data, glyph, l, field) {
                 let value = set_offset(&p, font, &data, name, &layer, field, &entry)?;
                 values.insert(name.clone(), json!(value));
                 changed.push(name.clone());
@@ -198,8 +198,11 @@ pub(crate) fn set_metric(s: &mut Session, v: &Value, id: &'static str, label: &s
             };
             let target = match &entry {
                 Entry::Number(n) => *n,
-                Entry::Key(k) => spacing::evaluate_key_with(font, Some(&super::metrics_keys::KeyInterp::default()), name, &layer, field, k)
-                    .map_err(|e| p.bad(format!("`value` in glyph `{name}`: {e}")))?,
+                Entry::Key(k) => {
+                    let interp = super::metrics_keys::KeyInterp::default();
+                    let value = spacing::evaluate_key_with(font, &data, Some(&interp), name, &layer, field, k);
+                    value.map_err(|e| p.bad(format!("`value` in glyph `{name}`: {e}")))?
+                }
             };
             let vertical = match field {
                 Field::Top | Field::Bottom => vertical_width(font, glyph, l).map_err(|e| p.bad(format!("glyph `{name}`: {e}")))?,
@@ -427,7 +430,7 @@ pub(super) fn get_derived_metrics(s: &mut Session, v: &Value) -> Result<Value> {
     };
     let l = g.layers.iter().find(|l| l.id == id).ok_or_else(|| p.bad(format!("glyph `{name}` has no layer `{id}`")))?;
     let mut out = json!({ "glyph": name, "layer": id, "aligned": false, "width": null, "left": null, "right": null, "offsets": { "left": null, "right": null } });
-    if !spacing::derives_metrics(font, l) {
+    if !spacing::derives_metrics(font, &s.glyph_data()?, g, l) {
         return Ok(out);
     }
     let derived = match glyphcraft_components::metrics::derived_metrics(font, &s.glyph_data()?, name, &id) {
@@ -515,7 +518,8 @@ fn nudge(s: &mut Session, v: &Value, id: &'static str, label: &str, edge: Nudge,
                 continue;
             }
             // Alignment would put the components and the width back at once.
-            if font.glyph(name).and_then(|g| g.layers.iter().find(|l| l.id == layer)).is_some_and(|l| spacing::derives_metrics(font, l)) {
+            let aligned = |g: &Glyph| g.layers.iter().find(|l| l.id == layer).is_some_and(|l| spacing::derives_metrics(font, &data, g, l));
+            if font.glyph(name).is_some_and(|g| aligned(g)) {
                 skipped.push(name.clone());
                 continue;
             }

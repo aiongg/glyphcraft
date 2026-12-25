@@ -97,7 +97,7 @@ impl Placing {
     fn of(hand: &Hand, part: &ComponentBox) -> Placing {
         let (mut all, mut none, mut some, mut free) = (false, false, false, false);
         for layer in reached(hand) {
-            let state = component_state(hand.font(), hand.doc.data.as_deref(), layer, &part.components);
+            let state = component_state(hand.font(), hand.doc.data.as_deref(), &hand.glyph, layer, &part.components);
             free |= !state.alignable.is_empty();
             match state.aligned.len() {
                 0 => none = true,
@@ -131,7 +131,7 @@ fn off_in<'a>(hand: &'a Hand, list: &[usize]) -> Vec<&'a str> {
             continue;
         }
         masters += 1;
-        let state = component_state(hand.font(), hand.doc.data.as_deref(), layer, list);
+        let state = component_state(hand.font(), hand.doc.data.as_deref(), &hand.glyph, layer, list);
         if state.aligned.len() < state.count {
             off.push(master.name.as_str());
         }
@@ -166,7 +166,9 @@ impl Parts {
         let layers = self.hand.drawings(|layer| are_components(layer, &self.part.components));
         let steps: Vec<Value> = layers
             .iter()
-            .map(|layer| (layer, which(component_state(self.hand.font(), self.hand.doc.data.as_deref(), layer, &self.part.components))))
+            .map(|layer| {
+                (layer, which(component_state(self.hand.font(), self.hand.doc.data.as_deref(), &self.hand.glyph, layer, &self.part.components)))
+            })
             .filter(|(_, list)| !list.is_empty())
             .map(|(layer, list)| step(id, self.hand.on(&layer.id, &json!({ "components": list }))))
             .collect();
@@ -229,7 +231,7 @@ impl Parts {
 
     /// Those of the components that `which` takes on one of the drawings alignment reaches.
     fn among(&self, which: impl Fn(&Layer, ComponentState) -> Vec<usize>) -> Vec<usize> {
-        let state = |layer: &Layer| component_state(self.hand.font(), self.hand.doc.data.as_deref(), layer, &self.part.components);
+        let state = |layer: &Layer| component_state(self.hand.font(), self.hand.doc.data.as_deref(), &self.hand.glyph, layer, &self.part.components);
         let all: BTreeSet<usize> = reached(&self.hand).into_iter().flat_map(|layer| which(layer, state(layer))).collect();
         all.into_iter().collect()
     }

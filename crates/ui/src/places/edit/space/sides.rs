@@ -7,7 +7,7 @@ use craft::ui::runtime::commands::CommandRef;
 use glyphcraft_geom::expr::Expr;
 use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::{Font, MAX_COORDINATE, param_flag};
-use glyphcraft_spacing::{Field, derives_metrics, glyph_metric};
+use glyphcraft_spacing::{Field, derives_metrics_with, glyph_metric};
 use serde_json::{Value, json};
 
 use super::links::{self, Edge, Entered, Links};
@@ -87,7 +87,7 @@ pub fn kind(font: &Font, data: Option<&GlyphData>, weight: &Weight, name: &str, 
     let Some(layer) = drawn.iter().find_map(|id| links::layer(glyph, id)) else { return Kind::Missing };
     if !stands || layer.width <= 0.0 {
         Kind::Mark
-    } else if derives_metrics(font, layer) {
+    } else if derives_metrics_with(font, data, glyph, layer) {
         let mut bases = links::bases(font, data, weight, name).map_or_else(Vec::new, Vec::from);
         bases.dedup();
         Kind::Aligned(bases)

@@ -1105,7 +1105,8 @@ fn live_layers<'a>(ctx: &'a GlyphCtx<'_>) -> impl Iterator<Item = &'a glyphcraft
 /// an unlinked or unreadable key needs a new key first.
 pub(crate) fn metrics_key_out_of_sync(ctx: &GlyphCtx<'_>, _: &Params<'_>, sink: &mut Sink) {
     let font = ctx.audit.font;
-    for f in glyphcraft_spacing::sync::scan_glyph(font, ctx.glyph) {
+    let Some(data) = crate::data::glyphs::glyph_data() else { return };
+    for f in glyphcraft_spacing::sync::scan_glyph(font, data, ctx.glyph) {
         let field = f.field.name();
         let hit = match &f.problem {
             glyphcraft_spacing::sync::Problem::OutOfSync { value, actual } => Hit::new(

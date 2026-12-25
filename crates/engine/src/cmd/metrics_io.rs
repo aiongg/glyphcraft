@@ -766,7 +766,7 @@ fn import_glyph_metrics(
     }
     let afm_source = matches!(source, Source::Afm(_));
     let mut unaligned: Vec<String> = Vec::new();
-    for slot in spacing::update_order(font, &slots) {
+    for slot in spacing::update_order(font, data, &slots) {
         let Some(&want) = last.get(slot.glyph.as_str()) else { continue };
         let Some(g) = font.glyph(want.glyph) else { continue };
         let Some(layer) = g.layers.iter().find(|l| l.id == master) else {
@@ -781,7 +781,7 @@ fn import_glyph_metrics(
         // A composite aligned automatically is compared with what alignment gives it once its
         // bases have their new metrics and its own keys are in (an offset key changes it).
         let original = g.clone();
-        let aligned = spacing::derives_metrics(font, layer);
+        let aligned = spacing::derives_metrics(font, data, g, layer);
         if aligned {
             {
                 let mut gm = font.glyph_mut(want.glyph)?;

@@ -23,10 +23,10 @@ use std::borrow::Cow;
 use std::fmt;
 
 use glyphcraft_cff::BoundsPen;
+use glyphcraft_components::align::{aligned_components, derives_width};
 use glyphcraft_geom::{PathSeg, Point};
 use glyphcraft_glyphdata::is_blank;
-use glyphcraft_model::aligned_row::derives_width;
-use glyphcraft_model::{Alignment, Font, Glyph, GlyphProps, Layer, Shape};
+use glyphcraft_model::{Glyph, GlyphProps, Layer, Shape};
 
 use regex::{Regex, RegexBuilder};
 
@@ -784,32 +784,19 @@ fn text(t: Option<&str>) -> Val<'_> {
     Val::Text(t.map(Cow::Borrowed))
 }
 
-/// Whether `layer` has a component the editor places automatically: the font's Disable
-/// Automatic Alignment setting is off, and a component's alignment is forced or horizontal, or
-/// left to the usual rule on a layer without paths.
-fn layer_aligned(font: &Font, layer: &Layer) -> bool {
-    if font.info.settings.disables_automatic_alignment == Some(true) {
-        return false;
-    }
-    let has_paths = layer.shapes.iter().any(|s| matches!(s, Shape::Path(_) | Shape::Raw(_)));
-    layer.shapes.iter().any(|s| match s {
-        Shape::Component(c) => match c.info.alignment {
-            Alignment::Disabled => false,
-            Alignment::Forced | Alignment::Horizontal => true,
-            Alignment::Default => !has_paths,
-        },
-        _ => false,
-    })
+/// Whether `glyph`'s layer `layer` has a component that automatic alignment places ([`aligned_components`]).
+fn layer_aligned(env: &Env, glyph: &Glyph, layer: &Layer) -> bool {
+    !aligned_components(env.font, env.data, glyph, layer).is_empty()
 }
 
-fn flag(f: Flag, g: &Glyph, font: &Font) -> bool {
+fn flag(f: Flag, g: &Glyph, env: &Env) -> bool {
     let any_layer = |test: &dyn Fn(&Layer) -> bool| g.layers.iter().any(test);
     let any_hint = |test: &dyn Fn(Option<&str>) -> bool| g.layers.iter().any(|l| l.info.hints.iter().any(|h| test(h.kind())));
     let any_manual = |want: Option<HintFamily>| g.layers.iter().any(|l| hints::layer_has(l, want));
     match f {
         Flag::IsAligned => {
             let mut masters = g.layers.iter().filter(|l| l.is_master_layer()).peekable();
-            masters.peek().is_some() && masters.all(|l| layer_aligned(font, l))
+            masters.peek().is_some() && masters.all(|l| layer_aligned(env, g, l))
         }
         Flag::HasHints => any_manual(None),
         Flag::HasPostScriptHints => any_manual(Some(HintFamily::PostScript)),
@@ -839,7 +826,7 @@ fn flag(f: Flag, g: &Glyph, font: &Font) -> bool {
         Flag::Locked => g.info.locked,
         Flag::HasAlignedWidth => {
             let mut masters = g.layers.iter().filter(|l| l.is_master_layer()).peekable();
-            masters.peek().is_some() && masters.all(|l| derives_width(font, l))
+            masters.peek().is_some() && masters.all(|l| derives_width(env.font, env.data, g, l))
         }
     }
 }
@@ -1005,7 +992,7 @@ impl Test {
             Attr::GlyphDataEntryString => owned(Some(glyph_data_entry(g, s.props(env)))),
             Attr::HasKerningGroups => Val::Bool(!g.kern_groups.is_empty()),
             Attr::HasKerningPairs => Val::Bool(env.is_kerned(g)),
-            Attr::Flag(f) => Val::Bool(flag(*f, g, env.font)),
+            Attr::Flag(f) => Val::Bool(flag(*f, g, env)),
             Attr::CountOfUnicodes => count(g.unicodes.len()),
             Attr::CountOfLayers => count(g.layers.len()),
             Attr::CountOfPaths => count(env.first_layer(g).map_or(0, paths)),
@@ -1025,7 +1012,7 @@ impl Test {
                 match la {
                     L::ColorIndex => Val::Num(layer.and_then(|l| colour(l.info.color))),
                     L::HasAnnotations => Val::Bool(layer.is_some_and(|l| !l.info.annotations.is_empty())),
-                    L::IsAligned => Val::Bool(layer.is_some_and(|l| layer_aligned(env.font, l))),
+                    L::IsAligned => Val::Bool(layer.is_some_and(|l| layer_aligned(env, g, l))),
                     L::HasComponents => Val::Bool(layer.is_some_and(|l| components(l) > 0)),
                     L::HasCorners => Val::Bool(layer.is_some_and(|l| l.info.hints.iter().any(|h| h.kind() == Some("Corner")))),
                     L::HasHints => Val::Bool(layer.is_some_and(|l| hints::layer_has(l, None))),

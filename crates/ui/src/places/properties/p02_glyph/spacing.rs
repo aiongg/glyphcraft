@@ -64,7 +64,7 @@ impl Spacing {
         {
             return Rc::clone(links);
         }
-        let links = Rc::new(Links::read(font));
+        let links = Rc::new(Links::read(font, cx.view.doc.data.as_deref()));
         self.links = Some((Arc::clone(font), Rc::clone(&links)));
         links
     }

@@ -325,7 +325,7 @@ impl<'l> Giving<'l> {
                     if on.iter().any(|h| h.shape == shape) {
                         continue;
                     }
-                    match self.off_anchors(result, layer, shape, part) {
+                    match self.off_anchors(result, glyph, layer, shape, part) {
                         Some(Off::AsOthers) => {}
                         Some(Off::Waits) => {
                             let wait = (self.part(self.base_of(part)), layer_name(result, layer));
@@ -365,7 +365,7 @@ impl<'l> Giving<'l> {
 
     /// How the mark `part`, which no anchor holds, stands as in the letter built anew; `None` where it does not, or where
     /// nothing says that this is on the letter.
-    fn off_anchors(&self, font: &Font, layer: &Layer, shape: usize, part: usize) -> Option<Off> {
+    fn off_anchors(&self, font: &Font, glyph: &Glyph, layer: &Layer, shape: usize, part: usize) -> Option<Off> {
         let built = self.built.layer(&layer.master).and_then(|composite| self.as_built(composite, layer, shape, part));
         if !placing(layer, shape).zip(built).is_some_and(|((at, _), built)| !apart(at, built, SAME)) {
             return None;
@@ -373,7 +373,7 @@ impl<'l> Giving<'l> {
         if self.is_said(layer, part) {
             return Some(Off::AsOthers);
         }
-        (component_alignment(font, self.look.data, layer, shape).is_some() && self.will_hold(font, layer, part)).then_some(Off::Waits)
+        (component_alignment(font, self.look.data, glyph, layer, shape).is_some() && self.will_hold(font, layer, part)).then_some(Off::Waits)
     }
 
     /// Whether the base of the mark `part` has no drawing yet and gets an anchor for the mark with its first outline: the

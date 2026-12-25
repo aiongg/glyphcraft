@@ -177,7 +177,11 @@ impl Form {
         let stands = held.is_none_or(|(_, letter)| letter.stands());
         let font = Arc::clone(&view.doc.font);
         let kept = self.read.take().filter(|read| cx.changing() || Arc::ptr_eq(&read.font, &font));
-        let read = kept.unwrap_or_else(|| Read { links: Rc::new(Links::read(&font)), mono: sides::monospaced(&font), font: Arc::clone(&font) });
+        let read = kept.unwrap_or_else(|| Read {
+            links: Rc::new(Links::read(&font, view.doc.data.as_deref())),
+            mono: sides::monospaced(&font),
+            font: Arc::clone(&font),
+        });
         let (links, mono) = (Rc::clone(&read.links), read.mono);
         self.read = Some(read);
         let weight = view.weight()?.clone();
@@ -193,7 +197,7 @@ impl Form {
         let doc = Rc::clone(&cx.view.doc);
         let link = base.links.of(name, *side);
         // Where every glyph has one width, a link would change it.
-        let off = || asked(&base.font, &here.weight, name, *side).filter(|_| !here.mono);
+        let off = || asked(&base.font, base.data.as_deref(), &here.weight, name, *side).filter(|_| !here.mono);
         let off = link.filter(|_| !cx.changing()).and_then(|_| off());
         // The first row is that of no link, then what it is linked to, then the glyphs that look the same there.
         let mut others: Vec<Edge> = link.map(|link| link.to.clone()).into_iter().collect();
@@ -253,7 +257,7 @@ impl Form {
                         let glyph = base.font.glyph(name)?;
                         glyph_metric(&base.font, glyph, links::layer(glyph, master)?, links::field(side)).ok().flatten()
                     };
-                    links::release(&base.font, &[me], has, SideWords::english().unlink_step.as_str())
+                    links::release(&base.font, &base.links, &[me], has, SideWords::english().unlink_step.as_str())
                 }
             };
             cx.edit(command);
@@ -298,7 +302,7 @@ impl Form {
         let (font, links) = (&here.base.font, &here.base.links);
         let mut linked: Vec<Arc<str>> = Vec::new();
         let kin = links.kin(here.name, here.side).into_iter().map(|(name, _)| name);
-        for name in kin.chain(links::built_on(font, here.name)) {
+        for name in kin.chain(links::built_on(font, links, here.name)) {
             if name != *here.name && !linked.contains(&name) {
                 linked.push(name);
             }
@@ -331,7 +335,7 @@ fn enter(text: &str, here: &Here<'_>, cx: &mut PlaceCx<'_>, words: &SideWords) {
     let doc = Rc::clone(&cx.view.doc);
     let (delta, kept) = match sides::take(base, weight, name, Some(*side), text, *kind == Kind::Free, |typed| letter_of(&doc, typed)) {
         Taken::Number { value, named } => (value - now, named.then_some(value)),
-        Taken::More(more) => (more - links::offset(&base.font, weight, name, *side).unwrap_or(*now), None),
+        Taken::More(more) => (more - links::offset(&base.font, &base.links, weight, name, *side).unwrap_or(*now), None),
         Taken::Link(key) => {
             cx.edit(links::hold(&base.font, &base.links, &[(Arc::clone(name), *side)], &key, SideWords::english().link_step.as_str()));
             return;
