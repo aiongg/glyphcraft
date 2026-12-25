@@ -1225,7 +1225,7 @@ on, so the engine track, where oracles prove correctness, goes first.
   path in gray and a dot where the outline passes. `.glyphs` and UFO files get an ordinary node there and give the mark back as long
   as no other app moved it. A node where the curves bend to opposite sides, or one that would end up at its handle, stays ordinary.
   That the reference slides the node the same way is a guess. Beside a line: not built, its construction is unknown.
-- **ENG.3, one part in many glyphs** (engine only, no window for it yet): `component.replaceInGlyphs` exchanges a component, corner,
+- **ENG.3, one part in many glyphs** (in the window through Batch Edit; `distance` in the engine only): `component.replaceInGlyphs` exchanges a component, corner,
   cap, segment component or brush in every glyph that uses it; `glyph.markPlaces` lists the letters that carry a mark and
   `glyph.addMark` gives it to them; `distance` on `spacing.autoSpace` shifts the first spacing from that of n or H. A glyph on which
   a part would lose the anchor it stands on stays as it was, with the reason, and so does a letter whose accent would change anything

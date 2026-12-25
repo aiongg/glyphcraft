@@ -247,7 +247,7 @@ impl<'a> Look<'a> {
 }
 
 /// The character of a glyph: its code point in the font, else the one the database gives its name without the suffix.
-fn code_of(font: &Font, data: &GlyphData, name: &str) -> Option<u32> {
+pub(super) fn code_of(font: &Font, data: &GlyphData, name: &str) -> Option<u32> {
     let own = font.glyph(name).and_then(|g| g.unicodes.first().copied());
     own.or_else(|| data.lookup(data.split_suffix(name).0, &[]).unicode.map(|u| u.value))
 }
