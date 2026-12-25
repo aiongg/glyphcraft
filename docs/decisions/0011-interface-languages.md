@@ -165,8 +165,9 @@ own under every place. The second is more edits, each of them small.
 
 ### What it costs
 
-A new part that counts from the left and forgets `Way` stands wrong in two languages. The tests of the places run the window from the
-right too and look for controls that leave their pane or lie on each other.
+A new part that counts from the left and forgets `Way` stands wrong in two languages. `places/from_right_tests.rs` opens every
+place both ways and names each control that does not stand where a mirror would show it, or that lies on another one. What
+stays as it is has a line there.
 
 ## Why
 
