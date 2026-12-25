@@ -427,6 +427,8 @@ pub struct OwnSet {
     pub names: Vec<String>,
     /// The set fills itself by these.
     pub rules: Option<RuleTree>,
+    /// It holds other sets, and `names` has the letters of its lists.
+    pub folder: bool,
 }
 
 /// The shelf of the own set at `path`.
@@ -445,9 +447,20 @@ fn own_sets(filters: &[Filter], given: &[Filter], path: &[String], depth: usize,
         let mut here = path.to_vec();
         here.push(filter.name().to_string());
         match filter {
-            Filter::List { name, glyphs } => out.push(OwnSet { name: name.clone(), path: here, names: glyphs.clone(), rules: None }),
-            Filter::Folder { children, .. } => own_sets(children, given, &here, depth + 1, out),
-            Filter::Smart { name, rules } => out.push(OwnSet { name: name.clone(), path: here, names: Vec::new(), rules: Some(rules.clone()) }),
+            Filter::List { name, glyphs } => out.push(OwnSet { name: name.clone(), path: here, names: glyphs.clone(), rules: None, folder: false }),
+            Filter::Folder { name, children } => {
+                let at = out.len();
+                out.push(OwnSet { name: name.clone(), path: here.clone(), names: Vec::new(), rules: None, folder: true });
+                own_sets(children, given, &here, depth + 1, out);
+                let mut seen = HashSet::new();
+                let under = out.iter().skip(at + 1).flat_map(|o| &o.names).filter(|n| seen.insert((*n).clone())).cloned().collect();
+                if let Some(folder) = out.get_mut(at) {
+                    folder.names = under;
+                }
+            }
+            Filter::Smart { name, rules } => {
+                out.push(OwnSet { name: name.clone(), path: here, names: Vec::new(), rules: Some(rules.clone()), folder: false })
+            }
         }
     }
 }
@@ -470,8 +483,8 @@ fn in_font(font: &Font) -> Vec<OwnSet> {
 /// Every own set, the font's first, those that fill themselves without their letters. One on this computer stands back for one of the font with the same name.
 pub fn own_of(session: &Session, font: &Font) -> Vec<OwnSet> {
     let mut own = in_font(font);
-    let named: HashSet<String> = own.iter().map(|o| o.name.clone()).collect();
-    own.extend(all_on_computer(session).into_iter().filter(|o| !named.contains(&o.name)));
+    let named: HashSet<String> = own.iter().filter(|o| !o.folder).map(|o| o.name.clone()).collect();
+    own.extend(all_on_computer(session).into_iter().filter(|o| o.folder || !named.contains(&o.name)));
     own
 }
 
@@ -888,7 +901,7 @@ impl Known {
         let mut own = in_font(&font);
         let computer = all_on_computer(&cx.old_window().session);
         let named: HashSet<String> = own.iter().map(|o| o.name.clone()).collect();
-        let (hidden, shown): (Vec<OwnSet>, Vec<OwnSet>) = computer.into_iter().partition(|o| named.contains(&o.name));
+        let (hidden, shown): (Vec<OwnSet>, Vec<OwnSet>) = computer.into_iter().partition(|o| !o.folder && named.contains(&o.name));
         own.extend(shown);
         self.fill(&mut own, cx);
         self.hidden = hidden;
@@ -927,7 +940,9 @@ impl Known {
             return (steps, vec![FONT_FILTERS.to_string(), own.name.clone()]);
         }
         let remove = json!({ "command": "fontView.removeFilter", "params": { "filter": path_value(path) } });
-        if let Some(same) = self.hidden.iter().find(|h| h.name == own.name && h.rules == own.rules && (own.rules.is_some() || h.names == own.names)) {
+        if let Some(same) =
+            self.hidden.iter().find(|h| !h.folder && h.name == own.name && h.rules == own.rules && (own.rules.is_some() || h.names == own.names))
+        {
             return (json!([remove]), same.path.clone());
         }
         let name = unique_name(&self.taken, &own.name);
