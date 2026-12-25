@@ -35,6 +35,7 @@ use self::edit::Grab;
 use self::known::{Keeper, Known, at_part, live, put_on, shared};
 use self::ready::{MissingMark, Unbuilt};
 use super::edit::drawing::{change_every, several};
+use super::follow::{Made, Then};
 use super::kit::panel::{self, IconButton, Number, Slider, Turn};
 use super::kit::{self, Icon};
 use super::properties::{Of, Thing, p27_mark};
@@ -198,6 +199,8 @@ pub struct Marks {
     all_masters: bool,
     /// The selected cell is to be scrolled into view.
     reveal: bool,
+    /// The row of the chosen mark is to be scrolled into view.
+    reveal_row: bool,
     keeper: Keeper,
     lacking: Lacking,
     /// What the lacking glyphs, the cells and the base glyphs were worked out from.
@@ -236,6 +239,7 @@ impl Default for Marks {
             anchors: true,
             all_masters: false,
             reveal: false,
+            reveal_row: false,
             keeper: Keeper::default(),
             lacking: Lacking::default(),
             seen: None,
@@ -609,6 +613,12 @@ impl Place for Marks {
             && let Ok(reply) = out
         {
             self.built = Some(reply.get("composed").and_then(Value::as_array).map_or(0, Vec::len));
+        }
+    }
+
+    fn follow(&mut self, then: Then, made: &Made, _: &Value, cx: &mut PlaceCx<'_>) {
+        if let (Then::Mark, Made::Glyphs(names)) = (then, made) {
+            self.choose_first(names, cx);
         }
     }
 

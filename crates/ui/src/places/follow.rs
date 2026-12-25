@@ -34,6 +34,8 @@ pub enum Then {
     Rule,
     /// The first glyph the command made opens in Edit.
     Glyph,
+    /// Of the glyphs that were to be added the first mark is chosen: a new one, else one the font had.
+    Mark,
 }
 
 /// What a command made, by its name in the font as the command left it.
@@ -47,6 +49,8 @@ pub enum Made {
     /// By its id among the rules, which counts as long as the features stay as they are.
     Rule(String),
     Glyph(Arc<str>),
+    /// The new glyphs, then those the font had already.
+    Glyphs(Vec<Arc<str>>),
 }
 
 /// A reply on its way to the place that asked.
@@ -71,6 +75,11 @@ impl Then {
             Then::Axis(n) => index(step(command, reply, n)?, "/axis/index").map(Made::Axis),
             Then::Rule => id(reply, "/id").map(Made::Rule),
             Then::Glyph => id(reply, "/glyphs/0").map(|name| Made::Glyph(name.into())),
+            Then::Mark => {
+                let names = ["added", "existing"].into_iter().filter_map(|key| reply.get(key)?.as_array()).flatten();
+                let names: Vec<Arc<str>> = names.filter_map(Value::as_str).map(Arc::from).collect();
+                (!names.is_empty()).then_some(Made::Glyphs(names))
+            }
         }
     }
 }
