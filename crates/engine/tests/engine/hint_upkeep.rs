@@ -343,33 +343,108 @@ fn a_batch_that_moves_stored_hints_and_merges_paths_keeps_the_references() {
     assert_eq!(tt_places(&s, "m01"), [Some((210.0, 700.0)), Some((310.0, 300.0))], "{out}");
 }
 
-/// The references are followed past stored hints that moved or were left out, and left alone where the command wrote them.
+/// The references follow each step of a batch or a macro by itself: one step adds nodes and another moves the outline, so that
+/// no node is where it was, with a hint stored as a position (which the move changes) and without one.
 #[test]
-fn only_references_the_command_wrote_are_left_alone() {
-    let snap = |n: usize| TtInstruction::new(TtKind::Snap { zone: ZoneRef::Auto }, Direction::Vertical, tt_node(0, n));
-    let stored = |x: f64| PsHint::stem(false, Edge::Value(x), Edge::Value(x + 100.0));
-    let with = |nodes: &[(f64, f64)], hints: &[PsHint], on: usize| {
-        let path = Path::new(true, nodes.iter().map(|&(x, y)| line(x, y)).collect());
-        layer(&session(vec![path], hints, &[snap(on)]))
-    };
-    let corners = [(100.0, 0.0), (200.0, 0.0), (200.0, 700.0), (100.0, 700.0)];
-    let more = [corners[0], (150.0, 0.0), corners[1], corners[2], corners[3]];
-    let old = with(&corners, &[stored(100.0), stored(400.0)], 2);
+fn references_follow_each_step_of_a_batch() {
+    let step = |id: &str, params: Value| json!({"command": id, "params": params});
+    // The first adds (150, 700) before the node at (100, 700), the second (150, 0) before the one at (200, 0).
+    let top = || step("path.insertNode", json!({"glyph": "I", "segment": [0, 3]}));
+    let foot = || step("path.insertNode", json!({"glyph": "I", "segment": [0, 1]}));
+    let shift = || step("spacing.setLeftSidebearing", json!({"glyphs": ["I"], "value": 110}));
+    let batch = |steps: Vec<Value>| json!({"steps": steps});
     let table = [
-        ("as they were", vec![stored(100.0), stored(400.0)], 2, Some(3)),
-        ("moved", vec![stored(110.0), stored(410.0)], 2, Some(3)),
-        ("one left out", vec![stored(410.0)], 2, Some(3)),
-        ("all left out", vec![], 2, Some(3)),
-        ("a new hint", vec![stored(100.0), stored(400.0), stored(500.0)], 2, None),
-        ("the reference written", vec![stored(110.0), stored(410.0)], 3, None),
+        ("nodes, then the move", batch(vec![top(), shift()])),
+        ("the move, then nodes", batch(vec![shift(), top()])),
+        ("nodes on both sides of the move", batch(vec![top(), shift(), foot()])),
+        ("a batch in a batch", batch(vec![step("command.batch", batch(vec![top(), shift()])), foot()])),
+        ("for all masters", json!({"steps": [top(), shift(), foot()], "everyMaster": true})),
     ];
-    for (what, hints, on, expected) in table {
-        let new = with(&more, &hints, on);
-        let out = glyphcraft_hinting::remap_layer(&old, &new, "I", glyphcraft_hinting::RemapMode::Edit, &mut Default::default());
-        let target = out.as_ref().map(|l| tt_instructions(l).unwrap()[0].1.target);
-        assert_eq!(target, expected.map(|n| tt_node(0, n)), "{what}");
-        assert!(out.is_none_or(|l| ps_hints(&l).unwrap().len() == hints.len()), "{what}");
+    let places = [Some((210.0, 0.0)), Some((110.0, 700.0))];
+    for stored in [false, true] {
+        let ps_hint = PsHint::stem(false, Edge::Value(100.0), Edge::Value(200.0));
+        let snap = |n: usize| TtInstruction::new(TtKind::Snap { zone: ZoneRef::Auto }, Direction::Vertical, tt_node(0, n));
+        let start =
+            || session(vec![Path::rect(100.0, 0.0, 200.0, 700.0)], if stored { std::slice::from_ref(&ps_hint) } else { &[] }, &[snap(1), snap(3)]);
+        for (what, steps) in &table {
+            let mut s = start();
+            let out = run_undoable(&mut s, "command.batch", steps.clone());
+            assert_eq!(tt_places(&s, "m01"), places, "{what}, stored {stored}: {out}");
+            assert!(out.get("hintUpkeep").is_none(), "{what}, stored {stored}: {out}");
+            if stored {
+                assert_eq!(ps(&s)[0].edges(&layer(&s)).unwrap(), (110.0, 210.0), "{what}: the stored stem");
+            }
+        }
+        let mut s = start();
+        let steps = [top(), shift()];
+        let macro_of = json!({"format": "glyphcraft.macro", "version": 1, "title": "Both", "description": "", "steps": steps});
+        let out = run_undoable(&mut s, "script.run", json!({"macro": macro_of}));
+        assert_eq!(tt_places(&s, "m01"), places, "a macro, stored {stored}: {out}");
     }
+}
+
+/// What a step removed is reported, whatever the steps after it do.
+#[test]
+fn a_batch_reports_what_each_step_removed() {
+    let mut s = stem();
+    let steps = json!([
+        {"command": "edit.delete", "params": {"glyph": "I", "points": [[0, 2]]}},
+        {"command": "path.insertNode", "params": {"glyph": "I", "segment": [0, 1]}},
+        {"command": "edit.delete", "params": {"glyph": "I", "points": [[0, 0]]}},
+    ]);
+    let out = run_undoable(&mut s, "command.batch", json!({"steps": steps}));
+    assert_eq!(out["hintUpkeep"]["removed"].as_array().map(Vec::len), Some(1), "{out}");
+    assert_eq!(out["hintUpkeep"]["unlinked"], json!(1), "{out}");
+    assert!(tt(&s).is_empty());
+}
+
+/// A drawing that is put in place of another brings its own hints, which stay on its nodes although the hints of both read the
+/// same: nothing is followed from the drawing that went.
+#[test]
+fn a_drawing_put_back_keeps_its_own_references() {
+    let snap = TtInstruction::new(TtKind::Snap { zone: ZoneRef::Auto }, Direction::Vertical, tt_node(0, 1));
+    let other = Path::new(true, [(110.0, 0.0), (210.0, 0.0), (210.0, 700.0), (160.0, 700.0), (110.0, 700.0)].map(|(x, y)| line(x, y)).to_vec());
+    let start = || {
+        let mut s = session(vec![Path::rect(100.0, 0.0, 200.0, 700.0)], &[], std::slice::from_ref(&snap));
+        s.edit("the other drawing", |font| {
+            let mut g = font.glyph_mut("I")?;
+            let mut backup = g.layer_mut("m01").unwrap().clone();
+            (backup.id, backup.shapes) = ("kept".into(), vec![Shape::Path(other.clone())]);
+            let background = Background { shapes: backup.shapes.clone(), hints: backup.info.hints.clone(), ..Default::default() };
+            g.layer_mut("m01").unwrap().info.background = Some(background);
+            g.layers.push(backup);
+            Ok(())
+        })
+        .unwrap();
+        s
+    };
+    let add = json!({"command": "path.insertNode", "params": {"glyph": "I", "segment": [0, 3]}});
+    for (id, params) in
+        [("path.swapWithBackground", json!({"glyph": "I", "layer": "m01"})), ("layers.useAsMaster", json!({"glyphs": ["I"], "layer": "kept"}))]
+    {
+        let mut s = start();
+        let out = run_undoable(&mut s, id, params.clone());
+        assert_eq!(tt_places(&s, "m01"), [Some((210.0, 0.0))], "{id}: {out}");
+        assert!(out.get("hintUpkeep").is_none(), "{id}: {out}");
+        let mut s = start();
+        let out = run_undoable(&mut s, "command.batch", json!({"steps": [add, {"command": id, "params": params}]}));
+        assert_eq!(tt_places(&s, "m01"), [Some((210.0, 0.0))], "{id} after another step: {out}");
+    }
+
+    let dir = std::env::temp_dir().join(format!("glyphcraft-engine-hints-put-back-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut s = session(vec![Path::rect(100.0, 0.0, 200.0, 700.0)], &[], &[snap]);
+    s.execute("file.saveAs", &json!({"path": dir.join("font.glyphcraft").to_string_lossy()})).unwrap();
+    s.execute("path.insertNode", &json!({"glyph": "I", "segment": [0, 3]})).unwrap();
+    s.execute("spacing.setLeftSidebearing", &json!({"glyphs": ["I"], "value": 110})).unwrap();
+    let out = run_undoable(&mut s, "file.revertToSaved", json!({}));
+    assert_eq!(tt_places(&s, "m01"), [Some((200.0, 0.0))], "{out}");
+    // The deletion's report goes with the deletion.
+    let steps = json!([{"command": "edit.delete", "params": {"glyph": "I", "points": [[0, 1]]}}, {"command": "file.revertToSaved"}, add]);
+    let out = s.execute("command.batch", &json!({"steps": steps})).unwrap();
+    assert_eq!(tt_places(&s, "m01"), [Some((200.0, 0.0))], "{out}");
+    assert!(out.get("hintUpkeep").is_none(), "{out}");
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// Every layer a move matches takes the hints stored as positions along, when all its paths move.
