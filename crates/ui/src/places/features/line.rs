@@ -170,7 +170,7 @@ impl FeaturesPlace {
             Some(entry) => {
                 let want = Want {
                     doc: (cx.view.doc.id, cx.view.doc.revision),
-                    weight,
+                    weight: cx.view.at(weight).key(),
                     command: "font.features.setDisabled",
                     params: json!({ "entries": [Value::Object(entry.key.params())], "disabled": false }),
                 };

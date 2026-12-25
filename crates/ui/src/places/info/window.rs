@@ -26,7 +26,7 @@ const AROUND: Vec2 = vec2(24.0, 48.0);
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Window {
     pub open: bool,
-    front: bool,
+    pub(in crate::places) front: bool,
 }
 
 /// Opens the window at `at`.

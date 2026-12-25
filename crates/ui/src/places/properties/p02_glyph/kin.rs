@@ -14,6 +14,7 @@ use crate::places::glyphs::menu::{Like, like, users_of};
 use crate::places::kit::Icon;
 use crate::places::kit::panel::{Choice, HeadIcon, List, Section, Strip, StripPick, one};
 use crate::places::shared::line::Side;
+use crate::places::shared::store::WeightKey;
 
 /// In what glyphs are similar.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -56,7 +57,7 @@ impl Same {
 
 type Names = Rc<Vec<Arc<str>>>;
 /// The similar glyphs, with the font, the glyph and the choice they were read for.
-type Similar = (Arc<Font>, Arc<str>, (Same, usize), Names);
+type Similar = (Arc<Font>, Arc<str>, (Same, WeightKey), Names);
 
 /// What the sections keep from pass to pass.
 #[derive(Default)]
@@ -129,7 +130,7 @@ impl Kin {
 
     fn names(&mut self, cx: &PlaceCx<'_>, name: &Arc<str>) -> Names {
         let font = &cx.view.doc.font;
-        let what = (self.same, cx.view.weight);
+        let what = (self.same, cx.view.key());
         if let Some((of, glyph, now, names)) = &self.similar
             && glyph == name
             && *now == what

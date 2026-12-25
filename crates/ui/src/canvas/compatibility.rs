@@ -181,7 +181,8 @@ fn drop_end(app: &mut GlyphCraftApp, ev: &PointerEvent) -> Vec<String> {
     if !still_there(app, &drag) {
         return Vec::new();
     }
-    let swap = json!({"glyph": drag.glyph, "layer": drag.layer, "a": drag.shape, "b": onto});
+    // It repairs the order of this one layer.
+    let swap = json!({"glyph": drag.glyph, "layer": drag.layer, "a": drag.shape, "b": onto, "matchLayers": false});
     app.apply_msg(Msg::run("glyph.swapShapes", swap)).err().into_iter().collect()
 }
 

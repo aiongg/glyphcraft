@@ -4,7 +4,7 @@
 use egui::{PointerButton, Rect, pos2};
 use serde_json::json;
 
-use super::{group_of, kern, run, started};
+use super::{group_of, kern, run, started, turned};
 use crate::places::testing::{drag, enter, font, found, hover, key, press, steps, type_into, written};
 use crate::testing::TestApp;
 
@@ -44,7 +44,7 @@ fn click(t: &mut TestApp, rect: Rect) {
 }
 
 /// The large view of the group of n and h, with its part `part`. Gives the room under its bar.
-fn large(t: &mut TestApp, part: &str) -> Rect {
+pub(super) fn large(t: &mut TestApp, part: &str) -> Rect {
     let edge = edge(t);
     let row = left_of(t, edge, "h")[0];
     click(t, row);
@@ -213,6 +213,28 @@ fn of_the_groups_from_shapes_one_takes_a_part() {
     assert_eq!((left(&t, "n"), steps(&t)), (left(&t, "h"), before + 1));
 }
 
+/// All glyphs are boxes that begin at the same place, so each script has one group on the left. beh joins the next letter
+/// there at the beginning of a word, so that form is in none; the forms that end a word are free there.
+#[test]
+fn groups_from_shapes_offer_hebrew_and_arabic_with_the_forms_that_are_free_there() {
+    let mut t = turned("n", "o");
+    key(&mut t, "G", json!({}));
+    press(&mut t, "Groups from Shapes…");
+    t.frames(4);
+    assert!(reads(&t, "11 glyphs"));
+    answer(&mut t, "Create 3 Groups");
+    let left = |name: &str| t.app.session.font().unwrap().glyph(name).unwrap().kern_groups.left.clone();
+    let scripts =
+        [vec!["n", "o"], vec!["alef-hb", "dalet-hb", "resh-hb"], vec!["alef-ar", "beh-ar", "reh-ar", "reh-ar.fina", "waw-ar", "waw-ar.fina"]];
+    let groups = scripts.map(|names| {
+        let group = left(names[0]).unwrap();
+        assert!(names.iter().all(|name| left(name).as_ref() == Some(&group)), "{names:?}");
+        group
+    });
+    assert!(groups[0] != groups[1] && groups[1] != groups[2] && groups[0] != groups[2], "{groups:?}");
+    assert_eq!((left("beh-ar.init"), left("one")), (None, None));
+}
+
 /// h gets a foot at its right side, by which it differs from n. A press on it selects it for the bottom row.
 #[test]
 fn the_overlay_shows_first_what_differs_most() {
@@ -234,4 +256,31 @@ fn the_overlay_shows_first_what_differs_most() {
     assert!(reads(&t, "1 selected"));
     press(&mut t, "Remove Glyph from Group");
     assert_eq!((group_of(&t, "h"), group_of(&t, "n").as_deref()), (None, Some("n")));
+}
+
+#[test]
+fn delete_takes_the_selected_glyph_out_of_the_group_and_leaves_the_pair_on_the_canvas() {
+    let mut t = grouped();
+    let edge = edge(&mut t);
+    let row = left_of(&mut t, edge, "h")[0];
+    click(&mut t, row);
+    let member = left_of(&mut t, edge, "h").pop().unwrap();
+    click(&mut t, member);
+    key(&mut t, "Delete", json!({}));
+    assert_eq!((group_of(&t, "h"), group_of(&t, "n")), (None, Some("n".to_string())));
+    assert_eq!(kern(&t, "n", "o", 0), Some(-30.0));
+}
+
+#[test]
+fn return_takes_a_glyph_in_the_list_of_new_group_which_stays_open_for_the_next() {
+    let mut t = grouped();
+    press(&mut t, "New Group");
+    for name in ["o", "H"] {
+        t.ok("ui.text", json!({ "text": name }));
+        t.frames(2);
+        key(&mut t, "Return", json!({}));
+        t.frames(3);
+    }
+    assert_eq!((group_of(&t, "o"), group_of(&t, "H")), (Some("o".to_string()), Some("o".to_string())));
+    assert!(found(&mut t, "Find glyph").is_some());
 }

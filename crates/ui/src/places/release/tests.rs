@@ -271,7 +271,7 @@ fn letters_in_another_order_are_repaired_by_one_button() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// The space is there, the no-break space is not.
+/// The space is there, the no-break space is not. That is a fault of the files, which stands under Files.
 #[test]
 fn the_space_that_is_missing_is_named() {
     let mut t = started();
@@ -286,6 +286,8 @@ fn the_space_that_is_missing_is_named() {
         })
         .unwrap();
     go(&mut t, json!({"place": "release", "page": "checks"}));
+    wait(&mut t, "Files");
+    click(&mut t, "Files");
     wait(&mut t, "Missing no-break space");
     assert!(!there(&mut t, "Missing space"));
 }

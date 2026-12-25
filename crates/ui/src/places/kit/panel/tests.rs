@@ -109,7 +109,7 @@ fn a_name_that_is_cut_stands_whole_at_the_pointer() {
     for (name, told) in [(long, 1), ("alef", 1)] {
         let (mut fixture, _) = shown(move |ui| {
             let rect = one(ui);
-            super::super::lay_line(ui, rect.left_center(), name, font(part::TEXT), Look::of(ui).text, 80.0);
+            super::super::lay_line(ui, rect.left_center(), name, crate::places::tokens::font(part::TEXT), Look::of(ui).text, 80.0);
             Some(rect)
         });
         let whole = |fixture: &Fixture| fixture.texts().iter().filter(|painted| painted.text == name && !painted.elided).count();
@@ -140,7 +140,9 @@ fn what_an_empty_list_says_has_a_name() {
         empty(ui, "No problems");
         None::<()>
     });
-    assert!(fixture.by_label("No problems").is_some());
+    // The words of a label are its value, and `by_label` looks for names alone.
+    let tree = fixture.tree();
+    assert!(tree.keys().into_iter().any(|key| tree.value_of(key) == Some("No problems")));
 }
 
 #[test]
@@ -316,4 +318,27 @@ fn a_list_with_a_search_opens_at_its_value_and_enter_takes_the_first_one_found()
     fixture.key(Key::Enter, Modifiers::NONE).settle();
     assert_eq!(*given.borrow(), [7]);
     assert!(fixture.by_label("Find Language").is_none(), "it closed");
+}
+
+#[test]
+fn a_relative_field_takes_a_change_and_a_part() {
+    for (now, low, text, to) in [
+        (400.0, 0.1, "+10", 410.0),
+        (400.0, 0.1, "-10", 390.0),
+        (400.0, 0.1, "+5%", 420.0),
+        (400.0, 0.1, "105%", 420.0),
+        (400.0, 0.1, "250", 250.0),
+        (400.0, f64::NEG_INFINITY, "-10", -10.0),
+        (400.0, f64::NEG_INFINITY, "+-10", 390.0),
+        (400.0, 0.1, "+-5%", 380.0),
+    ] {
+        let (mut fixture, given) = shown(move |ui| {
+            let rect = one(ui);
+            Number::new("Width", Some(now)).relative("").range(low..=f64::INFINITY).show(ui, rect)
+        });
+        let field = fixture.by_label("Width").unwrap();
+        fixture.click(&field).settle();
+        fixture.type_text(text).key(Key::Enter, Modifiers::NONE).settle();
+        assert_eq!(*given.borrow(), [Turn::Put(to)], "{text}");
+    }
 }

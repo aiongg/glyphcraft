@@ -44,6 +44,20 @@ status = "inferred"
 own = true
 
 [[command]]
+id = "transform.show"
+label = "Transform"
+menu = ["Path", "Transform"]
+shortcut = ""
+kind = "ui"
+params = "{}"
+area = "drawing"
+milestone = "M5"
+summary = "Brings the panel Transform to the front. With several glyphs selected in Glyphs it opens Batch Edit with a step that scales them, since the panel is about the glyph on the canvas."
+ref = "docs/ui-places.md"
+status = "inferred"
+own = true
+
+[[command]]
 id = "view.leftPane"
 label = "Left Pane"
 menu = ["View"]

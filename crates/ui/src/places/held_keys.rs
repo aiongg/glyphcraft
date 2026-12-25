@@ -49,7 +49,6 @@ craft::ui::words! {
         from_center: "glyphcraftToolKeys.fromCenter" = "From the center";
         no_snapping: "glyphcraftToolKeys.noSnapping" = "No snapping";
         every_master: "glyphcraftToolKeys.everyMaster" = "Every master";
-        remove_segment: "glyphcraftToolKeys.removeSegment" = "Remove a segment";
         straight: "glyphcraftToolKeys.straight" = "Horizontal or vertical";
         select: "glyphcraftToolKeys.select" = "Select";
         remove_line: "glyphcraftToolKeys.removeLine" = "Remove the line";
@@ -57,7 +56,14 @@ craft::ui::words! {
         /// The hand does it, not a key.
         drag: "glyphcraftToolKeys.drag" = "Drag";
         new_line: "glyphcraftToolKeys.newLine" = "New line";
+        /// The pair at the caret, in a line read from left to right.
+        kern_closer: "glyphcraftToolKeys.kernCloser" = "Kerning: closer";
+        kern_wider: "glyphcraftToolKeys.kernWider" = "Kerning: wider";
+        kern_more: "glyphcraftToolKeys.kernMore" = "Kerning, larger step";
         done: "glyphcraftToolKeys.done" = "Done";
+        duplicate_line: "glyphcraftToolKeys.duplicateLine" = "Duplicate the line";
+        /// With the Select tool: a line has to be selected.
+        duplicate_selected: "glyphcraftToolKeys.duplicateSelected" = "Duplicate the selected line";
     }
 }
 
@@ -81,6 +87,7 @@ craft::ui::words! {
         kern: "glyphcraftScreenKeys.kern" = "Closer or wider";
         large_step: "glyphcraftScreenKeys.largeStep" = "Larger step";
         next_pair: "glyphcraftScreenKeys.nextPair" = "Next pair";
+        check_next: "glyphcraftScreenKeys.checkNext" = "Check and Next Pair";
         /// It takes the place of that glyph of the pair.
         second_member: "glyphcraftScreenKeys.secondMember" = "Next group member, second glyph";
         first_member: "glyphcraftScreenKeys.firstMember" = "Next group member, first glyph";
@@ -167,7 +174,8 @@ const SCREENS: &[Screen] = &[
             ("Shift Tab", |w| &w.first_member),
             ("Del", |w| &w.no_kerning),
             ("=", |w| &w.type_value),
-            ("Enter", |w| &w.type_pair),
+            ("Enter", |w| &w.check_next),
+            ("/", |w| &w.type_pair),
             ("G", |w| &w.groups),
             ("A", |w| &w.collisions),
         ],
@@ -227,6 +235,7 @@ fn keys(id: &str) -> &'static [Row] {
             ("Ctrl \u{2190} \u{2192} \u{2191} \u{2193}", |w| &w.largest_step),
             ("Shift", |w| &w.add),
             ("Tab", |w| &w.next_node),
+            ("Ctrl D", |w| &w.duplicate_selected),
             ("Space", |w| &w.clean),
             (SPACE_DRAG, |w| &w.view),
         ],
@@ -260,12 +269,19 @@ fn keys(id: &str) -> &'static [Row] {
         "shapes" => &[("Shift", |w| &w.square), ("Alt", |w| &w.from_center), (CONTROL, |w| &w.no_snapping)],
         "oval" => &[("Shift", |w| &w.circle), ("Alt", |w| &w.from_center), (CONTROL, |w| &w.no_snapping)],
         "knife" => &[("Alt", |w| &w.every_master)],
-        "eraser" => &[("Alt", |w| &w.remove_segment)],
+        "eraser" => &[("Shift", |w| &w.straight)],
         "rotate" => &[("Shift", |w| &w.quarter_turns)],
         "scale" => &[("Shift", |w| &w.in_proportion)],
         "measure" => &[("Shift", |w| &w.straight), (CONTROL, |w| &w.no_snapping), ("Ctrl", |w| &w.select), ("Esc", |w| &w.remove_line)],
         "note" => &[("Shift", |w| &w.add), ("Enter", |w| &w.new_line), ("Ctrl Enter", |w| &w.done)],
-        "text" => &[("Enter", |w| &w.new_line), ("Esc", |w| &w.select)],
+        "text" => &[
+            ("Enter", |w| &w.new_line),
+            ("Ctrl D", |w| &w.duplicate_line),
+            ("Alt \u{2190}", |w| &w.kern_closer),
+            ("Alt \u{2192}", |w| &w.kern_wider),
+            ("Shift Alt \u{2190} \u{2192}", |w| &w.kern_more),
+            ("Esc", |w| &w.select),
+        ],
         "hint" | "interpolate" => &[("Shift", |w| &w.add)],
         "zoom" => &[("Alt", |w| &w.away)],
         _ => &[],

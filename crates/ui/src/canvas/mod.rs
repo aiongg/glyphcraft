@@ -149,6 +149,11 @@ pub trait ActiveTool: CanvasTool {
     /// Whether Delete is for another part of the window ([`CanvasProps::aside`]).
     fn set_aside(&mut self, _on: bool) {}
 
+    /// Whether Delete or Backspace came to the canvas in the pass it was shown last, for the tool or for another part.
+    fn heard_delete(&self) -> bool {
+        false
+    }
+
     /// Whether Delete came, new and alone, while it was for another part of the window.
     fn take_delete(&mut self) -> bool {
         false

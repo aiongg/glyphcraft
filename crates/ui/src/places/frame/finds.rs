@@ -11,7 +11,7 @@ use egui::Ui;
 use glyphcraft_engine::language_list::folded;
 use glyphcraft_engine::settings::SCREEN;
 use glyphcraft_engine::shortcuts::{Platform, display};
-use serde_json::json;
+use serde_json::{Value, json};
 
 use super::Places;
 use super::other_words;
@@ -28,6 +28,7 @@ use crate::places::weights::lists::MastersWords;
 use crate::places::{edit, info, start, weights};
 use crate::shell::commands::MODULES;
 use crate::shell::dock::PanelWords;
+use crate::shell::every_master;
 
 /// One thing Search leads to.
 pub struct Thing {
@@ -287,13 +288,21 @@ fn commands(ui: &Ui, app: &GlyphCraftApp, out: &mut Vec<Thing>) {
             continue;
         }
         seen.push(id);
+        // The rows for the master in use have the names of those for all masters.
+        if let (every_master::ONLY, Some(master)) = (id, app.catalog.master()) {
+            let runs = item.command.params.get("command").and_then(Value::as_str).unwrap_or_default();
+            let name = format!("{} {}", item.label.trim_end_matches('…'), every_master::only_in(master));
+            let why = (!item.enabled).then(|| reason(app, runs, &item.label, item.tooltip.as_deref()));
+            out.push(command(ui, app, name, under.clone(), item.command.clone()).unless(why));
+            continue;
+        }
         let why = (!item.enabled).then(|| reason(app, id, &item.label, item.tooltip.as_deref()));
         out.push(command(ui, app, item.label.clone(), under.clone(), item.command.clone()).unless(why));
     }
     let allowed = app.catalog.allowed();
     let mut add = |id: &'static str, label: &'static str, menu: &[&str], keyed: bool| {
         let runs = keyed || app.catalog.has_dialog(id) || menu_alternates::alternate_of(id).is_some();
-        if !runs || seen.contains(&id) || menu_alternates::row_taken_by_dialog(id) {
+        if !runs || seen.contains(&id) || every_master::left_out(id) || menu_alternates::row_taken_by_dialog(id) {
             return;
         }
         let label = menu_labels::label(id, label, &[]);
@@ -335,10 +344,15 @@ fn command(ui: &Ui, app: &GlyphCraftApp, name: String, mut under: String, comman
     let plain = no_parameters(&command);
     // A row that gives its command a word has no key: the key is the plain command's.
     let mut key = known.filter(|_| plain).and_then(|(_, built_in)| app.catalog.shortcut(&id, built_in));
-    // The keys of the older text mode do nothing in this window, but for those Space has: they stand with its name.
+    // The keys of the older text mode do nothing in this window, but for those Spacing and Text have: they stand with the
+    // name of the tool, and those that kern with what they do.
     if glyphcraft_engine::find_command(&id).is_some_and(|spec| spec.when == Some(TEXT_MODE)) {
+        let tools = Env::of(ui).words::<edit::EditWords>();
         if edit::space::has_key(app.catalog.custom(), &id) {
-            under = Env::of(ui).words::<edit::EditWords>().space.as_str().to_string();
+            under = tools.space.as_str().to_string();
+        } else if edit::kern::caret::has_key(app.catalog.custom(), &id) {
+            let words = Env::of(ui).words::<edit::kern::caret::KernKeyWords>();
+            under = edit::kern::caret::named(&words, &id, tools.text.as_str()).unwrap_or(under);
         } else {
             key = None;
         }

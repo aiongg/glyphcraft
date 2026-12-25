@@ -106,7 +106,7 @@ craft::ui::words! {
         hide_points: "glyphcraftFrame.hidePoints" = "Hide nodes";
         in_masters: "glyphcraftFrame.inMasters" = "Open in Masters";
         /// `{style}` can't be calculated, since the masters don't match; `{master}` is the one that differs, or a component.
-        style_missing: "glyphcraftFrame.styleMissing" = "{style} is unavailable: {master} doesn't match";
+        style_missing: template "glyphcraftFrame.styleMissing" = "{style} is unavailable: {master} doesn't match";
         /// `{place}` is a place, or several with commas.
         too_large: "glyphcraftFrame.tooLarge" = "{place} holds more than this computer keeps. Some of it will be missing after a restart.";
     }
@@ -266,6 +266,8 @@ pub struct Places {
     menu_closed: Option<u8>,
     /// What the line over the bottom says.
     said: Option<said::Said>,
+    /// What a command did to the masters, on its way to [`Places::listen`].
+    pub(crate) told: Option<crate::shell::every_master::Told>,
     /// Where the row of weights stands that ends lowest in this pass.
     pub(in crate::places) weights_row: Option<Rect>,
     /// The status text last shown, to notice a new one.
@@ -327,6 +329,7 @@ impl Places {
             top_end: 0.0,
             menu_closed: None,
             said: None,
+            told: None,
             weights_row: None,
             status_seen: String::new(),
             change: None,
@@ -608,19 +611,19 @@ impl Places {
         self.window.second.as_ref().is_none_or(|s| s.linked)
     }
 
-    /// Shows `place` in a slot, at a thing.
     /// Shows the glyph that New Glyph made or found: in Edit in a line of its own, else chosen in Glyphs.
     pub fn show_new(&mut self, app: &mut GlyphCraftApp, name: &Arc<str>) {
         self.read(app);
         let second = self.on_second && self.second.is_some();
         let edit = super::edit::DEF.id;
-        if super::PLACES.get(self.active().place).is_some_and(|def| def.id == edit) {
+        if self.active().place == edit {
             self.go(app, second, edit, &serde_json::json!({ "glyph": &**name, "line": super::edit::NEW_LINE }));
         } else {
             self.go(app, second, super::glyphs::DEF.id, &serde_json::json!({ "glyph": &**name }));
         }
     }
 
+    /// Shows `place` in a slot, at a thing.
     pub fn go(&mut self, app: &mut GlyphCraftApp, second: bool, place: &'static str, at: &Value) {
         if self.doc.is_none() {
             // Everything but Start waits for a font.
@@ -684,6 +687,12 @@ impl Places {
     /// Shows what the app says: a notice, or why something failed ([`said`]).
     fn listen(&mut self, app: &mut GlyphCraftApp) {
         let failed = std::mem::take(&mut app.status_failed);
+        if let Some(told) = self.told.take().filter(|told| !failed && told.words == app.status) {
+            self.status_seen.clone_from(&app.status);
+            let now = app.window.as_ref().map_or(0.0, |ctx| ctx.input(|i| i.time));
+            self.tell(app, said::Said::of_masters(told, said::step_of(app), now));
+            return;
+        }
         if app.status == self.status_seen && !failed {
             return;
         }
@@ -1191,13 +1200,32 @@ fn gives_back(ctx: &egui::Context, places: &Places) {
     }
 }
 
+/// A key or a text that nothing took.
+struct Came {
+    event: Event,
+    /// Whether Delete goes on to what was used last from the window it came in.
+    reaches: bool,
+    /// As in [`Press::handed`].
+    handed: bool,
+}
+
+/// Whether a text without a key goes to the place. A control that has the keyboard, such as an open menu, may have read it;
+/// for a caret on the canvas it is left over all the same, as the letters with their keys are.
+fn is_for_place(ctx: &egui::Context, places: &Places) -> bool {
+    let slot = places.active();
+    let caret = || slot.made.get(slot.place).is_some_and(|made| made.takes_text());
+    let covered = || used::menu_open(ctx) || (places.info.open && places.info.front);
+    focus::document_focused(ctx) || !focus::has_any(ctx) || (caret() && !covered())
+}
+
 /// The keys that nothing took: the place's first, then the window's.
 fn window_keys(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
     let ctx = ui.ctx().clone();
-    // What came in the windows of floating panels and nothing there took is for the window too, and the key of the search
-    // from every window one works beside.
+    // What came in the windows of floating panels and nothing there took is for the window too, and the keys of the search
+    // and of Undo and Redo from every window one works beside.
     let mut floating = std::mem::take(&mut places.dock.keys);
     floating.extend(crate::dialogs::windows::passed_on(&ctx).into_iter().map(|event| (event, false)));
+    let floating = floating.into_iter().map(|(event, reaches)| Came { event, reaches, handed: true });
     if places.search.open || crate::dialogs::windows::modal_open(&ctx) {
         return;
     }
@@ -1218,36 +1246,38 @@ fn window_keys(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
     let on_canvas = focus::document_focused(&ctx) || crate::canvas::text::text_mode(&app.view);
     let focused = ctx.memory(|m| m.focused()).filter(|id| !typing && !on_canvas && !kit::keeps_keys(&ctx, *id));
     let button = focused.and_then(|id| ctx.read_response(id)).filter(|response| response.sense.senses_click());
-    let mut events = keys::unclaimed_events(&ctx).into_iter().map(|event| (event, true)).chain(floating).peekable();
-    while let Some((event, reaches)) = events.next() {
+    let own = keys::unclaimed_events(&ctx).into_iter().map(|event| Came { event, reaches: true, handed: false });
+    let mut events = own.chain(floating).peekable();
+    while let Some(Came { event, reaches, handed }) = events.next() {
         let (key, repeat, modifiers) = match event {
             Event::Key { key, pressed: true, repeat, modifiers, .. } => (key, repeat, modifiers),
-            // A control that has the keyboard, such as an open menu, may have read it.
-            Event::Text(text) if focus::document_focused(&ctx) || !focus::has_any(&ctx) => {
-                if let Some(typed) = one(&text) {
-                    let _ = places.with(app, second, |made, cx| made.typed(ui, typed, cx));
-                }
+            Event::Text(text) if is_for_place(&ctx, places) => {
+                let _ = places.with(app, second, |made, cx| made.typed(ui, &text, handed, cx));
                 continue;
             }
             _ => continue,
         };
         // What a key types comes right after it.
-        let text = events.next_if(|(event, _)| matches!(event, Event::Text(_)));
+        let text = events.next_if(|came| came.handed == handed && matches!(came.event, Event::Text(_)));
         if typing && (EDITING.contains(&key) || writes(key, modifiers)) {
             continue;
         }
         if matches!(key, Key::Enter | Key::Space) && button.as_ref().is_some_and(egui::Response::clicked) {
             continue;
         }
-        let text = text.and_then(|(event, _)| if let Event::Text(text) = event { one(&text) } else { None });
-        let press = Press { key, mods: modifiers, repeat, text };
+        let text = text.and_then(|came| if let Event::Text(text) = came.event { Some(text) } else { None });
+        let press = Press { key, mods: modifiers, repeat, text: text.as_deref().and_then(one), handed };
         if panels::key(places, app, press) || info::window::key(places, press) {
             continue;
         }
         if used::is_delete(key) && !is_for_middle(&ctx, places, press, reaches) {
             continue;
         }
-        let taken = places.with(app, second, |made, cx| made.key(ui, press, cx)).unwrap_or(false);
+        let mut taken = places.with(app, second, |made, cx| made.key(ui, press, cx)).unwrap_or(false);
+        // Several characters, as a dead key leaves them that does not go with the letter after it.
+        if let Some(text) = text.filter(|_| press.text.is_none()) {
+            taken |= places.with(app, second, |made, cx| made.typed(ui, &text, handed, cx)).unwrap_or(false);
+        }
         if !taken {
             // What is dragged goes on: no key leads to another place or weight until the pointer is let go.
             let drags = ctx.input(|i| i.pointer.any_down());
@@ -1261,7 +1291,7 @@ fn window_keys(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
 
 /// Whether Delete goes on to the middle of the place. Used last was another part, that one's trash can gets it instead, once
 /// for a key that is held; with other keys held and during a drag it does nothing. Neither does it from a floating window
-/// without the part that was used last (`reaches` is false), nor while a menu or popover is open, which is what one uses then.
+/// while a part outside of that window is what was used last (`reaches` is false), nor while a menu or popover is open, which is what one uses then.
 fn is_for_middle(ctx: &egui::Context, places: &Places, press: Press, reaches: bool) -> bool {
     if !reaches || used::menu_open(ctx) {
         return false;
@@ -1277,7 +1307,7 @@ fn is_for_middle(ctx: &egui::Context, places: &Places, press: Press, reaches: bo
 }
 
 /// The character `text` is, when it is one.
-fn one(text: &str) -> Option<char> {
+pub(super) fn one(text: &str) -> Option<char> {
     let mut chars = text.chars();
     chars.next().filter(|_| chars.next().is_none())
 }
@@ -1291,13 +1321,16 @@ fn window_key(places: &mut Places, app: &mut GlyphCraftApp, second: bool, press:
         return;
     }
     // The menus' own undo is off until there is a step; a change still open, and what a place takes back itself, goes all
-    // the same.
-    let open = app.session.interaction().is_some() || places.undoes();
-    if press.mods.command && press.key == Key::Z && !press.mods.shift && !press.mods.alt && open {
+    // the same. A step of the font comes here when a window beside the font has the keyboard: craft keeps the app's
+    // commands from a button or a list there.
+    let refused = |id: &str, can: fn(&Doc) -> bool| places.doc.as_ref().is_some_and(|doc| can(doc)) && app.catalog.custom().get(id).is_none();
+    let undoes = app.session.interaction().is_some() || places.undoes() || refused("edit.undo", |doc| doc.can_undo);
+    let redoes = places.redoes() || refused("edit.redo", |doc| doc.can_redo);
+    if press.mods.command && press.key == Key::Z && !press.mods.shift && !press.mods.alt && undoes {
         fire(places, app, CommandRef::new("edit.undo"));
         return;
     }
-    if press.mods.command && press.key == Key::Z && press.mods.shift && !press.mods.alt && places.redoes() {
+    if press.mods.command && press.key == Key::Z && press.mods.shift && !press.mods.alt && redoes {
         fire(places, app, CommandRef::new("edit.redo"));
         return;
     }

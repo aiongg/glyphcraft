@@ -208,6 +208,20 @@ pub(crate) fn on_glyphs(command: CommandRef, font: &glyphcraft_engine::model::Fo
     }
 }
 
+/// `groups` with each glyph once, in the layer that comes first: for the command `id` when it goes to every master of a
+/// glyph, which would otherwise get it once for each master the text shows the glyph in.
+pub(crate) fn once_each(app: &GlyphCraftApp, id: &str, mut groups: Vec<GlyphLayers>) -> Vec<GlyphLayers> {
+    if app.places.is_none() || !crate::shell::every_master::offered(id, &Value::Null) {
+        return groups;
+    }
+    let mut seen: HashSet<String> = HashSet::new();
+    for group in &mut groups {
+        group.glyphs.retain(|glyph| seen.insert(glyph.clone()));
+    }
+    groups.retain(|group| !group.glyphs.is_empty());
+    groups
+}
+
 /// `command`, one of [`hinting::GLYPH_COMMANDS`], on the glyphs of `groups`, each once, with [`hinting::glyphs_layer`].
 fn hint_command(command: CommandRef, font: &glyphcraft_engine::model::Font, groups: &[GlyphLayers]) -> CommandRef {
     let mut seen = HashSet::new();
@@ -285,7 +299,7 @@ impl GlyphCraftApp {
         if glyphcraft_engine::find_command(&command.id).is_some_and(takes_glyphs)
             && let Ok(font) = self.session.font()
         {
-            let groups = text_selection(font, &self.view);
+            let groups = once_each(self, &command.id, text_selection(font, &self.view));
             if !groups.is_empty() {
                 return on_glyphs(command, font, &groups);
             }

@@ -1711,9 +1711,11 @@ pub fn item(doc: &Doc, name: &Arc<str>) -> Item {
     Item::Glyph { name: Arc::clone(name), typed: code.filter(|c| doc.letter(*c) == Some(name)) }
 }
 
-/// How many undo steps the font has: where a step of the texts stands among them.
+/// How many undo steps the font has: where a step of the texts stands among them. A change that is open is one of them: it
+/// ends before anything else is done.
 fn depth(cx: &mut PlaceCx<'_>) -> usize {
-    cx.old_window().session.active().map_or(0, |doc| doc.history.undo.len())
+    let app = cx.old_window();
+    app.session.active().map_or(0, |doc| doc.history.undo.len()) + usize::from(app.change_open)
 }
 
 /// What a press did while a field had the keyboard. It waits until every field was drawn once more for what is held, and
@@ -1826,6 +1828,12 @@ impl Edit {
         frame::bodies::kern(&mut self.tools).filter(|kern| kern.large())
     }
 
+    /// The Kerning tool while the Text tool is on: it kerns the pair at the caret.
+    fn at_caret(&mut self) -> Option<(&mut kern::Kern, &Canvas)> {
+        TOOLS.get(self.on).filter(|tool| tool.id == typing::DEF.id)?;
+        Some((frame::bodies::kern(&mut self.tools)?, &self.canvas))
+    }
+
     fn tool_on(&self) -> Option<&dyn Tool> {
         self.tools.get(self.on).map(|tool| &**tool)
     }
@@ -1847,10 +1855,11 @@ impl Edit {
         let Some(at) = TOOLS.iter().position(|tool| tool.buttons.iter().any(|b| b.id == button)) else { return };
         if at != self.on {
             cx.commit();
-            self.tool(|tool, canvas| {
+            // The change may be of a tool that works beside the one that is on, as Kerning does for the caret.
+            for tool in &mut self.tools {
                 tool.settle();
-                tool.leave(canvas, cx);
-            });
+            }
+            self.tool(|tool, canvas| tool.leave(canvas, cx));
             self.pressed = None;
             self.waits.clear();
         }
@@ -2037,7 +2046,8 @@ impl Edit {
             Phase::Hover | Phase::Drag => {}
         }
         // The label takes its own clicks and lies over the letters; a drag that begins on it is the tool's.
-        if matches!(phase, Phase::Press | Phase::Click | Phase::Double) && self.canvas.is_covered(at) && (types || phase != Phase::Press) {
+        if matches!(phase, Phase::Press | Phase::Click | Phase::Double) && self.canvas.is_covered(at) && (self.canvas.types || phase != Phase::Press)
+        {
             return;
         }
         // A click beside the letters selects the line, one beside all lines deselects. A tool that types does it as the
@@ -2254,6 +2264,9 @@ impl Place for Edit {
             self.canvas.follow_size();
         }
         self.tool(|tool, canvas| tool.pass(ui, canvas, cx));
+        if let Some((kern, canvas)) = self.at_caret() {
+            kern.caret_pass(ui, canvas, cx);
+        }
         self.canvas.sweep(types, cx);
         if let Some(button) = self.tool_on().and_then(|tool| tool.button()) {
             self.turn_to(button);
@@ -2269,8 +2282,9 @@ impl Place for Edit {
             if here {
                 self.write(ui, cx);
             } else {
-                // Another control has the keyboard: what it leaves of the letters comes with their keys.
-                self.late = true;
+                // Another control has the keyboard: what it leaves of the letters comes with their keys, or to
+                // [`Place::typed`]. What an open menu leaves is for nobody.
+                self.late = !used::menu_open(ui.ctx());
                 if left_by_press(ui) {
                     let _ = focus::request(ui.ctx(), FocusTarget::Id(paper.id));
                 }
@@ -2304,6 +2318,9 @@ impl Place for Edit {
             self.tool(|tool, canvas| tool.over(ui, canvas, cx));
         }
         if !space {
+            if let Some((kern, canvas)) = self.at_caret() {
+                kern.caret_value(ui, canvas);
+            }
             self.lacks.signs(ui, &self.canvas, cx);
         }
         self.lacks.pass(ui, cx);
@@ -2331,6 +2348,10 @@ impl Place for Edit {
 
     fn panel_head(&mut self, id: &'static str, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
         self.show_panel_head(id, ui, cx);
+    }
+
+    fn panel_dot(&mut self, id: &str, ui: &Ui, cx: &mut PlaceCx<'_>) -> Option<String> {
+        self.dot_of(id, ui, cx)
     }
 
     fn after(&mut self, ui: &Ui, cx: &mut PlaceCx<'_>) {
@@ -2374,11 +2395,15 @@ impl Place for Edit {
         }
         let types = self.tool_on().is_some_and(|tool| tool.types());
         if types
-            && self.late
+            && (self.late || press.handed)
             && let Some(text) = press.text
         {
             cx.uses_middle(ui.ctx());
             self.tool(|tool, canvas| tool.typed(text.encode_utf8(&mut [0; 4]), canvas, cx));
+            return true;
+        }
+        if self.at_caret().is_some_and(|(kern, canvas)| kern.caret_key(ui, press, canvas, cx)) {
+            cx.uses_middle(ui.ctx());
             return true;
         }
         // Escape lets go of something, and what has Cmd is a command: neither says that one goes on working on the canvas.
@@ -2421,6 +2446,16 @@ impl Place for Edit {
             }
             _ => types && !chord,
         }
+    }
+
+    /// For the caret. What came in the main window while the canvas had the keyboard is written already ([`Edit::write`]).
+    fn typed(&mut self, ui: &Ui, text: &str, handed: bool, cx: &mut PlaceCx<'_>) -> bool {
+        if !(self.late || handed) || self.large_groups().is_some() || !self.takes_text() {
+            return false;
+        }
+        cx.uses_middle(ui.ctx());
+        self.tool(|tool, canvas| tool.typed(text, canvas, cx));
+        true
     }
 
     fn claims(&self) -> &'static [Chord] {
@@ -2549,6 +2584,11 @@ impl Place for Edit {
         if let Some(what) = at.get("checks").and_then(Value::as_str) {
             self.checks.turn_to(what, cx);
         }
+        match at.get("transform").and_then(Value::as_str) {
+            Some("panel") => self.panels.transform.begin_at_front(),
+            Some("batch") => self.panels.batch.offer_transform(),
+            _ => {}
+        }
         if new_line && named.is_none() {
             self.start_line(cx);
         }
@@ -2610,7 +2650,6 @@ impl Place for Edit {
 
     fn settle(&mut self) {
         self.pressed = None;
-        self.panels.properties.settle();
         for tool in &mut self.tools {
             tool.settle();
         }

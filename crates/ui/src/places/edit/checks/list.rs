@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use craft::ui::runtime::env::Env;
-use craft_ext::ui::runtime::shown::passes;
+use craft_ext::ui::runtime::shown::{is_recent, passes};
 use egui::{Align2, Rect, Ui, UiBuilder, pos2, vec2};
 use glyphcraft_model::Font;
 
@@ -121,6 +121,11 @@ impl Checks {
     /// for, and where it stands outside the dock.
     pub fn show(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, files: bool) {
         let words = Env::of(ui).words::<ChecksWords>();
+        let opens = !self.shown.is_some_and(|shown| is_recent(ui.ctx(), shown));
+        // Whoever follows the dot at the icon finds what it stands for.
+        if !std::mem::take(&mut self.led) && opens && !files && self.troubles(cx) > 0 {
+            self.shows = Shows::Glyph;
+        }
         self.shown = Some(passes(ui.ctx()));
         self.words = Some(Arc::clone(&words));
         self.plain = Some(Env::of(ui).words::<PlainWords>());

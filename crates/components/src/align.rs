@@ -26,6 +26,9 @@
 //!   anchors then replace those of the same name in the cluster, so marks stack. The component's
 //!   `anchor` attribute picks an alternative target (`top_viet`), or the base of a ligature
 //!   (`top_2`); a name that no longer exists falls back to the plain one.
+//! - On a layer with paths the drawing is the base that stands first: the layer's own anchors hold
+//!   the marks that find no counterpart among the components before them. It takes no part in the
+//!   width and in chains.
 //! - Every other component is a *base* and starts a new cluster. The first base sits at x = 0;
 //!   each later one follows the advance of the bases before it, or, when the previous cluster has
 //!   a `#exit` anchor and this base has `#entry`, is put so the two coincide. A base flipped
@@ -39,6 +42,8 @@
 //! - Components that are not aligned keep their stored transform but still take part: their
 //!   anchors serve later marks, and a base among them moves the pen to where it stands and starts a
 //!   chain of its own, which is not moved: the bases joined to it stay joined.
+//! - A pixel of the Pixel tool ([`is_painted_pixel`]) takes no part. It is drawing on top of the
+//!   letters: it moves no pen, holds no mark, and the others are aligned as if it were not there.
 //! - The width is the pen after the last base, plus the `=+N` / `=-N` offsets of the layer's
 //!   metrics keys (the left offset also shifts every component). It is written only on layers
 //!   without paths; forced components on a layer with paths are placed, and the width stays.
@@ -59,6 +64,14 @@ pub(crate) const MAX_ALIGN_TARGETS: usize = 65_536;
 /// A computed position this close to the stored one keeps the stored value, so float noise never
 /// counts as a change.
 const SAME: f64 = 1e-6;
+
+/// The glyph the Pixel tool paints with.
+pub const PIXEL_GLYPH: &str = "pixel";
+
+/// Whether `c` is a pixel as the Pixel tool paints it: a component of [`PIXEL_GLYPH`] with automatic alignment off.
+pub fn is_painted_pixel(c: &Component) -> bool {
+    c.info.alignment == Alignment::Disabled && c.glyph == PIXEL_GLYPH
+}
 
 /// How a component is placed automatically.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -120,6 +133,14 @@ pub fn aligned_placement(font: &Font, glyph: &str, layer: &str) -> Result<Vec<Pl
     Ok(plan.parts.into_iter().filter_map(|p| p.mode.map(|mode| Placement { shape: p.shape, mode, transform: p.transform })).collect())
 }
 
+/// Where its anchors put the component at shape index `shape` of `glyph`'s layer `layer`, aligned or not; `None` when it
+/// attaches to nothing before it.
+pub fn anchored_place(font: &Font, glyph: &str, layer: &str, shape: usize) -> Result<Option<Point>, ComponentsError> {
+    let (g, l) = find_layer(font, glyph, layer)?;
+    let plan = layout(font, g, l, &mut AnchorCache::new(), true)?;
+    Ok(plan.and_then(|plan| plan.parts.into_iter().find(|p| p.shape == shape)).and_then(|p| p.attached))
+}
+
 /// Why a component aligned in both directions stands where it does.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Standing {
@@ -134,7 +155,7 @@ pub enum Standing {
 /// Why each component of `layer` that is aligned in both directions stands where it does, by shape index in shape order.
 pub fn standing(font: &Font, glyph: &Glyph, layer: &Layer) -> Result<Vec<(usize, Standing)>, ComponentsError> {
     let Some(plan) = plan_layer(font, glyph, layer, &mut AnchorCache::new())? else { return Ok(Vec::new()) };
-    let alone = layer.shapes.len() < 2;
+    let alone = layer.shapes.iter().filter(|s| !matches!(s, Shape::Component(c) if is_painted_pixel(c))).count() < 2;
     let full = plan.parts.into_iter().filter(|p| p.mode == Some(AlignMode::Full));
     Ok(full
         .map(|p| {
@@ -258,13 +279,21 @@ struct LayerFacts {
     /// A path, or a drawn shape the model keeps raw, is on the layer.
     has_paths: bool,
     components: usize,
+    /// The components that are not painted pixels.
+    parts: usize,
 }
 
 impl LayerFacts {
     fn of(layer: &Layer) -> Self {
         let has_paths = layer.shapes.iter().any(|s| matches!(s, Shape::Path(_) | Shape::Raw(_)));
-        let components = layer.shapes.iter().filter(|s| matches!(s, Shape::Component(_))).count();
-        Self { has_paths, components }
+        let (mut components, mut parts) = (0, 0);
+        for shape in &layer.shapes {
+            if let Shape::Component(c) = shape {
+                components += 1;
+                parts += usize::from(!is_painted_pixel(c));
+            }
+        }
+        Self { has_paths, components, parts }
     }
 }
 
@@ -274,7 +303,7 @@ fn mode_of(font: &Font, facts: &LayerFacts, c: &Component) -> Option<AlignMode> 
         Alignment::Forced => Some(AlignMode::Full),
         Alignment::Horizontal => Some(AlignMode::Horizontal),
         Alignment::Default if facts.has_paths => None,
-        Alignment::Default if facts.components == 1 && is_number(font, &c.glyph) => Some(AlignMode::Horizontal),
+        Alignment::Default if facts.parts == 1 && is_number(font, &c.glyph) => Some(AlignMode::Horizontal),
         Alignment::Default => Some(AlignMode::Full),
     }
 }
@@ -300,7 +329,7 @@ pub(crate) struct Planned {
     pub(crate) transform: Transform,
     /// Placed as a base (not attached through an anchor).
     pub(crate) base: bool,
-    /// A mark that found no anchor to attach to: left where it is, not a base.
+    /// A mark that found no anchor to attach to, or a painted pixel: left where it is, not a base.
     pub(crate) unattached: bool,
     /// Where the anchor pair of an attached component puts it, aligned or not.
     attached: Option<Point>,
@@ -384,10 +413,12 @@ fn lay_out(
     let bad = || ComponentsError::BadPlacement { glyph: glyph.name.clone() };
 
     let mut anchors_of: HashMap<(&str, &str), Arc<[EffectiveAnchor]>> = HashMap::new();
-    let mut clusters: Vec<Cluster> = Vec::new();
+    // The layer's own drawing, with its anchors, stands before the clusters of the components.
+    let drawn = usize::from(facts.has_paths);
+    let mut clusters: Vec<Cluster> = if facts.has_paths { vec![own_anchors(layer)] } else { Vec::new() };
     let mut chains: Vec<Chain> = Vec::new();
-    let mut targets = 0usize;
-    let mut work = 0usize;
+    let mut targets = clusters.iter().map(HashMap::len).sum::<usize>();
+    let mut work = targets;
     let mut pen = left;
     let mut parts = Vec::with_capacity(modes.len());
     for (shape, c, mode) in modes {
@@ -438,12 +469,18 @@ fn lay_out(
         let local: Vec<(String, Point)> =
             anchors.iter().map(|an| (swap_names(&an.name, flip_x, flip_y), Point::new(a * an.x + cc * an.y, b * an.x + d * an.y))).collect();
 
-        let attach = find_target(&local, c.info.anchor.as_deref(), &clusters);
+        let painted = is_painted_pixel(c);
+        let attach = if painted { None } else { find_target(&local, c.info.anchor.as_deref(), &clusters, drawn) };
         let attached = attach.as_ref().map(|(_, own, target, _)| Point::new(target.x - own.x, target.y - own.y));
-        let joined = clusters.last().and_then(|prev| prev.get("#exit")).copied().zip(local.iter().find(|(n, _)| n == "#entry").map(|(_, p)| *p));
+        let joined = clusters
+            .get(drawn..)
+            .and_then(<[Cluster]>::last)
+            .and_then(|prev| prev.get("#exit"))
+            .copied()
+            .zip(local.iter().find(|(n, _)| n == "#entry").map(|(_, p)| *p));
         // A mark after a base that offers none of its anchors is left where it is rather than set
         // after the base as another letter (`components.underscoreAnchorSnapsToPlainAnchor`).
-        let unattached = attach.is_none() && joined.is_none() && !clusters.is_empty() && is_mark(&local);
+        let unattached = painted || (attach.is_none() && joined.is_none() && !clusters.is_empty() && is_mark(&local));
         let held = attach.as_ref().map(|(.., name)| name.clone()).or_else(|| joined.map(|_| "exit".to_string()));
         let (tx, ty, cluster_at, is_base) = match attach {
             Some((cluster, own, target, _)) => {
@@ -512,9 +549,23 @@ fn lay_out(
     Ok(Some((LayerPlan { parts, width }, chains)))
 }
 
+/// The plain anchors stored on `layer` itself, by name.
+fn own_anchors(layer: &Layer) -> Cluster {
+    let plain = layer.anchors.iter().filter(|a| !a.name.starts_with('_') && a.x.is_finite() && a.y.is_finite());
+    plain.map(|a| (a.name.clone(), Point::new(a.x, a.y))).collect()
+}
+
+/// What a component attaches to: among the components before it, else on the layer's own drawing, which the first `drawn`
+/// of `clusters` stands for. Gives what [`find_among`] does.
+fn find_target(local: &[(String, Point)], attr: Option<&str>, clusters: &[Cluster], drawn: usize) -> Option<(usize, Point, Point, String)> {
+    let (drawing, parts) = clusters.split_at_checked(drawn)?;
+    let among_parts = find_among(local, attr, parts).map(|(at, own, target, name)| (at.saturating_add(drawn), own, target, name));
+    among_parts.or_else(|| find_among(local, attr, drawing))
+}
+
 /// The anchor a component attaches to: (cluster index, the component's own underscore anchor
 /// with its transform's linear part applied, the target in composite coordinates, the target's name).
-fn find_target(local: &[(String, Point)], attr: Option<&str>, clusters: &[Cluster]) -> Option<(usize, Point, Point, String)> {
+fn find_among(local: &[(String, Point)], attr: Option<&str>, clusters: &[Cluster]) -> Option<(usize, Point, Point, String)> {
     let current_at = clusters.len().checked_sub(1)?;
     let current = clusters.get(current_at)?;
     let own = |name: &str| local.iter().find(|(n, _)| n.strip_prefix('_') == Some(name)).map(|(_, p)| *p);

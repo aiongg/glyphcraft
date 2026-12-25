@@ -245,31 +245,50 @@ pub fn large(font: &Font) -> bool {
     font.glyphs.len().saturating_mul(font.masters.len().max(1)) > UNASKED
 }
 
+/// The parameters of the `audit.run` for `scope`.
+fn asked(scope: &Scope) -> Value {
+    match scope {
+        Scope::Source => json!({ "includeIgnored": true, "scope": ["source"] }),
+        Scope::Letter(name) => json!({ "includeIgnored": true, "scope": ["source"], "glyphs": [&**name], "groups": OF_A_LETTER }),
+        Scope::Files => json!({ "includeIgnored": true, "scope": ["binary", "family"] }),
+    }
+}
+
+/// How the files are written: as the last export with today's dialog left it; the page Files always removes overlaps.
+fn written(session: &mut Session) -> Result<Writing, String> {
+    let kept = session.execute("file.exportSettings", &json!({ "tab": "otf" })).unwrap_or_default();
+    let overlaps_stay = kept.pointer("/settings/removeOverlap").and_then(Value::as_bool) == Some(false);
+    session.font().map(|font| Writing::of(font, overlaps_stay)).map_err(|e| e.to_string())
+}
+
+/// How many faults of its own the letter `name` has. It runs the checks of a letter and nothing that goes through the marks
+/// or the features of the font, so that it can run after each edit of a large one.
+pub fn troubled(session: &mut Session, desk: &Desk, name: &Arc<str>) -> Result<usize, String> {
+    let report = desk.run(session, "audit.run", &asked(&Scope::Letter(Arc::clone(name))))?;
+    let listed = session.execute("audit.list", &json!({})).map_err(|e| e.to_string())?;
+    let writing = written(session)?;
+    let empty: HashSet<Arc<str>> = letters::empty(session).into_iter().collect();
+    // Counted as the list counts them.
+    let results = blending::told(report.get("results"), session, desk)?;
+    Ok(troubles(&kinds(Some(&results), &checks(&listed), writing, &empty, letters::drawn(session)), name))
+}
+
+/// How many faults among `kinds` are of the letter `name`, alone or in a pair, and not ignored: the sum of the rows of the
+/// list when it is about this letter, but for what makes no file wrong.
+pub fn troubles<'a>(kinds: impl IntoIterator<Item = &'a Arc<Kind>>, name: &Arc<str>) -> usize {
+    let of = |letter: &&Letter| !letter.ignored && (letter.name == *name || letter.second.as_ref() == Some(name));
+    kinds.into_iter().filter(|kind| kind.fault()).flat_map(|kind| kind.letters.iter().filter(of)).map(|letter| letter.count).sum()
+}
+
 /// Runs the checks of the font's profile. `memory` is that of the last run on this font.
 pub fn look(session: &mut Session, desk: &Desk, scope: &Scope, memory: Option<AuditMemory>) -> Result<Found, String> {
     if let Some(memory) = memory {
         memory.give(session).map_err(|e| e.to_string())?;
     }
-    let mut params = json!({ "includeIgnored": true, "scope": ["source"] });
-    if let Some(o) = params.as_object_mut() {
-        match scope {
-            Scope::Source => {}
-            Scope::Letter(name) => {
-                o.insert("glyphs".into(), json!([&**name]));
-                o.insert("groups".into(), json!(OF_A_LETTER));
-            }
-            Scope::Files => {
-                o.insert("scope".into(), json!(["binary", "family"]));
-            }
-        }
-    }
-    let report = desk.run(session, "audit.run", &params)?;
+    let report = desk.run(session, "audit.run", &asked(scope))?;
     let memory = (*scope == Scope::Source).then(|| AuditMemory::of(session)).flatten();
     let listed = session.execute("audit.list", &json!({})).map_err(|e| e.to_string())?;
-    // What the last export with today's dialog left on; the page Files always removes overlaps.
-    let kept = session.execute("file.exportSettings", &json!({ "tab": "otf" })).unwrap_or_default();
-    let overlaps_stay = kept.pointer("/settings/removeOverlap").and_then(Value::as_bool) == Some(false);
-    let writing = session.font().map(|font| Writing::of(font, overlaps_stay)).map_err(|e| e.to_string())?;
+    let writing = written(session)?;
     let empty: Arc<[Arc<str>]> = letters::empty(session).into();
     let none = empty.iter().cloned().collect();
     let results = blending::told(report.get("results"), session, desk)?;

@@ -285,6 +285,7 @@ mod context_menu;
 mod context_menu_rules;
 mod corner;
 pub mod corner_helpers;
+pub mod corner_made;
 pub mod corner_sizes;
 pub mod cross_axis;
 mod derived_glyphs;
@@ -293,6 +294,7 @@ mod display_aids;
 mod display_strings;
 mod drag_aids;
 pub mod encodings;
+pub mod every_master;
 mod export_check;
 pub mod export_profiles;
 mod export_results;
@@ -789,6 +791,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     tension::specs,
     thickness::specs,
     corner_helpers::specs,
+    corner_made::specs,
     geometry_helpers::specs,
     find_outline::specs,
     nonlinear::specs,

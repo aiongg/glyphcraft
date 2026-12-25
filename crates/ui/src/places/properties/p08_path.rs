@@ -102,6 +102,12 @@ pub(super) fn align(ui: &mut Ui, hand: &Hand, cx: &mut PlaceCx<'_>) {
     Section::new("selected.align", words.align.as_str()).show(ui, cx, |ui, cx| arrange::align(ui, Some(hand), cx, to));
 }
 
+/// The section Distribute of what is selected.
+pub(super) fn distribute(ui: &mut Ui, hand: &Hand, cx: &mut PlaceCx<'_>) {
+    let words = Env::of(ui).words::<ArrangeWords>();
+    Section::new("selected.distribute", words.distribute.as_str()).show(ui, cx, |ui, cx| arrange::distribute(ui, Some(hand), cx, None));
+}
+
 /// The section Pathfinder of what is selected.
 pub(super) fn pathfinder(ui: &mut Ui, hand: &Hand, cx: &mut PlaceCx<'_>) {
     let words = Env::of(ui).words::<ArrangeWords>();

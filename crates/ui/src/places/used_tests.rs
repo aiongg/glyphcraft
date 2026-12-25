@@ -4,16 +4,19 @@
 use std::sync::Arc;
 
 use craft::ui::runtime::commands::CommandRef;
-use egui::{Event, Key, Modifiers, PointerButton, Pos2, Rect, pos2, vec2};
+use egui::{Event, Key, Modifiers, PointerButton, Pos2, Rect, ViewportId, pos2, vec2};
+use glyphcraft_engine::Session;
 use glyphcraft_engine::color::palette;
 use glyphcraft_model::{Font, Shape};
 use glyphcraft_spacing::kerning::{Direction, KernIndex};
 use glyphcraft_tools::{Item, Selection};
 use serde_json::{Value, json};
 
+use crate::app::GlyphCraftApp;
 use crate::places::edit::texts::RECORD;
-use crate::places::testing::{choose, chord, drag, go, key, masters, press, rect, reveal, started, two_axes};
+use crate::places::testing::{choose, chord, drag, go, key, masters, numbers, press, rect, reveal, sides, started, steps, two_axes, type_into};
 use crate::testing::TestApp;
+use crate::testing::native::NativeApp;
 
 fn run(t: &mut TestApp, command: &str, params: Value) {
     t.ok("engine.execute", json!({"command": command, "params": params}));
@@ -93,8 +96,12 @@ fn font(t: &TestApp) -> Arc<Font> {
 
 /// How many shapes n has in each master.
 fn shapes(t: &TestApp) -> Vec<usize> {
-    let ids = masters(&t.app.session);
-    ids.iter().map(|id| font(t).glyph("n").unwrap().layer(id).unwrap().shapes.len()).collect()
+    shapes_in(&t.app)
+}
+
+fn shapes_in(app: &GlyphCraftApp) -> Vec<usize> {
+    let glyph = app.session.font().unwrap().glyph("n").unwrap();
+    masters(&app.session).iter().map(|id| glyph.layer(id).unwrap().shapes.len()).collect()
 }
 
 /// Selects on the canvas, as nobody did it with a press or a command: the first node of n, or `all` of its path.
@@ -541,12 +548,17 @@ fn after_the_canvas_was_used_delete_acts_there() {
     }
 }
 
-/// Edit with the Text tool in the text nho, whose caret stands before the last letter.
-fn typing() -> TestApp {
+/// The font of these tests with the text nho.
+fn with_text() -> Session {
     let mut s = crate::places::testing::font();
     s.execute("font.record.note", &json!({"name": RECORD, "value": {"texts": [{"text": "nho", "size": 60}]}})).unwrap();
+    s
+}
+
+/// Edit with the Text tool in the text nho, whose caret stands before the last letter.
+fn typing() -> TestApp {
     let mut t = TestApp::window(crate::Options { new_window: true, ..crate::Options::default() });
-    t.app.session = s;
+    t.app.session = with_text();
     t.frames(2);
     go(&mut t, json!({"place": "edit", "tool": "text"}));
     assert_eq!(written(&t)[0]["text"], "nho");
@@ -655,8 +667,105 @@ fn nothing_typed_in_a_dialog_goes_to_the_text_behind_it() {
 
 /// The texts of Edit.
 fn written(t: &TestApp) -> Value {
-    let state = crate::places::frame::work::whole("edit", t.app.places.as_ref().unwrap().first.made["edit"].as_ref());
+    written_in(&t.app)
+}
+
+fn written_in(app: &GlyphCraftApp) -> Value {
+    let state = crate::places::frame::work::whole("edit", app.places.as_ref().unwrap().first.made["edit"].as_ref());
     state["texts"]["texts"].clone()
+}
+
+/// A text that comes without a key of its own, as from a dead key, is written once at the caret while a button of a panel has
+/// the keyboard, and so are several characters that come with one.
+#[test]
+fn a_text_without_a_key_goes_to_the_caret_from_a_button_too() {
+    let down = Event::Key { key: Key::N, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE };
+    let cases = [("one character", vec![Event::Text("h".into())], "nhho"), ("several with a key", vec![down, Event::Text("hn".into())], "nhhno")];
+    for (what, events, wanted) in cases {
+        let mut t = typing();
+        let button = rect(&mut t, "Add Color Layer").center();
+        tap(&mut t, button);
+        // The menu of the button is closed, which leaves the keyboard with it.
+        key(&mut t, "Escape", json!({}));
+        let paper = t.app.places.as_ref().unwrap().first.id.with("canvas");
+        let holds = t.app.window.as_ref().unwrap().memory(|m| m.focused());
+        assert!(holds.is_some_and(|id| id != paper), "{what}: a button has the keyboard");
+        t.frame_with(events);
+        t.frames(2);
+        assert_eq!(written(&t)[0]["text"], wanted, "{what}");
+    }
+}
+
+/// The keyboard is in the window of a panel, on nothing there. What one types is written once at the caret on the canvas,
+/// although that has the keyboard of the main window, and Backspace takes it back.
+#[test]
+fn what_is_typed_in_the_window_of_a_panel_goes_to_the_caret() {
+    let mut t = NativeApp::places();
+    t.app.session = with_text();
+    t.frames(2);
+    t.ok("engine.execute", json!({"command": "places.go", "params": {"place": "edit", "tool": "text"}}));
+    let window = own_window(&mut t);
+    for key in [Key::End, Key::ArrowLeft] {
+        t.press(ViewportId::ROOT, key, Modifiers::NONE);
+    }
+    t.focus(window);
+    let down = |pressed| Event::Key { key: Key::N, physical_key: None, pressed, repeat: false, modifiers: Modifiers::NONE };
+    let steps: [(Vec<Event>, &str); 3] = [
+        (vec![down(true), Event::Text("n".into())], "nhno"),
+        (vec![down(false), Event::Text("h".into())], "nhnho"),
+        (vec![Event::Text("on".into())], "nhnhono"),
+    ];
+    for (events, wanted) in steps {
+        t.window_frame(window, events);
+        t.frames(2);
+        assert_eq!(written_in(&t.app)[0]["text"], wanted);
+    }
+    t.press(window, Key::Backspace, Modifiers::NONE);
+    assert_eq!(written_in(&t.app)[0]["text"], "nhnhoo");
+}
+
+/// Opens a panel in a window of its own.
+fn own_window(t: &mut NativeApp) -> ViewportId {
+    t.ok("engine.execute", json!({"command": "window.togglePanel", "params": {"panel": "edit.tables"}}));
+    t.frames(8);
+    t.windows()[0]
+}
+
+/// Delete and the arrows from the window of a panel that was not used are the canvas's, each once. After a press in that
+/// window Delete is not.
+#[test]
+fn keys_in_the_window_of_a_panel_reach_the_canvas_that_was_used_last() {
+    for (key, used) in [(Key::Delete, false), (Key::Backspace, false), (Key::ArrowRight, false), (Key::Delete, true)] {
+        let mut t = NativeApp::places();
+        t.app.session = crate::places::testing::font();
+        t.frames(2);
+        t.ok("engine.execute", json!({"command": "places.go", "params": {"place": "edit", "glyph": "n"}}));
+        let window = own_window(&mut t);
+        t.app.tools.selection = Selection::from_items((0..4).map(|node| Item::Point(0, node)));
+        t.frames(4);
+        if used {
+            let pos = Rect::from_min_size(Pos2::ZERO, t.place(window).size()).center();
+            let button = |pressed| Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
+            t.window_frame(window, vec![Event::PointerMoved(pos), button(true)]);
+            t.window_frame(window, vec![button(false)]);
+        }
+        let before = corner(&t.app);
+        t.press(window, key, Modifiers::NONE);
+        let (left, kept) = (shapes_in(&t.app)[0], used || key == Key::ArrowRight);
+        assert_eq!(left, usize::from(kept), "{key:?}, a press in the window: {used}");
+        if key == Key::ArrowRight {
+            assert_eq!(corner(&t.app), before.map(|x| x + 1.0), "one step");
+        }
+    }
+}
+
+/// How far to the right the first node of n stands.
+fn corner(app: &GlyphCraftApp) -> Option<f64> {
+    let glyph = app.session.font().unwrap().glyph("n").unwrap();
+    match glyph.layers[0].shapes.first()? {
+        Shape::Path(path) => path.nodes.first().map(|node| node.x),
+        _ => None,
+    }
 }
 
 /// What is always selected, or shows what the canvas has selected, stays after a press on something else in its panel.
@@ -767,12 +876,162 @@ fn delete_on_the_canvas_beside_a_panel_that_came_out_of_its_icon() {
     let mut t = drawing();
     panel(&mut t, "edit.palettes", true);
     assert!(popups(&t) > 0, "Palettes comes out of its icon");
+    // A press on the empty canvas selects nothing, so what goes is selected after it.
     click(&mut t, pos2(600.0, 500.0), &[]);
-    hold(&mut t, true);
+    chord(&mut t, "a");
+    assert_eq!(t.app.tools.selection.len(), 4, "every node of n");
     key(&mut t, "Delete", json!({}));
     t.frames(2);
     assert!(popups(&t) > 0, "Palettes stays open");
     assert_eq!(shapes(&t)[0], 0);
+}
+
+/// A panel that just came out of its icon was not used: what is selected on the canvas, before it opens or after, goes with
+/// Delete and moves with the arrows, once, and nobody has to press on the canvas.
+#[test]
+fn a_panel_that_comes_out_of_its_icon_leaves_the_keys_to_the_canvas() {
+    let opened: [(&str, fn(&mut TestApp)); 2] = [("its icon", |t| click_first(t, "Palettes")), ("a command", |t| panel(t, "edit.palettes", true))];
+    let mut wrong = Vec::new();
+    for (by, open) in opened {
+        for first in [true, false] {
+            for name in ["Delete", "Backspace", "ArrowRight"] {
+                let mut t = drawing();
+                if first {
+                    chord(&mut t, "a");
+                }
+                open(&mut t);
+                t.frames(6);
+                if !first {
+                    chord(&mut t, "a");
+                }
+                assert!(popups(&t) > 0, "Palettes comes out of its icon by {by}");
+                assert_eq!(t.app.tools.selection.len(), 4, "every node of n");
+                let before = corner(&t.app);
+                key(&mut t, name, json!({}));
+                t.frames(2);
+                let done = if name == "ArrowRight" { corner(&t.app) == before.map(|x| x + 1.0) } else { shapes(&t)[0] == 0 };
+                if !done || popups(&t) == 0 {
+                    wrong.push(format!("by {by}, selected before: {first}, {name}: {:?}, {} shapes", corner(&t.app), shapes(&t)[0]));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// After Select All a field that is pressed and a question that opens have the keyboard: the canvas asks for it no more.
+#[test]
+fn a_field_and_a_question_keep_the_keys_after_select_all() {
+    let takes: [(&str, fn(&mut TestApp)); 2] = [
+        ("a field", |t| {
+            let field = rect(t, "Find glyph").center();
+            tap(t, field);
+        }),
+        ("a question", |t| {
+            run(t, "path.addRectangle", json!({"glyph": "n", "x": 500, "y": 0, "width": 40, "height": 40}));
+            let _ = crate::app::close::fired(&mut t.app, &CommandRef::with_params("file.close", json!({})));
+            t.frames(4);
+            assert!(crate::dialogs::windows::modal_open(t.app.window.as_ref().unwrap()), "a question is open");
+        }),
+    ];
+    for (what, takes) in takes {
+        let mut t = drawing();
+        panel(&mut t, "edit.palettes", true);
+        chord(&mut t, "a");
+        takes(&mut t);
+        let before = shapes(&t);
+        for name in ["Delete", "Backspace", "ArrowRight"] {
+            key(&mut t, name, json!({}));
+        }
+        t.frames(2);
+        assert_eq!(shapes(&t), before, "{what}");
+    }
+}
+
+/// A number entered in Properties with Enter gives the keyboard back to the canvas, which is then what was used last. Enter
+/// itself does nothing to the drawing but what the number says. Tab goes on in Properties.
+#[test]
+fn enter_in_properties_gives_the_keys_back_to_the_canvas() {
+    for name in ["Delete", "Backspace", "ArrowRight"] {
+        let mut t = drawing();
+        chord(&mut t, "a");
+        let (was, before) = (corner(&t.app).unwrap(), steps(&t));
+        let to = (sides(&t, "n", 0).0 + 30.0).to_string();
+        let field = numbers(&mut t, "Horizontal position").pop().unwrap();
+        type_into(&mut t, &field, &to);
+        t.frames(3);
+        assert_eq!(steps(&t), before + 1, "the number, and nothing by Enter");
+        assert_eq!(t.app.tools.selection.len(), 4, "what is selected stays selected");
+        let now = corner(&t.app).unwrap();
+        assert_ne!(now, was, "the number is entered");
+        key(&mut t, name, json!({}));
+        t.frames(2);
+        if name == "ArrowRight" {
+            assert_eq!(corner(&t.app), Some(now + 1.0), "one step");
+        } else {
+            assert_eq!(shapes(&t)[0], 0, "{name}");
+        }
+    }
+    let mut t = drawing();
+    chord(&mut t, "a");
+    let field = numbers(&mut t, "Horizontal position").pop().unwrap();
+    t.ok("ui.click", json!({"element": field}));
+    t.frames(3);
+    key(&mut t, "Tab", json!({}));
+    key(&mut t, "Delete", json!({}));
+    t.frames(2);
+    assert_eq!(shapes(&t), [1, 1], "after Tab the next field has the keyboard");
+}
+
+/// One who goes with keys to a control of a docked panel uses that panel: Delete there takes nothing of the drawing, although
+/// the nodes are still selected.
+#[test]
+fn delete_on_a_control_reached_with_keys_leaves_the_drawing() {
+    for name in ["Delete", "Backspace"] {
+        let mut t = drawing();
+        chord(&mut t, "a");
+        assert_eq!(t.app.tools.selection.len(), 4, "every node of n");
+        // Where the panel Layers begins: its trash can stands at the end of the column.
+        let corner = pos2(rect(&mut t, "Delete Layer").right() - 220.0, rect(&mut t, "Layers").top());
+        let ctx = t.app.window.clone().unwrap();
+        for _ in 0..12 {
+            let focused = ctx.memory(|m| m.focused()).and_then(|id| ctx.read_response(id));
+            if focused.is_none_or(|response| response.rect.center().x < corner.x || response.rect.center().y < corner.y) {
+                key(&mut t, "F6", json!({}));
+            }
+        }
+        for _ in 0..12 {
+            if super::name(&ctx) != Some("edit.layers") {
+                key(&mut t, "Tab", json!({}));
+            }
+        }
+        assert_eq!(super::name(&ctx), Some("edit.layers"), "the panel is what was used last");
+        assert!(!craft::ui::runtime::windows::WindowHost::of(&ctx).typing(), "a control has the keyboard, and no field");
+        key(&mut t, name, json!({}));
+        t.frames(2);
+        assert_eq!(shapes(&t), [1, 1], "{name}");
+        assert_eq!(t.app.tools.selection.len(), 4, "{name}");
+    }
+}
+
+/// Of two places side by side only the one in which one works has the keys, although the canvas of the other had the keyboard.
+#[test]
+fn delete_is_for_the_place_one_works_in() {
+    let mut t = drawing();
+    t.app.places.as_mut().unwrap().beside(Some(("proof", crate::places::frame::arrange::Beside::Right)));
+    t.frames(4);
+    chord(&mut t, "a");
+    assert_eq!(t.app.tools.selection.len(), 4, "every node of n");
+    // As a press beside the paper of the second place does.
+    t.app.places.as_mut().unwrap().on_second = true;
+    key(&mut t, "Delete", json!({}));
+    t.frames(2);
+    assert_eq!(shapes(&t), [1, 1], "Proof has the keys");
+    t.app.places.as_mut().unwrap().on_second = false;
+    t.frames(2);
+    key(&mut t, "Delete", json!({}));
+    t.frames(2);
+    assert_eq!(shapes(&t)[0], 0, "Edit has them again");
 }
 
 /// What says by its name what it deletes runs from a menu or Search, whatever was used last.

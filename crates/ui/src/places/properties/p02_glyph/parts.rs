@@ -7,6 +7,7 @@ use std::sync::Arc;
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
 use egui::{Rect, Ui};
+use glyphcraft_engine::cmd::every_master::blends_with;
 use glyphcraft_engine::components::default_anchors::{default_anchor_names, usual_place};
 use glyphcraft_model::{Component, Glyph, Layer, Shape};
 use glyphcraft_tools::{Item, Selection};
@@ -20,6 +21,7 @@ use crate::places::kit::panel::{HeadIcon, MenuRow, Row, RowTurn, Section, list};
 use crate::places::kit::{Icon, number};
 use crate::places::tokens::{part, size};
 use crate::places::used::{self, Thing};
+use crate::shell::every_master;
 
 /// The anchors the menu names.
 const ANCHORS: [&str; 6] = ["top", "bottom", "center", "ogonek", "topright", "_top"];
@@ -52,9 +54,9 @@ fn is_press(turn: Option<RowTurn>) -> bool {
     matches!(turn, Some(RowTurn::Press(_) | RowTurn::Open))
 }
 
-/// The drawings of `glyph` that change with `layer`: every master with a master's, else `layer` alone.
+/// The drawings of `glyph` that change with `layer`: those it is calculated together with, whether they match or not.
 fn drawings<'f>(glyph: &'f Glyph, layer: &'f Layer) -> impl Iterator<Item = &'f Layer> {
-    glyph.layers.iter().filter(move |one| one.id == layer.id || (layer.is_master_layer() && one.is_master_layer()))
+    std::iter::once(layer).chain(blends_with(glyph, layer))
 }
 
 impl Parts {
@@ -83,9 +85,10 @@ impl Parts {
             self.recipe = None;
         }
         let recipe = self.recipe.as_ref().map(|kept| &kept.recipe);
+        let only = every_master::at_hand(cx.old_window()).map(|(_, name)| every_master::only_in(&name));
         let mut section = Section::new("glyph.components", "Components")
             .empty(all.is_empty() && recipe.is_none())
-            .icon(HeadIcon::new("add", Icon::Plus, "Add Component"))
+            .icon(HeadIcon::new("add", Icon::Plus, "Add Component").only("add only", only.as_deref()))
             .icon(HeadIcon::new("delete", Icon::Trash, "Delete Component").key("Del").off(selected.is_none()).deletes(component(selected)));
         if !all.is_empty() {
             section = section.count(all.len());
@@ -130,10 +133,10 @@ impl Parts {
         match (pressed, selected) {
             // Without a glyph to add it asks for one.
             (Some("add"), _) => cx.fire(CommandRef::new("glyph.addComponent")),
+            (Some("add only"), _) => cx.fire(CommandRef::with_params(every_master::ONLY, json!({ "command": "glyph.addComponent" }))),
             (Some("delete"), Some(nth)) => {
                 self.component = None;
-                let id = if layer.is_master_layer() { "edit.deleteInAllMasters" } else { "edit.delete" };
-                cx.run(id, json!({ "glyph": glyph.name, "layer": layer.id, "shapes": [nth] }));
+                cx.run("edit.delete", json!({ "glyph": glyph.name, "layer": layer.id, "shapes": [nth] }));
             }
             _ => {}
         }
@@ -200,7 +203,7 @@ impl Parts {
                     let there = drawings(glyph, layer).filter(|one| one.anchors.iter().any(|anchor| anchor.name == name));
                     let on = |one: &Layer| json!({ "glyph": glyph.name, "layer": one.id, "anchors": [&name] });
                     let steps: Vec<Value> = there.map(|one| step("anchor.remove", on(one))).collect();
-                    cx.edit(batch("Delete Anchor", &steps));
+                    cx.edit(every_master::for_chosen(batch("Delete Anchor", &steps)));
                 }
             }
             Some(name) if ANCHORS.contains(&name) => self.add(cx, glyph, layer, name),
@@ -222,7 +225,7 @@ impl Parts {
             .collect();
         if !steps.is_empty() {
             self.fresh = Some(name.to_string());
-            cx.edit(batch("Add Anchor", &steps));
+            cx.edit(every_master::for_chosen(batch("Add Anchor", &steps)));
         }
     }
 }

@@ -22,8 +22,7 @@ use crate::places::kit::{Icon, press_on};
 use crate::places::shared::cell;
 use crate::places::shared::doc::Doc;
 use crate::places::shared::order::Flow;
-use crate::places::shared::store::View;
-use crate::places::shared::weights::Weight;
+use crate::places::shared::store::{View, WeightKey};
 use crate::places::tokens::{Look, font, part, size};
 use crate::shell::line_work::LinesNow;
 
@@ -60,8 +59,7 @@ pub struct Dress<'a> {
 /// What the lines were made for.
 struct Of {
     font: Arc<Font>,
-    weights: Rc<Vec<Weight>>,
-    weight: usize,
+    weight: WeightKey,
 }
 
 /// A row in view: its place in the list, its items as [`spell`] writes them, and the items.
@@ -163,15 +161,15 @@ impl Lines {
     /// one shaped them, and the next pass asks again.
     fn shape(&mut self, cx: &mut PlaceCx<'_>, seen: &[Seen]) {
         let doc = Rc::clone(&cx.view.doc);
-        let weight = cx.view.weight;
-        let same = |of: &Of| Arc::ptr_eq(&of.font, &doc.font) && Rc::ptr_eq(&of.weights, &doc.weights) && of.weight == weight;
+        let weight = cx.view.key();
+        let same = |of: &Of| Arc::ptr_eq(&of.font, &doc.font) && of.weight == weight;
         if !self.of.as_ref().is_some_and(same) || self.kept.len() > KEPT {
             self.kept.clear();
-            self.of = Some(Of { font: Arc::clone(&doc.font), weights: Rc::clone(&doc.weights), weight });
+            self.of = Some(Of { font: Arc::clone(&doc.font), weight });
         }
         self.before.clear();
         let new: Vec<&Seen> = seen.iter().filter(|(_, spelled, _)| !self.kept.contains_key(spelled)).collect();
-        let Some(at) = doc.weights.get(weight).filter(|_| !new.is_empty()) else { return };
+        let Some(at) = cx.view.weight().cloned().filter(|_| !new.is_empty()) else { return };
         let place = at.drawn.clone().map_or_else(|| Place::Location(at.location.clone()), Place::Master);
         let ask = LinesAsk::new(new.iter().map(|(_, _, items)| typed(items)).collect(), place);
         let lines = match cx.lines(&ask) {

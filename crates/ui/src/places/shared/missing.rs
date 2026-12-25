@@ -175,7 +175,7 @@ pub fn of(ctx: &Context, slot: Id, glyph: &str) -> Option<Arc<Told>> {
 /// has one. The last answer is kept, so it can be asked for in each pass while the pointer rests on a letter.
 pub fn styles_of(ctx: &Context, font: &Arc<Font>, glyph: &str) -> Option<Vec<String>> {
     type Kept = (Weak<Font>, String, Option<Vec<String>>);
-    let id = Id::new("places.missing.styles");
+    let id = Id::unique("places.missing.styles");
     if let Some((of, name, styles)) = ctx.data(|d| d.get_temp::<Kept>(id))
         && of.as_ptr() == Arc::as_ptr(font)
         && name == glyph

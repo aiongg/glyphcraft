@@ -102,6 +102,29 @@ fn the_selected_glyphs_change_in_every_master_as_one_step_and_not_before_the_but
     assert_eq!((width(&t, "n", 0), width(&t, "n", 1)), (n, bold));
 }
 
+/// With one master chosen the others stay as they are, also for a step that changes how a glyph is built.
+#[test]
+fn a_step_that_builds_stays_with_the_one_master_that_was_chosen() {
+    let mut t = panel();
+    let layers = |t: &TestApp| t.app.session.font().unwrap().glyph("n").unwrap().layers.clone();
+    for master in masters(&t.app.session) {
+        let half = json!({"glyph": "n", "layer": master, "x": 100, "y": -40, "width": 300, "height": 90});
+        t.app.session.execute("path.addRectangle", &half).unwrap();
+    }
+    t.frames(4);
+    let before = layers(&t);
+    let id = t.app.session.font().unwrap().masters[0].clone();
+    let name = t.app.session.font().unwrap().master_name(&id).to_string();
+    press(&mut t, "Masters");
+    let row = called(&mut t, &name).pop().unwrap_or_else(|| panic!("no choice `{name}`")).0;
+    click(&mut t, &row);
+    add(&mut t, "Remove Overlap");
+    run(&mut t, "Change 2 Glyphs");
+    let after = layers(&t);
+    let changed: Vec<bool> = before.iter().zip(&after).map(|(old, new)| old != new).collect();
+    assert_eq!(changed, [true, false]);
+}
+
 /// The panel says how many glyphs changed and which ones did not, with the reason; a press on one holds it. Undone, it says
 /// nothing of the run.
 #[test]

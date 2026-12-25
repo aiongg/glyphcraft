@@ -294,6 +294,7 @@ id = "glyph.duplicateGlyph"
 label = "Duplicate Glyph"
 menu = ["Glyph"]
 shortcut = "Cmd+D"
+when = "fontView"
 kind = "engine"
 params = "{glyphs: [names], suffix?: string} → {glyphs: [copies], copies: [{glyph, copy}]}"
 area = "font-view"

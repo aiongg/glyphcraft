@@ -1,6 +1,7 @@
 //! The held pair in the panel Properties (card P20): its value, for each of its glyphs whether it is kerned with its group
 //! or as an exception, the glyphs of the group, and the exceptions of the two groups.
 
+use std::collections::HashSet;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -16,12 +17,12 @@ use super::reach::with;
 use super::reading::reads;
 use super::sheet::letters_of;
 use super::values::{self, Alone, LARGEST, Pair};
-use super::{Kern, KernToolWords, Target, drawings_beside, fill, has_value, locked, signed, value};
+use super::{Kern, KernToolWords, Target, drawings_beside, fill, has_value, locked, signed, value, whole_units};
 use crate::places::PlaceCx;
 use crate::places::kit::panel::{self, HeadIcon, IconButton, Kind, Number, Row, RowTurn, Section, Segment, Slider, Strip, StripPick};
 use crate::places::kit::{self, Icon};
 use crate::places::shared::line::Side;
-use crate::places::shared::store::View;
+use crate::places::shared::store::{View, WeightKey};
 use crate::places::tokens::{Look, part};
 
 /// How far the slider goes to both sides, in units; for a larger value it goes as many times as far as it takes.
@@ -35,10 +36,10 @@ const EXCEPTIONS: f32 = 112.0;
 const PAIR: (f32, f32) = (44.0, 19.0);
 
 /// A pair the font keeps for a glyph without its group.
-struct Exception {
+pub(super) struct Exception {
     /// Its glyphs; a group stands there with the glyph of the held pair.
     pair: Pair,
-    value: f64,
+    pub(super) value: f64,
     direction: Direction,
     /// As commands spell it.
     left: String,
@@ -48,7 +49,7 @@ struct Exception {
 /// The exceptions, and the kerning, the weight and the pair they were found for.
 struct Found {
     index: Arc<KernIndex>,
-    weight: usize,
+    weight: WeightKey,
     pair: Pair,
     list: Vec<Exception>,
 }
@@ -74,10 +75,10 @@ fn sides(view: &View, pair: &Pair) -> [Side; 2] {
     if super::to_left(view, pair) { [Side::Right, Side::Left] } else { [Side::Left, Side::Right] }
 }
 
-/// The exceptions of the groups of `pair` at the weight of `view`.
-fn find(view: &View, pair: &Pair) -> Vec<Exception> {
-    let (Some(index), Some(reads)) = (&view.doc.kerning, reads(view, pair)) else { return Vec::new() };
-    let Some(Ok(table)) = view.weight().and_then(|w| w.nearest()).map(|master| index.table(reads.direction, master)) else { return Vec::new() };
+/// The exceptions of the groups of `pair` in the drawings the weight of `view` is made of. A drawing without the exception has
+/// the value that applies in its place.
+pub(super) fn find(view: &View, pair: &Pair) -> Vec<Exception> {
+    let (Some(index), Some(weight), Some(reads)) = (&view.doc.kerning, view.weight(), reads(view, pair)) else { return Vec::new() };
     let [first_at, second_at] = sides(view, pair);
     let (first_group, second_group) = (values::group(index, pair, first_at), values::group(index, pair, second_at));
     // Whether what is stored on a side is the group there, a glyph of it, or the glyph itself.
@@ -91,15 +92,24 @@ fn find(view: &View, pair: &Pair) -> Vec<Exception> {
         Stored::Group(_) => Arc::clone(values::letter(pair, side)),
     };
     let mut out = Vec::new();
-    for (first, second, value) in table.pairs() {
-        let (first, second) = (Stored::from_stored(first), Stored::from_stored(second));
-        let alone = (first_group.is_some() && !first.is_group()) || (second_group.is_some() && !second.is_group());
-        if !alone || !belongs(&first, first_at, first_group) || !belongs(&second, second_at, second_group) {
-            continue;
+    let mut seen = HashSet::new();
+    for master in weight.sources() {
+        let Ok(table) = index.table(reads.direction, master) else { continue };
+        for (first, second, _) in table.pairs() {
+            let (first, second) = (Stored::from_stored(first), Stored::from_stored(second));
+            let alone = (first_group.is_some() && !first.is_group()) || (second_group.is_some() && !second.is_group());
+            if !alone || !belongs(&first, first_at, first_group) || !belongs(&second, second_at, second_group) {
+                continue;
+            }
+            if !seen.insert((first.clone(), second.clone())) {
+                continue;
+            }
+            let of = |master: &str| index.table(reads.direction, master).ok().and_then(|table| table.value(&first, &second)).unwrap_or(0.0);
+            let value = whole_units(view, weight.blended(of));
+            let (a, b): (Arc<str>, Arc<str>) = (glyph(&first, first_at), glyph(&second, second_at));
+            let pair = if first_at == Side::Left { (a, b) } else { (b, a) };
+            out.push(Exception { pair, value, direction: reads.direction, left: first.command(), right: second.command() });
         }
-        let (a, b): (Arc<str>, Arc<str>) = (glyph(&first, first_at), glyph(&second, second_at));
-        let pair = if first_at == Side::Left { (a, b) } else { (b, a) };
-        out.push(Exception { pair, value, direction: reads.direction, left: first.command(), right: second.command() });
     }
     let place = |name: &Arc<str>| view.doc.order.at.get(name).copied().unwrap_or(usize::MAX);
     out.sort_by_key(|e| (place(&e.pair.0), place(&e.pair.1), e.left.clone()));
@@ -114,7 +124,7 @@ impl Kern {
         let order = sides(&t.view, &t.pair);
         let off = reads(&t.view, &t.pair).is_none() || locked(&t.view).is_some();
         self.head(ui, order, &t, canvas, cx, &words);
-        self.number(ui, off, &t, canvas, cx, &words);
+        self.number(ui, off, &t, cx, &words);
         for (nth, side) in order.into_iter().enumerate() {
             let of = form.open.get_mut(nth);
             let pressed = Self::glyph_of(ui, (nth, side), of, off, &t, cx, &words);
@@ -146,14 +156,14 @@ impl Kern {
         let ink = cx.ink;
         let paint = |ui: &Ui, rect: Rect| draw_pair(ui, &t.view, ink, &t.pair, (rect, part::STRIP_GLYPH, true), Look::of(ui).ink);
         match panel::what(ui, Kind::Paint(&paint), &format!("{first} {second}"), "", icons) {
-            Some("previous") => self.next(-1, canvas, cx),
-            Some(_) => self.next(1, canvas, cx),
+            Some("previous") => self.walk(-1, canvas, cx),
+            Some(_) => self.walk(1, canvas, cx),
             None => {}
         }
     }
 
     /// The value, on a slider and in a field.
-    fn number(&mut self, ui: &mut Ui, off: bool, t: &Target, canvas: &Canvas, cx: &mut PlaceCx<'_>, words: &KernToolWords) {
+    fn number(&mut self, ui: &mut Ui, off: bool, t: &Target, cx: &mut PlaceCx<'_>, words: &KernToolWords) {
         let now = value(&t.view, &t.pair);
         // While it is dragged the ends of the slider stay where they are.
         let from = self.turning.as_ref().map_or(now, |turning| turning.from);
@@ -182,7 +192,7 @@ impl Kern {
             self.turn_value(turn, &t.view, (&t.pair, std::slice::from_ref(&t.pair)), cx, words);
         }
         if deletes {
-            self.clear(canvas, cx, words);
+            self.delete_rows(std::slice::from_ref(&t.pair), false, cx, words);
         }
     }
 
@@ -239,10 +249,10 @@ impl Kern {
     /// The exceptions of the two groups of the held pair.
     fn exceptions(&mut self, form: &mut Form, ui: &mut Ui, t: &Target, canvas: &mut Canvas, cx: &mut PlaceCx<'_>, words: &KernToolWords) {
         let Some(index) = &t.view.doc.kerning else { return };
-        let same = |found: &Found| found.pair == t.pair && found.weight == t.view.weight && (Arc::ptr_eq(&found.index, index) || self.changing());
+        let same = |found: &Found| found.pair == t.pair && found.weight == t.view.key() && (Arc::ptr_eq(&found.index, index) || self.changing());
         if !form.found.as_ref().is_some_and(same) {
             let list = find(&t.view, &t.pair);
-            form.found = Some(Found { index: Arc::clone(index), weight: t.view.weight, pair: t.pair.clone(), list });
+            form.found = Some(Found { index: Arc::clone(index), weight: t.view.key(), pair: t.pair.clone(), list });
         }
         let Some(found) = &form.found else { return };
         let off = locked(&t.view).is_some();
@@ -300,10 +310,11 @@ impl Kern {
         canvas.keep(cx);
         let text = canvas.like(items, cx);
         let depth = super::super::depth(cx);
-        if canvas.stack.add(depth, text, None).is_none() {
+        let Some(id) = canvas.stack.add(depth, text, None) else {
             cx.say(words.no_line.as_str());
             return;
-        }
+        };
+        self.paired = Some((id, pairs.iter().take(SHOWN).cloned().collect()));
         canvas.lay(cx);
         if let Some(block) = canvas.laid.blocks.last() {
             canvas.reveal(Area::new(0.0, canvas.top_of(block), 0.0, block.bottom));

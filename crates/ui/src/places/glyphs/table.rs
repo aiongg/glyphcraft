@@ -30,6 +30,7 @@ use crate::places::shared::cell::{Cell, pale, stand, stands};
 use crate::places::shared::letters::{LetterWords, mark_of};
 use crate::places::shared::line::Side;
 use crate::places::shared::order::Order;
+use crate::places::shared::store::WeightKey;
 use crate::places::tokens::{Look, bold, font, gap, size};
 
 /// The height of the head at the text size of Compact.
@@ -245,7 +246,7 @@ pub struct Table {
     sort: Option<(Col, bool)>,
     /// Where each letter stands in that order, and what it was made for.
     ranks: Rc<HashMap<Arc<str>, usize>>,
-    ranked: Option<(Rc<Order>, Col, bool)>,
+    ranked: Option<(Rc<Order>, WeightKey, Col, bool)>,
     /// Counts the orders made.
     pub turn: u64,
     /// The column of the cell one stands on; the row is the letter one holds.
@@ -369,7 +370,8 @@ impl Table {
             return;
         };
         let order = Rc::clone(&cx.view.doc.order);
-        if self.ranked.as_ref().is_some_and(|(o, c, u)| Rc::ptr_eq(o, &order) && (*c, *u) == (col, up)) {
+        let weight = cx.view.key();
+        if self.ranked.as_ref().is_some_and(|(o, w, c, u)| Rc::ptr_eq(o, &order) && *w == weight && (*c, *u) == (col, up)) {
             return;
         }
         let master = cx.view.weight().and_then(|w| w.nearest()).map(str::to_string);
@@ -383,7 +385,7 @@ impl Table {
         };
         let names = listed.get("glyphs").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str);
         self.ranks = Rc::new(names.enumerate().map(|(i, n)| (Arc::from(n), i)).collect());
-        self.ranked = Some((order, col, up));
+        self.ranked = Some((order, weight, col, up));
         self.turn += 1;
     }
 

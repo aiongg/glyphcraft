@@ -63,6 +63,13 @@ const COMMANDS: &[UiCommand] = &[
         params: "{} put the panes, the folded sections, the places in the bar and the panels back to how they start, and stay in the place that shows; refused while the window with panels shows",
     },
     UiCommand {
+        id: TRANSFORM,
+        label: "Transform",
+        menu: &["Path", "Transform"],
+        shortcut: None,
+        params: "{} bring the panel Transform to the front, with its tab Transform; with several glyphs selected in Glyphs, the panel Batch Edit with a step that scales them; refused while the window with panels shows",
+    },
+    UiCommand {
         id: COLOR_SHAPE,
         label: "Color Shape",
         menu: &[],
@@ -95,8 +102,11 @@ const COMMANDS: &[UiCommand] = &[
 /// Colors the selected shapes, on the right click of a shape in Edit.
 pub const COLOR_SHAPE: &str = "places.colorShape";
 
+/// Shows the panel Transform.
+pub const TRANSFORM: &str = "transform.show";
+
 /// The menu rows that only the window with places has.
-pub const ROWS: &[&str] = &["view.leftPane", "view.rightPane", "view.resetWindow", "view.showMarkCloud"];
+pub const ROWS: &[&str] = &["view.leftPane", "view.rightPane", "view.resetWindow", "view.showMarkCloud", TRANSFORM];
 /// The menu row that only the window with panels has: Reset Window does its work here.
 pub const PANELS_ROW: &str = "window.resetLayout";
 
@@ -207,6 +217,7 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
             }
             Ok(())
         }),
+        TRANSFORM => transform(app),
         "view.leftPane" | "view.rightPane" => {
             let on = flag(p, "on")?;
             with(app, |places, _| places.show_pane(command.id == "view.leftPane", on))
@@ -303,7 +314,29 @@ const COMPARE: &str = "document.compareWithFile";
 
 /// Whether `command`, fired without parameters, leads to the panel Compare in the window with places.
 pub fn compares(command: &CommandRef) -> bool {
-    command.id == COMPARE && (command.params.is_null() || command.params.as_object().is_some_and(serde_json::Map::is_empty))
+    command.id == COMPARE && bare(command)
+}
+
+fn bare(command: &CommandRef) -> bool {
+    command.params.is_null() || command.params.as_object().is_some_and(serde_json::Map::is_empty)
+}
+
+/// Moves, scales and slants whole glyphs, for scripts. Fired without parameters it leads to the panel Transform.
+const TRANSFORMATIONS: &str = "path.transformations";
+
+/// Shows the panel Transform, which is about the glyph on the canvas; for several glyphs of Glyphs, Batch Edit.
+fn transform(app: &mut GlyphCraftApp) -> Result<(), String> {
+    // Who is drawing already keeps the view.
+    let comes = app.font_view_shows();
+    let several = comes && app.view.font_view.selected.len() > 1;
+    let (def, what) = if several { (super::edit::panels::batch::DEF, "batch") } else { (super::edit::panels::transform::DEF, "panel") };
+    with(app, |places, app| {
+        places.read(app);
+        let glyph = places.doc.as_ref().map(|_| places.active().focus.glyph.to_string()).ok_or("open a font first")?;
+        let second = places.on_second && places.second.is_some();
+        places.go(app, second, super::edit::DEF.id, &serde_json::json!({ "glyph": glyph, "fit": comes, "transform": what }));
+        super::edit::frame::show_panel(places, app, def.panel(), Some(true))
+    })
 }
 
 const DELETE: &str = "edit.delete";
@@ -393,16 +426,16 @@ pub(super) fn by_place(places: &mut Places, app: &mut GlyphCraftApp, command: &C
         let second = places.on_second && places.second.is_some();
         return places.with(app, second, |place, cx| place.select_all(cx)).unwrap_or(false);
     }
+    // Fired without a name, New Glyph asks for one. The control channel runs the command as it is.
+    if command.id == "glyph.newGlyph" && command.params.as_object().is_none_or(|p| p.is_empty()) && places.doc.is_some() {
+        places.new_glyph = Some(Default::default());
+        return true;
+    }
     if command.id == SELECT_MASTER
         && let Some(master) = asked_master(app, command)
     {
         let second = places.on_second && places.second.is_some();
         return places.with(app, second, |_, cx| cx.hold_drawing(&master)).is_some();
-    }
-    // Fired without a name, New Glyph asks for one. The control channel runs the command as it is.
-    if command.id == "glyph.newGlyph" && command.params.as_object().is_none_or(|p| p.is_empty()) && places.doc.is_some() {
-        places.new_glyph = Some(Default::default());
-        return true;
     }
     ctx.is_some_and(|ctx| deletes_elsewhere(&ctx, places, command))
 }
@@ -430,6 +463,12 @@ pub fn fired(app: &mut GlyphCraftApp, command: &CommandRef) -> bool {
         Ok(())
     });
     if done || (app.places.is_some() && edits_text(app, command)) {
+        return true;
+    }
+    if command.id == TRANSFORMATIONS && bare(command) && app.places.is_some() {
+        if let Err(error) = transform(app) {
+            app.status = error;
+        }
         return true;
     }
     if !compares(command) || app.places.is_none() {

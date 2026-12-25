@@ -95,6 +95,7 @@ pub mod settings_shortcuts;
 pub mod settings_text;
 pub mod shape_order;
 pub mod sidebar_filters;
+mod simplify;
 pub mod smart_settings;
 pub mod spec;
 pub mod start_window;

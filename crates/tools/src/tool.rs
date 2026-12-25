@@ -161,6 +161,11 @@ pub trait Tool: Send {
         Vec::new()
     }
 
+    /// The line that was just drawn by hand (the Pencil), once.
+    fn take_drawn(&mut self) -> Option<crate::drawn::Drawn> {
+        None
+    }
+
     /// The picked interpolation knobs (the Higher-Order Interpolation tool).
     fn hoi_picks(&self) -> &[crate::hoi::Knob] {
         &[]

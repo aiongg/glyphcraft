@@ -98,6 +98,15 @@ pub fn context_menu(ui: &mut Ui, on: &Response, name: &str, rows: &[MenuRow]) ->
     picked(Menu::context(name.to_string(), on).pick(ui, &entries).picked, ui)
 }
 
+/// Which masters a button was pressed for that changes how a glyph is built.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Reach {
+    /// All that match.
+    Every,
+    /// The one in use: with Alt, or by the second row of its right click.
+    Only,
+}
+
 /// A button that is only an icon.
 #[derive(Clone, Copy, Debug)]
 pub struct IconButton<'a> {
@@ -108,11 +117,12 @@ pub struct IconButton<'a> {
     off: bool,
     flies: bool,
     quiet: bool,
+    words: &'a str,
 }
 
 impl<'a> IconButton<'a> {
     pub fn new(icon: Icon, name: &'a str) -> IconButton<'a> {
-        IconButton { icon, name, key: "", on: None, off: false, flies: false, quiet: false }
+        IconButton { icon, name, key: "", on: None, off: false, flies: false, quiet: false, words: "" }
     }
 
     #[must_use]
@@ -143,6 +153,21 @@ impl<'a> IconButton<'a> {
         IconButton { quiet: true, ..self }
     }
 
+    /// These words stand beside the icon, where there is room.
+    #[must_use]
+    pub fn words(self, words: &'a str) -> Self {
+        IconButton { words, ..self }
+    }
+
+    /// How wide it is, `side` points high.
+    pub fn width(&self, ui: &Ui, side: f32) -> f32 {
+        if self.words.is_empty() {
+            return side;
+        }
+        let words = lay(ui.painter(), self.words, bold(part::TEXT), Look::of(ui).text).size().x;
+        (side + words + part::M).ceil()
+    }
+
     /// Shows it in `rect`.
     pub fn show(self, ui: &mut Ui, rect: Rect) -> Response {
         let look = Look::of(ui);
@@ -161,7 +186,13 @@ impl<'a> IconButton<'a> {
             (_, true) => look.quiet,
             _ => look.icon,
         };
-        icon::paint(ui.painter(), rect, self.icon, size::icon(), faded(colour, self.off));
+        let mut sign = rect;
+        if !self.words.is_empty() {
+            sign.set_width(rect.height());
+            let words = lay(ui.painter(), self.words, bold(part::TEXT), faded(if lit { look.hold } else { look.text }, self.off));
+            ui.painter().galley(pos2(sign.right(), rect.center().y - words.size().y / 2.0), words, look.text);
+        }
+        icon::paint(ui.painter(), sign, self.icon, size::icon(), faded(colour, self.off));
         if self.flies {
             let at = rect.max - vec2(3.0, 3.0);
             let corner = vec![at, at - vec2(part::XS, 0.0), at - vec2(0.0, part::XS)];
@@ -176,6 +207,22 @@ impl<'a> IconButton<'a> {
     pub fn deletes(self, ui: &mut Ui, rect: Rect, thing: impl FnOnce() -> Thing) -> bool {
         let clicked = self.show(ui, rect).clicked();
         clicked || (!self.off && used::takes(ui, thing))
+    }
+
+    /// Shows it in `rect` as a button that changes how a glyph is built: pressed, it does so in every master, and with Alt in
+    /// the one in use. A right click on it shows both; `only` is what the second row adds to its name, "in Regular Only".
+    /// Without `only` there is one way.
+    pub fn reach(self, ui: &mut Ui, rect: Rect, only: Option<&str>) -> Option<Reach> {
+        let response = self.show(ui, rect);
+        let clicked = response.clicked();
+        let Some(only) = only else { return clicked.then_some(Reach::Every) };
+        let rows = [MenuRow::new("every", self.name).off(self.off), MenuRow::new("only", format!("{} {only}", self.name)).off(self.off)];
+        match context_menu(ui, &response, self.name, &rows) {
+            Some("only") => Some(Reach::Only),
+            Some(_) => Some(Reach::Every),
+            None if clicked && ui.input(|i| i.modifiers.alt) => Some(Reach::Only),
+            None => clicked.then_some(Reach::Every),
+        }
     }
 
     /// Shows it as the next thing of a row, `side` points wide and high.

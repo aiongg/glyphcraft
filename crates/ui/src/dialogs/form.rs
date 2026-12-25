@@ -20,7 +20,7 @@ use super::fields::{self, Field, Kind, format_value, lock_key};
 use super::spec::{Action, DialogSpec, Fields, Mode, Shaped, Tab, Third};
 use crate::app::GlyphCraftApp;
 use crate::app::about::About;
-use crate::shell::{every_weight, masters};
+use crate::shell::{every_master, every_weight, masters};
 use craft::ui::runtime::commands::CommandRef;
 
 /// The dialog state the app keeps: the open dialog and the folder chooser it waits for.
@@ -96,6 +96,8 @@ pub struct OpenDialog {
     /// What the last preview says beside having worked: weights that did not take the change, a part it took out of its
     /// place.
     pub said: Option<String>,
+    /// What it does to the masters, said after OK (`shell::every_master`).
+    pub told: Option<crate::shell::every_master::Told>,
     /// The switch in Edit asks for every weight, and OK changes one ([`every_weight::says_alone`]).
     pub alone: bool,
 }
@@ -211,6 +213,18 @@ impl OpenDialog {
         self.third.filter(|t| self.fields.iter().any(|f| f.key == t.key))
     }
 
+    /// The caption of the third button.
+    pub fn third_caption(&self) -> Option<&str> {
+        let third = self.third()?;
+        if !third.caption.is_empty() {
+            return Some(third.caption);
+        }
+        match &self.fields.iter().find(|f| f.key == third.key)?.kind {
+            Kind::Choice { choices, labels } => labels.get(choices.iter().position(|choice| choice == third.value)?).map(String::as_str),
+            _ => None,
+        }
+    }
+
     /// The OK button's caption; empty for the common OK.
     pub fn ok_caption(&self) -> &'static str {
         self.third().and_then(|t| t.ok_caption).unwrap_or(self.buttons[0])
@@ -244,8 +258,8 @@ pub fn given_title(params: &Value) -> Option<String> {
     (!title.is_empty()).then(|| title.chars().take(MAX_TITLE).collect())
 }
 
-/// `dialog.open {dialog | command, params?, title?}`: opens a command's dialog → the `ui.dialog.inspect` reply. `title`
-/// stands over it in place of its own: the words of the button that opened it.
+/// `dialog.open {dialog | command, params?, title?, only?}`: opens a command's dialog → the `ui.dialog.inspect` reply. `title`
+/// stands over it in place of its own: the words of the button that opened it. `only: true` keeps it to the master in use.
 pub fn open_command(app: &mut GlyphCraftApp, params: &Value) -> Result<Value, String> {
     let given = match params.get("params") {
         None | Some(Value::Null) => Map::new(),
@@ -258,7 +272,12 @@ pub fn open_command(app: &mut GlyphCraftApp, params: &Value) -> Result<Value, St
         (None, Some(c)) => super::for_command(c).ok_or_else(|| format!("`{c}` has no dialog"))?,
         _ => return Err("give `dialog` or `command`".into()),
     };
-    let opened = open(app, &spec, &given)?;
+    let mut opened = open(app, &spec, &given)?;
+    if params.get("only") == Some(&Value::Bool(true)) {
+        let master = every_master::in_use(app);
+        keep_to(app, master.as_ref().map(|(id, name)| (id.as_str(), name.as_str())));
+        opened = inspect(app);
+    }
     let Some((title, dialog)) = given_title(params).zip(app.dialogs.open.as_mut()) else { return Ok(opened) };
     dialog.title = title;
     Ok(inspect(app))
@@ -436,6 +455,7 @@ fn open_one(
         remember,
         annotate: spec.annotate,
         said: None,
+        told: None,
         alone: false,
     };
     if let Some(s) = dialog.shaped {
@@ -535,16 +555,41 @@ fn preview(app: &mut GlyphCraftApp) {
         d.error = None;
         return;
     }
-    let run = d.run();
-    let (run, left_out) = for_every_weight(app, run);
+    let asked = d.run();
+    let (run, left_out) = for_every_weight(app, asked.clone());
     let result = app.session.preview(&run.id, &run.params);
+    let fonts = app.session.interaction_start().zip(app.session.font().ok()).filter(|_| app.places.is_some());
+    let told = result.as_ref().ok().zip(fonts).and_then(|(reply, (before, font))| every_master::message(before, font, &asked, reply));
     if let Some(d) = app.dialogs.open.as_mut() {
+        d.told = told;
         d.said = result.as_ref().ok().and_then(|reply| crate::app::notices::notice(&run.id, reply)).or(left_out);
         d.error = result.err().map(|e| e.to_string());
         if let Some(e) = &d.error {
             app.status = e.clone();
         }
     }
+}
+
+/// Has the open dialog change the master in use alone, `master` by its id and its name, or the layers it was opened for.
+pub fn keep_to(app: &mut GlyphCraftApp, master: Option<(&str, &str)>) {
+    let Some(d) = app.dialogs.open.as_mut() else { return };
+    for targets in std::iter::once(&mut d.targets).chain(&mut d.also) {
+        every_master::keep_params(targets, master.map(|(id, _)| id));
+    }
+    // What asks for the masters, as in Component from Selection.
+    for key in ["masters", "unlike"] {
+        d.fields.retain(|field| field.key != key);
+        d.values.remove(key);
+    }
+    if let Some((_, name)) = master {
+        d.title = format!("{} {}", d.title.trim_end_matches('…'), every_master::only_in(name));
+        // The history calls the step so as well.
+        let title = d.title.clone();
+        if app.session.interaction().is_some() && app.session.cancel().and_then(|_| app.session.begin(&title)).is_err() {
+            app.status = title;
+        }
+    }
+    preview(app);
 }
 
 /// `run`, a dialog's command, for every weight while the switch in Edit is on and the dialog is about a master's drawing, and
@@ -642,7 +687,7 @@ fn confirm_by(app: &mut GlyphCraftApp, person: bool) -> Result<Value, String> {
     if let Some(e) = &d.error {
         return Err(format!("{}: the preview failed, so OK has nothing to keep: {e}", d.title));
     }
-    let (title, said) = (d.title.clone(), d.said.clone());
+    let (title, said, told) = (d.title.clone(), d.said.clone(), d.told.clone());
     let kept = d.remember.then(|| (d.id.clone(), d.values.clone()));
     let (CommandRef { id: command, params }, _) = for_every_weight(app, d.run());
     let changed = app.session.commit().map_err(|e| e.to_string())?;
@@ -650,7 +695,10 @@ fn confirm_by(app: &mut GlyphCraftApp, person: bool) -> Result<Value, String> {
         app.dialogs.remember(id, values);
     }
     app.dialogs.open = None;
-    app.status = said.unwrap_or_else(|| format!("{title}: done"));
+    match told {
+        Some(told) => app.tell(told),
+        None => app.status = said.unwrap_or_else(|| format!("{title}: done")),
+    }
     Ok(json!({"confirmed": true, "changed": changed, "command": command, "params": params}))
 }
 
@@ -676,7 +724,8 @@ fn run_on_ok(app: &mut GlyphCraftApp, person: bool) -> Result<Value, String> {
     }
     let title = d.title.clone();
     let kept = d.remember.then(|| (d.id.clone(), d.values.clone()));
-    let (CommandRef { id: command, params }, left_out) = for_every_weight(app, d.run());
+    let asked = d.run();
+    let (CommandRef { id: command, params }, left_out) = for_every_weight(app, asked.clone());
     // A command of the window changes nothing in the font, so nothing follows from its result.
     if crate::shell::commands::find(&command).is_some() {
         return match crate::shell::commands::run(app, &CommandRef::with_params(command.clone(), params.clone())) {
@@ -707,6 +756,8 @@ fn run_on_ok(app: &mut GlyphCraftApp, person: bool) -> Result<Value, String> {
         return Ok(asked);
     }
     crate::places::frame::notes::before_command(app, &command, &params);
+    let before = app.session.doc().ok().filter(|_| app.places.is_some()).map(|doc| std::sync::Arc::clone(&doc.font));
+    let began = app.session.doc().ok().map(|doc| doc.revision);
     match app.session.execute(&command, &params) {
         Ok(result) => {
             if let Some((id, values)) = kept {
@@ -714,7 +765,18 @@ fn run_on_ok(app: &mut GlyphCraftApp, person: bool) -> Result<Value, String> {
             }
             app.dialogs.open = None;
             let exported = if person { crate::app::export_results::after_run(app, &command, &result) } else { None };
-            app.status = exported.or_else(|| crate::app::notices::notice(&command, &result)).or(left_out).unwrap_or_else(|| format!("{title}: done"));
+            let name = app.session.font().ok().filter(|_| before.is_some()).and_then(|font| every_master::step_name(font, &asked));
+            if let Some((began, name)) = began.zip(name) {
+                app.session.name_newest_step(began, &name);
+            }
+            let told = before.zip(app.session.font().ok()).and_then(|(before, font)| every_master::message(&before, font, &asked, &result));
+            match told {
+                Some(told) => app.tell(told),
+                None => {
+                    let notice = exported.or_else(|| crate::app::notices::notice(&command, &result)).or(left_out);
+                    app.status = notice.unwrap_or_else(|| format!("{title}: done"));
+                }
+            }
             super::after::after_run(app, &command, &params, &result);
             crate::app::kept_texts::after_run(app, &command);
             Ok(json!({"confirmed": true, "command": command, "params": params, "result": result}))
@@ -862,7 +924,7 @@ pub fn inspect(app: &GlyphCraftApp) -> Value {
     captions.insert("ok".into(), json!(ok));
     let mut buttons = vec![json!("ok")];
     if let Some(t) = d.third() {
-        captions.insert(t.id.into(), json!(t.caption));
+        captions.insert(t.id.into(), json!(d.third_caption().unwrap_or(t.id)));
         buttons.push(json!(t.id));
     }
     captions.insert("cancel".into(), json!(cancel));

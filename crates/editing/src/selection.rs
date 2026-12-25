@@ -17,6 +17,12 @@ pub fn retain_valid(scene: &Scene, selection: &mut Selection, focus: &mut Option
     }
 }
 
+/// Drops from `selection` what `scene` does not draw, with only the paths in `focus` showing their nodes.
+pub fn retain_shown(scene: &mut Scene, selection: &mut Selection, focus: Option<&Vec<usize>>) {
+    scene.focus = focus.cloned();
+    selection.retain_shown(scene);
+}
+
 /// The active document and its revision: what a selection is checked against.
 pub fn revision(session: &Session) -> Option<(u64, u64)> {
     session.active().map(|d| (d.id, d.revision))
@@ -30,6 +36,8 @@ pub struct KeptSelection {
     target: Option<Target>,
     /// The document revision the selection was last checked against.
     checked: Option<(u64, u64)>,
+    /// What the scene showed at that check.
+    shown: Option<SceneOptions>,
 }
 
 /// What a selection held when its target changed ([`KeptSelection::sync`]).
@@ -46,10 +54,15 @@ impl KeptSelection {
         self.target.as_ref()
     }
 
+    /// Makes the next [`KeptSelection::sync`] check the selection again: it was replaced by one nothing has checked.
+    pub fn recheck(&mut self) {
+        self.shown = None;
+    }
+
     /// Brings the selection in line with `session` and `edit`. When `edit` resolves to another glyph, layer or side,
     /// the selection and `edit`'s focus are emptied and what the selection held is returned.
     /// When the active document's revision changed since the last call (an edit, undo or redo), the addresses that no
-    /// longer resolve are dropped from the selection and the focus.
+    /// longer resolve are dropped from the selection and the focus. What `options` hides leaves the selection too.
     pub fn sync(&mut self, session: &Session, edit: &mut EditTarget, options: SceneOptions) -> Option<Left> {
         let now = session.font().ok().and_then(|font| resolve(font, edit));
         let mut left = None;
@@ -59,14 +72,16 @@ impl KeptSelection {
             edit.focus = None;
         }
         let revision = revision(session);
-        if revision != self.checked {
+        if revision != self.checked || self.shown != Some(options) {
             self.checked = revision;
+            self.shown = Some(options);
             // The focus limits what the scene shows, not what exists: check against the unfocused scene.
             let mut focus = edit.focus.take();
             if let Ok(font) = session.font()
-                && let Some(scene) = scene(font, session.glyph_data().ok().as_deref(), edit, options)
+                && let Some(mut scene) = scene(font, session.glyph_data().ok().as_deref(), edit, options)
             {
                 retain_valid(&scene, &mut self.selection, &mut focus);
+                retain_shown(&mut scene, &mut self.selection, focus.as_ref());
             }
             edit.focus = focus;
         }

@@ -1,8 +1,8 @@
 //! The field for a number, and the slider with its field.
 //!
 //! At rest a field is a face one drags to change the number, everywhere the same way. A click or Tab opens it for typing:
-//! then it is craft's own field, with its caret, selection, input method and edit menu. Enter, Tab or a press elsewhere
-//! enter what is typed, Escape gives it up.
+//! then it is craft's own field, with its caret, selection, input method and edit menu. Enter, Tab, a press
+//! elsewhere with either button and going on in another window of the app enter what is typed, Escape gives it up.
 
 use std::ops::RangeInclusive;
 
@@ -60,9 +60,12 @@ pub struct Number<'a> {
     step: f64,
     decimals: usize,
     from: &'a str,
+    note: &'a str,
     off: bool,
     bad: bool,
     quiet: Option<Color32>,
+    relative: bool,
+    how: &'a str,
     still: bool,
     more: &'a [&'a str],
 }
@@ -82,9 +85,12 @@ impl<'a> Number<'a> {
             step: 1.0,
             decimals: 1,
             from: "",
+            note: "",
             off: false,
             bad: false,
             quiet: None,
+            relative: false,
+            how: "",
             still: false,
             more: &[],
         }
@@ -142,6 +148,17 @@ impl<'a> Number<'a> {
         Number { from, ..self }
     }
 
+    /// What one should know of its value: a line under its name in the tooltip, and a dot at the corner of the field.
+    #[must_use]
+    pub fn note(self, note: &'a str) -> Self {
+        Number { note, ..self }
+    }
+
+    /// The first words of the tooltip.
+    fn told(&self) -> std::borrow::Cow<'a, str> {
+        if self.note.is_empty() { self.name.into() } else { format!("{}\n{}", self.name, self.note).into() }
+    }
+
     #[must_use]
     pub fn off(self, off: bool) -> Self {
         Number { off, ..self }
@@ -157,6 +174,35 @@ impl<'a> Number<'a> {
     #[must_use]
     pub fn quiet(self, colour: Color32) -> Self {
         Number { quiet: Some(colour), ..self }
+    }
+
+    /// One can also type how the number changes: `+10`, `+-10`, `+5%`, `105%`, and `-10` where no number is below zero.
+    /// `how` says so under the name when the pointer rests on the field.
+    #[must_use]
+    pub fn relative(self, how: &'a str) -> Self {
+        Number { relative: true, how, ..self }
+    }
+
+    /// The number that `text` stands for.
+    fn read(&self, text: &str) -> Option<f64> {
+        let plain = |text: &str| text.trim().replace('\u{2212}', "-").replace(',', ".");
+        let number = |text: &str| plain(text).parse::<f64>().ok().filter(|v| v.is_finite());
+        if self.relative {
+            let (by, part) = text.trim().strip_suffix('%').map_or((text, false), |by| (by, true));
+            let by = plain(by);
+            let more = by.strip_prefix('+');
+            let change = more.is_some() || (by.starts_with('-') && (part || self.range.0 >= 0.0));
+            if part || change {
+                let (by, now) = (number(more.unwrap_or(&by))?, self.value?);
+                let to = match (part, change) {
+                    (true, true) => now * (1.0 + by / 100.0),
+                    (true, false) => now * by / 100.0,
+                    (false, _) => now + by,
+                };
+                return Some(to).filter(|to| to.is_finite());
+            }
+        }
+        number(text.trim().strip_suffix(self.unit).unwrap_or(text).trim().trim_end_matches(['%', '°']))
     }
 
     /// For a field that lies over something one drags on: a drag does not change the number.
@@ -215,7 +261,7 @@ impl<'a> Number<'a> {
             ui.data_mut(|d| d.remove::<Phase>(id));
             let response = ui.interact(rect, id, Sense::hover());
             self.face(ui, rect, &response, self.value, (false, None));
-            super::tip(ui, response, self.name, self.key);
+            super::tip(ui, response, &self.told(), self.key);
             return (None, None);
         }
         if let Some(Phase::Types { since, held }) = phase {
@@ -265,7 +311,7 @@ impl<'a> Number<'a> {
             self.sign(ui, rect);
         }
         let typed = bare_field(ui, self.inside(rect, signed), left, id.with("clip"), |ui, at| {
-            typed_number_in(ui, at, id.with("typed"), (self.name, &text, dash), !held, Shape::PANEL)
+            typed_number_in(ui, at, id.with("typed"), (self.name, &text, dash), !held, Shape { relative: self.relative, ..Shape::PANEL })
         });
         let pass = passes(ui.ctx());
         let next = match (typed.has_focus, held) {
@@ -286,8 +332,7 @@ impl<'a> Number<'a> {
         }
         let Some(entered) = typed.entered else { return (None, None) };
         let text = entered.trim();
-        let number = text.strip_suffix(self.unit).unwrap_or(text).trim().trim_end_matches(['%', '°']).trim();
-        match number.replace('\u{2212}', "-").replace(',', ".").parse::<f64>().ok().filter(|v| v.is_finite()) {
+        match self.read(text) {
             Some(value) => (Some(self.checked(value)).filter(|v| Some(*v) != self.value).map(Turn::Put), None),
             None if text.is_empty() => (None, None),
             None => (None, Some(entered)),
@@ -348,7 +393,10 @@ impl<'a> Number<'a> {
             turn = self.common_values(ui, rect, id).map(Turn::Put).or(turn);
         }
         if !dragging {
-            super::tip(ui, response, self.name, self.key);
+            let response = super::tip(ui, response, &self.told(), self.key);
+            if !self.how.is_empty() {
+                let _ = response.on_hover_text(self.how);
+            }
         }
         turn
     }
@@ -372,6 +420,9 @@ impl<'a> Number<'a> {
         let Seat { sign, left, mut right, .. } = self.seat(ui, rect, text.as_deref().unwrap_or(MIXED));
         if sign {
             self.sign(ui, rect);
+        }
+        if !self.note.is_empty() {
+            ui.painter().circle_filled(pos2(rect.right() - part::XS, rect.top() + part::XS), part::DOT, faded(look.hold, self.off));
         }
         if !self.from.is_empty() && arrows.is_none() {
             right = say(ui, pos2(right, rect.center().y), Align2::RIGHT_CENTER, self.from, font(part::TEXT), faded(look.hold, self.off)).left()
@@ -500,7 +551,7 @@ impl<'a> Slider<'a> {
     fn share(&self, value: f64) -> f64 {
         let (low, high) = self.number.range;
         let share = if self.log && low > 0.0 { (value / low).ln() / (high / low).ln() } else { (value - low) / (high - low) };
-        if share.is_finite() { share.max(0.0).min(1.0) } else { 0.0 }
+        if share.is_finite() { share.clamp(0.0, 1.0) } else { 0.0 }
     }
 
     /// The value at `share` of the track.
@@ -548,7 +599,7 @@ impl<'a> Slider<'a> {
         let mut shown = number.value;
         let mut turn = None;
         let at = response.interact_pointer_pos().filter(|_| to > from);
-        let there = at.map(|at| self.at(f64::from((at.x - from) / (to - from)).max(0.0).min(1.0)));
+        let there = at.map(|at| self.at(f64::from((at.x - from) / (to - from)).clamp(0.0, 1.0)));
         if response.dragged() && ui.input(|i| i.key_pressed(Key::Escape)) {
             ui.ctx().stop_dragging();
             turn = Some(Turn::Back);

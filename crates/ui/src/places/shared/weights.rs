@@ -139,6 +139,11 @@ impl Weight {
         self.blend.iter().filter(|(_, part)| part.abs() > 1e-4).map(|(id, _)| id.as_str())
     }
 
+    /// A number at this weight: what `of` gives for each master, by its part.
+    pub fn blended(&self, of: impl Fn(&str) -> f64) -> f64 {
+        self.blend.iter().map(|(master, part)| of(master) * part).sum()
+    }
+
     /// The names of the drawings a change at this weight goes to, where it is none of them itself; none at a drawn weight.
     pub fn between<'f>(&self, font: &'f Font) -> Vec<&'f str> {
         if self.drawn.is_some() {

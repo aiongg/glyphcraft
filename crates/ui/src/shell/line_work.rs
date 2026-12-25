@@ -16,8 +16,9 @@ use glyphcraft_engine::live_lines::{Built, Wanted, keep_built};
 
 use crate::app::GlyphCraftApp;
 
-/// Most builds one call makes where jobs run at once: of the first master, of the place, and of the font as it is.
-const MAX_AT_ONCE: usize = 4;
+/// Most builds one call makes where jobs run at once: of the first master, of the place, and of the font as it is,
+/// and the last two once more where the letters of a master have other forms.
+const MAX_AT_ONCE: usize = 6;
 
 /// Lines asked for in a pass.
 #[derive(Clone, Debug, PartialEq)]

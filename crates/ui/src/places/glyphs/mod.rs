@@ -48,6 +48,7 @@ use self::add::Source;
 use self::data::{Known, Plan, Set, Showing, Sort, Wish};
 use self::grid::{Caption, Grid, Hit, How, SIZES, Style, USUAL, Way};
 use self::table::{Col, Extra, Table};
+use super::frame::one;
 use super::kit::panel::{self, Button, IconButton, List, MenuRow, Number, Segment, Slider, Turn};
 use super::kit::{self, Icon};
 use super::properties::{Of, Properties, Thing};
@@ -170,6 +171,8 @@ craft::ui::words! {
         like_title: "glyphcraftGlyphs.likeTitle" = "Like {letter}";
         like_none: "glyphcraftGlyphs.likeNone" = "No other glyph is like {letter} in this";
         letters: "glyphcraftGlyphs.letters" = "{count} glyphs";
+        /// Said at a side or a width of the master, while the glyph shows in its form for a range of weights.
+        other_form: "glyphcraftGlyphs.otherForm" = "Drawn in {weight}. The form shown has {value}";
         open_line: "glyphcraftGlyphs.openLine" = "Open in One Line";
         change_them: "glyphcraftGlyphs.changeThem" = "Batch Edit…";
         make_set: "glyphcraftGlyphs.makeSet" = "New Set from Selection…";
@@ -261,6 +264,8 @@ pub struct Glyphs {
     seen: Option<Showing>,
     /// Search or another place just sent the list that shows: it stays, whichever letter the window holds.
     sent: bool,
+    /// The letters of that list to select, where all of them are to be.
+    to_choose: Vec<Arc<str>>,
     /// The path of the set that is moving to the other shelf.
     moving: Option<Vec<String>>,
     /// The glyphs that were just added, to be chosen and brought into view.
@@ -314,6 +319,7 @@ impl Default for Glyphs {
             doc: None,
             seen: None,
             sent: false,
+            to_choose: Vec::new(),
             moving: None,
             arrived: Vec::new(),
             own_due: OWN_DUE,
@@ -670,6 +676,12 @@ impl Glyphs {
             return;
         }
         let focus = Arc::clone(&cx.focus.glyph);
+        let to_choose = std::mem::take(&mut self.to_choose);
+        if let Some(first) = to_choose.first().cloned().filter(|_| self.sent) {
+            self.anchor = Arc::clone(&first);
+            self.choose(to_choose, &first, cx);
+            return;
+        }
         if self.sent {
             // The letter is taken over without leaving the list; [`Glyphs::enter_set`] goes to one the list has.
             if focus.is_empty() {
@@ -1292,7 +1304,8 @@ impl Place for Glyphs {
         self.open.take().is_some()
     }
 
-    fn typed(&mut self, ui: &Ui, typed: char, cx: &mut PlaceCx<'_>) -> bool {
+    fn typed(&mut self, ui: &Ui, text: &str, _: bool, cx: &mut PlaceCx<'_>) -> bool {
+        let Some(typed) = one(text) else { return false };
         let now = ui.input(|i| i.time);
         let run = self.goes_on(now);
         let finds = self.open.is_none() && if run.is_some() { goes_in_name(typed) } else { findable(typed) };
@@ -1326,11 +1339,12 @@ impl Place for Glyphs {
             self.show.set = set;
             self.sent = true;
         }
-        // Other places send lists: `{"show": {"title": "…", "names": […]}}`.
+        // Other places send lists: `{"show": {"title": "…", "names": […]}}`, with `"selected": true` to select all in it.
         if let Some(show) = at.get("show") {
             let names = show.get("names").and_then(Value::as_array).into_iter().flatten();
             let names: Vec<Arc<str>> = names.filter_map(Value::as_str).map(Arc::from).collect();
             let title = show.get("title").and_then(Value::as_str).unwrap_or_default().to_string();
+            self.to_choose = if show.get("selected") == Some(&Value::Bool(true)) { names.clone() } else { Vec::new() };
             self.show_every();
             self.show.set = Set::Shown(Rc::new(data::Shown { title, names }));
             self.sent = true;

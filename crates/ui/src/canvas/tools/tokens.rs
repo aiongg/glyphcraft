@@ -24,7 +24,7 @@ pub struct ToolTokens {
     pub draw_preview: Color32,
     /// Where a click or a cut puts a node, and the sign of a click that adds one, closes a path or goes on from an end.
     pub adds: Color32,
-    /// The sign of a click that deletes a node, and the eraser over something it takes out.
+    /// The sign of a click that deletes a node, the eraser over something it takes out, and that area.
     pub removes: Color32,
     /// The eraser with nothing under it.
     pub eraser: Color32,

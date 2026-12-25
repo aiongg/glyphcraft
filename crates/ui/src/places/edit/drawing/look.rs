@@ -63,7 +63,7 @@ pub fn tokens(from: &Tokens, look: &Look, rulers: bool) -> Tokens {
     t.tools.draw_preview = look.hold;
     t.tools.adds = look.hold;
     t.tools.removes = look.bad;
-    t.tools.eraser = look.pale;
+    t.tools.eraser = look.quiet;
     t.tools.sign_back = look.paper;
     t.tools.component_marker = look.hold.gamma_multiply(0.45);
     t.tools.locked_point = look.bad;

@@ -382,10 +382,10 @@ label = "Run Commands as One Step"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{label?: string, steps: [{command: id, params?: object}], matchAdded?: {glyphs: [names], layer: id}} → {results: [value], matched?: [{glyph, layer}], skipped?: [{glyph, layer, reason}]}"
+params = "{label?: string, steps: [{command: id, params?: object}], matchAdded?: {glyphs: [names], layer: id}, everyMaster?: bool = false} → {results: [value], matched?: [{glyph, layer}], skipped?: [{glyph, layer, reason, name?, why?}], apart?: [{glyph, layer, name}], replaced?: [{glyph, layer, name}]}"
 area = "automation"
 milestone = "M1"
-summary = "Runs several commands as one transaction and one undo step: if any step fails, none of them takes effect. The building block of actions, scripts and multi-step agent edits. With `matchAdded`, what the steps add to a layer of a glyph goes to its other master, intermediate and alternate layers that had the same shapes and node types before, at the same place and in the same undo step (crates/engine/src/cmd/node/added.rs)."
+summary = "Runs several commands as one transaction and one undo step: if any step fails, none of them takes effect. The building block of actions, scripts and multi-step agent edits. With `matchAdded`, what the steps add to a layer of a glyph goes to its other master, intermediate and alternate layers that had the same shapes and node types before, at the same place and in the same undo step (crates/engine/src/cmd/node/added.rs). With `everyMaster`, each step that changes how a glyph is built goes to the other layers that blend with the one it names and match it (crates/engine/src/cmd/every_master.rs); the window sends its commands so. A layer that cannot take a step is left alone and listed in `skipped` with `why: refused`, and the others get it."
 ref = "GlyphCraft design, following the sibling apps"
 status = "inferred"
 own = true

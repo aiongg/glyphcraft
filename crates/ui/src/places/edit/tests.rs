@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 use super::eye::Eye;
 use super::texts::{At, Offer, Own, RECORD, Stack, Text, follow, followed, joined};
 use crate::places::testing::{
-    chord, drag, drag_with_space, enter, font, found, go, kept, key, masters, press, rect, show, sides, steps, swipe, window,
+    chord, drag, drag_with_space, enter, font, found, go, kept, key, masters, numbers, press, rect, show, sides, steps, swipe, type_into, window,
 };
 use crate::places::tokens::LIGHT;
 use crate::testing::TestApp;
@@ -655,7 +655,8 @@ fn a_kept_text_keeps_its_size() {
     at_the_upper_left(&mut t);
 }
 
-/// Keys choose by letter, word, line and the whole text, and what is typed takes the place of the choice.
+/// Keys choose by letter, line and the whole text, and what is typed takes the place of the choice. Alt with an arrow leaves
+/// the caret where it is.
 #[test]
 fn keys_select_what_typing_replaces() {
     let after = |keys: &[(&str, serde_json::Value)]| {
@@ -673,8 +674,8 @@ fn keys_select_what_typing_replaces() {
     assert_eq!(after(&[("Home", shift.clone())]), "o");
     assert_eq!(after(&[("a", json!({"cmd": true}))]), "o");
     assert_eq!(after(&[("ArrowLeft", shift.clone()), ("ArrowLeft", shift.clone())]), "hno ho");
-    assert_eq!(after(&[("ArrowLeft", json!({"alt": true}))]), "hno ohnh");
-    assert_eq!(after(&[("ArrowLeft", json!({"alt": true, "shift": true}))]), "hno o");
+    assert_eq!(after(&[("ArrowLeft", json!({"alt": true}))]), "hno hnho");
+    assert_eq!(after(&[("ArrowLeft", json!({"alt": true, "shift": true}))]), "hno hnho");
     assert_eq!(after(&[("Home", json!({"cmd": true}))]), "ohno hnh");
     assert_eq!(after(&[("Home", json!({"cmd": true})), ("End", json!({"cmd": true, "shift": true}))]), "o");
 }
@@ -953,9 +954,14 @@ fn a_line_is_selected_as_a_whole_beside_its_letters() {
     let (foot, paper) = (on_screen(&t, 0.0, 100.0), t.app.view.canvas.rect);
     key(&mut t, "Backspace", json!({}));
     assert_eq!(written(&t), ["no"], "a held letter is no line");
+    // The same key turns a drawing again, once something was turned.
+    t.ok("engine.execute", json!({"command": "transform.mirrorHorizontal", "params": {"glyph": "n"}}));
+    t.frames(3);
     click(&mut t, pos2(paper.right() - 40.0, foot.y));
     chord(&mut t, "d");
     assert_eq!(written(&t), ["no", "no"]);
+    let turns = t.app.session.journal().iter().filter(|(id, _)| id.starts_with("transform.")).count();
+    assert_eq!(turns, 1, "the line is copied and nothing is turned");
     click(&mut t, pos2(paper.right() - 40.0, foot.y));
     key(&mut t, "Backspace", json!({}));
     assert_eq!(written(&t), ["no"]);
@@ -1632,9 +1638,10 @@ fn seldom_used_tools_are_on_the_rail_and_in_the_search() {
 }
 
 /// An anchor that is not selected must not look as if it were: only a selected one has the color of what one holds.
+/// The letter is large, for with little room the others have no name.
 #[test]
 fn only_a_selected_anchor_has_the_color_of_the_selection() {
-    let mut s = with_text("n", 200.0);
+    let mut s = with_text("n", 300.0);
     let glyph = s.font().unwrap().glyph("n").unwrap().clone();
     for (name, x) in [("bottom", 100.0), ("top", 300.0)] {
         for layer in glyph.layers.iter().filter(|l| !l.anchors.iter().any(|a| a.name == name)) {
@@ -1682,6 +1689,74 @@ fn the_bar_shows_the_node_the_next_click_adds() {
     go(&mut t, json!({"place": "edit", "tool": "rapid"}));
     assert_eq!(on(&mut t), ["Corner"], "it stays");
     assert_eq!(t.app.tools.options.rapid.held(glyphcraft_tools::Modifiers::CMD.with_alt()), glyphcraft_tools::rapid::RapidMode::Tangent);
+}
+
+/// Smoothing in the bar of the Pencil changes the line that was drawn, from the way of the hand, until its nodes are touched;
+/// the thickness there and with the pens is that of the selected line.
+#[test]
+fn the_bar_of_the_pencil_changes_the_line_just_drawn() {
+    use glyphcraft_engine::model::Path;
+    let mut t = edit_of(with_text("n", 400.0));
+    key(&mut t, "n", json!({}));
+    assert_eq!(tool(&t), "pencil");
+    let had = shapes_of(&t, "n").len();
+    let line = |t: &TestApp| -> Path {
+        let all = shapes_of(t, "n");
+        assert_eq!(all.len(), had + 1);
+        let Some(Shape::Path(path)) = all.last() else { panic!("{all:?}") };
+        path.clone()
+    };
+    let count = |path: &Path| path.nodes.iter().filter(|n| n.on_curve()).count();
+    let way: Vec<egui::Pos2> = (0..=60u8)
+        .map(|i| {
+            let x = f64::from(i) * 8.0;
+            on_screen(&t, x, 300.0 + 90.0 * (x / 60.0).sin() + f64::from(i % 3) * 3.0)
+        })
+        .collect();
+    let button = |pos, pressed| Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
+    let last = way[way.len() - 1];
+    t.frame_with(vec![Event::PointerMoved(way[0])]);
+    t.frame_with(vec![button(way[0], true)]);
+    for at in &way[1..] {
+        t.frame_with(vec![Event::PointerMoved(*at)]);
+    }
+    t.frame_with(vec![button(last, false)]);
+    t.frames(4);
+
+    let set = |t: &mut TestApp, name: &str, to: &str| {
+        let id = numbers(t, name).remove(0);
+        type_into(t, &id, to);
+    };
+    let before = steps(&t);
+    set(&mut t, "Smoothing", "0");
+    let close = line(&t);
+    set(&mut t, "Smoothing", "90");
+    let calm = line(&t);
+    assert!(count(&calm) < count(&close), "{} and {} nodes", count(&calm), count(&close));
+    assert_eq!((steps(&t), calm.nodes[0].point()), (before + 2, close.nodes[0].point()));
+    set(&mut t, "Smoothing", "0");
+    assert_eq!(line(&t).nodes, close.nodes, "from the way of the hand, not from the calm line");
+
+    set(&mut t, "Stroke thickness", "36");
+    let width = |t: &TestApp| line(t).info.attrs.stroke_width.clone();
+    assert_eq!(width(&t), Some(glyphcraft_engine::model::Dimension::Number(36.0)));
+    assert_eq!((line(&t).nodes, t.app.tools.options.pencil_stroke), (close.nodes.clone(), 36.0));
+
+    // The bar of a pen has the same field.
+    key(&mut t, "p", json!({}));
+    assert_eq!(tool(&t), "draw");
+    set(&mut t, "Stroke thickness", "50");
+    assert_eq!((width(&t), t.app.tools.options.stroke), (Some(glyphcraft_engine::model::Dimension::Number(50.0)), 50.0));
+    key(&mut t, "n", json!({}));
+
+    // A node that was moved ends it: the number is for the next line again.
+    let layer = t.app.session.font().unwrap().glyph("n").unwrap().layers[0].id.clone();
+    let move_one = json!({"glyph": "n", "layer": layer, "points": [[had, 0]], "dx": 5, "dy": 0});
+    t.ok("engine.execute", json!({"command": "selection.move", "params": move_one}));
+    t.frames(4);
+    let moved = line(&t);
+    set(&mut t, "Smoothing", "90");
+    assert_eq!((line(&t).nodes, t.app.tools.options.smoothing), (moved.nodes, 90.0));
 }
 
 /// The canvas that draws the held letter covers the paper: the others are painted on it, once.
@@ -1905,14 +1980,14 @@ fn a_number_under_the_letter_is_typed_whatever_tool_is_on() {
         show(&mut t, "view.showInfo");
         key(&mut t, name, json!({}));
         let before = steps(&t);
-        // Properties has a Width of its own.
+        // It is called by its value too. Properties and the options bar have a width of their own.
         let (foot, paper) = (on_screen(&t, 0.0, 0.0).y, t.app.view.canvas.rect);
         let all = t.ok("ui.elements", json!({"limit": 2000}));
         let at = |e: &Value| {
             let [left, top, right, bottom] = [0, 1, 2, 3].map(|i| e["rect"][i].as_f64().unwrap() as f32);
             pos2((left + right) / 2.0, (top + bottom) / 2.0)
         };
-        let mut under = all["elements"].as_array().unwrap().iter().filter(|e| e["label"] == "Width").map(at);
+        let mut under = all["elements"].as_array().unwrap().iter().filter(|e| e["label"].as_str().is_some_and(|n| n.starts_with("Width "))).map(at);
         let number = under.find(|at| paper.contains(*at) && at.y > foot).unwrap_or_else(|| panic!("it stands under the letter"));
         click(&mut t, number);
         chord(&mut t, "a");

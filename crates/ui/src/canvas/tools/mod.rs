@@ -26,7 +26,7 @@ use glyphcraft_engine::model::glyphdata::GlyphData;
 use glyphcraft_engine::model::{Font, Layer, LayerSide, Master};
 use glyphcraft_tools::options::Measures;
 use glyphcraft_tools::toolbox::Keyboard;
-use glyphcraft_tools::{KeyEvent, Modifiers, Overlay, OverlayKind, PointerEvent, Scene, Selection, ToolOptions, Toolbox};
+use glyphcraft_tools::{KeyEvent, Modifiers, Overlay, OverlayKind, PointerEvent, PointerKind, Scene, Selection, ToolOptions, Toolbox};
 
 use crate::app::{GlyphCraftApp, ViewState};
 use crate::shell::masters;
@@ -40,6 +40,18 @@ pub enum ToolInput {
     Modifiers(Modifiers),
     /// A key going down or coming up.
     Key(KeyEvent),
+}
+
+impl ToolInput {
+    /// Whether it only passes by: the pointer over the canvas with no button down, or a modifier key, which may be held for a
+    /// field that has the keyboard. What a tool does on it goes through `GlyphCraftApp::apply_msg` as messages of their own.
+    pub fn passes_by(&self) -> bool {
+        match self {
+            ToolInput::Pointer(event) => event.kind == PointerKind::Move,
+            ToolInput::Modifiers(_) => true,
+            ToolInput::Key(_) => false,
+        }
+    }
 }
 
 /// What the selection belongs to: the edited glyph, its active layer and the edited side.
@@ -105,8 +117,16 @@ pub struct Tools {
     before: Option<Selection>,
     /// Which weights do not get the change that is shown before it is kept, for the status line.
     left_out: Option<String>,
+    /// A tool works with the pointer now: what it draws, erases, cuts or moves is for the master in use
+    /// (`shell::every_master`). A key, such as Delete, is no work of the pointer, but for Backspace, which takes back the
+    /// last node of a path that is being drawn.
+    pub by_tool: bool,
+    /// That Backspace works now.
+    pub by_key: bool,
     /// The document revision the selection was last checked against.
     checked: Option<(u64, u64)>,
+    /// What the canvas showed at that check.
+    shown: Option<SceneOptions>,
     /// The modifiers the toolbox last saw.
     mods: Modifiers,
     /// The edited side's placed image is selected (`canvas::images`); it belongs to the same target as the selection.
@@ -141,7 +161,10 @@ impl Default for Tools {
             target: None,
             before: None,
             left_out: None,
+            by_tool: false,
+            by_key: false,
             checked: None,
+            shown: None,
             mods: Modifiers::NONE,
             image: false,
             over: Over::Nothing,
@@ -193,6 +216,11 @@ fn rename_target(target: &mut Option<Target>, old: &str, new: &str) {
 }
 
 impl Tools {
+    /// Whether a path is being drawn: begun with the Draw tool, and neither closed nor left yet.
+    pub fn drawing(&self) -> bool {
+        self.toolbox.active_id() == "draw" && self.toolbox.open()
+    }
+
     /// The nodes last selected in the edit view in `glyph` of document `document`, by shape and node; `None` when none
     /// were, or when the selection was last cleared there.
     pub fn remembered(&self, document: u64, glyph: &str) -> Option<&BTreeSet<(usize, usize)>> {
@@ -216,6 +244,11 @@ impl Tools {
         } else if self.nodes.len() < MAX_REMEMBERED || self.nodes.contains_key(&key) {
             self.nodes.insert(key, self.selection.points.clone());
         }
+    }
+
+    /// Has the next [`apply::sync`] check the selection: it was replaced by one nothing has checked.
+    pub fn recheck(&mut self) {
+        self.shown = None;
     }
 
     /// Takes the selection out, leaving none: its tab goes behind another. A running interaction is not cancelled
@@ -315,9 +348,18 @@ pub fn edit_target(font: &Font, view: &ViewState, focus: Option<&Vec<usize>>) ->
     edit
 }
 
-/// What the canvas shows besides the edited side.
+/// What the canvas shows, for the tool in use.
 pub fn scene_options(view: &ViewState) -> SceneOptions {
-    SceneOptions { background: view.display.background, guides: view.display.guides, extra_nodes: view.display.extra_nodes }
+    let on = &view.display;
+    let options = SceneOptions {
+        background: on.background,
+        guides: on.guides,
+        extra_nodes: on.extra_nodes,
+        nodes: on.nodes,
+        anchors: on.anchors,
+        annotations: on.annotations,
+    };
+    options.for_tool(view.tool)
 }
 
 /// The glyph the canvas edits: the shown one, else the font's first.

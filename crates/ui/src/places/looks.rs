@@ -9,7 +9,7 @@ use std::collections::{HashMap, VecDeque};
 
 use craft::theme::{ColorToken as T, Contrast, Mode, Rgba, Tokens, contrast_ratio, ensure_contrast, over, relative_luminance, text_contrast_min};
 use craft::ui::runtime::env::Env;
-use egui::{Color32, Ui};
+use egui::{Color32, Painter, Ui};
 
 use super::theme;
 use super::tokens::{DARK, LIGHT, Look};
@@ -65,7 +65,15 @@ thread_local! {
 
 /// The look of the theme `ui` is drawn in.
 pub(super) fn of(ui: &Ui) -> &'static Look {
-    let env = Env::of(ui);
+    of_env(&Env::of(ui))
+}
+
+/// The look of the window `painter` draws in, for a drawing that is handed no `Ui`.
+pub(super) fn of_painter(painter: &Painter) -> &'static Look {
+    of_env(&Env::of_root(painter.ctx()))
+}
+
+fn of_env(env: &Env) -> &'static Look {
     let view = env.view();
     LOOKS.with_borrow_mut(|looks| looks.get(env.tokens.key(), || from_tokens(env.tokens.tokens(), view.mode(), view.contrast())))
 }
