@@ -86,15 +86,15 @@ struct Seen {
     image: bool,
     /// What was selected for the drawing a command is about to make ([`Past::expect_next`]).
     next: Option<Selection>,
-    /// Steps were made or taken since: the numbers are of an older drawing.
-    stale: bool,
+    /// How far the documents' lists of what happened to their steps were read when this was seen.
+    read: u64,
     /// The name the glyph had until the command that ran last renamed it.
     old_name: Option<String>,
 }
 
 impl Seen {
     /// `target` as it is drawn in the active document.
-    fn of(session: &Session, target: &Target, live: &Live<'_>) -> Option<Self> {
+    fn of(session: &Session, target: &Target, live: &Live<'_>, read: u64) -> Option<Self> {
         let doc = session.active()?;
         let glyph = Arc::clone(doc.font.glyph(&target.glyph)?);
         layer_of(&glyph, target)?;
@@ -107,7 +107,7 @@ impl Seen {
             focus: live.focus.clone(),
             image: *live.image,
             next: None,
-            stale: false,
+            read,
             old_name: None,
         })
     }
@@ -119,6 +119,11 @@ impl Seen {
             target.glyph.clone_from(name);
         }
         Selected { target, selection: self.selection.clone(), focus: self.focus.clone(), image: self.image }
+    }
+
+    /// What is selected here, with the numbers it has in `now`, a drawing of the same target.
+    fn brought_to(&self, now: &Seen) -> (Selection, Option<Vec<usize>>) {
+        if self.is_drawn_as(now) { (self.selection.clone(), self.focus.clone()) } else { (carried(self, now), carried_focus(self, now)) }
     }
 
     /// Whether `now`, the same target, has the same glyph and global guides.
@@ -143,8 +148,6 @@ enum Why {
     Travelled,
     /// The command took back steps. That its reply selects nothing says no more than that what it made is gone.
     Withdrew,
-    /// A drag or a dialog ended without a step.
-    Ended,
 }
 
 /// What a tab that does not show had selected ([`Past::park`]).
@@ -168,8 +171,10 @@ pub struct Past {
     now: Option<Seen>,
     /// [`Past::now`] as it was when the running interaction began.
     began: Option<Seen>,
-    /// Something else was selected while it runs: its end leaves that.
+    /// Something else was selected while it runs, or another target was shown: its end leaves what is selected then.
     chosen: bool,
+    /// [`Past::began`] of an interaction that ended without a step, until the next [`Past::follow`].
+    ended: Option<Seen>,
     back: Option<Back>,
     /// The newest step, while what is selected after it is not known yet.
     open: Option<u64>,
@@ -179,8 +184,10 @@ impl Past {
     /// Brings `live`, which is of `target`, in line with the font as it is now. Call it before a command
     /// or an interaction and after it. `target` is what is edited now, or `None` for nothing; `tab` is the tab that shows.
     ///
+    /// - An interaction ended without a step: they are what they were when it began, unless something else was selected
+    ///   or another target shown while it ran. What its previews took away or returned is not a choice.
     /// - The glyph and its global guides are as before: they stay.
-    /// - Undo, redo or a cancelled interaction changed them: they are what they were then, when that is known.
+    /// - Undo or redo changed them: they are what they were then, when that is known.
     /// - A command changed them and said what is selected ([`Past::expect_next`]): the selection is that.
     /// - Anything else changed them: they are looked for again, unless they were replaced since the last call.
     /// - Another target: they stay as the caller set them.
@@ -189,9 +196,9 @@ impl Past {
     /// Returns whether it changed them.
     pub fn follow(&mut self, session: &Session, tab: Option<u64>, target: Option<&Target>, live: Live<'_>) -> bool {
         self.read_steps(session, tab);
-        let back = self.back.take();
+        let (back, ended) = (self.back.take(), self.ended.take());
         let was = self.now.take();
-        let Some(mut seen) = target.and_then(|target| Seen::of(session, target, &live)) else {
+        let Some(mut seen) = target.and_then(|target| Seen::of(session, target, &live, self.read)) else {
             return false;
         };
         let Live { selection, focus, image } = live;
@@ -200,18 +207,35 @@ impl Past {
         let was = was.filter(|was| was.document == seen.document && was.target == seen.target);
         let given = was.as_ref().is_some_and(|was| was.next.as_ref() == Some(&*selection));
         let back = back.filter(|back| back.document == seen.document && back.selected.target == seen.target);
-        self.chosen |= self.began.is_some() && was.is_some() && !given && !untouched;
-        let back = back.filter(|back| back.why != Why::Ended || given || untouched);
-        // The last preview may have looked as at the start, and what an earlier one took away is not selected any more.
-        let ended = !given && back.as_ref().is_some_and(|back| back.why == Why::Ended);
+        let kept = was.as_ref().is_some_and(|was| given || (untouched && was.focus == *focus && was.image == *image));
+        self.chosen |= self.began.is_some() && !kept;
+        // The last preview may have looked as at the start, and what an earlier one took away is not selected any more. A
+        // tab that was parked when the interaction began may have been seen in an older drawing.
+        let ended = ended.filter(|began| kept && began.document == seen.document && began.target == seen.target);
+        let ended = ended.map(|began| (began.brought_to(&seen), began.image));
         match (was, back) {
-            (Some(was), _) if !ended && was.is_drawn_as(&seen) => {
-                if given {
-                    // Still waiting for the command: what was selected until now is kept.
-                    self.now = Some(Seen { selection: was.selection, next: was.next, ..seen });
-                    return false;
+            (Some(was), _) if given && was.is_drawn_as(&seen) => {
+                // Still waiting for the command: what was selected until now is kept.
+                let mut before = was.selection;
+                if let Some(((selection, paths), of_image)) = ended {
+                    before = selection;
+                    (seen.focus, seen.image) = (paths, of_image);
+                }
+                let changed = seen.focus != *focus || seen.image != *image;
+                focus.clone_from(&seen.focus);
+                *image = seen.image;
+                self.now = Some(Seen { selection: before, next: was.next, ..seen });
+                return changed;
+            }
+            _ if ended.is_some() => {
+                if let Some(((selection, paths), of_image)) = ended {
+                    if !given {
+                        seen.selection = selection;
+                    }
+                    (seen.focus, seen.image) = (paths, of_image);
                 }
             }
+            (Some(was), _) if was.is_drawn_as(&seen) => {}
             (_, Some(Back { selected, why, .. })) => {
                 if !given || why == Why::Withdrew {
                     (seen.selection, seen.image) = (selected.selection, selected.image);
@@ -258,7 +282,7 @@ impl Past {
             return;
         }
         let began = self.began.take();
-        let start = began.as_ref().or(self.now.as_ref()).filter(|seen| !seen.stale).map(|seen| (seen.document, seen.selected()));
+        let start = began.as_ref().or(self.now.as_ref()).map(|seen| (seen.document, seen.read, seen.selected()));
         let active = session.active().map(|doc| doc.id);
         let (after, mut last) = (self.read, self.read);
         for doc in session.documents() {
@@ -266,10 +290,10 @@ impl Past {
             let Some(&(place, _)) = changes.last() else { continue };
             last = last.max(place);
             let known = !doc.step_changes_lost(after);
-            if let Some(now) = self.now.as_mut().filter(|now| now.document == doc.id) {
-                now.stale = true;
-            }
-            let start = start.as_ref().filter(|(document, _)| known && *document == doc.id).map(|(_, selected)| selected.clone());
+            // What was seen before other steps has the numbers of an older drawing: a parked tab, or a target that was left.
+            let of_now = |seen: u64| !doc.step_changes_lost(seen) && doc.step_changes(seen).len() == changes.len();
+            let start = start.as_ref().filter(|(document, seen, _)| known && *document == doc.id && of_now(*seen));
+            let start = start.map(|(.., selected)| selected.clone());
             let back = self.replay(doc.id, tab, changes, start);
             if active == Some(doc.id) {
                 self.back = back;
@@ -277,13 +301,14 @@ impl Past {
         }
         if last > after {
             self.read = last;
+            self.ended = None;
             if let Some(now) = &mut self.now {
                 now.old_name = None;
             }
             self.records.retain(|&step, record| session.documents().iter().any(|doc| doc.id == record.document && doc.history.has_step(step)));
             self.limit();
-        } else if let Some(began) = began.filter(|_| !self.chosen) {
-            self.back = Some(Back { document: began.document, selected: began.selected(), why: Why::Ended });
+        } else if self.back.is_none() && !self.chosen && began.is_some() {
+            self.ended = began;
         }
     }
 
@@ -347,9 +372,20 @@ impl Past {
 
     /// The selection a command returned stands, also when it made no other drawing: the next [`Past::follow`] takes it.
     pub fn accept(&mut self) {
-        if let Some(now) = &mut self.now {
-            now.next = None;
+        if let Some(now) = &mut self.now
+            && let Some(next) = now.next.take()
+        {
+            now.selection = next;
         }
+    }
+
+    /// `live` is what a check left of the selection after [`Past::follow`]: nobody selected something else.
+    pub fn checked(&mut self, live: &Live<'_>) {
+        let Some(now) = &mut self.now else { return };
+        let selection = if now.next.is_some() { now.next.get_or_insert_default() } else { &mut now.selection };
+        selection.clone_from(live.selection);
+        now.focus.clone_from(live.focus);
+        now.image = *live.image;
     }
 
     /// Another target is about to be edited.
@@ -358,9 +394,10 @@ impl Past {
         self.now = None;
     }
 
-    /// Another tab is about to show.
-    pub fn park(&mut self) -> Parked {
-        (self.began, self.back, self.open) = (None, None, None);
+    /// Another tab is about to show than `tab`, in which the steps up to now were made.
+    pub fn park(&mut self, session: &Session, tab: Option<u64>) -> Parked {
+        self.read_steps(session, tab);
+        (self.began, self.ended, self.back, self.open) = (None, None, None, None);
         Parked(self.now.take())
     }
 

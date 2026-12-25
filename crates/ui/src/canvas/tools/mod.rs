@@ -274,6 +274,11 @@ impl Tools {
         }
     }
 
+    /// [`Past::checked`]: what [`apply::sync`] left of the selection is what is selected.
+    fn left(&mut self) {
+        self.past.checked(&Live { selection: &mut self.selection, focus: &mut self.focus, image: &mut self.image });
+    }
+
     /// Selects `selection`, whose numbers are of the drawing the command makes that runs next. Undo brings back what is
     /// selected now. A view posts [`ViewMsg::SelectForNext`](crate::app::ViewMsg::SelectForNext) right before the command.
     pub fn select_for_next(&mut self, session: &Session, tab: Option<u64>, selection: Selection) {
@@ -297,9 +302,9 @@ impl Tools {
         self.shown = None;
     }
 
-    /// Takes the selection out, leaving none: its tab goes behind another. A running interaction is not cancelled
-    /// here; tabs switch between messages, when none runs.
-    pub fn park(&mut self) -> ParkedSelection {
+    /// Takes the selection out, leaving none: its tab `tab` goes behind another. A running interaction is not cancelled
+    /// here; its end leaves the selection of the tab that shows then.
+    pub fn park(&mut self, session: &Session, tab: Option<u64>) -> ParkedSelection {
         self.remember();
         self.checked = None;
         self.before = None;
@@ -309,7 +314,7 @@ impl Tools {
             selection: std::mem::replace(&mut self.selection, Selection::new()),
             focus: self.focus.take(),
             target: self.target.take(),
-            past: self.past.park(),
+            past: self.past.park(session, tab),
         }
     }
 
