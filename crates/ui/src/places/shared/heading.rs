@@ -87,6 +87,10 @@ mod tests {
     #[test]
     fn a_press_on_the_label_a_glyph_has_changes_no_color() {
         let mut t = started();
+        let mut window = t.ok("ui.inspect", json!({}))["places"]["window"].clone();
+        window["first"]["right"] = json!({"open": true, "width": 232.0});
+        t.ok("engine.execute", json!({"command": "places.arrange", "params": {"window": window}}));
+        t.frames(3);
         go(&mut t, json!({"place": "weights", "glyph": "n", "view": "letter"}));
         t.ok("engine.execute", json!({"command": "glyph.setColorLabel", "params": {"glyphs": ["n"], "color": "yellow"}}));
         t.frames(3);

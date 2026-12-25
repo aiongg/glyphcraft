@@ -365,8 +365,8 @@ fn label_in(node: &RuleNode) -> Option<Asks> {
             else {
                 return None;
             };
-            let all = [RuleOp::Is, RuleOp::IsNot].into_iter().flat_map(|op| (0..LABELS).map(move |nth| (*property, op, Sought::Label(nth))));
-            all.into_iter().find(|(property, op, sought)| label_node(*property, *op, *sought) == *node)
+            let mut all = [RuleOp::Is, RuleOp::IsNot].into_iter().flat_map(|op| (0..LABELS).map(move |nth| (*property, op, Sought::Label(nth))));
+            all.find(|(property, op, sought)| label_node(*property, *op, *sought) == *node)
         }
     }
 }
@@ -755,7 +755,7 @@ mod tests {
     }
 
     /// A label one picks finds every color that reads as it, stays one rule when it is kept, and "is not" finds the others. A
-    /// rule with one color of a label finds that color alone and goes by the color's name.
+    /// rule with one color of a label finds that color alone.
     #[test]
     fn a_rule_about_a_label_finds_all_its_colors() {
         use glyphcraft_model::ColorLabel;
