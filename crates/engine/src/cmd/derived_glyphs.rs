@@ -510,7 +510,11 @@ fn derive_layer(
         }
     }
     if dropped > 0 {
-        warnings.push(format!("{dropped} image or unread shape(s) of layer `{}` were left out", src.id));
+        warnings.push(format!(
+            "{dropped} {image} of layer `{}` were left out",
+            src.id,
+            image = glyphcraft_model::noun(dropped, "image or unread shape", "images or unread shapes")
+        ));
     }
     for a in &src.anchors {
         let mut a = a.clone();

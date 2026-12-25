@@ -325,7 +325,10 @@ pub(super) fn parse_levels(p: &Params<'_>, rows: &[Value], depth: u8, limit: u8)
     for (i, row) in rows.iter().enumerate() {
         let Some(text) = row.as_str() else { return Err(p.bad(format!("`rows`: row {i} is not a string"))) };
         if !text.is_ascii() || text.len() > side * per || text.len() % per != 0 {
-            return Err(p.bad(format!("`rows`: row {i} must hold at most {side} pixels of {per} character(s) each, from `.`, `#` and hex digits")));
+            return Err(p.bad(format!(
+                "`rows`: row {i} must hold at most {side} pixels of {per} {character} each, from `.`, `#` and hex digits",
+                character = glyphcraft_model::noun(per, "character", "characters")
+            )));
         }
         let w = text.len() / per;
         match width {
