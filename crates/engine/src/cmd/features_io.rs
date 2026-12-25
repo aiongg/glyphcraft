@@ -46,6 +46,7 @@ use glyphcraft_spacing::kerning::{Direction, GroupSide, Position, Side, facing, 
 use glyphcraft_spacing::{metrics_source, round_half_up};
 use serde_json::{Value, json};
 
+use super::features_compile::Includes;
 use super::subset_source_fea::Pruner;
 use super::*;
 use crate::EngineError;
@@ -255,6 +256,8 @@ struct Inliner {
     /// Every included file must lie inside `root`. Otherwise it may lie beside it, as for the compiler, which refuses
     /// only names that begin at the top of the file system.
     inside: bool,
+    /// Texts that stand for files on disk: those changed in the document and not written yet.
+    texts: glyphcraft_fea::IncludeTexts,
     cache: HashMap<PathBuf, std::sync::Arc<str>>,
     statements: usize,
     /// The files read, relative to `root`, in the order first read.
@@ -270,6 +273,15 @@ impl Inliner {
         Ok(())
     }
 
+    /// The canonical path of the file at `file`. One that has a text in `texts` may be gone from the disk.
+    fn real(&self, file: &std::path::Path) -> Option<PathBuf> {
+        if let Ok(path) = canonical(file) {
+            return Some(path);
+        }
+        let gone = canonical(file.parent()?).ok()?.join(file.file_name()?);
+        self.texts.get(&gone).is_some().then_some(gone)
+    }
+
     /// The file `raw` names, from `dir` (the including file's folder): its canonical path and
     /// text.
     /// `line` gives the statement's line number, counted only for an error message.
@@ -282,7 +294,7 @@ impl Inliner {
         }
         let mut found = None;
         for candidate in [self.root.join(raw), dir.join(raw)] {
-            if let Ok(path) = canonical(&candidate) {
+            if let Some(path) = self.real(&candidate) {
                 if self.inside && !path.starts_with(&self.root) {
                     return Err(format!("the included file `{}` lies outside the folder of the imported file", clip(raw)));
                 }
@@ -299,7 +311,16 @@ impl Inliner {
         if self.cache.len() >= glyphcraft_fea::MAX_INCLUDE_FILES {
             return Err(format!("the file includes more than {} files", glyphcraft_fea::MAX_INCLUDE_FILES));
         }
-        let text: std::sync::Arc<str> = read_text(&path, MAX_TEXT_BYTES)?.into();
+        // What the compiler may not read is not read here either.
+        if !self.inside
+            && let Some(check) = crate::file_access::include_check()
+        {
+            (check.0)(&path)?;
+        }
+        let text: std::sync::Arc<str> = match self.texts.get(&path) {
+            Some(text) => text.strip_prefix('\u{feff}').map_or_else(|| text.clone(), Into::into),
+            None => read_text(&path, MAX_TEXT_BYTES)?.into(),
+        };
         self.cache.insert(path.clone(), text.clone());
         let shown = path.strip_prefix(&self.root).map(|p| p.to_string_lossy().replace('\\', "/")).unwrap_or_else(|_| raw.to_string());
         if self.files.len() < MAX_REPORTED {
@@ -372,9 +393,10 @@ impl Placed {
     }
 }
 
-/// `features` with the files that its entries include from the folder `dir`. An entry that is turned off stays as it is.
-pub(super) fn with_files(features: &Features, dir: Option<&std::path::Path>) -> std::result::Result<Placed, String> {
-    let mut inliner = Inliner { root: PathBuf::new(), inside: false, cache: HashMap::new(), statements: 0, files: Vec::new() };
+/// `features` with the files that its entries include, read as `from` has them. An entry that is turned off stays as it is.
+pub(super) fn with_files(features: &Features, from: &Includes<'_>) -> std::result::Result<Placed, String> {
+    let mut inliner =
+        Inliner { root: PathBuf::new(), inside: false, texts: from.texts.clone(), cache: HashMap::new(), statements: 0, files: Vec::new() };
     let mut placed = features.clone();
     let mut entries = HashSet::new();
     let mut total = 0usize;
@@ -384,7 +406,7 @@ pub(super) fn with_files(features: &Features, dir: Option<&std::path::Path>) -> 
                 continue;
             }
             if entries.is_empty() {
-                let dir = dir.ok_or("the files its feature code includes can't be read: save the font beside them first")?;
+                let dir = from.dir.ok_or("the files its feature code includes can't be read: save the font beside them first")?;
                 inliner.root = canonical(dir).map_err(|e| format!("cannot open {}: {e}", dir.display()))?;
             }
             let (mut out, root) = (String::new(), inliner.root.clone());
@@ -963,7 +985,8 @@ fn read_file(p: &Params, file: &str) -> Result<(String, Vec<String>)> {
     }
     let canonical = canonical(path).map_err(|e| p.bad(format!("cannot open {}: {e}", path.display())))?;
     let root = canonical.parent().map(std::path::Path::to_path_buf).unwrap_or_default();
-    let mut inliner = Inliner { root: root.clone(), inside: true, cache: HashMap::new(), statements: 0, files: Vec::new() };
+    let mut inliner =
+        Inliner { root: root.clone(), inside: true, texts: Default::default(), cache: HashMap::new(), statements: 0, files: Vec::new() };
     let mut out = String::new();
     inliner.inline(&text, &root, 0, &mut out).map_err(|e| p.bad(e))?;
     Ok((out, inliner.files))
