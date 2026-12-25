@@ -99,8 +99,12 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
             if text.len() > MAX_EDITOR_BYTES {
                 return Err(format!("the editor holds at most {} MiB", MAX_EDITOR_BYTES >> 20));
             }
-            app.view.commands.console.editor = text.to_string();
-            app.view.commands.console.lend_text();
+            let console = &mut app.view.commands.console;
+            // The same text stays whose it is.
+            if console.editor != text {
+                console.editor = text.to_string();
+                console.lend_text();
+            }
             Ok(())
         }
         "macroPanel.runAll" => run_lines(app, None),

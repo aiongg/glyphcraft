@@ -9,7 +9,7 @@ use egui::{Event, Key, Modifiers};
 use glyphcraft_engine::file_access::Scope;
 use serde_json::{Value, json};
 
-use super::scope_tests::{Folders, press_at};
+use super::scope_tests::{Folders, Who, press, press_at};
 use super::{SETTLES, persons};
 use crate::app::console::CONSOLE_COMMAND;
 use crate::dialogs::form;
@@ -160,4 +160,30 @@ fn a_console_line_an_agent_left_runs_with_its_rights() {
     t.frames(SETTLES as usize);
     assert!(file.exists(), "{}", t.app.status);
     assert_eq!(t.app.view.commands.console.history, [line]);
+}
+
+/// The app installs from the indexes of the list by itself. One that a request limited to folders typed in the Add field is not
+/// added by the person's press, and one of a request without limits is.
+#[test]
+fn an_index_an_agent_typed_is_not_added() {
+    for confined in [true, false] {
+        let folders = Folders::new("lent-index");
+        let mut t = TestApp::new();
+        t.ok("engine.execute", json!({"command": "window.pluginManager", "params": {"tab": "indexes"}}));
+        t.frames(4);
+        let all = t.ok("ui.elements", json!({"limit": 2000}));
+        let is_field = |e: &&Value| e["label"].as_str().is_some_and(|label| label.starts_with("New index"));
+        let field = all["elements"].as_array().unwrap().iter().rfind(is_field).unwrap_or_else(|| panic!("no field in {all}"));
+        if confined {
+            folders.confine(&mut t);
+        }
+        t.ok("ui.click", json!({"element": field["id"]}));
+        t.ok("ui.text", json!({"text": folders.outside("index.json")}));
+        t.frames(2 * SETTLES as usize);
+        t.frame_with(vec![key_press(Key::Tab, Modifiers::NONE)]);
+        press(&mut t, Who::Person, "Add");
+        t.frames(4 * SETTLES as usize);
+        let list = t.app.session.settings().get(glyphcraft_engine::extension_index::SOURCES_SETTING).unwrap();
+        assert_eq!(list.to_string().contains("index.json"), !confined, "{list} {}", t.app.status);
+    }
 }

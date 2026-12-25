@@ -206,6 +206,7 @@ fn paths_kept_for_later_stay_inside_the_automation_roots() {
         ("places.go", json!({"place": "edit", "backgroundFont": outside.join("a.ttf")}), "read root"),
         ("places.go", json!({"place": "edit", "importTexts": outside.join("a.txt")}), "read root"),
         ("places.go", json!({"place": "edit", "savePicture": outside.join("a.png")}), "write root"),
+        ("audit.panel.setView", json!({"exportOpen": true, "exportPath": outside.join("a.html")}), "write root"),
         ("tableViewer.openFont", json!({"path": outside.join("a.ttf")}), "read root"),
         ("tableViewer.compareWithFile", json!({"path": outside.join("a.ttf")}), "read root"),
         ("tableViewer.show", json!({"font": outside.join("a.ttf")}), "read root"),

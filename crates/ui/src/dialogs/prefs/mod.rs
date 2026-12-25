@@ -114,7 +114,7 @@ pub struct Local {
     /// The pictures of the themes.
     pub tiles: theme::Tiles,
     /// The text field of the Extensions section's Add.
-    pub new_index: String,
+    pub new_index: crate::dialogs::extension_indexes::NewIndex,
     pub shortcuts: crate::dialogs::settings_shortcuts::ShortcutsInPage,
     /// The section whose body stood last, so that a new one starts at its top.
     pub shown: Option<Page>,

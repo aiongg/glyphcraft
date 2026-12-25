@@ -132,7 +132,8 @@ as a user, or in a container, that can reach only those files.
   A text that a request typed and did not enter is entered as its own when the person goes on elsewhere. Once the person
   types in the field, the whole text is theirs.
 - While a root is set, a request installs no macro (`plugin.installFromFile` of a `.fcmacro` file, or one from an index): the
-  person would run it as their own. A script module can be installed.
+  person would run it as their own. A script module can be installed. An index that a request names lists no macros, and one
+  that it types in the Extension Manager is not added before the person changes it.
 - Two things a request can still see:
   - `ui.elements` and `ui.screenshot` show the window as the person sees it. The first leaves out paths outside, a
     picture does not. So a request can see the titles of open fonts, the names under Recent Files, and the text of an

@@ -20,7 +20,7 @@ use crate::places::testing::{drag, go, numbers, open_beside, sides_of, started};
 use crate::testing::TestApp;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum Who {
+pub(super) enum Who {
     Request,
     Person,
 }
@@ -76,7 +76,7 @@ fn button(t: &mut TestApp, name: &str) -> (egui::Pos2, String) {
     (egui::pos2((x0 + x1) / 2.0, (y0 + y1) / 2.0), found["id"].as_str().unwrap().to_string())
 }
 
-fn press(t: &mut TestApp, who: Who, name: &str) {
+pub(super) fn press(t: &mut TestApp, who: Who, name: &str) {
     let (at, element) = button(t, name);
     match who {
         Who::Request => _ = t.ok("ui.click", json!({"element": element})),

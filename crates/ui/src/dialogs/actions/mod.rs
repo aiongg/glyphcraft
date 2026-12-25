@@ -270,6 +270,8 @@ pub struct ActionsState {
     /// The parameters requests gave, which nobody changed since. The preview, Run and Add work with the rights of who gave them,
     /// whoever has the preview made again or presses the button.
     lent: Lent,
+    /// Who chose the action, until the person changes a parameter: the preview of its first values is for them.
+    chosen_by: Reader,
     /// The set as far as a request made it: it runs with that request's rights until it is cleared or another one opened.
     set_lent: Lent,
     /// What a request typed as the name or path of the sidebar, which stands there still.
@@ -333,11 +335,19 @@ impl ActionsState {
 
     /// Notes who gave the parameters `keys`; `before` are the form's values before that.
     fn give(&mut self, keys: &[String], before: &Map<String, Value>) {
+        if Reader::here().is_free() {
+            self.chosen_by = Reader::PERSON;
+        }
         let none = Map::new();
         let after = self.form.as_ref().map_or(&none, |form| &form.values);
         for key in keys {
             self.lent.given("", key, before, after);
         }
+    }
+
+    /// For whom the preview is made.
+    fn preview_reader(&self) -> Reader {
+        self.lent.reader("", |_| true).unwrap_or_else(|| self.chosen_by.clone())
     }
 
     /// `error` of an action that ran with the rights of who gave the parameters, with which of them are an agent's.
@@ -493,6 +503,7 @@ fn choose(app: &mut GlyphCraftApp, st: &mut ActionsState, id: &str) -> Result<()
     st.command = Some(spec.id.to_string());
     // Its first values come from no request.
     st.lent = Lent::default();
+    st.chosen_by = Reader::here();
     Ok(())
 }
 
@@ -865,8 +876,7 @@ pub fn refresh(app: &mut GlyphCraftApp) {
         return;
     }
     let st = app.view.actions.clone();
-    let rights = st.lent.reader("", |_| true).map_or(Rights::PERSON, |reader| reader.scope());
-    let mut shown = rights.run(|| shown_for(app, &st));
+    let mut shown = st.preview_reader().scope().run(|| shown_for(app, &st));
     // The window shows it to the person, whoever had it made.
     shown.error = shown.error.map(|error| st.explained(error));
     shown.key = Some(key);
@@ -1124,7 +1134,7 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
         st.json = text.to_string();
         st.give(&[JSON_KEY.to_string()], &Map::new());
     }
-    if st.lent.reader("", |_| true) != app.view.actions.lent.reader("", |_| true) {
+    if st.preview_reader() != app.view.actions.preview_reader() {
         // The preview of the same parameters for somebody else is another one.
         st.shown = Shown::default();
     }

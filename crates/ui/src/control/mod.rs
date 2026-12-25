@@ -733,7 +733,8 @@ fn note(app: &mut GlyphCraftApp) {
     if control.entering {
         return;
     }
-    if !drafts::stand(&ctx) {
+    // One in a hidden window is entered when the window shows again.
+    if !drafts::any(&ctx) {
         control.typed = None;
     }
     if control.by == By::Person {
@@ -910,9 +911,17 @@ pub(crate) fn for_reader<T>(app: &mut GlyphCraftApp, scope: &Scope, f: impl FnOn
     let out = within(app, scope, f);
     let posted = std::mem::replace(&mut app.sent, before);
     if !posted.is_empty() {
-        app.control.lent.push(Given { scope: scope.clone(), msgs: posted, why: LEFT });
+        lend(app, Given { scope: scope.clone(), msgs: posted, why: LEFT });
     }
     out
+}
+
+/// Has `given` run in the next frame, which a window at rest would not draw.
+fn lend(app: &mut GlyphCraftApp, given: Given) {
+    app.control.lent.push(given);
+    if let Some(ctx) = &app.window {
+        ctx.request_repaint();
+    }
 }
 
 /// Posts `msgs`, what was pressed or entered in Settings, for whoever did it, as [`pressed`] has it. They are for the window,
@@ -929,7 +938,7 @@ pub(crate) fn post_pressed(app: &mut GlyphCraftApp, msgs: Vec<crate::app::Msg>) 
     let scope = app.control.scope();
     // It is taken for the agent's, but the person may have pressed it.
     if scope.is_request() && (app.control.person_waits || app.window.as_ref().is_some_and(gate::holding)) {
-        app.control.lent.push(Given { scope, msgs, why: AGAIN });
+        lend(app, Given { scope, msgs, why: AGAIN });
     } else {
         app.sent.extend(msgs);
     }

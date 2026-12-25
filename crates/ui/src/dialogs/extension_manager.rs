@@ -111,7 +111,7 @@ pub struct ManagerDialog {
     kind: usize,
     query: String,
     /// The Indexes tab's Add field.
-    new_index: String,
+    new_index: extension_indexes::NewIndex,
     /// The search text posted and not yet in the app's state.
     posted_query: Option<String>,
     /// The selected row's id.
@@ -131,7 +131,7 @@ impl ManagerDialog {
             state: 0,
             kind: 0,
             query: view.query.clone(),
-            new_index: String::new(),
+            new_index: extension_indexes::NewIndex::default(),
             posted_query: None,
             selected: None,
             posted: Vec::new(),
