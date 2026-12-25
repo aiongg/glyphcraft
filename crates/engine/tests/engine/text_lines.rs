@@ -623,7 +623,8 @@ fn a_letter_a_feature_puts_in_has_the_width_of_its_form_for_a_range() {
     assert_eq!(widths(&mut s, &as_drawn), row(560.0, 640.0), "a caller that draws the master itself");
 
     s.edit("V no longer blends", |font| {
-        let Some(Shape::Path(path)) = font.glyph_mut("V")?.layer_mut("thin").unwrap().shapes.first_mut() else { panic!("no path") };
+        let mut glyph = font.glyph_mut("V")?;
+        let Some(Shape::Path(path)) = glyph.layer_mut("thin").unwrap().shapes.first_mut() else { panic!("no path") };
         path.nodes.pop();
         Ok(())
     })
