@@ -231,7 +231,7 @@ pub fn settle_layers(old: &Font, next: &mut Font, source: &Source<'_>, done: &Re
 
 fn settle_layer(was: Option<&Layer>, file: &Layer, now: &Layer, glyph: &str, report: &mut RemapReport) -> Option<Layer> {
     let ids = || {
-        let of = |side| hints(now, side).iter().map(|hint| hint.id).chain(now.parts(side).guides.iter().map(|guide| guide.id));
+        let of = move |side| hints(now, side).iter().map(|hint| hint.id).chain(now.parts(side).guides.iter().map(|guide| guide.id));
         SIDES.into_iter().flat_map(of)
     };
     let drawn_as = |there: &Layer| SIDES.into_iter().all(|side| there.parts(side).shapes == now.parts(side).shapes);
