@@ -431,7 +431,7 @@ impl Text {
     /// As the record and [`Stack::saved`] hold it.
     pub(super) fn saved(&self, font: Option<&Font>) -> Value {
         let mut out = json!({
-            "text": spell(self.items.items()), "weight": write_at(&self.at, font), "size": self.size, "lead": self.lead,
+            "text": spell_in(self.items.items(), font), "weight": write_at(&self.at, font), "size": self.size, "lead": self.lead,
             "heights": self.heights, "black": self.black, "features": self.features, "rtl": self.rtl, "language": self.language, "plain": self.plain,
         });
         let lines: Map<String, Value> = self
@@ -520,9 +520,20 @@ pub fn followed(old: &[Item], new: &[Item], at: usize) -> usize {
 
 /// Items as one types them: a glyph without a character as `/name `, a slash as `/ `. [`Doc::items`] reads it.
 pub fn spell(items: &[Item]) -> String {
+    spell_in(items, None)
+}
+
+/// [`spell`], where a glyph of `font` that does not have the character it was typed as any more goes by its name.
+fn spell_in(items: &[Item], font: Option<&Font>) -> String {
     let mut out = String::new();
+    let lost = |name: &str, c: char| font.and_then(|font| font.glyph(name)).is_some_and(|glyph| !glyph.unicodes.contains(&u32::from(c)));
     for item in items {
         match item {
+            Item::Glyph { name, typed: Some(c) } if lost(name, *c) => {
+                out.push('/');
+                out.push_str(name);
+                out.push(' ');
+            }
             Item::Glyph { typed: Some('/'), .. } | Item::Missing('/') => out.push_str("/ "),
             Item::Glyph { typed: Some(c), .. } | Item::Missing(c) => out.push(*c),
             Item::Glyph { name, typed: None } => {
@@ -897,7 +908,7 @@ impl Stack {
 
     /// Glyphs of the font have other names: the texts go on showing them, those of the steps too. It is no step. What the font
     /// holds of the texts is written with the new names at the next save.
-    pub fn rename(&mut self, names: &Names<'_>) {
+    pub(super) fn rename(&mut self, names: &Names<'_>) {
         // The steps share most texts, and go on sharing them. The old ones are kept until the end, so that no new one is taken for one
         // of them.
         let mut seen: HashMap<*const Text, (Rc<Text>, Rc<Text>)> = HashMap::new();
@@ -928,7 +939,9 @@ impl Stack {
         // Words nobody asked for stay such.
         self.changed |= mine && !self.words;
         if mine || offered {
+            // Nothing was typed: the view does not go to the caret.
             self.revision += 1;
+            self.looks += 1;
         }
     }
 

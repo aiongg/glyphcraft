@@ -232,3 +232,24 @@ fn words_keep_a_renamed_glyph() {
     assert!(stack.undo(0), "the step from before the rename");
     assert_eq!(words(&stack), [Item::glyph("n.new"), typed("n.new"), Item::glyph("o")]);
 }
+
+/// A typed letter whose glyph gets the name and the character of another letter is that glyph also when the texts are read again.
+#[test]
+fn a_renamed_glyph_comes_back_with_the_texts() {
+    let mut session = Session::with_document();
+    session.report_font_changes();
+    let before = Doc::read(&mut session, None).unwrap();
+    let mut stack = Stack::default();
+    stack.carry(&before.font, false);
+    stack.add(0, Text::new(before.items("no", 9), Stand::home(&before.font), 80.0), None).unwrap();
+    session.execute("glyph.rename", &json!({"glyph": "n", "newName": "eng"})).unwrap();
+    for change in session.take_font_changes() {
+        stack.rename(&Names::of(&change).unwrap());
+        stack.carry(&change.after, false);
+    }
+    let after = Doc::read(&mut session, Some(&before)).unwrap();
+    assert!(after.letter('n').is_none(), "the character went with the name");
+    let mut back = Stack::default();
+    back.read(&stack.saved(), &after);
+    assert_eq!(back.mine()[0].items.items(), [Item::glyph("eng"), after.items("o", 1).remove(0)]);
+}

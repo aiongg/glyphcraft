@@ -428,9 +428,23 @@ impl Canvas {
             name.iter_mut().for_each(|name| names.shared(name));
             name.take_if(|name| &**name == NO_GLYPH);
         }
+        if let Some((_, name)) = &mut self.wanted {
+            names.shared(name);
+        }
+        self.wanted.take_if(|(_, name)| &**name == NO_GLYPH);
+        if let Some((_, name)) = &mut self.behind {
+            names.shared(name);
+        }
+        self.behind.take_if(|(_, name)| &**name == NO_GLYPH);
         if let Some(lead) = &mut self.lead {
             names.shared(&mut lead.glyph);
         }
+        self.lead.take_if(|lead| &*lead.glyph == NO_GLYPH);
+        if let Some(part) = &mut self.part_view.wanted {
+            names.shared(&mut part.host);
+            names.shared(&mut part.base);
+        }
+        self.part_view.wanted.take_if(|part| &*part.host == NO_GLYPH || &*part.base == NO_GLYPH);
     }
 
     /// The held letter and its line. Kern's gap hangs on it ([`Line::gap_of`]), and so does the letter open for drawing.
