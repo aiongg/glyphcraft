@@ -156,6 +156,8 @@ craft::ui::words! {
         cut_one_way: "glyphcraftEditKern.cutOneWay" = "Pairs of the other direction were not cut";
         /// At a weight between masters.
         cut_between: "glyphcraftEditKern.cutBetween" = "Nothing was cut: choose a master first";
+        /// The chosen pairs are not what was pressed last in the list.
+        cut_unpicked: "glyphcraftEditKern.cutUnpicked" = "Nothing was cut: choose the pairs in the list first";
         /// Also the undo step.
         delete: "glyphcraftEditKern.delete" = "Delete Pair";
         delete_all: "glyphcraftEditKern.deleteAll" = "Delete in All Masters";

@@ -269,7 +269,7 @@ impl Kern {
         for edit in given {
             match edit {
                 EditCommand::Copy => self.act(Act::Copy, cx, words),
-                EditCommand::Cut => self.cut(cx, words),
+                EditCommand::Cut => self.cut(ui, cx, words),
                 EditCommand::Paste => self.act(Act::Paste, cx, words),
                 EditCommand::Delete => self.act(Act::Delete, cx, words),
                 EditCommand::SelectAll => {
@@ -536,11 +536,18 @@ impl Kern {
         count
     }
 
-    fn cut(&mut self, cx: &mut PlaceCx<'_>, words: &KernToolWords) {
-        if !self.idle_shows() {
-            let rows = self.chosen_pairs();
-            self.cut_rows(&rows, cx, words);
+    /// As Delete, only for pairs one picked in the list: a pair can be chosen because the canvas holds it. That nothing was
+    /// cut is said, for the clipboard still has what it had.
+    fn cut(&mut self, ui: &Ui, cx: &mut PlaceCx<'_>, words: &KernToolWords) {
+        if self.idle_shows() {
+            return;
         }
+        if !used::takes_own(ui.ctx(), self.marked(cx)) {
+            cx.say(words.cut_unpicked.as_str());
+            return;
+        }
+        let rows = self.chosen_pairs();
+        self.cut_rows(&rows, cx, words);
     }
 
     fn act(&mut self, act: Act, cx: &mut PlaceCx<'_>, words: &KernToolWords) {

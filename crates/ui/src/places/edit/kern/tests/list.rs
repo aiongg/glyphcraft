@@ -170,6 +170,22 @@ fn a_cut_between_the_masters_deletes_nothing_and_asks_for_one() {
     assert_eq!((values(&t, 0), values(&t, 1)), (all.0, [Some(-5.0), None, None]), "in Bold");
 }
 
+/// A change of the font takes the pick away. The rows stay chosen, and the list keeps the keyboard.
+#[test]
+fn a_cut_takes_only_pairs_that_were_picked_in_the_list() {
+    let mut t = kerned();
+    row(&mut t, "no ", json!({}));
+    run(&mut t, "kerning.setPair", json!({"left": "H", "right": "o", "value": -31}));
+    chord(&mut t, "C");
+    assert!(said(&mut t).as_str().is_some_and(|s| s.ends_with(": 1")), "{}", said(&mut t));
+    chord(&mut t, "X");
+    assert_eq!(values(&t, 0), [Some(-10.0), Some(-20.0), Some(-31.0)]);
+    assert!(said(&mut t).as_str().is_some_and(|s| s.starts_with("Nothing was cut")), "{}", said(&mut t));
+    row(&mut t, "ho ", json!({}));
+    chord(&mut t, "X");
+    assert_eq!(values(&t, 0), [Some(-10.0), None, Some(-31.0)]);
+}
+
 #[test]
 fn pairs_of_a_letter_the_font_lacks_stand_in_a_list_of_their_own() {
     let mut t = started(font(), "n", "o");
