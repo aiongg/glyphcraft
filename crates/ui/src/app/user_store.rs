@@ -108,6 +108,7 @@ pub fn flush(app: &mut GlyphCraftApp) {
 }
 
 /// The unsaved scripts for which [`flush`] has no room: a restart loses them.
+/// Without a settings store nothing is kept, and only what is over the limit is named.
 pub fn lost_scripts(app: &GlyphCraftApp) -> Vec<Waiting> {
     app.view.commands.console.lost_texts(work::scripts_fitting)
 }
