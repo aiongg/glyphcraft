@@ -1119,7 +1119,7 @@ fn interpolation_report(s: &mut Session, v: &Value) -> Result<Value> {
         }
         // Both files are made before either is written, so a refusal leaves nothing behind.
         if let [(a, ..), (b, ..)] = made.as_slice()
-            && super::file_io::resolved(a) == super::file_io::resolved(b)
+            && super::file_io::output_key(a, false) == super::file_io::output_key(b, false)
         {
             return Err(p.bad("`pdf` and `html` name the same file"));
         }

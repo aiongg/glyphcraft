@@ -32,7 +32,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Extract Tables",
             [],
             None,
-            "{font: path, face?: number|name, tables: [\"TAG\"|\"TAG=FILE\"|{tag, file?}] | \"all\", outputDir?: path, noClobber?: bool} writes the raw bytes of each table to a file (default: the font's name without extension, a period and the tag with other characters than letters and digits as underscores) and changes nothing else; a table the font does not have is a warning → {files: [{tag, path, length}], warnings: [string]}",
+            "{font: path, face?: number|name, tables: [\"TAG\"|\"TAG=FILE\"|{tag, file?}] | \"all\", outputDir?: path, noClobber?: bool} writes the raw bytes of each table to a file (default: the font's name without extension, a period and the tag with other characters than letters and digits as underscores, then _2 and so on where another table has that name in upper or lower case) and changes nothing else; a table the font does not have is a warning → {files: [{tag, path, length}], warnings: [string]}",
             always,
             tables_extract
         ).files(const { &[FileParam::read("font"), FileParam::write("tables").tables(), FileParam::write("outputDir")] }).writes_files(),
@@ -310,7 +310,7 @@ fn tags(p: &Params<'_>, key: &str) -> Result<Vec<Tag>> {
 
 /// Where an extracted table goes: the given file, or the font's name without extension, a
 /// period and the tag (characters other than letters and digits as underscores, trailing ones
-/// dropped), in `outputDir` or beside the font.
+/// dropped), in `outputDir` or beside the font. [`write_extracted`] numbers a name that another table has.
 fn extract_path(font: &Path, out_dir: Option<&Path>, tag: Tag, file: Option<&PathBuf>) -> PathBuf {
     if let Some(file) = file {
         return file.clone();
@@ -344,13 +344,24 @@ fn write_extracted(
             warnings.push(format!("the font has no '{}' table", tag_text(*tag)));
             continue;
         };
-        let path = extract_path(&loaded.path, out_dir.as_deref(), *tag, file.as_ref());
+        let mut path = extract_path(&loaded.path, out_dir.as_deref(), *tag, file.as_ref());
+        if file.is_none() {
+            // Tags can differ in case alone, as `feat` and `Feat` do.
+            let numbered = |n: usize| {
+                let mut name = path.clone().into_os_string();
+                if n > 1 {
+                    name.push(format!("_{n}"));
+                }
+                PathBuf::from(name)
+            };
+            path = (1..=items.len()).map(numbered).find(|t| !places.contains(&file_io::output_key(t, false))).unwrap_or_else(|| path.clone());
+        }
         // Resolved: another spelling of the font's path, or a link to it, is the font too.
-        let place = file_io::resolved(&path);
-        if place == font {
+        if file_io::resolved(&path) == font {
             return Err(EngineError::Io(format!("extracting '{}' would replace the font itself", tag_text(*tag))));
         }
-        if output.is_some_and(|o| file_io::resolved(o) == place) {
+        let place = file_io::output_key(&path, false);
+        if output.is_some_and(|o| file_io::output_key(o, false) == place) {
             return Err(EngineError::Io(format!("extracting '{}' would write {}, the changed font", tag_text(*tag), path.display())));
         }
         if !places.insert(place) {
@@ -361,8 +372,6 @@ fn write_extracted(
     }
     let mut files = Vec::with_capacity(planned.len());
     for (tag, path, data) in planned {
-        // Before its folder is made: this notes what a failure has to put back.
-        glyphcraft_format::output::check_clobber(&path)?;
         if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
             create_dir(dir)?;
         }

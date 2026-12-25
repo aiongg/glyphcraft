@@ -8,6 +8,7 @@
 //! - With [`set_no_clobber`], a file or folder that exists and that this process did not write is
 //!   not replaced.
 //! - While a [`Protected`] lives, the files and folders it names are not written to.
+//! - Each change of the disk is one that a failed run can take back ([`crate::rollback`]).
 //! - A folder or file that is *held* ([`hold`]) never reaches the disk: what is written there stays in
 //!   memory, and [`held`] gives it back. It carries working files through a dry run, and the
 //!   command line's standard input and output through commands that read and write paths.
@@ -417,7 +418,6 @@ pub fn check_clobber(path: &Path) -> Result<(), FormatError> {
     if is_protected(path) {
         return Err(FormatError::Io(format!("{} is an input of this run: give another output", path.display())));
     }
-    crate::rollback::note(path);
     if !NO_CLOBBER.load(Ordering::Relaxed) || std::fs::symlink_metadata(path).is_err() || state().own.contains(&key(path)) {
         return Ok(());
     }
@@ -438,7 +438,7 @@ fn not_found(path: &Path) -> io::Error {
 pub fn create_dir(path: &Path) -> io::Result<()> {
     crate::access::may_write(path)?;
     if !diverted(path) {
-        return std::fs::create_dir(path);
+        return crate::rollback::create_dir(path);
     }
     if path.parent().is_some_and(|p| !p.as_os_str().is_empty() && !is_dir(p)) {
         return Err(not_found(path));
@@ -450,7 +450,15 @@ pub fn create_dir(path: &Path) -> io::Result<()> {
 pub fn create_dir_all(path: &Path) -> io::Result<()> {
     crate::access::may_write(path)?;
     if !diverted(path) {
-        return std::fs::create_dir_all(path);
+        let missing: Vec<&Path> = path.ancestors().take_while(|a| !a.as_os_str().is_empty() && !a.is_dir()).collect();
+        for folder in missing.into_iter().rev() {
+            match crate::rollback::create_dir(folder) {
+                // Another program made it, or it is `new/..`, which is there once `new` is.
+                Err(_) if folder.is_dir() => {}
+                made => made?,
+            }
+        }
+        return Ok(());
     }
     if path.as_os_str().is_empty() {
         return Ok(());
@@ -471,12 +479,11 @@ pub fn create_dir_all(path: &Path) -> io::Result<()> {
     Ok(())
 }
 
-/// [`std::fs::remove_file`], which a failed [`crate::rollback::atomic`] takes back; a dry run takes back a planned write, or records the removal.
+/// [`std::fs::remove_file`]; a dry run takes back a planned write, or records the removal.
 pub fn remove_file(path: &Path) -> io::Result<()> {
     crate::access::may_write(path)?;
     if !diverted(path) {
-        crate::rollback::note(path);
-        return std::fs::remove_file(path);
+        return crate::rollback::changing(path, false, || std::fs::remove_file(path))?;
     }
     let key = key(path);
     let mut s = state();
@@ -500,7 +507,7 @@ pub fn remove_file(path: &Path) -> io::Result<()> {
 pub fn remove_dir(path: &Path) -> io::Result<()> {
     crate::access::may_write(path)?;
     if !diverted(path) {
-        return std::fs::remove_dir(path);
+        return crate::rollback::changing(path, false, || std::fs::remove_dir(path))?;
     }
     let key = key(path);
     let mut s = state();
@@ -518,12 +525,21 @@ pub fn remove_dir(path: &Path) -> io::Result<()> {
     Ok(())
 }
 
+/// Moves `temp`, a file or folder staged beside `target`, into its place. A link at `target` is replaced itself. What was
+/// there comes back when the move fails, or the [`crate::rollback::atomic`] run around it. The caller has asked
+/// [`diverted`], for which nothing is staged.
+pub fn put(temp: &Path, target: &Path) -> io::Result<()> {
+    crate::access::may_write(target)?;
+    crate::rollback::atomic(|| crate::rollback::move_in(temp, target))
+        .map_err(|(e, left)| if left.is_empty() { e } else { io::Error::other(format!("{e}; {}", crate::rollback::names(&left))) })
+}
+
 /// [`std::fs::rename`], which a dry run records as a removal and a write.
 pub fn rename(from: &Path, to: &Path) -> io::Result<()> {
     crate::access::may_write(from)?;
     crate::access::may_write(to)?;
     if !diverted(from) && !diverted(to) {
-        return std::fs::rename(from, to);
+        return crate::rollback::changing(from, false, || crate::rollback::changing(to, false, || std::fs::rename(from, to)))??;
     }
     let bytes = std::fs::metadata(from).ok().and_then(|m| usize::try_from(m.len()).ok());
     remove_file(from)?;

@@ -121,7 +121,7 @@ fn run_naming_files<T>(s: &mut Session, label: &str, command: &str, f: impl FnOn
                 crate::EngineError::BadParams { message, .. } => message,
                 e => e.to_string(),
             };
-            Err(crate::EngineError::BadParams { command: command.into(), message: format!("{why}; {}", super::file_io::not_put_back(&left)) })
+            Err(crate::EngineError::BadParams { command: command.into(), message: format!("{why}; {}", glyphcraft_format::rollback::names(&left)) })
         }
     }
 }
