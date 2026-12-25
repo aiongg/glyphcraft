@@ -127,6 +127,8 @@ fn faults(dir: &Path, case: &str) -> (BTreeSet<&'static str>, Vec<String>) {
                     continue;
                 }
                 run(&mut t, "document.activate", json!({"index": 1}));
+                // It comes with Font View and nothing selected there, and some dialogs are about the selected glyph.
+                t.app.view.font_view.selected = vec!["A".into()];
                 (row.open)(&mut t);
                 t.frames(2 * SETTLE);
                 check(shows(&t) && open(&t) == [(name, Some(other))], "it is for the font in front now");
