@@ -20,8 +20,11 @@
 //! - Another glyph is one of another name, or one in another document while the document copied from is open too. Once that is
 //!   closed the name alone counts, since a font that is opened again is another document. So a glyph that was renamed since the
 //!   copy counts as another one. A copy that does not name its glyph counts as one from the same.
+//! - A document is known by its number only in the session that gave it ([`SessionMark`]). For a copy from another run of the app,
+//!   and for text that doesn't name its session, the name of the glyph alone counts too.
 //! - The layer in hand gets the parts as they were copied when the copy has no entry for it. When the entry is empty, as of a
-//!   master that lacked the copied anchor, it gets nothing.
+//!   master that lacked the copied anchor, it gets nothing. With `fillOthers`, in another glyph, it then gets what every filled
+//!   layer gets: of the copied anchors those that it lacks.
 //! - A copy from a font with other masters, or one that doesn't name the masters, as `edit.copy` makes it without `everyMaster`,
 //!   does not go by this rule: the paste adds to the layer it names, and `matchAdded` can carry that to the others.
 //! - What is neither moved nor scaled goes back to the very coordinates it was copied from, also beside the grid.
@@ -30,9 +33,11 @@
 //! - An anchor that a master lacked beside other parts is lacking there after the paste too.
 //! - The parts of more than [`MAX_FRAGMENT_LAYERS`] other layers, or more than [`MAX_OTHER_PARTS`] nodes, shapes and anchors in
 //!   them, are not copied. A cut that would go to all of them then stays on the layer in hand, so that nothing is taken away
-//!   that a paste could not give back.
+//!   that a paste could not give back. A glyph copied whole holds all its layers, and its drawing is taken from all of them
+//!   ([`Most::READ`]).
 
 use std::collections::HashSet;
+use std::hash::{BuildHasher as _, Hasher as _, RandomState};
 
 use glyphcraft_interp::labels::layer_title;
 use glyphcraft_io_svg::clipboard::{
@@ -64,26 +69,68 @@ pub(super) struct Others {
     pub alone: Option<String>,
 }
 
+/// Tells the copies of one session from those of another, since each numbers its documents from 1.
+pub(crate) struct SessionMark(Option<String>);
+
+impl Default for SessionMark {
+    /// A new one. In the browser there is none, and a copy goes by the name of its glyph: without the system's random source
+    /// the keys of a `RandomState` may be the same in every run.
+    fn default() -> Self {
+        let random = || format!("{:016x}", RandomState::new().build_hasher().finish());
+        Self((!cfg!(target_arch = "wasm32")).then(random))
+    }
+}
+
+/// The document that a copy is from, as the text of the copy names it.
+#[derive(Clone, Debug, Default)]
+pub(super) struct CopiedFrom {
+    pub document: Option<u64>,
+    pub session: Option<String>,
+}
+
+impl CopiedFrom {
+    /// The active document of `s`.
+    pub fn active(s: &Session) -> crate::Result<Self> {
+        Ok(Self { document: Some(s.doc()?.id), session: s.mark.0.clone() })
+    }
+}
+
+/// Most masters and other layers, and parts in these, that are taken.
+#[derive(Clone, Copy)]
+pub(super) struct Most {
+    masters: usize,
+    layers: usize,
+    parts: usize,
+}
+
+impl Most {
+    /// For a copy, which becomes text.
+    pub const COPIED: Self = Self { masters: MAX_FRAGMENT_MASTERS, layers: MAX_FRAGMENT_LAYERS, parts: MAX_OTHER_PARTS };
+    /// For a glyph read from text, which is in memory already: the limits it was read with hold it.
+    pub const READ: Self = Self { masters: usize::MAX, layers: usize::MAX, parts: usize::MAX };
+}
+
 /// What the other layers of `glyph` that match `layer` have of the things `t` names, of which `own` are those of `layer`.
-/// `document` is the id of the document that `font` is in, where it is known.
-pub(super) fn others((font, document): (&Font, Option<u64>), glyph: &Glyph, layer: &Layer, t: &Targets, own: &Fragment) -> Others {
+/// `copied` names the document that `font` is in, where it is known.
+pub(super) fn others((font, copied): (&Font, CopiedFrom), glyph: &Glyph, layer: &Layer, (t, own): (&Targets, &Fragment), most: Most) -> Others {
     let source = t.side == LayerSide::Foreground && layer.is_source_layer() && font.masters.len() > 1;
     if !source || (own.shapes.is_empty() && own.anchors.is_empty()) {
         return Others::default();
     }
     let alone = |why: String| Others { masters: None, alone: Some(why) };
-    if font.masters.len() > MAX_FRAGMENT_MASTERS {
-        return alone(format!("more than {MAX_FRAGMENT_MASTERS} masters are too many to copy at once"));
+    if font.masters.len() > most.masters {
+        return alone(format!("more than {} masters are too many to copy at once", most.masters));
     }
     let Some(from) = place_of(font, layer) else { return alone(LOST.into()) };
-    let (layers, alone) = match drawn_there(font, glyph, layer, t, own) {
+    let (layers, alone) = match drawn_there(font, (glyph, layer), t, own, most) {
         Ok(layers) => (layers, None),
         Err(why) => (Vec::new(), Some(why)),
     };
     let master = |master: &Master| FragmentMaster { id: master.id.clone(), location: location_of(font, master) };
     let masters = FragmentMasters {
         glyph: Some(glyph.name.clone()),
-        document,
+        document: copied.document,
+        session: copied.session,
         axes: font.axes.iter().map(|axis| axis.tag.clone()).collect(),
         masters: font.masters.iter().map(master).collect(),
         from,
@@ -93,10 +140,10 @@ pub(super) fn others((font, document): (&Font, Option<u64>), glyph: &Glyph, laye
 }
 
 /// The parts of the layers that match `layer`, for [`others`]. An error says why a copy can't hold them.
-fn drawn_there(font: &Font, glyph: &Glyph, layer: &Layer, t: &Targets, own: &Fragment) -> Result<Vec<FragmentLayer>, String> {
+fn drawn_there(font: &Font, (glyph, layer): (&Glyph, &Layer), t: &Targets, own: &Fragment, most: Most) -> Result<Vec<FragmentLayer>, String> {
     let matching: Vec<&Layer> = blends_with(glyph, layer).filter(|other| differs(other, layer, true).is_none()).collect();
-    if matching.len() > MAX_FRAGMENT_LAYERS {
-        return Err(format!("more than {MAX_FRAGMENT_LAYERS} other masters are too many to copy at once"));
+    if matching.len() > most.layers {
+        return Err(format!("more than {} other masters are too many to copy at once", most.layers));
     }
     let names: HashSet<&str> = own.anchors.iter().map(|anchor| anchor.name.as_str()).collect();
     let mut layers = Vec::with_capacity(matching.len());
@@ -106,7 +153,7 @@ fn drawn_there(font: &Font, glyph: &Glyph, layer: &Layer, t: &Targets, own: &Fra
         let shapes = super::clipboard::picked(parts, t).shapes;
         let anchors: Vec<Anchor> = parts.anchors.iter().filter(|anchor| names.contains(anchor.name.as_str())).cloned().collect();
         count = count.saturating_add(size(&shapes)).saturating_add(anchors.len());
-        if count > MAX_OTHER_PARTS {
+        if count > most.parts {
             return Err(TOO_MUCH.into());
         }
         let copied = FragmentLayer { place: place_of(font, other).ok_or_else(|| LOST.to_string())?, shapes, anchors };
@@ -208,6 +255,8 @@ pub(super) struct Taker {
 /// The documents that are open, by their ids.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Open {
+    /// The mark of the session whose documents they are.
+    session: Option<String>,
     /// The one a paste goes into.
     here: Option<u64>,
     all: Vec<u64>,
@@ -215,12 +264,13 @@ pub struct Open {
 
 impl Open {
     pub fn of(s: &Session) -> Open {
-        Open { here: s.active().map(|doc| doc.id), all: s.documents().iter().map(|doc| doc.id).collect() }
+        Open { session: s.mark.0.clone(), here: s.active().map(|doc| doc.id), all: s.documents().iter().map(|doc| doc.id).collect() }
     }
 
-    /// Whether `document` is open, and not the one a paste goes into.
-    fn is_beside(&self, document: u64) -> bool {
-        self.here != Some(document) && self.all.contains(&document)
+    /// Whether the document that `masters` were copied from is open, and not the one a paste goes into.
+    fn has_beside(&self, masters: &FragmentMasters) -> bool {
+        let known = self.session.is_some() && self.session == masters.session;
+        known && masters.document.is_some_and(|from| self.here != Some(from) && self.all.contains(&from))
     }
 }
 
@@ -234,8 +284,7 @@ pub(super) struct Hand<'a> {
 impl Hand<'_> {
     /// Whether `masters` are of a copy from another glyph.
     fn is_elsewhere(&self, masters: &FragmentMasters) -> bool {
-        let beside = masters.document.is_some_and(|from| self.open.is_beside(from));
-        masters.glyph.as_deref().is_some_and(|from| from != self.glyph || beside)
+        masters.glyph.as_deref().is_some_and(|from| from != self.glyph || self.open.has_beside(masters))
     }
 }
 
@@ -243,13 +292,15 @@ impl Hand<'_> {
 pub(super) struct Each {
     /// For the layer in hand; `None` when it gets the parts as they were copied.
     pub own: Option<Drawn>,
+    /// The names of the anchors that the layer in hand keeps, whatever was copied: it is filled as the others are.
+    pub keeps: HashSet<String>,
     pub others: Vec<Taker>,
 }
 
 impl Each {
     /// For a paste of `fragment` into the foreground of `hand`, a layer of `font`; `None` when it does not go by this rule. With
     /// `fill`, in another glyph than the copied one, a layer for which the copy has nothing gets the same as the one in hand, but
-    /// keeps the anchors it has.
+    /// keeps the anchors it has. So does the one in hand when its entry in the copy is empty.
     pub fn of(font: &Font, fragment: &Fragment, hand: &Hand, fill: bool) -> Option<Each> {
         let masters = fragment.masters.as_ref().filter(|masters| font.masters.len() > 1 && same_masters(font, masters))?;
         let glyph = font.glyph(hand.glyph)?;
@@ -260,7 +311,10 @@ impl Each {
         let layer = glyph.layers.iter().find(|l| l.id == hand.layer).filter(|l| l.is_source_layer())?;
         let fill = fill && hand.is_elsewhere(masters);
         let drawn = |at: &FragmentPlace| drawn_at(fragment, masters, at).filter(|drawn| !(fill && drawn.is_empty()));
-        let own = drawn(&place_of(font, layer)?);
+        let of_hand = drawn_at(fragment, masters, &place_of(font, layer)?);
+        let filled = fill && of_hand.as_ref().is_some_and(Drawn::is_empty);
+        let keeps = layer.anchors.iter().filter(|_| filled).map(|anchor| anchor.name.clone()).collect();
+        let own = of_hand.filter(|_| !filled);
         let (shapes, anchors) = own.as_ref().map_or((&fragment.shapes, &fragment.anchors), |own| (&own.shapes, &own.anchors));
         let lacks = |id: &str| -> HashSet<String> {
             let there = glyph.layers.iter().find(|l| l.id == id).map(|l| l.anchors.as_slice()).unwrap_or_default();
@@ -280,7 +334,7 @@ impl Each {
             Taker { layer: id, gets }
         };
         let others = takers(font, hand.glyph, hand.layer).into_iter().map(taker).collect();
-        Some(Each { own, others })
+        Some(Each { own, keeps, others })
     }
 
     /// Whether a layer beside the one in hand gets something.

@@ -19,10 +19,12 @@
 //!
 //! `masters` is optional ([`FragmentMasters`]): the same parts as the other masters of the glyph draw them, with the masters of
 //! that font, so that a paste into a font with the same ones can give each its own. `shapes` is what a reader without it pastes.
-//! `glyph` and `document` say where the parts are from: a paste into the same glyph brings them back, one into another adds them.
+//! `glyph`, `document` and `session` say where the parts are from: a paste into the same glyph brings them back, one into another
+//! adds them.
 //!
 //! ```json
-//! {"masters": {"glyph": "n", "document": 1, "axes": ["wght"], "masters": [{"id": "m01", "location": [400]}, {"id": "m02", "location": [700]}],
+//! {"masters": {"glyph": "n", "document": 1, "session": "9f86d081884c7d65", "axes": ["wght"],
+//!              "masters": [{"id": "m01", "location": [400]}, {"id": "m02", "location": [700]}],
 //!              "from": {"layer": "m01", "master": "m01", "location": [400]},
 //!              "layers": [{"place": {"layer": "m02", "master": "m02", "location": [700]}, "shapes": […], "anchors": […]}]}}
 //! ```
@@ -142,6 +144,9 @@ pub struct FragmentMasters {
     /// The number of its document in the session it was copied in.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub document: Option<u64>,
+    /// Which session that was, since each numbers its documents from 1. Without it `document` says nothing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session: Option<String>,
     /// The axis tags of the source font, in its order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub axes: Vec<String>,
