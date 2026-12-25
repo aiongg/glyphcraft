@@ -5,6 +5,7 @@
 use std::path::{Path, PathBuf};
 
 use glyphcraft_engine::Session;
+use glyphcraft_engine::model::{Component, Shape};
 use glyphcraft_engine::versions::{self, Limits};
 use serde_json::{Value, json};
 
@@ -60,6 +61,46 @@ fn three_saves_list_two_versions_and_revert_is_one_undo_step() {
     assert!(on_disk.glyphs.get("second").is_some());
     s.execute("file.revertToSaved", &json!({})).unwrap();
     assert!(has_glyph(&s, "second") && !s.doc().unwrap().modified());
+}
+
+/// A locked glyph that followed its base to other names is the same drawing in the version from before the renames; one
+/// drawn otherwise there refuses the version.
+#[test]
+fn a_version_from_before_a_rename_keeps_the_locked_glyphs() {
+    let dir = folder("locked");
+    let mut s = saved(&dir, true);
+    let place = |s: &mut Session, base: &str, x: f64| {
+        s.edit("a component", |font| {
+            font.glyph_mut("B")?.layers[0].shapes = vec![Shape::Component(Component::new(base, x, 0.0))];
+            Ok(())
+        })
+        .unwrap();
+    };
+    let base_of = |s: &Session| match s.font().unwrap().glyph("B").unwrap().layers[0].shapes.first() {
+        Some(Shape::Component(c)) => c.glyph.clone(),
+        other => panic!("B has no component: {other:?}"),
+    };
+    let run = |s: &mut Session, id: &str, p: Value| s.execute(id, &p).unwrap_or_else(|e| panic!("{id} {p}: {e}"));
+    place(&mut s, "A", 40.0);
+    run(&mut s, "glyph.toggleLocked", json!({"glyphs": ["B"], "locked": true}));
+    run(&mut s, "file.save", json!({}));
+    for (from, to) in [("A", "A.one"), ("A.one", "A.two")] {
+        run(&mut s, "glyph.rename", json!({"glyph": from, "newName": to}));
+    }
+    run(&mut s, "file.save", json!({}));
+    let version = json!({"version": versions_of(&mut s)[0]["version"]});
+    assert_eq!(base_of(&s), "A.two");
+    run(&mut s, "file.revertTo", version.clone());
+    assert_eq!(base_of(&s), "A");
+    assert!(s.font().unwrap().glyph("B").unwrap().info.locked);
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(base_of(&s), "A.two");
+
+    run(&mut s, "glyph.toggleLocked", json!({"glyphs": ["B"], "locked": false}));
+    place(&mut s, "A.two", 77.0);
+    run(&mut s, "glyph.toggleLocked", json!({"glyphs": ["B"], "locked": true}));
+    let e = s.execute("file.revertTo", &version).unwrap_err().to_string();
+    assert!(e.contains("glyph `B` is locked") && base_of(&s) == "A.two", "{e}");
 }
 
 #[test]

@@ -582,7 +582,7 @@ fn save_action_set(s: &mut Session, value: &Value) -> Result<Value> {
     let mut settled = value.clone();
     if let Some(steps) = settled.get_mut("steps").and_then(Value::as_array_mut) {
         let (document, project) = (s.doc().ok().map(|d| d.id), s.active_project().map(|p| p.id));
-        crate::extensions::settle_steps(steps, document, project, 0)
+        crate::extensions::settle_steps(steps, document, project, 1)
             .map_err(|e| Params::new("script.saveActionSet", value).map_or_else(|bad| bad, |p| p.bad(e)))?;
     }
     let value = crate::doc_ref::lasting(s.documents(), "script.saveActionSet", &settled);

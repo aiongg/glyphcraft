@@ -545,9 +545,13 @@ fn a_saved_action_set_keeps_no_document_number() {
     std::fs::create_dir_all(world.out()).unwrap();
     let path = FsPath::new(&world.out()).join("numbered.fcmacro").display().to_string();
     let number = |at: usize| doc_ref::id_in(&world.refs[at]).unwrap();
-    let forms: [fn(Value) -> Value; 3] = [
+    let forms: [fn(Value) -> Value; 7] = [
         |step| step,
         |step| json!({"command": "command.batch", "params": {"steps": [step]}}),
+        |step| json!({"command": "script.run", "params": {"macro": {"steps": [step]}}}),
+        |step| json!({"command": "script.runActionSet", "params": {"set": [step]}}),
+        |step| json!({"command": "script.runActionSet", "params": {"set": {"steps": [step]}}}),
+        |step| json!({"command": "script.saveActionSet", "params": {"name": "inner", "steps": [step]}}),
         |step| json!({"command": "script.runText", "params": {"text": format!("{} {}", step["command"].as_str().unwrap(), step["params"])}}),
     ];
     for form in forms {
@@ -562,6 +566,23 @@ fn a_saved_action_set_keeps_no_document_number() {
         assert!(kept.contains("glyph.newGlyph") && !kept.contains("document"), "{kept}");
         std::fs::remove_file(&path).unwrap();
     }
+}
+
+/// A list of documents to close is refused like one document, when any of them is not the active one.
+#[test]
+fn a_saved_action_set_refuses_a_list_of_other_documents() {
+    let world = World::new("set-list");
+    let mut s = world.open(as_it_is);
+    std::fs::create_dir_all(world.out()).unwrap();
+    let path = FsPath::new(&world.out()).join("closing.fcmacro").display().to_string();
+    let number = |at: usize| doc_ref::id_in(&world.refs[at]).unwrap();
+    for (ids, refused) in [(vec![number(OWN)], false), (vec![number(OWN), number(SECOND)], true)] {
+        let step = json!({"command": "file.close", "params": {"discard": ids}});
+        let r = s.execute("script.saveActionSet", &json!({"name": "closing", "path": path, "replace": true, "steps": [step]}));
+        assert_eq!(r.is_err(), refused, "{ids:?}: {r:?}");
+    }
+    let kept = std::fs::read_to_string(&path).unwrap();
+    assert!(kept.contains("file.close") && !kept.contains("discard"), "{kept}");
 }
 
 /// An action set is kept in a file, so its steps name the font, not its id in this session.
