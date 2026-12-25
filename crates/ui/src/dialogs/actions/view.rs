@@ -49,6 +49,7 @@ use crate::dialogs::fields::Field;
 use crate::dialogs::late_text::LateText;
 use crate::dialogs::windows;
 use crate::panels::font_view::cells;
+use crate::shell::picked::row_after;
 
 craft::ui::words! {
     /// The words of the Actions window.
@@ -203,6 +204,8 @@ impl ActionsModel {
 pub struct Local {
     pub search: LateText,
     pub selected: Selection<usize>,
+    /// The steps that is one of: a command can change the set too.
+    pub seen: Vec<StepRow>,
     pub name: String,
 }
 
@@ -478,7 +481,11 @@ fn sidebar(ui: &mut Ui, words: &ActionsWords, m: &ActionsModel, local: &mut Loca
         if let Some(text) = title.events.committed().filter(|t| **t != m.set_title) {
             sent.push(post(json!({"title": text})));
         }
-        local.selected.items.retain(|i| *i < m.steps.len());
+        if local.seen != m.steps {
+            let at = local.selected.items.last().and_then(|at| row_after(&local.seen, &m.steps, *at, false));
+            local.selected = at.map_or_else(Selection::default, Selection::single);
+            local.seen.clone_from(&m.steps);
+        }
         if m.steps.is_empty() {
             Text::new(words.empty_set.clone()).shade(Shade::Muted).show(ui);
         } else {
@@ -552,7 +559,7 @@ mod tests {
         };
         let posted = Rc::new(RefCell::new(Vec::new()));
         let seen = Rc::clone(&posted);
-        let local = Rc::new(RefCell::new(Local { selected: Selection::single(0), ..Local::default() }));
+        let local = Rc::new(RefCell::new(Local { selected: Selection::single(0), seen: model.steps.clone(), ..Local::default() }));
         let mut f = Fixture::new(move |ui| {
             let mut sent = Vec::new();
             view(ui, &model, &mut local.borrow_mut(), &mut sent);
@@ -567,5 +574,29 @@ mod tests {
             *posted.borrow(),
             vec![post(json!({"preview": true})), post(json!({"run": true})), post(json!({"add": true})), post(json!({"remove": 0}))]
         );
+    }
+
+    /// Remove takes the selected step also after a command took one before it, and is off once that step is gone.
+    #[test]
+    fn the_selected_step_stays_selected_when_the_set_changes() {
+        for (now, removes) in [(&["a", "b", "c"][..], Some(1)), (&["b", "c"], Some(0)), (&["x", "a", "b", "c"], Some(2)), (&["a", "c"], None)] {
+            let model = |steps: &[&str]| {
+                let step = |label: &&str| StepRow { label: (*label).into(), params: "{}".into() };
+                ActionsModel { steps: steps.iter().map(step).collect(), ..ActionsModel::default() }
+            };
+            let was = model(&["a", "b", "c"]);
+            let local = Local { selected: Selection::single(1), seen: was.steps.clone(), ..Local::default() };
+            let (local, shown) = (RefCell::new(local), Rc::new(RefCell::new(was)));
+            let posted = Rc::new(RefCell::new(Vec::new()));
+            let (seen, held) = (Rc::clone(&posted), Rc::clone(&shown));
+            let mut f = Fixture::new(move |ui| view(ui, &held.borrow(), &mut local.borrow_mut(), &mut seen.borrow_mut()));
+            f.settle();
+            *shown.borrow_mut() = model(now);
+            f.settle();
+            let remove = f.node_of(control_id("remove")).expect("Remove");
+            f.click(&remove).settle();
+            let wanted: Vec<Msg> = removes.map(|at: usize| post(json!({"remove": at}))).into_iter().collect();
+            assert_eq!(*posted.borrow(), wanted, "{now:?}");
+        }
     }
 }

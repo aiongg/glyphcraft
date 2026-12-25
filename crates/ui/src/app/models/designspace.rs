@@ -69,7 +69,7 @@ pub struct MapProblem {
 }
 
 /// The key of a point: `what` it is by its id, in the open font `doc`.
-fn key(doc: u64, what: impl Hash) -> u64 {
+pub(super) fn key(doc: u64, what: impl Hash) -> u64 {
     let mut hasher = DefaultHasher::new();
     (doc, what).hash(&mut hasher);
     hasher.finish()

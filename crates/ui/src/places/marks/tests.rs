@@ -137,6 +137,42 @@ fn every_part_of_a_ligature_has_a_cell_of_its_own() {
     assert_eq!(at(&t, "o", "top_1", 0), Some((100.0, 500.0)));
 }
 
+/// The part one selected can go by Undo: the keys do nothing then, and don't fall to another part.
+#[test]
+fn a_part_that_is_gone_leaves_the_others_alone() {
+    let mut t = window();
+    mark(&mut t, "acutecomb", "_top");
+    give(&mut t, "o", "top_1", 100.0, 500.0);
+    give(&mut t, "o", "top_2", 400.0, 500.0);
+    go(&mut t, json!({"place": "marks", "page": "marks"}));
+    t.frames(3);
+    press(&mut t, "acutecomb on o, top_2");
+    for _ in masters(&t.app.session) {
+        run(&mut t, "edit.undo", json!({}));
+    }
+    assert_eq!(at(&t, "o", "top_2", 0), None);
+    let before = steps(&t);
+    key(&mut t, "ArrowUp", json!({}));
+    key(&mut t, "Delete", json!({}));
+    assert_eq!((steps(&t), at(&t, "o", "top_1", 0)), (before, Some((100.0, 500.0))));
+}
+
+/// The base glyph and the mark that are selected stay so under another name, whoever gives it.
+#[test]
+fn a_renamed_glyph_and_mark_stay_selected() {
+    let mut t = started();
+    press(&mut t, "acutecomb on o");
+    run(&mut t, "glyph.rename", json!({"glyph": "o", "newName": "o.new"}));
+    run(&mut t, "glyph.rename", json!({"glyph": "acutecomb", "newName": "acutecomb.new"}));
+    key(&mut t, "ArrowUp", json!({}));
+    assert_eq!(at(&t, "o.new", "top", 0), Some((250.0, 501.0)));
+    for _ in 0..3 {
+        run(&mut t, "edit.undo", json!({}));
+    }
+    key(&mut t, "ArrowUp", json!({}));
+    assert_eq!((at(&t, "o", "top", 0), at(&t, "n", "top", 0)), (Some((250.0, 501.0)), Some((250.0, 500.0))));
+}
+
 #[test]
 fn the_wheel_with_command_changes_the_size_of_the_glyphs() {
     let mut t = started();

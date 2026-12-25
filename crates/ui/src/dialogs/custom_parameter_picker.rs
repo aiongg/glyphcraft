@@ -202,6 +202,7 @@ pub fn run(host: &mut DialogHost, app: &mut GlyphCraftApp) {
     if let Some((project, instances)) = app.view.project.picker.take() {
         // Its answer names the project.
         app.dialog_fonts.forget(NAME);
+        app.view.project.adding = Some((project, instances.clone()));
         host.open(ParameterPicker::for_project(project, instances));
     }
     if let Some(picker) = host.get_mut::<ParameterPicker>()
@@ -228,9 +229,16 @@ pub fn run(host: &mut DialogHost, app: &mut GlyphCraftApp) {
             }
         }
     }
-    if let Some(DialogResult::Ok((target, project, names))) = host.take::<ParameterPicker>() {
+    let Some(result) = host.take::<ParameterPicker>() else { return };
+    let adding = app.view.project.adding.take();
+    if let DialogResult::Ok((target, project, names)) = result {
         if let Some(project) = project {
-            app.sent.extend(project_adds(project, &target.indices, &names));
+            // The list can have changed while the picker was open.
+            let rows = adding.filter(|(of, _)| *of == project).map(|(_, rows)| rows).unwrap_or_default();
+            if rows.is_empty() && !names.is_empty() {
+                app.status = "Nothing added: the instances were changed or removed meanwhile".into();
+            }
+            app.sent.extend(project_adds(project, &rows, &names));
             return;
         }
         for name in names {

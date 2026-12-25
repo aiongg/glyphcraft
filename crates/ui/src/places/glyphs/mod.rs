@@ -59,6 +59,7 @@ use super::shared::mine::{self, Shelf};
 use super::tokens::{Look, bold, font, gap, part};
 use super::{Place, PlaceCx, PlaceDef, Press, Seen, put};
 use crate::app::GlyphCraftApp;
+use crate::app::carry::Names;
 use crate::app::notices::counted;
 use crate::app::tongue::Tongue;
 
@@ -644,6 +645,21 @@ impl Glyphs {
         true
     }
 
+    fn carry_names(&mut self, names: &Names<'_>) {
+        let lists = [&mut self.picked, &mut self.to_choose, &mut self.arrived].into_iter().flatten();
+        let ones = [&mut self.lead, &mut self.anchor, &mut self.held].into_iter();
+        lists.chain(ones).chain(self.band.iter_mut().flatten()).chain(&mut self.grid.reveal).for_each(|name| names.shared(name));
+        self.on = self.picked.iter().cloned().collect();
+        self.told.iter_mut().for_each(|name| names.glyph(name));
+        // The list as last seen too: it is the same list.
+        for show in std::iter::once(&mut self.show).chain(&mut self.seen) {
+            if let Set::Shown(shown) = &mut show.set {
+                Rc::make_mut(shown).names.iter_mut().for_each(|name| names.shared(name));
+            }
+        }
+        self.table.carry(names);
+    }
+
     /// Another font shows: nothing of the last one stays chosen.
     fn begin(&mut self, cx: &mut PlaceCx<'_>) {
         let id = cx.view.doc.id;
@@ -735,6 +751,9 @@ impl Glyphs {
             self.take_over(&focus, cx);
             self.reveal(&focus, width, cx, words, kinds);
             self.lead_at = self.grid.place_of(&focus).unwrap_or(0);
+        } else if let Some(at) = self.grid.place_of(&focus) {
+            // Other letters show, or stand in another order.
+            self.lead_at = at;
         }
         let selected = cx.old_window().view.font_view.selected.clone();
         if selected == self.told {
@@ -1085,6 +1104,12 @@ impl Place for Glyphs {
     /// The rest goes when the font shows here ([`Glyphs::begin`]).
     fn carry(&mut self, change: &FontChange) {
         self.properties.carry(change);
+        if self.doc == Some(change.document)
+            && let Some(names) = Names::of(change)
+            && !names.same_glyphs()
+        {
+            self.carry_names(&names);
+        }
     }
 
     fn another_font(&mut self) {

@@ -254,9 +254,9 @@ pub struct Places {
     visits: Visits,
     /// The fonts the window has shown, by their documents.
     met: Vec<u64>,
-    /// Where Escape leads from the places of the letters: the place one came from ([`Place::returns`]), and whether that
-    /// was in the second slot.
-    back: Option<(bool, &'static str)>,
+    /// Where Escape leads from the places of the letters: the place one came from ([`Place::returns`]), and the
+    /// slot it was in. Another arrangement has other slots, which lead nowhere.
+    back: Option<(Id, &'static str)>,
     pub store: Rc<Store>,
     /// The font at each place that something in the window stands at ([`Places::view_at`]).
     rows: Rows,
@@ -670,8 +670,8 @@ impl Places {
 
     /// The place Escape leads to from the one that has the keys, when it is not the letters.
     pub(super) fn back(&self) -> Option<&'static PlaceDef> {
-        let second = self.on_second && self.second.is_some();
-        self.back.filter(|(slot, place)| *slot == second && self.active().place != *place).and_then(|(_, place)| def(place))
+        let active = self.active();
+        self.back.filter(|(slot, place)| *slot == active.id && active.place != *place).and_then(|(_, place)| def(place))
     }
 
     /// Says something for a moment.
@@ -831,9 +831,9 @@ impl Places {
         };
         let active = self.on_second == second;
         let other = self.other(second);
-        let back = self.back.filter(|(slot, from)| *slot == second && *from != place).map(|(_, from)| from);
+        let id = self.slot(second)?.id;
+        let back = self.back.filter(|(slot, from)| *slot == id && *from != place).map(|(_, from)| from);
         let slot = self.slot_mut(second)?;
-        let id = slot.id;
         let held = line.as_ref().filter(|_| edits).and_then(|line| line.glyph.as_ref());
         let glyph = Arc::clone(held.unwrap_or(&slot.side.glyph));
         let picked = slot.side.picked;
@@ -908,7 +908,7 @@ impl Places {
                     }
                     self.go_at(app, second != beside, to, &at, stand.as_ref());
                     if to == super::edit::DEF.id && to != place && !beside && self.returns_to(second, place) {
-                        self.back = Some((second, place));
+                        self.back = self.slot(second).map(|slot| (slot.id, place));
                     }
                 }
                 Ask::Lead(wish) => self.lead(app, owner, wish),

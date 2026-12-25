@@ -8,12 +8,14 @@
 //! entry that changed or went since is left out; other text, or entries copied in another project, paste nothing.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use craft::ui::runtime::commands::CommandRef;
 use serde_json::{Value, json};
 
 use super::commands::{Module, UiCommand};
 use super::dock::PanelId;
+use super::picked::row_after;
 use crate::app::GlyphCraftApp;
 use crate::app::clipboard::PasteKind;
 use crate::app::models::font_exports::shown_selection;
@@ -78,6 +80,23 @@ pub struct ProjectWindowView {
     pub copied: Option<CopiedInstances>,
     /// The Add Custom Parameter picker asked for: the project and the entries it adds to.
     pub picker: Option<(u64, Vec<usize>)>,
+    /// The same of the picker that is open.
+    pub adding: Option<(u64, Vec<usize>)>,
+}
+
+/// Has the entries that are kept by their number go along with the changes of each project's list since the last call.
+pub(crate) fn follow(app: &mut GlyphCraftApp) {
+    let now = app.session.projects().iter().map(|doc| (doc.id, Arc::clone(&doc.data.instances))).collect();
+    let before = std::mem::replace(&mut app.project_lists, now);
+    let view = &mut app.view.project;
+    for (id, new) in &app.project_lists {
+        let Some(old) = before.get(id).filter(|old| !Arc::ptr_eq(old, new)) else { continue };
+        let kept = view.selected.get_mut(id).into_iter();
+        let asked = [&mut view.picker, &mut view.adding].into_iter().flatten().filter(|(project, _)| project == id).map(|(_, rows)| rows);
+        for rows in kept.chain(asked) {
+            *rows = rows.iter().filter_map(|row| row_after(old, new, *row, true)).collect();
+        }
+    }
 }
 
 /// The parameters of `window.project.select`.
@@ -86,6 +105,8 @@ pub fn select(project: u64, instances: &[usize]) -> CommandRef {
 }
 
 fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
+    // The numbers a command gives are of the list as it is now.
+    follow(app);
     match command.id.as_str() {
         COPY => return copy(app, &command.params),
         PASTE => return paste(app, &command.params),
@@ -213,6 +234,7 @@ fn paste(app: &mut GlyphCraftApp, params: &Value) -> Result<(), String> {
     let to = selected.iter().copied().filter(|i| *i < count).max().map_or(count, |i| i.saturating_add(1));
     let n = originals.len();
     app.run_command("project.duplicateInstances", json!({ "project": project, "instances": originals, "to": to }))?;
+    follow(app);
     app.view.project.selected.insert(project, (to..to.saturating_add(n)).collect());
     app.view.project.shown = Some(project);
     app.view_changed();
@@ -222,8 +244,6 @@ fn paste(app: &mut GlyphCraftApp, params: &Value) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
-
-    use std::sync::Arc;
 
     use craft::host::Host;
     use glyphcraft_engine::Session;
@@ -273,6 +293,27 @@ mod tests {
 
         assert!(shell(&mut app, PASTE, json!({ "text": "Light" })).is_err(), "other text pastes nothing");
         assert_eq!(names(&app).len(), 5);
+    }
+
+    /// What is selected, and what the open picker adds to, are the same instances after the list changed.
+    #[test]
+    fn selected_project_instances_go_along_with_the_list() {
+        for (command, params, left) in [
+            ("project.removeInstances", json!({ "instances": [0] }), &["Regular"][..]),
+            ("project.duplicateInstances", json!({ "instances": [2], "to": 0 }), &["Regular"]),
+            ("project.editInstance", json!({ "instance": 1, "changes": { "active": false } }), &["Regular"]),
+            ("project.removeInstances", json!({ "instances": [1] }), &[]),
+        ] {
+            let (mut app, project) = project_app(&["Light", "Regular", "Bold"]);
+            shell(&mut app, "window.project.select", json!({ "project": project, "instances": [1] })).unwrap();
+            app.view.project.adding = Some((project, vec![1]));
+            app.run_now(Msg::run(command, params), false).unwrap();
+            let names = names(&app);
+            let kept = [&app.view.project.selected[&project], &app.view.project.adding.as_ref().unwrap().1];
+            for rows in kept {
+                assert_eq!(rows.iter().map(|row| names[*row].as_str()).collect::<Vec<_>>(), left, "{command}");
+            }
+        }
     }
 
     /// The plus beside Custom Parameters opens the picker on the selected instances; its Add edits each of them.

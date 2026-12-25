@@ -233,14 +233,21 @@ impl Default for SpacePreview {
 #[derive(Clone, Debug, Default)]
 pub struct SpaceTool {
     frame: PreviewFrame,
+    /// What each matrix column is about.
+    keys: Vec<u64>,
     dragging: Option<Dragging>,
+    /// The key of the column that is dragged.
+    dragged: Option<u64>,
     edits: Vec<SpaceEdit>,
 }
 
 impl SpaceTool {
-    /// The glyph places of the coming pass, before the host runs the tool.
-    pub fn set_frame(&mut self, frame: PreviewFrame) {
-        self.frame = frame;
+    /// The glyph places of the coming pass, before the host runs the tool, and a key for what each matrix column is about.
+    /// A drag ends without a change when its column is about something else now.
+    pub fn set_frame(&mut self, frame: PreviewFrame, keys: Vec<u64>) {
+        (self.frame, self.keys) = (frame, keys);
+        let dragged = self.dragged;
+        self.dragging.take_if(|drag| self.keys.get(drag.column).copied() != dragged);
     }
 
     /// The frame of the last pass.
@@ -275,6 +282,7 @@ impl CanvasTool for SpaceTool {
         }
         let Some((b, drag, start)) = grabbed else { return ToolAction::Done };
         self.dragging = Some(Dragging { drag, column: b.column, scale: b.scale, start, at: pointer.pos });
+        self.dragged = self.keys.get(b.column).copied();
         ToolAction::Claimed
     }
 

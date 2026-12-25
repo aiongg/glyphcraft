@@ -131,6 +131,35 @@ fn an_arrangement_is_kept_under_a_name_and_comes_back() {
     assert_eq!(window(&mut t), two);
 }
 
+/// Escape goes back to the place one came from, but not in an arrangement that came meanwhile.
+#[test]
+fn escape_leads_back_only_in_the_slot_one_came_from() {
+    for (arranged, leads) in [(false, "marks"), (true, "glyphs")] {
+        let mut t = window();
+        t.ok("engine.execute", json!({"command": "glyph.addGlyphs", "params": {"text": "acutecomb"}}));
+        for (glyph, anchor) in [("acutecomb", "_top"), ("n", "top")] {
+            for layer in masters(&t.app.session) {
+                let params = json!({"glyph": glyph, "layer": layer, "name": anchor, "x": 100, "y": 500});
+                t.ok("engine.execute", json!({"command": "anchor.add", "params": params}));
+            }
+        }
+        go(&mut t, json!({"place": "marks", "glyph": "n", "spot": "top"}));
+        t.frames(2);
+        key(&mut t, "Return", json!({}));
+        t.frames(2);
+        let shown = |t: &mut TestApp| t.ok("ui.inspect", json!({}))["places"]["first"]["place"].clone();
+        assert_eq!(shown(&mut t), json!("edit"));
+        if arranged {
+            let window = t.ok("ui.inspect", json!({}))["places"]["window"].clone();
+            t.ok("engine.execute", json!({"command": "places.arrange", "params": {"window": window}}));
+            t.frames(2);
+        }
+        key(&mut t, "Escape", json!({}));
+        t.frames(2);
+        assert_eq!(shown(&mut t), json!(leads), "arranged: {arranged}");
+    }
+}
+
 #[test]
 fn a_menu_command_acts_on_the_letter_and_the_weight_one_holds() {
     let mut t = started();

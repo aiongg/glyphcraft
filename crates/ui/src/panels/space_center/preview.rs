@@ -177,7 +177,7 @@ pub fn show(
                 painter
                     .line_segment([pos2(at.x, clip.min.y), pos2(at.x, clip.max.y)], Stroke::new(tokens.metric_line_width, tokens.metric_highlight));
             }
-            tool.set_frame(frame);
+            tool.set_frame(frame, model.keys());
             if let Some(pass) = tool_pass(&body.env) {
                 reply = Some(ToolHost::new().run(ui, &pass, &mut *tool));
             }

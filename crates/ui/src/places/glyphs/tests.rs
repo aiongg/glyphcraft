@@ -494,6 +494,53 @@ fn a_letter_that_is_taken_out_leaves_the_next_one_chosen() {
     assert_eq!((first(&mut t)["glyph"].clone(), chosen(&t)), (json!("o"), vec!["o".to_string()]));
 }
 
+/// Also after other letters came to show before it.
+#[test]
+fn the_next_letter_is_told_by_the_letters_that_show_now() {
+    let mut t = glyphs();
+    let held = |t: &mut TestApp| first(t)["glyph"].as_str().unwrap().to_string();
+    go(&mut t, json!({"place": "glyphs", "language": "latin/cs"}));
+    display(&mut t, &["Show missing glyphs"]);
+    key(&mut t, "ArrowRight", json!({}));
+    let next = held(&mut t);
+    // What the font lacks stands before the letters it has, and goes again while one of them is chosen.
+    display(&mut t, &["Show missing glyphs"]);
+    assert!(missing(&t) > 0);
+    key(&mut t, "ArrowLeft", json!({}));
+    let taken = held(&mut t);
+    assert_ne!(taken, next);
+    display(&mut t, &["Show missing glyphs"]);
+    let params = json!({"glyphs": [taken], "components": "remove", "metricsKeys": "dissolve"});
+    t.ok("engine.execute", json!({"command": "glyph.removeGlyph", "params": params}));
+    t.frames(3);
+    assert_eq!(held(&mut t), next);
+}
+
+/// What is chosen stays chosen under another name, by a script and by Undo.
+#[test]
+fn renamed_letters_stay_chosen() {
+    let mut t = table();
+    press(&mut t, "o Left: 40");
+    let now = |t: &mut TestApp| (first(t)["glyph"].as_str().unwrap().to_string(), chosen(t));
+    let run = |t: &mut TestApp, command: &str, params: Value| {
+        t.ok("engine.execute", json!({"command": command, "params": params}));
+        t.frames(3);
+    };
+    run(&mut t, "glyph.rename", json!({"glyph": "o", "newName": "o.new"}));
+    assert_eq!(now(&mut t), ("o.new".to_string(), vec!["o.new".to_string()]));
+    assert_eq!(rows(&mut t, "Width").len(), 4, "the list another place sent has it under its new name");
+    run(&mut t, "edit.undo", json!({}));
+    assert_eq!(now(&mut t), ("o".to_string(), vec!["o".to_string()]));
+    assert_eq!(rows(&mut t, "Width").len(), 4);
+    // Text that is being typed for it goes to it as well.
+    press(&mut t, "o Left: 40");
+    t.ok("ui.text", json!({"text": "45"}));
+    run(&mut t, "glyph.rename", json!({"glyph": "o", "newName": "o.new"}));
+    key(&mut t, "Return", json!({}));
+    t.frames(3);
+    assert_eq!(sides(&t, "o.new", 0).0, 45.0);
+}
+
 /// The languages a font with the letters `drawn` and the empty ones `empty` suggests.
 fn suggests(drawn: &[u32], empty: &[u32]) -> Vec<String> {
     let mut s = font_of(drawn, empty);

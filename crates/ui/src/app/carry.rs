@@ -21,6 +21,7 @@
 //! | The selected TrueType instructions | `shell::tabs::picks` |
 //! | The row and the sheet of the editor of TrueType zones and stems | `dialogs::tt::zones` |
 //! | The instances ticked in Generate Instances | `dialogs::interp::fonts` |
+//! | The instances selected in the panel Project, of which the engine tells no changes | `shell::project` |
 //!
 //! Nodes, shapes, guides and hints in the drawing have the record of the undo steps (`glyphcraft_editing::past`).
 //!
@@ -28,6 +29,7 @@
 
 use std::cell::OnceCell;
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::sync::Arc;
 
 use glyphcraft_engine::font_changes::{ChangeKind, FontChange};
 use glyphcraft_engine::model::{Font, Glyph};
@@ -39,6 +41,7 @@ use crate::shell::kerning_window::{row_id, split_id};
 pub(crate) fn follow(app: &mut GlyphCraftApp) {
     // The session can be another one than the window began with.
     app.session.report_font_changes();
+    crate::shell::project::follow(app);
     let mut changes = std::mem::take(&mut app.for_places);
     for change in app.session.take_font_changes() {
         crate::shell::tabs::upkeep::carry(app, &change);
@@ -100,6 +103,12 @@ impl<'a> Names<'a> {
     pub(crate) fn glyph(&self, name: &mut String) {
         if let Some(new) = self.new_name(name) {
             *name = new.to_string();
+        }
+    }
+
+    pub(crate) fn shared(&self, name: &mut Arc<str>) {
+        if let Some(new) = self.new_name(name) {
+            *name = new.into();
         }
     }
 
