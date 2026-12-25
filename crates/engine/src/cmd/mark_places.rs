@@ -21,7 +21,7 @@ use serde_json::{Map, Value, json};
 use super::mark_decision::give;
 use super::{CommandSpec, cmd, has_doc};
 use crate::params::Params;
-use crate::{EngineError, Result, Session};
+use crate::{EngineError, Result, Session, work};
 
 pub fn specs() -> Vec<CommandSpec> {
     vec![
@@ -148,18 +148,20 @@ impl<'a> Look<'a> {
     }
 
     /// Every letter that carries the mark: the font's in its order, then those it lacks by code point.
-    fn letters(&self) -> Vec<Letter> {
+    fn letters(&self) -> Result<Vec<Letter>> {
         let mut out: Vec<Letter> = Vec::new();
         let mut covered: HashSet<u32> = HashSet::new();
         for glyph in self.font.glyphs.iter() {
+            work::check()?;
             let code = glyph.unicodes.first().copied();
             if let Some(letter) = self.letter(&glyph.name, code) {
                 out.push(letter);
             }
             covered.extend(glyph.unicodes.iter().copied());
         }
-        let Some(mark) = self.mark.code else { return out };
+        let Some(mark) = self.mark.code else { return Ok(out) };
         for code in self.data.decomposable() {
+            work::check()?;
             if covered.contains(&code) || !self.data.full_canonical_decomposition(code).is_some_and(|parts| parts.contains(&mark)) {
                 continue;
             }
@@ -169,7 +171,7 @@ impl<'a> Look<'a> {
                 out.extend(self.letter(&name, Some(code)));
             }
         }
-        out
+        Ok(out)
     }
 
     /// The ids of the masters for which each part of `letter` has a layer. Without a layer of its own there, the letter lacks
@@ -242,7 +244,7 @@ fn mark_places(s: &mut Session, v: &Value) -> Result<Value> {
     let data = s.glyph_data()?;
     let font = s.font()?;
     let look = Look::new(&p, font, &data)?;
-    let letters = look.letters();
+    let letters = look.letters()?;
     let locked = |letter: &Letter| font.glyph(&letter.name).is_some_and(|g| g.info.locked);
     let groups: Vec<Group> = letters.iter().map(|letter| look.group(letter)).collect();
     let verdicts = verdicts(&look, letters.iter().zip(&groups).filter(|(letter, _)| !locked(letter)))?;
@@ -329,7 +331,7 @@ fn add_mark(s: &mut Session, v: &Value) -> Result<Value> {
     if named.as_ref().is_some_and(|names| names.len() > MAX_GLYPHS) {
         return Err(p.bad(format!("`glyphs` holds more than {MAX_GLYPHS} names")));
     }
-    let letters = look.letters();
+    let letters = look.letters()?;
     let mut skipped: Vec<(String, String)> = Vec::new();
     let locked = |name: &str| font.glyph(name).is_some_and(|g| g.info.locked);
     let mut wanted: Vec<&Letter> = Vec::new();

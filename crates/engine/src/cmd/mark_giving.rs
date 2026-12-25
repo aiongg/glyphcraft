@@ -24,7 +24,7 @@ use std::sync::Arc;
 use glyphcraft_components::align::{self, Hold, component_alignment, with_translation};
 use glyphcraft_components::auto_layer::layer_recipe;
 use glyphcraft_components::default_anchors::default_anchor_names;
-use glyphcraft_components::first_places::{placed_among, said_marks, side_of};
+use glyphcraft_components::first_places::{Pairs, placed_among, said_marks, side_of};
 use glyphcraft_components::propagate::upright_anchors;
 use glyphcraft_components::{AnchorCache, compose};
 use glyphcraft_geom::Point;
@@ -97,12 +97,12 @@ pub(super) fn goes_under_another(look: &Look, letter: &Letter) -> Option<String>
 }
 
 impl<'l> Giving<'l> {
-    /// For `letter`; its parts have in `font` the anchors they are to get.
-    pub fn new(look: &'l Look<'l>, font: &Font, letter: &'l Letter) -> Told<Self> {
+    /// For `letter`; its parts have in `font`, that of `pairs`, the anchors they are to get.
+    pub fn new(look: &'l Look<'l>, font: &Font, pairs: &Pairs, letter: &'l Letter) -> Told<Self> {
         let data = look.data;
         let marks = letter.parts.iter().enumerate().map(|(i, p)| i > 0 && compose::is_mark(font, data, p)).collect();
-        let said = said_marks(font, data, &letter.name, &letter.parts);
-        let built = compose::composite_glyph(font, data, &letter.name, &letter.parts).map_err(|e| e.to_string())?;
+        let said = said_marks(pairs, data, &letter.name, &letter.parts);
+        let built = compose::composite_glyph_among(pairs, data, &letter.name, &letter.parts).map_err(|e| e.to_string())?;
         Ok(Giving { look, letter, marks, said, built, filled: Vec::new() })
     }
 
