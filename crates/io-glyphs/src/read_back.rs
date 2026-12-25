@@ -638,7 +638,7 @@ fn settle_info(wu: &UserData, ru: &mut UserData, wp: &mut Properties, rp: &mut P
 fn settle_style_names(w: &mut Font, r: &mut Font) {
     for i in Arc::make_mut(&mut w.instances).iter_mut().chain(Arc::make_mut(&mut r.instances)) {
         i.properties = crate::with_style_name(&i.properties, &i.name);
-        if let Some(name) = i.properties.value(crate::STYLE_NAMES).map(str::to_string) {
+        if let Some(name) = crate::v4_name(&i.properties, crate::STYLE_NAMES).map(str::to_string) {
             i.name = name;
         }
     }
