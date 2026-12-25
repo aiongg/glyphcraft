@@ -836,6 +836,11 @@ impl PlaceCx<'_> {
         }
     }
 
+    /// The held letter of Edit is another one, or was picked again: the side that is linked goes over to it.
+    pub(in crate::places::edit) fn passes_letter(&mut self) {
+        self.passes = true;
+    }
+
     /// Where the thing is to be opened that Edit is asked for ([`Place::open`]). It is said once.
     pub(in crate::places::edit) fn take_asked(&mut self) -> Option<Stand> {
         self.asked.take()

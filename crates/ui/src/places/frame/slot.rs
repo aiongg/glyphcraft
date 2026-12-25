@@ -96,6 +96,9 @@ fn guest_head(ui: &mut Ui, head: Rect, places: &mut Places, app: &mut GlyphCraft
     }
     if let Some(link) = link {
         places.link(link);
+        if link && places.edits(false) && places.edits(true) {
+            places.pass_letter(app, false);
+        }
     }
     if close {
         places.settle(app);
