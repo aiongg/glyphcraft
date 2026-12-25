@@ -16,7 +16,7 @@ use glyphcraft_model::{Font, Layer, LayerParts, LayerSide, NodeKind, Path, Shape
 use glyphcraft_pathops::tension::{self as tn, Joint, Order};
 use serde_json::{Value, json};
 
-use super::common::{Scope, each_layer, grid, in_range, scope};
+use super::common::{PATH_LOCKED, Scope, each_layer, grid, in_range, scope};
 use super::keep_marks::{handles_for, outline_place};
 use super::node::group;
 use super::*;
@@ -346,6 +346,10 @@ fn set_curve_tension(s: &mut Session, v: &Value) -> Result<Value> {
         let mut parts = layer.parts_mut(side);
         for named in list.chunk_by(|a, b| a.shape == b.shape) {
             let Some(path) = named.first().and_then(|c| parts.path_mut(c.shape)) else { continue };
+            if path.info.locked {
+                done.unchanged.extend(named.iter().map(|c| ((c.shape, c.end), PATH_LOCKED.to_string())));
+                continue;
+            }
             let wanted = |(a, b): (f64, f64)| {
                 if relative { ((a + value).clamp(MIN_TENSION, MAX_TENSION), (b + value).clamp(MIN_TENSION, MAX_TENSION)) } else { (value, value) }
             };
@@ -402,6 +406,10 @@ fn harmonize(
                 }
             };
             let Some(path) = parts.path_mut(j.shape) else { continue };
+            if path.info.locked {
+                done.unchanged.push(((j.shape, j.node), PATH_LOCKED.into()));
+                continue;
+            }
             let Some(joint) = j.read(path) else { continue };
             match f(joint) {
                 Ok(new) if write_all(path, &moved(&j, &new), step) => done.changed += 1,

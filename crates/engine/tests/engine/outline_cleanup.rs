@@ -278,21 +278,101 @@ fn two_selected_shapes_are_enough_to_subtract_and_to_intersect() {
     }
 }
 
+fn lock(s: &mut Session, glyph: &str, shapes: Value) {
+    run(s, "path.lockPath", json!({"glyph": glyph, "layer": "m01", "shapes": shapes}));
+}
+
+/// `path.lockPath`: with nothing selected Remove Overlap takes every path of the layer, but no locked one.
 #[test]
-fn booleans_treat_a_locked_path_as_remove_overlap_does() {
-    let mut s = session();
-    overlapping(&mut s, "A");
-    overlapping(&mut s, "B");
-    run(&mut s, "path.lockPath", json!({"glyph": "A", "layer": "m01", "shapes": [0]}));
-    run(&mut s, "path.lockPath", json!({"glyph": "B", "layer": "m01", "shapes": [0]}));
-    run(&mut s, "path.removeOverlap", json!({"glyphs": ["A"], "layers": ["m01"]}));
-    run(&mut s, "transform.booleanUnion", json!({"glyphs": ["B"], "layers": ["m01"]}));
-    for g in ["A", "B"] {
-        let ps = paths(&s, g, "m01");
-        assert_eq!(ps.len(), 1, "{g}: commands still change a locked path");
-        assert!((area(&ps[0]).abs() - 17_500.0).abs() < 1e-6, "{g}: {}", area(&ps[0]));
+fn merging_leaves_a_locked_path_as_it_is() {
+    for id in ["path.removeOverlap", "transform.booleanUnion"] {
+        let mut s = session();
+        // The other two merge, and the reply names the locked one by its new place.
+        overlapping(&mut s, "A");
+        add(&mut s, "A", "m01", rect(140.0, 140.0, 200.0, 200.0));
+        lock(&mut s, "A", json!([2]));
+        let locked = paths(&s, "A", "m01")[2].clone();
+        let r = run(&mut s, id, json!({"glyph": "A", "layer": "m01"}));
+        assert_eq!(r["skipped"], json!([{"glyph": "A", "layer": "m01", "path": 1, "reason": "the path is locked"}]), "{id}: {r}");
+        let now = paths(&s, "A", "m01");
+        assert_eq!((now.len(), &now[1]), (2, &locked), "{id}");
+        assert_eq!(area(&now[0]).abs(), 17_500.0, "{id}");
+
+        // One path is free, and there is nothing to merge it with.
+        overlapping(&mut s, "B");
+        lock(&mut s, "B", json!([0]));
+        let why = "path 0 is locked: unlock it to change it";
+        let e = refused(&mut s, id, json!({"glyph": "B", "layer": "m01"}));
+        assert!(e.contains(why), "{id}: {e}");
+        // Among several glyphs it is named, and the others are done.
+        overlapping(&mut s, "C");
+        let before = paths(&s, "B", "m01");
+        let r = run(&mut s, id, json!({"glyphs": ["B", "C"], "layers": ["m01"]}));
+        assert_eq!((&r["glyphs"], &r["skipped"]), (&json!(["C"]), &json!([{"glyph": "B", "layer": "m01", "reason": why}])), "{id}: {r}");
+        assert_eq!((paths(&s, "B", "m01"), paths(&s, "C", "m01").len()), (before, 1), "{id}");
+
+        // A counter that stays would cut a hole into the bar over it once that is part of the letter.
+        add(&mut s, "D", "m01", rect(0.0, 0.0, 300.0, 300.0));
+        add(&mut s, "D", "m01", json!([{"x": 100, "y": 100}, {"x": 100, "y": 200}, {"x": 200, "y": 200}, {"x": 200, "y": 100}]));
+        add(&mut s, "D", "m01", rect(150.0, 50.0, 400.0, 250.0));
+        lock(&mut s, "D", json!([1]));
+        let e = refused(&mut s, id, json!({"glyph": "D", "layer": "m01"}));
+        assert!(e.contains("path 1 is locked and overlaps the others: unlock it to change it"), "{id}: {e}");
     }
-    assert_eq!(paths(&s, "A", "m02").len(), 2, "the other master was not asked");
+}
+
+/// The commands that redraw whole paths leave a locked one as it is and change the other, and are refused when both are locked.
+#[test]
+fn cleaning_up_leaves_a_locked_path_as_it_is() {
+    // Off the grid, clockwise, and with a curve that has no node at its rightmost point.
+    let nodes = |x: f64| {
+        json!([
+            {"x": x + 0.4, "y": 0},
+            {"x": x + 0.4, "y": 100},
+            {"x": x + 80.0, "y": 100, "type": "offcurve"},
+            {"x": x + 80.0, "y": 20, "type": "offcurve"},
+            {"x": x + 10.0, "y": 0, "type": "curve"},
+        ])
+    };
+    let mut s = session();
+    s.edit("fine grid", |font| {
+        Arc::make_mut(&mut font.info).settings.grid_sub_division = Some(10.0);
+        Ok(())
+    })
+    .unwrap();
+    for x in [0.0, 200.0] {
+        add(&mut s, "A", "m01", nodes(x));
+    }
+    s.edit("whole units", |font| {
+        Arc::make_mut(&mut font.info).settings.grid_sub_division = None;
+        Ok(())
+    })
+    .unwrap();
+    for (id, more) in [
+        ("path.correctPathDirection", json!({})),
+        ("path.reverseContours", json!({})),
+        ("path.addExtremes", json!({})),
+        ("path.roundCoordinates", json!({})),
+        ("path.convertToQuadratic", json!({})),
+        ("path.cutWithLine", json!({"from": [-50, 50], "to": [400, 51]})),
+        ("transform.mirrorHorizontal", json!({"origin": [0, 0]})),
+    ] {
+        let mut params = more;
+        params["glyph"] = json!("A");
+        params["layer"] = json!("m01");
+        lock(&mut s, "A", json!([1]));
+        let before = paths(&s, "A", "m01");
+        run(&mut s, id, params.clone());
+        let after = paths(&s, "A", "m01");
+        assert!(after.contains(&before[1]), "{id}: the locked path changed");
+        assert!(!after.contains(&before[0]), "{id}: the other one did not");
+        run(&mut s, "edit.undo", json!({}));
+
+        lock(&mut s, "A", json!([0]));
+        let e = refused(&mut s, id, params);
+        assert!(e.contains("2 paths are locked: unlock them to change them"), "{id}: {e}");
+        run(&mut s, "path.unlockPath", json!({"glyph": "A", "layer": "m01", "shapes": [0, 1]}));
+    }
 }
 
 #[test]

@@ -914,6 +914,16 @@ impl GlyphCraftApp {
                         }
                         let listed = if origin == Origin::Person { export_results::after_error(self, &command.id, &e) } else { None };
                         let error = e.to_string();
+                        // Locked paths have a message of their own, with a button that shows them.
+                        let doc = self.places.as_ref().and_then(|places| places.doc.as_deref());
+                        let told = of_masters
+                            .as_ref()
+                            .zip(self.session.font().ok())
+                            .and_then(|(asked, font)| crate::shell::every_master::refused(&self.tongue, font, doc, asked, &error));
+                        if let Some(told) = told {
+                            self.tell(told);
+                            return Ok(json!({ "locked": true }));
+                        }
                         self.refuse_draft(&error);
                         crate::shell::start::after_error(self, &command.id, &error);
                         crate::shell::disk_watch::after_error(self, &command.id);

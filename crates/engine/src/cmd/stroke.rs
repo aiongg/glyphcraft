@@ -20,7 +20,7 @@ use glyphcraft_pathops::{
 };
 use serde_json::{Value, json};
 
-use super::common::{Scope, each_layer, grid, scope};
+use super::common::{Scope, each_layer, grid, is_locked_path, only_locked_shapes, scope};
 use super::*;
 use crate::EngineError;
 use crate::params::{MAX_TARGETS, Params, TargetKind, Targets};
@@ -419,7 +419,7 @@ type Outlines = HashMap<usize, Vec<Path>>;
 /// The united stroke outlines of the stroked paths of `shapes` (every one, or those at `only`),
 /// rounded to `grid`. The outlines take the curve type of `shapes`, or with no curve among them
 /// quadratic when `font_quadratic`. With `few`, they are drawn again with few nodes. With `only`, an
-/// index that is not a stroked path fails.
+/// index that is not a stroked path fails. A locked path has none: it stays as it is.
 fn united_outlines(shapes: &[Shape], only: Option<&[usize]>, grid: f64, font_quadratic: bool, few: bool) -> std::result::Result<Outlines, String> {
     if let Some(only) = only {
         for &i in only {
@@ -440,7 +440,7 @@ fn united_outlines(shapes: &[Shape], only: Option<&[usize]>, grid: f64, font_qua
     let mut expanded = Outlines::new();
     for (i, shape) in shapes.iter().enumerate() {
         let Shape::Path(path) = shape else { continue };
-        if only.is_some_and(|o| !o.contains(&i)) {
+        if path.info.locked || only.is_some_and(|o| !o.contains(&i)) {
             continue;
         }
         let Some(style) = stroke_style(&path.info.attrs)? else { continue };
@@ -579,13 +579,22 @@ fn mark_smooth(nodes: &mut [Node], closed: bool) {
 /// The outlines of one glyph's layers, by layer id.
 type GlyphOutlines = HashMap<String, Outlines>;
 
-/// The stroked paths among `shapes` (every one, or those at `only`), by shape index.
+/// Why there is nothing to expand among `shapes` (all of them, or those at `only`).
+fn no_stroke(shapes: &[Shape], only: Option<&[usize]>) -> String {
+    let held = |i: usize, shape: &Shape| {
+        only.is_none_or(|o| o.contains(&i)) && is_locked_path(shape) && matches!(shape, Shape::Path(path) if is_stroked(path))
+    };
+    let held: Vec<usize> = shapes.iter().enumerate().filter(|(i, shape)| held(*i, shape)).map(|(i, _)| i).collect();
+    if held.is_empty() { "the layer has no stroked path".into() } else { only_locked_shapes(shapes, &held) }
+}
+
+/// The stroked paths among `shapes` (every one, or those at `only`) that are not locked, by shape index.
 fn stroked<'a>(shapes: &'a [Shape], only: Option<&[usize]>) -> Vec<(usize, &'a Path)> {
     shapes
         .iter()
         .enumerate()
         .filter_map(|(i, sh)| match sh {
-            Shape::Path(p) if is_stroked(p) && only.is_none_or(|o| o.contains(&i)) => Some((i, p)),
+            Shape::Path(p) if is_stroked(p) && !p.info.locked && only.is_none_or(|o| o.contains(&i)) => Some((i, p)),
             _ => None,
         })
         .collect()
@@ -806,7 +815,7 @@ fn expand_outline(s: &mut Session, value: &Value) -> Result<Value> {
                     None => None,
                 };
                 Ok(match expand_side(layer, LayerSide::Foreground, None, step, font_quadratic, ready) {
-                    Ok(v) if v.is_empty() => Some("the layer has no stroked path".into()),
+                    Ok(v) if v.is_empty() => Some(no_stroke(&layer.shapes, None)),
                     Ok(_) => None,
                     Err(e) => Some(e),
                 })
@@ -839,7 +848,7 @@ fn expand_outline(s: &mut Session, value: &Value) -> Result<Value> {
             let ready = plan.as_ref().and_then(|p| p.get(&layer.id));
             let new = expand_side(layer, t.side, only.as_deref(), step, font_quadratic, ready).map_err(&bad)?;
             if new.is_empty() {
-                return Err(bad("the layer has no stroked path".into()));
+                return Err(bad(no_stroke(layer.parts(t.side).shapes, only.as_deref())));
             }
             Ok(new)
         })
@@ -878,7 +887,7 @@ fn expand_outline_all_masters(s: &mut Session, value: &Value) -> Result<Value> {
             let ready = plan.and_then(|(p, _)| p.get(&layer.id));
             let expanded = expand_side(layer, LayerSide::Foreground, only.as_deref(), step, font_quadratic, ready);
             Ok(match expanded {
-                Ok(v) if v.is_empty() => Some("the layer has no stroked path".into()),
+                Ok(v) if v.is_empty() => Some(no_stroke(&layer.shapes, only.as_deref())),
                 Ok(_) => {
                     if ready.is_some() && plan.is_some_and(|(_, c)| *c) {
                         compatible.push(json!({"glyph": name, "layer": layer.id}));

@@ -6,7 +6,7 @@ Each entry is a choice GlyphCraft made where no written source says what the ref
 
 To add a guess, append a sentence to the row's `guesses` list and run `cargo xtask guesses`. A live command whose status is `inferred` or `memory` must have at least one entry, unless its row says `own = true` (no counterpart in the reference app). **Live** is yes when the row is a command registered in the engine or the shell; it is – for other row kinds.
 
-**4805 guesses on 2211 rows (956 of them live commands).**
+**4807 guesses on 2211 rows (956 of them live commands).**
 
 ## `00-app-basics.toml`
 
@@ -696,6 +696,7 @@ To add a guess, append a sentence to the row's `guesses` list and run `cargo xta
 | `transform.booleanSubtract` | M3 | handbook | yes | With `among`, which the panel gives for two or more selected paths, only these take part and the other paths of the glyph stay as they are. |
 | `transform.booleanSubtract` | M3 | handbook | yes | The frontmost path is the last closed path in shape order (Palette question 8). |
 | `transform.booleanSubtract` | M3 | handbook | yes | Two or more selected closed paths that reach no unselected closed path are combined with each other, the frontmost with those behind it; selecting two overlapping paths of three in the reference app and pressing the button settles it. |
+| `transform.booleanSubtract` | M3 | handbook | yes | A locked path that would be cut, or cut with, refuses the operation, and one that lies apart stays and is listed in `skipped`; the other booleans follow the same rule, and Unite that of path.removeOverlap. |
 | `transform.booleanIntersect` | M3 | handbook | yes | With `among`, which the panel gives for two or more selected paths, only these take part and the other paths of the glyph stay as they are. |
 | `transform.booleanIntersect` | M3 | handbook | yes | The frontmost path is the last closed path in shape order (Palette question 8). |
 | `transform.booleanIntersect` | M3 | handbook | yes | Two or more selected closed paths that reach no unselected closed path are combined with each other, the frontmost with those behind it; selecting two overlapping paths of three in the reference app and pressing the button settles it. |
@@ -2166,6 +2167,7 @@ To add a guess, append a sentence to the row's `guesses` list and run `cargo xta
 | `path.removeOverlap` | M3 | handbook | yes | A corner node that a coincident edge of another path leaves on a straight line counts as a point the merge left there and is dropped. |
 | `path.removeOverlap` | M3 | handbook | yes | A piece of the result narrower than one grid unit is rounded away rather than kept as a sliver. |
 | `path.removeOverlap` | M3 | handbook | yes | The result keeps the earlier contour order and start points by default (keepContourOrder): unchanged paths keep their place exactly, merged ones are placed by their top point as AFDKO's checkoutlinesufo places them. |
+| `path.removeOverlap` | M3 | handbook | yes | A locked path stays as it is, though the handbook lists Remove Overlap among the filters, which change locked paths: the command merges the other paths and lists the locked one in `skipped`, and is refused when nothing else is left to merge or when the glyph would look different with the locked path left out. filter.apply runs the same command; an export ignores locks. |
 | `filter.target.editViewTextSelection` (behavior) | M3 | handbook | – | A glyph shown twice in the selection is filtered once per layer it shows; the layer is the one each glyph's item shows. |
 | `filter.target.visibleLayerOnly` (behavior) | M3 | handbook | – | A filter changes the visible layer of each targeted glyph unless `layers` is given; the handbook says only "normally". |
 | `filter.target.headlessExplicitTargets` (behavior) | M3 | inferred | – | Filters change paths only, not components, and a run over many glyphs is one undo step (11-filters open questions). |

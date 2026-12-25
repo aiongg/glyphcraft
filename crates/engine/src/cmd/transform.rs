@@ -31,7 +31,7 @@ use serde_json::{Map, Value, json};
 
 use super::arrange::{Arrange, Edge, To};
 use super::attachment_match::{Attached, edit_matched};
-use super::common::{grid, in_range, locked_entry, master_metrics, report_locked};
+use super::common::{grid, in_range, is_locked_path, locked_entry, locked_shapes, master_metrics, only_locked_shapes, report_locked};
 use super::corner_helpers::to_contour;
 use super::mirror_attached;
 use super::node::{Plan, undo_label, with_matched};
@@ -539,15 +539,27 @@ pub fn selection(t: &Targets, parts: LayerParts) -> Selection {
 
 /// What a transformation of `t` moves in `parts`. A locked component, anchor or guide that `t`
 /// names refuses it (`components.lockedCannotMove`, `guide.lock`); in a whole layer the locked
-/// components and anchors stay where they are.
+/// components and anchors stay where they are. A locked path stays in both cases (`path.lockPath`), and refuses
+/// the transformation when no other shape, or nothing else that `t` names, is left to move.
 fn movable(t: &Targets, parts: LayerParts, master: &Master) -> Result<Selection> {
     let mut sel = selection(t, parts);
+    let held = held_paths(&sel, parts);
+    sel.shapes.retain(|i| !held.contains(i));
+    sel.points.retain(|(s, _)| !held.contains(s));
+    sel.named_points.retain(|(s, _)| !held.contains(s));
     let component = |i: &usize| matches!(parts.shapes.get(*i), Some(Shape::Component(c)) if c.info.locked);
     let anchor = |i: &usize| parts.anchors.get(*i).is_some_and(|a| a.info.locked);
     if sel.whole_layer {
         sel.shapes.retain(|i| !component(i));
         sel.anchors.retain(|i| !anchor(i));
+        if !held.is_empty() && sel.shapes.is_empty() {
+            return Err(t.bad(only_locked_shapes(parts.shapes, &held)));
+        }
         return Ok(sel);
+    }
+    let others = [&sel.shapes, &sel.anchors, &sel.local_guides, &sel.global_guides, &sel.annotations];
+    if !held.is_empty() && sel.points.is_empty() && others.iter().all(|list| list.is_empty()) {
+        return Err(t.bad(only_locked_shapes(parts.shapes, &held)));
     }
     if let Some(i) = sel.shapes.iter().find(|i| component(i)) {
         return Err(t.bad(format!("component {i} is locked: unlock it to move it")));
@@ -562,6 +574,12 @@ fn movable(t: &Targets, parts: LayerParts, master: &Master) -> Result<Selection>
         }
     }
     Ok(sel)
+}
+
+/// The locked paths that `sel` names whole or by a point.
+fn held_paths(sel: &Selection, parts: LayerParts) -> Vec<usize> {
+    let named: BTreeSet<usize> = sel.shapes.iter().copied().chain(sel.points.iter().map(|(s, _)| *s)).collect();
+    named.into_iter().filter(|i| parts.shapes.get(*i).is_some_and(is_locked_path)).collect()
 }
 
 /// The anchors that go along with `sel` though nobody named them: every unlocked one of a side whose paths, components
@@ -1102,8 +1120,8 @@ fn jobs(p: &Params, font: &Font, many_layers: bool, all_glyphs: bool) -> Result<
     Ok(out)
 }
 
-/// Takes the layers of locked glyphs out of the `jobs` of a run over `glyphs` and returns their `skipped` entries, one
-/// a glyph. The one `glyph` stays in: [`run_jobs`] refuses it when it is locked.
+/// Takes the layers of locked glyphs, and those whose shapes are all locked, out of the `jobs` of a run over `glyphs` and returns
+/// their `skipped` entries, one for a locked glyph. The one `glyph` stays in: [`run_jobs`] refuses it when it is locked.
 fn skip_locked_jobs(p: &Params, font: &Font, jobs: &mut Vec<Targets>) -> Vec<Value> {
     let mut skipped = Vec::new();
     if p.get("glyph").is_some() {
@@ -1117,9 +1135,32 @@ fn skip_locked_jobs(p: &Params, font: &Font, jobs: &mut Vec<Targets>) -> Vec<Val
             skipped.push(locked_entry(&t.glyph));
             last = Some(t.glyph.clone());
         }
-        !held
+        if held {
+            return false;
+        }
+        // A layer with nothing but locked paths is left out too; any other fault is for `run_jobs` to report.
+        let Ok(r) = t.resolve(font) else { return true };
+        let paths = held_paths(&selection(t, r.parts), r.parts);
+        let stays = !paths.is_empty() && !r.parts.shapes.iter().enumerate().any(|(i, shape)| !(paths.contains(&i) || is_locked_component(shape)));
+        if stays {
+            skipped.push(json!({"glyph": t.glyph, "layer": r.layer.id, "reason": only_locked_shapes(r.parts.shapes, &paths)}));
+        }
+        !stays
     });
     skipped
+}
+
+fn is_locked_component(shape: &Shape) -> bool {
+    matches!(shape, Shape::Component(c) if c.info.locked)
+}
+
+/// The `skipped` entries of the locked paths that `jobs` leave as they are.
+fn left_locked(font: &Font, jobs: &[Targets]) -> Vec<Value> {
+    let of = |t: &Targets| {
+        let r = t.resolve(font).ok()?;
+        Some(locked_shapes(&t.glyph, &r.layer.id, r.parts.shapes, &held_paths(&selection(t, r.parts), r.parts)))
+    };
+    jobs.iter().filter_map(of).flatten().collect()
 }
 
 /// Adds to `jobs`, the one layer of `glyph`, the layers that `matchLayers` matches with it. A layer in which something the
@@ -1374,7 +1415,10 @@ fn palette(s: &mut Session, v: &Value, id: &'static str, label: &str, lin: impl 
     let origin = parse_origin(&p, Origin::Box(BoxPoint::Center))?;
     let mut jobs = jobs(&p, s.font()?, false, false)?;
     let image = image_bounds(s, &p, &jobs)?;
-    let locked = skip_locked_jobs(&p, s.font()?, &mut jobs);
+    let mut locked = skip_locked_jobs(&p, s.font()?, &mut jobs);
+    if image.is_none() || jobs.iter().any(Targets::has_lists) {
+        locked.extend(left_locked(s.font()?, &jobs));
+    }
     // Every glyph is locked: the last transformation stays the one the next may undo exactly.
     if jobs.is_empty() {
         return Ok(result(&jobs, &Ran { origins: Vec::new(), inexact: Vec::new(), freed: Vec::new() }, locked));
@@ -2001,6 +2045,7 @@ fn align_in(font: &mut Font, data: &GlyphData, p: &Params, t: &Targets, axis: Al
     let mut points: BTreeSet<(usize, usize)> = BTreeSet::new();
     for &i in &t.shapes {
         match r.parts.shapes.get(i) {
+            Some(shape) if is_locked_path(shape) => {}
             Some(Shape::Path(path)) => points.extend((0..path.nodes.len()).map(|n| (i, n))),
             _ => {
                 return Err(p.bad(format!(
@@ -2380,7 +2425,8 @@ fn transformations(s: &mut Session, v: &Value) -> Result<Value> {
     };
     args.exact = export_string;
     jobs.retain(|t| args.includes(&t.glyph));
-    let locked = skip_locked_jobs(&p, s.font()?, &mut jobs);
+    let mut locked = skip_locked_jobs(&p, s.font()?, &mut jobs);
+    locked.extend(left_locked(s.font()?, &jobs));
     if args.metrics_mode().is_some() && jobs.iter().any(|t| t.has_lists() || t.side != LayerSide::Foreground) {
         return Err(p.bad("`LSB`, `RSB` and `Width` change whole layers: leave out the target lists and the background"));
     }
