@@ -177,31 +177,8 @@ fn decompose(_: &mut Session, v: &Value) -> Result<Value> {
     for input in &inputs {
         done.push(prepare(&p, input, &o)?);
     }
-    // Two inputs written to one file, or an output that replaces another input, would lose a
-    // result: refused before anything is written.
-    let mut sources: HashMap<PathBuf, usize> = HashMap::with_capacity(inputs.len());
-    for (i, input) in inputs.iter().enumerate() {
-        sources.entry(resolved(input)).or_insert(i);
-    }
-    let mut targets: HashMap<PathBuf, usize> = HashMap::with_capacity(done.len());
-    for (i, d) in done.iter().enumerate() {
-        let target = resolved(&d.output);
-        let name = |k: usize| inputs.get(k).map(|p| p.display().to_string()).unwrap_or_default();
-        if let Some(&other) = targets.get(&target) {
-            return Err(p.bad(format!("{} and {} would both be written to {}", name(other), name(i), d.output.display())));
-        }
-        if let Some(&other) = sources.get(&target)
-            && resolved(&d.input) != target
-        {
-            return Err(p.bad(format!("the output of {} would replace the input {}", name(i), name(other))));
-        }
-        targets.insert(target, i);
-    }
-    let mut results = Vec::with_capacity(done.len());
-    for d in done {
-        results.push(d.write()?);
-    }
-    Ok(json!({ "results": results }))
+    check_targets(&p, &inputs, &done)?;
+    Ok(json!({ "results": write_all(done)? }))
 }
 
 /// The inputs, each folder that is not a source replaced by the TrueType fonts (`.ttf`) in it,
@@ -307,12 +284,26 @@ struct Done {
 }
 
 impl Done {
+    /// Refuses an output that may not be written.
+    fn check(&self) -> Result<()> {
+        if self.output_bytes.is_some() {
+            file_io::check_output(&self.output, &self.request)?;
+        }
+        file_io::check_font_output(&self.output, &self.request)?;
+        let designspace = self.output_source.as_ref().is_some_and(|(_, format)| *format == crate::io::SaveFormat::Designspace.name());
+        if designspace && !self.request.in_place {
+            file_io::refuse_shared_ufos(&self.input, &self.output)?;
+        }
+        Ok(())
+    }
+
     fn write(self) -> Result<Value> {
+        self.check()?;
         if let Some(bytes) = &self.output_bytes {
             file_io::write_output(&self.output, bytes, &self.request)?;
         }
         if let Some((font, format)) = &self.output_source {
-            save_source(font, &self.input, &self.output, format, &self.request)?;
+            save_source(font, &self.output, format)?;
         }
         let mut summary = self.summary;
         if let Some(map) = summary.as_object_mut() {
@@ -321,6 +312,15 @@ impl Done {
         }
         Ok(summary)
     }
+}
+
+/// Writes every output, or none: all are checked before the first is written, and a write that
+/// fails takes back those before it.
+fn write_all(done: Vec<Done>) -> Result<Vec<Value>> {
+    for d in &done {
+        d.check()?;
+    }
+    file_io::write_together(|| done.into_iter().map(Done::write).collect())
 }
 
 fn prepare(p: &Params, input: &Path, o: &OutlineOptions) -> Result<Done> {
@@ -373,14 +373,8 @@ fn summary(kind: &str, r: &OutlineReport) -> Value {
     out
 }
 
-fn save_source(font: &glyphcraft_model::Font, input: &Path, path: &Path, format: &str, request: &OutputRequest) -> Result<()> {
+fn save_source(font: &glyphcraft_model::Font, path: &Path, format: &str) -> Result<()> {
     let format = crate::io::SaveFormat::parse(format).ok_or_else(|| EngineError::Internal(format!("unknown save format `{format}`")))?;
-    if request.no_clobber && !request.in_place && glyphcraft_format::output::exists(path) {
-        return Err(EngineError::Io(format!("{} exists and noClobber is set", path.display())));
-    }
-    if format == crate::io::SaveFormat::Designspace && !request.in_place {
-        file_io::refuse_shared_ufos(input, path)?;
-    }
     crate::io::save(font, path, format).map(|_| ())
 }
 
@@ -700,24 +694,22 @@ fn convert_curves(_: &mut Session, v: &Value) -> Result<Value> {
         inputs.iter().map(|input| prepare_curves(&p, Path::new(input), &r)).collect::<Result<Vec<_>>>()?
     };
     check_targets(&p, &inputs, &done)?;
-    let mut results = Vec::with_capacity(done.len());
-    for d in done {
-        results.push(d.write()?);
-    }
-    Ok(json!({ "results": results }))
+    Ok(json!({ "results": write_all(done)? }))
 }
 
 /// Refuses two inputs written to one file, and an output that replaces another input.
-fn check_targets(p: &Params, inputs: &[&str], done: &[Done]) -> Result<()> {
+fn check_targets(p: &Params, inputs: &[impl AsRef<Path>], done: &[Done]) -> Result<()> {
     let mut sources: HashMap<PathBuf, usize> = HashMap::with_capacity(inputs.len());
     for (i, input) in inputs.iter().enumerate() {
-        sources.entry(resolved(Path::new(input))).or_insert(i);
+        sources.entry(resolved(input.as_ref())).or_insert(i);
     }
+    // The output of each key ([`file_io::output_key`]).
     let mut targets: HashMap<PathBuf, usize> = HashMap::with_capacity(done.len());
-    let name = |k: usize| inputs.get(k).copied().unwrap_or_default();
+    let name = |k: usize| inputs.get(k).map(|input| input.as_ref().display().to_string()).unwrap_or_default();
     for (i, d) in done.iter().enumerate() {
         let target = resolved(&d.output);
-        if let Some(&other) = targets.get(&target) {
+        let key = file_io::output_key(&d.output, d.request.in_place);
+        if let Some(&other) = targets.get(&key) {
             return Err(p.bad(format!("{} and {} would both be written to {}", name(other), name(i), d.output.display())));
         }
         if let Some(&other) = sources.get(&target)
@@ -725,7 +717,7 @@ fn check_targets(p: &Params, inputs: &[&str], done: &[Done]) -> Result<()> {
         {
             return Err(p.bad(format!("the output of {} would replace the input {}", name(i), name(other))));
         }
-        targets.insert(target, i);
+        targets.insert(key, i);
     }
     Ok(())
 }

@@ -114,6 +114,24 @@ fn the_smart_filter_editor_gives_the_settings_its_commands_give() {
     assert!(app.dialogs.open.is_none());
 }
 
+/// New Folder offers a name. What the person types replaces it, also when the field takes the keyboard again.
+#[test]
+fn a_typed_name_replaces_the_one_new_folder_offers() {
+    let app = Rc::new(RefCell::new(app()));
+    let opened = open(&mut app.borrow_mut(), json!({"command": "fontView.addFilterFolder"}));
+    assert_eq!(field(&opened, "name")["value"], "New Folder");
+    let mut fixture = window(&app);
+    let name = |app: &Rc<RefCell<GlyphCraftApp>>| field(&form::inspect(&app.borrow()), "name")["value"].clone();
+    // To the next control and back, so that the keyboard comes to the field by another way than the opening.
+    fixture.key(Key::Tab, Modifiers::NONE).key(Key::Tab, Modifiers::SHIFT).settle();
+    fixture.type_text("Shapes").settle();
+    assert_eq!(name(&app), "Shapes");
+    call(&mut app.borrow_mut(), "ui.dialog.confirm", json!({}));
+    let mut direct = self::app();
+    direct.session.execute("fontView.addFilterFolder", &json!({"name": "Shapes"})).unwrap();
+    assert_eq!(setting(&app.borrow(), "fontView.filters"), setting(&direct, "fontView.filters"));
+}
+
 /// The person builds a nested group with the rule rows' buttons and types a rule's value.
 #[test]
 fn the_rule_rows_build_a_nested_group_as_the_command_takes_it() {

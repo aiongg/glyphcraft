@@ -857,6 +857,9 @@ fn merge(cur: &Font, disk: &Font, diff: &Diff, picks: &Picks) -> Font {
     }
     let gone: Vec<AxisId> = cur.axes.iter().map(|axis| axis.id).filter(|id| next.axes.place(*id).is_none()).collect();
     gone.into_iter().for_each(|axis| next.forget_axis(axis));
+    // After the parts, which bring the file's sequences and bitmaps.
+    let gone: HashSet<&str> = replace.iter().filter(|(name, new)| new.is_none() && next.glyph(name).is_none()).map(|(name, _)| *name).collect();
+    next.forget_glyphs(|name| gone.contains(name));
     next
 }
 

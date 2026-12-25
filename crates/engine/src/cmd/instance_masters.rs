@@ -762,7 +762,7 @@ fn save_all(
     made: &[(String, Font, Vec<String>)],
     paths: &[Option<std::path::PathBuf>],
 ) -> Result<()> {
-    super::file_io::undone(glyphcraft_format::rollback::atomic(|| {
+    super::file_io::write_together(|| {
         glyphcraft_format::output::create_dir_all(dir).map_err(|e| EngineError::Io(format!("cannot create {}: {e}", dir.display())))?;
         for ((_, f, _), path) in made.iter().zip(paths) {
             if let Some(path) = path {
@@ -770,7 +770,7 @@ fn save_all(
             }
         }
         Ok(())
-    }))
+    })
 }
 
 #[cfg(target_arch = "wasm32")]

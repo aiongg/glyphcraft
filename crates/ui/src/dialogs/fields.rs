@@ -539,8 +539,16 @@ impl Field {
             }
             Kind::Bool | Kind::Lock => Param::new(self.key.clone(), label, ParamKind::bool(self.default.as_bool().unwrap_or(false))),
             Kind::Text { lines, .. } => {
-                let param = Param::new(self.key.clone(), label, ParamKind::text(self.default.as_str().unwrap_or_default()));
-                if *lines > 1 { param.multiline(*lines).field_chars(if *lines > LONG_TEXT_LINES { 80 } else { 48 }) } else { param }
+                let offered = self.default.as_str().unwrap_or_default();
+                let param = Param::new(self.key.clone(), label, ParamKind::text(offered));
+                if *lines > 1 {
+                    param.multiline(*lines).field_chars(if *lines > LONG_TEXT_LINES { 80 } else { 48 })
+                } else if offered.is_empty() {
+                    param
+                } else {
+                    // The dialog offers a name: what is typed replaces it.
+                    param.select_on_focus()
+                }
             }
             Kind::Choice { choices, labels } => {
                 let text = |i: usize, word: &str| Label::from(self.shown_choice(t, word, choice_label(labels, i, word)).into_owned());

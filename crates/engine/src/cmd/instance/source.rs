@@ -530,7 +530,7 @@ fn build_ufos(
             )));
         }
         file_io::check_write(&out)?;
-        plans.push((job, inst, names, out, same_file_key(&at)));
+        plans.push((job, inst, names, out, file_io::same_file_key(&at)));
     }
     let mut results = Vec::with_capacity(jobs.len());
     for (k, (job, inst, names, out, key)) in plans.iter().enumerate() {
@@ -578,12 +578,6 @@ fn build_ufos(
         results.push(entry);
     }
     Ok(results)
-}
-
-/// The key under which two output paths that can name the same file meet: some file systems
-/// ignore case (as font.compile compares its outputs).
-fn same_file_key(path: &Path) -> String {
-    path.to_string_lossy().to_lowercase()
 }
 
 /// Where a UFO instance goes: `output`; else a location's `<stem>.instance.ufo` beside the
@@ -1207,7 +1201,7 @@ fn compile_fonts(
             let path = out.display().to_string();
             // font.compile writes the fonts in order and keeps the later of two with one file,
             // as fontmake does; the earlier one's entry goes.
-            let key = same_file_key(&out);
+            let key = file_io::same_file_key(&out);
             if let Some(k) = built.iter().position(|(_, _, other, _)| *other == key) {
                 let (_, earlier, ..) = built.remove(k);
                 let name = earlier.get("name").and_then(Value::as_str).unwrap_or("?");

@@ -1120,18 +1120,11 @@ pub(super) struct Stage {
     outside_allowed: bool,
     /// (temporary, final) paths.
     staged: Vec<(std::path::PathBuf, std::path::PathBuf)>,
-    /// Index into `staged` by [`output_key`] of the final path, so a repeated name is found
+    /// Index into `staged` by [`same_file_key`](super::file_io::same_file_key) of the final path, so a repeated name is found
     /// without comparing it with every staged file.
     by_output: std::collections::HashMap<String, usize>,
     /// Folders this stage created, outermost first.
     made: Vec<std::path::PathBuf>,
-}
-
-/// The key under which two output paths that can name the same file meet: some file systems
-/// ignore case.
-#[cfg(not(target_arch = "wasm32"))]
-fn output_key(path: &std::path::Path) -> String {
-    path.to_string_lossy().to_lowercase()
 }
 
 /// `path` from the root of the file system, with `.` dropped and `..` taking off the folder before
@@ -1163,39 +1156,25 @@ fn folder_of(path: &std::path::Path) -> std::path::PathBuf {
 #[cfg(not(target_arch = "wasm32"))]
 const SCRATCH_TRIES: usize = 16;
 
-/// A path in `dir` for a temporary (`kind` "tmp") or set-aside ("bak") file of an export. The
-/// name never depends on the final file name, so two long names cannot shorten to the same one.
+/// A path in `dir` for a temporary file of an export. The name never depends on the final file name, so two long
+/// names cannot shorten to the same one.
 #[cfg(not(target_arch = "wasm32"))]
-fn scratch_path(dir: &std::path::Path, kind: &str) -> std::path::PathBuf {
+fn scratch_path(dir: &std::path::Path) -> std::path::PathBuf {
     use std::sync::atomic::{AtomicUsize, Ordering};
     static NEXT: AtomicUsize = AtomicUsize::new(0);
     let n = NEXT.fetch_add(1, Ordering::Relaxed);
-    dir.join(format!(".glyphcraft-export-{}-{n}.{kind}", std::process::id()))
+    dir.join(format!(".glyphcraft-export-{}-{n}.tmp", std::process::id()))
 }
 
 /// Creates a new temporary file in `dir`, never opening one that exists.
 #[cfg(not(target_arch = "wasm32"))]
 fn create_scratch(dir: &std::path::Path) -> std::io::Result<(std::path::PathBuf, std::fs::File)> {
     for _ in 0..SCRATCH_TRIES {
-        let path = scratch_path(dir, "tmp");
+        let path = scratch_path(dir);
         match std::fs::OpenOptions::new().write(true).create_new(true).open(&path) {
             Ok(f) => return Ok((path, f)),
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
             Err(e) => return Err(e),
-        }
-    }
-    Err(std::io::Error::from(std::io::ErrorKind::AlreadyExists))
-}
-
-/// Moves `target` to a free set-aside name next to it; returns that name.
-#[cfg(not(target_arch = "wasm32"))]
-fn set_aside(target: &std::path::Path) -> std::io::Result<std::path::PathBuf> {
-    let dir = folder_of(target);
-    for _ in 0..SCRATCH_TRIES {
-        let backup = scratch_path(&dir, "bak");
-        if std::fs::symlink_metadata(&backup).is_err() {
-            std::fs::rename(target, &backup)?;
-            return Ok(backup);
         }
     }
     Err(std::io::Error::from(std::io::ErrorKind::AlreadyExists))
@@ -1240,7 +1219,7 @@ impl Stage {
         // The names are compared as text above; a folder link on the way can still lead out of
         // the automation write root.
         crate::file_access::check_write(&target).map_err(|e| EngineError::Io(format!("cannot write {}: {e}", target.display())))?;
-        let key = output_key(&target);
+        let key = super::file_io::same_file_key(&target);
         let earlier = self.by_output.get(&key).copied();
         if let Some((tmp, _)) = earlier.and_then(|i| self.staged.get(i)) {
             if !output::diverted(&target) {
@@ -1293,7 +1272,7 @@ impl Stage {
 
     /// Rebuilds [`Self::by_output`] after `staged` changed other than at its end.
     fn reindex(&mut self) {
-        self.by_output = self.staged.iter().enumerate().map(|(i, (_, target))| (output_key(target), i)).collect();
+        self.by_output = self.staged.iter().enumerate().map(|(i, (_, target))| (super::file_io::same_file_key(target), i)).collect();
     }
 
     /// Creates `dir` and the folders above it that are missing, remembering each.
@@ -1338,10 +1317,8 @@ impl Stage {
     }
 }
 
-/// Sets every existing final file of `stages` aside, then moves every staged file into place. On
-/// a failure it removes what it moved in and puts back what it set aside, so the folders are as
-/// they were; on success it deletes what it set aside. When a step of that undoing fails too, the
-/// error names each file it could not restore.
+/// Moves every staged file of `stages` into place, or none: what a failed move leaves behind it is put back
+/// ([`super::file_io::write_together`]).
 #[cfg(not(target_arch = "wasm32"))]
 fn swap(stages: &mut [Stage]) -> Result<()> {
     // Files that stay off the disk were handed over when they were staged.
@@ -1349,63 +1326,18 @@ fn swap(stages: &mut [Stage]) -> Result<()> {
         stage.staged.retain(|(_, target)| !output::diverted(target));
         stage.reindex();
     }
-    let mut aside: Vec<(std::path::PathBuf, std::path::PathBuf)> = Vec::new();
-    let mut failure = None;
-    'aside: for stage in stages.iter() {
-        for (_, target) in &stage.staged {
-            if std::fs::symlink_metadata(target).is_err() {
-                continue;
-            }
-            match set_aside(target) {
-                Ok(backup) => aside.push((backup, target.clone())),
-                // Another build into the same folder set it aside meanwhile.
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-                Err(e) => {
-                    failure = Some(format!("cannot replace {}: {e}", target.display()));
-                    break 'aside;
-                }
-            }
+    super::file_io::write_together(|| {
+        for (tmp, target) in stages.iter().flat_map(|stage| &stage.staged) {
+            output::put(tmp, target).map_err(|e| EngineError::Io(format!("cannot write {}: {e}", target.display())))?;
         }
+        Ok(())
+    })?;
+    for stage in stages.iter_mut() {
+        stage.staged.iter().for_each(|(_, target)| glyphcraft_format::written::record(target));
+        stage.staged.clear();
+        stage.by_output.clear();
     }
-    let mut moved = vec![0usize; stages.len()];
-    if failure.is_none() {
-        'moving: for (stage, count) in stages.iter().zip(moved.iter_mut()) {
-            for (tmp, target) in &stage.staged {
-                if let Err(e) = std::fs::rename(tmp, target) {
-                    failure = Some(format!("cannot write {}: {e}", target.display()));
-                    break 'moving;
-                }
-                *count += 1;
-            }
-        }
-    }
-    let Some(failure) = failure else {
-        stages.iter().flat_map(|stage| &stage.staged).for_each(|(_, target)| glyphcraft_format::written::record(target));
-        for (backup, _) in &aside {
-            let _ = std::fs::remove_file(backup);
-        }
-        for stage in stages.iter_mut() {
-            stage.staged.clear();
-            stage.by_output.clear();
-        }
-        return Ok(());
-    };
-    glyphcraft_format::written::touched();
-    let mut lost = Vec::new();
-    for (stage, count) in stages.iter_mut().zip(moved) {
-        for (_, target) in stage.staged.drain(..count) {
-            if let Err(e) = std::fs::remove_file(&target) {
-                lost.push(format!("the new {} could not be removed ({e})", target.display()));
-            }
-        }
-        stage.reindex();
-    }
-    for (backup, target) in aside.iter().rev() {
-        if let Err(e) = std::fs::rename(backup, target) {
-            lost.push(format!("the previous {} could not be put back ({e}) and is kept as {}", target.display(), backup.display()));
-        }
-    }
-    if lost.is_empty() { Err(EngineError::Io(failure)) } else { Err(EngineError::Io(format!("{failure}; {}", lost.join("; ")))) }
+    Ok(())
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -1473,7 +1405,7 @@ mod stage_tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
-    /// Builds that write the same file at the same time all succeed, whichever sets the earlier file aside.
+    /// Builds that write the same file at the same time all succeed, whichever replaces the earlier file.
     #[test]
     fn builds_at_once_into_one_file_all_succeed() {
         let dir = std::env::temp_dir().join(format!("glyphcraft-stage-shared-{}", std::process::id()));

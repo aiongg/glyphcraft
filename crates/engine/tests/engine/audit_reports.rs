@@ -339,6 +339,7 @@ fn a_report_never_replaces_the_file_it_reports_on() {
         ("audit.export", json!({"path": source})),
         ("audit.interpolationReport", json!({"pdf": source})),
         ("audit.interpolationReport", json!({"pdf": dir.join("same"), "html": dir.join("same")})),
+        ("audit.interpolationReport", json!({"pdf": dir.join("same"), "html": dir.join("SAME")})),
     ] {
         assert!(s.execute(command, &p).is_err(), "{command} {p}");
     }
