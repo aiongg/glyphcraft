@@ -2,7 +2,10 @@
 //!
 //! An outline stores points and not how they came about. A corner without a record ([`super::corner_made`]) that is round or
 //! open still has a size when making it sharp and cutting it again with that size gives the same outline: [`geometric`]
-//! tries that. An ink trap has none so, since it turns the lines beside it.
+//! tries that. An ink trap has none so, since it turns the lines beside it. The curves of a bowl meet as well when they go on,
+//! close to the bowl itself and at a flat angle: they are no corner, since a rounding turns by what its corner turned by.
+
+use std::f64::consts::PI;
 
 use glyphcraft_geom::{CubicBez, ParamCurve, ParamCurveDeriv, Point, Vec2};
 use glyphcraft_model::{Node, NodeKind, Path};
@@ -25,6 +28,9 @@ const MOST_STEPS: usize = 30;
 /// How far past its end a curve beside a rounding goes at most, as a part of what is left of it: a rounding takes at most
 /// about half of a curve.
 const FARTHEST: f64 = 2.0;
+/// The least part of the turn of a rounding that its corner had. The rest is what the curves beside it turned by where they
+/// were cut; in a bowl nearly all is.
+const LEAST_TURN: f64 = 0.5;
 
 /// A corner found by its shape alone.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -106,12 +112,24 @@ fn earlier_round(path: &Path, start: usize, end: usize, step: f64) -> Option<Geo
     let contour = to_contour(&sharp.path);
     let corner = sharp.path.nodes.get(sharp.node)?.point();
     let fit = corner_fit(&contour, sharp.node)?;
+    if PI - 2.0 * fit.slope.atan() < LEAST_TURN * sweep(path, start, end)? {
+        return None;
+    }
     let radius = fit.radius((corner.distance(from) + corner.distance(to)) / 2.0);
     let selection = [(0, sharp.node)];
     let cx = Context { grid: step, selection: &selection, ..Context::default() };
     let again = |size: f64| round_corners(std::slice::from_ref(&contour), size, false, &cx).ok()?.pop();
     let size = sized(radius, &to_contour(path), step, again)?;
     Some(Geometric { round: true, start, end, size: Some(size), largest: Some(fit.radius(fit.room)) })
+}
+
+/// The angle that the curve from `start` to `end` turns by; 0 where a handle lies on its node.
+fn sweep(path: &Path, start: usize, end: usize) -> Option<f64> {
+    let segs = path.segments();
+    let handles = &segs.iter().find(|seg| seg.start == start && seg.end == end)?.handles;
+    let point = |n: usize| path.nodes.get(n).map(Node::point);
+    let (from, to) = (point(*handles.first()?)? - point(start)?, point(end)? - point(*handles.last()?)?);
+    Some(from.cross(to).abs().atan2(from.dot(to)))
 }
 
 /// How far both sides of the open corner go past it.

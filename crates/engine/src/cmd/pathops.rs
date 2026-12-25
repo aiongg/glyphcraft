@@ -1192,6 +1192,15 @@ pub(super) fn open_corner_as(s: &mut Session, v: &Value, command: &'static str) 
     Ok(with_matched(json!({ "selection": selection_json(&p, &t, &layer, picked) }), plan))
 }
 
+/// Takes the records of cut corners off the nodes in `picked` that are sharp corners now.
+fn drop_corner_records(shapes: &mut [Shape], picked: &Picked) {
+    for &(shape, node) in &picked.points {
+        if let Some(Shape::Path(path)) = shapes.get_mut(shape) {
+            corner_made::drop_gone(path, &[node]);
+        }
+    }
+}
+
 fn reconnect_nodes(s: &mut Session, v: &Value) -> Result<Value> {
     reconnect_nodes_as(s, v, "path.reconnectNodes")
 }
@@ -1217,18 +1226,26 @@ pub(super) fn reconnect_nodes_as(s: &mut Session, v: &Value, command: &'static s
                 .iter()
                 .map(|&(shape, node)| at.get(&shape).map(|&c| (c, node)).ok_or_else(|| p.bad(format!("point [{shape}, {node}] is not on a path"))))
                 .collect::<Result<Vec<_>>>()?;
-            apply_with(shapes, input, TIME_LIMIT, move |c| {
+            let done = apply_with(shapes, input, TIME_LIMIT, move |c| {
                 let (rewired, pairs) = po::reconnect_nodes_paired(&c, &nodes, step)?;
                 Ok((Done::rewired(rewired), pairs))
             })
-            .map_err(|m| p.bad(m))
+            .map_err(|m| p.bad(m))?;
+            if let Some((picked, _)) = &done {
+                drop_corner_records(shapes, picked);
+            }
+            Ok(done)
         })?;
         let Some((picked, pairs)) = done else { return Ok(None) };
         if let Some(plan) = &plan {
             plan.apply(font, &p, |_, parts| {
                 let pairs = pairs.clone();
                 let input = Input::new(parts.shapes, |_| true);
-                apply(parts.shapes, input, TIME_LIMIT, move |c| Ok(Done::rewired(po::reconnect_pairs(&c, &pairs, step)?))).map(|_| ())
+                let picked = apply(parts.shapes, input, TIME_LIMIT, move |c| Ok(Done::rewired(po::reconnect_pairs(&c, &pairs, step)?)))?;
+                if let Some(picked) = &picked {
+                    drop_corner_records(parts.shapes, picked);
+                }
+                Ok(())
             })?;
         }
         Ok(Some(picked))
