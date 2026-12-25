@@ -29,7 +29,7 @@ summary = "Query: proposes places for the calculated styles between each two nei
 ref = "docs/ui-places.md"
 status = "inferred"
 own = true
-notes = "`crates/engine/src/cmd/weight_stems.rs`. No move is proposed that `font.instance.setPlaces` refuses: one check serves both. Every place of the axis keeps its order, those of styles and masters off the line included, so do the points of a map with a point at a moved place, a style at the place of a master stays, and no more than 256 places move."
+notes = "`crates/engine/src/cmd/weight_stems.rs`. No move is proposed that `font.instance.setPlaces` refuses: one check serves both. Every place of the axis keeps its order, those of styles and masters off the line included, a map with a point at a moved place still rises or falls throughout, a style at the place of a master stays, and no more than 256 places move."
 
 [[command]]
 id = "font.instance.setPlaces"
@@ -37,7 +37,7 @@ label = "Move Styles along Axis"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{axis: tag, moves: [{from: number, to: number}] (at most 256, internal coordinates)} moves every static instance that lies at `from` on the axis to `to`, whatever its place on the other axes, in one undo step. A point of the axis's Axis Mappings at `from` moves along, the font's and those of the variable font settings, so the instance keeps its external number. Masters stay: a place where one lies is refused, and so is a move that takes an instance past another place of the axis, or a point of a map past the next one → {axis, instances: [index], mapping: bool}"
+params = "{axis: tag, moves: [{from: number, to: number}] (at most 256, internal coordinates)} moves every static instance that lies at `from` on the axis to `to`, whatever its place on the other axes, in one undo step. A point of the axis's Axis Mappings at `from` moves along, the font's and those of the variable font settings, so the instance keeps its external number. Masters stay: a place where one lies is refused, and so is a move that takes an instance past another place of the axis, or leaves a map with a moved point neither rising nor falling throughout → {axis, instances: [index], mapping: bool}"
 area = "interpolation"
 milestone = "M5"
 summary = "Moves the static instances that lie at given places of an axis, whatever their place on the other axes, in one undo step. The points of the Axis Mappings there move along, so that the styles keep their external numbers. Masters stay, and so does the order along the axis."
