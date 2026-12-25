@@ -476,6 +476,31 @@ fn several_layers_show_in_smart_glyph_settings() {
     assert!(shown >= 5, "{shown} of {LAYERS} layers show");
 }
 
+/// The list Source of Assign Background shows every source inside the low window of that dialog.
+#[test]
+fn every_source_shows_in_assign_background() {
+    let mut t = NativeApp::on_a_screen();
+    let window = opened(&mut t, "dialog.open", json!({"command": "path.assignBackground", "params": {"glyphs": ["A"]}}));
+    t.frames(20);
+    let list = t.window(window, |window| {
+        let tree = window.tree.as_ref().unwrap();
+        let is = |key: &_| tree.name_of(*key) == Some("Source") && tree.value_of(*key).is_some();
+        let key = tree.keys().into_iter().find(is).expect("a list called Source");
+        tree.bounds_of(key).unwrap().center()
+    });
+    click(&mut t, window, list);
+    t.frames(20);
+    let inside = Rect::from_min_size(Pos2::ZERO, t.place(window).size());
+    for source in ["This Font", "The File Below"] {
+        let at = bounds(&t, window, source);
+        assert!(inside.contains_rect(at), "{source}: {at} in {inside}");
+    }
+    let file = middle(&t, window, "The File Below");
+    click(&mut t, window, file);
+    t.frames(8);
+    assert_eq!(t.ok("ui.dialog.inspect", json!({}))["fields"][0]["value"], "file");
+}
+
 /// The Layers tab opens at the layer the glyph shows and not at its first one.
 #[test]
 fn smart_glyph_settings_open_at_the_layer_that_shows() {
