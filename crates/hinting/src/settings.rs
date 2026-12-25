@@ -427,7 +427,7 @@ pub fn family_tt_zones(font: &Font) -> Result<Vec<TtZone>, HintingError> {
 /// our choice (guess on `hinting.tt.zones.defaultFromAlignmentZones`).
 pub fn derived_tt_zones(font: &Font, master: &Master) -> Vec<TtZone> {
     let mut out: Vec<TtZone> = Vec::new();
-    let mut taken = HashSet::new();
+    let mut taken = reserved_names();
     for (def, v) in font.metrics.iter().zip(master.metric_values.iter()) {
         if def.kind == metric::ITALIC_ANGLE || v.over == 0.0 {
             continue;
@@ -446,7 +446,7 @@ pub fn derived_tt_zones(font: &Font, master: &Master) -> Vec<TtZone> {
 /// names (`stem 1`, `stem 2`… for unnamed ones, as format 2 has), directions and filters.
 pub fn derived_tt_stems(font: &Font, master: &Master) -> Vec<TtStem> {
     let mut out: Vec<TtStem> = Vec::new();
-    let mut taken = HashSet::new();
+    let mut taken = reserved_names();
     for (i, (def, size)) in font.stems.iter().zip(master.stem_values.iter()).enumerate() {
         let base = if def.name.is_empty() { format!("stem {}", i + 1) } else { def.name.clone() };
         let name = unique(&mut taken, base);
@@ -479,6 +479,12 @@ fn zone_name(def: &MetricDef) -> String {
         metric::CAP_HEIGHT => "capHeight".to_string(),
         other => other.to_string(),
     }
+}
+
+/// What the commands take for the automatic choice and for none: no zone or stem is listed under these names, or
+/// choosing it would be choosing the word.
+fn reserved_names() -> HashSet<String> {
+    ["auto", "none"].into_iter().map(String::from).collect()
 }
 
 /// `base`, or `base 2`, `base 3`… when an earlier entry has that name; the name returned is
@@ -683,10 +689,15 @@ fn read_tt_stems(v: &Value) -> Result<Vec<TtStem>, HintingError> {
         .collect()
 }
 
-fn entry_name(d: &Dict, index: usize, what: &str) -> Option<String> {
+/// The name a stored TTFZones or TTFStems entry is listed under: `what` and its place when it has none. `None` when
+/// the name is not text.
+pub fn entry_name(d: &Dict, index: usize, what: &str) -> Option<String> {
     match d.get("name") {
-        Some(v) => v.as_str().map(|n| n.chars().take(glyphcraft_model::MAX_NAME_LEN).collect()),
-        None => Some(format!("{what} {}", index + 1)),
+        Some(v) => v.as_str().map(|n| {
+            let name: String = n.chars().take(glyphcraft_model::MAX_NAME_LEN).collect();
+            if reserved_names().contains(&name) { unique(&mut reserved_names(), name) } else { name }
+        }),
+        None => Some(format!("{what} {}", index.saturating_add(1))),
     }
 }
 
@@ -898,6 +909,17 @@ mod tests {
         assert_eq!((s.stems_h.as_slice(), s.stems_v.as_slice()), ([20.0].as_slice(), [80.0].as_slice()));
         let stems: Vec<(&str, bool, f64)> = s.tt_stems.iter().map(|t| (t.name.as_str(), t.horizontal, t.size)).collect();
         assert_eq!(stems, [("hStem", true, 20.0), ("stem 2", false, 80.0)]);
+    }
+
+    #[test]
+    fn no_stem_is_listed_under_a_word_of_the_commands() {
+        let names = |font: &Font| -> Vec<String> { HintSettings::for_master(font, "m01").unwrap().tt_stems.iter().map(|t| t.name.clone()).collect() };
+        let mut font = Font::new("T");
+        Arc::make_mut(&mut font.stems).extend(["none", "auto"].map(|n| StemDef { name: n.into(), horizontal: true, ..StemDef::default() }));
+        master_mut(&mut font, 0).stem_values = vec![20.0, 80.0];
+        assert_eq!(names(&font), ["none 2", "auto 2"]);
+        master_mut(&mut font, 0).params.set(TTF_STEMS, value("({name = none; width = 20;}, {name = auto; width = 80;})"));
+        assert_eq!(names(&font), ["none 2", "auto 2"]);
     }
 
     #[test]
