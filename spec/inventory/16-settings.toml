@@ -1068,7 +1068,7 @@ milestone = "M5"
 summary = "Appends a new, empty sample-string group (plus button)."
 ref = "Settings › Sample Strings"
 status = "handbook"
-notes = "Built in M5.29, an engine command since H.et.2 (`crates/engine/src/cmd/sample_strings.rs`, the window sends it); answers with the groups and the index to show. Refuses a 257th group, a blank name or one longer than 128 characters, and strings past the 10,000 shared by all groups. The new group becomes the one the section shows."
+notes = "Built in M5.29, an engine command since H.et.2 (`crates/engine/src/cmd/sample_strings.rs`, the window sends it); answers with the groups and the index to show. Refuses a 257th group, a blank name, one longer than 128 characters or one another group has, and strings past the 10,000 shared by all groups; without a name the group is New Group, or New Group 2, 3… when that is taken. The new group becomes the one the section shows."
 guesses = [
   "A group added without a name is called New Group.",
   "The new group is the one the section shows next.",
@@ -1109,7 +1109,7 @@ milestone = "M5"
 summary = "Gives a sample-string group another name (the Name field of the section). Proposed by the approved Settings design."
 ref = "Settings › Sample Strings"
 status = "inferred"
-notes = "It holds the limits of Add Group on the name and a refusal changes nothing. Two groups may carry one name, as with Add Group."
+notes = "It holds the limits of Add Group on the name and a refusal changes nothing. No two groups carry one name, as with Add Group: commands address a group by it."
 guesses = [
   "A group is renamed in a field above its strings; the name given by name then means the first group that has it.",
 ]
