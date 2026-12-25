@@ -425,14 +425,144 @@ fn names_another_program_changed_on_disk_are_one_in_a_version_4_document() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// The two documents have the same default values, and only the fields of the version 3 file say something else. An export of both
+/// is the same, so the document keeps its names, and none of them is listed as a change.
+#[test]
+fn a_font_with_the_same_default_values_and_other_fields_changes_no_name() {
+    let dir = temp("same-default");
+    let (path, other) = (dir.join("Test.glyphs"), dir.join("Other.glyphs"));
+    let font = two_names(SourceFormat::Glyphs, 3);
+    let mut changed = font.clone();
+    changed.version_minor = 7;
+    let (file, new) = (glyphs::write(&font).unwrap(), glyphs::write(&changed).unwrap());
+    // A document of version 4 whose file still is one of version 3.
+    let opened = || {
+        std::fs::write(&path, &file).unwrap();
+        let mut s = Session::new();
+        run(&mut s, "file.open", json!({"path": path}));
+        let lines = run(&mut s, "font.settings.set", json!({"fileFormatVersion": 4}))["warnings"].clone();
+        assert_eq!(lines.as_array().unwrap().len(), 2, "{lines}");
+        s
+    };
+    let check = |s: &Session, case: &str| {
+        let font = s.font().unwrap();
+        assert_eq!(font.version_minor, 7, "{case}");
+        assert_eq!(exported(font), names("Anna", "Heavy"), "{case}");
+        assert_eq!(fields(font), ("Anna", "Heavy"), "{case}");
+        assert!(!case.contains("is replaced by"), "{case}");
+    };
+
+    std::fs::write(&other, &new).unwrap();
+    let mut s = opened();
+    let listed = run(&mut s, "document.compareWithFile", json!({"path": other}));
+    let about: Vec<&Value> = listed["changes"].as_array().unwrap().iter().filter(|c| c["part"] == "info" || c["part"] == "instances").collect();
+    assert_eq!(about.len(), 1, "{listed}");
+    assert_eq!(about[0]["field"], "versionMinor", "{listed}");
+    let answer = run(&mut s, "document.mergeFromFile", json!({"path": other, "take": "all"}));
+    check(&s, &format!("merged: {answer}"));
+
+    for accept in [json!("all"), json!([{"part": "info"}])] {
+        let mut s = opened();
+        std::fs::write(&path, &new).unwrap();
+        let answer = run(&mut s, "file.reviewExternalChanges", json!({"accept": accept}));
+        assert_eq!(answer["parts"], json!([{"part": "info", "conflict": false}]), "{answer}");
+        check(&s, &format!("{accept}: {answer}"));
+    }
+
+    // Another field in the file is no change of the document's name, but the next save takes it out of the file.
+    let mut s = opened();
+    changed.version_minor = font.version_minor;
+    changed.family_name = "Foo".into();
+    std::fs::write(&path, glyphs::write(&changed).unwrap()).unwrap();
+    for nth in 0..2 {
+        let answer = run(&mut s, "file.reviewExternalChanges", json!({"accept": "all"}));
+        assert_eq!(answer["parts"], json!([]), "{answer}");
+        let said = answer["warnings"].to_string().contains("in the file, the family name `Foo` is replaced by `Anna`");
+        assert_eq!(said, nth == 0, "said once: {answer}");
+        assert!(s.doc().unwrap().modified());
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A native file of an earlier build can have two names in version 4. The document has the one an export takes from the start, says
+/// so once and counts as changed until it is saved.
+#[test]
+fn a_native_file_with_two_names_opens_with_the_one_it_exports_with() {
+    let dir = temp("native");
+    let path = dir.join("Old.glyphcraft");
+    let old = two_names(SourceFormat::Glyphs, 4);
+    glyphcraft_engine::io::save(&old, &path, glyphcraft_engine::io::SaveFormat::Native).unwrap();
+    let expected = exported(&old);
+    assert_eq!(expected, names("Anna", "Heavy"));
+
+    let mut s = Session::new();
+    let answer = run(&mut s, "file.open", json!({"path": path}));
+    let lines = answer["warnings"].to_string();
+    assert!(lines.contains("`Foon` is replaced by `Anna`") && lines.contains("`Bold` is replaced by `Heavy`"), "{answer}");
+    assert_eq!(fields(s.font().unwrap()), ("Anna", "Heavy"));
+    assert_eq!(exported(s.font().unwrap()), expected);
+    assert!(s.doc().unwrap().modified());
+
+    run(&mut s, "file.generateInstances", json!({"instances": [0]}));
+    assert_eq!(exported(s.font().unwrap()), expected, "the generated font");
+    assert_eq!(fields(s.font().unwrap()), ("Anna", "Heavy"), "the generated font");
+
+    let mut s = Session::new();
+    run(&mut s, "file.open", json!({"path": path}));
+    run(&mut s, "file.save", json!({}));
+    let mut s = Session::new();
+    let answer = run(&mut s, "file.open", json!({"path": path}));
+    assert!(!answer["warnings"].to_string().contains("is replaced by"), "{answer}");
+    assert!(!s.doc().unwrap().modified());
+    assert_eq!(exported(s.font().unwrap()), expected);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// The merge writes BASE without a document, and names what goes of its names as well.
+#[test]
+fn a_merge_of_files_names_what_goes_of_both() {
+    let dir = temp("files");
+    let (base, other, output) = (dir.join("Base.glyphcraft"), dir.join("Other.glyphs"), dir.join("Out.glyphcraft"));
+    glyphcraft_engine::io::save(&two_names(SourceFormat::Glyphs, 4), &base, glyphcraft_engine::io::SaveFormat::Native).unwrap();
+    let mut font = two_names(SourceFormat::Glyphs, 3);
+    font.family_name = "Fred".into();
+    Arc::make_mut(&mut font.info).properties =
+        Properties(vec![Property { key: "familyNames".into(), value: localized(&[("dflt", "Berta")]), extra: Extra::new() }]);
+    std::fs::write(&other, glyphs::write(&font).unwrap()).unwrap();
+    let mut s = Session::new();
+    let answer = run(&mut s, "source.merge", json!({"base": base, "other": other, "take": "all", "output": output}));
+    let lines = answer["warnings"].to_string();
+    assert!(lines.contains("`Foon` is replaced by `Anna`") && lines.contains("`Fred` is replaced by `Berta`"), "{answer}");
+    // Both have the instance under the name Heavy, so nothing of it is taken from OTHER.
+    assert_eq!(lines.matches("`Bold` is replaced by `Heavy`").count(), 1, "{answer}");
+    run(&mut s, "file.open", json!({"path": output}));
+    assert_eq!(exported(s.font().unwrap()), names("Berta", "Heavy"));
+    assert_eq!(fields(s.font().unwrap()), ("Berta", "Heavy"));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// Font Info refuses an empty name; an edit that leaves one, as a merge can, empties the default value too.
 #[test]
 fn an_instance_name_made_empty_is_empty_in_the_version_4_file() {
-    let font = Name::Style.document("Bold", Some(&localized(&[("ENG", "Bold")])), 4);
-    let mut s = Session::new();
-    s.add_document(font, None).unwrap();
-    run(&mut s, "font.info.set", json!({"scope": "instance", "targets": [0], "values": {"name": ""}}));
-    let file = glyphs::read(&glyphs::write(s.font().unwrap()).unwrap()).unwrap();
+    let mut before = Name::Style.document("Bold", Some(&localized(&[("ENG", "Bold")])), 4);
+    let mut font = before.clone();
+    Arc::make_mut(&mut font.instances)[0].name = String::new();
+    glyphs::follow_names(&mut before, &mut font);
+    let file = glyphs::read(&glyphs::write(&font).unwrap()).unwrap();
     assert_eq!((Name::Style.field(&file), Name::Style.exported(&file).as_str()), ("", MASTER));
+}
+
+/// A default value that no family can have gives way to the field, and is named the first time alone.
+#[test]
+fn a_default_value_the_family_cannot_have_is_named_once() {
+    let mut font = two_names(SourceFormat::Glyphs, 4);
+    font.instances = Arc::default();
+    Arc::make_mut(&mut font.info).properties =
+        Properties(vec![Property { key: "familyNames".into(), value: localized(&[("dflt", "An\nna")]), extra: Extra::new() }]);
+    let lines = glyphs::join_names(&mut font);
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert_eq!(Name::Family.values(&font), vec![("dflt".to_string(), "Foon".to_string())]);
+    assert!(glyphs::join_names(&mut font).is_empty());
 }
 
 /// The copy has none of the places the original has its name in, the key of the older versions included.

@@ -174,6 +174,10 @@ pub(super) fn open(s: &mut Session, p: &Value) -> Result<Value> {
     // font was first read from.
     let as_written = native || module.is_some();
     let (font, unaligned) = if as_written { (font, 0) } else { super::shared::keep_placement(s, &data, font) };
+    // A native file of an earlier build and a module's can have two names where the version has one place.
+    let (font, names) = glyphcraft_io_glyphs::names_in(&font, &font);
+    let joined = !names.is_empty();
+    warnings.extend(names.into_iter().map(|line| line.text));
     // A source keeps its names, so that saving it changes only what was edited.
     let keep_names = keep_names.unwrap_or(by_setting || glyphcraft_model::is_ufo_family(font.source.format));
     let glyph_data = crate::glyph_data::source_files(&path, &mut warnings);
@@ -201,7 +205,12 @@ pub(super) fn open(s: &mut Session, p: &Value) -> Result<Value> {
         doc.title = member_title(&doc.font).unwrap_or_else(|| format!("{} {}", doc.title, u64::from(face) + 1));
         doc.set_ext(crate::CollectionFace(face));
     }
-    super::file_questions::keep_warnings(s.doc_mut()?, &warnings);
+    // The file has the names as they were, so the document counts as changed. One that Save cannot write stays as it was opened.
+    let doc = s.doc_mut()?;
+    if joined && crate::io::SaveFormat::of_source(doc.file_format()).is_some() {
+        doc.set_saved(Arc::new(Font::clone(&doc.font)));
+    }
+    super::file_questions::keep_warnings(doc, &warnings);
     let doc = s.doc()?;
     let save_format = crate::io::SaveFormat::of_source(doc.file_format());
     let format = match doc.file_format() {
@@ -1342,6 +1351,8 @@ fn open_recovered(s: &mut Session, p: &Value) -> Result<Value> {
     if let Some(version) = copy_version {
         warnings.insert(0, format!("{}; it is view-only: Save As writes another file", crate::io::newer_than_this(version)));
     }
+    let (font, names) = glyphcraft_io_glyphs::names_in(&font, &font);
+    warnings.extend(names.into_iter().map(|line| line.text));
     let free = original.filter(|path| super::shared::find_open(s, path).is_none());
     let mut through = through.filter(|_| free.is_some());
     // Stamped before it is read, so a change made meanwhile shows. A file that cannot be read here is not compared with.
@@ -1357,6 +1368,8 @@ fn open_recovered(s: &mut Session, p: &Value) -> Result<Value> {
                 // The document looks at the files of the font that was read, which can name other UFOs than the copy.
                 let unchanged = stamp_all().as_ref() == Some(&stamp);
                 let stamp = crate::io::document_stamp(path, &read, format).filter(|_| unchanged).unwrap_or(stamp);
+                // It becomes the saved state, which Revert to Saved puts back.
+                let (read, _) = glyphcraft_io_glyphs::names_in(&read, &read);
                 Some((read, format, stamp))
             }
             Err(e) => {
