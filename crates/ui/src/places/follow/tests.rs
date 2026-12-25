@@ -13,7 +13,8 @@ use crate::places::testing::{font, go, started, steps};
 use crate::places::{Place, PlaceCx};
 use crate::testing::TestApp;
 
-type Heard = Rc<RefCell<Vec<(Then, Made)>>>;
+/// What followed, each with the id of the font it came over.
+type Heard = Rc<RefCell<Vec<(u64, Then, Made)>>>;
 
 /// Keeps what follows.
 struct Probe(Heard);
@@ -21,8 +22,8 @@ struct Probe(Heard);
 impl Place for Probe {
     fn middle(&mut self, _: &mut Ui, _: &Response, _: &mut PlaceCx<'_>) {}
 
-    fn follow(&mut self, then: Then, made: &Made, _: &Value, _: &mut PlaceCx<'_>) {
-        self.0.borrow_mut().push((then, made.clone()));
+    fn follow(&mut self, then: Then, made: &Made, _: &Value, cx: &mut PlaceCx<'_>) {
+        self.0.borrow_mut().push((cx.view.doc.id, then, made.clone()));
     }
 }
 
@@ -124,8 +125,41 @@ fn what_follows_comes_once_with_what_the_command_made() {
         ask(&mut t, &CommandRef::with_params(command, params), then);
         t.frames(4);
         let all = heard.borrow().clone();
-        let [(followed, what)] = all.as_slice() else { panic!("{then:?} of {command}: {all:?}") };
+        let [(_, followed, what)] = all.as_slice() else { panic!("{then:?} of {command}: {all:?}") };
         assert_eq!((*followed, name(&mut t, what).as_str()), (then, made), "{command}");
+    }
+}
+
+/// A command runs in the font it was asked for, also when another one came to the front before it did, and what follows comes
+/// over that font. The other one is in front all the same, and nothing follows twice.
+#[test]
+fn what_follows_comes_over_the_font_that_asked_when_another_is_in_front() {
+    let front = |index: usize| message("document.activate", json!({"index": index}));
+    for first in [true, false] {
+        for (then, id, params, _, made) in wishes() {
+            let (mut t, heard) = probed();
+            let asked = t.app.session.active().unwrap().id;
+            let command = CommandRef::with_params(id, params.clone());
+            if first {
+                t.app.sent.push(front(1));
+            }
+            ask(&mut t, &command, then);
+            if !first {
+                t.app.sent.push(front(1));
+            }
+            t.frames(4);
+            let case = format!("{then:?} of {id}, the other font came first: {first}");
+            let all = heard.borrow().clone();
+            let [(over, followed, what)] = all.as_slice() else { panic!("{case}: {all:?}") };
+            assert_eq!((*over, *followed), (asked, then), "{case}");
+            assert_ne!(t.app.session.active().unwrap().id, asked, "{case}");
+            t.app.sent.push(front(0));
+            t.frames(4);
+            assert_eq!(name(&mut t, what), made, "{case}");
+            t.app.sent.push(message(id, params));
+            t.frames(4);
+            assert_eq!(*heard.borrow(), all, "{case}: later");
+        }
     }
 }
 
@@ -133,22 +167,18 @@ fn what_follows_comes_once_with_what_the_command_made() {
 #[test]
 fn nothing_follows_a_command_that_was_refused_or_that_something_came_after() {
     let front = |index: usize| vec![message("document.activate", json!({"index": index}))];
-    type Between = (&'static str, fn() -> Vec<Msg>, fn() -> Vec<Msg>);
-    let between: [Between; 7] = [
-        ("refused", Vec::new, Vec::new),
-        ("another font came to the front before", || vec![message("document.activate", json!({"index": 1}))], Vec::new),
-        ("another font comes to the front", Vec::new, || vec![message("document.activate", json!({"index": 1}))]),
-        ("the font is closed", Vec::new, || vec![message("file.close", json!({"discard": true}))]),
-        ("Undo", Vec::new, || vec![message("edit.undo", json!({}))]),
-        ("another change", Vec::new, || vec![message("glyph.newGlyph", json!({"name": "fresh"}))]),
-        ("another place shows", Vec::new, || vec![message("places.go", json!({"place": "marks"}))]),
+    let between: [(&str, fn() -> Vec<Msg>); 5] = [
+        ("refused", Vec::new),
+        ("the font is closed", || vec![message("file.close", json!({"discard": true}))]),
+        ("Undo", || vec![message("edit.undo", json!({}))]),
+        ("another change", || vec![message("glyph.newGlyph", json!({"name": "fresh"}))]),
+        ("another place shows", || vec![message("places.go", json!({"place": "marks"}))]),
     ];
-    for (case, before, after) in between {
+    for (case, after) in between {
         for (then, id, params, refused, _) in wishes() {
             let (mut t, heard) = probed();
             let (asked, before_it) = (t.app.session.active().unwrap().id, steps(&t));
             let command = CommandRef::with_params(id, if case == "refused" { refused } else { params.clone() });
-            t.app.sent.extend(before());
             ask(&mut t, &command, then);
             t.app.sent.extend(after());
             t.frames(4);
@@ -186,11 +216,12 @@ fn a_dialog_keeps_what_follows_until_its_command_ran() {
     t.error("ui.dialog.confirm", json!({}));
     t.frames(3);
     assert_eq!(*heard.borrow(), [], "refused");
-    t.ok("ui.dialog.set", json!({"field": "sources", "value": ["1/1"]}));
+    let other = t.app.session.documents()[1].id;
+    t.ok("ui.dialog.set", json!({"field": "sources", "value": [format!("document:{other}/m02")]}));
     t.ok("ui.dialog.confirm", json!({}));
     t.frames(3);
     let all = heard.borrow().clone();
-    let [(Then::Master(0), what)] = all.as_slice() else { panic!("{all:?}") };
+    let [(_, Then::Master(0), what)] = all.as_slice() else { panic!("{all:?}") };
     assert_eq!(name(&mut t, what), "Black");
 
     let (mut t, heard) = begun();
