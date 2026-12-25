@@ -52,6 +52,9 @@ impl Files {
             _ => {}
         }
         let (count, all) = self.plan.last().map_or((0, 0), |plan| (plan.written().count(), plan.files.len()));
+        // Without a font file there is no test page either.
+        let page = usize::from(self.options.page && count > 0);
+        let (count, all) = (count + page, all + page);
         let t = Tongue::of(ui);
         // A press may come before the check of the font as it is now is through: the files follow it.
         let (stale, waiting) = (self.stale(cx), self.due.is_some());
@@ -215,6 +218,9 @@ impl Files {
             }
             if let Some(on) = panel::switch(ui, words.hint.as_str(), Some(self.options.hint), false) {
                 self.options.hint = on;
+            }
+            if let Some(on) = panel::switch(ui, words.web_page.as_str(), Some(self.options.page), !FOLDERS) {
+                self.options.page = on;
             }
             let row = panel::row(ui, words.folder.as_str());
             let side = part::slot();
