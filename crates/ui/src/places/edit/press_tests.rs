@@ -571,20 +571,30 @@ fn a_command_runs_after_what_is_typed_is_entered() {
     }
 }
 
-/// Closing a font asks about what is typed and not entered yet: the font has no other change.
+/// Closing a font and quitting ask about what is typed and not entered yet: the font has no other change. egui's text field
+/// takes Ctrl+W for a word to take out, so the field must still hold the number as it is entered.
 #[test]
 fn close_asks_about_what_is_typed() {
-    let mut t = opened(json!([{"text": "no", "size": 100}]), json!({"place": "glyphs", "glyph": "o"}));
-    let mut clean = glyphcraft_engine::Session::new();
-    clean.add_document(t.app.session.font().unwrap().clone(), None).unwrap();
-    t.app.session = clean;
-    t.frames(3);
-    go(&mut t, json!({"place": "glyphs", "glyph": "o"}));
-    let field = in_properties(&mut t, "Left sidebearing");
-    type_only(&mut t, &field, "70");
-    assert!(!t.app.session.active().unwrap().modified(), "nothing is entered yet");
-    chord(&mut t, "w");
-    t.frames(3);
-    assert!(t.app.closing.is_open(), "the window asks");
-    assert_eq!(sides(&t, "o", 0).0, 70.0);
+    // Light is drawn, and Medium is between Light and Bold: there both drawings move.
+    for (weight, lefts) in [(0, [70.0, 40.0]), (1, [70.0, 70.0])] {
+        for place in ["glyphs", "edit"] {
+            for name in ["w", "q"] {
+                let what = format!("{place}, weight {weight}, Cmd {name}");
+                let at = json!({"place": place, "glyph": "o", "weight": weight});
+                let mut t = opened(json!([{"text": "no", "size": 100}]), at.clone());
+                let mut clean = glyphcraft_engine::Session::new();
+                clean.add_document(t.app.session.font().unwrap().clone(), None).unwrap();
+                t.app.session = clean;
+                t.frames(3);
+                go(&mut t, at);
+                let field = in_properties(&mut t, "Left sidebearing");
+                type_only(&mut t, &field, "70");
+                assert!(!t.app.session.active().unwrap().modified(), "{what}: nothing is entered yet");
+                chord(&mut t, name);
+                t.frames(3);
+                assert!(t.app.closing.is_open(), "{what}: the window asks");
+                assert_eq!([0, 1].map(|master| sides(&t, "o", master).0), lefts, "{what}");
+            }
+        }
+    }
 }
