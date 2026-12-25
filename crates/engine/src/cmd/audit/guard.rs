@@ -3,6 +3,7 @@
 
 use std::collections::{BTreeMap, HashSet};
 
+use glyphcraft_audit::profile::DocumentSettings;
 use glyphcraft_audit::{self as audit, CHECKS, CheckGroup, CheckScope, CheckSpec, Finding, Severity};
 use glyphcraft_interp::compat::{MasterPairs, check_outlines};
 use glyphcraft_interp::{Designspace, GlyphSources};
@@ -33,6 +34,8 @@ pub(super) struct Guard<'r> {
     /// Whether the drawings are compared.
     shapes: bool,
     least: f64,
+    /// Of the document, for what somebody ignores.
+    pub(super) settings: DocumentSettings,
 }
 
 /// The results on some layers by [`AuditGrade`], the worst first.
@@ -147,7 +150,16 @@ impl<'r> Guard<'r> {
         let masters = space.map(|space| (space, all()));
         let em = f64::from(font.units_per_em);
         let least = (em * SAME_SHAPE).max(2.0 * super::super::common::grid(font));
-        Guard { checks: of(CheckScope::Layer), across: of(CheckScope::Glyph), run, facts, masters, shapes: safe_only, least }
+        Guard {
+            checks: of(CheckScope::Layer),
+            across: of(CheckScope::Glyph),
+            run,
+            facts,
+            masters,
+            shapes: safe_only,
+            least,
+            settings: DocumentSettings::read(font).0,
+        }
     }
 
     /// Measures `layers` (ids) of `glyph`.

@@ -244,8 +244,8 @@ fn a_repair_that_stops_the_weights_from_blending_is_taken_back() {
 }
 
 /// Rounding both weights makes the handles of the light one cross. There are no more faults than before, so the repair stays,
-/// and the reply names the new one. The inflection that comes with it is a note, which is not named. In the second case the
-/// handles stay apart.
+/// and the reply names the new one. The inflection that comes with it is a note, which is not named. In the second case
+/// somebody ignores the new one, in the third the handles stay apart.
 #[test]
 fn a_repair_that_brings_up_another_fault_names_it() {
     use glyphcraft_engine::model::{Axis, Layer, Master, Node, NodeKind, Path};
@@ -257,7 +257,8 @@ fn a_repair_that_brings_up_another_fault_names_it() {
     };
     let apart = arch((100.0, 55.4), (0.0, 55.4));
     let crossed = json!([{"glyph": "o", "check": "check.outlines.crossedHandles", "label": "Crossed handles", "before": 0, "after": 1}]);
-    for (light, raised) in [(arch((0.0, 100.45), (50.6, 49.6)), crossed), (apart.clone(), json!([]))] {
+    let cross = arch((0.0, 100.45), (50.6, 49.6));
+    for (light, ignored, raised) in [(cross.clone(), false, crossed), (cross, true, json!([])), (apart.clone(), false, json!([]))] {
         let mut s = Session::with_document();
         s.edit("setup", |font| {
             font.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }].into();
@@ -274,8 +275,38 @@ fn a_repair_that_brings_up_another_fault_names_it() {
             Ok(())
         })
         .unwrap();
+        if ignored {
+            run(&mut s, "audit.ignoreIssue", json!({"check": "check.outlines.crossedHandles", "glyph": "o"}));
+        }
         let r = run(&mut s, "audit.fix", json!({"checks": ["check.outlines.nodesOffGrid"], "glyphs": ["o"], "safeOnly": false}));
         assert_eq!(r["applied"].as_array().unwrap().len(), 2, "{r}");
         assert_eq!(r["raised"], raised, "{r}");
     }
+}
+
+/// Each of b and c has a component twice, which is repaired. A safe fix leaves the outline of c alone, whose nodes lie on
+/// each other; b has no outline, so nothing of it stays.
+#[test]
+fn a_layer_with_components_is_listed_only_when_its_outline_has_a_fault() {
+    use glyphcraft_engine::model::{Component, Node, NodeKind, Path};
+    let mut s = Session::with_document();
+    run(&mut s, "path.addPath", json!({"glyph": "a", "nodes": rect(0.0, 0.0, 300.0, 300.0)}));
+    let twice = |x: f64| {
+        let at = [(x, 0.0), (x, 0.0), (x + 300.0, 0.0), (x + 300.0, 300.0), (x, 300.0)];
+        Shape::Path(Path::new(true, at.map(|(x, y)| Node::new(x, y, NodeKind::Line)).to_vec()))
+    };
+    s.edit("components", |font| {
+        let part = || Shape::Component(Component::new("a", 0.0, 0.0));
+        font.glyph_mut("b")?.layers[0].shapes = vec![part(), part()];
+        font.glyph_mut("c")?.layers[0].shapes = vec![part(), part(), twice(600.0)];
+        font.glyph_mut("o")?.layers[0].shapes = vec![twice(0.0)];
+        Ok(())
+    })
+    .unwrap();
+    let checks = ["check.components.duplicate", "check.outlines.coincidentPoints"];
+    let r = run(&mut s, "audit.fix", json!({"checks": checks, "glyphs": ["b", "c", "o"]}));
+    let done: Vec<&str> = r["applied"].as_array().unwrap().iter().map(|a| a["glyph"].as_str().unwrap()).collect();
+    assert_eq!(done, ["b", "c", "o"], "{r}");
+    let left: Vec<(&Value, &Value)> = r["skipped"].as_array().unwrap().iter().map(|x| (&x["glyph"], &x["held"])).collect();
+    assert_eq!(left, [(&json!("c"), &json!("components"))], "{r}");
 }
