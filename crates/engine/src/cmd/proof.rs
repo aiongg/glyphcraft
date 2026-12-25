@@ -883,6 +883,7 @@ pub(super) struct Source {
     pub(super) font: Arc<Font>,
     glyph_data: Arc<glyphcraft_model::glyphdata::GlyphData>,
     pub(super) assets: Arc<dyn glyphcraft_color::AssetStore>,
+    include_texts: glyphcraft_fea::IncludeTexts,
 }
 
 impl Source {
@@ -893,7 +894,7 @@ impl Source {
         glyph_data: Arc<glyphcraft_model::glyphdata::GlyphData>,
         assets: Arc<dyn glyphcraft_color::AssetStore>,
     ) -> Source {
-        Source { id: 0, revision: 0, path: Some(path), font: Arc::new(font), glyph_data, assets }
+        Source { id: 0, revision: 0, path: Some(path), font: Arc::new(font), glyph_data, assets, include_texts: Default::default() }
     }
 
     fn of(s: &Session) -> Result<Source> {
@@ -902,7 +903,8 @@ impl Source {
 
     fn from_doc(s: &Session, doc: &crate::DocState) -> Result<Source> {
         let (id, revision, path, font) = (doc.id, doc.revision, doc.path.clone(), doc.font.clone());
-        Ok(Source { id, revision, path, font, glyph_data: s.glyph_data_of(doc)?, assets: s.assets() })
+        let include_texts = doc.changed_includes().clone();
+        Ok(Source { id, revision, path, font, glyph_data: s.glyph_data_of(doc)?, assets: s.assets(), include_texts })
     }
 
     /// The colors of the letters of `built`, which was built with the parameters `p`.
@@ -931,7 +933,7 @@ impl Source {
             skip_features: !shaped,
             ..Options::default()
         };
-        super::compile::source_includes(&mut options, self.path.as_deref());
+        super::compile::source_includes(&mut options, self.path.as_deref(), &self.include_texts);
         let compiled = glyphcraft_compile::compile(&self.font, &key.2, Flavour::TrueType, &options)?;
         let named = glyphcraft_proof::select_glyphs(&compiled.bytes, 0, &Selection::default())?;
         let names = compiled.glyph_order.into_iter().zip(named).collect();

@@ -928,8 +928,14 @@ fn bounds_of(path: &BezPath) -> Option<Rect> {
     (!path.elements().is_empty()).then(|| path.bounding_box())
 }
 
-/// Most nodes at which a path that is turned in one layer alone is tried to begin.
+/// Most nodes at which a path is tried to begin, to find the ones that belong to those of another layer.
 const MAX_STARTS: usize = 1_000;
+/// Another list of a path's nodes is taken for its own only when it is nearer to those of the layer in hand by this factor, in
+/// squares of the distance: a master whose nodes pair up, but are drawn at other places, keeps them.
+const NEARER: f64 = 0.5;
+/// The nodes of a path that are this near to those in the layer in hand, by the mean of the squares and in a box of size 1, belong to
+/// them.
+const NEAR: f64 = 0.0025;
 
 /// A path or component in its new place among the shapes.
 struct Put {
@@ -938,19 +944,6 @@ struct Put {
     /// Of a path: its nodes in their new order, each by the index it had and its kind now. One without an index is the
     /// start a path of off-curve nodes only gets, between its last node and its first.
     nodes: Vec<(Option<usize>, NodeKind)>,
-}
-
-impl Put {
-    /// Whether the path runs the other way round than it did, when it had `count` nodes; `None` for a component, and for a path
-    /// of so few nodes that both ways are the same.
-    fn is_turned(&self, count: usize) -> Option<bool> {
-        let follows = |a: usize, b: usize| b == a.saturating_add(1) || (b == 0 && a.saturating_add(1) == count);
-        let way = |pair: &[(Option<usize>, NodeKind)]| match pair {
-            [(Some(a), _), (Some(b), _)] => follows(*a, *b).then_some(false).or_else(|| follows(*b, *a).then_some(true)),
-            _ => None,
-        };
-        self.nodes.windows(2).find_map(way).filter(|_| count > 2)
-    }
 }
 
 /// Where Correct Path Direction puts the paths and components of `shapes`, drawn in `master`; `None` without a path.
@@ -1029,24 +1022,22 @@ fn correct_direction_in(layer: &mut Layer, side: LayerSide, outlines: &Outlines)
     Ok(Some(Picked::default()))
 }
 
-/// The nodes `own` of a closed path, begun at the first one from which their kinds are those of `like`; as they are when there
-/// is none.
-fn begun_like(own: &[(Option<usize>, NodeKind)], like: &[(Option<usize>, NodeKind)]) -> Vec<(Option<usize>, NodeKind)> {
-    let from = |at: usize| own.get(at..).into_iter().chain(own.get(..at)).flatten();
-    let fits = |at: &usize| from(*at).map(|(_, kind)| kind).eq(like.iter().map(|(_, kind)| kind));
-    let at = (0..own.len().min(MAX_STARTS)).find(fits).unwrap_or(0);
-    from(at).copied().collect()
-}
-
 /// Turns `path` round its start node. One of off-curve nodes only keeps its start, between its last node and its first.
 fn turn_round(path: &mut Path) {
     if path.nodes.iter().any(Node::on_curve) { path.reverse() } else { path.turn() }
 }
 
-/// Whether `shapes` are built as `like` are, but for closed paths that run the other way round in one of the two.
-pub(super) fn same_but_for_direction(shapes: &[Shape], like: &[Shape]) -> bool {
+/// `path`, turned round as [`turn_round`] does.
+fn turned_round(path: &Path) -> Path {
+    let mut path = path.clone();
+    turn_round(&mut path);
+    path
+}
+
+/// Whether `shapes` are built as `like` are, but for the way closed paths run and the nodes they begin at.
+pub(super) fn same_but_for_order(shapes: &[Shape], like: &[Shape]) -> bool {
     let same = |(shape, like): (&Shape, &Shape)| match (shape, like) {
-        (Shape::Path(path), Shape::Path(like)) => path.same_structure(like) || (path.closed && turned_round(path).same_structure(like)),
+        (Shape::Path(path), Shape::Path(like)) => path.same_structure(like) || listed_as(path, like).is_some(),
         (Shape::Component(a), Shape::Component(b)) => a.glyph == b.glyph,
         (Shape::Image(_) | Shape::Raw(_), Shape::Image(_) | Shape::Raw(_)) => true,
         _ => false,
@@ -1054,50 +1045,77 @@ pub(super) fn same_but_for_direction(shapes: &[Shape], like: &[Shape]) -> bool {
     !shapes.is_empty() && shapes.len() == like.len() && shapes.iter().zip(like).all(same)
 }
 
-fn turned_round(path: &Path) -> Path {
-    let mut path = path.clone();
-    turn_round(&mut path);
-    path
+/// Where the nodes of `path` are in the box round all of them, from 0 to 1 along each axis.
+fn in_box(path: &Path) -> Vec<(f64, f64)> {
+    let along = |of: fn(&Node) -> f64| {
+        let (low, high) = path.nodes.iter().map(of).fold((f64::MAX, f64::MIN), |(low, high), v| (low.min(v), high.max(v)));
+        let size = high - low;
+        move |node: &Node| if size > 0.0 { (of(node) - low) / size } else { 0.0 }
+    };
+    let (x, y) = (along(|node| node.x), along(|node| node.y));
+    path.nodes.iter().map(|node| (x(node), y(node))).collect()
 }
 
-/// Makes the closed paths of `shapes` run as those of `edited` do, for which `order` was worked out, so that this order holds for
-/// `shapes`, drawn in `master`, too. When only one of a pair of paths has to be turned, the two run opposite ways: then this
-/// one is turned round its start node, and the same nodes stand at the same places. A path whose nodes are of other kinds
-/// that way gets, in the order given back, those that come out for its own drawing.
-fn each_way(shapes: &mut [Shape], master: &str, order: &[Put], edited: &[Shape], outlines: &Outlines) -> Op<Vec<Put>> {
-    for pair in shapes.iter_mut().zip(edited) {
-        if let (Shape::Path(path), Shape::Path(like)) = pair {
-            if path.closed && !path.same_structure(like) {
-                turn_round(path);
-            }
-            path.list_like(like);
-        }
+/// `path` with its nodes listed so that each stands at the place of the one of `like` it belongs to: of all lists with the kinds of
+/// nodes that `like` has, in both directions and from every node on the curve, the one that is nearest to it, both scaled to
+/// their own box. Its own list stays unless another is clearly nearer ([`NEARER`]). `None` when no list has these kinds, or when
+/// its own hasn't and two others are about as near, as in a circle.
+fn listed_as(path: &Path, like: &Path) -> Option<Path> {
+    let count = path.nodes.len();
+    let own = path.same_structure(like);
+    if !path.closed || !like.closed || like.nodes.len() != count || count == 0 {
+        return own.then(|| path.clone());
     }
-    let found = corrected(shapes, master, outlines)?.unwrap_or_default();
-    let found: HashMap<usize, &Put> = found.iter().map(|put| (put.from, put)).collect();
-    let mut out = Vec::with_capacity(order.len());
-    for put in order {
-        let mut nodes = put.nodes.clone();
-        if let (Some(own), Some(Shape::Path(path)), Some(Shape::Path(like))) = (found.get(&put.from), shapes.get_mut(put.from), edited.get(put.from))
-        {
-            let count = path.nodes.len();
-            if own.is_turned(count).zip(put.is_turned(count)).is_some_and(|(own, put)| own != put) {
-                let mut turned = turned_round(path);
-                turned.list_like(like);
-                if turned.same_structure(like) {
-                    *path = turned;
-                } else {
-                    nodes = begun_like(&own.nodes, &put.nodes);
-                }
-            }
+    let wanted: Vec<(NodeKind, (f64, f64))> = {
+        let places = in_box(like);
+        like.indices_from_start().filter_map(|at| Some((like.nodes.get(at)?.kind, *places.get(at)?))).collect()
+    };
+    // How far the nodes of `path` from `at` on are from those of `like`; nothing when the kinds are others.
+    let far = |path: &Path, places: &[(f64, f64)], at: usize| -> Option<f64> {
+        let from = |at: usize| path.nodes.iter().zip(places).cycle().skip(at).take(count);
+        if !from(at).map(|(node, _)| node.kind).eq(wanted.iter().map(|(kind, _)| *kind)) {
+            return None;
         }
-        out.push(Put { from: put.from, nodes });
+        let squares = from(at).zip(&wanted).map(|((_, (x, y)), (_, (to_x, to_y)))| (x - to_x).powi(2) + (y - to_y).powi(2));
+        Some(squares.sum::<f64>() / count as f64)
+    };
+    let places = in_box(path);
+    let stays = if own { far(path, &places, path.start()) } else { None };
+    if stays.is_some_and(|stays| stays <= NEAR) {
+        return Some(path.clone());
     }
-    Ok(out)
+    let turned = turned_round(path);
+    let turned_places = in_box(&turned);
+    let mut found: Vec<(f64, bool, usize)> = Vec::new();
+    for (back, path, places) in [(false, path, &places), (true, &turned, &turned_places)] {
+        let all = !path.nodes.iter().any(Node::on_curve);
+        let starts = path.indices_from_start().filter(|at| all || path.nodes.get(*at).is_some_and(Node::on_curve)).take(MAX_STARTS);
+        found.extend(starts.filter_map(|at| Some((far(path, places, at)?, back, at))));
+    }
+    // The first of two that are as near: the sort keeps their order.
+    found.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let &(nearest, back, at) = found.first()?;
+    let clear = match stays {
+        Some(stays) => nearest < stays * NEARER,
+        None => found.get(1).is_none_or(|(next, ..)| nearest < next * NEARER),
+    };
+    if !clear {
+        return own.then(|| path.clone());
+    }
+    let mut out = if back { turned } else { path.clone() };
+    out.nodes.rotate_left(at);
+    Some(out)
 }
 
-/// Correct Path Direction on `layers`, all of which are built the same way but for the direction of paths: the order of the shapes and the start nodes are
-/// worked out on the first and are the same on the others, and each path is turned where its own drawing needs it.
+/// Whether the nodes of `path` belong to those of `like` as they are listed.
+pub(super) fn pairs_up(path: &Path, like: &Path) -> bool {
+    path.same_structure(like) && listed_as(path, like).is_some_and(|listed| listed.nodes == path.nodes)
+}
+
+/// Correct Path Direction on `layers`, all of which are built the same way but for the order of the nodes of closed paths: the order of
+/// the shapes, the start nodes and the directions are worked out on the first and are the same on the others. Their drawings may
+/// need opposite directions, as when a counter reaches over the edge in one master; turned in one of them alone, the masters
+/// would no longer match.
 fn correct_together(glyph: &str, layers: &mut [&mut Layer], outlines: &Outlines, out: &mut Outcome) -> Op<bool> {
     let Some((first, others)) = layers.split_first_mut() else { return Ok(false) };
     let edited = first.shapes.clone();
@@ -1105,8 +1123,14 @@ fn correct_together(glyph: &str, layers: &mut [&mut Layer], outlines: &Outlines,
     put_in_order(&mut first.shapes, &order, &edited)?;
     for other in others {
         let mut shapes = other.shapes.clone();
-        let own = each_way(&mut shapes, &other.master, &order, &edited, outlines);
-        match own.and_then(|own| put_in_order(&mut shapes, &own, &edited)) {
+        for pair in shapes.iter_mut().zip(&edited) {
+            if let (Shape::Path(path), Shape::Path(like)) = pair
+                && let Some(listed) = listed_as(path, like)
+            {
+                *path = listed;
+            }
+        }
+        match put_in_order(&mut shapes, &order, &edited) {
             Ok(()) => other.shapes = shapes,
             Err(why) => out.skip(glyph, Some(other.id.as_str()), why),
         }
@@ -1374,6 +1398,15 @@ pub(super) fn open_corner_as(s: &mut Session, v: &Value, command: &'static str) 
     Ok(with_matched(json!({ "selection": selection_json(&p, &t, &layer, picked) }), plan))
 }
 
+/// Takes the records of cut corners off the nodes in `picked` that are sharp corners now.
+fn drop_corner_records(shapes: &mut [Shape], picked: &Picked) {
+    for &(shape, node) in &picked.points {
+        if let Some(Shape::Path(path)) = shapes.get_mut(shape) {
+            corner_made::drop_gone(path, &[node]);
+        }
+    }
+}
+
 fn reconnect_nodes(s: &mut Session, v: &Value) -> Result<Value> {
     reconnect_nodes_as(s, v, "path.reconnectNodes")
 }
@@ -1399,18 +1432,26 @@ pub(super) fn reconnect_nodes_as(s: &mut Session, v: &Value, command: &'static s
                 .iter()
                 .map(|&(shape, node)| at.get(&shape).map(|&c| (c, node)).ok_or_else(|| p.bad(format!("point [{shape}, {node}] is not on a path"))))
                 .collect::<Result<Vec<_>>>()?;
-            apply_with(shapes, input, TIME_LIMIT, move |c| {
+            let done = apply_with(shapes, input, TIME_LIMIT, move |c| {
                 let (rewired, pairs) = po::reconnect_nodes_paired(&c, &nodes, step)?;
                 Ok((Done::rewired(rewired), pairs))
             })
-            .map_err(|m| p.bad(m))
+            .map_err(|m| p.bad(m))?;
+            if let Some((picked, _)) = &done {
+                drop_corner_records(shapes, picked);
+            }
+            Ok(done)
         })?;
         let Some((picked, pairs)) = done else { return Ok(None) };
         if let Some(plan) = &plan {
             plan.apply(font, &p, |_, parts| {
                 let pairs = pairs.clone();
                 let input = Input::new(parts.shapes, |_| true);
-                apply(parts.shapes, input, TIME_LIMIT, move |c| Ok(Done::rewired(po::reconnect_pairs(&c, &pairs, step)?))).map(|_| ())
+                let picked = apply(parts.shapes, input, TIME_LIMIT, move |c| Ok(Done::rewired(po::reconnect_pairs(&c, &pairs, step)?)))?;
+                if let Some(picked) = &picked {
+                    drop_corner_records(parts.shapes, picked);
+                }
+                Ok(())
             })?;
         }
         Ok(Some(picked))

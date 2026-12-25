@@ -16,8 +16,8 @@
 //! chance gives; a glyph left alone counts as a group of its own). Target: at least 0.6 on each
 //! side of each font, with the command's defaults.
 //!
-//! Both measures print a sweep of the clipping depth (`depthShare`), the second one with a difference
-//! of 10 units at 1,000 units per em; only the defaults have targets.
+//! Both measures print a sweep of `depthShare` (the most white one height counts, and the clipping depth of the
+//! groups), the second one with a difference of 10 units at 1,000 units per em; only the defaults have targets.
 //!
 //! `cargo test --release -p glyphcraft-engine --test engine corpus_autokern:: -- --ignored --nocapture`.
 //! `GLYPHCRAFT_CORPUS` names the corpus folder (default: the repository's `corpus/`).
@@ -58,7 +58,9 @@ fn correlation(pairs: &[(f64, f64)]) -> f64 {
     if vx == 0.0 || vy == 0.0 { 0.0 } else { cov / (vx * vy).sqrt() }
 }
 
-/// The clipping depths the sweeps try, as shares of the x-height.
+/// The most one height counts in the sweep of auto-kerning, in x-heights.
+const KERN_DEPTHS: [f64; 5] = [0.50, 0.75, 1.00, 1.50, 2.00];
+/// The clipping depths the sweep of Build Kerning Groups tries, as shares of the x-height.
 const DEPTH_SHARES: [f64; 7] = [0.10, 0.15, 0.20, 0.25, 0.30, 0.40, 0.50];
 /// The largest difference the sweep of Build Kerning Groups allows, at 1,000 units per em.
 const MAX_DIFFERENCE: f64 = 10.0;
@@ -237,7 +239,7 @@ fn measure(path: &Path, speed: bool) -> Vec<String> {
         if off > 20.0 {
             failures.push(format!("{name} / {}: median difference {off:.1} > 20 units per 1,000", m.name));
         }
-        for depth in DEPTH_SHARES {
+        for depth in KERN_DEPTHS {
             let both = proposals(&mut s, &m.id, &pairs, &stored, depth);
             println!(
                 "    depth share {depth:.2}: sign agrees {:5.1}%  median {:.1} units per 1,000 off",

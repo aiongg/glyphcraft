@@ -85,7 +85,9 @@ release, `.glyphcraft` files must keep opening.
 
 The native extension is `.glyphcraft`, the format name inside files is
 `glyphcraft`, the conventional control port is 7985 (what `glyphcraft-cli mcp` tries; the app
-listens only when started with `--control PORT`), and no application id is set yet.
+listens only when started with `--control PORT`), and the proposed application id is
+`ai.storyteller.glyphcraft`, to be cleared with the name ([`releasing.md`](releasing.md) says how to
+change it).
 
 ## Relationship to ArtCraft
 

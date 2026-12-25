@@ -80,6 +80,7 @@
 //! measure::measured_outline(font: &Font, layer: &Layer) -> Result<BezPath, EvalError>
 //! glyph_metric / glyph_sidebearings_at_height / measure::glyph_measured_outline: the same, given the layer's glyph too
 //! measure::crossings(path: &BezPath, y: f64) -> Option<(f64, f64)>;  measure::slant_at(font: &Font, glyph: &Glyph, layer: &Layer, y: f64) -> f64
+//! optical::white(profile: &SideProfile, line: f64, slope: f64) -> Option<Vec<f64>>;  optical::gap(right: &[f64], left: &[f64], rows: Range<usize>, least: f64, most: f64) -> Option<f64>
 //! profile::profiles(outline: &BezPath, band: Band, step: f64) -> Result<(SideProfile, SideProfile), ProfileError>
 //! effective_key<'a>(glyph: &'a Glyph, layer: &'a Layer, field: Field) -> Option<(Scope, &'a str)>
 //! centres_in_width(font: &Font, glyph: &Glyph, layer: &Layer, field: Field) -> bool;  key_centres_in_width(glyph, layer, field, key: &Key) -> bool
@@ -114,6 +115,7 @@ pub mod kerning_text;
 pub mod keys;
 pub mod link;
 pub mod measure;
+pub mod optical;
 pub mod pfm;
 pub mod profile;
 pub mod space_model;

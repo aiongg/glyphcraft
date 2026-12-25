@@ -27,7 +27,10 @@ Edit is the place where one types, draws, spaces and kerns on the same texts. Th
   under them, so it moves none. The next offer replaces it, until somebody writes in it or changes it at its label. Until then no save
   has it (`Stack::kept`).
 - **An empty line** goes when one leaves it, without an undo step, and with Backspace (`Stack::sweep`).
-- **Height lines** are all the font has for every letter, on the line in use when it shows them. They have no names there.
+- **Height lines** are all the font has for every letter, on the line in use when it shows them. They have no names there. Their
+  color is Metric Lines of the settings, else `Look::level`, under Guide Opacity (`metric_line` in `canvas/tokens.rs`).
+  A line lies outside the letters and touches them: under the baseline and the descender, over the other heights, on whole
+  pixels of the screen (`Stage::height_line`).
 - **A line has a label** over it (`label.rs`). Size, weight, the place on every other axis and line spacing are fields: a click,
   the list and the arrow keys change them there. A drag changes no number: one that begins on the label is that of the canvas
   under it, and draws the selection box. At its left the grip moves the line, at its right it is copied and deleted; the short
@@ -271,8 +274,8 @@ says how each goes to the other masters.
 - A copy with Alt and a drag draws by hand: it goes to the master in use, or with Edit All Masters to every one that matches, each
   with a copy of its own shape.
 - Convert to Quadratic is worked out once for all masters that match, so they still match afterwards.
-- Correct Path Direction takes the order of the shapes and the start nodes from the master in use, and turns each path where its own
-  drawing needs it, whether the master in use has anything wrong or not. A master that differs only by the direction of a path
+- Correct Path Direction takes the order of the shapes and the start nodes from the master in use, and the paths run alike in
+  all of them afterwards, whether the master in use has anything wrong or not. A master that differs only by the direction of a path
   matches afterwards; one that is built differently is put right by itself. The message says so when there was nothing to do:
   "Nothing changed. All paths run the right way.", with "Not checked: …" for layers of another range, or "Nothing changed. There
   are no paths."
@@ -294,6 +297,11 @@ says how each goes to the other masters.
   selects nothing that is locked) until something is selected on the canvas or another drawing shows. When nothing changed because of a lock: "Nothing changed. All components are locked.", with "Show in
   Layers", or "… is locked in Bold." With several glyphs: "Locked in Bold: a, b.", and "Locked: a." for glyphs that are locked
   as a whole (`shell/every_master/locked.rs`).
+- A command that works out on each drawing how many nodes there are (Remove Overlap, Roughen, Extrude) can leave Bold with as many
+  nodes as Regular, but not the same ones. Then the message says after whatever else there is to say: "The nodes in Bold no longer pair up, so weights in between are
+  distorted.", with Undo.
+- After Correct Path Direction the paths of masters that match run alike, as the drawing in use needs it: a counter that reaches
+  over the edge in Bold only stays a counter there. A master that is built differently goes by its own drawing.
 - Repeat Last Filter goes to all masters, but only to the one in use after a batch that ran the filter on some of the masters.
 - Backspace while a path is being drawn takes back its last node where it is drawn, and nothing is said of the masters.
 - The Knife with Edit All Masters cuts the same segments at the same share of their length, not along the same line.
@@ -423,7 +431,7 @@ styles changed, never during a drag or while a path is open. `Told::distorts` sa
 come out broken, since a path begins elsewhere, runs the other way or stands in another order in a master (`breaks` of
 the cause). Read what it found with `shared::missing::of(ctx, slot, glyph)`; the words are `MissingWords` (`styles`,
 `why`, `style`, `repair`) and, for a part of a glyph, `shared::part_names`. The row lies over the lowest part of the
-paper, so the view does not move.
+paper, so the view does not move; the numbers under a line and Add Line stand above it (`Canvas::uncovered`).
 
 **Checks** (`edit/checks/`) sorts the results of `audit.run` by the place that repairs them (`Repair::of`, by the group of
 the check). A run works on a copy of the font in a thread of its own (`Checked` in `release/work.rs`) and gives its
@@ -502,9 +510,12 @@ The plain keys of a screen (`Place::key`) stand in the same file, in a group wit
 list stays open for several switches; a press elsewhere or Escape closes it. `IDLE_ROWS` are
 the rows of that menu that do nothing here and are left out.
 
-**Another letter** opens with a click on its black, or a double click in its room. One click in the room is enough
-while no letter is open, for one that is not drawn, and in another line. In the line of the held letter a single click in the room of a letter
-lets go of the points; beside all lines a click deselects everything.
+**Another letter** opens with a click of Select anywhere in its room, on its black or in its white, in every line and also
+with points selected (`next_spot` in `outline/mod.rs`). What belongs to the open letter goes before it: what the tool picks
+there (`sight::takes_press`). Then comes the black of another letter, then its image, then the room of the open letter,
+where a click lets go of the points, then the room of another one. A drag draws the selection box of the open letter
+wherever it begins. With Lasso and Hint the black counts, and a double click in the room (`spot_at`). Beside all lines a
+click deselects everything.
 
 **Below 120 px per em** on the screen (`AIM` in `outline/mod.rs`) the held letter is not open: it stays filled, with its
 field, a click selects a letter and a drag moves nothing. A double click, a press of a tool that draws, and a part of it
