@@ -171,6 +171,8 @@ fn status_of(text: &str) -> Cow<'_, str> {
         return Cow::Borrowed(NOT_HERE);
     }
     match label {
+        // Says itself what was not done.
+        Some(_) if rest.starts_with("Nothing pasted.") => named(rest),
         Some(label) => Cow::Owned(format!("{label}: {}", named(rest))),
         None => named(rest),
     }
@@ -198,6 +200,8 @@ mod tests {
         assert_eq!(status("path.insertNodeAt: path.insertNodeAt: no"), "Insert Node at Coordinate: no");
         assert_eq!(message("path.insertNodeAt: the segment does not reach x = 5"), "the segment does not reach x = 5");
         assert_eq!(status("Saved: a.glyphs"), "Saved: a.glyphs");
+        let unpasted = "Nothing pasted. The copied glyph has no drawing in Regular.";
+        assert_eq!(status(&format!("edit.paste: {unpasted}")), unpasted);
         let nothing = "Mirror: nothing is chosen: choose glyphs first";
         assert_eq!(status(&format!("script.run: script.run: {nothing}")), nothing, "a macro has its own name");
     }

@@ -396,6 +396,10 @@ fn a_font_with_one_master_says_that_everything_is_locked() {
     t.frames(2);
     run(&mut t, CommandRef::with_params("glyph.decomposeGlyph", json!({"glyphs": ["n"], "layer": "m01"})));
     assert_eq!(said(&mut t), "Nothing changed. All components are locked.");
+    go(&mut t, json!({"place": "glyphs", "glyph": "n"}));
+    t.frames(2);
+    let refused = t.app.run_now(Msg::Shell(CommandRef::with_params(ONLY, json!({"command": "edit.paste"}))), false);
+    assert_eq!(refused.err().as_deref(), Some("Open a glyph in Edit to cut or paste in one master only."));
 }
 
 /// Correct Path Direction says something each time: in which master a path was turned, also when that is not the one in use, or

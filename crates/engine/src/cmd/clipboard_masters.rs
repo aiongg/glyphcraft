@@ -282,6 +282,8 @@ pub(super) struct Hand<'a> {
     pub open: &'a Open,
     pub glyph: &'a str,
     pub layer: &'a str,
+    /// Every layer keeps the anchors it has, as in a paste of a glyph that was copied whole.
+    pub keeps_anchors: bool,
 }
 
 impl Hand<'_> {
@@ -319,9 +321,12 @@ impl Each {
         let keeps = layer.anchors.iter().filter(|_| filled).map(|anchor| anchor.name.clone()).collect();
         let own = of_hand.filter(|_| !filled);
         let (shapes, anchors) = own.as_ref().map_or((&fragment.shapes, &fragment.anchors), |own| (&own.shapes, &own.anchors));
-        let lacks = |id: &str| -> HashSet<String> {
+        let names = |id: &str| -> HashSet<&str> {
             let there = glyph.layers.iter().find(|l| l.id == id).map(|l| l.anchors.as_slice()).unwrap_or_default();
-            let there: HashSet<&str> = there.iter().map(|anchor| anchor.name.as_str()).collect();
+            there.iter().map(|anchor| anchor.name.as_str()).collect()
+        };
+        let lacks = |id: &str| -> HashSet<String> {
+            let there = names(id);
             anchors.iter().filter(|anchor| !there.contains(anchor.name.as_str())).map(|anchor| anchor.name.clone()).collect()
         };
         let same = |id: &str| {
@@ -330,7 +335,13 @@ impl Each {
         };
         let taker = |id: String| {
             let gets = match place(&id).and_then(|at| drawn(&at)) {
-                Some(drawn) => Gets::Own(drawn),
+                Some(mut drawn) => {
+                    if hand.keeps_anchors {
+                        let there = names(&id);
+                        drawn.anchors.retain(|anchor| !there.contains(anchor.name.as_str()));
+                    }
+                    Gets::Own(drawn)
+                }
                 None if fill => same(&id),
                 None => Gets::Nothing,
             };

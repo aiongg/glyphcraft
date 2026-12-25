@@ -90,6 +90,8 @@ craft::ui::words! {
         only: "glyphcraftEveryMaster.only" = "In {master} Only";
         /// Cut or Paste for one master where no drawing has the keys; `{master}` is its name.
         no_drawing: "glyphcraftEveryMaster.noDrawing" = "Open a glyph in Edit to cut or paste in {master} only.";
+        /// The same where no master is in use.
+        no_drawing_at_all: "glyphcraftEveryMaster.noDrawingAtAll" = "Open a glyph in Edit to cut or paste in one master only.";
         /// Paste for one master, when more than one glyph was copied.
         several_glyphs: "glyphcraftEveryMaster.severalGlyphs" = "Several glyphs were copied. They can’t be pasted into one master.";
         /// After the name of a command.
@@ -268,8 +270,11 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     }
     let master = in_use(app);
     if [CUT, PASTE].contains(&id) && (app.font_view_shows() || crate::places::commands::has_caret(app)) {
-        let name = master.map(|(_, name)| name).unwrap_or_default();
-        return Err(EveryMasterWords::english().no_drawing.as_str().replace("{master}", &name));
+        let words = EveryMasterWords::english();
+        return Err(match master {
+            Some((_, name)) => words.no_drawing.as_str().replace("{master}", &name),
+            None => words.no_drawing_at_all.as_str().to_string(),
+        });
     }
     let was_open = app.dialogs.open.is_some();
     match app.fired(CommandRef::with_params(id.to_string(), given))? {

@@ -42,6 +42,8 @@ const GLYPHS_VERSION: u32 = 1;
 const MAX_CLIP_BYTES: usize = 64 << 20;
 /// Most masters copied-glyphs text may describe.
 const MAX_CLIP_MASTERS: usize = 4096;
+/// The longest name of a master that a message repeats from copied-glyphs text, in bytes.
+const MAX_SAID_NAME: usize = 200;
 /// Most entries in one `parts` list.
 const MAX_PARTS: usize = 16;
 
@@ -666,11 +668,14 @@ pub fn copied_names(text: &str) -> Vec<String> {
 
 /// The drawing of the one glyph that copied-glyphs `text` holds, as a copy of it from all masters would be: what was shown when it
 /// was copied, with the same parts as the other masters draw them ([`super::clipboard_masters`]). `None` when the text holds
-/// several glyphs.
-pub(super) fn drawing(text: &str) -> std::result::Result<Option<Fragment>, String> {
+/// several glyphs. With it the name of the master that was shown, but not for a background or for a layer beside the masters.
+pub(super) fn drawing(text: &str) -> std::result::Result<Option<(Fragment, Option<String>)>, String> {
     let clip = read(text)?;
     let [ClipGlyph { glyph, .. }] = clip.glyphs.as_slice() else { return Ok(None) };
-    let Some(layer) = clip.shown(glyph) else { return Ok(Some(Fragment::default())) };
+    let shown = clip.active_layer.as_ref().or(clip.active_master.as_ref()).filter(|_| !clip.active_background);
+    let master = shown.and_then(|id| clip.masters.iter().find(|m| m.id == *id));
+    let master = master.map(|m| m.name.clone()).filter(|name| (1..=MAX_SAID_NAME).contains(&name.len()));
+    let Some(layer) = clip.shown(glyph) else { return Ok(Some((Fragment::default(), master))) };
     let side = if clip.active_background { LayerSide::Background } else { LayerSide::Foreground };
     let (t, fragment) = super::clipboard::whole_side(&glyph.name, layer, side);
     let mut fragment = Fragment { units_per_em: clip.units_per_em, glyphs_version: clip.glyphs_version, ..fragment };
@@ -684,7 +689,7 @@ pub(super) fn drawing(text: &str) -> std::result::Result<Option<Fragment>, Strin
         let from = CopiedFrom { document: clip.document, session: clip.session.clone() };
         fragment.masters = super::clipboard_masters::others((&font, from), glyph, layer, (&t, &fragment), Most::READ).masters;
     }
-    Ok(Some(fragment))
+    Ok(Some((fragment, master)))
 }
 
 /// Makes the masks of the copied glyphs do in `font` what they do in the font they come from.
