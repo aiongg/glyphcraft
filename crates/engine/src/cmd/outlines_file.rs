@@ -703,11 +703,13 @@ fn check_targets(p: &Params, inputs: &[impl AsRef<Path>], done: &[Done]) -> Resu
     for (i, input) in inputs.iter().enumerate() {
         sources.entry(resolved(input.as_ref())).or_insert(i);
     }
+    // The output of each key ([`file_io::output_key`]).
     let mut targets: HashMap<PathBuf, usize> = HashMap::with_capacity(done.len());
     let name = |k: usize| inputs.get(k).map(|input| input.as_ref().display().to_string()).unwrap_or_default();
     for (i, d) in done.iter().enumerate() {
         let target = resolved(&d.output);
-        if let Some(&other) = targets.get(&target) {
+        let key = file_io::output_key(&d.output, d.request.in_place);
+        if let Some(&other) = targets.get(&key) {
             return Err(p.bad(format!("{} and {} would both be written to {}", name(other), name(i), d.output.display())));
         }
         if let Some(&other) = sources.get(&target)
@@ -715,7 +717,7 @@ fn check_targets(p: &Params, inputs: &[impl AsRef<Path>], done: &[Done]) -> Resu
         {
             return Err(p.bad(format!("the output of {} would replace the input {}", name(i), name(other))));
         }
-        targets.insert(target, i);
+        targets.insert(key, i);
     }
     Ok(())
 }

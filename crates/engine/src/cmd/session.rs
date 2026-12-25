@@ -121,13 +121,7 @@ fn run_naming_files<T>(s: &mut Session, label: &str, command: &str, f: impl FnOn
                 crate::EngineError::BadParams { message, .. } => message,
                 e => e.to_string(),
             };
-            let names: Vec<String> = left.iter().take(20).map(|f| f.display().to_string()).collect();
-            let more = left.len().saturating_sub(names.len());
-            let more = if more > 0 { format!(", {more} more") } else { String::new() };
-            Err(crate::EngineError::BadParams {
-                command: command.into(),
-                message: format!("{why}; these files could not be put back: {}{more}", names.join(", ")),
-            })
+            Err(crate::EngineError::BadParams { command: command.into(), message: format!("{why}; {}", super::file_io::not_put_back(&left)) })
         }
     }
 }

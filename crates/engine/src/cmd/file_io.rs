@@ -335,9 +335,13 @@ pub fn check_font_output(path: &Path, req: &OutputRequest) -> Result<()> {
     Ok(())
 }
 
-/// Runs `write`, which writes several files that belong together. When it fails, the files it wrote
-/// are put back as they were and the folders made for them are removed; the error names any file
-/// that could not be put back.
+/// Runs `write`, which writes several files that belong together. When it fails, the files it wrote on
+/// the disk are put back as they were and the folders made for them are removed; the error names any
+/// file that could not be put back and may differ now ([`glyphcraft_format::rollback`]).
+///
+/// What stays off the disk ([`output::diverted`]) is not taken back: a file written to a held place,
+/// which in the browser is every file, keeps the new content, and what a dry run recorded stays
+/// recorded.
 pub fn write_together<T>(write: impl FnOnce() -> Result<T>) -> Result<T> {
     undone(glyphcraft_format::rollback::atomic(write))
 }
@@ -362,6 +366,14 @@ pub fn create_output_dir(req: &OutputRequest) -> Result<Vec<PathBuf>> {
 /// ignore case.
 pub fn same_file_key(path: &Path) -> String {
     path.to_string_lossy().to_lowercase()
+}
+
+/// What two outputs of one run have in common when they can be one file. With `in_place` each is an
+/// input that exists under its own name, so names that differ only in case are two files; names a
+/// command makes up are not told apart by case ([`same_file_key`]).
+pub fn output_key(out: &Path, in_place: bool) -> PathBuf {
+    let place = resolved(out);
+    if in_place { place } else { same_file_key(&place).into() }
 }
 
 /// Notes `out` among the outputs of a command that names a file after each of its `what`. The
@@ -536,9 +548,20 @@ pub(super) fn undone<T>(run: std::result::Result<T, (EngineError, Vec<PathBuf>)>
         if left.is_empty() {
             return e;
         }
-        let left: Vec<String> = left.iter().map(|p| p.display().to_string()).collect();
-        EngineError::Io(format!("{e}; these files were changed and could not be put back: {}", left.join(", ")))
+        EngineError::Io(format!("{e}; {}", not_put_back(&left)))
     })
+}
+
+/// Names the files `left`, which [`glyphcraft_format::rollback::Journal::undo`] did not put back.
+pub(super) fn not_put_back(left: &[PathBuf]) -> String {
+    /// Most files named.
+    const NAMED: usize = 20;
+    let names: Vec<String> = left.iter().take(NAMED).map(|f| f.display().to_string()).collect();
+    let more = match left.len().saturating_sub(names.len()) {
+        0 => String::new(),
+        more => format!(", {more} more"),
+    };
+    format!("these files could not be put back and may have changed: {}{more}", names.join(", "))
 }
 
 #[cfg(not(target_arch = "wasm32"))]
