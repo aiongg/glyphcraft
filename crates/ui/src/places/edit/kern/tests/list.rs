@@ -3,9 +3,10 @@
 
 use std::cell::RefCell;
 
+use glyphcraft_spacing::kerning::Direction;
 use serde_json::{Value, json};
 
-use super::{RECORD, group_of, held, kern, run, started};
+use super::{RECORD, boxes, group_of, held, kern, kern_in, run, started};
 use crate::places::testing::{choose, chord, element, enter, every_row_works, font, found, go, key, masters, press, rect, said, steps, two_axes};
 use crate::testing::TestApp;
 
@@ -129,6 +130,22 @@ fn pairs_copied_at_one_weight_are_pasted_at_another() {
     chord(&mut t, "V");
     t.frames(3);
     assert_eq!(values(&t, 1), [Some(-10.0), Some(-20.0), None]);
+}
+
+/// A text on the clipboard has one direction, so a cut takes away the pairs of that direction only.
+#[test]
+fn a_cut_of_both_directions_keeps_the_pairs_it_did_not_copy() {
+    let mut s = boxes(&[("n", 'n'), ("o", 'o'), ("resh-hb", 'ר'), ("alef-hb", 'א')]);
+    s.execute("font.features.update", &json!({})).unwrap();
+    let mut t = started(s, "n", "o");
+    run(&mut t, "kerning.setPair", json!({"left": "n", "right": "o", "value": -10}));
+    run(&mut t, "kerning.setPair", json!({"left": "resh-hb", "right": "alef-hb", "value": -20, "direction": "rtl"}));
+    list(&mut t, "All pairs");
+    row(&mut t, "no ", json!({}));
+    chord(&mut t, "A");
+    chord(&mut t, "X");
+    let hebrew = kern_in(&t.app.session, Direction::Rtl, "resh-hb", "alef-hb", 0);
+    assert_eq!((kern(&t, "n", "o", 0), hebrew), (None, Some(-20.0)));
 }
 
 #[test]

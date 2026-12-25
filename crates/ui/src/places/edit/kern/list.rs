@@ -269,10 +269,7 @@ impl Kern {
         for edit in given {
             match edit {
                 EditCommand::Copy => self.act(Act::Copy, cx, words),
-                EditCommand::Cut => {
-                    self.act(Act::Copy, cx, words);
-                    self.act(Act::Delete, cx, words);
-                }
+                EditCommand::Cut => self.cut(cx, words),
                 EditCommand::Paste => self.act(Act::Paste, cx, words),
                 EditCommand::Delete => self.act(Act::Delete, cx, words),
                 EditCommand::SelectAll => {
@@ -539,6 +536,13 @@ impl Kern {
         count
     }
 
+    fn cut(&mut self, cx: &mut PlaceCx<'_>, words: &KernToolWords) {
+        if !self.idle_shows() {
+            let rows = self.chosen_pairs();
+            self.cut_rows(&rows, cx, words);
+        }
+    }
+
     fn act(&mut self, act: Act, cx: &mut PlaceCx<'_>, words: &KernToolWords) {
         if self.idle_shows() {
             if matches!(act, Act::Delete | Act::DeleteAll) {
@@ -550,7 +554,9 @@ impl Kern {
         }
         let rows = self.chosen_pairs();
         match act {
-            Act::Copy => self.copy_rows(&rows, cx, words),
+            Act::Copy => {
+                self.copy_rows(&rows, cx, words);
+            }
             Act::Paste => self.paste_rows(cx, words),
             Act::Delete => self.delete_rows(&rows, false, cx, words),
             Act::DeleteAll => self.delete_rows(&rows, true, cx, words),

@@ -152,6 +152,8 @@ craft::ui::words! {
         copy_pairs: "glyphcraftEditKern.copyPairs" = "Copy Pairs";
         paste_pairs: "glyphcraftEditKern.pastePairs" = "Paste Pairs";
         copied: "glyphcraftEditKern.copied" = "Copied pairs: {count}";
+        /// After a cut of pairs of both directions.
+        cut_one_way: "glyphcraftEditKern.cutOneWay" = "Pairs of the other direction were not cut";
         /// Also the undo step.
         delete: "glyphcraftEditKern.delete" = "Delete Pair";
         delete_all: "glyphcraftEditKern.deleteAll" = "Delete in All Masters";
