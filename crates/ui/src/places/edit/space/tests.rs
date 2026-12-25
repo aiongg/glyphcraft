@@ -413,9 +413,7 @@ fn a_typed_sum_counts_with_the_sides_and_widths_of_letters() {
     assert_eq!(said(&mut t), "Kept as a number: 45");
     let s = font();
     let font = s.font().unwrap();
-    let ids = masters(&s);
-    let blend = vec![(ids[0].clone(), 0.5), (ids[1].clone(), 0.5)];
-    let between = Weight { drawn: None, blend, ..weight(&ids[0]) };
+    let between = between_masters(&s, &[500.0]);
     let sum = |text: &str| rules::sum(font, &between, Field::Width, text, |n| font.glyph(n).map(|g| g.name.as_str().into()));
     assert_eq!(sum("n * 2"), Some(1020.0), "480 and 540");
     for wrong in ["n + none", "n / 0", "(n", ""] {
@@ -776,7 +774,7 @@ fn the_keys_of_the_spacing_commands_work_on_the_held_letter() {
 fn letters_stand_between_those_of_a_text_and_are_none_of_it() {
     let mut t = at_the_h_of_oho(100);
     t.frames(4);
-    let held = |t: &TestApp| t.app.places.as_ref().unwrap().first.focus.glyph.to_string();
+    let held = |t: &TestApp| t.app.places.as_ref().unwrap().glyph_of(false).to_string();
     let text = |t: &mut TestApp| t.ok("ui.inspect", json!({}))["places"]["window"]["first"]["states"]["edit"]["texts"].clone();
     let middle = |t: &mut TestApp, letter: &str| {
         let [left, right] = ["Left", "Right"].map(|side| rect(t, &format!("{side} of {letter}")));

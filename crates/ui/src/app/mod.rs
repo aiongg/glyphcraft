@@ -398,6 +398,8 @@ pub struct GlyphCraftApp {
     pub(crate) faces_for: Option<String>,
     /// The window with places, while it shows in place of the one with panels (`crate::places`).
     pub places: Option<crate::places::frame::Places>,
+    /// What the old window showed before the message that runs now.
+    pub(crate) watched: Option<crate::places::frame::old_window::Shown>,
     /// The Mac's menu bar; `None` where the menus are drawn in the window (`native_menu`).
     pub native_menu: Option<craft::menu::NativeMenu>,
     /// The status text is a failure nobody has seen yet; the window with places tells it apart from an answer.
@@ -495,6 +497,7 @@ impl GlyphCraftApp {
             told: None,
             faces_for: None,
             places: None,
+            watched: None,
             native_menu: None,
             status_failed: false,
             change_open: false,
@@ -672,7 +675,9 @@ impl GlyphCraftApp {
             });
         }
         let command = msg.command_id().map(str::to_owned);
+        let watches = crate::places::frame::old_window::watch(self);
         let result = self.apply_now(msg, ask_files, origin);
+        crate::places::frame::old_window::go_along(self, watches);
         match command {
             Some(id) => {
                 if id == close::ANSWER {
@@ -777,7 +782,8 @@ impl GlyphCraftApp {
                 let asked = command.id.clone();
                 let command = every.map_or(command, |every| every.command);
                 let mut params = if command.params.is_null() { json!({}) } else { command.params.clone() };
-                if matches!(command.id.as_str(), "file.save" | "file.saveAs") {
+                // The new window has no tabs: it keeps its lines in a record of its own, and the texts of the file stay.
+                if self.places.is_none() && matches!(command.id.as_str(), "file.save" | "file.saveAs") {
                     crate::shell::tabs::upkeep::store_display_strings(self);
                 }
                 let refused = crate::places::frame::notes::before_command(self, &command.id, &params);

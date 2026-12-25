@@ -116,7 +116,7 @@ impl Draw {
                 if pull.at != At::Paper([x, y]) {
                     let side = if cx.old_window().view.edit_background { "background" } else { "foreground" };
                     let params = json!({
-                        "glyph": &*cx.focus.glyph, "layer": edited.layer, "side": side, "x": x, "y": y, "angle": pull.angle,
+                        "glyph": &*cx.glyph, "layer": edited.layer, "side": side, "x": x, "y": y, "angle": pull.angle,
                     });
                     cx.preview(CommandRef::with_params("guide.add", params));
                 }

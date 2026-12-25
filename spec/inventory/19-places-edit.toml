@@ -5,7 +5,7 @@
 id = "places.edit.canvas"
 area = "ui-chrome"
 milestone = "M5"
-summary = "Edit shows the person's texts under each other. Each has its own size, line spacing, weight, height lines, features and direction, and a line can have a weight and features of its own. Select, Pen, Pencil, shapes, Measure, Text, Space, Kern and Hand act on all of them; choosing one changes neither the texts nor the view."
+summary = "Edit shows the person's texts under each other. Each has its own size, line spacing, place on every axis, height lines, features and direction. Show All Masters makes a text with a row for each master, which has a place of its own. Select, Pen, Pencil, shapes, Measure, Text, Space, Kern and Hand act on all of them; choosing one changes neither the texts nor the view."
 ref = "docs/ui-canvas.md"
 status = "inferred"
 
@@ -45,7 +45,7 @@ status = "inferred"
 id = "places.edit.texts"
 area = "ui-chrome"
 milestone = "M5"
-summary = "The texts travel with the font from its next save and do not mark it as changed. Typing, a new, moved, removed or kept text can be undone, in order with the changes of the font; a size, a weight or another look is no undo step."
+summary = "The texts travel with the font from its next save and do not mark it as changed. Typing, a new, moved, removed or kept text can be undone, in order with the changes of the font; a size, a place on the axes or another look is no undo step."
 ref = "docs/ui-canvas.md"
 status = "inferred"
 
@@ -227,10 +227,28 @@ status = "inferred"
 id = "places.weights.scales"
 area = "interpolation"
 milestone = "M5"
-summary = "A font with drawings along further axes (width, slant, size) has a short scale for each at the left of the row of weights. Its dots are where something is drawn; a press or a drag goes to a dot or to a place between, a double click back to where the font starts from, the arrow keys from dot to dot. The row then shows the weights at that place, calculated ones where fewer than two exist there, and the letter, the texts and every place follow in the same weight."
+summary = "A font with drawings along further axes (width, slant, size) has a short scale for each at the left of the row of weights. Its dots are where something is drawn; a press or a drag goes to a dot or to a place between, a double click back to where the font starts from, the arrow keys from dot to dot. The row then shows the weights at that place, calculated ones where fewer than two exist there, and the letter and every place follow in the same weight. In Edit only the line in use follows: each line has a place of its own on every axis, at its label, in Properties and in the file, and the axes show that of the line one takes into use. Two places beside each other that are not linked stand where each of them was led."
 ref = "docs/ui-places.md"
 status = "inferred"
-guesses = ["All texts and both places beside each other stand at the same place on the further axes."]
+guesses = ["While no line is in use, the axes under Edit lead the line that was in use last."]
+
+[[behavior]]
+id = "places.edit.opens"
+area = "ui-chrome"
+milestone = "M5"
+summary = "A letter, a pair or a word that is opened at a place on the axes, from Glyphs, Masters, Compare, Checks, Proof or a panel, moves no line. A line that stands there and has it is taken, the one in use before others; otherwise it comes in an offered line at that place. A line moves only by the axes under Edit, the key of a master, its label or Properties. In a text with a row for each master a change moves all rows on an axis where they agree; where they differ, a row that stands at the new place is held, and without one the held row goes there. Two linked Edits share the letter and not the place."
+ref = "docs/ui-canvas.md"
+status = "inferred"
+guesses = ["Opening something at a place where no line stands adds an offered line there instead of moving the line that has it."]
+
+[[behavior]]
+id = "places.weights.picked"
+area = "interpolation"
+milestone = "M5"
+summary = "In Masters the marked row, Properties, the drawing that shows and what Rename, Duplicate and the trash can act on are always one thing: the master, style, axis or drawing one picked. A master, style or drawing stays picked for as long as one stays at the place where it was picked. Going elsewhere on the axes ends the pick, and then the master or style that stands there counts. An axis stays picked wherever one goes. Undo, another order of the list or a drag in Properties keep the pick; it ends when its thing is gone, and Undo does not bring it back."
+ref = "docs/ui-places.md"
+status = "inferred"
+guesses = ["Between two masters, with nothing picked, no row is marked, and Rename, Duplicate and the trash can are off.", "In the list of the axes no row is marked until one is picked or added, and the trash can is off."]
 
 [[behavior]]
 id = "places.weights.sign"
@@ -527,7 +545,7 @@ guesses = ["Joined forms are offered and do not join their letter's group by the
 id = "places.edit.between"
 area = "ui-chrome"
 milestone = "M5"
-summary = "A press on a weight between two drawings shows the texts there, whatever tool is on. With a drawing tool a press or a drag on the held letter offers a drawing of it at that weight, named by it (Draw Medium here); it is added as an in-between drawing, one undo step, and opens with the weight it belongs to. One that is there already opens."
+summary = "A press on a weight between two drawings takes the line in use there, whatever tool is on. With a drawing tool a press or a drag on the held letter offers a drawing of it at that weight, named by it (Draw Medium here); it is added as an in-between drawing, one undo step, and opens with the weight it belongs to. One that is there already opens."
 ref = "docs/ui-canvas.md"
 status = "inferred"
 guesses = ["A weight that is drawn, but not in the held letter, gives way to the nearest one the letter is drawn at."]

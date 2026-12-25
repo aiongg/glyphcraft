@@ -19,7 +19,7 @@ fn reads(mut t: TestApp, from_right: bool) -> TestApp {
 }
 
 fn held(t: &TestApp) -> String {
-    t.app.places.as_ref().unwrap().first.focus.glyph.to_string()
+    t.app.places.as_ref().unwrap().glyph_of(false).to_string()
 }
 
 fn click(t: &mut TestApp, at: Pos2) {
@@ -27,7 +27,8 @@ fn click(t: &mut TestApp, at: Pos2) {
     t.frames(4);
 }
 
-/// The place `id` with four letters in its grid when it is Glyphs, and with a feature that has a rule when it is Features.
+/// The place `id` with four letters in its grid when it is Glyphs, with a feature that has a rule when it is Features, and with
+/// its findings counted when it is Export.
 fn place(id: &str, from_right: bool) -> TestApp {
     let mut t = started();
     if id == "features" {
@@ -38,12 +39,16 @@ fn place(id: &str, from_right: bool) -> TestApp {
     if id == "features" {
         wait_for(&mut t, "n → o");
     }
+    if id == "release" {
+        wait_for(&mut t, "Show Checks");
+    }
     reads(t, from_right)
 }
 
-/// Runs frames until an element whose name starts with `name` shows: the code of a feature is read on another thread.
+/// Runs frames until an element whose name starts with `name` shows: the code of a feature is read, and a font checked, on
+/// another thread.
 fn wait_for(t: &mut TestApp, name: &str) {
-    for _ in 0..200 {
+    for _ in 0..1000 {
         t.frame();
         if has(t, name) {
             return;
@@ -282,28 +287,24 @@ fn every_place_from_the_right_is_the_one_from_the_left_in_a_mirror() {
     let mut faults = Vec::new();
     for (width, height) in [(1440.0, 900.0), (1180.0, 760.0)] {
         for (view, id, presses) in VIEWS {
-            let open = |from_right: bool| {
-                let mut t = place(id, false);
-                t.frames.screen(vec2(width, height));
-                t.frames(4);
-                // A control that is not there is a fault of this view and hides none of the others.
-                let mut lacks = Vec::new();
-                for name in presses {
-                    if has(&mut t, name) {
-                        press(&mut t, name);
-                    } else {
-                        lacks.push(*name);
-                    }
-                }
-                let mut t = reads(t, from_right);
-                let controls = at_rest(&mut t);
-                let places = t.app.places.as_ref().unwrap();
-                let still: Vec<Rect> = places.weights_row.into_iter().chain((id == "edit").then_some(t.app.view.canvas.rect)).collect();
-                (controls, still, lacks)
-            };
-            let ((from_left, _, lacks), (from_right, still, _)) = (open(false), open(true));
             let at = format!("{view}, {width} wide");
-            faults.extend(lacks.iter().map(|name| format!("{at}: no `{name}` to press")));
+            let mut t = place(id, false);
+            t.frames.screen(vec2(width, height));
+            t.frames(4);
+            // A control that is not there is a fault of this view and hides none of the others.
+            for name in presses {
+                if has(&mut t, name) {
+                    press(&mut t, name);
+                } else {
+                    faults.push(format!("{at}: no `{name}` to press"));
+                }
+            }
+            // One window turns around: a line of Edit has an id that no other window gives.
+            let from_left = at_rest(&mut t);
+            let mut t = reads(t, true);
+            let from_right = at_rest(&mut t);
+            let weights_row = t.app.places.as_ref().unwrap().weights_row;
+            let still: Vec<Rect> = weights_row.into_iter().chain((id == "edit").then_some(t.app.view.canvas.rect)).collect();
             if from_left.len() != from_right.len() {
                 faults.push(format!("{at}: {} controls from the left and {} from the right", from_left.len(), from_right.len()));
             }

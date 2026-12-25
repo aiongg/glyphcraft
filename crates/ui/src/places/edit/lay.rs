@@ -1,8 +1,8 @@
 //! The texts of a canvas laid out: where every line, letter and gap stands.
 //!
 //! The lines are shaped by the engine ([`PlaceCx::lines`]): joined letters, marks on their letters, both directions, the
-//! features of the line and the kerning of its weight. [`lay`] runs when the texts, the font or the row of weights
-//! changed, never in a pass without a change ([`super::Canvas::follow`]). Lines are in the coordinates of the canvas and
+//! features of the line and the kerning of its weight. [`lay`] runs when the texts or the font changed, never in a pass without
+//! a change ([`super::Canvas::follow`]). Lines are in the coordinates of the canvas and
 //! what is in them in those of the line (`eye.rs`).
 
 use std::ops::Range;
@@ -24,7 +24,7 @@ use crate::places::PlaceCx;
 use crate::places::proof::lacking;
 use crate::places::shared::doc::Doc;
 use crate::places::shared::order::Flow;
-use crate::places::shared::store::{Drawn, View};
+use crate::places::shared::store::{Drawn, View, WeightKey};
 use crate::shell::line_work::LinesNow;
 
 /// The room over the lines of a text for its label, and between two texts, on the canvas. Between them stand the numbers a tool
@@ -93,7 +93,8 @@ pub struct Line {
     /// Its number in the text, and its items there.
     pub row: usize,
     pub items: Range<usize>,
-    /// The font at the weight of the line. Read letters and kerning of this line here, not in [`PlaceCx::view`].
+    /// The font at the weight of the line, with the row of weights at the place of the line on the other axes. Read letters and
+    /// kerning of this line here, not in [`PlaceCx::view`].
     pub view: View,
     /// Points on the canvas per font unit.
     pub scale: f64,
@@ -247,16 +248,18 @@ struct Row<'a> {
     row: usize,
     items: Range<usize>,
     puts: Vec<Put>,
-    weight: usize,
+    /// The font at its weight, and what that weight stands for: lines with the same key are at the same one.
+    view: View,
+    key: WeightKey,
     features: &'a [String],
 }
 
-/// Lays `stack` out, with `around` between the letters of the person's texts. An offered text stays as it was offered.
+/// Lays `stack` out, each line at its own place on the axes, whose rows of weights `stands` keeps. `around` puts letters
+/// between those of the person's texts. An offered text stays as it was offered.
 /// `false` beside it says that it has to be done again in the next pass: a font for shaping is being
 /// built, or letters between two drawings are being made.
 pub fn lay(stack: &Stack, around: Option<&Around>, cx: &mut PlaceCx<'_>) -> (Laid, bool) {
     let doc = Rc::clone(&cx.view.doc);
-    let of = |text: &'_ Text, row: usize| text.at_of(row).find(&doc.weights).unwrap_or(doc.start);
     let puts = |text: &'_ Text, items: &Range<usize>| -> Vec<Put> {
         let own = text.items.items().get(items.clone()).unwrap_or_default();
         // A text keeps a character the font lacked when it was typed. The font may have the letter by now. A letter stays the
@@ -270,20 +273,19 @@ pub fn lay(stack: &Stack, around: Option<&Around>, cx: &mut PlaceCx<'_>) -> (Lai
         };
         own.iter().zip(items.clone()).map(|(item, at)| Put { item: now(item).unwrap_or_else(|| item.clone()), from: Some(at) }).collect()
     };
-    let mut rows: Vec<Row<'_>> = stack
-        .texts()
-        .flat_map(|text| {
-            let rows = text.rows().into_iter().enumerate();
-            rows.map(move |(row, items)| Row { text, row, puts: puts(text, &items), items, weight: of(text, row), features: text.features_of(row) })
-        })
-        .take(MAX_LINES)
-        .collect();
+    let all = stack.texts().flat_map(|text| text.rows().into_iter().enumerate().map(move |(row, items)| (text, row, items)));
+    let mut rows: Vec<Row<'_>> = Vec::new();
+    for (text, row, items) in all.take(MAX_LINES) {
+        let view = cx.view_at(text.at_of(row));
+        let key = view.key();
+        rows.push(Row { text, row, puts: puts(text, &items), items, view, key, features: text.features_of(row) });
+    }
     let (mut shaped, mut whole) = shape(&rows, cx);
     if let Some(around) = around {
         let offered = stack.strip().map(|offer| offer.text.id);
         let mut free = SHOWN.saturating_sub(rows.iter().map(|row| row.puts.len()).sum());
         for (row, shaped) in rows.iter_mut().zip(&shaped).filter(|(row, _)| Some(row.text.id) != offered) {
-            let alone = if shaped.is_none() { Some(plain(row, &cx.view.at(row.weight))) } else { None };
+            let alone = if shaped.is_none() { Some(plain(row, &row.view)) } else { None };
             let Some(line) = shaped.as_ref().or(alone.as_ref()) else { continue };
             let puts = surrounded(row, line, around, &doc);
             let more = puts.len().saturating_sub(row.puts.len());
@@ -299,13 +301,13 @@ pub fn lay(stack: &Stack, around: Option<&Around>, cx: &mut PlaceCx<'_>) -> (Lai
         && let Some(at) = rows.iter().position(|row| (row.text.id, row.row) == (trial.text, trial.row))
         && let (Some(row), Some(slot)) = (rows.get(at), shaped.get_mut(at))
     {
-        *slot = Some(tried(row, &trial.shaper, &cx.view.at(row.weight))).filter(|line| line.error.is_none());
+        *slot = Some(tried(row, &trial.shaper, &row.view)).filter(|line| line.error.is_none());
     }
-    let mut heights: Vec<(usize, Rc<Vec<f64>>)> = Vec::new();
+    let mut heights: Vec<(&WeightKey, Rc<Vec<f64>>)> = Vec::new();
     let mut out = Laid::default();
     let mut y = 0.0;
     for (row, shaped) in rows.iter().zip(shaped) {
-        let view = cx.view.at(row.weight);
+        let view = row.view.clone();
         if out.blocks.last().is_none_or(|b| b.text != row.text.id) {
             out.blocks.push(Block { text: row.text.id, lines: out.lines.len()..out.lines.len(), top: y, bottom: y });
             y += HEAD;
@@ -314,11 +316,11 @@ pub fn lay(stack: &Stack, around: Option<&Around>, cx: &mut PlaceCx<'_>) -> (Lai
         let scale = f64::from(row.text.size) / view.em();
         let em = (high - low).max(1.0) * scale;
         let room = em * f64::from(row.text.lead);
-        let lines = match heights.iter().find(|(weight, _)| *weight == row.weight) {
+        let lines = match heights.iter().find(|(key, _)| **key == row.key) {
             Some((_, lines)) => Rc::clone(lines),
             None => {
                 let lines = Rc::new(heights_of(&view));
-                heights.push((row.weight, Rc::clone(&lines)));
+                heights.push((&row.key, Rc::clone(&lines)));
                 lines
             }
         };
@@ -406,16 +408,15 @@ fn feature(text: &str) -> Option<FeatureSetting> {
 /// The second value is `false` while something is still being made: until then a line stands as the last font shaped it.
 fn shape(rows: &[Row<'_>], cx: &mut PlaceCx<'_>) -> (Vec<Option<StringLine>>, bool) {
     let mut out: Vec<Option<StringLine>> = rows.iter().map(|_| None).collect();
-    let weights = Rc::clone(&cx.view.doc.weights);
     let mut whole = true;
     let mut left: Vec<usize> = (0..rows.len()).filter(|i| rows.get(*i).is_some_and(|row| !row.text.plain)).collect();
     while let Some(first) = left.first().and_then(|i| rows.get(*i)) {
         let alike = |r: &Row<'_>| {
-            r.weight == first.weight && r.features == first.features && r.text.rtl == first.text.rtl && r.text.language == first.text.language
+            r.key == first.key && r.features == first.features && r.text.rtl == first.text.rtl && r.text.language == first.text.language
         };
         let (same, rest): (Vec<usize>, Vec<usize>) = left.iter().copied().partition(|i| rows.get(*i).is_some_and(alike));
         left = rest;
-        let Some(weight) = weights.get(first.weight) else { continue };
+        let Some(weight) = first.view.weight() else { continue };
         let place = weight.drawn.clone().map_or_else(|| Place::Location(weight.location.clone()), Place::Master);
         let mut ask = LinesAsk::new(same.iter().filter_map(|i| rows.get(*i)).map(typed).collect(), place);
         ask.features = first.features.iter().filter_map(|f| feature(f)).collect();

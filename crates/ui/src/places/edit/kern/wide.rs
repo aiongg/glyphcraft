@@ -85,7 +85,7 @@ impl Wide {
             }
         };
         self.asked = Some(key.clone());
-        let (beside, enough) = (cx.view.doc.stands().clone(), Arc::clone(&self.enough));
+        let (beside, enough) = (view.doc.stands().clone(), Arc::clone(&self.enough));
         self.looked
             .keep(cx, ctx, &key, "collisions of the font", move |session: &mut Session, desk: &Desk| look(session, desk, &enough, &weight, &beside));
     }

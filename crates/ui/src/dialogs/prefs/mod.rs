@@ -19,6 +19,7 @@
 //! | [`page`] | the body of a section and the rows a search finds |
 //! | [`theme`] | the themes as pictures |
 //! | [`canvas`] | the colours of the canvas |
+//! | [`preview`] | the piece of a line the canvas colours are tried on |
 //! | [`lists`] | Sample Texts, Word Lists, Languages |
 //! | [`model`] | what the window shows, copied from the app each pass |
 
@@ -27,6 +28,7 @@ pub mod lists;
 pub mod model;
 pub mod other;
 pub mod page;
+pub mod preview;
 pub mod rows;
 pub mod table;
 pub mod theme;
@@ -195,8 +197,9 @@ impl StackDialog for PrefsDialog {
         let margin = Env::of(ui).tokens.space.pad.roomy;
         let PrefsDialog { model, local, outbox, asked, .. } = self;
         let mut press = None;
-        // An Escape during a drag is the drag's, also where craft hands it to the dialog.
-        let dragged = rows::drags(local.drag.as_ref());
+        // Until the button comes up an Escape is the drag's, also where craft hands it to the dialog: one that follows the
+        // Escape that gave the drag up changes nothing.
+        let dragged = held(ui, local);
         // A scrolling body gets a room taller than the window, with the foot below what shows: the parts that can be
         // long scroll by themselves.
         let dialog = windows::listing(ui, "settings", SIZE)(dialog).overlay(|overlay| overlay.body_scroll(false).min_size(LEAST));
@@ -236,6 +239,11 @@ impl StackDialog for PrefsDialog {
     }
 }
 
+/// Whether a drag goes on or a mouse button is still down after one.
+fn held(ui: &Ui, local: &Local) -> bool {
+    local.drag.is_some() || ui.input(|i| i.pointer.any_down())
+}
+
 /// Ends the drag that goes on, if one does, with the settings as they were before it.
 fn give_up(ui: &Ui, local: &mut Local, sent: &mut Vec<Msg>) {
     if rows::drags(local.drag.as_ref()) {
@@ -259,6 +267,7 @@ pub fn body(ui: &mut Ui, model: &Model, local: &mut Local, w: &PrefsWords, sent:
     let foot = Rect::from_min_max(pos2(logical.left(), (logical.bottom() - part::dialog_foot()).max(logical.top())), logical.max);
     let above = Rect::from_min_max(logical.min, pos2(logical.right(), foot.top()));
     let narrow = room.width() < NARROW;
+    local.tiles.narrow = narrow;
     let (list, content) = if narrow {
         let top = Rect::from_min_size(above.min, vec2(above.width(), 2.0 * part::field() + 2.0 * part::M + part::S));
         (top, Rect::from_min_max(pos2(above.left(), top.bottom()), above.max))
@@ -335,15 +344,16 @@ fn sections(ui: &mut Ui, model: &Model, local: &mut Local, w: &PrefsWords, narro
 
 /// The search field, with its own Escape, Down and Enter.
 fn search(ui: &mut Ui, at: Rect, local: &mut Local, w: &PrefsWords) {
-    let (held, empty) = (local.find_held, local.find.is_empty());
+    let (had_keys, empty) = (local.find_held, local.find.is_empty());
     let text = Text::new(w.find.as_str(), None).icon(Icon::Find).placeholder(w.find.as_str()).limit(MAX_FIND);
     let typed = text.take(local.take_find).live(ui, at, &mut local.find);
     local.find_held = typed.has_focus;
     local.take_find &= !typed.has_focus;
-    if !held {
+    if !had_keys {
         return;
     }
-    if !keys::escape_places(ui.ctx()).is_empty() {
+    // The field may have the keyboard while a slider or a number is dragged, and an Escape then is the drag's.
+    if !held(ui, local) && !keys::escape_places(ui.ctx()).is_empty() {
         // The field puts back what it had when the keyboard came to it, which is not what Escape is for here.
         local.find.clear();
         local.cancel = empty;

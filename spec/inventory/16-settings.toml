@@ -1098,6 +1098,26 @@ observe = [
 ]
 
 [[command]]
+id = "settings.renameSampleStringGroup"
+label = "Rename Group"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{group: name | index, name: string}"
+area = "edit-text"
+milestone = "M5"
+summary = "Gives a sample-string group another name (the Name field of the section). Proposed by the approved Settings design."
+ref = "Settings › Sample Strings"
+status = "inferred"
+notes = "It holds the limits of Add Group on the name and a refusal changes nothing. Two groups may carry one name, as with Add Group."
+guesses = [
+  "A group is renamed in a field above its strings; the name given by name then means the first group that has it.",
+]
+observe = [
+  "Try to rename a group in Settings > Sample Strings and note whether and how it can be done.",
+]
+
+[[command]]
 id = "settings.setSampleStrings"
 label = "Set Sample Strings"
 menu = []

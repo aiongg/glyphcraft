@@ -6,11 +6,14 @@
 
 use std::sync::Arc;
 
+use glyphcraft_compile::Options;
+use glyphcraft_compile::var::{VariableOptions, compile_variable};
+use glyphcraft_components::propagate::effective_anchors;
 use glyphcraft_engine::Session;
 use glyphcraft_engine::model::corner::{self, CornerHint, CornerTarget};
 use glyphcraft_engine::model::{
     Anchor, Component, ComponentInfo, ComponentInfoBox, Font, Glyph, GlyphInfo, GlyphInfoBox, Layer, LayerAttrs, LayerInfo, LayerInfoBox, Node,
-    NodeKind, PartProperty, Path, Shape, SmartPole, SmartValue,
+    NodeKind, PartProperty, Path, Shape, SmartPole, SmartValue, Snippet,
 };
 use serde_json::{Value, json};
 
@@ -619,4 +622,141 @@ fn decompose_glyph_refuses_the_background() {
     let before = s.doc().unwrap().font.clone();
     assert!(s.execute("glyph.decomposeGlyph", &json!({"glyph": "Aacute.alt", "side": "background"})).is_err());
     assert!(Arc::ptr_eq(&s.doc().unwrap().font, &before));
+}
+
+/// Each anchor of a layer after propagation, read from its `*origin`, sorted by name.
+fn anchor_places(s: &Session, glyph: &str, layer: &str) -> Vec<(String, f64, f64)> {
+    let list = effective_anchors(s.font().unwrap(), glyph, layer).unwrap();
+    // A layer of paths lists its anchors as stored, `*origin` among them.
+    let (ox, oy) = list.iter().find(|a| a.name == "*origin").map_or((0.0, 0.0), |a| (a.x, a.y));
+    let mut out: Vec<_> = list.into_iter().filter(|a| a.name != "*origin").map(|a| (a.name, a.x - ox, a.y - oy)).collect();
+    out.sort_by(|a, b| a.0.cmp(&b.0));
+    out
+}
+
+/// [`composites`] with a second master and an intermediate layer between the two, each with another
+/// `top` on `A`, and the automatic class of the capitals.
+fn capitals() -> (Session, Vec<String>) {
+    let mut s = composites();
+    run(&mut s, "font.axes.add", json!({"name": "Weight", "tag": "wght"}));
+    run(&mut s, "font.master.add", json!({}));
+    run(&mut s, "font.master.setAxisLocation", json!({"masters": [0], "location": [30]}));
+    run(&mut s, "font.master.setAxisLocation", json!({"masters": [1], "location": [120]}));
+    let ids: Vec<String> = s.font().unwrap().masters.iter().map(|m| m.id.clone()).collect();
+    s.edit("layers", |f| {
+        for name in ["A", "acutecomb", "Aacute"] {
+            let mut g = f.glyph_mut(name)?;
+            let base = g.layers.iter().find(|l| l.id == ids[0]).unwrap().clone();
+            g.layers.retain(|l| l.id == ids[0]);
+            for (id, master, moved) in [(ids[1].as_str(), &ids[1], 50.0), ("mid", &ids[0], 20.0)] {
+                let mut l = base.clone();
+                l.id = id.into();
+                l.master.clone_from(master);
+                for top in l.anchors.iter_mut().filter(|a| a.name == "top" && name == "A") {
+                    top.x += moved;
+                }
+                g.layers.push(l);
+            }
+        }
+        // Its corner glyph is not in this font.
+        f.remove_glyph("Aacute.alt")?;
+        // A new master's layers are empty; the box of `.notdef` has to be in both for the variable font.
+        let mut notdef = f.glyph_mut(".notdef")?;
+        let drawn = notdef.layers.iter().find(|l| l.id == ids[0]).unwrap().shapes.clone();
+        notdef.layers.iter_mut().find(|l| l.id == ids[1]).unwrap().shapes = drawn;
+        drop(notdef);
+        // An `*origin` that moves the drawing of one master only.
+        for (id, x) in [(&ids[0], 30.0), (&ids[1], 0.0)] {
+            let mut g = f.glyph_mut("Aacute")?;
+            let l = g.layers.iter_mut().find(|l| l.id == *id).unwrap();
+            l.anchors.push(Anchor::new("*origin", x, x / 2.0));
+        }
+        let class = Snippet { name: "Uppercase".into(), code: "A Aacute".into(), automatic: true, ..Snippet::default() };
+        Arc::make_mut(&mut f.features).classes.push(class);
+        Ok(())
+    })
+    .unwrap();
+    for name in ["A", "acutecomb", "Aacute"] {
+        run(&mut s, "layers.setIntermediate", json!({"glyph": name, "layer": "mid", "coordinates": {"wght": 70}}));
+    }
+    let layers = vec![ids[0].clone(), ids[1].clone(), "mid".to_string()];
+    (s, layers)
+}
+
+#[test]
+fn removing_a_base_with_decompose_keeps_the_anchors_of_every_layer() {
+    let (mut s, layers) = capitals();
+    let before: Vec<_> = layers.iter().map(|id| anchor_places(&s, "Aacute", id)).collect();
+    let font = s.font().unwrap().clone();
+    // The same font with the glyph decomposed by hand.
+    let (mut by_hand, _) = capitals();
+    for id in &layers {
+        run(&mut by_hand, "glyph.decomposeGlyph", json!({"glyph": "Aacute", "layer": id}));
+    }
+    run(&mut s, "glyph.removeGlyph", json!({"glyphs": ["A"], "components": "decompose", "featureCode": "remove"}));
+    for (id, was) in layers.iter().zip(&before) {
+        assert_eq!(&anchor_places(&s, "Aacute", id), was, "{id}");
+        // The accent cannot stay a component: as the first part it would make `Aacute` a mark.
+        assert_eq!(layer(s.font().unwrap(), "Aacute", id).shapes, layer(by_hand.font().unwrap(), "Aacute", id).shapes, "{id}");
+    }
+    let class = &s.font().unwrap().features.classes[0];
+    assert!(!class.code.split_whitespace().any(|n| n == "A"), "{}", class.code);
+    compile_variable(s.font().unwrap(), None, &Options::default(), &VariableOptions::default()).unwrap();
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(*s.font().unwrap(), font, "one Undo brings everything back");
+}
+
+#[test]
+fn a_base_that_stays_after_the_accent_is_removed_stays_a_component() {
+    let (mut s, layers) = capitals();
+    let before: Vec<_> = layers.iter().map(|id| anchor_places(&s, "Aacute", id)).collect();
+    run(&mut s, "glyph.removeGlyph", json!({"glyphs": ["acutecomb"], "components": "decompose"}));
+    for (id, was) in layers.iter().zip(&before) {
+        assert_eq!(&anchor_places(&s, "Aacute", id), was, "{id}");
+        let shapes = &layer(s.font().unwrap(), "Aacute", id).shapes;
+        assert!(matches!(shapes.first(), Some(Shape::Component(c)) if c.glyph == "A"), "{id}: {shapes:?}");
+    }
+}
+
+#[test]
+fn a_generated_class_that_goes_is_named_with_the_rules_that_use_it() {
+    let (mut s, _) = capitals();
+    s.edit("rule", |f| {
+        let rule = Snippet { name: "ss01".into(), code: "sub a by @Uppercase;".into(), ..Snippet::default() };
+        Arc::make_mut(&mut f.features).features.push(rule);
+        Ok(())
+    })
+    .unwrap();
+    let mut capitals: Vec<String> = ('A'..='Z').map(String::from).collect();
+    capitals.push("Aacute".into());
+    let asked = run(&mut s, "glyph.removeGlyph", json!({"glyphs": capitals, "confirm": false}));
+    let named = asked["usedInCode"].as_array().unwrap();
+    assert!(named.iter().any(|u| u["name"] == "@Uppercase" && u["place"].as_str().unwrap().contains("ss01")), "{asked}");
+    let done = run(&mut s, "glyph.removeGlyph", json!({"glyphs": capitals, "components": "decompose", "featureCode": "keep"}));
+    run(&mut s, "edit.undo", json!({}));
+    let cut = run(&mut s, "glyph.removeGlyph", json!({"glyphs": capitals, "components": "decompose", "featureCode": "remove"}));
+    assert!(!cut.to_string().contains("`@Uppercase`"), "{cut}");
+    assert!(!s.font().unwrap().features.features.iter().any(|e| e.code.contains("@Uppercase")));
+    let warnings = done["warnings"].as_array().unwrap();
+    let of_class = warnings.iter().filter(|w| w.as_str().unwrap().starts_with("`@Uppercase`")).count();
+    assert_eq!(of_class, 1, "{done}");
+}
+
+#[test]
+fn the_masters_stay_compatible_when_only_one_needs_paths() {
+    let (mut s, layers) = capitals();
+    // Without `_top` the accent passes nothing new on as the first part of the second master.
+    s.edit("accent", |f| {
+        let mut g = f.glyph_mut("acutecomb")?;
+        for l in g.layers.iter_mut().filter(|l| l.id == layers[1]) {
+            l.anchors.retain(|a| a.name != "_top");
+        }
+        Ok(())
+    })
+    .unwrap();
+    run(&mut s, "glyph.removeGlyph", json!({"glyphs": ["A"], "components": "decompose", "featureCode": "remove"}));
+    for id in &layers {
+        let shapes = &layer(s.font().unwrap(), "Aacute", id).shapes;
+        assert!(shapes.iter().all(|sh| matches!(sh, Shape::Path(_))), "{id}: {shapes:?}");
+    }
 }

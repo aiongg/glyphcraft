@@ -8,6 +8,8 @@ use glyphcraft_model::Font;
 
 use super::Canvas;
 use crate::places::PlaceCx;
+use crate::places::shared::stand::Stand;
+use crate::places::shared::store::View;
 
 /// How many passes the font may take to change after a step was asked for.
 const WAIT: u8 = 8;
@@ -23,6 +25,18 @@ pub struct Changed {
     pub name: Arc<str>,
     /// The masters these drawings belong to.
     masters: Vec<String>,
+}
+
+impl Changed {
+    /// Whether the weight of `view` is made of one of these drawings.
+    pub fn is_in(&self, view: &View) -> bool {
+        view.weight().is_some_and(|weight| weight.sources().any(|id| self.masters.iter().any(|master| master == id)))
+    }
+
+    /// Where the first of these drawings stands.
+    pub fn place(&self, font: &Font) -> Option<Stand> {
+        self.masters.iter().find_map(|id| Stand::at_master(font, id))
+    }
 }
 
 fn changes(before: &Font, now: &Font) -> Vec<Changed> {
@@ -62,7 +76,7 @@ impl Canvas {
         if changed.is_empty() || self.shows(&changed) {
             return None;
         }
-        let held = changed.iter().position(|change| change.name == cx.focus.glyph).unwrap_or(0);
+        let held = changed.iter().position(|change| change.name == cx.glyph).unwrap_or(0);
         Some(changed.swap_remove(held))
     }
 
@@ -82,16 +96,5 @@ impl Canvas {
                     && on_paper(letter.x, letter.drawn.width)
             })
         })
-    }
-
-    /// The letter `changed` is held: shows it, at a weight whose drawing changed.
-    pub fn show_changed(&mut self, changed: &Changed, cx: &mut PlaceCx<'_>) {
-        if let Some(area) = self.held().map(|(line, letter)| super::letter_area(line, letter)) {
-            self.reveal(area);
-        }
-        let here = cx.view.doc.weights.get(cx.focus.weight).is_some_and(|w| w.sources().any(|id| changed.masters.iter().any(|m| m == id)));
-        if let Some(master) = changed.masters.first().filter(|_| !here) {
-            cx.hold_drawing(master);
-        }
     }
 }

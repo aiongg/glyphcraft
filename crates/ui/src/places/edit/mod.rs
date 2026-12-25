@@ -3,6 +3,7 @@
 //! | Module | Holds |
 //! |---|---|
 //! | [`texts`] | the texts, the offered one, their undo steps, what a save keeps |
+//! | [`asked`] | what Edit is asked for from outside its canvas, and what it answers of itself |
 //! | [`lay`] | where every line, letter and gap stands |
 //! | [`eye`] | the view: the one way between the canvas and the screen |
 //! | [`hit`] | what a point is on |
@@ -28,6 +29,7 @@
 //! tool that is on.
 
 mod again;
+pub mod asked;
 mod bar;
 pub mod checks;
 pub mod color;
@@ -75,11 +77,12 @@ use glyphcraft_textlayout::Item;
 use glyphcraft_tools::Selection;
 use serde_json::{Map, Value, json};
 
+use self::asked::{InUse, LineRow, Wish};
 use self::eye::Eye;
 use self::frame::rail::{self, SLOTS};
 use self::hit::Hit;
 use self::lay::{Around, Block, Laid, Letter, Line};
-use self::texts::{At, Known, LEADS, Offer, Own, RECORD, SIZES, Spot, Stack, Text, TextId};
+use self::texts::{Known, LEADS, Offer, Own, RECORD, RowId, SIZES, Spot, Stack, Text, TextId};
 use self::tool::{Phase, Pointer, TOOLS, Tool};
 use super::kit;
 use super::proof::lacking;
@@ -91,11 +94,12 @@ use super::shared::line::Stage;
 use super::shared::pan::{self, Move};
 use super::shared::rulers;
 use super::shared::scripts;
+use super::shared::stand::Stand;
 use super::shared::store::Lacks;
-use super::shared::weights::{Beside, Weight};
+use super::shared::weights::Weight;
 use super::shared::words::Words;
 use super::tokens::{Look, font, gap, size};
-use super::{Place, PlaceCx, PlaceDef, Press};
+use super::{Place, PlaceCx, PlaceDef, Press, Reads};
 use crate::app::catalog::SELECT_TOOL;
 use crate::app::plain_text;
 use crate::app::timing::time;
@@ -209,7 +213,6 @@ const HEAD_FROM: f64 = 20.0;
 /// What [`Canvas::laid`] was made from.
 struct From {
     font: Arc<Font>,
-    weights: Rc<Vec<Weight>>,
     texts: u64,
 }
 
@@ -240,23 +243,18 @@ struct Lead {
     item: usize,
     /// Beyond the usual ones, as a text has them.
     features: Vec<String>,
-    /// The place in the row of weights it was seen at; `None`: that of the texts here.
-    weight: Option<usize>,
+    /// Where it was seen on the axes; `None`: anywhere.
+    at: Option<Stand>,
 }
 
 impl Lead {
     /// `None` for a letter without a word, which the tool brings.
-    fn read(at: &Value, glyph: &Arc<str>) -> Option<Lead> {
+    fn read(at: &Value, glyph: &Arc<str>, place: Option<Stand>) -> Option<Lead> {
         let word = at.get("word")?.as_str().filter(|w| !w.is_empty())?;
         let item = at.get("item").and_then(Value::as_u64).and_then(|i| usize::try_from(i).ok())?;
         let features = texts::features(at.get("features")).unwrap_or_default();
-        Some(Lead { glyph: Arc::clone(glyph), word: word.chars().take(MAX_TEXT).collect(), item, features, weight: weight_of(at) })
+        Some(Lead { glyph: Arc::clone(glyph), word: word.chars().take(MAX_TEXT).collect(), item, features, at: place })
     }
-}
-
-/// The place in the row of weights that Edit is opened at.
-fn weight_of(at: &Value) -> Option<usize> {
-    at.get("weight").and_then(Value::as_u64).and_then(|weight| usize::try_from(weight).ok())
 }
 
 /// What a place on the canvas belongs to ([`Still`]).
@@ -314,13 +312,25 @@ pub struct Canvas {
     last: Option<TextId>,
     /// The line one selected as a whole ([`Canvas::whole_line`]).
     chosen: Option<TextId>,
+    /// The line that was in use last, and its place among the lines from the top. It is the one worked in while none is in use
+    /// ([`Canvas::text`]).
+    used: Option<(TextId, usize)>,
+    /// The row that was in use last, in the line in use or the one that was ([`Canvas::line_in_use`]).
+    row: Option<RowId>,
+    /// The held letter, else the one that was held last: what the window shows as the letter of this side.
+    letter: Option<Arc<str>>,
+    /// While something is opened: the place on the axes it is asked for at. Only lines that stand there count as having it, and
+    /// what is offered for it stands there.
+    aim: Option<Stand>,
+    /// The letter another place sent, until the texts are shaped.
+    lead: Option<Lead>,
+    /// The letter that the linked side went to while the texts were not shaped ([`Wish::Follow`]).
+    follows: Option<Arc<str>>,
     /// What stands between the letters of the texts ([`Canvas::surround`]).
     around: Option<Around>,
     from: Option<From>,
     /// `laid` need not be made again in the next pass.
     whole: bool,
-    /// The letter, the weight and the place of the row of weights the window was told last, to notice when it changes them.
-    told: Option<(Arc<str>, Option<At>, Beside)>,
     /// The view and the held letter from before a text was offered.
     before: Option<(Eye, Option<Spot>)>,
     fresh: Option<Fresh>,
@@ -361,6 +371,21 @@ pub struct Canvas {
 }
 
 impl Canvas {
+    /// The texts of the font `font` as they are left while another one shows.
+    fn leave(&self, font: u64) -> Left {
+        let stack = &self.stack;
+        let (texts, made, changed) = (stack.saved(), stack.made(), stack.noted().is_some());
+        let eye = self.before.map_or(self.eye, |(eye, _)| eye);
+        let place = |spot: Spot| Some((stack.texts().position(|text| text.id == spot.text)?, spot));
+        let held = self.held.and_then(place).or_else(|| self.before.and_then(|(_, held)| held).and_then(place));
+        let used = self.line_in_use().and_then(|(id, row)| {
+            let at = stack.texts().position(|text| text.id == id)?;
+            Some((at, stack.get(id)?.row_with(row)?))
+        });
+        let letter = self.letter.clone();
+        Left { font, texts, kept: stack.kept(), known: stack.known.clone(), changed, made, eye, fitted: self.fitted, held, used, letter }
+    }
+
     /// The held letter and its line. Kern's gap hangs on it ([`Line::gap_of`]), and so does the letter open for drawing.
     pub fn held(&self) -> Option<(&Line, &Letter)> {
         let (line, letter) = self.laid.find(self.held?)?;
@@ -389,19 +414,68 @@ impl Canvas {
         self.reveal(area);
     }
 
-    /// The text one works in: the one in use, else the first one.
+    /// The text one works in: the one in use, else the one that was last, or that now stands in its place, else the first one.
     pub fn text(&self) -> Option<&Text> {
-        self.in_use().and_then(|id| self.stack.get(id)).or_else(|| self.stack.texts().next())
+        let last = || self.used.and_then(|(id, at)| self.stack.get(id).or_else(|| self.stack.texts().take(at + 1).last()));
+        self.in_use().and_then(|id| self.stack.get(id)).or_else(last).or_else(|| self.stack.texts().next())
+    }
+
+    /// The row of a text that counts for it: that of the held letter, else of the caret while one types, else the one used last.
+    fn row_in(&self, text: &Text) -> usize {
+        let held = self.held.filter(|spot| spot.text == text.id).map(|spot| text.row_of(spot.item));
+        let caret = || self.types.then(|| text.row_of(text.items.cursor()));
+        held.or_else(caret).or_else(|| text.row_with(self.row?)).unwrap_or(0)
+    }
+
+    /// The line and row whose place on the axes is that of this side, also while no line is in use: then it is the one that was
+    /// in use last.
+    pub fn line_in_use(&self) -> Option<LineRow> {
+        let text = self.text()?;
+        Some((text.id, text.row_id(self.row_in(text))?))
+    }
+
+    /// The place on the axes that the label of a line shows.
+    pub fn stand_in(&self, id: TextId) -> Option<&Stand> {
+        let text = self.stack.get(id)?;
+        Some(text.at_of(self.row_in(text)))
+    }
+
+    /// What this side has of [`Canvas::line_in_use`].
+    fn now(&self) -> Option<InUse> {
+        let line = self.line_in_use()?;
+        Some(InUse { line, at: self.stand_in(line.0)?.clone(), glyph: self.letter.clone() })
+    }
+
+    /// Has the window stand where the line in use does, with the letter held in it: what is read and changed there from then on is
+    /// of that line.
+    fn tell(&mut self, cx: &mut PlaceCx<'_>) {
+        let has = |name: &Arc<str>| cx.view.doc.font.glyph(name).is_some();
+        if let Some(name) = self.held().map(|(_, letter)| Arc::clone(&letter.name)).filter(has) {
+            self.letter = Some(name);
+        }
+        if let Some(now) = self.now() {
+            cx.stands(&now);
+        }
+    }
+
+    /// Remembers the line in use, for when none is. A line that is gone gives way to the one in its place.
+    fn note_use(&mut self) {
+        if let Some((id, row)) = self.line_in_use() {
+            self.row = Some(row);
+            self.used = self.stack.texts().position(|text| text.id == id).map(|at| (id, at));
+        }
     }
 
     /// The line in use: that of the letter one holds or let go of last, or with the caret. `None` after a click beside all
-    /// lines: what one types or presses in Glyphs then begins a new one.
+    /// lines: what one types or presses in Glyphs then begins a new one, like the line that was in use last.
     pub fn in_use(&self) -> Option<TextId> {
         self.held.map(|spot| spot.text).or(self.last).filter(|id| self.stack.get(*id).is_some())
     }
 
     /// Nothing is selected any more: no letter and no line.
     pub fn deselect(&mut self, cx: &mut PlaceCx<'_>) {
+        self.wait_no_more();
+        self.note_use();
         (self.held, self.last, self.chosen) = (None, None, None);
         drop_inside(cx);
     }
@@ -452,16 +526,99 @@ impl Canvas {
         !self.laid.lines.iter().any(near) && !self.is_covered(at)
     }
 
-    /// Works in a line without holding one of its letters, at its weight.
+    /// Works in a line without holding one of its letters, at its place on the axes.
     fn work_in(&mut self, id: TextId, cx: &mut PlaceCx<'_>) {
+        self.wait_no_more();
         if self.in_use() == Some(id) {
             return;
         }
+        self.finish_drag(cx);
         (self.held, self.last) = (None, Some(id));
-        if let Some(weight) = self.weight_at().and_then(|at| at.find(&cx.view.doc.weights)) {
-            cx.hold_weight(weight);
-        }
         self.tell(cx);
+    }
+
+    /// Takes a line to `to` on the axes, which brings it into use, also when none was. A line that is gone by now moves nothing.
+    /// `drag`: the value is on its way, and the line has it once nobody goes on with that ([`Canvas::pass_over`]).
+    fn move_to(&mut self, (id, row): LineRow, to: Stand, drag: bool, cx: &mut PlaceCx<'_>) {
+        if self.stack.get(id).is_none_or(|text| text.row_with(row).is_none()) {
+            return;
+        }
+        if drag && self.stack.dragged() == Some((id, row)) {
+            // Nobody goes on with something new: an axis that is animated moves in every pass.
+            self.by_itself(|canvas| canvas.work_in(id, cx));
+        } else {
+            self.work_in(id, cx);
+        }
+        self.stay();
+        let to = to.settled(&cx.view.doc.font);
+        if let Some(master) = to.master() {
+            // A master that is chosen shows its own drawing, and none between the weights.
+            layers::show_own(cx, master);
+        }
+        if drag {
+            self.stack.drag_to(id, row, to);
+        } else if let Some(row) = self.stack.move_to(id, row, to) {
+            self.go_on_in((id, row));
+        }
+        self.lay(cx);
+        self.tell(cx);
+    }
+
+    /// [`Canvas::move_to`] for the label of a line and for Properties. An offered line is the person's from then on.
+    pub fn lead_line(&mut self, id: TextId, to: Stand, drag: bool, cx: &mut PlaceCx<'_>) {
+        self.adopt(id, cx);
+        if let Some(line) = self.line_in_use().filter(|(text, _)| *text == id) {
+            self.move_to(line, to, drag, cx);
+        }
+    }
+
+    /// The row `row` of a line stands where one went: what was held, or the caret, goes over to it from another row of the line,
+    /// as far from its beginning.
+    fn go_on_in(&mut self, (id, row): LineRow) {
+        self.row = Some(row);
+        let Some(text) = self.stack.get(id) else { return };
+        let (Some(there), rows) = (text.row_with(row), text.rows()) else { return };
+        let Some(to) = rows.get(there).cloned() else { return };
+        let over = |item: usize| rows.get(text.row_of(item)).filter(|from| **from != to).map(|from| to.start + item.saturating_sub(from.start));
+        let held = self.held.filter(|spot| spot.text == id).and_then(|spot| Some((spot, over(spot.item)?)));
+        let caret = if self.types { over(text.items.cursor()) } else { None };
+        if let Some((spot, item)) = held {
+            self.held = Some(Spot { item: item.min(to.end.saturating_sub(1)).max(to.start), ..spot });
+        }
+        if let Some(caret) = caret.map(|caret| caret.min(to.end)) {
+            self.stack.caret(id, caret, caret);
+        }
+    }
+
+    /// The value of a line that is being dragged is let go of.
+    fn finish_drag(&mut self, cx: &mut PlaceCx<'_>) {
+        let line = self.stack.end_drag();
+        self.dragged(line, cx);
+    }
+
+    /// Escape in the middle of a drag: the line is where it was before. `false` when no value of a line is dragged.
+    fn give_up_drag(&mut self, cx: &mut PlaceCx<'_>) -> bool {
+        let drags = self.stack.dragged().is_some();
+        if drags {
+            self.stack.cancel_drag();
+            self.lay(cx);
+            self.tell(cx);
+        }
+        drags
+    }
+
+    /// The pass is over. `down`: a button is, so that a drag goes on that did not move in this pass.
+    fn pass_over(&mut self, down: bool, cx: &mut PlaceCx<'_>) {
+        let line = self.stack.pass_over(down);
+        self.dragged(line, cx);
+    }
+
+    fn dragged(&mut self, line: Option<LineRow>, cx: &mut PlaceCx<'_>) {
+        if let Some(line) = line {
+            self.go_on_in(line);
+            self.lay(cx);
+            self.tell(cx);
+        }
     }
 
     /// The person changes something about a line: an offered one is theirs from then on. Returns whether it was offered.
@@ -570,68 +727,150 @@ impl Canvas {
             self.stack.sweep(stays);
             self.lay(cx);
             if let Some(spot) = over.filter(|spot| self.laid.find(*spot).is_some()) {
-                self.hold(spot, cx);
+                self.by_itself(|canvas| canvas.hold(spot, cx));
             }
         }
     }
 
     /// Holds no letter, until one is pressed or asked for.
     fn let_go(&mut self) {
+        self.wait_no_more();
+        self.note_use();
         self.last = self.held.take().map(|spot| spot.text).or(self.last);
         self.chosen = None;
     }
 
-    /// Holds a letter. The window goes to it and to the weight of its line; that ends a change that is open for another.
+    /// Holds a letter. The window goes to it and to the place of its line on the axes; that ends a change that is open for
+    /// another. Where no letter stands, as at the caret in an empty line, the window goes to the place alone.
     pub fn hold(&mut self, spot: Spot, cx: &mut PlaceCx<'_>) {
+        let another = self.held != Some(spot);
+        if another {
+            self.finish_drag(cx);
+            self.wait_no_more();
+        }
+        let before = self.letter.clone();
         (self.held, self.was, self.chosen) = (Some(spot), Some(spot), None);
-        let Some((name, weight)) = self.held().map(|(line, letter)| (Arc::clone(&letter.name), line.view.weight)) else { return };
-        if !name.is_empty() {
-            cx.hold(&name);
-        }
-        cx.hold_weight(weight);
         self.tell(cx);
-    }
-
-    fn tell(&mut self, cx: &PlaceCx<'_>) {
-        self.told = Some((Arc::clone(&cx.focus.glyph), cx.view.doc.weights.get(cx.focus.weight).map(At::of), cx.view.doc.stands().clone()));
-    }
-
-    /// Holds the letter `name` where a text has it: in the text one works in, else in the first one from the top.
-    pub fn go(&mut self, name: &str, cx: &mut PlaceCx<'_>) -> bool {
-        if self.held().is_some_and(|(_, letter)| &*letter.name == name) {
-            self.reveal_held();
-            return true;
+        if another || self.letter != before {
+            cx.passes_letter();
         }
-        let laid = Rc::clone(&self.laid);
-        let now = self.text().map(|text| text.id);
-        let find = |here: bool| {
-            let mut lines = laid.lines.iter().filter(|line| (Some(line.text) == now) == here);
-            lines.find_map(|line| Some((line.spot(line.named(name)?)?, line.area())))
-        };
-        let Some((spot, area)) = find(true).or_else(|| find(false)) else { return false };
-        self.hold(spot, cx);
-        // Of its line as much as there is room for, and the letter in any case.
-        self.reveal(area);
+    }
+
+    /// Whether a line stands where something is asked for, if a place was named for it.
+    pub fn is_there(&self, line: &Line) -> bool {
+        let at = || self.stack.get(line.text).map(|text| text.at_of(line.row));
+        self.aim.as_ref().is_none_or(|aim| at().is_some_and(|at| at.meets(aim)))
+    }
+
+    /// Where the letter `name` stands in a line that is one of `these`, with the room of that line: the one that is held, else the
+    /// row in use, else the first of the text one works in, else the topmost.
+    fn find(&self, name: &str, these: impl Fn(&Line) -> bool) -> Option<(Spot, Area)> {
+        if let Some((spot, (line, letter))) = self.held.zip(self.held())
+            && &*letter.name == name
+            && these(line)
+        {
+            return Some((spot, line.area()));
+        }
+        let there = self.laid.lines.iter().filter(|line| these(line));
+        let has = there.filter_map(|line| Some((line, line.spot(line.named(name)?)?)));
+        has.min_by_key(|(line, _)| self.away(line)).map(|(line, spot)| (spot, line.area()))
+    }
+
+    /// How far a line is from the one in use, for a choice among several: the least is the row in use, then come the others of its
+    /// text.
+    pub fn away(&self, line: &Line) -> (bool, bool) {
+        let text = self.text();
+        (text.map(|text| text.id) != Some(line.text), text.map(|text| self.row_in(text)) != Some(line.row))
+    }
+
+    /// Opens the letter `name` from a panel of Edit: where a line that stands at the place of the one in use has it, else in an
+    /// offered one there. No line moves.
+    pub fn open_letter(&mut self, name: &Arc<str>, cx: &mut PlaceCx<'_>) {
+        self.wait_no_more();
+        let before = self.aim.clone();
+        self.aim.get_or_insert_with(|| cx.stand());
+        if !self.go(name, cx) {
+            self.offer_letter(name, cx);
+        }
+        self.aim = before;
+    }
+
+    /// Holds the letter `name` where a text has it: in the text one works in, else in the first one from the top. While
+    /// something is opened at a place, only the lines that stand there count.
+    pub fn go(&mut self, name: &str, cx: &mut PlaceCx<'_>) -> bool {
+        let Some((spot, area)) = self.find(name, |line| self.is_there(line)) else { return false };
+        if self.held != Some(spot) {
+            self.hold(spot, cx);
+            // Of its line as much as there is room for, and the letter in any case.
+            self.reveal(area);
+        }
         self.reveal_held();
         true
     }
 
-    /// Holds the letter `name` where a text has the word `items` with it at `item`.
+    /// Holds the letter `name` in a line that is one of `these` ([`Canvas::find`]).
+    fn go_where(&mut self, name: &str, these: impl Fn(&Line) -> bool, cx: &mut PlaceCx<'_>) -> bool {
+        let Some((spot, _)) = self.find(name, these) else { return false };
+        self.hold(spot, cx);
+        self.reveal_held();
+        true
+    }
+
+    /// The linked side went over to the letter `name`: it is held where a line has it, and else nothing changes here.
+    fn follow(&mut self, name: Arc<str>, cx: &mut PlaceCx<'_>) {
+        // Of several letters that came during a wait the last one counts, also when it is the held one.
+        self.follows = None;
+        if self.lead.as_ref().is_some_and(|lead| lead.glyph == name) {
+            // The press that opened the word chose this letter too.
+            return;
+        }
+        if self.held().is_some_and(|(_, letter)| letter.name == name) {
+            self.lead = None;
+            return;
+        }
+        if self.whole {
+            self.go_where(&name, |_| true, cx);
+        } else {
+            // Until the lines have their letters none of them can be told to have this one.
+            self.follows = Some(name);
+        }
+    }
+
+    /// What waited for the texts to be shaped is over: the person goes on with something else. Holding another letter, working in
+    /// a line, moving it, letting go and another tool all end the wait.
+    fn wait_no_more(&mut self) {
+        (self.lead, self.follows) = (None, None);
+    }
+
+    /// Does what nobody asked for just now, as holding the neighbour of a letter that is gone: what waits for the texts to be
+    /// shaped goes on waiting.
+    pub fn by_itself<R>(&mut self, does: impl FnOnce(&mut Canvas) -> R) -> R {
+        let waits = (self.lead.take(), self.follows.take());
+        let out = does(self);
+        (self.lead, self.follows) = waits;
+        out
+    }
+
+    /// Holds the letter `name` where a text has the word `items` with it at `item`, in the text one works in before others. As for
+    /// [`Canvas::go`], a place that was named counts.
     fn go_in_word(&mut self, name: &str, items: &[Item], item: usize, cx: &mut PlaceCx<'_>) -> bool {
         if items.is_empty() {
             return false;
         }
         let laid = Rc::clone(&self.laid);
-        let found = self.stack.texts().find_map(|text| {
-            let from = text.items.items().windows(items.len()).position(|some| some == items)?;
-            let spot = Spot { text: text.id, item: from + item, nth: 0 };
-            let (line, letter) = laid.find(spot)?;
-            let line = laid.lines.get(line)?;
-            (&*line.letters.get(letter)?.name == name).then(|| (spot, line.area()))
+        let (now, held) = (self.text().map(|text| text.id), self.held);
+        let words = self.stack.texts().flat_map(|text| {
+            let all = text.items.items().windows(items.len()).enumerate().filter(move |(_, some)| *some == items);
+            all.map(move |(from, _)| Spot { text: text.id, item: from + item, nth: 0 })
         });
-        let Some((spot, area)) = found else { return false };
+        let found = words.filter_map(|spot| {
+            let (line, letter) = laid.find(spot)?;
+            let line = laid.lines.get(line).filter(|line| self.is_there(line))?;
+            (&*line.letters.get(letter)?.name == name).then_some((spot, line))
+        });
+        let Some((spot, line)) = found.min_by_key(|(spot, _)| (Some(spot.text) != now, Some(*spot) != held)) else { return false };
         self.hold(spot, cx);
-        self.reveal(area);
+        self.reveal(line.area());
         true
     }
 
@@ -802,7 +1041,8 @@ impl Canvas {
         let lines = &self.laid.lines;
         let held = self.held();
         let glyph = held.and_then(|(line, letter)| self.filled(whole_glyph(line, letter), f64::INFINITY));
-        let used = held.map(|(line, _)| line).or_else(|| lines.iter().find(|line| Some(line.text) == self.in_use())).or_else(|| lines.first());
+        let now = self.text().map(|text| text.id);
+        let used = held.map(|(line, _)| line).or_else(|| lines.iter().find(|line| Some(line.text) == now)).or_else(|| lines.first());
         let line = used.and_then(|line| self.filled(line.area(), f64::INFINITY));
         let all = lines.iter().map(Line::area).reduce(|a, b| a.union(b)).and_then(|area| self.filled(area, 1.0));
         [glyph, line, all]
@@ -1100,13 +1340,10 @@ impl Canvas {
         (shows && at - HEAD_DOWN / 2.0 >= desk.top() && at < desk.bottom()).then_some(at)
     }
 
-    /// A text that looks like the one worked in.
+    /// A text of the size of the one worked in and at its place on every axis, or where something is opened.
     pub fn like(&self, items: Vec<Item>, cx: &PlaceCx<'_>) -> Text {
-        let doc = &cx.view.doc;
-        let now = self.text();
-        let at = self.held().map(|(line, _)| line.view.weight).or(now.and_then(|text| text.at.find(&doc.weights)));
-        let at = doc.weights.get(at.unwrap_or(cx.focus.weight)).map(At::of).unwrap_or_default();
-        Text::new(items, at, now.map_or(FIRST, |text| text.size))
+        let at = self.aim.clone().or_else(|| Some(self.now()?.at)).unwrap_or_else(|| cx.stand());
+        Text::new(items, at, self.text().map_or(FIRST, |text| text.size))
     }
 
     /// Puts a text under the others in the place of the one offered last, holds its letter and shows it. The person's texts
@@ -1170,10 +1407,12 @@ impl Canvas {
         true
     }
 
-    /// Offers the letter `name` in every weight of the row that has a drawing of it, each in a line of its own. The line of
-    /// the held weight is held.
+    /// Offers the letter `name` in every weight that has a drawing of it at the place one opens or stands at, each in a line of its
+    /// own. The line of the weight there is held.
     fn offer_weights(&mut self, name: &Arc<str>, cx: &mut PlaceCx<'_>) {
-        let doc = Rc::clone(&cx.view.doc);
+        let mut text = self.like(Vec::new(), cx);
+        let view = cx.view_at(text.at());
+        let doc = Rc::clone(&view.doc);
         let Some(glyph) = doc.font.glyph(name) else { return };
         let has = |weight: &Weight| weight.drawn.as_deref().is_some_and(|id| glyph.layer(id).is_some());
         let drawn: Vec<(usize, &Weight)> = doc.weights.iter().enumerate().filter(|(_, weight)| has(weight)).collect();
@@ -1187,13 +1426,13 @@ impl Canvas {
         if items.is_empty() {
             return;
         }
-        let mut text = self.like(items, cx);
+        let _ = text.replace(0..0, items);
         text.plain = true;
         // The numbers under a letter stand between its line and the next.
         text.lead = (1.0 + NUMBERS / text.size).min(*LEADS.end());
-        text.own = drawn.iter().enumerate().map(|(row, (_, weight))| (row, Own { at: Some(At::of(weight)), features: None })).collect();
+        let text = text.with_own(drawn.iter().map(|(_, weight)| Own::new(Some(Stand::of(weight)), None)));
         // A line break stands between two letters.
-        let hold = drawn.iter().position(|(weight, _)| *weight == cx.focus.weight).unwrap_or(0) * 2;
+        let hold = drawn.iter().position(|(weight, _)| *weight == view.weight).unwrap_or(0) * 2;
         self.offer(Offer { by: "weights", name: doc.show(name), text, hold: Some(hold) }, cx);
     }
 
@@ -1214,7 +1453,7 @@ impl Canvas {
         if let Some(spot) = self.held.filter(|_| other && self.strip_id() == Some(id)) {
             self.stack.look(id, |text| text.plain = true);
             self.lay(cx);
-            self.hold(spot, cx);
+            self.by_itself(|canvas| canvas.hold(spot, cx));
         }
     }
 
@@ -1274,17 +1513,20 @@ impl Canvas {
 
     /// Changes the words of a text and lays it out, so that the letters can be read at once.
     pub fn write(&mut self, id: TextId, cx: &mut PlaceCx<'_>, change: impl FnOnce(&mut Text)) {
+        self.finish_drag(cx);
         let depth = depth(cx);
         self.stack.write(id, depth, change);
         self.lay(cx);
     }
 
-    /// An empty text under all others, that looks like the one worked in. An offered one over it is the person's from then
-    /// on. `None` when the canvas is full.
+    /// An empty text under all others, with the size, the place on the axes and the line spacing of the one worked in. An offered
+    /// one over it is the person's from then on. `None` when the canvas is full.
     pub fn new_text(&mut self, cx: &mut PlaceCx<'_>) -> Option<TextId> {
         self.keep(cx);
         let depth = depth(cx);
-        let text = self.like(Vec::new(), cx);
+        let lead = self.text().map_or(1.0, |text| text.lead);
+        let mut text = self.like(Vec::new(), cx);
+        text.lead = lead;
         let id = self.stack.add(depth, text, None)?;
         self.lay(cx);
         if let Some(block) = self.laid.blocks.last() {
@@ -1327,8 +1569,23 @@ impl Canvas {
         self.lay(cx);
     }
 
-    /// Takes back or does again a step of the texts, when it is their turn and not the font's.
+    /// Takes back or does again a step of the texts, when it is their turn and not the font's. The window is where the line in use
+    /// then stands at once, for what else happens in this pass.
     pub fn undo(&mut self, redo: bool, cx: &mut PlaceCx<'_>) -> bool {
+        self.finish_drag(cx);
+        self.note_use();
+        let done = self.step(redo, cx);
+        if done && !cx.changing() {
+            self.lay(cx);
+            if self.whole {
+                self.agree(self.types, cx);
+            }
+            self.tell(cx);
+        }
+        done
+    }
+
+    fn step(&mut self, redo: bool, cx: &mut PlaceCx<'_>) -> bool {
         let depth = depth(cx);
         let before = self.held.and_then(|spot| Some((spot, self.stack.get(spot.text)?.items.items().to_vec())));
         let all = before.as_ref().map(|_| self.stack.letters_in_order());
@@ -1369,38 +1626,10 @@ impl Canvas {
         done
     }
 
-    /// The weight of the held line, else of the text one works in.
-    fn weight_at(&self) -> Option<&At> {
-        let text = self.text()?;
-        Some(self.held.map_or(&text.at, |spot| text.at_of(text.row_of(spot.item))))
-    }
-
-    /// The weight one holds was changed in the row: the text one works in goes there. A line with a weight of its own
-    /// leaves its text alone: the line of that weight is held, or the line itself goes there.
-    fn weigh(&mut self, weight: usize, cx: &PlaceCx<'_>) {
-        let Some(at) = cx.view.doc.weights.get(weight).map(At::of) else { return };
-        let Some(text) = self.in_use().and_then(|id| self.stack.get(id)) else { return };
-        let (id, rows) = (text.id, text.rows());
-        let own = |row: usize| text.own.get(&row).and_then(|own| own.at.as_ref());
-        let row = self.held.map(|spot| text.row_of(spot.item)).filter(|row| own(*row).is_some());
-        let other = row.and_then(|_| (0..rows.len()).find(|r| own(*r).and_then(|own| own.find(&cx.view.doc.weights)) == Some(weight)));
-        if let (Some(row), Some(other), Some(spot)) = (row, other, self.held) {
-            if let (Some(from), Some(to)) = (rows.get(row), rows.get(other)) {
-                let item = (to.start + spot.item.saturating_sub(from.start)).min(to.end.saturating_sub(1)).max(to.start);
-                self.held = Some(Spot { item, ..spot });
-            }
-            return;
-        }
-        self.look(id, |text| match row.and_then(|row| text.own.get_mut(&row)) {
-            Some(own) => own.at = Some(at),
-            None => text.at = at,
-        });
-    }
-
-    /// Lays the texts out when they, the font or the row of weights changed.
+    /// Lays the texts out when they or the font changed.
     fn lay(&mut self, cx: &mut PlaceCx<'_>) {
-        let doc = Rc::clone(&cx.view.doc);
-        let of = |f: &From| Arc::ptr_eq(&f.font, &doc.font) && Rc::ptr_eq(&f.weights, &doc.weights) && f.texts == self.stack.revision;
+        let font = Arc::clone(&cx.view.doc.font);
+        let of = |f: &From| Arc::ptr_eq(&f.font, &font) && f.texts == self.stack.revision;
         let same = self.from.as_ref().is_some_and(of);
         if same && self.whole {
             return;
@@ -1410,19 +1639,17 @@ impl Canvas {
         let made = |line: &Line| line.letters.iter().all(|letter| letter.missing.is_some() || line.view.ready(&letter.name));
         self.whole = whole && laid.lines.iter().all(made);
         self.laid = Rc::new(laid);
-        self.from = Some(From { font: Arc::clone(&doc.font), weights: Rc::clone(&doc.weights), texts: self.stack.revision });
+        self.from = Some(From { font, texts: self.stack.revision });
         self.settle_still();
     }
 
-    /// Brings the window to the held letter and the weight of its line, whatever changed them: undo, a feature that joins
-    /// letters, a text that went. When the letter itself is gone, the nearest one of its text is held, or the first of all
+    /// Brings the window to the held letter, whatever changed it: undo, a feature that joins letters, a text that went. When the letter itself is gone, the nearest one of its text is held, or the first of all
     /// when the text is gone too. While one `types`, the caret may stand on an empty line, and nothing is held.
     fn agree(&mut self, types: bool, cx: &mut PlaceCx<'_>) {
         let Some(spot) = self.held else { return };
-        let now = self.held().map(|(line, letter)| (Arc::clone(&letter.name), line.view.weight));
-        if let Some((name, weight)) = now {
-            if weight != cx.focus.weight || (!name.is_empty() && name != cx.focus.glyph) {
-                self.hold(spot, cx);
+        if let Some(name) = self.held().map(|(_, letter)| &letter.name) {
+            if !name.is_empty() && self.letter.as_ref() != Some(name) {
+                self.by_itself(|canvas| canvas.hold(spot, cx));
             }
             return;
         }
@@ -1438,32 +1665,26 @@ impl Canvas {
         });
         let next = if there { near.min_by_key(|to| to.item.abs_diff(spot.item)) } else { near.next() };
         if let Some(next) = next {
-            self.hold(next, cx);
+            self.by_itself(|canvas| canvas.hold(next, cx));
         }
     }
 
-    /// Brings the canvas in step with the font and the window, once at the beginning of a pass. Returns the letter the
-    /// window went to since the last one.
-    fn follow(&mut self, types: bool, cx: &mut PlaceCx<'_>) -> Option<Arc<str>> {
-        let row = cx.focus.weight;
-        // Where the row went to another width, the text goes along to the weight as heavy, and the window may hold another.
-        let doc = &cx.view.doc;
-        let left = |stood: &Beside| stood != doc.stands() && self.weight_at().and_then(|at| at.find(&doc.weights)) != Some(row);
-        // By the place on the axes: between two weights another one can have the same place in the row.
-        let now = doc.weights.get(row).map(At::of);
-        if self.told.as_ref().is_some_and(|(_, at, stood)| *at != now || left(stood)) {
-            self.weigh(row, cx);
-        }
+    /// Brings the canvas in step with the font, once at the beginning of a pass, and the window with it.
+    fn go_on(&mut self, types: bool, cx: &mut PlaceCx<'_>) {
         self.lay(cx);
         self.insist(cx);
-        let glyph = Arc::clone(&cx.focus.glyph);
-        let other = self.told.as_ref().is_none_or(|(told, ..)| *told != glyph);
-        // Lines that are still being shaped have other letters for a pass, and a change that is open must not end for them.
-        if !other && self.whole && !cx.changing() {
-            self.agree(types, cx);
+        if let Some(name) = self.follows.take() {
+            self.follow(name, cx);
         }
-        self.tell(cx);
-        other.then_some(glyph)
+        // A change that is open must not end for this.
+        if !cx.changing() {
+            // Lines that are still being shaped have other letters for a pass.
+            if self.whole {
+                self.agree(types, cx);
+            }
+            self.note_use();
+            self.tell(cx);
+        }
     }
 
     /// The band and the edge of the line in use, and the height lines in the color `heights` where the text has them. `ground`:
@@ -1690,6 +1911,30 @@ struct Left {
     fitted: Option<Fitted>,
     /// The letter one held, with the number of its text among the person's.
     held: Option<(usize, Spot)>,
+    /// The line one worked in and its row, each by its number, and the letter that was held last.
+    used: Option<(usize, usize)>,
+    letter: Option<Arc<str>>,
+}
+
+/// The texts of a font that came and did not show yet. The canvas is still that of the font before, with all its steps, in case
+/// that one comes back.
+struct Arrived {
+    of: MadeOf,
+    canvas: Canvas,
+}
+
+/// What [`Edit::bring`] makes texts of, beside what the canvas itself noted, whose change ends what waits.
+struct MadeOf {
+    font: Arc<Font>,
+    /// The revision of the settings, which have the lists of words.
+    settings: u64,
+    languages: Option<Vec<String>>,
+}
+
+impl MadeOf {
+    fn is(&self, other: &MadeOf) -> bool {
+        Arc::ptr_eq(&self.font, &other.font) && (self.settings, &self.languages) == (other.settings, &other.languages)
+    }
 }
 
 /// The room of a letter on the canvas: its advance, as high as its line.
@@ -1725,6 +1970,16 @@ fn drop_inside(cx: &mut PlaceCx<'_>) {
 pub fn item(doc: &Doc, name: &Arc<str>) -> Item {
     let code = doc.order.entry(name).and_then(|e| e.code).and_then(char::from_u32);
     Item::Glyph { name: Arc::clone(name), typed: code.filter(|c| doc.letter(*c) == Some(name)) }
+}
+
+/// Where the drawing stands that something is to be opened at: a master, or the one that a further drawing of the letter belongs to.
+fn place_of_layer(at: &Value, font: &Font) -> Option<Stand> {
+    let layer = at.get("layer")?.as_str()?;
+    if let Some(at) = Stand::at_master(font, layer) {
+        return Some(at);
+    }
+    let glyph = font.glyph(at.get("glyph")?.as_str()?)?;
+    Stand::at_master(font, &glyph.layers.iter().find(|own| own.id == layer)?.master)
 }
 
 /// How many undo steps the font has: where a step of the texts stands among them. A change that is open is one of them: it
@@ -1767,6 +2022,8 @@ pub struct Edit {
     preview: preview::Preview,
     /// The font the texts are of.
     font: Option<u64>,
+    /// Those of a font that came, until they show ([`Edit::begin`]).
+    arrived: Option<Arrived>,
     left: Vec<Left>,
     /// Where the button went down and what was there, until it comes up or the change behind it is an undo step.
     pressed: Option<(Pos2, Option<Hit>)>,
@@ -1779,8 +2036,6 @@ pub struct Edit {
     lacks: lacks::Lacks,
     /// What is missing of the held letter.
     missing: crate::places::shared::missing::Watch,
-    /// The letter another place sent, until the texts are shaped.
-    lead: Option<Lead>,
 }
 
 impl Default for Edit {
@@ -1800,6 +2055,7 @@ impl Default for Edit {
             text_panel: words::Panel::default(),
             preview: preview::Preview::default(),
             font: None,
+            arrived: None,
             left: Vec::new(),
             pressed: None,
             waits: Vec::new(),
@@ -1807,7 +2063,6 @@ impl Default for Edit {
             checks: checks::Checks::default(),
             lacks: lacks::Lacks::default(),
             missing: Default::default(),
-            lead: None,
         }
     }
 }
@@ -1831,6 +2086,15 @@ impl Edit {
             return;
         }
         self.tool(|tool, canvas| tool.pick(name, canvas, cx));
+    }
+
+    /// Brings the letter `name` for the tool that is on: in a line that has it where [`Canvas::aim`] says, else in one that is
+    /// offered there. No line moves.
+    fn bring_letter(&mut self, name: &Arc<str>, cx: &mut PlaceCx<'_>) {
+        let there = self.canvas.held().is_some_and(|(line, letter)| letter.name == *name && self.canvas.is_there(line));
+        if !there {
+            self.tool(|tool, canvas| tool.bring(name, canvas, cx));
+        }
     }
 
     /// What stands under a letter in the list of letters: both sides while Space is on.
@@ -1863,8 +2127,18 @@ impl Edit {
         }
     }
 
-    /// Chooses the tool behind a button.
+    /// The pass is over for a place of a line that is dragged, here or in a screen that is linked beside. While such a screen has
+    /// the keyboard, Escape does not come to [`Place::key`].
+    fn drag_goes_on(&mut self, ui: &Ui, cx: &mut PlaceCx<'_>) {
+        if ui.input(|i| i.key_pressed(Key::Escape)) {
+            self.canvas.give_up_drag(cx);
+        }
+        self.canvas.pass_over(ui.input(|i| i.pointer.any_down()), cx);
+    }
+
+    /// Chooses the tool behind a button. What is to wait for the texts to be shaped is set after this.
     fn choose(&mut self, button: &'static str, cx: &mut PlaceCx<'_>) {
+        self.canvas.wait_no_more();
         if let Some(kern) = self.large_groups() {
             kern.close_large();
         }
@@ -1884,43 +2158,24 @@ impl Edit {
         self.tool(|tool, canvas| tool.take(button, canvas, cx));
     }
 
-    /// The texts of a font that was opened: its own, else a word it has, never those of another font. One that showed before
-    /// is as it was left.
-    fn begin(&mut self, cx: &mut PlaceCx<'_>) {
-        let doc = Rc::clone(&cx.view.doc);
-        if self.font == Some(doc.id) {
-            return;
-        }
-        let told = self.canvas.told.take().map(|(glyph, ..)| glyph);
-        if let Some(before) = self.font {
-            let stack = &self.canvas.stack;
-            let (texts, made, changed) = (stack.saved(), stack.made(), stack.noted().is_some());
-            let open: Vec<u64> = cx.old_window().session.documents().iter().map(|doc| doc.id).collect();
-            self.left.retain(|left| left.font != before && open.contains(&left.font));
-            if open.contains(&before) {
-                let eye = self.canvas.before.map_or(self.canvas.eye, |(eye, _)| eye);
-                let place = |spot: Spot| Some((stack.texts().position(|text| text.id == spot.text)?, spot));
-                let held = self.canvas.held.and_then(place).or_else(|| self.canvas.before.and_then(|(_, held)| held).and_then(place));
-                let (kept, known) = (stack.kept(), stack.known.clone());
-                self.left.push(Left { font: before, texts, kept, known, changed, made, eye, fitted: self.canvas.fitted, held });
-            }
-        }
-        self.font = Some(doc.id);
+    /// The texts of the font `doc` that was opened: its own, else a word it has, never those of another font. Those of one that
+    /// showed before are as they were left. They are made of the font alone and nothing of them is laid out.
+    fn bring(&mut self, doc: &Rc<Doc>, with: &Reads<'_>) -> Canvas {
         let own = font_record::get(&doc.font, RECORD).map(|(_, value)| value);
-        let mut canvas = Canvas { eye: self.canvas.eye, ..Canvas::default() };
-        let left = self.left.iter().position(|left| left.font == doc.id).map(|at| self.left.remove(at));
-        match (&left, &own) {
-            (Some(left), _) if left.made => canvas.stack.read(&left.texts, &doc),
-            (Some(left), _) => canvas.stack.words(&left.texts, &doc),
+        let mut canvas = Canvas::default();
+        let left = self.left.iter().find(|left| left.font == doc.id);
+        match (left, &own) {
+            (Some(left), _) if left.made => canvas.stack.read(&left.texts, doc),
+            (Some(left), _) => canvas.stack.words(&left.texts, doc),
             (None, Some(own)) => {
-                canvas.stack.read_own(own, &doc);
-                if canvas.stack.is_given() && canvas.stack.foreign(&doc) {
-                    canvas.stack.read(&Value::Null, &doc);
+                canvas.stack.read_own(own, doc);
+                if canvas.stack.is_given() && canvas.stack.foreign(doc) {
+                    canvas.stack.read(&Value::Null, doc);
                 }
             }
-            (None, None) => canvas.stack.read(&Value::Null, &doc),
+            (None, None) => canvas.stack.read(&Value::Null, doc),
         }
-        if let Some(left) = &left {
+        if let Some(left) = left {
             canvas.stack.known.clone_from(&left.known);
             if left.changed {
                 canvas.stack.unsaved();
@@ -1928,35 +2183,78 @@ impl Edit {
         }
         canvas.fresh = left.is_none().then_some(Fresh { size: None, eye: None });
         if canvas.stack.mine().is_empty() {
-            let word = self.words.first(cx);
-            let text = canvas.like(doc.items(&word, MAX_TEXT), cx);
-            canvas.stack.words(&json!({ "texts": [text.saved()] }), &doc);
+            // Chosen for the font as it is now: nobody saw one that was chosen before.
+            self.words.forget_first();
+            let word = self.words.first_in(doc, with);
+            let text = Text::new(doc.items(&word, MAX_TEXT), with.at.clone(), FIRST);
+            canvas.stack.words(&json!({ "texts": [text.saved(Some(&doc.font))] }), doc);
             canvas.fresh = Some(Fresh { size: Some(text.size), eye: None });
         }
+        // Where the line in use stands and which letter it shows is known before the texts are laid out.
+        if let Some(left) = left {
+            let id = |nth: usize| canvas.stack.mine().get(nth).map(|text| text.id);
+            canvas.held = left.held.and_then(|(nth, spot)| Some(Spot { text: id(nth)?, ..spot }));
+            canvas.used = left.used.and_then(|(nth, _)| Some((id(nth)?, nth)));
+            canvas.row = left.used.and_then(|(nth, row)| canvas.stack.mine().get(nth)?.row_id(row));
+        }
+        let has = |name: &Arc<str>| doc.font.glyph(name).is_some();
+        let named = |item: &Item| if let Item::Glyph { name, .. } = item { Some(Arc::clone(name)).filter(has) } else { None };
+        let items = canvas.text().map(|text| text.items.items()).unwrap_or_default();
+        let asked = items.iter().filter_map(named).find(|name| name == with.glyph);
+        canvas.letter = left.and_then(|left| left.letter.clone()).filter(has).or(asked).or_else(|| items.iter().find_map(named));
+        canvas
+    }
+
+    /// Shows the texts of the font when it is another one than before: they take the place of the ones here, which are kept as
+    /// they are left, and are laid out, and the tool takes hold of a letter.
+    fn begin(&mut self, cx: &mut PlaceCx<'_>) {
+        let doc = Rc::clone(&cx.view.doc);
+        if self.font == Some(doc.id) {
+            return;
+        }
+        let open: Vec<u64> = cx.app.session.documents().iter().map(|doc| doc.id).collect();
+        // What waits was made for the place and the letter this side had as the font came.
+        if !self.arrived.as_ref().is_some_and(|there| Arc::ptr_eq(&there.of.font, &doc.font)) {
+            let (at, glyph) = (cx.stand(), Arc::clone(&cx.glyph));
+            let with = Reads { settings: cx.app.session.settings(), languages: cx.languages.now(), at: &at, glyph: &glyph };
+            self.arrive_with(&doc, &with);
+        }
+        let Some(Arrived { canvas, .. }) = self.arrived.take() else { return };
+        if let Some(before) = self.font {
+            self.left.retain(|left| left.font != before && open.contains(&left.font));
+            if open.contains(&before) {
+                self.left.push(self.canvas.leave(before));
+            }
+        }
+        self.font = Some(doc.id);
+        let left = self.left.iter().position(|left| left.font == doc.id).map(|at| self.left.remove(at));
         // The panel goes on; what stands behind changes with the font (`layers::behind`).
-        canvas.layers = std::mem::take(&mut self.canvas.layers);
-        self.canvas = canvas;
+        let layers = std::mem::take(&mut self.canvas.layers);
+        self.canvas = Canvas { eye: self.canvas.eye, layers, ..canvas };
         // The tool takes hold of its letter, and today's canvas its drawing tool.
         self.canvas.lay(cx);
-        let first = self.canvas.laid.lines.iter().find_map(|line| line.spot(line.first()?));
-        let glyph = Arc::clone(&cx.focus.glyph);
-        // The letter held in the font one comes from is no wish for this one: the one held here before comes back.
-        let asked = told.as_ref().is_some_and(|told| *told != glyph && doc.font.glyph(told).is_some());
-        let again = left.as_ref().and_then(|left| left.held).filter(|_| !asked).and_then(|(text, spot)| {
-            let spot = Spot { text: self.canvas.stack.mine().get(text)?.id, ..spot };
-            self.canvas.laid.find(spot).map(|_| spot)
-        });
-        if let Some(spot) = again {
+        let laid = Rc::clone(&self.canvas.laid);
+        let used = self.canvas.text().map(|text| text.id);
+        let lines = || laid.lines.iter().filter(|line| Some(line.text) == used);
+        let letter = self.canvas.letter.clone();
+        let named = || lines().find_map(|line| line.spot(line.named(letter.as_deref()?)?));
+        let held = self.canvas.held.take().filter(|spot| laid.find(*spot).is_some());
+        if let Some(spot) = held.or_else(named).or_else(|| lines().find_map(|line| line.spot(line.first()?))) {
             self.canvas.hold(spot, cx);
-        } else if !self.canvas.go(&glyph, cx)
-            && let Some(first) = first
-        {
-            self.canvas.hold(first, cx);
         }
+        self.canvas.tell(cx);
         self.choose(self.button, cx);
         if let Some(left) = left {
             self.canvas.frame(left.eye);
             self.canvas.fitted = left.fitted;
+        }
+    }
+
+    /// Has the texts of `doc` wait here, made anew where anything they were made of is another by now.
+    fn arrive_with(&mut self, doc: &Rc<Doc>, with: &Reads<'_>) {
+        let of = MadeOf { font: Arc::clone(&doc.font), settings: with.settings.revision(), languages: with.languages.map(<[String]>::to_vec) };
+        if !self.arrived.as_ref().is_some_and(|there| there.of.is(&of)) {
+            self.arrived = Some(Arrived { of, canvas: self.bring(doc, with) });
         }
     }
 
@@ -1968,11 +2266,12 @@ impl Edit {
 
     /// Holds the letter another place showed in a word: where a text has that word with the letter in that form, else in the
     /// word itself, which is offered. Waits until the texts are shaped, for the forms are not there before.
-    fn led(&mut self, cx: &mut PlaceCx<'_>) {
+    fn arrive(&mut self, cx: &mut PlaceCx<'_>) {
         if !self.canvas.whole {
             return;
         }
-        let Some(lead) = self.lead.take() else { return };
+        let Some(lead) = self.canvas.lead.take() else { return };
+        let aim = std::mem::replace(&mut self.canvas.aim, lead.at.clone());
         let items = cx.view.doc.items(&lead.word, MAX_TEXT);
         if lead.item >= items.len() {
             // No letter stands there: then it is the letter alone.
@@ -1984,9 +2283,7 @@ impl Edit {
             text.features = lead.features;
             self.canvas.offer(Offer { by: "letter", name: cx.view.doc.show(&lead.glyph), text, hold: Some(lead.item) }, cx);
         }
-        if let Some(weight) = lead.weight {
-            cx.hold_weight(weight);
-        }
+        self.canvas.aim = aim;
     }
 
     /// The wheel, a pinch and a drag with Space or the middle button move and zoom the view, whatever tool is on. `true`
@@ -2065,11 +2362,17 @@ impl Edit {
         self.tell(ui, Pointer { phase, at, from, mods, hit }, cx);
     }
 
+    /// The button went down on the paper: what is still being shaped does not lead away from there.
+    fn pressed_at(&mut self, pointer: &Pointer) {
+        self.canvas.wait_no_more();
+        self.pressed = Some((pointer.at, pointer.hit.clone()));
+    }
+
     /// Tells the tool what the pointer did.
     fn tell(&mut self, ui: &Ui, pointer: Pointer, cx: &mut PlaceCx<'_>) {
         let Pointer { phase, at, .. } = pointer;
         match phase {
-            Phase::Press => self.pressed = Some((at, pointer.hit.clone())),
+            Phase::Press => self.pressed_at(&pointer),
             Phase::Drop | Phase::Click | Phase::Double => self.pressed = None,
             Phase::Hover | Phase::Drag => {}
         }
@@ -2090,6 +2393,10 @@ impl Edit {
             ui.ctx().set_cursor_icon(tool.cursor(&pointer, canvas));
             tool.pointer(ui, &pointer, canvas, cx);
         });
+        // The letter that is held already was picked again.
+        if matches!(phase, Phase::Click | Phase::Double) && self.canvas.held().is_some() {
+            cx.passes_letter();
+        }
     }
 
     /// Hands what was written to a tool that types, up to the Escape that leaves it. Copy, Cut and Paste come as commands
@@ -2126,8 +2433,8 @@ impl Edit {
         let look = Look::of(ui);
         let held = self.canvas.held().map(|(line, _)| (line.text, line.row));
         for line in self.canvas.laid.lines.get(self.canvas.laid.seen(&self.canvas.eye)).unwrap_or_default() {
-            let own = |text: &Text| text.own.get(&line.row).is_some_and(|own| own.at.is_some());
-            let Some(weight) = line.view.weight().filter(|_| self.canvas.stack.get(line.text).is_some_and(own)) else { continue };
+            let own = self.canvas.stack.get(line.text).is_some_and(Text::has_own_places);
+            let Some(weight) = line.view.weight().filter(|_| own) else { continue };
             // Half as high as a small letter, away from the numbers under it.
             let middle = line.base - line.view.em() * line.scale / 4.0;
             let at = self.canvas.eye.to_screen((line.area().x1, middle).into()) + vec2(gap::L, 0.0);
@@ -2229,7 +2536,7 @@ impl Place for Edit {
         if self.tool(|tool, canvas| tool.left(ui, canvas, cx)) == Some(true) {
             return;
         }
-        let held = Arc::clone(&cx.focus.glyph);
+        let held = Arc::clone(&cx.glyph);
         let note = self.letter_note();
         if let Some(name) = self.letters.show(ui, &cx.view, cx.ink, &held, note) {
             self.pick(&name, cx);
@@ -2251,6 +2558,7 @@ impl Place for Edit {
         let Edit { tools, canvas, .. } = self;
         if let Some(kern) = frame::bodies::kern(tools).filter(|kern| kern.large()) {
             kern.large_view(ui, canvas, cx);
+            self.drag_goes_on(ui, cx);
             return;
         }
         // Type text from a menu or Search is this place's Text tool; today's canvas goes on selecting under it.
@@ -2263,20 +2571,22 @@ impl Place for Edit {
         if types {
             craft_ext::ui::runtime::keys::gate::writing(ui.ctx(), true);
         }
-        let went = self.canvas.follow(types, cx);
-        if self.lead.is_some() {
-            self.led(cx);
-        } else if let Some(name) = went {
-            self.tool(|tool, canvas| tool.bring(&name, canvas, cx));
-            if self.draws_letters() {
-                self.canvas.opened = self.canvas.opened.or(Some(Opened::Large));
-            }
+        // With a tool that draws, the press goes to the drawing and not to [`Edit::pressed_at`].
+        if paper.contains_pointer() && ui.input(|i| i.pointer.any_pressed()) {
+            self.canvas.wait_no_more();
         }
+        self.canvas.go_on(types, cx);
+        self.arrive(cx);
         if let Some(changed) = self.canvas.out_of_sight(cx) {
-            self.tool(|tool, canvas| {
-                tool.bring(&changed.name, canvas, cx);
-                canvas.show_changed(&changed, cx);
-            });
+            // A line that shows the drawing that changed is taken, else the letter comes in one that stands there.
+            // A word that was opened meanwhile still comes.
+            let waits = (self.canvas.lead.take(), self.canvas.follows.take());
+            if !self.canvas.go_where(&changed.name, |line| changed.is_in(&line.view), cx) {
+                self.canvas.aim = changed.place(&cx.view.doc.font);
+                self.tool(|tool, canvas| tool.bring(&changed.name, canvas, cx));
+                self.canvas.aim = None;
+            }
+            (self.canvas.lead, self.canvas.follows) = waits;
             ui.ctx().request_repaint();
         }
         self.canvas.layers.pass(ui, cx);
@@ -2284,7 +2594,7 @@ impl Place for Edit {
         if self.canvas.settle_in(ui.ctx().content_rect().size(), cx) {
             ui.ctx().request_repaint();
         }
-        if self.lead.is_none() {
+        if self.canvas.lead.is_none() {
             let draws = self.draws_letters();
             self.canvas.bring_whole(draws);
         }
@@ -2388,8 +2698,8 @@ impl Place for Edit {
 
     fn after(&mut self, ui: &Ui, cx: &mut PlaceCx<'_>) {
         let waited = std::mem::take(&mut self.waits);
-        if waited.is_empty() {
-            return;
+        if !waited.is_empty() {
+            ui.ctx().request_repaint();
         }
         for what in waited {
             match what {
@@ -2399,15 +2709,54 @@ impl Place for Edit {
                 }
             }
         }
-        ui.ctx().request_repaint();
+        self.drag_goes_on(ui, cx);
     }
 
     fn held_tool(&self) -> &'static str {
         self.button
     }
 
+    fn line(&self, doc: &Rc<Doc>) -> Option<InUse> {
+        let waits = || self.arrived.as_ref().filter(|there| Arc::ptr_eq(&there.of.font, &doc.font)).map(|there| &there.canvas);
+        let mut now = if self.font == Some(doc.id) { Some(&self.canvas) } else { waits() }?.now()?;
+        now.glyph = now.glyph.filter(|name| doc.font.glyph(name).is_some());
+        Some(now)
+    }
+
+    fn lead(&mut self, wish: Wish, cx: &mut PlaceCx<'_>) {
+        self.begin(cx);
+        self.canvas.lay(cx);
+        match wish {
+            Wish::Move { line, to, drag, .. } => {
+                if let Some(line) = line.or_else(|| self.canvas.line_in_use()) {
+                    self.canvas.move_to(line, to, drag, cx);
+                }
+            }
+            Wish::Bring { name, at } => {
+                self.canvas.wait_no_more();
+                self.canvas.aim = Some(at.unwrap_or_else(|| cx.stand()));
+                if self.canvas.held().is_some_and(|(line, letter)| letter.name == name && self.canvas.is_there(line)) {
+                    self.canvas.aim = None;
+                    return;
+                }
+                self.bring_letter(&name, cx);
+                self.canvas.aim = None;
+                if self.draws_letters() {
+                    self.canvas.opened = self.canvas.opened.or(Some(Opened::Large));
+                }
+            }
+            Wish::Follow(name) => self.canvas.follow(name, cx),
+        }
+    }
+
+    fn carry(&mut self, doc: &Rc<Doc>, open: bool) {
+        if self.font == Some(doc.id) {
+            self.canvas.stack.carry(&doc.font, open);
+        }
+    }
+
     fn weight_letters(&self, cx: &PlaceCx<'_>) -> Vec<Arc<str>> {
-        self.tool_on().and_then(|tool| tool.weight_letters(&self.canvas)).unwrap_or_else(|| vec![Arc::clone(&cx.focus.glyph)])
+        self.tool_on().and_then(|tool| tool.weight_letters(&self.canvas)).unwrap_or_else(|| vec![Arc::clone(&cx.glyph)])
     }
 
     fn drawn_at(&self, cx: &mut PlaceCx<'_>) -> Option<Vec<f64>> {
@@ -2417,6 +2766,9 @@ impl Place for Edit {
     }
 
     fn key(&mut self, ui: &Ui, press: Press, cx: &mut PlaceCx<'_>) -> bool {
+        if press.key == Key::Escape && self.canvas.give_up_drag(cx) {
+            return true;
+        }
         if let Some(kern) = self.large_groups() {
             return kern.large_key(press, cx);
         }
@@ -2569,30 +2921,31 @@ impl Place for Edit {
         if self.take_file(at, cx) {
             return;
         }
-        // What one held in the place one comes from, before the font's text begins here with a letter of its own.
-        // The letter the window begins with by itself is nobody's choice.
-        let before = Arc::clone(&cx.focus.glyph);
-        let chosen = (scripts::first_letter(&cx.view.doc).as_ref() != Some(&before)).then_some(before);
+        let asked = cx.take_asked();
+        let to = place_of_layer(at, &cx.view.doc.font).or(asked);
         self.begin(cx);
         self.canvas.lay(cx);
+        self.canvas.wait_no_more();
         self.led_to = at.get("tool").and_then(Value::as_str).and_then(tool::button).map(|(_, button)| button.id);
         if let Some(button) = self.led_to {
             self.choose(button, cx);
         }
-        // A font that shows here for the first time began with a letter of its text: the one asked for is brought.
-        let asked = at.get("glyph").and_then(Value::as_str).map(Arc::<str>::from).or(chosen);
-        let asked = asked.filter(|name| cx.view.doc.font.glyph(name).is_some());
-        self.lead = asked.as_ref().and_then(|name| Lead::read(at, name));
+        let called = at.get("glyph").is_some();
         let new_line = at.get("line").and_then(Value::as_str) == Some(NEW_LINE);
-        let named = asked.clone().filter(|name| new_line && at.get("glyph").and_then(Value::as_str) == Some(&**name));
-        if at.get("glyph").is_some() {
+        let weights = at.get("weights").and_then(Value::as_bool) == Some(true);
+        let several = ["pair", "glyphs"].iter().any(|key| at.get(*key).is_some_and(Value::is_array));
+        let asked = at.get("glyph").and_then(Value::as_str).map(Arc::<str>::from);
+        let asked = asked.filter(|name| cx.view.doc.font.glyph(name).is_some());
+        let named = asked.clone().filter(|_| new_line);
+        if called {
             let fits = at.get("fit").and_then(Value::as_bool) != Some(false);
             self.canvas.opened = Some(if fits { Opened::Large } else { Opened::Whole });
         }
-        // The weight that was asked for with a thing to show.
-        let mut held_at = None;
+        // What is named opens at the place that was asked for, else where one stands, and no line moves for it. A place that is
+        // named alone is one for the line in use.
+        let opens = called || new_line || weights || several;
+        self.canvas.aim = opens.then(|| to.clone().unwrap_or_else(|| cx.stand()));
         if let Some(name) = named.as_ref() {
-            self.lead = None;
             if !self.draws_letters() {
                 self.choose("select", cx);
             }
@@ -2600,37 +2953,30 @@ impl Place for Edit {
             if !self.canvas.begin_with(name, cx) {
                 self.canvas.offer_letter(name, cx);
             }
-        } else if let Some(lead) = &self.lead {
+        } else if let Some(lead) = asked.as_ref().and_then(|name| Lead::read(at, name, self.canvas.aim.clone())) {
             // The word is offered with it: brought before, the letter would be held already and the word left out.
-            cx.hold(&lead.glyph);
-        } else if at.get("weights").and_then(Value::as_bool) == Some(true) {
-            let name = asked.unwrap_or_else(|| Arc::clone(&cx.focus.glyph));
+            self.canvas.lead = Some(lead);
+        } else if weights {
+            let name = asked.clone().unwrap_or_else(|| Arc::clone(&cx.glyph));
             self.canvas.offer_weights(&name, cx);
             self.canvas.opened = self.canvas.opened.map(|_| Opened::Whole);
-        } else {
-            let several = self.canvas.offer_letters(at, cx);
-            if several {
-                self.canvas.opened = self.canvas.opened.map(|_| Opened::Whole);
-            }
-            if !several && let Some(name) = asked.filter(|name| *name != cx.focus.glyph || self.canvas.held.is_none()) {
-                self.tool(|tool, canvas| tool.bring(&name, canvas, cx));
-            }
-            // The text goes along in the next pass, as after a press in the row of weights.
-            held_at = weight_of(at);
-            if let Some(weight) = held_at {
-                cx.hold_weight(weight);
-            }
+        } else if self.canvas.offer_letters(at, cx) {
+            self.canvas.opened = self.canvas.opened.map(|_| Opened::Whole);
+        } else if let Some(name) = &asked {
+            self.bring_letter(name, cx);
         }
-        self.led(cx);
+        if let Some((line, to)) = self.canvas.line_in_use().zip(to.filter(|_| !opens)) {
+            self.canvas.move_to(line, to, false, cx);
+        }
+        self.arrive(cx);
+        // The tool may hold something of its own, and still the word comes that waits for the texts to be shaped.
+        let lead = self.canvas.lead.take();
         self.tool(|tool, canvas| tool.open(at, canvas, cx));
-        // A tool that holds what it was opened at, such as a gap, takes the weight its line still has.
-        if let Some(weight) = held_at {
-            cx.hold_weight(weight);
-        }
+        self.canvas.lead = lead.or(self.canvas.lead.take());
         if let Some(lead) = at.get("color").and_then(Value::as_str).and_then(color::Lead::of) {
             self.canvas.layers.color.lead_to(lead);
         }
-        if let Some(rows) = layers::Lead::read(at, &cx.focus.glyph) {
+        if let Some(rows) = layers::Lead::read(at, asked.as_ref().unwrap_or(&cx.glyph)) {
             self.canvas.layers.lead_to(rows);
         }
         if let Some(what) = at.get("checks").and_then(Value::as_str) {
@@ -2644,6 +2990,7 @@ impl Place for Edit {
         if new_line && named.is_none() {
             self.start_line(cx);
         }
+        self.canvas.aim = None;
         if ["with", "path"].iter().any(|key| at.get(*key).is_some_and(Value::is_string)) {
             self.panels.compare.open(at, cx);
         }
@@ -2692,6 +3039,10 @@ impl Place for Edit {
     }
 
     /// Today's panels and menus act on the letter the drawing tools point the old window at.
+    fn follows_canvas(&self) -> bool {
+        self.draws_letters()
+    }
+
     fn uses_old_models(&self) -> bool {
         true
     }
@@ -2708,6 +3059,7 @@ impl Place for Edit {
     }
 
     fn hidden(&mut self) {
+        self.arrived = None;
         self.checks.stop();
     }
 
@@ -2774,6 +3126,14 @@ impl Place for Edit {
         }
     }
 
+    fn read(&mut self, doc: &Rc<Doc>, with: &Reads<'_>) {
+        if self.font == Some(doc.id) {
+            self.arrived = None;
+        } else {
+            self.arrive_with(doc, with);
+        }
+    }
+
     fn stays(&self) -> bool {
         self.font.is_some()
     }
@@ -2826,6 +3186,8 @@ impl Place for Edit {
         if name != RECORD {
             return;
         }
+        // What waits was made from the texts before.
+        self.arrived = None;
         if self.font == Some(doc) {
             let mine = self.canvas.stack.kept();
             texts::follow(&mut self.canvas.stack.known, &mine, before, now);
@@ -2843,8 +3205,14 @@ pub(crate) fn refused(cx: &mut PlaceCx<'_>, why: &str) -> String {
 }
 
 #[cfg(test)]
+mod axes_tests;
+#[cfg(test)]
 mod between_tests;
 #[cfg(test)]
+mod place_tests;
+#[cfg(test)]
 mod press_tests;
+#[cfg(test)]
+mod stack_tests;
 #[cfg(test)]
 mod tests;

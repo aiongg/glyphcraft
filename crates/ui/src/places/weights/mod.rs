@@ -20,6 +20,8 @@
 //! | [`again`] | beginning a drawing again from the other weights |
 //! | [`edit`] | the commands that change a letter in one weight or in every weight |
 //! | [`axis`] | places on the axis of the row of weights |
+//! | [`pick`] | what is selected: the master, the style or the drawing that all of this shows and acts on |
+//! | [`selected`] | the drawing that is selected in the views of a glyph and of a word |
 //! | [`stem`] | how thick a letter is |
 //! | [`steps`] | styles placed by the thickness of the held letter |
 //! | [`names`] | the usual names of weights |
@@ -39,7 +41,9 @@ pub mod lists;
 pub mod map;
 pub mod names;
 pub mod pane;
+mod pick;
 pub mod screen;
+mod selected;
 pub mod stem;
 pub mod steps;
 pub mod styles;
@@ -58,14 +62,16 @@ use self::again::{AGAIN, Again};
 use self::columns::Column;
 use self::family::Kept;
 use self::faults::Faults;
-use self::lists::{Lists, Tab};
+use self::lists::{Lists, Pick, Tab};
 use self::map::Map;
+use self::pick::Chosen;
 use self::stem::Stems;
 use self::steps::Proposal;
 use self::styles::ADDED;
 use super::edit::space::links::Links;
 use super::kit::{self, panel};
-use super::properties::{Of, Properties, Thing};
+use super::properties::{Of, Properties};
+use super::shared::doc::Doc;
 use super::shared::letters::Letters;
 use super::shared::line::Side;
 use super::shared::pan::{self, Move, Pan, Sizes};
@@ -279,7 +285,7 @@ impl Marked {
             list.iter().all(|v| v.is_finite()).then_some(list)
         };
         let [x, y] = numbers("at")?.try_into().ok()?;
-        Some(Marked { glyph: Arc::clone(cx.view.doc.font.glyph(&cx.focus.glyph)?), location: numbers("location")?, at: (x, y) })
+        Some(Marked { glyph: Arc::clone(cx.view.doc.font.glyph(&cx.glyph)?), location: numbers("location")?, at: (x, y) })
     }
 
     /// Where it is on `glyph` at `weight`; `None` at any other place, and once the glyph changed.
@@ -313,6 +319,7 @@ pub struct Weights {
     letters: Letters,
     typing: Option<Typing>,
     drag: Option<Drag>,
+    chosen: Chosen,
     change: Option<Change>,
     links: Option<(Arc<Font>, Rc<Links>)>,
     family: Kept,
@@ -359,6 +366,7 @@ impl Default for Weights {
             letters: Letters::default(),
             typing: None,
             drag: None,
+            chosen: Chosen::default(),
             change: None,
             links: None,
             family: Kept::default(),
@@ -444,7 +452,7 @@ impl Weights {
         let Some((fault, glyph)) = self.faults.of(name).zip(cx.view.doc.font.glyph(name)) else { return };
         if let Some(layer) = fault.flawed() {
             (self.mode, self.show) = (Mode::Letter, Show::Drawings);
-            cx.hold_drawing(layer);
+            self.select_master(layer, cx);
             return;
         }
         if self.faults.blends(&fault)
@@ -458,21 +466,11 @@ impl Weights {
 }
 
 impl Weights {
-    /// What Properties shows: the row that is selected at the left.
-    fn thing(&self, cx: &PlaceCx<'_>) -> Option<Thing> {
-        let font = &cx.view.doc.font;
-        match self.lists.tab {
-            Tab::Masters => Some(Thing::Master),
-            Tab::Styles => font.instances.get(self.lists.style).filter(|i| i.kind.is_none()).map(|_| Thing::Style(self.lists.style)),
-            Tab::Axes => font.axes.get(self.lists.axis).map(|_| Thing::Axis(self.lists.axis)),
-        }
-    }
-
-    /// The last section of Properties of a style: its place by the thickness of a stem.
-    fn place_by_stem(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
+    /// The last section of Properties of the style at the place `index` of the font: its place by the thickness of a stem.
+    fn place_by_stem(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, index: usize) {
         let words = Env::of(ui).words::<WeightsWords>();
         let family = self.family(cx);
-        if let Some(style) = family.styles.iter().find(|style| style.instance == Some(self.lists.style)) {
+        if let Some(style) = family.styles.iter().find(|style| style.instance == Some(index)) {
             panel::flow(ui, "masters.stem", |ui| self.stem_controls(ui, cx, &family, style, &words));
         }
     }
@@ -536,7 +534,7 @@ impl Place for Weights {
             self.lists_pane(ui, cx);
             return;
         }
-        let held = Arc::clone(&cx.focus.glyph);
+        let held = Arc::clone(&cx.glyph);
         if let Some(name) = self.letters.show(ui, &cx.view, cx.ink, &held, None) {
             self.finish(cx);
             cx.hold(&name);
@@ -569,11 +567,21 @@ impl Place for Weights {
                 weights.pane(ui, cx);
                 return;
             }
-            if let Some(thing) = weights.thing(cx) {
-                weights.properties.show_in_pane(ui, &mut Of::new(&thing), cx);
+            let listing = weights.read_lists(cx);
+            let (marked, visit) = (weights.marked(cx, &listing), cx.visit());
+            if let Some((thing, at)) = weights.shown(cx, &listing) {
+                // A master that is only selected shows its own numbers, not those of the place.
+                match at {
+                    Some(at) => cx.seeing(&at, |cx| weights.properties.show_in_pane(ui, &mut Of::new(&thing), cx)),
+                    None => weights.properties.show_in_pane(ui, &mut Of::new(&thing), cx),
+                };
             }
-            if weights.lists.tab == Tab::Styles {
-                weights.place_by_stem(ui, cx);
+            // What is dragged or typed there moves the row away from where one stands, or takes one along.
+            if cx.changing() || cx.visit() != visit {
+                weights.keep(marked.as_ref(), cx);
+            }
+            if let Some(Pick::Style(index)) = marked {
+                weights.place_by_stem(ui, cx, index);
             }
         });
     }
@@ -591,21 +599,30 @@ impl Place for Weights {
         match press.key {
             Key::ArrowUp | Key::ArrowDown if lists => {
                 self.step_row(cx, by);
-                cx.picks_in(ui.ctx(), used::LEFT, self.lists.thing(&cx.view.doc.font));
+                let listing = self.read_lists(cx);
+                cx.picks_in(ui.ctx(), used::LEFT, self.thing_of_row(cx, &listing));
             }
             Key::ArrowLeft | Key::ArrowRight | Key::A | Key::Slash if lists => return false,
             Key::ArrowLeft | Key::ArrowRight | Key::ArrowUp | Key::ArrowDown => {
                 if along == (self.mode == Mode::Letter) {
                     self.finish(cx);
                     // Past either end it stays where it is.
-                    if let Some(to) = cx.focus.weight.checked_add_signed(by) {
-                        cx.hold_weight(to);
+                    if self.mode == Mode::Word {
+                        if let Some(to) = self.row_at(cx).checked_add_signed(by) {
+                            self.select_weight(to, cx);
+                        }
+                    } else {
+                        let list = self.columns(cx);
+                        let to = self.column_at(&list, cx).and_then(|now| list.get(now.checked_add_signed(by)?));
+                        if let Some(column) = to {
+                            self.select_column(column, cx);
+                        }
                     }
                 } else if along {
                     self.step_in_word(cx, by);
                 } else {
                     let order = Rc::clone(&cx.view.doc.order);
-                    if let Some(next) = self.letters.next(&order, &cx.focus.glyph, by) {
+                    if let Some(next) = self.letters.next(&order, &cx.glyph, by) {
                         self.finish(cx);
                         cx.hold(&next);
                     }
@@ -633,8 +650,8 @@ impl Place for Weights {
     }
 
     /// `view`: a list, or the view of one glyph or of a word. `problems`: the names of glyphs, for a list of problems with only
-    /// their rows. `master`: the layer id of the drawing to hold. `node`: a node of the glyph that gets a ring, by its place
-    /// `at` where every axis stands at `location`.
+    /// their rows. `master`: the layer id of the drawing to select; in the lists, that of the masters comes to the front. `node`:
+    /// a node of the glyph that gets a ring, by its place `at` where every axis stands at `location`.
     fn open(&mut self, at: &Value, cx: &mut PlaceCx<'_>) {
         match at.get("view").and_then(Value::as_str) {
             Some("letter") => self.mode = Mode::Letter,
@@ -658,7 +675,7 @@ impl Place for Weights {
         }
         if let Some(layer) = at.get("master").and_then(Value::as_str) {
             self.lists.follow = true;
-            cx.hold_drawing(layer);
+            self.select_master(layer, cx);
         }
     }
 
@@ -678,6 +695,10 @@ impl Place for Weights {
 
     fn undoes(&self) -> bool {
         self.mode == Mode::Masters && self.proposal.is_some()
+    }
+
+    fn carry(&mut self, doc: &Rc<Doc>, open: bool) {
+        self.chosen.carry(doc, open);
     }
 
     fn settle(&mut self) {

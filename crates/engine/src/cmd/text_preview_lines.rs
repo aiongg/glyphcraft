@@ -370,7 +370,7 @@ impl Dress {
         let p = Params::new("textPreview.layout", &Value::Null)?;
         let (view, master) = super::preview_line::view_at(s, &p, place, &names, false)?;
         let mut part = Font::clone(&view);
-        let held = crate::interp_cache::with_components(&view, &names);
+        let held = crate::interp_cache::with_parts(&view, &names);
         part.glyphs = GlyphTable::from_glyphs(held.iter().filter_map(|n| view.glyphs.get(n).cloned()).collect());
         let mut out = Dress::default();
         for g in part.glyphs.iter() {

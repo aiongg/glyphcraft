@@ -30,7 +30,6 @@ pub use self::peeks::{change_every, is_select, select_tool, selects, several};
 pub use self::sight::{on_image, takes_press};
 
 use std::cell::RefCell;
-use std::rc::Rc;
 use std::sync::Arc;
 
 use craft::ui::runtime::commands::CommandRef;
@@ -49,12 +48,12 @@ use crate::canvas;
 use crate::canvas::camera::Camera;
 use crate::canvas::text;
 use crate::canvas::tools::{ToolInput, bridge};
+use crate::places::frame::old_window::Shown;
 use crate::places::kit::{self, way};
 use crate::places::shared::missing;
 use crate::places::tokens::Look;
 use crate::places::weights::stem::Stems;
 use crate::places::{PlaceCx, Press, used};
-use crate::shell::masters;
 
 /// The keys with which one works on the drawing: they move what is selected, go to the next node and change its type.
 const WORKS: [Key; 6] = [Key::ArrowLeft, Key::ArrowRight, Key::ArrowUp, Key::ArrowDown, Key::Tab, Key::Enter];
@@ -157,43 +156,18 @@ pub struct Draw {
 }
 
 impl Draw {
-    /// Brings the old window's glyph and master in line with the place's, or takes over the glyph the canvas went to.
-    fn follow(&mut self, cx: &mut PlaceCx<'_>) {
-        let row = Rc::clone(&cx.view.doc.weights);
-        let drawn = |id: Option<&str>| row.iter().position(|w| w.drawn.is_some() && w.drawn.as_deref() == id);
+    /// Points the old window at the held letter, in the master of its line.
+    fn point(&mut self, cx: &mut PlaceCx<'_>) {
         let master = cx.view.weight().and_then(|w| w.drawn.clone());
-        let want = (cx.view.doc.id, Arc::clone(&cx.focus.glyph), master);
+        let want = (cx.view.doc.id, Arc::clone(&cx.glyph), master);
         let away = std::mem::take(&mut self.away);
-        let stands = self.told.as_ref() == Some(&want) && !away;
-        let app = cx.old_window();
-        let on = app.view.layers.master.clone();
-        // Font View in front is Glyphs beside this place, which took the old window for a command at its own weight.
-        if !app.view.tabs.font_view_shows()
-            && stands
-            && on != want.2
-            && let Some(on) = on.filter(|id| want.2.is_some() || drawn(Some(id.as_str())).is_some())
-        {
-            // Another master came from a menu or a shortcut: the row follows, to another width too.
-            self.told = None;
-            cx.hold_drawing(&on);
-            return;
-        }
-        let app = cx.old_window();
-        let shows = app.session.font().ok().and_then(|f| masters::shown_glyph(f, &app.view)).map(|g| g.name.clone());
-        let moved = !app.view.tabs.font_view_shows() && stands && shows.as_deref().is_some_and(|s| *s != *want.1);
-        if moved && let Some(name) = shows {
-            // The person went to another letter on the canvas.
-            cx.hold(&name);
-            self.told = None;
-            return;
-        }
-        let arrives = app.view.tabs.font_view_shows() || !stands;
+        let arrives = away || self.told.as_ref() != Some(&want) || !shows_held(cx);
         if arrives {
-            crate::places::frame::point(app, &want.1, want.2.as_deref());
+            crate::places::frame::point(cx.old_window(), &want.1, want.2.as_deref());
             self.entry = None;
             self.told = Some(want);
         }
-        let held = Arc::clone(&cx.focus.glyph);
+        let held = Arc::clone(&cx.glyph);
         if std::mem::take(&mut self.fresh) || (arrives && cx.old_window().view.text.current() != Some(&*held)) {
             show_alone(cx, &held);
         }
@@ -271,7 +245,7 @@ impl Draw {
             }
         };
         let em = cx.view.em();
-        let told = missing::of(ui.ctx(), cx.slot, &cx.focus.glyph);
+        let told = missing::of(ui.ctx(), cx.slot, &cx.glyph);
         let GlyphCraftApp { view, models, sent, active_tool, tools, overlays, .. } = cx.old_window();
         let mut tokens = look::tokens(&models.canvas_tokens, look, view.display.rulers);
         tokens.master_canvas = None;
@@ -391,11 +365,19 @@ impl Draw {
 
     /// Points the canvas at the held letter. `false` while there is no drawing of it to show in this pass: a weight between two
     /// drawings has none of its own.
+    ///
+    /// Where both sides of the window show Edit there is still one canvas. It goes with the side that was used last, which alone
+    /// goes along with what a menu or a shortcut shows in it. The other side has it too while its own letter is the same drawing.
     pub fn point_at_held(&mut self, cx: &mut PlaceCx<'_>) -> bool {
-        if cx.view.weight().is_none_or(|weight| weight.drawn.is_none()) || cx.view.doc.font.glyph(&cx.focus.glyph).is_none() {
+        if cx.view.weight().is_none_or(|weight| weight.drawn.is_none()) || cx.view.doc.font.glyph(&cx.glyph).is_none() {
             return false;
         }
-        self.follow(cx);
+        if !cx.active && cx.other == Some(cx.place) {
+            // Once this side is used again it points the canvas anew.
+            self.told = None;
+            return shows_held(cx);
+        }
+        self.point(cx);
         true
     }
 
@@ -453,17 +435,11 @@ impl Draw {
         self.entry = None;
         self.away = true;
         let Some(layer) = at.get("layer").and_then(Value::as_str) else { return };
-        if cx.view.doc.font.master(layer).is_ok() {
-            self.at_layer = None;
-            cx.hold_drawing(layer);
-            return;
-        }
-        let held = Arc::clone(&cx.focus.glyph);
-        let master = cx.view.doc.font.glyph(&held).and_then(|g| g.layers.iter().find(|l| l.id == layer)).map(|l| l.master.clone());
-        let Some(master) = master else { return };
-        // The canvas stays at the weight the drawing belongs to.
-        cx.hold_drawing(&master);
-        self.at_layer = Some((held, layer.to_string()));
+        // Edit holds the letter where the master of the drawing is. One of its own there is shown in the next pass.
+        let held = Arc::clone(&cx.glyph);
+        let font = &cx.view.doc.font;
+        let own = font.master(layer).is_err() && font.glyph(&held).is_some_and(|glyph| glyph.layers.iter().any(|own| own.id == layer));
+        self.at_layer = own.then(|| (held, layer.to_string()));
     }
 
     /// What has the keyboard while one draws.
@@ -490,6 +466,12 @@ impl Draw {
             self.stems = on;
         }
     }
+}
+
+/// Whether the canvas shows the held letter in the master of its line.
+fn shows_held(cx: &mut PlaceCx<'_>) -> bool {
+    let (glyph, master) = (Arc::clone(&cx.glyph), cx.view.weight().and_then(|weight| weight.drawn.clone()));
+    Shown::of(cx.old_window()).is(&glyph, master.as_deref())
 }
 
 /// Puts the letter `held` alone on the canvas, without the text the old window had.

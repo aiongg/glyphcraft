@@ -230,7 +230,7 @@ impl Layers {
         words: &PaneWords,
     ) -> Vec<Item> {
         let mut out = Vec::new();
-        let held = Arc::clone(&cx.focus.glyph);
+        let held = Arc::clone(&cx.glyph);
         let Some(own) = glyph.layer(master) else { return out };
 
         let mut top = Item::new(Key::Drawing, 0, cx.view.doc.show(&held));
@@ -324,7 +324,7 @@ impl Layers {
         out: &mut Vec<Item>,
     ) {
         let look = Look::of(ui);
-        let held = Arc::clone(&cx.focus.glyph);
+        let held = Arc::clone(&cx.glyph);
         let mut inside: Vec<(Option<String>, Item)> = Vec::new();
         for layer in glyph.layers.iter().filter(|l| l.master == master && is_drawing_layer(l)).rev() {
             let mut item = Item::new(Key::Free(layer.id.clone()), 1, name_of(layer));

@@ -13,6 +13,7 @@ use crate::dialogs::languages::LanguagesModel;
 use crate::dialogs::settings::SharingModel;
 use crate::dialogs::word_lists::WordListsModel;
 use crate::places::edit::drawing::drawn;
+use crate::places::tokens::Look;
 use crate::shell::extension_manager::{self, IndexesModel};
 use crate::shell::settings::{self as settings_state, Group};
 
@@ -74,6 +75,8 @@ pub struct Model {
     pub sharing: SharingModel,
     pub indexes: IndexesModel,
     pub colors: Colors,
+    /// The theme in use, light and dark.
+    pub looks: [Look; 2],
     /// A command has a shortcut of the person's own.
     pub own_shortcuts: bool,
     /// The commands that lost their shortcut to a reset just now.
@@ -95,6 +98,7 @@ impl Model {
             page,
             has_font: app.session.active().is_some(),
             colors: Colors::of(app, &state),
+            looks: [*app.view.look(false), *app.view.look(true)],
             own_shortcuts: shortcuts::overrides(app.catalog.custom()).iter().next().is_some(),
             lost_shortcut: settings.lost_shortcut.clone(),
             state,

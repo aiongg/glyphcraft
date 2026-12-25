@@ -60,7 +60,7 @@ impl Draw {
     /// Arrows the canvas read in this pass and that do not move the one part that is held: they go no further, and the
     /// reason shows at the part.
     pub(super) fn tell_arrows(&mut self, room: Rect, cx: &mut PlaceCx<'_>) {
-        let letter = Arc::clone(&cx.focus.glyph);
+        let letter = Arc::clone(&cx.glyph);
         let app = cx.old_window();
         if !app.sent.iter().any(arrow) || app.view.edit_background {
             return;
@@ -85,7 +85,7 @@ impl Draw {
 
     /// A drag that began on a part at `at` and does not move it: remembers why.
     pub(super) fn tell_part(&mut self, at: Pos2, cx: &mut PlaceCx<'_>) {
-        let letter = Arc::clone(&cx.focus.glyph);
+        let letter = Arc::clone(&cx.glyph);
         let app = cx.old_window();
         if !matches!(app.tools.over, Over::Thing { .. }) || app.tools.changes() || app.view.edit_background || !peeks::selects(app.view.tool) {
             return;
@@ -105,7 +105,7 @@ impl Draw {
         let app = cx.old_window();
         let same = only(app) == Some(stays.shape)
             && app.session.font().is_ok_and(|font| active_layer(font, &app.view).is_some_and(|layer| layer.id == stays.layer))
-            && *cx.focus.glyph == *stays.letter;
+            && *cx.glyph == *stays.letter;
         if !same || ui.input(|i| i.key_pressed(Key::Escape)) {
             self.stays = None;
             return false;

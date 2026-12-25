@@ -32,7 +32,7 @@ craft::ui::words! {
 pub struct State {}
 
 fn show(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
-    let held = Arc::clone(&cx.focus.glyph);
+    let held = Arc::clone(&cx.glyph);
     let note = edit.letter_note();
     if let Some(name) = edit.letters.panel(ui, &cx.view, cx.ink, &held, note) {
         // Beside a caret it is written there, and Backspace takes it back.

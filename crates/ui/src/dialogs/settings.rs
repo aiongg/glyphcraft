@@ -336,33 +336,55 @@ fn everything(ui: &mut Ui, model: &SettingsModel, sent: &mut Vec<Msg>, words: &S
     });
 }
 
+/// What a click in [`sample_strings()`] does.
+#[derive(Clone, Copy)]
+enum GroupClick {
+    Add,
+    Remove,
+    Defaults,
+    Show(usize),
+}
+
 fn sample_strings(ui: &mut Ui, model: &SettingsModel, sent: &mut Vec<Msg>, words: &SettingsWords) {
+    let mut clicked = None;
     let _ = Row::new().fill_width().show(ui, |ui, _| {
         if Button::new(words.add_group.clone()).show(ui).clicked() {
-            sent.push(shell("settings.addSampleStringGroup", json!({})));
+            clicked = Some(GroupClick::Add);
         }
         let can_remove = model.group < model.groups.len();
         if Button::new(words.remove_group.clone()).enabled(can_remove).show(ui).clicked() && can_remove {
-            sample_strings::forget_held(ui.ctx());
-            sent.push(shell("settings.removeSampleStringGroup", json!({ "group": model.group })));
+            clicked = Some(GroupClick::Remove);
         }
         if Button::new(words.defaults.clone()).show(ui).clicked() {
-            sample_strings::forget_held(ui.ctx());
-            sent.push(shell("settings.resetSampleStrings", json!({})));
+            clicked = Some(GroupClick::Defaults);
         }
     });
     if model.groups.is_empty() {
         note(ui, &words.no_groups);
-        return;
+    } else {
+        let entries: Vec<Entry<usize>> = model.groups.iter().enumerate().map(|(i, g)| Entry::new(i, g.name.clone())).collect();
+        let mut group = model.group.min(model.groups.len().saturating_sub(1));
+        let shown = group;
+        Segmented::new(words.groups.clone(), Bind::bound(&mut group), &entries).show(ui);
+        if group != shown {
+            clicked = Some(GroupClick::Show(group));
+        }
+        sample_strings::strings_field(ui, &model.groups, shown, words.strings.clone(), 4, None, sent);
     }
-    let entries: Vec<Entry<usize>> = model.groups.iter().enumerate().map(|(i, g)| Entry::new(i, g.name.clone())).collect();
-    let mut group = model.group.min(model.groups.len().saturating_sub(1));
-    let shown = group;
-    Segmented::new(words.groups.clone(), Bind::bound(&mut group), &entries).show(ui);
-    if group != shown {
-        sent.push(shell("app.settings", json!({ "group": group })));
+    // While one types the section stays with that group, so the field lets go before the section goes elsewhere.
+    match sample_strings::when_free(ui, "settings.strings", sample_strings::typing(ui.ctx()), clicked) {
+        Some(GroupClick::Add) => sent.push(shell("settings.addSampleStringGroup", json!({}))),
+        Some(GroupClick::Remove) => {
+            sample_strings::forget_held(ui.ctx());
+            sent.push(shell("settings.removeSampleStringGroup", json!({ "group": model.group })));
+        }
+        Some(GroupClick::Defaults) => {
+            sample_strings::forget_held(ui.ctx());
+            sent.push(shell("settings.resetSampleStrings", json!({})));
+        }
+        Some(GroupClick::Show(group)) => sent.push(shell("app.settings", json!({ "group": group }))),
+        None => {}
     }
-    sample_strings::strings_field(ui, &model.groups, shown, words.strings.clone(), 4, sent);
 }
 
 pub(super) fn sharing_section(ui: &mut Ui, model: &SharingModel, sent: &mut Vec<Msg>, words: &SettingsWords) {
@@ -647,6 +669,30 @@ mod tests {
         fixture.click(&remove).settle();
         assert!(clicked.borrow().is_empty(), "Remove Group does nothing with no group");
         assert!(fixture.texts().iter().any(|t| t.text.starts_with("No groups.")), "the empty note shows");
+    }
+
+    /// In the window itself the field keeps the keyboard through a click: adding a group or choosing another one still
+    /// goes there, and what was typed stays with its group.
+    #[test]
+    fn a_click_away_from_typed_strings_leaves_their_group() {
+        use crate::places::testing::{key, press};
+        use crate::testing::TestApp;
+
+        for add in [true, false] {
+            let mut t = TestApp::new();
+            t.ok("engine.execute", json!({"command": "app.settings", "params": {"section": "sampleStrings", "group": 1}}));
+            t.frames(4);
+            let before = SettingsModel::of(&t.app).groups;
+            press(&mut t, "Sample strings, one per line");
+            key(&mut t, "a", json!({"cmd": true}));
+            t.ok("ui.text", json!({"text": "Mine"}));
+            t.frames(4);
+            press(&mut t, if add { "Add Group" } else { before[3].name.as_str() });
+            let now = SettingsModel::of(&t.app);
+            assert_eq!(now.group, if add { before.len() } else { 3 }, "add: {add}");
+            assert_eq!(now.groups[1].strings, ["Mine"], "add: {add}");
+            assert_eq!(now.groups[3], before[3], "add: {add}");
+        }
     }
 
     /// In the Sharing section, Accept answers the waiting device and the switch writes the setting.

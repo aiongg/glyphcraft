@@ -20,9 +20,12 @@ use std::borrow::Cow;
 
 use craft::behavior::{ColumnKey, ColumnWidth, Selection, SelectionChange, keyed};
 use craft::ui::buttons::ToggleButton;
-use craft::ui::contract::{Bind, CollectionEvent, ColumnSpec, LeadSource, Props as _, SelectMode, Show as _, ShowCollection as _, Sizing};
+use craft::ui::contract::{
+    Bind, CollectionEvent, ColumnSpec, FieldLayout, LeadSource, Props as _, SelectMode, Show as _, ShowCollection as _, ShowContainer as _, Sizing,
+};
 use craft::ui::dialog::{DialogHost, DialogId, DialogResult, DialogStack, StackDialog, dialog_id};
 use craft::ui::display::{Shade, Text};
+use craft::ui::form::Field;
 use craft::ui::list::ListRow;
 use craft::ui::patterns::form_dialogs::FormDialog;
 use craft::ui::runtime::commands::CommandRef;
@@ -84,6 +87,7 @@ struct Held {
     at: usize,
     count: usize,
     field: Option<egui::Id>,
+    name_field: Option<egui::Id>,
 }
 
 impl Held {
@@ -91,24 +95,40 @@ impl Held {
         egui::Id::unique("settings.strings.held")
     }
 
-    /// Where the held group stands now: at its place, also when another writer changed its strings there, else where it
-    /// moved to.
+    fn has_keyboard(&self, ctx: &egui::Context) -> bool {
+        [self.field, self.name_field].into_iter().flatten().any(|id| ctx.memory(|m| m.has_focus(id)) || focus::has(ctx, id))
+    }
+
+    /// Where the held group stands now. It keeps its place while what stands there has its name or its strings and the
+    /// list is as long as it was, as one change by this field or another writer alters only one of the two. Otherwise it
+    /// is the group that reads the same, the nearest to that place.
     fn place(&self, groups: &[Group]) -> Option<usize> {
         let held = self.group.as_ref()?;
-        let there = |g: &Group| g == held || (groups.len() == self.count && g.name == held.name);
+        let same_count = groups.len() == self.count;
+        let there = |g: &Group| g == held || (same_count && (g.name == held.name || g.strings == held.strings));
         if groups.get(self.at).is_some_and(there) {
             return Some(self.at);
         }
-        groups.iter().position(|g| g == held)
+        groups.iter().enumerate().filter(|(_, g)| *g == held).map(|(at, _)| at).min_by_key(|at| at.abs_diff(self.at))
     }
 }
 
 /// The field with the strings of one group, one per line, at least `least` lines high. It shows the group at `selected`;
-/// while one types in it, it stays with its group, wherever a change of the list takes that one. Gives the place of the
-/// group it shows.
-pub(super) fn strings_field(ui: &mut Ui, groups: &[Group], selected: usize, label: Label, least: usize, sent: &mut Vec<Msg>) -> Option<usize> {
+/// while one types in it, it stays with its group, wherever a change of the list takes that one. With `captions` (the
+/// name's and the strings'), as the window with places has it, a field with the group's name stands above, each field
+/// has its caption above it, and the second caption is what the strings' field is called, instead of `label`. Gives the
+/// place of the group it shows.
+pub(super) fn strings_field(
+    ui: &mut Ui,
+    groups: &[Group],
+    selected: usize,
+    label: Label,
+    least: usize,
+    captions: Option<[Label; 2]>,
+    sent: &mut Vec<Msg>,
+) -> Option<usize> {
     let mut held: Held = ui.ctx().data(|data| data.get_temp(Held::memo())).unwrap_or_default();
-    let typing = held.field.is_some_and(|id| ui.memory(|m| m.has_focus(id)) || focus::has(ui.ctx(), id));
+    let typing = held.has_keyboard(ui.ctx());
     let place = held.place(groups);
     let followed = place.filter(|_| typing);
     let shown = followed.unwrap_or(selected.min(groups.len().saturating_sub(1)));
@@ -120,16 +140,46 @@ pub(super) fn strings_field(ui: &mut Ui, groups: &[Group], selected: usize, labe
     held.at = shown;
     held.count = groups.len();
     held.field = None;
+    held.name_field = None;
     if followed.is_some_and(|at| at != selected) {
         sent.push(Msg::Shell(CommandRef::with_params("app.settings", json!({ "group": shown }))));
     }
     if let Some(group) = group {
-        let field = TextField::new(label, Bind::given(group.strings.join("\n"))).lines(group.strings.len().clamp(least, 16));
-        let out = field.id_salt("settings.strings").edit_target(held.serial).sizing(Sizing::FillWidth).show(ui);
-        held.field = Some(out.response.id);
-        if let Some(typed) = out.events.committed() {
-            let strings: Vec<&str> = typed.lines().filter(|l| !l.is_empty()).collect();
-            sent.push(Msg::Shell(CommandRef::with_params("settings.setSampleStrings", json!({ "group": shown, "strings": strings }))));
+        let serial = held.serial;
+        if let Some([name, _]) = &captions {
+            let mut out = None;
+            Field::new(name.clone()).layout(FieldLayout::Above).show(ui, |ui, _| {
+                let field = TextField::new(name.clone(), Bind::given(group.name.clone())).limit(MAX_NAME_CHARS);
+                out = Some(field.id_salt("settings.strings.name").edit_target(serial).sizing(Sizing::FillWidth).show(ui));
+            });
+            if let Some(out) = out {
+                held.name_field = Some(out.response.id);
+                if let Some(typed) = out.events.committed().map(|typed| typed.trim())
+                    && !typed.is_empty()
+                    && typed != group.name
+                {
+                    sent.push(Msg::Shell(CommandRef::with_params("settings.renameSampleStringGroup", json!({ "group": shown, "name": typed }))));
+                }
+            }
+        }
+        let strings = |ui: &mut Ui, label: Label| {
+            let field = TextField::new(label, Bind::given(group.strings.join("\n"))).lines(group.strings.len().clamp(least, 16));
+            field.id_salt("settings.strings").edit_target(serial).sizing(Sizing::FillWidth).show(ui)
+        };
+        let out = match captions {
+            Some([_, caption]) => {
+                let mut out = None;
+                Field::new(caption.clone()).layout(FieldLayout::Above).show(ui, |ui, _| out = Some(strings(ui, caption.clone())));
+                out
+            }
+            None => Some(strings(ui, label)),
+        };
+        if let Some(out) = out {
+            held.field = Some(out.response.id);
+            if let Some(typed) = out.events.committed() {
+                let strings: Vec<&str> = typed.lines().filter(|l| !l.is_empty()).collect();
+                sent.push(Msg::Shell(CommandRef::with_params("settings.setSampleStrings", json!({ "group": shown, "strings": strings }))));
+            }
         }
     }
     ui.ctx().data_mut(|data| data.insert_temp(Held::memo(), held));
@@ -139,6 +189,29 @@ pub(super) fn strings_field(ui: &mut Ui, groups: &[Group], selected: usize, labe
 /// The group the field holds is removed or replaced: what comes into its place is another one, also when it reads alike.
 pub(super) fn forget_held(ctx: &egui::Context) {
     ctx.data_mut(|data| data.get_temp_mut_or_default::<Held>(Held::memo()).group = None);
+}
+
+/// Whether one types in a field of [`strings_field`]. The page then stays with that field's group.
+pub(super) fn typing(ctx: &egui::Context) -> bool {
+    ctx.data(|data| data.get_temp::<Held>(Held::memo())).is_some_and(|held| held.has_keyboard(ctx))
+}
+
+/// What was clicked acts now. While `busy`, as when one types in a field, the keyboard is taken from there first and the
+/// click acts in the next pass: the field gives what was typed to what it was typed in, and the page is free to go on.
+pub(super) fn when_free<T: Copy + Send + Sync + 'static>(ui: &Ui, salt: &str, busy: bool, clicked: Option<T>) -> Option<T> {
+    let (waiting, pass) = (egui::Id::unique((salt, "waiting")), ui.ctx().cumulative_pass_nr());
+    let waited = ui.data(|data| data.get_temp::<(T, u64)>(waiting));
+    ui.data_mut(|data| data.remove::<(T, u64)>(waiting));
+    let Some(what) = clicked else {
+        // One left over from a window that closed in between is dropped.
+        return waited.filter(|(_, then)| pass.checked_sub(*then).is_some_and(|passed| passed <= 2)).map(|(what, _)| what);
+    };
+    if !busy {
+        return Some(what);
+    }
+    focus::release_keyboard(ui.ctx());
+    ui.data_mut(|data| data.insert_temp(waiting, (what, pass)));
+    None
 }
 
 /// Every string of every group, in order, with its group's name.
@@ -455,5 +528,30 @@ mod tests {
         shell_ok(&mut app, "edit.find", json!({"select": ["V"], "insert": true}));
         assert_eq!(crate::canvas::text::reply(&app)["items"], json!(["A", "V"]));
         assert!(!app.view.text.find.open, "inserting closes the pop-up");
+    }
+
+    #[test]
+    fn the_typed_in_group_is_found_after_each_change_of_the_list() {
+        let g = |name: &str, strings: &[&str]| Group { name: name.to_string(), strings: strings.iter().map(|s| s.to_string()).collect() };
+        let (a, b, c, new) = (g("A", &["a"]), g("B", &["b"]), g("C", &["c"]), g("New Group", &[]));
+        // What the list was, where the held group stood, what the list is, where the group stands.
+        let cases = [
+            ("nothing", vec![&a, &b, &c], 1, vec![a.clone(), b.clone(), c.clone()], Some(1)),
+            ("one added", vec![&a, &b], 1, vec![a.clone(), b.clone(), new.clone()], Some(1)),
+            ("the one above removed", vec![&a, &b, &c], 1, vec![b.clone(), c.clone()], Some(0)),
+            ("the one below removed", vec![&a, &b, &c], 1, vec![a.clone(), b.clone()], Some(1)),
+            ("itself removed", vec![&a, &b, &c], 1, vec![a.clone(), c.clone()], None),
+            ("renamed", vec![&a, &b, &c], 1, vec![a.clone(), g("X", &["b"]), c.clone()], Some(1)),
+            ("other strings", vec![&a, &b, &c], 1, vec![a.clone(), g("B", &["x"]), c.clone()], Some(1)),
+            ("another renamed", vec![&a, &b, &c], 1, vec![g("X", &["a"]), b.clone(), c.clone()], Some(1)),
+            ("all replaced", vec![&a, &b], 1, vec![g("X", &["x"]), g("Y", &["y"])], None),
+            ("renamed, with a twin", vec![&new, &new], 1, vec![new.clone(), g("Mine", &[])], Some(1)),
+            ("other strings, with a twin", vec![&new, &new], 1, vec![new.clone(), g("New Group", &["x"])], Some(1)),
+            ("the one above twins removed", vec![&a, &new, &new], 2, vec![new.clone(), new.clone()], Some(1)),
+        ];
+        for (change, was, at, is, expected) in cases {
+            let held = Held { group: was.get(at).map(|group| (*group).clone()), at, count: was.len(), ..Held::default() };
+            assert_eq!(held.place(&is), expected, "{change}");
+        }
     }
 }

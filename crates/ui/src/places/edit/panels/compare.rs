@@ -24,6 +24,7 @@ use crate::places::kit::panel::{
 };
 use crate::places::kit::{Icon, Way};
 use crate::places::shared::pan;
+use crate::places::shared::stand::Stand;
 use crate::places::tokens::{Look, part};
 use crate::places::{PlaceCx, Press, Seen, features, inset, weights};
 
@@ -356,12 +357,12 @@ impl State {
             self.glyph = None;
         }
         let Some(answer) = self.compare.answer(cx) else { return };
-        let same = self.glyph.as_deref() == Some(&*cx.focus.glyph);
+        let same = self.glyph.as_deref() == Some(&*cx.glyph);
         if same && (self.chosen.lead().is_some() || self.chosen.several()) {
             return;
         }
-        self.glyph = Some(Arc::clone(&cx.focus.glyph));
-        if let Some(item) = answer.item_of(&cx.focus.glyph) {
+        self.glyph = Some(Arc::clone(&cx.glyph));
+        if let Some(item) = answer.item_of(&cx.glyph) {
             self.chosen.only(item);
             self.chosen.reveal = true;
         } else if !same {
@@ -381,11 +382,11 @@ impl State {
     fn hold(&mut self, nth: usize, cx: &mut PlaceCx<'_>) {
         let lead = self.compare.answer(cx).and_then(|answer| self.compare.leads(answer, nth, cx));
         if let Some(Lead::Glyph { name, master }) = lead {
-            if let Some(id) = master {
-                cx.hold_drawing(&id);
+            match master.and_then(|id| Stand::at_master(&cx.view.doc.font, &id)) {
+                Some(at) => cx.hold_at(&name, at),
+                None => cx.hold(&name),
             }
-            cx.hold(&name);
-            self.glyph = Some(Arc::clone(&cx.focus.glyph));
+            self.glyph = Some(name);
         }
     }
 
@@ -446,10 +447,8 @@ impl State {
         let lead = self.compare.answer(cx).and_then(|answer| self.compare.leads(answer, nth, cx));
         match lead {
             Some(Lead::Glyph { name, master }) => {
-                if let Some(id) = master {
-                    cx.hold_drawing(&id);
-                }
-                cx.open_in_edit(Seen::letter(&name));
+                let place = master.and_then(|id| Stand::at_master(&cx.view.doc.font, &id));
+                cx.open_in_edit(Seen { place, ..Seen::letter(&name) });
             }
             Some(Lead::Pair([first, second])) => cx.go(super::super::DEF.id, json!({ "tool": "kern", "pair": [&*first, &*second] })),
             Some(Lead::Info) => cx.fire(CommandRef::with_params("font.info", json!({ "page": "names" }))),

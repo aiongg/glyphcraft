@@ -231,6 +231,8 @@ const GOES_ON: f64 = 1.0;
 /// How many passes the own sets are read again for after something may have changed them: the command that changes them
 /// runs after the pass that sent it.
 const OWN_DUE: u8 = 3;
+/// Most earlier choices kept for Undo to go back to.
+const MAX_PAST: usize = 32;
 /// The line that says what Enter adds: its height, and the size of its letters.
 const ADDS: f32 = 48.0;
 const ADDS_TEXT: f32 = 18.0;
@@ -257,6 +259,10 @@ pub struct Glyphs {
     lead_at: usize,
     /// Where a range starts.
     anchor: Arc<str>,
+    /// What was chosen before, the latest last: an Undo or Redo that takes the chosen letters goes back to it.
+    past: Vec<(Vec<Arc<str>>, Arc<str>)>,
+    /// Undo or Redo was asked for: the chosen letters the font had when it was.
+    stepped: Option<Vec<Arc<str>>>,
     /// What was chosen before the drag over the letters that is going on.
     band: Option<Vec<Arc<str>>>,
     /// The window's letter as last seen: another one came from outside.
@@ -318,6 +324,8 @@ impl Default for Glyphs {
             lead: "".into(),
             lead_at: 0,
             anchor: "".into(),
+            past: Vec::new(),
+            stepped: None,
             band: None,
             held: "".into(),
             told: Vec::new(),
@@ -389,18 +397,45 @@ impl Glyphs {
 
     /// Makes `names` the chosen letters, `lead` the one the right pane shows.
     fn choose(&mut self, names: Vec<Arc<str>>, lead: &Arc<str>, cx: &mut PlaceCx<'_>) {
+        if names.len() > 1 {
+            cx.hold_several(lead);
+        } else {
+            cx.hold(lead);
+        }
+        self.mark(names, lead, cx);
+    }
+
+    /// The letter the window holds is the chosen one here too. Nobody asked for it.
+    fn take_over(&mut self, name: &Arc<str>, cx: &mut PlaceCx<'_>) {
+        self.anchor = Arc::clone(name);
+        self.mark(vec![Arc::clone(name)], name, cx);
+    }
+
+    fn mark(&mut self, names: Vec<Arc<str>>, lead: &Arc<str>, cx: &mut PlaceCx<'_>) {
+        if !self.lead.is_empty() && self.lead != *lead {
+            if self.past.len() >= MAX_PAST {
+                self.past.remove(0);
+            }
+            let before = if self.picked.is_empty() { vec![Arc::clone(&self.lead)] } else { self.picked.clone() };
+            self.past.push((before, Arc::clone(&self.lead)));
+        }
         self.on = names.iter().cloned().collect();
         self.picked = names;
         self.lead = Arc::clone(lead);
         self.lead_at = self.grid.place_of(lead).unwrap_or(self.lead_at);
-        cx.hold(lead);
-        self.held = Arc::clone(&cx.focus.glyph);
+        self.held = Arc::clone(&cx.glyph);
         self.tell(cx);
     }
 
     fn choose_one(&mut self, name: &Arc<str>, cx: &mut PlaceCx<'_>) {
         self.anchor = Arc::clone(name);
         self.choose(vec![Arc::clone(name)], name, cx);
+    }
+
+    /// Chooses `name` although nobody picked it: the letter before is gone or is not in the list.
+    fn fall_to(&mut self, name: &Arc<str>, cx: &mut PlaceCx<'_>) {
+        cx.hold_own(name);
+        self.take_over(name, cx);
     }
 
     /// Writes the choice where the menus read what they act on.
@@ -571,7 +606,7 @@ impl Glyphs {
 
     /// Opens Edit with the panel Batch Edit, which is for the chosen letters while the one that is held is among them.
     fn change(&self, cx: &mut PlaceCx<'_>) {
-        cx.open_in_edit(super::Seen::letter(&cx.focus.glyph));
+        cx.open_in_edit(super::Seen::letter(&cx.glyph));
         cx.fire(CommandRef::with_params("window.togglePanel", json!({ "panel": super::edit::panels::batch::DEF.id, "show": true })));
     }
 
@@ -636,6 +671,8 @@ impl Glyphs {
         self.lead = "".into();
         self.picked.clear();
         self.on.clear();
+        self.past.clear();
+        self.stepped = None;
         self.show.find.clear();
         self.show.also.clear();
         if !self.sent && !matches!(self.show.set, Set::All | Set::Kind(_) | Set::Missing) {
@@ -677,8 +714,34 @@ impl Glyphs {
         self.grid.reveal = Some(Arc::clone(name));
     }
 
+    /// After an Undo or Redo that took chosen letters out of the font: chooses those of them that are left, or what
+    /// was chosen before. `false` when the step took none, or nothing chosen before is left.
+    fn step_back(&mut self, width: f32, cx: &mut PlaceCx<'_>, words: &GlyphsWords, kinds: &LetterWords) -> bool {
+        let Some(had) = self.stepped.take() else { return false };
+        let font = Arc::clone(&cx.view.doc.font);
+        let there = |n: &Arc<str>| font.glyph(n).is_some();
+        if had.iter().all(there) {
+            return false;
+        }
+        let mut names: Vec<Arc<str>> = had.into_iter().filter(|n| there(n)).collect();
+        let mut lead = names.first().cloned();
+        while names.is_empty() {
+            let Some((before, led)) = self.past.pop() else { return false };
+            names = before.into_iter().filter(|n| there(n)).collect();
+            lead = if names.contains(&led) { Some(led) } else { names.first().cloned() };
+        }
+        let Some(lead) = lead else { return false };
+        self.reveal(&lead, width, cx, words, kinds);
+        self.anchor = Arc::clone(&lead);
+        self.choose(names, &lead, cx);
+        true
+    }
+
     /// Takes over what was chosen elsewhere: the letter of the window, or the selection a command made.
     fn follow(&mut self, width: f32, cx: &mut PlaceCx<'_>, words: &GlyphsWords, kinds: &LetterWords) {
+        if self.step_back(width, cx, words, kinds) {
+            return;
+        }
         let arrived = std::mem::take(&mut self.arrived);
         if let Some(first) = arrived.first().cloned() {
             // Laid for the font as it is now, so that only a set that hides the glyph is cleared.
@@ -687,7 +750,7 @@ impl Glyphs {
             self.choose(arrived, &first, cx);
             return;
         }
-        let focus = Arc::clone(&cx.focus.glyph);
+        let focus = Arc::clone(&cx.glyph);
         let to_choose = std::mem::take(&mut self.to_choose);
         if let Some(first) = to_choose.first().cloned().filter(|_| self.sent) {
             self.anchor = Arc::clone(&first);
@@ -699,7 +762,7 @@ impl Glyphs {
             if focus.is_empty() {
                 self.tell(cx);
             } else {
-                self.choose_one(&focus, cx);
+                self.take_over(&focus, cx);
             }
             return;
         }
@@ -707,11 +770,11 @@ impl Glyphs {
             // The letter was taken out: the one that stands in its place now is chosen.
             let at = self.lead_at.min(self.grid.len().saturating_sub(1));
             match self.grid.item(at).map(|i| Arc::clone(i.name())) {
-                Some(next) => self.choose_one(&next, cx),
+                Some(next) => self.fall_to(&next, cx),
                 None => self.held = focus,
             }
         } else if focus != self.held {
-            self.choose_one(&focus, cx);
+            self.take_over(&focus, cx);
             self.reveal(&focus, width, cx, words, kinds);
             self.lead_at = self.grid.place_of(&focus).unwrap_or(0);
         }
@@ -762,14 +825,15 @@ impl Glyphs {
         } else if first || self.grid.place_of(&self.lead).is_some() {
             self.grid.reveal.get_or_insert_with(|| Arc::clone(&self.lead));
         } else if let Some(name) = self.grid.item(0).map(|i| Arc::clone(i.name())) {
-            self.choose_one(&name, cx);
+            self.fall_to(&name, cx);
             self.grid.reveal = Some(name);
         } else if cx.view.doc.font.glyph(&self.lead).is_none() {
             // Nothing shows: a letter the font lacks is chosen only while one sees it.
             let held = Arc::clone(&self.held);
             let there = cx.view.doc.font.glyph(&held).is_some();
             self.anchor = Arc::clone(&held);
-            self.choose(there.then(|| Arc::clone(&held)).into_iter().collect(), &held, cx);
+            cx.hold_own(&held);
+            self.mark(there.then(|| Arc::clone(&held)).into_iter().collect(), &held, cx);
         }
     }
 
@@ -1340,6 +1404,17 @@ impl Place for Glyphs {
         finds
     }
 
+    /// The step is the font's: Glyphs only notes what was chosen before it is taken.
+    fn undo(&mut self, _: bool, cx: &mut PlaceCx<'_>) -> bool {
+        let font = Arc::clone(&cx.view.doc.font);
+        let chosen = self.picked.iter().chain([&self.lead, &self.held]).filter(|n| font.glyph(n).is_some());
+        let mut had: Vec<Arc<str>> = Vec::new();
+        let mut seen = HashSet::new();
+        had.extend(chosen.filter(|n| seen.insert(Arc::clone(n))).cloned());
+        self.stepped = Some(had);
+        false
+    }
+
     fn open(&mut self, at: &Value, _: &mut PlaceCx<'_>) {
         self.showed = false;
         if !self.lead.is_empty() {
@@ -1492,6 +1567,7 @@ pub(super) fn take_menus(app: &mut GlyphCraftApp, master: Option<&str>) {
         }
         app.view_changed();
     }
+    crate::places::frame::old_window::note(app);
 }
 
 #[cfg(test)]

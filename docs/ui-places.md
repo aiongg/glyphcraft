@@ -115,6 +115,9 @@ one comes back to the window.
 | `weight_cluster` | glyphs that stand on each other, drawn at each stop of every axis instead of the letters |
 | `has_foot`, `foot` | the row at the bottom of the window; without them it is not there |
 | `key` | what a plain key does here. Name the key in the tooltip of the control that does the same, or in its row of a menu |
+| `read` | making ready what you keep for each font, before anybody asks for it: called whenever the window reads the font while the place shows. Another font may come before you show this one, so give nothing up here |
+| `line`, `lead` | for the place whose lines have places of their own on the axes, which is Edit: the line in use and where it stands, and what the strip, a command or the linked side asks of it (`edit/asked.rs`) |
+| `carry` | taking along what you remember by its place on the axes or by its number in the font. Every place that was made is told of each font that is read, also one that does not show |
 | `open` | going to a thing of this place, from `cx.go("edit", json!({"tool": "space", "glyph": "n", "side": "left"}))` |
 | `settle` | forgetting your drag: the window made the change you had open an undo step |
 | `hidden` | stopping what works for you on other threads: the slot shows another place now |
@@ -128,7 +131,8 @@ one comes back to the window.
 ## Rules
 
 - **State lives in your struct**, one value per slot of the window. No globals, no fixed egui ids: start ids from
-  `cx.slot`. Letter and weight are `cx.focus`; change the letter with `cx.hold(name)`.
+  `cx.slot`. The letter is `cx.glyph`; change it with `cx.hold(name)`, or `cx.hold_several(name)` where
+  several are chosen. The one a person picked opens in Edit when one goes there by the bar.
 - **Read through `cx.view`**: `get(name)` is the letter at the held weight, `at(i)` the font at another weight, `doc`
   the font with its weights, order and facts. A letter between two drawings arrives one pass later, so ask
   `doc.font.glyph(name)` whether it exists. Shaped lines come from `cx.lines(&ask)`, which never waits for a font to be
@@ -147,15 +151,22 @@ one comes back to the window.
   You cannot lose it: any other command, another letter, weight or place, an undo, a save and closing the window make it
   an undo step first and then call your `settle`. Forget the drag there, or a button still held begins it again.
   `cx.changing()` says whether it is still open.
-- **One row of weights.** Change the weight with `cx.hold_weight`. The strip at the bottom (`frame/weights_row.rs`, its
+- **One place on the axes** for each side of the window (`frame/sides.rs`). `cx.stand()` says where that is, as a value on every
+  axis and the master there (`shared/stand.rs`); `cx.move_to(stand)` and `cx.move_to_master(id)` go elsewhere. What is
+  read from `cx.view` in the rest of the pass is of the new place. Edit stands where its line in use does, and so does a screen
+  that is linked beside it: `cx.is_led()` says so, and `move_to` then moves that line. Any other screen has the place of its
+  side, and two linked screens share one. While a value is dragged, call `cx.drag_to(stand)` in every pass instead: a line has
+  the place once the drag ends. `cx.visit()` is a number for the going there: what is chosen for as long as one stays keeps it,
+  since somebody who goes elsewhere and back gets another one. Whatever changes what shows where goes through
+  `Places::hand_over`, so that no side jumps. `cx.go_at(place, stand, at)` opens another place at a stand and moves no line.
+- **One row of weights.** The strip at the bottom (`frame/weights_row.rs`, its
   axes in `frame/scales.rs`) shows every axis the font has drawings along in the same way: a head with name, number and
   reset, the held letter at every stop, a track. As many axes as fit stand open, the rest with head and track only; a press
   on a head opens its axis and closes the one unused longest. Animate Axes leads the axis used last to both ends and back,
-  and every text and place that follows the held weight goes along. The stops of the row's own axis are the weights in
-  `doc.weights`; those of a further axis are the places where something is drawn. A further axis moves the row for the
-  whole window: `doc.weights`, `doc.start` and every text go along, and the held weight stays as heavy. Don't make such a
-  control in a place. A place on the axes that is no weight of the row is held with `cx.hold_at(location)`, a drawing with
-  `cx.hold_drawing(master)`; both move the row there after the pass. `doc.scales` says where the row stands, `doc.names`
+  and in Edit the line in use goes along. The stops of the row's own axis are the weights in
+  `doc.weights`; those of a further axis are the places where something is drawn. Along a further axis `doc.weights` and
+  `doc.start` go along, and the held weight stays as heavy. In Edit the line in use goes along and no other
+  ([`ui-canvas.md`](ui-canvas.md)). Don't make such a control in a place. `doc.scales` says where the row stands, `doc.names`
   what it calls each weight. Between the drawings of a further axis everything is calculated and cannot be drawn on.
   "Every weight" means those of the row. While one looks at a place between two weights, the row has one more, named by its
   number, at `doc.passing`; it goes once nobody holds it. Keep no place of a weight in the row over a pass: keep its
@@ -266,6 +277,8 @@ Add to them rather than making a second one.
 | `kit/` | buttons, segments, lists, slider, fields, chips, words, and signs (`kit/sign.rs`): an icon with a number where a sentence would stand. The name you give a control is how tests and agents find it |
 | `kit/panel/` | what panels, popovers and dialogs are made of: the body with its bottom row, sections, fields for numbers and text, lists, sliders, segments, switches, chips, rows, the rows of layers, the strip of glyphs, a list with search. Its sizes are in `tokens::part`. The head of `kit/panel/mod.rs` has the rules all of them keep |
 | `properties/` | the values of what is selected, the same in every place: say what it is as a `Thing`, and `Properties` shows its form. One file for each kind of thing; the head of `properties/mod.rs` says how to fill one |
+| `shared/stand.rs`, `shared/rows.rs` | `Stand` is a place on the axes, with a value for each of them and the master one stands at. `cx.view_at(&stand)` is the font there, whatever the window holds: its row of weights always has that place in it, a master past the end of the row and a place where the masters don’t blend too. The window keeps the rows, so ask in every pass |
+| `shared/followed.rs` | Which one of a list is the same thing once the list changed, for what has no id: a style, an axis, a point of a map. `followed(before, now, i, called, akin)` gives its place, and `None` where nothing tells which one it is: several steps can be taken back at once, so that another one has its number. Whoever keeps a choice by its number asks it at every change of the font |
 | `shared/line.rs` | a line of letters with kerning, given as they stand from left to right: draw it, and ask which letter or side a point is on. A letter whose masters don’t match stands pale as the nearest master has it (`View::shown_at`), so that it keeps its room. It does not shape |
 | `shared/cell.rs` | a letter in a cell of a list, pale or by its name while it is not drawn: `letter` on a baseline, `fitted` for a mark, `line` for several. Every list of letters draws with it |
 | `shared/order.rs` | the letters by kind; `Order::reads` says which of two letters side by side is read first and which direction kerns them |
@@ -412,8 +425,8 @@ the ranking by speakers are the owner's decision; keep them.
 ## Known limits
 
 - **One way leads to drawing** (`PlaceCx::open_in_edit`). A place hands it what the person looked at (`Seen`): the letters in
-  the form they show in, the word, the features it is set with, the drawing, and the tool Edit opens with; the held weight
-  goes along by itself. Edit puts the word, or several letters side by side, into a line of its own unless a text there has the word.
+  the form they show in, the word, the features it is set with, the drawing, and the tool Edit opens with; the place
+  on the axes goes along by itself. Edit puts the word, or several letters side by side, into a line of its own unless a text there has the word.
   An Edit that already shows beside takes the letters itself.
 - **Escape in Edit leads back** to a place that `returns`, once nothing is selected, and only when something pressed there led
   to Edit. Who came by the bar stays: Escape lets go of the selection, then of the letter.

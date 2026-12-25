@@ -157,7 +157,7 @@ fn widest(em: f64) -> f64 {
 impl Draw {
     /// Which stem of the engine's `stem` is; `None` when its edges have no points of their own to move.
     fn movable(&mut self, cx: &mut PlaceCx<'_>, edited: &Edited, stem: Stem) -> Option<usize> {
-        let held = Arc::clone(&cx.focus.glyph);
+        let held = Arc::clone(&cx.glyph);
         let font = Arc::clone(&cx.view.doc.font);
         let known = self.measured.as_ref().is_some_and(|m| Arc::ptr_eq(&m.font, &font) && m.glyph == held && m.layer == edited.layer);
         if !known {
@@ -173,7 +173,7 @@ impl Draw {
 
     /// The thickness the held letter should have.
     fn main_stem(&self, cx: &PlaceCx<'_>) -> Option<f64> {
-        let by = straight(&cx.view.doc, &cx.focus.glyph)?;
+        let by = straight(&cx.view.doc, &cx.glyph)?;
         self.thick.of(&cx.view.get(&by), cx.view.em())
     }
 
@@ -247,7 +247,7 @@ impl Draw {
         if by.abs() < 1e-6 {
             return;
         }
-        let held = Arc::clone(&cx.focus.glyph);
+        let held = Arc::clone(&cx.glyph);
         let most = widest(cx.view.em());
         let Some(index) = self.movable(cx, edited, stem) else {
             cx.say(words.no_stem.as_str());

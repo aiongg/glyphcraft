@@ -13,6 +13,7 @@ use glyphcraft_render::Style;
 use super::super::lay::{Laid, Letter, Line};
 use super::fit::Fit;
 use super::page::UNIT;
+use crate::places::shared::store::WeightKey;
 use crate::places::tokens::drawn_picture;
 
 /// The least room of the box of a letter without a picture, in ems.
@@ -54,7 +55,8 @@ impl Sheet<'_> {
             return None;
         }
         let mut parts = Parts::default();
-        let mut known: HashMap<(usize, Arc<str>), Option<Arc<ColorArt>>> = HashMap::new();
+        // The letters with colors, by the weight of their line and their name.
+        let mut known: HashMap<WeightKey, HashMap<Arc<str>, Option<Arc<ColorArt>>>> = HashMap::new();
         let top = self.laid.lines.first().map_or(0.0, |line| line.top);
         // From the points a page is laid out at to pixels.
         let zoom = self.em / f64::from(UNIT);
@@ -68,6 +70,7 @@ impl Sheet<'_> {
             let left = if line.to_left { f64::from(width) - self.edge - line.width * scale } else { self.edge };
             let base = y(line.base).round();
             let fit = self.fit.map(|fit| (fit, line.view.key()));
+            let known = known.entry(line.view.key()).or_default();
             for letter in &line.letters {
                 let mut at = (left + letter.x * scale, base - letter.y * scale);
                 if self.fit.is_some() {
@@ -78,7 +81,7 @@ impl Sheet<'_> {
                     parts.ink.extend(Affine::translate(at) * lacking(letter.drawn.width, units));
                     continue;
                 }
-                let art = known.entry((line.view.weight, Arc::clone(&letter.name))).or_insert_with(|| color(line, letter).map(Arc::new));
+                let art = known.entry(Arc::clone(&letter.name)).or_insert_with(|| color(line, letter).map(Arc::new));
                 if let Some(art) = art {
                     parts.colors.push(PlacedColor { at: [at.0, at.1], art: Arc::clone(art) });
                     continue;

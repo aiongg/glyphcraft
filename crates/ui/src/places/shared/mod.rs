@@ -9,6 +9,9 @@
 //! | [`axis_names`] | what an axis of the font is called |
 //! | [`weights`] | the row of weights: which there are, which are drawn, how one blends out of the masters |
 //! | [`order`] | the letters in the order lists show them, by kind; sets and search |
+//! | [`followed`] | which one of a list without ids is the same thing once the list changed |
+//! | [`stand`] | a place on the axes, the weight like any other axis |
+//! | [`rows`] | the font at such a place, with its row of weights, kept for the whole window |
 //! | [`store`] | a letter's outline, width and sides at a weight, kept until the letter changes; [`store::View`] |
 //! | [`line`] | a line of letters with kerning: where each stands, what a point hits |
 //! | [`ink`] | filling letters, kept as meshes |
@@ -27,6 +30,7 @@
 pub mod axis_names;
 pub mod cell;
 pub mod doc;
+pub mod followed;
 pub mod heading;
 pub mod ink;
 pub mod language_list;
@@ -39,8 +43,10 @@ pub mod order;
 pub mod pan;
 pub mod part_names;
 pub mod ready_sets;
+pub mod rows;
 pub mod rulers;
 pub mod scripts;
+pub mod stand;
 pub mod store;
 pub mod turned;
 pub mod weights;

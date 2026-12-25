@@ -168,7 +168,7 @@ fn several_chosen_letters_open_side_by_side_in_edit() {
         let old = &t.app.view;
         passes.push((
             slot.place,
-            slot.focus.glyph.to_string(),
+            t.app.places.as_ref().unwrap().glyph_of(false).to_string(),
             strip,
             old.tabs.font_view_shows(),
             old.glyph.clone(),
@@ -492,6 +492,22 @@ fn a_letter_that_is_taken_out_leaves_the_next_one_chosen() {
     t.ok("engine.execute", json!({"command": "glyph.removeGlyph", "params": {"glyphs": ["n"], "components": "remove", "metricsKeys": "dissolve"}}));
     t.frames(3);
     assert_eq!((first(&mut t)["glyph"].clone(), chosen(&t)), (json!("o"), vec!["o".to_string()]));
+}
+
+#[test]
+fn undo_of_an_added_letter_chooses_what_was_chosen_before_it() {
+    let mut t = glyphs();
+    let before = (first(&mut t)["glyph"].clone(), chosen(&t));
+    key(&mut t, "Insert", json!({}));
+    t.frames(3);
+    t.ok("ui.text", json!({"text": "é"}));
+    t.frames(3);
+    press(&mut t, "Add 1 Glyphs");
+    assert_eq!(chosen(&t), ["eacute"]);
+    t.ok("ui.menu.invoke", json!({"command": "edit.undo"}));
+    t.frames(3);
+    assert!(!has(&t, "eacute"));
+    assert_eq!((first(&mut t)["glyph"].clone(), chosen(&t)), before);
 }
 
 /// The languages a font with the letters `drawn` and the empty ones `empty` suggests.

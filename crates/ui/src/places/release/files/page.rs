@@ -148,7 +148,7 @@ impl Files {
                 let there = if plan.there > 0 { words.there.fill(&[("n", t.count(plan.there).as_str())]) } else { String::new() };
                 panel::over_list(ui, &folder.to_string_lossy(), &there);
             }
-            let letters = parts::own_letters(&doc, SAMPLE).unwrap_or_else(|| vec![Arc::clone(&cx.focus.glyph)]);
+            let letters = parts::own_letters(&doc, SAMPLE).unwrap_or_else(|| vec![Arc::clone(&cx.glyph)]);
             panel::list(ui, |ui| {
                 for (nth, file) in plan.files.iter().take(SHOWN).enumerate() {
                     let of = |style: &&weights::family::Style| {
