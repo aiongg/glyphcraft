@@ -446,8 +446,8 @@ that is off, and the number in the button follows. A glyph that is off is pale i
 The view opens when the panel is opened with a recipe and when somebody changes the recipe, not for a panel that is there
 when the app starts, and not for coming back to Edit from another place. Escape, its cross and Close close it with the panel;
 a tool that is chosen, another place, or anything that opens on the canvas, closes it alone. Nothing is applied by that, and
-every glyph takes part again. After the button both close, but the panel stays when glyphs were skipped, for Last Run. The
-icon of the panel stays in its column. Batch Edit… in Glyphs opens the view also when the panel is open already. With Edit on
+every glyph takes part again. After the button both close, but the panel stays when glyphs were skipped, for Last Run, and
+both stay when the recipe or the choice of glyphs was changed during the run. The icon of the panel stays in its column. Batch Edit… in Glyphs opens the view also when the panel is open already. With Edit on
 both sides the view is the first one's, as the panels are. While the view is open no key, no menu row, no answer of Search
 and no dropped image changes the glyph under it or what is selected there (`Place::covers`, `frame/covered.rs`); all but a
 key say so. Files that were being chosen for Add Image and a paste that was being read when the view opened still arrive.
