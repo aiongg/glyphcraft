@@ -216,7 +216,7 @@ Add to them rather than making a second one.
 | `kit/` | buttons, segments, lists, slider, fields, chips, words, and signs (`kit/sign.rs`): an icon with a number where a sentence would stand. The name you give a control is how tests and agents find it |
 | `kit/panel/` | what panels, popovers and dialogs are made of: the body with its bottom row, sections, fields for numbers and text, lists, sliders, segments, switches, chips, rows, the rows of layers, the strip of glyphs, a list with search. Its sizes are in `tokens::part`. The head of `kit/panel/mod.rs` has the rules all of them keep |
 | `properties/` | the values of what is selected, the same in every place: say what it is as a `Thing`, and `Properties` shows its form. One file for each kind of thing; the head of `properties/mod.rs` says how to fill one |
-| `shared/line.rs` | a line of letters with kerning, given as they stand from left to right: draw it, and ask which letter or side a point is on. It does not shape |
+| `shared/line.rs` | a line of letters with kerning, given as they stand from left to right: draw it, and ask which letter or side a point is on. A letter whose masters don’t match stands pale as the nearest master has it (`View::shown_at`), so that it keeps its room. It does not shape |
 | `shared/cell.rs` | a letter in a cell of a list, pale or by its name while it is not drawn: `letter` on a baseline, `fitted` for a mark, `line` for several. Every list of letters draws with it |
 | `shared/order.rs` | the letters by kind; `Order::reads` says which of two letters side by side is read first and which direction kerns them |
 | `shared/letters.rs` | the list of letters on the left |
