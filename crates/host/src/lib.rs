@@ -2,6 +2,7 @@
 //!
 //! | Module | What it does |
 //! |---|---|
+//! | [`agents`] | what a person lets agents do in the open window, and the folders they have |
 //! | [`services`] | [`Host`](services::Host): one call per frame or wake-up for the settings folder, the recovery copies, the extension folders, files changed on disk and External Preview |
 //! | [`launch`] | what a start opens: a file, a `glyphcraft://` URL or nothing, with the Start Window rule |
 //! | [`external_preview`] | External Preview: the page a trusted device opens to watch the active tab |
@@ -15,6 +16,8 @@
 //! calls or view state.
 #![forbid(unsafe_code)]
 
+#[cfg(not(target_arch = "wasm32"))]
+pub mod agents;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod external_preview;
 pub mod hinting_preview;

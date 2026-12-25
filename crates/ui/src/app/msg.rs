@@ -57,6 +57,8 @@ pub enum ViewMsg {
     /// Select this, whose numbers are of the drawing the next message's command makes
     /// ([`Tools::select_for_next`](crate::canvas::tools::Tools::select_for_next)). Post it right before that command.
     SelectForNext(Box<Selection>),
+    /// A change on the page AI Agents of Settings.
+    Agents(crate::control::agents::Change),
     /// Show this glyph in the glyph panels.
     SelectGlyph(String),
     /// Show or hide a panel.

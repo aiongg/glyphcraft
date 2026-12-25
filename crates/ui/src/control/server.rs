@@ -8,7 +8,8 @@
 //! `craft::automation` [`ControlRequest`] with the reply deadline, and the UI thread is woken. Only requests are
 //! read: a line must be a JSON object with a string `method`, or the connection gets one error reply and is closed,
 //! so the body of an HTTP request a web page sends to the port never runs. There is no authentication
-//! (`docs/control-protocol.md`): the listener is on only when the app is started with `--control`.
+//! (`docs/control-protocol.md`): the listener is on only when the app is started with `--control`. Agents a person let
+//! into the window (`agents.rs`) come through the suite's server instead, which has them sign in, and `calls.rs`.
 //!
 //! UI thread: [`ControlChannel`] hands over the requests between frames ([`logic`]); window input replies wait until
 //! the passes have carried the input, screenshots go through the channel's capture queue, and `ui.wait` replies are
@@ -71,8 +72,24 @@ pub(super) struct Incoming {
 }
 
 impl Incoming {
+    /// A request without progress that nothing cancels.
+    pub(super) fn plain(request: ControlRequest) -> Incoming {
+        Incoming { request, token: Token::new(), progress: false, registered: None }
+    }
+
+    /// A request that `token` cancels and that says how far it is.
+    pub(super) fn call(request: ControlRequest, token: Arc<Token>) -> Incoming {
+        Incoming { request, token, progress: true, registered: None }
+    }
+
+    /// Whether the request may still run.
+    #[cfg(test)]
+    pub(super) fn starts(&self) -> bool {
+        self.request.dispatch.start()
+    }
+
     /// What cancels the request's command and takes its progress.
-    fn work(&self) -> Work {
+    pub(super) fn work(&self) -> Work {
         let report: Option<work::Report> = self.progress.then(|| {
             let to = self.request.reply.clone();
             let (last, sent) = (Cell::new(None::<Instant>), Cell::new(0u32));
@@ -95,8 +112,8 @@ impl Incoming {
 
 /// The listener and the requests and replies waiting on the UI thread.
 pub struct Server {
-    /// The bound address.
-    pub addr: SocketAddr,
+    /// The address of this file's listener; `None` when the requests come through the suite's server.
+    addr: Option<SocketAddr>,
     requests: Receiver<Incoming>,
     /// Requests that wait until what the person did has settled, oldest first.
     pub(super) held: VecDeque<Incoming>,
@@ -127,13 +144,24 @@ impl Drop for Server {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Release);
         // The accept loop blocks in `accept`: a connection wakes it to see the flag.
-        let _ = TcpStream::connect_timeout(&self.addr, Duration::from_millis(500));
+        if let Some(addr) = &self.addr {
+            let _ = TcpStream::connect_timeout(addr, Duration::from_millis(500));
+        }
     }
 }
 
 impl Server {
-    /// Serves `listener`; `ctx` is woken when a request arrives.
-    pub fn start(listener: TcpListener, ctx: egui::Context) -> std::io::Result<Server> {
+    /// Takes the requests of agents from the suite's server.
+    pub fn agents(requests: Receiver<ControlRequest>, ctx: egui::Context) -> std::io::Result<Server> {
+        let (to_ui, incoming) = channel::<Incoming>();
+        let stop = Arc::new(AtomicBool::new(false));
+        let stopped = Arc::clone(&stop);
+        std::thread::Builder::new().name("agent-calls".into()).spawn(move || super::calls::forward(&requests, &to_ui, &ctx, &stopped))?;
+        Ok(Server::new(None, incoming, stop))
+    }
+
+    /// Serves `listener`; `ctx` is woken when a request arrives. Answers its address too.
+    pub fn start(listener: TcpListener, ctx: egui::Context) -> std::io::Result<(Server, SocketAddr)> {
         let addr = listener.local_addr()?;
         let (to_ui, requests) = channel::<Incoming>();
         let running = Running::default();
@@ -171,7 +199,11 @@ impl Server {
                 }
             }
         })?;
-        Ok(Server {
+        Ok((Server::new(Some(addr), requests, stop), addr))
+    }
+
+    fn new(addr: Option<SocketAddr>, requests: Receiver<Incoming>, stop: Arc<AtomicBool>) -> Server {
+        Server {
             addr,
             requests,
             held: VecDeque::new(),
@@ -181,7 +213,7 @@ impl Server {
             elements: Vec::new(),
             next_token: 0,
             stop,
-        })
+        }
     }
 
     /// Whether replies wait on frames.
@@ -423,6 +455,7 @@ fn answer_elements(app: &mut GlyphCraftApp, server: &mut Server, all: bool) {
 /// The end of a UI pass: screenshots due are issued, and replies waiting on window input go out once it has run.
 pub fn after_ui(app: &mut GlyphCraftApp, ctx: &egui::Context) {
     let input_idle = app.control.input == Input::Idle;
+    let dropped = std::mem::take(&mut app.control.dropped);
     let Some(server) = app.control.server.as_mut() else { return };
     let host = WindowHost::of(ctx);
     server.channel.captures.note_pass();
@@ -431,7 +464,7 @@ pub fn after_ui(app: &mut GlyphCraftApp, ctx: &egui::Context) {
     if !server.after_input.is_empty() {
         // Escape closes a dialog's window on the press: the release would wait for a pass of that window forever.
         let closed = app.control.queued_in.is_some_and(|window| window != egui::ViewportId::ROOT && !host.is_open(window));
-        if host.take_injected_withdrawn() {
+        if host.take_injected_withdrawn() || dropped {
             for (to, _) in server.after_input.drain(..) {
                 let _ = to.send(json!({"ok": false, "error": INPUT_CANCELLED}));
             }

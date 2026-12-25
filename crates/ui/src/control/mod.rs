@@ -15,7 +15,10 @@
 //!   window is idle ([`after_ui`]). A request that reads the windows' elements (`elements::reads`) is answered once
 //!   the frames after it have been drawn.
 
+pub mod agents;
 mod app;
+#[cfg(not(target_arch = "wasm32"))]
+mod calls;
 mod context_menu;
 mod dialogs;
 mod elements;
@@ -34,6 +37,9 @@ mod times;
 mod wait;
 mod window_input;
 
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::indexing_slicing)]
+pub(crate) mod agents_tests;
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::indexing_slicing)]
 mod audit_tests;
@@ -82,6 +88,7 @@ pub type Method = fn(&mut GlyphCraftApp, &Value) -> Result<Value, String>;
 
 /// Every module's methods.
 pub const MODULES: &[&[(&str, Method)]] = &[
+    agents::METHODS,
     app::METHODS,
     context_menu::METHODS,
     dialogs::METHODS,
@@ -101,6 +108,9 @@ pub const MODULES: &[&[(&str, Method)]] = &[
 /// (`answer` takes them before [`dispatch`]). Headless hosts refuse them.
 const WINDOW_METHODS: &[&str] = &["control.cancel", "ui.screenshot", "ui.wait"];
 
+/// Methods for agents a person let into the window, answered beside the window's thread (`calls.rs`).
+const CALLS: &[&str] = &["call.cancel", "call.start", "call.wait"];
+
 /// Methods of the protocol whose package is not built yet: `(method or prefix ending in `.`, package)`. A package
 /// that adds its methods to [`MODULES`] removes its line here.
 pub const LATER: &[(&str, &str)] = &[];
@@ -108,6 +118,7 @@ pub const LATER: &[(&str, &str)] = &[];
 /// Methods that only read, beside `engine.execute` of a query ([`only_reads`]). A request for one of them leaves what
 /// happens next to whoever acted last; any other method, also one that is missing here, makes that the request.
 const READS: &[&str] = &[
+    "agent.folders",
     "app.state",
     "control.cancel",
     "control.methods",
@@ -128,12 +139,21 @@ const READS: &[&str] = &[
 /// kept of it knows that it is the person's ([`file_access::Reader`]), so that no method tells it to a confined request.
 pub const OWN: Scope = Scope::PERSON;
 
+/// What a request gets that would act on the window while Settings show.
+const SETTINGS_SHOW: &str = "Settings are open, or the window has yet to be drawn without them, and only the person at the computer uses them. `app.settings` with {\"open\": false} closes Settings that a request opened; `settings.set` changes the font editor's settings";
+
+/// What a request gets that would close or turn over Settings of the person's.
+const SETTINGS_IN_USE: &str = "the person at the computer has Settings open: only they close them or change what they show";
+
 /// Methods whose window input is the pointer's. No key of theirs fires a command, unless they hold modifiers.
 const POINTS: &[&str] = &["ui.click", "ui.drag", "ui.move", "ui.wheel"];
 
 /// Frames until what a press or a request began has settled: a dialog gives its answer a frame after the press, that posts
 /// a command, and the command runs in the frame after.
 pub(crate) const SETTLES: u64 = 4;
+
+/// Frames in which what a request held down is let go, one key or button each.
+const LETS_GO: u64 = 16;
 
 /// Most drains for messages that post further messages.
 const MOST_DRAINS: usize = 8;
@@ -203,6 +223,13 @@ pub struct Control {
     person_at: Option<Moment>,
     /// Since when requests wait for a pass ([`waits_for_pass`]).
     behind: Option<Moment>,
+    /// Who has Settings open in the window with places, until a pass was drawn without them. Those that a request opened are
+    /// the person's once the person does anything.
+    settings: Option<By>,
+    /// Window input of a request was dropped, and who sent it was not told.
+    dropped: bool,
+    /// Since when what a request held down is being let go ([`end_input`]).
+    lets_go: Option<Moment>,
     /// The first pass after the last frame, and the passes that drew no frame.
     drawn: Option<Moment>,
     undrawn: u64,
@@ -220,6 +247,9 @@ pub struct Control {
     written: u64,
     #[cfg(not(target_arch = "wasm32"))]
     server: Option<server::Server>,
+    /// Agents the person lets into this window.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub agents: Option<agents::Agents>,
 }
 
 impl Control {
@@ -232,10 +262,15 @@ impl Control {
     /// Answers requests from a listener on `127.0.0.1:port`, bound earlier; `ctx` is woken when one arrives.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn listen(&mut self, listener: std::net::TcpListener, ctx: &egui::Context) -> std::io::Result<std::net::SocketAddr> {
-        let server = server::Server::start(listener, ctx.clone())?;
-        let addr = server.addr;
+        let (server, addr) = server::Server::start(listener, ctx.clone())?;
         self.server = Some(server);
         Ok(addr)
+    }
+
+    /// Answers no more requests; those that wait are dropped.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn close(&mut self) {
+        (self.server, self.stage) = (None, None);
     }
 
     /// The scope of whoever acted last. Without automation roots only the frames that carry a request's window input are
@@ -376,7 +411,7 @@ pub(crate) fn frames_before(app: &GlyphCraftApp, method: &str, params: &Value) -
             elements::activate(ctx);
             elements::FRAMES
         }
-        Some(ctx) if crate::places::frame::left_behind(app, ctx).is_some() => 1,
+        Some(ctx) if settings_close(app) || crate::places::frame::left_behind(app, ctx).is_some() => 1,
         _ => 0,
     }
 }
@@ -414,6 +449,10 @@ fn run(app: &mut GlyphCraftApp, method: &str, params: &Value) -> Result<Value, S
 }
 
 fn run_method(app: &mut GlyphCraftApp, method: &str, params: &Value) -> Result<Value, String> {
+    if acts_on_window(method, params) && settings_show(app) {
+        app.control.stage = None;
+        return Err(format!("{method}: {SETTINGS_SHOW}"));
+    }
     let files = written::mark();
     let result = guard::catch_panic(|| dispatch(app, method, params));
     // The next request of the same frame may draw from what this one wrote.
@@ -431,11 +470,88 @@ fn run_method(app: &mut GlyphCraftApp, method: &str, params: &Value) -> Result<V
     }
 }
 
+/// Whether `method` presses, types, chooses or opens a menu in the window.
+fn acts_on_window(method: &str, params: &Value) -> bool {
+    // At a place it opens the menu there.
+    let placed = ["x", "y"].iter().any(|key| params.get(*key).is_some_and(|v| !v.is_null()));
+    let reads = READS.contains(&method) || matches!(method, "ui.render" | "ui.tool.list") || method == "ui.contextMenu.list" && !placed;
+    method.starts_with("ui.") && !reads
+}
+
+/// Whether Settings show in the window with places, or will, while automation roots confine the requests. They say which folders
+/// requests reach. A press or a text of a request there could count as the person's later, when they end the typing in a field,
+/// so none gets there: from the moment they open until a pass was drawn without them, whatever closes and opens them between
+/// two passes.
+fn settings_show(app: &GlyphCraftApp) -> bool {
+    app.control.roots.is_some() && (app.control.settings.is_some() || settings_open(app))
+}
+
+fn settings_open(app: &GlyphCraftApp) -> bool {
+    app.places.is_some() && app.view.settings.open
+}
+
+/// Whether Settings closed since the last pass, for requests that automation roots confine.
+fn settings_close(app: &GlyphCraftApp) -> bool {
+    settings_show(app) && !settings_open(app)
+}
+
+/// Settings open, for whoever this thread works for. Window input that a confined request has on its way ends here, and what it
+/// holds down is let go.
+pub(crate) fn settings_opened(app: &mut GlyphCraftApp) {
+    if app.places.is_none() {
+        return;
+    }
+    let request = file_access::scope().is_request() && !app.control.person_waits;
+    app.control.settings = Some(if request { By::Request } else { By::Person });
+    if app.control.roots.is_some() {
+        end_input(app);
+    }
+}
+
+/// The scope in which open Settings are closed or turned over for whoever this thread works for. A confined request does that
+/// only to Settings a request opened, while the person has done nothing since: Cancel puts back what the person changed.
+pub(crate) fn settings_scope(app: &GlyphCraftApp) -> Result<Scope, String> {
+    let scope = file_access::scope();
+    if !scope.is_request() || !settings_show(app) {
+        return Ok(scope);
+    }
+    // No request is answered until what the person did has settled, so this is the answer to their press.
+    if app.control.person_waits {
+        return Ok(Scope::PERSON);
+    }
+    if app.control.settings == Some(By::Request) { Ok(scope) } else { Err(SETTINGS_IN_USE.into()) }
+}
+
+/// Drops the window input of a request and lets go what it holds down.
+fn end_input(app: &mut GlyphCraftApp) {
+    let now = now(app);
+    let control = &mut app.control;
+    let Some(host) = &control.window else { return };
+    control.dropped |= control.input == Input::InFlight;
+    (control.input, control.queued_in, control.lets_go) = (Input::Idle, None, Some(now));
+    host.end_injection();
+}
+
+/// Gives up on letting go what no window takes: one that closed draws no pass any more, and the request would never settle.
+fn stop_letting_go(control: &mut Control, now: Moment) {
+    let (Some(since), Some(host)) = (control.lets_go, &control.window) else { return };
+    if host.injected_idle() {
+        control.lets_go = None;
+    } else if since.undrawn_until(now) || now.frame.saturating_sub(since.frame) >= LETS_GO {
+        host.cancel_injected();
+        control.dropped |= control.input == Input::InFlight;
+        (control.input, control.queued_in, control.lets_go) = (Input::Idle, None, None);
+    }
+}
+
 /// Runs the method `name`.
 pub fn dispatch(app: &mut GlyphCraftApp, name: &str, params: &Value) -> Result<Value, String> {
     let method = MODULES.iter().flat_map(|methods| methods.iter()).find(|(n, _)| *n == name).map(|(_, m)| *m);
     if let Some(method) = method {
         return method(app, params);
+    }
+    if CALLS.contains(&name) {
+        return Err(format!("`{name}` is for agents let into the open window: here a request takes a `cancelKey` and `progress`"));
     }
     if let Some((_, package)) = LATER.iter().find(|(m, _)| *m == name || (m.ends_with('.') && name.starts_with(m))) {
         return Err(format!("`{name}` is not built yet in this app (it arrives with package {package})"));
@@ -443,9 +559,11 @@ pub fn dispatch(app: &mut GlyphCraftApp, name: &str, params: &Value) -> Result<V
     Err(format!("unknown method `{name}` (see control.methods)"))
 }
 
-/// Every method name the channel answers: what [`dispatch`] runs, in table order, then the window methods.
+/// Every method name the channel answers: what [`dispatch`] runs, in table order, then the window methods and those for
+/// agents let into the window.
 pub fn method_names() -> Vec<&'static str> {
-    MODULES.iter().flat_map(|methods| methods.iter().map(|(n, _)| *n)).chain(WINDOW_METHODS.iter().copied()).collect()
+    let beside = WINDOW_METHODS.iter().chain(CALLS).copied();
+    MODULES.iter().flat_map(|methods| methods.iter().map(|(n, _)| *n)).chain(beside).collect()
 }
 
 /// The control channel's work before the frame: notes the window for window input and, in the desktop app,
@@ -459,7 +577,10 @@ pub fn logic(app: &mut GlyphCraftApp, ctx: &egui::Context) {
         app.control.drawn = Some(now);
     }
     #[cfg(not(target_arch = "wasm32"))]
-    server::logic(app, ctx);
+    {
+        agents::follow(app, ctx);
+        server::logic(app, ctx);
+    }
 }
 
 /// The control channel's work at the end of a UI pass: screenshots due are issued, and replies waiting on window
@@ -471,6 +592,10 @@ pub fn after_ui(app: &mut GlyphCraftApp, ctx: &egui::Context) {
     }
     #[cfg(not(target_arch = "wasm32"))]
     server::after_ui(app, ctx);
+    if ctx.viewport_id() == egui::ViewportId::ROOT {
+        let show = crate::dialogs::prefs::take_drawn(ctx) || settings_open(app);
+        app.control.settings = show.then(|| app.control.settings.unwrap_or(By::Person));
+    }
     let files = written::mark();
     if std::mem::replace(&mut app.control.written, files) != files {
         app.session.wrote_files();
@@ -518,20 +643,26 @@ fn run_sent(app: &mut GlyphCraftApp, scope: &Scope) -> bool {
     crate::app::front::is_idle(app)
 }
 
-/// Drops the window input of a request that a hidden window does not carry, once the person waits for its end. Answers
-/// whether there was any.
+/// Drops the window input of a request that a hidden window does not carry, once the person waits for its end, and any that is
+/// still on its way while Settings show. Answers whether some was dropped since it was last asked.
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 fn drop_input(app: &mut GlyphCraftApp) -> bool {
     note(app);
     let now = now(app);
+    if app.control.input == Input::InFlight && settings_show(app) {
+        end_input(app);
+    }
     let control = &mut app.control;
-    if control.roots.is_none() || !control.person_waits || !control.drawn.is_some_and(|drawn| drawn.undrawn_until(now)) {
-        return false;
+    let dropped = std::mem::take(&mut control.dropped);
+    let hidden = control.person_waits && control.drawn.is_some_and(|drawn| drawn.undrawn_until(now));
+    if control.roots.is_none() || !hidden {
+        return dropped;
     }
-    let Some(host) = &control.window else { return false };
+    let Some(host) = &control.window else { return dropped };
     if control.input != Input::InFlight && host.injected_idle() {
-        return false;
+        return dropped;
     }
+    // A release would wait for a pass too.
     host.cancel_injected();
     (control.input, control.queued_in) = (Input::Idle, None);
     true
@@ -547,6 +678,7 @@ fn note(app: &mut GlyphCraftApp) {
     }
     let now = now(app);
     let control = &mut app.control;
+    stop_letting_go(control, now);
     if control.by == By::Person {
         return;
     }
@@ -569,6 +701,7 @@ pub(crate) fn person_acts(app: &mut GlyphCraftApp) {
     app.control.pressed_since = false;
     app.control.person_at = Some(now(app));
     app.control.person_waits = app.control.by == By::Request;
+    app.control.settings = app.control.settings.map(|_| By::Person);
 }
 
 /// Runs `take` with the commands that keys, buttons and menus fired in the last frame, for whoever acted last. A command of
@@ -610,12 +743,13 @@ pub(crate) fn fired(app: &mut GlyphCraftApp, fired: Vec<Fired>, take: fn(&mut Gl
     run_sent(app, &Scope::PERSON);
 }
 
-/// Whether requests wait for the next pass: another font came to the front, and the one of before has yet to take what is
-/// typed in it ([`crate::places::frame::left_behind`]). A request could close it, or show another place, before that. A
-/// hidden window has no pass to wait for.
+/// Whether requests wait for the next pass. Another font came to the front, and the one of before has yet to take what is
+/// typed in it ([`crate::places::frame::left_behind`]): a request could close it, or show another place, before that. Or
+/// Settings closed and the window still has them ([`settings_show`]). A hidden window has no pass to wait for.
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 fn waits_for_pass(app: &mut GlyphCraftApp) -> bool {
-    let Some(ctx) = app.window.clone().filter(|ctx| crate::places::frame::left_behind(app, ctx).is_some()) else {
+    let waits = |ctx: &egui::Context| settings_close(app) || crate::places::frame::left_behind(app, ctx).is_some();
+    let Some(ctx) = app.window.clone().filter(waits) else {
         app.control.behind = None;
         return false;
     };

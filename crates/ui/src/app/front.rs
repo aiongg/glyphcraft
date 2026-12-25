@@ -71,6 +71,7 @@ pub(crate) fn reach(msg: &Msg) -> Reach {
         Msg::View(view) => match view {
             ViewMsg::SelectForNext(_) | ViewMsg::SelectGlyph(_) => Reach::Font,
             ViewMsg::SelectTool(_)
+            | ViewMsg::Agents(_)
             | ViewMsg::ToolsLastUsed(_)
             | ViewMsg::TogglePanel(_)
             | ViewMsg::LayerMenu(None)

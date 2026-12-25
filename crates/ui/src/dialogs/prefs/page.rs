@@ -35,6 +35,10 @@ pub fn show(ui: &mut Ui, model: &Model, local: &mut Local, w: &PrefsWords, sent:
         Page::WordLists => lists::word_lists(ui, model, sent),
         Page::Languages => lists::languages(ui, model, sent),
         Page::Devices => other::devices(ui, model, w, sent),
+        #[cfg(not(target_arch = "wasm32"))]
+        Page::Agents => super::agents::show(ui, model, w, sent, asked),
+        #[cfg(target_arch = "wasm32")]
+        Page::Agents => {}
         Page::Extensions => other::extensions(ui, model, local, w, sent),
         page => {
             if page == Page::Theme {
@@ -182,7 +186,7 @@ fn found(ui: &mut Ui, model: &Model, local: &mut Local, w: &PrefsWords, sent: &m
     let english = PrefsWords::english();
     let find = local.find.to_lowercase();
     let mut any = false;
-    for page in Page::ALL {
+    for page in Page::listed() {
         let matches = |item: &Item| {
             let item = *item;
             let section = [page.title(w), page.title(&english)].join(" ");

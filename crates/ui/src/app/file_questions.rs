@@ -439,6 +439,21 @@ fn params_of(command: &CommandRef) -> Map<String, Value> {
     command.params.as_object().cloned().unwrap_or_default()
 }
 
+/// Before a request answers with `command`: the names of the texts the answer throws away, for the reply. Refused while the
+/// person typed more than the question names.
+pub(super) fn thrown_by(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<Vec<String>, String> {
+    if command.params.get("answer").and_then(Value::as_str) != Some("proceed") {
+        return Ok(Vec::new());
+    }
+    let typed = super::typed::only_typed(app);
+    let Some((_, Question::Typed(q))) = app.view.file_questions.first() else { return Ok(Vec::new()) };
+    let named = |text: &Unkept| q.texts.iter().any(|t| t.is_same(text));
+    if let Some(more) = typed.iter().find(|text| q.doc.is_none_or(|doc| text.is_of(doc)) && !named(text)) {
+        return Err(format!("`{}` was typed since the question opened: answer cancel and begin again", more.name));
+    }
+    Ok(typed.iter().filter(|text| named(text)).map(|text| text.name.clone()).collect())
+}
+
 /// Go On Without It: the texts are gone, and the command runs as it was fired, on the document it was fired for. The scripts
 /// stay until the window closes: a question that comes next can still keep it open.
 fn go_on(app: &mut GlyphCraftApp, q: TypedQuestion) -> Result<(), String> {

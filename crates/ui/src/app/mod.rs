@@ -892,14 +892,15 @@ impl GlyphCraftApp {
                 let font_before = of_masters.as_ref().and(self.session.active()).map(|doc| Arc::clone(&doc.font));
                 crate::canvas::tools::apply::follow(self);
                 let work = if origin == Origin::Control { self.control.work.take() } else { None };
-                let result = match work {
-                    Some(work) => glyphcraft_engine::work::with(work.token, work.report, || self.session.execute(&command.id, &params)),
-                    None => self.session.execute(&command.id, &params),
-                };
+                let held = if origin == Origin::Control { typed::held(self) } else { Vec::new() };
+                let result = self.session.with_held_texts(held.clone(), |session| match work {
+                    Some(work) => glyphcraft_engine::work::with(work.token, work.report, || session.execute(&command.id, &params)),
+                    None => session.execute(&command.id, &params),
+                });
                 let result = match result {
                     // Another program wrote the same again: there is nothing to ask about.
                     Err(e) if crate::dialogs::changed_on_disk::only_touched(self, &command.id, &params, &e.to_string()) => {
-                        self.session.execute(&command.id, &params)
+                        self.session.with_held_texts(held, |session| session.execute(&command.id, &params))
                     }
                     other => other,
                 };
@@ -1047,7 +1048,13 @@ impl GlyphCraftApp {
                 }
                 // Shell commands change view state, which the projection reads.
                 self.view_revision += 1;
-                crate::shell::commands::run(self, &command).map(|()| Value::Null)
+                let given_up = match command.id.as_str() {
+                    "app.quit" if origin == Origin::Control => close::without_typed(self, &command)?,
+                    "window.fileQuestion" if origin == Origin::Control => file_questions::thrown_by(self, &command)?,
+                    _ => Vec::new(),
+                };
+                crate::shell::commands::run(self, &command)?;
+                Ok(if given_up.is_empty() { Value::Null } else { json!({ "discardedTyped": given_up }) })
             }
             Msg::Preview(step) => crate::canvas::tools::apply::preview(self, step).map(|()| Value::Null),
             Msg::Tool(input) => timing::time("tool", || crate::canvas::tools::apply::input(self, input)).pop().map_or(Ok(Value::Null), Err),
@@ -1277,6 +1284,7 @@ impl GlyphCraftApp {
             }
             ViewMsg::SelectForNext(selection) => self.tools.select_for_next(&self.session, self.view.tabs.live(), *selection),
             ViewMsg::SelectGlyph(glyph) => self.view.glyph = Some(glyph),
+            ViewMsg::Agents(change) => return crate::control::agents::change(self, change),
             ViewMsg::TogglePanel(panel) => dock::toggle(&mut self.view.workspace, panel),
             ViewMsg::LayerMenu(row) => self.view.layers.menu_row = row,
             ViewMsg::TextPreviewArea(area) => self.view.text_preview.area = area,

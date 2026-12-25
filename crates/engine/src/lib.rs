@@ -51,6 +51,7 @@ pub mod font_changes;
 pub mod font_record;
 pub mod glyph_data;
 pub(crate) mod glyph_renames;
+pub mod held_texts;
 pub mod help;
 mod image_carry;
 pub mod include_files;
@@ -810,6 +811,8 @@ pub struct Session {
     window_commands: Vec<shortcuts::WindowCommand>,
     /// The steps the host runs itself ([`Session::set_host_steps`]).
     host_steps: Option<HostSteps>,
+    /// What the window holds while a request runs ([`Session::with_held_texts`]).
+    held_texts: Vec<held_texts::HeldText>,
     /// What happened: commands run, documents opened, saved and closed, hosts' failures ([`events`]).
     events: events::EventLog,
     /// The undo memory budget of each document, in bytes; `None` is [`UNDO_BYTES`].

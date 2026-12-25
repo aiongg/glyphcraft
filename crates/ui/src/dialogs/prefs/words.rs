@@ -25,7 +25,13 @@ craft::ui::words! {
         word_lists: "glyphcraftPrefs.wordLists" = "Word Lists";
         languages: "glyphcraftPrefs.languages" = "Languages";
         devices: "glyphcraftPrefs.devices" = "Device Preview";
+        agents: "glyphcraftPrefs.agents" = "AI Agents";
         extensions: "glyphcraftPrefs.extensions" = "Extensions";
+
+        let_agents: "glyphcraftPrefs.letAgents" = "Let AI agents use this window";
+        let_agents_help: "glyphcraftPrefs.letAgentsHelp" = "Agents on this computer can see this window and read and change the fonts open in it.";
+        agents_port_help: "glyphcraftPrefs.agentsPortHelp" = "Automatic picks a free port; AI apps find it by themselves.";
+        agents_choose: "glyphcraftPrefs.agentsChoose" = "Choose Folder…";
 
         browser: "glyphcraftPrefs.browser" = "Preview in a browser";
         show_devices: "glyphcraftPrefs.showDevices" = "Show on other devices";
