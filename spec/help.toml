@@ -276,6 +276,7 @@
 "view.showPathDirection" = "Shows or hides an arrowhead on every segment, in the direction of its path."
 "view.showMetrics" = "Shows or hides the metric lines."
 "view.showMetricsNames" = "Shows or hides the names of the metric lines."
+"view.showAlignmentZones" = "Shows or hides the alignment zones: how far round letters go past a height line."
 "view.showInfo" = "Shows or hides the info box for the glyph and the selection."
 "view.showBackground" = "Shows or hides the background outline."
 "view.showGuides" = "Shows or hides guides."
