@@ -1385,7 +1385,8 @@ fn sorted(sections: Vec<Section>, font: &Font, sort: Sort, words: &GlyphsWords) 
     };
     let mut at: HashMap<&str, usize> = HashMap::new();
     if sort == Sort::Font {
-        // The order of an export, which begins with .notdef whatever the font says.
+        // The order of an export, which begins with .notdef whatever the font says. A TrueType font made with TrueType Keep GlyphOrder
+        // has `space` second as well.
         let glyphs = font.glyphs.as_arcs();
         at.extend(glyph_order(font).into_iter().filter_map(|i| glyphs.get(i)).zip(1..).map(|(g, place)| (g.name.as_str(), place)));
         at.insert(".notdef", 0);
