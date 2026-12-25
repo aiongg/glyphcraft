@@ -2,8 +2,11 @@
 //! shows from edge to edge. What is longer than the window scrolls over that row.
 
 use egui::{Rect, Vec2, pos2, vec2};
+use glyphcraft_model::{Component, Shape};
 use serde_json::{Value, json};
 
+use super::closing_tests::app;
+use super::form;
 use crate::testing::{SCREEN, TestApp};
 
 /// The windows a dialog has to fit in, in points, with their scale: a laptop's, the same at 200 %, and the smallest the app
@@ -81,4 +84,35 @@ pub(crate) fn cut_off(t: &mut TestApp, window: Vec2, last: &[&str]) -> Vec<Strin
         }
     }
     wrong
+}
+
+/// Which glyphs are built from the removed ones decides between Remove and Decompose: the sentence that names them is in
+/// view as the dialog opens, however long it is and whatever else is asked.
+#[test]
+fn remove_glyphs_names_the_glyphs_built_from_them() {
+    let mut t = app(
+        Some(|session| {
+            session
+                .edit("composites", |font| {
+                    for at in 0..12 {
+                        let name = format!("A.alternate.with.a.long.name.{at}");
+                        font.add_glyph(&name, Vec::new(), 600.0)?;
+                        font.glyph_mut(&name)?.layer_mut("m01").unwrap().shapes = vec![Shape::Component(Component::new("A", 0.0, 0.0))];
+                        font.glyph_mut(&name)?.info.metrics_keys.left = Some("=A".into());
+                    }
+                    Ok(())
+                })
+                .map_or_else(|e| panic!("{e}"), drop);
+        }),
+        true,
+    );
+    for window in WINDOWS {
+        resize(&mut t, window);
+        assert!(form::open_command(&mut t.app, &json!({"dialog": "dialog.removeGlyph", "params": {"glyphs": ["A"]}})).is_ok());
+        t.frames(4);
+        let whole = t.frames.texts().iter().any(|run| run.text.starts_with("Used as a component in") && run.clip.expand(0.5).contains_rect(run.rect));
+        assert!(whole, "{window:?}");
+        t.ok("ui.dialog.cancel", json!({}));
+        t.frames(4);
+    }
 }

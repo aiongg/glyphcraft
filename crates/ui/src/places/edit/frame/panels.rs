@@ -45,6 +45,9 @@ pub struct PanelDef {
     /// The tabs a panel has inside. They take the place of its own tab while no other panel shares its row
     /// ([`own_tabs`](super::own_tabs)); beside others it shows them in its body.
     pub tabs: Option<fn(&mut Edit, &mut Ui)>,
+    /// Why its icon has a dot, as the few words after its title in the tooltip ("2 findings"); `None` for no dot. Asked in
+    /// every pass while the panel stands in a column of icons, whether it is open or not.
+    pub dot: Option<fn(&mut Edit, &Ui, &mut PlaceCx<'_>) -> Option<String>>,
 }
 
 /// Where a panel stands at first.
@@ -166,7 +169,21 @@ impl PanelDef {
         stands: Stands,
         body: Body,
     ) -> PanelDef {
-        PanelDef { id, name, purpose, icon, stands, with: None, replaces: &[], reads: &[], body, menu: no_rows, picked: nothing, tabs: None }
+        PanelDef {
+            id,
+            name,
+            purpose,
+            icon,
+            stands,
+            with: None,
+            replaces: &[],
+            reads: &[],
+            body,
+            menu: no_rows,
+            picked: nothing,
+            tabs: None,
+            dot: None,
+        }
     }
 
     /// The button of the tool that brings it in front ([`PanelDef::with`]).
@@ -188,6 +205,10 @@ impl PanelDef {
 
     pub const fn tabs(self, tabs: fn(&mut Edit, &mut Ui)) -> PanelDef {
         PanelDef { tabs: Some(tabs), ..self }
+    }
+
+    pub const fn dot(self, dot: fn(&mut Edit, &Ui, &mut PlaceCx<'_>) -> Option<String>) -> PanelDef {
+        PanelDef { dot: Some(dot), ..self }
     }
 
     pub const fn panel(&self) -> PanelId {

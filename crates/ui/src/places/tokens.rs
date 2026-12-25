@@ -180,6 +180,11 @@ impl Look {
         super::looks::of(ui)
     }
 
+    /// The look of the window `painter` draws in, for a drawing that is handed no `Ui`.
+    pub fn of_painter(painter: &egui::Painter) -> &'static Look {
+        super::looks::of_painter(painter)
+    }
+
     /// A line between two parts of the window.
     pub fn rule(&self) -> Stroke {
         Stroke::new(1.0, self.line)
