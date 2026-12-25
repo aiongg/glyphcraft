@@ -2383,7 +2383,7 @@ mod tests {
         // 12 PPM 6.24 px (a height of 520) stays on 6, where the x-height would go up to 7.
         let top = |name: &str, height: f64, ppem: u16| {
             let mut font = one_letter(name, height);
-            for v in &mut std::sync::Arc::make_mut(&mut font.masters)[0].metric_values {
+            for v in std::sync::Arc::make_mut(&mut font.masters)[0].metric_values.values_mut() {
                 if v.pos == 500.0 {
                     v.pos = height;
                 }

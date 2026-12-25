@@ -1441,9 +1441,9 @@ impl Font {
             && self.units_per_em == before.units_per_em
             && self.version_major == before.version_major
             && self.version_minor == before.version_minor
-            && self.metrics.shares(&before.metrics)
-            && self.stems.shares(&before.stems)
-            && self.numbers.shares(&before.numbers)
+            && self.metrics == before.metrics
+            && self.stems == before.stems
+            && self.numbers == before.numbers
             && arc_eq(&self.masters, &before.masters)
             && arc_eq(&self.extra, &before.extra)
             && arc_eq(&self.files, &before.files)
