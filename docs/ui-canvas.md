@@ -590,6 +590,11 @@ the held letter alone, and paints every other letter itself.
 - Each pass: point the old window at the letter and the drawing of its line (`frame::point`), give it a text of that one
   letter, set `view.canvas` to `Eye::lend`, show `canvas::show` with its metrics off, then `Eye::take_back`. So there is
   one view, at any size of text, and today's tools, snapping and panels work as they are.
+- The `Eye` is the only home of zoom and place. `view.canvas` is lent for the pass, and what else is written there is lost. What
+  the hand and the zoom of today's canvas do arrives after the pass and goes to the eye (`Place::view_moved`); so do all
+  view commands (`Place::view`), those with numbers too: `view.setZoom`, `view.zoomToRect` and `view.scrollTo` are
+  `Move::To`. A command that comes while a letter that was opened is still on its way waits for it (`Canvas::turn`), since that
+  letter gets a view of its own first; the next letter or press of the person ends the wait.
 - A command that goes to another letter or master in the `ViewState` leads Edit there, as soon as the outermost message is over
   (`frame/old_window.rs`): the line in use goes to the master, and the letter is held or offered. Edit never reads the
   `ViewState` to learn where it stands. Between two masters the letter leads and a master does not.
