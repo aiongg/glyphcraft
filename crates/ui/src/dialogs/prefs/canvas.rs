@@ -7,7 +7,7 @@ use craft::color_ui::ui::{ColorPicker, ColorPickerLayout, PickedColor};
 use craft::theme::Srgba;
 use craft::ui::choice::Swatch;
 use craft::ui::contract::overlay::{Anchor, Place};
-use craft::ui::contract::{Bind, Remember as _, Show as _, ShowContainer as _};
+use craft::ui::contract::{Bind, Props as _, Remember as _, Show as _, ShowContainer as _, Sizing};
 use craft::ui::layout_components::Stack;
 use craft::ui::popover::Popover;
 use craft::ui::runtime::env::Label;
@@ -85,9 +85,9 @@ const PICKER_BESIDE: f32 = 280.0;
 /// swatch, where it can move up and down until all of it is in the window. Under or over a swatch high up it is cut.
 fn color_well(ui: &mut Ui, name: String, color: Option<[u8; 4]>) -> Option<[u8; 4]> {
     let label = Label::from(name);
-    let shown = Stack::new().show(ui, |ui, cx| {
+    let shown = Stack::new().fill_width().show(ui, |ui, cx| {
         let shade = color.map_or(Srgba::rgb(0.0, 0.0, 0.0), srgba);
-        let well = Swatch::new(label.clone(), shade).show(ui);
+        let well = Swatch::new(label.clone(), shade).sizing(Sizing::FillWidth).show(ui);
         let state = cx.memory::<Picking>();
         if well.clicked {
             state.open = !state.open;
