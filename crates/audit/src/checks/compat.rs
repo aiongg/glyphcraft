@@ -289,7 +289,7 @@ fn participants<'a>(font: &'a Font, glyph: &'a Glyph, tree: &Tree, space: &Space
         let own = masters.iter().find(|m| m.id == layer.master);
         let coords = &layer.info.attrs.coordinates;
         let norm = space.normalise(|i| {
-            coords.get(i).copied().flatten().filter(|v| v.is_finite()).unwrap_or_else(|| own.map_or(0.0, |m| m.location.design(&font.axes, i)))
+            coords.at_place(&font.axes, i).filter(|v| v.is_finite()).unwrap_or_else(|| own.map_or(0.0, |m| m.location.design(&font.axes, i)))
         });
         let parent = (0..master_parts).min_by(|&a, &b| {
             let d = |p: usize| parts.get(p).map_or(f64::INFINITY, |p| dist2(&p.norm, &norm));
@@ -623,12 +623,7 @@ pub(crate) fn masters_share_location(ctx: &SourceCtx<'_>, _: &Params<'_>, sink: 
                 let own = masters.iter().find(|m| m.id == l.master);
                 let coords = &l.info.attrs.coordinates;
                 let loc = at(&|i| {
-                    coords
-                        .get(i)
-                        .copied()
-                        .flatten()
-                        .filter(|v| v.is_finite())
-                        .unwrap_or_else(|| own.map_or(0.0, |m| m.location.design(&font.axes, i)))
+                    coords.at_place(&font.axes, i).filter(|v| v.is_finite()).unwrap_or_else(|| own.map_or(0.0, |m| m.location.design(&font.axes, i)))
                 });
                 (l, loc)
             })

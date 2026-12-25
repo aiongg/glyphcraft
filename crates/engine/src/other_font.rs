@@ -504,8 +504,9 @@ impl Matched<'_> {
     /// letter holds comes back with it. Returns the layers whose hints came with them, and the letters with a layer that
     /// comes back where another source of the letter stands by now: that layer is left out of interpolation.
     pub(crate) fn take(&self, font: &mut Font, plan: &Plan, only: Option<&str>, kin: bool) -> (Renumbered, Vec<String>) {
-        let keyed = image_carry::keyed(self.then);
-        let from = keyed.as_ref().unwrap_or(self.then);
+        let numbered = self.then.with_ids_of(&[&*font]);
+        let keyed = image_carry::keyed(&numbered);
+        let from = keyed.as_ref().unwrap_or(&numbered);
         let copies = Copies::new(self.then, self.now);
         let mut taking = Taking { matched: self, from, kin, copies, places: Places::of(font), done: Renumbered::default(), left_out: Vec::new() };
         let mut codes: HashSet<u32> = font.glyphs.iter().flat_map(|g| g.unicodes.iter().copied()).collect();

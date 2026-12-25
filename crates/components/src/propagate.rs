@@ -953,6 +953,7 @@ pub fn base_read<'g>(font: &Font, base: &'g Glyph, layer: &Layer, c: &Component)
         .info
         .attrs
         .coordinates
+        .in_order(&font.axes)
         .iter()
         .zip(font.axes.iter())
         .filter_map(|(v, axis)| v.filter(|v| v.is_finite()).map(|v| (axis.tag.clone(), v)))

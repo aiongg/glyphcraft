@@ -936,10 +936,13 @@ fn all_right(
     let layers = || glyphs.iter().filter_map(|glyph| font.glyph(glyph)).flat_map(|glyph| &glyph.layers);
     let held = layers().find(|layer| Some(layer.id.as_str()) == own);
     let of_one = (font.masters.len() > 1 && (alone || held.is_none_or(|layer| !layer.is_source_layer()))).then_some(held);
-    let rules = held.map(|layer| layer.info.attrs.axis_rules.as_slice()).unwrap_or_default();
+    let rules = held.map(|layer| &layer.info.attrs.axis_rules);
     let checked = |layer: &Layer| match of_one {
         Some(_) => Some(layer.id.as_str()) == own,
-        None => Some(layer.id.as_str()) == own || (layer.is_source_layer() && layer.info.attrs.axis_rules == rules),
+        None => {
+            Some(layer.id.as_str()) == own
+                || (layer.is_source_layer() && rules.map_or(layer.info.attrs.axis_rules.is_empty(), |rules| layer.info.attrs.axis_rules == *rules))
+        }
     };
     let words = t.words::<EveryMasterWords>();
     let told = |shown: String| Some(Told::new(shown, None));

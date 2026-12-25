@@ -136,7 +136,7 @@ fn set_master_locations_moves_every_source_on_the_axis_through_one_map() {
     let layers = &f.glyph("I").unwrap().layers;
     let layer = |id: &str| layers.iter().find(|l| l.id == id).unwrap();
     assert_eq!(layer("brace").info.attrs.coordinates, PerAxis::as_read(vec![Some(500.0)]));
-    let min = layer("bracket").info.attrs.axis_rules[0].min.unwrap();
+    let min = layer("bracket").info.attrs.axis_rules.in_order(&f.axes)[0].min.unwrap();
     assert!((min - 1900.0 / 3.0).abs() < 1e-9, "the range starts at {min}");
 
     // A list moves only what it names.
@@ -440,8 +440,8 @@ fn special_layers_of_merged_fonts_follow_the_new_axes() {
     let layer = |id: &str, coordinates: &[Option<f64>], rules: &[(Option<f64>, Option<f64>)]| {
         let mut l = stem("m01", 200.0, 300.0);
         l.id = id.into();
-        l.info.attrs.coordinates = coordinates.to_vec();
-        l.info.attrs.axis_rules = rules.iter().map(|&(min, max)| AxisRule { min, max }).collect();
+        l.info.attrs.coordinates = PerAxis::as_read(coordinates.to_vec());
+        l.info.attrs.axis_rules = PerAxis::as_read(rules.iter().map(|&(min, max)| AxisRule { min, max }).collect());
         l
     };
     let mut drawn = layer("drawn", &[None, Some(600.0)], &[]);
@@ -465,7 +465,7 @@ fn special_layers_of_merged_fonts_follow_the_new_axes() {
     let i = f.glyph("I").unwrap();
     let attrs = |id: &str| {
         let a = &i.layers.iter().find(|l| l.id == id).unwrap().info.attrs;
-        (a.coordinates.clone(), a.axis_rules.iter().map(|r| (r.min, r.max)).collect::<Vec<_>>())
+        (a.coordinates.in_order(&f.axes).into_owned(), a.axis_rules.in_order(&f.axes).iter().map(|r| (r.min, r.max)).collect::<Vec<_>>())
     };
     assert_eq!(attrs("weight"), (vec![Some(500.0)], vec![]));
     assert_eq!(attrs("both"), (vec![Some(400.0)], vec![]), "at the master's own width");

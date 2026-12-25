@@ -1232,7 +1232,8 @@ fn kept_layouts_an_edit_made_stale_are_dropped_from_a_copy() {
 
     // A layer's value: its axis rule. The other layer's kept attributes stay.
     let mut edited = font.clone();
-    edited.glyph_mut("A").unwrap().layers[0].info.attrs.axis_rules[0].max = Some(500.0);
+    edited.glyph_mut("A").unwrap().layers[0].info.attrs.axis_rules =
+        PerAxis::as_read(vec![glyphcraft_model::AxisRule { min: None, max: Some(500.0) }]);
     let pruned = without_stale_layouts(&edited).unwrap();
     let layers = &pruned.glyph("A").unwrap().layers;
     let kept = |l: &glyphcraft_model::Layer, key: &str| l.extra.iter().any(|e| e.key.as_str() == format!("{LAYOUT_KEY}{key}"));

@@ -968,10 +968,11 @@ fn intermediate(s: &mut Session, id: &str, location: &[f64], counts: bool, names
     s.edit("an intermediate layer", |font| {
         for name in names {
             let master = font.default_master()?.id.clone();
+            let axes = font.axes.clone();
             let mut glyph = font.glyph_mut(name)?;
             let mut layer = glyph.layer(&master).unwrap().clone();
             layer.id = format!("{name}-{id}");
-            layer.info.attrs.coordinates = location.iter().map(|v| Some(*v)).collect();
+            layer.info.attrs.coordinates = axes.at(location.iter().map(|v| Some(*v)));
             set_inactive(&mut layer, !counts);
             glyph.layers.push(layer);
         }

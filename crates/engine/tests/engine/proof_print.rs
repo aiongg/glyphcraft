@@ -162,7 +162,7 @@ fn placed_pages_at_a_master_have_the_form_for_a_range_of_weights() {
         let mut layer = Layer::new(master, 600.0);
         layer.id = id.into();
         layer.shapes.push(Shape::Path(Path::rect(x, 0.0, 50.0, 100.0)));
-        layer.info.attrs.axis_rules = from.map(|min| AxisRule { min: Some(min), max: None }).into_iter().collect();
+        layer.info.attrs.axis_rules = font.axes.at(from.map(|min| AxisRule { min: Some(min), max: None }));
         e.layers.push(layer);
     }
     font.glyphs = GlyphTable::from_glyphs(vec![Arc::new(e)]);

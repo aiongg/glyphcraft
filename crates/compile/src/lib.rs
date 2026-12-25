@@ -611,7 +611,7 @@ pub fn needs_instance_font(font: &Font, target: &Target) -> Option<usize> {
         return Some(index);
     }
     let has_alternates =
-        font.glyphs.iter().any(|g| g.layers.iter().any(|l| l.info.attrs.axis_rules.iter().any(|r| r.min.is_some() || r.max.is_some())));
+        font.glyphs.iter().any(|g| g.layers.iter().any(|l| l.info.attrs.axis_rules.values().any(|r| r.min.is_some() || r.max.is_some())));
     if !has_alternates {
         return None;
     }
@@ -627,7 +627,7 @@ pub fn needs_instance_font(font: &Font, target: &Target) -> Option<usize> {
         .any(|g| {
             g.layers.iter().any(|l| {
                 !l.info.attrs.axis_rules.is_empty()
-                    && glyphcraft_interp::RangeSet::from_rules(&designspace, &l.info.attrs.axis_rules)
+                    && glyphcraft_interp::RangeSet::from_rules(&designspace, &l.info.attrs.axis_rules.in_order(&font.axes))
                         .is_ok_and(|r| r.axes.iter().any(|a| a.min.is_some() || a.max.is_some()) && r.contains(&location))
             })
         })

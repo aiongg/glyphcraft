@@ -521,6 +521,7 @@ fn add_from_other_font(s: &mut Session, v: &Value) -> Result<Value> {
         let mut left_out = Vec::new();
         for (other, from, _, master, kerning) in plan {
             let id = master.id.clone();
+            let other = other.with_ids_of(&[&*font]);
             let mut copies = Copies::new(&other, font);
             Arc::make_mut(&mut font.masters).push(master);
             for gi in 0..font.glyphs.len() {

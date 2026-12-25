@@ -39,7 +39,7 @@ impl Dent {
     pub fn place(&self, font: &Font, glyph: &Glyph) -> Option<Vec<f64>> {
         let at = |layer: &Layer| -> Option<Vec<f64>> {
             let master = font.master(&layer.master).ok()?;
-            let own = |i: usize| layer.info.attrs.coordinates.get(i).copied().flatten().filter(|_| !layer.is_master_layer());
+            let own = |i: usize| layer.info.attrs.coordinates.at_place(&font.axes, i).filter(|_| !layer.is_master_layer());
             Some((0..font.axes.len()).map(|i| own(i).unwrap_or_else(|| master.location.design(&font.axes, i))).collect())
         };
         let [a, b] = self.drawings(glyph)?;
@@ -62,7 +62,7 @@ pub fn called(doc: &Doc, glyph: Option<&Glyph>, id: &str) -> String {
     let master = || doc.font.master(id).ok().map(|m| doc.font.master_name(m).to_string());
     let own = || {
         let layer = glyph?.layers.iter().find(|l| l.id == id)?;
-        let place = || layer.info.attrs.coordinates.iter().flatten().map(|v| number(*v)).collect::<Vec<_>>().join(", ");
+        let place = || layer.info.attrs.coordinates.in_order(&doc.font.axes).iter().flatten().map(|v| number(*v)).collect::<Vec<_>>().join(", ");
         Some(layer.info.name.clone().filter(|name| !name.is_empty()).unwrap_or_else(place))
     };
     weight.or_else(master).or_else(own).unwrap_or_default()

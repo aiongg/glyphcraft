@@ -303,6 +303,7 @@ fn check_upm(font: &Font, linked: &Font, param: &str, source: &str, warnings: &m
 
 /// Import Font: the glyphs of `linked` the font lacks, appended, locked and marked.
 fn link_glyphs(font: &mut Font, linked: &Font, source: &str, warnings: &mut Vec<String>) {
+    let linked = &*linked.with_ids_of(&[&*font]);
     let map = master_map(font, linked);
     let places = Places::of(font);
     let mut crowded = 0usize;
@@ -360,6 +361,7 @@ fn fresh_id(font: &Font, id: &str) -> String {
 /// Import Master: the master `which` names (else the first) of `linked`, with its layers and
 /// kerning, marked.
 fn link_master(font: &mut Font, linked: &Font, which: Option<&str>, source: &str, warnings: &mut Vec<String>) {
+    let linked = &*linked.with_ids_of(&[&*font]);
     let found = match which {
         Some(w) => linked.masters.iter().find(|m| m.id == w).or_else(|| linked.masters.iter().find(|m| m.name == w)),
         None => linked.masters.first(),

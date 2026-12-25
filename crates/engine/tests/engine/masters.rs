@@ -209,7 +209,7 @@ fn duplicate_copies_layers_alternate_layers_and_kerning_right_after_the_original
 /// The intermediate layers of a glyph: their master, their weight and whether they take part in interpolation.
 fn places(s: &Session, glyph: &str) -> Vec<(String, f64, bool)> {
     let layers = &font(s).glyph(glyph).unwrap().layers;
-    let weight = |l: &Layer| l.info.attrs.coordinates.iter().flatten().next().copied();
+    let weight = |l: &Layer| l.info.attrs.coordinates.values().flatten().next().copied();
     layers.iter().filter_map(|l| Some((l.master.clone(), weight(l)?, !is_inactive(l)))).collect()
 }
 

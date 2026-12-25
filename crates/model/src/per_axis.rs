@@ -16,7 +16,7 @@ use std::sync::Arc;
 use glyphcraft_geom::variation::MAX_AXES;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-use crate::{Axes, Axis, AxisId, AxisRule, Font, LayerAttrs};
+use crate::{Axes, Axis, AxisId, AxisRule, Font, Layer, LayerAttrs};
 
 /// What a position says of an axis it leaves out.
 pub trait Missing: Clone {
@@ -226,6 +226,23 @@ impl<T: Missing + PartialEq> PerAxis<T> {
         if self.take(gone).is_some() && self.is_empty() {
             self.set(left.first().map_or(gone, |axis| axis.id), T::missing(0));
         }
+    }
+}
+
+/// A layer that goes somewhere without its font, as text on the clipboard does, says the order of its values by their numbers alone.
+impl Layer {
+    /// Numbers what the layer has per axis 1, 2, 3 … in the order of `axes`, those of its font.
+    pub fn leave_axes(&mut self, axes: &[Axis]) {
+        let attrs = &mut self.info.attrs;
+        attrs.coordinates = PerAxis::as_read(attrs.coordinates.in_order(axes).into_owned());
+        attrs.axis_rules = PerAxis::as_read(attrs.axis_rules.in_order(axes).into_owned());
+    }
+
+    /// The way back, into a font with `axes`: the first value belongs to the first of them, and so on.
+    pub fn join_axes(&mut self, axes: &Axes) {
+        let attrs = &mut self.info.attrs;
+        attrs.coordinates = axes.at(attrs.coordinates.as_written().into_owned());
+        attrs.axis_rules = axes.at(attrs.axis_rules.as_written().into_owned());
     }
 }
 
