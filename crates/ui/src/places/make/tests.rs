@@ -183,12 +183,13 @@ fn a_row_that_is_off_says_why() {
 /// The part is made in one step and is selected, in the glyph that was open, and Add to Other Glyphs can be chosen.
 #[test]
 fn the_part_is_selected_and_can_go_to_other_glyphs() {
-    let mut t = drawn();
     for (glyph, items, part, words) in [
         ("i", nodes(FOOT), "_corner.i", "Corner shape made in 2 masters"),
         ("r", nodes(&[4, 5, 0]), "_corner.r", "Corner shape made in 2 masters"),
         ("colon", vec![Item::Shape(0)], "_part.colon", "Component made in 2 masters"),
     ] {
+        // A part that draws the same would be used again.
+        let mut t = drawn();
         hold(&mut t, glyph, items);
         answered(&mut t);
         let done = steps(&t);

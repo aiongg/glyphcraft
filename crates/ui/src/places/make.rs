@@ -7,6 +7,7 @@
 //! part on every master, which goes on beside the window ([`tend`]); until the answer is there the name stands without a count.
 
 use craft::ui::runtime::commands::CommandRef;
+use craft::ui::runtime::env::WordSet as _;
 use glyphcraft_engine::cmd::make_shape::{Drawing, drawn_as};
 use glyphcraft_engine::model::{Glyph, Layer, LayerSide, Shape};
 use glyphcraft_tools::{Selection, side_view};
@@ -155,6 +156,7 @@ pub fn tend(app: &mut GlyphCraftApp, ctx: &egui::Context) {
         return;
     }
     let mut makes = std::mem::take(&mut app.makes);
+    let before = makes.came;
     match selected(app) {
         Ok(question) => {
             let known = makes.asked.fresh(&question);
@@ -170,9 +172,9 @@ pub fn tend(app: &mut GlyphCraftApp, ctx: &egui::Context) {
         }
         Err(_) => makes.asked.halt(|_| true),
     }
-    let came = makes.came;
-    let before = std::mem::replace(&mut app.makes, makes).came;
-    if came != before {
+    let came = makes.came != before;
+    app.makes = makes;
+    if came {
         crate::app::context_menu::renew(app);
     }
 }

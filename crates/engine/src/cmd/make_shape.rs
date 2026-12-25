@@ -725,7 +725,11 @@ pub fn drawn_as(layer: &Layer, points: &BTreeSet<(usize, usize)>, shapes: &BTree
         picked.entry(shape).or_default().insert(node);
     }
     let whole = |(shape, nodes): (&usize, &BTreeSet<usize>)| match layer.shapes.get(*shape) {
-        Some(Shape::Path(path)) => path.nodes.iter().enumerate().all(|(i, n)| !n.on_curve() || nodes.contains(&i)),
+        // A path of handles alone, as TrueType has them, is whole with all of them.
+        Some(Shape::Path(path)) => {
+            let handles = !path.nodes.iter().any(|n| n.on_curve());
+            path.nodes.iter().enumerate().all(|(i, n)| nodes.contains(&i) || !(handles || n.on_curve()))
+        }
         _ => false,
     };
     if picked.iter().all(whole) {
@@ -771,6 +775,9 @@ fn shape_from_selection(s: &mut Session, v: &Value) -> Result<Value> {
     let r = t.resolve(font)?;
     if t.side != LayerSide::Foreground {
         return Err(p.bad("works on the foreground of a layer"));
+    }
+    if !(t.segments.is_empty() && t.anchors.is_empty() && t.guides.is_empty() && t.annotations.is_empty()) {
+        return Err(p.bad("takes `points` and `shapes` only"));
     }
     let drawing = drawn_as(r.layer, &t.points.iter().copied().collect(), &t.shapes.iter().copied().collect()).map_err(|why| p.bad(why))?;
     t.layer = Some(r.layer.id.clone());
@@ -920,9 +927,10 @@ fn make(s: &mut Session, p: &Params, kind: Kind, label: &str) -> Result<Value> {
     s.hints_renumbered(renumbered);
     t.layer = Some(own.clone());
     t.points = Vec::new();
+    // The part that took the place of the drawing, not the equal ones: what comes next is about this one.
     let mut selection = t.to_json();
     if let Some(o) = selection.as_object_mut() {
-        o.insert(list.into(), json!(hints));
+        o.insert(list.into(), json!(hints.first().into_iter().collect::<Vec<_>>()));
     }
     Ok(json!({
         "name": name, "created": created, "glyph": glyph, "layer": own, list: hints, "linked": linked, "notLinked": not_linked,

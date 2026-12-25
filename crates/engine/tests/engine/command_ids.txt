@@ -914,6 +914,7 @@ glyph.shapePlaces
 glyph.addShape
 cornerComponent.fromSelection
 capComponent.fromSelection
+glyph.shapeFromSelection
 anchor.setExpressions
 anchor.removeExpressions
 glyph.setAutoLayerRecipe
