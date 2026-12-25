@@ -28,6 +28,9 @@ use crate::shell::commands::{Module, UiCommand};
 use crate::shell::masters::shown_layer;
 use crate::shell::params::{quoted, rows, string};
 
+#[cfg(test)]
+mod tests;
+
 /// Opens Batch Edit with the step that adds the part to other glyphs.
 pub const ADD: &str = "places.addToOthers";
 /// Asks for the glyph that comes in place of the part, here or in every glyph.

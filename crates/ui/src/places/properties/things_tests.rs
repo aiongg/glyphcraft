@@ -125,6 +125,22 @@ fn a_component_keeps_its_proportions_until_the_chain_is_open() {
     assert_eq!([scales(&t, 0).0, scales(&t, 1).0], [50.0, 50.0]);
 }
 
+/// The menu of the panel leads to the picker, whose This Glyph replaces the component in both masters of this glyph.
+#[test]
+fn the_menu_replaces_a_component_in_this_glyph() {
+    let mut t = with_component();
+    tap(&mut t, "Panel Menu");
+    press(&mut t, "Replace Component\u{2026}");
+    t.frames(4);
+    assert_eq!(t.app.view.components.picker.as_ref().and_then(|p| p.from.as_deref()), Some("o"));
+    run(&mut t, crate::dialogs::glyph_picker::COMMAND, json!({"select": "H"}));
+    let before = steps(&t);
+    press(&mut t, "This Glyph");
+    t.frames(4);
+    assert_eq!([0, 1].map(|master| component(&t, "n", master, 1).glyph.to_string()), ["H", "H"]);
+    assert_eq!(steps(&t), before + 1);
+}
+
 /// The letter pair, n beside o in both masters, with its o held. `off` says where that o is placed by hand, in Regular and
 /// in Bold, and Bold has an h besides unless it `matches`; `every` is Edit All Masters.
 fn pair_held(matches: bool, off: [bool; 2], every: bool) -> TestApp {
