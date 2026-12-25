@@ -735,10 +735,19 @@ fn confirm_by(app: &mut GlyphCraftApp, person: bool) -> Result<Value, String> {
     if let Some(e) = d.error_told() {
         return Err(format!("{}: the preview failed, so OK has nothing to keep: {e}", d.title));
     }
-    let (title, said, told) = (d.title.clone(), d.said.clone(), d.told.clone());
+    let (title, mut said, mut told) = (d.title.clone(), d.said.clone(), d.told.clone());
     let kept = d.remember.then(|| (d.id.clone(), d.values.clone()));
-    let (CommandRef { id: command, params }, _) = for_every_weight(app, d.run());
+    let asked = d.run();
+    let (CommandRef { id: command, params }, left_out) = for_every_weight(app, asked.clone());
+    let before = app.session.interaction_start().filter(|_| app.places.is_some()).cloned();
     let changed = app.session.commit().map_err(|e| e.to_string())?;
+    // OK ran the command once more, with a check the preview had left out: it can have left a master as it was.
+    if let Some(reply) = app.session.committed() {
+        told = before
+            .zip(app.session.font().ok())
+            .and_then(|(before, font)| every_master::message_in(&app.tongue, (&before, font), doc_of(app), &Open::of(&app.session), &asked, reply));
+        said = app.notice(&command, reply).or(left_out);
+    }
     if let Some((id, values)) = kept {
         app.dialogs.remember(id, values);
     }

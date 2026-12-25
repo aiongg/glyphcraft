@@ -112,9 +112,9 @@ fn one(s: &mut Session, font: &Arc<Font>, set: &str, name: &str, own_id: &str, r
             // The number with one run, and with the second one that is made for what is further than half a unit.
             put_font(s, &with(other_after)).unwrap();
             let from = Instant::now();
-            let once = far(s, font, &step, std::slice::from_ref(&pair), f64::INFINITY).unwrap()[0];
+            let once = far_at(f64::INFINITY, s, font, &step, &pair);
             line["ms"] = json!(from.elapsed().as_secs_f64() * 1e3);
-            let found = if once.is_some_and(|far| far > 0.5) { far(s, font, &step, std::slice::from_ref(&pair), 0.5).unwrap()[0] } else { once };
+            let found = if once.is_some_and(|far| far > 0.5) { far_at(0.5, s, font, &step, &pair) } else { once };
             let ran_layer = made_halfway(s, font, &step, own_id, &[&pair]).unwrap().remove(0);
             let guide = Guide::new(&own, &other);
             line["match"] = json!(true);
@@ -173,7 +173,7 @@ fn one(s: &mut Session, font: &Arc<Font>, set: &str, name: &str, own_id: &str, r
                 }
                 let (how, layer) = spoilt.remove(rng.below(spoilt.len()));
                 put_font(s, &with(&layer)).unwrap();
-                let found = far(s, font, &step, std::slice::from_ref(&pair), 0.5).unwrap()[0];
+                let found = far_at(0.5, s, font, &step, &pair);
                 let mut line = line.clone();
                 line["said"] = json!("spoilt");
                 line["how"] = json!(how);
@@ -325,6 +325,14 @@ fn measure_between() {
     }
 }
 
+/// [`far`] for one pair, with a limit of its own.
+fn far_at(limit: f64, s: &mut Session, before: &Arc<Font>, step: &Step, pair: &Pair) -> Option<f64> {
+    let usual = super::between::LIMIT.replace(Some(limit));
+    let found = far(s, before, step, std::slice::from_ref(pair)).unwrap()[0];
+    super::between::LIMIT.set(usual);
+    found
+}
+
 /// What the check adds to a filter on every letter of a large font at once.
 #[test]
 #[ignore = "a measure"]
@@ -332,13 +340,14 @@ fn cost_of_between() {
     for (set, font, _, own) in pool() {
         let names: Vec<&String> = font.glyphs.iter().filter(|g| layer_of(g, &own).is_some()).map(|g| &g.name).collect();
         let step = json!({"command": "filter.offsetCurve", "params": {"glyphs": names, "layer": own, "horizontal": 10, "vertical": 10}});
-        for limit in [None, Some(2.0)] {
+        let usual = super::between::LIMIT.get();
+        for limit in [None, usual] {
             let mut s = Session::with_document();
             put_font(&mut s, &font).unwrap();
             super::between::LIMIT.set(limit);
             let from = Instant::now();
             let reply = s.execute("command.batch", &json!({"steps": [step], "everyMaster": true}));
-            super::between::LIMIT.set(None);
+            super::between::LIMIT.set(usual);
             let skipped = reply.as_ref().map(|r| r["skipped"].as_array().map_or(0, Vec::len));
             println!("COST {set} {} glyphs, limit {limit:?}: {:.1} s, {skipped:?} skipped", names.len(), from.elapsed().as_secs_f64());
         }
