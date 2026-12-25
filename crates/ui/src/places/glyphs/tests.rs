@@ -1400,8 +1400,11 @@ fn a_folder_of_sets_is_made_takes_a_dragged_set_and_goes_without_it() {
     let mut t = glyphs();
     t.ok("engine.execute", json!({"command": "fontView.addListFilter", "params": {"name": "Rounds", "glyphs": ["o"]}}));
     t.frames(3);
-    t.ok("ui.menu.invoke", json!({"command": "fontView.addFilterFolder"}));
-    t.frames(3);
+    // From the menu of the left pane, the first of the two that have one.
+    let dots = called(&mut t, "Panel Menu").remove(0);
+    click(&mut t, &dots);
+    let item = called(&mut t, "New Folder").remove(0);
+    click(&mut t, &item);
     name_the_set(&mut t, "Shapes");
     assert_eq!(on_computer(&t), ["Rounds", "Shapes"]);
     let folder = called(&mut t, "Shapes").remove(0);
