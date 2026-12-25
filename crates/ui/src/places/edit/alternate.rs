@@ -1,0 +1,106 @@
+//! Make Alternate on the canvas: the new form shows in the place of the letter it was made of, with its set on in that line
+//! (`docs/ui-canvas.md` › Alternates). The section of Properties is `places::properties::alternate`.
+//!
+//! The engine has made the glyph and its rule when this runs. As for a ligature, the features of the line are no step of the
+//! font: they follow undo and redo of that step (`super::ligature::Made`).
+
+use std::rc::Rc;
+use std::sync::Arc;
+
+use glyphcraft_textlayout::Item;
+use serde_json::{Value, json};
+
+use super::asked::Wish;
+use super::ligature::{Before, Made, Span, is_on, with};
+use super::{Edit, font_step, item};
+use crate::places::{Place, PlaceCx};
+
+/// The question what a glyph is a form of.
+pub const READ: &str = "glyph.alternate";
+
+/// A glyph that stands in the place of another while a feature is on.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Form {
+    pub glyph: Arc<str>,
+    pub of: Arc<str>,
+    pub feature: String,
+    /// The features that apply earlier and change `of` into something else.
+    pub over: Vec<String>,
+}
+
+impl Form {
+    pub fn read(form: &Value) -> Option<Form> {
+        let text = |key: &str| form.get(key).and_then(Value::as_str);
+        let over = form.get("over").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str);
+        Some(Form {
+            glyph: Arc::from(text("glyph")?),
+            of: Arc::from(text("of")?),
+            feature: text("feature")?.to_string(),
+            over: over.map(str::to_string).collect(),
+        })
+    }
+
+    /// `features` changed so that the form shows: its own on, and those that would hide it off.
+    pub fn shown_in(&self, features: &[String]) -> Vec<String> {
+        let mut out = if is_on(features, &self.feature) { features.to_vec() } else { with(features, &self.feature, true) };
+        for tag in &self.over {
+            if is_on(&out, tag) {
+                out = with(&out, tag, false);
+            }
+        }
+        out
+    }
+}
+
+impl Edit {
+    /// Make Alternate made `copies` (`[{glyph, copy}]`). That of the held letter shows in its place, where the letter stands. For
+    /// other letters Edit goes to the first one.
+    pub(super) fn alternates_made(&mut self, copies: &Value, cx: &mut PlaceCx<'_>) {
+        self.begin(cx);
+        self.canvas.lay(cx);
+        let copy = |it: &Value| Some((it.get("glyph")?.as_str()?.to_string(), it.get("copy")?.as_str()?.to_string()));
+        let copies: Vec<(String, String)> = copies.as_array().into_iter().flatten().filter_map(copy).collect();
+        let held = self.canvas.held().map(|(_, letter)| Arc::clone(&letter.name));
+        let own = copies.iter().find(|(from, _)| held.as_deref() == Some(from.as_str()));
+        if own.is_some_and(|(_, made)| self.show_alternate(made, cx)) {
+            return;
+        }
+        if let Some((_, first)) = copies.first() {
+            self.lead(Wish::Bring { name: Arc::from(first.as_str()), at: None }, cx);
+        }
+    }
+
+    /// Shows the form `made` of the held letter in its place, and holds it. `false`, with the line as it was, where the letter
+    /// doesn't become it there.
+    fn show_alternate(&mut self, made: &str, cx: &mut PlaceCx<'_>) -> bool {
+        if !self.draws_letters() {
+            return false;
+        }
+        let Some((line, letter)) = self.canvas.held().filter(|(_, letter)| letter.on.is_none() && !letter.is_around()) else { return false };
+        let span = Span { text: line.text, row: line.row, items: letter.items.clone(), letters: vec![Arc::clone(&letter.name)] };
+        let reply = cx.query(READ, &json!({ "glyph": made })).unwrap_or_default();
+        let Some(form) = reply.get("alternate").and_then(Form::read) else { return false };
+        let items = self.canvas.stack.get(span.text).and_then(|text| text.items.items().get(span.items.clone())).map(<[Item]>::to_vec);
+        let Some(items) = items else { return false };
+        // A form that stands in the line by itself is no letter to the rule: the letter it is a form of takes its place.
+        let apart = |it: &Item| matches!(it, Item::Glyph { name, .. } if span.letters.contains(name) && *name != form.of);
+        let instead = items.iter().any(apart).then(|| vec![item(&Rc::clone(&cx.view.doc), &form.of)]);
+        let features = self.canvas.features_of((span.text, span.row)).to_vec();
+        let shown = form.shown_in(&features);
+        let before = Before { button: self.button, held: self.canvas.held_spot(), range: None, features };
+        let (font, step) = (cx.view.doc.id, font_step(cx));
+        let mut done = Made { font, span, items, instead, before, step, features: shown, undone: false };
+        if let Some(new) = done.instead.clone() {
+            self.canvas.put_instead(done.span.text, done.span.items.clone(), new);
+        }
+        self.show_ligature(&done, cx);
+        if self.canvas.held().is_some_and(|(_, letter)| *letter.name == *made) {
+            self.keep_made(done);
+            return true;
+        }
+        // Another rule of the line has the letter first.
+        done.undone = true;
+        self.turn_ligature(&done, cx);
+        false
+    }
+}

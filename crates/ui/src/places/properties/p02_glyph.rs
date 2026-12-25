@@ -28,6 +28,7 @@ use glyphcraft_engine::components::placed::{At, Opens, copy_at, opens};
 use glyphcraft_model::{Glyph, Layer};
 use serde_json::{Value, json};
 
+use super::alternate::Alternate;
 use super::ligature::Ligature;
 use super::p28_groups::{Groups, Went, picture};
 use super::{Of, Thing};
@@ -285,6 +286,7 @@ pub(super) struct OneGlyph {
     pub(super) facts: facts::Facts,
     kin: kin::Kin,
     ligature: Ligature,
+    alternate: Alternate,
 }
 
 impl OneGlyph {
@@ -310,6 +312,7 @@ impl OneGlyph {
         what(ui, Kind::Paint(&paint), name, &code, Vec::new());
 
         let mut way = self.ligature.of_glyph(ui, cx, name, of.canvas.as_deref_mut());
+        way = self.alternate.of_glyph(ui, cx, name, of.canvas.as_deref_mut()).or(way);
         self.spacing.section(ui, cx, &names, &to);
         match self.groups.section(ui, cx, &names) {
             Some(Went::Glyph(member)) => way = Some(Way::Member(Arc::clone(name), member)),

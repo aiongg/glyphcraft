@@ -1648,13 +1648,14 @@ pub fn change_ended(app: &mut GlyphCraftApp) {
     }
 }
 
-/// A command made the letter `name` for one to draw: Edit goes to it when it has the keys.
-pub(crate) fn go_to_made(app: &mut GlyphCraftApp, name: &str) {
+/// Make Alternate made `copies` (`[{glyph, copy}]`) for one to draw: Edit shows the one of the held letter in its place, else it
+/// goes to the first, when it has the keys.
+pub(crate) fn show_alternates(app: &mut GlyphCraftApp, copies: &Value) {
     let Some(mut places) = app.places.take() else { return };
     let second = places.active_side();
     if places.edits(second) {
         places.read(app);
-        places.lead(app, second, Wish::Bring { name: name.into(), at: None });
+        places.with_place(app, second, EDIT, |made, cx| made.open(&json!({ "alternates": copies }), cx));
     }
     app.places = Some(places);
 }

@@ -164,6 +164,19 @@ do not move on the screen.
 - **A ligature that is put into a line** from a panel brings its feature along (`Canvas::brings`),
   where that is one of `liga`, `dlig`, `hlig` and `rlig`. `frac` of a fraction would change the figures of the whole line.
 
+### Alternates
+
+`edit/alternate.rs` shows what Make Alternate (`glyph.makeAlternate`) made, `properties/alternate.rs` is the section of Properties.
+
+- **The new form stands in the place of the held letter** and is held. Its set goes on in that line. A set that applies earlier
+  and changes the same letter goes off there (`Form::over`), else a second form of a letter would never show. The view stays.
+- **Where the letter doesn't become the form**, as with another tool or behind another rule, the line stays as it was, and Edit
+  goes to the new glyph. So it does for several glyphs of which none is held.
+- **Undo and redo** change the line with the font, by the same list as for ligatures (`ligature::Made`).
+- **The section Alternate** has the letter it is a form of and the chip of its feature in the line. A letter that has forms shows
+  the chips of all their features, so that the place that switched a form off switches it on again. Features a reader doesn't
+  switch, as `calt`, are not among them.
+
 ### Texts are noted, not made
 
 Words a font is shown with are nobody's (`Text::given`) until one writes in them, and a save leaves them out beside a text

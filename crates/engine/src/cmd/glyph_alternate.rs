@@ -5,7 +5,7 @@
 //! generated for that tag; in a set written by hand it is a rule of its own (`font.features.addRule`), which is
 //! compiled first.
 //!
-//! A drawing that applies from some weight on is something else: `layers.setAlternate`.
+//! `glyph.alternate` reads what a glyph is a form of. A drawing that applies from some weight on is something else: `layers.setAlternate`.
 
 use std::collections::HashSet;
 
@@ -14,12 +14,14 @@ use glyphcraft_model::{Features, Font, MAX_NAME_LEN};
 use serde_json::{Value, json};
 
 use super::glyph_set::insert_copies;
+use super::ligature::Form;
 use super::*;
 use crate::params::{Params, TargetKind};
 use crate::{Result, Session};
 
 const ID: &str = "glyph.makeAlternate";
 const LABEL: &str = "Make Alternate";
+const READ: &str = "glyph.alternate";
 /// Stylistic sets a font can have: ss01 to ss20.
 const SETS: u8 = 20;
 /// Rules and letters of a set of letters read at a time: the most `font.features.rules` gives.
@@ -39,6 +41,15 @@ pub fn specs() -> Vec<CommandSpec> {
         )
         .targets(&[TargetKind::Glyphs])
         .context(&["canvas"]),
+        cmd!(
+            query "glyph.alternate",
+            "Get Alternate",
+            [],
+            None,
+            "{glyph: name} what a glyph is a form of, and the forms it has, by the rules of the features a reader switches on (stylistic sets, small capitals…) → {alternate: {glyph, of: the glyph it stands for, feature: tag, over: [tags] (features that apply earlier and change that glyph into something else: the form shows only where they are off)}|null, forms: [the same, one for each feature that changes this glyph]}",
+            has_doc,
+            read
+        ),
     ]
 }
 
@@ -200,6 +211,21 @@ pub(super) fn follow(s: &mut Session, tag: &str) -> Result<()> {
         }
     }
     Ok(())
+}
+
+fn read(s: &mut Session, v: &Value) -> Result<Value> {
+    let p = Params::new(READ, v)?;
+    let glyph = p.opt_str("glyph")?.ok_or_else(|| p.bad("`glyph` is required"))?;
+    if s.font()?.glyph(glyph).is_none() {
+        return Err(p.bad(format!("there is no glyph `{glyph}`")));
+    }
+    let (is, has) = super::ligature::forms(s, glyph)?;
+    let font = s.font()?;
+    // A rule can name glyphs the font lacks.
+    let shown = |form: &Form| font.glyph(&form.glyph).is_some() && font.glyph(&form.of).is_some();
+    let told = |form: Form| json!({"glyph": form.glyph, "of": form.of, "feature": form.feature, "over": form.over});
+    let forms: Vec<Value> = has.into_iter().filter(shown).map(told).collect();
+    Ok(json!({"alternate": is.filter(shown).map(told), "forms": forms}))
 }
 
 fn make_alternate(s: &mut Session, v: &Value) -> Result<Value> {
