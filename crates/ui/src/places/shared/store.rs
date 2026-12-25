@@ -6,7 +6,8 @@
 //! A drawn weight is read straight from its master. A weight between masters is interpolated by the engine, many
 //! letters at once: [`View::get`] answers with what it has (the letter before the change, or an empty one) and notes
 //! the wish; [`Store::fulfil`] works the wishes off after the pass, and the frame runs the pass again. A letter that was
-//! asked for before and changed since is made ahead of the pass ([`Store::renew`]), so a drag lays out the window once.
+//! asked for before and changed since is made ahead of the pass ([`Store::renew`]), and so are the letters of a weight one
+//! holds as it moves along its axes: a drag, or an axis that runs by itself, lays out the window once in a frame.
 //!
 //! A letter with another form for a range of weights ([`switches_at`]) is made by the engine at a drawn weight in that
 //! range too, so that every place shows the form a font has there. [`View::own`] gives the drawing of the master, for
@@ -130,6 +131,8 @@ pub struct Store {
     wishes: RefCell<Vec<Wish>>,
     /// The letters between masters that were asked for since the last [`Store::renew`].
     asked: RefCell<HashSet<(At, Arc<str>)>>,
+    /// Where the weights one holds stood at the last [`Store::renew`], one for each slot.
+    held: RefCell<Vec<Vec<f64>>>,
     empty: RefCell<Option<Rc<Drawn>>>,
 }
 
@@ -174,27 +177,50 @@ fn switches(font: &Font, glyph: &Glyph, weight: &Weight) -> bool {
     weight.drawn.is_some() && !weight.location.is_empty() && switches_at(font, glyph, &weight.location)
 }
 
+/// Where a letter asked for at `location` is asked for once a held weight went from `from` to `to`; `None` when that does not
+/// move it.
+fn gone_on(location: &[f64], from: &[f64], to: &[f64]) -> Option<Vec<f64>> {
+    if from.len() != location.len() || to.len() != location.len() {
+        return None;
+    }
+    let there: Vec<f64> = location.iter().zip(from.iter().zip(to)).map(|(at, (from, to))| if at == from { *to } else { *at }).collect();
+    (there != location).then_some(there)
+}
+
 fn masters_of(font: &Font) -> usize {
     Arc::as_ptr(&font.masters) as usize
 }
 
 impl Store {
-    /// Makes the letters between masters anew that the last pass asked for and that changed since, before a pass asks for
-    /// them again.
-    pub fn renew(&self, session: &mut Session) {
+    /// Makes the letters between masters that a pass will ask for before it does: those the last one asked for that changed
+    /// since, and the same letters where a held weight stands now. `held` is where they stand, one place for each slot. What
+    /// was asked for at the old value of an axis goes along on it, such as the letter at the ends of another axis.
+    pub fn renew(&self, session: &mut Session, held: Vec<Vec<f64>>) {
         let asked = std::mem::take(&mut *self.asked.borrow_mut());
+        let before = self.held.replace(held.clone());
         if asked.is_empty() {
             return;
         }
         let Ok(font) = session.doc().map(|d| Arc::clone(&d.font)) else { return };
         {
             let kept = self.kept.borrow();
-            let changed = asked.into_iter().filter(|key| kept.get(key).is_some_and(|k| !k.holds(&font)));
-            self.wishes.borrow_mut().extend(changed.map(|(at, name)| Wish {
-                location: at.into_iter().map(f64::from_bits).collect(),
-                name,
-                master: None,
-            }));
+            let mut wishes = self.wishes.borrow_mut();
+            for (at, name) in asked {
+                let location: Vec<f64> = at.iter().copied().map(f64::from_bits).collect();
+                for there in before.iter().zip(&held).filter_map(|(from, to)| gone_on(&location, from, to)) {
+                    let key: (At, Arc<str>) = (there.iter().map(|v| v.to_bits()).collect(), Arc::clone(&name));
+                    let same = |i: usize, master: &[f64]| axes::design_value(master, i) == axes::design_value(&there, i);
+                    // A drawn weight is read from its master.
+                    let drawn = font.masters.iter().any(|m| (0..there.len()).all(|i| same(i, &m.location)));
+                    if !drawn && !kept.get(&key).is_some_and(|k| k.holds(&font)) {
+                        wishes.push(Wish { location: there, name: Arc::clone(&name), master: None });
+                    }
+                }
+                let key = (at, name);
+                if kept.get(&key).is_some_and(|k| !k.holds(&font)) {
+                    wishes.push(Wish { location, name: key.1, master: None });
+                }
+            }
         }
         self.fulfil(session);
     }
@@ -444,5 +470,34 @@ mod tests {
         assert_ne!(wide, narrow);
         s.execute("spacing.setWidth", &serde_json::json!({"glyphs": ["n"], "value": 600})).unwrap();
         assert_eq!([100.0, 75.0].map(|breadth| key(&mut s, breadth)), [wide, narrow]);
+    }
+
+    /// A held weight that moves along an axis has its letters before the pass, and the letters of the other weights in the row
+    /// go along. Where it comes to a drawing, nothing is made in the place of that.
+    #[test]
+    fn the_letters_of_a_weight_that_moves_are_made_before_the_pass() {
+        let mut s = two_axes();
+        let store = Rc::new(Store::default());
+        let at = |s: &mut Session, breadth: f64| {
+            let doc = Doc::read_at(s, None, &Beside::from([("wdth".to_string(), breadth)])).unwrap();
+            let last = doc.weights.len() - 1;
+            store.renew(s, vec![doc.weights[0].location.clone()]);
+            [0, last].map(|weight| View { doc: Rc::clone(&doc), weight, store: Rc::clone(&store) })
+        };
+        for view in at(&mut s, 95.0) {
+            assert!(!view.ready("n"), "nobody asked for it yet");
+            view.get("n");
+        }
+        store.fulfil(&mut s);
+        for breadth in [90.0, 85.0, 80.0] {
+            for view in at(&mut s, breadth) {
+                assert!(view.ready("n"), "{breadth}");
+                assert!(view.get("n").width > 0.0);
+            }
+            assert!(!store.fulfil(&mut s), "{breadth}: the pass runs once");
+        }
+        let made = store.kept.borrow().len();
+        at(&mut s, 75.0);
+        assert_eq!(store.kept.borrow().len(), made, "the drawings are read from their masters");
     }
 }

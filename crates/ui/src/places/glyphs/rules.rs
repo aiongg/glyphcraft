@@ -47,6 +47,7 @@ craft::ui::words! {
         unread: "glyphcraftRules.unread" = "Invalid rule";
         // The parts of a rule.
         property: "glyphcraftRules.property" = "Property";
+        find_property: "glyphcraftRules.findProperty" = "Find Property";
         comparison: "glyphcraftRules.comparison" = "Comparison";
         value: "glyphcraftRules.value" = "Value";
         yes: "glyphcraftRules.yes" = "Yes";
@@ -411,7 +412,7 @@ impl Page<'_> {
         if now == What::Group || depth + 2 < MAX_GROUP_DEPTH {
             choices.push(Choice::new(What::Group, self.words.group.as_str()).off(!self.room));
         }
-        List::new(self.words.property.as_str(), Some(&now), &choices).show(ui, rect)
+        List::new(self.words.property.as_str(), Some(&now), &choices).find(self.words.find_property.as_str()).show(ui, rect)
     }
 
     fn ops(&self, ui: &mut Ui, rect: Rect, now: RuleOp, all: &[RuleOp]) -> Option<RuleOp> {

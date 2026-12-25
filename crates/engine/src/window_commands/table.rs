@@ -1227,7 +1227,7 @@ pub(super) const ROWS: &[WindowSpec] = &[
         "Show Smart Glyph Settings",
         &[],
         None,
-        "{glyph?: name (default the edited glyph), tab?: \"properties\" | \"layers\", layer?: id (the layer the Layers tab edits; default the first), open?: bool (false closes the window)} open the Smart Glyph Settings of the glyph: its properties, and for every layer the end of each property's range it draws",
+        "{glyph?: name (default the edited glyph), tab?: \"properties\" | \"layers\", layer?: id (the layer the Layers tab edits; default the layer the glyph shows), open?: bool (false closes the window)} open the Smart Glyph Settings of the glyph: its properties, and for every layer the end of each property's range it draws",
     ),
     window(
         "smartComponent.showSettings",
