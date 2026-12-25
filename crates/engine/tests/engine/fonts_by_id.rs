@@ -506,6 +506,9 @@ fn a_lone_name_is_a_list_and_a_number_no_document() {
         let one = written(json!("Decoy"));
         assert!(!one.is_empty(), "{id}");
         assert!(one == written(json!(["Decoy"])), "{id}");
+        let mut p = more.clone();
+        (p["destination"], p[key]) = (json!(world.out()), json!([2]));
+        assert!(world.open(as_it_is).execute(id, &p).is_err(), "{id}");
     }
     let mut s = world.open(exported);
     for id in ["file.exportCheck", "file.exportSettings"] {
