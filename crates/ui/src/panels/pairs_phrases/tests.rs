@@ -105,10 +105,11 @@ fn kerning_auto_kern_pair_list_proposes_for_review_then_applies() {
     run(&mut app, "kerning.autoKernPairList", json!({"list": "pairs"})).unwrap();
     let proposal = app.view.kerning_review.auto_kern.clone().expect("a proposal");
     assert_eq!(proposal.rows, [0], "the phrase row is left out");
-    assert_eq!(proposal.reply["pairs"][0]["value"].as_f64(), Some(40.0));
+    let proposed = proposal.reply["pairs"][0]["value"].as_f64().unwrap();
+    assert!(proposed > 0.0, "looser");
     assert_eq!(value(&mut app), 0.0, "a proposal stores nothing");
     run(&mut app, "kerning.autoKernPairList", json!({"apply": true})).unwrap();
-    assert_eq!(value(&mut app), 40.0);
+    assert_eq!(value(&mut app), proposed);
     assert!(app.view.kerning_review.auto_kern.is_none());
     // A proposal made before the font changed is refused.
     run(&mut app, "kerning.autoKernPairList", json!({"list": "pairs"})).unwrap();

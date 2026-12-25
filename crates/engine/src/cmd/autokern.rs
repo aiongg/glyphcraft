@@ -10,23 +10,12 @@
 //! member in glyph order. Outlines are the measured ones (slanted back in an italic master), as
 //! auto-spacing takes them.
 //!
-//! - The **optical gap** is [`profile::optical_gap`] between the left glyph's right profile and
-//!   the right glyph's left profile, each clipped to `depth` (20% of the x-height by default)
-//!   inward from its extreme: a mean of the row distances that leans toward the closest rows.
-//!   Both are taken over the lowercase band (baseline to x-height, overshoots included), or over
-//!   the cap-height band when both glyphs are capitals or figures: the bands of
-//!   `spacing.autoSpace`. The depth is deeper than auto-spacing's, as the corpus measure
-//!   (`docs/plans/M13.md` § 5) shows kerning needs more of a counter or a diagonal's white to
-//!   tell pairs apart.
 //! - The **closest approach** is the smallest horizontal distance between the two outlines at a
 //!   height both reach: the minimum over rows at most one unit apart, refined between the
 //!   neighbouring rows by a golden-section search on the outlines' exact crossings.
 //!
 //! # Auto Kern
-//! value = target − gap, rounded to `round` units. The target is `separation`, else the mean of
-//! the two glyphs' reference gaps: the gap of n n (lowercase) or H H (capitals and figures)
-//! without kerning; a group of glyphs without its reference takes the other's. With `touching`,
-//! gap and reference gaps are closest approaches.
+//! In the module `auto`, with its own measure.
 //!
 //! # Build Kerning Groups
 //! Per side, each glyph's clipped profile becomes, per row, its depth inward from the extreme. Two
@@ -56,7 +45,11 @@ use super::shared::{MAX_KERN_VALUE, direction as any_direction};
 use super::*;
 use crate::params::{Params, TargetKind};
 
+mod auto;
 mod similar;
+
+pub(super) use self::auto::auto_kern;
+pub use self::auto::default_round;
 
 /// Most pairs one call measures or changes, over all its masters.
 pub const MAX_PAIRS: usize = 1_000_000;
@@ -64,10 +57,6 @@ pub const MAX_PAIRS: usize = 1_000_000;
 pub const MAX_GROUP_COMPARISONS: usize = 20_000_000;
 /// Sampling step of the optical profiles by default, in units.
 const DEFAULT_STEP: f64 = 5.0;
-/// Clipping depth of Auto Kern by default, as a share of the master's x-height: on the corpus
-/// measure (`docs/plans/M13.md` § "M13.21c") the smallest differences from the sources' values among
-/// the shares that agree in sign in at least 80% of pairs of every master.
-const KERN_DEPTH_SHARE: f64 = 0.20;
 /// Clipping depth of Build Kerning Groups and of the glyphs with a similar side by default, as a share of the master's
 /// x-height: past the serifs. At half of it a serif covers most of the depth, and H and X, or U and V, count as alike.
 pub const GROUP_DEPTH_SHARE: f64 = 0.40;
@@ -75,14 +64,11 @@ pub const GROUP_DEPTH_SHARE: f64 = 0.40;
 pub const GROUP_DIFFERENCE: f64 = 0.015;
 /// Largest `depthShare`, in x-heights.
 const MAX_DEPTH_SHARE: f64 = 10.0;
-/// Auto-kerning values are rounded to this many units by default.
-const DEFAULT_ROUND: f64 = 5.0;
 /// Most rows of the fine profiles the closest approach samples.
 const FINE_ROWS: f64 = 4_000.0;
 /// Golden-section steps that refine the closest approach between two sampled rows.
 const REFINE_STEPS: usize = 40;
-/// The reference glyph of each band: lowercase, then capitals and figures.
-const REFERENCES: [&str; 2] = ["n", "H"];
+/// The two bands: lowercase, then capitals and figures.
 const LOWER: usize = 0;
 const CAPS: usize = 1;
 
@@ -94,7 +80,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Auto Kern",
             ["Font", "Kerning"],
             None,
-            "{pairs?: [[left, right]] (glyph names or \"@group\", logical order), glyphsLeft?: [names], glyphsRight?: [names] (every pair of a first glyph from glyphsLeft and a second from glyphsRight; give pairs, both lists, or both), masters?: [master ids] (default: every master), direction?: \"ltr\" | \"rtl\" (default ltr), separation?: target gap in units (default: the gap of n n for lowercase and H H for capitals and figures, averaged over the pair's two glyphs), minKern?: values smaller than this in size are dropped (default 0), onlyCloser?: bool, drop values that would loosen a pair (default false), touching?: bool, measure gaps at the outlines' closest approach instead of optically (default false), keepExisting?: bool, leave pairs that are stored already (default true), round?: units the values are rounded to (default 5), step?: units between profile samples (default 5), depth?: units each profile is clipped to inward from its extreme, depthShare?: the same as a share of each master's x-height (give one of the two, default 0.2), skip?: [{left, right, master: id}] (pairs that stay as they are), apply?: bool, store the values (default true; false only proposes)} propose and store kerning for each pair from the optical gap between the two glyphs: target minus the distance between the left glyph's right profile and the right glyph's left profile, averaged over the rows so the closest rows count most, over the band from the baseline to the x-height (cap height when both are capitals or figures), overshoots included. A group side is measured on the member named like the group, else its first member. A value of 0, below minKern, or positive with onlyCloser stores nothing, and removes the stored pair when keepExisting is false. Masters that take their kerning from another are skipped → {pairs: [{left, right, master, value, gap, target, previous, result: \"set\" | \"kept\" | \"dropped\" | \"removed\" | \"skipped\"}], targets: {master id: {lowercase, capitals}}, skipped: [{left?, right?, master, reason}], rows?: [{left, right, master, gap, now, new: number|null, classValue}] (with apply false: the pairs that change)}",
+            "{pairs?: [[left, right]] (glyph names or \"@group\", logical order), glyphsLeft?: [names], glyphsRight?: [names] (every pair of a first glyph from glyphsLeft and a second from glyphsRight; give pairs, both lists, or both), masters?: [master ids] (default: every master), direction?: \"ltr\" | \"rtl\" (default ltr), separation?: target gap in units (default: from the gap of n n for lowercase and H H for capitals and figures), minKern?: values smaller than this in size are dropped (default 0), onlyCloser?: bool, drop values that would loosen a pair (default false), touching?: bool, measure gaps at the outlines' closest approach instead of optically (default false), keepExisting?: bool, leave pairs that have a value already, of their own or through their groups (default true), round?: units the values are rounded to (default 5; less below 1000 units per em), step?: units between the heights measured (default 1/200 of the em), depth?: the most white one height counts, in units, depthShare?: the same as a share of each master's x-height (give one of the two, default 1), skip?: [{left, right, master: id}] (pairs that stay as they are), apply?: bool, store the values (default true; false only proposes)} propose and store kerning for each pair from the white between its two glyphs, from the baseline to the cap height, where close heights count more than open ones. The value goes about half of the way from the pair's gap to its target, and half as far again when it loosens. A punctuation mark or symbol is compared with the white it has itself beside a straight stem. A new value replaces the pair's value where that is stored; a pair without a value gets it for the groups of its two glyphs, measured on the member named like the group, else its first member. A value of 0, below minKern, or positive with onlyCloser stores nothing, and removes the stored pair when keepExisting is false (or sets it to 0 where its groups have a value). Combining marks, letters that join and masters that take their kerning from another are skipped → {pairs: [{left, right (the stored pair), for: [[left, right]] (the pairs asked for that it answers), master, value, gap, target, previous (the value the pair has now), result: \"set\" | \"kept\" | \"dropped\" | \"removed\" | \"skipped\"}], targets: {master id: {lowercase, capitals}}, skipped: [{left?, right?, master, reason}], rows?: [{left, right, master, gap, now, new: number|null, classValue}] (with apply false: the pairs that change)}",
             has_doc,
             auto_kern
         ),
@@ -471,13 +457,6 @@ impl Kit {
         }
     }
 
-    /// The optical gap between `left` and `right` standing side by side without kerning.
-    fn optical(&self, left: &str, right: &str, band: usize) -> std::result::Result<f64, String> {
-        let ((_, r), lo) = self.clipped(left, band)?;
-        let ((l, _), _) = self.clipped(right, band)?;
-        profile::optical_gap(r, l, lo.width).ok_or_else(|| format!("`{left}` and `{right}` have no height in common within the band"))
-    }
-
     /// The smallest horizontal distance between `left` and `right` standing side by side
     /// without kerning, at a height both reach.
     pub(super) fn closest(&self, left: &str, right: &str) -> std::result::Result<f64, String> {
@@ -506,20 +485,6 @@ impl Kit {
             _ => f64::INFINITY,
         };
         Ok(if lo < hi { golden_min(gap, lo, hi, d0) } else { d0 })
-    }
-
-    /// The gap of each band's reference pair (n n, H H) without kerning; a band without its
-    /// reference glyph takes the other's.
-    fn references(&self, touching: bool) -> [Option<f64>; 2] {
-        let mut out = [None, None];
-        for (i, name) in REFERENCES.iter().enumerate() {
-            let v = if touching { self.closest(name, name) } else { self.optical(name, name, i) };
-            if let Some(slot) = out.get_mut(i) {
-                *slot = v.ok();
-            }
-        }
-        let [lower, caps] = out;
-        [lower.or(caps), caps.or(lower)]
     }
 }
 
@@ -551,37 +516,6 @@ fn golden_min(f: impl Fn(f64) -> f64, lo: f64, hi: f64, start: f64) -> f64 {
     best
 }
 
-/// The glyphs a kit must measure for `jobs`, each with the band its pairs use, plus the
-/// reference glyphs the font has.
-fn needs_of(font: &Font, data: &GlyphData, jobs: &[Job]) -> (Vec<(String, usize)>, HashMap<String, usize>) {
-    let mut bands: HashMap<String, usize> = HashMap::new();
-    let mut band = |name: &str| -> usize {
-        if let Some(b) = bands.get(name) {
-            return *b;
-        }
-        let b = font.glyph(name).map_or(LOWER, |g| band_of(g, data));
-        bands.insert(name.to_string(), b);
-        b
-    };
-    let mut seen = HashSet::new();
-    let mut needs = Vec::new();
-    for (i, name) in REFERENCES.iter().enumerate() {
-        if font.glyph(name).is_some() && seen.insert((name.to_string(), i)) {
-            needs.push((name.to_string(), i));
-        }
-    }
-    for j in jobs {
-        let shared = if band(&j.left) == CAPS && band(&j.right) == CAPS { CAPS } else { LOWER };
-        for name in [&j.left, &j.right] {
-            if seen.insert((name.clone(), shared)) {
-                needs.push((name.clone(), shared));
-            }
-        }
-    }
-    (needs, bands)
-}
-
-/// `skip: [{left, right, master}]`: the pairs a call leaves as they are, by master, at most [`MAX_PAIRS`].
 /// A preview (`apply: false`) also lists its changes as `rows` (`kerning_batch_plan::preview_rows`).
 fn with_preview_rows(command: &str, apply: bool, reply: &mut Value) {
     if apply {
@@ -593,6 +527,7 @@ fn with_preview_rows(command: &str, apply: bool, reply: &mut Value) {
     }
 }
 
+/// `skip: [{left, right, master}]`: the pairs a call leaves as they are, by master, at most [`MAX_PAIRS`].
 fn skips(p: &Params) -> Result<HashSet<(String, Side, Side)>> {
     let Some(list) = p.opt_array("skip")? else { return Ok(HashSet::new()) };
     if list.len() > MAX_PAIRS {
@@ -610,114 +545,6 @@ fn skips(p: &Params) -> Result<HashSet<(String, Side, Side)>> {
     Ok(out)
 }
 
-// ── Auto Kern ──────────────────────────────────────────────────────────────────────────────────
-
-pub(super) fn auto_kern(s: &mut Session, v: &Value) -> Result<Value> {
-    let p = Params::new("kerning.autoKern", v)?;
-    let direction = horizontal(&p)?;
-    let step = opt_in(&p, "step", profile::MIN_PROFILE_STEP..=MAX_COORDINATE)?.unwrap_or(DEFAULT_STEP);
-    let (depth, share) = clipping(&p, KERN_DEPTH_SHARE)?;
-    let separation = opt_in(&p, "separation", SIDEBEARING_RANGE)?;
-    let min_kern = opt_in(&p, "minKern", 0.0..=MAX_KERN_VALUE)?.unwrap_or(0.0);
-    let unit = opt_in(&p, "round", 1.0..=1_000.0)?.unwrap_or(DEFAULT_ROUND);
-    let only_closer = p.bool_or("onlyCloser", false)?;
-    let touching = p.bool_or("touching", false)?;
-    let keep_existing = p.bool_or("keepExisting", true)?;
-    let apply = p.bool_or("apply", true)?;
-    let skip = skips(&p)?;
-    let data = s.glyph_data()?;
-    let font = s.font()?;
-    let index = KernIndex::new(font);
-    let pairs = read_pairs(&p, font, &index, direction)?.ok_or_else(|| p.bad("give `pairs`, or `glyphsLeft` and `glyphsRight`"))?;
-    if pairs.is_empty() {
-        return Err(p.bad("there are no pairs to kern"));
-    }
-    let masters = master_ids(&p, font)?;
-    if pairs.len().saturating_mul(masters.len()) > MAX_PAIRS {
-        return Err(p.bad(format!("{} pairs in {} masters are more than {MAX_PAIRS}", pairs.len(), masters.len())));
-    }
-    let mut skipped = Vec::new();
-    let mut jobs = Vec::new();
-    for (first, second) in pairs {
-        match job(&index, first, second, direction) {
-            Ok(j) => jobs.push(j),
-            Err((f, sd, reason)) => skipped.push(json!({"left": f.command(), "right": sd.command(), "reason": reason})),
-        }
-    }
-    let (needs, bands) = needs_of(font, &data, &jobs);
-    let band_of_glyph = |name: &str| bands.get(name).copied().unwrap_or(LOWER);
-    let mut out = Vec::new();
-    let mut targets = Map::new();
-    let mut changes = Vec::new();
-    for id in &masters {
-        let m = font.master(id)?;
-        if let Some(reason) = linked(font, m) {
-            skipped.push(json!({"master": id, "reason": reason}));
-            continue;
-        }
-        let kit = Kit::new(font, m, Some(step), depth, share, &needs, touching).map_err(|e| p.bad(e))?;
-        let refs = kit.references(touching);
-        let [lower, caps] = refs;
-        targets.insert(id.clone(), json!({"lowercase": lower, "capitals": caps}));
-        if separation.is_none() && refs.iter().any(Option::is_none) {
-            return Err(p.bad(format!("master `{}` has neither n nor H to measure the target on; give `separation`", font.master_label(m))));
-        }
-        let stored = stored_by_sides(font, direction, id);
-        crate::work::plan(jobs.len());
-        for j in &jobs {
-            crate::work::check()?;
-            crate::work::advance(1, "pairs");
-            let (bl, br) = (band_of_glyph(&j.left), band_of_glyph(&j.right));
-            let shared = if bl == CAPS && br == CAPS { CAPS } else { LOWER };
-            let gap = if touching { kit.closest(&j.left, &j.right) } else { kit.optical(&j.left, &j.right, shared) };
-            let gap = match gap {
-                Ok(g) => g,
-                Err(reason) => {
-                    skipped.push(pair_skip(&j.first, &j.second, id, reason));
-                    continue;
-                }
-            };
-            let target = match separation {
-                Some(t) => t,
-                None => (refs.get(bl).copied().flatten().unwrap_or(0.0) + refs.get(br).copied().flatten().unwrap_or(0.0)) / 2.0,
-            };
-            let value = round_to(target - gap, unit);
-            if !(value.is_finite() && value.abs() <= MAX_KERN_VALUE) {
-                skipped.push(pair_skip(&j.first, &j.second, id, format!("the value would be {value}, beyond ±{MAX_KERN_VALUE}")));
-                continue;
-            }
-            let previous = stored.get(&(j.first.clone(), j.second.clone()));
-            let dropped = value == 0.0 || value.abs() < min_kern || (only_closer && value > 0.0);
-            let result = match (previous, keep_existing, dropped) {
-                _ if skip.contains(&(id.clone(), j.first.clone(), j.second.clone())) => "skipped",
-                (Some(_), true, _) => "kept",
-                (_, _, false) => {
-                    changes.push(Change::set(&stored, direction, id, &j.first, &j.second, value));
-                    "set"
-                }
-                (Some((f, s, _)), false, true) => {
-                    changes.push(Change { master: id.clone(), first: f.clone(), second: s.clone(), value: None });
-                    "removed"
-                }
-                (None, _, true) => "dropped",
-            };
-            out.push(json!({
-                "left": j.first.command(), "right": j.second.command(), "master": id, "value": value,
-                "gap": gap, "target": target, "previous": previous.map(|(_, _, v)| *v), "result": result,
-            }));
-        }
-    }
-    if apply && !changes.is_empty() {
-        s.edit("Auto Kern", |font| {
-            apply_changes(font, direction, &changes);
-            Ok(())
-        })?;
-    }
-    let mut reply = json!({"pairs": out, "targets": targets, "skipped": skipped});
-    with_preview_rows("kerning.autoKern", apply, &mut reply);
-    Ok(reply)
-}
-
 // ── Kern to Distance ───────────────────────────────────────────────────────────────────────────
 
 fn kern_to_distance(s: &mut Session, v: &Value) -> Result<Value> {
@@ -726,7 +553,6 @@ fn kern_to_distance(s: &mut Session, v: &Value) -> Result<Value> {
     let distance = opt_in(&p, "distance", SIDEBEARING_RANGE)?.ok_or_else(|| p.bad("`distance` is required"))?;
     let apply = p.bool_or("apply", true)?;
     let skip = skips(&p)?;
-    let data = s.glyph_data()?;
     let font = s.font()?;
     let index = KernIndex::new(font);
     let given = read_pairs(&p, font, &index, direction)?;
@@ -765,8 +591,9 @@ fn kern_to_distance(s: &mut Session, v: &Value) -> Result<Value> {
                 Err((f, sd, reason)) => skipped.push(pair_skip(&f, &sd, id, reason)),
             }
         }
-        let (needs, _) = needs_of(font, &data, &jobs);
-        let kit = Kit::new(font, m, None, None, KERN_DEPTH_SHARE, &needs, true).map_err(|e| p.bad(e))?;
+        let names: HashSet<&String> = jobs.iter().flat_map(|j| [&j.left, &j.right]).collect();
+        let needs: Vec<(String, usize)> = names.into_iter().map(|name| (name.clone(), LOWER)).collect();
+        let kit = Kit::new(font, m, None, None, 0.0, &needs, true).map_err(|e| p.bad(e))?;
         let table = index.table(direction, id).map_err(|e| p.bad(e.to_string()))?;
         crate::work::plan(jobs.len());
         for j in &jobs {
