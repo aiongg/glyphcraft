@@ -2,7 +2,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use glyphcraft_model::plist::{Number, Value};
-use glyphcraft_model::{Component, Font, Param, Path, Shape, Transform};
+use glyphcraft_model::{Component, Font, Instance, Param, Path, Shape, Transform};
 use skrifa::instance::{LocationRef, Size};
 use skrifa::outline::{DrawSettings, OutlinePen};
 use skrifa::raw::TableProvider;
@@ -12,7 +12,7 @@ use skrifa::{FontRef, MetadataProvider};
 
 use super::KEEP_OVERLAPPING_COMPONENTS;
 use crate::components_opt::ComponentOptions;
-use crate::{Compiled, Options, compile_ttf};
+use crate::{Compiled, Flavour, Options, Target, compile_ttf};
 
 /// How `glyf` holds a glyph.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -174,4 +174,35 @@ fn a_glyph_split_from_its_contours_stays_a_composite() {
     let out = compile_ttf(&f, &split).unwrap();
     assert_eq!([held(&out, "D"), held(&out, "D.0"), held(&out, "C")], [Marked, Simple(1), Simple(1)]);
     assert_eq!(held(&compile_ttf(&f, &Options::default()).unwrap(), "D"), Simple(1));
+}
+
+/// A TrueType program numbers the components of its composite, so the glyph keeps them; the glyph that uses it is marked too.
+#[test]
+fn a_composite_with_a_program_of_its_own_stays_a_composite() {
+    let mut f = font();
+    glyphcraft_hinting::imported::set_imported_program(&mut f.glyph_mut("C").unwrap().layers[0], "SVTCA[0]".into());
+    let out = compile_ttf(&f, &Options::default()).unwrap();
+    assert_eq!([held(&out, "C"), held(&out, "I"), held(&out, "H")], [Marked, Marked, Simple(1)]);
+    assert!(!out.warnings.iter().any(|w| w.contains("`C`")), "{:?}", out.warnings);
+    let strip = Options { hinting: crate::HintingOptions { strip: true, ..Default::default() }, ..Default::default() };
+    assert_eq!(held(&compile_ttf(&f, &strip).unwrap(), "C"), Simple(1), "without its program");
+}
+
+#[test]
+fn the_parameter_of_one_instance_counts_for_that_instance() {
+    let mut f = font();
+    let mut kept = Instance { name: "Kept".into(), ..Default::default() };
+    keep(&mut kept.params, 1);
+    f.instances = Arc::new(vec![Instance { name: "Joined".into(), ..Default::default() }, kept]);
+    let built = |i: usize| crate::compile(&f, &Target::Instance(i), Flavour::TrueType, &Options::default()).unwrap();
+    assert_eq!([held(&built(0), "C"), held(&built(1), "C")], [Simple(1), Marked]);
+}
+
+#[test]
+fn postscript_outlines_are_the_same_whatever_the_parameter_says() {
+    let mut f = font();
+    let bytes = |f: &Font| crate::compile(f, &Target::Master(f.masters[0].id.clone()), Flavour::Cff, &Options::default()).unwrap().bytes;
+    let without = bytes(&f);
+    keep(&mut Arc::make_mut(&mut f.info).params, 1);
+    assert!(without == bytes(&f));
 }

@@ -143,8 +143,9 @@ convert curves.
      (`preferSimpleGlyphs: false`), before flattening. Glyphs the other rules decompose are not
      split.
 2. **Overlaps.** Removed for static output by default, kept for variable output
-   (`compile.removeOverlapsStatic`); variable TrueType glyphs get the overlap flags
-   (`compile.overlapFlags`, our choice: simple glyphs and composites). Before this step, a layer with strokes or masks is
+   (`compile.removeOverlapsStatic`); a composite of a static font whose components overlap becomes
+   contours or has the overlap flag (`compile.overlappingComponents`); variable TrueType glyphs get
+   the overlap flags (`compile.overlapFlags`, our choice: simple glyphs and composites). Before this step, a layer with strokes or masks is
    replaced by the composite of its shapes (`compositing.shapesCombineInOrder`): strokes
    expanded, masks applied in shape order. Details in § 3.8.
 3. **Curves** (TrueType only). Cubic to quadratic at 0.001 em tolerance (`compile.cu2quTolerance`),
@@ -827,7 +828,9 @@ default for static export.
 
 | Question | Rule |
 |---|---|
-| Which glyphs | Every glyph that has contours after decomposition. A composite keeps its components, so components that overlap each other stay (ufo2ft's `RemoveOverlapsFilter` skips glyphs without contours the same way). In CFF every glyph is decomposed first |
+| Which glyphs | Every glyph that has contours after decomposition, and every TrueType composite two of whose components overlap (next row). In CFF every glyph is decomposed first |
+| Composites (`compile.overlappingComponents`) | Two components overlap when they share more than one square unit, each drawn in full; components that only touch, or that lie apart, stay. A composite with an overlap becomes the union of its components. A nested composite that overlaps in itself is joined as a glyph of its own, and the glyphs that use it stay composites. A mirrored component keeps its point order in a composite, so where it overlaps an unmirrored one the two cancel out into a hole; the union has none |
+| Composites that keep overlapping components | They have `OVERLAP_COMPOUND` on the first component, and so has every composite that uses them. That is so with *Keep Overlapping Components* on, with Remove Overlap off, for a composite written with a TrueType program of its own (the program numbers the components), for a mixed glyph whose contours were split off (`preferSimpleGlyphs: false`), and, with a warning, where the components cannot be tested or joined in time or their union is no outline `glyf` can store. A simple glyph that keeps overlapping contours has no flag in a static font. Fonts built only to be drawn on screen or compared with a reference compiler skip the test and the flag |
 | Where in the order | After decomposition, before cubic-to-quadratic conversion and the TrueType direction change (`compile.filterOrder`) |
 | Strokes and masks | Applied before, per layer, in shape order (`glyphcraft_compile::drawing`): such a glyph is contours only |
 | Result | The nonzero union of the closed contours, outer contours counter-clockwise; result points are not rounded until the glyph is written (rounding them first put intersection points a unit away from fontmake's in 22 more Oswald glyphs); points of the input that survive keep their exact place; where curves meet at their lowest point, nodes the engine adds at most a tenth of a unit from it are taken out again (a node where another segment crosses stays); a counter narrower than 1/512 unit is a gap from rounding the input and is filled |
@@ -984,6 +987,7 @@ table says otherwise. Each row is also on `crates/oracle/allow.toml` with the so
 | Feature code on such an axis (a condition or variable value between the end of the range and the end of the map) | not reached: the axis is refused | the same reading of the map as `fvar`, `avar` and `gvar`, so a condition starts to hold at the user value it names. Pinned by `a_condition_past_the_end_of_the_axis_map_holds_from_its_user_value` | one font has one reading of its axis |
 | A map with a flat piece (user 200 and 300 are both design 30) read backwards, for `fvar` defaults, named instances and `STAT` | the lowest user value for the shared design value; the next piece starts at the highest | the same, as fontTools' `map_backward`, but not where the design values fall as the user values rise | There GlyphCraft takes the highest user value for the shared design value, so that each piece still starts at its own end; fontTools takes the lowest, and a design value just above the flat piece jumps across it. Where the default source stands at an end of the axis and the piece reaches that end, the default is the end, also where the source states another value of the piece: `avar` has to map the end to -1 or 1, so the values between would be away from the default although nothing varies there, and conditions that hold at the default would not hold at them. The same holds for the part of an axis an `<axis-subset>` leaves; a part inside the piece has no extent. A stated end of the axis stays the end where it leads to the outermost design value of the axis, also inside the piece. fontTools stops on such a source unless its default is the end. Elsewhere the default is the one the source states where that leads to the default source. A named instance at the design value of the default source stands at the default, in `fvar` and `STAT`; any other within the axis gets the value read backwards, moved to the nearest end where that lies outside the range. fontTools takes the value read backwards for every instance, so its instance can lie beside the default or outside the range. An end of the axis that differs from the default source by a rounding of the map's numbers (1e-9 of the value) counts as the default source. glyphsLib takes the last user value for the default of a `.glyphs` source, so fontmake can place that default at the other end of the piece. Pinned by `a_flat_piece_read_backwards_keeps_both_its_ends`, `the_default_of_an_axis_whose_map_is_flat_at_the_default_source`, `a_style_at_a_default_on_a_flat_piece_of_the_map_stands_at_the_default` and `a_default_on_a_flat_piece_of_the_map_leaves_no_side_on_which_nothing_varies` |
 | Rounding of `gvar` deltas | each delta rounded on its own, so a source's coordinates can come back one unit off | region by region, each later region taken from the rounded earlier ones, as fontmake's varLib rounds them | every master and intermediate layer comes back exactly as `glyf` would store it; fontmake gives the same font (`compile.gvarIupOptimisation`) |
+| TrueType composites whose components overlap, in a static font | stay composites without a flag, in fontmake too | become contours with Remove Overlap on; those that stay composites have `OVERLAP_COMPOUND` on the first component | the OpenType specification of `glyf` asks a static font to join such parts or to set the flag, since some rasterizers leave seams or holes there; fontTools' `removeOverlaps` joins the same composites. The oracle comparison builds without this step, so no allow-list entry is needed (`compile.overlappingComponents`, § 3.8) |
 | Overlap flags in a variable font | never set | `OVERLAP_SIMPLE` on every simple glyph, `OVERLAP_COMPOUND` on the first component of every composite | a variable font keeps its overlaps, also those between the components of a letter, and some rasterizers need the flag to draw them. Parts can meet at one place of the axes and not at the masters, so every glyph has the flag, as fontTools' instancer sets it (`compile.overlapFlags`) |
 | Stroked glyphs in a variable font or interpolatable masters whose outlines differ between the sources | not compared | written as overlapping contours, one per segment, join, cap and fill, the same points in every source | united outlines do not share points (`stroke.variableFonts`, `docs/spec/03a-edit-view-drawing.md` § 17) |
 | Vertical phantom points of the drawn `.notdef` at an intermediate location | unchanged, as GlyphCraft; fontmake moves them by the ascender (−800), because the temporary font it builds for a sparse master has no OS/2 table | vary with the masters' metrics only | an artefact of fontmake's build: `.notdef` has no layer there (`compile.gvarPhantomPoints`) |
@@ -1116,12 +1120,15 @@ nothing in it states a location: it builds as a designspace without locations do
 A designspace GlyphCraft writes for a font without axes has no `<location>` elements, and each
 `<variable-font>` has an empty `<axis-subsets/>`, so fontTools opens it.
 
-**Against the handbook.** TrueType composites with overlapping or transformed components stay
-composites by default, as fontc and fontmake keep them. The texts of the Keep Overlapping
-Components and Keep Transformed Components parameters imply that the reference app decomposes
-such composites unless the parameter is set; GlyphCraft does not, so the two parameters change
-nothing (the owner's answer to `docs/plans/M6.md` § 7, question 5). No allow-list entry is
-needed: both oracles agree with GlyphCraft. A compile test checks that a build with both
+**Against the handbook.** TrueType composites with transformed components stay composites by
+default, as fontc and fontmake keep them. The text of the Keep Transformed Components parameter
+implies that the reference app decomposes such composites unless the parameter is set; GlyphCraft
+does not, so the parameter changes nothing (`docs/plans/M6.md` § 7, question 5). No allow-list
+entry is needed: both oracles agree with GlyphCraft. Composites with overlapping components become
+contours under Remove Overlap unless Keep Overlapping Components is on (§ 3.8). The handbook has
+Remove Overlap decompose every composite, and an export without it decompose the overlapping ones;
+GlyphCraft decomposes only the overlapping ones in the first case and none in the second, where
+they have the overlap flag. A compile test checks that without Remove Overlap a build with both
 parameters set is byte for byte the build without them.
 
 In variable fonts, composites whose base glyph has intermediate layers stay composites, as both
