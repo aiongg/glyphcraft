@@ -657,7 +657,7 @@ fn set_crop(s: &mut Session, p: &Value) -> Result<Value> {
     let ([x, y, w, h], 4) = (numbers.as_slice(), rect.len()) else {
         return Err(p.bad("`rect` must be [x, y, width, height], four finite numbers"));
     };
-    let (x, y, w, h) = (*x, *y, *w, *h);
+    let (x, y, mut w, mut h) = (*x, *y, *w, *h);
     if x < 0.0 || y < 0.0 || w <= 0.0 || h <= 0.0 || x + w > MAX_COORDINATE || y + h > MAX_COORDINATE {
         return Err(p.bad(format!("`rect` must start at 0 or more and have a width and height above 0, within {MAX_COORDINATE} pixels")));
     }
@@ -667,9 +667,12 @@ fn set_crop(s: &mut Session, p: &Value) -> Result<Value> {
     }
     // A file that cannot be read keeps the rectangle as given.
     if let Some((pw, ph)) = file_size(s, image.path.as_deref()) {
-        if x + w > pw || y + h > ph {
+        // An SVG states its size in single precision: 12.7 reads as a hair less.
+        let beyond = |from: f64, length: f64, size: f64| from >= size || from + length > size * (1.0 + 1e-6);
+        if beyond(x, w, pw) || beyond(y, h, ph) {
             return Err(p.bad(format!("`rect` reaches beyond the image, which is {pw} × {ph} pixels")));
         }
+        (w, h) = (w.min(pw - x), h.min(ph - y));
     }
     edit_image(s, &p, &t, "Crop Image", false, |image| {
         image.crop = Some([x, y, w, h]);
