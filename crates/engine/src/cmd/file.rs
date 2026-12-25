@@ -174,7 +174,7 @@ pub(super) fn open(s: &mut Session, p: &Value) -> Result<Value> {
     // font was first read from.
     let as_written = native || module.is_some();
     let (font, unaligned) = if as_written { (font, 0) } else { super::shared::keep_placement(s, &data, font) };
-    // A native file of an earlier build and a module's can have two names where the version has one place.
+    // A native file and a module's can have two names where the version has one place.
     let as_read = font;
     let (font, names) = glyphcraft_io_glyphs::names_in(&as_read, &as_read);
     warnings.extend(names.iter().map(|line| line.text.clone()));
@@ -249,6 +249,14 @@ pub(super) fn open(s: &mut Session, p: &Value) -> Result<Value> {
     }
     remember(s, &path);
     Ok(reply)
+}
+
+/// What [`open`] said of the names it made one in `doc`, until the document is saved: for a command that opens a file, saves it and
+/// gives an answer of its own.
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+pub(super) fn joined_names(doc: &crate::DocState) -> Vec<String> {
+    let (_, names) = glyphcraft_io_glyphs::names_in(&doc.saved, &doc.saved);
+    names.into_iter().map(|line| line.text).collect()
 }
 
 /// The setting: the size in bytes over which a new native file is written compressed; 0 is off.

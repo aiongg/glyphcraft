@@ -213,6 +213,9 @@ fn check_output(p: &Params<'_>, member: &Member, write_layer: Option<&str>, dry_
 /// Hints every glyph of the reference, in every font that has it, together.
 fn hint_together(p: &Params<'_>, members: &[Member], found: &mut [Hints], warnings: &mut Vec<String>) -> Result<()> {
     let fonts: Vec<&Font> = members.iter().map(|m| m.session.font()).collect::<Result<_>>()?;
+    for m in members {
+        warnings.extend(super::file::joined_names(m.session.doc()?).into_iter().map(|line| format!("{}: {line}", m.input.display())));
+    }
     let Some(main) = fonts.first() else { return Ok(()) };
     let excluded: HashSet<String> = p.opt_strings("excludeGlyphs")?.unwrap_or_default().into_iter().map(str::to_string).collect();
     let named = p.opt_glyphs("glyphs", main)?;

@@ -17,15 +17,16 @@
 //! - When the document gets such a version, the field takes the default value, as an export does ([`set_format_version`]). A line
 //!   names the name that goes, and one that came from another language. A name goes by the version the document has, as a mask
 //!   does, and not by the one its kept values are in.
-//! - A native file of an earlier build when it is opened, an earlier version put back and a generated font get the names they have in
+//! - A native file with two names when it is opened, an earlier version put back and a generated font get the names they have in
 //!   a document of that version ([`names_in`]).
 //! - An edit of one of the places is one of both ([`follow_names`]), and a field made empty leaves no default value.
-//! - A document can still have two names: a UFO, which has places of its own in every version, and one that took names from another
-//!   font in a merge or from its file on disk. They become one when it is saved as a `.glyphs` file ([`join_names`]), with a line.
+//! - A document can still have two names: a UFO, which has places of its own in every version, one that took names from another
+//!   font in a merge or from its file on disk, and one that Revert to Saved gave the names of its native file back. They become one when it is saved as a `.glyphs` file ([`join_names`]), with a line.
 //! - Written in version 4, the property has the field ([`Name::written`]), whoever set it.
 //!
 //! For every other name of the font information version 2 has one place too ([`one_text`]).
 
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use glyphcraft_model::master_lists::{FAMILY_NAMES, default_at, default_text, is_default, other_languages, remove_default};
@@ -263,9 +264,9 @@ fn names_of_version(font: &mut Font, from: u32, to: u32) -> Vec<NameLine> {
     for at in 0..font.instances.len() {
         let Some(i) = font.instances.get(at) else { continue };
         let whose = format!("instance `{}`: ", if i.name.is_empty() { format!("#{}", at.saturating_add(1)) } else { i.name.clone() });
-        let kept = kept_key(i).filter(|_| from >= 4 && from != to).map(str::to_string);
+        let kept = kept_key(i).filter(|_| to < 4).map(str::to_string);
         if let Some(gone) = kept.as_deref().filter(|gone| !gone.trim().is_empty() && *gone != i.name) {
-            let text = format!("{whose}another name the version {from} file had for it, `{gone}`");
+            let text = format!("{whose}another name the version 4 file had for it, `{gone}`");
             out.push(NameLine { instance: Some(at), text });
         }
         let style = change(Name::Style, &i.name, &i.properties);
@@ -333,6 +334,25 @@ pub fn follow_names(before: &mut Font, font: &mut Font) {
             Some(Joined::Field(name)) => i.name = name,
             Some(Joined::Properties(properties)) => i.properties = properties,
             None => {}
+        }
+    }
+}
+
+/// For what follows a new name after a merge with `other` (full names, names in other languages): a field that came from a font where
+/// the default value says something else is not the name there, so nothing is made from it. `before`, the font before the merge
+/// with the instances at the places they have in `font`, gets such a field as it is now, so that it does not count as new.
+pub fn leave_other_fields(before: &mut Font, font: &Font, other: &Font) {
+    let differs = |name: Name, field: &str, properties: &Properties| name.default(properties).is_some_and(|default| default != field);
+    if font.family_name == other.family_name && differs(Name::Family, &other.family_name, &other.info.properties) {
+        before.family_name.clone_from(&font.family_name);
+    }
+    let fields: HashSet<&str> = other.instances.iter().filter(|i| differs(Name::Style, &i.name, &i.properties)).map(|i| i.name.as_str()).collect();
+    if fields.is_empty() || before.instances.len() != font.instances.len() {
+        return;
+    }
+    for (old, now) in Arc::make_mut(&mut before.instances).iter_mut().zip(font.instances.iter()) {
+        if fields.contains(now.name.as_str()) {
+            old.name.clone_from(&now.name);
         }
     }
 }
