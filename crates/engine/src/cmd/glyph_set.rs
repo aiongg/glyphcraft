@@ -591,7 +591,9 @@ pub(crate) fn copy_glyphs(s: &Session, p: &Params) -> Result<Value> {
                 ClipMetrics { layer: l.id.clone(), lsb: b.map(|b| b.min_x()), rsb: b.map(|b| l.width - b.max_x()) }
             })
             .collect();
-        glyphs.push(ClipGlyph { glyph: Glyph::clone(g), metrics });
+        let mut glyph = Glyph::clone(g);
+        glyph.layers.iter_mut().for_each(|l| l.leave_axes(&font.axes));
+        glyphs.push(ClipGlyph { glyph, metrics });
     }
     let clip_master = |m: &Master| {
         let label = Some(font.master_label(m)).filter(|label| *label != m.name).map(str::to_string);
@@ -761,7 +763,7 @@ fn master_map(clip: &GlyphClip, font: &Font) -> HashMap<String, String> {
     map
 }
 
-/// The glyph's layers moved to the target's masters. Layers of masters without a counterpart
+/// The layers of a glyph read by itself moved to the target's masters and axes. Layers of masters without a counterpart
 /// are dropped; with `fill` (the glyph data), a target master the glyph has no layer for gets an
 /// empty one as wide as the glyph's first layer, or as a new layer when it has none, and an
 /// intermediate layer that stands where another source of the glyph does becomes a backup layer:
@@ -777,6 +779,7 @@ fn map_layers(glyph: &Glyph, map: &HashMap<String, String>, font: &Font, fill: O
             l.id = t.clone();
         }
         l.master = t.clone();
+        l.join_axes(&font.axes);
         layers.push(l);
     }
     if let Some(data) = fill {

@@ -39,8 +39,8 @@ use glyphcraft_interp::places::Places;
 use glyphcraft_model::axes::{self, Mapping};
 use glyphcraft_model::plist::{Num, Str, Value as PValue};
 use glyphcraft_model::{
-    Axis, Family, Font, Glyph, GlyphTable, KernContext, KernTable, Kerning, Layer, MAX_COORDINATE, MAX_GLYPHS, Master, MasterKerning, MetricDef,
-    NumberDef, Params as ModelParams, Shape, Source, StemDef, StyleClass, fc_keys, guide_data,
+    Axis, AxisId, AxisRule, Family, Font, Glyph, GlyphTable, KernContext, KernTable, Kerning, Layer, MAX_COORDINATE, MAX_GLYPHS, Master,
+    MasterKerning, MetricDef, NumberDef, Params as ModelParams, Shape, Source, StemDef, StyleClass, fc_keys, guide_data,
 };
 use serde_json::{Map, Value, json};
 
@@ -263,10 +263,10 @@ fn move_value(p: &Params, map: &CoordinateMap, v: f64, what: impl FnOnce() -> St
     if in_range(out) { Ok(out) } else { Err(p.bad(format!("{}: coordinate {v} would become {out}, beyond ±{MAX_COORDINATE}", what()))) }
 }
 
-/// Whether a layer has a coordinate or a range on axis `axis`.
-fn layer_on_axis(layer: &Layer, axis: usize) -> bool {
+/// Whether a layer has a coordinate or a range on `axis`.
+fn layer_on_axis(layer: &Layer, axis: AxisId) -> bool {
     let a = &layer.info.attrs;
-    a.coordinates.get(axis).is_some_and(Option::is_some) || a.axis_rules.get(axis).is_some_and(|r| r.min.is_some() || r.max.is_some())
+    a.coordinates.on(axis).is_some_and(Option::is_some) || a.axis_rules.on(axis).is_some_and(|r| r.min.is_some() || r.max.is_some())
 }
 
 /// Whether a component of the layer or its background is drawn at a location that names axis `tag`.
@@ -430,24 +430,25 @@ fn set_master_locations(s: &mut Session, v: &Value) -> Result<Value> {
             move_value(&p, &map, v, || "a condition of a designspace rule".to_string())
         })?;
 
+        let Some(on) = font.axes.get(axis).map(|a| a.id) else { return Ok((master_ids, virtual_masters, layers, mapped)) };
         for gi in 0..font.glyphs.len() {
-            let touched =
-                font.glyphs.as_arcs().get(gi).is_some_and(|g| g.layers.iter().any(|l| layer_on_axis(l, axis) || component_on_axis(l, &tag)));
+            let touched = font.glyphs.as_arcs().get(gi).is_some_and(|g| g.layers.iter().any(|l| layer_on_axis(l, on) || component_on_axis(l, &tag)));
             if !touched {
                 continue;
             }
             let Some(mut g) = font.glyphs.get_mut_at(gi) else { continue };
             let glyph = g.name.clone();
-            for layer in g.layers.iter_mut().filter(|l| layer_on_axis(l, axis)) {
+            for layer in g.layers.iter_mut().filter(|l| layer_on_axis(l, on)) {
                 let what = || format!("a special layer of glyph `{glyph}`");
                 let attrs = &mut layer.info.attrs;
-                if let Some(Some(value)) = attrs.coordinates.get_mut(axis) {
-                    *value = move_value(&p, &map, *value, what)?;
+                if let Some(Some(value)) = attrs.coordinates.on(on).copied() {
+                    attrs.coordinates.set(on, Some(move_value(&p, &map, value, what)?));
                 }
-                if let Some(rule) = attrs.axis_rules.get_mut(axis) {
+                if let Some(rule) = attrs.axis_rules.on(on).copied() {
                     let min = rule.min.map(|v| move_value(&p, &map, v, what)).transpose()?;
                     let max = rule.max.map(|v| move_value(&p, &map, v, what)).transpose()?;
-                    (rule.min, rule.max) = if reverses { (max, min) } else { (min, max) };
+                    let (min, max) = if reverses { (max, min) } else { (min, max) };
+                    attrs.axis_rules.set(on, AxisRule { min, max });
                 }
                 layers += 1;
             }

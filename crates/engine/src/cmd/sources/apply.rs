@@ -11,7 +11,7 @@
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
-use glyphcraft_model::{Axis, Font, Glyph, GlyphTable, KernWrite, PerAxis, Renamed, Shape};
+use glyphcraft_model::{Axis, AxisId, Font, Glyph, GlyphTable, KernWrite, PerAxis, Renamed, Shape};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
@@ -55,7 +55,9 @@ pub(super) fn apply(command: &'static str, a: &Font, b: &Font, diff: &Diff, chos
         let identity = from.len() == font.axes.len() && from.iter().enumerate().all(|(i, f)| *f == Some(i));
         if !identity {
             let whole = |place: &PerAxis<f64>, axis: &Axis| place.on(axis.id).copied().unwrap_or(axis.range.map_or(0.0, |r| r.default));
+            let gone: Vec<AxisId> = font.axes.iter().map(|was| was.id).filter(|was| axes.iter().all(|axis| axis.id != *was)).collect();
             *font.axes.edit() = axes;
+            gone.into_iter().for_each(|axis| font.forget_axis(axis));
             let Font { axes, masters, instances, .. } = &mut font;
             let relocate = |place: &mut PerAxis<f64>| *place = axes.at(axes.iter().map(|axis| whole(place, axis)).collect::<Vec<f64>>());
             Arc::make_mut(masters).iter_mut().for_each(|m| relocate(&mut m.location));

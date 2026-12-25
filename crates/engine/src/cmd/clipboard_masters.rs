@@ -186,10 +186,11 @@ fn place_of(font: &Font, layer: &Layer) -> Option<FragmentPlace> {
     let mut place = place_at(font, &layer.master)?;
     place.layer = layer.id.clone();
     let finite = |value: Option<f64>| value.filter(|value| value.is_finite());
-    for (at, own) in place.location.iter_mut().zip(&layer.info.attrs.coordinates) {
+    for (at, own) in place.location.iter_mut().zip(&*layer.info.attrs.coordinates.in_order(&font.axes)) {
         *at = finite(*own).unwrap_or(*at);
     }
-    place.axis_rules = layer.info.attrs.axis_rules.iter().map(|rule| AxisRule { min: finite(rule.min), max: finite(rule.max) }).collect();
+    place.axis_rules =
+        layer.info.attrs.axis_rules.in_order(&font.axes).iter().map(|rule| AxisRule { min: finite(rule.min), max: finite(rule.max) }).collect();
     Some(place)
 }
 

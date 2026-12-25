@@ -499,8 +499,8 @@ fn layers_trip(font: &Font, back: &Font, diffs: &mut Vec<String>) {
                         diffs.push(format!("{}: {at} → `{}`", "the layers' ids", x.id));
                     }
                     let (before, after) = (
-                        designspace::alternate_region(font, &l.info.attrs.axis_rules),
-                        designspace::alternate_region(back, &x.info.attrs.axis_rules),
+                        designspace::alternate_region(font, &l.info.attrs.axis_rules.in_order(&font.axes)),
+                        designspace::alternate_region(back, &x.info.attrs.axis_rules.in_order(&back.axes)),
                     );
                     if before != after {
                         diffs.push(format!(
@@ -565,7 +565,8 @@ fn layers_trip(font: &Font, back: &Font, diffs: &mut Vec<String>) {
             if is_intermediate(l) && l.info.attrs.coordinates != x.info.attrs.coordinates {
                 diffs.push(format!(
                     "intermediate layers' coordinates that take the master's value: {at} {:?} → {:?}",
-                    l.info.attrs.coordinates, x.info.attrs.coordinates
+                    l.info.attrs.coordinates.in_order(&font.axes),
+                    x.info.attrs.coordinates.in_order(&back.axes)
                 ));
             }
             let checks: [(&str, String, String); 15] = [

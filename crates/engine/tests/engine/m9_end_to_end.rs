@@ -307,14 +307,14 @@ fn describe_font(out: &mut String, s: &mut Session) {
         let g = font.glyph(name).unwrap();
         writeln!(out, "glyph {name} {:?}", g.unicodes).unwrap();
         for l in &g.layers {
-            let rules: Vec<(Option<f64>, Option<f64>)> = l.info.attrs.axis_rules.iter().map(|r| (r.min, r.max)).collect();
+            let rules: Vec<(Option<f64>, Option<f64>)> = l.info.attrs.axis_rules.in_order(&font.axes).iter().map(|r| (r.min, r.max)).collect();
             write!(
                 out,
                 "  layer {:?} of {} width {} coordinates {:?} rules {rules:?}:",
                 l.info.name,
                 master_name(&l.master),
                 num(l.width),
-                l.info.attrs.coordinates
+                l.info.attrs.coordinates.in_order(&font.axes)
             )
             .unwrap();
             for shape in &l.shapes {

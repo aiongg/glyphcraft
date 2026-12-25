@@ -230,8 +230,8 @@ fn font_axes_remove_drops_the_coordinate_everywhere() {
     assert_eq!(tags(&s), ["wght"]);
     assert_eq!(locations(&s), [vec![400.0], vec![700.0], vec![400.0]]);
     assert_eq!(*font(&s).instances[0].location.in_order(&font(&s).axes), [550.0]);
-    assert_eq!(layer(font(&s), "a", "brace").info.attrs.coordinates, [Some(550.0)]);
-    assert_eq!(layer(font(&s), "a", "alt").info.attrs.axis_rules, [AxisRule { min: Some(600.0), max: None }]);
+    assert_eq!(*layer(font(&s), "a", "brace").info.attrs.coordinates.in_order(&font(&s).axes), [Some(550.0)]);
+    assert_eq!(*layer(font(&s), "a", "alt").info.attrs.axis_rules.in_order(&font(&s).axes), [AxisRule { min: Some(600.0), max: None }]);
     let mappings: Vec<String> = axis_mappings(font(&s)).unwrap().into_iter().map(|(t, _)| t).collect();
     assert_eq!(mappings, ["wght"]);
     assert_eq!(axis_location(&font(&s).masters[0].params).unwrap().unwrap(), [AxisLocationEntry { axis: "Weight".into(), location: 400.0 }]);
@@ -240,8 +240,8 @@ fn font_axes_remove_drops_the_coordinate_everywhere() {
 
     let out = run(&mut s, "font.axes.remove", json!({"axis": 0}));
     assert!(font(&s).axes.is_empty());
-    assert_eq!(layer(font(&s), "a", "alt").info.attrs.axis_rules, [AxisRule::default()], "the alternate layer stays `[]`");
-    assert_eq!(layer(font(&s), "a", "brace").info.attrs.coordinates, [None], "the intermediate layer stays one");
+    assert_eq!(*layer(font(&s), "a", "alt").info.attrs.axis_rules.in_order(&font(&s).axes), [AxisRule::default()], "the alternate layer stays `[]`");
+    assert_eq!(*layer(font(&s), "a", "brace").info.attrs.coordinates.in_order(&font(&s).axes), [None], "the intermediate layer stays one");
     assert!(warnings(&out).iter().any(|w| w.contains("`a`")), "the brace layer sits at its master: {out}");
     let params = &font(&s).info.params;
     assert!(params.get(AXIS_MAPPINGS).is_none() && params.get(VIRTUAL_MASTER).is_none(), "emptied parameters are removed");
@@ -250,7 +250,7 @@ fn font_axes_remove_drops_the_coordinate_everywhere() {
     refused(&mut s, "font.axes.remove", json!({"axis": 0}), "no axes");
     run(&mut s, "edit.undo", json!({}));
     assert_eq!(tags(&s), ["wght"], "one undo step brings the axis back");
-    assert_eq!(layer(font(&s), "a", "brace").info.attrs.coordinates, [Some(550.0)]);
+    assert_eq!(*layer(font(&s), "a", "brace").info.attrs.coordinates.in_order(&font(&s).axes), [Some(550.0)]);
 }
 
 #[test]
@@ -261,9 +261,9 @@ fn font_axes_reorder_permutes_every_list() {
     assert_eq!(tags(&s), ["wdth", "wght"]);
     assert_eq!(locations(&s), [vec![100.0, 400.0], vec![100.0, 700.0], vec![75.0, 400.0]]);
     assert_eq!(*font(&s).instances[0].location.in_order(&font(&s).axes), [100.0, 550.0]);
-    assert_eq!(layer(font(&s), "a", "brace").info.attrs.coordinates, [Some(90.0), Some(550.0)]);
+    assert_eq!(*layer(font(&s), "a", "brace").info.attrs.coordinates.in_order(&font(&s).axes), [Some(90.0), Some(550.0)]);
     assert_eq!(
-        layer(font(&s), "a", "alt").info.attrs.axis_rules,
+        *layer(font(&s), "a", "alt").info.attrs.axis_rules.in_order(&font(&s).axes),
         [AxisRule { min: None, max: Some(90.0) }, AxisRule { min: Some(600.0), max: None }]
     );
     let mappings: Vec<String> = axis_mappings(font(&s)).unwrap().into_iter().map(|(t, _)| t).collect();
