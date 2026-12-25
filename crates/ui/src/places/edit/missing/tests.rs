@@ -6,7 +6,7 @@ use serde_json::json;
 
 use super::*;
 use crate::places::shared::part_names::{Outline, Sort};
-use crate::places::testing::{found, go, masters, press, started, steps};
+use crate::places::testing::{found, go, masters, press, rect, started, steps};
 use crate::testing::TestApp;
 
 /// Changes o, the letter in hand, as one step.
@@ -42,6 +42,17 @@ fn says(t: &mut TestApp, text: &str) -> bool {
 }
 
 const ORDER: &str = "Medium is unavailable. The shapes (paths) have another order in Bold";
+
+/// A fault that stays until one closes it stands above the row, whose button may be needed meanwhile.
+#[test]
+fn what_the_window_says_stands_above_the_row() {
+    let mut t = window();
+    change(&mut t, |o| o.layers[1].shapes.swap(0, 1));
+    t.app.sent.push(crate::app::Msg::run("file.saveAs", json!({"path": "/nowhere/at/all.glyphs"})));
+    t.frames(4);
+    let (cross, row) = (rect(&mut t, "Close this message"), rect(&mut t, ORDER));
+    assert!(cross.bottom() <= row.top(), "{cross} over {row}");
+}
 
 #[test]
 fn the_row_comes_with_a_fault_and_goes_with_its_repair() {
