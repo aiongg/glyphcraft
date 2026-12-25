@@ -177,6 +177,10 @@ pub struct Past {
     /// [`Past::held`] of an interaction that ended without a step, until the next [`Past::follow`].
     ended: Option<Seen>,
     back: Option<Back>,
+    /// [`Past::back`] of a target that is not the one that shows, until other steps are made, undone or redone. It is brought back
+    /// only when the window goes there for the step (`goes`), and not when a person does later.
+    away: Option<Back>,
+    goes: bool,
     /// The newest step, while what is selected after it is not known yet.
     open: Option<u64>,
 }
@@ -197,7 +201,19 @@ impl Past {
     /// Returns whether it changed them.
     pub fn follow(&mut self, session: &Session, tab: Option<u64>, target: Option<&Target>, live: Live<'_>) -> bool {
         self.read_steps(session, tab);
-        let (back, ended) = (self.back.take(), self.ended.take());
+        let ended = self.ended.take();
+        let is_here = |back: &Back| {
+            let active = session.active().map(|doc| doc.id);
+            Some(back.document) == active && Some(&back.selected.target) == target
+        };
+        if let Some(back) = self.back.take_if(|back| !is_here(back)) {
+            self.away = Some(back);
+        }
+        let mut back = self.back.take();
+        if self.goes && back.is_none() {
+            back = self.away.take_if(|back| is_here(back));
+            self.goes = back.is_none();
+        }
         let was = self.now.take();
         let Some(mut seen) = target.and_then(|target| Seen::of(session, target, &live, self.read)) else {
             return false;
@@ -300,7 +316,7 @@ impl Past {
             let start = start.map(|(.., selected)| selected.clone());
             let back = self.replay(doc.id, tab, changes, start);
             if active == Some(doc.id) {
-                self.back = back;
+                (self.back, self.away, self.goes) = (back, None, false);
             }
         }
         if last > after {
@@ -392,6 +408,11 @@ impl Past {
         now.image = *live.image;
     }
 
+    /// The window goes to what the last undo or redo changed: what was selected there then is selected again.
+    pub fn go_to_changed(&mut self) {
+        self.goes = self.back.is_some() || self.away.is_some();
+    }
+
     /// Another target is about to be edited.
     pub fn leave(&mut self, session: &Session, tab: Option<u64>) {
         self.read_steps(session, tab);
@@ -404,6 +425,7 @@ impl Past {
         self.read_steps(session, tab);
         let held = self.held.take().or(self.ended.take());
         (self.began, self.ended, self.back, self.open) = (None, None, None, None);
+        (self.away, self.goes) = (None, false);
         let now = self.now.take();
         let held = held.filter(|held| {
             let same = |now: &Seen| now.document == held.document && now.target == held.target;
