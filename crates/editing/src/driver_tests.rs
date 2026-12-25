@@ -158,7 +158,7 @@ fn first_path(s: &Session) -> (bool, Vec<(f64, f64)>) {
 }
 
 #[test]
-fn the_erase_tool_takes_a_node_or_with_alt_a_segment() {
+fn the_erase_tool_takes_away_what_it_covers() {
     let (mut s, mut tools) = session();
     call(&mut tools, &mut s, "edit.selection", json!({"glyph": "H"}));
     run(&mut s, "path.addRectangle", json!({"glyph": "H", "x": 100, "y": 0, "width": 200, "height": 300}));
@@ -166,28 +166,23 @@ fn the_erase_tool_takes_a_node_or_with_alt_a_segment() {
     assert_eq!(call(&mut tools, &mut s, "edit.key", json!({"key": "e"}))["tool"], "erase");
     assert_eq!(call(&mut tools, &mut s, "edit.key", json!({"key": "e", "mods": ["shift"]}))["tool"], "knife");
     assert_eq!(call(&mut tools, &mut s, "edit.key", json!({"key": "e", "mods": ["shift"]}))["tool"], "erase");
-    let click = |tools: &mut ToolSession, s: &mut Session, x: f64, y: f64, mods: Value| {
-        let events: Vec<Value> = ["down", "up"].iter().map(|kind| json!({"kind": kind, "x": x, "y": y, "mods": mods})).collect();
+    let drag = |tools: &mut ToolSession, s: &mut Session, from: (f64, f64), to: (f64, f64)| {
+        let events = [("down", from), ("drag", to), ("up", to)].map(|(kind, (x, y))| json!({"kind": kind, "x": x, "y": y}));
         let reply = call(tools, s, "edit.pointer", json!({"events": events}));
         assert_eq!((&reply["errors"], &reply["selection"], &reply["busy"]), (&json!([]), &json!({}), &json!(false)), "{reply}");
     };
+    let count = |s: &Session| s.font().unwrap().glyph("H").unwrap().layers[0].shapes.len();
+    let alone = count(&s);
 
-    // A node: a closed triangle of the other three, and one undo brings it back.
-    click(&mut tools, &mut s, 300.0, 300.0, json!([]));
-    assert_eq!(first_path(&s), (true, vec![(100.0, 0.0), (300.0, 0.0), (100.0, 300.0)]));
+    // Across the middle: a part below and one above, and one undo brings the square back.
+    drag(&mut tools, &mut s, (50.0, 150.0), (350.0, 150.0));
+    assert_eq!(count(&s), alone + 1);
     run(&mut s, "edit.undo", json!({}));
-    assert_eq!(first_path(&s), square);
-
-    // Alt on the right side: an open path of the other three sides.
-    click(&mut tools, &mut s, 300.0, 150.0, json!(["alt"]));
-    assert_eq!(first_path(&s), (false, vec![(300.0, 300.0), (100.0, 300.0), (100.0, 0.0), (300.0, 0.0)]));
-    run(&mut s, "edit.undo", json!({}));
-    assert_eq!(first_path(&s), square);
+    assert_eq!((count(&s), first_path(&s)), (alone, square.clone()));
 
     // A locked path stays as it is.
     run(&mut s, "path.lockPath", json!({"glyph": "H", "shapes": [0]}));
-    click(&mut tools, &mut s, 300.0, 300.0, json!([]));
-    click(&mut tools, &mut s, 300.0, 150.0, json!(["alt"]));
+    drag(&mut tools, &mut s, (50.0, 150.0), (350.0, 150.0));
     assert_eq!(first_path(&s), square);
 }
 

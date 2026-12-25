@@ -1,6 +1,6 @@
 //! Path operations (M3.6): Remove Overlap and the boolean operations, Correct Path Direction,
-//! Add and Force Extremes, Tidy up Paths, Open Corner and Reconnect Nodes, Cut with Line (the
-//! Knife tool's command), conversion between cubic and quadratic curves, and Round Coordinates
+//! Add and Force Extremes, Tidy up Paths, Simplify Path, Open Corner and Reconnect Nodes, Cut with Line (the
+//! Knife tool's command), Erase (the Eraser's), conversion between cubic and quadratic curves, and Round Coordinates
 //! (`docs/spec/03a-edit-view-drawing.md` §§ 8 and 12–15, `docs/spec/11-filters.md`,
 //! `docs/spec/05-font-view.md` › Batch-Processing).
 //!
@@ -25,6 +25,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
+use glyphcraft_geom::fit::smoothing_accuracy;
 use glyphcraft_geom::{BezPath, CubicBez, Point, Rect, Shape as _, Vec2, cubics_to_quadratic_splines, round_point, round_to_grid};
 use glyphcraft_model::{Font, Layer, LayerPartsMut, LayerSide, MAX_COORDINATE, Master, Node, NodeKind, Path, Shape, Transform};
 use glyphcraft_pathops::{self as po, BoolOp, OpenPaths, OrderRule, OverlapOptions, PathOpError, TIME_LIMIT, run_with_time_limit};
@@ -33,6 +34,7 @@ use serde_json::{Value, json};
 use super::common::{Outcome, each_layer, grid, in_range, scope};
 use super::contour_order;
 use super::corner_helpers::handles_of;
+use super::corner_made::{self, CornerKind};
 use super::node::{Plan, group, segments_of_handles, undo_label, with_matched};
 use super::*;
 use crate::EngineError;
@@ -47,6 +49,8 @@ const MAX_OVERLAP: f64 = 10_000.0;
 /// Range of the cubic-to-quadratic tolerance, in units.
 const MIN_TOLERANCE: f64 = 0.001;
 const MAX_TOLERANCE: f64 = 1_000.0;
+/// The smoothing of Simplify Path when none is given.
+const SMOOTHING: f64 = 25.0;
 /// The keys that address things inside one layer; they go with one `glyph`.
 const LIST_KEYS: [&str; 7] = ["points", "segments", "segment", "shapes", "anchors", "guides", "annotations"];
 
@@ -185,6 +189,16 @@ pub fn specs() -> Vec<CommandSpec> {
         )
         .targets(&[K::Glyphs]),
         cmd!(
+            "path.simplify",
+            "Simplify Path…",
+            ["Path"],
+            None,
+            "{glyph: name, layer?: id, side?, shapes?: [index] (default every path)} or {glyphs: [names], layer?: id | layers?: [ids]}, smoothing?: 0 to 100 (default 25), tolerance?: units, more than 0 and at most 100 (instead of `smoothing`: how far a curve may move; smoothing 0 gives 0.5, 25 gives 1 and 100 gives 8 thousandths of the em). Draws the curves again with as few nodes as stay near them. Corners, straight segments, the ends of an open path and the first node of a closed one stay, and so do strokes and locked paths. New points on the grid. Removing nodes can break compatibility with other masters: `incompatible` lists the glyphs whose layers could interpolate before and no longer can → {glyphs, skipped, incompatible: [names], selection?: {glyph, layer, shapes}}",
+            has_doc,
+            simplify
+        )
+        .targets(&[K::Glyphs, K::Layer, K::Shapes]),
+        cmd!(
             "path.openCorner",
             "Open Corner",
             [],
@@ -214,6 +228,16 @@ pub fn specs() -> Vec<CommandSpec> {
             "{glyph: name, layer?: id, side?, from: [x, y], to: [x, y], shapes?: [index] (default every path)} cuts the paths the line crosses: closed paths are closed again along the line (pieces of overlapping paths join one another, each on its side of the line; a stretch where the line ends inside a shape is not cut); open paths are split. New points on the grid → {selection: {glyph, layer, points}} (the nodes made on the line)",
             has_doc,
             cut_with_line
+        )
+        .targets(&[K::Layer, K::Shapes]),
+        cmd!(
+            "path.erase",
+            "Erase",
+            [],
+            None,
+            "{glyph: name, layer?: id, side?, way: [[x, y]] (the positions of the eraser, 1 to 20,000), size: 1 to 1000 units across, square?: bool = false (a circle), tolerance?: units = 1 (how closely the way is followed), shapes?: [index] (default every path), matchLayers?: bool = false (the same area in every matching master, intermediate and alternate layer)}. Takes the area an eraser covers on its way out of the paths. A closed path stays closed, a piece cut off becomes a path of its own, and a path wholly covered goes; an open path is cut where the eraser passes and loses that part. New points on the grid. Locked paths and components stay. Nothing covered: nothing changes → {changed: bool, selection: {glyph, layer, shapes} (with `shapes`, what is left of them), matched?, skipped?}",
+            has_doc,
+            erase
         )
         .targets(&[K::Layer, K::Shapes]),
         cmd!(
@@ -995,6 +1019,32 @@ fn tidy_up_paths_for_all_masters(s: &mut Session, v: &Value) -> Result<Value> {
     Ok(note_incompatible(s, before, out))
 }
 
+fn simplify(s: &mut Session, v: &Value) -> Result<Value> {
+    let p = Params::new("path.simplify", v)?;
+    let font = s.font()?;
+    let (step, em) = (grid(font), f64::from(font.units_per_em));
+    let tolerance = match (p.opt_f64("smoothing")?, p.opt_f64("tolerance")?) {
+        (Some(_), Some(_)) => return Err(p.bad("give `smoothing` or `tolerance`, not both")),
+        (_, Some(t)) if !(t > 0.0 && t <= po::MAX_SIMPLIFY) => {
+            return Err(p.bad(format!("`tolerance` must be more than 0 and at most {}", po::MAX_SIMPLIFY)));
+        }
+        (_, Some(t)) => t,
+        (Some(s), _) if !(0.0..=100.0).contains(&s) => return Err(p.bad("`smoothing` must be between 0 and 100")),
+        (smoothing, _) => (smoothing_accuracy(smoothing.unwrap_or(SMOOTHING)) * em / 1000.0).clamp(MIN_TOLERANCE, po::MAX_SIMPLIFY),
+    };
+    let before = font_before(s)?;
+    let out = run_layers(s, &p, "Simplify Path", &["shapes"], |layer, side, t| {
+        let shapes = layer.parts_mut(side).shapes;
+        let chosen = chosen_paths(t, shapes)?;
+        let free = |i: usize| matches!(shapes.get(i), Some(Shape::Path(path)) if !path.info.locked);
+        let input = Input::new(shapes, |i| free(i) && chosen.as_ref().is_none_or(|c| c.contains(&i)));
+        apply(shapes, input, TIME_LIMIT, move |contours| {
+            Ok(Done::in_place(contours.iter().map(|c| po::simplify(c, tolerance, step)).collect::<std::result::Result<_, _>>()?))
+        })
+    })?;
+    Ok(note_incompatible(s, before, out))
+}
+
 /// The active document's font and revision, before an edit [`note_incompatible`] reports on.
 fn font_before(s: &Session) -> Result<(Arc<Font>, u64)> {
     let doc = s.doc()?;
@@ -1066,6 +1116,8 @@ type Corners = BTreeMap<usize, BTreeSet<usize>>;
 fn open_corners_in(shapes: &mut Vec<Shape>, corners: &Corners, overlap: Vec2, step: f64) -> Op<Option<(Picked, Corners)>> {
     let input = Input::new(shapes, |i| corners.contains_key(&i));
     let slots = input.slots.clone();
+    let before: Vec<Option<Path>> =
+        slots.iter().map(|s| if let Some(Shape::Path(path)) = shapes.get(*s) { Some(path.clone()) } else { None }).collect();
     let lists: Vec<Vec<usize>> = slots.iter().map(|s| corners.get(s).map(|n| n.iter().copied().collect()).unwrap_or_default()).collect();
     let done = apply_with(shapes, input, TIME_LIMIT, move |contours| {
         let mut done = Done { contours: Vec::new(), selection: Vec::new() };
@@ -1078,7 +1130,17 @@ fn open_corners_in(shapes: &mut Vec<Shape>, corners: &Corners, overlap: Vec2, st
         }
         Ok((done, open))
     })?;
-    Ok(done.map(|(picked, open)| (picked, slots.into_iter().zip(open.into_iter().map(|list| list.into_iter().collect())).collect())))
+    let Some((picked, open)) = done else { return Ok(None) };
+    // Sides that go past the corner by different lengths have no one size.
+    if overlap.x == overlap.y {
+        for ((slot, sharp), corners) in slots.iter().zip(&before).zip(&open) {
+            if let (Some(sharp), Some(Shape::Path(cut))) = (sharp, shapes.get_mut(*slot)) {
+                let corners: Vec<usize> = corners.iter().copied().collect();
+                corner_made::remember(sharp, cut, &corners, CornerKind::Open, |_| overlap.x);
+            }
+        }
+    }
+    Ok(Some((picked, slots.into_iter().zip(open.into_iter().map(|list| list.into_iter().collect())).collect())))
 }
 
 pub(super) fn open_corner_as(s: &mut Session, v: &Value, command: &'static str) -> Result<Value> {
@@ -1233,6 +1295,88 @@ pub(super) fn cut_with_line_as(s: &mut Session, v: &Value, command: &'static str
         picked
     });
     Ok(with_matched(json!({ "selection": selection_json(&p, &t, &layer, picked) }), plan))
+}
+
+/// Takes what the eraser covers out of one layer's paths; the paths left of those it may change, or `None` when it covers
+/// nothing.
+fn erase_in(
+    shapes: &mut Vec<Shape>,
+    chosen: Option<&BTreeSet<usize>>,
+    way: Vec<Point>,
+    tip: po::EraserTip,
+    by: (f64, f64),
+) -> Op<Option<Vec<usize>>> {
+    let free = |i: usize| matches!(shapes.get(i), Some(Shape::Path(path)) if !path.info.locked);
+    let mut input = Input::new(shapes, |i| free(i) && chosen.is_none_or(|c| c.contains(&i)));
+    if input.contours.is_empty() {
+        return Ok(None);
+    }
+    let contours = std::mem::take(&mut input.contours);
+    let (tolerance, step) = by;
+    let erased = run_with_time_limit(TIME_LIMIT, move || po::erase(&contours, &po::eraser_area(&way, tip, tolerance)?, step))
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())?;
+    if !erased.changed {
+        return Ok(None);
+    }
+    let done = Done { contours: erased.contours.into_iter().map(|(from, c)| (Some(from), c)).collect(), selection: Vec::new() };
+    let paths = to_paths(&input, &done)?;
+    let mut left = place(shapes, &input, paths);
+    left.sort_unstable();
+    Ok(Some(left))
+}
+
+fn erase(s: &mut Session, v: &Value) -> Result<Value> {
+    let p = Params::new("path.erase", v)?;
+    let t = one_glyph(&p)?;
+    takes_only(&p, &t, &["shapes"])?;
+    let bad = || p.bad(format!("`way` must hold 1 to {} positions [x, y], finite numbers within ±{MAX_COORDINATE}", po::MAX_ERASER_WAY));
+    let list = p.array("way")?;
+    if list.is_empty() || list.len() > po::MAX_ERASER_WAY {
+        return Err(bad());
+    }
+    let way: Vec<Point> = list
+        .iter()
+        .map(|at| match at.as_array().map(Vec::as_slice) {
+            Some([x, y]) => x.as_f64().zip(y.as_f64()).filter(|(x, y)| in_range(*x) && in_range(*y)).map(|(x, y)| Point::new(x, y)),
+            _ => None,
+        })
+        .collect::<Option<_>>()
+        .ok_or_else(bad)?;
+    let tip = po::EraserTip { size: p.f64("size")?, square: p.bool_or("square", false)? };
+    if !po::ERASER_SIZES.contains(&tip.size) {
+        return Err(p.bad(format!("`size` must be {} to {}", po::ERASER_SIZES.start(), po::ERASER_SIZES.end())));
+    }
+    let tolerance = p.opt_f64("tolerance")?.unwrap_or(1.0);
+    if !(tolerance > 0.0 && tolerance <= MAX_TOLERANCE) {
+        return Err(p.bad(format!("`tolerance` must be more than 0 and at most {MAX_TOLERANCE}")));
+    }
+    let font = s.font()?;
+    let step = grid(font);
+    let layer = t.layer_id(font)?;
+    let plan = Plan::of(font, &p, &t)?;
+    let left = s.edit("Erase", |font| {
+        let on = |font: &mut Font, t: &Targets| {
+            t.edit_layer(font, |l| {
+                if t.side == LayerSide::Background && l.info.background.is_none() {
+                    return Ok(None);
+                }
+                let shapes = l.parts_mut(t.side).shapes;
+                let chosen = chosen_paths(Some(t), shapes).map_err(|m| p.bad(m))?;
+                erase_in(shapes, chosen.as_ref(), way.clone(), tip, (tolerance, step)).map_err(|m| p.bad(m))
+            })
+        };
+        let left = on(font, &t)?;
+        if let Some(plan) = &plan {
+            plan.apply_targets(font, &p, &t, |font, at| on(font, at).map(|_| ()))?;
+        }
+        Ok(left)
+    })?;
+    // What was selected stays selected; the indices of the other shapes may have moved.
+    let changed = left.is_some();
+    let shapes = if t.shapes.is_empty() { Vec::new() } else { left.unwrap_or_else(|| t.shapes.clone()) };
+    let selection = selection_json(&p, &t, &layer, Some(Picked { points: Vec::new(), shapes }));
+    Ok(with_matched(json!({ "changed": changed, "selection": selection }), plan))
 }
 
 // ── Cubic and quadratic ─────────────────────────────────────────────────────────────────────────

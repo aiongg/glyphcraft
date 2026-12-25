@@ -55,6 +55,7 @@ edit.pasteSpecial
 glyph.makeAlternate
 glyph.swapUnicodes
 path.addPath
+path.setNodes
 spacing.setLeftSidebearing
 spacing.setRightSidebearing
 spacing.setWidth
@@ -183,6 +184,7 @@ transform.slantLeft
 transform.slantRight
 transform.slantDown
 transform.slantUp
+transform.again
 transform.alignLeft
 transform.alignCenterHorizontal
 transform.alignRight
@@ -289,9 +291,11 @@ path.forceExtremes
 path.addInflections
 path.tidyUpPaths
 path.tidyUpPathsForAllMasters
+path.simplify
 path.openCorner
 path.reconnectNodes
 path.cutWithLine
+path.erase
 path.convertToCubic
 path.convertToQuadratic
 path.roundCoordinates
@@ -935,6 +939,7 @@ path.replaceWithCorner
 path.alignToMask
 path.collapsePoints
 path.scaleToSameSize
+path.setCorner
 path.findIntersections
 path.makeParallel
 path.spacePoints

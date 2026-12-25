@@ -181,7 +181,8 @@ the database record of its name (§4).
 
 `glyph.duplicateGlyph` (Cmd+D) copies each selected glyph within the font. The copy gets the
 suffix `.001`, or `.002` when that is taken, and so on; the copies become the selection (tutorial
-"Adding glyphs to your font").
+"Adding glyphs to your font"). The key works in Glyphs alone; while one edits a glyph, Cmd+D is
+Transform Again (`transform.again`).
 
 `glyph.makeAlternate` is ours: it names the copy for a stylistic set (`O.ss01`) and has the set's
 feature change the letter into it, in one undo step. Without a number it takes the first set that
