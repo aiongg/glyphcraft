@@ -188,20 +188,21 @@ impl LiveBase {
         follows_kerning && self.writes_the_same(font, options)
     }
 
-    /// Whether an export of `font`, whose structure is the base's, writes the automatic feature code as it stands in the
-    /// base. The code is written again only when something its generators read is another: a pair was added beside a
-    /// Languagesystems prefix, or a drawing changed that the code goes by.
+    /// Whether an export of `font`, whose structure and kerned scripts are the base's, writes the automatic feature code
+    /// as it stands in the base. Nothing is written to find out: `false` where that would take it, and the build that
+    /// follows writes the code.
     fn writes_the_same(&self, font: &Font, options: &Options) -> bool {
         let Some((names, written)) = &self.automatic else { return true };
-        if written.holds(&self.font, font) {
+        // The scripts the code lists are those that kern in the first master, which `has_room` compared for a base there.
+        let LivePlace::Target(Target::Master(place)) = &self.place else {
+            return written.holds_for_glyphs(&self.font, font) && written.holds_for_kerning(&self.font, font);
+        };
+        let kerning = font.masters.first().is_some_and(|m| m.id == *place) || written.holds_for_kerning(&self.font, font);
+        if kerning && written.holds_for_glyphs(&self.font, font) {
             return true;
         }
-        // An instance's code is written from its interpolated font, which takes a build.
-        if !matches!(self.place, LivePlace::Target(Target::Master(_))) {
-            return false;
-        }
         let Some(data) = crate::compile_glyph_data(options) else { return false };
-        options.automatic.written(font, &data, Some(names)).is_some_and(|now| now.features == written.features)
+        options.automatic.known(font, &data, Some(names)).flatten().is_some_and(|now| now.features == written.features)
     }
 
     /// Whether [`LiveBase::font_for`] can be asked for `place`, the base's own or another: nothing in the font says that

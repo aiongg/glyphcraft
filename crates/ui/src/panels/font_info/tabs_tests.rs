@@ -221,6 +221,59 @@ fn a_draft_is_checked_after_the_pause_and_stored_code_compiles_in_the_background
     assert!(state.is_current(&app.session, app.session.doc().expect("a document")));
 }
 
+/// An edit after which only the automatic code, written again, can tell whether the last compile still describes the font
+/// does not make it an outdated one, and the font is compiled again once it stands still; one that the code cannot go by
+/// starts no compile.
+#[test]
+fn a_font_whose_automatic_code_may_be_another_is_compiled_again() {
+    use crate::shell::feature_work::step;
+    use glyphcraft_engine::feature_state::{SessionFeaturesExt as _, Standing};
+    use glyphcraft_engine::model::Anchor;
+    let host = Host::builder(APP).jobs(Arc::new(craft::host::InlineJobs)).build();
+    let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(host));
+    app.sent.push(Msg::run("glyph.newGlyph", json!({ "name": "f_i" })));
+    app.sent.push(Msg::run("font.features.addFeature", json!({ "tag": "liga", "automatic": true })));
+    app.drain();
+    for now in [1.0, 1.6, 1.7] {
+        step(&mut app, now);
+    }
+    let first = app.session.feature_state().expect("the added feature is compiled");
+    let standing = |app: &GlyphCraftApp| {
+        let state = app.session.feature_state().expect("a compile");
+        state.standing(&app.session, app.session.doc().expect("a document"))
+    };
+    assert_eq!(standing(&app), Standing::Current);
+
+    app.session
+        .edit("a side", |font| {
+            font.glyphs.get_mut("a").expect("a").layers[0].width += 10.0;
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(standing(&app), Standing::Current);
+    for now in [10.0, 10.6, 10.7] {
+        step(&mut app, now);
+    }
+    assert!(app.session.feature_state().is_some_and(|state| Arc::ptr_eq(&state, &first)), "a side starts no compile");
+
+    app.session
+        .edit("an anchor", |font| {
+            font.glyphs.get_mut("a").expect("a").layers[0].anchors.push(Anchor::new("top", 300.0, 500.0));
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(standing(&app), Standing::Unsure);
+    assert!(first.is_current(&app.session, app.session.doc().expect("a document")), "nothing says that it is outdated");
+    assert!(step(&mut app, 20.0).is_some(), "the compile waits for the pause");
+    assert!(app.session.feature_state().is_some_and(|state| Arc::ptr_eq(&state, &first)));
+    for now in [20.6, 20.7] {
+        step(&mut app, now);
+    }
+    assert_eq!(standing(&app), Standing::Current);
+    let state = app.session.feature_state().expect("a compile");
+    assert_eq!(state.revision, app.session.doc().expect("a document").revision, "compiled again");
+}
+
 /// The Compile button's compile runs as a job with the button busy until it lands; an edit while it runs drops the
 /// result and the code is compiled again once the document stands still.
 #[test]
