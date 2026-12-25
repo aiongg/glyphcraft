@@ -3617,6 +3617,7 @@ name = "glyphcraft-host"
 version = "0.1.0-alpha.1"
 dependencies = [
  "base64 0.22.1",
+ "craft-control",
  "glyphcraft-engine",
  "glyphcraft-textlayout",
  "serde_json",
@@ -3716,6 +3717,7 @@ dependencies = [
 name = "glyphcraft-mcp"
 version = "0.1.0-alpha.1"
 dependencies = [
+ "craft-automation",
  "glyphcraft-editing",
  "glyphcraft-engine",
  "log",
@@ -3922,6 +3924,7 @@ dependencies = [
  "glyphcraft-host",
  "glyphcraft-imagery",
  "glyphcraft-io-pdf",
+ "glyphcraft-mcp",
  "glyphcraft-model",
  "glyphcraft-render",
  "glyphcraft-spacing",
