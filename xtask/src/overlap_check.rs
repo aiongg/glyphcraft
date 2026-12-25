@@ -61,6 +61,8 @@ const EXTRUDE: (f64, f64) = (30.0, 30.0);
 const SWEEP: u32 = 15;
 /// Most threads, so that a run leaves room for other work on the machine.
 const MAX_THREADS: usize = 5;
+/// Operations without a result in time after which the run stops: their threads go on and slow down the others.
+const MAX_HANGS: usize = 20;
 /// Layers between two lines about the progress.
 const PROGRESS: usize = 1000;
 /// Most characters of the text of `--match` in the name of the report file.
@@ -206,10 +208,17 @@ fn result(op: Op, a: &[Contour], b: &[Contour]) -> Result<Vec<Contour>, PathOpEr
 
 /// `out` against what `op` on `a` and `b` has to cover.
 fn verdict(op: Op, a: &[Contour], b: &[Contour], out: &[Contour]) -> Verdict {
+    // `polygons` leaves such contours out.
+    if let Some(broken) = out.iter().find(|c| !c.closed || c.to_bez().is_err()) {
+        let why = broken.to_bez().err().map_or("it is open".to_string(), |e| e.to_string());
+        return Verdict::Wrong(format!("wrong: a contour of the result makes no shape: {why}"));
+    }
     let (pa, pb, result) = (polygons(a), polygons(b), polygons(out));
     let (sin, cos) = EXTRUDE.1.to_radians().sin_cos();
     let sweep = if op == Op::Extrude { (EXTRUDE.0 * cos, EXTRUDE.0 * sin) } else { (0.0, 0.0) };
-    let Some(input) = [bounds(&pa), bounds(&pb)].into_iter().flatten().reduce(|x, y| x.union(y)) else { return Verdict::Right };
+    let Some(input) = [bounds(&pa), bounds(&pb)].into_iter().flatten().reduce(|x, y| x.union(y)) else {
+        return if result.is_empty() { Verdict::Right } else { Verdict::Wrong("wrong: a shape out of nothing".into()) };
+    };
     let area = input.union(input + glyphcraft_geom::Vec2::from(sweep));
     let reach = area.inflate(REACH, REACH);
     if let Some(p) = result.iter().flatten().find(|p| !reach.contains(**p)) {
@@ -244,8 +253,12 @@ fn check(op: Op, contours: &[Contour]) -> Option<Verdict> {
         Ok(Ok(out)) => verdict(op, &a, &b, &out),
         Ok(Err(e)) => Verdict::Failed(e.to_string()),
         Err(Stopped::Panic(message)) => Verdict::Failed(format!("panicked: {message}")),
-        Err(Stopped::Hang) => Verdict::Failed(format!("no result after {} seconds", TIMEOUT.as_secs())),
+        Err(Stopped::Hang) => hung(),
     })
+}
+
+fn hung() -> Verdict {
+    Verdict::Failed(format!("no result after {} seconds", TIMEOUT.as_secs()))
 }
 
 /// [`check`], with a panic of the check itself as a failure, so that it doesn't end the run.
@@ -374,16 +387,21 @@ pub fn run(sources: &Sources, cases: &[Case]) -> Report {
         eprintln!("overlap: this run will fail: {failure}");
     }
     eprintln!("overlap: checking {} layers", cases.len());
-    let (next, done) = (AtomicUsize::new(0), AtomicUsize::new(0));
+    let (next, done, hangs) = (AtomicUsize::new(0), AtomicUsize::new(0), AtomicUsize::new(0));
     let found: Mutex<Vec<Found>> = Mutex::new(Vec::new());
     let threads = std::thread::available_parallelism().map_or(1, usize::from).min(MAX_THREADS);
     std::thread::scope(|scope| {
         for _ in 0..threads {
             scope.spawn(|| {
-                loop {
+                while hangs.load(Ordering::Relaxed) < MAX_HANGS {
                     let i = next.fetch_add(1, Ordering::Relaxed);
                     let Some(case) = cases.get(i) else { break };
                     let verdicts: Vec<Found> = OPS.iter().filter_map(|op| Some((*op, i, guarded(*op, &case.contours)?))).collect();
+                    // Also at once: a run that is killed writes no report.
+                    for (op, _, verdict) in verdicts.iter().filter(|(_, _, verdict)| *verdict != Verdict::Right) {
+                        eprintln!("overlap: {op:?}, {}: {verdict:?}", case.name);
+                    }
+                    hangs.fetch_add(verdicts.iter().filter(|(_, _, verdict)| *verdict == hung()).count(), Ordering::Relaxed);
                     found.lock().unwrap_or_else(PoisonError::into_inner).extend(verdicts);
                     let done = done.fetch_add(1, Ordering::Relaxed) + 1;
                     if done.is_multiple_of(PROGRESS) {
@@ -395,7 +413,11 @@ pub fn run(sources: &Sources, cases: &[Case]) -> Report {
     });
     let mut found = found.into_inner().unwrap_or_else(PoisonError::into_inner);
     found.sort();
-    report(sources, cases, &found)
+    let mut report = report(sources, cases, &found);
+    if hangs.into_inner() >= MAX_HANGS {
+        report.failures.push(format!("stopped after {} layers: too many operations gave no result in time", done.into_inner()));
+    }
+    report
 }
 
 /// The name of the report file, one for each text of `--match`, so that runs side by side keep
@@ -452,6 +474,15 @@ mod tests {
             let Verdict::Wrong(what) = verdict(op, &a, &b, &spike) else { panic!("{op:?}: the spike passes") };
             assert!(what.contains("reaches 900000, 150"), "{op:?}: {what}");
         }
+        // Contours that make no shape: beyond the largest coordinate, and open.
+        let mut open = square.clone();
+        open[0].closed = false;
+        for broken in [with("M400,150 L2000000,150 L400,151 Z"), open] {
+            let Verdict::Wrong(what) = verdict(Op::Union, &cross, &[], &broken) else { panic!("a broken contour passes") };
+            assert!(what.contains("makes no shape"), "{what}");
+        }
+        assert!(matches!(verdict(Op::Union, &[], &[], &cross), Verdict::Wrong(_)));
+        assert_eq!(verdict(Op::Union, &[], &[], &[]), Verdict::Right);
         let far = contours("M0,0 L900000,0 L900000,900000 Z");
         assert_eq!(verdict(Op::Union, &far, &[], &far), Verdict::TooLarge);
     }
