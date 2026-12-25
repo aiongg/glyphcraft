@@ -128,8 +128,6 @@ pub struct Renumbered {
     /// By name after the edit, the name a renamed glyph had before it; `None` for a glyph made under a
     /// name that a renamed one gave up.
     before: HashMap<String, Option<String>>,
-    /// What renumbering removed or unlinked, reported with the upkeep's own.
-    pub report: RemapReport,
 }
 
 impl Renumbered {
@@ -137,39 +135,9 @@ impl Renumbered {
         self.sides.insert((glyph.to_string(), layer.to_string(), side == LayerSide::Background));
     }
 
-    /// Takes both sides of a layer off the list, for one that is as it was before the edit again. The report goes with the last
-    /// one.
-    pub fn forget(&mut self, glyph: &str, layer: &str) {
-        for background in [false, true] {
-            self.sides.remove(&(glyph.to_string(), layer.to_string(), background));
-        }
-        if self.sides.is_empty() {
-            self.report = RemapReport::default();
-        }
-    }
-
     pub fn contains(&self, glyph: &str, layer: &str, side: LayerSide) -> bool {
         // Most commands list nothing: skip building the key.
         !self.sides.is_empty() && self.sides.contains(&(glyph.to_string(), layer.to_string(), side == LayerSide::Background))
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.sides.is_empty() && self.report.is_empty()
-    }
-
-    /// Lists the sides of the glyphs in `renames`, all renamed at once, under their new names.
-    pub fn rename_sides(&mut self, renames: &[Renamed]) {
-        if self.sides.is_empty() || renames.is_empty() {
-            return;
-        }
-        let to: HashMap<&str, &str> = renames.iter().map(|r| (r.from.as_str(), r.to.as_str())).collect();
-        self.sides = std::mem::take(&mut self.sides)
-            .into_iter()
-            .map(|(glyph, layer, back)| match to.get(glyph.as_str()) {
-                Some(new) => ((*new).to_string(), layer, back),
-                None => (glyph, layer, back),
-            })
-            .collect();
     }
 
     /// Sets the glyphs the whole edit renamed, from their names before it to their names after it.
@@ -201,14 +169,6 @@ impl Renumbered {
 
     pub fn is_put_back(&self, glyph: &str, layer: &str) -> bool {
         !self.states.is_empty() && self.states.contains(&(glyph.to_string(), layer.to_string()))
-    }
-
-    /// Adds what `other` lists and reports to this.
-    pub fn extend(&mut self, other: Renumbered) {
-        self.sides.extend(other.sides);
-        self.states.extend(other.states);
-        self.overlap |= other.overlap;
-        self.report.add(other.report);
     }
 }
 
@@ -366,35 +326,16 @@ pub fn listed_like<'a>(layer: &'a Layer, like: &Layer) -> Cow<'a, Layer> {
         let first = p.counterpart(0, q).unwrap_or(0);
         turns.push(if p.list_like(q) { first } else { 0 });
     }
-    let found = step_by_step(layer, &out, LayerSide::Foreground, Way::Turns(&turns), "", &mut RemapReport::default());
+    let found = {
+        let (was, now) = (Drawn::of(layer, LayerSide::Foreground), Drawn::of(&out, LayerSide::Foreground));
+        let step = Step { was: &was, now: &now, way: Way::Turns(&turns), created: None };
+        let pairs = was.hints.iter().map(|hint| Some((&step, hint))).collect();
+        after_steps(&now, pairs, "", &mut RemapReport::default())
+    };
     if let Some(hints) = found {
         out.info.hints = hints;
     }
     Cow::Owned(out)
-}
-
-/// The hints of `side` of `new` renumbered for an edit that replaced or renumbered whole paths of
-/// that side and left the other paths' nodes as they were: `paths` holds the new index of each old
-/// path (paths only, in shape order), `None` for a replaced one. `old` is the layer before the edit
-/// and `new` must still hold the side's hints as they were. `None` when nothing needs to change.
-pub fn renumber_side(old: &Layer, new: &Layer, side: LayerSide, glyph: &str, paths: &[Option<usize>], report: &mut RemapReport) -> Option<Layer> {
-    let mut found = [None, None];
-    let slot = found.get_mut(usize::from(side == LayerSide::Background))?;
-    *slot = Some(step_by_step(old, new, side, Way::Paths(paths), glyph, report)?);
-    let mut out = new.clone();
-    set_hints(&mut out, found);
-    Some(out)
-}
-
-/// The hints of `side` of `new` where they are those of `old`, one by one, and `way` says where the nodes went.
-fn step_by_step(old: &Layer, new: &Layer, side: LayerSide, way: Way<'_>, glyph: &str, report: &mut RemapReport) -> Option<Vec<Hint>> {
-    if hints(old, side) != hints(new, side) {
-        return None;
-    }
-    let (was, now) = (Drawn::of(old, side), Drawn::of(new, side));
-    let step = Step { was: &was, now: &now, way, created: None };
-    let pairs = was.hints.iter().map(|hint| Some((&step, hint))).collect();
-    after_steps(&now, pairs, &place(glyph, new, side), report)
 }
 
 /// Whether the node references of `hint` are kept by this module when the hint sits on a layer
@@ -616,8 +557,6 @@ impl<'a> Drawn<'a> {
 enum Way<'a> {
     /// By comparing the layers: from the one side to the other.
     Kept { kept: &'a Kept<'a>, from: LayerSide, to: LayerSide },
-    /// The new index of each old path, `None` for a replaced one. The nodes of the others stay as they were.
-    Paths(&'a [Option<usize>]),
     /// How many places on the nodes of each path went, round its list. The paths stay in their order.
     Turns(&'a [usize]),
 }
@@ -641,7 +580,6 @@ impl Step<'_> {
                 let there = self.was.slots.get(r.path).and_then(|shape| kept.node(from, *shape, r.node)).filter(|(side, ..)| *side == to);
                 there.and_then(|(_, shape, node)| Some(NodeRef::new(self.now.slots.binary_search(&shape).ok()?, node)))
             }
-            Way::Paths(paths) => paths.get(r.path).copied().flatten().map(|path| NodeRef::new(path, r.node)),
             Way::Turns(turns) => {
                 let turned = r.node + turns.get(r.path).copied().unwrap_or(0);
                 turned.checked_rem(path.nodes.len()).map(|node| NodeRef::new(r.path, node))
@@ -654,7 +592,7 @@ impl Step<'_> {
     fn shape(&self, shape: usize) -> Option<usize> {
         match self.way {
             Way::Kept { kept, from, to } => kept.shape(from, shape).filter(|(side, _)| *side == to).map(|(_, shape)| shape),
-            Way::Paths(_) | Way::Turns(_) => Some(shape),
+            Way::Turns(_) => Some(shape),
         }
     }
 

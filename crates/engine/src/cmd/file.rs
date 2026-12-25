@@ -1038,8 +1038,8 @@ fn keep_references(font: &Font, mut drawn: Font) -> Result<(Font, Vec<String>)> 
             continue;
         }
         for (li, (old, new)) in was.layers.iter().zip(&now.layers).enumerate() {
-            // The upkeep below compares whole hint lists, so it leaves a layer alone whose
-            // attachments were taken off.
+            // The attachments were taken off. In a font that is no document, whose hints have no ids, the upkeep below can't tell
+            // which of the others is which then.
             if new.info.hints.is_empty() || old.info.hints == new.info.hints {
                 continue;
             }
@@ -1057,8 +1057,18 @@ fn keep_references(font: &Font, mut drawn: Font) -> Result<(Font, Vec<String>)> 
             *slot = layer;
         }
     }
-    let (drawn, rest) = remap_after_edit(font, drawn, RemapMode::Edit, &Default::default())
+    let (mut drawn, rest) = remap_after_edit(font, drawn, RemapMode::Edit, &Default::default())
         .map_err(|e| EngineError::Disabled("file.exportUfo".into(), format!("the hints on the drawn outlines cannot be kept: {e}")))?;
+    // The next stage knows what this one drew by its ids.
+    for (i, was) in font.glyphs.as_arcs().iter().enumerate() {
+        if drawn.glyphs.as_arcs().get(i).is_none_or(|now| Arc::ptr_eq(was, now)) {
+            continue;
+        }
+        let Some(mut g) = drawn.glyphs.get_mut_at(i) else { continue };
+        for (layer, was) in g.layers.iter_mut().zip(&was.layers) {
+            layer.fill_ids(was);
+        }
+    }
     let mut removed = report.removed;
     removed.extend(rest.removed);
     Ok((drawn, removed))

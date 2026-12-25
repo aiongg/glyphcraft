@@ -2,9 +2,14 @@
 //! sideways, the kerning parameter readers, path parameter checks, finding an open document,
 //! the composites of an imported font and the clock.
 
+use std::sync::Arc;
+
+use glyphcraft_hinting::Renumbered;
 pub(crate) use glyphcraft_hinting::shape_refs::{hint_shapes, move_hint_origin, move_hint_shapes as remap_hint};
+use glyphcraft_model::fc_keys::STORED_SELECTIONS;
+use glyphcraft_model::guide_data::line_links;
 use glyphcraft_model::guide_follow::{self, BothGuides, Reference};
-use glyphcraft_model::{Font, Guide, Hint, Layer, LayerSide, MAX_COORDINATE, Shape, Transform};
+use glyphcraft_model::{Font, Glyph, Guide, Hint, Layer, MAX_COORDINATE, Renamed, Shape, Transform};
 use glyphcraft_spacing::kerning::Direction;
 use glyphcraft_spacing::metrics_source;
 
@@ -31,74 +36,32 @@ pub(crate) fn hint_shapes_on(hint: &Hint, shapes: &[Shape]) -> Vec<usize> {
     refs.into_iter().map(|p| slots.get(p).copied().unwrap_or(usize::MAX)).collect()
 }
 
-/// Keeps the hints of `side` of `layer` (glyph `glyph`) on their nodes after an edit that replaced
-/// some shapes of that side by others and kept the rest as they were. `before` is the layer before
-/// the edit; `layer` still holds the side's hints as they were. `map` gives the new index of each
-/// old shape, `None` for a replaced one. Hints that `glyphcraft_hinting` follows go through
-/// [`glyphcraft_hinting::renumber_side`]: on a replaced path a PostScript end becomes a number, and
-/// a TrueType instruction or corner component is removed and reported in `report`. Other hints
-/// get their shape indices renumbered, and are dropped when their shape was replaced.
-pub(crate) fn renumber_hints(
-    before: &Layer,
-    layer: &mut Layer,
-    side: LayerSide,
-    glyph: &str,
-    map: &impl Fn(usize) -> Option<usize>,
-    report: &mut glyphcraft_hinting::RemapReport,
-) {
-    let was = before.parts(side).shapes;
-    let hints = match side {
-        LayerSide::Foreground => &before.info.hints,
-        LayerSide::Background => match before.info.background.as_ref() {
-            Some(b) => &b.hints,
-            None => return,
-        },
-    };
-    if hints.is_empty() {
+/// Says in `done` what of `next`, which takes parts of a file into `old`, names nodes from outside their layer by the numbers of
+/// that file: the stored selections of a glyph and, where the lists of the masters are the file's (`masters`), the links of the
+/// metric lines, wherever they differ. In the drawing of the file those are right. What says the same in both follows the nodes: the
+/// program that wrote the file may not know it. For that the global guides that are the same stay the ones they were. `renames` are
+/// the glyphs that `next` renames.
+pub(crate) fn note_lists_of_file(old: &Font, next: &mut Font, renames: &[Renamed], masters: bool, done: &mut Renumbered) {
+    done.set_renames(renames);
+    let selections = |glyph: &Glyph| glyph.info.user_data.get(STORED_SELECTIONS).cloned();
+    let mut differ: Vec<String> = Vec::new();
+    for (i, glyph) in next.glyphs.as_arcs().iter().enumerate() {
+        if glyphcraft_hinting::changed_from(old, i, glyph, done).is_some_and(|was| selections(was) != selections(glyph)) {
+            differ.push(glyph.name.to_string());
+        }
+    }
+    differ.iter().for_each(|name| done.put_back(name, ""));
+    if !masters || Arc::ptr_eq(&old.masters, &next.masters) {
         return;
     }
-    let kept: Vec<Hint> =
-        hints.iter().filter_map(|h| if glyphcraft_hinting::follows_nodes(h, was) { Some(h.clone()) } else { remap_hint(h, map) }).collect();
-    // The new path index of each new shape, then of each old path.
-    let mut count = 0usize;
-    let new_paths: Vec<Option<usize>> = layer
-        .parts(side)
-        .shapes
-        .iter()
-        .map(|sh| {
-            matches!(sh, Shape::Path(_)).then(|| {
-                count += 1;
-                count - 1
-            })
-        })
-        .collect();
-    let paths: Vec<Option<usize>> = was
-        .iter()
-        .enumerate()
-        .filter(|(_, sh)| matches!(sh, Shape::Path(_)))
-        .map(|(i, _)| map(i).and_then(|j| new_paths.get(j).copied().flatten()))
-        .collect();
-    let set = |l: &mut Layer, hints: Vec<Hint>| match side {
-        LayerSide::Foreground => l.info.hints = hints,
-        LayerSide::Background => {
-            if let Some(b) = l.info.background.as_mut() {
-                b.hints = hints;
-            }
+    let there = |id: &str| old.masters.iter().find(|master| master.id == id);
+    if next.masters.iter().any(|master| there(&master.id).is_some_and(|was| line_links(was) != line_links(master))) {
+        done.put_back("", "");
+    }
+    for master in Arc::make_mut(&mut next.masters) {
+        if let Some(was) = there(&master.id).filter(|was| !was.guides.is_empty() && was.guides == master.guides) {
+            master.guides.clone_from(&was.guides);
         }
-    };
-    // `renumber_side` reads the hints as both layers hold them.
-    let adjusted;
-    let before = if kept == *hints {
-        before
-    } else {
-        let mut b = before.clone();
-        set(layer, kept.clone());
-        set(&mut b, kept);
-        adjusted = b;
-        &adjusted
-    };
-    if let Some(out) = glyphcraft_hinting::renumber_side(before, layer, side, glyph, &paths, report) {
-        *layer = out;
     }
 }
 
