@@ -100,6 +100,13 @@ pub fn key<'a>(ui: &Ui, words: &'a str) -> Cow<'a, str> {
     Cow::Owned(english)
 }
 
+/// Whether an Escape came in this pass, for what is dragged: it is given up. craft leaves the key in the input only while the
+/// paper or a widget of egui has the keyboard. Else, as while a tool draws in Edit, it takes the key out and stops the drag of
+/// egui before the pass, so that `dragged()` is false already and `drag_stopped()` true, as after a release.
+pub fn gives_up(ctx: &egui::Context) -> bool {
+    ctx.input(|i| i.key_pressed(Key::Escape)) || !craft::ui::runtime::keys::escape_places(ctx).is_empty()
+}
+
 /// A place to press in `rect`, called `name`.
 pub fn press(ui: &Ui, rect: Rect, id: Id, name: &str, enabled: bool) -> Response {
     let sense = if enabled { Sense::click() } else { Sense::hover() };

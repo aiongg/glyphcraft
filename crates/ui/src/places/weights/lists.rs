@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::{Env, WordSet as _};
-use egui::{Key, Rect, Stroke, Ui, Vec2, pos2, vec2};
+use egui::{Rect, Stroke, Ui, Vec2, pos2, vec2};
 use glyphcraft_engine::cmd::variation_tools::usual_places;
 use glyphcraft_model::Font;
 use glyphcraft_model::axes::{self, Mapping};
@@ -358,7 +358,7 @@ impl Lists {
     fn drag(&mut self, ui: &Ui, font: &Arc<Font>, places: &[Rect]) -> Option<Turn> {
         self.dragged.take_if(|(began, from)| !Arc::ptr_eq(began, font) || *from >= places.len());
         let from = self.dragged.as_ref()?.1;
-        if ui.input(|i| i.key_pressed(Key::Escape)) {
+        if kit::gives_up(ui.ctx()) {
             self.dragged = None;
             ui.ctx().stop_dragging();
             return None;

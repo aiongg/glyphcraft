@@ -17,7 +17,7 @@ use super::super::field::{Shape, picked, taken_since, typed_number_in};
 use super::super::icon::{self, Icon};
 use super::super::text::{lay_in, say};
 use super::super::way::Way;
-use super::super::{KitWords, key, press, take_keys};
+use super::super::{KitWords, gives_up, key, press, take_keys};
 use super::{IconButton, MIXED, PATIENCE, Turn, bare_field, faded, field_frame, salted};
 use crate::app::appearance::in_window;
 use crate::control::known_as;
@@ -362,7 +362,7 @@ impl<'a> Number<'a> {
         let mut next = phase;
         let x = response.interact_pointer_pos().map(|at| at.x);
         match (phase, self.value) {
-            (Some(Phase::Drags { at, .. }), _) if ui.input(|i| i.key_pressed(Key::Escape)) => {
+            (Some(Phase::Drags { at, .. }), _) if gives_up(ui.ctx()) => {
                 (turn, next, shown) = (Some(Turn::Back), None, Some(at));
                 ui.ctx().stop_dragging();
             }
@@ -634,7 +634,7 @@ impl<'a> Slider<'a> {
         let mut turn = None;
         let at = response.interact_pointer_pos().filter(|_| to > from);
         let there = at.map(|at| self.at(f64::from((way.x(at.x) - from) / (to - from)).clamp(0.0, 1.0)));
-        if response.dragged() && ui.input(|i| i.key_pressed(Key::Escape)) {
+        if (response.dragged() || response.drag_stopped()) && gives_up(ui.ctx()) {
             ui.ctx().stop_dragging();
             turn = Some(Turn::Back);
         } else if response.drag_started() {

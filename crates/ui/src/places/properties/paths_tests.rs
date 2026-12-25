@@ -3,7 +3,7 @@
 
 use craft::behavior::kurbo::Shape as _;
 use craft::ui::runtime::commands::CommandRef;
-use egui::{Event, Key, Modifiers, PointerButton, vec2};
+use egui::{Event, Key, Modifiers, PointerButton, pos2, vec2};
 use glyphcraft_model::{Path, Shape, node_width};
 use glyphcraft_tools::{Item, Selection};
 use serde_json::{Value, json};
@@ -515,4 +515,29 @@ fn a_dragged_thickness_stays_with_its_path() {
         let (first, more) = if give_up { (Some(30.0), 0) } else { (dragged, 1) };
         assert_eq!((stroke(&t, 0), stroke(&t, other), steps(&t)), (first, Some(30.0), before + more), "give up: {give_up}");
     }
+}
+
+/// Escape gives the drag of a slider up while the canvas of a tool that draws has the keyboard, and the release after it sets nothing.
+#[test]
+fn escape_gives_up_a_slider_beside_the_canvas_of_a_tool() {
+    let mut t = edit();
+    go(&mut t, json!({"place": "edit", "tool": "pencil"}));
+    let all = t.ok("ui.elements", json!({"limit": 2000}));
+    let track = all["elements"].as_array().unwrap().iter().find(|e| e["role"] == "slider" && e["label"] == "Smoothing").unwrap()["rect"].clone();
+    let side = |i: usize| track[i].as_f64().unwrap() as f32;
+    let from = pos2((side(0) + side(2)) / 2.0, (side(1) + side(3)) / 2.0);
+    let press = |pos, pressed| Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
+    let before = t.app.tools.options.smoothing;
+
+    t.frame_with(vec![Event::PointerMoved(from)]);
+    t.frame_with(vec![press(from, true)]);
+    for part in 1..=3u8 {
+        t.frame_with(vec![Event::PointerMoved(from + vec2(8.0 * f32::from(part), 0.0))]);
+    }
+    assert_ne!(t.app.tools.options.smoothing, before, "the drag is under way");
+    t.frame_with(vec![Event::Key { key: Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE }]);
+    t.frames(2);
+    t.frame_with(vec![press(from + vec2(24.0, 0.0), false)]);
+    t.frames(4);
+    assert_eq!(t.app.tools.options.smoothing, before);
 }
