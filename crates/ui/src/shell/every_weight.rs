@@ -309,7 +309,7 @@ pub fn everywhere(app: &GlyphCraftApp, command: &CommandRef) -> Option<Everywher
     if command.id != BATCH {
         let mut left_out = Vec::new();
         let mut steps = spread(app, &command.id, command.params.as_object()?, &mut left_out)?;
-        if steps.len() > 1 {
+        if steps.len() != 1 {
             return Some(Everywhere { command: batch(find_command(&command.id)?.label, &steps), left_out });
         }
         let (id, params) = steps.pop()?;
@@ -327,7 +327,7 @@ pub fn everywhere(app: &GlyphCraftApp, command: &CommandRef) -> Option<Everywher
         let params = step.get("params")?.as_object()?;
         match spread(app, id, params, &mut left_out) {
             Some(more) => {
-                changed |= more.len() > 1 || more.iter().any(|(_, now)| now != params);
+                changed |= more.len() != 1 || more.iter().any(|(_, now)| now != params);
                 all.extend(more);
             }
             None => all.push((id.to_string(), params.clone())),

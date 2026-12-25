@@ -250,6 +250,18 @@ impl Parts {
         }
     }
 
+    /// The section of the place, which `fields` fills. While some are switched off its head aligns them again.
+    pub fn position(&self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &ComponentWords, fields: impl FnOnce(&mut Ui, &mut PlaceCx<'_>)) {
+        let off = self.switched_off();
+        let mut section = Section::new("component.position", words.position.as_str());
+        if !off.is_empty() {
+            section = section.icon(HeadIcon::new("reset", Icon::Reset, words.reset_value.as_str()));
+        }
+        if section.show(ui, cx, fields) == Some("reset") {
+            self.align(cx, ENABLE, &off);
+        }
+    }
+
     /// The two fields for the place.
     pub fn place(&self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &ComponentWords) {
         let part = &self.part;
@@ -431,12 +443,7 @@ impl Form {
             parts.anchor(ui, cx, words);
             parts.aligned(ui, cx, words);
         });
-        let off = parts.switched_off();
-        let mut position = Section::new("component.position", words.position.as_str());
-        if !off.is_empty() {
-            position = position.icon(HeadIcon::new("reset", Icon::Reset, words.reset_value.as_str()));
-        }
-        let pressed = position.show(ui, cx, |ui, cx| {
+        parts.position(ui, cx, words, |ui, cx| {
             parts.place(ui, cx, words);
             self.scale(ui, cx, &parts, words);
             let ([rotation, slant], _) = pair(ui);
@@ -450,9 +457,6 @@ impl Form {
                 follow(cx, ComponentWords::english().slanted.as_str(), turn, |v| parts.set(&[("slant", v)]));
             }
         });
-        if pressed == Some("reset") {
-            parts.align(cx, ENABLE, &off);
-        }
         parts.source(ui, cx, words);
         Section::bare(ui, "component.apart", |ui| parts.decompose(ui, cx, words));
     }

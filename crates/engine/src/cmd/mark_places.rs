@@ -6,18 +6,18 @@
 //! with the mark, whether or not the font has it. The recipe also says which form of the mark the letter takes (the
 //! `.case` one on a capital), unless the form itself was named (`acutecomb.001`). A letter whose accent is drawn, or
 //! that is built of other parts, is left alone. Nothing that is there moves: a letter gets the component and, where the
-//! mark and the letter have nothing to meet by, the default anchors. A mark that cannot get its anchor, because that would
-//! move it in another glyph, and that no other letter places, is not given: it would stand beside every such letter.
+//! mark and the letter have nothing to meet by, the default anchors. Whether the mark then stands on its letter is judged
+//! by the result, and a letter on which it does not is left as it was ([`super::mark_giving`]).
 
 use std::collections::HashSet;
 
-use glyphcraft_components::align;
-use glyphcraft_components::{ComponentIndex, compose, first_places};
+use glyphcraft_components::{compose, first_places};
 use glyphcraft_model::glyphdata::GlyphData;
-use glyphcraft_model::{Alignment, Component, Font, Glyph, Layer, MAX_GLYPHS, Shape, Transform, insert_by_sort_key};
+use glyphcraft_model::{Font, Glyph, Layer, MAX_GLYPHS, Shape, insert_by_sort_key};
 use serde_json::{Map, Value, json};
 
 use super::glyph_set::fresh_glyph;
+use super::mark_giving::Giving;
 use super::{CommandSpec, cmd, has_doc};
 use crate::params::Params;
 use crate::{Result, Session};
@@ -38,7 +38,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Add Accent",
             [],
             None,
-            "{mark: name, glyphs?: [names] (default every letter glyph.markPlaces groups as \"lacks\" or \"missing\", locked ones aside)} gives the mark to the letters, in one undo step. A letter the font lacks is added; one that holds its letter alone gets the mark component on every master, on its anchor; one that holds another form of the mark, only when named here, has that component pointed at the new form. `mark` names a plain mark, and each letter takes the form its recipe prefers, or a form with a suffix, and each takes exactly that. A letter whose accent is drawn stays as it is → {mark, added: [names], changed: [names], skipped: [{glyph, reason}]}",
+            "{mark: name, glyphs?: [names] (default every letter glyph.markPlaces groups as \"lacks\" or \"missing\", locked ones aside)} gives the mark to the letters, in one undo step. A letter the font lacks is added; one that holds its letter alone gets the mark component on every master, on its anchor; one that holds another form of the mark, only when named here, has that component pointed at the new form. `mark` names a plain mark, and each letter takes the form its recipe prefers, or a form with a suffix, and each takes exactly that. A letter whose accent is drawn stays as it is, and so does one on which the mark would neither stand on an anchor nor where other letters have it, or would come under a mark that is there → {mark, added: [names], changed: [names], skipped: [{glyph, reason}]}",
             has_doc,
             add_mark
         ),
@@ -54,19 +54,19 @@ struct Mark {
 }
 
 /// One letter that carries the mark, as its recipe has it.
-struct Letter {
-    name: String,
+pub(super) struct Letter {
+    pub name: String,
     /// Its code point, for a letter that is not in the font.
     code: Option<u32>,
     /// What it is built of, the letter first, with the form of the mark it would get.
-    parts: Vec<String>,
+    pub parts: Vec<String>,
     /// Which of the parts are the mark.
-    slots: Vec<usize>,
+    pub slots: Vec<usize>,
 }
 
 /// What a source layer holds, against the recipe.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum State {
+pub(super) enum State {
     Empty,
     Has,
     /// Another form of the mark.
@@ -86,9 +86,9 @@ enum Group {
     Has,
 }
 
-struct Look<'a> {
+pub(super) struct Look<'a> {
     font: &'a Font,
-    data: &'a GlyphData,
+    pub data: &'a GlyphData,
     mark: Mark,
 }
 
@@ -106,7 +106,7 @@ impl<'a> Look<'a> {
     }
 
     /// Whether `part` is the mark, in any of its forms: by name, by character, or as the spacing accent of that name.
-    fn is_form(&self, part: &str) -> bool {
+    pub fn is_form(&self, part: &str) -> bool {
         let stem = |name: &'_ str| self.data.split_suffix(name).0.trim_end_matches("comb").to_string();
         part == self.mark.name
             || (self.mark.code.is_some() && code_of(self.font, self.data, part) == self.mark.code)
@@ -159,7 +159,7 @@ impl<'a> Look<'a> {
         out
     }
 
-    fn state(&self, letter: &Letter, layer: &Layer) -> State {
+    pub fn state(&self, letter: &Letter, layer: &Layer) -> State {
         if layer.shapes.is_empty() {
             return State::Empty;
         }
@@ -208,30 +208,9 @@ impl<'a> Look<'a> {
         if all(State::Empty) { Group::Missing } else { Group::Lacks }
     }
 
-    /// Refuses a letter on which the mark would stand beside: it has no anchor of its own, another glyph uses it, so it
-    /// got none ([`first_places::ready_parts`]), and no letter says where it goes.
-    fn held_somewhere(&self, font: &Font, letter: &Letter) -> std::result::Result<(), String> {
-        let Some(glyph) = font.glyph(&letter.name) else { return Ok(()) };
-        // What is placed by hand stays where it is, whatever form it is pointed at.
-        let changes = |layer: &Layer| match self.state(letter, layer) {
-            State::Empty | State::Bare => true,
-            State::Other => {
-                layer.shapes.iter().any(|s| matches!(s, Shape::Component(c) if self.is_form(&c.glyph) && c.info.alignment != Alignment::Disabled))
-            }
-            State::Has | State::Drawn => false,
-        };
-        for layer in glyph.layers.iter().filter(|l| l.is_master_layer() && changes(l)) {
-            let Some(mark) = first_places::unplaced_mark(font, self.data, &letter.name, &letter.parts, &layer.master) else { continue };
-            let users = ComponentIndex::new(font);
-            if let Some(user) = users.direct_users(mark).iter().find(|user| **user != letter.name) {
-                return Err(format!("`{mark}` has no anchor of its own, and `{user}` uses it: give it its anchor first"));
-            }
-        }
-        Ok(())
-    }
-
-    /// Gives `letter` the mark in `font`: whether the glyph is new to it.
+    /// Gives `letter` the mark in `font`: whether the glyph is new to it. An error leaves `font` half done.
     fn give(&self, font: &mut Font, letter: &Letter) -> std::result::Result<bool, String> {
+        let before = font.clone();
         let new = font.glyph(&letter.name).is_none();
         if new {
             let taken = |code: &u32| font.glyphs.iter().any(|g| g.unicodes.contains(code));
@@ -240,64 +219,17 @@ impl<'a> Look<'a> {
             insert_by_sort_key(font, self.data, vec![glyph]).map_err(|e| e.to_string())?;
         }
         first_places::ready_parts(font, self.data, &letter.name, &letter.parts).map_err(|e| e.to_string())?;
-        self.held_somewhere(font, letter)?;
-        let built = compose::composite_glyph(font, self.data, &letter.name, &letter.parts).map_err(|e| e.to_string())?;
-        let Some(old) = font.glyph(&letter.name) else { return Err(format!("there is no glyph `{}`", letter.name)) };
-        let mut glyph = Glyph::clone(old);
-        let mut appended = Vec::new();
+        let mut giving = Giving::new(self, font, letter)?;
+        let Some(old) = font.glyph(&letter.name).cloned() else { return Err(format!("there is no glyph `{}`", letter.name)) };
+        let mut glyph = Glyph::clone(&old);
         for layer in glyph.layers.iter_mut().filter(|l| l.is_source_layer()) {
-            let Some(composite) = built.layer(&layer.master) else { continue };
-            match self.state(letter, layer) {
-                State::Empty => {
-                    layer.shapes.clone_from(&composite.shapes);
-                    if layer.is_master_layer() {
-                        layer.width = composite.width;
-                    }
-                }
-                State::Bare => {
-                    for &slot in &letter.slots {
-                        let Some(part) = letter.parts.get(slot) else { continue };
-                        let mut component = Component::new(part.as_str(), 0.0, 0.0);
-                        // As in a letter built anew: where it stands for a mark that meets no anchor, and by hand
-                        // where other letters have it elsewhere than alignment would.
-                        if let Some(Shape::Component(built)) = composite.shapes.get(slot) {
-                            component.transform = built.transform;
-                            component.info.alignment = built.info.alignment;
-                        }
-                        let aligned = component.info.alignment != Alignment::Disabled;
-                        layer.shapes.push(Shape::Component(component));
-                        if aligned {
-                            appended.push((layer.id.clone(), layer.shapes.len().saturating_sub(1)));
-                        }
-                    }
-                }
-                State::Other => {
-                    let form = letter.slots.first().and_then(|&i| letter.parts.get(i));
-                    for shape in layer.shapes.iter_mut() {
-                        if let Shape::Component(c) = shape
-                            && let Some(form) = form
-                            && self.is_form(&c.glyph)
-                        {
-                            c.glyph.clone_from(form);
-                        }
-                    }
-                }
-                State::Has | State::Drawn => {}
-            }
+            giving.fill(font, &old, layer)?;
         }
         {
             let mut slot = font.glyph_mut(&letter.name).map_err(|e| e.to_string())?;
             *slot = glyph;
         }
-        for (layer, shape) in appended {
-            let Ok(Some(at)) = align::anchored_place(font, &letter.name, &layer, shape) else { continue };
-            let mut g = font.glyph_mut(&letter.name).map_err(|e| e.to_string())?;
-            if let Some(l) = g.layers.iter_mut().find(|l| l.id == layer)
-                && let Some(Shape::Component(c)) = l.shapes.get_mut(shape)
-            {
-                c.transform = Transform::translate(at.x, at.y);
-            }
-        }
+        giving.check(&before, font)?;
         Ok(new)
     }
 }
@@ -317,6 +249,7 @@ fn mark_places(s: &mut Session, v: &Value) -> Result<Value> {
         .letters()
         .iter()
         .map(|letter| {
+            crate::work::check()?;
             let mut out = Map::new();
             out.insert("glyph".into(), json!(letter.name));
             out.insert("form".into(), json!(letter.slots.first().and_then(|&i| letter.parts.get(i))));
@@ -344,9 +277,9 @@ fn mark_places(s: &mut Session, v: &Value) -> Result<Value> {
             if font.glyph(&letter.name).is_some_and(|g| g.info.locked) {
                 out.insert("locked".into(), json!(true));
             }
-            Value::Object(out)
+            Ok(Value::Object(out))
         })
-        .collect();
+        .collect::<Result<_>>()?;
     Ok(json!({"mark": look.mark.name, "letters": letters}))
 }
 
@@ -381,6 +314,7 @@ fn add_mark(s: &mut Session, v: &Value) -> Result<Value> {
     let mut next = Font::clone(&font);
     let (mut added, mut changed) = (Vec::new(), Vec::new());
     for letter in wanted {
+        crate::work::check()?;
         match look.group(letter) {
             _ if locked(&letter.name) => skip(&letter.name, "it is locked".to_string()),
             Group::Has => skip(&letter.name, "it has the mark already".to_string()),

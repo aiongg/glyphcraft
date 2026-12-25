@@ -643,7 +643,8 @@ pub fn placed_anchor_name(c: &Component, name: &str) -> String {
     swap_names(name, a < 0.0, d < 0.0)
 }
 
-fn with_translation(t: &Transform, x: f64, y: f64) -> Transform {
+/// `t` with its offset set to (`x`, `y`): scale, rotation, flip and slant stay.
+pub fn with_translation(t: &Transform, x: f64, y: f64) -> Transform {
     match *t {
         Transform::Decomposed { scale, angle, slant, .. } => Transform::Decomposed { pos: (x, y), scale, angle, slant },
         Transform::Matrix([a, b, c, d, _, _]) => Transform::Matrix([a, b, c, d, x, y]),

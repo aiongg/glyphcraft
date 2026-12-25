@@ -4,7 +4,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use glyphcraft_engine::Session;
-use glyphcraft_engine::model::{Anchor, Component, Font, Shape};
+use glyphcraft_engine::model::{Anchor, Background, Component, Font, Layer, Shape};
 use glyphcraft_testkit::{rect, snapshot, temp_dir};
 use serde_json::{Value, json};
 
@@ -201,4 +201,68 @@ fn replace_refuses_what_names_nothing() {
     ] {
         run_err(&mut s, "component.replaceInGlyphs", call);
     }
+    let none = run_err(&mut s, "component.replaceInGlyphs", json!({"from": "acute", "to": "dot", "glyphs": []}));
+    assert!(none.contains("`glyphs` is empty"), "{none}");
+}
+
+/// `nest` is `base` alone and `over` is `nest` with an accent on the `top` that `nest` has from `base`.
+#[test]
+fn a_part_stays_where_a_glyph_built_with_its_user_would_lose_its_anchor() {
+    for (to, taken) in [("base.alt", true), ("base.bare", false)] {
+        let (mut s, ids) = session();
+        s.edit("nested", |f| {
+            for (name, parts) in [("nest", &["base"][..]), ("over", &["nest", "acute"][..])] {
+                add(f, name, &[]);
+                for layer in f.glyph_mut(name).unwrap().layers.iter_mut() {
+                    layer.shapes = parts.iter().map(|part| Shape::Component(Component::new(*part, 0.0, 0.0))).collect();
+                }
+            }
+            Ok(())
+        })
+        .unwrap();
+        let out = run(&mut s, "component.replaceInGlyphs", json!({"from": "base", "to": to, "glyphs": ["nest"]}));
+        assert_eq!(parts(&s, "nest", &ids[1])[0].0, if taken { to } else { "base" }, "{out}");
+        if taken {
+            assert_eq!(parts(&s, "over", &ids[1])[1], ("acute".to_string(), 290.0, 0.0), "the accent follows");
+        } else {
+            let reason = out["skipped"][0]["reason"].as_str().unwrap();
+            assert!(reason.contains("`acute` in `over`") && reason.contains("`top`"), "{reason}");
+        }
+    }
+}
+
+#[test]
+fn layers_nobody_draws_from_change_unchecked_and_a_pinned_layer_has_to_be_there() {
+    let (mut s, ids) = session();
+    s.edit("layers", |f| {
+        let part = || Shape::Component(Component::new("acute", 0.0, 0.0));
+        let kept = |shapes: Vec<Shape>| {
+            let mut layer = Layer::new(ids[1].as_str(), 500.0);
+            (layer.id, layer.shapes) = ("kept".to_string(), shapes);
+            layer
+        };
+        for name in ["old", "behind", "pinned"] {
+            add(f, name, &[]);
+        }
+        f.glyph_mut("old").unwrap().layers.push(kept(vec![Shape::Component(Component::new("base", 0.0, 0.0)), part()]));
+        f.glyph_mut("behind").unwrap().layers[1].info.background = Some(Background { shapes: vec![part()], ..Background::default() });
+        f.glyph_mut("acute").unwrap().layers.push(kept(Vec::new()));
+        let mut pinned = Component::new("acute", 0.0, 0.0);
+        pinned.info.master_id = Some("kept".to_string());
+        f.glyph_mut("pinned").unwrap().layers[1].shapes = vec![Shape::Component(pinned)];
+        Ok(())
+    })
+    .unwrap();
+    // `dot` has no anchor for the accent to stand by, which counts only where the font draws from.
+    let out = run(&mut s, "component.replaceInGlyphs", json!({"from": "acute", "to": "dot"}));
+    assert_eq!(names(&out["glyphs"]), ["old", "behind"], "{out}");
+    let font = s.font().unwrap();
+    let part = |shape: &Shape| if let Shape::Component(c) = shape { c.glyph.clone() } else { String::new() };
+    assert_eq!(font.glyph("old").unwrap().layers[2].shapes.iter().map(part).collect::<Vec<_>>(), ["base", "dot"]);
+    assert_eq!(part(&font.glyph("behind").unwrap().layers[1].info.background.as_ref().unwrap().shapes[0]), "dot");
+    let reason = |out: &Value| {
+        let skipped = out["skipped"].as_array().unwrap().iter().find(|l| l["glyph"] == "pinned").cloned();
+        skipped.unwrap()["reason"].as_str().unwrap().to_string()
+    };
+    assert!(reason(&out).contains("is drawn from"), "{out}");
 }

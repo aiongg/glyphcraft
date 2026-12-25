@@ -522,15 +522,17 @@ kind = "engine"
 params = "{from: name, to: name, glyphs?: [names]} → {from, to, glyphs, skipped}"
 area = "components"
 milestone = "M6"
-summary = "One part exchanged for another in every glyph that uses it, or in the glyphs given: components, and corner, cap, segment and brush components, on every layer, in one undo step. Only the name of the part changes. Our own command."
+summary = "One part exchanged for another in every glyph that uses it, or in the glyphs given: components, and corner, cap, segment and brush components, on every layer and in the backgrounds, in one undo step. Only the name of the part changes. Our own command."
 ref = "Reusing Shapes › Components › Editing Components"
 status = "inferred"
 own = true
-notes = "`crates/engine/src/cmd/replace_part.rs`."
+notes = "`crates/engine/src/cmd/replace_part.rs`; what stands on an anchor before and after: `holds.rs` beside it."
 guesses = [
   "A glyph is taken whole or left whole: one layer that cannot take the new part leaves all its layers as they were.",
   "A glyph is left as it is when an aligned component would no longer stand on the anchor it stood on, when the new corner, cap, segment or brush glyph lacks an anchor the old one has, or when it cannot be fitted where the old one was.",
-  "Backup layers change with the others and are not checked.",
+  "So is a glyph with which another one is built, directly or through others, that would lose the anchor one of its parts stands on; the reason names that glyph.",
+  "A component pinned to a layer of the old part that the new one does not have keeps the glyph as it is.",
+  "Backup layers and backgrounds change with the others and are not checked, except that a glyph never contains itself.",
 ]
 
 [[command]]
@@ -566,9 +568,12 @@ summary = "Gives a mark to the letters known to carry it, in one undo step: miss
 ref = "Reusing Shapes › Components › Building Composites"
 status = "inferred"
 own = true
-notes = "`crates/engine/src/cmd/mark_places.rs`."
+notes = "`crates/engine/src/cmd/mark_places.rs`; the rule for the result: `mark_giving.rs` beside it."
 guesses = [
-  "A mark that has no attaching anchor, that another glyph uses and that no letter places on the side it belongs to is not given: a new anchor would move it there, and without one it would stand beside each letter.",
+  "In every layer the mark ends up on an anchor, or as far from its base as other letters of the font have it; else the letter stays as it was and the reason is given. Where the base has nothing drawn yet the mark waits for its anchor.",
+  "Where alignment would move a part that is there, move the mark or count it in the width, it is turned off for the parts of that layer, as in a letter built anew.",
+  "A mark that goes under one the letter has on the same side is not given, since that one would have to move; on another side it is.",
+  "Another form of the mark that was placed by hand keeps its place when it is exchanged.",
   "Without `glyphs` the letters that lack the mark or are missing get it; a letter with another form of it changes only when named.",
   "A letter whose accent is drawn stays as it is.",
   "Parts without anchors to meet by get the default ones of Set Anchors, unless that would move an accent placed by hand in another glyph.",
@@ -947,7 +952,7 @@ notes = "Documented, not yet observed. component.move and component.setTransform
 guesses = [
   "Dragging an aligned component that no anchor holds, or moving it with an arrow key, on a layer with other shapes, turns its alignment off and moves it, where the reference is documented to refuse: the choice is ours, for people who do not know the setting.",
   "The transformations of one glyph (transform.*, selection.setBoxSize, path.transformations) turn the alignment off of the components they moved when it would put one of them elsewhere, so that they are about the chosen point.",
-  "With Edit All Masters, a master whose shapes or node types differ from the held one keeps its alignment as it is and is named; beside the switch Properties says in which masters alignment is off, one or two by name and more by count.",
+  "With Edit All Masters, a master whose shapes or node types differ from the held one keeps its alignment as it is and is named; beside the switch Properties says in which masters alignment is off, one or two by name and more by count. It speaks of masters only: an intermediate or alternate layer in which alignment is off is not named.",
 ]
 
 [[behavior]]
