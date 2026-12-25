@@ -375,7 +375,7 @@ fn revert_glyph(s: &mut Session, p: &Value) -> Result<Value> {
     let mut skipped = Vec::new();
     let mut any_layer = false;
     // A glyph that is there may be a new one with the name of a removed one: nothing that goes with a glyph names it then.
-    let (named, named_when_saved) = (named_beside_glyphs(font), named_beside_glyphs(&saved));
+    let (named, named_when_saved) = (named_beside_glyphs(font), named_beside_glyphs(saved));
     for name in &names {
         let Some(old) = saved.glyph(name) else { continue };
         let current = font.glyph(name);

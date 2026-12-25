@@ -113,6 +113,7 @@ fn a_drawn_accent_gives_way_to_the_mark_in_every_master() {
         out.push(bar(190.0, 660.0 + WIDER[i], 290.0, 690.0 + WIDER[i]));
         out
     };
+    #[allow(clippy::type_complexity)]
     let cases: [(&str, &dyn Fn(usize) -> Vec<Shape>); 6] = [
         ("all drawn", &drawn),
         ("the letter as a component", &as_component),

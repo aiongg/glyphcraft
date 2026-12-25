@@ -149,9 +149,10 @@ do not move on the screen.
 
 - **What is joined** (`Span`): the range of letters with Text, the pair with Kerning, else the held letter and the next one, or
   the one before it. They stand side by side on one line. A space or an accent alone can't be among them, and the row in a
-  menu says why it is off. Where it is on, it shows the letters it takes.
+  menu says why it is off. Where it is on, it shows the letters it takes; a ligature among them goes by its own letters.
 - **Four doors**: the right click, the button in Properties of a selected range, the menu Glyph and Search. All fire
-  `places.makeLigature`; `places.makeLigatureWithPrevious` takes the letter before.
+  `places.makeLigature`; `places.makeLigatureWithPrevious` takes the letter before. With a tool that draws, a right click on a
+  letter that is too small to draw, or between two drawings, holds it and offers it with each neighbor (`Edit::letters_menu`).
 - **The ligature stands in the place of its letters** and is held, with Select. Its feature goes on in that line (`with`), because
   the line belongs to the canvas and not to the font. The view stays where it is.
 - **A ligature that stands in the line by itself**, put there from a panel, is no letter to a rule. When it is joined with
