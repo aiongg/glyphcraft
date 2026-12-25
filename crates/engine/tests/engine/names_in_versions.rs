@@ -340,13 +340,18 @@ fn name_lines(answer: &Value) -> Vec<String> {
     items.filter_map(|i| i.as_str().map(str::to_string)).filter(|l| l.contains("Family Names") || l.contains("Style Names")).collect()
 }
 
-/// A UFO keeps both places whatever its version says, and a native file of an earlier build can have two names in version 4.
+/// Version 3 and a designspace have two places. A UFO keeps both whatever its version says, and a native file of an earlier build can
+/// have two names in version 4.
 #[test]
-fn a_document_with_two_names_saved_in_its_own_version_names_what_goes() {
-    let dir = temp("same-version");
-    for format in [SourceFormat::Native, SourceFormat::Ufo] {
+fn a_document_with_two_names_saved_as_version_4_exports_as_before_and_names_what_goes() {
+    let dir = temp("two-names");
+    let documents =
+        [(SourceFormat::Native, Some(4)), (SourceFormat::Ufo, Some(4)), (SourceFormat::Glyphs, Some(3)), (SourceFormat::Designspace, None)];
+    for (format, version) in documents {
+        let mut font = two_names(format, 4);
+        font.source.glyphs_version = version;
         let mut s = Session::new();
-        s.add_document(two_names(format, 4), None).unwrap();
+        s.add_document(font, None).unwrap();
         if format == SourceFormat::Ufo {
             run(&mut s, "font.info.setLocalizedValue", json!({"scope": "font", "key": "familyNames", "language": "dflt", "value": "Berta"}));
             assert_eq!(fields(s.font().unwrap()).0, "Foon", "a UFO has two places");
