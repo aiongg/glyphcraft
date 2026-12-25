@@ -18,6 +18,10 @@
 //! tables of `docs/plans/M3.md`, and other work on the machine can stretch it many times over. The
 //! fastest of up to [`RUNS`] runs is the one to compare between two builds.
 //!
+//! `--check` is another run: it measures nothing, and checks the shape of every operation's result on
+//! the comparison set and on whole families, without a reference ([`crate::overlap_check`]). It fails
+//! when a result is wrong, and when a font it should read is missing or does not load.
+//!
 //! Each layer is also paired with a copy of itself moved by [`SHIFT`] and with a band at half the
 //! x-height, the second operands of the difference and intersection references.
 
@@ -36,12 +40,14 @@ use glyphcraft_pathops::{
 };
 use serde_json::{Value, json};
 
+use crate::overlap_check;
+
 /// The § 5 tolerance: at most this much coverage difference in one pixel…
 const MAX_PIXEL: f64 = 0.5;
 /// …and this share of the ink in total.
 const MAX_SHARE: f64 = 0.005;
 /// A layer whose operation takes longer than this is reported as hung.
-const TIMEOUT: Duration = Duration::from_secs(10);
+pub const TIMEOUT: Duration = Duration::from_secs(10);
 /// Most runs of the operation per layer…
 const RUNS: usize = 20;
 /// …and the time after which no further run starts, so that a slow layer is not repeated.
@@ -121,6 +127,7 @@ pub fn run(root: &Path, args: &[&str]) -> Result<(), String> {
     let mut filter: Option<String> = None;
     let mut quadratic = false;
     let mut dump = false;
+    let mut check = false;
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match *a {
@@ -129,18 +136,31 @@ pub fn run(root: &Path, args: &[&str]) -> Result<(), String> {
             "--editor" => editor = true,
             "--quadratic" => quadratic = true,
             "--dump" => dump = true,
+            "--check" => check = true,
             "--match" => filter = Some(it.next().ok_or("--match needs text")?.to_string()),
             other => return Err(format!("overlap: unknown argument `{other}`")),
         }
     }
+    if check && (editor || quadratic || dump || !references.is_empty()) {
+        return Err("overlap: --check takes only --out and --match".into());
+    }
     std::fs::create_dir_all(&out_dir).map_err(|e| format!("{}: {e}", out_dir.display()))?;
     let corpus = root.join("corpus");
-    let sources = glyphcraft_oracle::corpus::discover(&corpus)?;
+    let mut sources = match glyphcraft_oracle::corpus::discover(&corpus) {
+        // `missing` names the parts that are not there, and a family can be checked without them.
+        Err(_) if check => Vec::new(),
+        found => found?,
+    };
+    let mut loaded = overlap_check::Sources::default();
+    if check {
+        sources.extend(overlap_check::FAMILIES.iter().map(|f| corpus.join(f)).filter(|f| f.exists()));
+        loaded.missing = overlap_check::missing(&corpus, &sources, filter.as_deref());
+    }
     let default_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(|_| {}));
 
     let mut rows = Vec::new();
-    let mut load_failures = Vec::new();
+    let mut cases = Vec::new();
     let (mut layers_total, mut skipped_empty, mut open_paths, mut bad_paths) = (0usize, 0usize, 0usize, 0usize);
     for source in &sources {
         let rel = source.strip_prefix(&corpus).unwrap_or(source).display().to_string();
@@ -148,16 +168,20 @@ pub fn run(root: &Path, args: &[&str]) -> Result<(), String> {
             continue;
         }
         let font = match catch_unwind(|| glyphcraft_engine::io::open(source, None)) {
-            Ok(Ok((font, _))) => font,
+            Ok(Ok((font, warnings))) => {
+                loaded.warnings.extend(warnings.iter().map(|w| format!("{rel}: {w}")));
+                font
+            }
             Ok(Err(e)) => {
-                load_failures.push(format!("{rel}: {e}"));
+                loaded.unread.push((rel, e.to_string()));
                 continue;
             }
             Err(_) => {
-                load_failures.push(format!("{rel}: panicked while loading"));
+                loaded.unread.push((rel, "panicked while loading".into()));
                 continue;
             }
         };
+        let cases_before = cases.len();
         for glyph in font.glyphs.iter() {
             for layer in &glyph.layers {
                 layers_total += 1;
@@ -167,6 +191,10 @@ pub fn run(root: &Path, args: &[&str]) -> Result<(), String> {
                     let ModelShape::Path(p) = shape else { continue };
                     if !p.closed {
                         open_paths += 1;
+                        continue;
+                    }
+                    if check && overlap_check::is_damaged_test_case(&rel, &contour_of(p)) {
+                        bad_paths += 1;
                         continue;
                     }
                     match p.to_bez() {
@@ -187,12 +215,29 @@ pub fn run(root: &Path, args: &[&str]) -> Result<(), String> {
                     skipped_empty += 1;
                     continue;
                 }
+                if check {
+                    cases.push(overlap_check::Case { name: format!("{rel} › {} › {}", glyph.name, layer.id), contours });
+                    continue;
+                }
                 let outcome = measure(input.clone(), editor.then(|| contours.clone()));
                 let shift = input.iter().map(|p| Affine::translate((SHIFT, SHIFT)) * p.clone()).collect();
                 let band = band(&font, &layer.master, &input);
                 rows.push(Row { source: rel.clone(), glyph: glyph.name.clone(), layer: layer.id.clone(), input, contours, shift, band, outcome });
             }
         }
+        if check && cases.len() == cases_before {
+            loaded.empty.push(rel);
+        }
+    }
+    if check {
+        (loaded.layers, loaded.unreadable_paths) = (layers_total, bad_paths);
+        let report = overlap_check::run(&loaded, &cases);
+        std::panic::set_hook(default_hook);
+        print!("{}", report.text(LIST));
+        let path = out_dir.join(overlap_check::file_name(filter.as_deref()));
+        std::fs::write(&path, report.text(usize::MAX)).map_err(|e| format!("{}: {e}", path.display()))?;
+        println!("every line: {}", path.display());
+        return if report.failures.is_empty() { Ok(()) } else { Err(format!("overlap: {}", report.failures.join("; "))) };
     }
     std::panic::set_hook(default_hook);
 
@@ -234,11 +279,11 @@ pub fn run(root: &Path, args: &[&str]) -> Result<(), String> {
     let mut head = format!(
         "sources {} (failed to load {}), layers {layers_total}, measured {}, without closed paths {skipped_empty}, open paths left out {open_paths}, unreadable paths {bad_paths}\n",
         sources.len(),
-        load_failures.len(),
+        loaded.unread.len(),
         rows.len()
     );
-    for f in &load_failures {
-        writeln!(head, "  load failure: {f}").ok();
+    for (source, why) in &loaded.unread {
+        writeln!(head, "  load failure: {source}: {why}").ok();
     }
     print!("{head}{report}");
     std::fs::write(out_dir.join("summary.txt"), format!("{head}{report}")).map_err(|e| e.to_string())?;
@@ -274,7 +319,7 @@ fn repeated<T>(run: impl Fn() -> T) -> (T, Times) {
 /// editor's contour-level operation.
 fn measure(input: Vec<BezPath>, contours: Option<Vec<Contour>>) -> Outcome {
     let options = OverlapOptions { grid: GRID, open_paths: OpenPaths::Remove };
-    timed(move || {
+    timed_outcome(move || {
         if let Some(contours) = contours {
             let (first, times) = repeated(|| remove_overlap(&contours, options));
             return match first {
@@ -296,14 +341,29 @@ fn measure(input: Vec<BezPath>, contours: Option<Vec<Contour>>) -> Outcome {
     })
 }
 
-fn timed(job: impl FnOnce() -> Outcome + Send + 'static) -> Outcome {
+/// Why a job of [`timed`] gave no result.
+pub enum Stopped {
+    Panic(String),
+    Hang,
+}
+
+/// The result of `job`, run on a thread of its own for at most [`TIMEOUT`]. A hung thread is left
+/// behind.
+pub fn timed<T: Send + 'static>(job: impl FnOnce() -> T + Send + 'static) -> Result<T, Stopped> {
     let (tx, rx) = mpsc::channel();
     std::thread::spawn(move || {
-        let outcome = catch_unwind(AssertUnwindSafe(job));
-        let outcome = outcome.unwrap_or_else(|p| Outcome::Panic(glyphcraft_engine::guard::panic_message(p.as_ref())));
-        let _ = tx.send(outcome);
+        let result = catch_unwind(AssertUnwindSafe(job));
+        let _ = tx.send(result.map_err(|p| Stopped::Panic(glyphcraft_engine::guard::panic_message(p.as_ref()))));
     });
-    rx.recv_timeout(TIMEOUT).unwrap_or(Outcome::Hang)
+    rx.recv_timeout(TIMEOUT).unwrap_or(Err(Stopped::Hang))
+}
+
+/// [`timed`] for a job that measures.
+fn timed_outcome(job: impl FnOnce() -> Outcome + Send + 'static) -> Outcome {
+    timed(job).unwrap_or_else(|stopped| match stopped {
+        Stopped::Panic(message) => Outcome::Panic(message),
+        Stopped::Hang => Outcome::Hang,
+    })
 }
 
 fn svg(paths: &[BezPath]) -> String {
@@ -439,7 +499,7 @@ fn pair_report(rows: &[Row], reference: &References, op: BoolOp, mut dump: Optio
             let name = format!("{} ({pair})", r.name());
             let (a, b) = (r.contours.clone(), r.pair(pair).iter().flat_map(contours_from_bez).collect::<Vec<_>>());
             let (a0, b0) = (a.clone(), b.clone());
-            let outcome = timed(move || match boolean(&a, &b, op, GRID) {
+            let outcome = timed_outcome(move || match boolean(&a, &b, op, GRID) {
                 Ok(out) => Outcome::Done { out: bez_of(&out), again: None, times: Times::default() },
                 Err(e) => Outcome::Error(e.to_string()),
             });

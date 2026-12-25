@@ -7,11 +7,14 @@
 //! components of each colour, and [`losses`] names what the lists cannot hold: palette names,
 //! background styles, colour names and any other key. A dictionary whose colours do not convert
 //! is written as read, and [`losses`] says so.
+//!
+//! The other way a document going to a later version gets that version's form ([`to_newer`]).
 
 use std::borrow::Cow;
+use std::sync::Arc;
 
 use glyphcraft_model::{Font, Params};
-use glyphcraft_plist::{Array, Layout, Number, Value};
+use glyphcraft_plist::{Array, Dict, Layout, Number, Value};
 
 use crate::list;
 
@@ -37,6 +40,59 @@ pub(crate) fn for_version(params: &Params, version: u32) -> Cow<'_, Params> {
         }
     }
     Cow::Owned(out)
+}
+
+/// Puts each `Color Palettes` of a document from an older version into the form of version `to`:
+/// version 2's `"r,g,b,a"` strings become version 3's lists of numbers, and lists become version 4's
+/// dictionary. Returns a line for each with a colour that cannot be read, which stays as it is.
+pub(crate) fn to_newer(font: &mut Font, to: u32) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut convert = |at: &str, params: &mut Params| {
+        for p in params.0.iter_mut().filter(|p| p.name == PARAM) {
+            match newer(&p.value, to) {
+                Some(v) => p.value = v,
+                None => out.push(format!("{at}parameter `{PARAM}`: a color that could not be read, so it is written in the older version's form")),
+            }
+        }
+    };
+    let has = |params: &Params| params.0.iter().any(|p| p.name == PARAM);
+    if has(&font.info.params) {
+        convert("", &mut Arc::make_mut(&mut font.info).params);
+    }
+    if font.masters.iter().any(|m| has(&m.params)) {
+        for m in Arc::make_mut(&mut font.masters) {
+            let at = format!("master `{}`: ", if m.name.is_empty() { &m.id } else { &m.name });
+            convert(&at, &mut m.params);
+        }
+    }
+    out
+}
+
+/// `v` in the form of version `to`; `None` when it holds something other than palettes of colours.
+fn newer(v: &Value, to: u32) -> Option<Value> {
+    // The dictionary is the newest form.
+    if v.as_dict().is_some() {
+        return Some(v.clone());
+    }
+    let mut palettes = Vec::new();
+    for palette in &v.as_array()?.items {
+        let mut row = Vec::new();
+        for c in &palette.as_array()?.items {
+            let bytes = match c {
+                Value::String(s) => s.as_str().split(',').map(|n| n.trim().parse::<f64>().ok()).collect::<Option<Vec<_>>>()?,
+                c => c.as_array()?.items.iter().map(|n| n.as_num().map(|n| n.as_f64())).collect::<Option<Vec<_>>>()?,
+            };
+            let component = |b: f64| if (0.0..=255.0).contains(&b) { crate::num(if to >= 4 { b / 255.0 } else { b }, PARAM).ok() } else { None };
+            let items = bytes.into_iter().map(component).collect::<Option<Vec<_>>>()?;
+            row.push(Value::Array(Array { items, layout: Layout::Compact, ..Array::default() }));
+        }
+        palettes.push(if to >= 4 { dict(COLORS, list(row)) } else { list(row) });
+    }
+    Some(if to >= 4 { dict("palettes", list(palettes)) } else { list(palettes) })
+}
+
+fn dict(key: &str, value: Value) -> Value {
+    Value::Dict(Dict { entries: vec![(key.into(), value)], layout: Layout::Multiline, ..Default::default() })
 }
 
 /// The version 3 lists of a version 4 dictionary; `None` when `v` is not a dictionary or a colour
@@ -84,12 +140,25 @@ pub(crate) fn losses(font: &Font, version: u32) -> Vec<String> {
             out.push(format!("{at}parameter `{PARAM}`: a dictionary whose colors format version {version} cannot list, written as read"));
             continue;
         }
+        let finer = finer_colours(&p.value);
+        if finer > 0 {
+            out.push(format!("{at}parameter `{PARAM}`: colors finer than 8 bits, rounded ({finer})"));
+        }
         let parts = dropped(&p.value);
         if !parts.is_empty() {
             out.push(format!("{at}parameter `{PARAM}`: {} (format version {version} stores only the colors)", parts.join(", ")));
         }
     }
     out
+}
+
+/// How many colours of a dictionary value have a component between two of the 256 steps the lists
+/// have ([`crate::glyph::component_rounds`]).
+fn finer_colours(v: &Value) -> usize {
+    let between = |n: &Value| n.as_num().is_some_and(|n| crate::glyph::component_rounds(n.as_f64()));
+    let palettes = v.as_dict().and_then(|d| d.get("palettes")).and_then(Value::as_array).map_or(&[][..], |a| a.items.as_slice());
+    let colours = palettes.iter().filter_map(|p| p.as_dict()?.get(COLORS)?.as_array()).flat_map(|a| a.items.iter());
+    colours.filter(|c| c.as_array().is_some_and(|a| a.items.iter().any(between))).count()
 }
 
 /// What the lists leave out of a dictionary value: its palette names, background styles, colour

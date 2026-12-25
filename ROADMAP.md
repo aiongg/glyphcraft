@@ -1225,7 +1225,10 @@ on, so the engine track, where oracles prove correctness, goes first.
   path in gray and a dot where the outline passes. `.glyphs` and UFO files get an ordinary node there and give the mark back as long
   as no other app moved it. A node where the curves bend to opposite sides, or one that would end up at its handle, stays ordinary.
   That the reference slides the node the same way is a guess. Beside a line: not built, its construction is unknown.
-- **ENG.3, one part in many glyphs** (engine only, no window for it yet): `component.replaceInGlyphs` exchanges a component, corner,
+- **First spacing with a preview** (the step Auto Space of Batch Edit, not built or tested yet): the menu row Auto Space… shows a
+  text before and after, spaced by the shapes from the letters that are spaced by hand, with a distance to add; the button changes
+  the master in use as one undo step.
+- **ENG.3, one part in many glyphs** (in the window through Batch Edit; `distance` in the engine only): `component.replaceInGlyphs` exchanges a component, corner,
   cap, segment component or brush in every glyph that uses it; `glyph.markPlaces` lists the letters that carry a mark and
   `glyph.addMark` gives it to them; `distance` on `spacing.autoSpace` shifts the first spacing from that of n or H. A glyph on which
   a part would lose the anchor it stands on stays as it was, with the reason, and so does a letter whose accent would change anything
@@ -1238,6 +1241,15 @@ on, so the engine track, where oracles prove correctness, goes first.
   the masters, of the instances between them and of single letters that had a value of their own; `glyph.swapUnicodes`; layers to draw on, which no export holds; and the proof
   layout `placed`, which prints pages as they stand on the screen.
 
+- **Make Ligature** (LIG.1): letters side by side become one glyph with its rule, in one undo step (`glyph.makeLigature`,
+  `crates/engine/src/cmd/ligature.rs`). It holds them as components at their kerned distance in every master and kerns as its first and
+  last letter. `glyph.setLigatureFeature` moves it between Ligatures and Discretionary, `glyph.ligature` reads one, and Add Glyphs
+  writes the rules of the ligatures it adds. In Edit: the right click, the menu Glyph, Search, and the section Ligature of
+  Properties, which also switches the feature in the line. Left: caret positions inside the ligature, and components that follow
+  a later change of a letter's width where the letters are kerned.
+- **Make Alternate in the line** (ALT.1; written, not built or tested yet): in Edit the new form shows in the place of its letter,
+  with its set on in that line and one that would hide it off. The section Alternate of Properties names the letter and switches the
+  sets; `glyph.alternate` reads both. Left: moving a form to another set.
 - **One shape added to many glyphs** (ENG.1, engine only; no window for it yet): `glyph.shapePlaces` finds the ends of straight stems
   at a height, in every master, and says of each glyph why it has none; `glyph.addShape` hangs a corner or cap glyph there in one undo
   step, mirrored where the corner needs it. `cornerComponent.add` mirrors by itself with `mirrored: "auto"`, as the window does. A

@@ -124,6 +124,28 @@ fn a_print_in_color_shows_plain_colors_and_gradients_and_a_black_one_neither() {
     }
 }
 
+/// Scale to UPM gives the compiled font other units, and the colored letters stay as large as the black ones.
+#[test]
+fn a_print_in_color_of_a_scaled_instance_keeps_the_size_of_its_letters() {
+    use glyphcraft_engine::model::Param;
+    use glyphcraft_engine::model::plist::{Number, Value as PValue};
+    let (mut plain, mut scaled) = (colored(), colored());
+    scaled
+        .edit("scale", |font| {
+            let instance = &mut Arc::make_mut(&mut font.instances)[0];
+            instance.params.0.push(Param::new("Scale to UPM", PValue::Number(Number::int(2000))));
+            Ok(())
+        })
+        .unwrap();
+    // A is filled outlines, B a picture of its gradient.
+    for letter in ["A", "B"] {
+        let style = || json!({"color": true, "instance": "Regular"});
+        let (_, before) = painted(&mut plain, letter, style(), GREEN);
+        let (_, after) = painted(&mut scaled, letter, style(), GREEN);
+        assert!(before > 1000 && before.abs_diff(after) * 50 < before, "{letter}: {before} pixels, {after} from the scaled font");
+    }
+}
+
 /// Placed letters have their colors in each style they stand in, and are black without `color`.
 #[test]
 fn placed_pages_in_color_show_the_colors_of_every_style() {

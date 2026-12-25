@@ -15,7 +15,7 @@
 use std::collections::BTreeSet;
 
 use glyphcraft_hinting::Direction;
-use glyphcraft_model::{Font, metric};
+use glyphcraft_model::{Font, ShapeId, metric};
 use serde_json::{Map, Value, json};
 
 use crate::{DocState, Session};
@@ -60,6 +60,8 @@ pub struct ViewSwitches {
     pub path_direction: bool,
     pub metrics: bool,
     pub metrics_names: bool,
+    /// The bands of the alignment zones in Edit (`view.showAlignmentZones`).
+    pub alignment_zones: bool,
     pub info: bool,
     pub background: bool,
     pub guides: bool,
@@ -112,6 +114,7 @@ impl Default for ViewSwitches {
             path_direction: false,
             metrics: true,
             metrics_names: false,
+            alignment_zones: true,
             info: false,
             background: true,
             guides: true,
@@ -161,6 +164,7 @@ pub const SWITCH_COMMANDS: &[(&str, &str)] = &[
     ("view.showPathDirection", "pathDirection"),
     ("view.showMetrics", "metrics"),
     ("view.showMetricsNames", "metricsNames"),
+    ("view.showAlignmentZones", "alignmentZones"),
     ("view.showInfo", "info"),
     ("view.showBackground", "background"),
     ("view.showGuides", "guides"),
@@ -213,6 +217,7 @@ impl ViewSwitches {
             "pathDirection" => &mut self.path_direction,
             "metrics" => &mut self.metrics,
             "metricsNames" => &mut self.metrics_names,
+            "alignmentZones" => &mut self.alignment_zones,
             "info" => &mut self.info,
             "background" => &mut self.background,
             "guides" => &mut self.guides,
@@ -323,7 +328,30 @@ pub struct SelectedInstructions {
     pub doc: u64,
     pub glyph: String,
     pub layer: String,
+    /// In the font as it was after the last command.
     pub instructions: BTreeSet<usize>,
+    /// Which ones those are, also of one that is gone: Undo brings it back.
+    ids: BTreeSet<ShapeId>,
+}
+
+impl SelectedInstructions {
+    /// The instructions `instructions` of the layer `layer` of `glyph` in the document `doc`.
+    pub(crate) fn of(doc: &DocState, glyph: String, layer: String, instructions: BTreeSet<usize>) -> SelectedInstructions {
+        let all = instruction_ids(&doc.font, &glyph, &layer);
+        let ids = instructions.iter().filter_map(|at| all.get(*at)).copied().filter(|id| !id.is_none()).collect();
+        SelectedInstructions { doc: doc.id, glyph, layer, instructions, ids }
+    }
+
+    /// Finds the instructions in `font`, the font of their document as it is now.
+    pub(crate) fn follow(&mut self, font: &Font) {
+        let all = instruction_ids(font, &self.glyph, &self.layer);
+        self.instructions = all.iter().enumerate().filter(|(_, id)| self.ids.contains(id)).map(|(at, _)| at).collect();
+    }
+}
+
+fn instruction_ids(font: &Font, glyph: &str, layer: &str) -> Vec<ShapeId> {
+    let layer = font.glyph(glyph).and_then(|glyph| glyph.layers.iter().find(|one| one.id == layer));
+    layer.map(glyphcraft_hinting::tt_instruction_ids).unwrap_or_default()
 }
 
 /// The TrueType Instructor's view state.

@@ -1,61 +1,11 @@
-use std::collections::BTreeSet;
+//! A super-smooth node is drawn at one place and passed by the outline at another: what names it stays on it at both.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use glyphcraft_geom::{CubicBez, ParamCurve, Point};
-use glyphcraft_model::{Component, Family, Layer, Node, NodeKind, Path, Shape};
+use glyphcraft_model::{Family, Kept, Layer, LayerSide, Node, NodeKind, Path, Shape};
 
-use super::{RemapMode, RemapReport, certain_nodes, node_moves, remap_layer};
+use crate::remap::{RemapMode, RemapReport, remap_layer};
 use crate::{Edge, NodeOrder, NodeRef, PsHint};
-
-type Places = &'static [(f64, f64)];
-
-const A: Places = &[(0.0, 0.0), (100.0, 0.0), (100.0, 100.0), (0.0, 100.0)];
-const B: Places = &[(300.0, 0.0), (400.0, 0.0), (400.0, 100.0), (300.0, 100.0)];
-/// Touches `A` at its second node.
-const C: Places = &[(100.0, 0.0), (200.0, 0.0), (150.0, -80.0)];
-
-fn path(places: &[(f64, f64)]) -> Shape {
-    Shape::Path(Path::new(true, places.iter().map(|&(x, y)| Node::new(x, y, NodeKind::Line)).collect()))
-}
-
-fn without(places: &[(f64, f64)], node: usize) -> Vec<(f64, f64)> {
-    places.iter().enumerate().filter(|(i, _)| *i != node).map(|(_, at)| *at).collect()
-}
-
-/// Each node that is found is the one that was meant; where that can't be told, none is.
-#[test]
-fn a_node_is_found_again_only_when_no_other_can_be_meant() {
-    let moved: Vec<(f64, f64)> = A.iter().map(|(x, y)| (x + 7.0, *y)).collect();
-    let reversed: Vec<(f64, f64)> = A.iter().rev().copied().collect();
-    let turned = [A[2], A[3], A[0], A[1]];
-    let double = [(0.0, 0.0), (100.0, 0.0), (100.0, 0.0), (0.0, 100.0)];
-    let component = || Shape::Component(Component::new("dot", 0.0, 0.0));
-    type Case = (&'static str, Vec<Shape>, Vec<Shape>, (usize, usize), Option<(usize, usize)>);
-    let cases: Vec<Case> = vec![
-        ("nothing changed", vec![path(A)], vec![path(A)], (0, 2), Some((0, 2))),
-        ("an earlier node went", vec![path(A)], vec![path(&without(A, 0))], (0, 2), Some((0, 1))),
-        ("the node itself went", vec![path(A)], vec![path(&without(A, 2))], (0, 2), None),
-        ("a later node went", vec![path(A)], vec![path(&without(A, 3))], (0, 2), Some((0, 2))),
-        ("a node of another path stands there", vec![path(A), path(C)], vec![path(&without(A, 0)), path(C)], (0, 1), Some((0, 0))),
-        ("it went, another path's stands there", vec![path(A), path(C)], vec![path(&without(A, 1)), path(C)], (0, 1), None),
-        ("the first of two at one place went", vec![path(&double)], vec![path(&without(&double, 1))], (0, 1), None),
-        ("the path moved", vec![path(A), path(B)], vec![path(&moved), path(B)], (0, 2), Some((0, 2))),
-        ("the path was reversed", vec![path(A)], vec![path(&reversed)], (0, 0), Some((0, 3))),
-        ("the path starts elsewhere", vec![path(A)], vec![path(&turned)], (0, 0), Some((0, 2))),
-        ("an earlier path went", vec![path(A), path(B)], vec![path(B)], (1, 2), Some((0, 2))),
-        ("the path went, the next took its number", vec![path(A), path(B)], vec![path(B)], (0, 2), None),
-        ("the paths changed places", vec![path(A), path(B)], vec![path(B), path(A)], (0, 2), Some((1, 2))),
-        ("one of two paths alike went", vec![path(A), path(A)], vec![path(A)], (0, 2), None),
-        ("one of two paths alike is left alone", vec![path(A), path(A)], vec![path(A), path(&moved)], (0, 2), Some((0, 2))),
-        ("a path came before it", vec![path(A)], vec![path(B), path(A)], (0, 2), Some((1, 2))),
-        ("a component before it went", vec![component(), path(A)], vec![path(A)], (1, 2), Some((0, 2))),
-        ("the layer is empty", vec![path(A)], vec![], (0, 2), None),
-        ("the node was not there", vec![path(A)], vec![path(A)], (0, 9), None),
-    ];
-    for (name, old, new, wanted, expected) in cases {
-        let found = certain_nodes(&old, &new, &BTreeSet::from([wanted]));
-        assert_eq!(found.get(&wanted).copied(), expected, "{name}");
-    }
-}
 
 /// A closed bowl whose node 3 is super-smooth and drawn at (0, 0); the outline passes it further right.
 fn bowl() -> Path {
@@ -84,7 +34,7 @@ fn split_after(path: &Path) -> Path {
     out
 }
 
-/// Hints, guide links and selections stay on a super-smooth node when an edit writes it where the outline passes it.
+/// Hints and guide links stay on a super-smooth node when an edit writes it where the outline passes it.
 #[test]
 fn a_super_smooth_node_is_found_where_the_outline_passes_it() {
     let drawn = bowl();
@@ -142,14 +92,8 @@ fn a_super_smooth_node_is_found_where_the_outline_passes_it() {
         assert!(right, "{what}: a hint at {origin:?}");
         assert_eq!(report.unlinked, usize::from(expected.is_none()), "{what}");
 
-        let wanted = BTreeSet::from([(0, 3)]);
-        let moves = node_moves(&old.shapes, &new.shapes, &wanted);
-        assert_eq!(moves.get(&(0, 3)).copied().unwrap_or(Some((0, 3))), expected, "{what}: a guide link");
-        // A selection follows only to the very place.
-        if what != "rounded to the grid" {
-            let found = certain_nodes(&old.shapes, &new.shapes, &wanted);
-            assert_eq!(found.get(&(0, 3)).copied(), expected, "{what}: a selection");
-        }
+        let kept = Kept::worked_out(&old, &new).node(LayerSide::Foreground, 0, 3);
+        assert_eq!(kept.map(|(_, path, node)| (path, node)), expected, "{what}: a guide link");
     }
 }
 
@@ -169,7 +113,7 @@ fn loop_at(x: f64, gap: f64) -> Path {
         (-200.0, 110.0),
         (-110.0, 0.0),
     ];
-    let kind = |i: usize| if i % 3 == 0 { NodeKind::Curve } else { NodeKind::OffCurve };
+    let kind = |i: usize| if i.is_multiple_of(3) { NodeKind::Curve } else { NodeKind::OffCurve };
     let mut nodes: Vec<Node> = points.iter().enumerate().map(|(i, &(px, y))| Node::new(px + x, y, kind(i))).collect();
     nodes[0].set_super_smooth(true);
     Path::new(true, nodes)
@@ -227,18 +171,15 @@ fn every_node_is_found_again_beside_a_super_smooth_one() {
                 ("left alone", vec![p.clone(), q.clone()], |at| at),
             ];
             for (what, made, now) in table {
-                let old: Vec<Shape> = [&p, q].into_iter().map(|p| Shape::Path(p.clone())).collect();
-                let new: Vec<Shape> = made.into_iter().map(Shape::Path).collect();
-                let wanted: BTreeSet<(usize, usize)> = (0..2).flat_map(|path| (0..12).step_by(3).map(move |i| (path, i))).collect();
-                let moves = node_moves(&old, &new, &wanted);
-                let certain = certain_nodes(&old, &new, &wanted);
+                let (mut was, mut is) = (Layer::new("m01", 600.0), Layer::new("m01", 600.0));
+                was.shapes = [&p, q].into_iter().map(|p| Shape::Path(p.clone())).collect();
+                is.shapes = made.into_iter().map(Shape::Path).collect();
+                let wanted: Vec<(usize, usize)> = (0..2).flat_map(|path| (0..12).step_by(3).map(move |i| (path, i))).collect();
+                let kept = Kept::worked_out(&was, &is);
                 for &at in &wanted {
                     let to = now(at);
-                    assert_eq!(moves.get(&at).copied().unwrap_or(Some(at)), Some(to), "{what}, gap {gap}, node {at:?}");
-                    // A selection follows only to the very place.
-                    if what != "split and rounded" {
-                        assert_eq!(certain.get(&at).copied(), Some(to), "{what}, gap {gap}, node {at:?}: a selection");
-                    }
+                    let there = kept.node(LayerSide::Foreground, at.0, at.1).map(|(_, path, node)| (path, node));
+                    assert_eq!(there, Some(to), "{what}, gap {gap}, node {at:?}");
                 }
             }
         }

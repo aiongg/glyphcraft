@@ -54,7 +54,7 @@ pub fn specs() -> Vec<CommandSpec> {
 }
 
 /// What the rules of a font say about each other: which features run a named lookup.
-fn lookup_users(read: &[(EntryRef, EntryRules)], features: &Features) -> HashMap<String, BTreeSet<String>> {
+pub(super) fn lookup_users(read: &[(EntryRef, EntryRules)], features: &Features) -> HashMap<String, BTreeSet<String>> {
     let mut inner: HashMap<&str, Vec<&str>> = HashMap::new();
     let mut work: Vec<(&str, &str)> = Vec::new();
     for (entry, rules) in read {

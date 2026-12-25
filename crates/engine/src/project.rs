@@ -62,6 +62,8 @@ pub struct ProjectDoc {
     pub saved: Arc<ProjectData>,
     /// Set from the process's revision counter by every change, like [`crate::DocState::revision`].
     pub revision: u64,
+    /// How often its contents changed. A host that saw it at one number less knows that one edit made what is new.
+    pub edits: u64,
     /// The linked font as last read from disk; `None` when no font is linked or it could not be
     /// read.
     pub font: Option<Arc<Font>>,
@@ -146,7 +148,7 @@ impl Session {
         };
         self.projects.next_id += 1;
         let data = Arc::new(data);
-        self.projects.docs.push(ProjectDoc { id: self.projects.next_id, title, path, saved: data.clone(), data, revision: 0, font });
+        self.projects.docs.push(ProjectDoc { id: self.projects.next_id, title, path, saved: data.clone(), data, revision: 0, edits: 0, font });
         let i = self.projects.docs.len() - 1;
         self.projects.active = Some(i);
         Ok(i)
@@ -182,6 +184,7 @@ impl Session {
         if *doc.data != data {
             doc.data = Arc::new(data);
             doc.revision = crate::next_revision();
+            doc.edits = doc.edits.saturating_add(1);
         }
         if let Some(font) = font {
             doc.font = font;

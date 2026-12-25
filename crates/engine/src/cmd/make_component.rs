@@ -703,7 +703,6 @@ pub(super) fn component_from_selection(s: &mut Session, value: &Value) -> Result
     let made = s.edit_told("Component from Selection", |font, told| make(font, &data, &p, &t, own, told))?;
     t.layer = Some(made.layer.clone());
     t.shapes = made.components.iter().take(1).copied().collect();
-    let not_linked: Vec<Value> = made.not_linked.iter().map(|(shapes, why)| json!({"shapes": shapes, "reason": why})).collect();
     Ok(json!({
         "name": made.name,
         "created": made.created,
@@ -712,11 +711,28 @@ pub(super) fn component_from_selection(s: &mut Session, value: &Value) -> Result
         "component": made.components.first(),
         "components": made.components,
         "linked": made.components.len().saturating_sub(1),
-        "notLinked": not_linked,
+        "notLinked": refusals(&made.not_linked),
         "skipped": made.skipped,
         "warnings": made.warnings,
         "selection": t.to_json(),
     }))
+}
+
+/// What the command would do with `t` and answer, `params` being those of the command; the font stays as it is.
+pub(super) fn trial(font: &Font, data: &GlyphData, t: &Targets, params: &Value) -> Result<Value> {
+    let p = Params::new("glyph.componentFromSelection", params)?;
+    let made = make(&mut font.clone(), data, &p, t, false, &mut Told::default())?;
+    Ok(json!({
+        "name": made.name,
+        "created": made.created,
+        "linked": made.components.len().saturating_sub(1),
+        "notLinked": refusals(&made.not_linked),
+        "skipped": made.skipped,
+    }))
+}
+
+fn refusals(not_linked: &[Refused]) -> Vec<Value> {
+    not_linked.iter().map(|(shapes, why)| json!({"shapes": shapes, "reason": why})).collect()
 }
 
 /// The selected shapes of `layer`: `t`'s, or every path and component.
@@ -834,6 +850,9 @@ fn make(font: &mut Font, data: &GlyphData, p: &Params, t: &Targets, own: bool, t
     let others = shifted(&old, &settled, &part.name, &glyph.name, &ids);
     if !others.is_empty() {
         warnings.push(format!("parts move, or the width changes, in {}", some_of(&others)));
+    }
+    if part.make == Make::New {
+        crate::base_groups::join(font, data, std::slice::from_ref(&part.name))?;
     }
     let components = taken.into_iter().next().map(|t| t.placed).unwrap_or_default();
     Ok(Made { created: part.make == Make::New, name: part.name, layer: id, components, not_linked, skipped, warnings })

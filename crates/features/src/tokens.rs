@@ -510,7 +510,7 @@ struct Evaluator<'v> {
 /// A target's values on one master.
 struct AtMaster<'a> {
     inner: &'a dyn TargetValues,
-    /// The master's place in [`FeatureAxes::masters`].
+    /// The master's index in the font.
     master: usize,
     numbers: &'a [(String, f64)],
 }
@@ -576,7 +576,7 @@ impl<'v> Evaluator<'v> {
     /// between masters (`token.numberValue.variable`): in a metric statement `$name` stays as
     /// written, for the feature compiler to resolve at every master, unless the compiler would not
     /// read it as a name (a keyword such as `mark`, or one that starts with a digit); anything else
-    /// is evaluated at each master and written as a variable value in user coordinates. `None`:
+    /// is evaluated at each master and written as a variable value ([`FeatureAxes::master_scalar`]). `None`:
     /// expand it to its value at the origin, as everywhere else.
     fn variable_text(&self, code: &str, token: &Token, place: Option<Place>) -> Result<Option<String>, String> {
         let (Some(axes), Some(place)) = (self.axes.as_ref(), place) else { return Ok(None) };
@@ -584,8 +584,8 @@ impl<'v> Evaluator<'v> {
             return Ok(None);
         }
         let mut values = Vec::with_capacity(axes.masters.len());
-        for (index, master) in axes.masters.iter().enumerate() {
-            let at = AtMaster { inner: self.values, master: index, numbers: &master.numbers };
+        for master in &axes.masters {
+            let at = AtMaster { inner: self.values, master: master.index, numbers: &master.numbers };
             let value = Evaluator::new(&at, self.kind).number(code, token).map_err(|e| format!("in master `{}`: {e}", master.name))?;
             values.push(value);
         }

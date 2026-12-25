@@ -219,14 +219,10 @@ fn merge_from_file(s: &mut Session, p: &Value) -> Result<Value> {
     let renamed = apply::renamed(base, &other, &chosen);
     // Its metrics go by the numbers they have in the document.
     let file = other.with_ids_of(&[base]);
-    let source = super::shared::Source {
-        file: &file,
-        masters: other.masters.iter().map(|m| (d.masters.a_id(&m.id), m.id.clone())).collect(),
-        with_masters: chosen.iter().any(|c| c.part == Part::Masters),
-    };
+    let source = apply::source(base, &file, &d, &chosen);
     s.edit_told("Merge Changes from File", |font, told| {
         let old = std::mem::replace(font, merged);
-        super::shared::note_lists_of_file(&old, font, &source, &renamed, &mut told.done);
+        super::shared::settle_taken(&old, font, &source, &renamed, &mut told.done, &mut told.upkeep);
         told.renames = renamed;
         Ok(())
     })?;
