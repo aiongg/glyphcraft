@@ -400,12 +400,7 @@ fn hiding_the_panels_gives_the_keys_to_the_side_that_stays() {
 #[test]
 fn a_glyph_that_would_become_a_ligature_is_set_apart() {
     let mut s = font();
-    for (name, code) in [("space", Some("0020")), ("n_H", None)] {
-        s.execute("glyph.newGlyph", &json!({"name": name})).unwrap();
-        if let Some(code) = code {
-            s.execute("glyph.setUnicodes", &json!({"glyphs": [name], "unicodes": [code]})).unwrap();
-        }
-    }
+    s.execute("glyph.newGlyph", &json!({"name": "n_H"})).unwrap();
     s.execute("path.addRectangle", &json!({"glyph": "n_H", "x": 0, "y": 0, "width": 700, "height": 500})).unwrap();
     s.execute("font.features.addFeature", &json!({"tag": "ccmp", "automatic": false, "code": "sub n H by n_H;"})).unwrap();
     let mut t = lines_of(s, "no", "n");

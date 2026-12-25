@@ -119,13 +119,16 @@ fn a_component_keeps_its_proportions_until_the_chain_is_open() {
     press(&mut t, "Reset Scale and Rotation");
     assert_eq!((scales(&t, 0), steps(&t)), ((100.0, 100.0), before + 3));
 
-    for (locked, step) in [(true, "Lock Component"), (false, "Unlock Component")] {
-        hold(&mut t, [Item::Shape(1)]);
-        tap(&mut t, "Panel Menu");
-        press(&mut t, "Lock Component");
-        assert_eq!(component(&t, "n", 0, 1).info.locked, locked);
-        assert_eq!(&*t.app.session.active().unwrap().history.undo.last().unwrap().label, step);
-    }
+    let step = |t: &TestApp| t.app.session.active().unwrap().history.undo.last().unwrap().label.to_string();
+    hold(&mut t, [Item::Shape(1)]);
+    tap(&mut t, "Panel Menu");
+    press(&mut t, "Lock Component");
+    assert_eq!((component(&t, "n", 0, 1).info.locked, step(&t)), (true, "Lock Component".to_string()));
+    hold(&mut t, [Item::Shape(1)]);
+    assert!(t.app.view.selected().selection.is_empty(), "the canvas selects nothing that is locked");
+    let layer = masters(&t.app.session).remove(0);
+    run(&mut t, "component.unlock", json!({"glyph": "n", "layer": layer, "components": [1]}));
+    assert_eq!((component(&t, "n", 0, 1).info.locked, step(&t)), (false, "Unlock Component".to_string()));
 
     every_master(&mut t, true);
     hold(&mut t, [Item::Shape(1)]);

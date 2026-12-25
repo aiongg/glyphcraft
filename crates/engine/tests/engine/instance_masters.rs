@@ -444,6 +444,77 @@ fn a_master_of_a_font_without_axes_stands_at_its_weight_class() {
     }
 }
 
+/// Light at 40 and Bold at 180 of the axis are 300 and 700 by their Axis Locations alone.
+fn located_fonts() -> Session {
+    let mut s = weights_and_a_loose_font([(300.0, 40.0), (400.0, 75.0), (700.0, 180.0)], |f| {
+        Arc::make_mut(&mut f.info).params.set("weightClass", Plist::Number(Number::int(500)));
+    });
+    run(&mut s, "font.master.remove", json!({"masters": ["Regular"]}));
+    s.edit("Axis Locations", |font| {
+        Arc::make_mut(&mut font.info).params.remove("Axis Mappings");
+        for (m, user) in Arc::make_mut(&mut font.masters).iter_mut().zip([300.0, 700.0]) {
+            let at = [glyphcraft_engine::interp::params::AxisLocationEntry { axis: "Weight".into(), location: user }];
+            m.params = glyphcraft_engine::interp::params::set_axis_location(&m.params, &at).unwrap();
+        }
+        Ok(())
+    })
+    .unwrap();
+    s
+}
+
+/// The map that the masters' Axis Locations make needs one on every master. A master that comes without gets the value of its
+/// place, so the weights of the others stay.
+#[test]
+fn a_new_master_keeps_the_map_of_the_axis_locations() {
+    let map = |s: &Session| glyphcraft_model::axes::mapping(font(s), 0).pairs().to_vec();
+    let (light, bold) = ((300.0, 40.0), (700.0, 180.0));
+    assert_eq!(map(&located_fonts()), [light, bold]);
+    let from_font = json!({"sources": [{"font": 1, "master": 0}]});
+    let cases = [
+        ("font.master.addFromOtherFont", from_font.clone(), vec![light, (500.0, 110.0), bold]),
+        ("font.master.add", json!({"name": "Middle", "axes": {"wght": 110}}), vec![light, (500.0, 110.0), bold]),
+        ("font.master.add", json!({"name": "Beside Light"}), vec![light, bold]),
+        ("font.master.duplicate", json!({"masters": ["Bold"], "axes": {"wght": 250}}), vec![light, bold, (900.0, 250.0)]),
+        ("font.master.duplicate", json!({"masters": ["Bold"]}), vec![light, bold]),
+    ];
+    for (id, params, expected) in cases {
+        let mut s = located_fonts();
+        let out = run(&mut s, id, params.clone());
+        assert_eq!(font(&s).masters.len(), 3);
+        assert_eq!(map(&s), expected, "{id} {params}: {out}");
+        assert!(!out["warnings"].to_string().contains("far from"), "{id}: {out}");
+    }
+    // An Axis Location the other font gives for an axis of its own says nothing here.
+    let mut s = located_fonts();
+    run(&mut s, "document.activate", json!({"index": 1}));
+    s.edit("another axis", |font| {
+        let at = [glyphcraft_engine::interp::params::AxisLocationEntry { axis: "Grade".into(), location: 7.0 }];
+        let m = &mut Arc::make_mut(&mut font.masters)[0];
+        m.params = glyphcraft_engine::interp::params::set_axis_location(&m.params, &at).unwrap();
+        Ok(())
+    })
+    .unwrap();
+    run(&mut s, "document.activate", json!({"index": 0}));
+    run(&mut s, "font.master.addFromOtherFont", from_font);
+    assert_eq!(map(&s), [light, (500.0, 110.0), bold]);
+}
+
+/// On an axis without a map the class is taken for the place. Far from the other masters the axis has numbers of another kind.
+#[test]
+fn a_class_far_from_the_masters_of_an_axis_without_a_map_is_reported() {
+    let mut s = located_fonts();
+    s.edit("no map", |font| {
+        for m in Arc::make_mut(&mut font.masters) {
+            m.params.remove("Axis Location");
+        }
+        Ok(())
+    })
+    .unwrap();
+    let out = run(&mut s, "font.master.addFromOtherFont", json!({"sources": [{"font": 1, "master": 0}]}));
+    let told = "master `Regular` stands at 500 on `Weight`, far from the masters at 40 to 180, and the axis has no map: check its place in Masters";
+    assert_eq!(out["warnings"][0], told);
+}
+
 /// With the axis in both fonts its place there counts; a name that is taken is numbered like other copies.
 #[test]
 fn an_added_master_gets_a_name_of_its_own() {

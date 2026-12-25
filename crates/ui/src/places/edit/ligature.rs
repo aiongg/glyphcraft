@@ -24,6 +24,7 @@ use crate::places::PlaceCx;
 use crate::places::kit::Icon;
 use crate::places::kit::panel::{MenuRow, context_menu};
 use crate::places::shared::doc::Doc;
+use crate::places::shared::order::Kind;
 use crate::shell::commands::{Module, UiCommand};
 
 /// The question that makes one ([`crate::places::Place::answer`]).
@@ -114,7 +115,9 @@ impl Span {
         if some.iter().any(|l| l.missing.is_some() || l.name.is_empty()) {
             return Err(Why::Lacks);
         }
-        if some.iter().any(|l| l.on.is_some()) {
+        // One that hangs on no letter is an accent alone too.
+        let mark = |l: &&Letter| l.on.is_some() || doc.order.entry(&l.name).is_some_and(|entry| entry.kind == Kind::Mark);
+        if some.iter().any(mark) {
             return Err(Why::Accent);
         }
         if some.first().is_some_and(|l| l.to_left) {

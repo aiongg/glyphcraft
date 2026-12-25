@@ -9,7 +9,7 @@ use serde_json::json;
 
 use super::corners::Corners;
 use super::hand::Hand;
-use super::nodes::{self, Bends, NodeWords};
+use super::nodes::{self, Bends, NodeWords, Nodes};
 use super::p05_smooth::curvature;
 use super::p08_path::{PathWords, align, pathfinder, place};
 use super::{Of, arrange};
@@ -27,6 +27,7 @@ const MOST: usize = 4_000;
 #[derive(Default)]
 pub struct Form {
     corners: Corners,
+    nodes: Nodes,
 }
 
 /// A node or a segment by its path and its (end) node.
@@ -118,7 +119,7 @@ impl Form {
         what(ui, Kind::Icon(icon), &text.text(many as u64, &cx.app.tongue.count(many)), "", Vec::new());
         if !nodes.is_empty() {
             let locked = hand.glyph().is_none_or(|glyph| glyph.info.locked);
-            kinds(ui, &hand, cx, &held, locked || count > MOST);
+            kinds(ui, &hand, cx, (&held, &mut self.nodes), locked || count > MOST);
             self.corners.show(ui, cx, &hand, &held.on, None);
         }
         place(ui, &hand, cx);
@@ -128,10 +129,15 @@ impl Form {
         }
         curvature(ui, &hand, cx);
     }
+
+    /// Before anything asks what is selected: see [`Properties::tend`](super::Properties::tend).
+    pub(super) fn tend(&mut self, ui: &Ui, cx: &mut PlaceCx<'_>) {
+        self.nodes.tend(ui, cx);
+    }
 }
 
 /// Corner or smooth, line or curve, and super-smooth. The start node is one node's.
-fn kinds(ui: &mut Ui, hand: &Hand, cx: &mut PlaceCx<'_>, held: &Held, off: bool) {
+fn kinds(ui: &mut Ui, hand: &Hand, cx: &mut PlaceCx<'_>, (held, kept): (&Held, &mut Nodes), off: bool) {
     let words = Env::of(ui).words::<NodeWords>();
     let (none, bare) = (off || held.on.is_empty(), off || (held.lines.is_empty() && held.handles.is_empty()));
     let tongue = &cx.app.tongue;
@@ -156,6 +162,7 @@ fn kinds(ui: &mut Ui, hand: &Hand, cx: &mut PlaceCx<'_>, held: &Held, off: bool)
         (smooth, curve, if held.on.is_empty() { None } else { held.bends.show(ui, tongue, off) })
     });
     if let Some(on) = bent {
+        kept.keep_all(hand);
         cx.run("path.toggleSuperSmooth", hand.own(&held.bends.change(on)));
     }
     if let Some(smooth) = smooth {

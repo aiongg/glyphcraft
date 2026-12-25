@@ -258,8 +258,11 @@ fn numerators_of_the_panel_stand_at_the_top_of_the_figures() {
         let low = json!({"glyph": "one", "layer": master, "x": 40, "y": 0, "width": 300, "height": 500});
         t.app.session.execute("path.addRectangle", &low).unwrap();
     }
-    select_cells(&mut t, &["one"]);
     t.frames(3);
+    // A held glyph that is not selected goes alone.
+    go(&mut t, json!({"place": "edit", "glyph": "one"}));
+    select_cells(&mut t, &["one"]);
+    shows_panel(&mut t, true);
     press(&mut t, "New glyphs");
     press(&mut t, "Kind");
     let row = called(&mut t, "Subscripts / Superscripts").pop().unwrap().0;

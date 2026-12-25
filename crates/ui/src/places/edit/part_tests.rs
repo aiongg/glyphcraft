@@ -12,7 +12,7 @@ use super::alone_tests::pick;
 use super::tests::labels;
 use super::texts::RECORD;
 use crate::canvas::tools::apply;
-use crate::places::testing::{chord, drag, font, found, go, key, masters, numbers, open_beside, press, rect, reveal, steps};
+use crate::places::testing::{chord, drag, font, found, go, hover, key, masters, numbers, open_beside, press, rect, reveal, show, steps};
 use crate::places::tokens::LIGHT;
 use crate::testing::TestApp;
 
@@ -227,9 +227,17 @@ fn menu(t: &mut TestApp, _: &str, _: [f64; 6]) {
     t.frames(6);
 }
 
-/// The second row of the section Components, which shows while nothing is selected.
-fn list(t: &mut TestApp, _: &str, _: [f64; 6]) {
-    tap(t, EDIT, 1);
+/// The row of the component in the section Components, which shows while nothing is selected. It has its signs under the pointer.
+fn list(t: &mut TestApp, base: &str, _: [f64; 6]) {
+    let all = t.ok("ui.elements", json!({"limit": 2000}));
+    let side = |e: &Value, side: usize| e["rect"][side].as_f64().unwrap_or(f64::MAX);
+    let rows = all["elements"].as_array().unwrap().iter().filter(|e| e["label"] == base && e["role"] == "button" && side(e, 0) > 1100.0);
+    let row = rows.min_by(|a, b| side(a, 1).total_cmp(&side(b, 1))).unwrap_or_else(|| panic!("no row `{base}` in {all}"));
+    let id = row["id"].clone();
+    reveal(t, &id);
+    let at = crate::control::shown_at(&t.app, &id).unwrap();
+    hover(t, at);
+    tap(t, EDIT, 0);
 }
 
 fn by_index(t: &mut TestApp, _: &str, _: [f64; 6]) {
@@ -338,6 +346,8 @@ fn escape_leads_back_level_by_level() {
     let before = view(&t);
     open(&mut t, json!({"component": 1}));
     assert!(t.app.view.selected().selection.is_empty());
+    let near = view(&t);
+    assert!(near.0 > before.0, "it is small, so the view came nearer");
     open(&mut t, json!({"component": 1}));
     assert_eq!(now(&t), inside("acutecomb"));
     let deep = t.app.view.stands().unwrap().clone();
@@ -354,7 +364,7 @@ fn escape_leads_back_level_by_level() {
     let shape = Selection::from_items([Item::Shape(1)]);
     assert_eq!(escape(&mut t), (inside("acutecomb"), Selection::new()));
     assert_eq!(escape(&mut t), (inside("mark.on"), shape.clone()));
-    assert!(same(view(&t), before), "{:?} {before:?}", view(&t));
+    assert!(same(view(&t), near), "{:?} {near:?}", view(&t));
     assert_eq!(escape(&mut t), (inside("mark.on"), Selection::new()));
     assert_eq!(escape(&mut t), (itself(LETTER), shape));
     assert!(same(view(&t), before), "{:?} {before:?}", view(&t));
@@ -414,13 +424,12 @@ fn an_accent_that_is_renamed_stays_open_and_one_that_is_gone_closes() {
 
 #[test]
 fn the_next_glyph_is_that_after_the_letter() {
-    for (id, there) in [("Home", "n"), ("End", "o")] {
+    // In the order of the font, where é stands behind e. The accent stands behind z.
+    for (id, there) in [("Home", "e"), ("End", "f")] {
         let mut t = accent();
         key(&mut t, id, json!({}));
         t.frames(6);
-        // The canvas has the letter alone, whose text ends there: what matters is that no step goes from the accent.
-        let (letter, glyph, _, placed) = now(&t);
-        assert!(!placed && letter == glyph && [LETTER, there].contains(&letter.as_str()), "{id}: {letter} {glyph}");
+        assert_eq!(now(&t), itself(there), "{id}");
     }
 }
 
@@ -575,6 +584,7 @@ fn the_letter_is_pale_and_without_the_open_accent() {
 #[test]
 fn no_numbers_stand_under_the_letter_while_an_accent_is_open() {
     let mut t = opened("acutecomb", MOVED);
+    show(&mut t, "view.showInfo");
     assert!(found(&mut t, "Width 600").is_some());
     open(&mut t, json!({"component": 1}));
     assert!(found(&mut t, "Width 600").is_none());
@@ -903,6 +913,7 @@ fn the_next_glyph_in_the_line_comes_into_sight_from_an_open_accent() {
 fn a_small_accent_comes_nearer() {
     let long = |t: &TestApp| 300.0 * t.app.view.scale();
     let mut t = opened("acutecomb", MOVED);
+    run(&mut t, "view.setZoom", json!({"size": 600, "center": [300, 400]}));
     let zoom = t.app.view.canvas.zoom;
     assert!(long(&t) > 150.0);
     open(&mut t, json!({"component": 1}));
@@ -983,7 +994,7 @@ fn the_list_of_components_opens_its_own_while_the_background_is_edited() {
     let mut t = opened("acutecomb", MOVED);
     run(&mut t, "path.editBackground", json!({"on": true}));
     assert!(t.app.view.edits_background());
-    list(&mut t, "", MOVED);
+    list(&mut t, "acutecomb", MOVED);
     assert_eq!(now(&t), inside("acutecomb"));
     key(&mut t, "Escape", json!({}));
     t.frames(4);

@@ -144,6 +144,8 @@ fn escape_leads_back_only_in_the_slot_one_came_from() {
                 t.ok("engine.execute", json!({"command": "anchor.add", "params": params}));
             }
         }
+        // The command selects the anchor it adds, and Escape lets go of what is selected before it leads back.
+        t.app.select(glyphcraft_tools::Selection::new());
         go(&mut t, json!({"place": "marks", "glyph": "n", "spot": "top"}));
         t.frames(2);
         key(&mut t, "Return", json!({}));
