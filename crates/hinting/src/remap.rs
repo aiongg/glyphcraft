@@ -10,7 +10,7 @@
 //! edit that inserted a node before the first one keeps both. A hint the edit added stands as a whole.
 //!
 //! A node that became one with another, as where overlapping paths are united or open ends are joined, is that one
-//! ([`Kept::node`]). What becomes of a reference whose node is gone, or is on the other side of the layer now:
+//! ([`Kept::node`]). A super-smooth node was where the outline passed it, and not where it was drawn. What becomes of a reference whose node is gone, or is on the other side of the layer now:
 //!
 //! | It is in | Then |
 //! |---|---|
@@ -48,6 +48,7 @@ use std::borrow::Cow;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
+use glyphcraft_geom::Point;
 use glyphcraft_model::attach;
 use glyphcraft_model::corner::{CornerTarget, corner_hint};
 use glyphcraft_model::plist::Value;
@@ -557,6 +558,13 @@ impl<'a> Drawn<'a> {
         self.path(r.path)?.nodes.get(r.node)
     }
 
+    /// Where the outline passes a node: what stands for one that is gone.
+    fn place(&self, r: NodeRef) -> Option<Point> {
+        let (path, node) = (self.path(r.path)?, self.node(r)?);
+        let passed = if node.is_super_smooth() { path.effective_place(r.node).ok() } else { None };
+        Some(passed.filter(|at| at.x.is_finite() && at.y.is_finite()).unwrap_or_else(|| node.point()))
+    }
+
     /// The node that the numbers of a shape and of a node in it name in a file.
     fn read(&self, shape: usize, node: usize) -> Option<NodeRef> {
         let path = self.slots.binary_search(&shape).ok()?;
@@ -654,9 +662,9 @@ impl Step<'_> {
             if let Some(now) = self.after(r) {
                 return Some(Edge::Node(now));
             }
-            let node = self.was.node(r)?;
+            let at = self.was.place(r)?;
             report.unlinked += 1;
-            Some(Edge::Value(if horizontal { node.y } else { node.x }))
+            Some(Edge::Value(if horizontal { at.y } else { at.x }))
         };
         if let Some(edge) = follow(old.origin, left.origin) {
             next.origin = edge;
@@ -761,7 +769,7 @@ impl Step<'_> {
             TtPoint::Lsb | TtPoint::Rsb => Some((p, false)),
             TtPoint::Node(r) => match self.after(r) {
                 Some(now) => Some((TtPoint::Node(now), false)),
-                None => self.was.node(r).and_then(|node| anew(node.x, node.y)),
+                None => self.was.place(r).and_then(|at| anew(at.x, at.y)),
             },
             TtPoint::Intersection { a, b } => {
                 let stays = |r: NodeRef| self.locate(r).is_none_or(|now| now == Some(r));
@@ -779,9 +787,9 @@ impl Step<'_> {
     fn intersection(&self, a: NodeRef, b: NodeRef) -> Option<(f64, f64)> {
         let chord = |r: NodeRef| -> Option<((f64, f64), (f64, f64))> {
             let path = self.was.path(r.path)?;
-            let end = path.nodes.get(r.node)?;
             let len = path.nodes.len();
-            let start = (1..len).map(|k| (r.node + len - k) % len).filter_map(|i| path.nodes.get(i)).find(|n| n.on_curve())?;
+            let start = (1..len).map(|k| (r.node + len - k) % len).find(|i| path.nodes.get(*i).is_some_and(Node::on_curve))?;
+            let (start, end) = (self.was.place(NodeRef::new(r.path, start))?, self.was.place(r)?);
             Some(((start.x, start.y), (end.x, end.y)))
         };
         let ((x1, y1), (x2, y2)) = chord(a)?;

@@ -945,7 +945,10 @@ fn replace_font(s: &mut Session, i: usize, label: &str, mut next: Font, source: 
     };
     s.upkeep.extend(upkeep);
     match &mut s.batch {
-        Some(batch) => batch.changed(id, before, revision, &[]),
+        Some(batch) => {
+            batch.changed(id, before, revision, &[]);
+            batch.before.iter_mut().filter(|b| b.doc == id).for_each(|b| b.one_edit = false);
+        }
         None => {
             let budget = s.undo_budget();
             let dropped = s.docs_mut().get_mut(i).and_then(|doc| crate::push_undo(doc, label.into(), before, revision, Arc::default(), budget));

@@ -24,6 +24,7 @@ use crate::app::tongue::Tongue;
 use crate::app::{GlyphCraftApp, Msg};
 use crate::panels::font_info::param_value::refusal;
 use crate::shell::font_info::{InfoDialog, Target};
+use crate::shell::font_info_rows::{answered, opened};
 
 craft::ui::words! {
     /// The words of the glyph picker of a parameter.
@@ -130,9 +131,12 @@ pub fn run(host: &mut DialogHost, app: &mut GlyphCraftApp) {
         let stored = stored_value(app, &target, &name, index);
         let text = stored.and_then(|v| fv::lines(&v).map(|l| l.join("\n")).or_else(|| plain_text(&v))).unwrap_or_default();
         let glyphs = app.session.font().map(|f| f.glyphs.iter().map(|g| g.name.clone()).collect()).unwrap_or_default();
+        opened::<GlyphListDialog>(app, &target, Some((name.as_str(), index)));
         host.open(GlyphListDialog::new(target, name, index, text, Arc::new(glyphs)));
     }
-    if let Some(DialogResult::Ok((target, name, index, text))) = host.take::<GlyphListDialog>() {
+    if let Some(DialogResult::Ok((_, name, _, text))) = host.take::<GlyphListDialog>()
+        && let Some((target, index)) = answered::<GlyphListDialog>(app)
+    {
         let mut p = target.params();
         p.insert("name".into(), json!(name));
         p.insert("index".into(), json!(index));

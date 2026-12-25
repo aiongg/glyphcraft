@@ -355,9 +355,7 @@ impl Layers {
             }
             (Key::Behind(a), Key::Behind(b)) => {
                 let order: Vec<usize> = (0..self.behind.entries.len()).collect();
-                let old = self.behind.entries.clone();
-                self.behind.entries = moved(&order, a, b, edge).iter().filter_map(|i| old.get(*i).cloned()).collect();
-                self.rows.clear();
+                self.arrange_behind(&moved(&order, a, b, edge));
             }
             (Key::Shape(id, a), Key::Shape(_, b)) => {
                 let order: Vec<usize> = (0..layer(glyph, id).map_or(0, |l| l.shapes.len())).collect();
@@ -437,6 +435,21 @@ impl Layers {
             Some(command) if of_shapes => edit_selecting_none(cx, command),
             Some(command) => cx.edit(command),
             None => {}
+        }
+    }
+
+    /// Of the glyphs and styles behind those at the places `order` stay, in this order. The rows that are selected stay on their own
+    /// ones, and Properties with them.
+    fn arrange_behind(&mut self, order: &[usize]) {
+        let old = std::mem::take(&mut self.behind.entries);
+        self.behind.entries = order.iter().filter_map(|i| old.get(*i).cloned()).collect();
+        let now = |was: usize| order.iter().position(|i| *i == was);
+        self.rows = std::mem::take(&mut self.rows)
+            .into_iter()
+            .filter_map(|key| if let Key::Behind(i) = key { now(i).map(Key::Behind) } else { Some(key) })
+            .collect();
+        if let Some(Chosen::Behind(i)) = &self.selected {
+            self.selected = i.parse().ok().and_then(now).map(|i| Chosen::Behind(i.to_string()));
         }
     }
 
@@ -593,7 +606,7 @@ impl Layers {
             ("base" | "users" | "decompose", Key::Shape(on, i)) => {
                 let Some(Shape::Component(c)) = layer(glyph, on).and_then(|l| l.shapes.get(*i)) else { return };
                 match picked {
-                    "base" => cx.hold(&c.glyph),
+                    "base" => cx.run("component.editBaseGlyph", json!({ "in": glyph.name, "layer": on, "side": "foreground", "component": i })),
                     "users" => self.users = Some(c.glyph.as_str().into()),
                     _ => cx.run("component.decompose", json!({ "glyph": glyph.name, "layer": on, "components": [i] })),
                 }
@@ -750,7 +763,8 @@ impl Layers {
         if let Some(Some(name)) = picked {
             let from = Source::Style(name);
             if let Some(at) = self.behind.entries.iter().position(|e| e.from == from) {
-                self.behind.entries.remove(at);
+                let others: Vec<usize> = (0..self.behind.entries.len()).filter(|i| *i != at).collect();
+                self.arrange_behind(&others);
             } else {
                 self.put_behind(ui, cx, (from, None, behind::Edge::Left), (1, false));
             }

@@ -138,6 +138,48 @@ fn preview_drags_and_arrows_change_the_selected_glyph() {
     assert_eq!(*posted.borrow(), vec![Msg::run("spacing.increaseRightSidebearing", json!({"glyphs": ["n"], "layer": "m01", "amount": 10.0}))]);
 }
 
+/// A drag goes on while its glyph stays in its column, and changes nothing once the column is about another one.
+#[test]
+fn a_drag_ends_when_another_glyph_takes_its_column() {
+    let model = |second: &str, document: u64| {
+        let placed = |glyph: &str, at: usize| {
+            let offset = 500.0 * at as f64;
+            PlacedGlyph { glyph: Some(glyph.into()), offset, advance: 500.0, column: Some(at), ..Default::default() }
+        };
+        SpaceCenterModel {
+            has_font: true,
+            document: Some(document),
+            state: SpaceCenterState { text: format!("n{second}"), ..Default::default() },
+            master: Some("m01".into()),
+            upm: 1000.0,
+            ascender: 800.0,
+            line_height: 1100.0,
+            lines: vec![SpaceLine { glyphs: vec![placed("n", 0), placed(second, 1)], length: 1000.0 }],
+            columns: vec![column("n", 50.0, 500.0), column(second, 40.0, 500.0)],
+            ..Default::default()
+        }
+    };
+    for (what, now, moved) in [("nothing", model("o", 1), 1), ("the text", model("x", 1), 0), ("the font in front", model("o", 2), 0)] {
+        let shown = Rc::new(RefCell::new(Tracked::new(model("o", 1))));
+        let posted = Rc::new(RefCell::new(Vec::new()));
+        let preview = Rc::new(RefCell::new(SpacePreview::default()));
+        let (held, seen, tool) = (Rc::clone(&shown), Rc::clone(&posted), Rc::clone(&preview));
+        let (tokens, images) = (Tokens::default(), CellImages::default());
+        let mut fixture = Fixture::new(move |ui| {
+            let mut sent = Vec::new();
+            show(ui, Props { model: &held.borrow(), images: &images, tokens: &tokens, preview: &mut tool.borrow_mut(), sent: &mut sent });
+            seen.borrow_mut().extend(sent);
+        });
+        fixture.room(egui::vec2(900.0, 700.0)).settle();
+        let o = preview.borrow().tool.frame().screen_rect(1).expect("the o glyph in the preview").center();
+        fixture.drag_hold_at(o, egui::vec2(20.0, 0.0));
+        *shown.borrow_mut() = Tracked::new(now);
+        fixture.idle(1).release_at(o + egui::vec2(20.0, 0.0)).settle();
+        let changes = posted.borrow().iter().filter(|msg| matches!(msg, Msg::Run(_))).count();
+        assert_eq!(changes, moved, "{what} changed: {:?}", posted.borrow());
+    }
+}
+
 /// A model of one glyph, `n`, a square drawn with `art`, in the given display options.
 fn one_glyph(display: Display, art: GlyphArt) -> SpaceCenterModel {
     let glyphs = vec![PlacedGlyph { glyph: Some("n".into()), offset: 0.0, advance: 500.0, column: Some(0), ..Default::default() }];

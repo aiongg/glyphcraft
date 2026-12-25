@@ -70,6 +70,14 @@ pub struct SampleStrings {
     pub pinned: bool,
     /// The string chosen last, counted over all groups in order.
     pub current: Option<usize>,
+    /// What it said: the list can change after it.
+    pub said: String,
+}
+
+/// Where the string `said`, chosen at `at`, stands in `strings` now: at the same place, else the first that says the same.
+fn place_of<T>(strings: &[T], at: usize, said: &str, says: impl Fn(&T) -> &str) -> Option<usize> {
+    let same = |one: &T| says(one) == said;
+    strings.get(at).filter(|one| same(one)).map(|_| at).or_else(|| strings.iter().position(same))
 }
 
 /// The groups the settings hold; the built-in ones while none are stored.
@@ -292,7 +300,9 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
             if count == 0 {
                 return Err("there are no sample strings".into());
             }
-            let current = app.view.text.samples.current.filter(|c| *c < count);
+            let st = &app.view.text.samples;
+            // Once the string is gone, from the place it had.
+            let current = st.current.and_then(|c| place_of(&strings, c, &st.said, |s| s.1).or(Some(c)).filter(|c| *c < count));
             let i = match (current, id == "edit.selectNextSampleString") {
                 (Some(c), true) => (c + 1) % count,
                 (Some(c), false) => c.checked_sub(1).unwrap_or(count - 1),
@@ -309,7 +319,7 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     };
     crate::shell::commands::run(app, &CommandRef::with_params("editView.setText", json!({ "text": as_text(&sample) })))?;
     let st = &mut app.view.text.samples;
-    st.current = at;
+    (st.current, st.said) = (at, sample);
     if id == "edit.selectSampleText" && !st.pinned {
         st.open = false;
     }
@@ -337,9 +347,26 @@ pub struct SampleStringsDialog {
 
 impl SampleStringsDialog {
     fn new(groups: &[Group], st: &SampleStrings) -> SampleStringsDialog {
-        let strings = all_strings(groups).into_iter().map(|(g, s)| (g.to_string(), s.to_string())).collect();
-        let selection = st.current.map_or_else(Selection::default, Selection::single);
+        let strings = Self::list(groups);
+        let current = st.current.and_then(|at| place_of(&strings, at, &st.said, |s| &s.1));
+        let selection = current.map_or_else(Selection::default, Selection::single);
         SampleStringsDialog { id: dialog_id("editView.sampleStrings"), strings, pinned: st.pinned, selection, open: true, picked: Vec::new() }
+    }
+
+    fn list(groups: &[Group]) -> Vec<(String, String)> {
+        all_strings(groups).into_iter().map(|(g, s)| (g.to_string(), s.to_string())).collect()
+    }
+
+    /// Takes the strings the settings have now. The selected one stays selected; nothing is once it is gone.
+    fn follow(&mut self, groups: &[Group]) {
+        let now = Self::list(groups);
+        if self.strings == now {
+            return;
+        }
+        let was = self.selection.items.first().and_then(|at| Some((*at, &self.strings.get(*at)?.1)));
+        let at = was.and_then(|(at, said)| place_of(&now, at, said, |s| &s.1));
+        self.selection = at.map_or_else(Selection::default, Selection::single);
+        self.strings = now;
     }
 }
 
@@ -433,6 +460,7 @@ pub fn run_dialog(host: &mut DialogHost, app: &mut GlyphCraftApp) {
         }
         Some(dialog) => {
             app.sent.append(&mut dialog.picked);
+            dialog.follow(&groups(&app.session));
             dialog.pinned = st.pinned;
             if !st.open {
                 dialog.open = false;
@@ -506,6 +534,31 @@ mod tests {
         app.drain();
         assert!(!app.status.is_empty(), "an index past the strings is refused");
         assert!(!app.session.doc().unwrap().modified(), "the text is view state");
+    }
+
+    /// The window lists what the settings have, so that a row gives the string it shows, and Next goes on from the chosen one.
+    #[test]
+    fn a_change_of_the_strings_shows_in_the_open_window() {
+        let mut app = app();
+        let set = |app: &mut GlyphCraftApp, strings: &[&str]| {
+            shell_ok(app, "settings.setSampleStrings", json!({"group": 0, "strings": strings}));
+        };
+        set(&mut app, &["one", "two", "three"]);
+        shell_ok(&mut app, "sampleStrings.togglePinned", json!({"on": true}));
+        shell_ok(&mut app, "edit.selectSampleText", json!({}));
+        shell_ok(&mut app, "edit.selectSampleText", json!({"index": 1}));
+        let mut host = DialogHost::new();
+        run_dialog(&mut host, &mut app);
+        for (strings, selected) in [(&["two", "three"][..], Some(0)), (&["new", "two", "three"], Some(1)), (&["new", "three"], None)] {
+            set(&mut app, strings);
+            run_dialog(&mut host, &mut app);
+            let dialog = host.get_mut::<SampleStringsDialog>().unwrap();
+            let listed: Vec<&str> = dialog.strings.iter().take(strings.len()).map(|s| s.1.as_str()).collect();
+            assert_eq!((listed.as_slice(), dialog.selection.items.first().copied()), (strings, selected));
+        }
+        set(&mut app, &["zero", "one", "two", "three"]);
+        shell_ok(&mut app, "edit.selectNextSampleString", json!({}));
+        assert_eq!(app.view.text.samples.current, Some(3), "after `two`");
     }
 
     #[test]

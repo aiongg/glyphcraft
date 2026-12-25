@@ -28,11 +28,10 @@ pub struct Hand {
 impl Hand {
     /// `None` at a weight between two drawings: no drawing is open there, and a change would go to one that doesn't show.
     pub fn of(canvas: Option<&Canvas>, cx: &mut PlaceCx<'_>) -> Option<Hand> {
-        let (_, letter) = canvas?.held()?;
+        let name = canvas?.edited_name()?.to_string();
         if is_between(cx) {
             return None;
         }
-        let name = letter.name.to_string();
         let doc = Rc::clone(&cx.view.doc);
         let app = cx.old_window();
         let side = if app.view.edit_background { LayerSide::Background } else { LayerSide::Foreground };

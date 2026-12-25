@@ -42,6 +42,7 @@ use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::{Env, WordSet as _};
 use craft::ui::runtime::windows::WindowHost;
 use egui::{Align, Key, Layout, PointerButton, Pos2, Response, Sense, Ui, pos2};
+use glyphcraft_engine::font_changes::FontChange;
 use serde_json::{Value, json};
 
 use self::add::Source;
@@ -59,6 +60,7 @@ use super::shared::mine::{self, Shelf};
 use super::tokens::{Look, font, gap, part, size};
 use super::{Place, PlaceCx, PlaceDef, Press, Seen, put};
 use crate::app::GlyphCraftApp;
+use crate::app::carry::{NO_GLYPH, Names};
 use crate::app::notices::counted;
 use crate::app::tongue::Tongue;
 
@@ -678,6 +680,29 @@ impl Glyphs {
         true
     }
 
+    fn carry_names(&mut self, names: &Names<'_>) {
+        let lists = [&mut self.picked, &mut self.to_choose, &mut self.arrived].into_iter().flatten();
+        let ones = [&mut self.lead, &mut self.anchor, &mut self.held].into_iter();
+        lists.chain(ones).chain(self.band.iter_mut().flatten()).chain(&mut self.grid.reveal).for_each(|name| names.shared(name));
+        // What Undo and Redo go back to ([`Glyphs::step_back`]), which passes over what is no glyph any more.
+        self.stepped.iter_mut().flatten().for_each(|name| names.shared(name));
+        for (before, lead) in &mut self.past {
+            before.iter_mut().chain([lead]).for_each(|name| names.shared(name));
+        }
+        for list in [&mut self.picked, &mut self.to_choose, &mut self.arrived] {
+            list.retain(|name| &**name != NO_GLYPH);
+        }
+        self.on = self.picked.iter().cloned().collect();
+        names.list(&mut self.told);
+        // The list as last seen too: it is the same list.
+        for show in std::iter::once(&mut self.show).chain(&mut self.seen) {
+            if let Set::Shown(shown) = &mut show.set {
+                Rc::make_mut(shown).names.iter_mut().for_each(|name| names.shared(name));
+            }
+        }
+        self.table.carry(names);
+    }
+
     /// Another font shows: nothing of the last one stays chosen.
     fn begin(&mut self, cx: &mut PlaceCx<'_>) {
         let id = cx.view.doc.id;
@@ -747,7 +772,9 @@ impl Glyphs {
         let mut lead = names.first().cloned();
         while names.is_empty() {
             let Some((before, led)) = self.past.pop() else { return false };
-            names = before.into_iter().filter(|n| there(n)).collect();
+            // Another letter can have the name of a removed one now.
+            let mut seen = HashSet::new();
+            names = before.into_iter().filter(|n| there(n) && seen.insert(Arc::clone(n))).collect();
             lead = if names.contains(&led) { Some(led) } else { names.first().cloned() };
         }
         let Some(lead) = lead else { return false };
@@ -797,6 +824,9 @@ impl Glyphs {
             self.take_over(&focus, cx);
             self.reveal(&focus, width, cx, words, kinds);
             self.lead_at = self.grid.place_of(&focus).unwrap_or(0);
+        } else if let Some(at) = self.grid.place_of(&focus) {
+            // Other letters show, or stand in another order.
+            self.lead_at = at;
         }
         let selected = cx.old_window().view.font_view.selected.clone();
         if selected == self.told {
@@ -1144,6 +1174,16 @@ const CHIP_ROOM: f32 = 40.0;
 const COMMON: [f64; 6] = [24.0, 36.0, 48.0, 72.0, 96.0, 144.0];
 
 impl Place for Glyphs {
+    fn carry(&mut self, change: &FontChange) {
+        self.properties.carry(change);
+        if self.doc == Some(change.document)
+            && let Some(names) = Names::of(change)
+            && !names.same_glyphs()
+        {
+            self.carry_names(&names);
+        }
+    }
+
     /// The rest goes when the font shows here ([`Glyphs::begin`]).
     fn another_font(&mut self) {
         self.properties = Properties::default();

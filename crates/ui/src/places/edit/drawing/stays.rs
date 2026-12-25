@@ -16,8 +16,7 @@ use serde_json::json;
 use super::super::alone;
 use super::{Draw, DrawWords, peeks};
 use crate::app::{GlyphCraftApp, Msg};
-use crate::canvas::camera::Camera;
-use crate::canvas::tools::{Over, ToolInput, active_layer};
+use crate::canvas::tools::{Over, ToolInput, active_layer, apply};
 use crate::places::tokens::{Look, font, gap, size};
 use crate::places::{PlaceCx, kit};
 
@@ -84,7 +83,7 @@ impl Draw {
         if !app.sent.iter().any(|msg| arrow(msg, by.as_deref())) {
             return;
         }
-        let camera = app.models.canvas.glyph.as_ref().map(|g| Camera::new(app.view.canvas, g.ascender));
+        let camera = app.models.canvas.glyph.as_ref().map(|_| apply::camera(app));
         let part = if let Some(Shape::Component(part)) = layer.shapes.get(shape) { font.component_outline(part, &layer.master).ok() } else { None };
         let corner = part.filter(|p| !p.elements().is_empty()).zip(camera).map(|(outline, camera)| {
             let bounds = outline.bounding_box();

@@ -266,6 +266,19 @@ fn a_component_points_at_the_small_cap_of_its_own_base() {
     let font = s.font().unwrap();
     let shapes = &font.glyph("iacute.sc").unwrap().layer(&font.masters[0].id).unwrap().shapes;
     assert!(matches!(shapes.as_slice(), [Shape::Component(c)] if c.glyph == "i.sc"), "{shapes:?}");
+
+    // A new one is in the kerning groups of the small capital it is built on; one that was there stays as it was.
+    s.edit("groups", |f| {
+        f.glyph_mut("i.sc")?.kern_groups.left = Some("i.sc".into());
+        f.add_glyph("Igrave", vec![0xCC], 300.0)?;
+        f.glyph_mut("Igrave")?.layers[0].shapes.push(Shape::Component(Component::new("I", 0.0, 0.0)));
+        Ok(())
+    })
+    .unwrap();
+    let out = run(&mut s, "glyph.addSmallCaps", json!({"glyphs": ["Iacute", "Igrave"]}));
+    assert_eq!((&out["created"], &out["replaced"]), (&json!(["igrave.sc"]), &json!(["iacute.sc"])), "{out}");
+    let group = |name: &str| s.font().unwrap().glyph(name).unwrap().kern_groups.left.clone();
+    assert_eq!([group("igrave.sc"), group("iacute.sc")], [Some("i.sc".to_string()), None]);
 }
 
 /// The offsets of the glyph's components on the first master, and the layer's width.

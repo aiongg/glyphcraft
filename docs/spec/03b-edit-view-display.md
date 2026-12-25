@@ -48,7 +48,9 @@ selected: base glyph name, X/Y offset, horizontal and vertical scale in percent,
 right, rotation counterclockwise. Commands: `component.setTransform`,
 `component.setBaseGlyph` (name click opens `infoBox.componentGlyphPicker`),
 `component.editBaseGlyph` (arrow button: insert the base glyph left of the current glyph in the
-tab text and start editing it). Offset edits do nothing while the component is auto-aligned.
+tab text and start editing it; our difference from the reference app: in Edit of the window with
+places an accent or a part with no place in text opens where the component stands,
+`09-reusing-shapes.md` §3.4). Offset edits do nothing while the component is auto-aligned.
 
 **Other contents.** Image selected: see Images. Guide selected: name and a measurement toggle
 (`guide.toggleMeasurement`). Annotation tool active: the annotation palette.
