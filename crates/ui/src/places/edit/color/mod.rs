@@ -45,6 +45,7 @@ use self::popover::Pick;
 use super::layers::{batch, step};
 use crate::canvas::camera::Camera;
 use crate::canvas::color::{ColorArt, paint as canvas_paint, swatch};
+use crate::control::OWN;
 use crate::places::PlaceCx;
 use crate::places::kit;
 use crate::places::kit::panel::follow;
@@ -720,7 +721,7 @@ impl Colors {
     /// What a color layer of the held letter draws by itself.
     pub fn alone(&mut self, here: &Here, layer: &Layer, look: &Look, cx: &mut PlaceCx<'_>) -> Option<Arc<ColorArt>> {
         self.begin(look, cx);
-        let assets: Arc<dyn glyphcraft_engine::color::AssetStore> = cx.old_window().session.files_seen();
+        let assets: Arc<dyn glyphcraft_engine::color::AssetStore> = OWN.run(|| cx.old_window().session.files_seen());
         self.art.alone(&here.glyph, &here.master, layer, assets.as_ref())
     }
 
@@ -734,7 +735,7 @@ impl Colors {
             return None;
         }
         self.begin(look, cx);
-        let assets: Arc<dyn glyphcraft_engine::color::AssetStore> = cx.old_window().session.files_seen();
+        let assets: Arc<dyn glyphcraft_engine::color::AssetStore> = OWN.run(|| cx.old_window().session.files_seen());
         let art = self.art.held(&here.glyph, &here.master, layer, &self.hidden, assets.as_ref())?;
         Some(Held { art, on, strong: on || clean, ink: look.ink })
     }

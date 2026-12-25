@@ -613,8 +613,7 @@ fn compile(s: &mut Session, raw: &Value) -> Result<Value> {
     let font = s.font()?;
     let master = master_id(&p, font, p.opt_str("master")?)?;
     let targets = targets_param(&p, font)?;
-    let confined = crate::file_access::current().is_some();
-    let same = |a: &AheadCompile| a.revision == revision && a.state.master == master && a.state.includes == cx.includes_key && a.confined == confined;
+    let same = |a: &AheadCompile| a.revision == revision && a.state.master == master && a.state.includes == cx.includes_key;
     // One that is there was made a moment ago, for this command, from the files as the last look found them.
     let ahead = s.ahead_compile_of(doc_id).filter(|a| !force && same(a));
     if ahead.is_none() {
@@ -812,7 +811,7 @@ fn compile_state(
     state.preview_message = preview_message;
     (state.revision, state.includes) = (revision, cx.includes_key);
     let targets = if of.targets { Some(Arc::new(check_targets(font, &font.features, cx, all_targets(font))?)) } else { None };
-    Ok(AheadCompile { doc: of.doc, revision, state, cached, confined: crate::file_access::current().is_some(), targets })
+    Ok(AheadCompile { doc: of.doc, revision, state, cached, reader: crate::file_access::Reader::here(), targets })
 }
 
 pub(super) fn counts(state: &FeatureState) -> (usize, usize) {

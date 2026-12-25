@@ -12,6 +12,7 @@ use glyphcraft_textlayout::preview::Source;
 
 use super::set::{Letter, SetLine};
 use crate::canvas::color::{ColorArt, paint, swatch};
+use crate::control::OWN;
 use crate::places::PlaceCx;
 use crate::places::edit::color::paint::{Art, Setting};
 use crate::places::shared::weights::Weight;
@@ -61,7 +62,7 @@ impl Colors {
             Source::Fallback(_) => None,
         };
         let names: Vec<Arc<str>> = lines.iter().flat_map(|line| line.letters.iter().filter_map(name)).collect();
-        let assets: Arc<dyn glyphcraft_engine::color::AssetStore> = cx.old_window().session.files_seen();
+        let assets: Arc<dyn glyphcraft_engine::color::AssetStore> = OWN.run(|| cx.old_window().session.files_seen());
         match &weight.drawn {
             Some(master) => names.iter().for_each(|name| self.art.letter(name, master, assets.as_ref())),
             None => self.art.between(&names, &weight.location, &mut cx.old_window().session, assets.as_ref()),

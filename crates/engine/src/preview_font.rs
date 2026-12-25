@@ -14,6 +14,7 @@ use std::sync::Arc;
 use glyphcraft_compile::{AssetsRef, CompileError, Flavour, Options};
 use glyphcraft_model::{Font, Target};
 
+use crate::file_access::PerReader;
 use crate::preview_shapers::{PreviewPlace, build_options};
 use crate::{EngineError, Result, Session};
 
@@ -34,8 +35,9 @@ type Made = std::result::Result<Arc<DrawnFont>, String>;
 /// A document, its revision, the state of its image and SVG files, and the place.
 type Key = (u64, u64, u64, PreviewPlace);
 
+/// One list for each reader ([`PerReader`]).
 #[derive(Default)]
-struct Kept(VecDeque<(Key, Made)>);
+struct Kept(PerReader<VecDeque<(Key, Made)>>);
 
 /// What the compiler builds for `place`; `Err` for a variable font setting and an instance the font does not have.
 pub fn target_of(font: &Font, place: &PreviewPlace) -> std::result::Result<Target, String> {
@@ -76,7 +78,7 @@ pub fn drawn_font(s: &mut Session, place: &PreviewPlace) -> Result<Made> {
     let doc = s.doc()?;
     let key: Key = (doc.id, doc.revision, s.files_seen().number(), place.clone());
     let font = Arc::clone(&doc.font);
-    if let Some((_, made)) = s.slot_mut::<Kept>().0.iter().find(|(k, _)| *k == key) {
+    if let Some((_, made)) = s.slot_mut::<Kept>().0.get_mut().iter().find(|(k, _)| *k == key) {
         return Ok(made.clone());
     }
     let made = match target_of(&font, place) {
@@ -88,7 +90,7 @@ pub fn drawn_font(s: &mut Session, place: &PreviewPlace) -> Result<Made> {
             Err(e) => Err(e.to_string()),
         },
     };
-    let kept = &mut s.slot_mut::<Kept>().0;
+    let kept = s.slot_mut::<Kept>().0.get_mut();
     while kept.len() >= MAX_KEPT {
         kept.pop_front();
     }

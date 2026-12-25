@@ -124,6 +124,11 @@ const READS: &[&str] = &[
 /// and say what became of them.
 pub(crate) const TO_THE_PERSON: &str = "a message for the person at the computer: it is not told to requests confined to folders";
 
+/// The scope of what the window works out by itself to show it, such as previews, checks and pictures: the person's, who
+/// looks at it, whoever acted last. It must write no file and take nothing from what was pressed but what to show. What is
+/// kept of it knows that it is the person's ([`file_access::Reader`]), so that no method tells it to a confined request.
+pub const OWN: Scope = Scope::PERSON;
+
 /// Methods whose window input is the pointer's. No key of theirs fires a command, unless they hold modifiers.
 const POINTS: &[&str] = &["ui.click", "ui.drag", "ui.move", "ui.wheel"];
 
@@ -233,12 +238,6 @@ impl Control {
     fn scope(&self) -> Scope {
         let request = if self.roots.is_some() { self.by == By::Request } else { self.input != Input::Idle };
         if request { Scope::request(self.roots.clone()) } else { Scope::PERSON }
-    }
-
-    /// The scope of what the window works out by itself, such as previews, checks and pictures: inside the automation roots
-    /// when there are any, for the person too, because a request can read the window.
-    pub fn own_scope(&self) -> Scope {
-        if self.roots.is_some() { Scope::request(self.roots.clone()) } else { Scope::PERSON }
     }
 
     /// Whether replies wait for frames (window input or a screenshot).
@@ -657,10 +656,9 @@ pub fn act<T>(app: &mut GlyphCraftApp, f: impl FnOnce(&mut GlyphCraftApp) -> T) 
     within(app, &scope, f)
 }
 
-/// Runs `f`, something the window works out by itself ([`Control::own_scope`]).
+/// Runs `f`, something the window works out by itself ([`OWN`]).
 pub fn own<T>(app: &mut GlyphCraftApp, f: impl FnOnce(&mut GlyphCraftApp) -> T) -> T {
-    let scope = app.control.own_scope();
-    within(app, &scope, f)
+    within(app, &OWN, f)
 }
 
 /// Runs `f` in `scope`. What the status line says by then is for whom the thread worked when it was set.

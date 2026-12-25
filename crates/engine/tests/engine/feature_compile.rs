@@ -969,7 +969,7 @@ fn a_compile_ahead_without_roots_is_not_served_inside_them() {
     let cx = check_context(&s).unwrap();
     let (id, revision, font) = s.active().map(|d| (d.id, d.revision, Arc::clone(&d.font))).unwrap();
     let ahead = compile_ahead(&font, id, revision, &font.masters[0].id, &cx, None, &s.preview_builds(), false).unwrap();
-    assert!(!ahead.confined && ahead.state.diagnostics.is_empty(), "{:?}", ahead.state.diagnostics);
+    assert!(ahead.reader.is_free() && ahead.state.diagnostics.is_empty(), "{:?}", ahead.state.diagnostics);
     s.keep_ahead_compile(ahead);
     let roots = AutomationRoots::new(Some(&root), Some(&root)).unwrap();
     let asked = confine(roots.as_ref(), || run(&mut s, "font.features.compile", json!({})));

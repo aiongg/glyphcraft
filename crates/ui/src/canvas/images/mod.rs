@@ -54,6 +54,7 @@ use crate::app::{GlyphCraftApp, Msg, Preview};
 use crate::canvas::layers::PaintCx;
 use crate::canvas::tools::tokens::ToolTokens;
 use crate::canvas::tools::{self, Target, apply};
+use crate::control::OWN;
 
 /// The opacity, in percent, of an image whose file states none (the file format's default).
 pub const DEFAULT_ALPHA: f64 = 50.0;
@@ -262,7 +263,7 @@ fn painted(app: &mut GlyphCraftApp) -> ImagePaint {
     if app.images.hidden {
         return ImagePaint::default();
     }
-    let assets = app.session.assets();
+    let assets = OWN.run(|| app.session.assets());
     let Ok(font) = app.session.font() else { return ImagePaint::default() };
     let Some(layer) = tools::active_layer(font, &app.view) else { return ImagePaint::default() };
     let mut sides = vec![LayerSide::Foreground];

@@ -20,6 +20,7 @@ use serde_json::{Map, Value, json};
 
 use crate::app::GlyphCraftApp;
 use crate::app::models::text::FeaturesModel;
+use crate::control::OWN;
 use crate::shell::commands::{Module, UiCommand};
 
 /// Most features the text keeps active.
@@ -224,7 +225,7 @@ pub fn reply(model: &FeaturesModel) -> Value {
 
 /// The identity of the document's last feature compile: a new compile gives a new one.
 pub fn compile_stamp(session: &Session) -> Option<(u64, u64, u64, bool)> {
-    session.feature_state().map(|s| (s.revision, s.source_hash, s.includes, s.preview.is_some()))
+    OWN.run(|| session.feature_state()).map(|s| (s.revision, s.source_hash, s.includes, s.preview.is_some()))
 }
 
 /// The preview font a layout of `features` shapes with, when any feature is on and a compile made one.
@@ -232,7 +233,7 @@ pub fn preview(session: &Session, features: &Features) -> Option<Arc<glyphcraft_
     if !features.any() {
         return None;
     }
-    session.feature_state().and_then(|s| s.preview.clone())
+    OWN.run(|| session.feature_state()).and_then(|s| s.preview.clone())
 }
 
 fn quoted(s: &str) -> String {
