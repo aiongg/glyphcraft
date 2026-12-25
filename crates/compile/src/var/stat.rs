@@ -235,10 +235,8 @@ fn axis_values(font: &Font, designspace: &Designspace, setting: Option<&Instance
 /// The location labels inside the region of the variable font, each with a value on every axis of
 /// the font. A label that names an axis the font does not have is left out with a warning.
 fn location_values(font: &Font, axes: &[SourceAxis], warnings: &mut Vec<String>) -> Vec<StatLocation> {
-    let home = |(i, axis): (usize, &SourceAxis)| {
-        let map = mapping(font, i);
-        axis.user_value(map.to_design(map.default))
-    };
+    let origin = glyphcraft_model::axes::origin(font);
+    let home = |(i, axis): (usize, &SourceAxis)| origin.map_or_else(|| mapping(font, i).default, |m| axis.user_value(design_value(&m.location, i)));
     let homes: Vec<f64> = axes.iter().enumerate().map(home).collect();
     let mut out = Vec::new();
     for label in font.info.location_labels.iter().take(MAX_LOCATION_LABELS) {
