@@ -271,6 +271,20 @@ fn kerning_auto_kern_dropped_pairs_let_no_other_value_through() {
         let now = s.query("kerning.getPair", &json!({"left": "A", "right": "V"})).unwrap()["value"].as_f64().unwrap_or(0.0);
         assert_eq!(now, 0.0, "{stored}: {out}");
     }
+    // A pair stored under two spellings is gone under both.
+    let mut s = Session::with_document();
+    serif_capitals(&mut s);
+    run(&mut s, "kerning.setRightGroup", json!({"glyphs": ["A"], "group": "A"}));
+    s.edit("Two spellings", |f| {
+        let ltr = &mut Arc::make_mut(&mut f.kerning).ltr;
+        ltr.set("m01", "@MMK_L_A", "V", -50.0);
+        ltr.set("m01", "public.kern1.A", "V", -30.0);
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!((kern(&s, "@MMK_L_A", "V"), kern(&s, "public.kern1.A", "V")), (Some(-50.0), Some(-30.0)));
+    run(&mut s, "kerning.autoKern", json!({"pairs": [["A", "V"]], "keepExisting": false, "minKern": 1000}));
+    assert_eq!((kern(&s, "@MMK_L_A", "V"), kern(&s, "public.kern1.A", "V")), (None, None));
     // The exception is dropped (it would loosen) in the call that gives its groups a value.
     let mut s = Session::with_document();
     serif_capitals(&mut s);
@@ -285,6 +299,15 @@ fn kerning_auto_kern_dropped_pairs_let_no_other_value_through() {
     let mut p = p;
     p["skip"] = json!([{"left": "A", "right": "V", "master": "m01"}]);
     assert_eq!(row(&run(&mut s, "kerning.autoKern", p), "@A", "V")["result"], "skipped");
+    // So it does when only another pair that comes to it is asked for.
+    let mut s = Session::with_document();
+    serif_capitals(&mut s);
+    run(&mut s, "glyph.newGlyph", json!({"name": "Aacute"}));
+    draw(&mut s, "Aacute", &[rect(0.0, 0.0, 700.0, 700.0)], 700.0);
+    run(&mut s, "kerning.setRightGroup", json!({"glyphs": ["A", "Aacute"], "group": "A"}));
+    run(&mut s, "kerning.setPair", json!({"left": "@A", "right": "V", "value": -50}));
+    let p = json!({"pairs": [["Aacute", "V"]], "keepExisting": false, "skip": [{"left": "A", "right": "V", "master": "m01"}]});
+    assert_eq!((row(&run(&mut s, "kerning.autoKern", p), "@A", "V")["result"].as_str(), kern(&s, "@MMK_L_A", "V")), (Some("skipped"), Some(-50.0)));
 }
 
 #[test]
@@ -293,7 +316,7 @@ fn kerning_auto_kern_skips_marks_and_joined_letters_and_measures_heights_the_fon
     serif_capitals(&mut s);
     let ask = json!({"pairs": [["A", "V"]], "apply": false});
     let usual = run(&mut s, "kerning.autoKern", ask.clone());
-    for metric in ["xHeight", "capHeight"] {
+    for metric in ["x-Height", "Cap Height"] {
         run(&mut s, "font.master.setMetric", json!({"masters": [0], "metric": metric, "position": 0}));
     }
     let unset = run(&mut s, "kerning.autoKern", ask);

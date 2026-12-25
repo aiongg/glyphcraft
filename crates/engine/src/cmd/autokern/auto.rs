@@ -98,7 +98,7 @@ fn kind_of(g: &Glyph, data: &GlyphData) -> Kind {
         Class::Letter
     };
     let script = props.script.as_deref().and_then(|s| REFERENCES.iter().position(|(name, ..)| *name == s)).unwrap_or(0);
-    let combining = matches!(mark, Some("Nonspacing" | "Enclosing"));
+    let combining = category == Some("Mark") && !matches!(mark, Some("Spacing" | "Spacing Combining"));
     Kind { class, script, refused: combining.then_some("a combining mark takes no kerning") }
 }
 
@@ -298,11 +298,13 @@ fn in_groups(index: &KernIndex, direction: Direction, first: &Side, second: &Sid
     (lift(first, Position::First), lift(second, Position::Second))
 }
 
-/// Where the value of a pair is stored: the first of its own and its groups' pairs, in lookup order.
-fn stored_at(stored: &Stored, own: (&Side, &Side), groups: &(Side, Side)) -> Option<(Side, Side)> {
-    let (f, s) = own;
-    let (fg, sg) = groups;
-    [(f, s), (f, sg), (fg, s), (fg, sg)].into_iter().map(|(a, b)| (a.clone(), b.clone())).find(|pair| stored.contains_key(pair))
+/// The stored pair a pair comes to: the first of its own and its groups' pairs that has a value, in lookup order, or that of
+/// its groups.
+fn stored_pair(index: &KernIndex, stored: &Stored, direction: Direction, f: &Side, s: &Side) -> (Side, Side) {
+    let groups = in_groups(index, direction, f, s);
+    let (fg, sg) = &groups;
+    let at = [(f, s), (f, sg), (fg, s), (fg, sg)].into_iter().map(|(a, b)| (a.clone(), b.clone())).find(|pair| stored.contains_key(pair));
+    at.unwrap_or(groups)
 }
 
 /// The further spellings a table stores some pairs under: the first one applies, and once it is gone the next would.
@@ -341,8 +343,7 @@ fn places(asked: &[(Side, Side)], index: &KernIndex, table: &Table<'_>, stored: 
     let mut at: HashMap<(Side, Side), usize> = HashMap::new();
     for (first, second) in asked {
         crate::work::check()?;
-        let groups = in_groups(index, direction, first, second);
-        let pair = stored_at(stored, (first, second), &groups).unwrap_or(groups);
+        let pair = stored_pair(index, stored, direction, first, second);
         if let Some(place) = at.get(&pair).and_then(|i| out.get_mut(*i)) {
             place.asked.push((first.clone(), second.clone()));
             continue;
@@ -365,7 +366,10 @@ pub(in crate::cmd) fn auto_kern(s: &mut Session, v: &Value) -> Result<Value> {
     let touching = p.bool_or("touching", false)?;
     let keep_existing = p.bool_or("keepExisting", true)?;
     let apply = p.bool_or("apply", true)?;
-    let skip = skips(&p)?;
+    let mut skip: HashMap<String, Vec<(Side, Side)>> = HashMap::new();
+    for (master, first, second) in skips(&p)? {
+        skip.entry(master).or_default().push((first, second));
+    }
     let data = s.glyph_data()?;
     let font = s.font()?;
     let step = step.unwrap_or((f64::from(font.units_per_em) / 200.0).max(profile::MIN_PROFILE_STEP));
@@ -403,6 +407,8 @@ pub(in crate::cmd) fn auto_kern(s: &mut Session, v: &Value) -> Result<Value> {
         let spellings = other_spellings(font, direction, id, &stored);
         let table = index.table(direction, id).map_err(|e| p.bad(e.to_string()))?;
         let places = places(&pairs, &index, &table, &stored, direction)?;
+        let left_alone: HashSet<(Side, Side)> =
+            skip.get(id).into_iter().flatten().map(|(f, sd)| stored_pair(&index, &stored, direction, f, sd)).collect();
         crate::work::plan(places.len());
         for place in places {
             crate::work::check()?;
@@ -450,10 +456,9 @@ pub(in crate::cmd) fn auto_kern(s: &mut Session, v: &Value) -> Result<Value> {
                 skipped.push(pair_skip(first, second, id, format!("the value would be {value}, beyond ±{MAX_KERN_VALUE}")));
                 continue;
             }
-            let left_alone = |(f, sd): &(Side, Side)| skip.contains(&(id.clone(), f.clone(), sd.clone()));
             let dropped = value == 0.0 || value.abs() < min_kern || (only_closer && value > 0.0);
             let own = stored.get(&place.pair);
-            let result = if left_alone(&place.pair) || place.asked.iter().any(left_alone) {
+            let result = if left_alone.contains(&place.pair) {
                 "skipped"
             } else if place.previous.is_some() && keep_existing {
                 "kept"
