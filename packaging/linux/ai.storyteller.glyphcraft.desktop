@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=GlyphCraft
+GenericName=Font Editor
+Comment=Draw, edit and export fonts
+Exec=glyphcraft %f
+TryExec=glyphcraft
+Icon=ai.storyteller.glyphcraft
+Terminal=false
+StartupNotify=true
+StartupWMClass=ai.storyteller.glyphcraft
+Categories=Graphics;VectorGraphics;2DGraphics;
+Keywords=font;fonts;typeface;glyph;type design;opentype;kerning;ufo;
+MimeType=application/x-glyphcraft;application/x-glyphcraft-project;application/x-glyphcraft-glyphs-source;application/x-glyphcraft-ufoz;application/x-glyphcraft-designspace;font/ttf;font/otf;font/collection;font/woff;font/woff2;application/x-font-type1;application/x-font-bdf;application/x-font-pcf;
