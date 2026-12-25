@@ -291,7 +291,12 @@ fn review(s: &mut Session, v: &Value) -> Result<Value> {
                 let links = super::style_links::StyleLinks::of(&cur);
                 warnings.extend(links.follow_merge(&mut next, &[], everything.then_some(&disk)));
             } else if !everything {
-                warnings.extend(super::made_names::follow(&cur, &mut next));
+                let mut before = (*cur).clone();
+                if picks.parts.contains("instances") {
+                    // The entries of the file can stand in another order, and their style names and stated names go together.
+                    before.instances = next.instances.clone();
+                }
+                warnings.extend(super::made_names::follow(&before, &mut next));
             }
             keep_all_own_values(p.command(), &mut next, &cur, &Along::Version(&Version::of_same(&disk)))?;
             replace_font(s, i, "Accept External Changes", next)?;

@@ -125,10 +125,16 @@ fn stated_names_are_the_ones_an_export_builds_after_a_new_style_name() {
             ("table entries", entries, SourceFormat::Glyphs, &["entry", "master", "font"][..]),
             ("UFO keys", ufo, SourceFormat::Ufo, &["master", "font"][..]),
         ] {
-            for &place in places {
-                let what = format!("{from} to {to}, {way} of the {place}");
-                let (plain, entry) = (one(from, format), place == "entry");
-                let target = if entry { Target::Instance(0) } else { Target::Master(plain.masters[0].id.clone()) };
+            // Renames the entry, then the master, whose names are not the entry's to change.
+            for (&place, entry) in
+                places.iter().flat_map(|place| [(place, true), (place, false)]).filter(|(place, entry)| *entry || **place != "entry")
+            {
+                let what = format!("{from} to {to} of {}, {way} of the {place}", if entry { "the entry" } else { "the master" });
+                let plain = one(from, format);
+                let (mut target, mut other) = (Target::Instance(0), Target::Master(plain.masters[0].id.clone()));
+                if !entry {
+                    std::mem::swap(&mut target, &mut other);
+                }
                 let names = english(&plain, &target);
                 let mut stated = plain.clone();
                 match place {
@@ -153,6 +159,7 @@ fn stated_names_are_the_ones_an_export_builds_after_a_new_style_name() {
                 let said = rename(&mut s, entry, to);
                 let after = font(&s).clone();
                 assert_eq!(english(&after, &target), english(font(&built), &target), "{what}");
+                assert_eq!(english(&after, &other), english(&before, &other), "{what}: the other one");
                 assert!(!said.iter().any(|w| w.contains(STAYS)), "{what}: {said:?}");
                 run(&mut s, "edit.undo", json!({}));
                 assert_eq!(font(&s), &before, "{what}: one step");
@@ -170,6 +177,7 @@ fn a_chosen_name_stays_and_is_named() {
     let (long, longest) = (format!("B{}", "x".repeat(55)), format!("B{}", "x".repeat(62)));
     let cut = format!("TestSa-{long}");
     let (long, longest, cut) = (long.as_str(), longest.as_str(), cut.as_str());
+    let whole = format!("TestSans-{longest}");
     let (full, ps) = ("postscriptFullNames", "postscriptFontName");
     let table: &[(&str, &str, &str, &str, &str, bool)] = &[
         // Without `Regular`, and a full name in the PostScript form.
@@ -200,6 +208,7 @@ fn a_chosen_name_stays_and_is_named() {
         (ps, "TestSans-Bold", "Bold", long, cut, false),
         (ps, cut, long, "Bold", "TestSans-Bold", false),
         (ps, "TestSans-Bold", "Bold", longest, "TestSans-Bold", true),
+        (ps, whole.as_str(), longest, "Bold", "TestSans-Bold", false),
     ];
     for (key, name, from, to, expected, named) in table {
         let what = format!("{key} `{name}`, {from} to {to}");
@@ -283,6 +292,25 @@ fn a_renamed_bold_keeps_the_style_linked_names_of_its_family() {
     run(&mut s, "font.instance.set", json!({"instances": [1], "styleName": "Heavy"}));
     let names = english(font(&s), &Target::Instance(1));
     assert_eq!([1, 2, 16, 17].map(|id| names[&id].as_str()), ["Test Sans", "Bold", "Test Sans", "Heavy"]);
+}
+
+/// Masters add their entries of the name table to the font's, each hiding the one with its numbers alone.
+#[test]
+fn a_master_keeps_the_table_entry_that_is_right_for_it() {
+    let mut before = one("Regular", SourceFormat::Glyphs);
+    let mut bold = before.masters[0].clone();
+    (bold.id, bold.name) = ("m02".into(), "Bold".into());
+    bold.params.0.push(Param::new(ENTRY, text("9; Ada")));
+    Arc::make_mut(&mut before.masters).push(bold);
+    for entry in ["1; Test Sans", "9; Ben"] {
+        Arc::make_mut(&mut before.info).params.0.push(Param::new(ENTRY, text(entry)));
+    }
+    let mut s = opened(before);
+    rename(&mut s, false, "Book");
+    let entries = |params: &Params| params.all(ENTRY).filter_map(Plist::as_str).map(str::to_string).collect::<Vec<_>>();
+    assert_eq!(entries(&font(&s).info.params), ["1; Test Sans Book", "9; Ben"]);
+    assert_eq!(entries(&font(&s).masters[1].params), ["9; Ada", "1; Test Sans"]);
+    assert_eq!(entries(&font(&s).instances[0].params), ["1; Test Sans"], "the export called Regular");
 }
 
 /// Another family for one export entry alone reaches the names that entry states, and no other's.

@@ -596,7 +596,7 @@
 "font.instance.toMaster" = "Adds a new master made from an instance's interpolated shapes, metrics and kerning."
 "font.instance.addVariableFontSetting" = "Adds a variable font entry to the export list, with its own name and settings."
 "font.master.addFromOtherFont" = "Copies masters from other open fonts into this one. Glyphs found only in the other font are not added."
-"font.instance.set" = "Changes the properties of instances or variable font entries, such as style name, classes or axis values. A new style name also goes into the full and PostScript names made from the old one."
+"font.instance.set" = "Changes the properties of instances or variable font entries, such as style name, classes or axis values. A new style name of an instance also goes into the full and PostScript names made from the old one."
 "font.instance.add" = "Adds a new static instance to the export list."
 "font.instance.remove" = "Deletes instances or variable font entries from the export list."
 "font.instance.reorder" = "Changes the order of the export list. The exported files stay the same."
