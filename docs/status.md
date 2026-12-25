@@ -54,8 +54,8 @@ _Updated: 2026-12-23: the UI packages (UI.1 to UI.12 and UI.14) and plan36 round
 - **ENG.3 (one part in many glyphs): built in the engine.** `component.replaceInGlyphs` (`cmd/replace_part.rs`), `glyph.markPlaces`
   and `glyph.addMark` (`cmd/mark_places.rs`, `cmd/mark_decision.rs`, `cmd/mark_giving.rs`), and `distance` on `spacing.autoSpace`. The
   replacing and the adding command judge a glyph by its result: `cmd/holds.rs` compares what stands on an anchor before and after, also in
-  glyphs built with the changed one, and Add Accent compares the whole font that would be stored with the one before. Nothing in the
-  window calls them yet. Open: a mark ligature counts only where it is named itself; as a step of a batch, Add Accent judges the
+  glyphs built with the changed one, and Add Accent compares the whole font that would be stored with the one before. Batch Edit
+  calls the three; for chosen glyphs `onto` of `glyph.markPlaces` says which letters the font lacks come with them. Open: a mark ligature counts only where it is named itself; as a step of a batch, Add Accent judges the
   font at that step, while composites follow the steps before it only when the batch ends; the width of a color layer that follows
   its master layer is not judged; one stale automatic layer can refuse the whole command; the reason for a letter that is left as it was
   can name another letter of the same glyph; a letter with an empty layer for a master in which its parts have no layer is refused; in a
