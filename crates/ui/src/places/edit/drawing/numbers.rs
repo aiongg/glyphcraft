@@ -213,7 +213,7 @@ fn enter(side: Option<Side>, text: &str, now: f64, cx: &mut PlaceCx<'_>, words: 
             both
         }
     };
-    let label = DrawWords::english().space_of.fill(&[("letter", doc.show(&held).as_str())]);
+    let label = craft::i18n::fmt_plain(DrawWords::english().space_of.as_str(), &[("letter", doc.show(&held).as_str())]);
     let (to, kept) = match sides::take(&base, &weight, &held, side, text, parts.is_empty(), letter) {
         Taken::Number { value, named } => (value, named.then_some(value)),
         Taken::More(more) => {
@@ -259,7 +259,7 @@ fn move_side(side: Side, delta: f64, cx: &mut PlaceCx<'_>) {
     if delta.abs() < 1e-6 && links.of(&held, side).is_none() {
         return;
     }
-    let label = DrawWords::english().space_of.fill(&[("letter", doc.show(&held).as_str())]);
+    let label = craft::i18n::fmt_plain(DrawWords::english().space_of.as_str(), &[("letter", doc.show(&held).as_str())]);
     if let Some(command) = links::shift_parts(&doc.font, &links, &weight, &held, side, delta, &label) {
         cx.edit(command);
         return;

@@ -121,7 +121,7 @@ pub fn label_of(names: &[Arc<str>], doc: &Doc, words: &GlyphsWords) -> String {
         [one] => doc.show(one),
         many => counted(&Tongue::default(), &words.letters, many.len()),
     };
-    fill(words.space_of.as_str(), "letter", &who)
+    craft::i18n::fmt_plain(words.space_of.as_str(), &[("letter", &who)])
 }
 
 fn command_of(field: Field) -> &'static str {

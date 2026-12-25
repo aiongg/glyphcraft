@@ -600,18 +600,18 @@ fn refusal(row: &RowModel, value: &Value) -> Option<String> {
 mod tests {
     use glyphcraft_engine::fontinfo::Scope;
 
-    use super::{Typed, all};
+    use super::{Tongue, Typed, all};
 
     /// Every scope takes each name once, and a parameter is found by what other programs call it.
     #[test]
     fn what_can_be_added_is_listed_once_and_found_by_other_names() {
         for scope in Scope::ALL {
-            let list = all(scope);
+            let list = all(&Tongue::default(), scope);
             for (at, add) in list.iter().enumerate() {
                 assert!(list.iter().skip(at + 1).all(|other| other.key != add.key), "{scope:?}: {}", add.key);
             }
         }
-        let list = all(Scope::Font);
+        let list = all(&Tongue::default(), Scope::Font);
         let found = |text: &str| {
             list.iter().filter(|add| add.thing.rank(&Typed::new(text)).is_some_and(|rank| rank < 3)).map(|add| add.key).collect::<Vec<_>>()
         };

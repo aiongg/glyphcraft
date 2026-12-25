@@ -182,7 +182,7 @@ impl FeaturesPlace {
         let chosen = self.rules.chosen.as_ref().filter(|c| c.rule.entry == entry.key);
         let mark = chosen.map(|c| c.rule.range);
         // Code is written from the left in every language.
-        let out = way::way::as_it_is(|| {
+        let out = way::as_it_is(|| {
             kit::part(ui, rect, "code", Layout::top_down(egui::Align::Min), |ui| {
                 let room = Room { top: ui.cursor().min.y, height: rect.height(), under: 0.0, mark };
                 code_editor::view(ui, entry, room)

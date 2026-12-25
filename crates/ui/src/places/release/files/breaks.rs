@@ -13,7 +13,6 @@ use serde_json::{Value, json};
 use super::stops::{buttons, head, named, show_masters};
 use super::{Files, FilesWords, Plan, list, text};
 use crate::app::tongue::Tongue;
-use crate::places::PlaceCx;
 use crate::places::edit::checks::found::large;
 use crate::places::kit::Icon;
 use crate::places::kit::panel::{Button, Section};

@@ -168,8 +168,8 @@ impl Glyphs {
         }
         let title = {
             let english = GlyphsWords::english();
-            let like = fill(english.like_title.as_str(), "letter", &letter);
-            KitWords::english().named.fill(&[("name", like.as_str()), ("value", how.words(&english))])
+            let like = craft::i18n::fmt_plain(english.like_title.as_str(), &[("letter", &letter)]);
+            craft::i18n::fmt_plain(KitWords::english().named.as_str(), &[("name", &like), ("value", how.words(&english))])
         };
         self.show_set(Set::Shown(Rc::new(Shown { title, names })), ui);
     }

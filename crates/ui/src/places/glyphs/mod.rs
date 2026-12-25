@@ -68,7 +68,7 @@ craft::ui::words! {
         title: "glyphcraftGlyphs.title" = "Glyphs";
         // The grid.
         nothing_missing: "glyphcraftGlyphs.nothingMissing" = "Nothing is missing";
-        some_of: "glyphcraftGlyphs.someOf" = "{has} of {of}";
+        some_of: template "glyphcraftGlyphs.someOf" = "{has} of {of}";
         lacks: "glyphcraftGlyphs.lacks" = "not in the font";
         // The bar above the grid.
         grid: "glyphcraftGlyphs.grid" = "Grid";
@@ -111,7 +111,7 @@ craft::ui::words! {
         state: "glyphcraftGlyphs.state" = "Status";
         noted: "glyphcraftGlyphs.noted" = "With note";
         changed: "glyphcraftGlyphs.changed" = "Changed";
-        changed_on: "glyphcraftGlyphs.changedOn" = "Changed on {day}";
+        changed_on: template "glyphcraftGlyphs.changedOn" = "Changed on {day}";
         off: "glyphcraftGlyphs.off" = "Not exported";
         empty: "glyphcraftGlyphs.empty" = "Empty";
         /// Letters with a side that no longer agrees with what it follows, and the button for them.
