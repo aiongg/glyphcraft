@@ -39,7 +39,14 @@ pub(super) const ROWS: &[WindowSpec] = &[
         "Zoom to Active Layer",
         &["View"],
         Some("Cmd+0"),
-        "{} fit the descender-to-ascender span of the edited glyph in the window; in the window with places, back to the usual view of the place that has the keys; in Edit the held letter, then its line, then all texts, each filling the canvas",
+        "{} fit the descender-to-ascender span of the edited glyph in the window; in the window with places, back to the usual view of the place that has the keys; in Edit the held letter fills the canvas, and once more goes back to the view before",
+    ),
+    window(
+        "view.fitAllLines",
+        "Fit All Lines",
+        &["View"],
+        Some("Cmd+Shift+0"),
+        "{} show all lines of the canvas in Edit; elsewhere as view.zoomToActiveLayer",
     ),
     window(
         "view.zoomToActualSize",
@@ -461,7 +468,7 @@ pub(super) const ROWS: &[WindowSpec] = &[
         "Open Macro…",
         &[],
         None,
-        "{path?: path} read a .fcmacro file into the Macro Panel's editor in place of its text, one step per line; its title, description, arguments and required modules are kept for running and saving. Without path the window asks for the file",
+        "{path?: path} read a .fcmacro file into the Macro Panel's editor in place of its text, one step per line; a text no file has is put aside, and the panel Scripts lists it; its title, description, arguments and required modules are kept for running and saving. Without path the window asks for the file",
     ),
     window(
         "macroPanel.save",
@@ -1509,7 +1516,7 @@ pub(super) const ROWS: &[WindowSpec] = &[
         "Go to Place",
         &[],
         None,
-        "{place: start | glyphs | edit | marks | features | weights | proof | release, glyph?: name, side?: left | right (edit), weight?: index in the row of weights, axes?: {tag: number} (a place on the axes), layer?: id of a drawing (edit), pair?: [name, name] (edit), spot?: name of an anchor (marks), tool?: id of a tool (edit; the places draw, space and kern of older versions open edit with the tool select, space or kern, and change and compare open it with the panel Batch Edit or Compare), view?: masters | styles | axes | letter | word (weights), color?: shape | layers (edit: the color of the selected shapes, the list of color layers), checks?: font | files (edit: what the panel Checks is about), page?: combinations | one | missing | marks (marks), letters | checks | lines | names | credits | files (release), folder?: where Release writes, write?: bool (with page files and folder: write the files there now), with?: saved | id of a version, or path?: a font file (edit: the panel Compare sets the font against it), set?: id of a ready-made set, language?: script/id, or own?: path of an own set (glyphs), groups?: name of a glyph (edit, with the tool kern: the kerning groups large, at that glyph), second?: bool (the place beside the first)} shows a place, at a letter or a page; a value the place does not know is left out",
+        "{place: start | glyphs | edit | marks | features | weights | proof | release, glyph?: name, fit?: bool (edit: false leaves the zoom as it is, where the glyph is otherwise shown large), line?: new (edit: the glyph, or the caret, in a new line), side?: left | right (edit), weight?: index in the row of weights, axes?: {tag: number} (a place on the axes), layer?: id of a drawing (edit), pair?: [name, name] (edit), spot?: name of an anchor (marks), tool?: id of a tool (edit; the places draw, space and kern of older versions open edit with the tool select, space or kern, and change and compare open it with the panel Batch Edit or Compare), view?: masters | styles | axes | letter | word (weights), color?: shape | layers (edit: the color of the selected shapes, the list of color layers), checks?: font | files (edit: what the panel Checks is about), page?: combinations | one | missing | marks (marks), letters | checks | lines | names | credits | files (release), folder?: where Release writes, write?: bool (with page files and folder: write the files there now), with?: saved | id of a version, or path?: a font file (edit: the panel Compare sets the font against it), set?: id of a ready-made set, language?: script/id, or own?: path of an own set (glyphs), groups?: name of a glyph (edit, with the tool kern: the kerning groups large, at that glyph), second?: bool (the place beside the first)} shows a place, at a letter or a page; a value the place does not know is left out",
     ),
     window(
         "places.arrange",

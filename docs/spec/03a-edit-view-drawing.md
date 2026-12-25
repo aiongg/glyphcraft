@@ -202,6 +202,11 @@ Headless: `path.addPath`, `path.insertNode` (inferred).
 Freehand drag converted to a Bézier path. Output is deliberately faithful and node-heavy; follow
 with Tidy up Paths or manual cleanup. Works with tablets and styluses.
 
+In GlyphCraft the options bar has Smoothing and a stroke thickness. While the line drawn last is the
+one path selected and nobody has touched its nodes, Smoothing changes it, fitted anew to the
+positions of the hand (`path.setNodes`). For any other path there is Simplify. The thickness is that
+of the selected open path (`path.setStroke`, 0 for no stroke). Both also hold for the next line.
+
 ### Primitives (`rectangle`, `ellipse`, `F`)
 
 One toolbar button with two modes. `Shift+F`, click-and-hold on the button, or the context-menu
@@ -442,6 +447,14 @@ the selected glyphs. It
 Caution carried by the reference: removing "redundant" points in one master can break point
 compatibility with others (`tidyUp.mayBreakCompatibility`).
 
+### Simplify (`path.simplify`)
+
+Our own: the curves of the selected paths, else of all, are drawn again with as few nodes as stay
+near them. Corners, straight segments, the ends of an open path and the first node of a closed one
+stay; a run of curves between two of them that would not lose a node is left alone. `smoothing`, 0
+to 100, stands for a distance from 0.5 to 8 thousandths of the em. Like Tidy up Paths it can break
+point compatibility, and says so.
+
 ### Super-smooth nodes (`path.toggleSuperSmooth`, `Alt+Shift+Return` or `Shift`+double-click)
 
 A per-node state whose effect depends on the neighbouring segments:
@@ -563,13 +576,12 @@ segment with the Draw tool and `Alt` at the end of a Knife drag run it directly.
 - **Knife** (`knife`, `E` / `Shift+E`): draw a cutting line over a path with a drag; the path is
   split and each piece closed along the cut. Across several overlapping paths the cut pieces are
   rewired with one another, each on one side of the cut. Headless: `path.cutWithLine` (inferred).
-- **Erase** (`erase`, `E` / `Shift+E`) shares the button. A click on a node deletes it as `Delete`
-  does (`edit.delete`): the path stays closed. `Alt`+click on a segment removes that segment only
-  (`path.deleteAndBreak` with `segments`). The source is the PDF edition of the handbook (August
-  2026), § 3.2.10; the web chapter leaves the tool out. Each click is one undo step, made on
-  release. Locked glyphs, paths and points, and paths outside the path focus, are left alone.
-  Our choices: a click on a handle makes its segment a line, `Alt`+click on a handle removes its
-  segment, and any other click, or a drag, does nothing.
+- **Erase** (`erase`, `E` / `Shift+E`) shares the button. In the PDF edition of the handbook (August
+  2026), § 3.2.10, a click deletes a node and `Alt`+click a segment. Ours takes away the area it
+  covers (`path.erase`), by click or drag, one undo step on release; `Shift` keeps the way horizontal
+  or vertical. A closed path stays closed, a piece cut off becomes a path of its own, a line loses
+  the part the eraser passes over. With paths selected only those change. Locked glyphs and paths,
+  and paths outside the path focus, are left alone.
 
 ## 13. Open corners and reconnecting
 
@@ -671,6 +683,12 @@ How GlyphCraft builds a stroke (our construction, `glyphcraft_pathops::stroke_ou
 | Round inset cap | The band shortened by half its width, then a half circle, so the stroke ends at the end node |
 | Axis-aligned cap | Cut along the X or Y axis through the middle of the band at the end node: the axis nearer the butt cut (vertical for a path that ends at 45°), or the forced one. A path that ends within about 6° of a forced axis gets a butt end |
 | Fill | A closed path's own area is added to the ring |
+
+A straight end, butt or axis-aligned, cuts the whole stroke along its line where the path turns
+shortly before the end: the band before the turn would otherwise reach past the end as a spike.
+That holds for turns up to about 75°; a sharper one is a foot of the drawing and stays. The rest of
+the path may pass in front of its own end. The strokes of a variable font and those with node
+widths keep the plain construction, one piece per segment, without this cut.
 
 The pieces (one per segment, join and cap) are united with the nonzero rule, so the outline has no
 overlaps. A curve that turns tighter than the band reaches is cut into stretches that turn by about

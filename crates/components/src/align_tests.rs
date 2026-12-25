@@ -209,6 +209,34 @@ fn what_holds_a_component_is_known_by_name() {
     assert!(of("A").is_empty());
 }
 
+/// Pixels of the Pixel tool, whatever their glyph's width, are drawing on top of the letters: width, places, marks and
+/// what holds a component stay as they are without them.
+#[test]
+fn painted_pixels_take_no_part_in_the_alignment() {
+    let pixel = |x: f64| with_info(part_at("pixel", x, 200.0), ComponentInfo { alignment: Alignment::Disabled, ..ComponentInfo::default() });
+    let mut one = drawn("one", 500.0, (0.0, 0.0, 100.0, 700.0), &[]);
+    one.info.category = Some("Number".into());
+    let f = font(vec![
+        letter_a(),
+        top_mark("acutecomb"),
+        one,
+        drawn("pixel", 600.0, (0.0, 0.0, 100.0, 100.0), &[]),
+        composite("AAacute", vec![part("A"), part("A"), pixel(300.0), pixel(800.0), part("acutecomb")]),
+        composite("AAplain", vec![part("A"), part("A"), part("acutecomb")]),
+        composite("onesuperior", vec![part_at("one", 0.0, 300.0), pixel(400.0)]),
+        composite("dots", vec![pixel(100.0), pixel(300.0)]),
+    ]);
+    let with = aligned(&f, "AAacute");
+    assert_eq!(with.width, 1200.0);
+    assert_eq!([pos(&with, 1), pos(&with, 2), pos(&with, 3)], [(600.0, 0.0), (300.0, 200.0), (800.0, 200.0)]);
+    let number = aligned(&f, "onesuperior");
+    assert_eq!((number.width, pos(&number, 0)), (500.0, (0.0, 300.0)), "a number alone keeps its height");
+    assert!(align_layer(&f, "dots", M).unwrap().is_none(), "a glyph of pixels keeps its width");
+    let g = f.glyph("onesuperior").unwrap();
+    assert!(standing(&f, g, g.layer(M).unwrap()).unwrap().is_empty());
+    assert_eq!(pos(&aligned(&f, "AAplain"), 2), pos(&with, 4), "the mark sits where it sits without the pixels");
+}
+
 #[test]
 fn exit_and_entry_anchors_connect_bases() {
     let stem = drawn("_part.stem", 120.0, (20.0, 0.0, 100.0, 500.0), &[("#exit", 100.0, 400.0)]);
