@@ -1510,9 +1510,9 @@ own = true
 notes = "ENG.1: `crates/engine/src/cmd/shape_places.rs` on `crates/pathops/src/stem_ends.rs`. A place counts when one master has it, and its nodes must make a corner in all of them. A glyph made of components only is not listed: it follows its parts."
 guesses = [
   "A stem ends at a height when its level edge lies within 1 percent of the em around the line and its overshoot; a stem that stands farther off in every master is not found.",
-  "A stem is straight, leans at most 60 degrees and is at least 1.5 times as long as it is wide; a level edge is within 2 degrees, or 1 unit, of level.",
+  "A stem is straight, leans at most 60 degrees, and both its sides run on from the end for at least 1.3 times its width, crossbars included; a level edge is within 2 degrees, or 1 unit, of level.",
   "A stem that joins another stroke at the height, as at the point of V, is no place, with the reason `joined`.",
-  "A way of its own from the side of a stem to the level edge, up to 0.2 em along the stem and 0.13 em sideways, is a drawing of its own; the short arms of a narrow T can pass for one.",
+  "A way of its own from the side of a stem to the level edge, up to 0.2 em along the stem and 0.1 em sideways, is a drawing of its own; the bar of a very narrow T, and the corner of Z where the diagonal meets the bar, can pass for one.",
   "Without `source` every letter is of the same kind; with it, glyphs of its category and case are.",
 ]
 observe = [

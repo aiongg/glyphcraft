@@ -403,18 +403,22 @@ impl Turn {
     }
 }
 
-/// Whether the level one of the two strokes at `node` begins there; `None` when both are level or both are steep.
+/// Whether the level one of the two strokes at `node` begins there: the one nearer to level, where that is plain. `None` for two
+/// steep strokes and for two that run much the same way.
 fn level_edge_leaves(segments: &[Segment], node: usize) -> Option<bool> {
     /// How far along a stroke its direction is read.
     const NEAR: f64 = 0.01;
+    /// The level one is at most this many degrees from level, and the other one at least [`APART`] more.
+    const LEVEL: f64 = 45.0;
+    const APART: f64 = 20.0;
     let level = |s: Option<&Segment>, end: f64, near: f64| {
         let s = s?;
         let d = s.eval(near)? - s.eval(end)?;
-        (d.hypot() > 0.0).then(|| d.y.abs() < d.x.abs())
+        (d.hypot() > 0.0).then(|| d.y.abs().atan2(d.x.abs()).to_degrees())
     };
     let arrives = level(segments.iter().find(|s| s.end == node), 1.0, 1.0 - NEAR)?;
     let leaves = level(segments.iter().find(|s| s.start == node), 0.0, NEAR)?;
-    (arrives != leaves).then_some(leaves)
+    (arrives.min(leaves) <= LEVEL && (arrives - leaves).abs() >= APART).then_some(leaves < arrives)
 }
 
 /// Attaches the corner `name` to the nodes `points`, each as `turns` says, and to the crossings `extra` of `l`. Returns the

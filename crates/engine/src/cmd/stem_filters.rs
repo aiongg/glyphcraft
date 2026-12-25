@@ -320,7 +320,7 @@ fn run_layers(s: &mut Session, p: &Params, label: &str, mut op: impl FnMut(&Cx, 
 
 /// `contours`, the paths of `layer`, with what the components draw that touch them or one another: together they are one
 /// shape, whose stems count. A mark that stands apart is not part of it. `None` when no component touches.
-fn with_parts(font: &Font, layer: &Layer, contours: &[Contour]) -> Option<Vec<Contour>> {
+pub(super) fn with_parts(font: &Font, layer: &Layer, contours: &[Contour]) -> Option<Vec<Contour>> {
     let bounds = |list: &[Contour]| {
         let boxes = list.iter().filter_map(|c| c.to_bez().ok()).filter(|b| b.elements().len() > 1).map(|b| b.bounding_box());
         boxes.reduce(|a, b| a.union(b))
