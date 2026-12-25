@@ -11,9 +11,10 @@
 //! the same code reuses the result instead of compiling it again. The result describes the font
 //! while that hash and the hash of the entries' stored code are unchanged
 //! ([`FeatureState::is_current`]): moving a node or editing a width keeps the diagnostics, an
-//! edit to the code or to the glyph set does not. One compile is kept per open document.
+//! edit to the code or to the glyph set does not, and neither does a change of an included file on disk, once it
+//! was looked for ([`crate::kept_files`]). One compile is kept per open document.
 //!
-//! The code is compiled once per document revision and master: `font.features.compile` and
+//! The code is compiled once per document revision, master and state of the included files: `font.features.compile` and
 //! Text Preview both build through [`build_previews`], which gives Edit View's font, Text
 //! Preview's font and the diagnostics from one compile, and each leaves its build in
 //! [`PreviewBuilds`] for the other to take.
@@ -52,14 +53,17 @@ pub struct FeatureState {
     pub source_hash: u64,
     /// The hash of the stored code of every entry, which the diagnostics' places are ranges of.
     pub code_hash: u64,
+    /// The included files the compile read ([`crate::kept_files::IncludesSeen::key`]).
+    pub includes: u64,
 }
 
 impl FeatureState {
-    /// The compile describes the document as it is now: it read this revision, or the compiler's input is the one it
-    /// read ([`FeatureState::source_hash`]). The answer for a later revision is kept per document, so asking again
-    /// each frame assembles the code once per edit.
+    /// The compile describes the document as it is now: it read this revision and the included files as they are, or the
+    /// compiler's input is the one it read ([`FeatureState::source_hash`]). The answer for a later revision is kept per
+    /// document, so asking again each frame assembles the code once per edit.
     pub fn is_current(&self, s: &Session, doc: &DocState) -> bool {
-        if self.revision == doc.revision {
+        let includes = s.includes_seen(doc).key;
+        if self.revision == doc.revision && self.includes == includes {
             return true;
         }
         // Zero: the code did not assemble, and nothing was hashed.
@@ -67,7 +71,7 @@ impl FeatureState {
             return false;
         }
         let answers = s.slot::<FeaturesSlot>().map(|f| f.answers.clone()).unwrap_or_default();
-        let key = (doc.revision, self.source_hash);
+        let key = (doc.revision, self.source_hash, includes);
         if let Some(known) = answers.lock().ok().and_then(|a| a.get(&doc.id).filter(|(k, _)| *k == key).map(|(_, same)| *same)) {
             return known;
         }
@@ -90,9 +94,8 @@ pub struct SharedBuild {
     /// The document revision ([`DocState::revision`]) the build read.
     pub revision: u64,
     pub master: String,
-    /// The hash `font.features.compile` keys its compiles with (see [`FeatureState::source_hash`]);
-    /// `None` for a build Text Preview made, which reads included files without hashing them.
-    pub source_hash: Option<u64>,
+    /// Stands for the included files as they were before the build ([`crate::kept_files::IncludesSeen::key`]).
+    pub includes: u64,
     pub result: Result<Arc<PreviewBuild>, Arc<CompileError>>,
 }
 
@@ -102,10 +105,10 @@ pub struct SharedBuild {
 pub struct PreviewBuilds(Arc<Mutex<HashMap<u64, Arc<SharedBuild>>>>);
 
 impl PreviewBuilds {
-    /// The build of `doc` at `revision` for `master`, if one was kept.
-    pub fn get(&self, doc: u64, revision: u64, master: &str) -> Option<Arc<SharedBuild>> {
+    /// The build of `doc` at `revision` for `master` with the included files `includes`, if one was kept.
+    pub fn get(&self, doc: u64, revision: u64, master: &str, includes: u64) -> Option<Arc<SharedBuild>> {
         let builds = self.0.lock().ok()?;
-        builds.get(&doc).filter(|b| b.revision == revision && b.master == master).cloned()
+        builds.get(&doc).filter(|b| b.revision == revision && b.master == master && b.includes == includes).cloned()
     }
 
     /// Keeps `build` as its document's last build, unless a build of a later revision is kept.
@@ -132,8 +135,8 @@ pub fn build_previews(font: &Font, master: &str, options: &Options) -> Result<Pr
     glyphcraft_compile::preview::layout_fonts_with(font, master, options)
 }
 
-/// Whether a document's last compile still describes it, by document id: for (revision, source hash).
-type Answers = Arc<Mutex<HashMap<u64, ((u64, u64), bool)>>>;
+/// Whether a document's last compile still describes it, by document id: for (revision, source hash, included files).
+type Answers = Arc<Mutex<HashMap<u64, ((u64, u64, u64), bool)>>>;
 
 /// A compile of one document revision and master done before `font.features.compile` asks for it
 /// ([`compile_ahead`]); the command of that revision and master takes it instead of compiling.
@@ -177,8 +180,8 @@ struct KeptTargets {
     revision: u64,
     /// `targets_key` of the font it read.
     key: Option<u64>,
-    /// The included files changed in the document then.
-    includes: glyphcraft_fea::IncludeTexts,
+    /// The included files, on disk and changed in the document, when it was made ([`crate::kept_files::IncludesSeen::key`]).
+    includes: u64,
     check: Arc<TargetCheck>,
 }
 
@@ -233,8 +236,8 @@ pub trait SessionFeaturesExt {
     /// Keeps `check` as the active document's check of every target, made on its font as it is.
     fn keep_target_check(&mut self, check: Arc<TargetCheck>);
 
-    /// The active document's last check of every target, while it describes the document: it read this revision, or the
-    /// code reads no tokens and nothing else it depends on changed.
+    /// The active document's last check of every target, while it describes the document: the included files are as they
+    /// were, and it read this revision, or the code reads no tokens and nothing else it depends on changed.
     fn target_check(&self) -> Option<Arc<TargetCheck>>;
 }
 
@@ -282,7 +285,7 @@ impl SessionFeaturesExt for Session {
 
     fn keep_target_check(&mut self, check: Arc<TargetCheck>) {
         let Some(doc) = self.active() else { return };
-        let includes = doc.changed_includes().clone();
+        let includes = self.includes_seen(doc).key;
         let (id, kept) = (doc.id, KeptTargets { revision: doc.revision, key: targets_key(&doc.font), includes, check });
         let open: Vec<u64> = self.documents().iter().map(|d| d.id).collect();
         let slot = self.slot_mut::<FeaturesSlot>();
@@ -297,11 +300,11 @@ impl SessionFeaturesExt for Session {
         let doc = self.active()?;
         let slot = self.slot::<FeaturesSlot>()?;
         let kept = slot.targets.get(&doc.id)?;
+        if kept.includes != self.includes_seen(doc).key {
+            return None;
+        }
         if kept.revision == doc.revision {
             return Some(Arc::clone(&kept.check));
-        }
-        if kept.includes != *doc.changed_includes() {
-            return None;
         }
         let wanted = kept.key?;
         let asked = (kept.revision, doc.revision);
@@ -340,6 +343,7 @@ mod tests {
                 preview_message: None,
                 source_hash: 0,
                 code_hash: 0,
+                includes: 0,
             },
         );
         let Some(state) = s.feature_state() else { panic!("no state kept") };

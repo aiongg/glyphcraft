@@ -1,0 +1,267 @@
+//! When a kept result still stands for the files it was made from.
+//!
+//! A preview, a picture or a compile that is kept for a document reads more than the font: the image and SVG files the
+//! font names, and the files its feature code includes. Another program can change those at any time, and the
+//! document's revision says nothing of it. So everything kept has one of two numbers beside the revision, and is used
+//! only while the number is the one of now:
+//!
+//! - [`FilesSeen::number`], from [`Session::files_seen`], for what draws from image and SVG files. The result reads them
+//!   through [`FilesSeen`], which notes each file it is asked for.
+//! - [`IncludesSeen::key`], from [`Session::includes_seen`], for what compiles feature code.
+//!
+//! # When the disk is asked
+//!
+//! A window asks for both numbers in every frame, so they are remembered. The disk is asked
+//!
+//! - after [`Session::look_again`]: when the window gets the focus, when a request of an agent or a script arrives, when
+//!   `font.features.compile` runs, and for a proof or a drawn font ([`crate::preview_font::drawn_font`]). Any other host
+//!   calls it when files beside its documents may have changed;
+//! - when the document is another one or gets another path, and for the included files at each new revision, whose code
+//!   may include others.
+//!
+//! A look compares the state of every file asked for since the number is there. While all are as they were the number
+//! stays, so a look that finds nothing new costs no work after it. One change, a file that is gone or one that is there
+//! at last gives a new number.
+//!
+//! A file's state is noted before it is read, so that a change in between is found by the next look.
+//!
+//! What is remembered holds for the folders that may be read on the calling thread ([`crate::file_access`]): a request
+//! that is confined to a folder has numbers of its own, and a file outside is missing for it.
+
+use std::collections::{HashMap, VecDeque};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
+
+use glyphcraft_color::{AssetError, AssetStore};
+use glyphcraft_compile::live::Included;
+
+use crate::cmd::features_compile::included_of;
+use crate::file_access::AutomationRoots;
+use crate::{DocState, Session};
+
+/// Most documents, each with the folders in force, whose files are remembered.
+const MAX_LOOKS: usize = 32;
+
+/// One counter for every session, so that no two looks share a number.
+static NEXT: AtomicU64 = AtomicU64::new(1);
+
+fn next() -> u64 {
+    NEXT.fetch_add(1, Ordering::Relaxed)
+}
+
+/// What is known of a file without reading it.
+#[derive(Clone, Copy, Debug)]
+enum State {
+    Version(u64),
+    Missing,
+    /// It is there, and the store cannot tell one state of it from another.
+    Unknown,
+}
+
+impl State {
+    fn of(store: &dyn AssetStore, path: &str) -> State {
+        match store.version(path) {
+            Some(version) => State::Version(version),
+            None if store.exists(path) => State::Unknown,
+            None => State::Missing,
+        }
+    }
+
+    /// Whether the file is certainly as it was.
+    fn same(self, then: State) -> bool {
+        match (self, then) {
+            (State::Version(a), State::Version(b)) => a == b,
+            (State::Missing, State::Missing) => true,
+            _ => false,
+        }
+    }
+}
+
+/// The image and SVG files beside the active document as the last look found them (see the module documentation). It
+/// asks the state of each file once; the bytes come from the store.
+pub struct FilesSeen {
+    store: Arc<dyn AssetStore>,
+    /// Shared by the looks that found nothing changed.
+    asked: Arc<Mutex<HashMap<String, State>>>,
+    number: u64,
+}
+
+impl FilesSeen {
+    fn new(store: Arc<dyn AssetStore>) -> FilesSeen {
+        FilesSeen { store, asked: Arc::default(), number: next() }
+    }
+
+    /// Stands for the state of all files asked for here: another number, and one of them may have changed.
+    pub fn number(&self) -> u64 {
+        self.number
+    }
+
+    /// The same files looked at again through `store`.
+    fn again(&self, store: Arc<dyn AssetStore>) -> FilesSeen {
+        let asked: Vec<(String, State)> =
+            self.asked.lock().unwrap_or_else(PoisonError::into_inner).iter().map(|(path, state)| (path.clone(), *state)).collect();
+        if asked.iter().all(|(path, then)| State::of(store.as_ref(), path).same(*then)) {
+            FilesSeen { store, asked: Arc::clone(&self.asked), number: self.number }
+        } else {
+            FilesSeen::new(store)
+        }
+    }
+
+    fn state(&self, path: &str) -> State {
+        let mut asked = self.asked.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(state) = asked.get(path) {
+            return *state;
+        }
+        let state = State::of(self.store.as_ref(), path);
+        asked.insert(path.to_string(), state);
+        state
+    }
+}
+
+impl AssetStore for FilesSeen {
+    fn read(&self, path: &str) -> Result<Arc<[u8]>, AssetError> {
+        self.state(path);
+        self.store.read(path)
+    }
+
+    fn exists(&self, path: &str) -> bool {
+        !matches!(self.state(path), State::Missing)
+    }
+
+    fn read_head(&self, path: &str, max: usize) -> Result<Arc<[u8]>, AssetError> {
+        self.state(path);
+        self.store.read_head(path, max)
+    }
+
+    /// As the last look found it; a file whose state cannot be told has another version after each look.
+    fn version(&self, path: &str) -> Option<u64> {
+        match self.state(path) {
+            State::Version(version) => Some(version),
+            State::Unknown => Some(self.number),
+            State::Missing => None,
+        }
+    }
+}
+
+/// The files a document's feature code includes, as the last look found them.
+#[derive(Debug)]
+pub struct IncludesSeen {
+    /// Stands for what the files hold and for which of them may be read. The same for all code that includes nothing.
+    pub key: u64,
+    /// `None` when there are more files than are followed; `key` is then another one after each look.
+    pub included: Option<Included>,
+}
+
+/// Whose files were looked at.
+struct Whose {
+    doc: Option<u64>,
+    path: Option<PathBuf>,
+    roots: Option<Arc<AutomationRoots>>,
+}
+
+impl Whose {
+    fn of(doc: Option<&DocState>) -> Whose {
+        Whose { doc: doc.map(|d| d.id), path: doc.and_then(|d| d.path.clone()), roots: crate::file_access::current() }
+    }
+
+    fn is(&self, doc: Option<&DocState>, roots: Option<&Arc<AutomationRoots>>) -> bool {
+        let same_roots = match (&self.roots, roots) {
+            (None, None) => true,
+            (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+            _ => false,
+        };
+        same_roots && self.doc == doc.map(|d| d.id) && self.path.as_deref() == doc.and_then(|d| d.path.as_deref())
+    }
+}
+
+/// A look with the turn it was made in, newest last.
+struct Kept<T> {
+    whose: Whose,
+    turn: u64,
+    seen: Arc<T>,
+}
+
+struct Looks<T>(Mutex<VecDeque<Kept<T>>>);
+
+impl<T> Default for Looks<T> {
+    fn default() -> Self {
+        Looks(Mutex::default())
+    }
+}
+
+impl<T> Looks<T> {
+    /// The look kept for `doc` and the folders in force, and its turn.
+    fn get(&self, doc: Option<&DocState>) -> Option<(u64, Arc<T>)> {
+        let roots = crate::file_access::current();
+        let kept = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        kept.iter().rev().find(|k| k.whose.is(doc, roots.as_ref())).map(|k| (k.turn, Arc::clone(&k.seen)))
+    }
+
+    /// Keeps `seen` in place of the look there was.
+    fn put(&self, doc: Option<&DocState>, turn: u64, seen: Arc<T>) {
+        let whose = Whose::of(doc);
+        let mut kept = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        kept.retain(|k| !k.whose.is(doc, whose.roots.as_ref()));
+        while kept.len() >= MAX_LOOKS {
+            kept.pop_front();
+        }
+        kept.push_back(Kept { whose, turn, seen });
+    }
+}
+
+/// What a session remembers of the files beside its documents.
+#[derive(Default)]
+pub(crate) struct KeptLooks {
+    /// Moves with each [`Session::look_again`].
+    turn: AtomicU64,
+    files: Looks<FilesSeen>,
+    /// With the revision whose code was read.
+    includes: Looks<(u64, Arc<IncludesSeen>)>,
+}
+
+impl std::fmt::Debug for KeptLooks {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "KeptLooks(turn {})", self.turn.load(Ordering::Relaxed))
+    }
+}
+
+impl Session {
+    /// The files beside the documents may have changed: the next [`Session::files_seen`] and [`Session::includes_seen`]
+    /// ask the disk.
+    pub fn look_again(&self) {
+        self.assets.looks.turn.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// The image and SVG files of the active document, for something that is kept: a store like [`Session::assets`]
+    /// that asks the state of a file once until [`Session::look_again`].
+    pub fn files_seen(&self) -> Arc<FilesSeen> {
+        let looks = &self.assets.looks;
+        let (turn, doc) = (looks.turn.load(Ordering::Relaxed), self.active());
+        let seen = match looks.files.get(doc) {
+            Some((then, seen)) if then == turn => return seen,
+            Some((_, seen)) => seen.again(self.assets()),
+            None => FilesSeen::new(self.assets()),
+        };
+        let seen = Arc::new(seen);
+        looks.files.put(doc, turn, Arc::clone(&seen));
+        seen
+    }
+
+    /// The files the feature code of `doc` includes, for something that is kept. They are read once for each revision,
+    /// and after [`Session::look_again`].
+    pub fn includes_seen(&self, doc: &DocState) -> Arc<IncludesSeen> {
+        let looks = &self.assets.looks;
+        let turn = looks.turn.load(Ordering::Relaxed);
+        if let Some((then, kept)) = looks.includes.get(Some(doc))
+            && then == turn
+            && kept.0 == doc.revision
+        {
+            return Arc::clone(&kept.1);
+        }
+        let included = included_of(doc);
+        let seen = Arc::new(IncludesSeen { key: included.as_ref().map_or_else(next, |i| i.key), included });
+        looks.includes.put(Some(doc), turn, Arc::new((doc.revision, Arc::clone(&seen))));
+        seen
+    }
+}

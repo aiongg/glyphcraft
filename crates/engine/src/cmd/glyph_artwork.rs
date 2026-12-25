@@ -165,7 +165,7 @@ fn glyph_artwork(s: &mut Session, v: &Value) -> Result<Value> {
         *master = src_master.to_string();
     }
 
-    let assets = s.assets();
+    let assets: Arc<dyn glyphcraft_color::AssetStore> = s.files_seen();
     let mut files = ColorFiles::default();
     let text = if dark { [1.0; 4] } else { crate::color_drawing::TEXT };
     let upm = f64::from(font.units_per_em.max(1));

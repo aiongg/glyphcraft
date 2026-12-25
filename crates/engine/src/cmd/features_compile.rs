@@ -68,7 +68,7 @@ const MAX_QUOTED_CHARS: usize = 300;
 const MAX_CLASS_DEPTH: usize = 64;
 /// Most names a class preview lists as not in the font.
 const MAX_UNKNOWN: usize = 1_000;
-/// Most included files whose modification times key a reused compile; code that includes more
+/// Most included files whose contents key a reused compile; code that includes more
 /// is compiled every time.
 const MAX_KEYED_INCLUDES: usize = 256;
 /// Most bytes of included files read to find the files they include in turn, for the same key.
@@ -266,27 +266,21 @@ struct BuildKey<'a> {
     doc: u64,
     revision: u64,
     master: &'a str,
-    /// The compile's cache key ([`FeatureState::source_hash`]).
-    hash: u64,
-    /// The code includes files from outside the assembly.
-    includes: bool,
-    /// Every included file is in `hash`; otherwise a kept build may have read other contents.
-    keyed: bool,
+    /// Stands for the included files ([`CheckContext::includes_key`]).
+    includes: u64,
     /// Compile even when a build of this revision is kept.
     force: bool,
 }
 
-/// The preview build of `key`'s revision and master: the one kept when there is one, else a new
-/// one, kept for Text Preview. A build Text Preview made is taken only for code that includes
-/// no files: it read them without keying them.
+/// The preview build of `key`'s revision, master and included files: the one kept when there is one, else a new one,
+/// kept for Text Preview.
 fn shared_build(
     font: &Font,
     options: &glyphcraft_compile::Options,
     builds: &PreviewBuilds,
     key: &BuildKey,
 ) -> std::result::Result<Arc<PreviewBuild>, Arc<CompileError>> {
-    let kept =
-        builds.get(key.doc, key.revision, key.master).filter(|b| !key.force && key.keyed && b.source_hash.map_or(!key.includes, |h| h == key.hash));
+    let kept = builds.get(key.doc, key.revision, key.master, key.includes).filter(|_| !key.force);
     if let Some(kept) = kept {
         return kept.result.clone();
     }
@@ -297,7 +291,7 @@ fn shared_build(
             doc: key.doc,
             revision: key.revision,
             master: key.master.to_string(),
-            source_hash: Some(key.hash),
+            includes: key.includes,
             result: result.clone(),
         });
     }
@@ -354,8 +348,7 @@ pub(crate) struct Includes<'a> {
     pub texts: &'a glyphcraft_fea::IncludeTexts,
 }
 
-/// Adds the modification time and length of each file the code includes from `dir`, or the text
-/// that stands for it, to `hasher`, following the includes of included files. An include is looked up both in `dir`
+/// Adds what each file the code includes from `dir` holds, or the text that stands for it, to `hasher`, following the includes of included files. An include is looked up both in `dir`
 /// and next to the file that names it, and may climb out of `dir`; an absolute path, and a file
 /// the files' [`glyphcraft_fea::IncludeCheck`] refuses, are skipped, as the compiler refuses them.
 /// Returns `false` when there were more files or bytes than [`MAX_KEYED_INCLUDES`] and
@@ -403,8 +396,7 @@ fn hash_included_files(files: &glyphcraft_fea::VirtualFiles, dir: &std::path::Pa
                     false.hash(hasher);
                     continue;
                 };
-                meta.len().hash(hasher);
-                meta.modified().ok().hash(hasher);
+                meta.is_file().hash(hasher);
                 if !meta.is_file() {
                     continue;
                 }
@@ -414,10 +406,12 @@ fn hash_included_files(files: &glyphcraft_fea::VirtualFiles, dir: &std::path::Pa
                 let limit = u64::try_from(remaining).unwrap_or(u64::MAX).saturating_add(1);
                 let mut bytes = Vec::new();
                 let Ok(file) = std::fs::File::open(&real) else {
+                    false.hash(hasher);
                     continue;
                 };
                 // A file that cannot be read fails the compile the same way each time.
                 let readable = file.take(limit).read_to_end(&mut bytes).is_ok();
+                (readable, &bytes).hash(hasher);
                 read_bytes = read_bytes.saturating_add(bytes.len());
                 if read_bytes > MAX_KEYED_INCLUDE_BYTES {
                     return false;
@@ -433,20 +427,39 @@ fn hash_included_files(files: &glyphcraft_fea::VirtualFiles, dir: &std::path::Pa
     true
 }
 
-/// The files the feature code of `font` includes, read now, for a build that is kept while they stay as they
-/// are; `None` when there are more of them than [`hash_included_files`] follows.
-pub(crate) fn included(font: &Font, from: &Includes<'_>) -> Option<Included> {
-    let code: Vec<&str> = feature_code(font).filter(|code| include_names(code).next().is_some()).collect();
+/// The code the instances add or put in place of the font's, in the build of an instance.
+fn instance_code(font: &Font) -> impl Iterator<Item = &str> {
+    use glyphcraft_features::params::{ADD_CLASS, ADD_FEATURE, ADD_PREFIX, REPLACE_CLASS, REPLACE_FEATURE, REPLACE_PREFIX};
+    let code = [ADD_CLASS, ADD_FEATURE, ADD_PREFIX, REPLACE_CLASS, REPLACE_FEATURE, REPLACE_PREFIX];
+    let params = font.instances.iter().flat_map(|i| &i.params.0);
+    params.filter(move |p| !p.disabled && code.contains(&p.name.as_str())).filter_map(|p| p.value.as_str())
+}
+
+/// The files the feature code of `font` includes, read now ([`crate::kept_files`] says when); `None` when there are more
+/// of them than [`hash_included_files`] follows.
+fn included(font: &Font, from: &Includes<'_>) -> Option<Included> {
+    let code: Vec<&str> = feature_code(font).chain(instance_code(font)).filter(|code| include_names(code).next().is_some()).collect();
+    if code.is_empty() {
+        return Some(Included::default());
+    }
+    let mut hasher = DefaultHasher::new();
+    // With a check the compiler says less of a file it does not read, also without a folder.
+    crate::file_access::include_check().is_some().hash(&mut hasher);
     // Without a folder the compiler refuses the code, whatever is on disk.
-    let Some(dir) = from.dir.filter(|_| !code.is_empty()) else { return Some(Included::default()) };
+    let Some(dir) = from.dir else { return Some(Included { key: hasher.finish(), code: Vec::new() }) };
     let mut files = glyphcraft_fea::VirtualFiles::new("features.fea", &code.join("\n")).ok()?;
     if let Some(check) = crate::file_access::include_check() {
         files = files.with_include_check(check);
     }
     files = files.with_include_texts(from.texts.clone());
-    let (mut hasher, mut texts) = (DefaultHasher::new(), Vec::new());
-    files.include_check().is_some().hash(&mut hasher);
+    let mut texts = Vec::new();
     hash_included_files(&files, dir, &mut hasher, &mut texts).then(|| Included { key: hasher.finish(), code: texts })
+}
+
+/// [`included`] for the code of `doc`, from the folder its compile reads.
+pub(crate) fn included_of(doc: &crate::DocState) -> Option<Included> {
+    let dir = doc.path.as_deref().and_then(super::shared::source_feature_dir);
+    included(&doc.font, &Includes { dir: dir.as_deref(), texts: doc.changed_includes() })
 }
 
 // ── Compile ─────────────────────────────────────────────────────────────────────────────────────
@@ -500,8 +513,6 @@ pub(crate) struct Prepared {
     pub hash: u64,
     /// [`FeatureState::code_hash`]: the stored code of every entry.
     pub code_hash: u64,
-    /// The code includes files from outside the assembly.
-    pub includes: bool,
     /// Every included file is in `hash`.
     pub keyed: bool,
 }
@@ -565,7 +576,7 @@ pub(crate) fn prepare(
     for entry in features.prefixes.iter().chain(&features.classes).chain(&features.features) {
         entry.code.hash(&mut stored);
     }
-    Ok(Prepared { map: assembly.map, files, hash, code_hash: stored.finish(), includes, keyed })
+    Ok(Prepared { map: assembly.map, files, hash, code_hash: stored.finish(), keyed })
 }
 
 /// Whether the code includes files that are not in `files`.
@@ -592,6 +603,8 @@ fn compile(s: &mut Session, raw: &Value) -> Result<Value> {
     }
     let p = Params::new("font.features.compile", raw)?;
     let force = p.bool_or("force", false)?;
+    // The person may have changed an included file in another program a moment ago.
+    s.look_again();
     let cx = super::features_check::check_context(s)?;
     let doc = s.doc()?;
     let (doc_id, revision) = (doc.id, doc.revision);
@@ -599,7 +612,8 @@ fn compile(s: &mut Session, raw: &Value) -> Result<Value> {
     let master = master_id(&p, font, p.opt_str("master")?)?;
     let targets = targets_param(&p, font)?;
     let confined = crate::file_access::current().is_some();
-    let ahead = s.ahead_compile_of(doc_id).filter(|a| !force && a.revision == revision && a.state.master == master && a.confined == confined);
+    let same = |a: &AheadCompile| a.revision == revision && a.state.master == master && a.state.includes == cx.includes_key && a.confined == confined;
+    let ahead = s.ahead_compile_of(doc_id).filter(|a| !force && same(a));
     let check = match targets {
         None => None,
         Some((targets, all)) => Some(match ahead.as_ref().and_then(|a| a.targets.clone()).filter(|_| all) {
@@ -715,13 +729,13 @@ fn compile_state(
     let mut cached = false;
     let mut preview_message = None;
     let mut state = match prepare(font, &font.features, master, &cx.includes(), &values) {
-        Err(FeatureError::Code(diagnostics)) => FeatureState { revision, master: master.to_string(), diagnostics, ..FeatureState::default() },
+        Err(FeatureError::Code(diagnostics)) => FeatureState { master: master.to_string(), diagnostics, ..FeatureState::default() },
         Err(e @ (FeatureError::NotYetImplemented(_) | FeatureError::Unsupported(_))) => return Err(feature_error(p, e)),
         Err(other) => {
-            FeatureState { revision, master: master.to_string(), diagnostics: vec![request_diagnostic(other.to_string())], ..FeatureState::default() }
+            FeatureState { master: master.to_string(), diagnostics: vec![request_diagnostic(other.to_string())], ..FeatureState::default() }
         }
-        Ok(Prepared { map, files, hash, code_hash, includes, keyed: includes_keyed }) => {
-            let key = BuildKey { doc: of.doc, revision, master: of.master, hash, includes, keyed: includes_keyed, force: of.force };
+        Ok(Prepared { map, files, hash, code_hash, keyed: includes_keyed }) => {
+            let key = BuildKey { doc: of.doc, revision, master: of.master, includes: cx.includes_key, force: of.force };
             match previous.filter(|prev| !of.force && includes_keyed && prev.source_hash == hash && prev.master == master) {
                 Some(prev) => {
                     cached = true;
@@ -733,7 +747,7 @@ fn compile_state(
                     // same revision of the document.
                     let preview = if diagnostics.iter().any(|d| d.diagnostic.is_error()) {
                         None
-                    } else if prev.revision == revision {
+                    } else if prev.revision == revision && prev.includes == cx.includes_key {
                         preview_message.clone_from(&prev.preview_message);
                         prev.preview.clone()
                     } else {
@@ -742,11 +756,10 @@ fn compile_state(
                             Err(_) => build_preview(font, master, &preview_options, &mut preview_message),
                         }
                     };
-                    FeatureState { revision, diagnostics, preview, code_hash, ..prev.as_ref().clone() }
+                    FeatureState { diagnostics, preview, code_hash, ..prev.as_ref().clone() }
                 }
                 None => match compiler_order(font, &cx.glyph_data) {
                     Err(d) => FeatureState {
-                        revision,
                         master: master.to_string(),
                         diagnostics: vec![EntryDiagnostic { place: None, diagnostic: d }],
                         source_hash: hash,
@@ -775,14 +788,13 @@ fn compile_state(
                             }
                         };
                         FeatureState {
-                            revision,
                             master: master.to_string(),
                             preview,
                             features,
                             diagnostics,
-                            preview_message: None,
                             source_hash: hash,
                             code_hash,
+                            ..FeatureState::default()
                         }
                     }
                 },
@@ -790,6 +802,7 @@ fn compile_state(
         }
     };
     state.preview_message = preview_message;
+    (state.revision, state.includes) = (revision, cx.includes_key);
     let targets = if of.targets { Some(Arc::new(check_targets(font, &font.features, cx, all_targets(font))?)) } else { None };
     Ok(AheadCompile { doc: of.doc, revision, state, cached, confined: crate::file_access::current().is_some(), targets })
 }
