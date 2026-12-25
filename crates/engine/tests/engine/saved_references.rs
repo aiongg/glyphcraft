@@ -437,6 +437,32 @@ fn hints_stay_when_the_drawing_comes_from_another_document() {
     }
 }
 
+/// Both documents have the same guide, linked to a node that is another one in the drawing it goes to.
+#[test]
+fn a_guide_both_documents_have_names_what_it_names_in_the_drawing_taken() {
+    let (left, _, _) = saved("guide-left");
+    let (right, _, _) = saved("guide-right");
+    let mut s = Session::new();
+    for dir in [&left, &right] {
+        run(&mut s, "file.open", json!({ "path": dir.join("Test.glyphspackage") }));
+    }
+    s.edit("edit", |font| {
+        let mut g = font.glyph_mut("A")?;
+        if let Shape::Path(path) = &mut g.layer_mut("m01").unwrap().shapes[0] {
+            path.nodes[3].y = 750.0;
+            path.nodes.push(Node::new(100.0, 350.0, NodeKind::Line));
+        }
+        Ok(())
+    })
+    .unwrap();
+    let sides = json!({"left": {"document": 0}, "right": {"document": 1}, "row": {"category": "glyph", "key": "A"}});
+    run(&mut s, "compareFonts.useLeft", sides);
+    assert_eq!(held(&mut s), ALL);
+    for dir in [left, right] {
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}
+
 /// The drawing between two others that are as the letter was takes the place of its own, whose hints and links stay.
 #[test]
 fn hints_stay_when_the_drawing_is_interpolated_again() {
@@ -487,23 +513,90 @@ fn what_another_program_did_to_the_file_leaves_everything_on_its_node() {
     }
 }
 
-/// The letter was changed here in ways that leave all numbers as they are, and by nobody in the file. With everything taken from
-/// there, all of it is as the file has it, also what named the node that was moved.
+/// The letter was drawn anew here with the same number for everything, and got more that names its nodes; nobody changed the file. With
+/// all of it or the outline alone taken from there, what the file has too names what it names there, also where the masters of the file
+/// have other ids. What only the document has loses its nodes.
 #[test]
 fn a_letter_taken_back_from_the_file_names_what_it_names_there() {
-    let (dir, path, mut s) = saved("same");
-    s.edit("edit", |font| {
-        let mut g = font.glyph_mut("A")?;
-        if let Shape::Path(path) = &mut g.layer_mut("m01").unwrap().shapes[0] {
-            path.nodes.iter_mut().take(2).for_each(|node| node.y = -20.0);
-            path.nodes.push(Node::new(100.0, 350.0, NodeKind::Line));
+    for (all, other_ids) in [(true, false), (false, false), (true, true), (false, true)] {
+        let (dir, path, mut s) = saved("same");
+        let local = run(&mut s, "guide.add", json!({"glyph": "A", "x": 300, "angle": 90}))["guide"].clone();
+        run(&mut s, "guide.makePowerGuide", json!({"glyph": "A", "guides": [local], "nodes": [[2, 0]]}));
+        let global = run(&mut s, "guide.addGlobal", json!({"x": 200, "angle": 90}))["guide"].clone();
+        run(&mut s, "guide.makePowerGuide", json!({"glyph": "A", "guides": [global], "nodes": [[0, 2]]}));
+        run(&mut s, "edit.storeSelection", json!({"glyph": "A", "name": "more", "points": [[0, 1]], "shapes": [1]}));
+        s.edit("edit", |font| {
+            let mut g = font.glyph_mut("A")?;
+            let layer = g.layer_mut("m01").unwrap();
+            for shape in &mut layer.shapes {
+                let Shape::Path(path) = shape else { continue };
+                path.nodes.iter_mut().for_each(|node| (node.x, node.y) = (node.x + 7.0, node.y - 20.0));
+                path.nodes.push(Node::new(path.nodes[0].x, 250.0, NodeKind::Line));
+            }
+            layer.shapes.push(Shape::Component(Component::new("B", 30.0, 0.0)));
+            Ok(())
+        })
+        .unwrap();
+        if other_ids {
+            for file in std::fs::read_dir(&path).unwrap().chain(std::fs::read_dir(path.join("glyphs")).unwrap()) {
+                let file = file.unwrap().path();
+                if file.is_file() {
+                    let text = std::fs::read_to_string(&file).unwrap();
+                    std::fs::write(&file, text.replace("m01", "m07")).unwrap();
+                }
+            }
         }
-        Ok(())
-    })
-    .unwrap();
+        let take = if all {
+            json!("all")
+        } else {
+            let found = run(&mut s, "document.compareWithFile", json!({ "path": path }));
+            let outlines = found["changes"].as_array().unwrap().iter().filter(|one| one["glyph"] == "A" && one["field"] == "outlines");
+            let ids: Vec<Value> = outlines.map(|one| one["id"].clone()).collect();
+            assert_eq!(ids.len(), 1, "{found}");
+            json!(ids)
+        };
+        run(&mut s, "document.mergeFromFile", json!({"path": path, "take": take}));
+        let mut expected = ALL.to_vec();
+        if !all {
+            expected.push("stored B");
+        }
+        assert_eq!(held(&mut s), expected, "everything taken: {all}, other ids: {other_ids}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+/// A program that doesn't know links and stored selections drew more nodes and a guide of its own, and left the numbers as they were.
+#[test]
+fn what_a_program_left_as_it_was_follows_the_nodes() {
+    let (dir, path, mut s) = saved("unaware");
     let mut other = Session::new();
     run(&mut other, "file.open", json!({ "path": path }));
-    run(&mut other, "glyph.newGlyph", json!({"name": "another"}));
+    let selections = other.font().unwrap().glyph("A").unwrap().info.user_data.clone();
+    other
+        .edit("draw", |font| {
+            let mut g = font.glyph_mut("A")?;
+            for shape in &mut g.layer_mut("m01").unwrap().shapes {
+                if let Shape::Path(path) = shape {
+                    path.nodes.insert(1, Node::new(path.nodes[0].x + 50.0, 0.0, NodeKind::Line));
+                }
+            }
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(held(&mut other), ALL);
+    other
+        .edit("leave", |font| {
+            font.glyph_mut("A")?.info.user_data = selections;
+            let master = &mut Arc::make_mut(&mut font.masters)[0];
+            guide_data::set_line_links(master, &[(MetricLine { metric: 0, zone: false }, Link::global("A", 0, 1))]).unwrap();
+            let mut plain = master.guides[0].clone();
+            guide_data::set_links(&mut plain, &[]).unwrap();
+            guide_data::set_links(&mut master.guides[0], &[Link::global("A", 2, 3)]).unwrap();
+            master.guides.insert(0, plain);
+            Ok(())
+        })
+        .unwrap();
+    assert_ne!(held(&mut other), ALL);
     run(&mut other, "file.save", json!({}));
     run(&mut s, "file.reviewExternalChanges", json!({"accept": "all"}));
     assert_eq!(layer(&s).shapes, layer(&other).shapes);

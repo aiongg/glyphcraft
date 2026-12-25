@@ -45,6 +45,7 @@ use std::sync::Arc;
 
 use glyphcraft_model::attach;
 use glyphcraft_model::corner::{CornerTarget, corner_hint};
+use glyphcraft_model::guide_data::{Link, MetricLine};
 use glyphcraft_model::plist::Value;
 use glyphcraft_model::{Font, Glyph, Hint, Kept, Layer, LayerSide, Node, Path, Renamed, Shape, hints_before};
 
@@ -120,6 +121,21 @@ impl Upkeep {
     }
 }
 
+/// What lies outside of the layers and names nodes by the same numbers in the document and in the file an edit takes parts of. It
+/// follows the nodes, since the program that wrote the file may not know it. Where its node is gone, its number stands if the drawing
+/// has the shape there that the file has there: in the file it is the right one.
+#[derive(Clone, Debug, Default)]
+pub struct InFile {
+    /// By glyph and layer id, of the layer's outline and of its background: whether the shape at each index is the one the file has there.
+    pub drawn: HashMap<String, HashMap<String, [Vec<bool>; 2]>>,
+    /// By glyph, the names of its stored selections.
+    pub selections: HashMap<String, HashSet<String>>,
+    /// The global guides, by the id of their master and their index after the edit.
+    pub guides: HashSet<(String, usize)>,
+    /// The links of the metric lines, by the id of their master and the line after the edit.
+    pub lines: HashSet<(String, MetricLine, Link)>,
+}
+
 /// What a command says of its own edit: which hints it renumbered itself, which layers it put back, and the glyphs it renamed.
 #[derive(Clone, Debug, Default)]
 pub struct Renumbered {
@@ -127,11 +143,12 @@ pub struct Renumbered {
     sides: HashSet<(String, String, bool)>,
     /// The layers put back as an earlier state of the document or a file has them, (glyph, layer id): what their hints and guides
     /// name is right as it is. With an empty layer id, the glyph's own data. With an empty glyph, the global guides of the master
-    /// of that id; with both empty, the metric lines of all masters.
+    /// of that id.
     pub states: HashSet<(String, String)>,
-    /// As in `states`, the lists from outside of a layer that say the same in the document and in the file the edit took parts of.
-    /// What they name follows the nodes, and where its node is gone it stands: then the number may be the one in the file's drawing.
-    in_file: HashSet<(String, String)>,
+    /// The ids of the masters whose metric lines have the links of a file, which are right as they are.
+    lines: HashSet<String>,
+    /// What says the same in the document and in the file the edit took parts of.
+    pub in_file: InFile,
     /// Whether the edit removes overlaps, so that what was on a node it took away moves to the nearest one it made.
     pub overlap: bool,
     /// By name after the edit, the name a renamed glyph had before it; `None` for a glyph made under a
@@ -180,14 +197,13 @@ impl Renumbered {
         !self.states.is_empty() && self.states.contains(&(glyph.to_string(), layer.to_string()))
     }
 
-    /// Lists a glyph's own data (no layer id), the global guides of the master `layer` (no glyph) or the metric lines (neither) as
-    /// the same in the file.
-    pub fn same_in_file(&mut self, glyph: &str, layer: &str) {
-        self.in_file.insert((glyph.to_string(), layer.to_string()));
+    /// Lists the metric lines of the master of this id as having the links of a file.
+    pub fn put_back_lines(&mut self, master: &str) {
+        self.lines.insert(master.to_string());
     }
 
-    pub fn is_same_in_file(&self, glyph: &str, layer: &str) -> bool {
-        !self.in_file.is_empty() && self.in_file.contains(&(glyph.to_string(), layer.to_string()))
+    pub fn has_lines_put_back(&self, master: &str) -> bool {
+        self.lines.contains(master)
     }
 }
 
