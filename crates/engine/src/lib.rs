@@ -650,11 +650,16 @@ pub struct Session {
     journal: Vec<(String, Value)>,
     depth: u32,
     /// The layer sides the running command renumbered the hints of itself, which the hint upkeep leaves alone, and those
-    /// whose paths it combined ([`Session::hints_renumbered`]), by document id.
+    /// whose paths it combined ([`Session::hints_renumbered`]), by document id, since the last upkeep.
     renumbered: BTreeMap<u64, glyphcraft_hinting::Renumbered>,
-    /// The glyphs the running command renamed so far, by document id; the hint upkeep compares each with the one
+    /// The glyphs the running command renamed since the last hint upkeep, by document id; that compares each with the one
     /// it was.
     renamed: HashMap<u64, GlyphRenames>,
+    /// The font of each document up to which the running command's hints are kept on their nodes: the one before the
+    /// command, then the one each step left ([`Session::keep_hints`]).
+    hints_from: HashMap<u64, Arc<Font>>,
+    /// What the hint upkeep of the running command removed, unlinked or moved so far, by document id.
+    hint_reports: BTreeMap<u64, glyphcraft_hinting::RemapReport>,
     /// What the running command wrote to files or took back from them ([`Session::note_file`]).
     saves: Vec<SavedFont>,
     untitled: u32,
@@ -1465,6 +1470,8 @@ impl Session {
         self.depth = 1;
         self.renumbered.clear();
         self.renamed.clear();
+        self.hints_from = self.docs.iter().filter(|_| spec.journal).map(|doc| (doc.id, Arc::clone(&doc.font))).collect();
+        self.hint_reports.clear();
         self.saves.clear();
         self.dropped_steps.clear();
         self.elsewhere = false;
@@ -1477,6 +1484,7 @@ impl Session {
                 .and_then(|v| accept(self).map(|()| v)),
             Err(panic) => Err(EngineError::Internal(format!("`{id}` failed unexpectedly: {panic}"))),
         };
+        self.hints_from.clear();
         // What an edit created that a UFO document's file cannot hold (previews and queries skip it).
         let result = match (result, &snapshot) {
             (Ok(v), Some((before, ..))) if record => Ok(cmd::format_warnings::attach(&self.docs, before, id, v)),
@@ -1537,17 +1545,12 @@ impl Session {
     /// write it, and a version of the file put back, is no change to follow ([`since_saves`]).
     ///
     /// Then the hint node references of every layer whose nodes the command changed are kept on
-    /// the same nodes ([`hint_upkeep`]); what that removed or unlinked is returned.
+    /// the same nodes ([`Session::keep_hints`]); what that removed or unlinked is returned.
     fn realign_after(&mut self, id: &str, before: Option<&[DocState]>) -> Result<glyphcraft_hinting::RemapReport> {
-        let mut says = std::mem::take(&mut self.renumbered);
-        let renamed = std::mem::take(&mut self.renamed);
         let saves = std::mem::take(&mut self.saves);
-        let mut upkeep = glyphcraft_hinting::RemapReport::default();
-        says.values().for_each(|of_doc| upkeep.extend(of_doc.report.clone()));
-        let Some(before) = before else { return Ok(upkeep) };
-        if matches!(id, "edit.undo" | "edit.redo") {
-            return Ok(upkeep);
-        }
+        let Some(before) = before.filter(|_| !matches!(id, "edit.undo" | "edit.redo")) else {
+            return Ok(glyphcraft_hinting::RemapReport::default());
+        };
         self.follow_first_drawings(before);
         let stamp = self.stamp();
         let data = self.docs.iter().map(|doc| self.glyph_data_of(doc)).collect::<Result<Vec<_>>>()?;
@@ -1556,13 +1559,52 @@ impl Session {
             if let Some(font) = realigned(id, &since_saves(&old.font, doc.id, &saves), &doc.font, data, stamp.as_deref())? {
                 doc.font = font;
             }
-            let mut says = says.remove(&doc.id).unwrap_or_default();
-            says.set_renames(&renamed.get(&doc.id).map(GlyphRenames::pairs).unwrap_or_default());
-            if let Some(font) = hint_upkeep(id, &old.font, &doc.font, &says, &mut upkeep)? {
-                doc.font = font;
-            }
         }
+        self.keep_hints(id)?;
+        let mut upkeep = glyphcraft_hinting::RemapReport::default();
+        std::mem::take(&mut self.hint_reports).into_values().for_each(|of_doc| upkeep.extend(of_doc));
         Ok(upkeep)
+    }
+
+    /// Keeps the hint node references of every layer whose nodes changed on the same nodes ([`hint_upkeep`]), in each open
+    /// document: against the font the last call left, or the one before the running command. `command.batch` and macros call
+    /// this after each step, and every command ends with it: over several steps an outline that changed its nodes and then
+    /// moved, or that was edited after a command wrote its references, could not be followed.
+    ///
+    /// Not while a step is made on several masters (`cmd::every_master`): that can still put layers back.
+    pub(crate) fn keep_hints(&mut self, id: &str) -> Result<()> {
+        let mut says = std::mem::take(&mut self.renumbered);
+        let renamed = std::mem::take(&mut self.renamed);
+        for (doc, says) in &mut says {
+            self.hint_reports.entry(*doc).or_default().extend(std::mem::take(&mut says.report));
+        }
+        for doc in &mut self.docs {
+            // A document the command opened is followed from here on.
+            if let Some(old) = self.hints_from.get(&doc.id) {
+                let mut says = says.remove(&doc.id).unwrap_or_default();
+                says.set_renames(&renamed.get(&doc.id).map(GlyphRenames::pairs).unwrap_or_default());
+                if let Some(font) = hint_upkeep(id, old, &doc.font, &says, self.hint_reports.entry(doc.id).or_default())? {
+                    doc.font = font;
+                    if self.depth > 0 {
+                        // The steps to come may ask for what is kept by revision.
+                        doc.bump_revision();
+                    }
+                }
+            }
+            self.hints_from.insert(doc.id, Arc::clone(&doc.font));
+        }
+        Ok(())
+    }
+
+    /// Tells the session that the running command put document `doc` back to a font whose hints are on their nodes as it is,
+    /// so nothing it did before is followed.
+    pub(crate) fn hints_as_put_back(&mut self, doc: u64) {
+        self.renumbered.remove(&doc);
+        self.renamed.remove(&doc);
+        self.hint_reports.remove(&doc);
+        if let Some(font) = self.docs.iter().find(|d| d.id == doc).map(|d| Arc::clone(&d.font)) {
+            self.hints_from.insert(doc, font);
+        }
     }
 
     /// Gives the parts of built letters that command `id` drew first their default anchors
@@ -1592,8 +1634,8 @@ impl Session {
     }
 
     /// Tells the session what the running command did to layer sides of the active document. It
-    /// renumbered the hints of those in `done` itself, for the edit it made: the hint upkeep after
-    /// the command leaves them alone, and `done.report` is returned with its own. The paths of those
+    /// renumbered the hints of those in `done` itself, for the edit it made: the next hint upkeep
+    /// ([`Session::keep_hints`]) leaves them alone, and `done.report` is returned with its own. The paths of those
     /// `done` calls merged were combined with each other, which moves instructions on nodes that went.
     /// Steps of a command add to the same lists.
     pub(crate) fn hints_renumbered(&mut self, done: glyphcraft_hinting::Renumbered) {

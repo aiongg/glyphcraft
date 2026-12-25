@@ -630,8 +630,8 @@ fn decompose_components(s: &mut Session, value: &Value) -> Result<Value> {
 
 /// `new`, made from `old` (a layer of glyph `glyph`) by fitting corners, with its PostScript hints
 /// and TrueType instructions moved to where their nodes went. Fitting keeps the other corners and
-/// attachments on their nodes itself, so the session's hint upkeep, which compares whole hint
-/// lists, cannot follow them.
+/// attachments on their nodes itself, so the session's hint upkeep, which leaves a layer with
+/// changed hints alone, cannot follow them.
 fn keep_path_hints(old: &Layer, mut new: Layer, glyph: &str, report: &mut glyphcraft_hinting::RemapReport) -> Layer {
     // Without shapes only the hints that count paths are followed: no corner or attachment.
     let on_paths = |h: &Hint| glyphcraft_hinting::follows_nodes(h, &[]);
