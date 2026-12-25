@@ -741,14 +741,19 @@ impl Places {
         self.old_models_due = true;
     }
 
+    /// The name of the weight one holds when it lies between masters and has no drawing that is open.
+    pub fn between(&self) -> Option<String> {
+        let weight = self.doc.as_ref()?.weights.get(self.active().focus.weight)?;
+        weight.drawn.is_none().then(|| weight.name.clone())
+    }
+
     /// Points the old window at the letter and weight one holds: commands of the menus take their targets from it.
     /// Edit while one draws, and Glyphs, keep it there themselves; beside Edit, Glyphs takes it only for the command.
     pub fn point(&self, app: &mut GlyphCraftApp) {
         let slot = self.active();
+        app.view.between = self.between();
         let Some(doc) = &self.doc else { return };
-        let weight = doc.weights.get(slot.focus.weight);
-        app.view.between = weight.filter(|w| w.drawn.is_none()).map(|w| w.name.clone());
-        let master = weight.and_then(|w| w.nearest());
+        let master = doc.weights.get(slot.focus.weight).and_then(|w| w.nearest());
         if !slot.points_itself() {
             point(app, &slot.focus.glyph, master);
         } else if slot.place == super::glyphs::DEF.id && self.other(self.on_second) == Some(super::edit::DEF.id) {
@@ -998,6 +1003,7 @@ impl Places {
 /// Shows the window for one frame. The state is taken out of the app for the pass, so places can be lent both.
 pub fn show(app: &mut GlyphCraftApp, ui: &mut Ui) {
     let Some(mut places) = app.places.take() else { return };
+    app.view.between = places.between();
     let begun = timing::clock();
     // Before a place reads the font.
     places.give_left(app);

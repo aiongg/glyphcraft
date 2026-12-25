@@ -137,9 +137,10 @@ impl PartChoice {
     }
 }
 
-/// The letter that is open to draw in, on the layer and the side in use; `None` while it is locked, and where none is open.
-fn open_part(app: &GlyphCraftApp) -> Option<Part> {
-    if !app.targets_chosen() || app.font_view_shows() || !crate::places::frame::letter_open(app) {
+/// The letter that is open to draw in, on the layer and the side in use; `None` while it is locked, and where none is
+/// open, as between two masters.
+pub(crate) fn open_part(app: &GlyphCraftApp) -> Option<Part> {
+    if app.between().is_some() || !app.targets_chosen() || app.font_view_shows() || !crate::places::frame::letter_open(app) {
         return None;
     }
     let target = tools::target(&app.session, &app.view)?;
