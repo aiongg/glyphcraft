@@ -55,6 +55,7 @@ mod autotrace;
 mod availability;
 mod avar_instantiate;
 mod axes;
+mod axis_ends;
 mod axis_points;
 mod axis_range;
 mod background_layers;

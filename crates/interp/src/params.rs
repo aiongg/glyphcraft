@@ -156,7 +156,12 @@ fn read_mappings(value: &Value) -> Result<Vec<AxisMapping>, InterpError> {
 /// The font's Axis Mappings, as (axis tag, `(external, internal)` points sorted by external
 /// value), in the parameter's order.
 pub fn axis_mappings(font: &Font) -> Result<Vec<AxisMapping>, InterpError> {
-    match font.info.params.get(AXIS_MAPPINGS) {
+    axis_mappings_in(&font.info.params)
+}
+
+/// The same of `params`, a font's or those of a variable font setting with mappings of its own.
+pub fn axis_mappings_in(params: &Params) -> Result<Vec<AxisMapping>, InterpError> {
+    match params.get(AXIS_MAPPINGS) {
         Some(value) => read_mappings(value),
         None => Ok(Vec::new()),
     }
