@@ -1227,7 +1227,7 @@ fn a_font_whose_included_files_were_not_written_stays_open_and_the_message_names
     run(&mut t, "font.features.setIncluded", json!({"include": "caps.fea", "code": "feature smcp { sub o by n.sc; } smcp;\n"}));
     let app = &mut t.app;
     assert!(crate::app::close::fired(app, &CommandRef::with_params("file.close", json!({}))));
-    app.closing.from_window = true;
+    app.closing.from_window = Some(glyphcraft_engine::file_access::Scope::PERSON);
     app.sent.push(Msg::Shell(CommandRef::with_params("window.closePrompt", json!({"answer": "save"}))));
     app.drain();
     app.run_now(Msg::Shell(CommandRef::with_params("window.fileQuestion", json!({"answer": "fontOnly"}))), false).unwrap();
