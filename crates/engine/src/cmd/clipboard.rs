@@ -399,7 +399,7 @@ fn open_path(path: &Path, run: &[&Segment]) -> Option<Path> {
     if let Some(last) = nodes.last_mut() {
         last.smooth = false;
     }
-    Some(Path { closed: false, nodes, info: path.info.clone(), extra: path.extra.clone() })
+    Some(Path { id: Default::default(), closed: false, nodes, info: path.info.clone(), extra: path.extra.clone() })
 }
 
 // ── Paste ───────────────────────────────────────────────────────────────────────────────────────

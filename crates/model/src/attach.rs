@@ -131,7 +131,7 @@ impl CapHint {
             d.insert("scale", pair(vec![float(self.scale.x), float(self.scale.y)]));
         }
         d.insert("type", Value::String(Str::new(CAP_HINT)));
-        Hint { family: Family::Glyphs, value: Value::Dict(d) }
+        Hint::new(Family::Glyphs, Value::Dict(d))
     }
 }
 
@@ -160,7 +160,7 @@ impl SegmentHint {
         d.insert("name", Value::String(Str::new(self.name.clone())));
         d.insert("origin", Value::Array(Array { items: vec![int(self.shape), int(self.node)], layout: Layout::Compact, ..Default::default() }));
         d.insert("type", Value::String(Str::new(kind)));
-        Hint { family: Family::Glyphs, value: Value::Dict(d) }
+        Hint::new(Family::Glyphs, Value::Dict(d))
     }
 }
 

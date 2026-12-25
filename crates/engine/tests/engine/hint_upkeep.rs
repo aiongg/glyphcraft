@@ -218,7 +218,7 @@ fn an_unreadable_hint_leaves_the_others_following_their_nodes() {
     use glyphcraft_engine::model::plist::openstep;
     use glyphcraft_engine::model::{Family, Hint};
     let mut s = stem();
-    let bad = |text: &str| Hint { family: Family::Glyphs, value: openstep::parse_value(text).unwrap() };
+    let bad = |text: &str| Hint::new(Family::Glyphs, openstep::parse_value(text).unwrap());
     let (stem_hint, snap) = (bad("{horizontal = 1; place = (1); type = Stem;}"), bad("{horizontal = 1; origin = (0,1,2); type = TTSnap;}"));
     s.edit("unreadable hints", |font| {
         let mut g = font.glyph_mut("I")?;

@@ -279,7 +279,7 @@ fn filters_with_unusable_options_are_reported_and_change_nothing() {
 #[test]
 fn a_stem_hint_stored_as_a_position_goes_with_the_transformation() {
     let mut f = letters();
-    let hint = |text: &str| Hint { family: Family::Glyphs, value: parse_value(text).unwrap() };
+    let hint = |text: &str| Hint::new(Family::Glyphs, parse_value(text).unwrap());
     f.glyph_mut("a").unwrap().layers[0].info.hints =
         vec![hint("{place = (0, 300); type = Stem;}"), hint("{origin = (0, 0); target = (0, 1); type = Stem;}")];
     let (f, _) = filtered(&with_filters(f, "({name = transformations; kwargs = {OffsetX = 10;};})"));

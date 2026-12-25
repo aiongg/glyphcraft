@@ -208,6 +208,7 @@ fn check_holds_every_limit() {
     assert!(broken(&|f| f.glyph_mut("A").unwrap().layers[0].width = -1e308));
     assert!(broken(&|f| f.glyph_mut("A").unwrap().layers[0].shapes.push(Shape::Path(path(true, vec![Node::new(0.0, 0.0, NodeKind::Curve)])))));
     assert!(broken(&|f| f.glyph_mut("A").unwrap().layers[0].shapes.push(Shape::Component(Component {
+        id: Default::default(),
         glyph: "B".into(),
         transform: Transform::Matrix([f64::NAN; 6]),
         info: Default::default(),
@@ -359,6 +360,7 @@ fn component_fan_out_and_far_transforms_are_bounded() {
     for huge in [[1e300, 0.0, 0.0, 1e300, 0.0, 0.0], [1e308, 1e308, -1e308, -1e308, 0.0, 0.0], [1.0, 0.0, 0.0, 1.0, 1e12, 0.0]] {
         let mut g = f.clone();
         g.glyph_mut("B").unwrap().layers[0].shapes = vec![Shape::Component(Component {
+            id: Default::default(),
             glyph: "A".into(),
             transform: Transform::Matrix(huge),
             info: Default::default(),
@@ -404,7 +406,7 @@ fn a_node_stays_32_bytes() {
     assert_eq!(std::mem::size_of::<PathInfoBox>(), 8);
     assert_eq!(std::mem::size_of::<ComponentInfoBox>(), 8);
     assert_eq!(std::mem::size_of::<AnchorInfoBox>(), 8);
-    assert!(std::mem::size_of::<Shape>() <= 104, "{}", std::mem::size_of::<Shape>());
+    assert!(std::mem::size_of::<Shape>() <= 112, "{}", std::mem::size_of::<Shape>());
     let n = Node::new(1.0, 2.0, NodeKind::Line);
     assert!(n.info.is_default());
 }

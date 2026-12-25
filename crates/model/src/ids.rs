@@ -37,6 +37,53 @@ const MOST_ALIKE: usize = 64;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct StyleId(u32);
 
+/// Which path, component, placed image, raw shape, guide, note or hint this is: the open document that numbered it, and which of
+/// that document. The default is that of one no document has yet.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct ShapeId {
+    document: u32,
+    number: u32,
+}
+
+impl ShapeId {
+    pub fn is_none(self) -> bool {
+        self == ShapeId::default()
+    }
+}
+
+/// Which node of its layer one is, the layer's background included: two layers have the same numbers. The default is that of a node
+/// no layer has yet. Three bytes, which a [`crate::Node`] has room for.
+#[derive(Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct NodeId([u8; 3]);
+
+impl NodeId {
+    /// The highest number there is.
+    pub(crate) const LAST: u32 = 0x00FF_FFFF;
+
+    pub fn is_none(self) -> bool {
+        self == NodeId::default()
+    }
+
+    pub(crate) fn number(self) -> u32 {
+        let [high, middle, low] = self.0;
+        u32::from_be_bytes([0, high, middle, low])
+    }
+
+    /// The node with this number, none if it is higher than [`NodeId::LAST`].
+    pub(crate) fn of(number: u32) -> NodeId {
+        match number.to_be_bytes() {
+            [0, high, middle, low] => NodeId([high, middle, low]),
+            _ => NodeId::default(),
+        }
+    }
+}
+
+impl std::fmt::Debug for NodeId {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "NodeId({})", self.number())
+    }
+}
+
 /// The highest numbers a document gave so far.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Ids {

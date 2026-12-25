@@ -390,7 +390,7 @@ fn notes_colors_guides_and_hints_move_no_part() {
         ("color", |g| g.info.color = Some(ColorLabel::Index(3))),
         ("export", |g| g.export = false),
         ("guides", |g| g.layers[0].info.guides.push(Guide { y: 10.0, ..Guide::default() })),
-        ("hints", |g| g.layers[0].info.hints.push(Hint { family: Family::Glyphs, value: Value::Bool(true) })),
+        ("hints", |g| g.layers[0].info.hints.push(Hint::new(Family::Glyphs, Value::Bool(true)))),
     ];
     let moving: [(&str, Change); 3] = [
         ("width", |g| g.layers[0].width += 10.0),

@@ -155,7 +155,7 @@ impl CornerHint {
             d.insert("scale", pair(vec![float(self.scale.x), float(self.scale.y)]));
         }
         d.insert("type", Value::String(Str::new(CORNER_HINT)));
-        Hint { family: Family::Glyphs, value: Value::Dict(d) }
+        Hint::new(Family::Glyphs, Value::Dict(d))
     }
 }
 

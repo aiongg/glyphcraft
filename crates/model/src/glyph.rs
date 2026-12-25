@@ -4,8 +4,8 @@ use glyphcraft_geom::{Affine, BezPath, Point};
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    AnchorInfoBox, ComponentInfoBox, Extra, Family, GlyphInfoBox, Hoi, Image, KernGroups, LayerInfoBox, MAX_COORDINATE, NodeInfo, NodeInfoBox,
-    Orientation, PathInfoBox, UserData, in_range,
+    AnchorInfoBox, ComponentInfoBox, Extra, Family, GlyphInfoBox, Hoi, Image, KernGroups, LayerInfoBox, MAX_COORDINATE, NodeId, NodeInfo,
+    NodeInfoBox, Orientation, PathInfoBox, ShapeId, UserData, in_range,
 };
 use glyphcraft_plist::Value;
 
@@ -127,10 +127,46 @@ pub enum Shape {
     Raw(RawShape),
 }
 
-#[derive(Clone, Debug, PartialEq)]
+impl Shape {
+    /// Which shape of its document this is.
+    pub fn id(&self) -> ShapeId {
+        match self {
+            Shape::Path(path) => path.id,
+            Shape::Component(component) => component.id,
+            Shape::Image(image) => image.id,
+            Shape::Raw(raw) => raw.id,
+        }
+    }
+
+    pub fn set_id(&mut self, id: ShapeId) {
+        match self {
+            Shape::Path(path) => path.id = id,
+            Shape::Component(component) => component.id = id,
+            Shape::Image(image) => image.id = id,
+            Shape::Raw(raw) => raw.id = id,
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
 pub struct RawShape {
+    /// Which shape of the open document this is. It is in no file and no part of what two of them are compared by.
+    pub id: ShapeId,
     pub family: Family,
     pub value: Value,
+}
+
+impl RawShape {
+    pub fn new(family: Family, value: Value) -> Self {
+        Self { id: ShapeId::default(), family, value }
+    }
+}
+
+impl PartialEq for RawShape {
+    fn eq(&self, other: &Self) -> bool {
+        let Self { id: _, family, value } = self;
+        *family == other.family && *value == other.value
+    }
 }
 
 /// In the native file a raw shape is `{"family", "value"}`, with the value as property-list text
@@ -152,15 +188,18 @@ impl<'de> Deserialize<'de> for RawShape {
         let r = RawShapeRepr::deserialize(d)?;
         let value =
             crate::extra::parse_value_text(r.family, &r.value).map_err(|e| <D::Error as serde::de::Error>::custom(format!("raw shape: {e}")))?;
-        Ok(RawShape { family: r.family, value })
+        Ok(RawShape::new(r.family, value))
     }
 }
 
 /// A contour. Nodes are in path direction; off-curve nodes come before the on-curve node that ends
 /// their segment (two before a [`NodeKind::Curve`], one or more before a [`NodeKind::QCurve`]). In
 /// a closed path the segment that ends at the first node wraps around from the last nodes.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Path {
+    /// Which shape of the open document this is. It is in no file and no part of what two paths are compared by.
+    #[serde(skip)]
+    pub id: ShapeId,
     #[serde(default = "yes")]
     pub closed: bool,
     pub nodes: Vec<Node>,
@@ -171,12 +210,21 @@ pub struct Path {
     pub extra: Extra,
 }
 
+impl PartialEq for Path {
+    fn eq(&self, other: &Self) -> bool {
+        let Self { id: _, closed, nodes, info, extra } = self;
+        *closed == other.closed && *nodes == other.nodes && *info == other.info && *extra == other.extra
+    }
+}
+
 /// A point of a path: 32 bytes, its rare data ([`NodeInfo`]) behind one pointer.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 pub struct Node {
     pub x: f64,
     pub y: f64,
     pub kind: NodeKind,
+    /// Which node of its layer this is, while the document is open. It is in no file and no part of what two nodes are compared by.
+    pub id: NodeId,
     /// The segments on either side meet without a corner (an on-curve node).
     pub smooth: bool,
     /// The reference's tangent join, where only the curve side follows the straight side
@@ -187,6 +235,20 @@ pub struct Node {
     pub orientation: Orientation,
     /// Name, identifier, user data and unknown keys.
     pub info: NodeInfoBox,
+}
+
+impl PartialEq for Node {
+    fn eq(&self, other: &Self) -> bool {
+        let Self { x, y, kind, id: _, smooth, tangent, locked, orientation, info } = self;
+        *x == other.x
+            && *y == other.y
+            && *kind == other.kind
+            && *smooth == other.smooth
+            && *tangent == other.tangent
+            && *locked == other.locked
+            && *orientation == other.orientation
+            && *info == other.info
+    }
 }
 
 /// A node in the native file: one flat object (`x`, `y`, `type`, then what is set of `smooth`,
@@ -276,6 +338,7 @@ impl<'de> Deserialize<'de> for Node {
             x: n.x,
             y: n.y,
             kind: n.kind,
+            id: NodeId::default(),
             smooth: n.smooth,
             tangent: n.tangent,
             locked: n.locked,
@@ -352,8 +415,11 @@ fn is_default_transform(t: &Transform) -> bool {
 }
 
 /// A reference to another glyph.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Component {
+    /// Which shape of the open document this is. It is in no file and no part of what two components are compared by.
+    #[serde(skip)]
+    pub id: ShapeId,
     pub glyph: String,
     /// Left out of the native file only in its default form, so an identity matrix read from a
     /// matrix-writing format stays a matrix.
@@ -367,10 +433,23 @@ pub struct Component {
     pub extra: Extra,
 }
 
+impl PartialEq for Component {
+    fn eq(&self, other: &Self) -> bool {
+        let Self { id: _, glyph, transform, info, extra } = self;
+        *glyph == other.glyph && *transform == other.transform && *info == other.info && *extra == other.extra
+    }
+}
+
 impl Component {
     /// A reference to `glyph` moved by `(dx, dy)`.
     pub fn new(glyph: impl Into<String>, dx: f64, dy: f64) -> Self {
-        Self { glyph: glyph.into(), transform: Transform::translate(dx, dy), info: ComponentInfoBox::default(), extra: Extra::new() }
+        Self {
+            id: ShapeId::default(),
+            glyph: glyph.into(),
+            transform: Transform::translate(dx, dy),
+            info: ComponentInfoBox::default(),
+            extra: Extra::new(),
+        }
     }
 
     pub fn affine(&self) -> Affine {
@@ -406,7 +485,17 @@ impl Anchor {
 
 impl Node {
     pub fn new(x: f64, y: f64, kind: NodeKind) -> Self {
-        Self { x, y, kind, smooth: false, tangent: false, locked: false, orientation: Orientation::Left, info: NodeInfoBox::default() }
+        Self {
+            x,
+            y,
+            kind,
+            id: NodeId::default(),
+            smooth: false,
+            tangent: false,
+            locked: false,
+            orientation: Orientation::Left,
+            info: NodeInfoBox::default(),
+        }
     }
     pub fn point(&self) -> Point {
         Point::new(self.x, self.y)
@@ -418,7 +507,7 @@ impl Node {
 
 impl Path {
     pub fn new(closed: bool, nodes: Vec<Node>) -> Self {
-        Self { closed, nodes, info: PathInfoBox::default(), extra: Extra::new() }
+        Self { id: ShapeId::default(), closed, nodes, info: PathInfoBox::default(), extra: Extra::new() }
     }
 
     /// The index of the node the path starts at. A closed path starts at its first on-curve node,
