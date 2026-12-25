@@ -353,7 +353,7 @@ fn what_comes_from_another_font_stands_at_its_own_place() {
         for mine in [Axes::Read, Axes::Reordered, Axes::Swapped] {
             for theirs in [Axes::Read, Axes::Reordered, Axes::Swapped] {
                 // Use Left and Use Right refuse such layers when the axes of the two fonts are not in the same order.
-                if what.contains("comparison") && matches!(mine, Axes::Read) != matches!(theirs, Axes::Read) {
+                if what.contains("comparison") && matches!(mine, Axes::Swapped) != matches!(theirs, Axes::Swapped) {
                     continue;
                 }
                 let dir = std::env::temp_dir().join(format!("glyphcraft-ids-two-{nth}-{mine:?}-{theirs:?}-{}", std::process::id()));
