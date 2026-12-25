@@ -26,7 +26,7 @@ const PLACED: &str = "placedByFile";
 const SWITCHED_OFF: &str = "alignmentOffBySetting";
 
 /// A position or width less than this far from the aligned one agrees with it: files round.
-const ROUNDING: f64 = 0.5;
+pub(crate) const ROUNDING: f64 = 0.5;
 
 /// The same for a transform's scale and skew.
 const SAME_SCALE: f64 = 1e-3;
@@ -177,9 +177,37 @@ impl Copies {
                 }
             }
         }
+        self.note(copy, placed);
+    }
+
+    /// Whether alignment would move something on the layer `layer` of glyph `name`, so that a copy keeps it in place.
+    pub(crate) fn holds(&mut self, name: &str, layer: &Layer) -> bool {
+        let Some(glyph) = self.font.glyph(name).cloned() else { return false };
+        worked_out(&self.font, &glyph, layer, &mut self.cache).is_some()
+    }
+
+    /// Keeps the components of `mine` in place as a copy of the layer `layer` of glyph `name` has them ([`Copies::place`]).
+    /// The two layers have the same components in the same order, though the glyphs may have other names.
+    pub(crate) fn hold(&mut self, name: &str, layer: &Layer, mine: &mut Layer) {
+        let mut copy = layer.clone();
+        self.place(name, [layer], &mut copy);
+        let mut placed = BTreeSet::new();
+        for (i, pair) in mine.shapes.iter_mut().zip(&copy.shapes).enumerate() {
+            if let (Shape::Component(c), Shape::Component(from)) = pair
+                && held(from.info.alignment) > held(c.info.alignment)
+            {
+                c.info.alignment = from.info.alignment;
+                placed.insert(i);
+            }
+        }
+        self.note(mine, placed);
+    }
+
+    /// Notes on `layer`, for a UFO, that the alignment of the shapes `placed` was worked out.
+    fn note(&self, layer: &mut Layer, mut placed: BTreeSet<usize>) {
         if self.noted && !placed.is_empty() {
-            placed.extend(noted(copy).into_iter().flatten());
-            note(copy, &placed.into_iter().collect::<Vec<_>>());
+            placed.extend(noted(layer).into_iter().flatten());
+            note(layer, &placed.into_iter().collect::<Vec<_>>());
         }
     }
 }
