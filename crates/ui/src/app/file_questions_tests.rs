@@ -6,7 +6,7 @@ use std::sync::Arc;
 use craft::host::{Host, Picked, ScriptedFiles};
 use craft::ui::runtime::commands::CommandRef;
 use glyphcraft_engine::Session;
-use glyphcraft_model::{Axis, Font, Node, NodeKind, Path as Outline, Shape};
+use glyphcraft_model::{Axis, Font, Node, NodeKind, Path as Outline, PerAxis, Shape};
 use serde_json::{Value, json};
 
 use super::state;

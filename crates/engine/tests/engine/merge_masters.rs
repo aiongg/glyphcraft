@@ -3,6 +3,7 @@
 // Integration tests may unwrap and panic, unlike shipped code (AGENTS.md › Never crash).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
+use glyphcraft_model::PerAxis;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -61,7 +62,8 @@ fn layer(master: &str, width: f64, shape: Shape) -> Layer {
 fn family() -> Font {
     let mut f = Font::new("Merge Test");
     f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
-    let master = |id: &str, name: &str, at: f64| Master { id: id.into(), name: name.into(), location: PerAxis::as_read(vec![at]), ..Master::default() };
+    let master =
+        |id: &str, name: &str, at: f64| Master { id: id.into(), name: name.into(), location: PerAxis::as_read(vec![at]), ..Master::default() };
     f.masters = Arc::new(vec![master("thin", "Thin", 100.0), master("black", "Black", 900.0)]);
     let mut brace = layer("thin", 451.0, rect(250.0));
     brace.id = "brace".into();

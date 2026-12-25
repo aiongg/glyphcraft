@@ -614,6 +614,7 @@ fn glyph_data(p: &Params, s: &Session, paths: &[&str], notes: &mut Vec<String>) 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use glyphcraft_model::PerAxis;
 
     #[test]
     fn a_bump_is_read_from_its_text() {

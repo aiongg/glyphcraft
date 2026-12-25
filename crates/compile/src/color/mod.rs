@@ -513,7 +513,7 @@ mod tests {
     use glyphcraft_model::plist::{Number, Str, Value};
     use glyphcraft_model::{
         Color, ColorStop as GradientStop, Component, Dimension, Extend, Font, Gradient, GradientKind, Instance, Layer, LayerAttrs, Master,
-        PaletteEntry, Param, Path, ResolvedGlyph, Shape, Target,
+        PaletteEntry, Param, Path, PerAxis, ResolvedGlyph, Shape, Target,
     };
     use skrifa::color::{Brush, ColorGlyphFormat, ColorPainter, CompositeMode, Transform};
     use skrifa::instance::{LocationRef, Size};

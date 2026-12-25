@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use glyphcraft_hinting::tt::delta_column_key;
 use glyphcraft_hinting::{DeltaDir, Direction, NodeRef, StemRef, TtInstruction, TtKind, TtPoint, ZoneRef, set_tt_instructions};
 use glyphcraft_model::plist::{Array, Number, Str, Value};
-use glyphcraft_model::{Font, Node, NodeKind, Param, Path, Shape, Target};
+use glyphcraft_model::{Font, Node, NodeKind, Param, Path, PerAxis, Shape, Target};
 use skrifa::instance::{LocationRef, Size};
 use skrifa::outline::{DrawSettings, Engine, HintingInstance, HintingOptions, OutlinePen, SmoothMode, Target as Intent};
 use skrifa::raw::TableProvider;
@@ -895,7 +895,8 @@ fn a_static_instance_at_an_intermediate_layer_takes_its_instructions() {
     let brace = len(&with_brace_layer());
     assert!(brace > 0 && brace < main, "the brace layer's one instruction, not the main master's six: {brace} against {main}");
     let mut away = with_brace_layer();
-    away.instances = std::sync::Arc::new(vec![glyphcraft_model::Instance { name: "Near".into(), location: PerAxis::as_read(vec![130.0]), ..Default::default() }]);
+    away.instances =
+        std::sync::Arc::new(vec![glyphcraft_model::Instance { name: "Near".into(), location: PerAxis::as_read(vec![130.0]), ..Default::default() }]);
     assert_eq!(len(&away), main, "between the layers the main master's instructions apply");
 }
 

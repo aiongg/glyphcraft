@@ -13,7 +13,7 @@ use craft::ui::testing::Fixture;
 use egui::Vec2;
 use glyphcraft_engine::Session;
 use glyphcraft_engine::prelude::SessionInterpExt as _;
-use glyphcraft_model::{Axis, Glyph, GlyphTable, Instance, Layer, Path, Shape};
+use glyphcraft_model::{Axis, Glyph, GlyphTable, Instance, Layer, Path, PerAxis, Shape};
 use serde_json::{Value, json};
 
 use super::*;

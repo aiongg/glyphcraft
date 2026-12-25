@@ -2,6 +2,7 @@
 //! which two things happen at once.
 #![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
 
+use glyphcraft_model::PerAxis;
 use std::rc::Rc;
 use std::sync::Arc;
 

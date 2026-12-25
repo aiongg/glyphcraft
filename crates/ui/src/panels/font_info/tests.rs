@@ -1,5 +1,6 @@
 //! Behaviour tests of the Font Info panel, its parameter editors and its dialogs.
 
+use glyphcraft_model::PerAxis;
 use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::rc::Rc;

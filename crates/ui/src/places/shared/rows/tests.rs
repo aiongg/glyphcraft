@@ -7,6 +7,7 @@ use std::rc::Rc;
 use glyphcraft_engine::Session;
 use glyphcraft_engine::interp_cache::SessionInterpExt as _;
 use glyphcraft_model::Font;
+use glyphcraft_model::PerAxis;
 use serde_json::json;
 
 use super::*;

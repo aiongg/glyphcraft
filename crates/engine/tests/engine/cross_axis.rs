@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use glyphcraft_engine::Session;
 use glyphcraft_engine::cmd::cross_axis::{CrossAxisMapping, CrossAxisMappings, avar_mappings, mappings};
-use glyphcraft_model::{Anchor, Axis, Component, Font, Glyph, GlyphTable, Kerning, Layer, Path, Shape};
+use glyphcraft_model::{Anchor, Axis, Component, Font, Glyph, GlyphTable, Kerning, Layer, Path, PerAxis, Shape};
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {

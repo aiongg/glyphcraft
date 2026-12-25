@@ -931,7 +931,7 @@ pub(crate) mod tests {
     use super::*;
     use crate::params::{self, AxisLocationEntry, VirtualMasterEntry};
     use glyphcraft_model::plist::{Dict, Str, Value};
-    use glyphcraft_model::{Axis, Instance, Params, StyleClass};
+    use glyphcraft_model::{Axis, Instance, Params, PerAxis, StyleClass};
 
     pub(crate) fn font(axes: &[(&str, &str)], masters: &[(&str, &[f64])]) -> Font {
         let mut f = Font::new("Interp");

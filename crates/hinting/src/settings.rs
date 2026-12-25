@@ -786,7 +786,7 @@ mod tests {
     use std::sync::Arc;
 
     use glyphcraft_model::plist::openstep;
-    use glyphcraft_model::{Font, Instance, Master, Param, StemDef};
+    use glyphcraft_model::{Font, Instance, Master, Param, PerAxis, StemDef};
 
     use super::*;
 

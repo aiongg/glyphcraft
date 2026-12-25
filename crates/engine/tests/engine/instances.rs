@@ -11,7 +11,7 @@ use glyphcraft_compile::Options;
 use glyphcraft_compile::exported::ExportedNames;
 use glyphcraft_engine::{EngineError, Session};
 use glyphcraft_model::plist::{Str, Value as Plist};
-use glyphcraft_model::{Axis, Font, Instance, Master, SourceFormat};
+use glyphcraft_model::{Axis, Font, Instance, Master, PerAxis, SourceFormat};
 use glyphcraft_testkit::temp_dir;
 use serde_json::{Value, json};
 use skrifa::MetadataProvider;

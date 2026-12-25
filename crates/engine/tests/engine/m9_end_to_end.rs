@@ -14,6 +14,7 @@
 // Integration tests may unwrap and panic, unlike shipped code (AGENTS.md › Never crash).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
+use glyphcraft_model::PerAxis;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -660,7 +661,9 @@ fn nan_and_infinite_coordinates() {
     probe_or_refused("infinite master", built(1, 2, |f| Arc::make_mut(&mut f.masters)[1].location = PerAxis::as_read(vec![f64::INFINITY])));
     probe_or_refused(
         "NaN instance",
-        built(1, 2, |f| Arc::make_mut(&mut f.instances).push(Instance { name: "Odd".into(), location: PerAxis::as_read(vec![f64::NAN]), ..Default::default() })),
+        built(1, 2, |f| {
+            Arc::make_mut(&mut f.instances).push(Instance { name: "Odd".into(), location: PerAxis::as_read(vec![f64::NAN]), ..Default::default() })
+        }),
     );
     for (what, coordinate) in [("NaN layer", f64::NAN), ("infinite layer", f64::NEG_INFINITY), ("far layer", 900_000.0), ("huge layer", 1e300)] {
         probe_or_refused(
@@ -713,8 +716,9 @@ fn ten_thousand_overlapping_alternate_ranges() {
 #[test]
 fn sixty_five_thousand_instances() {
     let mut s = hostile(1, 2, |f| {
-        *Arc::make_mut(&mut f.instances) =
-            (0..65_535).map(|i| Instance { name: format!("I{i}"), location: PerAxis::as_read(vec![f64::from(i % 11)]), ..Default::default() }).collect();
+        *Arc::make_mut(&mut f.instances) = (0..65_535)
+            .map(|i| Instance { name: format!("I{i}"), location: PerAxis::as_read(vec![f64::from(i % 11)]), ..Default::default() })
+            .collect();
     });
     probe("65,535 instances", &mut s);
 }

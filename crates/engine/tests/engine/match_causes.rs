@@ -3,6 +3,7 @@
 // Integration tests may unwrap and panic, unlike shipped code (AGENTS.md › Never crash).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
+use glyphcraft_model::PerAxis;
 use std::sync::Arc;
 
 use glyphcraft_engine::Session;
@@ -31,7 +32,12 @@ fn session(drawings: Vec<Vec<Shape>>) -> Session {
         let masters = Arc::make_mut(&mut font.masters);
         masters.clear();
         for i in 0..drawings.len() {
-            masters.push(Master { id: format!("m{i}"), name: format!("Weight {i}"), location: PerAxis::as_read(vec![300.0 + 100.0 * i as f64]), ..Default::default() });
+            masters.push(Master {
+                id: format!("m{i}"),
+                name: format!("Weight {i}"),
+                location: PerAxis::as_read(vec![300.0 + 100.0 * i as f64]),
+                ..Default::default()
+            });
         }
         let glyph = |name: &str, drawings: Vec<Vec<Shape>>| {
             let mut g = Glyph::new(name);

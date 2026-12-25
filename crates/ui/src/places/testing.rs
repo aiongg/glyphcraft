@@ -7,7 +7,7 @@ use std::sync::Arc;
 use craft::host::{Host, ScriptedFiles};
 use egui::{CursorIcon, Event, Key, Modifiers, MouseWheelSource, MouseWheelUnit, PointerButton, Pos2, Rect, TouchPhase, Vec2, pos2, vec2};
 use glyphcraft_engine::Session;
-use glyphcraft_model::{Axis, Font, Instance, Layer, Master};
+use glyphcraft_model::{Axis, Font, Instance, Layer, Master, PerAxis};
 use serde_json::{Value, json};
 
 use crate::app::APP;

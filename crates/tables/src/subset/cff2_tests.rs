@@ -9,7 +9,7 @@ use std::sync::Arc;
 use glyphcraft_cff::subr::{CharstringSet, SubrOptions, charstrings_of_table, prune_unused, subroutinize_table};
 use glyphcraft_compile::Options;
 use glyphcraft_compile::var::{VarFlavour, VariableOptions, compile_variable};
-use glyphcraft_model::{Axis, Font, Glyph, GlyphTable, Layer, Master, Path, Shape};
+use glyphcraft_model::{Axis, Font, Glyph, GlyphTable, Layer, Master, Path, PerAxis, Shape};
 use read_fonts::ps::cff::CffFontRef;
 use read_fonts::ps::cs::CommandSink;
 use read_fonts::types::{F2Dot14, Fixed, GlyphId};

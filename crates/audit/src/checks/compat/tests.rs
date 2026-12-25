@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use glyphcraft_model::{Anchor, Axis, Component, Font, Glyph, Instance, Layer, Master, Node, NodeKind, Path, Shape};
+use glyphcraft_model::{Anchor, Axis, Component, Font, Glyph, Instance, Layer, Master, Node, NodeKind, Path, PerAxis, Shape};
 
 use glyphcraft_geom::contour_match::min_cost_matching;
 
@@ -496,7 +496,12 @@ fn a_glyph_too_costly_to_compare_is_skipped_with_a_reason() {
     let mut font = font();
     let masters = Arc::make_mut(&mut font.masters);
     for i in 3..=64 {
-        masters.push(Master { id: format!("m{i:02}"), name: format!("M{i}"), location: PerAxis::as_read(vec![400.0 + f64::from(i) * 5.0]), ..Default::default() });
+        masters.push(Master {
+            id: format!("m{i:02}"),
+            name: format!("M{i}"),
+            location: PerAxis::as_read(vec![400.0 + f64::from(i) * 5.0]),
+            ..Default::default()
+        });
     }
     let ids: Vec<String> = font.masters.iter().map(|m| m.id.clone()).collect();
     let mut g = Glyph::new("many");

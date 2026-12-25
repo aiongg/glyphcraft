@@ -168,7 +168,7 @@ mod tests {
     #![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
 
     use glyphcraft_model::node_width;
-    use glyphcraft_model::{Dimension, Font, Instance, Path, Shape, ShapeAttrs};
+    use glyphcraft_model::{Dimension, Font, Instance, Path, PerAxis, Shape, ShapeAttrs};
 
     use crate::instance::{InterpOptions, instance_font_with_notes, interpolate_layer};
     use crate::sources::GlyphSources;

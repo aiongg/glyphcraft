@@ -660,6 +660,7 @@ fn probe_links(placed: &[Placed], layers: &[&Layer], current: &Layer, points: &B
 #[allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
 mod tests {
     use glyphcraft_engine::model::{Axis, Font, Glyph, GlyphTable, Layer, Master, Path, Shape};
+    use glyphcraft_model::PerAxis;
 
     use super::{LinkKind, MAX_LINES, model_of, placed_layers, probe_links};
 

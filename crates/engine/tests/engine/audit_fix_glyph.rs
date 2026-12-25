@@ -4,6 +4,7 @@
 
 use glyphcraft_engine::Session;
 use glyphcraft_engine::model::{Anchor, Component, Glyph, Layer, Shape, Transform};
+use glyphcraft_model::PerAxis;
 use glyphcraft_testkit::rect;
 use serde_json::{Value, json};
 

@@ -321,7 +321,7 @@ pub(crate) fn rename_references(renamed: &HashMap<String, String>, kerning: &mut
 #[cfg(test)]
 mod tests {
     use super::*;
-    use glyphcraft_model::{Axis, Layer, Path};
+    use glyphcraft_model::{Axis, Layer, Path, PerAxis};
 
     fn font(doc: &str) -> Font {
         let mut f = Font::new("R");
@@ -497,7 +497,8 @@ mod tests {
         f.source.format = glyphcraft_model::SourceFormat::Designspace;
         let master = |id: &str, at: f64| Master { id: id.into(), name: id.into(), location: PerAxis::as_read(vec![at]), ..Master::default() };
         f.masters = Arc::new(vec![master("r", 400.0), master("b", 700.0)]);
-        f.instances = Arc::new(vec![glyphcraft_model::Instance { name: "Bold".into(), location: PerAxis::as_read(vec![700.0]), ..Default::default() }]);
+        f.instances =
+            Arc::new(vec![glyphcraft_model::Instance { name: "Bold".into(), location: PerAxis::as_read(vec![700.0]), ..Default::default() }]);
         let mut glyphs = Vec::new();
         for (name, width) in [("a", 500.0), ("a.swap", 600.0), ("a.tail", 650.0), ("y", 450.0)] {
             let mut g = Glyph::new(name);

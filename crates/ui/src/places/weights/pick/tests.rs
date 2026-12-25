@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use craft::ui::runtime::env::WordSet as _;
 use egui::{Response, Ui};
-use glyphcraft_model::{Font, Instance, Master};
+use glyphcraft_model::{Font, Instance, Master, PerAxis};
 use serde_json::{Value, json};
 
 use super::super::lists::{Pick, Tab, Turn};
@@ -103,7 +103,8 @@ fn window(linked: bool) -> (TestApp, View) {
         .edit("styles", |font| {
             let one = font.instances.first().unwrap().clone();
             let styles = [("Light", 100.0), ("Medium", 500.0), ("Bold", 900.0)];
-            font.instances = Arc::new(styles.map(|(name, at)| Instance { name: name.into(), location: PerAxis::as_read(vec![at, 18.0]), ..one.clone() }).to_vec());
+            font.instances =
+                Arc::new(styles.map(|(name, at)| Instance { name: name.into(), location: PerAxis::as_read(vec![at, 18.0]), ..one.clone() }).to_vec());
             Ok(())
         })
         .unwrap();

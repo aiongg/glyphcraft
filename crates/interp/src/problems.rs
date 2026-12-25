@@ -451,7 +451,7 @@ fn alternate_sets(font: &Font, ds: &Designspace, g: &Glyph, out: &mut Vec<Proble
 mod tests {
     use std::sync::Arc;
 
-    use glyphcraft_model::{AxisRule, GlyphTable, Instance};
+    use glyphcraft_model::{AxisRule, GlyphTable, Instance, PerAxis};
 
     use super::*;
     use crate::designspace::tests::font;

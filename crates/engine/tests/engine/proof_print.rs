@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use base64::Engine as _;
 use glyphcraft_engine::Session;
-use glyphcraft_model::{Instance, Layer};
+use glyphcraft_model::{Instance, Layer, PerAxis};
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {

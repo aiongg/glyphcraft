@@ -9,7 +9,7 @@ use glyphcraft_engine::selection_targets::selection_targets;
 use glyphcraft_engine::{Session, find_command};
 use glyphcraft_model::attach::{Attachment, CapHint, attachment};
 use glyphcraft_model::corner::{CornerAlignment, corner_hint};
-use glyphcraft_model::{Anchor, Axis, Font, Glyph, GlyphTable, Hint, Layer, Master, Node, NodeKind, Path, Shape};
+use glyphcraft_model::{Anchor, Axis, Font, Glyph, GlyphTable, Hint, Layer, Master, Node, NodeKind, Path, PerAxis, Shape};
 use glyphcraft_testkit::snapshot;
 use glyphcraft_tools::selection::select_all;
 use glyphcraft_tools::{Scene, Selection};

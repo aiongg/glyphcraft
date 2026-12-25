@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use glyphcraft_engine::fontinfo::Scope;
 use glyphcraft_model::Instance;
+use glyphcraft_model::PerAxis;
 use serde_json::{Value, json};
 
 use super::{OWN, Page, Where, asked};

@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use craft::host::Host;
 use craft::ui::runtime::commands::CommandRef;
 use glyphcraft_engine::Session;
-use glyphcraft_model::{Axis, Glyph, GlyphTable, Instance, Layer, Path, Shape};
+use glyphcraft_model::{Axis, Glyph, GlyphTable, Instance, Layer, Path, PerAxis, Shape};
 use serde_json::{Value, json};
 
 use super::*;

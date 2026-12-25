@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use glyphcraft_model::{Axis, ColorStop, Extend, GradientKind, Node, NodeKind, Path, Transform};
+use glyphcraft_model::{Axis, ColorStop, Extend, GradientKind, Node, NodeKind, Path, PerAxis, Transform};
 use glyphcraft_plist::Num;
 
 use super::*;

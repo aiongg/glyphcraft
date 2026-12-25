@@ -3,7 +3,7 @@
 
 use egui::{CursorIcon, PointerButton, Rect, ViewportId, pos2, vec2};
 use glyphcraft_engine::interp::{Designspace, GlyphSources};
-use glyphcraft_model::{Component, Instance, Node, NodeKind, Path, Shape};
+use glyphcraft_model::{Component, Instance, Node, NodeKind, Path, PerAxis, Shape};
 use serde_json::json;
 
 use crate::places::testing::{

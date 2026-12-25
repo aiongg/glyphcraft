@@ -866,6 +866,7 @@ pub(crate) fn losses(font: &Font, designspace: bool, whole: Carried) -> Vec<Stri
 mod tests {
     use super::*;
     use crate::{designspace, ufo};
+    use glyphcraft_model::PerAxis;
 
     fn text(files: &crate::Files, path: &str) -> String {
         String::from_utf8(files[path].clone()).unwrap()

@@ -11,7 +11,7 @@ use glyphcraft_engine::interp::designspace::Location;
 use glyphcraft_engine::interp::instance::{InterpOptions, instance_font, master_weights};
 use glyphcraft_engine::{EngineError, Session};
 use glyphcraft_model::plist::{Str, Value as Plist};
-use glyphcraft_model::{Axis, Font, Glyph, Instance, Layer, Master, Param, Path, Shape};
+use glyphcraft_model::{Axis, Font, Glyph, Instance, Layer, Master, Param, Path, PerAxis, Shape};
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -59,8 +59,13 @@ fn thin_bold() -> Session {
         let thin = &mut masters[0];
         thin.name = "Thin".into();
         thin.location = PerAxis::as_read(vec![100.0]);
-        let bold =
-            Master { id: "m02".into(), name: "Bold".into(), location: PerAxis::as_read(vec![700.0]), metric_values: thin.metric_values.clone(), ..Default::default() };
+        let bold = Master {
+            id: "m02".into(),
+            name: "Bold".into(),
+            location: PerAxis::as_read(vec![700.0]),
+            metric_values: thin.metric_values.clone(),
+            ..Default::default()
+        };
         masters.push(bold);
     }
     f.set_metric_pos("m01", "x-height", 500.0).unwrap();

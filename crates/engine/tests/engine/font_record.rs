@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use glyphcraft_engine::Session;
-use glyphcraft_model::{Axis, Master};
+use glyphcraft_model::{Axis, Master, PerAxis};
 use serde_json::{Value, json};
 
 const KEY: &str = "com.glyphcraft.record";

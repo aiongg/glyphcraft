@@ -341,7 +341,7 @@ fn check_distinct(font: &Font, glyph: &Glyph, sources: &[Source]) -> Result<(), 
 pub(crate) mod tests {
     use std::sync::Arc;
 
-    use glyphcraft_model::{Axis, AxisRule, Font, Glyph, GlyphTable, Instance, Layer, Master, Path, Shape};
+    use glyphcraft_model::{Axis, AxisRule, Font, Glyph, GlyphTable, Instance, Layer, Master, Path, PerAxis, Shape};
 
     use super::*;
     use crate::instance::interpolate_layer;

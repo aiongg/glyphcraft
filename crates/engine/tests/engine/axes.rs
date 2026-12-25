@@ -18,7 +18,7 @@ use glyphcraft_interp::params::{
 use glyphcraft_interp::{Designspace, GlyphSources};
 use glyphcraft_model::plist::{Array, Dict, Num, Str, Value as Plist};
 use glyphcraft_model::{
-    Axis, AxisRule, Component, Family, Font, Hoi, HoiAxis, HoiCurve, Instance, Layer, Master, Param, Path, Shape, Snippet, fc_keys,
+    Axis, AxisRule, Component, Family, Font, Hoi, HoiAxis, HoiCurve, Instance, Layer, Master, Param, Path, PerAxis, Shape, Snippet, fc_keys,
 };
 use serde_json::{Value, json};
 
@@ -84,7 +84,11 @@ fn two_axes() -> Session {
                 ..Default::default()
             });
         }
-        Arc::make_mut(&mut font.instances).push(Instance { name: "Medium".into(), location: PerAxis::as_read(vec![550.0, 100.0]), ..Default::default() });
+        Arc::make_mut(&mut font.instances).push(Instance {
+            name: "Medium".into(),
+            location: PerAxis::as_read(vec![550.0, 100.0]),
+            ..Default::default()
+        });
         let info = Arc::make_mut(&mut font.info);
         info.params = set_axis_mappings(&info.params, "wght", &[(300.0, 400.0), (700.0, 700.0)]).unwrap();
         info.params = set_axis_mappings(&info.params, "wdth", &[(75.0, 75.0), (100.0, 100.0)]).unwrap();
@@ -381,7 +385,11 @@ fn font_instance_placement_names_the_axes_an_export_extrapolates_on() {
 fn ignore_out_of_bounds_instances_leaves_extrapolated_instances_out_of_the_export() {
     let mut s = two_axes();
     s.edit("ultra", |font| {
-        Arc::make_mut(&mut font.instances).push(Instance { name: "Ultra".into(), location: PerAxis::as_read(vec![1000.0, 100.0]), ..Default::default() });
+        Arc::make_mut(&mut font.instances).push(Instance {
+            name: "Ultra".into(),
+            location: PerAxis::as_read(vec![1000.0, 100.0]),
+            ..Default::default()
+        });
         Ok(())
     })
     .unwrap();
@@ -422,7 +430,11 @@ fn ignore_out_of_bounds_instances_leaves_extrapolated_instances_out_of_the_expor
 fn export_all_lists_the_instances_ignore_out_of_bounds_leaves_out() {
     let mut s = two_axes();
     s.edit("ultra and ignore", |font| {
-        Arc::make_mut(&mut font.instances).push(Instance { name: "Ultra".into(), location: PerAxis::as_read(vec![1000.0, 100.0]), ..Default::default() });
+        Arc::make_mut(&mut font.instances).push(Instance {
+            name: "Ultra".into(),
+            location: PerAxis::as_read(vec![1000.0, 100.0]),
+            ..Default::default()
+        });
         Arc::make_mut(&mut font.info).params.set(glyphcraft_interp::params::IGNORE_OUT_OF_BOUNDS, glyphcraft_model::plist::Value::Bool(true));
         Ok(())
     })
@@ -462,8 +474,18 @@ fn shared_tag() -> Session {
         let masters = Arc::make_mut(&mut font.masters);
         masters[0].location = PerAxis::as_read(vec![400.0, 10.0]);
         let metric_values = masters[0].metric_values.clone();
-        masters.push(Master { id: "m02".into(), name: "Bold".into(), location: PerAxis::as_read(vec![700.0, 90.0]), metric_values, ..Default::default() });
-        Arc::make_mut(&mut font.instances).push(Instance { name: "Medium".into(), location: PerAxis::as_read(vec![550.0, 50.0]), ..Default::default() });
+        masters.push(Master {
+            id: "m02".into(),
+            name: "Bold".into(),
+            location: PerAxis::as_read(vec![700.0, 90.0]),
+            metric_values,
+            ..Default::default()
+        });
+        Arc::make_mut(&mut font.instances).push(Instance {
+            name: "Medium".into(),
+            location: PerAxis::as_read(vec![550.0, 50.0]),
+            ..Default::default()
+        });
         Ok(())
     })
     .unwrap();
@@ -523,7 +545,11 @@ fn drawn() -> Session {
                 l.shapes = vec![Shape::Path(Path::rect(0.0, 0.0, w, h))];
             }
         }
-        Arc::make_mut(&mut font.instances).push(Instance { name: "Medium Narrow".into(), location: PerAxis::as_read(vec![550.0, 80.0]), ..Default::default() });
+        Arc::make_mut(&mut font.instances).push(Instance {
+            name: "Medium Narrow".into(),
+            location: PerAxis::as_read(vec![550.0, 80.0]),
+            ..Default::default()
+        });
         Ok(())
     })
     .unwrap();

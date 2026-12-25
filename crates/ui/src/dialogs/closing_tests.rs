@@ -15,7 +15,7 @@ use craft::ui::testing::Frames;
 use craft::ui::testing::input::key_press;
 use egui::{Event, Key, Modifiers, PointerButton, Pos2, Rect, pos2};
 use glyphcraft_engine::Session;
-use glyphcraft_model::{AlignmentZone, Axis, Component, Font, Instance, Master, Node, NodeKind, Path as Outline, Shape};
+use glyphcraft_model::{AlignmentZone, Axis, Component, Font, Instance, Master, Node, NodeKind, Path as Outline, PerAxis, Shape};
 use serde_json::{Value, json};
 
 use super::whole_tests::{WINDOWS, as_before, cut_off, resize};

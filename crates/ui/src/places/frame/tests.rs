@@ -1,6 +1,7 @@
 //! The window around the places.
 #![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
 
+use glyphcraft_model::PerAxis;
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -306,7 +307,11 @@ fn the_held_weight_stays_held_when_the_row_changes() {
     t.app
         .session
         .edit("a lighter style", |font| {
-            Arc::make_mut(&mut font.instances).push(glyphcraft_model::Instance { name: "Book".into(), location: PerAxis::as_read(vec![300.0]), ..Default::default() });
+            Arc::make_mut(&mut font.instances).push(glyphcraft_model::Instance {
+                name: "Book".into(),
+                location: PerAxis::as_read(vec![300.0]),
+                ..Default::default()
+            });
             Ok(())
         })
         .unwrap();
@@ -329,7 +334,11 @@ fn a_drag_along_the_axis_of_many_weights_stays_under_the_pointer() {
     t.app
         .session
         .edit("many styles", |font| {
-            let style = |i: u32| glyphcraft_model::Instance { name: format!("Style {i}"), location: PerAxis::as_read(vec![f64::from(i) * 25.0]), ..Default::default() };
+            let style = |i: u32| glyphcraft_model::Instance {
+                name: format!("Style {i}"),
+                location: PerAxis::as_read(vec![f64::from(i) * 25.0]),
+                ..Default::default()
+            };
             Arc::make_mut(&mut font.instances).extend((5..35).map(style));
             Ok(())
         })

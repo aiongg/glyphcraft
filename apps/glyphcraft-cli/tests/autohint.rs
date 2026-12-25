@@ -3,6 +3,7 @@
 //! layout, and clearing a source's hints.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
+use glyphcraft_engine::model::PerAxis;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 

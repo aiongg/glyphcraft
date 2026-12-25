@@ -436,6 +436,7 @@ mod tests {
     use craft::ui::testing::Fixture;
     use glyphcraft_engine::Session;
     use glyphcraft_model::Axis;
+    use glyphcraft_model::PerAxis;
 
     use super::*;
     use crate::app::APP;

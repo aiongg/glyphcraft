@@ -1,6 +1,7 @@
 //! What is marked, what one acts on and what opens are the same drawing, whatever was selected and whatever happened since.
 #![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
 
+use glyphcraft_model::PerAxis;
 use serde_json::json;
 
 use super::super::columns::Source;

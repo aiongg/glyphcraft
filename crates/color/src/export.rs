@@ -611,7 +611,7 @@ mod tests {
     use std::sync::Arc;
 
     use glyphcraft_model::plist::{Number, Str, Value};
-    use glyphcraft_model::{Font, Instance, Layer, LayerAttrs, Master, PaletteEntry, Param, Path, Shape, Target};
+    use glyphcraft_model::{Font, Instance, Layer, LayerAttrs, Master, PaletteEntry, Param, Path, PerAxis, Shape, Target};
 
     use super::*;
     use crate::layers::with_kind;

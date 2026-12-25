@@ -286,6 +286,7 @@ fn shared_order<'r>(contexts: &'r ContextRules, glyph: &str, other: &BTreeSet<&s
 #[cfg(test)]
 mod tests {
     use super::*;
+    use glyphcraft_model::PerAxis;
 
     fn contexts(lookups: &[&[&str]]) -> ContextRules {
         let lookups = lookups.iter().map(|rules| rules.iter().map(|r| r.to_string()).collect()).collect();
@@ -316,7 +317,12 @@ mod tests {
         let mut font = Font::new("Many");
         font.axes = vec![glyphcraft_model::Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }].into();
         let first = Master { location: PerAxis::as_read(vec![100.0]), ..font.masters[0].clone() };
-        let more = (2..5).map(|i| Master { id: format!("m{i}"), name: format!("M{i}"), location: PerAxis::as_read(vec![f64::from(i) * 100.0]), ..first.clone() });
+        let more = (2..5).map(|i| Master {
+            id: format!("m{i}"),
+            name: format!("M{i}"),
+            location: PerAxis::as_read(vec![f64::from(i) * 100.0]),
+            ..first.clone()
+        });
         font.masters = std::sync::Arc::new(std::iter::once(first.clone()).chain(more).collect());
         // A static file without layout tables on both sides: nothing is compiled.
         let file = SfntFont::new(glyphcraft_tables::sfnt::Flavour::TrueType);

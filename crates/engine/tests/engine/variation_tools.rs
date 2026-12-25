@@ -16,7 +16,9 @@ use glyphcraft_interp::doc_rules::document_rules;
 use glyphcraft_interp::params::{AxisLocationEntry, set_axis_location, set_axis_mappings};
 use glyphcraft_model::axes::{instance_class_value, master_user_value};
 use glyphcraft_model::plist::{Number, Str, Value as Plist};
-use glyphcraft_model::{Axis, AxisRule, Component, Family, Font, Glyph, GlyphTable, Instance, Layer, LocationLabel, Params, Path, Shape, Target};
+use glyphcraft_model::{
+    Axis, AxisRule, Component, Family, Font, Glyph, GlyphTable, Instance, Layer, LocationLabel, Params, Path, PerAxis, Shape, Target,
+};
 use serde_json::{Value, json};
 use skrifa::FontRef;
 use skrifa::raw::TableProvider;
@@ -162,7 +164,8 @@ fn set_master_locations_moves_every_other_design_coordinate_of_the_font() {
     let mut mid = Instance { name: "Mid".into(), location: PerAxis::as_read(vec![100.0]), ..Default::default() };
     mid.params.set("Local Interpolation", Plist::String(Str::new("120; include: I")));
     mid.params.set("InterpolationWeightY", Plist::Number(Number::int(160)));
-    let setting = Instance { kind: Some("variable".into()), location: PerAxis::as_read(vec![40.0]), params: mapping(40.0, 160.0), ..Default::default() };
+    let setting =
+        Instance { kind: Some("variable".into()), location: PerAxis::as_read(vec![40.0]), params: mapping(40.0, 160.0), ..Default::default() };
     f.instances = Arc::new(vec![mid, setting]);
     let mut pinned = Component::new("I", 0.0, 0.0);
     pinned.set_location(&BTreeMap::from([("wght".to_string(), 100.0)]));

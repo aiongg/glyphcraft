@@ -3,7 +3,7 @@
 use glyphcraft_compile::var::VarAxis;
 use glyphcraft_compile::var::stat::StatAxis;
 use glyphcraft_compile::{Flavour, Options, compile};
-use glyphcraft_model::{Component, Font, Path, Shape};
+use glyphcraft_model::{Component, Font, Path, PerAxis, Shape};
 use read_fonts::{FontData, FontRead};
 use write_fonts::from_obj::ToOwnedTable;
 use write_fonts::tables::gdef::{CaretValue, Gdef, LigCaretList, LigGlyph};

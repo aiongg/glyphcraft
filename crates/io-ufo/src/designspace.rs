@@ -855,8 +855,7 @@ fn mappings_come_back(font: &Font) -> bool {
             Some((glyphcraft_model::Axis { range: Some(range), ..a.clone() }, map))
         })
         .collect();
-    let locations: Vec<Vec<f64>> =
-        font.masters.iter().map(|m| (0..font.axes.len()).map(|i| m.location.design(&font.axes, i)).collect()).collect();
+    let locations: Vec<Vec<f64>> = font.masters.iter().map(|m| (0..font.axes.len()).map(|i| m.location.design(&font.axes, i)).collect()).collect();
     let extents = axes::extents(locations.iter().map(Vec::as_slice), font.axes.len());
     let sources: Vec<axes::MapSource<'_>> =
         written.iter().zip(extents).map(|((axis, map), extent)| axes::MapSource { axis, map: map.clone(), extent }).collect();
@@ -3286,7 +3285,12 @@ mod tests {
             });
         }
         let mut font = read(&doc, &ufos).unwrap();
-        Arc::make_mut(&mut font.masters).push(Master { id: "mid".into(), name: "Mid".into(), location: PerAxis::as_read(vec![500.0]), ..Default::default() });
+        Arc::make_mut(&mut font.masters).push(Master {
+            id: "mid".into(),
+            name: "Mid".into(),
+            location: PerAxis::as_read(vec![500.0]),
+            ..Default::default()
+        });
         for i in 0..font.glyphs.len() {
             font.glyphs.get_mut_at(i).unwrap().layers.push(glyphcraft_model::Layer::new("mid", 500.0));
         }
@@ -3972,7 +3976,7 @@ mod tests {
 
     // ── intermediate and alternate layers ─────────────────────────────────────────────────
 
-    use glyphcraft_model::{AxisRule, Component, KernFirst, Layer, MasterKerning, Shape};
+    use glyphcraft_model::{AxisRule, Component, KernFirst, Layer, MasterKerning, PerAxis, Shape};
 
     /// [`Font::new`] with a weight axis from 400 to 1000 and a second master `m02` at 1000.
     fn duo() -> Font {

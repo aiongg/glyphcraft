@@ -328,6 +328,7 @@ mod tests {
     #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 
     use glyphcraft_model::Param;
+    use glyphcraft_model::PerAxis;
     use glyphcraft_model::plist::{Array, Number, Str};
 
     use super::*;

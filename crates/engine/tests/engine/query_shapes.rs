@@ -11,7 +11,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use glyphcraft_engine::{Session, command_specs, params_doc};
-use glyphcraft_model::{Axis, Layer, Master};
+use glyphcraft_model::{Axis, Layer, Master, PerAxis};
 use glyphcraft_testkit::{oval, rect, temp_dir};
 use serde_json::{Value, json};
 

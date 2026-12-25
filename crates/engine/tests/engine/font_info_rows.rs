@@ -7,7 +7,9 @@ use std::sync::Arc;
 
 use glyphcraft_engine::Session;
 use glyphcraft_model::plist::{Dict, Str, Value as Plist};
-use glyphcraft_model::{Axis, Extra, Font, Instance, Localized, Master, MetricDef, MetricValue, Param, Property, PropertyValue, StyleClass, metric};
+use glyphcraft_model::{
+    Axis, Extra, Font, Instance, Localized, Master, MetricDef, MetricValue, Param, PerAxis, Property, PropertyValue, StyleClass, metric,
+};
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {

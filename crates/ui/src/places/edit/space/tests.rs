@@ -8,7 +8,7 @@ use glyphcraft_engine::Session;
 use glyphcraft_engine::interp::instance::{interpolate_layer, master_weights};
 use glyphcraft_engine::interp::sources::{GlyphSources, set_inactive};
 use glyphcraft_engine::interp::{Designspace, InterpOptions, Location};
-use glyphcraft_model::{Anchor, Axis, AxisRule, Component, Instance, Shape};
+use glyphcraft_model::{Anchor, Axis, AxisRule, Component, Instance, PerAxis, Shape};
 use glyphcraft_spacing::{Field, glyph_metric};
 use serde_json::{Value, json};
 

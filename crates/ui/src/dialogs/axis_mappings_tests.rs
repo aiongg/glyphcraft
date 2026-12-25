@@ -8,7 +8,7 @@ use craft::host::Host;
 use craft::ui::testing::Fixture;
 use egui::{Key, Modifiers};
 use glyphcraft_engine::Session;
-use glyphcraft_model::{Axis, Font, Instance, Master};
+use glyphcraft_model::{Axis, Font, Instance, Master, PerAxis};
 use serde_json::{Value, json};
 
 use super::{AxisModel, EDIT, Graph, GraphDrag, new_point_internal, view};

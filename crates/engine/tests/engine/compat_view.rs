@@ -2,6 +2,7 @@
 // Integration tests may unwrap and panic, unlike shipped code (AGENTS.md › Never crash).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
+use glyphcraft_model::PerAxis;
 use std::sync::Arc;
 
 use glyphcraft_engine::Session;
@@ -23,7 +24,9 @@ fn session(count: usize, layers: impl Fn(&str) -> Vec<Layer>) -> Session {
     let mut f = Font::new("View");
     f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
     f.masters = Arc::new(
-        (0..count).map(|i| Master { id: format!("m{i}"), name: format!("M{i}"), location: PerAxis::as_read(vec![100.0 + i as f64]), ..Master::default() }).collect(),
+        (0..count)
+            .map(|i| Master { id: format!("m{i}"), name: format!("M{i}"), location: PerAxis::as_read(vec![100.0 + i as f64]), ..Master::default() })
+            .collect(),
     );
     let mut g = Glyph::new("n");
     for m in f.masters.iter() {
