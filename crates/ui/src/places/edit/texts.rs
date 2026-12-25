@@ -658,6 +658,8 @@ struct Drag {
 pub struct Stack {
     mine: Vec<Rc<Text>>,
     strip: Option<Offer>,
+    /// Offers that became texts of the person's, for a step back to offer them again.
+    taken: Vec<Offer>,
     done: Vec<Step>,
     undone: Vec<Step>,
     /// The text one types in: what is typed there goes on with the last step.
@@ -979,29 +981,45 @@ impl Stack {
     }
 
     /// Changes the words of a text with [`Text::replace`]. Changes that follow each other in one text are one step until
-    /// [`Stack::rest`]. The offered text becomes the person's last one.
-    pub fn write(&mut self, id: TextId, depth: usize, change: impl FnOnce(&mut Text)) {
+    /// [`Stack::rest`]. The offered text becomes the person's last one. `false` where the canvas is too full for the change:
+    /// then nothing happens.
+    pub fn write(&mut self, id: TextId, depth: usize, change: impl FnOnce(&mut Text)) -> bool {
         self.end_drag();
         let offered = self.strip.as_ref().is_some_and(|offer| offer.text.id == id);
+        let Some(old) = self.get(id) else { return false };
+        let was = old.items.len();
+        let mut new = Text::clone(old);
+        change(&mut new);
+        // A full canvas takes no more letters; taking some out always works. An offered text counts from then on.
+        let more = if offered { new.items.len() } else { new.items.len().saturating_sub(was) };
+        if new.items.len() > was && self.letters().saturating_add(more) > MAX_LETTERS {
+            return false;
+        }
         if self.typing != Some(id) || self.done.last().is_none_or(|step| step.depth != depth) {
             self.step(depth);
         }
-        if offered && let Some(offer) = self.strip.take() {
-            self.trial = None;
-            self.mine.push(Rc::new(offer.text));
+        if offered {
+            self.adopt();
         }
-        let room = MAX_LETTERS.saturating_sub(self.letters());
         if let Some(text) = self.mine.iter_mut().find(|text| text.id == id) {
-            let mut new = Text::clone(text);
-            change(&mut new);
-            // A full canvas takes no more letters; taking some out always works.
-            if new.items.len().saturating_sub(text.items.len()) <= room {
-                new.given = false;
-                *text = Rc::new(new);
-            }
+            new.given = false;
+            *text = Rc::new(new);
         }
         self.typing = Some(id);
         self.revision += 1;
+        true
+    }
+
+    /// The offered text becomes the person's last one, in the step under way.
+    fn adopt(&mut self) {
+        let Some(offer) = self.strip.take() else { return };
+        self.trial = None;
+        self.mine.push(Rc::new(offer.text.clone()));
+        self.taken.retain(|old| old.text.id != offer.text.id);
+        self.taken.push(offer);
+        if self.taken.len() > MAX_STEPS {
+            self.taken.remove(0);
+        }
     }
 
     /// Typing stopped: what comes next is a step of its own.
@@ -1069,11 +1087,8 @@ impl Stack {
 
     /// The place of a text among the person's. The offered one becomes the last of them.
     fn place(&mut self, id: TextId) -> Option<usize> {
-        if self.strip.as_ref().is_some_and(|offer| offer.text.id == id)
-            && let Some(offer) = self.strip.take()
-        {
-            self.trial = None;
-            self.mine.push(Rc::new(offer.text));
+        if self.strip.as_ref().is_some_and(|offer| offer.text.id == id) {
+            self.adopt();
         }
         self.mine.iter().position(|text| text.id == id)
     }
@@ -1232,11 +1247,9 @@ impl Stack {
         if self.mine.len() >= MAX_TEXTS || self.letters() + more > MAX_LETTERS {
             return None;
         }
+        let id = self.strip.as_ref()?.text.id;
         self.step(depth);
-        let text = self.strip.take()?.text;
-        self.trial = None;
-        let id = text.id;
-        self.mine.push(Rc::new(text));
+        self.adopt();
         Some(id)
     }
 
@@ -1296,6 +1309,15 @@ impl Stack {
             _ => text,
         };
         self.mine = texts.into_iter().map(dress).collect();
+        // A text that came of an offer is offered again once a step takes it away, and no longer once it is back.
+        let holds = |texts: &[Rc<Text>], id: TextId| texts.iter().any(|text| text.id == id);
+        if self.strip.as_ref().is_some_and(|offer| holds(&self.mine, offer.text.id)) {
+            self.strip = None;
+        }
+        if self.strip.is_none() {
+            let gone = |offer: &&Offer| holds(&old, offer.text.id) && !holds(&self.mine, offer.text.id);
+            self.strip = self.taken.iter().find(gone).cloned();
+        }
         (self.typing, self.measuring) = (None, None);
         self.changed = true;
         self.revision += 1;

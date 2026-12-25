@@ -307,12 +307,18 @@ impl Panel {
         }
         let blank = canvas.in_use().filter(|id| canvas.stack.get(*id).is_some_and(|text| text.items.is_empty()));
         let id = if let Some(id) = blank {
-            canvas.write(id, cx, |text| {
-                if text.replace(0..0, items) {
+            let mut taken = false;
+            let written = canvas.write(id, cx, |text| {
+                taken = text.replace(0..0, items);
+                if taken {
                     wrap(text);
                 }
             });
             canvas.stack.rest();
+            if !(written && taken) {
+                cx.say(words.full.as_str());
+                return false;
+            }
             Some(id)
         } else {
             canvas.keep(cx);
