@@ -1361,11 +1361,14 @@ fn unfold(t: &mut TestApp, name: &str) {
     t.frames(6);
 }
 
-/// n in Light with two paths, and the closed version `old` with the first of them.
+/// n in Light with two paths, and the closed version `old`, of both weights, with the first of them.
 fn with_a_version() -> TestApp {
     let mut t = at(LIGHT);
-    t.ok("engine.execute", json!({"command": "layers.addBackupLayer", "params": {"glyphs": ["n"], "name": "old"}}));
-    let master = layers(&t)[0].id.clone();
+    let [master, bold] = [0, 1].map(|i| layers(&t)[i].id.clone());
+    for weight in [&master, &bold] {
+        let params = json!({"glyphs": ["n"], "master": weight, "name": "old"});
+        t.ok("engine.execute", json!({"command": "layers.addBackupLayer", "params": params}));
+    }
     let params = json!({"glyph": "n", "layer": master, "x": 0, "y": 600, "width": 50, "height": 50});
     t.ok("engine.execute", json!({"command": "path.addRectangle", "params": params}));
     t.frames(4);

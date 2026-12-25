@@ -2,6 +2,7 @@
 
 use std::collections::HashSet;
 
+use craft::ui::runtime::env::WordSet as _;
 use glyphcraft_engine::cmd::{drawing_group, is_drawing_layer};
 use glyphcraft_model::Glyph;
 use serde_json::json;
@@ -49,6 +50,13 @@ impl Solo {
     /// On another glyph only what is not about a layer of the one left is still to come back.
     pub(super) fn keep_window_wide(&mut self) {
         self.before.retain(|(eye, _)| matches!(eye, Eye::Behind(_) | Eye::Outline | Eye::Picture | Eye::Background));
+    }
+
+    /// The group `old` has the name `new`.
+    pub(super) fn renamed(&mut self, old: &str, new: &str) {
+        if matches!(&self.of, Of::Group(name) if name == old) {
+            self.of = Of::Group(new.to_string());
+        }
     }
 
     /// The layers `new` came just now: what was kept of one with such an id is about another.
@@ -114,10 +122,12 @@ impl Layers {
     pub(super) fn solo(&mut self, cx: &mut PlaceCx<'_>, glyph: &Glyph, master: &str, key: &Key) {
         let Some(of) = self.row_of(key) else { return };
         let now = self.eyes(glyph, master);
-        // Still as that left it: nothing was switched by hand since.
+        // Still as that left it: nothing was switched by hand since. A range's eye is in the font, where Undo and a locked
+        // glyph keep it otherwise, so it does not count.
         let held = self.solo.take().filter(|solo| {
             let want = self.alone(glyph, &solo.before, &solo.of);
-            want.iter().all(|(eye, on)| now.iter().all(|(e, is)| e != eye || is == on))
+            let mut window = want.iter().filter(|(eye, _)| !matches!(eye, Eye::Special(_)));
+            window.all(|(eye, on)| now.iter().all(|(e, is)| e != eye || is == on))
         });
         let before = match held {
             Some(solo) if solo.of == of => return self.set_eyes(cx, glyph, &now, &solo.before),

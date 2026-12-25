@@ -59,10 +59,13 @@ pub(super) fn lands(glyph: &Glyph, master: &str, from: &Key, to: &Key, edge: Edg
         // Into another drawing, at its end.
         (Key::Shape(a, i), Key::Version(b)) if a != b => leaves(glyph, a, *i, copy).then_some(Edge::Into),
         (Key::Shape(a, i), Key::Drawing) if a != master => leaves(glyph, a, *i, copy).then_some(Edge::Into),
-        (Key::Shape(..), Key::Background) => Some(Edge::Into),
+        // Under the drawing's own row a locked shape stays where it is; from a version only a path leaves.
+        (Key::Shape(a, i), Key::Background | Key::Outline) => {
+            let goes = if a == master { copy || !is_locked(glyph, master, a, from) } else { leaves(glyph, a, *i, copy) };
+            goes.then_some(if *to == Key::Background { Edge::Into } else { between })
+        }
         // Into a group, or out of every group.
         (Key::Free(_) | Key::Behind(_), Key::Group(_) | Key::Background) => Some(Edge::Into),
-        (Key::Shape(..), Key::Outline) => Some(between),
         (Key::Outline, Key::Drawing) => Some(between),
         _ => None,
     }
@@ -390,6 +393,9 @@ impl Layers {
                 let name: Arc<str> = name.into();
                 for entry in self.behind.entries.iter_mut().filter(|e| e.group.as_deref() == Some(old.as_str())) {
                     entry.group = Some(Arc::clone(&name));
+                }
+                if let Some(solo) = &mut self.solo {
+                    solo.renamed(old, &name);
                 }
                 self.rows.clear();
                 let ids: Vec<&str> = glyph.layers.iter().filter(|l| drawing_group(l) == Some(old.as_str())).map(|l| l.id.as_str()).collect();
@@ -1097,5 +1103,29 @@ fn no_layer(cx: &PlaceCx<'_>) -> String {
             "the glyph has no drawing in this master".to_string()
         }
         _ => "select a glyph first".to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use glyphcraft_model::{Component, Node, NodeKind, Path};
+
+    use super::*;
+
+    #[test]
+    fn background_takes_no_locked_path_and_from_a_version_no_component() {
+        let mut locked = Path::new(true, vec![Node::new(0.0, 0.0, NodeKind::Line)]);
+        locked.info.locked = true;
+        let mut own = Layer::new("m", 500.0);
+        own.shapes = vec![Shape::Path(locked)];
+        let mut version = own.clone();
+        version.id = "v".into();
+        version.shapes.push(Shape::Component(Component::new("a", 0.0, 0.0)));
+        let glyph = Glyph { layers: vec![own, version], ..Glyph::new("b") };
+        let goes = |from: &str, i: usize, copy: bool| lands(&glyph, "m", &Key::Shape(from.into(), i), &Key::Background, Edge::Into, copy).is_some();
+        assert_eq!([goes("m", 0, false), goes("m", 0, true)], [false, true]);
+        assert_eq!([goes("v", 0, false), goes("v", 0, true), goes("v", 1, false), goes("v", 1, true)], [false, true, false, false]);
     }
 }
