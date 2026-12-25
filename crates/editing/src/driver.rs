@@ -41,7 +41,7 @@ use crate::commands::{self, Change};
 use crate::lock::{LOCKED, without_outline_edits};
 use crate::marks::{ImageSizes, compat_ends, hoi_marks, ps_marks, scene_image, tt_badges};
 use crate::options::Options;
-use crate::selection::{KeptSelection, retain_shown, retain_valid, selection_targets};
+use crate::selection::{KeptSelection, retain_shown, retain_valid, returned_selection, selection_targets};
 use crate::smart::SmartCache;
 use crate::suggest::suggest;
 use crate::target::{EditTarget, SceneOptions, Target, resolve, scene};
@@ -283,11 +283,10 @@ impl ToolSession {
             }
         }
         if self.before.is_some() && session.interaction().is_none() {
+            // [`KeptSelection::sync`] brought back the selection it began with.
             let _ = self.toolbox.cancel();
             self.handles.drop_drag();
-            if let Some(before) = self.before.take() {
-                self.kept.selection = before;
-            }
+            self.before = None;
         }
     }
 
@@ -565,7 +564,7 @@ impl ToolSession {
                             {
                                 errors.push(e.to_string());
                             }
-                            self.kept.selection = before;
+                            self.kept.after_command(session, &mut self.edit, Some(before));
                         }
                         break;
                     }
@@ -580,6 +579,7 @@ impl ToolSession {
                     if let Err(e) = session.commit() {
                         errors.push(e.to_string());
                     }
+                    self.kept.follow(session, &mut self.edit);
                 }
                 Action::Cancel => {
                     let before = self.before.take();
@@ -589,7 +589,7 @@ impl ToolSession {
                         errors.push(e.to_string());
                     }
                     if let Some(before) = before {
-                        self.kept.selection = before;
+                        self.kept.after_command(session, &mut self.edit, Some(before));
                     }
                 }
                 Action::Run { invocation } => {
@@ -608,6 +608,7 @@ impl ToolSession {
         if session.font().ok().and_then(|font| resolve(font, &self.edit)).is_none() {
             return Err("no glyph is being edited".into());
         }
+        self.kept.follow(session, &mut self.edit);
         session.begin(label).map_err(|e| e.to_string())?;
         self.before = Some(self.kept.selection.clone());
         Ok(())
@@ -678,6 +679,7 @@ impl ToolSession {
             return self.selection_command(session, &invocation.id, &invocation.params).map_err(|e| format!("{}: {e}", invocation.id));
         }
         let params = self.with_targets(session, &invocation.id, invocation.params);
+        self.kept.follow(session, &mut self.edit);
         let reply = session.execute(&invocation.id, &params).map_err(|e| format!("{}: {e}", invocation.id))?;
         self.note_skipped(&reply);
         if invocation.id == OPEN_DIALOG {
@@ -699,17 +701,16 @@ impl ToolSession {
         Value::Object(selection_targets(&scene, &self.kept.selection, spec))
     }
 
-    /// Takes the `selection` a command returned, when it belongs to the edited glyph's edited side.
+    /// Takes the `selection` a command returned, when it belongs to the edited layer and side; without one the selection
+    /// follows what the command did.
     fn adopt(&mut self, session: &Session, value: &Value) {
-        let Some(sel) = value.get("selection") else { return };
-        let Some(target) = session.font().ok().and_then(|font| resolve(font, &self.edit)) else { return };
-        let side = sel.get("side").and_then(Value::as_str).unwrap_or("foreground");
-        if sel.get("glyph").and_then(Value::as_str) != Some(target.glyph.as_str()) || side != target.side.as_str() {
-            return;
-        }
-        if let Ok(selection) = Selection::from_reply(sel) {
-            self.kept.selection = selection;
-        }
+        let selection = self.returned(session, value);
+        self.kept.after_command(session, &mut self.edit, selection);
+    }
+
+    fn returned(&self, session: &Session, value: &Value) -> Option<Selection> {
+        let font = session.font().ok()?;
+        returned_selection(font, value, &resolve(font, &self.edit)?)
     }
 
     /// Moves the tools' view as a tool asked: pans, zooms about a point, or fits a rectangle to the canvas size.
