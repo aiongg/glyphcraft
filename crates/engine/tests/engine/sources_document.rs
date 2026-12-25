@@ -181,6 +181,61 @@ fn a_locked_glyph_the_file_renames_is_not_redrawn_or_unlocked() {
     let _ = std::fs::remove_dir_all(&d);
 }
 
+/// A glyph the file renames and widens takes its kerning and its composite along, also where the changes of those are not
+/// compared. A locked one gets the name and keeps its width.
+#[test]
+fn a_merged_rename_leaves_nothing_under_the_old_name() {
+    for (i, chosen) in [json!({}), json!({ "parts": ["glyphs"] }), json!({ "glyphs": ["A.file"] })].into_iter().enumerate() {
+        for locked in [true, false] {
+            let d = dir(&format!("renamed-base-{i}-{locked}"));
+            let path = d.join("sample.glyphcraft");
+            let mut s = Session::new();
+            s.add_document(Font::new("Sample"), None).unwrap();
+            let triangle = json!([{"x": 0, "y": 0, "type": "line"}, {"x": 90, "y": 0, "type": "line"}, {"x": 0, "y": 70, "type": "line"}]);
+            run(&mut s, "path.addPath", json!({ "glyph": "A", "nodes": triangle }));
+            s.edit("a composite and a pair", |f| {
+                f.glyph_mut("B")?.layers[0].shapes.push(Shape::Component(Component::new("A", 40.0, 0.0)));
+                Arc::make_mut(&mut f.kerning).ltr.set("m01", "A", "V", -40.0);
+                Ok(())
+            })
+            .unwrap();
+            run(&mut s, "file.saveAs", json!({ "path": path }));
+            let mut other = Session::new();
+            run(&mut other, "file.open", json!({ "path": path }));
+            run(&mut other, "glyph.rename", json!({ "glyph": "A", "newName": "A.file" }));
+            run(&mut other, "spacing.setWidth", json!({ "glyphs": ["A.file"], "value": 910 }));
+            run(&mut other, "file.save", json!({}));
+            let before = width(&s, "A");
+            assert_ne!(before, 910.0);
+            if locked {
+                run(&mut s, "glyph.toggleLocked", json!({ "glyphs": ["A"], "locked": true }));
+            }
+
+            let mut params = json!({ "path": path, "take": "all" });
+            params.as_object_mut().unwrap().extend(chosen.as_object().unwrap().clone());
+            let r = run(&mut s, "document.mergeFromFile", params);
+            let font = s.font().unwrap();
+            assert!(font.glyph("A").is_none(), "{chosen} {r}");
+            assert_eq!(font.glyph("A.file").unwrap().info.locked, locked, "{chosen} {r}");
+            assert_eq!(width(&s, "A.file"), if locked { before } else { 910.0 }, "{chosen} {r}");
+            let used: Vec<&str> = font.glyph("B").unwrap().layers[0]
+                .shapes
+                .iter()
+                .filter_map(|shape| match shape {
+                    Shape::Component(c) => Some(c.glyph.as_str()),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(used, ["A.file"], "{chosen}, locked: {locked}");
+            assert_eq!(font.kerning.ltr.get("m01", "A.file", "V"), Some(-40.0), "{chosen}, locked: {locked}");
+            assert_eq!(font.kerning.ltr.get("m01", "A", "V"), None, "{chosen}, locked: {locked}");
+            let skipped = if locked { json!([{ "glyph": "A.file", "reason": "the glyph is locked" }]) } else { Value::Null };
+            assert_eq!(r["skipped"], skipped, "{chosen}");
+            let _ = std::fs::remove_dir_all(&d);
+        }
+    }
+}
+
 /// A locked composite stays as it is when the file renames its base, and goes on using it; what else the file did to the
 /// composite is left out.
 #[test]
