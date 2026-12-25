@@ -117,8 +117,8 @@ entries tagged by format family, each a property-list value with its spelling an
 - Each has an id while its document is open: `ShapeId`, and `NodeId` for a node, which counts within its layer. No file has them, and
   `==` leaves them out.
 - The end of every edit numbers what has no id. A shape or node that was drawn anew gets the id of the one it stands for, by its place
-  or its index. So a command does nothing for this, unless it puts a node of another layer into a path that stays
-  (`Node::anew`) or puts back another state of a layer.
+  or its index. So most commands do nothing for this. Decision 0012 lists the exceptions, such as a node of another layer that is put
+  into a path that stays (`Node::anew`).
 - `Kept` says where each node and shape of a layer is after an edit. Hints, instructions, corner components, links of guides and metric
   lines, and stored selections name nodes by the numbers of the file, and are rewritten with it after each edit.
 
