@@ -31,16 +31,19 @@ const RAISED: &str = "rules";
 /// Renames glyphs (old name → new name, all at once) in the kept document and in the lists of its libs, and adds the places to
 /// `out`, each once per name. A document that names no old glyph keeps its text, as one that does not parse does.
 pub(crate) fn rename_glyphs(font: &mut Font, map: &HashMap<&str, &str>, out: &mut Vec<GlyphReference>) {
-    rename_document(font, map, out);
+    rename_document(font, map, false, out);
     rename_libs(font, map, out);
 }
 
-/// Renames glyphs (old name → new name, all at once) in the kept document alone.
+/// Renames glyphs (old name → new name, all at once) in the kept document alone, for an export. A substitution whose two
+/// glyphs trade names with each other keeps its text: from the first of its names to the second it leads to the drawing that
+/// a static instance, which swaps the two drawings before the names, has under the first.
 pub fn rename_in_designspace(font: &mut Font, map: &HashMap<&str, &str>) {
-    rename_document(font, map, &mut Vec::new());
+    rename_document(font, map, true, &mut Vec::new());
 }
 
-fn rename_document(font: &mut Font, map: &HashMap<&str, &str>, out: &mut Vec<GlyphReference>) {
+/// With `keep_traded`, the substitutions between two glyphs that trade names stay as they are.
+fn rename_document(font: &mut Font, map: &HashMap<&str, &str>, keep_traded: bool, out: &mut Vec<GlyphReference>) {
     let Some(text) = font.extra.get(Family::Designspace, DOCUMENT).and_then(Value::as_str) else { return };
     // Most documents name no glyph, and are not parsed.
     if !text.contains("<sub") && !text.contains("<glyph") {
@@ -65,7 +68,7 @@ fn rename_document(font: &mut Font, map: &HashMap<&str, &str>, out: &mut Vec<Gly
             };
             let mut names = Names { map, free: &free, place, seen: HashSet::new(), found: &mut found, changed: false };
             match item {
-                "rule" => named(el, "sub").for_each(|sub| names.rename(sub, &["name", "with"])),
+                "rule" => named(el, "sub").filter(|sub| !(keep_traded && trades(sub, map))).for_each(|sub| names.rename(sub, &["name", "with"])),
                 "source" => named(el, "glyph").for_each(|glyph| names.rename(glyph, &["name"])),
                 _ => {
                     for glyph in named(el, "glyphs").flat_map(|glyphs| named(glyphs, "glyph")) {
@@ -87,6 +90,12 @@ fn rename_document(font: &mut Font, map: &HashMap<&str, &str>, out: &mut Vec<Gly
 /// The child elements of `parent` called `name`.
 fn named<'e>(parent: &'e mut Element, name: &'static str) -> impl Iterator<Item = &'e mut Element> {
     parent.elements_mut().filter(move |e| e.name() == name)
+}
+
+/// Whether the two glyphs of the substitution `sub` get each other's names.
+fn trades(sub: &Element, map: &HashMap<&str, &str>) -> bool {
+    let (Some(name), Some(with)) = (sub.attr("name"), sub.attr("with")) else { return false };
+    map.get(name).copied() == Some(with) && map.get(with).copied() == Some(name)
 }
 
 /// The renames of one element of the document, and the names found in it.
