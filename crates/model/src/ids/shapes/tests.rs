@@ -514,6 +514,53 @@ fn a_layer_put_back_in_a_batch_has_the_ids_it_had() {
     assert_eq!(told(layer(&third, 1), layer(&first, 1)), AS_IT_WAS);
 }
 
+/// A node that is gone is the one it became one with: one that was there before, at its place, not one that the edit put there.
+#[test]
+fn a_node_that_became_one_with_another_is_that_one() {
+    let mut font = Font::new("Ids");
+    let mut drawn = Layer::new("m1", 500.0);
+    drawn.shapes = [(0.0, 100.0), (100.0, 300.0)].map(|(from, to)| Shape::Path(Path::rect(from, 0.0, to, 50.0))).to_vec();
+    let mut glyph = Glyph::new("Q");
+    glyph.layers = vec![drawn];
+    font.glyphs.push(glyph);
+    let _ = Ids::of_opened(&mut font, false);
+    let was = layer(&font, 0);
+    let front = |shape, node| Some((LayerSide::Foreground, shape, node));
+
+    // The second node of the first box and the first one of the second box are both at (100, 0).
+    let mut now = was.clone();
+    now.shapes.remove(1);
+    let kept = Kept::numbered(was, &now);
+    assert_eq!([kept.node(LayerSide::Foreground, 1, 0), kept.node(LayerSide::Foreground, 1, 1)], [front(0, 1), None]);
+    path(&mut now, 0).nodes[1].x += 0.4;
+    assert_eq!(Kept::numbered(was, &now).node(LayerSide::Foreground, 1, 0), front(0, 1), "not quite there");
+    path(&mut now, 0).nodes[1].x += 0.4;
+    assert_eq!(Kept::numbered(was, &now).node(LayerSide::Foreground, 1, 0), None, "too far");
+
+    let mut now = was.clone();
+    let mut anew = Path::rect(200.0, 0.0, 300.0, 50.0);
+    anew.id = ShapeId::ANEW;
+    now.shapes[1] = Shape::Path(anew);
+    let kept = Kept::worked_out(was, &now);
+    assert_eq!([kept.node(LayerSide::Foreground, 1, 1), kept.node(LayerSide::Foreground, 1, 0)], [None, front(0, 1)]);
+}
+
+/// Halfway through an edit a shape of another layer gets numbers of its own, which nothing on either side of this one has.
+#[test]
+fn a_shape_of_another_layer_is_no_other_one_halfway() {
+    let (font, _) = opened();
+    let was = layer(&font, 1);
+    let mut halfway = was.clone();
+    halfway.shapes.push(layer(&font, 0).shapes[0].clone());
+    halfway.fill_ids(was);
+    assert_eq!(told(&halfway, was), "A(A0 A1 A2 A3) B(B0 B1 B2) K *(* * * *) / C(C0 C1 C2 C3)");
+    assert!(is_numbered(&halfway, None), "each number once");
+    let ids = |layer: &Layer| paths(&sides(layer)).flat_map(|path| &path.nodes).map(|node| node.id).collect::<Vec<_>>();
+    let filled = ids(&halfway);
+    halfway.fill_ids(was);
+    assert_eq!(ids(&halfway), filled, "filled in once");
+}
+
 #[test]
 fn filled_in_ids_last_from_one_change_to_the_next_and_not_into_the_document() {
     let (before, mut ids) = opened();

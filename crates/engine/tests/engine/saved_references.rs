@@ -8,7 +8,7 @@ use std::sync::Arc;
 use glyphcraft_engine::Session;
 use glyphcraft_engine::model::corner::{CornerHint, CornerTarget, corner_hint};
 use glyphcraft_engine::model::guide_data::{self, Link, MetricLine};
-use glyphcraft_engine::model::{Axis, Component, Layer, Master, Node, NodeKind, Path, PerAxis, Shape};
+use glyphcraft_engine::model::{Axis, Background, Component, Layer, Master, Node, NodeKind, Path, PerAxis, Shape};
 use glyphcraft_hinting::{
     Direction, Edge, NodeOrder, NodeRef, PsHint, TtInstruction, TtKind, TtPoint, ZoneRef, ps_hints, set_ps_hints, set_tt_instructions,
     tt_instructions,
@@ -142,7 +142,7 @@ fn everything_that_names_a_node_or_shape_stays_on_it() {
         (vec![reverse.clone()], vec![]),
         (vec![order.clone()], vec![]),
         (vec![insert([2, 1]), reverse.clone(), first, order.clone(), insert([0, 2])], vec![]),
-        (vec![swap.clone(), swap], vec![]),
+        (vec![swap.clone(), swap], vec!["global 300 500", "line 200 0"]),
         (vec![delete(json!({"shapes": [1]}))], vec!["stored B"]),
         (vec![delete(json!({"shapes": [0]}))], vec!["snap 200 700", "guide 100 700", "line 200 0", "stored 100 0"]),
         (vec![delete(json!({"points": [[0, 1]]}))], vec!["line 200 0"]),
@@ -176,18 +176,100 @@ fn everything_that_names_a_node_or_shape_stays_on_it() {
     }
 }
 
-/// While the letter is swapped with its background, what belongs to the drawing goes along with it.
+/// While the letter is swapped with its background, what belongs to the drawing goes along with it, whatever becomes of the drawing
+/// that is in front meanwhile. A global guide and a metric line can only name what is in front and lose their links.
 #[test]
-fn hints_and_local_guides_go_to_the_background_with_the_drawing() {
+fn what_names_the_drawing_goes_to_the_background_with_it() {
     let mut s = letter();
-    run(&mut s, "path.swapWithBackground", json!({"glyph": "A"}));
+    let out = run(&mut s, "path.swapWithBackground", json!({"glyph": "A"}));
+    assert_eq!(out["hintUpkeep"]["removed"].as_array().unwrap().len(), 2, "{out}");
     let l = layer(&s);
     assert!(l.shapes.is_empty() && l.info.hints.is_empty() && l.info.guides.is_empty());
-    run(&mut s, "path.insertNode", json!({"glyph": "A", "side": "background", "segment": [2, 1]}));
-    run(&mut s, "path.swapWithBackground", json!({"glyph": "A"}));
-    let on = held(&mut s);
-    let own: Vec<&str> = ALL.into_iter().filter(|one| !one.starts_with("global") && !one.starts_with("line")).collect();
-    assert_eq!(on.iter().filter(|one| own.contains(&one.as_str())).count(), own.len(), "{on:?}");
+    for (id, params) in [
+        ("path.addRectangle", json!({"x": 0, "y": 0, "width": 50, "height": 50})),
+        ("path.insertNode", json!({"segment": [0, 0]})),
+        ("path.insertNode", json!({"side": "background", "segment": [2, 1]})),
+        ("path.insertNode", json!({"side": "background", "segment": [0, 1]})),
+        ("glyph.setShapeOrder", json!({"side": "background", "order": [2, 0, 1]})),
+        ("path.swapWithBackground", json!({})),
+    ] {
+        let mut params = params;
+        params["glyph"] = json!("A");
+        run(&mut s, id, params);
+    }
+    assert_eq!(held(&mut s), without(&["global 300 500", "line 200 0"]));
+}
+
+/// Two nodes at one place that become one: what names the one that goes names the other one then.
+#[test]
+fn what_names_a_node_that_becomes_one_with_another_goes_over_to_that() {
+    let open = |points: &[(f64, f64)]| Path::new(false, points.iter().map(|&(x, y)| Node::new(x, y, NodeKind::Line)).collect());
+    let boxes = || vec![Path::rect(100.0, 0.0, 200.0, 700.0), Path::rect(100.0, 0.0, 400.0, 100.0)];
+    let ends = vec![open(&[(300.0, 50.0), (400.0, 0.0), (100.0, 0.0)]), open(&[(100.0, 0.0), (0.0, 200.0), (100.0, 300.0)])];
+    // The paths, the node that goes, which is at (100, 0), one that stays in the first path, and the command.
+    let cases = [
+        (boxes(), (1, 0), 3, "path.removeOverlap", json!({})),
+        (boxes(), (1, 0), 3, "transform.booleanUnion", json!({"shapes": [0, 1]})),
+        (ends, (1, 0), 1, "path.connectNodes", json!({"points": [[0, 2], [1, 0]]})),
+        (vec![open(&[(100.0, 0.0), (400.0, 0.0), (400.0, 300.0), (100.0, 0.0)])], (0, 3), 1, "path.closeOpenPaths", json!({"shapes": [0]})),
+        (vec![open(&[(400.0, 0.0), (100.0, 0.0), (100.0, 0.0), (100.0, 300.0)])], (0, 2), 3, "path.tidyUpPaths", json!({})),
+    ];
+    for (paths, (shape, at), stays, command, params) in cases {
+        let mut s = Session::with_document();
+        s.edit("setup", |font| {
+            let mut g = font.glyph_mut("A")?;
+            let layer = g.layer_mut("m01").unwrap();
+            layer.shapes = paths.iter().cloned().map(Shape::Path).collect();
+            set_ps_hints(layer, &[PsHint::stem(true, node(shape, at), node(0, stays))]).unwrap();
+            let on = TtPoint::Node(NodeRef::new(shape, at));
+            set_tt_instructions(layer, &[TtInstruction::new(TtKind::Snap { zone: ZoneRef::Auto }, Direction::Vertical, on)]).unwrap();
+            Ok(())
+        })
+        .unwrap();
+        let global = run(&mut s, "guide.addGlobal", json!({"x": 100, "angle": 90}))["guide"].clone();
+        run(&mut s, "guide.makePowerGuide", json!({"glyph": "A", "guides": [global], "nodes": [[shape, at]]}));
+        run(&mut s, "edit.storeSelection", json!({"glyph": "A", "name": "corner", "points": [[shape, at]]}));
+        let before = held(&mut s);
+        assert_eq!((before.len(), &before[2..]), (5, &["snap 100 0", "global 100 0", "stored 100 0"].map(String::from)[..]), "{command}");
+        let nodes = |l: &Layer| -> usize { l.shapes.iter().map(|shape| if let Shape::Path(path) = shape { path.nodes.len() } else { 0 }).sum() };
+        let count = nodes(&layer(&s));
+        let mut params = params;
+        params["glyph"] = json!("A");
+        let out = run(&mut s, command, params);
+        assert!(nodes(&layer(&s)) != count, "{command}: a node went");
+        assert_eq!(held(&mut s), before, "{command}: {out}");
+        assert_eq!(out["hintUpkeep"], Value::Null, "{command}: nothing was moved or removed");
+    }
+}
+
+/// Two outlines that touch in one node, which both have after the edit: each path keeps its own nodes.
+#[test]
+fn paths_that_touch_in_a_node_can_be_united() {
+    let mut s = Session::with_document();
+    s.edit("setup", |font| {
+        let boxes = [(100.0, 100.0, 200.0, 200.0), (0.0, 0.0, 100.0, 100.0), (150.0, 150.0, 250.0, 250.0)];
+        font.glyph_mut("A")?.layer_mut("m01").unwrap().shapes = boxes.map(|(a, b, c, d)| Shape::Path(Path::rect(a, b, c, d))).to_vec();
+        Ok(())
+    })
+    .unwrap();
+    run(&mut s, "path.removeOverlap", json!({"glyph": "A"}));
+}
+
+/// Fitted attachments and decomposed components get nodes of their own also where the layer has a background.
+#[test]
+fn a_glyph_can_be_removed_from_a_letter_with_a_background() {
+    let mut s = letter();
+    s.edit("background", |font| {
+        let mut g = font.glyph_mut("A")?;
+        let layer = g.layer_mut("m01").unwrap();
+        layer.info.background = Some(Background { shapes: vec![Shape::Path(Path::rect(0.0, 0.0, 10.0, 10.0))], ..Background::default() });
+        Ok(())
+    })
+    .unwrap();
+    let background = layer(&s).info.background.clone();
+    run(&mut s, "glyph.removeGlyph", json!({"glyphs": ["B", "_corner.serif"], "components": "decompose"}));
+    assert_eq!(held(&mut s), without(&["corner 400 500", "stored B"]));
+    assert_eq!(layer(&s).info.background, background);
 }
 
 /// An edit that inserts a node and puts one end of a stem on it: the other end follows its node all the same.
@@ -403,6 +485,30 @@ fn what_another_program_did_to_the_file_leaves_everything_on_its_node() {
         assert_eq!(held(&mut s), ALL, "everything taken: {all}");
         let _ = std::fs::remove_dir_all(&dir);
     }
+}
+
+/// The letter was changed here in ways that leave all numbers as they are, and by nobody in the file. With everything taken from
+/// there, all of it is as the file has it, also what named the node that was moved.
+#[test]
+fn a_letter_taken_back_from_the_file_names_what_it_names_there() {
+    let (dir, path, mut s) = saved("same");
+    s.edit("edit", |font| {
+        let mut g = font.glyph_mut("A")?;
+        if let Shape::Path(path) = &mut g.layer_mut("m01").unwrap().shapes[0] {
+            path.nodes.iter_mut().take(2).for_each(|node| node.y = -20.0);
+            path.nodes.push(Node::new(100.0, 350.0, NodeKind::Line));
+        }
+        Ok(())
+    })
+    .unwrap();
+    let mut other = Session::new();
+    run(&mut other, "file.open", json!({ "path": path }));
+    run(&mut other, "glyph.newGlyph", json!({"name": "another"}));
+    run(&mut other, "file.save", json!({}));
+    run(&mut s, "file.reviewExternalChanges", json!({"accept": "all"}));
+    assert_eq!(layer(&s).shapes, layer(&other).shapes);
+    assert_eq!(held(&mut s), ALL);
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// Some dozens of edits that keep every named node, in any order: all stays on its node, and so it does all the way back and forth.

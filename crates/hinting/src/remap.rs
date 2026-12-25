@@ -9,7 +9,8 @@
 //! One that says what it said follows its node; one the edit wrote stands. So a hint whose other end was dragged to a new node in the
 //! edit that inserted a node before the first one keeps both. A hint the edit added stands as a whole.
 //!
-//! What becomes of a reference whose node is gone, or is on the other side of the layer now:
+//! A node that became one with another, as where overlapping paths are united or open ends are joined, is that one
+//! ([`Kept::node`]). What becomes of a reference whose node is gone, or is on the other side of the layer now:
 //!
 //! | It is in | Then |
 //! |---|---|
@@ -18,8 +19,8 @@
 //! | a corner, cap or segment component, a brush | it is removed and reported |
 //! | a guide or a metric line | the link is dropped and reported (`remap_guides`) |
 //!
-//! The global guides and metric lines name nodes of the foreground: while the drawing is swapped with the background, their links
-//! keep their numbers.
+//! The global guides and metric lines name nodes of the foreground, so a drawing that is swapped with the background loses their
+//! links.
 //!
 //! Where an edit removes overlaps ([`Renumbered::overlap`], [`RemapMode::OverlapRemoval`]), a TrueType instruction and a corner on a
 //! node that is gone move to the nearest on-curve node the edit made, and so do those on an intersection of two segments that did not
@@ -104,9 +105,11 @@ impl Upkeep {
         self.layers.extend(other.layers);
     }
 
-    /// Drops what was reported of a layer.
-    pub fn forget(&mut self, glyph: &str, layer: &str) {
-        self.layers.retain(|((of, id), _)| of != glyph || id != layer);
+    /// Drops what was reported of the layers `which`, by glyph and layer id.
+    pub fn forget(&mut self, which: &HashSet<(String, String)>) {
+        if !which.is_empty() {
+            self.layers.retain(|(layer, _)| !which.contains(layer));
+        }
     }
 
     /// Everything together.
@@ -126,6 +129,9 @@ pub struct Renumbered {
     /// name is right as it is. With an empty layer id, the glyph's own data. With an empty glyph, the global guides of the master
     /// of that id; with both empty, the metric lines of all masters.
     pub states: HashSet<(String, String)>,
+    /// As in `states`, the lists from outside of a layer that say the same in the document and in the file the edit took parts of.
+    /// What they name follows the nodes, and where its node is gone it stands: then the number may be the one in the file's drawing.
+    in_file: HashSet<(String, String)>,
     /// Whether the edit removes overlaps, so that what was on a node it took away moves to the nearest one it made.
     pub overlap: bool,
     /// By name after the edit, the name a renamed glyph had before it; `None` for a glyph made under a
@@ -172,6 +178,16 @@ impl Renumbered {
 
     pub fn is_put_back(&self, glyph: &str, layer: &str) -> bool {
         !self.states.is_empty() && self.states.contains(&(glyph.to_string(), layer.to_string()))
+    }
+
+    /// Lists a glyph's own data (no layer id), the global guides of the master `layer` (no glyph) or the metric lines (neither) as
+    /// the same in the file.
+    pub fn same_in_file(&mut self, glyph: &str, layer: &str) {
+        self.in_file.insert((glyph.to_string(), layer.to_string()));
+    }
+
+    pub fn is_same_in_file(&self, glyph: &str, layer: &str) -> bool {
+        !self.in_file.is_empty() && self.in_file.contains(&(glyph.to_string(), layer.to_string()))
     }
 }
 

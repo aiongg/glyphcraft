@@ -223,7 +223,7 @@ pub(crate) fn follow_in_layer(was: &Layer, now: &Layer, kept: &Kept<'_>, glyph: 
 /// What an edit did to a glyph that global guides and metric lines are linked to.
 enum Change<'a> {
     Removed,
-    Drawn(Kept<'a>),
+    Drawn(Box<Kept<'a>>),
 }
 
 /// What the guides and lines of one master (by index) are linked to.
@@ -270,7 +270,7 @@ pub(crate) fn follow_in_masters(old: &Font, new: &mut Font, done: &Renumbered, c
             }
             let there = was.layers.iter().find(|layer| layer.id == master.id).zip(now.layers.iter().find(|layer| layer.id == master.id));
             if let Some((was, now)) = there.filter(|(was, now)| !Kept::is_all(was, now)) {
-                changes.insert(name, Change::Drawn(compare(was, now)));
+                changes.insert(name, Change::Drawn(Box::new(compare(was, now))));
             }
         }
         if changes.is_empty() {
@@ -279,14 +279,13 @@ pub(crate) fn follow_in_masters(old: &Font, new: &mut Font, done: &Renumbered, c
         let change = |link: &Link| link.glyph.as_deref().and_then(|name| changes.get(name));
         let mut lists = Vec::new();
         for (holder, links, had) in &held {
+            let in_file = done.is_same_in_file("", if matches!(holder, Holder::Guide(_)) { master.id.as_str() } else { "" });
             let found = follow(links, had, |link| match change(link) {
                 None => Went::Nowhere,
                 Some(Change::Removed) => Went::Away,
-                Some(Change::Drawn(kept)) => match kept.node(LayerSide::Foreground, link.shape, link.node) {
-                    // The drawing was swapped with the background. The link has no way to say so and keeps its number, which is
-                    // right again once they are swapped back.
-                    Some((LayerSide::Background, ..)) => Went::Nowhere,
-                    _ => went(kept, link, LayerSide::Foreground, LayerSide::Foreground),
+                Some(Change::Drawn(kept)) => match went(kept, link, LayerSide::Foreground, LayerSide::Foreground) {
+                    Went::Away if in_file => Went::Nowhere,
+                    went => went,
                 },
             });
             let Some((links, away)) = found else { continue };

@@ -218,7 +218,7 @@ fn merge_from_file(s: &mut Session, p: &Value) -> Result<Value> {
     let masters = chosen.iter().any(|c| c.part == Part::Masters);
     s.edit_told("Merge Changes from File", |font, told| {
         let old = std::mem::replace(font, merged);
-        super::shared::note_lists_of_file(&old, font, &renamed, masters, &mut told.done);
+        super::shared::note_lists_of_file(&old, font, &other, &renamed, masters, &mut told.done);
         told.renames = renamed;
         Ok(())
     })?;

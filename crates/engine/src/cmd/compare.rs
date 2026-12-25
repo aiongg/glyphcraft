@@ -752,7 +752,8 @@ impl Transfer<'_> {
         if target.info.metrics_keys != layer.info.metrics_keys {
             target.info.metrics_keys.clone_from(&layer.info.metrics_keys);
         }
-        if target.info.guides != layer.info.guides {
+        // Also where they are the same: the links of the others name nodes of the drawing that comes with them.
+        if !(target.info.guides.is_empty() && layer.info.guides.is_empty()) {
             target.info.guides.clone_from(&layer.info.guides);
         }
         if g.export != src_glyph.export {

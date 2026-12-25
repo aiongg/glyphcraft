@@ -15,7 +15,7 @@ use glyphcraft_interp::instance::{interpolate_drawn, interpolate_layer, is_drawn
 use glyphcraft_interp::labels::{layer_title, special_label};
 use glyphcraft_interp::sources::set_inactive;
 use glyphcraft_interp::{Designspace, GlyphSources, InterpOptions, Location, ModelKind, RangeSet, Source};
-use glyphcraft_model::{AxisRule, Font, Glyph, Layer, LayerAttrs, LayerSide, Shape};
+use glyphcraft_model::{AxisRule, Font, Glyph, Layer, LayerAttrs, Shape};
 use serde_json::{Map, Value, json};
 
 use super::common::{LOCKED, Outcome, grid, in_range, layer_ids, scope, skip_locked};

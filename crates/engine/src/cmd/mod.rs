@@ -339,7 +339,7 @@ mod rules_schema;
 mod script;
 mod script_module;
 mod segment_reshape;
-mod selections;
+pub(crate) mod selections;
 mod shape_places;
 mod stat_labels;
 pub mod status;

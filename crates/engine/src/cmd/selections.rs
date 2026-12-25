@@ -4,10 +4,10 @@
 //! The shell's `edit.recallSelection` selects what `edit.getStoredSelections` maps onto the edited
 //! layer; the reference font (`view.setReferenceFont`) is view state and lives in the shell.
 //!
-//! An entry is `{name, nodes: [[shape, node]…], anchors: [names], components: [shape indices]}`.
+//! An entry is `{name, nodes: [[shape, node]…], anchors: [names], components: [shape indices], side?: "background"}`.
 //! Indexes are kept, not positions, so on another master the nodes with the same indexes are
 //! selected; entries a file holds in another shape are skipped, never an error. After an edit they are rewritten, so that they
-//! name the same nodes and components ([`follow`]).
+//! name the same nodes and components ([`follow`]); `side` says that those are in the background now.
 
 use std::cell::OnceCell;
 use std::collections::{HashMap, HashSet};
@@ -33,7 +33,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Store Selection",
             ["Edit", "Selection"],
             None,
-            "{glyph: name, layer?: id (default: the first master's layer), side?: \"foreground\" | \"background\", name: string, points?: [[shape, node]], shapes?: [index], anchors?: [name]} keep the given nodes, components and anchors under `name` in the glyph's data, replacing an entry of that name; every address must resolve in the layer and at least one must be given. A glyph keeps at most 256 entries; other entries the file holds stay as they are → {glyph, name, replaced: bool, count: entries, warnings: [text]}",
+            "{glyph: name, layer?: id (default: the first master's layer), side?: \"foreground\" | \"background\", name: string, points?: [[shape, node]], shapes?: [index], anchors?: [name]} keep the given nodes, components and anchors under `name` in the glyph's data, replacing an entry of that name; every address must resolve in the layer and at least one must be given. The entry stays on its nodes and components when the drawing changes, and what is deleted leaves it. A glyph keeps at most 256 entries; other entries the file holds stay as they are → {glyph, name, replaced: bool, count: entries, warnings: [text]}",
             has_doc,
             store
         )
@@ -66,6 +66,8 @@ pub struct Stored {
     pub nodes: Vec<(usize, usize)>,
     pub anchors: Vec<String>,
     pub components: Vec<usize>,
+    /// The nodes and components are those of the background, which matters only to [`follow`]: any layer side can be asked for them.
+    pub background: bool,
     /// The file held more than [`MAX_TARGETS`] items in one of the lists, and the rest were left
     /// out. Not stored.
     pub truncated: bool,
@@ -85,6 +87,9 @@ impl Stored {
         }
         if !self.components.is_empty() {
             d.insert("components", array(self.components.iter().map(|&s| index(s)).collect()));
+        }
+        if self.background {
+            d.insert(SIDE, PValue::String(Str::new(BACKGROUND)));
         }
         PValue::Dict(d)
     }
@@ -115,8 +120,16 @@ impl Stored {
             .collect();
         let anchors = items("anchors").into_iter().filter_map(|a| a.as_str().filter(|a| usable_name(a)).map(str::to_string)).collect();
         let components = items("components").into_iter().filter_map(plist_index).collect();
-        Some(Self { name: name.to_string(), nodes, anchors, components, truncated })
+        Some(Self { name: name.to_string(), nodes, anchors, components, background: is_background(v), truncated })
     }
+}
+
+/// The key of an entry whose nodes are those of the background, and its value.
+const SIDE: &str = "side";
+const BACKGROUND: &str = "background";
+
+fn is_background(entry: &PValue) -> bool {
+    entry.as_dict().and_then(|d| d.get(SIDE)).and_then(PValue::as_str) == Some(BACKGROUND)
 }
 
 /// A whole number of zero or more, written as a number or as text.
@@ -257,6 +270,19 @@ enum Went<T> {
     Away,
 }
 
+impl<T> Went<(LayerSide, T)> {
+    /// For a list that is on the side `side` now: what is on the other one is gone from it. With `in_file`, what is gone stands
+    /// ([`Renumbered::same_in_file`]).
+    fn onto(self, side: LayerSide, in_file: bool) -> Went<T> {
+        match self {
+            Went::Nowhere => Went::Nowhere,
+            Went::To((there, now)) if there == side => Went::To(now),
+            Went::To(_) | Went::Away if in_file => Went::Nowhere,
+            Went::To(_) | Went::Away => Went::Away,
+        }
+    }
+}
+
 impl<'a> Layers<'a> {
     fn of(was: &'a Glyph, now: &'a Glyph, first: Option<&str>) -> Layers<'a> {
         let pair = |layer: &'a Layer| {
@@ -268,14 +294,49 @@ impl<'a> Layers<'a> {
         Layers(pairs)
     }
 
-    /// Asks the first layer that had it, in its foreground or else any in its background.
-    fn went<T>(&self, had: impl Fn(LayerParts<'_>) -> bool, at: impl Fn(&Kept<'a>, LayerSide) -> Option<T>) -> Went<T> {
-        for side in [LayerSide::Foreground, LayerSide::Background] {
-            let Some(pair) = self.0.iter().find(|pair| had(pair.was.parts(side))) else { continue };
-            let kept = pair.kept.get_or_init(|| (!Kept::is_all(pair.was, pair.now)).then(|| Kept::numbered(pair.was, pair.now)));
-            return kept.as_ref().map_or(Went::Nowhere, |kept| at(kept, side).map_or(Went::Away, Went::To));
+    /// Asks the first layer that had it on its side `side`.
+    fn went<T>(
+        &self,
+        side: LayerSide,
+        had: impl Fn(LayerParts<'_>) -> bool,
+        at: impl Fn(&Kept<'a>) -> Option<(LayerSide, T)>,
+    ) -> Went<(LayerSide, T)> {
+        let Some(pair) = self.0.iter().find(|pair| had(pair.was.parts(side))) else { return Went::Nowhere };
+        let kept = pair.kept.get_or_init(|| (!Kept::is_all(pair.was, pair.now)).then(|| Kept::numbered(pair.was, pair.now)));
+        kept.as_ref().map_or(Went::Nowhere, |kept| at(kept).map_or(Went::Away, Went::To))
+    }
+
+    fn node(&self, side: LayerSide, (shape, node): (usize, usize)) -> Went<(LayerSide, (usize, usize))> {
+        let at = |kept: &Kept<'a>| kept.node(side, shape, node).map(|(side, shape, node)| (side, (shape, node)));
+        self.went(side, |parts| parts.node(shape, node).is_some(), at)
+    }
+
+    fn shape(&self, side: LayerSide, shape: usize) -> Went<(LayerSide, usize)> {
+        self.went(side, |parts| parts.shapes.get(shape).is_some(), |kept| kept.shape(side, shape))
+    }
+
+    /// Whether some layer had one of these on its side `side`.
+    fn had(&self, side: LayerSide, nodes: &[(usize, usize)], shapes: &[usize]) -> bool {
+        self.0.iter().map(|pair| pair.was.parts(side)).any(|parts| {
+            nodes.iter().any(|(shape, node)| parts.node(*shape, *node).is_some()) || shapes.iter().any(|shape| parts.shapes.get(*shape).is_some())
+        })
+    }
+
+    /// The side on which the nodes and shapes of `entry` were, and the one on which they are. They change sides when all that is
+    /// left of them did, as in a swap with the background.
+    fn sides(&self, entry: &PValue) -> (LayerSide, LayerSide) {
+        let nodes: Vec<(usize, usize)> = listed(entry, "nodes").iter().filter_map(plist_pair).collect();
+        let shapes: Vec<usize> = listed(entry, "components").iter().filter_map(plist_index).collect();
+        // One that a file holds without a side may have been stored from the background alone.
+        let is_back = is_background(entry) || !self.had(LayerSide::Foreground, &nodes, &shapes) && self.had(LayerSide::Background, &nodes, &shapes);
+        let (side, other) = if is_back { (LayerSide::Background, LayerSide::Foreground) } else { (LayerSide::Foreground, LayerSide::Background) };
+        fn on<T>(went: Went<(LayerSide, T)>) -> Option<LayerSide> {
+            if let Went::To((side, _)) = went { Some(side) } else { None }
         }
-        Went::Nowhere
+        let mut now =
+            nodes.iter().filter_map(|at| on(self.node(side, *at))).chain(shapes.iter().filter_map(|at| on(self.shape(side, *at)))).peekable();
+        let crossed = now.peek().is_some() && now.all(|now| now == other);
+        (side, if crossed { other } else { side })
     }
 }
 
@@ -292,7 +353,8 @@ fn plist_pair(v: &PValue) -> Option<(usize, usize)> {
 }
 
 /// `items` after an edit, with `had` those before it: each that was there goes where `went` says. In a list as long as it was,
-/// another item at a place is one the edit wrote there. Items that can't be read stay. `None` when all stay as they are.
+/// another item at a place is one the edit wrote there. Items that can't be read stay. Two that become one are listed once. `None` when
+/// all stay as they are.
 fn followed<T: Copy + Eq + std::hash::Hash>(
     items: &[PValue],
     had: &[PValue],
@@ -305,14 +367,20 @@ fn followed<T: Copy + Eq + std::hash::Hash>(
     let was_there = |k: usize, item: T| if items.len() == had.len() { before.get(k) == Some(&Some(item)) } else { all.contains(&item) };
     let mut changed = false;
     let mut out = Vec::with_capacity(items.len());
+    let mut seen = HashSet::new();
     for (k, value) in items.iter().enumerate() {
         match read(value).filter(|item| was_there(k, *item)).map(|item| (item, went(item))) {
             Some((item, Went::To(now))) if now != item => {
                 changed = true;
-                out.push(write(now));
+                if seen.insert(now) {
+                    out.push(write(now));
+                }
             }
             Some((_, Went::Away)) => changed = true,
-            _ => out.push(value.clone()),
+            went => {
+                seen.extend(went.map(|(item, _)| item));
+                out.push(value.clone());
+            }
         }
     }
     changed.then_some(out)
@@ -320,7 +388,7 @@ fn followed<T: Copy + Eq + std::hash::Hash>(
 
 /// Keeps the stored selections of `next`, which an edit made of `old`, on the nodes and components they name; both are numbered
 /// states of one document. A selection belongs to the glyph and names no layer: the first master's layer decides where something
-/// went, else the first that had it. What is gone leaves the entry.
+/// went, else the first that had it. What is gone leaves the entry, and so does what is left behind on the other side of the layer.
 pub(crate) fn follow(old: &Font, next: &mut Font, done: &Renumbered) {
     if std::ptr::eq(old.glyphs.as_arcs(), next.glyphs.as_arcs()) {
         return;
@@ -345,22 +413,27 @@ pub(crate) fn follow(old: &Font, next: &mut Font, done: &Renumbered) {
             }
         }
         let layers = Layers::of(was, glyph, first);
+        let in_file = done.is_same_in_file(&glyph.name, "");
         let mut changed = false;
         for entry in &mut items {
             let Some(before) = name(entry).and_then(|name| by_name.get(&name).copied()) else { continue };
-            let node = |(shape, node): (usize, usize)| {
-                let had = |parts: LayerParts<'_>| parts.node(shape, node).is_some();
-                layers.went(had, |kept, side| kept.node(side, shape, node).map(|(_, shape, node)| (shape, node)))
-            };
-            let shape = |shape: usize| {
-                let had = |parts: LayerParts<'_>| parts.shapes.get(shape).is_some();
-                layers.went(had, |kept, side| kept.shape(side, shape).map(|(_, shape)| shape))
-            };
+            let (side, to) = layers.sides(before);
+            let node = |at: (usize, usize)| layers.node(side, at).onto(to, in_file);
+            let shape = |at: usize| layers.shape(side, at).onto(to, in_file);
             let pair = |(shape, node): (usize, usize)| PValue::Array(Array { items: vec![index(shape), index(node)], ..Array::default() });
             let nodes = followed(listed(entry, "nodes"), listed(before, "nodes"), plist_pair, node, pair);
             let components = followed(listed(entry, "components"), listed(before, "components"), plist_index, shape, index);
+            let PValue::Dict(d) = entry else { continue };
+            if side != to {
+                changed = true;
+                match d.entries.iter().position(|(key, _)| key.as_str() == SIDE) {
+                    Some(at) if to == LayerSide::Foreground => _ = d.remove_at(at),
+                    None if to == LayerSide::Foreground => {}
+                    _ => d.insert(SIDE, PValue::String(Str::new(BACKGROUND))),
+                }
+            }
             for (key, list) in [("nodes", nodes), ("components", components)] {
-                let (Some(list), PValue::Dict(d)) = (list, &mut *entry) else { continue };
+                let Some(list) = list else { continue };
                 changed = true;
                 if !list.is_empty() {
                     d.insert(key, PValue::Array(Array { items: list, ..Array::default() }));
@@ -393,7 +466,14 @@ fn store(s: &mut Session, v: &Value) -> Result<Value> {
     let font = s.font()?;
     t.resolve(font)?;
     let list = stored(font, &t.glyph);
-    let entry = Stored { name: name.clone(), nodes: dedup(&t.points), anchors: dedup(&t.anchors), components: dedup(&t.shapes), truncated: false };
+    let entry = Stored {
+        name: name.clone(),
+        nodes: dedup(&t.points),
+        anchors: dedup(&t.anchors),
+        components: dedup(&t.shapes),
+        background: t.side == LayerSide::Background,
+        truncated: false,
+    };
     let replaced = list.iter().any(|e| e.name == name);
     if !replaced && list.len() >= MAX_STORED_SELECTIONS {
         return Err(p.bad(format!("glyph `{}` already keeps {MAX_STORED_SELECTIONS} stored selections; remove one first", t.glyph)));
