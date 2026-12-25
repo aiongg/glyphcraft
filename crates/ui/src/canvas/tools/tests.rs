@@ -105,19 +105,192 @@ fn a_drag_moves_like_the_command_in_one_undo_step_and_escape_undoes_it() {
     assert_eq!(layer(&app), before, "the release after Escape does nothing");
 }
 
-/// Undo and Redo keep the selected node where the path has other nodes afterwards, and drop one that is gone.
+/// Where the selected nodes stand: what Delete takes away.
+fn held(app: &GlyphCraftApp) -> Vec<(f64, f64)> {
+    app.tools.selection.points.iter().map(|&(shape, n)| node(app, shape, n)).collect()
+}
+
+fn show_glyph(app: &mut GlyphCraftApp, name: &str) {
+    app.sent.push(Msg::View(ViewMsg::SelectGlyph(name.into())));
+    app.drain();
+}
+
+/// Undo and redo bring back what was selected in the drawing that comes back, over one step and several, and after a look
+/// at another glyph.
 #[test]
-fn a_selected_node_is_the_same_one_after_undo_and_redo() {
+fn undo_and_redo_bring_back_what_was_selected() {
     let mut app = edit_app();
-    run(&mut app, "edit.delete", json!({"glyph": "A", "points": [[0, 0]]}));
-    assert_eq!(node(&app, 0, 1), (300.0, 300.0));
-    shell(&mut app, "selection.set", json!({"points": [[0, 1]]}));
+    let select = |app: &mut GlyphCraftApp, points: Value| shell(app, "selection.set", json!({ "points": points }));
+    // The square is (100, 100), (300, 100), (300, 300), (100, 300).
+    select(&mut app, json!([[0, 0]]));
+    call(&mut app, "ui.key", json!({"key": "Delete"}));
+    assert_eq!((path_xy(&app, 0).len(), held(&app)), (3, vec![]));
+    select(&mut app, json!([[0, 1]]));
+    assert_eq!(held(&app), [(300.0, 300.0)]);
+    run(&mut app, "selection.move", json!({"glyph": "A", "points": [[0, 1]], "dx": 10, "dy": 0}));
+    assert_eq!(held(&app), [(310.0, 300.0)]);
+    select(&mut app, json!([[0, 2], [1, 0]]));
+
+    run(&mut app, "edit.undo", json!({}));
+    assert_eq!(held(&app), [(300.0, 300.0)], "as it was before the move");
+    run(&mut app, "edit.undo", json!({}));
+    assert_eq!(held(&app), [(100.0, 100.0)], "as it was before the node was deleted");
+    run(&mut app, "edit.redo", json!({"steps": 2}));
+    assert_eq!(held(&app), [(100.0, 300.0), (600.0, 100.0)], "as it was at the end");
+    run(&mut app, "edit.undo", json!({"steps": 2}));
+    assert_eq!(held(&app), [(100.0, 100.0)]);
+    // Delete takes away what is marked, once more.
+    call(&mut app, "ui.key", json!({"key": "Delete"}));
+    assert!(!path_xy(&app, 0).contains(&(100.0, 100.0)));
+
+    // Undone while another glyph is shown.
+    show_glyph(&mut app, "B");
+    run(&mut app, "edit.undo", json!({}));
+    assert!(app.tools.selection.is_empty());
+    show_glyph(&mut app, "A");
+    assert_eq!(held(&app), [(100.0, 100.0)]);
+    // Only a drawing that came back brings its selection along.
+    show_glyph(&mut app, "B");
+    show_glyph(&mut app, "A");
+    assert!(app.tools.selection.is_empty());
+}
+
+/// A command that names other things than the selected ones, or none, leaves the selection on the nodes it was on, though
+/// their numbers change.
+#[test]
+fn the_selection_stays_on_its_nodes_when_their_numbers_change() {
+    let mut app = edit_app();
+    shell(&mut app, "selection.set", json!({"points": [[1, 1]]}));
+    let edit = |app: &mut GlyphCraftApp, change: fn(&mut Vec<Shape>)| {
+        app.session
+            .edit("shapes", |font| {
+                let first = font.masters[0].id.clone();
+                change(&mut font.glyph_mut("A")?.layer_mut(&first).unwrap().shapes);
+                Ok(())
+            })
+            .unwrap();
+        app.drain();
+    };
+    edit(&mut app, |shapes| drop(shapes.remove(0)));
+    assert_eq!((selection(&app), held(&app)), (json!({"points": [[0, 1]]}), vec![(700.0, 100.0)]));
+    edit(&mut app, |shapes| {
+        if let Some(Shape::Path(path)) = shapes.get_mut(0) {
+            path.nodes.remove(0);
+        }
+    });
+    assert_eq!(held(&app), [(700.0, 100.0)]);
+    edit(&mut app, Vec::clear);
+    assert!(app.tools.selection.is_empty());
+    run(&mut app, "edit.undo", json!({"steps": 3}));
+    assert_eq!((selection(&app), held(&app)), (json!({"points": [[1, 1]]}), vec![(700.0, 100.0)]));
+}
+
+/// A drag is one state however many previews it has; texts of the tabs, which are written into every step of the history
+/// when the font is saved, take nothing away, and history that is cleared leaves the selection alone.
+#[test]
+fn a_drag_saved_texts_and_a_cleared_history_keep_the_selection() {
+    let mut app = edit_app();
+    pointer(&mut app, json!([{"kind": "move", "x": 300, "y": 300}, {"kind": "down", "x": 300, "y": 300}]));
+    pointer(&mut app, json!([{"kind": "drag", "x": 320, "y": 300}, {"kind": "drag", "x": 330, "y": 310}, {"kind": "drag", "x": 350, "y": 330}]));
+    pointer(&mut app, json!([{"kind": "up", "x": 350, "y": 330}]));
+    assert_eq!(held(&app), [(350.0, 330.0)]);
+    shell(&mut app, "selection.set", json!({"points": [[0, 0]]}));
+    app.session.set_display_strings(vec!["HAH".into()]).unwrap();
+    run(&mut app, "edit.undo", json!({}));
+    assert_eq!(held(&app), [(300.0, 300.0)], "the node that was pressed");
+    run(&mut app, "edit.redo", json!({}));
+    assert_eq!(held(&app), [(100.0, 100.0)]);
+    run(&mut app, "edit.clearHistory", json!({}));
+    assert_eq!(held(&app), [(100.0, 100.0)]);
+}
+
+/// What is selected ahead for a command goes again when the command fails or changes nothing.
+#[test]
+fn a_selection_made_for_a_command_that_does_nothing_is_taken_back() {
+    let mut app = edit_app();
+    let ahead = || glyphcraft_tools::Selection::from_items([glyphcraft_tools::Item::Point(1, 1)]);
+    for params in
+        [json!({"glyph": "A", "points": [[9, 9]], "dx": 5, "dy": 0}), json!({"glyph": "B", "side": "background", "points": [], "dx": 0, "dy": 0})]
+    {
+        shell(&mut app, "selection.set", json!({"points": [[0, 2]]}));
+        app.tools.select_for_next(&app.session, ahead());
+        let _ = app.apply_msg(Msg::run("selection.move", params));
+        assert_eq!(selection(&app), json!({"points": [[0, 2]]}));
+        app.status.clear();
+    }
+    app.tools.select_for_next(&app.session, ahead());
+    run(&mut app, "glyph.addComponent", json!({"glyph": "A", "component": "B"}));
+    assert_eq!(selection(&app), json!({"points": [[1, 1]]}));
     run(&mut app, "edit.undo", json!({}));
     assert_eq!(selection(&app), json!({"points": [[0, 2]]}));
-    assert_eq!(node(&app, 0, 2), (300.0, 300.0));
-    shell(&mut app, "selection.set", json!({"points": [[0, 0], [0, 2]]}));
+}
+
+/// A selection made for a command waits for that one, not for another that was sent before it, whether that one changes
+/// the drawing or fails.
+#[test]
+fn a_selection_goes_with_its_own_command() {
+    for (glyph, was) in [("A", json!({})), ("no such glyph", json!({"points": [[0, 2]]}))] {
+        let mut app = edit_app();
+        shell(&mut app, "selection.set", json!({"points": [[0, 2]]}));
+        app.sent.push(Msg::run("edit.delete", json!({"glyph": glyph, "points": [[0, 0]]})));
+        app.sent.push(Msg::View(ViewMsg::SelectForNext(Box::new(glyphcraft_tools::Selection::from_items([glyphcraft_tools::Item::Point(1, 1)])))));
+        app.sent.push(Msg::run("glyph.addComponent", json!({"glyph": "A", "component": "B"})));
+        app.drain();
+        app.status.clear();
+        assert_eq!(selection(&app), json!({"points": [[1, 1]]}), "{glyph}");
+        run(&mut app, "edit.undo", json!({}));
+        assert_eq!(selection(&app), was, "{glyph}");
+    }
+}
+
+/// Undo and redo of a rename bring back what was selected under the name that comes back.
+#[test]
+fn a_rename_undone_and_done_again_keeps_both_selections() {
+    let mut app = edit_app();
+    shell(&mut app, "view.newTab", json!({"glyphs": ["A", "B"]}));
+    shell(&mut app, "selection.set", json!({"points": [[0, 2]]}));
+    run(&mut app, "glyph.rename", json!({"glyph": "A", "newName": "A.x", "updateInfo": false}));
+    assert_eq!(selection(&app), json!({"points": [[0, 2]]}));
+    shell(&mut app, "selection.set", json!({"points": [[0, 1]]}));
+    run(&mut app, "edit.undo", json!({}));
+    show_glyph(&mut app, "A");
+    assert_eq!(selection(&app), json!({"points": [[0, 2]]}));
     run(&mut app, "edit.redo", json!({}));
+    show_glyph(&mut app, "A.x");
     assert_eq!(selection(&app), json!({"points": [[0, 1]]}));
+}
+
+/// Each tab brings back its own selection, also when the edit and its undo ran in another tab.
+#[test]
+fn each_tab_has_its_own_past() {
+    let mut app = edit_app();
+    shell(&mut app, "selection.set", json!({"points": [[0, 1]]}));
+    show_glyph(&mut app, "B");
+    shell(&mut app, "view.newTab", json!({"glyphs": ["A"]}));
+    assert!(app.tools.selection.is_empty(), "a new tab starts with nothing selected");
+    shell(&mut app, "selection.set", json!({"points": [[0, 3]]}));
+    run(&mut app, "selection.move", json!({"glyph": "A", "points": [[0, 3]], "dx": 10, "dy": 0}));
+    run(&mut app, "edit.undo", json!({}));
+    assert_eq!(selection(&app), json!({"points": [[0, 3]]}));
+    shell(&mut app, "view.showTab", json!({"index": 2}));
+    assert!(app.tools.selection.is_empty(), "B shows there");
+    show_glyph(&mut app, "A");
+    assert_eq!(selection(&app), json!({"points": [[0, 1]]}));
+}
+
+/// The nodes remembered for Font View are the same nodes after the glyph was changed there.
+#[test]
+fn remembered_nodes_follow_the_glyph() {
+    let mut app = edit_app();
+    let document = app.session.active().unwrap().id;
+    let remembered = |app: &GlyphCraftApp| app.tools.remembered(document, app.session.font().unwrap().glyph("A").unwrap());
+    shell(&mut app, "selection.set", json!({"points": [[0, 2]]}));
+    assert_eq!(remembered(&app), Some([(0, 2)].into()));
+    show_glyph(&mut app, "B");
+    run(&mut app, "edit.delete", json!({"glyph": "A", "points": [[0, 0]]}));
+    assert_eq!(remembered(&app), Some([(0, 1)].into()));
+    run(&mut app, "edit.delete", json!({"glyph": "A", "points": [[0, 1]]}));
+    assert_eq!(remembered(&app), None);
 }
 
 fn press_and_release(app: &mut GlyphCraftApp, x: f64, y: f64) {

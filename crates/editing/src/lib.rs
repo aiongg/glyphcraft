@@ -4,7 +4,7 @@
 //!   resolves to, and the [`Scene`](glyphcraft_tools::Scene) the tools work on.
 //! - [`selection`]: the targets a command gets from a selection ([`selection_targets`]), and the upkeep that keeps a
 //!   selection valid after edits, undo and redo and empties it when the target changes ([`KeptSelection`]).
-//!
+//! - [`past`]: what was selected in each drawing the history has, which undo and redo bring back.
 //! - [`all_layers`]: the layers the Select All Layers tool edits, and the ones it leaves alone.
 //! - [`commands`]: the selection and path focus commands a session answers itself.
 //! - [`smart`]: the smart handles and sizes of the selected components.
@@ -21,6 +21,7 @@ pub mod driver;
 pub mod lock;
 pub mod marks;
 pub mod options;
+pub mod past;
 pub mod selection;
 pub mod smart;
 pub mod suggest;
