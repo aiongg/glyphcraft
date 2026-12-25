@@ -710,7 +710,7 @@ fn menu(enabled: impl Fn(usize) -> bool, states: &MenuStates<'_>, lists: &[Row],
     let names = ShowWords::english();
     let specs = glyphcraft_engine::cmd::command_specs().iter().enumerate();
     for (at, spec) in specs.filter(|(_, spec)| has_engine_row(spec) && states.has_row(spec.id)) {
-        let label = super::menu_labels::label(spec.id, spec.label, states.dialogs);
+        let label = super::menu_labels::label(spec.id, spec.label, states.dialogs, states.places);
         let label = match menu_name(&names, spec.id).filter(|_| states.places) {
             Some(name) => name,
             None => states.named(spec.id, &label),
@@ -735,7 +735,7 @@ fn menu(enabled: impl Fn(usize) -> bool, states: &MenuStates<'_>, lists: &[Row],
         }
     }
     for command in shell_commands::MODULES.iter().flat_map(|module| module.commands).filter(|c| has_shell_row(c) && states.has_row(c.id)) {
-        let label = super::menu_labels::label(command.id, command.label, states.dialogs);
+        let label = super::menu_labels::label(command.id, command.label, states.dialogs, states.places);
         let label = states.named(command.id, &label);
         let mut row = states.checked(Row::new(command.menu, CommandRef::new(command.id), label), command.id);
         if command.id == SELECT_ALL && !states.own_select_all {

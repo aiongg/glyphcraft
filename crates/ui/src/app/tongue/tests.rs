@@ -279,7 +279,8 @@ fn a_language_without_a_catalog_is_the_computers() {
 fn a_template_that_fits_by_chance_changes_no_name() {
     let t = tongue(
         "de",
-        "@msg\t{a} and {b}\t{a} und {b}\n\
+        "\t“{name}”\t„{name}“\n\
+         @msg\t{a} and {b}\t{a} und {b}\n\
          @msg\t{glyph} in {name}\t{glyph} von {name}\n\
          @msg\t{value} {unit}\t{value} {unit}\n\
          @msg\t{sentence}.\t{sentence}.\n\
