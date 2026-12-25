@@ -459,3 +459,44 @@ fn hostile_variable_code_fails_with_a_message() {
         }
     }
 }
+
+/// Condition sets and design coordinates on an axis with a map give the tables that the normalized places give, which are
+/// those of the axis from 400 to 700 without a map.
+#[test]
+fn feature_code_reads_every_axis_map_as_the_font_does() {
+    let compiled = |mapping: &[(f64, f64)], code: &str, design: Option<f64>| {
+        let files = VirtualFiles::new("features.fea", code).unwrap();
+        let (order, mut variations) = (order(), Wght::new());
+        variations.axes[0].mapping = mapping.to_vec();
+        let design = design.map(|d| [(WGHT, d)]);
+        let mut request = CompileRequest::new(&files, &order);
+        match &design {
+            Some(design) => request.instance = Some(Instance { variations: &variations, design }),
+            None => request.variations = Some(&variations),
+        }
+        let c = good(compile(&request));
+        (c.gsub, c.gpos, c.gdef)
+    };
+    let set = |from: f64, to: f64| format!("conditionset part {{ wght {from} {to}; }} part;\nvariation rvrn part {{ sub a by b; }} rvrn;");
+    let pair = |at: &str| format!("feature kern {{ pos a b (-40 wght={at}:-80); }} kern;");
+    // The map, with 100 halfway in design values; a condition set on it, and what it is on the axis without a map.
+    type Case<'a> = (&'a [(f64, f64)], (f64, f64), (f64, f64));
+    let cases: [Case<'_>; 9] = [
+        (&[(400.0, 40.0), (700.0, 160.0)], (550.0, 700.0), (550.0, 700.0)),
+        (&[(400.0, 160.0), (700.0, 40.0)], (550.0, 700.0), (550.0, 700.0)),
+        (&[(300.0, 40.0), (450.0, 40.0), (700.0, 160.0)], (425.0, 575.0), (400.0, 550.0)),
+        (&[(300.0, 160.0), (450.0, 160.0), (700.0, 40.0)], (425.0, 575.0), (400.0, 550.0)),
+        (&[(400.0, 40.0), (600.0, 160.0), (800.0, 160.0)], (500.0, 650.0), (550.0, 700.0)),
+        (&[(400.0, 160.0), (600.0, 40.0), (800.0, 40.0)], (500.0, 650.0), (550.0, 700.0)),
+        (&[(400.0, 40.0), (500.0, 100.0), (600.0, 100.0), (700.0, 160.0)], (525.0, 575.0), (550.0, 550.0)),
+        (&[(400.0, 160.0), (500.0, 100.0), (600.0, 100.0), (700.0, 40.0)], (525.0, 575.0), (550.0, 550.0)),
+        // Points outside the axis.
+        (&[(100.0, 0.0), (400.0, 40.0), (700.0, 160.0), (900.0, 400.0)], (550.0, 700.0), (550.0, 700.0)),
+    ];
+    for (map, (from, to), (plain_from, plain_to)) in cases {
+        assert_eq!(compiled(map, &set(from, to), None), compiled(&[], &set(plain_from, plain_to), None), "{map:?}: {from} to {to}");
+        assert_eq!(compiled(map, &pair("100d"), None), compiled(&[], &pair("0.5n"), None), "{map:?}: a value at 100d");
+        assert_eq!(compiled(map, &pair("100d"), Some(100.0)), compiled(&[], &pair("550"), Some(550.0)), "{map:?}: a static font at 100");
+        assert_eq!(compiled(map, &set(from, to), Some(100.0)), compiled(&[], &set(550.0, 700.0), Some(550.0)), "{map:?}: a set in a static font");
+    }
+}

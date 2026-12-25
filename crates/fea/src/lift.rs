@@ -1741,9 +1741,10 @@ impl Lifter<'_> {
     /// leave it as it is. A value per location has `per_location` numbers at each.
     fn variable_value(&self, text: &str, inner: &[Tok], per_location: usize, scope: Scope) -> Result<Option<String>, String> {
         let records = inner.iter().any(|t| t.is(b'<'));
+        let falls = scope.info.is_some_and(crate::variations::Info::any_falls);
         let named_or_nudged = inner.iter().any(|t| {
             let coordinate = word(text, *t).split(':').next().unwrap_or("");
-            coordinate.starts_with('@') || coordinate.ends_with(['+', '-'])
+            coordinate.starts_with('@') || coordinate.ends_with(['+', '-']) || (falls && coordinate.ends_with('d'))
         });
         if !records && !named_or_nudged && scope.at.is_none() {
             // One that is the same everywhere is a plain number, as for feaLib; fea-rs 1.0.0 gives
@@ -2156,7 +2157,10 @@ fn write_scalar(scalar: &Scalar, component: bool, scope: Scope) -> Result<String
             let (at, unit) = match scope.info.filter(|_| c.nudge != 0) {
                 Some(info) => (info.normalize(c)?, "n"),
                 None => (
-                    c.value,
+                    match (c.unit, scope.info) {
+                        (Unit::Design, Some(info)) => info.converter_design(c.tag, c.value),
+                        _ => c.value,
+                    },
                     match c.unit {
                         Unit::User => "u",
                         Unit::Design => "d",

@@ -1999,6 +1999,125 @@ fn a_condition_past_the_end_of_the_axis_map_holds_from_its_user_value() {
     }
 }
 
+/// The features with rules at the normalized `place`, with and without conditions.
+fn features_at(v: &VariableFont, place: f32) -> std::collections::BTreeSet<String> {
+    let font = FontRef::new(&v.compiled.bytes).unwrap();
+    let Ok(gsub) = font.gsub() else { return Default::default() };
+    let list = gsub.feature_list().unwrap();
+    let plain = list.feature_records().iter().filter(|r| r.feature(list.offset_data()).unwrap().lookup_index_count() > 0);
+    let mut out: std::collections::BTreeSet<String> = plain.map(|r| r.feature_tag().to_string()).collect();
+    if gsub.feature_variations().is_some() {
+        out.extend(variation_subs(v, place).into_iter().map(|(tag, _, _)| tag));
+    }
+    out
+}
+
+/// A condition holds where the design values of the font's own axis (`fvar` and `avar`) lie between its limits, whichever way
+/// the axis map runs and wherever it is flat; a condition set, where the user values do.
+#[test]
+fn feature_code_holds_on_the_right_side_of_every_axis_map() {
+    use glyphcraft_model::plist::{Dict, Number, Value};
+    // The map as (user, design), the user range, and the masters' design values, the default first.
+    type Case<'a> = (&'a str, &'a [(i64, i64)], (f64, f64, f64), &'a [f64]);
+    let cases: [Case<'_>; 14] = [
+        ("no map", &[], (400.0, 400.0, 800.0), &[400.0, 800.0]),
+        ("rising", &[(400, 40), (800, 160)], (400.0, 400.0, 800.0), &[40.0, 160.0]),
+        ("rising, default inside", &[(100, 20), (400, 40), (800, 160)], (100.0, 400.0, 800.0), &[40.0, 20.0, 160.0]),
+        ("falling", &[(400, 160), (800, 40)], (400.0, 400.0, 800.0), &[160.0, 40.0]),
+        ("falling, default inside", &[(100, 200), (400, 160), (800, 40)], (100.0, 400.0, 800.0), &[160.0, 200.0, 40.0]),
+        ("falling, default at the upper end", &[(400, 160), (800, 40)], (400.0, 800.0, 800.0), &[40.0, 160.0]),
+        ("flat at the lower end", &[(300, 40), (400, 40), (800, 160)], (350.0, 350.0, 800.0), &[40.0, 160.0]),
+        ("flat at the upper end", &[(300, 40), (700, 160), (800, 160)], (300.0, 750.0, 750.0), &[160.0, 40.0]),
+        ("flat inside", &[(100, 20), (300, 60), (500, 60), (700, 100)], (100.0, 100.0, 700.0), &[20.0, 100.0]),
+        ("flat at a default inside", &[(100, 20), (300, 60), (500, 60), (700, 100)], (100.0, 400.0, 700.0), &[60.0, 20.0, 100.0]),
+        ("falling, flat at the lower end", &[(300, 160), (400, 160), (800, 40)], (350.0, 350.0, 800.0), &[160.0, 40.0]),
+        ("falling, flat at the upper end", &[(300, 160), (700, 40), (800, 40)], (300.0, 750.0, 750.0), &[40.0, 160.0]),
+        ("falling, flat at a default inside", &[(100, 100), (300, 60), (500, 60), (700, 20)], (100.0, 400.0, 700.0), &[60.0, 100.0, 20.0]),
+        ("points outside the range", &[(100, 20), (300, 40), (400, 80), (700, 150), (900, 200)], (300.0, 400.0, 700.0), &[80.0, 40.0, 150.0]),
+    ];
+    for (name, map, (minimum, default, maximum), designs) in cases {
+        let mut f = two_masters();
+        let ids = ["one", "two", "three"];
+        f.masters = Arc::new(
+            ids.iter().zip(designs).map(|(id, d)| Master { id: (*id).into(), name: (*id).into(), location: vec![*d], ..Master::default() }).collect(),
+        );
+        let drawn = || ids.iter().zip(designs).map(|(id, _)| layer(id, 300.0, vec![rect(100.0)])).collect::<Vec<_>>();
+        f.glyphs = GlyphTable::from_glyphs(vec![Arc::new(glyph("a", 0x61, drawn())), Arc::new(glyph("o", 0x6F, drawn()))]);
+        Arc::make_mut(&mut f.axes)[0].range = Some(glyphcraft_model::AxisRange { minimum, default, maximum });
+        if !map.is_empty() {
+            let mut points = Dict::new();
+            for (user, design) in map {
+                points.insert(user.to_string(), Value::Number(Number::int(*design)));
+            }
+            let mut axes = Dict::new();
+            axes.insert("wght", Value::Dict(points));
+            Arc::make_mut(&mut f.info).params.set("Axis Mappings", Value::Dict(axes));
+        }
+        let points: Vec<(f64, f64)> = map.iter().map(|(user, design)| (*user as f64, *design as f64)).collect();
+        let to_design = |user: f64| glyphcraft_model::axes::Mapping::new(points.clone(), default).to_design(user);
+        let users: Vec<f64> = (0..=16).map(|i| minimum + (maximum - minimum) * f64::from(i) / 16.0).chain([default]).collect();
+        let place =
+            |v: &VariableFont, user: f64| FontRef::new(&v.compiled.bytes).unwrap().axes().location([("wght", user as f32)]).coords()[0].to_f32();
+        let snippet = |name: &str, code: String| glyphcraft_model::Snippet { name: name.into(), code, ..Default::default() };
+
+        let (low, high) = (designs.iter().copied().fold(f64::MAX, f64::min), designs.iter().copied().fold(f64::MIN, f64::max));
+        let middle = (low + high) / 2.0;
+        let limits = [
+            (Some(middle), None),
+            (None, Some(middle)),
+            (Some(low), Some(middle)),
+            (Some(middle), Some(high)),
+            (Some(low), None),
+            (None, Some(low)),
+            (Some(high), None),
+            (None, Some(high)),
+            (Some(designs[0]), None),
+            (None, Some(designs[0])),
+            // Past the ends of the axis.
+            (Some(low - 10.0), Some(high + 10.0)),
+            (Some(high + 10.0), None),
+            (None, Some(low - 10.0)),
+            // Nothing is between.
+            (Some(high), Some(low)),
+        ];
+        let mut conditional = f.clone();
+        for (i, (from, to)) in limits.iter().enumerate() {
+            let from = from.map(|v| format!("{v} < ")).unwrap_or_default();
+            let to = to.map(|v| format!(" < {v}")).unwrap_or_default();
+            let code = format!("condition {from}wght{to};\nsub a by o;");
+            Arc::make_mut(&mut conditional.features).features.push(snippet(&format!("ss{:02}", i + 1), code));
+        }
+        let v = build(&conditional, None);
+        for user in &users {
+            let design = to_design(*user);
+            let found = features_at(&v, place(&v, *user));
+            for (i, (from, to)) in limits.iter().enumerate() {
+                // Beside a limit between two points of the map the 2.14 numbers of `avar` decide.
+                let exact = |l: f64| designs.contains(&l) && design == l;
+                if [from, to].into_iter().flatten().any(|l| (design - l).abs() < 0.1 && !exact(*l)) {
+                    continue;
+                }
+                let holds = from.is_none_or(|l| l <= design) && to.is_none_or(|l| design <= l);
+                assert_eq!(found.contains(&format!("ss{:02}", i + 1)), holds, "{name}: {from:?} < wght < {to:?} at {user}, design {design}");
+            }
+        }
+
+        let middle = (minimum + maximum) / 2.0;
+        for (from, to) in [(minimum, middle), (middle, maximum)] {
+            let mut set = f.clone();
+            let code = format!("conditionset part {{ wght {from} {to}; }} part;\nvariation rvrn part {{ sub a by o; }} rvrn;");
+            Arc::make_mut(&mut set.features).prefixes.push(snippet("Conditions", code));
+            let v = build(&set, None);
+            let ends = [to_design(from), to_design(to)];
+            for user in users.iter().filter(|u| (**u - middle).abs() > 1.0) {
+                // The user values of a flat piece are one place of the font.
+                let holds = (from..=to).contains(user) || ends.contains(&to_design(*user));
+                assert_eq!(features_at(&v, place(&v, *user)).contains("rvrn"), holds, "{name}: conditionset wght {from} {to} at {user}");
+            }
+        }
+    }
+}
+
 /// P12.layout.1: the standard variable syntax in rules, in static fonts: a master and an instance
 /// get what the variable font has at their location.
 #[test]
