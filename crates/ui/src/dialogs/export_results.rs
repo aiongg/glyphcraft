@@ -175,8 +175,11 @@ fn buttons(ui: &mut Ui, results: &ExportResults, chosen: Option<usize>) -> Optio
     let shown = Button::new(label).tooltip(tip).id_salt("glyphcraftExportResults.show").enabled(is_file.is_some()).show(ui);
     if Button::new(words.copy.clone()).show(ui).clicked() {
         let t = Tongue::of(ui);
-        let rows = results.rows.iter().map(|row| Row { text: text_of(&t, row), ..row.clone() }).collect();
-        let text = ExportResults { rows, ..results.clone() }.text(|group| {
+        let mut told = results.clone();
+        for row in &mut told.rows {
+            row.text = text_of(&t, row);
+        }
+        let text = told.text(|group| {
             let name = match group {
                 Group::Error => &words.errors,
                 Group::Skipped => &words.all_skipped,
