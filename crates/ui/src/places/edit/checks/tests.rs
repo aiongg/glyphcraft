@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use craft::host::{Host, Picked, ScriptedFiles};
 use egui::{Rect, pos2};
-use glyphcraft_model::{Path, Shape};
+use glyphcraft_model::{Node, NodeKind, Path, Shape};
 use serde_json::{Value, json};
 
 use super::found::{large, troubled};
@@ -242,6 +242,52 @@ fn a_fault_shows_its_glyphs_leads_there_and_is_repaired_in_one_step() {
     assert!(wait(&mut t, |t| closed(t, "n") && closed(t, "o")));
     assert_eq!(steps(&t), before + 1);
     assert!(wait(&mut t, |t| found(t, FAULT).is_none()), "what is repaired leaves the list");
+}
+
+/// A node of o is smooth in Regular and in Bold and makes a corner between them: its line names the glyph and both masters,
+/// and a press shows the place halfway, with a ring around the node.
+#[test]
+fn a_kink_is_named_with_its_masters_and_leads_to_the_place_between_them() {
+    use NodeKind::{Curve, Line, OffCurve};
+    const KINK: &str = "Kink between masters";
+    let mut t = started();
+    let bow = |before: (f64, f64), after: (f64, f64)| {
+        let ends = [(300.0, 100.0, OffCurve), (300.0, 200.0, Curve), (-100.0, 200.0, Line), (-100.0, 100.0, OffCurve)];
+        let nodes = [(0.0, 0.0, Curve), (after.0, after.1, OffCurve)].into_iter().chain(ends).chain([(before.0, before.1, OffCurve)]);
+        Path::new(true, nodes.map(|(x, y, kind)| Node::new(x, y, kind)).collect())
+    };
+    let drawn = [bow((-10.0, 0.0), (200.0, 0.0)), bow((-187.9385, -68.404), (9.396926, 3.420201))];
+    t.app
+        .session
+        .edit("bows", |font| {
+            for (layer, path) in font.glyph_mut("o")?.layers.iter_mut().zip(drawn) {
+                layer.shapes = vec![Shape::Path(path)];
+            }
+            Ok(())
+        })
+        .unwrap();
+    go(&mut t, json!({"place": "edit", "glyph": "n", "tool": "select"}));
+    open(&mut t);
+    assert!(wait(&mut t, |t| counts(t, KINK, 1)));
+    press(&mut t, KINK);
+    t.frames(2);
+    let row = rect(&mut t, KINK);
+    let under = |at: &Rect| at.top() >= row.bottom() - 1.0 && at.top() < row.bottom() + row.height() && row.x_range().contains(at.center().x);
+    let line = buttons(&mut t, "o").into_iter().find(|(_, at)| under(at)).unwrap();
+    assert!(written(&t, line.1).contains(&"Regular – Bold".to_string()), "{:?}", written(&t, line.1));
+    click(&mut t, line);
+    t.frames(6);
+    let first = t.ok("ui.inspect", json!({}))["places"]["first"].clone();
+    assert_eq!((&first["place"], &first["glyph"]), (&json!("weights"), &json!("o")), "{first}");
+    let slot = &t.app.places.as_ref().unwrap();
+    let held = &slot.doc.as_ref().unwrap().weights[slot.first.focus.weight];
+    assert_eq!(held.location, [500.0], "halfway from 100 to 900");
+    t.frames.record_paint();
+    t.frame();
+    let mut paint = t.frames.take_paint().unwrap();
+    paint.textures_delta.clear();
+    let ring = |shape: &egui::Shape| matches!(shape, egui::Shape::Circle(c) if c.radius == 13.0);
+    assert!(paint.shapes.iter().any(|s| ring(&s.shape)), "a ring around the node");
 }
 
 /// An o whose hole is drawn the same way round as the shape around it, in both weights.

@@ -196,6 +196,60 @@ fn the_first_press_in_the_code_puts_the_caret_there() {
     assert_eq!(typed_at_the_start(&mut t, "Feature Code"), "~sub n by o;\nsub h by o;");
 }
 
+/// What the code field shows while one types.
+fn typed(t: &mut TestApp, text: &str) -> String {
+    t.ok("ui.text", json!({"text": text}));
+    t.frames(6);
+    code_field(t)
+}
+
+fn code_field(t: &mut TestApp) -> String {
+    let all = t.ok("ui.elements", json!({"limit": 2000}));
+    let field = all["elements"].as_array().unwrap().iter().find(|e| e["label"] == "Feature Code");
+    field.unwrap_or_else(|| panic!("no code in {all}"))["value"].as_str().unwrap().to_string()
+}
+
+/// The row of the completion list that offers `name`: its left and right end and its middle.
+fn offered(t: &mut TestApp, name: &str) -> Option<[f64; 3]> {
+    let all = t.ok("ui.elements", json!({"limit": 2000}));
+    let is = |e: &&Value| e["label"] == name && e["role"].as_str().is_some_and(|role| role.to_lowercase().contains("option"));
+    let rect = all["elements"].as_array().unwrap().iter().find(is)?["rect"].clone();
+    let side = |i: usize| rect[i].as_f64().unwrap();
+    Some([side(0), side(2), (side(1) + side(3)) / 2.0])
+}
+
+/// Return behind a whole name begins a new line, although other names begin like it.
+#[test]
+fn return_after_a_whole_name_begins_a_new_line() {
+    let mut t = feature("ss01", "");
+    add_letter(&mut t.app.session, "o.alt", None);
+    click(&mut t, "Code");
+    let field = element(&mut t, "Feature Code");
+    t.ok("ui.click", json!({"element": field}));
+    t.frames(3);
+    assert_eq!(typed(&mut t, "sub n by o"), "sub n by o");
+    assert!(offered(&mut t, "o.alt").is_none(), "the name is there");
+    key(&mut t, "Return", json!({}));
+    assert_eq!(typed(&mut t, "x"), "sub n by o\nx");
+}
+
+/// The list is as wide as the field. A press beside its names is one that wants it gone.
+#[test]
+fn a_press_beside_the_names_of_the_list_leaves_the_code_alone() {
+    let mut t = feature("ss01", "");
+    add_letter(&mut t.app.session, "o.alt", None);
+    click(&mut t, "Code");
+    let field = element(&mut t, "Feature Code");
+    t.ok("ui.click", json!({"element": field}));
+    t.frames(3);
+    typed(&mut t, "sub n by o.");
+    let [_, right, y] = offered(&mut t, "o.alt").expect("the list");
+    t.ok("ui.click", json!({"x": right - 12.0, "y": y}));
+    t.frames(4);
+    assert_eq!(code_field(&mut t), "sub n by o.");
+    assert!(offered(&mut t, "o.alt").is_none(), "the list is closed");
+}
+
 #[test]
 fn rules_show_as_letters_and_only_those_in_view_are_drawn() {
     let mut t = feature("calt", &format!("sub h' n by H;\n{}", "sub n by o;\n".repeat(3_000)));

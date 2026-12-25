@@ -16,7 +16,7 @@
 //! The first node of a path, open or closed, is an arrowhead in path direction in place of its square or circle: a triangle
 //! for a corner, a drop for a smooth node. Its edge is `Hollow::warn` where the other masters begin the path elsewhere
 //! (`Unlike::Start`), and a dashed ring in that color stands at the node where they begin. With `Hollow::apart` only the
-//! handles of selected nodes show.
+//! handles of selected nodes show. The strokes across the ends of an open path lie under its nodes.
 //!
 //! Node, handle and mark sizes follow `appearance.handleSize` through the tokens.
 
@@ -105,6 +105,10 @@ pub fn layer_shapes(cx: &PaintCx<'_>, layer: &Layer, metrics: &Metrics, unlike: 
                     let begins = if Some(i) == first { direction_from(path, &screen, i, true) } else { None };
                     let warns = Hollow { node: mark.warn, ..*mark };
                     let mark = if begins.is_some() && elsewhere.is_some() { &warns } else { mark };
+                    let ends = !path.closed && (Some(i) == first || Some(i) == last);
+                    if let Some(d) = direction_from(path, &screen, i, Some(i) == first).filter(|_| ends) {
+                        lines.push(end_bar(at, d, t));
+                    }
                     if elsewhere == Some(Some(i)) {
                         marks.extend(ring(at, t, mark.warn));
                     }
@@ -133,8 +137,7 @@ pub fn layer_shapes(cx: &PaintCx<'_>, layer: &Layer, metrics: &Metrics, unlike: 
             if !path.closed && (Some(i) == first || Some(i) == last) {
                 let along = if Some(i) == first { direction } else { direction_from(path, &screen, i, false).map(|d| -d) };
                 if let Some(d) = along {
-                    let across = Vec2::new(-d.y, d.x) * (t.open_end_length / 2.0);
-                    marks.push(Shape::line_segment([at - across, at + across], Stroke::new(t.handle_line_width * 2.0, t.open_end)));
+                    marks.push(end_bar(at, d, t));
                     if Some(i) == first {
                         let tip = at + d * (t.node_size + t.start_arrow_size);
                         marks.push(arrow(tip, d, t.start_arrow_size, t.open_end_start));
@@ -158,6 +161,12 @@ pub fn layer_shapes(cx: &PaintCx<'_>, layer: &Layer, metrics: &Metrics, unlike: 
     back.extend(nodes);
     back.extend(marks);
     back
+}
+
+/// The stroke across the end of an open path at `at`, where the path runs along `d`, a unit vector.
+fn end_bar(at: Pos2, d: Vec2, t: &Tokens) -> Shape {
+    let across = Vec2::new(-d.y, d.x) * (t.open_end_length / 2.0);
+    Shape::line_segment([at - across, at + across], Stroke::new(t.handle_line_width * 2.0, t.open_end))
 }
 
 fn node_mark(at: Pos2, smooth: bool, t: &Tokens) -> Shape {

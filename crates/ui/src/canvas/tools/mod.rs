@@ -125,6 +125,8 @@ pub struct Tools {
     pub by_key: bool,
     /// The document revision the selection was last checked against.
     checked: Option<(u64, u64)>,
+    /// The selection as the last check left it: another one is looked through for what is locked.
+    vetted: Selection,
     /// What the canvas showed at that check.
     shown: Option<SceneOptions>,
     /// The modifiers the toolbox last saw.
@@ -164,6 +166,7 @@ impl Default for Tools {
             by_tool: false,
             by_key: false,
             checked: None,
+            vetted: Selection::new(),
             shown: None,
             mods: Modifiers::NONE,
             image: false,

@@ -17,7 +17,7 @@ use crate::quadratic::{QUADRATIC_TOLERANCE, contours_quadratic, make_quadratic};
 /// The most a path may move, in units.
 pub const MAX_SIMPLIFY: f64 = 100.0;
 /// A node that is marked smooth counts as smooth up to this angle, in degrees: the grid turns short handles.
-const MARKED_SMOOTH_DEGREES: f64 = 15.0;
+pub(crate) const MARKED_SMOOTH_DEGREES: f64 = 15.0;
 /// The tangent of the largest angle the fit passes over inside a run (over [`MARKED_SMOOTH_DEGREES`]).
 const FIT_ANGLE: f64 = 0.3;
 /// Where a handle that lies on its node is put for the fit, as a share of the way to the next point: a curve without one has
@@ -31,7 +31,19 @@ pub fn simplify(contour: &Contour, tolerance: f64, grid: f64) -> Result<Contour,
         return Err(PathOpError::Invalid(format!("the tolerance must be more than 0 and at most {MAX_SIMPLIFY}, got {tolerance}")));
     }
     let ring = Ring::from_contour(contour)?;
-    let Some(first) = ring.nodes.first() else { return Ok(contour.clone()) };
+    let Some(out) = redraw(&ring, tolerance, grid, &[]) else { return Ok(contour.clone()) };
+    let out = out.to_contour();
+    if contours_quadratic(std::slice::from_ref(contour)) == Some(true) {
+        let quadratic = make_quadratic(vec![out], QUADRATIC_TOLERANCE, grid)?;
+        return quadratic.into_iter().next().ok_or_else(|| PathOpError::Malformed("a path was lost".into()));
+    }
+    Ok(out)
+}
+
+/// `ring` with its runs of curves fitted anew, or `None` when it would lose no node. The nodes marked in `keep` stay too;
+/// a node without an entry there isn't marked.
+pub(crate) fn redraw(ring: &Ring, tolerance: f64, grid: f64, keep: &[bool]) -> Option<Ring> {
+    let first = ring.nodes.first()?;
     let tolerance = tolerance.clamp(*FIT_ACCURACY.start(), *FIT_ACCURACY.end());
     let (mut nodes, mut run) = (vec![first.clone()], Vec::new());
     let mut changed = false;
@@ -40,18 +52,18 @@ pub fn simplify(contour: &Contour, tolerance: f64, grid: f64) -> Result<Contour,
     for j in order {
         let Some(node) = ring.nodes.get(j) else { continue };
         if !ring.seg(j).is_some_and(|s| s.is_curve()) {
-            changed |= draw_again(&ring, &mut run, &mut nodes, tolerance, grid);
+            changed |= draw_again(ring, &mut run, &mut nodes, tolerance, grid);
             nodes.push(node.clone());
             continue;
         }
         run.push(j);
-        if stays(&ring, j) {
-            changed |= draw_again(&ring, &mut run, &mut nodes, tolerance, grid);
+        if keep.get(j).copied().unwrap_or(false) || stays(ring, j) {
+            changed |= draw_again(ring, &mut run, &mut nodes, tolerance, grid);
         }
     }
-    changed |= draw_again(&ring, &mut run, &mut nodes, tolerance, grid);
+    changed |= draw_again(ring, &mut run, &mut nodes, tolerance, grid);
     if !changed {
-        return Ok(contour.clone());
+        return None;
     }
     if ring.closed
         && let Some(last) = nodes.pop()
@@ -59,12 +71,7 @@ pub fn simplify(contour: &Contour, tolerance: f64, grid: f64) -> Result<Contour,
     {
         *first = last;
     }
-    let out = Ring { closed: ring.closed, nodes }.to_contour();
-    if contours_quadratic(std::slice::from_ref(contour)) == Some(true) {
-        let quadratic = make_quadratic(vec![out], QUADRATIC_TOLERANCE, grid)?;
-        return quadratic.into_iter().next().ok_or_else(|| PathOpError::Malformed("a path was lost".into()));
-    }
-    Ok(out)
+    Some(Ring { closed: ring.closed, nodes })
 }
 
 /// Whether node `j`, at the end of a curve, ends a run.

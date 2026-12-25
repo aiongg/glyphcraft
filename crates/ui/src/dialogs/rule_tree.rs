@@ -23,13 +23,15 @@ use craft::ui::patterns::form_dialogs::{CustomContext, DialogFields, FieldValue}
 use craft::ui::pickers::Select;
 use craft::ui::runtime::env::{Env, Label};
 use craft::ui::text::TextField;
-use egui::{Response, Ui};
+use egui::{Response, Ui, vec2};
 use glyphcraft_glyphquery::{MAX_GROUP_DEPTH, MAX_RULES};
 use serde_json::{Map, Value, json};
 
 use super::fields::{Custom, Field, format_number};
 use crate::app::tongue::Tongue;
 use crate::icons;
+use crate::places::kit::panel::{Choice, List};
+use crate::places::tokens::part;
 
 craft::ui::words! {
     /// The words of the rule rows.
@@ -48,6 +50,7 @@ craft::ui::words! {
         remove_rule: "glyphcraftRuleTree.removeRule" = "Remove this rule";
         /// The names of a rule's three controls.
         property: "glyphcraftRuleTree.property" = "Property";
+        find_property: "glyphcraftRuleTree.findProperty" = "Find Property";
         comparison: "glyphcraftRuleTree.comparison" = "Comparison";
         value: "glyphcraftRuleTree.value" = "Value";
         /// A value that is no rule group.
@@ -67,6 +70,8 @@ pub fn field(key: &str, label: &str, tree: Value, doc: &str) -> Field {
 const MAX_TREE_BYTES: usize = 1 << 20;
 /// Longest value text, in characters (the engine takes at most 1024 bytes).
 const VALUE_CHARS: usize = 1024;
+/// The width of the list of properties.
+const PROPERTY_WIDTH: f32 = 180.0;
 
 /// The group kinds with the labels the Match pop-up shows.
 pub const MATCH: [(&str, &str); 3] = [("all", "All"), ("any", "Any"), ("none", "None")];
@@ -374,6 +379,15 @@ fn popup(ui: &mut Ui, label: &Label, salt: (&str, &[usize], &str), list: &[(&'st
     list.iter().map(|(w, _)| *w).find(|w| *w == picked && *w != current)
 }
 
+/// The list of the properties, with a search; the property picked, if it is another.
+fn properties(ui: &mut Ui, words: &RuleTreeWords, salt: (&str, &[usize]), current: &str) -> Option<&'static str> {
+    let now = PROPERTIES.iter().map(|(word, _)| *word).find(|word| *word == current);
+    let choices: Vec<Choice<&'static str>> = PROPERTIES.iter().map(|(word, label)| Choice::new(*word, *label)).collect();
+    let rect = ui.allocate_space(vec2(PROPERTY_WIDTH, part::field())).1;
+    let list = List::new(words.property.as_str(), now.as_ref(), &choices).find(words.find_property.as_str());
+    ui.push_id((salt, "property"), |ui| list.show(ui, rect)).inner
+}
+
 fn button(ui: &mut Ui, icon: &'static str, label: &Label, salt: (&str, &[usize], &str)) -> Option<craft::keymap::Mods> {
     let out = icons::button(icon).label(label.clone()).tooltip(label.clone()).id_salt(salt).show(ui);
     out.clicked().then_some(out.mods)
@@ -455,7 +469,7 @@ fn rule_row(ui: &mut Ui, words: &RuleTreeWords, key: &str, rule: &Value, path: &
     let op = rule.get("op").and_then(Value::as_str).or(ops.first().copied()).unwrap_or("is");
     let value = rule.get("value");
     let _ = Row::new().indent(depth_u8(depth)).id_salt((key, path, "rule")).show(ui, |ui, _| {
-        if let Some(p) = popup(ui, &words.property, (key, path, "property"), &PROPERTIES, property) {
+        if let Some(p) = properties(ui, words, (key, path), property) {
             edits.push(Edit::Property(path.to_vec(), p));
         }
         let op_choices: Vec<(&'static str, &'static str)> = ops.iter().map(|o| (*o, label_of(&OPS, o))).collect();

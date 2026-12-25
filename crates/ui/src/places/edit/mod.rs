@@ -138,6 +138,7 @@ craft::ui::words! {
         this_text: "glyphcraftEdit.thisText" = "This text";
         size: "glyphcraftEdit.size" = "Size";
         line_spacing: "glyphcraftEdit.lineSpacing" = "Line spacing";
+        layer_at: template "glyphcraftEdit.layerAt" = "{weight}, layer at {place}";
         weight: "glyphcraftEdit.weight" = "Weight";
         height_lines: "glyphcraftEdit.heightLines" = "Height lines";
         in_color: "glyphcraftEdit.inColor" = "In color";
@@ -2378,6 +2379,12 @@ impl Place for Edit {
 
     fn weight_letters(&self, cx: &PlaceCx<'_>) -> Vec<Arc<str>> {
         self.tool_on().and_then(|tool| tool.weight_letters(&self.canvas)).unwrap_or_else(|| vec![Arc::clone(&cx.focus.glyph)])
+    }
+
+    fn drawn_at(&self, cx: &mut PlaceCx<'_>) -> Option<Vec<f64>> {
+        self.canvas.held()?;
+        self.tool_on().filter(|tool| tool.draws())?;
+        layers::place_shown(cx)
     }
 
     fn key(&mut self, ui: &Ui, press: Press, cx: &mut PlaceCx<'_>) -> bool {

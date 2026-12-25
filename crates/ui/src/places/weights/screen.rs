@@ -76,7 +76,7 @@ impl Weights {
             let scale = (SAMPLE_SIZE / em).min(room.width() / long);
             let origin = pos2(room.center().x - long * scale / 2.0, room.center().y + em * scale * BASE);
             let clip = ui.painter().with_clip_rect(ui.clip_rect().intersect(room));
-            Stage { origin, scale }.draw(&clip, cx.ink, &line, |_| look.ink);
+            Stage { origin, scale }.draw(&clip, look, cx.ink, &line, look.ink);
         }
         if wide > 0.0 { self.map.show(ui, cx, on_map, listing, words) } else { None }
     }
@@ -142,7 +142,7 @@ impl Weights {
             // The text begins at the left end of its room. Beside names at the right that is the edge of the paper.
             let from = if way.turns() { room.left() + SIDE } else { room.left() };
             let clip = ui.painter().with_clip_rect(ui.clip_rect().intersect(room));
-            Stage { origin: pos2(from, y + TEXT_SIZE * BASE), scale }.draw(&clip, cx.ink, &line, |_| look.ink);
+            Stage { origin: pos2(from, y + TEXT_SIZE * BASE), scale }.draw(&clip, look, cx.ink, &line, look.ink);
             if response.clicked() || response.double_clicked() {
                 picked = Some((row.pick.clone(), response.double_clicked()));
             }

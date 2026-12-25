@@ -417,7 +417,7 @@ impl Places {
             return Err(format!("the row has {count} weights"));
         }
         self.settle(app);
-        self.with(app, second, |_, cx| cx.hold_weight(weight));
+        self.with(app, second, |_, cx| cx.choose_weight(weight));
         Ok(())
     }
 
@@ -984,6 +984,15 @@ impl Places {
     }
 }
 
+impl Places {
+    /// The place on the axes of the weight each slot holds.
+    fn held_places(&self) -> Vec<Vec<f64>> {
+        let weights = self.doc.as_ref().map(|doc| &doc.weights);
+        let at = |slot: &Slot| weights.and_then(|all| all.get(slot.focus.weight)).map(|weight| weight.location.clone()).unwrap_or_default();
+        std::iter::once(&self.first).chain(self.second.as_ref()).map(at).collect()
+    }
+}
+
 /// Shows the window for one frame. The state is taken out of the app for the pass, so places can be lent both.
 pub fn show(app: &mut GlyphCraftApp, ui: &mut Ui) {
     let Some(mut places) = app.places.take() else { return };
@@ -993,7 +1002,7 @@ pub fn show(app: &mut GlyphCraftApp, ui: &mut Ui) {
     let repaired = timing::time("repairs", || places.repairs.poll(app, ui));
     places.pass();
     timing::time("read", || places.read(app));
-    timing::time("renew", || places.store.renew(&mut app.session));
+    timing::time("renew", || places.store.renew(&mut app.session, places.held_places()));
     // What a place says of a command it asked for stands in the place of the command's own notice; a failure is said as the
     // window words it.
     if app.status_failed {
@@ -1029,6 +1038,7 @@ pub fn show(app: &mut GlyphCraftApp, ui: &mut Ui) {
     if searching {
         crate::dialogs::windows::note_search(ui.ctx());
     }
+    crate::dialogs::windows::note_popups(ui.ctx());
     // The menus are the title bar and the places a row under it, else the places are the title bar. Both rows have a
     // fixed height: a slot as high as its content would run it twice in a pass, and each of its buttons with it.
     let menus = menu_bar::drawn(app);

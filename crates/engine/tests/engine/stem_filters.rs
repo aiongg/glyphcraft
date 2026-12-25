@@ -420,3 +420,16 @@ fn stem_filters_change_locked_paths_and_keep_the_lock() {
         assert_eq!(layer(&mut s, "H")["shapes"][0]["locked"], true, "cleanup {cleanup}");
     }
 }
+
+#[test]
+fn a_drawing_without_an_advance_is_not_narrowed_and_gets_no_width_from_a_change_of_weight() {
+    let mut s = fixture();
+    edit_layer(&mut s, "o", |layer| layer.width = 0.0);
+    let before = points(&mut s, "o");
+    let out = run(&mut s, "filter.condenseExtend", json!({"glyphs": ["H", "o"], "counters": {"scale": 70}, "sidebearings": {"scale": 80}}));
+    assert_eq!((&out["glyphs"], &out["skipped"][0]["glyph"]), (&json!(["H"]), &json!("o")), "{out}");
+    assert_eq!((width(&mut s, "o"), points(&mut s, "o")), (0.0, before.clone()));
+    run(&mut s, "filter.changeWeight", json!({"glyph": "o", "amount": -10, "counters": "retain"}));
+    assert_eq!(width(&mut s, "o"), 0.0);
+    assert_ne!(points(&mut s, "o"), before, "its strokes still get thinner");
+}

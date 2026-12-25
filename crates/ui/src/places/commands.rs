@@ -435,7 +435,11 @@ pub(super) fn by_place(places: &mut Places, app: &mut GlyphCraftApp, command: &C
         && let Some(master) = asked_master(app, command)
     {
         let second = places.on_second && places.second.is_some();
-        return places.with(app, second, |_, cx| cx.hold_drawing(&master)).is_some();
+        let choose = |cx: &mut super::PlaceCx<'_>| {
+            super::edit::layers::show_own(cx, &master);
+            cx.hold_drawing(&master);
+        };
+        return places.with(app, second, |_, cx| choose(cx)).is_some();
     }
     ctx.is_some_and(|ctx| deletes_elsewhere(&ctx, places, command))
 }

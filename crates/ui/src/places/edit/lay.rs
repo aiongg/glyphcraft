@@ -524,9 +524,26 @@ fn with_room(drawn: Rc<Drawn>, advance: f64) -> Rc<Drawn> {
     Rc::new(Drawn { lacks: drawn.lacks.clone(), ..Drawn::new(BezPath::new(), advance) })
 }
 
+/// Puts the glyphs of the font that a shaped line lacks into their places. The font lines are shaped with is built as the
+/// exported one: glyphs that are not exported (corner parts among them) are not in it, and no character reaches `.notdef`.
+fn put_in(line: &mut StringLine, row: &Row<'_>, view: &View) {
+    let mut shift = 0.0;
+    for glyph in &mut line.glyphs {
+        glyph.x += shift;
+        let name = row.puts.get(glyph.item).and_then(|put| put.glyph(row.text));
+        if let Some(name) = name.filter(|name| matches!(glyph.shown, Shown::Missing(_)) && view.doc.font.glyph(name).is_some()) {
+            let advance = room(view, name);
+            shift += advance - glyph.advance;
+            (glyph.shown, glyph.advance) = (Shown::Glyph(Arc::from(name)), advance);
+        }
+    }
+    line.length += shift;
+}
+
 /// The letters and gaps of a line. Its place on the canvas is still to be said.
 fn stand(row: &Row<'_>, view: View, shaped: Option<StringLine>) -> Line {
-    let line = shaped.unwrap_or_else(|| plain(row, &view));
+    let mut line = shaped.unwrap_or_else(|| plain(row, &view));
+    put_in(&mut line, row, &view);
     let mut starts: Vec<usize> = line.glyphs.iter().map(|g| g.item).collect();
     starts.sort_unstable();
     starts.dedup();

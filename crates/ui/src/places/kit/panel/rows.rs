@@ -361,6 +361,7 @@ pub struct LayerRow<'a> {
     depth: usize,
     fold: Option<bool>,
     eye: Option<(bool, &'a str)>,
+    drawn: bool,
     thumb: Option<Paint<'a>>,
     icons: Vec<HeadIcon<'a>>,
     value: &'a str,
@@ -384,6 +385,7 @@ impl<'a> LayerRow<'a> {
             depth: 0,
             fold: None,
             eye: None,
+            drawn: false,
             thumb: None,
             icons: Vec::new(),
             value: "",
@@ -413,6 +415,12 @@ impl<'a> LayerRow<'a> {
     #[must_use]
     pub fn eye(self, on: bool, name: &'a str) -> Self {
         LayerRow { eye: Some((on, name)), ..self }
+    }
+
+    /// The canvas has it to draw on: it is not pale, whatever its eye says.
+    #[must_use]
+    pub fn drawn(self, drawn: bool) -> Self {
+        LayerRow { drawn, ..self }
     }
 
     /// Paints its picture.
@@ -507,7 +515,7 @@ impl<'a> LayerRow<'a> {
         let eye = Rect::from_min_size(rect.min, vec2(part::EYE, rect.height()));
         ui.painter().vline(way.x(eye.right() - 0.5), rect.y_range(), look.rule());
         let (eye, after) = (way.rect(eye), eye.right());
-        let seen = self.eye.is_none_or(|(on, _)| on);
+        let seen = self.drawn || self.eye.is_none_or(|(on, _)| on);
         if let Some((on, name)) = self.eye {
             // No eye says that it is hidden: only the pointer brings a pale one.
             let shown = (on || ui.rect_contains_pointer(eye)).then_some((Icon::Seen, if on { look.icon } else { look.pale }));

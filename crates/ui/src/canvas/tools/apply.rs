@@ -15,7 +15,7 @@ use glyphcraft_engine::model::{Font, Path};
 use glyphcraft_geom::Point;
 use glyphcraft_tools::{
     Action, Context, Hit, Item, Modifiers, Output, PointerEvent, PointerKind, Rulers, Selection, ToolSettings, Toolbox, View, ViewChange, guide_drag,
-    hit_test_with_corners,
+    hit_test_with_corners, pick_test,
 };
 use serde_json::Value;
 
@@ -79,7 +79,9 @@ fn over(toolbox: &Toolbox, cx: &Context<'_>, pos: Point) -> Over {
     if !matches!(toolbox.active_id(), "select" | glyphcraft_tools::all_layers::ID) {
         return Over::Nothing;
     }
-    let Some(found) = hit_test_with_corners(cx.scene, &cx.view, pos, cx.settings.hit_tolerance) else { return Over::Nothing };
+    let tolerance = cx.settings.hit_tolerance;
+    let locked = || hit_test_with_corners(cx.scene, &cx.view, pos, tolerance);
+    let Some(found) = pick_test(cx.scene, &cx.view, pos, tolerance, true).or_else(locked) else { return Over::Nothing };
     match found.hit {
         Hit::Guide { guide } => guide_drag::guide(cx.scene, guide).map_or(Over::Nothing, |g| Over::Guide { angle: g.angle, locked: found.locked }),
         Hit::Node { .. } | Hit::Handle { .. } | Hit::Anchor { .. } | Hit::Component { .. } => Over::Thing { locked: found.locked || cx.scene.locked },
@@ -100,7 +102,7 @@ fn segment(toolbox: &Toolbox, cx: &Context<'_>, pos: Point) -> Option<Segment> {
     if !matches!(toolbox.active_id(), "select" | glyphcraft_tools::all_layers::ID) {
         return None;
     }
-    let Hit::Segment { shape, node, start, .. } = hit_test_with_corners(cx.scene, &cx.view, pos, cx.settings.hit_tolerance)?.hit else { return None };
+    let Hit::Segment { shape, node, start, .. } = pick_test(cx.scene, &cx.view, pos, cx.settings.hit_tolerance, true)?.hit else { return None };
     Some(Segment { path: cx.scene.path(shape)?.clone(), shape, start, end: node })
 }
 
@@ -169,6 +171,7 @@ pub fn sync(app: &mut GlyphCraftApp) {
         let old = app.tools.target.take();
         app.tools.selection = crate::shell::compatibility::carried(app, old.as_ref(), target.as_ref()).unwrap_or_default();
         app.tools.focus = None;
+        app.tools.vetted = Selection::new();
         app.tools.image = false;
         app.tools.target = target;
     }
@@ -191,6 +194,15 @@ pub fn sync(app: &mut GlyphCraftApp) {
             glyphcraft_editing::selection::retain_valid(&scene, &mut app.tools.selection, &mut app.tools.focus);
             glyphcraft_editing::selection::retain_shown(&mut scene, &mut app.tools.selection, app.tools.focus.as_ref());
         }
+    } else if app.tools.selection != app.tools.vetted
+        && let Ok(font) = app.session.font()
+        && let Some(scene) = scene(font, app.session.glyph_data().ok().as_deref(), &app.view, None)
+    {
+        // A panel or a command selected something else: what is locked stays out, whoever selects.
+        app.tools.selection.retain_free(&scene);
+    }
+    if app.tools.selection != app.tools.vetted {
+        app.tools.vetted.clone_from(&app.tools.selection);
     }
     if app.tools.toolbox.base_id() != app.view.tool
         && let Ok(switch) = app.tools.toolbox.select(app.view.tool)

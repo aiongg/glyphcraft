@@ -5,7 +5,9 @@
 //!   `file.importMetrics` once when Import is pressed, as one undo step. The master field opens on the current
 //!   master. Selected Glyphs keeps the glyphs the dialog opened with; unticked, it passes an empty list, which is
 //!   every glyph.
-//! - Import Features (`dialog.importFeatures`): `file.importFeatures` adds a feature file's entries after the font's.
+//! - Import Features (`dialog.importFeatures`): `file.importFeatures` adds a feature file's entries after the font's. It
+//!   runs with `onMissingGlyphs: "ask"`: when the file names glyphs the font does not have, nothing changes and
+//!   `dialog.importFeaturesMissingGlyphs` lists them, and asks whether what needs them stays out.
 //! - Import Outlines: no matching glyph (`dialog.importOutlinesMissingGlyph`): asked after `file.importOutlines` lists
 //!   files whose glyph does not exist (`unmatched`). Add Glyphs imports those files again with
 //!   `onMissingGlyph: "add"`, which creates each glyph; Skip leaves them out.
@@ -13,6 +15,7 @@
 //! Nothing runs until the confirm button; Cancel changes nothing. File fields take a typed path or Choose….
 
 use glyphcraft_engine::Session;
+use glyphcraft_engine::cmd::features_io::{MissingGlyph, missing_in_import};
 use serde_json::{Map, Value, json};
 
 use super::export::master_field;
@@ -21,9 +24,17 @@ use super::spec::{After, DialogSpec, Fields, Shaped, Tab};
 
 pub const SPECS: &[DialogSpec] = &[
     DialogSpec::new("dialog.importMetrics", "Import Metrics", "file.importMetrics", Fields::Tabs(&TABS)),
-    DialogSpec::new("dialog.importFeatures", "Import Features", "file.importFeatures", Fields::Fixed(feature_fields))
-        .run_on_ok()
-        .buttons("Import", ""),
+    DialogSpec::new("dialog.importFeatures", "Import Features", "file.importFeatures", Fields::Shaped(FEATURES)).run_on_ok().buttons("Import", ""),
+    DialogSpec::new(
+        "dialog.importFeaturesMissingGlyphs",
+        "Import Features: missing glyphs",
+        "file.importFeatures",
+        Fields::TargetedShaped(lacking_fields, lacking_params),
+    )
+    .run_on_ok()
+    .after(After { command: "file.importFeatures", params: ask_lacking })
+    .buttons("Import", "")
+    .message("The file names glyphs this font doesn't have."),
     DialogSpec::new(
         "dialog.importOutlinesMissingGlyph",
         "Import Outlines: no matching glyph",
@@ -222,6 +233,60 @@ fn font_given(_: &Session, given: &Map<String, Value>) -> Result<Map<String, Val
     }
     given_scope(given, &mut out);
     Ok(out)
+}
+
+/// Import Features asks before it brings in code for glyphs the font does not have.
+const FEATURES: Shaped = Shaped { fields: feature_fields, given: |_, given| Ok(given.clone()), params: feature_params, link: no_link };
+
+fn feature_params(values: &Map<String, Value>) -> Map<String, Value> {
+    let mut out = Map::new();
+    text_param(values, "file", &mut out);
+    out.insert(ON_MISSING.into(), json!("ask"));
+    out
+}
+
+/// The parameter of `file.importFeatures` for glyphs the font does not have.
+const ON_MISSING: &str = "onMissingGlyphs";
+
+/// The parameters to ask about missing glyphs with, when `file.importFeatures` ran with `request` and imported nothing
+/// because of them.
+fn ask_lacking(request: &Value, result: &Value) -> Option<Map<String, Value>> {
+    let mut given = request.as_object()?.clone();
+    given.remove(ON_MISSING).filter(|how| how == "ask")?;
+    result.get("missingGlyphs")?.as_array().filter(|list| !list.is_empty())?;
+    Some(given)
+}
+
+/// A glyph, and the features, classes and shared code that name it.
+fn lacking_row(missing: &MissingGlyph) -> String {
+    let entries: Vec<String> = missing.entries.iter().map(|(kind, name)| if *kind == "class" { format!("@{name}") } else { name.clone() }).collect();
+    format!("{} ({})", missing.name, entries.join(", "))
+}
+
+fn lacking_fields(session: &mut Session, targets: &Map<String, Value>) -> Result<Vec<Field>, String> {
+    let code = targets.iter().filter(|(key, _)| ["file", "text"].contains(&key.as_str()));
+    let code: Map<String, Value> = code.map(|(key, value)| (key.clone(), value.clone())).collect();
+    let missing = missing_in_import(session, &Value::Object(code)).map_err(|e| e.to_string())?;
+    if missing.is_empty() {
+        return Err("the font has every glyph the file names".into());
+    }
+    let label = format!("Missing glyphs ({})", missing.len());
+    Ok(vec![
+        Field::rows("missing", &label, missing.iter().map(lacking_row).collect(), "The glyphs, each with the features and classes that name it"),
+        Field::choice(
+            ON_MISSING,
+            "Rules that need them",
+            &[("leaveOut", "Leave out"), ("keep", "Import")],
+            "leaveOut",
+            "Leave out also takes the glyphs out of classes; with Import the code has errors until the glyphs are there",
+        ),
+    ])
+}
+
+fn lacking_params(values: &Map<String, Value>) -> Map<String, Value> {
+    let mut out = Map::new();
+    copy(values, &[ON_MISSING], &mut out);
+    out
 }
 
 fn feature_fields(_: &Session) -> Vec<Field> {

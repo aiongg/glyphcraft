@@ -21,6 +21,8 @@
 //! Afterwards the person may push it over the edge. A window at the size of its content grows with it, when the body says how
 //! much there is ([`fits`]).
 //!
+//! A window one works beside that is chosen from a menu opens once the menu has faded ([`waits`]).
+//!
 //! What is typed from the command that opens a window until the window has the keyboard is for its field, and never for
 //! what is behind it (`craft_ext`, `keys::gate`).
 //!
@@ -37,6 +39,7 @@ use craft::ui::runtime::commands::{CommandRef, FireSource};
 use craft::ui::runtime::env::WindowKey;
 use craft::ui::runtime::focus;
 use craft::ui::runtime::keys;
+use craft::ui::runtime::overlay;
 use craft::ui::runtime::windows::{WindowAction, WindowHost};
 use craft::ui::shell::WindowDialogs;
 use craft::window::restore::Store;
@@ -66,6 +69,9 @@ const LOOKS: f64 = 0.15;
 /// The most a window that opened is made higher then, in points. craft measures some rows a little too low before they show;
 /// a body that lacks more than this is longer than the screen and scrolls.
 const SLIP: f32 = 48.0;
+
+/// The longest a window waits for a menu to fade, in seconds.
+const FADES: f64 = 0.5;
 
 type Places = Arc<Mutex<Store>>;
 
@@ -222,15 +228,23 @@ fn move_kept(ctx: &Context, window: ViewportId, to: Rect) {
     store.set(key.as_str(), &kept);
 }
 
+/// The frame in which the window `name` showed last.
+fn shown_in(name: &str) -> Id {
+    Id::unique(("glyphcraft.windowShown", name))
+}
+
 /// Whether the window `name` did not show in the frame before this one.
+fn is_away(ctx: &Context, name: &str) -> bool {
+    let last = ctx.data(|data| data.get_temp::<u64>(shown_in(name)));
+    last.is_none_or(|last| last.saturating_add(1) < ctx.cumulative_frame_nr())
+}
+
+/// [`is_away`], of a window that shows in this frame.
 fn is_opening(ctx: &Context, name: &str) -> bool {
+    let away = is_away(ctx, name);
     let frame = ctx.cumulative_frame_nr();
-    let id = Id::unique(("glyphcraft.windowShown", name));
-    ctx.data_mut(|data| {
-        let last = data.get_temp::<u64>(id);
-        data.insert_temp(id, frame);
-        last.is_none_or(|last| last.saturating_add(1) < frame)
-    })
+    ctx.data_mut(|data| data.insert_temp(shown_in(name), frame));
+    away
 }
 
 /// `rect`, in points of the main window, as the record of a window on the desktop. `None` where the platform does not say
@@ -311,11 +325,57 @@ pub fn note_search(ctx: &Context) {
     ctx.data_mut(|data| data.insert_temp(search_pass(), pass));
 }
 
-/// Whether a window one works beside waits until the search closes, over which it would lie: it stays open and is not
-/// shown.
-pub fn waits(ui: &Ui) -> bool {
-    let pass = ui.ctx().cumulative_pass_nr();
-    opens(ui) && ui.ctx().data(|data| data.get_temp::<u64>(search_pass())) == Some(pass)
+fn popups() -> Id {
+    Id::unique("glyphcraft.popups")
+}
+
+/// Notes the menus, lists and popovers of the main window that are open or fading. Call it once in a pass of that window,
+/// before the dialogs.
+pub fn note_popups(ctx: &Context) {
+    let mut noted: Vec<Id> = ctx.data(|data| data.get_temp(popups())).unwrap_or_default();
+    noted.retain(|id| overlay::entry(ctx, *id).is_some());
+    for (id, ..) in overlay::open_popups(ctx) {
+        if !noted.contains(&id) {
+            noted.push(id);
+        }
+    }
+    ctx.data_mut(|data| data.insert_temp(popups(), noted));
+}
+
+/// Whether the window `name`, which one works beside, is not shown in this pass, though it stays open: while the search is
+/// open, over which it would lie, and as it opens until the menu it was chosen from has faded. craft lifts a menu that
+/// fades under a new window into a window of its own and then gives the main window the keyboard, which the new one had.
+pub fn waits(ui: &Ui, name: &str) -> bool {
+    let ctx = ui.ctx();
+    if !opens(ui) {
+        return false;
+    }
+    if ctx.data(|data| data.get_temp::<u64>(search_pass())) == Some(ctx.cumulative_pass_nr()) {
+        return true;
+    }
+    is_away(ctx, name) && waits_for_menu(ctx, name)
+}
+
+/// The part of [`waits`] about menus. In the first frame a menu that closes still counts as open, so any that is open is
+/// waited for; after it only what fades, for a panel out of its icon stays open.
+fn waits_for_menu(ctx: &Context, name: &str) -> bool {
+    let id = Id::unique(("glyphcraft.windowWaits", name));
+    let (now, frame) = (ctx.input(|i| i.time), ctx.cumulative_frame_nr());
+    // Since when it waits, the frame that began in, and the last one.
+    let since = ctx.data(|data| data.get_temp::<(f64, u64, u64)>(id)).filter(|(.., last)| last.saturating_add(1) >= frame);
+    let (began, first, _) = since.unwrap_or((now, frame, frame));
+    let noted: Vec<Id> = ctx.data(|data| data.get_temp(popups())).unwrap_or_default();
+    let counts = |popup: &Id| overlay::entry(ctx, *popup).is_some_and(|entry| first == frame || entry.exiting);
+    if now - began > FADES || !noted.iter().any(counts) {
+        return false;
+    }
+    if since.is_none() {
+        // What is typed from now on is for the window.
+        opens_window(ctx);
+    }
+    ctx.data_mut(|data| data.insert_temp(id, (began, first, frame)));
+    ctx.request_repaint();
+    true
 }
 
 /// Whether `command` is Close or Close Tab.

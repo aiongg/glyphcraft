@@ -13,16 +13,18 @@ use craft::ui::menu::Menu;
 use craft::ui::runtime::env::Env;
 use craft::ui::runtime::windows::WindowHost;
 use egui::{Align, Align2, Color32, CursorIcon, Id, Layout, Pos2, Rect, Response, Role, Sense, Stroke, StrokeKind, Ui, Vec2, WidgetInfo, pos2, vec2};
+use glyphcraft_model::axes;
 
 use super::lay::Block;
 use super::texts::{At, LEADS, SIZES, TextId};
 use super::{EDGE, Edit, EditWords, Waits, typing};
-use crate::places::PlaceCx;
 use crate::places::kit::panel::Number;
 use crate::places::kit::text::{beside, lay_in};
 use crate::places::kit::{self, Icon, icon, number};
+use crate::places::shared::weights::APART;
 use crate::places::shared::{axis_names, turned};
 use crate::places::tokens::{Look, font, gap, part, size};
+use crate::places::{Place, PlaceCx};
 
 /// The sizes and line spacings to choose from.
 const COMMON_SIZES: [f64; 10] = [12.0, 18.0, 24.0, 36.0, 48.0, 72.0, 96.0, 128.0, 200.0, 400.0];
@@ -92,10 +94,10 @@ fn told(response: &Response, role: Role, name: &str, value: &str) {
     });
 }
 
-/// The weight: a list. `now` is `None` where the rows of the line have different ones.
-fn weight_field(ui: &mut Ui, name: &str, now: Option<usize>, names: &[String], stand: &Stand) -> (f32, Option<usize>) {
+/// The weight: a list. `now` is `None` where the rows of the line have different ones; `called` goes before its name.
+fn weight_field(ui: &mut Ui, name: &str, (now, called): (Option<usize>, Option<&str>), names: &[String], stand: &Stand) -> (f32, Option<usize>) {
     let look = Look::of(ui);
-    let words = now.and_then(|at| names.get(at)).map_or("–", String::as_str);
+    let words = called.or(now.and_then(|at| names.get(at)).map(String::as_str)).unwrap_or("–");
     let laid = lay_in(ui.painter(), words, font(part::TEXT), stand.color, size::line(WEIGHT));
     let height = size::line(HEIGHT);
     let rect = Rect::from_min_size(pos2(stand.at.x, stand.at.y - height / 2.0), vec2(part::INSET + laid.size().x + part::CHEVRON_ROOM, height));
@@ -177,6 +179,15 @@ impl Edit {
         let text = self.canvas.stack.get(id)?;
         let own = text.own.values().any(|own| own.at.is_some());
         let weight = text.at.find(&doc.weights).filter(|_| !own);
+        // While a drawing between the weights is open in this line, its name says so.
+        let holds = self.canvas.held_spot().is_some_and(|spot| spot.text == id);
+        let between = if holds { self.drawn_at(cx) } else { None };
+        let between = between.and_then(|at| {
+            let (weight, name) = (doc.weights.get(cx.focus.weight)?, doc.names.get(cx.focus.weight)?);
+            let away = at.iter().zip(&weight.location).enumerate().filter(|(_, (a, b))| (*a - *b).abs() >= APART);
+            let place: Vec<String> = away.map(|(axis, (v, _))| number(axes::mapping(&doc.font, axis).to_user(*v))).collect();
+            Some(words.layer_at.fill(&[("weight", name.as_str()), ("place", place.join(" \u{00B7} ").as_str())]))
+        });
         let (points, lead) = (f64::from(text.size), f64::from(text.lead) * 100.0);
         let mut numbers: Vec<(Part, f64, Number<'_>)> = Vec::with_capacity(doc.scales.len() + 2);
         let sizes = f64::from(*SIZES.start())..=f64::from(*SIZES.end());
@@ -218,7 +229,7 @@ impl Edit {
             x = rect.right() + gap::S;
             if at == 0 && doc.weights.len() > 1 && x + TYPING <= end {
                 let stand = Stand { at: pos2(x, y), id: slot.with("weight"), color, arrow };
-                let (right, new) = weight_field(ui, words.weight.as_str(), weight, &doc.names, &stand);
+                let (right, new) = weight_field(ui, words.weight.as_str(), (weight, between.as_deref()), &doc.names, &stand);
                 act = new.map(|weight| Act::Weight(id, weight)).or(act);
                 x = right + gap::S;
             }
@@ -371,7 +382,7 @@ impl Edit {
                     text.at = at;
                     text.own.values_mut().for_each(|own| own.at = None);
                 });
-                cx.hold_weight(weight);
+                cx.choose_weight(weight);
                 self.canvas.tell(cx);
             }
             Act::Double(id) => {

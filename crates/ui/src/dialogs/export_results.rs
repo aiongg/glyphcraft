@@ -99,7 +99,7 @@ impl StackDialog for ExportResultsDialog {
         if self.closing {
             return Some(DialogResult::Cancel);
         }
-        if windows::waits(ui) {
+        if windows::waits(ui, "exportResults") {
             return None;
         }
         let words = Env::of(ui).words::<ExportResultsWords>();

@@ -1,5 +1,6 @@
 //! A letter in a cell of a list. One that is not drawn stands there pale, as the window's own font writes it, or by its
-//! name where that font has no such sign or the letter has no character. Every list of letters draws its cells with this,
+//! name where that font has no such sign or the letter has no character. One whose masters don't match stands pale at the
+//! weights between them, as the nearest master has it ([`View::shown`]). Every list of letters draws its cells with this,
 //! so that a new font is no page of empty boxes. A space or a joiner, for which nothing is drawn, has a bracket as wide as
 //! it, with its width as a number.
 //!
@@ -68,11 +69,15 @@ pub struct Cell {
     pub scale: f32,
 }
 
-/// Whether the letter `name` has something to show at the weight of `view`. Between two drawings an outline comes a pass
-/// later: until then the letter counts as drawn when a drawing of it has something in it.
+/// Whether the letter `name` has something to show at the weight of `view`, its own or what the nearest master has. Between
+/// two drawings an outline comes a pass later: until then the letter counts as drawn when a drawing of it has something in it.
 pub fn stands(view: &View, name: &str) -> bool {
-    if view.get(name).bounds.is_some() {
+    let (drawn, instead) = view.shown(name);
+    if drawn.bounds.is_some() {
         return true;
+    }
+    if instead.is_some() {
+        return false;
     }
     let between = view.weight().is_some_and(|w| w.drawn.is_none());
     between && view.doc.font.glyph(name).is_some_and(|g| is_drawn(g))
@@ -294,7 +299,7 @@ pub fn pale(painter: &Painter, look: &Look, view: &View, name: &str, room: Rect)
 /// How wide `name` is beside other letters `size` points to the em, `scale` points per font unit.
 pub fn width(painter: &Painter, look: &Look, view: &View, name: &str, size: f32, scale: f32) -> f32 {
     if stands(view, name) {
-        view.get(name).width as f32 * scale
+        view.shown(name).0.width as f32 * scale
     } else if is_blank(view, name) {
         (view.get(name).width as f32 * scale).max(size * WIDE)
     } else if let Some(sign) = sign(&view.doc, name) {
@@ -328,10 +333,11 @@ pub fn stand(drawn: &Drawn, cell: Cell, over: f32) -> (Pos2, f32) {
     (pos2(x, baseline([b], room, (base, scale), over)), scale)
 }
 
-/// Draws the letter `name` in the middle of its cell in `colour`; pale when it is not drawn.
+/// Draws the letter `name` in the middle of its cell in `colour`; pale when it is not drawn or another weight stands in.
 pub fn letter(painter: &Painter, look: &Look, view: &View, ink: &Ink, name: &str, cell: Cell, colour: Color32) {
     if stands(view, name) {
-        let drawn = view.get(name);
+        let (drawn, instead) = view.shown(name);
+        let colour = if instead.is_some() { look.pale } else { colour };
         let (at, scale) = stand(&drawn, cell, cell.room.height() * HIGHER);
         ink.letter(painter, &drawn, at, scale, colour);
     } else if let Some(sign) = sign(&view.doc, name).filter(|_| !is_blank(view, name)) {
@@ -348,7 +354,8 @@ pub fn fitted(painter: &Painter, look: &Look, view: &View, ink: &Ink, name: &str
         pale(painter, look, view, name, room);
         return;
     }
-    let drawn = view.get(name);
+    let (drawn, instead) = view.shown(name);
+    let colour = if instead.is_some() { look.pale } else { colour };
     let Some(b) = drawn.bounds else { return };
     let fits = (room.width() / b.width().max(1.0) as f32).min(room.height() / b.height().max(1.0) as f32);
     let (scale, middle) = (most.min(fits), b.center());
@@ -390,10 +397,12 @@ pub fn row<'n>(
     }
 }
 
-/// Draws the letters of `line` where `stage` stands them, those that are not drawn pale in the room they have.
+/// Draws the letters of `line` where `stage` stands them, pale those another weight stands in for. One that is not drawn
+/// yet shows pale in the room it has.
 pub fn line(painter: &Painter, look: &Look, view: &View, ink: &Ink, line: &Line, stage: Stage, colour: Color32) {
     let em = view.em() as f32 * stage.scale;
     for placed in &line.letters {
+        let colour = placed.colour(look, colour);
         if stands(view, &placed.name) {
             ink.letter(painter, &placed.letter, stage.point(placed.x, 0.0), stage.scale, colour);
         } else {

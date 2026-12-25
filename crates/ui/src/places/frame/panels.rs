@@ -139,9 +139,8 @@ pub fn show(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
     if pressed.is_some_and(|p| ui.ctx().layer_id_at(p).is_none_or(|l| l.order == Order::Background)) {
         floating.front = None;
     }
-    let wait = windows::waits(ui);
     for (nth, panel) in floating.open.clone().into_iter().enumerate() {
-        if wait || app.view.lent.now.contains(&panel) {
+        if windows::waits(ui, &window_name(panel)) || app.view.lent.now.contains(&panel) {
             continue;
         }
         let (rect, closed, apart) = window(ui, app, panel, nth);
@@ -154,6 +153,11 @@ pub fn show(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
         }
     }
     settle_lent(ui, places, app);
+}
+
+/// What the place of the window of `panel` is kept under.
+fn window_name(panel: PanelId) -> String {
+    format!("panel.{}", panel.id())
 }
 
 /// Takes over which panels the places of this pass lent room.
@@ -234,7 +238,7 @@ fn window(ui: &mut Ui, app: &mut GlyphCraftApp, panel: PanelId, nth: usize) -> (
         (screen.center() + Vec2::splat(step), Align2::CENTER_CENTER)
     };
     let (at, corner) = (Way::of(screen).pos(at), Way::of(screen).anchor(corner));
-    dialog = windows::panel(ui, &format!("panel.{}", panel.id()), dialog.first_place(at, corner), corner.anchor_size(at, body + AROUND));
+    dialog = windows::panel(ui, &window_name(panel), dialog.first_place(at, corner), corner.anchor_size(at, body + AROUND));
     let mut apart = false;
     let shown = dialog.show(ui, |ui, cx| {
         apart |= windows::is_apart(ui);

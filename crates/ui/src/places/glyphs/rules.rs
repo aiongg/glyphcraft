@@ -49,6 +49,7 @@ craft::ui::words! {
         unread: "glyphcraftSetRules.unread" = "Invalid rule";
         // The parts of a rule.
         property: "glyphcraftSetRules.property" = "Property";
+        find_property: "glyphcraftSetRules.findProperty" = "Find Property";
         comparison: "glyphcraftSetRules.comparison" = "Comparison";
         value: "glyphcraftSetRules.value" = "Value";
         yes: "glyphcraftSetRules.yes" = "Yes";
@@ -413,7 +414,7 @@ impl Page<'_> {
         if now == What::Group || depth + 2 < MAX_GROUP_DEPTH {
             choices.push(Choice::new(What::Group, self.words.group.as_str()).off(!self.room));
         }
-        List::new(self.words.property.as_str(), Some(&now), &choices).show(ui, rect)
+        List::new(self.words.property.as_str(), Some(&now), &choices).find(self.words.find_property.as_str()).show(ui, rect)
     }
 
     fn ops(&self, ui: &mut Ui, rect: Rect, now: RuleOp, all: &[RuleOp]) -> Option<RuleOp> {
@@ -649,7 +650,7 @@ impl Glyphs {
                 cx.ask("dialog", "fontView.editFilter", params);
             }
             Some((path, _)) => {
-                let own = OwnSet { name, path: path.clone(), names: Vec::new(), rules: Some(smart.tree.clone()) };
+                let own = OwnSet { name, path: path.clone(), names: Vec::new(), rules: Some(smart.tree.clone()), folder: false };
                 let (steps, there) = self.known.moved_set(&own);
                 self.moving = Some(there);
                 cx.ask("moved", "command.batch", json!({ "label": mine::step(smart.shelf), "steps": steps }));
@@ -662,8 +663,12 @@ impl Glyphs {
     /// The set was made or changed: it shows.
     pub(super) fn smart_made(&mut self, reply: &Value, cx: &mut PlaceCx<'_>) {
         self.known.read_own(cx);
-        let path: Vec<String> =
+        let mut path: Vec<String> =
             reply.get("filter").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect();
+        // The engine names a set of this computer by its place among the sets alone.
+        if data::shelf_of(&path) == Shelf::Computer {
+            path.insert(0, "filters".to_string());
+        }
         if self.known.own.iter().any(|own| own.path == path) {
             self.show_every();
             self.show.set = Set::Own(path);

@@ -108,5 +108,5 @@ pub fn set(ui: &Ui, cx: &PlaceCx<'_>, line: &Line, room: Rect, size: f32, colour
     let left = Way::of(room).rect(Rect::from_min_size(room.min, vec2(wide * scale, room.height()))).left();
     let origin = pos2(left, room.center().y + em * scale * BASE);
     let painter = ui.painter().with_clip_rect(ui.clip_rect().intersect(room.expand2(vec2(size / 4.0, 0.0))));
-    Stage { origin, scale }.draw(&painter, cx.ink, line, |_| colour);
+    Stage { origin, scale }.draw(&painter, Look::of(ui), cx.ink, line, colour);
 }

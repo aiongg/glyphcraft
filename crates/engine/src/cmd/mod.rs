@@ -79,7 +79,7 @@ mod features_entries;
 pub mod features_expand;
 mod features_find;
 mod features_highlight;
-mod features_io;
+pub mod features_io;
 mod features_rules;
 mod features_rules_edit;
 pub mod features_targets;
@@ -258,6 +258,7 @@ mod sources;
 mod subset;
 #[cfg(not(target_arch = "wasm32"))]
 mod subset_source;
+mod subset_source_fea;
 mod table_tree;
 mod tables_file;
 mod tables_import;

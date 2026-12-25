@@ -200,7 +200,7 @@ impl Draw {
             let (mut pressed, mut opened) = (None, None);
             tiles(ui, "parts", |ui| {
                 for (i, base) in parts.iter().take(PARTS) {
-                    let response = tile(ui, cx, *i, &cx.view.get(base), base, chosen.contains(i));
+                    let response = tile(ui, cx, *i, &cx.view.shown(base).0, base, chosen.contains(i));
                     if !cell::stands(&cx.view, base) {
                         let room = Rect::from_min_size(response.rect.min, vec2(response.rect.width(), LETTER)).shrink(2.0);
                         cell::pale(ui.painter(), Look::of(ui), &cx.view, base, room);

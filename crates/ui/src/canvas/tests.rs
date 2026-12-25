@@ -781,6 +781,30 @@ fn a_smooth_start_is_a_drop_and_a_path_of_one_node_has_none() {
     }
 }
 
+/// A path that was cut at a node shows it: a stroke lies across each end, although both are at one place.
+#[test]
+fn the_ends_of_an_open_path_have_strokes_across_them() {
+    let mut app = app();
+    run(&mut app, "path.addRectangle", json!({"glyph": "A", "x": 0, "y": 0, "width": 200, "height": 300}));
+    edit(&mut app, "A");
+    for (closed, count) in [(true, 0), (false, 2)] {
+        let nodes = [(0.0, 0.0), (200.0, 0.0), (200.0, 300.0), (0.0, 0.0)].map(|(x, y)| Node::new(x, y, NodeKind::Line)).to_vec();
+        app.session
+            .edit("a path", |font| {
+                font.glyph_mut("A")?.layers[0].shapes = vec![ModelShape::Path(Path::new(closed, nodes))];
+                Ok(())
+            })
+            .unwrap();
+        app.drain();
+        edit(&mut app, "A");
+        hollow(&mut app);
+        let color = app.models.canvas_tokens.open_end;
+        let strokes =
+            painted(&app, paint::nodes::shapes).iter().filter(|s| matches!(s, Shape::LineSegment { stroke, .. } if stroke.color == color)).count();
+        assert_eq!(strokes, count, "closed: {closed}");
+    }
+}
+
 /// Path Direction marks the long segments of every path. A path that keeps the masters from matching shows without it.
 #[test]
 fn the_direction_shows_on_every_long_segment_and_a_fault_shows_by_itself() {

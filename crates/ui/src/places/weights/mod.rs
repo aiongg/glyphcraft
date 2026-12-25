@@ -51,7 +51,7 @@ use std::sync::Arc;
 
 use craft::ui::runtime::env::Env;
 use egui::{Key, Response, Ui, vec2};
-use glyphcraft_model::Font;
+use glyphcraft_model::{Font, Glyph, axes};
 use serde_json::{Value, json};
 
 use self::again::{AGAIN, Again};
@@ -69,6 +69,7 @@ use super::properties::{Of, Properties, Thing};
 use super::shared::letters::Letters;
 use super::shared::line::Side;
 use super::shared::pan::{self, Move, Pan, Sizes};
+use super::shared::weights::{APART, Weight};
 use super::shared::words::{Words, typed};
 use super::tokens::{gap, size};
 use super::{Parts, Place, PlaceCx, PlaceDef, Press, used};
@@ -263,6 +264,31 @@ struct Change {
 /// The font and the letter it was made for, the layer, and how the drawing begins again.
 type Begun = (Arc<Font>, Arc<str>, String, Rc<Again>);
 
+/// A node to look at, where another place found it: its glyph, the place on every axis, and where it is there.
+struct Marked {
+    glyph: Arc<Glyph>,
+    location: Vec<f64>,
+    at: (f64, f64),
+}
+
+impl Marked {
+    /// What `node` of [`Place::open`] says of the held glyph.
+    fn read(node: &Value, cx: &PlaceCx<'_>) -> Option<Marked> {
+        let numbers = |key: &str| -> Option<Vec<f64>> {
+            let list = node.get(key)?.as_array()?.iter().map(Value::as_f64).collect::<Option<Vec<f64>>>()?;
+            list.iter().all(|v| v.is_finite()).then_some(list)
+        };
+        let [x, y] = numbers("at")?.try_into().ok()?;
+        Some(Marked { glyph: Arc::clone(cx.view.doc.font.glyph(&cx.focus.glyph)?), location: numbers("location")?, at: (x, y) })
+    }
+
+    /// Where it is on `glyph` at `weight`; `None` at any other place, and once the glyph changed.
+    fn on(&self, glyph: &Arc<Glyph>, weight: &Weight) -> Option<(f64, f64)> {
+        let here = |(i, v): (usize, &f64)| (axes::design_value(&weight.location, i) - v).abs() < APART;
+        (Arc::ptr_eq(glyph, &self.glyph) && self.location.iter().enumerate().all(here)).then_some(self.at)
+    }
+}
+
 /// The state of one instance of Weights.
 pub struct Weights {
     properties: Properties,
@@ -293,6 +319,7 @@ pub struct Weights {
     /// Places for styles that wait to be taken.
     proposal: Option<Proposal>,
     faults: Faults,
+    marked: Option<Marked>,
     /// What goes past the last master.
     ends: ends::Ends,
     stems: Stems,
@@ -337,6 +364,7 @@ impl Default for Weights {
             family: Kept::default(),
             proposal: None,
             faults: Faults::default(),
+            marked: None,
             ends: ends::Ends::default(),
             stems: Stems::default(),
             again: None,
@@ -605,7 +633,8 @@ impl Place for Weights {
     }
 
     /// `view`: a list, or the view of one glyph or of a word. `problems`: the names of glyphs, for a list of problems with only
-    /// their rows. `master`: the layer id of the drawing to hold.
+    /// their rows. `master`: the layer id of the drawing to hold. `node`: a node of the glyph that gets a ring, by its place
+    /// `at` where every axis stands at `location`.
     fn open(&mut self, at: &Value, cx: &mut PlaceCx<'_>) {
         match at.get("view").and_then(Value::as_str) {
             Some("letter") => self.mode = Mode::Letter,
@@ -618,6 +647,7 @@ impl Place for Weights {
             None => {}
         }
         self.typing = None;
+        self.marked = at.get("node").and_then(|node| Marked::read(node, cx));
         if let Some(names) = at.get("problems").and_then(Value::as_array) {
             self.only = Some(names.iter().filter_map(Value::as_str).take(MAX_ASKED).map(Arc::from).collect());
         } else if at.get("glyph").is_some() {

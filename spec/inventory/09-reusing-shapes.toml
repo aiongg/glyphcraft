@@ -136,10 +136,10 @@ label = "Choose Glyph"
 menu = []
 shortcut = ""
 kind = "ui"
-params = "{purpose?: \"addComponent\" (default) | \"addComponentAllMasters\" | \"baseGlyph\" | \"addCorner\" | \"cornerGlyph\" | \"addCap\" | \"capGlyph\" | \"addSegment\" | \"segmentGlyph\" | \"addBrush\" | \"brushGlyph\", glyph?: name, layer?: id, component?: index, components?: [indices], points?: [[shape, node]], extraNodes?: [[x, y]], segments?: [[shape, node]], corners?: [indices], caps?: [indices], segmentComponents?: [indices], brushes?: [indices], query?: string, title?: string, select?: name, pick?: bool, open?: bool (default true)} → {open, purpose, query, results, total, selected} | the picked command's result"
+params = "{purpose?: \"addComponent\" (default) | \"addComponentAllMasters\" | \"baseGlyph\" | \"addCorner\" | \"cornerGlyph\" | \"addCap\" | \"capGlyph\" | \"addSegment\" | \"segmentGlyph\" | \"addBrush\" | \"brushGlyph\", glyph?: name, layer?: id, component?: index, components?: [indices], points?: [[shape, node]], extraNodes?: [[x, y]], segments?: [[shape, node]], corners?: [indices], caps?: [indices], segmentComponents?: [indices], brushes?: [indices], query?: string, title?: string, select?: name, pick?: bool, new?: bool, open?: bool (default true)} → {open, purpose, query, results, total, selected} | the picked command's result"
 area = "components"
 milestone = "M6"
-summary = "Drives the glyph picker that the component commands open: Add Component, the base glyph name of the component Info box, Add Corner Component and the name of the corner Info box. It fixes what the command acts on when the picker opens, searches, highlights a result and runs the command with it. `title` stands over it in place of its own: the words of the button that opened it. Our own command, so agents can fill the picker as a person does; not a reference menu item."
+summary = "Drives the glyph picker that the component commands open: Add Component, the base glyph name of the component Info box, Add Corner Component and the name of the corner Info box. It fixes what the command acts on when the picker opens, searches, highlights a result and runs the command with it. For corners, caps, segments and brushes New makes an empty glyph of the kind, named by the query, and opens it. `title` stands over it in place of its own: the words of the button that opened it. Our own command, so agents can fill the picker as a person does; not a reference menu item."
 ref = "Reusing Shapes › Components › Building Composites; Corner Components › Using Corner Components"
 status = "inferred"
 own = true
@@ -629,7 +629,7 @@ milestone = "M6"
 summary = "A locked component rejects every move, from mouse, arrow keys or Info box, until it is unlocked."
 ref = "Reusing Shapes › Components › Locking Components"
 status = "handbook"
-notes = "Documented, not yet observed. `selection.move` (the arrow keys and drags) leaves a locked component where it is and moves the rest of the selection; when nothing else moves, it fails with a message naming the component. The Select tool starts no drag on a locked component. component.move and component.setTransform refuse it."
+notes = "Documented, not yet observed. `selection.move` (the arrow keys and drags) leaves a locked component where it is and moves the rest of the selection; when nothing else moves, it fails with a message naming the component. A locked component cannot be selected on the canvas, as a locked path cannot (`path.lockPath`), so neither a drag nor a key reaches it. component.move and component.setTransform refuse it."
 guesses = [
   "A lock blocks Info box position edits and the Palette's transformations as well as moves, and leaves the component's other settings editable; a locked component in the reference app settles it.",
   "Arrow keys with only locked or automatically aligned components selected change nothing and show a message naming them; pressing an arrow key on a locked component in the reference app settles whether it is silent instead.",

@@ -116,6 +116,27 @@ fn letters_read_from_right_to_left_carry_their_marks() {
     assert!(found(&mut t, "Anchor top on beh-ar").is_some());
 }
 
+/// A ligature has a cell for each of its parts, and what one does goes to the anchor of that part.
+#[test]
+fn every_part_of_a_ligature_has_a_cell_of_its_own() {
+    let mut t = window();
+    mark(&mut t, "acutecomb", "_top");
+    give(&mut t, "o", "top_1", 100.0, 500.0);
+    give(&mut t, "o", "top_2", 400.0, 500.0);
+    // One mark on every base glyph, then every mark on this one.
+    for place in [json!({"place": "marks", "page": "marks"}), json!({"place": "marks", "glyph": "o", "spot": "top_2"})] {
+        go(&mut t, place);
+        t.frames(3);
+        for name in ["acutecomb on o, top_1", "acutecomb on o, top_2", "Anchor top_2 on o"] {
+            assert!(found(&mut t, name).is_some(), "{name}");
+        }
+    }
+    press(&mut t, "acutecomb on o, top_2");
+    key(&mut t, "ArrowUp", json!({"shift": true}));
+    assert_eq!(at(&t, "o", "top_2", 0), Some((400.0, 510.0)));
+    assert_eq!(at(&t, "o", "top_1", 0), Some((100.0, 500.0)));
+}
+
 #[test]
 fn the_wheel_with_command_changes_the_size_of_the_glyphs() {
     let mut t = started();

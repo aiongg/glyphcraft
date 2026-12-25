@@ -66,6 +66,7 @@ Edit is the place where one types, draws, spaces and kerns on the same texts. Th
 - **A letter without a picture** never leaves a silent gap. One that is not drawn yet has the sign of the window's font,
   pale, on the baseline and as high as the font's own heights say; one whose masters
   don't match shows pale, as the nearest master has it, and the strip under the canvas has it in a dashed frame with a sign.
+  Letters outside the canvas, in lines, lists and the cells of Glyphs, follow the same rule (`View::shown_at`, `cell::letter`).
   A style that can be calculated and comes out broken shows as it is, in the strip with the sign alone.
 
 ### Colors
@@ -425,7 +426,8 @@ What a drawing tool reads from the bar is a field of `ToolOptions` (`tools/src/o
 Rapid Pen and Spiro Pen have the kinds of node first: a held key gives its own kind, and the bar shows it meanwhile.
 
 **The start node** of a path is an arrowhead in path direction in place of its square or circle, on open paths too
-(`canvas/paint/nodes.rs`). Path Direction in the eye adds a small arrowhead in the middle of every segment
+(`canvas/paint/nodes.rs`). An open path has a stroke across each end, so that one sees where it is cut although both ends
+lie at one place. Path Direction in the eye adds a small arrowhead in the middle of every segment
 (`canvas/paint/directions.rs`). Where the masters don't match because of one of the two, the drawing of the named master
 shows it in `warn` (`drawing/unlike.rs`): the arrowheads of a path that runs the other way, also with Path Direction off;
 the edge of a start node that stands elsewhere, and a dashed ring at the node where the other masters begin.
@@ -448,7 +450,16 @@ while no letter is open, for one that is not drawn, and in another line. In the 
 lets go of the points; beside all lines a click deselects everything.
 
 **Below 120 px per em** on the screen (`AIM` in `outline/mod.rs`) the held letter is not open: it stays filled, with its
-field, a click selects a letter and a drag moves nothing. A press of a tool that draws zooms in to it.
+field, a click selects a letter and a drag moves nothing. A double click, a press of a tool that draws, and a part of it
+chosen in Properties or Layers zoom in to it: only an open letter shows the part and moves it with the arrows.
+
+**A drawing between the weights** (an intermediate layer, at 600 in a font with Regular and Bold) is open in place of that of
+the weight it belongs to. The label then says "Bold, layer at 600", and the strip stands at 600 (`Place::drawn_at`). A drawn
+weight one chooses, on the strip, at the label or by its key, shows its own drawing (`layers::show_own`), also when it is
+the one held.
+
+**A glyph that is not exported** and `.notdef` stand in a line as themselves (`lay::put_in`), unshaped: the font the lines
+are shaped with lacks them, as the exported one does.
 
 **Drawing in the background** (a layer of the group Background, or its outline) leaves the letter where it is, filled
 pale under the strokes one draws, which have the color the row has behind the letter (`layers::draws_behind`).
@@ -472,6 +483,7 @@ the held letter alone, and paints every other letter itself.
 - `Tool::draws` says that the held letter is left out of the painted ones.
 - At a weight between two drawings the letters stay filled under the drawing tools too. A press or a drag on the held
   letter offers a drawing of it there (`Outline::offer_drawing`, `Layers::draw_between`). Space and Kern work there.
+  Properties shows the glyph, and Transform is off: what is selected belongs to a drawing that doesn't show (`Hand::of`).
 - The hand of today's canvas (Space, Cmd+Space) sends its move after the pass; the next one takes it over before anything
   is painted (`Outline::take_view`).
 - `ViewState::tool` is never `text` in Edit. When a menu sets it, Edit takes its own Text tool and puts Select back.

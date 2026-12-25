@@ -6,7 +6,7 @@
 //! |---|---|---|
 //! | Smart Glyph, Properties tab | name, minimum and maximum of a property | `smartGlyph.setProperty` |
 //! | Smart Glyph, Properties tab | minus button of a property; plus button | `smartGlyph.removeProperty`; `smartGlyph.addProperty` with the first free name of `Property`, `Property 2`… |
-//! | Smart Glyph, Layers tab | layer menu | the layer the checkboxes edit (view state) |
+//! | Smart Glyph, Layers tab | list of layers | the layer the checkboxes edit (view state), at first the one the glyph shows |
 //! | Smart Glyph, Layers tab | Minimum and Maximum checkboxes per property | `smartGlyph.setLayerPole` (`min`, `max`, or `none` when unticked) |
 //! | Smart Component | one control per property (`panels::smart_component`) | `smartComponent.setValue` |
 //!
@@ -19,11 +19,10 @@ use craft::ui::dialog::{DialogHost, DialogId, DialogResult, DialogStack, StackDi
 use craft::ui::display::{Shade, Text};
 use craft::ui::layout_components::Row;
 use craft::ui::patterns::form_dialogs::{FormButtons, FormDialog};
-use craft::ui::pickers::Select;
 use craft::ui::runtime::env::Env;
 use craft::ui::runtime::focus::Initial;
 use craft::ui::text::TextField;
-use egui::Ui;
+use egui::{Ui, vec2};
 use glyphcraft_engine::model::{Font, Glyph, Layer, LayerSide, MAX_PART_PROPERTIES};
 use serde_json::json;
 
@@ -33,6 +32,8 @@ use crate::app::models::components::{SmartModel, smart_model};
 use crate::app::{GlyphCraftApp, Msg};
 use crate::panels::smart_component::controls;
 use crate::panels::widgets;
+use crate::places::kit::panel::{Choice, List};
+use crate::places::tokens::part;
 use crate::shell::components::{SettingsTab, SmartGlyphView, SmartTargets};
 
 craft::ui::words! {
@@ -52,6 +53,7 @@ craft::ui::words! {
         add: "glyphcraftSmartSettings.add" = "+";
         add_tip: "glyphcraftSmartSettings.addTip" = "Add a property";
         layer: "glyphcraftSmartSettings.layer" = "Layer";
+        find_layer: "glyphcraftSmartSettings.findLayer" = "Find Layer";
         no_properties: "glyphcraftSmartSettings.noProperties" = "The glyph has no properties: add one on the Properties tab";
         missing: "glyphcraftSmartSettings.missing" = "The glyph is gone";
     }
@@ -61,6 +63,12 @@ craft::ui::words! {
 pub const NEW_NAME: &str = "Property";
 /// Most layers the Layers tab lists.
 const MAX_LISTED_LAYERS: usize = 1024;
+/// With more layers than this their list opens with a search.
+const FEW_LAYERS: usize = 6;
+/// The width of the list of layers.
+const LAYER_WIDTH: f32 = 220.0;
+/// The least height of the Layers tab with more layers than [`FEW_LAYERS`]: their list stays inside the window.
+const LAYERS_HEIGHT: f32 = 260.0;
 
 /// One property of a smart glyph.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -192,8 +200,13 @@ impl StackDialog for SmartGlyphDialog {
                 match view.tab {
                     SettingsTab::Properties => properties_tab(ui, &words, &view.glyph, data, outbox),
                     SettingsTab::Layers => {
+                        let top = ui.cursor().top();
                         if let Some(layer) = layers_tab(ui, &words, view, data, outbox) {
                             *picked = Some(SmartGlyphView { layer: Some(layer), ..view.clone() });
+                        }
+                        let lacks = LAYERS_HEIGHT - (ui.cursor().top() - top);
+                        if data.layers.len() > FEW_LAYERS && lacks > 0.0 {
+                            ui.allocate_space(vec2(1.0, lacks));
                         }
                     }
                 }
@@ -237,9 +250,13 @@ fn properties_tab(ui: &mut Ui, words: &SmartSettingsWords, glyph: &str, data: &S
 /// The Layers tab; the layer picked in its menu.
 fn layers_tab(ui: &mut Ui, words: &SmartSettingsWords, view: &SmartGlyphView, data: &SmartGlyphData, outbox: &mut Vec<Msg>) -> Option<String> {
     let shown = view.layer.clone().filter(|id| data.layers.iter().any(|l| &l.id == id)).or_else(|| data.layers.first().map(|l| l.id.clone()))?;
-    let entries: Vec<Entry<String>> = data.layers.iter().map(|l| Entry::new(l.id.clone(), l.label.clone())).collect();
-    let picked =
-        Select::new(words.layer.clone(), Bind::given(shown.clone()), &entries).show(ui).events.committed().filter(|id| **id != shown).cloned();
+    let choices: Vec<Choice<String>> = data.layers.iter().map(|l| Choice::new(l.id.clone(), l.label.as_str())).collect();
+    let find = if choices.len() > FEW_LAYERS { words.find_layer.as_str() } else { "" };
+    let list = |ui: &mut Ui| {
+        let rect = ui.allocate_space(vec2(LAYER_WIDTH, part::field())).1;
+        List::new(words.layer.as_str(), Some(&shown), &choices).find(find).show(ui, rect)
+    };
+    let picked = widgets::labelled(ui, &words.layer, list).flatten();
     if data.properties.is_empty() {
         Text::new(words.no_properties.clone()).shade(Shade::Muted).show(ui);
     }

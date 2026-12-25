@@ -7,8 +7,8 @@ use std::sync::Arc;
 use glyphcraft_model::{Component, Font, Group, Path, Shape, Snippet};
 use serde_json::json;
 
-use super::fea::Pruner;
 use crate::Session;
+use crate::cmd::subset_source_fea::Pruner;
 
 fn dir(name: &str) -> PathBuf {
     let d = std::env::temp_dir().join(format!("glyphcraft-subset-source-{name}-{}", std::process::id()));

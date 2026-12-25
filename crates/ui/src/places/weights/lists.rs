@@ -375,12 +375,13 @@ impl Lists {
                 continue;
             }
             let on = picked.as_ref() == Some(&listed.pick);
-            let drawn = letter.as_ref().map(|name| cx.view.letter_at(&listed.weight, name));
+            let drawn = letter.as_ref().map(|name| cx.view.shown_at(&listed.weight, name));
             let paint = |ui: &Ui, rect: Rect| {
-                let Some(drawn) = &drawn else { return };
+                let Some((drawn, instead)) = &drawn else { return };
+                let colour = if instead.is_some() { look.pale } else { look.ink };
                 let scale = LETTER_SIZE / em;
                 let at = pos2(rect.center().x - drawn.width as f32 * scale / 2.0, rect.center().y + LETTER_SIZE * 0.26);
-                ink.letter(ui.painter(), drawn, at, scale, look.ink);
+                ink.letter(ui.painter(), drawn, at, scale, colour);
             };
             let mut row = Row::new((self.tab.id(), nth), &listed.weight.name).paint(LETTER, &paint).quiet(&listed.quiet).on(on);
             if let Pick::Style(_) = listed.pick {

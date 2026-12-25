@@ -5,7 +5,7 @@
 id = "places.marks.mark"
 area = "ui-chrome"
 milestone = "M5"
-summary = "A mark chosen at the left, under the anchor it sits at with the number of base glyphs that lack it, stands on every base glyph of the middle: capitals, small letters, other letters, and marks that carry it. A capital takes the mark's form for capitals where the font has one; the row's menu adds that form and says how many capitals took it. The name of a cell shows on hover, and a cell is high enough for the whole of its glyph and mark."
+summary = "A mark chosen at the left, under the anchor it sits at with the number of base glyphs that lack it, stands on every base glyph of the middle: capitals, small letters, other letters, and marks that carry it. A capital takes the mark's form for capitals where the font has one; the row's menu adds that form and says how many capitals took it. A ligature has a cell for each part with an anchor for the mark. The name of a cell shows on hover, and a cell is high enough for the whole of its glyph and mark."
 ref = "docs/ui-places.md"
 status = "inferred"
 
@@ -13,7 +13,7 @@ status = "inferred"
 id = "places.marks.base"
 area = "ui-chrome"
 milestone = "M5"
-summary = "A base glyph chosen at the left shows every mark of the font on it, under the anchor each sits at."
+summary = "A base glyph chosen at the left shows every mark of the font on it, under the anchor each sits at; on a ligature under that of every part."
 ref = "docs/ui-places.md"
 status = "inferred"
 

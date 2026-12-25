@@ -337,7 +337,7 @@ fn picture(ui: &mut Ui, cx: &PlaceCx<'_>, lines: &Lines) {
     let line = Line::of(&cx.view, &cx.view.doc.letters(SAMPLE));
     for nth in 0..2 {
         let origin = pos2(rect.left() + part::DIALOG_SIDE, top(nth) + lines.above as f32 * scale);
-        Stage { origin, scale }.draw(&painter, cx.ink, &line, |_| look.ink);
+        Stage { origin, scale }.draw(&painter, look, cx.ink, &line, look.ink);
     }
 }
 

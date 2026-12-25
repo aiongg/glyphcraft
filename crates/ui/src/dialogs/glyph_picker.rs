@@ -26,6 +26,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use craft::behavior::{ColumnKey, ColumnWidth, Selection, keyed};
+use craft::ui::buttons::Button;
 use craft::ui::contract::{Bind, ColumnSpec, SelectMode, Show as _, ShowCollection as _};
 use craft::ui::dialog::{DialogHost, DialogId, DialogResult, DialogStack, StackDialog, dialog_id};
 use craft::ui::display::{Shade, Text};
@@ -72,6 +73,8 @@ craft::ui::words! {
         unicode: "glyphcraftGlyphPicker.unicode" = "Unicode";
         choose: "glyphcraftGlyphPicker.choose" = "Choose";
         nothing: "glyphcraftGlyphPicker.nothing" = "No glyph matches";
+        new: "glyphcraftGlyphPicker.new" = "New";
+        new_tip: template "glyphcraftGlyphPicker.newTip" = "Makes a glyph {prefix}… and opens it for drawing";
     }
 }
 
@@ -95,7 +98,7 @@ const COMMANDS: &[UiCommand] = &[UiCommand {
     label: "Choose Glyph",
     menu: &[],
     shortcut: None,
-    params: "{purpose?: \"addComponent\" (default) | \"addComponentAllMasters\" | \"baseGlyph\" | \"addCorner\" | \"cornerGlyph\" | \"addCap\" | \"capGlyph\" | \"addSegment\" | \"segmentGlyph\" | \"addBrush\" | \"brushGlyph\", glyph?: name, layer?: id, component?: index, components?: [indices], points?: [[shape, node]], extraNodes?: [[x, y]], segments?: [[shape, node]], corners?: [indices], caps?: [indices], segmentComponents?: [indices], brushes?: [indices], query?: string, title?: string, select?: name, pick?: bool, open?: bool (default true)} show the glyph picker of a component command. Component purposes search the font as glyph.search does; the corner, cap, segment and brush purposes list the glyphs named _corner.…, _cap.…, _segment.… or _brush.… whose names hold every word of the query. The purpose and its targets are fixed when the picker opens: glyph and layer default to the edited ones, the components to the selected ones, points and extraNodes to the selected nodes and extra nodes, segments to the selected segments (a brush falls back to the selected nodes), and corners, caps, segment components and brushes to the selected ones or those on the selected nodes. title stands over the picker in place of its own: the words of the button that opened it. select highlights a result; pick runs the purpose's command with the highlighted glyph and closes the picker",
+    params: "{purpose?: \"addComponent\" (default) | \"addComponentAllMasters\" | \"baseGlyph\" | \"addCorner\" | \"cornerGlyph\" | \"addCap\" | \"capGlyph\" | \"addSegment\" | \"segmentGlyph\" | \"addBrush\" | \"brushGlyph\", glyph?: name, layer?: id, component?: index, components?: [indices], points?: [[shape, node]], extraNodes?: [[x, y]], segments?: [[shape, node]], corners?: [indices], caps?: [indices], segmentComponents?: [indices], brushes?: [indices], query?: string, title?: string, select?: name, pick?: bool, new?: bool, open?: bool (default true)} show the glyph picker of a component command. Component purposes search the font as glyph.search does; the corner, cap, segment and brush purposes list the glyphs named _corner.…, _cap.…, _segment.… or _brush.… whose names hold every word of the query. The purpose and its targets are fixed when the picker opens: glyph and layer default to the edited ones, the components to the selected ones, points and extraNodes to the selected nodes and extra nodes, segments to the selected segments (a brush falls back to the selected nodes), and corners, caps, segment components and brushes to the selected ones or those on the selected nodes. title stands over the picker in place of its own: the words of the button that opened it. select highlights a result; pick runs the purpose's command with the highlighted glyph and closes the picker; new (corner, cap, segment and brush purposes) makes an empty glyph instead, named by the query behind the prefix of its kind, opens it and closes the picker",
 }];
 
 /// What a pick does.
@@ -507,12 +510,32 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
         }
         next.selected = Some(name.to_string());
     }
+    if flag(p, "new")? == Some(true) {
+        return make(app, &next);
+    }
     if flag(p, "pick")? == Some(true) {
         app.sent.push(next.pick()?);
         app.view.components.picker = None;
         return Ok(());
     }
     app.view.components.picker = Some(next);
+    Ok(())
+}
+
+/// Makes a glyph of the kind the picker lists, opens it and closes the picker. What was searched for is its name.
+fn make(app: &mut GlyphCraftApp, st: &PickerState) -> Result<(), String> {
+    let prefix = st.purpose.prefix().ok_or("`new` needs a purpose for corners, caps, segments or brushes")?;
+    let query = st.query.trim();
+    let typed = query.strip_prefix(prefix).unwrap_or(query).chars().filter(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'));
+    let typed: String = typed.collect();
+    let base = format!("{prefix}{}", if typed.is_empty() { "new" } else { typed.as_str() });
+    let font = app.session.font().map_err(|e| e.to_string())?;
+    let numbered = (1..=font.glyphs.len()).map(|n| format!("{base}.{n:03}"));
+    let free = std::iter::once(base.clone()).chain(numbered).find(|name| font.glyph(name).is_none());
+    let name = free.ok_or("no name is free")?;
+    app.run_now(Msg::run("glyph.newGlyph", json!({ "name": name })), false)?;
+    app.view.glyph = Some(name);
+    app.view.components.picker = None;
     Ok(())
 }
 
@@ -545,6 +568,8 @@ pub fn fired(app: &mut GlyphCraftApp, id: &str, params: &Value) -> bool {
 struct Intent {
     query: Option<String>,
     highlight: Option<String>,
+    /// New was pressed.
+    new: bool,
     /// The rows in sight that have no picture yet.
     wanted: Vec<String>,
 }
@@ -703,6 +728,12 @@ impl StackDialog for GlyphPicker {
                                 .thumb(ThumbSize::Small, move |cx, rect| picture.unwrap_or_default().paint(cx, rect, frame))
                         });
                 }
+                if let Some(prefix) = shown.purpose.prefix() {
+                    let new = Button::new(words.new.clone())
+                        .tooltip(Label::from(words.new_tip.fill(&[("prefix", prefix)])))
+                        .id_salt("glyphcraftGlyphPicker.new");
+                    intent.new |= new.show(ui).clicked();
+                }
                 !selection.items.is_empty()
             });
         let picked = |s: &Selection<usize>| s.items.first().and_then(|at| shown.results.get(*at)).map(|r| r.name.clone());
@@ -763,7 +794,16 @@ pub fn run_dialog(host: &mut DialogHost, app: &mut GlyphCraftApp) {
         intent
     });
     let shown = intent.is_some();
-    follow(app, &mut st, intent.unwrap_or_default());
+    let intent = intent.unwrap_or_default();
+    let new = intent.new;
+    follow(app, &mut st, intent);
+    if new {
+        if let Err(e) = make(app, &st) {
+            app.status = e;
+        }
+        app.view_changed();
+        return;
+    }
     if shown {
         if let Some(picker) = host.get_mut::<GlyphPicker>() {
             picker.shown = st.clone();
@@ -869,5 +909,19 @@ mod tests {
         assert!(app.view.components.picker.is_none());
         let layer = st.targets.get("layer").cloned().unwrap_or_default();
         assert_eq!(app.sent, vec![Msg::run("glyph.addComponent", json!({"glyph": "Aacute", "layer": layer, "component": "acutecomb"}))]);
+    }
+
+    /// New makes a glyph of the kind the picker lists and opens it, also where the name is taken.
+    #[test]
+    fn new_makes_a_glyph_of_the_kind_and_opens_it() {
+        let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
+        app.run_now(Msg::run("glyph.newGlyph", json!({ "name": "n" })), false).expect("a new glyph");
+        for (query, name) in [("", "_corner.new"), ("serif", "_corner.serif"), ("_corner.serif", "_corner.serif.001")] {
+            app.view.glyph = Some("n".into());
+            let open = json!({"purpose": "cornerGlyph", "glyph": "n", "corners": [0], "query": query, "new": true});
+            app.apply_msg(Msg::Shell(CommandRef::with_params(super::COMMAND, open))).expect("a new corner");
+            assert_eq!(app.view.glyph.as_deref(), Some(name));
+            assert!(app.session.font().expect("a font").glyph(name).is_some() && app.view.components.picker.is_none());
+        }
     }
 }

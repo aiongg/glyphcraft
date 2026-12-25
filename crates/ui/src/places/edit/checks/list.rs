@@ -11,7 +11,7 @@ use glyphcraft_model::Font;
 
 use super::found::{About, Kind, Letter};
 use super::plain::PlainWords;
-use super::{Act, Answer, At, Checks, ChecksWords, Shows, found, now, tint};
+use super::{Act, Answer, At, Checks, ChecksWords, Shows, dents, found, now, tint};
 use crate::app::tongue::Tongue;
 use crate::places::PlaceCx;
 use crate::places::kit::controls::focus_ring;
@@ -21,6 +21,9 @@ use crate::places::release::work::Checked;
 use crate::places::shared::cell::{self, Cell};
 use crate::places::tokens::{Look, bold, font, part, size};
 use crate::shell::font_audit::run::Severity;
+
+/// Most kinks the row of theirs shows.
+const DENTS: usize = 40;
 
 /// What a list was made from.
 #[derive(Clone, Debug, PartialEq)]
@@ -279,7 +282,9 @@ impl Checks {
         } else {
             line.show(ui)
         };
-        if selected {
+        if selected && row.shown().any(|(_, letter)| !letter.dents.is_empty()) {
+            self.dents(ui, cx, words, row, acts);
+        } else if selected {
             self.strip(ui, cx, row, acts);
         }
         let of = || Arc::clone(kind);
@@ -298,6 +303,33 @@ impl Checks {
         // One letter stands for all: those a button names go together, and a list can have thousands.
         let open = |fixable: bool| row.shown().map(|(_, letter)| letter).find(|letter| !letter.ignored && (!fixable || letter.fixable > 0));
         self.waits(&row.kind, None) || [open(false), open(true)].into_iter().flatten().any(|letter| self.waits(&row.kind, Some(&letter.name)))
+    }
+
+    /// The kinks of the selected row, under its name: a line for each, with its glyph and the two drawings it is between.
+    fn dents(&self, ui: &mut Ui, cx: &PlaceCx<'_>, words: &ChecksWords, row: &Row, acts: &mut Vec<Act>) {
+        let (doc, ink) = (&cx.view.doc, cx.ink);
+        let all = || row.shown().flat_map(|(i, letter)| letter.dents.iter().enumerate().map(move |(nth, dent)| (i, nth, letter, dent)));
+        // The picture stands under the name of the row.
+        let indent = size::icon() + part::S;
+        for (i, nth, letter, dent) in all().take(DENTS) {
+            let glyph = doc.font.glyph(&letter.name).map(|glyph| &**glyph);
+            let [one, other] = dent.between.each_ref().map(|id| dents::called(doc, glyph, id));
+            let between = format!("{one} – {other}");
+            let paint = |ui: &Ui, room: Rect| {
+                let inner = Way::of(room).rect(room.with_min_x(room.left() + indent));
+                let (look, room) = (Look::of(ui), inner.shrink2(vec2(0.0, part::XS)));
+                cell::fitted(ui.painter(), look, &cx.view, ink, &letter.name, (room, room.height() / cx.view.em() as f32), look.ink);
+            };
+            let line = panel::Row::new(("checks.dent", i, nth), &letter.name).paint(indent + part::PICTURE, &paint).quiet(&between);
+            let (response, turn) = line.show(ui);
+            response.on_hover_text(words.kink.fill(&[("one", one.as_str()), ("other", other.as_str())]));
+            acts.extend(turn.map(|_| Act::Dent(Arc::clone(&row.kind), i, nth)));
+        }
+        let more = all().count().saturating_sub(DENTS);
+        if more > 0 {
+            let (_, turn) = panel::Row::new("checks.dents.more", &format!("+{more}")).paint(indent, &|_, _| ()).show(ui);
+            acts.extend(turn.map(|_| Act::Grid(Self::english(&row.kind), glyphs([row], &doc.font))));
+        }
     }
 
     /// The glyphs or the pairs of the selected row, under its name.

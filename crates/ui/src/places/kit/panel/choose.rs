@@ -12,7 +12,7 @@ use super::super::icon::{self, Icon};
 use super::super::text::{lay_in, lay_lines, say};
 use super::super::way::Way;
 use super::super::{KitWords, key, named, press, press_on};
-use super::popover::find_list_at;
+use super::popover::{find_height, find_list_at};
 use super::{FindPick, MIXED, PATIENCE, Row, bare_field, faded, field_frame, tip};
 use crate::places::tokens::{AS_IT_IS, Look, bold, font, part, size};
 
@@ -154,13 +154,17 @@ impl<'a, T: Clone + PartialEq> List<'a, T> {
     /// The values under a search. Those that begin with what is searched come first, and Enter takes the first one. It opens
     /// at the value the list stands at.
     fn found(&self, ui: &mut Ui, opener: &Response, chosen: Option<usize>) -> Option<usize> {
+        if ui.is_sizing_pass() {
+            return None;
+        }
         let enter = ui.input(|i| i.key_pressed(Key::Enter));
         // The passes in which it opened and showed last.
         let (key, pass) = (opener.id.with("panel.list.open"), passes(ui.ctx()));
         let (first, last) = ui.data(|d| d.get_temp::<(u64, u64)>(key)).unwrap_or((pass, pass));
         let first = if pass.saturating_sub(last) > 1 { pass } else { first };
         // Its value stands in the middle of the list as it opens.
-        let middle = |nth: usize| ((nth as f32 + 0.5) * part::row() - part::FIND_HEIGHT / 2.0).max(0.0);
+        let half = find_height(ui, false) / 2.0;
+        let middle = |nth: usize| ((nth as f32 + 0.5) * part::row() - half).max(0.0);
         let from = chosen.filter(|_| pass.saturating_sub(first) < OPENS).map(middle);
         let mut open = false;
         let rows = |ui: &mut Ui, find: &str| {

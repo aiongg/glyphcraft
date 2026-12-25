@@ -184,6 +184,13 @@ pub trait Place {
         None
     }
 
+    /// Where the drawing stands that this place shows of the held letter, a design value for each axis, when it is one between
+    /// the weights and not that of the held weight.
+    fn drawn_at(&self, cx: &mut PlaceCx<'_>) -> Option<Vec<f64>> {
+        let _ = cx;
+        None
+    }
+
     /// A key was pressed. `true` when it was for this place; the window's own keys come after. Delete and Backspace come only
     /// while the middle is the part of the window used last ([`used`]).
     fn key(&mut self, ui: &Ui, press: Press, cx: &mut PlaceCx<'_>) -> bool {
@@ -700,6 +707,14 @@ impl PlaceCx<'_> {
             self.end();
             self.focus.weight = weight;
         }
+    }
+
+    /// Holds a weight the person chose: a drawn one shows its own drawing of the letter, and none between the weights.
+    pub fn choose_weight(&mut self, weight: usize) {
+        if let Some(id) = self.view.doc.weights.get(weight).and_then(|weight| weight.drawn.clone()) {
+            edit::layers::show_own(self, &id);
+        }
+        self.hold_weight(weight);
     }
 
     /// Holds the weight at `location`, a place on every axis in design units, such as a style's: the row of weights goes to

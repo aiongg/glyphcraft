@@ -59,7 +59,7 @@ pub fn show(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
         places.info = Window::default();
         return;
     }
-    if windows::waits(ui) {
+    if windows::waits(ui, "fontInfo") {
         return;
     }
     let pressed = ui.ctx().input(|i| i.pointer.any_pressed().then(|| i.pointer.interact_pos()).flatten());

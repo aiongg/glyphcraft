@@ -72,6 +72,9 @@ mod tests {
         assert!(!t.app.font_view_shows());
         // Cmd+9 asks for the ninth master, which the new font does not have.
         t.ok("ui.key", json!({"key": "9", "cmd": true}));
-        assert!(!t.app.status.is_empty(), "a master past the last is refused");
+        let has = t.app.session.font().unwrap().masters.len();
+        let told = if has == 1 { "only 1 master".to_string() } else { format!("only {has} masters") };
+        assert!(t.app.status.contains(&told), "a master past the last is refused: {}", t.app.status);
+        assert!(!t.app.status.contains(char::from(b'8')), "no number but the one on the key: {}", t.app.status);
     }
 }

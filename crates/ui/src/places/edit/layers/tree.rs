@@ -410,6 +410,7 @@ impl Layers {
         let t = Tongue::of(ui);
         let items = self.items(ui, cx, font, glyph, master, reaches, words);
         let lit = self.lit(cx, font, glyph, master);
+        let on_canvas = shown(font, cx, glyph).unwrap_or_default();
         let pointer = ui.input(|i| i.pointer.interact_pos());
         let released = ui.input(|i| i.pointer.any_released());
         let ink = cx.ink;
@@ -445,6 +446,7 @@ impl Layers {
                     .value(&item.value)
                     .key(item.key_name)
                     .on(lit.contains(&item.key))
+                    .drawn(super::act::layer_of(&item.key, master) == Some(on_canvas.as_str()))
                     .renaming(self.renaming.as_ref() == Some(&item.key))
                     .drop(edge)
                     .dragged(self.dragged.as_ref() == Some(&item.key))
@@ -537,7 +539,8 @@ impl Layers {
         rows
     }
 
-    /// The rows that show as selected: those pressed, else what is selected on the canvas, else the drawing shown.
+    /// The rows that show as selected: those pressed, else what is selected on the canvas, else the locked shape whose
+    /// row was pressed, which the canvas doesn't select, else the drawing shown.
     pub(super) fn lit(&self, cx: &mut PlaceCx<'_>, font: &Font, glyph: &Glyph, master: &str) -> Vec<Key> {
         let shown = shown(font, cx, glyph).unwrap_or_default();
         let selection = &cx.old_window().tools.selection;
@@ -549,6 +552,12 @@ impl Layers {
         }
         if !shapes.is_empty() {
             return shapes.into_iter().map(|s| Key::Shape(shown.clone(), s)).collect();
+        }
+        if let Some(key) = &self.shape
+            && matches!(key, Key::Shape(on, _) if *on == shown)
+            && super::act::is_locked(glyph, master, &shown, key)
+        {
+            return vec![key.clone()];
         }
         if cx.old_window().view.edit_background {
             return vec![Key::Outline];

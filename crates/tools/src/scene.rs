@@ -11,7 +11,7 @@ use glyphcraft_model::shown_metrics::{SHOULDER_HEIGHT, shown_metrics};
 use glyphcraft_model::{Anchor, Annotation, Component, Font, Guide, Layer, LayerSide, Node, Path, Shape, metric};
 
 use crate::geometry::{bounds, usable, winding};
-use crate::selection::{GuideRef, GuideScope};
+use crate::selection::{GuideRef, GuideScope, Item};
 use crate::{MAX_COMPONENT_POINTS, SmartHandle, SmartSize};
 
 /// Points sampled along each curve of a component's outline for inside tests.
@@ -390,6 +390,29 @@ impl<'a> Scene<'a> {
     /// Whether the shape at `shape` can be hit and selected (path focus).
     pub fn shape_editable(&self, shape: usize) -> bool {
         self.focus.as_ref().is_none_or(|f| f.contains(&shape))
+    }
+
+    /// Whether a lock of its own holds the shape at `shape`: a locked path or component.
+    pub fn shape_locked(&self, shape: usize) -> bool {
+        match self.layer.shapes.get(shape) {
+            Some(Shape::Path(p)) => p.info.locked,
+            Some(Shape::Component(c)) => c.info.locked,
+            _ => false,
+        }
+    }
+
+    /// Whether a lock keeps `item` from being selected (`path.lockPath`, `component.lock`, `guide.lock`, a locked
+    /// anchor), so that no key and no drag reaches it. What sits on a locked path goes with the path. The lock of the
+    /// whole glyph is not meant: its points can be selected and stay where they are.
+    pub fn item_locked(&self, item: &Item) -> bool {
+        match item {
+            Item::Point(shape, _) | Item::Shape(shape) => self.shape_locked(*shape),
+            Item::Anchor(name) => self.layer.anchors.iter().any(|a| a.name == *name && a.info.locked),
+            Item::Guide(at) => crate::guide_drag::guide(self, *at).is_some_and(|g| g.locked),
+            Item::Annotation(_) => false,
+            Item::Hint(hint) => self.layer.info.hints.get(*hint).is_some_and(|h| crate::attachment::on_locked_path(self, h)),
+            Item::Intersection([a, _, b, _]) => self.shape_locked(*a) || self.shape_locked(*b),
+        }
     }
 
     /// The path at shape index `shape`.

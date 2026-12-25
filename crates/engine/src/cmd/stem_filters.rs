@@ -76,7 +76,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Condense / Extend…",
             ["Filter"],
             None,
-            "{glyph: name | glyphs: [names], layer?: id | layers?: [ids], counters?: {scale?: percent (default 100), add?: units (default 0)}, sidebearings?: {scale?: percent, add?: units}} narrows or widens the outline while the vertical stems keep their widths: the spaces between and beside the stems scale, each counter between two stems also takes `add`, and both sidebearings scale and take their own `add`; the advance width follows. A slanted master is unslanted by its italic angle first and reslanted after. Unlocked anchors and unaligned components move across as the outline does; aligned components are left to realignment. Scales above 0% and at most 1000% → {glyphs: [changed], skipped: [{glyph, layer?, reason}]}",
+            "{glyph: name | glyphs: [names], layer?: id | layers?: [ids], counters?: {scale?: percent (default 100), add?: units (default 0)}, sidebearings?: {scale?: percent, add?: units}} narrows or widens the outline while the vertical stems keep their widths: the spaces between and beside the stems scale, each counter between two stems also takes `add`, and both sidebearings scale and take their own `add`; the advance width follows. A slanted master is unslanted by its italic angle first and reslanted after. Unlocked anchors and unaligned components move across as the outline does; aligned components are left to realignment. Scales above 0% and at most 1000%. A drawing without an advance width is left as it is and listed in `skipped` → {glyphs: [changed], skipped: [{glyph, layer?, reason}]}",
             has_doc,
             condense_extend
         )
@@ -231,6 +231,8 @@ fn run_layers(s: &mut Session, p: &Params, label: &str, mut op: impl FnMut(&Cx, 
     // Components are measured and their alignment read as the font was before the run.
     let before = Arc::clone(&s.doc()?.font);
     let carries = p.command() != "filter.adjustStems";
+    let narrows = p.command() == "filter.condenseExtend";
+    let masters: HashMap<String, String> = font.masters.iter().map(|m| (m.id.clone(), m.name.clone())).collect();
     let mut stems = 0usize;
     let mut limited: Vec<Value> = Vec::new();
     let mut work = MAX_STEM_FILTER_WORK;
@@ -249,6 +251,10 @@ fn run_layers(s: &mut Session, p: &Params, label: &str, mut op: impl FnMut(&Cx, 
                 && layer.shapes.iter().any(|s| matches!(s, Shape::Component(_)));
             if contours.is_empty() && !composite {
                 return Ok(Some("the layer has no paths".into()));
+            }
+            // A mark without an advance has no sides or counters to narrow, and it keeps the width 0.
+            if layer.width == 0.0 && narrows {
+                return Ok(Some("it has no advance width".into()));
             }
             let mut layer_metrics = metrics.get(&layer.master).copied().unwrap_or(fallback);
             if let Some(angle) = angles.get(&(name.to_string(), layer.master.clone())) {
@@ -273,6 +279,9 @@ fn run_layers(s: &mut Session, p: &Params, label: &str, mut op: impl FnMut(&Cx, 
                 )));
             }
             let Some(mut change) = change else { return Ok(Some("no stem matched".into())) };
+            if layer.width == 0.0 {
+                change.width_change = 0.0;
+            }
             if change.share < 1.0 && !composite {
                 limited.extend(crate::carried_on::limited(name, &layer.id, change.share));
                 if change.share <= 0.0 {
@@ -293,7 +302,8 @@ fn run_layers(s: &mut Session, p: &Params, label: &str, mut op: impl FnMut(&Cx, 
             }
             // Before `write`, which may replace paths and so renumber the shapes.
             place(layer, &carried);
-            write(p, layer, &slots, &sources, &change, both)?;
+            let master = masters.get(&layer.master).map_or(layer.master.as_str(), String::as_str);
+            write(p, (name, master), layer, &slots, &sources, &change, both)?;
             stems += change.stems;
             Ok(None)
         })
@@ -364,10 +374,19 @@ pub(crate) fn layer_contours(layer: &Layer) -> (Vec<Contour>, Vec<usize>, Vec<(u
 /// Writes `change` into `layer`: node by node, or, for rebuilt contours, as new paths in place of
 /// the old ones (each keeping the attributes and lock of the path its first surviving node came
 /// from, and surviving nodes their names and user data).
-fn write(p: &Params, layer: &mut Layer, slots: &[usize], sources: &[(usize, usize)], change: &Change, both: BothGuides) -> Result<()> {
+fn write(
+    p: &Params,
+    (glyph, master): (&str, &str),
+    layer: &mut Layer,
+    slots: &[usize],
+    sources: &[(usize, usize)],
+    change: &Change,
+    both: BothGuides,
+) -> Result<()> {
     let width = layer.width + change.width_change;
     if !(in_range(width) && width >= 0.0) {
-        return Err(p.bad(format!("glyph layer `{}` would get the advance width {width}", layer.id)));
+        let width = (width * 100.0).round() / 100.0;
+        return Err(p.bad(format!("glyph `{glyph}` in `{master}` would get the advance width {width}")));
     }
     for n in change.contours.iter().flat_map(|c| &c.nodes) {
         let (x, y) = (n.point.x, n.point.y);
