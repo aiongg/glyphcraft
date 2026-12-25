@@ -35,10 +35,11 @@ fn window() -> TestApp {
     t
 }
 
-/// Whether a control is called something with `text` in it.
+/// Whether a control is called something with `text` in it, or a line of text has it: those have their words as their value.
 fn says(t: &mut TestApp, text: &str) -> bool {
-    let all = t.ok("ui.elements", json!({"limit": 1000}));
-    all["elements"].as_array().unwrap().iter().any(|e| e["label"].as_str().is_some_and(|label| label.contains(text)))
+    let all = t.ok("ui.elements", json!({"limit": 2000}));
+    let has = |e: &serde_json::Value, key: &str| e[key].as_str().is_some_and(|words| words.contains(text));
+    all["elements"].as_array().unwrap().iter().any(|e| has(e, "label") || (e["role"] == "label" && has(e, "value")))
 }
 
 const ORDER: &str = "Medium is unavailable. The shapes (paths) have another order in Bold";
