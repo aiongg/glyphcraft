@@ -220,7 +220,9 @@ says how each goes to the other masters.
 | Changes how the glyph is built: components, anchors, nodes, the order of shapes, start and direction of a path, flips, quarter turns, booleans, corners | every master that matches |
 | Draws, erases or cuts with a tool | the master in use, or with Edit All Masters every one that matches |
 | Moves, scales, turns by another angle, Center in Width, Auto Space | the same; the last two measure each master by itself, matching or not |
-| Deletes everything that is drawn | the master in use |
+| Cuts; pastes what was copied from all masters | every master that matches; Paste gives each its own shape |
+| Pastes anything else: a drawing of another app, a glyph copied in a font with other masters | the master in use, or with Edit All Masters every one that matches, each with the same shape |
+| Deletes or cuts everything that is drawn | the master in use |
 | Creates a composite | every master, whatever is drawn there; the message names those whose own drawing was replaced |
 | Works on a background, a color layer or a version | that layer |
 | Works on an intermediate layer | what builds goes to the masters too; what moves stays on it |
@@ -232,6 +234,17 @@ says how each goes to the other masters.
 - Anchors are found by their name, corner, cap and segment components and brushes by the node they sit on. A master that has
   the added anchor already gets no second one. When corners alone are deleted, a master that lacks one of them is left alone and
   named; when nodes or shapes go with them it takes part.
+- Copy and Cut take the same shapes, nodes and anchors from every master that matches, and Paste gives each its own, so Cut and
+  then Paste leaves every master as it was. That holds in another glyph too, and in another font with the same masters: the same
+  ids at the same places on the axes, also with another number of units per em. A master for which nothing was copied, as when
+  the copied glyph is built differently there, is left alone and named. When nothing was copied for any other master, Paste goes to the master in use, or
+  with Edit All Masters to all.
+- A paste in another master than the one it was copied in gives that one its own shape too. In that master only, it is the copied one.
+- An anchor that a master lacks when it is copied is not made there by Paste.
+- What is too much to copy from all masters (more than 64 of them, or 50,000 nodes) is cut from the master in use only, and the
+  message says so.
+- A copy with Alt and a drag draws by hand: it goes to the master in use, or with Edit All Masters to every one that matches, each
+  with a copy of its own shape.
 - Convert to Quadratic is worked out once for all masters that match, so they still match afterwards.
 - Correct Path Direction takes the order of the shapes and the start nodes from the master in use, and turns each path where its own
   drawing needs it, whether the master in use has anything wrong or not. A master that differs only by the direction of a path
