@@ -1035,7 +1035,7 @@ To add a guess, append a sentence to the row's `guesses` list and run `cargo xta
 | `dialog.smartFilterEditor` (panel) | M4 | handbook | – | Besides Alt-click on `+`, every row keeps a separate `…` button that adds a group without Alt. Settled by observing whether the reference's editor shows a dots button while Option is up. |
 | `dialog.smartFilterEditor` (panel) | M4 | handbook | – | A new smart filter is named New Filter, or New Filter 2 and so on when the name is taken. Settled by adding a smart filter in the reference. |
 | `dialog.listFilterEditor` (panel) | M4 | handbook | – | A new list filter is named New List, or New List 2 and so on when the name is taken. Settled by adding a list filter in the reference. |
-| `dialog.languagesList` (panel) | M4 | handbook | – | The checklist offers every script the language data lists and the default ones, alphabetically. Settled by opening the reference's list. |
+| `dialog.languagesList` (panel) | M4 | handbook | – | The checklist offers every script of the built-in languages and of the person's own, and the default ones, alphabetically. Settled by opening the reference's list. |
 
 ## `06-font-info.toml`
 

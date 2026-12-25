@@ -107,7 +107,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Edit Languages List",
             [],
             None,
-            "{show?: [script], hide?: [script]} choose the scripts the Languages section lists (ids such as latin); scripts the font has glyphs for are listed anyway. Kept in the user settings → {scripts: [ids]}",
+            "{show?: [script], hide?: [script]} choose the scripts the Languages section lists (ids such as latin); a script in both is listed, and scripts the font has glyphs for are listed anyway. Kept in the user settings → {scripts: [ids]}",
             always,
             set_visible_scripts
         ),
@@ -676,20 +676,21 @@ fn set_visible_scripts(s: &mut Session, v: &Value) -> Result<Value> {
     if show.is_none() && hide.is_none() {
         return Err(p.bad("give `show` or `hide`"));
     }
-    let mut scripts = visible_scripts(s)?;
     let data = s.glyph_data()?;
-    for id in show.unwrap_or_default() {
-        let id = gq::check_script_id(id, &data).map_err(|e| bad(&p, "show", e))?;
+    let checked = |key: &str, ids: Option<Vec<&str>>| -> Result<Vec<String>> {
+        ids.unwrap_or_default().into_iter().map(|id| gq::check_script_id(id, &data).map_err(|e| bad(&p, key, e))).collect()
+    };
+    let show = checked("show", show)?;
+    let hide = checked("hide", hide)?;
+    let mut scripts = visible_scripts(s)?;
+    scripts.retain(|id| !hide.contains(id) || show.contains(id));
+    for id in show {
         if !scripts.contains(&id) {
             if scripts.len() >= gq::MAX_VISIBLE_SCRIPTS {
                 return Err(p.bad(format!("the Languages section lists at most {} scripts by choice", gq::MAX_VISIBLE_SCRIPTS)));
             }
             scripts.push(id);
         }
-    }
-    for id in hide.unwrap_or_default() {
-        let id = gq::check_script_id(id, &data).map_err(|e| bad(&p, "hide", e))?;
-        scripts.retain(|s| *s != id);
     }
     s.settings_mut().set_reserved(Reserved::VisibleScripts, &scripts)?;
     Ok(json!({ "scripts": scripts }))

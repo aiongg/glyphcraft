@@ -2088,7 +2088,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: A new list filter is named New List, or New List 2 and so on when the name is taken. Settled by adding a list filter in the reference.
   - Observe: Add two list filters without naming them and write down both names.
 - [ ] `dialog.languagesList` (panel, M4, handbook): Languages List
-  - Guess: The checklist offers every script the language data lists and the default ones, alphabetically. Settled by opening the reference's list.
+  - Guess: The checklist offers every script of the built-in languages and of the person's own, and the default ones, alphabetically. Settled by opening the reference's list.
   - Observe: Press + beside Languages: write down which scripts are offered and in which order.
 - [ ] `regex.engine` (behavior, M4, inferred): GlyphCraft uses the Rust `regex` crate: the documented subset is fully covered,…
   - Guess: Patterns use the Rust regex crate, which has no look-around and no back-references inside a pattern; the reference's engine may accept them. Settled by observation.

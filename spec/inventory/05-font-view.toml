@@ -1937,7 +1937,7 @@ summary = "Checklist opened from the plus button beside the Languages heading, s
 ref = "Font View › Filtering Font View › Languages"
 status = "handbook"
 guesses = [
-  "The checklist offers every script the language data lists and the default ones, alphabetically. Settled by opening the reference's list.",
+  "The checklist offers every script of the built-in languages and of the person's own, and the default ones, alphabetically. Settled by opening the reference's list.",
 ]
 observe = [
   "Press + beside Languages: write down which scripts are offered and in which order.",

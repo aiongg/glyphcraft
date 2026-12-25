@@ -14,11 +14,12 @@
 //!   flags 1 for an extender); kerning has one point per line (`topRight kern height`).
 //! - Languages (`dialog.languagesList`): one checkbox per script, ticked for the scripts Font View's Languages section
 //!   lists, over `fontView.setVisibleScripts`. OK shows the ticked scripts and hides the others; the list lives in the
-//!   user settings, so Cancel leaves it as it was. The scripts offered are those of the language data and the default
-//!   ones.
+//!   user settings, so Cancel leaves it as it was. The scripts offered are those of the languages the person
+//!   sees, their own included, and the default ones.
 
 use glyphcraft_engine::Session;
 use glyphcraft_engine::cmd::math_base::{AssemblyPart, BaseAxis, GlyphMath, baselines, glyph_math, math_constants};
+use glyphcraft_engine::dialog::font_data::{DEFAULT_SCRIPTS, script_params, scripts, scripts_given};
 use serde_json::{Map, Value, json};
 
 use super::fields::{Field, Kind, Names};
@@ -43,13 +44,10 @@ pub const SPECS: &[DialogSpec] = &[
         "dialog.languagesList",
         "Languages",
         "fontView.setVisibleScripts",
-        Fields::Shaped(Shaped { fields: script_fields, given: pass, params: script_params, link: no_link }),
+        Fields::Shaped(Shaped { fields: script_fields, given: scripts_given, params: script_params, link: no_link }),
     )
     .run_on_ok(),
 ];
-
-/// The scripts Font View's Languages section lists until the person picks others.
-pub const DEFAULT_SCRIPTS: [&str; 3] = ["latin", "greek", "cyrillic"];
 
 /// Most characters of one text box.
 const MAX_TEXT: usize = 64 * 1024;
@@ -321,19 +319,8 @@ fn math_params(v: &Map<String, Value>) -> Map<String, Value> {
 
 // ── Languages ───────────────────────────────────────────────────────────────────────────────────────────────────────
 
-/// The scripts offered, alphabetically: every script of the language data and the default ones.
-pub fn scripts() -> Vec<String> {
-    let mut out: Vec<String> =
-        glyphcraft_engine::glyph_data::language_sets().map(|sets| sets.iter().map(|l| l.script.clone()).collect::<Vec<String>>()).unwrap_or_default();
-    out.extend(DEFAULT_SCRIPTS.iter().map(|s| (*s).to_string()));
-    out.sort();
-    out.dedup();
-    out.truncate(super::fields::MAX_CHOICES);
-    out
-}
-
-fn script_fields(s: &glyphcraft_engine::Session) -> Vec<Field> {
-    let choices = scripts();
+fn script_fields(s: &Session) -> Vec<Field> {
+    let choices = scripts(s);
     let shown: Vec<String> = s
         .settings()
         .get("fontView.visibleScripts")
@@ -354,17 +341,6 @@ fn script_fields(s: &glyphcraft_engine::Session) -> Vec<Field> {
         same_as: None,
         names: Names::NONE,
     }]
-}
-
-/// `{show, hide}`: the ticked scripts and the other scripts offered.
-fn script_params(v: &Map<String, Value>) -> Map<String, Value> {
-    let ticked: Vec<String> =
-        v.get("scripts").and_then(Value::as_array).map(|l| l.iter().filter_map(Value::as_str).map(str::to_string).collect()).unwrap_or_default();
-    let hide: Vec<String> = scripts().into_iter().filter(|s| !ticked.contains(s)).collect();
-    let mut out = Map::new();
-    out.insert("show".into(), json!(ticked));
-    out.insert("hide".into(), json!(hide));
-    out
 }
 
 #[cfg(test)]
