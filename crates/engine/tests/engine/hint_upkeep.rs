@@ -480,10 +480,12 @@ fn a_drawing_put_back_keeps_its_own_references() {
         assert!(out.get("hintUpkeep").is_none(), "{id} {params}: {out}");
     }
     // The deletion's report goes with the deletion.
-    let steps = json!([{"command": "edit.delete", "params": {"glyph": "I", "points": [[0, 1]]}}, {"command": "file.revertToSaved"}, add]);
-    let out = s.execute("command.batch", &json!({"steps": steps})).unwrap();
-    assert_eq!(tt_places(&s, "m01"), [Some((200.0, 0.0))], "{out}");
-    assert!(out.get("hintUpkeep").is_none(), "{out}");
+    for back in [json!({"command": "file.revertToSaved"}), json!({"command": "file.revertGlyph", "params": {"glyphs": ["I"]}})] {
+        let steps = json!([{"command": "edit.delete", "params": {"glyph": "I", "points": [[0, 1]]}}, back, add]);
+        let out = s.execute("command.batch", &json!({"steps": steps})).unwrap();
+        assert_eq!(tt_places(&s, "m01"), [Some((200.0, 0.0))], "{back}: {out}");
+        assert!(out.get("hintUpkeep").is_none(), "{back}: {out}");
+    }
     let _ = std::fs::remove_dir_all(&dir);
 }
 
