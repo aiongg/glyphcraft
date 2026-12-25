@@ -2798,6 +2798,8 @@ mod tests {
         const ASCENDER: (&str, &str) = ("openTypeOS2TypoAscender", "typoAscender");
         // A file without this key says 50.
         const THICKNESS: (&str, &str) = ("postscriptUnderlineThickness", "underlineThickness");
+        // One without this key says -75, and -100 is the value the model leaves out.
+        const POSITION: (&str, &str) = ("postscriptUnderlinePosition", "underlinePosition");
         // The key, what the files of Light (the default) and Bold state, what is done to each, then what Bold's file states
         // and the value Bold has once it is read again.
         type Row = ((&'static str, &'static str), [Option<i64>; 2], [Do; 2], Option<i64>, Option<i64>);
@@ -2836,6 +2838,9 @@ mod tests {
             (THICKNESS, [Some(100), None], [Set(80), Leave], None, Some(50)),
             (THICKNESS, [Some(100), Some(70)], [Set(70), Leave], Some(70), Some(70)),
             (THICKNESS, [Some(100), Some(70)], [Leave, Clear], Some(100), Some(100)),
+            (POSITION, [None, Some(-100)], [Leave, Leave], Some(-100), Some(-100)),
+            (POSITION, [Some(-120), None], [Leave, Leave], None, Some(-75)),
+            (POSITION, [Some(-120), None], [Leave, Set(-120)], Some(-120), Some(-120)),
         ];
         fn change(params: &mut glyphcraft_model::Params, name: &str, what: Do) {
             match what {
@@ -2869,6 +2874,79 @@ mod tests {
             let back = read(&out.document, &out.ufos).unwrap();
             let read = back.masters[1].params.get(name).or_else(|| back.info.params.get(name)).and_then(Value::as_num).map(|v| v.as_f64());
             assert_eq!(read, value.map(|v| v as f64), "{row:?}");
+        }
+    }
+
+    /// `two_masters` and a Medium between them, each file stating `info`.
+    fn three_stating(info: [&str; 3]) -> (String, BTreeMap<String, Files>) {
+        let (doc, mut ufos) = two_masters();
+        let medium = "    <source filename=\"Duo-Medium.ufo\" name=\"medium\" stylename=\"Medium\">\n      <location>\n        \
+<dimension name=\"Weight\" xvalue=\"500\"/>\n      </location>\n    </source>\n  </sources>";
+        ufos.insert("Duo-Medium.ufo".into(), ufos["Duo-Light.ufo"].clone());
+        for (style, stated) in ["Light", "Bold", "Medium"].into_iter().zip(info) {
+            let info = format!(
+                "<?xml version=\"1.0\" encoding=\"UTF-8\"?><plist version=\"1.0\"><dict><key>familyName</key><string>Duo</string>\
+<key>styleName</key><string>{style}</string><key>unitsPerEm</key><integer>1000</integer>{stated}</dict></plist>"
+            );
+            ufos.get_mut(&format!("Duo-{style}.ufo")).unwrap().insert("fontinfo.plist".into(), info.into_bytes());
+        }
+        (doc.replace("  </sources>", medium), ufos)
+    }
+
+    /// The `fontinfo.plist` of a written UFO without white space.
+    fn info_of(out: &Written, style: &str) -> String {
+        String::from_utf8(out.ufos[&format!("Duo-{style}.ufo")]["fontinfo.plist"].clone()).unwrap().split_whitespace().collect()
+    }
+
+    /// A key that several parameters or records make up: a master takes the parts it does not state from the font, so its
+    /// value in the model is neither file's, and its file stays as it is.
+    #[test]
+    fn a_list_made_of_several_parts_stays_as_each_file_has_it() {
+        let ints = |key: &str, list: &[u8]| {
+            let items: String = list.iter().map(|n| format!("<integer>{n}</integer>")).collect();
+            format!("<key>{key}</key><array>{items}</array>")
+        };
+        let record = |id: u8| {
+            let numbers: String = [("encodingID", 1), ("languageID", 1031), ("nameID", u32::from(id)), ("platformID", 3)]
+                .map(|(key, n)| format!("<key>{key}</key><integer>{n}</integer>"))
+                .concat();
+            format!("<key>openTypeNameRecords</key><array><dict>{numbers}<key>string</key><string>Name{id}</string></dict></array>")
+        };
+        for (light, bold) in [
+            (ints("openTypeOS2CodePageRanges", &[0, 1, 29]), ints("openTypeOS2CodePageRanges", &[0, 1, 2])),
+            (ints("openTypeOS2Selection", &[7]), ints("openTypeOS2Selection", &[8])),
+            (ints("openTypeOS2Type", &[2]), ints("openTypeOS2Type", &[3])),
+            (record(1), record(0)),
+        ] {
+            let (doc, ufos) = three_stating([&light, &bold, ""]);
+            let out = write(&read(&doc, &ufos).unwrap()).unwrap();
+            for (style, stated) in [("Light", light.as_str()), ("Bold", bold.as_str()), ("Medium", "openType")] {
+                let info = info_of(&out, style);
+                assert_eq!(info.contains(stated), style != "Medium", "{style}: {info}");
+            }
+        }
+    }
+
+    /// A reader takes what a file leaves out from the default master, so the file of a Medium that left out what Light says
+    /// states it once Bold is the default one, whether Light is still there or not.
+    #[test]
+    fn a_value_left_out_is_stated_when_another_master_becomes_the_default() {
+        let stated = |v: i64| format!("<key>openTypeOS2TypoAscender</key><integer>{v}</integer>");
+        for light_goes in [false, true] {
+            let (doc, ufos) = three_stating([&stated(750), &stated(700), ""]);
+            let mut font = read(&doc, &ufos).unwrap();
+            let (light, bold) = (font.masters[0].id.clone(), font.masters[1].id.clone());
+            Arc::make_mut(&mut font.info).params.set(ORIGIN, Value::String(bold.as_str().into()));
+            if light_goes {
+                release_masters(&mut font, &BTreeSet::from([light.clone()]));
+                Arc::make_mut(&mut font.masters).retain(|m| m.id != light);
+                for i in 0..font.glyphs.len() {
+                    font.glyphs.get_mut_at(i).unwrap().layers.retain(|l| l.master != light);
+                }
+            }
+            let out = write(&font).unwrap();
+            assert!(info_of(&out, "Medium").contains(&stated(750)), "{light_goes}: {}", info_of(&out, "Medium"));
+            assert!(info_of(&out, "Bold").contains(&stated(700)), "{light_goes}: {}", info_of(&out, "Bold"));
         }
     }
 

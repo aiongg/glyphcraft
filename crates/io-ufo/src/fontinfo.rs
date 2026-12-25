@@ -23,7 +23,8 @@
 //! compiles UFOs: `fsType` (bit 3 there, bit 2 here), the underline thickness (50 there, 5% of
 //! the em here) and position (-100 there, -7.5% of the em here). The model means the reference's
 //! defaults, so reading a UFO without one of these keys gives a parameter with ufo2ft's default,
-//! a value equal to the reference's default is no parameter, and writing does the reverse.
+//! a value equal to the reference's default is no parameter, and writing does the reverse. In a
+//! master beside a default master with another value it is one ([`split`]).
 //!
 //! **Reading is checked by writing.** A key whose model form would not write back to the same
 //! value (an unusual order) is kept as a parameter under its UFO name, marked [`RAW`], and written
