@@ -297,8 +297,8 @@ impl Watch {
             return self.distorted(font, held, cx);
         }
         let styles = names(font, &missing);
-        // Without an empty master the others blend.
-        // Nor is anything said of the weights between where a part cannot be drawn: the list of styles doesn't know parts.
+        // Nothing is said of the weights between where the others blend without an empty master, nor where a part cannot
+        // be drawn: the list of styles doesn't know parts.
         let silent = cause.as_ref().is_some_and(|cause| cause.kind == Kind::Smart || (cause.kind == Kind::Empty && has_styles(font)));
         let between = styles.is_empty() && !silent;
         Some(Told {
@@ -420,7 +420,8 @@ pub fn cause_of(doc: &Doc, glyph: &Glyph, told: &Value, changed: impl FnOnce(&La
     {
         (kind, steps) = (segment, repair);
     }
-    let (lacks, extra) = (lacking(named, other), lacking(other, named));
+    // The sentence about a smart part names that part, whatever else the two drawings are made of.
+    let (lacks, extra) = if kind == Kind::Smart { (None, None) } else { (lacking(named, other), lacking(other, named)) };
     if kind == Kind::Components
         && let (None, Some(extra)) = (lacks, extra)
     {

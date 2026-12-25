@@ -395,7 +395,7 @@ fn write_cause(ui: &Ui, room: Rect, text: &str, told: &Told, cx: &PlaceCx<'_>) -
     let look = Look::of(ui);
     let face = || font(part::TEXT);
     let parts: Vec<&Part> = match &told.cause {
-        Some(cause) if cause.kind == Kind::Kinds => cause.parts.iter().collect(),
+        Some(cause) if matches!(cause.kind, Kind::Kinds | Kind::Smart) => cause.parts.iter().collect(),
         Some(cause) => cause.lacks.iter().chain(&cause.extra).take(1).collect(),
         None => Vec::new(),
     };

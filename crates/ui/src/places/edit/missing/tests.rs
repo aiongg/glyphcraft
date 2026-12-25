@@ -304,6 +304,10 @@ fn a_part_without_drawings_for_its_properties_is_named_with_the_masters() {
             for layer in &mut font.glyph_mut("o")?.layers {
                 layer.shapes = vec![Shape::Component(glyphcraft_model::Component::new("_part.bar", 0.0, 0.0))];
             }
+            // The first master has a component more, which is not the part to name.
+            if let Some(first) = font.glyph_mut("o")?.layers.first_mut() {
+                first.shapes.push(Shape::Component(glyphcraft_model::Component::new("n", 0.0, 0.0)));
+            }
             Ok(())
         })
         .unwrap();
