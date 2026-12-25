@@ -173,6 +173,7 @@ pub(crate) fn note_lists_of_file(old: &Font, next: &mut Font, source: &Source<'_
     });
     let linked: HashSet<String> = of_masters.filter_map(|link| link.glyph).collect();
     // By glyph and layer, both by index, the side and its hints and guides.
+    #[allow(clippy::type_complexity)]
     let mut right: Vec<(usize, usize, LayerSide, (Vec<usize>, Vec<usize>))> = Vec::new();
     for (i, glyph) in next.glyphs.as_arcs().iter().enumerate() {
         let Some(was) = glyphcraft_hinting::changed_from(old, i, glyph, done) else { continue };

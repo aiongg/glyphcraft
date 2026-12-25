@@ -55,6 +55,7 @@ struct Read<T> {
 pub struct ColorFiles {
     doc: Option<u64>,
     bitmaps: HashMap<String, Read<Option<Bitmap>>>,
+    #[allow(clippy::type_complexity)]
     svgs: HashMap<(String, [u64; 6]), Read<Arc<Vec<SvgShape>>>>,
     patterns: HashMap<String, Read<Option<Pattern>>>,
     bytes: usize,

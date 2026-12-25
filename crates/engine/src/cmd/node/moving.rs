@@ -468,11 +468,12 @@ fn check_guides_fit(t: &Targets, local: &[Guide], global: &[Guide], width: f64, 
 /// `d`. Returns the selection afterwards: the same targets, or the copies. A move leaves locked
 /// and automatically aligned components where they are (see the module notes); `alone` says the
 /// target lists are all the command moves, so that it fails when none of them can move.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn apply(font: &mut Font, data: &GlyphData, t: &Targets, d: Vec2, mode: Mode, duplicate: bool, step: f64, alone: bool) -> Result<Targets> {
     let (master, width, points, held) = {
         let r = t.resolve(font)?;
         let held = if duplicate { BTreeMap::new() } else { held_components(font, data, t, &r) };
-        check_guides_fit(t, &r.parts.guides, &r.master.guides, r.layer.width, d, step)?;
+        check_guides_fit(t, r.parts.guides, &r.master.guides, r.layer.width, d, step)?;
         (r.master.id.clone(), r.layer.width, points_by_shape(t, r.parts), held)
     };
     if alone {
@@ -529,6 +530,7 @@ pub(super) fn apply(font: &mut Font, data: &GlyphData, t: &Targets, d: Vec2, mod
 /// layer runs the mode's rules on its own outline, so its handles follow its own smooth nodes;
 /// components keep the rule the edited layer's components follow. A layer's stored hints go along
 /// when every path of it moves. Guides and annotations belong to one layer and stay.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn apply_matched(font: &mut Font, data: &GlyphData, plan: &Plan, p: &Params, t: &Targets, d: Vec2, mode: Mode, step: f64) -> Result<()> {
     let (points, held) = {
         let r = t.resolve(font)?;

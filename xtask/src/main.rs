@@ -19,6 +19,7 @@ mod layers;
 mod observe;
 mod offset;
 mod overlap;
+mod overlap_check;
 mod panels;
 mod paramcatalog;
 mod parity;
@@ -100,6 +101,11 @@ commands:
                   contour-level operation and report start points and merge points)
                   (inputs for crates/pathops/crosscheck/reference.py go to DIR/layers.jsonl; one
                   --reference per operation that script ran)
+  overlap --check [--out DIR] [--match TEXT]
+                  check the shape of Remove Overlap, Subtract, Intersect and Extrude results on every glyph
+                  layer of the comparison set, Inter and Newsreader, without a reference; fails when one is wrong
+                  or a font is missing (the full list goes to DIR/check.txt, or DIR/check-TEXT.txt with --match)
+                  (--match newsreader, inter, oswald or fontc runs one part, so that they can run side by side)
   pathops-noop [--out DIR] [--match TEXT]
                   run Correct Path Direction and Add Extremes on every master layer of the corpus's .glyphs
                   sources and report what they change (the full lists go to DIR/summary.txt)
