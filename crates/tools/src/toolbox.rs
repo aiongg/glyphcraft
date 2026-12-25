@@ -305,7 +305,6 @@ impl Toolbox {
         Some(Action::Run { invocation: Invocation::new("tool.select", json!({ "tool": id })) })
     }
 
-    /// Cancels the gesture of the current tool and drops a temporary tool.
     /// [`Tool::follow`] for every tool there is.
     pub fn follow(&mut self, scene: &Scene<'_>) {
         for tool in [self.temporary.as_mut(), self.held.as_mut(), Some(&mut self.active)].into_iter().flatten() {
@@ -313,7 +312,7 @@ impl Toolbox {
         }
     }
 
-    /// [`Tool::cancel`] of every tool there is.
+    /// Cancels the gesture of the current tool and drops a temporary tool.
     pub fn cancel(&mut self) -> Output {
         let mut out = self.end_temporary();
         out.extend(self.end_held());
