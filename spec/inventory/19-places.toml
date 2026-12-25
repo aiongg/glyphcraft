@@ -86,6 +86,20 @@ status = "inferred"
 own = true
 
 [[command]]
+id = "view.splitWindow"
+label = "Split Window"
+menu = ["View"]
+shortcut = ""
+kind = "ui"
+params = "{on?: bool, place?: string}"
+area = "ui-chrome"
+milestone = "M5"
+summary = "Shows a second place beside the one that shows, or takes it away, with a check mark while it shows. It starts with Glyphs, or with Edit beside Glyphs; the list in its head changes it. A place other than Edit follows the glyph and the weight of the first until its chain is opened. While all panes are hidden it comes back without them, but with the panels of Edit where Edit stands first. Greyed out while no font is open. The window with panels has no such row."
+ref = "docs/ui-places.md"
+status = "inferred"
+own = true
+
+[[command]]
 id = "view.resetWindow"
 label = "Reset Window"
 menu = ["View"]

@@ -22,7 +22,8 @@ The font's name lists the open fonts and projects, to go from one to another (`f
 is plain words.
 
 The panes go off and on together with the button in the bar, `\` and Window › Palette, and one by one with View › Left
-Pane and Right Pane, which are greyed out in a place without that pane. View › Reset Window puts the window back to how
+Pane and Right Pane, which are greyed out in a place without that pane. View › Split Window shows a second place beside
+the first, whose head has a list of the places and a button that closes it. View › Reset Window puts the window back to how
 it starts and stays in the place (`frame/pane_switches.rs`). Edit has a dock with panels instead of the two panes
 ([`ui-canvas.md`](ui-canvas.md) › Panels).
 
@@ -444,7 +445,7 @@ the ranking by speakers are the owner's decision; keep them.
   Beside Edit, another place has that `ViewState` only while its commands run (`frame::take_old_window`).
 - **The drawing tools edit drawings.** At a weight between two it goes to the drawing that weight takes most from, and says so.
 - **A second place beside the first** and arrangements kept under a name exist as data (`frame/arrange.rs`,
-  `places.go {second}`, `places.arrange`). Window › Workspace saves, takes and deletes the kept ones, and Search finds them.
+  View › Split Window, `places.go {second}`, `places.arrange`). Window › Workspace saves, takes and deletes the kept ones, and Search finds them.
   There is room for 64, with 304 KB together.
 - **What the settings file has of the window** (`ui.json`, under `places`): `last`, the arrangement as it was left;
   `named`, the workspaces; `work`; `languages`; `places`, where each font was last. An entry that cannot be read costs

@@ -117,6 +117,7 @@ const COMMANDS: &[(&str, &str)] = &[
     ("font.info", "family name, font properties, metadata, copyright, version, units per em, upm, custom parameters, name table, font settings"),
     ("edit.pasteSpecial", "paste components, paste layers"),
     ("edit.copyMetrics", "copy sidebearings, copy width"),
+    ("view.splitWindow", "second screen, second place, second view, two screens, side by side, beside, split view, split screen"),
     ("edit.storeSelection", "save selection, selection set, selection groups"),
     ("edit.find", "search glyphs, filter, select by"),
     ("edit.findAndReplace", "rename, find replace, batch rename, suffix"),

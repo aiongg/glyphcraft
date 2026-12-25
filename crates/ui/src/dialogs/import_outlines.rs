@@ -30,6 +30,7 @@ use glyphcraft_engine::params::codepoint;
 use serde_json::Value;
 
 use crate::app::notices::counted;
+use crate::app::targets::no_drawing;
 use crate::app::tongue::Tongue;
 use crate::app::{GlyphCraftApp, Msg};
 use crate::canvas::tokens::metric_line;
@@ -152,6 +153,20 @@ pub(crate) fn open_part(app: &GlyphCraftApp) -> Option<Part> {
     (!locked).then_some(part)
 }
 
+/// The letter that is held in Edit but has no drawing open that a file could go into, and why.
+fn shut_part(app: &GlyphCraftApp) -> Option<(String, String)> {
+    if app.font_view_shows() || !crate::places::frame::letter_open(app) {
+        return None;
+    }
+    let glyph = app.session.font().ok()?.glyph(app.view.glyph.as_deref()?)?;
+    let why = match app.between() {
+        Some(weight) => no_drawing(&weight),
+        None if glyph.info.locked => "the glyph is locked: unlock it first".to_string(),
+        None => return None,
+    };
+    Some((glyph.name.to_string(), why))
+}
+
 fn open(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     let p = &command.params;
     if flag(p, "open")? == Some(false) {
@@ -175,6 +190,8 @@ struct Stand {
     lines: [Color32; 2],
     /// The open letter, when there is one file for it.
     part: Option<Part>,
+    /// The held letter one file can't go into now, and why ([`shut_part`]).
+    shut: Option<(String, String)>,
 }
 
 impl Stand {
@@ -184,8 +201,9 @@ impl Stand {
         let data = app.session.glyph_data().ok()?;
         let (metrics, step) = room_in(&font, crate::shell::masters::current_master(&font, &app.view.layers)?);
         let part = if importing.files.files.len() == 1 { open_part(app) } else { None };
+        let shut = if importing.files.files.len() == 1 && part.is_none() { shut_part(app) } else { None };
         let lines = [false, true].map(|dark| metric_line(app.session.settings(), app.view.look(dark)));
-        Some(Stand { font, data, metrics, step, lines, part })
+        Some(Stand { font, data, metrics, step, lines, part, shut })
     }
 
     /// What the open letter has on the layer and the side in use.
@@ -386,13 +404,15 @@ fn form(ui: &mut Ui, work: &mut Work, words: &ImportOutlinesWords, done: &mut Do
     let mut next = work.settings.clone();
     let is_part = work.settings.kind == Kind::Part;
     let rect = panel::row(ui, words.kind.as_str());
-    let kind = if let Some(part) = &work.stand.part {
+    let part = |name: &str| Choice::new(Kind::Part, words.part.fill(&[("name", name)]));
+    let part = match (&work.stand.part, &work.stand.shut) {
+        (Some(open), _) => Some(part(&open.glyph)),
+        (None, Some((name, why))) => Some(part(name).off_for(Tongue::of(ui).message(why).into_owned())),
+        (None, None) => None,
+    };
+    let kind = if let Some(part) = part {
         // The name of a letter can be too long for a third of the row.
-        let kinds = [
-            Choice::new(Kind::Part, words.part.fill(&[("name", &part.glyph)])),
-            Choice::new(Kind::Icons, words.icons.as_str()),
-            Choice::new(Kind::Glyphs, words.glyphs.as_str()),
-        ];
+        let kinds = [part, Choice::new(Kind::Icons, words.icons.as_str()), Choice::new(Kind::Glyphs, words.glyphs.as_str())];
         List::new(words.kind.as_str(), Some(&work.settings.kind), &kinds).show(ui, rect)
     } else {
         let kinds = [Segment::words(Kind::Icons, words.icons.as_str()), Segment::words(Kind::Glyphs, words.glyphs.as_str())];
@@ -727,6 +747,36 @@ mod tests {
         assert_eq!(t.app.places.as_ref().unwrap().active().place, crate::places::glyphs::DEF.id);
         assert_eq!(t.app.view.font_view.selected, ["home", "ring"]);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// With n held where no drawing of it is open to a file, the choice of a part of n is there and off with the reason.
+    #[test]
+    fn a_part_of_a_letter_that_is_not_open_is_off_with_its_reason() {
+        for (locked, why) in [(false, "no drawing is open at Medium"), (true, "the glyph is locked")] {
+            let mut t = editing();
+            if locked {
+                let lock = |font: &mut glyphcraft_engine::model::Font| {
+                    font.glyph_mut("n")?.info.locked = true;
+                    Ok(())
+                };
+                t.app.session.edit("lock", lock).unwrap();
+            } else {
+                go(&mut t, json!({"place": "edit", "glyph": "n", "weight": 1}));
+            }
+            t.frames(4);
+            assert!(super::open_part(&t.app).is_none());
+            let (name, said) = super::shut_part(&t.app).unwrap();
+            assert!(name == "n" && said.contains(why), "{name}: {said}");
+            let dir = show(&mut t, "shut", &["home.svg"]);
+            let all = t.ok("ui.elements", json!({"limit": 2000}));
+            let list = all["elements"].as_array().unwrap().iter().find(|e| e["label"] == "Import as").unwrap()["id"].clone();
+            t.ok("ui.click", json!({ "element": list }));
+            t.frames(4);
+            let all = t.ok("ui.elements", json!({"limit": 2000}));
+            let row = all["elements"].as_array().unwrap().iter().find(|e| e["label"] == "Part of n").cloned();
+            assert!(row.as_ref().is_some_and(|row| row["enabled"] == false), "{row:?}");
+            let _ = std::fs::remove_dir_all(&dir);
+        }
     }
 
     /// What a glyph can't have of a file is said at its picture, before the import.

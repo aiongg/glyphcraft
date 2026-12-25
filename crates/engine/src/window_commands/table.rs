@@ -1556,6 +1556,14 @@ pub(super) const ROWS: &[WindowSpec] = &[
     )
     .switch("rightPane", true),
     window(
+        "view.splitWindow",
+        "Split Window",
+        &["View"],
+        None,
+        "{on?: bool (default: the other one), place?: glyphs | edit | marks | features | weights | proof | release (default: Glyphs, or Edit beside Glyphs)} show or hide a second place beside the one that shows; a place that is named changes the one that stands there; refused while no font is open or the window with panels shows",
+    )
+    .switch("splitWindow", false),
+    window(
         "view.resetWindow",
         "Reset Window",
         &["View"],
