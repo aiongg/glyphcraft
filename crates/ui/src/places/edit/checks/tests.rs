@@ -9,8 +9,9 @@ use egui::{Rect, pos2};
 use glyphcraft_model::{Path, Shape};
 use serde_json::{Value, json};
 
-use super::found::large;
+use super::found::{large, troubled};
 use crate::app::APP;
+use crate::places::release::work::Desk;
 use crate::places::testing::{found, go, hover, press, rect, started, steps, written};
 use crate::shell::dock::PanelId;
 use crate::shell::font_info_tabs::{EntryKey, EntryKind};
@@ -57,9 +58,16 @@ fn changed(letters: &[&str], held: &str, change: impl Fn(&mut Path)) -> TestApp 
     t
 }
 
-fn open(t: &mut TestApp) {
-    t.ok("engine.execute", json!({"command": "window.togglePanel", "params": {"panel": "edit.checks", "show": true}}));
+/// Opens the panel, or closes it.
+fn toggle(t: &mut TestApp, show: bool) {
+    t.ok("engine.execute", json!({"command": "window.togglePanel", "params": {"panel": "edit.checks", "show": show}}));
     t.frames(3);
+}
+
+/// Opens the panel at the whole font.
+fn open(t: &mut TestApp) {
+    toggle(t, true);
+    about(t, "Font");
 }
 
 /// Runs frames until `done`, or for half a minute; the checks run on other threads.
@@ -170,6 +178,39 @@ fn a_large_font_is_checked_only_when_one_asks() {
     t.ok("engine.execute", json!({"command": "spacing.setWidth", "params": {"glyphs": ["o"], "value": 700}}));
     t.frames(10);
     assert!(unchecked(&t));
+}
+
+/// The dot at the icon counts the faults of the held letter as the list does: none of another letter, none that is ignored,
+/// and nothing that makes no file wrong.
+#[test]
+fn the_dot_counts_the_faults_of_one_letter() {
+    let count = |t: &mut TestApp, name: &str| troubled(&mut t.app.session, &Desk::alone(), &name.into()).unwrap();
+    let mut t = faulty(&["n", "o"], "n");
+    assert_eq!((count(&mut t, "n"), count(&mut t, "h")), (2, 0), "one in each weight");
+    t.ok("engine.execute", json!({"command": "audit.ignoreIssue", "params": {"check": "check.outlines.openPath", "glyph": "n"}}));
+    assert_eq!((count(&mut t, "n"), count(&mut t, "o")), (0, 2));
+    assert_eq!(count(&mut untidy(&["n"], "n"), "n"), 0);
+}
+
+/// Whoever follows the dot finds the list at the held glyph; whoever was sent to the font finds that.
+#[test]
+fn checks_opens_at_the_held_glyph_when_it_has_a_fault() {
+    let mut t = faulty(&["n", "o"], "n");
+    // The faults are known a little later: they are looked for away from the window.
+    let reopened = |t: &mut TestApp, count: usize| {
+        toggle(t, false);
+        toggle(t, true);
+        counts(t, FAULT, count)
+    };
+    assert!(wait(&mut t, |t| reopened(t, 2)), "those of n");
+    about(&mut t, "Font");
+    toggle(&mut t, false);
+    go(&mut t, json!({"place": "edit", "glyph": "h"}));
+    assert!(wait(&mut t, |t| reopened(t, 4)), "h has none");
+    toggle(&mut t, false);
+    go(&mut t, json!({"place": "edit", "glyph": "n", "checks": "font"}));
+    toggle(&mut t, true);
+    assert!(counts(&mut t, FAULT, 4), "as asked");
 }
 
 #[test]
