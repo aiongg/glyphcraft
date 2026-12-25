@@ -209,7 +209,8 @@ glyphcraft-cli mcp --automation-read-root /work/fonts --automation-write-root /w
   - Feature code may include files that climb out of the source's folder (`../shared.fea`).
     Without roots they are read, as the reference compilers read them. With roots in force,
     each included file on disk must lie inside the read root; one outside it fails the feature
-    compile, and the export, with an error that names it.
+    compile, and the export. The error is the one a missing file gives, with the name as the code
+    has it: no reply tells whether the file exists, or where a link leads.
   - `command.batch` checks each step when it runs. A refused step fails the batch, and the
     session is as it was before it.
   - Commands that run steps or open files no parameter names (`script.run` and the other macro

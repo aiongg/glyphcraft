@@ -206,6 +206,22 @@ fn relocated(texts: &IncludeTexts, moves: &[Move]) -> IncludeTexts {
     out
 }
 
+/// The path `name`, as an include statement writes it, has from `dir`, a folder with its links followed. A `..` takes the
+/// name before it off, as in the compiler: the disk is not asked, which would tell whether a folder of that name is there.
+pub(crate) fn beside(dir: &Path, name: &str) -> PathBuf {
+    let mut out = dir.to_path_buf();
+    for part in Path::new(name).components() {
+        match part {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                out.pop();
+            }
+            part => out.push(part),
+        }
+    }
+    out
+}
+
 /// The bytes `texts` hold.
 pub(crate) fn bytes(texts: &IncludeTexts) -> usize {
     texts.iter().fold(0, |sum, (_, text)| sum.saturating_add(text.len()))
@@ -852,11 +868,12 @@ fn fate(file: &IncludedFile, to: &IncludeFolder, up: usize) -> std::result::Resu
     if name.starts_with(['/', '\\']) || Path::new(name).is_absolute() {
         return Err(format!("`{name}` is an absolute path, which feature code cannot include"));
     }
-    let place = to.dir.join(name);
     let (Some(from), Ok(text)) = (&file.path, &file.text) else {
+        let place = beside(&crate::cmd::file_io::resolved(&to.dir), name);
         let why = file.text.as_ref().err().cloned().unwrap_or_else(|| format!("`{name}` was not read"));
         return if file_access::check_read(&place).is_ok() && place.is_file() { Ok(Fate::Found) } else { Err(why) };
     };
+    let place = to.dir.join(name);
     if place.canonicalize().is_ok_and(|there| there == *from) {
         return Ok(Fate::Found);
     }
