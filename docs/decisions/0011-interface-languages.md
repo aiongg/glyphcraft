@@ -164,6 +164,8 @@ be pressed. In a window from the left `Way` gives back what it was given, to the
 - `icons::TURN` names the icons that point along the way one reads or show the window: the closed fold, "becomes", the
   panes, lists. Every other icon stays as it is: undo and redo, tools, sidebearings, alignment.
 - `way::as_it_is` draws a part from the left in every language.
+- A part nests its areas in the same way in both directions. Otherwise its controls get other ids, and a field loses the
+  keyboard when the language is changed while one types in it.
 
 ### What never mirrors
 

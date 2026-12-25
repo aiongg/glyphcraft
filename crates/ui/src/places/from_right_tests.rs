@@ -240,13 +240,41 @@ const VIEWS: [View; 10] = [
     ("Export", "release", &[]),
 ];
 
-/// What keeps its place from the left, by the start of its name, with the view it is in. The canvas and the row of weights are
-/// left out by where they stand.
-const STAYS: &[(&str, &str)] = &[
-    // The sides of a letter.
-    ("Glyphs, the table", "button `Sort by Left"),
-    ("Glyphs, the table", "button `Sort by Right"),
+/// What names a side, by a part of its name, with the view it is in: the two change places in the mirror, so that the first one
+/// is at the left of the second in every language.
+const SIDES: &[(&str, &str, &str)] = &[
+    ("Glyphs, the grid", "`Left sidebearing", "`Right sidebearing"),
+    ("Glyphs, the table", "`Left sidebearing", "`Right sidebearing"),
+    ("Glyphs, the table", "`Sort by Left", "`Sort by Right"),
+    ("Glyphs, the table", " Left:", " Right:"),
+    ("Glyphs, the table", " Left group:", " Right group:"),
+    ("Edit", "`Left sidebearing", "`Right sidebearing"),
+    ("Edit", "`Flip Horizontal", "`Flip Vertical"),
 ];
+
+/// What does not turn, by the start of its name, with the view it is in: all of it moves along with its room. The canvas and the
+/// row of weights are left out by where they stand.
+const STAYS: &[(&str, &str)] = &[
+    // The numbers under the letter at each master, from light to bold.
+    ("Masters", "button `Left "),
+    ("Masters", "button `Width "),
+    ("Masters", "button `Right "),
+];
+
+/// The name in front of its value, as in "n Left: 50".
+fn head(name: &str) -> &str {
+    name.find(':').map_or(name, |end| &name[..=end])
+}
+
+/// The head of the name of the control on the other side of `name` in `view`.
+fn other_side(view: &str, name: &str) -> Option<String> {
+    let head = head(name);
+    let of_view = SIDES.iter().filter(|(of, ..)| *of == view);
+    of_view
+        .flat_map(|(_, one, other)| [(one, other), (other, one)])
+        .find(|(one, _)| head.contains(**one))
+        .map(|(one, other)| head.replace(*one, other))
+}
 
 /// Every control stands where it stands from the left, seen in a mirror, and none on another one that it leaves free there.
 #[test]
@@ -279,17 +307,45 @@ fn every_place_from_the_right_is_the_one_from_the_left_in_a_mirror() {
             if from_left.len() != from_right.len() {
                 faults.push(format!("{at}: {} controls from the left and {} from the right", from_left.len(), from_right.len()));
             }
-            let mut both = Vec::new();
+            let (mut both, mut moved) = (Vec::new(), None);
             for (key, (name, right)) in &from_right {
-                let Some((_, left)) = from_left.get(key) else {
-                    faults.push(format!("{at}: {name} is not there from the left"));
-                    continue;
+                let left = match from_left.get(key) {
+                    Some((_, left)) => left,
+                    None => {
+                        let Some((_, left)) = from_left.values().find(|(other, _)| other == name) else {
+                            faults.push(format!("{at}: {name} is not there from the left"));
+                            continue;
+                        };
+                        faults.push(format!("{at}: {name} has another id from the left"));
+                        left
+                    }
                 };
-                both.push((name, *left, *right));
-                let stays = STAYS.iter().any(|(of, start)| *of == view && name.starts_with(start));
-                if stays || still.iter().any(|room| room.contains(right.center())) {
+                if still.iter().any(|room| room.contains(right.center())) {
+                    both.push((name, *left, *right));
                     continue;
                 }
+                if STAYS.iter().any(|(of, start)| *of == view && name.starts_with(start)) {
+                    both.push((name, *left, *right));
+                    let by = right.min - left.min;
+                    let first = *moved.get_or_insert(by);
+                    if (by - first).abs().max_elem() > 2.0 {
+                        faults.push(format!("{at}: {name} moves by {by:?} and what stands beside it by {first:?}"));
+                    }
+                    continue;
+                }
+                // The control whose place it has in the mirror: itself, or the one of the other side in the same line.
+                let left = match other_side(view, name) {
+                    None => left,
+                    Some(other) => {
+                        let beside = |(name, at): &&(String, Rect)| head(name) == other && (at.top() - left.top()).abs() <= 2.0;
+                        let Some((_, left)) = from_left.values().find(beside) else {
+                            faults.push(format!("{at}: {name} has no `{other}` beside it from the left"));
+                            continue;
+                        };
+                        left
+                    }
+                };
+                both.push((name, *left, *right));
                 let mirrored = Rect::from_min_max(pos2(width - left.right(), left.top()), pos2(width - left.left(), left.bottom()));
                 let off = (right.min - mirrored.min).abs().max((right.max - mirrored.max).abs());
                 if off.max_elem() > 2.0 {
