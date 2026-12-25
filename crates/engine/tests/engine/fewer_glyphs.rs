@@ -320,7 +320,7 @@ fn removing_a_glyph_takes_its_rules_out_in_the_same_step() {
     assert_eq!(reply["rulesRemoved"].as_array().unwrap().len(), 4, "{reply}");
     assert_eq!(code(&s, "liga").as_deref(), Some("sub f f i by f_f_i;"));
     assert_eq!(code(&s, "calt").as_deref(), Some("ignore sub [a b]' c;\nsub a' c by a.alt;"));
-    assert_eq!(code(&s, "rclt").as_deref(), Some("sub [a c]' f by @Alt;"));
+    assert_eq!(code(&s, "rclt").as_deref(), Some("sub [a c]' f by @Alt; ignore sub b' f;"));
     assert_eq!(code(&s, "kern").as_deref(), Some("pos [a] c -20;"));
     assert!(s.font().unwrap().features.classes.iter().any(|c| c.name == "Alt" && c.code == "a.alt c.alt"));
     run(&mut s, "edit.undo", json!({}));

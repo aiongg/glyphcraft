@@ -84,6 +84,50 @@ fn a_language_without_its_rules_keeps_its_statements() {
     assert_eq!(taken.rules.len(), 1);
 }
 
+/// Entries that are off are in no font, so they keep nothing for those that are on; automatic ones are written anew.
+#[test]
+fn entries_that_are_off_or_automatic_keep_no_language_and_no_feature() {
+    let turkish = |rule: &str| format!("script latn;\nlanguage TRK;\n{rule}");
+    let off = |entry: Snippet| Snippet { disabled: true, ..entry };
+    let automatic = |entry: Snippet| Snippet { automatic: true, ..entry };
+    let start = entry("Start", "languagesystem latn dflt;");
+    let liga = entry("liga", "sub a c by i;");
+    let locl = entry("locl", &turkish("sub a by b.sc;"));
+    let kept = turkish("ignore sub .notdef'; ");
+    let gone = HashSet::from(["b.sc"]);
+    let taken = |prefixes: &[&Snippet], features: &[&Snippet]| {
+        let list = |entries: &[&Snippet]| entries.iter().map(|e| (*e).clone()).collect::<Vec<_>>();
+        let mut font = font();
+        font.features = Arc::new(Features { prefixes: list(prefixes), features: list(features), ..Features::default() });
+        take_out(&font, None, &gone).unwrap()
+    };
+
+    let ss09 = off(entry("ss09", &turkish("sub b by c;")));
+    let found = taken(&[&start], &[&liga, &locl, &ss09]);
+    assert_eq!(codes(&found.features.features)[1..], [("locl", kept.as_str()), ("ss09", ss09.code.as_str())]);
+
+    // A language system that is off lists nothing.
+    let listed = off(entry("More", "languagesystem latn TRK;"));
+    let found = taken(&[&start, &listed], &[&liga, &locl]);
+    assert_eq!(codes(&found.features.features)[1..], [("locl", kept.as_str())]);
+
+    // `aalt` loses the line of a feature that is only there switched off; one that is off itself loses its rules too.
+    let aalt = entry("aalt", "feature liga;\nfeature ss01;");
+    let ss01 = entry("ss01", "sub b by b.sc;");
+    let other = off(entry("ss01", "sub b by c;\nsub c by b.sc;"));
+    let found = taken(&[&start], &[&aalt, &liga, &ss01, &other]);
+    assert_eq!(codes(&found.features.features), [("aalt", "feature liga;"), ("liga", "sub a c by i;"), ("ss01", "sub b by c;")]);
+    assert_eq!(found.rules.len(), 2);
+
+    // The rule goes into the entry written by hand, whatever the automatic one before it had or still has.
+    let ss02 = entry("ss02", &turkish("sub b by b.sc;"));
+    for rule in ["sub a by b.sc;", "sub a by b.sc;\nsub f by i;"] {
+        let written = automatic(entry("locl", &turkish(rule)));
+        let found = taken(&[&start], &[&liga, &written, &ss02]);
+        assert_eq!(codes(&found.features.features)[1..], [("locl", written.code.as_str()), ("ss02", kept.as_str())]);
+    }
+}
+
 /// A name used in several places is one error, which says so; other errors stay as they are.
 #[test]
 fn a_name_that_no_glyph_has_is_told_once() {

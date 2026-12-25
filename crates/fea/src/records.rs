@@ -146,8 +146,9 @@ impl Records {
     }
 
     /// The records that go though text would then find another one, which has features. `gone` tells the
-    /// blocks that go.
-    pub(crate) fn lost(self, gone: impl Fn(usize) -> bool) -> Vec<Lost> {
+    /// blocks that go, and `remade` those that are written anew: such a block may lose a record's last rule
+    /// then, so none is relied on to keep one, and none is chosen for it.
+    pub(crate) fn lost(self, gone: impl Fn(usize) -> bool, remade: impl Fn(usize) -> bool) -> Vec<Lost> {
         let Self { mut declared, mut sections, parts, .. } = self;
         if declared.is_empty() {
             declared.insert((DEFAULT_SCRIPT, DEFAULT_LANGUAGE));
@@ -176,15 +177,20 @@ impl Records {
         }
         let mut out = Vec::new();
         for table in [SUBSTITUTES, POSITIONS] {
-            let (mut lost, mut held) = (BTreeSet::new(), BTreeSet::new());
+            // `held` by what stays, and `any` by blocks written anew too.
+            let (mut lost, mut held, mut any) = (BTreeSet::new(), BTreeSet::new(), BTreeSet::new());
             for feature in sections.chunk_by(same) {
                 lost.extend(registered(&declared, feature, table, |s| s.full).into_keys());
-                held.extend(registered(&declared, feature, table, |s| s.kept).into_keys());
+                let kept = registered(&declared, feature, table, |s| s.kept);
+                any.extend(kept.keys().copied());
+                if !feature.first().is_some_and(|s| remade(s.block)) {
+                    held.extend(kept.into_keys());
+                }
             }
-            let scripts: BTreeSet<Tag> = held.iter().map(|(script, _)| *script).collect();
+            let scripts: BTreeSet<Tag> = any.iter().map(|(script, _)| *script).collect();
             lost.retain(|&(script, language)| {
                 let another = if scripts.contains(&script) {
-                    language != DEFAULT_LANGUAGE && held.contains(&(script, DEFAULT_LANGUAGE))
+                    language != DEFAULT_LANGUAGE && any.contains(&(script, DEFAULT_LANGUAGE))
                 } else {
                     scripts.contains(&DEFAULT_SCRIPT) || scripts.contains(&LATIN)
                 };
@@ -193,6 +199,9 @@ impl Records {
             for feature in sections.chunk_by_mut(same) {
                 if lost.is_empty() {
                     break;
+                }
+                if feature.first().is_some_and(|s| remade(s.block)) {
+                    continue;
                 }
                 let mut keeps = false;
                 for (system, from) in registered(&declared, feature, table, |s| s.full) {

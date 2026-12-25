@@ -626,6 +626,32 @@ fn a_font_compiled_without_glyphs_shapes_the_others_as_the_full_one() {
     }
 }
 
+/// Also where the full font passes through a glyph that the smaller ones lack, both ways to make them agree.
+#[test]
+fn rules_that_lose_their_result_stop_the_same_text_by_both_ways() {
+    for code in [
+        "feature calt { sub a' b by b.sc; sub a' by c; } calt;",
+        "feature calt { sub [a b]' c by [a.sc b.sc]; sub [a b]' by d; } calt;",
+        "feature calt { sub f' i' a by f_i; sub f' by c; sub i' by d; } calt;",
+        "feature calt { sub a' b by c b.sc; sub b' c from [b.sc f_i]; sub [a b]' by d; } calt;",
+        "feature calt { except a b sub b by b.sc; sub b' by c; } calt;",
+        "feature calt { except c a sub [a b] by [a.sc b.sc]; sub [a b]' by d; } calt;",
+        "feature rclt { rsub [a c]' b by [b.sc d]; rsub [a c]' by f; } rclt;",
+        "feature rclt { rsub a' b by b.sc; rsub a' by f; } rclt;",
+        "lookup l { pos a b.sc 5; } l; feature kern { pos a' lookup l b; pos a' 7; } kern;",
+    ] {
+        let of = |order: &GlyphOrder| compiled(code, order, false).unwrap_or_else(|why| panic!("{code}: {why:#?}"));
+        let fonts = [of(&FEWER), of(&CROWDED)];
+        let [cut, rewritten] = fonts.map(|c| {
+            let tags: Vec<Tag> = c.features.iter().map(|feature| feature.tag).collect();
+            Shaper::new(font(kept(), [c.gsub, c.gpos, c.gdef]), &tags, None)
+        });
+        for text in texts(code, 3) {
+            assert_eq!(rewritten.shape(&text), cut.shape(&text), "{code}: {text:?}");
+        }
+    }
+}
+
 /// `a` becomes `b` by way of a glyph the font does not have: nothing leads to `b` then.
 #[test]
 fn a_step_through_a_left_out_glyph_leaves_the_first_one() {

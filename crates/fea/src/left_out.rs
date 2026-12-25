@@ -20,6 +20,8 @@
 //! | `<anchor …> mark @TOP` of a mark class left empty | goes; the rule goes with the last one |
 //! | a lookup or feature block that has lost a rule and does nothing more | goes, with the class and anchor definitions in it kept, and what a lookup block set for the rules of its feature behind it: `script`, `language` and `lookupflag` |
 //! | a call of such a lookup | goes; a contextual rule left without any becomes an `ignore` rule, as its text still keeps the later rules of its lookup from applying |
+//! | `sub a' b by a.sc;`, a contextual rule without its result | `ignore sub a' b;`, for the same reason; when only some glyphs of a class lose theirs, an `ignore` rule for those stands behind it |
+//! | `rsub a' b by a.sc;` | `rsub a' b by a;`, which stops the later rules too |
 //! | `except … sub …;` whose rule goes | becomes the `ignore` rule it begins with |
 //! | `lookupflag` with an empty set of marks | `IgnoreMarks`, which skips the same glyphs |
 //! | `GlyphClassDef`, `Attach`, ligature carets, `vmtx` values | lose the glyph |
@@ -145,9 +147,17 @@ pub struct Cut {
 /// What `files` lose without the glyphs `order` leaves out ([`GlyphOrder::with_left_out`]), with
 /// places in the files as written, for code that is compiled with
 /// [`crate::CompileRequest::lookup_per_rule_type`] or without. A file included in a block is not read.
-pub fn left_out_rules(files: &VirtualFiles, order: &GlyphOrder, limits: &Limits, lookup_per_rule_type: bool) -> Result<Cut, Vec<Diagnostic>> {
+/// The files `remade` names are written anew afterwards: no rule in them is relied on or written to keep a
+/// language's record.
+pub fn left_out_rules(
+    files: &VirtualFiles,
+    order: &GlyphOrder,
+    limits: &Limits,
+    lookup_per_rule_type: bool,
+    remade: &HashSet<&str>,
+) -> Result<Cut, Vec<Diagnostic>> {
     let (root, files) = crate::resolve::load(files, limits)?;
-    cut(&root, &files, order, limits, Purpose { source: true, lookup_per_rule_type })
+    rewrites(&root, &files, order, limits, Purpose { source: true, lookup_per_rule_type }, remade)
 }
 
 /// What the rewritten code is for.
@@ -168,6 +178,17 @@ fn plain(name: &str) -> String {
 /// What the code reached from `root` loses without the glyphs `order` leaves out. Refused: classes that hold
 /// more than the limit together, and more rewritten code than the files may hold.
 pub(crate) fn cut(root: &str, files: &Loaded, order: &GlyphOrder, limits: &Limits, purpose: Purpose) -> Result<Cut, Vec<Diagnostic>> {
+    rewrites(root, files, order, limits, purpose, &HashSet::new())
+}
+
+fn rewrites(
+    root: &str,
+    files: &Loaded,
+    order: &GlyphOrder,
+    limits: &Limits,
+    purpose: Purpose,
+    remade: &HashSet<&str>,
+) -> Result<Cut, Vec<Diagnostic>> {
     if !order.leaves_out() {
         return Ok(Cut::default());
     }
@@ -205,7 +226,7 @@ pub(crate) fn cut(root: &str, files: &Loaded, order: &GlyphOrder, limits: &Limit
     };
     pass.file(root, 0);
     pass.refused()?;
-    pass.finish()
+    pass.finish(remade)
 }
 
 /// A glyph of a class.
@@ -305,6 +326,8 @@ struct Rule {
     output: Vec<Item>,
     by: bool,
     from: bool,
+    /// Where `by` or `from` stands.
+    result: Option<usize>,
     /// It has a value, an anchor or a number.
     values: bool,
     ligature: bool,
@@ -1022,8 +1045,13 @@ impl<'a> Pass<'a> {
             _ => RuleKind::Ligature,
         };
         self.note(at.file, at.span.start, kind);
+        let in_context = kind == RuleKind::Context;
         if rule.lost() {
-            return self.goes(at, rule.needs());
+            return match rule.input.iter().any(|item| item.class.lost()) {
+                false if in_context => self.stops(at, head, &rule, marks),
+                false if reverse => self.stays_itself(at, &rule),
+                _ => self.goes(at, rule.needs()),
+            };
         }
         match pairing(&rule) {
             Pairing::None => {
@@ -1033,8 +1061,19 @@ impl<'a> Pass<'a> {
                 self.calls(at, head, &rule);
             }
             Pairing::Rows(paired, rows) => {
+                // The glyphs replaced that stay but lose what replaces them.
+                let target = paired.first().copied();
+                let without: Vec<usize> =
+                    target.into_iter().flat_map(|item| item.class.left()).filter(|row| rows.binary_search(row).is_err()).collect();
+                if reverse && !without.is_empty() {
+                    return self.stays_itself(at, &rule);
+                }
                 if rows.is_empty() {
-                    return self.goes(at, rule.needs());
+                    return if in_context && !without.is_empty() { self.stops(at, head, &rule, marks) } else { self.goes(at, rule.needs()) };
+                }
+                if let Some(target) = target.filter(|_| in_context && !without.is_empty()) {
+                    let pattern = self.pattern(at.text, &rule, target, &without, marks);
+                    self.edit(at.file, at.span.end.saturating_sub(1)..at.span.end, format!("; ignore sub {pattern};"));
                 }
                 for item in rule.items() {
                     if paired.iter().any(|p| std::ptr::eq(*p, item)) {
@@ -1061,6 +1100,78 @@ impl<'a> Pass<'a> {
                 self.edit(at.file, item.range.end..item.range.end, "'");
             }
         }
+    }
+
+    /// The contextual rule at `at` has lost its result. Its context still keeps the later rules of the lookup from
+    /// applying, so it becomes an `ignore` rule. With `marks` all its glyphs are marked, which the text does not say.
+    fn stops(&mut self, at: &At<'_>, head: Tok, rule: &Rule, marks: bool) {
+        let Some(result) = rule.result else { return self.goes(at, rule.needs()) };
+        self.report(at, rule.needs());
+        self.edit(at.file, head.start..head.start, "ignore ");
+        for item in &rule.input {
+            self.trim(at.file, item);
+            if marks {
+                self.edit(at.file, item.range.end..item.range.end, "'");
+            }
+        }
+        self.edit(at.file, result..at.span.end.saturating_sub(1), " ");
+    }
+
+    /// The reverse chaining rule at `at` has lost its result, for some of its glyphs or all. Those become themselves,
+    /// which keeps the later rules of the lookup from them.
+    fn stays_itself(&mut self, at: &At<'_>, rule: &Rule) {
+        let marked = rule.marked();
+        let targets: Vec<&Item> = rule.input.iter().filter(|item| item.marked == marked).collect();
+        let ([target], [result]) = (targets.as_slice(), rule.output.as_slice()) else { return self.goes(at, rule.needs()) };
+        if target.class.unread || target.class.unknown {
+            return self.goes(at, rule.needs());
+        }
+        // One glyph is the result for all; else the two classes go in pairs.
+        let one = result.class.members.len() == 1;
+        let mut replaced = false;
+        let names: Vec<Rc<str>> = target
+            .class
+            .left()
+            .filter_map(|row| {
+                let to = result.class.members.get(if one { 0 } else { row }).filter(|m| !m.gone);
+                replaced |= to.is_some();
+                to.or_else(|| target.class.members.get(row)).map(|m| Rc::clone(&m.name))
+            })
+            .collect();
+        let list = self.list(names.iter().map(|name| &**name));
+        self.edit(at.file, result.range.clone(), if target.is_class { format!("[{list}]") } else { list });
+        for item in &rule.input {
+            self.trim(at.file, item);
+        }
+        if replaced { self.effect() } else { self.report(at, rule.needs()) }
+    }
+
+    /// The input of `rule` as a pattern, with the glyphs of `target` at `rows` alone; `marks` as for [`Self::stops`].
+    fn pattern(&mut self, text: &str, rule: &Rule, target: &Item, rows: &[usize], marks: bool) -> String {
+        let mut out: Vec<String> = Vec::with_capacity(rule.input.len());
+        for item in &rule.input {
+            let written = |range: &Range<usize>| text.get(range.clone()).unwrap_or_default().to_string();
+            let mut glyphs = if std::ptr::eq(item, target) {
+                let names = self.list(item.class.names(rows.iter().copied()));
+                if rows.len() == 1 { names } else { format!("[{names}]") }
+            } else if item.class.gone == 0 || item.elements.is_empty() {
+                written(&item.range)
+            } else {
+                let mut left: Vec<String> = Vec::with_capacity(item.elements.len());
+                for element in item.elements.iter().filter(|e| !e.class.lost()) {
+                    left.push(match element.named || element.class.gone == 0 {
+                        true => written(&element.range),
+                        false => self.list(element.class.names(element.class.left())),
+                    });
+                }
+                format!("[{}]", left.join(" "))
+            };
+            if marks || item.marked {
+                glyphs.push('\'');
+            }
+            out.push(glyphs);
+        }
+        out.join(" ")
     }
 
     fn position(&mut self, at: &At<'_>, head: Tok, rest: &[Tok], enumerated: bool) {
@@ -1255,8 +1366,11 @@ impl<'a> Pass<'a> {
                     let next_word = next.map_or("", |t| word(text, t));
                     i = behind;
                     match name {
-                        "by" => rule.by = true,
-                        "from" => rule.from = true,
+                        "by" | "from" => {
+                            rule.by |= name == "by";
+                            rule.from |= name == "from";
+                            rule.result.get_or_insert(tok.start);
+                        }
                         "NULL" => rule.values |= positions,
                         "lookup" => {
                             if let (Some(next), Some(item)) = (next, rule.input.last_mut()) {
@@ -1502,7 +1616,10 @@ impl<'a> Pass<'a> {
                 }
             },
             Insert::Ignore { positioning, parted } => {
-                let glyph = self.order.names().first().map(|name| plain(name)).unwrap_or_default();
+                // The glyph that text has least; a font without `.notdef` has a first one.
+                let notdef = ".notdef";
+                let first = self.order.names().first().map(String::as_str).filter(|_| !self.order.has_name(notdef));
+                let glyph = plain(first.unwrap_or(notdef));
                 let rule = |positioning: bool| format!("ignore {} {glyph}'; ", if positioning { "pos" } else { "sub" });
                 if parted { rule(!positioning) + &rule(positioning) } else { rule(positioning) }
             }
@@ -1511,7 +1628,7 @@ impl<'a> Pass<'a> {
     }
 
     /// Which features go, and every rewrite in order.
-    fn finish(mut self) -> Result<Cut, Vec<Diagnostic>> {
+    fn finish(mut self, remade: &HashSet<&str>) -> Result<Cut, Vec<Diagnostic>> {
         let is = |block: &Block, kind: BlockKind| block.kind == kind;
         for block in self.blocks.iter_mut().filter(|b| is(b, BlockKind::Feature) && b.features.is_empty()) {
             block.gone = block.spent();
@@ -1546,7 +1663,11 @@ impl<'a> Pass<'a> {
 
         let mut inserts: BTreeMap<(usize, usize), String> = BTreeMap::new();
         let records = std::mem::take(&mut self.records);
-        for lost in records.lost(|block| self.blocks.get(block).is_some_and(|b| b.gone)) {
+        let is_remade = |block: usize| {
+            let file = self.blocks.get(block).and_then(|b| self.texts.get(b.file));
+            file.is_some_and(|(path, _)| remade.contains(*path))
+        };
+        for lost in records.lost(|block| self.blocks.get(block).is_some_and(|b| b.gone), is_remade) {
             let text = self.inserted(Insert::Ignore { positioning: lost.positioning, parted: false }, &mut 0);
             self.written = self.written.saturating_add(text.len());
             self.refused()?;
