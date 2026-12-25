@@ -106,7 +106,7 @@ fn palette_commands_edit_the_font_palettes_and_keep_every_palette_the_same_lengt
     refused(&mut s, "colorPalette.setColor", json!({"index": 0, "color": "red"}), "#RRGGBB");
     refused(&mut s, "colorPalette.setColor", json!({"palette": 5, "index": 0, "color": "#FFFFFF"}), "palette 5");
     refused(&mut s, "colorPalette.setColor", json!({"index": 9, "color": "#FFFFFF"}), "color 9");
-    refused(&mut s, "colorPalette.addColor", json!({"colors": ["#FFFFFF"]}), "2 palettes");
+    refused(&mut s, "colorPalette.addColor", json!({"colors": ["#FFFFFF"]}), "one color for each palette: it has 1 for 2");
     refused(&mut s, "colorPalette.addColor", json!({"color": "#FFFFFF", "colors": ["#FFFFFF", "#FFFFFF"]}), "not both");
     refused(&mut s, "colorPalette.addPalette", json!({"copyFrom": 7}), "palette 7");
     refused(&mut s, "colorPalette.removeColor", json!({"index": 3}), "color 3");

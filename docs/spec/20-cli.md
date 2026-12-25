@@ -2048,7 +2048,8 @@ glyphcraft-cli sources merge BASE OTHER (--take ID,... | --take-all) [--parts LI
 - Parts: `glyphs`, `info` (Font Info fields), `masters`, `instances`, `axes`, `kerning` (pairs and
   groups), `features` (feature code, classes, prefixes).
 - Glyphs match by name; masters and instances by axis location, then by name. A glyph whose
-  outlines and code points are unchanged under a new name is reported as renamed.
+  code points, and whose outlines at the masters both sources have, are unchanged under a new name is
+  reported as renamed.
 - Per glyph and master, `diff` reports outlines (with `--tolerance`), components, anchors,
   metrics, code points and glyph properties; for the other parts, each field with both values.
 - Every change has an id. `merge` applies the chosen ids from OTHER to BASE and writes BASE's
