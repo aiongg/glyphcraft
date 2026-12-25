@@ -323,7 +323,7 @@ fn finite(seg: &PathSeg) -> bool {
 }
 
 /// Answers whether points are ink, within a budget of segment visits.
-struct Ink<'a> {
+pub(crate) struct Ink<'a> {
     path: &'a BezPath,
     cost: usize,
     left: usize,
@@ -331,14 +331,24 @@ struct Ink<'a> {
     short: bool,
 }
 
-impl Ink<'_> {
+impl<'a> Ink<'a> {
+    /// The fill of `path`, for at most `left` segment visits.
+    pub(crate) fn new(path: &'a BezPath, left: usize) -> Self {
+        Self { path, cost: path.elements().len().max(1), left, short: false }
+    }
+
+    /// The segment visits that are left; 0 when one was refused.
+    pub(crate) fn left(&self) -> usize {
+        if self.short { 0 } else { self.left }
+    }
+
     /// Whether `p` is ink; `None` once the budget is spent.
-    fn at(&mut self, p: Point) -> Option<bool> {
+    pub(crate) fn at(&mut self, p: Point) -> Option<bool> {
         self.spend(self.cost)?;
         Some(self.path.winding(p) != 0)
     }
 
-    fn spend(&mut self, n: usize) -> Option<()> {
+    pub(crate) fn spend(&mut self, n: usize) -> Option<()> {
         let left = self.left.checked_sub(n);
         self.short |= left.is_none();
         self.left = left?;
@@ -378,7 +388,7 @@ pub(crate) fn find(parts: &[Part], ink: &BezPath, options: &StemOptions) -> Vec<
 /// `work` runs out it is left at 0 and the stems found so far are returned.
 pub(crate) fn find_within(parts: &[Part], ink: &BezPath, options: &StemOptions, work: &mut usize) -> Vec<Found> {
     let start = (*work).min(MAX_WORK);
-    let mut ink = Ink { path: ink, cost: ink.elements().len().max(1), left: start, short: false };
+    let mut ink = Ink::new(ink, start);
     let found = find_with(parts, &mut ink, options);
     *work = if ink.short && start == *work { 0 } else { work.saturating_sub(start.saturating_sub(ink.left)) };
     found
@@ -439,7 +449,7 @@ fn sane(o: &StemOptions) -> Option<StemOptions> {
 }
 
 /// Whether `seg` is a line or a curve that keeps within [`STRAIGHT_TOLERANCE`] of its chord.
-fn straight(seg: &PathSeg) -> bool {
+pub(crate) fn straight(seg: &PathSeg) -> bool {
     let near = |a: Point, b: Point, ctrl: &[Point]| {
         let len = a.distance(b);
         if len <= 0.0 {

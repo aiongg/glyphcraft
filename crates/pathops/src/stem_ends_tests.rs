@@ -1,0 +1,210 @@
+//! Ends of stems, letter by letter: which corners are found, on which nodes, and why there are none.
+#![allow(clippy::unwrap_used, clippy::indexing_slicing)]
+
+use super::*;
+use crate::{Node, NodeKind};
+
+/// A closed contour of lines.
+fn poly(points: &[(f64, f64)]) -> Contour {
+    Contour::new(true, points.iter().map(|&(x, y)| Node::new(Point::new(x, y), NodeKind::Line)).collect())
+}
+
+fn bar(x0: f64, y0: f64, x1: f64, y1: f64) -> Contour {
+    poly(&[(x0, y0), (x1, y0), (x1, y1), (x0, y1)])
+}
+
+/// A contour of lines and, with two more points before an end, curves.
+fn drawn(parts: &[&[(f64, f64)]]) -> Contour {
+    let mut nodes = Vec::new();
+    for part in parts {
+        let (end, handles) = part.split_last().unwrap();
+        nodes.extend(handles.iter().map(|&(x, y)| Node::new(Point::new(x, y), NodeKind::OffCurve)));
+        nodes.push(Node::new(Point::new(end.0, end.1), if handles.is_empty() { NodeKind::Line } else { NodeKind::Curve }));
+    }
+    Contour::new(true, nodes)
+}
+
+fn at(y: f64, head: bool) -> EndOptions {
+    EndOptions { low: y - 10.0, high: y + 10.0, head, em: 1000.0 }
+}
+
+fn ends(contours: &[Contour], options: &EndOptions) -> Ends {
+    stem_ends(contours, options, &mut { usize::MAX }).unwrap()
+}
+
+/// Each end as its left and right node, a node of the level edge as (contour, node), and whether it is whole.
+type Told = (Option<(usize, usize)>, Option<(usize, usize)>, bool);
+
+fn told(found: &Ends) -> Vec<Told> {
+    let node = |c: Option<EndCorner>| c.map(|c| (c.contour, c.node));
+    found.ends.iter().map(|e| (node(e.left), node(e.right), e.whole)).collect()
+}
+
+fn letter_n() -> Contour {
+    drawn(&[
+        &[(0.0, 0.0)],
+        &[(80.0, 0.0)],
+        &[(80.0, 380.0)],
+        &[(100.0, 420.0), (160.0, 440.0), (240.0, 440.0)],
+        &[(320.0, 440.0), (400.0, 420.0), (400.0, 380.0)],
+        &[(400.0, 0.0)],
+        &[(480.0, 0.0)],
+        &[(480.0, 380.0)],
+        &[(480.0, 470.0), (380.0, 520.0), (240.0, 520.0)],
+        &[(160.0, 520.0), (100.0, 490.0), (80.0, 450.0)],
+        &[(80.0, 500.0)],
+        &[(0.0, 500.0)],
+    ])
+}
+
+fn letter_e() -> Contour {
+    poly(&[
+        (0.0, 0.0),
+        (400.0, 0.0),
+        (400.0, 80.0),
+        (80.0, 80.0),
+        (80.0, 310.0),
+        (350.0, 310.0),
+        (350.0, 390.0),
+        (80.0, 390.0),
+        (80.0, 620.0),
+        (400.0, 620.0),
+        (400.0, 700.0),
+        (0.0, 700.0),
+    ])
+}
+
+/// The path runs the other way.
+fn turned(mut c: Contour) -> Contour {
+    c.nodes.reverse();
+    c
+}
+
+#[test]
+fn every_letter_has_the_ends_it_should() {
+    let one = |l, r| (Some((0, l)), Some((0, r)), true);
+    let v = poly(&[(200.0, 0.0), (300.0, 0.0), (500.0, 700.0), (400.0, 700.0), (250.0, 160.0), (100.0, 700.0), (0.0, 700.0)]);
+    let slab = poly(&[(-50.0, 0.0), (130.0, 0.0), (130.0, 40.0), (80.0, 40.0), (80.0, 700.0), (0.0, 700.0), (0.0, 40.0), (-50.0, 40.0)]);
+    // A bowl hangs on the stem, whose right side goes on for a little below it.
+    let b = drawn(&[
+        &[(0.0, 0.0)],
+        &[(80.0, 0.0)],
+        &[(80.0, 50.0)],
+        &[(120.0, 10.0), (170.0, -10.0), (240.0, -10.0)],
+        &[(380.0, -10.0), (460.0, 100.0), (460.0, 250.0)],
+        &[(460.0, 400.0), (380.0, 510.0), (240.0, 510.0)],
+        &[(170.0, 510.0), (120.0, 490.0), (80.0, 450.0)],
+        &[(80.0, 706.0)],
+        &[(0.0, 706.0)],
+    ]);
+    let leaning = poly(&[(0.0, 0.0), (80.0, 0.0), (230.0, 700.0), (150.0, 700.0)]);
+    let i = [bar(0.0, 0.0, 80.0, 500.0), bar(0.0, 600.0, 80.0, 700.0)];
+    type Case<'a> = (&'a str, &'a [Contour], f64, bool, Vec<Told>);
+    let cases: [Case; 15] = [
+        ("n, feet", &[letter_n()], 0.0, false, vec![one(0, 1), one(9, 10)]),
+        ("n, head", &[letter_n()], 500.0, true, vec![one(19, 18)]),
+        ("I, foot", &[bar(0.0, 0.0, 80.0, 700.0)], 0.0, false, vec![one(0, 1)]),
+        ("I, head", &[bar(0.0, 0.0, 80.0, 700.0)], 700.0, true, vec![one(3, 2)]),
+        ("E, foot: the crossbar goes on", &[letter_e()], 0.0, false, vec![(Some((0, 0)), None, false)]),
+        ("E, head", &[letter_e()], 700.0, true, vec![(Some((0, 11)), None, false)]),
+        ("V, heads", std::slice::from_ref(&v), 700.0, true, vec![one(6, 5), one(3, 2)]),
+        ("b, foot", std::slice::from_ref(&b), 0.0, false, vec![one(0, 1)]),
+        ("b, head, 6 above the height", std::slice::from_ref(&b), 700.0, true, vec![one(16, 15)]),
+        ("leaning, foot", std::slice::from_ref(&leaning), 0.0, false, vec![one(0, 1)]),
+        ("leaning, head", std::slice::from_ref(&leaning), 700.0, true, vec![one(3, 2)]),
+        ("i at the x-height", &i, 500.0, true, vec![one(3, 2)]),
+        ("the dot of i is no stem", &i, 700.0, true, vec![]),
+        ("a drawn serif, foot", std::slice::from_ref(&slab), 0.0, false, vec![one(0, 1)]),
+        ("a drawn serif, head", std::slice::from_ref(&slab), 700.0, true, vec![one(5, 4)]),
+    ];
+    for (what, contours, y, head, wanted) in cases {
+        let found = ends(contours, &at(y, head));
+        assert_eq!(told(&found), wanted, "{what}: {found:?}");
+        assert!(!found.ends.is_empty() || !found.missed.is_empty(), "{what}: no end and no reason");
+    }
+    // Where the serif leaves the stem, on both sides.
+    let found = ends(&[slab], &at(0.0, false));
+    let sides = [found.ends[0].left, found.ends[0].right].map(|c| c.unwrap().drawn);
+    assert_eq!(sides, [Some(6), Some(3)]);
+    assert!([ends(&[letter_n()], &at(0.0, false)).ends[0].left].iter().all(|c| c.unwrap().drawn.is_none()));
+}
+
+#[test]
+fn an_end_that_is_none_has_its_reason() {
+    let round = drawn(&[
+        &[(0.0, 40.0)],
+        &[(0.0, 20.0), (20.0, 0.0), (40.0, 0.0)],
+        &[(60.0, 0.0), (80.0, 20.0), (80.0, 40.0)],
+        &[(80.0, 700.0)],
+        &[(0.0, 700.0)],
+    ]);
+    let v = poly(&[(200.0, 0.0), (300.0, 0.0), (500.0, 700.0), (400.0, 700.0), (250.0, 160.0), (100.0, 700.0), (0.0, 700.0)]);
+    let cases: [(&str, Vec<Contour>, NoEnd); 7] = [
+        ("nothing there", vec![bar(0.0, 300.0, 80.0, 700.0)], NoEnd::Nothing),
+        ("a round end", vec![round], NoEnd::Round),
+        ("cut at an angle", vec![poly(&[(0.0, 0.0), (80.0, 30.0), (80.0, 700.0), (0.0, 700.0)])], NoEnd::Slanted),
+        ("a point where two strokes meet", vec![v], NoEnd::Joined),
+        ("a lying bar", vec![bar(0.0, 0.0, 400.0, 80.0)], NoEnd::NoStem),
+        ("clockwise", vec![turned(bar(0.0, 0.0, 80.0, 700.0))], NoEnd::Direction),
+        // The corners at the foot are where the bars cross the stem's sides.
+        ("no node of its own", vec![bar(0.0, -40.0, 80.0, 700.0), turned(bar(-50.0, -60.0, 130.0, 0.0))], NoEnd::Overlap),
+    ];
+    for (what, contours, why) in cases {
+        let found = ends(&contours, &at(0.0, false));
+        assert_eq!((told(&found), found.missed.iter().max().copied()), (vec![], Some(why)), "{what}");
+    }
+}
+
+/// A letter of overlapping shapes points back at its own nodes: the stem's, not the bar's, where both have the corner.
+#[test]
+fn overlapping_shapes_give_their_own_nodes() {
+    let parts = [bar(0.0, 0.0, 400.0, 80.0), bar(0.0, 0.0, 80.0, 700.0), bar(0.0, 620.0, 400.0, 700.0), bar(0.0, 310.0, 350.0, 390.0)];
+    assert_eq!(told(&ends(&parts, &at(0.0, false))), vec![(Some((1, 0)), None, false)]);
+    assert_eq!(told(&ends(&parts, &at(700.0, true))), vec![(Some((1, 3)), None, false)]);
+    // An H of three bars.
+    let h = [bar(80.0, 300.0, 520.0, 360.0), bar(520.0, 0.0, 600.0, 700.0), bar(0.0, 0.0, 80.0, 700.0)];
+    assert_eq!(told(&ends(&h, &at(0.0, false))), vec![(Some((2, 0)), Some((2, 1)), true), (Some((1, 0)), Some((1, 1)), true)]);
+}
+
+/// The same nodes on another master: at its own height, whatever that is, or no corner.
+#[test]
+fn a_seat_is_looked_at_on_the_other_master() {
+    let corner = EndCorner { contour: 0, node: 1, leaves: false, drawn: None };
+    let there = seat(&bar(20.0, 12.0, 220.0, 640.0), &corner, false).unwrap();
+    assert_eq!(there, Seat { at: Point::new(220.0, 12.0), side: 628.0, edge: 200.0, next: 0 });
+    let slanted = poly(&[(0.0, 0.0), (80.0, 30.0), (80.0, 700.0), (0.0, 700.0)]);
+    assert_eq!(seat(&slanted, &corner, false), Err(NoEnd::Slanted));
+    assert_eq!(seat(&bar(20.0, 0.0, 220.0, 640.0), &corner, true), Err(NoEnd::NoStem));
+    // A drawn serif: the corner is where the side of the stem would meet the level edge.
+    let slab = poly(&[(-50.0, 0.0), (130.0, 0.0), (130.0, 40.0), (80.0, 40.0), (80.0, 700.0), (0.0, 700.0), (0.0, 40.0), (-50.0, 40.0)]);
+    let left = EndCorner { contour: 0, node: 0, leaves: true, drawn: Some(6) };
+    let there = seat(&slab, &left, false).unwrap();
+    assert_eq!((there.at, there.side, there.edge), (Point::ZERO, 700.0, 130.0));
+}
+
+#[test]
+fn hostile_drawings_and_a_small_budget_end_quietly() {
+    let odd = [
+        vec![],
+        vec![Contour::new(true, vec![])],
+        vec![poly(&[(0.0, 0.0)])],
+        vec![poly(&[(0.0, 0.0), (0.0, 0.0), (0.0, 0.0)])],
+        vec![poly(&[(0.0, 0.0), (80.0, 0.0)])],
+        vec![Contour::new(false, bar(0.0, 0.0, 80.0, 700.0).nodes)],
+        vec![bar(-1e6, 0.0, 1e6, 1e6)],
+        vec![bar(0.0, 0.0, 80.0, 700.0), bar(0.0, 0.0, 80.0, 700.0)],
+    ];
+    for contours in odd {
+        for head in [false, true] {
+            let _ = stem_ends(&contours, &at(0.0, head), &mut { 1_000_000 });
+        }
+    }
+    let nan = Contour::new(true, vec![Node::new(Point::new(f64::NAN, 0.0), NodeKind::Line)]);
+    assert!(stem_ends(&[nan], &at(0.0, false), &mut { usize::MAX }).is_err());
+    let bad = EndOptions { low: f64::NAN, ..at(0.0, false) };
+    assert_eq!(ends(&[letter_n()], &bad).missed, vec![NoEnd::Nothing]);
+    // The budget runs out: it is left at 0, which is how a caller tells.
+    let mut work = 400;
+    let _ = stem_ends(&[letter_n()], &at(0.0, false), &mut work);
+    assert_eq!(work, 0);
+}
