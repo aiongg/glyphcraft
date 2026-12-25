@@ -115,7 +115,7 @@ one comes back to the window.
 | `weight_cluster` | glyphs that stand on each other, drawn at each stop of every axis instead of the letters |
 | `has_foot`, `foot` | the row at the bottom of the window; without them it is not there |
 | `key` | what a plain key does here. Name the key in the tooltip of the control that does the same, or in its row of a menu |
-| `read` | going over to what you keep for another font, before anybody asks for it: called in every pass, also while the place doesn’t show |
+| `read` | making ready what you keep for each font, before anybody asks for it: called whenever the window reads the font while the place shows. Another font may come before you show this one, so give nothing up here |
 | `open` | going to a thing of this place, from `cx.go("edit", json!({"tool": "space", "glyph": "n", "side": "left"}))` |
 | `settle` | forgetting your drag: the window made the change you had open an undo step |
 | `hidden` | stopping what works for you on other threads: the slot shows another place now |
