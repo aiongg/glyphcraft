@@ -813,6 +813,8 @@ pub(super) fn prepare(
     // Image shapes (version 4) become the layer image where the format has no image shapes. A UFO
     // keeps them, in GlyphCraft's lib key.
     let mut image_lines = Vec::new();
+    // What the change of a `.glyphs` file's version costs.
+    let mut version_lines = None;
     // A UFO's own image names stand as they are in a UFO.
     let from_elsewhere = !glyphcraft_model::is_ufo_family(font.source.format) || !glyphcraft_model::is_ufo_family(doc.file_format());
     let version = match format {
@@ -825,10 +827,13 @@ pub(super) fn prepare(
             let from = font.source.kept_version();
             font.source.set_glyphs_version(v);
             if from != v {
-                converted.extend(crate::io::version_loss(from, v, glyphcraft_io_glyphs::convert(font, from)));
+                version_lines = Some((from, v, glyphcraft_io_glyphs::convert(font, from)));
             }
             if v < 4 {
                 image_lines = glyphcraft_io_glyphs::images_to_layer_images(font);
+            }
+            if let Some((_, _, lines)) = &mut version_lines {
+                lines.extend(crate::io::read_back_losses(font)?);
             }
             Some(v)
         }
@@ -848,6 +853,9 @@ pub(super) fn prepare(
             Some(v)
         }
     };
+    if let Some((from, to, lines)) = version_lines {
+        converted.extend(crate::io::version_loss(from, to, lines));
+    }
     if !image_lines.is_empty() {
         let what = "images among the shapes, which the format holds as the layer image";
         converted.push(serde_json::json!({ "family": "glyphs", "entries": image_lines.len(), "what": what, "items": image_lines }));

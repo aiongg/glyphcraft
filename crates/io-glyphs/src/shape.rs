@@ -681,6 +681,33 @@ fn paint_needs_v4(a: &ShapeAttrs) -> bool {
     a.gradient.as_ref().is_some_and(paint::gradient_needs_v4) || colors.into_iter().any(paint::color_needs_v4)
 }
 
+/// Makes the attributes of a shape as written (`w`) and as read back (`r`) equal in what [`losses`]
+/// names for `version`.
+pub(crate) fn settle_attrs(w: &mut ShapeAttrs, r: &mut ShapeAttrs, version: u32) {
+    if version == 2 {
+        (*w, *r) = (ShapeAttrs::default(), ShapeAttrs::default());
+    }
+    if version != 3 {
+        return;
+    }
+    for (w, r) in [(&w.fill_color, &mut r.fill_color), (&w.stroke_color, &mut r.stroke_color)] {
+        if r.is_some() && w.as_ref().is_some_and(paint::color_needs_v4) {
+            *r = w.clone();
+        }
+    }
+    for (w, r) in [(&w.shadow, &mut r.shadow), (&w.shadow_in, &mut r.shadow_in)] {
+        if r.is_some() && w.as_ref().is_some_and(|s| paint::color_needs_v4(&s.color)) {
+            *r = w.clone();
+        }
+    }
+    if w.gradient.as_ref().is_some_and(paint::gradient_needs_v4) {
+        r.gradient = w.gradient.clone();
+    }
+    if w.stroke_pos.as_ref().is_some_and(paint::stroke_pos_unconvertible) {
+        r.stroke_pos = w.stroke_pos.clone();
+    }
+}
+
 /// What a format version cannot hold of the shapes' data, one line per kind with the number of
 /// objects that have it: the identifiers and anchor colours UFO sources give, tangent joins before
 /// version 4 (written as smooth), node locks and orientations and drawing attributes in

@@ -1356,3 +1356,84 @@ pub(crate) fn instance_property_losses(font: &Font) -> Vec<String> {
     }
     out
 }
+
+// ── reading back ───────────────────────────────────────────────────────────────────────────────
+
+/// Makes the font data of a document (`w`) and of the version 2 file written of it as read back (`r`)
+/// equal where version 2 says the same in another way, or a report names the difference already
+/// ([`property_losses`], [`design_losses`], [`instance_property_losses`]). A value without a
+/// definition stays, so that it is a difference: version 2 has no place for it.
+pub(crate) fn settle_read_back(w: &mut Font, r: &mut Font) {
+    let axes = w.axes.len();
+    // The axes themselves are compared.
+    let own_axes = !has_unread_axes(w);
+    {
+        let info = Arc::make_mut(&mut w.info);
+        for (name, property) in NAME_PARAMS {
+            if info.params.get(name).is_none()
+                && let Some(v) = info.properties.value(property)
+            {
+                let param = Param::new(name, string(v));
+                info.params.0.push(param);
+            }
+        }
+        info.properties.0.retain(|p| NAMES.iter().any(|(_, key, _)| *key == p.key));
+        for info in [info, Arc::make_mut(&mut r.info)] {
+            if own_axes {
+                info.params.0.retain(|p| p.name != "Axes" || p.disabled);
+            }
+            for p in &mut info.properties.0 {
+                p.value = glyphcraft_model::PropertyValue::Single(p.default_value().unwrap_or_default().to_string());
+            }
+        }
+    }
+    let stems = std::mem::take(Arc::make_mut(&mut w.stems));
+    let of = |horizontal: bool| stems.iter().enumerate().filter(move |(_, s)| s.horizontal == horizontal).map(|(i, _)| i);
+    let order: Vec<usize> = of(true).chain(of(false)).collect();
+    let bare = |i: &usize| stems.get(*i).map(|s| StemDef { horizontal: s.horizontal, ..Default::default() });
+    w.stems = Arc::new(order.iter().filter_map(bare).collect());
+    let numbers = std::mem::take(Arc::make_mut(&mut w.numbers)).len();
+    for m in Arc::make_mut(&mut w.masters) {
+        let placed = order.iter().filter_map(|i| m.stem_values.get(*i));
+        m.stem_values = placed.chain(m.stem_values.iter().skip(stems.len())).copied().collect();
+        m.number_values = m.number_values.iter().skip(numbers).copied().collect();
+    }
+    for i in Arc::make_mut(&mut w.instances) {
+        (i.properties, i.params) = instance_names_v2(i);
+    }
+    // A master without a name reads back with the one its name parts make.
+    for (w, r) in w.masters.iter().zip(Arc::make_mut(&mut r.masters)) {
+        if w.name.is_empty() {
+            r.name = String::new();
+        }
+    }
+    for font in [w, r] {
+        settle_metrics(font);
+        let masters = Arc::make_mut(&mut font.masters).iter_mut().map(|m| &mut m.location);
+        for location in masters.chain(Arc::make_mut(&mut font.instances).iter_mut().map(|i| &mut i.location)) {
+            for i in location.len()..axes {
+                location.push(glyphcraft_model::axes::design_value(&[], i));
+            }
+        }
+    }
+}
+
+/// The metrics as version 2 states them: a position for each of [`KINDS`], and the overshoots among
+/// the zones. Values without a definition go last, and the links of metrics without a key keep a
+/// place no key has.
+fn settle_metrics(font: &mut Font) {
+    let metrics = std::mem::take(Arc::make_mut(&mut font.metrics));
+    let places: Vec<Option<usize>> = KINDS.iter().map(|kind| metrics.iter().position(|d| d.is_plain(kind))).collect();
+    for m in Arc::make_mut(&mut font.masters) {
+        guide_data::renumber_lines(m, |i| Some(places.iter().position(|p| *p == Some(i)).unwrap_or(KINDS.len().saturating_add(i))));
+        let given = std::mem::take(&mut m.metric_values);
+        let mut values: Vec<MetricValue> = places.iter().map(|p| p.and_then(|i| given.get(i).copied()).unwrap_or_default()).collect();
+        for (_, v) in values.iter_mut().enumerate().filter(|(i, v)| *i != ITALIC && v.over != 0.0) {
+            m.zones.push(AlignmentZone { pos: v.pos, size: v.over });
+            v.over = 0.0;
+        }
+        m.zones.sort_by(|a, b| a.pos.total_cmp(&b.pos).then(a.size.total_cmp(&b.size)));
+        values.extend(given.iter().skip(metrics.len()));
+        m.metric_values = values;
+    }
+}

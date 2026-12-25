@@ -4,6 +4,7 @@ use glyphcraft_model::{Orientation, Transform};
 mod as_read;
 mod other_version;
 mod package_files;
+mod read_back;
 mod unread_items;
 
 const V3: &str = "{
