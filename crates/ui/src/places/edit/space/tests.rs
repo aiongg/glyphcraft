@@ -675,6 +675,22 @@ fn a_drawing_without_a_key_is_left_alone() {
     assert_eq!((agree::asked(font, &weight(&ids[0]), "h", Side::Left), agree::asked(font, &bold, "h", Side::Left)), (Some(80.0), None));
 }
 
+/// A key of one drawing links that drawing alone.
+#[test]
+fn a_key_of_one_drawing_is_no_link_of_another() {
+    let mut s = font();
+    let ids = masters(&s);
+    s.edit("no key", |font| {
+        font.glyph_mut("h")?.info.metrics_keys = Default::default();
+        Ok(())
+    })
+    .unwrap();
+    s.execute("spacing.setLeftSidebearing", &json!({"glyphs": ["h"], "layer": ids[0], "value": "==n"})).unwrap();
+    let font = s.font().unwrap();
+    let followed = |master: &str| links::Links::read_at(font, Some(master)).root("h", Side::Left).0;
+    assert_eq!((&*followed(&ids[0]), &*followed(&ids[1])), ("n", "h"));
+}
+
 /// Tab ends one number and goes to the next, over the end of the letter to the one after it; Shift with Tab goes back.
 #[test]
 fn tab_goes_from_number_to_number_through_the_word() {
@@ -698,6 +714,20 @@ fn tab_goes_from_number_to_number_through_the_word() {
     key(&mut t, "Tab", json!({"shift": true}));
     write(&mut t, "40", "Return", false);
     assert_eq!((sides(&t, "o", 0), sides(&t, "n", 0).0), ((60.0, 520.0), 70.0));
+}
+
+/// A number that is hidden while it is typed into takes its field with it: Tab goes on, and it comes back closed.
+#[test]
+fn a_hidden_number_is_not_typed_into() {
+    let mut t = opened("o");
+    press(&mut t, "Measure at Height");
+    enter(&mut t, "Height", "300");
+    press(&mut t, "At 300, left of o 40");
+    press(&mut t, "Measure at Height");
+    let before = sides(&t, "o", 0);
+    key(&mut t, "Tab", json!({}));
+    key(&mut t, "ArrowRight", json!({}));
+    assert_eq!(sides(&t, "o", 0), before, "Tab went on to the next letter, which is the one the arrow changes");
 }
 
 /// Up and Down move the number in a field at once, by 1, 10 and 100; a run of them is one step, also after typing.

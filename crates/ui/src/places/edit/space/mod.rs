@@ -376,7 +376,7 @@ struct Space {
     ghost: Option<(usize, usize, Side)>,
     /// The number on the canvas that is being typed; `true` until the field has the keyboard.
     typing: Option<(Typing, bool)>,
-    links: Option<(Arc<Font>, Rc<Links>)>,
+    links: Option<(Arc<Font>, Option<String>, Rc<Links>)>,
     mono: Option<(Arc<Font>, bool)>,
     compare: Compare,
     /// Under every letter of the line in use stand the rooms at its sides, not only under the held one.
@@ -412,17 +412,18 @@ impl Default for Space {
 }
 
 impl Space {
-    /// The links of the font; while a change is open, those it began with.
+    /// The links of the drawings at the held weight; while a change is open, those it began with.
     fn links(&mut self, cx: &PlaceCx<'_>) -> Rc<Links> {
         if let Some(change) = &self.change {
             return Rc::clone(&change.base.links);
         }
         let font = &cx.view.doc.font;
+        let master = cx.view.weight().and_then(Weight::nearest);
         match &self.links {
-            Some((seen, links)) if Arc::ptr_eq(seen, font) => Rc::clone(links),
+            Some((seen, of, links)) if Arc::ptr_eq(seen, font) && of.as_deref() == master => Rc::clone(links),
             _ => {
-                let links = Rc::new(Links::read(font));
-                self.links = Some((Arc::clone(font), Rc::clone(&links)));
+                let links = Rc::new(Links::read_at(font, master));
+                self.links = Some((Arc::clone(font), master.map(str::to_string), Rc::clone(&links)));
                 links
             }
         }

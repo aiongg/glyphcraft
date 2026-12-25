@@ -86,10 +86,17 @@ fn link_of(font: &Font, glyph: &Glyph, layer: &Layer, side: Option<Side>) -> Opt
 
 impl Links {
     pub fn read(font: &Font) -> Links {
+        Links::read_at(font, None)
+    }
+
+    /// The links as the drawings of `master` have them: a key can stand with one drawing alone. A letter without that
+    /// drawing, and every letter with no master named, goes by its first one.
+    pub fn read_at(font: &Font, master: Option<&str>) -> Links {
         let mut out = Links::default();
         for glyph in font.glyphs.iter() {
             // A letter made of parts has the room of its parts, whatever its keys name.
-            let Some(layer) = glyph.layers.first().filter(|layer| !derives_metrics(font, layer)) else { continue };
+            let drawing = master.and_then(|id| layer(glyph, id)).or_else(|| glyph.layers.first());
+            let Some(layer) = drawing.filter(|layer| !derives_metrics(font, layer)) else { continue };
             for side in [Side::Left, Side::Right] {
                 let Some(link) = link_of(font, glyph, layer, Some(side)) else { continue };
                 let from: Edge = (glyph.name.as_str().into(), side);

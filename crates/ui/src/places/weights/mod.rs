@@ -321,7 +321,7 @@ pub struct Weights {
     drag: Option<Drag>,
     chosen: Chosen,
     change: Option<Change>,
-    links: Option<(Arc<Font>, Rc<Links>)>,
+    links: Option<(Arc<Font>, Option<String>, Rc<Links>)>,
     family: Kept,
     /// Places for styles that wait to be taken.
     proposal: Option<Proposal>,
@@ -434,13 +434,13 @@ impl Weights {
         self.settle();
     }
 
-    fn links(&mut self, cx: &PlaceCx<'_>) -> Rc<Links> {
+    fn links(&mut self, cx: &PlaceCx<'_>, master: Option<&str>) -> Rc<Links> {
         let font = &cx.view.doc.font;
         match &self.links {
-            Some((seen, links)) if Arc::ptr_eq(seen, font) => Rc::clone(links),
+            Some((seen, of, links)) if Arc::ptr_eq(seen, font) && of.as_deref() == master => Rc::clone(links),
             _ => {
-                let links = Rc::new(Links::read(font));
-                self.links = Some((Arc::clone(font), Rc::clone(&links)));
+                let links = Rc::new(Links::read_at(font, master));
+                self.links = Some((Arc::clone(font), master.map(str::to_string), Rc::clone(&links)));
                 links
             }
         }
