@@ -198,7 +198,7 @@ impl Built {
     }
 
     /// `raw` for the field `key`, with the open fonts it names as references.
-    fn settled(&self, session: &Session, key: &str, raw: &Value) -> Result<Value, String> {
+    pub(super) fn settled(&self, session: &Session, key: &str, raw: &Value) -> Result<Value, String> {
         let mut one = Map::from_iter([(key.to_string(), raw.clone())]);
         crate::doc_ref::settle(session, self.spec.command, &mut one)?;
         Ok(one.remove(key).unwrap_or(Value::Null))

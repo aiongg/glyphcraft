@@ -284,6 +284,8 @@ pub struct ExtensionState {
 pub(crate) struct Ran<'a> {
     pub(crate) command: &'a str,
     pub(crate) params: &'a Value,
+    /// The open documents, for the names of those that an earlier run was given.
+    pub(crate) docs: &'a [crate::DocState],
     /// Its parameters with `$chosen` for what was chosen as it ran (`cmd::macro_chosen::mark`).
     pub(crate) marked: Option<Value>,
     /// It changes the font.
@@ -313,7 +315,8 @@ impl ExtensionState {
     /// ([`without_session_params`]). A step without its document or project works on the active one, so a command that
     /// named another is not recorded; what to tell the person about it is returned.
     pub(crate) fn after_command(&mut self, run: Ran<'_>, result: &crate::Result<Value>) -> Option<String> {
-        let Ran { command, params, marked, journal, elsewhere } = run;
+        let Ran { command, params, docs, marked, journal, elsewhere } = run;
+        let lasting = |params: &Value| crate::doc_ref::lasting(docs, "script.run", params).into_owned();
         let logged = for_log(command, params);
         let logged = without_index_passwords(command, logged.as_ref());
         let shown = result.as_ref().map(|r| without_index_passwords(command, r));
@@ -340,9 +343,9 @@ impl ExtensionState {
                         if let (Some(now), Value::Object(run)) = (now, &mut run) {
                             run.insert("chosen".into(), now.clone());
                         }
-                        recording.record("script.run", without_session_params("script.run", &run).as_ref());
+                        recording.record("script.run", without_session_params("script.run", &lasting(&run)).as_ref());
                     }
-                    Some(LastRun::Module(params)) => recording.record("script.run", without_session_params("script.run", params).as_ref()),
+                    Some(LastRun::Module(params)) => recording.record("script.run", without_session_params("script.run", &lasting(params)).as_ref()),
                     None => {}
                 }
             } else {
