@@ -325,6 +325,7 @@ impl At {
             (At::Master, "number_values") | (At::Font, "numbers") => "numbers",
             (At::Master, "zones") => "alignment zones",
             (At::Master | At::Instance | At::Font, "properties") => "names in the font information",
+            (At::Instance, "visible") => "which instances are hidden",
             (At::Instance, "weight_class" | "width_class") => "weight and width classes",
             (At::Instance, "is_bold" | "is_italic" | "link_style") => "style linking",
             (At::Instance, "interpolation" | "manual_interpolation") => "interpolation set by hand",
@@ -346,6 +347,12 @@ impl At {
 
 /// Where a document came from, and what [`crate::unread`] names.
 const NOT_COMPARED: [&str; 6] = ["extra", "source", "files", "bitmap_strikes", "file_name", "style_map_stated"];
+
+/// What the saved form leaves out when it is on, where it leaves the others out when they are off.
+fn left_out(at: At, key: &str) -> Option<&'static Json> {
+    static ON: Json = Json::Bool(true);
+    matches!((at, key), (At::Instance, "exports" | "visible") | (At::Glyph, "export")).then_some(&ON)
+}
 
 /// Whether a value says nothing: the saved form leaves some of them out.
 fn blank(v: Option<&Json>) -> bool {
@@ -369,7 +376,8 @@ fn walk(at: At, written: Option<&Json>, read: Option<&Json>, words: &mut BTreeSe
         let (w, r) = (written.and_then(Json::as_object).unwrap_or(&none), read.and_then(Json::as_object).unwrap_or(&none));
         let only_read = r.keys().filter(|k| !w.contains_key(*k));
         for key in w.keys().chain(only_read).filter(|k| !NOT_COMPARED.contains(&k.as_str())) {
-            walk(at.step(key), w.get(key), r.get(key), words);
+            let left_out = left_out(at, key);
+            walk(at.step(key), w.get(key).or(left_out), r.get(key).or(left_out), words);
         }
         return;
     }
@@ -656,5 +664,34 @@ fn settle_kerning(w: &mut Font, r: &mut Font, version: u32) {
     if w.kerning == r.kerning {
         w.kerning = Arc::new(Kerning::default());
         r.kerning = Arc::new(Kerning::default());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use glyphcraft_model::Instance;
+
+    #[test]
+    fn what_is_on_when_nothing_is_stated_is_a_difference_when_it_is_off() {
+        let instance = |edit: fn(&mut Instance)| {
+            let mut i = Instance::default();
+            edit(&mut i);
+            (At::Instance, serde_json::to_value(i).unwrap(), serde_json::to_value(Instance::default()).unwrap())
+        };
+        let glyph = Glyph::new("a");
+        let off = Glyph { export: false, ..glyph.clone() };
+        let cases = [
+            (instance(|i| i.exports = false), "whether it is exported"),
+            (instance(|i| i.visible = false), "which instances are hidden"),
+            ((At::Glyph, serde_json::to_value(off).unwrap(), serde_json::to_value(glyph).unwrap()), "whether it is exported"),
+        ];
+        for ((at, off, on), word) in cases {
+            for (written, read, expected) in [(&off, &on, vec![word]), (&on, &off, vec![word]), (&off, &off, vec![]), (&on, &on, vec![])] {
+                let mut words = BTreeSet::new();
+                walk(at, Some(written), Some(read), &mut words);
+                assert_eq!(words.into_iter().collect::<Vec<_>>(), expected, "{written} read as {read}");
+            }
+        }
     }
 }
