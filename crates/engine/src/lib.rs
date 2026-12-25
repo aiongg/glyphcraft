@@ -1047,9 +1047,9 @@ impl Session {
     /// Closes the active document; the one that followed it (else the one before) becomes active.
     pub(crate) fn close_active(&mut self) -> Result<()> {
         let i = self.active.filter(|i| *i < self.docs.len()).ok_or(EngineError::NoDocument)?;
-        self.docs.remove(i);
+        let closed = self.docs.remove(i).id;
         self.active = if self.docs.is_empty() { None } else { Some(i.min(self.docs.len() - 1)) };
-        self.drop_closed_automatic_code();
+        self.drop_automatic_code_of(closed);
         Ok(())
     }
 

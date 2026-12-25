@@ -183,23 +183,31 @@ impl LiveBase {
         if before.len() != now.len() || !before.iter().zip(now).all(|(a, b)| Arc::ptr_eq(a, b) || same_structure(a, b)) {
             return false;
         }
-        let follows_kerning = same(&self.font.kerning, &font.kerning)
-            || (parts.inputs.kern_scripts.is_some() && new_pairs(&self.font.kerning, &font.kerning).is_some_and(|added| self.has_room(font, &added)));
-        follows_kerning && self.writes_the_same(font, options)
+        let mut added = Vec::new();
+        if !same(&self.font.kerning, &font.kerning) {
+            let Some(pairs) = new_pairs(&self.font.kerning, &font.kerning).filter(|_| parts.inputs.kern_scripts.is_some()) else { return false };
+            if !self.has_room(font, &pairs) {
+                return false;
+            }
+            added = pairs;
+        }
+        self.writes_the_same(font, &added, options)
     }
 
-    /// Whether an export of `font`, whose structure and kerned scripts are the base's, writes the automatic feature code
-    /// as it stands in the base. Nothing is written to find out: `false` where that would take it, and the build that
-    /// follows writes the code.
-    fn writes_the_same(&self, font: &Font, options: &Options) -> bool {
+    /// Whether an export of `font`, whose structure is the base's and which kerns the pairs `added` more, for which the
+    /// base has room, writes the automatic feature code as it stands in the base. Nothing is written to find out: `false`
+    /// where that would take it, and the build that follows writes the code.
+    fn writes_the_same(&self, font: &Font, added: &[NewPair], options: &Options) -> bool {
         let Some((names, written)) = &self.automatic else { return true };
-        // The scripts the code lists are those that kern in the first master, which `has_room` compared for a base there.
-        let LivePlace::Target(Target::Master(place)) = &self.place else {
-            return written.holds_for_glyphs(&self.font, font) && written.holds_for_kerning(&self.font, font);
-        };
-        let kerning = font.masters.first().is_some_and(|m| m.id == *place) || written.holds_for_kerning(&self.font, font);
-        if kerning && written.holds_for_glyphs(&self.font, font) {
+        // The code lists the scripts that kern in any master. Those of a pair at the base's own place are listed, as
+        // `has_room` found them kerned there; of a pair in another master nothing is known.
+        let first = font.masters.first().map(|m| m.id.as_str()).filter(|id| matches!(&self.place, LivePlace::Target(Target::Master(m)) if m == id));
+        let listed = first.is_some_and(|first| added.iter().all(|pair| pair.master == first));
+        if (listed || written.holds_for_pairs(&self.font, added)) && written.holds_for_glyphs(&self.font, font) {
             return true;
+        }
+        if !matches!(self.place, LivePlace::Target(Target::Master(_))) {
+            return false;
         }
         let Some(data) = crate::compile_glyph_data(options) else { return false };
         options.automatic.known(font, &data, Some(names)).flatten().is_some_and(|now| now.features == written.features)
@@ -262,10 +270,10 @@ impl LiveBase {
     }
 
     /// Whether the lookups have room for the pairs added to the kerning of `font`.
-    fn has_room(&self, font: &Font, added: &[(String, String)]) -> bool {
+    fn has_room(&self, font: &Font, added: &[NewPair]) -> bool {
         let Some(parts) = &self.parts else { return false };
         let (mut names, mut groups) = (HashSet::new(), HashSet::new());
-        for side in added.iter().flat_map(|(first, second)| [first.as_str(), second.as_str()]) {
+        for side in added.iter().flat_map(|pair| [pair.first.as_str(), pair.second.as_str()]) {
             match side_group(side) {
                 Some(group) => groups.insert(group),
                 None => names.insert(side),
@@ -537,9 +545,17 @@ fn kerning_among(font: &Font, names: &[&str]) -> Kerning {
     Kerning { ltr: table(&k.ltr, true), rtl: table(&k.rtl, false), vertical: table(&k.vertical, true), context: Vec::new() }
 }
 
-/// The pairs `now` has and `before` has not, first and second side; `None` when it lacks one of `before`'s, or has too
+/// A pair that a master kerns and did not kern before.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct NewPair {
+    pub(crate) master: String,
+    pub(crate) first: String,
+    pub(crate) second: String,
+}
+
+/// The pairs `now` has and `before` has not; `None` when it lacks one of `before`'s, or has too
 /// many new ones. A pair of two groups with the value 0 is no pair: the kern writer leaves it out.
-pub(crate) fn new_pairs(before: &Kerning, now: &Kerning) -> Option<Vec<(String, String)>> {
+pub(crate) fn new_pairs(before: &Kerning, now: &Kerning) -> Option<Vec<NewPair>> {
     if before.context != now.context {
         return None;
     }
@@ -561,7 +577,7 @@ fn counts(first: &str, second: &str, value: f64) -> bool {
     value != 0.0 || side_group(first).is_none() || side_group(second).is_none()
 }
 
-fn changed_pairs(old: &MasterKerning, new: &MasterKerning, added: &mut Vec<(String, String)>) -> Option<()> {
+fn changed_pairs(old: &MasterKerning, new: &MasterKerning, added: &mut Vec<NewPair>) -> Option<()> {
     let in_place = old.firsts.len() <= new.firsts.len() && old.firsts.iter().zip(&new.firsts).all(|(a, b)| a.first == b.first);
     let places: HashMap<&str, &KernFirst> = if in_place { HashMap::new() } else { new.firsts.iter().map(|f| (f.first.as_str(), f)).collect() };
     let nothing = KernFirst::default();
@@ -577,7 +593,8 @@ fn changed_pairs(old: &MasterKerning, new: &MasterKerning, added: &mut Vec<(Stri
         if !had.is_subset(&has) || added.len().saturating_add(has.len() - had.len()) > MAX_NEW_PAIRS {
             return None;
         }
-        added.extend(has.difference(&had).map(|second| (first.to_string(), second.clone())));
+        let pair = |second: &String| NewPair { master: new.master.clone(), first: first.to_string(), second: second.clone() };
+        added.extend(has.difference(&had).map(pair));
         Some(())
     };
     for (i, a) in old.firsts.iter().enumerate() {

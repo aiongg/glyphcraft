@@ -15,7 +15,7 @@
 //! A window asks with [`AutomaticCode::known`], which writes nothing, and leaves the writing to a build or a check on
 //! another thread.
 
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 use std::sync::{Arc, Mutex};
 
 use glyphcraft_features::auto::{AutoContext, Measured, refresh};
@@ -27,10 +27,14 @@ use glyphcraft_model::{Features, Font, Glyph, Master, Params, Target};
 
 use crate::export_params::DISABLE_AUTOMATIC;
 use crate::layout::{UPDATE_FEATURES, writes_anew};
-use crate::live::{new_pairs, same, same_settings, same_structure};
+use crate::live::{NewPair, new_pairs, same, same_settings, same_structure};
 
 /// Most results kept beside those of the documents: of drafts of an entry, and of interpolated fonts.
 const MAX_ASIDE: usize = 4;
+
+/// Most lists of glyphs, beside those that export, that results are kept for in a document: masters whose builds hold
+/// other glyphs than the font exports, and other ones than each other.
+const MAX_LISTS: usize = 4;
 
 /// The automatic prefix whose code goes by the kerning.
 const LANGUAGE_SYSTEMS: &str = "Languagesystems";
@@ -62,15 +66,22 @@ impl Written {
         same_glyphs(before, now, &self.reads)
     }
 
-    /// Whether the kerning says the same in both.
-    pub(crate) fn holds_for_kerning(&self, before: &Font, now: &Font) -> bool {
-        same_kerning(before, now)
+    /// Whether the code cannot go by the pairs `added` to the kerning of `before`, the font this was written for.
+    pub(crate) fn holds_for_pairs(&self, before: &Font, added: &[NewPair]) -> bool {
+        added.is_empty() || !lists_language_systems(before)
     }
 }
 
+/// A state of a document.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct State {
+    document: u64,
+    revision: u64,
+}
+
 struct Kept {
-    /// The document it was written for.
-    document: Option<u64>,
+    /// What it was written for.
+    state: Option<State>,
     font: Font,
     data: Arc<GlyphData>,
     names: Option<Vec<String>>,
@@ -82,18 +93,20 @@ struct Kept {
 struct Store {
     /// How many results were ever kept.
     count: u64,
-    /// Of each document's stored entries: for the glyphs that export, and for the glyphs a master's build holds where
-    /// these are others.
+    /// Of each document's stored entries: for the glyphs that export, and for each list of glyphs that a master's build
+    /// holds where these are others.
     stored: Vec<Arc<Kept>>,
     /// Newest last.
     aside: VecDeque<Arc<Kept>>,
+    /// The documents closed, of which nothing is kept any more: a build may end after that.
+    closed: HashSet<u64>,
 }
 
 /// The last automatic code written: a handle to one store that every clone sees.
 #[derive(Clone, Default)]
 pub struct AutomaticCode {
     store: Arc<Mutex<Store>>,
-    document: Option<u64>,
+    state: Option<State>,
     aside: bool,
 }
 
@@ -111,10 +124,10 @@ impl std::fmt::Debug for AutomaticCode {
 }
 
 impl AutomaticCode {
-    /// The same store for the fonts of document `document`: the result of its stored entries stays until the next one
-    /// of them.
-    pub fn of_document(&self, document: u64) -> Self {
-        Self { store: Arc::clone(&self.store), document: Some(document), aside: false }
+    /// The same store for the font of document `document` at `revision`: the result of its stored entries stays until one
+    /// of the same or a later revision.
+    pub fn of_document(&self, document: u64, revision: u64) -> Self {
+        Self { store: Arc::clone(&self.store), state: Some(State { document, revision }), aside: false }
     }
 
     /// The same store for a font that is not the document's as it is: a draft of an entry, an instance.
@@ -128,10 +141,12 @@ impl AutomaticCode {
         self.store.lock().map_or(0, |store| store.count)
     }
 
-    /// Drops the results of documents not in `open`.
-    pub fn retain(&self, open: &[u64]) {
+    /// Drops the results of `document`, which was closed, and keeps none that a build of it still brings. Its id is no
+    /// other document's later.
+    pub fn close(&self, document: u64) {
         let Ok(mut store) = self.store.lock() else { return };
-        let is_open = |k: &Arc<Kept>| k.document.is_none_or(|id| open.contains(&id));
+        store.closed.insert(document);
+        let is_open = |k: &Arc<Kept>| k.state.is_none_or(|state| state.document != document);
         store.stored.retain(is_open);
         store.aside.retain(is_open);
     }
@@ -146,7 +161,7 @@ impl AutomaticCode {
         let names = names.filter(|names| !are_the_exporting(font, names));
         let written = write(font, data, names);
         self.keep(Kept {
-            document: self.document,
+            state: self.state,
             font: font.clone(),
             data: Arc::clone(data),
             names: names.map(<[String]>::to_vec),
@@ -160,7 +175,8 @@ impl AutomaticCode {
         let names = names.filter(|names| !are_the_exporting(font, names));
         // The comparison may take a while, so nothing else waits for it.
         let store = self.store.lock().ok()?;
-        let kept: Vec<Arc<Kept>> = store.stored.iter().filter(|k| k.document == self.document).chain(store.aside.iter().rev()).cloned().collect();
+        let own = |k: &&Arc<Kept>| k.state.map(|state| state.document) == self.state.map(|state| state.document);
+        let kept: Vec<Arc<Kept>> = store.stored.iter().filter(own).chain(store.aside.iter().rev()).cloned().collect();
         drop(store);
         let found = kept.into_iter().find(|k| k.is_for(font, data, names))?;
         if let Ok(mut store) = self.store.lock()
@@ -175,16 +191,40 @@ impl AutomaticCode {
     fn keep(&self, new: Kept) {
         // A poisoned store is only a cache: the result is not kept.
         let Ok(mut store) = self.store.lock() else { return };
-        store.count = store.count.saturating_add(1);
-        if self.document.is_some() && !self.aside {
-            store.stored.retain(|k| k.document != new.document || k.names.is_some() != new.names.is_some());
-            store.stored.push(Arc::new(new));
+        if self.state.is_some_and(|state| store.closed.contains(&state.document)) {
             return;
         }
+        if let Some(state) = self.state.filter(|_| !self.aside) {
+            store.keep_stored(state, new);
+            return;
+        }
+        store.count = store.count.saturating_add(1);
         while store.aside.len() >= MAX_ASIDE {
             store.aside.pop_front();
         }
         store.aside.push_back(Arc::new(new));
+    }
+}
+
+impl Store {
+    /// Keeps `new`, of the stored entries at `state`, in place of the result for the same glyphs, unless that is of a later
+    /// revision: a build of an earlier one may end after it.
+    fn keep_stored(&mut self, state: State, new: Kept) {
+        let revision = |k: &Kept| k.state.filter(|other| other.document == state.document).map(|other| other.revision);
+        if self.stored.iter().any(|k| k.names == new.names && revision(k).is_some_and(|other| other > state.revision)) {
+            return;
+        }
+        self.stored.retain(|k| revision(k).is_none() || k.names != new.names);
+        self.stored.push(Arc::new(new));
+        self.count = self.count.saturating_add(1);
+        // The font may have moved on from the glyphs of a list.
+        let lists = self.stored.iter().enumerate().filter(|(_, k)| k.names.is_some());
+        let of_document: Vec<(u64, usize)> = lists.filter_map(|(at, k)| Some((revision(k)?, at))).collect();
+        if of_document.len() > MAX_LISTS
+            && let Some((_, oldest)) = of_document.into_iter().min()
+        {
+            self.stored.remove(oldest);
+        }
     }
 }
 
@@ -273,3 +313,7 @@ fn same_glyphs(a: &Font, b: &Font, reads: &Reads) -> bool {
 fn same_kerning(a: &Font, b: &Font) -> bool {
     !lists_language_systems(a) || same(&a.kerning, &b.kerning) || new_pairs(&a.kerning, &b.kerning).is_some_and(|added| added.is_empty())
 }
+
+#[cfg(test)]
+#[path = "automatic_tests.rs"]
+mod tests;

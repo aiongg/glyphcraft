@@ -321,11 +321,11 @@ impl Session {
         targets_key(&doc.font, &self.glyph_data_of(doc).ok()?, &self.automatic_code_of(doc))
     }
 
-    /// Lets go of the fonts that the automatic code of closed documents was written for.
-    pub(crate) fn drop_closed_automatic_code(&self) {
-        let open: Vec<u64> = self.documents().iter().map(|d| d.id).collect();
+    /// Lets go of the fonts that the automatic code of `document`, which was closed, was written for, also of those of its
+    /// builds under way.
+    pub(crate) fn drop_automatic_code_of(&self, document: u64) {
         if let Some(slot) = self.slot::<FeaturesSlot>() {
-            slot.automatic.retain(&open);
+            slot.automatic.close(document);
         }
     }
 }
@@ -336,7 +336,7 @@ impl SessionFeaturesExt for Session {
     }
 
     fn automatic_code_of(&self, doc: &DocState) -> AutomaticCode {
-        self.slot::<FeaturesSlot>().map(|f| f.automatic.of_document(doc.id)).unwrap_or_default()
+        self.slot::<FeaturesSlot>().map(|f| f.automatic.of_document(doc.id, doc.revision)).unwrap_or_default()
     }
 
     fn feature_state(&self) -> Option<Arc<FeatureState>> {
@@ -351,8 +351,6 @@ impl SessionFeaturesExt for Session {
         let open: Vec<u64> = self.documents().iter().map(|d| d.id).collect();
         let slot = self.slot_mut::<FeaturesSlot>();
         slot.preview_builds.retain(&open);
-        // A build that landed after its document was closed left its result.
-        slot.automatic.retain(&open);
         slot.found.all_mut().for_each(|found| found.retain(&open));
         let found = slot.found.get_mut();
         // A later compile of the same revision may read changed included files.
