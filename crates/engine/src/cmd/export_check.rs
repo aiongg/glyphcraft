@@ -611,7 +611,7 @@ fn export_check(s: &mut Session, v: &Value) -> Result<Value> {
             let mut checked = subject(s, doc, Build::Static { jobs: &plan.jobs, req: &plan.req })?.check(&mut found, MAX_JOBS)?;
             // The instances the export leaves out before it builds.
             checked.skipped.splice(0..0, plan.skipped);
-            checked.warnings.extend(idle_parameters(doc, &s.glyph_data()?, plan.jobs.iter().map(|j| information::Build::Static(j.target.clone())))?);
+            checked.warnings.extend(idle_parameters(doc, &*s.glyph_data()?, plan.jobs.iter().map(|j| information::Build::Static(j.target.clone())))?);
             checked
         }
         "variable" => {
@@ -619,7 +619,7 @@ fn export_check(s: &mut Session, v: &Value) -> Result<Value> {
             let settings = compile::picked_settings(&p, &doc.font)?;
             let dest = Dest::read(&p)?;
             let mut checked = subject(s, doc, Build::Variable { settings: &settings, dest: &dest })?.check(&mut found, MAX_JOBS)?;
-            checked.warnings.extend(idle_parameters(doc, &s.glyph_data()?, settings.iter().map(|i| information::Build::Variable(*i)))?);
+            checked.warnings.extend(idle_parameters(doc, &*s.glyph_data()?, settings.iter().map(|i| information::Build::Variable(*i)))?);
             checked
         }
         other => return Err(p.bad(format!("`tab` is \"otf\" or \"variable\", got \"{other}\""))),

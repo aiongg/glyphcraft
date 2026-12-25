@@ -4532,8 +4532,14 @@ mod tests {
         assert!(out.document.contains("<rule name=\"BRACKET.Weight_700_900\">"), "{}", out.document);
         assert!(!out.document.contains("Weight_600_1000"), "{}", out.document);
         let back = read(&out.document, &out.ufos).unwrap();
-        let rules: Vec<Vec<AxisRule>> =
-            back.glyph("a").unwrap().layers.iter().map(|l| l.info.attrs.axis_rules.clone()).filter(|r| !r.is_empty()).collect();
+        let rules: Vec<Vec<AxisRule>> = back
+            .glyph("a")
+            .unwrap()
+            .layers
+            .iter()
+            .map(|l| l.info.attrs.axis_rules.values().copied().collect())
+            .filter(|r: &Vec<_>| !r.is_empty())
+            .collect();
         assert_eq!(rules, [vec![AxisRule { min: Some(700.0), max: Some(900.0) }]]);
     }
 
@@ -4558,7 +4564,7 @@ mod tests {
             .layers
             .iter()
             .filter(|l| !l.info.attrs.axis_rules.is_empty())
-            .map(|l| (l.info.name.clone(), l.info.attrs.axis_rules.clone()))
+            .map(|l| (l.info.name.clone(), l.info.attrs.axis_rules.values().copied().collect()))
             .collect();
         assert_eq!(
             rules,
