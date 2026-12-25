@@ -2915,6 +2915,9 @@ mod tests {
         for (light, bold) in [
             (ints("openTypeOS2CodePageRanges", &[0, 1, 29]), ints("openTypeOS2CodePageRanges", &[0, 1, 2])),
             (ints("openTypeOS2Selection", &[7]), ints("openTypeOS2Selection", &[8])),
+            // Not in the order a new file has.
+            (ints("openTypeOS2CodePageRanges", &[29, 1, 0]), ints("openTypeOS2CodePageRanges", &[2, 0])),
+            (ints("openTypeOS2Selection", &[8, 7]), ints("openTypeOS2Selection", &[8])),
             (ints("openTypeOS2Type", &[2]), ints("openTypeOS2Type", &[3])),
             (record(1), record(0)),
         ] {

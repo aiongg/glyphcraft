@@ -1972,10 +1972,10 @@ pub(crate) fn write_master(font: &Font, target: &Target<'_>) -> Result<Files> {
     // The rest of the font information. A master's file states the master's value wherever a reader would take another
     // without it. What the model holds no difference for (an unusable value, a part of a list) stays as the file has it
     // while the master's value is the one the reader made of the two files. A key the file lacks stays out of it only where
-    // the document's default master now, whose value a reader takes instead, says the same.
+    // the document's default master now, whose value a reader takes instead, says the same, in whatever form its file does.
     let (read_info, _) = kept_dict(master, FONTINFO);
     let mine_now = info_entries(font, master, &read_info).0;
-    let default_now = if is_default { BTreeMap::new() } else { info_entries(font, default, &kept_dict(default, FONTINFO).0).0 };
+    let default_now = if is_default { BTreeMap::new() } else { info_entries(font, default, &read_info).0 };
     // What the master itself states, without the font's.
     let own = Info { properties: master.properties.clone(), params: master.params.clone(), ..Default::default() };
     let own_now = fontinfo::write(&own, f64::from(font.units_per_em), Some(&read_info)).0;
