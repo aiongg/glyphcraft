@@ -208,7 +208,7 @@ fn with_first_anchors(old: &Font, new: &Font, data: &GlyphData) -> Option<Font> 
 }
 
 /// What the session makes of `new`, the font a command leaves of `old`: for commands that decide by what follows from their
-/// change ([`Session::realign_after`] does the same).
+/// change ([`Session::realign_after`] does the same). [`Session::edit`] also has color layers follow their master layer.
 pub(crate) fn followed(old: &Font, new: &Font, data: &GlyphData) -> std::result::Result<Font, glyphcraft_components::ComponentsError> {
     let new = with_first_anchors(old, new, data).unwrap_or_else(|| new.clone());
     glyphcraft_components::expressions::follow_changes(old, new)

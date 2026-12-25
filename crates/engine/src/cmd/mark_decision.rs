@@ -2,7 +2,10 @@
 //!
 //! What counts is the font as it will be stored: with everything that follows from the change ([`crate::followed`]), also in
 //! glyphs the command does not name. It is compared with the font as it was, glyph by glyph ([`difference`]), and may differ
-//! in nothing that was there but the letters themselves ([`super::mark_giving`]) and what is built with them ([`Decision::follows`]).
+//! in nothing that was there but the letters themselves ([`super::mark_giving`]) and what is built with them
+//! ([`Decision::astray`]). A part that loses the anchor it stands on may stay where it is, so the anchors are compared too, in
+//! every glyph that uses a changed one, at any depth ([`reached`]). One thing is not judged: the width of a color layer, which
+//! follows its master layer when the command is stored.
 //!
 //! 1. Anchors. Every letter and mark that needs a first anchor for this gets it, and nothing else. Where that changes a
 //!    glyph, those of them that the glyph is built of get none, and the letters that need them are refused with the name of
@@ -13,19 +16,20 @@
 //! 3. When letters were refused in 2, the font is made and compared once more. If something is still otherwise than it
 //!    should be, the command fails as a whole.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
-use glyphcraft_components::AnchorCache;
-use glyphcraft_components::align::{align_layer_cached, held_by};
+use glyphcraft_components::align::{Hold, align_layer_cached, held_by};
 use glyphcraft_components::first_places::{lacking_parts, placed_among, with_default_anchors};
 use glyphcraft_components::metrics::changed_glyphs;
-use glyphcraft_model::{Font, Glyph, Layer, Shape, insert_by_sort_key};
+use glyphcraft_components::propagate::{BaseRead, base_read};
+use glyphcraft_components::{AnchorCache, ComponentIndex};
+use glyphcraft_model::{Component, Font, Glyph, Layer, Shape, insert_by_sort_key};
 
 use super::bitmap_region::reference_composites;
 use super::glyph_set::fresh_glyph;
 use super::holds::{Change, layer_name, lost_hold};
 use super::mark_giving::{Giving, ROUNDING, aligning, apart, glyph_of, goes_under_another, placing};
-use super::mark_places::{Letter, Look, State};
+use super::mark_places::{Letter, Look, State, has_every_master};
 use crate::{EngineError, Result, work};
 
 /// What became of the letters, in the order they were named.
@@ -148,10 +152,14 @@ impl<'l> Decision<'l> {
         }
         if !given.is_empty() {
             let result = crate::followed(start, &font, self.look.data).map_err(internal)?;
-            for name in changed_glyphs(start, &result) {
+            let no_marks = HashMap::new();
+            for name in reached(start, &result) {
+                work::check()?;
                 let (Some(was), Some(now)) = (start.glyph(&name), result.glyph(&name)) else { continue };
                 let layers: HashSet<String> = differing(was, now).map(|(was, ..)| was.id.clone()).collect();
-                if !layers.is_empty() {
+                // What a letter loses in itself is judged with its mark on it.
+                let named = || self.letters.iter().any(|w| w.letter.name == name);
+                if !layers.is_empty() || !named() && lost_hold(&Change::Marks(&no_marks), start, &result, &name).map_err(internal)?.is_some() {
                     let of = built_of(start, &name, &|part| given.iter().any(|g| g == part));
                     self.moved.insert(name, Moved { layers, of });
                 }
@@ -239,7 +247,7 @@ impl<'l> Decision<'l> {
             let was = start.glyph(&letter.name);
             // The parts of a letter that is one itself have their anchors in `font`.
             let old = match font.glyph(&letter.name) {
-                Some(glyph) => Glyph::clone(glyph),
+                Some(glyph) => with_every_master(&font, glyph),
                 None => {
                     let code: Vec<u32> = letter.code.filter(|c| taken.insert(*c)).into_iter().collect();
                     fresh_glyph(&font, look.data, &letter.name, &code)
@@ -286,12 +294,12 @@ impl<'l> Decision<'l> {
         let mut out = Verdict::default();
         let mut forms: HashMap<String, String> = HashMap::new();
         let mut places: HashMap<&str, usize> = HashMap::new();
-        let mut filled: HashMap<&str, HashSet<String>> = HashMap::new();
+        let mut empty: Empty = HashMap::new();
         for (at, giving) in &made.givings {
             let letter = giving.letter();
             forms.insert(letter.name.clone(), letter.form().to_string());
             places.insert(&letter.name, *at);
-            filled.insert(&letter.name, giving.had_nothing());
+            empty.insert(&letter.name, giving.had_nothing());
         }
         for (at, giving) in &made.givings {
             work::check()?;
@@ -303,25 +311,28 @@ impl<'l> Decision<'l> {
                 }
             }
         }
-        for name in changed_glyphs(start, &result).into_iter().filter(|name| !forms.contains_key(name)) {
+        for name in reached(start, &result).into_iter().filter(|name| !forms.contains_key(name)) {
+            work::check()?;
             let (Some(was), Some(now)) = (start.glyph(&name), result.glyph(&name)) else {
                 out.other = Some(format!("`{name}` would come or go"));
                 continue;
             };
-            let with = built_of(&result, &name, &|part| forms.contains_key(part));
-            let what = if with.is_empty() {
-                differing(was, now).next().map(|(_, layer, d)| (d.what(layer), layer_name(&result, layer)))
-            } else {
-                let new_in: HashSet<&String> = with.iter().filter_map(|letter| filled.get(letter.as_str())).flatten().collect();
-                self.astray(was, now, &new_in).map(|(layer, d)| (d.what(layer), layer_name(&result, layer)))
-            };
-            let what = what.map(|(what, layer)| format!("{what} of `{name}`, which is built with it, would change ({layer})"));
-            let what = match what {
-                None if !with.is_empty() => {
+            let mut with = built_of(&result, &name, &|part| forms.contains_key(part));
+            let changed =
+                if with.is_empty() { differing(was, now).next().map(|(_, new, d)| (new, d)) } else { self.astray(&result, was, now, &empty)? };
+            let what = match changed {
+                Some((layer, d)) => {
+                    // The letters on that layer are the cause, when there are some.
+                    let there = letters_on(&result, layer, &forms);
+                    if !there.is_empty() {
+                        with = there;
+                    }
+                    Some(format!("{} of `{name}`, which is built with it, would change ({})", d.what(layer), layer_name(&result, layer)))
+                }
+                None => {
                     let lost = lost_hold(&Change::Marks(&forms), start, &result, &name).map_err(internal)?;
                     lost.map(|lost| format!("`{}` in `{name}`, which is built with it, {}", lost.part, lost.told()))
                 }
-                what => what,
             };
             let Some(what) = what else { continue };
             for letter in &with {
@@ -342,29 +353,34 @@ impl<'l> Decision<'l> {
         Ok((out, result))
     }
 
-    /// The first difference between `was` and `now`, a glyph built with letters that got the mark, that does not follow from
-    /// them. What follows is only what alignment does on a layer that stood where alignment has it: a part that stood on an
-    /// anchor goes with it. In the masters `new_in`, where one of the letters had nothing, what stands beside it follows its
-    /// width, and a part that nobody placed goes on its anchor.
-    fn astray<'g>(&self, was: &'g Glyph, now: &'g Glyph, new_in: &HashSet<&String>) -> Option<(&'g Layer, Difference)> {
+    /// The first difference between `was` and `now`, a glyph of `result` built with letters that got the mark, that does not
+    /// follow from them. What follows is only what alignment does on a layer that stood where alignment has it: a part that
+    /// stood on an anchor goes with it. On a layer that draws with a letter that was empty there (`empty`), what stands beside
+    /// that letter follows its width, and a part that nobody placed goes on an anchor of that letter, and of no other one.
+    fn astray<'g>(&self, result: &Font, was: &'g Glyph, now: &'g Glyph, empty: &Empty) -> Result<Option<(&'g Layer, Difference)>> {
         let start = self.look.font;
-        differing(was, now).find_map(|(old, new, d)| {
-            let is_new = new_in.contains(&old.master) || (!old.is_master_layer() && !new_in.is_empty());
+        for (old, new, d) in differing(was, now) {
+            let is_new = draws_with_empty(result, new, empty);
             let stood = || match align_layer_cached(start, was, old, &mut AnchorCache::new()) {
                 Ok(None) => true,
                 Ok(Some(aligned)) => difference(old, &aligned).is_none(),
                 Err(_) => false,
             };
-            let may_move = || {
-                if is_new {
-                    return placed_among(start, was, old, &d.parts, &mut AnchorCache::new()).is_empty();
-                }
+            let may_move = || -> Result<bool> {
                 let held: HashSet<usize> = held_by(start, was, old).unwrap_or_default().iter().map(|h| h.shape).collect();
-                d.parts.iter().all(|part| held.contains(part))
+                let free: Vec<usize> = d.parts.iter().copied().filter(|part| !held.contains(part)).collect();
+                if free.is_empty() || !is_new {
+                    return Ok(free.is_empty());
+                }
+                let holds = held_by(result, now, new).map_err(internal)?;
+                let on_another = |part: &usize| holds.iter().any(|h| h.shape == *part && !comes_from_empty(result, new, h, empty));
+                Ok(!free.iter().any(on_another) && placed_among(start, was, old, &free, &mut AnchorCache::new()).is_empty())
             };
-            let follows = !d.shapes && (is_new || !(d.width || d.anchors)) && stood() && may_move();
-            (!follows).then_some((new, d))
-        })
+            if d.shapes || !is_new && (d.width || d.anchors) || !stood() || !may_move()? {
+                return Ok(Some((new, d)));
+            }
+        }
+        Ok(None)
     }
 
     /// What became of the letters, read from `result`, the font that follows.
@@ -377,7 +393,10 @@ impl<'l> Decision<'l> {
                 out.skipped.push((letter.name.clone(), why));
                 continue;
             }
-            let has = |glyph: &Glyph| glyph.layers.iter().filter(|l| l.is_source_layer()).all(|l| self.look.state(letter, l) == State::Has);
+            let has = |glyph: &Glyph| {
+                has_every_master(result, glyph)
+                    && glyph.layers.iter().filter(|l| l.is_source_layer()).all(|l| self.look.state(letter, l) == State::Has)
+            };
             if !result.glyph(&letter.name).is_some_and(|g| has(g)) {
                 return Err(failed(&format!("`{}` would be without the mark", letter.name)));
             }
@@ -451,6 +470,103 @@ fn differing<'g>(was: &'g Glyph, now: &'g Glyph) -> impl Iterator<Item = (&'g La
         Some(new) => difference(old, new).map(|d| (old, new, d)),
         None => Some((old, old, Difference { shapes: true, ..Difference::default() })),
     })
+}
+
+/// The glyphs that are otherwise in `now` than in `was`, then those that use one of them, directly or through others.
+fn reached(was: &Font, now: &Font) -> Vec<String> {
+    let mut out = changed_glyphs(was, now);
+    if !out.is_empty() {
+        let users = ComponentIndex::new(now).dependents(out.iter().map(String::as_str));
+        let seen: HashSet<String> = out.iter().cloned().collect();
+        out.extend(users.into_iter().filter(|name| !seen.contains(name)));
+    }
+    out
+}
+
+/// `glyph` with a layer for each master of `font` that it has none for: it holds nothing there.
+fn with_every_master(font: &Font, glyph: &Glyph) -> Glyph {
+    let mut out = glyph.clone();
+    for master in font.masters.iter() {
+        if out.layer(&master.id).is_none() {
+            out.layers.push(Layer::new(master.id.as_str(), 0.0));
+        }
+    }
+    out
+}
+
+/// The letters that got the mark, each with the ids of its layers that held nothing before.
+type Empty<'l> = HashMap<&'l str, HashSet<String>>;
+
+/// The layers of its glyph that the component `c` on `layer` is drawn from: one, or for a place between the masters at
+/// which the glyph has no layer every source of it.
+fn read_by<'f>(font: &'f Font, layer: &Layer, c: &Component) -> Vec<&'f Layer> {
+    let Some(glyph) = font.glyph(&c.glyph) else { return Vec::new() };
+    match base_read(font, glyph, layer, c) {
+        Some(BaseRead::Layer(read)) => vec![read],
+        Some(BaseRead::Located { .. }) => glyph.layers.iter().filter(|l| l.is_source_layer()).collect(),
+        None => Vec::new(),
+    }
+}
+
+/// Calls `visit` with each component that `layer` is drawn with, at any depth, and the layers it is drawn from, until it
+/// gives true; whether it did.
+fn any_drawn(font: &Font, layer: &Layer, visit: &mut dyn FnMut(&Component, &[&Layer]) -> bool) -> bool {
+    let mut seen: HashSet<(&str, &str)> = HashSet::new();
+    let mut next: Vec<&Layer> = vec![layer];
+    while let Some(layer) = next.pop() {
+        for shape in &layer.shapes {
+            let Shape::Component(c) = shape else { continue };
+            let read = read_by(font, layer, c);
+            if visit(c, &read) {
+                return true;
+            }
+            // By the name the font has, which lives as long as the font.
+            let Some(glyph) = font.glyph(&c.glyph) else { continue };
+            next.extend(read.into_iter().filter(|l| seen.insert((glyph.name.as_str(), l.id.as_str()))));
+        }
+    }
+    false
+}
+
+/// Whether `layer` is drawn with a layer of a letter that held nothing before.
+fn draws_with_empty(font: &Font, layer: &Layer, empty: &Empty) -> bool {
+    any_drawn(font, layer, &mut |c, read| is_empty_there(empty, c, read))
+}
+
+fn is_empty_there(empty: &Empty, c: &Component, read: &[&Layer]) -> bool {
+    empty.get(c.glyph.as_str()).is_some_and(|ids| read.iter().any(|l| ids.contains(&l.id)))
+}
+
+/// The letters among `forms` that `layer` is drawn with, sorted.
+fn letters_on(font: &Font, layer: &Layer, forms: &HashMap<String, String>) -> Vec<String> {
+    let mut out: BTreeSet<String> = BTreeSet::new();
+    any_drawn(font, layer, &mut |c, _| {
+        if forms.contains_key(&c.glyph) {
+            out.insert(c.glyph.clone());
+        }
+        false
+    });
+    out.into_iter().collect()
+}
+
+/// Whether the anchor of `hold`, on `layer`, is offered by a letter that held nothing where `layer` is drawn from it.
+fn comes_from_empty(font: &Font, layer: &Layer, hold: &Hold, empty: &Empty) -> bool {
+    let mut layers: Vec<&Layer> = vec![layer];
+    for step in &hold.by {
+        let mut below: Vec<&Layer> = Vec::new();
+        for layer in layers {
+            let Some(Shape::Component(c)) = layer.shapes.get(step.shape).filter(|s| matches!(s, Shape::Component(c) if c.glyph == step.glyph)) else {
+                continue;
+            };
+            let read = read_by(font, layer, c);
+            if is_empty_there(empty, c, &read) {
+                return true;
+            }
+            below.extend(read);
+        }
+        layers = below;
+    }
+    false
 }
 
 /// The glyphs that `wanted` picks among `name` itself and what it is built of, on any layer and however deep, sorted.

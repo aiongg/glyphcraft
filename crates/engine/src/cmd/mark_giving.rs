@@ -8,7 +8,8 @@
 //!   base as in a letter built anew of the same parts ([`compose::composite_glyph`]) where the other letters of the font say
 //!   so. A mark whose base has nothing drawn yet may wait instead, if the base gets the anchor with its first outline and
 //!   alignment then moves the mark; the answer names the letter and what it waits for;
-//! - the parts that stood on another form of the mark stand on the new one;
+//! - the parts that stood on another form of the mark stand on the new one, and on a layer that was not given the mark every
+//!   part finds the anchor it stood on;
 //! - every other part and the width are where they were, on the layers that had the mark already too, whose parts may have
 //!   got anchors. A form a person placed is such a part: it is exchanged in its place.
 //!
@@ -63,7 +64,6 @@ enum Off {
 /// A layer that got the mark.
 struct Filled {
     id: String,
-    master: String,
     /// The glyphs of its shapes, in order.
     parts: Vec<String>,
     /// The marks it got: their shape and their part of the letter.
@@ -123,9 +123,9 @@ impl<'l> Giving<'l> {
         (0..part).rev().find(|i| !self.is_mark(*i)).unwrap_or(0)
     }
 
-    /// The masters of the layers that got the mark and held nothing before: the letter has a width there that it had not.
+    /// The ids of the layers that got the mark and held nothing before: the letter has a width there that it had not.
     pub fn had_nothing(&self) -> HashSet<String> {
-        self.filled.iter().filter(|f| f.was_empty).map(|f| f.master.clone()).collect()
+        self.filled.iter().filter(|f| f.was_empty).map(|f| f.id.clone()).collect()
     }
 
     /// Gives `layer` of `glyph` the mark where it lacks it, each at its place. `aligning` is `font` with automatic alignment
@@ -173,7 +173,7 @@ impl<'l> Giving<'l> {
         settle(font, glyph, layer, &was, &moves);
         let inserted = if state == State::Bare { given.iter().map(|(shape, _)| *shape).collect() } else { Vec::new() };
         let (parts, was_empty) = (part_names(layer), state == State::Empty);
-        self.filled.push(Filled { id: layer.id.clone(), master: layer.master.clone(), parts, was_empty, given, inserted, followers });
+        self.filled.push(Filled { id: layer.id.clone(), parts, was_empty, given, inserted, followers });
         Ok(())
     }
 
@@ -339,6 +339,16 @@ impl<'l> Giving<'l> {
                     && let Some(lost) = filled.followers.iter().find_map(|h| Lost::of(&change, name, h, &on, result, was, layer))
                 {
                     return Err(format!("`{}` {}", lost.part, lost.told()));
+                }
+            } else if let Some(was) = old(&layer.id).filter(|was| !was.is_backup_layer() && was.shapes.len() == layer.shapes.len())
+                && let Some(before) = self.look.font.glyph(name)
+            {
+                let held = align::held_by(self.look.font, before, was).unwrap_or_default();
+                if !held.is_empty() {
+                    let on = align::holds_in_place(aligning, glyph, layer).map_err(|e| e.to_string())?;
+                    if let Some(lost) = held.iter().find_map(|h| Lost::of(&change, name, h, &on, result, was, layer)) {
+                        return Err(format!("`{}` {}", lost.part, lost.told()));
+                    }
                 }
             }
             if let Some(what) = old(&layer.id).and_then(|was| self.first_change(was, layer)) {
