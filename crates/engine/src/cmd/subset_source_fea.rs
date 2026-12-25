@@ -1,4 +1,5 @@
-//! Feature code without the glyphs a source subset removes (M12.74; `font.subset` on sources).
+//! Feature code without some glyphs: those a source subset removes (M12.74; `font.subset` on sources), and those the
+//! font does not have that a feature file names (`file.importFeatures` with `onMissingGlyphs: "leaveOut"`).
 //!
 //! The code is read as tokens, not compiled, so code that would not compile is pruned as far as
 //! its tokens allow and otherwise left as it is. Only names of glyphs the subset removed count:

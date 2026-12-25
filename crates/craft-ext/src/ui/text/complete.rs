@@ -38,6 +38,8 @@ struct State {
     waiting: Option<CompletionQuery>,
     /// The last answer and the query it answers.
     answer: Option<(CompletionQuery, CompletionAnswer)>,
+    /// The query whose list was closed.
+    closed: Option<CompletionQuery>,
 }
 
 /// A completer whose candidates come from a lookup that may answer later. Clones share their state.
@@ -80,10 +82,21 @@ impl AsyncCompleter {
     }
 }
 
+impl AsyncCompleter {
+    /// Closes the list. It stays closed, whatever answer comes, until the field's text or caret is another.
+    pub fn close(&self) {
+        self.with(|state| state.closed.clone_from(&state.asked));
+    }
+}
+
 impl Completer for AsyncCompleter {
     fn complete(&self, text: &str, caret: usize, out: &mut Vec<Completion>) -> Option<Range<usize>> {
         self.with(|state| {
             let query = CompletionQuery { text: text.to_owned(), caret };
+            if state.closed.as_ref() == Some(&query) {
+                return None;
+            }
+            state.closed = None;
             if let Some((answered, answer)) = &state.answer
                 && *answered == query
             {
@@ -134,5 +147,21 @@ mod tests {
         let query = completer.take_query().expect("asked");
         completer.answer(query, CompletionAnswer { range: 5..6, items: vec![Completion::new("x", "x")] });
         assert_eq!(completer.complete("sub é", 6, &mut out), None, "5 is inside é");
+    }
+
+    /// A closed list stays closed for its text and caret, though its answer is handed in every pass.
+    #[test]
+    fn a_closed_list_opens_again_with_another_text() {
+        let ctx = Context::default();
+        let completer = AsyncCompleter::kept(&ctx, Id::unique("closed"));
+        let answer = || CompletionAnswer { range: 4..5, items: vec![Completion::new("A.alt", "A.alt")] };
+        let offers = |text: &str| {
+            let _ = completer.complete(text, 5, &mut Vec::new());
+            completer.answer(CompletionQuery { text: text.into(), caret: 5 }, answer());
+            completer.complete(text, 5, &mut Vec::new()).is_some()
+        };
+        assert!(offers("sub A"));
+        completer.close();
+        assert_eq!([offers("sub A"), offers("sub B"), offers("sub A")], [false, true, true]);
     }
 }

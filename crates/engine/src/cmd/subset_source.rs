@@ -12,7 +12,7 @@
 //! The removed glyphs leave every master and layer and the bitmap strikes; kerning pairs that
 //! name one of them, or a kerning group no kept glyph is in, go; the other named groups lose
 //! them and go when emptied; class entries and feature code are pruned as
-//! [`fea`] describes. Options that only shape the tables of a compiled font have no effect;
+//! [`super::subset_source_fea`] describes. Options that only shape the tables of a compiled font have no effect;
 //! those that choose glyphs by index range or Font DICT, or set a container, are refused.
 //! Native builds only: sources are read and written by path.
 
@@ -26,11 +26,9 @@ use serde_json::{Map, Value, json};
 
 use super::file_io::{self, OutputRequest};
 use super::glyph_selector::{Roster, Rules, pick};
+use super::subset_source_fea::Pruner;
 use crate::params::Params;
 use crate::{EngineError, Result};
-
-#[path = "subset_source_fea.rs"]
-mod fea;
 
 /// Parameters that choose glyphs of a compiled font only; given (or switched on) for a source
 /// they are refused.
@@ -325,7 +323,7 @@ fn prune(font: &mut Font, all: &HashSet<String>, removed: &HashSet<String>) -> R
         groups.retain(|g| !(g.members.is_empty() && report.groups_removed.contains(&g.name)));
     }
 
-    let mut pruner = fea::Pruner::new(all, removed);
+    let mut pruner = Pruner::new(all, removed);
     let mut features = (*font.features).clone();
     features.classes.retain_mut(|c| match pruner.class_entry(&c.name, &c.code) {
         Some(code) => {

@@ -1296,14 +1296,17 @@ label = "Features…"
 menu = ["File", "Import"]
 shortcut = ""
 kind = "engine"
-params = '{file?: path, text?: string}'
+params = '{file?: path, text?: string, onMissingGlyphs?: keep | ask | leaveOut}'
 area = "features"
 milestone = "M8"
 summary = "Reads a feature file in AFDKO syntax (.fea) and adds the features it contains to the font's feature list in Font Info › Features. How name clashes with existing features, classes and prefixes are resolved is not stated."
 ref = "Import & Export › Importing Font Data › Importing Feature Files"
 status = "handbook"
-notes = "Documented, not yet observed. Built (M8.22) in `crates/engine/src/cmd/features_io.rs`. The file's includes are inlined first, resolved against its folder and then the including file's folder (`fea.include.resolution`) and kept inside the file's folder; 16 MB of text, 4,096 files and 50 levels at most. A text in the form UFO features are written in splits back into its entries with their automatic and disabled flags; any other text splits at the top level: class definitions become classes, `feature tag { … } tag;` blocks features, and each run of other statements and comments between them a prefix. The entries go after the font's as one undo step."
+notes = "Documented, not yet observed. Built (M8.22) in `crates/engine/src/cmd/features_io.rs`. The file's includes are inlined first, resolved against its folder and then the including file's folder (`fea.include.resolution`) and kept inside the file's folder; 16 MB of text, 4,096 files and 50 levels at most. A text in the form UFO features are written in splits back into its entries with their automatic and disabled flags; any other text splits at the top level: class definitions become classes, `feature tag { … } tag;` blocks features, and each run of other statements and comments between them a prefix. The entries go after the font's as one undo step. Text that is not feature code, such as a font source, is refused. The reply lists the glyphs the code names and the font does not have."
 guesses = [
+  "Text counts as feature code when at least half of its statements begin with a word of the language.",
+  "Glyphs the font does not have: a script gets the code as it is with a list of them; the window asks first, and leaves out the rules that need them unless told otherwise. Importing the features of another font in the reference app would show whether it says anything.",
+  "A `languagesystem` statement the font has already is left out, and so is `DFLT dflt` where the font states any, because it has to be the first of them.",
   "A class or prefix whose name the font already has gets the first free numeric suffix from 2 (`Upper2`), and the imported code's references to a renamed class follow it; importing into a font with clashing names in the reference app would settle it.",
   "A feature whose tag the font already has is added as a second entry with that tag, because blocks of one tag add up in the feature-file language and a suffixed tag is not a tag; the same check would settle it.",
   "Each run of top-level statements other than class definitions and feature blocks becomes a prefix named Prefix, and a `# Prefix: name` comment names the prefix after it; importing a file with lookups and language systems in the reference app would settle it.",
@@ -1323,9 +1326,24 @@ milestone = "M8"
 summary = "File chooser for the feature file to import."
 ref = "Import & Export › Importing Font Data › Importing Feature Files"
 status = "handbook"
-notes = "Documented, not yet observed. Built (M8.22) in `crates/ui/src/dialogs/import.rs`: a path field, Import runs file.importFeatures once as one undo step, Cancel changes nothing."
+notes = "Documented, not yet observed. Built (M8.22) in `crates/ui/src/dialogs/import.rs`: a path field, Import runs file.importFeatures once as one undo step, Cancel changes nothing. A file that names glyphs the font does not have leads to dialog.importFeaturesMissingGlyphs before anything changes."
 guesses = [
   "The file is typed as a path, as in the other import dialogs, until the shell has a file chooser limited to .fea files.",
+]
+
+[[panel]]
+id = "dialog.importFeaturesMissingGlyphs"
+label = "Import Features: missing glyphs"
+location = "dialog"
+controls = ["Missing glyphs: list, each with the features and classes that name it", "Rules that need them: pop-up menu, Leave out (default) or Import (`onMissingGlyphs`)", "Import / Cancel"]
+area = "features"
+milestone = "M8"
+summary = "Lists the glyphs a feature file names and the font does not have, before anything of the file is imported, and asks whether what needs them stays out."
+ref = "Import & Export › Importing Font Data › Importing Feature Files"
+status = "inferred"
+notes = "`crates/ui/src/dialogs/import.rs`. Cancel changes nothing. It opens after the person runs the import, not after a control-channel or MCP run."
+guesses = [
+  "That the glyphs are listed first, and that the rules that need them stay out unless one chooses otherwise.",
 ]
 
 [[panel]]

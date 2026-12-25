@@ -345,6 +345,7 @@ fn needs(id: &str) -> (Value, Option<fn(&mut Session)>) {
         "dialog.axisLocation" => json!({"targets": 1}),
         "dialog.masterColorPicker" => json!({"targets": ["m01"]}),
         "dialog.bitmapWidth" => json!({"glyph": "A", "strike": strike}),
+        "dialog.importFeaturesMissingGlyphs" => json!({"text": "feature liga {\n  sub f i by f_i;\n} liga;\n"}),
         "dialog.importOutlinesMissingGlyph" => json!({"files": ["Z.svg"], "onMissingGlyph": "add"}),
         "dialog.listFilterEditor" => json!({"filter": "filters/Wanted"}),
         "dialog.missingGlyphs" => json!({"entry": "filters/Wanted"}),
