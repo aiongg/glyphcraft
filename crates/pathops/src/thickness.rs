@@ -21,6 +21,7 @@ use glyphcraft_geom::{BezPath, CubicBez, ParamCurve, PathEl, Point, QuadBez, Sha
 use kurbo::ParamCurveDeriv;
 
 use crate::stroke::{Cap, Join, MAX_STROKE_SEGMENTS, MAX_STROKE_WIDTH, MITER_LIMIT, STROKE_TOLERANCE, StrokeStyle};
+use crate::stroke_redraw::without_slivers;
 use crate::stroker::{FOLD_SAMPLES, arc, turn_stretches};
 use crate::{MAX_SEGMENTS, PathOpError, check, union};
 
@@ -104,7 +105,8 @@ pub fn stroke_outline_widths(path: &BezPath, style: &StrokeStyle, widths: &[Opti
     if pieces.is_empty() {
         return Ok(Vec::new());
     }
-    union(&pieces)
+    let widest = widths.iter().flatten().map(|[l, r]| l + r).fold(style.width, f64::max);
+    Ok(without_slivers(union(&pieces)?, widest))
 }
 
 /// The subpaths of `path` as cubics with their end widths, after checking every coordinate and

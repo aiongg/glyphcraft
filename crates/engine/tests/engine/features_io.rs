@@ -147,6 +147,97 @@ fn import_features_inlines_includes_from_inside_the_files_folder() {
 }
 
 #[test]
+fn text_that_is_no_feature_code_is_refused_in_every_way_in() {
+    let mut s = session(Font::new("Features Test"));
+    let dir = temp("other");
+    // Sources, data and prose are text too; the first of them has a string no feature file could have.
+    let others = [
+        (
+            "{\n.appVersion = \"3208\";\nDisplayStrings = (\n\"a \\\" b\"\n);\nclasses = (\n{\ncode = \"include(x.fea);\";\n}\n);\n}\n",
+            "line 1 begins with `{`",
+        ),
+        ("<?xml version=\"1.0\"?>\n<plist><dict/></plist>\n", "line 1 begins with `<`"),
+        ("\nglyph,width\nA,600\n", "line 2 begins with `glyph`"),
+        ("Features of this font; see below; all of them", "line 1 begins with `Features`"),
+    ];
+    for (text, expected) in others {
+        std::fs::write(dir.join("other.glyphs"), text).unwrap();
+        for (id, params) in [
+            ("file.importFeatures", json!({"text": text})),
+            ("file.importFeatures", json!({"file": dir.join("other.glyphs")})),
+            ("font.features.pasteEntries", json!({"text": text})),
+        ] {
+            let e = refused(&mut s, id, params);
+            assert!(e.contains("not feature code") && e.contains(expected), "{id} {text:?}: {e}");
+        }
+    }
+    // One wrong word in feature code is a mistake to mend in the window.
+    run(&mut s, "file.importFeatures", json!({"text": "languagesytem DFLT dflt;\n@Upper = [A B];\nfeature smcp {\n  sub a by A;\n} smcp;\n"}));
+    assert_eq!(names(&features(&s).features), ["smcp"]);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Code of another font: `A.alt` and `f_i` are in neither class nor font here.
+const FOREIGN: &str = "languagesystem DFLT dflt;\n\n@Upper = [A A.alt B];\n@Alts = [A.alt];\n\nfeature liga {\n  sub f i by f_i;\n} liga;\n\nfeature ss01 {\n  sub A by A.alt;\n  sub a by b;\n  sub c by @Alts;\n} ss01;\n\nfeature smcp {\n  sub [a b] by [A B];\n} smcp;\n";
+
+#[test]
+fn glyphs_the_font_lacks_are_listed_before_the_code_comes_in() {
+    let mut s = session(Font::new("Features Test"));
+    let listed = json!([
+        {"glyph": "A.alt", "entries": [{"kind": "class", "name": "Upper"}, {"kind": "class", "name": "Alts"}, {"kind": "feature", "name": "ss01"}]},
+        {"glyph": "f_i", "entries": [{"kind": "feature", "name": "liga"}]},
+    ]);
+    let before = s.doc().unwrap().font.clone();
+    let asked = run(&mut s, "file.importFeatures", json!({"text": FOREIGN, "onMissingGlyphs": "ask"}));
+    assert_eq!((&asked["missingGlyphs"], &asked["missingCount"]), (&listed, &json!(2)));
+    assert!(Arc::ptr_eq(&s.doc().unwrap().font, &before) && asked.get("counts").is_none(), "nothing is imported");
+
+    let kept = run(&mut s, "file.importFeatures", json!({"text": FOREIGN}));
+    assert_eq!((&kept["missingGlyphs"], &kept["counts"]["features"]), (&listed, &json!(3)), "a script gets the code as it is, and the list");
+
+    let fits = run(
+        &mut session(Font::new("Features Test")),
+        "file.importFeatures",
+        json!({"text": "feature smcp {\n  sub a by A;\n} smcp;\n", "onMissingGlyphs": "ask"}),
+    );
+    assert_eq!((&fits["missingCount"], &fits["counts"]["features"]), (&json!(0), &json!(1)), "without missing glyphs there is no question");
+    let e = refused(&mut s, "file.importFeatures", json!({"text": FOREIGN, "onMissingGlyphs": "add"}));
+    assert!(e.contains("keep, ask or leaveOut"), "{e}");
+}
+
+#[test]
+fn what_needs_a_missing_glyph_can_stay_out() {
+    let mut s = session(Font::new("Features Test"));
+    let r = run(&mut s, "file.importFeatures", json!({"text": FOREIGN, "onMissingGlyphs": "leaveOut"}));
+    let fx = features(&s);
+    assert_eq!((names(&fx.classes), fx.classes[0].code.as_str()), (vec!["Upper"], "A B"));
+    assert_eq!(names(&fx.features), ["ss01", "smcp"], "Standard Ligatures had one rule");
+    assert_eq!(fx.features[0].code.trim(), "sub a by b;", "a rule over a class that is empty now goes too");
+    assert_eq!(fx.features[1].code.trim(), "sub [a b] by [A B];");
+    assert_eq!((&r["leftOut"]["rules"], &r["leftOut"]["classes"], &r["leftOut"]["entries"]), (&json!(3), &json!(["Alts"]), &json!(["liga"])));
+    let listed = run(&mut s, "file.importFeatures", json!({"text": FOREIGN, "onMissingGlyphs": "ask"}));
+    assert_eq!(listed["missingCount"], 2, "the list is of the file, whatever the font holds");
+
+    let e = refused(&mut s, "file.importFeatures", json!({"text": "feature liga {\n  sub f i by f_i;\n} liga;\n", "onMissingGlyphs": "leaveOut"}));
+    assert!(e.contains("nothing is left to import"), "{e}");
+}
+
+/// `DFLT dflt` has to be the first of all language systems, so code of another font would never compile beside those the
+/// font has.
+#[test]
+fn a_language_system_the_font_has_is_not_brought_in_again() {
+    let mut f = Font::new("Features Test");
+    Arc::make_mut(&mut f.features).prefixes.push(snippet("Languagesystems", "languagesystem DFLT dflt;\nlanguagesystem latn dflt;"));
+    let mut s = session(f);
+    let text = "# Prefix: Languagesystems\nlanguagesystem DFLT dflt;\nlanguagesystem latn dflt;\n\n# Prefix: More\nlanguagesystem latn dflt;\nlanguagesystem latn TRK ;\nlookup L {\n  sub a by b;\n} L;\n";
+    let r = run(&mut s, "file.importFeatures", json!({"text": text}));
+    let fx = features(&s);
+    assert_eq!(names(&fx.prefixes), ["Languagesystems", "More"]);
+    assert_eq!(fx.prefixes[1].code.trim(), "languagesystem latn TRK ;\nlookup L {\n  sub a by b;\n} L;");
+    assert_eq!(r["languageSystemsLeftOut"], json!(["DFLT dflt", "latn dflt", "latn dflt"]));
+}
+
+#[test]
 fn import_features_refuses_hostile_files_with_messages() {
     let mut s = session(Font::new("Features Test"));
     for (text, expected) in [

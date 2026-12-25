@@ -94,7 +94,10 @@ const WINDOW_DIALOGS: &[(&str, Answer)] = &[
     ("guide_properties.rs", Dialogs(&["dialog.guideProperties"])),
     ("guide_scope.rs", Dialogs(&["dialog.guideScope"])),
     ("hint_tools.rs", Query("hint.tt.getProgramText")),
-    ("import.rs", Dialogs(&["dialog.importFeatures", "dialog.importMetrics", "dialog.importOutlinesMissingGlyph"])),
+    (
+        "import.rs",
+        Dialogs(&["dialog.importFeatures", "dialog.importFeaturesMissingGlyphs", "dialog.importMetrics", "dialog.importOutlinesMissingGlyph"]),
+    ),
     ("import_outlines.rs", Query("file.importPlan")),
     ("interp/corner_size.rs", Dialogs(&["popover.cornerLayerSize"])),
     ("interp/fonts.rs", Dialogs(&["dialog.generateInstances", "dialog.interpolateFonts"])),
