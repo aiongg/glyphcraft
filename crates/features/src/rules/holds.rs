@@ -340,9 +340,10 @@ impl<'r, 's, 'a> Exceptions<'r, 's, 'a> {
         let mut places: Vec<Vec<usize>> = Vec::new();
         for (at, rule) in rules.iter().enumerate() {
             let of = |place: &Vec<usize>| place.first().and_then(|i| rules.get(*i)).is_some_and(|head| together(head, rule));
+            let room = places.len() < MAX_PLACES;
             match places.iter_mut().rev().find(|place| of(place)) {
                 Some(place) => place.push(at),
-                None if places.len() < MAX_PLACES => places.push(vec![at]),
+                None if room => places.push(vec![at]),
                 None => return None,
             }
         }
