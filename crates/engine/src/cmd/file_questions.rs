@@ -105,8 +105,7 @@ fn changed(s: &mut Session, p: &Value) -> Result<Value> {
     Params::new("file.changedOnDisk", p)?;
     let documents: Vec<Value> = super::external_changes::changed_on_disk(s)
         .into_iter()
-        // That a file outside the roots changed is not told.
-        .filter(|c| s.documents().get(c.index).and_then(|d| d.path.as_deref()).is_none_or(file_access::may_tell))
+        .filter(|c| s.documents().get(c.index).is_some_and(crate::DocState::tells_of_files))
         .map(|c| {
             let path = s.documents().get(c.index).and_then(|d| d.path.as_ref()).map(|p| p.to_string_lossy().into_owned());
             json!({ "document": c.doc, "index": c.index, "title": c.title, "path": path, "modified": c.modified })

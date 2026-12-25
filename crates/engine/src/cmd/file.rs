@@ -360,10 +360,14 @@ pub(super) fn with_layer(p: &Params, mut font: Font, name: &str, warnings: &mut 
 }
 
 /// Whether writing `path` would overwrite, in the document's own file, something it has not read:
-/// the file changed since it was read or written here, or the document was recovered from a copy.
+/// the file changed since it was read or written here, or the document was recovered from a copy. For a request that may
+/// not know what became of the files it is always so.
 pub(super) fn changed_since_read(doc: &crate::DocState, path: &std::path::Path) -> bool {
     if doc.path.as_deref() != Some(path) {
         return false;
+    }
+    if !doc.tells_of_files() {
+        return true;
     }
     let now = doc.stamp_now();
     now.is_some() && (doc.recovered || now != doc.stamp)
@@ -396,10 +400,10 @@ impl Force {
 
 /// The file of `doc` and its UFOs while they are as it read or wrote them last: what a save may
 /// replace without asking. None for recovered work or once another program changed them; of a designspace that is
-/// gone, the UFOs nothing was written to since.
+/// gone, the UFOs nothing was written to since. None for a request that may not know which of these it is.
 fn unchanged_own_files(doc: &crate::DocState) -> Vec<std::path::PathBuf> {
     let now = doc.stamp_now();
-    if doc.recovered || (now.is_some() && now != doc.stamp) {
+    if !doc.tells_of_files() || doc.recovered || (now.is_some() && now != doc.stamp) {
         return Vec::new();
     }
     let mut own = crate::io::own_ufos(doc);

@@ -27,6 +27,8 @@ const MAX_DEPTH: usize = 200;
 /// The values of an answer that are the font's own code, which is given back as it is written, with the names of the files
 /// it includes: an agent that changes the code and hands it back must not lose them.
 const CODE: &[(&str, &[&str])] = &[
+    // The steps' answers do not say which command gave them.
+    ("command.batch", &["code", "include", "notes"]),
     ("editView.getFeatures", &["code"]),
     ("font.features.copyEntries", &["text"]),
     ("font.features.expandCode", &["code"]),
@@ -155,7 +157,7 @@ pub fn told(command: &str, answer: Value) -> Value {
     if current().is_none() {
         return answer;
     }
-    let spared = CODE.iter().find(|(id, _)| *id == command).map_or(&[][..], |(_, keys)| keys);
+    let spared = CODE.iter().find(|(id, _)| *id == command).map_or(&[][..], |(_, keys)| *keys);
     value(answer, false, spared, 0)
 }
 

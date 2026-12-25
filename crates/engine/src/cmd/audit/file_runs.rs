@@ -1,8 +1,8 @@
 //! The last `audit.run` of each file target (M12.84): what `audit.results` returns for a path and
 //! what a `runId` is checked against.
 //!
-//! The runs live in a session slot, keyed by the resolved path, at most [`MAX_FILE_RUNS`] of
-//! them for each reader. They hold the result document only; a file that changed on disk since makes every
+//! The runs live in a session slot, keyed by the resolved path, one for each path and
+//! reader and at most [`MAX_FILE_RUNS`] in all. They hold the result document only; a file that changed on disk since makes every
 //! result stale.
 
 use std::path::{Path, PathBuf};

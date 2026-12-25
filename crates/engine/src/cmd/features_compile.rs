@@ -351,7 +351,8 @@ pub(crate) struct Includes<'a> {
 /// Adds what each file the code includes from `dir` holds, or the text that stands for it, to `hasher`, following the
 /// includes of included files. An include is looked up both in `dir` and next to the file that names it, and may climb out
 /// of `dir`; an absolute path, and a file the files' [`glyphcraft_fea::IncludeCheck`] refuses, are skipped, as the
-/// compiler refuses them.
+/// compiler refuses them. Next to a file is where its name leads, not where a link there leads to: the compiler looks from
+/// the name.
 /// Returns `false` when there were more files or bytes than [`MAX_KEYED_INCLUDES`] and
 /// [`MAX_KEYED_INCLUDE_BYTES`] allow, so the compile is not reused. `texts` gets what stands in the files.
 fn hash_included_files(files: &glyphcraft_fea::VirtualFiles, dir: &std::path::Path, hasher: &mut DefaultHasher, texts: &mut Vec<Arc<str>>) -> bool {
@@ -378,14 +379,14 @@ fn hash_included_files(files: &glyphcraft_fea::VirtualFiles, dir: &std::path::Pa
                 }
                 candidate.hash(hasher);
                 let allowed = |real: &std::path::Path| files.include_check().is_none_or(|check| (check.0)(real).is_ok());
-                if let Some((real, text)) = files.text_for(&candidate).filter(|(real, _)| allowed(real)) {
+                if let Some((_, text)) = files.text_for(&candidate).filter(|(real, _)| allowed(real)) {
                     text.hash(hasher);
                     read_bytes = read_bytes.saturating_add(text.len());
                     if read_bytes > MAX_KEYED_INCLUDE_BYTES {
                         return false;
                     }
                     texts.push(Arc::clone(&text));
-                    pending.push((parent(&real), text));
+                    pending.push((parent(&candidate), text));
                     continue;
                 }
                 let Some(real) = candidate.canonicalize().ok().filter(|real| allowed(real)) else {
@@ -420,7 +421,7 @@ fn hash_included_files(files: &glyphcraft_fea::VirtualFiles, dir: &std::path::Pa
                 if let Some(included) = readable.then(|| String::from_utf8(bytes).ok()).flatten() {
                     let included: Arc<str> = Arc::from(included);
                     texts.push(Arc::clone(&included));
-                    pending.push((parent(&real), included));
+                    pending.push((parent(&candidate), included));
                 }
             }
         }
