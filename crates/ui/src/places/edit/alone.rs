@@ -12,7 +12,7 @@ use glyphcraft_tools::{Key as ToolKey, KeyEvent};
 use super::eye::{Eye, ZOOM};
 use super::hit::Hit;
 use super::lay::{Laid, Letter, Line};
-use super::texts::Spot;
+use super::texts::{Spot, TextId};
 use super::{Canvas, NUMBERS, drop_inside, item, letter_area, whole_glyph};
 use crate::app::Msg;
 use crate::canvas::tools::ToolInput;
@@ -135,6 +135,22 @@ impl Canvas {
         (self.away, self.still) = (None, None);
         self.alone = Some(Alone::default());
         true
+    }
+
+    /// Shows a letter alone as it did before another font showed. `ids`: the numbers its texts had then, in their order.
+    pub(super) fn alone_again(&mut self, mut alone: Alone, eye: Eye, ids: &[TextId]) {
+        let texts = self.stack.mine();
+        let now = |spot: Spot| {
+            let nth = ids.iter().position(|id| *id == spot.text)?;
+            Some(Spot { text: texts.get(nth)?.id, ..spot })
+        };
+        alone.from = alone.from.and_then(now);
+        // The spot of a text that is gone is met by no letter, so that the held one comes to the middle.
+        if let Some(stood) = &mut alone.stood {
+            stood.spot = now(stood.spot).unwrap_or(stood.spot);
+        }
+        self.frame(eye);
+        self.alone = Some(alone);
     }
 
     /// Goes back to the lines, at the zoom and place they had. A letter one went to meanwhile comes into view.

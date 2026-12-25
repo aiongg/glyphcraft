@@ -448,3 +448,44 @@ fn a_glyph_stays_in_sight_beside_a_second_place() {
     let middle = on_screen(&t, 240.0, 250.0);
     assert!(is_alone(&t) && paper.contains(middle), "{middle:?} in {paper:?}");
 }
+
+/// Each font keeps its own view: one glyph alone, or the lines.
+#[test]
+fn a_glyph_stays_alone_while_another_font_shows() {
+    let show = |t: &mut TestApp, index: usize| {
+        t.ok("engine.execute", json!({"command": "document.activate", "params": {"index": index}}));
+        t.frames(6);
+    };
+    let mut t = lines("nono", "n");
+    let lines = stands(&t);
+    switch(&mut t);
+    t.ok("ui.menu.invoke", json!({"command": "view.nextGlyphInLine"}));
+    t.frames(4);
+    let first = stands(&t);
+    assert_eq!(held(&t), "o");
+
+    let other = glyphcraft_model::Font::clone(noted(font(), "on", 100.0).font().unwrap());
+    t.app.session.add_document(other, None).unwrap();
+    t.frames(4);
+    go(&mut t, json!({"place": "edit", "glyph": "n", "fit": false}));
+    t.frames(4);
+    assert!(!is_alone(&t), "the other font shows its lines");
+    show(&mut t, 0);
+    assert!(is_alone(&t) && held(&t) == "o" && same(stands(&t), first), "{:?}, not {first:?}", stands(&t));
+
+    show(&mut t, 1);
+    assert!(!is_alone(&t), "the other font still shows its lines");
+    switch(&mut t);
+    let second = stands(&t);
+    show(&mut t, 0);
+    assert!(is_alone(&t) && held(&t) == "o" && same(stands(&t), first), "both alone: the first");
+    show(&mut t, 1);
+    assert!(is_alone(&t) && held(&t) == "n" && same(stands(&t), second), "both alone: the second");
+
+    // The way back to the lines is kept too.
+    show(&mut t, 0);
+    t.ok("ui.menu.invoke", json!({"command": "view.previousGlyphInLine"}));
+    t.frames(4);
+    switch(&mut t);
+    assert!(!is_alone(&t) && same(stands(&t), lines), "{:?}, not {lines:?}", stands(&t));
+}
