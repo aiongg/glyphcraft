@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use glyphcraft_compile::layout::tells_rules_left_out;
 use glyphcraft_compile::var::{VariableOptions, compile_variable, rules_left_out};
-use glyphcraft_compile::{Compiled, Flavour, Options, compile};
+use glyphcraft_compile::{CompileError, Compiled, Flavour, Options, compile};
 use glyphcraft_engine::Session;
 use glyphcraft_features::left_out::take_out;
 use glyphcraft_model::plist::{Array, Value as Plist};
@@ -63,9 +63,16 @@ fn font() -> Font {
     font
 }
 
+fn made(font: &Font, flavour: Flavour) -> Result<Compiled, CompileError> {
+    compile(font, &Target::Master(font.masters[0].id.clone()), flavour, &Options::default())
+}
+
 fn statically(font: &Font) -> Compiled {
-    let target = Target::Master(font.masters[0].id.clone());
-    compile(font, &target, Flavour::TrueType, &Options::default()).unwrap_or_else(|e| panic!("{e}"))
+    made(font, Flavour::TrueType).unwrap_or_else(|e| panic!("{e}"))
+}
+
+fn with_cubics(font: &Font) -> Compiled {
+    made(font, Flavour::Cff).unwrap_or_else(|e| panic!("{e}"))
 }
 
 fn variable(font: &Font) -> Compiled {
@@ -74,8 +81,13 @@ fn variable(font: &Font) -> Compiled {
 
 /// Each glyph `text` is shaped to at `wght`, by name with its advance and offsets.
 fn shaped(font: &Compiled, wght: f32, text: &str) -> Vec<(String, [i32; 3])> {
+    shaped_in(font, wght, text, None)
+}
+
+/// The same for text of a language.
+fn shaped_in(font: &Compiled, wght: f32, text: &str, language: Option<&str>) -> Vec<(String, [i32; 3])> {
     let shaper = ShapingFont::new(Arc::from(font.bytes.as_slice()), &[]).unwrap().at_location(&[(Tag::new(b"wght"), wght)]);
-    let request = ShapeRequest { script: Some(Tag::new(b"Latn")), ..ShapeRequest::new(text) };
+    let request = ShapeRequest { script: Some(Tag::new(b"Latn")), language, ..ShapeRequest::new(text) };
     let glyphs = shape(&shaper, &request).unwrap();
     glyphs.iter().map(|g| (font.glyph_order[usize::from(g.glyph)].clone(), [g.x_advance, g.x_offset, g.y_offset])).collect()
 }
@@ -205,6 +217,55 @@ fn the_rules_left_act_as_in_the_full_font() {
             assert!(compared > 50, "{way}, {compared}: {code}");
         }
     }
+}
+
+/// A language has a record of its own by a rule that goes. Its text still does not get the ligatures of the default
+/// language, in a font of either kind of outline and in a variable one.
+#[test]
+fn a_language_without_its_rules_does_not_get_those_of_the_default_one() {
+    let mut full = font();
+    full.features = Arc::new(Features {
+        prefixes: vec![entry("Start", "languagesystem latn dflt;")],
+        features: vec![entry("liga", "sub f i by c.alt;"), entry("locl", "script latn;\nlanguage TRK;\nsub a by b.alt;")],
+        ..Features::default()
+    });
+    let mut hidden = full.clone();
+    let mut removed = full.clone();
+    removed.features = Arc::new(take_out(&full, None, &HashSet::from(GONE)).unwrap().features);
+    for name in GONE {
+        hidden.glyph_mut(name).unwrap().export = false;
+        removed.remove_glyph(name).unwrap();
+    }
+    type Make = fn(&Font) -> Compiled;
+    let kinds: [(&str, Make); 3] = [("static", statically), ("CFF", with_cubics), ("variable", variable)];
+    for (kind, make) in kinds {
+        let whole = make(&full);
+        for (way, font) in [("export off", &hidden), ("removed", &removed)] {
+            let fewer = make(font);
+            let names = |text: &str, language| shaped_in(&fewer, 100.0, text, language).into_iter().map(|(name, _)| name).collect::<Vec<_>>();
+            assert_eq!((names("fi", None), names("fi", Some("tr"))), (vec!["c.alt".to_string()], vec!["f".into(), "i".into()]), "{kind}, {way}");
+            for text in texts().iter().filter(|text| !text.contains('a')) {
+                for language in [None, Some("tr")] {
+                    assert_eq!(
+                        shaped_in(&fewer, 100.0, text, language),
+                        shaped_in(&whole, 100.0, text, language),
+                        "{kind}, {way}, {language:?}: {text:?}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// The code is compiled as it is written: a mistake in a rule stops the export also when the rule goes for a glyph.
+#[test]
+fn a_mistake_in_a_rule_that_goes_stops_the_export() {
+    let mut font = font();
+    font.features = Arc::new(Features { features: vec![entry("liga", "sub f i by f_i;\nsub f nothere by f_i;")], ..Features::default() });
+    font.glyph_mut("f_i").unwrap().export = false;
+    let error = made(&font, Flavour::TrueType).unwrap_err().to_string();
+    assert!(error.contains("nothere"), "{error}");
+    assert!(compile_variable(&font, None, &Options::default(), &VariableOptions::default()).is_err());
 }
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {

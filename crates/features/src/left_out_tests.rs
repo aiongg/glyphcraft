@@ -70,6 +70,20 @@ fn rules_keep_to_the_lookups_the_font_puts_them_in() {
     }
 }
 
+/// A language whose own rules go does not get the features of the default one.
+#[test]
+fn a_language_without_its_rules_keeps_its_statements() {
+    let mut font = font();
+    font.features = Arc::new(Features {
+        prefixes: vec![entry("Start", "languagesystem latn dflt;")],
+        features: vec![entry("liga", "sub f i by c;"), entry("locl", "script latn;\nlanguage TRK;\nsub a by f_i;")],
+        ..Features::default()
+    });
+    let taken = take_out(&font, None, &HashSet::from(["f_i"])).unwrap();
+    assert_eq!(codes(&taken.features.features), [("liga", "sub f i by c;"), ("locl", "script latn;\nlanguage TRK;\nignore sub .notdef'; ")]);
+    assert_eq!(taken.rules.len(), 1);
+}
+
 /// A name used in several places is one error, which says so; other errors stay as they are.
 #[test]
 fn a_name_that_no_glyph_has_is_told_once() {

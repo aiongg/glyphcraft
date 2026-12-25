@@ -12,7 +12,7 @@
 //! | The variable syntax lowered (variable target) | [`variable`] | M9.11 |
 //! | Entries assembled into virtual files with a source map | [`assemble`], [`source_map`] | M8.3 |
 //! | Implicit features in neutral form | [`implicit`] | M8.7 |
-//! | The glyphs the font is made without told to the compiler, which takes out the rules that need them | [`left_out`] | R21 |
+//! | The glyphs the font is made without told to the compiler, whose tables lose them, and rules taken out of the source with a glyph | [`left_out`] | R21 |
 //! | Compiling | `glyphcraft_fea::compile` | M8.2 |
 //!
 //! Beside the pipeline: editor helpers ([`edit`], M8.15), renames followed into the code

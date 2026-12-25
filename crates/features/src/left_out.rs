@@ -1,8 +1,8 @@
-//! The glyphs of a source that a font is made without, and what the feature code loses with them:
-//! for a compile ([`with_left_out`]), and for good, when the glyphs leave the source ([`take_out`]).
-//! The rules are `glyphcraft_fea`'s ([`glyphcraft_fea::left_out_rules`]).
+//! The glyphs of a source that a font is made without. A compile is told of them, and its layout tables
+//! lose them ([`with_left_out`]); when they leave the source, the feature code loses the rules that need
+//! them ([`take_out`], by [`glyphcraft_fea::left_out_rules`]).
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ops::Range;
 
 use glyphcraft_fea::{Diagnostic, GlyphOrder, LeftOutGlyph, Limits, VirtualFiles};
@@ -27,10 +27,13 @@ fn production_name(font: &Font, data: Option<&GlyphData>, glyph: &Glyph) -> Opti
     stated.or_else(|| data.map(|data| data.production_name(&glyph.name, &glyph.unicodes)))
 }
 
-/// `order`, a font's glyphs, with the glyphs of its source `font` that are not among them: the code
-/// loses the rules that need one of those.
-pub fn with_left_out(order: GlyphOrder, font: &Font, data: Option<&GlyphData>) -> GlyphOrder {
-    let left: Vec<&Glyph> = font.glyphs.iter().filter(|g| order.id(&g.name).is_none()).map(|g| &**g).collect();
+/// `order`, a font's glyphs, with the glyphs of its source `font` that are not among them: the code may
+/// name them, and the tables made of it have none of them. `renamed` gives the glyphs of `font` that have
+/// another name in the font and its code, by the source's name.
+pub fn with_left_out(order: GlyphOrder, font: &Font, data: Option<&GlyphData>, renamed: &BTreeMap<String, String>) -> GlyphOrder {
+    let called = |g: &Glyph| renamed.get(&g.name).unwrap_or(&g.name).clone();
+    let glyphs = font.glyphs.iter().map(|g| &**g);
+    let left: Vec<(&Glyph, String)> = glyphs.map(|g| (g, called(g))).filter(|(_, name)| !order.has_name(name)).collect();
     if left.is_empty() {
         return order;
     }
@@ -39,7 +42,11 @@ pub fn with_left_out(order: GlyphOrder, font: &Font, data: Option<&GlyphData>) -
     let cids = cid.as_ref().map(CidFont::cid_map).unwrap_or_default();
     let glyphs: Vec<LeftOutGlyph> = left
         .into_iter()
-        .map(|g| LeftOutGlyph { name: g.name.clone(), production_name: production_name(font, data, g), cid: cids.get(g.name.as_str()).copied() })
+        .map(|(g, name)| {
+            // A production name stays with the name.
+            let named = if name == g.name { Some(g) } else { font.glyph(&name).map(|g| &**g) };
+            LeftOutGlyph { production_name: named.and_then(|g| production_name(font, data, g)), cid: cids.get(g.name.as_str()).copied(), name }
+        })
         .collect();
     order.with_left_out(glyphs)
 }
@@ -99,7 +106,7 @@ pub fn take_out(font: &Font, data: Option<&GlyphData>, gone: &HashSet<&str>) -> 
     }
     let productions: Vec<(&str, String)> = kept.iter().filter_map(|g| Some((g.name.as_str(), production_name(font, data, g)?))).collect();
     let order = GlyphOrder::new(names).map_err(|d| d.message)?.with_production_names(productions.iter().map(|(name, p)| (*name, p.as_str())));
-    let order = with_left_out(order, font, data);
+    let order = with_left_out(order, font, data, &BTreeMap::new());
 
     // Entries that are off come last, so that a class of theirs stands in for no other's.
     let code = &font.features;

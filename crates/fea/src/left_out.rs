@@ -1,7 +1,13 @@
-//! Rules that need glyphs the font is made without (`compile.rulesWithoutGlyphs`).
+//! Rules that need glyphs the font is made without (`compile.rulesWithoutGlyphs`), found in the text of
+//! the code.
 //!
 //! The code is written for the whole source, and a font may be made without some of its glyphs
-//! ([`GlyphOrder::with_left_out`]). [`cut`] finds what the code loses then, as rewrites of its text.
+//! ([`GlyphOrder::with_left_out`]). [`cut`] finds the rules that go then, and what the text without them is.
+//!
+//! - An export takes the list of rules alone. The code is compiled as written, with every glyph, and the
+//!   finished tables lose the glyphs (`cut.rs`). A mistake here is then a wrong line of a warning.
+//! - Glyphs that leave the source take their rules out of its text ([`left_out_rules`]).
+//! - A source with more glyphs than glyph ids can number is compiled from the rewritten text.
 //!
 //! **Every rule that stays acts on the glyphs that stay exactly as in the full font.** So text is shaped as
 //! in the full font whenever all its glyphs are in the font at every step of the shaping.
@@ -18,7 +24,7 @@
 //! | `lookupflag` with an empty set of marks | `IgnoreMarks`, which skips the same glyphs |
 //! | `GlyphClassDef`, `Attach`, ligature carets, `vmtx` values | lose the glyph |
 //!
-//! Two things are written so that what is left acts as it did (`joins.rs`):
+//! These are written so that what is left acts as it did (`joins.rs`, `records.rs`):
 //!
 //! - Rules of two lookups that would come to be in one are kept apart by a lookup block without rules
 //!   ([`lookup_break`]), in a lookup block by an `ignore` rule of the other kind, which does nothing. Rules
@@ -28,6 +34,9 @@
 //! - Where kerned classes overlap, the first subtable that has the first glyph settles the pair. A first glyph
 //!   that never reached a rule for that reason goes from the rule, or the rule would begin to apply when
 //!   the one before it goes; and a pair without a value keeps two subtables apart.
+//! - A script or language has a record of its own only by a feature with lookups for it. Where the last one
+//!   goes and text of it would then get the features of another record, an `ignore` rule that does nothing
+//!   stays in its place, and its feature block with it.
 //!
 //! A rule that stays keeps its errors: a name neither the font nor its source has, an anchor that is not
 //! defined, and classes whose sizes do not fit each other, which are left as long as they were. A rule that goes
@@ -47,6 +56,7 @@ use std::rc::Rc;
 
 use crate::joins::{self, Grouping, Insert, Keys, Pairs, RuleKind, Start, Step, What, sorted};
 use crate::lift::{Kind, Tok, anonymous_block, expand, next_token, split_range, word};
+use crate::records::Records;
 use crate::resolve::{Loaded, byte_order_mark, parent, resolve};
 use crate::{Diagnostic, GlyphOrder, Limits, Severity, VirtualFiles, lookup_break};
 
@@ -191,6 +201,7 @@ pub(crate) fn cut(root: &str, files: &Loaded, order: &GlyphOrder, limits: &Limit
         first_system: None,
         system: (String::new(), true),
         marked: HashSet::new(),
+        records: Records::default(),
     };
     pass.file(root, 0);
     pass.refused()?;
@@ -470,6 +481,7 @@ struct Pass<'a> {
     system: (String, bool),
     /// The features whose `# Automatic Code` has been read: a second one is a comment like any other.
     marked: HashSet<String>,
+    records: Records,
 }
 
 impl<'a> Pass<'a> {
@@ -572,8 +584,10 @@ impl<'a> Pass<'a> {
             self.flags = (0, 0);
             self.system = self.first_system.clone().unwrap_or_else(|| ("DFLT".into(), true));
             self.ends(file, start, What::Root(number));
+            self.records.begin(Some(number).filter(|_| self.grouped && kind != BlockKind::Lookup));
         } else if kind == BlockKind::Lookup {
             self.ends(file, start, What::Open(number));
+            self.records.at((file, start));
         }
         if kind == BlockKind::Lookup {
             self.lookup_names.insert(name.trim_start_matches('\\').to_string());
@@ -615,6 +629,7 @@ impl<'a> Pass<'a> {
             self.lookups.remove(&block.name);
         }
         if is_lookup {
+            self.records.define(&block.name, at);
             self.ends(file, end, What::Close(at));
         }
         if let Some(around) = self.around() {
@@ -655,6 +670,8 @@ impl<'a> Pass<'a> {
             self.pairs = Pairs::default();
         }
         self.steps.push(Step { file, at: start, what: What::Rule { kind, kept: true, group, flags: self.flags.1, apart, inside } });
+        let lookup = self.stack.last().copied().filter(|_| inside);
+        self.records.rule(kind.positions(), (file, start), lookup);
     }
 
     /// Whether the statement being read is in a lookup block.
@@ -683,6 +700,7 @@ impl<'a> Pass<'a> {
     fn leaves(&mut self) {
         if let Some(Step { what: What::Rule { kept, .. }, .. }) = self.steps.last_mut().filter(|_| self.noted) {
             *kept = false;
+            self.records.leaves();
         }
     }
 
@@ -691,7 +709,7 @@ impl<'a> Pass<'a> {
         let tag = rest.first().and_then(|t| at.text.get(t.start..t.end)).unwrap_or_default().trim_matches('"').to_string();
         if is_script {
             // The script in force with the default language keeps the lookup flags.
-            let system = (tag, true);
+            let system = (tag.clone(), true);
             if self.system != system {
                 self.flags = (0, 0);
             }
@@ -701,6 +719,8 @@ impl<'a> Pass<'a> {
         }
         self.state(at, false);
         self.ends(at.file, at.span.start, What::Ends);
+        let excludes = rest.iter().any(|t| matches!(word(at.text, *t), "exclude_dflt" | "excludeDFLT"));
+        self.records.system(&tag, is_script, excludes);
     }
 
     /// The statement at `at` holds for the rules behind it.
@@ -828,9 +848,10 @@ impl<'a> Pass<'a> {
                 }
                 self.define(at.span.clone());
             }
-            "languagesystem" if self.first_system.is_none() => {
+            "languagesystem" => {
                 let tag = |i: usize| rest.get(i).and_then(|t| at.text.get(t.start..t.end)).unwrap_or_default().trim_matches('"');
-                self.first_system = Some((tag(0).to_string(), tag(1) == "dflt"));
+                self.first_system.get_or_insert_with(|| (tag(0).to_string(), tag(1) == "dflt"));
+                self.records.declare(tag(0), tag(1));
             }
             "script" => self.language_system(at, true, rest),
             "language" => self.language_system(at, false, rest),
@@ -839,6 +860,11 @@ impl<'a> Pass<'a> {
                 let name = rest.first().map_or("", |t| word(at.text, *t));
                 let gone = self.lookups.contains(name);
                 self.call(at, !gone);
+                if self.grouped {
+                    let inside = self.in_lookup();
+                    let lookup = self.stack.last().copied().filter(|_| inside);
+                    self.records.call(name, (at.file, at.span.start), lookup);
+                }
                 if gone {
                     self.edit(at.file, at.span.clone(), " ");
                     if let Some(block) = self.around() {
@@ -1518,9 +1544,23 @@ impl<'a> Pass<'a> {
             block.gone = !varied.contains(&block.name);
         }
 
+        let mut inserts: BTreeMap<(usize, usize), String> = BTreeMap::new();
+        let records = std::mem::take(&mut self.records);
+        for lost in records.lost(|block| self.blocks.get(block).is_some_and(|b| b.gone)) {
+            let text = self.inserted(Insert::Ignore { positioning: lost.positioning, parted: false }, &mut 0);
+            self.written = self.written.saturating_add(text.len());
+            self.refused()?;
+            inserts.entry(lost.place).or_default().push_str(&text);
+            if let Some(block) = self.blocks.get_mut(lost.block) {
+                block.gone = false;
+                if block.kind == BlockKind::Feature {
+                    features.remove(&block.name);
+                }
+            }
+        }
+
         let mut steps = std::mem::take(&mut self.steps);
         let mut ends = 0usize;
-        let mut inserts: BTreeMap<(usize, usize), String> = BTreeMap::new();
         for (place, insert) in joins::inserts(&mut steps, |block| self.blocks.get(block).is_some_and(|b| b.gone)) {
             let text = self.inserted(insert, &mut ends);
             self.written = self.written.saturating_add(text.len());
@@ -1552,10 +1592,14 @@ impl<'a> Pass<'a> {
                 let before = taken.partition_point(|t| t.start <= range.start);
                 before.checked_sub(1).and_then(|i| taken.get(i)).is_none_or(|t| range.end > t.end)
             });
-            edits.extend(taken.into_iter().map(|t| (t, " ".to_string())));
             // In place of what goes there, else before all that is written at the place.
-            let mut inserted: BTreeMap<usize, String> =
-                inserts.range((file, 0)..=(file, usize::MAX)).map(|((_, at), text)| (*at, text.clone())).collect();
+            let mut inserted: BTreeMap<usize, String> = BTreeMap::new();
+            for ((_, at), text) in inserts.range((file, 0)..=(file, usize::MAX)) {
+                let before = taken.partition_point(|t| t.start <= *at);
+                let around = before.checked_sub(1).and_then(|i| taken.get(i)).filter(|t| *at < t.end);
+                inserted.entry(around.map_or(*at, |t| t.start)).or_default().push_str(text);
+            }
+            edits.extend(taken.into_iter().map(|t| (t, " ".to_string())));
             for (range, with) in edits.iter_mut().filter(|(_, with)| with == " ") {
                 if let Some(text) = inserted.remove(&range.start) {
                     *with = text;

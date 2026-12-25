@@ -1,18 +1,26 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
-//! What the code loses without some glyphs is what the same code compiles to without those rules.
+//! What the text of the code loses without some glyphs is what the same code compiles to without those rules.
+//! `cut_tests.rs` has what a font's tables lose.
+
+use std::sync::OnceLock;
 
 use crate::*;
 
-/// The glyphs of the font, then those only its source has.
-fn order() -> GlyphOrder {
-    let names = |list: &str| list.split_whitespace().map(String::from).collect::<Vec<_>>();
-    let left_out = names("b.sc f_i grave ka-deva").into_iter().map(|name| LeftOutGlyph { name, ..LeftOutGlyph::default() });
-    GlyphOrder::new(names(".notdef a b c f i a.sc c.sc acute d")).unwrap().with_left_out(left_out)
+/// The glyphs of the font, then those only its source has: more than glyph ids can number, so that the code
+/// is compiled from the rewritten text.
+fn order() -> &'static GlyphOrder {
+    static ORDER: OnceLock<GlyphOrder> = OnceLock::new();
+    ORDER.get_or_init(|| {
+        let names = |list: &str| list.split_whitespace().map(String::from).collect::<Vec<_>>();
+        let left_out = names("b.sc f_i grave ka-deva").into_iter().chain((0..MAX_GLYPHS).map(|n| format!("unused{n}")));
+        let left_out = left_out.map(|name| LeftOutGlyph { name, ..LeftOutGlyph::default() });
+        GlyphOrder::new(names(".notdef a b c f i a.sc c.sc acute d")).unwrap().with_left_out(left_out)
+    })
 }
 
 fn compiled(code: &str) -> Result<Compiled, Vec<Diagnostic>> {
     let files = VirtualFiles::new("features.fea", code).unwrap();
-    compile(&CompileRequest::new(&files, &order()))
+    compile(&CompileRequest::new(&files, order()))
 }
 
 #[test]
@@ -147,7 +155,7 @@ fn rules_stay_in_the_lookups_they_were_in() {
     let files = |code: &str| VirtualFiles::new("features.fea", code).unwrap();
     let order = order();
     let gsub = |code: &str, lookup_per_rule_type| {
-        compile(&CompileRequest { lookup_per_rule_type, ..CompileRequest::new(&files(code), &order) }).unwrap().gsub
+        compile(&CompileRequest { lookup_per_rule_type, ..CompileRequest::new(&files(code), order) }).unwrap().gsub
     };
     let code = "feature liga { sub a by b; sub f i by f_i; sub b by c; } liga;";
     assert_eq!(gsub(code, true), gsub("feature liga { lookup x { sub a by b; } x; lookup y { sub b by c; } y; } liga;", true));
@@ -226,7 +234,7 @@ fn lookups_are_kept_apart_in_the_source() {
     let ends = |code: &str, lookup_per_rule_type: bool| {
         let mut files = VirtualFiles::new("features.fea", code).unwrap();
         files.insert("x.fea", "sub c by d;").unwrap();
-        let cut = left_out_rules(&files, &order(), &Limits::default(), lookup_per_rule_type).unwrap_or_else(|d| panic!("{code}: {d:#?}"));
+        let cut = left_out_rules(&files, order(), &Limits::default(), lookup_per_rule_type).unwrap_or_else(|d| panic!("{code}: {d:#?}"));
         cut.edits.iter().flat_map(|(_, edits)| edits).filter(|(_, with)| with.contains("lookup_end_") || with.contains("ignore")).count()
     };
     let body = "sub a by b; sub f i by f_i; sub b by c;";
@@ -336,7 +344,7 @@ fn what_is_written_stays_within_the_limits() {
     let order = self::order();
     let limited = |class_members| {
         let limits = Limits { class_members, ..Limits::NATIVE };
-        compile(&CompileRequest { limits, ..CompileRequest::new(&files, &order) })
+        compile(&CompileRequest { limits, ..CompileRequest::new(&files, order) })
     };
     assert!(limited(6).is_ok());
     assert!(limited(5).is_err());
@@ -359,6 +367,51 @@ fn a_feature_left_out_whole_still_counts_as_written() {
     let files =
         VirtualFiles::new("features.fea", "feature mark { pos a b.sc 5; } mark; feature kern { pos a b.sc 5;\n# Automatic Code\n} kern;").unwrap();
     let order = order();
-    let first = first_pass(&CompileRequest::new(&files, &order)).unwrap();
+    let first = first_pass(&CompileRequest::new(&files, order)).unwrap();
     assert_eq!(first.features, [(Tag::new(b"kern"), true), (Tag::new(b"mark"), false)]);
+}
+
+/// A language that only a rule that goes gave a record of its own keeps it, by a rule that does nothing. Where no
+/// other record would take its text, or another rule keeps it, nothing is written.
+#[test]
+fn a_language_keeps_the_record_its_text_is_shaped_with() {
+    let written = |code: &str| {
+        let files = VirtualFiles::new("features.fea", code).unwrap();
+        let cut = left_out_rules(&files, order(), &Limits::default(), false).unwrap_or_else(|d| panic!("{code}: {d:#?}"));
+        let mut out = String::new();
+        let mut from = 0;
+        for (range, with) in cut.edits.iter().flat_map(|(_, edits)| edits) {
+            out += &code[from..range.start];
+            out += with;
+            from = range.end;
+        }
+        (out + &code[from..]).split_whitespace().collect::<Vec<_>>().join(" ")
+    };
+    let liga = "languagesystem latn dflt; feature liga { sub f i by c; } liga;";
+    for (code, want) in [
+        (
+            "feature locl { script latn; language TRK; sub a by b.sc; } locl;",
+            "feature locl { script latn; language TRK; ignore sub .notdef'; } locl;",
+        ),
+        // Before a lookup of the other table.
+        (
+            "feature locl { script latn; language TRK; pos a 5; sub a by b.sc; } locl;",
+            "feature locl { script latn; language TRK; ignore sub .notdef'; pos a 5; } locl;",
+        ),
+        // In place of a lookup block, and once for two languages that have the same rules.
+        (
+            "feature locl { script cyrl; lookup l { sub a by b.sc; } l; language BGR; language SRB; } locl;",
+            "feature locl { script cyrl; ignore sub .notdef'; language BGR; language SRB; } locl;",
+        ),
+        // Another rule of the language.
+        (
+            "feature locl { script latn; language TRK; sub a by b.sc; sub b by c; } locl;",
+            "feature locl { script latn; language TRK; sub b by c; } locl;",
+        ),
+        // The language has the default rules, or the table has no other record.
+        ("feature locl { sub a by b.sc; } locl;", ""),
+        ("feature kern { script latn; language TRK; pos a b.sc 5; } kern;", ""),
+    ] {
+        assert_eq!(written(&format!("{liga} {code}")), format!("{liga} {want}").trim_end(), "{code}");
+    }
 }

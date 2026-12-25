@@ -460,8 +460,8 @@ pub(super) fn glyph_order(font: &Font) -> Vec<String> {
 }
 
 /// The glyph order a check compiles against: the names of [`glyph_order`], with production names
-/// accepted as an export accepts them, and CIDs in a CID-keyed font. The code loses the rules that need the
-/// other glyphs of the font, as it does in an export.
+/// accepted as an export accepts them, and CIDs in a CID-keyed font. The code may name the other glyphs of
+/// the font, as in an export.
 pub(super) fn compiler_order(font: &Font, data: &GlyphData) -> std::result::Result<GlyphOrder, Diagnostic> {
     let order = GlyphOrder::new(glyph_order(font))?;
     // An export of UFO sources takes production names from the glyphs only.
@@ -483,7 +483,7 @@ pub(super) fn compiler_order(font: &Font, data: &GlyphData) -> std::result::Resu
         // An unreadable CID map leaves CIDs naming no glyph; `check.cid` reports the map.
         _ => order,
     };
-    Ok(with_left_out(order, font, Some(data)))
+    Ok(with_left_out(order, font, Some(data), &BTreeMap::new()))
 }
 
 /// A diagnostic about no entry.
@@ -538,7 +538,7 @@ pub(crate) fn prepare(
         g.name.hash(&mut hasher);
         g.unicodes.hash(&mut hasher);
     }
-    // Code may name glyphs by production name or CID, and loses the rules of those that do not export.
+    // Code may name glyphs by production name or CID, and the tables lose the rules of those that do not export.
     for g in font.glyphs.as_arcs().iter() {
         g.info.production.hash(&mut hasher);
         if !g.export {
