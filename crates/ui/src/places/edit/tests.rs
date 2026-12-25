@@ -106,7 +106,7 @@ fn opened(session: Session, at: serde_json::Value) -> TestApp {
 }
 
 /// How many texts have a label on the canvas, the offered one among them.
-fn labels(t: &mut TestApp) -> usize {
+pub(super) fn labels(t: &mut TestApp) -> usize {
     let all = t.ok("ui.elements", json!({"limit": 2000}));
     all["elements"].as_array().unwrap().iter().filter(|e| e["label"].as_str().is_some_and(|name| name.starts_with("Move Line"))).count()
 }
@@ -170,7 +170,7 @@ fn a_letter_keeps_its_place_through_a_change_before_it() {
     assert_eq!(followed(&items("ho"), &[], 1), 0);
 }
 
-/// The other form one asked for is what one wants to draw: Edit goes to it, and one undo takes it back.
+/// The other form one asked for is what one wants to draw: Edit holds it, and one undo takes it back.
 #[test]
 fn edit_goes_to_the_alternate_one_makes() {
     let mut t = edit();
@@ -660,6 +660,23 @@ fn a_small_letter_opens_with_a_double_click_and_with_a_part_chosen_in_a_panel() 
         key(&mut t, "ArrowRight", json!({}));
         assert_eq!(sides(&t, "n", 0).0, before + 1.0, "{way}");
     }
+}
+
+/// An edit that gives the chosen part of a small letter another number chooses nothing: the letter stays as small as it is.
+#[test]
+fn a_small_letter_does_not_come_near_when_its_chosen_part_gets_another_number() {
+    let mut t = edit_of(with_text("no", 200.0));
+    run(&mut t, "path.addRectangle", json!({"glyph": "n", "x": 0, "y": 600, "width": 50, "height": 20}));
+    press(&mut t, "Path 1");
+    let on = on_screen(&t, 250.0, 250.0);
+    let by = 100.0 / stands(&t).0;
+    pinch(&mut t, on, by as f32);
+    let (em, chosen) = (stands(&t).0, t.app.tools.selection.clone());
+    assert!((em - 100.0).abs() < 2.0 && !chosen.is_empty(), "{em} {chosen:?}");
+    run(&mut t, "glyph.setShapeOrder", json!({"glyph": "n", "order": [1, 0]}));
+    let now = &t.app.tools.selection;
+    assert!(!now.is_empty() && *now != chosen, "{chosen:?} {now:?}");
+    assert!((stands(&t).0 - em).abs() < 1.0, "{em} {}", stands(&t).0);
 }
 
 /// A glyph the exported font lacks or no character reaches stands in its line as itself: a click holds it, and the letter after
@@ -2171,6 +2188,21 @@ fn the_bar_ends_with_the_same_buttons_for_every_tool() {
         t.frames(3);
         assert_eq!(rect(&mut t, "Snap to Outlines"), at, "{tool}");
     }
+}
+
+/// The button that turns the up and down keys along the italic angle is there only in a master that has one.
+#[test]
+fn a_slanted_master_has_a_button_for_moving_along_its_slant() {
+    let mut t = edit();
+    assert!(found(&mut t, "Move Along Slant").is_none());
+    let master = t.app.session.font().unwrap().masters[0].id.clone();
+    t.app.session.edit("lean", |font| Ok(font.set_metric_pos(&master, glyphcraft_model::metric::ITALIC_ANGLE, 12.0)?)).unwrap();
+    t.frames(3);
+    let on = |t: &TestApp| t.app.session.settings().get_bool("editing.moveAlongSlant");
+    press(&mut t, "Move Along Slant");
+    assert_eq!(on(&t), Some(true));
+    press(&mut t, "Move Along Slant");
+    assert_eq!(on(&t), Some(false));
 }
 
 /// The menu calls a switch what the eye calls it, and has no rows for tabs, which this window lacks.

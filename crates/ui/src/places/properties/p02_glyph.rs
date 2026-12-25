@@ -4,6 +4,7 @@
 //! | Module | Holds |
 //! |---|---|
 //! | [`spacing`] | the sides and the width, and what they follow |
+//! | [`tall`] | the height and the vertical origin, in the same section |
 //! | [`parts`] | components and anchors |
 //! | [`facts`] | name, Unicode values, category, script, label, tags, export; Advanced; the note |
 //! | [`kin`] | the glyphs built from it, and the similar ones |
@@ -15,6 +16,7 @@ pub(crate) mod facts;
 pub(crate) mod kin;
 pub(crate) mod parts;
 pub(crate) mod spacing;
+mod tall;
 #[cfg(test)]
 mod tests;
 
@@ -24,9 +26,12 @@ use std::sync::Arc;
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::WordSet as _;
 use egui::{Rect, Ui};
+use glyphcraft_engine::components::placed::{At, Opens, copy_at, opens};
 use glyphcraft_model::{Glyph, Layer};
 use serde_json::{Value, json};
 
+use super::alternate::Alternate;
+use super::ligature::Ligature;
 use super::p28_groups::{Groups, Went, picture};
 use super::{Of, Thing};
 use crate::places::edit::Canvas;
@@ -106,6 +111,10 @@ craft::ui::words! {
         left: "glyphcraftGlyphForm.left" = "Left sidebearing";
         width: "glyphcraftGlyphForm.width" = "Advance width";
         right: "glyphcraftGlyphForm.right" = "Right sidebearing";
+        /// The advance of a glyph in a line from top to bottom, and how far below the ascender it begins.
+        height: "glyphcraftGlyphForm.height" = "Height";
+        vertical_origin: "glyphcraftGlyphForm.verticalOrigin" = "Vertical origin";
+        reset_vertical: "glyphcraftGlyphForm.resetVertical" = "Reset Height and Vertical Origin";
         /// The glyphs built from this one; `using` is what their list is called in Glyphs.
         used_in: "glyphcraftGlyphForm.usedIn" = "Used in";
         using: template "glyphcraftGlyphForm.using" = "Glyphs using {glyph}";
@@ -180,6 +189,8 @@ pub(crate) enum Way {
     Member(Arc<str>, Arc<str>),
     /// It opens in Edit.
     Open(Arc<str>),
+    /// The base glyph of the component `shape` of this layer of `host`: over that one where it opens in place, else as [`Way::Open`].
+    Part { host: String, layer: String, shape: usize },
     /// These glyphs show in the grid, under this title.
     Grid(String, Vec<Arc<str>>),
 }
@@ -199,6 +210,16 @@ impl Way {
             (Way::Member(shown, name), Some(canvas)) => canvas.stand_for(&shown, &name, cx),
             (Way::To(name) | Way::Member(_, name), None) => cx.hold(&name),
             (Way::Open(name), None) => cx.open_in_edit(Seen::letter(&name)),
+            (Way::Part { host, layer, shape }, canvas) => {
+                let (doc, at) = (Rc::clone(&cx.view.doc), At::Shape(shape));
+                let Some(drawn) = doc.font.glyph(&host).and_then(|glyph| glyph.layers.iter().find(|own| own.id == layer)) else { return };
+                let Some(copy) = copy_at(&doc.font, drawn, at) else { return };
+                if doc.data.as_deref().is_some_and(|data| opens(&doc.font, data, drawn, at) == Opens::InPlace) {
+                    cx.run("component.editBaseGlyph", json!({ "in": host, "layer": layer, "side": "foreground", "component": shape }));
+                } else {
+                    Way::Open(copy.glyph.into()).go(canvas, cx);
+                }
+            }
             (Way::Grid(title, names), _) => {
                 let names: Vec<&str> = names.iter().map(|name| &**name).collect();
                 cx.go(glyphs::DEF.id, json!({ "show": { "title": title, "names": names } }));
@@ -270,6 +291,8 @@ pub(super) struct OneGlyph {
     parts: parts::Parts,
     pub(super) facts: facts::Facts,
     kin: kin::Kin,
+    ligature: Ligature,
+    alternate: Alternate,
 }
 
 impl OneGlyph {
@@ -294,8 +317,9 @@ impl OneGlyph {
         let paint = |ui: &Ui, rect: Rect| picture(ui, &view, ink, name, (rect, HEAD));
         what(ui, Kind::Paint(&paint), name, &code, Vec::new());
 
+        let mut way = self.ligature.of_glyph(ui, cx, name, of.canvas.as_deref_mut());
+        way = self.alternate.of_glyph(ui, cx, name, of.canvas.as_deref_mut()).or(way);
         self.spacing.section(ui, cx, &names, &to);
-        let mut way = None;
         match self.groups.section(ui, cx, &names) {
             Some(Went::Glyph(member)) => way = Some(Way::Member(Arc::clone(name), member)),
             Some(Went::Groups) => show_groups(of, name, cx),

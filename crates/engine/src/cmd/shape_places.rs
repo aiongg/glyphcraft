@@ -448,7 +448,7 @@ impl Place {
                 CornerHint { scale, alignment: alignment(self.leaves), ..CornerHint::new(name, self.path, node) }.to_hint()
             }
             Kind::Cap => {
-                let cap = CapHint::new(name, self.path, node);
+                let cap = CapHint::fitted(name, self.path, node);
                 match used {
                     Some(u) => {
                         // Unaligned, a cap from a foot would stand upside down at a head.
@@ -458,7 +458,7 @@ impl Place {
                         };
                         CapHint { scale: u.scale, alignment, fit: u.fit, ..cap }.to_hint()
                     }
-                    None => CapHint { alignment: CornerAlignment::Both, fit: true, ..cap }.to_hint(),
+                    None => cap.to_hint(),
                 }
             }
         })

@@ -29,7 +29,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Add Cap Component",
             [],
             None,
-            "{glyph: name, layer?: id (default: the first master's layer), points: [[shape, node], [shape, node]], cap: name, matchLayers?: bool} attaches the cap glyph `cap` (its name starts with _cap.) to two neighboring on-curve nodes of one path, given in either order: the stroke end between them is replaced by the cap's open path. It is stored on the first of the two in path order, unscaled, aligned left, Fit off. Two nodes on different paths, nodes that are not neighbors and an off-curve node are refused. A pair that already holds a cap gets the new one in its place. Foreground only; at most 4,096 hints per layer. A locked glyph refuses it. matchLayers: the cap also goes onto the same two nodes of every other master, intermediate and alternate layer whose foreground has this layer's shapes and node types; the master and intermediate layers that differ are listed in `skipped` and left alone; one undo step → {glyph, layer, caps: [hint index], replaced: bool, warning?: why the layer's caps cannot be fitted, selection: {glyph, layer, caps}, matched?: [{glyph, layer}], skipped?: [{glyph, layer, reason}]}",
+            "{glyph: name, layer?: id (default: the first master's layer), points: [[shape, node], [shape, node]], cap: name, matchLayers?: bool} attaches the cap glyph `cap` (its name starts with _cap.) to two neighboring on-curve nodes of one path, given in either order: the stroke end between them is replaced by the cap's open path. It is stored on the first of the two in path order, aligned to both sides, with Fit on: it is as wide as the stroke end in every layer. `capComponent.setFit` and `capComponent.setAlignment` change that. Two nodes on different paths, nodes that are not neighbors and an off-curve node are refused. A pair that already holds a cap gets the new one in its place. Foreground only; at most 4,096 hints per layer. A locked glyph refuses it. matchLayers: the cap also goes onto the same two nodes of every other master, intermediate and alternate layer whose foreground has this layer's shapes and node types; the master and intermediate layers that differ are listed in `skipped` and left alone; one undo step → {glyph, layer, caps: [hint index], replaced: bool, warning?: why the layer's caps cannot be fitted, selection: {glyph, layer, caps}, matched?: [{glyph, layer}], skipped?: [{glyph, layer, reason}]}",
             has_doc,
             add
         )
@@ -243,7 +243,7 @@ fn add(s: &mut Session, v: &Value) -> Result<Value> {
 /// whether it replaced a cap.
 fn add_cap(p: &Params, l: &mut glyphcraft_model::Layer, name: &str, one: (usize, usize), two: (usize, usize)) -> Result<(usize, bool)> {
     let (shape, node) = cap_target(p, l, one, two)?;
-    let hint = CapHint::new(name.to_string(), shape, node).to_hint();
+    let hint = CapHint::fitted(name, shape, node).to_hint();
     if let Some(i) = cap_targets(&l.info.hints).iter().position(|c| *c == Some((shape, node)))
         && let Some(slot) = l.info.hints.get_mut(i)
     {

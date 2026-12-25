@@ -2,6 +2,8 @@
 
 use std::collections::{HashMap, HashSet};
 
+use glyphcraft_geom::{CubicBez, ParamCurve as _};
+
 use super::*;
 use crate::{Background, Component, Family, NodeKind, plist};
 
@@ -517,13 +519,7 @@ fn a_layer_put_back_in_a_batch_has_the_ids_it_had() {
 /// A node that is gone is the one it became one with: one that was there before, at its place, not one that the edit put there.
 #[test]
 fn a_node_that_became_one_with_another_is_that_one() {
-    let mut font = Font::new("Ids");
-    let mut drawn = Layer::new("m1", 500.0);
-    drawn.shapes = [(0.0, 100.0), (100.0, 300.0)].map(|(from, to)| Shape::Path(Path::rect(from, 0.0, to, 50.0))).to_vec();
-    let mut glyph = Glyph::new("Q");
-    glyph.layers = vec![drawn];
-    font.glyphs.push(glyph);
-    let _ = Ids::of_opened(&mut font, false);
+    let (font, _) = letter_of(&[(0.0, 100.0), (100.0, 300.0)].map(|(from, to)| Path::rect(from, 0.0, to, 50.0)));
     let was = layer(&font, 0);
     let front = |shape, node| Some((LayerSide::Foreground, shape, node));
 
@@ -543,6 +539,131 @@ fn a_node_that_became_one_with_another_is_that_one() {
     now.shapes[1] = Shape::Path(anew);
     let kept = Kept::worked_out(was, &now);
     assert_eq!([kept.node(LayerSide::Foreground, 1, 1), kept.node(LayerSide::Foreground, 1, 0)], [None, front(0, 1)]);
+}
+
+/// A letter with one layer that has these paths.
+fn letter_of(paths: &[Path]) -> (Font, Ids) {
+    let mut font = Font::new("Ids");
+    let mut drawn = Layer::new("m1", 500.0);
+    drawn.shapes = paths.iter().cloned().map(Shape::Path).collect();
+    let mut glyph = Glyph::new("Q");
+    glyph.layers = vec![drawn];
+    font.glyphs.push(glyph);
+    let ids = Ids::of_opened(&mut font, false);
+    (font, ids)
+}
+
+/// Two curves closed by a line. The node 3 between them is super-smooth, drawn at (`x`, 0); the outline passes it further right.
+fn bowl(x: f64) -> Path {
+    let points = [(-300.0, 300.0), (-300.0, 250.0), (-40.0, 0.0), (0.0, 0.0), (300.0, 0.0), (400.0, 60.0), (400.0, 400.0)];
+    let kinds = [NodeKind::Line, NodeKind::OffCurve, NodeKind::OffCurve, NodeKind::Curve, NodeKind::OffCurve, NodeKind::OffCurve, NodeKind::Curve];
+    let mut path = Path::new(true, points.iter().zip(kinds).map(|(&(dx, y), kind)| Node::new(x + dx, y, kind)).collect());
+    path.nodes[3].set_super_smooth(true);
+    path
+}
+
+/// A triangle with its first corner there.
+fn corner_at(x: f64, y: f64) -> Path {
+    Path::new(true, vec![line(x, y), line(x + 50.0, y - 500.0), line(x - 50.0, y - 500.0)])
+}
+
+/// `path` with the curve that ends at the node `end` split in the middle.
+fn split(path: &Path, end: usize) -> Path {
+    let at = |i: usize| path.nodes[i].point();
+    let (a, b) = CubicBez::new(at(end - 3), at(end - 2), at(end - 1), at(end)).subdivide();
+    let made =
+        [(a.p1, NodeKind::OffCurve), (a.p2, NodeKind::OffCurve), (a.p3, NodeKind::Curve), (b.p1, NodeKind::OffCurve), (b.p2, NodeKind::OffCurve)];
+    let mut out = path.clone();
+    drop(out.nodes.splice(end - 2..end, made.map(|(p, kind)| Node::new(p.x, p.y, kind))));
+    out
+}
+
+fn on_the_grid(mut path: Path) -> Path {
+    path.nodes.iter_mut().for_each(|n| (n.x, n.y) = (n.x.round(), n.y.round()));
+    path
+}
+
+/// A super-smooth node that is made anew, by a command that draws the outline or a part of it, is the one before it at either of its
+/// two places.
+#[test]
+fn a_super_smooth_node_made_anew_is_found_at_both_its_places() {
+    let drawn = bowl(0.0);
+    let place = drawn.effective_place(3).unwrap();
+    assert!(place.x > 100.0 && place.x.fract() != 0.0, "far from where it is drawn, and off the grid: {place:?}");
+    let (settled, outline) = (drawn.settled().into_owned(), drawn.resolved().into_owned());
+    let (at_drawn, passed, far) = (corner_at(0.0, 0.0), corner_at(place.x, place.y), corner_at(5000.0, 0.0));
+    let with_a_node_before = |path: &Path| {
+        let mut out = path.clone();
+        out.nodes.insert(1, line(-300.0, 290.0));
+        out
+    };
+    let mut reversed = outline.clone();
+    reversed.reverse();
+    let mut turned = outline.clone();
+    turned.nodes.rotate_left(3);
+    let mut elsewhere = split(&drawn, 6);
+    elsewhere.nodes[3].x = 40.0;
+    // The curves bend to opposite sides at the node, so that it is an ordinary one.
+    let mut without_place = drawn.clone();
+    without_place.nodes[5].y = -60.0;
+    assert!(without_place.effective_place(3).is_err());
+    let one = |path: &Path| vec![path.clone()];
+    let two = |a: &Path, b: &Path| vec![a.clone(), b.clone()];
+    // The paths before the edit and those it made, without any ids, and where the node 3 of the first one is in them.
+    type Row = (&'static str, Vec<Path>, Vec<Path>, Option<(usize, usize)>);
+    let table: Vec<Row> = vec![
+        ("split beside it", one(&drawn), one(&split(&settled, 6)), Some((0, 3))),
+        ("split beside it, on the grid", one(&drawn), one(&on_the_grid(split(&settled, 6))), Some((0, 3))),
+        ("split on both sides, an ordinary node on the grid", one(&drawn), one(&on_the_grid(split(&split(&outline, 6), 3))), Some((0, 6))),
+        ("split as it was drawn", one(&drawn), one(&split(&drawn, 3)), Some((0, 6))),
+        ("the outline drawn anew", one(&drawn), one(&outline), Some((0, 3))),
+        ("the outline reversed", one(&drawn), one(&reversed), Some((0, 4))),
+        ("the outline from another node on", one(&drawn), one(&turned), Some((0, 0))),
+        ("the outline after another path", one(&drawn), two(&far, &outline), Some((1, 3))),
+        ("two outlines in another order", two(&drawn, &bowl(1000.0)), two(&bowl(1000.0).resolved(), &outline), Some((1, 3))),
+        ("a new corner where it was drawn", one(&drawn), two(&at_drawn, &split(&settled, 6)), Some((1, 3))),
+        ("another path's corner where it was drawn", two(&drawn, &at_drawn), two(&split(&settled, 6), &at_drawn), Some((0, 3))),
+        ("as it was drawn, a corner where the outline passed", one(&drawn), two(&passed, &with_a_node_before(&drawn)), Some((1, 4))),
+        ("another path's corner where the outline passed", two(&drawn, &passed), two(&split(&settled, 6), &passed), Some((0, 3))),
+        ("it went, a new corner where it was drawn", one(&drawn), two(&far, &at_drawn), None),
+        ("at neither place", one(&drawn), one(&elsewhere), None),
+        ("the outline twice", one(&drawn), two(&outline, &outline), None),
+        ("the same path twice, one split", two(&drawn, &drawn), two(&split(&settled, 6), &drawn), Some((0, 3))),
+        ("a node the outline has no other place for", one(&without_place), one(&with_a_node_before(&without_place)), Some((0, 4))),
+    ];
+    for (name, old, made, expected) in table {
+        let (before, mut ids) = letter_of(&old);
+        let mut font = before.clone();
+        font.glyphs.get_mut("Q").unwrap().layers[0].shapes = made.into_iter().map(Shape::Path).collect();
+        let kept = Kept::worked_out(layer(&before, 0), layer(&font, 0)).node(LayerSide::Foreground, 0, 3);
+        assert_eq!(kept, expected.map(|(shape, node)| (LayerSide::Foreground, shape, node)), "{name}, halfway");
+        ids.number(&mut font, &before, &[]);
+        let Shape::Path(path) = &layer(&before, 0).shapes[0] else { panic!("no path") };
+        let id = path.nodes[3].id;
+        let found = layer(&font, 0).shapes.iter().enumerate().find_map(|(shape, one)| {
+            let Shape::Path(path) = one else { return None };
+            Some((shape, path.nodes.iter().position(|node| node.id == id)?))
+        });
+        assert_eq!(found, expected, "{name}");
+        assert!(is_numbered(layer(&font, 0), Some(ids.document)), "{name}");
+    }
+}
+
+/// A super-smooth node that went became one with a node where the outline passed it, and not with one where it was only drawn.
+#[test]
+fn a_super_smooth_node_becomes_one_with_what_lies_in_the_outline() {
+    let place = bowl(0.0).effective_place(3).unwrap();
+    for (corner, expected) in [
+        (corner_at(place.x, place.y), Some((LayerSide::Foreground, 0, 0))),
+        (corner_at(place.x + 0.4, place.y), Some((LayerSide::Foreground, 0, 0))),
+        (corner_at(place.x + 0.8, place.y), None),
+        (corner_at(0.0, 0.0), None),
+    ] {
+        let (font, _) = letter_of(&[bowl(0.0), corner.clone()]);
+        let mut now = layer(&font, 0).clone();
+        now.shapes.remove(0);
+        assert_eq!(Kept::numbered(layer(&font, 0), &now).node(LayerSide::Foreground, 0, 3), expected, "{:?}", corner.nodes[0]);
+    }
 }
 
 /// Halfway through an edit a shape of another layer gets numbers of its own, which nothing on either side of this one has.

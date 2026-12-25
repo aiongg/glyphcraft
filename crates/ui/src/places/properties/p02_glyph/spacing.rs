@@ -1,5 +1,5 @@
 //! The section Spacing: the sides and the width of one glyph or of several, each a number one drags or types, or a formula
-//! such as `= n + 10`; under a side what it follows.
+//! such as `= n + 10`; under a side what it follows. Under them the [`tall`] row.
 
 use std::rc::Rc;
 use std::sync::Arc;
@@ -10,6 +10,7 @@ use glyphcraft_model::Font;
 use glyphcraft_spacing::Field;
 
 use super::GlyphFormWords;
+use super::tall::{self, Tall};
 use crate::app::tongue::Tongue;
 use crate::places::PlaceCx;
 use crate::places::edit::space::links::{self, Links};
@@ -48,6 +49,7 @@ pub(crate) struct Spacing {
     links: Option<(Arc<Font>, Option<String>, Rc<Links>)>,
     /// What a drag began from, and the glyphs it is for.
     drag: Option<(Start, Vec<Arc<str>>)>,
+    tall: Tall,
 }
 
 /// The glyphs that the left and the right side of `name` come from: it is made of parts that are aligned by themselves,
@@ -147,6 +149,10 @@ impl Spacing {
                 [(at_left, left.as_str()), (at_right, right.as_str())].into_iter().filter(|(_, from)| !from.is_empty()).collect();
             if !said.is_empty() {
                 linked(ui, &said);
+            }
+            if let Some((field, text)) = self.tall.row(ui, cx, names, to) {
+                let all = self.links(cx);
+                tall::typed(cx, to, field, &text, &all, &Env::of(ui).words::<GlyphsWords>());
             }
         });
     }

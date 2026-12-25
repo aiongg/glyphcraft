@@ -3,11 +3,11 @@
 
 use std::sync::Arc;
 
-use craft::behavior::kurbo::Point as KPoint;
+use craft::behavior::kurbo::{Affine, Point as KPoint};
 use craft::behavior::{CanvasView, PointerButton};
 use craft::host::Host;
-use craft::keymap::Mods;
-use craft::ui::canvas::{CanvasTool, ToolContext, ToolPointer};
+use craft::keymap::{Chord, Key as CKey, Mods};
+use craft::ui::canvas::{CanvasTool, ToolContext, ToolKey, ToolPointer};
 use craft::ui::runtime::commands::CommandRef;
 use egui::{Pos2, Rect, vec2};
 use glyphcraft_engine::Session;
@@ -19,7 +19,7 @@ use super::ToolInput;
 use super::bridge::ToolBridge;
 use crate::app::{APP, GlyphCraftApp, Msg, Preview, ViewMsg};
 use crate::canvas::ActiveTool;
-use crate::canvas::camera::Camera;
+use crate::canvas::camera::{Camera, Placed};
 
 fn run(app: &mut GlyphCraftApp, id: &str, params: Value) {
     app.sent.push(Msg::run(id, params));
@@ -170,6 +170,26 @@ fn undo_and_redo_bring_back_what_was_selected() {
     assert!(app.tools.selection.is_empty());
     show_glyph(&mut app, "A");
     assert!(app.tools.selection.is_empty());
+}
+
+/// Undo changed another glyph than the one that shows: what was selected there comes back when the window goes there for the undo,
+/// and not when a person opens that glyph.
+#[test]
+fn undo_in_another_glyph_selects_what_it_changed_where_the_window_goes_there() {
+    for goes in [true, false] {
+        let mut app = edit_app();
+        shell(&mut app, "selection.set", json!({"points": [[0, 1], [0, 2]]}));
+        run(&mut app, "selection.move", json!({"glyph": "A", "points": [[0, 1], [0, 2]], "dx": 10, "dy": 0}));
+        show_glyph(&mut app, "B");
+        run(&mut app, "edit.undo", json!({}));
+        assert!(app.tools.selection.is_empty());
+        if goes {
+            app.tools.go_to_changed();
+        }
+        show_glyph(&mut app, "A");
+        let expected = if goes { json!({"points": [[0, 1], [0, 2]]}) } else { json!({}) };
+        assert_eq!(selection(&app), expected, "the window goes there: {goes}");
+    }
 }
 
 /// Undo and redo bring the selection back only when they change the open glyph.
@@ -666,6 +686,41 @@ fn the_bridge_posts_pointer_input_in_font_units() {
     assert_eq!(kinds, vec![PointerKind::Down, PointerKind::Up, PointerKind::DoubleClick]);
 }
 
+/// A slow pass can have several presses of Delete. Each goes by its own modifiers, not by another's or those held at the end.
+#[test]
+fn each_delete_of_a_pass_keeps_its_own_modifiers() {
+    let (none, alt, shift) = (Modifiers::NONE, Modifiers { alt: true, ..Modifiers::NONE }, Modifiers { shift: true, ..Modifiers::NONE });
+    let plain = || ToolKey::delete(true);
+    let with_shift = || ToolKey::Kept(Chord::new(Mods::SHIFT, CKey::Delete));
+    // The presses, what the canvas hands the tool for them, the modifiers at the end of the pass, and what the tools get.
+    let cases = [
+        (vec![none], vec![plain()], Mods::SHIFT, vec![none]),
+        (vec![none, shift], vec![plain(), with_shift()], Mods::SHIFT, vec![none, shift]),
+        (vec![shift, none], vec![plain(), with_shift()], Mods::NONE, vec![none, shift]),
+        (vec![alt, none], vec![plain()], Mods::NONE, vec![none]),
+        (vec![alt, none], vec![plain(), plain()], Mods::NONE, vec![none, alt]),
+        (vec![none, none, alt], vec![plain(), plain()], Mods::NONE, vec![none, alt]),
+        (vec![], vec![plain()], Mods::ALT, vec![alt]),
+        (vec![], vec![plain()], Mods::SHIFT, vec![none]),
+    ];
+    let rect = Rect::from_min_size(Pos2::ZERO, vec2(1000.0, 800.0));
+    for (n, (pressed, keys, end, expected)) in cases.into_iter().enumerate() {
+        let mut bridge = ToolBridge::default();
+        bridge.set_presses(pressed.into_iter().map(|mods| (Key::Delete, mods)).collect());
+        let mut cx = ToolContext::new(rect, None);
+        cx.mods = end;
+        for key in &keys {
+            assert!(CanvasTool::key(&mut bridge, key, &mut cx), "case {n}");
+        }
+        let sent = bridge.take_sent();
+        let got: Vec<Modifiers> = sent
+            .iter()
+            .filter_map(|m| if let Msg::Tool(ToolInput::Key(KeyEvent { key: Key::Delete, mods, .. })) = m { Some(*mods) } else { None })
+            .collect();
+        assert_eq!(got, expected, "case {n}");
+    }
+}
+
 /// Glyph A's layer `id`.
 fn layer_by_id(app: &GlyphCraftApp, id: &str) -> Layer {
     app.session.font().unwrap().glyph("A").unwrap().layers.iter().find(|l| l.id == id).unwrap().clone()
@@ -928,4 +983,35 @@ fn a_tool_left_right_after_undo_strokes_the_path_it_adds() {
         [_, _, Shape::Path(drawn)] => assert_eq!(drawn.info.attrs.stroke_width, Some(Dimension::Number(40.0))),
         other => panic!("the square, the line and the drawn path: {other:?}"),
     }
+}
+
+/// While a glyph is open inside a letter, the pointer and the arrows go by what one sees, and the anchor it hangs by stays.
+#[test]
+fn a_glyph_open_inside_a_letter_is_worked_on_where_it_stands() {
+    let mut app = edit_app();
+    run(&mut app, "anchor.add", json!({"glyph": "A", "name": "_top", "x": 500, "y": 500}));
+    let by = Affine::new([-1.0, 0.0, 0.0, 1.0, 900.0, 0.0]);
+    let plain = super::apply::camera(&app);
+    app.view.placed = Some(Placed { root: "Aacute".into(), path: Vec::new(), glyph: "A".into(), by, hangs: vec!["_top".into()] });
+    let at = super::apply::camera(&app).to_screen(KPoint::new(300.0, 300.0));
+    assert_eq!(at, plain.to_screen(KPoint::new(600.0, 300.0)), "mirrored about x = 450");
+    let to = at + vec2(40.0, 0.0);
+    pointer(
+        &mut app,
+        json!([
+            {"kind": "down", "x": at.x, "y": at.y, "space": "screen"},
+            {"kind": "drag", "x": to.x, "y": to.y, "space": "screen"},
+            {"kind": "up", "x": to.x, "y": to.y, "space": "screen"},
+        ]),
+    );
+    assert_eq!(selection(&app), json!({"points": [[0, 2]]}));
+    assert_eq!(node(&app, 0, 2), (260.0, 300.0), "right on the screen is left in the glyph");
+    call(&mut app, "ui.key", json!({"key": "ArrowLeft"}));
+    assert_eq!(node(&app, 0, 2), (261.0, 300.0));
+    let press = json!([{"kind": "down", "x": 500, "y": 500}, {"kind": "up", "x": 500, "y": 500}]);
+    pointer(&mut app, press.clone());
+    assert!(app.tools.selection.anchors.is_empty(), "{}", selection(&app));
+    app.view.placed = None;
+    pointer(&mut app, press);
+    assert_eq!(selection(&app), json!({"anchors": ["_top"]}));
 }

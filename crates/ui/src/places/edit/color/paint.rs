@@ -216,6 +216,20 @@ impl Art {
         }
     }
 
+    /// Counts what the drawings are made from: the font, the setting and the files.
+    pub fn turn(&self) -> u64 {
+        self.turn
+    }
+
+    /// The color drawing of `glyph`, a glyph of the font with something taken out of it, which nobody else shows. It is not kept.
+    pub fn changed(&mut self, glyph: &Glyph, master: &str, assets: &dyn AssetStore) -> Option<Arc<ColorArt>> {
+        let (font, setting) = (self.font.clone()?, self.setting?);
+        self.weigh(&font, setting, master);
+        let weight = self.weights.get(master)?;
+        let mut sources = Sources { assets, files: &mut self.files, text: swatch::text(setting.ink), palette: weight.palette };
+        cell_color(&font, glyph, &weight.mode, &mut sources)
+    }
+
     /// What the color layer `layer` of the held letter draws by itself.
     pub fn alone(&mut self, glyph: &Arc<Glyph>, master: &str, layer: &Layer, assets: &dyn AssetStore) -> Option<Arc<ColorArt>> {
         let (font, setting) = (self.font.clone()?, self.setting?);

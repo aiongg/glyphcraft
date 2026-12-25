@@ -140,7 +140,7 @@ mod tests {
     fn hidden_in(app: &GlyphCraftApp, glyph: &str, layer: &str) -> Vec<usize> {
         let target =
             Target { document: app.session.doc().ok().map(|doc| doc.id), glyph: glyph.into(), layer: layer.into(), side: LayerSide::Foreground };
-        out_of_scope(&app.session, app.session.font().unwrap(), &target)
+        out_of_scope(&app.session, app.session.font().unwrap(), &target, None)
     }
 
     /// Info for Selection on the global guide opens the rules; OK with a glyph-name rule hides the guide in B.

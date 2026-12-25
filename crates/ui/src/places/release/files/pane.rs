@@ -7,6 +7,7 @@ use craft::ui::runtime::env::Env;
 use egui::{Align, Layout, Rect, Ui, Vec2, pos2, vec2};
 use serde_json::json;
 
+use super::variable::{self, Said};
 use super::{FOLDERS, Files, FilesWords, REMOVED, STALE, label, statics, steps, varies};
 use crate::app::notices::counted;
 use crate::app::tongue::Tongue;
@@ -23,7 +24,7 @@ const ROWS: f32 = 24.0;
 /// The size of the name of a style in its own letters.
 const STYLE_NAME: f32 = 15.0;
 /// In place of the formats of a style that cannot be made.
-const NONE: &str = "–";
+pub(super) const NONE: &str = "–";
 
 /// What was pressed in the bottom row.
 enum Foot {
@@ -102,6 +103,7 @@ impl Files {
             ("computers", words.ttf.as_str(), now.computers, true),
             ("whole", words.variable.as_str(), now.whole, vary),
             ("web", words.web.as_str(), now.web, true),
+            ("woff", words.web_woff.as_str(), now.woff, true),
             ("webWhole", words.web_variable.as_str(), now.web_whole, vary),
         ];
         Section::new("export.formats", words.formats.as_str()).show(ui, cx, |ui, _| {
@@ -133,16 +135,18 @@ impl Files {
         let styles: Vec<_> = statics(&doc.font).collect();
         let chosen = self.chosen(&doc);
         let now = self.formats;
-        let single = containers(&[(now.print, "OTF"), (now.computers, "TTF"), (now.web, "WOFF2")]);
-        let whole = containers(&[(now.whole, "TTF"), (now.web_whole, "WOFF2")]);
-        let count = styles.len() + usize::from(varies(cx) && !whole.is_empty());
+        let single = containers(&[(now.print, "OTF"), (now.computers, "TTF"), (now.woff, "WOFF"), (now.web, "WOFF2")]);
+        let outlines = if now.cff2 { "OTF" } else { "TTF" };
+        let whole = containers(&[(now.whole, outlines), (now.web_whole, "WOFF2")]);
+        let settings = if varies(cx) && !whole.is_empty() { self.settings(cx) } else { Vec::new() };
+        let count = styles.len() + settings.len();
         let family = self.family.of(&doc);
         let plan = self.plan.last();
         let t = Tongue::of(ui);
         let stops = |style: &str| plan.and_then(|plan| Some(plan.stops(style)?.says(&t, &doc, plan, words)));
         let exported = styles.iter().filter(|(index, style)| chosen.contains(index) && stops(&label(*index, style)).is_none()).count();
         let as_the_font = styles.iter().all(|(index, style)| chosen.contains(index) == style.exports);
-        let (mut turned, mut settings) = (None, false);
+        let mut turned = None;
         let all = HeadIcon::new("all", Icon::Reset, words.all.as_str()).off(as_the_font);
         let section = Section::new("export.styles", words.styles.as_str()).count(exported).empty(count == 0).icon(all);
         let pressed = section.show(ui, cx, |ui, cx| {
@@ -153,54 +157,46 @@ impl Files {
                 let look = Look::of(ui);
                 kit::icon::paint(ui.painter(), Way::of(room).rect(at), Icon::Fault, size::icon(), if stale { look.quiet } else { look.bad });
             };
-            panel::long_list(ui, "export.styles", ROWS * part::row(), count, |ui, nth| {
+            panel::long_list(ui, "export.styles", ROWS * part::row(), styles.len(), |ui, nth| {
                 let look = Look::of(ui);
-                if let Some((index, style)) = styles.get(nth) {
-                    let name = family::name_of(style);
-                    let own = |of: &family::Style| Some(Line::at(&cx.view, &of.weight, &parts::own_letters(&doc, name)?));
-                    let line = family.styles.iter().find(|of| of.instance == Some(*index)).and_then(own);
-                    let on = chosen.contains(index);
-                    let why = if on { stops(&label(*index, style)) } else { None };
-                    let ink = if why.is_some() { look.quiet } else { look.text };
-                    let write = |ui: &Ui, room: Rect| {
-                        if let Some(line) = &line {
-                            parts::set(ui, cx, line, room, STYLE_NAME, ink);
-                        }
-                    };
-                    let row = Row::new(("style", *index), name);
-                    let mut row = if why.is_some() { row.paint(room, &sign).quiet(NONE) } else { row.check(Some(on)).quiet(&single) };
-                    if line.is_some() {
-                        row = row.drawn(&write);
+                let Some((index, style)) = styles.get(nth) else { return };
+                let name = family::name_of(style);
+                let own = |of: &family::Style| Some(Line::at(&cx.view, &of.weight, &parts::own_letters(&doc, name)?));
+                let line = family.styles.iter().find(|of| of.instance == Some(*index)).and_then(own);
+                let on = chosen.contains(index);
+                let why = if on { stops(&label(*index, style)) } else { None };
+                let ink = if why.is_some() { look.quiet } else { look.text };
+                let write = |ui: &Ui, room: Rect| {
+                    if let Some(line) = &line {
+                        parts::set(ui, cx, line, room, STYLE_NAME, ink);
                     }
-                    if !style.exports {
-                        row = row.sign(Icon::ExportOff, look.icon, words.off.as_str());
-                    }
-                    let (response, turn) = row.show(ui);
-                    if let Some(why) = why {
-                        let _ = response.on_hover_text(why);
-                        return;
-                    }
-                    match turn {
-                        Some(RowTurn::Check(on)) => turned = Some((*index, on)),
-                        Some(RowTurn::Press(_) | RowTurn::Open) => turned = Some((*index, !on)),
-                        Some(RowTurn::Icon(_)) | None => {}
-                    }
-                    return;
+                };
+                let row = Row::new(("style", *index), name);
+                let mut row = if why.is_some() { row.paint(room, &sign).quiet(NONE) } else { row.check(Some(on)).quiet(&single) };
+                if line.is_some() {
+                    row = row.drawn(&write);
                 }
-                // Its name stands under the names of the styles, after the room of their checks.
-                let gear = HeadIcon::new("settings", Icon::Gear, words.variable_settings.as_str());
-                let bare = |_: &Ui, _: Rect| {};
-                let why = stops("");
-                let row = Row::new("variable", words.variable.as_str()).icons(vec![gear]);
-                let row = if why.is_some() { row.paint(room, &sign).quiet(NONE) } else { row.paint(room, &bare).quiet(&whole) };
+                if !style.exports {
+                    row = row.sign(Icon::ExportOff, look.icon, words.off.as_str());
+                }
                 let (response, turn) = row.show(ui);
                 if let Some(why) = why {
                     let _ = response.on_hover_text(why);
+                    return;
                 }
-                settings |= matches!(turn, Some(RowTurn::Icon(_)));
+                match turn {
+                    Some(RowTurn::Check(on)) => turned = Some((*index, on)),
+                    Some(RowTurn::Press(_) | RowTurn::Open) => turned = Some((*index, !on)),
+                    Some(RowTurn::Icon(_)) | None => {}
+                }
             });
-            if settings {
-                cx.fire(CommandRef::with_params("font.info", json!({ "tab": "exports" })));
+            if !settings.is_empty() {
+                // Their names stand under the names of the styles, after the room of their checks.
+                let bare = |_: &Ui, _: Rect| {};
+                let why = stops("");
+                let mark: &dyn Fn(&Ui, Rect) = if why.is_some() { &sign } else { &bare };
+                let said = Said { containers: &whole, why, mark, room };
+                variable::rows(ui, cx, words, &settings, &said, &mut self.unfolded, &mut self.formats.cff2);
             }
         });
         if let Some((index, on)) = turned {
@@ -227,7 +223,10 @@ impl Files {
             let (icon, field) = (Way::of(row).rect(icon), Way::of(row).rect(field));
             let known = self.folder.as_ref().map(|folder| folder.to_string_lossy().into_owned());
             let shown = self.not_a_folder.clone().or(known).unwrap_or_default();
+            let design = self.design.clone();
+            let design: Vec<&str> = design.as_deref().into_iter().collect();
             let text = Text::new(words.folder.as_str(), Some(&shown)).bad(self.not_a_folder.is_some()).off(!FOLDERS);
+            let text = text.choices(&design).choices_note(words.design_fonts.as_str());
             if let Some(typed) = text.show(ui, field) {
                 self.type_folder(&typed);
             }

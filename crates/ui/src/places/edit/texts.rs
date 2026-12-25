@@ -18,16 +18,18 @@
 //! and before the canvas goes ([`Stack::noted`]). Another canvas may show the same font: [`joined`] is the one rule for
 //! what the font holds then.
 
+use std::cell::OnceCell;
 use std::collections::{BTreeMap, HashMap};
 use std::ops::{Range, RangeInclusive};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use glyphcraft_model::{Axes, Font, Master};
+use glyphcraft_model::{Axes, Font, Glyph, Master};
 use glyphcraft_textlayout::{Item, PLACEHOLDER, PreviewShaper, Text as Items};
 use serde_json::{Map, Value, json};
 
+use crate::app::carry::{NO_GLYPH, Names};
 use crate::places::shared::doc::Doc;
 use crate::places::shared::scripts::is_drawn;
 use crate::places::shared::stand::{Stand, same};
@@ -341,6 +343,19 @@ impl Text {
         true
     }
 
+    /// The text with the names its glyphs have now; `None` when none of them has another one.
+    fn with_names(&self, names: &Names<'_>) -> Option<Text> {
+        let other = |name: &str, typed: Option<char>| match (names.new_name(name)?, typed) {
+            // Another glyph has the name of a removed one now: a typed letter is what its character says, and one that was
+            // entered by its name means the glyph that has it.
+            (NO_GLYPH, Some(c)) => Some(Item::Missing(c)),
+            (NO_GLYPH, None) => None,
+            (new, typed) => Some(Item::Glyph { name: new.into(), typed }),
+        };
+        let mut items = self.items.clone();
+        items.replace_glyphs(other).then(|| Text { items, ..self.clone() })
+    }
+
     /// The empty text that stays where this one was the last.
     fn emptied(&self) -> Text {
         Text { id: new_id(), lead: self.lead, heights: self.heights, ..Text::new(Vec::new(), self.at.clone(), self.size) }
@@ -415,9 +430,10 @@ impl Text {
     }
 
     /// As the record and [`Stack::saved`] hold it.
-    pub(super) fn saved(&self, font: Option<&Font>) -> Value {
+    pub(super) fn saved(&self, codes: Option<&Codes<'_>>) -> Value {
+        let font = codes.map(|codes| codes.font);
         let mut out = json!({
-            "text": spell(self.items.items()), "weight": write_at(&self.at, font), "size": self.size, "lead": self.lead,
+            "text": spell_in(self.items.items(), codes), "weight": write_at(&self.at, font), "size": self.size, "lead": self.lead,
             "heights": self.heights, "black": self.black, "features": self.features, "rtl": self.rtl, "language": self.language, "plain": self.plain,
         });
         let lines: Map<String, Value> = self
@@ -506,9 +522,41 @@ pub fn followed(old: &[Item], new: &[Item], at: usize) -> usize {
 
 /// Items as one types them: a glyph without a character as `/name `, a slash as `/ `. [`Doc::items`] reads it.
 pub fn spell(items: &[Item]) -> String {
+    spell_in(items, None)
+}
+
+/// A font that texts are written for.
+pub(super) struct Codes<'f> {
+    font: &'f Font,
+    /// The glyph each character stands for, once a typed letter asks for it.
+    glyphs: OnceCell<HashMap<u32, &'f Arc<Glyph>>>,
+}
+
+impl<'f> Codes<'f> {
+    pub(super) fn of(font: &'f Font) -> Codes<'f> {
+        Codes { font, glyphs: OnceCell::new() }
+    }
+
+    /// Whether the glyph `name` is there and `c` is another one's or nobody's.
+    fn lost(&self, name: &str, c: char) -> bool {
+        let font = self.font;
+        let glyphs = self.glyphs.get_or_init(|| font.encoded_glyphs());
+        font.glyph(name).is_some() && glyphs.get(&u32::from(c)).is_none_or(|glyph| glyph.name.as_str() != name)
+    }
+}
+
+/// [`spell`], where a typed letter whose character does not stand for its glyph any more goes by its name, as it shows
+/// ([`super::lay::lay`]).
+fn spell_in(items: &[Item], codes: Option<&Codes<'_>>) -> String {
     let mut out = String::new();
+    let lost = |name: &str, c: char| codes.is_some_and(|codes| codes.lost(name, c));
     for item in items {
         match item {
+            Item::Glyph { name, typed: Some(c) } if lost(name, *c) => {
+                out.push('/');
+                out.push_str(name);
+                out.push(' ');
+            }
             Item::Glyph { typed: Some('/'), .. } | Item::Missing('/') => out.push_str("/ "),
             Item::Glyph { typed: Some(c), .. } | Item::Missing(c) => out.push(*c),
             Item::Glyph { name, typed: None } => {
@@ -881,6 +929,45 @@ impl Stack {
         out
     }
 
+    /// Glyphs of the font have other names: the texts go on showing them, those of the steps too. It is no step. What the font
+    /// holds of the texts is written with the new names at the next save.
+    pub(super) fn rename(&mut self, names: &Names<'_>) {
+        // The steps share most texts, and go on sharing them. The old ones are kept until the end, so that no new one is taken for one
+        // of them.
+        let mut seen: HashMap<*const Text, (Rc<Text>, Rc<Text>)> = HashMap::new();
+        let mut rename = |text: &mut Rc<Text>| {
+            let old = Rc::clone(text);
+            let (_, new) = seen.entry(Rc::as_ptr(&old)).or_insert_with(|| {
+                let new = old.with_names(names).map_or_else(|| Rc::clone(&old), Rc::new);
+                (Rc::clone(&old), new)
+            });
+            *text = Rc::clone(new);
+            !Rc::ptr_eq(text, &old)
+        };
+        let mut mine = false;
+        for text in &mut self.mine {
+            mine |= rename(text);
+        }
+        let steps = self.done.iter_mut().chain(&mut self.undone).flat_map(|step| &mut step.texts);
+        for text in steps.chain(self.drag.iter_mut().map(|drag| &mut drag.from)) {
+            rename(text);
+        }
+        let mut offered = false;
+        for offer in self.strip.iter_mut().chain(&mut self.taken) {
+            if let Some(text) = offer.text.with_names(names) {
+                offer.text = text;
+                offered = true;
+            }
+        }
+        // Words nobody asked for stay such.
+        self.changed |= mine && !self.words;
+        if mine || offered {
+            // Nothing was typed: the view does not go to the caret.
+            self.revision += 1;
+            self.looks += 1;
+        }
+    }
+
     /// The font is `now`: every place on the axes goes along with its masters and axes, also in the steps one can take back. When
     /// the masters and axes are ones the font had before, as after Undo, each text that nobody moved since is where it was then.
     /// While a change of the font is `open`, the places are always worked out from those at its beginning, so that a master
@@ -1224,6 +1311,24 @@ impl Stack {
         self.mine.iter().flat_map(of).collect()
     }
 
+    /// The first letter that is another one than in `before` ([`Stack::letters_in_order`]); the one before it in a text that is
+    /// shorter now. Of several that came in, the first that is no space.
+    pub fn changed_since(&self, before: &[(TextId, usize, Item)]) -> Option<Spot> {
+        self.mine.iter().find_map(|text| {
+            let (old, now) = (before.iter().filter(|(id, ..)| *id == text.id).map(|(.., item)| item), text.items.items());
+            let same = old.clone().zip(now).take_while(|(a, b)| a == b).count();
+            let had = old.count();
+            if same == had && same == now.len() {
+                return None;
+            }
+            let space = |item: &Item| matches!(item, Item::Glyph { typed: Some(c), .. } if c.is_whitespace());
+            let come = now.iter().skip(same).take(now.len().saturating_sub(had));
+            let item = if now.len() < had { same.saturating_sub(1) } else { same + come.take_while(|item| space(item)).count() };
+            let item = if item < now.len() { item } else { same };
+            (item < now.len()).then_some(Spot { text: text.id, item, nth: 0 })
+        })
+    }
+
     /// Moves a text `by` places down.
     pub fn shift(&mut self, font_step: u64, id: TextId, by: isize) {
         let Some(at) = self.mine.iter().position(|text| text.id == id) else { return };
@@ -1349,14 +1454,37 @@ impl Stack {
         old
     }
 
-    fn text_saved(&self, text: &Text) -> Value {
-        self.at_rest(text).saved(self.font.as_deref())
+    fn codes(&self) -> Option<Codes<'_>> {
+        self.font.as_deref().map(Codes::of)
+    }
+
+    fn text_saved(&self, text: &Text, codes: Option<&Codes<'_>>) -> Value {
+        self.at_rest(text).saved(codes)
+    }
+
+    /// How the person's texts are written now, when another canvas took one of them out; for [`Stack::respell`].
+    pub(super) fn spelled(&self) -> Option<Vec<Value>> {
+        let codes = self.codes();
+        self.known.iter().any(|known| known.gone).then(|| self.mine.iter().map(|text| self.text_saved(text, codes.as_ref())).collect())
+    }
+
+    /// The font changed, and with it how the texts are written, which was `before`: one that another canvas took out is still known
+    /// as that, and does not come back as a new one.
+    pub(super) fn respell(&mut self, before: &[Value]) {
+        let Some(now) = self.spelled() else { return };
+        for known in self.known.iter_mut().filter(|known| known.gone) {
+            if let Some((_, now)) = before.iter().zip(&now).find(|(before, _)| **before == known.here) {
+                known.here = now.clone();
+            }
+        }
     }
 
     /// The texts with all that [`Stack::read`] takes. The offered one is among them as words nobody wrote.
     pub fn saved(&self) -> Value {
-        let offered = self.strip.iter().map(|offer| self.text_saved(&Text { given: true, ..self.at_rest(&offer.text).clone() }));
-        json!({ "texts": self.mine.iter().map(|text| self.text_saved(text)).chain(offered).collect::<Vec<_>>() })
+        let codes = self.codes();
+        let codes = codes.as_ref();
+        let offered = self.strip.iter().map(|offer| self.text_saved(&Text { given: true, ..self.at_rest(&offer.text).clone() }, codes));
+        json!({ "texts": self.mine.iter().map(|text| self.text_saved(text, codes)).chain(offered).collect::<Vec<_>>() })
     }
 
     /// What [`Stack::saved`] has no room for.
@@ -1379,7 +1507,8 @@ impl Stack {
     /// an offered text always.
     pub fn kept(&self) -> Value {
         let all = self.is_given();
-        let texts = self.mine.iter().filter(|text| all || !text.given).map(|text| self.text_saved(text));
+        let codes = self.codes();
+        let texts = self.mine.iter().filter(|text| all || !text.given).map(|text| self.text_saved(text, codes.as_ref()));
         json!({ "texts": texts.collect::<Vec<_>>() })
     }
 
@@ -1424,14 +1553,15 @@ impl Stack {
     pub fn fit(&mut self, from: f32, to: f32) {
         self.end_drag();
         let font = self.font.clone();
+        let codes = font.as_deref().map(Codes::of);
         if let Some(offer) = self.strip.as_mut().filter(|offer| offer.text.size == from) {
             offer.text.size = to;
         }
         for text in self.mine.iter_mut().filter(|text| text.size == from) {
-            let before = text.saved(font.as_deref());
+            let before = text.saved(codes.as_ref());
             Rc::make_mut(text).size = to;
             for known in self.known.iter_mut().filter(|known| known.here == before) {
-                known.here = text.saved(font.as_deref());
+                known.here = text.saved(codes.as_ref());
             }
         }
         self.revision += 1;
@@ -1464,7 +1594,7 @@ impl Stack {
         self.read(value, doc);
         // Those with words are the ones that were read, in this order.
         let there = list(value).iter().filter(|text| text.get("text").is_some_and(Value::is_string));
-        self.known =
-            there.zip(&self.mine).map(|(there, text)| Known { there: there.clone(), here: text.saved(Some(&doc.font)), gone: false }).collect();
+        let codes = Codes::of(&doc.font);
+        self.known = there.zip(&self.mine).map(|(there, text)| Known { there: there.clone(), here: text.saved(Some(&codes)), gone: false }).collect();
     }
 }

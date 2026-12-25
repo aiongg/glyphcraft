@@ -25,6 +25,12 @@ fn glyphs() -> TestApp {
     t
 }
 
+/// Closes Properties, which has a button of its own that adds the chosen letters.
+fn without_properties(t: &mut TestApp) {
+    t.app.places.as_mut().unwrap().window.first.right.open = false;
+    t.frames(3);
+}
+
 fn first(t: &mut TestApp) -> Value {
     t.ok("ui.inspect", json!({}))["places"]["first"].clone()
 }
@@ -425,6 +431,7 @@ fn a_typed_name_is_taken_or_the_window_says_why_not() {
 #[test]
 fn enter_says_that_it_adds_a_letter_before_and_after() {
     let mut t = glyphs();
+    without_properties(&mut t);
     t.frame_with(typed_sign('&'));
     t.frames(3);
     assert!(reads(&t, "Add &"));
@@ -443,6 +450,7 @@ fn enter_says_that_it_adds_a_letter_before_and_after() {
 fn a_click_on_add_adds_the_letter_as_enter_does() {
     for in_search in [false, true] {
         let mut t = glyphs();
+        without_properties(&mut t);
         if in_search {
             let field = element(&mut t, "Find glyph");
             click(&mut t, &field);
@@ -458,12 +466,40 @@ fn a_click_on_add_adds_the_letter_as_enter_does() {
     }
 }
 
+/// The chosen letters have one button that adds them: that of Properties while it shows, else the one under the letters.
+/// Enter adds them in both cases.
+#[test]
+fn the_chosen_letters_have_one_button_that_adds_them() {
+    for properties in [true, false] {
+        for (more, beside, under) in [(0, "Add Glyph", "Add \u{10D}"), (2, "Add Glyphs", "Add 3 Glyphs")] {
+            let mut t = glyphs();
+            go(&mut t, json!({"place": "glyphs", "language": "latin/cs"}));
+            if !properties {
+                without_properties(&mut t);
+            }
+            let cell = called(&mut t, "ccaron, not in the font").remove(0);
+            click(&mut t, &cell);
+            for _ in 0..more {
+                key(&mut t, "ArrowRight", json!({"shift": true}));
+            }
+            t.frames(3);
+            let shown = (called(&mut t, beside).len(), called(&mut t, under).len());
+            assert_eq!(shown, if properties { (1, 0) } else { (0, 1) }, "{under}, Properties: {properties}");
+            let before = steps(&t);
+            key(&mut t, "Enter", json!({}));
+            t.frames(3);
+            assert_eq!((has(&t, "ccaron"), steps(&t)), (true, before + 1), "{under}, Properties: {properties}");
+        }
+    }
+}
+
 /// The letters behind the button take no press on it: held too long for a click it adds nothing and chooses nothing else.
 #[test]
 fn a_press_held_on_add_leaves_the_chosen_letters() {
     let mut t = glyphs();
     go(&mut t, json!({"place": "glyphs", "language": "latin/cs"}));
-    let cell = called(&mut t, "ccaron").remove(0);
+    without_properties(&mut t);
+    let cell = called(&mut t, "ccaron, not in the font").remove(0);
     click(&mut t, &cell);
     for _ in 0..2 {
         key(&mut t, "ArrowRight", json!({"shift": true}));
@@ -487,6 +523,7 @@ fn a_press_held_on_add_leaves_the_chosen_letters() {
 #[test]
 fn add_names_a_mark_on_its_ring() {
     let mut t = glyphs();
+    without_properties(&mut t);
     let field = element(&mut t, "Find glyph");
     click(&mut t, &field);
     t.ok("ui.text", json!({"text": "\u{301}"}));
@@ -506,6 +543,7 @@ fn enter_in_the_search_does_what_the_line_says() {
         (&["&", "\u{8}"][..], false, "glyphs", "A", false),
     ] {
         let mut t = glyphs();
+        without_properties(&mut t);
         let before = steps(&t);
         let field = element(&mut t, "Find glyph");
         click(&mut t, &field);
@@ -548,6 +586,69 @@ fn a_letter_that_is_taken_out_leaves_the_next_one_chosen() {
     t.ok("engine.execute", json!({"command": "glyph.removeGlyph", "params": {"glyphs": ["n"], "components": "remove", "metricsKeys": "dissolve"}}));
     t.frames(3);
     assert_eq!((first(&mut t)["glyph"].clone(), chosen(&t)), (json!("o"), vec!["o".to_string()]));
+}
+
+/// Also after other letters came to show before it.
+#[test]
+fn the_next_letter_is_told_by_the_letters_that_show_now() {
+    let mut t = glyphs();
+    let held = |t: &mut TestApp| first(t)["glyph"].as_str().unwrap().to_string();
+    go(&mut t, json!({"place": "glyphs", "language": "latin/cs"}));
+    display(&mut t, &["Show missing glyphs"]);
+    key(&mut t, "ArrowRight", json!({}));
+    let next = held(&mut t);
+    // What the font lacks stands before the letters it has, and goes again while one of them is chosen.
+    display(&mut t, &["Show missing glyphs"]);
+    assert!(missing(&t) > 0);
+    key(&mut t, "ArrowLeft", json!({}));
+    let taken = held(&mut t);
+    assert_ne!(taken, next);
+    display(&mut t, &["Show missing glyphs"]);
+    let params = json!({"glyphs": [taken], "components": "remove", "metricsKeys": "dissolve"});
+    t.ok("engine.execute", json!({"command": "glyph.removeGlyph", "params": params}));
+    t.frames(3);
+    assert_eq!(held(&mut t), next);
+}
+
+/// What is chosen stays chosen under another name, by a script and by Undo.
+#[test]
+fn renamed_letters_stay_chosen() {
+    let mut t = table();
+    press(&mut t, "o Left: 40");
+    let now = |t: &mut TestApp| (first(t)["glyph"].as_str().unwrap().to_string(), chosen(t));
+    let run = |t: &mut TestApp, command: &str, params: Value| {
+        t.ok("engine.execute", json!({"command": command, "params": params}));
+        t.frames(3);
+    };
+    run(&mut t, "glyph.rename", json!({"glyph": "o", "newName": "o.new"}));
+    assert_eq!(now(&mut t), ("o.new".to_string(), vec!["o.new".to_string()]));
+    assert_eq!(rows(&mut t, "Width").len(), 4, "the list another place sent has it under its new name");
+    run(&mut t, "edit.undo", json!({}));
+    assert_eq!(now(&mut t), ("o".to_string(), vec!["o".to_string()]));
+    assert_eq!(rows(&mut t, "Width").len(), 4);
+    // Text that is being typed for it goes to it as well.
+    press(&mut t, "o Left: 40");
+    t.ok("ui.text", json!({"text": "45"}));
+    run(&mut t, "glyph.rename", json!({"glyph": "o", "newName": "o.new"}));
+    key(&mut t, "Return", json!({}));
+    t.frames(3);
+    assert_eq!(sides(&t, "o.new", 0).0, 45.0);
+}
+
+/// Not what was chosen before it: the letter is still there, only its name is another.
+#[test]
+fn undo_and_redo_of_a_rename_keep_the_letter_chosen() {
+    let mut t = glyphs();
+    key(&mut t, "ArrowRight", json!({}));
+    t.frames(3);
+    assert_eq!(chosen(&t), ["o"]);
+    t.ok("engine.execute", json!({"command": "glyph.rename", "params": {"glyph": "o", "newName": "o.new"}}));
+    t.frames(3);
+    for (step, name) in [("edit.undo", "o"), ("edit.redo", "o.new"), ("edit.undo", "o")] {
+        t.ok("ui.menu.invoke", json!({"command": step}));
+        t.frames(3);
+        assert_eq!(chosen(&t), [name], "{step}");
+    }
 }
 
 #[test]

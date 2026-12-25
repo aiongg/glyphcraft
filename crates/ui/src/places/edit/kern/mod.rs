@@ -51,6 +51,7 @@ pub mod wide;
 pub mod words;
 
 use std::cell::RefCell;
+use std::ops::Range;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -910,6 +911,38 @@ impl Tool for Kern {
 
     fn thing(&self, canvas: &Canvas) -> Option<Thing> {
         self.target(canvas).map(|target| Thing::Pair(target.pair.0, target.pair.1))
+    }
+
+    fn letters(&self, canvas: &Canvas) -> Option<(TextId, Range<usize>)> {
+        let target = self.target(canvas)?;
+        let line = canvas.laid.lines.get(target.line)?;
+        let gap = line.gaps.get(target.gap)?;
+        let (a, b) = (&line.letters.get(gap.left)?.items, &line.letters.get(gap.right)?.items);
+        Some((line.text, a.start.min(b.start)..a.end.max(b.end)))
+    }
+
+    fn takes_letters(&self) -> bool {
+        !self.large()
+    }
+
+    /// The Edit menu is about the value of the held pair, as in the list of pairs: the drawings of its letters stay.
+    fn edit_held(&mut self, id: &str, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) -> bool {
+        let Some(pair) = self.target(canvas).map(|t| t.pair) else { return false };
+        // The large view of the groups covers the pair: nothing of what is out of sight changes.
+        if self.large() {
+            return true;
+        }
+        let words = cx.app.tongue.words::<KernToolWords>();
+        match id {
+            "edit.copy" => {
+                self.copy_rows(&[pair], cx, &words);
+            }
+            "edit.cut" if !self.refuses_cut(cx, &words) => self.cut_rows(&[pair], cx, &words),
+            "edit.paste" => self.paste_rows(cx, &words),
+            "edit.delete" => self.delete_rows(&[pair], false, cx, &words),
+            _ => {}
+        }
+        true
     }
 
     fn leave(&mut self, _: &mut Canvas, _: &mut PlaceCx<'_>) {

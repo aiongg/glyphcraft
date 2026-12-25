@@ -1,0 +1,619 @@
+//! An accent opens over its letter: every kind of component by every way in, and what closes it again.
+#![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
+
+use craft::behavior::kurbo::{Affine, Point};
+use egui::{PointerButton, Pos2, Rect, pos2};
+use glyphcraft_engine::Session;
+use glyphcraft_model::{Alignment, Component, Path, Shape, Transform};
+use glyphcraft_tools::{Item, Selection};
+use serde_json::{Value, json};
+
+use super::tests::labels;
+use super::texts::RECORD;
+use crate::canvas::tools::apply;
+use crate::places::testing::{chord, drag, font, found, go, key, masters, numbers, open_beside, press, rect, reveal, steps};
+use crate::places::tokens::LIGHT;
+use crate::testing::TestApp;
+
+/// The letter with the component, its second shape. The first is the letter n.
+const LETTER: &str = "eacute";
+const MOVED: [f64; 6] = [1.0, 0.0, 0.0, 1.0, 120.0, 550.0];
+const MIRRORED: [f64; 6] = [-1.0, 0.0, 0.0, 1.0, 420.0, 550.0];
+
+/// [`font`] with glyphs to build from, each a rectangle 300 units wide and 200 high from (0, 0) on, and [`LETTER`] with `base` placed
+/// by `by` in both masters.
+fn built(base: &str, by: [f64; 6]) -> Session {
+    let mut s = font();
+    #[allow(clippy::type_complexity)]
+    let new: [(&str, Option<u32>, Option<(&str, &str)>); 7] = [
+        ("acutecomb", Some(0x301), Some(("Mark", "Nonspacing"))),
+        ("acute", Some(0xB4), Some(("Mark", "Spacing"))),
+        ("sign.beside", None, Some(("Mark", "Spacing Combining"))),
+        ("mark.on", None, Some(("Mark", "Nonspacing"))),
+        ("_part.bowl", None, None),
+        ("small", Some(0x73), Some(("Letter", "Lowercase"))),
+        (LETTER, Some(0xE9), Some(("Letter", "Lowercase"))),
+    ];
+    for (name, code, _) in new {
+        let unicodes: Vec<u32> = code.into_iter().collect();
+        s.execute("glyph.newGlyph", &json!({"name": name, "unicodes": unicodes, "width": 600})).unwrap();
+    }
+    let placed = |name: &str, by: [f64; 6]| {
+        let mut component = Component::new(name, 0.0, 0.0);
+        component.transform = Transform::Matrix(by);
+        component.info.alignment = Alignment::Disabled;
+        Shape::Component(component)
+    };
+    s.edit("glyphs with components", |font| {
+        for (name, _, kind) in new {
+            let mut glyph = font.glyph_mut(name)?;
+            glyph.export = name != "_part.bowl";
+            glyph.info.category = kind.map(|(category, _)| category.to_string());
+            glyph.info.sub_category = kind.map(|(_, sub_category)| sub_category.to_string());
+            for layer in &mut glyph.layers {
+                layer.shapes = vec![Shape::Path(Path::rect(0.0, 0.0, 300.0, 200.0))];
+                if name == LETTER {
+                    layer.shapes = vec![placed("n", [1.0, 0.0, 0.0, 1.0, 0.0, 0.0]), placed(base, by)];
+                }
+                if name == "mark.on" {
+                    layer.shapes.push(placed("acutecomb", [0.5, 0.0, 0.0, 0.5, 60.0, 260.0]));
+                }
+            }
+        }
+        Ok(())
+    })
+    .unwrap();
+    s.execute("font.record.note", &json!({"name": RECORD, "value": {"texts": [{"text": "n\u{e9}o", "size": 300}]}})).unwrap();
+    s
+}
+
+/// Edit at [`LETTER`] in the line néo, in a window high enough for the whole of Properties.
+fn opened(base: &str, by: [f64; 6]) -> TestApp {
+    let mut t = TestApp::with(built(base, by));
+    t.ok("engine.execute", json!({"command": "window.newWindow", "params": {"on": true}}));
+    t.frames(2);
+    t.frames.screen(egui::vec2(1440.0, 2400.0));
+    go(&mut t, json!({"place": "edit", "glyph": LETTER}));
+    t.frames(6);
+    t
+}
+
+/// The same with the accent open.
+fn accent() -> TestApp {
+    let mut t = opened("acutecomb", MOVED);
+    open(&mut t, json!({"component": 1}));
+    assert_eq!(now(&t), inside("acutecomb"));
+    t
+}
+
+fn run(t: &mut TestApp, command: &str, params: Value) {
+    t.ok("engine.execute", json!({"command": command, "params": params}));
+    t.frames(6);
+}
+
+fn open(t: &mut TestApp, params: Value) {
+    run(t, "component.editBaseGlyph", params);
+}
+
+/// The letter in the line of a side, the glyph that is edited there, the one on today's canvas, and whether it stands in the letter.
+type Now = (String, String, String, bool);
+
+fn now_on(t: &TestApp, second: bool) -> Now {
+    let line = t.app.places.as_ref().unwrap().in_use(second).unwrap();
+    let canvas = t.app.view.glyph.clone().unwrap();
+    (line.letter.unwrap().to_string(), line.glyph.unwrap().to_string(), canvas, t.app.view.stands().is_some())
+}
+
+fn now(t: &TestApp) -> Now {
+    now_on(t, false)
+}
+
+fn inside(glyph: &str) -> Now {
+    (LETTER.into(), glyph.into(), glyph.into(), true)
+}
+
+fn itself(glyph: &str) -> Now {
+    (glyph.into(), glyph.into(), glyph.into(), false)
+}
+
+/// Where a point of the edited glyph is on the screen.
+fn on_screen(t: &TestApp, x: f64, y: f64) -> Pos2 {
+    apply::camera(&t.app).to_screen(Point::new(x, y))
+}
+
+fn select(t: &mut TestApp, item: Item) {
+    t.app.tools.selection = Selection::from_items([item]);
+    t.frames(4);
+}
+
+/// Presses the control `name` that is the `nth` from the top of those in the panels at the right.
+fn tap(t: &mut TestApp, name: &str, nth: usize) {
+    let all = t.ok("ui.elements", json!({"limit": 2000}));
+    let side = |e: &Value, side: usize| e["rect"][side].as_f64().unwrap_or(f64::MIN);
+    let fits = |e: &&Value| e["label"] == name && side(e, 0) > 1100.0 && e["role"] != "label";
+    let mut found: Vec<&Value> = all["elements"].as_array().unwrap().iter().filter(fits).collect();
+    found.sort_by(|a, b| side(a, 1).total_cmp(&side(b, 1)));
+    let id = found.get(nth).unwrap_or_else(|| panic!("no `{name}` {nth} in {all}"))["id"].clone();
+    reveal(t, &id);
+    t.ok("ui.click", json!({"element": id}));
+    t.frames(6);
+}
+
+const EDIT: &str = "Edit Base Glyph";
+
+fn twice(t: &mut TestApp, _: &str, by: [f64; 6]) {
+    let at = Affine::new(by) * Point::new(150.0, 70.0);
+    let at = on_screen(t, at.x, at.y);
+    t.ok("ui.click", json!({"x": at.x, "y": at.y, "count": 2}));
+    t.frames(6);
+}
+
+fn sign(t: &mut TestApp, _: &str, _: [f64; 6]) {
+    select(t, Item::Shape(1));
+    tap(t, EDIT, 0);
+}
+
+fn menu(t: &mut TestApp, _: &str, _: [f64; 6]) {
+    select(t, Item::Shape(1));
+    tap(t, "Panel Menu", 0);
+    let all = t.ok("ui.elements", json!({"limit": 2000}));
+    let row = |e: &&Value| e["label"] == EDIT && e["role"].as_str().is_some_and(|role| role.starts_with("menuItem"));
+    let id = all["elements"].as_array().unwrap().iter().find(row).unwrap_or_else(|| panic!("no row in {all}"))["id"].clone();
+    t.ok("ui.click", json!({"element": id}));
+    t.frames(6);
+}
+
+/// The second row of the section Components, which shows while nothing is selected.
+fn list(t: &mut TestApp, _: &str, _: [f64; 6]) {
+    tap(t, EDIT, 1);
+}
+
+fn by_index(t: &mut TestApp, _: &str, _: [f64; 6]) {
+    open(t, json!({"component": 1}));
+}
+
+fn by_name(t: &mut TestApp, base: &str, _: [f64; 6]) {
+    open(t, json!({"glyph": base}));
+}
+
+fn by_letter(t: &mut TestApp, base: &str, _: [f64; 6]) {
+    let layer = masters(&t.app.session).remove(0);
+    open(t, json!({"in": LETTER, "layer": layer, "glyph": base}));
+}
+
+fn selected(t: &mut TestApp, _: &str, _: [f64; 6]) {
+    select(t, Item::Shape(1));
+    open(t, json!({}));
+}
+
+/// The kinds of components times the ways in. The Layers panel sends the command as `by_index` does, with the glyph and the layer:
+/// `edit::layers::tests` presses its row.
+#[test]
+fn every_kind_of_component_opens_by_every_way_in() {
+    type Kind = (&'static str, &'static str, [f64; 6], bool);
+    let kinds: [Kind; 8] = [
+        ("an accent", "acutecomb", MOVED, true),
+        ("a spacing accent", "acute", MOVED, true),
+        ("a mark with a mark on it", "mark.on", MOVED, true),
+        ("a part without a place", "_part.bowl", MOVED, true),
+        ("a letter", "small", MOVED, false),
+        ("a spacing combining mark", "sign.beside", MOVED, false),
+        ("a mirrored accent", "acutecomb", MIRRORED, true),
+        ("an accent scaled to nothing", "acutecomb", [0.0, 0.0, 0.0, 0.0, 120.0, 550.0], false),
+    ];
+    type Way = (&'static str, fn(&mut TestApp, &str, [f64; 6]));
+    let ways: [Way; 8] = [
+        ("a double click", twice),
+        ("the sign in Properties", sign),
+        ("the menu in Properties", menu),
+        ("the list of components", list),
+        ("the command with an index", by_index),
+        ("the command with a name", by_name),
+        ("the command with the letter", by_letter),
+        ("the command with the component selected", selected),
+    ];
+    for (kind, base, by, in_place) in kinds {
+        for (way, go_in) in ways {
+            if way == "a double click" && by[0] == 0.0 {
+                // Nothing shows that one could press.
+                continue;
+            }
+            let mut t = opened(base, by);
+            assert_eq!((now(&t), labels(&mut t)), (itself(LETTER), 1), "{kind}, before {way}");
+            let before = steps(&t);
+            go_in(&mut t, base, by);
+            assert_eq!(now(&t), if in_place { inside(base) } else { itself(base) }, "{kind} by {way}");
+            // A letter goes behind the held one in its line; the list of components offers it a line of its own.
+            let lines = if !in_place && way == "the list of components" { 2 } else { 1 };
+            assert_eq!((labels(&mut t), steps(&t)), (lines, before), "{kind} by {way}");
+            if in_place {
+                assert_eq!(t.app.view.stands().unwrap().by, Affine::new(by), "{kind} by {way}");
+            }
+        }
+    }
+}
+
+/// From another place the letter comes first and the accent opens over it, and Escape leads back to that place in the end.
+#[test]
+fn an_accent_opens_from_a_place_without_a_canvas() {
+    let mut t = opened("acutecomb", MOVED);
+    go(&mut t, json!({"place": "glyphs", "glyph": "n"}));
+    open(&mut t, json!({"in": LETTER, "component": 1}));
+    assert_eq!(now(&t), inside("acutecomb"));
+    key(&mut t, "Escape", json!({}));
+    t.frames(4);
+    assert_eq!(now(&t), itself(LETTER));
+}
+
+#[test]
+fn a_command_that_names_no_component_opens_nothing() {
+    let mut t = opened("acutecomb", MOVED);
+    let wrong = [
+        json!({"component": 7}),
+        json!({"component": 1, "glyph": "small"}),
+        json!({"in": "nothing", "component": 1}),
+        json!({"layer": "nothing", "component": 1}),
+        json!({"glyph": "nothing"}),
+        json!({}),
+    ];
+    for params in wrong {
+        t.error("engine.execute", json!({"command": "component.editBaseGlyph", "params": params}));
+        t.frames(4);
+        assert_eq!(now(&t), itself(LETTER));
+    }
+}
+
+/// One level each: what is selected, the accent, the letter. The view is then as it was, and the component is selected.
+#[test]
+fn escape_leads_back_level_by_level() {
+    let mut t = opened("mark.on", MOVED);
+    let view = |t: &TestApp| (t.app.view.canvas.zoom, t.app.view.canvas.center);
+    let same = |a: (f64, Point), b: (f64, Point)| (a.0 / b.0 - 1.0).abs() < 1e-6 && (a.1 - b.1).hypot() < 0.1;
+    let before = view(&t);
+    open(&mut t, json!({"component": 1}));
+    assert!(t.app.tools.selection.is_empty());
+    open(&mut t, json!({"component": 1}));
+    assert_eq!(now(&t), inside("acutecomb"));
+    let deep = t.app.view.stands().unwrap().clone();
+    assert_eq!((deep.path.len(), deep.root.as_str()), (2, LETTER));
+    assert_eq!(deep.by, Affine::new(MOVED) * Affine::new([0.5, 0.0, 0.0, 0.5, 60.0, 260.0]));
+    run(&mut t, "view.zoomIn", json!({}));
+    select(&mut t, Item::Point(0, 0));
+
+    let escape = |t: &mut TestApp| {
+        key(t, "Escape", json!({}));
+        t.frames(4);
+        (now(t), t.app.tools.selection.clone())
+    };
+    let shape = Selection::from_items([Item::Shape(1)]);
+    assert_eq!(escape(&mut t), (inside("acutecomb"), Selection::new()));
+    assert_eq!(escape(&mut t), (inside("mark.on"), shape.clone()));
+    assert!(same(view(&t), before), "{:?} {before:?}", view(&t));
+    assert_eq!(escape(&mut t), (inside("mark.on"), Selection::new()));
+    assert_eq!(escape(&mut t), (itself(LETTER), shape));
+    assert!(same(view(&t), before), "{:?} {before:?}", view(&t));
+}
+
+/// The first Escape with another tool than Select takes Select, and what is open stays.
+#[test]
+fn a_drawing_tool_goes_before_what_is_open() {
+    let mut t = accent();
+    key(&mut t, "p", json!({}));
+    assert_eq!(now(&t), inside("acutecomb"));
+    for expected in [inside("acutecomb"), itself(LETTER)] {
+        key(&mut t, "Escape", json!({}));
+        t.frames(4);
+        assert_eq!(now(&t), expected);
+    }
+}
+
+#[test]
+fn undo_of_a_change_in_the_accent_keeps_it_open() {
+    let mut t = accent();
+    chord(&mut t, "a");
+    key(&mut t, "ArrowRight", json!({}));
+    let left = |t: &TestApp| crate::places::testing::sides(t, "acutecomb", 0).0;
+    assert_eq!(left(&t), 1.0);
+    for (mods, expected) in [(json!({"cmd": true}), 0.0), (json!({"cmd": true, "shift": true}), 1.0)] {
+        key(&mut t, "z", mods);
+        t.frames(8);
+        assert_eq!((left(&t), now(&t), labels(&mut t)), (expected, inside("acutecomb"), 1));
+    }
+}
+
+#[test]
+fn undo_that_takes_the_component_out_closes_it() {
+    let mut t = opened("acutecomb", MOVED);
+    run(&mut t, "glyph.addComponent", json!({"glyph": LETTER, "component": "mark.on", "allMasters": true}));
+    open(&mut t, json!({"component": 2}));
+    assert_eq!(now(&t).1, "mark.on");
+    chord(&mut t, "z");
+    t.frames(8);
+    assert_eq!(now(&t), itself(LETTER));
+}
+
+#[test]
+fn an_accent_that_is_renamed_stays_open_and_one_that_is_gone_closes() {
+    let mut t = accent();
+    run(&mut t, "glyph.rename", json!({"glyph": "acutecomb", "newName": "acute.over"}));
+    t.frames(4);
+    assert_eq!(now(&t), inside("acute.over"));
+    run(&mut t, "glyph.rename", json!({"glyph": LETTER, "newName": "e.acute"}));
+    t.frames(4);
+    assert_eq!((now(&t).0.as_str(), now(&t).1.as_str()), ("e.acute", "acute.over"));
+    run(&mut t, "glyph.removeGlyph", json!({"glyphs": ["acute.over"], "components": "remove"}));
+    t.frames(4);
+    assert_eq!(now(&t), itself("e.acute"));
+}
+
+#[test]
+fn the_next_glyph_is_that_after_the_letter() {
+    for (id, there) in [("Home", "n"), ("End", "o")] {
+        let mut t = accent();
+        key(&mut t, id, json!({}));
+        t.frames(6);
+        // The canvas has the letter alone, whose text ends there: what matters is that no step goes from the accent.
+        let (letter, glyph, _, placed) = now(&t);
+        assert!(!placed && letter == glyph && [LETTER, there].contains(&letter.as_str()), "{id}: {letter} {glyph}");
+    }
+}
+
+#[test]
+fn tools_that_work_on_the_letter_close_it_and_the_hand_does_not() {
+    for (tool, stays) in [("text", false), ("space", false), ("kern", false), ("hint", false), ("hand", true), ("zoom", true), ("pen", true)] {
+        let mut t = accent();
+        go(&mut t, json!({"place": "edit", "tool": tool}));
+        t.frames(4);
+        let line = t.app.places.as_ref().unwrap().in_use(false).unwrap();
+        let expected = if stays { "acutecomb" } else { LETTER };
+        assert_eq!((line.letter.as_deref(), line.glyph.as_deref()), (Some(LETTER), Some(expected)), "{tool}");
+        assert_eq!(t.app.view.stands().is_some(), stays, "{tool}");
+    }
+}
+
+#[test]
+fn the_linked_side_stays_on_the_letter() {
+    let mut t = opened("acutecomb", MOVED);
+    go(&mut t, json!({"place": "edit", "glyph": LETTER, "fit": false, "second": true}));
+    t.frames(6);
+    let active = t.app.places.as_ref().unwrap().active_side();
+    open(&mut t, json!({"component": 1}));
+    assert_eq!(now_on(&t, active), inside("acutecomb"));
+    let other = t.app.places.as_ref().unwrap().in_use(!active).unwrap();
+    assert_eq!((other.letter.as_deref(), other.glyph.as_deref()), (Some(LETTER), Some(LETTER)));
+}
+
+#[test]
+fn another_font_in_front_closes_it() {
+    let mut t = accent();
+    open_beside(&mut t);
+    for index in [1, 0] {
+        run(&mut t, "document.activate", json!({"index": index}));
+        assert_eq!(now(&t).0, now(&t).1, "font {index}");
+    }
+    assert_eq!(now(&t), itself(LETTER));
+}
+
+fn to_weight(t: &mut TestApp, at: f64) {
+    go(t, json!({"place": "edit", "axes": {"wght": at}}));
+    t.frames(6);
+}
+
+/// Between two drawings the letter shows whole, and back at one the accent is open again. A master whose letter has no such component
+/// closes it.
+#[test]
+fn the_accent_goes_along_to_every_weight_that_has_it() {
+    let mut t = accent();
+    to_weight(&mut t, 500.0);
+    assert_eq!(now(&t).1, "acutecomb");
+    to_weight(&mut t, 900.0);
+    assert_eq!(now(&t), inside("acutecomb"));
+    let bold = masters(&t.app.session).remove(1);
+    to_weight(&mut t, 100.0);
+    run(&mut t, "edit.delete", json!({"glyph": LETTER, "layer": bold, "shapes": [1]}));
+    assert_eq!(now(&t), inside("acutecomb"), "this weight has it still");
+    to_weight(&mut t, 900.0);
+    assert_eq!(now(&t), itself(LETTER));
+}
+
+/// A node follows the pointer in a mirrored accent, and the accent stands still under it all the while.
+#[test]
+fn a_node_of_a_mirrored_accent_goes_where_the_pointer_does() {
+    let mut t = opened("acutecomb", MIRRORED);
+    open(&mut t, json!({"component": 1}));
+    let node = |t: &TestApp| {
+        let font = t.app.session.font().unwrap();
+        let Shape::Path(path) = &font.glyph("acutecomb").unwrap().layer(&font.masters[0].id).unwrap().shapes[0] else { panic!("a path") };
+        path.nodes[0].point()
+    };
+    let place = t.app.view.place();
+    let (before, from) = (node(&t), on_screen(&t, node(&t).x, node(&t).y));
+    let to = from + egui::vec2(60.0, 40.0);
+    drag(&mut t, PointerButton::Primary, from, to);
+    let after = node(&t);
+    assert!(after.x < before.x && after.y < before.y, "{before:?} {after:?}");
+    assert!((on_screen(&t, after.x, after.y) - to).length() < 12.0, "beside the pointer by no more than it snaps");
+    assert_eq!(t.app.view.place(), place);
+}
+
+/// While a tool drags, the place is the one from before, wherever a change in between would put the accent.
+#[test]
+fn the_place_stands_still_while_a_tool_drags() {
+    let mut t = accent();
+    let from = on_screen(&t, 0.0, 0.0);
+    let place = t.app.view.place();
+    let button = |pos, pressed| egui::Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE };
+    t.frame_with(vec![egui::Event::PointerMoved(from)]);
+    t.frame_with(vec![button(from, true)]);
+    for part in 1..=6u8 {
+        t.frame_with(vec![egui::Event::PointerMoved(from + egui::vec2(-8.0, 8.0) * f32::from(part))]);
+        assert_eq!(t.app.view.place(), place, "step {part}");
+    }
+    assert!(t.app.tools.changes(), "the drag is under way");
+    t.frame_with(vec![button(from + egui::vec2(-48.0, 48.0), false)]);
+    t.frames(3);
+    assert_eq!(now(&t), inside("acutecomb"));
+}
+
+/// A click on another letter opens that one, and the accent closes.
+#[test]
+fn another_letter_closes_it() {
+    let mut t = accent();
+    go(&mut t, json!({"place": "edit", "glyph": "o"}));
+    assert_eq!(now(&t), itself("o"));
+    // Asked for by its own name, the accent is a letter of the text.
+    let mut t = accent();
+    go(&mut t, json!({"place": "edit", "glyph": "acutecomb"}));
+    t.frames(6);
+    assert_eq!(now(&t), itself("acutecomb"));
+}
+
+/// Where the pale letters are painted, with the canvas over what the texts painted.
+fn pale(t: &mut TestApp) -> Vec<Rect> {
+    t.frames.record_paint();
+    t.frame();
+    let mut paint = t.frames.take_paint().unwrap();
+    // Nobody draws this frame; egui wants to be told that its textures are not needed.
+    paint.textures_delta.clear();
+    let is_pale = |shape: &&egui::Shape| matches!(shape, egui::Shape::Mesh(mesh) if mesh.vertices.iter().any(|vertex| vertex.color == LIGHT.pale));
+    let paper = t.app.view.canvas.rect;
+    let all = paint.shapes.iter().map(|clipped| &clipped.shape).filter(is_pale).map(egui::Shape::visual_bounding_rect);
+    all.filter(|area| paper.intersects(*area)).collect()
+}
+
+/// The letter lies pale under the open accent and has no other accent in it. Between two drawings it shows whole and black, as it does
+/// when the accent is closed.
+#[test]
+fn the_letter_is_pale_and_without_the_open_accent() {
+    let mut t = accent();
+    let letter = apply::camera(&t.app).letter();
+    let stem = Rect::from_two_pos(letter.to_screen(Point::new(50.0, 0.0)), letter.to_screen(Point::new(450.0, 500.0)));
+    let shown = pale(&mut t);
+    let [area] = shown.as_slice() else { panic!("one letter is pale: {shown:?}") };
+    assert!((area.min - stem.min).length() < 3.0 && (area.max - stem.max).length() < 3.0, "{area:?} is the n in the letter: {stem:?}");
+    to_weight(&mut t, 500.0);
+    assert!(pale(&mut t).is_empty(), "nothing is open between two drawings");
+    to_weight(&mut t, 100.0);
+    assert_eq!(pale(&mut t).len(), 1);
+    key(&mut t, "Escape", json!({}));
+    t.frames(4);
+    assert!(pale(&mut t).is_empty());
+}
+
+#[test]
+fn no_numbers_stand_under_the_letter_while_an_accent_is_open() {
+    let mut t = opened("acutecomb", MOVED);
+    assert!(found(&mut t, "Width 600").is_some());
+    open(&mut t, json!({"component": 1}));
+    assert!(found(&mut t, "Width 600").is_none());
+    key(&mut t, "Escape", json!({}));
+    t.frames(4);
+    assert!(found(&mut t, "Width 600").is_some());
+}
+
+/// Its name, how many glyphs change with it, and the way back one level.
+#[test]
+fn the_bar_names_what_is_open_shows_its_users_and_closes_it() {
+    let mut t = opened("mark.on", MOVED);
+    assert!(found(&mut t, "In 1 glyph").is_none());
+    open(&mut t, json!({"component": 1}));
+    assert!(found(&mut t, "In 1 glyph").is_some(), "{LETTER} alone has it");
+    open(&mut t, json!({"component": 1}));
+    let close = |t: &mut TestApp| {
+        let bar = rect(t, "In 1 glyph");
+        assert!(t.app.view.canvas.rect.contains_rect(bar));
+        let all = t.ok("ui.elements", json!({"limit": 2000}));
+        let beside = |e: &&Value| e["label"] == "Close" && e["rect"][1].as_f64().is_some_and(|top| (top as f32 - bar.top()).abs() < 4.0);
+        let id = all["elements"].as_array().unwrap().iter().find(beside).unwrap_or_else(|| panic!("no way back in {all}"))["id"].clone();
+        t.ok("ui.click", json!({"element": id}));
+        t.frames(6);
+    };
+    for expected in [inside("mark.on"), itself(LETTER)] {
+        close(&mut t);
+        assert_eq!((now(&t), &t.app.tools.selection), (expected, &Selection::from_items([Item::Shape(1)])));
+    }
+    assert!(found(&mut t, "In 1 glyph").is_none());
+
+    let mut t = accent();
+    press(&mut t, "In 2 glyphs");
+    t.frames(4);
+    assert_eq!(t.app.places.as_ref().unwrap().first.place, "glyphs");
+}
+
+/// A small accent comes nearer until one can work on it, around its middle, and the view from before is back when it closes. One that
+/// is large already leaves the zoom as it is.
+#[test]
+fn a_small_accent_comes_nearer() {
+    let long = |t: &TestApp| 300.0 * t.app.view.scale();
+    let mut t = opened("acutecomb", MOVED);
+    let zoom = t.app.view.canvas.zoom;
+    assert!(long(&t) > 150.0);
+    open(&mut t, json!({"component": 1}));
+    assert!((t.app.view.canvas.zoom / zoom - 1.0).abs() < 1e-6);
+    key(&mut t, "Escape", json!({}));
+    t.frames(4);
+    for _ in 0..12 {
+        if long(&t) > 60.0 {
+            run(&mut t, "view.zoomOut", json!({}));
+        }
+    }
+    let before = (t.app.view.canvas.zoom, t.app.view.canvas.center);
+    assert!(long(&t) <= 60.0);
+    open(&mut t, json!({"component": 1}));
+    assert_eq!(now(&t), inside("acutecomb"));
+    assert!((long(&t) - 150.0).abs() < 1.0, "{}", long(&t));
+    let area = Rect::from_two_pos(on_screen(&t, 0.0, 0.0), on_screen(&t, 300.0, 200.0));
+    assert!(t.app.view.canvas.rect.contains_rect(area), "{area:?}");
+    key(&mut t, "Escape", json!({}));
+    t.frames(4);
+    let after = (t.app.view.canvas.zoom, t.app.view.canvas.center);
+    assert!((after.0 / before.0 - 1.0).abs() < 1e-6 && (after.1 - before.1).hypot() < 0.1, "{before:?} {after:?}");
+}
+
+/// One level for a double click, on the pale letter as on the paper. The component that lies there does not open, and a single click
+/// closes nothing.
+#[test]
+fn a_double_click_beside_the_accent_closes_it() {
+    for on_paper in [false, true] {
+        let mut t = accent();
+        let paper = t.app.view.canvas.rect;
+        // In the black of the n of the letter, in units of the accent.
+        let at = if on_paper { pos2(paper.center().x, paper.bottom() - 30.0) } else { on_screen(&t, 130.0, -300.0) };
+        assert!(paper.contains(at));
+        t.ok("ui.click", json!({"x": at.x, "y": at.y}));
+        t.frames(30);
+        assert_eq!(now(&t), inside("acutecomb"), "on the paper: {on_paper}");
+        t.ok("ui.click", json!({"x": at.x, "y": at.y, "count": 2}));
+        t.frames(6);
+        assert_eq!((now(&t), labels(&mut t)), (itself(LETTER), 1), "on the paper: {on_paper}");
+        assert_eq!(t.app.tools.selection, Selection::from_items([Item::Shape(1)]));
+    }
+}
+
+/// The list has the components of the letter, whichever of its two drawings the canvas shows.
+#[test]
+fn the_list_of_components_opens_its_own_while_the_background_is_edited() {
+    let mut t = opened("acutecomb", MOVED);
+    run(&mut t, "path.editBackground", json!({"on": true}));
+    assert!(t.app.view.edit_background);
+    list(&mut t, "", MOVED);
+    assert_eq!(now(&t), inside("acutecomb"));
+    key(&mut t, "Escape", json!({}));
+    t.frames(4);
+    // The canvas left the background as the accent opened, so the letter shows its components again.
+    let back = (itself(LETTER), Selection::from_items([Item::Shape(1)]));
+    assert_eq!((now(&t), t.app.tools.selection.clone()), back, "the component is selected again");
+}
+
+/// Properties are those of the node of the accent, not of what has its number in the letter.
+#[test]
+fn properties_are_about_the_open_accent() {
+    let mut t = accent();
+    select(&mut t, Item::Point(0, 2));
+    let field = numbers(&mut t, "Horizontal position").pop().unwrap();
+    crate::places::testing::type_into(&mut t, &field, "310");
+    t.frames(4);
+    let font = t.app.session.font().unwrap();
+    let Shape::Path(path) = &font.glyph("acutecomb").unwrap().layer(&font.masters[0].id).unwrap().shapes[0] else { panic!("a path") };
+    assert_eq!(path.nodes[2].x, 310.0);
+}

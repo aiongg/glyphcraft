@@ -539,6 +539,7 @@ milestone = "M9"
 summary = "Variable fonts are always compiled with TrueType outlines (glyf/gvar); no CFF2 output is offered from the export dialog."
 ref = "Import & Export › Exporting Font Files › Exporting Variable Fonts"
 status = "handbook"
+notes = "Ours offers more: the variable font's settings in Export have Outlines with TrueType and CFF2, TrueType to begin with."
 
 [[behavior]]
 id = "export.ufoMasterSelection"

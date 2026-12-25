@@ -81,12 +81,16 @@ fn cap_component_add_sits_on_the_first_node_in_path_order() {
     assert_eq!(r["selection"], json!({"glyph": "l", "layer": "m01", "caps": [0]}));
     assert!(r.get("warning").is_none(), "{r}");
     // Model node 2 of a closed path is the file's node 1.
-    assert_eq!(caps(&s, "l"), [CapHint::new("_cap.flag", 0, 1)]);
+    assert_eq!(caps(&s, "l"), [CapHint::fitted("_cap.flag", 0, 1)]);
+    // The cap is drawn 100 wide and the stem is 80: it is fitted, and both sides stay upright.
+    let outline = s.font().unwrap().outline("l", "m01").unwrap();
+    let ends: Vec<(f64, f64)> = outline.elements().iter().filter_map(|e| e.end_point()).map(|p| (p.x, p.y)).collect();
+    assert!(ends.contains(&(180.0, 680.0)) && ends.contains(&(100.0, 680.0)), "{ends:?}");
     // The same pair in the other order replaces it; the closing segment's first node is the last.
     let r = add(&mut s, json!([[0, 2], [0, 3]]));
     assert_eq!(r["replaced"], json!(true));
     add(&mut s, json!([[0, 0], [0, 3]]));
-    assert_eq!(caps(&s, "l"), [CapHint::new("_cap.flag", 0, 1), CapHint::new("_cap.flag", 0, 2)]);
+    assert_eq!(caps(&s, "l"), [CapHint::fitted("_cap.flag", 0, 1), CapHint::fitted("_cap.flag", 0, 2)]);
     // The outline has both caps fitted.
     let outline = s.font().unwrap().outline("l", "m01").unwrap();
     let ys: Vec<f64> = outline.elements().iter().filter_map(|e| e.end_point()).map(|p| p.y).collect();
@@ -119,7 +123,10 @@ fn cap_component_add_refuses_wrong_targets_with_nothing_changed() {
 fn cap_component_settings_write_the_stored_keys() {
     let mut s = session();
     add(&mut s, json!([[0, 2], [0, 3]]));
-    run(&mut s, "capComponent.setFit", json!({"glyph": "l", "caps": [0], "fit": true}));
+    for fit in [false, true] {
+        run(&mut s, "capComponent.setFit", json!({"glyph": "l", "caps": [0], "fit": fit}));
+        assert_eq!(caps(&s, "l")[0].fit, fit);
+    }
     run(&mut s, "capComponent.setAlignment", json!({"glyph": "l", "caps": [0], "mode": "right"}));
     run(&mut s, "capComponent.setScale", json!({"glyph": "l", "caps": [0], "scaleY": 50}));
     let r = run(&mut s, "capComponent.setGlyph", json!({"glyph": "l", "caps": [0], "cap": "_cap.wide"}));
@@ -176,7 +183,7 @@ fn a_zero_length_stem_end_warns_and_refuses_to_decompose() {
 fn the_cap_hint_round_trips_through_a_glyphs_file() {
     let mut s = session();
     add(&mut s, json!([[0, 2], [0, 3]]));
-    run(&mut s, "capComponent.setAlignment", json!({"glyph": "l", "caps": [0], "mode": "both"}));
+    run(&mut s, "capComponent.setAlignment", json!({"glyph": "l", "caps": [0], "mode": "right"}));
     run(&mut s, "capComponent.setScale", json!({"glyph": "l", "caps": [0], "scaleX": 150, "scaleY": 75}));
     let font = s.font().unwrap();
     let text = glyphcraft_io_glyphs::write(font).unwrap();
@@ -194,8 +201,8 @@ fn the_cap_hint_round_trips_through_a_glyphs_file() {
 fn a_copied_cap_pastes_onto_the_two_nodes_of_a_segment() {
     let mut s = session();
     add(&mut s, json!([[0, 3], [0, 2]]));
-    run(&mut s, "capComponent.setFit", json!({"glyph": "l", "caps": [0], "fit": true}));
-    run(&mut s, "capComponent.setAlignment", json!({"glyph": "l", "caps": [0], "mode": "both"}));
+    run(&mut s, "capComponent.setFit", json!({"glyph": "l", "caps": [0], "fit": false}));
+    run(&mut s, "capComponent.setAlignment", json!({"glyph": "l", "caps": [0], "mode": "right"}));
     let text = run(&mut s, "edit.copy", json!({"glyph": "l", "caps": [0]}))["json"].as_str().unwrap().to_string();
     // The bottom segment runs from model node 0, which the file numbers 3, to model node 1.
     let r = run(&mut s, "edit.paste", json!({"glyph": "l", "json": text, "points": [[0, 0], [0, 1]]}));
@@ -204,7 +211,7 @@ fn a_copied_cap_pastes_onto_the_two_nodes_of_a_segment() {
     assert_eq!(caps.len(), 2);
     assert_eq!((caps[1].shape, caps[1].node), (0, 3));
     assert_eq!((caps[1].fit, caps[1].alignment, caps[1].scale), (caps[0].fit, caps[0].alignment, caps[0].scale));
-    assert!(caps[1].fit && caps[1].alignment == CornerAlignment::Both);
+    assert!(!caps[1].fit && caps[1].alignment == CornerAlignment::Right);
     let e = run_err(&mut s, "edit.paste", json!({"glyph": "l", "json": text, "points": [[0, 0]]}));
     assert!(e.contains("no segment to paste"), "{e}");
     let e = run_err(&mut s, "edit.paste", json!({"glyph": "l", "json": text, "points": [[0, 0], [1, 0]]}));
@@ -224,7 +231,7 @@ fn a_cap_follows_its_nodes_through_node_edits() {
     let r = run(&mut s, "path.insertNode", json!({"glyph": "l", "segment": [0, 2]}));
     assert!(r.get("hintUpkeep").is_none(), "{r}");
     // The top segment now runs from model node 3, which the file numbers 2, to model node 4.
-    assert_eq!(caps(&s, "l"), [CapHint::new("_cap.flag", 0, 2)]);
+    assert_eq!(caps(&s, "l"), [CapHint::fitted("_cap.flag", 0, 2)]);
     let outline = s.font().unwrap().outline("l", "m01").unwrap();
     let ys: Vec<f64> = outline.elements().iter().filter_map(|e| e.end_point()).map(|p| p.y).collect();
     assert!(ys.contains(&730.0), "the cap is still drawn on the top: {ys:?}");

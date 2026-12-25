@@ -57,6 +57,11 @@ impl DocState {
         changes.get(changes.partition_point(|(place, _)| *place <= after)..).unwrap_or_default()
     }
 
+    /// The place of the last thing that happened to the undo steps, 0 while nothing did.
+    pub fn last_step_change(&self) -> u64 {
+        self.steps.changes.last().map_or(self.steps.dropped, |(place, _)| *place)
+    }
+
     /// Whether some of what happened after place `after` is no longer kept.
     pub fn step_changes_lost(&self, after: u64) -> bool {
         self.steps.dropped > after

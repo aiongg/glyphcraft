@@ -20,6 +20,7 @@ use crate::app::plain_text;
 use crate::app::tongue::Tongue;
 use crate::app::{GlyphCraftApp, Msg};
 use crate::shell::font_info::{InfoDialog, Target};
+use crate::shell::font_info_rows::{answered, opened};
 
 craft::ui::words! {
     /// The words of the Add Field picker.
@@ -165,10 +166,10 @@ impl StackDialog for FieldPicker {
 
 /// Opens the picker a row asked for, fills its list, and posts what Add picked.
 pub fn run(host: &mut DialogHost, app: &mut GlyphCraftApp) {
-    if let Some(InfoDialog::FieldPicker(target)) = &app.view.font_info.request {
-        let picker = FieldPicker::new(target.clone());
+    if let Some(InfoDialog::FieldPicker(target)) = app.view.font_info.request.clone() {
         app.view.font_info.request = None;
-        host.open(picker);
+        opened::<FieldPicker>(app, &target, None);
+        host.open(FieldPicker::new(target));
     }
     if let Some(picker) = host.get_mut::<FieldPicker>()
         && picker.choices.is_none()
@@ -179,7 +180,9 @@ pub fn run(host: &mut DialogHost, app: &mut GlyphCraftApp) {
             Err(e) => picker.error = Some(e.to_string()),
         }
     }
-    if let Some(DialogResult::Ok((target, keys))) = host.take::<FieldPicker>() {
+    if let Some(DialogResult::Ok((_, keys))) = host.take::<FieldPicker>()
+        && let Some((target, _)) = answered::<FieldPicker>(app)
+    {
         for key in keys {
             let mut p = target.params();
             p.insert("key".into(), json!(key));

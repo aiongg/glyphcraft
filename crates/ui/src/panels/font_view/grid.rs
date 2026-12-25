@@ -25,6 +25,7 @@ use crate::app::font_view::LABEL_MIN_CELL;
 use crate::app::models::cell_marks::UnicodeMark;
 use crate::app::models::font_view::FontViewModel;
 use crate::app::models::incompatibility::{CellCompat, MAX_CELLS};
+use crate::app::plain_text;
 use crate::app::tongue::Tongue;
 use crate::app::{Msg, ViewMsg};
 use crate::canvas::images::cells::CellImages;
@@ -117,7 +118,7 @@ pub fn show(ui: &mut Ui, model: &FontViewModel, images: &CellImages, sent: &mut 
                     }
                     None
                 }
-                CellCompat::Differs(reason) => Some(t.message(reason).into_owned()),
+                CellCompat::Differs(reason) => Some(plain_text::refusal(&t, reason, None)),
             };
             let incompatible = reason.is_some();
             if incompatible {

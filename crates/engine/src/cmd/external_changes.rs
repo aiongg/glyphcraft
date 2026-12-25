@@ -28,6 +28,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
+use glyphcraft_hinting::Source;
 use glyphcraft_model::{AxisId, Font, Glyph, GlyphTable, Layer};
 use serde_json::{Value, json};
 
@@ -283,7 +284,7 @@ fn review(s: &mut Session, v: &Value) -> Result<Value> {
     let states: Vec<&Font> = base.as_deref().into_iter().chain([&*saved, &*cur]).collect();
     let disk = doc.ids.of_document(&read, &states).into_owned();
     let (saved_read, cur_read, disk_read) = (alike(&saved), alike(&cur), alike(&disk));
-    let base_read = base.map(|base| alike(&base));
+    let base_read = base.as_deref().map(alike);
     let base_read = base_read.as_ref().unwrap_or(&saved_read);
     let diff = compare(base_read, &saved_read, &cur_read, &disk_read);
     let text = match p.opt_str("glyph")? {
@@ -305,17 +306,27 @@ fn review(s: &mut Session, v: &Value) -> Result<Value> {
             let everything = picks.count(&diff) == diff.items();
             if picks.parts.contains("info") && !picks.parts.contains("instances") {
                 let links = super::style_links::StyleLinks::of(&cur);
-                warnings.extend(links.follow_merge(&mut next, &[], everything.then_some(&*theirs)));
+                warnings.extend(links.follow_merge(&mut next, &theirs, everything));
             } else if !everything {
                 let mut before = (*cur).clone();
                 if picks.parts.contains("instances") {
                     // The entries of the file can stand in another order, and their style names and stated names go together.
                     before.instances = next.instances.clone();
                 }
+                glyphcraft_io_glyphs::leave_other_fields(&mut before, &next, &theirs);
                 warnings.extend(super::made_names::follow(&before, &mut next));
             }
             keep_all_own_values(p.command(), &mut next, &cur, &Along::Version(&Version::of_same(&theirs)))?;
-            replace_font(s, i, "Accept External Changes", next, &theirs, picks.parts.contains("masters"))?;
+            // What the file said when it was last read or written goes by the document's metrics as well.
+            let held = base.as_deref().unwrap_or(&saved).for_state(&cur);
+            let source = Source {
+                file: &theirs,
+                base: Some(&held),
+                masters: HashMap::new(),
+                glyphs: picks.glyphs.iter().filter(|(_, pick)| pick.whole || pick.attributes).map(|(name, _)| name.clone()).collect(),
+                lines: if picks.parts.contains("masters") { theirs.masters.iter().map(|master| master.id.clone()).collect() } else { HashSet::new() },
+            };
+            replace_font(s, i, "Accept External Changes", next, &source)?;
             let accepted = picks.count(&diff);
             (accepted, diff.items().saturating_sub(accepted))
         }
@@ -911,8 +922,8 @@ fn merge_glyph(mine: &Glyph, theirs: &Glyph, attributes: bool, layers: &BTreeSet
 
 /// Puts `next` in place of document `i`'s font as one undo step, with the checks
 /// [`Session::edit`] makes (locked glyphs, the model's checks). The glyphs keep the file's
-/// last-change stamps: nothing here was edited in this app. `file` is the font read from there; `masters`: those of `next` are its own.
-fn replace_font(s: &mut Session, i: usize, label: &str, mut next: Font, file: &Font, masters: bool) -> Result<()> {
+/// last-change stamps: nothing here was edited in this app. `source` is the file with what `next` has from it.
+fn replace_font(s: &mut Session, i: usize, label: &str, mut next: Font, source: &Source<'_>) -> Result<()> {
     let mut upkeep = glyphcraft_hinting::Upkeep::default();
     let (id, before, revision) = {
         let doc = s.docs_mut().get_mut(i).ok_or(EngineError::NoDocument)?;
@@ -920,8 +931,11 @@ fn replace_font(s: &mut Session, i: usize, label: &str, mut next: Font, file: &F
             return Ok(());
         }
         let mut done = glyphcraft_hinting::Renumbered::default();
-        let source = super::shared::Source { file, masters: HashMap::new(), with_masters: masters };
-        super::shared::note_lists_of_file(&doc.font, &mut next, &source, &[], &mut done);
+        super::shared::settle_taken(&doc.font, &mut next, source, &[], &mut done, &mut upkeep);
+        // What differed in its numbers alone is the same now.
+        if next.same_as(&doc.font) {
+            return Ok(());
+        }
         doc.ids.number(&mut next, &doc.font, &[]);
         crate::follow_nodes(&doc.font, &mut next, &done, true, &mut upkeep);
         if let Some(name) = locks::broken(&next, &doc.font, &[], Lock::Stays) {
@@ -936,7 +950,10 @@ fn replace_font(s: &mut Session, i: usize, label: &str, mut next: Font, file: &F
     };
     s.upkeep.extend(upkeep);
     match &mut s.batch {
-        Some(batch) => batch.changed(id, before, revision, &[]),
+        Some(batch) => {
+            batch.changed(id, before, revision, &[]);
+            batch.before.iter_mut().filter(|b| b.doc == id).for_each(|b| b.one_edit = false);
+        }
         None => {
             let budget = s.undo_budget();
             let dropped = s.docs_mut().get_mut(i).and_then(|doc| crate::push_undo(doc, label.into(), before, revision, Arc::default(), budget));

@@ -1,6 +1,6 @@
 //! Behaviour tests: gestures in, actions out.
 
-use glyphcraft_geom::{BezPath, Point};
+use glyphcraft_geom::{Affine, BezPath, Point};
 use glyphcraft_model::{Alignment, Anchor, Component, Font, Glyph, Guide, Layer, Node, NodeKind, Path, Shape};
 use serde_json::{Value, json};
 
@@ -59,16 +59,19 @@ struct Harness {
     selection: Selection,
     view: View,
     settings: ToolSettings,
+    /// The slant of the layer's master.
+    slant: f64,
     actions: Vec<Action>,
 }
 
 impl Harness {
     fn new(layer: Layer) -> Self {
-        Self { layer, selection: Selection::new(), view: View::default(), settings: ToolSettings::default(), actions: Vec::new() }
+        Self { layer, selection: Selection::new(), view: View::default(), settings: ToolSettings::default(), slant: 0.0, actions: Vec::new() }
     }
 
     fn run(&mut self, f: impl FnOnce(&Context<'_>) -> Output) -> Output {
-        let scene = Scene::new("A", "m01", &self.layer);
+        let mut scene = Scene::new("A", "m01", &self.layer);
+        scene.slant = self.slant;
         let cx = Context { scene: &scene, view: self.view, selection: &self.selection, settings: self.settings };
         let out = f(&cx);
         for a in &out.actions {
@@ -671,6 +674,54 @@ fn arrow_keys_move_the_selection_by_the_increments() {
 }
 
 #[test]
+fn up_and_down_follow_the_slant_while_the_switch_is_on() {
+    let mut h = Harness::new(test_layer());
+    let mut tools = Toolbox::new();
+    h.selection = points(&[(0, 0)]);
+    for (on, slant, key, along) in [
+        (true, 0.2, Key::Up, true),
+        (true, 0.2, Key::Down, true),
+        (true, 0.2, Key::Right, false),
+        (true, 0.0, Key::Up, false),
+        (false, 0.2, Key::Up, false),
+    ] {
+        h.settings.along_slant = on;
+        h.slant = slant;
+        let out = h.key(&mut tools, key, Modifiers::SHIFT);
+        let params = &runs(&out)[0].params;
+        assert_eq!(params.get("alongSlant").is_some(), along, "{key:?}, switch {on}, slant {slant}");
+        assert_eq!(params["dx"], if key == Key::Right { json!(10.0) } else { json!(0.0) });
+    }
+}
+
+/// The slant is a way of its own beside level and upright, whatever the switch says. Only heights snap along it.
+#[test]
+fn shift_holds_a_drag_to_the_slant_when_that_is_nearest() {
+    let mut h = Harness::new(test_layer());
+    h.slant = 0.25;
+    let mut t = SelectTool::default();
+    let along = |h: &Harness| h.previews().last().unwrap().params.get("alongSlant").is_some();
+    h.pointer(&mut t, Down, 200.0, 0.0, NONE);
+    h.pointer(&mut t, Drag, 211.0, 40.0, Modifiers::SHIFT);
+    assert_eq!((last_offset(&h), along(&h)), ((0.0, 40.0), true));
+    h.pointer(&mut t, Drag, 223.0, 97.0, Modifiers::SHIFT);
+    assert_eq!((last_offset(&h), along(&h)), ((0.0, 100.0), true), "as high as the nodes at 100");
+    h.pointer(&mut t, Drag, 201.0, 40.0, Modifiers::SHIFT);
+    assert!(!along(&h), "upright is nearer");
+    h.pointer(&mut t, Drag, 260.0, 9.0, Modifiers::SHIFT);
+    assert_eq!((last_offset(&h).1, along(&h)), (0.0, false), "level is nearer");
+    h.pointer(&mut t, Drag, 211.0, 40.0, NONE);
+    assert!(!along(&h), "without Shift the drag is free");
+    h.pointer(&mut t, Up, 211.0, 40.0, NONE);
+
+    // A lone handle keeps to the axes through its node.
+    h.pointer(&mut t, Down, 200.0, 50.0, NONE);
+    let before = h.previews().len();
+    h.pointer(&mut t, Drag, 224.0, 97.0, Modifiers::SHIFT);
+    assert!(h.previews().len() > before && !along(&h));
+}
+
+#[test]
 fn edit_view_keys_run_their_commands() {
     let mut h = Harness::new(test_layer());
     let mut tools = Toolbox::new();
@@ -748,6 +799,36 @@ fn a_drag_in_progress_is_cancelled_by_a_tool_switch() {
     h.run(|cx| tools.pointer(cx, &ev(Drag, 140.0, 30.0, NONE)));
     let switch = tools.select("hand").unwrap();
     assert!(matches!(switch.output.actions.as_slice(), [Action::Cancel]));
+}
+
+/// The point a copy hangs by stands still, and the lines are where the letter around the glyph has them.
+#[test]
+fn a_placed_scene_leaves_out_the_anchors_it_hangs_by_and_what_is_the_letters() {
+    let mut layer = test_layer();
+    layer.anchors.push(Anchor::new("_top", 50.0, 500.0));
+    let guides = [guide(0.0, 700.0, 0.0)];
+    let scene = |by: Option<Affine>| {
+        let mut scene = Scene::new("A", "m01", &layer);
+        scene.global_guides = &guides;
+        scene.metric_lines = vec![0.0, 500.0];
+        match by {
+            Some(by) => scene.placed_by(by, &["_top".to_string()]),
+            None => scene,
+        }
+    };
+    let hit = |scene: &Scene<'_>, x: f64, y: f64| hit_test(scene, &View::default(), Point::new(x, y), 6.0).map(|h| h.hit);
+    let anchor = |name: &str| Some(Hit::Anchor { name: name.into() });
+    let plain = scene(None);
+    assert_eq!(hit(&plain, 50.0, 500.0), anchor("_top"));
+    assert!(hit(&plain, 560.0, 700.0).is_some(), "a global guide");
+    let moved = scene(Some(Affine::translate((120.0, 100.0))));
+    assert_eq!(hit(&moved, 50.0, 500.0), None);
+    assert_eq!(hit(&moved, 50.0, 150.0), anchor("top"), "an anchor the place does not come from");
+    assert_eq!(hit(&moved, 560.0, 700.0), None);
+    assert_eq!(moved.metric_lines, [-100.0, 400.0]);
+    assert_eq!(scene(Some(Affine::new([-1.0, 0.0, 0.0, 2.0, 0.0, 0.0]))).metric_lines, [0.0, 250.0], "mirrored and stretched");
+    assert!(scene(Some(Affine::rotate(0.5))).metric_lines.is_empty(), "turned");
+    assert_eq!(layer.anchors.len(), 2, "the layer keeps them all");
 }
 
 #[test]

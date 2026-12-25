@@ -36,9 +36,9 @@ fn a_version_4_instance_has_its_name_in_a_property() {
     let v4 = write(&font).unwrap();
     assert!(v4.contains("key = styleNames;") && !v4.contains("name = Bold;"), "{v4}");
     assert_eq!(read(&v4).unwrap().instances[0].name, "Bold");
-    // A styleNames field with a default-language text of its own replaces the name: reported.
+    // The name is the field, whatever the property still says.
     Arc::make_mut(&mut font.instances)[0].properties.set("styleNames", "Fat", true);
-    assert!(info_losses(&font).iter().any(|l| l.contains("instance `Bold`: its name")), "{:?}", info_losses(&font));
+    assert_eq!(read(&write(&font).unwrap()).unwrap().instances[0].name, "Bold");
 }
 
 /// `GlyphsFileFormatv2.md` allows `"0"` and `"1"` for every flag.

@@ -5,9 +5,9 @@ use std::collections::{BTreeSet, HashMap};
 
 use glyphcraft_components::align::{AlignMode, Standing, aligned_components_with, standing};
 use glyphcraft_components::default_anchors::EMPTY_MARK;
-use glyphcraft_geom::{BezPath, CubicBez, ParamCurve, PathEl, Point, QuadBez};
+use glyphcraft_geom::{Affine, BezPath, CubicBez, ParamCurve, PathEl, Point, QuadBez};
 use glyphcraft_model::glyphdata::GlyphData;
-use glyphcraft_model::shown_metrics::{SHOULDER_HEIGHT, shown_metrics};
+use glyphcraft_model::shown_metrics::{SHOULDER_HEIGHT, glyph_slant, shown_metrics};
 use glyphcraft_model::{Anchor, Annotation, Component, Font, Glyph, Guide, Layer, LayerSide, Node, Path, Shape, metric};
 
 use crate::geometry::{bounds, usable, winding};
@@ -16,6 +16,8 @@ use crate::{MAX_COMPONENT_POINTS, SmartHandle, SmartSize};
 
 /// Points sampled along each curve of a component's outline for inside tests.
 const CURVE_SAMPLES: usize = 8;
+/// The most a place may tilt a level line, in units of height per unit of length, for the line to count as level.
+const LEVEL: f64 = 1e-9;
 
 /// A component's outline, resolved by the caller, in the layer's coordinates.
 #[derive(Clone, Debug, PartialEq)]
@@ -64,6 +66,11 @@ pub struct Scene<'a> {
     pub hidden_global_guides: Vec<usize>,
     /// Horizontal metric lines (baseline, x-height, cap height, ascender, descender), in font units.
     pub metric_lines: Vec<f64>,
+    /// How far sideways the layer's master leans the glyph for one unit up; 0 for an upright one.
+    pub slant: f64,
+    /// The glyph is open where a copy of it stands in another glyph ([`Scene::placed_by`]): the metric lines, the zones and
+    /// the global guides one sees are at their places in that one.
+    pub placed: bool,
     /// The glyph is locked: points can be selected but not moved.
     pub locked: bool,
     /// Path focus: when set, only these shapes can be hit and selected.
@@ -128,6 +135,8 @@ impl<'a> Scene<'a> {
             global_guides: &[],
             hidden_global_guides: Vec::new(),
             metric_lines: Vec::new(),
+            slant: 0.0,
+            placed: false,
             locked: false,
             focus: None,
             background_shown: true,
@@ -199,6 +208,7 @@ impl<'a> Scene<'a> {
         }
         if let Ok(master) = font.master(&layer.master) {
             scene.global_guides = &master.guides;
+            scene.slant = glyph_slant(font, master, Some(g), data);
             // The lines the canvas draws for this glyph, per-script parameters applied.
             let shown = shown_metrics(font, master, g, data);
             let snapped = [metric::DESCENDER, metric::X_HEIGHT, SHOULDER_HEIGHT, metric::CAP_HEIGHT, metric::ASCENDER];
@@ -241,6 +251,26 @@ impl<'a> Scene<'a> {
             scene.add_background_component(outline);
         }
         Some(scene)
+    }
+
+    /// This scene of a glyph that is open where a copy of it stands in another glyph. `by`: the glyph's units to the other's.
+    /// `hangs`: the anchors the place comes from. They are drawn, but the tools don't find them: moving one would move the
+    /// copy, and with it the ground under the pointer. The metric lines go to where they are in the glyph's own units, or
+    /// out where the place tilts them; the global guides, which belong to the other glyph, go out.
+    pub fn placed_by(mut self, by: Affine, hangs: &[String]) -> Self {
+        self.placed = true;
+        if self.layer.anchors.iter().any(|anchor| hangs.contains(&anchor.name)) {
+            self.layer.to_mut().anchors.retain(|anchor| !hangs.contains(&anchor.name));
+        }
+        let [_, tilt, _, stretch, _, up] = by.as_coeffs();
+        if tilt.abs() < LEVEL {
+            self.metric_lines.iter_mut().for_each(|y| *y = (*y - up) / stretch);
+            self.metric_lines.retain(|y| y.is_finite());
+        } else {
+            self.metric_lines.clear();
+        }
+        self.hidden_global_guides = (0..self.global_guides.len()).collect();
+        self
     }
 
     /// Whether new curves are quadratic: as the layer's own curves, else as the font's.

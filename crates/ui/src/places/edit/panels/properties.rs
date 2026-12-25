@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use egui::Ui;
 use glyphcraft_engine::color::layers::kind;
+use glyphcraft_engine::font_changes::FontChange;
 use glyphcraft_model::{Layer, LayerSide, NodeKind, Path, Shape};
 use glyphcraft_tools::{Selection, attachment};
 
@@ -50,6 +51,10 @@ impl State {
     /// Another font is in front: a form keeps what is typed and chosen in it by names and numbers.
     pub fn another_font(&mut self) {
         (self.forms, self.shown) = (Properties::default(), None);
+    }
+
+    pub fn carry(&mut self, change: &FontChange) {
+        self.forms.carry(change);
     }
 }
 
@@ -115,7 +120,7 @@ fn selected(edit: &Edit, cx: &mut PlaceCx<'_>) -> Thing {
     if let Some(lacks) = letter.missing {
         return Thing::Missing(lacks.to_string().into());
     }
-    let name = Arc::clone(&letter.name);
+    let name = Arc::clone(edit.canvas.open_name().unwrap_or(&letter.name));
     // Paths selected on a full-color layer have their own forms, also while the row of the layer is selected.
     if let Some(row) = &edit.canvas.layers.selected
         && !on_color_path(row, &name, cx)

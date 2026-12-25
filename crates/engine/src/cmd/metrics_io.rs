@@ -696,11 +696,11 @@ fn plan_glyph(mode: Mode, want: &Wanted, lsb: Option<f64>, rsb: Option<f64>, wid
     }
 }
 
-/// `glyph`'s layer `master` as alignment leaves it, with the gaps between its bases that it had in `before`; `None` when
-/// nothing would change or it cannot be aligned.
-fn realigned_since(before: &Font, font: &Font, data: &GlyphData, glyph: &str, master: &str) -> Option<Layer> {
+/// The layer of `glyph` with the id `layer` as alignment leaves it, with the gaps between its bases that it had in `before`;
+/// `None` when nothing would change or it cannot be aligned.
+pub(super) fn realigned_since(before: &Font, font: &Font, data: &GlyphData, glyph: &str, layer: &str) -> Option<Layer> {
     let glyph = font.glyph(glyph)?;
-    let layer = glyph.layers.iter().find(|l| l.id == master)?;
+    let layer = glyph.layers.iter().find(|l| l.id == layer)?;
     align_layer_after(&mut Before::new(before), font, glyph, layer, &mut AnchorCache::new(data)).ok().flatten()
 }
 

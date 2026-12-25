@@ -220,6 +220,18 @@ impl<K: Clone + PartialEq, R: Send + 'static> Checked<K, R> {
         name: &str,
         job: impl FnOnce(&mut Session, &Desk) -> R + Send + 'static,
     ) {
+        self.keep_in(cx.old_window(), ctx, key, name, job);
+    }
+
+    /// [`Checked::keep`] outside a place.
+    pub fn keep_in(
+        &mut self,
+        app: &GlyphCraftApp,
+        ctx: &egui::Context,
+        key: &K,
+        name: &str,
+        job: impl FnOnce(&mut Session, &Desk) -> R + Send + 'static,
+    ) {
         if let Some((of, running)) = self.job.take() {
             if of != *key {
                 running.desk.stop();
@@ -236,7 +248,7 @@ impl<K: Clone + PartialEq, R: Send + 'static> Checked<K, R> {
         if self.fresh(key) {
             return;
         }
-        let now = cx.now();
+        let now = app.window.as_ref().map_or(0.0, |ctx| ctx.input(|i| i.time));
         let since = match &self.seen {
             Some((seen, since)) if seen == key => *since,
             _ => {
@@ -251,7 +263,6 @@ impl<K: Clone + PartialEq, R: Send + 'static> Checked<K, R> {
             return;
         }
         // The answer shows in the window, so it is the person's, whoever's input this pass carries.
-        let app = cx.old_window();
         let scope = OWN;
         let running = app.session.active().map(|doc| doc.id).and_then(|doc| Running::under(app, doc, name, scope, job));
         self.job = running.map(|running| (key.clone(), running));

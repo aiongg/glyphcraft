@@ -6,9 +6,12 @@
 use std::collections::BTreeMap;
 
 use glyphcraft_compile::{Flavour, Options, compile};
+use glyphcraft_engine::Session;
+use glyphcraft_interp::doc_rules::document_rules;
 use glyphcraft_io_ufo::Files;
 use glyphcraft_io_ufo::designspace;
 use glyphcraft_model::Target;
+use serde_json::{Value, json};
 use skrifa::FontRef;
 use skrifa::raw::TableProvider;
 
@@ -166,6 +169,78 @@ fn designspace_instances_take_names_and_classes_from_their_element_as_fontmake_d
         assert_eq!(built.head().unwrap().mac_style().bits(), case.mac_style, "{}", case.style);
         assert_eq!(os2.ach_vend_id().to_string(), "TEST", "{}: the default source's vendor is copied", case.style);
     }
+}
+
+/// The rules go by glyph names: they follow a renaming in the font and in the file, and Undo takes them back.
+#[test]
+fn the_rules_follow_renamed_glyphs_into_the_file() {
+    let dir = glyphcraft_testkit::temp_dir("rules-rename");
+    let _ = std::fs::remove_dir_all(&dir);
+    for (ufo, files) in sources() {
+        for (path, bytes) in files {
+            let path = dir.join(&ufo).join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, bytes).unwrap();
+        }
+    }
+    std::fs::write(dir.join("Slice.designspace"), DOC).unwrap();
+    let file = dir.join("saved").join("Slice.designspace");
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+
+    let run = |s: &mut Session, id: &str, p: Value| s.execute(id, &p).unwrap_or_else(|e| panic!("{id}: {e}"));
+    let subs = |s: &Session| document_rules(s.font().unwrap()).unwrap().rules[0].subs.clone();
+    let pair = |a: &str, b: &str| vec![(a.to_string(), b.to_string())];
+    let mut s = Session::new();
+    run(&mut s, "file.open", json!({"path": dir.join("Slice.designspace")}));
+    run(&mut s, "file.saveAs", json!({"path": file}));
+    let plain = std::fs::read_to_string(&file).unwrap();
+    assert!(plain.contains(r#"<sub name="A" with="A.alt"/>"#), "{plain}");
+
+    let r = run(&mut s, "edit.findAndReplace", json!({"glyphs": ["A", "A.alt"], "find": "A", "replace": "Z"}));
+    assert_eq!(subs(&s), pair("Z", "Z.alt"));
+    for name in ["A", "A.alt"] {
+        assert!(r["updated"].as_array().unwrap().contains(&json!({"name": name, "place": "designspace rule `heavy`"})), "{r}");
+    }
+    run(&mut s, "file.save", json!({}));
+    let renamed = plain.replace(r#"<sub name="A" with="A.alt"/>"#, r#"<sub name="Z" with="Z.alt"/>"#);
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), renamed);
+
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(subs(&s), pair("A", "A.alt"));
+    run(&mut s, "file.save", json!({}));
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), plain);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A list of glyph names in the document's `<lib>` follows a renaming into the file.
+#[test]
+fn a_list_in_the_lib_follows_a_renamed_glyph_into_the_file() {
+    let dir = glyphcraft_testkit::temp_dir("lib-rename");
+    let _ = std::fs::remove_dir_all(&dir);
+    for (ufo, files) in sources() {
+        for (path, bytes) in files {
+            let path = dir.join(&ufo).join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, bytes).unwrap();
+        }
+    }
+    let list = |name: &str| {
+        format!(
+            "  <lib>\n    <dict>\n      <key>public.skipExportGlyphs</key>\n      <array>\n        <string>{name}</string>\n      </array>\n    </dict>\n  </lib>\n"
+        )
+    };
+    let file = dir.join("Slice.designspace");
+    std::fs::write(&file, DOC.replace("</designspace>", &format!("{}</designspace>", list("A.alt")))).unwrap();
+
+    let mut s = Session::new();
+    s.execute("file.open", &json!({"path": file})).unwrap();
+    let r = s.execute("glyph.rename", &json!({"glyph": "A.alt", "newName": "A.heavy", "updateInfo": false})).unwrap();
+    let place = json!({"name": "A.alt", "place": "`public.skipExportGlyphs` of the font"});
+    assert!(r["updated"].as_array().unwrap().contains(&place), "{r}");
+    s.execute("file.save", &json!({})).unwrap();
+    let saved = std::fs::read_to_string(&file).unwrap();
+    assert!(saved.contains("<string>A.heavy</string>") && !saved.contains("A.alt"), "{saved}");
+    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 #[test]
@@ -497,6 +572,36 @@ fn a_value_the_default_master_alone_stated_is_written_where_leaving_it_out_says_
     for m in font.masters.iter() {
         let value = |name: &str| m.params.get(name).or_else(|| font.info.params.get(name)).and_then(Value::as_num).map(|v| v.as_f64());
         assert_eq!((value("underlinePosition"), value("typoAscender")), (Some(-120.0), Some(800.0)), "{}", m.name);
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A save that writes the font's family name over one a UFO had of its own is asked about once: after it the file has
+/// lost its name, and the line about it is no news.
+#[test]
+fn a_ufos_own_family_name_is_news_until_the_file_has_lost_it() {
+    use glyphcraft_engine::Session;
+    use serde_json::json;
+
+    let dir = std::env::temp_dir().join(format!("glyphcraft-own-family-name-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    put(&dir.join("Slice-Light.ufo"), &ufo("Light", 100, ""));
+    let mut bold = ufo("Bold", 300, "");
+    let info = String::from_utf8(bold["fontinfo.plist"].clone()).unwrap().replace("<string>Slice</string>", "<string>Heavy</string>");
+    bold.insert("fontinfo.plist".to_string(), info.into_bytes());
+    put(&dir.join("Slice-Bold.ufo"), &bold);
+    let path = dir.join("Slice.designspace");
+    std::fs::write(&path, DOC).unwrap();
+    let mut s = Session::new();
+    s.execute("file.open", &json!({ "path": path })).unwrap();
+
+    for (family, news) in [("Trio", true), ("Quad", false)] {
+        s.execute("font.info.set", &json!({ "values": { "familyName": family } })).unwrap();
+        let report = s.execute("file.lossReport", &json!({})).unwrap();
+        let line = format!("family name in `Slice-Bold.ufo`: `Heavy`, its own when opened, replaced by `{family}`");
+        assert!(report["losses"].to_string().contains(&line), "{report}");
+        assert_eq!(report["fresh"].to_string().contains(&line), news, "{report}");
+        s.execute("file.save", &json!({})).unwrap();
     }
     let _ = std::fs::remove_dir_all(&dir);
 }

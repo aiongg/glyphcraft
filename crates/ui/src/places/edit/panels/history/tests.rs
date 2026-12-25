@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 
 use super::Step;
 use crate::places::kit::Icon;
+use crate::places::shared::doc::Doc;
 use crate::places::testing::{font, go, masters, started, steps};
 use crate::testing::TestApp;
 
@@ -71,11 +72,11 @@ fn a_press_on_a_step_goes_there_and_clearing_keeps_the_font() {
 }
 
 /// What the newest step of `s` shows.
-fn newest(s: &Session) -> Step {
+fn newest(s: &mut Session) -> Step {
+    let read = Doc::read(s, None).unwrap();
     let doc = s.active().unwrap();
     let step = doc.history.undo.last().unwrap();
-    let groups = glyphcraft_spacing::kerning::KernIndex::new(&doc.font);
-    Step::of(&step.label, (&step.font, &doc.font), Some(&groups))
+    Step::of(&step.label, (&step.font, &doc.font), &read)
 }
 
 #[test]
@@ -96,10 +97,10 @@ fn a_step_shows_the_glyph_or_the_pair_it_changed() {
         Ok(())
     })
     .unwrap();
-    let step = newest(&s);
+    let step = newest(&mut s);
     assert_eq!((names(&step), step.count.as_str(), step.icon), (vec!["n".to_string()], "", Icon::SideLeft), "not what is built of n");
     s.execute("glyph.setNote", &json!({"glyphs": ["o", "h"], "note": "look"})).unwrap();
-    let step = newest(&s);
+    let step = newest(&mut s);
     assert_eq!((names(&step), step.count.as_str()), (vec![], "2"));
 
     // The second of two pairs of n gets another value; its first side is the group of n.
@@ -112,6 +113,6 @@ fn a_step_shows_the_glyph_or_the_pair_it_changed() {
         })
         .unwrap();
     }
-    let step = newest(&s);
+    let step = newest(&mut s);
     assert_eq!((names(&step), step.icon), (vec!["n".to_string(), "o".to_string()], Icon::Kerning));
 }

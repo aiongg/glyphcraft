@@ -93,6 +93,7 @@ fn display(app: &GlyphCraftApp) -> Map<String, Value> {
         ("pathDirection", d.path_direction),
         ("metrics", d.metrics),
         ("metricsNames", d.metrics_names),
+        ("alignmentZones", d.alignment_zones),
         ("info", d.info),
         ("background", d.background),
         ("guides", d.guides),

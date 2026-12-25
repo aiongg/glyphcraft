@@ -187,7 +187,7 @@ milestone = "M6"
 summary = "When a glyph that the glyph info database describes as a composite is added to the font, it is created already filled with its components (adding eacute yields e plus acutecomb). The database is the only source for which components go into which glyph."
 ref = "Reusing Shapes › Components › Building Composites"
 status = "handbook"
-notes = "Documented, not yet observed. The published glyph database has no composition column; `components::compose` (M6.3) takes a custom GlyphData.xml `decompose` list first, then our table for i and j, then the Unicode canonical decomposition mapped to glyph names (U+0301 to acutecomb), then a ligature's name parts (open decision D6, answered (a) in the M6 plan § 7 question 3). The yeh with hamza (U+0626) takes the yeh without dots, as it is written, though Unicode builds it on the dotted one. Rules in `crates/components/src/compose.rs`. glyph.addGlyphs and glyphInfo.addToFont build each new glyph this way when the font has every part, counting the glyphs the same text adds; otherwise the glyph is added empty and listed in `notComposed`. Glyphs that Replace empties stay empty, as the Add Glyphs dialog's Replace answer says. Every part, base or mark, and its suffixed forms are found through one function (`part_in`): by the character, then by the database's name, the name by the code point and the production name. A new composite is in no kerning group: answers of the reference app's developers in its public forum (October 2020 and July 2025) say that the groups are set afterwards, by hand or with a script."
+notes = "Documented, not yet observed. The published glyph database has no composition column; `components::compose` (M6.3) takes a custom GlyphData.xml `decompose` list first, then our table for i and j, then the Unicode canonical decomposition mapped to glyph names (U+0301 to acutecomb), then a ligature's name parts (open decision D6, answered (a) in the M6 plan § 7 question 3). The yeh with hamza (U+0626) takes the yeh without dots, as it is written, though Unicode builds it on the dotted one. Rules in `crates/components/src/compose.rs`. glyph.addGlyphs, glyphInfo.addToFont and fontView.generateMissingGlyphs build each new glyph this way when the font has every part, counting the glyphs the same text adds; otherwise the glyph is added empty and listed in `notComposed`. Glyphs that Replace empties stay empty, as the Add Glyphs dialog's Replace answer says. Every part, base or mark, and its suffixed forms are found through one function (`part_in`): by the character, then by the database's name, the name by the code point and the production name. Ours (the owner's decision): a composite joins the kerning groups of its parts when it is first built, whichever command builds it (`crates/engine/src/base_groups.rs`). In the reference app it is in none: answers of its developers in its public forum (October 2020 and July 2025) say that the groups are set afterwards, by hand or with a script."
 guesses = [
   "The Unicode decomposition is expanded fully (Aringacute is A, ringcomb, acutecomb), except that a letter with a horn stays whole when the font has it (Ohornacute is Ohorn, acutecomb); the composites stored in corpus sources saved by the reference app measure it (M6 plan § 5).",
   "Our exceptions to Unicode: a name containing commaaccent takes commaaccentcomb where Unicode has the cedilla, gcommaaccent takes commaturnedabovecomb, and dcaron, lcaron, Lcaron and tcaron prefer caroncomb.alt; composing these in the reference app settles it.",
@@ -545,10 +545,10 @@ label = "Letters That Take a Mark"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{mark: name} → {mark, letters: [{glyph, group, form, holds?, locked?, reason?, waits?}]}"
+params = "{mark: name} → {mark, letters: [{glyph, group, form, holds?, locked?, reason?, waits?, onto?: [names]}]}"
 area = "components"
 milestone = "M6"
-summary = "Query: the letters known to carry a mark, those of the font and those it lacks, each with the form of the mark it would get and whether it lacks it, is missing, holds another form, is drawn its own way, lacks its letter, cannot be given it or has it already. Our own command."
+summary = "Query: the letters known to carry a mark, those of the font and those it lacks, each with the form of the mark it would get and whether it lacks it, is missing, holds another form, is drawn its own way, lacks its letter, cannot be given it or has it already, and with the glyphs of the font that become the letter when the mark is put on them. Our own command."
 ref = "Reusing Shapes › Components › Building Composites"
 status = "inferred"
 own = true
@@ -588,7 +588,7 @@ guesses = [
   "Parts without anchors to meet by get the default ones of Set Anchors, unless that would change another glyph; then the letters that need them are left as they are, and the reason names the glyph.",
   "When a letter is refused, the others are given the mark without it; if the font would then still change where it may not, nothing is given at all.",
   "The mark has to be a glyph of the font; it may still be empty.",
-  "A letter that is added gets the kerning groups of its base, the left one of its first letter and the right one of its last, but none on a side where a mark reaches past the advance width by more than a hundredth of the em in any master, measured along the italic angle (dcaron, lcaron, tcaron). The group above is that of the base only where no mark is drawn higher than it by more than that in any master, and the group below only where none is drawn lower (eacute, scedilla); a letter built of two letters has neither. In a master where the base states a height (vertWidth above 0) that box counts above and below in place of what the base draws, from the vertical origin a build would use (ga-hira). A master where the base or the mark is empty is passed over, so a letter with nothing to measure gets every group of its base. A letter that was in the font keeps the groups it has, also none.",
+  "A glyph that is built of others, by this or another command, gets the kerning groups of its parts when it is first built: the left one of the letter that stands leftmost and the right one of the rightmost, none from a letter that is scaled, turned, mirrored or raised or where letters of two groups end at one side, and none on a side where a mark reaches past the advance width by more than a hundredth of the em in any master, measured along the italic angle (dcaron, lcaron, tcaron). The group above is that of the base only where no mark is drawn higher than it by more than that in any master, and the group below only where none is drawn lower (eacute, scedilla); a letter built of two letters has neither. In a master where the base states a height (vertWidth above 0) that box counts above and below in place of what the base draws, from the vertical origin a build would use (ga-hira). A master where the base or the mark is empty is passed over, so a letter with nothing to measure gets every group of its base. A letter that was in the font keeps the groups it has, also none, unless nothing was drawn in its masters and it was in no group.",
 ]
 
 [[behavior]]
@@ -692,11 +692,12 @@ notes = "Documented, not yet observed. M6.10: Delete runs edit.delete with the s
 id = "components.doubleClickOpensBase"
 area = "components"
 milestone = "M6"
-summary = "Double-clicking a component places its base glyph next to the composite in the Edit View text and activates it for editing."
+summary = "Double-clicking a component edits its base glyph. A letter goes next to the composite in the Edit View text and becomes the edited glyph; an accent, or a part with no place in text, opens where the component stands in Edit of the window with places."
 ref = "Reusing Shapes › Components › Moving between Base Glyphs and Composites"
 status = "handbook"
-notes = "Documented, not yet observed. M6.10: the Select tool's double-click on a component runs component.editBaseGlyph with that component."
+notes = "Documented, not yet observed. M6.10: the Select tool's double-click on a component runs component.editBaseGlyph with that component. In Edit of the window with places a mark that is not Spacing Combining, or a glyph neither exported nor encoded, opens in place (`crates/ui/src/places/edit/part.rs`)."
 guesses = [
+  "Opening an accent, or a part with no place in text, over its letter is our difference: no source says that the reference app does it.",
   "The base glyph goes into the tab text to the left of the composite, as the Info box section of the Measuring page says; the Components page says only next to it. Double-clicking a component in the reference app settles it.",
 ]
 
@@ -1653,6 +1654,21 @@ guesses = [
 ]
 
 [[command]]
+id = "glyph.shapeFromSelection"
+label = "Shape from Selection"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{glyph: name, layer?: master id, points?: [[shape, node]], shapes?: [indices]} → {command, params, kind: corner|cap|component, name, created, linked, notLinked, skipped}"
+area = "components"
+milestone = "M6"
+summary = "Says what a drawing can become and what that gives, without a change to the font: which of `cornerComponent.fromSelection`, `capComponent.fromSelection` and `glyph.componentFromSelection` fits the selection, with what parameters, the name of the glyph, and how many equal drawings get it too. Refused with the reason where that command would refuse. Our own query."
+ref = "Reusing Shapes › Corner Components › Creating Corner Glyphs"
+status = "inferred"
+own = true
+notes = "`crates/engine/src/cmd/make_shape.rs`. Nodes make a stroke end where the outline comes and goes in opposite directions within 45 degrees, else a corner shape; all the nodes of one or more paths make a component."
+
+[[command]]
 id = "cornerComponent.fromSelection"
 label = "Make Corner Shape"
 menu = []
@@ -2039,7 +2055,7 @@ notes = "Moved from M6 to M13 by the M6 plan, which the owner accepted (docs/pla
 guesses = [
   "The cap glyph's first path is open; it replaces the host segment between the two nodes, its start joins the side before the first node and its end the side after the second, and those sides are cut where the cap's ends meet them, as a corner's ends are fitted; left and right anchors act as for corners. The sources agree on the joining; an export of the cap test font settles the cut points.",
   "Each side is cut at its point nearest the cap's end node and then ends at that node, so a cap end that is off the side's line bends the side to it; the cap glyph's other paths are added to the layer, placed as the cap is.",
-  "A new cap is stored with Fit off; adding a cap in the reference app and reading its Info box settles it.",
+  "A new cap is stored with Fit on, so that it is as wide as the stroke end in every master; adding a cap in the reference app and reading its Info box settles it.",
 ]
 observe = [
   "In the cap test font (a `_cap.flag` glyph with an `origin` anchor and an open path, an `l` with an 80-unit stem), select the two top nodes of the stem, choose Add Cap Component from the context menu, pick `_cap.flag`, then export an OTF and send it back: its `l` outline shows where the cap's path goes and whether the stem's top segment is replaced.",
@@ -2148,7 +2164,7 @@ notes = "Moved from M6 to M13 by the M6 plan, which the owner accepted (docs/pla
 guesses = [
   "On a path that runs clockwise, left and right turn the cap so that it still spans the stem end from its first node to its second, as centre does, and point into the filled side of an outer contour; adding a cap to a counter and to a reversed outer contour in the reference app settles it.",
   "For a cap, left turns it to the side before the first node and right to the side after the second, as corners do; centre (both) follows the line between the two nodes and none keeps it unrotated, as staff answers say. Exporting the slanted-stem cap with each mode settles left and right.",
-  "A new cap is stored with options 0 (left), as a new corner is; the 3.0.3 screenshot shows four caps in centre alignment, which may have been set by hand. Adding a cap in the reference app and reading its Info box settles it.",
+  "A new cap is stored in centre alignment, as the four caps in the 3.0.3 screenshot are, which may have been set by hand. Adding a cap in the reference app and reading its Info box settles it.",
 ]
 observe = [
   "Add `_cap.flag` to the slanted stem of `slash` and export once per alignment mode the Info box offers: note the cap's rotation in each export.",

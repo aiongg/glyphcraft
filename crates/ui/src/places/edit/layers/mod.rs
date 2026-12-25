@@ -11,6 +11,7 @@
 //! | [`take`] | taking a version back: the whole glyph, or the chosen nodes |
 //! | [`special`] | adding range and intermediate drawings, and where they apply (card L5) |
 //! | [`forms`] | the values of the other rows in Properties |
+//! | [`trace`] | tracing the picture, with a look at the outline first |
 //! | [`fills`] | how the paths of a full-color layer are painted |
 //!
 //! Nothing here depends on the tool that is on. [`show`] is the panel's content; [`Layers::behind`], [`Layers::glyph_under`]
@@ -24,6 +25,7 @@ mod forms;
 mod peek;
 mod special;
 mod take;
+mod trace;
 mod tree;
 
 use std::cell::{Cell, RefCell};
@@ -35,6 +37,7 @@ use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
 use egui::{Color32, Shape, Stroke, Ui};
 use glyphcraft_engine::cmd::is_drawing_layer;
+use glyphcraft_engine::font_changes::{ChangeKind, FontChange};
 use glyphcraft_model::{Font, Glyph, Layer};
 use glyphcraft_tools::Selection;
 use serde_json::{Value, json};
@@ -229,6 +232,7 @@ pub struct Layers {
     /// What is typed into the field that finds a glyph for the background.
     find: String,
     pictures: tree::Pictures,
+    trace: trace::Trace,
     /// The row whose values Properties shows, when it has a form. `None` for what Properties reads from the canvas.
     pub selected: Option<Chosen>,
     /// The layer of [`Layers::selected`] once the canvas showed it: the canvas goes there only after the pass of the press.
@@ -270,6 +274,7 @@ impl Default for Layers {
             lists_styles: false,
             find: String::new(),
             pictures: tree::Pictures::default(),
+            trace: trace::Trace::default(),
             selected: None,
             been: None,
             before: None,
@@ -281,6 +286,24 @@ impl Default for Layers {
 }
 
 impl Layers {
+    /// What is kept about a layer of the held glyph is not about one an edit adds, though that can have the id of one that Undo
+    /// took back: a new id is made of the glyph and of how many layers it has. Undo and Redo bring back the layer it was.
+    pub(super) fn carry(&mut self, change: &FontChange) {
+        if !matches!(change.kind, ChangeKind::Edit | ChangeKind::Commit) {
+            return;
+        }
+        let name = change.renames.iter().find(|r| *r.from == *self.held).map_or(&*self.held, |r| &*r.to);
+        let Some((old, new)) = change.before.glyph(&self.held).zip(change.after.glyph(name)) else { return };
+        if Arc::ptr_eq(old, new) {
+            return;
+        }
+        let had: HashSet<&str> = old.layers.iter().map(|layer| layer.id.as_str()).collect();
+        let new: HashSet<&str> = new.layers.iter().map(|layer| layer.id.as_str()).filter(|id| !had.contains(id)).collect();
+        self.behind.forget(&new);
+        self.color.forget(&new);
+        self.hidden.retain(|layer| !new.contains(layer.as_str()));
+    }
+
     /// What belongs to the glyph or the font one left goes.
     fn follow(&mut self, cx: &mut PlaceCx<'_>) {
         let id = cx.view.doc.id;
@@ -306,6 +329,7 @@ impl Layers {
     /// Once at the beginning of a pass of Edit, whether the panel is open or not.
     pub fn pass(&mut self, ui: &Ui, cx: &mut PlaceCx<'_>) {
         self.follow(cx);
+        self.trace.pass();
         self.show_wanted(ui, cx);
         self.behind.look(OWN.run(|| cx.app.session.files_seen()));
         self.put_chosen(ui, cx);
@@ -450,6 +474,11 @@ impl Layers {
         let layer = glyph.layers.iter().find(|l| l.id == shown)?;
         let drawn = self.behind.outline(&font, &held, if on == DrawsOn::Layer { &layer.master } else { &layer.id })?;
         Some(Thing::filled(drawn, look.pale))
+    }
+
+    /// The outline a trace of the glyph's picture would add, while its settings are open, for [`paint`] over the picture.
+    pub fn traced(&self, cx: &PlaceCx<'_>, look: &Look) -> Option<Thing> {
+        self.trace.outline(&cx.glyph, look)
     }
 
     /// Whether the glyph's picture is to be painted.

@@ -5,6 +5,8 @@
 //! A chip's `Id` and the name a screen reader says come from the tag and the full name, so neither changes with what
 //! the chip shows.
 
+use std::borrow::Cow;
+
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
 use egui::{Color32, Rect, Response, Stroke, StrokeKind, Ui, pos2, vec2};
@@ -86,11 +88,11 @@ craft::ui::words! {
 }
 
 /// One feature of a text.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct Feature<'a> {
     pub tag: &'a str,
     /// What this font calls it.
-    pub own: Option<&'a str>,
+    pub own: Option<Cow<'a, str>>,
     pub on: bool,
     /// Its code no longer fits the font.
     pub stale: bool,
@@ -199,11 +201,17 @@ fn short(words: &FeatureWords, t: &Tongue, tag: &str) -> Option<String> {
     Some(word.as_str().to_string())
 }
 
+/// What a feature is called in a sentence: as on a chip, without a name the font gives it.
+pub fn short_name(t: &Tongue, tag: &str) -> String {
+    short(&t.words::<FeatureWords>(), t, tag).unwrap_or_else(|| effects::name_in(t, tag).into_owned())
+}
+
 /// What a chip is called (the font's name, else the registered one, else the tag) and what stands on it.
 fn face(one: &Feature<'_>, codes: bool, words: &FeatureWords, t: &Tongue) -> (String, String) {
-    let name = one.own.map_or_else(|| effects::name_in(t, one.tag).into_owned(), str::to_string);
+    let own = one.own.as_deref();
+    let name = own.map_or_else(|| effects::name_in(t, one.tag).into_owned(), str::to_string);
     let shown =
-        if codes { one.tag.to_string() } else { one.own.map(str::to_string).or_else(|| short(words, t, one.tag)).unwrap_or_else(|| name.clone()) };
+        if codes { one.tag.to_string() } else { own.map(str::to_string).or_else(|| short(words, t, one.tag)).unwrap_or_else(|| name.clone()) };
     (name, shown)
 }
 
@@ -300,6 +308,8 @@ fn chip(ui: &Ui, one: &Feature<'_>, name: &str, shown: &str, area: Rect, at: &mu
 mod tests {
     #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 
+    use std::borrow::Cow;
+
     use craft::ui::runtime::env::WordSet as _;
     use serde_json::json;
 
@@ -309,7 +319,7 @@ mod tests {
     use crate::testing::TestApp;
 
     fn feature<'a>(tag: &'a str, own: Option<&'a str>, on: bool) -> Feature<'a> {
-        Feature { tag, own, on, stale: false }
+        Feature { tag, own: own.map(Cow::Borrowed), on, stale: false }
     }
 
     #[test]

@@ -31,6 +31,7 @@ pub mod info;
 pub mod kit;
 pub mod later;
 pub mod looks;
+pub mod make;
 pub mod marks;
 pub mod moved;
 pub mod proof;
@@ -52,6 +53,7 @@ use craft::keymap::Chord;
 use craft::ui::runtime::commands::CommandRef;
 use egui::{Id, Key, Modifiers, Rect, Ui};
 use glyphcraft_engine::DocState;
+use glyphcraft_engine::font_changes::FontChange;
 use glyphcraft_engine::interp_cache::SessionInterpExt as _;
 use glyphcraft_engine::settings::UserSettings;
 use glyphcraft_tools::{Selection, ViewChange};
@@ -153,6 +155,11 @@ pub trait Place {
         let _ = (ui, cx);
     }
 
+    /// Told in every pass, before the middle is drawn: whether the right pane shows. In a narrow window an open one may not.
+    fn right_shows(&mut self, shows: bool) {
+        let _ = shows;
+    }
+
     /// The least width of a right pane that is one panel: it has the whole height, scrolls by itself and can have a bottom
     /// row ([`kit::panel::body_and_foot`]). `None` for a pane the window scrolls.
     fn right_panel(&self) -> Option<f32> {
@@ -236,6 +243,36 @@ pub trait Place {
         false
     }
 
+    /// Whether one glyph of a line shows alone; `None` where the place shows no lines of text now.
+    fn one_glyph(&self) -> Option<bool> {
+        None
+    }
+
+    /// Shows one glyph of the line in use alone, or the lines again. The error says why it did not.
+    fn show_one_glyph(&mut self, on: bool, cx: &mut PlaceCx<'_>) -> Result<(), &'static str> {
+        let _ = (on, cx);
+        Ok(())
+    }
+
+    /// Whether a glyph comes after (`next`) or before the held one in its line.
+    fn has_in_line(&self, next: bool) -> bool {
+        let _ = next;
+        false
+    }
+
+    /// Goes to that glyph. `false` when there is none.
+    fn step_in_line(&mut self, next: bool, cx: &mut PlaceCx<'_>) -> bool {
+        let _ = (next, cx);
+        false
+    }
+
+    /// The base glyph `name` of a component of the held glyph is to be edited: it comes behind that in the line. `false` where
+    /// the place has no such line.
+    fn bring_behind(&mut self, name: &Arc<str>, cx: &mut PlaceCx<'_>) -> bool {
+        let _ = (name, cx);
+        false
+    }
+
     /// Whether it has something for the row at the bottom of the window ([`Place::foot`]); without, the row is not there.
     fn has_foot(&self) -> bool {
         false
@@ -270,6 +307,13 @@ pub trait Place {
         None
     }
 
+    /// Copy, Cut, Paste or Delete (`id`) was asked for with nothing named. `true` when the place holds something else
+    /// than a drawing or a text that the command is about, such as a kerning pair: it has done what there is to do.
+    fn edit_held(&mut self, id: &str, cx: &mut PlaceCx<'_>) -> bool {
+        let _ = (id, cx);
+        false
+    }
+
     /// Whether Paste goes to the caret of a text ([`Place::paste_text`]).
     fn takes_text(&self) -> bool {
         false
@@ -293,11 +337,11 @@ pub trait Place {
         false
     }
 
-    /// The window read the font `doc`: what this place remembers by its place on the axes, or by the number of something in the
-    /// font, goes along. Every place that was made is told, also one that does not show. `open`: a change of the font is still
-    /// shown while it is made.
-    fn carry(&mut self, doc: &Rc<Doc>, open: bool) {
-        let _ = (doc, open);
+    /// The font the window shows changed: what this place remembers by its place on the axes, by a name, or by the number of
+    /// something in the font goes along ([`crate::app::carry`]). It is told once for each change, in their order and before the
+    /// window reads the font, and every place that was made is, also one that does not show.
+    fn carry(&mut self, change: &FontChange) {
+        let _ = change;
     }
 
     /// The window read the font `doc`. Each place that shows makes ready here what it keeps for each font, before

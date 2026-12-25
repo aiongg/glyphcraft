@@ -157,7 +157,7 @@ fn reread(font: &Font) -> Font {
 }
 
 fn between(font: &Font) -> Lists {
-    let made = glyphcraft_interp::instance_font(font, 1, &Default::default()).unwrap();
+    let made = glyphcraft_interp::instance::instance_font(font, 1, &Default::default()).unwrap();
     let id = made.masters[0].id.clone();
     exported(&made, &Target::Master(id))
 }
@@ -206,7 +206,9 @@ fn a_list_a_master_states_takes_the_place_of_the_fonts() {
                 let mut without = font.clone();
                 let info = Arc::make_mut(&mut without.info);
                 info.params.0.retain(|p| !is_part(p));
-                ["familyNames", "designers"].map(|key| info.properties.remove(key));
+                for key in ["familyNames", "designers"] {
+                    info.properties.remove(key);
+                }
                 let left = if bold.is_some() { bolds.clone() } else { Lists::default() };
                 // A list that says the same as the font's is not stated twice.
                 if bold.map(|b| &b.1) != light.map(|l| &l.1) {
@@ -218,7 +220,9 @@ fn a_list_a_master_states_takes_the_place_of_the_fonts() {
                 let mut without = font.clone();
                 let own = &mut Arc::make_mut(&mut without.masters)[1];
                 own.params.0.retain(|p| !is_part(p));
-                ["familyNames", "designers"].map(|key| own.properties.remove(key));
+                for key in ["familyNames", "designers"] {
+                    own.properties.remove(key);
+                }
                 assert_eq!(lists(&without), (fonts.clone(), fonts.clone()), "without Bold's, {of}");
                 assert_eq!(lists(&reread(&without)), (fonts.clone(), fonts.clone()), "without Bold's, saved, {of}");
             }
@@ -354,7 +358,7 @@ fn the_records_of_a_master_stay_through_changes_of_format_and_what_is_laid_over_
         for i in Arc::make_mut(&mut font.instances) {
             i.user_data.0.insert(glyphcraft_io_ufo::public_info::KEY, Plist::Dict(info.clone()));
         }
-        let mut made = glyphcraft_interp::instance_font(&font, 1, &Default::default()).unwrap();
+        let mut made = glyphcraft_interp::instance::instance_font(&font, 1, &Default::default()).unwrap();
         glyphcraft_io_ufo::public_info::apply(&font, 1, &mut made, None, &mut Vec::new());
         let id = made.masters[0].id.clone();
         names(&made, &Target::Master(id))
@@ -428,7 +432,7 @@ fn a_record_laid_over_a_name_leaves_one_of_its_language() {
         let mut info = glyphcraft_model::plist::Dict::new();
         info.insert("openTypeNameRecords", record("Neuf"));
         Arc::make_mut(&mut font.instances)[1].user_data.0.insert(glyphcraft_io_ufo::public_info::KEY, Plist::Dict(info));
-        let mut made = glyphcraft_interp::instance_font(&font, 1, &Default::default()).unwrap();
+        let mut made = glyphcraft_interp::instance::instance_font(&font, 1, &Default::default()).unwrap();
         glyphcraft_io_ufo::public_info::apply(&font, 1, &mut made, None, &mut Vec::new());
         let id = made.masters[0].id.clone();
         let written = String::from_utf8(ufo::write_built(&made, &id).unwrap()["fontinfo.plist"].clone()).unwrap();
@@ -456,7 +460,7 @@ fn public_font_info_takes_the_place_of_the_fonts_lists() {
         }
         // An entry at a master and one between two.
         for i in 0..2 {
-            let mut made = glyphcraft_interp::instance_font(&font, i, &Default::default()).unwrap();
+            let mut made = glyphcraft_interp::instance::instance_font(&font, i, &Default::default()).unwrap();
             glyphcraft_io_ufo::public_info::apply(&font, i, &mut made, None, &mut Vec::new());
             let id = made.masters[0].id.clone();
             assert_eq!(exported(&made, &Target::Master(id)), want, "{key} {own:?} over {fonts}, entry {i}");
@@ -495,8 +499,10 @@ fn a_change_of_format_keeps_what_each_master_exports() {
     assert_eq!(first[1], Lists { pages: vec![2], selection: vec![7], names: vec!["300 Font".into(), "301 Bold".into()] });
     let mut s = Session::new();
     s.add_document(font, None).unwrap();
-    for file in ["A.designspace", "B.glyphs", "C.designspace"] {
+    // A folder each: the UFOs of the two designspaces have the same names, and a save replaces none it did not read.
+    for file in ["a/A.designspace", "b/B.glyphs", "c/C.designspace"] {
         let path = dir.join(file);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         run(&mut s, "file.saveAs", json!({"path": path}));
         assert_eq!(lists(s.font().unwrap()), first, "saved as {file}");
         s = Session::new();
@@ -534,7 +540,7 @@ fn the_first_record_of_a_master_is_announced() {
         run(s, "font.customParameters.add", json!({"scope": "master", "targets": "bold", "name": NAME_ENTRY, "value": text}))
     };
     let out = add(&mut s, "301; Bold");
-    assert!(out["warnings"][0].as_str().unwrap().contains("take the place of the font's"), "{out}");
+    assert!(out["warnings"][0].as_str().unwrap().contains("`Bold` now uses its own name records instead of the font's."), "{out}");
     assert_eq!(names(&s), ["301 Bold"]);
     let listed = run(&mut s, "font.customParameters.effective", json!({"scope": "master", "target": "bold"}));
     let entry = listed["parameters"].as_array().unwrap().iter().find(|p| p["name"] == NAME_ENTRY).unwrap();
@@ -550,7 +556,7 @@ fn the_first_record_of_a_master_is_announced() {
     let mut check =
         |on: bool| run(&mut s, "font.customParameters.set", json!({"scope": "master", "targets": "bold", "name": NAME_ENTRY, "enabled": on}));
     assert_eq!(check(false)["warnings"], Value::Null);
-    assert!(check(true)["warnings"][0].as_str().unwrap().contains("take the place of the font's"));
+    assert!(check(true)["warnings"][0].as_str().unwrap().contains("`Bold` now uses its own name records instead of the font's."));
 
     // So does another language of a name, from each of the commands that write one.
     let french = json!([{"language": "dflt", "value": "Duo"}, {"language": "FRA", "value": "Famille"}]);
@@ -565,7 +571,7 @@ fn the_first_record_of_a_master_is_announced() {
         s.add_document(read(&files("openTypeNameRecords", Some(record), None)), None).unwrap();
         (params["scope"], params["targets"]) = (json!("master"), json!(["bold"]));
         let out = run(&mut s, id, params);
-        assert!(out["warnings"].to_string().contains("take the place of the font's"), "{id}: {out}");
+        assert!(out["warnings"].to_string().contains("`Bold` now uses its own name records instead of the font's."), "{id}: {out}");
         assert_eq!(names(&s), ["1 Famille"], "{id}");
     }
 }

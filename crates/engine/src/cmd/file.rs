@@ -174,6 +174,10 @@ pub(super) fn open(s: &mut Session, p: &Value) -> Result<Value> {
     // font was first read from.
     let as_written = native || module.is_some();
     let (font, unaligned) = if as_written { (font, 0) } else { super::shared::keep_placement(s, &data, font) };
+    // A native file and a module's can have two names where the version has one place.
+    let as_read = font;
+    let (font, names) = glyphcraft_io_glyphs::names_in(&as_read, &as_read);
+    warnings.extend(names.iter().map(|line| line.text.clone()));
     // A source keeps its names, so that saving it changes only what was edited.
     let keep_names = keep_names.unwrap_or(by_setting || glyphcraft_model::is_ufo_family(font.source.format));
     let glyph_data = crate::glyph_data::source_files(&path, &mut warnings);
@@ -201,7 +205,19 @@ pub(super) fn open(s: &mut Session, p: &Value) -> Result<Value> {
         doc.title = member_title(&doc.font).unwrap_or_else(|| format!("{} {}", doc.title, u64::from(face) + 1));
         doc.set_ext(crate::CollectionFace(face));
     }
-    super::file_questions::keep_warnings(s.doc_mut()?, &warnings);
+    // The file has the names as they were, so the document counts as changed. One that Save cannot write stays as it was opened.
+    let doc = s.doc_mut()?;
+    if !names.is_empty() && crate::io::SaveFormat::of_source(doc.file_format()).is_some() {
+        let mut saved = Font::clone(&doc.font);
+        saved.family_name.clone_from(&as_read.family_name);
+        saved.info = Arc::clone(&as_read.info);
+        for (style, was) in Arc::make_mut(&mut saved.instances).iter_mut().zip(as_read.instances.iter()) {
+            style.name.clone_from(&was.name);
+            style.properties = was.properties.clone();
+        }
+        doc.set_saved(Arc::new(saved));
+    }
+    super::file_questions::keep_warnings(doc, &warnings);
     let doc = s.doc()?;
     let save_format = crate::io::SaveFormat::of_source(doc.file_format());
     let format = match doc.file_format() {
@@ -233,6 +249,14 @@ pub(super) fn open(s: &mut Session, p: &Value) -> Result<Value> {
     }
     remember(s, &path);
     Ok(reply)
+}
+
+/// What [`open`] said of the names it made one in `doc`, until the document is saved: for a command that opens a file, saves it and
+/// gives an answer of its own.
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+pub(super) fn joined_names(doc: &crate::DocState) -> Vec<String> {
+    let (_, names) = glyphcraft_io_glyphs::names_in(&doc.saved, &doc.saved);
+    names.into_iter().map(|line| line.text).collect()
 }
 
 /// The setting: the size in bytes over which a new native file is written compressed; 0 is off.
@@ -812,9 +836,10 @@ pub(super) struct Images<'a> {
 /// its composites get from their components ([`crate::io::keep_anchors`]) and the lists its masters state
 /// ([`crate::io::keep_lists`]).
 ///
-/// A `.glyphs` document written in another version than it was read or last saved in has the
-/// values kept in that file's own form converted ([`glyphcraft_io_glyphs::convert`]); what has no
-/// form in the new version is left out and reported, and what the app did not read is named. The UFO writer converts as it writes.
+/// A `.glyphs` document written in another version than the one its kept values are in
+/// ([`glyphcraft_model::Source::kept_version`]) has those converted ([`glyphcraft_io_glyphs::convert`]), and its masks and names go
+/// by the new version ([`glyphcraft_io_glyphs::set_format_version`]); what has no form in it is left out and reported, and what
+/// the app did not read is named. The UFO writer converts as it writes.
 ///
 /// Image files follow the font ([`crate::image_carry`]): out of a UFO's `images/` folder beside a
 /// `.glyphs`, package or native file, and into it from a font or a document that is not a UFO's.
@@ -839,26 +864,29 @@ pub(super) fn prepare(
     // Image shapes (version 4) become the layer image where the format has no image shapes. A UFO
     // keeps them, in GlyphCraft's lib key.
     let mut image_lines = Vec::new();
+    // What the change of a `.glyphs` file's version costs.
+    let mut version_lines = None;
     // A UFO's own image names stand as they are in a UFO.
     let from_elsewhere = !glyphcraft_model::is_ufo_family(font.source.format) || !glyphcraft_model::is_ufo_family(doc.file_format());
     let version = match format {
         SaveFormat::Native => None,
         SaveFormat::Glyphs | SaveFormat::GlyphsPackage => {
             let v = pick(font.source.glyphs_version, 2..=4)?;
-            // A mask's value reads differently in version 4.
-            let from = font.source.glyphs_version.unwrap_or(3);
-            glyphcraft_io_glyphs::keep_mask_modes(font, from, v);
-            font.source.glyphs_version = Some(v);
-            // The kept values are in the form of the file last read or written.
-            if let Some(from) = doc.saved.source.glyphs_version.filter(|from| *from != v) {
-                let lost = glyphcraft_io_glyphs::convert(font, from);
-                if !lost.is_empty() {
-                    let what = format!("values kept as the version {from} file had them, which version {v} has no form for or may not read");
-                    converted.push(serde_json::json!({ "family": "glyphs", "entries": lost.len(), "what": what, "items": lost }));
-                }
+            let (current, kept) = (font.source.glyphs_version.unwrap_or(3), font.source.kept_version());
+            let mut lines = glyphcraft_io_glyphs::set_format_version(font, v);
+            // Of a document that has the version, two names alone can become one.
+            let changed = kept != v || (current != v && !lines.is_empty());
+            if changed {
+                lines.extend(glyphcraft_io_glyphs::convert(font, kept));
+            }
+            if changed || !lines.is_empty() {
+                version_lines = Some((if kept == v { current } else { kept }, v, lines));
             }
             if v < 4 {
                 image_lines = glyphcraft_io_glyphs::images_to_layer_images(font);
+            }
+            if let Some((_, _, lines)) = version_lines.as_mut().filter(|_| changed) {
+                lines.extend(crate::io::read_back_losses(font)?);
             }
             Some(v)
         }
@@ -878,6 +906,9 @@ pub(super) fn prepare(
             Some(v)
         }
     };
+    if let Some((from, to, lines)) = version_lines {
+        converted.extend(crate::io::version_loss(from, to, lines));
+    }
     if !image_lines.is_empty() {
         let what = "images among the shapes, which the format holds as the layer image";
         converted.push(serde_json::json!({ "family": "glyphs", "entries": image_lines.len(), "what": what, "items": image_lines }));
@@ -1343,6 +1374,8 @@ fn open_recovered(s: &mut Session, p: &Value) -> Result<Value> {
     if let Some(version) = copy_version {
         warnings.insert(0, format!("{}; it is view-only: Save As writes another file", crate::io::newer_than_this(version)));
     }
+    let (font, names) = glyphcraft_io_glyphs::names_in(&font, &font);
+    warnings.extend(names.into_iter().map(|line| line.text));
     let free = original.filter(|path| super::shared::find_open(s, path).is_none());
     let mut through = through.filter(|_| free.is_some());
     // Stamped before it is read, so a change made meanwhile shows. A file that cannot be read here is not compared with.

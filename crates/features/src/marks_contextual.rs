@@ -295,15 +295,16 @@ pub fn variable_contextual_marks(reqs: &[ContextualRequest], layout: &VarLayout)
     Ok(Some(found))
 }
 
-/// A master's normalized location as a feature-code location (`wght=1n,wdth=-0.5n`), its axes at
-/// the default left out.
+/// A master's normalized location as a feature-code location (`wght=1n,wdth=-0.5n`, in [`VarLayout::unit`]), its axes
+/// at the default left out.
 fn location_text(layout: &VarLayout, location: &[f64]) -> String {
+    let unit = layout.unit();
     let parts: Vec<String> = layout
         .axes()
         .iter()
         .zip(location)
         .filter(|(_, v)| **v != 0.0 && v.is_finite())
-        .map(|(tag, v)| format!("{}={v}n", tag.to_string().trim_end()))
+        .map(|(tag, v)| format!("{}={v}{unit}", tag.to_string().trim_end()))
         .collect();
     parts.join(",")
 }

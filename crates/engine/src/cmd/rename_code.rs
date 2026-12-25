@@ -5,7 +5,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use glyphcraft_features::rename::{CodeUses, Scope, Subject, rename_in_code};
+use glyphcraft_features::rename::{CodeUses, Scope, Subject, glyphs_in_files, rename_in_code};
 use glyphcraft_features::{EntryKind, EntryRef};
 use glyphcraft_model::{Features, Font, GlyphReference, RenameReport};
 use serde_json::{Value, json};
@@ -28,20 +28,28 @@ pub(super) fn follow(command: &str, font: &mut Font, subject: &Subject, scope: S
 
 /// Runs `rename`, which renames the glyphs `pairs` of `font`, and follows it into the feature code
 /// `scope` asks for. With [`Scope::Nothing`] the report is the model's, which finds old names in
-/// the code as plain text. `font` may be left half changed when this fails.
+/// the code as plain text. `files` are the texts of the included files ([`crate::include_files::texts`]), which are not
+/// rewritten: the report lists those that name an old glyph as still using it. `font` may be left half changed when this fails.
 pub(super) fn glyphs(
     command: &str,
     font: &mut Font,
     pairs: &[(String, String)],
     scope: Scope,
+    files: &[(String, Arc<str>)],
     rename: impl FnOnce(&mut Font) -> Result<RenameReport>,
 ) -> Result<RenameReport> {
     let map: HashMap<&str, &str> = pairs.iter().filter(|(a, b)| a != b).map(|(a, b)| (a.as_str(), b.as_str())).collect();
-    if scope == Scope::Nothing || map.is_empty() {
+    if map.is_empty() {
         return rename(font);
     }
     let names: Vec<String> = font.glyphs.iter().map(|g| g.name.clone()).collect();
     let known: HashSet<&str> = names.iter().map(String::as_str).collect();
+    let in_files = glyphs_in_files(files.iter().map(|(name, text)| (name.as_str(), &**text)), &known, &map);
+    if scope == Scope::Nothing {
+        let mut report = rename(font)?;
+        report.still_used.extend(in_files);
+        return Ok(report);
+    }
     // Out of the model's sight, which would report the names in the code as still used.
     let features = std::mem::take(&mut font.features);
     let mut report = rename(font)?;
@@ -50,6 +58,7 @@ pub(super) fn glyphs(
     report.updated.extend(uses.updated);
     let mut still_used = uses.still_used;
     still_used.append(&mut report.still_used);
+    still_used.extend(in_files);
     report.still_used = still_used;
     Ok(report)
 }

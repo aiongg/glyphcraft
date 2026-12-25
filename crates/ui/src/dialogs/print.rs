@@ -804,7 +804,7 @@ pub fn preview_view(ui: &mut Ui, m: &PrintModel, preview: &mut Preview) {
                 ui.painter().image(texture, page, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE);
             }
         }
-        Err(why) => _ = Text::new(t.message(&why).into_owned()).show(ui),
+        Err(why) => _ = Text::new(plain_text::refusal(&t, &why, None)).show(ui),
     }
     if m.making {
         Text::new(words.making.clone()).shade(Shade::Muted).show(ui);
@@ -962,7 +962,7 @@ mod printer {
             Feedback::DiscoveryFailed => words.discovery_failed.clone(),
             Feedback::Submitting => words.sending.clone(),
             Feedback::Submitted(receipt) => words.sent.fill(&[("receipt", receipt.as_str())]).into(),
-            Feedback::Failed(error) => words.failed.fill(&[("error", &t.message(error.as_str()))]).into(),
+            Feedback::Failed(error) => words.failed.fill(&[("error", &plain_text::reason(t, error.as_str(), None))]).into(),
             Feedback::WorkerStopped => words.stopped.clone(),
             _ => Label::from(String::new()),
         }

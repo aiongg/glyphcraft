@@ -71,7 +71,7 @@ pub fn devices(ui: &mut Ui, model: &Model, w: &PrefsWords, sent: &mut Vec<Msg>) 
         }
     }
     if let Some(problem) = &sharing.problem {
-        rows::note(ui, &t.message(problem));
+        rows::note(ui, &plain_text::refusal(&t, problem, None));
     }
     if sharing.enabled && !sharing.pending.is_empty() {
         rows::heading(ui, w.waiting.as_str());
@@ -137,7 +137,7 @@ pub fn extensions(ui: &mut Ui, model: &Model, local: &mut Local, w: &PrefsWords,
             IndexState::Unread => words.unread.as_str().to_string(),
             IndexState::Downloading => words.downloading.as_str().to_string(),
             IndexState::Entries(n) => counted(&t, &words.entries, usize::try_from(*n).unwrap_or(usize::MAX)),
-            IndexState::Error(e) => t.message(e).into_owned(),
+            IndexState::Error(e) => plain_text::refusal(&t, e, None),
         };
         let room = (auto.left() - part::L - line.left()).max(1.0);
         let state_room = (room * 0.4).min(160.0);

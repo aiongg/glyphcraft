@@ -892,7 +892,9 @@ fn build_with(
     let path = source.path;
     font.check()?;
     let linked = crate::export_steps::linked(font, path, &data, &mut report.warnings)?;
-    let filtered = glyphcraft_compile::source_filters::apply(&linked, &mut report.warnings)?;
+    // A `[]` layer takes the place of its master layer, for the anchors as for the drawing.
+    let plain = glyphcraft_model::alternates::in_plain_form(&linked);
+    let filtered = glyphcraft_compile::source_filters::apply(plain.as_ref().unwrap_or(&linked), &mut report.warnings)?;
     let font: &Font = &filtered;
     let ctx = crate::export_steps::StepContext { data: &data };
     let include_texts = source.include_texts.clone();
@@ -1125,6 +1127,8 @@ pub(super) struct Stage {
     by_output: std::collections::HashMap<String, usize>,
     /// Folders this stage created, outermost first.
     made: Vec<std::path::PathBuf>,
+    /// The font folder of design apps: where it is missing, no export makes it or a folder in it.
+    never: Option<std::path::PathBuf>,
 }
 
 /// `path` from the root of the file system, with `.` dropped and `..` taking off the folder before
@@ -1150,6 +1154,17 @@ pub(super) fn absolute(path: &std::path::Path) -> std::path::PathBuf {
 #[cfg(not(target_arch = "wasm32"))]
 fn folder_of(path: &std::path::Path) -> std::path::PathBuf {
     path.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(std::path::Path::new(".")).to_path_buf()
+}
+
+/// Whether `path` is `folder` or lies in it, as the disk has them: links are followed as far as the two are there, and
+/// case counts for nothing, since many disks take two such names for one folder.
+#[cfg(not(target_arch = "wasm32"))]
+fn lies_in(path: &std::path::Path, folder: &std::path::Path) -> bool {
+    let parts = |path: &std::path::Path| {
+        let real = path.ancestors().find_map(|base| Some(base.canonicalize().ok()?.join(path.strip_prefix(base).ok()?)));
+        real.as_deref().unwrap_or(path).components().map(|part| part.as_os_str().to_string_lossy().to_lowercase()).collect::<Vec<_>>()
+    };
+    parts(path).starts_with(&parts(folder))
 }
 
 /// How many names [`scratch_path`] tries before giving up.
@@ -1183,7 +1198,9 @@ fn create_scratch(dir: &std::path::Path) -> std::io::Result<(std::path::PathBuf,
 #[cfg(not(target_arch = "wasm32"))]
 impl Stage {
     pub(super) fn new(root: std::path::PathBuf, single: bool, outside_allowed: bool) -> Self {
-        Self { root: absolute(&root), single, outside_allowed, staged: Vec::new(), by_output: std::collections::HashMap::new(), made: Vec::new() }
+        let never = super::export_setup::system_folder();
+        let (staged, by_output, made) = (Vec::new(), std::collections::HashMap::new(), Vec::new());
+        Self { root: absolute(&root), single, outside_allowed, staged, by_output, made, never }
     }
 
     /// Where the file `name` (relative to the destination folder) goes. `..` (an Export Folder
@@ -1279,6 +1296,10 @@ impl Stage {
     fn make_dir(&mut self, dir: &std::path::Path) -> Result<()> {
         if output::is_dir(dir) {
             return Ok(());
+        }
+        if let Some(never) = self.never.as_deref().filter(|never| !output::is_dir(never) && lies_in(dir, never)) {
+            let (dir, never) = (dir.display(), never.display());
+            return Err(EngineError::Io(format!("cannot create {dir}: an export never makes the font folder of design apps, {never}")));
         }
         let missing: Vec<&std::path::Path> = dir.ancestors().take_while(|d| !d.as_os_str().is_empty() && !d.exists() && !output::is_dir(d)).collect();
         for d in missing.into_iter().rev() {
@@ -1402,6 +1423,36 @@ mod stage_tests {
         let left: Vec<_> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name()).collect();
         assert_eq!(left, ["A.ttf"]);
         assert_eq!(std::fs::read(dir.join("A.ttf")).unwrap(), b"old");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// The font folder of design apps is not made, however a destination leads there.
+    #[test]
+    fn a_missing_design_folder_is_not_made() {
+        let dir = std::env::temp_dir().join(format!("glyphcraft-stage-never-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("apps")).unwrap();
+        let never = dir.join("apps/Fonts");
+        let mut ways =
+            vec![(dir.join("apps"), "fonts/A.ttf"), (dir.join("apps/x/../Fonts"), "A.ttf"), (dir.join("apps/Other"), "../Fonts/sub/A.ttf")];
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(dir.join("apps"), dir.join("link")).unwrap();
+            ways.push((dir.join("link/Fonts"), "A.ttf"));
+        }
+        for (root, name) in ways {
+            let mut stage = Stage::new(root.clone(), false, true);
+            stage.never = Some(never.clone());
+            assert!(stage.put(name, b"font", &mut Vec::new()).is_err(), "{}: {name}", root.display());
+        }
+        assert!(!never.exists());
+        // Once the folder is there, files and folders go into it.
+        std::fs::create_dir_all(&never).unwrap();
+        let mut stage = Stage::new(never.clone(), false, false);
+        stage.never = Some(never.clone());
+        stage.put("sub/A.ttf", b"font", &mut Vec::new()).unwrap();
+        stage.commit().unwrap();
+        assert!(never.join("sub/A.ttf").is_file());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -2313,7 +2364,8 @@ fn compile_plan(s: &mut Session, p: &Value) -> Result<Value> {
     let font = shaped.as_ref().unwrap_or(font);
     font.check()?;
     let linked = crate::export_steps::linked(font, doc.path.as_deref(), &data, &mut warnings)?;
-    let filtered = glyphcraft_compile::source_filters::apply(&linked, &mut warnings)?;
+    let plain = glyphcraft_model::alternates::in_plain_form(&linked);
+    let filtered = glyphcraft_compile::source_filters::apply(plain.as_ref().unwrap_or(&linked), &mut warnings)?;
     let font: &Font = &filtered;
     let ctx = crate::export_steps::StepContext { data: &data };
     // Tells the fonts the build would skip for where their Export Folder leads. The fonts of a

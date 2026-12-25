@@ -10,7 +10,8 @@
 //! edit that inserted a node before the first one keeps both. A hint the edit added stands as a whole.
 //!
 //! A node that became one with another, as where overlapping paths are united or open ends are joined, is that one
-//! ([`Kept::node`]). What becomes of a reference whose node is gone, or is on the other side of the layer now:
+//! ([`Kept::node`]). A super-smooth node was where the outline passed it, and not where it was drawn. What becomes of a reference
+//! whose node is gone, or is on the other side of the layer now:
 //!
 //! | It is in | Then |
 //! |---|---|
@@ -35,19 +36,26 @@
 //! in [`Renumbered`]; references that named nothing before the edit; hints that can't be read or are of a kind nobody knows. A layer
 //! that needs no change keeps its value, and a font that needs none its glyphs.
 //!
+//! An edit that takes parts of a file brings what it takes to the numbers of the document first ([`settle_layers`],
+//! [`settle_masters`]).
+//!
 //! The engine runs [`follow_layers`] and [`follow_masters`] in `Session::edit`, so the next edit of the same command finds the
 //! references right. Rows: `hinting.ps.manual.linkOnDrop` (links survive edits), `hinting.ps.masters.transferByNodeLink`,
 //! `hinting.tt.export.overlapRemovalMovesHints` (the editor half).
+
+mod from_file;
 
 use std::borrow::Cow;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
+use glyphcraft_geom::Point;
 use glyphcraft_model::attach;
 use glyphcraft_model::corner::{CornerTarget, corner_hint};
-use glyphcraft_model::guide_data::{Link, MetricLine};
 use glyphcraft_model::plist::Value;
 use glyphcraft_model::{Font, Glyph, Hint, Kept, Layer, LayerSide, Node, Path, Renamed, Shape, hints_before};
+
+pub use from_file::{InFile, Instead, Source, Ways, settle_layers, settle_masters};
 
 use crate::noderef::{Syntax, put};
 use crate::{Edge, HintingError, MAX_LAYER_HINTS, NodeOrder, NodeRef, PsHint, TtInstruction, TtKind, TtPoint};
@@ -121,21 +129,6 @@ impl Upkeep {
     }
 }
 
-/// What lies outside of the layers and names nodes by the same numbers in the document and in the file an edit takes parts of. It
-/// follows the nodes, since the program that wrote the file may not know it. Where its node is gone, its number stands if the drawing
-/// has the shape there that the file has there: in the file it is the right one.
-#[derive(Clone, Debug, Default)]
-pub struct InFile {
-    /// By glyph and layer id, of the layer's outline and of its background: whether the shape at each index is the one the file has there.
-    pub drawn: HashMap<String, HashMap<String, [Vec<bool>; 2]>>,
-    /// By glyph, the names of its stored selections.
-    pub selections: HashMap<String, HashSet<String>>,
-    /// The global guides, by the id of their master and their index after the edit.
-    pub guides: HashSet<(String, usize)>,
-    /// The links of the metric lines, by the id of their master and the line after the edit.
-    pub lines: HashSet<(String, MetricLine, Link)>,
-}
-
 /// What a command says of its own edit: which hints it renumbered itself, which layers it put back, and the glyphs it renamed.
 #[derive(Clone, Debug, Default)]
 pub struct Renumbered {
@@ -147,7 +140,7 @@ pub struct Renumbered {
     pub states: HashSet<(String, String)>,
     /// The ids of the masters whose metric lines have the links of a file, which are right as they are.
     lines: HashSet<String>,
-    /// What says the same in the document and in the file the edit took parts of.
+    /// What the file the edit took parts of says of links and stored selections whose nodes are gone.
     pub in_file: InFile,
     /// Whether the edit removes overlaps, so that what was on a node it took away moves to the nearest one it made.
     pub overlap: bool,
@@ -309,8 +302,13 @@ fn layers(old: &Font, new: &mut Font, done: &Renumbered, compare: Compare, upkee
             edits.push((i, found));
         }
     }
+    put_layers(new, edits);
+}
+
+/// Puts layers in the place of those of `font`: by the index of the glyph, each with its own index there.
+fn put_layers(font: &mut Font, edits: Vec<(usize, Vec<(usize, Layer)>)>) {
     for (i, found) in edits {
-        if let Some(mut glyph) = new.glyphs.get_mut_at(i) {
+        if let Some(mut glyph) = font.glyphs.get_mut_at(i) {
             for (nth, layer) in found {
                 if let Some(slot) = glyph.layers.get_mut(nth) {
                     *slot = layer;
@@ -319,9 +317,6 @@ fn layers(old: &Font, new: &mut Font, done: &Renumbered, compare: Compare, upkee
         }
     }
 }
-
-/// A node as a guide link names it: the index of its shape and of the node in it.
-pub type ShapeNode = (usize, usize);
 
 /// `new` with its hints on the nodes they were on in `old`, the same layer of glyph `glyph` halfway through an edit, on both its
 /// sides; `None` when nothing needs to change. Which node is which is worked out: a node keeps its id through every change of its
@@ -561,6 +556,13 @@ impl<'a> Drawn<'a> {
         self.path(r.path)?.nodes.get(r.node)
     }
 
+    /// Where the outline passes a node: what stands for one that is gone.
+    fn place(&self, r: NodeRef) -> Option<Point> {
+        let (path, node) = (self.path(r.path)?, self.node(r)?);
+        let passed = if node.is_super_smooth() { path.effective_place(r.node).ok() } else { None };
+        Some(passed.filter(|at| at.x.is_finite() && at.y.is_finite()).unwrap_or_else(|| node.point()))
+    }
+
     /// The node that the numbers of a shape and of a node in it name in a file.
     fn read(&self, shape: usize, node: usize) -> Option<NodeRef> {
         let path = self.slots.binary_search(&shape).ok()?;
@@ -658,9 +660,9 @@ impl Step<'_> {
             if let Some(now) = self.after(r) {
                 return Some(Edge::Node(now));
             }
-            let node = self.was.node(r)?;
+            let at = self.was.place(r)?;
             report.unlinked += 1;
-            Some(Edge::Value(if horizontal { node.y } else { node.x }))
+            Some(Edge::Value(if horizontal { at.y } else { at.x }))
         };
         if let Some(edge) = follow(old.origin, left.origin) {
             next.origin = edge;
@@ -765,7 +767,7 @@ impl Step<'_> {
             TtPoint::Lsb | TtPoint::Rsb => Some((p, false)),
             TtPoint::Node(r) => match self.after(r) {
                 Some(now) => Some((TtPoint::Node(now), false)),
-                None => self.was.node(r).and_then(|node| anew(node.x, node.y)),
+                None => self.was.place(r).and_then(|at| anew(at.x, at.y)),
             },
             TtPoint::Intersection { a, b } => {
                 let stays = |r: NodeRef| self.locate(r).is_none_or(|now| now == Some(r));
@@ -783,9 +785,9 @@ impl Step<'_> {
     fn intersection(&self, a: NodeRef, b: NodeRef) -> Option<(f64, f64)> {
         let chord = |r: NodeRef| -> Option<((f64, f64), (f64, f64))> {
             let path = self.was.path(r.path)?;
-            let end = path.nodes.get(r.node)?;
             let len = path.nodes.len();
-            let start = (1..len).map(|k| (r.node + len - k) % len).filter_map(|i| path.nodes.get(i)).find(|n| n.on_curve())?;
+            let start = (1..len).map(|k| (r.node + len - k) % len).find(|i| path.nodes.get(*i).is_some_and(Node::on_curve))?;
+            let (start, end) = (self.was.place(NodeRef::new(r.path, start))?, self.was.place(r)?);
             Some(((start.x, start.y), (end.x, end.y)))
         };
         let ((x1, y1), (x2, y2)) = chord(a)?;

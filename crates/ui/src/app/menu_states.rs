@@ -45,6 +45,7 @@ pub const SWITCHES: &[&str] = &[
     "view.showPathDirection",
     "view.showMetrics",
     "view.showMetricsNames",
+    "view.showAlignmentZones",
     "view.showInfo",
     "view.showBackground",
     "view.showGuides",
@@ -81,6 +82,7 @@ pub const SWITCHES: &[&str] = &[
     "view.setSpacingCutOff",
     "path.editBackground",
     "path.togglePowerNudge",
+    "path.toggleMoveAlongSlant",
     "window.palette",
     "window.previewPanel",
     "view.animateAxis",
@@ -89,6 +91,7 @@ pub const SWITCHES: &[&str] = &[
     "view.leftPane",
     "view.rightPane",
     crate::places::commands::SPLIT,
+    crate::places::commands::ONE_GLYPH,
 ];
 
 /// Edit menu rows that a focused list or text mode takes before the selection is asked (`app::clipboard`).
@@ -113,6 +116,7 @@ pub fn refresh(app: &mut GlyphCraftApp) {
     let key = greyed_key(app);
     if !app.catalog.greyed_for(key) {
         let greyed = greyed(app);
+        app.catalog.set_make(crate::places::make::label(app));
         app.catalog.set_greyed(key, greyed);
     }
 }
@@ -140,6 +144,7 @@ fn greyed_key(app: &GlyphCraftApp) -> u64 {
     crate::canvas::text::text_mode(&app.view).hash(&mut h);
     app.places.as_ref().map(|places| (places.has_pane(true), places.has_pane(false))).hash(&mut h);
     Peek::ALL.map(|peek| crate::places::commands::peek_lacks(app, peek)).hash(&mut h);
+    app.makes.came.hash(&mut h);
     app.tools.focus.hash(&mut h);
     app.tools.image.hash(&mut h);
     serde_json::to_string(&app.tools.selection).unwrap_or_default().hash(&mut h);
@@ -215,10 +220,12 @@ fn checked(app: &GlyphCraftApp, id: &str) -> Option<bool> {
         "view.setSpacingCutOff" => app.view.space_center.cut_off.on,
         "path.editBackground" => app.view.edit_background,
         "path.togglePowerNudge" => app.session.settings().get_bool(glyphcraft_tools::drag_aids::POWER_NUDGE_SETTING).unwrap_or(false),
+        "path.toggleMoveAlongSlant" => app.session.settings().get_bool(glyphcraft_tools::drag_aids::ALONG_SLANT_SETTING).unwrap_or(false),
         "window.palette" => crate::shell::window::palette_shows(app),
         "view.leftPane" => app.places.as_ref().is_some_and(|places| places.pane_shows(true)),
         "view.rightPane" => app.places.as_ref().is_some_and(|places| places.pane_shows(false)),
         crate::places::commands::SPLIT => app.places.as_ref().is_some_and(|places| places.is_split()),
+        crate::places::commands::ONE_GLYPH => app.places.as_ref().is_some_and(|places| places.one_glyph() == Some(true)),
         "window.previewPanel" => shows(PanelId::Preview),
         "view.animateAxis" => app.view.preview.sweep.is_some(),
         "audit.showPanel" => shows(PanelId::FontAudit),

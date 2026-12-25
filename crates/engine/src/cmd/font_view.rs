@@ -14,7 +14,7 @@ use std::sync::Arc;
 use glyphcraft_components::describe::any_smart;
 
 use glyphcraft_glyphquery::{self as gq, Catalog, Env, Expected, Filter, FilterFile, Groups, LanguageIndex, Matcher, RuleTree, Search, Selection};
-use glyphcraft_model::{Font, Glyph, LayerSide, MAX_GLYPHS, data_props, insert_by_sort_key};
+use glyphcraft_model::{Font, LayerSide, MAX_GLYPHS, data_props};
 use serde_json::{Map, Value, json};
 
 use super::common::{report_locked, skip_locked};
@@ -179,7 +179,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Generate",
             [],
             None,
-            "{entry: path, glyphs?: [names]} add the missing glyphs of a sidebar entry (all of them, or the ones named), placed by the default sort order, in one undo step → {added: [names]}",
+            "{entry: path, glyphs?: [names]} add the missing glyphs of a sidebar entry (all of them, or the ones named), placed by the default sort order, in one undo step; a composite is built from its components when the font has all of them, the added ones among them, and joins their kerning groups, as in Add Glyphs, and stays empty otherwise → {added: [names], composed: [names], notComposed: [{glyph, reason}], warnings?: [string]}",
             has_doc,
             generate_missing_glyphs
         ),
@@ -534,33 +534,21 @@ fn generate_missing_glyphs(s: &mut Session, v: &Value) -> Result<Value> {
         return Err(p.bad(format!("{} glyphs are missing; at most {MAX_GLYPHS} can be added at once", chosen.len())));
     }
     if chosen.is_empty() {
-        return Ok(json!({ "added": [] }));
+        return Ok(json!({ "added": [], "composed": [], "notComposed": [] }));
     }
     let data = s.glyph_data()?;
-    let items: Vec<(String, Vec<u32>)> = chosen
+    let font = s.font()?;
+    let glyphs = chosen
         .iter()
         .map(|e| {
             let codes = match e.code_point {
                 Some(cp) => vec![cp],
                 None => data_props(&e.name, &[], &data, false).data_unicode.into_iter().collect(),
             };
-            (e.name.clone(), codes)
+            super::glyph_set::fresh_glyph(font, &data, &e.name, &codes)
         })
         .collect();
-    s.edit("Generate Missing Glyphs", |font| {
-        let glyphs = items
-            .iter()
-            .map(|(name, codes)| {
-                let mut g = Glyph::new(name.as_str());
-                g.unicodes = codes.clone();
-                g.layers = super::widths::new_glyph_layers(font, Some(&data), name, codes);
-                g
-            })
-            .collect();
-        Ok(insert_by_sort_key(font, &data, glyphs)?)
-    })?;
-    let added: Vec<&str> = items.iter().map(|(n, _)| n.as_str()).collect();
-    Ok(json!({ "added": added }))
+    super::glyph_set::store_new(s, "Generate Missing Glyphs", &data, glyphs)
 }
 
 // ── The Filters section ─────────────────────────────────────────────────────────────────────────

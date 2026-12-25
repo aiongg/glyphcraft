@@ -4,7 +4,7 @@
 //! |---|---|
 //! | smooth node | circle, `node_smooth` |
 //! | corner node | square, `node_corner` |
-//! | super-smooth node ([`glyphcraft_model::super_smooth`]) | star, `node_smooth`, with a dot in the color of the handles where the outline passes; at the start of a path with a small triangle in path direction beside it. One without such a place is drawn as the smooth or corner node it is |
+//! | super-smooth node ([`glyphcraft_model::super_smooth`]) | star, `node_smooth`, with a dot in the color of the handles where the outline passes; at the start of a path with a small triangle in path direction beside it. One without such a place is drawn as the smooth or corner node it is, in front of a larger star outline in the gray of the drawn path |
 //! | handle | small circle, `node_handle`, with a `handle_line` to its node |
 //! | implied node of a quadratic segment | small hollow circle, `node_handle` |
 //! | start node of a closed path | arrowhead in path direction, `node_smooth` or `node_corner` |
@@ -90,6 +90,11 @@ fn passed(path: &Path, i: usize) -> Option<Point> {
     path.effective_place(i).ok()
 }
 
+/// Whether the node `i` is super-smooth and the outline has no place for it, so that it is drawn as an ordinary one.
+fn placeless(path: &Path, i: usize) -> bool {
+    path.nodes.get(i).is_some_and(|node| node.on_curve() && node.is_super_smooth()) && path.effective_place(i).is_err()
+}
+
 /// What the on-curve node `i` of `path` is drawn as.
 pub fn look_of(path: &Path, i: usize) -> Look {
     if passed(path, i).is_some() {
@@ -148,6 +153,9 @@ pub fn layer_shapes(cx: &PaintCx<'_>, layer: &Layer, metrics: &Metrics, unlike: 
             let look = look_of(path, i);
             if let Some(place) = passed(path, i).map(|place| cx.camera.to_screen(place)).filter(|p| p.x.is_finite() && p.y.is_finite()) {
                 handles.push(Shape::circle_filled(place, t.handle_radius * PLACE, t.hollow.map_or(t.node_handle, |mark| mark.handle)));
+            }
+            if placeless(path, i) {
+                lines.push(Shape::closed_line(star_corners(at, BEHIND, t), Stroke::new(t.handle_line_width, t.handle_line)));
             }
             if let Some(mark) = &t.hollow {
                 let (list, shape) = if node.on_curve() {
@@ -233,6 +241,9 @@ const PLACE: f32 = 0.8;
 const STAR_OUT: f32 = 1.65;
 const STAR_IN: f32 = 0.8;
 const STAR_TIPS: u8 = 5;
+/// The size of the star outline behind a super-smooth node that is drawn as an ordinary one: its tips stand out beside a
+/// circle and a square.
+const BEHIND: f32 = 1.25;
 
 /// The corners of a star at `at`, `scale` times the size of the nodes, from the tip above on.
 fn star_corners(at: Pos2, scale: f32, t: &Tokens) -> Vec<Pos2> {

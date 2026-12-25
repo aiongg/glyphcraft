@@ -43,6 +43,12 @@ fn a_template_is_filled_around_its_own_braces() {
     assert_eq!(filled("give {{x, y}} or }}, got {kind} in {name}", &["{a}", "b"]), "give {x, y} or }, got {a} in b");
 }
 
+/// `text` with what stands in backticks in the quotation marks of the test language.
+fn quoted(text: &str) -> String {
+    let marks = test_language::marked(plain_text::QUOTED, false, None);
+    text.split('`').enumerate().map(|(at, part)| if at % 2 == 1 { filled(&marks, &[part]) } else { part.to_owned() }).collect()
+}
+
 /// Messages as the engine says them, with their values: each has a row, and shows in the test language with its values
 /// as they are, by itself and behind the name of its command.
 #[test]
@@ -96,7 +102,7 @@ fn messages_of_the_engine_show_in_the_test_language() {
             wrong.push(format!("no row: {message}"));
             continue;
         };
-        let shown = filled(&test_language::marked(template, false, *form), values);
+        let shown = quoted(&filled(&test_language::marked(template, false, *form), values));
         let behind = filled(&test_language::marked(OF_COMMAND, false, None), &[&command, &shown]);
         for (text, expected) in [((*message).to_owned(), shown), (format!("path.makeArc: {message}"), behind)] {
             let said = plain_text::said(&two_forms, &text, None, names::step);
@@ -136,7 +142,16 @@ fn the_list_has_the_tables_and_no_kept_text() {
     rows.add(Kind::Message, Context::Message, "Select".into(), "a.rs:5".into(), false);
     let list = rows.finish();
     let by_source = by_source(&list);
-    for (text, old) in [("Select", false), ("File", false), ("Fix Problems", false), ("Language", false), ("Vendor ID", false), (OF_COMMAND, false)] {
+    for (text, old) in [
+        ("Select", false),
+        ("File", false),
+        ("Fix Problems", false),
+        ("Language", false),
+        ("Vendor ID", false),
+        ("Standard Ligatures", false),
+        ("Hausa", false),
+        (OF_COMMAND, false),
+    ] {
         assert_eq!(by_source.get(text).map(|entry| (entry.old, entry.is_message())), Some((old, false)), "{text}");
     }
     let locked = by_source.get("{glyph} is locked").expect("the name most places have");

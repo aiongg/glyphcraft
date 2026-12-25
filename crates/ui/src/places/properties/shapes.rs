@@ -14,10 +14,12 @@ use super::hand::{Hand, batch, step};
 use super::nodes::{NodeWords, Nodes, everywhere, is_end, is_still, matched};
 use super::{Of, Thing};
 use crate::app::models::components;
+use crate::app::tongue::Tongue;
 use crate::places::PlaceCx;
 use crate::places::doors::{self, Rows};
 use crate::places::kit::Icon;
-use crate::places::kit::panel::{Choice, HeadIcon, List, Number, Row, RowTurn, Section, Turn, follow, list, long_list, pair, row, switch};
+use crate::places::kit::panel::{Choice, HeadIcon, List, MenuRow, Number, Row, RowTurn, Section, Turn, follow, list, long_list, pair, row, switch};
+use crate::places::make;
 use crate::places::tokens::{Look, part};
 
 /// How the names of corner glyphs begin.
@@ -215,21 +217,49 @@ pub(super) struct Shapes {
     adding: bool,
 }
 
-/// The rows behind the three dots of the panel for the parts that are selected, by themselves or with the nodes they hang on.
-pub(super) fn rows(of: &Of<'_>, cx: &mut PlaceCx<'_>) -> Option<Rows> {
+/// The rows behind the three dots of the panel, as they stood when it was drawn.
+#[derive(Default)]
+pub(super) struct Dots {
+    pub rows: Vec<MenuRow>,
+}
+
+/// The rows for a drawing that can become a part, and for the parts that are selected, by themselves or with the nodes they
+/// hang on.
+pub(super) fn rows(of: &Of<'_>, cx: &mut PlaceCx<'_>, ui: &Ui) -> Dots {
     let drawn = matches!(of.thing, Thing::Corner | Thing::Smooth | Thing::EveryMaster | Thing::Nodes | Thing::Path | Thing::OpenPath | Thing::Paths);
-    let hand = if drawn { Hand::of(of.canvas.as_deref(), cx)? } else { return None };
-    let layer = hand.layer().filter(|_| hand.side == LayerSide::Foreground)?;
-    Rows::held(cx.old_window(), &hand.glyph, layer, &hand.selection)
+    let Some(hand) = drawn.then(|| Hand::of(of.canvas.as_deref(), cx)).flatten() else { return Dots::default() };
+    let Some(layer) = hand.layer().filter(|_| hand.side == LayerSide::Foreground) else { return Dots::default() };
+    let (app, t) = (cx.old_window(), Tongue::of(ui));
+    let make = make::Row::held(app, &hand.glyph, layer, &hand.selection).map(|row| row.show(app, &t));
+    let parts = Rows::held(app, &hand.glyph, layer, &hand.selection).map(|rows| rows.show(&t));
+    Dots { rows: make.into_iter().chain(parts.into_iter().flatten()).collect() }
 }
 
 /// One of [`rows`] was picked.
 pub(super) fn picked(id: &str, of: &Of<'_>, cx: &mut PlaceCx<'_>) {
     let Some(hand) = Hand::of(of.canvas.as_deref(), cx) else { return };
     let Some(layer) = hand.layer() else { return };
-    if matches!(id, doors::ADD | doors::REPLACE) {
-        cx.run(id, hand.own(&doors::held(layer, &hand.selection)));
+    match id {
+        doors::ADD | doors::REPLACE => cx.run(id, hand.own(&doors::held(layer, &hand.selection))),
+        make::MAKE => {
+            let made = make::Row::held(cx.old_window(), &hand.glyph, layer, &hand.selection).and_then(|row| row.command());
+            if let Some(command) = made {
+                cx.edit(command);
+            }
+        }
+        _ => {}
     }
+}
+
+/// What the shapes that `hand` holds are called.
+pub(super) fn title(ui: &Ui, hand: &Hand) -> String {
+    let words = Env::of(ui).words::<NodeWords>();
+    title_of(&hung(hand), &words).to_owned()
+}
+
+fn title_of<'w>(hung: &[Hung], words: &'w NodeWords) -> &'w str {
+    let caps = !hung.is_empty() && hung.iter().all(|one| one.sort.list == CAP.list);
+    if caps { words.stroke_end.as_str() } else { words.shape.as_str() }
 }
 
 impl Shapes {
@@ -244,7 +274,7 @@ impl Shapes {
         if still || takes.is_none() {
             self.adding = false;
         }
-        let mut section = Section::new("node.shapes", words.shape.as_str())
+        let mut section = Section::new("node.shapes", title_of(&hung, &words))
             .icon(HeadIcon::new("add", Icon::Plus, words.add_shape.as_str()).on(self.adding).off(still || takes.is_none()));
         if !hung.is_empty() {
             section = section.icon(HeadIcon::new("delete", Icon::Trash, words.delete_shape.as_str()).off(still));

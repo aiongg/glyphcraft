@@ -9,16 +9,17 @@
 //!    the shell or tool message their id names; the Primitives tool's `dialog.primitiveMeasurements` opens that dialog.
 
 use craft::behavior::CanvasView;
-use craft::behavior::kurbo::Point as KPoint;
+use craft::behavior::kurbo::{Affine, Point as KPoint, Rect as KRect};
 use craft::ui::runtime::commands::CommandRef;
 use glyphcraft_engine::Session;
 use glyphcraft_engine::cmd::corner_made;
 use glyphcraft_engine::cmd::transform::tool_origin;
 use glyphcraft_engine::model::{Font, Path};
 use glyphcraft_geom::Point;
+use glyphcraft_tools::bbox::{Grab, grab_at};
 use glyphcraft_tools::{
-    Action, Context, Hit, Item, Modifiers, Output, PointerEvent, PointerKind, Rulers, Scene, Selection, ToolSettings, Toolbox, View, ViewChange,
-    guide_drag, hit_test_with_corners, pick_test,
+    Action, Context, Hit, Item, Key, KeyEvent, Modifiers, Output, PointerEvent, PointerKind, Rulers, Scene, Selection, ToolSettings, Toolbox, View,
+    ViewChange, guide_drag, hit_test_with_corners, pick_test,
 };
 use serde_json::Value;
 
@@ -35,13 +36,15 @@ pub const MAX_POINTER_EVENTS: usize = 10_000;
 /// The camera of the canvas as it is now: the canvas view the last pass left, the edited glyph's ascender at the top.
 pub fn camera(app: &GlyphCraftApp) -> Camera {
     let top = app.models.canvas.glyph.as_ref().map_or(0.0, |g| g.ascender);
-    Camera::new(app.view.canvas, top)
+    Camera::new(app.view.canvas, top).placed(app.view.place())
 }
 
 /// The tools' view of `camera`: font units to screen points, for distances measured on screen.
 pub fn tools_view(camera: &Camera) -> View {
-    let origin = camera.to_screen(KPoint::ZERO);
-    View::new(camera.scale(), Point::new(f64::from(origin.x), f64::from(origin.y)))
+    let letter = camera.letter();
+    let origin = letter.to_screen(KPoint::ZERO);
+    let view = View::new(letter.scale(), Point::new(f64::from(origin.x), f64::from(origin.y)));
+    camera.by.map_or(view, |by| view.placed(by))
 }
 
 /// The settings the tools work with on `scene`: distances from the tokens, arrow steps and curve tension from the font, drag
@@ -87,6 +90,12 @@ fn over(toolbox: &Toolbox, cx: &Context<'_>, pos: Point) -> Over {
     }
     if !matches!(toolbox.active_id(), "select" | glyphcraft_tools::all_layers::ID) {
         return Over::Nothing;
+    }
+    // The handles of the box take a press before what lies under them.
+    if toolbox.active_id() == "select"
+        && let Some((_, Grab::Knob(knob))) = grab_at(cx, pos)
+    {
+        return if knob.is_side() { Over::Side { level: knob.side().0 == 0 } } else { Over::Nothing };
     }
     let tolerance = cx.settings.hit_tolerance;
     let locked = || hit_test_with_corners(cx.scene, &cx.view, pos, tolerance);
@@ -327,6 +336,7 @@ fn carry_out(app: &mut GlyphCraftApp, input: ToolInput) -> Vec<String> {
         return crate::canvas::text::input::input(app, input);
     }
     if let ToolInput::Key(ev) = input {
+        let ev = as_seen(app, ev);
         if let Some(errors) = crate::canvas::hinting::badges::key(app, &ev) {
             return errors;
         }
@@ -397,13 +407,14 @@ fn carry_out(app: &mut GlyphCraftApp, input: ToolInput) -> Vec<String> {
 }
 
 /// Whether the toolbox takes the key `ev` now, and what that did: `None` when the key is not the tools'.
-pub fn key(app: &mut GlyphCraftApp, ev: glyphcraft_tools::KeyEvent) -> Option<Vec<String>> {
+pub fn key(app: &mut GlyphCraftApp, ev: KeyEvent) -> Option<Vec<String>> {
     if let Some(errors) = crate::canvas::compatibility::key(app, &ev) {
         return Some(errors);
     }
     if crate::canvas::text::text_mode(&app.view) {
         return crate::canvas::text::input::takes_key(&ev).then(|| crate::canvas::text::input::input(app, ToolInput::Key(ev)));
     }
+    let ev = as_seen(app, ev);
     if let Some(errors) = crate::canvas::hinting::badges::key(app, &ev) {
         return Some(errors);
     }
@@ -576,12 +587,51 @@ fn after_command(app: &mut GlyphCraftApp, selection: Option<Selection>) {
 /// Moves the canvas view as a tool asked: the one that the rest of this pass's input was measured in, and that of the place
 /// the canvas is drawn in, which has it from then on.
 fn view_change(app: &mut GlyphCraftApp, change: &ViewChange) {
-    let top = camera(app).top;
-    move_view(&mut app.view.canvas, change, top);
-    crate::places::frame::view_moved(app, change);
+    let camera = camera(app);
+    let change = in_letter(change, camera.by);
+    move_view(&mut app.view.canvas, &change, camera.top);
+    crate::places::frame::view_moved(app, &change);
 }
 
-/// `view` after `change`. `top`: the font y at the top of its document ([`Camera`]).
+/// `change` with its points in the units of the letter in the line, whose view it is. `by`: the place in it of the edited
+/// glyph, whose units the tools count in.
+fn in_letter(change: &ViewChange, by: Option<Affine>) -> ViewChange {
+    match (change, by) {
+        (&ViewChange::Zoom { factor, at }, Some(by)) => ViewChange::Zoom { factor, at: by * at },
+        (&ViewChange::ZoomToRect { x, y, width, height }, Some(by)) if width > 0.0 && height > 0.0 => {
+            let room = by.transform_rect_bbox(KRect::new(x, y, x + width, y + height));
+            ViewChange::ZoomToRect { x: room.x0, y: room.y0, width: room.width(), height: room.height() }
+        }
+        _ => change.clone(),
+    }
+}
+
+/// The key a tool gets for the arrow `key` on a glyph that stands by `by` in the letter in the line: the arrow whose
+/// direction in the glyph's own units goes nearest to that of `key` on the screen. So a step stays a whole number of its own
+/// units, and different arrows stay different. Any other key is itself.
+fn turned(key: Key, by: Affine) -> Key {
+    static ARROWS: [(Key, f64, f64); 4] = [(Key::Right, 1.0, 0.0), (Key::Up, 0.0, 1.0), (Key::Left, -1.0, 0.0), (Key::Down, 0.0, -1.0)];
+    let Some((at, &(_, to_x, to_y))) = ARROWS.iter().enumerate().find(|(_, arrow)| arrow.0 == key) else { return key };
+    let [xx, yx, xy, yy, _, _] = by.as_coeffs();
+    let mut best: Option<(Key, f64)> = None;
+    // Halfway between two arrows the axis of the key itself wins, so that no two keys go the same way.
+    for (own, x, y) in [0, 2, 1, 3].into_iter().filter_map(|on| ARROWS.get((at + on) % ARROWS.len())) {
+        let (dx, dy) = (xx * x + xy * y, yx * x + yy * y);
+        let near = (dx * to_x + dy * to_y) / dx.hypot(dy);
+        if near.is_finite() && best.is_none_or(|(_, most)| near > most + 1e-6) {
+            best = Some((*own, near));
+        }
+    }
+    best.map_or(key, |(own, _)| own)
+}
+
+/// `ev` as the tools get it: an arrow goes where it points on the screen ([`turned`]).
+fn as_seen(app: &GlyphCraftApp, ev: KeyEvent) -> KeyEvent {
+    app.view.place().map_or(ev, |by| KeyEvent { key: turned(ev.key, by), ..ev })
+}
+
+/// `view` after `change`, whose points are in the units of the letter in the line. `top`: the font y at the top of its
+/// document ([`Camera`]).
 pub fn move_view(view: &mut CanvasView, change: &ViewChange, top: f64) {
     let camera = Camera::new(*view, top);
     match *change {
@@ -611,5 +661,59 @@ pub fn move_view(view: &mut CanvasView, change: &ViewChange, top: f64) {
             view.zoom = zoom.clamp(*ZOOM_RANGE.start(), *ZOOM_RANGE.end());
             view.center = camera.font_to_doc() * KPoint::new(x + width / 2.0, y + height / 2.0);
         }
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::indexing_slicing)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_arrow_goes_where_it_points_on_the_screen() {
+        use Key::{Down, Left, Right, Up};
+        let turn = |degrees: f64| Affine::rotate(degrees.to_radians());
+        // The place, then what Right, Up, Left and Down become.
+        let rows = [
+            (Affine::IDENTITY, [Right, Up, Left, Down]),
+            (Affine::new([0.5, 0.0, 0.0, 0.5, 120.0, 30.0]), [Right, Up, Left, Down]),
+            (Affine::new([-1.0, 0.0, 0.0, 1.0, 400.0, 0.0]), [Left, Up, Right, Down]),
+            (Affine::new([1.0, 0.0, 0.0, -1.0, 0.0, 0.0]), [Right, Down, Left, Up]),
+            (turn(30.0), [Right, Up, Left, Down]),
+            (turn(45.0), [Right, Up, Left, Down]),
+            (turn(90.0), [Down, Right, Up, Left]),
+            (turn(135.0), [Left, Down, Right, Up]),
+            (turn(180.0), [Left, Down, Right, Up]),
+            (turn(-90.0), [Up, Left, Down, Right]),
+            (Affine::new([1.0, 0.0, 0.9, 1.0, 0.0, 0.0]), [Right, Up, Left, Down]),
+        ];
+        for (by, expected) in rows {
+            assert_eq!([Right, Up, Left, Down].map(|key| turned(key, by)), expected, "{by:?}");
+            assert_eq!(turned(Key::Escape, by), Key::Escape);
+        }
+    }
+
+    #[test]
+    fn a_view_change_of_a_placed_glyph_moves_the_view_of_its_letter() {
+        let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0));
+        let view = CanvasView::new(rect, KPoint::new(300.0, 400.0), 0.5);
+        let by = Affine::translate((40.0, 90.0)) * Affine::rotate(30f64.to_radians());
+        let changed = |change: &ViewChange| {
+            let mut to = view;
+            move_view(&mut to, &in_letter(change, Some(by)), 800.0);
+            Camera::new(to, 800.0).placed(Some(by))
+        };
+        let before = Camera::new(view, 800.0).placed(Some(by));
+        let at = Point::new(120.0, 60.0);
+        let zoomed = changed(&ViewChange::Zoom { factor: 2.0, at });
+        assert_eq!(zoomed.view.zoom, 1.0);
+        assert!((zoomed.to_screen(at) - before.to_screen(at)).length() < 0.01, "what is under the pointer stays there");
+        let fitted = changed(&ViewChange::ZoomToRect { x: 100.0, y: 50.0, width: 200.0, height: 80.0 });
+        assert!((fitted.to_screen(Point::new(200.0, 90.0)) - rect.center()).length() < 0.01, "its middle is in the middle");
+        for corner in [(100.0, 50.0), (300.0, 50.0), (300.0, 130.0), (100.0, 130.0)] {
+            assert!(rect.expand(0.01).contains(fitted.to_screen(corner.into())), "{corner:?}");
+        }
+        let empty = ViewChange::ZoomToRect { x: 100.0, y: 50.0, width: 0.0, height: 80.0 };
+        assert_eq!(changed(&empty), before, "a box without a width zooms to nothing");
     }
 }

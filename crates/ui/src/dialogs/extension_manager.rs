@@ -220,7 +220,7 @@ impl ManagerDialog {
                     .cell(KIND, t.name(&e.kind).into_owned())
                     .cell(VERSION, e.version.clone())
                     .cell(STATUS, status(e, words))
-                    .cell(PROBLEM, e.error.as_ref().map(|error| t.message(error).into_owned()).unwrap_or_default())
+                    .cell(PROBLEM, e.error.as_ref().map(|error| plain_text::refusal(&t, error, None)).unwrap_or_default())
             });
         let picked = selection.items.first().and_then(|at| entries.get(*at)).map(|e| e.id.clone());
         if picked.is_some() || selection.items.is_empty() {
@@ -343,11 +343,11 @@ impl ManagerDialog {
         if !self.view.failures.is_empty() {
             Text::new(words.failed.clone()).show(ui);
             for (file, reason) in &self.view.failures {
-                Text::new(format!("{file}: {}", t.message(reason))).shade(Shade::Muted).show(ui);
+                Text::new(format!("{file}: {}", plain_text::reason(&t, reason, None))).shade(Shade::Muted).show(ui);
             }
         }
         if let Some(note) = &self.view.note {
-            Text::new(t.message(note).into_owned()).show(ui);
+            Text::new(plain_text::refusal(&t, note, None)).show(ui);
         }
         if let Some(problem) = &self.view.problem {
             Text::new(plain_text::refusal(&t, problem, None)).show(ui);

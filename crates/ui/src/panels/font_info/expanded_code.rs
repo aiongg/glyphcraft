@@ -30,6 +30,7 @@ use egui::{Color32, TextStyle, Ui};
 use super::code_editor::{kept_runs, lines_in, match_chars};
 use super::features_tab::scroll_box;
 use crate::app::models::font_features::{ExpandedModel, MAX_FOUND};
+use crate::app::plain_text;
 use crate::app::tongue::Tongue;
 use crate::app::{Msg, ViewMsg};
 use crate::shell::font_info_tabs::{ExpandTarget, ExpandedView};
@@ -113,10 +114,10 @@ pub fn view(ui: &mut Ui, model: &ExpandedModel, height: f32, sent: &mut Vec<Msg>
         Text::new(words.cut.clone()).role(TypeRole::Caption).shade(Shade::Muted).show(ui);
     }
     for refused in &model.refused {
-        Text::new(words.refused.fill(&[("why", &Tongue::of(ui).message(refused))])).shade(Shade::Muted).show(ui);
+        Text::new(words.refused.fill(&[("why", &plain_text::reason(&Tongue::of(ui), refused, None))])).shade(Shade::Muted).show(ui);
     }
     if let Some(problem) = &model.problem {
-        Text::new(Tongue::of(ui).message(problem).into_owned()).show(ui);
+        Text::new(plain_text::refusal(&Tongue::of(ui), problem, None)).show(ui);
     }
     if !model.shown.is_empty() {
         let gap = Env::of(ui).tokens.space.gap.row;

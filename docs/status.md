@@ -12,6 +12,12 @@ _Updated: 2026-12-23: the UI packages (UI.1 to UI.12 and UI.14) and plan36 round
   nothing outside `storytold` and has never run. The version is
   0.1.0-alpha.1. The window's id is `ai.storyteller.glyphcraft`, files opened from the Finder reach the app, and a release
   build for Windows opens no console window; the last two are not tried on their platforms.
+- **LIG.1 (Make Ligature): engine and window.** `crates/engine/src/cmd/ligature.rs`, `crates/ui/src/places/edit/ligature.rs` and
+  `places/properties/ligature.rs`; how it behaves is in `docs/spec/12-feature-code.md` and `docs/ui-canvas.md` › Ligatures. Not done:
+  caret positions.
+- **ALT.1 (Make Alternate in the line): written, not built or tested yet.** `crates/ui/src/places/edit/alternate.rs`,
+  `places/properties/alternate.rs` and the query `glyph.alternate`; `docs/ui-canvas.md` › Alternates. Not done: moving a form to
+  another set.
 - **ENG.1 (one shape in many glyphs): engine part done.** `glyph.shapePlaces` and `glyph.addShape`
   (`crates/engine/src/cmd/shape_places.rs`, `add_shape.rs`, on `crates/pathops/src/stem_ends.rs`). Not done: the window, and
   mirroring a corner glyph that is drawn for the right foot (the fitting in
@@ -33,6 +39,8 @@ _Updated: 2026-12-23: the UI packages (UI.1 to UI.12 and UI.14) and plan36 round
   - Eight screens in one frame: Start, Glyphs, Edit, Marks, Features, Masters, Proof and Export. Edit has the lines of text, the
     drawing tools, Spacing, Kerning and Hint on one canvas, with docked panels (Glyphs, Kerning, Properties, Layers and a column of
     icons). How a screen or a panel is built: `docs/ui-places.md`; how the canvas behaves: `docs/ui-canvas.md`.
+  - One glyph of a line shows alone after a double click (`crates/ui/src/places/edit/alone.rs`, `docs/ui-canvas.md` › One glyph
+    alone).
   - Rules the code keeps: a value typed in a field goes to the thing it was typed for, so a press on the canvas reaches the tool
     after every field was drawn (`Place::after`); Escape belongs to what is open over the window before it is the canvas's.
   - Delete and Backspace belong to the part of the window used last (`crates/ui/src/places/used.rs`): in a panel they take only
@@ -46,11 +54,14 @@ _Updated: 2026-12-23: the UI packages (UI.1 to UI.12 and UI.14) and plan36 round
     its own. An edit in all masters skips a master whose path begins at another node. After a number typed in Properties for
     selected nodes, Delete does nothing until the canvas is used. On the canvas, a drag on an intermediate drawing moves the
     matching masters too while Edit All Masters is on.
+- **SPACE.1 (first spacing with a preview): on branch `first-spacing`, not built or tested yet.** The step Auto Space of Batch Edit
+  (`Kind::Space` in `crates/ui/src/places/change/steps.rs`, its fields in `space` of `edit/panels/batch.rs`), to which
+  Glyph > Auto Space… leads.
 - **ENG.3 (one part in many glyphs): built in the engine.** `component.replaceInGlyphs` (`cmd/replace_part.rs`), `glyph.markPlaces`
   and `glyph.addMark` (`cmd/mark_places.rs`, `cmd/mark_decision.rs`, `cmd/mark_giving.rs`), and `distance` on `spacing.autoSpace`. The
   replacing and the adding command judge a glyph by its result: `cmd/holds.rs` compares what stands on an anchor before and after, also in
-  glyphs built with the changed one, and Add Accent compares the whole font that would be stored with the one before. Nothing in the
-  window calls them yet. Open: a mark ligature counts only where it is named itself; as a step of a batch, Add Accent judges the
+  glyphs built with the changed one, and Add Accent compares the whole font that would be stored with the one before. Batch Edit
+  calls the three; for chosen glyphs `onto` of `glyph.markPlaces` says which letters the font lacks come with them. Open: a mark ligature counts only where it is named itself; as a step of a batch, Add Accent judges the
   font at that step, while composites follow the steps before it only when the batch ends; the width of a color layer that follows
   its master layer is not judged; one stale automatic layer can refuse the whole command; the reason for a letter that is left as it was
   can name another letter of the same glyph; a letter with an empty layer for a master in which its parts have no layer is refused; in a
@@ -58,6 +69,12 @@ _Updated: 2026-12-23: the UI packages (UI.1 to UI.12 and UI.14) and plan36 round
   a usual name (it needs an index by code point), and each letter built copies the list of glyphs; Replace in Glyphs lays out all
   users of a part again for each glyph it changes; the
   note beside Automatic alignment in Properties speaks of masters, not of intermediate or alternate layers.
+- **Kerning groups of new glyphs: written, not compiled.** Every command that builds a glyph of others puts it in the kerning
+  groups of its parts (`crates/engine/src/base_groups.rs`, which holds the rule and its exceptions; `join` is the call).
+  Generate in the sidebar builds a missing letter from its parts, as Add Glyphs does. Open: a
+  glyph copied from another font in the comparison takes no groups; components added by hand give none; the reply of a
+  command does not say which groups a glyph got. A letter added by Add Accent states no height of its own, so it exports with
+  the default height.
 - **Files beside the font: one rule for everything that is kept.** Previews, colors, drawn fonts, compiled features and checks
   are used only while the image, SVG and included files are as they were (`crates/engine/src/kept_files.rs`). Open:
   `font.glyphArtwork` with `since` does not notice a color file changed on disk; placed images are read again at each focus

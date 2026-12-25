@@ -242,18 +242,18 @@ label = "Add Glyphs…"
 menu = ["Glyph"]
 shortcut = "Cmd+Shift+G"
 kind = "engine"
-params = "{text: string, onExisting?: \"ask\" | \"replace\" | \"keep\" | \"cancel\" (default keep), keepNames?: bool, joins?: bool} → {added, replaced, existing, skipped: [{item, reason}]}"
+params = "{text: string, onExisting?: \"ask\" | \"replace\" | \"keep\" | \"cancel\" (default keep), keepNames?: bool, joins?: bool, ligatures?: bool (default false)} → {added, replaced, existing, skipped: [{item, reason}], offByDefault?: [names]}"
 area = "font-view"
 milestone = "M4"
 summary = "Opens a dialog with one text field and adds a glyph for every item, items separated by spaces, line breaks or tabs: a glyph name, a literal character, a uniXXXX / uXXXXX value, a colon range, or a glyph recipe. Items given as a character, a Unicode name or a legacy name are converted to the database nice name; names already in the font trigger the Replace / Keep Existing / Cancel dialog."
 ref = "Font View › Adding New Glyphs › Adding Multiple Glyphs; tutorial \"Adding glyphs to your font\" (glyphsapp.com/learn)"
 status = "handbook"
-notes = "Separators and the conversion of legacy names (uni0421, dotlessi) come from the tutorial, checked in the M4 planning pass. Recipe items (component=glyph, base+mark=glyph) are built with M6, which owns components and anchors; until then they are listed in the result's `skipped` (the owner's decision, docs/plans/M4.md § 7 question 7). Documented, not yet observed. The text parser is `crates/glyphdata/src/items.rs`; its limits make hostile text an error with a message: at most 512 KB of text, 65,535 items, 65,536 code points spanned by one range and 65,535 glyphs asked for. Release notes: newly added glyphs are shown even when the filter in use would hide them (4.0, build 3826, updates.glyphsapp.com/Glyphs4.0-4000.html), and replacing a glyph keeps its kerning (build 3855), which agrees with our Replace. With `onExisting: \"replace\"`, a locked glyph is not replaced and is listed in `skipped`. Ours: `keepNames` keeps typed names and their code points in a font that does not use custom naming, and `joins` has the features init, medi, med2, fina, fin2 and fin3 lead to the joined forms among the added glyphs, in the same undo step."
+notes = "Separators and the conversion of legacy names (uni0421, dotlessi) come from the tutorial, checked in the M4 planning pass. Recipe items (component=glyph, base+mark=glyph) are built with M6, which owns components and anchors; until then they are listed in the result's `skipped` (the owner's decision, docs/plans/M4.md § 7 question 7). Documented, not yet observed. The text parser is `crates/glyphdata/src/items.rs`; its limits make hostile text an error with a message: at most 512 KB of text, 65,535 items, 65,536 code points spanned by one range and 65,535 glyphs asked for. Release notes: newly added glyphs are shown even when the filter in use would hide them (4.0, build 3826, updates.glyphsapp.com/Glyphs4.0-4000.html), and replacing a glyph keeps its kerning (build 3855), which agrees with our Replace. With `onExisting: \"replace\"`, a locked glyph is not replaced and is listed in `skipped`. Ours: `keepNames` keeps typed names and their code points in a font that does not use custom naming, and `joins` has the features init, medi, med2, fina, fin2 and fin3 lead to the joined forms among the added glyphs, in the same undo step. Ours too: `ligatures` writes, in the same undo step, the rules of the added glyphs whose names join letters of the font, each in the feature its name says, and `offByDefault` names those of features that programs leave off (docs/spec/12-feature-code.md › Ligatures)."
 guesses = [
   "A comma is not a separator: an item containing one is an invalid name and is reported. Settled by observation (05 question 7).",
   "A range covers every code point from the first endpoint's to the second's; code points Unicode does not assign, and surrogates, are skipped, and one range holds at most 65,536 code points. Settled by observation (05 question 7).",
   "An invalid item is reported in `skipped` and the valid items are still added. Settled by observation.",
-  "Replace puts a fresh empty glyph with database properties in the old glyph's place in the glyph order; kerning and other references by name stay. Settled by observation (05 question 8).",
+  "Replace puts a fresh empty glyph with database properties in the old glyph's place in the glyph order; its kerning groups, its kerning and other references by name stay. Settled by observation (05 question 8).",
   "A range whose second endpoint comes before its first is reported in `skipped`, not reversed. Settled by observation.",
   "With Use Custom Naming on, a typed character and the code points of a range are named uniXXXX or uXXXXX, as typed code-point names are kept. Settled by observing a font with the option on.",
   "New glyphs that land between the same two existing glyphs are in sort-key order; the glyphs already in the font are never moved. Settled by observation (05 question 2).",
@@ -317,7 +317,7 @@ observe = [
 
 [[command]]
 id = "glyph.makeAlternate"
-label = "Make an Alternate"
+label = "Make Alternate"
 menu = ["Glyph"]
 context = ["canvas"]
 shortcut = ""
@@ -325,7 +325,7 @@ kind = "engine"
 params = "{glyphs: [names], set?: 1 to 20} → {glyphs: [copies], copies: [{glyph, copy}], feature: tag, added: bool}"
 area = "font-view"
 milestone = "M8"
-summary = "Gives every selected glyph a second form: a copy named for a stylistic set (O.ss01) and, in the same undo step, the substitution in that set's feature. The copies become the selection, and Edit goes to the first of them."
+summary = "Gives every selected glyph a second form: a copy named for a stylistic set (O.ss01) and, in the same undo step, the substitution in that set's feature. The copies become the selection. In Edit the form of the held letter shows in its place: its set goes on in that line, a set that would hide it goes off there, and undo takes both back. Where it can't show there, and for other glyphs, Edit goes to the first copy."
 ref = "docs/spec/05-font-view.md § 3; Font Info › Features"
 status = "inferred"
 notes = "Our addition: the reference app leaves the name and the update of the features to the person. A drawing that applies from some weight on is `layers.setAlternate`."
@@ -333,6 +333,84 @@ guesses = [
   "Without a number the forms go into the first set that has none for any of the glyphs, so an O and an A made one after the other share ss01. Our choice; nothing to settle.",
   "A set somebody gave a name is left out unless its number is given, because it stands for something of its own. Our choice; nothing to settle.",
   "An alternate of O.ss01 is one more form of O (O.ss02) that starts from the drawing of O.ss01. Our choice; nothing to settle.",
+]
+
+[[command]]
+id = "glyph.alternate"
+label = "Get Alternate"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{glyph: name} → {alternate: {glyph, of, feature: tag, over: [tags]}|null, forms: [the same]}"
+area = "font-view"
+milestone = "M8"
+summary = "Reads what a glyph is a form of, and the forms it has, by the rules of the features a reader switches on, with the features that would hide each form."
+ref = "docs/spec/05-font-view.md § 3"
+status = "inferred"
+own = true
+guesses = [
+  "Of several features that make one form, the one the glyph is named for is given, and salt only where no other feature makes it. Our choice; nothing to settle.",
+]
+
+[[command]]
+id = "glyph.makeLigature"
+label = "Make Ligature"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{letters: [names] (2 to 16), feature?: \"liga\"|\"dlig\"|\"hlig\"|\"rlig\"} → {glyph, letters: [names], feature: tag, made: bool, ruled: bool, off: bool, missing: [master ids]}"
+area = "font-view"
+milestone = "M8"
+summary = "Makes one glyph of letters that stand side by side and, in the same undo step, the rule that joins them. The glyph holds the letters as components in every master, a ligature among them as one component, and takes the kerning of the first letter on one side and of the last on the other."
+ref = "docs/spec/05-font-view.md § 3"
+status = "inferred"
+own = true
+notes = "Our addition: the reference app makes the rule from the glyph's name at Update. The code it writes is in docs/spec/12-feature-code.md › Ligatures. The window's menu row is `places.makeLigature`, which reads the selected letters."
+guesses = [
+  "A longer ligature is built from the shorter one as it is drawn, linked, while its rule and its name go by the letters. Our choice; nothing to settle.",
+  "Letters that are kerned in any master are placed by hand at their kerned distance, so a later change of a letter's width does not move the letters after it. Our choice; nothing to settle.",
+  "Where generated code would put the plain name in another feature, the name takes the feature as its ending (t_t.liga). Our choice; nothing to settle.",
+  "The ligature kerns as its first letter on one side and as its last on the other, by their groups and the pairs they have by themselves. Our choice; nothing to settle.",
+  "Beside a generated feature, a rule that generated code can't say goes into a second, written entry of the feature, so that the generated one stays generated. Our choice; nothing to settle.",
+  "A rule that already joins the letters wins, in whatever feature it stands, and nothing is made. Our choice; nothing to settle.",
+  "Where a lookup that applies earlier joins some of the letters, a further rule takes what it makes (`t_t t`), for the new ligature and for longer ones it comes before. Our choice; nothing to settle.",
+  "Letters that a feature which is on joins before their alternates are made are refused, because no rule could join them. Our choice; nothing to settle.",
+]
+
+[[command]]
+id = "glyph.setLigatureFeature"
+label = "Set Ligature Feature"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{glyph: name, feature: \"liga\"|\"dlig\"|\"hlig\"|\"rlig\"} → {glyph, was, letters: [names], feature: tag, from: tag|null, off: bool}"
+area = "font-view"
+milestone = "M8"
+summary = "Moves a ligature to another feature in one undo step: its rules leave the code of the one and are written into the other, and the glyph is renamed where its name decides the feature."
+ref = "docs/spec/05-font-view.md § 3"
+status = "inferred"
+own = true
+guesses = [
+  "A glyph whose name generated code reads as a ligature of another feature is renamed (t_t.liga is t_t in dlig); a glyph with another name keeps it. Our choice; nothing to settle.",
+  "A rule in shared or included code is not moved, because it stands for more than one feature or file. Our choice; nothing to settle.",
+  "A ligature that the same feature makes for one language, one script or one kind of build, under a condition or beside certain letters is not moved, because these rules would go on making it there. Our choice; nothing to settle.",
+]
+
+[[command]]
+id = "glyph.ligature"
+label = "Get Ligature"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{glyph: name | letters: [names], at?: index} → {ligature: {glyph, letters: [names], feature: tag, off: bool, written: bool, origin: \"hand\"|\"app\"|\"generated\"|null, why: string|null}|null}"
+area = "font-view"
+milestone = "M8"
+summary = "Reads the ligature a glyph is, or the one that given letters become: what the feature code says, and without a rule what the glyph's name says. With a place in a line of letters, the longest one a rule makes around it."
+ref = "docs/spec/05-font-view.md § 3"
+status = "inferred"
+own = true
+guesses = [
+  "Of several rules for one ligature, one in a feature that programs apply by default is named first. Our choice; nothing to settle.",
 ]
 
 [[command]]
@@ -467,7 +545,7 @@ summary = "Adds the glyphs chosen in the missing-glyphs list of a sidebar entry 
 ref = "Font View › Adding New Glyphs › Adding From the Sidebar"
 status = "handbook"
 guesses = [
-  "Generated glyphs are empty, as wide as the Default Layer Width parameter or the built-in width makes a new glyph (as New Glyph), take the code point the entry gives or the glyph data gives their name, and are placed by the default sort key; all of them are one undo step. Settled by observing Generate on a list filter.",
+  "Generated glyphs take the code point the entry gives or the glyph data gives their name, and are placed by the default sort key; one the glyph data describes as a composite is built from its components when the font has them all, as in Add Glyphs, and the others are empty, as wide as the Default Layer Width parameter or the built-in width makes a new glyph (as New Glyph); all of them are one undo step. Settled by observing Generate on a list filter.",
 ]
 notes = "The generated glyphs become the selection and the status line counts them."
 observe = [
@@ -585,7 +663,7 @@ status = "handbook"
 notes = "The tutorial adds that a Private Use Area value set on a glyph stays when the glyph is renamed to a name the database does not know. Documented, not yet observed. Release notes (\"What's new in Glyphs\", updates.glyphsapp.com/Glyphs4.0-4000.html): a dialog about the uses of renamed glyphs also appears after a rename in Edit View and through Find and Replace (4.0, build 3854). Forum answers of earlier versions say components follow and manual feature code does not (thread \"Changing glyph names and updating feature code\", forum.glyphsapp.com/t/15765)."
 guesses = [
   "When the base name changes, the Unicode values become the glyph data's for the new name whenever the data knows the name, directly or through the suffix, ligature or code-point rules, so renaming B to A.alt clears them; another name of the same letter (Zhe-cy to afii10024) and a name the data does not know keep the stored values. Settled by observation (05 question 4).",
-  "Rename updates the font's references by name: components (also in backgrounds), corner, cap, segment and brush components, kerning pairs, UFO groups, the glyphOrder parameter of the font and its instances, metrics keys of the glyph and its layers, the links of global power guides, math variants and the CID map. Kerning contexts, other custom parameters, other hints and display strings are not rewritten, and feature code only with updateFeatureCode; the result lists where the old name is still used. From version 4 the reference asks in a dialog which uses of a renamed glyph to update (4.0 release notes, build 3854); what that dialog offers is not documented. Settled by observation (05 question 9).",
+  "Rename updates the font's references by name: components (also in backgrounds), corner, cap, segment and brush components, kerning pairs, UFO groups, the glyphOrder parameter of the font and its instances, metrics keys of the glyph and its layers, the links of global power guides, math variants, the CID map, the glyph lists of a UFO's filters, and the rules and glyph lists of the designspace the font was read from. Kerning contexts, other custom parameters, other hints, display strings and the files that feature code includes are not rewritten, and feature code only with updateFeatureCode; the result lists where the old name is still used. From version 4 the reference asks in a dialog which uses of a renamed glyph to update (4.0 release notes, build 3854); what that dialog offers is not documented. Settled by observation (05 question 9).",
   "Feature code follows a rename only when updateFeatureCode is given (off by default), and then in the entries written by hand, disabled ones included: glyph names and ranges, and the glyph of a `${glyph:…}` token. Comments, quoted text, predicate tokens and automatic entries stay. What the reference's dialog does to feature code, and whether it is on by default there, is not documented; settled by the rename in the observe list.",
   "A typed production, alternative or code-point name becomes the nice name (as for a new glyph), unless the font uses custom naming. A glyph that has the nice name already takes the typed one, so peh-ar can become uni067E. Settled by observation.",
   "A name that breaks the naming rules is refused, as Find and Replace refuses one. Settled by observing whether the reference accepts an illegal name typed in Font View.",

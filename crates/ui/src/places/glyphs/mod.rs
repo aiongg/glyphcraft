@@ -42,6 +42,7 @@ use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::{Env, WordSet as _};
 use craft::ui::runtime::windows::WindowHost;
 use egui::{Align, Key, Layout, PointerButton, Pos2, Response, Sense, Ui, pos2};
+use glyphcraft_engine::font_changes::FontChange;
 use serde_json::{Value, json};
 
 use self::add::Source;
@@ -59,7 +60,9 @@ use super::shared::mine::{self, Shelf};
 use super::tokens::{Look, font, gap, part, size};
 use super::{Place, PlaceCx, PlaceDef, Press, Seen, put};
 use crate::app::GlyphCraftApp;
+use crate::app::carry::{NO_GLYPH, Names};
 use crate::app::notices::counted;
+use crate::app::plain_text;
 use crate::app::tongue::Tongue;
 
 craft::ui::words! {
@@ -288,6 +291,8 @@ pub struct Glyphs {
     focus_find: bool,
     /// The left pane with the search field showed in the last pass.
     left_showed: bool,
+    /// Properties shows in this pass.
+    right_shows: bool,
     /// The search field has the keyboard, and Enter was pressed in it in this pass.
     in_find: bool,
     enter_find: bool,
@@ -345,6 +350,7 @@ impl Default for Glyphs {
             dialog: false,
             focus_find: false,
             left_showed: false,
+            right_shows: false,
             in_find: false,
             enter_find: false,
             run: None,
@@ -500,7 +506,7 @@ impl Glyphs {
     /// first.
     pub(in crate::places) fn add_wishes(plan: &Plan, tag: &'static str, cx: &mut PlaceCx<'_>) {
         if !plan.wishes.is_empty() {
-            let how = json!({ "text": plan.text(), "onExisting": "keep", "keepNames": plan.keeps_names(), "joins": true });
+            let how = json!({ "text": plan.text(), "onExisting": "keep", "keepNames": plan.keeps_names(), "joins": true, "ligatures": true });
             cx.ask(tag, "glyph.addGlyphs", how);
         }
     }
@@ -551,6 +557,11 @@ impl Glyphs {
         }
     }
 
+    /// Whether Enter adds the chosen letters, for which Properties has a button too. The sign of the search need not be chosen.
+    fn adds_chosen(&self) -> bool {
+        !self.in_find || self.sought_lacks().is_some_and(|wish| matches!(self.picked.as_slice(), [name] if *name == wish.name))
+    }
+
     /// What Enter adds where the keyboard is: over the letters the chosen ones, when the font lacks them all, and in the
     /// search field the sign it has ([`Glyphs::open_found`]). In any other field (`typing`) Enter adds nothing.
     fn says_adds(&mut self, typing: bool, cx: &mut PlaceCx<'_>, words: &GlyphsWords) -> Option<String> {
@@ -596,7 +607,7 @@ impl Glyphs {
         };
         // Such as a feature that does not lead to the new joined forms, or what a save in the font's format leaves out.
         if let Some(warning) = crate::app::notices::written(&cx.app.tongue, None, "glyph.addGlyphs", reply) {
-            line = format!("{line}. {warning}");
+            line = format!("{line}. {}", plain_text::notice(&cx.app.tongue, &warning, Some(&cx.view.doc.font)));
         }
         cx.say_undo(line);
     }
@@ -678,6 +689,29 @@ impl Glyphs {
         true
     }
 
+    fn carry_names(&mut self, names: &Names<'_>) {
+        let lists = [&mut self.picked, &mut self.to_choose, &mut self.arrived].into_iter().flatten();
+        let ones = [&mut self.lead, &mut self.anchor, &mut self.held].into_iter();
+        lists.chain(ones).chain(self.band.iter_mut().flatten()).chain(&mut self.grid.reveal).for_each(|name| names.shared(name));
+        // What Undo and Redo go back to ([`Glyphs::step_back`]), which passes over what is no glyph any more.
+        self.stepped.iter_mut().flatten().for_each(|name| names.shared(name));
+        for (before, lead) in &mut self.past {
+            before.iter_mut().chain([lead]).for_each(|name| names.shared(name));
+        }
+        for list in [&mut self.picked, &mut self.to_choose, &mut self.arrived] {
+            list.retain(|name| &**name != NO_GLYPH);
+        }
+        self.on = self.picked.iter().cloned().collect();
+        names.list(&mut self.told);
+        // The list as last seen too: it is the same list.
+        for show in std::iter::once(&mut self.show).chain(&mut self.seen) {
+            if let Set::Shown(shown) = &mut show.set {
+                Rc::make_mut(shown).names.iter_mut().for_each(|name| names.shared(name));
+            }
+        }
+        self.table.carry(names);
+    }
+
     /// Another font shows: nothing of the last one stays chosen.
     fn begin(&mut self, cx: &mut PlaceCx<'_>) {
         let id = cx.view.doc.id;
@@ -747,7 +781,9 @@ impl Glyphs {
         let mut lead = names.first().cloned();
         while names.is_empty() {
             let Some((before, led)) = self.past.pop() else { return false };
-            names = before.into_iter().filter(|n| there(n)).collect();
+            // Another letter can have the name of a removed one now.
+            let mut seen = HashSet::new();
+            names = before.into_iter().filter(|n| there(n) && seen.insert(Arc::clone(n))).collect();
             lead = if names.contains(&led) { Some(led) } else { names.first().cloned() };
         }
         let Some(lead) = lead else { return false };
@@ -797,6 +833,9 @@ impl Glyphs {
             self.take_over(&focus, cx);
             self.reveal(&focus, width, cx, words, kinds);
             self.lead_at = self.grid.place_of(&focus).unwrap_or(0);
+        } else if let Some(at) = self.grid.place_of(&focus) {
+            // Other letters show, or stand in another order.
+            self.lead_at = at;
         }
         let selected = cx.old_window().view.font_view.selected.clone();
         if selected == self.told {
@@ -1144,6 +1183,16 @@ const CHIP_ROOM: f32 = 40.0;
 const COMMON: [f64; 6] = [24.0, 36.0, 48.0, 72.0, 96.0, 144.0];
 
 impl Place for Glyphs {
+    fn carry(&mut self, change: &FontChange) {
+        self.properties.carry(change);
+        if self.doc == Some(change.document)
+            && let Some(names) = Names::of(change)
+            && !names.same_glyphs()
+        {
+            self.carry_names(&names);
+        }
+    }
+
     /// The rest goes when the font shows here ([`Glyphs::begin`]).
     fn another_font(&mut self) {
         self.properties = Properties::default();
@@ -1270,7 +1319,8 @@ impl Place for Glyphs {
         self.adds_held = !up && (self.adds_held || pressed.zip(self.adds_at).is_some_and(|(at, button)| button.contains(at)));
         if !self.adds_held || self.enter_adds.is_none() {
             self.adds_found = self.in_find;
-            self.enter_adds = self.says_adds(WindowHost::of(ui.ctx()).typing(), cx, &words);
+            let says = self.says_adds(WindowHost::of(ui.ctx()).typing(), cx, &words);
+            self.enter_adds = says.filter(|_| !(self.right_shows && self.adds_chosen()));
         }
         let extra = Extra { table: &self.table, kinds: &kinds, stale: &stale, unmatched: &unmatched };
         let whole = ui.available_rect_before_wrap();
@@ -1306,6 +1356,10 @@ impl Place for Glyphs {
         }
         self.letter_menu(ui, canvas, cx, &words);
         self.table_menus(ui, canvas, cx, &words, &kinds);
+    }
+
+    fn right_shows(&mut self, shows: bool) {
+        self.right_shows = shows;
     }
 
     fn right(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
@@ -1525,7 +1579,13 @@ impl Place for Glyphs {
                 if name != typed
                     && let Some(words) = &self.words
                 {
-                    cx.say(fill(&fill(words.usual_name.as_str(), "name", name), "typed", typed));
+                    let usual = fill(&fill(words.usual_name.as_str(), "name", name), "typed", typed);
+                    // This stands in the place of the command's own notice.
+                    let said = match cx.app.notice("glyph.rename", reply) {
+                        Some(told) => format!("{usual} · {}", told.shown),
+                        None => usual,
+                    };
+                    cx.say(said);
                 }
             }
             "made" => {

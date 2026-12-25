@@ -1,6 +1,7 @@
 //! A line of text (card P18, [`Thing::Line`]): its size and line spacing, its place on the axes, its features, language and
 //! direction, and its height lines. All of it belongs to the line on the canvas and changes nothing in the font.
 
+use std::borrow::Cow;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
@@ -9,9 +10,11 @@ use craft::ui::runtime::env::Env;
 use egui::Ui;
 use glyphcraft_model::axes;
 
+use super::ligature::Ligature;
 use super::{Of, Thing};
 use crate::places::PlaceCx;
 use crate::places::edit::Canvas;
+use crate::places::edit::ligature::{is_on, with};
 use crate::places::edit::texts::{LEADS, SIZES, Text, TextId, spell};
 use crate::places::features::due::Due;
 use crate::places::features::files::Files;
@@ -88,6 +91,7 @@ pub struct Form {
     /// What the features do to letters, for the hints of their chips.
     effects: Effects,
     finder: Finder,
+    ligature: Ligature,
 }
 
 impl Form {
@@ -112,6 +116,13 @@ impl Form {
         }
         measures(ui, &text, canvas, cx, &words);
         places(ui, id, canvas, cx, &words);
+        // After the fields of the line, which have no heading: under this one they would seem to be about the ligature.
+        let selected = text.items.selection();
+        if let Ok(span) = canvas.span(&cx.view.doc, id, selected)
+            && let Some(way) = self.ligature.of_letters(ui, cx, &span, canvas)
+        {
+            return way.go(Some(canvas), cx);
+        }
         self.features(ui, &text, canvas, cx, &words);
         Section::bare(ui, "line.reading", |ui| {
             self.language(ui, &text, canvas, cx, &words);
@@ -129,7 +140,12 @@ impl Form {
         // A line of a text can have features of its own.
         let row = canvas.held_spot().filter(|spot| spot.text == text.id).map_or(0, |spot| text.row_of(spot.item));
         let now = text.features_of(row);
-        let chips = listed.iter().map(|(tag, own)| Feature { tag, own: own.as_deref(), on: is_on(now, tag), stale: self.due.feature(tag) });
+        let chips = listed.iter().map(|(tag, own)| Feature {
+            tag,
+            own: own.as_deref().map(Cow::Borrowed),
+            on: is_on(now, tag),
+            stale: self.due.feature(tag),
+        });
         let (switched, always): (Vec<_>, Vec<_>) = chips.partition(|one| effects::optional(one.tag));
         let (view, ink, tried) = (cx.view.clone(), cx.ink, &self.effects);
         let picture = |ui: &mut Ui, tag: &str| {
@@ -200,7 +216,7 @@ impl Form {
         let mut out: Vec<(String, Option<String>)> = Vec::new();
         for tag in own.chain(filed).chain(kern).filter(|tag| !tag.is_empty()) {
             if out.iter().all(|(there, _)| there != tag) {
-                out.push((tag.to_string(), effects::own_name(doc, tag).map(str::to_string)));
+                out.push((tag.to_string(), effects::own_name(doc, tag).map(Cow::into_owned)));
             }
         }
         out
@@ -341,28 +357,6 @@ fn languages(ui: &mut Ui, find: &str, finder: &mut Finder, list: &Arc<Listing>, 
         }
     });
     picked
-}
-
-/// The tag of a feature as a text holds it: `-liga`, `aalt=2`.
-fn tag_of(feature: &str) -> &str {
-    feature.strip_prefix('-').unwrap_or(feature).split('=').next().unwrap_or_default()
-}
-
-/// Whether `tag` is on in a text with these features.
-fn is_on(features: &[String], tag: &str) -> bool {
-    match features.iter().rev().find(|feature| tag_of(feature) == tag) {
-        Some(feature) => !feature.starts_with('-') && !feature.ends_with("=0"),
-        None => effects::default_on(tag),
-    }
-}
-
-/// `features` with `tag` on or off. What is as it would be by itself is not written down.
-fn with(features: &[String], tag: &str, on: bool) -> Vec<String> {
-    let mut out: Vec<String> = features.iter().filter(|feature| tag_of(feature) != tag).cloned().collect();
-    if on != effects::default_on(tag) {
-        out.push(if on { tag.to_string() } else { format!("-{tag}") });
-    }
-    out
 }
 
 #[cfg(test)]

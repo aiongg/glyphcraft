@@ -21,7 +21,8 @@ keyboard again. Titles that do not fit are in “…”, and in a very narrow wi
 The font's name lists the open fonts and projects, to go from one to another (`frame/font_menu.rs`); with one of them open it
 is plain words.
 
-The panes go off and on together with the button in the bar, `\` and Window › Palette, and one by one with View › Left
+The panes go off and on together with F, `\`, Window › Palette and a button, which is in the bar and in Edit in the row under
+the canvas, and one by one with View › Left
 Pane and Right Pane, which are greyed out in a place without that pane. View › Split Window shows a second place beside
 the first, whose head has a list of the places and a button that closes it. View › Reset Window puts the window back to how
 it starts and stays in the place (`frame/pane_switches.rs`). Edit has a dock with panels instead of the two panes
@@ -118,7 +119,7 @@ one comes back to the window.
 | `key` | what a plain key does here. Name the key in the tooltip of the control that does the same, or in its row of a menu |
 | `read` | making ready what you keep for each font, before anybody asks for it: called whenever the window reads the font while the place shows. Another font may come before you show this one, so give nothing up here |
 | `line`, `lead` | for the place whose lines have places of their own on the axes, which is Edit: the line in use and where it stands, and what the strip, a command or the linked side asks of it (`edit/asked.rs`) |
-| `carry` | taking along what you remember by its place on the axes or by its number in the font. Every place that was made is told of each font that is read, also one that does not show |
+| `carry` | taking along what you remember by its place on the axes, by a glyph's name or by its number in the font. Every place that was made is told of each change of the font once, in their order, with the font before and after (`FontChange`), also one that does not show. What has an id needs nothing; a row without one goes through `carry::row_in`, when `carry::moves_rows` says so |
 | `another_font` | forgetting what is picked, open or half typed in the font of before: another one came to the front. Every place that was made is told, also one that does not show, after its `settle` |
 | `open` | going to a thing of this place, from `cx.go("edit", json!({"tool": "space", "glyph": "n", "side": "left"}))` |
 | `settle` | forgetting your drag: the window made the change you had open an undo step |
@@ -365,7 +366,8 @@ the ranking by speakers are the owner's decision; keep them.
   there on. In such a name figures and `.` count as signs. Enter opens the first letter found of those
   that show; Escape empties the field and gives the keyboard back to the letters.
 - **A letter the font lacks** is added by Enter, over the letters and in the search field. While Enter does it where the
-  keyboard is, a button under the letters names what is added and does the same (`Glyphs::says_adds`). What a person may
+  keyboard is, a button under the letters names what is added and does the same (`Glyphs::says_adds`), unless Properties
+  shows with its own button for it. What a person may
   not have wanted is told with `PlaceCx::say_undo`: its button takes that step back while it is the last one. What a
   place says in `Place::answer` stands in the place of the notice of the command, unless the command failed.
 - **Enter and Space on the paper count as a click** for egui: ask `canvas.clicked_by(PointerButton::Primary)` for a press.

@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 use super::behind::{self, Source};
 use super::special::{self, TAG};
 use super::tree::{Item, Key, versions};
-use super::{Layers, PaneWords, Peek, StepWords, batch, edit_sketch, joined, name_of, note, shown, step, take};
+use super::{Layers, PaneWords, Peek, StepWords, batch, edit_sketch, joined, name_of, note, shown, step, take, trace};
 use crate::app::targets::no_drawing;
 use crate::app::tongue::Tongue;
 use crate::places::PlaceCx;
@@ -221,7 +221,7 @@ impl Layers {
                 select_layer(cx, glyph, master);
                 edit_sketch(cx, true);
             }
-            Key::Picture => cx.old_window().tools.image = true,
+            Key::Picture => crate::canvas::images::select(cx.old_window()),
             Key::Behind(_) | Key::Group(_) | Key::Colors | Key::Background => select(cx, Selection::new()),
         }
     }
@@ -355,9 +355,7 @@ impl Layers {
             }
             (Key::Behind(a), Key::Behind(b)) => {
                 let order: Vec<usize> = (0..self.behind.entries.len()).collect();
-                let old = self.behind.entries.clone();
-                self.behind.entries = moved(&order, a, b, edge).iter().filter_map(|i| old.get(*i).cloned()).collect();
-                self.rows.clear();
+                self.arrange_behind(&moved(&order, a, b, edge));
             }
             (Key::Shape(id, a), Key::Shape(_, b)) => {
                 let order: Vec<usize> = (0..layer(glyph, id).map_or(0, |l| l.shapes.len())).collect();
@@ -437,6 +435,21 @@ impl Layers {
             Some(command) if of_shapes => edit_selecting_none(cx, command),
             Some(command) => cx.edit(command),
             None => {}
+        }
+    }
+
+    /// Of the glyphs and styles behind those at the places `order` stay, in this order. The rows that are selected stay on their own
+    /// ones, and Properties with them.
+    fn arrange_behind(&mut self, order: &[usize]) {
+        let old = std::mem::take(&mut self.behind.entries);
+        self.behind.entries = order.iter().filter_map(|i| old.get(*i).cloned()).collect();
+        let now = |was: usize| order.iter().position(|i| *i == was);
+        self.rows = std::mem::take(&mut self.rows)
+            .into_iter()
+            .filter_map(|key| if let Key::Behind(i) = key { now(i).map(Key::Behind) } else { Some(key) })
+            .collect();
+        if let Some(Chosen::Behind(i)) = &self.selected {
+            self.selected = i.parse().ok().and_then(now).map(|i| Chosen::Behind(i.to_string()));
         }
     }
 
@@ -593,7 +606,7 @@ impl Layers {
             ("base" | "users" | "decompose", Key::Shape(on, i)) => {
                 let Some(Shape::Component(c)) = layer(glyph, on).and_then(|l| l.shapes.get(*i)) else { return };
                 match picked {
-                    "base" => cx.hold(&c.glyph),
+                    "base" => cx.run("component.editBaseGlyph", json!({ "in": glyph.name, "layer": on, "side": "foreground", "component": i })),
                     "users" => self.users = Some(c.glyph.as_str().into()),
                     _ => cx.run("component.decompose", json!({ "glyph": glyph.name, "layer": on, "components": [i] })),
                 }
@@ -606,9 +619,9 @@ impl Layers {
                 batch(cx, PaneWords::english().outline.as_str(), across(glyph, master, true, &shapes_of(glyph, master, true)));
             }
             ("trace", _) => {
-                if let Some(on) = shown(&font, cx, glyph) {
-                    cx.run("glyph.autotraceImage", json!({ "glyphs": [glyph.name], "layer": on }));
-                }
+                self.press(cx, glyph, master, &[], Key::Picture, egui::Modifiers::NONE);
+                trace::unfold(cx);
+                cx.fire(CommandRef::with_params("window.togglePanel", json!({ "panel": "edit.properties", "show": true })));
             }
             ("replace", _) => {
                 if let Some(on) = shown(&font, cx, glyph) {
@@ -750,7 +763,8 @@ impl Layers {
         if let Some(Some(name)) = picked {
             let from = Source::Style(name);
             if let Some(at) = self.behind.entries.iter().position(|e| e.from == from) {
-                self.behind.entries.remove(at);
+                let others: Vec<usize> = (0..self.behind.entries.len()).filter(|i| *i != at).collect();
+                self.arrange_behind(&others);
             } else {
                 self.put_behind(ui, cx, (from, None, behind::Edge::Left), (1, false));
             }

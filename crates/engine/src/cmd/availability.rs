@@ -52,6 +52,7 @@ pub const SWITCHES: &[&str] = &[
     "view.showPathDirection",
     "view.showMetrics",
     "view.showMetricsNames",
+    "view.showAlignmentZones",
     "view.showInfo",
     "view.showBackground",
     "view.showGuides",
@@ -88,6 +89,7 @@ pub const SWITCHES: &[&str] = &[
     "view.setSpacingCutOff",
     "path.editBackground",
     "path.togglePowerNudge",
+    "path.toggleMoveAlongSlant",
     "window.palette",
     "window.previewPanel",
     "view.animateAxis",
@@ -95,13 +97,15 @@ pub const SWITCHES: &[&str] = &[
     "view.leftPane",
     "view.rightPane",
     "view.splitWindow",
+    "view.oneGlyph",
 ];
 
 /// The state of the switch the command `id` flips when the session holds it: the view switches, the side the Edit View
-/// tab edits, and Power Nudge, a user setting. `None` for a switch of the window's own (its panels) and for any other command.
+/// tab edits, and Power Nudge and Move Along Slant, user settings. `None` for a switch of the window's own (its panels) and for any other command.
 pub(super) fn switch_state(s: &Session, id: &str) -> Option<bool> {
     match id {
         "path.togglePowerNudge" => Some(s.settings().get_bool(super::drag_aids::POWER_NUDGE_SETTING).unwrap_or(false)),
+        "path.toggleMoveAlongSlant" => Some(s.settings().get_bool(super::drag_aids::ALONG_SLANT_SETTING).unwrap_or(false)),
         // The tabs of a window are its own, and so is the side they edit.
         "path.editBackground" if s.tabs_are_the_windows() => None,
         "path.editBackground" => {

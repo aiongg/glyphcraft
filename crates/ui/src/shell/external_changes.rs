@@ -153,14 +153,30 @@ fn open_for(app: &mut GlyphCraftApp, docs: &[u64]) -> Result<usize, String> {
         return failed.map_or(Ok(0), Err);
     }
     let st = &mut app.view.extensions.external;
-    for font in found {
-        st.fonts.retain(|f| f.doc != font.doc);
-        st.fonts.push(font);
-    }
+    list(st, found, if let [one] = docs { Some(*one) } else { None });
     st.open = true;
-    st.selected = st.selected.min(st.fonts.len().saturating_sub(1));
-    refresh_lines(st);
     Ok(st.fonts.len())
+}
+
+/// Lists `found` too. The document `asked` for shows, else the one that showed; while that is the same one, what the person
+/// left out stays left out.
+fn list(st: &mut ExternalChanges, found: Vec<ChangedFont>, asked: Option<u64>) {
+    let shown = st.fonts.get(st.selected).map(|f| f.doc);
+    for font in found {
+        match st.fonts.iter_mut().find(|f| f.doc == font.doc) {
+            Some(there) => *there = font,
+            None => st.fonts.push(font),
+        }
+    }
+    let place = |doc: u64| st.fonts.iter().position(|f| f.doc == doc);
+    let selected = asked.and_then(place).or_else(|| shown.and_then(place)).unwrap_or(0);
+    let same = st.fonts.get(selected).map(|f| f.doc) == shown;
+    st.selected = selected;
+    let unticked = std::mem::take(&mut st.unticked);
+    refresh_lines(st);
+    if same {
+        st.unticked = unticked;
+    }
 }
 
 /// Runs `file.reviewExternalChanges` on the document with this id.
@@ -187,7 +203,7 @@ pub fn run(app: &mut GlyphCraftApp, params: &Value) -> Result<(), String> {
     let result = act(app, params);
     let st = &mut app.view.extensions.external;
     match &result {
-        Err(e) => st.note = Some(crate::app::plain_text::message(e).into_owned()),
+        Err(e) => st.note = Some(crate::app::plain_text::without_command(e).into_owned()),
         Ok(()) => listed.extend(taken_in),
     }
     // What left the list was dealt with and is not told any more, also when another font failed. Closed without an
@@ -450,7 +466,7 @@ fn part_label(part: &str) -> &str {
 
 #[cfg(test)]
 mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
     use std::sync::Arc;
 
@@ -467,6 +483,27 @@ mod tests {
 
     fn keys(app: &GlyphCraftApp) -> Vec<String> {
         app.view.extensions.external.lines.iter().filter_map(|l| if let Line::Item(i) = l { Some(i.key.clone()) } else { None }).collect()
+    }
+
+    #[test]
+    fn the_font_asked_for_shows_and_one_that_goes_on_showing_keeps_its_ticks() {
+        let font = |doc: u64| ChangedFont { doc, title: String::new(), modified: false, report: json!({}) };
+        for (listed, selected, found, asked, shows, keeps) in [
+            (&[0_u64; 0][..], 0, &[7][..], None, 7, false),
+            // Another font is asked for.
+            (&[1, 2], 0, &[3], Some(3), 3, false),
+            (&[1, 2], 0, &[2], Some(2), 2, false),
+            // The one that shows is read again, by itself and with the others.
+            (&[1, 2], 0, &[1], Some(1), 1, true),
+            (&[1, 2, 3], 1, &[1, 2, 3], None, 2, true),
+        ] {
+            let fonts = listed.iter().map(|doc| font(*doc)).collect();
+            let mut st = ExternalChanges { fonts, selected, unticked: ["g:A".to_string()].into(), ..ExternalChanges::default() };
+            list(&mut st, found.iter().map(|doc| font(*doc)).collect(), asked);
+            let what = format!("{listed:?}, {found:?} found");
+            assert_eq!((st.fonts[st.selected].doc, st.unticked.contains("g:A")), (shows, keeps), "{what}");
+            assert_eq!(st.fonts.iter().filter(|f| f.doc == shows).count(), 1, "{what}");
+        }
     }
 
     #[test]

@@ -113,6 +113,11 @@ impl CapHint {
         Self { name: name.into(), shape, node, scale: Vec2::new(1.0, 1.0), alignment: CornerAlignment::Left, fit: false }
     }
 
+    /// The cap `name` as it is hung on a stroke end: as wide as the end and along it, so that both of its ends meet the stroke.
+    pub fn fitted(name: impl Into<String>, shape: usize, node: usize) -> Self {
+        Self { alignment: CornerAlignment::Both, fit: true, ..Self::new(name, shape, node) }
+    }
+
     /// The stored `options`: the alignment, plus [`CAP_FIT_BIT`] with Fit on.
     pub fn options(&self) -> i64 {
         self.alignment.option() + if self.fit { CAP_FIT_BIT } else { 0 }
