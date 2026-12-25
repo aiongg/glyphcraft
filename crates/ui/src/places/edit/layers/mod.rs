@@ -252,7 +252,8 @@ impl Layers {
         }
         // Nor does a layer that is gone, or one of another weight, stay among the rows.
         let font = Arc::clone(&cx.view.doc.font);
-        if let Some((glyph, master)) = font.glyph(&cx.focus.glyph).zip(cx.view.weight().and_then(|w| w.drawn.as_deref())) {
+        let drawn = cx.view.weight().and_then(|w| w.drawn.clone());
+        if let Some((glyph, master)) = font.glyph(&cx.focus.glyph).zip(drawn.as_deref()) {
             let there = |id: &str| id == master || glyph.layers.iter().any(|l| l.id == id && l.master == master);
             self.rows.retain(|row| act::layer_of(row, master).is_none_or(there));
             // A locked shape, which only its row shows as selected, gives way to what is selected on the canvas.
