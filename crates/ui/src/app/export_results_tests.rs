@@ -50,6 +50,8 @@ fn the_persons_results_are_not_told_to_a_request() {
             assert_eq!(text == crate::control::TO_THE_PERSON, hidden, "{row}");
         }
         assert_eq!((&row["group"], &row["reveals"]), (&json!("error"), &json!("glyph")), "{row}");
+        let revealed = request.run(|| t.app.run_now(reveal_msg(0), false));
+        assert_eq!(revealed.is_err(), hidden, "{revealed:?}");
     }
     let _ = std::fs::remove_dir_all(&dir);
 }

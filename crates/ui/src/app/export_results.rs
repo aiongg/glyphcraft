@@ -384,6 +384,10 @@ fn character(code: &str, line: usize, column: usize) -> usize {
 
 /// Shows what row `at` is about.
 fn reveal(app: &mut GlyphCraftApp, at: usize) -> Result<(), String> {
+    // What becomes of it would tell a request what the row hides from it ([`inspect`]).
+    if app.view.export_results.persons && file_access::current().is_some() {
+        return Err("these are the results of an export of the person's: a request confined to folders cannot reveal them".into());
+    }
     let row = app.view.export_results.rows.get(at).ok_or_else(|| format!("the export results have no row {at}"))?;
     let target = row.target.clone().ok_or("this row names no glyph, feature code or file")?;
     let run = |app: &mut GlyphCraftApp, id: &str, params: Value| app.apply_msg(GlyphCraftApp::route(CommandRef::with_params(id, params)));
