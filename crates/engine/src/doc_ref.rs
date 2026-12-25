@@ -137,7 +137,7 @@ pub const PARAMS: &[(&str, &[&str])] = &[
     ("cid.editSubfonts", &["insert"]),
     ("compareFamily.report", &["documents[]"]),
     ("compareFonts.*", &["left.document", "right.document"]),
-    ("document.takeFrom", &["document"]),
+    ("document.takeFrom", &["sourceDocument"]),
     ("file.exportAll", &["documents[]"]),
     ("file.exportCheck", &["document"]),
     ("file.exportSettings", &["document"]),

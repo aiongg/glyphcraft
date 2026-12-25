@@ -9,21 +9,29 @@
 //! automatic alignment would put them stay where they are ([`crate::stated_placement`]). The letters built from a taken
 //! one follow after the command, as after every other. One that looks as it does there already, and that following would
 //! move away from it, is held in place: taking a letter makes no new difference.
+//!
+//! A letter the document lacks brings more than its drawings: the layers beside them that have a part in the font come too, on the axes
+//! of the document ([`Matched::beside`]).
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Weak};
+use std::sync::{Arc, OnceLock, Weak};
 
 use glyphcraft_compile::drawing::shown_outline;
 use glyphcraft_components::align::{AlignMode, aligned_components};
 use glyphcraft_geom::{BezPath, Shape as _};
 use glyphcraft_hinting::Renumbered;
 use glyphcraft_interp::places::Places;
+use glyphcraft_model::alternates::in_plain_form;
+use glyphcraft_model::attach::used_glyph;
 use glyphcraft_model::glyphdata::GlyphData;
-use glyphcraft_model::{Font, Glyph, KernGroups, KernWrite, Layer, Master, Shape, SourceFormat};
+use glyphcraft_model::plist::{Str, Value as PlistValue};
+use glyphcraft_model::{Axis, Font, Glyph, Hint, KernGroups, KernWrite, Layer, LayerAttrs, Master, Shape, SourceFormat};
 use glyphcraft_spacing::kerning::{Direction, GroupSide, Position, Side, facing, members};
 
-use crate::cmd::merged_layers::leave_out_crowded;
+use crate::cmd::layers::new_layer_id;
+use crate::cmd::merged_layers::{leave_out_crowded, say_on};
+use crate::interp_cache::parts_of;
 use crate::io::Stamp;
 use crate::stated_placement::{Copies, ROUNDING};
 use crate::{EngineError, Result, Session, image_carry};
@@ -191,16 +199,20 @@ pub(crate) fn masters_in_common(now: &Font, then: &Font, one_document: bool) -> 
     now.masters.iter().filter_map(|a| found.get(a.id.as_str()).map(|b| (a.id.clone(), (*b).to_string()))).collect()
 }
 
-/// The names of the parts of `glyph`, in any drawing.
+/// The names of the parts of `glyph`, in any drawing: its components, and the corners, caps, segments and brushes on its outlines.
 pub fn parts(glyph: &Glyph) -> impl Iterator<Item = &str> {
-    glyph.layers.iter().filter(|l| l.is_master_layer()).flat_map(parts_of_layer)
+    glyph.layers.iter().filter(|l| l.is_master_layer()).flat_map(parts_of)
 }
 
-fn parts_of_layer(layer: &Layer) -> impl Iterator<Item = &str> {
-    layer.shapes.iter().filter_map(|s| match s {
-        Shape::Component(c) => Some(c.glyph.as_str()),
-        _ => None,
-    })
+/// A layer beside the drawings of a letter that comes with it from a font that is no other state of the document.
+struct Beside<'g> {
+    /// The master of the document it goes to.
+    master: String,
+    layer: &'g Layer,
+    /// Its id in the document.
+    id: String,
+    /// What it is, on the axes of the document.
+    attrs: LayerAttrs,
 }
 
 /// The document's font and another one, with the letters and drawings that go together.
@@ -219,16 +231,24 @@ pub struct Matched<'f> {
     pub loose: bool,
     /// How far two values lie apart that count as one.
     pub near: f64,
+    /// For each axis of the font the place of the one it goes together with there: it has its tag, and the drawings both have stand at
+    /// the same place on it.
+    axes: Vec<Option<usize>>,
+    /// The layers some component there is drawn from, by their letter and id. Read once it is asked for.
+    drawn_from: OnceLock<HashSet<(&'f str, &'f str)>>,
 }
 
 impl<'f> Matched<'f> {
     pub fn of(now: &'f Font, then: &'f Font) -> Matched<'f> {
         let compiled = |f: &Font| f.source.format == SourceFormat::Binary;
         let loose = compiled(now) != compiled(then);
+        let masters = masters(now, then);
         let mut out = Matched {
             now,
             then,
-            masters: masters(now, then),
+            axes: axes_together(now, then, &masters),
+            drawn_from: OnceLock::new(),
+            masters,
             both: Vec::with_capacity(now.glyphs.len()),
             new: Vec::new(),
             gone: Vec::new(),
@@ -416,6 +436,17 @@ pub enum Parts {
     Differing,
 }
 
+/// The place in the axes of `then` of each axis of `now` that goes together with one ([`Matched::axes`]).
+fn axes_together(now: &Font, then: &Font, masters: &[(String, String)]) -> Vec<Option<usize>> {
+    let pairs = || masters.iter().filter_map(|(here, there)| Some((now.master(here).ok()?, then.master(there).ok()?)));
+    let of = |(i, axis): (usize, &Axis)| {
+        let there = then.axes.iter().position(|other| other.tag == axis.tag)?;
+        let same = |(a, b): (&Master, &Master)| (a.location.design(&now.axes, i) - b.location.design(&then.axes, there)).abs() < EXACT;
+        pairs().all(same).then_some(there)
+    };
+    now.axes.iter().enumerate().map(of).collect()
+}
+
 /// What is taken when letters of the other font are.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Plan {
@@ -423,6 +454,8 @@ pub struct Plan {
     pub letters: Vec<String>,
     /// The parts that come along, by their names there.
     pub along: Vec<String>,
+    /// For each part that comes along a letter that is made of it. By their names there.
+    pub needed_by: HashMap<String, String>,
     /// The letters of the font that change too, because they are built from one that is taken.
     pub follow: Vec<String>,
     /// Letters built from one that is taken that look as they do there already, and that following would change: they are
@@ -442,7 +475,8 @@ impl Matched<'_> {
         let mut out = Plan::default();
         let mut black = BLACK;
         // Whether a letter that is taken gets the layers beside its drawings too, as `take` does it.
-        let layered = |added: bool| kin && (added || only.is_none());
+        let layered = |added: bool| added || (kin && only.is_none());
+        let plain = plain(self.then, kin);
         // By the names there: the letters met, and those whose parts are looked at, with whether their other layers come.
         // By the names here: what changes.
         let mut met: HashSet<&str> = HashSet::new();
@@ -468,11 +502,14 @@ impl Matched<'_> {
         while let Some((name, others)) = names.get(at).copied().filter(|_| with != Parts::Leave) {
             at += 1;
             let Some(glyph) = self.then.glyph(name).filter(|_| names.len() < MAX_PARTS) else { continue };
-            for part in self.parts_taken(glyph, others) {
+            // The layers of a letter that is added are those of the plain form.
+            let glyph = plain.as_ref().filter(|_| others).and_then(|font| font.glyph(name)).unwrap_or(glyph);
+            for part in self.parts_taken(glyph, others, kin) {
                 let Some(old) = self.then.glyph(part).filter(|g| met.insert(g.name.as_str())) else { continue };
                 let Some(here) = self.here(&old.name) else {
                     names.push((old.name.as_str(), layered(true)));
                     out.along.push(old.name.clone());
+                    out.needed_by.insert(old.name.clone(), name.to_string());
                     continue;
                 };
                 if with == Parts::Missing {
@@ -487,6 +524,7 @@ impl Matched<'_> {
                     out.locked_parts.push(here.name.clone());
                 } else {
                     out.along.push(old.name.clone());
+                    out.needed_by.insert(old.name.clone(), name.to_string());
                     changed.insert(&here.name);
                 }
             }
@@ -526,9 +564,78 @@ impl Matched<'_> {
 
     /// The parts of `glyph` of the other font: those of its drawings, and with `others` those of the layers beside them
     /// that come with it.
-    fn parts_taken<'g>(&'g self, glyph: &'g Glyph, others: bool) -> impl Iterator<Item = &'g str> {
-        let comes = move |l: &&Layer| l.is_master_layer() || (others && self.masters.iter().any(|(_, there)| *there == l.master));
-        glyph.layers.iter().filter(comes).flat_map(parts_of_layer)
+    fn parts_taken<'g>(&self, glyph: &'g Glyph, others: bool, kin: bool) -> Vec<&'g str> {
+        let drawings = glyph.layers.iter().filter(|l| l.is_master_layer()).flat_map(parts_of);
+        if !others {
+            return drawings.collect();
+        }
+        if !kin {
+            return drawings.chain(self.beside(glyph).0.into_iter().flat_map(|one| parts_of(one.layer))).collect();
+        }
+        let comes = |l: &&Layer| l.is_master_layer() || self.masters.iter().any(|(_, there)| *there == l.master);
+        glyph.layers.iter().filter(comes).flat_map(parts_of).collect()
+    }
+
+    /// The master there whose drawing of `old`, a letter the font lacks, the master `here` gets, and whether the two go together. One that
+    /// goes with none, or with one that has no drawing of it, gets the drawing of the master that font starts from, else the first one there
+    /// is.
+    fn source<'g>(&self, old: &'g Glyph, here: &str) -> Option<(&'g str, bool)> {
+        let of = |id: &str| old.layer(id).map(|layer| layer.id.as_str());
+        let own = self.masters.iter().find(|(a, _)| a == here).and_then(|(_, there)| of(there));
+        own.map(|id| (id, true)).or_else(|| self.then.masters.iter().find_map(|master| of(&master.id)).map(|id| (id, false)))
+    }
+
+    /// The layers beside the drawings of `old`, a letter the font lacks, that come with it from a font that is no other state of this one,
+    /// and whether an intermediate or alternate one stays behind.
+    ///
+    /// - The poles of a smart glyph, color layers and bitmaps go with the drawing of their master, to every master that gets it. A color of a
+    ///   palette keeps its number.
+    /// - An intermediate layer comes where its master has one that goes with it, an alternate one wherever the drawing goes, both only when
+    ///   the axes they are about go together.
+    /// - A kept version and a layer to draw on have no part in the font and stay behind, but for one that a component is drawn from.
+    fn beside<'g>(&self, old: &'g Glyph) -> (Vec<Beside<'g>>, bool) {
+        let others = || old.layers.iter().filter(|l| !l.is_master_layer());
+        let mut out: Vec<Beside<'g>> = Vec::new();
+        if others().next().is_none() {
+            return (out, false);
+        }
+        let mut taken: HashSet<String> = self.now.masters.iter().map(|m| m.id.clone()).chain(old.layers.iter().map(|l| l.id.clone())).collect();
+        for here in self.now.masters.iter() {
+            let Some((there, goes_with)) = self.source(old, &here.id) else { continue };
+            for layer in others().filter(|l| l.master == there) {
+                if layer.is_backup_layer() && !self.drawn_from().contains(&(old.name.as_str(), layer.id.as_str())) {
+                    continue;
+                }
+                let mut attrs = layer.info.attrs.clone();
+                if is_bound(layer) && ((!goes_with && !attrs.coordinates.is_empty()) || !self.say_here(&mut attrs, there)) {
+                    continue;
+                }
+                // Fonts that have nothing to do with each other name their masters alike, so a layer there can have the id of a master here.
+                let keeps = goes_with && !self.now.masters.iter().any(|m| m.id == layer.id);
+                let id = if keeps { Some(layer.id.clone()) } else { new_layer_id(&format!("{}|{}", layer.id, here.id), |id| taken.contains(id)) };
+                let Some(id) = id else { continue };
+                taken.insert(id.clone());
+                out.push(Beside { master: here.id.clone(), layer, id, attrs });
+            }
+        }
+        let came: HashSet<&str> = out.iter().map(|one| one.layer.id.as_str()).collect();
+        let behind = others().any(|l| is_bound(l) && !came.contains(l.id.as_str()));
+        (out, behind)
+    }
+
+    /// Says on the axes of the font what `attrs`, of a layer of the master `there`, say of a place on those of the other one. `false` where
+    /// these do not go together.
+    fn say_here(&self, attrs: &mut LayerAttrs, there: &str) -> bool {
+        let own = self.then.master(there).map(|m| m.location.in_order(&self.then.axes).into_owned()).unwrap_or_default();
+        say_on(attrs, (&*self.then.axes, own.as_slice()), &self.now.axes, &self.axes)
+    }
+
+    fn drawn_from(&self) -> &HashSet<(&str, &str)> {
+        self.drawn_from.get_or_init(|| {
+            let shapes = self.then.glyphs.iter().flat_map(|g| &g.layers).flat_map(|l| &l.shapes);
+            let from = shapes.filter_map(|s| if let Shape::Component(c) = s { Some((c.glyph.as_str(), c.info.master_id.as_deref()?)) } else { None });
+            from.collect()
+        })
     }
 
     /// The letters of `plan` the font lacks.
@@ -539,13 +646,14 @@ impl Matched<'_> {
     /// Takes the letters of `plan` over into `font`, the font [`Matched::now`] on its way to change, whose numbers the axes of
     /// [`Matched::then`] have: at the drawing `only`
     /// of it, or at all of them. `kin` says that both are the same font at different times, so that everything else a
-    /// letter holds comes back with it. Returns the layers that came whole, with their hints and guides, and the letters with a layer that
-    /// comes back where another source of the letter stands by now: that layer is left out of interpolation.
-    pub(crate) fn take(&self, font: &mut Font, data: &GlyphData, plan: &Plan, only: Option<&str>, kin: bool) -> (Renumbered, Vec<String>) {
+    /// letter holds comes back with it.
+    pub(crate) fn take(&self, font: &mut Font, data: &GlyphData, plan: &Plan, only: Option<&str>, kin: bool) -> Taken {
         let keyed = image_carry::keyed(self.then);
         let from = keyed.as_ref().unwrap_or(self.then);
+        let plain = plain(from, kin);
         let copies = Copies::new(self.then, self.now, data);
-        let mut taking = Taking { matched: self, from, kin, copies, places: Places::of(font), done: Renumbered::default(), left_out: Vec::new() };
+        let (plain, places) = (plain.as_ref().unwrap_or(from), Places::of(font));
+        let mut taking = Taking { matched: self, from, plain, kin, copies, places, out: Taken::default() };
         let mut codes: HashSet<u32> = font.glyphs.iter().flat_map(|g| g.unicodes.iter().copied()).collect();
         // Parts first: a letter that is added needs what it is made of.
         for name in plan.along.iter().chain(&plan.letters) {
@@ -578,8 +686,30 @@ impl Matched<'_> {
         if keyed.is_some() {
             image_carry::settle(font, &self.then.files);
         }
-        (taking.done, taking.left_out)
+        taking.out
     }
+}
+
+/// `font` with each master layer holding the main design, where it is not so and the font is no other state of the document: a letter that
+/// is added may have to do without its alternate layers.
+fn plain(font: &Font, kin: bool) -> Option<Font> {
+    if kin { None } else { in_plain_form(font) }
+}
+
+/// Whether `layer` says something of a place on the axes: it is an intermediate or an alternate one.
+fn is_bound(layer: &Layer) -> bool {
+    !layer.info.attrs.coordinates.is_empty() || !layer.info.attrs.axis_rules.is_empty()
+}
+
+/// What came of taking letters over.
+#[derive(Default)]
+pub(crate) struct Taken {
+    /// The layers that came whole, with their hints and guides.
+    pub done: Renumbered,
+    /// The letters with a layer that came where another source of the letter stands by now: that layer is left out of interpolation.
+    pub crowded: Vec<String>,
+    /// The letters that were added without all their intermediate and alternate layers.
+    pub behind: Vec<String>,
 }
 
 /// The letters built from one of `names`, at any depth, without those themselves, in the order of the font.
@@ -607,12 +737,13 @@ struct Taking<'m, 'f> {
     matched: &'m Matched<'f>,
     /// The other font, with its images named so that they can go to another document.
     from: &'m Font,
+    /// The same font for the letters that are added ([`plain`]).
+    plain: &'m Font,
     kin: bool,
     copies: Copies,
     /// Where the masters of the document stand.
     places: Places,
-    done: Renumbered,
-    left_out: Vec<String>,
+    out: Taken,
 }
 
 impl Taking<'_, '_> {
@@ -631,21 +762,59 @@ impl Taking<'_, '_> {
             out.forget_ids();
         }
         (out.id, out.master) = (id.to_string(), master.to_string());
-        out.shapes.iter_mut().for_each(|s| self.rename(s));
+        out.shapes.iter_mut().for_each(|s| self.rename(s, master));
+        if self.renames(&out.info.hints) {
+            self.rename_used(&mut out.info.hints);
+        }
         if out.info.background.is_some()
             && let Some(background) = &mut out.info.background
         {
-            background.shapes.iter_mut().for_each(|s| self.rename(s));
+            background.shapes.iter_mut().for_each(|s| self.rename(s, master));
+            self.rename_used(&mut background.hints);
         }
         out
     }
 
-    fn rename(&self, shape: &mut Shape) {
+    fn renames(&self, hints: &[Hint]) -> bool {
+        hints.iter().filter_map(used_glyph).any(|(_, name)| self.matched.renamed.contains_key(name))
+    }
+
+    /// Calls the corners, caps, segments and brushes of `hints` as the font calls them.
+    fn rename_used(&self, hints: &mut [Hint]) {
+        for hint in hints {
+            let Some(name) = used_glyph(hint).and_then(|(_, name)| self.matched.renamed.get(name).copied()) else { continue };
+            if let PlistValue::Dict(entries) = &mut hint.value {
+                entries.insert("name", PlistValue::String(Str::new(name)));
+            }
+        }
+    }
+
+    /// The id here of the layer `pinned` of the letter `name` of the other font, for a component on the master `master`: a layer beside the
+    /// drawings of a letter that is added.
+    fn layer_here(&self, name: &str, pinned: &str, master: &str) -> Option<String> {
+        if self.kin || self.matched.here(name).is_some() {
+            return None;
+        }
+        let (beside, _) = self.matched.beside(self.plain.glyph(name)?);
+        let of = |one: &&Beside<'_>| one.layer.id == pinned;
+        beside.iter().filter(of).find(|one| one.master == master).or_else(|| beside.iter().find(of)).map(|one| one.id.clone())
+    }
+
+    /// Calls the letter the component `shape` is made of as the font calls it, and the layer it is drawn from. It stands on the master
+    /// `master` of the font.
+    fn rename(&self, shape: &mut Shape, master: &str) {
         let Shape::Component(part) = shape else { return };
+        let there = part.glyph.clone();
         if let Some(name) = self.matched.renamed.get(part.glyph.as_str()) {
             part.glyph = (*name).to_string();
         }
         let Some(pinned) = part.info.master_id.as_deref() else { return };
+        if self.master_here(pinned).is_none()
+            && let Some(id) = self.layer_here(&there, pinned, master)
+        {
+            part.info.master_id = Some(id);
+            return;
+        }
         match self.master_here(pinned) {
             Some(here) if here != pinned => part.info.master_id = Some(here.to_string()),
             None if !self.kin => {
@@ -660,7 +829,7 @@ impl Taking<'_, '_> {
     fn put(&mut self, glyph: &mut Glyph, old: &Glyph, here: &str, there: &str) {
         let Some(layer) = old.layer(there) else { return };
         let layer = self.layer(old, layer, here, here);
-        self.done.put_back(&glyph.name, here);
+        self.out.done.put_back(&glyph.name, here);
         match glyph.layer_mut(here) {
             Some(mine) => *mine = layer,
             None => glyph.layers.push(layer),
@@ -673,34 +842,71 @@ impl Taking<'_, '_> {
         for layer in old.layers.iter().filter(|l| !l.is_master_layer()) {
             let Some(master) = self.master_here(&layer.master).map(str::to_string) else { continue };
             let layer = self.layer(old, layer, &layer.id, &master);
-            self.done.put_back(&glyph.name, &layer.id);
+            self.out.done.put_back(&glyph.name, &layer.id);
             glyph.layers.push(layer);
         }
+        self.leave_out_crowded(glyph);
+    }
+
+    /// Leaves the intermediate layers of `glyph` that stand where another source of it does out of interpolation.
+    fn leave_out_crowded(&mut self, glyph: &mut Glyph) {
         // The layers under the other masters were there before.
         let back = |l: &Layer| self.matched.masters.iter().any(|(here, _)| *here == l.master);
         if leave_out_crowded(&self.places, &mut glyph.layers, back) {
-            self.left_out.push(glyph.name.clone());
+            self.out.crowded.push(glyph.name.clone());
         }
     }
 
-    /// Adds a letter the font lacks, after the letter it followed. A drawing the other font does not have gets the one it
-    /// starts from, so that the letter is there at every weight. `codes` are the characters the font has letters for.
+    /// Adds the layers of [`Matched::beside`] to `glyph`, the letter `old` on its way into the font.
+    fn put_beside(&mut self, glyph: &mut Glyph, old: &Glyph) {
+        let (beside, behind) = self.matched.beside(old);
+        for one in beside {
+            let mut layer = self.layer(old, one.layer, &one.id, &one.master);
+            if layer.info.attrs != one.attrs {
+                layer.info.attrs = one.attrs;
+            }
+            self.out.done.put_back(&glyph.name, &one.id);
+            glyph.layers.push(layer);
+        }
+        if behind {
+            self.out.behind.push(glyph.name.clone());
+        }
+        self.leave_out_crowded(glyph);
+    }
+
+    /// Adds a letter the font lacks, after the letter it followed. A drawing the other font does not have gets the one of
+    /// [`Matched::source`], so that the letter is there at every weight. `codes` are the characters the font has letters for.
     fn add(&mut self, font: &mut Font, old: &Glyph, codes: &mut HashSet<u32>) {
         if font.glyph(&old.name).is_some() {
             return;
         }
         let mut glyph = Glyph { layers: Vec::new(), ..old.clone() };
-        let start = self.from.default_master().ok().map(|m| m.id.clone());
+        let old = self.plain.glyph(&old.name).map_or(old, |plain| &**plain);
         for master in font.masters.iter() {
-            let there = self.matched.masters.iter().find(|(here, _)| *here == master.id).map(|(_, there)| there.clone());
-            if let Some(there) = there.or_else(|| start.clone()) {
-                self.put(&mut glyph, old, &master.id, &there);
+            // In another state of the font a letter can have had no drawing at a master.
+            let own = self.matched.masters.iter().find(|(here, _)| self.kin && *here == master.id);
+            let there = own.map(|(_, there)| there.as_str()).or_else(|| self.matched.source(old, &master.id).map(|(there, _)| there));
+            match there {
+                Some(there) => self.put(&mut glyph, old, &master.id, there),
+                None => glyph.layers.push(Layer::new(master.id.as_str(), 0.0)),
+            }
+            if !self.kin
+                && let Some(layer) = glyph.layer_mut(&master.id)
+                && is_bound(layer)
+            {
+                let mut attrs = layer.info.attrs.clone();
+                if !there.is_some_and(|there| self.matched.say_here(&mut attrs, there)) {
+                    attrs.coordinates.clear();
+                    attrs.axis_rules.clear();
+                }
+                layer.info.attrs = attrs;
             }
         }
         if self.kin {
             self.put_others(&mut glyph, old);
         } else {
             glyph.file_name = None;
+            self.put_beside(&mut glyph, old);
         }
         glyph.unicodes.retain(|c| codes.insert(*c));
         let before = self.from.glyphs.position(&old.name).and_then(|i| {

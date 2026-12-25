@@ -13,7 +13,7 @@ use glyphcraft_interp::places::Places;
 use glyphcraft_interp::sources::{is_inactive, set_inactive};
 use glyphcraft_model::alternates::in_plain_form;
 use glyphcraft_model::axes::design_value;
-use glyphcraft_model::{Axis, AxisId, AxisRule, Font, Glyph, Layer, LayerAttrs, Master, Missing, PerAxis, Shape};
+use glyphcraft_model::{Axes, Axis, AxisId, AxisRule, Font, Glyph, Layer, LayerAttrs, Master, Missing, PerAxis, Shape};
 
 use super::axis_refs::{TagEdit, edit_glyphs};
 
@@ -99,6 +99,12 @@ pub(crate) fn left_out(glyphs: &[String]) -> Option<String> {
     Some(format!("intermediate layers of {named} stand where another source of the glyph does: they are left out of interpolation"))
 }
 
+/// The warning about `glyphs` that were added from another font without all their intermediate and alternate layers.
+pub(crate) fn stayed_behind(glyphs: &[String]) -> Option<String> {
+    let named = named_glyphs(glyphs)?;
+    Some(format!("intermediate or alternate layers of {named} are left out: the axes or masters of the two fonts do not go together"))
+}
+
 /// The warning about the `glyphs` [`set_aside_crowded`] changed.
 pub(super) fn set_aside(glyphs: &[String]) -> Option<String> {
     let named = named_glyphs(glyphs)?;
@@ -118,11 +124,36 @@ pub(super) fn named_glyphs(glyphs: &[String]) -> Option<String> {
     Some(named)
 }
 
+/// Whether `attrs`, of a layer whose master stands at `own` on `axes`, say something on one of them that is not among `from`: the layer
+/// sits, or applies, somewhere on an axis that does not carry over.
+fn leaves(attrs: &LayerAttrs, (axes, own): (&[Axis], &[f64]), from: &[Option<usize>]) -> bool {
+    (0..axes.len()).filter(|&i| !from.contains(&Some(i))).any(|i| {
+        let away = attrs.coordinates.at_place(axes, i).is_some_and(|v| (v - design_value(own, i)).abs() > SAME_COORDINATE);
+        away || attrs.axis_rules.at_place(axes, i) != AxisRule::default()
+    })
+}
+
+/// Says on the axes `to` what `attrs`, of a layer whose master stands at `own` on `axes`, say of a place on those; `from` is the place in
+/// `axes` of each of `to`, `None` for one that does not carry over. `false`, and nothing changes, where the layer sits, or applies,
+/// somewhere on an axis that does not carry over.
+pub(crate) fn say_on(attrs: &mut LayerAttrs, (axes, own): (&[Axis], &[f64]), to: &Axes, from: &[Option<usize>]) -> bool {
+    if leaves(attrs, (axes, own), from) {
+        return false;
+    }
+    attrs.coordinates = to.at(carried_list(&attrs.coordinates, axes, from));
+    attrs.axis_rules = to.at(carried_list(&attrs.axis_rules, axes, from));
+    true
+}
+
 /// What a layer has per axis said on the axes of a font being made, whose axis at each place is the one `from` gives of `axes`. An
 /// intermediate or alternate layer stays one.
 fn carried<T: Missing<AxisId> + PartialEq>(old: &PerAxis<T>, axes: &[Axis], from: &[Option<usize>]) -> PerAxis<T> {
+    PerAxis::as_read(carried_list(old, axes, from))
+}
+
+fn carried_list<T: Missing<AxisId> + PartialEq>(old: &PerAxis<T>, axes: &[Axis], from: &[Option<usize>]) -> Vec<T> {
     if old.is_empty() {
-        return PerAxis::default();
+        return Vec::new();
     }
     let value = |(place, own): (usize, &Option<usize>)| own.map_or_else(|| T::missing(place), |own| old.at_place(axes, own));
     let mut list: Vec<T> = from.iter().enumerate().map(value).collect();
@@ -132,7 +163,7 @@ fn carried<T: Missing<AxisId> + PartialEq>(old: &PerAxis<T>, axes: &[Axis], from
     if list.is_empty() {
         list.push(T::missing(0));
     }
-    PerAxis::as_read(list)
+    list
 }
 
 /// `font` with what its layers say on its own axes said on `axes`, where its master sits at
@@ -149,12 +180,6 @@ pub(super) fn fit(font: &Font, axes: &[Axis], location: &[f64]) -> Fitted {
         .collect();
     let carries = |i: usize| from.contains(&Some(i));
 
-    let leaves = |attrs: &LayerAttrs| {
-        (0..font.axes.len()).filter(|&i| !carries(i)).any(|i| {
-            let away = attrs.coordinates.at_place(&font.axes, i).is_some_and(|v| (v - design_value(&own, i)).abs() > SAME_COORDINATE);
-            away || attrs.axis_rules.at_place(&font.axes, i) != AxisRule::default()
-        })
-    };
     let mut set_aside = 0usize;
     for gi in 0..out.glyphs.len() {
         let special = |l: &Layer| !l.info.attrs.coordinates.is_empty() || !l.info.attrs.axis_rules.is_empty();
@@ -165,7 +190,7 @@ pub(super) fn fit(font: &Font, axes: &[Axis], location: &[f64]) -> Fitted {
         for layer in g.layers.iter_mut().filter(|l| special(l)) {
             let main = layer.is_master_layer();
             let attrs = &mut layer.info.attrs;
-            if leaves(attrs) {
+            if leaves(attrs, (&*font.axes, own.as_slice()), &from) {
                 set_aside = set_aside.saturating_add(usize::from(!main));
                 attrs.coordinates.clear();
                 attrs.axis_rules.clear();
