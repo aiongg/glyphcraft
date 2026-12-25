@@ -54,6 +54,7 @@ use glyphcraft_model::{Font, Glyph, Layer, Shape};
 use serde_json::{Map, Value, json};
 
 use super::attachment_match::{attached, names_attached, on_other};
+pub use super::clipboard_masters::Open;
 use super::node::{Differs, TOGETHER, differs};
 use super::pathops::same_but_for_direction;
 use super::widths::new_layer_width;
@@ -254,9 +255,10 @@ pub fn pastes_own(font: &Font, params: &Map<String, Value>) -> bool {
     super::clipboard::pastes_own(font, params)
 }
 
-/// Whether the `edit.paste` that `params` ask for, made on every master, has something for another than the one it names.
-pub fn pastes_into_others(font: &Font, params: &Map<String, Value>) -> bool {
-    super::clipboard::pastes_into_others(font, params)
+/// Whether the `edit.paste` that `params` ask for, made on every master, has something for another than the one it names. `open` are
+/// the documents that are open, of which the active one has `font`.
+pub fn pastes_into_others(font: &Font, params: &Map<String, Value>, open: &Open) -> bool {
+    super::clipboard::pastes_into_others(font, params, open)
 }
 
 /// Whether the cut that `params` ask for names nodes, shapes or anchors.

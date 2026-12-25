@@ -15,11 +15,13 @@
 //!   much, or when a cut was kept to the layer in hand. So a paste can tell that it has nothing for a master.
 //! - A layer for which the copy has nothing, because the glyph was empty or built differently there or has a layer at a place
 //!   where the copied one had none, is left alone and named, in the glyph that the copy is from in any case. In another glyph a
-//!   paste with `fillOthers`, which the window sends with Edit All Masters on, gives it the same as the layer in hand, and the
-//!   reply says so. A glyph of the same name in another document is another one. A copy that does not name its glyph counts as
-//!   one from the same.
-//! - The layer in hand always gets something, since the paste is made there: without shapes of its own it gets them as they were
-//!   copied.
+//!   paste with `fillOthers`, which the window sends with Edit All Masters on, gives it the same shapes as the layer in hand, and
+//!   of its anchors those that the layer lacks: an anchor it has stays. The reply says so where that adds something.
+//! - Another glyph is one of another name, or one in another document while the document copied from is open too. Once that is
+//!   closed the name alone counts, since a font that is opened again is another document. So a glyph that was renamed since the
+//!   copy counts as another one. A copy that does not name its glyph counts as one from the same.
+//! - The layer in hand gets the parts as they were copied when the copy has no entry for it. When the entry is empty, as of a
+//!   master that lacked the copied anchor, it gets nothing.
 //! - A copy from a font with other masters, or one that doesn't name the masters, as `edit.copy` makes it without `everyMaster`,
 //!   does not go by this rule: the paste adds to the layer it names, and `matchAdded` can carry that to the others.
 //! - What is neither moved nor scaled goes back to the very coordinates it was copied from, also beside the grid.
@@ -41,6 +43,7 @@ use glyphcraft_model::{Anchor, AxisRule, Font, Glyph, Layer, LayerSide, Master};
 
 use super::every_master::{blends_with, takers};
 use super::node::differs;
+use crate::Session;
 use crate::params::Targets;
 
 /// Most nodes, shapes and anchors a copy holds of the layers beside the one in hand, which are about 2.5 MB of text.
@@ -187,10 +190,11 @@ impl Drawn {
 /// What a layer beside the one in hand gets.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum Gets {
-    /// What the copy has for it. Nothing when all that was copied is an anchor that this master lacked.
+    /// What the copy has for it. Nothing when all that was copied is an anchor that this master lacked, or one that it keeps.
     Own(Drawn),
-    /// The same as the layer in hand, since the copy has nothing for it.
-    Same,
+    /// The same shapes as the layer in hand, since the copy has nothing for it, and of its anchors those with these names, which
+    /// the layer lacks.
+    Same(HashSet<String>),
     /// The copy has nothing for it.
     Nothing,
 }
@@ -201,10 +205,28 @@ pub(super) struct Taker {
     pub gets: Gets,
 }
 
+/// The documents that are open, by their ids.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Open {
+    /// The one a paste goes into.
+    here: Option<u64>,
+    all: Vec<u64>,
+}
+
+impl Open {
+    pub fn of(s: &Session) -> Open {
+        Open { here: s.active().map(|doc| doc.id), all: s.documents().iter().map(|doc| doc.id).collect() }
+    }
+
+    /// Whether `document` is open, and not the one a paste goes into.
+    fn is_beside(&self, document: u64) -> bool {
+        self.here != Some(document) && self.all.contains(&document)
+    }
+}
+
 /// The layer that a paste is made on.
 pub(super) struct Hand<'a> {
-    /// The id of its document, where it is known.
-    pub document: Option<u64>,
+    pub open: &'a Open,
     pub glyph: &'a str,
     pub layer: &'a str,
 }
@@ -212,8 +234,8 @@ pub(super) struct Hand<'a> {
 impl Hand<'_> {
     /// Whether `masters` are of a copy from another glyph.
     fn is_elsewhere(&self, masters: &FragmentMasters) -> bool {
-        let document = masters.document.zip(self.document).is_some_and(|(from, here)| from != here);
-        masters.glyph.as_deref().is_some_and(|from| from != self.glyph || document)
+        let beside = masters.document.is_some_and(|from| self.open.is_beside(from));
+        masters.glyph.as_deref().is_some_and(|from| from != self.glyph || beside)
     }
 }
 
@@ -226,7 +248,8 @@ pub(super) struct Each {
 
 impl Each {
     /// For a paste of `fragment` into the foreground of `hand`, a layer of `font`; `None` when it does not go by this rule. With
-    /// `fill`, in another glyph than the copied one, a layer for which the copy has nothing gets the same as the one in hand.
+    /// `fill`, in another glyph than the copied one, a layer for which the copy has nothing gets the same as the one in hand, but
+    /// keeps the anchors it has.
     pub fn of(font: &Font, fragment: &Fragment, hand: &Hand, fill: bool) -> Option<Each> {
         let masters = fragment.masters.as_ref().filter(|masters| font.masters.len() > 1 && same_masters(font, masters))?;
         let glyph = font.glyph(hand.glyph)?;
@@ -238,22 +261,33 @@ impl Each {
         let fill = fill && hand.is_elsewhere(masters);
         let drawn = |at: &FragmentPlace| drawn_at(fragment, masters, at).filter(|drawn| !(fill && drawn.is_empty()));
         let own = drawn(&place_of(font, layer)?);
+        let (shapes, anchors) = own.as_ref().map_or((&fragment.shapes, &fragment.anchors), |own| (&own.shapes, &own.anchors));
+        let lacks = |id: &str| -> HashSet<String> {
+            let there = glyph.layers.iter().find(|l| l.id == id).map(|l| l.anchors.as_slice()).unwrap_or_default();
+            let there: HashSet<&str> = there.iter().map(|anchor| anchor.name.as_str()).collect();
+            anchors.iter().filter(|anchor| !there.contains(anchor.name.as_str())).map(|anchor| anchor.name.clone()).collect()
+        };
+        let same = |id: &str| {
+            let lacks = lacks(id);
+            if shapes.is_empty() && lacks.is_empty() { Gets::Own(Drawn::default()) } else { Gets::Same(lacks) }
+        };
         let taker = |id: String| {
             let gets = match place(&id).and_then(|at| drawn(&at)) {
                 Some(drawn) => Gets::Own(drawn),
-                None if fill => Gets::Same,
+                None if fill => same(&id),
                 None => Gets::Nothing,
             };
             Taker { layer: id, gets }
         };
-        Some(Each { own, others: takers(font, hand.glyph, hand.layer).into_iter().map(taker).collect() })
+        let others = takers(font, hand.glyph, hand.layer).into_iter().map(taker).collect();
+        Some(Each { own, others })
     }
 
     /// Whether a layer beside the one in hand gets something.
     pub fn gives_others(&self) -> bool {
         self.others.iter().any(|taker| match &taker.gets {
             Gets::Own(drawn) => !drawn.is_empty(),
-            Gets::Same => true,
+            Gets::Same(_) => true,
             Gets::Nothing => false,
         })
     }

@@ -243,10 +243,13 @@ says how each goes to the other masters.
 - The copy may have nothing for a master, as when the copied glyph is empty or built differently there. In the same glyph that
   master is then left alone and named: "The copy has nothing for Bold." In another glyph Edit All Masters decides. When it is off,
   the master is left alone and named there too. When it is on, a master that matched the one in use before the paste gets the same
-  as that one, and the message says so: "Bold got the same as Regular.", or "4 masters got the same as Regular." for more than
-  three. Two empty masters match, whatever anchors they have. So a glyph that is empty in every master gets the shape in all of
-  them, and in one that is drawn in one master only the empty ones are left alone. A glyph of the same name in another document
-  is another glyph.
+  shapes as that one, and of the copied anchors those it lacks: an anchor it has stays. The message says so: "Bold got the same as
+  Regular.", or "4 masters got the same as Regular." for more than three. Two empty masters match, whatever anchors they have. So
+  a glyph that is empty in every master gets the shape in all of them, and in one that is drawn in one master only the empty ones
+  are left alone. A master that lacks nothing of what was copied, as when an anchor alone was copied and it has one, stays as it
+  is and is not named.
+- Another glyph is one of another name, also when the copied one was renamed since, or one in another font while the font it was
+  copied from is open too. A font that was closed and opened again holds the same glyphs.
 - Copy with nothing selected in the open glyph copies the whole glyph, as Copy in Glyphs does: every master, the spacing, the anchors
   and the kerning groups. It knows which drawing was shown: the layer, and whether it was the background.
   - Paste in Edit adds that drawing to the open glyph, by the rules here; the width, the kerning groups and all else of the glyph
@@ -258,7 +261,8 @@ says how each goes to the other masters.
 - With something selected in the glyph Copy is for that alone, and with letters selected as text for the text. Cut with nothing
   selected takes all that is drawn from the master in use, and copies the drawing, not the whole glyph.
 - Cut in Regular Only takes from Regular and copies from every master that matches, so a later Paste goes by the same rules.
-- The master in use gets the copied shape when the copy has none of its own for it.
+- The master in use gets the copied parts when the copy has no entry of its own for it. When it has one with nothing in it, as
+  for a master that lacked the copied anchor, the master in use gets nothing.
 - A master that can't take its shape, as when it would lie out of range there, is left alone and named, and the others get theirs.
 - A paste in another master than the one it was copied in gives that one its own shape too. In that master only, it is the copied one.
 - An anchor that a master lacks when it is copied with other parts is not made there by Paste.
