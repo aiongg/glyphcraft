@@ -711,7 +711,8 @@ fn spliced_nodes(rep: &Path, f: &Found, run: MatchedRun, target: &Path, loose: b
         node.kind = first.kind;
         node.smooth = first.smooth;
     }
-    Ok(path.nodes)
+    // They come from the replacement, whose nodes have numbers of their own.
+    Ok(path.nodes.into_iter().map(Node::anew).collect())
 }
 
 /// `nodes` with each run replaced by its new nodes. Runs do not overlap. A closed contour whose

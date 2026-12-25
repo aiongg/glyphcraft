@@ -905,7 +905,7 @@ fn replace_font(s: &mut Session, i: usize, label: &str, mut next: Font) -> Resul
         if next.same_as(&doc.font) {
             return Ok(());
         }
-        doc.ids.number(&mut next, Some(&doc.font));
+        doc.ids.number(&mut next, &doc.font, &[]);
         if let Some(name) = crate::locked_glyph_changed(&next, &doc.font) {
             return Err(EngineError::Locked(name));
         }

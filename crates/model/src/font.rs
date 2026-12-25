@@ -842,6 +842,19 @@ impl GlyphTable {
         self.get_mut_at(i)
     }
 
+    /// Puts `glyph` at `i`, in the place of one with the same name.
+    pub(crate) fn share_at(&mut self, i: usize, glyph: Arc<Glyph>) {
+        if let Some(slot) = Arc::make_mut(&mut self.order).get_mut(i) {
+            debug_assert_eq!(slot.name, glyph.name);
+            *slot = glyph;
+        }
+    }
+
+    /// Whether another font has this very list, and so all of its glyphs.
+    pub(crate) fn is_shared(&self) -> bool {
+        Arc::strong_count(&self.order) > 1
+    }
+
     /// The glyph pointers themselves, for code that compares snapshots.
     pub fn as_arcs(&self) -> &[Arc<Glyph>] {
         &self.order

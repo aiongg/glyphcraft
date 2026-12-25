@@ -618,7 +618,7 @@ fn write_document(
     doc.title = path.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| doc.title.clone());
     let after = layered.filter(|own| !own.same_as(&font)).map_or_else(|| font.clone(), Arc::new);
     let before = std::mem::replace(&mut doc.font, Arc::clone(&after));
-    doc.ids.go_on_past(&font);
+    doc.ids.go_on_past(&font, &before);
     doc.saved = font;
     let unsaved = doc.modified();
     doc.set_ext(crate::WrittenUfos(ufos));
@@ -719,6 +719,7 @@ fn with_written_layer(p: &Params, doc: &crate::DocState, name: &str, format: cra
         for master in glyph.layers.iter().filter(|l| l.is_master_layer()) {
             let id = format!("{}#{wanted}", master.master);
             let mut layer = master.clone();
+            layer.forget_ids();
             layer.id = id.clone();
             layer.info.name = Some(wanted.to_string());
             let at = target.layers.iter().position(|l| l.id == id);
