@@ -628,17 +628,24 @@ fn import_groups(font: &mut Font, source: &Source, scope: Option<&HashSet<String
             }
         }
         Source::Font { font: from, .. } => {
-            for name in &names {
-                let (Some(g), Some(src)) = (font.glyph(name), from.glyph(name)) else { continue };
-                if src.kern_groups != g.kern_groups {
-                    let next = src.kern_groups.clone();
-                    font.glyph_mut(name)?.kern_groups = next;
-                    changed += 1;
-                }
+            let other = groups_from(font, from).filter(|(name, _)| in_scope(scope, name));
+            let other: Vec<(String, KernGroups)> = other.map(|(name, groups)| (name.to_string(), groups.clone())).collect();
+            for (name, groups) in other {
+                font.glyph_mut(&name)?.kern_groups = groups;
+                changed += 1;
             }
         }
     }
     Ok(json!({ "glyphs": changed, "unknownGlyphs": unknown }))
+}
+
+/// The glyphs of `font` whose kerning groups are not those of the glyph of the same name in `from`, each with the groups it
+/// gets when they are copied from there.
+pub fn groups_from<'a>(font: &'a Font, from: &'a Font) -> impl Iterator<Item = (&'a str, &'a KernGroups)> {
+    font.glyphs.iter().filter_map(|g| {
+        let theirs = &from.glyph(&g.name)?.kern_groups;
+        (*theirs != g.kern_groups).then_some((g.name.as_str(), theirs))
+    })
 }
 
 // ── Glyph metrics ──────────────────────────────────────────────────────────────────────────────

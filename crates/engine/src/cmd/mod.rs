@@ -383,6 +383,7 @@ pub(crate) use self::file::{keep_file_notes, of_active};
 pub use self::file_params::{FileAccess, FileForm, FileParam};
 pub use self::glyph_set::copied_names;
 pub use self::image::file_pixel_size;
+pub use self::metrics_io::groups_from;
 pub use self::registry::{CommandTable, Hooks, Install, SlotInit};
 pub(crate) use self::shared::source_feature_dir;
 pub(crate) use self::text_preview_fonts::note_export;
