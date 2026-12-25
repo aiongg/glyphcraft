@@ -24,7 +24,7 @@
 //! | double-click a node | a corner between straight segments gets both handles (`path.convertNodes`), any other node `path.toggleNodeType` (`Alt`: `path.toggleNodeTypeKeepingOutline`) |
 //! | `Shift`+double-click an on-curve node | `path.toggleSuperSmooth` |
 //! | double-click a segment | select its whole path |
-//! | double-click a component | `component.editBaseGlyph`: its base glyph is edited, an accent or a part with no place in text where it stands, any other in the text |
+//! | double-click a component, a locked one too | `component.editBaseGlyph`: its base glyph is edited, an accent or a part with no place in text where it stands, any other in the text |
 //! | double-click the fitted outline of a corner, cap or segment component or of a brush | `cornerComponent.editGlyph` (a cap too), `segmentComponent.editGlyph`, `brush.editGlyph`: its glyph is edited, where the copy stands when its place alone puts it there |
 //! | double-click an anchor | `anchor.editName`: its name is typed on the canvas |
 //! | drag a guide's knob, or the guide elsewhere; double-click it | see [`crate::guide_drag`] |
@@ -315,6 +315,12 @@ impl SmartDrag {
 /// What a press at `pos` selects.
 fn pick(cx: &Context<'_>, pos: Point) -> Option<HitResult> {
     pick_test(cx.scene, &cx.view, pos, cx.settings.hit_tolerance, true)
+}
+
+/// The locked component at `pos`. Nothing picks it, and a double click still opens it: the lock holds the copy in its
+/// place and says nothing of the glyph it copies.
+fn locked_component(cx: &Context<'_>, pos: Point) -> Option<HitResult> {
+    hit_test_with_corners(cx.scene, &cx.view, pos, cx.settings.hit_tolerance).filter(|hit| matches!(hit.hit, Hit::Component { .. }))
 }
 
 /// The Select tool.
@@ -665,7 +671,7 @@ impl SelectTool {
     fn double_click(&mut self, cx: &Context<'_>, ev: &PointerEvent) -> Output {
         let mut out = self.cancel();
         out.handled = true;
-        let Some(hit) = pick(cx, ev.pos) else { return out };
+        let Some(hit) = pick(cx, ev.pos).or_else(|| locked_component(cx, ev.pos)) else { return out };
         match hit.hit {
             Hit::Node { shape, node } if !hit.locked => {
                 let mut params = cx.scene.target();

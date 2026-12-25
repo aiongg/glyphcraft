@@ -363,7 +363,9 @@ fn commands(ui: &Ui, app: &GlyphCraftApp, out: &mut Vec<Thing>) {
         add(spec.id, spec.label, spec.menu, spec.shortcut.is_some());
     }
     for own in MODULES.iter().flat_map(|module| module.commands) {
-        add(own.id, own.label, own.menu, own.shortcut.is_some() || Peek::of_command(own.id).is_some());
+        // Edit Base Glyph has no row in the menus and no key, and is one of the ways to open an accent.
+        let found = own.shortcut.is_some() || Peek::of_command(own.id).is_some() || own.id == "component.editBaseGlyph";
+        add(own.id, own.label, own.menu, found);
     }
 }
 

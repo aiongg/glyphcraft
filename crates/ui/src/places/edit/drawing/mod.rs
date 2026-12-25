@@ -27,7 +27,7 @@ mod unlike;
 
 pub use self::look::drawn;
 pub use self::peeks::{change_every, is_select, select_tool, selects, several};
-pub use self::sight::{on_image, takes_press, touches};
+pub use self::sight::{on_component, on_image, takes_press, touches};
 
 use std::cell::RefCell;
 use std::sync::Arc;

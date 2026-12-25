@@ -87,8 +87,12 @@ const SHELL_ITEMS: &[(&str, &str, &[&str])] = &[
     (SHOW_IN_FONT_VIEW, "Show Glyph in Font View", &[CANVAS]),
     (rules::GUIDE_PROPERTIES, "Guide Properties…", &[GUIDE]),
     ("smartGlyph.showSettings", "Show Smart Glyph Settings", &[COMPONENT]),
+    (EDIT_BASE_GLYPH, "Edit Base Glyph", &[COMPONENT]),
     ("anchor.editName", "Edit Anchor Name", &[ANCHOR]),
 ];
+
+/// The component section's Edit Base Glyph.
+const EDIT_BASE_GLYPH: &str = "component.editBaseGlyph";
 
 /// The glyph section's Show Glyph in Font View: selects the edited glyph in Font View and shows Font View.
 pub const SHOW_IN_FONT_VIEW: &str = "contextMenu.showGlyphInFontView";
@@ -689,6 +693,15 @@ impl Menu<'_> {
         one_transaction(out, label)
     }
 
+    /// The component Edit Base Glyph opens: the clicked one, else the only selected one.
+    fn component_meant(&self) -> Option<usize> {
+        if let Some(Hit::Component { shape }) = self.hit.as_ref().map(|h| &h.hit) {
+            return Some(*shape);
+        }
+        let mut selected = self.selection.shapes.iter().copied().filter(|i| matches!(self.scene.layer.shapes.get(*i), Some(Shape::Component(_))));
+        selected.next().filter(|_| selected.next().is_none())
+    }
+
     /// Whether a shell item of [`SHELL_ITEMS`] can run now.
     fn shell_enabled(&self, id: &str) -> std::result::Result<(), String> {
         match id {
@@ -697,6 +710,7 @@ impl Menu<'_> {
             rules::GUIDE_PROPERTIES if self.selection.guides.len() != 1 => Err("select one guide first".into()),
             "anchor.editName" if self.selection.anchors.len() != 1 => Err("select one anchor first".into()),
             "anchor.editName" if self.scene.locked => Err("the glyph is locked: unlock it first".into()),
+            EDIT_BASE_GLYPH if self.component_meant().is_none() => Err("select one component first".into()),
             _ => Ok(()),
         }
     }
@@ -719,6 +733,9 @@ impl Menu<'_> {
     fn object_params(&self, id: &str) -> Value {
         let scene = &self.scene;
         let selection = &self.selection;
+        if id == EDIT_BASE_GLYPH {
+            return self.component_meant().map_or_else(|| json!({}), |component| json!({"component": component}));
+        }
         if id == rules::GUIDE_PROPERTIES {
             let one = selection.guides.iter().next().copied().and_then(|r| guide_drag::guide(scene, r).map(|g| (r, g)));
             return match one {
