@@ -72,12 +72,10 @@ pub fn build_fvar(axes: &VarAxes, instances: &[VarInstance], names: &mut NameAll
     for instance in instances {
         if instance.coordinates.len() != axes.axes.len() {
             return Err(fvar_error(format!(
-                "instance `{}` has {} {coordinates} for {} {axes}",
+                "instance `{}` needs one coordinate for each axis: it has {} for {}",
                 instance.name,
                 instance.coordinates.len(),
-                axes.axes.len(),
-                coordinates = glyphcraft_model::noun(instance.coordinates.len(), "coordinate", "coordinates"),
-                axes = glyphcraft_model::noun(axes.axes.len(), "axis", "axes")
+                axes.axes.len()
             )));
         }
         let coordinates = instance.coordinates.iter().map(|c| fixed(*c, "a coordinate of instance")).collect::<Result<Vec<_>, _>>()?;

@@ -838,11 +838,9 @@ fn set_shape_order(s: &mut Session, value: &Value) -> Result<Value> {
         }
     }
     if order.len() != count {
-        return Err(p.bad(format!(
-            "`order` is not a permutation: it must name all {count} {shapes} of the layer, got {}",
-            order.len(),
-            shapes = glyphcraft_model::noun(count, "shape", "shapes")
-        )));
+        return Err(
+            p.bad(format!("`order` is not a permutation: it needs one entry for each shape of the layer, and has {} for {count}", order.len()))
+        );
     }
     reorder_shapes(s, &p, &t, "Set Shape Order", &order)?;
     t.layer = Some(t.layer_id(s.font()?)?);

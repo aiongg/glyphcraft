@@ -995,10 +995,9 @@ fn compute(font: &Font, plugin: &Arc<Plugin>, params: &Map<String, Value>, scope
 fn keep_selected(result: &FilterOutput, layer: &Layer, selection: &[NodeRef]) -> std::result::Result<Layer, String> {
     if result.shapes.len() != layer.shapes.len() {
         return Err(format!(
-            "with selectionOnly the module must return the layer's {} {shapes} in their order; it returned {}",
-            layer.shapes.len(),
+            "with selectionOnly the module must return every shape of the layer, in the order they have: it returned {} for {}",
             result.shapes.len(),
-            shapes = glyphcraft_model::noun(layer.shapes.len(), "shape", "shapes")
+            layer.shapes.len()
         ));
     }
     let selected: BTreeSet<usize> = selection.iter().map(|r| r.shape).collect();

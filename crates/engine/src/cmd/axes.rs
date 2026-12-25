@@ -328,12 +328,7 @@ fn read_location(p: &Params, font: &Font) -> Result<Vec<(usize, f64)>> {
         }
         Value::Array(list) => {
             if list.len() > n {
-                return Err(p.bad(format!(
-                    "`location` has {} {entries}; the font has {n} {axes}",
-                    list.len(),
-                    entries = glyphcraft_model::noun(list.len(), "entry", "entries"),
-                    axes = glyphcraft_model::noun(n, "axis", "axes")
-                )));
+                return Err(p.bad(format!("`location` has more entries than the font has axes: {} against {n}", list.len())));
             }
             for (i, v) in list.iter().enumerate() {
                 if !v.is_null() {
@@ -827,12 +822,7 @@ fn reorder(s: &mut Session, v: &Value) -> Result<Value> {
     };
     let n = font.axes.len();
     if order.len() != n {
-        return Err(p.bad(format!(
-            "`order` must list each of the font's {n} {axes} once; it has {} {entries}",
-            order.len(),
-            entries = glyphcraft_model::noun(order.len(), "entry", "entries"),
-            axes = glyphcraft_model::noun(n, "axis", "axes")
-        )));
+        return Err(p.bad(format!("`order` needs one entry for each axis of the font: it has {} for {n}", order.len())));
     }
     let mut perm: Vec<usize> = Vec::with_capacity(n);
     for entry in order {

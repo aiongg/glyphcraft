@@ -182,12 +182,7 @@ fn add_color(s: &mut Session, raw: &Value) -> Result<Value> {
             }
             let texts = p.strings("colors")?;
             if texts.len() != wanted {
-                return Err(p.bad(format!(
-                    "`colors` holds {} {colors}; give one for each of the {wanted} {palettes}",
-                    texts.len(),
-                    colors = glyphcraft_model::noun(texts.len(), "color", "colors"),
-                    palettes = glyphcraft_model::noun(wanted, "palette", "palettes")
-                )));
+                return Err(p.bad(format!("`colors` needs one color for each palette: it has {} for {wanted}", texts.len())));
             }
             texts.iter().map(|t| colour(&p, "colors", t)).collect::<Result<Vec<_>>>()?
         }

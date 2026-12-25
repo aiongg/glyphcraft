@@ -226,10 +226,7 @@ fn import_strikes(s: &mut Session, v: &Value) -> Result<Value> {
         incoming.push(one);
     }
     for (path, label, count) in unmatched {
-        let none = format!(
-            "none of its {count} {bitmaps} matches a glyph of the font by code or name",
-            bitmaps = glyphcraft_model::noun(count, "bitmap", "bitmaps")
-        );
+        let none = format!("none of its bitmaps matches a glyph of the font by code or name ({count} in all)");
         if !matched_paths.contains(path) {
             return Err(p.bad(format!("{path}: {none}")));
         }

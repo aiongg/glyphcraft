@@ -395,11 +395,7 @@ fn shape_order(s: &mut Session, value: &Value) -> Result<Value> {
         }
     }
     if order.len() != count {
-        return Err(p.bad(format!(
-            "`order` must name all {count} {shapes} of the layer, got {}",
-            order.len(),
-            shapes = glyphcraft_model::noun(count, "shape", "shapes")
-        )));
+        return Err(p.bad(format!("`order` needs one entry for each shape of the layer: it has {} for {count}", order.len())));
     }
     s.edit("Shape Order", |font| {
         t.edit_layer(font, |layer| {
