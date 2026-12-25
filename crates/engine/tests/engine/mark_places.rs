@@ -213,6 +213,31 @@ fn a_letter_whose_base_is_not_drawn_yet_gets_the_accent_and_is_named_as_waiting(
     assert_eq!(accent(&s), parts(&s, "cacute", &ids[0])[1], "as on a letter of the same drawing");
 }
 
+/// `onto`: the glyphs of the font that become the letter with the mark, whether or not the font has the letter.
+#[test]
+fn a_letter_names_the_glyphs_the_mark_goes_onto() {
+    let mut s = Session::with_document();
+    for (name, code) in [("acutecomb", 0x301), ("circumflexcomb", 0x302), ("dotbelowcomb", 0x323), ("Acircumflex", 0xC2), ("Kacute", 0x1E30)] {
+        run(&mut s, "glyph.newGlyph", json!({"name": name, "unicodes": [code]}));
+    }
+    if s.font().unwrap().glyph("idotless").is_none() {
+        run(&mut s, "glyph.newGlyph", json!({"name": "idotless", "unicodes": [0x131]}));
+    }
+    for (mark, letter, onto) in [
+        ("acutecomb", "Kacute", json!(["K"])),
+        ("acutecomb", "Aacute", json!(["A"])),
+        ("acutecomb", "iacute", json!(["i", "idotless"])),
+        ("acutecomb", "Acircumflexacute", json!(["Acircumflex"])),
+        ("dotbelowcomb", "Acircumflexdotbelow", json!(["Acircumflex"])),
+        // The acute stands on the circumflex.
+        ("circumflexcomb", "Acircumflexacute", Value::Null),
+    ] {
+        let out = run(&mut s, "glyph.markPlaces", json!({"mark": mark}));
+        let entry = out["letters"].as_array().unwrap().iter().find(|l| l["glyph"] == letter).unwrap_or_else(|| panic!("{letter} not listed"));
+        assert_eq!(entry["onto"], onto, "{mark} on {letter}");
+    }
+}
+
 /// Two masters, and an acute with `top` but no `_top` that `eacute` has at no distance from its `e`, in the masters
 /// `placed_in` names; `eacute` is drawn in the others. `cacute` holds its letter alone.
 fn loose_acute(placed_in: &[usize]) -> (Session, [String; 2]) {
