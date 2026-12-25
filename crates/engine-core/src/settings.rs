@@ -118,7 +118,7 @@ impl DefaultValue {
 pub const GUIDE_OPACITY: &str = "appearance.guideOpacity";
 
 /// The item types with an opacity of their own: the key `view.getDisplayOptions` reports each
-/// under, and its setting id. Each defaults to [`GUIDE_OPACITY`].
+/// under, and its setting id. Each defaults to [`GUIDE_OPACITY`] but that of the height lines, which have their own.
 pub const GUIDE_OPACITY_KINDS: [(&str, &str); 5] = [
     ("metricLines", "appearance.guideOpacity.metricLines"),
     ("zones", "appearance.guideOpacity.zones"),
@@ -188,11 +188,7 @@ pub const SETTINGS: &[SettingDef] = &[
         kind: Kind::Number { min: 0.0, max: 100.0 },
         default: DefaultValue::Setting(GUIDE_OPACITY),
     },
-    SettingDef {
-        id: "appearance.guideOpacity.metricLines",
-        kind: Kind::Number { min: 0.0, max: 100.0 },
-        default: DefaultValue::Setting(GUIDE_OPACITY),
-    },
+    SettingDef { id: "appearance.guideOpacity.metricLines", kind: Kind::Number { min: 0.0, max: 100.0 }, default: DefaultValue::Number(100.0) },
     SettingDef { id: "appearance.guideOpacity.zones", kind: Kind::Number { min: 0.0, max: 100.0 }, default: DefaultValue::Setting(GUIDE_OPACITY) },
     SettingDef { id: "appearance.handleSize", kind: Kind::Choice(&["small", "regular", "large"]), default: DefaultValue::Text("regular") },
     SettingDef { id: "appearance.newWindow", kind: Kind::Bool, default: DefaultValue::Bool(false) },
@@ -1091,33 +1087,36 @@ mod tests {
     }
 
     #[test]
-    fn an_old_file_with_one_guide_opacity_reads_as_five_equal_values() {
+    fn an_old_file_with_one_guide_opacity_fades_all_but_the_height_lines() {
         let old = br#"{"version": 1, "settings": {"appearance.guideOpacity": 40}}"#;
         let (s, problems) = UserSettings::load(old);
         assert!(problems.is_empty(), "{problems:?}");
         let all = s.guide_opacities();
         assert_eq!(all.len(), 5);
-        assert!(all.values().all(|v| *v == json!(40)), "{all:?}");
+        assert!(all.iter().all(|(kind, v)| *v == if kind == "metricLines" { json!(100.0) } else { json!(40) }), "{all:?}");
         assert_eq!(UserSettings::new().guide_opacities().values().next(), Some(&json!(100.0)));
     }
 
     #[test]
     fn each_guide_opacity_kind_sets_alone() {
         for (key, id) in GUIDE_OPACITY_KINDS {
+            // The height lines do not follow the shared value.
+            let heights = key == "metricLines";
             let mut s = UserSettings::new();
             s.set(GUIDE_OPACITY, json!(60)).unwrap();
             s.set(id, json!(25)).unwrap();
             for (other, v) in s.guide_opacities() {
-                assert_eq!(v, if other == key { json!(25) } else { json!(60) }, "{key} set, {other} read");
+                let unset = if other == "metricLines" { json!(100.0) } else { json!(60) };
+                assert_eq!(v, if other == key { json!(25) } else { unset }, "{key} set, {other} read");
             }
             // The shared value moves the kinds not set alone, and the stored kind survives a reload.
             s.set(GUIDE_OPACITY, json!(10)).unwrap();
             let (back, _) = UserSettings::load(&s.to_json());
             assert_eq!(back.get(id).unwrap(), json!(25));
-            assert_eq!(back.guide_opacities().values().filter(|v| **v == json!(10)).count(), 4);
-            // null returns the kind to the shared value; out-of-range values are refused.
+            assert_eq!(back.guide_opacities().values().filter(|v| **v == json!(10)).count(), if heights { 4 } else { 3 });
+            // null returns the kind to its default; out-of-range values are refused.
             s.set(id, Value::Null).unwrap();
-            assert_eq!(s.get(id).unwrap(), json!(10));
+            assert_eq!(s.get(id).unwrap(), if heights { json!(100.0) } else { json!(10) });
             assert!(s.set(id, json!(101)).is_err() && s.set(id, json!("5")).is_err());
         }
     }
