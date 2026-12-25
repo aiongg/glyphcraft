@@ -231,6 +231,16 @@ pub struct Control {
 }
 
 impl Control {
+    /// What the requests do in the pass of `now`, for the fields that take text.
+    fn in_pass(&self, now: Moment) -> field::Requests {
+        if self.roots.is_none() || self.by == By::Person {
+            return field::Requests::default();
+        }
+        let typing = self.input != Input::Idle;
+        let recent = |at: Moment| now.frame.saturating_sub(at.frame) + POSTS < SETTLES;
+        field::Requests { typing, acting: typing || self.request_at.is_some_and(recent) }
+    }
+
     /// Counts `steps` of window input queued on `window`.
     fn queue(&mut self, steps: usize, window: egui::ViewportId) {
         self.queued += steps;
@@ -256,16 +266,6 @@ impl Control {
     fn scope(&self) -> Scope {
         let request = if self.roots.is_some() { self.by == By::Request } else { self.input != Input::Idle };
         if request { Scope::request(self.roots.clone()) } else { Scope::PERSON }
-    }
-
-    /// What the requests do in the pass of `now`, for the fields that take text.
-    fn in_pass(&self, now: Moment) -> field::Requests {
-        if self.roots.is_none() || self.by == By::Person {
-            return field::Requests::default();
-        }
-        let typing = self.input != Input::Idle;
-        let recent = |at: Moment| now.frame.saturating_sub(at.frame) + POSTS < SETTLES;
-        field::Requests { typing, acting: typing || self.request_at.is_some_and(recent) }
     }
 
     /// The scope of what the window works out by itself, such as previews, checks and pictures: inside the automation roots
