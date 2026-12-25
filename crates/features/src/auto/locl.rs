@@ -111,39 +111,46 @@ fn built_in_sets(cx: &AutoContext) -> Vec<RuleSet> {
     let rules = pairs.iter().filter(|(from, to)| cx.has(from) && cx.has(to)).map(|(from, to)| format!("sub {from} by {to};")).collect();
     sets.extend(set("commaaccent", "latn", &["ROM", "MOL"], rules));
 
-    if cx.has("L") && cx.has("l") && cx.has("periodcentered") {
+    // Capitals and lowercase letters stand alone: a font with only one of them gets its rule.
+    if cx.has("periodcentered") {
         let mut rules = Vec::new();
-        if cx.has("periodcentered.loclCAT") {
-            rules.push("sub l periodcentered' l by periodcentered.loclCAT;".to_string());
-        } else if cx.has("l_periodcentered_l.loclCAT") {
-            rules.push("sub l periodcentered l by l_periodcentered_l.loclCAT;".to_string());
-        } else if cx.has("ldot") {
-            rules.push("sub l' periodcentered' l by ldot;".to_string());
+        if cx.has("l") {
+            if cx.has("periodcentered.loclCAT") {
+                rules.push("sub l periodcentered' l by periodcentered.loclCAT;".to_string());
+            } else if cx.has("l_periodcentered_l.loclCAT") {
+                rules.push("sub l periodcentered l by l_periodcentered_l.loclCAT;".to_string());
+            } else if cx.has("ldot") {
+                rules.push("sub l' periodcentered' l by ldot;".to_string());
+            }
         }
-        if let Some(dot) = first(cx, &["periodcentered.loclCAT.case", "periodcentered.loclCAT"]) {
-            rules.push(format!("sub L periodcentered' L by {dot};"));
-        } else if cx.has("L_periodcentered_L.loclCAT") {
-            rules.push("sub L periodcentered L by L_periodcentered_L.loclCAT;".to_string());
-        } else if cx.has("Ldot") {
-            rules.push("sub L' periodcentered' L by Ldot;".to_string());
+        if cx.has("L") {
+            if let Some(dot) = first(cx, &["periodcentered.loclCAT.case", "periodcentered.loclCAT"]) {
+                rules.push(format!("sub L periodcentered' L by {dot};"));
+            } else if cx.has("L_periodcentered_L.loclCAT") {
+                rules.push("sub L periodcentered L by L_periodcentered_L.loclCAT;".to_string());
+            } else if cx.has("Ldot") {
+                rules.push("sub L' periodcentered' L by Ldot;".to_string());
+            }
         }
         sets.extend(sets_by_kind("puntvolat", "latn", &["CAT"], rules));
     }
 
-    if cx.has("Iacute") && cx.has("iacute") && cx.has("J") && cx.has("j") {
-        let mut rules = Vec::new();
+    let mut rules = Vec::new();
+    if cx.has("iacute") && cx.has("j") {
         if cx.has("iacute_j.loclNLD") {
             rules.push("sub iacute j by iacute_j.loclNLD;".to_string());
         } else if cx.has("jacute") {
             rules.push("sub iacute j' by jacute;".to_string());
         }
+    }
+    if cx.has("Iacute") && cx.has("J") {
         if cx.has("Iacute_J.loclNLD") {
             rules.push("sub Iacute J by Iacute_J.loclNLD;".to_string());
         } else if cx.has("Jacute") {
             rules.push("sub Iacute J' by Jacute;".to_string());
         }
-        sets.extend(sets_by_kind("ijacute", "latn", &["NLD"], rules));
     }
+    sets.extend(sets_by_kind("ijacute", "latn", &["NLD"], rules));
 
     let urdu = cx
         .glyphs()
@@ -476,6 +483,20 @@ mod tests {
         assert!(locl(&["i", "i.TRK"]).unwrap().contains("\tsub i by i.TRK;\n"));
         // i.loclTRK belongs to the Turkish set: no separate TRK lookup.
         assert!(!locl(&["i", "i.loclTRK"]).unwrap().contains("language TRK;"));
+    }
+
+    /// A font without the capitals keeps the rules of the lowercase letters, and the other way round.
+    #[test]
+    fn locl_catalan_and_dutch_rules_need_only_the_letters_they_name() {
+        let shared = ["periodcentered", "periodcentered.loclCAT", "jacute", "Jacute"];
+        let of = |letters: &[&str]| locl(&[&shared[..], letters].concat());
+        let lower = of(&["l", "iacute", "j"]).unwrap();
+        assert!(lower.contains("language CAT;\nlookup puntvolat {\n\tsub l periodcentered' l by periodcentered.loclCAT;\n} puntvolat;"), "{lower}");
+        assert!(lower.contains("language NLD;\nlookup ijacute {\n\tsub iacute j' by jacute;\n} ijacute;"), "{lower}");
+        let upper = of(&["L", "Iacute", "J"]).unwrap();
+        assert!(upper.contains("language CAT;\nlookup puntvolat {\n\tsub L periodcentered' L by periodcentered.loclCAT;\n} puntvolat;"), "{upper}");
+        assert!(upper.contains("language NLD;\nlookup ijacute {\n\tsub Iacute J' by Jacute;\n} ijacute;"), "{upper}");
+        assert_eq!(of(&["iacute", "J"]), None);
     }
 
     #[test]
