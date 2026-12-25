@@ -31,14 +31,15 @@ case "${1:-}" in
     exit 0
     ;;
   "" | -*) sed -n '2,10p' "$0"; exit 2 ;;
-  *) NEW="$1" ;;
 esac
+NEW="$1"
 if ! [[ "$NEW" =~ ^[a-z][a-z0-9]*(\.[a-z][a-z0-9]*)+$ ]]; then
   echo "error: '$NEW' is not a reverse-DNS id (lowercase letters and digits, at least one dot)" >&2
   exit 2
 fi
 
-git grep -lF "$APP_ID" | while IFS= read -r f; do
+# Without this script, which names an example id and which bash reads as it runs.
+git grep -lF "$APP_ID" -- . ':!packaging/set-app-id.sh' | while IFS= read -r f; do
   # Not `sed -i`: its arguments differ between GNU and BSD.
   sed "s/${APP_ID//./\\.}/$NEW/g" "$f" >"$f.new"
   cat "$f.new" >"$f" # keeps the file's mode

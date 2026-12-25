@@ -3,7 +3,7 @@
 GlyphCraft is packaged with the scripts in `packaging/`, which follow those of FontCraft, a sibling
 app. They are made for the Craft suite's shared release workflow
 (`.github/workflows/release.yml` in `storytold/craft-common-actions`), which builds every package,
-signs what it has keys for and collects the files in a **draft** GitHub release. Nobody sees a draft
+signs it and collects the files in a **draft** GitHub release. Nobody sees a draft
 until a maintainer publishes it.
 
 **State: prepared, no release made.** `.github/workflows/release.yml` calls the shared workflow and has
@@ -16,12 +16,14 @@ None of the package scripts has run yet (see "Not tried yet").
 | Platform | Files | Script |
 |---|---|---|
 | macOS 11+ (universal) | `glyphcraft-<version>-macos-universal.dmg`, `glyphcraft-cli-<version>-macos-universal.zip` | `packaging/macos/package.sh`, checked by `verify.sh` |
-| Windows 10+ (x64, x86, arm64) | `.msi`, `-portable.zip` | `packaging/windows/package.ps1` |
+| Windows 10+ (x64, arm64) | `.msi`, `-portable.zip` | `packaging/windows/package.ps1` |
 | Linux (x86_64, aarch64), glibc 2.35+ | `.AppImage` with `.zsync`, `.deb`, `.rpm`, `.tar.gz` | `packaging/linux/package.sh` |
 | Linux Flatpak | `.flatpak`, from the `.tar.gz` | `packaging/linux/flatpak-bundle.sh` |
-| FreeBSD (x86_64, aarch64) | `.tar.gz` | `packaging/freebsd/package.sh` |
+| FreeBSD (x86_64, aarch64) | `.tar.gz`, and a `.pkg` the shared workflow makes from it | `packaging/freebsd/package.sh` |
 
 The scripts write to `dist/release/` (`DIST` changes that). Not built: web, Arch Linux, Linux riscv64.
+Windows x86 is not in a release either: the shared workflow has no job for it. On a Windows machine,
+`package.ps1 -Arch x86` makes one.
 
 **The command line** ships with the app on Windows, Linux and FreeBSD: `glyphcraft-cli` sits beside
 `glyphcraft`. On macOS it is a download of its own, because a program inside an app bundle is hard to
@@ -35,7 +37,7 @@ change `PATH`.
 `ai.storyteller.glyphcraft`, proposed and not cleared. `packaging/env.sh` holds it, and
 
 ```sh
-packaging/set-app-id.sh org.example.glyphcraft
+packaging/set-app-id.sh NEW_ID   # reverse DNS: lowercase letters, digits and dots
 ```
 
 changes it everywhere: file names, packaging, the window's id and the docs. The publisher's own id,
@@ -58,16 +60,19 @@ that, so each replaces the one before it, and also a newer one.
 
 ## Signing
 
-Every script builds without keys and says so. In a workflow run that is a `::warning::`.
+A script started without keys builds an unsigned package and warns. The shared workflow is stricter: on
+`release` its macOS and Windows jobs stop when one of their secrets is empty, and then there is no draft.
+Only `LINUX_SIGNING_KEY` may be missing there.
 
-| Package | Secrets | Without them |
+| Package | Secrets | What the script makes without them |
 |---|---|---|
 | macOS | `APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD`, `KEYCHAIN_PASSWORD`, `APPLE_ID`, `APPLE_PASSWORD`, `APPLE_TEAM_ID` | signed ad hoc, not notarized: other Macs refuse to open it |
 | Windows | `AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET`, `AZURE_SIGNING_ENDPOINT`, `AZURE_SIGNING_ACCOUNT`, `AZURE_CERT_PROFILE` | unsigned: SmartScreen warns |
 | Linux and `SHA256SUMS.txt` | `LINUX_SIGNING_KEY`, an ASCII-armoured OpenPGP secret key without a passphrase | unsigned |
 
 The shared workflow reads them from a GitHub environment named `release`. Restrict that environment to
-the branch `release`, so that no other branch can sign. Its macOS job runs on `macos-15-xlarge`, a paid
+the branch `release`, so that no other branch can sign, and keep the secrets nowhere else: as secrets of
+the repository or the organisation they would reach dry runs too, which then sign. Its macOS job runs on `macos-15-xlarge`, a paid
 runner, unless its input `macos-runner` names another.
 
 ## Making a release
@@ -77,15 +82,15 @@ This needs the repository in `storytold`, the secrets above and a branch named `
 1. Set the version on `master`.
 2. Fast-forward `release` to `master` and push it. The shared workflow makes a draft only from that
    branch.
-3. Wait for the draft `GlyphCraft v<version>`. Read the run's warnings: each names a package that is
-   not signed.
+3. Wait for the draft `GlyphCraft v<version>`. Read the run's warnings: without
+   `LINUX_SIGNING_KEY` the Linux packages are not signed.
 4. Install one package per platform and go through the list below.
 5. Publish the draft by hand. That creates the tag.
 
 - **A second push before publishing** rebuilds the draft and replaces its files.
 - **After publishing**, the shared workflow refuses that version. Raise it first.
 - **Started by hand on another branch**, the workflow is a dry run: everything but macOS is built, nothing
-  is signed and no draft is made.
+  is signed (see Signing) and no draft is made.
 - **No run publishes.** `publish` is `false`, and no container image is pushed as long as
   `packaging/linux/flatpak-oci.sh` does not exist. If you add that script, also set
   `stage-flatpak-oci: true`: without it, the image goes out before the draft is published.
@@ -110,9 +115,10 @@ This needs the repository in `storytold`, the secrets above and a branch named `
 
 Every package carries `LICENSE-MIT`, `LICENSE-APACHE`, `LICENSE-W3C.txt`, `NOTICE` and
 `THIRD-PARTY-LICENSES.txt`. The last is written while packaging by the crate `packaging/licenses`: it
-lists every package compiled into the programs, from `Cargo.lock`, with the licence and notice texts it
-carries, those of the bundled fonts included. Packaging stops when a package has neither a licence text
-nor a declared licence.
+lists every Cargo package compiled into the programs, from `Cargo.lock`, with the licence and notice texts
+it carries, those of the bundled fonts included. A package without a licence file is listed with the
+licence it declares, and the file says so. Packaging stops when a package has neither. The Rust standard
+library (MIT or Apache-2.0) is not listed.
 
 GlyphCraft embeds nothing from craft-fonts or craft-i18n, so a build is the same with and without them.
 
@@ -139,6 +145,9 @@ Each needs the platform. Do them on the first draft.
 | Windows: an update replaces the old version | Install one `.msi`, then the next: Installed apps lists GlyphCraft once |
 | Windows: file types | Double-click a `.glyphcraft` file: GlyphCraft opens it. Double-click a `.ttf`: the font viewer opens |
 | Windows: signatures | `Get-AuthenticodeSignature` says `Valid` for the `.msi`, `glyphcraft.exe` and `glyphcraft-cli.exe` |
-| Windows arm64 and x86 | Install each on such a machine and start it |
+| Windows arm64 | Install it on such a machine and start it |
+| Windows: a start that fails says why | In a terminal, run `glyphcraft.exe --control x`: a message box names the wrong port |
+| macOS: a double-click without the Start Window | Turn "Show window on startup" off, quit, double-click a `.glyphcraft` file. Expected from the code: the font opens beside an empty new one |
 | Flatpak | Install the bundle, open a designspace file in the home folder: its UFO sources load |
 | Linux aarch64, FreeBSD | Unpack the `.tar.gz`, run `bin/glyphcraft-cli --version` and `bin/glyphcraft` |
+| FreeBSD `.pkg` | `pkg add` it on a machine with a desktop and start GlyphCraft. Libraries loaded only at run time are not declared; the shared workflow takes them from `packaging/freebsd/runtime-deps`, which does not exist yet |

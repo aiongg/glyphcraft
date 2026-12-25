@@ -105,9 +105,8 @@ cp "$WORK/bin/glyphcraft" "$APP/Contents/MacOS/GlyphCraft"
 cp "$ROOT/assets/app-icon/glyphcraft.icns" "$APP/Contents/Resources/GlyphCraft.icns"
 # The standard About panel (GlyphCraft menu > About GlyphCraft) shows Credits.rtf under the version.
 cp "$HERE/Credits.rtf" "$APP/Contents/Resources/Credits.rtf"
-# The licences go with the app when it is dragged out of the image. Both architectures compile the same
-# packages in, apart from code each has for its own processor.
-copy_docs "$APP/Contents/Resources" "${TARGETS[0]}"
+# The licences go with the app when it is dragged out of the image.
+copy_docs "$APP/Contents/Resources" "${TARGETS[@]}"
 sed -e "s/@VERSION@/$VERSION/g" -e "s/@SHORT_VERSION@/$SHORT_VERSION/g" \
   -e "s/@BUILD_SHA@/${GLYPHCRAFT_BUILD_SHA:-unknown}/g" \
   "$HERE/Info.plist.in" >"$APP/Contents/Info.plist"
@@ -142,7 +141,7 @@ rm -f "$DMG"
 # `hdiutil create -srcfolder` writes the files as they are. `makehybrid -hfs` gave every file a
 # com.apple.FinderInfo (a Finder location of -1,-1), which `codesign --verify --strict` rejects as
 # "Finder information, or similar detritus" on the app in the image and on a copy installed from it,
-# so MDM and compliance checks reported a correctly notarized app as damaged (#390). `create`
+# so MDM and compliance checks reported a correctly notarized app as damaged. `create`
 # attaches a device while it copies, which fails now and then on CI runners ("Resource busy"), so
 # it gets a few tries. The volume name has no version: .DS_Store finds the background through an
 # alias that includes it.
@@ -184,7 +183,7 @@ echo "==> building $CLI_ZIP"
 CLI_DIR="$WORK/glyphcraft-cli-$VERSION-macos-$ARCH"
 mkdir -p "$CLI_DIR"
 cp "$WORK/bin/glyphcraft-cli" "$CLI_DIR/"
-copy_docs "$CLI_DIR" "${TARGETS[0]}"
+copy_docs "$CLI_DIR" "${TARGETS[@]}"
 sign --options runtime "$CLI_DIR/glyphcraft-cli"
 codesign --verify --strict --verbose=2 "$CLI_DIR/glyphcraft-cli"
 rm -f "$CLI_ZIP"

@@ -53,18 +53,20 @@ warn() {
   if [[ -n "${GITHUB_ACTIONS:-}" ]]; then echo "::warning::$*"; else echo "warning: $*" >&2; fi
 }
 
-# Copy the readme and every licence text into a package directory. $2 is the Rust target the binaries
-# are for: THIRD-PARTY-LICENSES.txt lists the packages compiled into them. The collector runs on this
+# Copy the readme and every licence text into a package directory. The other arguments are the Rust
+# targets the binaries are for: THIRD-PARTY-LICENSES.txt lists the packages compiled into them. The collector runs on this
 # machine, so a CARGO_BUILD_TARGET of a cross build does not apply to it.
 copy_docs() {
-  local dest="$1" target="$2" f
+  local dest="$1" f platforms=()
+  shift
+  for f in "$@"; do platforms+=(--platform "$f"); done
   for f in README.md LICENSE-MIT LICENSE-APACHE LICENSE-W3C.txt NOTICE; do
     cp "$ROOT/$f" "$dest/"
   done
   # Absolute, because the collector runs in $ROOT.
   dest="$(cd "$dest" && pwd)"
   (cd "$ROOT" && env -u CARGO_BUILD_TARGET cargo run --quiet --locked -p glyphcraft-licenses -- \
-    --platform "$target" --out "$dest/THIRD-PARTY-LICENSES.txt")
+    "${platforms[@]}" --out "$dest/THIRD-PARTY-LICENSES.txt")
 }
 
 # The Rust target of this machine.
