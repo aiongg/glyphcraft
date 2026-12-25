@@ -20,12 +20,12 @@ fn names_a_master(prm: &Param) -> bool {
     matches!(names_of(&prm.name), Names::Master)
 }
 
-/// The names in a Disable Masters value, a list or one text with commas, as
+/// The names in a Disable Masters value, a list or one text with commas or line breaks, as
 /// [`glyphcraft_interp::params::disabled_masters`] reads them.
 fn listed(value: &Plist) -> Vec<&str> {
     let names: Vec<&str> = match value {
         Plist::Array(a) => a.items.iter().filter_map(Plist::as_str).collect(),
-        Plist::String(s) => s.as_str().split(',').collect(),
+        Plist::String(s) => s.as_str().split([',', '\n', '\r']).collect(),
         _ => Vec::new(),
     };
     names.into_iter().map(str::trim).filter(|n| !n.is_empty()).collect()
@@ -175,7 +175,7 @@ pub(super) fn rename(font: &mut Font, i: usize, name: &str) -> Vec<String> {
         .instances
         .iter()
         .enumerate()
-        .filter_map(|(k, inst)| names.params(&inst.params.0, &format!("export `{}`", inst.name), &mut warnings).map(|p| (k, p)))
+        .filter_map(|(k, inst)| names.params(&inst.params.0, &format!("instance `{}`", inst.name), &mut warnings).map(|p| (k, p)))
         .collect();
     if !exports.is_empty() {
         let list = Arc::make_mut(&mut font.instances);
@@ -210,7 +210,7 @@ pub(super) fn naming_removed(font: &Font, gone: &[&Master]) -> Vec<String> {
     let mut out = Vec::new();
     let mut report = |owner: &str, params: &[Param]| {
         for prm in params {
-            out.extend(removed(prm).into_iter().map(|m| format!("{owner}'s parameter `{}` names the removed master `{m}`", prm.name)));
+            out.extend(removed(prm).into_iter().map(|m| format!("{owner}'s parameter `{}` names the deleted master `{m}`", prm.name)));
         }
     };
     report("the font", &font.info.params.0);
@@ -218,7 +218,7 @@ pub(super) fn naming_removed(font: &Font, gone: &[&Master]) -> Vec<String> {
         report(&format!("master `{}`", font.master_label(m)), &m.params.0);
     }
     for inst in font.instances.iter() {
-        report(&format!("export `{}`", inst.name), &inst.params.0);
+        report(&format!("instance `{}`", inst.name), &inst.params.0);
     }
     out.extend(pinned_warning(font, gone));
     out
@@ -244,5 +244,5 @@ fn pinned_warning(font: &Font, gone: &[&Master]) -> Option<String> {
     if glyphs.len() > MAX_GLYPHS {
         names.push(format!("and {} more", glyphs.len().saturating_sub(MAX_GLYPHS)));
     }
-    Some(format!("components in {} are pinned to a removed master; they now follow the layer they are on", names.join(", ")))
+    Some(format!("components in {} are pinned to a deleted master; they now follow the layer they are on", names.join(", ")))
 }

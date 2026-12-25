@@ -322,7 +322,8 @@ recorded in the row's `guesses`, to be checked in the reference app (§ 8 of the
 6. Delta table: PPM row range; whether the columns for Delta instructions are masters or instances;
    whether zone/stem deltas survive variable export.
    **Answer (guess):** rows 8 to 80 PPM; masters for zones and stems, static instances for Delta
-   instructions; in variable fonts only the default master's zone and stem deltas apply.
+   instructions; in variable fonts only the default master's zone and stem deltas apply. A static
+   instance takes those of the master it sits at, and none between the masters, with a warning.
 7. "Get PS zones" / "Get PS stems": replace or append; names given to imported entries.
    **Answer (guess):** replace; zones named after their metric (`xHeight` for the x-height),
    stems keep their names.
@@ -387,7 +388,7 @@ recorded in the row's `guesses`, to be checked in the reference app (§ 8 of the
 
 - TT zones (optional list; absent = use alignment zones). Each: `name` (unique), `position`,
   `size` (signed), `align` (name of another zone or none).
-  - Main master only: `deltas` = map master id → PPM → up | down, and `filter` = Smart Filter
+  - Main master only: `deltas` = map master id or instance name → PPM → up | down, and `filter` = Smart Filter
     rules.
 - TT stems (optional list; absent = use standard stems). Each: `name`, `orientation` (x | y),
   `size`.

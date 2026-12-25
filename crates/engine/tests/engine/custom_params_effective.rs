@@ -3,6 +3,7 @@
 //! (`font.customParameters.move`).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
+use glyphcraft_model::PerAxis;
 use std::sync::Arc;
 
 use base64::Engine as _;
@@ -50,19 +51,24 @@ fn family(rows: Rows, format: SourceFormat) -> Session {
     };
     let mut f = Font::new("Effective");
     f.source.format = format;
-    f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
+    f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
     let template = f.masters[0].clone();
     let master = |id: &str, name: &str, at: f64, rows| Master {
         id: id.into(),
         name: name.into(),
-        location: vec![at],
+        location: PerAxis::as_read(vec![at]),
         params: params(rows),
         ..template.clone()
     };
     f.masters = Arc::new(vec![master("thin", "Thin", 100.0, rows.thin), master("black", "Black", 900.0, rows.black)]);
     Arc::make_mut(&mut f.info).params = params(rows.font);
-    let instance =
-        |name: &str, at: f64, rows| Instance { name: name.into(), location: vec![at], params: params(rows), exports: true, ..Instance::default() };
+    let instance = |name: &str, at: f64, rows| Instance {
+        name: name.into(),
+        location: PerAxis::as_read(vec![at]),
+        params: params(rows),
+        exports: true,
+        ..Instance::default()
+    };
     f.instances = Arc::new(vec![
         instance("Thin", 100.0, Vec::new()),
         instance("Medium", 500.0, rows.medium),
@@ -284,7 +290,7 @@ fn a_parameter_on_a_level_its_reader_does_not_look_at_has_no_effect() {
     let out = effective(&mut s, "instance", "Thin");
     let autohint = only(&out, "Autohint");
     assert_eq!((&autohint["effect"], &autohint["from"]), (&json!("noEffect"), &json!("font")), "{out}");
-    assert!(autohint["reason"].as_str().unwrap().contains("the export itself only"), "{out}");
+    assert!(autohint["reason"].as_str().unwrap().contains("the instance itself only"), "{out}");
     let upm = only(&out, "Scale to UPM");
     assert_eq!((&upm["value"], &upm["replaces"][0]["value"]), (&json!(500), &json!(2000)), "{out}");
     assert_eq!(only(&out, "glyphOrder")["effect"], "noEffect", "the order is the font's: {out}");
@@ -376,4 +382,62 @@ fn moving_a_filter_changes_the_exported_outline_in_one_undo_step() {
         }
     }
     assert!(Arc::ptr_eq(&before.instances, &s.font().unwrap().instances) && Arc::ptr_eq(&before.info, &s.font().unwrap().info));
+}
+
+/// An instance at Black that weights of its own have interpolated reads Black's parameters, as the
+/// export does. In a designspace the export takes only numbers from Black, and its Filter and
+/// Scale to UPM; the answer names the master of those rows.
+#[test]
+fn an_interpolated_instance_at_a_master_shows_that_master_s_rows() {
+    let rows = || Rows {
+        thin: vec![("Filter", text("Transformations;OffsetX:5")), ("note", text("of Thin")), ("typoAscender", num(700))],
+        black: vec![
+            ("typoAscender", num(800)),
+            ("Scale to UPM", num(2000)),
+            ("Filter", text("Transformations;OffsetX:30")),
+            ("Filter", text("Transformations;OffsetY:0")),
+        ],
+        ..Rows::default()
+    };
+    let at_black = |format: SourceFormat, own: Vec<(&str, PValue)>| {
+        let mut s = family(rows(), format);
+        s.edit("weights", |font| {
+            let medium = &mut Arc::make_mut(&mut font.instances)[1];
+            medium.location = PerAxis::as_read(vec![900.0]);
+            medium.manual_interpolation = true;
+            medium.interpolation = vec![("black".into(), 1.0)];
+            medium.params = params(own);
+            Ok(())
+        })
+        .unwrap();
+        s
+    };
+    let place = |e: &Value| (e["from"].clone(), e["row"].clone(), e["effect"].clone(), e["master"]["name"].clone());
+    let applies = |row: i64, master: Value| (json!("master"), json!(row), json!("applies"), master);
+
+    let mut s = at_black(SourceFormat::default(), Vec::new());
+    let out = effective(&mut s, "instance", "Medium");
+    assert_eq!((&out["interpolated"], &out["master"]["name"]), (&json!(true), &json!("Black")), "{out}");
+    assert_eq!(place(only(&out, "typoAscender")), applies(0, Value::Null), "{out}");
+    assert_eq!(place(only(&out, "Scale to UPM")), applies(1, Value::Null), "{out}");
+    assert_eq!(named(&out, "Filter").into_iter().map(place).collect::<Vec<_>>(), [applies(2, Value::Null), applies(3, Value::Null)], "{out}");
+    assert!(named(&out, "note").is_empty(), "{out}");
+    let bytes = build(&mut s, "file.exportStatic", json!({"instances": ["Medium"], "timestamp": 0}));
+    // Black's 800 in a font scaled from 1000 to 2000 units.
+    assert_eq!(typo_ascender(&bytes), 1600);
+
+    let mut s = at_black(SourceFormat::Designspace, Vec::new());
+    let out = effective(&mut s, "instance", "Medium");
+    assert_eq!((&out["interpolated"], &out["master"]["name"]), (&json!(true), &json!("Thin")), "{out}");
+    let thins = (json!("master"), json!(0), json!("noEffect"), Value::Null);
+    let filters: Vec<_> = named(&out, "Filter").into_iter().map(place).collect();
+    assert_eq!(filters, [thins, applies(2, json!("Black")), applies(3, json!("Black"))], "{out}");
+    assert_eq!(place(only(&out, "Scale to UPM")), applies(1, json!("Black")), "{out}");
+
+    let mut s = at_black(SourceFormat::Designspace, vec![("Scale to UPM", num(500))]);
+    let out = effective(&mut s, "instance", "Medium");
+    let own = only(&out, "Scale to UPM");
+    assert_eq!((&own["from"], &own["value"]), (&json!("instance"), &json!(500)), "{out}");
+    let replaced = &own["replaces"][0];
+    assert_eq!((&replaced["row"], &replaced["master"]["name"], &replaced["value"]), (&json!(1), &json!("Black"), &json!(2000)), "{out}");
 }

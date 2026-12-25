@@ -4,6 +4,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use glyphcraft_engine::Session;
+use glyphcraft_engine::model::Font;
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -35,6 +36,16 @@ fn command_replies_become_notices_and_selections() {
     assert_eq!(out["notice"]["key"], "glyphcraftNotice.compiled");
     assert_eq!(out["notice"]["args"]["warnings"], 2);
     assert_eq!(out["notice"]["text"], "Compile: 2 warnings");
+
+    let reply = json!({"counts": {"features": 2}, "features": ["smcp", "liga"], "replaced": ["liga"], "sharedTags": [], "tagsLeftOut": []});
+    let out = describe(&mut s, "file.importFeatures", json!({}), reply);
+    assert_eq!(out["notice"]["text"], "Import Features: added smcp; replaced liga");
+    let mut tags: Vec<String> = (1..=30).map(|n| format!("ss{n:02}")).collect();
+    let replaced = tags.clone();
+    tags.push("smcp".into());
+    let out = describe(&mut s, "file.importFeatures", json!({}), json!({"counts": {"features": 31}, "features": tags, "replaced": replaced}));
+    let text = out["notice"]["text"].as_str().unwrap();
+    assert!(text.starts_with("Import Features: added smcp; replaced ss01, ") && text.ends_with("ss20, …"), "{text}");
 
     assert_eq!(describe(&mut s, "glyph.newGlyph", json!({}), json!("not an object")), json!({}));
     assert!(s.execute("commands.describeResult", &json!({"command": "glyph.newGlyph"})).is_err(), "a missing reply is refused");
@@ -87,4 +98,27 @@ fn export_feature_error_targets_the_entry() {
     assert_eq!(row["target"]["line"], 3);
     assert_eq!(row["target"]["column"], 5);
     assert!(out.get("notice").is_none());
+}
+
+/// A glyph named in the reply of an export of two fonts with one title is shown in the font the reply means; without
+/// the document's id the row shows nothing, since the title means either.
+#[test]
+fn export_rows_of_two_fonts_of_one_title_show_the_glyph_in_the_right_one() {
+    let mut s = Session::new();
+    for folder in ["a", "b"] {
+        s.add_document(Font::new(folder), Some(format!("/fonts/{folder}/Brand.glyphcraft").into())).unwrap();
+    }
+    run(&mut s, "document.activate", json!({"index": 0}));
+    let second = s.documents()[1].id;
+    let rows = |s: &mut Session, id: Value| {
+        let mut document = json!({"title": "Brand", "fonts": [{"instance": "Regular", "warnings": ["glyph `A` has no outline"], "files": []}]});
+        if !id.is_null() {
+            document["documentId"] = id;
+        }
+        let out = run(s, "export.resultRows", json!({"reply": {"written": 0, "documents": [document]}, "command": "file.exportAll"}));
+        assert_eq!(out["rows"].as_array().unwrap().len(), 1, "{out}");
+        out["rows"][0]["target"].clone()
+    };
+    assert_eq!((&rows(&mut s, json!(second))["document"], &rows(&mut s, json!(second))["glyph"]), (&json!(second), &json!("A")));
+    assert_eq!(rows(&mut s, Value::Null), Value::Null);
 }

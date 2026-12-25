@@ -126,7 +126,8 @@ struct Asked {
 /// The forms found so far.
 #[derive(Default)]
 pub struct Forms {
-    of: Option<(Rc<Order>, Arc<Features>)>,
+    /// The letters, the features and the files these include.
+    of: Option<(Rc<Order>, Arc<Features>, u64)>,
     /// What waits for the font to be built.
     asked: Vec<Asked>,
     found: HashMap<String, Form>,
@@ -150,7 +151,9 @@ fn glyphs_of(line: &StringLine, circle: Option<&Arc<str>>) -> Option<Vec<Arc<str
 impl Forms {
     /// Whether the letters and the features are those of the last [`Forms::begin`].
     pub fn is_of(&self, doc: &Doc) -> bool {
-        self.of.as_ref().is_some_and(|(order, features)| Rc::ptr_eq(order, &doc.order) && Arc::ptr_eq(features, &doc.font.features))
+        self.of.as_ref().is_some_and(|(order, features, includes)| {
+            Rc::ptr_eq(order, &doc.order) && Arc::ptr_eq(features, &doc.font.features) && *includes == doc.includes
+        })
     }
 
     /// Makes the next pass begin anew.
@@ -166,7 +169,7 @@ impl Forms {
     /// Notes what to ask for `lacks`, the letters without a character that the font does not have by name. What was found
     /// before stays until the answer is there.
     pub fn begin(&mut self, doc: &Doc, data: &GlyphData, lacks: &[&str]) {
-        self.of = Some((Rc::clone(&doc.order), Arc::clone(&doc.font.features)));
+        self.of = Some((Rc::clone(&doc.order), Arc::clone(&doc.font.features), doc.includes));
         self.asked.clear();
         self.parts.clear();
         for name in lacks {

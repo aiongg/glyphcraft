@@ -20,13 +20,16 @@ use craft::ui::runtime::env::{Env, Label, Message};
 use craft::ui::text::{NumberField, TextField};
 use craft_ext::ui::text::HighlightText as _;
 use egui::{Context, Id, Ui};
-use glyphcraft_engine::fontinfo::{catalog, value as fv};
+use glyphcraft_engine::font_changes::FontChange;
+use glyphcraft_engine::fontinfo::{Scope, catalog, names, value as fv};
 use serde_json::{Map, Value as Json, json};
 
 use super::FontInfoWords;
-use crate::app::models::font_info::{DictEntry, Editor, RowDialog, RowModel, RowSort};
+use crate::app::models::font_info::{DictEntry, Editor, RowDialog, RowModel, RowOf, RowSort};
 use crate::app::tongue::Tongue;
 use crate::icons;
+use crate::shell::font_info::{RowKey, Target};
+use crate::shell::font_info_rows::{RowsAfter, target_after};
 
 /// Lines the list field shows.
 const LIST_LINES: usize = 4;
@@ -95,7 +98,15 @@ pub fn editor(ui: &mut Ui, row: &RowModel, masters: &[(String, String)], languag
         }
         Editor::Lines(text) => {
             let shown = if mixed { "" } else { text };
-            long_text(ui, row, shown, |ui, bind| TextField::new(label, bind).lines(LIST_LINES).escape_keeps().show(ui).events.committed().cloned())
+            let edit = long_text(ui, row, shown, |ui, bind| {
+                TextField::new(label, bind).lines(LIST_LINES).escape_keeps().show(ui).events.committed().cloned()
+            });
+            edit.map(|edit| match edit {
+                Edit::Value(Json::String(typed)) if param => {
+                    Edit::Value(names::whole_lines(name, &typed).map_or_else(|| Json::String(typed.clone()), |items| json!(items)))
+                }
+                edit => edit,
+            })
         }
         Editor::Choice { choices, value } => {
             let entries: Vec<Entry<String>> = choices.iter().map(|c| Entry::new(c.clone(), c.clone())).collect();
@@ -156,25 +167,85 @@ pub fn editor(ui: &mut Ui, row: &RowModel, masters: &[(String, String)], languag
     }
 }
 
-/// The long texts the font did not take, by the document and the row each was typed in.
+/// The long texts the font did not take, by the row each was typed in.
 #[derive(Clone, Default)]
-struct Refused(HashMap<(u64, Id), String>);
+struct Refused(HashMap<RefusedAt, String>);
 
-fn refused<R>(ctx: &Context, act: impl FnOnce(&mut HashMap<(u64, Id), String>) -> R) -> R {
+fn turns<R>(ctx: &Context, act: impl FnOnce(&mut HashMap<u64, u32>) -> R) -> R {
+    ctx.data_mut(|data| act(data.get_temp_mut_or_default::<HashMap<u64, u32>>(Id::unique("fontInfo.turns"))))
+}
+
+/// The fields of the rows of the document `doc` get other ids: another row can stand where one types.
+pub(crate) fn turn_fields(ctx: &Context, doc: u64) {
+    turns(ctx, |turns| {
+        let turn = turns.entry(doc).or_default();
+        *turn = turn.wrapping_add(1);
+    });
+}
+
+/// How often the fields of the row's document got other ids.
+pub(super) fn turn(ctx: &Context, row: &RowModel) -> u32 {
+    turns(ctx, |turns| turns.get(&row.of.doc).copied().unwrap_or_default())
+}
+
+/// The row a refused text was typed in. The same row of another master, or of another font, has one of its own.
+#[derive(Clone, PartialEq, Eq, Hash)]
+struct RefusedAt {
+    doc: u64,
+    /// What names the masters or styles ([`RowOf::targets`]). A row that is of no open font keeps its text by where it stands.
+    of: u64,
+    row: RowKey,
+}
+
+fn refused<R>(ctx: &Context, act: impl FnOnce(&mut HashMap<RefusedAt, String>) -> R) -> R {
     ctx.data_mut(|data| act(&mut data.get_temp_mut_or_default::<Refused>(Id::unique("fontInfo.refused")).0))
 }
 
-/// Where the refused text of `row` is kept. The same row of another master, or of another font, has one of its own. A row
-/// that is of no open font keeps its text by where it stands.
-fn place_of(ui: &Ui, row: &RowModel) -> (u64, Id) {
-    let name = (row.key.as_str(), row.occurrence);
-    let id = if row.of.doc == 0 { ui.scope_id().with(name) } else { Id::unique(("fontInfo.refused", row.of.targets, name)) };
-    (row.of.doc, id)
+fn place_of(ui: &Ui, row: &RowModel) -> RefusedAt {
+    let of = if row.of.doc == 0 { ui.scope_id().value() } else { row.of.targets };
+    RefusedAt { doc: row.of.doc, of, row: row.key() }
+}
+
+/// `text` was typed in `row`, a row of an open font, and refused.
+#[cfg(test)]
+pub(crate) fn refuse(ctx: &Context, row: &RowModel, text: &str) {
+    let place = RefusedAt { doc: row.of.doc, of: row.of.targets, row: row.key() };
+    refused(ctx, |all| all.insert(place, text.to_string()));
+}
+
+/// The text that was refused in `row`, a row of an open font.
+#[cfg(test)]
+pub(crate) fn refused_in(ctx: &Context, row: &RowModel) -> Option<String> {
+    let place = RefusedAt { doc: row.of.doc, of: row.of.targets, row: row.key() };
+    refused(ctx, |all| all.get(&place).cloned())
+}
+
+/// The refused texts of the font that changed go along with their rows; that of a row that is gone goes with it. `shown` are the
+/// targets of the tabs. A text of several masters or styles that are selected together no more is not found among them, and stays
+/// where it is.
+pub(crate) fn carry_refused(ctx: &Context, change: &FontChange, shown: impl IntoIterator<Item = Target>) {
+    let mine: Vec<(RefusedAt, String)> = refused(ctx, |all| all.extract_if(|at, _| at.doc == change.document).collect());
+    if mine.is_empty() {
+        return;
+    }
+    let font = &*change.before;
+    let each = |scope: Scope, count: usize| (0..count).map(move |at| Target { scope, indices: vec![at] });
+    let targets = std::iter::once(Target::font()).chain(each(Scope::Master, font.masters.len())).chain(each(Scope::Instance, font.instances.len()));
+    let targets: HashMap<u64, Target> = targets.chain(shown).map(|target| (RowOf::targets(font, &target), target)).collect();
+    let moved = mine.into_iter().filter_map(|(at, text)| {
+        let Some(target) = targets.get(&at.of) else { return Some((at, text)) };
+        let row = RowsAfter::of(change, target).row(&at.row)?;
+        // While a master or style of it is gone, the text waits for Undo under the name it had.
+        let of = target_after(change, target).map_or(at.of, |target| RowOf::targets(&change.after, &target));
+        Some((RefusedAt { of, row, ..at }, text))
+    });
+    let moved: Vec<_> = moved.collect();
+    refused(ctx, |all| all.extend(moved));
 }
 
 /// Drops the refused texts of every document but those `stays` lets through.
 pub fn retain_refused(ctx: &Context, stays: impl Fn(u64) -> bool) {
-    refused(ctx, |all| all.retain(|(doc, _), _| stays(*doc)));
+    refused(ctx, |all| all.retain(|at, _| stays(at.doc)));
 }
 
 /// `row` is taken out of the font, and the text that was refused in it too.

@@ -32,7 +32,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Extract Tables",
             [],
             None,
-            "{font: path, face?: number|name, tables: [\"TAG\"|\"TAG=FILE\"|{tag, file?}] | \"all\", outputDir?: path, noClobber?: bool} writes the raw bytes of each table to a file (default: the font's name without extension, a period and the tag with other characters than letters and digits as underscores) and changes nothing else; a table the font does not have is a warning → {files: [{tag, path, length}], warnings: [string]}",
+            "{font: path, face?: number|name, tables: [\"TAG\"|\"TAG=FILE\"|{tag, file?}] | \"all\", outputDir?: path, noClobber?: bool} writes the raw bytes of each table to a file (default: the font's name without extension, a period and the tag with other characters than letters and digits as underscores, then _2 and so on where another table has that name in upper or lower case) and changes nothing else; a table the font does not have is a warning → {files: [{tag, path, length}], warnings: [string]}",
             always,
             tables_extract
         ).files(const { &[FileParam::read("font"), FileParam::write("tables").tables(), FileParam::write("outputDir")] }).writes_files(),
@@ -186,14 +186,22 @@ fn member(p: &Params<'_>, key: &str, fonts: &[SfntFont]) -> Result<usize> {
                 .and_then(|i| usize::try_from(i).ok())
                 .ok_or_else(|| p.bad(format!("`{key}` must be a member index or a PostScript name")))?;
             if index >= fonts.len() {
-                return Err(p.bad(format!("the collection has {} fonts; `{key}` {index} does not exist", fonts.len())));
+                return Err(p.bad(format!(
+                    "the collection has {} {fonts}; `{key}` {index} does not exist",
+                    fonts.len(),
+                    fonts = glyphcraft_model::noun(fonts.len(), "font", "fonts")
+                )));
             }
             Ok(index)
         }
         Some(Value::String(name)) => {
             if let Ok(index) = name.parse::<usize>() {
                 if index >= fonts.len() {
-                    return Err(p.bad(format!("the collection has {} fonts; `{key}` {index} does not exist", fonts.len())));
+                    return Err(p.bad(format!(
+                        "the collection has {} {fonts}; `{key}` {index} does not exist",
+                        fonts.len(),
+                        fonts = glyphcraft_model::noun(fonts.len(), "font", "fonts")
+                    )));
                 }
                 return Ok(index);
             }
@@ -310,7 +318,7 @@ fn tags(p: &Params<'_>, key: &str) -> Result<Vec<Tag>> {
 
 /// Where an extracted table goes: the given file, or the font's name without extension, a
 /// period and the tag (characters other than letters and digits as underscores, trailing ones
-/// dropped), in `outputDir` or beside the font.
+/// dropped), in `outputDir` or beside the font. [`write_extracted`] numbers a name that another table has.
 fn extract_path(font: &Path, out_dir: Option<&Path>, tag: Tag, file: Option<&PathBuf>) -> PathBuf {
     if let Some(file) = file {
         return file.clone();
@@ -325,7 +333,8 @@ fn extract_path(font: &Path, out_dir: Option<&Path>, tag: Tag, file: Option<&Pat
 }
 
 /// Writes the extracted tables, refusing before writing any when `noClobber` forbids one, or when
-/// one would replace the font, another table or `output`, the changed font.
+/// one would replace the font, another table or `output`, the changed font. The caller runs it in
+/// [`file_io::write_together`].
 fn write_extracted(
     p: &Params<'_>,
     loaded: &Loaded,
@@ -334,7 +343,7 @@ fn write_extracted(
     warnings: &mut Vec<String>,
 ) -> Result<Vec<Value>> {
     let out_dir = p.opt_str("outputDir")?.map(PathBuf::from);
-    let no_clobber = p.bool_or("noClobber", false)?;
+    let req = OutputRequest { no_clobber: p.bool_or("noClobber", false)?, ..OutputRequest::default() };
     let mut planned = Vec::new();
     let mut places = std::collections::BTreeSet::new();
     let font = file_io::resolved(&loaded.path);
@@ -343,24 +352,32 @@ fn write_extracted(
             warnings.push(format!("the font has no '{}' table", tag_text(*tag)));
             continue;
         };
-        let path = extract_path(&loaded.path, out_dir.as_deref(), *tag, file.as_ref());
+        let mut path = extract_path(&loaded.path, out_dir.as_deref(), *tag, file.as_ref());
+        if file.is_none() {
+            // Tags can differ in case alone, as `feat` and `Feat` do.
+            let numbered = |n: usize| {
+                let mut name = path.clone().into_os_string();
+                if n > 1 {
+                    name.push(format!("_{n}"));
+                }
+                PathBuf::from(name)
+            };
+            path = (1..=items.len()).map(numbered).find(|t| !places.contains(&file_io::output_key(t, false))).unwrap_or_else(|| path.clone());
+        }
         // Resolved: another spelling of the font's path, or a link to it, is the font too.
-        let place = file_io::resolved(&path);
-        if place == font {
+        if file_io::resolved(&path) == font {
             return Err(EngineError::Io(format!("extracting '{}' would replace the font itself", tag_text(*tag))));
         }
-        if output.is_some_and(|o| file_io::resolved(o) == place) {
+        let place = file_io::output_key(&path, false);
+        if output.is_some_and(|o| file_io::output_key(o, false) == place) {
             return Err(EngineError::Io(format!("extracting '{}' would write {}, the changed font", tag_text(*tag), path.display())));
         }
         if !places.insert(place) {
             return Err(p.bad(format!("two tables would both be written to {}", path.display())));
         }
-        if no_clobber && glyphcraft_format::output::exists(&path) {
-            return Err(EngineError::Io(format!("{} exists and noClobber is set", path.display())));
-        }
+        file_io::check_output(&path, &req)?;
         planned.push((*tag, path, data));
     }
-    let req = OutputRequest::default();
     let mut files = Vec::with_capacity(planned.len());
     for (tag, path, data) in planned {
         if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
@@ -450,7 +467,7 @@ fn tables_extract(_: &mut Session, p: &Value) -> Result<Value> {
         None => return Err(p.bad("`tables` is required")),
     };
     let mut warnings = Vec::new();
-    let files = write_extracted(&p, &loaded, &items, None, &mut warnings)?;
+    let files = file_io::write_together(|| write_extracted(&p, &loaded, &items, None, &mut warnings))?;
     Ok(json!({ "files": files, "warnings": warnings }))
 }
 
@@ -538,13 +555,16 @@ fn tables_edit(_: &mut Session, p: &Value) -> Result<Value> {
         None => None,
     };
     // Refuse a clobbered output before extracting anything.
-    if let Some(out) = output.as_ref().filter(|o| req.no_clobber && !req.in_place && glyphcraft_format::output::exists(o)) {
-        return Err(EngineError::Io(format!("{} exists and noClobber is set", out.display())));
+    if let Some(out) = &output {
+        file_io::check_output(out, &req)?;
     }
-    let files = write_extracted(&p, &loaded, &extract, output.as_deref(), &mut warnings)?;
-    if let (Some(bytes), Some(out)) = (&bytes, &output) {
-        file_io::write_output(out, bytes, &req)?;
-    }
+    let files = file_io::write_together(|| {
+        let files = write_extracted(&p, &loaded, &extract, output.as_deref(), &mut warnings)?;
+        if let (Some(bytes), Some(out)) = (&bytes, &output) {
+            file_io::write_output(out, bytes, &req)?;
+        }
+        Ok(files)
+    })?;
     Ok(json!({ "files": files, "output": output, "deleted": deleted, "added": added, "replaced": replaced, "warnings": warnings }))
 }
 

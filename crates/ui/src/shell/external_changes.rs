@@ -17,6 +17,7 @@ use std::collections::BTreeSet;
 
 use craft::i18n::fmt;
 use glyphcraft_engine::cmd::external_changes::changed_on_disk;
+use glyphcraft_engine::doc_ref;
 use serde_json::{Value, json};
 
 use super::commands::UiCommand;
@@ -62,7 +63,7 @@ pub const COMMAND: UiCommand = UiCommand {
     label: "Review External Changes…",
     menu: &["File"],
     shortcut: None,
-    params: "{font?: number, action?: \"review\" | \"updateAll\" | \"takeIn\" | \"rejectAll\" | \"acceptSelected\" | \"showText\" | \"selectFont\" | \"tick\" | \"close\", glyph?: name, index?: number, keys?: [item key], on?: bool} without action: show the External Changes dialog for the open documents whose files changed on disk (else the active document), or the list of changed items of document font (its position among the open documents); refused when nothing changed. The actions answer the dialog as its buttons do: review lists the changed items, updateAll takes every change of every listed font, takeIn takes every change of document font without the dialog, or shows its list when unsaved edits changed the same things, rejectAll keeps the documents as they are, close leaves the dialog without an answer, acceptSelected takes the ticked items of the selected font, showText shows the stored text of glyph, selectFont shows the items of the listed font at index, tick ticks (on, the default) or unticks the items with these keys",
+    params: "{font?: index|title|path|reference, action?: \"review\" | \"updateAll\" | \"takeIn\" | \"rejectAll\" | \"acceptSelected\" | \"showText\" | \"selectFont\" | \"tick\" | \"close\", glyph?: name, index?: number, keys?: [item key], on?: bool} without action: show the External Changes dialog for the open documents whose files changed on disk (else the active document), or the list of changed items of the open document font; refused when nothing changed. The actions answer the dialog as its buttons do: review lists the changed items, updateAll takes every change of every listed font, takeIn takes every change of document font without the dialog, or shows its list when unsaved edits changed the same things, rejectAll keeps the documents as they are, close leaves the dialog without an answer, acceptSelected takes the ticked items of the selected font, showText shows the stored text of glyph, selectFont shows the items of the listed font at index, tick ticks (on, the default) or unticks the items with these keys",
 };
 
 /// The dialog's state.
@@ -152,21 +153,37 @@ fn open_for(app: &mut GlyphCraftApp, docs: &[u64]) -> Result<usize, String> {
         return failed.map_or(Ok(0), Err);
     }
     let st = &mut app.view.extensions.external;
-    for font in found {
-        st.fonts.retain(|f| f.doc != font.doc);
-        st.fonts.push(font);
-    }
+    list(st, found, if let [one] = docs { Some(*one) } else { None });
     st.open = true;
-    st.selected = st.selected.min(st.fonts.len().saturating_sub(1));
-    refresh_lines(st);
     Ok(st.fonts.len())
+}
+
+/// Lists `found` too. The document `asked` for shows, else the one that showed; while that is the same one, what the person
+/// left out stays left out.
+fn list(st: &mut ExternalChanges, found: Vec<ChangedFont>, asked: Option<u64>) {
+    let shown = st.fonts.get(st.selected).map(|f| f.doc);
+    for font in found {
+        match st.fonts.iter_mut().find(|f| f.doc == font.doc) {
+            Some(there) => *there = font,
+            None => st.fonts.push(font),
+        }
+    }
+    let place = |doc: u64| st.fonts.iter().position(|f| f.doc == doc);
+    let selected = asked.and_then(place).or_else(|| shown.and_then(place)).unwrap_or(0);
+    let same = st.fonts.get(selected).map(|f| f.doc) == shown;
+    st.selected = selected;
+    let unticked = std::mem::take(&mut st.unticked);
+    refresh_lines(st);
+    if same {
+        st.unticked = unticked;
+    }
 }
 
 /// Runs `file.reviewExternalChanges` on the document with this id.
 fn review(app: &mut GlyphCraftApp, doc: u64, mut params: Value) -> Result<Value, String> {
-    let index = app.session.documents().iter().position(|d| d.id == doc).ok_or("the document was closed")?;
+    app.session.position_of(doc).ok_or("the document was closed")?;
     if let Some(o) = params.as_object_mut() {
-        o.insert("font".into(), json!(index));
+        o.insert("font".into(), json!(doc_ref::of(doc)));
     }
     app.session.execute(REVIEW, &params).map_err(|e| e.to_string())
 }
@@ -182,21 +199,19 @@ fn index(params: &Value, key: &str) -> Result<Option<usize>, String> {
 pub fn run(app: &mut GlyphCraftApp, params: &Value) -> Result<(), String> {
     let mut listed: Vec<u64> = app.view.extensions.external.fonts.iter().map(|f| f.doc).collect();
     let action = params.get("action").and_then(Value::as_str);
-    if action == Some("takeIn") {
-        listed.extend(document(app, params).ok());
-    }
+    let taken_in = if action == Some("takeIn") { document(app, params).ok() } else { None };
     let result = act(app, params);
     let st = &mut app.view.extensions.external;
     match &result {
         Err(e) => st.note = Some(crate::app::plain_text::message(e).into_owned()),
-        // Closed without an answer: the line that led here stays.
-        Ok(()) if action == Some("close") => {}
-        // What the person dealt with is not told any more, whatever they left out.
-        Ok(()) => {
-            if let Some(watch) = &mut app.disk_watch {
-                listed.iter().filter(|doc| st.fonts.iter().all(|f| f.doc != **doc)).for_each(|doc| watch.done(*doc));
-            }
-        }
+        Ok(()) => listed.extend(taken_in),
+    }
+    // What left the list was dealt with and is not told any more, also when another font failed. Closed without an
+    // answer, the line that led here stays.
+    if action != Some("close")
+        && let Some(watch) = &mut app.disk_watch
+    {
+        listed.iter().filter(|doc| st.fonts.iter().all(|f| f.doc != **doc)).for_each(|doc| watch.done(*doc));
     }
     st.revision = st.revision.wrapping_add(1);
     result
@@ -204,8 +219,8 @@ pub fn run(app: &mut GlyphCraftApp, params: &Value) -> Result<(), String> {
 
 /// The id of the document `font` names.
 fn document(app: &GlyphCraftApp, params: &Value) -> Result<u64, String> {
-    let at = index(params, "font")?.ok_or("`font` is missing")?;
-    app.session.documents().get(at).map(|d| d.id).ok_or_else(|| format!("there is no open document {at}"))
+    let font = params.get("font").filter(|v| !v.is_null()).ok_or("`font` is missing")?;
+    doc_ref::find(&app.session, font).map_err(|e| format!("`font`: {e}"))
 }
 
 /// Whether the document changed something its file changed too, as the review `report` says.
@@ -245,10 +260,10 @@ fn act(app: &mut GlyphCraftApp, params: &Value) -> Result<(), String> {
     let action = params.get("action").and_then(Value::as_str);
     match action {
         None => {
-            let font = index(params, "font")?;
-            let docs: Vec<u64> = match font {
-                Some(_) => vec![document(app, params)?],
-                None => {
+            let named = params.get("font").is_some_and(|v| !v.is_null());
+            let docs: Vec<u64> = match named {
+                true => vec![document(app, params)?],
+                false => {
                     let changed: Vec<u64> = changed_on_disk(&app.session).iter().map(|c| c.doc).collect();
                     if changed.is_empty() { app.session.active().filter(|d| d.path.is_some()).map(|d| d.id).into_iter().collect() } else { changed }
                 }
@@ -256,7 +271,7 @@ fn act(app: &mut GlyphCraftApp, params: &Value) -> Result<(), String> {
             if open_for(app, &docs)? == 0 {
                 return Err("no open document changed on disk since it was read or saved".into());
             }
-            app.view.extensions.external.reviewing = font.is_some();
+            app.view.extensions.external.reviewing = named;
         }
         Some("review") => app.view.extensions.external.reviewing = true,
         Some("rejectAll" | "close") => close(&mut app.view.extensions.external),
@@ -268,14 +283,13 @@ fn act(app: &mut GlyphCraftApp, params: &Value) -> Result<(), String> {
             let fonts: Vec<u64> = app.view.extensions.external.fonts.iter().map(|f| f.doc).collect();
             let mut failed = None;
             for doc in fonts {
-                if let Err(e) = review(app, doc, json!({ "accept": "all" })) {
+                if let Err(e) = take_listed(app, doc, json!("all")) {
                     failed.get_or_insert(e);
                 }
             }
             if let Some(e) = failed {
                 return Err(e);
             }
-            close(&mut app.view.extensions.external);
         }
         Some("acceptSelected") => {
             let st = &app.view.extensions.external;
@@ -288,15 +302,7 @@ fn act(app: &mut GlyphCraftApp, params: &Value) -> Result<(), String> {
                     _ => None,
                 })
                 .collect();
-            review(app, doc, json!({ "accept": accept }))?;
-            let st = &mut app.view.extensions.external;
-            st.fonts.retain(|f| f.doc != doc);
-            if st.fonts.is_empty() {
-                close(st);
-            } else {
-                st.selected = 0;
-                refresh_lines(st);
-            }
+            take_listed(app, doc, json!(accept))?;
         }
         Some("showText") => {
             let glyph = params.get("glyph").and_then(Value::as_str).ok_or("showText needs `glyph`")?.to_string();
@@ -340,6 +346,24 @@ fn act(app: &mut GlyphCraftApp, params: &Value) -> Result<(), String> {
         Some(other) => return Err(format!("unknown action `{other}`")),
     }
     app.view.extensions.external.note = None;
+    Ok(())
+}
+
+/// Takes the changes `accept` names into the listed document `doc`, which then leaves the list. A document closed since
+/// it was listed leaves it too: nothing can be taken into it.
+fn take_listed(app: &mut GlyphCraftApp, doc: u64, accept: Value) -> Result<(), String> {
+    let open = app.session.documents().iter().any(|d| d.id == doc);
+    if open {
+        review(app, doc, json!({ "accept": accept }))?;
+    }
+    let st = &mut app.view.extensions.external;
+    st.fonts.retain(|f| f.doc != doc);
+    if st.fonts.is_empty() {
+        close(st);
+    } else {
+        st.selected = 0;
+        refresh_lines(st);
+    }
     Ok(())
 }
 
@@ -442,7 +466,7 @@ fn part_label(part: &str) -> &str {
 
 #[cfg(test)]
 mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
     use std::sync::Arc;
 
@@ -459,6 +483,27 @@ mod tests {
 
     fn keys(app: &GlyphCraftApp) -> Vec<String> {
         app.view.extensions.external.lines.iter().filter_map(|l| if let Line::Item(i) = l { Some(i.key.clone()) } else { None }).collect()
+    }
+
+    #[test]
+    fn the_font_asked_for_shows_and_one_that_goes_on_showing_keeps_its_ticks() {
+        let font = |doc: u64| ChangedFont { doc, title: String::new(), modified: false, report: json!({}) };
+        for (listed, selected, found, asked, shows, keeps) in [
+            (&[0_u64; 0][..], 0, &[7][..], None, 7, false),
+            // Another font is asked for.
+            (&[1, 2], 0, &[3], Some(3), 3, false),
+            (&[1, 2], 0, &[2], Some(2), 2, false),
+            // The one that shows is read again, by itself and with the others.
+            (&[1, 2], 0, &[1], Some(1), 1, true),
+            (&[1, 2, 3], 1, &[1, 2, 3], None, 2, true),
+        ] {
+            let fonts = listed.iter().map(|doc| font(*doc)).collect();
+            let mut st = ExternalChanges { fonts, selected, unticked: ["g:A".to_string()].into(), ..ExternalChanges::default() };
+            list(&mut st, found.iter().map(|doc| font(*doc)).collect(), asked);
+            let what = format!("{listed:?}, {found:?} found");
+            assert_eq!((st.fonts[st.selected].doc, st.unticked.contains("g:A")), (shows, keeps), "{what}");
+            assert_eq!(st.fonts.iter().filter(|f| f.doc == shows).count(), 1, "{what}");
+        }
     }
 
     #[test]
@@ -497,6 +542,37 @@ mod tests {
         assert_eq!(width("A"), 1234.0);
         assert_ne!(width("B"), 1234.0);
         assert!(font.glyphs.get("A.alt").is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn update_all_keeps_listed_only_the_open_fonts_it_could_not_read() {
+        let dir = std::env::temp_dir().join(format!("glyphcraft-ui-next-update-all-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let paths = [dir.join("A.glyphs"), dir.join("B.glyphs")];
+        let mut app = GlyphCraftApp::with_edit_tab(Session::new(), Arc::new(Host::builder(crate::app::APP).build()));
+        for path in &paths {
+            app.run_now(Msg::run("file.new", json!({})), false).unwrap();
+            app.run_now(Msg::run("file.saveAs", json!({ "path": path })), false).unwrap();
+            let mut other = Session::new();
+            other.execute("file.open", &json!({ "path": path })).unwrap();
+            other.execute("spacing.setWidth", &json!({ "glyphs": ["A"], "value": 1234 })).unwrap();
+            other.execute("file.save", &json!({})).unwrap();
+        }
+        shell(&mut app, json!({})).unwrap();
+        let listed = |app: &GlyphCraftApp| app.view.extensions.external.fonts.iter().map(|f| f.doc).collect::<Vec<_>>();
+        let docs = listed(&app);
+        assert_eq!(docs.len(), 2);
+
+        std::fs::write(&paths[0], "not a font").unwrap();
+        assert!(shell(&mut app, json!({ "action": "updateAll" })).is_err());
+        assert_eq!(listed(&app), [docs[0]], "the font that was taken in left the list");
+
+        app.run_now(Msg::run("document.activate", json!({ "index": 0 })), false).unwrap();
+        app.run_now(Msg::run("file.close", json!({ "discard": true })), false).unwrap();
+        shell(&mut app, json!({ "action": "acceptSelected" })).unwrap();
+        assert!(!app.view.extensions.external.open, "a closed font is not left listed");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

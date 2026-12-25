@@ -45,8 +45,8 @@ craft::ui::words! {
         baseline: "glyphcraftCanvas.baseline" = "baseline";
         descender: "glyphcraftCanvas.descender" = "descender";
         slant_height: "glyphcraftCanvas.slantHeight" = "slant height";
-        mid_height: "glyphcraftCanvas.midHeight" = "midHeight";
-        body_height: "glyphcraftCanvas.bodyHeight" = "bodyHeight";
+        mid_height: "glyphcraftCanvas.midHeight" = "mid height";
+        body_height: "glyphcraftCanvas.bodyHeight" = "body height";
     }
 }
 

@@ -375,3 +375,158 @@ fn feature_code_beside_a_designspace_is_read_by_checks_and_exports() {
     assert_eq!(r["skipped"], json!([]), "{r}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// The English names of a compiled font, by name ID.
+fn english_names(bytes: &[u8]) -> BTreeMap<u16, String> {
+    let font = FontRef::new(bytes).unwrap();
+    let table = font.name().unwrap();
+    let data = table.string_data();
+    let english = table.name_record().iter().filter(|r| r.platform_id() == 3 && r.language_id() == 0x409);
+    english.map(|r| (r.name_id().to_u16(), r.string(data).unwrap().chars().collect())).collect()
+}
+
+/// A variable font takes the names its default master states, so a new family name has to reach them: in every font
+/// made afterwards, in the saved UFOs, and in one undo step.
+#[test]
+fn a_new_family_name_reaches_the_names_the_masters_state() {
+    use glyphcraft_engine::Session;
+    use serde_json::json;
+
+    let dir = std::env::temp_dir().join(format!("glyphcraft-family-of-masters-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    for (style, stem, full) in [("Light", 100, "Slice Light"), ("Bold", 300, "Fat One")] {
+        // The Bold states no unique identifier.
+        let unique = if style == "Light" { "<key>openTypeNameUniqueID</key><string>1.0;TEST;Slice-Light</string>" } else { "" };
+        let info = format!(
+            "<key>openTypeNamePreferredFamilyName</key><string>Slice</string><key>openTypeNamePreferredSubfamilyName</key><string>{style}</string>\
+<key>styleMapFamilyName</key><string>Slice {style}</string><key>styleMapStyleName</key><string>regular</string>\
+<key>postscriptFontName</key><string>Slice-{style}</string><key>postscriptFullName</key><string>{full}</string>{unique}"
+        );
+        put(&dir.join(format!("Slice-{style}.ufo")), &ufo(style, stem, &info));
+    }
+    let path = dir.join("Slice.designspace");
+    std::fs::write(&path, DOC).unwrap();
+    let mut s = Session::new();
+    s.execute("file.open", &json!({ "path": path })).unwrap();
+
+    let variable = |s: &Session| {
+        let options = Options { skip_features: true, remove_overlap: false, ..Options::default() };
+        let var = glyphcraft_compile::var::VariableOptions::default();
+        english_names(&glyphcraft_compile::var::compile_variable(s.font().unwrap(), None, &options, &var).unwrap().compiled.bytes)
+    };
+    let before = variable(&s);
+    for id in [1, 3, 4, 6, 16] {
+        assert!(before.get(&id).is_some_and(|name| name.contains("Slice")), "name {id} of {before:?}");
+    }
+
+    let r = s.execute("font.info.set", &json!({ "values": { "familyName": "Lector Pro" } })).unwrap();
+    let after = variable(&s);
+    // The unique identifier here holds the PostScript name, and one instance states a PostScript name.
+    let new = |id: u16, name: &str| {
+        let postscript = matches!(id, 3 | 6 | 25) || name == "SliceDisplay-Bd";
+        name.replace("Slice", if postscript { "LectorPro" } else { "Lector Pro" })
+    };
+    let expected: BTreeMap<u16, String> = before.iter().map(|(id, name)| (*id, new(*id, name))).collect();
+    assert_eq!(after, expected);
+    let warnings = r["warnings"].to_string();
+    assert!(warnings.contains("postscriptFullName `Fat One` of the master `Bold`"), "{warnings}");
+    assert!(!warnings.contains("`Slice"), "{warnings}");
+
+    let options = Options { skip_features: true, remove_overlap: false, ..Options::default() };
+    let medium = compile(s.font().unwrap(), &Target::Instance(0), Flavour::TrueType, &options).unwrap();
+    assert_eq!(english_names(&medium.bytes).get(&1).map(String::as_str), Some("Lector Pro Medium"));
+
+    s.execute("edit.undo", &json!({})).unwrap();
+    assert_eq!(variable(&s), before, "one step takes all names back");
+    s.execute("edit.redo", &json!({})).unwrap();
+    s.execute("file.save", &json!({})).unwrap();
+    for style in ["Light", "Bold"] {
+        let info = std::fs::read_to_string(dir.join(format!("Slice-{style}.ufo/fontinfo.plist"))).unwrap();
+        assert!(!info.contains("Slice") && info.contains(&format!("LectorPro-{style}")), "{info}");
+        assert_eq!(info.contains("openTypeNameUniqueID"), style == "Light", "a name only the default master states stays there: {info}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// What only the default master's file states stays there after a change, unless leaving it out of another master's file
+/// would say another value: the format's default, or not what the user gave that master.
+#[test]
+fn a_value_the_default_master_alone_stated_is_written_where_leaving_it_out_says_another() {
+    use std::sync::Arc;
+
+    use glyphcraft_engine::Session;
+    use glyphcraft_model::plist::{Number, Value};
+    use serde_json::json;
+
+    let dir = std::env::temp_dir().join(format!("glyphcraft-stated-by-the-default-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    for (style, stem) in [("Light", 100), ("Bold", 300)] {
+        let info = "<key>postscriptUnderlinePosition</key><integer>-75</integer><key>openTypeOS2TypoAscender</key><integer>750</integer>\
+<key>openTypeOS2TypoDescender</key><integer>-250</integer>";
+        put(&dir.join(format!("Slice-{style}.ufo")), &ufo(style, stem, if style == "Light" { info } else { "" }));
+    }
+    let path = dir.join("Slice.designspace");
+    std::fs::write(&path, DOC).unwrap();
+    let mut s = Session::new();
+    s.execute("file.open", &json!({ "path": path })).unwrap();
+    let number = |v: i64| Value::Number(Number::int(v));
+    s.edit("Values", |font| {
+        let info = Arc::make_mut(&mut font.info);
+        info.params.set("underlinePosition", number(-120));
+        info.params.set("typoDescender", number(-260));
+        for m in Arc::make_mut(&mut font.masters) {
+            m.params.remove("underlinePosition");
+            m.params.remove("typoDescender");
+            m.params.set("typoAscender", number(800));
+        }
+        Ok(())
+    })
+    .unwrap();
+    s.execute("file.save", &json!({})).unwrap();
+    for style in ["Light", "Bold"] {
+        let info = std::fs::read_to_string(dir.join(format!("Slice-{style}.ufo/fontinfo.plist"))).unwrap();
+        let info: String = info.split_whitespace().collect();
+        assert!(info.contains("<key>postscriptUnderlinePosition</key><integer>-120</integer>"), "{style}: {info}");
+        assert!(info.contains("<key>openTypeOS2TypoAscender</key><integer>800</integer>"), "{style}: {info}");
+        assert_eq!(info.contains("<key>openTypeOS2TypoDescender</key><integer>-260</integer>"), style == "Light", "{style}: {info}");
+        assert_eq!(info.contains("openTypeOS2TypoDescender"), style == "Light", "{style}: {info}");
+    }
+    let mut again = Session::new();
+    again.execute("file.open", &json!({ "path": path })).unwrap();
+    let font = again.font().unwrap();
+    for m in font.masters.iter() {
+        let value = |name: &str| m.params.get(name).or_else(|| font.info.params.get(name)).and_then(Value::as_num).map(|v| v.as_f64());
+        assert_eq!((value("underlinePosition"), value("typoAscender")), (Some(-120.0), Some(800.0)), "{}", m.name);
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A save that writes the font's family name over one a UFO had of its own is asked about once: after it the file has
+/// lost its name, and the line about it is no news.
+#[test]
+fn a_ufos_own_family_name_is_news_until_the_file_has_lost_it() {
+    use glyphcraft_engine::Session;
+    use serde_json::json;
+
+    let dir = std::env::temp_dir().join(format!("glyphcraft-own-family-name-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    put(&dir.join("Slice-Light.ufo"), &ufo("Light", 100, ""));
+    let mut bold = ufo("Bold", 300, "");
+    let info = String::from_utf8(bold["fontinfo.plist"].clone()).unwrap().replace("<string>Slice</string>", "<string>Heavy</string>");
+    bold.insert("fontinfo.plist".to_string(), info.into_bytes());
+    put(&dir.join("Slice-Bold.ufo"), &bold);
+    let path = dir.join("Slice.designspace");
+    std::fs::write(&path, DOC).unwrap();
+    let mut s = Session::new();
+    s.execute("file.open", &json!({ "path": path })).unwrap();
+
+    for (family, news) in [("Trio", true), ("Quad", false)] {
+        s.execute("font.info.set", &json!({ "values": { "familyName": family } })).unwrap();
+        let report = s.execute("file.lossReport", &json!({})).unwrap();
+        let line = format!("family name in `Slice-Bold.ufo`: `Heavy`, its own when opened, replaced by `{family}`");
+        assert!(report["losses"].to_string().contains(&line), "{report}");
+        assert_eq!(report["fresh"].to_string().contains(&line), news, "{report}");
+        s.execute("file.save", &json!({})).unwrap();
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}

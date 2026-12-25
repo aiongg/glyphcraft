@@ -94,3 +94,17 @@ fn glyph_info_shows_the_search_selects_rows_and_adds_them_as_the_command_does() 
     }
     assert_eq!(app.view.glyph_info, before);
 }
+
+/// The table holds what was found for the font in front, with that font's glyph data.
+#[test]
+fn the_table_searches_again_for_another_font() {
+    let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
+    let own = br#"<glyphData><glyph name="zzOnlyHere" category="Symbol"/></glyphData>"#;
+    app.session.set_source_glyph_data(&[("GlyphData.xml", own)]).unwrap();
+    app.sent.push(command(json!({"query": "zzOnlyHere"})));
+    app.drain();
+    assert_eq!(app.models.glyph_info.rows.len(), 1);
+    app.session.execute("file.new", &json!({})).unwrap();
+    app.drain();
+    assert!(app.models.glyph_info.rows.is_empty(), "{:?}", app.models.glyph_info.rows);
+}

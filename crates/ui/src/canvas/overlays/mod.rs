@@ -44,6 +44,8 @@ craft::ui::words! {
         locked: "glyphcraftOverlays.locked" = "Outline locked";
         /// The name of the field that edits a text note on the canvas.
         note: "glyphcraftOverlays.note" = "Note";
+        /// The status line: the note being typed was removed, or its font closed.
+        note_gone: "glyphcraftOverlays.noteGone" = "The note is gone: what was typed into it is not kept";
         /// The name of the field that names an anchor on the canvas.
         anchor: "glyphcraftOverlays.anchor" = "Anchor Name";
         /// Under that field: no name was typed.
@@ -86,6 +88,7 @@ impl Drawn {
 }
 
 /// What a paint layer of this module reads, beside the rest of `PaintCx`.
+#[derive(Clone, Copy)]
 pub struct Painted<'a> {
     pub data: &'a OverlayData,
     pub words: &'a OverlayWords,
@@ -168,8 +171,10 @@ pub struct OverlayData {
     pub lines: Option<guides::DisplayLines>,
     /// The global guides of the edited layer's master.
     pub global_guides: Vec<Guide>,
-    /// The global guides whose filter leaves the edited glyph out.
+    /// The global guides whose filter leaves out the edited glyph, or the letter it is open inside.
     pub out_of_scope: Vec<usize>,
+    /// The width of the letter that the edited glyph is open inside, from which the global guides count then.
+    pub letter_width: Option<f64>,
     /// The crossings of each measurement guide with the outline.
     pub guide_rulers: Vec<(glyphcraft_tools::GuideRef, guides::Ruler)>,
     /// The Measurement tool's coordinates of the edited layer.
@@ -225,6 +230,8 @@ pub struct Overlays {
 struct BaseKey {
     doc: Option<(u64, u64)>,
     target: Target,
+    /// The letter in the line, while the target's glyph is open inside it.
+    root: Option<String>,
     guides: bool,
     measuring: bool,
     switches: Switches,
@@ -251,9 +258,10 @@ pub fn refresh(app: &mut GlyphCraftApp) {
     let base = BaseKey {
         doc: app.session.active().map(|d| (d.id, d.revision)),
         target: target.clone(),
+        root: app.view.stands().map(|placed| placed.root.clone()),
         guides: app.view.display.guides,
         measuring: app.tools.toolbox.base_id() == "measurement" || ruler.is_some(),
-        corners: sw.corner_angles && app.view.canvas.zoom >= CORNER_ZOOM,
+        corners: sw.corner_angles && app.view.scale() >= CORNER_ZOOM,
         switches: sw,
         interaction: app.session.interaction().is_some(),
     };
@@ -299,7 +307,7 @@ pub fn refresh(app: &mut GlyphCraftApp) {
     }
     match app.overlays.hover.filter(|_| base.switches.suggest.distance && base.interaction) {
         Some((at, _)) => {
-            let key = (base.clone(), at, app.view.canvas.zoom);
+            let key = (base.clone(), at, app.view.scale());
             if fresh || app.overlays.suggest.as_ref() != Some(&key) {
                 app.overlays.data.suggest_outlines = suggest::outlines(app);
                 app.overlays.suggest = Some(key);
@@ -317,12 +325,22 @@ fn read_base(session: &mut Session, key: &BaseKey, data: &mut OverlayData, audit
     let target = target_params(&key.target);
     if key.guides {
         if let Ok(font) = session.font() {
-            data.out_of_scope = guides::out_of_scope(session, font, &key.target);
+            data.out_of_scope = guides::out_of_scope(session, font, &key.target, key.root.as_deref());
             let master = key.target.layer_in(font).map(|l| l.master.clone());
+            data.letter_width = key
+                .root
+                .as_deref()
+                .and_then(|root| font.glyph(root))
+                .zip(master.as_deref())
+                .and_then(|(root, master)| Some(root.layer(master)?.width));
             data.global_guides = font.masters.iter().find(|m| Some(&m.id) == master.as_ref()).map(|m| m.guides.clone()).unwrap_or_default();
         }
         data.lines = query(session, "guide.displayLines", Value::Object(target.clone())).map(|v| guides::DisplayLines::read(&v));
         for guide in guides::measured(session, &key.target, &data.out_of_scope) {
+            if key.root.is_some() && guide.scope == glyphcraft_tools::GuideScope::Global {
+                // It lies in the letter, and not where its numbers would cross the glyph that is open inside.
+                continue;
+            }
             let params = with(&target, &[("guide", json!({"scope": guide.scope.as_str(), "index": guide.index}))]);
             if let Some(r) = query(session, "measure.ruler", params).map(|v| guides::Ruler::read(&v)) {
                 data.guide_rulers.push((guide, r));

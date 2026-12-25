@@ -3,7 +3,7 @@
 
 use serde_json::{Value, json};
 
-use super::{kern, run, started};
+use super::{boxes, held, kern, run, started};
 use crate::places::testing::{element, font, found, go, key, masters, press, reveal, steps};
 use crate::testing::TestApp;
 
@@ -93,6 +93,69 @@ fn a_line_with_the_pair_of_every_glyph_of_the_group() {
     let last = after.last().unwrap();
     assert!(last.len() == 4 && last.contains("no") && last.contains("ho"), "{last}");
     assert_eq!(steps(&t), undo, "the font stays as it is");
+}
+
+/// A group with more pairs than a line has room for goes on in further lines, whole pairs in each. Letters that reach over
+/// their line show whole when it is in use: nothing is painted over them.
+#[test]
+fn a_line_of_many_members_wraps_and_shows_its_accents() {
+    let names: Vec<(String, char)> = ('A'..='Z').chain('a'..='z').map(|c| (c.to_string(), c)).collect();
+    let mut session = boxes(&names.iter().map(|(name, c)| (name.as_str(), *c)).collect::<Vec<_>>());
+    let members: Vec<&str> = names.iter().map(|(name, _)| name.as_str()).filter(|name| *name != "o").collect();
+    for name in &members {
+        session.execute("path.addRectangle", &json!({"glyph": name, "x": 60, "y": 700, "width": 100, "height": 500})).unwrap();
+    }
+    session.execute("kerning.setRightGroup", &json!({"glyphs": members, "group": "n"})).unwrap();
+    let mut t = started(session, "n", "o");
+    press(&mut t, "Add Line with Group Members");
+    t.frames(4);
+
+    let state = crate::places::frame::work::whole("edit", t.app.places.as_ref().unwrap().first.made["edit"].as_ref());
+    let last = state["texts"]["texts"].as_array().unwrap().last().unwrap().clone();
+    let rows: Vec<Vec<char>> = last["text"].as_str().unwrap().split('\n').map(|row| row.chars().collect()).collect();
+    let mut firsts: Vec<String> = rows.iter().flatten().step_by(2).map(char::to_string).collect();
+    firsts.sort_unstable();
+    let mut all = members.clone();
+    all.sort_unstable();
+    assert_eq!(firsts, all, "every member once");
+    assert!(rows.iter().all(|row| row.iter().skip(1).step_by(2).all(|c| *c == 'o')), "whole pairs: {rows:?}");
+    let paper = t.app.view.canvas.rect;
+    let font = t.app.session.font().unwrap();
+    let width = |c: &char| font.glyph(&c.to_string()).unwrap().layers[0].width;
+    let scale = last["size"].as_f64().unwrap() / f64::from(font.units_per_em);
+    for row in &rows {
+        assert!(row.iter().map(width).sum::<f64>() * scale < f64::from(paper.width()), "{row:?} on {paper:?}");
+    }
+    assert!(rows.len() > 1 && rows[0].len() >= 4, "as many as fit: {rows:?}");
+
+    // On to the first pair of the new text, which brings it into use.
+    let first: String = rows[0].iter().skip(if rows[0][0] == 'n' { 2 } else { 0 }).take(2).collect();
+    for _ in 0..40 {
+        if held(&mut t) == first {
+            break;
+        }
+        key(&mut t, "ArrowDown", json!({}));
+    }
+    assert_eq!(held(&mut t), first);
+    t.frames.record_paint();
+    t.frame();
+    let mut paint = t.frames.take_paint().unwrap();
+    // Nobody draws this frame; egui wants to be told that its textures are not needed.
+    paint.textures_delta.clear();
+    let shown = |s: &egui::epaint::ClippedShape| s.shape.visual_bounding_rect().intersect(s.clip_rect);
+    let tall = |s: &egui::epaint::ClippedShape| {
+        matches!(s.shape, egui::Shape::Mesh(_)) && f64::from(s.shape.visual_bounding_rect().height()) > 1_100.0 * scale
+    };
+    let letters: Vec<usize> = (0..paint.shapes.len()).filter(|i| tall(&paint.shapes[*i])).collect();
+    assert!(letters.len() > 2, "the letters of the text");
+    for i in letters {
+        let letter = shown(&paint.shapes[i]);
+        let over = paint.shapes[i + 1..].iter().find(|s| {
+            let both = shown(s).intersect(letter);
+            matches!(&s.shape, egui::Shape::Rect(r) if r.fill.is_opaque()) && both.width() > 1.0 && both.height() > 1.0
+        });
+        assert!(over.is_none(), "{:?} lies over the letter at {letter:?}", over.map(|s| &s.shape));
+    }
 }
 
 /// Show Kerning Groups opens the large view of the group of the glyph, with the list of the groups beside it.

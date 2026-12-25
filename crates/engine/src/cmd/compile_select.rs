@@ -8,6 +8,8 @@
 //! `_search_instances`, `build_variable_fonts`) and glyphsLib's `filter_instances_by_family`
 //! (both Apache-2.0, see `NOTICE`).
 
+use std::collections::{BTreeSet, HashMap};
+
 use glyphcraft_compile::cid::CidOptions;
 use glyphcraft_compile::var::{self, VarFlavour, VariableOptions};
 use glyphcraft_compile::{CffOptions, Flavour, Options};
@@ -42,8 +44,10 @@ pub(super) enum OutputLayout {
 pub(super) struct Naming {
     pub layout: OutputLayout,
     /// `nameBy: "postscript-name"`: name every file by the font's PostScript name, ignoring an
-    /// instance's fileName parameter.
+    /// instance's fileName parameter. Variable fonts: [`name_by_postscript`].
     pub postscript_names: bool,
+    /// The files of static and variable fonts go into one folder.
+    pub statics_beside_variable: bool,
     /// The request writes both TrueType and CFF outlines (static or variable): the flat layout
     /// then splits them into `ttf` and `otf` subfolders.
     pub split_outlines: bool,
@@ -97,7 +101,8 @@ pub(super) fn naming(p: &Params, formats: &Formats) -> Result<Naming> {
     let truetype = formats.statics.contains(&Flavour::TrueType) || formats.variable.contains(&VarFlavour::TrueType);
     let cff = formats.statics.contains(&Flavour::Cff) || formats.variable.contains(&VarFlavour::Cff2);
     let several = formats.statics.len() + formats.variable.len() + formats.masters.len() > 1;
-    Ok(Naming { layout, postscript_names, split_outlines: truetype && cff, split_masters: several })
+    let statics_beside_variable = layout == OutputLayout::Flat && !formats.statics.is_empty() && !formats.variable.is_empty();
+    Ok(Naming { layout, postscript_names, statics_beside_variable, split_outlines: truetype && cff, split_masters: several })
 }
 
 // ---------- formats ----------
@@ -353,15 +358,15 @@ pub(super) fn variable_picks(p: &Params, font: &Font, warnings: &mut Vec<String>
         let label = setting.and_then(|i| font.instances.get(i)).map_or_else(|| "default".to_string(), |i| i.name.clone());
         all.push(VariablePick { setting, label, stem });
     }
-    match p.get("variableFonts") {
-        None => Ok(all),
+    Ok(match p.get("variableFonts") {
+        None => all,
         Some(Value::String(source)) => {
             let pattern = pattern(p, "variableFonts", source)?;
             all.retain(|v| pattern.is_match(&v.label) || pattern.is_match(&v.stem));
             if all.is_empty() {
                 warnings.push(format!("no variable font matches `variableFonts` \"{source}\""));
             }
-            Ok(all)
+            all
         }
         Some(_) => {
             let names = p.opt_strings("variableFonts")?.unwrap_or_default();
@@ -377,9 +382,63 @@ pub(super) fn variable_picks(p: &Params, font: &Font, warnings: &mut Vec<String>
                     out.push(found.clone());
                 }
             }
-            Ok(out)
+            out
+        }
+    })
+}
+
+/// With `nameBy: "postscript-name"`, names the files of `picks` by name ID 6, by the rule of the static fonts
+/// ([`super::compile::file_stem_of`]). `built` lists the static fonts of the run, as the result of `font.compile` and
+/// its plan do.
+///
+/// A variable font keeps its file name where its PostScript name could put it in the place of another font:
+/// - another variable font of the run has that PostScript name or that file name, or a static font written beside it has
+///   a file of that name, in either case;
+/// - it has no PostScript name of its own, so its name ID 6 is that of a static font at its origin, and it is not the
+///   only font of the run in its folder. (Whether that static font is in this run does not matter here.)
+///
+/// The plan compares with the static fonts it lists, the run with those it has built, so the two can differ when a
+/// static font fails in the build.
+///
+/// `ttf` and `otf` subfolders count as one folder here, and the folders of the export entries are not told apart. A font whose name cannot be told keeps its file name too: its
+/// build says what is wrong with it.
+pub(super) fn name_by_postscript(font: &Font, naming: Naming, picks: &mut [VariablePick], built: &[Value]) -> Result<()> {
+    if !naming.postscript_names {
+        return Ok(());
+    }
+    let own = var::with_subspace_settings(font)?;
+    let font = own.as_ref().unwrap_or(font);
+    let alone = picks.len() == 1 && !naming.statics_beside_variable;
+    let mut wanted = Vec::with_capacity(picks.len());
+    for pick in picks.iter() {
+        let named = alone || var::names::variable_names(font, pick.setting)?.postscript_name.is_some();
+        let name = if named { glyphcraft_compile::exported::variable_postscript_name(font, pick.setting).ok().flatten() } else { None };
+        wanted.push(name.map(|name| super::compile::file_stem_of(&name)));
+    }
+    // File systems that ignore case hold one file of two names that differ in case.
+    let mut fonts_of: HashMap<String, usize> = HashMap::new();
+    for (pick, name) in picks.iter().zip(&wanted) {
+        let names: BTreeSet<String> = name.iter().chain([&pick.stem]).map(|s| s.to_lowercase()).collect();
+        names.into_iter().for_each(|name| *fonts_of.entry(name).or_default() += 1);
+    }
+    if naming.statics_beside_variable {
+        static_stems(built).for_each(|name| *fonts_of.entry(name.to_lowercase()).or_default() += 1);
+    }
+    for (pick, name) in picks.iter_mut().zip(wanted) {
+        if let Some(name) = name.filter(|name| fonts_of.get(&name.to_lowercase()) == Some(&1)) {
+            pick.stem = name;
         }
     }
+    Ok(())
+}
+
+/// The names of the files of `built`, without folder and extension.
+fn static_stems(built: &[Value]) -> impl Iterator<Item = &str> {
+    let files = built.iter().filter_map(|font| font.get("files").and_then(Value::as_array)).flatten();
+    files.filter_map(|file| {
+        let name = file.get("name")?.as_str()?.rsplit('/').next()?;
+        Some(name.rsplit_once('.').map_or(name, |(stem, _)| stem))
+    })
 }
 
 /// The file a variable font of `stem` is written to, relative to the destination folder.
@@ -554,7 +613,6 @@ pub(super) fn build_variable(
         let extras = web_extras(font, &glyphcraft_compile::woff_metadata::variable_params(font, pick.setting), &containers, &mut report.warnings);
         for &flavour in flavours {
             crate::work::check()?;
-            let mut stem = String::new();
             let mut built = ByContainer::new(glyphcraft_compile::export_params::may_differ_by_container(font));
             let mut files = Vec::with_capacity(containers.len());
             let mut raw = Vec::new();
@@ -566,7 +624,6 @@ pub(super) fn build_variable(
                         &Options { web_container, ..options.clone() },
                         &VariableOptions { flavour, optimize_deltas },
                     )?;
-                    stem = v.file_stem;
                     let mut notes = Vec::new();
                     let (bytes, found) = build.output.rewrite(std::mem::take(&mut v.compiled.bytes), &mut notes)?;
                     v.compiled.bytes = bytes;
@@ -577,7 +634,7 @@ pub(super) fn build_variable(
                     Ok(v.compiled)
                 })?;
                 let data = container.wrap(&compiled.bytes, &extras)?;
-                let name = req.placed(folder.as_deref(), variable_file_name(req, &stem, flavour, container));
+                let name = req.placed(folder.as_deref(), variable_file_name(req, &pick.stem, flavour, container));
                 let file = sink.put_placed(name, container, data, &mut report.warnings)?;
                 let mut v = json!({ "name": file.name, "container": container.name(), "bytes": file.bytes });
                 if let (Some(path), Value::Object(m)) = (&file.path, &mut v) {
@@ -586,7 +643,7 @@ pub(super) fn build_variable(
                 files.push(v);
             }
             let Some((compiled, warnings)) = built.finish() else { continue };
-            let first = variable_file_name(req, &stem, flavour, containers.first().copied().unwrap_or(Container::Plain));
+            let first = variable_file_name(req, &pick.stem, flavour, containers.first().copied().unwrap_or(Container::Plain));
             let first = req.placed(folder.as_deref(), first);
             for (tag, bytes) in raw {
                 let file = sink.put(super::compile_outlines::raw_name(&first, &tag), Container::Plain, bytes, &mut report.warnings)?;
@@ -601,7 +658,7 @@ pub(super) fn build_variable(
             }
             fonts.push(json!({
                 "instance": pick.label, "source": "variable", "format": Formats::variable_name(flavour),
-                "outlines": outlines_name(Formats::file_flavour(flavour)), "fileName": stem,
+                "outlines": outlines_name(Formats::file_flavour(flavour)), "fileName": pick.stem,
                 "glyphs": compiled.glyph_order.len(), "warnings": warnings, "files": files,
             }));
             crate::work::advance(1, &pick.label);
@@ -650,7 +707,7 @@ pub(super) fn pack_variable(
             members.push(glyphcraft_tables::read(&v.compiled.bytes, 0)?);
             fonts.push(json!({
                 "instance": pick.label, "source": "variable", "format": Formats::variable_name(flavour),
-                "outlines": outlines_name(Formats::file_flavour(flavour)), "fileName": v.file_stem,
+                "outlines": outlines_name(Formats::file_flavour(flavour)), "fileName": pick.stem,
                 "glyphs": v.compiled.glyph_order.len(), "warnings": v.compiled.warnings, "files": [],
             }));
         }

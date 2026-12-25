@@ -716,6 +716,7 @@ modules = [
     "app/models/exported_names.rs",
     "app/models/instance_preview.rs",
     "shell/export_names.rs",
+    "dialogs/style_name.rs",
 ]
 queries = [
     "font.info.rows",

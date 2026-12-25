@@ -40,7 +40,7 @@ use serde_json::{Value, json};
 use self::files::Asked;
 use self::lead::Carry;
 pub use self::lead::Lead;
-use self::paint::{Art, Letters, Setting};
+use self::paint::{Art, Letters, Setting, shown_palette};
 use self::popover::Pick;
 use super::layers::{batch, step};
 use crate::canvas::camera::Camera;
@@ -57,7 +57,7 @@ craft::ui::words! {
     /// The words of colors in Edit.
     pub struct ColorWords {
         colors: "glyphcraftEditColor.colors" = "Color layers";
-        add: "glyphcraftEditColor.add" = "Add color layer";
+        add: "glyphcraftEditColor.add" = "Add Color Layer";
         choose_file: "glyphcraftEditColor.chooseFile" = "Choose file";
         no_file: "glyphcraftEditColor.noFile" = "No file";
         /// The kinds of files, in the file window.
@@ -66,7 +66,7 @@ craft::ui::words! {
         picture_size: "glyphcraftEditColor.pictureSize" = "Picture size";
         pixels: "glyphcraftEditColor.pixels" = "px";
         no_window: "glyphcraftEditColor.noWindow" = "No file window here";
-        add_missing: "glyphcraftEditColor.addMissing" = "Add missing layers";
+        add_missing: "glyphcraftEditColor.addMissing" = "Add Missing Color Layers";
         /// What one draws on: the letter's black drawing, or one of its color layers.
         drawn_on: "glyphcraftEditColor.drawnOn" = "Drawing on";
         drawing: "glyphcraftEditColor.drawing" = "Black drawing";
@@ -80,22 +80,22 @@ craft::ui::words! {
         new_color: "glyphcraftEditColor.newColor" = "New color";
         /// Beside the number of layers that change with a color.
         own_color: "glyphcraftEditColor.ownColor" = "Own color";
-        change_color: "glyphcraftEditColor.changeColor" = "Change color";
+        change_color: "glyphcraftEditColor.changeColor" = "Change Color";
         fill: "glyphcraftEditColor.fill" = "Fill";
         fill_color: "glyphcraftEditColor.fillColor" = "Fill color";
         none: "glyphcraftEditColor.none" = "None";
         fill_kind: "glyphcraftEditColor.fillKind" = "Kind of fill";
         solid: "glyphcraftEditColor.solid" = "Solid";
         linear: "glyphcraftEditColor.linear" = "Linear";
-        round: "glyphcraftEditColor.round" = "Round";
+        round: "glyphcraftEditColor.round" = "Radial";
         conic: "glyphcraftEditColor.conic" = "Conic";
         /// Gives the selected shapes of a black drawing a color.
         color_shape: "glyphcraftEditColor.colorShape" = "Color shape";
         stops: "glyphcraftEditColor.stops" = "Gradient colors";
         stroke: "glyphcraftEditColor.stroke" = "Stroke";
         stroke_color: "glyphcraftEditColor.strokeColor" = "Stroke color";
-        stroke_width: "glyphcraftEditColor.strokeWidth" = "Stroke width";
-        stroke_place: "glyphcraftEditColor.strokePlace" = "Stroke place";
+        stroke_width: "glyphcraftEditColor.strokeWidth" = "Stroke thickness";
+        stroke_place: "glyphcraftEditColor.strokePlace" = "Stroke position";
         center: "glyphcraftEditColor.center" = "Center";
         inside: "glyphcraftEditColor.inside" = "Inside";
         outside: "glyphcraftEditColor.outside" = "Outside";
@@ -106,7 +106,7 @@ craft::ui::words! {
 /// How many passes an added color layer has to come.
 const WAIT: u8 = 30;
 /// How much of the colors shows under the black drawing one works on.
-const UNDER: f32 = 0.35;
+pub(super) const UNDER: f32 = 0.35;
 /// The width of choosing what one draws on.
 const CHOICE: f32 = 130.0;
 
@@ -150,7 +150,7 @@ pub struct Scheme {
     pub names: Rc<[Option<String>]>,
     pub shown: usize,
     /// The weight, when it has palettes of its own.
-    own: Option<String>,
+    pub(in crate::places) own: Option<String>,
 }
 
 impl Scheme {
@@ -515,9 +515,7 @@ impl Colors {
             self.read = Some(Read { font: Arc::clone(font), master: master.to_string(), palettes, info, names, own: has_own(font, master) });
         }
         let read = self.read.as_ref()?;
-        let last = read.palettes.palettes().len().saturating_sub(1);
-        let dark = || read.info.iter().position(|p| p.dark).filter(|_| look.dark);
-        let shown = self.wish.or_else(dark).unwrap_or(0).min(last);
+        let shown = shown_palette(&read.info, read.palettes.palettes().len(), self.wish, look.dark);
         let (palettes, info, names) = (Rc::clone(&read.palettes), Rc::clone(&read.info), Rc::clone(&read.names));
         Some(Scheme { palettes, info, names, shown, own: read.own.then(|| master.to_string()) })
     }
@@ -546,6 +544,11 @@ impl Colors {
         } else {
             self.hidden.remove(&layer);
         }
+    }
+
+    /// The layers `new` came just now: one that was hidden before that is another one.
+    pub(in crate::places::edit) fn forget(&mut self, new: &HashSet<&str>) {
+        self.hidden.retain(|layer| !new.contains(layer.as_str()));
     }
 
     /// Adds a color layer and goes to it: a copy of the drawing, in a color the letter does not use yet or with fills of its
@@ -706,7 +709,7 @@ impl Colors {
         // Between two drawings the palettes of the nearer one apply.
         let master = cx.view.weight().and_then(|w| w.nearest().map(str::to_string));
         let palette = master.and_then(|m| self.scheme(&font, &m, look)).map_or(0, |scheme| scheme.shown);
-        self.art.begin(cx.view.doc.id, &cx.view.doc.font, Setting { palette, ink: look.ink, dark: look.dark });
+        self.art.begin(cx.view.doc.id, &cx.view.doc.font, cx.view.doc.files, Setting { palette: Some(palette), ink: look.ink, dark: look.dark });
     }
 
     /// The drawings of letters in color.
@@ -722,7 +725,7 @@ impl Colors {
     /// What a color layer of the held letter draws by itself.
     pub fn alone(&mut self, here: &Here, layer: &Layer, look: &Look, cx: &mut PlaceCx<'_>) -> Option<Arc<ColorArt>> {
         self.begin(look, cx);
-        let assets = cx.old_window().session.assets();
+        let assets: Arc<dyn glyphcraft_engine::color::AssetStore> = cx.old_window().session.files_seen();
         self.art.alone(&here.glyph, &here.master, layer, assets.as_ref())
     }
 
@@ -736,7 +739,7 @@ impl Colors {
             return None;
         }
         self.begin(look, cx);
-        let assets = cx.old_window().session.assets();
+        let assets: Arc<dyn glyphcraft_engine::color::AssetStore> = cx.old_window().session.files_seen();
         let art = self.art.held(&here.glyph, &here.master, layer, &self.hidden, assets.as_ref())?;
         Some(Held { art, on, strong: on || clean, ink: look.ink })
     }

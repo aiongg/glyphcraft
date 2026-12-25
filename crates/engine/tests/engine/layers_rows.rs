@@ -40,6 +40,22 @@ fn two_glyphs_with_one_backup_name_show_one_shared_row() {
 }
 
 #[test]
+fn layers_of_one_name_are_paired_only_when_each_glyph_has_as_many() {
+    // (backups named `draft` in A, in B, shared rows of that name)
+    for (a, b, shared) in [(1, 1, 1), (2, 2, 2), (2, 1, 0), (1, 2, 0)] {
+        let mut s = session();
+        for (glyph, count) in [("A", a), ("B", b)] {
+            for _ in 0..count {
+                run(&mut s, "layers.addBackupLayer", json!({"glyphs": [glyph], "name": "draft"}));
+            }
+        }
+        let both = run(&mut s, "layers.rows", json!({"glyphs": ["A", "B"]}));
+        let drafts = both["rows"].as_array().unwrap().iter().filter(|r| r["name"] == "draft").count();
+        assert_eq!(drafts, shared, "{a} and {b}: {both}");
+    }
+}
+
+#[test]
 fn hide_backups_and_current_master_filter_the_shown_rows_only() {
     let mut s = session();
     run(&mut s, "layers.addBackupLayer", json!({"glyphs": ["A"], "name": "old"}));

@@ -50,7 +50,7 @@ pub fn specs() -> Vec<CommandSpec> {
         "Check Export",
         [],
         None,
-        "{document?: title or path, tab?: \"otf\" (default)|\"variable\", params?: {…}} what would stop an export of the document (default: the active one) or keep one of its fonts from being written, all at once and without writing anything. tab and params name the export: the parameters of file.exportStatic (otf; with strict, its default, an instance that cannot be interpolated is an error, and with strict false it is listed in skipped) or file.exportVariable (variable). Checked: the names of the exported glyphs, code points given to two glyphs, layers that are not compatible, axes that turn back in a variable font, the feature code of each font (of a variable font as its export compiles it, and at each master), and everything else that decides a font's glyphs and tables; outlines are not prepared. At most 64 fonts are checked; a warning says when there are more. A failing export lists the errors of its first 8 fonts the same way in its message → {tab, document, ok, errors: [{kind: \"glyphName\"|\"codepoint\"|\"incompatible\"|\"features\"|\"glyph\"|\"axis\"|\"font\", message, glyph?, layer?, character?, position? (from 1), codepoint?, glyphs?, entry?: {kind, name, index?}, line?, column?, axis?: tag (axis: it turns back in this variable font), instances?: [name], masters?: [name] (variable: the masters whose feature code meets the error, when not every master), document? and documentId? (of an export of several documents)}], more?: errors not listed, skipped: [{instance, source, reason, glyphs?: [{glyph, layer?, message}]}], warnings: [text] (also each custom parameter that has no effect in this kind of export or is not supported), rulesLeftOut?: [text] (those of the warnings that say which rules of the feature code are left out because they need glyphs that aren't exported: a line with the count, then a line for each rule), files: how many font files it would write for the fonts checked (otf)}",
+        "{document?: title, path or reference, tab?: \"otf\" (default)|\"variable\", params?: {…}} what would stop an export of the document (default: the active one) or keep one of its fonts from being written, all at once and without writing anything. tab and params name the export: the parameters of file.exportStatic (otf; with strict, its default, an instance that cannot be interpolated is an error, and with strict false it is listed in skipped) or file.exportVariable (variable). Checked: the names of the exported glyphs, code points given to two glyphs, layers that do not match, axes that turn back in a variable font, the feature code of each font (of a variable font as its export compiles it, and at each master), and everything else that decides a font's glyphs and tables; outlines are not prepared. At most 64 fonts are checked; a warning says when there are more. A failing export lists the errors of its first 8 fonts the same way in its message → {tab, document, ok, errors: [{kind: \"glyphName\"|\"codepoint\"|\"incompatible\"|\"features\"|\"glyph\"|\"axis\"|\"font\", message, glyph?, layer?, character?, position? (from 1), codepoint?, glyphs?, entry?: {kind, name, index?}, line?, column?, axis?: tag (axis: it turns back in this variable font), instances?: [name], masters?: [name] (variable: the masters whose feature code meets the error, when not every master), document? and documentId? (of a refused export)}], more?: errors not listed, skipped: [{instance, source, reason, glyphs?: [{glyph, layer?, message}]}], warnings: [text] (also each custom parameter that has no effect in this kind of export or is not supported), rulesLeftOut?: [text] (those of the warnings that say which rules of the feature code are left out because they need glyphs that aren't exported: a line with the count, then a line for each rule), files: how many font files it would write for the fonts checked (otf)}",
         has_doc,
         export_check
     )]
@@ -175,8 +175,8 @@ pub(super) fn add_shared(found: &mut Problems, instance: Option<&str>, shared: &
 /// `glyph` as an incompatible one: the text, and the layer that differs.
 fn incompatible_text(glyph: &str, mismatches: &[Mismatch]) -> (String, Option<String>) {
     match mismatches.first() {
-        Some(m) => (format!("glyph `{glyph}` has layers that are not compatible: {m}"), Some(m.layer_b.clone())),
-        None => (format!("glyph `{glyph}` has layers that are not compatible"), None),
+        Some(m) => (format!("glyph `{glyph}` has layers that do not match: {m}"), Some(m.layer_b.clone())),
+        None => (format!("glyph `{glyph}` has layers that do not match"), None),
     }
 }
 
@@ -326,7 +326,7 @@ pub(super) struct Subject<'a> {
 
 /// The warning of a check that looked at `checked` of an export's `all` fonts.
 fn not_all_checked(checked: usize, all: usize) -> String {
-    format!("only the first {checked} of the export's {all} fonts were checked")
+    format!("only the first {checked} of the export's {all} fonts {were} checked", were = glyphcraft_model::noun(checked, "was", "were"))
 }
 
 /// What a check of one font found besides its problems.
@@ -346,6 +346,8 @@ impl Subject<'_> {
             glyph_data: self.data.clone(),
             include_dir: self.path.and_then(super::shared::source_feature_dir),
             include_texts: self.include_texts.clone(),
+            // Nothing of an export's checks is kept.
+            includes_key: 0,
         }
     }
 
@@ -362,7 +364,7 @@ impl Subject<'_> {
                 compile::check(self.font, source, &self.data, jobs, req, sink, &mut report, found)?;
                 // A font refused for its glyphs never reached its feature code.
                 if !found.is_empty() && !found.has("features") {
-                    let font = crate::export_steps::linked(self.font, self.path, &mut report.warnings)?;
+                    let font = crate::export_steps::linked(self.font, self.path, &self.data, &mut report.warnings)?;
                     self.feature_code(&font, found);
                 }
                 // Each job reports what preparing the font reports.
@@ -378,7 +380,7 @@ impl Subject<'_> {
                 let (mut skipped, mut files) = (Vec::new(), 0usize);
                 let mut folds = crate::astray::Folds::default();
                 let sink = Sink::new(dest, false, self.outside)?;
-                let font = crate::export_steps::linked(self.font, self.path, &mut warnings)?;
+                let font = crate::export_steps::linked(self.font, self.path, &self.data, &mut warnings)?;
                 let own = glyphcraft_compile::var::with_subspace_settings(&font)?;
                 let font = own.as_ref().unwrap_or(&font);
                 let options = Options {
@@ -526,9 +528,7 @@ pub(super) fn refusal(subjects: &[Subject<'_>], cause: Option<EngineError>) -> E
             Err(EngineError::Cancelled) => return EngineError::Cancelled,
             Err(e) => found.add("font", e.to_string(), None, Value::Null),
         }
-        if subjects.len() > 1 {
-            found.in_document(subject.title, subject.id);
-        }
+        found.in_document(subject.title, subject.id);
     }
     if let Some((e, subject)) = cause.as_ref().zip(subjects.first()) {
         let listed = match e {
@@ -586,24 +586,17 @@ pub(super) fn nothing_written(subjects: &[Subject<'_>], skipped: &[Value]) -> En
 
 /// The warnings for custom parameters without effect in the first [`MAX_JOBS`] of `builds`
 /// (`font.customParameters.effective`).
-fn idle_parameters(doc: &crate::DocState, builds: impl Iterator<Item = information::Build>) -> Result<Vec<String>> {
+fn idle_parameters(doc: &crate::DocState, data: &GlyphData, builds: impl Iterator<Item = information::Build>) -> Result<Vec<String>> {
     let builds: Vec<information::Build> = builds.take(MAX_JOBS).collect();
     // The check itself has reported what the linked files say.
-    let font = crate::export_steps::linked(&doc.font, doc.path.as_deref(), &mut Vec::new())?;
+    let font = crate::export_steps::linked(&doc.font, doc.path.as_deref(), data, &mut Vec::new())?;
     super::custom_params_effective::warnings(&font, &builds)
 }
 
 fn export_check(s: &mut Session, v: &Value) -> Result<Value> {
     let s: &Session = s;
     let p = Params::new("file.exportCheck", v)?;
-    let doc = match p.opt_str("document")? {
-        None => s.doc()?,
-        Some(name) => s
-            .documents()
-            .iter()
-            .find(|d| d.title == name || d.path.as_deref().is_some_and(|path| path == Path::new(name)))
-            .ok_or_else(|| p.bad(format!("no open document is called or saved as `{name}`")))?,
-    };
+    let doc = super::shared::named_or_active(s, &p, "document")?;
     let given = match p.get("params") {
         None | Some(Value::Null) => json!({}),
         Some(Value::Object(m)) => Value::Object(m.clone()),
@@ -618,7 +611,7 @@ fn export_check(s: &mut Session, v: &Value) -> Result<Value> {
             let mut checked = subject(s, doc, Build::Static { jobs: &plan.jobs, req: &plan.req })?.check(&mut found, MAX_JOBS)?;
             // The instances the export leaves out before it builds.
             checked.skipped.splice(0..0, plan.skipped);
-            checked.warnings.extend(idle_parameters(doc, plan.jobs.iter().map(|j| information::Build::Static(j.target.clone())))?);
+            checked.warnings.extend(idle_parameters(doc, &*s.glyph_data()?, plan.jobs.iter().map(|j| information::Build::Static(j.target.clone())))?);
             checked
         }
         "variable" => {
@@ -626,7 +619,7 @@ fn export_check(s: &mut Session, v: &Value) -> Result<Value> {
             let settings = compile::picked_settings(&p, &doc.font)?;
             let dest = Dest::read(&p)?;
             let mut checked = subject(s, doc, Build::Variable { settings: &settings, dest: &dest })?.check(&mut found, MAX_JOBS)?;
-            checked.warnings.extend(idle_parameters(doc, settings.iter().map(|i| information::Build::Variable(*i)))?);
+            checked.warnings.extend(idle_parameters(doc, &*s.glyph_data()?, settings.iter().map(|i| information::Build::Variable(*i)))?);
             checked
         }
         other => return Err(p.bad(format!("`tab` is \"otf\" or \"variable\", got \"{other}\""))),

@@ -19,6 +19,8 @@
 use std::collections::{HashMap, HashSet};
 
 use glyphcraft_geom::Point;
+use glyphcraft_model::glyphdata::GlyphData;
+use glyphcraft_model::super_smooth::resolved_shapes;
 use glyphcraft_model::{Font, Layer, LayerSide, Node, NodeKind, Path, Shape, shown_metrics};
 use glyphcraft_pathops::filters::round_corners::corner_fit;
 use glyphcraft_pathops::filters::{
@@ -29,6 +31,7 @@ use serde_json::{Map, Value, json};
 
 use super::common::{Scope, each_layer, grid, in_range, master_metrics, scope};
 use super::corner_made::{CornerKind, fitting, remember};
+use super::keep_marks::{Marks, as_drawn, settled_shapes};
 use super::*;
 use crate::EngineError;
 use crate::params::{Params, TargetKind, Targets};
@@ -77,6 +80,7 @@ pub fn specs() -> Vec<CommandSpec> {
             context: &[],
             files: &[],
             writes_files: false,
+            showing_tab: None,
         })
         .collect();
     v.extend([
@@ -146,7 +150,7 @@ fn run_filter(s: &mut Session, v: &Value, f: &'static dyn Filter) -> Result<Valu
         None
     };
     let masters = master_data(font);
-    let angles = glyph_angles(font, &scope);
+    let angles = glyph_angles(font, &scope, &*s.glyph_data()?);
     let step = grid(font);
     let font_quadratic = font.draws_quadratic();
     let out = s.edit(f.label(), |font| {
@@ -204,11 +208,11 @@ fn input<'a>(p: &Params, key: &str, v: &'a Value) -> Result<Input<'a>> {
 
 /// The italic angle of each glyph of `scope` in each master, which a script's `italicAngle`
 /// entry can set apart from the master's.
-pub(crate) fn glyph_angles(font: &Font, scope: &Scope) -> HashMap<(String, String), f64> {
+pub(crate) fn glyph_angles(font: &Font, scope: &Scope, data: &GlyphData) -> HashMap<(String, String), f64> {
     let mut out = HashMap::new();
     for glyph in scope.glyphs.iter().filter_map(|name| font.glyph(name)) {
         for master in font.masters.iter() {
-            if let Some(angle) = shown_metrics::glyph_italic_angle(font, master, Some(glyph), None) {
+            if let Some(angle) = shown_metrics::glyph_italic_angle(font, master, Some(glyph), Some(data)) {
                 out.insert((glyph.name.clone(), master.id.clone()), angle);
             }
         }
@@ -229,8 +233,7 @@ fn master_data(font: &Font) -> HashMap<String, MasterData> {
         .map(|m| {
             let stems = |horizontal: bool| -> Vec<f64> {
                 font.stems
-                    .iter()
-                    .zip(&m.stem_values)
+                    .with(&m.stem_values)
                     .filter(|(def, value)| def.horizontal == horizontal && value.is_finite())
                     .map(|(_, value)| *value)
                     .collect()
@@ -263,7 +266,10 @@ fn filter_layer(
     cx: Context,
     (selected, only): (Option<&Targets>, Option<&HashSet<usize>>),
 ) -> Result<Option<String>> {
-    let (contours, slots, sources) = layer_contours(layer, only);
+    // Rounded corners keep the look of the rest of a path, and with it the super-smooth nodes. Any other filter makes new outlines.
+    let look = f.id() == "filter.roundCorners" && !args.flag("visualCorrections");
+    let read = if look { settled_shapes(&layer.shapes) } else { resolved_shapes(&layer.shapes) }.into_owned();
+    let (contours, slots, sources) = layer_contours(&read, only);
     if contours.is_empty() {
         return Ok(None);
     }
@@ -280,9 +286,9 @@ fn filter_layer(
             // As Selection to Background with nothing selected: the background becomes a copy.
             super::background::copy_side(layer, LayerSide::Foreground, None, false);
         }
-        let rounds = f.id() == "filter.roundCorners" && !picked.is_empty() && !args.flag("visualCorrections");
-        let sharp: Vec<Option<Path>> = slots.iter().map(|s| layer.path(*s).filter(|_| rounds).cloned()).collect();
-        write_back(p, layer, &slots, &sources, out)?;
+        let rounds = look && !picked.is_empty();
+        let sharp: Vec<Option<Path>> = slots.iter().map(|s| path_at(&read, *s).filter(|_| rounds).cloned()).collect();
+        write_back(p, layer, (read.as_slice(), cx.grid), &slots, &sources, out)?;
         for (c, (slot, sharp)) in slots.iter().zip(sharp).enumerate() {
             let Some(sharp) = sharp else { continue };
             let corners: Vec<usize> = picked
@@ -298,11 +304,18 @@ fn filter_layer(
     Ok(None)
 }
 
-/// The paths of `layer` as contours, the shape index of each, and the (shape, node)
+fn path_at(shapes: &[Shape], at: usize) -> Option<&Path> {
+    match shapes.get(at) {
+        Some(Shape::Path(path)) => Some(path),
+        _ => None,
+    }
+}
+
+/// The paths among `shapes` as contours, the shape index of each, and the (shape, node)
 /// address of every node; a node's tag is its index in that list. `only` names the paths to take, instead of all.
-fn layer_contours(layer: &Layer, only: Option<&HashSet<usize>>) -> (Vec<Contour>, Vec<usize>, Vec<(usize, usize)>) {
+fn layer_contours(shapes: &[Shape], only: Option<&HashSet<usize>>) -> (Vec<Contour>, Vec<usize>, Vec<(usize, usize)>) {
     let (mut contours, mut slots, mut sources) = (Vec::new(), Vec::new(), Vec::new());
-    for (si, shape) in layer.shapes.iter().enumerate().filter(|(si, _)| only.is_none_or(|only| only.contains(si))) {
+    for (si, shape) in shapes.iter().enumerate().filter(|(si, _)| only.is_none_or(|only| only.contains(si))) {
         let Shape::Path(path) = shape else { continue };
         let nodes = path
             .nodes
@@ -352,21 +365,27 @@ pub(super) fn stays_locked(shapes: &[Shape], slots: &[usize], source: Option<usi
     }
 }
 
-/// Replaces the filtered paths of `layer` with `out`. With as many results as inputs, each takes
+/// Replaces the filtered paths of `layer` with `out`, made from `read`, the shapes in the form the filter read, on the grid of `step`. With as many results as inputs, each takes
 /// its input's place; otherwise all of them take the place of the first input. A path keeps the
 /// attributes and identifier of the input its first surviving node came from (the first such
 /// result only) and its lock ([`stays_locked`]), and a surviving node keeps its name and user
-/// data.
-fn write_back(p: &Params, layer: &mut Layer, slots: &[usize], sources: &[(usize, usize)], out: Vec<Contour>) -> Result<()> {
-    let old = |s: usize| match layer.shapes.get(s) {
-        Some(Shape::Path(p)) => Some(p),
-        _ => None,
-    };
+/// data. A path that comes back as it was read is the drawn one, super-smooth nodes included.
+fn write_back(
+    p: &Params,
+    layer: &mut Layer,
+    (read, step): (&[Shape], f64),
+    slots: &[usize],
+    sources: &[(usize, usize)],
+    out: Vec<Contour>,
+) -> Result<()> {
+    let old = |s: usize| path_at(read, s);
+    let marks = Marks::of(slots.iter().filter_map(|&s| path_at(&layer.shapes, s)));
     let mut claimed = HashSet::new();
     let mut paths = Vec::with_capacity(out.len());
     for c in out {
         let first = c.nodes.iter().find_map(|n| n.tag).and_then(|t| sources.get(t)).map(|(s, _)| *s);
         let mut path = Path::new(c.closed, Vec::with_capacity(c.nodes.len()));
+        path.id = first.and_then(old).map(|src| src.id).unwrap_or_default();
         if let Some(src) = first.filter(|s| claimed.insert(*s)).and_then(old) {
             path.info = src.info.clone();
             path.extra = src.extra.clone();
@@ -383,12 +402,16 @@ fn write_back(p: &Params, layer: &mut Layer, slots: &[usize], sources: &[(usize,
             let mut node = source.cloned().unwrap_or_else(|| Node::new(x, y, mkind(n.kind)));
             node.x = x;
             node.y = y;
-            node.kind = mkind(n.kind);
+            node.set_kind(mkind(n.kind));
             node.smooth = n.smooth && n.on_curve();
             if !node.smooth {
                 node.tangent = false;
             }
             path.nodes.push(node);
+        }
+        marks.put(&mut path, step);
+        if let Some((read, drawn)) = first.and_then(|s| Some((old(s)?, path_at(&layer.shapes, s)?))) {
+            as_drawn(&mut path, read, drawn);
         }
         paths.push(Shape::Path(path));
     }

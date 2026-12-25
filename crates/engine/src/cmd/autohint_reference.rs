@@ -12,7 +12,8 @@
 //! do not match across the fonts is hinted in none and listed under `skipped`.
 //!
 //! Each font is read as a source and hinted on its default master. Every font is read and hinted
-//! before the first is written, and the outputs are checked first, so a refusal writes nothing.
+//! before the first is written, and the outputs are checked first, so a refusal writes nothing. A write
+//! that fails takes back those before it.
 
 use std::collections::{BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
@@ -111,9 +112,7 @@ fn run(_: &mut Session, v: &Value) -> Result<Value> {
         files.push(file);
     }
     if !dry_run {
-        for member in &mut members {
-            write_member(member, write_layer)?;
-        }
+        file_io::write_together(|| members.iter_mut().try_for_each(|member| write_member(member, write_layer)))?;
     }
     Ok(json!({"written": !dry_run, "files": files, "warnings": warnings}))
 }
@@ -134,7 +133,7 @@ fn output_paths(p: &Params<'_>, reference: &Path, fonts: &[PathBuf]) -> Result<V
     if let Some(n) = &named
         && n.len() != fonts.len()
     {
-        return Err(p.bad(format!("{} fonts and {} outputs: give one output per font", fonts.len(), n.len())));
+        return Err(p.bad(format!("`outputs` needs one output for each font: it has {} for {}", n.len(), fonts.len())));
     }
     let no_clobber = p.bool_or("noClobber", false)?;
     let derive = |input: &Path, named: Option<PathBuf>| -> Result<PathBuf> {
@@ -157,7 +156,7 @@ fn output_paths(p: &Params<'_>, reference: &Path, fonts: &[PathBuf]) -> Result<V
     let mut taken = HashSet::new();
     for (i, o) in out.iter().enumerate() {
         let resolved = file_io::resolved(o);
-        if !taken.insert(resolved.clone()) {
+        if !taken.insert(file_io::output_key(o, in_place)) {
             return Err(p.bad(format!("{} is the output of two fonts", o.display())));
         }
         if let Some(j) = inputs.iter().position(|x| *x == resolved).filter(|j| *j != i) {
@@ -224,7 +223,7 @@ fn hint_together(p: &Params<'_>, members: &[Member], found: &mut [Hints], warnin
         .filter(|g| !excluded.contains(g))
         .collect();
     if glyphs.len().saturating_mul(fonts.len()) > MAX_LAYERS_PER_RUN {
-        return Err(p.bad(format!("{} glyphs in {} fonts: one run hints at most {MAX_LAYERS_PER_RUN} layers", glyphs.len(), fonts.len())));
+        return Err(p.bad(format!("one run hints at most {MAX_LAYERS_PER_RUN} layers (glyphs: {}, fonts: {})", glyphs.len(), fonts.len())));
     }
     let max_segments = p.opt_int("maxSegments", 1, MAX_SEGMENTS as i64)?.map_or(MAX_SEGMENTS, |n| usize::try_from(n).unwrap_or(MAX_SEGMENTS));
     let overlap_forcing = match p.opt_str("overlap")? {

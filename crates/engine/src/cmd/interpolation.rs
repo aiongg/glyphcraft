@@ -58,7 +58,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Check Master Compatibility",
             [],
             None,
-            "{glyphs?: [name], masters?: [id|name|index], includeSpecialLayers?: bool = true, enforceAll?: bool = false, startPoints?: bool = false} check whether each glyph's layers can interpolate: master layers among themselves, intermediate layers against the masters, alternate layers among themselves. Layers that match as stored are compared again with their corners, caps, segment components and brushes fitted as an export fits them; a difference there is a mismatch of kind `attachment` (`attachment`: corner, cap, segment or brush, `glyph`, the host `shape` and `node`, `difference`). `crossings` lists compatible layers whose shapes correspond better in another order: the first shape out of place in layerA, its counterpart in layerB, and the order of layerB's shapes that fits (as `glyph.setShapeOrder` takes it); they do not make a glyph incompatible, and `crossingsSkipped` says why a glyph with very many shapes and layers was not matched to the end. With `startPoints`, `starts` lists the paths of layerB that begin at another node than in layerA, or run the other way, as `check.variations.wrongStartPoint` reports them over all master and intermediate layers: `reverse` says to reverse the path first (`path.reverseContours`), and `node` is the one to begin at then (as `path.makeNodeFirst` takes it), null when there is none; they do not make a glyph incompatible either, and `startsSkipped` says why a glyph was not looked at. With `startPoints`, `causes` says as well why the master and intermediate layers don't match, one entry for each layer that differs from most of the others, the first to repair at the front: `cause` is empty, kinds (paths against components), components, paths, order, nodes, types (a line against a curve), direction, start, broken (the layers match, and this one crosses itself, has closed up or has a handle that points back where the others do not: `how` is crosses, closed or handle), anchors or other; `layer` is the one at fault, `against` one it differs from, `majority` false when no more than half of the layers agree, so that either may be at fault, `stops` whether it keeps the glyph from interpolating. `shape` is the path in `layer`, `count` and `others` how many paths, components or nodes there are in `layer` and in `against`, `name` the component or anchor. Where the cause is start, `begin` is the node of that path of `layer` at which it begins in `against`, and `beginAgainst`, where `majority` is false, the node of `against` at which it begins in `layer`. `repair` holds the steps ({command, params}) that settle this cause in `layer`, `repairAgainst` those that settle it in `against` where `majority` is false; both are left out where somebody has to draw. `breaks` lists the static instances that come out wrong because of an order, a direction or a start that does not keep the glyph from interpolating: `lost` is the part of its area that a path loses there, from 0.15 to 1. The masters checked are those some instance or variable font setting needs; `enforceAll` takes every master, `masters` exactly those named. `matchable` names the incompatible glyphs whose outlines match once the shapes and first nodes of their layers stand in one order: `audit.fix` with the checks `check.variations.nodeCount`, `check.variations.nodeTypeMismatch` and `check.variations.componentMismatch` does that. Without `glyphs`, every glyph → {masters: [id], indicators: bool, checked: number, incompatible: [glyph], matchable: [glyph], glyphs: [{glyph, ok, mismatches: [{layerA, layerB, kind, message, …}], warnings: [{layerA, layerB, shape, node, degrees}], crossings: [{layerA, layerB, shapeA, shapeB, order: [index], score}], crossingsSkipped?: string, starts?: [{layerA, layerB, shape, node, reverse}], startsSkipped?: string, causes?: [{cause, layer, against, majority, stops, shape?, count?, others?, name?, begin?, beginAgainst?, how?, message?, breaks?: [{index, name, lost}], repair?, repairAgainst?}]}]}; `glyphs` lists the glyphs with a mismatch, a warning, a crossing, a start or a cause",
+            "{glyphs?: [name], masters?: [id|name|index], includeSpecialLayers?: bool = true, enforceAll?: bool = false, startPoints?: bool = false} check whether each glyph's layers can interpolate: master layers among themselves, intermediate layers against the masters, alternate layers among themselves. Layers that match as stored are compared again with their corners, caps, segment components and brushes fitted as an export fits them; a difference there is a mismatch of kind `attachment` (`attachment`: corner, cap, segment or brush, `glyph`, the host `shape` and `node`, `difference`). `crossings` lists compatible layers whose shapes correspond better in another order: the first shape out of place in layerA, its counterpart in layerB, and the order of layerB's shapes that fits (as `glyph.setShapeOrder` takes it); they do not make a glyph incompatible, and `crossingsSkipped` says why a glyph with very many shapes and layers was not matched to the end. With `startPoints`, `starts` lists the paths of layerB that begin at another node than in layerA, or run the other way, as `check.variations.wrongStartPoint` reports them over all master and intermediate layers: `reverse` says to reverse the path first (`path.reverseContours`), and `node` is the one to begin at then (as `path.makeNodeFirst` takes it), null when there is none; they do not make a glyph incompatible either, and `startsSkipped` says why a glyph was not looked at. With `startPoints`, `causes` says as well why the master and intermediate layers don't match, one entry for each layer that differs from most of the others, the first to repair at the front: `cause` is smart (a smart part, `name`, has no drawings for its properties in the master of `layer`), empty, kinds (paths against components), components, paths, order, nodes, types (a line against a curve), direction, start, broken (the layers match, and this one crosses itself, has closed up or has a handle that points back where the others do not: `how` is crosses, closed or handle), anchors or other; `layer` is the one at fault, `against` one it differs from, `majority` false when no more than half of the layers agree, so that either may be at fault, `stops` whether it keeps the glyph from interpolating. `shape` is the path in `layer`, `count` and `others` how many paths, components or nodes there are in `layer` and in `against`, `name` the component or anchor. Where the cause is start, `begin` is the node of that path of `layer` at which it begins in `against`, and `beginAgainst`, where `majority` is false, the node of `against` at which it begins in `layer`. `repair` holds the steps ({command, params}) that settle this cause in `layer`, `repairAgainst` those that settle it in `against` where `majority` is false; both are left out where somebody has to draw. `breaks` lists the static instances that come out wrong because of an order, a direction or a start that does not keep the glyph from interpolating: `lost` is the part of its area that a path loses there, from 0.15 to 1. The masters checked are those some instance or variable font setting needs; `enforceAll` takes every master, `masters` exactly those named. `matchable` names the incompatible glyphs whose outlines match once the shapes and first nodes of their layers stand in one order: `audit.fix` with the checks `check.variations.nodeCount`, `check.variations.nodeTypeMismatch` and `check.variations.componentMismatch` does that. Without `glyphs`, every glyph → {masters: [id], indicators: bool, checked: number, incompatible: [glyph], matchable: [glyph], glyphs: [{glyph, ok, mismatches: [{layerA, layerB, kind, message, …}], warnings: [{layerA, layerB, shape, node, degrees}], crossings: [{layerA, layerB, shapeA, shapeB, order: [index], score}], crossingsSkipped?: string, starts?: [{layerA, layerB, shape, node, reverse}], startsSkipped?: string, causes?: [{cause, layer, against, majority, stops, shape?, count?, others?, name?, begin?, beginAgainst?, how?, message?, breaks?: [{index, name, lost}], repair?, repairAgainst?}]}]}; `glyphs` lists the glyphs with a mismatch, a warning, a crossing, a start or a cause",
             has_doc,
             check_compatibility
         ),
@@ -144,9 +144,9 @@ fn incompatible_message(glyph: &str, mismatches: &[Mismatch]) -> String {
     let more = mismatches.len().saturating_sub(MAX_LISTED_MISMATCHES);
     let tail = if more > 0 { format!("; and {more} more") } else { String::new() };
     if listed.is_empty() {
-        format!("`{glyph}` has layers that are not compatible")
+        format!("`{glyph}` has layers that do not match")
     } else {
-        format!("`{glyph}` has layers that are not compatible: {}{tail}", listed.join("; "))
+        format!("`{glyph}` has layers that do not match: {}{tail}", listed.join("; "))
     }
 }
 
@@ -240,7 +240,12 @@ fn interpolate_glyph(s: &mut Session, p: &Value) -> Result<Value> {
 
     let ds = designspace_for(&p, font, None)?;
     if given.len() > ds.axes().len() {
-        return Err(p.bad(format!("`location` names {} axes; the font has {}", given.len(), ds.axes().len())));
+        return Err(p.bad(format!(
+            "`location` names {} {axes}; the font has {}",
+            given.len(),
+            ds.axes().len(),
+            axes = glyphcraft_model::noun(given.len(), "axis", "axes")
+        )));
     }
     for tag in given.keys() {
         if ds.axis(tag).is_none() {
@@ -305,8 +310,12 @@ fn sub_spaces_json(font: &Font, warnings: &mut Vec<String>) -> Vec<Value> {
     let mut out = Vec::with_capacity(combinations.len());
     for (values, at) in combinations.iter().zip(&locations) {
         let values: Map<String, Value> = values.iter().filter_map(|&(i, v)| Some((font.axes.get(i)?.tag.clone(), json!(v)))).collect();
-        let masters: Vec<&str> =
-            font.masters.iter().filter(|m| glyphcraft_interp::regions::same_sub_space(font, at, &m.location)).map(|m| m.id.as_str()).collect();
+        let masters: Vec<&str> = font
+            .masters
+            .iter()
+            .filter(|m| glyphcraft_interp::regions::same_sub_space(font, at, &m.location.in_order(&font.axes)))
+            .map(|m| m.id.as_str())
+            .collect();
         out.push(json!({"values": values, "masters": masters}));
     }
     out
@@ -486,6 +495,7 @@ fn check_compatibility(s: &mut Session, p: &Value) -> Result<Value> {
     // The start points need none of the facts an audit surveys the outlines for.
     let audit = p.bool_or("startPoints", false)?.then(|| AuditContext::with_facts(font, None, None, true));
     let leaders = audit.as_ref().and_then(|_| Leaders::new(font));
+    let data = s.glyph_data()?;
     let ds = designspace_for(&p, font, None)?;
     let mut scope = compat::scope(font, &ds);
     if let Some(raw) = p.get("masters") {
@@ -552,6 +562,7 @@ fn check_compatibility(s: &mut Session, p: &Value) -> Result<Value> {
             let starts = begun.as_ref().map(Vec::as_slice).unwrap_or_default();
             super::match_causes::causes(
                 font,
+                &data,
                 leaders,
                 glyph,
                 &Told { starts, crossings: &crossings, mismatches: &mismatches, astray: &astray },
@@ -784,7 +795,11 @@ fn suggest_point(s: &mut Session, p: &Value) -> Result<Value> {
     let font = s.font()?;
     let MappingPoints { tag, axis, base, points, .. } = mapping_points(&p, font)?;
     if selected > 0 && selected >= points.len() {
-        return Err(p.bad(format!("there is no point {selected}: the axis has {} points", points.len())));
+        return Err(p.bad(format!(
+            "there is no point {selected}: the axis has {} {points}",
+            points.len(),
+            points = glyphcraft_model::noun(points.len(), "point", "points")
+        )));
     }
     let internal = new_point_internal(&points, selected);
     let external = glyphcraft_model::axes::mapping(&base, axis).to_user(internal);

@@ -4,6 +4,7 @@
 // Integration tests may unwrap and panic, unlike shipped code (AGENTS.md › Never crash).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
+use glyphcraft_model::PerAxis;
 use std::path::{Path as FsPath, PathBuf};
 use std::sync::Arc;
 
@@ -11,7 +12,9 @@ use glyphcraft_compile::Options;
 use glyphcraft_compile::var::{VariableOptions, compile_variable};
 use glyphcraft_engine::Session;
 use glyphcraft_engine::interp::instance::{InterpOptions, instance_font};
+use glyphcraft_engine::io::{SaveFormat, save};
 use glyphcraft_engine::model::{Axis, Component, Font, Glyph, GlyphTable, Instance, Layer, Path, Shape};
+use glyphcraft_model::plist::{Number, Value as Plist};
 use glyphcraft_tables::sfnt::Flavour;
 use glyphcraft_tables::{SfntFont, WriteOptions};
 use serde_json::{Value, json};
@@ -58,13 +61,13 @@ impl Drop for Dir {
 /// weight classes of the instances, which would move the range away from the masters'.
 fn weight_font() -> Font {
     let mut f = Font::new("Vary Sans");
-    f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }]);
+    f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }].into();
     let mut masters = (*f.masters).clone();
-    masters[0].location = vec![400.0];
+    masters[0].location = PerAxis::as_read(vec![400.0]);
     let mut bold = masters[0].clone();
     bold.id = "m02".into();
     bold.name = "Bold".into();
-    bold.location = vec![700.0];
+    bold.location = PerAxis::as_read(vec![700.0]);
     masters.push(bold);
     f.masters = Arc::new(masters);
     let mut glyphs: Vec<Arc<Glyph>> = f.glyphs.iter().filter(|g| matches!(g.name.as_str(), ".notdef" | "space")).cloned().collect();
@@ -122,7 +125,8 @@ fn instantiate_at_a_location_matches_the_interpolation_of_the_masters() {
 
     // The interpolation of the sources at the Medium instance: halfway to Bold would be 550.
     let mut with_medium = font.clone();
-    with_medium.instances = Arc::new(vec![Instance { name: "Medium".into(), exports: true, location: vec![550.0], ..Default::default() }]);
+    with_medium.instances =
+        Arc::new(vec![Instance { name: "Medium".into(), exports: true, location: PerAxis::as_read(vec![550.0]), ..Default::default() }]);
     let medium = instance_font(&with_medium, 0, &InterpOptions::default()).unwrap();
     let layer = &medium.glyph("I").unwrap().layers[0];
     let source_right = match &layer.shapes[0] {
@@ -504,4 +508,35 @@ fn decompose_for_all_masters_skips_what_it_cannot_and_refuses_bad_targets() {
         assert!(!e.to_string().is_empty(), "{p}");
         assert!(Arc::ptr_eq(&s.doc().unwrap().font, &steps), "{p}: a refused command changed the font");
     }
+}
+
+/// Two instances of one name, the first of them left out because it lies beyond the masters: the file that is built is
+/// the second one's and is reported as such.
+#[test]
+fn an_instance_left_out_does_not_pass_its_place_to_another_of_its_name() {
+    let dir = Dir::new("one-name");
+    let mut font = weight_font();
+    let class = |weight: i64| {
+        let mut i = Instance { name: "Regular".into(), exports: true, location: PerAxis::as_read(vec![weight as f64]), ..Default::default() };
+        i.params.set("weightClass", Plist::Number(Number::int(weight)));
+        i
+    };
+    font.instances = Arc::new(vec![class(1000), class(550)]);
+    Arc::make_mut(&mut font.info).params.set(glyphcraft_interp::params::IGNORE_OUT_OF_BOUNDS, Plist::Bool(true));
+    let input = dir.join("Vary.glyphcraft");
+    save(&font, &input, SaveFormat::Native).unwrap();
+
+    let mut s = Session::new();
+    let mut build = |which: Value, folder: &str| {
+        let mut p = json!({"input": input, "to": "ttf", "outputDir": dir.join(folder), "timestamp": 0});
+        p.as_object_mut().unwrap().extend(which.as_object().unwrap().clone());
+        let made = run(&mut s, "font.instantiate", p)["results"].clone();
+        assert_eq!(made.as_array().unwrap().len(), 1, "{made}");
+        (made[0]["location"].clone(), std::fs::read(made[0]["output"].as_str().unwrap()).unwrap())
+    };
+    let alone = build(json!({"indices": [1]}), "alone");
+    let both = build(json!({"all": true}), "both");
+    assert_eq!(ink(&alone.1, None), (250.0, 350.0), "halfway between the masters");
+    assert_eq!(both.0, alone.0, "the location of the instance that was built");
+    assert_eq!(both.1, alone.1);
 }

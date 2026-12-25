@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use glyphcraft_geom::{Point, Vec2};
+use glyphcraft_geom::{CutAxis, CutPlace, Line, Point, Vec2, carry_cut};
 
 use crate::contour::{Contour, Piece, RNode, Ring, SplitSegment, round_to_grid, split_segment, unit_roots};
 use crate::graph::{Graph, Rewired, assemble};
@@ -56,6 +56,58 @@ pub struct Cuts {
     pairs: Vec<(Crossing, Crossing)>,
     /// Crossings of open contours, which are split there.
     splits: Vec<Crossing>,
+}
+
+impl Cuts {
+    /// These cuts, which the line from `line.0` to `line.1` makes in `here`, for `there`: contours with the same node types,
+    /// such as those of another master. A level or upright cut stays so ([`carry_cut`]); the error is the way it runs, when it
+    /// can't.
+    pub fn carried(&self, line: (Point, Point), here: &[Contour], there: &[Contour], grid: f64) -> Result<Result<Cuts, CutAxis>, PathOpError> {
+        let rings = |contours: &[Contour]| contours.iter().map(Ring::from_contour).collect::<Result<Vec<_>, _>>();
+        let (here, there) = (rings(here)?, rings(there)?);
+        let mut crossings: Vec<Crossing> = self.pairs.iter().flat_map(|(a, b)| [*a, *b]).chain(self.splits.iter().copied()).collect();
+        // A crossing without a place there is left out by [`cut_at`].
+        let Some(places) = crossings.iter().map(|x| place(x, &here, &there)).collect::<Option<Vec<_>>>() else { return Ok(Ok(self.clone())) };
+        let ts = match carry_cut(line, &places, grid) {
+            Ok(ts) => ts,
+            Err(axis) => return Ok(Err(axis)),
+        };
+        for ((x, place), carried) in crossings.iter_mut().zip(&places).zip(ts) {
+            if let (At::Inside { t, .. }, CutPlace::Inside { .. }) = (&mut x.at, place) {
+                *t = carried;
+            }
+        }
+        let (paired, splits) = crossings.split_at(self.pairs.len().saturating_mul(2));
+        let pairs = paired.chunks_exact(2).filter_map(|pair| if let [a, b] = pair { Some((*a, *b)) } else { None }).collect();
+        Ok(Ok(Cuts { pairs, splits: splits.to_vec() }))
+    }
+}
+
+/// Where the crossing `x` of `here` is on both drawings.
+fn place(x: &Crossing, here: &[Ring], there: &[Ring]) -> Option<CutPlace> {
+    let (here, there) = (here.get(x.contour)?, there.get(x.contour)?);
+    match x.at {
+        At::Node(k) => Some(CutPlace::Fixed(here.nodes.get(k)?.node.point, there.nodes.get(k)?.node.point)),
+        At::Inside { seg, piece, t } => {
+            let of = |ring: &Ring| ring.seg(seg)?.pieces().get(piece).copied();
+            let (a, b) = (of(here)?, of(there)?);
+            // At a point between two pieces no node is added, so the cut has to go through that point there too.
+            if t >= 1.0 {
+                return Some(CutPlace::Fixed(a.end(), b.end()));
+            }
+            Some(CutPlace::Inside { on: (x.contour, seg, piece), here: a.into(), there: b.into(), t })
+        }
+    }
+}
+
+impl From<Piece> for glyphcraft_geom::Piece {
+    fn from(piece: Piece) -> Self {
+        match piece {
+            Piece::Line(a, b) => glyphcraft_geom::Piece::Line(Line::new(a, b)),
+            Piece::Quad(q) => glyphcraft_geom::Piece::Quad(q),
+            Piece::Cubic(c) => glyphcraft_geom::Piece::Cubic(c),
+        }
+    }
 }
 
 /// The cuts of [`cut_with_line`].

@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use glyphcraft_engine::fontinfo::Scope;
 use glyphcraft_model::Instance;
+use glyphcraft_model::PerAxis;
 use serde_json::{Value, json};
 
 use super::{OWN, Page, Where, asked};
@@ -70,7 +71,7 @@ fn a_field_stands_on_one_page_and_parameters_keep_their_names() {
 /// What stands with the drawings is found from Font Info too, first and by the words of other apps; the window closes for it.
 #[test]
 fn what_font_info_does_not_hold_is_found_from_its_search() {
-    for (typed, row) in [("x-height", "Master Regular"), ("cap height", "Master Regular"), ("axis", "Style Medium")] {
+    for (typed, row) in [("x-height", "Master Regular"), ("cap height", "Master Regular"), ("axis", "Instance Medium")] {
         let mut t = open(json!({}));
         enter(&mut t, "Find field", typed);
         t.frames(3);
@@ -280,7 +281,7 @@ fn a_style_becomes_the_bold_one_of_another() {
     t.app
         .session
         .edit("a second style", |font| {
-            Arc::make_mut(&mut font.instances).push(Instance { name: "Book".into(), location: vec![400.0], ..Instance::default() });
+            Arc::make_mut(&mut font.instances).push(Instance { name: "Book".into(), location: PerAxis::as_read(vec![400.0]), ..Instance::default() });
             Ok(())
         })
         .unwrap();
@@ -308,7 +309,7 @@ fn a_font_without_styles_gets_one_for_each_master() {
         .unwrap();
     t.ok("engine.execute", json!({"command": "font.info", "params": {"page": "names"}}));
     t.frames(5);
-    press(&mut t, "Add Styles from Masters");
+    press(&mut t, "Add Instances from Masters");
     assert_eq!(t.app.session.font().unwrap().instances.len(), 2);
 }
 

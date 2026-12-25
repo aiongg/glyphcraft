@@ -4,8 +4,9 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use glyphcraft_engine::components::align::is_aligned;
+use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::{Font, Glyph, Layer, Shape};
+use glyphcraft_spacing::derives_metrics_with;
 use serde_json::Value;
 
 use super::BatchWords;
@@ -43,11 +44,111 @@ pub enum Why {
     /// The steps leave it as it was.
     NoChange,
     NotMade,
-    /// What the command said, in English until [`Report::drawn`].
+    /// A word of the window, and the sentence of the command behind it, in English until [`Skipped::drawn`]; empty where there
+    /// is none.
+    Told(Stop, String),
+    /// What the command said, in English until [`Skipped::drawn`].
     Said(String),
 }
 
+/// Why a step that finds its glyphs leaves one alone.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Stop {
+    /// It is the shape that is to be added.
+    Itself,
+    NoHeight,
+    Open,
+    Damaged,
+    TooComplex,
+    /// No flat stem ends at the height.
+    NoEnd,
+    Direction,
+    Short,
+    NoShape,
+    RightOnly,
+    Unfitted,
+    Full,
+    LockedPath,
+    OtherShape,
+    /// The serif or the accent is drawn, and nothing takes the place of a drawing.
+    OwnDrawing,
+    /// The master is built differently from the first one.
+    Unlike,
+    /// The letter the accent would stand on is not in the font.
+    NoLetter,
+    /// It is not known to carry the accent.
+    NoAccent,
+    /// It does not use the part that is replaced.
+    Unused,
+    /// The search ended before it.
+    Unsearched,
+}
+
+impl Stop {
+    fn words(self, words: &BatchWords) -> &str {
+        match self {
+            Stop::Itself => words.the_shape.as_str(),
+            Stop::NoHeight => words.no_height.as_str(),
+            Stop::Open => words.open_paths.as_str(),
+            Stop::Damaged => words.damaged.as_str(),
+            Stop::TooComplex => words.too_complex.as_str(),
+            Stop::NoEnd => words.no_end.as_str(),
+            Stop::Direction => words.direction.as_str(),
+            Stop::Short => words.short_end.as_str(),
+            Stop::NoShape => words.no_shape.as_str(),
+            Stop::RightOnly => words.right_only.as_str(),
+            Stop::Unfitted => words.unfitted.as_str(),
+            Stop::Full => words.full.as_str(),
+            Stop::LockedPath => words.locked_path.as_str(),
+            Stop::OtherShape => words.other_shape.as_str(),
+            Stop::OwnDrawing => words.own_drawing.as_str(),
+            Stop::Unlike => words.unlike.as_str(),
+            Stop::NoLetter => words.no_letter.as_str(),
+            Stop::NoAccent => words.no_accent.as_str(),
+            Stop::Unused => words.unused.as_str(),
+            Stop::Unsearched => words.unsearched.as_str(),
+        }
+    }
+}
+
 impl Why {
+    /// What `code`, a `why` of `glyph.shapePlaces` and `glyph.addShape`, says; `sentence` is the reason they give with it.
+    pub fn of_shape(code: &str, sentence: &str) -> Why {
+        let stop = match code {
+            "empty" => return Why::Empty,
+            "parts" => return Why::Components,
+            "locked" => return Why::Locked,
+            "has" => return Why::NoChange,
+            "itself" => Stop::Itself,
+            "noHeight" => Stop::NoHeight,
+            "open" => Stop::Open,
+            "damaged" => Stop::Damaged,
+            "tooComplex" => Stop::TooComplex,
+            "nothing" | "noStem" | "round" | "slanted" | "joined" | "overlap" | "side" | "between" | "twoPaths" => Stop::NoEnd,
+            "direction" => Stop::Direction,
+            "short" => Stop::Short,
+            "noShape" => Stop::NoShape,
+            "rightOnly" => Stop::RightOnly,
+            "unfitted" => Stop::Unfitted,
+            "full" => Stop::Full,
+            "lockedPath" => Stop::LockedPath,
+            "otherShape" => Stop::OtherShape,
+            "ownDrawing" => Stop::OwnDrawing,
+            // The sentence begins with the name of the master, which the row says already.
+            "start" | "shapes" => return Why::Told(Stop::Unlike, String::new()),
+            _ => return Why::Said(sentence.to_string()),
+        };
+        Why::Told(stop, sentence.to_string())
+    }
+
+    /// Whether the window has the same word for both.
+    pub fn is_like(&self, other: &Why) -> bool {
+        match (self, other) {
+            (Why::Told(a, _), Why::Told(b, _)) => a == b,
+            _ => self == other,
+        }
+    }
+
     pub fn words<'a>(&'a self, words: &'a BatchWords) -> &'a str {
         match self {
             Why::Missing => words.missing.as_str(),
@@ -63,17 +164,32 @@ impl Why {
             Why::Unsure => words.unsure.as_str(),
             Why::NoChange => words.no_change.as_str(),
             Why::NotMade => words.not_made.as_str(),
+            Why::Told(stop, _) => stop.words(words),
             Why::Said(text) => text,
+        }
+    }
+
+    /// All there is to say: the sentence of the command, else the words of the window.
+    fn sentence<'a>(&'a self, words: &'a BatchWords) -> &'a str {
+        match self {
+            Why::Told(_, text) if !text.is_empty() => text,
+            _ => self.words(words),
         }
     }
 
     /// As the window shows it: what a command said in the language of `t`, with a capital.
     fn drawn(&self, t: &Tongue) -> Why {
-        let Why::Said(text) = self else { return self.clone() };
-        let text = plain_text::refusal(t, text, None);
-        let mut rest = text.chars();
-        let first = rest.next().map(|c| c.to_uppercase().to_string()).unwrap_or_default();
-        Why::Said(first + rest.as_str())
+        let shown = |text: &str| {
+            let text = plain_text::refusal(t, text, None);
+            let mut rest = text.chars();
+            let first = rest.next().map(|c| c.to_uppercase().to_string()).unwrap_or_default();
+            first + rest.as_str()
+        };
+        match self {
+            Why::Told(stop, text) if !text.is_empty() => Why::Told(*stop, shown(text)),
+            Why::Said(text) => Why::Said(shown(text)),
+            _ => self.clone(),
+        }
     }
 }
 
@@ -90,25 +206,31 @@ impl Skipped {
         Skipped { glyph: Arc::clone(glyph), why: vec![(why, Vec::new())] }
     }
 
-    /// The reasons, a line each.
+    /// It with what the commands said in the language of `t`.
+    pub fn drawn(&self, t: &Tongue) -> Skipped {
+        Skipped { glyph: Arc::clone(&self.glyph), why: self.why.iter().map(|(why, at)| (why.drawn(t), at.clone())).collect() }
+    }
+
+    /// The reasons in full, a line each.
     pub fn lines(&self, words: &BatchWords) -> Vec<String> {
-        let line = |(why, masters): &(Why, Vec<String>)| {
-            let why = why.words(words);
-            if masters.is_empty() { why.to_string() } else { words.of_masters.fill(&[("names", masters.join(", ").as_str()), ("why", why)]) }
-        };
-        self.why.iter().map(line).collect()
+        self.why.iter().map(|(why, masters)| line(why.sentence(words), masters, words)).collect()
     }
 
     /// The first reason in the room a row has.
     pub fn brief(&self, words: &BatchWords) -> String {
         let fits = |text: &str| text.chars().count() <= BRIEF;
-        let line = self.lines(words).into_iter().next().unwrap_or_default();
-        if fits(&line) {
-            return line;
+        let whole = self.why.first().map(|(why, masters)| line(why.words(words), masters, words)).unwrap_or_default();
+        if fits(&whole) {
+            return whole;
         }
         let why = self.why.first().map_or("", |(why, _)| why.words(words));
         if fits(why) { why.to_string() } else { words.failed.as_str().to_string() }
     }
+}
+
+/// The reason `why` with the names of the `masters` it is about.
+fn line(why: &str, masters: &[String], words: &BatchWords) -> String {
+    if masters.is_empty() { why.to_string() } else { words.of_masters.fill(&[("names", masters.join(", ").as_str()), ("why", why)]) }
 }
 
 /// The glyphs that are made of each glyph.
@@ -129,17 +251,32 @@ pub fn without_paths(layer: &Layer) -> Option<Why> {
 }
 
 /// Why `command` left the drawing `layer` of `glyph`: what the font shows, else what the command said.
-fn reason(command: &str, glyph: &Glyph, font: &Font, layer: &str, (said, making): (Option<&str>, bool)) -> Why {
+fn reason(command: &str, glyph: &Glyph, (font, data): (&Font, Option<&GlyphData>), layer: &str, (said, making): (Option<&str>, bool)) -> Why {
     // A copy of a locked glyph can be made.
     if glyph.info.locked && !making {
         return Why::Locked;
     }
     let Some(layer) = glyph.layer(layer) else { return Why::NoDrawing };
-    if command.starts_with("spacing.") && is_aligned(font, layer) {
+    if command.starts_with("spacing.") && derives_metrics_with(font, data, glyph, layer) {
         return Why::Aligned;
     }
     let outlines = if on_outlines(command) { without_paths(layer) } else { None };
     outlines.or_else(|| layer.shapes.is_empty().then_some(Why::Empty)).unwrap_or_else(|| said.map_or(Why::Empty, |text| Why::Said(text.to_string())))
+}
+
+/// What `entry` says when it comes from a command of a step that finds its glyphs, which `glyph` may not know yet; `None` for
+/// every other command. `Err`: it is about a part of a glyph that takes the step elsewhere, which is no reason for the glyph.
+fn told(command: &str, entry: &Value, glyph: Option<&Glyph>) -> Result<Option<Why>, ()> {
+    let text = |key: &str| entry.get(key).and_then(Value::as_str);
+    match command {
+        "glyph.addShape" if entry.get("nodes").is_some() || text("why") == Some("alternate") => Err(()),
+        "glyph.addShape" => Ok(Some(Why::of_shape(text("why").unwrap_or_default(), text("detail").or(text("reason")).unwrap_or_default()))),
+        "glyph.addMark" | "component.replaceInGlyphs" => {
+            let locked = glyph.is_some_and(|glyph| glyph.info.locked);
+            Ok(Some(if locked { Why::Locked } else { Why::Said(text("reason").unwrap_or_default().to_string()) }))
+        }
+        _ => Ok(None),
+    }
 }
 
 /// What the steps left out, and what they did to the letters beside their own work.
@@ -170,20 +307,30 @@ impl Notes {
         self.twisted.contains(glyph)
     }
 
-    /// Takes in what `reply`, the answer of `command`, lists as skipped. `font` is the font after it, `made` what the
+    /// Takes in what `reply`, the answer of `command`, lists as skipped. `font` is the font after it, with the document's glyph data, `made` what the
     /// command was to make of each glyph.
-    pub fn take(&mut self, command: &str, reply: &Value, font: &Font, masters: &[String], made: Option<&Made<'_>>) {
+    pub fn take(&mut self, command: &str, reply: &Value, (font, data): (&Font, Option<&GlyphData>), masters: &[String], made: Option<&Made<'_>>) {
         for entry in reply.get("skipped").and_then(Value::as_array).into_iter().flatten() {
             let text = |key: &str| entry.get(key).and_then(Value::as_str);
             // The commands of spacing list names, and say once which layer they are about.
             let named = entry.as_str();
             let Some(name) = named.or_else(|| text("glyph")) else { continue };
             let layer = if named.is_some() { reply.get("layer").and_then(Value::as_str) } else { text("layer") };
-            let Some(glyph) = font.glyph(name) else { continue };
+            let glyph = font.glyph(name);
+            let Ok(own) = told(command, entry, glyph.map(|glyph| &**glyph)) else { continue };
+            if let Some(why) = own {
+                // A drawing between the masters can be the cause too: then the whole glyph was left.
+                let layer = layer.filter(|layer| font.masters.iter().any(|master| master.id == *layer));
+                for master in masters.iter().filter(|id| layer.is_none_or(|layer| layer == id.as_str())) {
+                    self.add(name, master, why.clone());
+                }
+                continue;
+            }
+            let Some(glyph) = glyph else { continue };
             for master in masters.iter().filter(|id| layer.is_none_or(|layer| layer == id.as_str())) {
                 let why = match text("why") {
                     Some("unsure") => Why::Unsure,
-                    _ => reason(command, glyph, font, master, (text("reason"), made.is_some())),
+                    _ => reason(command, glyph, (font, data), master, (text("reason"), made.is_some())),
                 };
                 // The width of a glyph without an outline is set all the same.
                 if command == "spacing.centerInWidth" && why == Why::Empty {
@@ -222,6 +369,7 @@ impl Notes {
                 let counts = match why {
                     Why::Locked | Why::NoDrawing => true,
                     Why::Empty => !moved,
+                    Why::Told(..) | Why::Said(_) => !(follows && moved),
                     _ => !follows,
                 };
                 if counts {
@@ -270,8 +418,7 @@ pub struct Report {
 impl Report {
     /// The report as the window shows it in the language of `t`.
     pub fn drawn(&self, t: &Tongue) -> Report {
-        let one = |s: &Skipped| Skipped { glyph: Arc::clone(&s.glyph), why: s.why.iter().map(|(why, at)| (why.drawn(t), at.clone())).collect() };
-        Report { new: self.new, changed: self.changed, skipped: self.skipped.iter().map(one).collect() }
+        Report { new: self.new, changed: self.changed, skipped: self.skipped.iter().map(|one| one.drawn(t)).collect() }
     }
 
     pub fn words(&self, words: &BatchWords, t: &Tongue) -> String {
@@ -306,7 +453,7 @@ mod tests {
         let recipe = Recipe { steps, ..Recipe::default() };
         let names: Vec<Arc<str>> = names.iter().map(|name| Arc::from(*name)).collect();
         let list = pairs(&before, None, &recipe, &names).list;
-        let order = Order { recipe, masters, sample: Vec::new() };
+        let order = Order { recipe, masters, sample: Vec::new(), takes: Arc::default() };
         let (_, notes) = carry_out(session, &Desk::alone(), &order, &list).unwrap();
         let after = session.font().unwrap().clone();
         let changing: HashSet<&str> = list.iter().map(|pair| &*pair.to).collect();
@@ -354,7 +501,7 @@ mod tests {
         let font = session.font().unwrap();
         let mut notes = Notes::default();
         let reply = json!({"skipped": [{"glyph": "n", "layer": "m02", "name": "Bold", "why": "unsure", "reason": "it is a long story of nodes"}]});
-        notes.take("path.removeOverlap", &reply, font, &testing::masters(&session), None);
+        notes.take("path.removeOverlap", &reply, (font, None), &testing::masters(&session), None);
         let (_, why) = notes.left["n"].first().unwrap();
         assert_eq!(*why, Why::Unsure);
         assert_eq!(Skipped::new(&"n".into(), why.clone()).brief(&BatchWords::default()), "Nodes might not match");

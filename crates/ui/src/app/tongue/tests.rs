@@ -3,7 +3,7 @@ use std::sync::Arc;
 use craft::host::Host;
 use craft::i18n::{Digits, I18n, Lang, Region};
 
-use super::{CRAFT_FONTS, Extra, Tongue, choices, chosen, drawable, has_faces, only};
+use super::{CRAFT_FONTS, Extra, Tongue, choices, chosen, drawable, has_faces, host_of, only};
 use crate::app::{APP, plain_text};
 
 /// A German catalog with every kind of row, one of them broken and one without its value.
@@ -203,6 +203,21 @@ fn a_control_is_known_by_its_english_name_in_every_language() {
     // The word of the language that the region has another one for is a name out of the font there.
     let lang = i18n.from_code("sv-fi").expect("the catalog is offered");
     assert!(Tongue::new(&Host::builder(APP).i18n(i18n).lang(lang).build()).english_of("Mispelrad").is_empty());
+}
+
+/// The languages Settings lists, and how sizes and dates are written, come from the host of the frame.
+#[test]
+fn a_view_finds_the_host_of_its_frame() {
+    let i18n = Arc::new(only(vec![Extra { code: "sv".into(), text: "\tQuince row\tKvittenrad\n".into() }]));
+    let host = Arc::new(Host::builder(APP).i18n(i18n).lang(Lang::EN).build());
+    let seen = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let sees = std::rc::Rc::clone(&seen);
+    let mut fixture = craft::ui::testing::Fixture::new(move |ui| {
+        let host = host_of(ui);
+        *sees.borrow_mut() = choices(host.as_ref().and_then(|host| host.i18n()), "Computer").into_iter().map(|(code, _)| code).collect();
+    });
+    fixture.host(host).settle();
+    assert!(seen.borrow().iter().any(|code| code == "sv"), "{:?}", seen.borrow());
 }
 
 /// In English the window says what the control channel says.

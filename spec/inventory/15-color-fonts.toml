@@ -383,7 +383,7 @@ milestone = "M11"
 summary = "Adds a further style control to the selected paths from the plus button beside the Attributes heading. Gradient is exportable; Shadow, Inner Shadow and Pattern Image only affect PNG/PDF output from Filter › Glyph as Image and are never written to a font."
 ref = "Color Fonts › SVG Color Fonts › Creating SVG Glyphs"
 status = "handbook"
-notes = "Documented in the handbook; not yet observed in the reference app. A Pattern Image path longer than 4,096 bytes or holding a control character is refused, as the colour layers' image paths are."
+notes = "Documented in the handbook; not yet observed in the reference app. A Pattern Image path longer than 4,096 bytes or holding a control character is refused, as the colour layers' image paths are. A gradient or shadow that a file holds in a form that can't be edited is not added over: it is removed first."
 guesses = [
   "Shadow and Inner Shadow have blur, offset and colour fields, as the file format stores them; Pattern Image has an image reference. Settled by adding each in the reference's inspector.",
   "A new Shadow or Inner Shadow is black at 50 % opacity with blur 10 and offset (10, −10) font units; Pattern Image keeps only a file reference, in a GlyphCraft key. Settled by adding each in the reference and reading the saved file.",
@@ -1433,6 +1433,7 @@ ref = "Color Fonts › sbix Fonts › Standard Bitmap Graphics"
 status = "handbook"
 guesses = [
   "When a glyph has two iColor layers of one size for a master, the first in the file is exported and the second is reported in a warning. Settled by exporting a glyph with two iColor 64 layers from the reference.",
+  "An intermediate iColor layer, one with coordinates, is never exported and is reported in a warning, since images do not interpolate.",
 ]
 
 [[behavior]]

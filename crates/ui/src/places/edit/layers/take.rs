@@ -122,7 +122,7 @@ pub fn all(cx: &mut PlaceCx<'_>, glyph: &Glyph, from: &str) {
         let under = glyph.layers.iter().filter(|l| l.master == *master && !l.is_master_layer()).count();
         Some(step("layers.reorder", json!({ "glyph": glyph.name, "layer": id, "toIndex": under.checked_sub(1)? })))
     };
-    let ids = together(glyph, from);
+    let ids = together(&cx.view.doc.font, glyph, from);
     let steps = ids.iter().filter_map(last).chain(ids.iter().map(one)).collect();
     batch(cx, PaneWords::english().use_letter.as_str(), steps);
 }

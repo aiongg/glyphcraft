@@ -171,7 +171,7 @@ pub fn highlight_shapes(cx: &PaintCx<'_>) -> Drawn {
         let mut drew = false;
         for &[s, end] in &m.segments {
             let Some(p) = path(&glyph.layer, s) else { continue };
-            for seg in segments(&p.node_points(), p.closed).iter().filter(|g| g.end == end) {
+            for seg in segments(&p.resolved().node_points(), p.closed).iter().filter(|g| g.end == end) {
                 if let Some(line) = sampled(cx, seg) {
                     out.shapes.push(Shape::line(line, stroke));
                     drew = true;
@@ -181,7 +181,7 @@ pub fn highlight_shapes(cx: &PaintCx<'_>) -> Drawn {
         if m.points.is_empty() && m.segments.is_empty() {
             for &s in &m.shapes {
                 let Some(p) = path(&glyph.layer, s) else { continue };
-                for seg in &segments(&p.node_points(), p.closed) {
+                for seg in &segments(&p.resolved().node_points(), p.closed) {
                     if let Some(line) = sampled(cx, seg) {
                         out.shapes.push(Shape::line(line, stroke));
                         drew = true;
@@ -238,7 +238,7 @@ pub fn badges(cx: &PaintCx<'_>, layer: &Layer, markers: &[Marker]) -> Vec<Option
     let mut outline: Vec<(Rect, Vec<Pos2>)> = Vec::new();
     for shape in &layer.shapes {
         let ModelShape::Path(p) = shape else { continue };
-        for seg in &segments(&p.node_points(), p.closed) {
+        for seg in &segments(&p.resolved().node_points(), p.closed) {
             if let Some(line) = sampled(cx, seg) {
                 outline.push((Rect::from_points(&line), line));
             }

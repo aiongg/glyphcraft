@@ -2,8 +2,9 @@
 
 use std::sync::Arc;
 
+use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::plist::{Str, Value};
-use glyphcraft_model::{Alignment, Component, Font, Layer, Node, NodeKind, Param, Path, Shape};
+use glyphcraft_model::{Alignment, Component, Font, Layer, Node, NodeKind, Param, Path, PerAxis, Shape};
 
 use crate::*;
 
@@ -57,9 +58,14 @@ fn key(f: &Font, text: &str, field: Field) -> Key {
     }
 }
 
+/// The built-in glyph data.
+fn data() -> GlyphData {
+    GlyphData::new().unwrap()
+}
+
 /// `text` evaluated in `field` of `o` on the first master.
 fn eval(f: &Font, text: &str, field: Field) -> Result<f64, EvalError> {
-    evaluate_key(f, "o", "m01", field, &key(f, text, field))
+    evaluate_key(f, &data(), "o", "m01", field, &key(f, text, field))
 }
 
 fn set_glyph_key(f: &mut Font, glyph: &str, field: Field, text: &str) {
@@ -107,13 +113,13 @@ fn vertical_width_and_origin_keys_evaluate_and_scan() {
     assert_eq!(metric(&f, &o.layers[0], Field::VertOrigin), Ok(Some(0.0)));
     assert_ne!(default, 900.0, "the fixture's default must differ from n's vertical width");
     set_glyph_key(&mut f, "o", Field::VertWidth, "n");
-    let all = scan(&f);
+    let all = scan(&f, &data());
     let found: Vec<&Finding> = all.iter().filter(|x| x.glyph == "o" && x.layer == "m01").collect();
     assert_eq!(found.len(), 1, "{found:?}");
     assert_eq!(found[0].field, Field::VertWidth);
     assert_eq!(found[0].problem, Problem::OutOfSync { value: 900.0, actual: default });
     f.glyph_mut("o").unwrap().layers[0].info.vert_width = Some(900.0);
-    assert!(scan(&f).iter().all(|x| !(x.glyph == "o" && x.layer == "m01")), "an updated vertical width is in sync");
+    assert!(scan(&f, &data()).iter().all(|x| !(x.glyph == "o" && x.layer == "m01")), "an updated vertical width is in sync");
 }
 
 #[test]
@@ -146,7 +152,7 @@ fn every_documented_form_evaluates_and_keeps_its_text() {
     ];
     for &(text, field, want, display) in cases {
         let k = key(&f, text, field);
-        assert_eq!(evaluate_key(&f, "o", "m01", field, &k), Ok(want), "{text} in {field:?}");
+        assert_eq!(evaluate_key(&f, &data(), "o", "m01", field, &k), Ok(want), "{text} in {field:?}");
         assert_eq!(k.display(), display, "{text}");
         let again = parse_stored(&k.stored(), k.scope, field, |n| f.glyph(n).is_some()).unwrap();
         assert_eq!(again, k, "{text} reads back from its stored form");
@@ -201,43 +207,43 @@ fn hyphenated_names_take_the_longest_glyph_name() {
 fn stored_keys_local_wins_and_layers_read_their_own_master() {
     let mut f = font();
     set_glyph_key(&mut f, "o", Field::Left, "=n");
-    assert_eq!(evaluate(&f, "o", "m01", Field::Left), Ok(Some(50.0)));
-    assert_eq!(evaluate(&f, "o", "m02", Field::Left), Ok(Some(60.0)));
-    assert_eq!(evaluate(&f, "o", "m01", Field::Right), Ok(None));
+    assert_eq!(evaluate(&f, &data(), "o", "m01", Field::Left), Ok(Some(50.0)));
+    assert_eq!(evaluate(&f, &data(), "o", "m02", Field::Left), Ok(Some(60.0)));
+    assert_eq!(evaluate(&f, &data(), "o", "m01", Field::Right), Ok(None));
     f.glyph_mut("o").unwrap().layers[1].info.metrics_keys.left = Some("n".into());
     {
         let g = f.glyph("o").unwrap();
         assert_eq!(effective_key(g, &g.layers[1], Field::Left), Some((Scope::Local, "n")));
     }
     f.glyph_mut("o").unwrap().layers[1].info.metrics_keys.left = Some("=n+5".into());
-    assert_eq!(evaluate(&f, "o", "m02", Field::Left), Ok(Some(65.0)));
-    assert_eq!(evaluate(&f, "o", "m01", Field::Left), Ok(Some(50.0)));
+    assert_eq!(evaluate(&f, &data(), "o", "m02", Field::Left), Ok(Some(65.0)));
+    assert_eq!(evaluate(&f, &data(), "o", "m01", Field::Left), Ok(Some(50.0)));
     // An intermediate layer reads the layer with its id, else its master's layer.
     let mut mid = f.glyph("o").unwrap().layers[0].clone();
     mid.id = "mid".into();
-    mid.info.attrs.coordinates = vec![Some(50.0)];
+    mid.info.attrs.coordinates = PerAxis::as_read(vec![Some(50.0)]);
     f.glyph_mut("o").unwrap().layers.push(mid.clone());
-    assert_eq!(evaluate(&f, "o", "mid", Field::Left), Ok(Some(50.0)));
+    assert_eq!(evaluate(&f, &data(), "o", "mid", Field::Left), Ok(Some(50.0)));
     mid.shapes = vec![Shape::Path(Path::rect(55.0, 0.0, 400.0, 500.0))];
     f.glyph_mut("n").unwrap().layers.push(mid);
-    assert_eq!(evaluate(&f, "o", "mid", Field::Left), Ok(Some(55.0)));
+    assert_eq!(evaluate(&f, &data(), "o", "mid", Field::Left), Ok(Some(55.0)));
 }
 
 #[test]
 fn cycles_long_chains_and_huge_keys_are_errors() {
     let mut f = font();
     set_glyph_key(&mut f, "o", Field::Left, "=o");
-    assert_eq!(evaluate(&f, "o", "m01", Field::Left), Err(EvalError::Cycle));
+    assert_eq!(evaluate(&f, &data(), "o", "m01", Field::Left), Err(EvalError::Cycle));
     set_glyph_key(&mut f, "o", Field::Left, "=|");
-    assert_eq!(evaluate(&f, "o", "m01", Field::Left), Ok(Some(50.0)));
+    assert_eq!(evaluate(&f, &data(), "o", "m01", Field::Left), Ok(Some(50.0)));
     set_glyph_key(&mut f, "o", Field::Right, "=|");
-    assert_eq!(evaluate(&f, "o", "m01", Field::Left), Err(EvalError::Cycle));
+    assert_eq!(evaluate(&f, &data(), "o", "m01", Field::Left), Err(EvalError::Cycle));
     // A loop the key leads into but is not part of: the key evaluates; the loop's keys report it.
     set_glyph_key(&mut f, "A", Field::Left, "=o");
-    assert_eq!(evaluate(&f, "A", "m01", Field::Left), Ok(Some(40.0)));
+    assert_eq!(evaluate(&f, &data(), "A", "m01", Field::Left), Ok(Some(40.0)));
     set_glyph_key(&mut f, "n", Field::Left, "=ka");
     set_glyph_key(&mut f, "ka", Field::Left, "=n");
-    assert_eq!(evaluate(&f, "n", "m01", Field::Left), Err(EvalError::Cycle));
+    assert_eq!(evaluate(&f, &data(), "n", "m01", Field::Left), Err(EvalError::Cycle));
 
     // c0 → c1 → … → c33: 33 steps from c0, 32 from c1.
     for i in 0..=33 {
@@ -247,15 +253,15 @@ fn cycles_long_chains_and_huge_keys_are_errors() {
             set_glyph_key(&mut f, &format!("c{i}"), Field::Left, &format!("=c{}", i + 1));
         }
     }
-    assert_eq!(evaluate(&f, "c0", "m01", Field::Left), Err(EvalError::TooDeep));
-    assert_eq!(evaluate(&f, "c1", "m01", Field::Left), Ok(Some(7.0)));
+    assert_eq!(evaluate(&f, &data(), "c0", "m01", Field::Left), Err(EvalError::TooDeep));
+    assert_eq!(evaluate(&f, &data(), "c1", "m01", Field::Left), Ok(Some(7.0)));
 
     let huge = format!("={}", "n".repeat(1 << 20));
     assert_eq!(parse_field(&huge, Field::Left, |_| true).map_err(|e| e.kind), Err(KeyErrorKind::TooLong));
     set_glyph_key(&mut f, "B", Field::Left, &huge);
     set_glyph_key(&mut f, "C", Field::Left, "=n/0");
     set_glyph_key(&mut f, "D", Field::Left, "=missing");
-    let found = scan(&f);
+    let found = scan(&f, &data());
     let problem = |g: &str| found.iter().find(|x| x.glyph == g && x.layer == "m01").map(|x| x.problem.clone());
     assert!(matches!(problem("B"), Some(Problem::Error(EvalError::Key(KeyError { kind: KeyErrorKind::TooLong, .. })))));
     assert_eq!(problem("C"), Some(Problem::Error(EvalError::DivisionByZero)));
@@ -276,21 +282,21 @@ fn the_cache_recomputes_only_what_an_edit_reaches() {
     }
     let mut font = Arc::new(f);
     let mut cache = SyncCache::default();
-    cache.update(&font);
+    cache.update(&font, &data());
     let n = font.glyphs.len() as u64;
     assert_eq!(cache.computed(), n);
     assert_eq!(cache.all(&font).count(), 0, "{:?}", cache.all(&font).collect::<Vec<_>>());
-    assert_eq!(scan(&font), Vec::new());
+    assert_eq!(scan(&font, &data()), Vec::new());
 
     // An unrelated edit: one glyph scanned again, nothing found.
     Arc::make_mut(&mut font).glyph_mut("x").unwrap().layers[0].shapes.push(Shape::Path(Path::rect(0.0, 0.0, 10.0, 10.0)));
-    cache.update(&font);
+    cache.update(&font, &data());
     assert_eq!(cache.computed(), n + 1);
     assert_eq!(cache.all(&font).count(), 0);
 
     // n moves: n, o (reads n) and A (reads n through n.alt's component) are scanned again.
     Arc::make_mut(&mut font).glyph_mut("n").unwrap().layers[0].shapes = vec![Shape::Path(Path::rect(70.0, 0.0, 430.0, 500.0))];
-    cache.update(&font);
+    cache.update(&font, &data());
     assert_eq!(cache.computed(), n + 4, "n, o and A");
     let out_of_sync = |g: &str| cache.glyph(g).to_vec();
     let want = |g: &str| {
@@ -305,13 +311,13 @@ fn the_cache_recomputes_only_what_an_edit_reaches() {
     };
     assert_eq!(out_of_sync("o"), want("o"));
     assert_eq!(out_of_sync("A"), want("A"));
-    assert_eq!(cache.all(&font).cloned().collect::<Vec<_>>(), scan(&font));
+    assert_eq!(cache.all(&font).cloned().collect::<Vec<_>>(), scan(&font, &data()));
 }
 
 /// Brings `cache` up to date and checks it against a fresh scan.
 fn same_as_scan(cache: &mut SyncCache, font: &Arc<Font>, step: &str) {
-    cache.update(font);
-    assert_eq!(cache.all(font).cloned().collect::<Vec<_>>(), scan(font), "after {step}");
+    cache.update(font, &data());
+    assert_eq!(cache.all(font).cloned().collect::<Vec<_>>(), scan(font, &data()), "after {step}");
 }
 
 #[test]
@@ -441,7 +447,7 @@ fn update_order_puts_what_a_key_reads_first() {
         slot("A", Field::Left),
         slot("E", Field::Left),
     ];
-    let got = update_order(&f, &given);
+    let got = update_order(&f, &data(), &given);
     let names: Vec<String> = got.iter().map(|s| format!("{}.{}", s.glyph, s.field.name())).collect();
     assert_eq!(names, ["o.left", "o.right", "C.left", "B.left", "A.left", "D.left", "E.left"]);
 }
@@ -457,7 +463,8 @@ fn update_order_puts_a_composites_bases_first() {
     }
     set_glyph_key(&mut f, "n", Field::Left, "=o");
     let slot = |g: &str, field| Slot { glyph: g.into(), layer: "m01".into(), field };
-    let names = |slots: &[Slot]| -> Vec<String> { update_order(&f, slots).iter().map(|s| format!("{}.{}", s.glyph, s.field.name())).collect() };
+    let names =
+        |slots: &[Slot]| -> Vec<String> { update_order(&f, &data(), slots).iter().map(|s| format!("{}.{}", s.glyph, s.field.name())).collect() };
     let given =
         [slot("n.alt2", Field::Left), slot("n.alt", Field::Right), slot("n.alt", Field::Left), slot("n", Field::Left), slot("o", Field::Left)];
     assert_eq!(names(&given), ["o.left", "n.left", "n.alt.right", "n.alt.left", "n.alt2.left"]);
@@ -482,7 +489,7 @@ fn update_order_puts_the_bases_of_a_composite_a_key_reads_first() {
     set_glyph_key(&mut f, "n", Field::Left, "=o");
     let slot = |g: &str, field| Slot { glyph: g.into(), layer: "m01".into(), field };
     let given = [slot("A", Field::Left), slot("B", Field::Width), slot("n", Field::Left), slot("o", Field::Left)];
-    let names: Vec<String> = update_order(&f, &given).iter().map(|s| format!("{}.{}", s.glyph, s.field.name())).collect();
+    let names: Vec<String> = update_order(&f, &data(), &given).iter().map(|s| format!("{}.{}", s.glyph, s.field.name())).collect();
     assert_eq!(names, ["B.width", "o.left", "n.left", "A.left"], "the base leaves the composite's width alone");
 }
 
@@ -498,7 +505,8 @@ fn update_order_puts_a_metric_after_the_ones_that_change_it_on_its_layer() {
         set_glyph_key(&mut f, "B", field, text);
     }
     let slot = |g: &str, field| Slot { glyph: g.into(), layer: "m01".into(), field };
-    let names = |slots: &[Slot]| -> Vec<String> { update_order(&f, slots).iter().map(|s| format!("{}.{}", s.glyph, s.field.name())).collect() };
+    let names =
+        |slots: &[Slot]| -> Vec<String> { update_order(&f, &data(), slots).iter().map(|s| format!("{}.{}", s.glyph, s.field.name())).collect() };
     assert_eq!(names(&[slot("A", Field::Left), slot("A", Field::Width), slot("n", Field::Left)]), ["n.left", "A.left", "A.width"]);
     assert_eq!(names(&[slot("B", Field::Bottom), slot("B", Field::VertOrigin)]), ["B.vertOrigin", "B.bottom"]);
     assert_eq!(names(&[slot("B", Field::VertWidth), slot("B", Field::Top)]), ["B.top", "B.vertWidth"]);
@@ -506,7 +514,7 @@ fn update_order_puts_a_metric_after_the_ones_that_change_it_on_its_layer() {
     assert_eq!(names(&[slot("A", Field::Right), slot("A", Field::Width)]), ["A.right", "A.width"]);
     // A key that reads the other metric keeps its place after it.
     set_glyph_key(&mut f, "A", Field::Left, "=|");
-    let order = update_order(&f, &[slot("A", Field::Left), slot("A", Field::Width)]);
+    let order = update_order(&f, &data(), &[slot("A", Field::Left), slot("A", Field::Width)]);
     assert_eq!(order.iter().map(|s| s.field).collect::<Vec<_>>(), [Field::Width, Field::Left]);
 }
 
@@ -517,19 +525,19 @@ fn a_self_mirrored_key_beside_a_width_key_centres_in_that_width() {
     let mut f = font();
     // ka: L10 R90 in 200.
     set_glyph_key(&mut f, "ka", Field::Right, "=|");
-    assert_eq!(evaluate(&f, "ka", "m01", Field::Right), Ok(Some(10.0)), "no width key: the other side");
+    assert_eq!(evaluate(&f, &data(), "ka", "m01", Field::Right), Ok(Some(10.0)), "no width key: the other side");
     set_glyph_key(&mut f, "ka", Field::Width, "=ka-deva");
-    assert_eq!(evaluate(&f, "ka", "m01", Field::Right), Ok(Some(50.0)));
+    assert_eq!(evaluate(&f, &data(), "ka", "m01", Field::Right), Ok(Some(50.0)));
     // The vertical width key does not bear on the left and right sides, nor the width key on the top.
     set_glyph_key(&mut f, "o", Field::Left, "=|");
     set_glyph_key(&mut f, "o", Field::VertWidth, "=1000");
-    assert_eq!(evaluate(&f, "o", "m01", Field::Left), Ok(Some(50.0)));
+    assert_eq!(evaluate(&f, &data(), "o", "m01", Field::Left), Ok(Some(50.0)));
 
     set_glyph_key(&mut f, "n", Field::Left, "=ka");
     set_glyph_key(&mut f, "H", Field::Right, "=ka");
     let slot = |g: &str, field| Slot { glyph: g.into(), layer: "m01".into(), field };
     let given = [slot("n", Field::Left), slot("H", Field::Right), slot("ka", Field::Right), slot("ka", Field::Width), slot("ka-deva", Field::Width)];
-    let order = update_order(&f, &given);
+    let order = update_order(&f, &data(), &given);
     let at = |g: &str, field| order.iter().position(|s| *s == slot(g, field)).unwrap();
     assert_eq!(order.len(), given.len());
     assert!(at("ka-deva", Field::Width) < at("ka", Field::Width) && at("ka", Field::Width) < at("ka", Field::Right), "{order:?}");
@@ -555,7 +563,7 @@ fn linked_masters_name_their_source() {
     // A linked master's layers are not scanned.
     f.glyph_mut("o").unwrap().layers.push(Layer::new("m03", 500.0));
     set_glyph_key(&mut f, "o", Field::Left, "=99");
-    let layers: Vec<String> = scan(&f).into_iter().filter(|x| x.glyph == "o").map(|x| x.layer).collect();
+    let layers: Vec<String> = scan(&f, &data()).into_iter().filter(|x| x.glyph == "o").map(|x| x.layer).collect();
     assert_eq!(layers, ["m01", "m02"]);
 }
 
@@ -584,17 +592,17 @@ fn italic_masters_measure_along_the_angle_through_half_the_x_height() {
 fn keys_on_an_aligned_composite_leave_its_derived_metrics_alone() {
     let mut f = font();
     let first = |f: &Font| f.glyph("n.alt").unwrap().layers[0].clone();
-    assert!(derives_metrics(&f, &first(&f)));
+    assert!(derives_metrics(&f, &data(), f.glyph("n.alt").unwrap(), &first(&f)));
     set_glyph_key(&mut f, "n.alt", Field::Left, "=o");
     set_glyph_key(&mut f, "n.alt", Field::Right, "=+18");
     set_glyph_key(&mut f, "n.alt", Field::Width, "=600");
     set_glyph_key(&mut f, "n.alt", Field::Top, "=99");
     for field in [Field::Left, Field::Right, Field::Width] {
-        assert_eq!(evaluate(&f, "n.alt", "m01", field), Ok(None), "{field:?}");
+        assert_eq!(evaluate(&f, &data(), "n.alt", "m01", field), Ok(None), "{field:?}");
     }
-    assert_eq!(evaluate(&f, "n.alt", "m01", Field::Top), Ok(Some(99.0)));
+    assert_eq!(evaluate(&f, &data(), "n.alt", "m01", Field::Top), Ok(Some(99.0)));
     let listed = |found: &[Finding]| found.iter().filter(|x| x.glyph == "n.alt" && x.layer == "m01").map(|x| x.field).collect::<Vec<_>>();
-    assert_eq!(listed(&scan(&f)), [Field::Top], "only the top key is compared");
+    assert_eq!(listed(&scan(&f, &data())), [Field::Top], "only the top key is compared");
 
     let offset = key(&f, "=+18", Field::Right);
     assert!(is_offset(&offset, Field::Right) && is_offset(&offset, Field::Left));
@@ -606,21 +614,46 @@ fn keys_on_an_aligned_composite_leave_its_derived_metrics_alone() {
     if let Shape::Component(c) = &mut disabled.shapes[0] {
         c.info.alignment = Alignment::Disabled;
     }
-    assert!(!derives_metrics(&f, &disabled));
+    assert!(!derives_metrics(&f, &data(), f.glyph("n.alt").unwrap(), &disabled));
     let mut with_path = first(&f);
     with_path.shapes.push(Shape::Path(Path::rect(0.0, 0.0, 10.0, 10.0)));
-    assert!(!derives_metrics(&f, &with_path));
+    assert!(!derives_metrics(&f, &data(), f.glyph("n.alt").unwrap(), &with_path));
 
     // The font option turns alignment off: the cache scans again and every key applies.
     let mut font = Arc::new(f);
     let mut cache = SyncCache::default();
-    cache.update(&font);
+    cache.update(&font, &data());
     assert_eq!(listed(cache.glyph("n.alt")), [Field::Top]);
     Arc::make_mut(&mut Arc::make_mut(&mut font).info).settings.disables_automatic_alignment = Some(true);
-    cache.update(&font);
+    cache.update(&font, &data());
     assert_eq!(listed(cache.glyph("n.alt")), [Field::Left, Field::Right, Field::Width, Field::Top]);
-    assert_eq!(listed(cache.glyph("n.alt")), listed(&scan(&font)));
-    assert_eq!(evaluate(&font, "n.alt", "m01", Field::Right), Ok(Some(18.0)), "an offset off alignment is a constant");
+    assert_eq!(listed(cache.glyph("n.alt")), listed(&scan(&font, &data())));
+    assert_eq!(evaluate(&font, &data(), "n.alt", "m01", Field::Right), Ok(Some(18.0)), "an offset off alignment is a constant");
+}
+
+/// Alignment leaves a hyphen in its place, so an offset has nothing to add to; every other key applies, and with the alignment
+/// of the component off the offset is a number.
+#[test]
+fn an_offset_beside_components_that_keep_their_place_gives_no_value() {
+    let mut f = font();
+    if let Shape::Component(c) = &mut f.glyph_mut("n.alt").unwrap().layers[0].shapes[0] {
+        c.glyph = "hyphen".into();
+    }
+    assert!(!derives_metrics(&f, &data(), f.glyph("n.alt").unwrap(), &f.glyph("n.alt").unwrap().layers[0]));
+    set_glyph_key(&mut f, "n.alt", Field::Right, "=+18");
+    set_glyph_key(&mut f, "n.alt", Field::Left, "=o");
+    let listed = |f: &Font| scan(f, &data()).iter().filter(|x| x.glyph == "n.alt" && x.layer == "m01").map(|x| x.field).collect::<Vec<_>>();
+    assert_eq!(evaluate(&f, &data(), "n.alt", "m01", Field::Right), Ok(None));
+    assert_eq!(evaluate(&f, &data(), "n.alt", "m01", Field::Left), Ok(Some(40.0)));
+    assert_eq!(listed(&f), [Field::Left]);
+    let typed = key(&f, "=+18", Field::Right);
+    assert_eq!(evaluate_key(&f, &data(), "n.alt", "m01", Field::Right, &typed), Err(EvalError::NothingToOffset("n.alt".into())));
+    set_glyph_key(&mut f, "n.alt", Field::Width, "=+18");
+    assert_eq!(evaluate(&f, &data(), "n.alt", "m01", Field::Width), Ok(None), "a file can hold one there");
+    if let Shape::Component(c) = &mut f.glyph_mut("n.alt").unwrap().layers[0].shapes[0] {
+        c.info.alignment = Alignment::Disabled;
+    }
+    assert_eq!(evaluate(&f, &data(), "n.alt", "m01", Field::Right), Ok(Some(18.0)));
 }
 
 /// Gives a glyph "interpolated" as its first layer shifted right by `self.0`, so a test can tell
@@ -644,20 +677,20 @@ impl LayerAt for Shifted {
 #[test]
 fn keys_on_brace_layers_read_the_interpolated_glyph_and_the_cache_follows_it() {
     let mut f = font();
-    f.axes = Arc::new(vec![glyphcraft_model::Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }]);
+    f.axes = vec![glyphcraft_model::Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }].into();
     for (m, w) in Arc::make_mut(&mut f.masters).iter_mut().zip([100.0, 900.0]) {
-        m.location = vec![w];
+        m.location = PerAxis::as_read(vec![w]);
     }
     set_glyph_key(&mut f, "o", Field::Left, "=n");
     {
         let mut o = f.glyph_mut("o").unwrap();
         let mut brace = o.layers[0].clone();
         brace.id = "brace".into();
-        brace.info.attrs.coordinates = vec![Some(500.0)];
+        brace.info.attrs.coordinates = PerAxis::as_read(vec![Some(500.0)]);
         o.layers.push(brace);
     }
     let interp = Shifted(5.0);
-    let left = |f: &Font, interp: Option<&dyn LayerAt>| evaluate_with(f, interp, "o", "brace", Field::Left).unwrap();
+    let left = |f: &Font, interp: Option<&dyn LayerAt>| evaluate_with(f, &data(), interp, "o", "brace", Field::Left).unwrap();
     // n's LSB is 50 on m01; interpolated (shifted) it reads 55; without interpolation, the master's 50.
     assert_eq!(left(&f, Some(&interp)), Some(55.0));
     assert_eq!(left(&f, None), Some(50.0));
@@ -666,15 +699,15 @@ fn keys_on_brace_layers_read_the_interpolated_glyph_and_the_cache_follows_it() {
     // Update Metrics puts the brace layer after every layer of n it reads.
     let slot = |g: &str, l: &str| Slot { glyph: g.into(), layer: l.into(), field: Field::Left };
     set_glyph_key(&mut f, "n", Field::Left, "=60");
-    let order = update_order_with(&f, &[slot("o", "brace"), slot("n", "m02"), slot("n", "m01")], Some(&interp));
+    let order = update_order_with(&f, &data(), &[slot("o", "brace"), slot("n", "m02"), slot("n", "m01")], Some(&interp));
     assert_eq!(order.last(), Some(&slot("o", "brace")), "{order:?}");
     set_glyph_key(&mut f, "n", Field::Left, "");
 
     let mut font = Arc::new(f);
     let mut cache = SyncCache::default();
     let check = |cache: &mut SyncCache, font: &Arc<Font>, step: &str| {
-        cache.update_with(font, Some(&interp));
-        assert_eq!(cache.all(font).cloned().collect::<Vec<_>>(), scan_with(font, Some(&interp)), "after {step}");
+        cache.update_with(font, &data(), Some(&interp));
+        assert_eq!(cache.all(font).cloned().collect::<Vec<_>>(), scan_with(font, &data(), Some(&interp)), "after {step}");
     };
     check(&mut cache, &font, "the first scan");
     let brace = |cache: &SyncCache| cache.glyph("o").iter().filter(|f| f.layer == "brace").map(|f| f.problem.clone()).collect::<Vec<_>>();
@@ -687,8 +720,8 @@ fn keys_on_brace_layers_read_the_interpolated_glyph_and_the_cache_follows_it() {
     Arc::make_mut(&mut font).glyph_mut("n").unwrap().layers[1].shapes = vec![Shape::Path(Path::rect(65.0, 0.0, 430.0, 500.0))];
     check(&mut cache, &font, "moving n on m02");
     // The same cache without interpolation starts over and reads the master layer.
-    cache.update(&font);
-    assert_eq!(cache.all(&font).cloned().collect::<Vec<_>>(), scan(&font));
+    cache.update(&font, &data());
+    assert_eq!(cache.all(&font).cloned().collect::<Vec<_>>(), scan(&font, &data()));
     assert_eq!(brace(&cache), vec![Problem::OutOfSync { value: 30.0, actual: 40.0 }]);
 }
 
@@ -735,7 +768,7 @@ fn a_key_can_name_a_master_that_starts_with_digits() {
 /// extra-threshold parameter.
 #[test]
 fn the_sync_tolerance_grows_with_a_width_key_and_the_master_parameter() {
-    let left = |f: &Font| scan(f).into_iter().any(|x| x.glyph == "o" && x.layer == "m01" && x.field == Field::Left);
+    let left = |f: &Font| scan(f, &data()).into_iter().any(|x| x.glyph == "o" && x.layer == "m01" && x.field == Field::Left);
     let mut f = font();
     set_glyph_key(&mut f, "o", Field::Left, "=41");
     assert!(left(&f), "one unit off, no width key");
@@ -763,8 +796,9 @@ fn update_batches_break_where_the_composites_are_aligned_again() {
     set_glyph_key(&mut f, "n", Field::Width, "=o");
     let slot = |g: &str| Slot { glyph: g.into(), layer: "m01".into(), field: Field::Width };
     let given = [slot("B"), slot("A"), slot("n"), slot("o")];
-    let names =
-        |f: &Font| -> Vec<Vec<String>> { update_batches_with(f, &given, None).iter().map(|b| b.iter().map(|s| s.glyph.clone()).collect()).collect() };
+    let names = |f: &Font| -> Vec<Vec<String>> {
+        update_batches_with(f, &data(), &given, None).iter().map(|b| b.iter().map(|s| s.glyph.clone()).collect()).collect()
+    };
     assert_eq!(names(&f), [vec!["o", "n"], vec!["A", "B"]]);
     set_glyph_key(&mut f, "o", Field::Width, "=A");
     assert_eq!(names(&f), [["B", "A", "n", "o"]], "a cycle keeps the given order");

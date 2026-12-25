@@ -8,7 +8,7 @@
 use std::sync::Arc;
 
 use glyphcraft_engine::model::{
-    Anchor, Axis, Component, Font, GlyphTable, Hint, Instance, Layer, Master, MetricDef, MetricValue, Node, NodeKind, Param, Path, Shape,
+    Anchor, Axis, Component, Font, GlyphTable, Hint, Instance, Layer, Master, MetricDef, MetricValue, Node, NodeKind, Param, Path, PerAxis, Shape,
     SourceFormat, Transform, metric,
 };
 use glyphcraft_plist::{Value, openstep};
@@ -61,8 +61,9 @@ pub fn font(family: &str, axes: &[(&str, &str)], masters: &[MasterSpec]) -> (Fon
     f.source.format = SourceFormat::Glyphs;
     f.source.glyphs_version = Some(3);
     f.glyphs = GlyphTable::from_glyphs(Vec::new());
-    f.axes = Arc::new(axes.iter().map(|(name, tag)| Axis { name: (*name).into(), tag: (*tag).into(), ..Default::default() }).collect());
-    f.metrics = Arc::new([metric::ASCENDER, metric::CAP_HEIGHT, metric::X_HEIGHT, metric::BASELINE, metric::DESCENDER].map(MetricDef::new).to_vec());
+    f.axes = axes.iter().map(|(name, tag)| Axis { name: (*name).into(), tag: (*tag).into(), ..Default::default() }).collect();
+    f.metrics =
+        [metric::ASCENDER, metric::CAP_HEIGHT, metric::X_HEIGHT, metric::BASELINE, metric::DESCENDER].into_iter().map(MetricDef::new).collect();
     let styles: Vec<Style> = masters.iter().map(|ms| Style::weight(ms.id, ms.weight)).collect();
     f.masters = Arc::new(
         masters
@@ -71,10 +72,9 @@ pub fn font(family: &str, axes: &[(&str, &str)], masters: &[MasterSpec]) -> (Fon
             .map(|(ms, s)| Master {
                 id: ms.id.into(),
                 name: ms.name.into(),
-                location: ms.location.clone(),
-                metric_values: [(s.asc, s.over), (s.cap, s.over), (s.xh, s.over), (0.0, -s.over), (s.desc, -s.over)]
-                    .map(|(pos, over)| MetricValue { pos, over })
-                    .to_vec(),
+                location: PerAxis::as_read(ms.location.clone()),
+                metric_values: f.metrics.at([(s.asc, s.over), (s.cap, s.over), (s.xh, s.over), (0.0, -s.over), (s.desc, -s.over)]
+                    .map(|(pos, over)| MetricValue { pos, over })),
                 visible: true,
                 ..Default::default()
             })
@@ -94,11 +94,11 @@ pub fn param(name: &str, value: &str) -> Param {
 
 /// A hint stored as a format version 3 hint dictionary.
 pub fn hint(text: &str) -> Hint {
-    Hint { family: glyphcraft_engine::model::Family::Glyphs, value: pv(text) }
+    Hint::new(glyphcraft_engine::model::Family::Glyphs, pv(text))
 }
 
 pub fn instance(name: &str, location: &[f64]) -> Instance {
-    Instance { name: name.into(), location: location.to_vec(), ..Default::default() }
+    Instance { name: name.into(), location: PerAxis::as_read(location.to_vec()), ..Default::default() }
 }
 
 // ---------------------------------------------------------------------------------------------

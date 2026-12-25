@@ -206,8 +206,9 @@ impl Marks {
         }
         if !back.is_empty() {
             left.unsure = back.iter().map(|(name, layer)| (name.clone(), layer.id.clone())).collect();
-            s.edit("Keep Layers", |font| {
+            s.edit_told("Keep Layers", |font, told| {
                 for (name, was) in back {
+                    told.done.put_back(&name, &was.id);
                     let mut glyph = font.glyph_mut(&name)?;
                     if let Some(layer) = glyph.layers.iter_mut().find(|layer| layer.id == was.id) {
                         *layer = was;

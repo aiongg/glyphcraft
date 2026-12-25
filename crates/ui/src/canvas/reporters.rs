@@ -5,7 +5,7 @@
 //! [`refresh`] runs after `drain` and reads the drawings into `OverlayData::reporters`. They come from the reporter
 //! cache in the session's extension state, keyed by module, parameters, layer revision and scale bucket, so a module
 //! runs again only when one of them changes. A run that fails is cached as an empty drawing, so the module is not
-//! called again every frame, and its error is written at the canvas's top left until a later run succeeds.
+//! called again every frame, and its error is written at the canvas's top left whenever that drawing is the one shown.
 //!
 //! Coordinates are font units in the layer's space; stroke widths and text sizes are screen points, and colours are
 //! the module's own. A filled path fills each of its contours on its own, as convex shapes; a drawing that needs
@@ -47,7 +47,7 @@ const ERROR_LINE: f32 = 1.4;
 pub struct ReporterDrawing {
     pub name: String,
     pub drawing: Arc<Drawing>,
-    /// The last failed run's error, until a run succeeds.
+    /// Why the run that made the drawing failed.
     pub error: Option<String>,
 }
 
@@ -79,7 +79,7 @@ fn drawings(app: &mut GlyphCraftApp) -> Vec<ReporterDrawing> {
             (Cow::Owned(back), "/background")
         }
     };
-    let scale = app.view.canvas.zoom;
+    let scale = app.view.scale();
     let key_layer = layer_key(doc.id, &glyph.name, &format!("{}{side}", target.layer), doc.revision);
     let shown = &app.view.extensions.reporters;
     let errors = &mut app.view.extensions.reporter_errors;
@@ -93,38 +93,29 @@ fn drawings(app: &mut GlyphCraftApp) -> Vec<ReporterDrawing> {
         let Ok(plugin) = ext.runnable(id, Kind::Reporter) else { continue };
         let params = plugin.manifest().defaults();
         let key = CacheKey::new(plugin.serial(), &params, key_layer, scale);
-        let mut ran = None;
+        let mut failed = None;
         let drawing = ext.reporter_cache.get_or_run(key, || match run(font, glyph, &layer, &plugin, &params, scale) {
-            Ok(d) => {
-                ran = Some(None);
-                Ok(d)
-            }
+            Ok(d) => Ok(d),
             Err(e) => {
-                ran = Some(Some(e.to_string()));
+                failed = Some(e.to_string());
                 Ok(Drawing::default())
             }
         });
-        match ran {
-            Some(Some(e)) => {
-                errors.insert(id.to_string(), e.chars().take(MAX_ERROR_CHARS).collect());
-            }
-            Some(None) => {
-                errors.remove(id);
-            }
-            None => {}
+        let Ok(drawing) = drawing else { continue };
+        if let Some(e) = failed {
+            errors.push((Arc::clone(&drawing), e.chars().take(MAX_ERROR_CHARS).collect()));
         }
-        if let Ok(drawing) = drawing {
-            out.push(ReporterDrawing { name: plugin.manifest().name.clone(), drawing, error: errors.get(id).cloned() });
-        }
+        let error = errors.iter().find(|(of, _)| Arc::ptr_eq(of, &drawing)).map(|(_, e)| e.clone());
+        out.push(ReporterDrawing { name: plugin.manifest().name.clone(), drawing, error });
     }
-    // Errors of reporters no longer shown are dropped.
-    errors.retain(|id, _| shown.contains(id));
+    // An error goes when nothing holds its drawing any more, the cache included.
+    errors.retain(|(of, _)| Arc::strong_count(of) > 1);
     out
 }
 
 /// Runs the reporter on the edited layer at `scale`, under the reporters' limits.
 fn run(font: &Font, glyph: &Glyph, layer: &Layer, plugin: &Plugin, params: &Map<String, Value>, scale: f64) -> Result<Drawing, Error> {
-    let input = LayerInput::from_layer(font, glyph, layer)?.with_view(scale, true).to_json()?;
+    let input = LayerInput::of_outline(font, glyph, layer)?.with_view(scale, true).to_json()?;
     let params = serde_json::to_vec(params).map_err(|e| Error::Output(e.to_string()))?;
     let out = plugin.call_limited(&input, &params, &Limits::for_kind(Kind::Reporter))?;
     Drawing::parse(&out)
@@ -386,6 +377,22 @@ mod tests {
         assert_eq!(drawn.len(), 1);
         assert!(drawn[0].error.as_deref().is_some_and(|e| e.contains("no stems found")), "{:?}", drawn[0].error);
         assert_eq!(app.session.extensions().reporter_cache.len(), 1, "the failure is cached");
+    }
+
+    /// The error belongs to the cached drawing: it shows again with it after the reporter was off, which runs nothing.
+    #[test]
+    fn a_cached_failure_keeps_its_error() {
+        let mut app = editing_a();
+        install_reporter(&mut app, &json!({"error": "no stems found"}));
+        let manifest = r#"{"id":"other","name":"Other","version":"1","kind":"reporter"}"#;
+        let empty = json!({"background": [], "foreground": []}).to_string();
+        app.session.extensions_mut().registry.install_bytes(&fixtures::returning(manifest, &empty), None).unwrap();
+        app.run_now(Msg::run("view.showReporter", json!({"id": "other", "on": true})), false).unwrap();
+        for on in [true, false, true] {
+            show(&mut app, on);
+        }
+        let error = app.overlays.data.reporters.iter().find(|d| d.name == "Box").and_then(|d| d.error.clone());
+        assert!(error.as_deref().is_some_and(|e| e.contains("no stems found")), "{error:?}");
     }
 
     /// The settings a window loads at open, as the desktop app's store reads them from the settings folder.

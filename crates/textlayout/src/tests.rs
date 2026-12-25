@@ -414,6 +414,18 @@ fn insert_and_delete_keep_item_layers_aligned() {
     assert_eq!(layers(&t), [None, None, None]);
 }
 
+/// As an export maps them. A draft that nothing else stands for can still be typed.
+#[test]
+fn a_character_shows_the_exported_one_of_the_glyphs_with_its_code_point() {
+    let mut f = Font::new("Drafts");
+    for (name, code, export) in [("a.old", 0x61, false), ("a", 0x61, true), ("a.late", 0x61, true), ("b.old", 0x62, false)] {
+        f.add_glyph(name, vec![code], 500.0).unwrap();
+        f.glyph_mut(name).unwrap().export = export;
+    }
+    let map = Charmap::new(&f);
+    assert_eq!(['a', 'b', 'c'].map(|c| map.glyph(c).map(|name| &**name)), [Some("a"), Some("b.old"), None]);
+}
+
 #[test]
 fn a_prefix_reads_the_first_items_only() {
     let f = font();

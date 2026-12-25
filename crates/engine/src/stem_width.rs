@@ -97,13 +97,14 @@ fn widths(row: &[(f64, f64)]) -> impl Iterator<Item = f64> + '_ {
     row.iter().map(|(from, to)| to - from)
 }
 
-fn middle(mut values: Vec<f64>) -> Option<f64> {
+/// The middle one of `values`.
+pub(crate) fn middle(mut values: Vec<f64>) -> Option<f64> {
     values.sort_by(f64::total_cmp);
     values.get(values.len() / 2).copied()
 }
 
 /// The outline as straight lines, turned on its side for lying strokes. `None` when it has too many.
-fn lines(outline: &BezPath, strokes: Strokes) -> Option<Vec<(Point, Point)>> {
+pub(crate) fn lines(outline: &BezPath, strokes: Strokes) -> Option<Vec<(Point, Point)>> {
     let turned = |p: Point| if strokes == Strokes::Lying { Point::new(p.y, p.x) } else { p };
     let mut out: Vec<(Point, Point)> = Vec::new();
     let (mut first, mut last) = (Point::ZERO, Point::ZERO);
@@ -134,7 +135,7 @@ fn lines(outline: &BezPath, strokes: Strokes) -> Option<Vec<(Point, Point)>> {
 }
 
 /// The filled stretches at the height `y`, from left to right; shapes that overlap count as one.
-fn stretches(lines: &[(Point, Point)], y: f64) -> Vec<(f64, f64)> {
+pub(crate) fn stretches(lines: &[(Point, Point)], y: f64) -> Vec<(f64, f64)> {
     let mut crossings: Vec<(f64, i32)> = Vec::new();
     for (a, b) in lines {
         let turn = if a.y <= y && b.y > y {

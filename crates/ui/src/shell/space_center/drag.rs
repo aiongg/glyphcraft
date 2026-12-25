@@ -229,18 +229,34 @@ impl Default for SpacePreview {
     }
 }
 
+impl SpacePreview {
+    /// A drag ends with its window: hidden, the preview never gets the release.
+    pub fn end_if_hidden(&mut self, shown: bool) {
+        if !shown {
+            self.tool.dragging = None;
+        }
+    }
+}
+
 /// The preview canvas's tool.
 #[derive(Clone, Debug, Default)]
 pub struct SpaceTool {
     frame: PreviewFrame,
+    /// What each matrix column is about.
+    keys: Vec<u64>,
     dragging: Option<Dragging>,
+    /// The key of the column that is dragged.
+    dragged: Option<u64>,
     edits: Vec<SpaceEdit>,
 }
 
 impl SpaceTool {
-    /// The glyph places of the coming pass, before the host runs the tool.
-    pub fn set_frame(&mut self, frame: PreviewFrame) {
-        self.frame = frame;
+    /// The glyph places of the coming pass, before the host runs the tool, and a key for what each matrix column is about.
+    /// A drag ends without a change when its column is about something else now.
+    pub fn set_frame(&mut self, frame: PreviewFrame, keys: Vec<u64>) {
+        (self.frame, self.keys) = (frame, keys);
+        let dragged = self.dragged;
+        self.dragging.take_if(|drag| self.keys.get(drag.column).copied() != dragged);
     }
 
     /// The frame of the last pass.
@@ -275,6 +291,7 @@ impl CanvasTool for SpaceTool {
         }
         let Some((b, drag, start)) = grabbed else { return ToolAction::Done };
         self.dragging = Some(Dragging { drag, column: b.column, scale: b.scale, start, at: pointer.pos });
+        self.dragged = self.keys.get(b.column).copied();
         ToolAction::Claimed
     }
 
@@ -342,6 +359,17 @@ mod tests {
 
     fn mods(shift: bool, alt: bool, cmd: bool, ctrl: bool) -> Modifiers {
         Modifiers { shift, alt, cmd, ctrl }
+    }
+
+    /// Hiding the window ends a drag, without a change.
+    #[test]
+    fn a_drag_ends_with_its_window() {
+        let mut preview = SpacePreview::default();
+        preview.tool.dragging = Some(Dragging { drag: Drag::Left, column: 0, scale: 1.0, start: Point::ZERO, at: Pos2::ZERO });
+        preview.end_if_hidden(true);
+        assert!(preview.tool.drag_at().is_some());
+        preview.end_if_hidden(false);
+        assert!(preview.tool.drag_at().is_none() && preview.tool.take_edits().is_empty());
     }
 
     /// The arrows pick the margin by their modifiers and step by 1, 10 or 100.

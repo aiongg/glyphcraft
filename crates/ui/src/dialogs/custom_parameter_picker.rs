@@ -27,6 +27,7 @@ use crate::app::plain_text;
 use crate::app::tongue::Tongue;
 use crate::app::{GlyphCraftApp, Msg};
 use crate::shell::font_info::{InfoDialog, Target};
+use crate::shell::font_info_rows::{answered, opened};
 
 craft::ui::words! {
     /// The words of the Add Custom Parameter picker.
@@ -37,7 +38,7 @@ craft::ui::words! {
         list: "glyphcraftParameterPicker.list" = "Parameters";
         name: "glyphcraftParameterPicker.name" = "Name";
         kind: "glyphcraftParameterPicker.kind" = "Kind";
-        none: "glyphcraftParameterPicker.none" = "No parameter matches the search.";
+        none: "glyphcraftParameterPicker.none" = "No matching parameters";
     }
 }
 
@@ -48,8 +49,8 @@ const MAX_PARAMETERS: usize = 2048;
 /// Rows the list shows before it scrolls: the dialog body scrolls too, so the list must be capped.
 const LIST_ROWS: u16 = 12;
 
-const NAME: ColumnKey = ColumnKey::new("name");
-const KIND: ColumnKey = ColumnKey::new("kind");
+const NAME_COLUMN: ColumnKey = ColumnKey::new("name");
+const KIND_COLUMN: ColumnKey = ColumnKey::new("kind");
 
 /// One parameter the picker offers.
 #[derive(Clone, Debug, PartialEq)]
@@ -60,6 +61,9 @@ pub struct ParamChoice {
     /// `bool`, `number`, `string`, `list`, `dict` or `localized`.
     pub kind: String,
 }
+
+/// The picker's row in the table of dialogs.
+pub(super) const NAME: &str = "parameterPicker";
 
 /// The picker: what it adds to, the search, the parameters it lists and the selected ones (positions in `choices`).
 pub struct ParameterPicker {
@@ -162,8 +166,8 @@ impl StackDialog for ParameterPicker {
                     Text::new(plain_text::refusal(&t, error, None)).show(ui);
                 }
                 let columns = vec![
-                    ColumnSpec::new(NAME, words.name.clone(), ColumnWidth::Content),
-                    ColumnSpec::new(KIND, words.kind.clone(), ColumnWidth::Content),
+                    ColumnSpec::new(NAME_COLUMN, words.name.clone(), ColumnWidth::Content),
+                    ColumnSpec::new(KIND_COLUMN, words.kind.clone(), ColumnWidth::Content),
                 ];
                 let positions: Vec<usize> = (0..list.len()).collect();
                 let source = keyed(&positions, |at| *at).with_text(|at| Cow::Owned(list.get(*at).map_or_else(String::new, |c| c.name.clone())));
@@ -174,7 +178,7 @@ impl StackDialog for ParameterPicker {
                     .empty(words.none.clone())
                     .show_items(ui, &source, &mut |at, icx| {
                         let Some(choice) = list.get(*at) else { return ListRow::new("") };
-                        ListRow::new(choice.name.clone()).cells(icx.cells()).cell(KIND, t.name(&choice.kind).into_owned())
+                        ListRow::new(choice.name.clone()).cells(icx.cells()).cell(KIND_COLUMN, t.name(&choice.kind).into_owned())
                     });
                 if let Some(described) = selection.items.last().and_then(|at| list.get(*at)) {
                     Text::new(t.name(&described.summary).into_owned()).shade(Shade::Muted).show(ui);
@@ -191,12 +195,15 @@ impl StackDialog for ParameterPicker {
 
 /// Opens the picker a row asked for, lists what its search finds, and posts what Add picked.
 pub fn run(host: &mut DialogHost, app: &mut GlyphCraftApp) {
-    if let Some(InfoDialog::ParameterPicker(target)) = &app.view.font_info.request {
-        let picker = ParameterPicker::new(target.clone());
+    if let Some(InfoDialog::ParameterPicker(target)) = app.view.font_info.request.clone() {
         app.view.font_info.request = None;
-        host.open(picker);
+        opened::<ParameterPicker>(app, &target, None);
+        host.open(ParameterPicker::new(target));
     }
     if let Some((project, instances)) = app.view.project.picker.take() {
+        // Its answer names the project.
+        app.dialog_fonts.forget(NAME);
+        app.view.project.adding = Some((project, instances.clone()));
         host.open(ParameterPicker::for_project(project, instances));
     }
     if let Some(picker) = host.get_mut::<ParameterPicker>()
@@ -223,11 +230,20 @@ pub fn run(host: &mut DialogHost, app: &mut GlyphCraftApp) {
             }
         }
     }
-    if let Some(DialogResult::Ok((target, project, names))) = host.take::<ParameterPicker>() {
+    let Some(result) = host.take::<ParameterPicker>() else { return };
+    // A picker that a new one took the place of is cancelled, and `adding` is of the new one by then.
+    if let DialogResult::Ok((_, project, names)) = result {
         if let Some(project) = project {
-            app.sent.extend(project_adds(project, &target.indices, &names));
+            let adding = app.view.project.adding.take();
+            // The list can have changed while the picker was open.
+            let rows = adding.filter(|(of, _)| *of == project).map(|(_, rows)| rows).unwrap_or_default();
+            if rows.is_empty() && !names.is_empty() {
+                app.status = "Nothing added: the instances were changed or removed meanwhile".into();
+            }
+            app.sent.extend(project_adds(project, &rows, &names));
             return;
         }
+        let Some((target, _)) = answered::<ParameterPicker>(app) else { return };
         for name in names {
             let mut p = target.params();
             p.insert("name".into(), json!(name));

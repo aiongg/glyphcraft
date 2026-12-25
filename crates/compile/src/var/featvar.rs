@@ -47,7 +47,7 @@ use glyphcraft_interp::overlay::{Substitutions, overlay_substitutions};
 use glyphcraft_interp::{AxisSpan, Designspace, GlyphSources, MAX_OVERLAY_RECORDS, MAX_OVERLAY_WORK, OverlayRecord, OverlayRule, RegionBox};
 use std::sync::Arc;
 
-use glyphcraft_model::{Font, Glyph, GlyphTable, KernFirst, MasterKerning, Shape};
+use glyphcraft_model::{Font, Glyph, GlyphTable, KernFirst, MasterKerning, PerAxis, Shape};
 use write_fonts::tables::gsub::builders::SingleSubBuilder;
 use write_fonts::tables::gsub::{Gsub, SubstitutionLookup, SubstitutionLookupList};
 use write_fonts::tables::layout::builders::{Builder, LookupBuilder};
@@ -168,13 +168,13 @@ pub const MAX_ALIGN_ROUNDS: usize = 32;
 /// `None` when nothing changes. A glyph that has alternate layers of its own but not
 /// the components' gets a warning.
 pub fn align_alternate_layers(font: &Font, warnings: &mut Vec<String>) -> Result<Option<Font>, CompileError> {
-    type Rules = Vec<glyphcraft_model::AxisRule>;
+    type Rules = PerAxis<glyphcraft_model::AxisRule>;
     // The range lists of a glyph's layers under one master, a master layer with a range among
     // them; a list with every bound empty is the `[]` partner, not a range (`GlyphSources`).
     let ranges_of = |g: &Glyph, master: &str| -> Vec<Rules> {
         g.layers
             .iter()
-            .filter(|l| l.master == master && l.info.attrs.axis_rules.iter().any(|r| r.min.is_some() || r.max.is_some()))
+            .filter(|l| l.master == master && l.info.attrs.axis_rules.values().any(|r| r.min.is_some() || r.max.is_some()))
             .map(|l| l.info.attrs.axis_rules.clone())
             .collect()
     };
@@ -220,7 +220,9 @@ pub fn align_alternate_layers(font: &Font, warnings: &mut Vec<String>) -> Result
         let bound = |v: Option<f64>, open: f64| v.unwrap_or(open);
         for (i, master, mut want) in needed {
             want.sort_by(|a, b| {
-                let key = |r: &Rules| r.iter().map(|x| (bound(x.min, f64::NEG_INFINITY), bound(x.max, f64::INFINITY))).collect::<Vec<_>>();
+                let key = |r: &Rules| {
+                    r.in_order(&font.axes).iter().map(|x| (bound(x.min, f64::NEG_INFINITY), bound(x.max, f64::INFINITY))).collect::<Vec<_>>()
+                };
                 key(a).partial_cmp(&key(b)).unwrap_or(std::cmp::Ordering::Equal)
             });
             let Some(g) = glyphs.get_mut(i) else { continue };
@@ -256,7 +258,8 @@ pub const MAX_BRACKET_KERN_WORK: usize = 20_000_000;
 ///
 /// An alternate glyph is its parent with no Unicode values, the set's layers as its master and
 /// intermediate layers, and the parent's production name with the alternate's suffix. A component
-/// whose glyph has an alternate set with the same box points at that set's glyph. The alternate
+/// whose glyph has an alternate set with the same box points at that set's glyph, the one
+/// [`in_force`] when there are several. The alternate
 /// glyph keeps its parent's kerning groups, and each pair naming the parent is copied for it
 /// ([`copy_kerning`]), so kerning and mark attachment treat it as the parent.
 pub fn with_bracket_glyphs(font: &Font, designspace: &Designspace) -> Result<Option<Font>, CompileError> {
@@ -266,13 +269,9 @@ pub fn with_bracket_glyphs(font: &Font, designspace: &Designspace) -> Result<Opt
         return Ok(None);
     }
     // Per parent: each set's box and alternate glyph name, for components.
-    let mut boxes: HashMap<&str, Vec<(RegionBox, String)>> = HashMap::with_capacity(all.len());
+    let mut boxes: HashMap<&str, Vec<AlternateBox>> = HashMap::with_capacity(all.len());
     for sources in &all {
-        let mut sets = Vec::with_capacity(sources.alternates.len());
-        for (alternate, name) in sources.alternates.iter().zip(bracket_names(font, sources)) {
-            sets.push((alternate.ranges.to_box(designspace)?, name));
-        }
-        boxes.insert(sources.glyph.as_str(), sets);
+        boxes.insert(sources.glyph.as_str(), alternate_boxes(font, designspace, sources)?);
     }
     let mut made: Vec<Glyph> = Vec::new();
     let mut parents: HashMap<&str, Glyph> = HashMap::with_capacity(all.len());
@@ -280,7 +279,7 @@ pub fn with_bracket_glyphs(font: &Font, designspace: &Designspace) -> Result<Opt
     for sources in &all {
         let Some(parent) = font.glyph(&sources.glyph) else { continue };
         let sets = boxes.get(sources.glyph.as_str()).map_or(&[][..], Vec::as_slice);
-        for (alternate, (region, name)) in sources.alternates.iter().zip(sets) {
+        for (alternate, AlternateBox { region, name, .. }) in sources.alternates.iter().zip(sets) {
             let mut glyph: Glyph = (**parent).clone();
             glyph.name.clone_from(name);
             glyph.unicodes.clear();
@@ -299,9 +298,9 @@ pub fn with_bracket_glyphs(font: &Font, designspace: &Designspace) -> Result<Opt
                     }
                     for shape in &mut layer.shapes {
                         if let Shape::Component(c) = shape
-                            && let Some((_, target)) = boxes.get(c.glyph.as_str()).and_then(|b| b.iter().find(|(r, _)| r == region))
+                            && let Some(target) = boxes.get(c.glyph.as_str()).and_then(|sets| in_force(sets, region))
                         {
-                            c.glyph.clone_from(target);
+                            c.glyph.clone_from(&target.name);
                         }
                     }
                     Some(layer)
@@ -508,6 +507,29 @@ fn first_overlay(rules: &[OverlayRule<Substitutions>], precedence: &Precedence) 
         .collect())
 }
 
+/// An alternate set of a glyph: its box, the name of its alternate glyph and its precedence among
+/// the glyph's sets.
+struct AlternateBox {
+    region: RegionBox,
+    name: String,
+    precedence: usize,
+}
+
+/// The alternate sets of `sources`, in their order.
+fn alternate_boxes(font: &Font, designspace: &Designspace, sources: &GlyphSources) -> Result<Vec<AlternateBox>, CompileError> {
+    let mut out = Vec::with_capacity(sources.alternates.len());
+    for ((alternate, name), precedence) in sources.alternates.iter().zip(bracket_names(font, sources)).zip(sources.precedence()) {
+        out.push(AlternateBox { region: alternate.ranges.to_box(designspace)?, name, precedence });
+    }
+    Ok(out)
+}
+
+/// The set of `sets` that applies in the box `region`: of those with that box the one that takes
+/// precedence.
+fn in_force<'a>(sets: &'a [AlternateBox], region: &RegionBox) -> Option<&'a AlternateBox> {
+    sets.iter().filter(|s| s.region == *region).max_by_key(|s| s.precedence)
+}
+
 /// The overlay's input: one rule per alternate set of every exported glyph, in glyph order then
 /// set order, each substituting the set's alternate glyph for its glyph inside the set's box.
 /// A set is left out when another of its glyph has the same box and takes precedence over it, which
@@ -526,14 +548,11 @@ fn rules_with_precedence(
     let mut rules = Vec::new();
     let mut precedence = Precedence::default();
     for sources in alternate_sources(font, designspace)? {
-        let mut sets: Vec<(RegionBox, String, usize)> = Vec::with_capacity(sources.alternates.len());
-        for ((alternate, name), place) in sources.alternates.iter().zip(bracket_names(font, &sources)).zip(sources.precedence()) {
-            sets.push((alternate.ranges.to_box(designspace)?, name, place));
-        }
-        for (region, name, place) in &sets {
-            precedence.0.insert(name.clone(), *place);
-            if !sets.iter().any(|(other, _, before)| before > place && other == region) {
-                rules.push(OverlayRule { boxes: vec![region.clone()], payload: vec![(sources.glyph.clone(), name.clone())] });
+        let sets = alternate_boxes(font, designspace, &sources)?;
+        for set in &sets {
+            precedence.0.insert(set.name.clone(), set.precedence);
+            if in_force(&sets, &set.region).is_some_and(|s| s.precedence == set.precedence) {
+                rules.push(OverlayRule { boxes: vec![set.region.clone()], payload: vec![(sources.glyph.clone(), set.name.clone())] });
             }
         }
     }
@@ -809,7 +828,7 @@ pub fn build_gsub(variations: &[FeatureVariation], axes: &VarAxes, glyph_order: 
 mod tests {
     use std::sync::Arc;
 
-    use glyphcraft_model::{Axis, AxisRule, Layer, Path, Shape};
+    use glyphcraft_model::{Axis, AxisRule, Layer, Path, PerAxis, Shape};
 
     use super::*;
     use crate::var::VarAxis;
@@ -981,12 +1000,12 @@ mod tests {
     /// `b` with one that does not export. Needs the designspace and glyph sources (M9.2, M9.3).
     fn alternate_font() -> Font {
         let mut font = Font::new("Alternates");
-        Arc::make_mut(&mut font.axes).push(Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() });
+        font.axes.edit().push(Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() });
         let mut bold = font.masters[0].clone();
         bold.id = "m02".into();
         bold.name = "Bold".into();
-        bold.location = vec![1000.0];
-        Arc::make_mut(&mut font.masters)[0].location = vec![400.0];
+        bold.location = PerAxis::as_read(vec![1000.0]);
+        Arc::make_mut(&mut font.masters)[0].location = PerAxis::as_read(vec![400.0]);
         Arc::make_mut(&mut font.masters).push(bold);
         let names: Vec<String> = font.glyphs.iter().map(|g| g.name.clone()).collect();
         for n in names {
@@ -1002,7 +1021,7 @@ mod tests {
             for master in ["m01", "m02"] {
                 let mut l = Layer::new(master, 600.0);
                 l.id = format!("{glyph}-{master}-alt");
-                l.info.attrs.axis_rules = vec![AxisRule { min: Some(600.0), max: None }];
+                l.info.attrs.axis_rules = PerAxis::as_read(vec![AxisRule { min: Some(600.0), max: None }]);
                 l.shapes.push(Shape::Path(Path::rect(0.0, 0.0, 10.0, 10.0)));
                 g.layers.push(l);
             }
@@ -1046,6 +1065,37 @@ mod tests {
         assert_eq!(variations[0].substitutions, vec![(GlyphId16::new(a as u16), GlyphId16::new(alt as u16))]);
         let gsub = build_gsub(&variations, &axes, &glyphs).unwrap().unwrap();
         assert_eq!(conditions(&fv(&gsub).feature_variation_records[0]), vec![(0, F2Dot14::from_f64(1.0 / 3.0).to_f32(), 1.0)]);
+    }
+
+    /// Two sets whose ranges differ beyond the end of the axis only have one box: the later one
+    /// applies there, for the glyph itself and for a component of it in another alternate glyph.
+    #[test]
+    fn a_component_and_the_substitution_take_the_same_set_of_a_box() {
+        let mut font = alternate_font();
+        font.add_glyph("host", Vec::new(), 600.0).unwrap();
+        for (glyph, max) in [("a", Some(1200.0)), ("host", None)] {
+            let mut g = font.glyph_mut(glyph).unwrap();
+            for master in ["m01", "m02"] {
+                let mut l = Layer::new(master, 600.0);
+                l.id = format!("{glyph}-{master}-later");
+                l.info.attrs.axis_rules = PerAxis::as_read(vec![AxisRule { min: Some(600.0), max }]);
+                l.shapes.push(match glyph {
+                    "a" => Shape::Path(Path::rect(0.0, 0.0, 20.0, 20.0)),
+                    _ => Shape::Component(glyphcraft_model::Component::new("a", 0.0, 0.0)),
+                });
+                g.layers.push(l);
+            }
+        }
+        let designspace = Designspace::new(&font).unwrap();
+        let rules = alternate_rules(&font, &designspace, &mut Vec::new()).unwrap();
+        let named: Vec<&str> = rules.iter().flat_map(|r| &r.payload).filter(|(from, _)| from == "a").map(|(_, to)| to.as_str()).collect();
+        assert_eq!(named, ["a.BRACKET.varAlt02"]);
+        let made = with_bracket_glyphs(&font, &designspace).unwrap().unwrap();
+        let host = made.glyph("host.BRACKET.varAlt01").unwrap();
+        for l in &host.layers {
+            let Some(Shape::Component(c)) = l.shapes.first() else { panic!("no component") };
+            assert_eq!(c.glyph, "a.BRACKET.varAlt02");
+        }
     }
 
     #[test]

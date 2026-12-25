@@ -12,7 +12,7 @@ use std::sync::Arc;
 use craft::behavior::kurbo::{BezPath, Rect as Area, Shape as _};
 use glyphcraft_engine::cmd::preview_line::Place;
 use glyphcraft_engine::cmd::text_preview_lines::{LineText, LinesAsk, MAX_LINES};
-use glyphcraft_model::metric;
+use glyphcraft_model::{MetricId, metric};
 use glyphcraft_textlayout::shaping::FeatureSetting;
 use glyphcraft_textlayout::strings::{self, Look, Reach, Shown, StringGlyph, StringLine};
 use glyphcraft_textlayout::{Item, PreviewShaper};
@@ -20,6 +20,7 @@ use glyphcraft_textlayout::{Item, PreviewShaper};
 use super::eye::Eye;
 use super::item;
 use super::texts::{MAX_LINE, Spot, Stack, Text, TextId};
+use super::zones;
 use crate::places::PlaceCx;
 use crate::places::proof::lacking;
 use crate::places::shared::doc::Doc;
@@ -108,6 +109,8 @@ pub struct Line {
     pub to_left: bool,
     /// The height lines of its weight, whether or not the text shows them.
     pub heights: Rc<Vec<f64>>,
+    /// The alignment zones of its weight ([`zones::bands`]).
+    pub zones: Rc<Vec<(f64, f64)>>,
     /// From left to right, a mark beside its letter.
     pub letters: Vec<Letter>,
     pub gaps: Vec<Gap>,
@@ -303,7 +306,7 @@ pub fn lay(stack: &Stack, around: Option<&Around>, cx: &mut PlaceCx<'_>) -> (Lai
     {
         *slot = Some(tried(row, &trial.shaper, &row.view)).filter(|line| line.error.is_none());
     }
-    let mut heights: Vec<(&WeightKey, Rc<Vec<f64>>)> = Vec::new();
+    let mut heights: Vec<(&WeightKey, Rc<Vec<f64>>, Rc<Vec<(f64, f64)>>)> = Vec::new();
     let mut out = Laid::default();
     let mut y = 0.0;
     for (row, shaped) in rows.iter().zip(shaped) {
@@ -316,17 +319,18 @@ pub fn lay(stack: &Stack, around: Option<&Around>, cx: &mut PlaceCx<'_>) -> (Lai
         let scale = f64::from(row.text.size) / view.em();
         let em = (high - low).max(1.0) * scale;
         let room = em * f64::from(row.text.lead);
-        let lines = match heights.iter().find(|(key, _)| **key == row.key) {
-            Some((_, lines)) => Rc::clone(lines),
+        let (lines, zones) = match heights.iter().find(|(key, ..)| **key == row.key) {
+            Some((_, lines, zones)) => (Rc::clone(lines), Rc::clone(zones)),
             None => {
-                let lines = Rc::new(heights_of(&view));
-                heights.push((&row.key, Rc::clone(&lines)));
-                lines
+                let (lines, zones) = (Rc::new(heights_of(&view)), Rc::new(zones_of(&view)));
+                heights.push((&row.key, Rc::clone(&lines), Rc::clone(&zones)));
+                (lines, zones)
             }
         };
         let base = y + (room - em) / 2.0 + high * scale;
         let mut line = stand(row, view, shaped);
         (line.scale, line.base, line.top, line.bottom, line.heights) = (scale, base, y, y + room, lines);
+        line.zones = zones;
         // An empty line goes the way of the one it was made under.
         if line.letters.is_empty()
             && row.text.rtl.is_none()
@@ -386,13 +390,19 @@ fn is_space(doc: &Doc, put: &Put, name: &str) -> bool {
     typed.or_else(code).is_some_and(|c| c.is_whitespace() || c.is_control())
 }
 
-/// Every height the font has for all letters. One it keeps for some letters only is left out.
+/// Every height the font has for all letters. One it keeps for some letters only is left out, and so is one that only
+/// some masters of the blend have.
 fn heights_of(view: &View) -> Vec<f64> {
     let font = &view.doc.font;
     let blend = view.weight().map(|w| w.blend.as_slice()).unwrap_or_default();
-    let of = |i: usize| blend.iter().filter_map(|(id, part)| Some(font.master(id).ok()?.metric_values.get(i)?.pos * part)).sum::<f64>();
-    let plain = font.metrics.iter().enumerate().filter(|(_, d)| d.filter.is_none() && d.kind != metric::ITALIC_ANGLE);
-    plain.map(|(i, _)| of(i)).filter(|y| y.is_finite()).collect()
+    let of = |d: MetricId| blend.iter().filter_map(|(id, part)| Some(font.master(id).ok()?.metric_values.on(d)?.pos * part)).sum::<f64>();
+    let plain = font.metrics.iter().filter(|d| d.filter.is_none() && d.kind != metric::ITALIC_ANGLE);
+    let plain = plain.filter(|d| !zones::lacked(font, blend, d.id));
+    plain.map(|d| of(d.id)).filter(|y| y.is_finite()).collect()
+}
+
+fn zones_of(view: &View) -> Vec<(f64, f64)> {
+    zones::bands(&view.doc.font, view.weight().map(|w| w.blend.as_slice()).unwrap_or_default())
 }
 
 fn feature(text: &str) -> Option<FeatureSetting> {
@@ -596,6 +606,7 @@ fn stand(row: &Row<'_>, view: View, shaped: Option<StringLine>) -> Line {
         width: line.length,
         to_left: line.rtl,
         heights: Rc::default(),
+        zones: Rc::default(),
         letters,
         gaps,
         view,

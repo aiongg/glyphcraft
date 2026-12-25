@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use base64::Engine as _;
 use glyphcraft_engine::Session;
-use glyphcraft_model::{Instance, Layer};
+use glyphcraft_model::{Instance, Layer, PerAxis};
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -124,6 +124,28 @@ fn a_print_in_color_shows_plain_colors_and_gradients_and_a_black_one_neither() {
     }
 }
 
+/// Scale to UPM gives the compiled font other units, and the colored letters stay as large as the black ones.
+#[test]
+fn a_print_in_color_of_a_scaled_instance_keeps_the_size_of_its_letters() {
+    use glyphcraft_engine::model::Param;
+    use glyphcraft_engine::model::plist::{Number, Value as PValue};
+    let (mut plain, mut scaled) = (colored(), colored());
+    scaled
+        .edit("scale", |font| {
+            let instance = &mut Arc::make_mut(&mut font.instances)[0];
+            instance.params.0.push(Param::new("Scale to UPM", PValue::Number(Number::int(2000))));
+            Ok(())
+        })
+        .unwrap();
+    // A is filled outlines, B a picture of its gradient.
+    for letter in ["A", "B"] {
+        let style = || json!({"color": true, "instance": "Regular"});
+        let (_, before) = painted(&mut plain, letter, style(), GREEN);
+        let (_, after) = painted(&mut scaled, letter, style(), GREEN);
+        assert!(before > 1000 && before.abs_diff(after) * 50 < before, "{letter}: {before} pixels, {after} from the scaled font");
+    }
+}
+
 /// Placed letters have their colors in each style they stand in, and are black without `color`.
 #[test]
 fn placed_pages_in_color_show_the_colors_of_every_style() {
@@ -152,8 +174,8 @@ fn placed_pages_in_color_show_the_colors_of_every_style() {
 fn placed_pages_at_a_master_have_the_form_for_a_range_of_weights() {
     use glyphcraft_model::{Axis, AxisRule, Font, Glyph, GlyphTable, Master, Path, Shape};
     let mut font = Font::new("Ranges");
-    font.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
-    let master = |id: &str, at: f64| Master { id: id.into(), name: id.into(), location: vec![at], ..Master::default() };
+    font.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
+    let master = |id: &str, at: f64| Master { id: id.into(), name: id.into(), location: PerAxis::as_read(vec![at]), ..Master::default() };
     font.masters = Arc::new(vec![master("thin", 100.0), master("black", 900.0)]);
     let mut e = Glyph::new("e");
     for (id, master, x, from) in
@@ -162,7 +184,7 @@ fn placed_pages_at_a_master_have_the_form_for_a_range_of_weights() {
         let mut layer = Layer::new(master, 600.0);
         layer.id = id.into();
         layer.shapes.push(Shape::Path(Path::rect(x, 0.0, 50.0, 100.0)));
-        layer.info.attrs.axis_rules = from.map(|min| AxisRule { min: Some(min), max: None }).into_iter().collect();
+        layer.info.attrs.axis_rules = font.axes.at(from.map(|min| AxisRule { min: Some(min), max: None }));
         e.layers.push(layer);
     }
     font.glyphs = GlyphTable::from_glyphs(vec![Arc::new(e)]);

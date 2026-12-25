@@ -19,8 +19,9 @@ use glyphcraft_model::{Font, side_group};
 use glyphcraft_spacing::kerning::{Direction, GroupSide, Position, Side, facing, group_exists};
 use serde_json::{Value, json};
 
-use super::reading::free_forms;
+use super::reading::{free_forms, free_letter};
 use super::values;
+use crate::app::font_view::listed;
 use crate::app::tongue::Tongue;
 use crate::places::PlaceCx;
 use crate::places::properties::p28_groups::Pick;
@@ -310,26 +311,81 @@ impl Families {
     }
 }
 
-/// `glyphs` with the accented forms of the letters among them, whatever group those are in, and with the joined forms that
-/// have the same free side. A form that changes `side` stays where it is, and an accented form alone goes alone.
-pub fn along(view: &View, families: &Families, side: GroupSide, glyphs: &[Arc<str>]) -> Vec<Arc<str>> {
-    let mut out: Vec<Arc<str>> = glyphs.to_vec();
-    let mut seen: HashSet<Arc<str>> = glyphs.iter().cloned().collect();
-    let accented = glyphs.iter().flat_map(|glyph| families.of(view, glyph, side));
-    for form in accented.chain(free_forms(&view.doc, glyphs, side)) {
-        if seen.insert(Arc::clone(&form)) {
-            out.push(form);
+/// The forms of the letters among `glyphs` that have the same side as their letter, each once and none of `glyphs`: the
+/// accented ones, and the joined ones that are free there. With each stands whether it is kerned as its letter, in the same
+/// group or in none. A form of several of `glyphs` is that when it is so for one of them. A form that changes `side` is left
+/// out, and an accented form alone has none.
+fn forms(view: &View, families: &Families, side: GroupSide, glyphs: &[Arc<str>]) -> Vec<(Arc<str>, bool)> {
+    let doc = &view.doc;
+    let group = |name: &str| doc.font.glyph(name).and_then(|glyph| side.of(&glyph.kern_groups));
+    let given: HashSet<&Arc<str>> = glyphs.iter().collect();
+    let mut out: Vec<(Arc<str>, bool)> = Vec::new();
+    let mut at: HashMap<Arc<str>, usize> = HashMap::new();
+    let mut add = |form: Arc<str>, alike: bool| {
+        if given.contains(&form) {
+            return;
         }
+        let nth = *at.entry(Arc::clone(&form)).or_insert(out.len());
+        match out.get_mut(nth) {
+            Some((_, was)) => *was |= alike,
+            None => out.push((form, alike)),
+        }
+    };
+    for glyph in glyphs {
+        let of_letter = group(glyph);
+        for form in families.of(view, glyph, side) {
+            let own = group(&form);
+            add(form, own.is_none() || own == of_letter);
+        }
+    }
+    let of_letters: HashSet<(String, Option<&str>)> =
+        glyphs.iter().filter_map(|glyph| Some((free_letter(doc, glyph, side)?, group(glyph)))).collect();
+    for form in free_forms(doc, glyphs, side) {
+        let own = group(&form);
+        let alike = own.is_none() || free_letter(doc, &form, side).is_some_and(|letter| of_letters.contains(&(letter, own)));
+        add(form, alike);
     }
     out
 }
 
+/// `glyphs` with their [`forms`], whatever group those are in: for Groups from Shapes, which groups every glyph anew and
+/// shows each one, to be taken out there.
+pub fn along(view: &View, families: &Families, side: GroupSide, glyphs: &[Arc<str>]) -> Vec<Arc<str>> {
+    let forms = forms(view, families, side, glyphs).into_iter().map(|(form, _)| form);
+    glyphs.iter().cloned().chain(forms).collect()
+}
+
+/// Glyphs that go to another group together.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Going {
+    pub glyphs: Vec<Arc<str>>,
+    /// The forms of them that are in another group than their letter. They stay there.
+    pub stay: Vec<Arc<str>>,
+}
+
+impl Going {
+    /// Exactly `glyphs`.
+    pub fn alone(glyphs: &[Arc<str>]) -> Going {
+        Going { glyphs: glyphs.to_vec(), stay: Vec::new() }
+    }
+
+    /// `glyphs` with their [`forms`] that are in the group of their letter or in none.
+    pub fn with_forms(view: &View, families: &Families, side: GroupSide, glyphs: &[Arc<str>]) -> Going {
+        let mut going = Going::alone(glyphs);
+        for (form, alike) in forms(view, families, side, glyphs) {
+            if alike { going.glyphs.push(form) } else { going.stay.push(form) }
+        }
+        going
+    }
+}
+
 craft::ui::words! {
-    /// What the window says of groups that lost their last glyph.
-    pub struct GoneWords {
+    /// What the window says of groups that lost their last glyph, and of the forms that did not go with their letter.
+    pub struct RegroupWords {
         one: count "glyphcraftKernGroups.goneOne" =
-            "Group {group} is gone, with its {n} pair. Undo brings them back." | "Group {group} is gone, with its {n} pairs. Undo brings them back.";
-        groups: template "glyphcraftKernGroups.goneGroups" = "{groups} groups are gone, with {count} pairs. Undo brings them back.";
+            "Group {group} deleted, with its {n} pair. Press Undo to restore." | "Group {group} deleted, with its {n} pairs. Press Undo to restore.";
+        groups: template "glyphcraftKernGroups.goneGroups" = "{groups} groups deleted, with {count} pairs. Press Undo to restore.";
+        stay: template "glyphcraftKernGroups.stay" = "Still in other groups: {glyphs}";
     }
 }
 
@@ -343,34 +399,52 @@ pub struct Gone {
 }
 
 impl Gone {
-    /// What goes when the groups `emptied` on `side` do; `None` when no pair does.
-    fn of(font: &Font, side: GroupSide, emptied: &BTreeSet<&str>) -> Option<Gone> {
+    /// What goes when the groups `emptied` do; `None` when no pair does.
+    fn of(font: &Font, emptied: &[Emptied<'_>]) -> Option<Gone> {
+        let none = emptied.iter().all(|(_, groups)| groups.is_empty());
+        let goes = |on: GroupSide, group: &str| emptied.iter().any(|(side, groups)| *side == on && groups.contains(group));
         let (mut groups, mut pairs) = (BTreeSet::new(), HashSet::new());
         let kerning = &font.kerning;
         for (direction, table) in [(Direction::Ltr, &kerning.ltr), (Direction::Rtl, &kerning.rtl), (Direction::Vertical, &kerning.vertical)] {
-            for first in table.0.iter().filter(|_| !emptied.is_empty()).flat_map(|master| &master.firsts) {
+            for first in table.0.iter().filter(|_| !none).flat_map(|master| &master.firsts) {
                 for (second, _) in &first.seconds {
                     let ends = [(Position::First, &first.first), (Position::Second, second)];
-                    for (_, stored) in ends.into_iter().filter(|(position, _)| facing(direction, *position) == side) {
+                    for (side, stored) in ends.map(|(position, stored)| (facing(direction, position), stored)) {
                         if let Side::Group(group) = Side::from_stored(stored)
-                            && emptied.contains(group.as_str())
+                            && goes(side, &group)
                         {
-                            groups.insert(group);
+                            groups.insert((side.name(), group));
                             pairs.insert((direction, first.first.as_str(), second.as_str()));
                         }
                     }
                 }
             }
         }
-        (!pairs.is_empty()).then(|| Gone { groups: groups.into_iter().collect(), pairs: pairs.len() })
+        (!pairs.is_empty()).then(|| Gone { groups: groups.into_iter().map(|(_, group)| group).collect(), pairs: pairs.len() })
     }
 
-    pub fn told(&self, words: &GoneWords, t: &Tongue) -> String {
+    fn told(&self, words: &RegroupWords, t: &Tongue) -> String {
         let pairs = t.count(self.pairs);
         match self.groups.as_slice() {
             [group] => super::fill(&words.one.text(self.pairs as u64, &pairs), "group", group),
             groups => words.groups.fill(&[("groups", &t.count(groups.len())), ("count", &pairs)]),
         }
+    }
+}
+
+/// What the window says once glyphs have changed their group.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Regrouped {
+    gone: Option<Gone>,
+    /// The forms that did not go with their letter.
+    stay: Vec<Arc<str>>,
+}
+
+impl Regrouped {
+    pub fn told(&self, words: &RegroupWords, t: &Tongue) -> String {
+        let names: Vec<&str> = self.stay.iter().map(|name| &**name).collect();
+        let stay = (!names.is_empty()).then(|| words.stay.fill(&[("glyphs", listed(&names).as_str())]));
+        self.gone.as_ref().map(|gone| gone.told(words, t)).into_iter().chain(stay).collect::<Vec<_>>().join(" ")
     }
 }
 
@@ -383,7 +457,13 @@ pub(crate) struct Regroup {
 impl Regroup {
     /// Makes the change. When pairs go with it, the window says so, with a button that takes it back.
     pub(crate) fn make(self, cx: &mut PlaceCx<'_>) {
-        cx.edit_regroup(self.command, self.gone);
+        self.make_without(Vec::new(), cx);
+    }
+
+    /// [`Regroup::make`], where the window also names the forms `stay`, which did not go along.
+    pub(crate) fn make_without(self, stay: Vec<Arc<str>>, cx: &mut PlaceCx<'_>) {
+        let told = Regrouped { gone: self.gone, stay };
+        cx.edit_regroup(self.command, (told.gone.is_some() || !told.stay.is_empty()).then_some(told));
     }
 }
 
@@ -414,7 +494,7 @@ pub(crate) fn moved(view: &View, side: GroupSide, glyphs: &[Arc<str>], to: &Pick
             emptied.remove(of);
         }
         let command = values::batch(label, vec![json!({ "command": "kerning.newGroup", "params": params })]);
-        Regroup { command, gone: Gone::of(font, side, &emptied) }
+        Regroup { command, gone: Gone::of(font, &[(side, emptied)]) }
     };
     let first = names.iter().find_map(|name| group(name));
     match to {
@@ -436,7 +516,7 @@ pub(crate) fn moved(view: &View, side: GroupSide, glyphs: &[Arc<str>], to: &Pick
             if moving.is_empty() {
                 return None;
             }
-            let gone = Gone::of(font, side, &emptied(&moving));
+            let gone = Gone::of(font, &[(side, emptied(&moving))]);
             let command = if side == GroupSide::Right { "kerning.setRightGroup" } else { "kerning.setLeftGroup" };
             let params = json!({ "glyphs": moving, "group": into, "deleteEmptied": true });
             Some(Regroup { command: values::batch(label, vec![json!({ "command": command, "params": params })]), gone })
@@ -461,13 +541,23 @@ fn own_pairs<'f>(font: &'f Font, masters: &[String], side: GroupSide) -> HashMap
     count
 }
 
-/// The change that makes a group on `side` of each of `sets`, named after the first of its glyphs, as one undo step; `None`
-/// when every set is a group already.
+/// The change that makes a group of each set of glyphs, on the side it stands with, as one undo step; `None` when every set is
+/// a group already.
+pub(crate) fn from_shapes(view: &View, sides: &[(GroupSide, &[Vec<Arc<str>>])], label: &str) -> Option<Regroup> {
+    let (steps, emptied): (Vec<Value>, Vec<_>) = sides.iter().filter_map(|(side, sets)| groups_of(view, *side, sets)).unzip();
+    (!steps.is_empty()).then(|| Regroup { command: values::batch(label, steps), gone: Gone::of(&view.doc.font, &emptied) })
+}
+
+/// The groups of one side that go.
+type Emptied<'f> = (GroupSide, BTreeSet<&'f str>);
+
+/// The step that makes a group on `side` of each of `sets`, named after the first of its glyphs, and the groups that go;
+/// `None` when every set is a group already.
 ///
 /// A set with glyphs of a group gets a copy of the pairs of that group, by which those glyphs keep their kerning. In one
 /// without, the glyph that has the most pairs by itself gives them to the others, which keep what they have by themselves
 /// where it differs. A group that loses all its glyphs goes, and its name is free for the new group.
-pub(crate) fn from_shapes(view: &View, side: GroupSide, sets: &[Vec<Arc<str>>], label: &str) -> Option<Regroup> {
+fn groups_of<'v>(view: &'v View, side: GroupSide, sets: &[Vec<Arc<str>>]) -> Option<(Value, Emptied<'v>)> {
     let font = &view.doc.font;
     let was: HashMap<&str, &str> = font.glyphs.iter().filter_map(|g| Some((g.name.as_str(), side.of(&g.kern_groups)?))).collect();
     let mut members: BTreeMap<&str, HashSet<&str>> = BTreeMap::new();
@@ -508,7 +598,7 @@ pub(crate) fn from_shapes(view: &View, side: GroupSide, sets: &[Vec<Arc<str>>], 
     let goes = |(group, all): &(&&str, &HashSet<&str>)| !kept.contains(**group) && all.iter().all(|letter| into.contains_key(*letter));
     let emptied: BTreeSet<&str> = members.iter().filter(goes).map(|(group, _)| *group).collect();
     let step = json!({ "command": "kerning.newGroups", "params": { "side": side.name(), "sets": made } });
-    Some(Regroup { command: values::batch(label, vec![step]), gone: Gone::of(font, side, &emptied) })
+    Some((step, (side, emptied)))
 }
 
 #[cfg(test)]
@@ -675,7 +765,7 @@ mod tests {
                     "typed" => put(&mut s, side, &glyphs, &Pick::Into("Fresh".into())),
                     _ => {
                         let view = View { doc: Doc::read(&mut s, None).unwrap(), weight: 0, store: Rc::default() };
-                        let made = from_shapes(&view, side, &[names(&glyphs)], "Groups").unwrap().command;
+                        let made = from_shapes(&view, &[(side, &[names(&glyphs)])], "Groups").unwrap().command;
                         s.execute(&made.id, &made.params).unwrap();
                         None
                     }
@@ -737,13 +827,13 @@ mod tests {
         let mut s = y();
         s.execute("kerning.setRightGroup", &json!({"glyphs": ["A", "C"], "group": null})).unwrap();
         let view = View { doc: Doc::read(&mut s, None).unwrap(), weight: 0, store: Rc::default() };
-        let shaped = from_shapes(&view, GroupSide::Right, &[names(&["B", "Y"])], "Groups").unwrap().gone.unwrap();
+        let shaped = from_shapes(&view, &[(GroupSide::Right, &[names(&["B", "Y"])])], "Groups").unwrap().gone.unwrap();
         assert_eq!((shaped.groups, shaped.pairs), gone.clone().unwrap());
         // B is in two of the sets. The first empties the group of A and copies its pairs, and the second copies those.
         let mut s = y();
         let view = View { doc: Doc::read(&mut s, None).unwrap(), weight: 0, store: Rc::default() };
         let Regroup { command, gone: told } =
-            from_shapes(&view, GroupSide::Right, &[names(&["A", "B", "C", "V"]), names(&["B", "Y"])], "Groups").unwrap();
+            from_shapes(&view, &[(GroupSide::Right, &[names(&["A", "B", "C", "V"]), names(&["B", "Y"])])], "Groups").unwrap();
         s.execute(&command.id, &command.params).unwrap();
         assert_eq!(told.map(|told| (told.groups, told.pairs)), gone);
         let group = |name: &str| GroupSide::Right.of(&s.font().unwrap().glyph(name).unwrap().kern_groups).map(str::to_string);
@@ -782,7 +872,7 @@ mod tests {
             .unwrap();
             if shapes {
                 let view = View { doc: Doc::read(&mut s, None).unwrap(), weight: 0, store: Rc::default() };
-                let made = from_shapes(&view, GroupSide::Right, &[names(&["n", "h"])], "Groups").unwrap().command;
+                let made = from_shapes(&view, &[(GroupSide::Right, &[names(&["n", "h"])])], "Groups").unwrap().command;
                 s.execute(&made.id, &made.params).unwrap();
             } else {
                 put(&mut s, GroupSide::Right, &["n", "h"], &Pick::New);
@@ -829,7 +919,8 @@ mod tests {
         let make = |s: &mut Session, sets: &[&[&str]]| {
             let view = View { doc: Doc::read(s, None).unwrap(), weight: 0, store: Rc::default() };
             let sets: Vec<Vec<Arc<str>>> = sets.iter().map(|set| names(set)).collect();
-            from_shapes(&view, GroupSide::Right, &sets, "Groups").map(|made| s.execute(&made.command.id, &made.command.params).unwrap())
+            from_shapes(&view, &[(GroupSide::Right, sets.as_slice())], "Groups")
+                .map(|made| s.execute(&made.command.id, &made.command.params).unwrap())
         };
         let undo = s.active().unwrap().history.undo.len();
         make(&mut s, &[&["A", "B"], &["V", "Y"]]).unwrap();
@@ -873,5 +964,45 @@ mod tests {
         assert_eq!(with("d", GroupSide::Left), ["d", "dcaron"]);
         assert_eq!(with("d", GroupSide::Right), ["d"]);
         assert_eq!(with("odieresis", GroupSide::Left), ["odieresis"], "an accented form alone goes alone");
+    }
+
+    /// o and a go together, from two groups: each form is held against the group of its own letter.
+    #[test]
+    fn a_form_in_another_group_than_its_letter_stays_there() {
+        let mut s = Session::with_document();
+        let forms = [
+            ("o", "006F", Some("round")),
+            ("odieresis", "00F6", Some("round")),
+            ("ograve", "00F2", Some("bowl")),
+            ("oacute", "00F3", None),
+            ("a", "0061", Some("bowl")),
+            ("adieresis", "00E4", Some("round")),
+            ("agrave", "00E0", Some("bowl")),
+            ("n", "006E", None),
+            ("ntilde", "00F1", Some("round")),
+        ];
+        for (name, code, group) in forms {
+            if s.font().unwrap().glyph(name).is_none() {
+                s.execute("glyph.newGlyph", &json!({"name": name})).unwrap();
+            }
+            s.execute("path.addRectangle", &json!({"glyph": name, "x": 50, "y": 0, "width": 400, "height": 500})).unwrap();
+            s.execute("spacing.setWidth", &json!({"glyphs": [name], "value": 500})).unwrap();
+            s.execute("glyph.setUnicodes", &json!({"glyphs": [name], "unicodes": [code]})).unwrap();
+            if group.is_some() {
+                s.execute("kerning.setLeftGroup", &json!({"glyphs": [name], "group": group})).unwrap();
+            }
+        }
+        let view = View { doc: Doc::read(&mut s, None).unwrap(), weight: 0, store: Rc::default() };
+        let families = Families::read(&view.doc);
+        let going = |glyphs: &[&str]| {
+            let Going { mut glyphs, mut stay } = Going::with_forms(&view, &families, GroupSide::Left, &names(glyphs));
+            glyphs.sort();
+            stay.sort();
+            (glyphs, stay)
+        };
+        assert_eq!(going(&["o"]), (names(&["o", "oacute", "odieresis"]), names(&["ograve"])));
+        assert_eq!(going(&["o", "a"]), (names(&["a", "agrave", "o", "oacute", "odieresis"]), names(&["adieresis", "ograve"])));
+        assert_eq!(going(&["n"]), (names(&["n"]), names(&["ntilde"])), "a letter without a group is in another one than its form");
+        assert_eq!(going(&["o", "ograve"]), (names(&["o", "oacute", "odieresis", "ograve"]), names(&[])), "one that is selected goes");
     }
 }

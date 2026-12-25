@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use glyphcraft_compile::Options;
 use glyphcraft_compile::var::{VariableFont, VariableOptions, compile_variable};
-use glyphcraft_model::{Axis, AxisRule, Component, Font, Glyph, GlyphTable, Layer, Master, Path, Shape};
+use glyphcraft_model::{Axis, AxisRule, Component, Font, Glyph, GlyphTable, Layer, Master, Path, PerAxis, Shape};
 use skrifa::raw::tables::gsub::{SingleSubst, SubstitutionSubtables};
 use skrifa::raw::tables::layout::Condition;
 
@@ -32,16 +32,16 @@ fn glyph(name: &str, unicode: u32, layers: Vec<Layer>) -> Glyph {
 /// with `a` (as in the variable compile's own tests).
 pub(crate) fn with_alternates() -> Font {
     let mut f = Font::new("Var Test");
-    f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
+    f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
     f.masters = Arc::new(vec![
-        Master { id: "thin".into(), name: "Thin".into(), location: vec![100.0], ..Master::default() },
-        Master { id: "black".into(), name: "Black".into(), location: vec![900.0], ..Master::default() },
+        Master { id: "thin".into(), name: "Thin".into(), location: PerAxis::as_read(vec![100.0]), ..Master::default() },
+        Master { id: "black".into(), name: "Black".into(), location: PerAxis::as_read(vec![900.0]), ..Master::default() },
     ]);
     let mut a = glyph("a", 0x61, vec![layer("thin", 300.0, vec![rect(100.0)]), layer("black", 500.0, vec![rect(300.0)])]);
     for (master, w, advance) in [("thin", 150.0, 300.0), ("black", 350.0, 500.0)] {
         let mut alt = layer(master, advance, vec![rect(w)]);
         alt.id = format!("{master}-alt");
-        alt.info.attrs.axis_rules = vec![AxisRule { min: Some(600.0), max: None }];
+        alt.info.attrs.axis_rules = PerAxis::as_read(vec![AxisRule { min: Some(600.0), max: None }]);
         a.layers.push(alt);
     }
     let d = glyph(
@@ -162,7 +162,7 @@ fn feature_variations_open_as_alternate_layers_and_compile_back_to_the_same_swit
     let alts = alternate_layers(f, "a");
     assert_eq!(alts.len(), 2, "{:?}", f.glyph("a").unwrap().layers);
     for l in &alts {
-        assert_eq!(l.info.attrs.axis_rules, vec![AxisRule { min: Some(600.0), max: None }]);
+        assert_eq!(l.info.attrs.axis_rules, PerAxis::as_read(vec![AxisRule { min: Some(600.0), max: None }]));
     }
     assert_eq!(in_master(&alts, "m01").width, 300.0);
     assert_eq!(in_master(&alts, "m02").width, 500.0);

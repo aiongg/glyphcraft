@@ -62,7 +62,6 @@ impl Desk {
     }
 
     /// A desk no window looks at.
-    #[cfg(test)]
     pub fn alone() -> Desk {
         let shared = Shared { progress: Progress::default(), token: Token::new(), stopped: false };
         Desk { shared: Arc::new(Mutex::new(shared)), wake: None }
@@ -157,6 +156,11 @@ impl<R: Send + 'static> Running<R> {
         Some(Running { desk, landing })
     }
 
+    /// Work that is over and made `made`.
+    pub fn over(made: R) -> Running<R> {
+        Running { desk: Desk::alone(), landing: Arc::new(Mutex::new(Some(Ok(made)))) }
+    }
+
     /// Work that ends once the second part is called with what it made.
     #[cfg(test)]
     pub fn held() -> (Running<R>, impl FnOnce(R)) {
@@ -215,6 +219,18 @@ impl<K: Clone + PartialEq, R: Send + 'static> Checked<K, R> {
         name: &str,
         job: impl FnOnce(&mut Session, &Desk) -> R + Send + 'static,
     ) {
+        self.keep_in(cx.old_window(), ctx, key, name, job);
+    }
+
+    /// [`Checked::keep`] outside a place.
+    pub fn keep_in(
+        &mut self,
+        app: &GlyphCraftApp,
+        ctx: &egui::Context,
+        key: &K,
+        name: &str,
+        job: impl FnOnce(&mut Session, &Desk) -> R + Send + 'static,
+    ) {
         if let Some((of, running)) = self.job.take() {
             if of != *key {
                 running.desk.stop();
@@ -231,7 +247,7 @@ impl<K: Clone + PartialEq, R: Send + 'static> Checked<K, R> {
         if self.fresh(key) {
             return;
         }
-        let now = cx.now();
+        let now = app.window.as_ref().map_or(0.0, |ctx| ctx.input(|i| i.time));
         let since = match &self.seen {
             Some((seen, since)) if seen == key => *since,
             _ => {
@@ -247,7 +263,6 @@ impl<K: Clone + PartialEq, R: Send + 'static> Checked<K, R> {
         }
         // A request sees the answer in the window, whoever's input this pass carries: it is worked out inside the
         // automation roots.
-        let app = cx.old_window();
         let scope = app.control.own_scope();
         let running = app.session.active().map(|doc| doc.id).and_then(|doc| Running::under(app, doc, name, scope, job));
         self.job = running.map(|running| (key.clone(), running));

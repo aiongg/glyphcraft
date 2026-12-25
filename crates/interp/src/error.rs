@@ -49,7 +49,7 @@ pub const ANGLE_WARNING_DEGREES: f64 = 20.0;
 pub enum InterpError {
     /// The layers of a glyph cannot interpolate; the report names the first difference of each
     /// pair of layers.
-    #[error("`{glyph}` has layers that are not compatible{}", .mismatches.first().map(|m| format!(": {m}")).unwrap_or_default())]
+    #[error("`{glyph}` has layers that do not match{}", .mismatches.first().map(|m| format!(": {m}")).unwrap_or_default())]
     Incompatible { glyph: String, mismatches: Vec<Mismatch> },
     /// A location outside the axis ranges where extrapolation is not allowed (variable fonts, or
     /// extrapolation turned off).

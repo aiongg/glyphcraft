@@ -253,7 +253,7 @@ guesses = [
   "A comma is not a separator: an item containing one is an invalid name and is reported. Settled by observation (05 question 7).",
   "A range covers every code point from the first endpoint's to the second's; code points Unicode does not assign, and surrogates, are skipped, and one range holds at most 65,536 code points. Settled by observation (05 question 7).",
   "An invalid item is reported in `skipped` and the valid items are still added. Settled by observation.",
-  "Replace puts a fresh empty glyph with database properties in the old glyph's place in the glyph order; kerning and other references by name stay. Settled by observation (05 question 8).",
+  "Replace puts a fresh empty glyph with database properties in the old glyph's place in the glyph order; its kerning groups, its kerning and other references by name stay. Settled by observation (05 question 8).",
   "A range whose second endpoint comes before its first is reported in `skipped`, not reversed. Settled by observation.",
   "With Use Custom Naming on, a typed character and the code points of a range are named uniXXXX or uXXXXX, as typed code-point names are kept. Settled by observing a font with the option on.",
   "New glyphs that land between the same two existing glyphs are in sort-key order; the glyphs already in the font are never moved. Settled by observation (05 question 2).",
@@ -347,11 +347,12 @@ milestone = "M4"
 summary = "Deletes the selected glyphs after a confirmation dialog (Remove / Cancel). Applies to glyphs selected in Font View, to the glyph being edited in Edit View and to a Text-tool selection; the minus button at the bottom left of Font View does the same. Follow-up choices cover glyphs used as components and metrics keys that point at a deleted glyph."
 ref = "Font View › Deleting Glyphs"
 status = "handbook"
-notes = "Corner, cap, segment and brush glyphs count as used too: `usedAsAttachment` lists their users and `components` answers for them (removeGlyph.usedAsComponent). The answers are parameters: without a needed `components` or `metricsKeys` answer the command refuses and names it; `confirm: false` changes nothing and returns what the dialog asks about (removeGlyph.confirm), with the prefixes, classes and features written by hand that name a removed glyph (`usedInCode`). With featureCode remove, which the dialog offers first, the rules that need the glyph leave that code in the same undo step, as an export without the glyph leaves them out (compile.rulesWithoutGlyphs); by default the code stays as it is. Kerning pairs that name a removed glyph stay, as obsolete pairs until Clean Up removes them (kerning.obsoletePairs). Group membership leaves with the glyph. Documented, not yet observed. Release notes: deleting glyphs also clears width keys that name them (version 3, build 3091, updates.glyphsapp.com/Glyphs3.4-3434.html); GlyphCraft covers every metric field."
+notes = "Corner, cap, segment and brush glyphs count as used too: `usedAsAttachment` lists their users and `components` answers for them (removeGlyph.usedAsComponent). The answers are parameters: without a needed `components` or `metricsKeys` answer the command refuses and names it; `confirm: false` changes nothing and returns what the dialog asks about (removeGlyph.confirm), with the prefixes, classes and features written by hand that name a removed glyph (`usedInCode`). With featureCode remove, which the dialog offers first, the rules that need the glyph leave that code in the same undo step, as an export without the glyph leaves them out (compile.rulesWithoutGlyphs); by default the code stays as it is. Kerning pairs that name a removed glyph stay, as obsolete pairs until Clean Up removes them (kerning.obsoletePairs). Group membership leaves with the glyph, and so do its entries in the ignore list of the audit. Documented, not yet observed. Release notes: deleting glyphs also clears width keys that name them (version 3, build 3091, updates.glyphsapp.com/Glyphs3.4-3434.html); GlyphCraft covers every metric field."
 guesses = [
   "Decompose replaces each component of a removed glyph with that glyph's shapes from the matching layer; components inside it that point at glyphs that stay remain components. Settled by observation.",
   "A metrics key points at a glyph when its formula starts with that glyph's name (=H, =|H, =O-4); the longest leading name that is a glyph wins, since names may contain hyphens. Settled by observation.",
   "A removed glyph's bitmaps leave every bitmap strike with it, so a new glyph with the same name starts without one. Settled by observing whether the reference app keeps a deleted glyph's bitmap for a new glyph of that name.",
+  "A removed glyph's variation sequences leave the font's list with it, as its bitmaps do, so a new glyph with the same name starts without them. Settled by removing a glyph that a sequence names in the reference app and adding it again.",
   "Refused when a locked glyph uses the removed one in a way the removal rewrites, a component or a metrics key. No source describes this; locking a glyph and doing so in the reference app would settle it.",
   "Decompose also replaces a locked component of a removed glyph, since it would otherwise point at a glyph that is gone; deleting the base glyph of a locked component in the reference app settles it.",
 ]
@@ -466,7 +467,7 @@ summary = "Adds the glyphs chosen in the missing-glyphs list of a sidebar entry 
 ref = "Font View › Adding New Glyphs › Adding From the Sidebar"
 status = "handbook"
 guesses = [
-  "Generated glyphs are empty, as wide as the Default Layer Width parameter or the built-in width makes a new glyph (as New Glyph), take the code point the entry gives or the glyph data gives their name, and are placed by the default sort key; all of them are one undo step. Settled by observing Generate on a list filter.",
+  "Generated glyphs take the code point the entry gives or the glyph data gives their name, and are placed by the default sort key; one the glyph data describes as a composite is built from its components when the font has them all, as in Add Glyphs, and the others are empty, as wide as the Default Layer Width parameter or the built-in width makes a new glyph (as New Glyph); all of them are one undo step. Settled by observing Generate on a list filter.",
 ]
 notes = "The generated glyphs become the selection and the status line counts them."
 observe = [
@@ -490,7 +491,8 @@ guesses = [
   "Leaving the background out keeps the target's background on every layer the paste replaces, in All Data and Content of Active Layer alike, gives added glyphs none, and leaves the layer's background image to follow the layer. Settled by pasting in the reference with the option off.",
   "Selected Glyphs pairs the copied glyphs, in copy order, with the selected targets in glyph order. Settled by observation (05 question 18).",
   "Content of Active Layer writes into the target's layer for the master Font View shows. Settled by observation (05 question 18).",
-  "Copied masters are matched to the target's by id, then by name, then by position; layers of an unmatched master are not pasted. Settled by pasting between fonts with different masters.",
+  "Copied masters are matched to the target's by their place on the same axes and their name, then by a name each font has once, then by place, then by name, and by id only in the document they were copied in; where nothing matches, by their order. Layers of an unmatched master are not pasted. Settled by pasting between fonts with different masters.",
+  "An intermediate or alternate layer goes onto the axes with the tags it was copied with, in whatever order this font has them; a value on an axis this font lacks has no effect. Settled by pasting between fonts with the same axes in another order.",
   "An intermediate layer that would be where a master of the target or a copied layer is becomes a backup layer. Settled by pasting between fonts whose masters are at other places.",
   "All Data keeps the target's name and code points. Settled by observation.",
   "In Edit View's text mode Paste Special (menu item or the paste key with Option) is refused with a message instead of typing the clipboard's text; the Edit menu of the running reference app in text mode settles it.",
@@ -507,7 +509,7 @@ observe = [
   "Paste only LSB, then only RSB, onto a glyph of another width: note whether the outline moves and what the width becomes.",
   "Paste As Components onto a glyph with a path, then copy a glyph that uses the target and paste it onto the target: note the component's place in the shape order and what the second paste does.",
 ]
-notes = "The shell's Paste Special (Cmd+Alt+V, Edit › Paste Special) opens dialog.pasteSpecial on the copied glyphs on the system clipboard. Release notes (\"What's new in Glyphs\", updates.glyphsapp.com/Glyphs4.0-4000.html): an option leaves the background out of Paste Special (4.0, build 3849), and the dialog was reworked (builds 3841, 3872). A locked glyph the paste would change is skipped and listed in `skipped`."
+notes = "The shell's Paste Special (Cmd+Alt+V, Edit › Paste Special) opens dialog.pasteSpecial on the copied glyphs on the system clipboard. Release notes (\"What's new in Glyphs\", updates.glyphsapp.com/Glyphs4.0-4000.html): an option leaves the background out of Paste Special (4.0, build 3849), and the dialog was reworked (builds 3841, 3872). A locked glyph the paste would change is skipped and listed in `skipped`, as is a master that a target of As Components has no layer for."
 
 # ───────────────────────────── Glyph properties ─────────────────────────────
 
@@ -850,7 +852,7 @@ ref = "Font View › Glyph Properties › Components"
 status = "handbook"
 notes = "Documented, not yet observed (Glyph › Components: the List View cell adds and removes components)."
 guesses = [
-  "The cell lists component names separated by a comma and a space; a name added to the list appends a component at offset zero (aligned automatically when the layer allows it), a name removed deletes the last component with that name, and only the layer of the master shown in Font View changes; editing the cell in the reference app settles it.",
+  "The cell lists component names separated by a comma and a space; a name added to the list appends a component where Add Component would put it, a name removed deletes the last component with that name, and only the layer of the master shown in Font View changes; editing the cell in the reference app settles it.",
   "Removing a locked component through the list is refused with a message naming it, and nothing changes; the layer's hints follow their shapes to their new places (PostScript hints and TrueType instructions count paths, so removing a component leaves them as they are) and a hint on a removed component goes with it; removing a locked component's name from the cell in the reference app settles it.",
 ]
 observe = [
@@ -1734,7 +1736,7 @@ milestone = "M4"
 summary = "Dialog of Glyph → Add Glyphs… taking a free-text list of glyphs to create. Button labels are not given in the chapter."
 ref = "Font View › Adding New Glyphs › Adding Multiple Glyphs"
 status = "handbook"
-notes = "Generate (the tutorial's label) runs glyph.addGlyphs with the text and `onExisting: \"ask\"`; when a name is in the font already nothing is added and dialog.addGlyphsExisting follows. Nothing runs before Generate. The field is a box of eight lines; spaces and line breaks both separate items. Return starts a new line and Cmd+Return generates. Documented, not yet observed."
+notes = "Generate (the tutorial's label) runs glyph.addGlyphs with the text and `onExisting: \"ask\"`, or the `onExisting` it was opened with (Add Mark in Marks keeps what is there); with ask, when a name is in the font already nothing is added and dialog.addGlyphsExisting follows. Nothing runs before Generate. The field is a box of eight lines; spaces and line breaks both separate items. Return starts a new line and Cmd+Return generates. Documented, not yet observed."
 
 [[panel]]
 id = "dialog.addGlyphsExisting"
@@ -1937,7 +1939,7 @@ summary = "Checklist opened from the plus button beside the Languages heading, s
 ref = "Font View › Filtering Font View › Languages"
 status = "handbook"
 guesses = [
-  "The checklist offers every script the language data lists and the default ones, alphabetically. Settled by opening the reference's list.",
+  "The checklist offers every script of the built-in languages and of the person's own, and the default ones, alphabetically. Settled by opening the reference's list.",
 ]
 observe = [
   "Press + beside Languages: write down which scripts are offered and in which order.",
@@ -3966,7 +3968,7 @@ status = "handbook"
 notes = "Evaluated by crates/glyphquery, the same evaluator smart-filter rules compile to and predicate tokens use (`token.predicate.*` lists the attributes and forms). Glyph attributes, the count attributes reading the first master, and layer attributes reading the shown master, the bounds with components resolved. `name in class(X)` reads the font's enabled feature classes. isAligned, hasHints and isColorGlyph follow the guesses of `token.predicate.boolean`; mastersCompatible reads the compatibility check interpolation.checkCompatibility runs (Font View works it out for rules, feature-code tokens when a predicate asks for it); lastChange compares in time order with a date written YYYY-MM-DD, optionally with a time; hasAlignedWidth, isCornerGlyph (the `_corner.` prefix), baseString and glyphDataEntryString read the glyph and the glyph data. isBlank is an attribute of ours: the glyph is meant to have no drawing, because every character it has is a space, a joiner or another sign that shows nothing, or because it has no character and is a separator other than .notdef. The attributes of an editing window's state (changeCount, justLocked, outlineHasChanges) and isHangulKeyGlyph are refused as not supported yet. Nesting is limited to 64 levels and the text to 16 KB."
 guesses = [
   "lastChange compares dates in time order and ignores a time zone: the files we read store UTC dates (+0000), and a date without a time counts as midnight.",
-  "hasAlignedWidth holds when every master layer holds automatically aligned components and no paths, the layers whose width alignment writes; the reference's layer property is read for all masters, as isAligned is.",
+  "hasAlignedWidth holds when alignment gives every master layer its width: the layer holds no paths and its first component stands in the row (`components.autoAlignMixed`); the reference's layer property is read for all masters, as isAligned is.",
   "baseString is the glyph's first code point as text, else the characters the glyph data gives the `_`-separated parts of its name before the first dot (f_i.alt gives fi; a script suffix at the end counts for every part, as in lam_alef-ar), and empty when a part has none.",
   "glyphDataEntryString is the glyph's effective record written as a line of the glyph data file: <glyph unicode=… name=… category=… subCategory=… case=… script=… production=… description=… />, each attribute only when it has a value.",
   "The language adds matches (a regular expression over the whole value), which fea-rs refuses, because the Glyph Name rule offers matches and compiles to this language; && and || stand for AND and OR, and a yes-or-no attribute alone means == true. A comparison on tags holds when it holds for one tag. Settled by trying these forms in the reference's Custom rule.",

@@ -70,7 +70,7 @@ pub fn compat_ends(font: &Font, edit: &EditTarget) -> Vec<CompatEnd> {
         .filter_map(|end| {
             let shape = end.shape?;
             let beside = placed.layers.get(end.placed).filter(|l| !l.current && !l.layer.is_empty())?;
-            Some(CompatEnd { at: end.at, placed: end.placed, layer: beside.layer.clone(), shape })
+            Some(CompatEnd { at: end.at, layer: beside.layer.clone(), shape })
         })
         .collect()
 }
@@ -115,29 +115,35 @@ pub fn tt_badges(session: &mut Session, edit: &EditTarget) -> Vec<TtBadge> {
 /// Most image files whose pixel size [`ImageSizes`] keeps.
 const MAX_KEPT_SIZES: usize = 16;
 
-/// The pixel sizes of image files, each read once until [`ImageSizes::clear`]: a drag asks for the image on every
-/// event, and the size comes from the file's header.
+/// The pixel sizes of image files, each read once while the session's [`FilesSeen`] has the same number: a drag asks
+/// for the image on every event, and the size comes from the file's header.
+///
+/// [`FilesSeen`]: glyphcraft_engine::kept_files::FilesSeen
 #[derive(Clone, Debug, Default)]
-pub struct ImageSizes(std::collections::HashMap<String, Option<(f64, f64)>>);
+pub struct ImageSizes {
+    /// The files the sizes were read from: of another document, or of files that changed since, the number differs.
+    number: u64,
+    sizes: std::collections::HashMap<String, Option<(f64, f64)>>,
+}
 
 impl ImageSizes {
     /// The pixel size of the file at `path`, read from the session's assets the first time.
     pub fn get(&mut self, session: &Session, path: Option<&str>) -> Option<(f64, f64)> {
         let path = path?;
-        if let Some(size) = self.0.get(path) {
+        let seen = session.files_seen();
+        seen.note(path);
+        if self.number != seen.number() {
+            *self = ImageSizes { number: seen.number(), ..ImageSizes::default() };
+        }
+        if let Some(size) = self.sizes.get(path) {
             return *size;
         }
         let size = glyphcraft_engine::cmd::file_pixel_size(session, Some(path));
-        if self.0.len() >= MAX_KEPT_SIZES {
-            self.0.clear();
+        if self.sizes.len() >= MAX_KEPT_SIZES {
+            self.sizes.clear();
         }
-        self.0.insert(path.to_string(), size);
+        self.sizes.insert(path.to_string(), size);
         size
-    }
-
-    /// Forgets every size: the files may have changed.
-    pub fn clear(&mut self) {
-        self.0.clear();
     }
 }
 

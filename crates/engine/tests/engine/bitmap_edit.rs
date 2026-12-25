@@ -74,7 +74,7 @@ fn pixels_rows_and_origin_are_set_with_undo_and_the_bitmap_grows_to_a_set_pixel(
     let e = refused(&mut s, "bitmap.setPixels", json!({"glyph": "A", "strike": {"ppem": 16}, "pixels": [{"x": 0, "y": 0, "value": 2}]}));
     assert!(e.contains("`value` from 0 to 1"), "{e}");
     let e = refused(&mut s, "bitmap.setPixels", json!({"glyph": "A", "strike": {"ppem": 16}, "rows": ["#.", "#"]}));
-    assert!(e.contains("row 1 is 1 pixels long"), "{e}");
+    assert!(e.contains("row 1 is 1 pixel long"), "{e}");
     let e = refused(&mut s, "bitmap.setPixels", json!({"glyph": "A", "strike": {"ppem": 16}, "advance": 3}));
     assert!(e.contains("follows its glyph's width"), "{e}");
     refused(&mut s, "bitmap.setPixels", json!({"glyph": "A", "strike": {"ppem": 12}, "rows": ["#"]}));
@@ -96,7 +96,7 @@ fn grey_rows_take_hex_levels() {
     run(&mut s, "bitmap.setPixels", json!({"glyph": "A", "strike": {"ppem": 16, "depth": 8}, "rows": ["ff..", "##7f"]}));
     assert_eq!(bitmap(&s, 1, "A").data, vec![0xFF, 0x00, 0xFF, 0x7F]);
     let e = refused(&mut s, "bitmap.setPixels", json!({"glyph": "A", "strike": {"ppem": 16, "depth": 8}, "rows": ["f"]}));
-    assert!(e.contains("2 character(s)"), "{e}");
+    assert!(e.contains("2 characters"), "{e}");
     run(&mut s, "bitmap.setPixels", json!({"glyph": "B", "strike": {"ppem": 16, "depth": 4}, "pixels": [{"x": 0, "y": 0, "value": 9}]}));
     let b = bitmap(&s, 0, "B");
     assert_eq!((b.width, b.height, b.data.clone()), (1, 1, vec![0x90]));

@@ -7,8 +7,9 @@ use std::sync::Arc;
 
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::WordSet as _;
+use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::{Font, Glyph};
-use glyphcraft_spacing::{Field, derives_metrics, effective_key, glyph_metric};
+use glyphcraft_spacing::{Field, derives_metrics_with, effective_key, glyph_metric};
 use serde_json::{Value, json};
 
 use super::pane::KindOf;
@@ -140,11 +141,12 @@ fn metric(font: &Font, name: &str, master: &str, field: Field) -> Option<f64> {
 
 /// The letters whose `field` can be set at every one of `masters`: one made of parts that are aligned by themselves takes
 /// its room from them. When that is all of them they stay, and the command says why it is refused.
-fn settable(font: &Font, names: &[Arc<str>], weight: &Weight) -> Vec<Arc<str>> {
+fn settable(font: &Font, data: Option<&GlyphData>, names: &[Arc<str>], weight: &Weight) -> Vec<Arc<str>> {
     let has_own = |name: &Arc<str>| {
         // At a drawn weight that is its master, which the letter may lack; between, the drawings the letter has there.
         let drawn = links::sources(font, weight, name);
-        let own = |id: &String| font.glyph(name).and_then(|g| links::layer(g, id)).is_some_and(|l| !derives_metrics(font, l));
+        let Some(glyph) = font.glyph(name) else { return false };
+        let own = |id: &String| links::layer(glyph, id).is_some_and(|l| !derives_metrics_with(font, data, glyph, l));
         !drawn.is_empty() && drawn.iter().all(own)
     };
     let own: Vec<Arc<str>> = names.iter().filter(|n| has_own(n)).cloned().collect();
@@ -181,7 +183,7 @@ fn followers(font: &Font, all: &Links, movers: &[Arc<str>], side: Side, masters:
         }
         behind.push((name, side));
     }
-    links::update(font, &behind, masters, steps);
+    links::update(font, all, &behind, masters, steps);
     links::widths(font, all, movers, &behind, masters, steps);
 }
 
@@ -195,7 +197,11 @@ pub struct Start {
 impl Start {
     pub fn of(names: &[Arc<str>], cx: &PlaceCx<'_>) -> Start {
         let drawn = names.iter().map(|name| (Arc::clone(name), cx.view.get(name))).collect();
-        Start { view: cx.view.clone(), links: Links::read(&cx.view.doc.font), drawn }
+        Start {
+            view: cx.view.clone(),
+            links: Links::read_at(&cx.view.doc.font, cx.view.doc.data.as_deref(), cx.view.weight().and_then(Weight::nearest)),
+            drawn,
+        }
     }
 
     /// Gives `field` of `names` the number `value` at the held weight, as [`set_room`] does.
@@ -210,7 +216,7 @@ impl Start {
 fn number_steps(from: &Start, weight: &Weight, names: &[Arc<str>], field: Field, value: f64) -> Vec<Value> {
     let (font, all) = (&from.view.doc.font, &from.links);
     let sources: Vec<&str> = weight.sources().collect();
-    let mut movers = settable(font, names, weight);
+    let mut movers = settable(font, from.view.doc.data.as_deref(), names, weight);
     let side = if field == Field::Left { Side::Left } else { Side::Right };
     if field != Field::Width {
         let set: HashSet<Edge> = movers.iter().map(|n| (Arc::clone(n), side)).collect();
@@ -228,7 +234,7 @@ fn number_steps(from: &Start, weight: &Weight, names: &[Arc<str>], field: Field,
         if !glyph.layers.iter().any(|l| own(&l.id) && effective_key(glyph, l, field).is_some()) {
             continue;
         }
-        for master in links::writable(font, name).into_iter().filter(|id| !own(id)) {
+        for master in links::writable(font, all, name).into_iter().filter(|id| !own(id)) {
             if let Some(now) = metric(font, name, master, field) {
                 steps.push(set(name, master, now));
             }
@@ -285,7 +291,7 @@ pub fn set_room(names: &[Arc<str>], field: Field, text: &str, cx: &mut PlaceCx<'
         return;
     }
     if let Some((to, key)) = read.as_ref().and_then(|link| link.link(side)) {
-        let mut free = settable(font, names, &weight);
+        let mut free = settable(font, doc.data.as_deref(), names, &weight);
         // Neither a side nor a width can follow itself, nor one that follows it.
         free.retain(|name| !all.loops(name, (field != Field::Width).then_some(side), to));
         if !free.is_empty() {
@@ -325,7 +331,7 @@ pub fn set_room(names: &[Arc<str>], field: Field, text: &str, cx: &mut PlaceCx<'
     }
     // Then the intermediate layers, each the drawing of one letter.
     for name in names {
-        for id in links::keyable(font, name, field, &sum).into_iter().filter(|id| !masters.contains(id)) {
+        for id in links::keyable(font, all, name, field, &sum).into_iter().filter(|id| !masters.contains(id)) {
             steps.push(set_step(field, &[name.to_string()], id, json!(sum)));
         }
     }
@@ -400,6 +406,6 @@ mod tests {
         .unwrap();
         let bold = crate::places::shared::weights::Weight { drawn: Some("m02".into()), blend: vec![("m02".into(), 1.0)], ..Default::default() };
         let names: Vec<std::sync::Arc<str>> = vec!["n".into(), "o".into()];
-        assert_eq!(super::settable(s.font().unwrap(), &names, &bold), ["n".into()]);
+        assert_eq!(super::settable(s.font().unwrap(), None, &names, &bold), ["n".into()]);
     }
 }

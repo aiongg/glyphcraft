@@ -5,7 +5,9 @@
 
 use glyphcraft_engine::Session;
 use glyphcraft_engine::components::auto_layer::set_layer_recipe;
+use glyphcraft_engine::model::glyphdata::GlyphData;
 use glyphcraft_engine::model::{Alignment, Anchor, Component, Font, Layer, Shape, Transform};
+use glyphcraft_model::PerAxis;
 use glyphcraft_testkit::{rect, snapshot, temp_dir};
 use serde_json::{Value, json};
 
@@ -581,7 +583,7 @@ fn a_glyph_built_with_the_letter_keeps_its_hold_or_stands_on_the_new_accent() {
             anchor(f, with_top, "top", 200.0, if with_top == "acutecomb" { 680.0 } else { 700.0 });
             set_parts(f, "zz", &["eacute", "hat"]);
             for id in &ids {
-                let aligned = glyphcraft_engine::components::align::align_layer(f, "zz", id).unwrap().unwrap();
+                let aligned = glyphcraft_engine::components::align::align_layer(f, &GlyphData::new().unwrap(), "zz", id).unwrap().unwrap();
                 *f.glyph_mut("zz").unwrap().layer_mut(id).unwrap() = aligned;
             }
             Ok(())
@@ -723,7 +725,7 @@ fn an_empty_layer_between_the_masters_gets_the_letters_side_by_side() {
     run(&mut s, "glyph.newGlyph", json!({"name": "c_e_acutecomb", "unicodes": []}));
     let mut font = s.font().unwrap().clone();
     for (master, at) in std::sync::Arc::make_mut(&mut font.masters).iter_mut().zip([100.0, 900.0]) {
-        master.location = vec![at];
+        master.location = PerAxis::as_read(vec![at]);
     }
     let of_e = font.glyph("e").unwrap().layers.clone();
     for (layer, from) in font.glyph_mut("c").unwrap().layers.iter_mut().zip(of_e) {
@@ -731,7 +733,7 @@ fn an_empty_layer_between_the_masters_gets_the_letters_side_by_side() {
     }
     let mut between = Layer::new(ids[0].as_str(), 500.0);
     between.id = "between".to_string();
-    between.info.attrs.coordinates = vec![Some(500.0)];
+    between.info.attrs.coordinates = PerAxis::as_read(vec![Some(500.0)]);
     font.glyph_mut("c_e_acutecomb").unwrap().layers.push(between);
     let mut s = Session::new();
     s.add_document(font, None).unwrap();
@@ -748,7 +750,7 @@ fn an_empty_layer_between_the_masters_gets_the_letters_side_by_side() {
 /// Puts the parts of `glyphs` where alignment has them, one glyph after the other.
 fn align(f: &mut Font, glyphs: &[&str], ids: &[String]) {
     for (glyph, id) in glyphs.iter().flat_map(|glyph| ids.iter().map(move |id| (glyph, id))) {
-        if let Some(aligned) = glyphcraft_engine::components::align::align_layer(f, glyph, id).unwrap() {
+        if let Some(aligned) = glyphcraft_engine::components::align::align_layer(f, &GlyphData::new().unwrap(), glyph, id).unwrap() {
             *f.glyph_mut(glyph).unwrap().layer_mut(id).unwrap() = aligned;
         }
     }
@@ -824,16 +826,18 @@ fn a_part_that_stood_on_nothing_goes_only_on_a_letter_that_was_empty() {
 }
 
 /// `late` is built with other letters in each master, and the new accent has an anchor for its `flag` that the old form has
-/// not. Refusing the letter of one master leaves the fault of the other one, or brings it about.
+/// not. Refusing the letter of one master leaves the fault of the other one; a letter that moves nothing gets the accent. The
+/// flag belongs to the letter right before it (`components.marksBelongToPrecedingBase`).
 #[test]
 fn letters_that_cannot_have_the_accent_do_not_keep_it_from_the_others() {
-    // (what `uacute` holds in the second master, what `late` is built of in each)
+    // (what `uacute` holds in the second master, what `late` is built of in each, which letters are given the accent)
     let table = [
-        (&["u", "acutecomb.001"][..], [&["eacute", "flag"][..], &["uacute", "flag"][..]]),
-        // The flag would go on `uacute`, which was empty, and without that on `eacute`.
-        (&[][..], [&["uacute", "flag"][..], &["eacute", "uacute", "flag"][..]]),
+        (&["u", "acutecomb.001"][..], [&["eacute", "flag"][..], &["uacute", "flag"][..]], &["oacute"][..]),
+        (&[][..], [&["uacute", "flag"][..], &["uacute", "eacute", "flag"][..]], &["oacute"][..]),
+        // In the second master `uacute`, though empty, stands between `eacute` and the flag.
+        (&[][..], [&["uacute", "flag"][..], &["eacute", "uacute", "flag"][..]], &["eacute", "oacute"][..]),
     ];
-    for (of_u, late) in table {
+    for (of_u, late, given) in table {
         let (mut s, ids) = accent_font([Holds::Form; 2], Says::Anchors);
         s.edit("three letters", |f| {
             for (name, code) in [("uacute", vec![0xFA]), ("oacute", vec![0xF3]), ("flag", vec![]), ("late", vec![])] {
@@ -862,14 +866,17 @@ fn letters_that_cannot_have_the_accent_do_not_keep_it_from_the_others() {
         .unwrap();
         let before = s.font().unwrap().clone();
         let out = run(&mut s, "glyph.addMark", json!({"mark": "acutecomb", "glyphs": ["eacute", "uacute", "oacute"]}));
-        assert_eq!(out["changed"], json!(["oacute"]), "{late:?}: {out}");
+        assert_eq!(out["changed"], json!(given), "{late:?}: {out}");
         let mut skipped = names(&out["skipped"]);
         skipped.sort_unstable();
-        assert_eq!(skipped, ["eacute", "uacute"], "{late:?}: {out}");
-        for name in ["eacute", "uacute", "late"] {
+        let kept: Vec<&str> = ["eacute", "uacute"].into_iter().filter(|name| !given.contains(name)).collect();
+        assert_eq!(skipped, kept, "{late:?}: {out}");
+        for name in kept.into_iter().chain(["late"]) {
             assert_eq!(s.font().unwrap().glyph(name), before.glyph(name), "{late:?}, {name}: {out}");
         }
-        assert_eq!(held(&s, "oacute", &ids[1]), ["o", "acutecomb"], "{late:?}");
+        for name in given {
+            assert_eq!(held(&s, name, &ids[1])[1..], ["acutecomb"], "{late:?}, {name}");
+        }
     }
 }
 

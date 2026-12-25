@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use craft::ui::runtime::env::Env;
 use egui::{Align, Align2, Layout, Pos2, Rect, Role, Sense, Ui, WidgetInfo, pos2, vec2};
-use glyphcraft_model::ColorLabel;
+use glyphcraft_model::{ColorLabel, Font, Glyph};
 use serde_json::{Value, json};
 
 use super::cell::{self, Cell};
@@ -25,7 +25,7 @@ craft::ui::words! {
     /// The words of the list of letters.
     pub struct LetterWords {
         find: "glyphcraftLetters.find" = "Find glyph";
-        sets: "glyphcraftLetters.sets" = "Which glyphs";
+        sets: "glyphcraftLetters.sets" = "Glyphs";
         all: "glyphcraftLetters.all" = "All glyphs";
         found: "glyphcraftLetters.found" = "Found";
         built: template "glyphcraftLetters.built" = "Built with {letter}";
@@ -158,6 +158,17 @@ struct Laid {
     revision: u64,
     captions: bool,
     size: u32,
+    /// The master whose widths the rows are made from, and the em they are scaled by.
+    start: Option<String>,
+    em: u64,
+}
+
+/// Whether every letter of `new` takes the room it took in `old`: `wide` says of an advance at the master the rows are
+/// measured at whether it takes the room of two.
+fn same_room(old: &Arc<Font>, new: &Arc<Font>, start: Option<&str>, wide: impl Fn(f64) -> bool) -> bool {
+    let room = |g: &Glyph| start.and_then(|m| g.layer(m)).or(g.layers.first()).is_some_and(|l| wide(l.width));
+    let (a, b) = (old.glyphs.as_arcs(), new.glyphs.as_arcs());
+    Arc::ptr_eq(old, new) || (a.len() == b.len() && a.iter().zip(b).all(|(a, b)| Arc::ptr_eq(a, b) || room(a) == room(b)))
 }
 
 /// The list's state: one per place that shows it.
@@ -168,6 +179,10 @@ pub struct Letters {
     rows: Vec<Row>,
     height: f32,
     laid: Option<Laid>,
+    /// The font the rows were measured in, and the order, held so that no other can come to its address.
+    of: Option<(Arc<Font>, Rc<Order>)>,
+    /// The scale the rows were measured at, and the advance past which a letter takes the room of two.
+    measure: (f32, f32),
     /// Bring the held letter into view in the next pass.
     reveal: Option<Arc<str>>,
     /// The letter last held here, to notice when it changes from outside.
@@ -182,14 +197,22 @@ pub struct Letters {
     offset: f32,
     /// How much of the list was in view last.
     seen: f32,
-    /// The letter that keeps its height through a change of size: its place in the list, a height below the top of what one
-    /// sees, and how far down its row that is (0 to 1).
-    anchor: Option<(usize, f32, f32)>,
-    /// The same letter while the pointer rests and the zoom goes on: where the pointer is, the letter's place, and how far
-    /// down its row.
-    under: Option<(Pos2, usize, f32)>,
+    /// The letter that keeps its height through a change of size, a height below the top of what one sees, and how far down
+    /// its row that is (0 to 1).
+    anchor: Option<(Spot, f32, f32)>,
+    /// The same letter while the pointer rests and the zoom goes on: where the pointer is, the letter, and how far down its
+    /// row.
+    under: Option<(Pos2, Spot, f32)>,
     /// The size before the drag of the slider that is going on.
     before: Option<f32>,
+}
+
+/// A letter of the list. The list can be another one when it is looked for.
+#[derive(Clone, Debug, PartialEq)]
+struct Spot {
+    name: Arc<str>,
+    /// Its place among the letters shown: a search shows some of them twice.
+    nth: usize,
 }
 
 /// What the list draws under a letter.
@@ -271,6 +294,7 @@ impl Letters {
         if self.points.is_none() || !to.is_finite() {
             return;
         }
+        self.points = Some(to.clamp(*SIZES.start(), *SIZES.end()));
         let held = order.at.get(held).copied();
         let (mut before, mut first, mut found) = (0, None, None);
         for row in &self.rows {
@@ -285,20 +309,34 @@ impl Letters {
             }
             before += cells.len();
         }
-        self.anchor = found.or(first).map(|(nth, top)| (nth, top, 0.0));
-        self.points = Some(to.clamp(*SIZES.start(), *SIZES.end()));
+        self.anchor = found.or(first).and_then(|(nth, top)| Some((self.spot(order, nth)?, top, 0.0)));
     }
 
-    /// Where the row with the letter at the place `nth` of the list stands.
-    fn row_with(&self, nth: usize) -> Option<f32> {
-        let mut before = 0;
-        self.rows.iter().find_map(|row| match row {
-            Row::Letters { y, cells } => {
-                before += cells.len();
-                (nth < before).then_some(*y)
+    /// The letter at the place `nth` of the list, which was laid out for `order`.
+    fn spot(&self, order: &Order, nth: usize) -> Option<Spot> {
+        let mut cells = self.rows.iter().flat_map(|row| match row {
+            Row::Letters { cells, .. } => cells.as_slice(),
+            Row::Head { .. } => &[],
+        });
+        let name = Arc::clone(&order.entries.get(cells.nth(nth)?.entry)?.name);
+        Some(Spot { name, nth })
+    }
+
+    /// Where the row with `spot` stands: at its place in the list, else the first row that has the letter now.
+    fn row_with(&self, order: &Order, spot: &Spot) -> Option<f32> {
+        let entry = *order.at.get(&*spot.name)?;
+        let (mut before, mut first) = (0, None);
+        for row in &self.rows {
+            let Row::Letters { y, cells } = row else { continue };
+            if spot.nth.checked_sub(before).and_then(|nth| cells.get(nth)).is_some_and(|cell| cell.entry == entry) {
+                return Some(*y);
             }
-            Row::Head { .. } => None,
-        })
+            if first.is_none() && cells.iter().any(|cell| cell.entry == entry) {
+                first = Some(*y);
+            }
+            before += cells.len();
+        }
+        first
     }
 
     /// The letter at `at`, measured from the top of what one sees and from the side one begins to read at: its place in the
@@ -324,12 +362,13 @@ impl Letters {
         let (by, pointer) = ui.input(|i| (i.zoom_delta(), i.pointer.latest_pos()));
         let Some(at) = pointer.map(|p| (Way::of(whole).pos(p) - whole.min).to_pos2()).filter(|_| by != 1.0 && by.is_finite()) else { return };
         // Another letter may be under the pointer after a step: the one the zoom began over stays the one that is kept.
-        let stays = |nth: usize, down: f32| self.row_with(nth).is_some_and(|y| (y + down * step - self.offset - at.y).abs() < 2.0);
-        let began = self.under.filter(|(then, nth, down)| *then == at && stays(*nth, *down)).map(|(_, nth, down)| (nth, down));
+        let stays = |spot: &Spot, down: f32| self.row_with(order, spot).is_some_and(|y| (y + down * step - self.offset - at.y).abs() < 2.0);
+        let began = self.under.clone().filter(|(then, spot, down)| *then == at && stays(spot, *down)).map(|(_, spot, down)| (spot, down));
         self.resize(order, held, points * by);
-        if let Some((nth, down)) = began.or_else(|| self.letter_at(at, step)) {
-            self.anchor = Some((nth, at.y, down));
-            self.under = Some((at, nth, down));
+        let here = || self.letter_at(at, step).and_then(|(nth, down)| Some((self.spot(order, nth)?, down)));
+        if let Some((spot, down)) = began.or_else(here) {
+            self.anchor = Some((spot.clone(), at.y, down));
+            self.under = Some((at, spot, down));
         }
         ui.ctx().request_repaint();
     }
@@ -386,6 +425,9 @@ impl Letters {
 
     fn lay_out(&mut self, view: &View, width: f32, words: &LetterWords, captions: bool) {
         let marked = matches!(self.set, Set::Mark(_));
+        // The advance as drawn at the weight the font starts from: reading it costs no outline, and the rows stay
+        // where they are when the weight changes.
+        let start = view.doc.weights.get(view.doc.start).and_then(|w| w.drawn.clone());
         let laid = Laid {
             order: Rc::as_ptr(&view.doc.order) as usize,
             width: width.to_bits(),
@@ -394,8 +436,14 @@ impl Letters {
             revision: if marked { view.doc.revision } else { 0 },
             captions,
             size: self.letter().to_bits(),
+            start: start.clone(),
+            em: view.em().to_bits(),
         };
-        if self.laid.as_ref() == Some(&laid) {
+        let (scale, past) = self.measure;
+        let as_wide = self.of.as_ref().is_some_and(|(font, _)| same_room(font, &view.doc.font, start.as_deref(), |w| w as f32 * scale > past));
+        self.of = Some((Arc::clone(&view.doc.font), Rc::clone(&view.doc.order)));
+        let same = self.laid.as_ref() == Some(&laid);
+        if same && as_wide {
             return;
         }
         self.laid = Some(laid);
@@ -410,9 +458,8 @@ impl Letters {
             None => room / (room / (LETTER * 0.94)).floor().max(1.0),
         };
         let scale = self.scale(view);
-        // The advance as drawn at the weight the font starts from: reading it costs no outline, and the rows stay
-        // where they are when the weight changes.
-        let start = view.doc.weights.get(view.doc.start).and_then(|w| w.drawn.clone());
+        let past = column * 0.98;
+        self.measure = (scale, past);
         let advance = |entry: usize| -> f32 {
             let glyph = view.doc.order.entries.get(entry).and_then(|e| view.doc.font.glyph(&e.name));
             let layer = glyph.and_then(|g| start.as_deref().and_then(|m| g.layer(m)).or(g.layers.first()));
@@ -427,7 +474,7 @@ impl Letters {
             let mut x = 0.0;
             for entry in list {
                 // A wide letter takes the room of two.
-                let wide = if advance(entry) > column * 0.98 { (column * 2.0).min(room) } else { column };
+                let wide = if advance(entry) > past { (column * 2.0).min(room) } else { column };
                 if x + wide > room + 1.0 && !cells.is_empty() {
                     self.rows.push(Row::Letters { y, cells: std::mem::take(&mut cells) });
                     y += step;
@@ -443,7 +490,8 @@ impl Letters {
             y += gap::S;
         }
         self.height = y + 20.0;
-        if self.anchor.is_none() {
+        // Where only a width made them anew, the list stays where one scrolled it.
+        if self.anchor.is_none() && !same {
             self.reveal = self.reveal.take().or_else(|| self.held.clone());
         }
     }
@@ -472,7 +520,7 @@ impl Letters {
         let scale = self.scale(view);
         let mut picked = None;
         let mut area = egui::ScrollArea::vertical().id_salt("letters").auto_shrink([false, false]);
-        let kept = self.anchor.take().and_then(|(nth, at, down)| Some((self.row_with(nth)? + down * step - at).max(0.0)));
+        let kept = self.anchor.take().and_then(|(spot, at, down)| Some((self.row_with(&order, &spot)? + down * step - at).max(0.0)));
         if let Some(offset) = kept {
             // What follows reads it before the area says where it stands.
             self.offset = offset.min((self.height - ui.available_height()).max(0.0));
@@ -565,5 +613,57 @@ impl Letters {
         let i = list.iter().position(|e| *e == at)?;
         let to = i.saturating_add_signed(by).min(list.len().saturating_sub(1));
         list.get(to).and_then(|e| order.entries.get(*e)).map(|e| Arc::clone(&e.name))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+    use crate::places::shared::doc::Doc;
+    use crate::places::testing::font_of;
+
+    /// A list with one letter to a row, the rows ten points high.
+    fn list(order: &Order, names: &[&str]) -> Letters {
+        let row = |(nth, name): (usize, &&str)| {
+            let cells = vec![Place { entry: *order.at.get(*name).unwrap(), x: 0.0, width: 10.0 }];
+            Row::Letters { y: nth as f32 * 10.0, cells }
+        };
+        Letters { rows: names.iter().enumerate().map(row).collect(), ..Letters::default() }
+    }
+
+    #[test]
+    fn the_letter_that_keeps_its_height_is_told_by_its_name() {
+        let order = |codes: &[u32]| Rc::clone(&Doc::read(&mut font_of(codes, &[]), None).unwrap().order);
+        let (all, fewer) = (order(&[0x61, 0x62, 0x63]), order(&[0x62, 0x63]));
+        let kept = |shown: &[&str], nth: usize| list(&all, shown).spot(&all, nth).unwrap();
+        for (shown, nth, order, now, y) in [
+            (&["a", "b", "c"][..], 1, &all, &["a", "b", "c"][..], Some(10.0)),
+            // One before it goes, and it goes itself.
+            (&["a", "b", "c"], 2, &fewer, &["b", "c"], Some(10.0)),
+            (&["a", "b", "c"], 0, &fewer, &["b", "c"], None),
+            (&["a", "b", "c"], 1, &all, &["c", "a"], None),
+            // A search shows one twice.
+            (&["b", "a", "b"], 2, &all, &["b", "a", "b"], Some(20.0)),
+            (&["b", "a", "b"], 2, &all, &["a", "b"], Some(10.0)),
+        ] {
+            assert_eq!(list(order, now).row_with(order, &kept(shown, nth)), y, "{shown:?} {nth}, now {now:?}");
+        }
+    }
+
+    /// The rows are made anew when a letter takes other room and for nothing else that changes a letter.
+    #[test]
+    fn other_room_is_seen_and_another_drawing_is_not() {
+        let font = Font::new("Widths");
+        let start = font.masters.first().map(|m| m.id.clone()).unwrap();
+        let old = Arc::new(font);
+        let (mut colored, mut wider, mut much_wider) = ((*old).clone(), (*old).clone(), (*old).clone());
+        colored.glyph_mut("o").unwrap().info.category = Some("Letter".into());
+        wider.glyph_mut("o").unwrap().layers[0].width = 650.0;
+        much_wider.glyph_mut("o").unwrap().layers[0].width = 900.0;
+        for (new, same) in [(Arc::clone(&old), true), (Arc::new(colored), true), (Arc::new(wider), true), (Arc::new(much_wider), false)] {
+            assert_eq!(same_room(&old, &new, Some(&start), |width| width > 800.0), same);
+        }
     }
 }

@@ -269,6 +269,51 @@ impl Sheet {
         Sheet { key, pieces, pages: last + 1 }
     }
 
+    /// What was pressed at `at`, to be found on a sheet that is set anew.
+    fn pressed(&self, at: Mark) -> Option<Pressed> {
+        let piece = self.pieces.get(at.piece)?;
+        let letters = &piece.lines.get(at.line)?.letters;
+        let letter = letters.get(at.letter)?;
+        let of = match piece.block {
+            Some(block) => Of::Text {
+                setting: piece.setting,
+                style: self.key.settings.get(piece.setting)?.weight.name.clone(),
+                block,
+                text: self.key.blocks.get(block)?.text.clone(),
+                nth: self.pieces.iter().take(at.piece).filter(|p| p.setting == piece.setting && p.block == piece.block).count(),
+                item: letter.item,
+                part: letters.iter().take(at.letter).filter(|l| l.item == letter.item).count(),
+            },
+            None => Of::Table(letter.source.clone()),
+        };
+        Some(Pressed { doc: self.key.doc.0, page: self.key.page, of })
+    }
+
+    /// Where that stands on this sheet; `None` when it is not on it.
+    fn mark_of(&self, pressed: &Pressed) -> Option<Mark> {
+        if pressed.doc != self.key.doc.0 || pressed.page != self.key.page {
+            return None;
+        }
+        let (piece, item, part) = match &pressed.of {
+            Of::Table(glyph) => {
+                let is_it = |line: &SetLine| line.letters.first().is_some_and(|letter| letter.source == *glyph);
+                let line = self.pieces.first()?.lines.iter().position(is_it)?;
+                return Some(Mark { piece: 0, line, letter: 0 });
+            }
+            Of::Text { setting, style, block, text, nth, item, part } => {
+                // Alone it is the style one looks at, whichever that is.
+                let setting = if self.key.settings.len() == 1 { 0 } else { again(&self.key.settings, *setting, |one| one.weight.name == *style)? };
+                let block = again(&self.key.blocks, *block, |one| one.text == *text)?;
+                let mut pieces = self.pieces.iter().enumerate().filter(|(_, p)| p.setting == setting && p.block == Some(block));
+                (pieces.nth(*nth)?.0, *item, *part)
+            }
+        };
+        self.pieces.get(piece)?.lines.iter().enumerate().find_map(|(line, set)| {
+            let mut letters = set.letters.iter().enumerate().filter(|(_, letter)| letter.item == item);
+            Some(Mark { piece, line, letter: letters.nth(part)?.0 })
+        })
+    }
+
     /// Whether the letter at `at` is a space between words, which leads nowhere.
     fn is_gap(&self, at: Mark) -> bool {
         let of = |piece: &Piece| {
@@ -344,6 +389,11 @@ fn fill(flow: &mut Flow, pieces: &mut Vec<Piece>, key: &Key) {
             pieces.push(flow.piece(block, (*setting, *nth), Rc::clone(lines), "", key.lead, 0));
         }
     }
+}
+
+/// The place of the thing at `at` in `list` where `same` tells it again: at its old place, else the first one.
+fn again<T>(list: &[T], at: usize, same: impl Fn(&T) -> bool) -> Option<usize> {
+    list.get(at).filter(|one| same(one)).map(|_| at).or_else(|| list.iter().position(same))
 }
 
 /// The columns of the page: fewer than one set where the first word of a line that does not wrap has no room in one.
@@ -446,6 +496,21 @@ pub struct Mark {
     letter: usize,
 }
 
+/// What a [`Mark`] is about, whichever lines the page is broken into.
+struct Pressed {
+    doc: u64,
+    page: Page,
+    of: Of,
+}
+
+enum Of {
+    /// A glyph of the glyph table.
+    Table(Source),
+    /// The character `item` of the paragraph `text`, which stands on the page for the `nth` time in this style, and of the
+    /// glyphs it became the one at `part`.
+    Text { setting: usize, style: String, block: usize, text: String, nth: usize, item: usize, part: usize },
+}
+
 impl Proof {
     /// The paragraphs of the page that shows; none for the glyph table.
     pub(super) fn blocks(&mut self, cx: &PlaceCx<'_>) -> Rc<Vec<Block>> {
@@ -519,7 +584,10 @@ impl Proof {
         };
         if !self.sheet.as_ref().is_some_and(|sheet| sheet.key.same(&key)) {
             let old = self.sheet.take();
-            self.sheet = Some(Sheet::make(&cx.view, key, old));
+            let pressed = old.as_ref().zip(self.mark).and_then(|(old, mark)| old.pressed(mark));
+            let sheet = Sheet::make(&cx.view, key, old);
+            self.mark = pressed.and_then(|pressed| sheet.mark_of(&pressed));
+            self.sheet = Some(sheet);
         }
     }
 
@@ -760,5 +828,55 @@ mod tests {
         assert_eq!(line(10.0, true), (1, 0.0, 80.0), "under the longer column");
         assert_eq!(line(500.0, true), (2, 0.0, 0.0), "one that is too high has a sheet of its own");
         assert_eq!(line(10.0, false), (3, 0.0, 0.0));
+    }
+
+    /// The pressed letter is found again where the page is set anew.
+    #[test]
+    fn a_pressed_letter_stays_the_one_that_is_marked() {
+        type Span = (usize, usize);
+        // The lines of each piece, by the paragraph it is of and the characters on each line.
+        let sheet = |texts: &[&str], pieces: &[(usize, &[Span])]| {
+            let letter = |item| Letter { source: Source::Fallback('x'), item, x: 0.0, y: 0.0, advance: 1.0 };
+            let line = |items: &Span| SetLine { letters: (items.0..items.1).map(letter).collect(), text: String::new() };
+            let piece = |(block, lines): &(usize, &[Span])| Piece {
+                setting: 0,
+                block: Some(*block),
+                size: 10.0,
+                lines: Rc::new(lines.iter().map(line).collect()),
+                spots: Vec::new(),
+                note: String::new(),
+                note_size: NOTE,
+                title: None,
+                cell: None,
+            };
+            let block = |text: &&str| Block { text: text.to_string(), ..Block::default() };
+            let key = Key {
+                doc: (1, 1),
+                page: Page::Text,
+                blocks: Rc::new(texts.iter().map(block).collect()),
+                settings: vec![Setting::default()],
+                paper: [100.0, 100.0],
+                columns: 1,
+                lead: 1.0,
+                features: Vec::new(),
+                left_out: 0,
+                fills: false,
+            };
+            Sheet { key, pieces: pieces.iter().map(piece).collect(), pages: 1 }
+        };
+        let mark = |piece, line, letter| Mark { piece, line, letter };
+        // The second paragraph stands there twice, and its fifth character is pressed the second time.
+        let old = sheet(&["head", "abcdef"], &[(0, &[(0, 4)]), (1, &[(0, 3), (3, 6)]), (1, &[(0, 3), (3, 6)])]);
+        let pressed = old.pressed(mark(2, 1, 1)).unwrap();
+        for (what, now, there) in [
+            ("nothing changed", sheet(&["head", "abcdef"], &[(0, &[(0, 4)]), (1, &[(0, 3), (3, 6)]), (1, &[(0, 3), (3, 6)])]), Some(mark(2, 1, 1))),
+            ("other line breaks", sheet(&["head", "abcdef"], &[(0, &[(0, 4)]), (1, &[(0, 5), (5, 6)]), (1, &[(0, 5), (5, 6)])]), Some(mark(2, 0, 4))),
+            ("a paragraph less", sheet(&["abcdef"], &[(0, &[(0, 6)]), (0, &[(0, 6)])]), Some(mark(1, 0, 4))),
+            ("it stands there once", sheet(&["head", "abcdef"], &[(0, &[(0, 4)]), (1, &[(0, 6)])]), None),
+            ("another text", sheet(&["head", "abcdeg"], &[(0, &[(0, 4)]), (1, &[(0, 6)]), (1, &[(0, 6)])]), None),
+            ("its line is cut before it", sheet(&["head", "abcdef"], &[(0, &[(0, 4)]), (1, &[(0, 4)]), (1, &[(0, 4)])]), None),
+        ] {
+            assert_eq!(now.mark_of(&pressed), there, "{what}");
+        }
     }
 }

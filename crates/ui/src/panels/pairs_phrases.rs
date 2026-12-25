@@ -49,7 +49,7 @@ craft::ui::words! {
         reset: "glyphcraftPairs.reset" = "Reset";
         reset_tip: "glyphcraftPairs.resetTip" = "Go back to the built-in list";
         /// The row count and where the rows came from.
-        rows_from: count "glyphcraftPairs.rowsFrom" = "{n} rows from {source}" | "{n} rows from {source}";
+        rows_from: count "glyphcraftPairs.rowsFrom" = "{n} row from {source}" | "{n} rows from {source}";
         builtin: "glyphcraftPairs.builtin" = "built-in list";
         rows: "glyphcraftPairs.rows" = "Rows";
         no_font: "glyphcraftPairs.noFont" = "No font";

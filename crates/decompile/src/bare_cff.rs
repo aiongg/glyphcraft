@@ -431,10 +431,22 @@ fn read_cff_within(bytes: &[u8], warnings: &mut Vec<String>, mut budget: FontBud
         });
     }
     if !failed.is_empty() {
-        warnings.push(format!("{} glyphs could not be read in full: {}", failed.len(), list(&failed)));
+        warnings.push(format!(
+            "{} {glyphs} could not be read in full: {}",
+            failed.len(),
+            list(&failed),
+            glyphs = glyphcraft_model::noun(failed.len(), "glyph", "glyphs")
+        ));
     }
     if random > 0 {
-        warnings.push(format!("{random} glyphs use the random operator: they were read with one fixed set of numbers"));
+        warnings.push(format!(
+            "{random} {glyphs}",
+            glyphs = glyphcraft_model::noun(
+                random,
+                "glyph uses the random operator: it was read with one fixed set of numbers",
+                "glyphs use the random operator: they were read with one fixed set of numbers"
+            )
+        ));
     }
     Ok(font)
 }

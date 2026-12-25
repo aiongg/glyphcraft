@@ -478,13 +478,15 @@ fn oracle(args: &[String]) -> Outcome {
 }
 
 /// The compile options of GlyphCraft's side: the comparison's timestamp, overlaps removed as
-/// `remove_overlap` says, contours kept in their direction when the run asks.
+/// `remove_overlap` says, contours kept in their direction when the run asks, overlapping components left as the reference
+/// compilers write them.
 fn compile_options(path: &std::path::Path, settings: &glyphcraft_oracle::Settings, remove_overlap: bool) -> glyphcraft_engine::compile::Options {
     glyphcraft_engine::compile::Options {
         timestamp: settings.timestamp,
         remove_overlap,
         keep_direction: settings.options.keep_direction,
         feature_dir: glyphcraft_engine::io::feature_dir(path),
+        components: glyphcraft_engine::compile::components_opt::ComponentOptions { leave_overlapping: true, ..Default::default() },
         ..Default::default()
     }
 }

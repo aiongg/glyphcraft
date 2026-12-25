@@ -39,6 +39,8 @@ pub struct Lent {
     pub(in crate::places) apart: bool,
     /// The slot beside whose Edit the rail with the tools shows.
     pub(in crate::places) rail: Option<egui::Id>,
+    /// The panels are hidden, and the bars with them where the row at the bottom has the button that brings them back.
+    pub(in crate::places) bare: bool,
 }
 
 impl ViewState {

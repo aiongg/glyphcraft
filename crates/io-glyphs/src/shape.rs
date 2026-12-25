@@ -390,7 +390,7 @@ fn read_path(mut d: Dict, version: u32) -> Option<Shape> {
         }
         Rare::new(info)
     };
-    let path = Path { closed, nodes, info, extra: into_extra(d) };
+    let path = Path { id: Default::default(), closed, nodes, info, extra: into_extra(d) };
     // A node list that does not make an outline is kept as written, not rejected with the file.
     path.to_bez().ok()?;
     Some(Shape::Path(path))
@@ -538,7 +538,13 @@ fn read_component(mut d: Dict, version: u32) -> Option<Shape> {
         None => 0.0,
     };
     let info = if d.is_empty() { Rare::default() } else { Rare::new(take_component_info(&mut d, version)) };
-    Some(Shape::Component(Component { glyph, transform: Transform::Decomposed { pos, scale, angle, slant }, info, extra: into_extra(d) }))
+    Some(Shape::Component(Component {
+        id: Default::default(),
+        glyph,
+        transform: Transform::Decomposed { pos, scale, angle, slant },
+        info,
+        extra: into_extra(d),
+    }))
 }
 
 fn write_component(c: &Component, at: &str, version: u32) -> Result<Value> {
@@ -748,15 +754,15 @@ pub(crate) fn losses(glyphs: &[std::sync::Arc<glyphcraft_model::Glyph>], version
     let what = [
         "the identifiers of paths and nodes",
         "the identifiers of components",
-        "the colours and identifiers of anchors",
+        "the colors and identifiers of anchors",
         "tangent nodes, written as smooth",
         "node locks and orientations",
         "the paths' drawing attributes",
-        "the paths' conic gradients, extend modes, gradient radii and colours finer than 8 bits",
+        "the paths' conic gradients, extend modes, gradient radii and colors finer than 8 bits",
         "stroke positions given as expressions, written without conversion to the version 3 convention",
         "the nodes' higher-order interpolation curves",
         "the components' drawing attributes",
-        "the components' conic gradients, extend modes, gradient radii and colours finer than 8 bits",
+        "the components' conic gradients, extend modes, gradient radii and colors finer than 8 bits",
         "the forced axes of axis-aligned caps",
         if version == 2 {
             "intersecting masks, left out with the other drawing attributes"

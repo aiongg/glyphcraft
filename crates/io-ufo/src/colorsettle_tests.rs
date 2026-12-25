@@ -1,4 +1,4 @@
-use glyphcraft_model::{Anchor, AxisRule, Component, Dimension, Path, ShapeAttrs};
+use glyphcraft_model::{Anchor, AxisRule, Component, Dimension, Path, PerAxis, ShapeAttrs};
 
 use super::*;
 use crate::colorkeys::COLOR_LAYERS;
@@ -67,7 +67,7 @@ fn has_loss(font: &Font, part: &str) -> bool {
 /// not name it.
 #[test]
 fn an_alternate_palette_layer_is_not_in_the_layer_mapping_of_a_ufo() {
-    let rules = vec![AxisRule { min: Some(500.0), max: None }];
+    let rules = PerAxis::as_read(vec![AxisRule { min: Some(500.0), max: None }]);
     let font = font_with(|m| {
         let mut alternate = palette_layer(m, 1, rect(ShapeAttrs::default()), false);
         alternate.info.attrs.axis_rules = rules.clone();
@@ -90,7 +90,7 @@ fn drawing_over_one_layer_of_a_colour_list_keeps_every_palette_layer() {
     });
     let mut font = reopened(&font);
     assert_eq!(other_layers(&font, "A").len(), 3);
-    assert!(list(&font).is_none() && !has_loss(&font, "colour palette layers"), "{:?}", crate::ufo::info_losses(&font));
+    assert!(list(&font).is_none() && !has_loss(&font, "color palette layers"), "{:?}", crate::ufo::info_losses(&font));
     font.glyph_mut("A").unwrap().layers.last_mut().unwrap().shapes = vec![rect(ShapeAttrs::default())];
     assert!(has_loss(&font, "written as UFO layers, because the list cannot hold every palette layer of their glyph (3)"));
 
@@ -127,7 +127,7 @@ fn a_palette_layer_the_list_cannot_hold_leaves_the_full_colour_layers_in_it() {
         anchored.anchors.push(Anchor::new("top", 10.0, 20.0));
         vec![("A", anchored), ("A", full_layer(m, component("C")))]
     });
-    assert!(!has_loss(&font, "colour palette layers"), "{:?}", crate::ufo::info_losses(&font));
+    assert!(!has_loss(&font, "color palette layers"), "{:?}", crate::ufo::info_losses(&font));
     // The files alone: the entry can be read, and the palette layer is a plain one.
     let plain = files_alone(&font);
     assert!(list(&plain).is_none());
@@ -188,7 +188,7 @@ fn a_master_layer_the_list_cannot_hold_keeps_its_full_colour() {
         g.layers[0].shapes = shapes;
         g.layers[0].info.attrs.full_color = true;
     }
-    assert!(!has_loss(&font, "full colour") && !has_loss(&font, "drawing attributes"), "{:?}", crate::ufo::info_losses(&font));
+    assert!(!has_loss(&font, "full color") && !has_loss(&font, "drawing attributes"), "{:?}", crate::ufo::info_losses(&font));
     let back = reopened(&font);
     for (name, shapes) in [("A", 1), ("D", 1), ("E", 0)] {
         let layers = &back.glyph(name).unwrap().layers;
@@ -208,10 +208,10 @@ fn a_master_layer_of_several_fills_comes_back_unless_a_glyph_has_the_name_of_a_r
         a.layers[0].info.attrs.full_color = true;
     };
     paint(&mut font, vec![rect(fill(0))]);
-    assert!(!has_loss(&font, "the full colour of master layers"), "{:?}", crate::ufo::info_losses(&font));
+    assert!(!has_loss(&font, "the full color of master layers"), "{:?}", crate::ufo::info_losses(&font));
     assert!(reopened(&font).glyph("A").unwrap().layers[0].info.attrs.full_color);
     paint(&mut font, vec![rect(fill(0)), rect(fill(1))]);
-    assert!(!has_loss(&font, "the full colour of master layers"), "{:?}", crate::ufo::info_losses(&font));
+    assert!(!has_loss(&font, "the full color of master layers"), "{:?}", crate::ufo::info_losses(&font));
     let back = reopened(&font);
     let a = back.glyph("A").unwrap();
     assert_eq!((a.layers.len(), a.layers[0].info.attrs.full_color), (1, true));
@@ -219,7 +219,7 @@ fn a_master_layer_of_several_fills_comes_back_unless_a_glyph_has_the_name_of_a_r
 
     // The run then gets another name, which the reader does not take for a run's.
     font.add_glyph("A.color0", Vec::new(), 600.0).unwrap();
-    assert!(has_loss(&font, "the full colour of master layers"), "{:?}", crate::ufo::info_losses(&font));
+    assert!(has_loss(&font, "the full color of master layers"), "{:?}", crate::ufo::info_losses(&font));
     let back = reopened(&font);
     assert!(!back.glyph("A").unwrap().layers[0].info.attrs.full_color);
     assert_eq!(other_layers(&back, "A").iter().filter(|l| l.info.attrs.full_color).count(), 2);

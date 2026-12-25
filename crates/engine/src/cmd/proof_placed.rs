@@ -11,7 +11,6 @@ use glyphcraft_compile::drawing::shown_outline;
 use glyphcraft_geom::{BezPath, PathEl};
 use glyphcraft_model::Font;
 use glyphcraft_model::alternates::switches_at;
-use glyphcraft_model::axes::design_value;
 use glyphcraft_proof::{Colors as _, MAX_VECTOR_GLYPHS, MAX_VECTOR_SEGMENTS, PageMark, PlacedLetter, PlacedPages, ProofOptions};
 use serde_json::{Map, Value};
 
@@ -373,7 +372,7 @@ impl Placed {
             let (own, location) = match style {
                 Style::Master(id) => {
                     let Ok(master) = font.master(id) else { continue };
-                    let location = (0..font.axes.len()).map(|i| design_value(&master.location, i)).collect();
+                    let location = (0..font.axes.len()).map(|i| master.location.design(&font.axes, i)).collect();
                     (Some(id.as_str()), location)
                 }
                 Style::Location(location) => (None, location.clone()),

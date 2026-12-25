@@ -1,6 +1,7 @@
 //! `font.instance.names` (M7.32): what the exports write, against the fonts they build.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
+use glyphcraft_model::PerAxis;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -20,13 +21,13 @@ fn run(s: &mut Session, id: &str, p: Value) -> Value {
 /// Two masters on a weight axis, three instances and a variable font setting.
 fn family() -> Font {
     let mut f = Font::new("Slice Sans");
-    f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }]);
+    f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }].into();
     let mut masters = (*f.masters).clone();
-    masters[0].location = vec![400.0];
+    masters[0].location = PerAxis::as_read(vec![400.0]);
     let mut bold = masters[0].clone();
     bold.id = "m02".into();
     bold.name = "Bold".into();
-    bold.location = vec![700.0];
+    bold.location = PerAxis::as_read(vec![700.0]);
     masters.push(bold);
     f.masters = Arc::new(masters);
     let glyphs = f
@@ -43,8 +44,13 @@ fn family() -> Font {
         })
         .collect();
     f.glyphs = GlyphTable::from_glyphs(glyphs);
-    let instance =
-        |name: &str, at: f64, bold: bool| Instance { name: name.into(), exports: true, location: vec![at], is_bold: bold, ..Default::default() };
+    let instance = |name: &str, at: f64, bold: bool| Instance {
+        name: name.into(),
+        exports: true,
+        location: PerAxis::as_read(vec![at]),
+        is_bold: bold,
+        ..Default::default()
+    };
     let mut medium = instance("Medium", 550.0, false);
     medium.properties.set("descriptions", "{{{A:width}}} {{{nothing}}}", true);
     f.instances = Arc::new(vec![
@@ -322,6 +328,40 @@ fn designspace_instance_names_in_other_languages_are_exported() {
     let names = answered(entry);
     assert!(names.iter().any(|r| r.0 == 3 && r.1 == 0x411 && r.2 == 1 && r.3 == "\u{30c7}\u{30e5}\u{30aa}"), "{names:?}");
     assert!(names.iter().any(|r| r.0 == 3 && r.1 == 0x407 && r.2 == 2 && r.3 == "Fett"), "{names:?}");
+}
+
+/// The names an autohinted entry has are the compiled font's: with the family suffix of the autohinter, and with neither
+/// suffix nor note where its font programs cannot be built or it may not run.
+#[test]
+fn the_names_have_what_the_autohinter_adds_to_them_only_where_it_runs() {
+    use glyphcraft_engine::model::plist::Value as PlistValue;
+    let hinted = |spoil: &dyn Fn(&mut Font)| {
+        let mut font = family();
+        let first = &mut Arc::make_mut(&mut font.instances)[0];
+        first.params.set("Autohint", PlistValue::Bool(true));
+        first.params.set("TTFAutohint options", PlistValue::String("--detailed-info --family-suffix=-ah".into()));
+        spoil(&mut font);
+        font
+    };
+    let changed = |font: &Font, what: &str| {
+        let out = names_of(font, "Slice", &json!({})).unwrap();
+        let entry = &out["instances"][0];
+        assert_same(font, entry, 0, what);
+        let names = entry["names"].to_string();
+        (names.contains("-ah"), names.contains("TrueType autohinter"))
+    };
+    assert_eq!(changed(&hinted(&|_| {}), "hinted"), (true, true));
+    // Family TT zones that cannot be read leave a font without programs.
+    let unread = hinted(&|f| Arc::make_mut(&mut f.info).params.set("TTFZones", PlistValue::Bool(true)));
+    assert_eq!(changed(&unread, "no programs"), (false, false));
+    let restricted = hinted(&|f| {
+        let bits = glyphcraft_engine::model::plist::Array {
+            items: vec![PlistValue::Number(glyphcraft_engine::model::plist::Number::int(1))],
+            ..Default::default()
+        };
+        Arc::make_mut(&mut f.info).params.set("fsType", PlistValue::Array(bits));
+    });
+    assert_eq!(changed(&restricted, "restricted"), (false, false));
 }
 
 /// An entry exported with the TrueType autohinter's Detailed info gives the version string the compiled font has,

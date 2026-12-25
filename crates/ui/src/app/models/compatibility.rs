@@ -412,7 +412,9 @@ impl Difference {
             Difference::NoPath => format!("{here}: shape {shape} is a path, and {there} has no path in its place"),
             Difference::Segments { node } => format!("{here}: shape {shape} has other segments than on {there} from node {} on", node + 1),
             Difference::Closed => format!("{here}: shape {shape} is open on one layer and closed on the other, {there}"),
-            Difference::Nodes { here: a, there: b } => format!("{here}: shape {shape} has {a} nodes against {b} on {there}"),
+            Difference::Nodes { here: a, there: b } => {
+                format!("{here}: shape {shape} has {a} {nodes} against {b} on {there}", nodes = glyphcraft_model::noun(a, "node", "nodes"))
+            }
             Difference::Turns(degrees) => format!("{here}: this segment of shape {shape} turns by {}° against {there}", degrees.round()),
         }
     }
@@ -464,9 +466,9 @@ fn segment_states(font: &Font, layer: &Layer, others: &[&Layer], notes: &mut usi
     out
 }
 
-/// `path` with its nodes listed from its start node on, as the nodes of two layers correspond.
+/// `path` as the outline has it, with its nodes listed from its start node on, as the nodes of two layers correspond.
 fn from_start(path: &Path) -> Path {
-    let mut out = path.clone();
+    let mut out = path.resolved().into_owned();
     out.nodes.rotate_left(path.start());
     out
 }
@@ -660,14 +662,15 @@ fn probe_links(placed: &[Placed], layers: &[&Layer], current: &Layer, points: &B
 #[allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
 mod tests {
     use glyphcraft_engine::model::{Axis, Font, Glyph, GlyphTable, Layer, Master, Path, Shape};
+    use glyphcraft_model::PerAxis;
 
     use super::{LinkKind, MAX_LINES, model_of, placed_layers, probe_links};
 
     /// Masters Light and Bold; glyph `n` of `light` and `bold` squares, 200 units apart.
     fn font(light: usize, bold: usize) -> Font {
         let mut f = Font::new("Compat");
-        f.axes = std::sync::Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
-        let master = |id: &str, at: f64| Master { id: id.into(), name: id.into(), location: vec![at], ..Master::default() };
+        f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
+        let master = |id: &str, at: f64| Master { id: id.into(), name: id.into(), location: PerAxis::as_read(vec![at]), ..Master::default() };
         f.masters = std::sync::Arc::new(vec![master("Light", 30.0), master("Bold", 120.0)]);
         let mut g = Glyph::new("n");
         for (id, count) in [("Light", light), ("Bold", bold)] {

@@ -48,6 +48,7 @@ mod strokes;
 use std::collections::{HashMap, HashSet};
 
 use glyphcraft_geom::BezPath;
+use glyphcraft_model::master_lists::Stated;
 use glyphcraft_model::param_names::{self, ParamKey};
 use glyphcraft_model::pinned::is_redirected;
 use glyphcraft_model::{Font, ResolvedGlyph, Shape, Target};
@@ -177,7 +178,12 @@ pub fn with_subspace_settings(font: &Font) -> Result<Option<Font>, CompileError>
                 suffix.push_str(&format!("-{}{value}", axis.tag));
             }
         }
-        let mut setting = glyphcraft_model::Instance { name: suffix.clone(), location, kind: Some("variable".into()), ..Default::default() };
+        let mut setting = glyphcraft_model::Instance {
+            name: suffix.clone(),
+            location: font.axes.at(location),
+            kind: Some("variable".into()),
+            ..Default::default()
+        };
         let file = format!("{}-{suffix}", font.family_name).replace(' ', "");
         setting.params.set(names::VARIABLE_FILE_NAME, glyphcraft_model::plist::Value::String(glyphcraft_model::plist::Str::new(file)));
         instances.push(setting);
@@ -244,7 +250,12 @@ pub(crate) fn setting_font(font: &Font, setting: Option<usize>) -> std::borrow::
         return std::borrow::Cow::Borrowed(font);
     }
     let replaced: HashSet<ParamKey<'_>> = passed.iter().copied().map(param_names::key).collect();
-    let param_named = |p: &glyphcraft_model::Param| replaced.contains(&param_names::key(p));
+    // The code pages of the setting take the place of the other bits too, as a master's do.
+    let stated = Stated::of(replaced.iter().map(|(name, _)| &**name), false);
+    let param_named = |p: &glyphcraft_model::Param| {
+        let key = param_names::key(p);
+        stated.covers(&key.0) || replaced.contains(&key)
+    };
     let property_named = |p: &glyphcraft_model::Property| properties.iter().any(|q| q.key == p.key);
     let mut out = font.clone();
     let info = std::sync::Arc::make_mut(&mut out.info);
@@ -491,7 +502,7 @@ fn font_at(
 ) -> Result<Font, CompileError> {
     let origin =
         designspace.origin().and_then(|o| font.masters.get(o.index)).ok_or(CompileError::NotYetImplemented("a designspace without an origin"))?;
-    let mut at = origin.location.clone();
+    let mut at = origin.location.in_order(&font.axes).into_owned();
     for (axis, v) in designspace.axes().iter().zip(&location.0) {
         if at.len() <= axis.font_axis {
             at.resize(axis.font_axis + 1, 0.0);
@@ -512,7 +523,7 @@ fn font_at(
     }
     std::sync::Arc::make_mut(&mut probe.instances).push(glyphcraft_model::Instance {
         name: "intermediate".into(),
-        location: at,
+        location: font.axes.at(at),
         exports: false,
         ..Default::default()
     });
@@ -560,9 +571,8 @@ impl Vertical {
     /// From a layer's own vertical width and origin, each falling back to `metrics`, with the
     /// values `vmtx` would write (`compile.verticalMetrics`).
     fn new(width: Option<f64>, origin: Option<f64>, metrics: &crate::info::GlobalMetrics) -> Vertical {
-        let height = crate::u16_of(width.unwrap_or(metrics.typo_ascender - metrics.typo_descender));
-        let top = crate::i16_of(origin.map_or(metrics.typo_ascender, |o| metrics.typo_ascender - o));
-        Vertical { top: f64::from(top), bottom: f64::from(top) - f64::from(height) }
+        let (top, bottom) = metrics.vertical_box(width, origin);
+        Vertical { top, bottom }
     }
 }
 
@@ -791,7 +801,8 @@ fn variable_font(font: &Font, setting: Option<usize>, options: &Options, var: &V
         .map_err(|e| CompileError::Table { table: "GPOS", message: e.to_string() })?;
 
     let mut resolved = crate::drawing::resolve(&expanded, &Target::Master(origin.id.clone()))?;
-    vnames.apply(&designspace, &mut resolved);
+    vnames.apply(font, setting, &designspace, &mut resolved);
+    notes.append(&mut vnames.warnings);
     // The overrides are laid over the finished font, as ufo2ft's `InfoCompiler` does (MIT): the
     // metrics vary as they do between the masters, whose own values the overrides do not touch.
     let own_metrics =
@@ -846,7 +857,8 @@ fn variable_font(font: &Font, setting: Option<usize>, options: &Options, var: &V
         let code_vmtx = CodeVmtx { values: &code.vmtx, axes: &axis_tags };
         let (outlines, per_glyph, cubic) =
             ctx.build(glyphs, settings, Programs { compiled: programs, own: own_programs }, vertical, Some(&code_vmtx), warnings)?;
-        let mut extra = crate::Extra { post_italic_angle: vnames.post_italic_angle(&designspace, origin_resolved), ..Default::default() };
+        let mut extra =
+            crate::Extra { overlap_compound: true, post_italic_angle: vnames.post_italic_angle(&designspace, origin_resolved), ..Default::default() };
         if flavour == Flavour::Cff {
             let masters = cff2::master_privates(prepared, origin_resolved, &sources, warnings)?;
             let ids: Vec<String> = designspace.masters().iter().map(|m| m.id.clone()).collect();
@@ -1119,7 +1131,8 @@ pub(crate) fn variable_designspace(font: &Font, setting: Option<usize>) -> Resul
     Ok(designspace)
 }
 
-/// The Windows names of the static tables of `resolved` in every language, its tokens as written: `fvar` and `STAT` reuse their IDs.
+/// The Windows names of the static tables of `resolved` in every language, their text as `resolved` holds it: `fvar` and `STAT` reuse
+/// their IDs.
 pub(crate) fn static_names(resolved: &glyphcraft_model::Resolved, style: &str) -> Vec<(NameId, u16, String)> {
     crate::info::derive(resolved, style, &mut Vec::new())
         .names
@@ -1158,6 +1171,8 @@ pub(crate) fn name_tables(
             axis.translations = names::translations(&source.label_names, &mut warnings);
         }
     }
+    let named = names::with_instance_names(font, &mut warnings);
+    let font: &Font = &named;
     let instances = fvar::named_instances(font, designspace, &mut warnings)?;
     let (english, other): (Vec<_>, Vec<_>) = static_names.into_iter().partition(|(_, language, _)| *language == names::ENGLISH);
     let mut allocator = names::NameAllocator::with_static(english.into_iter().map(|(id, _, text)| (id, text)));

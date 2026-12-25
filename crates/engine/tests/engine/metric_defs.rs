@@ -46,13 +46,13 @@ fn two_masters() -> Session {
 fn values(s: &Session, master: &str) -> Vec<(f64, f64)> {
     let font = s.font().unwrap();
     let m = font.master(master).unwrap();
-    (0..font.metrics.len()).map(|i| m.metric_values.get(i).map_or((0.0, 0.0), |v| (v.pos, v.over))).collect()
+    (0..font.metrics.len()).map(|i| m.metric_values.at_place(&font.metrics, i)).map(|v| (v.pos, v.over)).collect()
 }
 
 fn stems(s: &Session, master: &str) -> Vec<f64> {
     let font = s.font().unwrap();
     let m = font.master(master).unwrap();
-    (0..font.stems.len()).map(|i| m.stem_values.get(i).copied().unwrap_or(0.0)).collect()
+    (0..font.stems.len()).map(|i| m.stem_values.at_place(&font.stems, i)).collect()
 }
 
 #[test]

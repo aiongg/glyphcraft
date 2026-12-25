@@ -2,6 +2,7 @@
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 
 use craft::ui::runtime::commands::CommandRef;
+use egui::{Event, Modifiers, PointerButton};
 use serde_json::json;
 
 use crate::dialogs::print::{PageLayout, Paper, Style};
@@ -295,7 +296,7 @@ fn every_weight_stands_below_the_other_under_its_name() {
     let mut t = started();
     go(&mut t, json!({"place": "proof"}));
     write(&mut t, "noh");
-    press(&mut t, "All Styles");
+    press(&mut t, "All Instances");
     assert_eq!(lines(&mut t, "noh").len(), 3, "Light, Medium and Bold");
 }
 
@@ -308,7 +309,7 @@ fn every_style_has_the_other_widths_and_a_press_leads_to_them() {
     t.frames(3);
     go(&mut t, json!({"place": "proof", "weight": 1}));
     write(&mut t, "noh");
-    press(&mut t, "All Styles");
+    press(&mut t, "All Instances");
     let all = lines(&mut t, "noh");
     assert_eq!(all.len(), 5, "Light, Medium and Bold, Narrow Light and Narrow Bold");
     t.ok("ui.click", json!({"element": all[4]}));
@@ -343,7 +344,7 @@ fn letters_without_a_picture_are_named_over_the_page() {
         .unwrap();
     t.frames(3);
     go(&mut t, json!({"place": "proof"}));
-    let (blend, drawing) = ("Drawings don’t blend:", "No drawing:");
+    let (blend, drawing) = ("Masters don’t match:", "No drawing:");
     // The weights are Light, Medium between the drawings, and Bold.
     for (weight, text, says) in [
         (0, "nohH", [None, None]),
@@ -408,10 +409,10 @@ fn a_text_is_kept_in_the_font_until_it_is_removed() {
     let before = steps(&t);
     write(&mut t, "noh\n\nhon");
     assert_eq!((kept(&t, "proof.texts"), steps(&t)), (json!(null), before));
-    keep(&mut t, "Kept in this font");
+    keep(&mut t, "Saved in this font");
     write(&mut t, "ooo");
     assert_eq!((kept(&t, "proof.texts"), steps(&t)), (json!({"own": "ooo"}), before + 2));
-    press(&mut t, "Remove Text");
+    press(&mut t, "Delete Text");
     assert_eq!((kept(&t, "proof.texts"), steps(&t)), (json!(null), before + 3));
     t.ok("ui.menu.invoke", json!({"command": "edit.undo"}));
     t.frames(3);
@@ -436,7 +437,7 @@ fn remove_text_takes_what_shows_and_undo_brings_it_back() {
         let (shown, before) = (font.or(own).unwrap(), kept_now(&t));
         assert_eq!(lines(&mut t, shown).len(), 1, "{font:?} {own:?}");
 
-        press(&mut t, "Remove Text");
+        press(&mut t, "Delete Text");
         let stays = own.filter(|_| font.is_some() && own != font);
         assert_eq!(kept_now(&t), (json!(null), texts(stays)), "{font:?} {own:?}");
         assert_eq!(lines(&mut t, shown).len(), 0, "{font:?} {own:?}");
@@ -459,16 +460,16 @@ fn a_removed_text_follows_undo_and_redo() {
     type Then = (&'static str, Option<&'static str>, Option<&'static str>, bool);
     let (ooo, hon, noh) = (Some("ooo"), Some("hon"), Some("noh"));
     let cases: [(Option<&str>, Option<&str>, &[Then]); 8] = [
-        (ooo, ooo, &[("Remove Text", None, None, false), ("Undo", ooo, ooo, false), ("Redo", None, None, false), ("Undo", ooo, ooo, false)]),
-        (ooo, hon, &[("Remove Text", None, hon, false), ("Undo", ooo, hon, false), ("Redo", None, hon, false)]),
-        (None, hon, &[("Remove Text", None, None, false), ("Undo", None, hon, false), ("Redo", None, None, false), ("Undo", None, hon, false)]),
-        (None, hon, &[("Remove Text", None, None, false), ("type", None, noh, false), ("Undo", None, hon, false), ("Redo", None, noh, false)]),
-        (ooo, ooo, &[("Remove Text", None, None, false), ("type", None, noh, false), ("Undo", ooo, ooo, false), ("Redo", None, noh, false)]),
+        (ooo, ooo, &[("Delete Text", None, None, false), ("Undo", ooo, ooo, false), ("Redo", None, None, false), ("Undo", ooo, ooo, false)]),
+        (ooo, hon, &[("Delete Text", None, hon, false), ("Undo", ooo, hon, false), ("Redo", None, hon, false)]),
+        (None, hon, &[("Delete Text", None, None, false), ("Undo", None, hon, false), ("Redo", None, None, false), ("Undo", None, hon, false)]),
+        (None, hon, &[("Delete Text", None, None, false), ("type", None, noh, false), ("Undo", None, hon, false), ("Redo", None, noh, false)]),
+        (ooo, ooo, &[("Delete Text", None, None, false), ("type", None, noh, false), ("Undo", ooo, ooo, false), ("Redo", None, noh, false)]),
         (
             None,
             hon,
             &[
-                ("Remove Text", None, None, false),
+                ("Delete Text", None, None, false),
                 ("widen", None, None, true),
                 ("Undo", None, None, false),
                 ("Undo", None, hon, false),
@@ -481,7 +482,7 @@ fn a_removed_text_follows_undo_and_redo() {
             None,
             hon,
             &[
-                ("Remove Text", None, None, false),
+                ("Delete Text", None, None, false),
                 ("undo elsewhere", None, None, false),
                 ("widen", None, None, true),
                 ("Undo", None, None, false),
@@ -494,7 +495,7 @@ fn a_removed_text_follows_undo_and_redo() {
             hon,
             &[
                 ("trim", None, None, false),
-                ("Remove Text", None, None, false),
+                ("Delete Text", None, None, false),
                 ("widen", None, None, true),
                 ("Undo", None, None, false),
                 ("Undo", None, hon, false),
@@ -545,6 +546,48 @@ fn a_removed_text_follows_undo_and_redo() {
     }
 }
 
+/// What went with Remove Text follows the removal's own step, not one made after it; a removal that was turned away has
+/// none, and follows no later step of the same name.
+#[test]
+fn a_removed_text_keeps_to_the_step_of_its_removal() {
+    let ooo = json!({"own": "ooo"});
+    for refused in [false, true] {
+        let mut t = started();
+        t.ok("engine.execute", json!({"command": "font.record.set", "params": {"name": "proof.texts", "value": ooo}}));
+        go(&mut t, json!({"place": "proof"}));
+        t.app.places.as_mut().unwrap().first.made.get_mut("proof").unwrap().take_work("proof.texts", &ooo);
+        restore(&mut t, json!({"text": "own"}));
+        let computer = |t: &TestApp| t.app.places.as_ref().unwrap().first.made["proof"].work().remove(0).1;
+        let at = rect(&mut t, "Delete Text").center();
+        let button = |pressed| Event::PointerButton { pos: at, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
+        t.frame_with(vec![Event::PointerMoved(at), button(true)]);
+        t.frames(2);
+        t.frame_with(vec![button(false)]);
+        assert!(!t.app.sent.is_empty(), "the removal is on its way");
+
+        // Before the next frame of the window, the removal is turned away, or runs and another step comes after it.
+        let width = json!({"glyphs": ["o"], "value": 700});
+        if refused {
+            t.app.sent.clear();
+            t.frames(4);
+            let later = json!({"label": "Delete Text", "steps": [{"command": "spacing.setWidth", "params": width}]});
+            t.app.session.execute("command.batch", &later).unwrap();
+        } else {
+            t.app.drain();
+            t.app.session.execute("spacing.setWidth", &width).unwrap();
+        }
+        t.frames(4);
+        t.ok("engine.execute", json!({"command": "edit.undo"}));
+        t.frames(4);
+        assert_eq!(computer(&t), json!({}), "the later step was taken back, refused: {refused}");
+        if !refused {
+            t.ok("engine.execute", json!({"command": "edit.undo"}));
+            t.frames(4);
+            assert_eq!((kept(&t, "proof.texts"), computer(&t)), (ooo.clone(), ooo.clone()));
+        }
+    }
+}
+
 /// Undo of Remove Text says that it set aside what was typed since, and how long Redo has it: not after a new text.
 #[test]
 fn undo_says_that_it_set_a_text_aside() {
@@ -552,7 +595,7 @@ fn undo_says_that_it_set_a_text_aside() {
         let mut t = started();
         go(&mut t, json!({"place": "proof"}));
         write(&mut t, "hon");
-        press(&mut t, "Remove Text");
+        press(&mut t, "Delete Text");
         if typed {
             write(&mut t, "noh");
         }
@@ -611,7 +654,7 @@ fn texts_of_former_pages_stand_under_my_texts() {
         kept["capitals"] = json!(now);
         assert_eq!(work(&t), kept);
     }
-    press(&mut t, "Remove Text");
+    press(&mut t, "Delete Text");
     kept.as_object_mut().unwrap().remove("capitals");
     assert_eq!((work(&t), lines(&mut t, "noh").len()), (kept, 1));
 }

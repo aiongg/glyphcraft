@@ -30,7 +30,7 @@ pub mod tools;
 
 use craft::behavior::CanvasView;
 use craft::behavior::CursorIcon;
-use craft::behavior::kurbo::Size;
+use craft::behavior::kurbo::{Affine, Size};
 use craft::keymap::Mods;
 use craft::ui::canvas::{Canvas, CanvasTool, NavigationOptions, NoTool, ToolHost, ViewTarget, WheelScheme, canvas_space, tool_pass};
 use craft::ui::contract::{Bind, ShowContainer as _, Tracked};
@@ -58,6 +58,8 @@ pub struct Display {
     pub path_direction: bool,
     pub metrics: bool,
     pub metrics_names: bool,
+    /// The bands of the alignment zones in Edit (`view.showAlignmentZones`).
+    pub alignment_zones: bool,
     pub background: bool,
     pub anchors: bool,
     pub bounding_box: bool,
@@ -105,6 +107,7 @@ impl Default for Display {
             path_direction: false,
             metrics: true,
             metrics_names: false,
+            alignment_zones: true,
             background: true,
             anchors: true,
             bounding_box: false,
@@ -183,6 +186,8 @@ impl ActiveTool for NoTool {}
 pub struct CanvasProps<'a> {
     /// The canvas view: view state the canvas writes back.
     pub view: &'a mut CanvasView,
+    /// The place of the edited glyph in the letter that `view` is of, while it is open there (`ViewState::place`).
+    pub placed: Option<Affine>,
     pub model: &'a Tracked<CanvasModel>,
     pub tokens: &'a Tokens,
     pub display: Display,
@@ -257,7 +262,7 @@ pub fn show(ui: &mut Ui, props: &mut CanvasProps<'_>, sent: &mut Vec<Msg>) -> eg
     }
     let (model, tokens, display, edit_background, tool_view, text, hinting) =
         (props.model, props.tokens, props.display, props.edit_background, props.tools, props.text, props.hinting);
-    let under = props.under;
+    let (under, placed) = (props.under, props.placed);
     let overlay_data = props.overlays;
     let note = &mut *props.note;
     let anchor = &mut *props.anchor;
@@ -277,7 +282,7 @@ pub fn show(ui: &mut Ui, props: &mut CanvasProps<'_>, sent: &mut Vec<Msg>) -> eg
     let shown = canvas.show(ui, |ui, body| {
         let Some(space) = canvas_space(&Env::of(ui).view()) else { return };
         let painter = ui.painter_at(space.view.rect);
-        let camera = Camera::new(space.view, top);
+        let camera = Camera::new(space.view, top).placed(placed);
         shown_by = Some(camera);
         let cx = PaintCx {
             painter: &painter,

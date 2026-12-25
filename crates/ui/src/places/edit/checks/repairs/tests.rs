@@ -7,7 +7,7 @@ use std::time::Duration;
 use glyphcraft_model::{Font, Shape};
 use serde_json::{Value, json};
 
-use super::{Desk, Pressed, Running};
+use super::{Anew, Chosen, Desk, Digest, Pressed, Ready, Running, Scope, found};
 use crate::places::testing::{font, go, said, started};
 use crate::testing::TestApp;
 
@@ -60,20 +60,24 @@ fn state(t: &TestApp, id: u64) -> Option<(Arc<Font>, usize)> {
     Some((Arc::clone(&doc.font), doc.history.undo.len()))
 }
 
-/// The font as the repair makes it, and its replies.
-fn repaired(t: &TestApp, calls: &[Value]) -> (Vec<Value>, Arc<Font>) {
+/// What the repair does, and the font as it makes it.
+fn repaired(t: &TestApp, calls: &[Value]) -> (Digest, Arc<Font>) {
     let mut away = t.app.session.detached().unwrap().session();
-    let replies = calls.iter().map(|call| away.execute("audit.fix", call).unwrap()).collect();
-    (replies, Arc::clone(&away.doc().unwrap().font))
+    let mut told = Digest::default();
+    for call in calls {
+        let reply = away.execute("audit.fix", call).unwrap();
+        told.add(call, &reply);
+    }
+    (told, Arc::clone(&away.doc().unwrap().font))
 }
 
 /// A press of Fix, whose work ends when the second part is called, or with `all` one of Fix all, whose font is there.
 fn press(t: &mut TestApp, all: bool) -> (Option<Desk>, Box<dyn FnOnce()>) {
     let calls = vec![json!({"checks": ["check.outlines.openPath"], "safeOnly": false, "keepOriginal": "none"})];
     let made = repaired(t, &calls);
-    let ready = all.then(|| (t.app.session.active().unwrap().revision, Arc::clone(&made.1)));
+    let ready = all.then(|| Ready { at: t.app.session.active().unwrap().revision, font: Arc::clone(&made.1), told: made.0.clone() });
     let mut places = t.app.places.take().unwrap();
-    places.repairs.press(&t.app, Pressed { label: "Fix".into(), calls, ready });
+    places.repairs.press(&t.app, Pressed { label: "Fix".into(), calls, anew: Anew::Calls, told: Digest::default(), ready });
     let mut out: (Option<Desk>, Box<dyn FnOnce()>) = (None, Box::new(|| {}));
     if !all {
         let (running, land) = Running::held();
@@ -116,6 +120,7 @@ fn a_repair_lands_in_its_font_as_it_was_at_the_press_or_not_at_all() {
 
             let told = said(&mut t);
             assert_eq!(told.as_str() == Some(LATE), late, "{case}: {told}");
+            assert_eq!(told.as_str() == Some("Fixed in 1 glyph."), !late && then != Then::Close, "{case}: {told}");
             if let Some((other, font)) = other {
                 let (now, steps) = state(&t, other).unwrap();
                 assert!(Arc::ptr_eq(&now, &font) && steps == 0, "{case}: the other font stays as it is");
@@ -153,7 +158,7 @@ fn repairs_pressed_one_after_the_other_all_land() {
     let mut places = t.app.places.take().unwrap();
     for check in ["check.outlines.openPath", "check.outlines.openPath"] {
         let calls = vec![json!({"checks": [check], "safeOnly": false, "keepOriginal": "none"})];
-        places.repairs.press(&t.app, Pressed { label: "Fix".into(), calls, ready: None });
+        places.repairs.press(&t.app, Pressed { label: "Fix".into(), calls, anew: Anew::Calls, told: Digest::default(), ready: None });
     }
     t.app.places = Some(places);
     for _ in 0..600 {
@@ -167,4 +172,91 @@ fn repairs_pressed_one_after_the_other_all_land() {
     assert!(closed(&font));
     // The second had nothing left to do, and was not late.
     assert_eq!((count, said(&mut t).as_str()), (steps + 1, Some("Nothing could be fixed")));
+}
+
+/// Fix All behind another repair stands on a font that was not tried. It is tried then, and says what is left after its last
+/// round. The o has two shapes that run the same way round.
+#[test]
+fn fix_all_of_a_font_that_was_not_tried_is_tried_first() {
+    let mut t = started();
+    t.app
+        .session
+        .edit("a hole", |font| {
+            for layer in &mut font.glyph_mut("o")?.layers {
+                let mut inner = layer.shapes[0].clone();
+                if let Shape::Path(path) = &mut inner {
+                    for node in &mut path.nodes {
+                        (node.x, node.y) = (node.x * 0.5 + 125.0, node.y * 0.5 + 125.0);
+                    }
+                }
+                layer.shapes.push(inner);
+            }
+            Ok(())
+        })
+        .unwrap();
+    let id = t.app.session.active().unwrap().id;
+    let steps = state(&t, id).unwrap().1;
+    let mut places = t.app.places.take().unwrap();
+    let pressed = Pressed { label: "Fix All".into(), calls: Vec::new(), anew: Anew::All(vec![Scope::Source]), told: Digest::default(), ready: None };
+    places.repairs.press(&t.app, pressed);
+    t.app.places = Some(places);
+    for _ in 0..600 {
+        t.frame();
+        if t.app.places.as_ref().unwrap().repairs.queue.is_empty() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(state(&t, id).unwrap().1, steps + 1);
+    let told = said(&mut t);
+    assert!(told.as_str().is_some_and(|told| told.starts_with("Fixed in 1 glyph.")), "{told}");
+}
+
+/// Fix behind another repair looks for its kind again: of n and o, which it was pressed for, only o is still open.
+#[test]
+fn fix_behind_another_repair_is_about_what_is_still_there() {
+    let mut t = faulty();
+    t.app
+        .session
+        .edit("another open line", |font| {
+            for layer in &mut font.glyph_mut("o")?.layers {
+                if let Some(Shape::Path(path)) = layer.shapes.first_mut() {
+                    path.closed = false;
+                }
+            }
+            Ok(())
+        })
+        .unwrap();
+    let id = t.app.session.active().unwrap().id;
+    let steps = state(&t, id).unwrap().1;
+    let mut away = t.app.session.detached().unwrap().session();
+    let kinds = found::look(&mut away, &Desk::alone(), &Scope::Source, None).unwrap().kinds;
+    let kind = kinds.iter().find(|kind| kind.check == "check.outlines.openPath").unwrap();
+    let letters: Vec<usize> = (0..kind.letters.len()).collect();
+    assert_eq!(letters.len(), 2);
+    let mut places = t.app.places.take().unwrap();
+    let first = json!({"checks": ["check.outlines.openPath"], "glyphs": ["n"], "safeOnly": false, "keepOriginal": "none"});
+    let chosen = Chosen::of(kind, Some(&letters), vec![Scope::Source]);
+    // Without calls of its own the second repairs only what it finds.
+    for (calls, anew) in [(vec![first], Anew::Calls), (Vec::new(), Anew::One(chosen))] {
+        places.repairs.press(&t.app, Pressed { label: "Fix".into(), calls, anew, told: Digest::default(), ready: None });
+    }
+    t.app.places = Some(places);
+    for _ in 0..600 {
+        t.frame();
+        if t.app.places.as_ref().unwrap().repairs.queue.is_empty() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let (font, count) = state(&t, id).unwrap();
+    assert_eq!((count, said(&mut t).as_str()), (steps + 2, Some("Fixed in 1 glyph.")));
+    let o = font.glyph("o").unwrap();
+    assert!(
+        closed(&font)
+            && o.layers
+                .iter()
+                .filter(|layer| layer.is_master_layer())
+                .all(|layer| matches!(layer.shapes.first(), Some(Shape::Path(path)) if path.closed))
+    );
 }

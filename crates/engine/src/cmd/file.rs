@@ -33,7 +33,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Open…",
             ["File"],
             Some("Cmd+O"),
-            "{path: string, face?: number, faces?: [number], keepGlyphNames?: bool, layer?: string, module?: id, params?: object} open a font as a new document. A format module reads the file when `module` names one, or when the path's extension is one an installed format module opens (params: the module's parameters); its document opens view-only, is not renamed or aligned, and its Import Font and Import Master parameters are not read; the reply then has module. Otherwise the file is recognised by content: a .glyphcraft file, a .glyphs file (format versions 2 to 4), a .glyphspackage folder, a UFO folder (versions 2 and 3), a .designspace file with the UFOs it names (one document, a master per source), or a compiled font (TrueType, OpenType with CFF, a collection member chosen by face, WOFF, WOFF2). A compiled font opens view-only: save it with Save As to a source format. A collection of several fonts needs face (collection.list gives the members); each member opens as its own document, titled with its family and style. faces (two or more member numbers) opens those members as the masters of one document instead: the first is the default master, a Weight axis and a Width axis are made wherever the members OS/2 classes differ, kerning follows each member, and the OpenType features are the first member. Members must have the same units per em and glyphs with compatible outlines, and no two the same classes, or nothing opens. A UFOZ is saved back as a UFOZ. GlyphData*.xml files beside the source and in an Info folder beside it add to the glyph data for this document, unless the font's Ignore custom GlyphData file parameter is on. Opening moves no component and changes no width: in a UFO, a designspace or a compiled font, a composite that is where automatic alignment puts it (within half a unit) follows its bases from then on, one that alignment would only raise or lower is aligned horizontally only, and one that it would move sideways or make wider gets its alignment turned off (unaligned counts the glyphs of the last two kinds; a UFO gets that written only where opening the file again would not work it out); with the user setting user.disableAutomaticAlignmentForImportedFiles on, the font's Disable Automatic Alignment option is switched on too, unless it was switched off in GlyphCraft and saved with the font. A compiled font has its glyphs renamed to the nice names the glyph data gives their names (`uni0041` becomes `A`), keeping their places and code points (renamed counts them); a glyph whose name feature code or other text uses keeps it, with a warning. A UFO or designspace keeps its names, unless keepGlyphNames is false. keepGlyphNames (default for a compiled font: the user setting user.keepGlyphNamesFromImportedFiles) or the font's Use Custom Naming option keeps the file's names. layer reads another glyph layer of a UFO, UFOZ or designspace in place of the default one, for each glyph that has it (its outlines, anchors, advance and hints; where it draws another outline than the default layer and has no hints, the default layer's are left out, with a warning): the name of a UFO layer, default, or processed for the layer of processed glyphs that PostScript tools write beside it, which may be missing. warnings lists what reading the file left out (the tables of a compiled font that are not read, the parts of a source that could not be read) and the glyph data files that could not be used. A Type 1 font (.pfa or .pfb) also reads the kerning of the AFM file beside it (the same name with .afm), else of the PFM file (.pfm), into its default master as glyph pairs when the read roots allow that file; the file's widths are ignored, a file that cannot be read or whose pairs name glyphs the font lacks is told in warnings, and metricsFrom is its name. A .glyphcraftproject file opens as a project, as project.open does, with its reply → {title, path, format, version?, glyphs, masters, viewOnly, face?, unaligned, renamed, metricsFrom?, warnings}",
+            "{path: string, face?: number, faces?: [number], keepGlyphNames?: bool, layer?: string, module?: id, params?: object} open a font as a new document. A format module reads the file when `module` names one, or when the path's extension is one an installed format module opens (params: the module's parameters); its document opens view-only, is not renamed or aligned, and its Import Font and Import Master parameters are not read; the reply then has module. Otherwise the file is recognized by content: a .glyphcraft file, a .glyphs file (format versions 2 to 4), a .glyphspackage folder, a UFO folder (versions 2 and 3), a .designspace file with the UFOs it names (one document, a master per source), or a compiled font (TrueType, OpenType with CFF, a collection member chosen by face, WOFF, WOFF2). A compiled font opens view-only: save it with Save As to a source format. A collection of several fonts needs face (collection.list gives the members); each member opens as its own document, titled with its family and style. faces (two or more member numbers) opens those members as the masters of one document instead: the first is the default master, a Weight axis and a Width axis are made wherever the members OS/2 classes differ, kerning follows each member, and the OpenType features are the first member. Members must have the same units per em and glyphs with compatible outlines, and no two the same classes, or nothing opens. A UFOZ is saved back as a UFOZ. GlyphData*.xml files beside the source and in an Info folder beside it add to the glyph data for this document, unless the font's Ignore custom GlyphData file parameter is on. Opening moves no component and changes no width: in a UFO, a designspace or a compiled font, a composite that is where automatic alignment puts it (within half a unit) follows its bases from then on, one that alignment would only raise or lower is aligned horizontally only, and one that it would move sideways or make wider gets its alignment turned off (unaligned counts the glyphs of the last two kinds; a UFO gets that written only where opening the file again would not work it out); with the user setting user.disableAutomaticAlignmentForImportedFiles on, the font's Disable Automatic Alignment option is switched on too, unless it was switched off in GlyphCraft and saved with the font. A compiled font has its glyphs renamed to the nice names the glyph data gives their names (`uni0041` becomes `A`), keeping their places and code points (renamed counts them); a glyph whose name feature code or other text uses keeps it, with a warning. A UFO or designspace keeps its names, unless keepGlyphNames is false. keepGlyphNames (default for a compiled font: the user setting user.keepGlyphNamesFromImportedFiles) or the font's Use Custom Naming option keeps the file's names. layer reads another glyph layer of a UFO, UFOZ or designspace in place of the default one, for each glyph that has it (its outlines, anchors, advance and hints; where it draws another outline than the default layer and has no hints, the default layer's are left out, with a warning): the name of a UFO layer, default, or processed for the layer of processed glyphs that PostScript tools write beside it, which may be missing. warnings lists what reading the file left out (the tables of a compiled font that are not read, the parts of a source that could not be read) and the glyph data files that could not be used. A Type 1 font (.pfa or .pfb) also reads the kerning of the AFM file beside it (the same name with .afm), else of the PFM file (.pfm), into its default master as glyph pairs when the read roots allow that file; the file's widths are ignored, a file that cannot be read or whose pairs name glyphs the font lacks is told in warnings, and metricsFrom is its name. A .glyphcraftproject file opens as a project, as project.open does, with its reply → {title, path, format, version?, glyphs, masters, viewOnly, face?, unaligned, renamed, metricsFrom?, warnings}",
             always,
             open
         ).files(const { &[FileParam::read("path")] }),
@@ -51,7 +51,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Save As…",
             ["File"],
             Some("Cmd+Shift+S"),
-            "{path: string, format?: \"glyphcraft\"|\"glyphs\"|\"glyphspackage\"|\"ufo\"|\"ufoz\"|\"designspace\", version?: 2|3|4, compress?: bool, dropNewer?: bool, masterDir?: string, instanceDir?: string, familyName?: string, normalize?: bool, force?: bool|\"path\"|\"changed\", smartComponents?: \"components\"|\"outlines\", strict?: bool, layer?: string, includedFiles?: \"write\"|\"leave\", replaceIncluded?: [string]} write the document to a new file and make that its file; format defaults to the path's extension, version to the one the document has (3 for a new document; .glyphs has 2 to 4, UFO 2 and 3); another version converts the document, which then has that version, and losses lists what the version cannot hold. A single UFO holds one master; a UFOZ is a UFO in a ZIP archive, under a folder named after the file; a designspace writes a UFO per master beside it. masterDir and instanceDir (designspace): the folder, beside the designspace, the master UFOs and the instance UFOs go into (a UFO Filename parameter names an instance file; the instance default is its own folder name instance_ufos is replaced); familyName: the family name the document and the master file names take, and the style-linked families that styles state for the old name go along; normalize: write the document from the model, with generated master file names, not patched into the text it was read from. compress: gzip a .glyphcraft file (default: as it was opened; a document that has no .glyphcraft file of its own is compressed when it is larger than the setting files.compressNativeAbove, in bytes). dropNewer: a document read from a .glyphcraft file of a newer format version is view-only; writing it as .glyphcraft again drops the keys this build does not know and is refused until this is true. No save of such a document writes over a file of a newer version. smartComponents (UFO, UFOZ and designspace): \"components\" (default) keeps smart, corner, cap, segment, brush and pinned data in the glyphs and their lib; \"outlines\" draws all of them into the paths, as file.exportUfo's decomposeSmartStuff does; the document keeps them. losses lists what the format cannot hold; strict: true refuses instead, writing nothing. In the window a person's Save As asks first (file.lossReport), unless strict is given. Image files follow: those layers name in a UFO's images folder go into `<name> images/` beside a .glyphs, package or .glyphcraft file, and from a document or font that is not a UFO's, those layers name go into a UFO's images folder as PNG files; a file with other content is never replaced. A save over the document's own file refuses, as file.save does, when that file changed on disk. A designspace save refuses, naming the path and writing nothing, when the .designspace or a UFO it would replace is one the document neither read nor wrote, or that changed since; force: true replaces all of them; force: \"path\" replaces the file at path and the UFOs it names, and still refuses any other (for a caller whose user has chosen to replace that file); force: \"changed\" is \"path\" that also replaces the document's own file and UFOs when they changed on disk. The other formats replace what is at path. includedFiles and replaceIncluded are as in file.save. → {path, format, version?, bytes, filesWritten, filesRemoved, losses, includedFilesWritten?, includedFilesUnsaved?, includedFilesBrought?, includedFilesLeft?: [{include, why}], warnings?: [string]}",
+            "{path: string, format?: \"glyphcraft\"|\"glyphs\"|\"glyphspackage\"|\"ufo\"|\"ufoz\"|\"designspace\", version?: 2|3|4, compress?: bool, dropNewer?: bool, masterDir?: string, instanceDir?: string, familyName?: string, normalize?: bool, force?: bool|\"path\"|\"changed\", smartComponents?: \"components\"|\"outlines\", strict?: bool, layer?: string, includedFiles?: \"write\"|\"leave\", replaceIncluded?: [string]} write the document to a new file and make that its file; format defaults to the path's extension, version to the one the document has (3 for a new document; .glyphs has 2 to 4, UFO 2 and 3); another version converts the document, which then has that version, and losses lists what the version cannot hold. A single UFO holds one master; a UFOZ is a UFO in a ZIP archive, under a folder named after the file; a designspace writes a UFO per master beside it. masterDir and instanceDir (designspace): the folder, beside the designspace, the master UFOs and the instance UFOs go into (a UFO Filename parameter names an instance file; the instance default is its own folder name instance_ufos is replaced); familyName: the family name the document and the master file names take, and the style-linked families that instances state for the old name go along; normalize: write the document from the model, with generated master file names, not patched into the text it was read from. compress: gzip a .glyphcraft file (default: as it was opened; a document that has no .glyphcraft file of its own is compressed when it is larger than the setting files.compressNativeAbove, in bytes). dropNewer: a document read from a .glyphcraft file of a newer format version is view-only; writing it as .glyphcraft again drops the keys this build does not know and is refused until this is true. No save of such a document writes over a file of a newer version. smartComponents (UFO, UFOZ and designspace): \"components\" (default) keeps smart, corner, cap, segment, brush and pinned data in the glyphs and their lib; \"outlines\" draws all of them into the paths, as file.exportUfo's decomposeSmartStuff does; the document keeps them. losses lists what the format cannot hold; strict: true refuses instead, writing nothing. In the window a person's Save As asks first (file.lossReport), unless strict is given. Image files follow: those layers name in a UFO's images folder go into `<name> images/` beside a .glyphs, package or .glyphcraft file, and from a document or font that is not a UFO's, those layers name go into a UFO's images folder as PNG files; a file with other content is never replaced. A save over the document's own file refuses, as file.save does, when that file changed on disk. A designspace save refuses, naming the path and writing nothing, when the .designspace or a UFO it would replace is one the document neither read nor wrote, or that changed since; force: true replaces all of them; force: \"path\" replaces the file at path and the UFOs it names, and still refuses any other (for a caller whose user has chosen to replace that file); force: \"changed\" is \"path\" that also replaces the document's own file and UFOs when they changed on disk. The other formats replace what is at path. includedFiles and replaceIncluded are as in file.save. → {path, format, version?, bytes, filesWritten, filesRemoved, losses, includedFilesWritten?, includedFilesUnsaved?, includedFilesBrought?, includedFilesLeft?: [{include, why}], warnings?: [string]}",
             has_doc,
             save_as
         ).files(const { &[FileParam::write("path")] }).writes_files(),
@@ -163,15 +163,17 @@ pub(super) fn open(s: &mut Session, p: &Value) -> Result<Value> {
         Some(name) => with_layer(&p, font, name, &mut warnings)?,
         None => font,
     };
+    // What is wrong with the files beside the source is said when the document gets them.
+    let data = crate::project::glyph_data_for(&s.user_glyph_data, &font, &path, &mut Vec::new())?;
     // A module's font cannot make the host read other files.
     let font = match &module {
         Some(_) => font,
-        None => crate::linked::resolve(&font, Some(&path), &mut warnings)?.unwrap_or(font),
+        None => crate::linked::resolve(&font, Some(&path), &data, &mut warnings)?.unwrap_or(font),
     };
     // A native file holds its composites' alignment and its glyphs' names, whatever format its
     // font was first read from.
     let as_written = native || module.is_some();
-    let (font, unaligned) = if as_written { (font, 0) } else { super::shared::keep_placement(s, font) };
+    let (font, unaligned) = if as_written { (font, 0) } else { super::shared::keep_placement(s, &data, font) };
     // A source keeps its names, so that saving it changes only what was edited.
     let keep_names = keep_names.unwrap_or(by_setting || glyphcraft_model::is_ufo_family(font.source.format));
     let glyph_data = crate::glyph_data::source_files(&path, &mut warnings);
@@ -284,9 +286,14 @@ fn without_newer(p: &Params, newer: crate::NewerFile, font: &Font) -> Result<(Fo
     let (bare, dropped) = glyphcraft_format::without_unknown_keys(font)?;
     if dropped > 0 && !newer.drop_accepted && !p.bool_or("dropNewer", false)? {
         return Err(p.bad(format!(
-            "{}. Saving writes version {} and drops {dropped} keys this build does not know; pass dropNewer: true to save without them",
+            "{}. Saving writes version {} and drops {dropped} {keys}",
             crate::io::newer_than_this(newer.version),
-            glyphcraft_format::VERSION
+            glyphcraft_format::VERSION,
+            keys = glyphcraft_model::noun(
+                dropped,
+                "key this build does not know; pass dropNewer: true to save without it",
+                "keys this build does not know; pass dropNewer: true to save without them"
+            )
         )));
     }
     let loss = (dropped > 0).then(|| newer_entry(dropped));
@@ -343,7 +350,7 @@ pub(super) fn with_layer(p: &Params, mut font: Font, name: &str, warnings: &mut 
     }
     if unhinted > 0 {
         warnings.push(format!(
-            "the default layer's hints were left out of {unhinted} glyphs: they are for its outlines, and the layer `{wanted}` draws others and has no hints"
+            "the default layer's hints were left out of {unhinted} {glyphs}: they are for its outlines, and the layer `{wanted}` draws others and has no hints", glyphs = glyphcraft_model::noun(unhinted, "glyph", "glyphs")
         ));
     }
     if !found && name != "processed" {
@@ -485,6 +492,7 @@ fn write_document(
     }
     format.check_font(&s.doc()?.font)?;
     let assets = s.assets();
+    let data = s.glyph_data()?;
     let compress_above = s.settings().get(COMPRESS_ABOVE).ok().and_then(|v| v.as_f64()).unwrap_or(0.0);
     let doc = s.doc()?;
     let newer = doc.ext::<crate::NewerFile>().copied();
@@ -559,7 +567,7 @@ fn write_document(
         losses.extend(smart.dropped.iter().cloned());
         refuse_losses(p, format.name(), &losses)?;
     }
-    let save = io::prepare_save(written, &path, format)?;
+    let save = io::prepare_save(written, &data, &path, format)?;
     let mut kept = unchanged_own_files(doc);
     let mut own = kept.clone();
     own.extend(unchanged_known_files(doc, false));
@@ -618,7 +626,8 @@ fn write_document(
     doc.title = path.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| doc.title.clone());
     let after = layered.filter(|own| !own.same_as(&font)).map_or_else(|| font.clone(), Arc::new);
     let before = std::mem::replace(&mut doc.font, Arc::clone(&after));
-    doc.saved = font;
+    doc.ids.go_on_past(&font, &before);
+    doc.set_saved(font);
     let unsaved = doc.modified();
     doc.set_ext(crate::WrittenUfos(ufos));
     doc.set_file_format(format.source());
@@ -676,7 +685,10 @@ fn keep_version(s: &Session, path: &std::path::Path, next: &Font) -> Option<Stri
     let own = s.active().filter(|doc| doc.path.as_deref() == Some(path));
     let through = own.and_then(|doc| doc.ext::<crate::OpenedThrough>());
     let (previous, _) = super::external_changes::read_original(s, path, through).ok()?;
-    if crate::stated_placement::comparable(&previous).same_as(&crate::stated_placement::comparable(next)) {
+    let data = crate::project::glyph_data_for(&s.user_glyph_data, &previous, path, &mut Vec::new()).ok()?;
+    // The document's metrics and axes may have other numbers than those of a font just read.
+    let (previous_read, next_read) = (crate::stated_placement::comparable(&previous, &data), crate::stated_placement::comparable(next, &data));
+    if previous_read.as_file().same_as(&next_read.as_file()) {
         return None;
     }
     crate::versions::keep(dir, path, &previous, &crate::versions::Limits::default()).err()
@@ -698,6 +710,9 @@ fn with_written_layer(p: &Params, doc: &crate::DocState, name: &str, format: cra
     if native || !glyphcraft_model::is_ufo_family(font.source.format) {
         return Err(p.bad("`layer` applies to a document read from a UFO, UFOZ or designspace"));
     }
+    // It becomes the saved state of the document.
+    let mut ids = doc.ids;
+    font = ids.of_document(&font, &[&doc.font, &doc.saved]).into_owned();
     if name == "default" {
         return Err(p.bad("`layer` names a layer other than the default one, which a save writes anyway"));
     }
@@ -714,6 +729,7 @@ fn with_written_layer(p: &Params, doc: &crate::DocState, name: &str, format: cra
         for master in glyph.layers.iter().filter(|l| l.is_master_layer()) {
             let id = format!("{}#{wanted}", master.master);
             let mut layer = master.clone();
+            layer.forget_ids();
             layer.id = id.clone();
             layer.info.name = Some(wanted.to_string());
             let at = target.layers.iter().position(|l| l.id == id);
@@ -732,6 +748,7 @@ fn with_written_layer(p: &Params, doc: &crate::DocState, name: &str, format: cra
         }
         written += 1;
     }
+    ids.number_state(&mut font, &doc.font);
     Ok((font, json!({"name": wanted, "glyphs": written, "skipped": skipped})))
 }
 
@@ -783,12 +800,13 @@ pub(super) struct Images<'a> {
 /// family is written in (the one asked for, else the document's, else 3 for both) and the format it
 /// is then read from, with the files beside its source where the format keeps them
 /// ([`crate::io::place_files`]), the advances a UFO or designspace has ([`crate::io::keep_advances`]),
-/// the variation sequences its glyph names stand for ([`crate::io::keep_sequences`]) and the anchors
-/// its composites get from their components ([`crate::io::keep_anchors`]).
+/// the variation sequences its glyph names stand for ([`crate::io::keep_sequences`]), the anchors
+/// its composites get from their components ([`crate::io::keep_anchors`]) and the lists its masters state
+/// ([`crate::io::keep_lists`]).
 ///
 /// A `.glyphs` document written in another version than it was read or last saved in has the
 /// values kept in that file's own form converted ([`glyphcraft_io_glyphs::convert`]); what has no
-/// form in the new version is left out and reported. The UFO writer converts as it writes.
+/// form in the new version is left out and reported, and what the app did not read is named. The UFO writer converts as it writes.
 ///
 /// Image files follow the font ([`crate::image_carry`]): out of a UFO's `images/` folder beside a
 /// `.glyphs`, package or native file, and into it from a font or a document that is not a UFO's.
@@ -827,7 +845,7 @@ pub(super) fn prepare(
             if let Some(from) = doc.saved.source.glyphs_version.filter(|from| *from != v) {
                 let lost = glyphcraft_io_glyphs::convert(font, from);
                 if !lost.is_empty() {
-                    let what = format!("values kept in the version {from} file's own form, which version {v} has no form for");
+                    let what = format!("values kept as the version {from} file had them, which version {v} has no form for or may not read");
                     converted.push(serde_json::json!({ "family": "glyphs", "entries": lost.len(), "what": what, "items": lost }));
                 }
             }
@@ -862,6 +880,7 @@ pub(super) fn prepare(
     crate::io::keep_advances(font, format);
     crate::io::keep_sequences(font, format);
     crate::io::keep_anchors(font, format);
+    crate::io::keep_lists(font, format);
     drop_carried(&mut losses, &carried.keys);
     losses.extend(converted);
     if format != SaveFormat::Native {
@@ -1032,8 +1051,8 @@ fn keep_references(font: &Font, mut drawn: Font) -> Result<(Font, Vec<String>)> 
             continue;
         }
         for (li, (old, new)) in was.layers.iter().zip(&now.layers).enumerate() {
-            // The upkeep below compares whole hint lists, so it leaves a layer alone whose
-            // attachments were taken off.
+            // The attachments were taken off. In a font that is no document, whose hints have no ids, the upkeep below can't tell
+            // which of the others is which then.
             if new.info.hints.is_empty() || old.info.hints == new.info.hints {
                 continue;
             }
@@ -1051,8 +1070,18 @@ fn keep_references(font: &Font, mut drawn: Font) -> Result<(Font, Vec<String>)> 
             *slot = layer;
         }
     }
-    let (drawn, rest) = remap_after_edit(font, drawn, RemapMode::Edit, &Default::default())
+    let (mut drawn, rest) = remap_after_edit(font, drawn, &Default::default())
         .map_err(|e| EngineError::Disabled("file.exportUfo".into(), format!("the hints on the drawn outlines cannot be kept: {e}")))?;
+    // The next stage knows what this one drew by its ids.
+    for (i, was) in font.glyphs.as_arcs().iter().enumerate() {
+        if drawn.glyphs.as_arcs().get(i).is_none_or(|now| Arc::ptr_eq(was, now)) {
+            continue;
+        }
+        let Some(mut g) = drawn.glyphs.get_mut_at(i) else { continue };
+        for (layer, was) in g.layers.iter_mut().zip(&was.layers) {
+            layer.fill_ids(was);
+        }
+    }
     let mut removed = report.removed;
     removed.extend(rest.removed);
     Ok((drawn, removed))
@@ -1100,7 +1129,7 @@ fn without_stray_handles(font: &Font) -> Result<(Option<Font>, Option<Value>)> {
             }
         }
     }
-    let (out, report) = glyphcraft_hinting::remap_after_edit(font, out, glyphcraft_hinting::RemapMode::Edit, &Default::default())
+    let (out, report) = glyphcraft_hinting::remap_after_edit(font, out, &Default::default())
         .map_err(|e| EngineError::Disabled("file.exportUfo".into(), format!("the hints on paths with stray off-curve nodes cannot be kept: {e}")))?;
     let mut items: Vec<String> = found.iter().map(|(_, name)| format!("glyph `{name}`")).collect();
     let entries = items.len();
@@ -1241,7 +1270,7 @@ fn export_ufo(s: &mut Session, p: &Value) -> Result<Value> {
     let begun = not_of_others(&targets, &kept);
     let mut created = crate::io::Created::default();
     let folder = created.folder(&destination);
-    let mut exported = match folder.and_then(|()| crate::io::export_ufos(&named, &masters, &destination, images)) {
+    let mut exported = match folder.and_then(|()| crate::io::export_ufos(&named, &data, &masters, &destination, images)) {
         Ok(exported) => exported,
         Err(e) => {
             created.remove();

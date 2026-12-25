@@ -119,10 +119,54 @@ fn a_component_keeps_its_proportions_until_the_chain_is_open() {
     press(&mut t, "Reset Scale and Rotation");
     assert_eq!((scales(&t, 0), steps(&t)), ((100.0, 100.0), before + 3));
 
+    for (locked, step) in [(true, "Lock Component"), (false, "Unlock Component")] {
+        hold(&mut t, [Item::Shape(1)]);
+        tap(&mut t, "Panel Menu");
+        press(&mut t, "Lock Component");
+        assert_eq!(component(&t, "n", 0, 1).info.locked, locked);
+        assert_eq!(&*t.app.session.active().unwrap().history.undo.last().unwrap().label, step);
+    }
+
     every_master(&mut t, true);
     hold(&mut t, [Item::Shape(1)]);
     enter(&mut t, "Horizontal scale", "50");
     assert_eq!([scales(&t, 0).0, scales(&t, 1).0], [50.0, 50.0]);
+}
+
+/// The menu of the panel leads to the picker, whose This Glyph replaces the component in both masters of this glyph.
+#[test]
+fn the_menu_replaces_a_component_in_this_glyph() {
+    let mut t = with_component();
+    tap(&mut t, "Panel Menu");
+    press(&mut t, "Replace Component\u{2026}");
+    t.frames(4);
+    assert_eq!(t.app.view.components.picker.as_ref().and_then(|p| p.from.as_deref()), Some("o"));
+    run(&mut t, crate::dialogs::glyph_picker::COMMAND, json!({"select": "H"}));
+    let before = steps(&t);
+    press(&mut t, "This Glyph");
+    t.frames(4);
+    assert_eq!([0, 1].map(|master| component(&t, "n", master, 1).glyph.to_string()), ["H", "H"]);
+    assert_eq!(steps(&t), before + 1);
+}
+
+/// A node is in another form with Edit All Masters on, and the shape that hangs on it can be replaced there as well.
+#[test]
+fn the_menu_of_a_node_replaces_its_shape_in_every_form() {
+    let mut t = edit("n");
+    hold(&mut t, [Item::Point(0, 0)]);
+    tap(&mut t, "Add Corner Shape");
+    tap(&mut t, "Slab serif");
+    for every in [false, true] {
+        every_master(&mut t, every);
+        hold(&mut t, [Item::Point(0, 0)]);
+        tap(&mut t, "Panel Menu");
+        press(&mut t, "Replace Corner Shape\u{2026}");
+        t.frames(4);
+        let from = t.app.view.components.picker.as_ref().and_then(|p| p.from.clone());
+        assert_eq!(from.as_deref(), Some("_corner.slabSerif"), "{every}");
+        run(&mut t, crate::dialogs::glyph_picker::COMMAND, json!({"open": false}));
+        t.frames(4);
+    }
 }
 
 /// The letter pair, n beside o in both masters, with its o held. `off` says where that o is placed by hand, in Regular and
@@ -171,6 +215,8 @@ fn automatic_alignment_is_a_switch_that_reaches_the_masters_it_is_to() {
             // Where it is off in a master the switch reaches, it is aligned there; else all it reaches are placed by hand.
             let now = !(off[0] || (reaches && off[1]));
             assert_eq!((by_hand(&t), steps(&t)), ([now, if reaches { now } else { off[1] }], before + 1), "{case}");
+            let step = &t.app.session.active().unwrap().history.undo.last().unwrap().label;
+            assert!(step.starts_with(if now { "Disable Automatic Alignment" } else { "Enable Automatic Alignment" }), "{case}: {step}");
             assert_eq!(t.app.status.starts_with("Not changed: Bold"), every && !matches, "{case}: {}", t.app.status);
         }
     }
@@ -299,6 +345,30 @@ fn an_anchor_is_renamed_and_follows_a_formula_until_a_number_is_typed() {
     assert_eq!(layer(&t, "n", 1).anchors[0].x, 200.0);
 }
 
+#[test]
+fn a_name_another_anchor_has_is_refused_and_the_selection_stays() {
+    let mut t = edit("n");
+    both(&mut t, "anchor.add", &json!({"name": "top", "x": 200, "y": 500}));
+    both(&mut t, "anchor.add", &json!({"name": "above", "x": 200, "y": 600}));
+    hold(&mut t, [Item::Anchor("top".into())]);
+    type_in(&mut t, "Anchor name", "textInput", "above");
+    assert_eq!(t.app.tools.selection, Selection::from_items([Item::Anchor("top".into())]));
+}
+
+/// A field for text with usual names behind its chevron, set by an agent twice by the same id.
+#[test]
+fn an_agent_sets_the_name_of_an_anchor_again() {
+    let mut t = edit("n");
+    both(&mut t, "anchor.add", &json!({"name": "top", "x": 200, "y": 500}));
+    hold(&mut t, [Item::Anchor("top".into())]);
+    let id = control(&mut t, "Anchor name", Some("textInput"));
+    for name in ["ogonek", "cedilla"] {
+        t.ok("ui.set", json!({"element": id, "value": name}));
+        t.frames(6);
+        assert_eq!(layer(&t, "n", 0).anchors[0].name, name);
+    }
+}
+
 /// The trash can and the key Delete take an anchor away in every master, whatever Edit All Masters says.
 #[test]
 fn an_anchor_is_deleted_from_properties_and_with_the_key() {
@@ -393,7 +463,7 @@ fn the_values_of_the_master_in_use() {
     let height = |t: &TestApp, master: usize| {
         let font = t.app.session.font().unwrap();
         let at = font.metrics.iter().position(|def| def.is_plain(metric::X_HEIGHT)).unwrap();
-        let value = font.masters[master].metric_values[at];
+        let value = font.masters[master].metric_values.on(font.metrics[at].id).unwrap();
         (value.pos, value.over)
     };
     let (other, before) = (height(&t, 1), steps(&t));
