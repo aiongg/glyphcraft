@@ -176,9 +176,8 @@ fn kind(named: &str) -> &str {
 
 /// Whether `layer` is the in-between drawing at `place`, a design value for each axis of the font.
 fn stands_at(font: &Font, layer: &Layer, place: &[f64]) -> bool {
-    let attrs = &layer.info.attrs;
     let there = |(axis, v): (usize, &f64)| place_on(font, layer, axis).is_some_and(|own| (own - v).abs() < APART);
-    !attrs.coordinates.is_empty() && attrs.axis_rules.is_empty() && place.iter().enumerate().all(there)
+    is_between(layer) && place.iter().enumerate().all(there)
 }
 
 /// The alternates of the range `rules`, in every weight.
@@ -429,6 +428,37 @@ impl Layers {
 fn place_on(font: &Font, layer: &Layer, axis: usize) -> Option<f64> {
     let own = layer.info.attrs.coordinates.get(axis).copied().flatten();
     own.or_else(|| font.master(&layer.master).ok().map(|m| axes::design_value(&m.location, axis)))
+}
+
+/// Whether `layer` is an in-between drawing, which stands at a place of its own.
+fn is_between(layer: &Layer) -> bool {
+    !layer.info.attrs.coordinates.is_empty() && layer.info.attrs.axis_rules.is_empty()
+}
+
+/// The in-between drawing the canvas is to show of the letter one holds, whatever weight is held.
+fn picked<'f>(font: &'f Font, cx: &mut PlaceCx<'_>) -> Option<&'f Layer> {
+    let glyph = font.glyph(&cx.focus.glyph)?;
+    let id = super::shown(font, cx, glyph)?;
+    glyph.layers.iter().find(|layer| layer.id == id && is_between(layer))
+}
+
+/// Where the in-between drawing stands that shows in place of the one of the held weight, a design value for each axis.
+pub fn place_shown(cx: &mut PlaceCx<'_>) -> Option<Vec<f64>> {
+    let font = Arc::clone(&cx.view.doc.font);
+    let layer = picked(&font, cx)?;
+    if cx.view.weight()?.drawn.as_deref() != Some(layer.master.as_str()) {
+        return None;
+    }
+    (0..font.axes.len()).map(|axis| place_on(&font, layer, axis)).collect()
+}
+
+/// The weight of the master `id` was chosen: the letter shows its drawing, and not the in-between one of that master.
+pub fn show_own(cx: &mut PlaceCx<'_>, id: &str) {
+    let font = Arc::clone(&cx.view.doc.font);
+    if picked(&font, cx).is_some_and(|layer| layer.master == id) {
+        let glyph = Arc::clone(&cx.focus.glyph);
+        cx.run("layers.select", json!({ "glyphs": [&*glyph], "layer": id }));
+    }
 }
 
 /// The fields From and To of `rule`, and what was done with one of them: `true` with From.

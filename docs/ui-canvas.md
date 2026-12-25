@@ -426,7 +426,8 @@ What a drawing tool reads from the bar is a field of `ToolOptions` (`tools/src/o
 Rapid Pen and Spiro Pen have the kinds of node first: a held key gives its own kind, and the bar shows it meanwhile.
 
 **The start node** of a path is an arrowhead in path direction in place of its square or circle, on open paths too
-(`canvas/paint/nodes.rs`). Path Direction in the eye adds a small arrowhead in the middle of every segment
+(`canvas/paint/nodes.rs`). An open path has a stroke across each end, so that one sees where it is cut although both ends
+lie at one place. Path Direction in the eye adds a small arrowhead in the middle of every segment
 (`canvas/paint/directions.rs`). Where the masters don't match because of one of the two, the drawing of the named master
 shows it in `warn` (`drawing/unlike.rs`): the arrowheads of a path that runs the other way, also with Path Direction off;
 the edge of a start node that stands elsewhere, and a dashed ring at the node where the other masters begin.
@@ -449,7 +450,16 @@ while no letter is open, for one that is not drawn, and in another line. In the 
 lets go of the points; beside all lines a click deselects everything.
 
 **Below 120 px per em** on the screen (`AIM` in `outline/mod.rs`) the held letter is not open: it stays filled, with its
-field, a click selects a letter and a drag moves nothing. A press of a tool that draws zooms in to it.
+field, a click selects a letter and a drag moves nothing. A double click, a press of a tool that draws, and a part of it
+chosen in Properties or Layers zoom in to it: only an open letter shows the part and moves it with the arrows.
+
+**A drawing between the weights** (an intermediate layer, at 600 in a font with Regular and Bold) is open in place of that of
+the weight it belongs to. The label then says "Bold, layer at 600", and the strip stands at 600 (`Place::drawn_at`). A drawn
+weight one chooses, on the strip, at the label or by its key, shows its own drawing (`layers::show_own`), also when it is
+the one held.
+
+**A glyph that is not exported** and `.notdef` stand in a line as themselves (`lay::put_in`), unshaped: the font the lines
+are shaped with lacks them, as the exported one does.
 
 **Drawing in the background** (a layer of the group Background, or its outline) leaves the letter where it is, filled
 pale under the strokes one draws, which have the color the row has behind the letter (`layers::draws_behind`).

@@ -138,18 +138,36 @@ pub fn show(ui: &mut Ui, row: Rect, places: &mut Places, app: &mut GlyphCraftApp
     let bad = blend::of(places, app, second);
     let to = places.with(app, second, |made, cx| {
         let tools = Rect::from_min_max(pos2((row.right() - TOOLS).max(row.left()), row.top() + 1.0), row.max);
-        let to = strip(ui, Rect::from_min_max(pos2(row.left(), row.top() + 1.0), pos2(tools.left(), row.bottom())), &bad, &*made, cx);
+        let at = made.drawn_at(cx);
+        let area = Rect::from_min_max(pos2(row.left(), row.top() + 1.0), pos2(tools.left(), row.bottom()));
+        let to = strip(ui, area, &bad, at.as_deref(), &*made, cx);
         let below = add_style(ui, tools, cx);
         let swept = animate(ui, below, cx, to.is_some());
-        to.or(swept)
+        to.or(swept).map(|to| (to, at))
     });
-    let Some(Some(To { axis, v })) = to else { return };
+    let Some(Some((To { axis, v }, at))) = to else { return };
     let Some(axis) = axis else {
         places.with(app, second, |_, cx| cx.hold_weight(v.round().max(0.0) as usize));
         return;
     };
     let held = places.with(app, second, |_, cx| cx.view.weight().map(|w| w.location.clone()));
     let Some(Some(mut location)) = held else { return };
+    // The weight of the drawing that shows is chosen while one between the weights shows in its place.
+    if at.as_ref().and_then(|at| at.get(axis)).is_some_and(|at| (at - v).abs() < APART) {
+        return;
+    }
+    let mut there = location.clone();
+    if let Some(slot) = there.get_mut(axis) {
+        *slot = v;
+    }
+    places.with(app, second, |_, cx| {
+        let here = |weight: &&Weight| weight.location.iter().zip(&there).all(|(a, b)| (a - b).abs() < APART);
+        let master = cx.view.doc.weights.iter().find(here).and_then(|weight| weight.drawn.clone());
+        if let Some(id) = master {
+            edit::layers::show_own(cx, &id);
+            ui.ctx().request_repaint();
+        }
+    });
     if let Some(slot) = location.get_mut(axis)
         && *slot != v
     {
@@ -159,12 +177,16 @@ pub fn show(ui: &mut Ui, row: Rect, places: &mut Places, app: &mut GlyphCraftApp
     }
 }
 
-/// The axes in `rect`. Returns where one of them was led to.
-fn strip(ui: &mut Ui, rect: Rect, bad: &[Bad], made: &dyn Place, cx: &mut PlaceCx<'_>) -> Option<To> {
+/// The axes in `rect`, each at its place of `at` where the drawing that shows stands between the weights.
+/// Returns where one of them was led to.
+fn strip(ui: &mut Ui, rect: Rect, bad: &[Bad], at: Option<&[f64]>, made: &dyn Place, cx: &mut PlaceCx<'_>) -> Option<To> {
     let look = Look::of(ui);
     let words = Env::of(ui).words::<FrameWords>();
     let doc = std::rc::Rc::clone(&cx.view.doc);
-    let list = scales::of(ui, &doc, cx.focus.weight, bad, words.axis.as_str());
+    let mut list = scales::of(ui, &doc, cx.focus.weight, bad, words.axis.as_str());
+    for axis in list.iter_mut().filter(|axis| axis.numbers) {
+        axis.scale.at = at.and_then(|at| at.get(axis.scale.axis)).copied().unwrap_or(axis.scale.at);
+    }
     let used_id = cx.slot.with("axes used");
     let mut used: Vec<String> = ui.data(|d| d.get_temp(used_id)).unwrap_or_default();
     let tags: Vec<&str> = list.iter().map(|axis| axis.scale.tag.as_str()).collect();
