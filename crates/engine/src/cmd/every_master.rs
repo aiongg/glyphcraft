@@ -550,3 +550,7 @@ fn skipped_names(reply: &Value) -> HashSet<&str> {
     let list = reply.get("skipped").and_then(Value::as_array).into_iter().flatten();
     list.filter_map(|v| v.as_str().or_else(|| v.get("glyph")?.as_str())).collect()
 }
+
+#[cfg(test)]
+#[path = "every_master_tests.rs"]
+mod tests;
