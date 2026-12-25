@@ -141,6 +141,33 @@ fn fix_fixes_the_selected_result_after_another_run_replaced_the_kept_one() {
     assert_eq!(undo_len(&app), undo + 1, "the fix is one undo step");
 }
 
+/// The panel lists the run of the font it audited. Its buttons act on that one, which has a twin in front here.
+#[test]
+fn a_button_of_the_panel_acts_on_the_font_that_was_audited() {
+    let mut app = audited_app();
+    call(&mut app, "audit.panel.run", json!({"profile": "outlines"}));
+    let (extreme, open) = (id_of(&app, "check.outlines.missingExtremes", "A"), id_of(&app, "check.outlines.openPath", "B"));
+    let own = app.session.active().unwrap().id;
+    let twin = glyphcraft_model::Font::clone(app.session.font().unwrap());
+    app.session.add_document(twin, None).unwrap();
+    let other = app.session.active().unwrap().id;
+    assert_ne!(own, other);
+    let font = |app: &GlyphCraftApp, id: u64| Arc::clone(&app.session.documents().iter().find(|doc| doc.id == id).unwrap().font);
+    let before = font(&app, other);
+    for (button, params) in [
+        ("audit.panel.previewFix", json!({"results": [extreme.clone()]})),
+        ("audit.panel.ignore", json!({"results": [open]})),
+        ("audit.panel.fix", json!({"results": [extreme]})),
+    ] {
+        let index = app.session.documents().iter().position(|doc| doc.id == other).unwrap();
+        app.session.execute("document.activate", &json!({"index": index})).unwrap();
+        call(&mut app, button, params);
+        assert_eq!(app.session.active().map(|doc| doc.id), Some(own), "{button}: the audited font is in front");
+        assert!(Arc::ptr_eq(&before, &font(&app, other)), "{button}: the other font changed");
+    }
+    assert!(!has(&app, "check.outlines.missingExtremes", "A"), "the audited font is repaired");
+}
+
 #[test]
 fn ignore_hides_the_selected_result_and_show_ignored_lists_it_again() {
     let mut app = audited_app();
