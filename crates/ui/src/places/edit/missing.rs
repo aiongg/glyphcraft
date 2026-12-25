@@ -15,6 +15,7 @@ use glyphcraft_model::Font;
 use serde_json::json;
 
 use super::Edit;
+use crate::places::frame::said;
 use crate::places::kit::panel::{Button, IconButton, popover};
 use crate::places::kit::text::lay_in;
 use crate::places::kit::{self, Icon, icon};
@@ -296,6 +297,7 @@ impl Edit {
 
         // A press on it is not one on the canvas under it.
         self.canvas.labelled.push(row);
+        said::keep_clear(ui.ctx(), row);
         let whole = [missing.as_str(), cause.as_str()].into_iter().filter(|text| !text.is_empty()).collect::<Vec<_>>().join(". ");
         let cover = ui.interact(row, cx.slot.with("missing"), Sense::click_and_drag());
         cover.widget_info(|| WidgetInfo::labeled(Role::Label, true, whole.as_str()));
