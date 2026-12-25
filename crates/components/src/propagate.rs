@@ -375,11 +375,11 @@ pub fn pass_part_anchors(font: &Font, data: Option<&GlyphData>, to: &mut Font, h
             // Stored anchors are read from the glyph's origin anchor.
             let (ox, oy) = layer.anchors.iter().rfind(|a| a.name == "*origin").map_or((0.0, 0.0), |a| (a.x, a.y));
             // Of two anchors of one name the last counts.
-            let mut own: HashMap<String, &mut Anchor> = layer.anchors.iter_mut().map(|a| (a.name.clone(), a)).collect();
+            let own: HashMap<String, usize> = layer.anchors.iter().enumerate().map(|(i, a)| (a.name.clone(), i)).collect();
             let mut more = Vec::new();
             for a in list.iter().filter(|a| names.contains(a.name.as_str())) {
                 let (x, y) = (a.x + ox, a.y + oy);
-                match own.get_mut(a.name.as_str()) {
+                match own.get(a.name.as_str()).and_then(|i| layer.anchors.get_mut(*i)) {
                     Some(own) => (own.x, own.y) = (x, y),
                     None => more.push(Anchor::new(a.name.clone(), x, y)),
                 }
