@@ -190,7 +190,7 @@ fn paint(ui: &Ui, cx: &PlaceCx<'_>, weight: &Weight, name: &str, rect: Rect, siz
 /// What is wrong with the drawing `id`, on its picture: a ring at the place, an arrowhead where each path begins, with a ring
 /// of dashes where the others begin it, and the numbers of the paths where they stand in another order.
 fn mark(ui: &Ui, rect: Rect, (origin, scale): (egui::Pos2, f32), glyph: &Glyph, id: &str, fault: &Fault) {
-    let look = Look::of(ui);
+    let look = &Look::of(ui);
     let painter = ui.painter().with_clip_rect(ui.clip_rect().intersect(rect));
     let at = |x: f64, y: f64| origin + vec2(x as f32 * scale, -y as f32 * scale);
     // The whole path, where one is at fault.
@@ -244,7 +244,7 @@ fn mark(ui: &Ui, rect: Rect, (origin, scale): (egui::Pos2, f32), glyph: &Glyph, 
 
 /// The glyph of `problem` in every master, over the width of the panel. The master that was pressed, and whether it opens.
 fn pictures(ui: &mut Ui, cx: &PlaceCx<'_>, listing: &Listing, problem: &Problem, fault: &Fault, words: &CompatWords) -> Option<(String, bool)> {
-    let look = Look::of(ui);
+    let look = &Look::of(ui);
     let across = across(listing.masters.len());
     let shown = cx.view.doc.show(&problem.name);
     let mut turn = None;
@@ -507,7 +507,7 @@ impl Weights {
             }
         };
         let here: &PlaceCx<'_> = cx;
-        let look = Look::of(ui);
+        let look = &Look::of(ui);
         let mut turn = None;
         let mut row = |ui: &mut Ui, nth: usize| {
             let Some(problem) = problems.get(nth) else { return };

@@ -150,7 +150,7 @@ impl Marks {
         let wide = if lack > 0 { kit::mark_width(ui, &count) } else { 0.0 };
         let (view, ink) = (&cx.view, cx.ink);
         let paint = |ui: &Ui, room: Rect| {
-            let look = Look::of(ui);
+            let look = &Look::of(ui);
             cell::fitted(ui.painter(), look, view, ink, mark, (room, room.height() / view.em() as f32), look.ink);
         };
         let sign = |ui: &Ui, room: Rect| {
@@ -176,7 +176,7 @@ impl Marks {
 
     fn base_rows(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &MarksWords, known: &Known, chosen: &Arc<str>) {
         let bases = self.bases(known);
-        let look = Look::of(ui);
+        let look = &Look::of(ui);
         for (head, all) in bases.iter() {
             let names: Vec<&Arc<str>> = all.iter().filter(|n| self.found(known, n)).collect();
             if names.is_empty() {
@@ -219,7 +219,7 @@ impl Marks {
     /// The marks the font lacks and its letters are written with, to take some of them.
     fn add_page(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &MarksWords) {
         let Some(adding) = &mut self.adding else { return };
-        let look = Look::of(ui);
+        let look = &Look::of(ui);
         let count = adding.rows.iter().filter(|r| r.on).count();
         let label = counted(&Tongue::of(ui), &words.add_count, count);
         let (_, pressed) = panel::body_and_foot(
@@ -313,7 +313,7 @@ impl Marks {
 
 /// The words over the marks of one anchor, behind the sign of an anchor.
 fn anchor_head(ui: &mut Ui, name: &str) {
-    let look = Look::of(ui);
+    let look = &Look::of(ui);
     let rect = ui.allocate_space(vec2(ui.available_width(), part::over_list())).1;
     let drawn = Rect::from_min_size(rect.min, vec2(kit::mark_width(ui, name), rect.height()));
     kit::mark(ui, pos2(Way::of(rect).rect(drawn).left(), rect.center().y), Icon::Anchor, name, look.quiet);

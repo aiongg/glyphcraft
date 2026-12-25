@@ -5,7 +5,7 @@
 //! from its ground until it can be: words by craft's least text contrast (4.5, 7 in high contrast), letters by 7.
 
 use std::cell::RefCell;
-use std::collections::{HashMap, VecDeque};
+use std::collections::HashMap;
 
 use craft::theme::{ColorToken as T, Contrast, Mode, Rgba, Tokens, contrast_ratio, ensure_contrast, over, relative_luminance, text_contrast_min};
 use craft::ui::runtime::env::Env;
@@ -24,42 +24,27 @@ const LEVELS: [f32; 5] = [0.205, 0.25, 0.3, 0.35, 0.4];
 const ON_PANE: f64 = 1.12;
 /// The largest corner a control gets; a theme of capsules asks for more than any control has.
 const ROUNDEST: f32 = 14.0;
-/// How many looks are remembered. One takes about 200 bytes.
+/// How many looks are remembered.
 const REMEMBERED: usize = 256;
 
-/// The looks made so far. A look is made once for each different set of colours and never freed, so that places can hold
-/// it as they like. Past [`REMEMBERED`] the oldest is forgotten, not the newest refused: the theme of the moment always
-/// shows, and only one that comes back after many others is made a second time.
+/// The looks made so far, by the key of their token set.
 #[derive(Default)]
 struct Looks {
-    by_key: HashMap<u64, &'static Look>,
-    made: VecDeque<&'static Look>,
+    by_key: HashMap<u64, Look>,
 }
 
 impl Looks {
     /// The look of the token set `key`, made with `make` the first time.
-    fn get(&mut self, key: u64, make: impl FnOnce() -> Look) -> &'static Look {
+    fn get(&mut self, key: u64, make: impl FnOnce() -> Look) -> Look {
         if let Some(look) = self.by_key.get(&key) {
-            return look;
+            return *look;
         }
         let look = make();
-        // Sets that differ only in sizes, motion or colours no place uses share a look.
-        let kept = match self.made.iter().find(|made| ***made == look) {
-            Some(made) => *made,
-            None => {
-                let made: &'static Look = Box::leak(Box::new(look));
-                if self.made.len() >= REMEMBERED {
-                    self.made.pop_front();
-                }
-                self.made.push_back(made);
-                made
-            }
-        };
         if self.by_key.len() >= REMEMBERED {
             self.by_key.clear();
         }
-        self.by_key.insert(key, kept);
-        kept
+        self.by_key.insert(key, look);
+        look
     }
 }
 
@@ -68,16 +53,16 @@ thread_local! {
 }
 
 /// The look of the theme `ui` is drawn in.
-pub(super) fn of(ui: &Ui) -> &'static Look {
+pub(super) fn of(ui: &Ui) -> Look {
     of_env(&Env::of(ui))
 }
 
 /// The look of the window `painter` draws in, for a drawing that is handed no `Ui`.
-pub(super) fn of_painter(painter: &Painter) -> &'static Look {
+pub(super) fn of_painter(painter: &Painter) -> Look {
     of_env(&Env::of_root(painter.ctx()))
 }
 
-fn of_env(env: &Env) -> &'static Look {
+fn of_env(env: &Env) -> Look {
     let view = env.view();
     LOOKS.with_borrow_mut(|looks| looks.get(env.tokens.key(), || from_tokens(env.tokens.tokens(), view.mode(), view.contrast())))
 }
@@ -268,21 +253,17 @@ mod tests {
         assert_ne!(look(&ours.def, Mode::Light, Contrast::High), LIGHT);
     }
 
-    /// More looks than are remembered, as when a colour is dragged: each shows its own colours, the last one too.
+    /// More looks than are remembered, as when a colour is dragged: each shows its own colours, and no more are held.
     #[test]
     fn the_newest_look_shows_past_the_limit() {
         let mut looks = Looks::default();
         for n in 0..(REMEMBERED as u32 * 3) {
             let [_, r, g, b] = n.to_be_bytes();
             let paper = colour(Rgba([r, g, b, u8::MAX]));
-            let made = looks.get(u64::from(n), || Look { paper, ..LIGHT });
-            assert_eq!(made.paper, paper);
-            assert!(std::ptr::eq(made, looks.get(u64::from(n), || panic!("made twice"))));
+            assert_eq!(looks.get(u64::from(n), || Look { paper, ..LIGHT }).paper, paper);
+            assert_eq!(looks.get(u64::from(n), || panic!("made twice")).paper, paper);
         }
-        assert!(looks.made.len() <= REMEMBERED && looks.by_key.len() <= REMEMBERED);
-        let last = **looks.made.back().unwrap();
-        let _ = looks.get(u64::MAX, || last);
-        assert_eq!(looks.made.iter().filter(|made| ***made == last).count(), 1, "equal looks are one");
+        assert!(looks.by_key.len() <= REMEMBERED);
     }
 
     /// A colour of its own anywhere in a place would stay as it is under another theme.

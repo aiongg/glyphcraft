@@ -525,7 +525,7 @@ impl Tool for Outline {
 
     fn right(&mut self, ui: &mut Ui, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
         if canvas.held().is_some_and(|(_, letter)| letter.missing.is_none()) {
-            if canvas.layers.color.here(cx, Look::of(ui)).is_some_and(|here| !here.layers().is_empty()) {
+            if canvas.layers.color.here(cx, &Look::of(ui)).is_some_and(|here| !here.layers().is_empty()) {
                 inset(ui, gap::L, |ui| {
                     ui.add_space(gap::S);
                     ui.horizontal(|ui| canvas.layers.color.drawn_on(ui, "pane", cx));

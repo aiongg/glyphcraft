@@ -190,7 +190,7 @@ pub fn show(ui: &mut Ui, row: Rect, places: &mut Places, app: &mut GlyphCraftApp
 /// The axes in `rect`, each at its place of `at` where the drawing that shows stands between the weights.
 /// Returns where one of them was led to.
 fn strip(ui: &mut Ui, rect: Rect, bad: &[Bad], at: Option<&[f64]>, made: &dyn Place, cx: &mut PlaceCx<'_>) -> Option<To> {
-    let look = Look::of(ui);
+    let look = &Look::of(ui);
     let words = Env::of(ui).words::<FrameWords>();
     let doc = std::rc::Rc::clone(&cx.view.doc);
     let mut list = scales::of(ui, &doc, cx.view.weight, bad, words.axis.as_str());
@@ -290,7 +290,7 @@ fn closed_axis(ui: &mut Ui, cell: Rect, id: Id, axis: &Axis, words: &FrameWords)
 
 /// The held letter at the stops of an open axis, and the track under them. Returns where the axis was led to.
 fn columns(ui: &mut Ui, rect: Rect, id: Id, axis: &Axis, bad: &[Bad], made: &dyn Place, cx: &mut PlaceCx<'_>) -> Option<f64> {
-    let look = Look::of(ui);
+    let look = &Look::of(ui);
     let count = axis.stops.len();
     let held = cx.view.weight().cloned()?;
     let on = |v: f64| (v - axis.scale.at).abs() < APART;

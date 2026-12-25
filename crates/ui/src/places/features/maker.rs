@@ -108,7 +108,7 @@ fn list_room(ui: &mut Ui, wide: f32) -> Rect {
 
 /// The words before what a row of offers begins with.
 fn caption_of(ui: &mut Ui, words: &str, height: f32) {
-    let look = Look::of(ui);
+    let look = &Look::of(ui);
     let wide = kit::lay(ui.painter(), words, font(size::SMALL), look.quiet).size().x;
     let at = ui.allocate_space(vec2(wide, height)).1;
     say(ui, at.left_center(), Align2::LEFT_CENTER, words, font(size::SMALL), look.quiet);
@@ -116,7 +116,7 @@ fn caption_of(ui: &mut Ui, words: &str, height: f32) {
 
 /// `letters` to press, with `label` behind them. `None` where the row has no room for them.
 fn offer(ui: &mut Ui, view: &View, cx: &PlaceCx<'_>, (id, name): (Id, &str), letters: &[Arc<str>], label: &str, on: bool) -> Option<Response> {
-    let look = Look::of(ui);
+    let look = &Look::of(ui);
     let scale = SMALL_LETTERS / view.em() as f32;
     let few: f32 = letters.iter().take(FEW).map(|n| (view.get(n).width as f32 * scale).max(8.0) + 3.0).sum();
     let words = kit::lay(ui.painter(), label, font(size::SMALL), look.quiet).size().x;
@@ -129,7 +129,7 @@ fn offer(ui: &mut Ui, view: &View, cx: &PlaceCx<'_>, (id, name): (Id, &str), let
     let response = kit::press_on(ui, rect, id, name, true, on);
     let ground = if on || response.hovered() { look.soft } else { look.paper };
     ui.painter().rect(rect, look.radius, ground, look.control_edge(response.hovered()), egui::StrokeKind::Inside);
-    let pen = Pen { painter: ui.painter().with_clip_rect(ui.clip_rect().intersect(rect)), view, ink: cx.ink, look, size: SMALL_LETTERS };
+    let pen = Pen { painter: ui.painter().with_clip_rect(ui.clip_rect().intersect(rect)), view, ink: cx.ink, look: *look, size: SMALL_LETTERS };
     let set = super::book::Set { text: String::new(), class: None, count: letters.len(), glyphs: letters.to_vec() };
     let y = rect.center().y;
     let from = pen.begin(rect.shrink2(vec2(gap::S, 0.0)), |pen| pen.set(&set, (0.0, y), FEW, look.ink));
@@ -143,7 +143,7 @@ fn offer(ui: &mut Ui, view: &View, cx: &PlaceCx<'_>, (id, name): (Id, &str), let
 impl Rules {
     /// Draws the rule one makes or changes in `room`, for the feature `tag`. `setting` is what texts are set with now.
     pub fn maker(&mut self, ui: &mut Ui, room: Rect, tag: &str, setting: &Setting, cx: &mut PlaceCx<'_>, words: &RuleWords) {
-        let look = Look::of(ui);
+        let look = &Look::of(ui);
         let view = cx.view.clone();
         let Some(mut draft) = self.draft.take() else { return };
         for part in Part::ALL {
@@ -254,7 +254,7 @@ impl Rules {
 
     /// What the rule does.
     fn kinds(&self, ui: &mut Ui, draft: &Draft, words: &RuleWords) -> Option<Act> {
-        let look = Look::of(ui);
+        let look = &Look::of(ui);
         let now = match draft.what {
             What::Form | What::Not => (draft.what, draft.beside),
             what => (what, false),
@@ -308,7 +308,7 @@ impl Rules {
         let scroll = scroll.stick_to_right(way::from_right());
         let least = if way::from_right() { ui.available_width() } else { 0.0 };
         let show = |ui: &mut Ui| {
-            let look = Look::of(ui);
+            let look = &Look::of(ui);
             let all = ui.allocate_space(vec2((width * count + gap::S * (count - 1.0) + arrow).max(least), height)).1;
             let way = Way::of(all);
             let mut x = all.left();
@@ -348,7 +348,7 @@ impl Rules {
         cx: &PlaceCx<'_>,
         words: &RuleWords,
     ) -> (Option<Act>, bool) {
-        let look = Look::of(ui);
+        let look = &Look::of(ui);
         let caption = Rules::caption(draft, part, at, words);
         let held = self.held == (part, at);
         let to_left = draft.to_left;
@@ -402,7 +402,7 @@ impl Rules {
         if response.on_hover_text(words.type_tip.as_str()).clicked() {
             act = Some(Act::Hold(part, at));
         }
-        let pen = Pen { painter: ui.painter().with_clip_rect(ui.clip_rect().intersect(below)), view, ink: cx.ink, look, size: LETTERS };
+        let pen = Pen { painter: ui.painter().with_clip_rect(ui.clip_rect().intersect(below)), view, ink: cx.ink, look: *look, size: LETTERS };
         let run = slot.run;
         pen.sets(&slot.shown(&view.doc), to_left && run, below.shrink2(vec2(gap::XS, 0.0)), 5, look.ink);
         (act, has)
@@ -461,7 +461,7 @@ impl Rules {
 
     /// The language, the letters beside, what is missing or came of the trial, and the two ends.
     fn last_row(&mut self, ui: &mut Ui, draft: &Draft, doc: &Doc, tag: &str, cx: &mut PlaceCx<'_>, words: &RuleWords) -> Option<Act> {
-        let look = Look::of(ui);
+        let look = &Look::of(ui);
         let mut act = None;
         let command = draft.command(doc, tag);
         self.want = command.as_ref().ok().map(|(name, params)| Want {
@@ -527,7 +527,7 @@ impl Rules {
     /// For which language the rule is: one that the font names, else every one. A rule that is changed keeps its own.
     /// Whole scripts stand first, then the languages as in every list of them: the usual ones, then the rest by name.
     fn pick_language(&self, ui: &mut Ui, draft: &Draft, order: &Listing, words: &RuleWords) -> Option<Act> {
-        let (look, t) = (Look::of(ui), Tongue::of(ui));
+        let (look, t) = (&Look::of(ui), Tongue::of(ui));
         let list = &self.languages.list;
         if draft.change.is_some() {
             let says = language::name_in(&t, words, draft.language.as_ref()?, list);

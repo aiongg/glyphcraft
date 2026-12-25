@@ -47,7 +47,7 @@ impl Weights {
     }
 
     pub(super) fn one_word(&mut self, ui: &mut Ui, canvas: &Response, cx: &mut PlaceCx<'_>) {
-        let look = Look::of(ui);
+        let look = &Look::of(ui);
         let words = Env::of(ui).words::<WeightsWords>();
         let paper = ui.max_rect();
         if cx.view.doc.font.glyph(&cx.glyph).is_none() {

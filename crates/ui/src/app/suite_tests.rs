@@ -245,7 +245,7 @@ fn each_mode_draws_with_its_own_theme() {
             frames.root(t.app.root.clone());
             let mut seen = None;
             frames.frame(Vec::new(), |ui| {
-                let _ = Stack::new().fill().theme(scope.clone()).show(ui, |ui, _| seen = Some(shown(Look::of(ui))));
+                let _ = Stack::new().fill().theme(scope.clone()).show(ui, |ui, _| seen = Some(shown(&Look::of(ui))));
             });
             assert_eq!(seen, Some(shown(&looks[0])), "{case}: what the places draw with");
         }

@@ -205,7 +205,7 @@ impl FeaturesPlace {
         }
         let searching = self.pane.searching();
         under(ui, cx, (SUGGESTED, words.suggested.as_str()), None, (searching, false), |ui, cx| {
-            let (look, t) = (Look::of(ui), Tongue::of(ui));
+            let (look, t) = (&Look::of(ui), Tongue::of(ui));
             panel::list(ui, |ui| {
                 for (tag, name) in &ready {
                     let name = t.name(name);
@@ -314,7 +314,7 @@ impl FeaturesPlace {
         (words, pane_words): (&FeaturesWords, &PaneWords),
         acts: &mut Vec<Act>,
     ) {
-        let look = Look::of(ui);
+        let look = &Look::of(ui);
         let feature = key.kind == EntryKind::Feature;
         let title = name_of(cx, key.kind, row, key.index, words);
         let count = if key.kind == EntryKind::Class { self.counts.of(&row.name, cx).map(|n| cx.app.tongue.count(n)) } else { None };
@@ -366,7 +366,7 @@ impl FeaturesPlace {
 
     /// The features that are no entries; whether there are any. The head over the paper says where one stands.
     fn filed_rows(&self, ui: &mut Ui, cx: &PlaceCx<'_>, acts: &mut Vec<Act>) -> bool {
-        let look = Look::of(ui);
+        let look = &Look::of(ui);
         let (mut some, t) = (false, &*cx.app.tongue);
         for filed in self.files.list.iter().filter(|f| self.pane.finds(&[f.tag.as_str(), effects::name(&f.tag), &effects::name_in(t, &f.tag)])) {
             some = true;

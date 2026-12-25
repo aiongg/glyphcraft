@@ -214,7 +214,7 @@ pub(super) fn show(ui: &mut Ui, mut state: Box<Joining>, cx: &mut PlaceCx<'_>, w
 /// The partners with different values, under a row that chooses for all of them.
 fn differ(ui: &mut Ui, (state, all): (&Joining, &[Difference]), (view, ink): (&View, &Ink), words: &JoinGroupsWords, done: &mut Done) {
     dialog::paper(ui, 1, |ui| {
-        let look = Look::of(ui);
+        let look = &Look::of(ui);
         let head = ui.allocate_space(vec2(ui.available_width(), ROW)).1;
         ui.painter().rect_filled(head, 0.0, look.band);
         let field = |row: Rect| Rect::from_center_size(pos2(row.right() - part::M - VALUES / 2.0, row.center().y), vec2(VALUES, part::field()));

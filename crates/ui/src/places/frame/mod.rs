@@ -1148,7 +1148,7 @@ fn lent<R: Default>(app: &mut GlyphCraftApp, f: impl FnOnce(&mut Places, &mut Gl
 }
 
 fn body(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
-    let look = Look::of(ui);
+    let look = &Look::of(ui);
     let whole = ui.max_rect();
     ui.painter().rect_filled(whole, 0.0, look.pane);
     // As it was before the pass: what a place does in it shows in the next one.
@@ -1210,7 +1210,7 @@ fn divide(rect: Rect, beside: Beside, share: f32) -> (Rect, Rect) {
 /// The line between two places, which one can drag.
 fn divider(ui: &mut Ui, rest: Rect, second: Rect, places: &mut Places) {
     let words = Env::of(ui).words::<FrameWords>();
-    let look = Look::of(ui);
+    let look = &Look::of(ui);
     let across = places.window.beside == Beside::Right;
     let way = if across { Way::of(rest) } else { Way::STILL };
     let second = way.rect(second);
@@ -1433,7 +1433,7 @@ fn foot_of(places: &Places) -> Option<bool> {
 
 /// The row at the bottom, which a place fills.
 fn foot(ui: &mut Ui, row: Rect, places: &mut Places, app: &mut GlyphCraftApp, second: bool) {
-    let look = Look::of(ui);
+    let look = &Look::of(ui);
     ui.painter().rect_filled(row, 0.0, look.frame);
     ui.painter().hline(row.x_range(), row.top() + 0.5, look.rule());
     let inside = Rect::from_min_max(row.min + vec2(gap::S, 1.0), row.max - vec2(gap::S, 0.0));

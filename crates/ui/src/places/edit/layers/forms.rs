@@ -180,7 +180,7 @@ impl Layers {
             _ => CURRENT.to_string(),
         };
         let shown = cx.view.doc.show(&name);
-        let look = Look::of(ui);
+        let look = &Look::of(ui);
         Section::bare(ui, "behind.what", |ui| {
             let field = panel::row(ui, words.glyph.as_str());
             if let Some(typed) = Text::new(words.glyph.as_str(), Some(&shown)).show(ui, field) {
@@ -250,7 +250,7 @@ impl Layers {
     pub(crate) fn color_form(&mut self, ui: &mut Ui, id: &str, cx: &mut PlaceCx<'_>) {
         let words = Env::of(ui).words::<FormWords>();
         let steps = StepWords::english();
-        let look = Look::of(ui);
+        let look = &Look::of(ui);
         let Some(here) = self.color.here(cx, look) else { return };
         let layers = here.layers();
         let Some((_, kind)) = layers.iter().find(|(l, _)| l.id == id) else { return };

@@ -110,7 +110,7 @@ impl Compare {
 
     /// Draws both glyphs, or both pairs, of the row at `nth` in `room`.
     pub fn draw(&self, ui: &Ui, room: Rect, answer: &Answer, nth: usize, there: Option<&Weight>, cx: &PlaceCx<'_>) {
-        let look = Look::of(ui);
+        let look = &Look::of(ui);
         // The other font stands first, as one reads.
         let (left, right) = room.split_left_right_at_x(room.center().x);
         let (then, now) = (Way::of(room).rect(left), Way::of(room).rect(right));

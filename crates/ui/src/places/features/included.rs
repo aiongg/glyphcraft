@@ -275,7 +275,7 @@ impl FeaturesPlace {
 
     /// The row of a file: its name with what is to be known of it, and its folder.
     fn file_row(&self, ui: &mut Ui, listed: &Listed, words: &FileWords, acts: &mut Vec<Act>) {
-        let look = Look::of(ui);
+        let look = &Look::of(ui);
         let file = &listed.file;
         let signs = signs(file, listed.unkept, listed.edits, words, look);
         let (folder, base) = parted(&file.name);
@@ -298,7 +298,7 @@ impl FeaturesPlace {
         let Some(document) = read.as_ref().map(|read| read.document) else { return false };
         let Some(listed) = open.as_ref().and_then(|name| list.iter_mut().find(|l| l.file.name == *name)) else { return false };
         let file_words = Env::of(ui).words::<FileWords>();
-        let look = Look::of(ui);
+        let look = &Look::of(ui);
         let file = &listed.file;
         let inside = Rect::from_min_max(pos2(room.left() + part::L, head.bottom()), pos2(room.right() - part::L, room.bottom()));
         let (way, y, t) = (Way::of(head), head.center().y, Tongue::of(ui));

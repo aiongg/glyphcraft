@@ -70,7 +70,7 @@ impl Colors {
     /// Opens the color of the selected shapes. On the black drawing it goes to the letter's full-color layer, else to its
     /// uppermost color layer; a letter without color gets a full-color layer, on which every shape has its own.
     fn color_shape(&mut self, ui: &Ui, cx: &mut PlaceCx<'_>) {
-        let Some(here) = self.here(cx, Look::of(ui)) else { return };
+        let Some(here) = self.here(cx, &Look::of(ui)) else { return };
         let Some(shown) = here.shown(cx).map(|l| l.id.clone()) else { return };
         show_panel(panels::PROPERTIES.id(), cx);
         let selection = cx.old_window().tools.selection.clone();
@@ -110,7 +110,7 @@ impl Colors {
 
     /// The section Fill of shapes selected on the black drawing: the text's color, and the way to another one.
     pub fn black_fill(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
-        let look = Look::of(ui);
+        let look = &Look::of(ui);
         let Some(here) = self.here(cx, look) else { return };
         if cx.old_window().view.edit_background {
             return;
@@ -134,6 +134,6 @@ impl Colors {
 
     /// Whether the letter or the font has any color.
     pub fn any(&mut self, ui: &Ui, cx: &mut PlaceCx<'_>) -> bool {
-        self.here(cx, Look::of(ui)).is_some_and(|here| !here.layers().is_empty() || !here.scheme.palettes.is_empty())
+        self.here(cx, &Look::of(ui)).is_some_and(|here| !here.layers().is_empty() || !here.scheme.palettes.is_empty())
     }
 }

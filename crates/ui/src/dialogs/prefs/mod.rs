@@ -248,7 +248,7 @@ fn give_up(ui: &Ui, local: &mut Local, sent: &mut Vec<Msg>) {
 
 /// Everything inside the window.
 pub fn body(ui: &mut Ui, model: &Model, local: &mut Local, w: &PrefsWords, sent: &mut Vec<Msg>, asked: &mut Vec<Asked>) -> Option<DialogPress> {
-    let look = Look::of(ui);
+    let look = &Look::of(ui);
     let mut room = ui.available_rect_before_wrap();
     if !room.is_finite() || ui.is_sizing_pass() {
         room = Rect::from_min_size(room.min, vec2(SIZE.x, SIZE.y - HEAD));
@@ -288,7 +288,7 @@ pub fn body(ui: &mut Ui, model: &Model, local: &mut Local, w: &PrefsWords, sent:
 
 /// The search field and the list of sections; in a narrow window a field to pick a section.
 fn sections(ui: &mut Ui, model: &Model, local: &mut Local, w: &PrefsWords, narrow: bool, sent: &mut Vec<Msg>) {
-    let look = Look::of(ui);
+    let look = &Look::of(ui);
     let pad = part::L;
     let at = ui.allocate_space(vec2(ui.available_width(), part::field() + 2.0 * part::M)).1;
     let field = Rect::from_center_size(at.center(), vec2((at.width() - 2.0 * pad).max(1.0), part::field()));
@@ -414,7 +414,7 @@ fn content_of(ui: &mut Ui, model: &Model, local: &mut Local, w: &PrefsWords, sen
 /// The name of the shown section, the "i" that says what its list is for, and Reset for the section, which is off until
 /// one of its values differs from its default.
 fn title_row(ui: &mut Ui, model: &Model, w: &PrefsWords, sent: &mut Vec<Msg>) {
-    let look = Look::of(ui);
+    let look = &Look::of(ui);
     let head = ui.allocate_space(vec2(ui.available_width(), rows::ROW + part::M)).1;
     let outer = Way::of(head);
     let inner = outer.rect(Rect::from_min_max(pos2(head.left() + PAGE_START, head.top()), pos2(head.right() - PAGE_END, head.bottom())));

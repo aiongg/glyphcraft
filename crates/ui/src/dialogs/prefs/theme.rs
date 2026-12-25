@@ -88,7 +88,7 @@ pub fn show(ui: &mut Ui, tiles: &Tiles, item: Item, state: &State, w: &PrefsWord
     let each = ((wide - END - GAP * f32::from(per - 1)) / f32::from(per)).max(STRIP + PANE + 16.0);
     for chunk in fitting.chunks(usize::from(per)) {
         // A name too long for one line under its picture takes a second one, and the whole row is as high.
-        let here = Look::of(ui);
+        let here = &Look::of(ui);
         let names: Vec<_> = chunk
             .iter()
             .map(|tile| {
@@ -143,7 +143,7 @@ pub fn show(ui: &mut Ui, tiles: &Tiles, item: Item, state: &State, w: &PrefsWord
 /// A theme in small: the strip of its frame, a letter on its paper over a line of its accent, and a pane with lines of
 /// words.
 fn paint(ui: &Ui, at: Rect, theme: &Look, chosen: bool, focused: bool) {
-    let here = Look::of(ui);
+    let here = &Look::of(ui);
     let way = Way::of(at);
     let painter = ui.painter();
     painter.rect_filled(at, here.radius, theme.paper);

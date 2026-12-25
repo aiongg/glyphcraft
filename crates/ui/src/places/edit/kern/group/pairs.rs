@@ -241,7 +241,7 @@ pub(super) fn show(page: &mut Page, ui: &mut Ui, all: &Both, cx: &mut PlaceCx<'_
     let group = page.group(all)?;
     let side = page.side;
     let list = page.pairs.list(&view, side, group, cx.changing());
-    let look = Look::of(ui);
+    let look = &Look::of(ui);
     if list.is_empty() {
         let at = ui.max_rect().min + vec2(part::DIALOG_SIDE, part::DIALOG_SIDE);
         let way = Way::of(ui.max_rect());
@@ -310,7 +310,7 @@ struct Rows<'a> {
 impl Rows<'_> {
     /// The row of `partner`, or that of its exception `one`, in `rect`.
     fn show<'p>(&self, ui: &mut Ui, rect: Rect, partner: &'p Partner, one: Option<&'p Entry>) -> Option<Did<'p>> {
-        let look = Look::of(ui);
+        let look = &Look::of(ui);
         if one.is_some() {
             ui.painter().rect_filled(rect, 0.0, look.band);
         }

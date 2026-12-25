@@ -82,7 +82,7 @@ pub fn long_row(ui: &mut Ui, words: &str, lines: usize) -> Rect {
 /// A row with `words` before its control. Gives the room of the control.
 pub fn row(ui: &mut Ui, words: &str) -> Rect {
     let rect = one(ui);
-    let look = Look::of(ui);
+    let look = &Look::of(ui);
     let own = lay(ui.painter(), words, font(part::TEXT), look.quiet).size().x.ceil();
     let wide = column(ui, own).min(rect.width() / 2.0);
     let way = Way::of(rect);
@@ -153,7 +153,7 @@ pub fn position(ui: &mut Ui) -> Position {
 /// all fields of the row above it.
 pub fn linked(ui: &mut Ui, fields: &[(Rect, &str)]) {
     let row = ui.allocate_space(vec2(ui.available_width(), part::L + part::XS)).1;
-    let look = Look::of(ui);
+    let look = &Look::of(ui);
     for (field, from) in fields {
         let way = Way::of(*field);
         let sign = Rect::from_center_size(pos2(field.left() + part::S + part::L / 2.0, row.center().y), vec2(part::L, part::L));

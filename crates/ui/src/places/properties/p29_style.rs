@@ -80,7 +80,7 @@ impl Form {
         let (ink, em) = (cx.ink, cx.view.em() as f32);
         let paint = |ui: &Ui, rect: Rect| {
             let Some((letter, instead)) = &letter else { return };
-            let look = Look::of(ui);
+            let look = &Look::of(ui);
             let scale = LETTER / em;
             let at = pos2(rect.center().x - letter.width as f32 * scale / 2.0, rect.center().y + LETTER * 0.26);
             ink.letter(ui.painter(), letter, at, scale, if instead.is_some() { look.pale } else { look.ink });

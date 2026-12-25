@@ -203,7 +203,7 @@ impl Checks {
 
     /// What the list is about, and the list.
     fn body(&self, ui: &mut Ui, cx: &PlaceCx<'_>, words: &ChecksWords, list: &List, acts: &mut Vec<Act>) {
-        let look = Look::of(ui);
+        let look = &Look::of(ui);
         if let Some(why) = failure(if self.shows == Shows::Files { &self.files } else { &self.whole }) {
             panel::banner(ui, Icon::Fault, &Tongue::of(ui).message(why), Vec::new());
         }
@@ -264,7 +264,7 @@ impl Checks {
         if self.ignored && kind.ignored > 0 {
             icons.push(HeadIcon::new("unignore", Icon::Reset, words.unignore.as_str()).off(one && pairs));
         }
-        let (icon, colour) = (sign(kind.worst), tint(Look::of(ui), kind.worst));
+        let (icon, colour) = (sign(kind.worst), tint(&Look::of(ui), kind.worst));
         let paint = |ui: &Ui, rect: Rect| {
             kit::mark(ui, rect.left_center(), icon, "", colour);
         };
@@ -317,7 +317,7 @@ impl Checks {
             let between = format!("{one} – {other}");
             let paint = |ui: &Ui, room: Rect| {
                 let inner = Way::of(room).rect(room.with_min_x(room.left() + indent));
-                let (look, room) = (Look::of(ui), inner.shrink2(vec2(0.0, part::XS)));
+                let (look, room) = (&Look::of(ui), inner.shrink2(vec2(0.0, part::XS)));
                 cell::fitted(ui.painter(), look, &cx.view, ink, &letter.name, (room, room.height() / cx.view.em() as f32), look.ink);
             };
             let line = panel::Row::new(("checks.dent", i, nth), &letter.name).paint(indent + part::PICTURE, &paint).quiet(&between);
@@ -360,7 +360,7 @@ impl Checks {
 /// The pairs of a row beside each other, as [`Strip`] shows glyphs: each as its two letters, or by its names when one of them
 /// is a group. Gives the place in [`Kind::letters`] of the one that was pressed, and `None` in it for the number of the others.
 fn pairs(ui: &mut Ui, cx: &PlaceCx<'_>, row: &Row) -> Option<Option<usize>> {
-    let (look, view) = (Look::of(ui), &cx.view);
+    let (look, view) = (&Look::of(ui), &cx.view);
     let scale = part::STRIP_GLYPH / view.em() as f32;
     let high = part::strip();
     let area = ui.available_rect_before_wrap().expand2(vec2(part::XS, 0.0));

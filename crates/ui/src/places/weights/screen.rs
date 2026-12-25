@@ -56,7 +56,7 @@ impl Weights {
 
     /// The map, and the letters at the place one looks at.
     fn head(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, listing: &Listing, words: &MastersWords) -> Option<Pick> {
-        let look = Look::of(ui);
+        let look = &Look::of(ui);
         let all = ui.allocate_space(vec2(ui.available_width(), map::HIGH + 1.0)).1;
         ui.painter().hline(all.x_range(), all.bottom() - 0.5, Stroke::new(1.0, look.split));
         let wide = if cx.view.doc.font.axes.is_empty() { 0.0 } else { map::WIDE.min(all.width() * 0.55) };
@@ -82,7 +82,7 @@ impl Weights {
     }
 
     fn text_field(&mut self, ui: &mut Ui, cx: &PlaceCx<'_>, words: &MastersWords) {
-        let look = Look::of(ui);
+        let look = &Look::of(ui);
         let band = ui.allocate_space(vec2(ui.available_width(), part::field() + 2.0 * part::M + 1.0)).1;
         ui.painter().rect_filled(band, 0.0, look.pane);
         ui.painter().hline(band.x_range(), band.bottom() - 0.5, Stroke::new(1.0, look.line));
@@ -103,7 +103,7 @@ impl Weights {
     /// The text in every master, or in every style while another list is in front. Gives the row that was pressed, and
     /// whether twice.
     fn text_rows(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, listing: &Listing, words: &MastersWords) -> Option<(Pick, bool)> {
-        let look = Look::of(ui);
+        let look = &Look::of(ui);
         let (rows, name): (&[Listed], &str) = match self.lists.tab {
             Tab::Masters => (&listing.masters, words.master_row.as_str()),
             Tab::Axes if listing.styles.is_empty() => (&listing.masters, words.master_row.as_str()),

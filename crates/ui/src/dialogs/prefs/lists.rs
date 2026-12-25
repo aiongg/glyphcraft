@@ -30,7 +30,7 @@ const LIST_SHARE: f32 = 0.45;
 fn halves(ui: &mut Ui) -> (Rect, Rect) {
     let room = ui.available_rect_before_wrap();
     ui.allocate_rect(room, Sense::hover());
-    let look = Look::of(ui);
+    let look = &Look::of(ui);
     let way = Way::of(room);
     let wide = (room.width() * LIST_SHARE).min(LIST_WIDE);
     let list = Rect::from_min_size(room.min, vec2(wide, room.height()));
@@ -103,7 +103,7 @@ struct Rows<'a> {
 impl Rows<'_> {
     /// Draws the rows one sees in `at`; `line` says what the one at a place holds.
     fn show(&self, ui: &mut Ui, at: Rect, line: impl Fn(usize) -> Line) -> Option<Picked> {
-        let look = Look::of(ui);
+        let look = &Look::of(ui);
         let one = part::row();
         let total = self.count + usize::from(self.last.is_some());
         let memo = Id::unique(("prefs.rows", self.salt));
@@ -192,7 +192,7 @@ enum Sign {
 /// can be pressed.
 fn foot(ui: &mut Ui, at: Rect, salt: &'static str, signs: [(&str, bool); 3]) -> Option<Sign> {
     let [add, restore, remove] = signs;
-    let look = Look::of(ui);
+    let look = &Look::of(ui);
     ui.painter().hline(at.x_range(), at.top() + 0.5, look.rule());
     let way = Way::of(at);
     let side = part::slot();
@@ -306,7 +306,7 @@ pub fn languages(ui: &mut Ui, model: &Model, sent: &mut Vec<Msg>) {
         let searched = languages::search(ui, all, true);
         (searched, ui.min_rect().bottom() + part::M)
     });
-    let look = Look::of(ui);
+    let look = &Look::of(ui);
     ui.painter().hline(list.x_range(), below_search - 0.5, look.rule());
     column(ui, contents, "prefs.languages.contents", |ui| languages::contents(ui, all, searched.shown, true, sent));
 

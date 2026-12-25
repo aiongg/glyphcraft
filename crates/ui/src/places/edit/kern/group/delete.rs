@@ -121,7 +121,7 @@ pub(super) fn show(ui: &mut Ui, mut state: Box<Deleting>, cx: &mut PlaceCx<'_>, 
         if t.is_english() { craft::i18n::fmt(english, &[("n", number(count).as_str())]) } else { word.text(count as u64, &number(count)) }
     };
     let (done, closed) = dialog::show(ui, "kern.groups.delete", &title, WIDE, |ui| {
-        let look = Look::of(ui);
+        let look = &Look::of(ui);
         let mut keep = None;
         panel::dialog(ui, "delete group", |ui| {
             let _ = Strip::new("delete group", &state.names).show(ui, &view, ink);
@@ -171,7 +171,7 @@ fn pairs(ui: &mut Ui, state: &Deleting, view: &View, ink: &crate::places::shared
         if !state.keep {
             ui.multiply_opacity(part::OFF);
         }
-        let look = Look::of(ui);
+        let look = &Look::of(ui);
         let [wide, high] = PAIR;
         let line = ui.allocate_space(vec2(ui.available_width(), high + part::L + part::S)).1;
         for (nth, entry) in some.into_iter().enumerate() {

@@ -522,7 +522,7 @@ impl State {
     pub fn over(&mut self, ui: &Ui, canvas: &Canvas, cx: &PlaceCx<'_>) {
         let held = self.keys.here(cx.now()) && pan::space(ui.ctx());
         if (self.alone || held) && is_recent(ui.ctx(), self.seen) && self.compare.answer(cx).is_some() {
-            let look = Look::of(ui);
+            let look = &Look::of(ui);
             ui.painter().rect_filled(canvas.eye.paper, 0.0, look.paper);
             self.paint(ui.painter(), canvas, cx, (look.ink, true));
         }

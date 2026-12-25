@@ -182,7 +182,7 @@ impl<'a> IconButton<'a> {
 
     /// Shows it in `rect`.
     pub fn show(self, ui: &mut Ui, rect: Rect) -> Response {
-        let look = Look::of(ui);
+        let look = &Look::of(ui);
         let id = ui.scope_id().with(("panel.icon", key(ui, self.name)));
         let lit = self.on == Some(true);
         let response = match self.on {
@@ -314,7 +314,7 @@ impl<'a> Button<'a> {
     }
 
     pub fn show(self, ui: &mut Ui, rect: Rect) -> Response {
-        let look = Look::of(ui);
+        let look = &Look::of(ui);
         let response = press(ui, rect, ui.scope_id().with(("panel.button", key(ui, self.words))), self.words, !self.off);
         let hovered = !self.off && response.hovered();
         let (ground, edge, ink, sign) = if self.main {

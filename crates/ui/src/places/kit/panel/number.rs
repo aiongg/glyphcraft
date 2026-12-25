@@ -423,7 +423,7 @@ impl<'a> Number<'a> {
             info.current_text_value = Some(text.clone().unwrap_or_default());
             info
         });
-        let (look, way) = (Look::of(ui), self.way(rect));
+        let (look, way) = (&Look::of(ui), self.way(rect));
         if self.quiet.is_none() || over || self.bad {
             field_frame(ui, rect, (over, response.has_focus(), self.bad, self.off));
         }
@@ -461,7 +461,7 @@ impl<'a> Number<'a> {
     }
 
     fn sign(&self, ui: &Ui, rect: Rect) {
-        let look = Look::of(ui);
+        let look = &Look::of(ui);
         let quiet = faded(self.quiet.unwrap_or(look.quiet), self.off);
         let way = self.way(rect);
         let at = way.rect(Rect::from_center_size(pos2(rect.left() + part::INSET + part::SIGN / 2.0, rect.center().y), vec2(part::SIGN, part::SIGN)));
@@ -487,7 +487,7 @@ impl<'a> Number<'a> {
     /// The two arrows at `all`. Gives the value a press leads to.
     fn arrows(&self, ui: &Ui, all: Rect, id: Id) -> Option<f64> {
         let value = self.value?;
-        let look = Look::of(ui);
+        let look = &Look::of(ui);
         ui.painter().rect_filled(all, 0.0, look.paper);
         let by = if ui.input(|i| i.modifiers.shift) { FAR } else { 1.0 } * self.step;
         let mut to = None;
@@ -511,7 +511,7 @@ impl<'a> Number<'a> {
         let at = self.way(rect).rect(Rect::from_min_max(pos2(rect.right() - part::CHEVRON_ROOM, rect.top()), rect.max));
         let response = press(ui, at.shrink(1.0), id.with("common"), self.name, true);
         if response.hovered() {
-            let look = Look::of(ui);
+            let look = &Look::of(ui);
             ui.painter().rect_filled(at.shrink(1.0), look.radius_chip, look.hover);
             icon::paint(ui.painter(), at, Icon::Down, part::CHEVRON, look.quiet);
         }
@@ -619,7 +619,7 @@ impl<'a> Slider<'a> {
 
     /// The track alone, for a slider without a field.
     pub fn track(&self, ui: &Ui, rect: Rect) -> Option<Turn<f64>> {
-        let look = Look::of(ui);
+        let look = &Look::of(ui);
         let number = &self.number;
         let id = ui.scope_id().with(("panel.slider", key(ui, number.name)));
         let response = ui.interact(rect, id, if number.off { Sense::hover() } else { Sense::click_and_drag() });

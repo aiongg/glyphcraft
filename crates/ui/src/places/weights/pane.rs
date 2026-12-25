@@ -217,7 +217,7 @@ impl Weights {
         }
         let mut picked = None;
         cx.section(ui, "thickness", words.thickness.as_str(), None, false, |ui, cx| {
-            let look = Look::of(ui);
+            let look = &Look::of(ui);
             let head = ui.allocate_space(vec2(ui.available_width(), 20.0)).1;
             let cell = (head.width() - 40.0) / shown.len() as f32;
             // The letter stands where one begins to read. The drawings stand along the axis in every language.
@@ -260,7 +260,7 @@ impl Weights {
 
 /// The title of a part of the pane that does not fold.
 fn heading(ui: &mut Ui, words: &str) {
-    let look = Look::of(ui);
+    let look = &Look::of(ui);
     let rect = ui.allocate_space(vec2(ui.available_width(), size::line(24.0))).1;
     let way = Way::of(rect);
     say(ui, way.pos(pos2(rect.left(), rect.top() + 9.0)), way.anchor(Align2::LEFT_CENTER), words, bold(size::TEXT), look.text);

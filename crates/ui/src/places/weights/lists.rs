@@ -292,7 +292,7 @@ impl Lists {
 
     /// The rows of the front list, of which `marked` is selected.
     fn rows(&mut self, ui: &mut Ui, cx: &PlaceCx<'_>, listing: &Listing, words: &MastersWords, marked: Option<&Pick>) -> Option<Turn> {
-        let look = Look::of(ui);
+        let look = &Look::of(ui);
         let letter = self.letter(&cx.view.doc);
         let (ink, em) = (cx.ink, cx.view.em() as f32);
         let mut turn = None;

@@ -93,7 +93,7 @@ fn called(doc: &Doc, name: &str, code: Option<u32>, mark: bool, unicode: Option<
 
 /// `text` in quiet letters on as many lines as it takes.
 fn quiet(ui: &mut Ui, text: &str) {
-    let look = Look::of(ui);
+    let look = &Look::of(ui);
     let mut job = LayoutJob::single_section(text.to_string(), TextFormat::simple(font(size::SMALL), look.quiet));
     job.wrap.max_width = ui.available_width();
     let galley = ui.painter().layout_job(kit::text::directed(job));

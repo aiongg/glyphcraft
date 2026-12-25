@@ -162,7 +162,7 @@ impl Draw {
 
     /// Where the pulled guide is, beside the pointer.
     fn number(&self, ui: &Ui, room: Rect, at: Pos2, value: f64) {
-        let look = Look::of(ui);
+        let look = &Look::of(ui);
         let painter = ui.painter().with_clip_rect(room);
         let galley = kit::lay(&painter, &kit::number(value), font(size::CAPTION), look.paper);
         let rect = Rect::from_min_size(at + vec2(gap::M, gap::M), galley.size() + vec2(2.0 * gap::XS, 2.0 * gap::XS));

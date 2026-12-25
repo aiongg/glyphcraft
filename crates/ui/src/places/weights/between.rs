@@ -21,7 +21,7 @@ const TRACK: [f32; 2] = [220.0, 120.0];
 /// A track from `low` to `high` with `marks` on it. Returns where it was pulled to.
 /// It is a track of an axis, which runs from the left in every language.
 fn slider(ui: &mut Ui, name: &str, now: f64, (low, high): (f64, f64), marks: impl Iterator<Item = f64>, width: f32) -> Option<f64> {
-    let look = Look::of(ui);
+    let look = &Look::of(ui);
     let rect = ui.allocate_space(vec2(width, size::control())).1;
     let response = ui.interact(rect, ui.scope_id().with(("place", name)), Sense::click_and_drag());
     response.widget_info(|| WidgetInfo::slider(true, now, name));

@@ -54,7 +54,7 @@ impl Colors {
                 self.expect(asked.before);
             }
         } else if Rc::strong_count(&asked.came) > 1 {
-            if held && let Some(here) = self.here(cx, Look::of(ui)) {
+            if held && let Some(here) = self.here(cx, &Look::of(ui)) {
                 asked.before = here.ids();
             }
             self.asked = Some(asked);

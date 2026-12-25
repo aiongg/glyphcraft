@@ -235,7 +235,7 @@ pub(super) fn numbers(tool: &mut Space, ui: &mut Ui, canvas: &mut Canvas, cx: &m
     let at = canvas.held_spot().and_then(|spot| canvas.laid.find(spot)).map(|(_, i)| i);
     let ends = at.and_then(|i| shares_of(line).get(i).copied()).unwrap_or((letter.x, letter.x + letter.drawn.width));
     let own = widened(Rangef::new(stage.x(ends.0), stage.x(ends.1)), LEAST);
-    let look = Look::of(ui);
+    let look = &Look::of(ui);
     let words = Env::of(ui).words::<SpaceToolWords>();
     let links = tool.links(cx);
     let kind = tool.kind(&one, cx);

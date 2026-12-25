@@ -343,7 +343,7 @@ fn from_the_end(ui: &Ui, scroll: ScrollArea, group: &str, wide: f32) -> ScrollAr
 impl Page {
     /// The members over each other, in `room`.
     fn drawing(&mut self, ui: &Ui, room: Rect, (view, found): (&View, &Rc<Found>), cx: &PlaceCx<'_>) {
-        let look = Look::of(ui);
+        let look = &Look::of(ui);
         let em = view.em();
         let fits = (room.width() / BOX.x).min(room.height() / BOX.y).max(0.05);
         let corner = room.center() - BOX * fits / 2.0;
@@ -400,7 +400,7 @@ impl Page {
 
     /// The members with how far they are from the first one, in `room`. A press selects one.
     fn differences(&mut self, ui: &mut Ui, room: Rect, found: &Found, cx: &PlaceCx<'_>, words: &GroupWords) {
-        let look = Look::of(ui);
+        let look = &Look::of(ui);
         let view = &cx.view;
         ui.painter().rect_filled(room, 0.0, look.pane);
         ui.painter().hline(room.x_range(), room.top() + 0.5, look.rule());

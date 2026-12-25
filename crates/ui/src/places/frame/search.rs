@@ -428,7 +428,7 @@ pub fn show(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
         .frame(egui::Frame::NONE)
         .backdrop_color(Look::of(ui).veil)
         .show(ui.ctx(), |ui| {
-            let look = Look::of(ui);
+            let look = &Look::of(ui);
             let sheet = ui.allocate_space(sheet_size(shown)).1;
             sheet_ground(ui, sheet);
             let field = Rect::from_min_size(sheet.min + vec2(AROUND, AROUND), vec2(sheet.width() - 2.0 * AROUND, part::field()));
@@ -581,7 +581,7 @@ fn row(ui: &Ui, rect: Rect, answer: &Answer, words: &SearchWords, look: &Look) {
 
 /// The ground of a sheet that floats over the window.
 fn sheet_ground(ui: &Ui, rect: Rect) {
-    let look = Look::of(ui);
+    let look = &Look::of(ui);
     let shadow = egui::Shadow { offset: [0, 10], blur: 36, spread: 0, color: look.shade };
     ui.painter().add(shadow.as_shape(rect, look.radius_menu));
     ui.painter().rect(rect, look.radius_menu, look.pane, look.rule(), egui::StrokeKind::Outside);

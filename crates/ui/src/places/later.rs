@@ -28,7 +28,7 @@ impl Place for Later {
 
     fn middle(&mut self, ui: &mut Ui, _: &Response, _: &mut PlaceCx<'_>) {
         let words = craft::ui::runtime::env::Env::of(ui).words::<LaterWords>();
-        let look = Look::of(ui);
+        let look = &Look::of(ui);
         let at = ui.max_rect().center() - vec2(0.0, 40.0);
         let title = words.title.fill(&[("place", (self.title)(ui).as_str())]);
         let rect = say(ui, at, Align2::CENTER_CENTER, &title, bold(size::TITLE), look.text);

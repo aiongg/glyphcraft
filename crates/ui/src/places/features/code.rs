@@ -42,7 +42,7 @@ fn problems<'a>(model: &'a FeaturesModel, entry: &'a EntryPane) -> Vec<&'a Diagn
 
 /// Lists `problems` below each other from `at`, the end of the code.
 pub(super) fn problem_lines(ui: &Ui, problems: &[&DiagnosticModel], at: Pos2, width: f32, words: &FeaturesWords) {
-    let (look, t) = (Look::of(ui), Tongue::of(ui));
+    let (look, t) = (&Look::of(ui), Tongue::of(ui));
     for (i, problem) in problems.iter().enumerate() {
         let y = at.y + (i as f32 + 0.5) * PROBLEM;
         // What is about no line of its own says only what is wrong.
@@ -58,7 +58,7 @@ impl FeaturesPlace {
     pub(super) fn entry(&mut self, ui: &mut Ui, model: &FeaturesModel, room: Rect, cx: &mut PlaceCx<'_>) {
         let words = Env::of(ui).words::<FeaturesWords>();
         let rule_words = Env::of(ui).words::<RuleWords>();
-        let look = Look::of(ui);
+        let look = &Look::of(ui);
         ui.painter().rect_filled(room, 0.0, look.pane);
         let room = self.unkept(ui, model, room, cx);
         let head = Rect::from_min_max(room.min, pos2(room.right(), room.top() + HEAD));
@@ -137,7 +137,7 @@ impl FeaturesPlace {
 
     /// The choice between the rules and the code, and the lock of what the app writes.
     fn entry_head(&mut self, ui: &mut Ui, entry: &EntryPane, rect: Rect, cx: &mut PlaceCx<'_>, (words, rule_words): (&FeaturesWords, &RuleWords)) {
-        let look = Look::of(ui);
+        let look = &Look::of(ui);
         let (way, y) = (Way::of(rect), rect.center().y);
         let mut left = rect.left() + part::L;
         if entry.key.kind == EntryKind::Class {
@@ -176,7 +176,7 @@ impl FeaturesPlace {
         cx: &mut PlaceCx<'_>,
         (words, rule_words): (&FeaturesWords, &RuleWords),
     ) {
-        let look = Look::of(ui);
+        let look = &Look::of(ui);
         let (way, left, y) = (Way::of(head), head.left() + part::L, head.center().y);
         let views = Rect::from_min_size(pos2(left, y - part::field() / 2.0), vec2(VIEWS, part::field()));
         let key = if way.turns() { "←" } else { "→" };

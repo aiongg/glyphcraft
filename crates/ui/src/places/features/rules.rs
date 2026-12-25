@@ -517,7 +517,7 @@ impl Rules {
     }
 
     fn row(&self, ui: &mut Ui, (rule, index): (&Rule, usize), rect: Rect, stands: Stands, with: With<'_>, entry: &EntryKey) -> Option<Act> {
-        let (look, words) = (Look::of(ui), with.words);
+        let (look, words) = (&Look::of(ui), with.words);
         let mut act = None;
         let name: String = rule.says().chars().take(NAMED).collect();
         let id = ui.scope_id().with(("rule", index));
@@ -651,7 +651,7 @@ impl Rules {
 
     /// What stands under the chosen rule: the glyphs of an open set, warnings, why it can't be changed.
     fn chosen_rule(&mut self, ui: &mut Ui, rule: &Rule, cx: &mut PlaceCx<'_>, words: &RuleWords) -> Option<Act> {
-        let look = Look::of(ui);
+        let look = &Look::of(ui);
         let mut act = None;
         if let Some((part, at, letters, count)) = self.chosen.as_ref().and_then(|c| c.open.as_ref()) {
             ui.add_space(part::XS);

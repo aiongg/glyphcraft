@@ -399,7 +399,7 @@ impl More {
             self.offer = None;
             return;
         }
-        let look = Look::of(ui);
+        let look = &Look::of(ui);
         let row = panel::one(ui);
         if fields.reach(ui, add.key, row) {
             fields.found();
@@ -465,7 +465,7 @@ impl RowsOf<'_> {
     /// the row.
     fn show(&self, ui: &mut Ui, cx: &mut PlaceCx<'_>, fields: &mut Fields, row: &RowModel, key: &str) {
         let t = Tongue::of(ui);
-        let (look, label) = (Look::of(ui), &*label_of(&t, row));
+        let (look, label) = (&Look::of(ui), &*label_of(&t, row));
         let line = panel::one(ui);
         let short = !matches!(
             row.editor,

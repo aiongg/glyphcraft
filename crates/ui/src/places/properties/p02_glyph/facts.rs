@@ -248,7 +248,7 @@ impl Facts {
             return;
         }
         let Some(taken) = &self.taken else { return };
-        let look = Look::of(ui);
+        let look = &Look::of(ui);
         let rect = row(ui, "");
         let (way, middle) = (Way::of(rect), rect.center().y);
         let sign = Rect::from_center_size(pos2(rect.left() + size::icon() / 2.0, middle), Vec2::splat(size::icon()));

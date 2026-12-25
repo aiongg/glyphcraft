@@ -271,7 +271,7 @@ pub fn show(ui: &mut Ui, whole: Rect, places: &mut Places, app: &mut GlyphCraftA
         let acts = |event: &Event| matches!(event, Event::PointerButton { pressed: true, .. } | Event::Key { pressed: true, .. });
         (i.time, i.events.iter().any(acts))
     });
-    let look = Look::of(ui);
+    let look = &Look::of(ui);
     let words = Env::of(ui).words::<FrameWords>();
     let does = match &said.runs {
         Some((name, _)) => name.as_str(),

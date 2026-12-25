@@ -113,7 +113,7 @@ fn count(scheme: &Scheme) -> usize {
 
 fn show(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
     let words = Env::of(ui).words::<PalettesWords>();
-    let scheme = edit.canvas.layers.color.palettes_here(cx, Look::of(ui));
+    let scheme = edit.canvas.layers.color.palettes_here(cx, &Look::of(ui));
     let state = &mut edit.panels.palettes;
     state.scheme.clone_from(&scheme);
     let Some(scheme) = scheme else { return };
@@ -239,7 +239,7 @@ fn colors(ui: &mut Ui, scheme: &Scheme, (on, open): (Option<usize>, &mut Option<
         panel::empty(ui, words.colors.as_str());
         return;
     }
-    let look = Look::of(ui);
+    let look = &Look::of(ui);
     let last = colors.len().saturating_sub(1).to_string();
     let number = kit::lay(ui.painter(), &last, font(part::TEXT), look.quiet).size().x.max(part::L);
     panel::list(ui, |ui| {
@@ -265,7 +265,7 @@ fn color_row(
     words: &PalettesWords,
     acts: &mut Vec<Act>,
 ) {
-    let look = Look::of(ui);
+    let look = &Look::of(ui);
     let name = scheme.names.get(nth).cloned().flatten().unwrap_or_else(|| words.color.as_str().to_string());
     let code = code(color);
     let place = Cell::new(Rect::NOTHING);

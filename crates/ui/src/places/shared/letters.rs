@@ -247,7 +247,7 @@ impl Letters {
         let line = (all.bottom() - part::foot()).max(all.top());
         let above = Rect::from_min_max(all.min, pos2(all.right(), line));
         let picked = kit::part(ui, above, "list", Layout::top_down(Align::Min), |ui| self.show(ui, view, ink, held, caption));
-        let look = Look::of(ui);
+        let look = &Look::of(ui);
         ui.painter().hline(all.x_range(), line + 0.5, look.rule());
         let under = Rect::from_min_max(pos2(all.left() + part::SIDE, line + 1.0), pos2(all.right() - part::SIDE, all.bottom()));
         let under = Rect::from_center_size(under.center(), vec2(under.width(), part::field()));
@@ -488,7 +488,7 @@ impl Letters {
     }
 
     fn rows(&mut self, ui: &mut Ui, view: &View, ink: &Ink, held: &Arc<str>, caption: Option<Caption<'_>>) -> Option<Arc<str>> {
-        let look = Look::of(ui);
+        let look = &Look::of(ui);
         let order = Rc::clone(&view.doc.order);
         let (step, tall) = self.step(caption.is_some());
         let letter = self.letter();

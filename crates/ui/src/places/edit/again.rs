@@ -56,7 +56,7 @@ impl Canvas {
 
 /// The glyph `name` in Layers while nothing is selected. Whether one wants it back.
 pub(super) fn panel(ui: &mut Ui, name: &Arc<str>, cx: &PlaceCx<'_>) -> bool {
-    let look = Look::of(ui);
+    let look = &Look::of(ui);
     let words = Env::of(ui).words::<AgainWords>();
     ui.add_space(gap::M);
     let room = ui.allocate_space(vec2(ui.available_width(), PICTURE)).1;

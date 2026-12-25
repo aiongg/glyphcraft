@@ -242,7 +242,7 @@ pub fn show(ui: &mut Ui, whole: Rect, foot: f32, app: &mut GlyphCraftApp) {
     let doc = state.doc;
     let words = Env::of(ui).words::<DiskWatchWords>();
     let text = words.changed.fill(&[("name", &name(&state.file))]);
-    let look = Look::of(ui);
+    let look = &Look::of(ui);
     let area = egui::Area::new(Id::unique("glyphcraft.diskWatch")).order(egui::Order::Foreground).fixed_pos(whole.min);
     let answer = area.show(ui.ctx(), |ui| {
         let ink = look.paper;

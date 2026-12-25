@@ -290,7 +290,7 @@ impl Layers {
     }
 
     fn color_items(&mut self, ui: &Ui, cx: &mut PlaceCx<'_>, out: &mut Vec<Item>) {
-        let look = Look::of(ui);
+        let look = &Look::of(ui);
         let Some(here) = self.color.here(cx, look) else { return };
         let layers = here.layers();
         let gaps = gaps(&here.font, &here.glyph);
@@ -335,7 +335,7 @@ impl Layers {
         words: &PaneWords,
         out: &mut Vec<Item>,
     ) {
-        let look = Look::of(ui);
+        let look = &Look::of(ui);
         let held = Arc::clone(&cx.glyph);
         let mut inside: Vec<(Option<String>, Item)> = Vec::new();
         for layer in glyph.layers.iter().filter(|l| l.master == master && is_drawing_layer(l)).rev() {

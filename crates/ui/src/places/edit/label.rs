@@ -100,7 +100,7 @@ fn told(response: &Response, role: Role, name: &str, value: &str) {
 
 /// The weight: a list. `now` is `None` where the rows of the line have different ones; `called` goes before its name.
 fn weight_field(ui: &mut Ui, name: &str, (now, called): (Option<usize>, Option<&str>), names: &[String], stand: &Stand) -> (f32, Option<usize>) {
-    let look = Look::of(ui);
+    let look = &Look::of(ui);
     let words = called.or(now.and_then(|at| names.get(at)).map(String::as_str)).unwrap_or("–");
     let laid = lay_in(ui.painter(), words, font(part::TEXT), stand.color, size::line(WEIGHT));
     let height = size::line(HEIGHT);
@@ -158,7 +158,7 @@ impl Edit {
     /// was given.
     fn label(&mut self, ui: &mut Ui, block: &Block, y: f32, typed: &mut Option<Act>, cx: &mut PlaceCx<'_>) -> Option<Act> {
         let id = block.text;
-        let look = Look::of(ui);
+        let look = &Look::of(ui);
         let desk = self.canvas.desk();
         let height = size::line(HEIGHT);
         let row = Rect::from_x_y_ranges(desk.x_range(), y - height / 2.0..=y + height / 2.0);
@@ -277,7 +277,7 @@ impl Edit {
 
     /// The grip at the left of a label: a drag moves the line among the others, and a bar shows where it goes.
     fn grip(&self, ui: &Ui, (at, block): (usize, &Block), y: f32, blocks: &[Block], cx: &PlaceCx<'_>) -> Option<Act> {
-        let look = Look::of(ui);
+        let look = &Look::of(ui);
         let desk = self.canvas.desk();
         let words = Env::of(ui).words::<EditWords>();
         let height = size::line(HEIGHT);
@@ -314,7 +314,7 @@ impl Edit {
             return None;
         }
         let words = Env::of(ui).words::<EditWords>();
-        let look = Look::of(ui);
+        let look = &Look::of(ui);
         let lead = f64::from(self.canvas.stack.get(id)?.lead);
         // How far the edge goes on the screen for the line spacing of the font once more.
         let lines = self.canvas.laid.lines.get(block.lines.clone())?;

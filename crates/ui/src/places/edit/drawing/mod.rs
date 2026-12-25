@@ -207,7 +207,7 @@ impl Draw {
     /// canvas is opaque: what Edit painted (the other letters, the height lines) comes in [`Layers::below`]. While Space is
     /// held (`clean`) only the letters show. The numbers stay over what is `covered` of the lower part of the paper.
     pub fn drawing(&mut self, ui: &mut Ui, paper: Id, (clean, covered): (bool, f32), cx: &mut PlaceCx<'_>, layers: &mut Layers) {
-        let look = Look::of(ui);
+        let look = &Look::of(ui);
         self.over = false;
         let room = ui.max_rect();
         let active = cx.active;

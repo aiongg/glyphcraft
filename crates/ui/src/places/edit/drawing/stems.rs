@@ -179,7 +179,7 @@ impl Draw {
 
     /// The first and the last stem of the letter with their thickness.
     pub(super) fn stems(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, edited: &Edited, camera: &Camera, free: bool) {
-        let look = Look::of(ui);
+        let look = &Look::of(ui);
         let words = Env::of(ui).words::<DrawWords>();
         let em = cx.view.em();
         let cut = &edited.cut;

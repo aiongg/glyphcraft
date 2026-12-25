@@ -39,7 +39,7 @@ impl Kern {
     pub fn large_view(&mut self, ui: &mut Ui, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
         let words = Env::of(ui).words::<GroupWords>();
         let all = self.group.settle(ui, cx);
-        let look = Look::of(ui);
+        let look = &Look::of(ui);
         let whole = ui.max_rect();
         // Nothing under the view takes a press or the wheel.
         let ground = ui.interact(whole, cx.slot.with("kerning groups large"), Sense::click_and_drag());
@@ -104,7 +104,7 @@ fn part_of<R>(ui: &mut Ui, rect: Rect, name: &'static str, add: impl FnOnce(&mut
 impl Page {
     /// The bar. `true` when the view is to close.
     fn bar(&mut self, ui: &mut Ui, all: &Both, cx: &mut PlaceCx<'_>, words: &GroupWords) -> bool {
-        let look = Look::of(ui);
+        let look = &Look::of(ui);
         let line = ui.max_rect().shrink2(vec2(part::M, 0.0));
         let way = Way::of(line);
         let at = |left: f32, wide: f32, high: f32| Rect::from_min_size(pos2(left, line.center().y - high / 2.0), vec2(wide, high));
@@ -177,7 +177,7 @@ impl Page {
 
     /// The bottom row.
     fn below(&mut self, ui: &mut Ui, all: &Both, cx: &mut PlaceCx<'_>, words: &GroupWords) {
-        let look = Look::of(ui);
+        let look = &Look::of(ui);
         let (line, side) = (ui.max_rect(), part::slot());
         let way = Way::of(line);
         let square = |x: f32| Rect::from_min_size(pos2(x, line.center().y - side / 2.0), vec2(side, side));

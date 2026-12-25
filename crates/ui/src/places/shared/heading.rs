@@ -43,7 +43,7 @@ pub fn give(cx: &mut PlaceCx<'_>, color: &Value) {
 
 /// As [`show`], for a pane that has something to finish before the letter changes: returns the mark that was pressed.
 pub fn row(ui: &mut Ui, cx: &PlaceCx<'_>) -> Option<Value> {
-    let look = Look::of(ui);
+    let look = &Look::of(ui);
     let marks = Env::of(ui).words::<LetterWords>();
     let held = Arc::clone(&cx.glyph);
     let code = cx.view.doc.font.glyph(&held).and_then(|g| shown_code(&g.unicodes)).map(|c| format!("U+{c:04X}")).unwrap_or_default();

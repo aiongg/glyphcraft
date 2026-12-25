@@ -43,7 +43,7 @@ const INDENT: f32 = 12.0;
 /// The letters `names` in `rect`, a list from where one begins to read, in the weight the font starts from, whatever weight
 /// one holds.
 fn letters(ui: &Ui, cx: &PlaceCx<'_>, rect: Rect, names: &[Arc<str>]) {
-    let look = Look::of(ui);
+    let look = &Look::of(ui);
     let view = cx.view.at(cx.view.doc.start);
     let scale = SAMPLE / (view.em() as f32).max(1.0);
     let clip = ui.painter().with_clip_rect(ui.clip_rect().intersect(rect));
@@ -71,7 +71,7 @@ fn bar(ui: &Ui, row: &Response, drawn: usize, all: usize) {
     if all == 0 {
         return;
     }
-    let look = Look::of(ui);
+    let look = &Look::of(ui);
     let track =
         Rect::from_min_max(pos2(row.rect.left() + part::SIDE, row.rect.bottom() - BAR), pos2(row.rect.right() - part::SIDE, row.rect.bottom()));
     ui.painter().rect_filled(track, 1.0, look.track);

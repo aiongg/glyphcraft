@@ -245,7 +245,7 @@ impl Marks {
                     match line {
                         Line::Head(group) => {
                             let Some((head, cells)) = groups.get(*group) else { continue };
-                            let look = Look::of(ui);
+                            let look = &Look::of(ui);
                             let at = pos2(left, y + HEAD / 2.0);
                             let words = head_words(head, words);
                             let anchor = way.anchor(Align2::LEFT_CENTER);
@@ -282,7 +282,7 @@ impl Marks {
         (one, on): (&Cell, bool),
         (rect, baseline, scale, columns): (Rect, f32, f32, &[usize]),
     ) {
-        let look = Look::of(ui);
+        let look = &Look::of(ui);
         let id = cx.slot.with(("marks.cell", &one.base, &one.mark, &one.at));
         let name = cell_words(one, words);
         let response = kit::press(ui, rect, id, &name, true).on_hover_text(&name);
@@ -352,7 +352,7 @@ impl Marks {
         one: &Cell,
         (at, weight_at, scale, on): (Pos2, usize, f32, bool),
     ) {
-        let look = Look::of(ui);
+        let look = &Look::of(ui);
         let [_, red, _] = look.marks;
         let id = cx.slot.with(("marks.anchor", &one.base, &one.mark, &one.at, weight_at));
         let room = Rect::from_center_size(at, vec2(2.0 * REACH, 2.0 * REACH));

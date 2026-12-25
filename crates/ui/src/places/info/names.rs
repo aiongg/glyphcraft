@@ -285,7 +285,7 @@ fn slants(font: &Font) -> bool {
 
 /// A row for every style: its name to type over, and the styles it is the bold and the italic one of.
 fn styles(ui: &mut Ui, cx: &mut PlaceCx<'_>, language: Option<&str>, fields: &mut Fields, names: &[Named], words: &NamesWords) {
-    let look = Look::of(ui);
+    let look = &Look::of(ui);
     let t = Tongue::of(ui);
     let doc = Rc::clone(&cx.view.doc);
     let mut keys = vec![(Key::Bold, &words.bold_of, &words.bold)];

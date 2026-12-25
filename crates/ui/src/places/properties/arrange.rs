@@ -228,7 +228,7 @@ pub fn position(ui: &mut Ui, hand: Option<&Hand>, cx: &mut PlaceCx<'_>) {
 pub fn icons(ui: &mut Ui, all: &[Option<(Icon, &str, bool)>]) -> Option<usize> {
     let side = part::icon();
     let row = ui.allocate_space(vec2(ui.available_width(), side)).1;
-    let look = Look::of(ui);
+    let look = &Look::of(ui);
     let wide: f32 = all.iter().map(|one| if one.is_some() { side + part::XS / 2.0 } else { 2.0 * part::XS }).sum();
     // All of them together begin where one begins to read.
     let mut left = Way::of(row).rect(Rect::from_min_size(pos2(row.left() - part::OUT, row.top()), vec2(wide, side))).left();

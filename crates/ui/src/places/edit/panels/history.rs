@@ -182,7 +182,7 @@ fn row(state: &mut State, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &HistoryWord
     };
     let key = (older.0, newer.0);
     let step = state.steps.entry(key).or_insert_with(|| Step::of(&label, (&older.1, &newer.1), cx.view.doc.kerning.as_deref()));
-    let (view, ink, look) = (&cx.view, cx.ink, Look::of(ui));
+    let (view, ink, look) = (&cx.view, cx.ink, &Look::of(ui));
     let scale = part::STRIP_GLYPH / view.em() as f32;
     let there = |name: &&Arc<str>| view.doc.font.glyph(name).is_some();
     let glyphs: Vec<(&Arc<str>, f32)> = step

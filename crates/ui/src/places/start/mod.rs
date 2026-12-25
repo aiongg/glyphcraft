@@ -155,7 +155,7 @@ fn row(
     shown: Option<(&str, Option<&Line>)>,
     (sample, high): (&str, f32),
 ) -> Response {
-    let look = Look::of(ui);
+    let look = &Look::of(ui);
     let (line, under) = (high * LINE, size::line(UNDER));
     let rect = ui.allocate_space(vec2(ui.available_width(), (2.0 * gap::M + line + under).ceil() + 1.0)).1;
     let mut response = kit::press_on(ui, rect, ui.scope_id().with(("font", nth)), &yours.name, true, on);
@@ -216,7 +216,7 @@ impl Start {
 
     /// The row over the list: what the fonts are shown with, and how large.
     fn head(&mut self, ui: &mut Ui, rect: Rect, words: &StartWords) {
-        let look = Look::of(ui);
+        let look = &Look::of(ui);
         ui.painter().rect_filled(rect, 0.0, look.pane);
         ui.painter().hline(rect.x_range(), rect.bottom() - 0.5, look.rule());
         let inside = Rect::from_center_size(rect.center(), vec2((rect.width() - 2.0 * gap::S).max(0.0), part::field()));
@@ -246,7 +246,7 @@ impl Start {
 
     /// The fonts one can go on with.
     fn list(&mut self, ui: &mut Ui, rect: Rect, cx: &mut PlaceCx<'_>, words: &StartWords) {
-        let look = Look::of(ui);
+        let look = &Look::of(ui);
         let fonts = fonts(cx.old_window());
         self.at = self.at.min(fonts.len().saturating_sub(1));
         let wanted: Vec<_> = fonts.iter().map(|f| (f.which.clone(), f.font.clone())).collect();
@@ -285,7 +285,7 @@ impl Place for Start {
 
     fn middle(&mut self, ui: &mut Ui, _: &Response, cx: &mut PlaceCx<'_>) {
         let words = Env::of(ui).words::<StartWords>();
-        let look = Look::of(ui);
+        let look = &Look::of(ui);
         let whole = ui.max_rect();
         let edge = whole.left() + COLUMN.min(whole.width() * COLUMN_SHARE);
         let way = Way::of(whole);

@@ -71,7 +71,7 @@ fn item_row(ui: &mut Ui, item: Item, model: &Model, local: &mut Local, w: &Prefs
         Item::Crash => {
             let cells = rows::cells(ui, rows::ROW);
             rows::label(ui, cells.label, item.title(w), None);
-            let look = Look::of(ui);
+            let look = &Look::of(ui);
             let at = cells.control;
             kit::lay_line(ui, at.left_center(), w.crash_value.as_str(), font(part::TEXT), look.text, at.width());
         }
@@ -149,7 +149,7 @@ fn keys(ui: &mut Ui, model: &Model, local: &mut Local, w: &PrefsWords, sent: &mu
             }
         };
         let line = Rect::from_min_max(pos2(room.left(), above.bottom()), pos2(room.right(), below.top()));
-        let look = Look::of(ui);
+        let look = &Look::of(ui);
         kit::lay_line(ui, line.left_center(), &said, font(part::TEXT), look.text, line.width());
     }
     kit::part(ui, above, "prefs.keys", Layout::top_down(egui::Align::Min), |ui| {

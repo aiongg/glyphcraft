@@ -526,7 +526,7 @@ impl Proof {
     pub(super) fn paper(&mut self, ui: &mut Ui, canvas: &Response, cx: &mut PlaceCx<'_>) {
         let words = Env::of(ui).words::<ProofWords>();
         let t = Tongue::of(ui);
-        let look = Look::of(ui);
+        let look = &Look::of(ui);
         let room = ui.max_rect();
         ui.painter().rect_filled(room, 0.0, if look.dark { look.paper } else { look.line });
         self.set(ui, cx);
