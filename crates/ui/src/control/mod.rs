@@ -191,6 +191,8 @@ pub struct Control {
     keys: bool,
     /// A request that has not settled sent window input: what is pressed or typed in the window may be its.
     presses: bool,
+    /// A request sent window input since the person last did something: a text of its may stand in a field.
+    pressed_since: bool,
     /// What the person chose in the Mac's menu bar since the last frame.
     pub(crate) chosen: Vec<CommandRef>,
     /// What the person pressed in Settings while a request acted last ([`post_pressed`]).
@@ -420,7 +422,7 @@ fn run_method(app: &mut GlyphCraftApp, method: &str, params: &Value) -> Result<V
     }
     if app.control.queued > 0 {
         app.control.input = Input::InFlight;
-        app.control.presses = true;
+        (app.control.presses, app.control.pressed_since) = (true, true);
         app.control.keys |= !POINTS.contains(&method) || !window_input::modifiers(method, params).is_ok_and(|mods| mods == Modifiers::NONE);
     }
     match result {
@@ -566,6 +568,7 @@ fn note(app: &mut GlyphCraftApp) {
 pub(crate) fn person_acts(app: &mut GlyphCraftApp) {
     app.control.person_at = Some(now(app));
     app.control.person_waits = app.control.by == By::Request;
+    app.control.pressed_since = false;
 }
 
 /// Runs `take` with the commands that keys, buttons and menus fired in the last frame, for whoever acted last. A command of
@@ -683,7 +686,8 @@ pub(crate) fn pressed<T>(app: &mut GlyphCraftApp, f: impl FnOnce(&mut GlyphCraft
 /// command can end the typing in a field, and the text there may be a request's.
 fn persons_press(app: &mut GlyphCraftApp) -> bool {
     note(app);
-    let acts = app.control.person_waits || app.window.as_ref().is_some_and(gate::holding);
+    let holds = !app.control.pressed_since && app.window.as_ref().is_some_and(gate::holding);
+    let acts = app.control.person_waits || holds;
     app.control.scope().is_request() && acts && app.control.input == Input::Idle && !app.control.presses
 }
 
