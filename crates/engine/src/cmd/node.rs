@@ -33,7 +33,7 @@ pub(super) use self::matching::{Differs, Plan, TOGETHER, differs, differs_from, 
 pub use self::matching::{LayerMatch, layer_match};
 use self::moving::Mode;
 pub(super) use self::ops::{close as close_open_path, coincide, join as join_open_paths, keep_tangents, reversed, segments_of_handles};
-use super::common::{grid, locked_entry, report_locked};
+use super::common::{grid, is_locked_path, locked_entry, locked_shapes, only_locked_shapes, report_locked, tells_of_locked_path};
 use super::*;
 use crate::params::{GuideScope, Params, ResolvedTargets, TargetKind as K, Targets};
 use glyphcraft_model::signature::{Sig, signature};
@@ -219,7 +219,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Lock Path",
             [],
             None,
-            "{glyph: name, layer?: id, side?, shapes?: [index], points?: [[shape, node]] (their paths)} locks the paths and components: the pointer tools leave them alone; commands still change them. A component that only another placed by hand keeps from being aligned has its alignment turned off, as component.lock does → {selection}",
+            "{glyph: name, layer?: id, side?, shapes?: [index], points?: [[shape, node]] (their paths)} locks the paths and components: the pointer tools leave them alone, and so do the commands that redraw, merge, convert, reverse or transform paths, which list them in `skipped` or are refused when nothing else is left. Filters and commands that name a single node still change a locked path. A component that only another placed by hand keeps from being aligned has its alignment turned off, as component.lock does → {selection}",
             has_doc,
             lock_path
         )
@@ -1200,16 +1200,22 @@ fn start_at(s: &mut Session, v: &Value, command: &'static str) -> Result<Value> 
     Ok(with_matched(json!({ "selection": sel.to_json() }), plan))
 }
 
-/// Reverses the paths at `shapes` (every path when empty). Returns how many; an error changes nothing.
-fn reverse_in(parts: &mut LayerPartsMut, shapes: &[usize]) -> std::result::Result<usize, String> {
+/// Reverses the paths at `shapes` (every path when empty). Returns how many, and the locked ones among them, which stay as
+/// they are; an error changes nothing.
+fn reverse_in(parts: &mut LayerPartsMut, shapes: &[usize]) -> std::result::Result<(usize, Vec<usize>), String> {
     let targets: Vec<usize> = if shapes.is_empty() { (0..parts.shapes.len()).collect() } else { shapes.to_vec() };
     let mut turned = Vec::new();
+    let mut held = Vec::new();
     for i in targets {
         match parts.shapes.get(i) {
+            Some(shape) if is_locked_path(shape) => held.push(i),
             Some(Shape::Path(path)) => turned.push((i, ops::reversed(path).map_err(|m| format!("path {i}: {m}"))?)),
             Some(_) => {}
             None => return Err(format!("shape {i} does not resolve")),
         }
+    }
+    if turned.is_empty() && !held.is_empty() {
+        return Err(only_locked_shapes(parts.shapes, &held));
     }
     if !shapes.is_empty() && turned.is_empty() {
         return Err("none of `shapes` is a path".into());
@@ -1220,7 +1226,7 @@ fn reverse_in(parts: &mut LayerPartsMut, shapes: &[usize]) -> std::result::Resul
             *slot = Shape::Path(path);
         }
     }
-    Ok(count)
+    Ok((count, held))
 }
 
 /// The target objects of a command that takes `glyph` or `glyphs`, and the `skipped` entries of the locked glyphs left
@@ -1279,7 +1285,8 @@ fn listed_targets(p: &Params, v: &Value, command: &'static str, names: &[String]
 
 fn reverse_contours(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("path.reverseContours", v)?;
-    let (list, locked) = glyph_targets(s, &p, v, "path.reverseContours")?;
+    let (list, mut locked) = glyph_targets(s, &p, v, "path.reverseContours")?;
+    let single = p.get("glyph").is_some();
     let holes = p.bool_or("holes", false)?;
     if holes && list.iter().any(|t| named_shapes(t).is_empty()) {
         return Err(p.bad("with `holes` give the paths in `shapes` (or `points` on them)"));
@@ -1302,7 +1309,18 @@ fn reverse_contours(s: &mut Session, v: &Value) -> Result<Value> {
                 if layer.parts(t.side).shapes.is_empty() {
                     return Ok(0);
                 }
-                reverse_in(&mut layer.parts_mut(t.side), &shapes).map_err(|m| p.bad(m))
+                let turned = reverse_in(&mut layer.parts_mut(t.side), &shapes);
+                match turned {
+                    Ok((count, held)) => {
+                        locked.extend(locked_shapes(&t.glyph, &layer.id, layer.parts(t.side).shapes, &held));
+                        Ok(count)
+                    }
+                    Err(why) if !single && tells_of_locked_path(&why) => {
+                        locked.push(json!({"glyph": t.glyph, "layer": layer.id, "reason": why}));
+                        Ok(0)
+                    }
+                    Err(why) => Err(p.bad(why)),
+                }
             })?;
             count += reversed;
             if let Some(plan) = plan {
@@ -1339,8 +1357,12 @@ fn reverse_contours_for_all_masters(s: &mut Session, v: &Value) -> Result<Value>
                     continue;
                 }
                 let id = layer.id.clone();
-                match reverse_in(&mut layer.parts_mut(t.side), &shapes) {
-                    Ok(n) => count += n,
+                let turned = reverse_in(&mut layer.parts_mut(t.side), &shapes);
+                match turned {
+                    Ok((n, held)) => {
+                        count += n;
+                        skipped.extend(locked_shapes(&t.glyph, &id, layer.parts(t.side).shapes, &held));
+                    }
                     Err(why) => skipped.push(json!({"glyph": t.glyph, "layer": id, "reason": why})),
                 }
             }
