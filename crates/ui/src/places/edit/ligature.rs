@@ -16,7 +16,7 @@ use glyphcraft_textlayout::Item;
 use serde_json::{Value, json};
 
 use super::lay::{Letter, Line};
-use super::texts::{Spot, TextId};
+use super::texts::{Look, Spot, TextId};
 use super::{Canvas, Edit, font_step, item, typing};
 use crate::app::GlyphCraftApp;
 use crate::places::PlaceCx;
@@ -240,7 +240,7 @@ impl Canvas {
 
     /// The letters of `items` of a text, where they are on one line.
     pub fn span(&self, doc: &Doc, id: TextId, items: Range<usize>) -> Result<Span, Why> {
-        let text = self.stack.get(id).ok_or(Why::Select)?;
+        let text = self.texts().get(id).ok_or(Why::Select)?;
         let row = text.row_of(items.start);
         if items.is_empty() || text.row_of(items.end) != row {
             return Err(Why::Select);
@@ -278,26 +278,24 @@ impl Canvas {
 
     /// The features of a line of a text.
     pub fn features_of(&self, (text, row): (TextId, usize)) -> &[String] {
-        self.stack.get(text).map_or(&[], |text| text.features_of(row))
+        self.texts().get(text).map_or(&[], |text| text.features_of(row))
     }
 
     /// Gives a line other features. What one has in hand stays where it is on the screen.
-    pub fn set_features(&mut self, id: TextId, row: usize, features: Vec<String>) {
-        self.look(id, |text| text.set_features_of(row, features));
+    pub fn set_features(&mut self, id: TextId, row: usize, features: Vec<String>, cx: &mut PlaceCx<'_>) {
+        self.look(id, Look::Features(row, features), cx);
     }
 
     /// Whether `items` stand from the item `start` of a text on, in its line `row`.
     fn stands(&self, (id, row): (TextId, usize), start: usize, items: &[Item]) -> bool {
         let there =
             |text: &super::texts::Text| text.row_of(start) == row && text.items.items().get(start..).is_some_and(|rest| rest.starts_with(items));
-        self.stack.get(id).is_some_and(there)
+        self.texts().get(id).is_some_and(there)
     }
 
     /// Puts `new` in the place of the items `range` of a text. It belongs to a step of the font and is none of the texts.
-    fn put_instead(&mut self, id: TextId, range: Range<usize>, new: Vec<Item>) {
-        self.look(id, |text| {
-            let _ = text.replace(range, new);
-        });
+    fn put_instead(&mut self, id: TextId, range: Range<usize>, new: Vec<Item>, cx: &mut PlaceCx<'_>) {
+        self.look(id, Look::Instead(range, new), cx);
     }
 
     /// A ligature that was put at the place `item` of a text has its feature on in that line.
@@ -308,19 +306,19 @@ impl Canvas {
         if !FEATURES.contains(&tag) {
             return;
         }
-        let Some(row) = self.stack.get(id).map(|text| text.row_of(item)) else { return };
+        let Some(row) = self.texts().get(id).map(|text| text.row_of(item)) else { return };
         let now = self.features_of((id, row)).to_vec();
         if !is_on(&now, tag) {
-            self.set_features(id, row, with(&now, tag, true));
+            self.set_features(id, row, with(&now, tag, true), cx);
         }
     }
 
     /// Switches `tag` on in the line of the held letter.
-    pub fn feature_on(&mut self, tag: &str) {
+    pub fn feature_on(&mut self, tag: &str, cx: &mut PlaceCx<'_>) {
         let Some((id, row)) = self.held().map(|(line, _)| (line.text, line.row)) else { return };
-        let Some(now) = self.stack.get(id).map(|text| text.features_of(row).to_vec()) else { return };
+        let Some(now) = self.texts().get(id).map(|text| text.features_of(row).to_vec()) else { return };
         if !is_on(&now, tag) {
-            self.set_features(id, row, with(&now, tag, true));
+            self.set_features(id, row, with(&now, tag, true), cx);
         }
     }
 }
@@ -407,7 +405,7 @@ impl Edit {
 
     /// Asks the engine for the ligature of `span`.
     fn join(&mut self, span: Span, cx: &mut PlaceCx<'_>) {
-        let Some(text) = self.canvas.stack.get(span.text) else { return };
+        let Some(text) = self.canvas.texts().get(span.text) else { return };
         let selected = text.items.selection();
         let caret = text.items.cursor();
         let range = (!selected.is_empty() && self.tool_on().is_some_and(|tool| tool.types()))
@@ -425,7 +423,7 @@ impl Edit {
         // A refusal shows at the bottom of the window.
         let Ok(reply) = out else { return };
         let Some(tag) = reply.get("feature").and_then(Value::as_str) else { return };
-        let items = self.canvas.stack.get(span.text).and_then(|text| text.items.items().get(span.items.clone())).map(<[Item]>::to_vec);
+        let items = self.canvas.texts().get(span.text).and_then(|text| text.items.items().get(span.items.clone())).map(<[Item]>::to_vec);
         let Some(items) = items else { return };
         let features = if is_on(&before.features, tag) { before.features.clone() } else { with(&before.features, tag, true) };
         let step = font_step(cx);
@@ -441,12 +439,10 @@ impl Edit {
             let (id, range) = (made.span.text, made.span.items.clone());
             if made.step == made.before.step {
                 // Without a step of the font it is one of the texts.
-                self.canvas.write(id, cx, |text| {
-                    let _ = text.replace(range, new);
-                });
-                self.canvas.stack.rest();
+                self.canvas.write(id, range, new, cx);
+                self.canvas.rest(cx);
             } else {
-                self.canvas.put_instead(id, range, new);
+                self.canvas.put_instead(id, range, new, cx);
             }
         }
         self.show_ligature(&made, cx);
@@ -455,15 +451,15 @@ impl Edit {
     }
 
     /// The feature of a ligature changed: that one goes on in the line, so that the glyph stays in view.
-    pub(super) fn ligature_moved(&mut self, out: &Result<Value, String>) {
+    pub(super) fn ligature_moved(&mut self, out: &Result<Value, String>, cx: &mut PlaceCx<'_>) {
         if let Some(tag) = out.as_ref().ok().and_then(|reply| reply.get("feature")).and_then(Value::as_str) {
-            self.canvas.feature_on(tag);
+            self.canvas.feature_on(tag, cx);
         }
     }
 
     fn show_ligature(&mut self, made: &Made, cx: &mut PlaceCx<'_>) {
         let Span { text, row, items, .. } = &made.span;
-        self.canvas.set_features(*text, *row, made.features.clone());
+        self.canvas.set_features(*text, *row, made.features.clone(), cx);
         if !self.draws_letters() {
             self.choose("select", cx);
         }
@@ -493,14 +489,14 @@ impl Edit {
             return;
         }
         if made.instead.is_some() {
-            self.canvas.put_instead(id, start..start.saturating_add(now.len()), then.to_vec());
+            self.canvas.put_instead(id, start..start.saturating_add(now.len()), then.to_vec(), cx);
         }
         if again {
             self.show_ligature(&made, cx);
         } else {
-            let features = self.canvas.stack.get(id).map(|text| text.features_of(row).to_vec());
+            let features = self.canvas.texts().get(id).map(|text| text.features_of(row).to_vec());
             if features.as_ref() == Some(&made.features) {
-                self.canvas.set_features(id, row, made.before.features.clone());
+                self.canvas.set_features(id, row, made.before.features.clone(), cx);
             }
             if self.button != made.before.button && self.draws_letters() {
                 self.choose(made.before.button, cx);

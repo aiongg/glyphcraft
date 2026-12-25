@@ -29,7 +29,7 @@ use serde_json::{Value, json};
 use self::fit::Fit;
 use self::page::{Of, Page, UNIT};
 use self::picture::Sheet;
-use super::texts::{MAX_LETTERS, Own, Spot, Text, read_at, write_at};
+use super::texts::{MAX_LETTERS, Own, Spot, Text, read_at, reader, write_at};
 use super::{Canvas, Edit, refused};
 use crate::places::PlaceCx;
 use crate::places::kit::panel::{Choice, IconButton, List, MenuRow, Number};
@@ -213,7 +213,7 @@ impl Preview {
 
     /// The style, which is one of a font.
     pub fn work(&self) -> [(&'static str, Value); 1] {
-        let at = if let Style::At(at) = &self.style { Some(write_at(at, self.font.as_deref())) } else { self.kept.clone() };
+        let at = if let Style::At(at) = &self.style { self.font.as_deref().map(|font| write_at(at, font)) } else { self.kept.clone() };
         [("edit.previewWeight", json!(at))]
     }
 
@@ -224,7 +224,7 @@ impl Preview {
     /// The place of the style goes along with the masters and axes of the font.
     fn follow(&mut self, cx: &PlaceCx<'_>) {
         let doc = &cx.view.doc;
-        if let Some(at) = self.kept.take().and_then(|kept| read_at(&kept, doc)) {
+        if let Some(at) = self.kept.take().and_then(|kept| read_at(&kept, &reader(doc))) {
             self.style = Style::At(at);
         } else if let (Style::At(at), Some(before)) = (&mut self.style, &self.font) {
             // A change that is still open may be given up.
@@ -327,7 +327,7 @@ impl Preview {
         let doc = &cx.view.doc;
         let mut text = match self.source {
             Source::Line => canvas.text()?.clone(),
-            Source::All => of_lines(canvas.stack.texts().next()?, canvas.stack.texts().flat_map(lines_of)),
+            Source::All => of_lines(canvas.texts().texts().next()?, canvas.texts().texts().flat_map(lines_of)),
             Source::Mine => {
                 let mut like = canvas.text().cloned().unwrap_or_else(|| Text::new(Vec::new(), cx.stand().clone(), UNIT));
                 (like.language, like.rtl) = (None, None);
@@ -378,7 +378,7 @@ impl Preview {
 
         let id = canvas.text().map(|text| text.id);
         let stand = (self.source == Source::Mine && id.is_none()).then(|| cx.stand());
-        let of = Of { texts: canvas.stack.revision, text: id, source: self.source, mine, style: self.style.clone(), stand };
+        let of = Of { texts: canvas.texts().revision, text: id, source: self.source, mine, style: self.style.clone(), stand };
         let doc = Rc::clone(&cx.view.doc);
         if !self.page.is_of(&of, &doc) {
             let text = self.text(canvas, &of.mine, cx);

@@ -130,7 +130,7 @@ impl Edit {
         // does at another line.
         let (mut typed, mut act) = (None, None);
         if !ui.input(|i| i.pointer.any_down()) {
-            self.canvas.stack.measured();
+            self.canvas.measured(cx);
         }
         self.canvas.labelled.clear();
         for (at, block) in laid.blocks.iter().enumerate() {
@@ -181,7 +181,7 @@ impl Edit {
         let color = if used { look.hold } else { look.quiet };
         let arrow = used || pointed;
 
-        let text = self.canvas.stack.get(id)?;
+        let text = self.canvas.texts().get(id)?;
         let shown = self.canvas.stand_in(id)?.clone();
         // The font where this line stands: the window may stand elsewhere on every axis.
         let view = cx.view_at(&shown);
@@ -316,7 +316,7 @@ impl Edit {
         }
         let words = Env::of(ui).words::<EditWords>();
         let look = Look::of(ui);
-        let lead = f64::from(self.canvas.stack.get(id)?.lead);
+        let lead = f64::from(self.canvas.texts().get(id)?.lead);
         // How far the edge goes on the screen for the line spacing of the font once more.
         let lines = self.canvas.laid.lines.get(block.lines.clone())?;
         let whole = lines.iter().map(|line| line.bottom - line.top).sum::<f64>() * self.canvas.eye.zoom / lead.max(0.01);
@@ -371,11 +371,11 @@ impl Edit {
                 self.canvas.adopt(id, cx);
             }
             Act::Number(id, Part::Size, value) => {
-                let Some(lead) = self.canvas.stack.get(id).map(|text| text.lead) else { return };
+                let Some(lead) = self.canvas.texts().get(id).map(|text| text.lead) else { return };
                 self.canvas.measure(id, value as f32, lead, cx);
             }
             Act::Number(id, Part::Lead, value) => {
-                let Some(size) = self.canvas.stack.get(id).map(|text| text.size) else { return };
+                let Some(size) = self.canvas.texts().get(id).map(|text| text.size) else { return };
                 self.canvas.measure(id, size, value as f32 / 100.0, cx);
             }
             Act::Number(id, Part::Axis(axis), to) => {

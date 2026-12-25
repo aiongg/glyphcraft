@@ -187,7 +187,7 @@ fn show(ui: &mut Ui, cx: &mut PlaceCx<'_>, found: &Found, line: Option<(&mut Can
         let rect = row(ui, words.in_line.as_str());
         let pressed = down_from(ui, rect, |ui| feature_chips(ui, cx, &[chip], &|_, _| {}));
         if pressed.switch.is_some() {
-            canvas.set_features(text, row_of, with(&now, tag, !is_on(&now, tag)));
+            canvas.set_features(text, row_of, with(&now, tag, !is_on(&now, tag)), cx);
         }
     });
     way

@@ -829,7 +829,8 @@ impl Kern {
         let mut text = canvas.like(asked.names.iter().map(|n| item(&doc, n)).collect(), cx).standing(asked.place);
         text.plain = true;
         self.pick = None;
-        canvas.by_itself(|canvas| canvas.offer(Offer { by: "kern", name: show(&cx.view, &asked.pair), text, hold: Some(asked.at + 1) }, cx));
+        let offer = Offer { by: "kern", name: show(&cx.view, &asked.pair), text, hold: Some(asked.at + 1) };
+        canvas.by_itself(cx, |canvas, cx| canvas.offer(offer, cx));
     }
 
     /// Puts the next letter of the group in the place of the held pair's letter at `side`, in the text. After the last letter

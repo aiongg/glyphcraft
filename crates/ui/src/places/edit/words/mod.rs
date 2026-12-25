@@ -16,7 +16,6 @@ use std::path::Path;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use craft::behavior::kurbo::Rect as Area;
 use craft::host::PickRequest;
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::{Env, WordSet as _};
@@ -28,8 +27,8 @@ use serde_json::{Value, json};
 
 use self::rows::{Dress, Lines, filled};
 use super::texts::{Spot, spell};
-use super::typing::{self, wrap};
-use super::{Canvas, Edit, IMPORT_TEXTS, font_step, item};
+use super::typing;
+use super::{Canvas, Edit, IMPORT_TEXTS, item};
 use crate::places::PlaceCx;
 use crate::places::kit::panel::{Choice, HeadIcon, List, MenuRow, Section, Strip, StripPick, body_and_foot, empty, foot, one};
 use crate::places::kit::{self, Icon};
@@ -186,7 +185,7 @@ fn set_of(items: &[Item]) -> impl Iterator<Item = &Item> {
 /// Whether the letters `put` stand side by side in a text of the canvas.
 fn stands(canvas: &Canvas, put: &[Item]) -> bool {
     put.is_empty()
-        || canvas.stack.texts().any(|text| {
+        || canvas.texts().texts().any(|text| {
             let there: Vec<&Item> = set_of(text.items.items()).collect();
             there.windows(put.len()).any(|run| run.iter().copied().eq(put))
         })
@@ -213,7 +212,7 @@ fn held(canvas: &Canvas, doc: &Doc) -> Option<Held> {
     }
     let spot = canvas.held_spot()?;
     // A joined form is held by what was typed, a mark on a letter by its own name.
-    let typed = canvas.stack.get(spot.text).and_then(|text| text.items.items().get(spot.item)).filter(|_| spot.nth == 0);
+    let typed = canvas.texts().get(spot.text).and_then(|text| text.items.items().get(spot.item)).filter(|_| spot.nth == 0);
     let item = match typed {
         Some(typed @ Item::Glyph { .. }) => typed.clone(),
         _ => item(doc, &letter.name),
@@ -331,37 +330,22 @@ impl Panel {
             return false;
         }
         let put = (text.to_string(), set_of(&items).cloned().collect());
-        let blank = canvas.in_use().filter(|id| canvas.stack.get(*id).is_some_and(|text| text.items.is_empty()));
+        let blank = canvas.in_use().filter(|id| canvas.texts().get(*id).is_some_and(|text| text.items.is_empty()));
         let id = if let Some(id) = blank {
-            let mut taken = false;
-            let written = canvas.write(id, cx, |text| {
-                taken = text.replace(0..0, items);
-                if taken {
-                    wrap(text);
-                }
-            });
-            canvas.stack.rest();
-            if !(written && taken) {
+            let written = canvas.write(id, 0..0, items, cx);
+            canvas.rest(cx);
+            if !written {
                 cx.say(words.full.as_str());
                 return false;
             }
             Some(id)
         } else {
-            canvas.keep(cx);
             let mut new = canvas.like(items, cx);
             if let Some(now) = canvas.text() {
                 (new.lead, new.heights) = (now.lead, now.heights);
             }
-            wrap(&mut new);
-            let font_step = font_step(cx);
-            let id = canvas.stack.add(font_step, new, None);
-            canvas.lay(cx);
-            if id.is_some()
-                && let Some(area) = canvas.laid.blocks.last().map(|block| Area::new(0.0, canvas.top_of(block), 0.0, block.bottom))
-            {
-                canvas.reveal(area);
-            }
-            id
+            new.wrap();
+            canvas.add_text(new, cx)
         };
         let Some(id) = id else {
             cx.say(words.full.as_str());
@@ -372,11 +356,11 @@ impl Panel {
             (Item::Glyph { name, .. }, Some(Item::Glyph { name: held, .. })) => name == held,
             _ => false,
         };
-        let found = canvas.stack.get(id).map(|text| (text.items.len(), text.items.items().iter().position(is_held)));
+        let found = canvas.texts().get(id).map(|text| (text.items.len(), text.items.items().iter().position(is_held)));
         let (len, hold) = found.unwrap_or_default();
         match hold {
             Some(item) => {
-                canvas.stack.caret(id, len, len);
+                canvas.caret(id, len, len, cx);
                 canvas.hold(Spot { text: id, item, nth: 0 }, cx);
             }
             None => typing::put(canvas, cx, id, len, len),
