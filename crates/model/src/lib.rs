@@ -34,6 +34,7 @@ pub mod hoi;
 mod info;
 mod kerning;
 mod layer_info;
+pub mod link;
 pub mod node_width;
 mod order;
 pub mod paint;

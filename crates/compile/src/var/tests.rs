@@ -2478,6 +2478,61 @@ fn kerning_groups_that_differ_between_masters_are_read_per_master() {
     }
 }
 
+/// A master with *Link Metrics* counts with the width and the kerning of the master it follows, in the variable font
+/// and in a static instance at that master, beside it and beyond it.
+#[test]
+fn a_static_instance_follows_linked_metrics_as_the_variable_font_does() {
+    use glyphcraft_features::evaluate::PairEvaluator;
+    use glyphcraft_model::plist::Value;
+    let mut f = two_masters();
+    let drawn = |medium: f64| {
+        vec![layer("thin", 300.0, vec![rect(100.0)]), layer("medium", medium, vec![rect(180.0)]), layer("black", 500.0, vec![rect(300.0)])]
+    };
+    f.glyphs = GlyphTable::from_glyphs(vec![Arc::new(glyph("a", 0x61, drawn(990.0))), Arc::new(glyph("o", 0x6F, drawn(10.0)))]);
+    let mut medium = Master { id: "medium".into(), name: "Medium".into(), location: vec![500.0], ..Master::default() };
+    medium.params.0.push(Param::new("Link Metrics With Master", Value::String("Black".into())));
+    Arc::make_mut(&mut f.masters).insert(1, medium);
+    let kerning = Arc::make_mut(&mut f.kerning);
+    for (master, value) in [("thin", -100.0), ("medium", 40.0), ("black", -300.0)] {
+        kerning.ltr.set(master, "a", "o", value);
+    }
+    let places = [(300.0, 400.0, -200), (500.0, 500.0, -300), (700.0, 500.0, -300)];
+    f.instances = Arc::new(places.iter().map(|(at, ..)| Instance { name: format!("W{at}"), location: vec![*at], ..Instance::default() }).collect());
+    let kern = |out: &crate::Compiled| {
+        let gid = |n: &str| out.glyph_order.iter().position(|g| g == n).unwrap() as u16;
+        PairEvaluator::new(&out.bytes).unwrap().value(skrifa::raw::types::Tag::new(b"DFLT"), gid("a"), gid("o"))
+    };
+    let v = build(&f, None);
+    for (i, (wght, width, kerned)) in places.into_iter().enumerate() {
+        let out = crate::compile(&f, &Target::Instance(i), Flavour::TrueType, &Options::default()).unwrap();
+        let gid = GlyphId::new(out.glyph_order.iter().position(|g| g == "a").unwrap() as u32);
+        let font = FontRef::new(&out.bytes).unwrap();
+        let advance = font.glyph_metrics(Size::unscaled(), skrifa::instance::LocationRef::default()).advance_width(gid).unwrap();
+        assert_eq!((advance, at(&v, "a", &[("wght", wght as f32)]).1), (width, width), "the advance at {wght}, static and variable");
+        assert_eq!(kern(&out), kerned, "the static kerning at {wght}");
+    }
+    // The variable font's kerning is read at its default: at each master in turn.
+    for (origin, kerned) in [("Thin", -100), ("Medium", -300), ("Black", -300)] {
+        let mut f = f.clone();
+        Arc::make_mut(&mut f.info).params.0.push(Param::new("Variable Font Origin", Value::String(origin.into())));
+        assert_eq!(kern(&build(&f, None).compiled), kerned, "the variable font's kerning at {origin}");
+    }
+}
+
+/// The followed master's groups come with its pairs.
+#[test]
+fn a_static_instance_reads_linked_kerning_with_the_groups_of_the_master_it_follows() {
+    use glyphcraft_model::plist::{Number, Value};
+    let mut f = divergent(false);
+    let link = Param::new("Link Metrics With First Master", Value::Number(Number::int(1)));
+    Arc::make_mut(&mut f.masters)[1].params.0.push(link);
+    f.instances = Arc::new(vec![Instance { name: "Medium".into(), location: vec![500.0], ..Instance::default() }]);
+    for target in [Target::Instance(0), Target::Master("bold".into())] {
+        let out = crate::compile(&f, &target, Flavour::TrueType, &Options::default()).unwrap();
+        assert_kerning(&out.bytes, &out.glyph_order, REGULAR_GROUPS, REGULAR_PAIRS, &format!("{target:?}"));
+    }
+}
+
 /// The x of every point a `CFF2` charstring draws, at full precision.
 #[derive(Default)]
 struct PointSink(Vec<f64>);

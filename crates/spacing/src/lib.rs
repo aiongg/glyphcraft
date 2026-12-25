@@ -113,7 +113,6 @@ pub mod fea_kern;
 pub mod kerning;
 pub mod kerning_text;
 pub mod keys;
-pub mod link;
 pub mod measure;
 pub mod optical;
 pub mod pfm;
@@ -129,8 +128,8 @@ pub use eval::{
     EXTRA_SYNC_THRESHOLD, EvalError, MAX_EXTRA_SYNC_THRESHOLD, SYNC_TOLERANCE, SYNC_TOLERANCE_WIDTH_AND_SIDE, centres_in_width, effective_key,
     evaluate, evaluate_key, evaluate_key_with, evaluate_with, key_centres_in_width,
 };
+pub use glyphcraft_model::link::{self, LINK_WITH_FIRST_MASTER, LINK_WITH_MASTER, metrics_source};
 pub use keys::{Body, Entry, Key, KeyError, KeyErrorKind, Op, Operation, Scope, parse_field, parse_stored};
-pub use link::{LINK_WITH_FIRST_MASTER, LINK_WITH_MASTER, metrics_source};
 pub use measure::{glyph_metric, glyph_sidebearings_at_height, metric, sidebearings_at_height};
 pub use sync::{
     Finding, Problem, Slot, SyncCache, in_sync_with, scan, scan_glyph, scan_glyph_with, scan_with, update_batches_with, update_order,
