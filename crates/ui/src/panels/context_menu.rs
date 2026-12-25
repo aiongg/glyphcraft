@@ -291,7 +291,12 @@ fn swatches(ui: &mut Ui, caption: Label, words: &ContextMenuWords) -> Option<Pic
             .zip(COLOR_LABEL_NAMES)
             .zip(0u8..)
             .map(|(([r, g, b], name), i)| {
-                Entry::new(Some(i), t.name(name).into_owned()).swatch(Srgba::new(f32::from(*r) / 255.0, f32::from(*g) / 255.0, f32::from(*b) / 255.0, 1.0))
+                Entry::new(Some(i), t.name(name).into_owned()).swatch(Srgba::new(
+                    f32::from(*r) / 255.0,
+                    f32::from(*g) / 255.0,
+                    f32::from(*b) / 255.0,
+                    1.0,
+                ))
             })
             .collect();
         entries.push(Entry::new(None, words.no_color.clone()).empty_swatch());
