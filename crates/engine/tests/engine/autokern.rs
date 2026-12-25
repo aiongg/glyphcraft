@@ -343,6 +343,27 @@ fn kerning_auto_kern_skips_marks_and_joined_letters_and_measures_heights_the_fon
     assert_eq!((&out["pairs"][0]["left"], out["skipped"].as_array().unwrap().len()), (&json!("reh-ar"), 1), "{out}");
 }
 
+/// A group is measured on a form that joins only where nothing else was asked for: the value of two letters that stand
+/// apart is theirs, whatever else is in their groups.
+#[test]
+fn kerning_auto_kern_measures_letters_that_stand_apart_and_not_the_joined_form_of_their_group() {
+    let mut s = Session::with_document();
+    serif_capitals(&mut s);
+    for (name, left) in [("beh-ar.init", 20.0), ("alef-ar", 150.0), ("alef-ar.fina", 0.0)] {
+        run(&mut s, "glyph.newGlyph", json!({"name": name}));
+        draw(&mut s, name, &[rect(left, 0.0, 180.0, 600.0)], 200.0 + left);
+    }
+    let ask = |second: &str| json!({"pairs": [["beh-ar.init", second]], "direction": "rtl", "separation": 120, "round": 1, "apply": false});
+    let alone = run(&mut s, "kerning.autoKern", ask("alef-ar"))["pairs"][0]["value"].clone();
+    assert!(alone.as_f64().is_some_and(|v| v != 0.0), "{alone}");
+    // The member named like the group is the one it is measured on.
+    run(&mut s, "kerning.setRightGroup", json!({"glyphs": ["alef-ar", "alef-ar.fina"], "group": "alef-ar.fina"}));
+    let grouped = run(&mut s, "kerning.autoKern", ask("alef-ar"));
+    assert_eq!((&grouped["pairs"][0]["right"], &grouped["pairs"][0]["value"]), (&json!("@alef-ar.fina"), &alone), "{grouped}");
+    let groups = run(&mut s, "kerning.autoKern", ask("@alef-ar.fina"));
+    assert_eq!((&groups["skipped"][0]["reason"], groups["pairs"].as_array().map(Vec::len)), (&json!("the two letters join"), Some(0)), "{groups}");
+}
+
 /// The left half of `oval(250, 250, 200, 250)`, closed by a vertical line at x 250.
 fn left_bowl() -> Value {
     let k = 0.5523;

@@ -1870,8 +1870,18 @@ fn the_bar_of_the_pencil_changes_the_line_just_drawn() {
     set(&mut t, "Smoothing", "0");
     assert_eq!(line(&t).nodes, close.nodes, "from the way of the hand, not from the calm line");
 
-    set(&mut t, "Stroke thickness", "36");
+    // The line has no stroke: the number is for the next one.
     let width = |t: &TestApp| line(t).info.attrs.stroke_width.clone();
+    set(&mut t, "Stroke thickness", "24");
+    assert_eq!((width(&t), t.app.tools.options.pencil_stroke), (None, 24.0));
+
+    // With a stroke, the number is that of the line and of the next one.
+    let layer = t.app.session.font().unwrap().glyph("n").unwrap().layers[0].id.clone();
+    let give = json!({"glyph": "n", "layer": layer, "shapes": [had], "width": 30});
+    t.ok("engine.execute", json!({"command": "path.setStroke", "params": give}));
+    t.frames(4);
+    assert_eq!(t.app.tools.options.pencil_stroke, 30.0);
+    set(&mut t, "Stroke thickness", "36");
     assert_eq!(width(&t), Some(glyphcraft_engine::model::Dimension::Number(36.0)));
     assert_eq!((line(&t).nodes, t.app.tools.options.pencil_stroke), (close.nodes.clone(), 36.0));
 
@@ -1882,8 +1892,7 @@ fn the_bar_of_the_pencil_changes_the_line_just_drawn() {
     assert_eq!((width(&t), t.app.tools.options.stroke), (Some(glyphcraft_engine::model::Dimension::Number(50.0)), 50.0));
     key(&mut t, "n", json!({}));
 
-    // A node that was moved ends it: the number is for the next line again.
-    let layer = t.app.session.font().unwrap().glyph("n").unwrap().layers[0].id.clone();
+    // A node that was moved ends it: the smoothing is for the next line again.
     let move_one = json!({"glyph": "n", "layer": layer, "points": [[had, 0]], "dx": 5, "dy": 0});
     t.ok("engine.execute", json!({"command": "selection.move", "params": move_one}));
     t.frames(4);
