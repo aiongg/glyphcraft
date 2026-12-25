@@ -29,7 +29,7 @@ craft::ui::words! {
         title: "glyphcraftChangedOnDisk.title" = "File Changed";
         /// `{title}` is the document's.
         message: template "glyphcraftChangedOnDisk.message" = "Another program changed “{title}” after it was opened or saved here.";
-        detail: "glyphcraftChangedOnDisk.detail" = "Review its changes to keep both. Replace writes over them.";
+        detail: "glyphcraftChangedOnDisk.detail" = "Review the changes to keep both, or press Replace to overwrite them.";
         review: "glyphcraftChangedOnDisk.review" = "Review…";
         replace: "glyphcraftChangedOnDisk.replace" = "Replace";
         save_as: "glyphcraftChangedOnDisk.saveAs" = "Save As…";

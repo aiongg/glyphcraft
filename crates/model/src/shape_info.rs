@@ -30,7 +30,7 @@ impl Orientation {
     }
 }
 
-/// A node's name, identifier and user data, and what the model has no field for.
+/// A node's name, identifier, user data and super-smooth mark, and what the model has no field for.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct NodeInfo {
     /// The node's name (a UFO point's `name`; hint sets refer to it).
@@ -45,6 +45,10 @@ pub struct NodeInfo {
     /// the name and user data do, and the points they are drawn by move with it.
     #[serde(default, skip_serializing_if = "Hoi::is_empty")]
     pub hoi: Hoi,
+    /// The outline passes the node where both of its curves have the same curvature
+    /// ([`crate::super_smooth`]). The node's coordinates stay the drawn ones.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub super_smooth: bool,
     #[serde(default, skip_serializing_if = "Extra::is_empty")]
     pub extra: Extra,
 }
@@ -298,7 +302,7 @@ pub(crate) fn check_attrs(a: &ShapeAttrs) -> Result<(), String> {
     let colors = a.fill_color.iter().chain(&a.stroke_color).chain(a.shadow.iter().chain(&a.shadow_in).map(|s| &s.color));
     let stops = a.gradient.iter().flat_map(|g| g.stops.iter().map(|s| &s.color));
     if colors.chain(stops).any(|c| !c.is_valid()) || a.color.is_some_and(|c| !c.is_valid()) {
-        return Err("a colour component is not a number from 0 to 1".into());
+        return Err("a color component is not a number from 0 to 1".into());
     }
     if a.gradient.as_ref().is_some_and(|g| g.stops.len() > MAX_GRADIENT_STOPS) {
         return Err(format!("a gradient has more than {MAX_GRADIENT_STOPS} stops"));

@@ -15,6 +15,7 @@ use glyphcraft_model::plist::{Dict, Str, Value as PlistValue};
 use glyphcraft_model::{DEFAULT_LANGUAGE, Extra, Font, Localized, Param, Params as ParamList, Properties, Property, PropertyValue, StyleClass};
 use serde_json::{Value, json};
 
+use super::custom_params::hidden_records;
 use super::style_links::{StyleLinks, is_name, with_warnings};
 use super::*;
 use crate::params::{Params, kind};
@@ -144,7 +145,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Set Font Settings",
             [],
             None,
-            "{gridSpacing?: 0–10000 (0: no rounding), gridSubdivision?: integer 1–1000, keyboardIncrementShift?: above 0 to 10000, keyboardIncrementCmd?: above 0 to 10000, useCustomNaming?: bool, disableAutomaticAlignment?: bool, keepAlternatesNextToBase?: bool, fileFormatVersion?: 2|3|4, fontType?: 'default'|'variable'} change Other Settings as one undo step; no glyph is re-rounded or renamed → {changed: [keys]}",
+            "{gridSpacing?: 0–10000 (0: no rounding), gridSubdivision?: integer 1–1000, keyboardIncrementShift?: above 0 to 10000, keyboardIncrementCmd?: above 0 to 10000, useCustomNaming?: bool, disableAutomaticAlignment?: bool, keepAlternatesNextToBase?: bool, fileFormatVersion?: 2|3|4, fontType?: 'default'|'variable'} change Other Settings as one undo step; no glyph is re-rounded or renamed; another format version can replace the family's or an instance's name, which `warnings` says → {changed: [keys], warnings?: [string]}",
             has_doc,
             settings_set
         ),
@@ -488,7 +489,8 @@ fn add_field(s: &mut Session, p: &Value) -> Result<Value> {
     }
     let language = language.unwrap_or_else(|| DEFAULT_LANGUAGE.to_string());
     let count = targets.len();
-    let warnings = s.edit("Add Field", |font| {
+    let before = s.font()?.clone();
+    let mut warnings = s.edit("Add Field", |font| {
         let links = is_name(spec.key).then(|| StyleLinks::of(font));
         for &i in &targets {
             let start = given.clone().unwrap_or_else(|| match fields::overrides(spec.key) {
@@ -516,6 +518,7 @@ fn add_field(s: &mut Session, p: &Value) -> Result<Value> {
         }
         Ok(links.map(|links| links.follow(font, &[])).unwrap_or_default())
     })?;
+    warnings.extend(hidden_records(&before, s.font()?, scope));
     Ok(with_warnings(json!({ "key": spec.key, "targets": count }), warnings))
 }
 
@@ -608,7 +611,8 @@ fn set_localized(s: &mut Session, p: &Value) -> Result<Value> {
     let mut plan: Vec<(usize, String, Vec<Localized>)> = Vec::with_capacity(targets.len());
     for &i in &targets {
         let (stored, mut entries) = languages_at(&p, font, scope, i, key)?;
-        let there = entries.iter().position(|l| l.language == language);
+        // Of two texts in one language an export takes the last.
+        let there = entries.iter().rposition(|l| l.language == language);
         if only_missing && there.is_some() {
             continue;
         }
@@ -646,13 +650,15 @@ fn set_localized(s: &mut Session, p: &Value) -> Result<Value> {
         }));
     };
     let changed: Vec<usize> = plan.iter().map(|(i, ..)| *i).collect();
-    let warnings = s.edit("Set Localized Value", |font| {
+    let before = s.font()?.clone();
+    let mut warnings = s.edit("Set Localized Value", |font| {
         let links = is_name(&stored).then(|| StyleLinks::of(font));
         for (i, stored, entries) in plan {
             write_property(font, scope, i, &stored, PropertyValue::Localized(entries)).map_err(|m| p.bad(m))?;
         }
         Ok(links.map(|links| links.follow(font, &[])).unwrap_or_default())
     })?;
+    warnings.extend(hidden_records(&before, s.font()?, scope));
     Ok(with_warnings(json!({ "key": stored, "language": language, "targets": changed }), warnings))
 }
 
@@ -932,7 +938,8 @@ fn paste_rows(s: &mut Session, p: &Value) -> Result<Value> {
         RowKind::Field => names_styles(scope, &row.key),
         RowKind::Param => is_name(catalog::lookup(&row.key).map_or(row.key.as_str(), |spec| spec.name)),
     });
-    let report = s.edit("Paste Rows", |font| {
+    let before = s.font()?.clone();
+    let mut report = s.edit("Paste Rows", |font| {
         let mut report = PasteReport::default();
         let links = names.then(|| StyleLinks::of(font));
         for &i in &targets {
@@ -945,6 +952,7 @@ fn paste_rows(s: &mut Session, p: &Value) -> Result<Value> {
         }
         Ok(report)
     })?;
+    report.warnings.extend(hidden_records(&before, s.font()?, scope));
     Ok(with_warnings(json!({ "added": report.added, "replaced": report.replaced, "skipped": report.skipped }), report.warnings))
 }
 
@@ -1262,14 +1270,13 @@ fn settings_set(s: &mut Session, raw: &Value) -> Result<Value> {
         Some(t @ ("default" | "variable")) => Some(t),
         Some(other) => return Err(p.bad(format!("`fontType` is default or variable, got `{other}`"))),
     };
-    s.edit("Set Font Settings", |font| {
+    let warnings = s.edit("Set Font Settings", |font| {
+        let mut warnings = Vec::new();
         let from = font.source.glyphs_version.unwrap_or(3);
         if let Some(v) = version
             && from != v
         {
-            // A mask's value reads differently in version 4.
-            glyphcraft_io_glyphs::keep_mask_modes(font, from, v);
-            font.source.glyphs_version = Some(v);
+            warnings = glyphcraft_io_glyphs::set_format_version(font, v);
         }
         if alignment.is_some() {
             crate::stated_placement::option_chosen(font);
@@ -1301,9 +1308,9 @@ fn settings_set(s: &mut Session, raw: &Value) -> Result<Value> {
             Some("variable") if st.font_type.as_deref() != Some("variable") => st.font_type = Some("variable".into()),
             _ => {}
         }
-        Ok(())
+        Ok(warnings)
     })?;
-    Ok(json!({ "changed": changed }))
+    Ok(with_warnings(json!({ "changed": changed }), warnings))
 }
 
 // ---------- the note ----------

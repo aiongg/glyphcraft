@@ -268,6 +268,21 @@ observe = [
 ]
 
 [[command]]
+id = "path.toggleMoveAlongSlant"
+label = "Move Along Slant"
+menu = ["Path"]
+shortcut = ""
+kind = "engine"
+params = "{on?: bool}"
+area = "drawing"
+milestone = "M13"
+summary = "Switches the up and down keys in Edit View between upright and along the italic angle of the master. Left and right stay level. Off at first."
+ref = "Edit View › Moving Selected Nodes and Paths"
+status = "inferred"
+own = true
+notes = "An engine command that flips the user setting editing.moveAlongSlant, which `edit_view_key` in tools/keymap.rs reads; the key then runs `selection.move` with `alongSlant`, so every layer it moves goes by its own master. In the window a button beside Snap to Outlines, where the master has an italic angle."
+
+[[command]]
 id = "path.setServantNode"
 label = "Set Servant Node"
 menu = ["Path", "Nodes"]
@@ -382,6 +397,19 @@ summary = "Whether Power Nudge is on; path.togglePowerNudge switches it. It last
 ref = "FontLab 8 What's new › Edit & refine › Contour tool"
 status = "docs"
 origin = "fontlab"
+
+[[setting]]
+id = "editing.moveAlongSlant"
+label = "Move Along Slant"
+section = "Editing"
+kind = "bool"
+values = "on or off"
+area = "drawing"
+milestone = "M13"
+summary = "Whether the up and down keys follow the italic angle; path.toggleMoveAlongSlant switches it. It lasts across sessions."
+ref = "Edit View › Moving Selected Nodes and Paths"
+status = "inferred"
+own = true
 
 [[tool]]
 id = "rapid"
@@ -650,7 +678,7 @@ summary = "Saves the current node selection of the glyph under a name in the gly
 ref = "FontLab 8 What's new › Edit & refine › Selections panel"
 status = "docs"
 origin = "fontlab"
-notes = "Documented, not yet observed. Kept in the glyph's user data under com.glyphcraft.storedSelections as {name, nodes: [[shape, node]], anchors, components}, so .glyphs and UFO files keep it. Commands take explicit targets, so the glyph is required; the shell fills it and the lists from the Edit View selection. At most 256 entries per glyph. This command and edit.removeStoredSelection change the entry of the given name alone: entries past the 256th, or in a form this app does not read, stay in the file as they are."
+notes = "Documented, not yet observed. Kept in the glyph's user data under com.glyphcraft.storedSelections as {name, nodes: [[shape, node]], anchors, components, side?: \"background\"}, so .glyphs and UFO files keep it. Commands take explicit targets, so the glyph is required; the shell fills it and the lists from the Edit View selection. At most 256 entries per glyph. This command and edit.removeStoredSelection change the entry of the given name alone: entries past the 256th, or in a form this app does not read, stay in the file as they are. An entry stays on its nodes and components after every edit: its numbers are rewritten, and what is deleted leaves it. Where another node lies at the place of a deleted one, the entry has that one then. `side` says that its nodes and components are in the background, as after a swap. As an entry names no layer, the first master's layer decides, else the first layer that had the node."
 guesses = [
   "The menu item asks for a name in a dialog that offers the first free Selection 1, 2, 3…, and is greyed out with nothing selected.",
   "Selected anchors and components are stored with the nodes, by anchor name and shape index; FontLab documents node selections only, and its panel on a selection with a component would settle it.",
@@ -681,7 +709,7 @@ kind = "engine"
 params = "{glyph: name, layer?: id, side?: side, name?: string}"
 area = "drawing"
 milestone = "M13"
-summary = "Lists a glyph's stored selections, each mapped onto a layer by node index and anchor name, with the count of stored items that do not resolve there. A query for agents and for the Selections panel."
+summary = "Lists a glyph's stored selections, each mapped onto a layer by node index and anchor name, with the count of stored items that do not resolve there and the side its own nodes are on. A query for agents and for the Selections panel."
 ref = "FontLab 8 What's new › Edit & refine › Selections panel"
 status = "inferred"
 origin = "fontlab"
@@ -1479,6 +1507,7 @@ notes = "Moved from M6 to M13 by the M6 planning pass: it comes from a secondary
 guesses = [
   "`masters` defaults to every master, which covers the reference's companion action that copies the recipe to all masters; seeing whether that action is a command of its own would settle it.",
   "Without `recipe`, a glyph keeps the recipe one of its layers has, else takes the components its name decomposes into by Create Composite's rules; the reference's default recipe is not documented.",
+  "The components of an automatic layer get forced alignment, so that the recipe places those of every category, and components of such a layer whose alignment is left to the layer count as forced; the reference's stored value is not documented.",
   "An automatic layer holds only the recipe's components: paths or components added by hand are replaced at the next rebuild; whether the reference lets one draw on an automatic layer would settle it.",
   "A recipe whose components contain the glyph is refused, and a layer whose recipe becomes circular later stays empty.",
   "Recipe parts are glyph names only, without placement suffixes such as `@anchor`.",
@@ -1867,7 +1896,7 @@ label = "Auto Space"
 menu = ["Glyph"]
 shortcut = ""
 kind = "engine"
-params = "{glyphs?, masters?: [id], method?: 'optical' | 'tight' | 'custom' (default: spacing.autoSpaceMethod), model?: 'classes' | 'area', references?: [names], step?: number, depth?: number, area?: number, separation?: number, distance?: number, percentOfUpm?: number, min?: number, max?: number, beam?: number}"
+params = "{glyphs?, masters?: [id], method?: 'optical' | 'tight' | 'custom' (default: spacing.autoSpaceMethod), model?: 'classes' | 'area', references?: [names], step?: number, depth?: number, area?: number, separation?: number, distance?: number, percentOfUpm?: number, min?: number, max?: number, beam?: number, keepComposites?: bool (default false)}"
 area = "spacing-kerning"
 milestone = "M13"
 summary = "Computes left and right sidebearings for the given glyphs from their shapes. Method optical judges the side profiles, tight sets both to zero, custom sets a percentage of the em; parts flagged as non-spacing are ignored (FontLab key: semicolon). FontForge's Auto Width does the same per script with a target separation plus minimum and maximum bearings, and warns against running it on glyphs built from references."
@@ -3875,7 +3904,7 @@ summary = "Converts the placed image of each glyph into outlines. FontForge dele
 ref = "FontForge Element menu › AutoTrace; FontLab 8 What's new › Draft & draw (Autotrace); Explore & prepare › Element menu (Optically Separate)"
 status = "docs"
 origin = "fontforge"
-notes = "Our tracer is written from published descriptions of outline tracing; GPL tracers, potrace among them, are not read. It walks the pixel boundaries, straightens staircases, finds corners on a simplified polygon and fits cubic curves between them. The image is decoded within 64 megapixels and a trace keeps at most 100,000 contours. A placed PDF is traced from its first page drawn by `glyphcraft-io-pdf` at 4 pixels per point (fewer when the page would pass 64 megapixels); its crop is in points. The traced paths land where the image is drawn (its transform, and its crop when it has one). A run whose glyphs are all locked succeeds and changes nothing. In the window the item is greyed out while no chosen glyph has an image on the layer shown."
+notes = "Our tracer is written from published descriptions of outline tracing; GPL tracers, potrace among them, are not read. It walks the pixel boundaries, straightens staircases, finds corners on a simplified polygon and fits cubic curves between them. The image is decoded within 64 megapixels and a trace keeps at most 100,000 contours. A placed PDF is traced from its first page drawn by `glyphcraft-io-pdf` at 4 pixels per point (fewer when the page would pass 64 megapixels); its crop is in points. The traced paths land where the image is drawn (its transform, and its crop when it has one). A run whose glyphs are all locked succeeds and changes nothing. In the window the item is greyed out while no chosen glyph has an image on the layer shown. In Properties of the picture the section Trace has both settings and shows the outline over the picture before one adds it, or in a line why there is none (`edit/layers/trace.rs`)."
 guesses = [
   "A pixel is ink when its darkness, laid on white, is above the threshold (default 0.5); transparent pixels count as white. Settled by tracing a grey and a semi-transparent scan in a reference app that has an autotracer.",
   "Smoothness runs from 0 to 1 (default 0.25): a vertex is a corner when the path turns by more than 30° + 120° × smoothness there, and curves stay within 0.3 + 1.2 × smoothness pixels of the boundary. Settled by comparing corner counts with a reference tracer on our own scans.",
@@ -3883,6 +3912,20 @@ guesses = [
   "Traced contours are added after the layer's existing shapes, and the image stays unless `removeImage` is true; a locked image is never removed. Settled by autotracing a glyph that already has paths in a reference app.",
   "Without `glyphs`, every glyph whose layer has an image is traced. Settled by running the reference command with no glyphs selected.",
 ]
+
+[[command]]
+id = "image.getTracedOutline"
+label = "Get Traced Outline"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{glyph: name, layer?: id, threshold?: number, smoothness?: number}"
+area = "drawing"
+milestone = "M13"
+summary = "Query returning the outline glyph.autotraceImage would add for the image of a layer, as SVG path data in the glyph's units, or the reason why there is none. The font stays as it is."
+ref = "FontForge Element menu › AutoTrace"
+status = "inferred"
+own = true
 
 [[tool]]
 id = "spiro"
@@ -5052,7 +5095,7 @@ guesses = [
   "Progress and cancel: per side, one unit per glyph profile read and one per glyph grouped; a cancel stops and changes nothing. Our choice.",
   "Two glyphs fall in one group while the root mean square of their side profiles' differences over the band stays under maxDifference (by default 1.5% of the em, our choice); FontForge does not describe its grouping rule.",
   "Each profile is compared as its depth inward from the side's extreme, clipped to `depth`, or to `depthShare` of the x-height (default 0.4: past the serifs, which cover most of a depth of 0.2, where H and X count as alike; on the corpus measure, docs/plans/M13.md § \"M13.21c\", shares from 10% to 50% agree with the sources' groups about equally well); rows inside the x-height (cap height) where only one glyph has ink count as the full clipping depth, rows in the overshoot zones where only one has ink are left out. Glyphs of a script other than Latin, Greek, Cyrillic, Armenian and Coptic, glyphs the glyph data does not know, and all glyphs of a master whose x-height or cap height is missing or 0 are compared over their whole height, each script for itself, where a row with ink in only one counts from 2% of the em beyond the other's ink; the depth is then a share of half the em if there is no x-height. Over several masters the largest difference counts. No group is made where the depth is at most 1.41 times maxDifference, as sides that differ in half of their rows would count as alike.",
-  "Glyphs are taken in glyph order; each joins the group whose members all lie within maxDifference (the closest such group), else starts one, and lowercase never shares a group with capitals and figures, nor a side where an Arabic form joins the next letter with a free one. A glyph that is a copy of another of the glyphs (in every master only that one as a component, neither scaled, turned nor raised) is not compared and joins the group of that one, whatever the case of the two.",
+  "Glyphs are taken in glyph order; each joins the group whose members all lie within maxDifference (the closest such group), else starts one, and lowercase never shares a group with capitals and figures, nor a side where an Arabic form joins the next letter with a free one. A glyph that is a copy of another of the glyphs (in every master only that one as a component, neither scaled, turned nor raised) is not compared and joins the group of that one, whatever the case of the two. So is, on each side for itself, a letter that by its ink is another of the glyphs with one straight stroke through it in every master (ø, đ, Ł), where the stroke reaches out over that one by at most maxDifference, though its side differs by more. Only letters of Latin, Greek, Cyrillic, Armenian and Coptic are looked at, and none with more than 3000 of them. The stroke is no upright, runs through the strokes of the other letter and does not lie along its top or bottom, so that d stays apart from o, E from F and R from P. Our choice.",
   "A group of two or more glyphs is named after its first member (`.2`, `.3`… when another glyph keeps that name); a glyph left alone gets no group and keeps what it has.",
   "Without `replaceExisting`, glyphs that have a group on a side keep it and are left out of that side; `apply` defaults to false, so the call proposes until told to apply.",
 ]

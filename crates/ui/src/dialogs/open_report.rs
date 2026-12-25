@@ -10,6 +10,7 @@ use egui::{Ui, Vec2, vec2};
 
 use super::report_list::{self, Line};
 use super::windows;
+use crate::app::plain_text;
 use crate::app::tongue::Tongue;
 use crate::app::{GlyphCraftApp, open_report};
 
@@ -73,7 +74,8 @@ impl StackDialog for OpenReportDialog {
                     ColumnSpec::new(NUMBER, words.number.clone(), ColumnWidth::Content),
                     ColumnSpec::new(WARNING, words.warning.clone(), ColumnWidth::fill(1.0)),
                 ];
-                let lines: Vec<Line> = warnings.iter().enumerate().map(|(i, w)| Line::new(t.count(i + 1)).cell(WARNING, t.message(w))).collect();
+                let lines: Vec<Line> =
+                    warnings.iter().enumerate().map(|(i, w)| Line::new(t.count(i + 1)).cell(WARNING, plain_text::refusal(&t, w, None))).collect();
                 let _ = report_list::show(ui, words.warnings.clone(), columns, &lines, None);
                 true
             });

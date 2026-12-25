@@ -53,7 +53,7 @@ craft::ui::words! {
         add: "glyphcraftCrossAxis.add" = "New Cross-Axis Mapping";
         apply: "glyphcraftCrossAxis.apply" = "Apply";
         revert: "glyphcraftCrossAxis.revert" = "Revert";
-        no_axes: "glyphcraftCrossAxis.noAxes" = "The font has no axes.";
+        no_axes: "glyphcraftCrossAxis.noAxes" = "No axes";
     }
 }
 

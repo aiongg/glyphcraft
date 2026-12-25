@@ -31,6 +31,7 @@ pub mod info;
 pub mod kit;
 pub mod later;
 pub mod looks;
+pub mod make;
 pub mod marks;
 pub mod moved;
 pub mod proof;
@@ -52,6 +53,7 @@ use craft::keymap::Chord;
 use craft::ui::runtime::commands::CommandRef;
 use egui::{Id, Key, Modifiers, Rect, Ui};
 use glyphcraft_engine::DocState;
+use glyphcraft_engine::font_changes::FontChange;
 use glyphcraft_engine::interp_cache::SessionInterpExt as _;
 use glyphcraft_engine::settings::UserSettings;
 use glyphcraft_tools::{Selection, ViewChange};
@@ -61,7 +63,7 @@ use crate::app::{GlyphCraftApp, Msg, Preview, ViewMsg};
 use crate::shell::line_work::LinesNow;
 use edit::asked::{InUse, LineRow, Wish};
 use edit::checks::repairs::{Pressed, Repairs};
-use edit::kern::groups::Gone;
+use edit::kern::groups::Regrouped;
 use follow::{Made, Then};
 use shared::doc::Doc;
 use shared::ink::Ink;
@@ -150,6 +152,11 @@ pub trait Place {
     /// The right pane, laid out downwards, inside a scroll area. Sections go through [`PlaceCx::section`].
     fn right(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
         let _ = (ui, cx);
+    }
+
+    /// Told in every pass, before the middle is drawn: whether the right pane shows. In a narrow window an open one may not.
+    fn right_shows(&mut self, shows: bool) {
+        let _ = shows;
     }
 
     /// The least width of a right pane that is one panel: it has the whole height, scrolls by itself and can have a bottom
@@ -299,6 +306,13 @@ pub trait Place {
         None
     }
 
+    /// Copy, Cut, Paste or Delete (`id`) was asked for with nothing named. `true` when the place holds something else
+    /// than a drawing or a text that the command is about, such as a kerning pair: it has done what there is to do.
+    fn edit_held(&mut self, id: &str, cx: &mut PlaceCx<'_>) -> bool {
+        let _ = (id, cx);
+        false
+    }
+
     /// Whether Paste goes to the caret of a text ([`Place::paste_text`]).
     fn takes_text(&self) -> bool {
         false
@@ -322,11 +336,11 @@ pub trait Place {
         false
     }
 
-    /// The window read the font `doc`: what this place remembers by its place on the axes, or by the number of something in the
-    /// font, goes along. Every place that was made is told, also one that does not show. `open`: a change of the font is still
-    /// shown while it is made.
-    fn carry(&mut self, doc: &Rc<Doc>, open: bool) {
-        let _ = (doc, open);
+    /// The font the window shows changed: what this place remembers by its place on the axes, by a name, or by the number of
+    /// something in the font goes along ([`crate::app::carry`]). It is told once for each change, in their order and before the
+    /// window reads the font, and every place that was made is, also one that does not show.
+    fn carry(&mut self, change: &FontChange) {
+        let _ = change;
     }
 
     /// The window read the font `doc`. Each place that shows makes ready here what it keeps for each font, before
@@ -520,8 +534,9 @@ pub struct Question {
     pub tag: &'static str,
     pub command: CommandRef,
     pub then: Option<Then>,
-    /// The kerning pairs the command takes away: the window says so once it ran, in place of handing the reply to the place.
-    pub gone: Option<Gone>,
+    /// For glyphs that change their kerning group: the window says it once the command ran, in place of handing the reply to
+    /// the place.
+    pub regrouped: Option<Regrouped>,
 }
 
 /// What a place asks of the window.
@@ -647,19 +662,19 @@ impl PlaceCx<'_> {
         self.question(tag, command, Some(then), None);
     }
 
-    fn question(&mut self, tag: &'static str, command: CommandRef, then: Option<Then>, gone: Option<Gone>) {
+    fn question(&mut self, tag: &'static str, command: CommandRef, then: Option<Then>, regrouped: Option<Regrouped>) {
         self.end();
         let doc = self.view.doc.id;
-        self.app.sent.push(Msg::Ask(Question { slot: self.slot, place: self.place, doc, tag, command, then, gone }));
+        self.app.sent.push(Msg::Ask(Question { slot: self.slot, place: self.place, doc, tag, command, then, regrouped }));
     }
 
-    /// [`PlaceCx::edit`] for `command`, by which glyphs change their kerning group. The window says what is `gone` with it,
-    /// with a button that takes it back.
-    pub(in crate::places) fn edit_regroup(&mut self, command: CommandRef, gone: Option<Gone>) {
-        if gone.is_none() {
+    /// [`PlaceCx::edit`] for `command`, by which glyphs change their kerning group. The window says what is `regrouped`, with
+    /// a button that takes it back.
+    pub(in crate::places) fn edit_regroup(&mut self, command: CommandRef, regrouped: Option<Regrouped>) {
+        if regrouped.is_none() {
             return self.edit(command);
         }
-        self.question("", command, None, gone);
+        self.question("", command, None, regrouped);
     }
 
     /// Has faults repaired on a copy of the font beside the window. The frame puts the result in as one undo step, wherever

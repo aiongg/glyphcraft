@@ -705,7 +705,8 @@ Checked by the M7 planning pass with fontmake 3.12.1 (glyphsLib 6.15.0, ufo2ft 3
   instance values reach only `fvar`, and of master and instance parameters it reads only
   metrics, panose and meta.
 - Read by fontmake on instances (and masters): the name properties and their format 2
-  parameters, Name Table Entry (added up over the levels), Remove Glyphs and Keep Glyphs (exact
+  parameters, Name Table Entry (added up over the levels; in a UFO or designspace a master's
+  take the place of the font's), Remove Glyphs and Keep Glyphs (exact
   names only; it subsets after compiling), Rename Glyphs, Reencode Glyphs, Filter and PreFilter
   (ufo2ft filter names only).
 - Read by neither: Export Glyphs, Prevent Name ID, Export Mac Name Table Entries, Compatible name

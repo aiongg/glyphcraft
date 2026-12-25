@@ -216,9 +216,14 @@ fn merge_from_file(s: &mut Session, p: &Value) -> Result<Value> {
         .check()
         .map_err(|e| EngineError::Interaction(format!("the merged document would not be a consistent font ({e}): the document is unchanged")))?;
     let applied: Vec<String> = chosen.iter().map(|c| c.id.clone()).collect();
-    s.edit_renaming("Merge Changes from File", |font, renames| {
-        *font = merged;
-        *renames = renamed;
+    let renamed = apply::renamed(base, &other, &chosen);
+    // Its metrics go by the numbers they have in the document.
+    let file = other.with_ids_of(&[base]);
+    let source = apply::source(base, &file, &d, &chosen);
+    s.edit_told("Merge Changes from File", |font, told| {
+        let old = std::mem::replace(font, merged);
+        super::shared::settle_taken(&old, font, &source, &renamed, &mut told.done, &mut told.upkeep);
+        told.renames = renamed;
         Ok(())
     })?;
     let mut reply = json!({ "applied": applied });

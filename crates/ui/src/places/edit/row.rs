@@ -34,6 +34,8 @@ impl Edit {
     /// is open in the glyph, its bar has this place.
     pub(super) fn glyphs_in_line(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
         self.canvas.labelled.clear();
+        self.canvas.heads.clear();
+        self.canvas.on_ink = None;
         if cx.old_window().view.lent.bare || self.canvas.has_part() || self.canvas.bar_place().is_some() {
             return;
         }

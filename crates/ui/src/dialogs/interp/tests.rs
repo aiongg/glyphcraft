@@ -9,6 +9,7 @@ use glyphcraft_engine::Session;
 use glyphcraft_engine::model::Font;
 use serde_json::{Value, json};
 
+use super::super::fields::Kind;
 use crate::app::{APP, GlyphCraftApp, Msg, ViewMsg};
 use crate::control;
 
@@ -183,4 +184,58 @@ fn a_corner_glyph_s_layer_is_given_a_size() {
     assert_eq!(name(&app).as_deref(), Some("Width 150 Height 80"), "the fields start from the layer's size");
     let master = font(&app).masters[0].id.clone();
     assert!(open(&mut app, "popover.cornerLayerSize", json!({"glyph": "_corner.s", "layer": master})).is_err());
+}
+
+/// What is ticked in Generate Instances are instances and not places in the list, whatever happens to the list under it.
+#[test]
+fn generate_instances_keeps_its_ticks_on_their_instances() {
+    let remove = |name: &str| ("font.instance.remove", json!({"instances": [name]}));
+    let undo = ("edit.undo", json!({}));
+    for (steps, listed, picked) in [
+        (vec![remove("Light")], vec!["Bold", "Black"], json!([0])),
+        (vec![remove("Bold")], vec!["Light", "Black"], json!([0])),
+        (vec![remove("Black"), undo], vec!["Light", "Bold", "Black"], json!([0, 1])),
+        (vec![("font.instance.reorder", json!({"instance": "Black", "toIndex": 0}))], vec!["Black", "Light", "Bold"], json!([1, 2])),
+        (vec![("font.instance.add", json!({"styleName": "Wide"}))], vec!["Light", "Bold", "Black", "Wide"], json!([0, 1])),
+    ] {
+        let mut app = two_masters();
+        for name in ["Light", "Bold", "Black"] {
+            app.session.execute("font.instance.add", &json!({"styleName": name})).unwrap();
+        }
+        app.drain();
+        open(&mut app, "dialog.generateInstances", json!({})).unwrap();
+        call(&mut app, "ui.dialog.set", json!({"field": "instances", "value": ["0", "1"]}));
+        for (id, params) in &steps {
+            app.session.execute(id, params).unwrap();
+        }
+        app.drain();
+        let dialog = app.dialogs.open.as_ref().unwrap();
+        let field = dialog.fields.iter().find(|field| field.key == "instances").unwrap();
+        let Kind::Multi { labels, .. } = &field.kind else { panic!("{field:?}") };
+        assert_eq!(*labels, listed, "{steps:?}");
+        assert_eq!(dialog.params()["instances"], picked, "{steps:?}");
+    }
+}
+
+/// Stem Scope limits the stem it was opened for, and none once that is gone.
+#[test]
+fn stem_scope_stays_with_its_stem() {
+    for (removed, stem) in [(0, Some(json!(0))), (1, None)] {
+        let mut app = two_masters();
+        let count = font(&app).stems.len();
+        for name in ["one", "two"] {
+            app.session.execute("font.stems.add", &json!({"name": name, "orientation": "vertical"})).unwrap();
+        }
+        // Only the two are left.
+        for _ in 0..count {
+            app.session.execute("font.stems.remove", &json!({"stem": 0})).unwrap();
+        }
+        app.drain();
+        open(&mut app, "fontInfo.stemScope", json!({"stem": 1})).unwrap();
+        app.session.execute("font.stems.remove", &json!({"stem": removed})).unwrap();
+        app.drain();
+        let dialog = app.dialogs.open.as_ref().unwrap();
+        assert_eq!(dialog.params().get("stem"), stem.as_ref(), "{removed}");
+        assert_eq!(dialog.error.is_some(), stem.is_none(), "{removed}");
+    }
 }

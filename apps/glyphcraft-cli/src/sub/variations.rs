@@ -79,7 +79,7 @@ const OPTIONS: &[OptSpec] = &[
     OptSpec::switch(
         "locations",
         false,
-        "model, plot: the arguments are master locations, normalised: comma-separated values (axes A, B, C…) or AXIS=VALUE items (put -- before a location that starts with -)",
+        "model, plot: the arguments are master locations, normalized: comma-separated values (axes A, B, C…) or AXIS=VALUE items (put -- before a location that starts with -)",
     ),
     OptSpec::list("axes", "TAGS", "", "plot: the one or two axes to plot when there are more; analyze --contour, plot --avar: the input axes"),
     OptSpec::value("weights", "LIST", "", "plan-avar: the weights to place (default: 50 to 950 in steps of 50)"),

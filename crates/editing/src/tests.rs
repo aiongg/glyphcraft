@@ -347,7 +347,7 @@ fn change(s: &mut Session, change: impl Fn(&mut glyphcraft_engine::model::Layer)
 /// A stored hint that is neither a PostScript hint nor an attachment.
 fn other_hint() -> glyphcraft_engine::model::Hint {
     let value = glyphcraft_engine::model::plist::Value::Dict(Default::default());
-    glyphcraft_engine::model::Hint { family: glyphcraft_engine::model::Family::Glyphs, value }
+    glyphcraft_engine::model::Hint::new(glyphcraft_engine::model::Family::Glyphs, value)
 }
 
 /// Components, guides, notes and hints stay selected when their place in the list changes, move or not, and go with what
@@ -409,6 +409,31 @@ fn things_without_nodes_stay_selected_too() {
     run(&mut s, "edit.undo", json!({"steps": 3}));
     kept.sync(&s, &mut edit, options);
     assert_eq!(kept.selection, second);
+}
+
+/// The window can give a selection and a focus the numbers of the changed font before they are brought in line with it. The result is
+/// the same as without that, and what was selected before the step is still what undo brings back.
+#[test]
+fn a_selection_with_the_new_numbers_already_is_no_other_choice() {
+    use glyphcraft_engine::model::{Component, Shape};
+    for already in [false, true] {
+        let mut s = session();
+        let (mut edit, mut kept) = (edit_a(), KeptSelection::default());
+        kept.sync(&s, &mut edit, SceneOptions::default());
+        kept.selection = points(&[(0, 1)]);
+        edit.focus = Some(vec![0]);
+        kept.sync(&s, &mut edit, SceneOptions::default());
+        change(&mut s, |layer| layer.shapes.insert(0, Shape::Component(Component::new("B", 0.0, 0.0))));
+        if already {
+            kept.selection = points(&[(1, 1)]);
+            edit.focus = Some(vec![1]);
+        }
+        kept.sync(&s, &mut edit, SceneOptions::default());
+        assert_eq!((&kept.selection, &edit.focus), (&points(&[(1, 1)]), &Some(vec![1])), "{already}");
+        run(&mut s, "edit.undo", json!({}));
+        kept.sync(&s, &mut edit, SceneOptions::default());
+        assert_eq!((&kept.selection, &edit.focus), (&points(&[(0, 1)]), &Some(vec![0])), "{already}, undone");
+    }
 }
 
 /// Undo and redo while another side shows bring nothing back there, and the side they changed keeps what redo needs.

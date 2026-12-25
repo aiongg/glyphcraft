@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use egui::Ui;
 use glyphcraft_engine::color::layers::kind;
+use glyphcraft_engine::font_changes::FontChange;
 use glyphcraft_model::{Layer, LayerSide, NodeKind, Path, Shape};
 use glyphcraft_tools::{Selection, attachment};
 
@@ -16,7 +17,7 @@ use super::super::outline::is_between;
 use super::stored::Stored;
 use crate::canvas::color::knobs::selected_paths;
 use crate::places::PlaceCx;
-use crate::places::kit::panel::MenuRow;
+use crate::places::kit::panel::{MenuRow, features};
 use crate::places::properties::{Of, Properties, Thing};
 use crate::shell::dock::PanelId;
 use crate::shell::{every_weight, masters};
@@ -42,6 +43,8 @@ pub struct State {
     /// What showed last, which the rows behind the three dots are for.
     shown: Option<Thing>,
     stored: Stored,
+    /// Whether chips of features show codes, for the menu.
+    codes: bool,
 }
 
 impl State {
@@ -49,11 +52,19 @@ impl State {
     pub fn another_font(&mut self) {
         (self.forms, self.shown) = (Properties::default(), None);
     }
+
+    pub fn carry(&mut self, change: &FontChange) {
+        self.forms.carry(change);
+    }
 }
 
 fn rows(edit: &Edit, ui: &Ui) -> Vec<MenuRow> {
-    let State { forms, shown, stored } = &edit.panels.properties;
+    let State { forms, shown, stored, codes } = &edit.panels.properties;
     let mut rows = shown.as_ref().map(|thing| forms.menu(thing, ui)).unwrap_or_default();
+    // The form of a line has chips of features.
+    if matches!(shown, Some(Thing::Line(_))) {
+        rows.push(features::codes_row(ui, *codes));
+    }
     let stored = stored.rows(ui);
     if !(rows.is_empty() || stored.is_empty()) {
         rows.push(MenuRow::Line);
@@ -70,6 +81,9 @@ fn picked(edit: &mut Edit, id: &'static str, cx: &mut PlaceCx<'_>) {
 
 fn picked_row(edit: &mut Edit, id: &'static str, cx: &mut PlaceCx<'_>) {
     let Edit { panels, canvas, tools, .. } = edit;
+    if id == features::CODES_ROW {
+        return features::switch_codes(cx);
+    }
     if panels.properties.stored.picked(id, cx) {
         return;
     }
@@ -89,6 +103,7 @@ fn show_form(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
     let thing = selected(edit, cx);
     let Edit { panels, canvas, tools, .. } = edit;
     panels.properties.stored.read(canvas, cx);
+    panels.properties.codes = features::codes(cx);
     if !panels.properties.forms.show(ui, &mut Of { thing: &thing, canvas: Some(canvas), kern: bodies::kern(tools), to: None }, cx) {
         bodies::properties(edit, ui, cx);
     }

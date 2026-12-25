@@ -119,6 +119,7 @@ const REPEATED: &[&str] = &[
     "path.tidyUpPaths",
     "path.toggleNodeType",
     "path.toggleNodeTypeKeepingOutline",
+    "path.toggleSuperSmooth",
     "smartComponent.setValue",
     "transform.booleanExclude",
     "transform.booleanIntersect",
@@ -520,7 +521,7 @@ fn still_off(app: &GlyphCraftApp, steps: Vec<Step>, left_out: &mut Vec<LeftOut>)
             Some(list) => list.iter().filter_map(|i| usize::try_from(i.as_u64()?).ok()).collect(),
             None => (0..layer.shapes.len()).collect(),
         };
-        let state = component_state(font, data.as_deref(), layer, &listed);
+        let state = component_state(font, data.as_deref(), &glyph.name, layer, &listed);
         if state.locked.iter().any(|i| !state.aligned.contains(i)) {
             let left = (layer_title(font, layer), LOCKED_PART.to_string());
             if !left_out.contains(&left) {

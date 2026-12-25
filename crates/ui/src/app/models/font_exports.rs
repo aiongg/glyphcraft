@@ -331,7 +331,7 @@ pub fn class_value(class: Option<&StyleClass>, names: &[(&str, u16)], default: f
 }
 
 /// `text` with its first letter capitalised, as a line on its own reads.
-pub fn sentence(text: &str) -> String {
+fn sentence(text: &str) -> String {
     let mut chars = text.chars();
     chars.next().map(|c| c.to_uppercase().chain(chars).collect()).unwrap_or_default()
 }

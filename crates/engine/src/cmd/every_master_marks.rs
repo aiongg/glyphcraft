@@ -131,7 +131,7 @@ impl Marks {
     /// Takes the marks off, and puts the shapes and nodes of each layer in the order of the layer in hand where that is all in
     /// which the two differ. One whose nodes don't belong for sure to those of the layer in hand, or that is drawn wrong halfway to it
     /// ([`between::far`]), gets back what it had before the step.
-    /// A layer with hints or corner components, which go by the places of nodes, keeps its order.
+    /// Hints and corner components follow their nodes into the new order ([`Session::edit_told`]).
     pub fn take_off(self, s: &mut Session) -> Result<Left> {
         let mut left = Left::default();
         let mut back: Vec<(String, Layer)> = Vec::new();
@@ -152,13 +152,6 @@ impl Marks {
                     let Some(order) = order_of(own, other, &guide) else { continue };
                     let mut ordered = other.clone();
                     if !is_as_listed(&order) {
-                        if !other.info.hints.is_empty() {
-                            // It counts as twisted only when it matches.
-                            if differs(other, own, false).is_none() {
-                                left.twisted.push((name.clone(), own.id.clone(), other.id.clone()));
-                            }
-                            continue;
-                        }
                         put_in_order(&mut ordered.shapes, &order);
                     }
                     if !same_nodes(own, &ordered, &guide) {
@@ -202,8 +195,9 @@ impl Marks {
         }
         if !back.is_empty() {
             left.unsure = back.iter().map(|(name, layer)| (name.clone(), layer.id.clone())).collect();
-            s.edit("Keep Layers", |font| {
+            s.edit_told("Keep Layers", |font, told| {
                 for (name, was) in back {
+                    told.done.put_back(&name, &was.id);
                     let mut glyph = font.glyph_mut(&name)?;
                     if let Some(layer) = glyph.layers.iter_mut().find(|layer| layer.id == was.id) {
                         *layer = was;

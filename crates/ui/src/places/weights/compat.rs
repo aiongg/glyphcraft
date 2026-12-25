@@ -18,6 +18,7 @@ use super::faults::{self, Fault, Flaw, Kink, What, outline};
 use super::lists::{Listing, Pick};
 use super::pane::{Telling, named, tell};
 use super::{Mode, Weights, WeightsWords, edit, fill};
+use crate::app::plain_text;
 use crate::app::tongue::Tongue;
 use crate::canvas::paint::nodes::{dashed_ring, start_mark};
 use crate::places::edit::checks::blending;
@@ -65,6 +66,12 @@ craft::ui::words! {
         /// Why the repair of a glyph is off.
         alone: "glyphcraftCompatibility.alone" = "No drawing to redraw from";
         apart: "glyphcraftCompatibility.apart" = "Other masters don’t match";
+        /// Of two weights that are drawn, and of one that would be made from the others.
+        in_order: template "glyphcraftCompatibility.inOrder" = "{heavy} is no bolder than {light}";
+        part_in_order: template "glyphcraftCompatibility.partInOrder" = "In {part}, {heavy} is no bolder than {light}";
+        would_be: template "glyphcraftCompatibility.wouldBe" = "{heavy} would be no bolder than {light}";
+        unlike: "glyphcraftCompatibility.unlike" = "No letter shows how it should change";
+        no_part: template "glyphcraftCompatibility.noPart" = "{part} is not drawn in {weight}";
         check: "glyphcraftCompatibility.check" = "Check Again";
         grid: "glyphcraftCompatibility.grid" = "Show in Grid";
         next: "glyphcraftCompatibility.next" = "Next Problem";
@@ -120,6 +127,28 @@ enum Turn {
     Picture(String, bool),
 }
 
+/// Why a drawing cannot begin again, in the words of the window; `name` gives the name of a drawing.
+fn reason(why: &Why, words: &CompatWords, name: impl Fn(&str) -> String) -> String {
+    let two = |light: &str, heavy: &str| [name(light), name(heavy)];
+    match why {
+        Why::Alone => words.alone.as_str().to_string(),
+        Why::Apart => words.apart.as_str().to_string(),
+        Why::Unlike => words.unlike.as_str().to_string(),
+        Why::Order { light, heavy, part } => {
+            let [light, heavy] = two(light, heavy);
+            match part {
+                Some(part) => words.part_in_order.fill(&[("part", part), ("light", &light), ("heavy", &heavy)]),
+                None => words.in_order.fill(&[("light", &light), ("heavy", &heavy)]),
+            }
+        }
+        Why::Would { light, heavy } => {
+            let [light, heavy] = two(light, heavy);
+            words.would_be.fill(&[("light", &light), ("heavy", &heavy)])
+        }
+        Why::Part { part, weight } => words.no_part.fill(&[("part", part), ("weight", &name(weight))]),
+    }
+}
+
 fn label(t: &Tongue, fault: &Fault, words: &CompatWords) -> String {
     let text = match &fault.what {
         What::Undrawn => &words.undrawn,
@@ -135,7 +164,7 @@ fn label(t: &Tongue, fault: &Fault, words: &CompatWords) -> String {
         What::Broken(Flaw::Crosses) => &words.crosses,
         What::Broken(Flaw::Closed) => &words.closed,
         What::Broken(Flaw::Handle) => &words.handle,
-        What::Said(text) => return t.message(text).into_owned(),
+        What::Said(text) => return plain_text::refusal(t, text, None),
     };
     text.as_str().to_string()
 }
@@ -484,6 +513,14 @@ impl Weights {
         let redraw = shared.repair_again.as_str();
         // The row over the others takes the first place where only some glyphs are shown.
         let part_only = self.only.is_some() && !problems.is_empty();
+        // Why it cannot be drawn again.
+        let why = match &mend {
+            Some(Mend::Again(how)) => match &**how {
+                Again::Not(why) => reason(why, &words, |id| named(&shared, &doc, id)),
+                _ => String::new(),
+            },
+            _ => String::new(),
+        };
         // The icon of a row; a drawing that is lost by its repair has the repair in a menu, which says what comes instead.
         let icons = |nth: usize, fault: &Fault| -> Vec<HeadIcon<'_>> {
             let fix = || HeadIcon::new("fix", Icon::Fix, words.fix.as_str());
@@ -492,13 +529,7 @@ impl Weights {
                 (Some(Mend::Now(_)), _) => vec![fix().off(!ready)],
                 (Some(Mend::Again(how)), row) => match (&**how, row) {
                     // It says why instead of what it would do.
-                    (Again::Not(why), _) => {
-                        let why = match why {
-                            Why::Alone => words.alone.as_str(),
-                            Why::Apart => words.apart.as_str(),
-                        };
-                        vec![HeadIcon::new("redraw", Icon::Fix, why).off(true)]
-                    }
+                    (Again::Not(_), _) => vec![HeadIcon::new("redraw", Icon::Fix, &why).off(true)],
                     _ if fault.what == What::Undrawn => vec![HeadIcon::new("redraw", Icon::Fix, redraw).off(!ready)],
                     (_, Some(row)) => vec![fix().rows(vec![row.clone()])],
                     _ => Vec::new(),

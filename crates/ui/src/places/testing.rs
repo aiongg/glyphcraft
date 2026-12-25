@@ -432,7 +432,7 @@ pub fn open_in_bar(t: &mut TestApp, name: &str) {
 }
 
 /// Picks the row `what` of the menu that is open.
-fn pick_row(t: &mut TestApp, what: &str) {
+pub fn pick_row(t: &mut TestApp, what: &str) {
     let all = t.ok("ui.elements", json!({"limit": 1000}));
     let rows = all["elements"].as_array().unwrap().iter().filter(|e| e["role"].as_str().is_some_and(|r| r.starts_with("menuItem")));
     let row = rows.clone().find(|e| e["label"] == what).unwrap_or_else(|| panic!("no `{what}` among {:?}", rows.collect::<Vec<_>>()));

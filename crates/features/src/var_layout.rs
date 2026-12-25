@@ -49,6 +49,7 @@ pub struct VarLayout {
     masters: Vec<VarMaster>,
     model: VariationModel,
     intermediate: Vec<VarMaster>,
+    in_part: bool,
 }
 
 fn unusable(m: &str) -> FeatureError {
@@ -87,7 +88,7 @@ impl VarLayout {
         }
         let locations: Vec<Vec<f64>> = kept.iter().map(|m| m.location.clone()).collect();
         let model = VariationModel::new(&locations, false).map_err(|e| unusable(&e.to_string()))?;
-        Ok(Self { axes, masters: kept, model, intermediate: Vec::new() })
+        Ok(Self { axes, masters: kept, model, intermediate: Vec::new(), in_part: false })
     }
 
     /// The layout with the locations of the font's intermediate layers, each with an id that no
@@ -109,14 +110,27 @@ impl VarLayout {
     /// The layout over `sources` alone, the origin first: for values that exist at other places
     /// than the masters.
     pub fn over(&self, sources: Vec<VarMaster>) -> Result<Self, FeatureError> {
-        Self::new(self.axes.clone(), sources)
+        Ok(Self::new(self.axes.clone(), sources)?.in_part(self.in_part))
     }
 
     /// The layout of the masters at `indices` (into [`Self::masters`], the origin's 0 first), for
     /// values some masters do not have.
     pub fn subset(&self, indices: &[usize]) -> Result<Self, FeatureError> {
         let masters = indices.iter().filter_map(|&i| self.masters.get(i).cloned()).collect();
-        Self::new(self.axes.clone(), masters)
+        Ok(Self::new(self.axes.clone(), masters)?.in_part(self.in_part))
+    }
+
+    /// Sets whether the variable font holds only a part of the design its feature code is written for
+    /// ([`crate::fea_variable::FeatureAxes::part`]).
+    pub fn in_part(mut self, in_part: bool) -> Self {
+        self.in_part = in_part;
+        self
+    }
+
+    /// The unit of a normalized coordinate of this font in generated feature code: `n`, or `p` in a part of a design, whose
+    /// code means the design with `n`.
+    pub(crate) fn unit(&self) -> char {
+        if self.in_part { 'p' } else { 'n' }
     }
 
     /// The axis tags, in `fvar` order.

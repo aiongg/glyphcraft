@@ -56,6 +56,7 @@ const COMMANDS: &[UiCommand] = &[
     },
 ];
 
+pub const SELECT_FIRST: &str = "select nodes or a path in Edit first";
 const SELECT: &str = "select a component, a corner shape or a stroke end in Edit first";
 const ONE: &str = "select one part, or several that draw with the same glyph";
 const KINDS: &str = "select parts of one kind, such as only components or only corner shapes";
@@ -424,7 +425,7 @@ impl Hangs {
         let master = font.master(&layer.master).ok()?;
         let line = |kind: &str| font.metric(master, kind).map(|v| v.pos);
         // Of lines that are equally near the first counts. A line without a value stands at 0, after the baseline.
-        let mut lines = vec![
+        let mut lines = [
             ("baseline", Some(line(metric::BASELINE).unwrap_or(0.0))),
             ("xHeight", line(metric::X_HEIGHT)),
             ("xHeight", line(SHOULDER_HEIGHT)),
@@ -525,7 +526,7 @@ fn side_of(path: &Path, nth: usize) -> Option<&'static str> {
 /// both here.
 fn side_at(height: &str, sides: &[&'static str]) -> &'static str {
     match sides {
-        [first, rest @ ..] if matches!(height, "xHeight" | "ascender") && rest.iter().all(|side| side == first) => *first,
+        [first, rest @ ..] if matches!(height, "xHeight" | "ascender") && rest.iter().all(|side| side == first) => first,
         _ => "both",
     }
 }

@@ -55,6 +55,7 @@ use super::settings_rows::{self, Values, group, named, note, set};
 use super::settings_shortcuts::ShortcutsEditor;
 use super::windows;
 use super::word_lists::{self, WordListsModel};
+use crate::app::plain_text;
 use crate::app::tongue::Tongue;
 use crate::app::{GlyphCraftApp, Msg};
 use crate::shell::extension_manager::{self, IndexesModel};
@@ -77,7 +78,7 @@ craft::ui::words! {
         as_text_no_font: "glyphcraftSettings.asTextNoFont" = "Every setting as a line of text. Open a font first.";
         strings: "glyphcraftSettings.strings" = "Sample strings, one per line";
         defaults: "glyphcraftSettings.defaults" = "Default";
-        no_groups: "glyphcraftSettings.noGroups" = "No groups. Add one with Add Group, or restore the built-in ones with Default.";
+        no_groups: "glyphcraftSettings.noGroups" = "No groups";
         address: "glyphcraftSettings.address" = "Address to open on the device";
         not_served: "glyphcraftSettings.notServed" = "The page is served while External Preview is on, in the desktop app.";
         waiting: "glyphcraftSettings.waiting" = "Devices waiting for an answer";
@@ -88,7 +89,7 @@ craft::ui::words! {
         trusted: template "glyphcraftSettings.trusted" = "Trusted devices: {names}";
         reset_devices: "glyphcraftSettings.resetDevices" = "Reset";
         device_asks: template "glyphcraftSettings.deviceAsks" = "A device asks to see External Preview: {device}";
-        device_note: "glyphcraftSettings.deviceNote" = "Accept only a device you know. Later leaves it waiting in the Sharing section of the settings.";
+        device_note: "glyphcraftSettings.deviceNote" = "Accept only a device you know. Press Later to decide in the Sharing section of the settings.";
     }
 }
 
@@ -404,7 +405,7 @@ pub(super) fn sharing_section(ui: &mut Ui, model: &SharingModel, sent: &mut Vec<
         });
     }
     if let Some(problem) = &model.problem {
-        Text::new(t.message(problem).into_owned()).shade(Shade::Muted).show(ui);
+        Text::new(plain_text::refusal(&t, problem, None)).shade(Shade::Muted).show(ui);
     }
     if !model.pending.is_empty() {
         Text::new(words.waiting.clone()).role(TypeRole::BodyStrong).show(ui);
@@ -668,7 +669,7 @@ mod tests {
         let remove = fixture.by_label("Remove Group").expect("Remove Group");
         fixture.click(&remove).settle();
         assert!(clicked.borrow().is_empty(), "Remove Group does nothing with no group");
-        assert!(fixture.texts().iter().any(|t| t.text.starts_with("No groups.")), "the empty note shows");
+        assert!(fixture.texts().iter().any(|t| t.text == "No groups"), "the empty note shows");
     }
 
     /// In the window itself the field keeps the keyboard through a click: adding a group or choosing another one still

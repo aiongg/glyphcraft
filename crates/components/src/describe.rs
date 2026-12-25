@@ -357,7 +357,7 @@ pub fn component_box(font: &Font, data: Option<&GlyphData>, glyph: &str, layer: 
     if picked.is_empty() {
         return None;
     }
-    let aligned: HashMap<usize, AlignMode> = aligned_components_with(font, data, layer).into_iter().collect();
+    let aligned: HashMap<usize, AlignMode> = aligned_components_with(font, data, glyph, layer).into_iter().collect();
     let free = |i: usize, c: &Component| match (c.info.locked, aligned.get(&i)) {
         (true, _) | (false, Some(AlignMode::Full)) => (false, false),
         (false, Some(AlignMode::Horizontal)) => (false, true),

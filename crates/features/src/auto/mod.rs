@@ -41,7 +41,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, OnceLock};
 
 use glyphcraft_model::glyphdata::GlyphData;
-use glyphcraft_model::{Features, Font, Glyph, Snippet, glyph_props};
+use glyphcraft_model::{Features, Font, Glyph, GlyphProps, Snippet, glyph_props};
 
 use crate::FeatureError;
 use crate::lower::{TopLevel, top_level};
@@ -51,6 +51,7 @@ pub use aalt::listed_feature;
 pub use ccmp::{LacksForm, SoftDottedLetter, is_soft_dotted, soft_dotted_letters};
 pub use fractions::FIGURES;
 pub use joining::{POSITIONAL_SUFFIXES, positional_forms};
+pub use ligatures::rule_of_name;
 pub use locl::locl_languages;
 
 /// Most bytes of code one generated entry may hold.
@@ -70,6 +71,33 @@ pub struct AutoGlyph {
     pub sub_category: Option<String>,
     /// The effective script (`latin`, `devanagari`).
     pub script: Option<String>,
+}
+
+impl AutoGlyph {
+    /// `glyph` with its effective properties. Without a subcategory it takes one from its case (`upper` gives `Uppercase`), as
+    /// the glyph database of the reference's later versions gives letters a case and no subcategory.
+    pub fn of(glyph: &Glyph, data: &GlyphData) -> Self {
+        Self::with_props(glyph, glyph_props(glyph, data, false))
+    }
+
+    fn with_props(glyph: &Glyph, props: GlyphProps) -> Self {
+        let sub_category = props.sub_category.value.or_else(|| {
+            let sub = match props.case.as_deref()? {
+                "upper" => "Uppercase",
+                "lower" => "Lowercase",
+                "smallCaps" => "Smallcaps",
+                _ => return None,
+            };
+            Some(sub.to_string())
+        });
+        AutoGlyph {
+            name: glyph.name.clone(),
+            codepoints: glyph.unicodes.clone(),
+            category: props.category.value,
+            sub_category,
+            script: props.script.value,
+        }
+    }
 }
 
 /// An anchor of an [`AutoShape`]: its name and horizontal position.
@@ -256,9 +284,7 @@ impl AutoContext {
     }
 
     /// The context of `font`'s exporting glyphs (or of `glyphs`, an export target's glyph set,
-    /// when given), with properties from `data`.
-    /// A glyph without a subcategory takes one from its case (`upper` gives `Uppercase`), as the
-    /// glyph database of the reference's later versions gives letters a case and no subcategory.
+    /// when given), with properties from `data` ([`AutoGlyph::of`]).
     pub fn from_font(font: &Font, data: &GlyphData, glyphs: Option<&[String]>) -> Result<Self, FeatureError> {
         if glyphs.is_some_and(|names| names.len() > glyphcraft_model::MAX_GLYPHS) {
             return Err(FeatureError::Limit { what: "glyphs", limit: glyphcraft_model::MAX_GLYPHS });
@@ -280,22 +306,7 @@ impl AutoContext {
                         .unwrap_or_default(),
                 },
             ));
-            let sub_category = props.sub_category.value.or_else(|| {
-                let sub = match props.case.as_deref()? {
-                    "upper" => "Uppercase",
-                    "lower" => "Lowercase",
-                    "smallCaps" => "Smallcaps",
-                    _ => return None,
-                };
-                Some(sub.to_string())
-            });
-            out.push(AutoGlyph {
-                name: glyph.name.clone(),
-                codepoints: glyph.unicodes.clone(),
-                category: props.category.value,
-                sub_category,
-                script: props.script.value,
-            });
+            out.push(AutoGlyph::with_props(glyph, props));
         }
         let mut cx = Self::new(out, font.features.clone())?.with_shapes(shapes);
         // The parts of a font are shared, so a clone is a handful of pointers.
@@ -530,7 +541,7 @@ fn regenerate(entries: &Features, cx: &AutoContext, add: bool) -> Result<UpdateR
     let mut report = UpdateReport::default();
     if let Some((name, count)) = &cx.unwritable {
         let others = count.saturating_sub(1);
-        let more = if others == 0 { String::new() } else { format!(" (nor can those of {others} more glyphs)") };
+        let more = if others == 0 { String::new() } else { format!(" (the same for other glyphs: {others})") };
         report.not_generated.push((name.clone(), format!("its name cannot be written in feature code, so no generated rule uses the glyph{more}")));
     }
     let mut merged = entries.clone();

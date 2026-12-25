@@ -34,7 +34,7 @@ fn curve() -> Path {
 fn hint(place: &str) -> Hint {
     let mut d = Dict::new();
     d.insert("place", Plist::String(Str::new(place)));
-    Hint { family: Family::Glyphs, value: Plist::Dict(d) }
+    Hint::new(Family::Glyphs, Plist::Dict(d))
 }
 
 /// A font of 1000 units per em. `A`, 601 wide: a stroked curve, a half-size component of `B`, an anchor, a guide, a

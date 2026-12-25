@@ -120,7 +120,7 @@ switches are not stored in the font or the settings. The metrics beam's height b
 
 What follows them when a parameter is left out:
 
-- `layer.display`: `nodeMarks` (Show Nodes, on the background In Background), `extraNodes`, `metrics`, and
+- `layer.display`: `nodeMarks` (Show Nodes, on the background In Background) with the places where the outline passes super-smooth nodes (`superSmooth: [{node, place}]`), `extraNodes`, `metrics`, and
   `fillPreview` together with the active `tool`.
 - `layer.displayAids`: `aids` and `beamY`.
 - `editView.layout`: `groupMembers` and `measurement`; `editView.pointer`: `measurementLine`.

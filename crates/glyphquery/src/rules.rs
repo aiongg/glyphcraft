@@ -584,11 +584,11 @@ fn value_from(property: Property, kind: Kind, v: Option<&Value>) -> Result<RuleV
             Some(Value::String(s)) if s == "notSet" => RuleValue::NotSet,
             Some(Value::String(s)) => match color_index(s) {
                 Some(i) => RuleValue::Number(i as f64),
-                None => return fail(format!("`{}` is not a colour label; use 0 to 11, a colour name or notSet", short(s))),
+                None => return fail(format!("`{}` is not a color label; use 0 to 11, a color name or notSet", short(s))),
             },
             Some(n) => match n.as_f64() {
                 Some(i) if i.fract() == 0.0 && (0.0..=11.0).contains(&i) => RuleValue::Number(i),
-                _ => return fail(format!("the rule `{}` takes a label number from 0 to 11, a colour name or notSet", property.as_str())),
+                _ => return fail(format!("the rule `{}` takes a label number from 0 to 11, a color name or notSet", property.as_str())),
             },
         },
     })

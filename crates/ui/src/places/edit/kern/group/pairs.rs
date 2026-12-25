@@ -20,7 +20,7 @@ use crate::places::PlaceCx;
 use crate::places::kit::panel::{IconButton, MIXED, Number, Turn, follow};
 use crate::places::kit::text::lay_line;
 use crate::places::kit::{self, Icon, Way, icon, say};
-use crate::places::properties::p28_groups::{Both, Group, draw_row, group_side};
+use crate::places::properties::p28_groups::{Both, Group, draw_row, group_side, lead_of};
 use crate::places::shared::ink::Ink;
 use crate::places::shared::line::Side;
 use crate::places::shared::store::{View, WeightKey};
@@ -101,11 +101,6 @@ struct Gathered {
     entries: HashMap<(Stored, Stored), (Entry, bool)>,
 }
 
-/// The glyph a group goes by.
-pub(super) fn lead_of(index: &KernIndex, side: GroupSide, group: &str) -> Option<Arc<str>> {
-    index.members(side, group).find(|name| *name == group).or_else(|| index.members(side, group).next()).map(Arc::from)
-}
-
 /// What `group` of the side `side` is kerned with at the weight of `view`, the largest value first and those without one at
 /// the end. Pairs with glyphs or groups the font does not have are left out.
 pub(super) fn read(view: &View, side: Side, group: &Group) -> Vec<Partner> {
@@ -118,6 +113,7 @@ pub(super) fn read(view: &View, side: Side, group: &Group) -> Vec<Partner> {
         Side::Right => (Arc::clone(member), Arc::clone(other)),
     };
     let mut found: HashMap<Key, Gathered> = HashMap::new();
+    let mut leads: HashMap<String, Option<Arc<str>>> = HashMap::new();
     for direction in [Direction::Ltr, Direction::Rtl] {
         let first = facing(direction, Position::First) == own;
         for (nth, master) in masters.iter().enumerate() {
@@ -135,7 +131,7 @@ pub(super) fn read(view: &View, side: Side, group: &Group) -> Vec<Partner> {
                     Stored::Glyph(name) => index.group(name, across),
                 };
                 let other_lead = match (of, other) {
-                    (Some(of), _) => lead_of(index, across, of),
+                    (Some(of), _) => leads.entry(of.to_string()).or_insert_with(|| lead_of(&view.doc, across, of)).clone(),
                     (None, Stored::Glyph(name)) => view.doc.font.glyph(name).map(|glyph| Arc::from(glyph.name.as_str())),
                     (None, Stored::Group(_)) => None,
                 };

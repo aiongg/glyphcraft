@@ -127,7 +127,7 @@ mod tests {
 
     /// The hint that `text` states, mapped by `m`; `None` when it is left out.
     fn mapped(text: &str, m: [f64; 6]) -> Option<Hint> {
-        let mut hint = Hint { family: Family::Glyphs, value: parse_value(text).unwrap() };
+        let mut hint = Hint::new(Family::Glyphs, parse_value(text).unwrap());
         map(&mut hint, Affine::new(m), Ok::<f64, Infallible>).unwrap().then_some(hint)
     }
 

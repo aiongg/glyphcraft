@@ -12,6 +12,7 @@ use serde_json::{Value, json};
 use super::super::Edit;
 use super::super::frame::panels::{Body, PanelDef, Stands};
 use crate::app::models::table_viewer::{TableItem, TableViewerModel, TextPane, TreeRow};
+use crate::app::plain_text;
 use crate::app::tongue::Tongue;
 use crate::panels::table_viewer::{TableViewerWords, status_text};
 use crate::places::kit::panel::{HeadIcon, MenuRow, Row, RowTurn, Section, banner, body_and_foot, empty, foot, one, over_list};
@@ -38,7 +39,7 @@ craft::ui::words! {
         compared: template "glyphcraftTables.compared" = "Compared with {file}";
         same: template "glyphcraftTables.same" = "Same as {file}";
         /// Under the last of the fields that show.
-        left_out: template "glyphcraftTables.leftOut" = "Some records are left out; the viewer holds up to {n}";
+        left_out: template "glyphcraftTables.leftOut" = "Only the first {n} records";
     }
 }
 
@@ -197,7 +198,7 @@ fn tags(ui: &mut Ui, words: &TableViewerWords, model: &TableViewerModel) -> Opti
     ScrollArea::vertical().id_salt("tables.tags").auto_shrink([false, false]).show_rows(ui, part::row(), tables.len(), |ui, seen| {
         inset(ui, part::SIDE, |ui| {
             for table in tables.iter().skip(seen.start).take(seen.len()) {
-                let error = table.error.as_deref().map(|error| t.message(error).into_owned());
+                let error = table.error.as_deref().map(|error| plain_text::refusal(&t, error, None));
                 let status = if error.is_some() { status_text(words, &TableItem { error, ..(*table).clone() }) } else { status_text(words, table) };
                 let mut row = Row::new(table.tag.as_str(), table.tag.trim_end()).on(table.tag == model.table);
                 match (&table.error, table.status.as_deref()) {
@@ -226,7 +227,7 @@ fn content(ui: &mut Ui, words: &TableWords, viewer: &TableViewerWords, model: &T
         return None;
     }
     if let Some(note) = &model.tree_note {
-        inset(ui, part::SIDE, |ui| empty(ui, &Tongue::of(ui).message(note)));
+        inset(ui, part::SIDE, |ui| empty(ui, &plain_text::refusal(&Tongue::of(ui), note, None)));
         return None;
     }
     let all = ui.available_rect_before_wrap();
@@ -330,7 +331,7 @@ fn record(ui: &mut Ui, row: &TreeRow, on: bool, digit: f32) -> Option<Value> {
 fn text(ui: &mut Ui, words: &TableViewerWords, pane: &TextPane, marked: Option<(usize, usize)>) {
     let look = Look::of(ui);
     let Some(text) = &pane.text else {
-        let note = pane.note.as_deref().map_or(Cow::Borrowed(words.reading.as_str()), |note| Tongue::of(ui).message(note));
+        let note = pane.note.as_deref().map_or_else(|| words.reading.as_str().to_string(), |note| plain_text::refusal(&Tongue::of(ui), note, None));
         inset(ui, part::SIDE, |ui| empty(ui, &note));
         return;
     };

@@ -67,7 +67,7 @@ craft::ui::words! {
         new_module: "glyphcraftExtensionManager.newModule" = "New, off";
         /// `{version}`: the one that is installed.
         update_to: template "glyphcraftExtensionManager.updateTo" = "Update offered, installed: {version}";
-        none: "glyphcraftExtensionManager.none" = "No extension matches. Install a module or macro from a file, or add an extension index.";
+        none: "glyphcraftExtensionManager.none" = "No matching extensions";
         website: "glyphcraftExtensionManager.website" = "Website";
         website_tip: "glyphcraftExtensionManager.websiteTip" = "Open the extension's website in the browser";
         donate: "glyphcraftExtensionManager.donate" = "Donate";
@@ -82,7 +82,7 @@ craft::ui::words! {
         close: "glyphcraftExtensionManager.close" = "Close";
         safe_mode: "glyphcraftExtensionManager.safeMode" = "Safe mode: modules are listed but none runs until Help › Load Extensions.";
         failed: "glyphcraftExtensionManager.failed" = "Module files that could not be loaded:";
-        select_hint: "glyphcraftExtensionManager.selectHint" = "Select an extension to install, update, remove or turn it on or off.";
+        select_hint: "glyphcraftExtensionManager.selectHint" = "No extension selected";
     }
 }
 
@@ -220,7 +220,7 @@ impl ManagerDialog {
                     .cell(KIND, t.name(&e.kind).into_owned())
                     .cell(VERSION, e.version.clone())
                     .cell(STATUS, status(e, words))
-                    .cell(PROBLEM, e.error.as_ref().map(|error| t.message(error).into_owned()).unwrap_or_default())
+                    .cell(PROBLEM, e.error.as_ref().map(|error| plain_text::refusal(&t, error, None)).unwrap_or_default())
             });
         let picked = selection.items.first().and_then(|at| entries.get(*at)).map(|e| e.id.clone());
         if picked.is_some() || selection.items.is_empty() {
@@ -343,11 +343,11 @@ impl ManagerDialog {
         if !self.view.failures.is_empty() {
             Text::new(words.failed.clone()).show(ui);
             for (file, reason) in &self.view.failures {
-                Text::new(format!("{file}: {}", t.message(reason))).shade(Shade::Muted).show(ui);
+                Text::new(format!("{file}: {}", plain_text::reason(&t, reason, None))).shade(Shade::Muted).show(ui);
             }
         }
         if let Some(note) = &self.view.note {
-            Text::new(t.message(note).into_owned()).show(ui);
+            Text::new(plain_text::refusal(&t, note, None)).show(ui);
         }
         if let Some(problem) = &self.view.problem {
             Text::new(plain_text::refusal(&t, problem, None)).show(ui);

@@ -1,7 +1,7 @@
 //! What one chooses with: list, text with choices, segments, switch, check, chips, color labels, swatch, reference point.
 
-use craft::ui::contract::{Entry, Trigger};
-use craft::ui::menu::Menu;
+use craft::ui::contract::{Entry, Props as _, Show as _, ShowContainer as _, Trigger};
+use craft::ui::menu::{Menu, MenuItem};
 use craft::ui::runtime::env::Env;
 use craft_ext::ui::runtime::shown::passes;
 use egui::{Align2, Color32, CursorIcon, Id, Key, Rect, Response, Role, Sense, Stroke, StrokeKind, Ui, Vec2, WidgetInfo, pos2, vec2};
@@ -106,6 +106,12 @@ impl<'a, T: Clone + PartialEq> List<'a, T> {
     #[must_use]
     pub fn bad(self, bad: bool) -> Self {
         List { bad, ..self }
+    }
+
+    /// The values under `opener`, a button that opens them: a list that adds to something and stands at nothing.
+    pub fn under(&self, ui: &mut Ui, opener: &Response) -> Option<T> {
+        let nth = if self.find.is_empty() { self.menu(ui, opener, None) } else { self.found(ui, opener, None) };
+        nth.and_then(|nth| self.choices.get(nth)).map(|choice| choice.value.clone())
     }
 
     /// Shows it in `rect`. Gives the value that was picked, when it is another one.
@@ -247,6 +253,7 @@ pub struct Text<'a> {
     text: Option<&'a str>,
     placeholder: &'a str,
     choices: &'a [&'a str],
+    choices_note: &'a str,
     icon: Option<Icon>,
     off: bool,
     bad: bool,
@@ -257,7 +264,19 @@ pub struct Text<'a> {
 impl<'a> Text<'a> {
     /// A field called `name` that holds `text`; `None` while the things selected differ.
     pub fn new(name: &'a str, text: Option<&'a str>) -> Text<'a> {
-        Text { name, key: "", text, placeholder: "", choices: &[], icon: None, off: false, bad: false, take: false, shape: Shape::PANEL }
+        Text {
+            name,
+            key: "",
+            text,
+            placeholder: "",
+            choices: &[],
+            choices_note: "",
+            icon: None,
+            off: false,
+            bad: false,
+            take: false,
+            shape: Shape::PANEL,
+        }
     }
 
     #[must_use]
@@ -274,6 +293,12 @@ impl<'a> Text<'a> {
     #[must_use]
     pub fn choices(self, choices: &'a [&'a str]) -> Self {
         Text { choices, ..self }
+    }
+
+    /// What the tooltip of each of the choices says.
+    #[must_use]
+    pub fn choices_note(self, choices_note: &'a str) -> Self {
+        Text { choices_note, ..self }
     }
 
     #[must_use]
@@ -415,7 +440,24 @@ impl<'a> Text<'a> {
         let entry = |(nth, words): (usize, &&str)| Entry::new(nth, (*words).to_string()).checked(self.text == Some(*words));
         let entries: Vec<Entry<usize>> = self.choices.iter().enumerate().map(entry).collect();
         let menu = Menu::new(self.name.to_string()).opened_by(&response, Trigger::Click);
-        let nth = in_window(ui, response.id.with("menu"), |ui| picked(menu.pick(ui, &entries).picked, ui))?;
+        let nth = in_window(ui, response.id.with("menu"), |ui| {
+            let nth = if self.choices_note.is_empty() {
+                menu.pick(ui, &entries).picked
+            } else {
+                let noted = |ui: &mut Ui| {
+                    let mut ran = None;
+                    for (nth, words) in self.choices.iter().enumerate() {
+                        let row = MenuItem::new((*words).to_string()).check(self.text == Some(*words)).tooltip(self.choices_note.to_string());
+                        if row.show(ui).ran {
+                            ran = Some(nth);
+                        }
+                    }
+                    ran
+                };
+                menu.show(ui, |ui, _| noted(ui)).inner.flatten()
+            };
+            picked(nth, ui)
+        })?;
         self.choices.get(nth).map(|words| (*words).to_string())
     }
 }
@@ -501,8 +543,17 @@ pub fn switch(ui: &mut Ui, name: &str, on: Option<bool>, off: bool) -> Option<bo
     switch_noted(ui, name, "", on, off)
 }
 
+/// [`switch`], off for the reason `why`, which its tooltip gives; no reason leaves it as it is.
+pub fn switch_off_for(ui: &mut Ui, name: &str, why: Option<&str>, on: Option<bool>, off: bool) -> Option<bool> {
+    turned(ui, name, ("", why.unwrap_or_default()), on, off || why.is_some())
+}
+
 /// [`switch`] with `note` quiet before the track.
 pub fn switch_noted(ui: &mut Ui, name: &str, note: &str, on: Option<bool>, off: bool) -> Option<bool> {
+    turned(ui, name, (note, ""), on, off)
+}
+
+fn turned(ui: &mut Ui, name: &str, (note, why): (&str, &str), on: Option<bool>, off: bool) -> Option<bool> {
     let look = Look::of(ui);
     let rect = super::one(ui);
     let lit = on == Some(true);
@@ -530,6 +581,7 @@ pub fn switch_noted(ui: &mut Ui, name: &str, note: &str, on: Option<bool>, off: 
         said.widget_info(|| WidgetInfo::labeled(Role::Label, true, note));
         words.max.x = at.left() - part::M;
     }
+    let response = if why.is_empty() { response } else { tip(ui, response, &format!("{name}: {why}"), "") };
     beside(ui, way.rect(words), name, response, off).clicked().then_some(!lit)
 }
 
@@ -586,7 +638,7 @@ pub fn check(ui: &mut Ui, name: &str, on: Option<bool>, off: bool) -> Option<boo
 }
 
 /// Where the next chip `wide` points wide goes when chips stand in rows over the width of `area`. `at` counts from the left.
-fn wrapped(at: &mut egui::Pos2, area: Rect, wide: f32) -> Rect {
+pub(super) fn wrapped(at: &mut egui::Pos2, area: Rect, wide: f32) -> Rect {
     let (left, right) = (area.left(), area.right());
     if at.x > left && at.x + wide > right {
         *at = pos2(left, at.y + part::chip() + part::XS);
@@ -597,12 +649,12 @@ fn wrapped(at: &mut egui::Pos2, area: Rect, wide: f32) -> Rect {
 }
 
 /// Takes the room of the rows of chips that end at `at`.
-fn chips_end(ui: &mut Ui, at: egui::Pos2) {
+pub(super) fn chips_end(ui: &mut Ui, at: egui::Pos2) {
     let area = ui.available_rect_before_wrap();
     ui.allocate_space(vec2(area.width(), at.y + part::chip() - area.top()));
 }
 
-/// Chips that are on or off, such as features and languages, in as many rows as they need. Gives the place of the one that
+/// Chips that are on or off, such as languages, in as many rows as they need. Features have [`super::feature_chips`]. Gives the place of the one that
 /// was pressed.
 pub fn chips(ui: &mut Ui, all: &[(&str, bool)]) -> Option<usize> {
     let look = Look::of(ui);

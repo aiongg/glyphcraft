@@ -470,11 +470,11 @@ fn type1_and_bare_cff_open_as_one_master_documents() {
         let master = font.masters.first().unwrap();
         assert_eq!(master.name, "Regular");
         // The standard widths (50 and 60) first, then the rest of StemSnapH 40 50 and StemSnapV 40 60.
-        assert_eq!(master.stem_values, vec![50.0, 40.0, 60.0, 40.0], "{form}");
+        assert_eq!(*master.stem_values.in_order(&font.stems), [50.0, 40.0, 60.0, 40.0], "{form}");
         assert_eq!(font.stems.iter().filter(|s| s.horizontal).count(), 2, "{form}");
         // The bottom zone -10..0 is the baseline's overshoot; 700..710 meets no metric.
         // Metrics in order: ascender, cap height, x-height, baseline, descender.
-        assert_eq!(master.metric_values.get(3).map(|v| v.over), Some(-10.0), "{form}");
+        assert_eq!(master.metric_values.on(font.metrics[3].id).map(|v| v.over), Some(-10.0), "{form}");
         assert!(master.zones.iter().any(|z| z.pos == 700.0 && z.size == 10.0), "{form}: {:?}", master.zones);
         assert!(master.params.get("blueShift").is_some(), "{form}");
 

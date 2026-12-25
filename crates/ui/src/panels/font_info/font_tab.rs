@@ -38,6 +38,7 @@ use super::param_value::number_json;
 use super::{font_lists, param_order, rows, tools_menu};
 use crate::app::Msg;
 use crate::app::models::font_info::{AxisModel, FontInfoModel, PredefinedAxis};
+use crate::app::plain_text;
 use crate::app::tongue::Tongue;
 use crate::icons;
 use crate::shell::font_info::{InfoDialog, Target, open_params};
@@ -249,7 +250,7 @@ fn axes(ui: &mut Ui, axes: &[AxisModel], predefined: &[PredefinedAxis], words: &
                 }
             });
             for warning in &axis.warnings {
-                Text::new(t.message(warning).into_owned()).shade(Shade::Muted).show(ui);
+                Text::new(plain_text::refusal(&t, warning, None)).shade(Shade::Muted).show(ui);
             }
         });
     }

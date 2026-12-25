@@ -696,11 +696,10 @@ fn variable_feature_font() -> Font {
 
     use glyphcraft_model::{AxisRule, Features, Glyph, GlyphTable, Layer, NumberDef, Snippet};
     let mut f = variable_layout_font();
-    f.numbers =
-        Arc::new(vec![NumberDef { name: "gap".into(), extra: Default::default() }, NumberDef { name: "fixed".into(), extra: Default::default() }]);
+    f.numbers = vec![NumberDef { name: "gap".into(), ..Default::default() }, NumberDef { name: "fixed".into(), ..Default::default() }].into();
     let mut masters = (*f.masters).clone();
-    masters[0].number_values = vec![10.0, 5.0];
-    masters[1].number_values = vec![30.0, 5.0];
+    masters[0].number_values = glyphcraft_model::Keyed::as_read(vec![10.0, 5.0]);
+    masters[1].number_values = glyphcraft_model::Keyed::as_read(vec![30.0, 5.0]);
     f.masters = Arc::new(masters);
     let glyphs: Vec<Arc<Glyph>> = f
         .glyphs

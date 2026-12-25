@@ -16,6 +16,7 @@ use serde_json::json;
 
 use crate::app::Msg;
 use crate::app::models::hinting::{SCALE_COMMAND, SCALES, Waterfall, WaterfallRow};
+use crate::app::plain_text;
 use crate::app::tongue::Tongue;
 
 craft::ui::words! {
@@ -61,14 +62,14 @@ fn view(props: &mut Props<'_>, ui: &mut Ui) {
             return;
         }
         if let Some(error) = &model.message {
-            Text::new(words.failed.fill(&[("error", &t.message(error))])).show(ui);
+            Text::new(words.failed.fill(&[("error", &plain_text::reason(&t, error, None))])).show(ui);
         }
         Stack::new().scroll(Scroll::both()).fill().show(ui, |ui, _| {
             for row in &model.rows {
                 Row::new().show(ui, |ui, _| {
                     let size = Text::new(row.ppem.to_string()).shade(if row.warning.is_some() { Shade::Normal } else { Shade::Muted });
                     match &row.warning {
-                        Some(why) => size.tooltip(t.message(why).into_owned()).show(ui),
+                        Some(why) => size.tooltip(plain_text::refusal(&t, why, None)).show(ui),
                         None => size.show(ui),
                     };
                     pixels(ui, model.key, row, scale);

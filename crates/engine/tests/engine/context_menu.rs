@@ -407,7 +407,7 @@ fn show_in_font_view_and_the_swatches_carry_their_steps_and_text_mode_acts_on_th
     );
     let glyph = out["sections"].as_array().unwrap().iter().find(|s| s["context"] == "canvas").unwrap();
     let colors = glyph["colors"].as_array().unwrap();
-    assert_eq!(colors.len(), 13, "twelve label colours and No Color");
+    assert_eq!(colors.len(), 13, "twelve label colors and No Color");
     assert_eq!(colors[0]["steps"], json!([{"command": "glyph.setColorLabel", "params": {"glyphs": ["T"], "color": 0}}]));
     assert_eq!(colors[12]["value"], Value::Null);
     s.execute("glyph.setColorLabel", &colors[3]["steps"][0]["params"]).unwrap();

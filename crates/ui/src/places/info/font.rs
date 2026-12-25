@@ -10,7 +10,6 @@ use glyphcraft_engine::fontinfo::UPM_RANGE;
 use serde_json::{Map, Value, json};
 
 use super::fields::{self, Fields};
-use crate::app::models::font_exports::sentence;
 use crate::app::models::font_info::{FieldWarning, field_warnings};
 use crate::app::plain_text;
 use crate::app::tongue::Tongue;
@@ -165,7 +164,7 @@ impl Settings {
         fields.fault(ui, UNITS);
         for warning in self.warnings.iter().filter(|warning| warning.field == UNITS) {
             let why = plain_text::refusal(&Tongue::of(ui), &warning.message, None);
-            fields::lines(ui, &sentence(&why), Look::of(ui).warn);
+            fields::lines(ui, &why, Look::of(ui).warn);
         }
     }
 

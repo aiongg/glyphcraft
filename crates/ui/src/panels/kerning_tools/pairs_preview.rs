@@ -33,6 +33,7 @@ use super::paint_run;
 use crate::app::Msg;
 use crate::app::models::kerning_tools::{Combination, PairsPreviewModel, PreviewRow};
 use crate::app::notices::counted;
+use crate::app::plain_text;
 use crate::app::tongue::Tongue;
 use crate::panels::kerning_window::format_value;
 use crate::shell::kerning_tools::{PreviewSort, SIZES};
@@ -234,7 +235,7 @@ fn combinations(ui: &mut Ui, words: &PairsPreviewWords, model: &PairsPreviewMode
     let title = words.combinations.fill(&[("pair", pair_name(left, right).as_str())]);
     Text::new(title.clone()).show(ui);
     if let Some(note) = &model.combinations_note {
-        Text::new(words.too_many.fill(&[("note", &Tongue::of(ui).message(note))])).shade(Shade::Muted).show(ui);
+        Text::new(words.too_many.fill(&[("note", &plain_text::reason(&Tongue::of(ui), note, None))])).shade(Shade::Muted).show(ui);
         return;
     }
     let t = Tongue::of(ui);

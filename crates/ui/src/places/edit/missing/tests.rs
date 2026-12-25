@@ -94,9 +94,9 @@ fn the_row_comes_with_a_fault_and_goes_with_its_repair() {
 fn a_master_without_a_drawing_is_filled_from_another() {
     let mut t = window();
     change(&mut t, |o| o.layers[1].shapes.clear());
-    assert!(says(&mut t, "Nothing is drawn in Bold yet"));
+    assert!(says(&mut t, "No drawing in Bold"));
     press(&mut t, "Copy from Regular");
-    assert!(!says(&mut t, "Nothing is drawn in Bold yet"));
+    assert!(!says(&mut t, "No drawing in Bold"));
     let o = t.app.session.font().unwrap().glyph("o").unwrap().clone();
     assert_eq!(o.layers[0].shapes, o.layers[1].shapes);
     assert_eq!(o.layers[0].width, o.layers[1].width, "nothing was drawn, so the width comes along");
@@ -190,7 +190,7 @@ fn a_cause_names_what_one_sees_first() {
     };
     let of = |kind: Kind| Cause { kind, ..base.clone() };
     let table = [
-        (of(Kind::Empty), "Nothing is drawn in Bold yet", "Nothing is drawn in Bold yet", Some("Copy from Regular")),
+        (of(Kind::Empty), "No drawing in Bold", "No drawing in Bold", Some("Copy from Regular")),
         (
             of(Kind::Kinds),
             "Bold is one drawing, the other masters are built from A and \u{b4} (acutecomb)",

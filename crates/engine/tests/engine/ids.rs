@@ -280,6 +280,7 @@ fn what_comes_from_another_font_stands_at_its_own_place() {
         text
     }
     // The last says whether the letter of the other font comes along.
+    #[allow(clippy::type_complexity)]
     let cases: [(&str, bool, Take, &[(&str, [f64; 2])], bool); 10] = [
         (
             "add a master",
@@ -352,7 +353,7 @@ fn what_comes_from_another_font_stands_at_its_own_place() {
         for mine in [Axes::Read, Axes::Reordered, Axes::Swapped] {
             for theirs in [Axes::Read, Axes::Reordered, Axes::Swapped] {
                 // Use Left and Use Right refuse such layers when the axes of the two fonts are not in the same order.
-                if what.contains("comparison") && matches!(mine, Axes::Read) != matches!(theirs, Axes::Read) {
+                if what.contains("comparison") && matches!(mine, Axes::Swapped) != matches!(theirs, Axes::Swapped) {
                     continue;
                 }
                 let dir = std::env::temp_dir().join(format!("glyphcraft-ids-two-{nth}-{mine:?}-{theirs:?}-{}", std::process::id()));
@@ -414,6 +415,7 @@ fn what_comes_from_another_font_stands_at_its_own_place() {
 /// added again, or with another tag.
 #[test]
 fn a_letter_from_before_stands_on_the_axes_there_are_now() {
+    #[allow(clippy::type_complexity)]
     let changes: [(&str, &[(&str, Value)], &str); 4] = [
         ("nothing", &[], "wdth"),
         ("reordered", &[("font.axes.reorder", json!({"order": [1, 0]}))], "wdth"),
@@ -528,11 +530,13 @@ fn a_save_into_another_layer_leaves_the_places_in_the_file_and_in_the_saved_stat
         (places(&s), special(&s))
     };
     // The layer the save adds says nothing of the axes.
+    #[allow(clippy::type_complexity)]
     let but_drafts = |(places, mut layers): (Vec<_>, Vec<(f64, BTreeMap<String, Says>)>)| {
         layers.retain(|(width, _)| *width != 500.0);
         (places, layers)
     };
     let expected = on_disk(&path);
+    #[allow(clippy::type_complexity)]
     let changes: [(&[(&str, Value)], [Option<usize>; 2]); 2] = [
         (&[("font.axes.reorder", json!({"order": [1, 0]}))], [Some(1), Some(0)]),
         (&[("font.axes.remove", json!({"axis": 1})), ("font.axes.add", json!({"tag": "wdth"}))], [Some(0), Some(1)]),

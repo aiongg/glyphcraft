@@ -22,7 +22,8 @@
 //! fixed. A follower moves by the drag times its position between the fixed node and the moved
 //! node on each axis (by length along the contour where the two share that coordinate); when
 //! the walk ends at another moved node or at an open end, followers move by the whole drag. A
-//! follower's own handles move with it.
+//! follower's own handles move with it. In a drag along the slant its way sideways is the same share of the drag's way up,
+//! which the engine leans by the slant of each layer's master.
 
 use std::collections::BTreeMap;
 
@@ -36,6 +37,7 @@ use crate::hit::{Hit, hit_test};
 use crate::output::{Action, Invocation, Output};
 use crate::scene::Scene;
 use crate::segment::{Piece, Segment, segments};
+use crate::select::By;
 use crate::selection::{Item, Selection};
 use crate::tool::{Context, ToolSettings};
 
@@ -50,6 +52,8 @@ pub const LEVER_RAMP: f64 = 50.0;
 pub const LEVER_RATIO_SETTING: &str = "editing.leverRatio";
 /// The user setting that holds the Power Nudge switch.
 pub const POWER_NUDGE_SETTING: &str = "editing.powerNudge";
+/// The user setting that holds the Move Along Slant switch.
+pub const ALONG_SLANT_SETTING: &str = "editing.moveAlongSlant";
 /// Most on-curve nodes one walk passes over before it gives up (and moves no follower).
 pub const MAX_SERVANT_RUN: usize = 1_000;
 /// Most points that follow one move.
@@ -86,6 +90,9 @@ impl ToolSettings {
         }
         if let Some(on) = get(POWER_NUDGE_SETTING).and_then(|v| v.as_bool()) {
             self.power_nudge = on;
+        }
+        if let Some(on) = get(ALONG_SLANT_SETTING).and_then(|v| v.as_bool()) {
+            self.along_slant = on;
         }
         if let Some(a) = get(crate::suggestions::ACTIVATION_SETTING).and_then(|v| v.as_str().and_then(crate::suggestions::SuggestActivation::from_id))
         {
@@ -477,6 +484,8 @@ struct Sliding {
 
 impl Sliding {
     fn of(shape: usize, path: &Path, node: usize) -> Option<Sliding> {
+        // The node slides along the outline, from where that passes it.
+        let path = &*path.settled();
         let n = path.nodes.get(node)?;
         if !n.on_curve() {
             return None;
@@ -588,7 +597,8 @@ struct SlideDrag {
 impl SlideDrag {
     fn update(&mut self, cx: &Context<'_>, pos: Point, mods: Modifiers) -> Option<Invocation> {
         let p = self.lever.apply(cx, pos, mods);
-        let from = self.path.nodes.get(self.node)?.point();
+        // The slide goes along the outline, from where that passes the node.
+        let from = self.path.settled().nodes.get(self.node)?.point();
         let target = from + (p - self.down);
         let moves = slide_moves(self.shape, &self.path, self.node, target)?;
         let inv = moves_invocation(cx.scene, "Slide", &moves)?;
@@ -752,11 +762,12 @@ fn moves_invocation(scene: &Scene, label: &str, moves: &[((usize, usize), Point,
     if offsets.is_empty() || offsets.iter().any(|(_, d)| !(d.x.is_finite() && d.y.is_finite())) {
         return None;
     }
-    Some(Invocation::new("command.batch", json!({ "label": label, "steps": point_steps(scene, &offsets) })))
+    Some(Invocation::new("command.batch", json!({ "label": label, "steps": point_steps(scene, &offsets, false) })))
 }
 
-/// `selection.move` steps in `pointsOnly` mode, one per distinct offset.
-fn point_steps(scene: &Scene, offsets: &[((usize, usize), Vec2)]) -> Vec<Value> {
+/// `selection.move` steps in `pointsOnly` mode, one per distinct offset. With `along` the x of an offset is the way up by whose
+/// slant the points go sideways.
+fn point_steps(scene: &Scene, offsets: &[((usize, usize), Vec2)], along: bool) -> Vec<Value> {
     let mut groups: BTreeMap<(u64, u64), (Vec2, Vec<Value>)> = BTreeMap::new();
     for &((s, n), d) in offsets {
         groups.entry((d.x.to_bits(), d.y.to_bits())).or_insert_with(|| (d, Vec::new())).1.push(json!([s, n]));
@@ -766,8 +777,11 @@ fn point_steps(scene: &Scene, offsets: &[((usize, usize), Vec2)]) -> Vec<Value> 
         .map(|(d, points)| {
             let mut params: Map<String, Value> = scene.target();
             params.insert("points".into(), Value::Array(points));
-            params.insert("dx".into(), json!(d.x));
+            params.insert("dx".into(), json!(if along { 0.0 } else { d.x }));
             params.insert("dy".into(), json!(d.y));
+            if along {
+                params.insert("alongSlant".into(), json!(d.x));
+            }
             params.insert("mode".into(), json!("pointsOnly"));
             json!({ "command": "selection.move", "params": Value::Object(params) })
         })
@@ -854,16 +868,16 @@ impl Followers {
         self.0.iter().map(|&(at, wx, wy, _)| (at, Vec2::new(dx * wx, dy * wy))).collect()
     }
 
-    /// `inv`, a move of the selection by `(dx, dy)`, together with the moves of the followers as
+    /// `inv`, a move of the selection by `by`, together with the moves of the followers as
     /// one `command.batch`; `inv` alone when nothing follows.
-    pub fn attach(&self, scene: &Scene, inv: Invocation, dx: f64, dy: f64) -> Invocation {
-        let list = self.offsets(dx, dy);
+    pub fn attach(&self, scene: &Scene, inv: Invocation, by: By) -> Invocation {
+        let list = self.offsets(if by.along { by.dy } else { by.dx }, by.dy);
         if list.is_empty() {
             return inv;
         }
         // The followers go first: the selection's move, last, turns the handles of the smooth
         // nodes next to a line onto the lines between the final places.
-        let mut steps = point_steps(scene, &list);
+        let mut steps = point_steps(scene, &list, by.along);
         steps.push(json!({ "command": inv.id, "params": inv.params }));
         Invocation::new("command.batch", json!({ "label": "Move", "steps": steps }))
     }

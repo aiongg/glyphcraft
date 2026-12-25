@@ -51,7 +51,9 @@ fn required_info_fields_reads_the_masters_metrics() {
     let mut font = Font::new("Test");
     assert!(run(&font, "check.sources.requiredInfoFields").findings.is_empty());
 
-    Arc::make_mut(&mut font.masters)[0].metric_values.truncate(2);
+    for def in &font.metrics[2..] {
+        Arc::make_mut(&mut font.masters)[0].metric_values.take(def.id);
+    }
     font.units_per_em = 0;
     font.family_name = " ".into();
     let r = run(&font, "check.sources.requiredInfoFields");

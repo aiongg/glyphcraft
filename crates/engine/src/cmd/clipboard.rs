@@ -29,6 +29,7 @@ use serde_json::{Map, Value, json};
 
 use super::clipboard_masters::{CopiedFrom, Drawn, Each, Gets, Hand, Most, Open, Others, TOO_MUCH, Taker};
 use super::common::{grid, in_range};
+use super::keep_marks::Marks;
 use super::node::{TOGETHER, is_together};
 use super::paste_scale::{self, PasteScale};
 use super::widths::new_layer_width;
@@ -195,7 +196,7 @@ fn gather(font: &Font, from: CopiedFrom, p: &Params) -> Result<Copied> {
     copied.side = t.side;
     let mut fragment =
         Fragment { units_per_em: Some(font.units_per_em), glyphs_version: Some(paste_scale::mask_version(font)), ..Fragment::default() };
-    let Picked { shapes, places, skipped } = picked(parts, &t);
+    let Picked { shapes, places, skipped } = picked(parts, &t, grid(font));
     fragment.shapes = shapes;
     if !t.has_lists() {
         copied.shapes = places.keys().copied().collect();
@@ -276,7 +277,8 @@ pub(super) fn whole_side(glyph: &str, layer: &Layer, side: LayerSide) -> (Target
     let mut t = Targets::new("edit.copy", glyph, Some(layer.id.clone()));
     t.side = side;
     let parts = layer.parts(side);
-    let Picked { shapes, places, .. } = picked(parts, &t);
+    // Whole shapes: nothing goes to the grid.
+    let Picked { shapes, places, .. } = picked(parts, &t, 0.0);
     let (anchors, guides) = beside(parts);
     let mut fragment = Fragment { shapes, anchors, guides, ..Fragment::default() };
     link_guides(&mut fragment, &places);
@@ -293,8 +295,8 @@ pub(super) struct Picked {
 }
 
 /// What `t` names of the shapes of `parts`, in their order: those in `shapes`, and the selected pieces of the other paths; all of
-/// them without a target list.
-pub(super) fn picked(parts: LayerParts, t: &Targets) -> Picked {
+/// them without a target list. `step` is the grid's.
+pub(super) fn picked(parts: LayerParts, t: &Targets, step: f64) -> Picked {
     let whole: BTreeSet<usize> = if t.has_lists() { t.shapes.iter().copied().collect() } else { (0..parts.shapes.len()).collect() };
     let mut nodes: BTreeMap<usize, BTreeSet<usize>> = BTreeMap::new();
     for &(shape, node) in t.points.iter().filter(|(shape, _)| !whole.contains(shape)) {
@@ -318,7 +320,7 @@ pub(super) fn picked(parts: LayerParts, t: &Targets) -> Picked {
                 None => out.skipped += 1,
             }
         } else if let Shape::Path(path) = shape {
-            let pieces = selected_pieces(path, nodes.get(&i).unwrap_or(&none), ends.get(&i).unwrap_or(&none));
+            let pieces = selected_pieces(path, nodes.get(&i).unwrap_or(&none), ends.get(&i).unwrap_or(&none), step);
             out.shapes.extend(pieces.into_iter().map(FragmentShape::Path));
         }
     }
@@ -348,7 +350,7 @@ fn glif_text(glyph: &str, width: f64, f: &Fragment) -> Option<String> {
 /// The selected part of `path`: the whole path when every on-curve node is in `nodes` or every
 /// segment is selected, else one open path per run of selected segments. A segment is selected
 /// when both its end nodes are in `nodes`, or its end node is in `ends`.
-fn selected_pieces(path: &Path, nodes: &BTreeSet<usize>, ends: &BTreeSet<usize>) -> Vec<Path> {
+fn selected_pieces(path: &Path, nodes: &BTreeSet<usize>, ends: &BTreeSet<usize>, step: f64) -> Vec<Path> {
     let mut on_curve = path.nodes.iter().enumerate().filter(|(_, n)| n.on_curve()).map(|(i, _)| i).peekable();
     if on_curve.peek().is_some() && on_curve.all(|i| nodes.contains(&i)) {
         return vec![path.clone()];
@@ -362,6 +364,9 @@ fn selected_pieces(path: &Path, nodes: &BTreeSet<usize>, ends: &BTreeSet<usize>)
     if !picked.is_empty() && picked.iter().all(|b| *b) {
         return vec![path.clone()];
     }
+    // The pieces look as the path does there: a super-smooth node that becomes an end stands where the outline passed it.
+    let marks = Marks::of([path]);
+    let path = &*path.settled();
     let count = segs.len();
     // In a closed path, start after an unselected segment so that no run is split at the seam.
     let first = if path.closed { picked.iter().position(|b| !*b).map_or(0, |u| u + 1) } else { 0 };
@@ -380,6 +385,7 @@ fn selected_pieces(path: &Path, nodes: &BTreeSet<usize>, ends: &BTreeSet<usize>)
         }
     }
     out.extend(open_path(path, &run));
+    out.iter_mut().for_each(|piece| marks.put(piece, step));
     out
 }
 
@@ -399,7 +405,7 @@ fn open_path(path: &Path, run: &[&Segment]) -> Option<Path> {
     if let Some(last) = nodes.last_mut() {
         last.smooth = false;
     }
-    Some(Path { closed: false, nodes, info: path.info.clone(), extra: path.extra.clone() })
+    Some(Path { id: Default::default(), closed: false, nodes, info: path.info.clone(), extra: path.extra.clone() })
 }
 
 // ── Paste ───────────────────────────────────────────────────────────────────────────────────────

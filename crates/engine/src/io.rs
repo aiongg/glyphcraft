@@ -1022,16 +1022,34 @@ pub(crate) fn keep_anchors(font: &mut Font, format: SaveFormat) -> bool {
     format != SaveFormat::Native && glyphcraft_compile::keep_passed_anchors(font, format.is_ufo())
 }
 
+/// Keeps what each master's lists of several parts say (the code pages, the selection bits, the name records) when a
+/// document of another format becomes a UFO or a designspace, where a master's list takes the place of the font's, or the
+/// other way round, where they add up ([`glyphcraft_model::master_lists`]). The caller then makes `font` one of `format`.
+/// Whether anything changed.
+pub(crate) fn keep_lists(font: &mut Font, format: SaveFormat) -> bool {
+    use glyphcraft_model::master_lists::{into_glyphs, into_ufo, mark_stated_whole};
+    match (glyphcraft_model::is_ufo_family(font.source.format), format) {
+        (false, SaveFormat::Ufo | SaveFormat::Ufoz | SaveFormat::Designspace) => {
+            let changed = into_ufo(font);
+            mark_stated_whole(Arc::make_mut(&mut font.extra));
+            changed
+        }
+        (true, SaveFormat::Glyphs | SaveFormat::GlyphsPackage) => into_glyphs(font),
+        _ => false,
+    }
+}
+
 /// `font` with its files where a save in `format` looks for them ([`place_files`]) and its
-/// advances and the anchors of its composites kept ([`keep_advances`], [`keep_anchors`]), and the
-/// losses of that; `None` when nothing changes.
+/// advances, the anchors of its composites and its masters' lists kept ([`keep_advances`],
+/// [`keep_anchors`], [`keep_lists`]), and the losses of that; `None` when nothing changes.
 fn placed(font: &Font, format: SaveFormat) -> Option<(Font, Vec<Value>)> {
     if format == SaveFormat::Native || font.source.format == format.source() {
         return None;
     }
     let mut font = font.clone();
     let anchors = keep_anchors(&mut font, format);
-    if !keep_advances(&mut font, format) && !anchors && font.files.is_empty() {
+    let lists = keep_lists(&mut font, format);
+    if !keep_advances(&mut font, format) && !anchors && !lists && font.files.is_empty() {
         return None;
     }
     let (losses, _) = place_files(&mut font, format, None);
@@ -1070,6 +1088,27 @@ fn glyphs_info_losses(font: &Font) -> Option<Value> {
     (!items.is_empty()).then(
         || json!({ "family": "glyphcraft", "entries": items.len(), "what": "font information this .glyphs version has no place for", "items": items }),
     )
+}
+
+/// The loss report's entry for what [`glyphcraft_io_glyphs::convert`] named; `None` for no line.
+pub(crate) fn version_loss(from: u32, to: u32, items: Vec<String>) -> Option<Value> {
+    let what = if from == to {
+        format!("names of which a version {to} file has one where the document had two")
+    } else {
+        format!("values the version {from} file had that version {to} has no form for or may not read")
+    };
+    (!items.is_empty()).then(|| json!({ "family": "glyphs", "entries": items.len(), "what": what, "items": items }))
+}
+
+/// What a `.glyphs` file of `font` in another format version changes, by writing and reading it back
+/// ([`glyphcraft_io_glyphs::read_back_losses`]). A cancel stops it, and a file that could not be opened again is refused,
+/// before anything is written to disk.
+pub(crate) fn read_back_losses(font: &Font) -> Result<Vec<String>> {
+    use glyphcraft_io_glyphs::NoComparison;
+    glyphcraft_io_glyphs::read_back_losses(font, &crate::work::cancelled).map_err(|e| match e {
+        NoComparison::Stopped => crate::EngineError::Cancelled,
+        NoComparison::Unreadable(why) => crate::EngineError::Io(why),
+    })
 }
 
 fn family_name(f: Family) -> &'static str {
@@ -1354,7 +1393,26 @@ pub(crate) fn prepare_save(font: &Font, data: &GlyphData, path: &Path, format: S
     let font: &Font = converted.as_ref().unwrap_or(font);
     let stated = if format.is_ufo() { crate::stated_placement::as_stated(font, data) } else { None };
     let font: &Font = stated.as_ref().unwrap_or(font);
+    // A command that saves a document prepared it, and named this; one that converts files did not.
+    let mut named = Vec::new();
+    let joined = matches!(format, SaveFormat::Glyphs | SaveFormat::GlyphsPackage).then(|| {
+        let mut font = font.clone();
+        named = glyphcraft_io_glyphs::join_names(&mut font);
+        font
+    });
+    let font: &Font = joined.as_ref().unwrap_or(font);
+    let (in_version, lines) = match &joined {
+        Some(font) => glyphcraft_io_glyphs::in_written_version(font),
+        None => (std::borrow::Cow::Borrowed(font), Vec::new()),
+    };
+    named.extend(lines);
+    if matches!(in_version, std::borrow::Cow::Owned(_)) {
+        named.extend(read_back_losses(&in_version)?);
+    }
+    let changed = version_loss(font.source.kept_version(), font.source.glyphs_version.unwrap_or(3), named);
+    let font: &Font = &in_version;
     let mut losses = loss_report(font, format);
+    losses.extend(changed);
     losses.extend(dropped.unwrap_or_default());
     let ufo = || -> Result<BTreeMap<String, Vec<u8>>> {
         let mut files = glyphcraft_io_ufo::ufo::write(font)?;
@@ -1706,6 +1764,7 @@ pub fn export_ufos(font: &Font, data: &GlyphData, masters: &[String], destinatio
     let mut font = crate::stated_placement::as_stated(font, data).unwrap_or_else(|| font.clone());
     font.source.ufo_version = Some(3);
     keep_anchors(&mut font, SaveFormat::Ufo);
+    keep_lists(&mut font, SaveFormat::Ufo);
     if let Some(converted) = ufo_images_as_png(&font, FilesFrom::PerMaster) {
         font = converted;
     }

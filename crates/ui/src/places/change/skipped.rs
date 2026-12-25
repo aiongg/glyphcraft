@@ -4,8 +4,9 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
+use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::{Font, Glyph, Layer, Shape};
-use glyphcraft_spacing::derives_metrics;
+use glyphcraft_spacing::derives_metrics_with;
 use serde_json::Value;
 
 use super::BatchWords;
@@ -81,6 +82,14 @@ pub enum Stop {
     Unused,
     /// The search ended before it.
     Unsearched,
+    /// It is a mark, which takes no room of its own.
+    NoWidth,
+    /// Its width or both its sidebearings are linked to those of other glyphs.
+    Linked,
+    /// The master has none of the glyphs whose spacing the others follow.
+    NoPattern,
+    /// The master takes its widths from another one.
+    OtherWidths,
 }
 
 impl Stop {
@@ -106,6 +115,10 @@ impl Stop {
             Stop::NoAccent => words.no_accent.as_str(),
             Stop::Unused => words.unused.as_str(),
             Stop::Unsearched => words.unsearched.as_str(),
+            Stop::NoWidth => words.no_width.as_str(),
+            Stop::Linked => words.linked.as_str(),
+            Stop::NoPattern => words.no_pattern.as_str(),
+            Stop::OtherWidths => words.other_widths.as_str(),
         }
     }
 }
@@ -176,14 +189,9 @@ impl Why {
         }
     }
 
-    /// As the window shows it: what a command said in the language of `t`, with a capital.
+    /// As the window shows it: what a command said in the language of `t`.
     fn drawn(&self, t: &Tongue) -> Why {
-        let shown = |text: &str| {
-            let text = plain_text::refusal(t, text, None);
-            let mut rest = text.chars();
-            let first = rest.next().map(|c| c.to_uppercase().to_string()).unwrap_or_default();
-            first + rest.as_str()
-        };
+        let shown = |text: &str| plain_text::refusal(t, text, None);
         match self {
             Why::Told(stop, text) if !text.is_empty() => Why::Told(*stop, shown(text)),
             Why::Said(text) => Why::Said(shown(text)),
@@ -250,13 +258,13 @@ pub fn without_paths(layer: &Layer) -> Option<Why> {
 }
 
 /// Why `command` left the drawing `layer` of `glyph`: what the font shows, else what the command said.
-fn reason(command: &str, glyph: &Glyph, font: &Font, layer: &str, (said, making): (Option<&str>, bool)) -> Why {
+fn reason(command: &str, glyph: &Glyph, (font, data): (&Font, Option<&GlyphData>), layer: &str, (said, making): (Option<&str>, bool)) -> Why {
     // A copy of a locked glyph can be made.
     if glyph.info.locked && !making {
         return Why::Locked;
     }
     let Some(layer) = glyph.layer(layer) else { return Why::NoDrawing };
-    if command.starts_with("spacing.") && derives_metrics(font, layer) {
+    if command.starts_with("spacing.") && derives_metrics_with(font, data, glyph, layer) {
         return Why::Aligned;
     }
     let outlines = if on_outlines(command) { without_paths(layer) } else { None };
@@ -306,9 +314,9 @@ impl Notes {
         self.twisted.contains(glyph)
     }
 
-    /// Takes in what `reply`, the answer of `command`, lists as skipped. `font` is the font after it, `made` what the
+    /// Takes in what `reply`, the answer of `command`, lists as skipped. `font` is the font after it, with the document's glyph data, `made` what the
     /// command was to make of each glyph.
-    pub fn take(&mut self, command: &str, reply: &Value, font: &Font, masters: &[String], made: Option<&Made<'_>>) {
+    pub fn take(&mut self, command: &str, reply: &Value, (font, data): (&Font, Option<&GlyphData>), masters: &[String], made: Option<&Made<'_>>) {
         for entry in reply.get("skipped").and_then(Value::as_array).into_iter().flatten() {
             let text = |key: &str| entry.get(key).and_then(Value::as_str);
             // The commands of spacing list names, and say once which layer they are about.
@@ -329,7 +337,7 @@ impl Notes {
             for master in masters.iter().filter(|id| layer.is_none_or(|layer| layer == id.as_str())) {
                 let why = match text("why") {
                     Some("unsure") => Why::Unsure,
-                    _ => reason(command, glyph, font, master, (text("reason"), made.is_some())),
+                    _ => reason(command, glyph, (font, data), master, (text("reason"), made.is_some())),
                 };
                 // The width of a glyph without an outline is set all the same.
                 if command == "spacing.centerInWidth" && why == Why::Empty {
@@ -500,7 +508,7 @@ mod tests {
         let font = session.font().unwrap();
         let mut notes = Notes::default();
         let reply = json!({"skipped": [{"glyph": "n", "layer": "m02", "name": "Bold", "why": "unsure", "reason": "it is a long story of nodes"}]});
-        notes.take("path.removeOverlap", &reply, font, &testing::masters(&session), None);
+        notes.take("path.removeOverlap", &reply, (font, None), &testing::masters(&session), None);
         let (_, why) = notes.left["n"].first().unwrap();
         assert_eq!(*why, Why::Unsure);
         assert_eq!(Skipped::new(&"n".into(), why.clone()).brief(&BatchWords::default()), "Nodes might not match");

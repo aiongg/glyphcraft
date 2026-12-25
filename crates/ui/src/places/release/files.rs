@@ -37,6 +37,7 @@ mod breaks;
 mod page;
 mod pane;
 mod stops;
+mod variable;
 
 pub use pane::show_checks;
 use stops::{Blocker, Why};
@@ -76,7 +77,7 @@ craft::ui::words! {
         fix_direction: "glyphcraftReleaseFiles.fixDirection" = "Fix Direction";
         fix_order: "glyphcraftReleaseFiles.fixOrder" = "Fix Order";
         /// What the checks find beside that.
-        others: count "glyphcraftReleaseFiles.others" = "{n} problem that doesn’t stop the export" | "{n} problems that don’t stop the export";
+        others: count "glyphcraftReleaseFiles.others" = "{n} other problem" | "{n} other problems";
         no_others: "glyphcraftReleaseFiles.noOthers" = "No other problems";
         not_checked: "glyphcraftReleaseFiles.notChecked" = "Not checked";
         show_checks: "glyphcraftReleaseFiles.showChecks" = "Show Checks";
@@ -86,13 +87,23 @@ craft::ui::words! {
         /// The format, and the row of the font with all masters in one file.
         variable: "glyphcraftReleaseFiles.variable" = "Variable font";
         web: "glyphcraftReleaseFiles.web" = "Web (WOFF2)";
+        web_woff: "glyphcraftReleaseFiles.webWoff" = "Web (WOFF)";
         web_variable: "glyphcraftReleaseFiles.webVariable" = "Variable (WOFF2)";
         variable_settings: "glyphcraftReleaseFiles.variableSettings" = "Variable Font Settings";
+        /// The fields of one setting.
+        name: "glyphcraftReleaseFiles.name" = "Name";
+        file_name: "glyphcraftReleaseFiles.fileName" = "File name";
+        master_checks: "glyphcraftReleaseFiles.masterChecks" = "Masters";
+        outlines: "glyphcraftReleaseFiles.outlines" = "Outlines";
+        /// The outlines of several variable fonts, chosen once for all.
+        variable_outlines: "glyphcraftReleaseFiles.variableOutlines" = "Variable outlines";
+        true_type: "glyphcraftReleaseFiles.trueType" = "TrueType";
+        cff2: "glyphcraftReleaseFiles.cff2" = "CFF2";
         styles: "glyphcraftReleaseFiles.styles" = "Instances";
         /// Has the checks of the styles be the switches of the font again.
         all: "glyphcraftReleaseFiles.all" = "All";
         /// At a style that the font's own switch leaves out.
-        off: "glyphcraftReleaseFiles.off" = "Export is off in Masters";
+        off: "glyphcraftReleaseFiles.off" = "Export off in Masters";
         /// The font's own switch, which says whether a style becomes a file.
         exports: template "glyphcraftReleaseFiles.exports" = "Becomes a file: {style}";
         options: "glyphcraftReleaseFiles.options" = "Options";
@@ -102,6 +113,8 @@ craft::ui::words! {
         choose: "glyphcraftReleaseFiles.choose" = "Choose Folder…";
         folder_title: "glyphcraftReleaseFiles.folderTitle" = "Export Folder";
         no_window: "glyphcraftReleaseFiles.noWindow" = "No folder window on this system";
+        /// The tooltip of the folder behind the chevron of the field.
+        design_fonts: "glyphcraftReleaseFiles.designFonts" = "Font folder of design apps";
         install: "glyphcraftReleaseFiles.install" = "Install Test Font";
         export: count "glyphcraftReleaseFiles.export" = "Export {n} File" | "Export {n} Files";
         /// Where something stops the others.
@@ -166,24 +179,29 @@ pub struct Formats {
     pub print: bool,
     pub whole: bool,
     pub web: bool,
+    pub woff: bool,
     pub web_whole: bool,
+    /// The files of all weights have CFF2 outlines, not TrueType.
+    pub cff2: bool,
 }
 
 impl Default for Formats {
     fn default() -> Self {
-        Formats { computers: true, print: false, whole: true, web: true, web_whole: false }
+        Formats { computers: true, print: false, whole: true, web: true, woff: false, web_whole: false, cff2: false }
     }
 }
 
 impl Formats {
     /// The formats by the names they are kept under.
-    fn all(&mut self) -> [(&'static str, &mut bool); 5] {
+    fn all(&mut self) -> [(&'static str, &mut bool); 7] {
         [
             ("computers", &mut self.computers),
             ("print", &mut self.print),
             ("whole", &mut self.whole),
             ("web", &mut self.web),
+            ("woff", &mut self.woff),
             ("webWhole", &mut self.web_whole),
+            ("cff2", &mut self.cff2),
         ]
     }
 }
@@ -230,7 +248,7 @@ struct Step {
 impl Step {
     /// It makes one file of all weights.
     fn whole(&self) -> bool {
-        self.format == "variable"
+        self.format.starts_with("variable")
     }
 
     /// The parameters of `font.compile` and `font.compilePlan`, with `more` beside them.
@@ -247,17 +265,19 @@ impl Step {
 
 /// The runs that write `formats`; `vary`: the font has several weights to put in one file.
 fn steps(formats: Formats, vary: bool) -> Vec<Step> {
-    let containers =
-        |plain: bool, web: bool| -> Vec<&'static str> { [(plain, "plain"), (web, "woff2")].iter().filter(|c| c.0).map(|c| c.1).collect() };
+    let containers = |plain: bool, woff: bool, woff2: bool| -> Vec<&'static str> {
+        [(plain, "plain"), (woff, "woff"), (woff2, "woff2")].iter().filter(|c| c.0).map(|c| c.1).collect()
+    };
     let mut out = Vec::new();
-    if formats.computers || formats.web {
-        out.push(Step { format: "ttf", containers: containers(formats.computers, formats.web) });
+    if formats.computers || formats.woff || formats.web {
+        out.push(Step { format: "ttf", containers: containers(formats.computers, formats.woff, formats.web) });
     }
     if formats.print {
-        out.push(Step { format: "otf", containers: containers(true, false) });
+        out.push(Step { format: "otf", containers: containers(true, false, false) });
     }
     if vary && (formats.whole || formats.web_whole) {
-        out.push(Step { format: "variable", containers: containers(formats.whole, formats.web_whole) });
+        let format = if formats.cff2 { "variable-cff2" } else { "variable" };
+        out.push(Step { format, containers: containers(formats.whole, false, formats.web_whole) });
     }
     out
 }
@@ -715,6 +735,8 @@ pub struct Files {
     chosen: bool,
     /// What was typed for a folder and is none.
     not_a_folder: Option<String>,
+    /// The folder design apps read fonts from, while it is there.
+    design: Option<String>,
     /// The folders of fonts by their file, kept between runs.
     folders: BTreeMap<String, String>,
     /// The font's own file.
@@ -723,6 +745,10 @@ pub struct Files {
     /// font does not know of them.
     picks: BTreeMap<u64, BTreeMap<String, bool>>,
     plan: Checked<Question, Plan>,
+    /// The settings of the variable fonts, of which font at which revision.
+    variable: Option<((u64, u64), Vec<variable::Setting>)>,
+    /// The places of the settings whose fields are unfolded.
+    unfolded: BTreeSet<usize>,
     running: Option<Writing>,
     last: Option<Last>,
     /// What came of the last test copies.
@@ -749,6 +775,18 @@ fn version(cx: &PlaceCx<'_>) -> (u64, u64) {
     (cx.view.doc.id, cx.view.doc.revision)
 }
 
+/// The folder design apps on this computer read fonts from, where one is known, and whether it is there.
+fn design_folder(cx: &mut PlaceCx<'_>) -> (Option<String>, bool) {
+    let reply = cx.query("file.designAppsFontFolder", &json!({})).unwrap_or_default();
+    (reply.get("folder").and_then(Value::as_str).map(str::to_string), reply.get("exists").and_then(Value::as_bool) == Some(true))
+}
+
+/// Whether `folder` is `outer` or lies in it. Case counts for nothing: on many disks two such paths are one folder.
+fn within(folder: &Path, outer: &Path) -> bool {
+    let parts = |path: &Path| path.components().map(|part| part.as_os_str().to_string_lossy().to_lowercase()).collect::<Vec<_>>();
+    parts(folder).starts_with(&parts(outer))
+}
+
 /// The font's own file.
 fn own_file<'c>(cx: &'c mut PlaceCx<'_>) -> Option<Cow<'c, str>> {
     cx.old_window().session.active().and_then(|doc| doc.path.as_deref()).map(Path::to_string_lossy)
@@ -766,12 +804,15 @@ impl Files {
         let open: Vec<u64> = cx.old_window().session.documents().iter().map(|doc| doc.id).collect();
         self.picks.retain(|id, _| open.contains(id));
         self.plan = Checked::default();
+        self.variable = None;
+        self.unfolded.clear();
         (self.last, self.tested) = (None, None);
         self.due = None;
         (self.asks, self.decided) = (None, None);
         self.not_a_folder = None;
         self.file = own_file(cx).map(Cow::into_owned);
         self.find_folder(cx);
+        self.find_design_folder(cx);
     }
 
     /// The font was saved for the first time, or in another place: a folder nobody chose goes along.
@@ -799,6 +840,11 @@ impl Files {
             let beside = self.file.as_deref().and_then(|file| Path::new(file).parent()).filter(|folder| FOLDERS && folder.is_absolute());
             self.folder = beside.map(Path::to_path_buf);
         }
+    }
+
+    fn find_design_folder(&mut self, cx: &mut PlaceCx<'_>) {
+        let (folder, exists) = design_folder(cx);
+        self.design = folder.filter(|_| exists);
     }
 
     pub fn set_folder(&mut self, folder: PathBuf) {
@@ -840,6 +886,7 @@ impl Files {
         if (now - self.looked).abs() >= LOOK {
             self.looked = now;
             self.tested.take_if(|last| !last.outcome.still_there());
+            self.find_design_folder(cx);
         }
         if self.due.is_some() && self.running.is_none() {
             let now = self.question(cx);
@@ -912,6 +959,15 @@ impl Files {
     /// Writes the files, after asking what becomes of empty letters, and for a folder when there is none.
     pub fn write(&mut self, ui: &Ui, cx: &mut PlaceCx<'_>) {
         if !FOLDERS || self.running.is_some() {
+            return;
+        }
+        // An export makes the folders that are missing, and this one is never made.
+        if let (Some(design), false) = design_folder(cx)
+            && self.folder.as_deref().is_some_and(|folder| within(folder, Path::new(&design)))
+        {
+            self.type_folder("");
+            self.not_a_folder = Some(design);
+            cx.say(Env::of(ui).words::<FilesWords>().no_folder.as_str());
             return;
         }
         let question = self.question(cx);
@@ -1069,11 +1125,16 @@ mod tests {
 
     #[test]
     fn the_formats_become_one_run_each_and_one_weight_has_no_file_of_all_weights() {
-        let all = Formats { computers: true, print: true, whole: true, web: true, web_whole: true };
+        let all = Formats { computers: true, print: true, whole: true, web: true, woff: true, web_whole: true, cff2: false };
         let named = |f: Formats, vary: bool| steps(f, vary).iter().map(|s| format!("{} {}", s.format, s.containers.join("+"))).collect::<Vec<_>>();
-        assert_eq!(named(all, true), ["ttf plain+woff2", "otf plain", "variable plain+woff2"]);
-        assert_eq!(named(all, false), ["ttf plain+woff2", "otf plain"]);
-        let web = Formats { computers: false, print: false, whole: false, web: false, web_whole: true };
+        assert_eq!(named(all, true), ["ttf plain+woff+woff2", "otf plain", "variable plain+woff2"]);
+        assert_eq!(named(all, false), ["ttf plain+woff+woff2", "otf plain"]);
+        let cff2 = Formats { cff2: true, ..all };
+        assert_eq!(named(cff2, true)[2], "variable-cff2 plain+woff2");
+        assert!(steps(cff2, true).iter().map(Step::whole).eq([false, false, true]));
+        let none = Formats { computers: false, print: false, whole: false, web: false, woff: false, web_whole: false, cff2: false };
+        assert_eq!(named(Formats { woff: true, ..none }, false), ["ttf woff"]);
+        let web = Formats { web_whole: true, ..none };
         assert_eq!((named(web, true), named(web, false)), (vec!["variable woff2".to_string()], Vec::new()));
     }
 
@@ -1164,7 +1225,7 @@ mod tests {
             Ok(())
         })
         .unwrap();
-        let steps = steps(Formats { computers: true, print: false, whole: false, web: false, web_whole: false }, false);
+        let steps = steps(Formats { whole: false, web: false, ..Formats::default() }, false);
         let folder = dir.to_str().unwrap().to_string();
         let order =
             Order { steps, styles: vec![0, 1], halted: vec![1], folder, options: Options::default(), without: Vec::new(), breaking: Vec::new() };

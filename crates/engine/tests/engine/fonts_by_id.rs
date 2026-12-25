@@ -355,6 +355,7 @@ struct DialogCase {
     /// What it opens with: the parameters of its command, with a font's name and the folder to write into.
     params: fn(&str, &str) -> Value,
     /// A value given while it is open, with a font's reference.
+    #[allow(clippy::type_complexity)]
     set: Option<fn(&str) -> (&'static str, Value)>,
     prepare: Prepare,
 }
@@ -556,7 +557,7 @@ fn a_saved_action_set_keeps_no_document_number() {
     ];
     for form in forms {
         let step = |at: usize| form(json!({"command": "glyph.newGlyph", "params": {"name": "new", "document": number(at)}}));
-        let first = json!({"command": "path.reverseDirection", "params": {}});
+        let first = json!({"command": "path.reverseContours", "params": {}});
         let set = |at: usize| json!({"name": "numbered", "path": path, "replace": true, "steps": [first, step(at)]});
         let e = s.execute("script.saveActionSet", &set(SECOND)).unwrap_err().to_string();
         assert!(e.contains("step 2 (`"), "{e}");

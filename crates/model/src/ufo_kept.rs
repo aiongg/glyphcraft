@@ -157,24 +157,44 @@ pub(crate) fn rename_glyphs(font: &mut Font, map: &HashMap<&str, &str>) {
         }
         if let Some(Value::Dict(lib)) = extra.get(Family::Ufo, LIB) {
             let mut lib = lib.clone();
-            for key in [GLYPH_ORDER, SKIP_EXPORT] {
-                if let Some(Value::Array(list)) = lib.get_mut(key) {
-                    rename_items(list, map, &taken);
-                }
-            }
-            for key in NAME_MAPS {
-                let Some(Value::Dict(values)) = lib.get_mut(key) else { continue };
-                values.entries.retain(|(k, _)| !taken.contains(k.as_str()));
-                for (k, _) in &mut values.entries {
-                    if let Some(to) = map.get(k.as_str()) {
-                        *k = Str::new(*to);
-                    }
-                }
-            }
+            rename_in_lib(&mut lib, map, &taken);
             extra.insert(Family::Ufo, LIB, Value::Dict(lib));
         }
         rename_record(extra, map);
     });
+}
+
+/// The glyph names in the lists and maps of `lib`, the lib of a UFO or a designspace, each with the key it stands under.
+pub(crate) fn names_in_lib(lib: &Dict) -> Vec<(&'static str, &str)> {
+    let mut out = Vec::new();
+    for key in [GLYPH_ORDER, SKIP_EXPORT] {
+        let list = lib.get(key).and_then(Value::as_array);
+        out.extend(list.into_iter().flat_map(|a| &a.items).filter_map(Value::as_str).map(|name| (key, name)));
+    }
+    for key in NAME_MAPS {
+        let values = lib.get(key).and_then(Value::as_dict);
+        out.extend(values.into_iter().flat_map(|d| &d.entries).map(|(name, _)| (key, name.as_str())));
+    }
+    out
+}
+
+/// Renames glyphs (old name → new name) in the lists and maps of [`names_in_lib`]. The names `taken`, new ones that no glyph
+/// had, go.
+pub(crate) fn rename_in_lib(lib: &mut Dict, map: &HashMap<&str, &str>, taken: &HashSet<&str>) {
+    for key in [GLYPH_ORDER, SKIP_EXPORT] {
+        if let Some(Value::Array(list)) = lib.get_mut(key) {
+            rename_items(list, map, taken);
+        }
+    }
+    for key in NAME_MAPS {
+        let Some(Value::Dict(values)) = lib.get_mut(key) else { continue };
+        values.entries.retain(|(k, _)| !taken.contains(k.as_str()));
+        for (k, _) in &mut values.entries {
+            if let Some(to) = map.get(k.as_str()) {
+                *k = Str::new(*to);
+            }
+        }
+    }
 }
 
 fn rename_items(list: &mut Array, map: &HashMap<&str, &str>, taken: &HashSet<&str>) {

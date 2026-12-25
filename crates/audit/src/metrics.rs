@@ -1,8 +1,8 @@
 //! Checks against the font's metrics and grid: points just off a metric line or an alignment
 //! zone, points off the grid, coordinates out of range.
 
-use glyphcraft_model::metric;
 use glyphcraft_model::shown_metrics::glyph_italic_angle;
+use glyphcraft_model::{Shape, metric};
 
 use crate::contour::Contour;
 use crate::{Hit, LayerInput, Nth, Params, Severity, Sink, Threshold, num};
@@ -168,7 +168,8 @@ pub(crate) fn near_alignment_zone(input: &LayerInput<'_>, p: &Params<'_>, sink: 
     }
 }
 
-/// Node and handle coordinates that are not multiples of the grid step. One finding per layer.
+/// Node and handle coordinates that are not multiples of the grid step, as they are drawn: the place
+/// the outline gives a super-smooth node is seldom on the grid, and nobody can round it. One finding per layer.
 pub(crate) fn nodes_off_grid(input: &LayerInput<'_>, _: &Params<'_>, sink: &mut Sink) {
     let Some(step) = input.ctx.grid_step else {
         sink.skip("the font has no grid");
@@ -181,7 +182,8 @@ pub(crate) fn nodes_off_grid(input: &LayerInput<'_>, _: &Params<'_>, sink: &mut 
     let mut points = Vec::new();
     let mut first = None;
     for c in input.finite() {
-        for (i, n) in c.path.nodes.iter().enumerate() {
+        let path = if let Some(Shape::Path(p)) = input.drawn.shapes.get(c.shape) { p } else { c.path };
+        for (i, n) in path.nodes.iter().enumerate() {
             if off(n.x) || off(n.y) {
                 points.push([c.shape, i]);
                 if first.is_none() {

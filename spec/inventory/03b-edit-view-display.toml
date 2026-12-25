@@ -3075,7 +3075,7 @@ summary = "Query drawing a paragraph as Text Preview shows it, from the compiled
 ref = "Color Fonts › Working with Color Fonts › Previewing Color Fonts"
 status = "inferred"
 own = true
-notes = "`engine/src/cmd/text_preview_picture.rs`, from the font `engine/src/preview_font.rs` compiles with the colour tables and export switches and keeps per document revision (the last 4). Outlines are the compiled font's too (TrueType curves, overlaps kept). An instance between masters is compiled as itself. A location, a document that does not compile and a glyph the compiled font lacks are drawn from the model's outlines without colour, with a warning for the first two. The picture is black on white with 8 pixels around, as wide as its longest line; it holds the lines that fit 16,384 pixels a side and 16,777,216 in all, and `nextLine` is where the next begins. In an SVG each distinct colour glyph is one embedded PNG at twice the size."
+notes = "`engine/src/cmd/text_preview_picture.rs`, from the font `engine/src/preview_font.rs` compiles as the export builds it, with the colour tables, export switches, filters and Scale to UPM, and keeps per document revision (the last 4). The text is laid out with the document's advances and kerning, and a font of other units per em is drawn at the document's size. Outlines are the compiled font's too (TrueType curves, overlaps kept). An instance between masters is compiled as itself. A location, a document that does not compile and a glyph the compiled font lacks are drawn from the model's outlines without colour, with a warning for the first two. The picture is black on white with 8 pixels around, as wide as its longest line; it holds the lines that fit 16,384 pixels a side and 16,777,216 in all, and `nextLine` is where the next begins. In an SVG each distinct colour glyph is one embedded PNG at twice the size."
 guesses = [
   "`size` is in points and `pixelsPerPoint`, 1 by default, gives the pixels.",
   "`palette` counts the palettes of the compiled font, where the one `Color Palette for CPAL` names comes first, and not the document's.",
@@ -3461,7 +3461,7 @@ milestone = "M14"
 summary = "Exporting OTFs into /Library/Application Support/Adobe/Fonts (created by hand if absent) makes them available at once in Adobe apps only, bypassing the system font cache and showing all positioning features and the style menu order. Each export overwrites the previous file; the apps may need one restart the first time the folder is used."
 ref = "Edit View › Previewing & Testing › Previewing in Adobe Applications"
 status = "handbook"
-notes = "Moved from M12 to M14 by the M12 planning pass: testing advice that belongs with Test Install and the export destination (export.testInstall, M14), not with the command-line tools; docs/plans/M12.md § 7, question 2."
+notes = "Moved from M12 to M14 by the M12 planning pass: testing advice that belongs with Test Install and the export destination (export.testInstall, M14), not with the command-line tools; docs/plans/M12.md § 7, question 2. Built: `file.designAppsFontFolder` names the folder, and the chevron of the Folder field in Export offers it where it exists; it is not created. The folder on macOS and on Windows comes from public documentation that is not current; to check on a Mac: that an app of the vendor reads fonts from there, and that a person without administrator rights can write into it."
 
 [[behavior]]
 id = "proofing.webfontPreview"

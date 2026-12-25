@@ -37,6 +37,7 @@ use glyphcraft_interp::compat::{self, MasterPairs};
 use glyphcraft_interp::instance::{instance_font_with_stand_ins, options_for};
 use glyphcraft_interp::{Designspace, GlyphSources, UserLocation, doc_rules};
 use glyphcraft_model::attach::used_glyph;
+use glyphcraft_model::master_lists::{ADDED_PARAMS, Laying, NAME_RECORDS, SELECTION_FLAGS};
 use glyphcraft_model::plist::xml;
 use glyphcraft_model::plist::{Number, Value as PValue};
 use glyphcraft_model::{Family, Font, Instance, Shape, SourceFormat};
@@ -563,6 +564,7 @@ fn build_ufos(
             return Err(EngineError::Io(format!("{} exists and noClobber is set", out.display())));
         }
         crate::io::keep_anchors(&mut made, crate::io::SaveFormat::Ufo);
+        crate::io::keep_lists(&mut made, crate::io::SaveFormat::Ufo);
         let master = made.masters.first().ok_or_else(|| p.bad(format!("instance `{label}` has no master")))?;
         // A postscriptFontName parameter of the instance wins over its stated name.
         let postscript = master.params.get("postscriptFontName").and_then(PValue::as_str).map(str::to_string).or_else(|| names.postscript.clone());
@@ -872,8 +874,25 @@ const CARRIED_PROPERTIES: [&str; 10] = [
 /// Replace Prefix to the features. Values that cannot be used are skipped with a warning.
 fn custom_params(made: &mut Font, inst: &Instance, label: &str, warnings: &mut Vec<String>) {
     let params: Vec<&glyphcraft_model::Param> = inst.params.0.iter().filter(|p| !p.disabled).collect();
+    // In a UFO the lists of the master would take the place of the font's; those of an instance add up with them.
+    let ufo = glyphcraft_model::is_ufo_family(made.source.format);
+    let info = std::sync::Arc::clone(&made.info);
+    let stays_on = |p: &glyphcraft_model::Param| {
+        let is_on = |v: &PValue| glyphcraft_model::param_flag(v) == Some(true);
+        ufo && SELECTION_FLAGS.contains(&p.name.as_str()) && !is_on(&p.value) && info.params.get(&p.name).is_some_and(is_on)
+    };
     if let Some(master) = std::sync::Arc::make_mut(&mut made.masters).first_mut() {
-        for p in params.iter().filter(|p| !NOT_CARRIED.contains(&p.name.as_str())) {
+        let laying = ufo.then(|| Laying::begin(&info, &mut master.properties, &master.params));
+        for p in params.iter().filter(|p| !NOT_CARRIED.contains(&p.name.as_str()) && !stays_on(p)) {
+            // Beside other records a list of none says nothing.
+            if ufo && p.name == NAME_RECORDS && p.value.as_array().is_some_and(|list| list.items.is_empty()) {
+                continue;
+            }
+            // Every row counts.
+            if ADDED_PARAMS.contains(&p.name.as_str()) {
+                master.params.0.push((*p).clone());
+                continue;
+            }
             master.params.set(&p.name, p.value.clone());
             if let Some(set) = master.params.0.iter_mut().find(|q| q.name == p.name) {
                 set.mark_hint_list();
@@ -884,6 +903,9 @@ fn custom_params(made: &mut Font, inst: &Instance, label: &str, warnings: &mut V
                 Some(q) => *q = prop.clone(),
                 None => master.properties.0.push(prop.clone()),
             }
+        }
+        if let Some(laying) = laying {
+            laying.end(&info, &mut master.properties, &mut master.params);
         }
     }
     let mut renames = Renames::default();
@@ -1328,6 +1350,38 @@ impl Drop for Scratch {
 mod tests {
     use super::*;
     use glyphcraft_model::PerAxis;
+
+    /// The rows and flags of an entry add up with the font's, also in a UFO, where a master's list stands by itself.
+    #[test]
+    fn the_name_records_and_flags_of_an_entry_go_beside_the_fonts() {
+        use glyphcraft_model::Param;
+        let row = |text: &str| Param::new("Name Table Entry", PValue::String(text.into()));
+        let flag = |on: i64| Param::new("Use Typo Metrics", PValue::Number(Number::int(on)));
+        let mut inst = Instance { name: "Rows".into(), ..Default::default() };
+        inst.params.0.extend([row("301; One"), row("302; Two"), flag(0)]);
+        let mut f = Font::new("Rows");
+        f.source.format = SourceFormat::Ufo;
+        std::sync::Arc::make_mut(&mut f.info).params.0.extend([row("300; Font"), flag(1)]);
+        custom_params(&mut f, &inst, "Rows", &mut Vec::new());
+        let id = f.masters[0].id.clone();
+        let info = String::from_utf8(glyphcraft_io_ufo::ufo::write_built(&f, &id).unwrap()["fontinfo.plist"].clone()).unwrap();
+        for text in ["Font", "One", "Two"] {
+            assert_eq!(info.matches(&format!("<string>{text}</string>")).count(), 1, "{text}: {info}");
+        }
+        let info: String = info.split_whitespace().collect();
+        assert!(info.contains("<key>openTypeOS2Selection</key><array><integer>7</integer></array>"), "{info}");
+
+        // A master with records of its own has hidden the font's, which an entry does not bring back.
+        f = Font::new("Rows");
+        f.source.format = SourceFormat::Ufo;
+        let prevent = |id: &str| Param::new("Prevent Name ID", PValue::String(id.into()));
+        std::sync::Arc::make_mut(&mut f.info).params.0.extend([row("300; Font"), prevent("16")]);
+        std::sync::Arc::make_mut(&mut f.masters)[0].params.0.push(row("303; Own"));
+        inst.params.0 = vec![row("301; One"), prevent("17"), Param::new(NAME_RECORDS, PValue::Array(Default::default()))];
+        custom_params(&mut f, &inst, "Rows", &mut Vec::new());
+        let rows: Vec<_> = f.masters[0].params.0.iter().filter_map(|p| p.value.as_str()).collect();
+        assert_eq!(rows, ["303; Own", "301; One", "16", "17"]);
+    }
 
     /// glyphsLib's `test_rename_glyphs_components` and `test_rename_glyphs_missing_glyph_warns_and_skips`.
     #[test]

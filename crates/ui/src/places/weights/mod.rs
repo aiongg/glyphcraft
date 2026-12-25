@@ -28,6 +28,7 @@
 
 pub mod add;
 pub mod again;
+mod aim;
 pub mod axis;
 pub mod between;
 pub mod columns;
@@ -55,6 +56,7 @@ use std::sync::Arc;
 
 use craft::ui::runtime::env::Env;
 use egui::{Key, Response, Ui, vec2};
+use glyphcraft_engine::font_changes::FontChange;
 use glyphcraft_model::{Font, Glyph, axes};
 use serde_json::{Value, json};
 
@@ -72,7 +74,6 @@ use super::edit::space::links::Links;
 use super::follow::{Made, Then};
 use super::kit::{self, panel};
 use super::properties::{Of, Properties};
-use super::shared::doc::Doc;
 use super::shared::letters::Letters;
 use super::shared::line::Side;
 use super::shared::pan::{self, Move, Off, Pan, Sizes};
@@ -156,6 +157,8 @@ craft::ui::words! {
             "{n} glyph had no room for the whole change. Look at it." | "{n} glyphs had no room for the whole change. Look at them.";
         /// Said once a drawing began again as more than a copy.
         began_again: "glyphcraftWeights.beganAgain" = "{weight} is made from the other masters now.";
+        /// Said once a style of the font got a master, where a new weight was asked for.
+        drawn_now: "glyphcraftWeights.drawnNow" = "{name} was a calculated instance. It has its own master now.";
         heavier: "glyphcraftWeights.heavier" = "Heavier: {name}";
         lighter: "glyphcraftWeights.lighter" = "Lighter: {name}";
         /// Behind either of them, in a menu.
@@ -175,7 +178,7 @@ craft::ui::words! {
         by_units_tip: "glyphcraftWeights.byUnitsTip" = "From instance to instance the stem grows by as many units";
         by_ratio: "glyphcraftWeights.byRatio" = "Same ratio";
         by_ratio_tip: "glyphcraftWeights.byRatioTip" = "From instance to instance the stem grows by the same ratio";
-        steps_even: "glyphcraftWeights.stepsEven" = "The steps are even already";
+        steps_even: "glyphcraftWeights.stepsEven" = "Steps already even";
         steps_none: "glyphcraftWeights.stepsNone" =
             "The instances stay: there is no position for even steps, or something on the axis is in the way";
         /// Said when the other styles go to even steps.
@@ -186,7 +189,7 @@ craft::ui::words! {
         start_stays: "glyphcraftWeights.startStays" = "The font starts from this master, so it stays";
         /// Said when drawings went with a style or an axis, or a style is calculated from now on.
         gone: count "glyphcraftWeights.gone" =
-            "{n} drawing of {weight} is gone. Undo brings it back." | "{n} drawings of {weight} are gone. Undo brings them back.";
+            "{n} drawing of {weight} deleted. Press Undo to restore." | "{n} drawings of {weight} deleted. Press Undo to restore.";
         /// Instead of the names of more weights than fit there.
         gone_weights: count "glyphcraftWeights.goneWeights" = "{n} master" | "{n} masters";
         /// Said when an axis ends elsewhere, because a master went or somebody typed another end.
@@ -338,7 +341,7 @@ pub struct Weights {
     again: Option<Begun>,
     /// The words for what a command answers, which comes without a window.
     says: Option<Arc<WeightsWords>>,
-    /// What to say once the drawing that begins again is there.
+    /// What to say once the drawing that begins again is there, or the master of a style.
     begun: Option<String>,
     /// The row of the held glyph in the compatibility of the masters is closed.
     shut: bool,
@@ -451,7 +454,7 @@ impl Weights {
         match &self.links {
             Some((seen, of, links)) if Arc::ptr_eq(seen, font) && of.as_deref() == master => Rc::clone(links),
             _ => {
-                let links = Rc::new(Links::read_at(font, master));
+                let links = Rc::new(Links::read_at(font, cx.view.doc.data.as_deref(), master));
                 self.links = Some((Arc::clone(font), master.map(str::to_string), Rc::clone(&links)));
                 links
             }
@@ -714,8 +717,9 @@ impl Place for Weights {
         self.mode == Mode::Masters && self.proposal.is_some()
     }
 
-    fn carry(&mut self, doc: &Rc<Doc>, open: bool) {
-        self.chosen.carry(doc, open);
+    fn carry(&mut self, change: &FontChange) {
+        self.chosen.carry(change);
+        self.properties.carry(change);
     }
 
     fn settle(&mut self) {
@@ -724,7 +728,7 @@ impl Place for Weights {
     }
 
     fn answer(&mut self, tag: &'static str, out: &Result<Value, String>, cx: &mut PlaceCx<'_>) {
-        let begun = if tag == AGAIN { self.begun.take() } else { None };
+        let begun = if [ADDED, AGAIN].contains(&tag) { self.begun.take() } else { None };
         let (Ok(reply), Some(words)) = (out, &self.says) else { return };
         let names = if [ADDED, AGAIN, THICKER].contains(&tag) { limited(reply) } else { Vec::new() };
         let no_room = match names.as_slice() {
@@ -741,16 +745,20 @@ impl Place for Weights {
     }
 
     fn follow(&mut self, then: Then, made: &Made, _: &Value, cx: &mut PlaceCx<'_>) {
-        let row = match made {
+        if matches!(then, Then::Hold(_)) {
+            let font = &cx.view.doc.font;
             // The row of weights may be too long to have it.
-            Made::Style(i) if matches!(then, Then::Hold(_)) => {
-                let font = &cx.view.doc.font;
-                let Some(style) = font.instances.get(*i) else { return };
-                let to = Stand::new(family::full(font, &style.location), None);
-                self.lists.follow = true;
-                cx.move_to(to);
-                return;
-            }
+            let location = match made {
+                Made::Style(i) => font.instances.get(*i).map(|style| &style.location),
+                Made::Master(id) => font.master(id).ok().map(|master| &master.location),
+                _ => None,
+            };
+            let Some(to) = location.map(|location| Stand::new(family::full(font, location), None)) else { return };
+            self.lists.follow = true;
+            cx.move_to(to);
+            return;
+        }
+        let row = match made {
             Made::Master(id) => Pick::Master(id.clone()),
             Made::Style(i) => Pick::Style(*i),
             Made::Axis(i) => Pick::Axis(*i),

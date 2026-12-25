@@ -37,6 +37,9 @@ use crate::{int, keep_layout, list, take};
 const UNREAD_KEY: &str = "com.glyphcraft.glyphsUnread.";
 /// The entry of an axis, stem or number that holds the unread item it stands for.
 const ITEM: &str = "com.glyphcraft.glyphsUnreadItem";
+/// The entry of a version 2 font that says how many axis slots its masters' and instances' values were
+/// read from, where the file states more ([`slots_read`]).
+const SLOTS_READ: &str = "com.glyphcraft.glyphsUnread.axisSlots";
 /// Version 4's contextual kerning, which is read whole or not at all.
 const KERNING_CONTEXT: &str = "kerningContext";
 /// The keys whose value is a dictionary of dictionaries, not a list.
@@ -133,8 +136,10 @@ fn definitions(font: &Font) -> [(&'static str, usize); 4] {
     [("axesValues", font.axes.len()), ("metricValues", font.metrics.len()), ("stemValues", font.stems.len()), ("numberValues", font.numbers.len())]
 }
 
-/// Keeps beside each of these lists that could not be read how many definitions the file has.
+/// Keeps beside each of these lists that could not be read how many definitions the file has, and
+/// for version 2 how many axis slots were read.
 pub(crate) fn count_definitions(font: &mut Font) {
+    count_slots(font);
     let counts = definitions(font);
     let unread = |m: &Master, key: &str| m.extra.get(Family::Glyphs, key).is_some_and(says_something);
     if font.source.glyphs_version == Some(2) || !font.masters.iter().any(|m| counts.iter().any(|(key, _)| unread(m, key))) {
@@ -148,6 +153,30 @@ pub(crate) fn count_definitions(font: &mut Font) {
                 m.extra.push(Family::Glyphs, format!("{UNREAD_KEY}{key}"), int(n));
             }
         }
+    }
+}
+
+/// Keeps how many axis slots a version 2 font has axes for, when a master or instance states one
+/// beyond them: that value is in no field, and the axes may be others by the time of a save.
+fn count_slots(font: &mut Font) {
+    if font.source.glyphs_version != Some(2) {
+        return;
+    }
+    let axes = font.axes.len();
+    let beyond = |extra: &Extra, slots: &[&str]| slots.iter().skip(axes).any(|key| extra.get(Family::Glyphs, key).is_some());
+    let stated = font.masters.iter().any(|m| beyond(&m.extra, &crate::v2::MASTER_SLOTS))
+        || font.instances.iter().any(|i| beyond(&i.extra, &crate::v2::INSTANCE_SLOTS));
+    if stated && let Ok(n) = i64::try_from(axes) {
+        Arc::make_mut(&mut font.extra).push(Family::Glyphs, SLOTS_READ, int(n));
+    }
+}
+
+/// How many of version 2's axis slots the font's axis values were read from; a kept slot beyond them
+/// is a value without an axis.
+pub(crate) fn slots_read(font: &Font) -> usize {
+    match font.extra.get(Family::Glyphs, SLOTS_READ).and_then(Value::as_num) {
+        Some(Num::Int(n)) => usize::try_from(n).unwrap_or(0),
+        _ => usize::MAX,
     }
 }
 
@@ -362,6 +391,7 @@ impl fmt::Display for Place<'_> {
 /// Every object with extra data, with the keys whose value the reader leaves whole there when it
 /// cannot read it, and whether a field is written over each. Not the font's `customParameters`: an
 /// opened binary keeps its glyph order there beside the parameters.
+#[allow(clippy::type_complexity)]
 fn each<'a>(font: &'a Font, version: u32, visit: &mut dyn FnMut(Place<'a>, &'a Extra, &[(&str, bool)])) {
     let v2 = version == 2;
     let guides = if v2 { "guideLines" } else { "guides" };
@@ -404,7 +434,7 @@ fn each<'a>(font: &'a Font, version: u32, visit: &mut dyn FnMut(Place<'a>, &'a E
     for m in font.masters.iter() {
         let mut keys = vec![(guides, !m.guides.is_empty()), ("customParameters", !m.params.is_empty())];
         if v2 {
-            let stems = |horizontal: bool| font.stems.iter().zip(&m.stem_values).any(|(s, _)| s.horizontal == horizontal);
+            let stems = |horizontal: bool| font.stems.iter().zip(&*m.stem_values.in_order(&font.stems)).any(|(s, _)| s.horizontal == horizontal);
             keys.extend([("horizontalStems", stems(true)), ("verticalStems", stems(false))]);
         } else {
             keys.extend([
@@ -609,7 +639,7 @@ pub(crate) fn losses(font: &Font, version: u32) -> Vec<String> {
         add("the font: the custom parameter `Axes` as the file had it, which could not be read and which the font's axes replace".into());
     }
     if more > 0 {
-        out.push(format!("{more} more values the file had that could not be read"));
+        out.push(format!("{more} more {values} the file had that could not be read", values = glyphcraft_model::noun(more, "value", "values")));
     }
     out
 }
@@ -645,7 +675,11 @@ pub(crate) fn not_read(font: &Font, from: u32, to: u32) -> Vec<String> {
         found.name("the font", "the custom parameter `Axes`");
     }
     if found.more > 0 {
-        found.out.push(format!("{} more values of the version {from} file, kept unread, which version {to} may not read", found.more));
+        found.out.push(format!(
+            "{} more {values} of the version {from} file, kept unread, which version {to} may not read",
+            found.more,
+            values = glyphcraft_model::noun(found.more, "value", "values")
+        ));
     }
     found.out
 }
@@ -663,8 +697,12 @@ struct NotRead<'a> {
 
 impl NotRead<'_> {
     fn name(&mut self, place: &str, what: &str) {
+        self.line(format!("{place}: {what} of the version {} file, kept unread, which version {} may not read", self.from, self.to));
+    }
+
+    fn line(&mut self, line: String) {
         if self.out.len() < MAX_WARNINGS {
-            self.out.push(format!("{place}: {what} of the version {} file, kept unread, which version {} may not read", self.from, self.to));
+            self.out.push(line);
         } else {
             self.more = self.more.saturating_add(1);
         }
@@ -714,7 +752,13 @@ impl NotRead<'_> {
                 if e.value.as_dict().is_some() && key_in(list, owner == "font", self.to).is_some() {
                     self.name(place, &format!("items of `{list}`"));
                 }
-            } else if !self.spells(owner, key, &e.value) {
+            } else if self.from == 2 && owner == "instances" && matches!(key, "active" | "exports") {
+                // Both go ([`crate::convert`]): later versions refuse an instance with an `exports` they
+                // cannot read.
+                if !(crate::is_one(&e.value) || crate::is_zero(&e.value)) {
+                    self.line(format!("{place}: `{key}` of the version 2 file, which could not be read and is left out"));
+                }
+            } else if !states_default(owner, key, &e.value) && !self.spells(owner, key, &e.value) {
                 self.name(place, &format!("`{key}`"));
             }
         }
@@ -724,25 +768,49 @@ impl NotRead<'_> {
     fn spells(&self, owner: &str, key: &str, value: &Value) -> bool {
         let text = value.as_str().is_some();
         let braced = |n| value.as_str().is_some_and(|s| crate::v2::braced_numbers(s, n).is_some());
-        let number = value.as_num().is_some();
+        let v2 = self.from == 2;
+        let number = v2 && value.as_num().is_some();
+        // One beyond the axes the file has is in no field.
+        let slot = |slots: &[&str]| number && slots.iter().position(|k| *k == key).is_some_and(|i| i < slots_read(self.font));
         match (owner, key) {
             ("font", ".appVersion") => true,
             ("font", "kerning") => self.font.source.glyphs_v2_kerning,
             ("font", _) => self.v2_keys.iter().any(|k| k == key),
             // Read into the field, also when that was changed or emptied since.
             ("glyph", "unicode") => crate::convert::reads_as_code_points(value, self.from),
-            ("component", "transform") => braced(6),
-            ("anchors", "position") => braced(2),
+            ("component", "transform") => v2 && braced(6),
+            ("anchors", "position") => v2 && braced(2),
             ("masters" | "instances", "name") => text,
-            ("masters", "visible") => crate::is_zero(value),
-            ("masters", _) => number && (crate::v2::MASTER_SLOTS.contains(&key) || crate::v2::metric_keys().any(|k| k == key)),
-            ("instances", "active" | "exports") => crate::is_one(value) || crate::is_zero(value),
-            ("instances", _) => number && crate::v2::INSTANCE_SLOTS.contains(&key),
+            ("masters", _) => slot(&crate::v2::MASTER_SLOTS) || (number && crate::v2::metric_keys().any(|k| k == key)),
+            ("instances", _) => slot(&crate::v2::INSTANCE_SLOTS),
             // What this app keeps on a guide, which it reads in every version.
             ("guides", "userData") => value.as_dict().is_some_and(|d| d.entries.iter().all(|(k, _)| k.as_str().starts_with("com.glyphcraft."))),
             ("params" | "properties" | "localized", "name" | "value" | "key" | "language") => text,
             _ => false,
         }
+    }
+}
+
+/// Whether a value says what every version takes when its key is left out (the format documents'
+/// defaults). The readers keep a stated default only to write it again.
+fn states_default(owner: &str, key: &str, value: &Value) -> bool {
+    match key {
+        "visible" if owner == "instances" => crate::is_one(value),
+        "locked"
+        | "visible"
+        | "hidden"
+        | "fill"
+        | "reversePaths"
+        | "lockAngle"
+        | "showMeasurement"
+        | "isBold"
+        | "isItalic"
+        | "manualInterpolation"
+        | "automatic"
+        | "disabled"
+        | "alignment" => crate::is_zero(value),
+        "orientation" => crate::is_zero(value) || value.as_str() == Some("left"),
+        _ => false,
     }
 }
 

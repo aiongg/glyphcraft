@@ -19,7 +19,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
-use glyphcraft_components::align::{Hold, Step, align_layer_cached, held_by};
+use glyphcraft_components::align::{Before, Hold, Step, align_layer_after, held_by};
 use glyphcraft_components::first_places::{Pairs, lacking_parts, placed_among, with_default_anchors};
 use glyphcraft_components::metrics::changed_glyphs;
 use glyphcraft_components::propagate::{BaseRead, base_read};
@@ -31,7 +31,7 @@ use super::glyph_set::fresh_glyph;
 use super::holds::{Change, layer_name, lost_hold};
 use super::mark_giving::{Giving, ROUNDING, aligning, apart, glyph_of, goes_under_another, placing};
 use super::mark_places::{Letter, Look, State};
-use crate::base_groups::{MasterMetrics, groups_of};
+use crate::base_groups::{MasterMetrics, blank, groups_of};
 use crate::{EngineError, Result, work};
 
 /// How many times the font is made and compared for one command, at most. Each time but the last refuses a letter.
@@ -362,7 +362,7 @@ impl<'l> Decision<'l> {
         let start = self.look.font;
         for (old, new, d) in differing(was, now) {
             let is_new = draws_with_empty(result, new, empty);
-            let stood = || match align_layer_cached(start, was, old, &mut AnchorCache::new(self.look.data)) {
+            let stood = || match align_layer_after(&mut Before::new(start), start, was, old, &mut AnchorCache::new(self.look.data)) {
                 Ok(None) => true,
                 Ok(Some(aligned)) => difference(old, &aligned).is_none(),
                 Err(_) => false,
@@ -408,15 +408,14 @@ impl<'l> Decision<'l> {
             if let Some(what) = waiting.remove(&at) {
                 out.waiting.push((letter.name.clone(), what));
             }
-            let there = self.look.font.glyph(&letter.name).is_some();
-            if there {
-                out.changed.push(letter.name.clone());
-                continue;
-            }
-            if let Some(drawn) = result.glyph(&letter.name) {
+            let was = self.look.font.glyph(&letter.name);
+            if was.is_none_or(|g| blank(g))
+                && let Some(drawn) = result.glyph(&letter.name)
+            {
                 out.font.glyph_mut(&letter.name)?.kern_groups = groups_of(result, self.look.data, drawn, &mut metrics);
             }
-            out.added.push(letter.name.clone());
+            let list = if was.is_some() { &mut out.changed } else { &mut out.added };
+            list.push(letter.name.clone());
         }
         Ok(out)
     }

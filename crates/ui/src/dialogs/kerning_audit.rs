@@ -53,7 +53,7 @@ craft::ui::words! {
         add_exceptions: "glyphcraftKerningAudit.addExceptions" = "Add Exceptions";
         close: "glyphcraftKerningAudit.close" = "Close";
         findings: "glyphcraftKerningAudit.findings" = "Glyph pairs closer than the threshold";
-        none_found: "glyphcraftKerningAudit.noneFound" = "No glyph pair comes closer than the threshold.";
+        none_found: "glyphcraftKerningAudit.noneFound" = "No pairs below the threshold";
         found: count "glyphcraftKerningAudit.found" = "{n} glyph pair closer than the threshold" | "{n} glyph pairs closer than the threshold";
         measured: count "glyphcraftKerningAudit.measured" = "{n} measured" | "{n} measured";
         skipped: count "glyphcraftKerningAudit.skipped" = "{n} skipped" | "{n} skipped";
@@ -283,8 +283,8 @@ pub fn match_notice(summary: &MatchSummary, t: &Tongue) -> (String, String) {
         .collect();
     lines.extend(summary.skipped.iter().map(|line| match line.split_once(": ") {
         // The name of a master, and why it was left alone.
-        Some((master, why)) => format!("{master}: {}", plain_text::refusal(t, why, None)),
-        None => t.message(line).into_owned(),
+        Some((master, why)) => format!("{master}: {}", plain_text::reason(t, why, None)),
+        None => plain_text::refusal(t, line, None),
     }));
     (message, lines.join("\n"))
 }

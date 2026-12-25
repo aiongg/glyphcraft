@@ -13,15 +13,18 @@ use egui::Ui;
 use glyphcraft_engine::cmd::all_layers::{LayerMatch, layer_match};
 use glyphcraft_geom::Segment as Stretch;
 use glyphcraft_model::corner::{CornerTarget, corner_hint};
+use glyphcraft_model::super_smooth::NoPlace;
 use glyphcraft_model::{Layer, LayerSide, Node, Path};
 use glyphcraft_tools::node_facts::between_lines;
 use glyphcraft_tools::{Item, Selection};
 use serde_json::{Value, json};
 
 use super::hand::Hand;
+use crate::app::notices;
+use crate::app::tongue::Tongue;
 use crate::places::PlaceCx;
 use crate::places::kit::Icon;
-use crate::places::kit::panel::{IconButton, Kind, Number, Section, Segment, Turn, follow, pair, segments, what};
+use crate::places::kit::panel::{IconButton, Kind, Number, Section, Segment, Turn, empty, follow, pair, segments, switch_off_for, what};
 use crate::places::shared::doc::Doc;
 
 craft::ui::words! {
@@ -29,6 +32,9 @@ craft::ui::words! {
     pub struct NodeWords {
         corner: "glyphcraftNode.corner" = "Corner node";
         smooth: "glyphcraftNode.smooth" = "Smooth node";
+        super_smooth: "glyphcraftNode.superSmooth" = "Super-smooth";
+        /// Why a node beside a line cannot be super-smooth.
+        not_between: "glyphcraftNode.notBetween" = "only a node between two curves can be super-smooth";
         line: "glyphcraftNode.line" = "Line segment";
         curve: "glyphcraftNode.curve" = "Curve segment";
         start: "glyphcraftNode.start" = "Start node";
@@ -65,6 +71,8 @@ craft::ui::words! {
         corner_size: "glyphcraftNode.cornerSize" = "Corner size";
         /// The shapes put on a corner.
         shape: "glyphcraftNode.shape" = "Corner shape";
+        /// The shape put on the end of a stroke.
+        stroke_end: "glyphcraftNode.strokeEnd" = "Stroke end";
         add_shape: "glyphcraftNode.addShape" = "Add Corner Shape";
         flip: "glyphcraftNode.flip" = "Flip Horizontal";
         edit_shape: "glyphcraftNode.editShape" = "Edit Shape";
@@ -161,6 +169,53 @@ pub(super) fn is_beside_line(path: &Path, node: usize) -> bool {
 /// The segments that end or begin at `node`.
 fn beside(path: &Path, node: usize) -> impl Iterator<Item = Stretch> {
     path.segments().into_iter().filter(move |seg| seg.start == node || seg.end == node)
+}
+
+/// What the nodes of a form are to the switch "Super-smooth".
+#[derive(Debug, Default, PartialEq)]
+pub(super) struct Bends {
+    /// Those that can become super-smooth, and those that are.
+    can: Vec<(usize, usize)>,
+    are: Vec<(usize, usize)>,
+    /// Why some of those that are super-smooth are drawn as ordinary nodes.
+    ordinary: Vec<NoPlace>,
+}
+
+impl Bends {
+    pub(super) fn add(&mut self, path: &Path, (shape, node): (usize, usize)) {
+        if path.nodes.get(node).is_some_and(Node::is_super_smooth) {
+            self.are.push((shape, node));
+            self.ordinary.extend(path.effective_place(node).err());
+        } else if path.joint(node).is_some() {
+            self.can.push((shape, node));
+        }
+    }
+
+    /// `None` while they differ. A node that cannot be super-smooth does not count.
+    pub(super) fn on(&self) -> Option<bool> {
+        match (self.are.is_empty(), self.can.is_empty()) {
+            (true, _) => Some(false),
+            (false, true) => Some(true),
+            (false, false) => None,
+        }
+    }
+
+    /// The switch, and under it why some of the nodes don't show what it says. Gives what the switch is to be.
+    pub(super) fn show(&self, ui: &mut Ui, tongue: &Tongue, off: bool) -> Option<bool> {
+        let words = Env::of(ui).words::<NodeWords>();
+        let none = self.can.is_empty() && self.are.is_empty();
+        let to = switch_off_for(ui, words.super_smooth.as_str(), none.then(|| words.not_between.as_str()), self.on(), off);
+        if let Some(why) = self.ordinary.first() {
+            empty(ui, &notices::ordinary(tongue, self.ordinary.len(), why.message()));
+        }
+        to
+    }
+
+    /// What the command gets to turn the switch to `on`: only the nodes that change.
+    pub(super) fn change(&self, on: bool) -> Value {
+        let points = if on { &self.can } else { &self.are };
+        json!({ "points": points, "on": on })
+    }
 }
 
 /// The angle of `arm` in degrees, over −180 and up to 180.
@@ -272,8 +327,8 @@ impl Nodes {
         });
     }
 
-    /// Corner or smooth, line or curve, and the start node. With `masters`, the ones that are checked in P21, corner or
-    /// smooth goes there; what adds or takes away nodes goes to all, so that the drawings still blend.
+    /// Corner or smooth, line or curve, the start node, and super-smooth. With `masters`, the ones that are checked in P21,
+    /// corner or smooth and super-smooth go there; what adds or takes away nodes goes to all, so that the drawings still blend.
     pub(super) fn kind(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, hand: &Hand, at: (usize, usize), (off, masters): (bool, Option<&[String]>)) {
         let words = Env::of(ui).words::<NodeWords>();
         let Some((path, node)) = hand.path(at.0).and_then(|path| Some((path, path.nodes.get(at.1)?))) else { return };
@@ -283,7 +338,10 @@ impl Nodes {
         let first = path.nodes.iter().position(Node::on_curve) == Some(at.1);
         let pulls = between_lines(path, at.1);
         let off = off || is_still(hand, at);
-        let (kind, curve, start) = Section::bare(ui, "node.kind", |ui| {
+        let mut bends = Bends::default();
+        bends.add(path, at);
+        let tongue = &cx.app.tongue;
+        let (kind, curve, start, bent) = Section::bare(ui, "node.kind", |ui| {
             let ([left, right], slot) = pair(ui);
             let kinds = [
                 Segment::icon(false, Icon::NodeCorner, words.corner.as_str()).key("Enter").off(off),
@@ -297,8 +355,17 @@ impl Nodes {
             ];
             let curve = segments(ui, right, (straight != curved).then_some(curved), &curves);
             let start = IconButton::new(Icon::NodeStart, words.start.as_str()).on(first && path.closed).off(off || !path.closed);
-            (kind, curve, start.show(ui, slot).clicked() && !first)
+            let start = start.show(ui, slot).clicked() && !first;
+            (kind, curve, start, bends.show(ui, tongue, off))
         });
+        if let Some(on) = bent {
+            self.keep(hand, at);
+            let extra = bends.change(on);
+            match masters {
+                Some(masters) => cx.edit(on_masters(hand, NodeWords::english().node_type.as_str(), masters, "path.toggleSuperSmooth", &extra)),
+                None => cx.run("path.toggleSuperSmooth", hand.own(&extra)),
+            }
+        }
         if let Some(smooth) = kind {
             self.keep(hand, at);
             let to = if smooth { "smooth" } else { "corner" };
@@ -414,10 +481,9 @@ pub(super) fn head(ui: &mut Ui, smooth: bool) {
     what(ui, Kind::Icon(icon), name.as_str(), "", Vec::new());
 }
 
-/// The head of the form of a shape that hangs on no one node.
-pub(super) fn shape_head(ui: &mut Ui) {
-    let words = Env::of(ui).words::<NodeWords>();
-    what(ui, Kind::Icon(Icon::NodeCorner), words.shape.as_str(), "", Vec::new());
+/// The head of the form of a shape that hangs on no one node, by its `name`.
+pub(super) fn shape_head(ui: &mut Ui, name: &str) {
+    what(ui, Kind::Icon(Icon::NodeCorner), name, "", Vec::new());
 }
 
 /// Where a node or a handle stands.

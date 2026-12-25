@@ -7,11 +7,13 @@
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::{Env, WordSet as _};
 use egui::{Rect, Sense, Ui, pos2, vec2};
+use glyphcraft_engine::font_changes::FontChange;
 use glyphcraft_model::{Font, Master, MetricDef, StemDef, metric};
 use serde_json::{Value, json};
 
 use super::Of;
 use super::location::{self, Placed};
+use crate::app::carry::{moves_rows, row_in};
 use crate::places::kit::panel::{
     Choice, HeadIcon, IconButton, Kind, List, MenuRow, Number, Row, Section, Text, context_menu, follow, list, one, row, what,
 };
@@ -203,6 +205,21 @@ fn with_slot(room: Rect) -> (Rect, Rect) {
 }
 
 impl Form {
+    /// The field for a new name stays on its stem or number. It goes when that one is gone.
+    pub fn carry(&mut self, change: &FontChange) {
+        if !moves_rows(change) {
+            return;
+        }
+        let (before, after) = (&change.before, &change.after);
+        self.renames = self.renames.and_then(|(named, passes)| {
+            let named = match named {
+                Named::Stem(nth) => Named::Stem(row_in(change, &before.stems, &after.stems, nth)?),
+                Named::Number(nth) => Named::Number(row_in(change, &before.numbers, &after.numbers, nth)?),
+            };
+            Some((named, passes))
+        });
+    }
+
     pub fn show(&mut self, ui: &mut Ui, of: &mut Of<'_>, cx: &mut PlaceCx<'_>) {
         let words = Env::of(ui).words::<MasterWords>();
         let words: &MasterWords = &words;
@@ -295,7 +312,7 @@ impl Form {
             _ => {}
         }
         let (field, slot) = with_slot(room);
-        let now = at.value(font, |m| m.stem_values.get(nth).copied().unwrap_or_default());
+        let now = at.value(font, |m| m.stem_values.on(def.id).copied().unwrap_or_default());
         if let Some(turn) = Number::new(name, now).range(0.0..=WIDEST).off(at.master.is_none()).show(ui, field) {
             follow(cx, MasterWords::english().change_stem.as_str(), turn, |v| at.set("font.master.setStem", json!({ "stem": nth, "value": v })));
         }
@@ -322,7 +339,7 @@ impl Form {
                         self.renames = Some((Named::Number(nth), None));
                     }
                     let (field, slot) = with_slot(room);
-                    let now = at.value(font, |m| m.number_values.get(nth).copied().unwrap_or_default());
+                    let now = at.value(font, |m| m.number_values.on(def.id).copied().unwrap_or_default());
                     if let Some(turn) = Number::new(&def.name, now).decimals(3).off(at.master.is_none()).show(ui, field) {
                         follow(cx, MasterWords::english().change_number.as_str(), turn, |v| {
                             at.set("font.master.setNumber", json!({ "number": nth, "value": v }))
@@ -457,7 +474,7 @@ fn height_row(ui: &mut Ui, cx: &mut PlaceCx<'_>, (nth, def): (usize, &MetricDef)
         _ => {}
     }
     let [height, over] = halves(room);
-    let of = |m: &Master| m.metric_values.get(nth).copied().unwrap_or_default();
+    let of = |m: &Master| m.metric_values.on(def.id).copied().unwrap_or_default();
     let off = at.master.is_none();
     let set = |key: &str, v: f64| at.set("font.master.setMetric", json!({ "metric": nth, key: v }));
     let angle = def.kind == metric::ITALIC_ANGLE;

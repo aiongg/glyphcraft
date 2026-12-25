@@ -1191,7 +1191,7 @@ fn compile_sources(t: &mut Target, run: &Run, ex: &mut Examined) {
     let options = |s: &Src| super::compile::source_options(path(s.font).as_deref(), &s.include_texts);
     let sources: Vec<(Arc<Font>, glyphcraft_compile::Options)> = t.srcs.iter().filter(|s| s.source).map(|s| (s.model.clone(), options(s))).collect();
     for (font, options) in sources {
-        let (instances, notes) = EngineServices::default().compile_all(&font, &options, &flavours);
+        let (instances, notes) = EngineServices::with_glyph_data(run.data.clone()).compile_all(&font, &options, &flavours);
         t.notes.extend(notes);
         for flavour in &flavours {
             let (reads, reason) = match flavour {
@@ -2681,12 +2681,12 @@ fn fix_glyph(s: &mut Session, run: &Run, groups: &[Group], how: &How, guard: &Gu
             work::check()?;
             let font = s.doc()?.font.clone();
             let earlier: Vec<Done> = layers.iter().map(|w| w.done.clone()).collect();
-            let hints = s.begin_hint_step();
+            let earlier_hints = s.begin_step();
             for layer in &mut layers {
                 fix_step(s, run, n, layer, how, report)?;
             }
             if how.dry || layers.iter().zip(&earlier).all(|(w, then)| w.done.steps.len() == then.steps.len()) {
-                s.end_hint_step(hints, true);
+                s.end_step(earlier_hints, true);
                 continue;
             }
             let now = s.doc()?.font.clone();
@@ -2704,14 +2704,14 @@ fn fix_glyph(s: &mut Session, run: &Run, groups: &[Group], how: &How, guard: &Gu
                     harms.remove(fix);
                     seen = Some(after);
                     changed = true;
-                    s.end_hint_step(hints, true);
+                    s.end_step(earlier_hints, true);
                     continue;
                 }
                 seen = Some(then);
                 harm
             };
             s.doc_mut()?.font = font;
-            s.end_hint_step(hints, false);
+            s.end_step(earlier_hints, false);
             for (layer, then) in layers.iter_mut().zip(earlier) {
                 layer.done = then;
             }
@@ -2777,12 +2777,12 @@ fn fix_step(s: &mut Session, run: &Run, n: usize, layer: &mut LayerWork, how: &H
         return Ok(());
     }
     let (font, done) = (s.doc()?.font.clone(), layer.done.clone());
-    let hints = s.begin_hint_step();
+    let earlier_hints = s.begin_step();
     match run_step(s, run, fix, &checks, layer, how, report) {
         Err(EngineError::Cancelled) => Err(EngineError::Cancelled),
         Err(e) => {
             s.doc_mut()?.font = font;
-            s.end_hint_step(hints, false);
+            s.end_step(earlier_hints, false);
             layer.done = done;
             layer.checks.clear();
             let (g, l) = (layer.group.glyph.as_str(), layer.group.layer.as_str());
@@ -2790,7 +2790,7 @@ fn fix_step(s: &mut Session, run: &Run, n: usize, layer: &mut LayerWork, how: &H
             Ok(())
         }
         Ok(()) => {
-            s.end_hint_step(hints, true);
+            s.end_step(earlier_hints, true);
             Ok(())
         }
     }

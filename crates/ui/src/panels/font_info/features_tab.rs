@@ -64,6 +64,7 @@ use super::rows;
 use super::{code_editor, expanded_code};
 use crate::app::models::font_features::{EntryPane, EntryRow, FeaturesModel, GroupModel, SnippetsModel};
 use crate::app::notices::counted;
+use crate::app::plain_text;
 use crate::app::tongue::Tongue;
 use crate::app::{Msg, ViewMsg};
 use crate::icons;
@@ -488,7 +489,7 @@ const MAX_UNPLACED: usize = 5;
 fn unplaced(ui: &mut Ui, model: &FeaturesModel, words: &FeaturesWords) {
     let t = Tongue::of(ui);
     for d in model.unplaced.iter().take(MAX_UNPLACED) {
-        Text::new(t.message(&d.message).into_owned()).tone(if d.error { Tone::Bad } else { Tone::Warn }).show(ui);
+        Text::new(plain_text::refusal(&t, &d.message, None)).tone(if d.error { Tone::Bad } else { Tone::Warn }).show(ui);
     }
     let more = model.unplaced.len().saturating_sub(MAX_UNPLACED);
     if more > 0 {

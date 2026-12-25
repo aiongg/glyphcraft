@@ -172,6 +172,7 @@ pub const SETTINGS: &[SettingDef] = &[
     SettingDef { id: "appearance.color.smoothNodes.light", kind: Kind::Color, default: DefaultValue::Text("#2fa84f") },
     SettingDef { id: "appearance.displayMarkCloud", kind: Kind::Bool, default: DefaultValue::Bool(true) },
     SettingDef { id: "appearance.displayUnicodeValue", kind: Kind::Bool, default: DefaultValue::Bool(false) },
+    SettingDef { id: "appearance.featureCodes", kind: Kind::Bool, default: DefaultValue::Bool(false) },
     SettingDef { id: "appearance.guideOpacity", kind: Kind::Number { min: 0.0, max: 100.0 }, default: DefaultValue::Number(100.0) },
     SettingDef {
         id: "appearance.guideOpacity.globalGuides",
@@ -195,6 +196,7 @@ pub const SETTINGS: &[SettingDef] = &[
     SettingDef { id: "appearance.textViewWidth", kind: Kind::Number { min: 1.0, max: 100_000.0 }, default: DefaultValue::Number(10_000.0) },
     SettingDef { id: "editing.leverRatio", kind: Kind::Number { min: 1.0, max: 100.0 }, default: DefaultValue::Number(6.0) },
     SettingDef { id: "editing.powerNudge", kind: Kind::Bool, default: DefaultValue::Bool(false) },
+    SettingDef { id: "editing.moveAlongSlant", kind: Kind::Bool, default: DefaultValue::Bool(false) },
     SettingDef { id: "export.testInstallFromAutomation", kind: Kind::Bool, default: DefaultValue::Bool(false) },
     SettingDef { id: "export.ttfAutohintBinary", kind: Kind::Text, default: DefaultValue::Text("") },
     SettingDef { id: "files.compressNativeAbove", kind: Kind::Number { min: 0.0, max: 536_870_912.0 }, default: DefaultValue::Number(0.0) },
@@ -326,6 +328,13 @@ pub const SCREEN: &[ScreenDef] = &[
         "New Window Design",
         "The window with places (Glyphs, Draw, Space) instead of the one with panels. It changes when you choose OK.",
         "Window",
+        "appearance",
+    ),
+    screen(
+        "appearance.featureCodes",
+        "Show Feature Codes",
+        "Chips that switch features show the code of four letters instead of the name.",
+        "Features",
         "appearance",
     ),
     screen(
@@ -533,6 +542,7 @@ pub const SCREEN: &[ScreenDef] = &[
         "appearance",
     ),
     screen("editing.powerNudge", "Power Nudge", "Nudging a node adjusts the neighboring handles with it.", "Nodes", "editing"),
+    screen("editing.moveAlongSlant", "Move Along Slant", "The up and down keys follow the italic angle.", "Nodes", "editing"),
     screen("editing.leverRatio", "Lever Ratio", "How much lever dragging slows the pointer; 1 switches it off.", "Nodes", "editing"),
     screen("snapping.suggestActivation", "Show Suggestions", "When a drag starts to snap to suggested places.", "Snapping", "editing"),
     screen(POWER_GUIDE_KINDS, "Lines That Nodes Can Be Linked To", "A linked node moves with its line.", "Power Guides", "editing"),

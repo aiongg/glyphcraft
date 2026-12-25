@@ -38,6 +38,7 @@ use super::prefs::table::Page;
 use super::settings::SettingsDialog;
 use crate::app::catalog::{Kind, definitions, kind};
 use crate::app::notices::counted;
+use crate::app::plain_text;
 use crate::app::tongue::Tongue;
 use crate::app::{GlyphCraftApp, Msg, shortcuts};
 use crate::places::edit::kern::caret;
@@ -78,9 +79,9 @@ craft::ui::words! {
         reset: "glyphcraftShortcuts.reset" = "Reset All";
         import: "glyphcraftShortcuts.import" = "Import…";
         export: "glyphcraftShortcuts.export" = "Export…";
-        none: "glyphcraftShortcuts.none" = "Every command has its built-in shortcut.";
-        one: "glyphcraftShortcuts.one" = "One command has a shortcut of your own.";
-        own: count "glyphcraftShortcuts.own" = "{n} command has a shortcut of your own." | "{n} commands have a shortcut of your own.";
+        none: "glyphcraftShortcuts.none" = "No custom shortcuts";
+        one: "glyphcraftShortcuts.one" = "1 custom shortcut";
+        own: count "glyphcraftShortcuts.own" = "{n} custom shortcut" | "{n} custom shortcuts";
         note: "glyphcraftShortcuts.note" = "Click a command's shortcut in the list, or select a command without one, and press the keys. A shortcut needs Command, Control, Option or Shift.";
         note_pc: "glyphcraftShortcuts.notePc" = "Click a command's shortcut in the list, or select a command without one, and press the keys. A shortcut needs Ctrl, Alt or Shift.";
         /// Why a key cannot be given to a command.
@@ -157,21 +158,24 @@ fn accepts(t: &Tongue, def: &CommandDef, binding: &Binding) -> Result<(), String
     if !listed(def) {
         return Err(t.words::<ShortcutSettingsWords>().fixed.as_str().to_string());
     }
-    let chord = Chord::custom(&binding.trigger.to_string()).map_err(|why| t.message(&why).into_owned())?;
+    let chord = Chord::custom(&binding.trigger.to_string()).map_err(|why| plain_text::refusal(t, &why, None))?;
     match system(&chord) {
-        Some(found) if found.blocked => Err(t.message(found.reason).into_owned()),
+        Some(found) if found.blocked => Err(plain_text::refusal(t, found.reason, None)),
         _ => Ok(()),
     }
 }
 
-/// The commands as the dialog lists them: one that kerns at the caret says wider or closer after its name, which its arrow
-/// does not tell.
+/// The commands as the dialog lists them, in the language of the window; the search finds the English name too. One that
+/// kerns at the caret says wider or closer after its name, which its arrow does not tell.
 fn named(ui: &Ui) -> Vec<CommandDef> {
-    let words = Env::of(ui).words::<caret::KernKeyWords>();
+    let (words, t) = (Env::of(ui).words::<caret::KernKeyWords>(), Tongue::of(ui));
     let mut defs = definitions();
     for def in &mut defs {
-        if let Some(label) = caret::named(&words, &def.command.id, &def.label) {
-            def.label = label;
+        let named = t.command(&def.command.id, &def.label).into_owned();
+        let shown = caret::named(&words, &def.command.id, &named).unwrap_or_else(|| named.clone());
+        let english = std::mem::replace(&mut def.label, shown);
+        if english != named {
+            def.aliases.push(english);
         }
     }
     defs

@@ -250,7 +250,7 @@ impl Splicer<'_> {
         }
         let missing = usize::from(last - first).saturating_add(1).saturating_sub(found);
         if missing > 0 && self.warnings.len() < self.limits.diagnostics.max(1) {
-            let message = format!("the CID range \\{first}-\\{last} leaves out {missing} CID(s) the font does not have");
+            let message = format!("the CID range \\{first}-\\{last} leaves out CIDs the font does not have ({missing})");
             self.warnings.push(Diagnostic::at(path, tok.start..end, Severity::Warning, message));
         }
         Ok((end, Some(names)))

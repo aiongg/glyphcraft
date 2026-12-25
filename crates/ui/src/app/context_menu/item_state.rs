@@ -5,8 +5,8 @@
 //! | [`visible`] | Lock Path or Unlock Path, never both; a guide's Lock or Unlock, Make Global or Make Local; Guide Properties… for one editable guide; Slice Along Guide for one guide; Open Corner for a selected corner node that is not an open end; Make Node First for nodes of closed paths; Decompose Corner on a node that holds a corner component; Add Cap Component for the two nodes of one straight segment; Add Segment Component for selected segments; Add Brush for selected segments or nodes that end one; Decompose Cap, Segment Component or Brush for one selected or on a selected node; Edit Shape for one selected corner, cap, segment component or brush |
 //! | [`component_targets`] | the component section: Enable Automatic Alignment, Disable Automatic Alignment, Lock Component, Unlock Component and Flatten Components act on the selected components they change and hide when there are none |
 //! | [`label`] | Reverse Selected Contours while a path is selected, Reverse All Contours otherwise; Replace names the kind of part that is selected; Edit Shape for the glyph of each kind of attachment |
-//! | [`ready`] | Connect Nodes needs two open ends; Close Open Paths needs an open path; Decompose needs every selected component unlocked |
-//! | [`checked`] | Locked (the glyph), Measurement Guide, Reverse Paths |
+//! | [`ready`] | Connect Nodes needs two open ends; Close Open Paths needs an open path; Toggle Super Smooth needs a node between two curves or one that is super-smooth; Decompose needs every selected component unlocked |
+//! | [`checked`] | Locked (the glyph), Measurement Guide, Reverse Paths, Toggle Super Smooth |
 
 use std::collections::BTreeSet;
 
@@ -97,6 +97,7 @@ pub fn visible(scene: &Scene, selection: &Selection, id: &str) -> bool {
     let guides: Vec<_> = selection.guides.iter().filter_map(|&r| guide_drag::guide(scene, r).map(|g| (r, g))).collect();
     let guides_locked = !guides.is_empty() && guides.iter().all(|(_, g)| g.locked);
     match one_layer(id) {
+        "glyph.decomposeGlyph" => scene.layer.shapes.iter().any(|shape| matches!(shape, glyphcraft_engine::model::Shape::Component(_))),
         "path.lockPath" => !all_locked,
         "path.unlockPath" => all_locked,
         "guide.unlock" => guides_locked,
@@ -143,7 +144,7 @@ pub fn component_targets(font: Option<&Font>, scene: &Scene, selection: &Selecti
         return Some(Vec::new());
     }
     let aligned: BTreeSet<usize> =
-        font.map(|f| aligned_components_with(f, scene.data(), &scene.layer).into_iter().map(|(i, _)| i).collect()).unwrap_or_default();
+        font.map(|f| aligned_components_with(f, scene.data(), &scene.glyph, &scene.layer).into_iter().map(|(i, _)| i).collect()).unwrap_or_default();
     let locked = |i: usize| matches!(scene.layer.shapes.get(i), Some(Shape::Component(c)) if c.info.locked);
     let alignment_off = font.is_some_and(|f| f.info.settings.disables_automatic_alignment == Some(true));
     let wanted = |i: &usize| match state {
@@ -193,12 +194,29 @@ pub fn ready(scene: &Scene, selection: &Selection, id: &str) -> Result<(), Strin
             let open = target_paths(scene, selection).iter().any(|p| !p.closed && p.nodes.iter().filter(|n| n.on_curve()).count() >= 2);
             if open { Ok(()) } else { Err("none of the selected paths is open".into()) }
         }
+        "path.toggleSuperSmooth" if bends(scene, selection).is_empty() => Err("only a node between two curves can be super-smooth".into()),
         "component.decompose" => {
             let locked = |i: &usize| matches!(scene.layer.shapes.get(*i), Some(Shape::Component(c)) if c.info.locked);
             if selection.shapes.iter().any(locked) { Err("a selected component is locked: unlock it to decompose it".into()) } else { Ok(()) }
         }
         _ => Ok(()),
     }
+}
+
+/// Of each selected node that can be super-smooth or is, whether it is. A node that became one of a line stays marked.
+fn bends(scene: &Scene, selection: &Selection) -> Vec<bool> {
+    let bend = |(shape, node): (usize, usize)| {
+        let path = scene.path(shape)?;
+        let marked = path.nodes.get(node)?.is_super_smooth();
+        (marked || path.joint(node).is_some()).then_some(marked)
+    };
+    selection.on_curve_points(scene).into_iter().filter_map(bend).collect()
+}
+
+/// Whether every selected node that can be super-smooth is, so that the item takes the state away.
+pub fn super_smooth(scene: &Scene, selection: &Selection) -> bool {
+    let bends = bends(scene, selection);
+    !bends.is_empty() && bends.iter().all(|marked| *marked)
 }
 
 /// Whether every selected path has Reverse Paths on, so that the item turns it off.
@@ -218,6 +236,7 @@ pub fn checked(scene: &Scene, selection: &Selection, id: &str) -> Option<bool> {
     match id {
         "glyph.toggleLocked" => Some(scene.locked),
         "path.setReversePaths" => Some(paths_reversed(scene, selection)),
+        "path.toggleSuperSmooth" => Some(super_smooth(scene, selection)),
         "guide.toggleMeasurement" => {
             let shown: Vec<bool> = selection.guides.iter().filter_map(|&r| guide_drag::guide(scene, r)).map(|g| g.show_measurement).collect();
             Some(!shown.is_empty() && shown.iter().all(|&s| s))

@@ -49,7 +49,7 @@ craft::ui::words! {
         /// The title over the control value program.
         prep_title: "glyphcraftTtInstructions.prepTitle" = "TrueType Instructions: control value program (prep)";
         /// A program with no instructions.
-        none: "glyphcraftTtInstructions.none" = "No instructions.";
+        none: "glyphcraftTtInstructions.none" = "No instructions";
         /// A glyph program whose outline changed since it was stored.
         stale: "glyphcraftTtInstructions.stale" = "The outline changed since these instructions were stored, so export leaves them out.";
         /// The stored text does not assemble.
@@ -293,7 +293,7 @@ pub fn view(ui: &mut Ui, program: &Program, draft: &mut Option<String>, error: O
                 .escape_keeps()
                 .show(ui);
             if let Some(error) = error {
-                Text::new(t.message(error).into_owned()).shade(Shade::Muted).show(ui);
+                Text::new(plain_text::refusal(&t, error, None)).shade(Shade::Muted).show(ui);
             }
             Row::new().show(ui, |ui, _| {
                 if Button::new(words.parse.clone()).id(control_id("parse")).tooltip(words.parse_tip.clone()).show(ui).clicked() {
@@ -316,7 +316,7 @@ pub fn view(ui: &mut Ui, program: &Program, draft: &mut Option<String>, error: O
             Text::new(words.stale.clone()).show(ui);
         }
         if let Some(broken) = &program.broken {
-            Text::new(words.broken.fill(&[("error", &t.message(broken.as_str()))])).show(ui);
+            Text::new(words.broken.fill(&[("error", &plain_text::reason(&t, broken.as_str(), None))])).show(ui);
         }
         Stack::new().scroll(craft::ui::contract::Scroll::vertical()).show(ui, |ui, _| {
             for line in &program.listing {

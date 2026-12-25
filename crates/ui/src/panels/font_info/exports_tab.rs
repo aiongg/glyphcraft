@@ -59,6 +59,7 @@ use super::param_value::number_json;
 use super::{param_order, rows, tools_menu};
 use crate::app::Msg;
 use crate::app::models::font_exports::{ExportFields, ExportsModel, Flag, MAX_WARNINGS_SHOWN, PLUS_MENU, WEIGHT_CLASSES, WIDTH_CLASSES};
+use crate::app::plain_text;
 use crate::app::tongue::Tongue;
 use crate::icons;
 use crate::shell::font_info::{InfoDialog, Target, open_params};
@@ -340,7 +341,7 @@ fn general(ui: &mut Ui, f: &ExportFields, selected: &[usize], words: &ExportsWor
             });
         }
         for warning in f.warnings.iter().take(MAX_WARNINGS_SHOWN) {
-            Text::new(Tongue::of(ui).message(warning).into_owned()).tone(Tone::Warn).show(ui);
+            Text::new(plain_text::refusal(&Tongue::of(ui), warning, None)).tone(Tone::Warn).show(ui);
         }
         if f.warnings.len() > MAX_WARNINGS_SHOWN {
             Text::new(words.more_extrapolated.clone()).tone(Tone::Warn).show(ui);

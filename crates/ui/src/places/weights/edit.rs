@@ -76,7 +76,7 @@ impl Edit<'_> {
             return self.shift(side, delta);
         }
         let font = &self.doc.font;
-        let mut free = links::release(font, &[(self.glyph.into(), side)], |n, m, s| room(font, n, m, s), self.label);
+        let mut free = links::release(font, self.links, &[(self.glyph.into(), side)], |n, m, s| room(font, n, m, s), self.label);
         let moved = self.shift_with(&self.links.without(self.glyph, side), side, delta)?;
         if let (Some(Value::Array(steps)), Some(Value::Array(more))) = (free.params.get_mut("steps"), moved.params.get("steps")) {
             steps.extend(more.iter().cloned());

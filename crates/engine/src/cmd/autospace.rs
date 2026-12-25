@@ -49,6 +49,7 @@ use glyphcraft_spacing::{self as spacing, Field, SIDEBEARING_RANGE, Scope, WIDTH
 use serde_json::{Map, Value, json};
 
 use super::common::{self, in_range, master_metrics};
+use super::hold_parts::hold_parts;
 use super::shared::{shift_layer, shift_with_right_edge};
 use super::*;
 use crate::EngineError;
@@ -83,7 +84,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Auto Space",
             ["Glyph"],
             None,
-            "{glyphs?: [names] (default: every exported letter and figure), masters?: [master ids] (default: every master), method?: 'optical' | 'tight' | 'custom' (default: the setting spacing.autoSpaceMethod, optical unless set), model?: 'classes' (default) | 'area' (optical), references?: [names] of glyphs that are spaced already, to take spacing from besides n, o and v (capitals and figures: H, O and V; model classes, at most 256), step?: units between profile samples (optical, default 5, at least 1), depth?: units the profile is clipped to inward from its extreme (optical, default 15% of the x-height, 10% with model area), area?: the white beside a straight side in units (optical, default what the font's n, or H for capitals and figures, has; with model area calibrated with the depth weight on n, o and v, or H, O and V), separation?: white between two straight neighbors in units, twice `area` (give one of the two), distance?: units added to each sidebearing (optical, default 0, minus is tighter; not with `area` or `separation`): a difference from what n, or H for capitals and figures, has in each master, those glyphs and the references moving along; a master with none of n, o, v, H, O and V is left out and listed in `skipped`, percentOfUpm?: both sidebearings in percent of the em (custom; default: the setting spacing.autoSpacePercent, 5 unless set), min?: smallest sidebearing, max?: largest sidebearing, beam?: height to measure at (tight and custom)} set the left and right sidebearings of each glyph's master layers from their shapes. Optical measures the side profiles over the band from the baseline to the x-height (cap height for capitals and figures), overshoots included. Model classes gives each side the spacing of the control side of the most similar shape, corrected for the difference; n, o and v (H, O and V) and the references keep their spacing. Without any of them in the master it uses model area, which needs `area`. Model area makes each side's white equal to the area: the distance from the advance edge to the side's extreme plus the weight times the mean depth of its profile clipped to `depth`. Tight sets both sidebearings to 0, custom to a share of the em. Sidebearings are whole units. A side with a metrics key keeps its value; layers with a width key, under automatic alignment, empty, or without ink in the band are skipped, as are locked glyphs and masters that take their widths from another → {method: the method used, glyphs: [names changed], values: {glyph: {master id: {left, right}}}, models: {master id: 'classes' | 'area'}, areas: {master id: {lowercase, capitals}} (the white beside a straight side), weights: {master id: {lowercase, capitals}} (model area), classes: {glyph: {master id: {left, right}}} (model classes: the control side taken, as `n left`; a side with a metrics key has none), skipped: [{glyph?, layer, reason}]}",
+            "{glyphs?: [names] (default: every exported letter and figure), masters?: [master ids] (default: every master), method?: 'optical' | 'tight' | 'custom' (default: the setting spacing.autoSpaceMethod, optical unless set), model?: 'classes' (default) | 'area' (optical), references?: [names] of glyphs that are spaced already, to take spacing from besides n, o and v (capitals and figures: H, O and V; model classes, at most 256), step?: units between profile samples (optical, default 5, at least 1), depth?: units the profile is clipped to inward from its extreme (optical, default 15% of the x-height, 10% with model area), area?: the white beside a straight side in units (optical, default what the font's n, or H for capitals and figures, has; with model area calibrated with the depth weight on n, o and v, or H, O and V), separation?: white between two straight neighbors in units, twice `area` (give one of the two), distance?: units added to each sidebearing (optical, default 0, minus is tighter; not with `area` or `separation`): a difference from what n, or H for capitals and figures, has in each master, those glyphs and the references moving along; a master with none of n, o, v, H, O and V is left out and listed in `skipped`, percentOfUpm?: both sidebearings in percent of the em (custom; default: the setting spacing.autoSpacePercent, 5 unless set), min?: smallest sidebearing, max?: largest sidebearing, beam?: height to measure at (tight and custom), keepComposites?: bool (default false)} set the left and right sidebearings of each glyph's master layers from their shapes. Optical measures the side profiles over the band from the baseline to the x-height (cap height for capitals and figures), overshoots included. Model classes gives each side the spacing of the control side of the most similar shape, corrected for the difference; n, o and v (H, O and V) and the references keep their spacing. Without any of them in the master it uses model area, which needs `area`. Model area makes each side's white equal to the area: the distance from the advance edge to the side's extreme plus the weight times the mean depth of its profile clipped to `depth`. Tight sets both sidebearings to 0, custom to a share of the em. With `keepComposites`, components placed by hand that show a changed glyph are moved back by as much, so that the glyphs holding them keep their drawing. Sidebearings are whole units. A side with a metrics key keeps its value; layers with a width key, under automatic alignment, empty, or without ink in the band are skipped, as are locked glyphs and masters that take their widths from another → {method: the method used, glyphs: [names changed], values: {glyph: {master id: {left, right}}}, models: {master id: 'classes' | 'area'}, areas: {master id: {lowercase, capitals}} (the white beside a straight side), weights: {master id: {lowercase, capitals}} (model area), classes: {glyph: {master id: {left, right}}} (model classes: the control side taken, as `n left`; a side with a metrics key has none), skipped: [{glyph?, layer, reason}]}",
             has_doc,
             auto_space
         )
@@ -546,8 +547,16 @@ fn optical_whites(
 }
 
 /// The new sidebearings of one layer, or why it is skipped.
-fn plan_layer(font: &Font, g: &Glyph, l: &Layer, capital: bool, ms: &MasterSpacing, opts: &Options) -> std::result::Result<Plan, String> {
-    if spacing::derives_metrics(font, l) {
+fn plan_layer(
+    font: &Font,
+    data: &GlyphData,
+    g: &Glyph,
+    l: &Layer,
+    capital: bool,
+    ms: &MasterSpacing,
+    opts: &Options,
+) -> std::result::Result<Plan, String> {
+    if spacing::derives_metrics(font, data, g, l) {
         return Err("automatic alignment sets its metrics".into());
     }
     if spacing::effective_key(g, l, Field::Width).is_some() {
@@ -632,6 +641,7 @@ fn auto_space(s: &mut Session, v: &Value) -> Result<Value> {
     };
     let font = s.font()?;
     let opts = options(&p, font, &defaults)?;
+    let keep = p.bool_or("keepComposites", false)?;
     let names = match p.opt_glyphs("glyphs", font)? {
         Some(n) if n.is_empty() => return Err(p.bad("`glyphs` is empty")),
         Some(n) => n,
@@ -697,7 +707,7 @@ fn auto_space(s: &mut Session, v: &Value) -> Result<Value> {
                     skip(&mut skipped, Some(name), Some(id), "the glyph has no layer for this master");
                     continue;
                 };
-                let plan = match plan_layer(font, g, l, *capital, &ms, &opts) {
+                let plan = match plan_layer(font, &data, g, l, *capital, &ms, &opts) {
                     Ok(plan) => plan,
                     Err(reason) => {
                         skip(&mut skipped, Some(name), Some(id), reason);
@@ -724,6 +734,10 @@ fn auto_space(s: &mut Session, v: &Value) -> Result<Value> {
                 shift_with_right_edge(l, plan.shift, both).map_err(|e| p.bad(format!("glyph `{name}`: {e}")))?;
                 l.width = plan.width;
                 follow_width(l, before, both);
+                drop(gm);
+                if keep {
+                    hold_parts(font, &data, name, id, plan.shift).map_err(|e| p.bad(e))?;
+                }
                 if seen.insert(name.as_str()) {
                     changed.push(name.clone());
                 }
@@ -758,6 +772,7 @@ fn left_share(p: &Params) -> Result<f64> {
 fn center_in_width(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("spacing.centerInWidth", v)?;
     let font = s.font()?;
+    let data = s.glyph_data()?;
     let scope = common::scope(&p, font)?;
     let share = left_share(&p)?;
     let names = bases_first(font, scope.glyphs);
@@ -785,7 +800,7 @@ fn center_in_width(s: &mut Session, v: &Value) -> Result<Value> {
                     skip(&mut skipped, Some(name), Some(id), "the glyph has no such layer");
                     continue;
                 };
-                if spacing::derives_metrics(font, l) {
+                if spacing::derives_metrics(font, &data, g, l) {
                     skip(&mut skipped, Some(name), Some(id), "automatic alignment sets its metrics");
                     continue;
                 }
@@ -909,6 +924,7 @@ fn clear_key(g: &mut Glyph, id: &str, field: Field) {
 fn copy_metrics(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("edit.copyMetrics", v)?;
     let font = s.font()?;
+    let data = s.glyph_data()?;
     let from = p.str("from")?;
     let source = font.glyph(from).ok_or_else(|| p.bad(format!("`from`: there is no glyph `{from}`")))?;
     let what = what_list(&p)?;
@@ -964,7 +980,7 @@ fn copy_metrics(s: &mut Session, v: &Value) -> Result<Value> {
                     skip(&mut skipped, Some(name), Some(id), "the glyph has no such layer");
                     continue;
                 };
-                if horizontal && spacing::derives_metrics(font, l) {
+                if horizontal && spacing::derives_metrics(font, &data, g, l) {
                     skip(&mut skipped, Some(name), Some(id), "automatic alignment sets its metrics");
                     continue;
                 }

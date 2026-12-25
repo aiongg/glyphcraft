@@ -10,7 +10,7 @@ use glyphcraft_model::attach::is_cap_name;
 
 use crate::places::PlaceCx;
 use crate::places::change::plan;
-use crate::places::change::steps::{Kind, Step, is_shape, replaces};
+use crate::places::change::steps::{Kind, PATTERNS, Step, is_shape, replaces};
 use crate::places::kit::panel::Choice;
 use crate::places::shared::cell;
 use crate::places::shared::doc::Doc;
@@ -29,6 +29,8 @@ pub enum What<'a> {
     From,
     /// What can take the place of this part.
     To(&'a str),
+    /// What a glyph can be spaced like, beside [`PATTERNS`].
+    Any,
 }
 
 /// What a field shows.
@@ -71,6 +73,7 @@ impl Lists {
             // A part that no glyph uses any more is still one that could be replaced.
             What::From => (there && self.used(&doc.font).contains_key(now), !there),
             What::To(from) => (there && replaces(now, from), true),
+            What::Any => (there, true),
         };
         let beside = if offered { "" } else { now };
         let (nth, part) = match what {
@@ -78,6 +81,7 @@ impl Lists {
             What::Accent => (1, ""),
             What::From => (2, ""),
             What::To(from) => (3, from),
+            What::Any => (4, ""),
         };
         let key = (nth, part.to_string(), beside.to_string());
         if let Some(offer) = self.made.get(&key) {
@@ -115,6 +119,10 @@ impl Lists {
                 names().filter_map(|name| Some(choice(name, cx.app.tongue.count(*used.get(&**name)?)))).collect()
             }
             What::To(from) => names().filter(|name| replaces(name, from)).map(signed).collect(),
+            What::Any => {
+                let fits = |name: &&Arc<str>| !name.starts_with('_') && !PATTERNS.contains(&&***name);
+                doc.order.letters().map(|entry| &entry.name).filter(fits).map(signed).collect()
+            }
         }
     }
 

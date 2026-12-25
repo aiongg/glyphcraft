@@ -85,7 +85,7 @@ pub(super) fn drawing(s: &Session, id: &str, subject: &Subject<'_>, scale: f64, 
     let drawing = ext
         .reporter_cache
         .get_or_run(key, || {
-            let input = LayerInput::from_layer(font, glyph, layer)?.with_view(scale, true).to_json()?;
+            let input = LayerInput::of_outline(font, glyph, layer)?.with_view(scale, true).to_json()?;
             let params = serde_json::to_vec(&params).map_err(|e| glyphcraft_plugins::Error::Output(e.to_string()))?;
             let out = plugin.call_limited(&input, &params, &Limits::for_kind(Kind::Reporter))?;
             Drawing::parse(&out)

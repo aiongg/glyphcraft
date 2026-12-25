@@ -22,6 +22,7 @@ pub const MAX_CELL_SIZE: f64 = 512.0;
 pub const LABEL_MIN_CELL: f64 = 64.0;
 /// Makes another form of a letter and the feature that switches it on.
 pub const ALTERNATE: &str = "glyph.makeAlternate";
+pub const LIGATURE: &str = "glyph.makeLigature";
 /// Longest search term, in bytes (`fontView.queryGlyphs` refuses longer ones).
 pub const MAX_SEARCH_BYTES: usize = 1024;
 /// The fields a search can be limited to.
@@ -291,6 +292,14 @@ craft::ui::words! {
         left_out: count "glyphcraftNotice.leftOut" = "{n} skipped" | "{n} skipped";
         /// The other forms that were made, after the set that switches them on.
         alternates: template "glyphcraftNotice.alternates" = "Stylistic Set {set} ({feature}): {names}";
+        /// After Make Ligature: the glyph that is new or got its rule, and the feature of the rule.
+        ligature: template "glyphcraftNotice.ligature" = "Ligature {glyph} in {feature}";
+        /// The font had the glyph and its rule.
+        ligature_there: template "glyphcraftNotice.ligatureThere" = "Already a ligature: {glyph} in {feature}";
+        /// Programs leave the feature off until somebody turns it on.
+        off: "glyphcraftNotice.offByDefault" = "off by default";
+        /// The added ligatures in such a feature.
+        off_names: template "glyphcraftNotice.offByDefaultNames" = "off by default: {names}";
     }
 }
 
@@ -313,13 +322,24 @@ pub fn incompatible_notice(t: &Tongue, id: &str, reply: &Value) -> Option<String
     Some(t.words::<NoticeWords>().incompatible.fill(&[("names", listed(&names).as_str())]))
 }
 
-/// `Stylistic Set 1 (ss01): O.ss01, A.ss01`: the forms Make an Alternate made and the feature that switches them on.
+/// `Stylistic Set 1 (ss01): O.ss01, A.ss01`: the forms Make Alternate made and the feature that switches them on.
 fn alternates_notice(t: &Tongue, id: &str, reply: &Value) -> Option<String> {
     let feature = reply.get("feature").and_then(Value::as_str).filter(|_| id == ALTERNATE)?;
     let names: Vec<&str> = reply.get("glyphs")?.as_array()?.iter().filter_map(Value::as_str).collect();
     let set = feature.trim_start_matches("ss").trim_start_matches('0');
     let names = (!names.is_empty()).then(|| listed(&names))?;
     Some(t.words::<NoticeWords>().alternates.fill(&[("set", set), ("feature", feature), ("names", names.as_str())]))
+}
+
+/// `Ligature t_t.liga in Ligatures`: what Make Ligature made, or found.
+fn ligature_notice(t: &Tongue, id: &str, reply: &Value) -> Option<String> {
+    let text = |key: &str| reply.get(key).and_then(Value::as_str);
+    let (glyph, feature) = (text("glyph").filter(|_| id == LIGATURE)?, text("feature")?);
+    let is = |key: &str| reply.get(key).and_then(Value::as_bool).unwrap_or_default();
+    let words = t.words::<NoticeWords>();
+    let said = if is("made") || is("ruled") { &words.ligature } else { &words.ligature_there };
+    let said = said.fill(&[("glyph", glyph), ("feature", &crate::places::kit::panel::short_name(t, feature))]);
+    Some(if is("off") { because(t, &said, words.off.as_str()) } else { said })
 }
 
 /// [`incompatible_notice`] of `command`, or of the steps of a batch.
@@ -358,7 +378,7 @@ pub(crate) fn width_kept_notice(t: &Tongue, reply: &Value) -> Option<String> {
 }
 
 /// `A, B`, with at most [`MAX_NOTICE_NAMES`] names.
-fn listed(names: &[&str]) -> String {
+pub(crate) fn listed(names: &[&str]) -> String {
     let mut list = names.iter().take(MAX_NOTICE_NAMES).copied().collect::<Vec<_>>().join(", ");
     if names.len() > MAX_NOTICE_NAMES {
         list.push_str(", …");
@@ -453,6 +473,10 @@ pub fn added_notice(t: &Tongue, id: &str, reply: &Value) -> Option<String> {
     if said.is_empty() {
         return None;
     }
+    let hidden: Vec<&str> = reply.get("offByDefault").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).collect();
+    if !hidden.is_empty() {
+        said.push(words.off_names.fill(&[("names", listed(&hidden).as_str())]));
+    }
     let said = said.join(", ");
     // The menu row says it in the submenu Import.
     Some(if id == OUTLINES { t.of_command(&t.name("Import Outlines"), &said) } else { of_command(t, id, &said) })
@@ -485,14 +509,16 @@ impl GlyphCraftApp {
         }
         let made = results(&command.id, reply);
         if !made.is_empty() {
-            if let Some(first) = made.first().filter(|_| command.id == ALTERNATE) {
-                crate::places::frame::go_to_made(self, first);
+            if let Some(copies) = reply.get("copies").filter(|_| command.id == ALTERNATE) {
+                crate::places::frame::show_alternates(self, copies);
             }
             self.select_and_reveal(made);
         }
         let font = self.session.font().ok();
         let added = |t: &Tongue| {
-            let added = added_notice(t, &command.id, reply).or_else(|| alternates_notice(t, &command.id, reply))?;
+            let added = added_notice(t, &command.id, reply)
+                .or_else(|| alternates_notice(t, &command.id, reply))
+                .or_else(|| ligature_notice(t, &command.id, reply))?;
             // What a save in the document's format would lose is said too.
             Some(match notices::written(t, font, &command.id, reply) {
                 Some(warning) => format!("{added} · {warning}"),

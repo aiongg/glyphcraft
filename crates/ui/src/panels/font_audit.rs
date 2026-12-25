@@ -35,6 +35,7 @@ use serde_json::{Value, json};
 use crate::app::Msg;
 use crate::app::models::font_audit::{AuditGroup, AuditList, Entry as AuditEntry, FontAuditModel};
 use crate::app::notices::counted;
+use crate::app::plain_text;
 use crate::app::tongue::Tongue;
 use crate::shell::font_audit::run::{GROUP_BY, GROUPS, SEVERITIES, TARGETS};
 use crate::shell::font_audit::{EXPORT_FORMATS, MAX_TEXT};
@@ -329,7 +330,7 @@ fn summary(ui: &mut Ui, words: &FontAuditWords, model: &FontAuditModel) {
         Text::new(text).show(ui);
     }
     for w in &model.warnings {
-        Text::new(t.message(w).into_owned()).shade(Shade::Muted).show(ui);
+        Text::new(plain_text::refusal(&t, w, None)).shade(Shade::Muted).show(ui);
     }
 }
 
@@ -460,7 +461,7 @@ impl DisplayOrder<String> for Tree<'_> {
 
     fn text(&self, at: usize) -> Option<Cow<'_, str>> {
         let entry = self.entry(at)?;
-        let message = self.0.row(entry).map(|r| self.1.message(&r.message));
+        let message = self.0.row(entry).map(|r| Cow::Owned(plain_text::reason(&self.1, &r.message, None)));
         message.or_else(|| self.0.group(entry).map(|g| if g.by == "check" { self.1.name(&g.name) } else { Cow::Borrowed(g.name.as_str()) }))
     }
 
@@ -525,7 +526,8 @@ fn results(ui: &mut Ui, words: &FontAuditWords, model: &FontAuditModel, sent: &m
                     .group(entry)
                     .map_or_else(|| ListRow::new(String::new()), |g| ListRow::new(group_title(words, &t, g)).section_heading().group(g.open));
             };
-            let mut message = t.message(&r.message).into_owned();
+            // Many begin with the bare name of a glyph.
+            let mut message = plain_text::reason(&t, &r.message, None);
             if r.ignored {
                 message = words.ignored_mark.fill(&[("message", &message)]);
             }
@@ -586,7 +588,7 @@ fn details(ui: &mut Ui, words: &FontAuditWords, model: &FontAuditModel) {
     let t = Tongue::of(ui);
     Text::new(t.name(&d.label).into_owned()).show(ui);
     if !d.description.is_empty() {
-        Text::new(t.message(&d.description).into_owned()).shade(Shade::Muted).show(ui);
+        Text::new(plain_text::refusal(&t, &d.description, None)).shade(Shade::Muted).show(ui);
     }
     let place: Vec<String> = d.location.iter().map(|p| location_text(words, &p.kind, &p.value)).collect();
     if !place.is_empty() {
@@ -610,10 +612,10 @@ fn details(ui: &mut Ui, words: &FontAuditWords, model: &FontAuditModel) {
             Text::new(words.nothing_changes.clone()).shade(Shade::Muted).show(ui);
         }
         for line in &d.planned {
-            Text::new(t.message(line).into_owned()).show(ui);
+            Text::new(plain_text::refusal(&t, line, None)).show(ui);
         }
         for line in &d.skipped {
-            Text::new(words.skipped_step.fill(&[("why", &t.message(line))])).shade(Shade::Muted).show(ui);
+            Text::new(words.skipped_step.fill(&[("why", &plain_text::reason(&t, line, None))])).shade(Shade::Muted).show(ui);
         }
     }
 }

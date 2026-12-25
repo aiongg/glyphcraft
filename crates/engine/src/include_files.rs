@@ -45,6 +45,7 @@ use std::sync::Arc;
 use glyphcraft_compile::live::feature_code;
 pub use glyphcraft_fea::IncludeTexts;
 use glyphcraft_fea::{IncludedFile, Limits, VirtualFiles, included_files};
+use glyphcraft_model::Font;
 use serde_json::{Map, Value, json};
 
 use crate::cmd::features_compile::positions;
@@ -321,9 +322,28 @@ fn folder(doc: &DocState) -> Option<PathBuf> {
     doc.path.as_deref().and_then(crate::cmd::source_feature_dir)
 }
 
+/// The names and texts of the files the code of `font` includes, `path` being the font's file and `changed` the texts that
+/// stand for files changed here. They are read now, as a compile reads them; without an include nothing is. A file that
+/// cannot be read is left out.
+pub(crate) fn texts(font: &Font, path: Option<&Path>, changed: &IncludeTexts) -> Vec<(String, Arc<str>)> {
+    let files = included_by(font, path.and_then(crate::cmd::source_feature_dir), changed);
+    files.into_iter().filter_map(|file| Some((file.name, file.text.ok()?))).collect()
+}
+
+/// [`texts`] of the active document's code.
+pub(crate) fn active_texts(s: &Session) -> Result<Vec<(String, Arc<str>)>> {
+    let doc = s.doc()?;
+    Ok(texts(&doc.font, doc.path.as_deref(), doc.changed_includes()))
+}
+
 /// The files the code of `doc` includes, read from the folder `dir`.
 fn included(doc: &DocState, dir: Option<PathBuf>) -> Vec<IncludedFile> {
-    let code: Vec<&str> = feature_code(&doc.font).filter(|code| code.contains("include")).collect();
+    included_by(&doc.font, dir, doc.changed_includes())
+}
+
+/// [`included`] for the code of `font`, with the texts `changed` in place of their files.
+fn included_by(font: &Font, dir: Option<PathBuf>, changed: &IncludeTexts) -> Vec<IncludedFile> {
+    let code: Vec<&str> = feature_code(font).filter(|code| code.contains("include")).collect();
     if code.is_empty() {
         return Vec::new();
     }
@@ -334,7 +354,7 @@ fn included(doc: &DocState, dir: Option<PathBuf>) -> Vec<IncludedFile> {
     if let Some(check) = file_access::include_check() {
         code = code.with_include_check(check);
     }
-    code = code.with_include_texts(doc.changed_includes().clone());
+    code = code.with_include_texts(changed.clone());
     included_files(&code, &Limits::default())
 }
 

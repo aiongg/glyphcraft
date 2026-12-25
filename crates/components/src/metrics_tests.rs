@@ -355,11 +355,11 @@ fn a_change_of_a_master_moves_no_part_placed_by_hand() {
         ("icon", |m| m.icon = Some("Light".into())),
         ("visible", |m| m.visible = !m.visible),
         ("name parts", |m| m.name_parts = NameParts { weight: Some("Heavy".into()), ..NameParts::default() }),
-        ("stems", |m| m.stem_values = vec![88.0]),
-        ("numbers", |m| m.number_values = vec![7.0]),
+        ("stems", |m| m.stem_values = glyphcraft_model::Keyed::as_read(vec![88.0])),
+        ("numbers", |m| m.number_values = glyphcraft_model::Keyed::as_read(vec![7.0])),
         ("zones", |m| m.zones = vec![AlignmentZone { pos: 500.0, size: 12.0 }]),
         ("guides", |m| m.guides = vec![Guide { y: 123.0, ..Guide::default() }]),
-        ("metrics, the angle among them", |m| m.metric_values = vec![MetricValue { pos: 12.0, over: 3.0 }; 8]),
+        ("metrics, the angle among them", |m| m.metric_values = glyphcraft_model::Keyed::as_read(vec![MetricValue { pos: 12.0, over: 3.0 }; 8])),
         ("parameters", |m| m.params.set("typoAscender", Value::String(Str::new("751")))),
         ("user data", |m| {
             m.user_data.0.insert("com.example", Value::Bool(true));
@@ -394,7 +394,7 @@ fn notes_colors_guides_and_hints_move_no_part() {
         ("color", |g| g.info.color = Some(ColorLabel::Index(3))),
         ("export", |g| g.export = false),
         ("guides", |g| g.layers[0].info.guides.push(Guide { y: 10.0, ..Guide::default() })),
-        ("hints", |g| g.layers[0].info.hints.push(Hint { family: Family::Glyphs, value: Value::Bool(true) })),
+        ("hints", |g| g.layers[0].info.hints.push(Hint::new(Family::Glyphs, Value::Bool(true)))),
     ];
     let moving: [(&str, Change); 3] = [
         ("width", |g| g.layers[0].width += 10.0),
@@ -515,6 +515,8 @@ fn mixed() -> Font {
         composite("A.loose.ss01", vec![part("A.loose")]),
     ]);
     f.glyphs.get_mut("A.loose").unwrap().layers[0].width = 777.0;
+    // The glyph data has it as a symbol, and a symbol alone on its layer gives no width.
+    f.glyphs.get_mut("A.circled").unwrap().info.category = Some("Letter".into());
     let all: Vec<String> = f.glyphs.iter().map(|g| g.name.clone()).collect();
     let mut f = realign_glyphs(f, &built_in(), &all).unwrap();
     let mut second = f.masters[0].clone();

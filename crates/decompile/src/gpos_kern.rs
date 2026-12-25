@@ -666,19 +666,40 @@ impl<'a> Reader<'a> {
         }
     }
 
-    /// Warnings for what was skipped or cut while reading.
+    /// Warnings for what was skipped or cut while reading. `fea::PARTIAL_KERNING` and
+    /// `fea::CONTEXTUAL_NOT_READ` find them by their words.
     fn warn(&self, warnings: &mut Vec<String>) {
         if self.contextual > 0 {
-            warnings.push(format!("{} kerning lookups that are not pair lookups (contextual kerning) were not read", self.contextual));
+            warnings.push(format!(
+                "{} {lookups}",
+                self.contextual,
+                lookups = glyphcraft_model::noun(
+                    self.contextual,
+                    "kerning lookup that is not a pair lookup (contextual kerning) was not read",
+                    "kerning lookups that are not pair lookups (contextual kerning) were not read"
+                )
+            ));
         }
         if self.skipped_classes > 0 {
-            warnings.push(format!("{} kerning class tables with more than {MAX_CLASS_RECORDS} class pairs were skipped", self.skipped_classes));
+            warnings.push(format!(
+                "{} kerning class {tables} more than {MAX_CLASS_RECORDS} class pairs",
+                self.skipped_classes,
+                tables = glyphcraft_model::noun(self.skipped_classes, "table was skipped: it has", "tables were skipped: they have")
+            ));
         }
         if self.unreadable > 0 {
-            warnings.push(format!("{} damaged kerning lookups or subtables were skipped", self.unreadable));
+            warnings.push(format!(
+                "{} damaged kerning {lookups} skipped",
+                self.unreadable,
+                lookups = glyphcraft_model::noun(self.unreadable, "lookup or subtable was", "lookups or subtables were")
+            ));
         }
         if self.conflicts > 0 {
-            warnings.push(format!("{DIFFERS}: {} pairs have another value in a second script, and the first was read", self.conflicts));
+            warnings.push(format!(
+                "{DIFFERS}: {} {pairs} another value in a second script, and the first was read",
+                self.conflicts,
+                pairs = glyphcraft_model::noun(self.conflicts, "pair has", "pairs have")
+            ));
         }
         if self.by_language {
             warnings.push(format!("{DIFFERS}: a language of a script has kerning of its own"));

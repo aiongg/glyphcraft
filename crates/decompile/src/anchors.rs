@@ -754,8 +754,15 @@ pub(crate) fn apply(found: &Found, dropped: &HashSet<u16>, d: &mut Decompiled) {
         d.warnings.push(format!("mark attachment that stays feature code instead of anchors: GPOS {}{more}", shown.join("; ")));
     }
     if found.approximate > 0 {
-        d.warnings
-            .push(format!("{} anchors placed on a contour point or adjusted by device tables were read as their x and y only", found.approximate));
+        d.warnings.push(format!(
+            "{} {anchors}",
+            found.approximate,
+            anchors = glyphcraft_model::noun(
+                found.approximate,
+                "anchor placed on a contour point or adjusted by device tables was read as its x and y only",
+                "anchors placed on a contour point or adjusted by device tables were read as their x and y only"
+            )
+        ));
     }
 
     let mut per_glyph: BTreeMap<u16, Vec<(&str, Pos)>> = BTreeMap::new();
@@ -819,10 +826,24 @@ pub(crate) fn apply(found: &Found, dropped: &HashSet<u16>, d: &mut Decompiled) {
     }
     Arc::make_mut(&mut d.font.info).params.set(PROPAGATE_ANCHORS, Value::Bool(false));
     if between > 0 {
-        d.warnings.push(format!("{between} anchor coordinates that also change between the glyph's layers were read at the layers only"));
+        d.warnings.push(format!(
+            "{between} {coordinates}",
+            coordinates = glyphcraft_model::noun(
+                between,
+                "anchor coordinate that also changes between the glyph's layers was read at the layers only",
+                "anchor coordinates that also change between the glyph's layers were read at the layers only"
+            )
+        ));
     }
     if unvaried > 0 && !axes.is_empty() {
-        d.warnings.push(format!("{unvaried} anchor coordinates that vary could not be worked out at a master and keep the default position"));
+        d.warnings.push(format!(
+            "{unvaried} {coordinates}",
+            coordinates = glyphcraft_model::noun(
+                unvaried,
+                "anchor coordinate that varies could not be worked out at a master and keeps the default position",
+                "anchor coordinates that vary could not be worked out at a master and keep the default position"
+            )
+        ));
     }
 }
 
@@ -971,7 +992,15 @@ fn preliminary(category: Option<&str>, sub: Option<&str>) -> Option<u16> {
 /// anchors count. `leaving` are glyphs open removes, whose classes say nothing.
 pub(crate) fn apply_gdef(gdef: &GdefFound, leaving: &LayerGlyphs, d: &mut Decompiled) -> GdefGiven {
     if gdef.approximate > 0 {
-        d.warnings.push(format!("{} ligature carets adjusted by device tables were read as their position only", gdef.approximate));
+        d.warnings.push(format!(
+            "{} {carets}",
+            gdef.approximate,
+            carets = glyphcraft_model::noun(
+                gdef.approximate,
+                "ligature caret adjusted by device tables was read as its position only",
+                "ligature carets adjusted by device tables were read as their position only"
+            )
+        ));
     }
     let copies =
         gdef.carets.iter().map(|(g, list)| list.len().saturating_mul(d.font.glyphs.as_arcs().get(usize::from(*g)).map_or(0, |g| g.layers.len())));
@@ -1001,7 +1030,14 @@ pub(crate) fn apply_gdef(gdef: &GdefFound, leaving: &LayerGlyphs, d: &mut Decomp
         wrote = true;
     }
     if unvaried > 0 && !axes.is_empty() {
-        d.warnings.push(format!("{unvaried} ligature carets that vary could not be worked out at a master and keep the default position"));
+        d.warnings.push(format!(
+            "{unvaried} {carets}",
+            carets = glyphcraft_model::noun(
+                unvaried,
+                "ligature caret that varies could not be worked out at a master and keeps the default position",
+                "ligature carets that vary could not be worked out at a master and keep the default position"
+            )
+        ));
     }
     if wrote {
         Arc::make_mut(&mut d.font.info).params.set(PROPAGATE_ANCHORS, Value::Bool(false));

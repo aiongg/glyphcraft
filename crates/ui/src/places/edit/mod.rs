@@ -11,6 +11,8 @@
 //! | [`zoom`] | the zoom in percent and what to fit, in the row at the bottom of the window |
 //! | [`tool`] | what a tool is, and the list of them |
 //! | [`again`] | the way back to the glyph one let go of |
+//! | [`alternate`] | Make Alternate: the new form in the place of its letter |
+//! | [`ligature`] | Make Ligature: the letters it joins, its menu, and what undo brings back |
 //! | [`lacks`] | the characters of a text that the font lacks, and the buttons that add them |
 //! | [`missing`] | the row over the axes: what is missing of a glyph whose masters don't match, and its repair |
 //! | [`undone`] | undo and redo bring what they change into view |
@@ -31,6 +33,7 @@
 
 mod again;
 pub mod alone;
+pub mod alternate;
 pub mod asked;
 mod bar;
 pub mod checks;
@@ -45,6 +48,7 @@ mod label;
 pub mod lacks;
 pub mod lay;
 pub mod layers;
+pub mod ligature;
 pub mod missing;
 pub mod outline;
 mod pane;
@@ -76,6 +80,7 @@ use craft::ui::runtime::windows::WindowHost;
 use egui::layers::ShapeIdx;
 use egui::{Align2, Color32, Event, Id, Key, LayerId, Modifiers, Painter, PointerButton, Pos2, Rect, Response, Shape, Stroke, Ui, Vec2, pos2, vec2};
 use glyphcraft_engine::color::layers::{GlyphColor, glyph_color};
+use glyphcraft_engine::font_changes::{ChangeKind, FontChange};
 use glyphcraft_engine::{DocState, font_record};
 use glyphcraft_model::{Font, metric};
 use glyphcraft_textlayout::Item;
@@ -105,6 +110,7 @@ use super::shared::weights::Weight;
 use super::shared::words::Words;
 use super::tokens::{Look, font, gap, size};
 use super::{Place, PlaceCx, PlaceDef, Press, Reads};
+use crate::app::carry::{NO_GLYPH, Names};
 use crate::app::catalog::SELECT_TOOL;
 use crate::app::plain_text;
 use crate::app::timing::time;
@@ -380,6 +386,10 @@ pub struct Canvas {
     undone: Option<undone::Undone>,
     /// Where the labels of the lines stand on the screen, as they were painted last.
     labelled: Vec<Rect>,
+    /// Those of them that let the held letter have the pointer where it reaches into them, as an accent does, and the point of it the
+    /// pointer is on. While a button is down it is the point that was pressed.
+    heads: Vec<Rect>,
+    on_ink: Option<Pos2>,
     /// How much of the lower part of the paper the row lies over that says which styles can't be used.
     covered: f32,
     /// The held letter shows alone.
@@ -414,7 +424,41 @@ impl Canvas {
         });
         let letter = self.letter.clone();
         let past = stack.past();
-        Left { font, texts, kept: stack.kept(), known: stack.known.clone(), past, changed, made, eye, fitted: self.fitted, held, used, letter }
+        let (ids, alone) = (stack.texts().map(|text| text.id).collect(), self.alone.clone().map(|alone| (alone, self.eye)));
+        let (kept, known, fitted) = (stack.kept(), stack.known.clone(), self.fitted);
+        Left { font, texts, ids, kept, known, past, changed, made, eye, alone, fitted, held, used, letter }
+    }
+
+    /// Glyphs of the font have other names: the texts and the held letter keep theirs.
+    fn rename(&mut self, names: &Names<'_>) {
+        self.stack.rename(names);
+        let waits = |canvas: &Canvas| [canvas.lead.is_some(), canvas.follows.is_some(), canvas.part_view.wanted.is_some()];
+        let waited = waits(self);
+        for name in [&mut self.letter, &mut self.follows, &mut self.opened_for] {
+            name.iter_mut().for_each(|name| names.shared(name));
+            name.take_if(|name| &**name == NO_GLYPH);
+        }
+        if let Some((_, name)) = &mut self.wanted {
+            names.shared(name);
+        }
+        self.wanted.take_if(|(_, name)| &**name == NO_GLYPH);
+        if let Some((_, name)) = &mut self.behind {
+            names.shared(name);
+        }
+        self.behind.take_if(|(_, name)| &**name == NO_GLYPH);
+        if let Some(lead) = &mut self.lead {
+            names.shared(&mut lead.glyph);
+        }
+        self.lead.take_if(|lead| &*lead.glyph == NO_GLYPH);
+        if let Some(part) = &mut self.part_view.wanted {
+            names.shared(&mut part.host);
+            names.shared(&mut part.base);
+        }
+        self.part_view.wanted.take_if(|part| &*part.host == NO_GLYPH || &*part.base == NO_GLYPH);
+        if waits(self) != waited {
+            // Those that name a place are about the letter that doesn't come.
+            self.turns.retain(|what| !what.names_place());
+        }
     }
 
     /// The held letter and its line. Kern's gap hangs on it ([`Line::gap_of`]), and so does the letter open for drawing.
@@ -564,7 +608,9 @@ impl Canvas {
 
     /// Whether a point of the screen is on a label or on what else stands over the canvas.
     pub fn is_covered(&self, at: Pos2) -> bool {
-        self.labelled.iter().any(|rect| rect.contains(at))
+        // A click may end a little beside where it began.
+        let on_ink = self.on_ink.is_some_and(|ink| ink.distance(at) < gap::M);
+        self.labelled.iter().any(|rect| rect.contains(at) && !(on_ink && self.heads.contains(rect)))
     }
 
     /// Whether a point of the screen is beside the letters of every line and the labels, and away from the numbers under the
@@ -754,6 +800,7 @@ impl Canvas {
             let _ = text.replace(0..0, vec![new]);
         });
         self.stack.rest();
+        self.brings(id, 0, name, cx);
         self.hold(Spot { text: id, item: 0, nth: 0 }, cx);
         self.reveal_held();
         true
@@ -772,6 +819,7 @@ impl Canvas {
             let _ = text.replace(items, vec![new]);
         });
         self.stack.rest();
+        self.brings(spot.text, at, name, cx);
         Some(Spot { text: spot.text, item: at, nth: 0 })
     }
 
@@ -1313,9 +1361,27 @@ impl Canvas {
         self.stay_at(true);
     }
 
+    /// As [`Canvas::stay`] where letters are joined or taken apart: the place before the item `item` stays, because the held letter
+    /// becomes another one of another width.
+    fn stay_before(&mut self, (text, row): (TextId, usize), item: usize) {
+        if self.is_kept() {
+            return;
+        }
+        let on = On::Caret(item);
+        self.still = self.room(text, row, on).map(|(line, x, _)| {
+            let at = self.eye.to_screen(Point::new(line.left + x * line.scale, line.base));
+            Still { text, row, on, part: 0.0, up: 0.0, at, eye: self.eye }
+        });
+    }
+
+    /// Texts that were just opened get a view of their own, and a change that is not laid out yet goes on.
+    fn is_kept(&self) -> bool {
+        let goes_on = |still: Still| (still.eye.at, still.eye.zoom) == (self.eye.at, self.eye.zoom);
+        self.is_apart() || self.fresh.is_some() || self.still.is_some_and(goes_on)
+    }
+
     fn stay_at(&mut self, sized: bool) {
-        // Texts that were just opened get a view of their own, and a change that is not laid out yet goes on.
-        if self.is_apart() || self.fresh.is_some() || self.still.is_some_and(|still| (still.eye.at, still.eye.zoom) == (self.eye.at, self.eye.zoom)) {
+        if self.is_kept() {
             return;
         }
         self.still = None;
@@ -1956,7 +2022,7 @@ impl Canvas {
             }
             // The line may stand at another weight now.
             let drags = cx.old_window().tools.changes();
-            self.tend_part(&cx.view.doc, None, drags);
+            self.tend_part(&cx.view.doc, drags);
             self.note_use();
             self.tell(cx);
         }
@@ -2189,6 +2255,8 @@ fn no_picture(line: &Line, letter: &Letter) -> bool {
 struct Left {
     font: u64,
     texts: Value,
+    /// The numbers the texts had. They get others when they come back.
+    ids: Vec<TextId>,
     /// Those of them for the font to keep ([`Stack::kept`]), what it is known to hold, and whether the person changed
     /// something ([`Stack::noted`]).
     kept: Value,
@@ -2198,7 +2266,10 @@ struct Left {
     changed: bool,
     /// They are somebody's ([`Stack::made`]).
     made: bool,
+    /// The view of the lines.
     eye: Eye,
+    /// The held letter where it showed alone, and the view of it.
+    alone: Option<(alone::Alone, Eye)>,
     fitted: Option<Fitted>,
     /// The letter one held, with the number of its text among the person's.
     held: Option<(usize, Spot)>,
@@ -2339,6 +2410,7 @@ pub struct Edit {
     late: bool,
     checks: checks::Checks,
     lacks: lacks::Lacks,
+    ligatures: ligature::Ligatures,
     /// What is missing of the held letter.
     missing: crate::places::shared::missing::Watch,
 }
@@ -2368,6 +2440,7 @@ impl Default for Edit {
             late: false,
             checks: checks::Checks::default(),
             lacks: lacks::Lacks::default(),
+            ligatures: Default::default(),
             missing: Default::default(),
         }
     }
@@ -2523,7 +2596,7 @@ impl Edit {
             self.words.forget_first();
             let word = self.words.first_in(doc, with);
             let text = Text::new(doc.items(&word, MAX_TEXT), with.at.clone(), FIRST);
-            canvas.stack.words(&json!({ "texts": [text.saved(Some(&doc.font))] }), doc);
+            canvas.stack.words(&json!({ "texts": [text.saved(Some(&texts::Codes::of(&doc.font)))] }), doc);
             canvas.fresh = Some(Fresh { size: Some(text.size), eye: None });
         }
         // Where the line in use stands and which letter it shows is known before the texts are laid out.
@@ -2559,6 +2632,8 @@ impl Edit {
         if let Some(before) = self.font {
             self.left.retain(|left| left.font != before && open.contains(&left.font));
             if open.contains(&before) {
+                // The view that is kept is the one from before something was opened inside the letter.
+                self.canvas.drop_part();
                 self.left.push(self.canvas.leave(before));
             }
         }
@@ -2585,6 +2660,10 @@ impl Edit {
         if let Some(left) = left {
             self.canvas.frame(left.eye);
             self.canvas.fitted = left.fitted;
+            // A tool that was chosen over the other font may need the lines.
+            if let Some((alone, eye)) = left.alone.filter(|_| !self.needs_lines() && self.canvas.fresh.is_none()) {
+                self.canvas.alone_again(alone, eye, &left.ids);
+            }
         }
     }
 
@@ -3023,11 +3102,14 @@ impl Place for Edit {
         }
         self.canvas.go_on(types, cx);
         self.arrive(cx);
+        self.follow_ligature(cx);
+        self.settle_alternate(cx);
         if let Some(changed) = self.canvas.out_of_sight(cx) {
             // What is open alone closes, so that the letter that changed shows.
             if self.canvas.shows_shape_alone() {
                 self.canvas.leave_part(cx);
             }
+            cx.old_window().tools.go_to_changed();
             // A line that shows the drawing that changed is taken, else the letter comes in one that stands there.
             // A word that was opened meanwhile still comes.
             let waits = (self.canvas.lead.take(), self.canvas.follows.take());
@@ -3091,9 +3173,14 @@ impl Place for Edit {
         let on_board = self.tool_on().and_then(|tool| tool.board()).is_some_and(|board| focused == Some(board));
         let space = (here || on_board) && cx.active && !types && pan::space(ui.ctx());
         self.canvas.clean = space;
-        if !draws && !self.look_around(ui, paper, space) {
+        let looks = !draws && self.look_around(ui, paper, space);
+        if !draws && !looks {
             self.point(ui, paper, cx);
         }
+        if !looks {
+            self.letters_menu(ui, paper, draws, cx);
+        }
+        self.offer_ligatures(ui, cx);
         self.canvas.follow_zoom();
         let look = Look::of(ui);
         let ink = cx.ink;
@@ -3278,14 +3365,23 @@ impl Place for Edit {
         }
     }
 
-    fn carry(&mut self, doc: &Rc<Doc>, open: bool) {
-        if self.font == Some(doc.id) {
-            self.canvas.stack.carry(&doc.font, open);
+    fn carry(&mut self, change: &FontChange) {
+        if self.font == Some(change.document) {
+            let spelled = self.canvas.stack.spelled();
+            if let Some(names) = Names::of(change).filter(|names| !names.same_glyphs()) {
+                self.canvas.rename(&names);
+            }
+            self.canvas.stack.carry(&change.after, change.kind == ChangeKind::Preview);
+            if let Some(spelled) = spelled {
+                self.canvas.stack.respell(&spelled);
+            }
+            self.canvas.layers.carry(change);
+            self.panels.palettes.carry(change);
+            self.panels.properties.carry(change);
             // At once, for a command that follows. What a change shows on its way says nothing yet.
-            if !open {
-                let before = self.canvas.from.as_ref().map(|from| Arc::clone(&from.font));
+            if change.kind != ChangeKind::Preview {
                 // Whether a tool drags is known in the next pass.
-                self.canvas.tend_part(doc, before.as_deref(), true);
+                self.canvas.follow_part(&change.after, Some(&change.before), true);
             }
         }
     }
@@ -3392,6 +3488,10 @@ impl Place for Edit {
         self.tool(|tool, canvas| tool.copy(takes, canvas, cx))
     }
 
+    fn edit_held(&mut self, id: &str, cx: &mut PlaceCx<'_>) -> bool {
+        self.tool(|tool, canvas| tool.edit_held(id, canvas, cx)).unwrap_or(false)
+    }
+
     fn paste_text(&mut self, text: &str, cx: &mut PlaceCx<'_>) {
         if self.takes_text() {
             self.tool(|tool, canvas| tool.typed(text, canvas, cx));
@@ -3420,6 +3520,14 @@ impl Place for Edit {
         }
         // What is asked for shows on the canvas.
         self.panels.batch.close_view();
+        if let Some(which) = at.get("ligature").and_then(Value::as_str) {
+            self.begin(cx);
+            self.canvas.lay(cx);
+            return self.make_ligature(which, cx);
+        }
+        if let Some(copies) = at.get("alternates") {
+            return self.alternates_made(copies, cx);
+        }
         let asked = cx.take_asked();
         let to = place_of_layer(at, &cx.view.doc.font).or(asked);
         self.begin(cx);
@@ -3492,7 +3600,7 @@ impl Place for Edit {
             _ => {}
         }
         if at.get("batch").and_then(Value::as_bool) == Some(true) {
-            self.panels.batch.come(at.get("step"), &cx.view.doc.font);
+            self.panels.batch.come(at.get("step"), cx);
         }
         if new_line && named.is_none() {
             self.start_line(cx);
@@ -3594,9 +3702,18 @@ impl Place for Edit {
             }
             return;
         }
+        if tag == ligature::TAG {
+            return self.ligature_answer(out, cx);
+        }
+        if tag == ligature::MOVED {
+            return self.ligature_moved(out);
+        }
         if tag == lacks::TAG {
             self.lacks.answer(out, cx);
             return;
+        }
+        if tag == panels::batch::ADDED {
+            return self.panels.batch.added(out, cx);
         }
         if tag == super::change::TAG {
             self.panels.batch.batch.answer(out, cx);
@@ -3727,9 +3844,13 @@ pub(crate) fn refused(cx: &mut PlaceCx<'_>, why: &str) -> String {
 #[cfg(test)]
 mod alone_tests;
 #[cfg(test)]
+mod alternate_tests;
+#[cfg(test)]
 mod axes_tests;
 #[cfg(test)]
 mod between_tests;
+#[cfg(test)]
+mod ligature_tests;
 #[cfg(test)]
 mod part_shape_tests;
 #[cfg(test)]

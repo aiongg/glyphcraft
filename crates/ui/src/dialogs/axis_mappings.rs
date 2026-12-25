@@ -80,7 +80,7 @@ craft::ui::words! {
         remove: "glyphcraftAxisMappings.remove" = "−";
         remove_tip: "glyphcraftAxisMappings.removeTip" = "Delete the selected point";
         graph: "glyphcraftAxisMappings.graph" = "Mapping graph: internal coordinates across, external coordinates up";
-        no_axes: "glyphcraftAxisMappings.noAxes" = "The font has no axes.";
+        no_axes: "glyphcraftAxisMappings.noAxes" = "No axes";
     }
 }
 

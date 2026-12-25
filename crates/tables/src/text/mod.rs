@@ -139,7 +139,7 @@ pub struct ViewOptions {
 pub fn view(font: &SfntFont, options: &ViewOptions) -> Result<String> {
     if options.normalize {
         if !options.view.is_empty() && options.view != "raw" {
-            return Err(TablesError::BadOptions(format!("the normalised dump has no views: `{}` cannot be combined with normalize", options.view)));
+            return Err(TablesError::BadOptions(format!("the normalized dump has no views: `{}` cannot be combined with normalize", options.view)));
         }
         return ttxn::dump(font, options);
     }
