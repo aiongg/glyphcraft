@@ -1,7 +1,7 @@
 //! Image and gradient-knob gestures before the toolbox ([`crate::handles`]).
 
 use glyphcraft_geom::Point;
-use glyphcraft_model::{Gradient, GradientKind, Image, Layer, Path, Shape, Transform};
+use glyphcraft_model::{Gradient, GradientKind, Image, Layer, Path, Shape, ShapeId, Transform};
 use serde_json::json;
 
 use crate::event::PointerKind::{Down, Drag, Up};
@@ -233,8 +233,15 @@ fn a_line_end_whose_layer_or_shape_changed_meanwhile_swaps_nothing() {
 fn an_instructor_badge_selects_on_a_click_moves_on_a_drop_and_delete_removes_it() {
     let mut shell = Shell::new((300.0, 0.0));
     // A vertical instruction's badge stands 16 points left of its point (100, 0).
-    shell.tt_badges =
-        vec![TtBadge { index: 0, anchor: Point::new(100.0, 0.0), horizontal: false, offset: true, slot: 0, target_node: Some((0, 99)) }];
+    shell.tt_badges = vec![TtBadge {
+        index: 0,
+        id: ShapeId::default(),
+        anchor: Point::new(100.0, 0.0),
+        horizontal: false,
+        offset: true,
+        slot: 0,
+        target_node: Some((0, 99)),
+    }];
     let tool = "trueTypeInstructor";
     shell.pointer(tool, Down, 84.0, 0.0, NONE);
     shell.pointer(tool, Up, 84.0, 0.0, NONE);

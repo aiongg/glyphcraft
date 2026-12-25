@@ -26,7 +26,7 @@
 //! source's spellings survive a read and write of an unchanged instruction byte for byte.
 
 use glyphcraft_model::plist::{Dict, Str, Value};
-use glyphcraft_model::{Family, Glyph, Hint, Layer, Shape};
+use glyphcraft_model::{Family, Glyph, Hint, Layer, Shape, ShapeId};
 
 use crate::noderef::{Syntax, number, put, put_if_changed, read_flag, read_int, read_number, remove, type_is};
 use crate::ps::splice;
@@ -512,6 +512,12 @@ pub fn tt_instructions(layer: &Layer) -> Result<Vec<(usize, TtInstruction)>, Hin
         .collect::<Result<_, _>>()?;
     number_triples(out.iter_mut().map(|(_, t)| t));
     Ok(out)
+}
+
+/// The ids of the layer's instructions, each at its place in [`tt_instructions`]; none when those can't be read.
+pub fn tt_instruction_ids(layer: &Layer) -> Vec<ShapeId> {
+    let list = tt_instructions(layer).unwrap_or_default();
+    list.into_iter().map(|(at, _)| layer.info.hints.get(at).map(|hint| hint.id).unwrap_or_default()).collect()
 }
 
 /// Gives the Stem instructions flagged as part of a triple hint their groups, by threes in list order.

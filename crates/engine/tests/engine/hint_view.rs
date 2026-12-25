@@ -99,6 +99,25 @@ fn instruction_selection_is_checked_whole_and_cleared_by_a_direction_change() {
     assert!(e.contains("vertical"), "{e}");
 }
 
+/// The selected instructions are the same ones after an edit of the list, and Undo brings back one that went.
+#[test]
+fn selected_instructions_stay_selected_when_the_list_changes() {
+    let mut s = drawn();
+    for node in [0, 1, 2] {
+        run(&mut s, "hint.tt.snapPoint", json!({"glyph": "I", "nodes": [[0, node]]}));
+    }
+    run(&mut s, "hint.tt.selectInstructions", json!({"glyph": "I", "instructions": [1, 2]}));
+    let selected = |s: &mut Session| instructor(s)["selected"]["instructions"].clone();
+    run(&mut s, "hint.tt.deleteInstructions", json!({"glyph": "I", "instructions": [0]}));
+    assert_eq!(selected(&mut s), json!([0, 1]));
+    run(&mut s, "hint.tt.deleteInstructions", json!({"glyph": "I", "instructions": [0]}));
+    assert_eq!(selected(&mut s), json!([0]));
+    for expected in [json!([0, 1]), json!([1, 2])] {
+        run(&mut s, "edit.undo", json!({}));
+        assert_eq!(selected(&mut s), expected);
+    }
+}
+
 #[test]
 fn the_previewed_instance_must_exist() {
     let mut s = drawn();
