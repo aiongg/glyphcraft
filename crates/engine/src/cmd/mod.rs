@@ -126,6 +126,7 @@ mod hoi_describe;
 mod hold_parts;
 mod holds;
 mod holes;
+pub(crate) mod host_steps;
 mod image;
 pub mod import_drawings;
 mod import_naming;

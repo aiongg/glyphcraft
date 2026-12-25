@@ -172,8 +172,9 @@ Rules for writing one ([decision 0004](decisions/0004-commands.md)):
   change only view and window state: zoom, panels, selection, which tab shows. They are reachable from the control channel and MCP like any other.
 - Nested commands share the outer command's transaction. `command.batch` runs a list of commands
   as one transaction and one undo step per document it changed; actions and scripts build on it.
-  A window refuses a batch with a step that it runs itself (`own` in `crates/ui/src/shell/commands.rs`)
-  or a shell command, before the first step; hosts without a window run the engine's own.
+  A window tells its session which commands it runs itself (`Session::set_host_steps`, `runs_itself` in
+  `crates/ui/src/shell/commands.rs`), and the engine refuses a batch, macro or script with such a step before
+  the first one runs (`crates/engine/src/cmd/host_steps.rs`); hosts without a window run the engine's own.
 
 ## Tools (L4)
 

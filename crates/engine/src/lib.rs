@@ -648,6 +648,10 @@ pub struct OpenedThrough {
     pub sha256: String,
 }
 
+/// Whether the host runs the command of this id with these parameters itself, on state of its own that the engine does not
+/// have ([`Session::set_host_steps`]).
+pub type HostSteps = fn(&str, &Value) -> bool;
+
 /// The open documents and everything commands act on.
 #[derive(Default)]
 pub struct Session {
@@ -715,6 +719,8 @@ pub struct Session {
     tool_state: view_state::ToolState,
     /// The window's commands that can have a keyboard shortcut ([`shortcuts`]).
     window_commands: Vec<shortcuts::WindowCommand>,
+    /// The steps the host runs itself ([`Session::set_host_steps`]).
+    host_steps: Option<HostSteps>,
     /// What happened: commands run, documents opened, saved and closed, hosts' failures ([`events`]).
     events: events::EventLog,
     /// The undo memory budget of each document, in bytes; `None` is [`UNDO_BYTES`].
@@ -1180,6 +1186,15 @@ impl Session {
         self.window_commands = commands;
     }
 
+    /// Tells the session which commands its host runs itself, in place of the engine's. Sent by itself, such a command goes
+    /// to the host; as a step of a batch, macro or script it would run here, and the host would not follow. So a run with
+    /// such a step is refused: before anything runs where the step can be seen by then, else (an earlier step gives it or
+    /// writes its macro, or a script module works it out) when its turn comes, and the run is undone. Without a host that
+    /// says so, every step runs here.
+    pub fn set_host_steps(&mut self, runs: HostSteps) {
+        self.host_steps = Some(runs);
+    }
+
     /// The user's settings, for the app (loading) and for the commands that own reserved ids.
     /// A command that fails after changing them is rolled back with the rest of the session.
     pub fn settings_mut(&mut self) -> &mut settings::UserSettings {
@@ -1473,7 +1488,12 @@ impl Session {
         self.dropped_steps.clear();
         self.elsewhere = false;
         self.note_target(id, params);
-        let (outcome, written) = glyphcraft_format::written::collect(|| guard::catch_panic_in(id, || (spec.run)(self, params)));
+        let (outcome, written) = glyphcraft_format::written::collect(|| {
+            guard::catch_panic_in(id, || {
+                cmd::host_steps::look_ahead(self, id, params)?;
+                (spec.run)(self, params)
+            })
+        });
         self.depth = 0;
         let result = match outcome {
             Ok(r) => r

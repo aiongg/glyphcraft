@@ -61,6 +61,12 @@ These commands cannot be steps: `edit.undo`, `edit.redo`, `edit.clearHistory`, `
 history outside the macro's own undo step, only the user allows a script module its commands, and
 the others would make a macro depend on what ran before it.
 
+In the app a step cannot be a command that the window runs itself: a tab, the master or layer it shows, a preview, the
+zoom, a panel or dialog, or the text of the tab that shows (`editView.setText` and the like without a `tab`). A run with
+such a step, also in a macro or batch that it runs, is refused before anything changes, and the error names the step.
+When the step only shows during the run (an earlier step's result names it, an earlier step writes the macro, or a script
+module inside the run gives it), the run stops there and is undone. The command-line tools run the engine's own of these.
+
 ## Arguments
 
 `args` declares the values a run can pass in. A value `{"$arg": "name"}` anywhere in a step's

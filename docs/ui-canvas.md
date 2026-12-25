@@ -343,7 +343,8 @@ says how each goes to the other masters.
   go to the layers they name and to no other, also when that is a single one. Batch Edit for all masters sends
   `everyMaster: "listed"`: the steps stay on the layers they name, and those that match stay alike by the two rules above.
 - Scripts, the CLI, MCP and the control channel are not touched by this: a command there changes the layers it names, unless
-  its `command.batch` asks for `everyMaster`.
+  its `command.batch` asks for `everyMaster`. None of their batches, macros and scripts may hold a step that the window runs
+  itself, such as `view.selectMaster` (`docs/control-protocol.md`, `engine.execute`).
 
 **What a panel promises**
 
