@@ -253,9 +253,9 @@ fn undo_leaves_a_text_to_write_in() {
     }
     assert!(window.stack().mine().is_empty());
     window.edit(EditAct::Keep);
-    window.edit(EditAct::Step { redo: false });
+    window.edit(EditAct::Step { redo: false, alone: false });
     assert_eq!(window.stack().mine().iter().map(|text| text.items.len()).collect::<Vec<_>>(), [0]);
-    window.edit(EditAct::Step { redo: true });
+    window.edit(EditAct::Step { redo: true, alone: false });
     assert_eq!(window.stack().mine().iter().map(|text| text.items.items().to_vec()).collect::<Vec<_>>(), [letters("C")]);
 }
 

@@ -59,7 +59,9 @@ fn a_row_goes_alone_where_the_rows_differ_and_with_all_where_they_agree() {
 fn a_drag_shows_the_place_and_moves_the_row_when_it_ends() {
     let font = font(&["wght"], &[&[100.0], &[900.0]]);
     let start: [&[f64]; 3] = [&[100.0], &[400.0], &[700.0]];
-    let ends = |id: TextId| [EditAct::EndDrag, EditAct::LetGo, EditAct::Step { redo: false }, EditAct::Caret { text: id, anchor: 0, cursor: 0 }];
+    let ends = |id: TextId| {
+        [EditAct::EndDrag, EditAct::LetGo, EditAct::Step { redo: false, alone: false }, EditAct::Caret { text: id, anchor: 0, cursor: 0 }]
+    };
     for (path, then, on) in
         [(vec![250.0, 400.0, 700.0], start.map(<[f64]>::to_vec), 2), (vec![700.0, 250.0], [vec![250.0], vec![400.0], vec![700.0]], 0)]
     {
@@ -163,9 +165,9 @@ fn a_row_that_comes_back_goes_along_with_the_others() {
     let first = window.row(id, 0);
     window.edit(led(id, first, &[500.0, 72.0]));
     assert_eq!(window.places(id), [[500.0, 72.0]]);
-    window.edit(EditAct::Step { redo: false });
+    window.edit(EditAct::Step { redo: false, alone: false });
     assert_eq!((window.places(id), window.row(id, 1)), (vec![vec![500.0, 72.0], vec![900.0, 72.0]], gone));
-    window.edit(EditAct::Step { redo: true });
+    window.edit(EditAct::Step { redo: true, alone: false });
     assert_eq!(window.places(id), [[500.0, 72.0]]);
 }
 
@@ -181,10 +183,10 @@ fn a_step_back_offers_a_text_again() {
         window.edit(if how == "kept" { EditAct::Keep } else { EditAct::Write { text: id, range: 0..0, items: vec![Item::Missing('b')] } });
         let state = |window: &Window| (window.stack().mine().len(), window.stack().strip().map(|offer| offer.text.id));
         assert_eq!(state(&window), (2, None), "{how}");
-        window.edit(EditAct::Step { redo: false });
+        window.edit(EditAct::Step { redo: false, alone: false });
         assert_eq!(state(&window), (1, Some(id)), "{how}, back");
         assert_eq!(window.stack().get(id).unwrap().items.len(), 1, "{how}, back");
-        window.edit(EditAct::Step { redo: true });
+        window.edit(EditAct::Step { redo: true, alone: false });
         assert_eq!(state(&window), (2, None), "{how}, again");
     }
 }

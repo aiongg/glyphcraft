@@ -182,6 +182,36 @@ impl Tabs {
         &self.closed
     }
 
+    /// Whether Font View shows, and no tab.
+    pub fn font_view_shows(&self) -> bool {
+        self.active.is_none()
+    }
+
+    /// The place of a tab in [`Tabs::tabs`].
+    pub fn index(&self, id: u64) -> Option<usize> {
+        self.tabs.iter().position(|tab| tab.id == id)
+    }
+
+    /// How many positions the strip has: Font View and every tab.
+    pub fn positions(&self) -> usize {
+        self.tabs.len() + 1
+    }
+
+    /// The position of what shows: 1 for Font View.
+    pub fn position(&self) -> usize {
+        self.active.and_then(|id| self.index(id)).map_or(1, |at| at + 2)
+    }
+
+    /// The tab at a position; `None` for Font View.
+    pub fn id_at(&self, position: usize) -> Option<u64> {
+        position.checked_sub(2).and_then(|at| self.tabs.get(at)).map(|tab| tab.id)
+    }
+
+    /// The number of the tab one draws in, while there is one.
+    pub fn live_id(&self) -> Option<u64> {
+        self.live
+    }
+
     /// The tab one draws in: the one that shows, else the one shown last, else what shows without any.
     pub fn live(&self) -> &Tab {
         self.live.and_then(|id| self.get(id)).unwrap_or(&self.blank)
@@ -311,7 +341,7 @@ impl Tabs {
     }
 
     fn close(&mut self, id: u64) {
-        let Some(at) = self.tabs.iter().position(|tab| tab.id == id) else { return };
+        let Some(at) = self.index(id) else { return };
         let tab = self.tabs.remove(at);
         self.blank_after(&tab);
         if self.active == Some(id) {
@@ -405,7 +435,7 @@ impl Tabs {
         follow(&mut self.blank);
         self.closed.retain_mut(|(_, tab)| !follow(tab));
         for id in emptied {
-            if let Some(at) = self.tabs.iter().position(|tab| tab.id == id) {
+            if let Some(at) = self.index(id) {
                 let tab = self.tabs.remove(at);
                 self.blank_after(&tab);
                 self.active = self.active.filter(|active| *active != id);

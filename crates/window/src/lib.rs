@@ -2,7 +2,7 @@
 //!
 //! | What | Where |
 //! |---|---|
-//! | Of each font and side: the place on the axes, the letter, the texts of Edit and what is held in them | [`Desk`], [`edit::Edit`] |
+//! | Of each font and side: the place on the axes, the letter, the texts of Edit, what is held in them and open inside that | [`Desk`], [`edit::Edit`], [`part::Part`] |
 //! | Of each font: the tabs with their letter, master and layers, and what is selected | [`tabs::Tabs`] |
 //! | What a person, a command or the window does | [`Action`] |
 //! | The state after an action | [`reduce`], the only way to another state |
@@ -16,6 +16,7 @@
 
 pub mod edit;
 mod names;
+pub mod part;
 mod passed;
 pub mod shared;
 pub mod stand;
@@ -25,6 +26,8 @@ pub mod texts;
 
 #[cfg(test)]
 mod carry_tests;
+#[cfg(test)]
+mod part_tests;
 #[cfg(test)]
 mod random_tests;
 #[cfg(test)]

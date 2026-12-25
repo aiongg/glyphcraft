@@ -1231,6 +1231,21 @@ impl Stack {
         self.mine.iter().flat_map(of).collect()
     }
 
+    /// The first letter that is another one than in `before` ([`Stack::letters_in_order`]); the one before it in a text that is
+    /// shorter now.
+    pub fn changed_since(&self, before: &[(TextId, usize, Item)]) -> Option<Spot> {
+        self.mine.iter().find_map(|text| {
+            let (old, now) = (before.iter().filter(|(id, ..)| *id == text.id).map(|(.., item)| item), text.items.items());
+            let same = old.clone().zip(now).take_while(|(a, b)| a == b).count();
+            let had = old.count();
+            if same == had && same == now.len() {
+                return None;
+            }
+            let item = if now.len() < had { same.saturating_sub(1) } else { same };
+            (item < now.len()).then_some(Spot { text: text.id, item, nth: 0 })
+        })
+    }
+
     /// Moves a text `by` places down.
     pub fn shift(&mut self, with: &mut With<'_>, id: TextId, by: isize) {
         let Some(at) = self.mine.iter().position(|text| text.id == id) else { return };

@@ -6,11 +6,13 @@ use std::collections::BTreeSet;
 use std::ops::Range;
 use std::sync::Arc;
 
-use glyphcraft_model::{Font, Glyph, LayerSide};
+use glyphcraft_components::placed::At;
+use glyphcraft_model::{Component, Font, Glyph, LayerSide, Shape};
 use glyphcraft_textlayout::Text as Typed;
-use glyphcraft_tools::{Item as Part, Selection};
+use glyphcraft_tools::{Item as Piece, Selection};
 
 use crate::edit::{EditAct, Waits};
+use crate::part::{MAX_DEPTH, PartAt};
 use crate::stand::Stand;
 use crate::tabs::TabAct;
 use crate::testing::{Window, alone, at, font, letters, with_glyphs};
@@ -99,7 +101,17 @@ fn some_font(dice: &mut Dice) -> Font {
             glyphs.push((name, others[dice.below(3)]));
         }
     }
-    with_glyphs(&font, &glyphs)
+    let font = with_glyphs(&font, &glyphs);
+    // Some letters have copies of others.
+    let mut new = font.clone();
+    new.glyphs.retain(|_| false);
+    for glyph in font.glyphs.iter() {
+        let mut glyph = Glyph::clone(glyph);
+        let copies: Vec<Shape> = (0..dice.below(3)).map(|_| Shape::Component(Component::new(dice.name(), 10.0, 0.0))).collect();
+        glyph.layers.iter_mut().for_each(|layer| layer.shapes.extend(copies.iter().cloned()));
+        new.glyphs.push(glyph);
+    }
+    new
 }
 
 fn swap(font: &Font, one: &str, other: &str) -> Font {
@@ -185,7 +197,7 @@ impl Run {
         let (len, row) = (text.items.len(), text.row_id(dice.below(text.places().count())).unwrap());
         let visit = dice.flip().then(|| self.state.next_id() + dice.below(3) as u64);
         let before = (edit.letter().cloned(), edit.waits().cloned(), self.state.doc(doc).unwrap().desk(!second).glyph().clone());
-        let act = match dice.below(30) {
+        let act = match dice.below(33) {
             0..=3 => EditAct::Write { text: id, range: dice.range(len), items: letters(&dice.typed()) },
             4 | 5 => EditAct::WriteLines { text: id, range: dice.range(len), items: letters(&dice.typed()) },
             6 => EditAct::Rest,
@@ -203,7 +215,7 @@ impl Run {
             18 => EditAct::Move { text: id, row, to: dice.stand(&font), visit },
             19 | 20 => EditAct::Drag { text: id, row, to: dice.stand(&font), visit },
             21 => [EditAct::EndDrag, EditAct::CancelDrag, EditAct::Measured][dice.below(3)].clone(),
-            22 | 23 => EditAct::Step { redo: dice.below(3) == 0 },
+            22 | 23 => EditAct::Step { redo: dice.below(3) == 0, alone: dice.below(3) == 0 },
             24 => {
                 let spot = Spot { text: id, item: dice.below(len + 2), nth: dice.below(2) };
                 EditAct::Hold { spot, letter: text.items.item_glyph(spot.item).map(Arc::from) }
@@ -213,6 +225,12 @@ impl Run {
             27 | 28 => {
                 let held = dice.flip().then(|| Spot { text: id, item: dice.below(len + 2), nth: 0 });
                 EditAct::LaidOut { held, letter: dice.flip().then(|| dice.name().into()) }
+            }
+            29..=31 => {
+                // Often the letter that is held, or what is open in it, which is where a copy can be.
+                let host: Arc<str> = edit.glyph().filter(|_| dice.below(4) != 0).cloned().unwrap_or_else(|| dice.name().into());
+                let wanted = PartAt { host, layer: "m0".into(), at: At::Shape(dice.below(2)), base: dice.name().into() };
+                [EditAct::OpenPart(wanted.clone()), EditAct::OpenPart(wanted), EditAct::ClosePart, EditAct::LeavePart][dice.below(4)].clone()
             }
             _ => {
                 let (glyph, at) = (dice.name().into(), dice.flip().then(|| dice.stand(&font)));
@@ -237,7 +255,10 @@ impl Run {
         if waits_still || comes {
             assert_eq!(*other.glyph(), shown, "{self}: a letter went back");
         } else if edit.letter() != letter.as_ref() {
-            let waiting = other.edit().and_then(|edit| edit.waits()).map(|(Waits::Word { glyph, .. } | Waits::Letter(glyph))| glyph);
+            let waiting = other
+                .edit()
+                .and_then(|edit| edit.waits())
+                .and_then(|waits| if let Waits::Word { glyph, .. } | Waits::Letter(glyph) = waits { Some(glyph) } else { None });
             let waiting = waiting.filter(|_| self.layout.edits(!second));
             assert!(Some(other.glyph()) == edit.letter() || waiting == edit.letter(), "{self}: the linked side shows another letter");
         }
@@ -265,7 +286,7 @@ impl Run {
             10 => TabAct::Side(if dice.flip() { LayerSide::Background } else { LayerSide::Foreground }),
             11 => TabAct::Rows(vec![layer]),
             _ if dice.flip() => TabAct::Cells { selected: vec![dice.name(), dice.name()], anchor: Some(dice.name()) },
-            _ => TabAct::Select { selection: Selection::from_items([Part::Point(0, dice.below(3))]), focus: None, image: false },
+            _ => TabAct::Select { selection: Selection::from_items([Piece::Point(0, dice.below(3))]), focus: None, image: false },
         };
         self.act(nth, Action::Tabs { doc, act });
     }
@@ -381,7 +402,12 @@ impl Run {
                 let Some(edit) = desk.edit() else { continue };
                 if self.layout.shown(second) == Some(Shown::Edit) {
                     assert_eq!(Some(desk.at()), edit.stand(), "{self}: a side does not stand as its line does");
-                    assert!(edit.letter().is_none_or(|letter| letter == desk.glyph()) && !desk.picked(), "{self}");
+                    assert!(edit.glyph().is_none_or(|glyph| glyph == desk.glyph()) && !desk.picked(), "{self}");
+                }
+                if let Some(part) = edit.part() {
+                    let there = |name: &Arc<str>| !settled || doc.font.glyph(name).is_some();
+                    assert!(edit.held().is_some() && (1..=MAX_DEPTH).contains(&part.steps().len()), "{self}: open in nothing");
+                    assert!(part.steps().iter().all(|step| there(&step.base)), "{self}: what is open is gone");
                 }
                 let stack = edit.texts();
                 let (texts, mine) = (stack.texts().count(), stack.mine());
@@ -481,7 +507,7 @@ fn an_action_that_changes_nothing_gives_no_state() {
         EditAct::LetGo,
         EditAct::EndDrag,
         EditAct::Sweep,
-        EditAct::Step { redo: false },
+        EditAct::Step { redo: false, alone: false },
         EditAct::Shift { text, by: 1 },
         EditAct::Write { text, range: 1..1, items: Vec::new() },
         EditAct::Look { text, look: Look::Heights(true) },

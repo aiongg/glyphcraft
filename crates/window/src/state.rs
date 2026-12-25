@@ -84,7 +84,7 @@ impl Desk {
         self.visit
     }
 
-    /// The letter of the side: while Edit shows, the held one.
+    /// The glyph of the side: while Edit shows, the held letter, or what is open inside that ([`Edit::glyph`]).
     pub fn glyph(&self) -> &Arc<str> {
         &self.glyph
     }
@@ -99,8 +99,8 @@ impl Desk {
         let Some(edit) = self.edit.clone() else { return false };
         // What Edit holds is no pick of the screen after it.
         self.picked = false;
-        if let Some(letter) = edit.letter() {
-            self.glyph = Arc::clone(letter);
+        if let Some(glyph) = edit.glyph() {
+            self.glyph = Arc::clone(glyph);
         }
         let elsewhere = edit.stand().filter(|at| **at != self.at);
         if let Some(at) = elsewhere {
@@ -429,7 +429,10 @@ impl DocState {
         if !layout.linked || layout.second.is_none() {
             return;
         }
-        let (glyph, picked) = (Arc::clone(&self.desk(from).glyph), self.desk(from).picked);
+        let desk = self.desk(from);
+        // The letter of the line, also while another glyph is open inside it.
+        let letter = desk.edit.as_deref().filter(|_| layout.edits(from)).and_then(Edit::letter);
+        let (glyph, picked) = (Arc::clone(letter.unwrap_or(&desk.glyph)), desk.picked);
         let other = self.desk_mut(!from);
         if !layout.edits(!from) {
             (other.glyph, other.picked) = (glyph, picked);

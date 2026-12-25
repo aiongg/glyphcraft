@@ -3938,6 +3938,8 @@ dependencies = [
 name = "glyphcraft-window"
 version = "0.1.0-alpha.1"
 dependencies = [
+ "glyphcraft-components",
+ "glyphcraft-geom",
  "glyphcraft-model",
  "glyphcraft-textlayout",
  "glyphcraft-tools",
