@@ -983,6 +983,37 @@ fn enter_in_properties_gives_the_keys_back_to_the_canvas() {
     assert_eq!(shapes(&t), [1, 1], "after Tab the next field has the keyboard");
 }
 
+/// One who goes with keys to a control of a docked panel uses that panel: Delete there takes nothing of the drawing, although
+/// the nodes are still selected.
+#[test]
+fn delete_on_a_control_reached_with_keys_leaves_the_drawing() {
+    for name in ["Delete", "Backspace"] {
+        let mut t = drawing();
+        chord(&mut t, "a");
+        assert_eq!(t.app.tools.selection.len(), 4, "every node of n");
+        // Where the panel Layers begins: its trash can stands at the end of the column.
+        let corner = pos2(rect(&mut t, "Delete Layer").right() - 220.0, rect(&mut t, "Layers").top());
+        let ctx = t.app.window.clone().unwrap();
+        for _ in 0..12 {
+            let focused = ctx.memory(|m| m.focused()).and_then(|id| ctx.read_response(id));
+            if focused.is_none_or(|response| response.rect.center().x < corner.x || response.rect.center().y < corner.y) {
+                key(&mut t, "F6", json!({}));
+            }
+        }
+        for _ in 0..12 {
+            if super::name(&ctx) != Some("edit.layers") {
+                key(&mut t, "Tab", json!({}));
+            }
+        }
+        assert_eq!(super::name(&ctx), Some("edit.layers"), "the panel is what was used last");
+        assert!(!craft::ui::runtime::windows::WindowHost::of(&ctx).typing(), "a control has the keyboard, and no field");
+        key(&mut t, name, json!({}));
+        t.frames(2);
+        assert_eq!(shapes(&t), [1, 1], "{name}");
+        assert_eq!(t.app.tools.selection.len(), 4, "{name}");
+    }
+}
+
 /// Of two places side by side only the one in which one works has the keys, although the canvas of the other had the keyboard.
 #[test]
 fn delete_is_for_the_place_one_works_in() {

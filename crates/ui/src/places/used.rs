@@ -16,6 +16,10 @@
 //! dialog and a list that keeps its keys are left alone. A canvas that has the keyboard while one works in the place beside
 //! it loses it to the canvas there.
 //!
+//! One who goes with Tab, F6 or the arrows to a control of a part uses that part, and the middle once they come to its canvas.
+//! While the keyboard is on a control one went to in this way, Delete takes nothing of the drawing, whatever the control
+//! belongs to ([`walked`]).
+//!
 //! A pick is the thing itself, not a mark on the part: a part says with [`picks`] which row was pressed in it, by what
 //! names the thing of that row in the font as it is (the id of a master, a glyph, a color with its palette), and with
 //! [`PlaceCx::picks_in`](super::PlaceCx::picks_in) which row a key went to. The key deletes only what the part still shows as
@@ -31,6 +35,8 @@
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::Arc;
 
+use craft::ui::runtime::focus::focus_in_run;
+use craft::ui::runtime::keys;
 use craft::ui::runtime::overlay;
 use craft::ui::runtime::windows::WindowHost;
 use egui::{Context, Event, Id, Key, Order, Pos2, Rect, Ui, ViewportId};
@@ -162,9 +168,73 @@ struct Used {
     /// The canvases that read keys, each with its slot, of this pass and of the one before.
     canvases: Vec<(Id, Id)>,
     canvases_before: Vec<(Id, Id)>,
+    /// What had the keyboard of the main window as the pass began, and whether that was something else a pass before.
+    focus: Option<Id>,
+    turned: bool,
+    /// The person went to `focus` with keys, and it is not the canvas of the place that has the keys.
+    walked: bool,
+    /// A key that goes from control to control came in the pass before: some move the keyboard within the pass.
+    steps: bool,
+}
+
+/// The keys of a pass that move the keyboard.
+struct Steps {
+    /// Tab or F6, which have moved it as the pass begins.
+    tabs: bool,
+    /// One of them, or a key that goes along a row of controls.
+    any: bool,
+}
+
+impl Steps {
+    fn of(ctx: &Context) -> Steps {
+        let came = |wanted: &[Key]| {
+            let is_wanted = |event: &Event| matches!(event, Event::Key { key, pressed: true, .. } if wanted.contains(key));
+            // The framework takes Tab and F6 out of the input of the window.
+            keys::pass_events(ctx).iter().any(|(_, event)| is_wanted(event))
+        };
+        let tabs = came(&[Key::Tab, Key::F6]);
+        let along = [Key::ArrowLeft, Key::ArrowRight, Key::ArrowUp, Key::ArrowDown, Key::Home, Key::End, Key::PageUp, Key::PageDown];
+        Steps { tabs, any: tabs || came(&along) }
+    }
 }
 
 impl Used {
+    /// The slot whose canvas `focused` is.
+    fn slot_of(&self, focused: Id) -> Option<Id> {
+        self.canvases.iter().chain(&self.canvases_before).find(|(_, canvas)| *canvas == focused).map(|(slot, _)| *slot)
+    }
+
+    /// Follows the keyboard, which `focused` has now, while `slot` has the keys of the window.
+    fn follow(&mut self, focused: Option<Id>, slot: Id, steps: &Steps, pressed: bool) {
+        self.turned = focused != self.focus;
+        self.focus = focused;
+        let stepped = std::mem::replace(&mut self.steps, steps.any);
+        if pressed {
+            self.walked = false;
+            return;
+        }
+        if !self.turned {
+            return;
+        }
+        // What the control one went to opens with a key is where one goes on. While the canvas asks, the keyboard moves by
+        // itself, but for the keys that have just moved it.
+        let by_keys = steps.tabs || (self.asks == 0 && (steps.any || stepped || self.walked));
+        let canvas = focused.and_then(|focused| self.slot_of(focused));
+        self.walked = match canvas {
+            Some(there) if there == slot => {
+                if steps.tabs {
+                    self.turn_to(None);
+                }
+                false
+            }
+            Some(_) => steps.tabs,
+            None => by_keys && focused.is_some(),
+        };
+        if self.walked {
+            (self.asks, self.opens) = (0, false);
+        }
+    }
+
     fn turn_to(&mut self, last: Option<Part>) {
         (self.last, self.pick) = (last, None);
         if last.is_some() {
@@ -205,7 +275,8 @@ pub fn begin(ctx: &Context, now: Begin) -> bool {
     let (pressed, down) = ctx.input(|i| (i.pointer.any_pressed(), i.pointer.any_down()));
     let typed = ctx.input(|i| i.raw.events.iter().any(|event| matches!(event, Event::Text(_))));
     let typed = typed || WindowHost::of(ctx).typing();
-    let (tells, asks) = with(ctx, |used| {
+    let (focused, steps) = (ctx.memory(|m| m.focused()), Steps::of(ctx));
+    let (tells, goes_on) = with(ctx, |used| {
         let same = used.font.map(|(doc, _)| doc) == now.font.map(|(doc, _)| doc);
         if !used.last.is_some_and(|last| same && used.shown.contains(&last) && (last.slot, last.place) == (now.slot, now.place)) {
             used.turn_to(None);
@@ -229,6 +300,7 @@ pub fn begin(ctx: &Context, now: Begin) -> bool {
         // A press says itself where the keyboard goes.
         used.asks = if pressed { 0 } else { used.asks.saturating_sub(1) };
         used.opens &= used.asks > 0;
+        used.follow(focused, now.slot, &steps, pressed);
         used.over_before = std::mem::take(&mut used.over);
         used.began = match used.began {
             Some(_) if pressed => None,
@@ -241,9 +313,9 @@ pub fn begin(ctx: &Context, now: Begin) -> bool {
         // It has the pass after the one it came in to find its trash can.
         let given = used.given.take();
         used.given = given.filter(|given| given.new).map(|given| Given { new: false, ..given });
-        (given.is_some_and(|given| !given.new && given.tells), used.asks > 0)
+        (given.is_some_and(|given| !given.new && given.tells), used.asks > 0 || used.turned)
     });
-    if asks {
+    if goes_on {
         ctx.request_repaint();
     }
     tells
@@ -257,7 +329,8 @@ pub fn pressed(ui: &Ui, rect: Rect) -> bool {
     ui.ctx().layer_id_at(at).map_or(ground, |layer| layer == ui.layer_id() || (ground && layer.order == Order::Background))
 }
 
-/// Draws `part` with `add`. A press in `rect` makes it the one used last, with nothing picked in it.
+/// Draws `part` with `add`. A press in `rect` makes it the one used last, with nothing picked in it, and so does a key that goes
+/// to one of its controls from elsewhere.
 pub fn part<R>(ui: &mut Ui, rect: Rect, part: Part, add: impl FnOnce(&mut Ui) -> R) -> R {
     let here = pressed(ui, rect);
     // In a window of its own the part sees presses that the main window does not.
@@ -266,7 +339,7 @@ pub fn part<R>(ui: &mut Ui, rect: Rect, part: Part, add: impl FnOnce(&mut Ui) ->
     let at = ui.input(|i| i.pointer.interact_pos());
     // A panel in a window of its own has a pointer and a keyboard of its own.
     let main = ui.ctx().viewport_id() == ViewportId::ROOT;
-    let around = with(ui.ctx(), |used| {
+    let (around, walked) = with(ui.ctx(), |used| {
         if over {
             used.over.push(rect);
         }
@@ -286,9 +359,21 @@ pub fn part<R>(ui: &mut Ui, rect: Rect, part: Part, add: impl FnOnce(&mut Ui) ->
             }
             used.turn_to(beside.then_some(part));
         }
-        used.drawn.replace(part)
+        (used.drawn.replace(part), used.walked && main && beside)
     });
-    let out = add(ui);
+    let out = if walked {
+        let ctx = ui.ctx().clone();
+        let (out, inside) = focus_in_run(&ctx, || add(ui));
+        with(&ctx, |used| {
+            // What the panel did meanwhile with the key counts: it may lead back to the canvas.
+            if inside.is_some() && used.walked && used.last != Some(part) {
+                used.turn_to(Some(part));
+            }
+        });
+        out
+    } else {
+        add(ui)
+    };
     with(ui.ctx(), |used| used.drawn = around);
     out
 }
@@ -333,8 +418,14 @@ pub fn goes(ctx: &Context) {
 pub fn middle(ctx: &Context) {
     with(ctx, |used| {
         used.turn_to(None);
-        used.asks = ASKS;
+        (used.asks, used.walked) = (ASKS, false);
     });
+}
+
+/// Whether the keyboard of the main window is on a control that the person went to with keys.
+pub fn walked(ctx: &Context) -> bool {
+    let focused = ctx.memory(|m| m.focused());
+    with(ctx, |used| used.walked && used.focus == focused)
 }
 
 /// A panel opens or closes beside the canvas, by a command or with a press on its icon. That is no use of the panel: while
@@ -358,14 +449,18 @@ pub fn reads_keys(ctx: &Context, slot: Id, canvas: Id) {
 pub fn canvas_asks(ctx: &Context, slot: Id) -> bool {
     let Some(focused) = ctx.memory(|m| m.focused()) else { return false };
     let asks = with(ctx, |used| {
-        let there = used.canvases.iter().chain(&used.canvases_before).find(|(_, canvas)| *canvas == focused).map(|(slot, _)| *slot);
+        // Whether a field has the keyboard now is known a pass later.
+        if used.turned || used.focus != Some(focused) {
+            return false;
+        }
+        let there = used.slot_of(focused);
         if there == Some(slot) {
             if !used.opens {
                 used.asks = 0;
             }
             return false;
         }
-        there.is_some() || (used.asks > 0 && used.last.is_none())
+        !used.walked && (there.is_some() || (used.asks > 0 && used.last.is_none()))
     });
     // What a press leads to has the keyboard at the end of its pass.
     let held = || ctx.input(|i| i.pointer.any_down() || i.pointer.any_pressed());

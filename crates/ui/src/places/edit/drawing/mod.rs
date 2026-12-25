@@ -390,6 +390,10 @@ impl Draw {
         if !(press.handed || deletes) || (deletes && press.mods.command) || self.types {
             return false;
         }
+        // One who went to that control with keys means it, not the drawing.
+        if !press.handed && used::walked(ui.ctx()) {
+            return false;
+        }
         let Some((key, mods)) = bridge::tool_key(press.key, press.mods) else { return false };
         let app = cx.old_window();
         if (deletes && app.active_tool.heard_delete()) || ui.input(|i| i.pointer.any_down()) {
