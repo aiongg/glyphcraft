@@ -632,3 +632,25 @@ fn a_letter_a_feature_puts_in_has_the_width_of_its_form_for_a_range() {
     .unwrap();
     assert_eq!(widths(&mut s, &black), row(1100.0, 640.0), "beside a letter that cannot be made");
 }
+
+/// Between masters a mark sits on a letter whose anchors come from a pinned part, as it does at a master, and the letter
+/// itself sits on nothing: the accent that is still a component doesn't make a mark of it.
+#[test]
+fn a_mark_sits_on_a_letter_with_a_pinned_part_between_masters() {
+    let mut f = font();
+    for l in &mut f.glyph_mut("aacute").unwrap().layers {
+        l.anchors.clear();
+        if let Some(Shape::Component(a)) = l.shapes.first_mut() {
+            a.info.master_id = Some("black".into());
+        }
+    }
+    let mut s = Session::new();
+    s.add_document(f, None).unwrap();
+    let names = ["a", "aacute", "dotbelowcomb"].map(String::from).to_vec();
+    for place in [Place::Master("thin".into()), Place::Location(vec![400.0]), Place::Instance(0)] {
+        let out = lines(&mut s, &LinesAsk::new(vec![LineText::Glyphs(names.clone())], place.clone())).unwrap();
+        let on: Vec<(String, bool)> = out.lines[0].glyphs.iter().map(|g| (name_of(&g.shown), g.on.is_some())).collect();
+        let want = [("a", false), ("aacute", false), ("dotbelowcomb", true)].map(|(n, on)| (n.to_string(), on));
+        assert_eq!(on, want, "{place:?}");
+    }
+}
