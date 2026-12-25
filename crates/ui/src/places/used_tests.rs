@@ -696,10 +696,17 @@ fn a_text_without_a_key_goes_to_the_caret_from_a_button_too() {
     }
 }
 
-/// The keyboard is in the window of a panel, on nothing there. What one types is written once at the caret on the canvas,
-/// although that has the keyboard of the main window, and Backspace takes it back.
+/// The keyboard is in the window of a panel, on nothing there or on its tab, as the window opened and after a press in it. What
+/// one types is written once at the caret on the canvas, although that has the keyboard of the main window, and Backspace takes
+/// it back.
 #[test]
 fn what_is_typed_in_the_window_of_a_panel_goes_to_the_caret() {
+    for pressed in [false, true] {
+        types_from_a_window(pressed);
+    }
+}
+
+fn types_from_a_window(pressed: bool) {
     let mut t = NativeApp::places();
     t.app.session = with_text();
     t.frames(2);
@@ -709,6 +716,9 @@ fn what_is_typed_in_the_window_of_a_panel_goes_to_the_caret() {
         t.press(ViewportId::ROOT, key, Modifiers::NONE);
     }
     t.focus(window);
+    if pressed {
+        press_in(&mut t, window);
+    }
     let down = |pressed| Event::Key { key: Key::N, physical_key: None, pressed, repeat: false, modifiers: Modifiers::NONE };
     let steps: [(Vec<Event>, &str); 3] = [
         (vec![down(true), Event::Text("n".into())], "nhno"),
@@ -718,10 +728,18 @@ fn what_is_typed_in_the_window_of_a_panel_goes_to_the_caret() {
     for (events, wanted) in steps {
         t.window_frame(window, events);
         t.frames(2);
-        assert_eq!(written_in(&t.app)[0]["text"], wanted);
+        assert_eq!(written_in(&t.app)[0]["text"], wanted, "a press in the window: {pressed}");
     }
     t.press(window, Key::Backspace, Modifiers::NONE);
-    assert_eq!(written_in(&t.app)[0]["text"], "nhnhoo");
+    assert_eq!(written_in(&t.app)[0]["text"], "nhnhoo", "a press in the window: {pressed}");
+}
+
+/// Presses the middle of the window `id`.
+fn press_in(t: &mut NativeApp, id: ViewportId) {
+    let pos = Rect::from_min_size(Pos2::ZERO, t.place(id).size()).center();
+    let button = |pressed| Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
+    t.window_frame(id, vec![Event::PointerMoved(pos), button(true)]);
+    t.window_frame(id, vec![button(false)]);
 }
 
 /// Opens a panel in a window of its own.
@@ -744,10 +762,7 @@ fn keys_in_the_window_of_a_panel_reach_the_canvas_that_was_used_last() {
         t.app.tools.selection = Selection::from_items((0..4).map(|node| Item::Point(0, node)));
         t.frames(4);
         if used {
-            let pos = Rect::from_min_size(Pos2::ZERO, t.place(window).size()).center();
-            let button = |pressed| Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
-            t.window_frame(window, vec![Event::PointerMoved(pos), button(true)]);
-            t.window_frame(window, vec![button(false)]);
+            press_in(&mut t, window);
         }
         let before = corner(&t.app);
         t.press(window, key, Modifiers::NONE);

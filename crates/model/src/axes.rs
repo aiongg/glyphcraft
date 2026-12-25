@@ -675,6 +675,12 @@ pub fn stated_range_value(font: &Font, i: usize, design: f64) -> f64 {
     stated_user_value(&stated_map(font, i), design)
 }
 
+/// [`stated_range_value`] of each of `designs`, in their order.
+pub fn stated_range_values(font: &Font, i: usize, designs: impl IntoIterator<Item = f64>) -> Vec<f64> {
+    let map = stated_map(font, i);
+    designs.into_iter().map(|design| stated_user_value(&map, design)).collect()
+}
+
 /// The user value of `design` in the numbers a stated range is in: through the axis's `Axis Mappings`
 /// `map`, or as it is where that has no points. Beyond the points the values go on unit by unit, away
 /// from the map on the side they are on, also where the map falls ([`Mapping::to_user`] turns back

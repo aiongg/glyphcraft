@@ -32,10 +32,11 @@ use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::drag;
 use craft::ui::runtime::env::{Direction, Env, Overrides, WordSet as _, with_env};
 use craft::ui::runtime::focus;
+use craft::ui::runtime::keys;
 use craft::ui::runtime::windows::WindowHost;
 use craft::ui::style::{DataColor, UiTokens};
 use craft_ext::ui::runtime::pointer::end_lost_press;
-use egui::{Align, Color32, Event, Layout, Painter, Pos2, Rect, Ui, UiBuilder, Vec2, ViewportId, vec2};
+use egui::{Align, Color32, Event, Key, Layout, Painter, Pos2, Rect, Ui, UiBuilder, Vec2, ViewportId, vec2};
 use serde_json::{Value, json};
 
 use self::panels::{Body, PANELS, PanelDef, Stands};
@@ -560,11 +561,12 @@ struct Panels<'a> {
     app: &'a mut GlyphCraftApp,
     parts: Parts,
     clean: bool,
+    /// For each window of a floating panel, one of its panels and what [`left_by_control`] says of it.
+    passed: HashMap<ViewportId, (PanelId, Vec<Event>)>,
 }
 
-impl DockPanels<PanelId> for Panels<'_> {
-    fn body(&mut self, panel: &PanelId, ui: &mut Ui, _: &mut BodyCx<'_>) {
-        end_lost_press(ui.ctx());
+impl Panels<'_> {
+    fn draw(&mut self, panel: &PanelId, ui: &mut Ui) {
         let room = ui.available_rect_before_wrap();
         if !room.is_positive() {
             return;
@@ -615,6 +617,39 @@ impl DockPanels<PanelId> for Panels<'_> {
             }
         });
         ui.allocate_rect(room, egui::Sense::hover());
+    }
+}
+
+/// What nothing took in the running window of a floating panel while a tab, a button or a row there has the keyboard. craft
+/// hands on what comes with the keyboard on nothing, and this goes the same way, as from a docked panel: only a field, a list
+/// that keeps its keys and an open menu have them for themselves.
+fn left_by_control(ctx: &egui::Context) -> Vec<Event> {
+    let Some(focused) = ctx.memory(|m| m.focused()) else { return Vec::new() };
+    if WindowHost::of(ctx).typing() || kit::keeps_keys(ctx, focused) || used::menu_open(ctx) {
+        return Vec::new();
+    }
+    let mut left = keys::unclaimed_events(ctx);
+    // Enter and Space press a button.
+    if ctx.read_response(focused).is_some_and(|response| response.clicked()) {
+        let presses = |event: &Event| match event {
+            Event::Key { key, .. } => matches!(key, Key::Enter | Key::Space),
+            Event::Text(text) => text == " ",
+            _ => false,
+        };
+        left.retain(|event| !presses(event));
+    }
+    left
+}
+
+impl DockPanels<PanelId> for Panels<'_> {
+    fn body(&mut self, panel: &PanelId, ui: &mut Ui, _: &mut BodyCx<'_>) {
+        end_lost_press(ui.ctx());
+        self.draw(panel, ui);
+        let window = ui.ctx().viewport_id();
+        if window != ViewportId::ROOT && !ui.is_sizing_pass() {
+            // The panels of a window are drawn one after the other: what is left after the last one is what nothing took.
+            self.passed.insert(window, (*panel, left_by_control(ui.ctx())));
+        }
     }
 
     /// The three dots with the menu of the panel in front.
@@ -720,7 +755,7 @@ pub fn show(ui: &mut Ui, rect: Rect, places: &mut Places, app: &mut GlyphCraftAp
     let raise = places.dock.raise.take().filter(|panel| given.layout().floating.iter().any(|window| window.contains(panel)));
     let before = flyout;
     let workspace = Arc::clone(&given);
-    let mut panels = Panels { places: &mut *places, app: &mut *app, parts, clean };
+    let mut panels = Panels { places: &mut *places, app: &mut *app, parts, clean, passed: HashMap::new() };
     let out = kit::part(ui, rect, "edit.dock", Layout::top_down(Align::Min), |ui| {
         let mut area = DockArea::new(words.dock.clone(), Bind::given(given), &specs, &mut panels, config());
         area = area.hide(hide).flyout(Bind::bound(&mut flyout));
@@ -733,6 +768,7 @@ pub fn show(ui: &mut Ui, rect: Rect, places: &mut Places, app: &mut GlyphCraftAp
         };
         with_env(ui, bare, |ui| area.show(ui))
     });
+    let passed = std::mem::take(&mut panels.passed);
     let dock = &mut places.dock;
     dock.specs = Some(specs);
     dock.flyout = flyout;
@@ -744,15 +780,24 @@ pub fn show(ui: &mut Ui, rect: Rect, places: &mut Places, app: &mut GlyphCraftAp
     if flyout != before && ctx.input(|i| i.pointer.any_pressed() || i.pointer.any_released()) {
         used::opens(ctx);
     }
-    if !out.window_events.is_empty() {
-        let layout = workspace.layout();
+    let layout = workspace.layout();
+    let window_of = |panel: &PanelId| layout.floating.iter().find(|window| window.contains(panel));
+    let mut came: Vec<(PanelId, Vec<Event>)> = out.window_events.into_iter().map(|keys| (keys.panel, keys.events)).collect();
+    for (panel, events) in passed.into_values() {
+        // craft hands on all of a window or nothing.
+        let given = window_of(&panel).is_some_and(|window| came.iter().any(|(other, _)| window.contains(other)));
+        if !given && !events.is_empty() {
+            came.push((panel, events));
+        }
+    }
+    if !came.is_empty() {
         let name = used::name(ctx);
         let last = name.and_then(|name| layout.panels().into_iter().find(|panel| panel.id() == name));
-        for keys in out.window_events {
-            let window = layout.floating.iter().find(|window| window.contains(&keys.panel));
+        for (panel, events) in came {
+            let window = window_of(&panel);
             // While the middle is what was used last, Delete is its own from each of these windows.
             let reaches = name.is_none() || window.zip(last).is_some_and(|(window, last)| window.contains(last));
-            dock.keys.extend(keys.events.into_iter().map(|event| (event, reaches)));
+            dock.keys.extend(events.into_iter().map(|event| (event, reaches)));
         }
     }
     let actions: Vec<Action<PanelId>> = out.actions.into_iter().chain(out.requested).collect();

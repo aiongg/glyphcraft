@@ -573,8 +573,11 @@ fn paint(ui: &Ui, room: Rect, at: usize, item: &Item, work: &Work) {
     if !(scale.is_finite() && scale > 0.0) {
         return;
     }
-    let high = |y: f64| room.top() + MARGIN + (metrics.ascender - y) as f32 * scale;
     let painter = ui.painter().with_clip_rect(ui.clip_rect().intersect(room));
+    // The baseline lies on a whole pixel, and everything is measured from there.
+    let pixels = painter.pixels_per_point();
+    let base = ((room.top() + MARGIN + metrics.ascender as f32 * scale) * pixels).round() / pixels;
+    let high = |y: f64| base - y as f32 * scale;
     let [light, dark] = work.stand.lines;
     let color = if look.dark { dark } else { light };
     let stage = Stage { origin: pos2(room.left(), high(0.0)), scale };

@@ -13,7 +13,7 @@
 //! range too, so that every place shows the form a font has there. [`View::own`] gives the drawing of the master, for
 //! what reads or sets its numbers.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -131,6 +131,10 @@ pub struct Store {
     wishes: RefCell<Vec<Wish>>,
     /// The letters between masters that were asked for since the last [`Store::renew`].
     asked: RefCell<HashSet<(At, Arc<str>)>>,
+    /// Those that were asked for between the two calls of [`Store::renew`] before that: what a whole pass asks for.
+    earlier: RefCell<HashSet<(At, Arc<str>)>>,
+    /// A letter that a pass could not show was made in the middle of it, by [`Store::follow`].
+    missed: Cell<bool>,
     /// Where the weights one holds stood at the last [`Store::renew`], one for each slot.
     held: RefCell<Vec<Vec<f64>>>,
     empty: RefCell<Option<Rc<Drawn>>>,
@@ -197,6 +201,24 @@ impl Store {
     /// was asked for at the old value of an axis goes along on it, such as the letter at the ends of another axis.
     pub fn renew(&self, session: &mut Session, held: Vec<Vec<f64>>) {
         let asked = std::mem::take(&mut *self.asked.borrow_mut());
+        self.go_along(session, &asked, held);
+        self.earlier.replace(asked);
+    }
+
+    /// [`Store::renew`] for a held weight that moves in the middle of a pass: what is drawn after it finds its letters, and the
+    /// pass need not run again.
+    pub fn follow(&self, session: &mut Session, held: Vec<Vec<f64>>) {
+        // They are made here with the others, but what asked for them has been drawn without them.
+        let missed = !self.wishes.borrow().is_empty();
+        let mut asked = self.asked.borrow().clone();
+        asked.extend(self.earlier.borrow().iter().cloned());
+        self.go_along(session, &asked, held);
+        if missed {
+            self.missed.set(true);
+        }
+    }
+
+    fn go_along(&self, session: &mut Session, asked: &HashSet<(At, Arc<str>)>, held: Vec<Vec<f64>>) {
         let before = self.held.replace(held.clone());
         if asked.is_empty() {
             return;
@@ -205,20 +227,20 @@ impl Store {
         {
             let kept = self.kept.borrow();
             let mut wishes = self.wishes.borrow_mut();
-            for (at, name) in asked {
+            for key in asked {
+                let (at, name) = key;
                 let location: Vec<f64> = at.iter().copied().map(f64::from_bits).collect();
                 for there in before.iter().zip(&held).filter_map(|(from, to)| gone_on(&location, from, to)) {
-                    let key: (At, Arc<str>) = (there.iter().map(|v| v.to_bits()).collect(), Arc::clone(&name));
+                    let key: (At, Arc<str>) = (there.iter().map(|v| v.to_bits()).collect(), Arc::clone(name));
                     let same = |i: usize, master: &[f64]| axes::design_value(master, i) == axes::design_value(&there, i);
                     // A drawn weight is read from its master.
                     let drawn = font.masters.iter().any(|m| (0..there.len()).all(|i| same(i, &m.location)));
                     if !drawn && !kept.get(&key).is_some_and(|k| k.holds(&font)) {
-                        wishes.push(Wish { location: there, name: Arc::clone(&name), master: None });
+                        wishes.push(Wish { location: there, name: Arc::clone(name), master: None });
                     }
                 }
-                let key = (at, name);
-                if kept.get(&key).is_some_and(|k| !k.holds(&font)) {
-                    wishes.push(Wish { location, name: key.1, master: None });
+                if kept.get(key).is_some_and(|k| !k.holds(&font)) {
+                    wishes.push(Wish { location, name: Arc::clone(name), master: None });
                 }
             }
         }
@@ -227,11 +249,12 @@ impl Store {
 
     /// Makes the letters [`View::get`] could not answer. `true` when there were any: the pass is worth running again.
     pub fn fulfil(&self, session: &mut Session) -> bool {
+        let missed = self.missed.take();
         let mut wishes = std::mem::take(&mut *self.wishes.borrow_mut());
         if wishes.is_empty() {
-            return false;
+            return missed;
         }
-        let Ok(font) = session.doc().map(|d| Arc::clone(&d.font)) else { return false };
+        let Ok(font) = session.doc().map(|d| Arc::clone(&d.font)) else { return missed };
         wishes.sort_by(|a, b| {
             a.location
                 .partial_cmp(&b.location)
@@ -504,5 +527,39 @@ mod tests {
         let made = store.kept.borrow().len();
         at(&mut s, 75.0);
         assert_eq!(store.kept.borrow().len(), made, "the drawings are read from their masters");
+    }
+
+    /// The row of weights moves the held one after it drew itself, and the canvas is drawn after the row: it finds its letters,
+    /// those the row does not show too. A letter that was missing before the move has the pass run again all the same.
+    #[test]
+    fn the_letters_of_a_weight_that_moves_in_a_pass_are_made_before_the_canvas_asks() {
+        let mut s = two_axes();
+        let store = Rc::new(Store::default());
+        let at = |s: &mut Session, breadth: f64| {
+            let doc = Doc::read_at(s, None, &Beside::from([("wdth".to_string(), breadth)])).unwrap();
+            let held = vec![doc.weights[0].location.clone()];
+            (View { doc, weight: 0, store: Rc::clone(&store) }, held)
+        };
+        let (mut row, held) = at(&mut s, 95.0);
+        store.renew(&mut s, held);
+        row.get("n");
+        row.get("o");
+        assert!(store.fulfil(&mut s), "nobody asked for them yet");
+        for breadth in [90.0, 85.0, 80.0] {
+            store.renew(&mut s, vec![row.doc.weights[0].location.clone()]);
+            row.get("n");
+            let (canvas, held) = at(&mut s, breadth);
+            store.follow(&mut s, held);
+            for name in ["n", "o"] {
+                assert!(canvas.get(name).width > 0.0, "{breadth}: {name}");
+            }
+            assert!(!store.fulfil(&mut s), "{breadth}: the pass runs once");
+            row = canvas;
+        }
+        row.get("h");
+        let (_, held) = at(&mut s, 78.0);
+        store.follow(&mut s, held);
+        assert!(store.fulfil(&mut s), "h was drawn before it was made");
+        assert!(!store.fulfil(&mut s));
     }
 }

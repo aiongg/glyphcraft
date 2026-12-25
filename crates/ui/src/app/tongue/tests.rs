@@ -244,6 +244,8 @@ fn a_template_that_fits_by_chance_changes_no_name() {
          @msg\tstep {step}: {why}\tSchritt {step}: {why}\n\
          @msg\tlayer at {at}: {n}\tEbene bei {at}: {n}\n\
          @msg\tClean Up {count}\t{count} aufräumen\n\
+         @msg\t{count} of guide {k} removed\t{count} von Linie {k} entfernt\n\
+         @msg\t{n} of glyph `{name}`\t{n} der Glyphe `{name}`\n\
          @msg\tno such file\tdie Datei fehlt\n",
     );
     for (text, shown) in [
@@ -251,7 +253,11 @@ fn a_template_that_fits_by_chance_changes_no_name() {
         ("a.json: step Black: no such file", "a.json: step Black: die Datei fehlt"),
         ("a.json: layer at 3: no such file", "a.json: Ebene bei 3: die Datei fehlt"),
         ("Clean Up Italics: no such file", "Clean Up Italics: die Datei fehlt"),
+        ("Clean Up 3 Stems: no such file", "Clean Up 3 Stems: die Datei fehlt"),
         ("Clean Up 3", "3 aufräumen"),
+        ("Add 2: no such file", "Add 2: die Datei fehlt"),
+        ("a.ufo: 2 links of guide 0 removed", "a.ufo: 2 links von Linie 0 entfernt"),
+        ("a.ufo: `a` › `b` of glyph `n`", "a.ufo: `a` › `b` der Glyphe `n`"),
         ("/x/Black and White.json: no such file", "/x/Black and White.json: die Datei fehlt"),
         ("Light in Dark: no such file", "Light in Dark: die Datei fehlt"),
         ("Add on.json: no such file", "Add on.json: die Datei fehlt"),
