@@ -1,11 +1,12 @@
 //! Proof, driven the way a person or an agent does.
-#![allow(clippy::unwrap_used, clippy::indexing_slicing)]
+#![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
 
 use std::sync::Arc;
 
 use craft::host::{Host, Picked, ScriptedFiles};
 use craft::ui::runtime::commands::CommandRef;
 use egui::{Event, Modifiers, PointerButton};
+use glyphcraft_engine::file_access::AutomationRoots;
 use serde_json::json;
 
 use crate::app::APP;
@@ -704,8 +705,26 @@ fn take_text(t: &mut TestApp, what: &str) {
     pick_row(t, what);
 }
 
+/// Runs frames until `done` holds: a file is read on another thread.
+fn until(t: &mut TestApp, mut done: impl FnMut(&mut TestApp) -> bool) {
+    for _ in 0..600 {
+        if done(t) {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        t.frames(2);
+    }
+    panic!("it did not come");
+}
+
+/// What the Proof of `side` keeps: which text it shows, and its file.
+fn shows_file(t: &TestApp, side: &str) -> serde_json::Value {
+    let state = t.app.places.as_ref().unwrap().stored_value()["last"][side]["states"]["proof"].clone();
+    json!([state["text"], state["file"]])
+}
+
 /// From File… asks for a file, the page shows its text, and the list names it. It is read again when one comes back to it.
-/// One that is no text is refused, and one that is gone leaves the sample text.
+/// One that is no text changes nothing, and one that is gone leaves the sample text.
 #[test]
 fn the_text_of_a_file_shows_and_the_list_names_it() {
     let dir = std::env::temp_dir().join(format!("glyphcraft-ui-proof-{}", std::process::id()));
@@ -718,28 +737,80 @@ fn the_text_of_a_file_shows_and_the_list_names_it() {
     go(&mut t, json!({"place": "proof"}));
     take_text(&mut t, "From File…");
     chooser.answer(Picked::Paths(vec![file.clone()])).unwrap();
-    t.frames(6);
+    until(&mut t, |t| lines(t, "ooo").len() == 1);
     assert_eq!((lines(&mut t, "ooo").len(), lines(&mut t, "hon").len()), (1, 1));
     assert_eq!(text_list(&mut t)["value"], "Story.txt");
 
     std::fs::write(&file, "nono").unwrap();
     take_text(&mut t, "Uppercase and figures");
     take_text(&mut t, "Story.txt");
-    assert_eq!((lines(&mut t, "nono").len(), lines(&mut t, "ooo").len()), (1, 0));
+    until(&mut t, |t| lines(t, "nono").len() == 1);
+    assert_eq!(lines(&mut t, "ooo").len(), 0);
 
     let picture = dir.join("Picture.png");
     std::fs::write(&picture, [0x89, b'P', b'N', b'G', 0, 0]).unwrap();
-    let error = t.error("engine.execute", json!({"command": "places.go", "params": {"place": "proof", "path": picture}}));
-    assert!(error.contains("plain text"), "{error}");
+    go(&mut t, json!({"place": "proof", "path": picture}));
+    until(&mut t, |t| said(t).to_string().contains("Text not read"));
     assert_eq!(lines(&mut t, "nono").len(), 1);
-
-    let stored = t.app.places.as_ref().unwrap().stored_value();
-    assert_eq!((&stored["work"]["proof.file"], &stored["last"]["first"]["states"]["proof"]["text"]), (&json!(file), &json!("file")));
+    assert_eq!(shows_file(&t, "first"), json!(["file", file]));
     std::fs::remove_dir_all(&dir).unwrap();
     take_text(&mut t, "Uppercase and figures");
     take_text(&mut t, "Story.txt");
-    assert_eq!(said(&mut t), json!("Can’t read Story.txt: the sample text shows instead"));
-    assert_eq!(t.app.places.as_ref().unwrap().stored_value()["last"]["first"]["states"]["proof"]["text"], json!("sample"));
+    until(&mut t, |t| said(t) == json!("Can’t read Story.txt: the sample text shows instead"));
+    assert_eq!(shows_file(&t, "first"), json!(["sample", file]));
+}
+
+/// The window with Proof on both sides, each with a file of its own in the folder `out` of `dir`, and the workspace `Both` and
+/// the template `Far` kept with them. Then requests are confined to the folder `in`.
+fn two_files(dir: &std::path::Path) -> (TestApp, [std::path::PathBuf; 2]) {
+    let _ = std::fs::remove_dir_all(dir);
+    for folder in ["in", "out"] {
+        std::fs::create_dir_all(dir.join(folder)).unwrap();
+    }
+    let files = ["One.txt", "Two.txt"].map(|name| dir.join("out").join(name));
+    std::fs::write(&files[0], "ooo").unwrap();
+    std::fs::write(&files[1], "nono").unwrap();
+    let mut t = started();
+    go(&mut t, json!({"place": "proof", "path": files[0]}));
+    go(&mut t, json!({"place": "proof", "second": true, "path": files[1]}));
+    until(&mut t, |t| (lines(t, "ooo").len(), lines(t, "nono").len()) == (1, 1));
+    t.ok("engine.execute", json!({"command": "places.arrange", "params": {"saveAs": "Both"}}));
+    t.ok("engine.execute", json!({"command": "places.proofTemplate", "params": {"saveAs": "Far", "second": false}}));
+    t.app.control.roots = AutomationRoots::new(Some(&dir.join("in")), Some(&dir.join("in"))).unwrap();
+    (t, files)
+}
+
+/// Each side keeps the file it shows. A request confined to folders that brings files of the person's back does not read them,
+/// and they are not lost: the page has their text once the person did something.
+#[test]
+fn both_sides_keep_their_files_and_those_of_the_person_wait_for_the_person() {
+    let dir = std::env::temp_dir().join(format!("glyphcraft-ui-proof-sides-{}", std::process::id()));
+    let (mut t, files) = two_files(&dir);
+    t.ok("engine.execute", json!({"command": "places.arrange", "params": {"name": "Both"}}));
+    t.frames(6);
+    let sides = |t: &TestApp| [shows_file(t, "first"), shows_file(t, "second")];
+    let both = [json!(["file", files[0]]), json!(["file", files[1]])];
+    assert_eq!((sides(&t), lines(&mut t, "ooo").len()), (both.clone(), 0));
+    assert!(!said(&mut t).to_string().contains("One.txt"));
+    t.by_person();
+    until(&mut t, |t| (lines(t, "ooo").len(), lines(t, "nono").len()) == (1, 1));
+    assert_eq!(sides(&t), both);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A template with a file outside the folders of a request is refused, and nothing changes.
+#[test]
+fn a_request_applies_no_template_with_a_file_from_elsewhere() {
+    let dir = std::env::temp_dir().join(format!("glyphcraft-ui-proof-far-{}", std::process::id()));
+    let (mut t, _) = two_files(&dir);
+    restore(&mut t, json!({"text": "capitals", "paper": "black"}));
+    let state = |t: &TestApp| t.app.places.as_ref().unwrap().first.made["proof"].save();
+    let before = state(&t);
+    let error = t.error("engine.execute", json!({"command": "places.proofTemplate", "params": {"name": "Far", "second": false}}));
+    assert!(error.contains("outside the folders"), "{error}");
+    t.frames(4);
+    assert_eq!(state(&t), before);
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// Texts of the pages that once had one each stand under My texts, each once, beside the one that was there. They stay

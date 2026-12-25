@@ -20,6 +20,8 @@ const MOST: usize = 60;
 pub struct All {
     /// The line the font starts from comes first, and the order does not depend on where the row of weights stands.
     pub list: Vec<Weight>,
+    /// So many of the first are masters and instances. The others are places of the row that have no name of their own.
+    pub named: usize,
     /// How many more the font has.
     pub left_out: usize,
 }
@@ -63,11 +65,12 @@ pub fn held(doc: &Doc, all: &All, weight: usize) -> Option<usize> {
 fn read(doc: &Doc, space: Option<&Designspace>) -> All {
     // Without axes the drawings are the styles.
     if doc.font.axes.is_empty() {
-        return All { list: doc.weights.to_vec(), left_out: 0 };
+        return All { list: doc.weights.to_vec(), named: doc.weights.len(), left_out: 0 };
     }
-    let mut list: Vec<Weight> = Vec::new();
+    let (mut list, mut named): (Vec<Weight>, usize) = (Vec::new(), 0);
     // What the row has calculated at a place of its own comes last.
-    for mut style in Family::read(doc).styles.into_iter().map(|s| s.weight).chain(doc.weights.iter().cloned()) {
+    let of_font = Family::read(doc).styles.into_iter().map(|style| (style.weight, true));
+    for (mut style, has_name) in of_font.chain(doc.weights.iter().cloned().map(|weight| (weight, false))) {
         if list.iter().any(|w| same(&w.location, &style.location)) {
             continue;
         }
@@ -79,12 +82,13 @@ fn read(doc: &Doc, space: Option<&Designspace>) -> All {
         // One that cannot be made from the drawings is not shown.
         if !style.blend.is_empty() {
             list.push(style);
+            named += usize::from(has_name);
         }
     }
     let left_out = list.len().saturating_sub(MOST);
     list.truncate(MOST);
     tell_apart(doc, &mut list);
-    All { list, left_out }
+    All { named: named.min(list.len()), list, left_out }
 }
 
 /// Styles of one name have their place on the other axes in it: `Bold · Width 75`.

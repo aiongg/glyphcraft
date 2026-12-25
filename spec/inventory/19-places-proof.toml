@@ -14,7 +14,7 @@ own = true
 id = "places.proof.textFile"
 area = "proofing"
 milestone = "M5"
-summary = "From File… in the list of the texts of Proof opens a plain text file, and the page shows its text as it shows one's own: once, on as many sheets as it takes. The list names the file. The window keeps the path on this computer and reads the file again when it opens and when one picks the file in the list; while it cannot be read a sample text shows, and the window says so. My texts begin with the text of the file when it showed before."
+summary = "From File… in the list of the texts of Proof opens a plain text file, and the page shows its text as it shows one's own: once, on as many sheets as it takes. The list names the file. Each side of the window keeps its file, by the path, on this computer and in a workspace, and reads it again when the window opens and when one picks the file in the list. A file one chooses that cannot be read changes nothing, and the window says why; when the one that shows cannot be read any more, a sample text shows, and the window says so. The file is read inside the folders of whoever chose it: a file of the person's that a confined request brings back is read once the person does something. My texts begin with the text of the file when it showed before."
 ref = "docs/ui-places.md"
 status = "inferred"
 own = true
@@ -33,11 +33,13 @@ kind = "ui"
 params = "{name?: string (a kept template to take), saveAs?: string, remove?: string (a kept template to delete), second?: bool (the place beside the first; without it the side that shows Proof)}"
 area = "proofing"
 milestone = "M5"
-summary = "Keeps the settings of Proof under a name, takes them back or deletes them: the page, which text it reads, the language, the instance, the sizes and columns of the pages, the line spacing, format, paper and features. Templates stay on this computer and apply in every font; an instance or a feature the font lacks is left as it is. What a template names of a text is which one: one's own texts and text files stay where they are. Without a name it asks for the one to keep the settings under. The menu of the panel lists the kept ones, to apply, replace and delete."
+summary = "Keeps the settings of Proof under a name, takes them back or deletes them: the page, which text it reads, the language, the instance, the sizes and columns of the pages, the line spacing, format, paper and features. Templates stay on this computer and apply in every font; an instance or a feature the font lacks is left as it is. What a template names of a text is which one: one's own texts and text files stay where they are. A request confined to folders is refused a template with a text file outside them. Without a name it asks for the one to keep the settings under. The menu of the panel lists the kept ones, to apply, replace and delete."
 ref = "docs/ui-places.md"
 status = "inferred"
 own = true
 guesses = [
+  "A place between two instances is not kept as the instance: the template then leaves the held one.",
+  "A name over 60 characters is refused, and spaces around one do not count.",
   "A template of the same name is replaced; there is room for 40 templates, 64 KB together.",
   "The zoom, and where a click on a letter leads, are no part of a template.",
 ]

@@ -85,7 +85,6 @@ pub const PARTS: &[Part] = &[
     part("compare.files", &[("edit", "/compare/files"), ("compare", "/files")], 28 * KB, Rule::Recent(compare::FILES)),
     // Five texts of 20,000 characters each, at 3 bytes a character.
     part("proof.texts", &[("proof", "/texts")], 320 * KB, Rule::Each),
-    part("proof.file", &[("proof", "/file")], 8 * KB, Rule::Last),
     part(templates::PART, &[("proof", "/templates")], templates::MAX_BYTES, Rule::Each),
     part("release.formats", &[("release", "/files/formats")], KB, Rule::Last),
     part("release.folders", &[("release", "/files/folders")], 56 * KB, Rule::Each),
@@ -480,7 +479,6 @@ pub fn inside_roots(mut found: Vec<Found>) -> Vec<Found> {
     for Found { part, value } in &mut found {
         match (part.name, value) {
             ("release.folders", Value::Object(folders)) => folders.retain(|_, folder| inside(folder, file_access::check_write)),
-            ("proof.file", file) => *file = Some(file.take()).filter(|file| inside(file, file_access::check_read)).unwrap_or_default(),
             (templates::PART, Value::Object(all)) => {
                 all.retain(|_, one| one.get("file").is_none_or(|file| inside(file, file_access::check_read)));
             }
@@ -489,6 +487,22 @@ pub fn inside_roots(mut found: Vec<Found>) -> Vec<Found> {
         }
     }
     found
+}
+
+/// `window` as a request hands it over: without the text files outside the automation roots, which Proof would open for the
+/// person later.
+pub fn without_outside(mut window: Arrangement) -> Arrangement {
+    if file_access::current().is_none() {
+        return window;
+    }
+    for slot in std::iter::once(&mut window.first).chain(window.second.as_mut()) {
+        if let Some(proof) = slot.states.get_mut(crate::places::proof::DEF.id).and_then(Value::as_object_mut)
+            && proof.get("file").and_then(Value::as_str).is_some_and(|file| file_access::check_read(Path::new(file)).is_err())
+        {
+            proof.remove("file");
+        }
+    }
+    window
 }
 
 /// Takes out of `state` what stands at the JSON pointer `at`.
