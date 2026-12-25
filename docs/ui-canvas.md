@@ -246,8 +246,8 @@ says how each goes to the other masters.
 - The copy may have nothing for a master, as when the copied glyph is empty or built differently there. In the same glyph that
   master is then left alone and named: "The copy has nothing for Bold." In another glyph Edit All Masters decides. When it is off,
   the master is left alone and named there too. When it is on, a master that matched the one in use before the paste gets the same
-  shapes as that one, and of the copied anchors those it lacks: an anchor it has stays. The message says so: "Bold got the same as
-  Regular.", or "4 masters got the same as Regular." for more than three. Two empty masters match, whatever anchors they have. So
+  shapes as that one, and of the copied anchors those it lacks: an anchor it has stays. The message says so: "Bold got the same drawing as
+  Regular.", or "4 masters got the same drawing as Regular." for more than three. Two empty masters match, whatever anchors they have. So
   a glyph that is empty in every master gets the shape in all of them, and in one that is drawn in one master only the empty ones
   are left alone. A master that lacks nothing of what was copied, as when an anchor alone was copied and it has one, stays as it
   is and is not named.
@@ -301,12 +301,18 @@ says how each goes to the other masters.
   Layers", or "… is locked in Bold." With several glyphs: "Locked in Bold: a, b.", and "Locked: a." for glyphs that are locked
   as a whole (`shell/every_master/locked.rs`).
 - A command that works out on each drawing how many nodes there are (Remove Overlap, Roughen, Extrude) can leave Bold with as many
-  nodes as Regular, but not the same ones. Then the message says after whatever else there is to say: "The nodes in Bold no longer pair up, so weights in between are
+  nodes as Regular, but not the same ones. Then the message says after whatever else there is to say: "The nodes in Bold no longer match, so weights in between are
   distorted.", with Undo.
 - When such a command leaves as many nodes and it isn't sure which of them belong together, or there are too many nodes to tell,
-  Bold stays as it was before the command, and the message says so: "Unchanged in Bold, because the nodes might no longer pair up.",
-  with Undo; with several glyphs "…: a, b.", with the button that shows them. In Batch Edit the row of the glyph has "Nodes might not pair up". The command can be done in Bold by
+  Bold stays as it was before the command, and the message says so: "Unchanged in Bold, because the nodes might no longer match.",
+  with Undo; with several glyphs "…: a, b.", with the button that shows them. In Batch Edit the row of the glyph has "Nodes might not match". The command can be done in Bold by
   itself.
+- What this does not catch: two nodes at the ends of one long line can be taken for the same one, so Offset Curve on an I with serifs
+  drawn as five overlapping bars can pair them wrongly without a message. New nodes of Extrude and Hatch may sit elsewhere on the
+  same curve in each master and are not checked. Now and then a master that would have been fine stays as it was, most often after
+  Intersect. A layer with hints whose shapes only stand in another order counts as distorted. Of a path that crosses itself, Erase
+  Open Corners can keep one half in one master and the other half in the next.
+- In the browser a glyph of the same name in another open font counts as the same glyph when it is pasted.
 - After Correct Path Direction the paths of masters that match run alike, as the drawing in use needs it: a counter that reaches
   over the edge in Bold only stays a counter there. A master that is built differently goes by its own drawing.
 - Repeat Last Filter goes to all masters, but only to the one in use after a batch that ran the filter on some of the masters.
