@@ -3,7 +3,7 @@
 //!
 //! | Command | Reached from | Does |
 //! |---|---|---|
-//! | `component.editBaseGlyph` | a double click on a component, the component Info box, Properties, Layers | edits the component's base glyph: an accent where it stands in the letter ([`open_in_place`]), any other as a letter of the text |
+//! | `component.editBaseGlyph` | a double click on a component, the component Info box, Properties, Layers | edits the component's base glyph: an accent or a part with no place in text where it stands in the letter ([`open_in_place`]), any other as a letter of the text |
 //! | `cornerComponent.editGlyph` | the arrow button of the corner and cap Info boxes | edits the corner or cap glyph |
 //! | `segmentComponent.editGlyph` | the arrow button of the segment component Info box | edits the segment glyph |
 //! | `brush.editGlyph` | the arrow button of the brush Info box | edits the brush glyph |

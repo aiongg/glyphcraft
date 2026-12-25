@@ -692,11 +692,12 @@ notes = "Documented, not yet observed. M6.10: Delete runs edit.delete with the s
 id = "components.doubleClickOpensBase"
 area = "components"
 milestone = "M6"
-summary = "Double-clicking a component places its base glyph next to the composite in the Edit View text and activates it for editing."
+summary = "Double-clicking a component edits its base glyph. A letter goes next to the composite in the Edit View text and becomes the edited glyph; an accent, or a part with no place in text, opens where the component stands in Edit of the window with places."
 ref = "Reusing Shapes › Components › Moving between Base Glyphs and Composites"
 status = "handbook"
-notes = "Documented, not yet observed. M6.10: the Select tool's double-click on a component runs component.editBaseGlyph with that component."
+notes = "Documented, not yet observed. M6.10: the Select tool's double-click on a component runs component.editBaseGlyph with that component. In Edit of the window with places a mark that is not Spacing Combining, or a glyph neither exported nor encoded, opens in place (`crates/ui/src/places/edit/part.rs`)."
 guesses = [
+  "Opening an accent, or a part with no place in text, over its letter is our difference: no source says that the reference app does it.",
   "The base glyph goes into the tab text to the left of the composite, as the Info box section of the Measuring page says; the Components page says only next to it. Double-clicking a component in the reference app settles it.",
 ]
 
