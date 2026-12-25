@@ -65,7 +65,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Cut",
             ["Edit"],
             Some("Cmd+X"),
-            "{glyph: name, layer?: id, side?: \"foreground\" | \"background\", points?: [[shape, node]], segments?: [[shape, node]], shapes?: [index], anchors?: [name], guides?: [{scope: local|global, index}], everyMaster?: bool (default false)} copies the targets as edit.copy does, then deletes them with edit.delete, as one undo step. Without a target list it cuts what edit.copy copies. `everyMaster: true` puts the same into `json` as with edit.copy, and still takes the targets from this layer only; as a step of command.batch with `everyMaster` the cut also takes them from each layer that matches, as edit.delete does there, and all there is from the layer it names only. A locked glyph refuses it, and so do `corners`, `caps`, `segmentComponents` and `brushes`: attachments are copied, not cut → {json: string, svg: string, glif?: string, selection}",
+            "{glyph: name, layer?: id, side?: \"foreground\" | \"background\", points?: [[shape, node]], segments?: [[shape, node]], shapes?: [index], anchors?: [name], guides?: [{scope: local|global, index}], everyMaster?: bool (default false)} copies the targets as edit.copy does, then deletes them with edit.delete, as one undo step. Without a target list it cuts what edit.copy copies. `everyMaster: true` puts the same into `json` as with edit.copy, and still takes the targets from this layer only; as a step of command.batch with `everyMaster` the cut also takes them from each layer that matches, as edit.delete does there, and all there is from the layer it names only. A locked glyph refuses it, and so do `corners`, `caps`, `segmentComponents` and `brushes`: attachments are copied, not cut → {json: string, svg: string, glif?: string, selection, matched?: [{glyph, layer}], skipped?: [{glyph, layer, reason}] (the other layers, as a step of command.batch with `everyMaster`)}",
             has_doc,
             cut
         )
@@ -75,7 +75,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Copy",
             ["Edit"],
             Some("Cmd+C"),
-            "{glyph: name, layer?: id (default: the first master's layer), side?: \"foreground\" | \"background\", points?: [[shape, node]], segments?: [[shape, node]], shapes?: [index], anchors?: [name], guides?: [{scope: local|global, index}], everyMaster?: bool (default false)} the targets as clipboard text, at their own coordinates; our fragment also states the font's units per em, for a paste into another font. A path is copied whole when it is in `shapes` or every on-curve node of it is in `points`; otherwise each run of its selected segments (both end nodes in `points`, or the segment in `segments`) becomes an open path. Without a target list the whole side of the layer is copied with its local guides. Images, annotations and shapes the model keeps unread are not copied. `glif` holds the copied outlines, components, anchors and local guides as a GLIF document (format 2) for other font editors; it is left out when they cannot be written as one. With a Point To Unit Ratio parameter on the master (else the font), the SVG is written in points, that many font units to the point, with its size in pt. With `everyMaster: true` the fragment also holds the same parts as every other layer draws them that blends with this one and has the same shapes and node types, for an edit.paste that gives each master its own: shapes and nodes by their place in the list, anchors by their name; more than 64 masters, or more than 50,000 nodes, shapes and anchors in the other layers, are left out. With `glyphs: [names]` (and `master?: id`, the master shown) it copies those glyphs whole instead, for edit.paste and edit.pasteSpecial; with `corners: [hint index]` it copies those corner components without their nodes, for edit.paste onto other nodes; with `caps`, `segmentComponents` or `brushes: [hint index]` (one of them) it copies those attachments without their segments, for edit.paste onto other segments → {json: our clipboard fragment, svg: an SVG document for other apps, glif?: a GLIF document, skipped?: shapes left out} | {json: the copied glyphs, glyphs: [names]} | {json: the copied corners, corners: count} | {json: the copied attachments, caps | segmentComponents | brushes: count}",
+            "{glyph: name, layer?: id (default: the first master's layer), side?: \"foreground\" | \"background\", points?: [[shape, node]], segments?: [[shape, node]], shapes?: [index], anchors?: [name], guides?: [{scope: local|global, index}], everyMaster?: bool (default false)} the targets as clipboard text, at their own coordinates; our fragment also states the font's units per em, for a paste into another font. A path is copied whole when it is in `shapes` or every on-curve node of it is in `points`; otherwise each run of its selected segments (both end nodes in `points`, or the segment in `segments`) becomes an open path. Without a target list the whole side of the layer is copied with its local guides. Images, annotations and shapes the model keeps unread are not copied. `glif` holds the copied outlines, components, anchors and local guides as a GLIF document (format 2) for other font editors; it is left out when they cannot be written as one. With a Point To Unit Ratio parameter on the master (else the font), the SVG is written in points, that many font units to the point, with its size in pt. With `everyMaster: true` the fragment also holds the masters of the font and the same parts as every other layer draws them that blends with this one and has the same shapes and node types, for an edit.paste that gives each master its own: shapes and nodes by their place in the list, anchors by their name; more than 64 masters, or more than 50,000 nodes, shapes and anchors in the other layers, are left out. With `glyphs: [names]` (and `master?: id`, the master shown) it copies those glyphs whole instead, for edit.paste and edit.pasteSpecial; with `corners: [hint index]` it copies those corner components without their nodes, for edit.paste onto other nodes; with `caps`, `segmentComponents` or `brushes: [hint index]` (one of them) it copies those attachments without their segments, for edit.paste onto other segments → {json: our clipboard fragment, svg: an SVG document for other apps, glif?: a GLIF document, skipped?: shapes left out} | {json: the copied glyphs, glyphs: [names]} | {json: the copied corners, corners: count} | {json: the copied attachments, caps | segmentComponents | brushes: count}",
             has_doc,
             copy
         )
@@ -85,7 +85,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Paste",
             ["Edit"],
             Some("Cmd+V"),
-            "{glyph: name, layer?: id (default: the first master's layer), side?: \"foreground\" | \"background\", json?: string, glif?: string, glyphs?: string, svg?: string, pdf?: base64, text?: string, at?: [x, y], points?: [[shape, node]], scale?: bool (default true), holes?: bool (default false)} adds clipboard contents to the layer. With `holes`, a pasted closed path that lies wholly inside one that was there and crosses none runs against the smallest one around it, so that it is a hole there, or filled inside a hole. `json` is our fragment, `glif` a GLIF document (a `<glyph>` root, as UFO editors copy a glyph) whose contours, components, anchors and guides are pasted, `glyphs` `.glyphs` source text: a glyph dictionary (`{glyphname = A; layers = (...);}`), whose first master layer is pasted, a layer dictionary (`{shapes = (...); width = 600;}`), or a list of glyph dictionaries, each added as a new glyph as copied glyphs are (below), its masters matched to the font's by id, else in order; `glif` and `glyphs` are read up to 4 MiB, `svg` a drawing read at one font unit per SVG unit, `pdf` a drawing app's PDF clipboard data as base64 (at most 64 MiB), read as outlines at one font unit per point with the page's left edge at x = 0, `text` any of `json`, `glif`, `glyphs` or `svg`, told apart by its content. `json` wins, then `glif`, `glyphs`, `svg` and `pdf`: a flavour that cannot be read gives way to the next one given. Things copied in a font of other units per em (our fragment and copied glyphs say which) are scaled to this font's: nodes, handles, anchors, guides, hints, stroke widths, advance widths, component offsets and images, rounded to the grid; metrics keys, component scales and angles are kept, and `scale: false` pastes the numbers as they are. The other flavours name no units per em and are never scaled. A scaling that would pass ±32768 units is refused. With `at` the bottom left of the pasted things' box lands there. Without it an `svg` or `pdf` whose page (the SVG's `viewBox`, or its width and height) is as high as the letter field, from the master's descender to its ascender, keeps its place in it, the top of the page at the ascender, and any other one is moved up or down until its lowest point is on the baseline; everything else keeps its coordinates, the SVG that edit.copy gives too. Coordinates are rounded to the font's grid unless its spacing is 0. A pasted anchor replaces the layer's anchor of the same name, global guides go to the layer's master. As a step of command.batch with `everyMaster`, a fragment that edit.copy or edit.cut made with `everyMaster` gives each layer that matches this one its own shapes and anchors, this one too, moved and scaled alike, when the font has the masters of the one it is from: the same ids at the same places on the same axes. A layer the fragment has nothing for is left alone and listed; when it has nothing for any of them, or for this one, the paste is as outside such a batch. `outOfBounds` is true when the pasted box lies more than half an em outside the glyph box, and `correction` is the move that puts its bottom left at the origin. A locked glyph refuses it. When `json` or `text` holds copied glyphs (edit.copy with `glyphs`), each is added as a new glyph at its place in the default sort order, with the first free counter suffix (A.001) and no code points when its name is taken, and no `glyph` is needed; an intermediate layer that would stand where another source of the glyph does becomes a backup layer, with a warning. Copied corner components (edit.copy with `corners`) go onto the nodes in `points`: one corner onto every node, several onto as many nodes in order; any other selection is refused. Copied caps, segment components and brushes go onto the segments whose two end nodes are in `points` and those in `segments: [[shape, node]]` (by their end node), a cap onto straight segments only: one onto every segment, several onto as many segments in path order; a selection with no such segment is refused → {pasted: count, flavour: \"json\" | \"glif\" | \"glyphsText\" | \"svg\" | \"pdf\" | \"glyphs\" | \"corners\" | \"caps\" | \"segmentComponents\" | \"brushes\", glyphs?: [names], corners?: [hint index], caps?, segmentComponents?, brushes?: [hint index], renamed?: [{from, to}], outOfBounds: bool, bounds?: [xMin, yMin, xMax, yMax], correction?: [dx, dy], notes?: what the SVG or PDF reader left out, scaled?: {from, to} (units per em, when the paste was scaled), matched?: [{glyph, layer}] and skippedLayers?: [{glyph, layer, reason}] (when each master got its own), warnings?: [string] (shapes kept at their old size, layers that became backup layers), selection}",
+            "{glyph: name, layer?: id (default: the first master's layer), side?: \"foreground\" | \"background\", json?: string, glif?: string, glyphs?: string, svg?: string, pdf?: base64, text?: string, at?: [x, y], points?: [[shape, node]], scale?: bool (default true), holes?: bool (default false)} adds clipboard contents to the layer. With `holes`, a pasted closed path that lies wholly inside one that was there and crosses none runs against the smallest one around it, so that it is a hole there, or filled inside a hole. `json` is our fragment, `glif` a GLIF document (a `<glyph>` root, as UFO editors copy a glyph) whose contours, components, anchors and guides are pasted, `glyphs` `.glyphs` source text: a glyph dictionary (`{glyphname = A; layers = (...);}`), whose first master layer is pasted, a layer dictionary (`{shapes = (...); width = 600;}`), or a list of glyph dictionaries, each added as a new glyph as copied glyphs are (below), its masters matched to the font's by id, else in order; `glif` and `glyphs` are read up to 4 MiB, `svg` a drawing read at one font unit per SVG unit, `pdf` a drawing app's PDF clipboard data as base64 (at most 64 MiB), read as outlines at one font unit per point with the page's left edge at x = 0, `text` any of `json`, `glif`, `glyphs` or `svg`, told apart by its content. `json` wins, then `glif`, `glyphs`, `svg` and `pdf`: a flavour that cannot be read gives way to the next one given. Things copied in a font of other units per em (our fragment and copied glyphs say which) are scaled to this font's: nodes, handles, anchors, guides, hints, stroke widths, advance widths, component offsets and images, rounded to the grid; metrics keys, component scales and angles are kept, and `scale: false` pastes the numbers as they are. The other flavours name no units per em and are never scaled. A scaling that would pass ±32768 units is refused. With `at` the bottom left of the pasted things' box lands there. Without it an `svg` or `pdf` whose page (the SVG's `viewBox`, or its width and height) is as high as the letter field, from the master's descender to its ascender, keeps its place in it, the top of the page at the ascender, and any other one is moved up or down until its lowest point is on the baseline; everything else keeps its coordinates, the SVG that edit.copy gives too. Coordinates are rounded to the font's grid unless its spacing is 0. A pasted anchor replaces the layer's anchor of the same name, global guides go to the layer's master. As a step of command.batch with `everyMaster`, a fragment that edit.copy or edit.cut made with `everyMaster` gives each layer that matches this one its own shapes and anchors, this one too, moved and scaled alike, when the font has the masters of the one it is from: the same ids at the same places on the same axes. Another layer the fragment has no shapes for is left alone and listed; this one then gets the shapes as they were copied. A layer's own shapes that are neither moved nor scaled keep their coordinates, also beside the grid. A fragment of a font with other masters, or without that part, is pasted as outside such a batch. `outOfBounds` is true when the pasted box lies more than half an em outside the glyph box, and `correction` is the move that puts its bottom left at the origin. A locked glyph refuses it. When `json` or `text` holds copied glyphs (edit.copy with `glyphs`), each is added as a new glyph at its place in the default sort order, with the first free counter suffix (A.001) and no code points when its name is taken, and no `glyph` is needed; an intermediate layer that would stand where another source of the glyph does becomes a backup layer, with a warning. Copied corner components (edit.copy with `corners`) go onto the nodes in `points`: one corner onto every node, several onto as many nodes in order; any other selection is refused. Copied caps, segment components and brushes go onto the segments whose two end nodes are in `points` and those in `segments: [[shape, node]]` (by their end node), a cap onto straight segments only: one onto every segment, several onto as many segments in path order; a selection with no such segment is refused → {pasted: count, flavour: \"json\" | \"glif\" | \"glyphsText\" | \"svg\" | \"pdf\" | \"glyphs\" | \"corners\" | \"caps\" | \"segmentComponents\" | \"brushes\", glyphs?: [names], corners?: [hint index], caps?, segmentComponents?, brushes?: [hint index], renamed?: [{from, to}], outOfBounds: bool, bounds?: [xMin, yMin, xMax, yMax], correction?: [dx, dy], notes?: what the SVG or PDF reader left out, scaled?: {from, to} (units per em, when the paste was scaled), matched?: [{glyph, layer, shapes: [index], anchors: [name]}] (what the other layers got) and skippedLayers?: [{glyph, layer, reason}] (when each master gets its own), warnings?: [string] (shapes kept at their old size, layers that became backup layers), selection}",
             has_doc,
             paste
         )
@@ -524,7 +524,7 @@ fn layer_fragment(layer: &Layer, flavour: &'static str) -> Pasted {
         relink(&mut g.guide, |shape| kept.binary_search(&shape).ok());
     }
     let notes = (left_out > 0).then(|| format!("{left_out} images or unread shapes left out"));
-    (Fragment { shapes, anchors: layer.anchors.clone(), guides, units_per_em: None, glyphs_version: None }, flavour, notes)
+    (Fragment { shapes, anchors: layer.anchors.clone(), guides, ..Fragment::default() }, flavour, notes)
 }
 
 /// A pasted GLIF document's layer as a fragment.
@@ -844,8 +844,11 @@ fn paste(s: &mut Session, p: &Value) -> Result<Value> {
     let step = grid(font);
 
     let each = if is_together(&p) && t.side == LayerSide::Foreground { Each::of(font, &fragment, &t.glyph, &layer_id) } else { None };
+    let has_own = each.as_ref().is_some_and(|each| each.own.is_some());
     let takers = each.map(|Each { own, others }| {
-        (fragment.shapes, fragment.anchors) = (own.shapes, own.anchors);
+        if let Some(own) = own {
+            (fragment.shapes, fragment.anchors) = (own.shapes, own.anchors);
+        }
         others
     });
     let version = fragment.glyphs_version;
@@ -856,7 +859,32 @@ fn paste(s: &mut Session, p: &Value) -> Result<Value> {
     if let Some(scale) = &scale {
         fragment = scale_fragment(fragment, scale).map_err(|e| paste_scale::refused(&p, &e))?;
     }
-    let (dx, dy) = match (at, content_bounds(&fragment, width)) {
+    let each = takers.is_some();
+    let (mut matched, mut left): (Vec<(String, Fragment)>, Vec<Value>) = (Vec::new(), Vec::new());
+    for Taker { layer, drawn } in takers.into_iter().flatten() {
+        let ready = match drawn {
+            Some(Drawn { mut shapes, anchors }) => {
+                if let Some(from) = version {
+                    keep_masks(&mut shapes, from, font);
+                }
+                let own = Fragment { shapes, anchors, ..Fragment::default() };
+                match &scale {
+                    Some(scale) => scale_fragment(own, scale).map_err(|e| format!("it cannot be scaled to this font's units per em: {e}")),
+                    None => Ok(own),
+                }
+            }
+            None => Err("the copy has no shapes of its own for it".to_string()),
+        };
+        match ready {
+            // Such as an anchor that this master lacked.
+            Ok(own) if own.is_empty() => {}
+            Ok(own) => matched.push((layer, own)),
+            Err(reason) => left.push(json!({"glyph": t.glyph, "layer": layer, "reason": reason})),
+        }
+    }
+    // The layer in hand may have had nothing where the others had something.
+    let pasted_box = content_bounds(&fragment, width).or_else(|| matched.iter().find_map(|(_, own)| content_bounds(own, 0.0)));
+    let (dx, dy) = match (at, pasted_box) {
         (Some(at), Some(b)) => (at.x - b.min_x(), at.y - b.min_y()),
         _ => {
             let paths = fragment.shapes.iter().filter_map(|shape| match shape {
@@ -866,32 +894,18 @@ fn paste(s: &mut Session, p: &Value) -> Result<Value> {
             (0.0, drawn_on.map_or(0.0, |page| rise(page, paths, ascender, descender)))
         }
     };
-    place(&mut fragment, dx, dy, step, width);
+    // What goes back unmoved stands where it stood, also beside the grid.
+    let still = dx == 0.0 && dy == 0.0 && scale.is_none();
+    if !(still && has_own) {
+        place(&mut fragment, dx, dy, step, width);
+    }
+    if !still {
+        // As far as the one in hand: what lies further right in a wider master stays so.
+        matched.iter_mut().for_each(|(_, own)| place(own, dx, dy, step, 0.0));
+    }
     let placed = content_bounds(&fragment, width);
     if drawn_on.is_some() && placed.is_some_and(|b| !(in_range(b.min_y()) && in_range(b.max_y()))) {
         return Err(p.bad(format!("the drawing reaches beyond ±{MAX_COORDINATE}")));
-    }
-    let (mut matched, mut left): (Vec<(String, Fragment)>, Vec<Value>) = (Vec::new(), Vec::new());
-    let each = takers.is_some();
-    for Taker { layer, drawn } in takers.into_iter().flatten() {
-        let ready = drawn.and_then(|Drawn { mut shapes, anchors }| {
-            if let Some(from) = version {
-                keep_masks(&mut shapes, from, font);
-            }
-            let own = Fragment { shapes, anchors, ..Fragment::default() };
-            match &scale {
-                Some(scale) => scale_fragment(own, scale).ok(),
-                None => Some(own),
-            }
-        });
-        match ready {
-            Some(mut own) => {
-                // As far as the one in hand: what lies further right in a wider master stays so.
-                place(&mut own, dx, dy, step, 0.0);
-                matched.push((layer, own));
-            }
-            None => left.push(json!({"glyph": t.glyph, "layer": layer, "reason": "the copy has no shapes of its own for it"})),
-        }
     }
     let margin = em / 2.0;
     let glyph_box = Rect::new(-margin, descender.min(ascender) - margin, width.max(0.0) + margin, ascender.max(descender) + margin);
@@ -908,10 +922,9 @@ fn paste(s: &mut Session, p: &Value) -> Result<Value> {
     // A master without a layer in the glyph gets one.
     let others: Vec<(String, f64, Fragment)> =
         matched.into_iter().map(|(id, own)| (id.clone(), new_layer_width(font, data.as_deref(), &t.glyph, &id), own)).collect();
-    let took: Vec<Value> = others.iter().map(|(id, ..)| json!({"glyph": t.glyph, "layer": id})).collect();
     t.layer = Some(layer_id);
     let side = t.side;
-    let (first_shape, guide_refs) = s.edit("Paste", |font| {
+    let (first_shape, guide_refs, took) = s.edit("Paste", |font| {
         // Which way round a path runs is settled on the layer in hand, so that the others still match it.
         let mut turned = Vec::new();
         let (first, mut refs) = t.edit_layer(font, |layer| {
@@ -936,6 +949,7 @@ fn paste(s: &mut Session, p: &Value) -> Result<Value> {
             }));
             Ok((first, refs))
         })?;
+        let mut took = Vec::new();
         for (id, width, own) in others {
             let mut glyph = font.glyph_mut(&t.glyph)?;
             if !glyph.layers.iter().any(|l| l.id == id) {
@@ -943,9 +957,12 @@ fn paste(s: &mut Session, p: &Value) -> Result<Value> {
             }
             let Some(layer) = glyph.layers.iter_mut().find(|l| l.id == id) else { continue };
             let mut parts = layer.parts_mut(LayerSide::Foreground);
-            add(&mut parts, own.shapes, own.anchors);
+            let names: Vec<String> = own.anchors.iter().map(|a| a.name.clone()).collect();
+            let first = add(&mut parts, own.shapes, own.anchors);
             // It had as many shapes as the one in hand.
             super::holes::turn_round(parts.shapes, &turned);
+            let made: Vec<usize> = (first..parts.shapes.len()).collect();
+            took.push(json!({"glyph": t.glyph, "layer": id, "shapes": made, "anchors": names}));
         }
         if !global.is_empty() {
             let masters = Arc::make_mut(&mut font.masters);
@@ -961,7 +978,7 @@ fn paste(s: &mut Session, p: &Value) -> Result<Value> {
             refs.extend((start..start + global.len()).map(|index| GuideRef { scope: GuideScope::Global, index }));
             master.guides.extend(global.into_iter().map(|g| g.guide));
         }
-        Ok((first, refs))
+        Ok((first, refs, took))
     })?;
 
     t.shapes = (first_shape..first_shape + shape_count).collect();

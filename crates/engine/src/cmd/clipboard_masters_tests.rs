@@ -212,7 +212,8 @@ fn a_paste_elsewhere_gives_each_master_its_own() {
     assert!(nodes(&holed, 0).iter().zip(&nodes(&holed, 1)).all(|(field, hole)| area(field) * area(hole) < 0.0));
 }
 
-/// What has nothing for the other masters is pasted into the one in hand alone, and what can't be read changes nothing.
+/// What is not for these masters, or holds nothing for the others, goes into the one in hand alone, and what can't be read changes
+/// nothing.
 #[test]
 fn a_paste_of_anything_else_stays_in_the_master_in_hand() {
     let mut s = font(&PLACES);
@@ -235,14 +236,20 @@ fn a_paste_of_anything_else_stays_in_the_master_in_hand() {
             layer["shapes"] = json!([]);
         }
     });
-    // The font it goes into, by the places of its masters, and the text.
-    let cases: [(&[f64], &Value); 6] =
-        [(&PLACES, &one), (&PLACES, &unmatched), (&PLACES, &other_axis), (&PLACES, &strangers), (&[100.0, 200.0, 900.0], &text), (&[100.0], &text)];
-    for (nth, (at, text)) in cases.into_iter().enumerate() {
+    // The font it goes into, by the places of its masters, the text, and how many are named as left alone.
+    let cases: [(&[f64], &Value, usize); 6] = [
+        (&PLACES, &one, 0),
+        (&PLACES, &unmatched, 2),
+        (&PLACES, &other_axis, 0),
+        (&PLACES, &strangers, 2),
+        (&[100.0, 200.0, 900.0], &text, 0),
+        (&[100.0], &text, 0),
+    ];
+    for (nth, (at, text, named)) in cases.into_iter().enumerate() {
         let mut s = font(at);
         let before = glyph(&s, "w");
-        let (_, matched, _) = every(&mut s, "edit.paste", on("w", "m01", &json!({"json": text})));
-        assert!(matched.is_empty(), "case {nth}: {matched:?}");
+        let (_, matched, skipped) = every(&mut s, "edit.paste", on("w", "m01", &json!({"json": text})));
+        assert_eq!((matched.len(), skipped.len()), (0, named), "case {nth}");
         let after = glyph(&s, "w");
         assert_eq!(nodes(&after, 3)[0], own[0], "case {nth}");
         assert!(after.layers[1..] == before.layers[1..], "case {nth}");
@@ -396,4 +403,142 @@ fn one_layer_without_the_batch() {
     let after = glyph(&s, "n");
     assert!(after.layers[0] == before.layers[0] && after.layers[2] == before.layers[2]);
     assert_eq!(nodes(&after, 2)[1], nodes(&before, 1)[0], "the shape as it was copied");
+}
+
+/// Whether the layer in hand gets something says nothing of the others: each gets its own back.
+#[test]
+fn an_anchor_comes_back_where_it_was() {
+    let mut s = font(&PLACES);
+    s.edit("no anchor", |font| Ok(font.glyph_mut("n")?.layers[1].anchors.retain(|a| a.name != "top"))).unwrap();
+    let before = glyph(&s, "n");
+    let (cut, ..) = every(&mut s, "edit.cut", on("n", "m01", &json!({"anchors": ["top"]})));
+    let (_, matched, skipped) = every(&mut s, "edit.paste", on("n", "m02", &json!({"json": cut["json"]})));
+    assert_eq!((matched, skipped), (vec!["m01".to_string(), "m03".to_string()], vec![]), "pasted in the master that lacked it");
+    assert_eq!(drawn(&glyph(&s, "n")), drawn(&before));
+
+    let mut s = font(&PLACES);
+    let before = glyph(&s, "n");
+    let text = copy(&mut s, json!({"anchors": ["top"], "everyMaster": true}));
+    s.edit("lost in one", |font| Ok(font.glyph_mut("n")?.layers[1].anchors.retain(|a| a.name != "top"))).unwrap();
+    let (_, matched, _) = every(&mut s, "edit.paste", on("n", "m01", &json!({"json": text})));
+    assert_eq!(matched, ["m02"], "the one in hand has it already");
+    assert_eq!(drawn(&glyph(&s, "n")), drawn(&before));
+    let (_, matched, _) = every(&mut s, "edit.paste", on("n", "m01", &json!({"json": text})));
+    assert!(matched.is_empty(), "nothing is left to do");
+
+    s.edit("locked", |font| Ok(font.glyph_mut("n")?.info.locked = true)).unwrap();
+    let steps = json!([{"command": "edit.paste", "params": on("n", "m01", &json!({"json": text}))}]);
+    assert!(s.execute("command.batch", &json!({"steps": steps, "everyMaster": true})).is_err());
+}
+
+/// No master gets the shape of another: one that was empty stays so and is named, and the one in hand gets its own when the copy
+/// has it, whatever the others get.
+#[test]
+fn no_master_gets_the_shape_of_another() {
+    let mut s = font(&PLACES);
+    s.edit("empty", |font| Ok(font.glyph_mut("n")?.layers[2].shapes.clear())).unwrap();
+    let before = glyph(&s, "n");
+    let (cut, ..) = every(&mut s, "edit.cut", on("n", "m01", &json!({"shapes": [0, 1, 2]})));
+    let (_, matched, skipped) = every(&mut s, "edit.paste", on("n", "m01", &json!({"json": cut["json"]})));
+    assert_eq!((matched, skipped), (vec![], vec![("m03".to_string(), "refused".to_string())]));
+    assert_eq!(drawn(&glyph(&s, "n")), drawn(&before));
+
+    // The copy knows m01 and m02. In w only m02 and m03 match.
+    let own = nodes(&before, 1);
+    let text = second(&mut s);
+    s.edit("apart", |font| Ok(font.glyph_mut("w")?.layers[0].shapes.truncate(2))).unwrap();
+    let whole = glyph(&s, "w");
+    let (_, matched, skipped) = every(&mut s, "edit.paste", on("w", "m02", &json!({"json": text})));
+    assert_eq!((matched.len(), skipped.len()), (0, 2));
+    let after = glyph(&s, "w");
+    assert_eq!(nodes(&after, 3)[1], own[1], "its own, not the copied one");
+    assert!(after.layers[0] == whole.layers[0] && after.layers[2] == whole.layers[2]);
+}
+
+/// The layer in hand gets the copied shape when the copy has none of its own for it, and the others theirs.
+#[test]
+fn a_layer_the_copy_does_not_know_stays_in_step() {
+    let mut s = font(&PLACES);
+    let mut between = drawing(0, 1005.0);
+    between.id = "between".into();
+    between.info.attrs.coordinates = vec![Some(150.0)];
+    s.edit("between", |font| Ok(font.glyph_mut("w")?.layers.push(between))).unwrap();
+    let own = nodes(&glyph(&s, "n"), 1);
+    let text = second(&mut s);
+    let (_, matched, skipped) = every(&mut s, "edit.paste", on("w", "between", &json!({"json": text})));
+    assert_eq!((matched.len(), skipped), (3, vec![]));
+    let after = glyph(&s, "w");
+    assert!(alike(&after));
+    assert_eq!(nodes(&after, 3)[..3], own[..]);
+    assert_eq!(nodes(&after, 3)[3], own[0], "as it was copied");
+}
+
+/// A shape that a scaling would push out of range is left out with that reason. In the layer in hand it refuses the paste, which
+/// would give that layer the shape of another.
+#[test]
+fn what_can_not_be_scaled_is_named_so() {
+    let mut s = font(&PLACES);
+    s.edit("far", |font| Ok(font.glyph_mut("n")?.layers[1].shapes[1] = rectangle(30000.0, 0.0, 100.0, 100.0))).unwrap();
+    let text = second(&mut s);
+    let mut large = font(&PLACES);
+    large.edit("em", |font| Ok(font.units_per_em = 2000)).unwrap();
+    let batch = |layer: &str| json!({"steps": [{"command": "edit.paste", "params": on("w", layer, &json!({"json": text}))}], "everyMaster": true});
+    let before = glyph(&large, "w");
+    assert!(large.execute("command.batch", &batch("m02")).is_err());
+    assert!(*glyph(&large, "w") == *before);
+    let reply = large.execute("command.batch", &batch("m01")).unwrap();
+    assert_eq!(reply["skipped"][0]["layer"], "m02");
+    assert_eq!(reply["matched"].as_array().unwrap().len(), 1);
+    assert!(reply["skipped"][0]["reason"].as_str().unwrap().contains("scal"), "{reply}");
+}
+
+/// What goes back unmoved keeps its coordinates beside the grid. What is moved, or comes from outside, stands on it.
+#[test]
+fn an_own_shape_is_not_rounded() {
+    let half = || {
+        let mut s = font(&PLACES);
+        s.edit("beside the grid", |font| {
+            for (nth, layer) in font.glyph_mut("n")?.layers.iter_mut().enumerate() {
+                layer.shapes[1] = rectangle(100.5 + 10.0 * nth as f64, 0.25, 50.0, 50.0);
+                layer.anchors[0].x += 0.5;
+            }
+            Ok(())
+        })
+        .unwrap();
+        s
+    };
+    let on_grid = |nodes: &[(f64, f64)]| nodes.len() == 4 && nodes.iter().all(|(x, y)| x.fract() == 0.0 && y.fract() == 0.0);
+    for at in ["m01", "m02"] {
+        let mut s = half();
+        let before = glyph(&s, "n");
+        let (cut, ..) = every(&mut s, "edit.cut", on("n", "m01", &json!({"shapes": [1], "anchors": ["top"]})));
+        every(&mut s, "edit.paste", on("n", at, &json!({"json": cut["json"]})));
+        assert_eq!(drawn(&glyph(&s, "n")), drawn(&before), "pasted at {at}");
+        every(&mut s, "edit.paste", on("n", at, &json!({"json": cut["json"], "at": [7, 7]})));
+        let moved = nodes(&glyph(&s, "n"), 3);
+        assert!(moved.iter().all(|nodes| on_grid(nodes)), "{moved:?}");
+    }
+    let mut s = half();
+    let text = second(&mut s);
+    s.execute("edit.paste", &on("w", "m01", &json!({"json": text}))).unwrap();
+    assert!(on_grid(&nodes(&glyph(&s, "w"), 3)[0]));
+}
+
+/// `others` of selection.move: each layer moves what its own list names.
+#[test]
+fn a_move_takes_other_things_along_on_other_layers() {
+    let mut s = font(&PLACES);
+    let before = glyph(&s, "n");
+    let params =
+        |others: &Value| on("n", "m01", &json!({"shapes": [1], "anchors": ["top"], "dx": 10, "dy": 0, "matchLayers": false, "others": others}));
+    s.execute("selection.move", &params(&json!([{"layer": "m02", "shapes": [0]}]))).unwrap();
+    let after = glyph(&s, "n");
+    let by = |shape: usize, layer: usize| nodes(&after, shape)[layer][0].0 - nodes(&before, shape)[layer][0].0;
+    assert_eq!([by(0, 0), by(1, 0), by(0, 1), by(1, 1)], [0.0, 10.0, 10.0, 0.0]);
+    assert!(after.layers[0].anchors[0].x > before.layers[0].anchors[0].x && after.layers[1].anchors == before.layers[1].anchors);
+    assert!(after.layers[2] == before.layers[2]);
+    for bad in [json!([{"shapes": [0]}]), json!([{"layer": "m01", "shapes": [0]}]), json!([{"layer": "m02", "shapes": [9]}]), json!([7])] {
+        assert!(s.execute("selection.move", &params(&bad)).is_err(), "{bad}");
+        assert!(*glyph(&s, "n") == *after, "{bad}");
+    }
 }

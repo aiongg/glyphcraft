@@ -9,11 +9,15 @@
 //!   `m01`. The layer in hand gets its own as well, which is another than the copied one when the paste is made in another
 //!   master.
 //! - Those that take it are the layers that match the one in hand before the paste, as for every step that names parts by
-//!   their place ([`super::every_master`]).
-//! - One of them for which the copy has no shapes, because the glyph was built differently there or has a layer at a place
-//!   where the copied one had none, is left alone and named. When none of them has any, or the layer in hand has not, or the
-//!   font has other masters, nothing goes by this rule: the paste adds to the layer it names, and `matchAdded` can carry
-//!   that to the others.
+//!   their place ([`super::every_master`]). What each gets does not depend on what the one in hand gets: a master may get
+//!   something back that the one in hand never had.
+//! - One of them for which the copy has no shapes, because the glyph was empty or built differently there or has a layer at a
+//!   place where the copied one had none, is left alone and named. It never gets the shape of another. Only the layer in
+//!   hand does, since the paste is made there: without shapes of its own it gets them as they were copied.
+//! - A copy from a font with other masters, or one that holds the layer in hand alone, does not go by this rule: the paste
+//!   adds to the layer it names, and `matchAdded` can carry that to the others.
+//! - What is neither moved nor scaled goes back to the very coordinates it was copied from, also beside the grid.
+//! - Corner, cap and segment components, brushes and hints on a copied path are no part of a copy and don't come back.
 //! - An anchor that a master lacked is lacking there after the paste too.
 //! - More than [`MAX_FRAGMENT_LAYERS`] masters, or more than [`MAX_OTHER_PARTS`] nodes, shapes and anchors in the other
 //!   layers, are not copied: a copy then holds the layer in hand alone, and a cut that would go to all of them stays on that
@@ -36,12 +40,14 @@ pub(super) const MAX_OTHER_PARTS: usize = 50_000;
 const SAME_PLACE: f64 = 1e-6;
 
 /// What the other layers of `glyph` that match `layer` have of the things `t` names, of which `own` are those of `layer`.
-/// `None` when there is no such layer; an error says why a copy can't hold them.
+/// `None` for a layer that has no others: in a font with one master, on a background, in a kept version. An error says why a copy
+/// can't hold them.
 pub(super) fn others(font: &Font, glyph: &Glyph, layer: &Layer, t: &Targets, own: &Fragment) -> Result<Option<FragmentMasters>, String> {
-    let matching: Vec<&Layer> = blends_with(glyph, layer).filter(|other| differs(other, layer, true).is_none()).collect();
-    if t.side != LayerSide::Foreground || matching.is_empty() || (own.shapes.is_empty() && own.anchors.is_empty()) {
+    let source = t.side == LayerSide::Foreground && layer.is_source_layer() && font.masters.len() > 1;
+    if !source || (own.shapes.is_empty() && own.anchors.is_empty()) {
         return Ok(None);
     }
+    let matching: Vec<&Layer> = blends_with(glyph, layer).filter(|other| differs(other, layer, true).is_none()).collect();
     if font.masters.len() > MAX_FRAGMENT_LAYERS || matching.len() > MAX_FRAGMENT_LAYERS {
         return Err(format!("more than {MAX_FRAGMENT_LAYERS} masters are too many to copy at once"));
     }
@@ -144,8 +150,8 @@ pub(super) struct Taker {
 
 /// What each layer gets in a paste that gives every master its own.
 pub(super) struct Each {
-    /// For the layer in hand.
-    pub own: Drawn,
+    /// For the layer in hand; `None` when the copy has nothing of its own for it.
+    pub own: Option<Drawn>,
     pub others: Vec<Taker>,
 }
 
@@ -158,14 +164,13 @@ impl Each {
             Some(layer) => place_of(font, layer),
             None => place_at(font, id),
         };
-        let own = glyph.layers.iter().find(|l| l.id == layer).filter(|l| l.is_source_layer())?;
-        let own = drawn_at(fragment, masters, &place_of(font, own)?)?;
+        let hand = glyph.layers.iter().find(|l| l.id == layer).filter(|l| l.is_source_layer())?;
+        let own = drawn_at(fragment, masters, &place_of(font, hand)?);
         let taker = |id: String| {
             let drawn = place(&id).and_then(|at| drawn_at(fragment, masters, &at));
             Taker { layer: id, drawn }
         };
-        let others: Vec<Taker> = takers(font, name, layer).into_iter().map(taker).collect();
-        (others.is_empty() || others.iter().any(|taker| taker.drawn.is_some())).then_some(Each { own, others })
+        Some(Each { own, others: takers(font, name, layer).into_iter().map(taker).collect() })
     }
 }
 

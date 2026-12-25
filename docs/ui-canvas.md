@@ -235,10 +235,11 @@ says how each goes to the other masters.
   the added anchor already gets no second one. When corners alone are deleted, a master that lacks one of them is left alone and
   named; when nodes or shapes go with them it takes part.
 - Copy and Cut take the same shapes, nodes and anchors from every master that matches, and Paste gives each its own, so Cut and
-  then Paste leaves every master as it was. That holds in another glyph too, and in another font with the same masters: the same
+  then Paste leaves the shapes and anchors of every master where they were, also beside the grid. Corner, cap and segment
+  components and hints on a cut path don't come back. That holds in another glyph too, and in another font with the same masters: the same
   ids at the same places on the axes, also with another number of units per em. A master for which nothing was copied, as when
-  the copied glyph is built differently there, is left alone and named. When nothing was copied for any other master, Paste goes to the master in use, or
-  with Edit All Masters to all.
+  the copied glyph is empty or built differently there, is left alone and named, with Edit All Masters on too: it never gets the
+  shape of another. Only the master in use gets the copied shape when it has none of its own.
 - A paste in another master than the one it was copied in gives that one its own shape too. In that master only, it is the copied one.
 - An anchor that a master lacks when it is copied is not made there by Paste.
 - What is too much to copy from all masters (more than 64 of them, or 50,000 nodes) is cut from the master in use only, and the
@@ -272,8 +273,8 @@ says how each goes to the other masters.
 - Repeat Last Filter goes to all masters, but only to the one in use after a batch that ran the filter on some of the masters.
 - Backspace while a path is being drawn takes back its last node where it is drawn, and nothing is said of the masters.
 - The Knife with Edit All Masters cuts the same segments at the same share of their length, not along the same line.
-- "In Regular Only", with the name of the master in use, is the second way: a submenu at the end of Glyph, Path and the
-  context menu, and Alt or a right click on a button. Its parameter is `matchLayers: false`, which a panel that repairs one
+- "In Regular Only", with the name of the master in use, is the second way: a submenu at the end of Glyph, Path, the
+  context menu and, with Cut and Paste while a drawing shows, Edit, and Alt or a right click on a button. Its parameter is `matchLayers: false`, which a panel that repairs one
   master sends as well. The message then has the way back to all: "Decompose Glyph in All Masters".
 - A panel in which one chooses the masters (Batch Edit, the size of a corner) sends its batch with `everyMaster: false`: the steps
   go to the layers they name and to no other, also when that is a single one. Batch Edit for all masters sends
