@@ -234,16 +234,52 @@ fn over_an_earlier(font: &Font, layer: &Layer, at: usize) -> bool {
     })
 }
 
+/// Whether the mark `at` of `layer` is drawn where it goes on a letter before it: its middle lies over or under the drawing of
+/// the letter, not beside or in it, and it stands as high as its default anchor would put it. A mark drawn for letters of
+/// another height does not. Turned and scaled parts are not judged.
+fn drawn_in_place(font: &Font, data: &GlyphData, layer: &Layer, at: usize) -> bool {
+    let upright = |i: usize| match layer.shapes.get(i) {
+        Some(Shape::Component(c)) => match c.affine().as_coeffs() {
+            [1.0, 0.0, 0.0, 1.0, _, y] => Some((c.glyph.as_str(), y)),
+            _ => None,
+        },
+        _ => None,
+    };
+    let (Some((mark, mark_y)), Some(drawn)) = (upright(at), drawn_box(font, layer, at)) else { return false };
+    let Some(side) = side_of(font, data, mark) else { return false };
+    let Some((_, own)) = usual_place(font, data, mark, &layer.master, &format!("_{side}")) else { return false };
+    let (x, y) = ((drawn.x0 + drawn.x1) / 2.0, (drawn.y0 + drawn.y1) / 2.0);
+    (0..at).any(|i| {
+        let Some((letter, letter_y)) = upright(i).filter(|(name, _)| !is_mark(font, data, name)) else { return false };
+        let Some(under) = drawn_box(font, layer, i) else { return false };
+        let Some((_, on)) = usual_place(font, data, letter, &layer.master, &side) else { return false };
+        let beyond = y > under.y1 || y < under.y0;
+        x > under.x0 && x < under.x1 && beyond && (letter_y + on - mark_y - own).abs() <= AGREES
+    })
+}
+
 /// Whether the component `at` of `layer` stands where a person or the font put it, no anchor holding it: one alignment
 /// leaves alone, a mark without a place that was moved from the baseline, or one that lies over its letter although it
-/// only follows the advance. One that alignment put beside its letter for want of an anchor was placed by nobody, and so
-/// was a mark without an anchor that still lies at the origin, where adding it put it.
+/// only follows the advance. One that alignment put beside its letter for want of an anchor was placed by nobody. A mark
+/// without an anchor at the origin may lie where adding it put it: it counts as placed when it is drawn above or below its
+/// letter there at the height it has over it ([`drawn_in_place`]), as in an opened font whose accents are drawn in their place.
 pub fn placed(font: &Font, glyph: &Glyph, layer: &Layer, at: usize, cache: &mut AnchorCache) -> bool {
     placed_among(font, glyph, layer, &[at], cache).contains(&at)
 }
 
 /// Those of the components `shapes` of `layer` that are [`placed`]. The layer is laid out once for all of them.
 pub fn placed_among(font: &Font, glyph: &Glyph, layer: &Layer, shapes: &[usize], cache: &mut AnchorCache) -> Vec<usize> {
+    let mut out = placed_for_any_drawing(font, glyph, layer, shapes, cache);
+    let released = align::released_components(font, cache.data(), glyph, layer);
+    let more = shapes.iter().copied().filter(|at| !out.contains(at) && released.contains(at) && drawn_in_place(font, cache.data(), layer, *at));
+    let more: Vec<usize> = more.collect();
+    out.extend(more);
+    out
+}
+
+/// Those of the components `shapes` of `layer` that are [`placed`] whatever they draw, so that another form of a mark goes in
+/// the same place. A mark at the origin is not among them: its own drawing is all that says it belongs there.
+pub fn placed_for_any_drawing(font: &Font, glyph: &Glyph, layer: &Layer, shapes: &[usize], cache: &mut AnchorCache) -> Vec<usize> {
     let aligned: HashSet<usize> = align::aligned_components(font, cache.data(), glyph, layer).into_iter().map(|(at, _)| at).collect();
     let released = align::released_components(font, cache.data(), glyph, layer);
     if !shapes.iter().any(|at| aligned.contains(at) || released.contains(at)) {

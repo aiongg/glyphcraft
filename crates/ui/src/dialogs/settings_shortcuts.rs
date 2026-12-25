@@ -165,14 +165,17 @@ fn accepts(t: &Tongue, def: &CommandDef, binding: &Binding) -> Result<(), String
     }
 }
 
-/// The commands as the dialog lists them: one that kerns at the caret says wider or closer after its name, which its arrow
-/// does not tell.
+/// The commands as the dialog lists them, in the language of the window; the search finds the English name too. One that
+/// kerns at the caret says wider or closer after its name, which its arrow does not tell.
 fn named(ui: &Ui) -> Vec<CommandDef> {
-    let words = Env::of(ui).words::<caret::KernKeyWords>();
+    let (words, t) = (Env::of(ui).words::<caret::KernKeyWords>(), Tongue::of(ui));
     let mut defs = definitions();
     for def in &mut defs {
-        if let Some(label) = caret::named(&words, &def.command.id, &def.label) {
-            def.label = label;
+        let named = t.command(&def.command.id, &def.label).into_owned();
+        let shown = caret::named(&words, &def.command.id, &named).unwrap_or_else(|| named.clone());
+        let english = std::mem::replace(&mut def.label, shown);
+        if english != named {
+            def.aliases.push(english);
         }
     }
     defs

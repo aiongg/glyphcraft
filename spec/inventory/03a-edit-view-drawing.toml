@@ -1386,10 +1386,11 @@ milestone = "fidelity"
 summary = "A super-smooth node between two curve segments is drawn with a star icon and gives curvature (G2) continuity: both segments share tangent and curvature radius at the join. To achieve this the effective node position is shifted; the path as drawn is shown in grey behind the smoothed result and a small grey dot marks where the effective node is."
 ref = "Edit View › Super-smooth Nodes"
 status = "handbook"
-notes = "Built from the public description: equal tangent and equal curvature at the join, and the effective node moves. GlyphCraft: the node keeps the place it was drawn at, and the place the outline takes is worked out from the handles each time (`crates/model/src/super_smooth.rs`, `crates/geom/src/joint.rs`), in each master before interpolation. Where there is no such place (a handle without length, curves that bend to opposite sides at the node, a curve straight there or nearly so beside one that is not) the node is drawn as the ordinary one it is and keeps its state."
+notes = "Built from the public description: equal tangent and equal curvature at the join, and the effective node moves. GlyphCraft: the node keeps the place it was drawn at, and the place the outline takes is worked out from the handles each time (`crates/model/src/super_smooth.rs`, `crates/geom/src/joint.rs`), in each master before interpolation. Where there is no such place (a handle without length, curves that bend to opposite sides at the node, a curve straight there or nearly so beside one that is not) the node is drawn as the ordinary one it is, with a gray star outline behind it, and keeps its state; Properties says why."
 guesses = [
   "A node at which the two curves bend to opposite sides is drawn as an ordinary one, since no place on the line between its handles gives both sides one curvature.",
   "A place nearer to a handle than a tenth of the line between the two handles counts as no solution.",
+  "A super-smooth node without a solution shows a gray star outline behind its ordinary mark.",
   "The reference slides the node along the line between its two handles, which stay put, to where both curvatures are equal; the public description says only that the node moves and that both sides then share tangent and curvature radius.",
 ]
 observe = [

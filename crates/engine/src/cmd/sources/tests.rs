@@ -167,6 +167,40 @@ fn source_diff_lists_changes_in_every_part() {
     assert!(!near["changes"].as_array().unwrap().iter().any(|c| c["field"] == "outlines"));
 }
 
+/// A new master draws every glyph, and one that goes takes a drawing of each along: the masters both have tell.
+#[test]
+fn a_renamed_glyph_is_known_again_when_a_master_comes_or_goes() {
+    let less = version_a();
+    let mut more = version_a();
+    let masters = Arc::make_mut(&mut more.masters);
+    let mut black = masters[1].clone();
+    black.id = "m03".into();
+    black.name = "Black".into();
+    black.location = PerAxis::as_read(vec![900.0]);
+    masters.push(black);
+    let names: Vec<String> = more.glyphs.iter().map(|g| g.name.clone()).collect();
+    for name in names {
+        set_glyph(&mut more, &name, |g| {
+            let mut black = Layer::new("m03", 700.0);
+            black.shapes.push(Shape::Path(Contour::rect(30.0, 0.0, 670.0, 700.0)));
+            g.layers.push(black);
+        });
+    }
+    set_glyph(&mut more, "C", |g| g.name = "C.alt".into());
+    let d = dir("renamed-masters");
+    let (less_path, more_path) = (d.join("less.glyphcraft"), d.join("more.glyphcraft"));
+    save(&less, &less_path);
+    save(&more, &more_path);
+    for (a, b, name) in [(&less_path, &more_path, "C.alt"), (&more_path, &less_path, "C")] {
+        let r = run(&mut Session::new(), "source.diff", json!({ "a": a, "b": b, "parts": ["glyphs"] }));
+        let changes = r["changes"].as_array().unwrap();
+        let renamed: Vec<_> = changes.iter().filter(|c| c["kind"] == "renamed").map(|c| c["glyph"].as_str().unwrap()).collect();
+        assert_eq!(renamed, [name]);
+        let whole = |c: &&Value| c["field"].is_null() && (c["kind"] == "added" || c["kind"] == "removed");
+        assert_eq!(changes.iter().filter(whole).count(), 0, "no glyph came or went: {changes:?}");
+    }
+}
+
 #[test]
 fn source_merge_take_all_turns_a_into_b() {
     let (a, b, d) = pair("all");

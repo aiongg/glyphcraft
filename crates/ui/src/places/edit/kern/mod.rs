@@ -925,6 +925,26 @@ impl Tool for Kern {
         !self.large()
     }
 
+    /// The Edit menu is about the value of the held pair, as in the list of pairs: the drawings of its letters stay.
+    fn edit_held(&mut self, id: &str, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) -> bool {
+        let Some(pair) = self.target(canvas).map(|t| t.pair) else { return false };
+        // The large view of the groups covers the pair: nothing of what is out of sight changes.
+        if self.large() {
+            return true;
+        }
+        let words = cx.app.tongue.words::<KernToolWords>();
+        match id {
+            "edit.copy" => {
+                self.copy_rows(&[pair], cx, &words);
+            }
+            "edit.cut" if !self.refuses_cut(cx, &words) => self.cut_rows(&[pair], cx, &words),
+            "edit.paste" => self.paste_rows(cx, &words),
+            "edit.delete" => self.delete_rows(&[pair], false, cx, &words),
+            _ => {}
+        }
+        true
+    }
+
     fn leave(&mut self, _: &mut Canvas, _: &mut PlaceCx<'_>) {
         self.fresh();
         self.asked = None;

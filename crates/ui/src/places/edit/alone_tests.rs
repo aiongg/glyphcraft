@@ -2,7 +2,7 @@
 #![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
 
 use craft::behavior::kurbo::Point;
-use egui::{Pos2, pos2, vec2};
+use egui::{Event, Modifiers, PointerButton, Pos2, pos2, vec2};
 use glyphcraft_engine::Session;
 use serde_json::{Value, json};
 
@@ -121,6 +121,18 @@ fn a_double_click_opens_a_glyph_and_one_beside_it_leads_back() {
     assert!(!is_alone(&t));
     assert_eq!((held(&t).as_str(), written(&t).as_str(), steps(&t)), ("o", "no", font_steps));
     assert!((zoom(&t) / before.1 - 1.0).abs() < 0.001, "the lines have their zoom again");
+}
+
+/// A slow pass can hold both clicks: then the glyph that wasn't selected opens all the same.
+#[test]
+fn both_clicks_in_one_pass_open_another_glyph() {
+    let mut t = lines("no", "n");
+    let pos = on_screen(&t, 700.0, 250.0);
+    let button = |pressed| Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
+    t.frame_with(vec![Event::PointerMoved(pos)]);
+    t.frame_with(vec![button(true), button(false), button(true), button(false)]);
+    t.frames(6);
+    assert_eq!((held(&t).as_str(), is_alone(&t), written(&t).as_str()), ("o", true, "no"));
 }
 
 /// The second click opens the glyph that the first one selected, whatever node lies there, and changes none.
@@ -406,6 +418,9 @@ fn a_glyph_that_would_become_a_ligature_is_set_apart() {
     chord(&mut t, "z");
     t.frames(6);
     assert_eq!((held(&t).as_str(), written(&t).as_str()), ("n", "no"));
+    key(&mut t, "z", json!({"cmd": true, "shift": true}));
+    t.frames(6);
+    assert_eq!((held(&t).as_str(), written(&t).as_str()), ("H", "n H o"), "Redo goes to the glyph, not to the space before it");
 }
 
 /// In a line without a glyph the switch does nothing, and the tool one types with stays.
@@ -421,4 +436,56 @@ fn an_empty_line_keeps_the_tool() {
     t.frames(4);
     assert!(answer["ok"] != true && !is_alone(&t), "{answer}");
     assert_eq!((t.app.view.tool, written(&t)), before);
+}
+
+/// A second place takes room from the canvas: the glyph comes back into the part that is left.
+#[test]
+fn a_glyph_stays_in_sight_beside_a_second_place() {
+    let mut t = alone("no", "n");
+    t.ok("ui.menu.invoke", json!({"command": "view.splitWindow"}));
+    t.frames(8);
+    let paper = t.app.view.canvas.rect;
+    let middle = on_screen(&t, 240.0, 250.0);
+    assert!(is_alone(&t) && paper.contains(middle), "{middle:?} in {paper:?}");
+}
+
+/// Each font keeps its own view: one glyph alone, or the lines.
+#[test]
+fn a_glyph_stays_alone_while_another_font_shows() {
+    let show = |t: &mut TestApp, index: usize| {
+        t.ok("engine.execute", json!({"command": "document.activate", "params": {"index": index}}));
+        t.frames(6);
+    };
+    let mut t = lines("nono", "n");
+    let lines = stands(&t);
+    switch(&mut t);
+    t.ok("ui.menu.invoke", json!({"command": "view.nextGlyphInLine"}));
+    t.frames(4);
+    let first = stands(&t);
+    assert_eq!(held(&t), "o");
+
+    let other = glyphcraft_model::Font::clone(noted(font(), "on", 100.0).font().unwrap());
+    t.app.session.add_document(other, None).unwrap();
+    t.frames(4);
+    go(&mut t, json!({"place": "edit", "glyph": "n", "fit": false}));
+    t.frames(4);
+    assert!(!is_alone(&t), "the other font shows its lines");
+    show(&mut t, 0);
+    assert!(is_alone(&t) && held(&t) == "o" && same(stands(&t), first), "{:?}, not {first:?}", stands(&t));
+
+    show(&mut t, 1);
+    assert!(!is_alone(&t), "the other font still shows its lines");
+    switch(&mut t);
+    let second = stands(&t);
+    show(&mut t, 0);
+    assert!(is_alone(&t) && held(&t) == "o" && same(stands(&t), first), "both alone: the first");
+    show(&mut t, 1);
+    assert!(is_alone(&t) && held(&t) == "n" && same(stands(&t), second), "both alone: the second");
+
+    // The way back to the lines is kept too.
+    show(&mut t, 0);
+    t.ok("ui.menu.invoke", json!({"command": "view.previousGlyphInLine"}));
+    t.frames(4);
+    switch(&mut t);
+    assert!(!is_alone(&t) && same(stands(&t), lines), "{:?}, not {lines:?}", stands(&t));
 }

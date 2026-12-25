@@ -476,6 +476,33 @@ fn super_smooth_is_a_switch_beside_the_kind_of_a_node() {
     assert_eq!(enabled(&mut t), false, "a corner of the box is between two lines");
 }
 
+/// Enter goes by the modifiers it was pressed with, also when the keys are up again before the window draws: with Alt and
+/// Shift it switches super-smooth, by itself the kind of the node.
+#[test]
+fn enter_keeps_the_modifiers_of_a_quick_press() {
+    let mut t = edit();
+    round(&mut t);
+    let node = |t: &TestApp| {
+        let nodes = &layer(t, 0).path(1).unwrap().nodes;
+        let smooth = nodes.iter().filter(|n| n.smooth).count();
+        (nodes.iter().filter(|n| n.is_super_smooth()).count(), smooth)
+    };
+    let (none, smooth) = node(&t);
+    assert_eq!(none, 0);
+    let quick = |t: &mut TestApp, modifiers: egui::Modifiers| {
+        let enter = |pressed, modifiers| egui::Event::Key { key: egui::Key::Enter, physical_key: None, pressed, repeat: false, modifiers };
+        // The window's own modifiers stay as they are at the end of the pass: none.
+        t.frame_with(vec![enter(true, modifiers), enter(false, egui::Modifiers::NONE)]);
+        t.frames(3);
+    };
+    quick(&mut t, egui::Modifiers::ALT | egui::Modifiers::SHIFT);
+    assert_eq!(node(&t), (1, smooth), "{}", t.app.status);
+    quick(&mut t, egui::Modifiers::ALT | egui::Modifiers::SHIFT);
+    assert_eq!(node(&t), (0, smooth), "{}", t.app.status);
+    quick(&mut t, egui::Modifiers::NONE);
+    assert_eq!(node(&t), (0, smooth - 1), "{}", t.app.status);
+}
+
 /// A super-smooth node whose handle has no length is drawn as an ordinary one, and Properties says why.
 #[test]
 fn a_super_smooth_node_without_a_place_says_why() {

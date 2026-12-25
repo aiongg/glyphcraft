@@ -108,6 +108,7 @@ use super::shared::weights::Weight;
 use super::shared::words::Words;
 use super::tokens::{Look, font, gap, size};
 use super::{Place, PlaceCx, PlaceDef, Press, Reads};
+use crate::app::carry::{NO_GLYPH, Names};
 use crate::app::catalog::SELECT_TOOL;
 use crate::app::plain_text;
 use crate::app::timing::time;
@@ -417,7 +418,41 @@ impl Canvas {
         });
         let letter = self.letter.clone();
         let past = stack.past();
-        Left { font, texts, kept: stack.kept(), known: stack.known.clone(), past, changed, made, eye, fitted: self.fitted, held, used, letter }
+        let (ids, alone) = (stack.texts().map(|text| text.id).collect(), self.alone.clone().map(|alone| (alone, self.eye)));
+        let (kept, known, fitted) = (stack.kept(), stack.known.clone(), self.fitted);
+        Left { font, texts, ids, kept, known, past, changed, made, eye, alone, fitted, held, used, letter }
+    }
+
+    /// Glyphs of the font have other names: the texts and the held letter keep theirs.
+    fn rename(&mut self, names: &Names<'_>) {
+        self.stack.rename(names);
+        let waits = |canvas: &Canvas| [canvas.lead.is_some(), canvas.follows.is_some(), canvas.part_view.wanted.is_some()];
+        let waited = waits(self);
+        for name in [&mut self.letter, &mut self.follows, &mut self.opened_for] {
+            name.iter_mut().for_each(|name| names.shared(name));
+            name.take_if(|name| &**name == NO_GLYPH);
+        }
+        if let Some((_, name)) = &mut self.wanted {
+            names.shared(name);
+        }
+        self.wanted.take_if(|(_, name)| &**name == NO_GLYPH);
+        if let Some((_, name)) = &mut self.behind {
+            names.shared(name);
+        }
+        self.behind.take_if(|(_, name)| &**name == NO_GLYPH);
+        if let Some(lead) = &mut self.lead {
+            names.shared(&mut lead.glyph);
+        }
+        self.lead.take_if(|lead| &*lead.glyph == NO_GLYPH);
+        if let Some(part) = &mut self.part_view.wanted {
+            names.shared(&mut part.host);
+            names.shared(&mut part.base);
+        }
+        self.part_view.wanted.take_if(|part| &*part.host == NO_GLYPH || &*part.base == NO_GLYPH);
+        if waits(self) != waited {
+            // Those that name a place are about the letter that doesn't come.
+            self.turns.retain(|what| !what.names_place());
+        }
     }
 
     /// The held letter and its line. Kern's gap hangs on it ([`Line::gap_of`]), and so does the letter open for drawing.
@@ -1306,9 +1341,27 @@ impl Canvas {
         self.stay_at(true);
     }
 
+    /// As [`Canvas::stay`] where letters are joined or taken apart: the place before the item `item` stays, because the held letter
+    /// becomes another one of another width.
+    fn stay_before(&mut self, (text, row): (TextId, usize), item: usize) {
+        if self.is_kept() {
+            return;
+        }
+        let on = On::Caret(item);
+        self.still = self.room(text, row, on).map(|(line, x, _)| {
+            let at = self.eye.to_screen(Point::new(line.left + x * line.scale, line.base));
+            Still { text, row, on, part: 0.0, up: 0.0, at, eye: self.eye }
+        });
+    }
+
+    /// Texts that were just opened get a view of their own, and a change that is not laid out yet goes on.
+    fn is_kept(&self) -> bool {
+        let goes_on = |still: Still| (still.eye.at, still.eye.zoom) == (self.eye.at, self.eye.zoom);
+        self.is_apart() || self.fresh.is_some() || self.still.is_some_and(goes_on)
+    }
+
     fn stay_at(&mut self, sized: bool) {
-        // Texts that were just opened get a view of their own, and a change that is not laid out yet goes on.
-        if self.is_apart() || self.fresh.is_some() || self.still.is_some_and(|still| (still.eye.at, still.eye.zoom) == (self.eye.at, self.eye.zoom)) {
+        if self.is_kept() {
             return;
         }
         self.still = None;
@@ -2154,6 +2207,8 @@ fn no_picture(line: &Line, letter: &Letter) -> bool {
 struct Left {
     font: u64,
     texts: Value,
+    /// The numbers the texts had. They get others when they come back.
+    ids: Vec<TextId>,
     /// Those of them for the font to keep ([`Stack::kept`]), what it is known to hold, and whether the person changed
     /// something ([`Stack::noted`]).
     kept: Value,
@@ -2163,7 +2218,10 @@ struct Left {
     changed: bool,
     /// They are somebody's ([`Stack::made`]).
     made: bool,
+    /// The view of the lines.
     eye: Eye,
+    /// The held letter where it showed alone, and the view of it.
+    alone: Option<(alone::Alone, Eye)>,
     fitted: Option<Fitted>,
     /// The letter one held, with the number of its text among the person's.
     held: Option<(usize, Spot)>,
@@ -2480,7 +2538,7 @@ impl Edit {
             self.words.forget_first();
             let word = self.words.first_in(doc, with);
             let text = Text::new(doc.items(&word, MAX_TEXT), with.at.clone(), FIRST);
-            canvas.stack.words(&json!({ "texts": [text.saved(Some(&doc.font))] }), doc);
+            canvas.stack.words(&json!({ "texts": [text.saved(Some(&texts::Codes::of(&doc.font)))] }), doc);
             canvas.fresh = Some(Fresh { size: Some(text.size), eye: None });
         }
         // Where the line in use stands and which letter it shows is known before the texts are laid out.
@@ -2542,6 +2600,10 @@ impl Edit {
         if let Some(left) = left {
             self.canvas.frame(left.eye);
             self.canvas.fitted = left.fitted;
+            // A tool that was chosen over the other font may need the lines.
+            if let Some((alone, eye)) = left.alone.filter(|_| !self.needs_lines() && self.canvas.fresh.is_none()) {
+                self.canvas.alone_again(alone, eye, &left.ids);
+            }
         }
     }
 
@@ -3045,9 +3107,12 @@ impl Place for Edit {
         let on_board = self.tool_on().and_then(|tool| tool.board()).is_some_and(|board| focused == Some(board));
         let space = (here || on_board) && cx.active && !types && pan::space(ui.ctx());
         self.canvas.clean = space;
-        if !draws && !self.look_around(ui, paper, space) {
+        let looks = !draws && self.look_around(ui, paper, space);
+        if !draws && !looks {
             self.point(ui, paper, cx);
-            self.letters_menu(ui, paper, cx);
+        }
+        if !looks {
+            self.letters_menu(ui, paper, draws, cx);
         }
         self.offer_ligatures(ui, cx);
         self.canvas.follow_zoom();
@@ -3235,7 +3300,14 @@ impl Place for Edit {
 
     fn carry(&mut self, change: &FontChange) {
         if self.font == Some(change.document) {
+            let spelled = self.canvas.stack.spelled();
+            if let Some(names) = Names::of(change).filter(|names| !names.same_glyphs()) {
+                self.canvas.rename(&names);
+            }
             self.canvas.stack.carry(&change.after, change.kind == ChangeKind::Preview);
+            if let Some(spelled) = spelled {
+                self.canvas.stack.respell(&spelled);
+            }
             self.canvas.layers.carry(change);
             self.panels.palettes.carry(change);
             self.panels.properties.carry(change);
@@ -3346,6 +3418,10 @@ impl Place for Edit {
             return None;
         }
         self.tool(|tool, canvas| tool.copy(takes, canvas, cx))
+    }
+
+    fn edit_held(&mut self, id: &str, cx: &mut PlaceCx<'_>) -> bool {
+        self.tool(|tool, canvas| tool.edit_held(id, canvas, cx)).unwrap_or(false)
     }
 
     fn paste_text(&mut self, text: &str, cx: &mut PlaceCx<'_>) {

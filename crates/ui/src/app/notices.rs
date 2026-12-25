@@ -13,6 +13,7 @@
 //! | `font.features.compile`: `errors`, `warnings`, `targetErrors`, `targetWarnings` | how many errors and warnings the code has |
 //! | `font.features.update`: `added`, `updated`, `removed` | how many entries it added, changed and removed |
 //! | `file.importFeatures`: `features`, `replaced`, `sharedTags`, `tagsLeftOut`, `counts` | which features came in, took the place of the font's, stand twice now or stayed out |
+//! | the commands that rename glyphs: `stillUsed` | the old names, each with a place that keeps it, but for the entries Update writes |
 //! | `document.compareWithFile`: `same` | that nothing differs |
 //! | `file.exportEncodingFile`, `font.exportNamelist`: `skippedCount` | how many glyphs the file leaves out |
 //! | a macro, an action set or macro text run: `named`, `changed` | the letters it names itself and changed, or that it changed nothing |
@@ -48,6 +49,8 @@ craft::ui::words! {
         skipped: template "glyphcraftNotice.skipped" = "skipped {list}";
         /// One of several things in a list, and why it is there.
         because: template "glyphcraftNotice.because" = "{name} ({why})";
+        /// After a rename: the old names, each with a place that still has it.
+        still_used: template "glyphcraftNotice.stillUsed" = "old names still in use: {list}";
         dark_palette: template "glyphcraftNotice.darkPalette" = "Added dark palette {index}";
         dark_palette_named: template "glyphcraftNotice.darkPaletteNamed" = "Added dark palette {index}: {name}";
         errors: count "glyphcraftNotice.errors" = "{n} error" | "{n} errors";
@@ -152,6 +155,9 @@ const REPORTS_SKIPPED: [&str; 7] = [
     "document.mergeFromFile",
 ];
 
+/// The commands that rename glyphs. Their replies list under `stillUsed` what keeps an old name.
+const RENAMES_GLYPHS: [&str; 4] = ["glyph.rename", "edit.findAndReplace", "glyph.updateGlyphInfo", "font.renameGlyphsByNamelist"];
+
 /// Whether the `skipped` of `reply` is what command `id` left alone; every reply of `matchLayers` says so.
 fn reports_skipped(id: &str, reply: &Value) -> bool {
     // The window names the weights a batch left alone by itself (`shell::every_weight`).
@@ -243,6 +249,9 @@ pub fn written(t: &Tongue, font: Option<&Font>, id: &str, reply: &Value) -> Opti
     }
     if id == "font.info.pasteRows" {
         return skipped_rows(t, id, reply);
+    }
+    if RENAMES_GLYPHS.contains(&id) {
+        return still_used(t, font, id, reply).or_else(|| format_warning(t, font, reply));
     }
     if id == "file.removeTestInstalls" {
         return Some(removed_installs(t, id, reply));
@@ -345,6 +354,25 @@ fn skipped(t: &Tongue, font: Option<&Font>, id: &str, reply: &Value) -> Option<S
     Some(of_command(t, id, &words.skipped.fill(&[("list", named.join(", ").as_str())])))
 }
 
+/// `Rename Glyph: old names still in use: l (included file `classes.fea`, line 3)`. An entry that Update writes gets the new
+/// names by itself and is left out.
+fn still_used(t: &Tongue, font: Option<&Font>, id: &str, reply: &Value) -> Option<String> {
+    let automatic = |place: &str| font.is_some_and(|font| glyphcraft_engine::features::rename::is_automatic(&font.features, place));
+    let uses = reply.get("stillUsed")?.as_array()?.iter();
+    let uses = uses.filter_map(|one| Some((one.get("name")?.as_str()?, one.get("place")?.as_str()?)));
+    let left: Vec<(&str, &str)> = uses.filter(|&(_, place)| !automatic(place)).collect();
+    if left.is_empty() {
+        return None;
+    }
+    let words = t.words::<ReplyNoticeWords>();
+    let line = |(name, place): &(&str, &str)| words.because.fill(&[("name", *name), ("why", why(t, font, place).as_str())]);
+    let mut named: Vec<String> = left.iter().take(MAX_NOTICE_NAMES).map(line).collect();
+    if left.len() > MAX_NOTICE_NAMES {
+        named.push("…".into());
+    }
+    Some(of_command(t, id, &words.still_used.fill(&[("list", named.join(", ").as_str())])))
+}
+
 /// `Compile: 2 errors, 1 warning`, over the compiled master and the other targets.
 fn compiled(t: &Tongue, reply: &Value) -> String {
     let words = t.words::<ReplyNoticeWords>();
@@ -445,6 +473,25 @@ mod tests {
 
     use crate::app::tongue::Tongue;
     use crate::app::{APP, GlyphCraftApp, Msg};
+
+    /// A rename names what keeps the old name, and leaves out what Update writes.
+    #[test]
+    fn a_rename_says_where_the_old_name_stays() {
+        use glyphcraft_model::{Features, Font, Snippet};
+        let entry = |name: &str, automatic: bool| Snippet { name: name.into(), automatic, ..Snippet::default() };
+        let mut font = Font::new("T");
+        font.features = Arc::new(Features { features: vec![entry("kern", true), entry("liga", false)], ..Features::default() });
+        let told = |places: &[&str]| {
+            let uses: Vec<_> = places.iter().map(|place| json!({"name": "l", "place": place})).collect();
+            super::told(&Tongue::default(), Some(&font), "glyph.rename", &json!({"glyph": "ell", "updated": [], "stillUsed": uses}))
+                .map(|told| told.english)
+        };
+        assert_eq!(told(&["feature `kern`"]), None);
+        assert_eq!(
+            told(&["feature `kern`, line 2", "feature `liga`", "included file `classes.fea`, lines 1, 3"]).as_deref(),
+            Some("Rename Glyph: old names still in use: l (feature `liga`), l (included file `classes.fea`, lines 1, 3)")
+        );
+    }
 
     /// The notice in English.
     fn notice(id: &str, reply: &serde_json::Value) -> Option<String> {

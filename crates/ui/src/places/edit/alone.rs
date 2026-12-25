@@ -12,7 +12,7 @@ use glyphcraft_tools::{Key as ToolKey, KeyEvent};
 use super::eye::{Eye, ZOOM};
 use super::hit::Hit;
 use super::lay::{Laid, Letter, Line};
-use super::texts::Spot;
+use super::texts::{Spot, TextId};
 use super::{Canvas, NUMBERS, drop_inside, item, letter_area, whole_glyph};
 use crate::app::Msg;
 use crate::canvas::tools::ToolInput;
@@ -38,6 +38,8 @@ struct Stood {
     origin: Point,
     /// The scale of its line.
     scale: f64,
+    /// The part of the paper that was free.
+    desk: Rect,
 }
 
 /// The letters of a line one goes through, from left to right: every glyph but spaces.
@@ -135,6 +137,22 @@ impl Canvas {
         true
     }
 
+    /// Shows a letter alone as it did before another font showed. `ids`: the numbers its texts had then, in their order.
+    pub(super) fn alone_again(&mut self, mut alone: Alone, eye: Eye, ids: &[TextId]) {
+        let texts = self.stack.mine();
+        let now = |spot: Spot| {
+            let nth = ids.iter().position(|id| *id == spot.text)?;
+            Some(Spot { text: texts.get(nth)?.id, ..spot })
+        };
+        alone.from = alone.from.and_then(now);
+        // The spot of a text that is gone is met by no letter, so that the held one comes to the middle.
+        if let Some(stood) = &mut alone.stood {
+            stood.spot = now(stood.spot).unwrap_or(stood.spot);
+        }
+        self.frame(eye);
+        self.alone = Some(alone);
+    }
+
     /// Goes back to the lines, at the zoom and place they had. A letter one went to meanwhile comes into view.
     pub fn among_lines(&mut self) {
         let Some(alone) = self.alone.take() else { return };
@@ -149,7 +167,8 @@ impl Canvas {
     }
 
     /// Keeps the view with the letter that shows alone, once in a pass: the same letter stays where it is on the screen, whatever
-    /// moves it in its line, and another one comes to the middle at the same zoom.
+    /// moves it in its line, and another one comes to the middle at the same zoom. So does the same one when a smaller paper would
+    /// leave it out of sight.
     pub(super) fn settle_alone(&mut self, cx: &PlaceCx<'_>) {
         if !self.is_alone() || self.fresh.is_some() || !self.desk().is_positive() {
             return;
@@ -162,7 +181,7 @@ impl Canvas {
             return;
         };
         let origin = Point::new(line.left + letter.x * line.scale, line.base - letter.y * line.scale);
-        let now = Stood { spot, name: Arc::clone(&letter.name), origin, scale: line.scale };
+        let now = Stood { spot, name: Arc::clone(&letter.name), origin, scale: line.scale, desk: self.desk() };
         let area = whole_glyph(line, letter);
         let Some(mut alone) = self.alone.take() else { return };
         let eye = match &alone.stood {
@@ -173,7 +192,10 @@ impl Canvas {
             Some(before) => {
                 let zoom = (self.eye.zoom * before.scale / now.scale).clamp(*ZOOM.start(), *ZOOM.end());
                 let same = (before.spot, &before.name) == (now.spot, &now.name);
-                Some(if same { self.anchored(before.origin, origin, zoom) } else { self.centered(area, zoom) })
+                let stays = self.anchored(before.origin, origin, zoom);
+                // A paper that became smaller, as beside a second place, must not leave the letter out of sight.
+                let lost = before.desk != now.desk && !now.desk.contains(stays.to_screen(area.center()));
+                Some(if same && !lost { stays } else { self.centered(area, zoom) })
             }
         };
         if let Some(eye) = eye.filter(|eye| eye.zoom.is_finite() && eye.at.x.is_finite() && eye.at.y.is_finite()) {

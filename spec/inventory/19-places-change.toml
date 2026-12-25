@@ -61,7 +61,7 @@ status = "inferred"
 id = "places.change.accent"
 area = "ui-chrome"
 milestone = "M5"
-summary = "The step Add Accent of Batch Edit gives an accent to the letters that are known to carry it, in every master. Those that lack it are on, and so are those the font lacks, which are made. Letters with another form of the accent are off at first. It goes with changed glyphs, not with copies: with it New glyphs is off, and with New glyphs it is off in the menu. The panel has a list of the font's marks with a search, and no choice of masters."
+summary = "The step Add Accent of Batch Edit gives an accent to the letters that are known to carry it, in every master. Those that lack it are on, and so are those the font lacks, which are made. Among chosen glyphs a letter the font lacks counts as chosen when the glyph the accent goes onto is: K gives Kacute, Acircumflex gives Acircumflexacute and A does not. A letter that is there has to be chosen itself. Letters with another form of the accent are off at first. It goes with changed glyphs, not with copies: with it New glyphs is off, and with New glyphs it is off in the menu. The panel has a list of the font's marks with a search, and no choice of masters."
 ref = "docs/ui-canvas.md"
 status = "inferred"
 

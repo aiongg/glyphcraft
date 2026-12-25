@@ -73,12 +73,12 @@ fn custom_glyph_data_and_the_ignore_parameter() {
     assert_eq!(run(&mut s, "glyph.newGlyph", json!({"name": "myStar"}))["unicodes"], json!(["E100"]));
 }
 
-/// A mark keeps only its own anchors, so what it is built of gives it none to attach by. Alignment after a command knows from
-/// the file beside the source that `zzhat` is one; the built-in data does not.
+/// A mark keeps only its own anchors, so what it is built of gives it none to attach by, and alignment leaves it where it is.
+/// Alignment after a command knows from the file beside the source that `zzhat` is one; the built-in data does not.
 #[test]
 fn alignment_reads_what_a_mark_is_from_the_documents_data() {
     let own = br#"<glyphData><glyph name="zzhat" unicode="E300" category="Mark" subCategory="Nonspacing"/></glyphData>"#;
-    for (file, x) in [(None, 250.0), (Some(&own[..]), 500.0)] {
+    for (file, x) in [(None, 250.0), (Some(&own[..]), 30.0)] {
         let mut s = Session::with_document();
         if let Some(file) = file {
             assert!(s.set_source_glyph_data(&[("GlyphData.xml", file)]).unwrap().is_empty());
@@ -94,7 +94,10 @@ fn alignment_reads_what_a_mark_is_from_the_documents_data() {
                 let mut glyph = f.glyph_mut(name)?;
                 let layer = &mut glyph.layers[0];
                 layer.anchors.extend(anchors.into_iter().map(|(name, x, y)| Anchor::new(name, x, y)));
-                layer.shapes.extend(parts.into_iter().map(|part: &str| Shape::Component(Component::new(part, 0.0, 0.0))));
+                layer.shapes.extend(parts.into_iter().map(|part: &str| {
+                    let x = if part == "zzhat" { 30.0 } else { 0.0 };
+                    Shape::Component(Component::new(part, x, 0.0))
+                }));
             }
             Ok(())
         })
@@ -104,7 +107,7 @@ fn alignment_reads_what_a_mark_is_from_the_documents_data() {
         let Some(Shape::Component(hat)) = letter.layers[0].shapes.get(1) else { panic!("{letter:?}") };
         assert_eq!(hat.affine().as_coeffs()[4..], [x, 0.0], "with a file: {}", file.is_some());
         // Slanted about the baseline, a part that attaches by an anchor above it would be moved by alignment, and one that
-        // stands beside the letter would not.
+        // alignment leaves alone would not.
         let slant = json!({"glyph": "zzletter", "shapes": [1], "angle": 10, "origin": "baseline"});
         let freed = run(&mut s, "transform.slantRight", slant).get("freed").map(|freed| freed[0]["components"].clone());
         assert_eq!(freed, file.is_none().then(|| json!([1])));

@@ -6,8 +6,8 @@ use std::sync::Arc;
 use craft::behavior::kurbo::{Affine, Point as KPoint};
 use craft::behavior::{CanvasView, PointerButton};
 use craft::host::Host;
-use craft::keymap::Mods;
-use craft::ui::canvas::{CanvasTool, ToolContext, ToolPointer};
+use craft::keymap::{Chord, Key as CKey, Mods};
+use craft::ui::canvas::{CanvasTool, ToolContext, ToolKey, ToolPointer};
 use craft::ui::runtime::commands::CommandRef;
 use egui::{Pos2, Rect, vec2};
 use glyphcraft_engine::Session;
@@ -664,6 +664,41 @@ fn the_bridge_posts_pointer_input_in_font_units() {
         })
         .collect();
     assert_eq!(kinds, vec![PointerKind::Down, PointerKind::Up, PointerKind::DoubleClick]);
+}
+
+/// A slow pass can have several presses of Delete. Each goes by its own modifiers, not by another's or those held at the end.
+#[test]
+fn each_delete_of_a_pass_keeps_its_own_modifiers() {
+    let (none, alt, shift) = (Modifiers::NONE, Modifiers { alt: true, ..Modifiers::NONE }, Modifiers { shift: true, ..Modifiers::NONE });
+    let plain = || ToolKey::delete(true);
+    let with_shift = || ToolKey::Kept(Chord::new(Mods::SHIFT, CKey::Delete));
+    // The presses, what the canvas hands the tool for them, the modifiers at the end of the pass, and what the tools get.
+    let cases = [
+        (vec![none], vec![plain()], Mods::SHIFT, vec![none]),
+        (vec![none, shift], vec![plain(), with_shift()], Mods::SHIFT, vec![none, shift]),
+        (vec![shift, none], vec![plain(), with_shift()], Mods::NONE, vec![none, shift]),
+        (vec![alt, none], vec![plain()], Mods::NONE, vec![none]),
+        (vec![alt, none], vec![plain(), plain()], Mods::NONE, vec![none, alt]),
+        (vec![none, none, alt], vec![plain(), plain()], Mods::NONE, vec![none, alt]),
+        (vec![], vec![plain()], Mods::ALT, vec![alt]),
+        (vec![], vec![plain()], Mods::SHIFT, vec![none]),
+    ];
+    let rect = Rect::from_min_size(Pos2::ZERO, vec2(1000.0, 800.0));
+    for (n, (pressed, keys, end, expected)) in cases.into_iter().enumerate() {
+        let mut bridge = ToolBridge::default();
+        bridge.set_presses(pressed.into_iter().map(|mods| (Key::Delete, mods)).collect());
+        let mut cx = ToolContext::new(rect, None);
+        cx.mods = end;
+        for key in &keys {
+            assert!(CanvasTool::key(&mut bridge, key, &mut cx), "case {n}");
+        }
+        let sent = bridge.take_sent();
+        let got: Vec<Modifiers> = sent
+            .iter()
+            .filter_map(|m| if let Msg::Tool(ToolInput::Key(KeyEvent { key: Key::Delete, mods, .. })) = m { Some(*mods) } else { None })
+            .collect();
+        assert_eq!(got, expected, "case {n}");
+    }
 }
 
 /// Glyph A's layer `id`.

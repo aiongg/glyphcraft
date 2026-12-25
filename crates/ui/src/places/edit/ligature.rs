@@ -16,6 +16,7 @@ use glyphcraft_textlayout::Item;
 use serde_json::{Value, json};
 
 use super::lay::{Letter, Line};
+use super::outline::spot_at;
 use super::texts::{Spot, TextId};
 use super::{Canvas, Edit, font_step, item, typing};
 use crate::app::GlyphCraftApp;
@@ -142,13 +143,6 @@ impl Span {
     }
 }
 
-/// How letters are called in a menu: `tt`, or their names where one has no character.
-pub fn called(doc: &Doc, letters: &[Arc<str>]) -> String {
-    let shown: Vec<String> = letters.iter().map(|name| doc.show(name)).collect();
-    let short = shown.iter().all(|one| one.chars().count() == 1);
-    shown.join(if short { "" } else { " " })
-}
-
 /// What the menus outside the canvas say of the two commands.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Offers {
@@ -233,6 +227,8 @@ impl Made {
 #[derive(Default)]
 pub struct Ligatures {
     asked: Option<Asked>,
+    /// The last right click with a tool that draws was on a letter, whose menu may still be open.
+    menu: bool,
     /// The last ones, oldest first.
     made: Vec<Made>,
 }
@@ -250,6 +246,35 @@ impl Canvas {
             return Err(Why::Select);
         }
         Span::of(doc, self.line_of(id, row).ok_or(Why::Select)?, items)
+    }
+
+    /// How the letters of `span` are called in a menu: `tto`, or their names where one has no character. A ligature goes by the
+    /// letters it joins.
+    fn called(&self, doc: &Doc, span: &Span) -> String {
+        let line = self.line_of(span.text, span.row);
+        let items = self.stack.get(span.text).map_or(&[][..], |text| text.items.items());
+        // The letters that stand in the text where the line shows `name`.
+        let typed = |name: &Arc<str>| -> Option<Vec<Arc<str>>> {
+            let there = |l: &&Letter| l.name == *name && l.items.start >= span.items.start && l.items.end <= span.items.end;
+            let letter = line?.letters.iter().find(there)?;
+            let name_of = |item: &Item| if let Item::Glyph { name, .. } = item { Some(Arc::clone(name)) } else { None };
+            items.get(letter.items.clone())?.iter().map(name_of).collect()
+        };
+        let by_name = |name: &str| name.split('.').next().unwrap_or_default().split('_').map(Arc::from).collect::<Vec<Arc<str>>>();
+        let is_one = |text: &String| text.chars().count() == 1;
+        let characters = |letters: Vec<Arc<str>>| {
+            let some: Vec<String> = letters.iter().map(|name| doc.show(name)).collect();
+            (some.len() > 1 && some.iter().all(is_one)).then(|| some.concat())
+        };
+        let mut short = true;
+        let mut shown = Vec::new();
+        for name in &span.letters {
+            let whole = doc.show(name);
+            let one = Some(whole.clone()).filter(is_one).or_else(|| typed(name).and_then(characters)).or_else(|| characters(by_name(name)));
+            short &= one.is_some();
+            shown.push(one.unwrap_or(whole));
+        }
+        shown.join(if short { "" } else { " " })
     }
 
     /// The held letter with the one after it in the order one reads, and with the one before it.
@@ -372,7 +397,7 @@ impl Edit {
         let doc = Rc::clone(&cx.view.doc);
         let (make, previous) = self.to_join(&doc);
         let words = Env::of(ui).words::<LigatureWords>();
-        let row = |span: &Span| words.make_of.fill(&[("letters", &called(&doc, &span.letters))]);
+        let row = |span: &Span| words.make_of.fill(&[("letters", &self.canvas.called(&doc, span))]);
         let offers = Offers { make: make.ok().as_ref().map(row), previous: previous.as_ref().map(row) };
         let now = &mut cx.old_window().view.ligatures;
         if *now != offers {
@@ -380,20 +405,47 @@ impl Edit {
         }
     }
 
-    /// The menu of a right click where a tool selects letters: over a drawing it is that of the drawing.
-    pub(super) fn letters_menu(&mut self, ui: &mut Ui, paper: &Response, cx: &mut PlaceCx<'_>) {
-        if !self.tool_on().is_some_and(|tool| tool.takes_letters()) {
+    /// The menu of a right click on letters. With a tool that draws, the drawing has a menu of its own (`draws`); this one is for
+    /// the letters it can't draw, such as those that are too small, and the right click holds the letter as a click does.
+    pub(super) fn letters_menu(&mut self, ui: &mut Ui, paper: &Response, draws: bool, cx: &mut PlaceCx<'_>) {
+        if self.draws_letters() {
+            // A letter that is large enough is drawn from the next pass on: its menu stays open all the same.
+            if paper.secondary_clicked() {
+                self.ligatures.menu = !draws && self.hold_under_pointer(ui, cx);
+            }
+            if !self.ligatures.menu {
+                return;
+            }
+        } else if !self.tool_on().is_some_and(|tool| tool.takes_letters()) {
             return;
         }
         let doc = Rc::clone(&cx.view.doc);
         let words = Env::of(ui).words::<LigatureWords>();
-        let row = match self.to_join(&doc).0 {
-            Ok(span) => MenuRow::new(MAKE, words.make_of.fill(&[("letters", &called(&doc, &span.letters))])),
-            Err(why) => MenuRow::new(MAKE, words.make.as_str()).off_for(Some(why.text(&words).to_string())),
+        let named = |id, span: &Span| MenuRow::new(id, words.make_of.fill(&[("letters", &self.canvas.called(&doc, span))])).icon(Icon::Joined);
+        let (make, previous) = self.to_join(&doc);
+        let make = match &make {
+            Ok(span) => named(MAKE, span),
+            Err(why) => MenuRow::new(MAKE, words.make.as_str()).off_for(Some(why.text(&words).to_string())).icon(Icon::Joined),
         };
-        if context_menu(ui, paper, words.menu.as_str(), &[row.icon(Icon::Joined)]) == Some(MAKE) {
-            self.make_ligature("next", cx);
+        let rows: Vec<MenuRow> = std::iter::once(make).chain(previous.as_ref().map(|span| named(WITH_PREVIOUS, span))).collect();
+        match context_menu(ui, paper, words.menu.as_str(), &rows) {
+            Some(MAKE) => self.make_ligature("next", cx),
+            Some(WITH_PREVIOUS) => self.make_ligature("previous", cx),
+            _ => {}
         }
+    }
+
+    /// Holds the letter under the pointer. `false` where there is none.
+    fn hold_under_pointer(&mut self, ui: &Ui, cx: &mut PlaceCx<'_>) -> bool {
+        let Some(at) = ui.input(|i| i.pointer.latest_pos()) else { return false };
+        if self.canvas.is_covered(at) || self.canvas.is_beside(at) {
+            return false;
+        }
+        let Some(spot) = self.canvas.hit(at).and_then(|hit| spot_at(&hit, &self.canvas, true)) else { return false };
+        if self.canvas.held_spot() != Some(spot) {
+            self.canvas.hold(spot, cx);
+        }
+        true
     }
 
     /// Asks the engine for the ligature of the selected letters.
@@ -441,6 +493,7 @@ impl Edit {
             letters.iter().map(|name| item(&doc, &Arc::from(*name))).collect::<Vec<Item>>()
         });
         let made = Made { font: cx.view.doc.id, span, items, instead, before, step, features, undone: false };
+        self.canvas.stay_before((made.span.text, made.span.row), made.span.items.start);
         if let Some(new) = made.instead.clone() {
             let (id, range) = (made.span.text, made.span.items.clone());
             if made.step == made.before.step {
@@ -475,6 +528,7 @@ impl Edit {
 
     fn show_ligature(&mut self, made: &Made, cx: &mut PlaceCx<'_>) {
         let Span { text, row, items, .. } = &made.span;
+        self.canvas.stay_before((*text, *row), items.start);
         self.canvas.set_features(*text, *row, made.features.clone());
         if !self.draws_letters() {
             self.choose("select", cx);
@@ -510,6 +564,7 @@ impl Edit {
         if !self.canvas.stands((id, row), start, now) {
             return false;
         }
+        self.canvas.stay_before((id, row), start);
         if made.instead.is_some() {
             self.canvas.put_instead(id, start..start.saturating_add(now.len()), then.to_vec());
         }

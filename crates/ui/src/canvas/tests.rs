@@ -843,7 +843,7 @@ fn bowl(marked: bool, handle: f64) -> ModelShape {
 }
 
 /// A super-smooth node is a star where it was drawn, with a dot where the outline passes and the drawn path under the
-/// outline. One that has no such place is the ordinary node it is.
+/// outline. One that has no such place is the ordinary node it is, with the outline of a star behind it.
 #[test]
 fn a_super_smooth_node_is_a_star_with_the_drawn_path_and_a_dot() {
     // Marked, the length of a handle, and whether the outline passes elsewhere.
@@ -879,6 +879,12 @@ fn a_super_smooth_node_is_a_star_with_the_drawn_path_and_a_dot() {
             let drawn = count(&painted(&app, paint::outline::shapes), t.handle_line);
             let has = usize::from(elsewhere);
             assert_eq!((stars.len(), dots.len(), drawn, smooth), (has, has, has, 1 - has), "{what}");
+            let gray =
+                |s: &Shape| matches!(s, Shape::Path(p) if p.closed && p.points.len() == 10 && p.stroke.color == ColorMode::Solid(t.handle_line));
+            let node = shapes.iter().position(|s| radius(s).is_some_and(|(_, r)| r == t.smooth_node_radius));
+            let behind = shapes.iter().position(gray);
+            assert_eq!(behind.is_some(), marked && !elsewhere, "{what}");
+            assert!(behind.is_none() || behind < node, "{what}: the star lies under the node");
             if elsewhere {
                 assert!((stars[0] - dots[0]).length() > 2.0, "{what}: {stars:?} {dots:?}");
             }

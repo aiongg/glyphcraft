@@ -331,14 +331,14 @@ fn alternates_notice(t: &Tongue, id: &str, reply: &Value) -> Option<String> {
     Some(t.words::<NoticeWords>().alternates.fill(&[("set", set), ("feature", feature), ("names", names.as_str())]))
 }
 
-/// `Ligature t_t.liga in liga`: what Make Ligature made, or found.
+/// `Ligature t_t.liga in Ligatures`: what Make Ligature made, or found.
 fn ligature_notice(t: &Tongue, id: &str, reply: &Value) -> Option<String> {
     let text = |key: &str| reply.get(key).and_then(Value::as_str);
     let (glyph, feature) = (text("glyph").filter(|_| id == LIGATURE)?, text("feature")?);
     let is = |key: &str| reply.get(key).and_then(Value::as_bool).unwrap_or_default();
     let words = t.words::<NoticeWords>();
     let said = if is("made") || is("ruled") { &words.ligature } else { &words.ligature_there };
-    let said = said.fill(&[("glyph", glyph), ("feature", feature)]);
+    let said = said.fill(&[("glyph", glyph), ("feature", &crate::places::kit::panel::short_name(t, feature))]);
     Some(if is("off") { because(t, &said, words.off.as_str()) } else { said })
 }
 
