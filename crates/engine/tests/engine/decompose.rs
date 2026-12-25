@@ -6,11 +6,14 @@
 
 use std::sync::Arc;
 
+use glyphcraft_compile::Options;
+use glyphcraft_compile::var::{VariableOptions, compile_variable};
+use glyphcraft_components::propagate::effective_anchors;
 use glyphcraft_engine::Session;
 use glyphcraft_engine::model::corner::{self, CornerHint, CornerTarget};
 use glyphcraft_engine::model::{
     Anchor, Component, ComponentInfo, ComponentInfoBox, Font, Glyph, GlyphInfo, GlyphInfoBox, Layer, LayerAttrs, LayerInfo, LayerInfoBox, Node,
-    NodeKind, PartProperty, Path, Shape, SmartPole, SmartValue,
+    NodeKind, PartProperty, Path, Shape, SmartPole, SmartValue, Snippet,
 };
 use serde_json::{Value, json};
 
@@ -619,4 +622,70 @@ fn decompose_glyph_refuses_the_background() {
     let before = s.doc().unwrap().font.clone();
     assert!(s.execute("glyph.decomposeGlyph", &json!({"glyph": "Aacute.alt", "side": "background"})).is_err());
     assert!(Arc::ptr_eq(&s.doc().unwrap().font, &before));
+}
+
+/// Each anchor of a layer after propagation, sorted by name.
+fn anchor_places(s: &Session, glyph: &str, layer: &str) -> Vec<(String, f64, f64)> {
+    let list = effective_anchors(s.font().unwrap(), glyph, layer).unwrap();
+    let mut out: Vec<_> = list.into_iter().map(|a| (a.name, a.x, a.y)).collect();
+    out.sort_by(|a, b| a.0.cmp(&b.0));
+    out
+}
+
+/// The transform of `Aacute`'s accent on a layer.
+fn accent(f: &Font, id: &str) -> Component {
+    let shapes = &layer(f, "Aacute", id).shapes;
+    shapes.iter().find_map(|s| if let Shape::Component(c) = s { (c.glyph == "acutecomb").then(|| c.clone()) } else { None }).unwrap()
+}
+
+/// [`composites`] with a second master and an intermediate layer between the two, each with another
+/// `top` on `A`, and the automatic class of the capitals.
+fn capitals() -> (Session, Vec<String>) {
+    let mut s = composites();
+    run(&mut s, "font.axes.add", json!({"name": "Weight", "tag": "wght"}));
+    run(&mut s, "font.master.add", json!({}));
+    run(&mut s, "font.master.setAxisLocation", json!({"masters": [0], "location": [30]}));
+    run(&mut s, "font.master.setAxisLocation", json!({"masters": [1], "location": [120]}));
+    let ids: Vec<String> = s.font().unwrap().masters.iter().map(|m| m.id.clone()).collect();
+    s.edit("layers", |f| {
+        for name in ["A", "acutecomb", "Aacute"] {
+            let mut g = f.glyph_mut(name)?;
+            let base = g.layers.iter().find(|l| l.id == ids[0]).unwrap().clone();
+            g.layers.retain(|l| l.id == ids[0]);
+            for (id, moved) in [(ids[1].as_str(), 50.0), ("mid", 20.0)] {
+                let mut l = base.clone();
+                l.id = id.into();
+                for top in l.anchors.iter_mut().filter(|a| a.name == "top" && name == "A") {
+                    top.x += moved;
+                }
+                g.layers.push(l);
+            }
+        }
+        let class = Snippet { name: "Uppercase".into(), code: "A Aacute".into(), automatic: true, ..Snippet::default() };
+        Arc::make_mut(&mut f.features).classes.push(class);
+        Ok(())
+    })
+    .unwrap();
+    for name in ["A", "acutecomb", "Aacute"] {
+        run(&mut s, "layers.setIntermediate", json!({"glyph": name, "layer": "mid", "coordinates": {"wght": 70}}));
+    }
+    let layers = vec![ids[0].clone(), ids[1].clone(), "mid".to_string()];
+    (s, layers)
+}
+
+#[test]
+fn removing_a_base_with_decompose_keeps_the_anchors_of_every_layer() {
+    let (mut s, layers) = capitals();
+    let before: Vec<_> = layers.iter().map(|id| anchor_places(&s, "Aacute", id)).collect();
+    let font = s.font().unwrap().clone();
+    run(&mut s, "glyph.removeGlyph", json!({"glyphs": ["A"], "components": "decompose", "featureCode": "remove"}));
+    for (id, was) in layers.iter().zip(&before) {
+        assert_eq!(&anchor_places(&s, "Aacute", id), was, "{id}");
+        assert_eq!(accent(s.font().unwrap(), id).transform, accent(&font, id).transform, "the accent stays on {id}");
+    }
+    let class = &s.font().unwrap().features.classes[0];
+    assert!(!class.code.split_whitespace().any(|n| n == "A"), "{}", class.code);
+    compile_variable(s.font().unwrap(), None, &Options::default(), &VariableOptions::default()).unwrap();
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(*s.font().unwrap(), font, "one Undo brings everything back");
 }

@@ -166,13 +166,7 @@ fn remove_fields(session: &mut Session, targets: &Map<String, Value>) -> Result<
             "dissolve clears the metrics keys that name a removed glyph; keep leaves them pointing at a glyph that is gone",
         ));
     }
-    let rules: Vec<String> = report
-        .get("usedInCode")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(|used| Some(format!("{}: {}", used.get("name")?.as_str()?, used.get("place")?.as_str()?)))
-        .collect();
+    let rules = places_by_name(report.get("usedInCode"));
     if !rules.is_empty() {
         fields.push(Field::rows("usedInCode", "These rules name them", rules, "Feature code written by hand that names a removed glyph"));
         fields.push(Field::choice(
@@ -184,6 +178,30 @@ fn remove_fields(session: &mut Session, targets: &Map<String, Value>) -> Result<
         ));
     }
     Ok(fields)
+}
+
+/// One line for each name of the report's `[{name, place}]`: its first places, then how many more.
+fn places_by_name(used: Option<&Value>) -> Vec<String> {
+    let mut named: Vec<(&str, Vec<&str>)> = Vec::new();
+    let mut at: HashMap<&str, usize> = HashMap::new();
+    for u in used.and_then(Value::as_array).into_iter().flatten() {
+        let (Some(name), Some(place)) = (u.get("name").and_then(Value::as_str), u.get("place").and_then(Value::as_str)) else { continue };
+        let i = *at.entry(name).or_insert_with(|| {
+            named.push((name, Vec::new()));
+            named.len().saturating_sub(1)
+        });
+        if let Some((_, places)) = named.get_mut(i) {
+            places.push(place);
+        }
+    }
+    let line = |(name, places): (&str, Vec<&str>)| {
+        let shown = places.iter().take(3).copied().collect::<Vec<_>>().join(", ");
+        match places.len().saturating_sub(3) {
+            0 => format!("{name}: {shown}"),
+            more => format!("{name}: {shown} and {more} more"),
+        }
+    };
+    named.into_iter().map(line).collect()
 }
 
 /// The distinct `glyph` values of the report's list `key`, in order, as a short phrase.
