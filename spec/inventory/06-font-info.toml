@@ -187,9 +187,11 @@ summary = "Writes one or more built-in or added fields in a single undoable step
 ref = "Font Info"
 status = "inferred"
 own = true
-notes = "Extends the M2 `font.info.set` (four font keys) to every built-in and added field of the three scopes; unitsPerEm keeps its rule of changing the number only. M7 plan § 4: M7.3."
+notes = "Extends the M2 `font.info.set` (four font keys) to every built-in and added field of the three scopes; unitsPerEm keeps its rule of changing the number only. M7 plan § 4: M7.3. A variable font takes the names its default master states, as the reference compiler does, so an edit of the family name renames them (crates/fontinfo/src/family_names.rs)."
 guesses = [
   "Setting a field the scope offers but the target lacks adds it, and a text sets a localizable field's default language; typing into an empty field row in the reference app settles it.",
+  "A new family name also goes into the names that are made from the old one, in every language, in the font, its masters and its exports, in the same step: the family alone or with a space after it in names for people, and its PostScript form in PostScript names. Every other name stays, and the reply lists those that do not go with the new family name.",
+  "When a family name is too long for a PostScript name, the family part of that name is shortened and the style part stays.",
 ]
 
 [[command]]
