@@ -193,6 +193,7 @@ pub fn sync(app: &mut GlyphCraftApp) {
         if let Ok(font) = app.session.font()
             && let Some(mut scene) = scene(font, app.session.glyph_data().ok().as_deref(), &app.view, None)
         {
+            app.tools.toolbox.follow(&scene);
             glyphcraft_editing::selection::retain_valid(&scene, &mut app.tools.selection, &mut app.tools.focus);
             glyphcraft_editing::selection::retain_shown(&mut scene, &mut app.tools.selection, app.tools.focus.as_ref());
         }

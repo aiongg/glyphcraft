@@ -243,7 +243,7 @@ pub struct OverlayState {
     pub error: Option<String>,
     /// Moves with every new preview.
     pub revision: u64,
-    /// The `font.overlayPreview` parameters the preview was made for, as text.
+    /// What the preview was made from, as text: the `font.overlayPreview` parameters and the open documents as they were.
     previewed: Option<String>,
 }
 
@@ -312,14 +312,16 @@ fn run_command(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), Stri
     Ok(())
 }
 
-/// Asks `font.overlayPreview` for the open dialog's settings, unless the preview already shows them.
+/// Asks `font.overlayPreview` for the open dialog's settings, unless the preview already shows them as the open fonts
+/// are now.
 pub fn refresh(app: &mut GlyphCraftApp) {
     let state = &app.view.overlay_fonts;
     if !state.open {
         return;
     }
     let params = state.settings.preview_params();
-    let key = params.to_string();
+    let documents: Vec<(u64, u64)> = app.session.documents().iter().map(|d| (d.id, d.revision)).collect();
+    let key = format!("{params} {documents:?}");
     if state.previewed.as_deref() == Some(key.as_str()) {
         return;
     }
@@ -399,12 +401,10 @@ pub struct OverlayDialog {
 impl OverlayDialog {
     fn new(app: &GlyphCraftApp) -> OverlayDialog {
         let state = &app.view.overlay_fonts;
-        let fonts = doc_ref::choices(&app.session, |_| true).into_iter().take(MAX_SOURCES);
-        let documents = fonts.map(|(font, label)| Entry::new(font, label)).collect();
         OverlayDialog {
             id: dialog_id("font.overlayFonts"),
             settings: state.settings.clone(),
-            documents,
+            documents: documents(app),
             preview: state.preview.clone(),
             error: state.error.clone(),
             revision: state.revision,
@@ -412,6 +412,11 @@ impl OverlayDialog {
             open: true,
         }
     }
+}
+
+/// The open documents as the sources are chosen from.
+fn documents(app: &GlyphCraftApp) -> Vec<Entry<String>> {
+    doc_ref::choices(&app.session, |_| true).into_iter().take(MAX_SOURCES).map(|(font, label)| Entry::new(font, label)).collect()
 }
 
 impl StackDialog for OverlayDialog {
@@ -503,10 +508,10 @@ pub fn run(host: &mut DialogHost, app: &mut GlyphCraftApp) {
         host.open(OverlayDialog::new(app));
         return;
     };
-    if dialog.settings != app.view.overlay_fonts.settings {
-        app.view.overlay_fonts.settings = dialog.settings.clone();
-        refresh(app);
-    }
+    app.view.overlay_fonts.settings.clone_from(&dialog.settings);
+    // A script or the control channel edits, opens and closes fonts while the dialog is open.
+    dialog.documents = documents(app);
+    refresh(app);
     let state = &app.view.overlay_fonts;
     if dialog.revision != state.revision {
         dialog.preview = state.preview.clone();
@@ -551,6 +556,11 @@ mod tests {
         assert!(picture(&state.preview, paper).pixels.iter().any(|p| p.to_array() != paper), "the outlines are drawn");
 
         let before = app.session.documents().len();
+        // An edit of a source draws the preview again.
+        app.session.execute("path.addRectangle", &json!({"glyph": "A", "x": 500, "y": 0, "width": 100, "height": 100})).unwrap();
+        super::refresh(&mut app);
+        assert_ne!(app.view.overlay_fonts.preview, state.preview);
+
         app.sent.push(shell(json!({"run": true})));
         app.drain();
         assert_eq!(app.session.documents().len(), before + 1, "{}", app.status);

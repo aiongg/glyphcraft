@@ -199,6 +199,18 @@ fn a_draft_is_checked_after_the_pause_and_stored_code_compiles_in_the_background
     assert!(Arc::ptr_eq(&font, &app.session.doc().expect("a document").font), "the check changes nothing");
     assert!(app.session.feature_state().is_some_and(|state| Arc::ptr_eq(&state, &compiled)), "nor compiles");
 
+    // The draft stands, and the font changes under it: the glyph it misses is added, and it is checked again.
+    app.sent.push(Msg::run("glyph.newGlyph", json!({ "name": "qq" })));
+    app.drain();
+    for now in [12.0, 12.6, 12.7] {
+        step(&mut app, now);
+    }
+    app.drain();
+    let entry = app.models.font_info.features.entry.clone().expect("the shown entry");
+    assert!(entry.check.expect("the check landed").1.iter().all(|d| !d.error), "checked on the font as it is");
+    app.sent.push(Msg::run("edit.undo", json!({})));
+    app.drain();
+
     app.sent.push(Msg::run("font.features.setCode", json!({ "kind": "feature", "name": "liga", "code": draft.code })));
     app.drain();
     step(&mut app, 20.0);

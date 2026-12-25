@@ -2,14 +2,19 @@
 //! is read and held in [`ReferenceFontState::loaded`], and its glyph for the edited character is drawn behind the
 //! outline while `show` is on (the canvas layer reads [`Reference::glyph_for`]).
 //!
+//! The font read stands for the file only while the file is as it was: it is read again when the path is selected
+//! again and when the window gets the focus back ([`look_again`]).
+//!
 //! A reference font is an untrusted file opened read-only through the engine's reading code
 //! (`glyphcraft_engine::io::open`, with its size and model limits). It never joins the session, and the file is never
 //! written.
 
 use std::collections::BTreeMap;
+use std::path::Path;
 use std::sync::Arc;
 
 use craft::ui::runtime::commands::CommandRef;
+use glyphcraft_engine::io::{Stamp, source_stamp};
 use glyphcraft_engine::model::{Font, Glyph, Layer};
 use serde_json::Value;
 
@@ -78,23 +83,32 @@ pub struct Reference {
     pub path: String,
     pub font: Font,
     by_code: BTreeMap<u32, String>,
+    /// The file as it was just before it was read.
+    stamp: Option<Stamp>,
 }
 
 impl Reference {
     /// Reads the font at `path`.
     #[cfg_attr(target_arch = "wasm32", allow(unreachable_code, unused_variables))]
     pub fn read(path: &str) -> Result<Self, String> {
+        // Before the read: a write during it then shows as a change.
+        let stamp = source_stamp(Path::new(path));
         #[cfg(target_arch = "wasm32")]
         let font: Font = return Err(format!("{path}: the web app cannot read font files"));
         #[cfg(not(target_arch = "wasm32"))]
-        let (font, _) = glyphcraft_engine::io::open(std::path::Path::new(path), None).map_err(|e| e.to_string())?;
+        let (font, _) = glyphcraft_engine::io::open(Path::new(path), None).map_err(|e| e.to_string())?;
         let mut by_code = BTreeMap::new();
         for g in font.glyphs.iter() {
             for &u in &g.unicodes {
                 by_code.entry(u).or_insert_with(|| g.name.clone());
             }
         }
-        Ok(Self { path: path.to_string(), font, by_code })
+        Ok(Self { path: path.to_string(), font, by_code, stamp })
+    }
+
+    /// Whether the file is no longer as it was read.
+    fn changed(&self) -> bool {
+        source_stamp(Path::new(&self.path)) != self.stamp
     }
 
     /// The glyph to draw behind `edited`: by the custom character when one is set, else by the edited glyph's first
@@ -137,6 +151,27 @@ fn path_param(p: &Value, key: &str) -> Result<Option<String>, String> {
     Ok(Some(v.to_string()))
 }
 
+/// Reads the selected font again unless what is held is the file as it is now. Where a font that was drawn cannot be read
+/// any more, its drawing goes and this says why.
+pub fn look_again(state: &mut ReferenceFontState) -> Result<(), String> {
+    let Some(path) = &state.selected else { return Ok(()) };
+    let held = state.loaded.0.as_ref();
+    if held.is_some_and(|r| !r.changed()) {
+        return Ok(());
+    }
+    let drawn = held.is_some();
+    match Reference::read(path) {
+        Ok(read) => state.loaded = Loaded(Some(Arc::new(read))),
+        Err(e) => {
+            state.loaded = Loaded::default();
+            if drawn {
+                return Err(e);
+            }
+        }
+    }
+    Ok(())
+}
+
 fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     match command.id.as_str() {
         "view.setReferenceFont" => {
@@ -166,7 +201,7 @@ pub fn set(state: &ReferenceFontState, p: &Value) -> Result<ReferenceFontState, 
         if !listed && next.paths.len() >= MAX_REFERENCE_FONTS {
             return Err(format!("the list holds at most {MAX_REFERENCE_FONTS} fonts; remove one first"));
         }
-        if !next.loaded.0.as_ref().is_some_and(|r| r.path == path) {
+        if !next.loaded.0.as_ref().is_some_and(|r| r.path == path && !r.changed()) {
             next.loaded = Loaded(Some(Arc::new(Reference::read(&path)?)));
         }
         if !listed {
