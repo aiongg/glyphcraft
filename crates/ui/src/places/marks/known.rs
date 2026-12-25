@@ -213,8 +213,10 @@ impl Known {
         let marks = doc.order.entries.iter().filter(|e| e.kind == Kind::Mark && exports(&e.name)).map(|e| Arc::clone(&e.name)).collect();
         let mut known = Known { data, order: Rc::clone(&doc.order), masters, passed, marks, bound: HashMap::new(), parted: Vec::new(), font };
         known.bound = known.marks.iter().filter_map(|m| Some((Arc::clone(m), known.belongs(m)?))).collect();
-        let anchors = |name: &str| known.masters.values().filter_map(|drawn| drawn.get(name)).flatten();
-        let parted = |name: &str| anchors(name).any(|a| for_marks(&a.name) && part_of(&a.name).1.is_some());
+        let parted = |name: &str| {
+            let mut anchors = known.masters.values().filter_map(|drawn| drawn.get(name)).flatten();
+            anchors.any(|a| for_marks(&a.name) && part_of(&a.name).1.is_some())
+        };
         known.parted = known.order.entries.iter().filter(|e| known.letter(e) && parted(&e.name)).map(|e| Arc::clone(&e.name)).collect();
         known
     }
