@@ -146,13 +146,14 @@ pub struct Leftover {
     pub age: Duration,
 }
 
-/// What went wrong with the copies.
+/// Copies that were not written.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Problem {
-    /// The first failure.
+    /// Why the first of them was not.
     pub text: String,
-    /// The documents whose copy was not written.
     pub documents: Vec<u64>,
+    /// Those of `documents` no copy can be made of until they change.
+    pub lasting: Vec<u64>,
 }
 
 /// Where the copies are kept. Every call returns at once but [`finish`](Self::finish); the writing may happen on
@@ -171,8 +172,12 @@ pub trait RecoveryHost: Send {
     fn adopt(&mut self, document: u64, key: &str);
     /// Removes a leftover.
     fn remove(&mut self, key: &str);
-    /// What went wrong since the last call.
+    /// The copies that failed since the last call.
     fn problem(&mut self) -> Option<Problem>;
+    /// What else went wrong since the last call: a copy nobody needs any more could not be removed, for one.
+    fn trouble(&mut self) -> Option<String> {
+        None
+    }
     /// Whether a copy is being written or waits for it. Once it is not, [`written`](Self::written) and
     /// [`problem`](Self::problem) tell of every copy asked for.
     fn busy(&mut self) -> bool {
@@ -218,9 +223,9 @@ pub struct State {
     copied: BTreeMap<u64, Copied>,
     /// When each changed document without a copy was first seen changed, in seconds.
     changed: BTreeMap<u64, f64>,
-    /// The host failed at something that is no document's copy, and that was told.
-    failed: bool,
-    /// The window lost the focus while a copy was being written.
+    /// What [`RecoveryHost::trouble`] gave was told once.
+    trouble_told: bool,
+    /// The window lost the focus, and a document that changed before has no copy since.
     focus_lost: bool,
     /// The copies still to ask about.
     pending: Vec<Leftover>,
@@ -233,6 +238,10 @@ pub struct Tick {
     pub next: Option<Duration>,
     /// Why there is no copy of unsaved work, to tell the user: told once until a copy of the document works again.
     pub failure: Option<String>,
+    /// Every document [`failure`](Self::failure) was told for has a copy again, or needs none.
+    pub works_again: bool,
+    /// Something else went wrong with the copies; no work is without one. Told once in a run.
+    pub trouble: Option<String>,
 }
 
 impl Session {
@@ -268,6 +277,8 @@ impl Session {
         let projects = &self.projects.docs;
         // Asked before the results are taken: when nothing is busy they are complete.
         let busy = host.busy();
+        let failing = |state: &BTreeMap<u64, Copied>| state.values().any(|c| c.failures > 0);
+        let failed_before = failing(&state.copied);
         for (id, took) in host.written() {
             if let Some(copied) = state.copied.get_mut(&id) {
                 (copied.took, copied.failures) = (took.as_secs_f64(), 0);
@@ -275,17 +286,19 @@ impl Session {
         }
         let mut failure = None;
         if let Some(problem) = host.problem() {
-            let mut untold = problem.documents.is_empty() && !std::mem::replace(&mut state.failed, true);
+            let mut untold = false;
             for id in problem.documents {
                 if let Some(copied) = state.copied.get_mut(&id) {
                     untold |= copied.failures == 0;
-                    *copied = Copied { revision: NONE, at: now, failures: copied.failures.saturating_add(1), ..*copied };
+                    let revision = if problem.lasting.contains(&id) { copied.revision } else { NONE };
+                    *copied = Copied { revision, at: now, failures: copied.failures.saturating_add(1), ..*copied };
                 }
             }
             failure = untold.then_some(problem.text);
         }
-        let focus_lost = focus_lost || std::mem::take(&mut state.focus_lost);
-        state.focus_lost = focus_lost && busy;
+        let trouble = host.trouble().filter(|_| !std::mem::replace(&mut state.trouble_told, true));
+        let focus_lost = focus_lost || state.focus_lost;
+        let (mut waiting, mut asked) = (false, false);
         let unsaved = |id: u64| match id.checked_sub(PROJECT_BASE) {
             Some(project) => projects.iter().any(|d| d.id == project && d.modified()),
             None => documents.iter().any(|d| d.id == id && d.font_modified()),
@@ -320,6 +333,7 @@ impl Session {
             };
             // One after another: the thread that writes them has one going.
             if busy {
+                waiting = true;
                 continue;
             }
             let left = wait - (now - since);
@@ -327,18 +341,21 @@ impl Session {
             if left > 0.0 && left <= wait {
                 let left = Duration::from_secs_f64(left);
                 next = Some(next.map_or(left, |n| n.min(left)));
+                waiting = true;
                 continue;
             }
+            asked = true;
             host.write(Snapshot { document: id, title: title.clone(), original: path.clone(), format, through: through.cloned(), revision, content });
             let (took, failures) = last.map_or((0.0, 0), |c| (c.took, c.failures));
             state.copied.insert(id, Copied { revision, at: now, took, failures });
             state.changed.remove(&id);
         }
-        if host.busy() {
-            // The window may be at rest: how the copy ended is asked for.
+        state.focus_lost = focus_lost && waiting;
+        // The window may be at rest: how a copy ended is asked for, also of one that ended since `busy` was asked.
+        if busy || asked {
             next = Some(next.map_or(WATCH, |n| n.min(WATCH)));
         }
-        Tick { next, failure }
+        Tick { next, failure, works_again: failed_before && !failing(&state.copied), trouble }
     }
 
     /// The run ends and every document was saved or left unsaved on purpose: no copy of this run stays.

@@ -255,7 +255,10 @@ fn only_copies_of_ours_that_were_asked_about_grow_old() {
 struct Log {
     calls: Vec<String>,
     problem: Option<Problem>,
+    trouble: Option<String>,
     busy: bool,
+    /// The copy ends right after the next question whether one is written.
+    ends: bool,
     written: Vec<(u64, Duration)>,
 }
 
@@ -290,7 +293,13 @@ impl RecoveryHost for Fake {
         self.0.lock().unwrap().problem.take()
     }
     fn busy(&mut self) -> bool {
-        self.0.lock().unwrap().busy
+        let mut log = self.0.lock().unwrap();
+        let busy = log.busy;
+        log.busy &= !std::mem::take(&mut log.ends);
+        busy
+    }
+    fn trouble(&mut self) -> Option<String> {
+        self.0.lock().unwrap().trouble.take()
     }
     fn written(&mut self) -> Vec<(u64, Duration)> {
         std::mem::take(&mut self.0.lock().unwrap().written)
@@ -359,7 +368,8 @@ fn a_failed_copy_is_reported_once_and_written_again() {
     now += 31.0;
     s.recovery_tick(now, false);
     assert_eq!(calls(&log), write);
-    let fail = |log: &Arc<Mutex<Log>>| log.lock().unwrap().problem = Some(Problem { text: "the disk is full".into(), documents: vec![id] });
+    let fail =
+        |log: &Arc<Mutex<Log>>| log.lock().unwrap().problem = Some(Problem { text: "the disk is full".into(), documents: vec![id], lasting: vec![] });
     for (told, wait) in [(true, 30.0), (false, 60.0), (false, 120.0), (false, 240.0), (false, 480.0), (false, 600.0), (false, 600.0)] {
         fail(&log);
         let tick = s.recovery_tick(now, true);
@@ -370,7 +380,8 @@ fn a_failed_copy_is_reported_once_and_written_again() {
         assert_eq!(calls(&log), write, "the unsaved work has no copy yet");
     }
     log.lock().unwrap().written = vec![(id, Duration::from_millis(5))];
-    assert_eq!(s.recovery_tick(now, false).next, None, "nothing changed since");
+    let tick = s.recovery_tick(now, false);
+    assert_eq!((tick.next, tick.works_again), (None, true), "nothing changed since");
     s.execute("glyph.newGlyph", &json!({"name": "recoverB"})).unwrap();
     s.recovery_tick(now + 31.0, false);
     assert_eq!(calls(&log), write);
@@ -405,6 +416,58 @@ fn copies_that_take_long_are_made_one_at_a_time_and_less_often() {
     assert_eq!(s.recovery_tick(112.0, false).next, Some(Duration::from_secs(160)), "ten times what the last took");
     s.recovery_tick(272.0, false);
     assert_eq!(calls(&log), write);
+}
+
+/// The window is at rest and looks again only when it is told to: also when a copy ends while the tick runs, or was asked
+/// for in it.
+#[test]
+fn the_end_of_a_copy_is_always_asked_for() {
+    let mut s = edited("recoverA");
+    let log = Arc::new(Mutex::new(Log::default()));
+    s.recovery_start(Some(Box::new(Fake(Arc::clone(&log)))));
+    s.recovery_tick(0.0, false);
+    // It fails at once: the host is not busy by the end of the tick.
+    assert_eq!(s.recovery_tick(31.0, false).next, Some(Duration::from_secs(1)));
+    assert_eq!(s.recovery_tick(32.0, false).next, None);
+    s.execute("glyph.newGlyph", &json!({"name": "recoverB"})).unwrap();
+    {
+        let mut log = log.lock().unwrap();
+        (log.busy, log.ends) = (true, true);
+    }
+    assert_eq!(s.recovery_tick(70.0, false).next, Some(Duration::from_secs(1)), "it ended after the first question");
+}
+
+/// The shorter pause of a lost focus holds until the copy is made, and one that can only fail again waits for a change.
+/// What is no copy of unsaved work is told apart from it, once.
+#[test]
+fn a_lost_focus_a_lasting_failure_and_other_trouble_are_kept_apart() {
+    let mut s = edited("recoverA");
+    let log = Arc::new(Mutex::new(Log::default()));
+    s.recovery_start(Some(Box::new(Fake(Arc::clone(&log)))));
+    let id = s.active().unwrap().id;
+    s.recovery_tick(0.0, true);
+    log.lock().unwrap().written = vec![(id, Duration::from_secs(20))];
+    s.execute("glyph.newGlyph", &json!({"name": "recoverB"})).unwrap();
+    assert_eq!(s.recovery_tick(10.0, true).next, Some(Duration::from_secs(30)));
+    assert_eq!(s.recovery_tick(20.0, false).next, Some(Duration::from_secs(20)), "the focus was lost before");
+    calls(&log);
+    s.recovery_tick(40.0, false);
+    assert_eq!(calls(&log), [format!("write {id}")]);
+
+    log.lock().unwrap().problem = Some(Problem { text: "too large".into(), documents: vec![id], lasting: vec![id] });
+    let tick = s.recovery_tick(41.0, false);
+    assert_eq!((tick.failure.is_some(), tick.next), (true, None));
+    s.recovery_tick(9000.0, true);
+    assert!(calls(&log).is_empty(), "the same font fails again");
+    s.execute("glyph.newGlyph", &json!({"name": "recoverC"})).unwrap();
+    s.recovery_tick(9001.0, false);
+    assert_eq!(calls(&log), [format!("write {id}")]);
+
+    for told in [true, false] {
+        log.lock().unwrap().trouble = Some("a copy is in use".into());
+        let tick = s.recovery_tick(9002.0, false);
+        assert_eq!((tick.trouble.is_some(), tick.failure), (told, None));
+    }
 }
 
 /// An edit while the copy is written goes into the next one: a copy holds the font as it was when it was asked for.

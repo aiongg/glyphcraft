@@ -12,6 +12,8 @@
 //! The design is in `docs/spec/30-source-formats.md` › Unknown keys in a native file.
 
 use std::collections::{BTreeMap, HashSet};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Mutex, PoisonError};
 
 use glyphcraft_model::plist::{Str, Value as Plist, openstep};
 use glyphcraft_model::{Extra, Family};
@@ -31,6 +33,27 @@ pub const MAX_UNKNOWN: usize = 1_000_000;
 /// The longest JSON made into a tree to keep the unknown keys in it: a tree takes many times the memory of its text.
 /// This is a glyph of some 500,000 nodes. In anything longer the unknown keys are lost, and said to be.
 pub const MAX_TREE: usize = 32 << 20;
+/// Of trees of longer text than this there is one at a time, on however many threads a file is read.
+const SMALL_TREE: usize = 256 << 10;
+
+/// What the readers of the parts of one file share.
+pub struct Budget {
+    /// The unknown keys that may still be kept.
+    keys: AtomicUsize,
+    /// Held while a larger tree is there.
+    tree: Mutex<()>,
+}
+
+impl Budget {
+    pub fn new() -> Budget {
+        Budget { keys: AtomicUsize::new(MAX_UNKNOWN), tree: Mutex::new(()) }
+    }
+
+    /// Whether one more key may be kept.
+    fn take(&self) -> bool {
+        self.keys.try_update(Ordering::Relaxed, Ordering::Relaxed, |left| left.checked_sub(1)).is_ok()
+    }
+}
 /// The most kinds of lost key listed one by one.
 const MAX_LOST_LINES: usize = 50;
 
@@ -102,11 +125,11 @@ fn describe(path: &[Seen]) -> String {
 }
 
 /// The font or glyph, and the keys its deserialisers skipped.
-fn read<'de, T: Deserialize<'de>, D: Deserializer<'de>>(d: D) -> Result<(T, Vec<Vec<Seen>>), D::Error> {
+fn read<'de, T: Deserialize<'de>, D: Deserializer<'de>>(d: D, budget: &Budget) -> Result<(T, Vec<Vec<Seen>>), D::Error> {
     let mut skipped = Vec::new();
     let mut too_many = false;
     let item: T = serde_ignored::deserialize(d, |path: serde_ignored::Path<'_>| {
-        if skipped.len() < MAX_UNKNOWN {
+        if !too_many && budget.take() {
             skipped.push(seen(&path));
         } else {
             too_many = true;
@@ -228,23 +251,21 @@ pub struct Parsed<T> {
     pub item: T,
     /// The keys that have no place, in words ([`describe`]).
     pub lost: Vec<String>,
-    /// How many keys this build does not know.
-    pub skipped: usize,
 }
 
 /// Reads the JSON of a font, or of one glyph, with the keys this build does not know folded into it.
-pub fn parse<T: DeserializeOwned>(json: &str) -> Result<Parsed<T>, serde_json::Error> {
+pub fn parse<T: DeserializeOwned>(json: &str, budget: &Budget) -> Result<Parsed<T>, serde_json::Error> {
     let mut d = serde_json::Deserializer::from_str(json);
-    let (item, skipped) = read(&mut d)?;
+    let (item, skipped) = read(&mut d, budget)?;
     d.end()?;
-    let count = skipped.len();
     if skipped.is_empty() {
-        return Ok(Parsed { item, lost: Vec::new(), skipped: count });
+        return Ok(Parsed { item, lost: Vec::new() });
     }
+    let _alone = (json.len() > SMALL_TREE).then(|| budget.tree.lock().unwrap_or_else(PoisonError::into_inner));
     let folded = if json.len() > MAX_TREE { None } else { fold(serde_json::from_str(json)?, &skipped).ok() };
     // It reads without them, so the file opens.
     let (item, lost) = folded.unwrap_or_else(|| (item, skipped.iter().map(|p| describe(p)).collect()));
-    Ok(Parsed { item, lost, skipped: count })
+    Ok(Parsed { item, lost })
 }
 
 /// Folds the skipped keys into `tree` and reads the font or glyph from it.
@@ -273,7 +294,8 @@ fn fold<T: DeserializeOwned>(mut tree: Value, skipped: &[Vec<Seen>]) -> Result<(
         for u in &pending {
             u.place(&mut tree)?;
         }
-        let (item, skipped) = read(&tree)?;
+        // The keys put in the tree were counted when they were first read.
+        let (item, skipped) = read(&tree, &Budget::new())?;
         if skipped.is_empty() {
             return Ok((item, lost));
         }
@@ -455,6 +477,16 @@ mod tests {
 
     use super::*;
     use crate::{load, load_reporting, save};
+
+    /// The limit is that of the file, however many parts it is read in.
+    #[test]
+    fn the_parts_of_a_file_share_the_limit_of_unknown_keys() {
+        let budget = Budget { keys: AtomicUsize::new(3), tree: Mutex::new(()) };
+        let glyph = r#"{"name": "a", "layers": [], "new1": 1, "new2": 2}"#;
+        assert!(parse::<glyphcraft_model::Glyph>(glyph, &budget).is_ok());
+        let error = parse::<glyphcraft_model::Glyph>(glyph, &budget).err().unwrap().to_string();
+        assert!(error.contains("keys this build does not know"), "{error}");
+    }
 
     /// A font with every kind of object the tests put a key in, as the file's JSON.
     fn file() -> Value {

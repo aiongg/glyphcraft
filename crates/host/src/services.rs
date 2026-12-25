@@ -185,7 +185,7 @@ impl Host {
             out.notices.extend(asking.cloned().map(Notice::DeviceAsks));
         }
         let copies = session.recovery_tick(now, lost);
-        out.notices.extend(copies.failure.map(Notice::Recovery));
+        out.notices.extend(copies.failure.or(copies.trouble).map(Notice::Recovery));
         waits.extend(copies.next);
 
         self.folder.take(session);
