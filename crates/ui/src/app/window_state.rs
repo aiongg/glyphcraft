@@ -7,6 +7,7 @@
 //! |---|---|
 //! | What each action does | `glyphcraft_window` |
 //! | What a person or a command does with the tabs that show | [`GlyphCraftApp::tab`] |
+//! | What a person or a command selects in the drawing | [`GlyphCraftApp::select`] and its neighbours |
 //! | A changed font, whoever changed it, in front or not | [`changed`], from [`super::carry::follow`] |
 //! | A font that was opened or closed | [`meet`], from there as well |
 //!
@@ -20,7 +21,8 @@ use glyphcraft_window::tabs::TabAct;
 use glyphcraft_window::{Action, Change, DocId, Facts, reduce};
 
 use super::{GlyphCraftApp, carry};
-use crate::shell::tabs;
+use crate::canvas::tools::apply;
+use crate::shell::tabs::{self, Was};
 
 impl GlyphCraftApp {
     /// Does `action`. Whether anything is another now.
@@ -32,17 +34,37 @@ impl GlyphCraftApp {
         {
             carry::follow(self);
         }
-        let text = self.view.tab().text.clone();
+        let front = self.view.tab_views.document();
+        let selects = matches!(action, Action::Tabs { act: TabAct::Select { .. }, .. });
+        if matches!(action, Action::Tabs { doc, .. } if front == Some(*doc)) && !selects {
+            // What is selected is left as it is now.
+            apply::follow(self);
+        }
+        let was = Was::of(&self.view);
         let doc = of.and_then(|doc| self.document(doc));
         let facts = Facts { layout: self.view.layout, font: doc.map(|doc| &*doc.font), font_step: doc.map_or(0, |doc| self.font_step(doc)) };
         let Some(state) = reduce(&self.view.state, action, &facts) else { return false };
         self.view.state = state;
         match action {
-            Action::Tabs { doc, .. } | Action::Changed { doc, .. } if self.view.tab_views.document() == Some(*doc) => tabs::changed(self, &text),
+            Action::Tabs { doc, .. } if front == Some(*doc) => {
+                if !selects {
+                    tabs::changed(self, &was);
+                }
+                apply::moved(self, &was);
+            }
+            // [`carry::follow`] sees to what is selected, after the last change.
+            Action::Changed { doc, .. } if front == Some(*doc) => tabs::changed(self, &was),
             Action::Closed { .. } => tabs::forget_gone(&mut self.view),
             _ => {}
         }
         true
+    }
+
+    /// The state hears what became of the fonts, so that it can be read for them as they are now.
+    pub(crate) fn hear(&mut self) {
+        if self.session.has_font_changes() {
+            carry::follow(self);
+        }
     }
 
     /// Does `act` with the tabs that show. Whether anything is another now.

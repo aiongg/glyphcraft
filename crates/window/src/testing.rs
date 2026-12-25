@@ -1,9 +1,9 @@
 //! A window without a window, for the tests: fonts, a [`State`], and the one way to change it.
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
-use glyphcraft_model::{Axis, Font, Glyph, Layer, Master, PerAxis};
+use glyphcraft_model::{Axis, Font, Glyph, Ids, Layer, Master, Path, PerAxis, Shape};
 use glyphcraft_textlayout::Item;
 
 use crate::edit::{Edit, EditAct};
@@ -32,6 +32,35 @@ pub(crate) fn with_glyphs(font: &Font, glyphs: &[(&str, &[(&str, &str)])]) -> Fo
         let mut glyph = Glyph::new(*name);
         glyph.layers = font.masters.iter().map(|master| Layer::new(&master.id, 500.0)).collect();
         glyph.layers.extend(others.iter().map(|(id, master)| Layer { id: (*id).into(), ..Layer::new(*master, 500.0) }));
+        new.glyphs.push(glyph);
+    }
+    new
+}
+
+/// Two paths of four nodes each, with ids that are the same in every call: each numbered font has others.
+pub(crate) fn paths() -> [Shape; 2] {
+    static PATHS: OnceLock<[Shape; 2]> = OnceLock::new();
+    PATHS.get_or_init(numbered_paths).clone()
+}
+
+fn numbered_paths() -> [Shape; 2] {
+    let mut font = with_glyphs(&font(&[], &[&[]]), &[]);
+    let mut glyph = Glyph::new("A");
+    let shapes = [100.0, 200.0].map(|size| Shape::Path(Path::rect(0.0, 0.0, size, size)));
+    glyph.layers = vec![Layer { shapes: shapes.into(), ..Layer::new("m0", 500.0) }];
+    font.glyphs.push(glyph);
+    Ids::of_opened(&mut font, true);
+    let shapes = &font.glyph("A").unwrap().layers[0].shapes;
+    [shapes[0].clone(), shapes[1].clone()]
+}
+
+/// `font` with `change` done to every layer.
+pub(crate) fn each_layer(font: &Font, mut change: impl FnMut(&mut Layer)) -> Font {
+    let mut new = font.clone();
+    new.glyphs.retain(|_| false);
+    for glyph in font.glyphs.iter() {
+        let mut glyph = Glyph::clone(glyph);
+        glyph.layers.iter_mut().for_each(&mut change);
         new.glyphs.push(glyph);
     }
     new

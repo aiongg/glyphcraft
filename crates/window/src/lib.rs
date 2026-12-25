@@ -10,8 +10,8 @@
 //!
 //! The state has no font, no shaped text, no view and no type of a toolkit. What an action needs of these comes with it or in
 //! [`Facts`]: the font it is for, what the window shows where, the letter that stands at a place. A thing of the font is named by
-//! its id or name; what has neither (nodes, shapes, guides and hints, by their numbers in a layer) stands only in
-//! [`tabs::Selected`], with the drawing the numbers are of. A drawing function gets `&State`: it can read all of it and
+//! its id or name. Numbers of nodes, shapes, guides and hints in a layer stand only in [`tabs::Selected`], with the drawing they are
+//! of and the ids they come from. A drawing function gets `&State`: it can read all of it and
 //! change none.
 
 pub mod edit;
@@ -32,6 +32,8 @@ mod part_tests;
 mod random_tests;
 #[cfg(test)]
 mod state_tests;
+#[cfg(test)]
+mod tabs_tests;
 #[cfg(test)]
 mod testing;
 #[cfg(test)]

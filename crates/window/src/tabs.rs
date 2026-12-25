@@ -1,10 +1,11 @@
 //! The tabs of a font, each with the letter, master and layers it shows and what is selected there ([`Tabs`]).
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
-use glyphcraft_model::{Font, Glyph, Layer, LayerSide, Master};
+use glyphcraft_model::{Font, Glyph, Guide, Layer, LayerSide, Master};
 use glyphcraft_textlayout::Text;
-use glyphcraft_tools::Selection;
+use glyphcraft_tools::{Held, Selection};
 
 use crate::Change;
 use crate::names::{self, Names};
@@ -24,7 +25,45 @@ pub struct Target {
     pub side: LayerSide,
 }
 
-/// What is selected, by its numbers in the layer of `target`.
+impl Target {
+    fn drawing<'f>(&self, font: &'f Font) -> Option<Drawing<'f>> {
+        let glyph = font.glyph(&self.glyph)?;
+        let layer = glyph.layers.iter().find(|layer| layer.id == self.layer)?;
+        let guides = font.master(&layer.master).map(|master| master.guides.as_slice()).unwrap_or_default();
+        Some(Drawing { glyph, layer, guides })
+    }
+}
+
+/// What a selection has its numbers from.
+#[derive(Clone, Copy)]
+struct Drawing<'f> {
+    glyph: &'f Arc<Glyph>,
+    layer: &'f Layer,
+    /// Those of the layer's master.
+    guides: &'f [Guide],
+}
+
+impl Drawing<'_> {
+    fn same_as(&self, other: &Drawing<'_>) -> bool {
+        (Arc::ptr_eq(self.glyph, other.glyph) || self.glyph == other.glyph) && self.guides == other.guides
+    }
+}
+
+/// Which drawing the things were held in that [`Selected`] holds.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Taken {
+    #[default]
+    Now,
+    /// One from before the font changed.
+    Before,
+    /// None yet: the numbers are of the drawing that the next command makes.
+    Ahead,
+}
+
+/// What is selected, by its numbers in the layer of `target`, as the font is now.
+///
+/// The same things are held by their ids, which give the numbers after each change of the font. What the font does not have has no
+/// number, and has one again when it comes back.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Selected {
     target: Option<Target>,
@@ -33,11 +72,83 @@ pub struct Selected {
     pub focus: Option<Vec<usize>>,
     /// The placed image is selected.
     pub image: bool,
+    held: Held,
+    in_focus: Held,
+    taken: Taken,
 }
 
 impl Selected {
     pub fn target(&self) -> Option<&Target> {
         self.target.as_ref()
+    }
+
+    /// Whether the numbers are of the drawing that the next command makes ([`TabAct::Select`]).
+    pub fn is_ahead(&self) -> bool {
+        self.taken == Taken::Ahead
+    }
+
+    /// Whether the font changed since this was selected. Selected again as it is, it goes along with changes that replace the paths
+    /// one after the other, each of which has some from before ([`Held`]).
+    pub fn is_from_before(&self) -> bool {
+        self.taken == Taken::Before
+    }
+
+    /// A copy to change and to select, which holds nothing: the state takes that from the numbers ([`TabAct::Select`]).
+    pub fn copy(&self) -> Selected {
+        let (selection, focus) = (self.selection.clone(), self.focus.clone());
+        Selected { target: self.target.clone(), selection, focus, image: self.image, ..Selected::default() }
+    }
+
+    /// Whether the same numbers are selected in both.
+    pub fn same_as(&self, other: &Selected) -> bool {
+        self.selection == other.selection && self.focus == other.focus && self.image == other.image
+    }
+
+    fn holds_nothing(&self) -> bool {
+        self.selection.is_empty() && self.focus.is_none() && self.held.is_empty() && self.in_focus.is_empty()
+    }
+
+    /// Holds what the numbers are of in `font`.
+    fn hold(&mut self, font: &Font) {
+        (self.held, self.in_focus, self.taken) = (Held::default(), Held::default(), Taken::Now);
+        let Some(target) = &self.target else { return };
+        let Some(Drawing { layer, guides, .. }) = target.drawing(font) else { return };
+        self.held = Held::of(&self.selection, layer, target.side, guides);
+        if let Some(paths) = &self.focus {
+            self.in_focus = Held::of_paths(paths, layer, target.side);
+        }
+    }
+
+    /// The same things in the font after `change`, `None` where that says nothing new.
+    fn after(&self, change: &Change, names: &Names<'_>) -> Option<Selected> {
+        let target = self.target.as_ref()?;
+        let now = target.drawing(&change.after);
+        if self.is_ahead() {
+            let was = Target { glyph: names.was(&target.glyph).to_string(), ..target.clone() };
+            let was = was.drawing(&change.before);
+            if change.open || was.zip(now).is_some_and(|(was, now)| was.same_as(&now)) {
+                return None;
+            }
+            let mut new = self.clone();
+            new.hold(&change.after);
+            return Some(new);
+        }
+        if self.holds_nothing() {
+            return None;
+        }
+        let (selection, paths) = match now {
+            Some(Drawing { layer, guides, .. }) => (self.held.on(layer, target.side, guides), self.in_focus.paths_on(layer, target.side)),
+            None => Default::default(),
+        };
+        Some(Selected {
+            target: Some(target.clone()),
+            selection,
+            focus: Some(paths).filter(|paths| !paths.is_empty()),
+            image: self.image,
+            held: self.held.clone(),
+            in_focus: self.in_focus.clone(),
+            taken: Taken::Before,
+        })
     }
 }
 
@@ -118,6 +229,22 @@ impl Tab {
             self.selected = Shared::new(Selected { target, ..Selected::default() });
         }
     }
+
+    /// Has what is selected in the font after `change`.
+    fn renumber(&mut self, change: &Change, names: &Names<'_>) {
+        if let Some(new) = self.selected.after(change, names)
+            && *self.selected != new
+        {
+            self.selected = Shared::new(new);
+        }
+    }
+
+    /// Another tab is shown: a placed image is selected again with a click.
+    fn goes_behind(&mut self) {
+        if self.selected.image {
+            Shared::make_mut(&mut self.selected).image = false;
+        }
+    }
 }
 
 /// What a person, or a command, does with the tabs.
@@ -146,11 +273,16 @@ pub enum TabAct {
     ItemLayers(Vec<(usize, Option<String>)>),
     Rows(Vec<String>),
     Side(LayerSide),
-    /// What is selected in the drawing that shows.
+    /// What is selected in the drawing of a tab.
     Select {
+        /// `None`: the one that is edited.
+        tab: Option<u64>,
         selection: Selection,
         focus: Option<Vec<usize>>,
         image: bool,
+        /// The numbers are of the drawing that the next command makes. They stay as they are until that has changed the font, and no
+        /// change that is still open does.
+        ahead: bool,
     },
     /// The selected glyphs of Font View, and the one a range starts from.
     Cells {
@@ -237,6 +369,12 @@ impl Tabs {
     fn live_mut(&mut self) -> &mut Tab {
         let live = self.live;
         self.tabs.iter_mut().find(|tab| Some(tab.id) == live).unwrap_or(&mut self.blank)
+    }
+
+    /// The tab `id`, also one that was closed; `None`: the one that is edited.
+    fn tab_mut(&mut self, id: Option<u64>) -> Option<&mut Tab> {
+        let Some(id) = id else { return Some(self.live_mut()) };
+        self.tabs.iter_mut().chain(self.closed.iter_mut().map(|(_, tab)| tab)).find(|tab| tab.id == id)
     }
 
     /// The selected glyphs of Font View.
@@ -326,12 +464,23 @@ impl Tabs {
             }
             TabAct::Rows(rows) => self.live_mut().rows.clone_from(rows),
             TabAct::Side(side) => self.live_mut().side = *side,
-            TabAct::Select { selection, focus, image } => {
-                let tab = self.live_mut();
-                tab.retarget(font);
-                let new = Selected { target: tab.selected.target.clone(), selection: selection.clone(), focus: focus.clone(), image: *image };
-                if *tab.selected != new {
-                    tab.selected = Shared::new(new);
+            TabAct::Select { tab, selection, focus, image, ahead } => {
+                if let Some(tab) = self.tab_mut(*tab) {
+                    tab.retarget(font);
+                    let mut new = Selected {
+                        target: tab.selected.target.clone(),
+                        selection: selection.clone(),
+                        focus: focus.clone(),
+                        image: *image,
+                        taken: Taken::Ahead,
+                        ..Selected::default()
+                    };
+                    if !ahead {
+                        new.hold(font);
+                    }
+                    if *tab.selected != new {
+                        tab.selected = Shared::new(new);
+                    }
                 }
             }
             TabAct::Cells { selected, anchor } => {
@@ -356,13 +505,17 @@ impl Tabs {
 
     fn show(&mut self, id: Option<u64>) {
         let id = id.filter(|id| self.get(*id).is_some());
-        self.live = id.or(self.live);
+        if id.is_some() && id != self.live {
+            self.live_mut().goes_behind();
+            self.live = id;
+        }
         self.active = id;
     }
 
     fn close(&mut self, id: u64) {
         let Some(at) = self.index(id) else { return };
-        let tab = self.tabs.remove(at);
+        let mut tab = self.tabs.remove(at);
+        tab.goes_behind();
         self.blank_after(&tab);
         if self.active == Some(id) {
             let left = at.checked_sub(1).and_then(|at| self.tabs.get(at)).map(|tab| tab.id);
@@ -379,6 +532,14 @@ impl Tabs {
         if self.live == Some(tab.id) {
             self.live = None;
             self.blank = Tab { master: tab.master.clone(), ..Tab::default() };
+        }
+    }
+
+    /// A change that is still open shows the font: the numbers of what is selected follow it. Nothing leaves the tabs before the change is
+    /// kept, and what it takes away is held until then.
+    pub(crate) fn show_change(&mut self, change: &Change, names: &Names<'_>) {
+        for tab in self.tabs.iter_mut().chain(self.closed.iter_mut().map(|(_, tab)| tab)).chain([&mut self.blank]) {
+            tab.renumber(change, names);
         }
     }
 
@@ -445,6 +606,7 @@ impl Tabs {
                 }
             }
             tab.retarget(after);
+            tab.renumber(change, names);
             dropped && tab.text.is_empty()
         };
         let mut emptied = Vec::new();

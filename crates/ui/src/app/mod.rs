@@ -326,7 +326,7 @@ pub struct GlyphCraftApp {
     pub space_preview: crate::shell::space_center::drag::SpacePreview,
     /// The Bitmap Glyph Editor's pixel canvas: its view and its pointer tool.
     pub bitmap_canvas: crate::shell::bitmap_editor::BitmapCanvas,
-    /// The toolbox, the selection and the running interaction.
+    /// The toolbox and the running interaction.
     pub tools: crate::canvas::tools::Tools,
     /// The gradient knob drag in progress (`canvas::color::knobs`).
     pub knobs: crate::canvas::color::knobs::KnobDrag,
@@ -653,7 +653,7 @@ impl GlyphCraftApp {
             carry::follow(self);
             crate::canvas::tools::apply::sync(self);
             crate::canvas::text::sync(self);
-            self.tools.refresh();
+            self.tools.refresh(self.view.selected());
             let spacing = crate::shell::space_center::shows(self);
             self.space_preview.end_if_hidden(spacing);
         });
@@ -746,7 +746,7 @@ impl GlyphCraftApp {
         carry::follow(self);
         if !selects {
             // A selection made for this message's command goes when the command changed nothing, failed or did not run.
-            self.tools.settle();
+            crate::canvas::tools::apply::settle(self);
         }
         crate::places::frame::old_window::go_along(self, watches);
         match command {
@@ -1168,9 +1168,9 @@ impl GlyphCraftApp {
         models::palette_modules::project(&mut self.models.modules, &mut cx);
         models::compare::project_fonts(&mut self.models.compare_fonts, &mut cx);
         models::text_preview::project(&mut self.models.text_preview, &mut cx, &self.host);
-        models::color::project(&mut self.models.color, &mut cx, &self.tools, stamp);
-        self.models.project_selections(&mut cx, &self.tools, stamp);
-        self.models.project_probe(&self.tools.selection, stamp, &cx);
+        models::color::project(&mut self.models.color, &mut cx, stamp);
+        self.models.project_selections(&mut cx, stamp);
+        self.models.project_probe(&self.view.selected().selection, stamp, &cx);
         crate::canvas::compatibility::refresh(self);
         if self.models.compat_scan.waiting()
             && let Some(ctx) = &self.window
@@ -1275,7 +1275,7 @@ impl GlyphCraftApp {
                     *self.view.tools_last_used = last_used;
                 }
             }
-            ViewMsg::SelectForNext(selection) => self.tools.select_for_next(&self.session, self.view.tabs().live_id(), *selection),
+            ViewMsg::SelectForNext(selection) => crate::canvas::tools::apply::select_for_next(self, *selection),
             ViewMsg::SelectGlyph(glyph) => {
                 self.tab(TabAct::Glyph(glyph));
             }

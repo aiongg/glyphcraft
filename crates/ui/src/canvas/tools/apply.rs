@@ -1,8 +1,8 @@
 //! The app side of the tools: input in, the toolbox's answer carried out in order.
 //!
-//! 1. [`sync`] drops what no longer applies: a selection of another font, glyph, layer or side, what an edit removed, a
-//!    gesture whose interaction ended elsewhere (an undo). After an undo or redo that changed the glyph the selection is the
-//!    one it had then.
+//! 1. [`sync`] drops what no longer applies: what an edit removed or a view option hides, a gesture whose interaction ended
+//!    elsewhere (an undo). After an undo or redo that changed the glyph the selection is the one it had then. With another
+//!    glyph, layer or side nothing is selected, or what Keep Layer Selection in Sync takes along ([`moved`]).
 //! 2. The toolbox runs with the edited glyph's scene, the selection and the canvas's view as it is now.
 //! 3. [`apply`] carries out the actions: a drag is `Preview::Begin`, `Preview::Update`s, then `Preview::Commit` (one
 //!    undo step) or `Preview::Cancel` (the font and the selection as they were). Commands go out as `Msg::Run`, or as
@@ -20,13 +20,16 @@ use glyphcraft_tools::{
     Action, Context, Hit, Item, Key, KeyEvent, Modifiers, Output, PointerEvent, PointerKind, Rulers, Scene, Selection, ToolSettings, Toolbox, View,
     ViewChange, guide_drag, hit_test_with_corners, pick_test,
 };
+use glyphcraft_window::tabs::Selected;
 use serde_json::Value;
 
 use super::tokens::ToolTokens;
 use super::{Over, ToolInput, scene};
 use crate::app::{GlyphCraftApp, Msg, Preview, timing};
 use crate::canvas::camera::Camera;
+use crate::shell::compatibility::carried;
 use crate::shell::every_weight::{self, Follows};
+use crate::shell::tabs::{self, Was};
 use crate::shell::view::ZOOM_RANGE;
 
 /// Most pointer events one control request may carry.
@@ -54,7 +57,7 @@ fn settings(session: &Session, font: &Font, app: &GlyphCraftApp, scene: &Scene<'
         .map_or(glyphcraft_tools::rapid::DEFAULT_TENSION, |m| glyphcraft_engine::cmd::tension::master_tension(font, &m.id));
     let origin = if app.tools.toolbox.goes_about_origin() {
         let data = session.glyph_data().ok();
-        tool_origin(&app.view.palette.transform.origin_param(), font, data.as_deref(), scene, &app.tools.selection)
+        tool_origin(&app.view.palette.transform.origin_param(), font, data.as_deref(), scene, &app.view.selected().selection)
     } else {
         Default::default()
     };
@@ -134,9 +137,10 @@ fn with_tool<R>(app: &mut GlyphCraftApp, f: impl FnOnce(&mut Toolbox, &Context<'
     sync(app);
     let view = tools_view(&camera(app));
     let marks = crate::canvas::hinting::ps_marks(&mut app.session, &app.view);
-    crate::canvas::smart::update(&mut app.tools.smart, &app.session, &app.view, &app.tools.selection);
+    crate::canvas::smart::update(&mut app.tools.smart, &app.session, &app.view, &app.view.selected().selection);
     let font = app.session.font().map_err(|e| e.to_string())?;
-    let mut scene = scene(font, app.session.glyph_data().ok().as_deref(), &app.view, app.tools.focus.as_ref()).ok_or("no glyph is being edited")?;
+    let mut scene =
+        scene(font, app.session.glyph_data().ok().as_deref(), &app.view, app.view.selected().focus.as_ref()).ok_or("no glyph is being edited")?;
     scene.ps_hints = marks;
     scene.smart_handles.clone_from(&app.tools.smart.handles);
     scene.smart_sizes.clone_from(&app.tools.smart.sizes);
@@ -144,7 +148,7 @@ fn with_tool<R>(app: &mut GlyphCraftApp, f: impl FnOnce(&mut Toolbox, &Context<'
     super::hide_handles(&mut scene, app);
     scene.suggest = crate::canvas::overlays::suggest::suggest(&app.session, font, &app.view, app.overlays.switches.suggest);
     let settings = settings(&app.session, font, app, &scene);
-    let cx = Context { scene: &scene, view, selection: &app.tools.selection, settings };
+    let cx = Context { scene: &scene, view, selection: &app.view.selected().selection, settings };
     Ok(f(&mut app.tools.toolbox, &cx))
 }
 
@@ -170,7 +174,8 @@ pub fn pick_knob(app: &mut GlyphCraftApp, pos: Point) -> bool {
 /// Ends what the tools have open where they no longer work, and takes up the glyph that shows. Whatever empties the
 /// toolbox comes here first, so nothing is added to another font.
 pub(crate) fn take_up(app: &mut GlyphCraftApp) {
-    let target = super::target(&app.session, &app.view);
+    app.hear();
+    let mut target = super::target(&app.session, &app.view);
     let document = app.session.active().map(|d| d.id);
     // Where the tools worked last, which a tab that comes to the front does not bring back with its selection.
     let drawn_in = std::mem::replace(&mut app.tools.document, document);
@@ -184,19 +189,101 @@ pub(crate) fn take_up(app: &mut GlyphCraftApp) {
         app.compat_press = None;
         if app.tools.before.take().is_some() && app.session.interaction().is_some() {
             let _ = app.session.cancel();
+            app.hear();
+            target = super::target(&app.session, &app.view);
         }
     }
-    if target != app.tools.target {
-        app.tools.remember();
-        app.tools.past.leave(&app.session, app.view.tabs().live_id());
-        let old = app.tools.target.take();
-        app.tools.selection = crate::shell::compatibility::carried(app, old.as_ref(), target.as_ref()).unwrap_or_default();
-        app.tools.focus = None;
-        app.tools.vetted = Selection::new();
-        app.tools.image = false;
-        app.tools.target = target;
+    if !other_tabs_show(app) && !super::belongs_to(&app.view, app.view.selected(), target.as_ref()) {
+        // Only a change that is still open shows another drawing than the state is in, which goes there with what is selected.
+        app.tab(tabs::selects(None, Selected::default(), false));
     }
     finish(app, left, elsewhere);
+}
+
+/// Whether the tabs of another font show than the one in use: what is selected in them is not for the tools now.
+fn other_tabs_show(app: &GlyphCraftApp) -> bool {
+    app.view.tab_views.document().is_some_and(|shown| app.session.active().is_none_or(|doc| doc.id != shown))
+}
+
+/// In the live tab, which was `was`, another drawing may be edited now: the nodes that were selected are remembered for theirs, and
+/// what Keep Layer Selection in Sync takes along is selected here.
+pub(crate) fn moved(app: &mut GlyphCraftApp, was: &Was) {
+    if app.view.tabs().live_id() != was.tab() {
+        // It went behind, which [`Tools::park`](super::Tools::park) saw to.
+        return;
+    }
+    if app.view.selected().target() == was.target() {
+        if was.was_elsewhere() {
+            // One change took the drawing away and the next one brought it back: nobody saw another.
+            let Selected { selection, focus, image, .. } = was.selected().copy();
+            app.edit_selected(|selected| (selected.selection, selected.focus, selected.image) = (selection, focus, image));
+            follow(app);
+        }
+        return;
+    }
+    if let Some(target) = was.target() {
+        app.tools.remember(app.view.tab_views.document(), &target.glyph, was.selected());
+    }
+    app.tools.past.leave(&app.session, was.tab());
+    app.tools.vetted = Selection::new();
+    if let Some(selection) = carried(app, was) {
+        app.select(selection);
+    }
+}
+
+/// A copy of what is selected, in line with the font as it is now. [`put`] selects what becomes of it.
+fn in_line(app: &mut GlyphCraftApp) -> Selected {
+    app.hear();
+    let mut selected = app.view.selected().copy();
+    bring(app, &mut selected);
+    selected
+}
+
+/// Brings `selected` in line with the font ([`Past::follow`](glyphcraft_editing::past::Past::follow)).
+fn bring(app: &mut GlyphCraftApp, selected: &mut Selected) {
+    let tab = app.view.tabs().live_id();
+    let target = super::target(&app.session, &app.view);
+    if super::belongs_to(&app.view, selected, target.as_ref()) {
+        app.tools.follow(&app.session, tab, target.as_ref(), selected);
+    } else {
+        app.tools.past.read_steps(&app.session, tab);
+    }
+}
+
+/// Selects what `selected` has, where that is something else than what is selected.
+fn put(app: &mut GlyphCraftApp, selected: Selected) {
+    let now = app.view.selected();
+    let ahead = app.tools.past.expects();
+    // While a change is open the state holds what was selected before it, for when it is withdrawn.
+    let anew = now.is_from_before() && app.session.interaction().is_none();
+    if anew || ahead != now.is_ahead() || !selected.same_as(now) {
+        app.tab(tabs::selects(None, selected, ahead));
+    }
+}
+
+/// Selects `selection`, whose numbers are of the drawing the command makes that runs next. Undo brings back what is
+/// selected now. A view posts [`ViewMsg::SelectForNext`](crate::app::ViewMsg::SelectForNext) right before the command.
+pub(crate) fn select_for_next(app: &mut GlyphCraftApp, selection: Selection) {
+    let mut selected = in_line(app);
+    app.tools.past.expect_next(selection.clone());
+    selected.selection = selection;
+    put(app, selected);
+}
+
+/// The command [`select_for_next`] selected for has run or failed. When it changed nothing, what was selected
+/// before is selected again.
+pub(crate) fn settle(app: &mut GlyphCraftApp) {
+    if app.tools.past.expects() {
+        let mut selected = app.view.selected().copy();
+        app.tools.past.settle(&mut selected.selection);
+        put(app, selected);
+    }
+}
+
+/// Lets go of the placed image, which can't be selected any more.
+pub fn drop_image(app: &mut GlyphCraftApp) {
+    app.select_image(false);
+    app.tools.past.image_gone();
 }
 
 /// Brings the tools in line with the app before they see an event.
@@ -208,7 +295,10 @@ pub fn sync(app: &mut GlyphCraftApp) {
         let _ = app.tools.toolbox.cancel();
         app.tools.before = None;
     }
-    follow(app);
+    if other_tabs_show(app) {
+        return;
+    }
+    let mut selected = in_line(app);
     let revision = glyphcraft_editing::selection::revision(&app.session);
     let shown = super::scene_options(&app.view);
     if revision != app.tools.checked || app.tools.shown != Some(shown) {
@@ -219,54 +309,51 @@ pub fn sync(app: &mut GlyphCraftApp) {
             && let Some(mut scene) = scene(font, app.session.glyph_data().ok().as_deref(), &app.view, None)
         {
             app.tools.toolbox.follow(&scene);
-            glyphcraft_editing::selection::retain_valid(&scene, &mut app.tools.selection, &mut app.tools.focus);
-            glyphcraft_editing::selection::retain_shown(&mut scene, &mut app.tools.selection, app.tools.focus.as_ref());
+            glyphcraft_editing::selection::retain_valid(&scene, &mut selected.selection, &mut selected.focus);
+            glyphcraft_editing::selection::retain_shown(&mut scene, &mut selected.selection, selected.focus.as_ref());
         }
-    } else if app.tools.selection != app.tools.vetted
+    } else if selected.selection != app.tools.vetted
         && let Ok(font) = app.session.font()
         && let Some(scene) = scene(font, app.session.glyph_data().ok().as_deref(), &app.view, None)
     {
         // A panel or a command selected something else: what is locked stays out, whoever selects.
-        app.tools.selection.retain_free(&scene);
+        selected.selection.retain_free(&scene);
     }
-    app.tools.left();
-    if app.tools.selection != app.tools.vetted {
-        app.tools.vetted.clone_from(&app.tools.selection);
+    app.tools.left(&mut selected);
+    if selected.selection != app.tools.vetted {
+        app.tools.vetted.clone_from(&selected.selection);
     }
     if app.tools.toolbox.base_id() != app.view.tool
         && let Ok(switch) = app.tools.toolbox.select(app.view.tool)
     {
+        put(app, selected);
         let _ = apply(app, switch.output);
-        follow(app);
+        selected = in_line(app);
     }
-    if !app.tools.selection.hints.is_empty() {
+    if !selected.selection.hints.is_empty() {
         // Hidden hints cannot be acted on; hints an edit removed are no longer selected. Corner components are
         // selected whatever Show Hints says.
         let marks = crate::canvas::hinting::ps_marks(&mut app.session, &app.view);
         let corners: Vec<usize> = match app.session.font() {
             Ok(font) => scene(font, app.session.glyph_data().ok().as_deref(), &app.view, None)
                 .map(|scene| {
-                    app.tools.selection.hints.iter().copied().filter(|&i| glyphcraft_tools::attachment::is_selectable(&scene.layer, i)).collect()
+                    selected.selection.hints.iter().copied().filter(|&i| glyphcraft_tools::attachment::is_selectable(&scene.layer, i)).collect()
                 })
                 .unwrap_or_default(),
             Err(_) => Vec::new(),
         };
-        app.tools.selection.hints.retain(|i| corners.contains(i) || (marks.shown && marks.get(*i).is_some()));
+        selected.selection.hints.retain(|i| corners.contains(i) || (marks.shown && marks.get(*i).is_some()));
     }
-    app.tools.left();
+    app.tools.left(&mut selected);
+    put(app, selected);
     let base = app.tools.toolbox.base_id();
     app.active_tool.set_tool(base);
 }
 
-/// Brings the selection in line with the font without checking it: before a command runs and after it. Where another
-/// target is edited now than [`sync`] last found, that has to come first.
+/// Brings the selection in line with the font without checking it: before a command runs and after it.
 pub fn follow(app: &mut GlyphCraftApp) {
-    let tab = app.view.tabs().live_id();
-    if super::target(&app.session, &app.view) == app.tools.target {
-        app.tools.follow(&app.session, tab);
-    } else {
-        app.tools.past.read_steps(&app.session, tab);
-    }
+    let selected = in_line(app);
+    put(app, selected);
 }
 
 /// Adds what leaving finished, such as a contour drawn so far. Its command names the glyph and the layer but not the
@@ -283,12 +370,12 @@ fn finish(app: &mut GlyphCraftApp, mut left: Output, elsewhere: bool) {
     }
     // It is a tool's work, for the master it was drawn in. What it adds is not selected where one is now.
     let by_tool = std::mem::replace(&mut app.tools.by_tool, true);
-    let selection = app.tools.selection.clone();
+    let selection = app.view.selected().selection.clone();
     if let Some(error) = apply(app, left).pop() {
         app.status = error;
         app.status_failed = true;
     }
-    app.tools.selection = selection;
+    app.select(selection);
     app.tools.by_tool = by_tool;
 }
 
@@ -458,7 +545,7 @@ pub fn apply(app: &mut GlyphCraftApp, out: Output) -> Vec<String> {
             Action::Cancel => Msg::Preview(Preview::Cancel),
             Action::Run { invocation } => GlyphCraftApp::route(CommandRef::with_params(invocation.id, invocation.params)),
             Action::Select { selection } => {
-                app.tools.selection = selection;
+                app.select(selection);
                 continue;
             }
             Action::View { change } => {
@@ -495,7 +582,7 @@ pub fn preview(app: &mut GlyphCraftApp, step: Preview) -> Result<(), String> {
             }
             follow(app);
             app.session.begin(&label).map_err(|e| e.to_string())?;
-            app.tools.before = Some(app.tools.selection.clone());
+            app.tools.before = Some(app.view.tab().selected.clone());
             app.tools.left_out = None;
             Ok(())
         }
@@ -531,7 +618,10 @@ pub fn preview(app: &mut GlyphCraftApp, step: Preview) -> Result<(), String> {
                 app.session.cancel().map_err(|e| e.to_string())?;
             }
             if let Some(before) = before {
-                after_command(app, Some(before));
+                app.hear();
+                // Another drawing may be edited since, which has none of that.
+                let here = before.target() == app.view.selected().target();
+                after_command(app, here.then(|| before.selection.clone()));
             }
             Ok(())
         }
@@ -555,6 +645,7 @@ pub fn select_tool(app: &mut GlyphCraftApp, tool: &'static str) -> Result<(), St
 /// Takes the `selection` a command returned, when it belongs to the edited layer and side; without one the selection
 /// follows what the command did.
 pub fn adopt(app: &mut GlyphCraftApp, value: &Value) {
+    app.hear();
     let target = super::target(&app.session, &app.view);
     let font = app.session.font().ok();
     let selection = font.zip(target).and_then(|(font, target)| glyphcraft_editing::selection::returned_selection(font, value, &target));
@@ -564,17 +655,21 @@ pub fn adopt(app: &mut GlyphCraftApp, value: &Value) {
 }
 
 fn after_command(app: &mut GlyphCraftApp, selection: Option<Selection>) {
+    app.hear();
+    let mut selected = app.view.selected().copy();
     let given = selection.is_some();
     if let Some(selection) = selection {
-        app.tools.expect_next(selection);
+        app.tools.past.expect_next(selection.clone());
+        selected.selection = selection;
     }
-    follow(app);
+    bring(app, &mut selected);
     if given {
-        app.tools.past.accept()
+        app.tools.past.accept();
     } else {
-        app.tools.settle()
+        app.tools.past.settle(&mut selected.selection);
     }
-    follow(app);
+    bring(app, &mut selected);
+    put(app, selected);
 }
 
 /// Moves the canvas view as a tool asked: the one that the rest of this pass's input was measured in, and that of the place
