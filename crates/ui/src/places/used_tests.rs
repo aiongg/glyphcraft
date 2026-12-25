@@ -710,7 +710,8 @@ fn types_from_a_window(pressed: bool) {
     let mut t = NativeApp::places();
     t.app.session = with_text();
     t.frames(2);
-    t.ok("engine.execute", json!({"command": "places.go", "params": {"place": "edit", "tool": "text"}}));
+    // Without a letter of the text the glyph this window began with is offered in a line of its own, which has the caret then.
+    t.ok("engine.execute", json!({"command": "places.go", "params": {"place": "edit", "tool": "text", "glyph": "n"}}));
     let window = own_window(&mut t);
     for key in [Key::End, Key::ArrowLeft] {
         t.press(ViewportId::ROOT, key, Modifiers::NONE);
