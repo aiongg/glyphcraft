@@ -1,13 +1,21 @@
 //! Masters, driven the way a person or an agent does.
 #![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
 
+use craft::ui::runtime::commands::CommandRef;
 use egui::{CursorIcon, PointerButton, Rect, ViewportId, pos2, vec2};
 use glyphcraft_engine::interp::{Designspace, GlyphSources};
 use glyphcraft_model::{Component, Instance, Node, NodeKind, Path, Shape};
 use serde_json::json;
 
+use super::pick::tests::{pass, put};
+use super::{Mode, Weights};
+use crate::places::Place as _;
+use crate::places::follow::Then;
+use crate::places::frame::arrange::Beside;
+use crate::places::shared::pan::Move;
 use crate::places::testing::{
-    chord, drag, drag_with_space, element, enter, go, hover, key, masters, numbers, pinch, rect, said, sides, started, steps, swipe, two_axes,
+    chord, drag, drag_with_space, element, enter, font_at, go, hover, key, masters, numbers, pinch, rect, said, sides, started, steps, swipe,
+    two_axes,
 };
 use crate::testing::TestApp;
 
@@ -1173,6 +1181,62 @@ fn a_weight_beyond_the_drawings_blends_with_them() {
     assert!(font.masters[2].location[0] > 900.0);
     let shapes = |glyph: &str| font.glyph(glyph).unwrap().layers.iter().map(|l| l.shapes.len()).collect::<Vec<_>>();
     assert_eq!(shapes("n"), [1, 1, 1]);
+}
+
+/// The row shows 40 weights of the 60 here, and the new style is not among them.
+#[test]
+fn a_style_that_the_row_leaves_out_is_gone_to_once_it_is_added() {
+    let at: Vec<[f64; 1]> = (0..60).map(|i| [100.0 + 10.0 * f64::from(i)]).collect();
+    let at: Vec<&[f64]> = at.iter().map(|at| at.as_slice()).collect();
+    let mut t = started();
+    t.app.session = font_at(&["wght"], &at);
+    t.frames(2);
+    go(&mut t, json!({"place": "weights", "glyph": "n", "view": "masters"}));
+    let mut places = t.app.places.take().unwrap();
+    places.with(&mut t.app, false, |_, cx| {
+        assert!(cx.view.doc.weights.iter().all(|w| w.location[0] < 655.0));
+        let command = CommandRef::with_params("font.instance.add", json!({"styleName": "Between", "axes": {"wght": 655}}));
+        cx.run_then("", command, Then::Hold(0));
+    });
+    t.app.places = Some(places);
+    t.frames(4);
+    let mut places = t.app.places.take().unwrap();
+    let stand = places.with(&mut t.app, false, |_, cx| cx.stand()).unwrap();
+    assert_eq!(stand.values(), [655.0]);
+}
+
+/// A zoom is done when the command returns, once, and is not kept for a glyph or a view that comes later.
+#[test]
+fn a_zoom_is_for_the_glyph_that_shows_and_for_no_other() {
+    let mut t = started();
+    t.app.places.as_mut().unwrap().beside(Some(("weights", Beside::Right)));
+    t.frames(3);
+    let view = put(&mut t, Weights { mode: Mode::Letter, ..Weights::default() });
+    let ask = |t: &mut TestApp, what: Move| {
+        assert!(pass(t, |cx| view.borrow_mut().view(what, cx)), "{what:?}");
+        let zoom = view.borrow().zoom;
+        t.frames(2);
+        assert_eq!(view.borrow().zoom, zoom, "{what:?} is done once");
+        zoom
+    };
+    let one = Move::In.factor().unwrap();
+    assert_eq!((ask(&mut t, Move::In), ask(&mut t, Move::Back)), (one, 1.0));
+    ask(&mut t, Move::In);
+    view.borrow_mut().mode = Mode::Word;
+    assert_eq!(ask(&mut t, Move::In), one, "another view begins at the usual size");
+    ask(&mut t, Move::Back);
+    t.app
+        .session
+        .edit("no glyphs", |font| {
+            font.glyphs = Default::default();
+            Ok(())
+        })
+        .unwrap();
+    t.frames(2);
+    assert_eq!(ask(&mut t, Move::In), 1.0);
+    t.ok("engine.execute", json!({"command": "edit.undo", "params": {}}));
+    t.frames(3);
+    assert_eq!(view.borrow().zoom, 1.0);
 }
 
 #[test]

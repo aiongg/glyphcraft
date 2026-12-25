@@ -185,7 +185,8 @@ impl Marks {
         let has = mark.ends_with(".case") || cx.view.doc.font.glyph(&case).is_some();
         let rows = [MenuRow::new("case", words.add_case.as_str()).off(has)];
         if panel::context_menu(ui, &response, mark, &rows) == Some("case") {
-            cx.ask("case", "glyph.addFormForCapitals", json!({ "glyphs": [&**mark] }));
+            let command = CommandRef::with_params("glyph.addFormForCapitals", json!({ "glyphs": [&**mark] }));
+            cx.run_then("", command, Then::Glyph);
         }
         response.rect
     }

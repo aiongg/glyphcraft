@@ -578,7 +578,8 @@ impl PlaceCx<'_> {
 
     /// Runs `command` as one undo step, and `then` with its reply ([`Place::follow`]): once, or never when the command is
     /// refused or anything comes between ([`follow`]). The reply or the refusal comes to [`Place::answer`] as well, unless `tag`
-    /// is empty. A dialog that `command` opens keeps both until its OK ran, and they are gone with Cancel.
+    /// is empty. When `command` opens a dialog that runs its own command on OK, the reply is that of the command OK ran; a
+    /// refusal stays in the dialog, and nothing comes after Cancel.
     pub fn run_then(&mut self, tag: &'static str, command: CommandRef, then: Then) {
         self.question(tag, command, Some(then), None);
     }
