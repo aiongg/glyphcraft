@@ -25,6 +25,7 @@ use glyphcraft_model::{Font, Glyph};
 use glyphcraft_textlayout::{Charmap, Item, PLACEHOLDER, Text as Items, parse_prefix};
 use serde_json::{Map, Value, json};
 
+use crate::names::{self, Names};
 use crate::passed::{Places, TextPlaces};
 use crate::shared::Shared;
 use crate::stand::{APART, Stand, same};
@@ -858,6 +859,19 @@ impl Stack {
         self.back_from_drag();
     }
 
+    /// The font changes under a line that is dragged: it moves to where it shows, which was a place of the font until now. Returns
+    /// the line.
+    pub(crate) fn settle_drag(&mut self) -> Option<(TextId, RowId)> {
+        let drag = self.drag.take()?;
+        let shown = self.get(drag.text)?;
+        if !shown.places().eq(drag.from.places()) {
+            let text = Text { moves: drag.from.moves + 1, ..shown.clone() };
+            self.changed |= self.is_mine(drag.text);
+            self.put_places(text);
+        }
+        Some((drag.text, drag.row))
+    }
+
     fn back_from_drag(&mut self) -> Option<(TextId, RowId, Stand)> {
         let drag = self.drag.take()?;
         let shown = self.get(drag.text)?;
@@ -901,11 +915,11 @@ impl Stack {
         });
     }
 
-    /// The letters of the font have other names: each goes from the first name of a pair to the second.
-    pub(crate) fn rename(&mut self, renames: &[(String, String)]) {
+    /// The letters of the font have other names.
+    pub(crate) fn rename(&mut self, names: &Names<'_>) {
         self.each(|text| {
             let mut new = text.clone();
-            crate::names::rename(&mut new.items, renames);
+            names::rename(&mut new.items, names);
             new
         });
     }
@@ -1063,10 +1077,10 @@ impl Stack {
     /// Takes the empty texts out, except the one in use. That is no step: when nothing else happened since an empty text was
     /// made, the step that made it goes too.
     pub fn sweep(&mut self, with: &mut With<'_>, stays: Option<TextId>) {
-        self.end_drag(with);
         if !self.litter(stays) {
             return;
         }
+        self.end_drag(with);
         let first = self.mine.first().cloned();
         self.mine.retain(|text| !text.items.is_empty() || Some(text.id) == stays);
         if self.mine.is_empty() && self.strip.is_none() {
@@ -1259,7 +1273,7 @@ impl Stack {
             return false;
         }
         let Some(step) = self.done.pop() else { return false };
-        let now = self.put(&step.texts, step.measured, with.font);
+        let now = self.put(&step.texts, step.measured, with);
         self.undone.push(Step { texts: Shared::new(now), ..step });
         true
     }
@@ -1271,7 +1285,7 @@ impl Stack {
             return false;
         }
         let Some(step) = self.undone.pop() else { return false };
-        let now = self.put(&step.texts, step.measured, with.font);
+        let now = self.put(&step.texts, step.measured, with);
         self.done.push(Step { texts: Shared::new(now), ..step });
         true
     }
@@ -1294,20 +1308,32 @@ impl Stack {
 
     /// Shows the words of `texts`; one that is still there keeps how it looks and where it stands now, but for the size and the line spacing of
     /// `measured`. Returns what showed before.
-    fn put(&mut self, texts: &[Shared<Text>], measured: Option<TextId>, font: &Font) -> Vec<Shared<Text>> {
+    fn put(&mut self, texts: &[Shared<Text>], measured: Option<TextId>, with: &mut With<'_>) -> Vec<Shared<Text>> {
         let old = std::mem::take(&mut self.mine);
         let dress = |text: &Shared<Text>| match old.iter().find(|now| now.id == text.id) {
             Some(now) if !Shared::ptr_eq(now, text) => {
                 let (size, lead) = if measured == Some(text.id) { (text.size, text.lead) } else { (now.size, now.lead) };
-                Shared::new(Text { size, lead, ..text.come_back(now, font) })
+                Shared::new(Text { size, lead, ..text.come_back(now, with.font) })
             }
             _ => Shared::clone(text),
         };
         self.mine = texts.iter().map(dress).collect();
+        // The step can be from while a text was offered, and be the only one with none of the person's.
+        self.ensure_one(old.first(), with);
         (self.typing, self.measuring) = (None, None);
         self.changed = true;
         self.revision += 1;
         old
+    }
+
+    /// There is always a text to write in: an empty one like `like` where there would be none.
+    fn ensure_one(&mut self, like: Option<&Shared<Text>>, with: &mut With<'_>) {
+        if self.mine.is_empty() && self.strip.is_none() {
+            let id = with.ids.give();
+            let new = || Text { id, ..Text::new(Vec::new(), Stand::home(with.font), 120.0) };
+            self.mine.push(Shared::new(like.map_or_else(new, |text| text.emptied(id))));
+            self.name(with.ids);
+        }
     }
 
     /// The person's texts as a font or a window keeps them: words nobody wrote are left out beside a text somebody did, and
@@ -1350,11 +1376,11 @@ impl Stack {
 
     /// Gives the texts of the size `from` the size `to`. It is no change of the person's.
     pub fn fit(&mut self, with: &mut With<'_>, from: f32, to: f32) {
-        self.end_drag(with);
         let to = sized(to, 1.0).0;
         if from == to || !self.texts().any(|text| text.size == from) {
             return;
         }
+        self.end_drag(with);
         if let Some(offer) = self.strip.as_mut().filter(|offer| offer.text.size == from) {
             offer.text.size = to;
         }
@@ -1381,6 +1407,7 @@ impl Stack {
             let new = Text { id: with.ids.give(), moves: 0, given: given || text.given, ..Stack::fitted(text, with.font).renamed() };
             stack.mine.push(Shared::new(new));
         }
+        stack.ensure_one(None, with);
         stack.name(with.ids);
         if let Some(own) = own {
             // Those with words are the ones that were read, in this order.

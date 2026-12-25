@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 use std::ops::Range;
 use std::sync::Arc;
 
-use glyphcraft_model::{Font, LayerSide};
+use glyphcraft_model::{Font, Glyph, LayerSide};
 use glyphcraft_textlayout::Text as Typed;
 use glyphcraft_tools::{Item as Part, Selection};
 
@@ -93,26 +93,27 @@ fn some_font(dice: &mut Dice) -> Font {
     let places: Vec<Vec<f64>> = (0..1 + dice.below(3)).map(|_| tags.iter().map(|_| 100.0 * (1 + dice.below(9)) as f64).collect()).collect();
     let font = font(tags, &places.iter().map(Vec::as_slice).collect::<Vec<_>>());
     let others: [&[(&str, &str)]; 3] = [&[], &[("x1", "m0")], &[("x1", "m0"), ("x2", "m1")]];
-    let glyphs: Vec<_> = NAMES.iter().filter(|_| dice.below(4) != 0).map(|name| (*name, others[dice.below(3)])).collect();
+    let mut glyphs = Vec::new();
+    for name in NAMES {
+        if dice.below(4) != 0 {
+            glyphs.push((name, others[dice.below(3)]));
+        }
+    }
     with_glyphs(&font, &glyphs)
 }
 
 fn swap(font: &Font, one: &str, other: &str) -> Font {
-    let glyphs: Vec<_> = font.glyphs.iter().map(|glyph| {
-        let mut glyph = glyphcraft_model::Glyph::clone(glyph);
-        glyph.name = if glyph.name == one {
-            other.into()
-        } else if glyph.name == other {
-            one.into()
-        } else {
-            glyph.name
-        };
-        glyph
-    });
-    let glyphs: Vec<_> = glyphs.collect();
     let mut new = font.clone();
     new.glyphs.retain(|_| false);
-    glyphs.into_iter().for_each(|glyph| new.glyphs.push(glyph));
+    for glyph in font.glyphs.iter() {
+        let mut glyph = Glyph::clone(glyph);
+        if glyph.name == one {
+            glyph.name = other.into();
+        } else if glyph.name == other {
+            glyph.name = one.into();
+        }
+        new.glyphs.push(glyph);
+    }
     new
 }
 
@@ -125,8 +126,8 @@ impl Run {
         let mut dice = Dice(seed);
         let docs = DOCS.map(|_| Document { font: Arc::new(some_font(&mut dice)), step: 0, done: Vec::new(), undone: Vec::new(), begun: None });
         let mut run = Run { state: State::default(), layout: alone(Shown::Edit), docs, dice, steps: 0, told: Vec::new() };
-        for nth in 0..2 {
-            run.act(nth, Action::Opened { doc: DOCS[nth], first: run.docs[nth].first() });
+        for (nth, doc) in DOCS.into_iter().enumerate() {
+            run.act(nth, Action::Opened { doc, first: run.docs[nth].first() });
         }
         run.give_texts();
         run
@@ -146,14 +147,14 @@ impl Run {
 
     /// A side that shows Edit in a font for the first time gets its texts.
     fn give_texts(&mut self) {
-        for nth in 0..2 {
+        for (nth, doc) in DOCS.into_iter().enumerate() {
             for second in [false, true] {
-                let desk = self.state.doc(DOCS[nth]).unwrap().desk(second);
+                let desk = self.state.doc(doc).unwrap().desk(second);
                 if self.layout.shown(second) == Some(Shown::Edit) && desk.edit().is_none() {
                     let font = Arc::clone(&self.docs[nth].font);
                     let texts = (0..1 + self.dice.below(3)).map(|_| self.dice.text(&font)).collect();
                     let given = self.dice.flip();
-                    self.act(nth, Action::Texts { doc: DOCS[nth], second, texts, own: None, given });
+                    self.act(nth, Action::Texts { doc, second, texts, own: None, given });
                 }
             }
         }
@@ -207,6 +208,7 @@ impl Run {
                 EditAct::Hold { spot, letter: text.items.item_glyph(spot.item).map(Arc::from) }
             }
             25 => [EditAct::WorkIn(id), EditAct::Choose(id), EditAct::LetGo, EditAct::Deselect, EditAct::Types(dice.flip())][dice.below(5)].clone(),
+            _ if dice.flip() => EditAct::ForLetter(dice.name().into()),
             _ => EditAct::Wait(Waits::Letter(dice.name().into())),
         };
         self.act(nth, Action::Edit { doc, second, act });
@@ -222,7 +224,7 @@ impl Run {
         typed.set_cursor(dice.below(4));
         let layer = ["m0", "m1", "x1", "x2"][dice.below(4)].to_string();
         let act = match dice.below(12) {
-            0 | 1 => TabAct::New(typed),
+            0 | 1 => TabAct::New { text: typed, shows: dice.below(4) != 0 },
             2 => TabAct::Show(dice.flip().then_some(id)),
             3 => TabAct::Close(id),
             4 => TabAct::Reopen,
@@ -383,7 +385,7 @@ impl Run {
 impl std::fmt::Display for Run {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let from = self.told.len().saturating_sub(6);
-        write!(f, "after {} actions, the last: {:#?}\n", self.told.len(), &self.told[from..])
+        writeln!(f, "after {} actions, the last: {:#?}", self.told.len(), &self.told[from..])
     }
 }
 

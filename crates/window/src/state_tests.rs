@@ -3,9 +3,12 @@
 
 use std::sync::Arc;
 
+use glyphcraft_textlayout::Text as Typed;
+
 use crate::edit::{EditAct, Waits};
+use crate::tabs::TabAct;
 use crate::testing::{DOC, Window, alone, at, font, letters, with_glyphs};
-use crate::texts::{Spot, Text};
+use crate::texts::{Offer, Spot, Text, TextId};
 use crate::{Action, Layout, Shown};
 
 /// A window in which Edit has a line `A` at 100 and a line `B` at 900, and the first is in use.
@@ -115,4 +118,116 @@ fn edit_goes_over_to_a_first_side_that_has_none() {
     window.layout = alone(Edit);
     window.act(&Action::EditGoesOver);
     assert_eq!((read(&window)[0].clone(), window.desk(true).edit().is_some()), ((400.0, "C".to_string()), false));
+}
+
+fn hold(text: TextId, letter: &str) -> EditAct {
+    EditAct::Hold { spot: Spot { text, item: 0, nth: 0 }, letter: Some(letter.into()) }
+}
+
+/// Of two sides that are linked, one that shows a letter leads the other. A letter that is picked again counts, and one that came
+/// from the other side does not go back there.
+#[test]
+fn a_letter_goes_over_to_the_linked_side_and_not_back() {
+    use Shown::{Edit, Screen};
+    let mut window = window(beside(Edit, Screen, true));
+    let (one, other) = (window.text(0), window.text(1));
+    let pick = |window: &mut Window| window.act(&Action::Glyph { doc: DOC, second: true, glyph: "C".into(), one: true });
+    let screen = |window: &Window| (window.desk(true).glyph().to_string(), window.desk(true).picked());
+    window.edit(hold(other, "B"));
+    pick(&mut window);
+    window.edit(hold(other, "B"));
+    assert_eq!(screen(&window), ("B".into(), false), "picked again in Edit");
+    pick(&mut window);
+    window.edit(hold(one, "C"));
+    assert_eq!(screen(&window), ("C".into(), true), "Edit answers");
+    assert_eq!((&**window.desk(false).glyph(), window.canvas().waits()), ("C", None));
+
+    // Two that show Edit: as they are linked the first one leads.
+    window.layout = beside(Edit, Edit, true);
+    window.act(&Action::Texts { doc: DOC, second: true, texts: vec![Text::new(letters("A"), at(&[400.0]), 80.0)], own: None, given: false });
+    window.act(&Action::Arranged { second_is_new: false, links: true });
+    assert_eq!(window.desk(true).edit().unwrap().waits(), Some(&Waits::Letter("C".into())));
+}
+
+/// Until Edit has its texts it stands where one goes and shows what one picks, as any screen does.
+#[test]
+fn an_edit_without_texts_has_a_place_and_a_letter() {
+    use Shown::{Edit, Screen};
+    let mut window = window(alone(Screen));
+    window.act(&Action::Closed { doc: DOC });
+    window.act(&Action::Opened { doc: DOC, first: "A".into() });
+    window.layout = beside(Screen, Edit, true);
+    window.act(&Action::Go { doc: DOC, second: true, to: at(&[400.0]), visit: None });
+    window.act(&Action::Glyph { doc: DOC, second: true, glyph: "B".into(), one: false });
+    assert_eq!(read(&window), sides((400.0, "B"), (400.0, "B")));
+    window.layout = alone(Screen);
+    window.act(&Action::Arranged { second_is_new: false, links: false });
+    assert_eq!(read(&window)[0], (400.0, "B".to_string()), "the first side stays where it was led");
+}
+
+/// What the window does in every pass ends neither a drag nor a wait, and a text that is offered for a letter is that whatever else is
+/// done meanwhile.
+#[test]
+fn a_pass_in_which_nothing_happens_ends_nothing() {
+    let mut window = window(alone(Shown::Edit));
+    let text = window.text(0);
+    let offer = Offer { by: "letter", name: "C".into(), text: Text::new(letters("C"), at(&[100.0]), 80.0), hold: Some(0) };
+    window.edit(EditAct::Offer(offer));
+    window.edit(EditAct::ForLetter("C".into()));
+    window.edit(EditAct::Drag { text, row: window.row(text, 0), to: at(&[400.0]), visit: None });
+    window.edit(EditAct::Wait(Waits::Letter("B".into())));
+    for act in
+        [EditAct::Sweep, EditAct::Types(false), EditAct::Rest, EditAct::LaidOut { held: None, letter: None }, EditAct::Fit { from: 1.0, to: 2.0 }]
+    {
+        window.edit(act.clone());
+        assert!(window.stack().dragged().is_some() && window.canvas().waits().is_some(), "{act:?}");
+    }
+    window.edit(EditAct::EndDrag);
+    window.edit(EditAct::Wait(Waits::Letter("B".into())));
+    window.edit(EditAct::EndDrag);
+    assert!(window.stack().dragged().is_none() && window.canvas().waits().is_some(), "there is no drag to end");
+    window.edit(EditAct::LetGo);
+    assert_eq!((window.canvas().waits(), window.canvas().offered_for().map(|(_, glyph)| &**glyph)), (None, Some("C")));
+    window.edit(EditAct::ForLetterShaped { plain: true });
+    assert!(window.stack().strip().unwrap().text.plain && window.canvas().offered_for().is_none());
+}
+
+/// There is a text to write in whatever is taken back: here a step from when the only text was an offered one.
+#[test]
+fn undo_leaves_a_text_to_write_in() {
+    let mut window = window(alone(Shown::Edit));
+    window.edit(EditAct::Offer(Offer { by: "letter", name: "C".into(), text: Text::new(letters("C"), at(&[100.0]), 80.0), hold: None }));
+    for nth in [0, 0] {
+        window.edit(EditAct::Remove(window.text(nth)));
+    }
+    assert!(window.stack().mine().is_empty());
+    window.edit(EditAct::Keep);
+    window.edit(EditAct::Step { redo: false });
+    assert_eq!(window.stack().mine().iter().map(|text| text.items.len()).collect::<Vec<_>>(), [0]);
+    window.edit(EditAct::Step { redo: true });
+    assert_eq!(window.stack().mine().iter().map(|text| text.items.items().to_vec()).collect::<Vec<_>>(), [letters("C")]);
+}
+
+/// The selected rows of the Layers panel are layers of the edited item: they go when that shows another layer of its own.
+#[test]
+fn the_rows_of_layers_go_with_the_edited_item() {
+    let mut window = window(alone(Shown::Edit));
+    let mut typed = Typed::new();
+    typed.replace(0..0, letters("AB")).unwrap();
+    typed.set_layer(0, Some("m1"));
+    let caret = |at| {
+        let mut text = typed.clone();
+        text.set_cursor(at);
+        text
+    };
+    window.tab(TabAct::New { text: caret(0), shows: true });
+    let rows = |window: &Window| window.state.doc(DOC).unwrap().tabs().live().rows.len();
+    window.tab(TabAct::Rows(vec!["m1".into()]));
+    window.tab(TabAct::Side(glyphcraft_model::LayerSide::Background));
+    assert_eq!(rows(&window), 1);
+    window.tab(TabAct::Text { text: caret(1), goes: true });
+    assert_eq!(rows(&window), 0);
+    window.tab(TabAct::New { text: caret(0), shows: false });
+    let tabs = window.state.doc(DOC).unwrap().tabs();
+    assert_eq!((tabs.tabs().len(), tabs.active()), (2, Some(tabs.tabs()[0].id())), "a tab that is opened beside it");
 }

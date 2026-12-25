@@ -44,8 +44,8 @@ pub(crate) struct TextPlaces {
 pub(crate) struct Places {
     /// By the text and how often it was moved.
     pub texts: BTreeMap<(TextId, u64), TextPlaces>,
-    /// The places of the sides, by the number of the going there.
-    pub sides: BTreeMap<u64, Stand>,
+    /// The places of the sides, by which one it is and the number of the going there.
+    pub sides: BTreeMap<(bool, u64), Stand>,
 }
 
 /// The states of the masters and axes a font had, each with the places from while it had them.

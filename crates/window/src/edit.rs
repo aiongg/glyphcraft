@@ -7,11 +7,12 @@ use glyphcraft_model::Font;
 use glyphcraft_textlayout::Item;
 use serde_json::Value;
 
+use crate::names::Names;
 use crate::stand::Stand;
 use crate::texts::{Look, Offer, RowId, Spot, Stack, Text, TextId, With, followed};
 
-/// Something that is done once the texts are shaped, for then alone it can be told which letters they have. There is one at
-/// a time, and whatever the person does next ends it.
+/// A letter that comes once the texts are shaped, for then alone it can be told which letters they have. There is one at a time,
+/// and whatever the person does next ends it.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Waits {
     /// A letter that another place showed in a word: the word is offered and the letter held in it.
@@ -25,20 +26,18 @@ pub enum Waits {
     },
     /// The letter the linked side went to: it is held where a line has it.
     Letter(Arc<str>),
-    /// The offered text is for this letter: it opens as itself, whatever the features of the font make of it.
-    Itself { text: TextId, glyph: Arc<str> },
 }
 
 impl Waits {
     fn glyph(&self) -> &Arc<str> {
         match self {
-            Waits::Word { glyph, .. } | Waits::Letter(glyph) | Waits::Itself { glyph, .. } => glyph,
+            Waits::Word { glyph, .. } | Waits::Letter(glyph) => glyph,
         }
     }
 
     fn glyph_mut(&mut self) -> &mut Arc<str> {
         match self {
-            Waits::Word { glyph, .. } | Waits::Letter(glyph) | Waits::Itself { glyph, .. } => glyph,
+            Waits::Word { glyph, .. } | Waits::Letter(glyph) => glyph,
         }
     }
 }
@@ -140,6 +139,13 @@ pub enum EditAct {
     },
     Wait(Waits),
     StopWaiting,
+    /// The offered text is for this letter: it opens as itself, whatever the features of the font make of it.
+    ForLetter(Arc<str>),
+    /// The text that was offered for a letter is shaped. `plain`: the font made something else of the letter, so the text shows
+    /// its letters as they are.
+    ForLetterShaped {
+        plain: bool,
+    },
     /// A side noted its texts in the font, whose record was `before` and is `now`.
     Noted {
         before: Value,
@@ -151,7 +157,7 @@ impl EditAct {
     /// Whether the window does it by itself, beside what the person does: a drag that runs and what waits go on.
     fn is_aside(&self) -> bool {
         use EditAct::*;
-        matches!(self, Rest | Measured | Fit { .. } | LaidOut { .. } | Wait(_) | Noted { .. })
+        matches!(self, Rest | Measured | Fit { .. } | LaidOut { .. } | Wait(_) | ForLetter(_) | ForLetterShaped { .. } | Noted { .. })
     }
 }
 
@@ -183,6 +189,8 @@ pub struct Edit {
     texts: Stack,
     hand: Hand,
     waits: Option<Waits>,
+    /// The offered text is for this letter, and is not shaped yet ([`EditAct::ForLetter`]).
+    offered_for: Option<(TextId, Arc<str>)>,
 }
 
 impl Edit {
@@ -221,6 +229,11 @@ impl Edit {
 
     pub fn waits(&self) -> Option<&Waits> {
         self.waits.as_ref()
+    }
+
+    /// The offered text that is for one letter, until it is shaped.
+    pub fn offered_for(&self) -> Option<(TextId, &Arc<str>)> {
+        self.offered_for.as_ref().map(|(text, glyph)| (*text, glyph))
     }
 
     /// The line in use: that of the letter one holds or let go of last. `None` after a click beside all lines.
@@ -267,9 +280,16 @@ impl Edit {
         self.texts.get(spot.text)?.items.items().get(spot.item)
     }
 
-    /// Whether the letter of this side is another one, or in another place, than in `before`: the linked side goes along.
-    pub(crate) fn went_on(&self, before: &Edit) -> bool {
-        self.hand.letter != before.hand.letter || (self.hand.held.is_some() && self.hand.held != before.hand.held)
+    /// Whether the linked side goes over to the letter of this one, which `act` made of `before`: where it is another letter, and
+    /// where one was picked, though it be the same again. A letter that came from there does not go back.
+    pub(crate) fn leads(&self, before: &Edit, act: &EditAct) -> bool {
+        let picked = match act {
+            EditAct::Hold { spot, .. } => self.hand.held.is_some_and(|held| held.text == spot.text),
+            EditAct::Offer(offer) => offer.hold.is_some(),
+            _ => false,
+        };
+        let answers = matches!((&before.waits, &self.hand.letter), (Some(Waits::Letter(asked)), Some(now)) if asked == now);
+        !answers && (picked || self.hand.letter != before.hand.letter)
     }
 
     /// The linked side went over to the letter `name`.
@@ -284,7 +304,14 @@ impl Edit {
 
     pub(crate) fn act(&mut self, act: &EditAct, with: &mut With<'_>) {
         let goes_on = matches!(act, EditAct::Drag { text, row, .. } if self.texts.dragged() == Some((*text, *row)));
-        if !act.is_aside() && !goes_on {
+        // The window sends these in every pass, and mostly there is nothing to do.
+        let idle = match act {
+            EditAct::Sweep => !self.texts.litter(self.stays()),
+            EditAct::Types(on) => *on == self.hand.types,
+            EditAct::EndDrag => self.texts.dragged().is_none(),
+            _ => false,
+        };
+        if !act.is_aside() && !goes_on && !idle {
             if !matches!(act, EditAct::CancelDrag) {
                 self.end_drag(with);
             }
@@ -300,7 +327,8 @@ impl Edit {
             && now != before.as_ref()
             && let Some(Item::Glyph { name, .. }) = now
         {
-            self.hand.letter = Some(Arc::clone(name));
+            let name = Arc::clone(name);
+            self.show_letter(Some(&name), with.font);
         }
         self.note_use();
     }
@@ -391,7 +419,7 @@ impl Edit {
             EditAct::Hold { spot, letter } => {
                 if self.texts.get(spot.text).is_some_and(|text| spot.item <= text.items.len()) {
                     self.hold(*spot);
-                    self.hand.letter = letter.clone().or(self.hand.letter.take());
+                    self.show_letter(letter.as_ref(), with.font);
                 }
             }
             EditAct::WorkIn(text) => self.work_in(*text),
@@ -409,10 +437,16 @@ impl Edit {
                 if let Some(spot) = held.filter(|spot| self.item_at(*spot).is_some()) {
                     self.hold(spot);
                 }
-                self.hand.letter = letter.clone().or(self.hand.letter.take());
+                self.show_letter(letter.as_ref(), with.font);
             }
             EditAct::Wait(waits) => self.waits = Some(waits.clone()),
             EditAct::StopWaiting => {}
+            EditAct::ForLetter(glyph) => self.offered_for = self.strip_id().map(|id| (id, Arc::clone(glyph))),
+            EditAct::ForLetterShaped { plain } => {
+                if let Some((text, _)) = self.offered_for.take().filter(|_| *plain) {
+                    self.texts.look(with, text, &Look::Plain(true));
+                }
+            }
             EditAct::Noted { before, now } => self.texts.follow_record(with.font, before, now),
         }
     }
@@ -431,6 +465,13 @@ impl Edit {
 
     fn write(&mut self, text: TextId, range: Range<usize>, items: Vec<Item>, with: &mut With<'_>) -> bool {
         self.texts.write(with, text, range, items)
+    }
+
+    /// The letter of the side is `name`, unless the font has no such letter: a text can name one that is gone.
+    fn show_letter(&mut self, name: Option<&Arc<str>>, font: &Font) {
+        if let Some(name) = name.filter(|name| font.glyph(name).is_some()) {
+            self.hand.letter = Some(Arc::clone(name));
+        }
     }
 
     fn hold(&mut self, spot: Spot) {
@@ -471,9 +512,14 @@ impl Edit {
         }
     }
 
+    /// The text that stays though it is empty: that with the caret, while one types.
+    fn stays(&self) -> Option<TextId> {
+        self.in_use().filter(|_| self.hand.types)
+    }
+
     /// An empty line goes when one leaves it.
     fn sweep(&mut self, with: &mut With<'_>) {
-        let stays = self.in_use().filter(|_| self.hand.types);
+        let stays = self.stays();
         // Of an empty line one was in, the end of the one over it is held.
         let empty = |id: &TextId| Some(*id) != stays && self.texts.get(*id).is_some_and(|text| text.items.is_empty());
         let left = self.hand.held.map(|spot| spot.text).filter(empty);
@@ -491,10 +537,12 @@ impl Edit {
         }
     }
 
-    /// The font goes from `font` to another one: what was dragged was a value in the font as it was.
-    pub(crate) fn settle(&mut self, with: &mut With<'_>) {
-        self.end_drag(with);
-        self.note_use();
+    /// The font changes: what was dragged was a value in the font as it was.
+    pub(crate) fn settle(&mut self) {
+        if let Some((_, row)) = self.texts.settle_drag() {
+            self.hand.row = Some(row);
+            self.note_use();
+        }
     }
 
     /// The row `row` of a line stands where one went: what was held, or the caret, goes over to it from another row of the line,
@@ -579,9 +627,8 @@ impl Edit {
         let (last, chosen) = (hand.last.filter(there), hand.chosen.filter(there));
         let before = hand.before.filter(|_| self.texts.strip().is_some()).map(|held| held.filter(spot));
         (self.hand.held, self.hand.was, self.hand.last, self.hand.chosen, self.hand.before) = (held, was, last, chosen, before);
-        if matches!(&self.waits, Some(Waits::Itself { text, .. }) if self.strip_id() != Some(*text)) {
-            self.waits = None;
-        }
+        let strip = self.strip_id();
+        self.offered_for = self.offered_for.take().filter(|(text, _)| Some(*text) == strip);
     }
 
     /// Remembers the line in use, for when none is. A line that is gone gives way to the one in its place.
@@ -596,10 +643,11 @@ impl Edit {
         &mut self.texts
     }
 
-    pub(crate) fn rename(&mut self, renames: &[(String, String)]) {
-        self.texts.rename(renames);
-        for name in self.hand.letter.iter_mut().chain(self.waits.as_mut().map(Waits::glyph_mut)) {
-            let now = crate::names::now(name, renames);
+    pub(crate) fn rename(&mut self, names: &Names<'_>) {
+        self.texts.rename(names);
+        let offered_for = self.offered_for.as_mut().map(|(_, glyph)| glyph);
+        for name in self.hand.letter.iter_mut().chain(self.waits.as_mut().map(Waits::glyph_mut)).chain(offered_for) {
+            let now = names.now(name);
             if now != &**name {
                 *name = Arc::from(now);
             }
@@ -611,5 +659,6 @@ impl Edit {
         let has = |name: &Arc<str>| font.glyph(name).is_some();
         self.hand.letter = self.hand.letter.take().filter(has);
         self.waits = self.waits.take().filter(|waits| has(waits.glyph()));
+        self.offered_for = self.offered_for.take().filter(|(_, glyph)| has(glyph));
     }
 }

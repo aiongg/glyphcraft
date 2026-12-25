@@ -42,14 +42,15 @@ fn window(font: &Arc<Font>) -> Window {
     window.edit(EditAct::Wait(Waits::Letter("B".into())));
     window.act(&Action::Go { doc: DOC, second: true, to: bold, visit: None });
     window.act(&Action::Glyph { doc: DOC, second: true, glyph: "B".into(), one: true });
-    window.tab(TabAct::New(typed("ABC", 1)));
+    window.tab(TabAct::New { text: typed("ABC", 1), shows: true });
     let first = window.state.doc(DOC).unwrap().tabs().live().id();
     window.tab(TabAct::Master("m1".into()));
     window.tab(TabAct::ItemLayers(vec![(1, Some("b2".into()))]));
     window.tab(TabAct::Layers(vec![("C".into(), "c2".into())]));
+    window.tab(TabAct::Rows(vec!["b2".into()]));
     let selection = Selection::from_items([Part::Point(0, 0), Part::Point(0, 1)]);
     window.tab(TabAct::Select { selection, focus: None, image: false });
-    window.tab(TabAct::New(typed("B", 0)));
+    window.tab(TabAct::New { text: typed("B", 0), shows: true });
     window.tab(TabAct::Show(Some(first)));
     window.tab(TabAct::Cells { selected: vec!["A".into(), "B".into()], anchor: Some("B".into()) });
     window
@@ -83,6 +84,7 @@ fn read(window: &Window) -> Reading {
         ("stands", stand(screen.at())),
         ("tabs", tabs.tabs().iter().map(tab).collect::<Vec<_>>().join("; ")),
         ("picks", live.layers.iter().map(|(name, layer)| format!("{name}={layer}")).collect::<Vec<_>>().join(" ")),
+        ("rows", live.rows.join(" ")),
         ("master", live.master.clone().unwrap_or_default()),
         ("selected", format!("{target}: {}", live.selected.selection.points.len())),
         ("cells", format!("{} from {}", tabs.selected().join(" "), tabs.anchor().unwrap_or("-"))),
@@ -136,7 +138,7 @@ fn table(base: &Font) -> Vec<Row> {
     let e = ("E", b.1);
     // What names a letter that is gone goes over to the one that shows instead, and Undo does not lead it back.
     const GONE: &[(&str, &str)] =
-        &[("cells", "A from -"), ("held", "Some(1) -"), ("screen", "A"), ("selected", "C c2: 0"), ("tabs", "C: A C"), ("waits", "-")];
+        &[("cells", "A from -"), ("held", "Some(1) -"), ("rows", ""), ("screen", "A"), ("selected", "C c2: 0"), ("tabs", "C: A C"), ("waits", "-")];
     let without_bold = || {
         let mut font = masters(base, |masters| drop(masters.remove(1)));
         font = with_glyphs(&font, &[a, ("B", &[]), c, d]);
@@ -184,6 +186,7 @@ fn table(base: &Font) -> Vec<Row> {
                 ("cells", "A from -"),
                 ("held", "Some(1) -"),
                 ("letters", "AE|C\nE"),
+                ("rows", ""),
                 ("screen", "A"),
                 ("selected", "C c2: 0"),
                 ("tabs", "C: A C"),
@@ -195,8 +198,8 @@ fn table(base: &Font) -> Vec<Row> {
         row(
             "a layer that a letter of a text shows is removed",
             vec![(glyphs(&[a, ("B", &[]), c, d]), &[])],
-            &[("selected", "B m1: 0"), ("tabs", "B: A B=m1 C; B: B")],
-            &[("selected", "B m1: 0"), ("tabs", "B: A B=m1 C; B: B")],
+            &[("rows", ""), ("selected", "B m1: 0"), ("tabs", "B: A B=m1 C; B: B")],
+            &[("rows", ""), ("selected", "B m1: 0"), ("tabs", "B: A B=m1 C; B: B")],
         ),
         row(
             "a layer that is picked for a letter is removed",
@@ -207,8 +210,8 @@ fn table(base: &Font) -> Vec<Row> {
         row(
             "a master is removed, and its layers with it",
             vec![(without_bold(), &[])],
-            &[("lines", "100,30 | 100,18 | 100,50"), ("selected", "B m0: 0"), ("stands", "100,18"), ("tabs", "B: A B C; B: B")],
-            &[("selected", "B m1: 0"), ("tabs", "B: A B C; B: B")],
+            &[("lines", "100,30 | 100,18 | 100,50"), ("rows", ""), ("selected", "B m0: 0"), ("stands", "100,18"), ("tabs", "B: A B C; B: B")],
+            &[("rows", ""), ("selected", "B m1: 0"), ("tabs", "B: A B C; B: B")],
         ),
         row(
             "a master goes elsewhere",
@@ -326,19 +329,27 @@ fn a_change_counts_for_its_font_alone() {
     }
 }
 
-/// A line that is being dragged when its font changes under it stays where it shows, with its letters by the names they have now.
+/// A line that is being dragged when its font changes under it stays where it shows, with its letters by the names they have now. It
+/// shows where the font of the last preview has room, not that from the beginning.
 #[test]
 fn a_change_of_the_font_ends_a_drag() {
     let base = base();
     let renamed = Arc::new(with_glyphs(&base, &[GLYPHS[0], ("E", GLYPHS[1].1), GLYPHS[2], GLYPHS[3]]));
-    let heavier = Arc::new(masters(&base, |masters| masters[1].location = vec![1000.0, 18.0]));
-    for (after, renames, letters) in [(&renamed, &[("B", "E")][..], "/A /E "), (&heavier, &[][..], "/A /B ")] {
+    let heavier = |to: f64| Arc::new(masters(&base, |masters| masters[1].location = vec![to, 18.0]));
+    let (shown, after) = (heavier(1200.0), heavier(1300.0));
+    for (shown, after, renames, to, letters) in [
+        (None, &renamed, &[("B", "E")][..], 600.0, "/A /E "),
+        (None, &after, &[][..], 600.0, "/A /B "),
+        (Some(&shown), &after, &[][..], 1100.0, "/A /B "),
+    ] {
         let mut window = window(&base);
+        if let Some(shown) = shown {
+            window.tell(&base, shown, &[], true);
+        }
         let text = window.text(0);
-        window.edit(EditAct::Drag { text, row: window.row(text, 0), to: at(&[600.0, 30.0]), visit: None });
-        window.tell(&base, after, renames, false);
-        window.edit(EditAct::EndDrag);
-        assert_eq!((window.places(text), window.stack().dragged()), (vec![vec![600.0, 30.0]], None));
+        window.edit(EditAct::Drag { text, row: window.row(text, 0), to: at(&[to, 30.0]), visit: None });
+        window.tell(&base, after, renames, shown.is_some());
+        assert_eq!((window.places(text), window.stack().dragged()), (vec![vec![to, 30.0]], None));
         assert_eq!(spell(window.stack().get(text).unwrap().items.items()), letters);
     }
 }

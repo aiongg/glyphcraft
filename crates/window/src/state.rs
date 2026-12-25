@@ -7,7 +7,7 @@ use glyphcraft_model::Font;
 use serde_json::Value;
 
 use crate::edit::{Edit, EditAct};
-use crate::names;
+use crate::names::Names;
 use crate::passed::{Passed, Places};
 use crate::shared::Shared;
 use crate::stand::Stand;
@@ -202,7 +202,7 @@ pub enum Action {
         /// The number of this going, where who goes has to know it before: one from [`State::next_id`] on.
         visit: Option<u64>,
     },
-    /// A side that shows another screen than Edit shows a letter. `one`: a person picked this one.
+    /// A side that shows another screen than Edit, or an Edit without texts, shows a letter. `one`: a person picked this one.
     Glyph {
         doc: DocId,
         second: Second,
@@ -276,11 +276,8 @@ impl State {
                     }
                     doc.follow(layout, ids, true);
                     if *links && layout.linked && layout.second.is_some() {
-                        // A screen takes the letter of the side it is linked to; of two that show Edit neither moves.
-                        let from = !layout.edits(false) && layout.edits(true);
-                        if !layout.edits(!from) {
-                            doc.pass_letter(layout, from);
-                        }
+                        // The first side leads, unless the second alone shows Edit.
+                        doc.pass_letter(layout, !layout.edits(false) && layout.edits(true));
                     }
                 }
             }
@@ -297,7 +294,7 @@ impl State {
                 let (Some(doc), Some(font)) = (docs.get_mut(doc), facts.font) else { return };
                 let owner = layout.owner(*second);
                 let to = to.clone().settled(font);
-                if !layout.edits(owner) {
+                if !doc.has_line(layout, owner) {
                     let desk = doc.desk_mut(owner);
                     (desk.at, desk.visit) = (to, ids.give_as(*visit));
                 }
@@ -305,7 +302,7 @@ impl State {
             }
             Action::Glyph { doc, second, glyph, one } => {
                 let (Some(doc), Some(font)) = (docs.get_mut(doc), facts.font) else { return };
-                if layout.edits(*second) || font.glyph(glyph).is_none() {
+                if doc.has_line(layout, *second) || font.glyph(glyph).is_none() {
                     return;
                 }
                 let desk = doc.desk_mut(*second);
@@ -325,7 +322,7 @@ impl State {
                 let before = Shared::clone(edit);
                 let goes = edit.goes(act);
                 Shared::make_mut(edit).act(act, &mut With { ids: &mut *ids, font, font_step: facts.font_step });
-                let passes = edit.went_on(&before);
+                let passes = edit.leads(&before, act);
                 if !layout.edits(*second) {
                     return;
                 }
@@ -344,7 +341,7 @@ impl State {
             }
             Action::Changed { doc, change } => {
                 let Some(doc) = docs.get_mut(doc) else { return };
-                doc.carry(change, ids);
+                doc.carry(change);
                 doc.follow(layout, ids, false);
             }
         }
@@ -355,6 +352,8 @@ impl DocState {
     /// Brings each side in line with what it shows: with Edit it stands and shows the letter as the line in use does, and a screen
     /// that is linked stands where the other side does. So [`Desk::at`] and [`Desk::glyph`] are what a side shows whatever that
     /// is, and stay as they are when something else takes its place. `went`: somebody went there, and the font did not change.
+    ///
+    /// The place of a line counts before that of the desk, which has it from there.
     fn follow(&mut self, layout: &Layout, ids: &mut Ids, went: bool) {
         for second in [false, true] {
             let desk = self.desk_mut(second);
@@ -370,6 +369,12 @@ impl DocState {
                 (desk.at, desk.visit) = (at, visit);
             }
         }
+    }
+
+    /// Whether a side shows a line of Edit: then its place and letter are those of the line. An Edit that has no texts here has a
+    /// place and a letter as any other screen does.
+    fn has_line(&self, layout: &Layout, second: Second) -> bool {
+        layout.edits(second) && self.desk(second).edit.is_some()
     }
 
     /// The other side goes over to the letter that the side `from` shows, if it is linked to it: an Edit where one of its lines
@@ -388,13 +393,13 @@ impl DocState {
     }
 
     /// Brings all that is of the font in line with it. This is the one place that does.
-    fn carry(&mut self, change: &Change, ids: &mut Ids) {
-        let (before, after) = (&*change.before, &*change.after);
+    fn carry(&mut self, change: &Change) {
+        let (after, names) = (&*change.after, Names::of(&change.renames));
         // A drag remembers its text as it was, with the places and the names of the font from before.
-        if self.passed.differs(after) || !(change.open || change.renames.is_empty()) {
+        if self.passed.differs(after) || !(change.open || names.is_empty()) {
             for edit in self.desks.iter_mut().filter_map(|desk| desk.edit.as_mut()) {
                 if edit.texts().dragged().is_some() {
-                    Shared::make_mut(edit).settle(&mut With { ids: &mut *ids, font: before, font_step: 0 });
+                    Shared::make_mut(edit).settle();
                 }
             }
         }
@@ -404,7 +409,7 @@ impl DocState {
             return;
         }
         for desk in &mut self.desks {
-            let name = names::now(&desk.glyph, &change.renames);
+            let name = names.now(&desk.glyph);
             if name != &*desk.glyph {
                 desk.glyph = Arc::from(name);
             }
@@ -413,21 +418,21 @@ impl DocState {
             }
             if let Some(edit) = &mut desk.edit {
                 let edit = Shared::make_mut(edit);
-                if !change.renames.is_empty() {
-                    edit.rename(&change.renames);
+                if !names.is_empty() {
+                    edit.rename(&names);
                 }
                 edit.drop_gone(after);
             }
         }
-        Shared::make_mut(&mut self.tabs).carry(change);
+        Shared::make_mut(&mut self.tabs).carry(change, &names);
     }
 
     fn carry_places(&mut self, font: &Font, open: bool) {
         let desks = &self.desks;
         let places = || {
             let mut places = Places::default();
-            for desk in desks {
-                places.sides.insert(desk.visit, desk.at.clone());
+            for (second, desk) in [false, true].into_iter().zip(desks) {
+                places.sides.insert((second, desk.visit), desk.at.clone());
                 if let Some(edit) = &desk.edit {
                     edit.texts().note_places(&mut places);
                 }
@@ -435,8 +440,8 @@ impl DocState {
             places
         };
         let Some(way) = Shared::make_mut(&mut self.passed).go(font, open, places) else { return };
-        for desk in &mut self.desks {
-            let noted = way.known().and_then(|places| places.sides.get(&desk.visit));
+        for (second, desk) in [false, true].into_iter().zip(&mut self.desks) {
+            let noted = way.known().and_then(|places| places.sides.get(&(second, desk.visit)));
             desk.at = way.there(font, noted, &desk.at);
             if let Some(edit) = &mut desk.edit {
                 Shared::make_mut(edit).texts_mut().carry_places(way.known(), |noted, at| way.there(font, noted, at));
