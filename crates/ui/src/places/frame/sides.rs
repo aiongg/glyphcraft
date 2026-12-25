@@ -196,3 +196,6 @@ impl Places {
         self.with(app, second, |_, cx| cx.move_to(to));
     }
 }
+
+#[cfg(test)]
+mod tests;

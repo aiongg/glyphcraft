@@ -82,8 +82,8 @@ fn click(t: &mut TestApp, at: egui::Pos2) {
 }
 
 fn place(t: &TestApp) -> (&'static str, String) {
-    let slot = &t.app.places.as_ref().unwrap().first;
-    (slot.place, slot.focus.glyph.to_string())
+    let places = t.app.places.as_ref().unwrap();
+    (places.first.place, places.glyph_of(false).to_string())
 }
 
 /// The points of the first path of `glyph` at the first master.

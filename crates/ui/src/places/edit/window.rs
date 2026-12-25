@@ -130,8 +130,7 @@ impl Led {
         }
         let id = old.weights.get(self.focus.weight)?.drawn.as_ref()?;
         let (was, now) = (old.font.master(id).ok()?, font.master(id).ok()?);
-        let elsewhere =
-            |i: usize| Some(i) != old.along && (axes::design_value(&was.location, i) - axes::design_value(&now.location, i)).abs() > 1e-6;
+        let elsewhere = |i: usize| Some(i) != old.along && (axes::design_value(&was.location, i) - axes::design_value(&now.location, i)).abs() > 1e-6;
         (0..font.axes.len()).any(elsewhere).then(|| weights::beside(font, old.along, &now.location))
     }
 

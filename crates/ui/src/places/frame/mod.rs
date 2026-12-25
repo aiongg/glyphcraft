@@ -844,9 +844,10 @@ impl Places {
             (out, cx.ended, Now { doc: cx.view.doc, glyph: cx.glyph, at: cx.at, picked: cx.picked, passes: cx.passes })
         };
         self.change = change;
+        let open = self.doc.is_some();
         let slot = self.slot_mut(second)?;
         slot.made.insert(place, made);
-        if !edits && self.doc.is_some() {
+        if !edits && open {
             (slot.side.glyph, slot.side.picked) = (now.glyph, now.picked);
         }
         let mut letter = None;

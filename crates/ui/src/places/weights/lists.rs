@@ -26,10 +26,10 @@ use crate::places::kit::panel::{HeadIcon, MenuRow, Row, RowTurn, Section, body_a
 use crate::places::kit::{self, Icon, number};
 use crate::places::shared::doc::Doc;
 use crate::places::shared::scripts;
+use crate::places::shared::stand::Stand;
 use crate::places::shared::weights::Weight;
 use crate::places::tokens::{Look, part};
 use crate::places::used::{self, Thing};
-use crate::places::shared::stand::Stand;
 
 craft::ui::words! {
     /// The words of the lists of the screen Masters.

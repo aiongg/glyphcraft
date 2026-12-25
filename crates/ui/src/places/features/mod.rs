@@ -69,8 +69,8 @@ use super::tokens::{Look, part};
 use super::{Parts, Place, PlaceCx, PlaceDef, Press, used};
 use crate::app::models::font_features::{self, EntryRow, FeaturesModel};
 use crate::app::models::{ProjectCx, Stamp};
-use crate::shell::font_info_tabs::{EntryKey, EntryKind, FeaturesView};
 use crate::places::shared::stand::Stand;
+use crate::shell::font_info_tabs::{EntryKey, EntryKind, FeaturesView};
 
 craft::ui::words! {
     /// The words of Features.

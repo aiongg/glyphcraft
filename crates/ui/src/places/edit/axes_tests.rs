@@ -12,9 +12,9 @@ use serde_json::{Value, json};
 use super::stands::carried;
 use super::texts::{At, RECORD, Spot, TextId};
 use super::{Canvas, Edit, Place, PlaceCx, Reads};
+use crate::places::shared::stand::Stand;
 use crate::places::testing::{OPTICAL, chord, found, go, key, masters, optical, press, sides, swipe, two_axes};
 use crate::testing::TestApp;
-use crate::places::shared::stand::Stand;
 
 /// Where the three lines of [`three`] stand, by weight and optical size, and the masters there.
 const PLACES: [[f64; 2]; 3] = [[100.0, 18.0], [900.0, 6.0], [100.0, 72.0]];
@@ -53,7 +53,7 @@ fn lines_in(side: &crate::places::frame::Slot) -> Vec<Vec<f64>> {
 /// Where the window stands: what every panel, Proof and Compare read.
 fn window(t: &TestApp) -> Vec<f64> {
     let places = t.app.places.as_ref().unwrap();
-    places.doc.as_ref().unwrap().weights[places.first.focus.weight].location.clone()
+    places.view_of(false).unwrap().weight().unwrap().location.clone()
 }
 
 /// The number fields `name`: the id, the place and the number of each, from the top. The last one is that of the strip.
@@ -426,7 +426,7 @@ fn a_letter_asked_for_at_a_place_moves_no_other_line() {
             way(&mut t, letter, at);
             t.frames(8);
             assert_eq!((lines(&t), window(&t)), (lines_then, at.to_vec()), "{name}, {letter} at {at:?}");
-            assert_eq!(&*t.app.places.as_ref().unwrap().first.focus.glyph, letter, "{name}");
+            assert_eq!(&*t.app.places.as_ref().unwrap().glyph_of(false), letter, "{name}");
         }
     }
 }
@@ -444,7 +444,11 @@ fn of_several_lines_with_the_same_word_the_one_at_the_place_is_taken() {
         t.app.places = Some(places);
     }
     fn seen(t: &mut TestApp, item: usize, at: [f64; 2]) {
-        let seen = crate::places::Seen { place: Some(Stand::new(at.to_vec(), None)), word: Some(("no".into(), item)), ..crate::places::Seen::letter(&Arc::from("n")) };
+        let seen = crate::places::Seen {
+            place: Some(Stand::new(at.to_vec(), None)),
+            word: Some(("no".into(), item)),
+            ..crate::places::Seen::letter(&Arc::from("n"))
+        };
         with(t, |cx| cx.open_in_edit(seen));
     }
     type Way = fn(&mut TestApp, [f64; 2]);
@@ -626,7 +630,7 @@ fn undo_goes_to_the_line_at_the_drawing_that_changed() {
     chord(&mut t, "z");
     t.frames(8);
     assert_eq!((lines(&t), window(&t)), (places.map(|at| at.to_vec()).to_vec(), places[0].to_vec()));
-    assert_eq!(&*t.app.places.as_ref().unwrap().first.focus.glyph, "H");
+    assert_eq!(&*t.app.places.as_ref().unwrap().glyph_of(false), "H");
 }
 
 /// The place on every axis is kept with the line. In a font of an older build only the weight counted, and all lines stood at
@@ -767,13 +771,13 @@ fn proof_and_masters_go_where_the_line_in_use_stands() {
 fn an_unlinked_side_stands_by_itself() {
     let mut t = opened(optical(), &three(), json!({"glyph": "n"}));
     go(&mut t, json!({"place": "glyphs", "second": true}));
-    t.app.places.as_mut().unwrap().window.second.as_mut().unwrap().linked = false;
+    t.app.places.as_mut().unwrap().link(false);
     t.frames(3);
     go(&mut t, json!({"place": "glyphs", "second": true, "axes": {"opsz": 72}}));
     t.frames(4);
     let second = |t: &TestApp| {
         let places = t.app.places.as_ref().unwrap();
-        places.doc_of(true).unwrap().weights[places.second.as_ref().unwrap().focus.weight].location.clone()
+        places.view_of(true).unwrap().weight().unwrap().location.clone()
     };
     assert_eq!((window(&t), second(&t)), (PLACES[0].to_vec(), vec![100.0, 72.0]));
     go(&mut t, json!({"place": "edit", "glyph": "h", "fit": false}));
@@ -781,7 +785,7 @@ fn an_unlinked_side_stands_by_itself() {
     assert_eq!((window(&t), second(&t)), (PLACES[1].to_vec(), vec![100.0, 72.0]));
     assert_eq!(lines(&t), PLACES);
     // Linked again, it holds what the first side does.
-    t.app.places.as_mut().unwrap().window.second.as_mut().unwrap().linked = true;
+    t.app.places.as_mut().unwrap().link(true);
     t.frames(4);
     assert_eq!((window(&t), second(&t)), (PLACES[1].to_vec(), PLACES[1].to_vec()));
     assert_eq!(lines(&t), PLACES);

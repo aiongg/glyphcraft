@@ -129,7 +129,8 @@ one comes back to the window.
 ## Rules
 
 - **State lives in your struct**, one value per slot of the window. No globals, no fixed egui ids: start ids from
-  `cx.slot`. Letter and weight are `cx.focus`; change the letter with `cx.hold(name)`.
+  `cx.slot`. The letter is `cx.glyph`; change it with `cx.hold(name)`, or `cx.hold_several(name)` where
+  several are chosen. The one a person picked opens in Edit when one goes there by the bar.
 - **Read through `cx.view`**: `get(name)` is the letter at the held weight, `at(i)` the font at another weight, `doc`
   the font with its weights, order and facts. A letter between two drawings arrives one pass later, so ask
   `doc.font.glyph(name)` whether it exists. Shaped lines come from `cx.lines(&ask)`, which never waits for a font to be
@@ -148,17 +149,21 @@ one comes back to the window.
   You cannot lose it: any other command, another letter, weight or place, an undo, a save and closing the window make it
   an undo step first and then call your `settle`. Forget the drag there, or a button still held begins it again.
   `cx.changing()` says whether it is still open.
-- **One row of weights.** Change the weight with `cx.hold_weight`. The strip at the bottom (`frame/weights_row.rs`, its
+- **One place on the axes** for each side of the window (`frame/sides.rs`). `cx.stand()` says where that is, as a value on every
+  axis and the master there (`shared/stand.rs`); `cx.move_to(stand)` and `cx.move_to_master(id)` go elsewhere. What is
+  read from `cx.view` in the rest of the pass is of the new place, but for a line that is led along a further axis: that goes
+  after the pass. Edit stands where its line in use does, and so does a screen
+  that is linked beside it: `cx.is_led()` says so, and `move_to` then moves that line. Any other screen has the place of its
+  side, and two linked screens share one. Whatever changes what shows where goes through `Places::hand_over`, so that no side
+  jumps. `cx.go_at(place, stand, at)` opens another place at a stand and moves no line.
+- **One row of weights.** The strip at the bottom (`frame/weights_row.rs`, its
   axes in `frame/scales.rs`) shows every axis the font has drawings along in the same way: a head with name, number and
   reset, the held letter at every stop, a track. As many axes as fit stand open, the rest with head and track only; a press
   on a head opens its axis and closes the one unused longest. Animate Axes leads the axis used last to both ends and back,
   and every text and place that follows the held weight goes along. The stops of the row's own axis are the weights in
-  `doc.weights`; those of a further axis are the places where something is drawn. A further axis moves the row of
-  this side of the window, and of the other one while the two are linked: `doc.weights` and `doc.start` go along, and the held weight stays as heavy. In Edit
-  the line in use goes along and no other ([`ui-canvas.md`](ui-canvas.md)). Don't make such a
-  control in a place. A place on the axes that is no weight of the row is held with `cx.hold_at(location)`, a drawing with
-  `cx.hold_drawing(master)`; both move the row there after the pass. `cx.hold_view(view)` does it at once, for a
-  weight of a row that stands elsewhere: what is read from `cx.view` in the rest of the pass is of that weight. `doc.scales` says where the row stands, `doc.names`
+  `doc.weights`; those of a further axis are the places where something is drawn. Along a further axis `doc.weights` and
+  `doc.start` go along, and the held weight stays as heavy. In Edit the line in use goes along and no other
+  ([`ui-canvas.md`](ui-canvas.md)). Don't make such a control in a place. `doc.scales` says where the row stands, `doc.names`
   what it calls each weight. Between the drawings of a further axis everything is calculated and cannot be drawn on.
   "Every weight" means those of the row. While one looks at a place between two weights, the row has one more, named by its
   number, at `doc.passing`; it goes once nobody holds it. Keep no place of a weight in the row over a pass: keep its
@@ -409,8 +414,8 @@ the ranking by speakers are the owner's decision; keep them.
 ## Known limits
 
 - **One way leads to drawing** (`PlaceCx::open_in_edit`). A place hands it what the person looked at (`Seen`): the letters in
-  the form they show in, the word, the features it is set with, the drawing, and the tool Edit opens with; the held weight
-  goes along by itself. Edit puts the word, or several letters side by side, into a line of its own unless a text there has the word.
+  the form they show in, the word, the features it is set with, the drawing, and the tool Edit opens with; the place
+  on the axes goes along by itself. Edit puts the word, or several letters side by side, into a line of its own unless a text there has the word.
   An Edit that already shows beside takes the letters itself.
 - **Escape in Edit leads back** to a place that `returns`, once nothing is selected, and only when something pressed there led
   to Edit. Who came by the bar stays: Escape lets go of the selection, then of the letter.

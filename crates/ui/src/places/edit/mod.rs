@@ -99,7 +99,7 @@ use super::shared::store::{Lacks, View};
 use super::shared::weights::Weight;
 use super::shared::words::Words;
 use super::tokens::{Look, font, gap, size};
-use super::{Place, PlaceCx, PlaceDef, Press, Reads, Why};
+use super::{Place, PlaceCx, PlaceDef, Press, Reads};
 use crate::app::catalog::SELECT_TOOL;
 use crate::app::timing::time;
 use crate::canvas::color::swatch;
@@ -107,6 +107,7 @@ use crate::canvas::text::TEXT_TOOL;
 use crate::canvas::tokens as canvas_tokens;
 use crate::dialogs::windows::modal_open;
 use crate::places::used;
+use window::Why;
 
 craft::ui::words! {
     /// The words of Edit.

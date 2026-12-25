@@ -10,10 +10,10 @@ use super::frame::{self, Places, arrange};
 use super::{moved, used};
 use crate::app::GlyphCraftApp;
 use crate::app::clipboard::PasteKind;
+use crate::places::shared::stand::Stand;
 use crate::shell::commands::{Module, UiCommand};
 use crate::shell::dock::PanelId;
 use crate::shell::params::{flag, quoted, string};
-use crate::places::shared::stand::Stand;
 
 /// The setting that opens the new window instead of the old one.
 pub const SETTING: &str = "appearance.newWindow";

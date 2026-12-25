@@ -24,11 +24,11 @@ use crate::places::shared::doc::Doc;
 use crate::places::shared::line::{Line, Stage};
 use crate::places::shared::missing;
 use crate::places::shared::part_names::PartWords;
+use crate::places::shared::stand::Stand;
 use crate::places::shared::weights::{self, APART, Weight};
 use crate::places::tokens::{Look, font, gap, size};
 use crate::places::weights::{WeightsWords, add, fill, names};
 use crate::places::{Place, PlaceCx, edit};
-use crate::places::shared::stand::Stand;
 
 /// The least room of a stop at the usual size of words, and the room that is asked for it; more stops than fit scroll with
 /// the held one.

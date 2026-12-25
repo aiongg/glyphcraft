@@ -14,10 +14,10 @@ use super::{Of, Thing};
 use crate::places::PlaceCx;
 use crate::places::kit::panel::{Choice, Kind, List, Number, Section, Text, follow, row, switch, what};
 use crate::places::shared::scripts;
+use crate::places::shared::stand::Stand;
 use crate::places::shared::weights::Weight;
 use crate::places::tokens::Look;
 use crate::places::weights::{family, names};
-use crate::places::shared::stand::Stand;
 
 craft::ui::words! {
     /// The words of the form of a style.

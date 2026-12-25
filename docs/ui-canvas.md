@@ -10,7 +10,7 @@ Edit is the place where one types, draws, spaces and kerns on the same texts. Th
 - **One letter is held** (`Canvas::held`), by what was typed (`Spot`), so it stays the same through edits and layout, also
   when its character goes to another glyph or to none. It is the letter open for drawing, the one Space moves, and Kern's
   gap is the one before it as one reads (`Line::gap_of`).
-  `cx.focus` follows: its name, and the place of its line on the axes. After Escape no letter is held (`Canvas::let_go`) until one is
+  `cx.glyph` and `cx.stand()` follow: its name, and the place of its line on the axes. After Escape no letter is held (`Canvas::let_go`) until one is
   pressed or asked for.
 - **A weight pressed in the row** goes to the text of the held letter. If its line has a weight of its own, the line of the
   pressed weight is held instead; without such a line, the held line goes there.
@@ -494,7 +494,7 @@ letter in its word (`Canvas::go_in_word`) and for a pair (`Kern::go_to`; a pair 
 has is offered). A master that is chosen without a letter, on the strip, in Properties, Glyphs or Masters, moves the line in
 use. A letter or a line taken into use in the Edit of one side moves no line of a linked Edit on the other: that one shows the
 letter in a line of its own that stands there, or offers it (`Canvas::show_too`). The window says which of the three it was
-(`Focus::why`, noted by `PlaceCx::hold` and `PlaceCx::hold_line`; `Canvas::meant` reads it). Undo of a change out of sight
+(`edit/window.rs`, `Focus::why`; `Canvas::meant` reads it). Undo of a change out of sight
 goes to a line at the drawing that changed.
 
 **Every weight of a letter** (Show All Masters, `Canvas::offer_weights`) is an offered text too: one line for each weight of

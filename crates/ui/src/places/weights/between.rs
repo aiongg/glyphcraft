@@ -11,8 +11,8 @@ use crate::places::PlaceCx;
 use crate::places::edit::space::links::{self, Entered};
 use crate::places::kit::{self, number};
 use crate::places::shared::line::Side;
-use crate::places::tokens::{Look, size};
 use crate::places::shared::stand::Stand;
+use crate::places::tokens::{Look, size};
 
 /// The room of the slider, wide and narrow.
 const TRACK: [f32; 2] = [220.0, 120.0];

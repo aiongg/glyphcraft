@@ -26,10 +26,10 @@ use crate::places::proof::effects;
 use crate::places::proof::set::Shapers;
 use crate::places::shared::axis_names;
 use crate::places::shared::language_list::{self, Finder, Listing, key_of};
+use crate::places::shared::stand::Stand;
 use crate::places::shared::turned;
 use crate::places::shared::weights::{Scale, run};
 use crate::places::tokens::part;
-use crate::places::shared::stand::Stand;
 
 /// The form shows. Until then the place shows what it did before.
 pub const READY: bool = true;

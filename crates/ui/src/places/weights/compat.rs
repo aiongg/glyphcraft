@@ -22,10 +22,10 @@ use crate::canvas::paint::nodes::{dashed_ring, start_mark};
 use crate::places::edit::checks::blending;
 use crate::places::kit::panel::{HeadIcon, MenuRow, Row, RowTurn, Section, body_and_foot, context_menu, empty, foot, list, tabs};
 use crate::places::kit::{self, Icon, icon, number, press};
+use crate::places::shared::stand::Stand;
 use crate::places::shared::weights::Weight;
 use crate::places::tokens::{Look, font, gap, part, size};
 use crate::places::{PlaceCx, Seen};
-use crate::places::shared::stand::Stand;
 
 craft::ui::words! {
     /// The words of the panel Compatibility.

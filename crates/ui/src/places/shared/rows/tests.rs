@@ -10,8 +10,8 @@ use glyphcraft_model::Font;
 use serde_json::json;
 
 use super::*;
-use crate::places::testing::{font_at, n_at};
 use crate::places::shared::stand::Stand;
+use crate::places::testing::{font_at, n_at};
 
 /// The store over a font, as the window has it.
 struct Desk {

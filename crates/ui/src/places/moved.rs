@@ -149,7 +149,7 @@ mod tests {
             go(&mut t, json!({ "place": old }));
             t.frames(3);
             let places = t.app.places.as_ref().unwrap();
-            assert_eq!((places.first.place, &*places.first.focus.glyph), ("edit", "o"), "{old}");
+            assert_eq!((places.first.place, &*places.glyph_of(false)), ("edit", "o"), "{old}");
             assert!(places.dock.is_open(panel), "{old}");
         }
     }
@@ -169,7 +169,11 @@ mod tests {
                 t.frames(3);
                 let places = t.app.places.as_ref().unwrap();
                 let first = &places.first;
-                assert_eq!((first.place, first.made["edit"].held_tool(), &*first.focus.glyph, first.focus.weight), ("edit", tool, "o", 2), "{old}");
+                assert_eq!(
+                    (first.place, first.made["edit"].held_tool(), &*places.glyph_of(false), places.view_of(false).unwrap().weight),
+                    ("edit", tool, "o", 2),
+                    "{old}"
+                );
             }
         }
         // A tool that is named goes first.

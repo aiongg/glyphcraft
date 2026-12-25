@@ -1,6 +1,5 @@
 //! New Glyph: a window over any place with one field, which takes a name, a character or a code.
 
-use std::rc::Rc;
 use std::sync::Arc;
 
 use craft::ui::runtime::env::Env;
@@ -16,7 +15,6 @@ use crate::places::kit::panel::{self, Button, DialogPress, Text};
 use crate::places::kit::say;
 use crate::places::properties::p02_glyph::shown_code;
 use crate::places::shared::cell::{self, Cell};
-use crate::places::shared::store::View;
 use crate::places::tokens::{Look, font, part};
 
 const WIDE: f32 = 360.0;

@@ -538,7 +538,8 @@ fn drawings(t: &TestApp) -> Vec<(String, Vec<f64>)> {
 /// Where one looks, and what is drawn there.
 fn looks_at(t: &TestApp) -> (Vec<f64>, Option<String>) {
     let places = t.app.places.as_ref().unwrap();
-    let weight = &places.doc.as_ref().unwrap().weights[places.first.focus.weight];
+    let view = places.view_of(false).unwrap();
+    let weight = view.weight().unwrap();
     (weight.location.clone(), weight.drawn.clone())
 }
 
@@ -1198,7 +1199,7 @@ fn a_master_of_another_width_is_the_drawing_that_opens_from_its_row() {
     go(&mut t, json!({"place": "weights", "glyph": "n", "weight": 0, "view": "masters"}));
     let held = |t: &TestApp| {
         let places = t.app.places.as_ref().unwrap();
-        (places.first.place, places.doc.as_ref().unwrap().weights[places.first.focus.weight].drawn.clone())
+        (places.first.place, places.view_of(false).unwrap().weight().unwrap().drawn.clone())
     };
     click(&mut t, "Master Narrow Regular");
     assert_eq!(held(&t), ("weights", Some("m03".into())));

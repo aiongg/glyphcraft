@@ -22,9 +22,9 @@ use crate::places::kit::panel::{
     Button, Choice, HeadIcon, List, MenuRow, Row, RowTurn, Section, banner, body_and_foot, context_menu, empty, foot, long_list, one, row,
 };
 use crate::places::shared::pan;
+use crate::places::shared::stand::Stand;
 use crate::places::tokens::{Look, part};
 use crate::places::{PlaceCx, Press, Seen, features, inset, weights};
-use crate::places::shared::stand::Stand;
 
 pub const DEF: PanelDef =
     PanelDef::new("edit.compare", |w| &w.edit_compare, |w| &w.edit_compare_for, "compare", Stands::Window(None), Body::Own(show)).menu(rows, picked);

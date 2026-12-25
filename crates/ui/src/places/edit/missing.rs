@@ -23,10 +23,10 @@ use crate::places::shared::cell;
 use crate::places::shared::doc::Doc;
 use crate::places::shared::missing::{Against, Cause, Kind, Told, styles_of};
 use crate::places::shared::part_names::{MARKER, Part, PartWords};
+use crate::places::shared::stand::Stand;
 use crate::places::shared::weights::Weight;
 use crate::places::tokens::{Look, bold, font, part, size};
 use crate::places::{PlaceCx, weights};
-use crate::places::shared::stand::Stand;
 
 /// Most styles, and most parts, that are named; of more there is the number.
 const NAMED: usize = 3;

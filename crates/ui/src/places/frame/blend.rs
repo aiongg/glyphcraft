@@ -17,13 +17,13 @@ use serde_json::json;
 use super::{FrameWords, Places};
 use crate::app::GlyphCraftApp;
 use crate::places::kit::{self, Icon, icon, press};
+use crate::places::shared::stand::Stand;
 use crate::places::tokens::{Look, gap, size};
 use crate::places::weights::WeightsWords;
 use crate::places::weights::again::{self, Again};
 use crate::places::weights::faults::{self, Fault};
 use crate::places::weights::pane::Telling;
 use crate::places::{Place, PlaceCx, edit, weights};
-use crate::places::shared::stand::Stand;
 
 /// A drawing that does not blend.
 #[derive(Clone, Debug)]
