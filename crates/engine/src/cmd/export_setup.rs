@@ -2,13 +2,14 @@
 //! instances, and the folder design apps read fonts from. Rows: `font.instance.variableFontSettings`,
 //! `font.instance.editVariableFontSetting`, `filter.addToExport`, `file.designAppsFontFolder`.
 
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
 use glyphcraft_compile::var::names::{FILE_NAME, VARIABLE_FILE_NAME, variable_names};
 use glyphcraft_fontinfo::{MAX_FIELD_BYTES, MAX_FILTER_STRINGS, MAX_INSTANCES, target};
 use glyphcraft_interp::designspace::variable_settings;
 use glyphcraft_interp::params::{DISABLE_MASTERS, disabled_masters, names_master, set_disabled_masters};
-use glyphcraft_model::{Font, Instance, Master, Param, plist};
+use glyphcraft_model::{Font, Instance, Master, Param, Shape, plist};
 use glyphcraft_pathops::filters::{self, Args, FilterString};
 use serde_json::{Map, json};
 
@@ -22,6 +23,8 @@ const VARIABLE: &str = "variable";
 const DEFAULT_NAME: &str = "Regular";
 const FILTER: &str = "Filter";
 const PRE_FILTER: &str = "PreFilter";
+/// Most glyphs a warning names.
+const MAX_NAMED: usize = 8;
 /// Most steps of one change that are turned into filter strings.
 const MAX_STEPS: usize = MAX_FILTER_STRINGS * 4;
 
@@ -239,7 +242,7 @@ enum Kept {
 /// Parameters that name what a command changes: a filter string has its own scoping.
 const TARGETS: [&str; 4] = ["glyph", "glyphs", "layer", "layers"];
 
-fn translate(s: &Session, command: &str, params: &Value, warnings: &mut Vec<String>) -> Result<Kept> {
+fn translate(s: &Session, command: &str, params: &Value, only: Option<&HashSet<&str>>, warnings: &mut Vec<String>) -> Result<Kept> {
     let p = Params::new("filter.addToExport", params)?;
     let cannot = || p.bad(format!("`{command}` cannot run at export"));
     let sidebearing = |left: bool| -> Result<Kept> {
@@ -253,7 +256,7 @@ fn translate(s: &Session, command: &str, params: &Value, warnings: &mut Vec<Stri
             if let Some(text) = p.opt_str("string")? {
                 return Ok(Kept::Transform(parse_transformations(text).map_err(|e| p.bad(e))?));
             }
-            let (t, warning) = matching_export(s, &transformations_from_params(&p)?);
+            let (t, warning) = matching_export(s, &transformations_from_params(&p)?, only);
             warnings.extend(warning.map(str::to_string));
             Ok(Kept::Transform(t))
         }
@@ -274,9 +277,36 @@ fn translate(s: &Session, command: &str, params: &Value, warnings: &mut Vec<Stri
     }
 }
 
+/// Whether `t` changes sidebearings and nothing else.
+fn sides_only(t: &Transformations) -> bool {
+    *t == Transformations { lsb: t.lsb, rsb: t.rsb, ..Transformations::default() }
+}
+
+/// The exported glyphs that are not in `include` and are built, through components, from one that is.
+fn built_from<'f>(font: &'f Font, include: &HashSet<&str>) -> Vec<&'f str> {
+    let mut users: HashMap<&str, Vec<&str>> = HashMap::new();
+    for glyph in font.glyphs.iter() {
+        for shape in glyph.layers.iter().flat_map(|layer| layer.shapes.iter()) {
+            if let Shape::Component(component) = shape {
+                users.entry(component.glyph.as_str()).or_default().push(glyph.name.as_str());
+            }
+        }
+    }
+    let mut todo: Vec<&str> = include.iter().copied().collect();
+    let mut reached: HashSet<&str> = HashSet::new();
+    while let Some(name) = todo.pop() {
+        for &user in users.get(name).into_iter().flatten() {
+            if reached.insert(user) {
+                todo.push(user);
+            }
+        }
+    }
+    let left = |name: &&str| reached.contains(name) && !include.contains(name);
+    font.glyphs.iter().filter(|glyph| glyph.export).map(|glyph| glyph.name.as_str()).filter(left).collect()
+}
+
 /// The filter strings of `kept`: a change of the left sidebearing and one of the right that follow each other become one.
 fn strings(mut kept: Vec<Kept>, include: &[String], p: &Params) -> Result<Vec<String>> {
-    let sides_only = |t: &Transformations| *t == Transformations { lsb: t.lsb, rsb: t.rsb, ..Transformations::default() };
     let mut merged: Vec<Kept> = Vec::new();
     for next in kept.drain(..) {
         if let (Some(Kept::Transform(last)), Kept::Transform(next)) = (merged.last_mut(), &next)
@@ -346,11 +376,25 @@ fn add_to_export(s: &mut Session, v: &Value) -> Result<Value> {
     let mut warnings = Vec::new();
     let mut kept = Vec::new();
     let none = Value::Object(Map::new());
+    let only: Option<HashSet<&str>> = (!include.is_empty()).then(|| include.iter().map(String::as_str).collect());
     for step in steps {
         let command = step.get("command").and_then(Value::as_str).ok_or_else(|| p.bad("a step needs its `command`"))?;
-        kept.push(translate(s, command, step.get("params").unwrap_or(&none), &mut warnings)?);
+        kept.push(translate(s, command, step.get("params").unwrap_or(&none), only.as_ref(), &mut warnings)?);
     }
     warnings.dedup();
+    // A filter limited to some glyphs runs after components are drawn out, so a glyph built from one of them keeps its
+    // shape. Sidebearings leave such glyphs as they are also where the steps are run by hand.
+    if let Some(only) = &only
+        && kept.iter().any(|one| !matches!(one, Kept::Transform(t) if sides_only(t)))
+    {
+        let left = built_from(s.font()?, only);
+        if !left.is_empty() {
+            let named: Vec<&str> = left.iter().take(MAX_NAMED).copied().collect();
+            let more = left.len().saturating_sub(named.len());
+            let more = if more > 0 { format!(" and {more} more") } else { String::new() };
+            warnings.push(format!("unchanged in the files, because the filter does not name them: {}{more}", named.join(", ")));
+        }
+    }
     let filters = strings(kept, &include, &p)?;
     let font = s.font()?;
     let (unchanged, changed): (Vec<usize>, Vec<usize>) =
