@@ -591,7 +591,7 @@ fn checked(app: &GlyphCraftApp, params: &Map<String, Value>) -> Option<Vec<Strin
     let font = app.session.interaction_start().or_else(|| app.session.font().ok())?;
     let id = params.get("layer")?.as_str()?;
     let layer = font.glyph(name)?.layers.iter().find(|l| l.id == id)?;
-    let selection = &app.tools.selection;
+    let selection = &app.view.selected().selection;
     let (1, Some((shape, node))) = (selection.len(), selection.points.first()) else { return None };
     if !layer.parts(LayerSide::Foreground).path(*shape)?.nodes.get(*node)?.on_curve() {
         return None;

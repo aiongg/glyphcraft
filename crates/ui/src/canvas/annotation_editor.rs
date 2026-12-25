@@ -63,7 +63,7 @@ pub fn after_tool_run(app: &mut GlyphCraftApp, id: &str, params: &Value) {
     let Ok(font) = app.session.font() else { return };
     let Some(layer) = target.layer_in(font) else { return };
     let annotations = layer.parts(target.side).annotations;
-    let index = match app.tools.selection.annotations.iter().copied().collect::<Vec<_>>().as_slice() {
+    let index = match app.view.selected().selection.annotations.iter().copied().collect::<Vec<_>>().as_slice() {
         [one] => *one,
         _ => annotations.len().saturating_sub(1),
     };

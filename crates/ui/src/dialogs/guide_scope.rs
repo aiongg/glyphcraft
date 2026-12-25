@@ -133,7 +133,9 @@ mod tests {
         let mut app = GlyphCraftApp::with_edit_tab(s, Arc::new(Host::builder(APP).build()));
         app.sent.push(Msg::View(ViewMsg::SelectGlyph("A".into())));
         app.drain();
-        app.tools.selection.guides.insert(GuideRef { scope: GuideScope::Global, index: 0 });
+        app.edit_selected(|selected| {
+            selected.selection.guides.insert(GuideRef { scope: GuideScope::Global, index: 0 });
+        });
         (app, master)
     }
 

@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 use super::palette::Targets;
 use super::{ProjectCx, Stamp};
 use crate::canvas::color::knobs::selected_paths;
-use crate::canvas::tools::{Tools, scene, targets};
+use crate::canvas::tools::{scene, targets};
 
 /// A colour as four unmultiplied bytes: red, green, blue, alpha.
 pub type Rgba8 = [u8; 4];
@@ -150,13 +150,14 @@ pub struct AttributesModels {
 }
 
 /// Projects the Attributes model when the stamp or the selection moved.
-pub fn project(models: &mut AttributesModels, cx: &mut ProjectCx<'_>, tools: &Tools, stamp: Stamp) {
-    let key = (stamp, tools.selection.clone());
+pub fn project(models: &mut AttributesModels, cx: &mut ProjectCx<'_>, stamp: Stamp) {
+    let selection = &cx.view.selected().selection;
+    let key = (stamp, selection.clone());
     if models.seen.as_ref() == Some(&key) {
         return;
     }
     models.seen = Some(key);
-    super::set(&mut models.attributes, attributes(cx, &tools.selection).unwrap_or_default());
+    super::set(&mut models.attributes, attributes(cx, selection).unwrap_or_default());
 }
 
 fn attributes(cx: &ProjectCx<'_>, selection: &Selection) -> Option<AttributesModel> {

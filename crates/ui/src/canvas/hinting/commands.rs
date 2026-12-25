@@ -143,12 +143,12 @@ fn step(app: &mut GlyphCraftApp, forward: bool) -> Result<(), String> {
     if !marks.shown {
         return Err("turn on View › Show Hints and edit a glyph first".into());
     }
-    let selected = marks.selected(&app.tools.selection);
+    let selected = marks.selected(&app.view.selected().selection);
     let from = if forward { selected.last() } else { selected.first() };
     let from = *from.ok_or("select a hint first")?;
     let count = marks.hints.len();
     let next = if forward { from.saturating_add(1).checked_rem(count).unwrap_or(0) } else { from.checked_sub(1).unwrap_or(count.saturating_sub(1)) };
-    app.tools.selection = Selection::from_items([Item::Hint(next)]);
+    app.select(Selection::from_items([Item::Hint(next)]));
     Ok(())
 }
 
@@ -303,7 +303,7 @@ fn review(app: &mut GlyphCraftApp, params: &Value) -> Result<(), String> {
         && target.glyph == review.glyph
         && target.layer == review.layer
     {
-        app.tools.selection = Selection::from_items([Item::Hint(hint)]);
+        app.select(Selection::from_items([Item::Hint(hint)]));
     }
     Ok(())
 }

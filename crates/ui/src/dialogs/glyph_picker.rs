@@ -369,7 +369,7 @@ fn targets(app: &GlyphCraftApp, p: &Value, purpose: Purpose) -> Result<Map<Strin
     let font = app.session.font().map_err(|e| e.to_string())?;
     // The glyph behind Font View is not being edited.
     let edit_view = !app.font_view_shows();
-    let shown = if edit_view { scene(font, app.session.glyph_data().ok().as_deref(), &app.view, app.tools.focus.as_ref()) } else { None };
+    let shown = if edit_view { scene(font, app.session.glyph_data().ok().as_deref(), &app.view, app.view.selected().focus.as_ref()) } else { None };
     let glyph = match string(p, "glyph")? {
         Some(g) => g.to_string(),
         None => shown.as_ref().map(|s| s.glyph.clone()).ok_or("no glyph is being edited: give `glyph`")?,
@@ -392,7 +392,7 @@ fn targets(app: &GlyphCraftApp, p: &Value, purpose: Purpose) -> Result<Map<Strin
         m.insert("matchLayers".into(), Value::Bool(false));
     }
     // The selection belongs to the layer the canvas shows.
-    let selection = edited.filter(|l| l.id == layer.id).map(|_| &app.tools.selection);
+    let selection = edited.filter(|l| l.id == layer.id).map(|_| &app.view.selected().selection);
     let points: Vec<(usize, usize)> = selection.map(|s| s.points.iter().copied().collect()).unwrap_or_default();
     let list = |key: &str| -> Result<Option<Value>, String> {
         match p.get(key).filter(|v| !v.is_null()) {

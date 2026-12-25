@@ -858,7 +858,7 @@ mod tests {
         let (count, width) = before[0];
         assert_eq!((steps(&t), n(&t)), (done + 1, vec![(count + 1, width), before[1]]), "{}", t.app.status);
         assert_eq!(height(&t), 1000.0, "as high as the letters with ascender and descender");
-        assert_eq!(t.app.tools.selection.shapes.iter().copied().collect::<Vec<_>>(), [count]);
+        assert_eq!(t.app.view.selected().selection.shapes.iter().copied().collect::<Vec<_>>(), [count]);
         assert_eq!(t.app.places.as_ref().unwrap().active().place, crate::places::edit::DEF.id);
 
         show(&mut t, "part", &["home.svg"]);

@@ -296,7 +296,7 @@ impl Nodes {
             Mark::Number(node) => (node < path.nodes.len()).then_some(node),
         };
         if let Some(node) = node {
-            cx.old_window().tools.selection = Selection::from_items([Item::Point(again.shape, node)]);
+            cx.old_window().select(Selection::from_items([Item::Point(again.shape, node)]));
             ui.ctx().request_repaint();
         }
     }

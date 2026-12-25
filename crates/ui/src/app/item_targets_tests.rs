@@ -34,7 +34,7 @@ fn app() -> GlyphCraftApp {
 }
 
 fn choose(app: &mut GlyphCraftApp, items: impl IntoIterator<Item = Item>) {
-    app.tools.selection = Selection::from_items(items);
+    app.select(Selection::from_items(items));
     app.status.clear();
     app.drain();
 }

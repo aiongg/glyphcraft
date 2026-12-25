@@ -130,7 +130,7 @@ pub fn refresh(app: &mut GlyphCraftApp) {
 
 /// What to show a cloud for; `None` for no cloud.
 fn key(app: &GlyphCraftApp) -> Option<Key> {
-    let anchors: Vec<String> = app.tools.selection.anchors.iter().filter(|a| !a.starts_with('_')).take(MAX_ANCHORS).cloned().collect();
+    let anchors: Vec<String> = app.view.selected().selection.anchors.iter().filter(|a| !a.starts_with('_')).take(MAX_ANCHORS).cloned().collect();
     let one = app.places.is_some() && !app.session.view_switches().mark_cloud;
     let off = match app.places {
         Some(_) => one && app.session.interaction().is_some(),

@@ -65,7 +65,7 @@ fn drawn() -> TestApp {
 
 fn hold(t: &mut TestApp, glyph: &str, items: &[Item]) {
     go(t, json!({"place": "edit", "glyph": glyph}));
-    t.app.tools.selection = Selection::from_items(items.to_vec());
+    t.app.select(Selection::from_items(items.to_vec()));
 }
 
 /// The command the door `id` sends, or why it is refused, which the grey row says as well.
@@ -175,7 +175,7 @@ fn a_door_that_is_off_says_why() {
     t.app.view.tool = crate::canvas::text::TEXT_TOOL;
     assert_eq!(ask(&mut t, ADD), no(SELECT));
     go(&mut t, json!({"place": "glyphs", "glyph": "i"}));
-    t.app.tools.selection = Selection::from_items([FOOT]);
+    t.app.select(Selection::from_items([FOOT]));
     assert_eq!(ask(&mut t, ADD), no(SELECT));
 
     let mut old = TestApp::with(font());
@@ -288,7 +288,7 @@ fn the_side_and_the_font_in_front_count() {
     go(&mut t, json!({"place": "edit", "glyph": "l", "second": true}));
     t.app.places.as_mut().unwrap().on_second = true;
     t.frames(4);
-    t.app.tools.selection = Selection::from_items([CAP]);
+    t.app.select(Selection::from_items([CAP]));
     let step = ask(&mut t, ADD).unwrap().params["step"].clone();
     assert_eq!((&step["part"], &step["source"]), (&json!("_cap.flat"), &json!("l")));
 

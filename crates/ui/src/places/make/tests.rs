@@ -59,7 +59,7 @@ fn nodes(at: &[usize]) -> Vec<Item> {
 
 fn hold(t: &mut TestApp, glyph: &str, items: Vec<Item>) {
     go(t, json!({"place": "edit", "glyph": glyph}));
-    t.app.tools.selection = Selection::from_items(items);
+    t.app.select(Selection::from_items(items));
 }
 
 /// Runs frames until the answer for what is selected is there: it is worked out on another thread.
@@ -201,7 +201,7 @@ fn the_part_is_selected_and_can_go_to_other_glyphs() {
         let font = t.app.session.font().unwrap();
         assert!(font.glyph(part).is_some(), "{part}");
         assert_eq!(edited_glyph(font, &t.app.view), Some(glyph));
-        let selection = &t.app.tools.selection;
+        let selection = &t.app.view.selected().selection;
         let held = if part.starts_with("_part") { &selection.shapes } else { &selection.hints };
         assert_eq!((held.len(), selection.points.len()), (1, 0), "{glyph}: {selection:?}");
         assert!(said(&mut t).to_string().contains(words), "{glyph}: {}", said(&mut t));

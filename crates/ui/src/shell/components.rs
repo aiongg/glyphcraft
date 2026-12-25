@@ -147,7 +147,8 @@ fn index(p: &Value, key: &str) -> Result<Option<usize>, String> {
 /// The edited glyph and the layer the canvas shows.
 fn edited(app: &GlyphCraftApp) -> Result<(String, String, LayerSide), String> {
     let font = app.session.font().map_err(|e| e.to_string())?;
-    let scene = scene(font, app.session.glyph_data().ok().as_deref(), &app.view, app.tools.focus.as_ref()).ok_or("no glyph is being edited")?;
+    let scene =
+        scene(font, app.session.glyph_data().ok().as_deref(), &app.view, app.view.selected().focus.as_ref()).ok_or("no glyph is being edited")?;
     Ok((scene.glyph.clone(), scene.layer_id.clone(), scene.side))
 }
 
@@ -219,7 +220,8 @@ fn base_asked(app: &GlyphCraftApp, p: &Value) -> Result<(String, Option<CopyIn>)
         Some(Shape::Component(c)) => Some(c.glyph.as_str()),
         _ => None,
     };
-    let selected: Vec<usize> = app.tools.selection.shapes.iter().copied().filter(|&i| edits == Some(side) && base_of(i).is_some()).collect();
+    let selected: Vec<usize> =
+        app.view.selected().selection.shapes.iter().copied().filter(|&i| edits == Some(side) && base_of(i).is_some()).collect();
     let component = match (given, named) {
         (Some(i), _) => {
             let base = base_of(i).ok_or_else(|| format!("shape {i} is not a component of the edited layer"))?;
@@ -371,7 +373,7 @@ fn show_smart_component(app: &mut GlyphCraftApp, p: &Value) -> Result<(), String
         None => {
             let (glyph, shown, edited_side) = edited(app)?;
             let layer = layer_of(app, font, &glyph, Some(string(p, "layer")?.unwrap_or(&shown)))?;
-            let selected: Vec<usize> = app.tools.selection.shapes.iter().copied().collect();
+            let selected: Vec<usize> = app.view.selected().selection.shapes.iter().copied().collect();
             (glyph, layer, side.unwrap_or(edited_side), Some(selected))
         }
     };

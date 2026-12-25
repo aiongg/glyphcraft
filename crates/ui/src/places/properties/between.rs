@@ -145,7 +145,7 @@ mod tests {
         let font = t.app.session.font().unwrap();
         let Shape::Path(path) = &font.glyph("n").unwrap().layer(&layer).unwrap().shapes[0] else { panic!("no path") };
         assert!(path.nodes[0].on_curve());
-        t.app.tools.selection = Selection::from_items([Item::Point(0, 0)]);
+        t.app.select(Selection::from_items([Item::Point(0, 0)]));
         t.frames(6);
 
         let all = t.ok("ui.elements", json!({"limit": 2000}));

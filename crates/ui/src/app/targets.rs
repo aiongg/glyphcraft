@@ -138,8 +138,8 @@ pub(crate) fn choice(app: &GlyphCraftApp) -> Value {
             out.insert("layer".into(), json!(layer.id));
         }
         out.insert("side".into(), json!(if view.edits_background() { "background" } else { "foreground" }));
-        if !app.tools.selection.is_empty()
-            && let Ok(selection) = serde_json::to_value(&app.tools.selection)
+        if !app.view.selected().selection.is_empty()
+            && let Ok(selection) = serde_json::to_value(&app.view.selected().selection)
         {
             out.insert("selection".into(), selection);
         }

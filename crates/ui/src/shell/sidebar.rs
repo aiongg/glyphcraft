@@ -128,14 +128,14 @@ fn global_guide_scope(app: &GlyphCraftApp) -> Option<Map<String, Value>> {
     if app.view.tabs().font_view_shows() {
         return None;
     }
-    let selection = &app.tools.selection;
+    let selection = &app.view.selected().selection;
     let mut guides = selection.guides.iter();
     let (&r, None) = (guides.next()?, guides.next()) else { return None };
     if r.scope != glyphcraft_tools::selection::GuideScope::Global || !selection.points.is_empty() || !selection.shapes.is_empty() {
         return None;
     }
     let font = app.session.font().ok()?;
-    let scene = crate::canvas::tools::scene(font, app.session.glyph_data().ok().as_deref(), &app.view, app.tools.focus.as_ref())?;
+    let scene = crate::canvas::tools::scene(font, app.session.glyph_data().ok().as_deref(), &app.view, app.view.selected().focus.as_ref())?;
     let g = glyphcraft_tools::guide_drag::guide(&scene, r)?;
     let mut given = scene.target();
     given.insert("guide".into(), json!({"scope": r.scope.as_str(), "index": r.index}));
@@ -153,7 +153,7 @@ fn smart_settings(app: &GlyphCraftApp) -> Option<&'static str> {
     let target = crate::canvas::tools::target(&app.session, &app.view)?;
     let glyph = font.glyph(&target.glyph)?;
     let layer = glyph.layers.iter().find(|l| l.id == target.layer)?;
-    let selection = &app.tools.selection;
+    let selection = &app.view.selected().selection;
     if selection.is_empty() {
         let named = ["_smart.", "_part."].iter().any(|prefix| glyph.name.starts_with(prefix));
         return (named || !glyph.info.parts.is_empty()).then_some("smartGlyph.showSettings");

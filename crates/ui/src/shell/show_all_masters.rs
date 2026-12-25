@@ -179,7 +179,9 @@ mod tests {
         assert_eq!(active(&app), second);
         assert_eq!(app.models.canvas.glyph.as_ref().unwrap().width, 900.0, "the canvas draws the second master's layer");
 
-        app.tools.selection.points.insert((0, 0));
+        app.edit_selected(|selected| {
+            selected.selection.points.insert((0, 0));
+        });
         app.sent.push(Msg::Tool(ToolInput::Key(KeyEvent::press(Key::Right, Modifiers::default()))));
         app.drain();
         let node_x = |layer: &str| {

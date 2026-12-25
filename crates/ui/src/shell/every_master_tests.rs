@@ -558,7 +558,7 @@ fn the_right_click_keeps_a_dialog_to_the_master_in_use() {
     use glyphcraft_tools::{Item, Selection};
     let mut t = opened();
     // A path is selected by its nodes: the click on its lower edge keeps them.
-    t.app.tools.selection = Selection::from_items((0..4).map(|node| Item::Point(1, node)));
+    t.app.select(Selection::from_items((0..4).map(|node| Item::Point(1, node))));
     let before = n(&t);
     t.ok("ui.contextMenu.list", json!({"x": 480, "y": -40}));
     t.ok("ui.contextMenu.invoke", json!({"command": ONLY, "value": "glyph.componentFromSelection"}));
@@ -998,13 +998,13 @@ fn copy_with_nothing_selected_is_for_the_whole_glyph() {
     assert_eq!(whole["glyphs"][0]["glyph"]["layers"].as_array().unwrap().len(), 3);
 
     for items in [vec![Item::Shape(1)], vec![Item::Point(0, 0), Item::Point(0, 1)], vec![Item::Anchor("top".into())]] {
-        t.app.tools.selection = Selection::from_items(items.clone());
+        t.app.select(Selection::from_items(items.clone()));
         let part = read(&fire(&mut t, "edit.copy"));
         assert_eq!(part["format"], "glyphcraft-clipboard", "{items:?}");
         let count = |key: &str| part[key].as_array().map_or(0, Vec::len);
         assert_eq!(count("shapes") + count("anchors"), 1, "{items:?}");
     }
-    t.app.tools.selection = Selection::new();
+    t.app.select(Selection::new());
     assert_eq!(read(&fire(&mut t, "edit.cut"))["format"], "glyphcraft-clipboard");
     run(&mut t, CommandRef::new("edit.undo"));
     assert_eq!(read(&clip(&mut t, "edit.copy", &json!({})))["format"], "glyphcraft-clipboard");

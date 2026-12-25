@@ -166,8 +166,8 @@ fn press(app: &mut GlyphCraftApp, ev: PointerEvent) -> Option<Vec<String>> {
     }
     apply::sync(app);
     let font = app.session.font().ok()?;
-    let scene = scene(font, app.session.glyph_data().ok().as_deref(), &app.view, app.tools.focus.as_ref())?;
-    let list = knobs(&scene.layer, &selected_paths(&app.tools.selection), app.view.edits_background());
+    let scene = scene(font, app.session.glyph_data().ok().as_deref(), &app.view, app.view.selected().focus.as_ref())?;
+    let list = knobs(&scene.layer, &selected_paths(&app.view.selected().selection), app.view.edits_background());
     if list.is_empty() {
         return None;
     }

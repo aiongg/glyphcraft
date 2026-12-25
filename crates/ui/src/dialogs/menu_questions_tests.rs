@@ -150,7 +150,7 @@ fn a_component_gives_its_transformation_to_the_others() {
     }
     app.sent.push(Msg::View(ViewMsg::SelectGlyph("B".into())));
     app.drain();
-    app.tools.selection = Selection::from_items([Selected::Shape(1)]);
+    app.select(Selection::from_items([Selected::Shape(1)]));
     app.drain();
     let shown = choose(&mut app, "component.copyTransformation");
     assert_eq!(shown["params"]["component"], 1, "the selected component is the source");
@@ -166,19 +166,19 @@ fn a_selection_is_stored_under_a_name_and_recalled_from_the_submenu() {
     assert!(greyed(&app, "edit.storeSelection").is_some());
     assert!(greyed(&app, "edit.recallSelection").is_some_and(|why| why.contains("no stored selections")));
     let nodes = Selection::from_items([Selected::Point(0, 0), Selected::Point(0, 2)]);
-    app.tools.selection = nodes.clone();
+    app.select(nodes.clone());
     app.drain();
     let shown = choose(&mut app, "edit.storeSelection");
     assert_eq!(shown["params"]["name"], "Selection 1");
     confirm(&mut app);
 
-    app.tools.selection = Selection::default();
+    app.select(Selection::default());
     app.drain();
     let row = rows(&app, "edit.recallSelection").remove(0);
     assert_eq!(row.label, "Selection 1");
     app.fire(row.command);
     app.drain();
-    assert_eq!(app.tools.selection.points, nodes.points, "{}", app.status);
+    assert_eq!(app.view.selected().selection.points, nodes.points, "{}", app.status);
 }
 
 #[test]

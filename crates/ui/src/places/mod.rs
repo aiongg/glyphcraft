@@ -1072,7 +1072,7 @@ impl PlaceCx<'_> {
 
 /// Nothing is selected or under way on the canvas.
 fn at_rest(app: &GlyphCraftApp) -> bool {
-    app.session.interaction().is_none() && app.tools.selection.is_empty() && !crate::canvas::text::text_mode(&app.view)
+    app.session.interaction().is_none() && app.view.selected().selection.is_empty() && !crate::canvas::text::text_mode(&app.view)
 }
 
 /// Sets `key` of a JSON object; does nothing to a value of another kind.

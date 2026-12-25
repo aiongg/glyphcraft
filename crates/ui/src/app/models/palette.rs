@@ -1,6 +1,6 @@
 //! The view models of the Info box and the Palette sections (Transformations, Fit Curve, Anchor Context).
 //!
-//! They read the canvas's selection, which lives in the app's `Tools` and moves without the engine or the view state,
+//! They read the canvas's selection, which is in the state of the window and moves without the engine,
 //! so [`project`] runs on every projection and skips the work while the stamp, the selection and the tool stay.
 
 use craft::ui::contract::{PlainData, Tracked};
@@ -302,21 +302,24 @@ pub struct PaletteModels {
 
 /// Projects the Info box and Palette models when the stamp, the selection or the focus moved.
 pub fn project(models: &mut PaletteModels, cx: &mut ProjectCx<'_>, tools: &Tools, stamp: Stamp) {
-    let key = (stamp, tools.selection.clone(), tools.focus.clone(), tools.image, tools.toolbox.hoi_picks().to_vec());
+    // Apart from `cx`, which the projections below borrow mutably.
+    let view = cx.view;
+    let selected = view.selected();
+    let key = (stamp, selected.selection.clone(), selected.focus.clone(), selected.image, tools.toolbox.hoi_picks().to_vec());
     if models.seen.as_ref() == Some(&key) {
         return;
     }
     models.seen = Some(key);
-    let edit = Edit::read(cx, tools);
+    let edit = Edit::read(cx);
     let described = describe(cx, edit.as_ref());
     let mut info = info_box(cx, edit.as_ref(), described.as_ref(), tools.toolbox.hoi_picks());
     if !cx.view.tabs().font_view_shows() {
-        info.ps_hint = super::hint_canvas::ps_hint_box(cx, &tools.selection);
+        info.ps_hint = super::hint_canvas::ps_hint_box(cx, &selected.selection);
         info.tt = super::hint_canvas::tt_box(cx);
     }
     info.kerning = info.glyph.as_ref().and_then(|_| super::info_box_kerning::kern_box(cx));
-    info.guide = super::guide_box::guide_box(cx, tools);
-    info.image = edit.as_ref().filter(|_| tools.image).and_then(|e| {
+    info.guide = super::guide_box::guide_box(cx);
+    info.image = edit.as_ref().filter(|_| selected.image).and_then(|e| {
         let mut targets = serde_json::Map::new();
         targets.insert("glyph".into(), Value::from(e.glyph.clone()));
         targets.insert("layer".into(), Value::from(e.layer.clone()));
@@ -337,7 +340,7 @@ pub fn project(models: &mut PaletteModels, cx: &mut ProjectCx<'_>, tools: &Tools
     };
     super::set(&mut models.stroke, stroke);
     let editing = || SmartModel { editing: edit.as_ref().map(|e| e.glyph.clone()), ..Default::default() };
-    super::set(&mut models.smart, smart(cx, tools).unwrap_or_else(editing));
+    super::set(&mut models.smart, smart(cx).unwrap_or_else(editing));
 }
 
 /// What the selection gives, read once per projection.
@@ -367,13 +370,13 @@ const TARGETED: &[&str] = &[
 
 impl Edit {
     /// `None` without a glyph being edited: with Font View in front, the glyph behind it is not.
-    fn read(cx: &ProjectCx<'_>, tools: &Tools) -> Option<Edit> {
+    fn read(cx: &ProjectCx<'_>) -> Option<Edit> {
         if cx.view.tabs().font_view_shows() {
             return None;
         }
         let font = cx.session.font().ok()?;
-        let scene = scene(font, cx.session.glyph_data().ok().as_deref(), cx.view, tools.focus.as_ref())?;
-        let selection = tools.selection.clone();
+        let scene = scene(font, cx.session.glyph_data().ok().as_deref(), cx.view, cx.view.selected().focus.as_ref())?;
+        let selection = cx.view.selected().selection.clone();
         let targets: Vec<(&'static str, Map<String, Value>)> = TARGETED
             .iter()
             .filter_map(|id| glyphcraft_engine::find_command(id).map(|spec| (*id, targets::selection_targets(&scene, &selection, spec))))
@@ -441,15 +444,15 @@ fn info_box(cx: &mut ProjectCx<'_>, edit: Option<&Edit>, described: Option<&Valu
 }
 
 /// The Smart Component controls for the selected smart components of the edited side.
-fn smart(cx: &ProjectCx<'_>, tools: &Tools) -> Option<SmartModel> {
+fn smart(cx: &ProjectCx<'_>) -> Option<SmartModel> {
     if cx.view.tabs().font_view_shows() {
         return None;
     }
     let font = cx.session.font().ok()?;
-    let scene = scene(font, cx.session.glyph_data().ok().as_deref(), cx.view, tools.focus.as_ref())?;
+    let scene = scene(font, cx.session.glyph_data().ok().as_deref(), cx.view, cx.view.selected().focus.as_ref())?;
     let glyph = font.glyph(&scene.glyph)?;
     let layer = glyph.layers.iter().find(|l| l.id == scene.layer_id)?;
-    let shapes: Vec<usize> = tools.selection.shapes.iter().copied().collect();
+    let shapes: Vec<usize> = cx.view.selected().selection.shapes.iter().copied().collect();
     components::smart_model(font, &scene.glyph, layer, scene.side, &shapes)
 }
 
@@ -638,7 +641,7 @@ fn font_view_fit_curve(cx: &ProjectCx<'_>, tools: &Tools) -> (Option<Targets>, u
         for name in &group.glyphs {
             let points = font.glyph(name).filter(|g| !g.info.locked).and_then(|glyph| {
                 let layer = glyph.layers.iter().find(|l| l.id == group.layer)?;
-                let points = tools.remembered(document?, glyph)?;
+                let points = tools.remembered(document?, glyph, cx.view.selected())?;
                 let there = |&(shape, node): &(usize, usize)| matches!(layer.shapes.get(shape), Some(Shape::Path(p)) if p.nodes.len() > node);
                 points.iter().all(there).then_some(points)
             });

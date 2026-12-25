@@ -241,7 +241,7 @@ pub fn fired(app: &mut GlyphCraftApp, command: CommandRef) -> Option<CommandRef>
 /// `targeted`.
 pub(super) fn whole_glyph(app: &GlyphCraftApp, fired: &CommandRef, targeted: CommandRef) -> CommandRef {
     // Between two masters the selection belongs to a drawing that doesn't show.
-    let selected = app.between().is_none() && (!app.tools.selection.is_empty() || crate::canvas::images::is_selected(app));
+    let selected = app.between().is_none() && (!app.view.selected().selection.is_empty() || crate::canvas::images::is_selected(app));
     if fired.id != COPY || !is_empty(&fired.params) || app.font_view_shows() || !app.targets_chosen() || selected {
         return targeted;
     }
@@ -440,7 +440,7 @@ pub fn paste_msg(app: &mut GlyphCraftApp, text: &str, kind: PasteKind) -> Result
         Value::Object(m) => m,
         _ => Map::new(),
     };
-    let points = &app.tools.selection.points;
+    let points = &app.view.selected().selection.points;
     if holds_corners(text) && !points.is_empty() {
         params.insert("points".into(), json!(points.iter().map(|&(s, n)| [s, n]).collect::<Vec<_>>()));
     }

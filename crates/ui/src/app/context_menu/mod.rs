@@ -437,11 +437,11 @@ impl Space {
 /// model and the interpolation paths from the canvas model.
 pub(crate) fn scene_of(app: &GlyphCraftApp) -> Option<(Scene<'_>, &Selection)> {
     let font = app.session.font().ok()?;
-    let mut scene = tools::scene(font, app.session.glyph_data().ok().as_deref(), &app.view, app.tools.focus.as_ref())?;
+    let mut scene = tools::scene(font, app.session.glyph_data().ok().as_deref(), &app.view, app.view.selected().focus.as_ref())?;
     scene.ps_hints = app.models.hint_canvas.ps.clone();
     scene.hoi = app.models.canvas.hoi.clone();
     tools::hide_handles(&mut scene, app);
-    Some((scene, &app.tools.selection))
+    Some((scene, &app.view.selected().selection))
 }
 
 /// The glyph the canvas edits.
@@ -499,14 +499,14 @@ pub fn open_canvas(app: &mut GlyphCraftApp, at: Point, space: Space) -> Result<(
     // The image lies under every other object.
     let on_image = hint.is_none() && hit.is_none() && image_hit(app, pos);
     if let Some(index) = hint {
-        if !app.tools.selection.hints.contains(&index) {
-            app.tools.selection = Selection::from_items([Item::Hint(index)]);
+        if !app.view.selected().selection.hints.contains(&index) {
+            app.select(Selection::from_items([Item::Hint(index)]));
         }
     } else if let Some(h) = &hit
         && !locked
-        && !h.selected_in(&app.tools.selection)
+        && !h.selected_in(&app.view.selected().selection)
     {
-        app.tools.selection = Selection::from_items(h.items());
+        app.select(Selection::from_items(h.items()));
     }
     app.tools.refresh();
     let (glyph, kinds) = {
@@ -1077,13 +1077,13 @@ fn edited_exports(app: &GlyphCraftApp, glyph: &str) -> Option<bool> {
 
 /// Whether a shell command of [`UI_CONTEXT`], or Guide Properties…, can run now.
 fn ui_enabled(app: &GlyphCraftApp, id: &str) -> Result<(), String> {
-    let selection = &app.tools.selection;
+    let selection = &app.view.selected().selection;
     match id {
         "path.focusOnSelectedPath" if selection.points.is_empty() => Err("select a point of the paths to focus on first".into()),
         make::MAKE => make::lacks(app).map_or(Ok(()), Err),
         doors::ADD | doors::REPLACE => doors::lacks(app, id).map_or(Ok(()), Err),
         COLOR_SHAPE if app.view.edits_background() => Err("go back from the sketch to the drawing first".into()),
-        "path.clearFocusOnPaths" if app.tools.focus.is_none() => Err("no path has the focus".into()),
+        "path.clearFocusOnPaths" if app.view.selected().focus.is_none() => Err("no path has the focus".into()),
         GUIDE_PROPERTIES if selection.guides.len() != 1 => Err("select one guide first".into()),
         EDIT_ANCHOR_NAME if selection.anchors.len() != 1 => Err("select one anchor first".into()),
         EDIT_ANCHOR_NAME if scene_of(app).is_some_and(|(scene, _)| scene.locked) => Err("the glyph is locked: unlock it first".into()),
@@ -1161,7 +1161,7 @@ pub fn params_for(app: &mut GlyphCraftApp, menu: &CanvasMenu, id: &str) -> Value
         "guide.toggleMeasurement" => {
             let guide = match hit {
                 Some(Hit::Guide { guide }) => Some(*guide),
-                _ => app.tools.selection.guides.iter().next().copied(),
+                _ => app.view.selected().selection.guides.iter().next().copied(),
             };
             if let Some(g) = guide {
                 m.insert("guide".into(), json!({"scope": g.scope.as_str(), "index": g.index}));

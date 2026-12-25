@@ -353,7 +353,7 @@ fn select_all_deselect_and_invert_work_on_the_visible_glyphs() {
     app.drain();
     shell(&mut app, "view.editSelectedGlyphs", json!({"glyphs": ["A"]}));
     shell(&mut app, "edit.selectAll", json!({}));
-    let nodes = app.tools.selection.clone();
+    let nodes = app.view.selected().selection.clone();
     assert!(!nodes.is_empty(), "the edit view's own selection");
 
     shell(&mut app, "fontView.show", json!({}));
@@ -375,7 +375,7 @@ fn select_all_deselect_and_invert_work_on_the_visible_glyphs() {
         shell(&mut app, id, json!({}));
         assert!(app.status.contains("open a glyph first"), "{id}: {}", app.status);
     }
-    assert_eq!(app.tools.selection, nodes, "the hidden tab's selection stays");
+    assert_eq!(app.view.selected().selection, nodes, "the hidden tab's selection stays");
 }
 
 /// What a command adds becomes the selection and is scrolled to; the status counts it, and glyphs the search hides are

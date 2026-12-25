@@ -144,9 +144,9 @@ fn greyed_key(app: &GlyphCraftApp) -> u64 {
     app.places.as_ref().map(|places| (places.has_pane(true), places.has_pane(false))).hash(&mut h);
     Peek::ALL.map(|peek| crate::places::commands::peek_lacks(app, peek)).hash(&mut h);
     app.makes.came.hash(&mut h);
-    app.tools.focus.hash(&mut h);
-    app.tools.image.hash(&mut h);
-    serde_json::to_string(&app.tools.selection).unwrap_or_default().hash(&mut h);
+    app.view.selected().focus.hash(&mut h);
+    app.view.selected().image.hash(&mut h);
+    serde_json::to_string(&app.view.selected().selection).unwrap_or_default().hash(&mut h);
     h.finish()
 }
 
@@ -343,7 +343,7 @@ mod tests {
         assert!(app.targets_chosen());
         assert!(state(&app, "path.removeOverlap").0, "it acts on the edited glyph");
         assert_eq!(state(&app, "path.spacePoints"), (false, Some("select nodes first".into())));
-        app.tools.selection = glyphcraft_tools::Selection::from_items([glyphcraft_tools::Item::Point(0, 0), glyphcraft_tools::Item::Point(0, 2)]);
+        app.select(glyphcraft_tools::Selection::from_items([glyphcraft_tools::Item::Point(0, 0), glyphcraft_tools::Item::Point(0, 2)]));
         app.drain();
         assert_eq!(state(&app, "path.spacePoints"), (true, None), "the selected nodes supply it");
     }

@@ -85,7 +85,7 @@ pub fn missing(app: &GlyphCraftApp, id: &str) -> Option<String> {
             need(crate::dialogs::copy_to::shown_components(app) < 2, "the glyph has fewer than two components in this layer")
         }
         "edit.storeSelection" => {
-            let s = &app.tools.selection;
+            let s = &app.view.selected().selection;
             let nothing = s.points.is_empty() && s.shapes.is_empty() && s.anchors.is_empty();
             need(
                 !edits || nothing,

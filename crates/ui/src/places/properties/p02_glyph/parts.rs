@@ -45,7 +45,7 @@ pub(crate) struct Parts {
 fn select(cx: &mut PlaceCx<'_>, item: Item) {
     let app = cx.old_window();
     if !app.view.edits_background() {
-        app.tools.selection = Selection::from_items([item]);
+        app.select(Selection::from_items([item]));
     }
 }
 
