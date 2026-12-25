@@ -245,7 +245,7 @@ pub(super) const CHECKS: &[CheckSpec] = &[
     CheckSpec {
         id: "check.layout.undefinedGlyphInFeatures",
         label: "Undefined glyphs in features",
-        description: "The feature code names a glyph or class member that does not exist or does not export, so the features cannot compile.",
+        description: "The feature code names a glyph or class member that does not exist, so the features cannot compile.",
         scope: Source,
         codes: &["undefined-glyph"],
         run: Runner::Source(l::undefined_glyph_in_features),

@@ -19,6 +19,18 @@ pub struct GlyphOrder {
     cids: BTreeMap<u16, u16>,
     /// Production name → glyph id, for names no glyph has as its own.
     aliases: HashMap<String, u16>,
+    /// What the code may call the source's glyphs that this font is made without.
+    left_out: HashSet<String>,
+    /// CID → name of those glyphs.
+    left_out_cids: BTreeMap<u16, String>,
+}
+
+/// A glyph of the source that the font is made without ([`GlyphOrder::with_left_out`]).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct LeftOutGlyph {
+    pub name: String,
+    pub production_name: Option<String>,
+    pub cid: Option<u32>,
 }
 
 impl GlyphOrder {
@@ -34,7 +46,7 @@ impl GlyphOrder {
                 return Err(Diagnostic::request(Severity::Error, format!("the glyph order names `{name}` twice")));
             }
         }
-        Ok(Self { names, ids, cids: BTreeMap::new(), aliases: HashMap::new() })
+        Ok(Self { names, ids, ..Self::default() })
     }
 
     /// Makes the font CID-keyed, with `cids` giving glyphs (by name) their CIDs: `\\101` in the
@@ -82,6 +94,40 @@ impl GlyphOrder {
         self
     }
 
+    /// Tells which glyphs of the source the font is made without: the code loses the rules that need
+    /// one (`left_out.rs`) instead of naming a glyph that does not exist. Given last: a name that
+    /// stands for a glyph of the font is not taken.
+    pub fn with_left_out(mut self, glyphs: impl IntoIterator<Item = LeftOutGlyph>) -> Self {
+        for glyph in glyphs {
+            if self.id(&glyph.name).is_some() {
+                continue;
+            }
+            if let Some(cid) = glyph.cid.and_then(|cid| u16::try_from(cid).ok()).filter(|cid| !self.cids.contains_key(cid)) {
+                self.left_out_cids.entry(cid).or_insert_with(|| glyph.name.clone());
+            }
+            if let Some(name) = glyph.production_name.filter(|name| self.id(name).is_none()) {
+                self.left_out.insert(name);
+            }
+            self.left_out.insert(glyph.name);
+        }
+        self
+    }
+
+    /// Whether the source has glyphs the font is made without.
+    pub(crate) fn leaves_out(&self) -> bool {
+        !self.left_out.is_empty()
+    }
+
+    /// Whether `name` stands for a glyph the font is made without.
+    pub(crate) fn is_left_out(&self, name: &str) -> bool {
+        self.left_out.contains(name)
+    }
+
+    /// Whether a glyph of the font or of its source is called `name`.
+    pub(crate) fn knows(&self, name: &str) -> bool {
+        self.has_name(name) || self.is_left_out(name)
+    }
+
     /// The glyph `name` stands for, as its own name or as its production name.
     pub fn id(&self, name: &str) -> Option<GlyphId16> {
         self.ids.get(name).or_else(|| self.aliases.get(name)).map(|&id| GlyphId16::new(id))
@@ -92,9 +138,13 @@ impl GlyphOrder {
         self.ids.contains_key(name)
     }
 
-    /// The names of the glyphs with a CID in `cids`, in CID order.
+    /// The names of the glyphs with a CID in `cids`, in CID order, those the font is made without
+    /// among them.
     pub(crate) fn cid_names(&self, cids: RangeInclusive<u16>) -> impl Iterator<Item = &str> {
-        self.cids.range(cids).filter_map(|(_, &id)| self.name(GlyphId16::new(id)))
+        let own = self.cids.range(cids.clone()).filter_map(|(cid, &id)| Some((*cid, self.name(GlyphId16::new(id))?)));
+        let mut names: Vec<(u16, &str)> = own.chain(self.left_out_cids.range(cids).map(|(cid, name)| (*cid, name.as_str()))).collect();
+        names.sort_by_key(|(cid, _)| *cid);
+        names.into_iter().map(|(_, name)| name)
     }
 
     /// The name of the glyph whose production name is `name`, when no glyph is called `name`.
@@ -111,9 +161,10 @@ impl GlyphOrder {
         !self.cids.is_empty()
     }
 
-    /// The name of the glyph with `cid`.
+    /// The name of the glyph with `cid`, also of one the font is made without.
     pub(crate) fn cid_name(&self, cid: u16) -> Option<&str> {
-        self.cids.get(&cid).and_then(|&id| self.name(GlyphId16::new(id)))
+        let own = self.cids.get(&cid).and_then(|&id| self.name(GlyphId16::new(id)));
+        own.or_else(|| self.left_out_cids.get(&cid).map(String::as_str))
     }
 
     pub fn name(&self, id: GlyphId16) -> Option<&str> {
