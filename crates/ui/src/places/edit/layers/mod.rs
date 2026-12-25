@@ -137,6 +137,8 @@ pub struct Layers {
     shape: Option<Key>,
     /// The rows that a message shows, lit once their drawing is on the canvas.
     lead: Option<Lead>,
+    /// While the rows of a message are lit, their layer and whether it has been on the canvas since.
+    led: Option<(String, bool)>,
     /// The rows that are folded otherwise than they begin.
     turned: HashSet<Key>,
     renaming: Option<Key>,
@@ -185,6 +187,7 @@ impl Default for Layers {
             rows: Vec::new(),
             shape: None,
             lead: None,
+            led: None,
             turned: HashSet::new(),
             renaming: None,
             dragged: None,
@@ -251,8 +254,22 @@ impl Layers {
             if self.shape.as_ref().is_some_and(locked) && !cx.old_window().tools.selection.is_empty() {
                 self.shape = None;
             }
+            // Nor do the rows a message lit stay once the canvas selects something or shows another layer: what one presses then,
+            // such as the trash can, is for that.
+            if let Some((layer, been)) = &mut self.led {
+                let on = shown(&font, cx, glyph).as_deref() == Some(layer.as_str());
+                if !cx.old_window().tools.selection.is_empty() || !there(layer) || (*been && !on) {
+                    self.rows.retain(|row| !matches!(row, Key::Shape(..)));
+                    self.led = None;
+                } else {
+                    *been |= on;
+                }
+            }
             if self.lead.as_ref().is_some_and(|lead| there(&lead.layer) || lead.glyph != cx.focus.glyph) {
                 self.follow_lead(cx);
+            } else if ui.input(|i| i.pointer.any_pressed()) {
+                // One goes on with something else before its drawing shows.
+                self.lead = None;
             }
         }
         if self.new.is_some()
@@ -273,6 +290,7 @@ impl Layers {
         if let Some(lead) = self.lead.take().filter(|lead| lead.glyph == cx.focus.glyph) {
             act::select(cx, Selection::new());
             (self.selected, self.shape) = (None, None);
+            self.led = Some((lead.layer.clone(), false));
             self.rows = lead.shapes.iter().map(|at| Key::Shape(lead.layer.clone(), *at)).collect();
         }
     }

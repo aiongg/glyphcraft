@@ -617,6 +617,23 @@ fn a_row_is_lit_from_outside_once_its_master_shows() {
     t.ok("engine.execute", json!({"command": "view.selectMaster", "params": {"master": bold}}));
     t.frames(6);
     assert!(trash(&mut t) && t.app.tools.selection.is_empty());
+
+    // What is selected on the canvas afterwards is what the trash can is for.
+    t.app.tools.selection = glyphcraft_tools::Selection::from_items([glyphcraft_tools::Item::Shape(0)]);
+    t.frames(4);
+    tap(&mut t, "Delete Layer");
+    let font = t.app.session.font().unwrap();
+    let left = &font.glyph("n").unwrap().layer(&bold).unwrap().shapes;
+    assert!(left.iter().any(|shape| matches!(shape, glyphcraft_model::Shape::Component(_))), "the row that was lit is not deleted");
+
+    // With the master in the same call both come at once.
+    let mut t = at(LIGHT);
+    let bold = layers(&t)[1].id.clone();
+    t.ok("engine.execute", json!({"command": "glyph.addComponent", "params": {"glyph": "n", "layer": bold, "component": "o"}}));
+    t.frames(4);
+    go(&mut t, json!({"place": "edit", "glyph": "n", "fit": false, "master": bold, "rows": {"layer": bold, "shapes": [1]}}));
+    t.frames(6);
+    assert!(control(&mut t, "Delete Layer", false)["enabled"] == true, "{}", t.app.status);
 }
 
 #[test]

@@ -55,20 +55,28 @@ pub(super) struct Found<'a> {
     locks: Vec<Locks>,
     /// The glyphs with a part that a lock on another layer than the one in hand kept as it is.
     keep: BTreeSet<String>,
-    /// The command names the parts it is for.
-    named: bool,
 }
 
 impl<'a> Found<'a> {
-    /// For the steps `params` of the command `id`. `None` for one that asks for no lock.
-    pub fn of(font: &'a Font, doc: Option<&'a Doc>, id: &'a str, params: impl Iterator<Item = &'a Map<String, Value>>) -> Option<Found<'a>> {
+    /// For the steps `params` of the command `id`, which went to all masters or, with `alone`, to the one in use: then a lock in
+    /// another one has nothing to do with it. `None` for a command that asks for no lock.
+    pub fn of(
+        font: &'a Font,
+        doc: Option<&'a Doc>,
+        id: &'a str,
+        alone: bool,
+        params: impl Iterator<Item = &'a Map<String, Value>>,
+    ) -> Option<Found<'a>> {
         let lock = respects(id)?;
         let mut seen: BTreeSet<String> = BTreeSet::new();
-        let mut found = Found { id, lock, font, doc, locks: Vec::new(), keep: BTreeSet::new(), named: false };
+        let mut found = Found { id, lock, font, doc, locks: Vec::new(), keep: BTreeSet::new() };
         for params in params {
-            found.named |= ["component", "components", "points", "segments", "shapes"].iter().any(|key| params.contains_key(*key));
+            let mut params = params.clone();
+            if alone {
+                params.insert("matchLayers".into(), Value::Bool(false));
+            }
             // The first step for a glyph speaks for it.
-            found.locks.extend(locks(font, id, params).into_iter().filter(|locks| seen.insert(locks.glyph.clone())));
+            found.locks.extend(locks(font, id, &params).into_iter().filter(|locks| seen.insert(locks.glyph.clone())));
         }
         if !AT_A_SPOT.contains(&id) {
             found.keep = found.locks.iter().filter(|locks| !locks.elsewhere.is_empty()).map(|locks| locks.glyph.clone()).collect();
@@ -85,20 +93,32 @@ impl<'a> Found<'a> {
         self.keep.contains(glyph)
     }
 
-    /// After a command for `glyphs` glyphs that changed nothing. `None` when that is not because of a lock, and for glyphs that
-    /// are locked as a whole, of which the window speaks by itself.
-    pub fn nothing(&self, glyphs: usize) -> Option<Told> {
+    /// Whether the command passes over what is locked and has found something so, by its `replies`. One that lists the components
+    /// of a glyph takes the locked ones as well, and Flatten names those it would have replaced.
+    fn passed_over(&self, replies: &[&Value]) -> bool {
+        let lists = |reply: &&Value| reply.get("skipped").and_then(Value::as_array).is_some_and(|list| list.iter().any(Value::is_number));
+        match self.id {
+            "glyph.setComponents" => false,
+            "component.flatten" => replies.iter().any(lists),
+            _ => true,
+        }
+    }
+
+    /// After a command for `glyphs` glyphs that changed nothing, with what it answered. `None` when that is not because of a lock,
+    /// and for glyphs that are locked as a whole, of which the window speaks by itself.
+    pub fn nothing(&self, glyphs: usize, replies: &[&Value]) -> Option<Told> {
+        let passed_over = self.passed_over(replies);
         let words = LockedWords::english();
         let told = |why: &str, button| Told { words: words.nothing.fill(&[("why", why)]), button };
         if glyphs > 1 {
             let all = self.locks.len() == glyphs && self.locks.iter().all(|locks| locks.is_all() || self.whole(&locks.glyph));
             let parts = self.locks.iter().any(|locks| !self.whole(&locks.glyph));
-            return (all && parts).then(|| told(&words.everything.fill(&[("count", glyphs.to_string().as_str())]), None));
+            return (all && parts && passed_over).then(|| told(&words.everything.fill(&[("count", glyphs.to_string().as_str())]), None));
         }
         let locks = self.locks.first().filter(|locks| !self.whole(&locks.glyph))?;
-        // A command for the whole glyph, or one that passes over what is locked, has found nothing to do in the rest.
-        let refuses = self.named && !matches!(self.id, "path.erase" | "path.findIntersections" | "path.simplify");
-        if !(locks.is_all() || (refuses && !locks.elsewhere.is_empty())) {
+        // The engine says when a lock in another master alone has kept the command from what it was to do.
+        let kept = replies.iter().any(|reply| reply.get("locked") == Some(&Value::Bool(true))) && !locks.elsewhere.is_empty();
+        if !(kept || (locks.is_all() && passed_over)) {
             return None;
         }
         let paths = self.names_shapes();
@@ -119,7 +139,7 @@ impl<'a> Found<'a> {
             Some(part) => words.one.fill(&[("part", part.as_str())]),
             None => all.as_str().to_string(),
         };
-        Some(told(&why, Some((words.show.as_str().to_string(), vec![rows(&locks.glyph, &locks.own, &locks.here), layers()]))))
+        Some(told(&why, Some((words.show.as_str().to_string(), vec![rows(&locks.glyph, &locks.own, &locks.here, None), layers()]))))
     }
 
     /// The sentence after what a command did to one glyph, with its button: what stayed as it is everywhere because it is locked
@@ -224,8 +244,7 @@ impl<'a> Found<'a> {
         // A layer between the masters is none that can be in use.
         let (id, parts) = locks.elsewhere.iter().find(|(id, _)| self.font.masters.iter().any(|master| master.id == *id))?;
         let name = EveryMasterWords::english().show.as_str().replace("{master}", &self.title(&locks.glyph, id)?);
-        let master = CommandRef::with_params("view.selectMaster", json!({ "master": id }));
-        Some((name, vec![rows(&locks.glyph, id, parts), master, layers()]))
+        Some((name, vec![rows(&locks.glyph, id, parts, Some(id)), layers()]))
     }
 }
 
@@ -239,8 +258,10 @@ fn layers() -> CommandRef {
     CommandRef::with_params("window.togglePanel", json!({ "panel": crate::places::edit::frame::panels::LAYERS.id(), "show": true }))
 }
 
-/// Opens the glyph in Edit, with the rows of these shapes lit in Layers: the canvas selects nothing that is locked.
-fn rows(glyph: &str, layer: &str, shapes: &BTreeSet<usize>) -> CommandRef {
+/// Opens the glyph in Edit, at `master` if one is given, with the rows of these shapes lit in Layers: the canvas selects nothing
+/// that is locked.
+fn rows(glyph: &str, layer: &str, shapes: &BTreeSet<usize>, master: Option<&str>) -> CommandRef {
     let rows = json!({ "layer": layer, "shapes": shapes });
-    CommandRef::with_params("places.go", json!({ "place": crate::places::edit::DEF.id, "glyph": glyph, "fit": false, "rows": rows }))
+    let at = json!({ "place": crate::places::edit::DEF.id, "glyph": glyph, "fit": false, "rows": rows, "master": master });
+    CommandRef::with_params("places.go", at)
 }

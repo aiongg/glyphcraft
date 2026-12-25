@@ -307,10 +307,11 @@ fn a_locked_part_is_named_with_its_master() {
     };
     let decompose = || CommandRef::with_params("glyph.decomposeGlyph", json!({"glyphs": ["n"], "layer": "m01"}));
     let flip = |glyphs: Value| CommandRef::with_params("transform.mirrorHorizontal", json!({"glyphs": glyphs, "layer": "m01"}));
-    // Its row there has the sign that unlocks it.
+    // Only the row that is lit counts, not any with a lock.
     let layers_show = |t: &mut TestApp| {
         let all = t.ok("ui.elements", json!({"limit": 2000}));
-        all["elements"].as_array().unwrap().iter().any(|e| e["label"] == "Unlock Layer")
+        let elements = all["elements"].as_array().unwrap();
+        elements.iter().any(|e| e["label"] == "Unlock Layer") && elements.iter().any(|e| e["label"] == "o" && e["selected"] == true)
     };
     let mut t = opened();
     lock(&mut t, 1);
@@ -343,8 +344,11 @@ fn a_font_with_one_master_says_that_everything_is_locked() {
     let mut t = opened();
     let one = |font: &mut Font| -> glyphcraft_engine::Result<()> {
         Arc::make_mut(&mut font.masters).truncate(1);
+        let names: Vec<String> = font.glyphs.iter().map(|g| g.name.clone()).collect();
+        for name in names {
+            font.glyph_mut(&name)?.layers.truncate(1);
+        }
         let mut glyph = font.glyph_mut("n")?;
-        glyph.layers.truncate(1);
         let o = glyph.layers[0].shapes[2].clone();
         glyph.layers[0].shapes.push(o);
         for shape in &mut glyph.layers[0].shapes {
@@ -358,6 +362,77 @@ fn a_font_with_one_master_says_that_everything_is_locked() {
     t.frames(2);
     run(&mut t, CommandRef::with_params("glyph.decomposeGlyph", json!({"glyphs": ["n"], "layer": "m01"})));
     assert_eq!(said(&mut t), "Nothing changed. All components are locked.");
+}
+
+/// Correct Path Direction says something each time: in which master a path was turned, also when that is not the one in use, or
+/// that all was right.
+#[test]
+fn correcting_directions_names_the_master_that_was_wrong() {
+    let correct = |glyphs: Value| CommandRef::with_params("path.correctPathDirection", json!({"glyphs": glyphs, "layer": "m01"}));
+    // The component stands first in n.
+    let turn = |t: &mut TestApp, glyph: &str, layers: &[&str]| {
+        let at = usize::from(glyph == "n");
+        for layer in layers {
+            t.app.session.execute("path.reverseContours", &json!({"glyph": glyph, "layer": layer, "shapes": [at]})).unwrap();
+        }
+        t.frames(2);
+    };
+    let mut t = opened();
+    t.app.session.execute("path.correctPathDirectionForAllMasters", &json!({"glyphs": ["n", "h", "H"]})).unwrap();
+    t.frames(2);
+    let right = n(&t);
+    let start = steps(&t);
+    run(&mut t, correct(json!(["n"])));
+    assert_eq!(said(&mut t), "Nothing changed. All paths run the right way.");
+    assert_eq!(steps(&t), start);
+    let cases: [(&[&str], &str); 3] = [
+        (&["m02"], "Path direction corrected in Bold only"),
+        (&["m02", "m03"], "Path direction corrected in 2 masters"),
+        (&["m01", "m02", "m03"], "Path direction corrected in 3 masters"),
+    ];
+    for (wrong, words) in cases {
+        turn(&mut t, "n", wrong);
+        run(&mut t, correct(json!(["n"])));
+        assert_eq!(said(&mut t), words, "{wrong:?}");
+        assert!(changed(&right, &n(&t)).is_empty() && calculates(&t), "{wrong:?}");
+    }
+    turn(&mut t, "h", &["m02"]);
+    run(&mut t, correct(json!(["n", "h", "H"])));
+    assert_eq!(said(&mut t), "Path direction corrected in 1 of 3 glyphs, Bold only");
+    turn(&mut t, "h", &["m01", "m03"]);
+    run(&mut t, correct(json!(["n", "h", "H"])));
+    assert_eq!(said(&mut t), "Path direction corrected in 1 of 3 glyphs, 2 masters");
+    let mut only = correct(json!(["n"]));
+    keep(&mut only, None);
+    run(&mut t, only);
+    assert_eq!(said(&mut t), "Nothing changed. All paths run the right way in Regular.");
+}
+
+/// With the clock the app has, a command that a lock keeps from everything leaves no undo step and an unchanged font, and the
+/// message says so.
+#[test]
+fn a_lock_that_keeps_everything_leaves_no_trace() {
+    let mut t = opened();
+    let now = std::sync::atomic::AtomicI64::new(1_000);
+    let clock = move || Some(now.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
+    t.app.session.set_clock(Some(Arc::new(clock)));
+    let lock = |font: &mut Font| -> glyphcraft_engine::Result<()> {
+        let mut glyph = font.glyph_mut("n")?;
+        let Some(Shape::Component(o)) = glyph.layers[1].shapes.last_mut() else { panic!("no component") };
+        o.info.locked = true;
+        Ok(())
+    };
+    t.app.session.edit("lock", lock).unwrap();
+    t.frames(2);
+    let (before, start) = (Arc::clone(&t.app.session.doc().unwrap().font), steps(&t));
+    for (id, extra) in [("glyph.decomposeGlyph", json!({"glyphs": ["n"]})), ("component.decompose", json!({"glyph": "n", "components": [2]}))] {
+        let mut params = extra;
+        params["layer"] = json!("m01");
+        run(&mut t, CommandRef::with_params(id, params));
+        assert_eq!(said(&mut t), "Nothing changed. The letter o is locked in Bold.", "{id}");
+        assert_eq!(steps(&t), start, "{id}");
+        assert!(Arc::ptr_eq(&t.app.session.doc().unwrap().font, &before), "{id}: the font does not count as modified");
+    }
 }
 
 /// Backspace that takes back the only node of a path being drawn says nothing of the masters.

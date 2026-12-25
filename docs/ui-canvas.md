@@ -232,22 +232,28 @@ says how each goes to the other masters.
 - Anchors are found by their name, corner, cap and segment components and brushes by the node they sit on. A master that has
   the added anchor already gets no second one. When corners alone are deleted, a master that lacks one of them is left alone and
   named; when nodes or shapes go with them it takes part.
-- Convert to Quadratic and Correct Path Direction are worked out once for all masters that match, so they still match afterwards.
+- Convert to Quadratic is worked out once for all masters that match, so they still match afterwards.
+- Correct Path Direction takes the order of the shapes and the start nodes from the master in use, and turns each path where its own
+  drawing needs it, whether the master in use has anything wrong or not. A master that is built differently is put right by
+  itself. The message names a master that changed alone, "Path direction corrected in Bold only", and says so when there was
+  nothing to do: "Nothing changed. All paths run the right way."
 - With several glyphs the message counts those that changed in every master: "Extremes added in 10 of 12 glyphs, 3 masters. Bold
   doesn’t match: a, b.", or "Not possible in Bold: a, b." It names three at most, then "and 14 more". Its button, "Show 2 Glyphs",
   opens Glyphs at that master with those glyphs selected. A message with a button stays 10 seconds, and as long as the pointer is
   over it.
 - The other masters get only what the command did to the one in use. When it finds nothing to do there, nothing changes in any of
-  them, also where another master has something: Add Extremes at Regular adds none to Bold alone.
+  them, also where another master has something: Add Extremes at Regular adds none to Bold alone. Set and Reset Anchors, Create
+  Composite and Correct Path Direction are made in every master in any case. A glyph in which nothing changed keeps its
+  last-change time.
 - A path or a component that is locked in one of the masters that match counts as locked in all of them, for the commands that leave
   locked parts alone (`respects` in `cmd/every_master.rs`). What is free changes in every master, and the locks stay where they
   are. In a master that doesn't match a lock counts only there.
 - The message says so: "Glyph decomposed in 3 masters. The accent ´ (acutecomb) is locked in Bold and stays as it is.", with "Show
-  Bold", which shows Layers at that master with the rows of the locked parts lit (`rows` of `places.go`; the canvas selects
-  nothing that is locked). When nothing changed because of a lock: "Nothing changed. All components are locked.", with "Show in
+  Bold", which shows Layers at that master with the rows of the locked parts lit (`rows` and `master` of `places.go`; the canvas
+  selects nothing that is locked) until something is selected on the canvas or another drawing shows. When nothing changed because of a lock: "Nothing changed. All components are locked.", with "Show in
   Layers", or "… is locked in Bold." With several glyphs: "Locked in Bold: a, b.", and "Locked: a." for glyphs that are locked
   as a whole (`shell/every_master/locked.rs`).
-- Repeat Last Filter goes to all masters, but after a Batch Edit of some chosen masters only to the one in use.
+- Repeat Last Filter goes to all masters, but only to the one in use after a batch that ran the filter on some of the masters.
 - Backspace while a path is being drawn takes back its last node where it is drawn, and nothing is said of the masters.
 - The Knife with Edit All Masters cuts the same segments at the same share of their length, not along the same line.
 - "In Regular Only", with the name of the master in use, is the second way: a submenu at the end of Glyph, Path and the
