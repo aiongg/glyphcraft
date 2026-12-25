@@ -503,6 +503,7 @@ fn a_switch_names_its_step_by_the_way_it_went() {
     let (source, automatic) = ("glyph.setSourceActive", "font.features.setAutomatic");
     let guide = json!({"scope": "local", "index": 0});
     let aalt = json!([{"kind": "feature", "name": "aalt"}]);
+    let three = json!([[0, 0], [0, 1], [0, 2]]);
     let cases: Vec<[(&str, Value, &str); 2]> = vec![
         [
             (eye, json!({"instance": 0, "on": false}), "Hide Instance in Preview"),
@@ -572,6 +573,26 @@ fn a_switch_names_its_step_by_the_way_it_went() {
         [
             (pole, json!({"glyph": "_part.bar", "layer": "thin", "property": "Width", "pole": "max"}), "Assign Layer to Property Value"),
             (pole, json!({"glyph": "_part.bar", "layer": "thin", "property": "Width", "pole": "none"}), "Remove Layer from Property Value"),
+        ],
+        [
+            ("path.convertNodes", json!({"glyph": "e", "points": [[0, 0]], "to": "smooth"}), "Convert to Smooth"),
+            ("path.convertNodes", json!({"glyph": "e", "points": [[0, 0]], "to": "corner"}), "Convert to Corner"),
+        ],
+        [
+            ("transform.distribute", json!({"glyph": "e", "points": three, "axis": "horizontal"}), "Distribute Horizontally"),
+            ("transform.distribute", json!({"glyph": "e", "points": three, "axis": "vertical"}), "Distribute Vertically"),
+        ],
+        [
+            ("path.setNodeWidths", json!({"glyph": "e", "points": [[0, 0]], "left": 30}), "Set Node Widths"),
+            ("path.setNodeWidths", json!({"glyph": "e", "points": [[0, 0]], "clear": true}), "Clear Node Widths"),
+        ],
+        [
+            ("guide.addMarkers", json!({"glyph": "e", "guide": guide, "positions": [40]}), "Add Guide Markers"),
+            ("guide.addMarkers", json!({"glyph": "e", "guide": guide, "clear": true}), "Clear Guide Markers"),
+        ],
+        [
+            ("glyph.setAutoLayerRecipe", json!({"glyph": "part", "recipe": "e"}), "Set Auto Layer Recipe"),
+            ("glyph.setAutoLayerRecipe", json!({"glyph": "part", "auto": false}), "Remove Auto Layer Recipe"),
         ],
     ];
     let mut s = switches();
