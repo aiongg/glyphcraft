@@ -596,7 +596,11 @@ pub fn preview(app: &mut GlyphCraftApp, step: Preview) -> Result<(), String> {
         Preview::Update(command) => {
             // Turning and scaling with a tool reach every weight as they do in Properties, and so does what it adds.
             let matches = command.id != "command.batch" && every_weight::follows(&command.id) == Some(Follows::Matches);
-            let every = if matches { every_weight::everywhere(app, &command) } else { every_weight::adding(app, &command) };
+            let every = if matches {
+                every_weight::everywhere(app, &command)
+            } else {
+                every_weight::adding(app, &command).or_else(|| every_weight::on_used(app, &command))
+            };
             app.tools.left_out = every.as_ref().and_then(every_weight::Everywhere::notice);
             let asked = command.id.clone();
             let command = every.map_or(command, |every| every.command);

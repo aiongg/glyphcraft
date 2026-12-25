@@ -1,15 +1,13 @@
 //! A node while Edit All Masters is on (card P21, [`Thing::EveryMaster`](super::Thing::EveryMaster)): where it stands in
 //! each master, and which of them take what is changed here. A master whose drawing of the glyph is left out between masters
-//! has no row and takes nothing; while that drawing is the one in hand, it alone takes the changes.
+//! has no row and takes only what adds or takes away something; while that drawing is the one in hand, it alone takes what only moves something.
 
 use std::collections::BTreeSet;
 
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::{Env, WordSet as _};
 use egui::{Align2, Rect, Ui, pos2, vec2};
-use glyphcraft_engine::cmd::all_layers::{LayerMatch, layer_match};
-use glyphcraft_engine::interp::sources::{left_out, used_with};
-use glyphcraft_model::{Layer, LayerSide};
+use glyphcraft_engine::interp::sources::left_out;
 use serde_json::json;
 
 use super::Of;
@@ -75,7 +73,7 @@ impl Form {
         // With all that match the shell takes the change to them, to the drawings between the masters too.
         let some = lines.iter().any(|line| line.at.is_some() && !line.on);
         let ids: Vec<String> = chosen.iter().map(|line| line.id.clone()).collect();
-        let to = if some { Some(ids.clone()) } else { used_drawings(&hand) };
+        let to = some.then(|| ids.clone());
         self.nodes.kind(ui, cx, &hand, at, (false, to.as_deref()));
 
         let common = |of: fn((f64, f64)) -> f64| {
@@ -125,14 +123,6 @@ impl Form {
     pub(super) fn tend(&mut self, ui: &Ui, cx: &mut PlaceCx<'_>) {
         self.nodes.tend(ui, cx);
     }
-}
-
-/// The drawings that match the one in hand and are used between masters with it; `None` while none of the glyph is left out.
-fn used_drawings(hand: &Hand) -> Option<Vec<String>> {
-    let (glyph, own) = (hand.glyph()?, hand.layer()?);
-    let used = used_with(hand.font(), glyph, &own.id)?;
-    let matches = |layer: &&Layer| !matches!(layer_match(layer, own, LayerSide::Foreground), LayerMatch::LeftAlone { .. });
-    Some(glyph.layers.iter().filter(|layer| used.contains(&layer.id)).filter(matches).map(|layer| layer.id.clone()).collect())
 }
 
 fn lines(hand: &Hand, at: (usize, usize), unchecked: &BTreeSet<String>) -> Vec<Line> {

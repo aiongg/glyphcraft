@@ -16,7 +16,7 @@ use glyphcraft_tools::{Item, Selection};
 use serde_json::{Value, json};
 
 use super::hand::{Hand, batch, step};
-use super::nodes::{NodeWords, is_still, matched};
+use super::nodes::{NodeWords, is_still, matched, used_drawings};
 use crate::places::PlaceCx;
 use crate::places::kit::Icon;
 use crate::places::kit::panel::{Number, Section, Segment, Slider, Turn, follow, one, segments};
@@ -110,7 +110,7 @@ impl Corners {
     }
 
     /// The section for `nodes`; nothing where one of them is no corner. `only`: the masters a size goes to, where not all
-    /// take it.
+    /// that are used between the masters take it.
     pub(super) fn show(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, hand: &Hand, nodes: &[At], only: Option<&[String]>) {
         if nodes.is_empty() || nodes.len() > MOST || hand.side != LayerSide::Foreground {
             return;
@@ -125,7 +125,9 @@ impl Corners {
         let still = nodes.iter().any(|at| is_still(hand, *at));
         // The masters whose drawing has corners there too: they take the size.
         let able = |layer: &&Layer| layer.id == hand.layer_id || nodes.iter().all(|at| found(hand, layer, *at).is_some());
-        let all: Vec<String> = matched(hand).into_iter().filter(able).map(|layer| layer.id.clone()).collect();
+        let takers = only.map(<[String]>::to_vec).or_else(|| used_drawings(hand));
+        let takes = |layer: &&Layer| takers.as_ref().is_none_or(|takers| takers.contains(&layer.id));
+        let all: Vec<String> = matched(hand).into_iter().filter(able).filter(takes).map(|layer| layer.id.clone()).collect();
         Section::new("node.corner", words.corner_kinds.as_str()).show(ui, cx, |ui, cx| {
             let sharp = Segment::icon(None, Icon::Sharp, words.sharp.as_str()).off(still);
             let kinds = KINDS.map(|kind| Segment::icon(Some(kind), icon(kind), name(Some(kind), &words)).off(still));
@@ -137,13 +139,8 @@ impl Corners {
                 let command = command(hand, std::slice::from_ref(&hand.layer_id), nodes, (kind, size));
                 cx.edit_selecting(command, corners_after(hand, nodes, kind, size));
             } else if let Some(Some(kind)) = now {
-                let own = std::slice::from_ref(&hand.layer_id);
-                let to: Vec<String> = if hand.all_masters {
-                    all.iter().filter(|id| only.is_none_or(|only| only.contains(*id))).cloned().collect()
-                } else {
-                    own.to_vec()
-                };
-                self.slider(ui, cx, hand, (nodes, &corners, kind), &to, still, &words);
+                let to = if hand.all_masters { all.as_slice() } else { std::slice::from_ref(&hand.layer_id) };
+                self.slider(ui, cx, hand, (nodes, &corners, kind), to, still, &words);
             }
         });
     }
