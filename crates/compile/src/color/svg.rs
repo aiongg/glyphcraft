@@ -19,7 +19,7 @@ use glyphcraft_color::svg_import::import;
 use glyphcraft_color::{AssetStore, ColorError, MAX_SVG_FILE_BYTES, MAX_SVG_PAINT_VISITS, MAX_SVG_TABLE_BYTES, Rgba};
 use glyphcraft_geom::{Affine, BezPath};
 use glyphcraft_imagery::{ImageFormat, is_turned, sniff};
-use glyphcraft_model::{Font, Glyph, Image, MAX_OUTLINE_ELEMENTS, Shape};
+use glyphcraft_model::{Font, Glyph, Layer, MAX_OUTLINE_ELEMENTS, Shape};
 use glyphcraft_pathops::{Cap, Join, StrokeStyle, stroke_outline};
 
 use super::GlyphOrder;
@@ -142,10 +142,10 @@ fn svg_layer_document(
     assets: &dyn AssetStore,
     warnings: &mut Vec<String>,
 ) -> Result<String, String> {
-    let image = layer_image(font, name, layer)?;
-    let transform = image.map_or(Affine::IDENTITY, |i| i.transform.affine());
+    let layer = layer_of(font, name, layer)?;
+    let transform = layer.info.image.as_ref().map_or(Affine::IDENTITY, |i| i.transform.affine());
     // Reading one byte past the limit is enough to refuse a larger file without reading it all.
-    let bytes = assets.read_head(path, MAX_SVG_FILE_BYTES + 1).map_err(|e| e.to_string())?;
+    let bytes = assets.read_head(&assets.on_layer(&layer.master, path), MAX_SVG_FILE_BYTES + 1).map_err(|e| e.to_string())?;
     let document = import(&bytes, transform, gid).map_err(|e| e.to_string())?;
     warnings.extend(document.notes.into_iter().map(|n| format!("glyph `{name}`, SVG file `{path}`: {n}")));
     Ok(document.text)
@@ -162,9 +162,10 @@ fn bitmap_layer_document(
     assets: &dyn AssetStore,
     sheets: &mut Sheets,
 ) -> Result<String, String> {
-    let image = layer_image(font, name, layer)?.ok_or_else(|| format!("its iColor layer of {ppem} pixels per em has no image"))?;
+    let layer = layer_of(font, name, layer)?;
+    let image = layer.info.image.as_ref().ok_or_else(|| format!("its iColor layer of {ppem} pixels per em has no image"))?;
     let path = image.path.as_deref().ok_or_else(|| format!("its iColor layer of {ppem} pixels per em has no image"))?;
-    let mut bytes = assets.read(path).map_err(|e| e.to_string())?;
+    let mut bytes = assets.read(&assets.on_layer(&layer.master, path)).map_err(|e| e.to_string())?;
     let mut transform = image.transform.affine();
     let info = sniff(&bytes).ok().filter(|i| matches!(i.format, ImageFormat::Png | ImageFormat::Jpeg | ImageFormat::Tiff));
     if let Some(info) = &info {
@@ -184,11 +185,10 @@ fn bitmap_layer_document(
     bitmap_document(&bytes, &placement, gid).map_err(|e| e.to_string())
 }
 
-/// The placed image of `layer` in glyph `name`.
-fn layer_image<'f>(font: &'f Font, name: &str, layer: &str) -> Result<Option<&'f Image>, String> {
+/// The layer with the id `layer` of glyph `name`.
+fn layer_of<'f>(font: &'f Font, name: &str, layer: &str) -> Result<&'f Layer, String> {
     let glyph = font.glyph(name).ok_or_else(|| format!("there is no glyph called `{name}`"))?;
-    let layer = glyph.layers.iter().find(|l| l.id == layer).ok_or_else(|| format!("there is no layer `{layer}`"))?;
-    Ok(layer.info.image.as_ref())
+    glyph.layers.iter().find(|l| l.id == layer).ok_or_else(|| format!("there is no layer `{layer}`"))
 }
 
 /// The outline of `shape` in font units, as the SVG writer draws it: the shapes' contours for a

@@ -156,7 +156,7 @@ fn record(
         warnings.push(format!("glyph `{}`: {why}; it is left out of the {ppem} pixel CBDT strike", g.glyph));
         None
     };
-    let bytes = match assets.read(&g.image) {
+    let bytes = match assets.read(&assets.on_layer(&g.master, &g.image)) {
         Ok(b) => b,
         Err(e) => return left_out(format!("the image of its iColor {ppem} layer cannot be read: {e}")),
     };
@@ -462,6 +462,7 @@ mod tests {
         let glyph = |name: &str, image: &str, pos: (f64, f64), scale: f64| StrikeGlyph {
             glyph: name.into(),
             layer: "l".into(),
+            master: "m".into(),
             image: image.into(),
             placement: Transform::Decomposed { pos, scale: (scale, scale), angle: 0.0, slant: (0.0, 0.0) },
             crop: None,

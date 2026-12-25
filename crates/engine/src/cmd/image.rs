@@ -184,6 +184,13 @@ fn current<'f>(s: &'f Session, p: &Params, t: &Targets) -> Result<&'f Image> {
     image_of(r.layer, t.side).ok_or_else(|| no_image(p, t))
 }
 
+/// What the asset store takes for the file of the addressed image; `None` without an image or a file.
+fn file_of(s: &Session, t: &Targets) -> Result<Option<String>> {
+    let layer = t.resolve(s.font()?)?.layer;
+    let path = image_of(layer, t.side).and_then(|image| image.path.as_deref());
+    Ok(path.map(|path| s.assets().on_layer(&layer.master, path).into_owned()))
+}
+
 /// Runs `f` on the addressed image as one undo step. A missing or locked image refuses it,
 /// unless `even_locked`.
 fn edit_image<T>(s: &mut Session, p: &Params, t: &Targets, label: &str, even_locked: bool, f: impl FnOnce(&mut Image) -> Result<T>) -> Result<T> {
@@ -252,8 +259,8 @@ fn format_name(f: ImageFormat) -> &'static str {
     }
 }
 
-/// The size of the image file at `path` ([`file_size`]): what the pointer tools need to hit, scale and crop a placed
-/// image without a window.
+/// The size of the image file at `path`, as [`AssetStore::on_layer`] gives it ([`file_size`]): what the pointer tools need
+/// to hit, scale and crop a placed image without a window.
 pub fn file_pixel_size(s: &Session, path: Option<&str>) -> Option<(f64, f64)> {
     file_size(s, path)
 }
@@ -273,9 +280,10 @@ pub(crate) fn file_size(s: &Session, path: Option<&str>) -> Option<(f64, f64)> {
 }
 
 /// The size of the addressed image's file, refused when it cannot be learnt.
-fn pixel_size(s: &Session, p: &Params, image: &Image, why: &str) -> Result<(f64, f64)> {
-    file_size(s, image.path.as_deref()).ok_or_else(|| {
-        let found = probe(s.assets().as_ref(), image.path.as_deref());
+fn pixel_size(s: &Session, p: &Params, t: &Targets, why: &str) -> Result<(f64, f64)> {
+    let file = file_of(s, t)?;
+    file_size(s, file.as_deref()).ok_or_else(|| {
+        let found = probe(s.assets().as_ref(), file.as_deref());
         let reason = found.problem.unwrap_or_else(|| "its file states no pixel size".into());
         p.bad(format!("{why} needs the image's pixel size: {reason}"))
     })
@@ -328,12 +336,13 @@ fn signed(magnitude: f64, like: f64) -> f64 {
 
 // ── description ─────────────────────────────────────────────────────────────────────────────────
 
-fn describe(s: &Session, image: &Image) -> Value {
-    let found = probe(s.assets().as_ref(), image.path.as_deref());
+/// `file`: what [`file_of`] gives for `image`.
+fn describe(s: &Session, image: &Image, file: Option<&str>) -> Value {
+    let found = probe(s.assets().as_ref(), file);
     let mut m = Map::new();
     m.insert("path".into(), json!(image.path));
     m.insert("resolved".into(), json!(found.resolved));
-    if let Some(file) = image.path.as_deref().and_then(|p| s.asset_file(p)) {
+    if let Some(file) = file.and_then(|f| s.asset_file(f)) {
         m.insert("file".into(), json!(file.to_string_lossy()));
     }
     m.insert("format".into(), json!(format_name(found.format)));
@@ -345,7 +354,7 @@ fn describe(s: &Session, image: &Image) -> Value {
         Some(parts) => {
             m.insert("x".into(), json!(parts.pos.0));
             m.insert("y".into(), json!(parts.pos.1));
-            if let Some((w, h)) = file_size(s, image.path.as_deref()) {
+            if let Some((w, h)) = file_size(s, file) {
                 m.insert("width".into(), json!(w * parts.scale.0.abs()));
                 m.insert("height".into(), json!(h * parts.scale.1.abs()));
             }
@@ -375,7 +384,7 @@ fn describe(s: &Session, image: &Image) -> Value {
 /// The result of an editing command: the layer and the image after the edit.
 fn edited(s: &Session, p: &Params, t: &Targets) -> Result<Value> {
     let image = current(s, p, t)?;
-    Ok(json!({ "glyph": t.glyph, "layer": t.layer, "image": describe(s, image) }))
+    Ok(json!({ "glyph": t.glyph, "layer": t.layer, "image": describe(s, image, file_of(s, t)?.as_deref()) }))
 }
 
 // ── commands ────────────────────────────────────────────────────────────────────────────────────
@@ -583,7 +592,7 @@ fn set_transform(s: &mut Session, p: &Value) -> Result<Value> {
     if image.locked {
         return Err(locked(&p, &t));
     }
-    let pixels = if width.is_none() && height.is_none() { None } else { Some(pixel_size(s, &p, image, "setting the width or height")?) };
+    let pixels = if width.is_none() && height.is_none() { None } else { Some(pixel_size(s, &p, &t, "setting the width or height")?) };
     let only_moves = width.is_none() && height.is_none() && rotation.is_none();
     edit_image(s, &p, &t, "Set Image Transform", false, |image| {
         // A matrix with shear can still be moved.
@@ -674,7 +683,7 @@ fn set_crop(s: &mut Session, p: &Value) -> Result<Value> {
         return Err(locked(&p, &t));
     }
     // A file that cannot be read keeps the rectangle as given.
-    if let Some((pw, ph)) = file_size(s, image.path.as_deref()) {
+    if let Some((pw, ph)) = file_size(s, file_of(s, &t)?.as_deref()) {
         // An SVG states its size in single precision: 12.7 reads as a hair less.
         let beyond = |from: f64, length: f64, size: f64| from >= size || from + length > size * (1.0 + 1e-6);
         if beyond(x, w, pw) || beyond(y, h, ph) {
@@ -717,7 +726,7 @@ fn set_crop_to_layer_bounds(s: &mut Session, p: &Value) -> Result<Value> {
     if image.locked {
         return Err(locked(&p, &t));
     }
-    let pixels = pixel_size(s, &p, image, "cropping to the layer bounds")?;
+    let pixels = pixel_size(s, &p, &t, "cropping to the layer bounds")?;
     let font = s.font()?;
     let layer = t.resolve(font)?.layer;
     let crop = layer_bounds_crop(font, layer, image, pixels).ok_or_else(|| p.bad("the image lies outside the layer bounds"))?;
@@ -742,7 +751,8 @@ fn get_info(s: &mut Session, p: &Value) -> Result<Value> {
     let p = Params::new("image.getInfo", p)?;
     let t = layer_targets(s, &p)?;
     let r = t.resolve(s.font()?)?;
-    let image = image_of(r.layer, t.side).map(|i| describe(s, i));
+    let file = file_of(s, &t)?;
+    let image = image_of(r.layer, t.side).map(|i| describe(s, i, file.as_deref()));
     Ok(json!({ "glyph": t.glyph, "layer": t.layer, "side": t.side.as_str(), "image": image }))
 }
 
@@ -807,7 +817,7 @@ pub(crate) fn shown_box(s: &Session, p: &Params, t: &Targets) -> Result<Rect> {
         return Err(locked(p, t));
     }
     let affine = image.transform.affine();
-    let Some((pw, ph)) = file_size(s, image.path.as_deref()) else {
+    let Some((pw, ph)) = file_size(s, file_of(s, t)?.as_deref()) else {
         let at = affine * Point::ZERO;
         return Ok(Rect::from_points(at, at));
     };

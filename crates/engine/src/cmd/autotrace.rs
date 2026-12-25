@@ -191,7 +191,7 @@ fn autotrace(s: &mut Session, value: &Value) -> Result<Value> {
 /// The traced paths of `layer`'s image, or why there are none.
 fn trace_layer(store: &dyn AssetStore, layer: &Layer, options: &TraceOptions, step: f64) -> std::result::Result<Vec<Path>, Untraced> {
     let image = layer.info.image.as_ref().ok_or_else(|| Untraced::Unreadable("the layer has no image".into()))?;
-    let paths = trace_image(store, image, options, step)?;
+    let paths = trace_image(store, (image, &layer.master), options, step)?;
     if paths.is_empty() {
         return Err(Untraced::Empty);
     }
@@ -210,12 +210,17 @@ fn trace_layer(store: &dyn AssetStore, layer: &Layer, options: &TraceOptions, st
     Ok(paths)
 }
 
-/// `image` traced and placed in the glyph, as closed paths rounded to `step`.
-fn trace_image(store: &dyn AssetStore, image: &Image, options: &TraceOptions, step: f64) -> std::result::Result<Vec<Path>, Untraced> {
+/// `image`, of a layer of `master`, traced and placed in the glyph, as closed paths rounded to `step`.
+fn trace_image(
+    store: &dyn AssetStore,
+    (image, master): (&Image, &str),
+    options: &TraceOptions,
+    step: f64,
+) -> std::result::Result<Vec<Path>, Untraced> {
     let unreadable = Untraced::Unreadable;
     let detailed = Untraced::TooDetailed;
     let file = image.path.as_deref().ok_or_else(|| unreadable("the image names no file".into()))?;
-    let bytes = store.read(file).map_err(|e| match e {
+    let bytes = store.read(&store.on_layer(master, file)).map_err(|e| match e {
         AssetError::TooLarge { .. } => detailed(e.to_string()),
         _ => unreadable(e.to_string()),
     })?;

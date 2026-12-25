@@ -6,6 +6,7 @@
 use std::path::{Path, PathBuf};
 
 use glyphcraft_engine::Session;
+use glyphcraft_engine::color::AssetStore as _;
 use glyphcraft_imagery::{MAX_PIXELS, Rgba8, decode_rgba, to_png};
 use glyphcraft_testkit::temp_dir;
 use serde_json::{Value, json};
@@ -453,4 +454,119 @@ fn instances_of_a_native_document_that_was_a_designspace_are_native_files() {
     let path = PathBuf::from(made["documents"][0]["path"].as_str().unwrap());
     assert_eq!(path.extension().unwrap(), "glyphcraft", "the format the document is saved in");
     assert!(open(&path).font().unwrap().glyph("a").is_some());
+}
+
+/// What the session reads for the image of `glyph`'s layer of master `at`.
+fn shown(s: &Session, glyph: &str, at: usize) -> Option<Vec<u8>> {
+    let font = s.font().unwrap();
+    let layer = font.glyph(glyph).unwrap().layer(&font.masters[at].id).unwrap();
+    let path = layer.info.image.as_ref().unwrap().path.as_deref().unwrap();
+    let seen = s.files_seen();
+    let file = seen.on_layer(&layer.master, path);
+    let bytes = seen.read(&file).ok().map(|b| b.to_vec());
+    assert_eq!(bytes, s.assets().read(&file).ok().map(|b| b.to_vec()));
+    assert_eq!(bytes.is_some(), seen.exists(&file) && seen.version(&file).is_some());
+    bytes
+}
+
+fn info(s: &mut Session, glyph: &str, at: usize) -> Value {
+    let layer = s.font().unwrap().masters[at].id.clone();
+    run(s, "image.getInfo", json!({"glyph": glyph, "layer": layer}))["image"].clone()
+}
+
+#[test]
+fn each_ufo_of_a_designspace_shows_its_own_image_of_one_name() {
+    let dir = folder("shown-designspace");
+    let path = designspace(&dir);
+    write(&dir.join("photo.png"), &picture(1));
+    let mut s = open(&path);
+    assert_eq!([shown(&s, "a", 0), shown(&s, "a", 1)], [Some(picture(200)), Some(picture(50))]);
+    for (at, ufo) in ["Light.ufo", "Bold.ufo"].iter().enumerate() {
+        let image = info(&mut s, "a", at);
+        assert_eq!((image["path"].as_str(), image["resolved"].as_bool(), image["pixelWidth"].as_u64()), (Some("photo.png"), Some(true), Some(2)));
+        assert_eq!(Path::new(image["file"].as_str().unwrap()), dir.join(ufo).join("images/photo.png"));
+    }
+
+    // A save leaves the files where they are.
+    run(&mut s, "image.setTransform", json!({"glyph": "a", "x": 5}));
+    run(&mut s, "file.save", json!({}));
+    for (ufo, red) in [("Light.ufo", 200), ("Bold.ufo", 50)] {
+        let images = dir.join(ufo).join("images");
+        assert_eq!(std::fs::read(images.join("photo.png")).unwrap(), picture(red));
+        assert_eq!(std::fs::read_dir(images).unwrap().count(), 2, "{ufo}");
+    }
+    assert_eq!(std::fs::read(dir.join("photo.png")).unwrap(), picture(1));
+    assert_eq!([shown(&s, "a", 0), shown(&s, "a", 1)], [Some(picture(200)), Some(picture(50))]);
+    assert_eq!(path_of(&s, "a"), "photo.png");
+}
+
+#[test]
+fn each_ufo_of_a_designspace_traces_its_own_image() {
+    let dir = folder("traced-designspace");
+    let path = designspace(&dir);
+    let plain = |tone: u8| to_png(&Rgba8 { width: 64, height: 64, pixels: [tone, tone, tone, 255].repeat(64 * 64) }).unwrap();
+    write(&dir.join("Light.ufo/images/photo.png"), &plain(0));
+    write(&dir.join("Bold.ufo/images/photo.png"), &plain(255));
+    let mut s = open(&path);
+    let masters: Vec<String> = s.font().unwrap().masters.iter().map(|m| m.id.clone()).collect();
+    let mut traced = |layer: &str| run(&mut s, "image.getTracedOutline", json!({"glyph": "a", "layer": layer}));
+    let (light, bold) = (traced(&masters[0]), traced(&masters[1]));
+    assert_eq!((light["contours"].as_u64(), bold["reason"].as_str()), (Some(1), Some("empty")), "{light} {bold}");
+}
+
+#[test]
+fn an_image_its_ufo_lacks_is_looked_up_beside_the_ufo() {
+    let dir = folder("shown-beside");
+    let path = dir.join("Pictures.ufo");
+    ufo(&path, &picture(200));
+    write(&dir.join("photo.png"), &picture(1));
+    assert_eq!(shown(&open(&path), "a", 0), Some(picture(200)));
+
+    std::fs::remove_file(path.join("images/photo.png")).unwrap();
+    // A link in the folder is no file of the UFO, wherever it leads.
+    #[cfg(unix)]
+    {
+        write(&dir.join("elsewhere/other.png"), &picture(77));
+        std::os::unix::fs::symlink(dir.join("elsewhere/other.png"), path.join("images/photo.png")).unwrap();
+    }
+    assert_eq!(shown(&open(&path), "a", 0), Some(picture(1)));
+
+    std::fs::remove_file(dir.join("photo.png")).unwrap();
+    let mut s = open(&path);
+    assert_eq!(shown(&s, "a", 0), None);
+    let image = info(&mut s, "a", 0);
+    assert_eq!(image["resolved"].as_bool(), Some(false));
+    assert!(image["problem"].as_str().unwrap().contains("`photo.png`"), "{image}");
+}
+
+#[test]
+fn only_a_bare_name_is_a_file_of_the_ufo() {
+    let dir = folder("bare-names");
+    let s = open(&designspace(&dir));
+    let store = s.assets();
+    let light = s.font().unwrap().masters[0].id.clone();
+    let outside = dir.join("photo.png");
+    let others = ["", ".", "..", "gone.png", "./photo.png", "../photo.png", "../images/photo.png", "..\\photo.png", "images/photo.png"];
+    for path in others.into_iter().chain(["Bold.ufo/images/photo.png", outside.to_str().unwrap()]) {
+        assert_eq!(store.on_layer(&light, path), path);
+    }
+    assert_eq!(store.on_layer("no such master", "photo.png"), "photo.png");
+    assert_ne!(store.on_layer(&light, "photo.png"), "photo.png");
+}
+
+#[test]
+fn an_image_changed_in_the_ufo_shows_once_the_change_is_taken_in() {
+    let dir = folder("taken-in");
+    let path = dir.join("Pictures.ufo");
+    ufo(&path, &picture(200));
+    let mut s = open(&path);
+    let number = |s: &Session| s.files_seen().number();
+    let before = number(&s);
+    assert_eq!(shown(&s, "a", 0), Some(picture(200)));
+    write(&path.join("images/photo.png"), &picture(70));
+    s.look_again();
+    assert_eq!((shown(&s, "a", 0), number(&s)), (Some(picture(200)), before), "the document holds the file it read");
+    run(&mut s, "file.reviewExternalChanges", json!({"accept": "all"}));
+    assert_eq!(shown(&s, "a", 0), Some(picture(70)));
+    assert_ne!(number(&s), before);
 }

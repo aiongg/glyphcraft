@@ -64,8 +64,9 @@ pub(crate) fn stored(font: &Font, glyph: &Glyph) -> BTreeMap<(String, String), S
     out
 }
 
-/// What an image path [`keyed`] made starts with; no file name holds it.
-const KEYED: char = '\0';
+/// What an image path [`keyed`] made starts with, and what the asset store of a UFO's document takes for a file of its
+/// `images/` folders ([`crate::assets`]): the file's path in [`Font::files`] follows. No file name holds it.
+pub(crate) const KEYED: char = '\0';
 
 /// `font` with each image of a file in its UFO's `images/` folder naming that file by its path in
 /// [`Font::files`], so that its layers can go to another master or document, where [`settle`] or
@@ -132,7 +133,7 @@ pub(crate) fn settle(font: &mut Font, files: &FileStore) {
 }
 
 /// The last part of a path in [`Font::files`].
-fn file_name(key: &str) -> String {
+pub(crate) fn file_name(key: &str) -> String {
     key.rsplit('/').next().unwrap_or(key).to_string()
 }
 
