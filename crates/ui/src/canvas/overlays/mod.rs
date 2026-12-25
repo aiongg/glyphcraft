@@ -44,6 +44,8 @@ craft::ui::words! {
         locked: "glyphcraftOverlays.locked" = "Outline locked";
         /// The name of the field that edits a text note on the canvas.
         note: "glyphcraftOverlays.note" = "Note";
+        /// The status line: the note being typed was removed, or its font closed.
+        note_gone: "glyphcraftOverlays.noteGone" = "The note is gone: what was typed into it is not kept";
         /// The name of the field that names an anchor on the canvas.
         anchor: "glyphcraftOverlays.anchor" = "Anchor Name";
         /// Under that field: no name was typed.
@@ -202,6 +204,8 @@ pub struct Overlays {
     pub switches: Switches,
     /// The text note being typed on the canvas.
     pub note: Option<super::annotation_editor::NoteEdit>,
+    /// The notes being typed in fonts that are not in front, one for a font.
+    pub notes_away: Vec<super::annotation_editor::NoteEdit>,
     /// The button went down to end a note, and is not up yet.
     pub ends_note: bool,
     /// The anchor name being typed on the canvas.

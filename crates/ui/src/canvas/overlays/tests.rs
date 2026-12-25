@@ -84,6 +84,35 @@ fn pointer(app: &mut GlyphCraftApp, kind: PointerKind, x: f64, y: f64) {
     app.drain();
 }
 
+/// What is typed into a note outlasts another font coming to the front and the note being moved, and goes to the font
+/// it was typed in when the field closes as another font is chosen.
+#[test]
+fn a_text_note_keeps_its_text_for_its_own_font() {
+    let mut app = edit_app();
+    shell(&mut app, "annotation.setTool", json!({"tool": "text"}));
+    pointer(&mut app, PointerKind::Down, 500.0, 500.0);
+    pointer(&mut app, PointerKind::Up, 500.0, 500.0);
+    let note = app.overlays.note.as_mut().expect("the field of the new note");
+    note.text = "typed".into();
+    let address = json!({"glyph": note.glyph.clone(), "layer": note.layer.clone(), "annotation": 0, "position": [600, 400]});
+    run(&mut app, "annotation.update", address);
+    super::refresh(&mut app);
+    assert_eq!(app.overlays.note.as_ref().map(|n| (n.position, n.text.as_str())), Some(([600.0, 400.0], "typed")));
+
+    run(&mut app, "file.new", json!({}));
+    super::refresh(&mut app);
+    assert!(app.overlays.note.is_none(), "not on the other font");
+    run(&mut app, "document.activate", json!({"index": 0}));
+    super::refresh(&mut app);
+    assert_eq!(app.overlays.note.as_ref().map(|n| n.text.as_str()), Some("typed"));
+
+    app.overlays.note.as_mut().unwrap().done = true;
+    app.sent.push(Msg::run("document.activate", json!({"index": 1})));
+    app.drain();
+    run(&mut app, "document.activate", json!({"index": 0}));
+    assert_eq!(annotations(&app).first().and_then(|a| a.text.clone()).as_deref(), Some("typed"));
+}
+
 /// The open field stays on its note when a script removes an earlier one, and ends when its note goes.
 #[test]
 fn a_text_note_that_is_gone_ends_its_field() {
@@ -374,6 +403,8 @@ fn finishing_a_note_plans_its_commands() {
     use crate::canvas::annotation_editor::{NoteEdit, plan};
     use glyphcraft_engine::model::LayerSide;
     let note = NoteEdit {
+        doc: None,
+        count: 3,
         glyph: "A".into(),
         layer: "m01".into(),
         side: LayerSide::Background,
@@ -423,6 +454,8 @@ fn escape_keeps_a_note_as_typed() {
     use glyphcraft_engine::model::LayerSide;
 
     let note = Rc::new(RefCell::new(NoteEdit {
+        doc: None,
+        count: 1,
         glyph: "A".into(),
         layer: "m01".into(),
         side: LayerSide::Foreground,

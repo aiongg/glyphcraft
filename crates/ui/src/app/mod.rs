@@ -558,6 +558,7 @@ impl GlyphCraftApp {
         crate::control::note_status(self);
         // Before the messages: the click that closed the field may have changed what is edited.
         crate::canvas::anchor_editor::finish(self);
+        crate::canvas::annotation_editor::finish_first(self);
         let mut failed = typed::follow(self);
         // No other font can come to the front during a drag or over a dialog with a preview: answers wait for its end.
         // A change a place has open ends with the message.
