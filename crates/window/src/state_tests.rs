@@ -304,12 +304,17 @@ fn undo_leaves_a_text_to_write_in() {
     for nth in [0, 0] {
         window.edit(EditAct::Remove(window.text(nth)));
     }
-    assert!(window.stack().mine().is_empty());
+    let there = |window: &Window| {
+        let texts = window.stack().texts().map(|text| text.items.items().to_vec()).collect::<Vec<_>>();
+        (window.stack().mine().len(), texts)
+    };
+    assert_eq!(there(&window), (0, vec![letters("C")]));
     window.edit(EditAct::Keep);
-    window.edit(EditAct::Step { redo: false, alone: false });
-    assert_eq!(window.stack().mine().iter().map(|text| text.items.len()).collect::<Vec<_>>(), [0]);
-    window.edit(EditAct::Step { redo: true, alone: false });
-    assert_eq!(window.stack().mine().iter().map(|text| text.items.items().to_vec()).collect::<Vec<_>>(), [letters("C")]);
+    for (redo, mine) in [(false, 0), (true, 1), (false, 0)] {
+        window.edit(EditAct::Step { redo, alone: false });
+        assert_eq!(there(&window), (mine, vec![letters("C")]), "redo: {redo}");
+        assert!(window.canvas().line_in_use().is_some(), "redo: {redo}");
+    }
 }
 
 /// The selected rows of the Layers panel are layers of the edited item: they go when that shows another layer of its own.

@@ -166,6 +166,23 @@ fn what_is_selected_while_a_change_is_shown_follows_it_back() {
     }
 }
 
+/// A glyph that only a change under way has can be selected in Font View. It is let go of when the change is withdrawn, and stays
+/// selected when the change is kept.
+#[test]
+fn a_glyph_of_a_change_that_is_withdrawn_is_not_selected() {
+    let base = Arc::new(base());
+    let more = Arc::new(with_glyphs(&base, &[("A", &[]), ("B", &[]), ("C", &[])]));
+    for (ends, selected) in [(&base, vec!["B"]), (&more, vec!["B", "C"])] {
+        let mut window = window(&base);
+        window.tell(&base, &more, &[], true);
+        window.tab(TabAct::Cells { selected: vec!["B".into(), "C".into()], anchor: Some("C".into()) });
+        window.tell(&base, ends, &[], false);
+        let tabs = window.state.doc(DOC).unwrap().tabs();
+        assert_eq!(tabs.selected(), selected);
+        assert_eq!(tabs.anchor(), selected.get(1).copied());
+    }
+}
+
 /// Edits of other letters leave what is selected as it is, and it still follows the next edit of its own.
 #[test]
 fn an_edit_elsewhere_leaves_the_selection_alone() {

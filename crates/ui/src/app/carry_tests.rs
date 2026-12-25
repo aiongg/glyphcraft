@@ -137,7 +137,7 @@ fn things() -> [Thing; 6] {
             order: None,
             changes: Some((rename(), "x.new")),
             goes: remove("x.two"),
-            waits: true,
+            waits: false,
             two: [remove("x.one"), rename()],
         },
         Thing {
