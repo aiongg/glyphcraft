@@ -332,26 +332,15 @@ impl Tongue {
         Tongue::of_ctx(ui.ctx())
     }
 
-    /// The language of the windows of `ctx`.
+    /// The language of the windows of `ctx`: what [`follow`] shared, and English for views without an app. craft gives the host
+    /// to the frame (`Env`) and installs none in the context, so `Host::try_of_ctx` does not know the language.
     pub fn of_ctx(ctx: &Context) -> Arc<Tongue> {
-        let host = Host::try_of_ctx(ctx);
-        let generation = host.as_ref().map(|host| host.generation());
-        let id = egui::Id::unique(IN_CONTEXT);
-        if let Some(tongue) = ctx.data(|d| d.get_temp::<Arc<Tongue>>(id))
-            && tongue.generation == generation
-        {
-            return tongue;
-        }
-        let tongue = Arc::new(host.map_or_else(Tongue::default, |host| Tongue::new(&host)));
-        ctx.data_mut(|d| d.insert_temp(id, Arc::clone(&tongue)));
-        tongue
+        ctx.data_mut(|d| Arc::clone(d.get_temp_mut_or_default::<Arc<Tongue>>(egui::Id::unique(IN_CONTEXT))))
     }
 
     /// Has the views of `ctx` draw with this one, so that it knows what they drew ([`Self::english_of`]).
     fn share(self: &Arc<Self>, ctx: &Context) {
-        if self.generation.is_some() {
-            ctx.data_mut(|d| d.insert_temp(egui::Id::unique(IN_CONTEXT), Arc::clone(self)));
-        }
+        ctx.data_mut(|d| d.insert_temp(egui::Id::unique(IN_CONTEXT), Arc::clone(self)));
     }
 
     /// Whether the texts show as they are written in the code.
