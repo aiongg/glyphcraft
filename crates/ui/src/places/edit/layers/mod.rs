@@ -225,6 +225,7 @@ impl Layers {
         self.held = Arc::clone(&cx.focus.glyph);
         self.behind.leave();
         self.rows.clear();
+        self.led = None;
         self.shape = None;
         self.turned.clear();
         (self.new, self.selected, self.renaming, self.dragged, self.users) = (None, None, None, None, None);
@@ -276,6 +277,9 @@ impl Layers {
                 // One goes on with something else before its drawing shows.
                 self.lead = None;
             }
+        } else if self.led.take().is_some() {
+            // Nothing is drawn in the weight that shows.
+            self.rows.retain(|row| !matches!(row, Key::Shape(..)));
         }
         if self.new.is_some()
             && let Some(glyph) = cx.view.doc.font.glyph(&cx.focus.glyph).cloned()

@@ -51,17 +51,21 @@ pub(super) struct Found<'a> {
     lock: Lock,
     /// The font before the command.
     font: &'a Font,
+    /// And after it.
+    after: &'a Font,
     doc: Option<&'a Doc>,
     locks: Vec<Locks>,
     /// The glyphs with a part that a lock on another layer than the one in hand kept as it is.
     keep: BTreeSet<String>,
+    /// The command names the components it is for.
+    named: bool,
 }
 
 impl<'a> Found<'a> {
     /// For the steps `params` of the command `id`, which went to all masters or, with `alone`, to the one in use: then a lock in
     /// another one has nothing to do with it. `None` for a command that asks for no lock.
     pub fn of(
-        font: &'a Font,
+        (font, after): (&'a Font, &'a Font),
         doc: Option<&'a Doc>,
         id: &'a str,
         alone: bool,
@@ -69,9 +73,10 @@ impl<'a> Found<'a> {
     ) -> Option<Found<'a>> {
         let lock = respects(id)?;
         let mut seen: BTreeSet<String> = BTreeSet::new();
-        let mut found = Found { id, lock, font, doc, locks: Vec::new(), keep: BTreeSet::new() };
+        let mut found = Found { id, lock, font, after, doc, locks: Vec::new(), keep: BTreeSet::new(), named: false };
         for params in params {
             let mut params = params.clone();
+            found.named |= params.contains_key("components");
             if alone {
                 params.insert("matchLayers".into(), Value::Bool(false));
             }
@@ -94,12 +99,13 @@ impl<'a> Found<'a> {
     }
 
     /// Whether the command passes over what is locked and has found something so, by its `replies`. One that lists the components
-    /// of a glyph takes the locked ones as well, and Flatten names those it would have replaced.
+    /// of a glyph takes the locked ones as well, and Flatten names those it would have replaced, but of components that were
+    /// named to it those that have nothing to flatten.
     fn passed_over(&self, replies: &[&Value]) -> bool {
         let lists = |reply: &&Value| reply.get("skipped").and_then(Value::as_array).is_some_and(|list| list.iter().any(Value::is_number));
         match self.id {
             "glyph.setComponents" => false,
-            "component.flatten" => replies.iter().any(lists),
+            "component.flatten" => !self.named && replies.iter().any(lists),
             _ => true,
         }
     }
@@ -139,7 +145,7 @@ impl<'a> Found<'a> {
             Some(part) => words.one.fill(&[("part", part.as_str())]),
             None => all.as_str().to_string(),
         };
-        Some(told(&why, Some((words.show.as_str().to_string(), vec![rows(&locks.glyph, &locks.own, &locks.here, None), layers()]))))
+        Some(told(&why, Some((words.show.as_str().to_string(), vec![self.rows(&locks.glyph, &locks.own, &locks.here, None), layers()]))))
     }
 
     /// The sentence after what a command did to one glyph, with its button: what stayed as it is everywhere because it is locked
@@ -244,7 +250,29 @@ impl<'a> Found<'a> {
         // A layer between the masters is none that can be in use.
         let (id, parts) = locks.elsewhere.iter().find(|(id, _)| self.font.masters.iter().any(|master| master.id == *id))?;
         let name = EveryMasterWords::english().show.as_str().replace("{master}", &self.title(&locks.glyph, id)?);
-        Some((name, vec![rows(&locks.glyph, id, parts, Some(id)), layers()]))
+        Some((name, vec![self.rows(&locks.glyph, id, parts, Some(id)), layers()]))
+    }
+
+    /// Where the `shapes` of a layer, which the command left as they were, stand after it: among those that are alike by their order.
+    fn places_now(&self, glyph: &str, layer: &str, shapes: &BTreeSet<usize>) -> BTreeSet<usize> {
+        let of =
+            |font: &'a Font| font.glyph(glyph).and_then(|glyph| glyph.layers.iter().find(|l| l.id == layer)).map(|layer| layer.shapes.as_slice());
+        let (was, now) = (of(self.font).unwrap_or_default(), of(self.after).unwrap_or_default());
+        let place = |at: &usize| {
+            let shape = was.get(*at)?;
+            let before = was.iter().take(*at).filter(|other| *other == shape).count();
+            now.iter().enumerate().filter(|(_, other)| *other == shape).nth(before).map(|(at, _)| at)
+        };
+        shapes.iter().filter_map(place).collect()
+    }
+
+    /// Opens the glyph in Edit, at `master` if one is given, with the rows of these shapes lit in Layers: the canvas selects nothing
+    /// that is locked.
+    fn rows(&self, glyph: &str, layer: &str, shapes: &BTreeSet<usize>, master: Option<&str>) -> CommandRef {
+        let shapes = self.places_now(glyph, layer, shapes);
+        let rows = json!({ "layer": layer, "shapes": shapes });
+        let at = json!({ "place": crate::places::edit::DEF.id, "glyph": glyph, "fit": false, "rows": rows, "master": master });
+        CommandRef::with_params("places.go", at)
     }
 }
 
@@ -256,12 +284,4 @@ fn elsewhere(locks: &Locks) -> BTreeSet<usize> {
 /// Brings the panel Layers to the front, in Edit.
 fn layers() -> CommandRef {
     CommandRef::with_params("window.togglePanel", json!({ "panel": crate::places::edit::frame::panels::LAYERS.id(), "show": true }))
-}
-
-/// Opens the glyph in Edit, at `master` if one is given, with the rows of these shapes lit in Layers: the canvas selects nothing
-/// that is locked.
-fn rows(glyph: &str, layer: &str, shapes: &BTreeSet<usize>, master: Option<&str>) -> CommandRef {
-    let rows = json!({ "layer": layer, "shapes": shapes });
-    let at = json!({ "place": crate::places::edit::DEF.id, "glyph": glyph, "fit": false, "rows": rows, "master": master });
-    CommandRef::with_params("places.go", at)
 }

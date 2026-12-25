@@ -109,10 +109,14 @@ impl Renumbered {
         self.sides.insert((glyph.to_string(), layer.to_string(), side == LayerSide::Background));
     }
 
-    /// Takes both sides of a layer off the list, for one that is as it was before the edit again. The report stays.
+    /// Takes both sides of a layer off the list, for one that is as it was before the edit again. The report goes with the last
+    /// one.
     pub fn forget(&mut self, glyph: &str, layer: &str) {
         for background in [false, true] {
             self.sides.remove(&(glyph.to_string(), layer.to_string(), background));
+        }
+        if self.sides.is_empty() {
+            self.report = RemapReport::default();
         }
     }
 
