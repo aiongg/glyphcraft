@@ -281,7 +281,7 @@ fn follows<'a>(
 
 /// A layer's anchors as stored.
 fn stored(layer: &Layer) -> Vec<EffectiveAnchor> {
-    layer.anchors.iter().map(|a| EffectiveAnchor { name: a.name.clone(), x: a.x, y: a.y, source: AnchorSource::Own }).collect()
+    layer.anchors.iter().map(|a| EffectiveAnchor { name: a.name.clone(), x: a.x, y: a.y, source: AnchorSource::Own, turned: false }).collect()
 }
 
 #[cfg(test)]
