@@ -148,6 +148,25 @@ fn number_fields_follow_the_field_rules() {
     assert!(font(&app).same_as(&direct(params.take())));
 }
 
+/// Why the person's preview failed may name files outside the roots; a request's own failure it is told.
+#[test]
+fn why_the_persons_dialog_failed_is_not_told_to_a_request() {
+    use glyphcraft_engine::file_access::{AutomationRoots, Scope};
+    let mut app = square_app();
+    open_round_corners(&mut app);
+    let request = Scope::request(AutomationRoots::new(Some(&std::env::temp_dir()), None).unwrap());
+    for (whose, hidden) in [(Scope::PERSON, true), (request.clone(), false)] {
+        whose.run(|| app.dialogs.open.as_mut().unwrap().fail(Some("/private/x.fea is locked".into())));
+        let mut told = |asks: &Scope| {
+            asks.run(|| [call(&mut app, "ui.dialog.inspect", json!({}))["error"].to_string(), fails(&mut app, "ui.dialog.confirm", json!({}))])
+        };
+        assert!(told(&Scope::PERSON).iter().all(|text| text.contains("/private/x.fea")));
+        for text in told(&request) {
+            assert_eq!((text.contains("/private/x.fea"), text.contains(control::TO_THE_PERSON)), (!hidden, hidden), "{text}");
+        }
+    }
+}
+
 #[test]
 fn every_filter_with_parameters_has_a_dialog_and_bad_requests_are_errors() {
     let mut scratch = Session::new();

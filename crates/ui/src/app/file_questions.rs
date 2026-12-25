@@ -151,6 +151,11 @@ impl FileQuestions {
         self.waiting.first()
     }
 
+    /// Whether the texts that can't be kept are asked about, now or after the questions before it.
+    pub fn asks_typed(&self) -> bool {
+        self.waiting.iter().any(|(_, q)| matches!(q, Question::Typed(_)))
+    }
+
     /// Whether a save of document `doc` waits for its answer.
     pub fn saving(&self, doc: u64) -> bool {
         self.waiting.iter().any(|(_, q)| match q {

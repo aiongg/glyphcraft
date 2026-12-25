@@ -27,6 +27,33 @@ fn bad_name() -> Session {
     s
 }
 
+/// What the person's export reported may name files outside the roots: a request learns only that there are rows. It is
+/// told of an export it pressed the buttons of.
+#[test]
+fn the_persons_results_are_not_told_to_a_request() {
+    use glyphcraft_engine::file_access::{AutomationRoots, Scope};
+    let dir = temp("persons");
+    let mut t = TestApp::with(bad_name());
+    let request = Scope::request(AutomationRoots::new(Some(&dir), Some(&dir)).unwrap());
+    for (whose, hidden) in [(Scope::PERSON, true), (request.clone(), false)] {
+        let export = Msg::run("file.exportStatic", json!({"destination": dir.join("a")}));
+        whose.run(|| t.app.run_now(export, false)).unwrap_err();
+        let told = |asks: &Scope| {
+            let mut state = serde_json::Map::new();
+            asks.run(|| super::inspect(&t.app, &mut state));
+            state["exportResults"]["rows"][0].clone()
+        };
+        let row = told(&Scope::PERSON);
+        assert_eq!(row["subject"], "bad name", "{row}");
+        let row = told(&request);
+        for text in [&row["subject"], &row["text"]] {
+            assert_eq!(text == crate::control::TO_THE_PERSON, hidden, "{row}");
+        }
+        assert_eq!((&row["group"], &row["reveals"]), (&json!("error"), &json!("glyph")), "{row}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A person's export that is stopped lists why in the window, and Show opens the glyph in a new tab; a request that
 /// names the command gets the error and no window; a clean export opens no window and says what it wrote.
 #[test]

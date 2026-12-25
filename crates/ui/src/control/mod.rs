@@ -634,10 +634,16 @@ pub(crate) fn said_to_person(app: &GlyphCraftApp) -> bool {
     app.control.said.1
 }
 
-/// The status line for a request: its text, or [`TO_THE_PERSON`].
+/// The status line for a request.
 fn status(app: &mut GlyphCraftApp) -> String {
     note_status(app);
-    if said_to_person(app) && !app.status.is_empty() && file_access::current().is_some() { TO_THE_PERSON.into() } else { app.status.clone() }
+    as_told(&app.status, said_to_person(app)).to_string()
+}
+
+/// `text` as this thread may know it: [`TO_THE_PERSON`] in place of what was said to the person (`persons`), when the
+/// automation roots confine the thread. Whatever keeps such a text for a later look keeps whose it is with it.
+pub(crate) fn as_told(text: &str, persons: bool) -> &str {
+    if persons && !text.is_empty() && file_access::current().is_some() { TO_THE_PERSON } else { text }
 }
 
 /// Sets `key` on a JSON object (and does nothing to anything else).

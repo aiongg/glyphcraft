@@ -171,6 +171,12 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
             // asked about either way: the answer quits.
             if super::typed::hold(app, command, None) {
                 let next = matches!(app.view.file_questions.first(), Some((_, super::file_questions::Question::Typed(_))));
+                if !app.view.file_questions.asks_typed() {
+                    return Err(format!(
+                        "{}. Too many questions are open to ask about it: answer them with window.fileQuestion, then quit again",
+                        app.status
+                    ));
+                }
                 let after = if next { "" } else { ", after the question that is open already" };
                 return Err(format!("{}. The window asks about it{after}: answer with window.fileQuestion", app.status));
             }

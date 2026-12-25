@@ -810,6 +810,21 @@ fn quitting_with_discard_says_that_a_refused_text_is_asked_about() {
     }
 }
 
+/// With as many questions open as the window keeps, quitting doesn't promise one more.
+#[test]
+fn quitting_with_too_many_questions_open_says_that_they_come_first() {
+    let mut t = feature("ss01", "sub n by o;");
+    type_in_code(&mut t, "# typed");
+    from_elsewhere(&mut t, "ss01", "sub h by o;");
+    let doc = t.app.session.active().unwrap().id;
+    for _ in 0..crate::app::file_questions::MAX_WAITING {
+        t.app.view.file_questions.ask_for_test(false, doc);
+    }
+    let error = t.app.run_request(Msg::Shell(CommandRef::with_params("app.quit", json!({"discard": true})))).unwrap_err();
+    assert!(error.contains("ss01") && error.contains("Too many questions"), "{error}");
+    assert_eq!((t.app.closing.quitting(), held(&t).len()), (false, 1));
+}
+
 /// Without `discard` the typed text of a saved font is asked about.
 #[test]
 fn quitting_without_discard_asks_about_what_is_only_typed() {
