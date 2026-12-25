@@ -383,7 +383,11 @@ impl Info {
         match page {
             Page::Names => names::open(cx, known_names(&self.named), &env.words::<names::NamesWords>()),
             Page::Credits => credits::open(cx, &env.words::<credits::CreditsWords>()),
-            Page::Lines => lines::open(cx, self.lines.last(), &env.words::<lines::LinesWords>()),
+            Page::Lines => {
+                // A count of another state of the font would be read as one of this.
+                let now = (cx.view.doc.id, cx.view.doc.revision);
+                lines::open(cx, self.lines.last().filter(|_| self.lines.fresh(&now)), &env.words::<lines::LinesWords>())
+            }
             _ => None,
         }
     }
