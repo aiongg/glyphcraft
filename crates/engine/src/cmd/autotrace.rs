@@ -8,7 +8,7 @@
 //! font's grid. Images are decoded and traced before the edit, which then applies every glyph's
 //! result as one undo step.
 
-use glyphcraft_color::AssetStore;
+use glyphcraft_color::{AssetError, AssetStore};
 use glyphcraft_geom::{Affine, BezPath, Point, Vec2, round_point};
 use glyphcraft_model::{Image, Layer, MAX_COORDINATE, MAX_OUTLINE_ELEMENTS, Node, NodeKind, Path, Shape};
 use glyphcraft_pathops::trace::{self, Bitmap, TraceOptions};
@@ -45,7 +45,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Get Traced Outline",
             [],
             None,
-            "{glyph: name, layer?: id (default: the first master's layer), threshold?: number (above 0 and below 1, default 0.5), smoothness?: number (0 to 1, default 0.25)} the outline `glyph.autotraceImage` would add for the image of this layer, in the glyph's units; the font stays as it is, and a locked glyph is traced too → {glyph, layer, contours, outline: SVG path data}",
+            "{glyph: name, layer?: id (default: the first master's layer), threshold?: number (above 0 and below 1, default 0.5), smoothness?: number (0 to 1, default 0.25)} the outline `glyph.autotraceImage` would add for the image of this layer, in the glyph's units; the font stays as it is, and a locked glyph is traced too → {glyph, layer, contours, outline: SVG path data, reason?: \"unreadable\" (the image file) | \"empty\" (nothing darker than the threshold) | \"tooDetailed\" (the image or its outline is past a limit), when there is no outline}",
             has_doc,
             traced_outline
         ),
@@ -72,12 +72,47 @@ fn traced_outline(s: &mut Session, value: &Value) -> Result<Value> {
     };
     let glyph = font.glyph(name).ok_or_else(|| p.bad(format!("no glyph `{name}`")))?;
     let layer = glyph.layers.iter().find(|l| l.id == layer_id).ok_or_else(|| p.bad(format!("glyph `{name}` has no layer `{layer_id}`")))?;
-    let paths = trace_layer(s.assets().as_ref(), layer, &options, grid(font)).map_err(|e| p.bad(e))?;
+    if layer.info.image.is_none() {
+        return Err(p.bad("the layer has no image"));
+    }
+    let traced = trace_layer(s.assets().as_ref(), layer, &options, grid(font));
+    crate::work::check()?;
+    let paths = match traced {
+        Ok(paths) => paths,
+        Err(why) => return Ok(json!({ "glyph": name, "layer": layer_id, "contours": 0, "outline": "", "reason": why.key() })),
+    };
     let mut outline = BezPath::new();
     for path in &paths {
         outline.extend(path.to_bez().map_err(|e| p.bad(e))?);
     }
     Ok(json!({ "glyph": name, "layer": layer_id, "contours": paths.len(), "outline": outline.to_svg() }))
+}
+
+/// Why an image gives no outline, with the words for it.
+enum Untraced {
+    /// The file is missing, or is no image that can be read.
+    Unreadable(String),
+    /// Nothing is darker than the threshold.
+    Empty,
+    /// The image or its outline is past a limit.
+    TooDetailed(String),
+}
+
+impl Untraced {
+    fn key(&self) -> &'static str {
+        match self {
+            Untraced::Unreadable(_) => "unreadable",
+            Untraced::Empty => "empty",
+            Untraced::TooDetailed(_) => "tooDetailed",
+        }
+    }
+
+    fn message(self) -> String {
+        match self {
+            Untraced::Unreadable(why) | Untraced::TooDetailed(why) => why,
+            Untraced::Empty => "the image has nothing darker than the threshold".into(),
+        }
+    }
 }
 
 /// One glyph's traced paths, waiting for the edit.
@@ -114,7 +149,7 @@ fn autotrace(s: &mut Session, value: &Value) -> Result<Value> {
         let reason = if glyph.info.locked {
             Err("the glyph is locked".to_string())
         } else if let Some(layer) = glyph.layers.iter().find(|l| l.id == layer_id) {
-            trace_layer(store.as_ref(), layer, &options, step)
+            trace_layer(store.as_ref(), layer, &options, step).map_err(Untraced::message)
         } else {
             Err("the glyph has no such layer".to_string())
         };
@@ -154,11 +189,11 @@ fn autotrace(s: &mut Session, value: &Value) -> Result<Value> {
 }
 
 /// The traced paths of `layer`'s image, or why there are none.
-fn trace_layer(store: &dyn AssetStore, layer: &Layer, options: &TraceOptions, step: f64) -> std::result::Result<Vec<Path>, String> {
-    let image = layer.info.image.as_ref().ok_or("the layer has no image")?;
+fn trace_layer(store: &dyn AssetStore, layer: &Layer, options: &TraceOptions, step: f64) -> std::result::Result<Vec<Path>, Untraced> {
+    let image = layer.info.image.as_ref().ok_or_else(|| Untraced::Unreadable("the layer has no image".into()))?;
     let paths = trace_image(store, image, options, step)?;
     if paths.is_empty() {
-        return Err("the image has nothing darker than the threshold".into());
+        return Err(Untraced::Empty);
     }
     let existing: usize = layer
         .shapes
@@ -170,37 +205,44 @@ fn trace_layer(store: &dyn AssetStore, layer: &Layer, options: &TraceOptions, st
         .sum();
     let added: usize = paths.iter().map(|path| path.nodes.len()).sum();
     if existing.saturating_add(added) > MAX_OUTLINE_ELEMENTS {
-        return Err(format!("the traced outline would give the layer more than {MAX_OUTLINE_ELEMENTS} nodes"));
+        return Err(Untraced::TooDetailed(format!("the traced outline would give the layer more than {MAX_OUTLINE_ELEMENTS} nodes")));
     }
     Ok(paths)
 }
 
 /// `image` traced and placed in the glyph, as closed paths rounded to `step`.
-fn trace_image(store: &dyn AssetStore, image: &Image, options: &TraceOptions, step: f64) -> std::result::Result<Vec<Path>, String> {
-    let file = image.path.as_deref().ok_or("the image names no file")?;
-    let bytes = store.read(file).map_err(|e| e.to_string())?;
-    let decoded = super::image::decode_pixels(&bytes, trace::MAX_PIXELS)?;
+fn trace_image(store: &dyn AssetStore, image: &Image, options: &TraceOptions, step: f64) -> std::result::Result<Vec<Path>, Untraced> {
+    let unreadable = Untraced::Unreadable;
+    let detailed = Untraced::TooDetailed;
+    let file = image.path.as_deref().ok_or_else(|| unreadable("the image names no file".into()))?;
+    let bytes = store.read(file).map_err(|e| match e {
+        AssetError::TooLarge { .. } => detailed(e.to_string()),
+        _ => unreadable(e.to_string()),
+    })?;
+    let pixels = glyphcraft_imagery::sniff(&bytes).map_or(0, |info| u64::from(info.width) * u64::from(info.height));
+    let decoded =
+        super::image::decode_pixels(&bytes, trace::MAX_PIXELS).map_err(|e| if pixels > trace::MAX_PIXELS { detailed(e) } else { unreadable(e) })?;
     drop(bytes);
     let (rgba, unit) = (decoded.image, decoded.units_per_pixel);
-    let mut bitmap = Bitmap::from_rgba(rgba.width, rgba.height, &rgba.pixels).map_err(|e| e.to_string())?;
+    let mut bitmap = Bitmap::from_rgba(rgba.width, rgba.height, &rgba.pixels).map_err(|e| unreadable(e.to_string()))?;
     drop(rgba);
     // A PDF is drawn at several pixels per point, and its crop is in points.
     let mut place = image.transform.affine() * Affine::scale(unit);
     let crop = image.crop.map(|c| c.map(|v| v / unit));
     if let Some((x, y, w, h)) = crop.and_then(|c| crop_box(c, bitmap.width(), bitmap.height())) {
-        bitmap = bitmap.cropped(x, y, w, h).map_err(|e| e.to_string())?;
+        bitmap = bitmap.cropped(x, y, w, h).map_err(|e| unreadable(e.to_string()))?;
         place *= Affine::translate((f64::from(x), f64::from(y)));
     }
     // Reading a large picture takes a while, and tracing it a while more.
-    crate::work::check().map_err(|e| e.to_string())?;
-    let traced = trace::trace(&bitmap, options).map_err(|e| e.to_string())?;
+    crate::work::check().map_err(|e| unreadable(e.to_string()))?;
+    let traced = trace::trace(&bitmap, options).map_err(|e| detailed(e.to_string()))?;
     // A mirroring transform turns every contour round; turn them back.
     let mirrored = place.determinant() < 0.0;
     let mut out = Vec::new();
     for bez in traced {
         for contour in contours_from_bez(&(place * bez)) {
-            let contour = if mirrored { contour.reversed().map_err(|e| e.to_string())? } else { contour };
-            if let Some(path) = to_path(&contour, step)? {
+            let contour = if mirrored { contour.reversed().map_err(|e| detailed(e.to_string()))? } else { contour };
+            if let Some(path) = to_path(&contour, step).map_err(detailed)? {
                 out.push(path);
             }
         }
