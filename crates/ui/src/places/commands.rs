@@ -280,7 +280,7 @@ fn asked_place(places: &Places, p: &Value, place: &str, second: bool) -> Result<
 }
 
 /// The side of the window whose Edit the commands act on, `true` for the second: the one that has the keys, else the first.
-fn edit_side(places: &Places) -> Option<bool> {
+pub(super) fn edit_side(places: &Places) -> Option<bool> {
     places.doc.as_ref()?;
     let on_second = places.on_second && places.second.as_ref().is_some_and(|slot| slot.place == super::edit::DEF.id);
     (on_second || places.docks()).then_some(on_second)
