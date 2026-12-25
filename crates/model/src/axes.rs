@@ -609,6 +609,13 @@ fn drawn_out(pairs: &[(f64, f64)], user: f64) -> f64 {
     }
 }
 
+/// `v` without the digits that say nothing on an axis whose drawings lie `spread` apart: two decimals, and five on an axis from
+/// 0 to 1, where a hundredth is many user units.
+fn tidy(v: f64, spread: f64) -> f64 {
+    let steps = if spread > 0.0 && spread < 10.0 { 1e5 } else { 100.0 };
+    (v * steps).round() / steps
+}
+
 /// The design value on axis `i` at which `master`, once it is one of the masters of `font`, has the user value `user`. Its own
 /// value is kept where it has it there already.
 ///
@@ -618,8 +625,10 @@ fn drawn_out(pairs: &[(f64, f64)], user: f64) -> f64 {
 pub fn design_for_user(font: &Font, i: usize, master: &Master, user: f64) -> f64 {
     let own = design_value(&master.location, i);
     let Some(axis) = font.axes.get(i).filter(|_| user.is_finite()) else { return own };
-    let tidy = |v: f64| (v * 100.0).round() / 100.0;
     let map = mapping(font, i);
+    let designs = font.masters.iter().map(|m| design_value(&m.location, i)).chain(map.pairs().iter().map(|(_, design)| *design));
+    let spread = ends(designs).map_or(0.0, |(low, high)| high - low);
+    let tidy = |v: f64| tidy(v, spread);
     if mapping_parameter(font, &axis.tag).is_some_and(|pairs| !pairs.is_empty()) {
         return if (map.to_user(own) - user).abs() < SAME_VALUE { own } else { tidy(drawn_out(map.pairs(), user)) };
     }
@@ -634,13 +643,17 @@ pub fn design_for_user(font: &Font, i: usize, master: &Master, user: f64) -> f64
     };
     let instances = as_sorted_map(active_instances(font).map(|inst| (instance_user_value(font, i, inst), design_value(&inst.location, i))));
     let by_instances = if instances.is_empty() { user } else { drawn_out(&instances, user) };
+    // Of two places that are as good, not the one where another master stands: two at one place leave nothing between them.
+    let beside = |m: &&Master| (0..font.axes.len()).all(|k| k == i || same(design_value(&m.location, k), design_value(&master.location, k)));
+    let held: Vec<f64> = font.masters.iter().filter(beside).map(|m| design_value(&m.location, i)).collect();
+    let is_held = |design: f64| held.iter().any(|at| same(*at, design));
     let mut best = (off(own), own);
     for design in [by_instances, drawn_out(map.pairs(), user), user].map(tidy) {
         if best.0 < SAME_VALUE {
             break;
         }
         let there = off(design);
-        if there < best.0 {
+        if there < best.0 || (there - best.0 < SAME_VALUE && is_held(best.1) && !is_held(design)) {
             best = (there, design);
         }
     }
@@ -1202,6 +1215,22 @@ mod tests {
         Arc::make_mut(&mut f.instances).push(inst("Light", 41.0));
         let light = fixed(300.0 - 400.0 / 49.0);
         assert_eq!(mapping(&f, 0).pairs(), [(light, 40.0), (300.0, 41.0), (700.0, 90.0)], "the last Light instance counts");
+    }
+
+    /// A master from another font, on axes of its own scale.
+    #[test]
+    fn a_new_master_stands_at_its_user_value_and_not_on_another_one() {
+        let inst = |class: f64, at: f64| Instance { location: vec![at], weight_class: Some(StyleClass::Number(class)), ..Default::default() };
+        let from = |at: f64| Master { id: "new".into(), location: vec![at], ..Default::default() };
+        // On an axis from 0 to 1 a hundredth is 8 user units.
+        let mut fine = font(&[("Weight", "wght")], &[("Thin", &[0.0]), ("Black", &[1.0])]);
+        fine.instances = Arc::new(vec![inst(100.0, 0.0), inst(900.0, 1.0)]);
+        let at = design_for_user(&fine, 0, &from(0.9), 433.0);
+        assert!((at - 0.41625).abs() < 1e-4, "{at}");
+        // Regular alone, at 100: a Bold of 700 fits as badly there as at 700, where nothing stands.
+        let mut one = font(&[("Weight", "wght")], &[("Regular", &[100.0])]);
+        one.instances = Arc::new(vec![inst(400.0, 100.0)]);
+        assert_eq!(design_for_user(&one, 0, &from(100.0), 700.0), 700.0);
     }
 
     #[test]

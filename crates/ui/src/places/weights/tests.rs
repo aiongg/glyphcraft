@@ -1400,6 +1400,23 @@ fn a_drawing_becomes_a_style_under_its_own_name() {
     assert_eq!(&*last, "Add Regular");
 }
 
+/// A style that is called Regular already lies at another place: the name of the drawing is left open, and nothing is added
+/// until the person has typed one.
+#[test]
+fn a_drawing_whose_name_a_style_has_waits_for_a_name() {
+    let mut t = started();
+    t.app.session.execute("font.instance.add", &json!({"styleName": "Regular", "axes": {"wght": 700}})).unwrap();
+    go(&mut t, json!({"place": "weights", "glyph": "n", "weight": 0, "view": "masters"}));
+    let before = steps(&t);
+    click(&mut t, "Add Style");
+    assert_eq!((shows(&mut t, "Name of the New Style"), steps(&t)), (true, before));
+    t.ok("ui.text", json!({"text": "Book"}));
+    key(&mut t, "Return", json!({}));
+    t.frames(3);
+    let styles: Vec<_> = t.app.session.font().unwrap().instances.iter().map(|i| (i.name.clone(), i.location[0])).collect();
+    assert!(styles.contains(&("Book".to_string(), 100.0)), "{styles:?}");
+}
+
 /// Light is a style at 700, and Regular, Medium and Bold are there: the other usual weights between the masters get a style.
 #[test]
 fn styles_from_the_axes_never_share_a_name() {
