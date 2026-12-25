@@ -28,6 +28,7 @@ use glyphcraft_model::{Axes, Font, Master};
 use glyphcraft_textlayout::{Item, PLACEHOLDER, PreviewShaper, Text as Items};
 use serde_json::{Map, Value, json};
 
+use crate::app::carry::{NO_GLYPH, Names};
 use crate::places::shared::doc::Doc;
 use crate::places::shared::scripts::is_drawn;
 use crate::places::shared::stand::{Stand, same};
@@ -339,6 +340,19 @@ impl Text {
             self.fold();
         }
         true
+    }
+
+    /// The text with the names its glyphs have now; `None` when none of them has another one.
+    fn with_names(&self, names: &Names<'_>) -> Option<Text> {
+        let other = |name: &str, typed: Option<char>| match (names.new_name(name)?, typed) {
+            // Another glyph has the name of a removed one now: a typed letter is what its character says, and one that was
+            // entered by its name means the glyph that has it.
+            (NO_GLYPH, Some(c)) => Some(Item::Missing(c)),
+            (NO_GLYPH, None) => None,
+            (new, typed) => Some(Item::Glyph { name: new.into(), typed }),
+        };
+        let mut items = self.items.clone();
+        items.replace_glyphs(other).then(|| Text { items, ..self.clone() })
     }
 
     /// The empty text that stays where this one was the last.
@@ -879,6 +893,43 @@ impl Stack {
             places.rows.extend(own);
         }
         out
+    }
+
+    /// Glyphs of the font have other names: the texts go on showing them, those of the steps too. It is no step. What the font
+    /// holds of the texts is written with the new names at the next save.
+    pub fn rename(&mut self, names: &Names<'_>) {
+        // The steps share most texts, and go on sharing them. The old ones are kept until the end, so that no new one is taken for one
+        // of them.
+        let mut seen: HashMap<*const Text, (Rc<Text>, Rc<Text>)> = HashMap::new();
+        let mut rename = |text: &mut Rc<Text>| {
+            let old = Rc::clone(text);
+            let (_, new) = seen.entry(Rc::as_ptr(&old)).or_insert_with(|| {
+                let new = old.with_names(names).map_or_else(|| Rc::clone(&old), Rc::new);
+                (Rc::clone(&old), new)
+            });
+            *text = Rc::clone(new);
+            !Rc::ptr_eq(text, &old)
+        };
+        let mut mine = false;
+        for text in &mut self.mine {
+            mine |= rename(text);
+        }
+        let steps = self.done.iter_mut().chain(&mut self.undone).flat_map(|step| &mut step.texts);
+        for text in steps.chain(self.drag.iter_mut().map(|drag| &mut drag.from)) {
+            rename(text);
+        }
+        let mut offered = false;
+        for offer in self.strip.iter_mut().chain(&mut self.taken) {
+            if let Some(text) = offer.text.with_names(names) {
+                offer.text = text;
+                offered = true;
+            }
+        }
+        // Words nobody asked for stay such.
+        self.changed |= mine && !self.words;
+        if mine || offered {
+            self.revision += 1;
+        }
     }
 
     /// The font is `now`: every place on the axes goes along with its masters and axes, also in the steps one can take back. When

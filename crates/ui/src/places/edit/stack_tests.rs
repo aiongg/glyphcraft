@@ -4,11 +4,13 @@
 
 use std::sync::Arc;
 
+use glyphcraft_engine::Session;
 use glyphcraft_model::{Axis, Font, Master, PerAxis};
 use glyphcraft_textlayout::Item;
 use serde_json::json;
 
 use super::texts::{Own, RowId, Stack, Text, TextId};
+use crate::app::carry::Names;
 use crate::places::shared::doc::Doc;
 use crate::places::shared::stand::Stand;
 use crate::places::testing::font_at;
@@ -201,4 +203,32 @@ fn a_row_that_comes_back_goes_along_with_the_others() {
     assert_eq!((places(&stack, id), row(&stack, id, 1)), (vec![vec![500.0, 72.0], vec![900.0, 72.0]], gone));
     assert!(stack.redo(0));
     assert_eq!(places(&stack, id), [[500.0, 72.0]]);
+}
+
+/// The words go on showing a glyph that gets another name, one entered by its name and a typed one, also after Undo of the rename and
+/// in the steps from before it. A rename is no step.
+#[test]
+fn words_keep_a_renamed_glyph() {
+    let mut session = Session::with_document();
+    session.report_font_changes();
+    let font = Arc::clone(&session.doc().unwrap().font);
+    let mut stack = Stack::default();
+    stack.carry(&font, false);
+    let typed = |name: &str| Item::Glyph { name: name.into(), typed: Some('n') };
+    let id = stack.add(0, Text::new(vec![Item::glyph("n"), typed("n"), Item::glyph("o")], Stand::home(&font), 80.0), None).unwrap();
+    assert!(stack.write(id, 0, |text| assert!(text.replace(2..3, Vec::new()))));
+    let run = |session: &mut Session, stack: &mut Stack, command: &str, params: serde_json::Value| {
+        session.execute(command, &params).unwrap();
+        for change in session.take_font_changes() {
+            stack.rename(&Names::of(&change).unwrap());
+        }
+    };
+    let words = |stack: &Stack| stack.get(id).unwrap().items.items().to_vec();
+    run(&mut session, &mut stack, "glyph.rename", json!({"glyph": "n", "newName": "n.new"}));
+    assert_eq!(words(&stack), [Item::glyph("n.new"), typed("n.new")]);
+    run(&mut session, &mut stack, "edit.undo", json!({}));
+    assert_eq!(words(&stack), [Item::glyph("n"), typed("n")]);
+    run(&mut session, &mut stack, "edit.redo", json!({}));
+    assert!(stack.undo(0), "the step from before the rename");
+    assert_eq!(words(&stack), [Item::glyph("n.new"), typed("n.new"), Item::glyph("o")]);
 }

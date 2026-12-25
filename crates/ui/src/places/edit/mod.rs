@@ -108,6 +108,7 @@ use super::shared::weights::Weight;
 use super::shared::words::Words;
 use super::tokens::{Look, font, gap, size};
 use super::{Place, PlaceCx, PlaceDef, Press, Reads};
+use crate::app::carry::{NO_GLYPH, Names};
 use crate::app::catalog::SELECT_TOOL;
 use crate::app::plain_text;
 use crate::app::timing::time;
@@ -418,6 +419,18 @@ impl Canvas {
         let letter = self.letter.clone();
         let past = stack.past();
         Left { font, texts, kept: stack.kept(), known: stack.known.clone(), past, changed, made, eye, fitted: self.fitted, held, used, letter }
+    }
+
+    /// Glyphs of the font have other names: the texts and the held letter keep theirs.
+    fn rename(&mut self, names: &Names<'_>) {
+        self.stack.rename(names);
+        for name in [&mut self.letter, &mut self.follows, &mut self.opened_for] {
+            name.iter_mut().for_each(|name| names.shared(name));
+            name.take_if(|name| &**name == NO_GLYPH);
+        }
+        if let Some(lead) = &mut self.lead {
+            names.shared(&mut lead.glyph);
+        }
     }
 
     /// The held letter and its line. Kern's gap hangs on it ([`Line::gap_of`]), and so does the letter open for drawing.
@@ -3235,6 +3248,9 @@ impl Place for Edit {
 
     fn carry(&mut self, change: &FontChange) {
         if self.font == Some(change.document) {
+            if let Some(names) = Names::of(change).filter(|names| !names.same_glyphs()) {
+                self.canvas.rename(&names);
+            }
             self.canvas.stack.carry(&change.after, change.kind == ChangeKind::Preview);
             self.canvas.layers.carry(change);
             self.panels.palettes.carry(change);
