@@ -144,7 +144,8 @@ fn build_glyphs(
                         Transform { xx: F2Dot14::from_f64(a), yx: F2Dot14::from_f64(b), xy: F2Dot14::from_f64(cc), yy: F2Dot14::from_f64(d) },
                         // ROUND_XY_TO_GRID unless the source turns it off, as fontc and ufo2ft
                         // write it; OVERLAP_COMPOUND on the first component of a glyph the source
-                        // marks as overlapping (`compile.componentFlags`).
+                        // marks as overlapping (`compile.componentFlags`), or of any in a variable
+                        // font (`compile.overlapFlags`).
                         ComponentFlags {
                             round_xy_to_grid: own.round_to_grid.unwrap_or(true),
                             use_my_metrics,
@@ -724,7 +725,12 @@ pub fn assemble(
     let outlines = instructed.as_deref().unwrap_or(outlines);
     let (boxes, mut maxp) = match flavour {
         Flavour::TrueType => {
-            let stated = ufo_flags::collect(source, &font.master, order);
+            let mut stated = ufo_flags::collect(source, &font.master, order);
+            if extra.overlap_compound {
+                for g in order.iter().filter(|g| !g.components.is_empty()) {
+                    stated.entry(g.name.clone()).or_default().overlap = true;
+                }
+            }
             let programs = tt_hinting.as_ref().map_or(&[][..], |h| h.composites.as_slice());
             truetype(order, outlines, programs, options.use_my_metrics, &stated, &mut builder, warnings)?
         }

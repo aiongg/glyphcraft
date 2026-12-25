@@ -351,7 +351,7 @@ unchanged, and so are the instances (169/41/0/24).
 Left: alternate layers whose bounds are all empty (the handbook disagrees with both oracles; 3
 sources), designspace `<rules>` (3 sources), fontc's combinatorial bracket kerning and its tables
 for decreasing axes, brace sources for composites of non-exported brace glyphs, vertical
-phantom points and `VVAR`, the `OVERLAP_COMPOUND` flag, hints, subroutines and specialisation in CFF2, the variation of TrueType composites with intermediate layers, variable values in table
+phantom points and `VVAR`, hints, subroutines and specialisation in CFF2, the variation of TrueType composites with intermediate layers, variable values in table
 blocks (`fea.var.tableValues`: `BASE`, `GDEF` carets, `hhea`, `OS/2`; fea-rs rejects them), the
 axis, special-layer, instance and master commands and the UI.
 

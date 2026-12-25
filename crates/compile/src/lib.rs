@@ -721,6 +721,9 @@ pub fn compile_resolved_from(font: &Font, resolved: Resolved, flavour: Flavour, 
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Extra {
     pub tables: Vec<(Tag, Vec<u8>)>,
+    /// The outlines keep their overlaps, as a variable font's do: every composite says so with `OVERLAP_COMPOUND`
+    /// (`compile.overlapFlags`).
+    pub overlap_compound: bool,
     /// `post.italicAngle` in place of the origin's: a variable font's slant axis default.
     pub post_italic_angle: Option<f64>,
     pub names: Vec<(u16, String)>,
