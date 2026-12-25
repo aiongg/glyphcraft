@@ -2182,8 +2182,7 @@ pub fn write_transformations(t: &Transformations) -> std::result::Result<String,
 /// The first vertical and the first horizontal stem value of `master` that are above zero, which
 /// Cursivy needs.
 fn primary_stems(font: &Font, master: &Master) -> Option<(f64, f64)> {
-    let first = |horizontal: bool| font.stem_widths(master, horizontal).into_iter().find(|v| v.is_finite() && *v > 0.0);
-    Some((first(false)?, first(true)?))
+    Some((font.first_stem(master, false)?, font.first_stem(master, true)?))
 }
 
 fn no_stems(p: &Params, font: &Font, master: &Master) -> EngineError {
