@@ -241,8 +241,9 @@ impl ShortcutsInPage {
         self.state.select(&CommandRef::new(id));
     }
 
-    /// Draws the page and gives the commands for what was done on it.
-    pub fn show(&mut self, ui: &mut Ui) -> Vec<Msg> {
+    /// Draws the page and gives the commands for what was done on it. `rail`: the window with places shows, whose
+    /// fixed keys the dialog lists too.
+    pub fn show(&mut self, ui: &mut Ui, rail: bool) -> Vec<Msg> {
         let now = as_list(&self.stored);
         if self.keymap.as_ref().is_none_or(|(of, _)| *of != now) {
             let platform = craft::keymap::egui::platform(ui.ctx());
@@ -250,7 +251,8 @@ impl ShortcutsInPage {
             self.keymap = Some((now, keymap));
         }
         let Some((_, keymap)) = self.keymap.as_mut() else { return Vec::new() };
-        let options = options(&Tongue::of(ui), None);
+        let tools = rail.then(|| held_keys::rows(ui, None));
+        let options = options(&Tongue::of(ui), tools);
         let shown = ShortcutsPage::new(keymap).options(&options).automation_key("glyphcraft.prefs.shortcuts").show(ui, &mut self.state);
         let mut sent: Vec<Msg> = shown.edits.iter().filter_map(|made| edit(&made.command, &made.to)).collect();
         if shown.reset_all {
