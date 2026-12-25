@@ -6,7 +6,9 @@ pub use glyphcraft_engine::selection_targets::{
     LayerParam, layer_param, selected_extra_nodes, selected_paths, selected_segments, selection_targets, takes_param,
 };
 use glyphcraft_tools::{Scene, Selection};
+use serde_json::Value;
 
+use crate::past::Past;
 use crate::target::{EditTarget, SceneOptions, Target, resolve, scene};
 
 /// Drops from `selection` and `focus` the addresses `scene` no longer has: after an edit, undo or redo.
@@ -21,6 +23,16 @@ pub fn retain_valid(scene: &Scene, selection: &mut Selection, focus: &mut Option
 pub fn retain_shown(scene: &mut Scene, selection: &mut Selection, focus: Option<&Vec<usize>>) {
     scene.focus = focus.cloned();
     selection.retain_shown(scene);
+}
+
+/// The `selection` in a command's reply, when it is of `target`. A reply that names no layer is taken for the edited one.
+pub fn returned_selection(reply: &Value, target: &Target) -> Option<Selection> {
+    let selection = reply.get("selection")?;
+    let named = |key: &str| selection.get(key).and_then(Value::as_str);
+    let same = named("glyph") == Some(target.glyph.as_str())
+        && named("side").unwrap_or("foreground") == target.side.as_str()
+        && named("layer").is_none_or(|layer| layer == target.layer);
+    if same { Selection::from_reply(selection).ok() } else { None }
 }
 
 /// The active document and its revision: what a selection is checked against.
@@ -38,6 +50,8 @@ pub struct KeptSelection {
     checked: Option<(u64, u64)>,
     /// What the scene showed at that check.
     shown: Option<SceneOptions>,
+    /// What was selected in the drawings before this one.
+    past: Past,
 }
 
 /// What a selection held when its target changed ([`KeptSelection::sync`]).
@@ -61,8 +75,9 @@ impl KeptSelection {
 
     /// Brings the selection in line with `session` and `edit`. When `edit` resolves to another glyph, layer or side,
     /// the selection and `edit`'s focus are emptied and what the selection held is returned.
-    /// When the active document's revision changed since the last call (an edit, undo or redo), the addresses that no
-    /// longer resolve are dropped from the selection and the focus. What `options` hides leaves the selection too.
+    /// After an edit both name the same things as before it, and after undo or redo what was selected in the drawing that
+    /// came back ([`Past::follow`]), also in a target that was not shown then. What the layer no longer has and what
+    /// `options` hides leave the selection.
     pub fn sync(&mut self, session: &Session, edit: &mut EditTarget, options: SceneOptions) -> Option<Left> {
         let now = session.font().ok().and_then(|font| resolve(font, edit));
         let mut left = None;
@@ -71,6 +86,7 @@ impl KeptSelection {
             left = Some(Left { target, selection: std::mem::take(&mut self.selection) });
             edit.focus = None;
         }
+        self.follow(session, edit);
         let revision = revision(session);
         if revision != self.checked || self.shown != Some(options) {
             self.checked = revision;
@@ -84,7 +100,29 @@ impl KeptSelection {
                 retain_shown(&mut scene, &mut self.selection, focus.as_ref());
             }
             edit.focus = focus;
+            // The selection of this drawing is the one that is left.
+            self.follow(session, edit);
         }
         left
+    }
+
+    /// Brings the selection in line with the font without checking it, before and after a command. Nothing happens when
+    /// `edit` resolves to another target than the last [`KeptSelection::sync`] found.
+    pub fn follow(&mut self, session: &Session, edit: &mut EditTarget) {
+        let now = session.font().ok().and_then(|font| resolve(font, edit));
+        if now == self.target && self.past.follow(session, self.target.as_ref(), &mut self.selection, &mut edit.focus) {
+            self.recheck();
+        }
+    }
+
+    /// Takes the selection a command returned for the drawing it made, `None` when it returned none.
+    pub fn after_command(&mut self, session: &Session, edit: &mut EditTarget, selection: Option<Selection>) {
+        if let Some(selection) = selection {
+            self.past.expect_next(selection.clone());
+            self.selection = selection;
+        }
+        self.follow(session, edit);
+        self.past.settle();
+        self.follow(session, edit);
     }
 }

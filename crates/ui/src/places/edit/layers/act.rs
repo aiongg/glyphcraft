@@ -102,6 +102,13 @@ fn select_layer(cx: &mut PlaceCx<'_>, glyph: &Glyph, id: &str) {
     }
 }
 
+/// Selects nothing, for the command that runs next: undo brings back what is selected now.
+fn select_none_for_next(cx: &mut PlaceCx<'_>) {
+    let app = cx.old_window();
+    app.tools.image = false;
+    app.tools.select_for_next(&app.session, Selection::new());
+}
+
 pub(super) fn select(cx: &mut PlaceCx<'_>, selection: Selection) {
     let app = cx.old_window();
     app.tools.image = false;
@@ -351,11 +358,11 @@ impl Layers {
             }
             (Key::Shape(id, a), Key::Shape(_, b)) => {
                 let order: Vec<usize> = (0..layer(glyph, id).map_or(0, |l| l.shapes.len())).collect();
-                select(cx, Selection::new());
+                select_none_for_next(cx);
                 cx.run("glyph.setShapeOrder", json!({ "glyph": glyph.name, "layer": id, "order": moved(&order, a, b, edge) }));
             }
             (Key::Shape(id, i), Key::Background | Key::Outline) => {
-                select(cx, Selection::new());
+                select_none_for_next(cx);
                 batch(cx, words.background.as_str(), across(glyph, id, false, &[*i]));
             }
             (Key::Outline, Key::Drawing) => {
@@ -408,7 +415,7 @@ impl Layers {
             }
         }
         for (id, list) in shapes {
-            select(cx, Selection::new());
+            select_none_for_next(cx);
             steps.push(step("edit.delete", json!({ "glyph": glyph.name, "layer": id, "side": "foreground", "shapes": list })));
         }
         layers.sort();

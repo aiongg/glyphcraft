@@ -795,7 +795,7 @@ impl GlyphCraftApp {
                 // Backspace that takes its last node ends it.
                 let drew = self.tools.by_key;
                 let font_before = of_masters.as_ref().and(before.as_ref()).map(|(_, font)| Arc::clone(font));
-                let was = crate::canvas::tools::undone::Was::before(self, &command.id);
+                crate::canvas::tools::apply::follow(self);
                 let work = if origin == Origin::Control { self.control.work.take() } else { None };
                 let result = match work {
                     Some(work) => glyphcraft_engine::work::with(work.token, work.report, || self.session.execute(&command.id, &params)),
@@ -808,15 +808,13 @@ impl GlyphCraftApp {
                     }
                     other => other,
                 };
-                if let Some(was) = was {
-                    was.find_again(self);
-                }
                 if let Some(tab) = window_text {
                     crate::canvas::text::commands::after_engine(self, &command.id, &tab, result.is_ok());
                 }
                 let reply = match result {
                     Ok(reply) => reply,
                     Err(e) => {
+                        self.tools.settle();
                         if first_name.is_some() {
                             first_name::give_back(&mut self.session);
                         }
@@ -989,6 +987,7 @@ impl GlyphCraftApp {
         match step {
             Preview::Begin(label) => {
                 self.end_change()?;
+                crate::canvas::tools::apply::follow(self);
                 if let Err(error) = self.session.begin(&label) {
                     crate::places::frame::change_ended(self);
                     return Err(error.to_string());

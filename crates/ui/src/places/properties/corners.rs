@@ -200,5 +200,6 @@ fn select(cx: &mut PlaceCx<'_>, hand: &Hand, nodes: &[At], kind: Option<CornerKi
         let after = corner_made::nodes_after(hand.font(), path, own, kind, size.unwrap_or(1.0));
         items.extend(after.into_iter().map(|node| Item::Point(shape, node)));
     }
-    cx.old_window().tools.selection = Selection::from_items(items);
+    let app = cx.old_window();
+    app.tools.select_for_next(&app.session, Selection::from_items(items));
 }

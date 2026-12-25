@@ -636,8 +636,9 @@ fn font_view_fit_curve(cx: &ProjectCx<'_>, tools: &Tools) -> (Option<Targets>, u
     let (mut sets, mut skipped) = (Vec::new(), 0usize);
     for group in chosen_glyphs(font, cx.view) {
         for name in &group.glyphs {
-            let points = font.glyph(name).filter(|g| !g.info.locked).and_then(|g| g.layers.iter().find(|l| l.id == group.layer)).and_then(|layer| {
-                let points = tools.remembered(document?, name)?;
+            let points = font.glyph(name).filter(|g| !g.info.locked).and_then(|glyph| {
+                let layer = glyph.layers.iter().find(|l| l.id == group.layer)?;
+                let points = tools.remembered(document?, glyph)?;
                 let there = |&(shape, node): &(usize, usize)| matches!(layer.shapes.get(shape), Some(Shape::Path(p)) if p.nodes.len() > node);
                 points.iter().all(there).then_some(points)
             });

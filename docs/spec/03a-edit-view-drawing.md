@@ -162,8 +162,8 @@ are in decision 0004 › How commands name their targets. In short:
 - An editor turns its selection into these parameters with `crates/editing`, which needs no
   window: an `EditTarget` (glyph, layer, current master, side, path focus) resolves to the edited
   layer and the tools' scene; `selection_targets` fills each target kind a command declares; and
-  `KeptSelection` empties the selection when the glyph, layer or side changes and drops addresses
-  an edit, undo or redo removed.
+  `KeptSelection` empties the selection when the glyph, layer or side changes, keeps it on the same
+  things after an edit, and brings back what was selected in a drawing that undo or redo brings back.
 - A glyph lock (`glyph.toggleLocked`) keeps every command from changing the glyph's drawing
   (its layers, with their outlines, anchors, guides and width, and its metrics keys).
   - Named on its own, in a `glyph` parameter, a locked glyph is refused with a message naming it.
@@ -294,6 +294,12 @@ Tools: `select` (`V`), `lasso` and `selectAllLayers` (`V` / `Shift+V`).
 - Lasso: drag a free-form region.
 - A segment counts as selected when both end nodes are selected or one of its handles is
   (`selection.segmentCountsAsSelected`). This definition is used by Shift+Delete and Open Corner.
+
+- After an edit the same things are selected as before it, whatever their numbers are now. A node is looked for by its
+  path and place (`glyphcraft_hinting::certain_nodes`); one that is gone, or that could be more than one, is no longer
+  selected. A command that returns a `selection` says itself what is selected.
+- Undo and redo bring back what was selected in the drawing that comes back, also when they ran while another glyph,
+  layer or side was shown. Steps that did not change the drawing leave its selection alone.
 
 Commands:
 

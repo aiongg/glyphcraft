@@ -273,7 +273,7 @@ pub(crate) fn node_moves(old: &[Shape], new: &[Shape], wanted: &BTreeSet<ShapeNo
 /// exact ones of the steps of the module doc. A node keeps its index in a path that kept its place in the list and has
 /// the same classes of nodes in the same order, unless another path of `old` has moved there. In a path that was
 /// reordered, reversed or given a new start node, and in one that lost or gained nodes, it is the one node of its class at
-/// its very place. The nodes left out are gone, or could be more than one.
+/// its very place. The nodes left out are gone, or could be more than one: the one left of two paths alike is neither.
 pub fn certain_nodes(old: &[Shape], new: &[Shape], wanted: &BTreeSet<ShapeNode>) -> BTreeMap<ShapeNode, ShapeNode> {
     if wanted.is_empty() {
         return BTreeMap::new();
@@ -835,7 +835,8 @@ type PathKey = Vec<(bool, i64, i64)>;
 struct Keys {
     old: Vec<PathKey>,
     new: Vec<PathKey>,
-    /// How many new paths have each key.
+    /// How many old and how many new paths have each key.
+    old_count: HashMap<PathKey, usize>,
     new_count: HashMap<PathKey, usize>,
     /// Every old path reappears permuted, one to one.
     rearranged: bool,
@@ -851,9 +852,9 @@ impl Keys {
             }
             c
         };
-        let new_count = count(&new);
-        let rearranged = old.len() == new.len() && count(&old) == new_count;
-        Self { old, new, new_count, rearranged }
+        let (old_count, new_count) = (count(&old), count(&new));
+        let rearranged = old.len() == new.len() && old_count == new_count;
+        Self { old, new, old_count, new_count, rearranged }
     }
 }
 
@@ -968,30 +969,38 @@ impl Matcher<'_> {
             return Some(NodeRef::new(*path, r.node));
         }
         let taken = self.is_taken(r.path);
-        if !taken && self.new_node(r).is_some_and(|n| o.holds(n)) {
+        // Of two nodes at one place in a path that lost one, it can't be told which is left.
+        let as_long = self.old.get(r.path).map(|p| p.nodes.len()) == self.new.get(r.path).map(|p| p.nodes.len());
+        if !taken && as_long && self.new_node(r).is_some_and(|n| o.holds(n)) {
             return Some(r);
         }
         if let Some(path) = self.permuted(r.path) {
             self.grid();
             return only(there(self.grid.as_ref()?, &self.new, o).filter(|n| n.path == path));
         }
-        if matches!(self.path_match(r.path), PathMatch::KeepIndex) && !taken && self.old.len() == self.new.len() {
+        let in_place = !taken && self.old.len() == self.new.len();
+        if in_place && matches!(self.path_match(r.path), PathMatch::KeepIndex) {
             return Some(r);
         }
         self.grid();
         let old = &self.old;
         let was = self.old_grid.get_or_insert_with(|| grid_of(old));
-        only(there(was, old, o))?;
-        only(there(self.grid.as_ref()?, &self.new, o))
+        // A path in its place lost or gained nodes: those of another path at the same place are not meant.
+        let meant = |n: &NodeRef| !in_place || n.path == r.path;
+        only(there(was, old, o).filter(meant))?;
+        only(there(self.grid.as_ref()?, &self.new, o).filter(meant))
     }
 
-    /// Whether the path at index `path` is another one of the old paths now.
+    /// Whether the path at index `path` is another one of the old paths now, or could be one: of two paths alike, one went.
     fn is_taken(&mut self, path: usize) -> bool {
         if let Some(taken) = self.taken.get(&path) {
             return *taken;
         }
         let keys = self.keys();
-        let taken = keys.new.get(path).is_some_and(|now| keys.old.get(path) != Some(now) && keys.old.contains(now));
+        let taken = keys.new.get(path).is_some_and(|now| {
+            let alike = keys.old_count.get(now).copied().unwrap_or(0);
+            if keys.old.get(path) == Some(now) { alike > 1 && keys.old.len() != keys.new.len() } else { alike > 0 }
+        });
         self.taken.insert(path, taken);
         taken
     }
@@ -1001,10 +1010,14 @@ impl Matcher<'_> {
         if let Some(found) = self.permuted.get(&path) {
             return *found;
         }
+        let taken = self.is_taken(path);
         let keys = self.keys();
         let found = keys.old.get(path).and_then(|mine| {
-            let same = keys.new.iter().enumerate().filter(|(_, now)| *now == mine).map(|(i, _)| i);
-            if keys.new.get(path) == Some(mine) { Some(path) } else { only(same) }
+            if !taken && keys.new.get(path) == Some(mine) {
+                return Some(path);
+            }
+            let one = |count: &HashMap<PathKey, usize>| count.get(mine) == Some(&1);
+            if one(&keys.old_count) && one(&keys.new_count) { keys.new.iter().position(|now| now == mine) } else { None }
         });
         self.permuted.insert(path, found);
         found
@@ -1124,3 +1137,7 @@ impl Matcher<'_> {
         created.iter().filter_map(|c| self.new_node(*c).map(|n| ((n.x - x).hypot(n.y - y), *c))).min_by(|a, b| a.0.total_cmp(&b.0)).map(|(_, c)| c)
     }
 }
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic)]
+mod tests;
