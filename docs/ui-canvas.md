@@ -305,6 +305,7 @@ says how each goes to the other masters.
 | Changes how the glyph is built: components, anchors, nodes, the order of shapes, start and direction of a path, flips, quarter turns, booleans, corners | every master that matches |
 | Draws, erases or cuts with a tool | the master in use, or with Edit All Masters every one that matches |
 | Moves, scales, turns by another angle, Center in Width, Auto Space | the same; the last two measure each master by itself, matching or not |
+| Chooses under Drawn From what a component is drawn from | the master in use, or with Edit All Masters every one that matches, each with its own: its own master's layer, or its own layer of the same name and kind; a value on an axis goes to the masters at the same place on that axis. The message names those that keep what they have |
 | Cuts; pastes what was copied in this font | every master that matches; Paste gives each its own shape |
 | Pastes anything else: a drawing of another app, a glyph copied in a font with other masters | the master in use, or with Edit All Masters every one that matches, each with the same shape |
 | Deletes or cuts everything that is drawn | the master in use |
