@@ -114,14 +114,15 @@ impl Form {
             Some(_) => return canvas.remove_text(id, cx),
             None => {}
         }
+        measures(ui, &text, canvas, cx, &words);
+        places(ui, id, canvas, cx, &words);
+        // After the fields of the line, which have no heading: under this one they would seem to be about the ligature.
         let selected = text.items.selection();
         if let Ok(span) = canvas.span(&cx.view.doc, id, selected)
             && let Some(way) = self.ligature.of_letters(ui, cx, &span, canvas)
         {
             return way.go(Some(canvas), cx);
         }
-        measures(ui, &text, canvas, cx, &words);
-        places(ui, id, canvas, cx, &words);
         self.features(ui, &text, canvas, cx, &words);
         Section::bare(ui, "line.reading", |ui| {
             self.language(ui, &text, canvas, cx, &words);

@@ -4,9 +4,9 @@ use egui::{Event, Modifiers, PointerButton, Pos2, pos2};
 use glyphcraft_engine::Session;
 use serde_json::json;
 
-use super::ligature::{MAKE, WITH_PREVIOUS};
+use super::ligature::{MAKE, WITH_PREVIOUS, row};
 use super::texts::RECORD;
-use crate::places::testing::{choose, chord, font, go, key, press, rect, said, steps};
+use crate::places::testing::{choose, chord, font, found, go, key, press, rect, said, steps};
 use crate::testing::TestApp;
 
 /// Edit over the letters n, o, h and H in two weights, at the first letter of `text`.
@@ -14,9 +14,13 @@ fn at(text: &str) -> TestApp {
     with(text, font())
 }
 
-fn with(text: &str, mut s: Session) -> TestApp {
+fn with(text: &str, s: Session) -> TestApp {
+    sized(text, 60.0, s)
+}
+
+fn sized(text: &str, size: f32, mut s: Session) -> TestApp {
     s.execute("glyph.addGlyphs", &json!({"text": "space acutecomb", "onExisting": "keep"})).unwrap();
-    s.execute("font.record.note", &json!({"name": RECORD, "value": {"texts": [{"text": text, "size": 60.0}]}})).unwrap();
+    s.execute("font.record.note", &json!({"name": RECORD, "value": {"texts": [{"text": text, "size": size}]}})).unwrap();
     let mut t = TestApp::with(s);
     t.ok("engine.execute", json!({"command": "window.newWindow", "params": {"on": true}}));
     t.frames(2);
@@ -65,6 +69,11 @@ fn selected_letters_become_a_ligature_and_undo_selects_them_again() {
     assert!(has(&t, "h_n.liga"), "{}", t.app.status);
     assert_eq!((held(&t).as_str(), steps(&t)), ("h_n.liga", before + 1), "one step, and it is held");
     assert!(features(&t).is_empty(), "programs have liga on by themselves");
+    let shown = said(&mut t).to_string();
+    assert!(shown.contains("Ligature h_n.liga in Ligatures"), "the feature goes by its name: {shown}");
+    // The held ligature counts as its letters.
+    assert_eq!(row(&t.app, MAKE).as_deref(), Some("Make Ligature hno"));
+    assert_eq!(row(&t.app, WITH_PREVIOUS).as_deref(), Some("Make Ligature ohn"));
     chord(&mut t, "z");
     t.frames(4);
     assert!(!has(&t, "h_n.liga"));
@@ -150,6 +159,25 @@ fn the_right_click_with_text_shows_the_letters_it_joins() {
     select(&mut t, 1, 2);
     let line = rect(&mut t, "Move Line");
     right_click(&mut t, pos2(line.right() + 60.0, line.center().y + 40.0));
+    press(&mut t, "Make Ligature hn");
+    t.frames(4);
+    assert_eq!(held(&t), "h_n.liga", "{}", t.app.status);
+}
+
+/// Select has no drawing of a letter below 120 points, so the menu is that of the letters. The right click holds the letter.
+#[test]
+fn a_right_click_with_select_on_a_small_letter_offers_it_with_each_neighbor() {
+    let mut t = sized("hno", 100.0, font());
+    // The numbers of the spacing tool tell where the letters stand.
+    go(&mut t, json!({"place": "edit", "tool": "space", "glyph": "h", "side": "left", "fit": false}));
+    t.frames(4);
+    let (left, right) = (rect(&mut t, "Left of h"), rect(&mut t, "Right of h"));
+    let n = pos2(right.right() + 0.3 * (right.right() - left.left()), left.top() - 25.0);
+    key(&mut t, "v", json!({}));
+    t.frames(4);
+    right_click(&mut t, n);
+    assert_eq!(held(&t), "n");
+    assert!(found(&mut t, "Make Ligature no").is_some(), "with the next one");
     press(&mut t, "Make Ligature hn");
     t.frames(4);
     assert_eq!(held(&t), "h_n.liga", "{}", t.app.status);

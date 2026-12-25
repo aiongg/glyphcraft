@@ -310,7 +310,7 @@ pub(in crate::places::edit) fn clear_of(rect: Rect, taken: &[Rect], desk: Rect) 
 
 /// The letter whose black a press was on. The one whose room it was in counts too with `room` set, when it has nothing drawn,
 /// and in another text than that of the held letter.
-fn spot_at(hit: &Hit, canvas: &Canvas, room: bool) -> Option<Spot> {
+pub(super) fn spot_at(hit: &Hit, canvas: &Canvas, room: bool) -> Option<Spot> {
     let line = canvas.laid.lines.get(hit.line)?;
     let empty = hit.letter.and_then(|at| line.letters.get(at)).is_some_and(|letter| letter.drawn.bounds.is_none());
     let room = room || empty || canvas.held_spot().is_some_and(|held| held.text != line.text);

@@ -3078,9 +3078,12 @@ impl Place for Edit {
         let on_board = self.tool_on().and_then(|tool| tool.board()).is_some_and(|board| focused == Some(board));
         let space = (here || on_board) && cx.active && !types && pan::space(ui.ctx());
         self.canvas.clean = space;
-        if !draws && !self.look_around(ui, paper, space) {
+        let looks = !draws && self.look_around(ui, paper, space);
+        if !draws && !looks {
             self.point(ui, paper, cx);
-            self.letters_menu(ui, paper, cx);
+        }
+        if !looks {
+            self.letters_menu(ui, paper, draws, cx);
         }
         self.offer_ligatures(ui, cx);
         self.canvas.follow_zoom();

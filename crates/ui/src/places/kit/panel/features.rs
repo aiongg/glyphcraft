@@ -201,6 +201,11 @@ fn short(words: &FeatureWords, t: &Tongue, tag: &str) -> Option<String> {
     Some(word.as_str().to_string())
 }
 
+/// What a feature is called in a sentence: as on a chip, without a name the font gives it.
+pub fn short_name(t: &Tongue, tag: &str) -> String {
+    short(&t.words::<FeatureWords>(), t, tag).unwrap_or_else(|| effects::name_in(t, tag).into_owned())
+}
+
 /// What a chip is called (the font's name, else the registered one, else the tag) and what stands on it.
 fn face(one: &Feature<'_>, codes: bool, words: &FeatureWords, t: &Tongue) -> (String, String) {
     let own = one.own.as_deref();
