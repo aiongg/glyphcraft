@@ -19,7 +19,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, PoisonError};
 
-use glyphcraft_geom::{Affine, PathEl, Point, Rect};
+use glyphcraft_geom::{Affine, PathEl, Point, Rect, Vec2};
 use glyphcraft_oracle::corpus::SET;
 use glyphcraft_pathops::{BoolOp, Contour, OverlapOptions, PathOpError, boolean, contours_from_bez, filters, remove_overlap};
 
@@ -56,9 +56,8 @@ const TOLERANCE: f64 = 0.05;
 const GRID: f64 = 1.0;
 /// How far the copy is moved, right and up.
 const MOVED: (f64, f64) = (26.0, 15.0);
-/// Offset and angle of Extrude, and the copies of the letter that stand for its sweep.
+/// Offset and angle of Extrude.
 const EXTRUDE: (f64, f64) = (30.0, 30.0);
-const SWEEP: u32 = 15;
 /// Most threads, so that a run leaves room for other work on the machine.
 const MAX_THREADS: usize = 5;
 /// Operations without a result in time after which the run stops: their threads go on and slow down the others.
@@ -124,6 +123,18 @@ fn moved(contours: &[Contour]) -> Vec<Contour> {
     paths.flat_map(|p| contours_from_bez(&(Affine::translate(MOVED) * p))).collect()
 }
 
+/// The area each edge covers on its way along `sweep`, all drawn the same way round. Together with
+/// the letter this is all the letter covers on that way, however thin its tips are. The edges of
+/// contours that cancel each other count too, though they hold no ink.
+fn swept_edges(polygons: &[Polygon], sweep: Vec2) -> Vec<Polygon> {
+    let edges = polygons.iter().flat_map(|p| p.iter().zip(p.iter().cycle().skip(1)));
+    let area = |(&a, &b): (&Point, &Point)| {
+        let (a, b) = if (b - a).cross(sweep) < 0.0 { (b, a) } else { (a, b) };
+        vec![a, b, b + sweep, a + sweep]
+    };
+    edges.map(area).collect()
+}
+
 #[derive(Clone, Copy)]
 struct Raster {
     x0: f64,
@@ -140,8 +151,8 @@ impl Raster {
         (width * height <= MAX_PIXELS).then_some(Self { x0: r.x0, y0: r.y0, width: width as usize, height: height as usize })
     }
 
-    /// The pixels whose centres are inside `polygons`, moved by `by`, with the nonzero rule.
-    fn fill(&self, polygons: &[Polygon], by: (f64, f64)) -> Vec<bool> {
+    /// The pixels whose centres are inside `polygons`, with the nonzero rule.
+    fn fill(&self, polygons: &[Polygon]) -> Vec<bool> {
         let stride = self.width + 1;
         let first = |v: f64, origin: f64, len: usize| ((v - origin) / PIXEL - 0.5).ceil().clamp(0.0, len as f64) as usize;
         let mut turns = vec![0i32; stride * self.height];
@@ -149,10 +160,10 @@ impl Raster {
             for (i, a) in p.iter().enumerate() {
                 let b = p[(i + 1) % p.len()];
                 let turn = if b.y > a.y { 1 } else { -1 };
-                let rows = first(a.y.min(b.y) + by.1, self.y0, self.height)..first(a.y.max(b.y) + by.1, self.y0, self.height);
+                let rows = first(a.y.min(b.y), self.y0, self.height)..first(a.y.max(b.y), self.y0, self.height);
                 for row in rows {
-                    let y = self.y0 + (row as f64 + 0.5) * PIXEL - by.1;
-                    let x = a.x + (y - a.y) * (b.x - a.x) / (b.y - a.y) + by.0;
+                    let y = self.y0 + (row as f64 + 0.5) * PIXEL;
+                    let x = a.x + (y - a.y) * (b.x - a.x) / (b.y - a.y);
                     turns[row * stride + first(x, self.x0, self.width)] += turn;
                 }
             }
@@ -215,34 +226,27 @@ fn verdict(op: Op, a: &[Contour], b: &[Contour], out: &[Contour]) -> Verdict {
     }
     let (pa, pb, result) = (polygons(a), polygons(b), polygons(out));
     let (sin, cos) = EXTRUDE.1.to_radians().sin_cos();
-    let sweep = if op == Op::Extrude { (EXTRUDE.0 * cos, EXTRUDE.0 * sin) } else { (0.0, 0.0) };
+    let sweep = if op == Op::Extrude { Vec2::new(EXTRUDE.0 * cos, EXTRUDE.0 * sin) } else { Vec2::ZERO };
     let Some(input) = [bounds(&pa), bounds(&pb)].into_iter().flatten().reduce(|x, y| x.union(y)) else {
         return if result.is_empty() { Verdict::Right } else { Verdict::Wrong("wrong: a shape out of nothing".into()) };
     };
-    let area = input.union(input + glyphcraft_geom::Vec2::from(sweep));
+    let area = input.union(input + sweep);
     let reach = area.inflate(REACH, REACH);
     if let Some(p) = result.iter().flatten().find(|p| !reach.contains(**p)) {
         return Verdict::Wrong(format!("wrong: reaches {:.0}, {:.0}, outside the area it can cover", p.x, p.y));
     }
     let Some(raster) = Raster::new(area) else { return Verdict::TooLarge };
-    let still = (0.0, 0.0);
-    let first = raster.fill(&pa, still);
+    let first = raster.fill(&pa);
     let want: Vec<bool> = match op {
-        Op::Union | Op::UnionMoved => raster.fill(&[pa, pb].concat(), still),
-        Op::Subtract | Op::SubtractMoved => first.iter().zip(raster.fill(&pb, still)).map(|(x, y)| *x && !y).collect(),
-        Op::Intersect | Op::IntersectMoved => first.iter().zip(raster.fill(&pb, still)).map(|(x, y)| *x && y).collect(),
+        Op::Union | Op::UnionMoved => raster.fill(&[pa, pb].concat()),
+        Op::Subtract | Op::SubtractMoved => first.iter().zip(raster.fill(&pb)).map(|(x, y)| *x && !y).collect(),
+        Op::Intersect | Op::IntersectMoved => first.iter().zip(raster.fill(&pb)).map(|(x, y)| *x && y).collect(),
         Op::Extrude => {
-            let mut swept = vec![false; first.len()];
-            for step in 0..=SWEEP {
-                let part = f64::from(step) / f64::from(SWEEP);
-                for (s, covered) in swept.iter_mut().zip(raster.fill(&pa, (sweep.0 * part, sweep.1 * part))) {
-                    *s |= covered;
-                }
-            }
+            let swept = raster.fill(&swept_edges(&pa, sweep));
             swept.iter().zip(&first).map(|(s, letter)| *s && !letter).collect()
         }
     };
-    raster.difference(&want, &raster.fill(&result, still)).map_or(Verdict::Right, Verdict::Wrong)
+    raster.difference(&want, &raster.fill(&result)).map_or(Verdict::Right, Verdict::Wrong)
 }
 
 /// Runs `op` on a layer and judges its result; `None` where the layer has too few contours for it.
@@ -299,6 +303,12 @@ pub fn missing(corpus: &Path, sources: &[PathBuf], filter: Option<&str>) -> Vec<
 
 fn is_test_case(source: &str) -> bool {
     Path::new(source).starts_with(TEST_CASES)
+}
+
+/// Whether `contour` is a path of a compiler test case that no operation can read, damaged on
+/// purpose. In a real font such a path stays in, and the operations fail on it.
+pub fn is_damaged_test_case(source: &str, contour: &Contour) -> bool {
+    is_test_case(source) && contour.to_bez().is_err()
 }
 
 impl Sources {
@@ -430,6 +440,7 @@ pub fn file_name(filter: Option<&str>) -> String {
 #[cfg(test)]
 mod tests {
     use glyphcraft_geom::BezPath;
+    use glyphcraft_pathops::NodeKind;
 
     use super::*;
 
@@ -458,6 +469,33 @@ mod tests {
         handle.point.y += 40.0;
         assert!(matches!(verdict(Op::Union, &cross, &[], &bent), Verdict::Wrong(_)));
         assert_eq!(check(Op::Subtract, &cross[..1]), None, "one contour has nothing to take away");
+    }
+
+    #[test]
+    fn thin_tips_and_counters_extrude_right_whichever_way_they_are_drawn() {
+        let tip = "M1000,0 L1000,50 L1010,0 Z";
+        let long_tips = "M100,0 L200,8000 L300,-4000 Z";
+        let frame = "M0,0 L0,300 L300,300 L300,0 Z M100,100 L200,100 L200,200 L100,200 Z";
+        for svg in [tip, long_tips, frame] {
+            let drawn = contours(svg);
+            let reversed: Vec<Contour> = drawn.iter().map(|c| c.reversed().unwrap()).collect();
+            assert_eq!(check(Op::Extrude, &drawn), Some(Verdict::Right), "{svg}");
+            assert_eq!(check(Op::Extrude, &reversed), Some(Verdict::Right), "{svg}, reversed");
+        }
+    }
+
+    #[test]
+    fn a_damaged_path_is_left_out_of_compiler_test_cases_only() {
+        let whole = contours(CROSS).remove(1);
+        let mut damaged = whole.clone();
+        // A line node after off-curve nodes.
+        let curve = damaged.nodes.iter_mut().find(|n| n.kind == NodeKind::Curve).unwrap();
+        curve.kind = NodeKind::Line;
+        let test_case = "fontc/resources/testdata/glyphs3/a.glyphs";
+        assert!(is_damaged_test_case(test_case, &damaged));
+        assert!(!is_damaged_test_case(test_case, &whole));
+        assert!(!is_damaged_test_case(FAMILIES[0], &damaged));
+        assert!(matches!(check(Op::Union, &[damaged]), Some(Verdict::Failed(_))));
     }
 
     #[test]
