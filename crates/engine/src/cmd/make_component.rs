@@ -851,6 +851,9 @@ fn make(font: &mut Font, data: &GlyphData, p: &Params, t: &Targets, own: bool, t
     if !others.is_empty() {
         warnings.push(format!("parts move, or the width changes, in {}", some_of(&others)));
     }
+    if part.make == Make::New {
+        crate::base_groups::join(font, data, std::slice::from_ref(&part.name))?;
+    }
     let components = taken.into_iter().next().map(|t| t.placed).unwrap_or_default();
     Ok(Made { created: part.make == Make::New, name: part.name, layer: id, components, not_linked, skipped, warnings })
 }

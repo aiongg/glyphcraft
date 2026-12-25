@@ -56,6 +56,7 @@ use std::sync::Arc;
 
 use craft::ui::runtime::env::Env;
 use egui::{Key, Response, Ui, vec2};
+use glyphcraft_engine::font_changes::FontChange;
 use glyphcraft_model::{Font, Glyph, axes};
 use serde_json::{Value, json};
 
@@ -73,7 +74,6 @@ use super::edit::space::links::Links;
 use super::follow::{Made, Then};
 use super::kit::{self, panel};
 use super::properties::{Of, Properties};
-use super::shared::doc::Doc;
 use super::shared::letters::Letters;
 use super::shared::line::Side;
 use super::shared::pan::{self, Move, Off, Pan, Sizes};
@@ -717,8 +717,9 @@ impl Place for Weights {
         self.mode == Mode::Masters && self.proposal.is_some()
     }
 
-    fn carry(&mut self, doc: &Rc<Doc>, open: bool) {
-        self.chosen.carry(doc, open);
+    fn carry(&mut self, change: &FontChange) {
+        self.chosen.carry(change);
+        self.properties.carry(change);
     }
 
     fn settle(&mut self) {

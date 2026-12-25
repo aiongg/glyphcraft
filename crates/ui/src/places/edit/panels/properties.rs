@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use egui::Ui;
 use glyphcraft_engine::color::layers::kind;
+use glyphcraft_engine::font_changes::FontChange;
 use glyphcraft_model::{Layer, LayerSide, NodeKind, Path, Shape};
 use glyphcraft_tools::{Selection, attachment};
 
@@ -50,6 +51,10 @@ impl State {
     /// Another font is in front: a form keeps what is typed and chosen in it by names and numbers.
     pub fn another_font(&mut self) {
         (self.forms, self.shown) = (Properties::default(), None);
+    }
+
+    pub fn carry(&mut self, change: &FontChange) {
+        self.forms.carry(change);
     }
 }
 

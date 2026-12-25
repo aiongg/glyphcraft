@@ -13,6 +13,7 @@
 //! "sources", value: ["document:2/m01"]}` ticks the master `m01` of the font `document:2`.
 
 use glyphcraft_engine::cmd::masters::MASTER_ICONS;
+use glyphcraft_engine::font_changes::FontChange;
 use glyphcraft_engine::model::{MAX_NAME_LEN, metric};
 use glyphcraft_engine::{Session, doc_ref};
 use serde_json::{Map, Value, json};
@@ -20,6 +21,9 @@ use serde_json::{Map, Value, json};
 use super::super::fields::{Field, Kind, MAX_CHOICES, Names};
 use super::super::spec::{DialogSpec, Fields, Shaped};
 use super::no_link;
+use crate::app::GlyphCraftApp;
+use crate::app::about::About;
+use crate::app::carry::{moves_rows, row_in};
 use crate::app::models::font_masters::METRIC_CATEGORIES;
 
 /// Longest scope the scope fields take, in characters.
@@ -65,6 +69,35 @@ pub const STEM_SCOPE: DialogSpec = DialogSpec::new(
     Fields::Shaped(Shaped { fields: scope_fields, given: stem_given, params: scope_params, link: no_link }),
 )
 .run_on_ok();
+
+/// The dialogs Metric and Stem Scope name their metric or stem by its number, which goes along when their font changes. Once it is
+/// gone the dialog names none, and OK is refused.
+pub(crate) fn carry(app: &mut GlyphCraftApp, change: &FontChange) {
+    if !moves_rows(change) {
+        return;
+    }
+    let Some(dialog) = app.dialogs.open.as_mut().filter(|dialog| dialog.about.as_ref().and_then(About::font) == Some(change.document)) else {
+        return;
+    };
+    let (old, new) = (&change.before, &change.after);
+    let key = match dialog.id.as_str() {
+        id if id == METRIC_EDITOR.id => "metric",
+        id if id == STEM_SCOPE.id => "stem",
+        _ => return,
+    };
+    let Some(at) = dialog.targets.get(key).and_then(Value::as_u64).and_then(|at| usize::try_from(at).ok()) else { return };
+    let now = if key == "metric" { row_in(change, &old.metrics, &new.metrics, at) } else { row_in(change, &old.stems, &new.stems, at) };
+    match now {
+        Some(now) => {
+            dialog.targets.insert(key.into(), json!(now));
+        }
+        None => {
+            dialog.targets.remove(key);
+            dialog.fail(Some(format!("The {key} was changed or removed meanwhile")));
+        }
+    }
+    dialog.revision += 1;
+}
 
 /// The masters of the open documents, at most [`MAX_CHOICES`]: the font's reference, `/` and the master's id, each with
 /// its label.

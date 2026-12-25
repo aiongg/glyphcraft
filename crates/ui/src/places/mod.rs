@@ -53,6 +53,7 @@ use craft::keymap::Chord;
 use craft::ui::runtime::commands::CommandRef;
 use egui::{Id, Key, Modifiers, Rect, Ui};
 use glyphcraft_engine::DocState;
+use glyphcraft_engine::font_changes::FontChange;
 use glyphcraft_engine::interp_cache::SessionInterpExt as _;
 use glyphcraft_engine::settings::UserSettings;
 use glyphcraft_tools::{Selection, ViewChange};
@@ -323,11 +324,11 @@ pub trait Place {
         false
     }
 
-    /// The window read the font `doc`: what this place remembers by its place on the axes, or by the number of something in the
-    /// font, goes along. Every place that was made is told, also one that does not show. `open`: a change of the font is still
-    /// shown while it is made.
-    fn carry(&mut self, doc: &Rc<Doc>, open: bool) {
-        let _ = (doc, open);
+    /// The font the window shows changed: what this place remembers by its place on the axes, by a name, or by the number of
+    /// something in the font goes along ([`crate::app::carry`]). It is told once for each change, in their order and before the
+    /// window reads the font, and every place that was made is, also one that does not show.
+    fn carry(&mut self, change: &FontChange) {
+        let _ = change;
     }
 
     /// The window read the font `doc`. Each place that shows makes ready here what it keeps for each font, before

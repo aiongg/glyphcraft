@@ -7,11 +7,18 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::mem::swap;
 use std::sync::Arc;
 
+use glyphcraft_engine::font_changes::FontChange;
+use glyphcraft_engine::hinting::{TtInstruction, tt_instructions};
+use glyphcraft_engine::model::Font;
+
 use crate::app::ViewState;
+use crate::app::carry::{Names, rows_after};
 use crate::app::models::kerning_window::AllRows;
 use crate::canvas::hinting::SelectedInstructions;
+use crate::shell::kerning_window::{row_id, split_id};
 
-/// The picks of one font. A new one goes here and into [`Picks::swap`].
+/// The picks of one font. A new one goes here and into [`Picks::swap`], and one that names a glyph or a group or is the number of a
+/// row into [`Picks::carry`].
 #[derive(Default)]
 pub(super) struct Picks {
     unchecked_masters: (String, BTreeSet<String>),
@@ -30,7 +37,7 @@ pub(super) struct Picks {
     shape_order: Option<String>,
     bitmap_glyph: Option<String>,
     bitmap_strike: Option<(u16, u8)>,
-    /// The column of the Space Center.
+    /// The column of the Space Center, which `upkeep` carries: it is one of the text that shows.
     spaced: Option<usize>,
 }
 
@@ -51,5 +58,57 @@ impl Picks {
         swap(&mut self.bitmap_glyph, &mut view.bitmap_editor.glyph);
         swap(&mut self.bitmap_strike, &mut view.bitmap_editor.strike);
         swap(&mut self.spaced, &mut view.space_center.selected);
+    }
+
+    /// Brings the picks in line with a change of their font. `right`: the group is one of the glyphs that come second in a pair.
+    pub(super) fn carry(&mut self, change: &FontChange, names: &Names<'_>, right: bool) {
+        self.carry_instructions(change, names);
+        names.glyph(&mut self.unchecked_masters.0);
+        names.one(&mut self.shape_order);
+        names.one(&mut self.bitmap_glyph);
+        if let Some(new) = self.group.as_deref().and_then(|group| names.new_group(right, group)) {
+            self.group = Some(new.to_string());
+        }
+        if self.pairs.iter().any(|pair| names.new_pair(pair).is_some()) {
+            Arc::make_mut(&mut self.pairs).iter_mut().for_each(|pair| names.pair(pair));
+        }
+        self.pair.iter_mut().for_each(|pair| names.pair(pair));
+        if let Some((_, values)) = &mut self.opened_with
+            && values.keys().any(|pair| names.new_pair(pair).is_some())
+        {
+            // All at once: two glyphs can have exchanged their names.
+            *values = std::mem::take(values).into_iter().map(|(pair, value)| (names.new_pair(&pair).unwrap_or(pair), value)).collect();
+        }
+        if let Some((left, right)) = &mut self.previewed {
+            let mut pair = row_id(left, right);
+            names.pair(&mut pair);
+            let (new_left, new_right) = split_id(&pair);
+            (*left, *right) = (new_left.to_string(), new_right.to_string());
+        }
+    }
+
+    /// The columns of a font that does not show are not worked out: its text can ask for what is selected in it.
+    pub(super) fn let_go_of_column(&mut self) {
+        self.spaced = None;
+    }
+
+    /// An instruction has no id: it is a place in the list of its layer.
+    fn carry_instructions(&mut self, change: &FontChange, names: &Names<'_>) {
+        let picked = &mut self.instructions;
+        if picked.instructions.is_empty() {
+            return;
+        }
+        let list = |font: &Font, glyph: &str| -> Vec<TtInstruction> {
+            let layer = font.glyph(glyph).and_then(|glyph| glyph.layers.iter().find(|layer| layer.id == picked.layer));
+            let list = layer.and_then(|layer| tt_instructions(layer).ok()).unwrap_or_default();
+            list.into_iter().map(|(_, instruction)| instruction).collect()
+        };
+        let old = list(&change.before, &picked.glyph);
+        let name = names.new_name(&picked.glyph).unwrap_or(&picked.glyph).to_string();
+        let new = list(&change.after, &name);
+        picked.glyph = name;
+        if old != new {
+            picked.instructions = rows_after(std::mem::take(&mut picked.instructions), change, &old, &new);
+        }
     }
 }

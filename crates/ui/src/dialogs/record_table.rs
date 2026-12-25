@@ -36,6 +36,7 @@ use crate::app::{GlyphCraftApp, Msg};
 use crate::icons;
 use crate::panels::font_info::param_value::refusal;
 use crate::shell::font_info::{InfoDialog, Target};
+use crate::shell::font_info_rows::{answered, opened};
 
 craft::ui::words! {
     /// The words of the record tables.
@@ -338,13 +339,16 @@ pub fn run(host: &mut DialogHost, app: &mut GlyphCraftApp) {
                     if kind == RecordKind::NameEntry && records.is_empty() {
                         records.push(kind.blank());
                     }
+                    opened::<RecordTableDialog>(app, &target, Some((name.as_str(), index)));
                     host.open(RecordTableDialog::new(target, name, index, kind, records));
                 }
                 None => app.status = format!("{name} has more than {MAX_RECORDS} records; the table does not open"),
             }
         }
     }
-    if let Some(DialogResult::Ok((target, name, index, value))) = host.take::<RecordTableDialog>() {
+    if let Some(DialogResult::Ok((_, name, _, value))) = host.take::<RecordTableDialog>()
+        && let Some((target, index)) = answered::<RecordTableDialog>(app)
+    {
         let mut p = target.params();
         p.insert("name".into(), json!(name));
         p.insert("index".into(), json!(index));

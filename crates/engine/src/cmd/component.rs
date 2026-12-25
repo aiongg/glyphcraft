@@ -31,6 +31,7 @@ use serde_json::{Value, json};
 use super::common::{grid, in_range};
 use super::node::{Plan, with_matched};
 use super::*;
+use crate::base_groups::{blank, join};
 use crate::params::{MAX_TARGETS, Params, TargetKind as K, Targets, codepoint, kind};
 
 /// Largest scale the Info box accepts, in percent.
@@ -49,7 +50,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Create Composite",
             ["Glyph"],
             Some("Cmd+Ctrl+C"),
-            "{glyphs: [names] | glyph: name, layer?: id (default the first master's layer), allMasters?: bool = false} replaces every path and component on the layer with the components the glyph database names for the glyph, in its order (allMasters: on every master layer). Anchors and metrics keys stay. When the first master changes, every bitmap strike that has all the parts gives the glyph a bitmap referring to theirs, unless it has lit pixels of its own (listed in `warnings`, as is a scaled or turned component). A letter without parts takes the drawn letter of the same shape in another script (o for the Cyrillic and the Greek o). A glyph without either, or whose parts the font lacks, refuses the whole command with a message naming them; a locked `glyph` is refused, one in `glyphs` skipped → {glyphs: [{glyph, components: [names]}], skipped: [{glyph, reason}], warnings?: [string]}",
+            "{glyphs: [names] | glyph: name, layer?: id (default the first master's layer), allMasters?: bool = false} replaces every path and component on the layer with the components the glyph database names for the glyph, in its order (allMasters: on every master layer). Anchors and metrics keys stay, and so do the kerning groups; a glyph that had nothing drawn and no group joins those of its parts, but not on a side where an accent reaches past its letter. When the first master changes, every bitmap strike that has all the parts gives the glyph a bitmap referring to theirs, unless it has lit pixels of its own (listed in `warnings`, as is a scaled or turned component). A letter without parts takes the drawn letter of the same shape in another script (o for the Cyrillic and the Greek o). A glyph without either, or whose parts the font lacks, refuses the whole command with a message naming them; a locked `glyph` is refused, one in `glyphs` skipped → {glyphs: [{glyph, components: [names]}], skipped: [{glyph, reason}], warnings?: [string]}",
             has_doc,
             create_composite
         )
@@ -411,6 +412,7 @@ fn run_create_composite(s: &mut Session, v: &Value, id: &'static str, all: Optio
         let composite = compose::composite_glyph(&ready, &data, name, &parts).map_err(|e| components_error(&p, e))?;
         built.push((name.clone(), parts, composite));
     }
+    let first_built: Vec<String> = names.iter().filter(|name| font.glyph(name).is_some_and(|g| blank(g))).cloned().collect();
     let first_master = all_masters || font.default_master().is_ok_and(|m| m.id == layer_id);
     let mut warnings = Vec::new();
     s.edit(if all_masters { "Create Composite (all masters)" } else { "Create Composite" }, |f| {
@@ -446,6 +448,7 @@ fn run_create_composite(s: &mut Session, v: &Value, id: &'static str, all: Optio
         if first_master {
             warnings = super::bitmap_region::reference_composites(f, &names);
         }
+        join(f, &data, &first_built)?;
         Ok(())
     })?;
     let out: Vec<Value> = built.iter().map(|(name, parts, _)| json!({"glyph": name, "components": parts})).collect();
