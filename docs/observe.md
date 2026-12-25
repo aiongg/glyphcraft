@@ -463,7 +463,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: Components are measured like paths, and the ruler stays until the next click or tool change (03b question 10).
   - Guess: With placements, the outlines of all glyphs are merged together, so two glyphs that overlap measure as one shape; a ruler across two kerned glyphs that collide would settle it.
 - [ ] `annotation.add` (M3, inferred, live): Add Annotation
-  - Guess: New annotations get a text box 200 units wide, an arrow at 45° and a circle 100 units across; the handbook gives no defaults (03b question 11).
+  - Guess: New annotations get a text box a fifth of the units per em wide, an arrow at 45° and a circle 100 units across; the handbook gives no defaults (03b question 11).
 - [ ] `annotation.update` (M3, handbook, live): Edit Annotation
   - Guess: A new text note and the text typed into it are one undo step, and a new note left empty is removed without a step; no source says how the reference app records them.
 - [ ] `editView.bottomBar` (panel, M3, handbook): Edit View bottom bar
@@ -492,6 +492,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: Handles show and work on selected annotations only.
 - [ ] `annotationText` (tool, M3, handbook): Text Annotation
   - Guess: Cmd+Return and a click outside commit the typed text and Escape cancels; watching the reference app type a note would settle the keys.
+  - Guess: A click makes a note 160 points wide on screen, between a fifth of the em and one em; a drag sets the width, and no note is drawn narrower than 96 points; the handbook gives no sizes.
   - Guess: A new note left empty, or cancelled with Escape, is removed; checking whether the reference app keeps an empty note would settle it.
   - Guess: A new note is undone and added again with its text when it is committed, so the add and the typing are one undo step; how the reference app records them is not documented.
   - Observe: Text Annotation tool: click, type two lines with Return between them, press Cmd+Return, then Undo once; note whether the note goes away or only its text.
@@ -4910,7 +4911,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: Metrics are matched by kind and name, stems and numbers by name; a value the other font lacks takes the active font's first master's value. Settle with two fonts whose metrics differ in the reference app.
   - Guess: Only each glyph's master layer comes along, not the other font's special layers of that master; settle with F7 in the reference app.
   - Guess: An intermediate layer that is where the added master stands is left out of interpolation, with a warning, since a glyph interpolates from one source at a place. Settle by adding a master at the place of an intermediate layer in the reference app.
-  - Guess: Glyphs missing in the imported master get an empty layer for it; glyphs only the other font has are not added; axis coordinates come from the other font's master by axis tag, 0 for tags it lacks. Settle by adding a master from a font with different glyphs in the reference app.
+  - Guess: Glyphs missing in the imported master get an empty layer for it; glyphs only the other font has are not added; axis coordinates come from the other font's master by axis tag. On an axis it lacks its Axis Location or its weight or width class says where the master stands; without one it takes the place of the active font's default master, with a warning. A master with the name of another is called `name copy`. Settle by adding a master from a font with different glyphs and no axes in the reference app.
   - Guess: Refused while a glyph is locked, since a new master needs a layer in every glyph. No source describes this; locking a glyph and doing so in the reference app would settle it.
   - Guess: A new master outside the range a designspace states for an axis widens that range, as font.master.setAxisLocation does. No source describes this.
   - Observe: In F7 (two documents), choose Add Other Font on the Masters tab and pick the second document: note what happens to glyphs only one font has, and the new master's coordinates.

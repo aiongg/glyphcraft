@@ -25,6 +25,8 @@ pub struct ToolSettings {
     pub drag_threshold: f64,
     /// Arrow-key steps in font units: plain, with `Shift`, with `Cmd` (`move.arrowKeyIncrements`).
     pub increments: [f64; 3],
+    /// The font's units per em, which new annotations are sized by.
+    pub units_per_em: u16,
     /// The selection's bounding box and its knobs are showing (`view.showBoundingBox`).
     pub bounding_box: bool,
     /// What the Rotate and Scale tools turn and scale about (`transform.setOrigin`), which the shell keeps.
@@ -79,6 +81,7 @@ impl Default for ToolSettings {
             snap_distance: 4.0,
             drag_threshold: 3.0,
             increments: [1.0, 10.0, 100.0],
+            units_per_em: 1000,
             bounding_box: false,
             origin: Default::default(),
             lever_ratio: crate::drag_aids::DEFAULT_LEVER_RATIO,
@@ -100,9 +103,10 @@ impl ToolSettings {
     /// Largest arrow-key step a font may set.
     pub const MAX_INCREMENT: f64 = 10_000.0;
 
-    /// These settings with the arrow-key steps the font sets, where it sets usable ones
-    /// (`fontInfo.keyboardIncrements`).
+    /// These settings with the font's units per em, and with the arrow-key steps the font sets, where it sets usable
+    /// ones (`fontInfo.keyboardIncrements`).
     pub fn with_font(mut self, font: &Font) -> Self {
+        self.units_per_em = font.units_per_em;
         let s = &font.info.settings;
         for (slot, value) in self.increments.iter_mut().zip([s.keyboard_increment, s.keyboard_increment_big, s.keyboard_increment_huge]) {
             if let Some(v) = value

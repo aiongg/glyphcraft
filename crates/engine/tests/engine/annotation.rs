@@ -37,6 +37,19 @@ fn session() -> Session {
     s
 }
 
+/// A note given no width gets a fifth of the em, whatever the em is.
+#[test]
+fn the_default_width_of_a_note_follows_the_units_per_em() {
+    let mut s = Session::with_document();
+    s.edit("setup", |font| {
+        font.units_per_em = 2048;
+        Ok(())
+    })
+    .unwrap();
+    run(&mut s, "annotation.add", json!({"glyph": "A", "type": "text", "position": [0, 0]}));
+    assert_eq!(notes(&mut s)[0]["width"], 410.0);
+}
+
 #[test]
 fn each_type_is_added_with_its_defaults_and_listed() {
     let mut s = session();

@@ -302,9 +302,13 @@ pub fn show(ui: &mut Ui, props: &mut CanvasProps<'_>, sent: &mut Vec<Msg>) -> eg
         };
         layers::paint(&cx, under);
         if let Some(edit) = note.as_mut() {
-            let at = model.glyph.as_ref().and_then(|g| g.layer.info.annotations.get(edit.index)).map(|a| glyphcraft_geom::Point::new(a.x, a.y));
-            if let Some(at) = at.map(|p| camera.to_screen(p)).filter(|p| p.x.is_finite() && p.y.is_finite()) {
-                annotation_editor::show(ui, annotation_editor::EditorProps { note: edit, at });
+            let placed = model.glyph.as_ref().and_then(|g| g.layer.info.annotations.get(edit.index)).map(|a| {
+                let at = camera.to_screen(glyphcraft_geom::Point::new(a.x, a.y));
+                (at, overlays::annotations::note_rect(a, &camera).width())
+            });
+            if let Some((at, width)) = placed.filter(|(at, width)| at.x.is_finite() && at.y.is_finite() && width.is_finite()) {
+                let room = space.view.rect.right() - at.x;
+                annotation_editor::show(ui, annotation_editor::EditorProps { note: edit, at, width, room });
             }
         }
         if let Some(edit) = anchor.as_mut() {
