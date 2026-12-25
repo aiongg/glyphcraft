@@ -469,7 +469,8 @@ fn set(s: &mut Session, v: &Value) -> Result<Value> {
 fn set_active(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("font.instance.setActive", v)?;
     let active = opt_bool(&p, "active")?.ok_or_else(|| p.bad("`active` is required"))?;
-    edit_instances(s, &p, "instances", "Set Export Active", &Changes { active: Some(active), ..Changes::default() }).map(Edited::targets_only)
+    let label = if active { "Include Instance in Export" } else { "Leave Instance Out of Export" };
+    edit_instances(s, &p, "instances", label, &Changes { active: Some(active), ..Changes::default() }).map(Edited::targets_only)
 }
 
 fn set_style_linking(s: &mut Session, v: &Value) -> Result<Value> {
