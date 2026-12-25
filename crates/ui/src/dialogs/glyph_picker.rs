@@ -57,6 +57,7 @@ use crate::app::{GlyphCraftApp, Msg};
 use crate::canvas::tools::scene;
 use crate::canvas::tools::targets::{selected_extra_nodes, selected_segments};
 use crate::panels::font_view::cells;
+use crate::places::change::steps::replaces;
 use crate::places::doors;
 use crate::places::shared::cell;
 use crate::shell::commands::{Module, UiCommand};
@@ -252,6 +253,9 @@ impl PickerState {
         let part = self.selected.as_deref().ok_or("no result is highlighted")?;
         if part == from {
             return Err(format!("choose another glyph than `{}`", quoted(from)));
+        }
+        if !replaces(part, from) {
+            return Err(format!("`{}` cannot take the place of `{}` everywhere", quoted(part), quoted(from)));
         }
         // The font may have changed since the picker opened.
         let font = app.session.font().map_err(|e| e.to_string())?;
@@ -783,8 +787,8 @@ impl StackDialog for GlyphPicker {
         let positions: Vec<usize> = (0..shown.results.len()).collect();
         let lead = shown.selected.as_ref().and_then(|s| shown.results.iter().position(|r| &r.name == s));
         let mut selection = lead.map_or_else(Selection::default, Selection::single);
-        let another = shown.selected.is_some() && shown.selected.as_deref() != shown.replaced();
-        let everywhere = shown.replaced().map(|_| FooterButton::new(words.all_glyphs.clone(), DialogRole::Alternative).enabled(another));
+        let fits = |from: &str| shown.selected.as_deref().is_some_and(|part| replaces(part, from));
+        let everywhere = shown.replaced().map(|from| FooterButton::new(words.all_glyphs.clone(), DialogRole::Alternative).enabled(fits(from)));
         let ok = if everywhere.is_some() { words.this_glyph.clone() } else { words.choose.clone() };
         let out = FormDialog::new(title, Bind::bound(&mut selection))
             .shaped(windows::form(ui, "glyphPicker"))

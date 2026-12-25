@@ -273,6 +273,16 @@ struct Asked {
     question: Option<Question>,
 }
 
+/// What the panel and the view were set to.
+#[derive(PartialEq)]
+struct Begun {
+    recipe: Recipe,
+    who: Who,
+    /// The glyphs of [`Who::Selected`] and [`Who::Own`].
+    given: Vec<String>,
+    turned: BTreeMap<Arc<str>, bool>,
+}
+
 /// The glyphs a recipe is about. While a question is open it is the list of before.
 #[derive(Default)]
 struct Listed {
@@ -410,7 +420,7 @@ pub struct Batch {
     /// How many runs changed the font.
     landed: u64,
     /// What the run under way was begun with.
-    begun: Option<(Recipe, Who)>,
+    begun: Option<Begun>,
     trial: Trial,
     due: Option<File>,
     /// What came of a file window: the recipe that was opened, or why there is none.
@@ -967,7 +977,7 @@ impl Batch {
         }
         let Some(wanted) = self.wanted(cx) else { return };
         self.last = None;
-        self.begun = Some((self.recipe.clone(), self.who.clone()));
+        self.begun = Some(self.set_to());
         let tried = self.trial.take(&wanted, &cx.view.doc.font).filter(|_| cx.old_window().session.interaction().is_none());
         self.work = tried.or_else(|| begin(&wanted, 0, cx));
         // What the trial made lands in the next pass.
@@ -993,9 +1003,14 @@ impl Batch {
         Some(Wanted { pairs, skipped, order, label: label.to_string() })
     }
 
+    fn set_to(&self) -> Begun {
+        let given = self.asked.as_ref().map(|asked| asked.given.clone()).unwrap_or_default();
+        Begun { recipe: self.recipe.clone(), who: self.who.clone(), given, turned: self.turned.clone() }
+    }
+
     /// A run landed: the view it was begun from closes, and not one that shows another recipe or other glyphs by now.
     fn lands(&mut self) {
-        if self.begun.take().is_some_and(|(recipe, who)| recipe == self.recipe && who == self.who) {
+        if self.begun.take().is_some_and(|begun| begun == self.set_to()) {
             self.landed += 1;
         }
     }
@@ -1169,6 +1184,7 @@ mod tests {
         within(&mut t, |cx| batch.list(cx));
         assert!(batch.asks());
         batch.turn(&"n".into());
+        assert_eq!(batch.turned.get("n"), Some(&false));
         answered(&mut t, &mut batch);
         assert_eq!((batch.group("h"), batch.group("n")), (Group::On, Group::OtherShape));
         assert!(batch.takes_part("h") && !batch.takes_part("n"));
@@ -1184,12 +1200,14 @@ mod tests {
     /// The landing closes the view of the recipe and the glyphs the run was begun with, and none that shows others.
     #[test]
     fn a_landing_closes_only_what_it_was_begun_from() {
+        type Change = fn(&mut Batch, Recipe, Step);
         let recipe = |a| Recipe { steps: vec![Step::new(Does::Slant, a)], ..Recipe::default() };
         let door = || Step { part: "acutecomb".into(), ..Step::new(Does::Accent, 0.0) };
-        let changes: [(&str, fn(&mut Batch, Recipe, Step), bool); 5] = [
+        let changes: [(&str, Change, bool); 6] = [
             ("nothing", |_, _, _| {}, true),
             ("another number", |batch, other, _| batch.set(other), false),
             ("other glyphs", |batch, _, _| batch.who = Who::All, false),
+            ("a glyph is left out", |batch, _, _| batch.turn(&"n".into()), false),
             ("a command brings a step", |batch, _, door| batch.lead(door), false),
             (
                 "a step that came and went",
@@ -1203,7 +1221,7 @@ mod tests {
         for (what, change, closes) in changes {
             let mut batch = Batch::default();
             batch.set(recipe(10.0));
-            batch.begun = Some((batch.recipe.clone(), batch.who.clone()));
+            batch.begun = Some(batch.set_to());
             change(&mut batch, recipe(20.0), door());
             batch.lands();
             assert_eq!(batch.landed(), u64::from(closes), "{what}");

@@ -107,7 +107,7 @@ fn the_door_opens_the_view_with_its_step() {
     assert_eq!(steps(&t), done);
 }
 
-/// A corner shape goes to other glyphs at the height and the side it has here, a stroke end at its height.
+/// A corner shape goes to other glyphs at the height it has here, on both sides or, higher up, on the side it has here, a stroke end at its height.
 #[test]
 fn a_shape_goes_to_other_glyphs_where_it_hangs_here() {
     let mut t = drawn();
@@ -350,6 +350,8 @@ fn the_picker_replaces_here_or_everywhere() {
     let before = Arc::clone(&t.app.session.doc().unwrap().font);
     assert!(picker(&mut t, json!({"everywhere": true})).is_err(), "nothing is highlighted");
     assert!(picker(&mut t, json!({"select": "o", "everywhere": true})).is_err(), "it is the glyph that is replaced");
+    assert!(picker(&mut t, json!({"select": "_corner.serif", "everywhere": true})).is_err(), "a corner shape is no component");
+    assert!(t.app.view.components.picker.is_some());
     let sent = picker(&mut t, json!({"select": "H", "everywhere": true})).unwrap();
     assert_eq!(sent, Some(Msg::Shell(opens(json!({"kind": "replace", "from": "o", "part": "H"})).unwrap())));
     assert!(Arc::ptr_eq(&before, &t.app.session.doc().unwrap().font) && t.app.view.components.picker.is_none());
