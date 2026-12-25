@@ -316,6 +316,29 @@ fn guides_follow_the_width_by_their_sidebearing_reference() {
 
 /// A guide a version 3 file references to the right counts from the right sidebearing: it is listed, measured and moved
 /// at the width plus its stored x, in every glyph for a global one, and a width change leaves the stored x alone.
+/// A right-referenced guide stores its x from the width, so its place may lie beyond the coordinate range while the
+/// stored x may not: a move or a paste that would have to cut the x short is refused.
+#[test]
+fn a_move_that_takes_a_guide_past_the_range_of_its_stored_x_is_refused() {
+    let mut s = session();
+    s.edit("guide", |font| {
+        let mut g = font.glyph_mut("A").unwrap();
+        let layer = g.layer_mut("m01").unwrap();
+        layer.width = 600.0;
+        layer.info.guides.push(Guide { x: 999_990.0, angle: 90.0, orientation: Some("right".into()), ..Guide::default() });
+        Ok(())
+    })
+    .unwrap();
+    let guide = json!({"scope": "local", "index": 0});
+    for duplicate in [false, true] {
+        refused(&mut s, "selection.move", json!({"glyph": "A", "guides": [guide], "dx": 50, "dy": 0, "duplicate": duplicate}));
+    }
+    // Up and down the x is as it was.
+    run(&mut s, "selection.move", json!({"glyph": "A", "guides": [guide], "dx": 0, "dy": 5}));
+    run(&mut s, "selection.move", json!({"glyph": "A", "guides": [guide], "dx": 10, "dy": 0}));
+    assert_eq!(s.font().unwrap().glyph("A").unwrap().layer("m01").unwrap().info.guides[0].x, 1_000_000.0);
+}
+
 #[test]
 fn a_right_referenced_guide_counts_from_the_right_sidebearing() {
     let mut s = session();
