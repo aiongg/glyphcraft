@@ -222,7 +222,7 @@ fn a_truncated_os2_table_reads_without_error() {
 fn an_italic_font_keeps_its_angle_and_its_stated_metrics() {
     use glyphcraft_model::metric;
     let mut f = source();
-    Arc::make_mut(&mut f.metrics).push(glyphcraft_model::MetricDef::new(metric::ITALIC_ANGLE));
+    f.metrics.edit().push(glyphcraft_model::MetricDef::new(metric::ITALIC_ANGLE));
     f.set_metric_pos("m01", metric::ITALIC_ANGLE, 9.5).unwrap();
     // Values other than the defaults, each different.
     let stated = [

@@ -135,14 +135,13 @@ fn fields(dict: &Dict, made: &mut Font, on_instance: Option<usize>, info: &Info,
         if kind == metric::ITALIC_ANGLE && v != 0.0 {
             v = -v;
         }
-        let at = made.metrics.iter().position(|d| d.is_plain(kind));
-        let count = made.metrics.len();
+        let at = made.metrics.iter().find(|d| d.is_plain(kind)).map(|d| d.id);
+        let last = made.metrics.last().map(|d| d.id);
         let master = std::sync::Arc::make_mut(&mut made.masters).first_mut();
-        let slot = at.zip(master).and_then(|(i, m)| {
-            if m.metric_values.len() < count {
-                m.metric_values.resize(count, Default::default());
-            }
-            m.metric_values.get_mut(i)
+        let slot = at.zip(master).and_then(|(id, m)| {
+            // Those of the font's other metrics are stated as well.
+            last.and_then(|last| m.metric_values.entry(&made.metrics, last))?;
+            m.metric_values.entry(&made.metrics, id)
         });
         match slot {
             Some(slot) => slot.pos = v,

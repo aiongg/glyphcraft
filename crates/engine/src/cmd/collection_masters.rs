@@ -4,7 +4,7 @@
 //! members are added to the first as masters. Members that do not fit together are refused,
 //! naming the first difference, and nothing opens.
 
-use glyphcraft_model::{Axis, Font, Master, MetricValue, PerAxis};
+use glyphcraft_model::{Axis, Font, Master, PerAxis};
 
 use crate::{EngineError, Result};
 
@@ -108,13 +108,10 @@ pub(super) fn merge(mut members: Vec<Member>) -> Result<(Font, Vec<String>)> {
         let id = (2..).map(|n| format!("m{n:02}")).find(|id| !taken.contains(id)).ok_or_else(|| refuse("no free master id".into()))?;
         taken.insert(id.clone());
         let Some(own) = m.font.masters.first() else { continue };
-        let values: Vec<MetricValue> = base_defs
-            .iter()
-            .map(|d| {
-                let at = m.font.metrics.iter().position(|o| o.kind == d.kind && o.name == d.name);
-                at.and_then(|i| own.metric_values.get(i)).copied().unwrap_or_default()
-            })
-            .collect();
+        let values = base_defs.at(base_defs.iter().map(|d| {
+            let there = m.font.metrics.iter().find(|o| o.kind == d.kind && o.name == d.name);
+            there.and_then(|o| own.metric_values.on(o.id)).copied().unwrap_or_default()
+        }));
         let mut name = own.name.clone();
         if masters.iter().any(|o| o.name == name) {
             name = format!("{name} {}", m.face);
@@ -151,8 +148,8 @@ pub(super) fn merge(mut members: Vec<Member>) -> Result<(Font, Vec<String>)> {
             name,
             location: place(m.weight, m.width),
             metric_values: values,
-            stem_values: if stems { own.stem_values.clone() } else { Vec::new() },
-            number_values: if numbers { own.number_values.clone() } else { Vec::new() },
+            stem_values: if stems { font.stems.at(own.stem_values.in_order(&m.font.stems).iter().copied()) } else { Default::default() },
+            number_values: if numbers { font.numbers.at(own.number_values.in_order(&m.font.numbers).iter().copied()) } else { Default::default() },
             ..linked
         });
         for g in font.glyphs.iter().map(|g| g.name.clone()).collect::<Vec<_>>() {

@@ -529,14 +529,13 @@ mod tests {
         use glyphcraft_model::{AlignmentZone, Guide, Instance, NameParts, NumberDef, StemDef, StyleClass};
         use std::sync::Arc;
         let mut font = Font::new("Typed");
-        font.stems = Arc::new(vec![
-            StemDef { name: "stem".into(), ..Default::default() },
-            StemDef { horizontal: true, filter: Some("x".into()), ..Default::default() },
-        ]);
-        font.numbers = Arc::new(vec![NumberDef { name: "gap".into(), ..Default::default() }]);
+        font.stems =
+            vec![StemDef { name: "stem".into(), ..Default::default() }, StemDef { horizontal: true, filter: Some("x".into()), ..Default::default() }]
+                .into();
+        font.numbers = vec![NumberDef { name: "gap".into(), ..Default::default() }].into();
         let m = &mut Arc::make_mut(&mut font.masters)[0];
-        m.stem_values = vec![80.0, 60.5];
-        m.number_values = vec![-0.0];
+        m.stem_values = glyphcraft_model::Keyed::as_read(vec![80.0, 60.5]);
+        m.number_values = glyphcraft_model::Keyed::as_read(vec![-0.0]);
         m.zones = vec![AlignmentZone { pos: 400.0, size: -8.0 }];
         m.guides = vec![Guide { x: 1.0, y: 2.5, angle: 90.0, angle_locked: true, orientation: Some("right".into()), ..Default::default() }];
         m.name_parts = NameParts { weight: Some("Bold".into()), ..Default::default() };

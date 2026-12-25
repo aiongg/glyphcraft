@@ -51,7 +51,7 @@ fn two_masters() -> Session {
         regular.params.0.push(Param::new("Get Hints From Master", Plist::String(Str::new("Bold"))));
         let mut bold = Master { id: "m02".into(), name: "Bold".into(), location: PerAxis::as_read(vec![700.0]), ..Default::default() };
         bold.metric_values = regular.metric_values.clone();
-        if let Some(v) = bold.metric_values.first_mut() {
+        if let Some(v) = bold.metric_values.values_mut().next() {
             *v = MetricValue { pos: 820.0, over: 16.0 };
         }
         masters.push(bold);

@@ -3,7 +3,7 @@
 //! Commands: `font.numbers.list`, `add`, `rename`, `remove`, `font.master.setNumber`.
 //!
 //! The font holds the names ([`glyphcraft_model::Font::numbers`]); each master holds its values in
-//! the same order ([`glyphcraft_model::Master::number_values`]), where a missing value counts as 0.
+//! a list of its own ([`glyphcraft_model::Master::number_values`]), where a missing value counts as 0.
 
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -144,12 +144,12 @@ fn check_value(p: &Params, key: &str, v: f64) -> Result<f64> {
     Ok(v)
 }
 
-fn value_of(master: &Master, index: usize) -> f64 {
-    master.number_values.get(index).copied().unwrap_or(0.0)
+fn value_of(font: &Font, master: &Master, index: usize) -> f64 {
+    master.number_values.at_place(&font.numbers, index)
 }
 
 fn values_json(font: &Font, index: usize) -> Value {
-    let map: Map<String, Value> = font.masters.iter().map(|m| (m.id.clone(), json!(value_of(m, index)))).collect();
+    let map: Map<String, Value> = font.masters.iter().map(|m| (m.id.clone(), json!(value_of(font, m, index)))).collect();
     Value::Object(map)
 }
 
@@ -167,7 +167,7 @@ fn list(s: &mut Session, raw: &Value) -> Result<Value> {
         .map(|(i, d)| {
             let mut entry = json!({"index": i, "name": d.name, "values": values_json(font, i)});
             if let (Some(m), Value::Object(map)) = (master.and_then(|m| font.masters.get(m)), &mut entry) {
-                map.insert("value".into(), json!(value_of(m, i)));
+                map.insert("value".into(), json!(value_of(font, m, i)));
             }
             entry
         })
@@ -200,10 +200,10 @@ fn add(s: &mut Session, raw: &Value) -> Result<Value> {
     }
     let index = font.numbers.len();
     s.edit("Add Number Value", |font| {
-        Arc::make_mut(&mut font.numbers).push(NumberDef { name: name.clone(), ..NumberDef::default() });
+        font.numbers.edit().push(NumberDef { name: name.clone(), ..NumberDef::default() });
+        let Some(id) = font.numbers.last().map(|d| d.id) else { return Ok(()) };
         for (m, v) in Arc::make_mut(&mut font.masters).iter_mut().zip(&values) {
-            m.number_values.resize(index, 0.0);
-            m.number_values.push(*v);
+            m.number_values.put(&font.numbers, id, *v);
         }
         Ok(())
     })?;
@@ -225,7 +225,7 @@ fn rename(s: &mut Session, raw: &Value) -> Result<Value> {
     } else {
         s.edit("Rename Number Value", |font| {
             let uses = rename_code::follow(command, font, &subject, scope)?;
-            if let Some(d) = Arc::make_mut(&mut font.numbers).get_mut(index) {
+            if let Some(d) = font.numbers.edit().get_mut(index) {
                 d.name = name.clone();
             }
             Ok(uses)
@@ -245,14 +245,9 @@ fn remove(s: &mut Session, raw: &Value) -> Result<Value> {
     let index = number_index(&p, font)?;
     let name = font.numbers.get(index).map(|d| d.name.clone()).unwrap_or_default();
     s.edit("Remove Number Value", |font| {
-        let numbers = Arc::make_mut(&mut font.numbers);
-        if index < numbers.len() {
-            numbers.remove(index);
-        }
-        for m in Arc::make_mut(&mut font.masters).iter_mut() {
-            if index < m.number_values.len() {
-                m.number_values.remove(index);
-            }
+        if let Some(gone) = font.numbers.get(index).map(|d| d.id) {
+            font.numbers.edit().remove(index);
+            font.forget(gone);
         }
         Ok(())
     })?;
@@ -285,15 +280,11 @@ fn set_number(s: &mut Session, raw: &Value) -> Result<Value> {
     let ids: Vec<String> = masters.iter().filter_map(|&m| font.masters.get(m).map(|m| m.id.clone())).collect();
     let name = font.numbers.get(index).map(|d| d.name.clone()).unwrap_or_default();
     s.edit("Set Master Number Value", |font| {
+        let Some(id) = font.numbers.get(index).map(|d| d.id) else { return Ok(()) };
         let all = Arc::make_mut(&mut font.masters);
         for &m in &masters {
             if let Some(master) = all.get_mut(m) {
-                if master.number_values.len() <= index {
-                    master.number_values.resize(index + 1, 0.0);
-                }
-                if let Some(slot) = master.number_values.get_mut(index) {
-                    *slot = value;
-                }
+                master.number_values.put(&font.numbers, id, value);
             }
         }
         Ok(())

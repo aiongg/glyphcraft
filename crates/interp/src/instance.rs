@@ -64,8 +64,8 @@ use glyphcraft_geom::variation::{VariationError, VariationModel};
 use glyphcraft_model::param_names::{STYLE_FLAGS, by_name, catalogue_name};
 use glyphcraft_model::plist::{Array, Dict, Number, Value};
 use glyphcraft_model::{
-    Anchor, Family, Font, Glyph, GlyphTable, HINT_LISTS, KernContext, KernFirst, KernTable, Kerning, Layer, Master, MasterKerning, Param, Params,
-    Path, Shape, Transform, blue_values, hint_list, replaces_as_written, ufo_classes, ufo_kept,
+    Anchor, Family, Font, Glyph, GlyphTable, HINT_LISTS, KernContext, KernFirst, KernTable, Kerning, Layer, Master, MasterKerning, MetricId, Param,
+    Params, Path, Shape, Transform, blue_values, hint_list, replaces_as_written, ufo_classes, ufo_kept,
 };
 
 use crate::InterpError;
@@ -1681,28 +1681,30 @@ fn interpolate_master(
     let get = |id: &str| masters.get(id).copied();
     let mut out = origin.clone();
     out.location = font.axes.at(location.iter().copied());
-    let metric_count = font.metrics.len().max(origin.metric_values.len());
-    out.metric_values.resize(metric_count, Default::default());
-    for (i, mv) in out.metric_values.iter_mut().enumerate() {
-        let value = |id: &str| get(id).map(|m| m.metric_values.get(i).copied().unwrap_or_default());
+    let beyond = origin.metric_values.keys().copied().filter(|metric| font.metrics.place(*metric).is_none());
+    let metrics: Vec<MetricId> = font.metrics.iter().map(|def| def.id).chain(beyond).collect();
+    for metric in metrics {
+        let value = |id: &str| get(id).map(|m| m.metric_values.on(metric).copied().unwrap_or_default());
+        let mut mv = origin.metric_values.on(metric).copied().unwrap_or_default();
         if let Some(pos) = weighted(&weights.y, |id| value(id).map(|v| v.pos)) {
             mv.pos = pos;
         }
         if let Some(over) = weighted(&weights.y, |id| value(id).map(|v| v.over)) {
             mv.over = over;
         }
+        out.metric_values.set(metric, mv);
     }
-    for (i, v) in out.stem_values.iter_mut().enumerate() {
+    for stem in origin.stem_values.keys().copied() {
         // A horizontal stem is measured vertically.
-        let horizontal = font.stems.get(i).is_some_and(|s| s.horizontal);
+        let horizontal = font.stems.iter().any(|s| s.id == stem && s.horizontal);
         let w = if horizontal { &weights.y } else { &weights.x };
-        if let Some(sum) = weighted(w, |id| get(id).and_then(|m| m.stem_values.get(i).copied())) {
-            *v = sum;
+        if let Some(sum) = weighted(w, |id| get(id).and_then(|m| m.stem_values.on(stem).copied())) {
+            out.stem_values.set(stem, sum);
         }
     }
-    for (i, v) in out.number_values.iter_mut().enumerate() {
-        if let Some(sum) = weighted(&weights.x, |id| get(id).and_then(|m| m.number_values.get(i).copied())) {
-            *v = sum;
+    for number in origin.number_values.keys().copied() {
+        if let Some(sum) = weighted(&weights.x, |id| get(id).and_then(|m| m.number_values.on(number).copied())) {
+            out.number_values.set(number, sum);
         }
     }
     let zone_count = origin.zones.len();
@@ -2378,9 +2380,9 @@ mod tests {
         let mut glyphs = vec![glyph("n", vec![layer("thin", "thin", vec![rect(100.0)]), black])];
         glyphs.extend(extra);
         let mut thin = master("thin", "Thin", &[100.0]);
-        thin.metric_values = vec![MetricValue { pos: 500.0, over: 10.0 }];
+        thin.metric_values = glyphcraft_model::Keyed::as_read(vec![MetricValue { pos: 500.0, over: 10.0 }]);
         let mut bold = master("black", "Black", &[900.0]);
-        bold.metric_values = vec![MetricValue { pos: 540.0, over: 20.0 }];
+        bold.metric_values = glyphcraft_model::Keyed::as_read(vec![MetricValue { pos: 540.0, over: 20.0 }]);
         let instances = at.iter().map(|&v| instance(&format!("I{v}"), v)).collect();
         font_with(&[("Weight", "wght")], vec![thin, bold], instances, glyphs)
     }
@@ -2495,7 +2497,7 @@ mod tests {
         assert!(notes.is_empty(), "{notes:?}");
         assert_eq!(regular.masters.len(), 1);
         assert_eq!(regular.masters[0].location, PerAxis::as_read(vec![400.0]), "the master sits at the instance");
-        assert_eq!(regular.masters[0].metric_values[0], MetricValue { pos: 515.0, over: 13.75 });
+        assert_eq!(regular.masters[0].metric_values.on(regular.metrics[0].id), Some(&MetricValue { pos: 515.0, over: 13.75 }));
         assert_eq!(rect_width(&regular, "n"), 175.0);
         assert_eq!(regular.glyph("n").unwrap().layers[0].width, 575.0);
         assert_eq!(regular.glyph("n").unwrap().layers[0].id, "thin", "the origin master's layer");
@@ -3115,12 +3117,12 @@ mod tests {
         for (name, set, want, noted) in cases {
             let mut font = two(&[100.0, 500.0, 900.0], Vec::new());
             font.source.format = glyphcraft_model::SourceFormat::Designspace;
-            font.stems = Arc::new([true, false].map(|horizontal| glyphcraft_model::StemDef { horizontal, ..Default::default() }).to_vec());
+            font.stems = [true, false].map(|horizontal| glyphcraft_model::StemDef { horizontal, ..Default::default() }).to_vec().into();
             let own = [((500.0, 10.0), [40.0, 50.0]), ((540.0, 20.0), [60.0, 90.0])];
             for ((m, values), ((pos, size), stems)) in Arc::make_mut(&mut font.masters).iter_mut().zip(set).zip(own) {
-                m.metric_values.iter_mut().for_each(|v| v.over = 0.0);
+                m.metric_values.values_mut().for_each(|v| v.over = 0.0);
                 m.zones = vec![glyphcraft_model::AlignmentZone { pos, size }];
-                m.stem_values = stems.to_vec();
+                m.stem_values = glyphcraft_model::Keyed::as_read(stems.to_vec());
                 if let Some(values) = values {
                     let mut p = Param::new(name, list(values));
                     p.mark_hint_list();
@@ -3145,7 +3147,7 @@ mod tests {
         let mut font = two(&[100.0, 500.0, 900.0], Vec::new());
         font.source.format = glyphcraft_model::SourceFormat::Designspace;
         for (m, values) in Arc::make_mut(&mut font.masters).iter_mut().zip([[480, 496], [520, 540]]) {
-            m.metric_values.iter_mut().for_each(|v| v.over = 0.0);
+            m.metric_values.values_mut().for_each(|v| v.over = 0.0);
             let mut p = Param::new(name, list(values));
             p.extra.push(glyphcraft_model::Family::Ufo, glyphcraft_model::AS_WRITTEN, Value::Number(Number::int(1)));
             m.params.0.push(p);
@@ -3176,13 +3178,13 @@ mod tests {
     #[test]
     fn stem_values_interpolate() {
         let mut font = two(&[100.0, 500.0, 700.0, 900.0], Vec::new());
-        font.stems = Arc::new([true, false].map(|horizontal| glyphcraft_model::StemDef { horizontal, ..Default::default() }).to_vec());
+        font.stems = [true, false].map(|horizontal| glyphcraft_model::StemDef { horizontal, ..Default::default() }).to_vec().into();
         for (m, stems) in Arc::make_mut(&mut font.masters).iter_mut().zip([[40.0, 50.0], [60.0, 90.0]]) {
-            m.stem_values = stems.to_vec();
+            m.stem_values = glyphcraft_model::Keyed::as_read(stems.to_vec());
         }
         for (i, want) in [[40.0, 50.0], [50.0, 70.0], [55.0, 80.0], [60.0, 90.0]].into_iter().enumerate() {
             let out = instance_font_with_notes(&font, i, &InterpOptions::default()).unwrap().0;
-            assert_eq!(out.masters[0].stem_values, want, "#{i}");
+            assert_eq!(*out.masters[0].stem_values.in_order(&out.stems), want, "#{i}");
         }
     }
 }

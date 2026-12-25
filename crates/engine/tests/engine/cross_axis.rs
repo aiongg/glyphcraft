@@ -163,7 +163,7 @@ fn simple_font(family: &str, scale: f64, ascender: f64, kern: f64) -> Font {
         let mut b = f.glyph_mut("B").unwrap();
         b.layers[0].shapes.push(Shape::Component(Component::new("A", 10.0 * scale, 0.0)));
     }
-    Arc::make_mut(&mut f.masters)[0].metric_values[0].pos = ascender;
+    Arc::make_mut(&mut f.masters)[0].metric_values.on_mut(f.metrics[0].id).unwrap().pos = ascender;
     Arc::make_mut(&mut f.kerning).ltr.set("m01", "A", "V", kern);
     f
 }
@@ -197,7 +197,7 @@ fn font_interpolate_fonts_at_50_and_150_percent() {
         assert_eq!((layer.anchors[0].x, layer.anchors[0].y), (at(300.0, 375.0), 700.0));
         let Shape::Component(c) = &font.glyph("B").unwrap().layers[0].shapes[0] else { panic!("B keeps its component") };
         assert_eq!(c.affine().as_coeffs()[4], at(10.0, 12.5));
-        assert_eq!(font.masters[0].metric_values[0].pos, at(800.0, 900.0));
+        assert_eq!(font.masters[0].metric_values.on(font.metrics[0].id).unwrap().pos, at(800.0, 900.0));
         assert_eq!(font.kerning.ltr.get("m01", "A", "V"), Some(at(-50.0, -100.0)));
     }
     assert_eq!(s.documents().len(), 4, "each call opens a new document");

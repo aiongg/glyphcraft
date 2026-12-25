@@ -325,7 +325,7 @@ fn base_font(src: &Source) -> Result<Font> {
     let mut master = src.font.master(&src.master)?.clone();
     master.location = PerAxis::default();
     master.params.remove(COLOR_PALETTES_PARAM);
-    for v in &mut master.metric_values {
+    for v in master.metric_values.values_mut() {
         v.pos *= src.k;
         v.over *= src.k;
     }
@@ -473,7 +473,7 @@ fn masters_font(p: &Params, sources: &[Source], warnings: &mut Vec<String>) -> R
 /// (the points are checked as they are placed).
 fn check_scaled(p: &Params, font: &Font) -> Result<()> {
     let widths = font.glyphs.iter().flat_map(|g| g.layers.iter().map(|l| l.width));
-    let metrics = font.masters.iter().flat_map(|m| m.metric_values.iter().flat_map(|v| [v.pos, v.over]));
+    let metrics = font.masters.iter().flat_map(|m| m.metric_values.values().flat_map(|v| [v.pos, v.over]));
     let k = &font.kerning;
     let pairs = [&k.ltr, &k.rtl, &k.vertical].into_iter().flat_map(|t| t.0.iter()).flat_map(|m| m.firsts.iter());
     let kerning = pairs.flat_map(|f| f.seconds.iter().map(|(_, v)| *v)).chain(k.context.iter().flat_map(|c| c.values.iter().map(|(_, v)| *v)));

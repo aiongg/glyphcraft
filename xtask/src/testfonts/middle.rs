@@ -273,9 +273,9 @@ fn m8_f5() -> Built {
     if let Ok(mut g) = f.glyph_mut("space") {
         g.unicodes = vec![0x20];
     }
-    f.numbers = Arc::new(vec![NumberDef { name: "tracking".into(), ..Default::default() }]);
+    f.numbers = vec![NumberDef { name: "tracking".into(), ..Default::default() }].into();
     for (mm, v) in Arc::make_mut(&mut f.masters).iter_mut().zip([10.0, 30.0]) {
-        mm.number_values = vec![v];
+        mm.number_values = f.numbers.at([v]);
     }
     if let Ok(mut g) = f.glyph_mut("b") {
         for (l, s) in g.layers.iter_mut().zip(&styles) {

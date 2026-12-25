@@ -84,7 +84,7 @@ fn metric_place(old: &Font, new: &Font, i: usize) -> Option<usize> {
 /// of a removed metric go with it. A definition edited where it stands keeps its links. `done` says
 /// which glyphs the edit renamed.
 pub(crate) fn renumber_line_links(old: &Font, new: &mut Font, done: &Renumbered) {
-    if Arc::ptr_eq(&old.metrics, &new.metrics) {
+    if old.metrics.shares(&new.metrics) {
         return;
     }
     let names = done.names_after();
@@ -287,7 +287,7 @@ fn remap_global(old: &Font, new: &mut Font, done: &Renumbered, report: &mut Rema
         let lines = by_line(guide_data::line_links(master));
         if !lines.is_empty() {
             let placed = |(line, link): (MetricLine, Link)| {
-                let metric = if Arc::ptr_eq(&old.metrics, &new.metrics) { line.metric } else { metric_place(old, new, line.metric)? };
+                let metric = if old.metrics.shares(&new.metrics) { line.metric } else { metric_place(old, new, line.metric)? };
                 Some((MetricLine { metric, zone: line.zone }, link))
             };
             let had = by_line(line_links_renamed(before, &names).into_iter().filter_map(placed).collect());

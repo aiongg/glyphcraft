@@ -49,8 +49,8 @@ use std::sync::Arc;
 use glyphcraft_geom::parallel::{Failure, map};
 use glyphcraft_model::fc_keys::CONTOUR_NAME;
 use glyphcraft_model::{
-    Anchor, Extra, Family, FileStore, Font, FontInfo, Glyph, GlyphTable, Group, KernFirst, KernTable, Kerning, Layer, Master, MasterKerning,
-    MetricDef, MetricValue, Param, PropertyValue, Source, SourceFormat, StemDef, UserData, metric, stated_name, ufo_kept,
+    Anchor, Defs, Extra, Family, FileStore, Font, FontInfo, Glyph, GlyphTable, Group, KernFirst, KernTable, Kerning, Keyed, Layer, Master,
+    MasterKerning, MetricDef, MetricValue, Param, PropertyValue, Source, SourceFormat, StemDef, UserData, metric, stated_name, ufo_kept,
 };
 use glyphcraft_plist::xml::{self, Node as XNode};
 use glyphcraft_plist::{Array, Dict, Layout, Num, Number, Str, Value, xmlplist};
@@ -1224,7 +1224,7 @@ pub(crate) fn stem_counts<'a>(mut read: impl Iterator<Item = &'a ReadUfo>) -> (u
 }
 
 /// The font's stem definitions for UFO masters: unnamed, the horizontal ones first.
-pub(crate) fn stem_defs((h, v): (usize, usize)) -> Vec<StemDef> {
+pub(crate) fn stem_defs((h, v): (usize, usize)) -> Defs<StemDef> {
     (0..h + v).map(|i| StemDef { horizontal: i < h, ..Default::default() }).collect()
 }
 
@@ -1257,13 +1257,13 @@ pub(crate) fn place_design(
     // lacks before one it has is 0: a value list has no gaps.
     let stated = kinds.iter().zip(values.iter()).rposition(|(k, v)| if *k == metric::BASELINE { v.over != 0.0 } else { has(k) });
     values.truncate(stated.map_or(0, |i| i + 1));
-    master.metric_values = values;
+    master.metric_values = Keyed::as_read(values);
     master.zones = zones;
     master.guides = design.guides;
     master.params.0.extend(raw);
     let counts = (design.stems_h.len(), design.stems_v.len());
     if counts == stems || counts == (0, 0) {
-        master.stem_values = design.stems_h.into_iter().chain(design.stems_v).collect();
+        master.stem_values = Keyed::as_read(design.stems_h.into_iter().chain(design.stems_v).collect());
     } else {
         let kept = ufo_get(&master.extra, FONTINFO).and_then(Value::as_dict).cloned().unwrap_or_default();
         for key in [design::STEMS_H, design::STEMS_V] {
@@ -1299,7 +1299,7 @@ pub(crate) fn read_plain(files: &Files) -> Result<(Font, Vec<String>)> {
     let mut r = read_master(files, &master_id)?;
     let kinds = metric_kinds(std::iter::once(&r));
     let stems = stem_counts(std::iter::once(&r));
-    let metrics: Vec<MetricDef> = kinds.iter().map(|k| MetricDef::new(k)).collect();
+    let metrics: Defs<MetricDef> = kinds.iter().map(|k| MetricDef::new(k)).collect();
     let mut master = r.master;
     place_design(&mut master, &r.metrics, std::mem::take(&mut r.design), std::mem::take(&mut r.design_raw), &kinds, stems);
     let units_per_em = units_per_em(r.units_per_em)?;
@@ -1312,9 +1312,9 @@ pub(crate) fn read_plain(files: &Files) -> Result<(Font, Vec<String>)> {
         version_major: r.version_major,
         version_minor: r.version_minor,
         axes: Default::default(),
-        metrics: Arc::new(metrics),
-        stems: Arc::new(stem_defs(stems)),
-        numbers: Arc::default(),
+        metrics,
+        stems: stem_defs(stems),
+        numbers: Default::default(),
         masters: Arc::new(vec![master]),
         instances: Arc::default(),
         glyphs: GlyphTable::from_glyphs(r.glyphs.into_iter().map(Arc::new).collect()),
@@ -1961,7 +1961,7 @@ pub(crate) fn write_master(font: &Font, target: &Target<'_>) -> Result<Files> {
         let value = font.metric(master, kind).map(|m| if kind == metric::ITALIC_ANGLE && m.pos != 0.0 { -m.pos } else { m.pos });
         // A metric the master has no value for is left out, unless the file had it: it is the
         // format's default there, not 0 ([`place_design`]).
-        let stated = font.metrics.iter().position(|d| d.is_plain(kind)).is_some_and(|i| i < master.metric_values.len());
+        let stated = font.metrics.iter().find(|d| d.is_plain(kind)).is_some_and(|d| master.metric_values.on(d.id).is_some());
         let value = value.filter(|v| info.get(key).is_some() || !from_ufo && stated || *v != 0.0);
         // A value that is not a number is kept as written while the model has none.
         if info.get(key).is_some_and(|v| as_f64(v).is_none()) && value.is_none_or(|v| v == 0.0) {
@@ -2967,10 +2967,10 @@ pub(crate) fn font_losses(font: &Font, files: FilesFrom, carried: Option<Carried
     if other > 0 && !carried.design {
         out.push(format!("the font's metrics other than the first ascender, cap height, x-height, baseline, descender and italic angle without a name or filter ({other}); their overshoots come back as alignment zones"));
     }
-    let italic = font.metrics.iter().position(|d| d.kind == metric::ITALIC_ANGLE);
+    let italic = font.metrics.iter().find(|d| d.kind == metric::ITALIC_ANGLE);
     for m in font.masters.iter() {
         let name = if m.name.is_empty() { &m.id } else { &m.name };
-        if !carried.design && italic.and_then(|i| m.metric_values.get(i)).is_some_and(|v| v.over != 0.0) {
+        if !carried.design && italic.and_then(|d| m.metric_values.on(d.id)).is_some_and(|v| v.over != 0.0) {
             out.push(format!("master `{name}`: the italic angle's overshoot"));
         }
         // A master stored as a layer of another source's UFO has no font information of its own.
@@ -4605,7 +4605,7 @@ mod tests {
         font.glyphs.push(Glyph::new("empty"));
         let mut d = MetricDef::new(metric::X_HEIGHT);
         d.filter = Some("case == 3".into());
-        Arc::make_mut(&mut font.metrics).push(d);
+        font.metrics.edit().push(d);
         let losses = info_losses(&font);
         assert!(losses.iter().any(|l| l == "glyphs without layers, which a UFO has no file for (1)"), "{losses:?}");
         assert_eq!(losses.len(), 1, "our own keys hold the rest: {losses:?}");
@@ -4803,9 +4803,9 @@ mod tests {
     fn zones_stems_and_guides_reach_fontinfo_and_come_back() {
         use glyphcraft_model::{AlignmentZone, Guide, StemDef};
         let mut font = Font::new("Design");
-        font.stems = Arc::new(vec![StemDef { name: "stem".into(), ..Default::default() }, StemDef { horizontal: true, ..Default::default() }]);
+        font.stems = vec![StemDef { name: "stem".into(), ..Default::default() }, StemDef { horizontal: true, ..Default::default() }].into();
         let m = &mut Arc::make_mut(&mut font.masters)[0];
-        m.stem_values = vec![80.0, 40.5];
+        m.stem_values = glyphcraft_model::Keyed::as_read(vec![80.0, 40.5]);
         m.zones = vec![AlignmentZone { pos: 400.0, size: -8.0 }];
         m.guides = vec![
             Guide { x: 250.0, angle: 90.0, ..Default::default() },
@@ -4830,7 +4830,7 @@ mod tests {
         assert_eq!(b.metric_values, font.masters[0].metric_values, "each zone at a metric is its overshoot again");
         assert_eq!(b.zones, [AlignmentZone { pos: 400.0, size: -8.0 }], "a zone at no metric stays a zone");
         assert_eq!(back.stems, font.stems, "the names and the order come back from our key");
-        assert_eq!(b.stem_values, [80.0, 40.5]);
+        assert_eq!(*b.stem_values.in_order(&back.stems), [80.0, 40.5]);
         assert_eq!(b.guides, font.masters[0].guides);
         assert!(back.info.params.is_empty() && b.params.is_empty(), "nothing kept as written");
         assert_eq!(write(&back).unwrap(), files);
@@ -4840,7 +4840,7 @@ mod tests {
         let mut edited = back.clone();
         let m = &mut Arc::make_mut(&mut edited.masters)[0];
         m.zones.clear();
-        m.metric_values[0].over = 12.0;
+        m.metric_values.on_mut(edited.metrics[0].id).unwrap().over = 12.0;
         let info = s(&write(&edited).unwrap()["fontinfo.plist"]).to_string();
         assert!(info.contains(&list("postscriptBlueValues", &["-16", "0", "500", "516", "700", "716", "800", "812"])), "{info}");
         assert!(info.contains(&list("postscriptOtherBlues", &["-216", "-200"])), "{info}");
@@ -4861,7 +4861,7 @@ mod tests {
         let m = font.default_master().unwrap();
         let raw: Vec<&str> = m.params.0.iter().filter(|p| fontinfo::is_raw(p)).map(|p| p.name.as_str()).collect();
         assert_eq!(raw, ["postscriptBlueValues", "postscriptOtherBlues"]);
-        assert!(m.metric_values.iter().all(|v| v.over == 0.0) && m.zones.is_empty());
+        assert!(m.metric_values.values().all(|v| v.over == 0.0) && m.zones.is_empty());
         assert_eq!(s(&write(&font).unwrap()["fontinfo.plist"]), odd);
         // Zones set since are written, in place of both keys.
         let mut font = font;
@@ -5126,10 +5126,8 @@ mod tests {
         // Without an ascender the origin cannot be placed.
         let mut flat = Font::new("Flat");
         let i = flat.metrics.iter().position(|d| d.kind == metric::ASCENDER).unwrap();
-        Arc::make_mut(&mut flat.metrics).remove(i);
-        for m in Arc::make_mut(&mut flat.masters) {
-            m.metric_values.remove(i);
-        }
+        let gone = flat.metrics.edit().remove(i).id;
+        flat.forget(gone);
         flat.glyph_mut("A").unwrap().layer_mut("m01").unwrap().info.vert_origin = Some(5.0);
         assert!(info_losses(&flat).is_empty(), "GlyphCraft's own key holds it: {:?}", info_losses(&flat));
     }

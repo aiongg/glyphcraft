@@ -46,7 +46,9 @@ use glyphcraft_geom::{grid_step, round_to_grid};
 use glyphcraft_model::fc_keys::ANCHOR_EXPRESSIONS;
 use glyphcraft_model::guide_follow::{Holder, placed};
 use glyphcraft_model::plist::{Dict, Str, Value};
-use glyphcraft_model::{Anchor, Font, Glyph, GlyphTable, Guide, Layer, MAX_COORDINATE, Master, MetricValue, Metrics, metric};
+use glyphcraft_model::{
+    Anchor, Font, Glyph, GlyphTable, Guide, Keyed, Layer, MAX_COORDINATE, Master, MetricId, MetricValue, Metrics, NumberId, metric,
+};
 
 use crate::ComponentsError;
 
@@ -136,16 +138,16 @@ pub fn lookup(font: &Font, layer: &Layer, anchors: &[Anchor], name: &str) -> Opt
     }
     if let Some(rest) = name.strip_prefix("zone:") {
         let master = master?;
-        let i = font
+        let def = font
             .metrics
             .iter()
-            .position(|d| d.name.as_deref() == Some(rest))
-            .or_else(|| font.metrics.iter().position(|d| d.kind == rest && d.name.is_none()))?;
-        return Some(master.metric_values.get(i).map_or(0.0, |v| v.pos));
+            .find(|d| d.name.as_deref() == Some(rest))
+            .or_else(|| font.metrics.iter().find(|d| d.kind == rest && d.name.is_none()))?;
+        return Some(master.metric_values.on(def.id).map_or(0.0, |v| v.pos));
     }
     if let Some(rest) = name.strip_prefix("param:") {
-        if let (Some(master), Some(i)) = (master, font.numbers.iter().position(|n| n.name == rest)) {
-            return Some(master.number_values.get(i).copied().unwrap_or(0.0));
+        if let (Some(master), Some(def)) = (master, font.numbers.iter().find(|n| n.name == rest)) {
+            return Some(master.number_values.on(def.id).copied().unwrap_or(0.0));
         }
         return match font.info.params.get(rest)? {
             Value::Number(n) => Some(n.value().as_f64()),
@@ -274,14 +276,14 @@ fn evaluate_names(mut font: Font, glyphs: &[String]) -> (Font, Vec<ExprFailure>,
 /// Whether something every expression may read ([`lookup`]) changed between `a` and `b`: of a master its metrics, numbers
 /// and guides, of the font info the grid and the parameters.
 fn inputs_changed(a: &Font, b: &Font) -> bool {
-    type Named<'a> = (&'a [MetricValue], &'a [f64], &'a [Guide]);
+    type Named<'a> = (&'a Keyed<MetricId, MetricValue>, &'a Keyed<NumberId, f64>, &'a [Guide]);
     fn read(f: &Font) -> BTreeMap<&str, Named<'_>> {
-        f.masters.iter().map(|m| (m.id.as_str(), (m.metric_values.as_slice(), m.number_values.as_slice(), m.guides.as_slice()))).collect()
+        f.masters.iter().map(|m| (m.id.as_str(), (&m.metric_values, &m.number_values, m.guides.as_slice()))).collect()
     }
     let grid = |f: &Font| (f.info.settings.grid_length, f.info.settings.grid_sub_division);
     (!Arc::ptr_eq(&a.masters, &b.masters) && read(a) != read(b))
-        || (!Arc::ptr_eq(&a.metrics, &b.metrics) && a.metrics != b.metrics)
-        || (!Arc::ptr_eq(&a.numbers, &b.numbers) && a.numbers != b.numbers)
+        || a.metrics != b.metrics
+        || a.numbers != b.numbers
         || (!Arc::ptr_eq(&a.info, &b.info) && (grid(a) != grid(b) || a.info.params != b.info.params))
         || a.units_per_em != b.units_per_em
 }

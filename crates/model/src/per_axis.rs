@@ -16,7 +16,9 @@ use std::sync::Arc;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::axis_list::{Def, DefId};
-use crate::{Axes, Axis, AxisId, AxisRule, Defs, Font, Layer, LayerAttrs};
+use crate::by_master::{self, OfMasters};
+use crate::ids::{Ids, MetricId, NumberId, StemId};
+use crate::{Axes, Axis, AxisId, AxisRule, Defs, Font, Layer, LayerAttrs, MetricValue};
 
 /// What a value for each of the definitions `K` says of one it leaves out, such as a position of an axis.
 pub trait Missing<K>: Clone {
@@ -42,6 +44,27 @@ impl Missing<AxisId> for Option<f64> {
 impl Missing<AxisId> for AxisRule {
     fn missing(_: usize) -> AxisRule {
         AxisRule::default()
+    }
+}
+
+/// What a master says of a metric.
+impl Missing<MetricId> for MetricValue {
+    fn missing(_: usize) -> MetricValue {
+        MetricValue::default()
+    }
+}
+
+/// The width of a stem.
+impl Missing<StemId> for f64 {
+    fn missing(_: usize) -> f64 {
+        0.0
+    }
+}
+
+/// The value of a number.
+impl Missing<NumberId> for f64 {
+    fn missing(_: usize) -> f64 {
+        0.0
     }
 }
 
@@ -86,6 +109,16 @@ impl<K: DefId, T> Keyed<K, T> {
         self.values.iter()
     }
 
+    /// The values, to change each by itself.
+    pub fn values_mut(&mut self) -> impl Iterator<Item = &mut T> {
+        self.values.iter_mut()
+    }
+
+    /// What there are values for, ascending.
+    pub fn keys(&self) -> std::slice::Iter<'_, K> {
+        self.keys.iter()
+    }
+
     pub fn clear(&mut self) {
         self.keys.clear();
         self.values.clear();
@@ -94,6 +127,10 @@ impl<K: DefId, T> Keyed<K, T> {
     /// The value for `key`, if there is one.
     pub fn on(&self, key: K) -> Option<&T> {
         self.keys.binary_search(&key).ok().and_then(|at| self.values.get(at))
+    }
+
+    pub fn on_mut(&mut self, key: K) -> Option<&mut T> {
+        self.keys.binary_search(&key).ok().and_then(|at| self.values.get_mut(at))
     }
 
     pub fn set(&mut self, key: K, value: T) {
@@ -125,11 +162,11 @@ impl<K: DefId, T> Keyed<K, T> {
     }
 
     /// Whether some definition has another number in `numbers`.
-    fn changes_in(&self, numbers: &Numbers<K>) -> bool {
+    pub(crate) fn changes_in(&self, numbers: &Numbers<K>) -> bool {
         self.keys.iter().any(|key| numbers.get(key).is_some_and(|to| to != key))
     }
 
-    fn renumber(&mut self, numbers: &Numbers<K>) {
+    pub(crate) fn renumber(&mut self, numbers: &Numbers<K>) {
         let old = std::mem::take(self);
         let pairs = old.keys.into_iter().zip(old.values);
         *self = Keyed::from_pairs(pairs.map(|(key, value)| (numbers.get(&key).copied().unwrap_or(key), value)).collect());
@@ -142,8 +179,29 @@ impl<K: DefId, T: Missing<K>> Keyed<K, T> {
         defs.get(place).and_then(|def| self.on(def.id())).cloned().unwrap_or_else(|| T::missing(place))
     }
 
+    /// The value for `key`, one of `defs`, to be changed. Where it is left out, it and what is left out before it are written down first,
+    /// so that the values stay a list as a file has it.
+    pub fn entry(&mut self, defs: &[K::Def], key: K) -> Option<&mut T> {
+        if self.on(key).is_none() {
+            let own = defs.iter().position(|def| def.id() == key)?;
+            for (place, def) in defs.iter().enumerate().take(own + 1) {
+                if self.on(def.id()).is_none() {
+                    self.set(def.id(), T::missing(place));
+                }
+            }
+        }
+        self.on_mut(key)
+    }
+
+    /// Sets the value for `key`, one of `defs` ([`Keyed::entry`]).
+    pub fn put(&mut self, defs: &[K::Def], key: K, value: T) {
+        if let Some(slot) = self.entry(defs, key) {
+            *slot = value;
+        }
+    }
+
     /// Whether the numbers of the definitions are 1, 2, 3 …, so that the values are the list a file has.
-    fn is_counted(&self) -> bool {
+    pub(crate) fn is_counted(&self) -> bool {
         self.keys.iter().zip(1..).all(|(key, number)| key.number() == number)
     }
 
@@ -211,6 +269,11 @@ impl<D: Def> Defs<D> {
         let beyond = (self.highest().saturating_add(1)..).map(D::Id::of);
         Keyed::from_pairs(self.iter().map(Def::id).chain(beyond).zip(values).collect())
     }
+
+    /// Each definition that has a value in `values`, with it, in the order of this list.
+    pub fn with<'a, T>(&'a self, values: &'a Keyed<D::Id, T>) -> impl Iterator<Item = (&'a D, &'a T)> {
+        self.iter().filter_map(|def| Some((def, values.on(def.id())?)))
+    }
 }
 
 /// What a layer has for each axis. That it has something at all makes it a special layer, so a list never becomes empty by itself.
@@ -274,7 +337,78 @@ impl Font {
 }
 
 /// The number each definition gets, by the one it has.
-type Numbers<K = AxisId> = BTreeMap<K, K>;
+pub(crate) type Numbers<K = AxisId> = BTreeMap<K, K>;
+
+fn stay<K: DefId>(numbers: &Numbers<K>) -> bool {
+    numbers.iter().all(|(from, to)| from == to)
+}
+
+/// For each of `own` the number of the one in `others` it is, looked for in their order: one that is the `same`, else one at the same
+/// place of an equally long list that it was `edited` from. Any other gets the next number above `highest`, which comes back as the
+/// highest given. `loose` are the numbers no definition has here, and in the first of `others`.
+fn numbers_there<D: Def>(
+    own: &Defs<D>,
+    others: &[&Defs<D>],
+    loose: (Vec<D::Id>, Vec<D::Id>),
+    mut highest: u32,
+    same: impl Fn(&D, &D) -> bool,
+    edited: impl Fn(&D, &D) -> bool,
+) -> (Numbers<D::Id>, u32) {
+    let mut known: Vec<&D> = others.iter().flat_map(|other| other.iter()).collect();
+    let taken: Vec<D::Id> = known.iter().map(|def| def.id()).collect();
+    let mut there: Vec<Option<D::Id>> = Vec::with_capacity(own.len());
+    for def in own.iter() {
+        let id = known.iter().find(|one| same(one, def)).map(|one| one.id());
+        known.retain(|one| Some(one.id()) != id);
+        there.push(id);
+    }
+    for (place, (def, there)) in own.iter().zip(&mut there).enumerate().filter(|(_, (_, there))| there.is_none()) {
+        let lists = others.iter().filter(|other| other.len() == own.len());
+        let id = lists
+            .filter_map(|other| other.get(place))
+            .find(|one| known.iter().any(|left| left.id() == one.id()) && edited(one, def))
+            .map(|one| one.id());
+        known.retain(|one| Some(one.id()) != id);
+        *there = id;
+    }
+    let mut next = || {
+        highest = highest.saturating_add(1);
+        D::Id::of(highest)
+    };
+    let mut numbers = Numbers::new();
+    for (def, there) in own.iter().zip(there) {
+        numbers.insert(def.id(), there.unwrap_or_else(&mut next));
+    }
+    // A value that belongs to no definition on either side stays comparable: the first of them is the first there. It must not come to
+    // belong to a definition there.
+    let (loose, there) = loose;
+    for (nth, loose) in loose.into_iter().enumerate() {
+        let free = |id: &D::Id| !taken.contains(id) && !numbers.values().any(|to| to == id);
+        let to = there.get(nth).copied().filter(free).or(Some(loose).filter(free));
+        numbers.insert(loose, to.unwrap_or_else(&mut next));
+    }
+    (numbers, highest)
+}
+
+/// [`numbers_there`] for what only the masters have values for.
+fn numbers_of_masters<K: OfMasters>(font: &Font, others: &[&Font], given: u32) -> (Numbers<K>, u32) {
+    let lists: Vec<&Defs<K::Def>> = others.iter().map(|other| K::defs(other)).collect();
+    let highest = others.iter().map(|other| K::defs(other).highest().max(by_master::highest_named::<K>(other))).fold(given, u32::max);
+    let loose = (by_master::loose::<K>(font), others.first().map(|other| by_master::loose::<K>(other)).unwrap_or_default());
+    numbers_there(K::defs(font), &lists, loose, highest, K::same, K::edited)
+}
+
+/// The numbers in `now` of those that are there no longer, but for which one that is the `same` came since.
+fn came_again<D: Def>(was: &Defs<D>, now: &Defs<D>, same: impl Fn(&D, &D) -> bool) -> Numbers<D::Id> {
+    let mut numbers = Numbers::new();
+    let mut came: Vec<&D> = now.iter().filter(|def| was.place(def.id()).is_none()).collect();
+    for def in was.iter().filter(|def| now.place(def.id()).is_none()) {
+        if let Some(at) = came.iter().position(|one| same(one, def)) {
+            numbers.insert(def.id(), came.remove(at).id());
+        }
+    }
+    numbers
+}
 
 /// The axes what a layer has per axis names.
 fn named_by(attrs: &LayerAttrs) -> impl Iterator<Item = AxisId> {
@@ -337,8 +471,8 @@ impl Font {
         loose
     }
 
-    /// The font with its axes numbered 1, 2, 3 … as they stand now and every position a list from the first on, which is how a file
-    /// has it and how it is read again. A font is serialized through it, every writer of a file format starts with it, and so does
+    /// The font with its axes, metrics, stems and numbers counted 1, 2, 3 … as they stand now and everything that goes by them a list from
+    /// the first on, which is how a file has it and how it is read again. A font is serialized through it, every writer of a file format starts with it, and so does
     /// whoever compares an open font with one that was read by itself.
     pub fn as_file(&self) -> Cow<'_, Font> {
         let axes = || self.axes.iter().zip(1..).all(|(axis, number)| axis.id.number() == number);
@@ -347,7 +481,8 @@ impl Font {
             let mut layers = self.glyphs.iter().flat_map(|glyph| &glyph.layers).map(|layer| &layer.info.attrs);
             layers.all(|attrs| attrs.coordinates.is_counted() && attrs.axis_rules.is_counted())
         };
-        if axes() && positions() && layers() {
+        let metrics = || by_master::is_counted::<MetricId>(self) && by_master::is_counted::<StemId>(self) && by_master::is_counted::<NumberId>(self);
+        if axes() && positions() && metrics() && layers() {
             return Cow::Borrowed(self);
         }
         let mut font = self.clone();
@@ -361,64 +496,60 @@ impl Font {
             attrs.axis_rules = attrs.axis_rules.listed(&self.axes);
         });
         font.axes = self.axes.iter().map(|axis| Axis { id: AxisId::default(), ..axis.clone() }).collect();
+        by_master::count::<MetricId>(&mut font);
+        by_master::count::<StemId>(&mut font);
+        by_master::count::<NumberId>(&mut font);
         Cow::Owned(font)
     }
 
-    /// The font with its axes numbered as in `others`, which are states of one document, so that its masters, styles and layers can
-    /// be compared with theirs and put there. An axis with the tag of one of theirs is that axis, looked for in their order; any
-    /// other gets a number none of them gave.
+    /// The font with its axes, metrics, stems and numbers numbered as in `others`, which are states of one document, so that its
+    /// masters, styles and layers can be compared with theirs and put there. An axis with the tag of one of theirs is that axis, looked
+    /// for in their order; any other gets a number none of them gave. A metric goes by its kind, name and scope, a stem and a number by its
+    /// name, and one that was edited where it stands is found by its place.
     pub fn with_ids_of(&self, others: &[&Font]) -> Cow<'_, Font> {
-        self.with_ids_above(0, others)
+        self.with_ids_above(&Ids::default(), others)
     }
 
     /// [`Font::with_ids_of`], where the numbers up to `given` were given already, also those no font of `others` has.
-    pub(crate) fn with_ids_above(&self, given: u32, others: &[&Font]) -> Cow<'_, Font> {
-        let mut known: Vec<(&str, AxisId)> = others.iter().flat_map(|other| other.axes.iter()).map(|axis| (axis.tag.as_str(), axis.id)).collect();
-        let taken: Vec<AxisId> = known.iter().map(|(_, id)| *id).collect();
-        let mut highest = others.iter().map(|other| other.axes.highest().max(other.highest_axis_named(None))).fold(given, u32::max);
-        let mut next = || {
-            highest = highest.saturating_add(1);
-            AxisId::of(highest)
-        };
-        let mut numbers = Numbers::new();
-        for axis in self.axes.iter() {
-            let there = known.iter().find(|(tag, _)| *tag == axis.tag).map(|(_, id)| *id);
-            known.retain(|(_, id)| Some(*id) != there);
-            numbers.insert(axis.id, there.unwrap_or_else(&mut next));
-        }
-        // A value that belongs to no axis on either side stays comparable: the first of them is the first there. It must not come to
-        // belong to an axis there.
+    pub(crate) fn with_ids_above(&self, given: &Ids, others: &[&Font]) -> Cow<'_, Font> {
+        let lists: Vec<&Axes> = others.iter().map(|other| &other.axes).collect();
+        let highest = others.iter().map(|other| other.axes.highest().max(other.highest_axis_named(None))).fold(given.axis, u32::max);
         let loose = self.loose_axes();
         let there = others.first().filter(|_| !loose.is_empty()).map(|other| other.loose_axes()).unwrap_or_default();
-        for (nth, loose) in loose.into_iter().enumerate() {
-            let free = |id: &AxisId| !taken.contains(id) && !numbers.values().any(|to| to == id);
-            let to = there.get(nth).copied().filter(free).or(Some(loose).filter(free));
-            numbers.insert(loose, to.unwrap_or_else(&mut next));
-        }
-        if numbers.iter().all(|(from, to)| from == to) {
+        let (axes, highest) = numbers_there(&self.axes, &lists, (loose, there), highest, |one, other| one.tag == other.tag, |_, _| false);
+        let metrics = numbers_of_masters::<MetricId>(self, others, given.metric);
+        let stems = numbers_of_masters::<StemId>(self, others, given.stem);
+        let numbers = numbers_of_masters::<NumberId>(self, others, given.number);
+        if stay(&axes) && stay(&metrics.0) && stay(&stems.0) && stay(&numbers.0) {
             return Cow::Borrowed(self);
         }
         let mut font = self.clone();
-        font.renumber_axes(&numbers);
+        font.renumber_axes(&axes);
         font.axes.count_from(highest);
+        by_master::renumber(&mut font, &metrics.0);
+        font.metrics.count_from(metrics.1);
+        by_master::renumber(&mut font, &stems.0);
+        font.stems.count_from(stems.1);
+        by_master::renumber(&mut font, &numbers.0);
+        font.numbers.count_from(numbers.1);
         Cow::Owned(font)
     }
 
     /// The font, an earlier state of a document, for what goes from it into `now`, the document as it is: an axis that is there no
-    /// longer, but for which one with the same tag came since, is that one.
+    /// longer, but for which one with the same tag came since, is that one, and so with a metric, a stem and a number.
     pub fn for_state(&self, now: &Font) -> Cow<'_, Font> {
-        let mut numbers = Numbers::new();
-        let mut came: Vec<&Axis> = now.axes.iter().filter(|axis| self.axes.place(axis.id).is_none()).collect();
-        for axis in self.axes.iter().filter(|axis| now.axes.place(axis.id).is_none()) {
-            if let Some(at) = came.iter().position(|one| one.tag == axis.tag) {
-                numbers.insert(axis.id, came.remove(at).id);
-            }
-        }
-        if numbers.is_empty() {
+        let axes = came_again(&self.axes, &now.axes, |one, other| one.tag == other.tag);
+        let metrics = came_again(&self.metrics, &now.metrics, MetricId::same);
+        let stems = came_again(&self.stems, &now.stems, StemId::same);
+        let numbers = came_again(&self.numbers, &now.numbers, NumberId::same);
+        if axes.is_empty() && metrics.is_empty() && stems.is_empty() && numbers.is_empty() {
             return Cow::Borrowed(self);
         }
         let mut font = self.clone();
-        font.renumber_axes(&numbers);
+        font.renumber_axes(&axes);
+        by_master::renumber(&mut font, &metrics);
+        by_master::renumber(&mut font, &stems);
+        by_master::renumber(&mut font, &numbers);
         Cow::Owned(font)
     }
 

@@ -35,7 +35,7 @@ fn font(s: &Session) -> &Font {
 
 fn x_height(font: &Font, master: usize) -> f64 {
     let i = font.metrics.iter().position(|d| d.kind == "x-height").unwrap();
-    font.masters[master].metric_values[i].pos
+    font.masters[master].metric_values.on(font.metrics[i].id).unwrap().pos
 }
 
 /// The right edge of the first path of `glyph`'s layer `layer`.

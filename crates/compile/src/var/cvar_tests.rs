@@ -135,7 +135,7 @@ fn two_masters(bold_cap_height: f64) -> Font {
     bold.id = "m02".into();
     bold.name = "Bold".into();
     bold.location = PerAxis::as_read(vec![200.0]);
-    bold.metric_values[1].pos = bold_cap_height;
+    bold.metric_values.on_mut(f.metrics[1].id).unwrap().pos = bold_cap_height;
     masters.push(bold);
     {
         let mut h = f.glyph_mut("H").unwrap();
@@ -166,7 +166,7 @@ fn three_masters(medium_options: Option<&str>) -> Font {
     medium.id = "m03".into();
     medium.name = "Medium".into();
     medium.location = PerAxis::as_read(vec![150.0]);
-    medium.metric_values[1].pos = 705.0;
+    medium.metric_values.on_mut(f.metrics[1].id).unwrap().pos = 705.0;
     if let Some(text) = medium_options {
         medium.params.0.push(Param::new(glyphcraft_hinting::settings::TTF_AUTOHINT_OPTIONS, Value::String(Str::new(text))));
     }

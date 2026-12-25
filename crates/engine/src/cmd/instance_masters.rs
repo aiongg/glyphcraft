@@ -24,7 +24,7 @@ use glyphcraft_io_ufo::ufo::FilesFrom;
 #[cfg(not(target_arch = "wasm32"))]
 use glyphcraft_model::SourceFormat;
 use glyphcraft_model::axes::design_value;
-use glyphcraft_model::{Family, Font, Instance, Kerning, Layer, Master, MetricValue};
+use glyphcraft_model::{Family, Font, Instance, Kerning, Layer, Master};
 use serde_json::json;
 
 use super::*;
@@ -372,39 +372,29 @@ fn document_index(s: &Session, p: &Params, what: &str, v: &Value) -> Result<usiz
 /// A master of `other` made into a master of `font` with id `id`.
 fn imported_master(font: &Font, other: &Font, m: &Master, id: &str) -> Result<Master> {
     let first = font.default_master()?;
-    let metric_values: Vec<MetricValue> = font
-        .metrics
-        .iter()
-        .enumerate()
-        .map(|(i, def)| {
-            let theirs = other.metrics.iter().position(|o| o.kind == def.kind && o.name == def.name && o.filter == def.filter);
-            match theirs {
-                Some(j) => m.metric_values.get(j).copied().unwrap_or_default(),
-                None => first.metric_values.get(i).copied().unwrap_or_default(),
-            }
-        })
-        .collect();
-    let stem_values: Vec<f64> = font
-        .stems
-        .iter()
-        .enumerate()
-        .map(|(i, def)| {
-            let theirs = (!def.name.is_empty()).then(|| other.stems.iter().position(|o| o.name == def.name)).flatten();
-            match theirs {
-                Some(j) => m.stem_values.get(j).copied().unwrap_or(0.0),
-                None => first.stem_values.get(i).copied().unwrap_or(0.0),
-            }
-        })
-        .collect();
-    let number_values: Vec<f64> = font
-        .numbers
-        .iter()
-        .enumerate()
-        .map(|(i, def)| match other.numbers.iter().position(|o| o.name == def.name) {
-            Some(j) => m.number_values.get(j).copied().unwrap_or(0.0),
-            None => first.number_values.get(i).copied().unwrap_or(0.0),
-        })
-        .collect();
+    let metric_values = font.metrics.at(font.metrics.iter().map(|def| {
+        let theirs = other.metrics.iter().find(|o| o.kind == def.kind && o.name == def.name && o.filter == def.filter);
+        let value = match theirs {
+            Some(o) => m.metric_values.on(o.id),
+            None => first.metric_values.on(def.id),
+        };
+        value.copied().unwrap_or_default()
+    }));
+    let stem_values = font.stems.at(font.stems.iter().map(|def| {
+        let theirs = (!def.name.is_empty()).then(|| other.stems.iter().find(|o| o.name == def.name)).flatten();
+        let value = match theirs {
+            Some(o) => m.stem_values.on(o.id),
+            None => first.stem_values.on(def.id),
+        };
+        value.copied().unwrap_or(0.0)
+    }));
+    let number_values = font.numbers.at(font.numbers.iter().map(|def| {
+        let value = match other.numbers.iter().find(|o| o.name == def.name) {
+            Some(o) => m.number_values.on(o.id),
+            None => first.number_values.on(def.id),
+        };
+        value.copied().unwrap_or(0.0)
+    }));
     let location: Vec<f64> = font
         .axes
         .iter()

@@ -17,6 +17,7 @@ pub mod alternates;
 pub mod attach;
 pub mod axes;
 mod axis_list;
+mod by_master;
 pub mod cid;
 pub mod corner;
 mod corner_join;
@@ -75,7 +76,7 @@ pub use glyph_props::{GlyphProps, Prop, PropSource, data_props, glyph_props};
 pub use glyphcraft_glyphdata as glyphdata;
 pub use glyphcraft_plist as plist;
 pub use hoi::{DEFAULT_HOI_TIME, Hoi, HoiAxis, HoiCenter, HoiCurve, HoiDirection, HoiTiming};
-pub use ids::{AxisId, Ids, StyleId};
+pub use ids::{AxisId, Ids, MetricId, NumberId, StemId, StyleId};
 pub use info::{
     AS_WRITTEN, DEFAULT_LANGUAGE, HINT_LISTS, LANGUAGES, Localized, Param, Params, Properties, Property, PropertyValue, UserData, hint_list,
     language_id, param_flag,

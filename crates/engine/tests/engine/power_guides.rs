@@ -499,7 +499,8 @@ fn ys(s: &Session, glyph: &str) -> Vec<f64> {
 }
 
 fn x_height(s: &Session) -> (f64, f64) {
-    let v = s.font().unwrap().default_master().unwrap().metric_values[X_HEIGHT];
+    let font = s.font().unwrap();
+    let v = font.default_master().unwrap().metric_values.on(font.metrics[X_HEIGHT].id).unwrap();
     (v.pos, v.over)
 }
 
@@ -757,9 +758,9 @@ fn line_links_follow_their_metrics_into_another_metric_list() {
     };
     let want = of_kind(&font, 0);
     // The same metrics, with one that version 2 cannot hold before them.
-    std::sync::Arc::make_mut(&mut font.metrics).insert(0, MetricDef { name: Some("small".into()), ..MetricDef::new("x-height") });
+    font.metrics.edit().insert(0, MetricDef { name: Some("small".into()), ..MetricDef::new("x-height") });
     let master = &mut std::sync::Arc::make_mut(&mut font.masters)[0];
-    master.metric_values.insert(0, Default::default());
+    master.metric_values.set(font.metrics[0].id, Default::default());
     guide_data::renumber_lines(master, |i| Some(i + 1));
     assert_eq!(of_kind(&font, 0), want);
 

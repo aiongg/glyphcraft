@@ -395,11 +395,10 @@ fn stem_session() -> (Session, ToolSession) {
     let mut s = Session::with_document();
     run(&mut s, "glyph.addGlyphs", json!({"text": "A"}));
     s.edit("stem", |font| {
-        std::sync::Arc::make_mut(&mut font.stems).push(StemDef { name: "lc".into(), ..Default::default() });
-        let count = font.stems.len();
+        font.stems.edit().push(StemDef { name: "lc".into(), ..Default::default() });
+        let id = font.stems.last().unwrap().id;
         let master = std::sync::Arc::make_mut(&mut font.masters).first_mut().unwrap();
-        master.stem_values.resize(count, 0.0);
-        *master.stem_values.last_mut().unwrap() = 80.0;
+        master.stem_values.set(id, 80.0);
         Ok(())
     })
     .unwrap();
