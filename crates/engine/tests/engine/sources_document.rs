@@ -292,6 +292,21 @@ fn the_pair_of_a_renamed_glyph_wins_over_one_left_for_its_new_name() {
     }
 }
 
+/// A pair left for the file's name of a glyph with the very value the file has is no change; the glyph, whose rename is not
+/// taken, keeps its pair all the same.
+#[test]
+fn a_left_over_pair_like_the_files_does_not_cost_the_glyph_its_own() {
+    let (d, path, mut s) = renamed_in_the_file("left-over-alike", -40.0);
+    s.edit("a pair without a glyph", |f| {
+        Arc::make_mut(&mut f.kerning).ltr.set("m01", "A.file", "V", -40.0);
+        Ok(())
+    })
+    .unwrap();
+    merge(&mut s, &path, json!("all"), &json!({ "parts": ["kerning"] }));
+    assert_eq!(pairs_with_v(&s), [Some(-40.0), Some(-40.0)]);
+    let _ = std::fs::remove_dir_all(&d);
+}
+
 /// A locked composite stays as it is when the file renames its base, and goes on using it; what else the file did to the
 /// composite is left out.
 #[test]
