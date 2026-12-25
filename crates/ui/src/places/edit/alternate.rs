@@ -100,6 +100,7 @@ impl Edit {
         let before = Before { button: self.button, held: self.canvas.held_spot(), range: None, features };
         let (font, step) = (cx.view.doc.id, font_step(cx));
         let done = Made { font, span, items, instead, before, step, features: shown, undone: false };
+        self.canvas.stay_before((done.span.text, done.span.row), done.span.items.start);
         if let Some(new) = done.instead.clone() {
             self.canvas.put_instead(done.span.text, done.span.items.clone(), new);
         }
