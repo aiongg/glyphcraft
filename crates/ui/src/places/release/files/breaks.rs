@@ -1,5 +1,6 @@
 //! Glyphs that break in calculated styles although their masters match, such as one with an outline that begins at another
-//! node in one of them. They stop nothing: a row of its own for each, between what stops the export and the other findings.
+//! node in one of them, and styles beyond the masters, whose shapes no master holds. They stop nothing: a row of its own for
+//! each, between what stops the export and the other findings.
 
 use std::sync::Arc;
 
@@ -10,12 +11,12 @@ use serde_json::{Value, json};
 
 use super::stops::{buttons, head, named, show_masters};
 use super::{Files, FilesWords, Plan, list, text};
-use crate::places::PlaceCx;
 use crate::places::edit::checks::found::large;
 use crate::places::kit::Icon;
 use crate::places::kit::panel::{Button, Section};
 use crate::places::release::parts;
 use crate::places::release::work::Desk;
+use crate::places::{PlaceCx, weights};
 
 /// Most rows.
 const ROWS: usize = 6;
@@ -32,6 +33,37 @@ pub(super) struct Break {
     master: String,
     /// The steps of the batch that repairs it; none where the engine knows no repair.
     repair: Vec<Value>,
+}
+
+/// Styles that lie beyond the masters on the same axes.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Beyond {
+    /// The styles, as [`super::label`] names them.
+    pub styles: Vec<String>,
+    /// The names of the axes.
+    pub axes: String,
+}
+
+/// Those of `styles`, by their places among the font's instances, that lie beyond the masters, as the export finds them.
+pub(super) fn beyond(session: &mut Session, desk: &Desk, styles: &[usize]) -> Vec<Beyond> {
+    if styles.is_empty() || !session.font().is_ok_and(|font| font.masters.len() > 1) {
+        return Vec::new();
+    }
+    let reply = desk.run(session, "font.instance.placement", &json!({ "instances": styles })).unwrap_or_default();
+    let Ok(font) = session.font() else { return Vec::new() };
+    let mut out: Vec<Beyond> = Vec::new();
+    for entry in list(&reply, "instances") {
+        let tags = super::texts(entry, "outside");
+        let index = entry.get("index").and_then(Value::as_u64).and_then(|index| usize::try_from(index).ok());
+        let Some((index, style)) = index.and_then(|index| Some((index, font.instances.get(index)?))).filter(|_| !tags.is_empty()) else { continue };
+        let name = |tag: &String| font.axes.iter().find(|axis| axis.tag == *tag).map_or_else(|| tag.clone(), |axis| axis.name.clone());
+        let (axes, style) = (tags.iter().map(name).collect::<Vec<_>>().join(", "), super::label(index, style));
+        match out.iter_mut().find(|found| found.axes == axes) {
+            Some(found) => found.styles.push(style),
+            None => out.push(Beyond { styles: vec![style], axes }),
+        }
+    }
+    out
 }
 
 /// The glyphs that break in `styles`, by their places among the font's instances; in every style for the variable font, `whole`.
@@ -77,15 +109,29 @@ impl Plan {
     pub(super) fn breaking(&self) -> Vec<Arc<str>> {
         self.breaks.iter().map(|found| Arc::clone(&found.glyph)).collect()
     }
+
+    /// What to look at in the files of `style`: that it lies beyond the masters.
+    pub(super) fn warns(&self, style: &str, words: &FilesWords) -> Option<String> {
+        let found = self.beyond.iter().find(|found| found.styles.iter().any(|name| name == style))?;
+        Some(words.beyond_one.fill(&[("axes", found.axes.as_str())]))
+    }
 }
 
 impl Files {
-    /// A row for each glyph that breaks; nothing without any. Whether it shows.
+    /// A row for the styles beyond the masters and for each glyph that breaks; nothing without any. Whether it shows.
     pub(super) fn breaks_section(&self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &FilesWords) -> bool {
-        let Some(plan) = self.plan.last().filter(|plan| !plan.breaks.is_empty()) else { return false };
+        let Some(plan) = self.plan.last().filter(|plan| !plan.breaks.is_empty() || !plan.beyond.is_empty()) else { return false };
         let ready = self.plan.fresh(&self.question(cx)) && !cx.repairs().busy(cx.view.doc.id);
         let all = plan.breaking();
-        Section::new("export.breaks", words.warnings.as_str()).count(all.len()).show(ui, cx, |ui, cx| {
+        Section::new("export.breaks", words.warnings.as_str()).count(all.len() + plan.beyond.len()).show(ui, cx, |ui, cx| {
+            for (nth, found) in plan.beyond.iter().take(ROWS).enumerate() {
+                ui.push_id(("beyond", nth), |ui| {
+                    head(ui, Icon::Warning, &words.beyond.fill(&[("styles", found.styles.join(", ").as_str()), ("axes", found.axes.as_str())]));
+                    if buttons(ui, &[(Button::new(words.show_cause.as_str()), "")]).is_some() {
+                        cx.go(weights::DEF.id, json!({ "view": "styles" }));
+                    }
+                });
+            }
             for (nth, found) in plan.breaks.iter().take(ROWS).enumerate() {
                 ui.push_id(("break", nth), |ui| found.show(ui, cx, &all, words, ready));
             }

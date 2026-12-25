@@ -511,9 +511,15 @@ to the node of the span's lower layer. A font with no axis or fewer than two mas
   none differs from it on that axis alone, the export warns that nothing changes along the axis by
   itself. The font is built all the same, as fontc and fontmake build it. An axis may reach past its
   masters, by its map or a stated range: below or above the origin with no master there nothing
-  changes, and past the last master the drawing goes back to the origin's, as in both oracles. The
-  export and Font Info › Masters say so: from which value on, what the end of the axis shows, and
-  where its range is set (Axis Mappings, a Virtual Master, or the designspace file).
+  changes. Past the last master the drawing would go back to the origin's, as it does in both
+  oracles' fonts, so that a style named Bold has the outlines of the lightest master. Such a variable
+  font is not written, and neither is one with a map that neither rises nor falls throughout, also
+  where an opened font's `avar` gives it. The error names the axis, the two values, what the end of
+  the axis would show and where its range is set (Axis Mappings, a Virtual Master, or the designspace
+  file); `file.exportCheck` and Export give it before anything is written. The other fonts of the
+  export are written, and an older file of that name stays. One rule decides:
+  `glyphcraft_interp::axes_that_turn_back`. Static styles beyond the masters are extrapolated, with a
+  warning (`glyphcraft_interp::instance::instances_beyond_masters`).
 
 ### 10.2 Axis Location
 

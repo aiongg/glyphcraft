@@ -1620,7 +1620,7 @@ milestone = "M9"
 summary = "The external range of each exported axis is the span of the masters' Axis Location values, while the internal range is the span of their Axes Coordinates. Between masters the internal-to-external relation is piecewise linear through the master pairs unless Axis Mappings says otherwise."
 ref = "Interpolation › Variable Font Options › Axis Location; Appendix › Custom Parameters › Axis Mappings"
 status = "handbook"
-notes = "Observed with fontmake 3.12.1 on fontc's `glyphs2/AxisMappingsBeyondMasters.glyphs`: an Axis Mappings parameter that reaches beyond the masters widens `fvar` to its ends (wght 300 to 900); fontc 1.0.0 keeps the masters' span (400 to 700), and fontc's later source follows fontmake. GlyphCraft follows fontmake."
+notes = "Observed with fontmake 3.12.1 on fontc's `glyphs2/AxisMappingsBeyondMasters.glyphs`: an Axis Mappings parameter that reaches beyond the masters widens `fvar` to its ends (wght 300 to 900); fontc 1.0.0 keeps the masters' span (400 to 700), and fontc's later source follows fontmake. GlyphCraft takes the range as fontmake does, and writes no variable font where it goes on past the last master (docs/spec/10-interpolation.md § 10.1)."
 
 [[panel]]
 id = "dialog.axisLocation"
