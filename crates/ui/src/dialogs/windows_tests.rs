@@ -514,6 +514,26 @@ fn what_is_typed_while_a_window_opens_goes_into_its_field() {
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
+/// A name typed in New Folder replaces the one it offers, typed while its window opens or once the window has the keyboard.
+#[test]
+fn a_name_typed_in_the_window_of_new_folder_replaces_the_one_it_offers() {
+    for early in [true, false] {
+        let mut t = NativeApp::gated();
+        let window = opened(&mut t, "dialog.open", json!({"command": "fontView.addFilterFolder"}));
+        assert_eq!(value(&t, window, "Name").as_deref(), Some("New Folder"));
+        if early {
+            t.window_frame(ViewportId::ROOT, typed("pen"));
+        }
+        t.focus(window);
+        t.frames(20);
+        if !early {
+            t.window_frame(window, typed("pen"));
+            t.frames(4);
+        }
+        assert_eq!(value(&t, window, "Name").as_deref(), Some("pen"), "early: {early}");
+    }
+}
+
 /// The middle of the control `name` of the main window whose role begins with `role`.
 fn in_main(t: &mut NativeApp, name: &str, role: &str) -> Pos2 {
     let all = t.ok("ui.elements", json!({"limit": 2000}));
