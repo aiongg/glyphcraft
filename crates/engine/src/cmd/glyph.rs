@@ -3,11 +3,16 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
+use glyphcraft_components::align::align_layer;
+use glyphcraft_components::propagate::{EffectiveAnchor, effective_anchors_of_layers};
+use glyphcraft_features::auto::{AutoContext, refresh};
+use glyphcraft_features::glyph_refs::undefined_glyphs;
 use glyphcraft_features::left_out::take_out;
 use glyphcraft_hinting::{RemapMode, RemapReport, Renumbered, remap_layer};
 use glyphcraft_model::attach::{self, used_glyph};
 use glyphcraft_model::corner::{self, CornerHint, CornerTarget};
-use glyphcraft_model::{Font, Hint, Layer, LayerSide, MAX_OUTLINE_ELEMENTS, MetricsKeys, Shape};
+use glyphcraft_model::glyphdata::GlyphData;
+use glyphcraft_model::{Anchor, Features, Font, Hint, Layer, LayerSide, MAX_OUTLINE_ELEMENTS, MetricsKeys, Shape};
 use serde_json::{Value, json};
 
 use super::shared::renumber_hints;
@@ -30,7 +35,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Remove Glyph",
             ["Glyph"],
             Some("Cmd+Delete"),
-            "{glyphs: [names], components?: \"remove\" | \"decompose\", metricsKeys?: \"dissolve\" | \"keep\", featureCode?: \"remove\" | \"keep\" (default keep), confirm?: bool (default true)} removes glyphs from the font. When glyphs that stay use a removed glyph as a component, or as a corner, cap, segment component or brush, `components` must say what happens to those uses: remove deletes them, decompose turns them into outlines first (corners, caps, segment components and brushes are fitted into their paths; one that cannot be fitted refuses the removal). Hints on the changed layers keep their nodes. When metrics keys of glyphs that stay point at a removed glyph, `metricsKeys` must say whether those keys are dissolved or kept. Without a needed answer the command refuses and names it. featureCode: remove takes the rules that need a removed glyph out of the prefixes, classes and features written by hand, with the lookups and entries left empty and what calls them, and the glyph out of their classes; keep leaves the code, which then does not compile. Kerning pairs that name a removed glyph stay. confirm: false changes nothing and reports what the answers would cover → {removed: [names], rulesRemoved?: [{place, rule}] (with featureCode remove), usedAsComponent: [{glyph, layer, component}], usedAsAttachment: [{glyph, layer, kind: \"corner\" | \"cap\" | \"segment\" | \"brush\", name}], metricsKeys: [{glyph, layer?, key, value}], usedInCode?: [{name, place}] (with confirm: false: where prefixes, classes and features written by hand name a removed glyph), needs: [\"components\" | \"metricsKeys\"]}",
+            "{glyphs: [names], components?: \"remove\" | \"decompose\", metricsKeys?: \"dissolve\" | \"keep\", featureCode?: \"remove\" | \"keep\" (default keep), confirm?: bool (default true)} removes glyphs from the font. When glyphs that stay use a removed glyph as a component, or as a corner, cap, segment component or brush, `components` must say what happens to those uses: remove deletes them, decompose turns them into outlines first (corners, caps, segment components and brushes are fitted into their paths; one that cannot be fitted refuses the removal) and keeps the anchors those components passed on; a layer whose other components could not stay without moving or changing its anchors is decomposed whole. Hints on the changed layers keep their nodes. When metrics keys of glyphs that stay point at a removed glyph, `metricsKeys` must say whether those keys are dissolved or kept. Without a needed answer the command refuses and names it. featureCode: remove takes the rules that need a removed glyph out of the prefixes, classes and features written by hand, with the lookups and entries left empty and what calls them, and the glyph out of their classes; keep leaves the code, which then does not compile. Kerning pairs that name a removed glyph stay. confirm: false changes nothing and reports what the answers would cover → {removed: [names], rulesRemoved?: [{place, rule}] (with featureCode remove), usedAsComponent: [{glyph, layer, component}], usedAsAttachment: [{glyph, layer, kind: \"corner\" | \"cap\" | \"segment\" | \"brush\", name}], metricsKeys: [{glyph, layer?, key, value}], usedInCode?: [{name, place}] (with confirm: false: where prefixes, classes and features written by hand name a removed glyph), needs: [\"components\" | \"metricsKeys\"]}",
             has_doc,
             remove_glyph
         )
@@ -310,6 +315,7 @@ impl<'a> Side<'a> {
         font: &Font,
         doomed: &HashSet<&str>,
         decompose: bool,
+        every: bool,
         budget: &mut usize,
         report: &mut RemapReport,
     ) -> Result<Option<SideParts>> {
@@ -331,7 +337,7 @@ impl<'a> Side<'a> {
             self.layer.info.hints.retain(|h| !attaches_doomed(h, doomed));
         }
         let (shapes, map) = if decompose {
-            super::decompose::decompose_where(font, &self.layer, &self.layer.shapes, |g| doomed.contains(g)).map_err(refuse)?
+            super::decompose::decompose_where(font, &self.layer, &self.layer.shapes, |g| every || doomed.contains(g)).map_err(refuse)?
         } else {
             let mut kept = Vec::with_capacity(self.layer.shapes.len());
             let mut map = Vec::with_capacity(self.layer.shapes.len());
@@ -371,6 +377,112 @@ fn some_names(names: &[&str]) -> String {
 type SideParts = (Vec<Shape>, Vec<Hint>);
 /// A glyph, a layer id, and the layer's new foreground and background.
 type Rewrite = (String, String, Option<SideParts>, Option<SideParts>);
+
+/// A glyph, a layer id and the anchors to add to the layer.
+type KeptAnchors = (String, String, Vec<Anchor>);
+/// The anchors to add, the layers whose remaining components cannot stay, and warnings.
+type Kept = (Vec<KeptAnchors>, Vec<(String, String)>, Vec<String>);
+
+/// Writes the new sides of the rewritten layers and their added anchors.
+fn apply_rewrites(font: &mut Font, rewrites: &[Rewrite], anchors: &[KeptAnchors]) -> Result<()> {
+    for (glyph, layer_id, fg, bg) in rewrites {
+        let mut g = font.glyph_mut(glyph)?;
+        let Some(layer) = g.layers.iter_mut().find(|l| l.id == *layer_id) else { continue };
+        if let Some((shapes, hints)) = fg {
+            layer.shapes.clone_from(shapes);
+            if layer.info.hints != *hints {
+                layer.info.hints.clone_from(hints);
+            }
+        }
+        if let Some((shapes, hints)) = bg
+            && let Some(b) = layer.info.background.as_mut()
+        {
+            b.shapes.clone_from(shapes);
+            b.hints.clone_from(hints);
+        }
+        if let Some((.., passed)) = anchors.iter().find(|(g, l, _)| g == glyph && l == layer_id) {
+            layer.anchors.extend(passed.iter().cloned());
+        }
+    }
+    Ok(())
+}
+
+/// Whether two lists of a layer's anchors name the same places.
+fn same_anchors(a: &[EffectiveAnchor], b: &[EffectiveAnchor]) -> bool {
+    let has = |list: &[EffectiveAnchor], x: &EffectiveAnchor| {
+        list.iter().any(|y| y.name == x.name && (y.x - x.x).abs() < 0.001 && (y.y - x.y).abs() < 0.001)
+    };
+    a.len() == b.len() && a.iter().all(|x| has(b, x))
+}
+
+/// For each layer of `rewrites` that loses a component of a `doomed` glyph from its foreground: the
+/// anchors Decompose Glyph would add there, and whether the components left on it can stay. They can
+/// when, on a copy of the font without the glyphs, the layer has the anchors it had (a part that
+/// becomes the first one passes on others) and automatic alignment moves nothing.
+fn anchors_to_keep(font: &Font, data: &GlyphData, rewrites: &[Rewrite], names: &[String], doomed: &HashSet<&str>) -> Result<Kept> {
+    let layers: Vec<(&str, &Layer)> = rewrites
+        .iter()
+        .filter_map(|(glyph, id, ..)| Some((glyph.as_str(), font.glyph(glyph)?.layers.iter().find(|l| l.id == *id)?)))
+        .filter(|(_, l)| l.shapes.iter().any(|s| matches!(s, Shape::Component(c) if doomed.contains(c.glyph.as_str()))))
+        .collect();
+    let wanted: Vec<(&str, &str)> = layers.iter().map(|(glyph, l)| (*glyph, l.id.as_str())).collect();
+    let before = effective_anchors_of_layers(font, Some(data), &wanted);
+    let warnings = before.failed.iter().map(|(glyph, e)| format!("glyph `{glyph}`: no anchors were added: {e}")).collect();
+    let anchors: Vec<KeptAnchors> = layers
+        .iter()
+        .zip(&before.anchors)
+        .map(|(&(glyph, l), effective)| (glyph.to_string(), l.id.clone(), super::decompose::passed_anchors(effective.clone(), l)))
+        .filter(|(.., passed)| !passed.is_empty())
+        .collect();
+    let mut trial = font.clone();
+    apply_rewrites(&mut trial, rewrites, &anchors)?;
+    for name in names {
+        trial.remove_glyph(name)?;
+    }
+    let after = effective_anchors_of_layers(&trial, Some(data), &wanted);
+    let moved = wanted
+        .iter()
+        .zip(before.anchors.iter().zip(&after.anchors))
+        .filter(|((glyph, id), (was, is))| {
+            let parts = trial.glyph(glyph).and_then(|g| g.layers.iter().find(|l| l.id == *id));
+            let parts = parts.is_some_and(|l| l.shapes.iter().any(|s| matches!(s, Shape::Component(_))));
+            parts && !(same_anchors(was, is) && matches!(align_layer(&trial, glyph, id), Ok(None)))
+        })
+        .map(|((glyph, id), _)| (glyph.to_string(), id.to_string()))
+        .collect();
+    Ok((anchors, moved, warnings))
+}
+
+/// The feature code of `font`, which no longer has the `doomed` glyphs, with the generated entries
+/// that name one of them written anew; `None` when no generated entry does. A class that is no
+/// longer generated may be used by other generated entries, so then all of them are written anew.
+fn generated_without(font: &Font, data: &GlyphData, doomed: &HashSet<&str>) -> std::result::Result<Option<Features>, String> {
+    let named: Vec<_> = undefined_glyphs(font, data)?.into_iter().filter(|u| u.automatic && doomed.contains(u.name.as_str())).collect();
+    if named.is_empty() {
+        return Ok(None);
+    }
+    let cx = AutoContext::from_font(font, data, None).map_err(|e| e.to_string())?;
+    let new = refresh(&font.features, &cx).map_err(|e| e.to_string())?.features;
+    let gone = |u: &str| !new.classes.iter().any(|c| c.name == u);
+    if named.iter().any(|u| u.kind == "class" && gone(&u.entry)) {
+        return Ok(Some(new));
+    }
+    let mut out: Features = (*font.features).clone();
+    for (kind, list, fresh) in
+        [("prefix", &mut out.prefixes, &new.prefixes), ("class", &mut out.classes, &new.classes), ("feature", &mut out.features, &new.features)]
+    {
+        let stale: HashSet<&str> = named.iter().filter(|u| u.kind == kind).map(|u| u.entry.as_str()).collect();
+        list.retain_mut(|entry| {
+            if !entry.automatic || !stale.contains(entry.name.as_str()) {
+                return true;
+            }
+            let Some(written) = fresh.iter().find(|f| f.automatic && f.name == entry.name) else { return false };
+            entry.code.clone_from(&written.code);
+            true
+        });
+    }
+    Ok(Some(out))
+}
 
 fn remove_glyph(s: &mut Session, p: &Value) -> Result<Value> {
     let p = Params::new("glyph.removeGlyph", p)?;
@@ -450,8 +562,8 @@ fn remove_glyph(s: &mut Session, p: &Value) -> Result<Value> {
 
     let mut rewrites: Vec<Rewrite> = Vec::new();
     let mut done = Renumbered::default();
+    let mut budget = MAX_OUTLINE_ELEMENTS;
     if let Some(decompose) = decompose {
-        let mut budget = MAX_OUTLINE_ELEMENTS;
         let mut seen: HashSet<(&str, &str)> = HashSet::new();
         let layers =
             uses.iter().map(|u| (u.glyph.as_str(), u.layer.as_str())).chain(attachments.iter().map(|u| (u.glyph.as_str(), u.layer.as_str())));
@@ -462,7 +574,7 @@ fn remove_glyph(s: &mut Session, p: &Value) -> Result<Value> {
             let Some(layer) = font.glyph(glyph).and_then(|g| g.layers.iter().find(|l| l.id == id)) else { continue };
             let mut rewrite = |side: LayerSide| -> Result<Option<SideParts>> {
                 let Some(own) = Side::new(glyph, layer, side) else { return Ok(None) };
-                let parts = own.without_doomed(font, &doomed, decompose, &mut budget, &mut done.report)?;
+                let parts = own.without_doomed(font, &doomed, decompose, false, &mut budget, &mut done.report)?;
                 if parts.is_some() {
                     done.insert(glyph, id, side);
                 }
@@ -472,8 +584,18 @@ fn remove_glyph(s: &mut Session, p: &Value) -> Result<Value> {
             rewrites.push((glyph.to_string(), id.to_string(), fg, bg));
         }
     }
+    let data = s.glyph_data()?;
+    let (anchors, moved, mut warnings) =
+        if decompose == Some(true) { anchors_to_keep(font, &data, &rewrites, &names, &doomed)? } else { Default::default() };
+    for (glyph, id) in &moved {
+        let Some(layer) = font.glyph(glyph).and_then(|g| g.layers.iter().find(|l| l.id == *id)) else { continue };
+        let Some(own) = Side::new(glyph, layer, LayerSide::Foreground) else { continue };
+        let parts = own.without_doomed(font, &doomed, true, true, &mut budget, &mut done.report)?;
+        if let Some(rewrite) = rewrites.iter_mut().find(|r| r.0 == *glyph && r.1 == *id) {
+            rewrite.2 = parts;
+        }
+    }
     let code = if clean_code {
-        let data = s.glyph_data()?;
         Some(take_out(font, Some(&data), &doomed).map_err(|e| p.bad(format!("the feature code cannot be read: {e}")))?)
     } else {
         None
@@ -481,22 +603,7 @@ fn remove_glyph(s: &mut Session, p: &Value) -> Result<Value> {
     let (new_features, rules) = code.map(|code| (Some(code.features), code.rules)).unwrap_or_default();
     let dissolving: Vec<&KeyUse> = if dissolve == Some(true) { keys.iter().collect() } else { Vec::new() };
     s.edit("Remove Glyph", |font| {
-        for (glyph, layer_id, fg, bg) in rewrites {
-            let mut g = font.glyph_mut(&glyph)?;
-            let Some(layer) = g.layers.iter_mut().find(|l| l.id == layer_id) else { continue };
-            if let Some((shapes, hints)) = fg {
-                layer.shapes = shapes;
-                if layer.info.hints != hints {
-                    layer.info.hints = hints;
-                }
-            }
-            if let Some((shapes, hints)) = bg
-                && let Some(b) = layer.info.background.as_mut()
-            {
-                b.shapes = shapes;
-                b.hints = hints;
-            }
-        }
+        apply_rewrites(font, &rewrites, &anchors)?;
         for k in &dissolving {
             let mut g = font.glyph_mut(&k.glyph)?;
             match &k.layer {
@@ -516,11 +623,21 @@ fn remove_glyph(s: &mut Session, p: &Value) -> Result<Value> {
         {
             font.features = Arc::new(features);
         }
+        match generated_without(font, &data, &doomed) {
+            Ok(Some(features)) => font.features = Arc::new(features),
+            Ok(None) => {}
+            Err(why) => warnings.push(format!("the generated feature code still names removed glyphs: {why}")),
+        }
         Ok(())
     })?;
     s.hints_renumbered(done);
     let mut out =
         json!({"removed": names, "usedAsComponent": uses_json, "usedAsAttachment": attachments_json, "metricsKeys": keys_json, "needs": []});
+    if !warnings.is_empty()
+        && let Some(out) = out.as_object_mut()
+    {
+        out.insert("warnings".into(), json!(warnings));
+    }
     if clean_code && let Some(out) = out.as_object_mut() {
         let rules: Vec<Value> = rules.iter().map(|r| json!({"place": r.place, "rule": r.rule})).collect();
         out.insert("rulesRemoved".into(), json!(rules));
