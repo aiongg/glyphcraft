@@ -1,5 +1,5 @@
 //! The kerning groups of a new glyph that is built of others: those of its parts, so that it is kerned from the start. Every
-//! command that makes a glyph of components goes by it: Add Glyphs, Add to Font, Create Composite, Add Accent, small
+//! command that makes a glyph of components goes by it: Add Glyphs, Add to Font, Generate, Create Composite, Add Accent, small
 //! caps, superscripts and constructions. A copy has the groups of its original. The reference app leaves this to the user.
 //!
 //! - A glyph gets them when it is first built. One that was there keeps what it has, also when that is no group, unless it is
