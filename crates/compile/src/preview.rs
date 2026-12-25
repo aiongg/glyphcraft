@@ -17,7 +17,6 @@ use glyphcraft_fea::FeatureSummary;
 use glyphcraft_features::EntryDiagnostic;
 use glyphcraft_model::{Font, Resolved, ResolvedGlyph, Target};
 use write_fonts::FontBuilder;
-use write_fonts::tables::cmap::Cmap;
 use write_fonts::tables::head::Head;
 use write_fonts::tables::hhea::Hhea;
 use write_fonts::tables::hmtx::{Hmtx, LongMetric};
@@ -275,7 +274,8 @@ fn tables(resolved: &Resolved, glyphs: &[ResolvedGlyph], kind: PreviewKind, layo
     let hhea = Hhea { advance_width_max: UfWord::new(advance_max), number_of_h_metrics: count, ..Default::default() };
     let maxp = Maxp { num_glyphs: count, ..Default::default() };
     let post = Post { version: Version16Dot16::VERSION_3_0, ..Default::default() };
-    let cmap = Cmap::from_mappings(mappings).map_err(table_error("cmap"))?;
+    // A shaper reads every subtable it can hold.
+    let cmap = crate::cmap::table(mappings, &mut Vec::new())?;
     builder.add_table(&head).map_err(table_error("head"))?;
     builder.add_table(&hhea).map_err(table_error("hhea"))?;
     builder.add_table(&maxp).map_err(table_error("maxp"))?;
