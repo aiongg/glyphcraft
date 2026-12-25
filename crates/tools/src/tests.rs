@@ -1,6 +1,6 @@
 //! Behaviour tests: gestures in, actions out.
 
-use glyphcraft_geom::{BezPath, Point};
+use glyphcraft_geom::{Affine, BezPath, Point};
 use glyphcraft_model::{Alignment, Anchor, Component, Font, Glyph, Guide, Layer, Node, NodeKind, Path, Shape};
 use serde_json::{Value, json};
 
@@ -748,6 +748,36 @@ fn a_drag_in_progress_is_cancelled_by_a_tool_switch() {
     h.run(|cx| tools.pointer(cx, &ev(Drag, 140.0, 30.0, NONE)));
     let switch = tools.select("hand").unwrap();
     assert!(matches!(switch.output.actions.as_slice(), [Action::Cancel]));
+}
+
+/// The point a copy hangs by stands still, and the lines are where the letter around the glyph has them.
+#[test]
+fn a_placed_scene_leaves_out_the_anchors_it_hangs_by_and_what_is_the_letters() {
+    let mut layer = test_layer();
+    layer.anchors.push(Anchor::new("_top", 50.0, 500.0));
+    let guides = [guide(0.0, 700.0, 0.0)];
+    let scene = |by: Option<Affine>| {
+        let mut scene = Scene::new("A", "m01", &layer);
+        scene.global_guides = &guides;
+        scene.metric_lines = vec![0.0, 500.0];
+        match by {
+            Some(by) => scene.placed_by(by, &["_top".to_string()]),
+            None => scene,
+        }
+    };
+    let hit = |scene: &Scene<'_>, x: f64, y: f64| hit_test(scene, &View::default(), Point::new(x, y), 6.0).map(|h| h.hit);
+    let anchor = |name: &str| Some(Hit::Anchor { name: name.into() });
+    let plain = scene(None);
+    assert_eq!(hit(&plain, 50.0, 500.0), anchor("_top"));
+    assert!(hit(&plain, 560.0, 700.0).is_some(), "a global guide");
+    let moved = scene(Some(Affine::translate((120.0, 100.0))));
+    assert_eq!(hit(&moved, 50.0, 500.0), None);
+    assert_eq!(hit(&moved, 50.0, 150.0), anchor("top"), "an anchor the place does not come from");
+    assert_eq!(hit(&moved, 560.0, 700.0), None);
+    assert_eq!(moved.metric_lines, [-100.0, 400.0]);
+    assert_eq!(scene(Some(Affine::new([-1.0, 0.0, 0.0, 2.0, 0.0, 0.0]))).metric_lines, [0.0, 250.0], "mirrored and stretched");
+    assert!(scene(Some(Affine::rotate(0.5))).metric_lines.is_empty(), "turned");
+    assert_eq!(layer.anchors.len(), 2, "the layer keeps them all");
 }
 
 #[test]
