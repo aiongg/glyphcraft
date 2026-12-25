@@ -123,6 +123,36 @@ fn the_pair_with_kerning_becomes_a_ligature() {
     assert_eq!(held(&t), "n_o.liga", "{}", t.app.status);
 }
 
+/// The ligature is wider than the letter that was held, and the line stays where it is, also after undo.
+#[test]
+fn the_line_stays_where_it_begins() {
+    let begins = |t: &mut TestApp| {
+        go(t, json!({"place": "edit", "tool": "space", "glyph": "o", "side": "left", "fit": false}));
+        t.frames(4);
+        rect(t, "Left of o").left()
+    };
+    for kerning in [true, false] {
+        let mut t = at("ohno");
+        let before = begins(&mut t);
+        if kerning {
+            go(&mut t, json!({"place": "edit", "tool": "kern", "pair": ["h", "n"]}));
+        } else {
+            go(&mut t, json!({"place": "edit", "glyph": "h", "fit": false}));
+            key(&mut t, "v", json!({}));
+        }
+        t.frames(4);
+        invoke(&mut t, MAKE);
+        assert_eq!(held(&t), "h_n.liga", "{}", t.app.status);
+        let made = begins(&mut t);
+        assert!((made - before).abs() < 1.0, "with Kerning {kerning}: {before} became {made}");
+        chord(&mut t, "z");
+        t.frames(4);
+        assert!(!has(&t, "h_n.liga"));
+        let undone = begins(&mut t);
+        assert!((undone - before).abs() < 1.0, "undo with Kerning {kerning}: {before} became {undone}");
+    }
+}
+
 #[test]
 fn a_space_an_accent_and_one_letter_make_none() {
     for (text, from, many, why) in [
