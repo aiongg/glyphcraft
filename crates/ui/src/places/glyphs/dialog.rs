@@ -7,13 +7,14 @@
 use craft::ui::contract::{Bind, Props as _, ShowContainer as _};
 use craft::ui::dialog::Dialog;
 use craft::ui::runtime::env::Env;
-use egui::{Frame, Margin, Rect, Stroke, Ui, Vec2, pos2, vec2};
+use egui::{Frame, Id, Margin, Rect, Stroke, Ui, Vec2, pos2, vec2};
 use serde_json::Value;
 
 use super::add::Adding;
 use super::rename::Renaming;
 use super::rules::Smart;
 use super::{Glyphs, GlyphsWords};
+use crate::app::appearance::in_window;
 use crate::app::plain_text;
 use crate::app::tongue::Tongue;
 use crate::dialogs::windows;
@@ -32,30 +33,32 @@ pub(super) enum Open {
 /// Shows the dialog called `title`, kept under `id` and `wide` points wide inside. Gives what `body` gave, and whether its
 /// cross or Escape closed it.
 pub(crate) fn show<R>(ui: &mut Ui, id: &'static str, title: &str, wide: f32, mut body: impl FnMut(&mut Ui) -> R) -> (Option<R>, bool) {
-    let dialog = Dialog::new(title.to_string()).id_salt(id).opened(Bind::given(true)).roomy(true).title_rule(false);
-    // The margin of the frame is for the title: the kit's body has its own, and the line above the buttons goes from edge
-    // to edge.
-    let margin = Env::of(ui).tokens.space.pad.roomy;
-    let least = wide - 2.0 * margin;
-    let shown = windows::dialog(ui, id, dialog).show(ui, |ui, cx| {
-        // A window of its own can be made wider.
-        let own = windows::is_apart(ui) && !ui.is_sizing_pass() && ui.available_width().is_finite();
-        ui.set_width(if own { ui.available_width().max(least) } else { least });
-        ui.spacing_mut().item_spacing = Vec2::ZERO;
-        let around = -margin as i8;
-        // The room there is for the body, with the bottom margin, which the kit's body takes back.
-        let high = (!ui.is_sizing_pass()).then(|| cx.rect.intersect(ui.clip_rect()).height() + margin);
-        // craft's body scrolls, and clips at the margin that the kit's body takes back.
-        let mut clip = ui.clip_rect();
-        clip.min.x -= margin;
-        clip.max += Vec2::splat(margin);
-        ui.set_clip_rect(clip);
-        let whole = Frame::new().outer_margin(Margin { left: around, right: around, top: 0, bottom: around });
-        let (out, lacks) = in_dialog_room(ui, high, |ui| whole.show(ui, &mut body).inner);
-        windows::fits_with(ui, cx, lacks);
-        out
-    });
-    (shown.inner, shown.output.closed.is_some())
+    in_window(ui, Id::unique(id), |ui| {
+        let dialog = Dialog::new(title.to_string()).id_salt(id).opened(Bind::given(true)).roomy(true).title_rule(false);
+        // The margin of the frame is for the title: the kit's body has its own, and the line above the buttons goes from edge
+        // to edge.
+        let margin = Env::of(ui).tokens.space.pad.roomy;
+        let least = wide - 2.0 * margin;
+        let shown = windows::dialog(ui, id, dialog).show(ui, |ui, cx| {
+            // A window of its own can be made wider.
+            let own = windows::is_apart(ui) && !ui.is_sizing_pass() && ui.available_width().is_finite();
+            ui.set_width(if own { ui.available_width().max(least) } else { least });
+            ui.spacing_mut().item_spacing = Vec2::ZERO;
+            let around = -margin as i8;
+            // The room there is for the body, with the bottom margin, which the kit's body takes back.
+            let high = (!ui.is_sizing_pass()).then(|| cx.rect.intersect(ui.clip_rect()).height() + margin);
+            // craft's body scrolls, and clips at the margin that the kit's body takes back.
+            let mut clip = ui.clip_rect();
+            clip.min.x -= margin;
+            clip.max += Vec2::splat(margin);
+            ui.set_clip_rect(clip);
+            let whole = Frame::new().outer_margin(Margin { left: around, right: around, top: 0, bottom: around });
+            let (out, lacks) = in_dialog_room(ui, high, |ui| whole.show(ui, &mut body).inner);
+            windows::fits_with(ui, cx, lacks);
+            out
+        });
+        (shown.inner, shown.output.closed.is_some())
+    })
 }
 
 /// A field that changes `text` as one types, for what a dialog shows at once. `take` asks the keyboard into it.

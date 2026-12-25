@@ -111,16 +111,65 @@ pub fn switch(ui: &mut Ui, at: Rect, id: egui::Id, name: &str, on: bool) -> bool
     response.clicked()
 }
 
-/// The value of a number a drag or typing gives: what a turn has to say, without the parts of a drag that write nothing.
-fn put(turn: Turn<f64>) -> Option<f64> {
-    match turn {
-        Turn::To(v) | Turn::Done(v) | Turn::Put(v) => Some(v),
-        Turn::Begin | Turn::Back => None,
+/// A drag of the number of a row, from the press until the button comes up.
+#[derive(Clone, Debug)]
+pub struct Drag {
+    item: Item,
+    /// What puts back the settings the row writes as they were stored before the drag.
+    before: Vec<Msg>,
+    /// Escape gave it up: what the control still says until the button comes up counts for nothing.
+    over: bool,
+}
+
+/// Whether a drag goes on that Escape gives up.
+pub fn drags(drag: Option<&Drag>) -> bool {
+    drag.is_some_and(|drag| !drag.over)
+}
+
+/// Gives up the drag that goes on, if one does: the settings are as they were stored before it.
+pub fn give_up(drag: &mut Option<Drag>, sent: &mut Vec<Msg>) {
+    if let Some(drag) = drag.as_mut().filter(|drag| !drag.over) {
+        drag.over = true;
+        sent.append(&mut drag.before);
     }
 }
 
+/// The value the row `item` is to have after `turn`, `None` for a part of a drag that writes nothing.
+fn follow(turn: Turn<f64>, item: Item, state: &State, drag: &mut Option<Drag>, sent: &mut Vec<Msg>) -> Option<f64> {
+    let begun = || Some(Drag { item, before: item.keep(state), over: false });
+    let own = drag.as_ref().filter(|drag| drag.item == item);
+    let over = own.is_some_and(|drag| drag.over);
+    match turn {
+        Turn::Begin => *drag = begun(),
+        Turn::To(_) if over => {}
+        Turn::To(v) => {
+            if own.is_none() {
+                *drag = begun();
+            }
+            return Some(v);
+        }
+        Turn::Done(v) => {
+            *drag = None;
+            return (!over).then_some(v);
+        }
+        Turn::Put(v) => return Some(v),
+        Turn::Back => give_up(drag, sent),
+    }
+    None
+}
+
+/// The number of decimals `value` has: it shows as it is stored.
+fn decimals(value: Option<f64>) -> usize {
+    let value = value.unwrap_or_default();
+    let whole = |places: &i32| {
+        let scaled = value * 10_f64.powi(*places);
+        (scaled - scaled.round()).abs() < 1e-9
+    };
+    (0..4).find(whole).and_then(|places| usize::try_from(places).ok()).unwrap_or(4)
+}
+
 /// One row of the table: its label, its control and Reset. Gives the commands for what the hand did.
-pub fn row(ui: &mut Ui, item: Item, state: &State, w: &PrefsWords, sent: &mut Vec<Msg>, asked: &mut Vec<Asked>) {
+pub fn row(ui: &mut Ui, item: Item, state: &State, w: &PrefsWords, drag: &mut Option<Drag>, sent: &mut Vec<Msg>, asked: &mut Vec<Asked>) {
     if !item.shows(state) {
         return;
     }
@@ -159,13 +208,15 @@ pub fn row(ui: &mut Ui, item: Item, state: &State, w: &PrefsWords, sent: &mut Ve
             };
             let common: &[f64] = if item == Item::SlowDrag { &[2.0, 4.0, 6.0, 10.0] } else { &[] };
             let at = Rect::from_min_size(cells.control.min, vec2(cells.control.width().min(160.0), cells.control.height()));
-            let field = Number::new(name, now).range(range).unit(unit).common(common).decimals(0);
-            picked = panel::salted(ui, id, |ui| field.show(ui, at)).and_then(put).map(number);
+            let field = Number::new(name, now).range(range).unit(unit).common(common).decimals(decimals(now));
+            let turn = panel::salted(ui, id, |ui| field.show(ui, at));
+            picked = turn.and_then(|turn| follow(turn, item, state, drag, sent)).filter(|v| Some(*v) != now).map(number);
         }
         Kind::Slider => {
             let now = value.as_f64();
-            let field = Number::new(name, now).range(0.0..=100.0).unit(w.percent.as_str()).decimals(0);
-            picked = panel::salted(ui, id, |ui| Slider::new(field).show_in(ui, cells.control)).and_then(put).map(number);
+            let field = Number::new(name, now).range(0.0..=100.0).unit(w.percent.as_str()).decimals(decimals(now));
+            let turn = panel::salted(ui, id, |ui| Slider::new(field).show_in(ui, cells.control));
+            picked = turn.and_then(|turn| follow(turn, item, state, drag, sent)).filter(|v| Some(*v) != now).map(number);
         }
         Kind::Path => {
             let text = value.as_str().unwrap_or_default();

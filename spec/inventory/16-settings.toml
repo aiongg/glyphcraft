@@ -12,13 +12,13 @@ label = "Settings…"
 menu = ["Edit"]
 shortcut = "Cmd+Comma"
 kind = "ui"
-params = "{section?: \"userSettings\"|\"theme\"|\"appearance\"|\"canvas\"|\"editing\"|\"export\"|\"sampleStrings\"|\"languages\"|\"wordLists\"|\"sharing\"|\"addons\"|\"shortcuts\", open?: bool, cancel?: bool, group?: number, list?: id, language?: id}"
+params = "{section?: \"userSettings\"|\"theme\"|\"appearance\"|\"canvas\"|\"editing\"|\"export\"|\"sampleStrings\"|\"languages\"|\"wordLists\"|\"sharing\"|\"addons\"|\"shortcuts\", open?: bool, cancel?: bool, group?: number, list?: id, language?: id, newWindow?: bool}"
 area = "ui-chrome"
 milestone = "M14"
 summary = "Opens the settings window, optionally on a given section. In the reference it sits in the application menu."
 ref = "Settings (chapter introduction)"
 status = "handbook"
-notes = "GlyphCraft (M14.1, crates/ui/src/dialogs/settings.rs): with no section the window opens on the section last shown, else on General. A section that is not built yet (Updates) is refused with its reason and changes nothing. A change applies at once; open: false closes the window and keeps the changes, cancel: true closes it and puts back what the settings were when it opened. The window with places has its own dialog (crates/ui/src/dialogs/prefs/) with the sections theme and canvas besides; the window without places refuses those two."
+notes = "GlyphCraft (M14.1, crates/ui/src/dialogs/settings.rs): with no section the window opens on the section last shown, else on General. A section that is not built yet (Updates) is refused with its reason and changes nothing. A change applies at once; open: false closes the window and keeps the changes, cancel: true closes it and puts back what the settings were when it opened. The window with places has its own dialog (crates/ui/src/dialogs/prefs/) with the sections theme and canvas besides; the window without places refuses those two. newWindow chooses the window design that closing with the changes stores and shows."
 guesses = [
   "On Windows and Linux the item is the last one of the Edit menu and is called Preferences…, as in the other apps of the family; the reference has no version there.",
   "The window reopens on the section last shown; the handbook does not say which section it opens on.",
@@ -333,7 +333,7 @@ milestone = "M14"
 summary = "Draws Font View content with the light appearance even when the system runs in dark mode; window chrome still follows the system."
 ref = "Settings › Appearance"
 status = "handbook"
-notes = "GlyphCraft (M14.2): while it is on and the window is dark, Font View is drawn in a light scope of the theme; the window chrome, panels and sidebars stay dark. In the window with places the two Always use Light Mode settings are one choice, Paper in dark mode, and keep the middle of Edit and of Glyphs light."
+notes = "GlyphCraft (M14.2): while it is on and the window is dark, Font View is drawn in a light scope of the theme; the window chrome, panels and sidebars stay dark. In the window with places the two Always use Light Mode settings are one choice, Paper in dark mode, and keep the middle of Edit and of Glyphs light. The light is that of the theme chosen for light, or of GlyphCraft's own where that one has none; menus, popovers and dialogs opened there stay dark."
 guesses = [
   "Always use Light Mode changes the view's content, not the window chrome.",
   "Off by default; the handbook gives no default.",
@@ -353,7 +353,7 @@ milestone = "M5"
 summary = "Opens the window with places (Glyphs, Draw, Space) instead of the one with panels, from the next start. Not in the reference."
 ref = "Settings › Appearance"
 status = "inferred"
-notes = "GlyphCraft (UI.20): off by default. `--new-window` on the command line opens it for one start, and the shell command window.newWindow switches the open window and keeps the choice. While both window designs exist, Settings in the window with places ends General with this switch; it takes effect with OK."
+notes = "GlyphCraft (UI.20): off by default. `--new-window` on the command line opens it for one start, and the shell command window.newWindow switches the open window and keeps the choice. While both window designs exist, Settings in the window with places ends General with this switch. It shows the window that is up, also one that `--new-window` opened; the choice is stored and takes effect with OK."
 
 [[setting]]
 id = "appearance.alwaysLightModeEditView"
@@ -366,7 +366,7 @@ milestone = "M14"
 summary = "Draws Edit View content with the light appearance even when the system runs in dark mode; window chrome still follows the system."
 ref = "Settings › Appearance"
 status = "handbook"
-notes = "GlyphCraft (M14.2): while it is on and the window is dark, Edit View is drawn in a light scope of the theme, and the canvas uses the light colour set; the window chrome, panels and sidebars stay dark. In the window with places the two Always use Light Mode settings are one choice, Paper in dark mode, and keep the middle of Edit and of Glyphs light."
+notes = "GlyphCraft (M14.2): while it is on and the window is dark, Edit View is drawn in a light scope of the theme, and the canvas uses the light colour set; the window chrome, panels and sidebars stay dark. In the window with places the two Always use Light Mode settings are one choice, Paper in dark mode, and keep the middle of Edit and of Glyphs light. The light is that of the theme chosen for light, or of GlyphCraft's own where that one has none; menus, popovers and dialogs opened there stay dark."
 guesses = [
   "Always use Light Mode changes the view's content, not the window chrome.",
   "Off by default; the handbook gives no default.",
@@ -1592,12 +1592,12 @@ kind = "ui"
 params = "{open?: bool, command?: id}"
 area = "ui-chrome"
 milestone = "M14"
-summary = "Opens the Keyboard Shortcuts dialog from the Help menu or Settings › Shortcuts, on a command when one is named: the list of commands with search, the recorder, removing and resetting a shortcut, and the question about a combination another command has. Every edit is live; Cancel takes the edits back. Its fixed keys list, under a heading for each tool of Edit, what one holds while the tool works, and under one for each screen its plain keys; opened from the Help menu with a drawing tool in hand, it stands at that tool."
+summary = "Opens the Keyboard Shortcuts dialog from the Help menu or Settings › Shortcuts, on a command when one is named (while Settings of the window with places are open, their section Keyboard Shortcuts instead): the list of commands with search, the recorder, removing and resetting a shortcut, and the question about a combination another command has. Every edit is live; Cancel takes the edits back. Its fixed keys list, under a heading for each tool of Edit, what one holds while the tool works, and under one for each screen its plain keys; opened from the Help menu with a drawing tool in hand, it stands at that tool."
 ref = "Settings › Shortcuts"
 status = "inferred"
 own = true
 guesses = [
-  "The list is a dialog of its own that the section opens, where the reference shows it in the Settings window.",
+  "In the window without places the list is a dialog of its own that the section opens, where the reference shows it in the Settings window.",
 ]
 
 [[command]]

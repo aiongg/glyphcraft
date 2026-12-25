@@ -2828,7 +2828,7 @@ To add a guess, append a sentence to the row's `guesses` list and run `cargo xta
 | `sharing.answerDevice` | M13 | inferred | yes | A refused device is turned away until the preview is turned off; it is not remembered across launches. |
 | `settings.setShortcut` | M14 | inferred | yes | A combination that is taken is offered to be taken over instead of refused or shared; no source says what the reference does. |
 | `settings.setShortcut` | M14 | inferred | yes | A command has one shortcut, as the settings' list shows one per action. |
-| `settings.editShortcuts` | M14 | inferred | yes | The list is a dialog of its own that the section opens, where the reference shows it in the Settings window. |
+| `settings.editShortcuts` | M14 | inferred | yes | In the window without places the list is a dialog of its own that the section opens, where the reference shows it in the Settings window. |
 | `settings.resetShortcut` | M14 | inferred | yes | A reset that would take the built-in shortcut back from the command the user gave it to changes nothing until the user confirms; giving a command another one's built-in shortcut and resetting the first in the reference app settles it. |
 | `shortcuts.resolve` | M14 | inferred | yes | Without place the press lands in the edit view, and without tool the Select tool is current; a host that sends neither is most likely driving the glyph editor. |
 | `shortcuts.resolve` | M14 | inferred | yes | When several commands have the combination there, a shortcut of the user's own comes first, then the command whose when names the place most narrowly (a tool, text mode, a view, nowhere), then the first in the registry; the reference app lets only one command have a combination, so this decides only stored conflicts. |
@@ -4868,7 +4868,7 @@ To add a guess, append a sentence to the row's `guesses` list and run `cargo xta
 | `snapping.suggestActivation` (setting) | M14 | docs | – | The default is immediately. |
 | `snapping.suggestActivation` (setting) | M14 | docs | – | The release keeps what the last drag event showed, so a rest that no drag event reported does not move the point at the release. |
 | `snapping.suggestActivation` (setting) | M14 | docs | – | Cmd also works the lever, so a Cmd drag both scales the movement and leaves suggestions out. |
-| `appearance.guideOpacity` (setting) | M14 | docs | – | This value stays as the shared value of all item types; a per-type setting that was never set reads as it, and `null` returns a per-type setting to it. |
+| `appearance.guideOpacity` (setting) | M14 | docs | – | This value is the shared one of the zones, both kinds of guides and the hints: a setting of one of these that was never set reads as it, and `null` returns it to the shared value. The metric lines do not follow it and are fully opaque until their own setting says otherwise. |
 | `appearance.guideOpacity` (setting) | M14 | docs | – | The default is 100, fully opaque; the source states none. Settled by reading the setting on a fresh install of the reference. |
 | `appearance.guideOpacity` (setting) | M14 | docs | – | The value multiplies each item's own colour, so a colour that is already translucent gets fainter still. |
 | `appearance.guideOpacity.metricLines` (setting) | M14 | docs | – | The source names metric lines, alignment zones, font guides, glyph guides and hints as the item types with their own opacity; GlyphCraft keeps one setting each, and the ids, labels and storage are ours. |

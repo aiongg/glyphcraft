@@ -3,8 +3,10 @@
 //! places keeps its own (`dialogs/settings.rs`); both read and write the same settings.
 //!
 //! A change acts at once. OK keeps the changes; Cancel, Escape and the close box put the settings back as they were when
-//! the window opened (`app.settings {cancel: true}`). A row whose value differs from its default has Reset beside it,
-//! and the sign beside the section's title resets the section. Below [`NARROW`] points the list is a field at the top.
+//! the window opened (`app.settings {cancel: true}`). Escape in a field leaves the field first, and during a drag it gives up
+//! the drag. A row whose value differs from its default has Reset beside it, but for the two sets of themes, where one picks
+//! another; the sign beside the section's title resets the section, the themes too. Below [`NARROW`] points the list is a
+//! field at the top.
 //!
 //! | Module | Holds |
 //! |---|---|
@@ -32,7 +34,8 @@ use craft::theme_store::AppearanceAction;
 use craft::ui::contract::{Bind, Props as _, ShowContainer as _};
 use craft::ui::dialog::{Dialog, DialogHost, DialogId, DialogResult, DialogStack, StackDialog, dialog_id};
 use craft::ui::runtime::env::Env;
-use craft::ui::runtime::overlay::Backdrop;
+use craft::ui::runtime::keys;
+use craft::ui::runtime::overlay::{Backdrop, CloseReason};
 use egui::{Align2, Layout, Rect, Role, ScrollArea, Sense, Ui, Vec2, WidgetInfo, pos2, vec2};
 use serde_json::{Value, json};
 
@@ -79,6 +82,8 @@ pub struct Local {
     pub shortcuts: crate::dialogs::settings_shortcuts::ShortcutsInPage,
     /// The section whose body stood last, so that a new one starts at its top.
     pub shown: Option<Page>,
+    /// The drag of a number that goes on.
+    pub drag: Option<rows::Drag>,
 }
 
 /// The window on the dialog host.
@@ -118,9 +123,9 @@ impl PrefsDialog {
 
 fn carry_out(app: &mut GlyphCraftApp, asked: Asked) {
     if asked == Asked::ChooseProgram {
-        let request = craft::host::PickRequest::open("program").title("Choose Program");
-        let no_picker = "The file picker could not be shown.";
-        app.picks.pick(&app.host, &app.session, request, no_picker, |path| {
+        let w = app.tongue.words::<PrefsWords>();
+        let request = craft::host::PickRequest::open("program").title(w.choose_program.as_str().trim_end_matches('…'));
+        app.picks.pick(&app.host, &app.session, request, w.no_picker.as_str(), |path| {
             let path = path.to_str()?.to_string();
             Some(Msg::run("settings.set", json!({ "id": "export.ttfAutohintBinary", "value": path })))
         });
@@ -164,19 +169,35 @@ impl StackDialog for PrefsDialog {
         let w = Env::of(ui).words::<PrefsWords>();
         let title = if cfg!(target_os = "macos") { w.title.clone() } else { w.title_pc.clone() };
         let dialog = Dialog::new(title).id_salt("glyphcraft.prefs").opened(Bind::given(true)).title_rule(true).backdrop(Backdrop::None);
+        let dialog = dialog.escape_leaves_fields(true);
         let PrefsDialog { model, local, outbox, asked, .. } = self;
         let mut press = None;
+        // An Escape during a drag is the drag's, also where craft hands it to the dialog.
+        let dragged = rows::drags(local.drag.as_ref());
         let shown = windows::listing(ui, "settings", SIZE)(dialog).show(ui, |ui, _| {
             ui.spacing_mut().item_spacing = Vec2::ZERO;
+            if !ui.is_sizing_pass() && !keys::escape_places(ui.ctx()).is_empty() {
+                give_up(ui, local, outbox);
+            }
             press = body(ui, model, local, &w, outbox, asked);
         });
-        if shown.output.closed.is_some() {
-            return Some(DialogResult::Cancel);
+        match shown.output.closed {
+            Some(CloseReason::Escape) if dragged => give_up(ui, local, outbox),
+            Some(_) => return Some(DialogResult::Cancel),
+            None => {}
         }
         press.map(|press| match press {
             DialogPress::Main => DialogResult::Ok(std::mem::take(outbox)),
             _ => DialogResult::Cancel,
         })
+    }
+}
+
+/// Ends the drag that goes on, if one does, with the settings as they were before it.
+fn give_up(ui: &Ui, local: &mut Local, sent: &mut Vec<Msg>) {
+    if rows::drags(local.drag.as_ref()) {
+        ui.ctx().stop_dragging();
+        rows::give_up(&mut local.drag, sent);
     }
 }
 

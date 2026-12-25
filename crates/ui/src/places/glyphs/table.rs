@@ -23,6 +23,7 @@ use super::grid::{Hit, How, Style};
 use super::menu::parts_of;
 use super::pane::{DIRECTIONS, KindOf};
 use super::{Glyphs, GlyphsWords, fill};
+use crate::app::appearance::in_window;
 use crate::places::PlaceCx;
 use crate::places::edit::missing;
 use crate::places::kit::way::{self, Way as Reads};
@@ -907,11 +908,10 @@ fn menu<T: Copy + PartialEq + Send + Sync + 'static>(
     list: &[Choice<T>],
 ) -> (Option<T>, bool) {
     let mut open = true;
-    let shown = Menu::context(name.to_string(), canvas)
-        .id_salt(id)
-        .anchor(Anchor::Point(at))
-        .open(Bind::bound(&mut open))
-        .show(ui, |ui, _| entry_rows(ui, list).and_then(|i| list.get(i)).and_then(Choice::value).copied());
+    let menu = Menu::context(name.to_string(), canvas).id_salt(id).anchor(Anchor::Point(at)).open(Bind::bound(&mut open));
+    let shown = in_window(ui, canvas.id.with(id), |ui| {
+        menu.show(ui, |ui, _| entry_rows(ui, list).and_then(|i| list.get(i)).and_then(Choice::value).copied())
+    });
     let picked = shown.inner.flatten();
     let stays = picked.is_none() && shown.output.closed.is_none();
     (picked, stays && open)

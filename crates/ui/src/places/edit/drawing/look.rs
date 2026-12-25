@@ -5,21 +5,36 @@ use egui::Color32;
 use glyphcraft_engine::settings::UserSettings;
 
 use crate::canvas::hinting::tokens::HintTokens;
-use crate::canvas::tokens::{Hollow, Tokens};
+use crate::canvas::tokens::{Hollow, Tokens, chosen};
 use crate::places::edit::layers::{self, DrawsOn};
 use crate::places::tokens::{Look, size};
 
-/// `from`, the canvas's tokens, with the colours and weights of the window. `rulers`: they show.
-pub fn tokens(from: &Tokens, look: &Look, rulers: bool) -> Tokens {
-    let plain = Tokens::from_settings(&UserSettings::new(), look.dark);
-    let own = |now: Color32, plain: Color32, new: Color32| if now == plain { new } else { now };
+/// What the canvas draws the colour items `items` with under `settings` in `look`, for the settings to show: these are the
+/// colours of [`tokens`]. `None` for an item Edit has no use for.
+pub fn drawn<const N: usize>(settings: &UserSettings, look: &Look, items: [&str; N]) -> [Option<Color32>; N] {
+    let t = tokens(settings, &Tokens::in_look(settings, look), look, false);
+    items.map(|item| match item {
+        "canvas" => Some(t.canvas),
+        "foregroundStroke" => Some(t.outline),
+        "cornerNodes" => Some(t.node_corner),
+        "smoothNodes" => Some(t.node_smooth),
+        "metricLines" => Some(t.metric_line),
+        "backgroundStroke" => Some(t.background_outline),
+        "otherLayersStroke" => Some(t.visible_layer_outline),
+        _ => None,
+    })
+}
+
+/// `from`, the canvas's tokens under `settings`, with the colours and weights of the window. `rulers`: they show.
+pub fn tokens(settings: &UserSettings, from: &Tokens, look: &Look, rulers: bool) -> Tokens {
+    let own = |item: &str, now: Color32, new: Color32| if chosen(settings, item, look.dark).is_some() { now } else { new };
     let mut t = from.clone();
-    t.canvas = own(from.canvas, plain.canvas, look.paper);
-    t.outline = own(from.outline, plain.outline, look.ink);
-    t.zone_fill = own(from.zone_fill, plain.zone_fill, look.hair.gamma_multiply(0.5));
+    t.canvas = own("canvas", from.canvas, look.paper);
+    t.outline = own("foregroundStroke", from.outline, look.ink);
+    t.zone_fill = own("alignmentZones", from.zone_fill, look.hair.gamma_multiply(0.5));
     // Under this look a node has the accent, of whatever kind it is, until the person chooses a colour for the kind.
-    t.node_corner = own(from.node_corner, plain.node_corner, look.hold);
-    t.node_smooth = own(from.node_smooth, plain.node_smooth, look.hold);
+    t.node_corner = own("cornerNodes", from.node_corner, look.hold);
+    t.node_smooth = own("smoothNodes", from.node_smooth, look.hold);
     t.metric_name = look.quiet.gamma_multiply(from.height_opacity);
     t.label_size = size::CAPTION;
     t.metric_name_inset = if rulers { crate::places::shared::rulers::band() } else { 0.0 };
@@ -173,12 +188,16 @@ mod tests {
     fn a_chosen_colour_of_nodes_shows_in_edit() {
         let mut settings = UserSettings::new();
         let edges = |settings: &UserSettings, look: &Look| {
-            let mark = tokens(&Tokens::in_look(settings, look), look, false).hollow.unwrap();
+            let mark = tokens(settings, &Tokens::in_look(settings, look), look, false).hollow.unwrap();
             (mark.node, mark.smooth)
         };
         assert_eq!(edges(&settings, &LIGHT), (LIGHT.hold, LIGHT.hold));
         settings.set("appearance.color.smoothNodes.light", json!("#ff0000")).unwrap();
         assert_eq!(edges(&settings, &LIGHT), (LIGHT.hold, Color32::from_rgb(0xff, 0, 0)));
         assert_eq!(edges(&settings, &DARK), (DARK.hold, DARK.hold));
+        // A chosen colour is a choice, also where it is the one the code falls back to.
+        let plain = Tokens::default().node_corner;
+        settings.set("appearance.color.cornerNodes.light", json!("#2d6cdf")).unwrap();
+        assert_eq!((plain, edges(&settings, &LIGHT).0), (Color32::from_rgb(0x2d, 0x6c, 0xdf), plain));
     }
 }

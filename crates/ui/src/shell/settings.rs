@@ -26,7 +26,7 @@ pub const COMMANDS: &[UiCommand] = &[
         label: "Settings…",
         menu: &["Edit"],
         shortcut: Some("Cmd+Comma"),
-        params: "{section?: \"userSettings\" | \"theme\" | \"appearance\" | \"canvas\" | \"editing\" | \"export\" | \"sampleStrings\" | \"languages\" | \"wordLists\" | \"sharing\" | \"addons\" | \"shortcuts\", open?: bool, cancel?: bool, group?: number, list?: id, language?: id} open the Settings window (open: false closes it and keeps the changes; cancel: true closes it and puts the settings back as they were when it opened), on a section or else on the section last shown; a section that is not available is refused, and theme and canvas exist only in the window with places. group marks a group of the Sample Strings section, list a list of the Word Lists section, language a language of the Languages section. ui.inspect reports the window as settings: {open, section, sections: [{id, label, available, reason?}], group, list, language, shortcutsOpen}",
+        params: "{section?: \"userSettings\" | \"theme\" | \"appearance\" | \"canvas\" | \"editing\" | \"export\" | \"sampleStrings\" | \"languages\" | \"wordLists\" | \"sharing\" | \"addons\" | \"shortcuts\", open?: bool, cancel?: bool, group?: number, list?: id, language?: id, newWindow?: bool} open the Settings window (open: false closes it and keeps the changes; cancel: true closes it and puts the settings back as they were when it opened), on a section or else on the section last shown; a section that is not available is refused, and theme and canvas exist only in the window with places. group marks a group of the Sample Strings section, list a list of the Word Lists section, language a language of the Languages section. newWindow chooses the window with places (true) or the one with panels (false) while the window is open: closing it with its changes stores the choice and changes the window. ui.inspect reports the window as settings: {open, section, sections: [{id, label, available, reason?}], group, list, language, shortcutsOpen}",
     },
     UiCommand {
         id: "app.appearance",
@@ -72,6 +72,8 @@ pub struct SettingsState {
     pub opened: Option<UserSettings>,
     /// The theme being tried out in the window; OK keeps it.
     pub draft: AppearanceDraft,
+    /// The window design chosen while the window with places shows its Settings: OK stores it and changes the window.
+    pub design: Option<bool>,
     /// The group the Sample Strings section shows.
     pub group: usize,
     /// The id of the list the Word Lists section shows; the first one while there is none with it.
@@ -176,6 +178,7 @@ fn settings(app: &mut GlyphCraftApp, p: &Value) -> Result<(), String> {
         }
         language => language.map(str::to_string),
     };
+    let design = params::flag(p, "newWindow")?;
     let st = &mut app.view.settings;
     if let Some(list) = list {
         st.word_list = list;
@@ -194,11 +197,15 @@ fn settings(app: &mut GlyphCraftApp, p: &Value) -> Result<(), String> {
         if !was_open {
             st.opened = Some(app.session.settings().clone());
             st.draft = AppearanceDraft::default();
+            st.design = None;
         }
+        st.design = design.or(st.design);
         return Ok(());
     }
     let Some(opened) = st.opened.take() else { return Ok(()) };
     let draft = std::mem::take(&mut st.draft);
+    // One that was chosen and taken back leaves the setting as it is.
+    let design = design.or(st.design.take()).filter(|on| *on != app.places.is_some());
     let kept = if cancel || draft == AppearanceDraft::default() {
         if let Some(suite) = &mut app.suite {
             suite.preview(None);
@@ -210,9 +217,14 @@ fn settings(app: &mut GlyphCraftApp, p: &Value) -> Result<(), String> {
     if cancel {
         return put_back(app.session.settings_mut(), &opened);
     }
-    let design = crate::places::commands::SETTING;
-    let new_window = app.session.settings().get_bool(design);
-    if new_window != opened.get_bool(design) {
+    let id = crate::places::commands::SETTING;
+    if let Some(on) = design {
+        app.session.settings_mut().set(id, json!(on)).map_err(|e| e.to_string())?;
+        crate::places::commands::switch(app, on);
+        return kept;
+    }
+    let new_window = app.session.settings().get_bool(id);
+    if new_window != opened.get_bool(id) {
         crate::places::commands::switch(app, new_window.unwrap_or(false));
     }
     kept

@@ -9,7 +9,7 @@ use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::{Env, WordSet as _};
 use egui::Ui;
 use glyphcraft_engine::language_list::folded;
-use glyphcraft_engine::settings::SCREEN;
+use glyphcraft_engine::settings::{COLOR_PREFIX, GUIDE_OPACITY, SCREEN, SECTIONS, ScreenDef};
 use glyphcraft_engine::shortcuts::{Platform, display};
 use serde_json::{Value, json};
 
@@ -19,6 +19,8 @@ use super::search::{Goal, SearchWords};
 use crate::app::tongue::Tongue;
 use crate::app::{GlyphCraftApp, menu_alternates, menu_labels, names, plain_text, shortcuts};
 use crate::canvas::text::input::TEXT_MODE;
+use crate::dialogs::prefs::table::{COLOR_ITEMS, Item as Row, Page, State, color_name};
+use crate::dialogs::prefs::words::PrefsWords;
 use crate::places::edit::color::ColorWords;
 use crate::places::edit::frame::panels::{Body, PANELS, Stands};
 use crate::places::edit::layers::Peek;
@@ -275,7 +277,7 @@ pub fn all(ui: &Ui, places: &Places, app: &GlyphCraftApp) -> Vec<Thing> {
         let under = format!("{} › {}", words.info.as_str(), entry.page.name(ui));
         out.push(field_of(t, &entry, under).unless(no_font.clone()));
     }
-    settings(t, &words, &mut out);
+    settings(ui, app, &words, &mut out);
     let mut out: Vec<Thing> = out.into_iter().map(|thing| thing.also_in_english(t)).collect();
     // Of equally good answers the first one is chosen.
     out.sort_by_key(|thing| thing.first.is_empty());
@@ -491,19 +493,58 @@ fn panels(ui: &Ui, app: &GlyphCraftApp, words: &SearchWords, no_font: Option<&St
     }
 }
 
-fn settings(t: &Tongue, words: &SearchWords, out: &mut Vec<Thing>) {
-    let open = |section: &str| Goal::Command(CommandRef::with_params("app.settings", json!({ "section": section })));
-    for section in crate::shell::settings::listed() {
-        let id = format!("settings.{}", section.id);
-        let name = t.name(section.label);
-        let thing = Thing::new(&*name, words.settings.as_str(), open(section.id)).in_english(section.label);
-        out.push(thing.near("settings preferences").near(words.settings.as_str()).called_all(other_words::of(&id)));
-        for def in SCREEN.iter().filter(|def| def.section == section.id && def.inert.is_none()) {
-            let under = format!("{} › {name}", words.settings.as_str());
-            let thing = Thing::new(&*t.name(def.label), under, open(section.id)).in_english(def.label);
-            let group = t.name(def.group);
-            let near = ["settings", def.group, section.label, words.settings.as_str(), &*group, &*name];
-            out.push(near.into_iter().fold(thing, Thing::near).does_in(t, def.help));
+/// What the preference `def` was called in the window with panels, which others and older texts still call it.
+fn old_name(def: &ScreenDef) -> &'static str {
+    // The slider over all of them was called "All", under this heading.
+    if def.id == GUIDE_OPACITY { def.group } else { def.label }
+}
+
+/// The sections of Settings and their rows, as the window lists them now (`dialogs::prefs::table`).
+fn settings(ui: &Ui, app: &GlyphCraftApp, words: &SearchWords, out: &mut Vec<Thing>) {
+    let t = &app.tongue;
+    let (w, english) = (Env::of(ui).words::<PrefsWords>(), PrefsWords::english());
+    let state = State::of(app);
+    let of_settings = words.settings.as_str();
+    for page in Page::ALL {
+        let open = || Goal::Command(CommandRef::with_params("app.settings", json!({ "section": page.id() })));
+        let title = page.title(&w);
+        let under = format!("{of_settings} › {title}");
+        let near = |thing: Thing, group: &str, english_group: &str| {
+            ["settings preferences", of_settings, title, page.title(&english), group, english_group].into_iter().fold(thing, Thing::near)
+        };
+        let section = Thing::new(title, of_settings, open()).in_english(page.title(&english)).near("settings preferences").near(of_settings);
+        let before = SECTIONS.iter().filter(|s| s.id == page.id()).map(|s| s.label);
+        out.push(section.called_all(before).called_all(other_words::of(&format!("settings.{}", page.id()))).near(page.keywords()));
+        for row in Row::ALL.into_iter().filter(|row| row.page() == page && row.shows(&state)) {
+            let thing = Thing::new(row.title(&w), under.clone(), open()).in_english(row.title(&english)).near(row.keywords());
+            let mut thing = near(thing, row.group(&w), row.group(&english));
+            // The window design is written with OK, not by its row.
+            let ids = if row == Row::NewWindow { row.setting().into_iter().collect() } else { row.writes() };
+            for def in ids.into_iter().filter_map(|id| SCREEN.iter().find(|def| def.id == id)) {
+                thing = thing.called(old_name(def)).called(&t.name(old_name(def))).does_in(t, def.help);
+            }
+            out.push(match (row.help(&w), row.help(&english)) {
+                (Some(help), Some(plain)) => thing.does(help).does(plain),
+                _ => thing,
+            });
+        }
+        if page == Page::Canvas {
+            for item in COLOR_ITEMS {
+                let thing = Thing::new(color_name(&w, item), under.clone(), open()).in_english(color_name(&english, item));
+                let mut thing = near(thing, w.colors.as_str(), english.colors.as_str()).near("color colour");
+                let old = SCREEN.iter().find(|def| def.id.strip_prefix(COLOR_PREFIX).and_then(|id| id.strip_suffix(".light")) == Some(item));
+                if let Some(name) = old.and_then(|def| def.label.split(',').next()) {
+                    thing = thing.called(name).called(&t.name(name));
+                }
+                out.push(thing);
+            }
+        }
+        // These sections show their preferences by the names of the engine's table.
+        if matches!(page, Page::Devices | Page::Extensions) {
+            for def in SCREEN.iter().filter(|def| def.section == page.id() && def.inert.is_none()) {
+                let thing = Thing::new(&*t.name(def.label), under.clone(), open()).in_english(def.label);
+                out.push(near(thing, t.name(def.group).as_ref(), def.group).does_in(t, def.help));
+            }
         }
     }
 }

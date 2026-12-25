@@ -10,6 +10,7 @@ use egui::{Id, Key, Modifiers, Rect, Response, ScrollArea, Ui, pos2, vec2};
 use super::super::field::{end_typing, find as search};
 use super::super::way::Way;
 use super::{Button, form, list};
+use crate::app::appearance::in_window;
 use crate::dialogs::windows;
 use crate::places::tokens::{Look, part};
 
@@ -54,13 +55,12 @@ fn hung<R>(ui: &mut Ui, opener: &Response, name: &str, width: f32, covers: bool,
     // The rows stand in a body of this width: in one as wide as its content a field is as wide as its text, not as its frame.
     let wide = Sizing::RoleWidth(LeastWidth::Points(width.round() as u16));
     let out = if open {
-        Popover::new(name.to_string(), Bind::bound(&mut open))
-            .opened_by(opener)
-            .overlay(|overlay| {
-                let place = overlay.place.clone();
-                if covers { overlay.place(place.covering_anchor()) } else { overlay }
-            })
-            .show(ui, |ui, _| {
+        let popover = Popover::new(name.to_string(), Bind::bound(&mut open)).opened_by(opener).overlay(|overlay| {
+            let place = overlay.place.clone();
+            if covers { overlay.place(place.covering_anchor()) } else { overlay }
+        });
+        in_window(ui, opener.id.with("popover"), |ui| {
+            popover.show(ui, |ui, _| {
                 Stack::new()
                     .sizing(wide)
                     .show(ui, |ui, _| {
@@ -72,8 +72,9 @@ fn hung<R>(ui: &mut Ui, opener: &Response, name: &str, width: f32, covers: bool,
                     })
                     .inner
             })
-            .inner
-            .flatten()
+        })
+        .inner
+        .flatten()
     } else {
         None
     };

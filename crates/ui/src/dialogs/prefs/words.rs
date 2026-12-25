@@ -92,6 +92,7 @@ craft::ui::words! {
         ttfautohint_help: "glyphcraftPrefs.ttfautohintHelp" = "Exports run only the program chosen here.";
         no_program: "glyphcraftPrefs.noProgram" = "No program chosen";
         choose_program: "glyphcraftPrefs.chooseProgram" = "Choose Program…";
+        no_picker: "glyphcraftPrefs.noPicker" = "The file picker could not be shown.";
         install: "glyphcraftPrefs.install" = "Scripts may install fonts";
         install_help: "glyphcraftPrefs.installHelp" = "Scripts and agents limited to certain folders may put test fonts into your font folder.";
 
@@ -103,6 +104,10 @@ craft::ui::words! {
         always: "glyphcraftPrefs.always" = "Always";
         /// `{size}`: a number of megabytes.
         over: template "glyphcraftPrefs.over" = "Over {size} MB";
+        /// `{size}`: a number of kilobytes.
+        over_kilobytes: template "glyphcraftPrefs.overKilobytes" = "Over {size} KB";
+        /// `{size}`: a number of bytes.
+        over_bytes: template "glyphcraftPrefs.overBytes" = "Over {size} bytes";
         system: "glyphcraftPrefs.system" = "System";
         light: "glyphcraftPrefs.light" = "Light";
         dark: "glyphcraftPrefs.dark" = "Dark";

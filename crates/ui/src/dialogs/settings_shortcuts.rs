@@ -20,7 +20,7 @@ use std::sync::Arc;
 
 use craft::keymap::keymap::Overrides;
 use craft::keymap::{Binding, CommandDef, Keymap, Scopes};
-use craft::menu::shortcuts::{Area, BindingEdit, DialogState, FixedRow, Options, Outcome, ShortcutEdit, ShortcutsDialog, ShortcutsPage};
+use craft::menu::shortcuts::{Area, BindingEdit, DialogState, FixedRow, Options, Outcome, ShortcutsDialog, ShortcutsPage};
 use craft::ui::buttons::Button;
 use craft::ui::contract::{Props as _, Show as _, ShowContainer as _};
 use craft::ui::dialog::{DialogHost, DialogId, DialogResult, DialogStack, StackDialog, dialog_id};
@@ -33,6 +33,8 @@ use egui::Ui;
 use glyphcraft_engine::shortcuts::{Chord, system};
 use serde_json::{Value, json};
 
+use super::prefs::PrefsDialog;
+use super::prefs::table::Page;
 use super::settings::SettingsDialog;
 use crate::app::catalog::{Kind, definitions, kind};
 use crate::app::notices::counted;
@@ -44,7 +46,7 @@ use crate::places::held_keys;
 use crate::shell::commands::{Module, UiCommand};
 use crate::shell::{getters, params};
 
-/// The command that opens the dialog.
+/// The command that opens the dialog, or the section of the open Settings.
 pub const EDIT: &str = "settings.editShortcuts";
 /// The command the dialog's edits go through.
 const IMPORT: &str = "settings.importShortcuts";
@@ -54,7 +56,7 @@ const COMMANDS: &[UiCommand] = &[UiCommand {
     label: "Keyboard Shortcuts…",
     menu: &["Help"],
     shortcut: None,
-    params: "{open?: bool (default true), command?: id} open or close the Keyboard Shortcuts dialog, on a command when one is named. ui.inspect reports it as settings.shortcutsOpen",
+    params: "{open?: bool (default true), command?: id} open or close the Keyboard Shortcuts dialog, on a command when one is named; while the Settings of the window with places are open, open shows their section Keyboard Shortcuts instead. ui.inspect reports it as settings.shortcutsOpen",
 }];
 
 pub const MODULE: Module = Module { commands: COMMANDS, run: run_command };
@@ -234,6 +236,11 @@ impl ShortcutsInPage {
         app.view.settings.shortcuts.recording = self.state.is_recording();
     }
 
+    /// Shows the command `id` selected.
+    fn select(&mut self, id: &str) {
+        self.state.select(&CommandRef::new(id));
+    }
+
     /// Draws the page and gives the commands for what was done on it.
     pub fn show(&mut self, ui: &mut Ui) -> Vec<Msg> {
         let now = as_list(&self.stored);
@@ -245,7 +252,7 @@ impl ShortcutsInPage {
         let Some((_, keymap)) = self.keymap.as_mut() else { return Vec::new() };
         let options = options(&Tongue::of(ui), None);
         let shown = ShortcutsPage::new(keymap).options(&options).automation_key("glyphcraft.prefs.shortcuts").show(ui, &mut self.state);
-        let mut sent: Vec<Msg> = shown.edits.iter().filter_map(edit).collect();
+        let mut sent: Vec<Msg> = shown.edits.iter().filter_map(|made| edit(&made.command, &made.to)).collect();
         if shown.reset_all {
             sent.push(Msg::run("settings.resetShortcut", json!({})));
         }
@@ -253,21 +260,25 @@ impl ShortcutsInPage {
     }
 }
 
-/// The command for one edit of the table.
-fn edit(edit: &ShortcutEdit) -> Option<Msg> {
+/// The command for what the table did to the shortcut of `of`.
+fn edit(of: &CommandRef, to: &BindingEdit) -> Option<Msg> {
     let mut params = serde_json::Map::new();
-    params.insert("command".into(), json!(edit.command.id.as_str()));
-    if !edit.command.params.is_null() {
-        params.insert("params".into(), edit.command.params.clone());
+    params.insert("command".into(), json!(of.id.as_str()));
+    if !of.params.is_null() {
+        params.insert("params".into(), of.params.clone());
     }
-    let command = match &edit.to {
+    let command = match to {
         BindingEdit::Set { to, .. } => {
             params.insert("shortcut".into(), json!(to.trigger.to_string()));
             params.insert("replace".into(), json!(true));
             "settings.setShortcut"
         }
         BindingEdit::Remove(_) | BindingEdit::Clear => "settings.removeShortcut",
-        BindingEdit::Default => "settings.resetShortcut",
+        // The default may be another command's by now, and one asked for it back.
+        BindingEdit::Default => {
+            params.insert("replace".into(), json!(true));
+            "settings.resetShortcut"
+        }
         _ => return None,
     };
     Some(Msg::run(command, Value::Object(params)))
@@ -398,7 +409,7 @@ impl StackDialog for ShortcutsEditor {
 }
 
 /// Opens the dialog while the app asks for it, posts its edits, and closes it when the app closed it. With Settings open
-/// it stands in the window of Settings.
+/// it stands in the window of Settings; the one of the window with places has the shortcuts as a section, which shows instead.
 pub fn run(host: &mut DialogHost, app: &mut GlyphCraftApp) {
     if let Some(result) = host.take::<ShortcutsEditor>() {
         if let DialogResult::Ok(mut edits) = result {
@@ -410,6 +421,20 @@ pub fn run(host: &mut DialogHost, app: &mut GlyphCraftApp) {
     let wanted = app.view.settings.shortcuts.clone();
     if let Some(dialog) = host.get_mut::<ShortcutsEditor>() {
         dialog.follow(app, wanted.open);
+        return;
+    }
+    if app.places.is_some() && app.view.settings.open {
+        // Where the window opens only now, the section waits for it.
+        if wanted.open
+            && let Some(prefs) = host.get_mut::<PrefsDialog>()
+        {
+            app.view.settings.section = Page::Keys.id().to_string();
+            app.view.settings.shortcuts = ShortcutsState::default();
+            prefs.local.find.clear();
+            if let Some(id) = &wanted.command {
+                prefs.local.shortcuts.select(id);
+            }
+        }
         return;
     }
     if let Some(settings) = host.get_mut::<SettingsDialog>() {
@@ -452,6 +477,24 @@ mod tests {
 
     fn def(id: &str) -> CommandDef {
         definitions().into_iter().find(|d| d.command.id == id).unwrap_or_else(|| panic!("{id}"))
+    }
+
+    /// The page of Settings gives a command its default back, also when another command has it by now.
+    #[test]
+    fn a_default_is_taken_back_from_another_command() {
+        let mut t = TestApp::new();
+        let shortcut = |t: &mut TestApp, id: &str| {
+            let list = t.ok("engine.execute", json!({"command": "settings.listShortcuts", "params": {}}));
+            let all = list["shortcuts"].as_array().or_else(|| list["result"]["shortcuts"].as_array()).unwrap().clone();
+            all.iter().find(|r| r["command"] == id && r["fixed"] != true).unwrap()["shortcut"].clone()
+        };
+        let default = shortcut(&mut t, "edit.undo");
+        t.ok("engine.execute", json!({"command": "settings.setShortcut", "params": {"command": "edit.redo", "shortcut": default, "replace": true}}));
+        assert_ne!(shortcut(&mut t, "edit.undo"), default);
+        t.app.sent.push(edit(&CommandRef::new("edit.undo"), &BindingEdit::Default).unwrap());
+        t.frames(3);
+        assert_eq!(shortcut(&mut t, "edit.undo"), default);
+        assert_ne!(shortcut(&mut t, "edit.redo"), default);
     }
 
     #[test]

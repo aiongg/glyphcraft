@@ -14,6 +14,7 @@ use super::super::way::Way;
 use super::super::{KitWords, key, named, press, press_on};
 use super::popover::{find_height, find_list_at};
 use super::{FindPick, MIXED, PATIENCE, Row, bare_field, faded, field_frame, tip};
+use crate::app::appearance::in_window;
 use crate::places::tokens::{AS_IT_IS, Look, bold, font, part, size};
 
 /// One of the values of a [`List`].
@@ -148,7 +149,8 @@ impl<'a, T: Clone + PartialEq> List<'a, T> {
             }
         };
         let entries: Vec<Entry<usize>> = self.choices.iter().enumerate().map(entry).collect();
-        picked(Menu::new(self.name.to_string()).opened_by(opener, Trigger::Click).pick(ui, &entries).picked, ui)
+        let menu = Menu::new(self.name.to_string()).opened_by(opener, Trigger::Click);
+        in_window(ui, opener.id.with("menu"), |ui| picked(menu.pick(ui, &entries).picked, ui))
     }
 
     /// The values under a search. Those that begin with what is searched come first, and Enter takes the first one. It opens
@@ -402,7 +404,8 @@ impl<'a> Text<'a> {
         }
         let entry = |(nth, words): (usize, &&str)| Entry::new(nth, (*words).to_string()).checked(self.text == Some(*words));
         let entries: Vec<Entry<usize>> = self.choices.iter().enumerate().map(entry).collect();
-        let nth = picked(Menu::new(self.name.to_string()).opened_by(&response, Trigger::Click).pick(ui, &entries).picked, ui)?;
+        let menu = Menu::new(self.name.to_string()).opened_by(&response, Trigger::Click);
+        let nth = in_window(ui, response.id.with("menu"), |ui| picked(menu.pick(ui, &entries).picked, ui))?;
         self.choices.get(nth).map(|words| (*words).to_string())
     }
 }

@@ -202,12 +202,14 @@ pub struct ViewState {
     /// Whether the window resolves to the dark appearance: the system's mode, as the theme reads it
     /// ([`GlyphCraftApp::set_system_dark`]).
     pub system_dark: bool,
-    /// The colours of the shown theme, light and dark (`app::suite`).
+    /// The colours of what is drawn light and of what is drawn dark (`app::suite`).
     pub looks: suite::Looks,
+    /// The theme of the light ones; `None` before the first frame.
+    pub light_theme: Option<Arc<craft::theme::ThemeDef>>,
 }
 
 impl ViewState {
-    /// The shown theme's look, the dark one when `dark`.
+    /// The look of what is drawn dark when `dark`, else of what is drawn light.
     pub fn look(&self, dark: bool) -> &crate::places::tokens::Look {
         let [light, dark_look] = &self.looks;
         if dark { dark_look } else { light }
@@ -270,6 +272,7 @@ impl Default for ViewState {
             cross_axis: Default::default(),
             system_dark: false,
             looks: [crate::places::tokens::LIGHT, crate::places::tokens::DARK],
+            light_theme: None,
         }
     }
 }
@@ -1093,10 +1096,11 @@ impl GlyphCraftApp {
         }
         self.root = input.root.clone();
         crate::places::tokens::set_sizes(self.root.density, self.root.text_size);
-        if let Some(looks) = suite.looks(ctx, &self.root)
-            && looks != self.view.looks
+        if let Some(suite::Shown { looks, light }) = suite.looks(ctx, &self.root)
+            && (looks != self.view.looks || self.view.light_theme.as_ref() != Some(&light))
         {
             self.view.looks = looks;
+            self.view.light_theme = Some(light);
             self.view_changed();
         }
     }
@@ -1391,7 +1395,7 @@ impl ShellApp for GlyphCraftApp {
         // Edit says it for its own Text tool.
         craft_ext::ui::runtime::keys::gate::writing(ctx, crate::canvas::text::text_mode(&self.view));
         native_menu::run_clicks(self, ctx);
-        self.set_system_dark(appearance::system_dark(&self.root, ctx, &self.view.looks));
+        self.set_system_dark(appearance::system_dark(&self.root, ctx));
         crate::control::own(self, |app| {
             models::text_preview::logic(&mut app.models.text_preview, ctx);
             models::preview::logic(&app.models.preview_cache, ctx);

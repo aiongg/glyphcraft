@@ -8,7 +8,9 @@ use serde_json::{Map, Value, json};
 
 use super::words::PrefsWords;
 use crate::app::Msg;
+use crate::app::models::color::{Rgba8, hex};
 use crate::app::tongue;
+use crate::canvas::tokens::{HEIGHT_OPACITY, color_id};
 use crate::dialogs::settings_rows::set;
 
 /// A section of the window, in the order the list shows them.
@@ -182,7 +184,7 @@ pub enum Kind {
     Own,
 }
 
-/// What the rows read: the settings as they are and the look as it is shown.
+/// What the rows read: the settings as they are, the look as it is shown and the window that is up.
 #[derive(Clone, Debug)]
 pub struct State {
     pub settings: UserSettings,
@@ -193,12 +195,17 @@ pub struct State {
     pub own_theme: ThemeId,
     /// The languages of the window: code and name.
     pub languages: Vec<(String, String)>,
+    /// The window OK leaves one with is the one with places: the one that is up until another is chosen here.
+    pub new_window: bool,
 }
 
 /// The settings the three guide kinds that follow the slider are stored under.
 const FOLLOW_SLIDER: [&str; 3] = ["appearance.guideOpacity.localGuides", "appearance.guideOpacity.globalGuides", "appearance.guideOpacity.hintBands"];
 const PAPER: [&str; 2] = ["appearance.alwaysLightModeEditView", "appearance.alwaysLightModeFontView"];
 const MEGABYTE: f64 = 1_048_576.0;
+const KILOBYTE: f64 = 1024.0;
+/// The one colour item with an opacity of its own.
+const HEIGHT_LINES: &str = "metricLines";
 /// The kinds of lines nodes can be linked to, in the order the setting lists them.
 const LINK_KINDS: [&str; 4] = ["local", "global", "metric", "zone"];
 
@@ -414,6 +421,22 @@ impl Item {
         })
     }
 
+    /// The settings a choice in the row writes.
+    pub fn writes(self) -> Vec<&'static str> {
+        match self {
+            Item::Guides => std::iter::once(GUIDE_OPACITY).chain(FOLLOW_SLIDER).collect(),
+            Item::Paper => PAPER.to_vec(),
+            // OK writes it.
+            Item::NewWindow => Vec::new(),
+            _ => self.setting().into_iter().collect(),
+        }
+    }
+
+    /// The commands that put back exactly what is stored for the row now: a setting nobody set is unset again.
+    pub fn keep(self, state: &State) -> Vec<Msg> {
+        self.writes().into_iter().map(|id| set(id, state.settings.stored().get(id).cloned().unwrap_or(Value::Null))).collect()
+    }
+
     /// Whether the row shows at all.
     pub fn shows(self, state: &State) -> bool {
         match self {
@@ -442,6 +465,7 @@ impl Item {
             I::Motion => json!(state.shown.motion),
             I::LightTheme => json!(state.shown.theme.light.as_str()),
             I::DarkTheme => json!(state.shown.theme.dark.as_str()),
+            I::NewWindow => json!(state.new_window),
             // Neither choice is marked while the two views differ.
             I::Paper => match PAPER.map(|id| get(id).as_bool().unwrap_or(false)) {
                 [a, b] if a == b => json!(a),
@@ -470,14 +494,14 @@ impl Item {
             I::Components => of(&[(json!(false), w.automatic.as_str()), (json!(true), w.in_file.as_str())]),
             I::Compress => {
                 let mut all = of(&[(json!(0), w.never.as_str())]);
-                all.extend([1.0_f64, 10.0, 50.0].map(|mb| (json!(mb * MEGABYTE), over(w, mb))));
+                all.extend([1.0_f64, 10.0, 50.0].map(|mb| (json!(mb * MEGABYTE), over(w, mb * MEGABYTE))));
                 all.push((json!(1), w.always.as_str().to_string()));
                 // A number another choice made stays a choice of its own until one picks another.
                 let now = self.value(state);
                 if !all.iter().any(|(v, _)| same(v, &now))
                     && let Some(bytes) = now.as_f64()
                 {
-                    all.push((now.clone(), over(w, bytes / MEGABYTE)));
+                    all.push((now.clone(), over(w, bytes)));
                 }
                 all
             }
@@ -516,6 +540,8 @@ impl Item {
             I::LightTheme => look(state, "themeLight", value.clone()),
             I::DarkTheme => look(state, "themeDark", value.clone()),
             I::AppliesTo => vec![appearance(Map::from_iter([("allApps".to_string(), value.clone())]))],
+            // The window changes with OK, which the command of this window keeps it for.
+            I::NewWindow => vec![Msg::Shell(CommandRef::with_params("app.settings", json!({ "newWindow": value })))],
             I::Paper => PAPER.map(|id| set(id, value.clone())).to_vec(),
             I::Guides => std::iter::once(set(GUIDE_OPACITY, value.clone())).chain(FOLLOW_SLIDER.map(|id| set(id, Value::Null))).collect(),
             I::LinkGlyph | I::LinkFont | I::LinkHeight => {
@@ -600,19 +626,47 @@ pub fn reset_page(page: Page, state: &State) -> Vec<Msg> {
     sent
 }
 
-/// Whether the colour `item` was chosen for light or dark.
+/// Whether the colour `item` has an opacity stored apart from it that changes how it is drawn.
+pub fn is_faded(state: &State, item: &str) -> bool {
+    item == HEIGHT_LINES
+        && state.settings.stored().contains_key(HEIGHT_OPACITY)
+        && !same_setting(&state.settings, &UserSettings::new(), HEIGHT_OPACITY)
+}
+
+/// Whether the colour `item` was chosen for light or dark, its own opacity included.
 pub fn color_chosen(state: &State, item: &str) -> bool {
-    [false, true].iter().any(|dark| state.settings.stored().contains_key(&crate::canvas::tokens::color_id(item, *dark)))
+    is_faded(state, item) || [false, true].iter().any(|dark| state.settings.stored().contains_key(&color_id(item, *dark)))
 }
 
 /// Takes the choice of the colour `item` away, for light and dark together, so it follows the theme again.
-pub fn reset_color(item: &str) -> [Msg; 2] {
-    [false, true].map(|dark| set(&crate::canvas::tokens::color_id(item, dark), Value::Null))
+pub fn reset_color(item: &str) -> Vec<Msg> {
+    let opacity = (item == HEIGHT_LINES).then(|| set(HEIGHT_OPACITY, Value::Null));
+    [false, true].into_iter().map(|dark| set(&color_id(item, dark), Value::Null)).chain(opacity).collect()
 }
 
-fn over(w: &PrefsWords, megabytes: f64) -> String {
-    let size = if (megabytes - megabytes.round()).abs() < 0.05 { format!("{megabytes:.0}") } else { format!("{megabytes:.1}") };
-    w.over.fill(&[("size", &size)])
+/// Gives the colour `item` the value `picked`, for dark when `dark`. A field shows a colour as it is drawn, so an opacity
+/// stored apart from it moves into the colours: this one is drawn as it was picked, and the one of the other set, which is
+/// drawn as `other`, stays as it was.
+pub fn write_color(state: &State, item: &str, dark: bool, picked: Rgba8, other: Option<Rgba8>) -> Vec<Msg> {
+    let mut sent = vec![set(&color_id(item, dark), json!(hex(picked)))];
+    if is_faded(state, item) {
+        sent.extend(other.map(|other| set(&color_id(item, !dark), json!(hex(other)))));
+        sent.push(set(HEIGHT_OPACITY, Value::Null));
+    }
+    sent
+}
+
+/// The name of the choice "over `bytes`", in the largest unit of which there is at least one.
+fn over(w: &PrefsWords, bytes: f64) -> String {
+    let (words, unit) = if bytes >= MEGABYTE {
+        (&w.over, MEGABYTE)
+    } else if bytes >= KILOBYTE {
+        (&w.over_kilobytes, KILOBYTE)
+    } else {
+        (&w.over_bytes, 1.0)
+    };
+    let size = format!("{:.2}", bytes / unit);
+    words.fill(&[("size", size.trim_end_matches('0').trim_end_matches('.'))])
 }
 
 /// Whether two JSON values are the same, numbers by their value.
@@ -631,9 +685,9 @@ fn is_own(theme: &ThemeId, state: &State) -> bool {
     *theme == state.own_theme || theme.as_str() == APP_DEFAULT
 }
 
-/// The kinds the setting's text names, parted by commas.
+/// The kinds the setting's text names, parted by commas and in capitals or not, as the engine reads it.
 fn kinds_of(text: &str) -> Vec<&'static str> {
-    LINK_KINDS.iter().copied().filter(|kind| text.split(',').any(|part| part.trim() == *kind)).collect()
+    LINK_KINDS.iter().copied().filter(|kind| text.split(',').any(|part| part.trim().eq_ignore_ascii_case(kind))).collect()
 }
 
 /// The kinds one switch of linking holds.

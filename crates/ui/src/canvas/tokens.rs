@@ -6,7 +6,7 @@
 //! metric lines and the words of the Kerning window. The set used is the one of the appearance the canvas is drawn in
 //! (`app::appearance`); the colours no setting covers come from the theme too where they are shades of its paper and
 //! ink, and have a fixed value here where they mean something. Node, handle and anchor sizes scale with the handle-size step.
-//! `appearance.guideOpacity` fades metric lines, their names, alignment zones and guides.
+//! `appearance.guideOpacity` fades alignment zones and guides; [`HEIGHT_OPACITY`] fades metric lines and their names.
 
 use egui::Color32;
 use glyphcraft_engine::color::export;
@@ -22,6 +22,9 @@ use super::tools::tokens::ToolTokens;
 /// The master custom parameters that colour the canvas while their master is the active one.
 pub const MASTER_BACKGROUND: &str = "Master Background Color";
 pub const MASTER_BACKGROUND_DARK: &str = "Master Background Color Dark";
+
+/// The setting with the opacity of the metric lines, on top of that of their colour.
+pub const HEIGHT_OPACITY: &str = "appearance.guideOpacity.metricLines";
 
 /// The canvas's colours and sizes for one appearance.
 #[derive(Clone, Debug, PartialEq)]
@@ -440,9 +443,9 @@ fn guide_opacity(settings: &UserSettings) -> f32 {
     opacity(settings, "appearance.guideOpacity")
 }
 
-/// `appearance.guideOpacity.metricLines` as a share of 1.
+/// [`HEIGHT_OPACITY`] as a share of 1.
 fn height_opacity(settings: &UserSettings) -> f32 {
-    opacity(settings, "appearance.guideOpacity.metricLines")
+    opacity(settings, HEIGHT_OPACITY)
 }
 
 fn opacity(settings: &UserSettings, id: &str) -> f32 {

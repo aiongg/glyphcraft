@@ -188,8 +188,9 @@ pub fn centre(ui: &mut Ui, rect: Rect, places: &mut Places, app: &mut GlyphCraft
     }
 
     ui.painter().rect_filled(middle, 0.0, look.paper);
-    // Always use Light Mode keeps a view's paper light under a dark window (`app::appearance`).
-    let appearance = app.models.appearance;
+    // Always use Light Mode keeps a view's paper light under a dark window. What opens over it has the window's look
+    // (`app::appearance::in_window`).
+    let appearance = app.models.appearance.clone();
     places.with(app, second, |made, cx| {
         let scope = match cx.place {
             "edit" => appearance.edit_view_scope(),

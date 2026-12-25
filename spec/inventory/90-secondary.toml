@@ -1288,9 +1288,9 @@ summary = "Separate opacity for metric lines, alignment zones, font guides, glyp
 ref = "FontLab 8 What's new › Consistency & precision › Guides and hints in the Glyph window (Opacity settings)"
 status = "docs"
 origin = "fontlab"
-notes = "Built in M3.23 as one live number setting from 0 to 100, default 100: Edit View fades metric lines and their names, alignment zones, local and global guides and the PostScript hint bands by it (`crates/ui/src/canvas/tokens.rs`, `canvas/overlays/guides.rs`, `canvas/hinting/tokens.rs`). H.guides.2 adds one setting per item type (`appearance.guideOpacity.metricLines`, `.zones`, `.localGuides`, `.globalGuides`, `.hintBands`); each reads as this value until it is set, so a settings file with only this value gives five equal values, and `view.getDisplayOptions` reports all five under `guideOpacity`. The canvas still fades every item by this value alone; painting by the per-type values is left to the new UI. Not built: hiding the hint and zone labels below half opacity."
+notes = "Built in M3.23 as one live number setting from 0 to 100, default 100: Edit View fades alignment zones, local and global guides and the PostScript hint bands by it, but not the metric lines (`crates/ui/src/canvas/tokens.rs`, `canvas/overlays/guides.rs`, `canvas/hinting/tokens.rs`). H.guides.2 adds one setting per item type (`appearance.guideOpacity.metricLines`, `.zones`, `.localGuides`, `.globalGuides`, `.hintBands`); each but `.metricLines` reads as this value until it is set, and `view.getDisplayOptions` reports all five under `guideOpacity`. The canvas fades the metric lines by their own value and every other item by this one. Settings in the window with places has one slider, Guides and hints, which writes this value and clears those of the guides and the hints. Not built: hiding the hint and zone labels below half opacity."
 guesses = [
-  "This value stays as the shared value of all item types; a per-type setting that was never set reads as it, and `null` returns a per-type setting to it.",
+  "This value is the shared one of the zones, both kinds of guides and the hints: a setting of one of these that was never set reads as it, and `null` returns it to the shared value. The metric lines do not follow it and are fully opaque until their own setting says otherwise.",
   "The default is 100, fully opaque; the source states none. Settled by reading the setting on a fresh install of the reference.",
   "The value multiplies each item's own colour, so a colour that is already translucent gets fainter still.",
 ]
@@ -1301,14 +1301,14 @@ id = "appearance.guideOpacity.metricLines"
 label = "Metric Line Opacity"
 section = "Appearance"
 kind = "number"
-values = "0 to 100; default the value of appearance.guideOpacity"
+values = "0 to 100; default 100"
 area = "guides-metrics"
 milestone = "M14"
 summary = "Opacity of the metric lines and their names in Edit View, from 0 to 100."
 ref = "FontLab 8 What's new › Consistency & precision › Guides and hints in the Glyph window (Opacity settings)"
 status = "docs"
 origin = "fontlab"
-notes = "Built in H.guides.2 as a live number setting (`crates/engine-core/src/settings.rs`). While it is not set it reads as `appearance.guideOpacity`; `view.getDisplayOptions` reports it as `guideOpacity.metricLines`. The canvas does not paint by it yet: painting is left to the new UI."
+notes = "Built in H.guides.2 as a live number setting (`crates/engine-core/src/settings.rs`). It does not follow `appearance.guideOpacity`: while it is not set it is 100. The metric lines and their names are drawn with it, on top of the opacity of their colour (`crates/ui/src/canvas/tokens.rs`); `view.getDisplayOptions` reports it as `guideOpacity.metricLines`. Settings in the window with places has no row for it: the colour of the height lines shows with it, a colour picked there takes it over, and Reset of that colour clears it."
 guesses = [
   "The source names metric lines, alignment zones, font guides, glyph guides and hints as the item types with their own opacity; GlyphCraft keeps one setting each, and the ids, labels and storage are ours.",
 ]

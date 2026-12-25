@@ -12,6 +12,7 @@ use super::super::text::{lay, lay_in};
 use super::super::way::Way;
 use super::super::{KitWords, key, press, press_on};
 use super::{faded, tip};
+use crate::app::appearance::in_window;
 use crate::places::tokens::{Look, bold, font, part, size};
 use crate::places::used::{self, Thing};
 
@@ -91,13 +92,15 @@ impl MenuRow {
 /// The menu a press on `opener` opens. Call it in every pass the button shows. Gives the id of the row that was picked.
 pub fn menu(ui: &mut Ui, opener: &Response, name: &str, rows: &[MenuRow]) -> Option<&'static str> {
     let entries: Vec<Entry<&'static str>> = rows.iter().map(|row| row.entry(ui.ctx())).collect();
-    picked(Menu::new(name.to_string()).opened_by(opener, Trigger::Click).pick(ui, &entries).picked, ui)
+    let menu = Menu::new(name.to_string()).opened_by(opener, Trigger::Click);
+    in_window(ui, opener.id.with("menu"), |ui| picked(menu.pick(ui, &entries).picked, ui))
 }
 
 /// The menu of a right click on `on`.
 pub fn context_menu(ui: &mut Ui, on: &Response, name: &str, rows: &[MenuRow]) -> Option<&'static str> {
     let entries: Vec<Entry<&'static str>> = rows.iter().map(|row| row.entry(ui.ctx())).collect();
-    picked(Menu::context(name.to_string(), on).pick(ui, &entries).picked, ui)
+    let menu = Menu::context(name.to_string(), on);
+    in_window(ui, on.id.with("context menu"), |ui| picked(menu.pick(ui, &entries).picked, ui))
 }
 
 /// Which masters a button was pressed for that changes how a glyph is built.

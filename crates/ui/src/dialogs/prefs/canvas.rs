@@ -6,15 +6,12 @@ use craft::color_ui::ui::{ColorPopover, PickedColor};
 use craft::ui::contract::Bind;
 use craft::ui::runtime::env::Label;
 use egui::{Align2, Color32, Layout, Pos2, Rect, Stroke, StrokeKind, Ui, pos2, vec2};
-use serde_json::json;
 
 use super::model::Model;
 use super::rows::{self, LABEL, ROW, SLOT};
-use super::table::{COLOR_ITEMS, color_chosen, color_name, reset_color};
+use super::table::{COLOR_ITEMS, color_chosen, color_name, reset_color, write_color};
 use super::words::PrefsWords;
 use crate::app::Msg;
-use crate::app::models::color::{Rgba8, hex};
-use crate::canvas::tokens::color_id;
 use crate::panels::attributes::{rgba8, srgba};
 use crate::places::kit::{self, Way};
 use crate::places::tokens::{Look, font, part};
@@ -24,12 +21,6 @@ const COLUMN: f32 = 72.0;
 const FIELD: f32 = 52.0;
 /// The size of one drawing.
 const PREVIEW: [f32; 2] = [152.0, 112.0];
-
-/// The colour `item` draws with in one set.
-fn shown(model: &Model, item: &str, dark: bool) -> Option<Rgba8> {
-    let row = model.colors.colors.iter().find(|row| row.item == item)?;
-    if dark { row.dark } else { row.light }
-}
 
 pub fn colors(ui: &mut Ui, model: &Model, w: &PrefsWords, sent: &mut Vec<Msg>) {
     let look = Look::of(ui);
@@ -48,7 +39,7 @@ pub fn colors(ui: &mut Ui, model: &Model, w: &PrefsWords, sent: &mut Vec<Msg>) {
         let name = color_name(w, item);
         rows::label(ui, cells.label, name, None);
         for (nth, dark, set_name) in [(0.0, false, w.light.as_str()), (1.0, true, w.dark.as_str())] {
-            let color = shown(model, item, dark);
+            let color = model.colors.get(item, dark);
             let at = Rect::from_min_size(pos2(column(nth), row.top() + (ROW - part::field()) / 2.0), vec2(FIELD, part::field()));
             let well = w.in_set.fill(&[("color", name), ("set", set_name)]);
             let picked = kit::part(ui, way.rect(at), ("prefs.color", item, dark), Layout::left_to_right(egui::Align::Center), |ui| {
@@ -57,7 +48,7 @@ pub fn colors(ui: &mut Ui, model: &Model, w: &PrefsWords, sent: &mut Vec<Msg>) {
                 popover.events.committed().map(|p| rgba8(p.color))
             });
             if let Some(picked) = picked.filter(|picked| Some(*picked) != color) {
-                sent.push(Msg::run("settings.set", json!({ "id": color_id(item, dark), "value": hex(picked) })));
+                sent.extend(write_color(&model.state, item, dark, picked, model.colors.get(item, !dark)));
             }
         }
         if color_chosen(&model.state, item) {
@@ -82,7 +73,7 @@ fn preview(ui: &mut Ui, model: &Model) {
         let at = Rect::from_min_size(pos2(left + nth * (wide + part::M), row.top() + part::S), vec2(wide, PREVIEW[1]));
         let at = way.rect(at);
         let color = |item: &str| {
-            let [r, g, b, a] = shown(model, item, dark).unwrap_or([128, 128, 128, 255]);
+            let [r, g, b, a] = model.colors.get(item, dark).unwrap_or([128, 128, 128, 255]);
             Color32::from_rgba_unmultiplied(r, g, b, a)
         };
         let painter = ui.painter().with_clip_rect(ui.clip_rect().intersect(at));

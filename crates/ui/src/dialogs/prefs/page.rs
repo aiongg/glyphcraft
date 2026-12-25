@@ -102,7 +102,7 @@ fn item_row(ui: &mut Ui, item: Item, model: &Model, local: &mut Local, w: &Prefs
         }
         Item::LightTheme | Item::DarkTheme => theme::show(ui, &local.tiles, item, &model.state, w, sent, asked),
         Item::Colors => canvas::colors(ui, model, w, sent),
-        _ => rows::row(ui, item, &model.state, w, sent, asked),
+        _ => rows::row(ui, item, &model.state, w, &mut local.drag, sent, asked),
     }
     match item {
         Item::Versions => rows::note(ui, w.versions_note.as_str()),
@@ -179,7 +179,8 @@ fn found(ui: &mut Ui, model: &Model, local: &mut Local, w: &PrefsWords, sent: &m
     for page in Page::ALL {
         let matches = |item: &Item| {
             let item = *item;
-            let places = [item.title(w), item.group(w), item.keywords(), item.title(&english), item.group(&english)];
+            let section = [page.title(w), page.title(&english)].join(" ");
+            let places = [item.title(w), item.group(w), item.keywords(), item.title(&english), item.group(&english), section.as_str()];
             item.page() == page && item.shows(&model.state) && holds(&find, &places)
         };
         let items: Vec<Item> = Item::ALL.into_iter().filter(matches).collect();

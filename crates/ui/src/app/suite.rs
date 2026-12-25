@@ -15,7 +15,7 @@ use std::sync::Arc;
 
 use craft::theme::{
     AppDefaults, AppId, AppSizes, Appearance, ComponentSet, Contrast, Mode, ModeChoice, Selection, Size, SuiteChoice, ThemeDef, ThemeId, ThemePair,
-    builtins, resolve_sized,
+    Variants, builtins, resolve_sized,
 };
 use craft::theme_store::{
     AppearanceAction, AppearanceDraft, FileKind, Problem, SelectionChange, Snapshot, StoreError, SuiteClient, SuiteView, Target,
@@ -32,14 +32,26 @@ use crate::places::looks;
 use crate::places::theme::{self, Own};
 use crate::places::tokens::Look;
 
-/// The looks of the shown theme, light and dark. A theme with one of the two has it in both places.
+/// What is drawn light and what is drawn dark: the first is always a light look, the second a dark one.
 pub type Looks = [Look; 2];
 
-/// What the looks were made from: the theme, the contrast, the size (it has corners of its own) and the state of the
-/// suite folder, where an installed theme may have changed.
+/// What the shown themes draw with.
+pub struct Shown {
+    /// The look of the theme for light and that of the theme for dark. The one of the window's own mode is the window's.
+    /// Where a theme lacks the side, GlyphCraft's own stands in.
+    pub looks: Looks,
+    /// The theme of the light look: a view that is kept light under a dark window is drawn in it.
+    pub light: Arc<ThemeDef>,
+}
+
+/// What the looks were made from: the theme the window is drawn in and its mode, the themes chosen for light and for dark,
+/// the contrast, the size (it has corners of its own) and the state of the suite folder, where an installed theme may have
+/// changed.
 #[derive(Clone, PartialEq)]
 struct MadeFrom {
     theme: ThemeId,
+    mode: Mode,
+    slots: ThemePair,
     contrast: Contrast,
     size: Size,
     generation: u64,
@@ -112,6 +124,8 @@ pub struct Suite {
     /// The suite's last snapshot, and the same with our theme among the installed ones.
     listed: Option<(Arc<Snapshot>, Arc<Snapshot>)>,
     looks_of: Option<MadeFrom>,
+    /// Which modes the theme at the root has, kept for its id and the library's generation.
+    variants_of: Option<(ThemeId, u64, Variants)>,
 }
 
 /// What shows for every field nobody chose.
@@ -150,7 +164,7 @@ impl Suite {
     }
 
     fn over(follow: SuiteFollow, app: AppId) -> Suite {
-        Suite { follow, app, ours: Ours::default(), unchecked: false, trial: None, ctx: None, listed: None, looks_of: None }
+        Suite { follow, app, ours: Ours::default(), unchecked: false, trial: None, ctx: None, listed: None, looks_of: None, variants_of: None }
     }
 
     /// Where our theme is chosen, for the settings to keep.
@@ -205,27 +219,58 @@ impl Suite {
         {
             input.root.set_library_theme(Arc::clone(&own.def));
         }
+        // A theme with one side is drawn in it whatever the mode says. The root has the mode that is drawn, so everything that
+        // asks for it agrees with the colours.
+        let id = input.root.theme_id().clone();
+        let drawn = self.variants(&id).mode_for(mode);
+        if drawn != mode {
+            input.root.mode = drawn.into();
+        }
     }
 
-    /// The looks of the theme at `root`, when they may differ from the ones given last.
-    pub fn looks(&mut self, ctx: &Context, root: &RootEnv) -> Option<Looks> {
+    /// Which modes the theme `id` has; both for one that is not there yet.
+    fn variants(&mut self, id: &ThemeId) -> Variants {
+        let generation = self.library_generation();
+        if let Some((of, at, variants)) = &self.variants_of
+            && of == id
+            && *at == generation
+        {
+            return *variants;
+        }
+        let Some(def) = self.find(id.as_str()) else { return Variants::Both };
+        self.variants_of = Some((id.clone(), generation, def.variants));
+        def.variants
+    }
+
+    /// The looks of the shown themes, when they may differ from the ones given last. `root` is as [`Self::frame`] left it.
+    pub fn looks(&mut self, ctx: &Context, root: &RootEnv) -> Option<Shown> {
+        let resolved = root.resolved(ctx);
         let of = MadeFrom {
             theme: root.theme_id().clone(),
-            contrast: root.resolved(ctx).contrast,
+            mode: resolved.mode,
+            slots: self.selection().theme,
+            contrast: resolved.contrast,
             size: root.density,
-            generation: self.follow.client().snapshot().generation,
+            generation: self.library_generation(),
         };
         if self.looks_of.as_ref() == Some(&of) {
             return None;
         }
-        let def = self.find(of.theme.as_str())?;
-        let looks = [Mode::Light, Mode::Dark].map(|mode| {
+        let window = self.find(of.theme.as_str())?;
+        let theme_for = |mode: Mode| {
+            let chosen = if mode == of.mode { Some(Arc::clone(&window)) } else { self.find(of.slots.slot(mode).as_str()) };
+            let has_side = chosen.filter(|def| def.variants.mode_for(mode) == mode);
+            has_side.or_else(|| theme::own().map(|own| Arc::clone(&own.def))).unwrap_or_else(|| Arc::clone(&window))
+        };
+        let look = |def: &ThemeDef, mode: Mode| {
             let appearance = Appearance { mode, contrast: of.contrast, size: root.density, text_size: root.text_size, reduced_motion: false };
-            let resolved = resolve_sized(&def, appearance, app_id().as_ref(), &root.sizes);
+            let resolved = resolve_sized(def, appearance, app_id().as_ref(), &root.sizes);
             looks::from_tokens(&resolved.tokens, resolved.variant_used, of.contrast)
-        });
+        };
+        let light = theme_for(Mode::Light);
+        let looks = [look(&light, Mode::Light), look(&theme_for(Mode::Dark), Mode::Dark)];
         self.looks_of = Some(of);
-        Some(looks)
+        Some(Shown { looks, light })
     }
 
     /// The looks are made again at the next frame: the sizes at the root changed.

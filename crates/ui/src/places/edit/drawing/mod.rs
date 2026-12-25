@@ -25,6 +25,7 @@ mod stays;
 pub(crate) mod stems;
 mod unlike;
 
+pub use self::look::drawn;
 pub use self::peeks::{change_every, is_select, select_tool, selects, several};
 pub use self::sight::{on_image, takes_press};
 
@@ -271,8 +272,8 @@ impl Draw {
         };
         let em = cx.view.em();
         let told = missing::of(ui.ctx(), cx.slot, &cx.focus.glyph);
-        let GlyphCraftApp { view, models, sent, active_tool, tools, overlays, .. } = cx.old_window();
-        let mut tokens = look::tokens(&models.canvas_tokens, look, view.display.rulers);
+        let GlyphCraftApp { session, view, models, sent, active_tool, tools, overlays, .. } = cx.old_window();
+        let mut tokens = look::tokens(session.settings(), &models.canvas_tokens, look, view.display.rulers);
         tokens.master_canvas = None;
         if canvas::tools::little_room(view, em) {
             look::small(&mut tokens);

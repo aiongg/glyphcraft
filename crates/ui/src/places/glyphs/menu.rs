@@ -15,6 +15,7 @@ use serde_json::json;
 
 use super::data::{Set, Shown, width_of};
 use super::{Glyphs, GlyphsWords, fill};
+use crate::app::appearance::in_window;
 use crate::app::notices::counted;
 use crate::app::tongue::Tongue;
 use crate::places::PlaceCx;
@@ -187,11 +188,10 @@ impl Glyphs {
         let exports = glyphs.iter().all(|g| g.export);
         let stale = names.iter().filter(|n| self.known.stale.contains(*n)).count();
         let mut open = true;
-        let shown = Menu::context(words.menu.as_str().to_string(), canvas)
-            .id_salt("glyphs.menu")
-            .anchor(Anchor::Point(at))
-            .open(Bind::bound(&mut open))
-            .show(ui, |ui, _| {
+        let menu =
+            Menu::context(words.menu.as_str().to_string(), canvas).id_salt("glyphs.menu").anchor(Anchor::Point(at)).open(Bind::bound(&mut open));
+        let shown = in_window(ui, canvas.id.with("glyphs.menu"), |ui| {
+            menu.show(ui, |ui, _| {
                 if names.is_empty() {
                     return rows(ui, &[entry(Do::Add, words.add_it.as_str())]);
                 }
@@ -235,7 +235,8 @@ impl Glyphs {
                     entry(Do::TakeOut, words.take_out.as_str()),
                 ];
                 picked.or(rows(ui, &last))
-            });
+            })
+        });
         let picked = shown.inner.flatten();
         if picked.is_some() || !open || shown.output.closed.is_some() {
             self.menu = None;

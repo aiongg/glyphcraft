@@ -12,6 +12,7 @@ use egui::{Color32, Key, Response, Stroke, Ui, vec2};
 use glyphcraft_engine::color::Rgba;
 
 use super::{ColorWords, Paint, Scheme};
+use crate::app::appearance::in_window;
 use crate::canvas::color::swatch::{of_srgba, picked, shade};
 use crate::places::kit::panel::Turn;
 use crate::places::kit::{self, Icon};
@@ -123,10 +124,12 @@ fn over<R>(ui: &mut Ui, opener: &Response, open: &mut bool, name: &str, mut add:
         overlay
     });
     let mut entered = false;
-    let out = out.show(ui, |ui, _| {
-        // The field of the color code keeps Enter to itself, so the window does not hear of it.
-        entered |= WindowHost::of(ui.ctx()).typing() && ui.input(|i| i.key_pressed(Key::Enter));
-        add(ui)
+    let out = in_window(ui, opener.id.with("popover"), |ui| {
+        out.show(ui, |ui, _| {
+            // The field of the color code keeps Enter to itself, so the window does not hear of it.
+            entered |= WindowHost::of(ui.ctx()).typing() && ui.input(|i| i.key_pressed(Key::Enter));
+            add(ui)
+        })
     });
     if entered {
         *open = false;

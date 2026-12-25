@@ -19,6 +19,7 @@ use super::super::text::{lay_in, say};
 use super::super::way::Way;
 use super::super::{KitWords, key, press};
 use super::{IconButton, MIXED, PATIENCE, Turn, bare_field, faded, field_frame, salted};
+use crate::app::appearance::in_window;
 use crate::places::tokens::{Look, font, part};
 
 /// How many steps one arrow goes with Shift.
@@ -522,7 +523,8 @@ impl<'a> Number<'a> {
         };
         let mut entries: Vec<Entry<usize>> = self.common.iter().enumerate().map(entry).collect();
         entries.extend(self.more.iter().enumerate().map(|(nth, words)| Entry::new(self.common.len() + nth, words.to_string())));
-        let nth = picked(Menu::new(self.name.to_string()).opened_by(&response, Trigger::Click).pick(ui, &entries).picked, ui)?;
+        let menu = Menu::new(self.name.to_string()).opened_by(&response, Trigger::Click);
+        let nth = in_window(ui, response.id.with("menu"), |ui| picked(menu.pick(ui, &entries).picked, ui))?;
         if let Some(more) = nth.checked_sub(self.common.len()) {
             ui.data_mut(|d| d.insert_temp(id.with("more"), more));
         }
