@@ -215,6 +215,13 @@ fn a_ligature_in_the_line_and_a_letter_become_a_longer_one() {
     select(&mut t, 1, 2);
     invoke(&mut t, MAKE);
     assert_eq!((held(&t).as_str(), text(&t).as_str()), ("h_n_o.liga", "ohno"), "{}", t.app.status);
+    // Another one after it: each undo gives back its own letters.
+    select(&mut t, 0, 2);
+    invoke(&mut t, MAKE);
+    assert!(has(&t, "o_h_n_o.liga"), "{}", t.app.status);
+    chord(&mut t, "z");
+    t.frames(4);
+    assert_eq!((has(&t, "o_h_n_o.liga"), text(&t).as_str()), (false, "ohno"));
     chord(&mut t, "z");
     t.frames(4);
     assert_eq!((has(&t, "h_n_o.liga"), text(&t)), (false, before));
