@@ -73,6 +73,7 @@ pub const TABLE: &[(&str, Class)] = &[
     ("cli", Class::Exempt),
     ("web", Class::Exempt),
     ("xtask", Class::Exempt),
+    ("licenses", Class::Exempt),
 ];
 
 /// Explicit orderings within a layer: a crate may use the ones before it in its chain.
