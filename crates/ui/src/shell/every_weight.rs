@@ -275,6 +275,9 @@ fn stay(font: &Font, command: &str, params: &mut Value, built: bool) {
 /// others step by step; one that names several layers has chosen its weights. While a change is shown before it is kept, the
 /// weights are compared as they were before it.
 pub fn everywhere(app: &GlyphCraftApp, command: &CommandRef) -> Option<Everywhere> {
+    if super::every_master::has_chosen(command) {
+        return None;
+    }
     if let Some(every) = adding(app, command) {
         return Some(every);
     }

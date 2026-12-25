@@ -268,8 +268,8 @@ pub fn given_title(params: &Value) -> Option<String> {
     (!title.is_empty()).then(|| title.chars().take(MAX_TITLE).collect())
 }
 
-/// `dialog.open {dialog | command, params?, title?}`: opens a command's dialog → the `ui.dialog.inspect` reply. `title`
-/// stands over it in place of its own: the words of the button that opened it.
+/// `dialog.open {dialog | command, params?, title?, only?}`: opens a command's dialog → the `ui.dialog.inspect` reply. `title`
+/// stands over it in place of its own: the words of the button that opened it. `only: true` keeps it to the master in use.
 pub fn open_command(app: &mut GlyphCraftApp, params: &Value) -> Result<Value, String> {
     let given = match params.get("params") {
         None | Some(Value::Null) => Map::new(),
@@ -282,7 +282,12 @@ pub fn open_command(app: &mut GlyphCraftApp, params: &Value) -> Result<Value, St
         (None, Some(c)) => super::for_command(c).ok_or_else(|| format!("`{c}` has no dialog"))?,
         _ => return Err("give `dialog` or `command`".into()),
     };
-    let opened = open(app, &spec, &given)?;
+    let mut opened = open(app, &spec, &given)?;
+    if params.get("only") == Some(&Value::Bool(true)) {
+        let master = every_master::in_use(app);
+        keep_to(app, master.as_ref().map(|(id, name)| (id.as_str(), name.as_str())));
+        opened = inspect(app);
+    }
     let Some((title, dialog)) = given_title(params).zip(app.dialogs.open.as_mut()) else { return Ok(opened) };
     dialog.title = title;
     dialog.only = None;

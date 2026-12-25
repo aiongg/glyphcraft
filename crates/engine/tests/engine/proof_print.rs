@@ -147,6 +147,39 @@ fn placed_pages_in_color_show_the_colors_of_every_style() {
     assert!(all > 1000 && black * 10 > all * 9, "{black} of {all}");
 }
 
+/// A glyph with another form for a range of weights prints with it at a master in that range.
+#[test]
+fn placed_pages_at_a_master_have_the_form_for_a_range_of_weights() {
+    use glyphcraft_model::{Axis, AxisRule, Font, Glyph, GlyphTable, Master, Path, Shape};
+    let mut font = Font::new("Ranges");
+    font.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
+    let master = |id: &str, at: f64| Master { id: id.into(), name: id.into(), location: vec![at], ..Master::default() };
+    font.masters = Arc::new(vec![master("thin", 100.0), master("black", 900.0)]);
+    let mut e = Glyph::new("e");
+    for (id, master, x, from) in
+        [("thin", "thin", 111.0, None), ("black", "black", 222.0, None), ("r1", "thin", 333.0, Some(600.0)), ("r2", "black", 444.0, Some(600.0))]
+    {
+        let mut layer = Layer::new(master, 600.0);
+        layer.id = id.into();
+        layer.shapes.push(Shape::Path(Path::rect(x, 0.0, 50.0, 100.0)));
+        layer.info.attrs.axis_rules = from.map(|min| AxisRule { min: Some(min), max: None }).into_iter().collect();
+        e.layers.push(layer);
+    }
+    font.glyphs = GlyphTable::from_glyphs(vec![Arc::new(e)]);
+    let mut s = Session::new();
+    s.add_document(font, None).unwrap();
+    let mut left = |master: &str| {
+        let line = json!({"size": 1000, "at": [0, 1000], "glyphs": ["e"], "offsets": [0]});
+        let placed = json!({"styles": [{"master": master}], "sheets": [{"lines": [line]}]});
+        let r = run(&mut s, "font.proof", json!({"document": true, "layout": "placed", "pageSize": [1000, 1000], "color": true, "placed": placed}));
+        let data = base64::engine::general_purpose::STANDARD.decode(r["proofs"][0]["dataBase64"].as_str().unwrap()).unwrap();
+        let pdf = String::from_utf8_lossy(&data).into_owned();
+        ["111 0 ", "222 0 ", "333 0 ", "444 0 "].into_iter().filter(|x| pdf.contains(*x)).collect::<Vec<_>>()
+    };
+    assert_eq!(left("thin"), ["111 0 "]);
+    assert_eq!(left("black"), ["444 0 "]);
+}
+
 /// Pages that were set elsewhere print with every line where it was given, a glyph without a drawing as
 /// a frame; what is not a page is refused.
 #[test]

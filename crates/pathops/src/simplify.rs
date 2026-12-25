@@ -144,7 +144,7 @@ mod tests {
         for i in 0..count {
             let (a, b) = (f64::from(i) * 20.0, f64::from(i + 1) * 20.0);
             let (p, q) = (at(a), at(b));
-            path.curve_to((a + 20.0 / 3.0, p.y + slope(a) * 20.0 / 3.0), (b - 20.0 / 3.0, q.y - slope(b) * 20.0 / 3.0), q);
+            path.curve_to((a + 20.0 / 3.0, p.y + slope(a) * 20.0 / 3.0), (b - 20.0 / 3.0, q.y - slope(b) * 20.0 / 3.0), (q.x, q.y));
         }
         let mut c = contours_from_bez(&path).remove(0);
         c.nodes.iter_mut().filter(|n| n.on_curve()).for_each(|n| n.smooth = true);

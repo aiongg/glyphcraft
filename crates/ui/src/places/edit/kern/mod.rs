@@ -740,17 +740,6 @@ impl Kern {
         }
     }
 
-    /// Takes the held pair's kerning away.
-    fn clear(&mut self, canvas: &Canvas, cx: &mut PlaceCx<'_>, words: &KernToolWords) {
-        self.finish(cx);
-        let Some(t) = self.target(canvas) else { return };
-        let label = Self::label(&t.view, &t.pair);
-        if let Some(command) = values::clear(&values::hold(&t.view, &t.pair), &label) {
-            tell_between(&t.view, cx, words);
-            cx.edit(command);
-        }
-    }
-
     /// Kerns one letter of the pair alone from now on, or gives it back to its group.
     fn toggle_only(&mut self, side: Side, canvas: &Canvas, cx: &mut PlaceCx<'_>, words: &KernToolWords) {
         self.finish(cx);

@@ -2047,7 +2047,8 @@ impl Edit {
             Phase::Hover | Phase::Drag => {}
         }
         // The label takes its own clicks and lies over the letters; a drag that begins on it is the tool's.
-        if matches!(phase, Phase::Press | Phase::Click | Phase::Double) && self.canvas.is_covered(at) && (types || phase != Phase::Press) {
+        if matches!(phase, Phase::Press | Phase::Click | Phase::Double) && self.canvas.is_covered(at) && (self.canvas.types || phase != Phase::Press)
+        {
             return;
         }
         // A click beside the letters selects the line, one beside all lines deselects. A tool that types does it as the

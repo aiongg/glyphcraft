@@ -171,6 +171,8 @@ craft::ui::words! {
         like_title: "glyphcraftGlyphs.likeTitle" = "Like {letter}";
         like_none: "glyphcraftGlyphs.likeNone" = "No other glyph is like {letter} in this";
         letters: "glyphcraftGlyphs.letters" = "{count} glyphs";
+        /// Said at a side or a width of the master, while the glyph shows in its form for a range of weights.
+        other_form: "glyphcraftGlyphs.otherForm" = "Drawn in {weight}. The form shown has {value}";
         open_line: "glyphcraftGlyphs.openLine" = "Open in One Line";
         change_them: "glyphcraftGlyphs.changeThem" = "Batch Edit…";
         make_set: "glyphcraftGlyphs.makeSet" = "New Set from Selection…";

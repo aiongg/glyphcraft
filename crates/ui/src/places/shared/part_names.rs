@@ -2,7 +2,7 @@
 //! accent ´ (acutecomb)", "The letter a", "The hole (path 2)". Every message, row and tooltip that names a part takes its
 //! words from here.
 
-use glyphcraft_geom::{BezPath, Shape as _};
+use glyphcraft_geom::{BezPath, ParamCurve as _, Shape as _};
 use glyphcraft_model::{Layer, Path, Shape};
 
 use super::doc::Doc;

@@ -818,7 +818,9 @@ impl GlyphCraftApp {
                 let notice = told.or_else(|| self.after_command(&command, &reply)).or_else(|| self.notice(&command.id, &reply));
                 let notice = notice.or(locked).or(left_out);
                 let exported = if origin == Origin::Person { export_results::after_run(self, &command.id, &reply) } else { None };
-                let told = of_masters.zip(font_before).zip(self.session.font().ok());
+                // While a path is being drawn nothing is said of the masters: one draws them one after the other.
+                let drawing = self.tools.by_tool && self.tools.drawing();
+                let told = of_masters.filter(|_| !drawing).zip(font_before).zip(self.session.font().ok());
                 let told = told.and_then(|((asked, before), font)| crate::shell::every_master::message_in(&self.tongue, &before, font, &asked, &reply));
                 if let Some(mut told) = told {
                     // What the command itself warns of. The layers it left alone are in the message.

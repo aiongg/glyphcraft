@@ -7,6 +7,7 @@ use std::sync::Arc;
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::{Env, WordSet as _};
 use egui::{Rect, Ui};
+use glyphcraft_engine::cmd::every_master::blends_with;
 use glyphcraft_engine::components::default_anchors::{default_anchor_names, usual_place};
 use glyphcraft_model::{Component, Glyph, Layer, Shape};
 use glyphcraft_tools::{Item, Selection};
@@ -53,9 +54,9 @@ fn is_press(turn: Option<RowTurn>) -> bool {
     matches!(turn, Some(RowTurn::Press(_) | RowTurn::Open))
 }
 
-/// The drawings of `glyph` that change with `layer`: every master with a master's, else `layer` alone.
+/// The drawings of `glyph` that change with `layer`: those it is calculated together with, whether they match or not.
 fn drawings<'f>(glyph: &'f Glyph, layer: &'f Layer) -> impl Iterator<Item = &'f Layer> {
-    glyph.layers.iter().filter(move |one| one.id == layer.id || (layer.is_master_layer() && one.is_master_layer()))
+    std::iter::once(layer).chain(blends_with(glyph, layer))
 }
 
 impl Parts {
@@ -211,7 +212,7 @@ impl Parts {
                     let there = drawings(glyph, layer).filter(|one| one.anchors.iter().any(|anchor| anchor.name == name));
                     let on = |one: &Layer| json!({ "glyph": glyph.name, "layer": one.id, "anchors": [&name] });
                     let steps: Vec<Value> = there.map(|one| step("anchor.remove", on(one))).collect();
-                    cx.edit(batch(GlyphFormWords::english().delete_anchor.as_str(), &steps));
+                    cx.edit(every_master::for_chosen(batch(GlyphFormWords::english().delete_anchor.as_str(), &steps)));
                 }
             }
             Some(name) if ANCHORS.contains(&name) => self.add(cx, glyph, layer, name),
@@ -233,7 +234,7 @@ impl Parts {
             .collect();
         if !steps.is_empty() {
             self.fresh = Some(name.to_string());
-            cx.edit(batch(GlyphFormWords::english().add_anchor.as_str(), &steps));
+            cx.edit(every_master::for_chosen(batch(GlyphFormWords::english().add_anchor.as_str(), &steps)));
         }
     }
 }

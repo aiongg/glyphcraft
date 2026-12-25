@@ -9,7 +9,7 @@ use glyphcraft_engine::interp::{Designspace, missing};
 use glyphcraft_engine::model::{Glyph, Shape};
 use serde_json::{Value, json};
 
-use super::{ONLY, keep, offered};
+use super::{ONLY, for_chosen, keep, left_out, offered};
 use crate::app::Msg;
 use crate::places::testing::{font, go, masters, said, steps};
 use crate::testing::TestApp;
@@ -108,6 +108,7 @@ fn cases() -> Vec<(&'static str, Value, Option<(&'static str, Value)>)> {
         ("path.openCorner", json!({"points": [[0, 1]]}), None),
         ("path.removeOverlap", json!({}), None),
         ("path.reverseContours", json!({"shapes": [0]}), None),
+        ("path.setCorner", json!({"points": [[0, 1]], "kind": "round", "size": 20}), None),
         ("transform.booleanSubtract", json!({"shapes": [1]}), None),
         ("transform.booleanUnion", json!({}), None),
         ("transform.mirrorHorizontal", json!({"shapes": [0]}), None),
@@ -225,6 +226,46 @@ fn the_window_says_which_masters_changed() {
     assert_eq!(said(&mut t), "Glyph decomposed in 2 of 3 masters. Bold doesn’t match.");
 }
 
+/// One master is named, also when all that is drawn in it was deleted; of several glyphs the message says how many changed.
+#[test]
+fn the_message_counts_masters_for_one_glyph_and_glyphs_for_several() {
+    let mut t = opened();
+    run(&mut t, CommandRef::with_params("edit.delete", json!({"glyph": "n", "layer": "m01", "shapes": [0, 1, 2]})));
+    assert_eq!(said(&mut t), "Deleted in Regular only. Medium is unavailable.");
+
+    let mut t = opened();
+    t.app.session.execute("path.addRectangle", &json!({"glyph": "n", "layer": "m02", "x": 0, "y": 600, "width": 50, "height": 50})).unwrap();
+    t.frames(2);
+    run(&mut t, CommandRef::with_params("path.addExtremes", json!({"glyphs": ["n", "o"], "layer": "m01"})));
+    assert_eq!(said(&mut t), "Extremes added in 1 of 2 glyphs, 3 masters. Bold doesn’t match in n.");
+}
+
+/// A batch for masters that somebody chose stays with them, also when it is a single one and whatever Edit All Masters says.
+#[test]
+fn a_batch_for_chosen_masters_goes_to_no_other() {
+    for on in [false, true] {
+        let mut t = opened();
+        t.ok("engine.execute", json!({"command": "edit.toggleMatchWhenEditing", "params": {"on": on}}));
+        let before = n(&t);
+        let steps = json!([{"command": "path.reverseContours", "params": {"glyphs": ["n"], "layers": ["m02"]}}]);
+        run(&mut t, for_chosen(CommandRef::with_params("command.batch", json!({"label": "Test", "steps": steps}))));
+        assert_eq!(changed(&before, &n(&t)), ["m02"], "the switch {on}: {}", t.app.status);
+    }
+}
+
+/// The dialog of a row under "In Regular Only" of the right click is for that master.
+#[test]
+fn the_right_click_keeps_a_dialog_to_the_master_in_use() {
+    use glyphcraft_tools::{Item, Selection};
+    let mut t = opened();
+    t.app.tools.selection = Selection::from_items([Item::Shape(1)]);
+    let before = n(&t);
+    t.ok("ui.contextMenu.list", json!({"x": 480, "y": -40}));
+    t.ok("ui.contextMenu.invoke", json!({"command": ONLY, "value": "glyph.componentFromSelection"}));
+    t.ok("ui.dialog.confirm", json!({}));
+    assert_eq!(changed(&before, &n(&t)), ["m01"], "{}", t.app.status);
+}
+
 /// Cut and then Paste leaves every master as it was, whatever was cut and whether Edit All Masters is on or off.
 #[test]
 fn cut_and_paste_leave_every_master_as_it_was() {
@@ -284,6 +325,9 @@ fn the_menus_offer_the_second_way_for_the_master_in_use() {
     assert!(!bar.contains("glyph.addComponentAllMasters"), "{bar}");
     for (id, there) in [("glyph.decomposeGlyph", true), ("path.reverseContours", true), ("selection.move", false), ("edit.delete", false)] {
         assert_eq!(offered(id, &Value::Null), there, "{id}");
+    }
+    for (id, out) in [("path.openCornerInAllMasters", true), ("glyph.setAnchorsForAllMasters", true), ("edit.showAllMasters", false)] {
+        assert_eq!(left_out(id), out, "{id}");
     }
     let layer = t.app.session.execute("layers.addBackupLayer", &json!({"glyphs": ["n"], "master": "m01", "name": "Kept"})).is_ok();
     assert!(layer);

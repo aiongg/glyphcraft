@@ -597,7 +597,8 @@ impl Batch {
             // The same commands again, so that they can be recorded and repeated like any others.
             let steps: Vec<Value> = out.ran.iter().map(|(id, params)| json!({ "command": id, "params": params })).collect();
             self.landing = Some(said);
-            cx.ask(TAG, "command.batch", json!({ "label": work.label, "steps": steps }));
+            // Its own choice of masters counts, also when it is a single one.
+            cx.ask(TAG, "command.batch", json!({ "label": work.label, "steps": steps, "everyMaster": false }));
             return;
         }
         let font = out.font;

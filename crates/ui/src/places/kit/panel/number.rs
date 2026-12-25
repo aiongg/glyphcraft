@@ -61,6 +61,7 @@ pub struct Number<'a> {
     step: f64,
     decimals: usize,
     from: &'a str,
+    note: &'a str,
     off: bool,
     bad: bool,
     quiet: Option<Color32>,
@@ -85,6 +86,7 @@ impl<'a> Number<'a> {
             step: 1.0,
             decimals: 1,
             from: "",
+            note: "",
             off: false,
             bad: false,
             quiet: None,
@@ -145,6 +147,17 @@ impl<'a> Number<'a> {
     #[must_use]
     pub fn from(self, from: &'a str) -> Self {
         Number { from, ..self }
+    }
+
+    /// What one should know of its value: a line under its name in the tooltip, and a dot at the corner of the field.
+    #[must_use]
+    pub fn note(self, note: &'a str) -> Self {
+        Number { note, ..self }
+    }
+
+    /// The first words of the tooltip.
+    fn told(&self) -> std::borrow::Cow<'a, str> {
+        if self.note.is_empty() { self.name.into() } else { format!("{}\n{}", self.name, self.note).into() }
     }
 
     #[must_use]
@@ -249,7 +262,7 @@ impl<'a> Number<'a> {
             ui.data_mut(|d| d.remove::<Phase>(id));
             let response = ui.interact(rect, id, Sense::hover());
             self.face(ui, rect, &response, self.value, (false, None));
-            super::tip(ui, response, self.name, self.key);
+            super::tip(ui, response, &self.told(), self.key);
             return (None, None);
         }
         if let Some(Phase::Types { since, held }) = phase {
@@ -381,7 +394,7 @@ impl<'a> Number<'a> {
             turn = self.common_values(ui, rect, id).map(Turn::Put).or(turn);
         }
         if !dragging {
-            let response = super::tip(ui, response, self.name, self.key);
+            let response = super::tip(ui, response, &self.told(), self.key);
             if !self.how.is_empty() {
                 let _ = response.on_hover_text(self.how);
             }
@@ -408,6 +421,9 @@ impl<'a> Number<'a> {
         let Seat { sign, left, mut right, .. } = self.seat(ui, rect, text.as_deref().unwrap_or(MIXED));
         if sign {
             self.sign(ui, rect);
+        }
+        if !self.note.is_empty() {
+            ui.painter().circle_filled(pos2(rect.right() - part::XS, rect.top() + part::XS), part::DOT, faded(look.hold, self.off));
         }
         if !self.from.is_empty() && arrows.is_none() {
             right = say(ui, pos2(right, rect.center().y), Align2::RIGHT_CENTER, self.from, font(part::TEXT), faded(look.hold, self.off)).left()

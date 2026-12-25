@@ -1,7 +1,7 @@
 //! The section "Corner" of nodes: sharp, round, with an ink trap, open or with a loop.
 //!
 //! What is selected is a corner node, or a node of a corner that was cut earlier, also by hand in another app
-//! ([`corner_made`]). Another kind goes to every master that matches, since it adds points, and leaves the whole corner
+//! ([`corner_made`]). Another kind goes to every master that matches, since it adds points (`shell::every_master`), and leaves the whole corner
 //! selected. The size of a corner goes to the drawing that shows, and to all with Edit All Masters.
 
 use std::collections::BTreeSet;
@@ -20,6 +20,7 @@ use super::nodes::{NodeWords, is_still, matched};
 use crate::places::PlaceCx;
 use crate::places::kit::Icon;
 use crate::places::kit::panel::{Number, Section, Segment, Slider, Turn, follow, one, segments};
+use crate::shell::every_master::for_chosen;
 
 /// A round corner begins with this part of the em as its radius.
 const RADIUS: f64 = 0.04;
@@ -121,7 +122,7 @@ impl Corners {
         // `None` in it is a sharp corner.
         let now: Option<Option<CornerKind>> = corners.iter().all(|corner| corner.as_ref().map(|corner| corner.kind) == first).then_some(first);
         let still = nodes.iter().any(|at| is_still(hand, *at));
-        // The masters whose drawing has corners there too.
+        // The masters whose drawing has corners there too: they take the size.
         let able = |layer: &&Layer| layer.id == hand.layer_id || nodes.iter().all(|at| found(hand, layer, *at).is_some());
         let all: Vec<String> = matched(hand).into_iter().filter(able).map(|layer| layer.id.clone()).collect();
         Section::new("node.corner", words.corner_kinds.as_str()).show(ui, cx, |ui, cx| {
@@ -131,7 +132,7 @@ impl Corners {
             let rect = one(ui);
             if let Some(kind) = segments(ui, rect, now, &segs).filter(|kind| now != Some(*kind)) {
                 let size = kind.map(|kind| self.size(kind, hand));
-                cx.edit(command(hand, &all, nodes, (kind, size)));
+                cx.edit(command(hand, std::slice::from_ref(&hand.layer_id), nodes, (kind, size)));
                 select(cx, hand, nodes, kind, size);
             } else if let Some(Some(kind)) = now {
                 let own = std::slice::from_ref(&hand.layer_id);
@@ -173,7 +174,7 @@ impl Corners {
             self.keep(kind, size);
         }
         // The points keep their numbers, so the corners stay selected.
-        follow(cx, name(Some(kind), &NodeWords::english()), turn, |size| command(hand, layers, nodes, (Some(kind), Some(size))));
+        follow(cx, name(Some(kind), &NodeWords::english()), turn, |size| for_chosen(command(hand, layers, nodes, (Some(kind), Some(size)))));
     }
 }
 

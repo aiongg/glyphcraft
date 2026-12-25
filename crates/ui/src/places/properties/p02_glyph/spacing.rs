@@ -26,6 +26,8 @@ struct Shown {
     weight: WeightKey,
     /// The left side, the width and the right side.
     room: [Option<f64>; 3],
+    /// What to know of each of them.
+    notes: [String; 3],
     /// The parts give the room of every one of them.
     fixed: bool,
     /// Nothing is drawn in any of them.
@@ -74,7 +76,7 @@ impl Spacing {
     }
 
     /// What the fields show for `names`, worked out when they, the font or the weight change: there may be thousands.
-    fn shown(&mut self, cx: &PlaceCx<'_>, names: &[Arc<str>]) -> Rc<Shown> {
+    fn shown(&mut self, cx: &PlaceCx<'_>, names: &[Arc<str>], words: &GlyphsWords) -> Rc<Shown> {
         let (font, weight) = (&cx.view.doc.font, cx.view.key());
         if let Some(shown) = &self.shown
             && Arc::ptr_eq(&shown.font, font)
@@ -89,12 +91,14 @@ impl Spacing {
             names: names.to_vec(),
             weight,
             room: fields::room_of(names, cx),
+            notes: fields::notes_of(names, &cx.view, words),
             fixed: bases.iter().all(Option::is_some),
             empty: names.iter().all(|name| cx.view.get(name).bounds.is_none()),
             follows: [Side::Left, Side::Right].map(|side| self.follows(cx, names, &bases, side)),
         });
-        // Between two drawings the outlines come a pass later.
-        let stays = !cx.changing() && cx.view.weight().is_some_and(|weight| weight.drawn.is_some());
+        // Between two drawings, and for another form at a drawing, the outlines come a pass later.
+        let drawn = cx.view.weight().is_some_and(|weight| weight.drawn.is_some());
+        let stays = !cx.changing() && drawn && names.iter().all(|name| cx.view.ready(name));
         self.shown = stays.then(|| Rc::clone(&shown));
         shown
     }
@@ -103,20 +107,21 @@ impl Spacing {
     pub fn section(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, names: &[Arc<str>], to: &[Arc<str>]) {
         let form = Env::of(ui).words::<GlyphFormWords>();
         Section::new("glyph.spacing", form.spacing.as_str()).show(ui, cx, |ui, cx| {
-            let shown = self.shown(cx, names);
+            let shown = self.shown(cx, names, &Env::of(ui).words::<GlyphsWords>());
             let ([left, width, right], fixed) = (shown.room, shown.fixed);
             // A drawing with nothing in it has no sides.
             let no_sides = fixed || shown.empty;
             let [at_left, at_width, at_right] = three(ui);
-            // The field, its name and icon, the value, the room and whether it is off.
-            type SideRow<'a> = (Field, &'a str, Icon, Option<f64>, Rect, bool);
+            // The field, its name and icon, the value, the room, whether it is off and what to know of it.
+            let [left_note, width_note, right_note] = &shown.notes;
+            type SideRow<'a> = (Field, &'a str, Icon, Option<f64>, Rect, bool, &'a str);
             let rows: [SideRow<'_>; 3] = [
-                (Field::Left, form.left.as_str(), Icon::SideLeft, left, at_left, no_sides),
-                (Field::Width, form.width.as_str(), Icon::Advance, width, at_width, fixed),
-                (Field::Right, form.right.as_str(), Icon::SideRight, right, at_right, no_sides),
+                (Field::Left, form.left.as_str(), Icon::SideLeft, left, at_left, no_sides, left_note),
+                (Field::Width, form.width.as_str(), Icon::Advance, width, at_width, fixed, width_note),
+                (Field::Right, form.right.as_str(), Icon::SideRight, right, at_right, no_sides, right_note),
             ];
-            for (field, name, icon, value, rect, off) in rows {
-                let number = Number::new(name, value).icon(icon).off(off);
+            for (field, name, icon, value, rect, off, note) in rows {
+                let number = Number::new(name, value).icon(icon).off(off).note(note);
                 let number = if field == Field::Width { number.range(0.0..=f64::INFINITY) } else { number };
                 let (turn, text) = number.show_text(ui, rect);
                 if let Some(text) = text {
@@ -124,7 +129,7 @@ impl Spacing {
                     fields::set_room(to, field, &text, cx, &words);
                 }
                 if let Some(turn) = turn {
-                    self.turned(ui, cx, field, turn, (names, to));
+                    self.turned(cx, field, turn, (names, to));
                 }
             }
             let [left, right] = &shown.follows;
@@ -136,7 +141,7 @@ impl Spacing {
         });
     }
 
-    fn turned(&mut self, ui: &Ui, cx: &mut PlaceCx<'_>, field: Field, turn: Turn<f64>, (names, to): (&[Arc<str>], &[Arc<str>])) {
+    fn turned(&mut self, cx: &mut PlaceCx<'_>, field: Field, turn: Turn<f64>, (names, to): (&[Arc<str>], &[Arc<str>])) {
         let (from, on) = match (turn, self.drag.take()) {
             (Turn::Begin, _) => (Start::of(names, cx), names.to_vec()),
             // Enter, a press elsewhere, or an arrow.
