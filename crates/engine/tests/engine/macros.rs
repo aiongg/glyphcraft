@@ -222,6 +222,34 @@ fn rerun_last_runs_the_same_macro_on_a_new_selection() {
     assert_eq!(undo_labels(&s), ["Set 610", "Set 610"]);
 }
 
+/// A macro that is saved anew while another one runs it is run as it was saved, by its name and by its file.
+#[test]
+fn a_macro_saved_during_a_run_is_run_as_saved() {
+    let dir = temp_dir("macros-saved-in-a-run");
+    let mut s = Session::with_document();
+    s.extensions_mut().macros_dir = Some(dir.join("Macros"));
+    run(&mut s, "script.openScriptsFolder", json!({}));
+    let file = dir.join("Beside.fcmacro");
+    for (name, path) in [("Inner", None), ("Beside", Some(&file))] {
+        let save = |glyph: &str| {
+            let steps = json!([{"command": "glyph.newGlyph", "params": {"name": format!("{name}.{glyph}")}}]);
+            let mut params = json!({"name": name, "replace": true, "steps": steps});
+            if let Some(path) = path {
+                params["path"] = json!(path);
+            }
+            params
+        };
+        run(&mut s, "script.saveActionSet", save("one"));
+        let call = json!({"command": "script.run", "params": {"macro": path.map_or(json!(name), |path| json!(path))}});
+        let outer = json!({"steps": [call, {"command": "script.saveActionSet", "params": save("two")}, call]});
+        run(&mut s, "script.run", json!({"macro": outer}));
+        for glyph in ["one", "two"] {
+            assert!(s.font().unwrap().glyph(&format!("{name}.{glyph}")).is_some(), "{name}.{glyph}");
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn the_macros_folder_is_listed_saved_to_and_run_from() {
     let dir = temp_dir("macros-folder").join("Macros");
