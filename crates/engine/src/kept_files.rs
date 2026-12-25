@@ -119,6 +119,11 @@ impl FilesSeen {
         }
     }
 
+    /// Counts `path` among the files that were asked for, for what reads it through another store: ask before reading.
+    pub fn note(&self, path: &str) {
+        self.state(path);
+    }
+
     fn state(&self, path: &str) -> State {
         let asked = || self.asked.lock().unwrap_or_else(PoisonError::into_inner);
         let known = asked().get(path).copied();
