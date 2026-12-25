@@ -447,8 +447,8 @@ fn the_automatic_code_marker_places_the_generated_mark_lookups() {
     assert_eq!(mark_feature_bases(&compiled(format!("{first}# Automatic code\n{second}"))), ["V", "space"]);
 }
 
-/// In an exported instance marks attach to a letter where its parts are drawn: a pinned part passes on the anchor of its
-/// own layer, an ordinary one that of its glyph at the instance. Neither a backup nor a layer for a range the instance is
+/// In an exported instance a part pinned to a layer passes on the anchor of that layer, and an ordinary one that of its
+/// glyph at the instance. Neither a backup nor a layer for a range the instance is
 /// not in changes that.
 #[test]
 fn an_instance_attaches_marks_at_the_parts_that_are_drawn() {
@@ -475,7 +475,8 @@ fn an_instance_attaches_marks_at_the_parts_that_are_drawn() {
             l
         })
     };
-    let cases: [(&str, Vec<Shape>, Vec<Layer>, (i16, i16)); 5] = [
+    type Case = (&'static str, Vec<Shape>, Vec<Layer>, (i16, i16));
+    let cases: [Case; 5] = [
         ("ordinary", plain(), vec![], (320, 760)),
         ("pinned", pinned(), vec![], (300, 740)),
         ("pinned, with a backup drawn as paths", pinned(), vec![layer("backup", "thin", rect(), &[])], (300, 740)),
@@ -487,6 +488,7 @@ fn an_instance_attaches_marks_at_the_parts_that_are_drawn() {
         f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
         f.masters = Arc::new(vec![master("thin", 100.0), master("black", 900.0)]);
         f.instances = Arc::new(vec![Instance { name: "Medium".into(), location: vec![500.0], ..Instance::default() }]);
+        f.glyphs = glyphcraft_model::GlyphTable::from_glyphs(Vec::new());
         for (name, code) in [("A", 0x41), ("Adieresis", 0xC4), ("acutecomb", 0x301)] {
             f.add_glyph(name, vec![code], 600.0).unwrap();
         }
