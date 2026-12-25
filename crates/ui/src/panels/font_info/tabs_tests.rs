@@ -439,7 +439,7 @@ fn the_exports_tab_shows_a_parameters_problem_once_its_compile_lands() {
     app.drain();
     assert_eq!(problem(&app), None);
     let known = app.view.font_info.exports.problems.clone().expect("the last compile landed");
-    assert_eq!(known.revision, app.session.doc().expect("a document").revision);
+    assert_eq!(known.reads, crate::shell::feature_work::reads(&app.session, app.session.doc().expect("a document")));
 }
 
 /// Typing a name in the code asks for the names that fit at the caret.

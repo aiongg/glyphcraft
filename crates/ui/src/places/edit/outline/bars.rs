@@ -415,7 +415,9 @@ fn end_dragged<T>(cx: &mut PlaceCx<'_>, turn: &Turn<T>) {
 /// Remembers the path a value is dragged on, and forgets it with the drag.
 fn keep_dragged(ui: &Ui, held: egui::Id, which: Which, dragged: bool) {
     ui.data_mut(|d| match dragged {
-        true => d.insert_temp(held, which),
+        true => {
+            d.insert_temp(held, which);
+        }
         false => d.remove::<Which>(held),
     });
 }

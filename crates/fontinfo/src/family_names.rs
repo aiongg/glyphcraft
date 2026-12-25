@@ -473,7 +473,7 @@ mod tests {
         let mut properties = Properties::default();
         properties.set(key, text, true);
         let params = Params(vec![Param::new(key, Value::String(text.into()))]);
-        let mut before = Font { family_name: from.into(), ..Font::default() };
+        let mut before = Font::new(from);
         let info = Arc::make_mut(&mut before.info);
         (info.properties, info.params) = (properties.clone(), params.clone());
         before.masters = Arc::new(vec![Master { id: "m1".into(), properties: properties.clone(), params: params.clone(), ..Master::default() }]);
@@ -551,7 +551,7 @@ mod tests {
     #[test]
     fn a_name_follows_in_every_language_and_place_and_the_ones_that_stay_are_named() {
         let localized = |language: &str, value: &str| Localized { language: language.into(), value: value.into(), extra: Default::default() };
-        let mut before = Font { family_name: "News".into(), ..Font::default() };
+        let mut before = Font::new("News");
         let info = Arc::make_mut(&mut before.info);
         let values = vec![localized("dflt", "News"), localized("DEU", "News Schrift"), localized("THA", "ข่าว")];
         info.properties.0.push(Property { key: FAMILY_NAMES.into(), value: PropertyValue::Localized(values), extra: Default::default() });
@@ -598,7 +598,7 @@ mod tests {
             Value::Dict(record)
         };
         for ids in [[1, 6], [6, 1]] {
-            let mut before = Font { family_name: "News".into(), ..Font::default() };
+            let mut before = Font::new("News");
             let info = Arc::make_mut(&mut before.info);
             for id in ids {
                 info.params.0.push(Param::new(NAME_ENTRY, Value::String(format!("{id} 3 1 1033; News").into())));
@@ -620,7 +620,7 @@ mod tests {
 
     #[test]
     fn font_info_names_what_does_not_go_with_the_family_name() {
-        let mut font = Font { family_name: "Lato Light".into(), ..Font::default() };
+        let mut font = Font::new("Lato Light");
         let mut master = Master { id: "m1".into(), name: "Light".into(), ..Master::default() };
         master.properties.set("preferredFamilyNames", "Lato", true);
         master.properties.set("postscriptFontName", "Lato-Light", false);
@@ -630,7 +630,7 @@ mod tests {
         master.params.0.push(Param::new(FOND_NAME, Value::String("Old".into())));
         font.masters = Arc::new(vec![master]);
         assert_eq!(apart(&font), None, "the family of all weights beside the one of this weight");
-        let long = Font { family_name: "B".repeat(70), ..Font::default() };
+        let long = Font::new("B".repeat(70));
         let mut cut = long.clone();
         Arc::make_mut(&mut cut.info).properties.set("postscriptFontName", &format!("{}-Bold", "B".repeat(58)), false);
         assert_eq!(apart(&cut), None, "a family name cut short for the length of a PostScript name");

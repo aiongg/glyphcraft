@@ -598,7 +598,7 @@ fn a_virtual_master_extends_an_axis_for_intermediate_layers() {
     for m in Arc::make_mut(&mut f.masters) {
         m.location.set(f.axes[1].id, 700.0);
     }
-    let entry = glyphcraft_interp::params::VirtualMasterEntry { coordinates: PerAxis::as_read(vec![("Cap".into(), 800.0)]) };
+    let entry = glyphcraft_interp::params::VirtualMasterEntry { coordinates: vec![("Cap".into(), 800.0)] };
     let params = glyphcraft_interp::params::set_virtual_masters(&f.info.params, &[entry]).unwrap();
     Arc::make_mut(&mut f.info).params = params;
     {
@@ -1872,7 +1872,8 @@ fn a_curve_fades_along_the_other_axes_as_in_instances() {
     let mut f = two_masters();
     let axis = |name: &str, tag: &str| Axis { name: name.into(), tag: tag.into(), ..Axis::default() };
     f.axes = vec![axis("Weight", "wght"), axis("Width", "wdth")].into();
-    let master = |id: &str, location: [f64; 2]| Master { id: id.into(), name: id.into(), location: location.to_vec(), ..Master::default() };
+    let master =
+        |id: &str, location: [f64; 2]| Master { id: id.into(), name: id.into(), location: PerAxis::as_read(location.to_vec()), ..Master::default() };
     f.masters = Arc::new(vec![
         master("thin", [100.0, 0.0]),
         master("black", [900.0, 0.0]),

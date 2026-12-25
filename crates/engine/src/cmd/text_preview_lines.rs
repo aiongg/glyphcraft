@@ -11,7 +11,6 @@ use std::sync::Arc;
 use glyphcraft_features::evaluate::script_tags;
 use glyphcraft_interp::InterpError;
 use glyphcraft_model::alternates::switches_at;
-use glyphcraft_model::axes::design_value;
 use glyphcraft_model::{Font, GlyphTable};
 use glyphcraft_textlayout::shaping::{FeatureSetting, Tag};
 use glyphcraft_textlayout::strings::{self, AnchorAt, Held, Look, MAX_STRING_ITEMS, Reach, Shown, StringGlyph, StringLine};

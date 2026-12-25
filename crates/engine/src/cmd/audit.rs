@@ -2034,7 +2034,7 @@ impl FixReport {
     /// Lists what the checks find on `glyph` after its repairs and did not before, but for the checks somebody ignores there.
     fn raise(&mut self, glyph: &str, before: &Faults, after: &Faults, settings: &DocumentSettings) {
         for Raised { check, before, after } in before.raised(after) {
-            if settings.is_ignored(check, Some(glyph), None, &audit::Location::default()) {
+            if settings.is_ignored(check, Some(glyph), None, &prof::Location::default()) {
                 continue;
             }
             let label = audit::find(check).map_or(check, |spec| spec.label);
