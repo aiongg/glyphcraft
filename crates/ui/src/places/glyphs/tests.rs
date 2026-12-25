@@ -675,7 +675,7 @@ fn undo_of_an_added_letter_chooses_what_was_chosen_before_it() {
 fn redo_chooses_what_its_own_step_brings_back() {
     let mut t = glyphs();
     for copy in ["n.001", "n.002"] {
-        run(&mut t, "glyph.newGlyph", json!({"name": copy}));
+        t.ok("engine.execute", json!({"command": "glyph.newGlyph", "params": {"name": copy}}));
         t.frames(3);
         go(&mut t, json!({"place": "glyphs", "glyph": copy}));
         t.frames(3);
