@@ -397,6 +397,8 @@ pub struct StandIn {
     /// The glyph of the instance font that holds the drawing: the name after a designspace's rules
     /// swapped glyphs.
     pub glyph: String,
+    /// The glyph of the source font that could not be interpolated: its name before the swaps.
+    pub source: String,
     pub error: InterpError,
 }
 
@@ -710,7 +712,7 @@ fn build_instance(
             }
         }
         glyphs.extend(made.glyph);
-        stand_ins.extend(made.failed.map(|error| StandIn { glyph: g.name.clone(), error }));
+        stand_ins.extend(made.failed.map(|error| StandIn { glyph: g.name.clone(), source: g.name.clone(), error }));
     }
     for (names, what) in [
         (
