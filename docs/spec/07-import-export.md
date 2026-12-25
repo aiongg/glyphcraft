@@ -260,6 +260,14 @@ GlyphCraft's choices where the handbook is silent:
   - Width: the artboard's, or the drawing's with a sidebearing on both sides.
   - Icons are symbols with codes from E001 on, past those the font has. Glyphs take code and
     category from their names, which are the files'.
+  - An SVG is read as it looks in the one colour of a font (`read_svg_painted`): a line has its thickness,
+    caps and joins, as a stroke of the path; what is painted white (each part of the colour 245 or more) is cut out of
+    what lies below it, once, so that every master gets the same points; what has no paint is not read;
+    a filled path is closed, its outer contours run counter-clockwise and its holes, by its own fill
+    rule, clockwise. White below everything is not there, and a drawing that is all white is black.
+    Paint comes from attributes, `style` and style sheet rules for classes. Dashes, opacity, clip paths,
+    text and images are left out; a sign at the picture says so before the import. Without `as`,
+    and when an SVG is pasted, only the geometry is read.
   - A name the font has: the drawing replaces the one there (intermediate, alternate, color and smart
     layers of the old one go, anchors and kept versions stay), or the file becomes `name.1`, or stays
     out. "Names in Use" sets that for all such files at once.
