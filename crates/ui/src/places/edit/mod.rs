@@ -2127,6 +2127,15 @@ impl Edit {
         }
     }
 
+    /// The pass is over for a place of a line that is dragged, here or in a screen that is linked beside. While such a screen has
+    /// the keyboard, Escape does not come to [`Place::key`].
+    fn drag_goes_on(&mut self, ui: &Ui, cx: &mut PlaceCx<'_>) {
+        if ui.input(|i| i.key_pressed(Key::Escape)) {
+            self.canvas.give_up_drag(cx);
+        }
+        self.canvas.pass_over(ui.input(|i| i.pointer.any_down()), cx);
+    }
+
     /// Chooses the tool behind a button. What is to wait for the texts to be shaped is set after this.
     fn choose(&mut self, button: &'static str, cx: &mut PlaceCx<'_>) {
         self.canvas.wait_no_more();
@@ -2549,6 +2558,7 @@ impl Place for Edit {
         let Edit { tools, canvas, .. } = self;
         if let Some(kern) = frame::bodies::kern(tools).filter(|kern| kern.large()) {
             kern.large_view(ui, canvas, cx);
+            self.drag_goes_on(ui, cx);
             return;
         }
         // Type text from a menu or Search is this place's Text tool; today's canvas goes on selecting under it.
@@ -2699,11 +2709,7 @@ impl Place for Edit {
                 }
             }
         }
-        // While a linked screen beside it has the keyboard, the key does not come to Edit.
-        if ui.input(|i| i.key_pressed(Key::Escape)) {
-            self.canvas.give_up_drag(cx);
-        }
-        self.canvas.pass_over(ui.input(|i| i.pointer.any_down()), cx);
+        self.drag_goes_on(ui, cx);
     }
 
     fn held_tool(&self) -> &'static str {
@@ -2963,7 +2969,10 @@ impl Place for Edit {
             self.canvas.move_to(line, to, false, cx);
         }
         self.arrive(cx);
+        // The tool may hold something of its own, and still the word comes that waits for the texts to be shaped.
+        let lead = self.canvas.lead.take();
         self.tool(|tool, canvas| tool.open(at, canvas, cx));
+        self.canvas.lead = lead.or(self.canvas.lead.take());
         if let Some(lead) = at.get("color").and_then(Value::as_str).and_then(color::Lead::of) {
             self.canvas.layers.color.lead_to(lead);
         }

@@ -1179,6 +1179,7 @@ fn a_weight_beyond_the_drawings_blends_with_them() {
 fn the_weight_axis_goes_with_its_styles() {
     let mut t = list("axes", 1);
     let before = steps(&t);
+    click(&mut t, "Weight");
     click(&mut t, "Delete Axis");
     let font = t.app.session.font().unwrap();
     assert_eq!((font.axes.len(), font.masters.len(), font.instances.len()), (0, 1, 0));

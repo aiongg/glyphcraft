@@ -83,7 +83,8 @@ fn same_style(before: &Arc<Vec<Instance>>, now: &Arc<Vec<Instance>>, i: usize) -
     if own.id.is_some() && only(before, |one| one.id == own.id).is_some() {
         return only(now, |one| one.id == own.id);
     }
-    followed(before, now, i, |one, own| !own.name.trim().is_empty() && one.name == own.name)
+    let called = |one: &Instance, own: &Instance| !own.name.trim().is_empty() && one.name == own.name;
+    followed(before, now, i, called, |one, own| one.name == own.name || family::same(&one.location, &own.location))
 }
 
 /// Where the axis at the place `i` of `before` stands in `now`.
@@ -96,7 +97,8 @@ fn same_axis(before: &Arc<Vec<Axis>>, now: &Arc<Vec<Axis>>, i: usize) -> Option<
     if before == now && only(before, |one| one == own).is_none() {
         return None;
     }
-    followed(before, now, i, |one, own| one.tag == own.tag && one.name == own.name)
+    let called = |one: &Axis, own: &Axis| one.tag == own.tag && one.name == own.name;
+    followed(before, now, i, called, |one, own| one.tag == own.tag || one.name == own.name)
 }
 
 /// The place of a drawing once the font `before` became `now`. A drawing at a master goes along with it and is gone with it. One

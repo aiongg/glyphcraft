@@ -205,9 +205,13 @@ impl Form {
 
     /// The map of the axis `tag` is `all` now: the point that is selected goes along. One that is gone is selected no more.
     fn go_along(&mut self, doc: u64, tag: &str, all: &[Point]) {
+        let dragged = self.drag.as_ref().and_then(|drag| drag.point);
         let Some(one) = self.chosen.take_if(|one| one.doc == doc && one.tag == tag) else { return };
         let now: Vec<Spot> = all.iter().copied().map(Spot).collect();
-        self.chosen = followed(&one.points, &now, one.nth, |_, _| false).map(|nth| Chosen { points: now, nth, ..one });
+        // A drag says which one it is, and can change both of its numbers at once.
+        let akin = |a: &Spot, b: &Spot| dragged == Some(one.nth) || (a.0.0 - b.0.0).abs() < APART || (a.0.1 - b.0.1).abs() < APART;
+        let nth = followed(&one.points, &now, one.nth, |_, _| false, akin);
+        self.chosen = nth.map(|nth| Chosen { points: now, nth, ..one });
     }
 
     /// The place among the points of the axis `tag` of the one that is selected.
@@ -343,6 +347,7 @@ impl Form {
         if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
             ui.ctx().stop_dragging();
             self.drag = None;
+            self.choose(cx.view.doc.id, &axis.tag, &points(&font, index, &axis.tag), nth);
             cx.cancel();
             return;
         }
@@ -463,10 +468,12 @@ mod tests {
     #[test]
     fn the_selected_point_goes_along_with_its_map() {
         let before: [Point; 3] = [(100.0, 0.0), (400.0, 400.0), (900.0, 1000.0)];
-        let cases: [(usize, &[Point], Option<usize>); 7] = [
+        let cases: [(usize, &[Point], Option<usize>); 9] = [
             (1, &before, Some(1)),
-            // It is moved, with the other points where they were.
-            (1, &[(100.0, 0.0), (500.0, 420.0), (900.0, 1000.0)], Some(1)),
+            // It gets another number, with the other points where they were. With two others it is another point.
+            (1, &[(100.0, 0.0), (500.0, 400.0), (900.0, 1000.0)], Some(1)),
+            (1, &[(100.0, 0.0), (400.0, 420.0), (900.0, 1000.0)], Some(1)),
+            (1, &[(100.0, 0.0), (500.0, 420.0), (900.0, 1000.0)], None),
             // One comes before it, and goes again with Undo.
             (1, &[(100.0, 0.0), (200.0, 150.0), (400.0, 400.0), (900.0, 1000.0)], Some(2)),
             (1, &[(400.0, 400.0), (900.0, 1000.0)], Some(0)),
@@ -481,6 +488,11 @@ mod tests {
             form.go_along(1, "wght", now);
             assert_eq!(form.chosen(1, "wght"), there, "{nth} in {now:?}");
         }
+        // While it is dragged it is the same one, whichever way it goes.
+        let mut form = Form { drag: Some(Drag { font: Arc::new(Font::new("Map")), point: Some(1) }), ..Form::default() };
+        form.choose(1, "wght", &before, 1);
+        form.go_along(1, "wght", &[(100.0, 0.0), (500.0, 420.0), (900.0, 1000.0)]);
+        assert_eq!(form.chosen(1, "wght"), Some(1));
         // Another font, or another axis, with the same map: nothing is selected there.
         let mut form = Form::default();
         form.choose(1, "wght", &before, 1);

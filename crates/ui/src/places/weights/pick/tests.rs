@@ -141,6 +141,9 @@ enum Step {
     Drop(&'static str),
     DropMaster(&'static str),
     Move(&'static str, f64),
+    /// A style with this name comes before all others, at this weight; and one gets another name.
+    AddStyle(&'static str, f64),
+    NameStyle(&'static str, &'static str),
     /// Every style goes a unit further.
     MoveAll,
     /// A row of the styles is dragged, by its place in the list.
@@ -162,6 +165,8 @@ enum Step {
     NewMaster,
     Trash,
     Undo,
+    /// Two steps at once, as a row of the panel History takes them back: the window never shows the font between them.
+    UndoTwo,
     Redo,
     OtherFont,
     FirstFont,
@@ -175,6 +180,14 @@ fn styles(t: &mut TestApp, change: impl FnOnce(&mut Vec<Instance>)) {
             Ok(())
         })
         .unwrap();
+}
+
+fn add_style(t: &mut TestApp, name: &str, weight: f64) {
+    let location = at(t.app.session.font().unwrap(), weight, 18.0);
+    styles(t, |styles| {
+        let one = Instance { name: name.into(), location, ..styles.first().cloned().unwrap_or_default() };
+        styles.insert(0, one);
+    });
 }
 
 /// The place of the axis with this tag.
@@ -258,13 +271,13 @@ fn act(t: &mut TestApp, view: &View, step: Step) -> bool {
         Step::Mode(mode) => view.borrow_mut().mode = mode,
         Step::Hide => go(t, json!({"place": "proof", "second": true})),
         Step::Back => go(t, json!({"place": "weights", "second": true})),
-        Step::Add => {
-            let location = at(font, 300.0, 18.0);
-            styles(t, |styles| {
-                let one = Instance { name: "Thin".into(), location, ..styles.first().cloned().unwrap_or_default() };
-                styles.insert(0, one);
-            });
-        }
+        Step::Add => add_style(t, "Thin", 300.0),
+        Step::AddStyle(name, weight) => add_style(t, name, weight),
+        Step::NameStyle(name, to) => styles(t, |styles| {
+            for style in styles.iter_mut().filter(|style| style.name == name) {
+                style.name = to.into();
+            }
+        }),
         Step::Drop(name) => styles(t, |styles| styles.retain(|style| style.name != name)),
         Step::DropMaster(id) => run(t, "font.master.remove", json!({"masters": [{"id": id}]})),
         Step::Move(name, at) => styles(t, |styles| {
@@ -338,6 +351,7 @@ fn act(t: &mut TestApp, view: &View, step: Step) -> bool {
                 .unwrap();
         }
         Step::Undo => run(t, "edit.undo", json!({})),
+        Step::UndoTwo => run(t, "edit.undo", json!({"steps": 2})),
         Step::Redo => run(t, "edit.redo", json!({})),
         Step::OtherFont => {
             if t.app.session.documents().len() < 2 {
@@ -446,6 +460,17 @@ fn what_is_marked_written_opened_and_deleted_is_one_thing_after_every_step() {
         // It changes itself, alone and with all others.
         &[(Style("Medium"), "Medium"), (Move("Medium", 600.0), "Medium"), (Undo, "Medium"), (MoveAll, "Medium"), (Undo, "Medium")],
         &[(Style("Medium"), "Medium"), (Drag(1, 0), "Medium"), (Drag(2, 0), "Bold"), (Undo, "Bold"), (Drag(0, 2), "Medium")],
+        &[(Style("Medium"), "Medium"), (NameStyle("Medium", "Middle"), "Middle"), (Undo, "Medium"), (Redo, "Middle")],
+        // Another one comes to its place in the list, as two steps are taken back at once: nothing is picked.
+        &[
+            (Add, "Light"),
+            (Drop("Thin"), "Light"),
+            (AddStyle("Semi", 600.0), "Light"),
+            (Style("Semi"), "Semi"),
+            (UndoTwo, NONE),
+            (Go(300.0, 18.0), "Thin"),
+        ],
+        &[(AddAxis("slnt"), "slnt"), (DropAxis("slnt"), NONE), (AddAxis("wdth"), "wdth"), (UndoTwo, NONE), (Axis("slnt"), "slnt")],
         // One that is gone is no pick when it is back: Bold is marked by where one stands.
         &[(Style("Bold"), "Bold"), (Trash, NONE), (Go(100.0, 18.0), "Light"), (Undo, "Light")],
         // Elsewhere and back.
@@ -605,6 +630,8 @@ fn any_order_of_steps_leaves_one_thing_selected() {
         Axis("wght"),
         Axis("opsz"),
         AddAxis("wdth"),
+        AddAxis("slnt"),
+        UndoTwo,
         OrderAxes(1, 0),
         OrderAxes(0, 1),
         SwapAxes,

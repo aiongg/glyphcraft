@@ -10,13 +10,14 @@ pub fn only<T>(list: &[T], is: impl Fn(&T) -> bool) -> Option<usize> {
     found.next().is_none().then_some(first)
 }
 
-/// Where the one at the place `i` of `before` stands in `now`. In this order: at the same place, where no other one changed;
-/// the only equal one; the only one that is `called` as it is. `None` when none of these tells which one it is.
-pub fn followed<T: PartialEq>(before: &[T], now: &[T], i: usize, called: impl Fn(&T, &T) -> bool) -> Option<usize> {
+/// Where the one at the place `i` of `before` stands in `now`. In this order: at the same place, where no other one changed and
+/// the one there is still `akin` to it, since several steps taken back at once can put another one there; the only equal one;
+/// the only one that is `called` as it is. `None` when none of these tells which one it is.
+pub fn followed<T: PartialEq>(before: &[T], now: &[T], i: usize, called: impl Fn(&T, &T) -> bool, akin: impl Fn(&T, &T) -> bool) -> Option<usize> {
     let own = before.get(i)?;
     let others_stay = before.len() == now.len() && before.iter().zip(now).enumerate().all(|(nth, (a, b))| nth == i || a == b);
     if others_stay {
-        return Some(i);
+        return now.get(i).filter(|one| akin(one, own)).map(|_| i);
     }
     // One that is like another says nothing, in either list.
     let known = |is: &dyn Fn(&T) -> bool| only(before, is).and_then(|_| only(now, is));
@@ -33,8 +34,10 @@ mod tests {
         let list = |all: &[(&'static str, i32)]| all.to_vec();
         let before = list(&[("a", 1), ("b", 2), ("b", 3), ("", 4)]);
         let cases = [
-            // It changed, and nothing else.
-            (1, list(&[("a", 1), ("z", 9), ("b", 3), ("", 4)]), Some(1)),
+            // It got another value or another name, and nothing else changed. With both it is another one.
+            (1, list(&[("a", 1), ("b", 9), ("b", 3), ("", 4)]), Some(1)),
+            (1, list(&[("a", 1), ("z", 2), ("b", 3), ("", 4)]), Some(1)),
+            (1, list(&[("a", 1), ("z", 9), ("b", 3), ("", 4)]), None),
             // Another order; one before it is new, or gone.
             (0, list(&[("b", 2), ("b", 3), ("", 4), ("a", 1)]), Some(3)),
             (1, list(&[("n", 0), ("a", 1), ("b", 2), ("b", 3), ("", 4)]), Some(2)),
@@ -50,10 +53,11 @@ mod tests {
             (4, before.clone(), None),
         ];
         for (i, now, there) in cases {
-            assert_eq!(followed(&before, &now, i, |a, b| !a.0.is_empty() && a.0 == b.0), there, "{i} in {now:?}");
+            let called = |a: &(&str, i32), b: &(&str, i32)| !a.0.is_empty() && a.0 == b.0;
+            assert_eq!(followed(&before, &now, i, called, |a, b| a.0 == b.0 || a.1 == b.1), there, "{i} in {now:?}");
         }
         // Two that are equal can't be told apart once the order is another one.
         let twins = list(&[("a", 1), ("a", 1), ("b", 2)]);
-        assert_eq!(followed(&twins, &list(&[("b", 2), ("a", 1), ("a", 1)]), 0, |a, b| a.0 == b.0), None);
+        assert_eq!(followed(&twins, &list(&[("b", 2), ("a", 1), ("a", 1)]), 0, |a, b| a.0 == b.0, |_, _| true), None);
     }
 }
