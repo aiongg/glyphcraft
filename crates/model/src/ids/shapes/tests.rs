@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 use glyphcraft_geom::{CubicBez, ParamCurve as _};
 
 use super::*;
-use crate::{Background, Component, Family, NodeKind, plist};
+use crate::{Background, Component, Family, GlyphTable, NodeKind, plist};
 
 fn line(x: f64, y: f64) -> Node {
     Node::new(x, y, NodeKind::Line)
@@ -22,14 +22,18 @@ fn drawing(id: &str, size: f64) -> Layer {
     layer
 }
 
+/// A font that has no other glyph than this one.
+fn font_of(glyph: Glyph) -> Font {
+    Font { glyphs: GlyphTable::from_glyphs(vec![Arc::new(glyph)]), ..Font::new("Ids") }
+}
+
 /// A letter with two layers, whose ids are in different orders.
 fn opened() -> (Font, Ids) {
-    let mut font = Font::new("Ids");
     let mut second = drawing("m2", 70.0);
     second.shapes.swap(0, 1);
     let mut glyph = Glyph::new("Q");
     glyph.layers = vec![drawing("m1", 100.0), second];
-    font.glyphs.push(glyph);
+    let mut font = font_of(glyph);
     let mut ids = Ids::of_opened(&mut font, false);
     let before = font.clone();
     font.glyphs.get_mut("Q").unwrap().layers[1].shapes.swap(0, 1);
@@ -299,10 +303,12 @@ fn glyphs_that_swap_their_names_keep_their_ids() {
     before.glyphs.push(Glyph { name: "O".into(), ..Glyph::clone(font.glyphs.get("Q").unwrap()) });
     ids.number(&mut before, &font, &[]);
     let mut next = before.clone();
-    for (place, name) in [(0, "O"), (1, "Q")] {
-        let mut glyph = next.glyphs.get_mut_at(place).unwrap();
-        glyph.name = name.into();
-        path(&mut glyph.layers[0], 0).nodes.remove(0);
+    // By way of a third name: the table finds a glyph by its name only while no other one has it.
+    for (place, name) in [(0, "between"), (1, "Q"), (0, "O")] {
+        next.glyphs.get_mut_at(place).unwrap().name = name.into();
+    }
+    for name in ["O", "Q"] {
+        path(&mut next.glyphs.get_mut(name).unwrap().layers[0], 0).nodes.remove(0);
     }
     let rename = |from: &str, to: &str| Renamed { from: from.into(), to: to.into() };
     ids.number(&mut next, &before, &[rename("Q", "O"), rename("O", "Q")]);
@@ -543,12 +549,11 @@ fn a_node_that_became_one_with_another_is_that_one() {
 
 /// A letter with one layer that has these paths.
 fn letter_of(paths: &[Path]) -> (Font, Ids) {
-    let mut font = Font::new("Ids");
     let mut drawn = Layer::new("m1", 500.0);
     drawn.shapes = paths.iter().cloned().map(Shape::Path).collect();
     let mut glyph = Glyph::new("Q");
     glyph.layers = vec![drawn];
-    font.glyphs.push(glyph);
+    let mut font = font_of(glyph);
     let ids = Ids::of_opened(&mut font, false);
     (font, ids)
 }
