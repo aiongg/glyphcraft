@@ -17,14 +17,18 @@
 //! - When the document gets such a version, the field takes the default value, as an export does ([`set_format_version`]). A line
 //!   names the name that goes, and one that came from another language. A name goes by the version the document has, as a mask
 //!   does, and not by the one its kept values are in.
-//! - An edit of one of the places is one of both ([`follow_names`]).
+//! - An edit of one of the places is one of both ([`follow_names`]), and a field made empty leaves no default value.
+//! - Names that come from another document at once in both places are joined as an export of that document has them, by the
+//!   default value ([`follow_merged_names`]).
+//! - A document can still have two names: a UFO, which has places of its own in every version, or a native file of an earlier
+//!   build. They become one when it is saved as a `.glyphs` file ([`join_names`]), with a line.
 //! - Written in version 4, the property has the field ([`Name::written`]), whoever set it.
 //!
 //! For every other name of the font information version 2 has one place too ([`one_text`]).
 
 use std::sync::Arc;
 
-use glyphcraft_model::master_lists::{FAMILY_NAMES, default_at, default_text, other_languages};
+use glyphcraft_model::master_lists::{FAMILY_NAMES, default_at, default_text, is_default, other_languages, remove_default};
 use glyphcraft_model::{DEFAULT_LANGUAGE, Extra, Family, Font, Instance, Localized, Properties, Property, PropertyValue, is_ufo_family};
 
 use crate::usable_name;
@@ -59,9 +63,14 @@ impl Name {
         }
     }
 
+    /// The default value of the property, also one the field cannot hold.
+    fn default(self, properties: &Properties) -> Option<&str> {
+        properties.get(self.key()).and_then(default_text)
+    }
+
     /// The default value of the property, which an export takes before the field.
     pub(crate) fn stated(self, properties: &Properties) -> Option<&str> {
-        properties.get(self.key()).and_then(default_text).filter(|text| self.says(text))
+        self.default(properties).filter(|text| self.says(text))
     }
 
     /// The name of a version 4 file.
@@ -96,7 +105,17 @@ impl Name {
         out
     }
 
-    /// What the names of a document change when it gets format version `to`.
+    /// `properties` without a default value; other languages stay.
+    fn without_default(self, properties: &Properties) -> Properties {
+        let mut out = properties.clone();
+        if let Some(p) = out.0.iter_mut().find(|p| p.key == self.key()) {
+            remove_default(p);
+        }
+        out.0.retain(|p| p.key != self.key() || !matches!(&p.value, PropertyValue::Localized(values) if values.is_empty()));
+        out
+    }
+
+    /// What the names of a document change when it gets format version `to`, or is saved in it.
     fn change(self, field: &str, properties: &Properties, to: u32) -> Change {
         let mut change = Change::default();
         if to == 3 {
@@ -111,22 +130,41 @@ impl Name {
             if field.is_empty() {
                 change.field = self.in_property(properties).map(str::to_string);
                 change.from_other_language = change.field.is_some();
-            } else {
+            } else if self.in_property(properties) != Some(field) {
                 // One the field cannot hold, which the file has no other place for.
-                change.value_gone = properties.get(self.key()).and_then(default_text).map(str::to_string);
+                change.value_gone = self.default(properties).map(str::to_string);
             }
         }
         change
     }
 
     /// What an edit that left `field` and `properties` changes besides, so that both places say one name. A new field goes before
-    /// a new default value. `was` has the field and the properties before the edit.
-    fn joined(self, was: (&str, &Properties), field: &str, properties: &Properties) -> Option<Joined> {
-        let stated = self.stated(properties).filter(|stated| *stated != field)?;
-        if field != was.0 && !field.is_empty() {
-            return Some(Joined::Properties(self.with_default(properties, field)));
+    /// a new default value, but not in names of another document (`merged`), which [`join_names`] joins. `was` has the field and the
+    /// properties before the edit.
+    fn joined(self, was: (&str, &Properties), field: &str, properties: &Properties, merged: bool) -> Option<Joined> {
+        let default = self.default(properties).filter(|default| *default != field)?;
+        let (renamed, restated) = (field != was.0, self.default(was.1) != Some(default));
+        if renamed && !(restated && (merged || field.is_empty())) {
+            let properties = if field.is_empty() { self.without_default(properties) } else { self.with_default(properties, field) };
+            return Some(Joined::Properties(properties));
         }
-        (Some(stated) != self.stated(was.1)).then(|| Joined::Field(stated.to_string()))
+        (restated && !(renamed && merged) && self.says(default)).then(|| Joined::Field(default.to_string()))
+    }
+
+    /// Takes the texts in other languages that have the name `old` out of `before`, the properties before an edit, when the edit
+    /// gave them another default value (`now`): what follows a new name leaves a text alone that was not there before.
+    fn leave_languages(self, old: &str, before: &mut Properties, now: &Properties) {
+        let old = old.trim();
+        if old.is_empty() || self.default(now).is_none() || self.default(before) == self.default(now) {
+            return;
+        }
+        let has_name = |l: &Localized| match self {
+            Name::Family => l.value.starts_with(old),
+            Name::Style => l.value.trim() == old,
+        };
+        if let Some(PropertyValue::Localized(values)) = before.0.iter_mut().find(|p| p.key == self.key()).map(|p| &mut p.value) {
+            values.retain(|l| is_default(l) || !has_name(l));
+        }
     }
 }
 
@@ -150,32 +188,45 @@ struct Change {
 impl Change {
     /// The line for it. `whose` is empty for the family, else says which instance.
     fn line(&self, name: Name, whose: &str, field: &str, to: u32) -> Option<String> {
-        let key = name.key();
-        let what = if name == Name::Family { "the family name" } else { "the name" };
+        let (what, label) = if name == Name::Family { ("the family name", "Family Names") } else { ("the name", "Style Names") };
         if let Some(gone) = self.value_gone.as_deref().filter(|gone| !gone.trim().is_empty()) {
-            return Some(format!("{whose}the {key} field `{gone}`, which {what} `{field}` replaces"));
+            return Some(format!("{whose}{what} `{field}` replaces `{gone}` in {label}"));
         }
         let new = self.field.as_deref()?;
         if self.field_gone {
-            return Some(format!("{whose}{what} `{field}`, which the {key} field replaces with `{new}`"));
+            return Some(format!("{whose}{what} `{field}` is replaced by `{new}` from {label}"));
         }
-        let empty = || format!("{whose}{what} was empty and is `{new}` in version {to}, from the {key} field in another language");
+        let empty = || format!("{whose}{what} was empty and is `{new}` in version {to}, from another language in {label}");
         self.from_other_language.then(empty)
     }
 }
 
 /// Makes `to` the format version of a document, and its masks ([`crate::keep_mask_modes`]) and names what they are in that
-/// version. The other values it keeps stay in the form they have until they are written ([`crate::convert`]). Returns a line for each
-/// name that is lost or new.
+/// version. The other values it keeps stay in the form they have until they are written ([`crate::convert`]). Two names where the
+/// version has one place become one, also when the document had the version before ([`join_names`]). Returns a line for each name that
+/// is lost or new.
 pub fn set_format_version(font: &mut Font, to: u32) -> Vec<String> {
     let from = font.source.glyphs_version.unwrap_or(3);
     crate::keep_mask_modes(font, from, to);
     font.source.set_glyphs_version(to);
-    if from == to {
-        return Vec::new();
-    }
+    names_of_version(font, from)
+}
+
+/// Makes two names of the document one where its format version has one place, as an export names it. Returns a line for each name that
+/// is lost or new. For a document that is saved as a `.glyphs` file: a UFO keeps both places.
+pub fn join_names(font: &mut Font) -> Vec<String> {
+    let version = font.source.glyphs_version.unwrap_or(3);
+    names_of_version(font, version)
+}
+
+/// Gives the document, which had version `from`, the names of the version it has.
+fn names_of_version(font: &mut Font, from: u32) -> Vec<String> {
+    let to = font.source.glyphs_version.unwrap_or(3);
+    let change = |name: Name, field: &str, properties: &Properties| {
+        if from != to || name.is_one(to) { name.change(field, properties, to) } else { Change::default() }
+    };
     let mut out = Vec::new();
-    let family = Name::Family.change(&font.family_name, &font.info.properties, to);
+    let family = change(Name::Family, &font.family_name, &font.info.properties);
     out.extend(family.line(Name::Family, "", &font.family_name, to));
     if let Some(field) = family.field {
         font.family_name = field;
@@ -183,11 +234,11 @@ pub fn set_format_version(font: &mut Font, to: u32) -> Vec<String> {
     for at in 0..font.instances.len() {
         let Some(i) = font.instances.get(at) else { continue };
         let whose = format!("instance `{}`: ", if i.name.is_empty() { format!("#{}", at.saturating_add(1)) } else { i.name.clone() });
-        let kept = kept_key(i).filter(|_| from >= 4).map(str::to_string);
+        let kept = kept_key(i).filter(|_| from >= 4 && from != to).map(str::to_string);
         if let Some(gone) = kept.as_deref().filter(|gone| !gone.trim().is_empty() && *gone != i.name) {
             out.push(format!("{whose}another name the version {from} file had for it, `{gone}`"));
         }
-        let style = Name::Style.change(&i.name, &i.properties, to);
+        let style = change(Name::Style, &i.name, &i.properties);
         out.extend(style.line(Name::Style, &whose, &i.name, to));
         if kept.is_none() && style.field.is_none() {
             continue;
@@ -206,13 +257,41 @@ pub fn set_format_version(font: &mut Font, to: u32) -> Vec<String> {
 /// After an edit of a document whose format version has one place for a name: a new default value of the property is the name, and
 /// a new name is the default value. `before` is the font before the edit, with the instances at the places they have in `font`. A
 /// UFO has places of its own.
-pub fn follow_names(before: &Font, font: &mut Font) {
+///
+/// An edit of the default value leaves the other languages as they are: those with the old name are taken out of `before`, so that
+/// they do not count as names that follow the new one.
+pub fn follow_names(before: &mut Font, font: &mut Font) {
+    follow(before, font, false);
+}
+
+/// [`follow_names`] after a merge. Where both places of a name are new, and in an instance that was added, the default value is the
+/// name, as an export of the other document has it. Returns a line for each name that is lost or new.
+pub fn follow_merged_names(before: &mut Font, font: &mut Font) -> Vec<String> {
+    follow(before, font, true);
+    if is_ufo_family(font.source.format) { Vec::new() } else { join_names(font) }
+}
+
+/// Names a new copy of an instance in the places its original has its name in.
+pub fn name_copy(copy: &mut Instance, name: &str) {
+    copy.extra.remove(Family::Glyphs, KEY);
+    let listed = copy.properties.get(STYLE_NAMES).is_some();
+    if listed {
+        copy.properties = Name::Style.with_default(&copy.properties, name);
+    }
+    if !listed || !copy.name.is_empty() {
+        copy.name = name.to_string();
+    }
+}
+
+fn follow(before: &mut Font, font: &mut Font, merged: bool) {
     let version = font.source.glyphs_version.unwrap_or(3);
     if is_ufo_family(font.source.format) {
         return;
     }
     if Name::Family.is_one(version) {
-        match Name::Family.joined((before.family_name.as_str(), &before.info.properties), &font.family_name, &font.info.properties) {
+        let joined = Name::Family.joined((before.family_name.as_str(), &before.info.properties), &font.family_name, &font.info.properties, merged);
+        Name::Family.leave_languages(&before.family_name, &mut Arc::make_mut(&mut before.info).properties, &font.info.properties);
+        match joined {
             Some(Joined::Field(name)) => font.family_name = name,
             Some(Joined::Properties(properties)) => Arc::make_mut(&mut font.info).properties = properties,
             None => {}
@@ -223,8 +302,14 @@ pub fn follow_names(before: &Font, font: &mut Font) {
     }
     for at in 0..font.instances.len() {
         let (Some(old), Some(now)) = (before.instances.get(at), font.instances.get(at)) else { continue };
-        let joined = Name::Style.joined((old.name.as_str(), &old.properties), &now.name, &now.properties);
+        let joined = Name::Style.joined((old.name.as_str(), &old.properties), &now.name, &now.properties, merged);
         let renamed = now.name != old.name || matches!(joined, Some(Joined::Field(_)));
+        if old.properties != now.properties
+            && let Some(old) = Arc::make_mut(&mut before.instances).get_mut(at)
+        {
+            let name = old.name.clone();
+            Name::Style.leave_languages(&name, &mut old.properties, &now.properties);
+        }
         // A name under the key of the older versions, which the file has all the same, is the old one.
         let stale = renamed && kept_key(now).is_some();
         if joined.is_none() && !stale {

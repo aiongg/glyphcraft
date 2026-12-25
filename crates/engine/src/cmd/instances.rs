@@ -622,7 +622,7 @@ fn duplicate(s: &mut Session, v: &Value) -> Result<Value> {
             // An id names one entry.
             copy.id = None;
             let name = copy_name(target::instance_name(&copy), &mut taken, &mut numbers);
-            set_copy_name(&mut copy, name);
+            glyphcraft_io_glyphs::name_copy(&mut copy, &name);
             unlink_copy(&mut copy);
             warnings.extend(warn::style_name(font, &copy));
             copies.push((k, copy));
@@ -693,18 +693,6 @@ fn copy_name(name: &str, taken: &mut HashSet<String>, numbers: &mut HashMap<Stri
         if taken.insert(candidate.clone()) {
             return candidate;
         }
-    }
-}
-
-/// Names a copy where its original's name is read from: the `styleNames` property when it has
-/// one (its default language), and the name field when that is in use.
-fn set_copy_name(inst: &mut Instance, name: String) {
-    let listed = inst.properties.get("styleNames").is_some();
-    if listed {
-        inst.properties.set("styleNames", &name, true);
-    }
-    if !listed || !inst.name.is_empty() {
-        inst.name = name;
     }
 }
 

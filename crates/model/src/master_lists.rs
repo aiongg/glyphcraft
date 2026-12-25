@@ -68,7 +68,8 @@ fn is_on(p: &Param, name: &str) -> bool {
     !p.disabled && p.name == name
 }
 
-fn is_default(l: &Localized) -> bool {
+/// Whether a text of a name is for all languages.
+pub fn is_default(l: &Localized) -> bool {
     DEFAULT_LANGUAGES.contains(&l.language.as_str())
 }
 
