@@ -882,17 +882,24 @@ mod tests {
 
     #[test]
     fn arrow_keys_move_an_aligned_component_only_on_its_free_axis() {
-        // Alone on the layer with the default alignment: aligned in both directions.
+        // A second one beside it: aligned in both directions.
         let mut s = component_session(false, Alignment::Default);
+        run(&mut s, "glyph.addComponent", json!({"glyph": "A", "component": "B"}));
         let e = refused(&mut s, json!({"glyph": "A", "shapes": [0], "dx": 10, "dy": 10}));
         assert!(e.contains("aligned automatically"), "{e}");
 
+        // Alone on the layer, one with the default alignment keeps its height, as a horizontal one does.
+        for alignment in [Alignment::Default, Alignment::Horizontal] {
+            let mut s = component_session(false, alignment);
+            let (x, y) = component_xy(&s);
+            run(&mut s, "selection.move", json!({"glyph": "A", "shapes": [0], "dx": 10, "dy": 20}));
+            assert_eq!(component_xy(&s), (x, y + 20.0), "only y changes: {alignment:?}");
+            let e = refused(&mut s, json!({"glyph": "A", "shapes": [0], "dx": 10, "dy": 0}));
+            assert!(e.contains("moves only up and down"), "{alignment:?}: {e}");
+        }
+
         let mut s = component_session(false, Alignment::Horizontal);
-        let (x, y) = component_xy(&s);
-        run(&mut s, "selection.move", json!({"glyph": "A", "shapes": [0], "dx": 10, "dy": 20}));
-        assert_eq!(component_xy(&s), (x, y + 20.0), "only y changes");
-        let e = refused(&mut s, json!({"glyph": "A", "shapes": [0], "dx": 10, "dy": 0}));
-        assert!(e.contains("moves only up and down"), "{e}");
+        let (x, _) = component_xy(&s);
         // selection.setPosition follows the same rule.
         run(&mut s, "selection.setPosition", json!({"glyph": "A", "shapes": [0], "x": 500, "y": 300}));
         assert_eq!(component_xy(&s), (x, 300.0));
