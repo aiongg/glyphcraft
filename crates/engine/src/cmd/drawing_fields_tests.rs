@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 use crate::Session;
 
 fn hint(text: &str) -> Hint {
-    Hint { family: Family::Glyphs, value: parse_value(text).unwrap() }
+    Hint::new(Family::Glyphs, parse_value(text).unwrap())
 }
 
 fn image(x: f64, y: f64) -> Image {
@@ -57,7 +57,16 @@ fn everything() -> Font {
         l.width = 600.0;
         l.shapes = vec![Shape::Path(front), placed(24.0, 40.0), Shape::Image(Box::new(image(22.0, 44.0)))];
         l.anchors = vec![Anchor::new("top", 150.0, 700.0)];
-        let note = |x: f64, y: f64| Annotation { kind: "Text".into(), x, y, angle: 30.0, text: None, width: 36.0, extra: Default::default() };
+        let note = |x: f64, y: f64| Annotation {
+            id: Default::default(),
+            kind: "Text".into(),
+            x,
+            y,
+            angle: 30.0,
+            text: None,
+            width: 36.0,
+            extra: Default::default(),
+        };
         l.info = Rare::new(LayerInfo {
             vert_width: Some(1000.0),
             vert_origin: Some(120.0),

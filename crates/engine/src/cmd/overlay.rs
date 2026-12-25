@@ -218,7 +218,7 @@ fn placed(p: &Params, src: &Source, name: &str, budget: &mut usize) -> Result<Op
     // Caps and corners are fitted as the outline draws them.
     let cornered = glyphcraft_model::attach::fit_layer(&src.font, layer).ok().flatten().map(|f| f.shapes);
     let shapes = cornered.as_deref().unwrap_or(&layer.shapes);
-    let (flat, _) = super::decompose::decompose_where(&src.font, layer, shapes, |_: &str| true)
+    let flat = super::decompose::decompose_where(&src.font, layer, shapes, |_: &str| true)
         .map_err(|e| p.bad(format!("glyph `{name}` of `{}`: {e}", src.title)))?;
     let far = || p.bad(format!("glyph `{name}` of `{}` would have points beyond ±{MAX_COORDINATE}", src.title));
     let mut out = Vec::with_capacity(flat.len());

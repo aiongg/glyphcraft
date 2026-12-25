@@ -11,8 +11,12 @@ use std::cell::Cell;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::{Arc, Weak};
 
+use glyphcraft_components::AnchorCache;
+use glyphcraft_components::align::derives_width_cached;
+use glyphcraft_components::propagate::PROPAGATE_ANCHORS_PARAM;
+use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::shown_metrics::italic_entries;
-use glyphcraft_model::{Axes, Defs, Font, FontInfo, Glyph, Layer, MAX_COMPONENT_DEPTH, Master, MetricDef, Shape};
+use glyphcraft_model::{Axes, Defs, Font, FontInfo, Glyph, Layer, MAX_COMPONENT_DEPTH, Master, MetricDef, Shape, param_flag};
 
 use crate::aligned::{alignment_off, derived_field, is_derived_field};
 use crate::eval::{Collect, Ctx, EvalError, LayerBounds, Read, centres_in_width, effective_key};
@@ -79,16 +83,17 @@ fn scan_into<'a>(ctx: &mut Ctx<'a>, glyph: &'a Glyph, out: &mut Vec<Finding>, ow
         if !scanned(ctx, layer) {
             continue;
         }
-        let aligned = ctx.derives(layer);
         for field in Field::ALL {
+            let Some((scope, text)) = effective_key(glyph, layer, field) else { continue };
             // Alignment sets these metrics and applies their offset keys itself.
-            if aligned && is_derived_field(field) {
+            if ctx.derived_field(glyph, layer, field) {
                 continue;
             }
-            let Some((scope, text)) = effective_key(glyph, layer, field) else { continue };
             let problem = match check(ctx, own, glyph, (index, layer), field, scope, text) {
                 Ok(None) => continue,
                 Ok(Some(p)) => p,
+                // Nothing to compare with: alignment leaves the components in their place.
+                Err(EvalError::NothingToOffset(_)) => continue,
                 Err(EvalError::Unlinked(name)) => Problem::Unlinked { glyph: name },
                 Err(e) => Problem::Error(e),
             };
@@ -116,25 +121,25 @@ fn check<'a>(
 /// Whether the key of `field` on `layer` of `glyph` gives the layer's metric, as the scan judges it: within the layer's
 /// tolerance, and always on a field automatic alignment derives, whose offset keys alignment applies itself. `None`
 /// without a key, or when the key has no value or the layer no such metric.
-pub fn in_sync_with(font: &Font, interp: Option<&dyn LayerAt>, glyph: &Glyph, layer: &Layer, field: Field) -> Option<bool> {
+pub fn in_sync_with(font: &Font, data: &GlyphData, interp: Option<&dyn LayerAt>, glyph: &Glyph, layer: &Layer, field: Field) -> Option<bool> {
     let (scope, text) = effective_key(glyph, layer, field)?;
-    if derived_field(font, layer, field) {
+    if derived_field(font, data, glyph, layer, field) {
         return Some(true);
     }
-    let mut ctx = Ctx::new(font).interpolating(interp);
+    let mut ctx = Ctx::new(font, data).interpolating(interp);
     ctx.metric(glyph, layer, field).ok().flatten()?;
     check(&mut ctx, &mut Own::none(), glyph, (0, layer), field, scope, text).ok().map(|problem| problem.is_none())
 }
 
-/// Every key of the font that is out of sync, unlinked or in error, in glyph order.
-pub fn scan(font: &Font) -> Vec<Finding> {
-    scan_with(font, None)
+/// Every key of the font that is out of sync, unlinked or in error, in glyph order. `data` is the document's glyph data.
+pub fn scan(font: &Font, data: &GlyphData) -> Vec<Finding> {
+    scan_with(font, data, None)
 }
 
 /// [`scan`], where keys on intermediate layers read referenced glyphs interpolated by `interp`
 /// ([`crate::reference`]).
-pub fn scan_with(font: &Font, interp: Option<&dyn LayerAt>) -> Vec<Finding> {
-    let mut ctx = Ctx::new(font).interpolating(interp);
+pub fn scan_with(font: &Font, data: &GlyphData, interp: Option<&dyn LayerAt>) -> Vec<Finding> {
+    let mut ctx = Ctx::new(font, data).interpolating(interp);
     let mut out = Vec::new();
     for g in font.glyphs.as_arcs() {
         scan_into(&mut ctx, g, &mut out, &mut Own::none());
@@ -143,14 +148,14 @@ pub fn scan_with(font: &Font, interp: Option<&dyn LayerAt>) -> Vec<Finding> {
 }
 
 /// [`scan`] for one glyph.
-pub fn scan_glyph(font: &Font, glyph: &Glyph) -> Vec<Finding> {
-    scan_glyph_with(font, None, glyph)
+pub fn scan_glyph(font: &Font, data: &GlyphData, glyph: &Glyph) -> Vec<Finding> {
+    scan_glyph_with(font, data, None, glyph)
 }
 
 /// [`scan_glyph`] with interpolation, as [`scan_with`].
-pub fn scan_glyph_with(font: &Font, interp: Option<&dyn LayerAt>, glyph: &Glyph) -> Vec<Finding> {
+pub fn scan_glyph_with(font: &Font, data: &GlyphData, interp: Option<&dyn LayerAt>, glyph: &Glyph) -> Vec<Finding> {
     let mut out = Vec::new();
-    scan_into(&mut Ctx::new(font).interpolating(interp), glyph, &mut out, &mut Own::none());
+    scan_into(&mut Ctx::new(font, data).interpolating(interp), glyph, &mut out, &mut Own::none());
     out
 }
 
@@ -161,7 +166,7 @@ pub fn scan_glyph_with(font: &Font, interp: Option<&dyn LayerAt>, glyph: &Glyph)
 /// components, and every name a key looked up, found or not. A renamed glyph counts as one name
 /// removed and one added.
 ///
-/// An edit that only moves points or sets widths and vertical metrics ([`Edit::Metrics`]) changes
+/// An edit that only moves points or anchors or sets widths and vertical metrics ([`Edit::Metrics`]) changes
 /// no key, chain or component, so of the glyphs that read the edited one only those that read a
 /// metric with another value now are scanned again, and what they depend on stays as it was. Any
 /// other edit scans every reader again. A glyph scanned again reuses its own measured metrics
@@ -169,7 +174,8 @@ pub fn scan_glyph_with(font: &Font, interp: Option<&dyn LayerAt>, glyph: &Glyph)
 /// layer are kept while its glyph's `Arc` and what it shows stay. A change to the axes, the
 /// masters, the metrics or the units per em, or of the font's Disable Automatic Alignment option
 /// or `italicAngle` parameters,
-/// recomputes everything; with interpolation ([`SyncCache::update_with`]) so does a change to the
+/// recomputes everything, and so does other glyph data or a change to whether components pass on their anchors, which
+/// decide with the categories of the glyphs what alignment sets; with interpolation ([`SyncCache::update_with`]) so does a change to the
 /// font info (where the designspace's parameters live) or to whether it interpolates.
 ///
 /// A key on an intermediate layer that reads a glyph interpolated there reads all of that glyph's
@@ -186,6 +192,8 @@ pub struct SyncCache {
     units_per_em: u16,
     /// The font's Disable Automatic Alignment option at the last update.
     alignment_off: bool,
+    /// The glyph data of the last update.
+    data: Option<GlyphData>,
     entries: HashMap<String, Kept>,
     /// Glyph name → the glyphs whose results read it or looked it up.
     readers: HashMap<String, HashSet<String>>,
@@ -203,13 +211,28 @@ enum Edit {
     Any,
 }
 
+/// Whether components pass on their anchors by the font's parameter for it.
+fn passes_anchors_on(info: &FontInfo) -> bool {
+    info.params.get(PROPAGATE_ANCHORS_PARAM).and_then(param_flag).unwrap_or(true)
+}
+
 fn edit(old: &Glyph, new: &Glyph) -> Edit {
     let mut outline = false;
-    if old.layers.len() != new.layers.len() || old.info.metrics_keys != new.info.metrics_keys || old.info.parts != new.info.parts {
+    // What a glyph is decides whether alignment sets the metrics of those that show it.
+    let is = |g: &Glyph| (g.info.category.clone(), g.info.sub_category.clone(), g.unicodes.clone());
+    if old.layers.len() != new.layers.len()
+        || old.info.metrics_keys != new.info.metrics_keys
+        || old.info.parts != new.info.parts
+        || is(old) != is(new)
+    {
         return Edit::Any;
     }
     for (a, b) in old.layers.iter().zip(&new.layers) {
         if a.id != b.id || a.master != b.master || a.info.attrs != b.info.attrs || a.info.metrics_keys != b.info.metrics_keys {
+            return Edit::Any;
+        }
+        // An anchor holds a component by its name, wherever it is.
+        if !a.anchors.iter().map(|anchor| &anchor.name).eq(b.anchors.iter().map(|anchor| &anchor.name)) {
             return Edit::Any;
         }
         if a.shapes == b.shapes {
@@ -297,23 +320,26 @@ fn shows(font: &Font, glyph: &Glyph) -> Vec<String> {
 }
 
 impl SyncCache {
-    /// Brings the cache up to date with `font`.
-    pub fn update(&mut self, font: &Arc<Font>) {
-        self.update_with(font, None);
+    /// Brings the cache up to date with `font`. `data` is the document's glyph data.
+    pub fn update(&mut self, font: &Arc<Font>, data: &GlyphData) {
+        self.update_with(font, data, None);
     }
 
     /// [`SyncCache::update`], where keys on intermediate layers read referenced glyphs
     /// interpolated by `interp` ([`crate::reference`]).
-    pub fn update_with(&mut self, font: &Arc<Font>, interp: Option<&dyn LayerAt>) {
+    pub fn update_with(&mut self, font: &Arc<Font>, data: &GlyphData, interp: Option<&dyn LayerAt>) {
         let interpolating = interp.is_some();
-        if std::ptr::eq(self.font.as_ptr(), Arc::as_ptr(font)) && self.interpolating == interpolating {
+        let same_data = self.data.as_ref().is_some_and(|d| d.is_same(data));
+        if std::ptr::eq(self.font.as_ptr(), Arc::as_ptr(font)) && self.interpolating == interpolating && same_data {
             return;
         }
         let same = self.interpolating == interpolating
+            && same_data
             && self.axes.as_ref().is_some_and(|a| a.shares(&font.axes))
             && (!interpolating || self.info.as_ref().is_some_and(|i| Arc::ptr_eq(i, &font.info)))
             // The font's `italicAngle` entries set the angle sidebearings are measured at.
             && self.info.as_ref().is_some_and(|i| Arc::ptr_eq(i, &font.info) || italic_entries(&i.params) == italic_entries(&font.info.params))
+            && self.info.as_ref().is_some_and(|i| passes_anchors_on(i) == passes_anchors_on(&font.info))
             && self.masters.as_ref().is_some_and(|m| Arc::ptr_eq(m, &font.masters))
             && self.metrics.as_ref().is_some_and(|m| m.shares(&font.metrics))
             && self.units_per_em == font.units_per_em
@@ -373,7 +399,7 @@ impl SyncCache {
         if !touched.is_empty() || !reshaped.is_empty() {
             self.bounds.forget_composites();
         }
-        let mut ctx = Ctx::with_bounds(font, std::mem::take(&mut self.bounds)).interpolating(interp);
+        let mut ctx = Ctx::with_bounds(font, data, std::mem::take(&mut self.bounds)).interpolating(interp);
         // The glyphs whose findings change without what they depend on changing. A glyph that
         // measured nothing of its own has no such record and is scanned as a new one is.
         let mut again: HashSet<String> = HashSet::new();
@@ -456,6 +482,7 @@ impl SyncCache {
         self.metrics = Some(font.metrics.clone());
         self.units_per_em = font.units_per_em;
         self.alignment_off = alignment_off(font);
+        self.data = Some(data.clone());
         self.font = Arc::downgrade(font);
     }
 
@@ -522,26 +549,26 @@ fn writers(field: Field) -> &'static [Field] {
 /// and a metric comes after the ones of its own layer that would change it again (the width after
 /// the left sidebearing), so that Update Metrics settles a chain in one run. Otherwise the given
 /// order is kept; slots in a cycle come last, in the given order. A slot given twice appears once.
-pub fn update_order(font: &Font, slots: &[Slot]) -> Vec<Slot> {
-    update_order_with(font, slots, None)
+pub fn update_order(font: &Font, data: &GlyphData, slots: &[Slot]) -> Vec<Slot> {
+    update_order_with(font, data, slots, None)
 }
 
 /// [`update_order`], where a key on an intermediate layer that reads a glyph interpolated by
 /// `interp` comes after the metrics in `slots` of every layer of that glyph.
-pub fn update_order_with(font: &Font, slots: &[Slot], interp: Option<&dyn LayerAt>) -> Vec<Slot> {
-    order(font, slots, interp, false).concat()
+pub fn update_order_with(font: &Font, data: &GlyphData, slots: &[Slot], interp: Option<&dyn LayerAt>) -> Vec<Slot> {
+    order(font, data, slots, interp, false).concat()
 }
 
 /// [`update_order_with`] in batches, for a caller that aligns the composites again between them. A slot whose key reads
 /// a layer automatic alignment derives ([`crate::aligned`]) is in a batch after the ones that set the sidebearings and
 /// the width of the glyphs that layer shows, so it reads what alignment makes of them. Slots that need no alignment come
 /// in the earliest batch they can, which keeps the batches as few as the longest chain of such reads.
-pub fn update_batches_with(font: &Font, slots: &[Slot], interp: Option<&dyn LayerAt>) -> Vec<Vec<Slot>> {
-    order(font, slots, interp, true)
+pub fn update_batches_with(font: &Font, data: &GlyphData, slots: &[Slot], interp: Option<&dyn LayerAt>) -> Vec<Vec<Slot>> {
+    order(font, data, slots, interp, true)
 }
 
 /// The batches of [`update_batches_with`]; one, in the order of [`update_order_with`], without `aligns`.
-fn order(font: &Font, slots: &[Slot], interp: Option<&dyn LayerAt>, aligns: bool) -> Vec<Vec<Slot>> {
+fn order(font: &Font, data: &GlyphData, slots: &[Slot], interp: Option<&dyn LayerAt>, aligns: bool) -> Vec<Vec<Slot>> {
     let mut index: HashMap<(&str, &str, Field), usize> = HashMap::new();
     let mut unique: Vec<&Slot> = Vec::new();
     for s in slots {
@@ -571,10 +598,11 @@ fn order(font: &Font, slots: &[Slot], interp: Option<&dyn LayerAt>, aligns: bool
     let mut derived: HashMap<(&str, &str), Vec<usize>> = HashMap::new();
     // The slots that read what alignment sets.
     let mut reads_aligned = vec![false; unique.len()];
+    let mut anchors = AnchorCache::new(data);
     for (i, s) in unique.iter().enumerate() {
         let Some((r, layers, f)) = reads(font, s, interp.is_some()) else { continue };
         for rl in layers {
-            if aligns && derived_field(font, rl, f) {
+            if aligns && is_derived_field(f) && derives_width_cached(font, r, rl, &mut anchors) {
                 if let Some(aligned) = reads_aligned.get_mut(i) {
                     *aligned = true;
                 }

@@ -13,6 +13,7 @@ use crate::{Clock, DocState, EngineError, Result, Session, glyph_data, settings}
 /// whose filters need one is refused as without the module.
 pub struct Detached {
     font: Arc<Font>,
+    ids: glyphcraft_model::Ids,
     path: Option<PathBuf>,
     title: String,
     glyph_data: glyph_data::CustomData,
@@ -49,6 +50,7 @@ impl Session {
     fn detach(&self, doc: &DocState) -> Detached {
         Detached {
             font: Arc::clone(&doc.font),
+            ids: doc.ids,
             path: doc.path.clone(),
             title: doc.title.clone(),
             glyph_data: doc.glyph_data.clone(),
@@ -77,7 +79,7 @@ impl Detached {
         s.clock = self.clock;
         s.export_outside = self.export_outside;
         s.assets.looks = crate::kept_files::KeptLooks::telling(self.written);
-        s.push_document(Arc::unwrap_or_clone(self.font), None);
+        s.push_numbered_document(Arc::unwrap_or_clone(self.font), self.ids, None);
         if let Ok(doc) = s.doc_mut() {
             doc.path = self.path;
             doc.title = self.title;

@@ -740,7 +740,7 @@ mod tests {
             p.info.attrs.stroke_width = Some(Dimension::Expression(" 20".into()));
             p.info.attrs.stroke_height = Some(Dimension::Expression("w * 2".into()));
             node_width::set(&mut p.nodes[1], Some([10.0, 0.0])).unwrap();
-            l.shapes.push(Shape::Raw(RawShape { family: Family::Glyphs, value: raw }));
+            l.shapes.push(Shape::Raw(RawShape::new(Family::Glyphs, raw)));
         }
         let big = scale_font(&font, 2000).unwrap();
         let shapes = &big.glyph("A").unwrap().layer("m01").unwrap().shapes;
@@ -771,7 +771,7 @@ mod tests {
         }
         let mut place = glyphcraft_plist::Dict::new();
         place.insert("place", Value::String(Str::new("{10, 21}")));
-        let hint = Hint { family: glyphcraft_model::Family::Glyphs, value: Value::Dict(place) };
+        let hint = Hint::new(glyphcraft_model::Family::Glyphs, Value::Dict(place));
         font.glyph_mut("A").unwrap().layer_mut("m01").unwrap().info.hints.push(hint);
         let big = scale_font(&font, 2000).unwrap();
         assert_eq!(big.info.params.get("typoAscender"), Some(&Value::Number(Number::int(200))));
@@ -815,7 +815,7 @@ mod tests {
     }
 
     fn raw(text: &str) -> Shape {
-        Shape::Raw(RawShape { family: Family::Glyphs, value: glyphcraft_plist::openstep::parse_value(text).unwrap() })
+        Shape::Raw(RawShape::new(Family::Glyphs, glyphcraft_plist::openstep::parse_value(text).unwrap()))
     }
 
     #[test]

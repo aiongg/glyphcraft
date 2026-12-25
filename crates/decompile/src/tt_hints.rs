@@ -337,6 +337,7 @@ mod tests {
         {
             let mut c = f.glyph_mut("Hcomp").unwrap();
             c.layers[0].shapes = vec![Shape::Component(Component {
+                id: Default::default(),
                 glyph: "H".into(),
                 transform: Transform::Matrix([1.0, 0.0, 0.0, 1.0, 20.0, 0.0]),
                 info: Default::default(),

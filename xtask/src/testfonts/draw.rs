@@ -94,7 +94,7 @@ pub fn param(name: &str, value: &str) -> Param {
 
 /// A hint stored as a format version 3 hint dictionary.
 pub fn hint(text: &str) -> Hint {
-    Hint { family: glyphcraft_engine::model::Family::Glyphs, value: pv(text) }
+    Hint::new(glyphcraft_engine::model::Family::Glyphs, pv(text))
 }
 
 pub fn instance(name: &str, location: &[f64]) -> Instance {

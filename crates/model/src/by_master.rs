@@ -127,7 +127,7 @@ mod tests {
             };
             let masters = lists.iter().enumerate().map(master).collect();
             font.masters = Arc::new(masters);
-            Ids::default().number(&mut font, None);
+            Ids::of_opened(&mut font, false);
             font
         }
 
@@ -209,15 +209,14 @@ mod tests {
 
         fn has_a_number_of_its_own_after_undo(&self) {
             let mut before = self.font(&["a", "b"], &[&[1.0, 2.0]]);
-            let mut ids = Ids::default();
-            ids.number(&mut before, None);
+            let mut ids = Ids::of_opened(&mut before, false);
             for expected in [3, 4] {
                 // One is added with a value, and undo takes it back.
                 let mut next = before.clone();
                 K::defs_mut(&mut next).edit().push((self.def)("d"));
                 let id = K::defs(&next)[2].id();
                 K::values_mut(&mut Arc::make_mut(&mut next.masters)[0]).set(id, (self.value)(9.0));
-                ids.number(&mut next, Some(&before));
+                ids.number(&mut next, &before, &[]);
                 assert_eq!(K::defs(&next)[2].id().number(), expected);
                 assert_eq!(self.lists(&next), [[1.0, 2.0, 9.0]], "the value goes along");
             }

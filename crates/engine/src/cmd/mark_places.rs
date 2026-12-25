@@ -390,11 +390,11 @@ fn add_mark(s: &mut Session, v: &Value) -> Result<Value> {
     skipped.extend(kept);
     skipped.extend(given.skipped);
     if !(given.added.is_empty() && given.changed.is_empty()) {
-        s.edit("Add Accent", |f| {
+        s.edit_told("Add Accent", |f, told| {
             *f = given.font;
+            hints.into_iter().for_each(|(glyph, layer, report)| told.hints_kept(&glyph, &layer, report));
             Ok(())
         })?;
-        s.hints_renumbered(hints);
     }
     let told =
         |list: Vec<(String, String)>| -> Vec<Value> { list.into_iter().map(|(glyph, reason)| json!({"glyph": glyph, "reason": reason})).collect() };
