@@ -11,6 +11,7 @@ use serde_json::{Value, json};
 use super::axis::{self, APART, Axis};
 use super::edit::{batch, step};
 use super::family::{Family, Style};
+use super::lists::Pick;
 use super::{Weights, WeightsWords, fill};
 use crate::app::plain_text;
 use crate::places::PlaceCx;
@@ -191,6 +192,7 @@ impl Weights {
         let tag = family.along.and_then(|i| cx.view.doc.font.axes.get(i)).map(|a| a.tag.clone());
         if let Some(tag) = tag.filter(|_| pressed == 0) {
             self.finish(cx);
+            self.keep(style.instance.map(Pick::Style).as_ref(), cx);
             cx.edit(batch(
                 WeightsWords::english().take_places.as_str(),
                 vec![step("font.instance.setPlaces", json!({ "axis": tag, "moves": moves }))],

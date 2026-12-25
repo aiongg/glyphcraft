@@ -4,7 +4,8 @@
 use serde_json::json;
 
 use super::super::columns::Source;
-use super::super::lists::{Listing, Pick, Tab};
+use super::super::lists::{Pick, Tab};
+use super::super::pick::tests::{View as Screen, pass, put};
 use super::*;
 use crate::places::frame::arrange::Beside;
 use crate::places::testing::{go, optical};
@@ -38,19 +39,11 @@ fn window(linked: bool) -> TestApp {
     t
 }
 
-fn pass<R>(t: &mut TestApp, f: impl FnOnce(&mut PlaceCx<'_>) -> R) -> R {
-    let mut places = t.app.places.take().unwrap();
-    places.read(&mut t.app);
-    let out = places.with(&mut t.app, true, |_, cx| f(cx)).unwrap();
-    t.app.places = Some(places);
-    out
-}
-
 /// The view of a letter with every weight, once it knows what is wrong with n.
-fn letter_view(t: &mut TestApp) -> Weights {
-    let mut view = Weights { mode: Mode::Letter, show: Show::Every, ..Weights::default() };
+fn letter_view(t: &mut TestApp) -> Screen {
+    let view = put(t, Weights { mode: Mode::Letter, show: Show::Every, ..Weights::default() });
     for _ in 0..100 {
-        if !pass(t, |cx| view.faults.work(cx)) {
+        if !pass(t, |cx| view.borrow_mut().faults.work(cx)) {
             return view;
         }
     }
@@ -58,8 +51,9 @@ fn letter_view(t: &mut TestApp) -> Weights {
 }
 
 /// The held column, after everything that asks for it agreed: its place, its layer, and whether it was chosen.
-fn held(view: &Weights, t: &mut TestApp, note: &str) -> (Vec<f64>, Option<String>, bool) {
+fn held(view: &Screen, t: &mut TestApp, note: &str) -> (Vec<f64>, Option<String>, bool) {
     pass(t, |cx| {
+        let view = view.borrow();
         let list = view.columns(cx);
         let marked = &list[view.column_at(&list, cx).unwrap()];
         let column = view.held_column(cx).unwrap();
@@ -79,8 +73,8 @@ fn held(view: &Weights, t: &mut TestApp, note: &str) -> (Vec<f64>, Option<String
 fn what_is_marked_measured_and_opened_is_one_drawing() {
     for linked in [true, false] {
         let mut t = window(linked);
-        let mut view = letter_view(&mut t);
-        let list = pass(&mut t, |cx| view.columns(cx));
+        let view = letter_view(&mut t);
+        let list = pass(&mut t, |cx| view.borrow().columns(cx));
         let has = |is: &dyn Fn(&Column) -> bool| assert!(list.iter().any(is), "{list:?}");
         has(&|c| c.row.is_some() && matches!(c.source, Source::Drawn(_)));
         has(&|c| c.row.is_some() && matches!(c.source, Source::Only(_)));
@@ -91,7 +85,7 @@ fn what_is_marked_measured_and_opened_is_one_drawing() {
             let there = column.weight.location.clone();
             let layer = column.layer().map(str::to_string);
             let begin = pass(&mut t, |cx| cx.stand());
-            pass(&mut t, |cx| view.select_column(column, cx));
+            pass(&mut t, |cx| view.borrow_mut().select_column(column, cx));
             assert_eq!(held(&view, &mut t, &note), (there.clone(), layer.clone(), true), "{note}");
             if let Source::Only(id) = &column.source {
                 let own = t.app.session.font().unwrap().glyph("n").unwrap().layers.iter().find(|layer| layer.id == *id).unwrap().clone();
@@ -115,9 +109,12 @@ fn what_is_marked_measured_and_opened_is_one_drawing() {
             let other = held(&view, &mut t, &format!("{note}, in o"));
             assert_ne!(other.1.as_deref().map(|id| id.starts_with("own")), Some(true), "{note}");
             // A selection of the letter view is none in the lists.
-            view.mode = Mode::Masters;
-            pass(&mut t, |cx| assert_eq!((view.row_at(cx), view.selected_drawing(cx)), (cx.view.weight, (None, None)), "{note}"));
-            view.mode = Mode::Letter;
+            view.borrow_mut().mode = Mode::Masters;
+            pass(&mut t, |cx| {
+                let view = view.borrow();
+                assert_eq!((view.row_at(cx), view.selected_drawing(cx)), (cx.view.weight, (None, None)), "{note}");
+            });
+            view.borrow_mut().mode = Mode::Letter;
             pass(&mut t, |cx| {
                 cx.hold("n");
                 if !cx.is_led() {
@@ -132,17 +129,17 @@ fn what_is_marked_measured_and_opened_is_one_drawing() {
 #[test]
 fn a_drawing_beside_the_row_shows_while_it_is_selected() {
     let mut t = window(true);
-    let mut view = letter_view(&mut t);
-    let shows = |view: &Weights, t: &mut TestApp| pass(t, |cx| view.columns(cx).iter().any(|column| column.layer() == Some("m05")));
+    let view = letter_view(&mut t);
+    let shows = |view: &Screen, t: &mut TestApp| pass(t, |cx| view.borrow().columns(cx).iter().any(|column| column.layer() == Some("m05")));
     assert!(!shows(&view, &mut t));
-    pass(&mut t, |cx| view.select_master("m05", cx));
+    pass(&mut t, |cx| view.borrow_mut().select_master("m05", cx));
     assert!(shows(&view, &mut t));
     assert_eq!(held(&view, &mut t, "Display Regular"), (vec![100.0, 72.0], Some("m05".into()), true));
     assert_eq!(pass(&mut t, |cx| cx.stand()).values(), [100.0, 18.0], "no line moved");
 }
 
 /// The window with a style at Light and one at Bold as well, and a screen with the lists.
-fn lists_window(linked: bool) -> (TestApp, Weights) {
+fn lists_window(linked: bool) -> (TestApp, Screen) {
     let mut t = window(linked);
     let styles = |font: &mut glyphcraft_model::Font| {
         let one = font.instances.first().unwrap().clone();
@@ -154,28 +151,35 @@ fn lists_window(linked: bool) -> (TestApp, Weights) {
     };
     t.app.session.edit("styles", styles).unwrap();
     t.frames(2);
-    (t, Weights { mode: Mode::Masters, ..Weights::default() })
+    let view = put(&mut t, Weights { mode: Mode::Masters, ..Weights::default() });
+    (t, view)
 }
 
 fn style(t: &TestApp, at: &[f64]) -> usize {
     t.app.session.font().unwrap().instances.iter().position(|style| style.location == at).unwrap()
 }
 
-/// What a pass of the window does with the lists before it draws them.
-fn read(view: &mut Weights, t: &mut TestApp) -> std::rc::Rc<Listing> {
-    pass(t, |cx| view.lists.read(cx))
+fn pick(view: &Screen, t: &mut TestApp, pick: &Pick) {
+    pass(t, |cx| {
+        let mut view = view.borrow_mut();
+        let listing = view.read_lists(cx);
+        view.pick_row(pick, cx, &listing);
+    });
 }
 
-fn pick(view: &mut Weights, t: &mut TestApp, pick: &Pick) {
-    let listing = read(view, t);
-    pass(t, |cx| view.lists.pick(cx, pick, &listing));
+/// Selects the master in the lists and moves nothing where the screen is linked, as a picture in Compatibility does.
+fn mark(view: &Screen, t: &mut TestApp, id: &str) {
+    pass(t, |cx| view.borrow_mut().select_master(id, cx));
 }
 
 /// Where the marked row of the front list lies, and the place that Open and Properties take from the lists.
-fn marked(view: &mut Weights, t: &mut TestApp) -> (Vec<f64>, Option<Vec<f64>>) {
-    let listing = read(view, t);
-    let row = listing.of(&view.lists.picked().unwrap()).unwrap().weight.location.clone();
-    (row, pass(t, |cx| view.as_seen(cx).place.map(|at| at.values().to_vec())))
+fn marked(view: &Screen, t: &mut TestApp) -> (Option<Vec<f64>>, Option<Vec<f64>>) {
+    pass(t, |cx| {
+        let mut view = view.borrow_mut();
+        let listing = view.read_lists(cx);
+        let row = view.marked(cx, &listing).and_then(|row| Some(listing.of(&row)?.weight.location.clone()));
+        (row, view.as_seen(cx).place.map(|at| at.values().to_vec()))
+    })
 }
 
 fn stands(t: &mut TestApp) -> Vec<f64> {
@@ -190,19 +194,29 @@ fn lead(t: &mut TestApp, to: &[f64]) {
 /// The row that is marked in the lists is the one that opens and that the commands act on, and each list has its own.
 #[test]
 fn what_is_marked_in_the_lists_is_what_opens() {
-    let (mut t, mut view) = lists_window(false);
+    let (mut t, view) = lists_window(false);
     let (light, bold) = (style(&t, &[100.0, 18.0]), style(&t, &[900.0, 18.0]));
-    let both = |view: &mut Weights, t: &mut TestApp| {
-        read(view, t);
-        (view.lists.master.clone().unwrap(), view.lists.style)
+    let both = |view: &Screen, t: &mut TestApp| {
+        pass(t, |cx| {
+            let mut view = view.borrow_mut();
+            let listing = view.read_lists(cx);
+            let front = view.lists.tab;
+            let rows = [Tab::Masters, Tab::Styles].map(|tab| {
+                view.lists.tab = tab;
+                view.marked(cx, &listing).unwrap()
+            });
+            view.lists.tab = front;
+            rows
+        })
     };
-    pick(&mut view, &mut t, &Pick::Master("m01".into()));
-    assert_eq!(both(&mut view, &mut t), ("m01".into(), light));
+    let rows = |id: &str, style: usize| [Pick::Master(id.into()), Pick::Style(style)];
+    pick(&view, &mut t, &Pick::Master("m01".into()));
+    assert_eq!(both(&view, &mut t), rows("m01", light));
     // A pick in one list takes the other one along, whatever was picked there before.
-    pick(&mut view, &mut t, &Pick::Style(bold));
-    assert_eq!(both(&mut view, &mut t), ("m02".into(), bold));
-    pick(&mut view, &mut t, &Pick::Master("m01".into()));
-    assert_eq!(both(&mut view, &mut t), ("m01".into(), light));
+    pick(&view, &mut t, &Pick::Style(bold));
+    assert_eq!(both(&view, &mut t), rows("m02", bold));
+    pick(&view, &mut t, &Pick::Master("m01".into()));
+    assert_eq!(both(&view, &mut t), rows("m01", light));
 }
 
 /// A picked row counts until one goes elsewhere. Back where one was, it is the row that lies there, not the one that was picked
@@ -211,8 +225,8 @@ fn what_is_marked_in_the_lists_is_what_opens() {
 fn a_pick_is_over_once_one_goes_elsewhere() {
     let (light, bold, between) = ([100.0, 18.0], [900.0, 18.0], [500.0, 18.0]);
     for linked in [true, false] {
-        let (mut t, mut view) = lists_window(linked);
-        // `true` selects the row and moves nothing, as a picture in Compatibility does beside an Edit.
+        let (mut t, view) = lists_window(linked);
+        // `true` selects the row as a picture in Compatibility does: beside an Edit that is linked nobody moves.
         let rows = [
             (Pick::Master("m01".into()), false),
             (Pick::Master("m06".into()), false),
@@ -225,49 +239,48 @@ fn a_pick_is_over_once_one_goes_elsewhere() {
             for away in [bold, between] {
                 let note = format!("linked: {linked}, {row:?}, only selected: {only}, away at {away:?}");
                 lead(&mut t, &light);
-                let own = read(&mut view, &mut t).of(&row).unwrap().weight.location.clone();
+                let own = pass(&mut t, |cx| view.borrow_mut().read_lists(cx).of(&row).unwrap().weight.location.clone());
                 match &row {
-                    Pick::Master(id) if only => {
-                        view.lists.tab = Tab::Masters;
-                        pass(&mut t, |cx| view.lists.mark(id, cx));
-                    }
-                    _ => pick(&mut view, &mut t, &row),
+                    Pick::Master(id) if only => mark(&view, &mut t, id),
+                    _ => pick(&view, &mut t, &row),
                 }
-                assert_eq!(marked(&mut view, &mut t), (own.clone(), Some(own.clone())), "{note}");
+                assert_eq!(marked(&view, &mut t), (Some(own.clone()), Some(own.clone())), "{note}");
                 let from = stands(&mut t);
-                assert_eq!(from, if only { light.to_vec() } else { own }, "{note}");
+                assert_eq!(from, if only && linked { light.to_vec() } else { own }, "{note}");
                 if from == away {
                     continue;
                 }
                 lead(&mut t, &away);
-                assert_eq!(marked(&mut view, &mut t).1, None, "{note}");
+                assert_eq!(marked(&view, &mut t).1, None, "{note}");
                 lead(&mut t, &from);
-                assert_eq!(marked(&mut view, &mut t), (from, None), "{note}, back");
+                assert_eq!(marked(&view, &mut t), (Some(from), None), "{note}, back");
             }
         }
 
         // One that is taken out is no pick when Undo brings it back.
-        let mark = |view: &mut Weights, t: &mut TestApp| {
+        let display = |view: &Screen, t: &mut TestApp| {
             lead(t, &light);
-            view.lists.tab = Tab::Masters;
-            pass(t, |cx| view.lists.mark("m06", cx));
-            assert_eq!(marked(view, t), (vec![900.0, 72.0], Some(vec![900.0, 72.0])), "linked: {linked}");
+            mark(view, t, "m06");
+            assert_eq!(marked(view, t), (Some(vec![900.0, 72.0]), Some(vec![900.0, 72.0])), "linked: {linked}");
         };
-        mark(&mut view, &mut t);
+        display(&view, &mut t);
         t.ok("engine.execute", json!({"command": "font.master.remove", "params": {"masters": [{"id": "m06"}]}}));
         t.frames(2);
-        assert_eq!(marked(&mut view, &mut t), (light.to_vec(), None), "linked: {linked}, without it");
+        // Nobody was moved: a screen that is not linked stands where the master was drawn, and between the others.
+        assert_eq!(marked(&view, &mut t), (linked.then(|| light.to_vec()), None), "linked: {linked}, without it");
         t.ok("engine.execute", json!({"command": "edit.undo"}));
         t.frames(2);
         assert!(t.app.session.font().unwrap().master("m06").is_ok());
-        assert_eq!(marked(&mut view, &mut t), (stands(&mut t), None), "linked: {linked}, there again");
+        let there = stands(&mut t);
+        assert_eq!(marked(&view, &mut t).0, Some(there.clone()), "linked: {linked}, there again");
+        assert!(marked(&view, &mut t).1.is_none_or(|opens| opens == there), "linked: {linked}, there again");
 
         // Nor is it one in another font that has the same masters.
-        mark(&mut view, &mut t);
+        display(&view, &mut t);
         t.app.session.add_document(optical().font().unwrap().clone(), None).unwrap();
         t.frames(3);
         lead(&mut t, &light);
-        assert_eq!(marked(&mut view, &mut t), (light.to_vec(), None), "linked: {linked}, another font");
+        assert_eq!(marked(&view, &mut t), (Some(light.to_vec()), None), "linked: {linked}, another font");
     }
 }
 
@@ -275,11 +288,11 @@ fn a_pick_is_over_once_one_goes_elsewhere() {
 /// the drag goes on with it.
 #[test]
 fn a_master_stays_selected_while_its_own_change_moves_the_line() {
-    let (mut t, mut view) = lists_window(true);
+    let (mut t, view) = lists_window(true);
     t.ok("engine.execute", json!({"command": "font.master.remove", "params": {"masters": [{"id": "m05"}]}}));
     t.frames(2);
     lead(&mut t, &[100.0, 60.0]);
-    pass(&mut t, |cx| view.lists.mark("m06", cx));
+    mark(&view, &mut t, "m06");
     let size =
         |v: f64| craft::ui::runtime::commands::CommandRef::with_params("font.master.set", json!({"masters": [{"id": "m06"}], "axes": {"opsz": v}}));
     pass(&mut t, |cx| cx.begin("Optical size"));
@@ -287,14 +300,14 @@ fn a_master_stays_selected_while_its_own_change_moves_the_line() {
     for v in [66.0, 50.0, 30.0, 64.0, 40.0] {
         pass(&mut t, |cx| cx.preview(size(v)));
         t.frame();
-        assert_eq!(marked(&mut view, &mut t), (vec![900.0, v], Some(vec![900.0, v])), "at {v}");
+        assert_eq!(marked(&view, &mut t), (Some(vec![900.0, v]), Some(vec![900.0, v])), "at {v}");
     }
     assert_eq!(stands(&mut t), [100.0, 40.0], "the line goes along");
     pass(&mut t, |cx| cx.commit());
     t.frames(2);
-    assert_eq!(marked(&mut view, &mut t), (vec![900.0, 40.0], Some(vec![900.0, 40.0])), "once it is let go");
+    assert_eq!(marked(&view, &mut t), (Some(vec![900.0, 40.0]), Some(vec![900.0, 40.0])), "once it is let go");
     lead(&mut t, &[100.0, 18.0]);
-    assert_eq!(marked(&mut view, &mut t), (vec![100.0, 18.0], None));
+    assert_eq!(marked(&view, &mut t), (Some(vec![100.0, 18.0]), None));
 }
 
 /// A key that chooses the master where one stands already unmarks another one that was only selected, whichever side has the

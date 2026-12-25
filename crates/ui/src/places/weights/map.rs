@@ -145,7 +145,7 @@ impl Map {
         Some((side(across), up.map(side)))
     }
 
-    /// Draws the map into `rect`. Gives what was pressed. `picked` is selected.
+    /// Draws the map into `rect`. Gives what was pressed.
     pub fn show(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, rect: Rect, listing: &Listing, words: &MastersWords) -> Option<Pick> {
         let (across, up) = self.sides(cx, listing)?;
         let held = cx.view.weight().map(|w| w.location.clone()).unwrap_or_default();
@@ -177,7 +177,8 @@ impl Map {
         }
         // Of two masters at one spot it is the one whose row that is.
         let to = near.map_or_else(|| Stand::new(frame.place(p, &held), None), |row| Stand::of(&row.weight));
-        if to.clone().settled(&cx.view.doc.font) != cx.stand() {
+        // A press where one stands already counts as going there too.
+        if response.clicked() || to.clone().settled(&cx.view.doc.font) != cx.stand() {
             cx.move_to(to);
         }
         None

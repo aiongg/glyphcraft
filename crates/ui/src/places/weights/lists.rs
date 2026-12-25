@@ -1,8 +1,8 @@
 //! The left pane: the masters, the styles and the axes of the font as three lists (cards W1 to W3), with what adds, copies,
 //! orders and deletes them. Properties shows the values of the row that is selected.
 //!
-//! What is selected follows what one looks at, the held place on the axes, and the other way round: a master or style that
-//! is picked is held. While one looks at a place where nothing lies, the last one stays selected.
+//! Which row is selected is asked of [`Weights::marked`] ([`super::pick`]): the one that was picked, else the one at the place
+//! one looks at. The lists keep nothing of it. A master or style that is pressed takes one to its place.
 
 use std::rc::Rc;
 use std::sync::Arc;
@@ -26,7 +26,6 @@ use crate::places::kit::panel::{HeadIcon, MenuRow, Row, RowTurn, Section, body_a
 use crate::places::kit::{self, Icon, number};
 use crate::places::shared::doc::Doc;
 use crate::places::shared::scripts;
-use crate::places::shared::stand::Stand;
 use crate::places::shared::weights::Weight;
 use crate::places::tokens::{Look, part};
 use crate::places::used::{self, Thing};
@@ -187,56 +186,16 @@ impl Listing {
     }
 }
 
-/// Whether what lies at `row` is what one looks at while `held` is held.
-fn stands_at(row: &Weight, held: &Weight) -> bool {
-    if held.location.is_empty() { row.drawn.is_some() && row.drawn == held.drawn } else { family::same(&row.location, &held.location) }
-}
-
-/// A row that a person selected, or that was selected for them.
-///
-/// It counts while the same font shows, has the row, and one stands where one stood then, whatever else lies there. A change
-/// of the font that takes one along to another place is no going elsewhere. [`Lists::keep_up`] drops it as soon as one of
-/// these no longer holds, so that it doesn't count again when one comes back.
-struct Picked {
-    row: Pick,
-    doc: u64,
-    /// Where one stood, and the font as it was then.
-    from: Stand,
-    font: Arc<Font>,
-}
-
-impl Picked {
-    fn now(row: Pick, cx: &PlaceCx<'_>) -> Picked {
-        Picked { row, doc: cx.view.doc.id, from: cx.stand(), font: Arc::clone(&cx.view.doc.font) }
-    }
-
-    /// Whether it still counts.
-    fn holds(&self, cx: &PlaceCx<'_>, listing: &Listing) -> bool {
-        let font = &cx.view.doc.font;
-        let stays = || {
-            let now = cx.stand();
-            now == self.from || (!Arc::ptr_eq(&self.font, font) && self.from.carried(&self.font, font).settled(font) == now.settled(font))
-        };
-        // Whoever goes elsewhere ends an open change first.
-        self.doc == cx.view.doc.id && listing.of(&self.row).is_some() && (cx.changing() || stays())
-    }
-}
-
 /// What the lists keep from pass to pass.
 #[derive(Default)]
 pub struct Lists {
     pub tab: Tab,
-    /// The rows that are selected.
-    pub master: Option<String>,
-    pub style: usize,
+    /// The axis that is selected, by its place in the font.
     pub axis: usize,
     /// The font they were read from.
     read: Option<(Arc<Font>, Rc<Listing>)>,
     /// The letter before the names, for one state of the font.
     letter: Option<(Arc<Font>, Option<Arc<str>>)>,
-    /// The master and the style that were picked. A list without one follows the place.
-    master_pick: Option<Picked>,
-    style_pick: Option<Picked>,
     /// The font and its masters when one was to come: the new one is selected once it is there.
     before: Option<(u64, Vec<String>)>,
     /// The place of a style that was to come.
@@ -250,7 +209,7 @@ pub struct Lists {
 }
 
 /// What a person did with a row.
-enum Turn {
+pub(super) enum Turn {
     Pick(Pick, bool),
     Axis(usize),
     Export(usize, bool),
@@ -262,14 +221,6 @@ enum Turn {
 }
 
 impl Lists {
-    /// The masters and styles of the font as it is now, once what is selected goes by where one stands now. Whatever shows a
-    /// selected row or acts on it reads the lists first.
-    pub fn read(&mut self, cx: &mut PlaceCx<'_>) -> Rc<Listing> {
-        let listing = self.listing(cx);
-        self.keep_up(cx, &listing);
-        listing
-    }
-
     /// The masters and styles of the font as it is now.
     pub(super) fn listing(&mut self, cx: &mut PlaceCx<'_>) -> Rc<Listing> {
         let font = Arc::clone(&cx.view.doc.font);
@@ -299,122 +250,29 @@ impl Lists {
         }
     }
 
-    /// The row that is selected in the front list.
-    pub fn picked(&self) -> Option<Pick> {
-        match self.tab {
-            Tab::Masters => self.master.clone().map(Pick::Master),
-            Tab::Styles => Some(Pick::Style(self.style)),
-            Tab::Axes => None,
-        }
-    }
-
-    /// The row that is selected in the front list, for the key Delete.
-    pub(super) fn thing(&self, font: &Font) -> Thing {
-        match self.tab {
-            Tab::Masters => Thing::of(("master", &self.master)),
-            Tab::Styles => Thing::of(("style", self.style, font.instances.get(self.style).map(|style| &style.name))),
-            Tab::Axes => Thing::of(("axis", self.axis, font.axes.get(self.axis).map(|axis| &axis.tag))),
-        }
-    }
-
-    /// Selects what lies where one looks, but for a row that was picked there, and what was to come once it is there.
-    fn keep_up(&mut self, cx: &mut PlaceCx<'_>, listing: &Listing) {
-        let doc = Rc::clone(&cx.view.doc);
-        self.axis = self.axis.min(doc.font.axes.len().saturating_sub(1));
-        for pick in [&mut self.master_pick, &mut self.style_pick] {
-            *pick = pick.take().filter(|pick| pick.holds(cx, listing));
-            // While a change is open the pick keeps the place and the font of its beginning, which each preview starts from.
-            if let Some(pick) = pick.as_mut().filter(|_| !cx.changing()) {
-                (pick.from, pick.font) = (cx.stand(), Arc::clone(&doc.font));
-            }
-        }
-        let (master, style) = (self.master_pick.is_some(), self.style_pick.is_some());
-        if let Some(held) = cx.view.weight() {
-            let there = |row: &&Listed| stands_at(&row.weight, held);
-            // Of several masters at one spot it is the one that one stands at.
-            let own = |row: &&Listed| row.weight.drawn == held.drawn;
-            let masters = || listing.masters.iter().filter(there);
-            let stays = self.master.as_ref().and_then(|id| listing.of(&Pick::Master(id.clone()))).is_some_and(|row| there(&row) && own(&row));
-            if !master
-                && !stays
-                && let Some(id) = masters().find(own).or_else(|| masters().next()).and_then(|row| row.weight.drawn.clone())
-            {
-                self.master = Some(id);
-            }
-            if !style
-                && listing.of(&Pick::Style(self.style)).is_none_or(|row| !there(&row))
-                && let Some(Pick::Style(i)) = listing.styles.iter().find(there).map(|row| &row.pick)
-            {
-                self.style = *i;
-            }
-        }
-        if self.master.as_ref().is_none_or(|id| doc.font.master(id).is_err()) {
-            self.master = axes::origin(&doc.font).or(doc.font.masters.first()).map(|m| m.id.clone());
-        }
-        if listing.of(&Pick::Style(self.style)).is_none() {
-            // One that is gone leaves the selection to the one before it.
-            let near = listing.styles.iter().rev().find(|row| matches!(row.pick, Pick::Style(i) if i <= self.style)).or(listing.styles.first());
-            self.style = near.map_or(0, |row| if let Pick::Style(i) = row.pick { i } else { 0 });
-        }
-        if let Some((id, before)) = &self.before {
-            let new = doc.font.masters.iter().find(|m| !before.contains(&m.id)).map(|m| m.id.clone());
-            if *id != doc.id {
+    /// The master or the style that was to come, once it is there. It is said once.
+    fn arrived(&mut self, doc: &Doc, listing: &Listing) -> Option<Pick> {
+        if let Some((id, known)) = &self.before {
+            let other = *id != doc.id;
+            let new = doc.font.masters.iter().find(|m| !known.contains(&m.id)).map(|m| m.id.clone());
+            if other || new.is_some() {
                 self.before = None;
-            } else if let Some(new) = new {
-                self.before = None;
-                self.pick(cx, &Pick::Master(new), listing);
+            }
+            if let Some(new) = new.filter(|_| !other) {
+                return Some(Pick::Master(new));
             }
         }
-        if let Some(place) = &self.next
-            && let Some(pick) = listing.styles.iter().find(|row| family::same(&row.weight.location, place)).map(|row| row.pick.clone())
-        {
-            self.next = None;
-            self.pick(cx, &pick, listing);
-        }
+        let place = self.next.as_ref()?;
+        let row = listing.styles.iter().find(|row| family::same(&row.weight.location, place))?.pick.clone();
+        self.next = None;
+        Some(row)
     }
 
-    /// Selects the row of the master `id` and moves nothing.
-    pub(super) fn mark(&mut self, id: &str, cx: &PlaceCx<'_>) {
-        self.master = Some(id.to_string());
-        self.master_pick = Some(Picked::now(Pick::Master(id.to_string()), cx));
-    }
-
-    /// Nothing is picked any more: both lists follow the place.
-    pub(super) fn let_go(&mut self) {
-        (self.master_pick, self.style_pick) = (None, None);
-    }
-
-    /// Where the row of the front list lies that a person selected, which need not be where one stands. Properties shows that
-    /// row and Open opens it, as the other commands act on it. `None` where only the place counts. Between masters that leaves
-    /// the row last selected marked: Rename, Duplicate and Trash act on that one, while Properties and Open are of the place.
-    pub(super) fn selected(&mut self, cx: &mut PlaceCx<'_>) -> Option<Stand> {
-        let listing = self.read(cx);
-        let pick = match self.tab {
-            Tab::Masters => self.master_pick.as_ref()?,
-            Tab::Styles => self.style_pick.as_ref()?,
-            Tab::Axes => return None,
-        };
-        listing.of(&pick.row).map(|row| Stand::of(&row.weight).settled(&cx.view.doc.font))
-    }
-
-    /// Selects a master or a style, and holds its place.
-    pub fn pick(&mut self, cx: &mut PlaceCx<'_>, pick: &Pick, listing: &Listing) {
-        match pick {
-            Pick::Master(id) => (self.tab, self.master) = (Tab::Masters, Some(id.clone())),
-            Pick::Style(i) => (self.tab, self.style) = (Tab::Styles, *i),
-        }
-        let Some(row) = listing.of(pick) else { return };
-        cx.move_to(Stand::of(&row.weight));
-        let now = Some(Picked::now(pick.clone(), cx));
-        (self.master_pick, self.style_pick) = if let Pick::Master(_) = pick { (now, None) } else { (None, now) };
-    }
-
-    /// The rows of the front list.
-    fn rows(&mut self, ui: &mut Ui, cx: &PlaceCx<'_>, listing: &Listing, words: &MastersWords) -> Option<Turn> {
+    /// The rows of the front list, of which `marked` is selected.
+    fn rows(&mut self, ui: &mut Ui, cx: &PlaceCx<'_>, listing: &Listing, words: &MastersWords, marked: Option<&Pick>) -> Option<Turn> {
         let look = Look::of(ui);
         let letter = self.letter(&cx.view.doc);
         let (ink, em) = (cx.ink, cx.view.em() as f32);
-        let picked = self.picked();
         let mut turn = None;
         let mut places: Vec<Rect> = Vec::new();
         let rows: &[Listed] = match self.tab {
@@ -442,7 +300,7 @@ impl Lists {
                 }
                 continue;
             }
-            let on = picked.as_ref() == Some(&listed.pick);
+            let on = marked == Some(&listed.pick);
             let drawn = letter.as_ref().map(|name| cx.view.shown_at(&listed.weight, name));
             let paint = |ui: &Ui, rect: Rect| {
                 let Some((drawn, instead)) = &drawn else { return };
@@ -574,11 +432,33 @@ fn beside(doc: &Doc, location: &[f64]) -> Option<(String, f64)> {
 }
 
 impl Weights {
+    /// The masters and styles of the font as it is now. One that was to come is selected once it is there, so whatever shows a
+    /// selected row or acts on it reads the lists first.
+    pub(super) fn read_lists(&mut self, cx: &mut PlaceCx<'_>) -> Rc<Listing> {
+        let listing = self.lists.listing(cx);
+        self.lists.axis = self.lists.axis.min(cx.view.doc.font.axes.len().saturating_sub(1));
+        if let Some(row) = self.lists.arrived(&cx.view.doc, &listing) {
+            self.pick_row(&row, cx, &listing);
+        }
+        listing
+    }
+
+    /// The marked row of the front list, for the key Delete.
+    pub(super) fn thing_of_row(&self, cx: &PlaceCx<'_>, listing: &Listing) -> Thing {
+        let font = &cx.view.doc.font;
+        match (self.lists.tab, self.marked(cx, listing)) {
+            (Tab::Axes, _) => Thing::of(("axis", self.lists.axis, font.axes.get(self.lists.axis).map(|axis| &axis.tag))),
+            (_, Some(Pick::Master(id))) => Thing::of(("master", id)),
+            (_, Some(Pick::Style(i))) => Thing::of(("style", i, font.instances.get(i).map(|style| &style.name))),
+            (tab, None) => Thing::of(tab.id()),
+        }
+    }
+
     /// The left pane of the screen.
     pub(super) fn lists_pane(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
         let words = Env::of(ui).words::<MastersWords>();
         let shared = Env::of(ui).words::<WeightsWords>();
-        let listing = self.lists.read(cx);
+        let listing = self.read_lists(cx);
         ui.spacing_mut().item_spacing = Vec2::ZERO;
         let menu = self.menu(cx, &listing, &words, &shared);
         let titles = [words.masters.as_str(), words.styles.as_str(), words.axes.as_str()];
@@ -589,19 +469,20 @@ impl Weights {
             (self.lists.dragged, self.lists.renaming) = (None, None);
         }
         let (left, right) = self.foot(cx, &listing, &words, &shared);
+        let marked = self.marked(cx, &listing);
         let lists = &mut self.lists;
         let id = ("masters", lists.tab.id());
         let (turn, pressed) = body_and_foot(
             ui,
             id,
-            |ui| Section::bare(ui, "masters.list", |ui| list(ui, |ui| lists.rows(ui, cx, &listing, &words))),
+            |ui| Section::bare(ui, "masters.list", |ui| list(ui, |ui| lists.rows(ui, cx, &listing, &words, marked.as_ref()))),
             |ui| foot(ui, left, right),
         );
         if let Some(turn) = turn {
             let picks = matches!(turn, Turn::Pick(..) | Turn::Axis(_));
             self.turn(cx, turn, &listing);
             if picks {
-                used::picks(ui.ctx(), self.lists.thing(&cx.view.doc.font));
+                used::picks(ui.ctx(), self.thing_of_row(cx, &listing));
             }
         }
         if let Some(id) = row.or(pressed) {
@@ -613,11 +494,11 @@ impl Weights {
     pub(super) fn properties_head(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
         let words = Env::of(ui).words::<MastersWords>();
         let shared = Env::of(ui).words::<WeightsWords>();
-        let listing = self.lists.read(cx);
+        let listing = self.read_lists(cx);
         let open = MenuRow::new("open", words.open.as_str()).key("D");
         let rows = match self.lists.tab {
             Tab::Masters => {
-                let none = self.lists.master.is_none();
+                let none = self.marked(cx, &listing).is_none();
                 let rename = MenuRow::new("rename", words.rename_master.as_str()).off(none);
                 vec![rename, MenuRow::new("copy", words.duplicate.as_str()).off(none), MenuRow::Line, open]
             }
@@ -630,11 +511,11 @@ impl Weights {
         }
     }
 
-    fn turn(&mut self, cx: &mut PlaceCx<'_>, turn: Turn, listing: &Listing) {
+    pub(super) fn turn(&mut self, cx: &mut PlaceCx<'_>, turn: Turn, listing: &Listing) {
         self.finish(cx);
         match turn {
             Turn::Pick(pick, open) => {
-                self.lists.pick(cx, &pick, listing);
+                self.pick_row(&pick, cx, listing);
                 self.lists.follow = true;
                 if open {
                     let seen = self.as_seen(cx);
@@ -654,8 +535,8 @@ impl Weights {
                 let at = |nth: usize| listing.styles.get(nth).and_then(|row| if let Pick::Style(i) = row.pick { Some(i) } else { None });
                 // The place in the font, which may have settings of variable fonts between the styles.
                 let Some((from, there)) = at(from).zip(at(to)) else { return };
-                // The dragged one is selected, though one stands elsewhere.
-                (self.lists.style, self.lists.style_pick) = (there, Some(Picked::now(Pick::Style(there), cx)));
+                // The dragged one is selected, though one stands elsewhere. It goes along to its new place in the list.
+                self.keep(Some(&Pick::Style(from)), cx);
                 let params = json!({ "instances": [{ "index": from }], "toIndex": there });
                 cx.edit(batch(MastersWords::english().order_styles.as_str(), vec![step("font.instance.reorder", params)]));
             }
@@ -669,9 +550,10 @@ impl Weights {
     /// The rows behind the three dots.
     fn menu(&mut self, cx: &PlaceCx<'_>, listing: &Listing, words: &MastersWords, shared: &WeightsWords) -> Vec<MenuRow> {
         let doc = &cx.view.doc;
+        let none = self.marked(cx, listing).is_none();
         let mut rows = match self.lists.tab {
             Tab::Masters => {
-                vec![MenuRow::new("rename", words.rename_master.as_str()), MenuRow::Line, MenuRow::new("font", words.from_font.as_str())]
+                vec![MenuRow::new("rename", words.rename_master.as_str()).off(none), MenuRow::Line, MenuRow::new("font", words.from_font.as_str())]
             }
             Tab::Styles => vec![
                 MenuRow::new("even", words.distribute.as_str()).off(!spreads(doc, listing)),
@@ -694,7 +576,7 @@ impl Weights {
         shared: &WeightsWords,
     ) -> (Vec<HeadIcon<'w>>, Vec<HeadIcon<'w>>) {
         let doc = &cx.view.doc;
-        let thing = self.lists.thing(&doc.font);
+        let (marked, thing) = (self.marked(cx, listing), self.thing_of_row(cx, listing));
         let held = cx.view.weight;
         let choices = |between: bool| {
             let all = add::choices(doc, held, shared).into_iter();
@@ -712,10 +594,10 @@ impl Weights {
                 rows.extend([MenuRow::Line, MenuRow::new("font", words.from_font.as_str())]);
                 let left = vec![
                     HeadIcon::new("add", Icon::Plus, words.add_master.as_str()).rows(rows),
-                    HeadIcon::new("copy", Icon::Copy, words.duplicate.as_str()).off(self.lists.master.is_none()),
+                    HeadIcon::new("copy", Icon::Copy, words.duplicate.as_str()).off(marked.is_none()),
                 ];
-                let stays = self.lists.master.as_ref().is_none_or(|id| !master_goes(doc, id));
-                (left, vec![HeadIcon::new("delete", Icon::Trash, words.delete_master.as_str()).key("Del").off(stays).deletes(thing)])
+                let goes = matches!(&marked, Some(Pick::Master(id)) if master_goes(doc, id));
+                (left, vec![HeadIcon::new("delete", Icon::Trash, words.delete_master.as_str()).key("Del").off(!goes).deletes(thing)])
             }
             Tab::Styles => {
                 let mut rows: Vec<MenuRow> = choices(true).collect();
@@ -728,8 +610,7 @@ impl Weights {
                     HeadIcon::new("add", Icon::Plus, words.add_style.as_str()).rows(rows).off(none),
                     HeadIcon::new("even", Icon::DistributeH, words.distribute.as_str()).off(!spreads(&cx.view.doc, listing)),
                 ];
-                let stays = listing.of(&Pick::Style(self.lists.style)).is_none();
-                (left, vec![HeadIcon::new("delete", Icon::Trash, words.delete_style.as_str()).key("Del").off(stays).deletes(thing)])
+                (left, vec![HeadIcon::new("delete", Icon::Trash, words.delete_style.as_str()).key("Del").off(marked.is_none()).deletes(thing)])
             }
             Tab::Axes => {
                 let lacks = usual(words).into_iter().filter(|(tag, _)| doc.font.axes.iter().all(|a| a.tag != *tag));
@@ -742,7 +623,7 @@ impl Weights {
     }
 
     /// Does what an icon of the bottom row or a row of a menu stands for.
-    fn act(&mut self, cx: &mut PlaceCx<'_>, id: &'static str, listing: &Listing, shared: &WeightsWords) {
+    pub(super) fn act(&mut self, cx: &mut PlaceCx<'_>, id: &'static str, listing: &Listing, shared: &WeightsWords) {
         self.finish(cx);
         // The names of undo steps, and those written into the font.
         let english = MastersWords::english();
@@ -778,11 +659,12 @@ impl Weights {
                 cx.run("dialog.open", json!({ "dialog": "fontInfo.addOtherFont", "params": {} }));
             }
             "rename" => {
-                self.lists.tab = Tab::Masters;
-                self.lists.renaming = self.lists.master.clone().map(|id| (id, false));
+                if let Some(Pick::Master(id)) = self.marked(cx, listing) {
+                    self.lists.renaming = Some((id, false));
+                }
             }
-            "copy" => self.duplicate(cx, &doc),
-            "delete" => self.delete(cx, &doc, shared),
+            "copy" => self.duplicate(cx, &doc, listing),
+            "delete" => self.delete(cx, &doc, listing, shared),
             "style" => {
                 let family = self.family(cx);
                 if let Some((_, command)) = add::here(&doc, &family, cx.view.weight) {
@@ -792,7 +674,10 @@ impl Weights {
             }
             "even" => {
                 let letter = self.lists.letter(&doc);
-                let line = listing.of(&Pick::Style(self.lists.style)).map(|row| &row.weight).or(doc.weights.get(doc.start));
+                let marked = self.marked(cx, listing);
+                // Its place is another one afterwards.
+                self.keep(marked.as_ref(), cx);
+                let line = marked.as_ref().and_then(|row| listing.of(row)).map(|row| &row.weight).or(doc.weights.get(doc.start));
                 if let Some((letter, line)) = letter.zip(line) {
                     self.distribute(cx, &letter, line, english.distribute.as_str(), shared);
                 }
@@ -832,10 +717,11 @@ impl Weights {
         self.lists.before = Some((doc.id, doc.font.masters.iter().map(|m| m.id.clone()).collect()));
     }
 
-    fn duplicate(&mut self, cx: &mut PlaceCx<'_>, doc: &Doc) {
+    fn duplicate(&mut self, cx: &mut PlaceCx<'_>, doc: &Doc, listing: &Listing) {
         let english = MastersWords::english();
         let font = &doc.font;
-        let Some(at) = self.lists.master.as_ref().and_then(|id| font.masters.iter().position(|m| m.id == *id)) else { return };
+        let Some(Pick::Master(id)) = self.marked(cx, listing) else { return };
+        let Some(at) = font.masters.iter().position(|m| m.id == id) else { return };
         let Some(master) = font.masters.get(at) else { return };
         let values = json!({ "masters": [{ "index": at + 1 }], "name": step_name(english.copy_of.as_str(), "name", font.master_name(master)) });
         let mut copy = json!({ "masters": [{ "id": master.id }] });
@@ -848,29 +734,28 @@ impl Weights {
         cx.edit(batch(english.duplicate.as_str(), steps));
     }
 
-    fn delete(&mut self, cx: &mut PlaceCx<'_>, doc: &Doc, shared: &WeightsWords) {
+    fn delete(&mut self, cx: &mut PlaceCx<'_>, doc: &Doc, listing: &Listing, shared: &WeightsWords) {
         let english = MastersWords::english();
-        match self.lists.tab {
-            Tab::Masters => {
-                let Some(id) = self.lists.master.take().filter(|id| master_goes(doc, id)) else { return };
-                self.lists.master_pick = None;
+        match (self.lists.tab, self.marked(cx, listing)) {
+            (Tab::Masters, Some(Pick::Master(id))) if master_goes(doc, &id) => {
                 let remove = step("font.master.remove", json!({ "masters": [{ "id": id }] }));
                 family::edit(cx, batch(english.delete_master.as_str(), vec![remove]));
             }
-            Tab::Styles => {
-                let remove = step("font.instance.remove", json!({ "instances": [{ "index": self.lists.style }] }));
+            (Tab::Styles, Some(Pick::Style(i))) => {
+                let remove = step("font.instance.remove", json!({ "instances": [{ "index": i }] }));
                 cx.edit(batch(english.delete_style.as_str(), vec![remove]));
             }
-            Tab::Axes => match family::take_axis_out(doc, self.lists.axis, english.delete_axis.as_str()) {
+            (Tab::Axes, _) => match family::take_axis_out(doc, self.lists.axis, english.delete_axis.as_str()) {
                 Some(command) => family::edit(cx, command),
                 None => cx.say(shared.start_stays.as_str()),
             },
+            _ => {}
         }
     }
 
-    /// Selects the row `by` places down in the front list.
+    /// Selects the row `by` places down in the front list; where none is marked, the first or the last one.
     pub(super) fn step_row(&mut self, cx: &mut PlaceCx<'_>, by: isize) {
-        let listing = self.lists.read(cx);
+        let listing = self.read_lists(cx);
         let rows = match self.lists.tab {
             Tab::Masters => &listing.masters,
             Tab::Styles => &listing.styles,
@@ -880,10 +765,15 @@ impl Weights {
                 return;
             }
         };
-        let now = self.lists.picked().and_then(|pick| rows.iter().position(|row| row.pick == pick)).unwrap_or_default();
-        if let Some(row) = now.checked_add_signed(by).and_then(|i| rows.get(i)) {
+        let now = self.marked(cx, &listing).and_then(|marked| rows.iter().position(|row| row.pick == marked));
+        let next = match now {
+            Some(now) => now.checked_add_signed(by).and_then(|i| rows.get(i)),
+            None if by > 0 => rows.first(),
+            None => rows.last(),
+        };
+        if let Some(row) = next {
             self.finish(cx);
-            self.lists.pick(cx, &row.pick, &listing);
+            self.pick_row(&row.pick, cx, &listing);
             self.lists.follow = true;
         }
     }
