@@ -142,13 +142,37 @@ fn compare(font: &Font, data: &GlyphData) -> (Vec<Compared>, Vec<(EntryKind, Str
 }
 
 /// Stored automatic entries Update reproduces exactly, by source and entry name. Oswald's `frac` is not among them: its
-/// stored rules have no context, and make 1¼ of 11/4.
+/// stored rules have no context, and make 1¼ of 11/4. Nor is the Languagesystems prefix of either Oswald ([`KERNED`]).
 const EQUAL: &[(&str, &[&str])] = &[
     ("markow/sources/Markow.glyphs", &["Languagesystems", "locl", "pnum", "tnum", "case", "ss01", "ss02"]),
-    ("oswald/sources/Oswald.glyphs", &["Languagesystems", "Uppercase", "aalt", "sups", "ordn", "case", "dlig", "liga"]),
-    ("oswald/sources/Italic_WIP/Oswald-Italic.glyphs", &["Languagesystems", "aalt", "sups", "ordn", "liga"]),
+    ("oswald/sources/Oswald.glyphs", &["Uppercase", "aalt", "sups", "ordn", "case", "dlig", "liga"]),
+    ("oswald/sources/Italic_WIP/Oswald-Italic.glyphs", &["aalt", "sups", "ordn", "liga"]),
     ("glyphspack/tests/fixtures/Andika Mini 4.glyphs", &["Languagesystems", "Uppercase"]),
 ];
+
+/// Fonts that attach marks and kern scripts their stored Languagesystems prefix leaves out, with the lines Update adds
+/// for those (`docs/spec/12-feature-code.md`), so that marks reach their text in a font of any compiler. The Greek kerning
+/// of the upright is that of the middle dot, which Unicode gives to Greek too.
+const KERNED: &[(&str, &[&str])] = &[
+    ("oswald/sources/Oswald.glyphs", &["languagesystem cyrl dflt", "languagesystem grek dflt"]),
+    ("oswald/sources/Italic_WIP/Oswald-Italic.glyphs", &["languagesystem cyrl dflt"]),
+];
+
+/// The stored prefix whole, and the kerned scripts' lines alone beside it.
+#[test]
+fn update_adds_the_kerned_scripts_to_the_stored_language_systems() {
+    let data = GlyphData::new().unwrap();
+    for (path, added) in KERNED {
+        let Some(font) = read(&corpus().join(path)) else {
+            eprintln!("skipped: {path} is not in the corpus (cargo xtask corpus --fetch)");
+            continue;
+        };
+        let (compared, _) = compare(&font, &data);
+        let prefix = compared.iter().find(|c| c.name == "Languagesystems").unwrap();
+        let added = added.iter().map(|line| (*line).to_string()).collect();
+        assert_eq!(prefix.outcome, Outcome::Different(added, Vec::new()), "{path}");
+    }
+}
 
 /// The stored ccmp of Markow, whole, with a lookup of ours after it for the letter it leaves out.
 #[test]

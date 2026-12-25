@@ -188,9 +188,14 @@ fn canvas(f: &Font, wght: f32) -> (BezPath, (f64, f64)) {
     (f.layer_outline_of(f.glyph("a").unwrap(), &layer).unwrap(), (anchor.x, anchor.y))
 }
 
-/// The furthest a point of one outline is from the other.
+/// Nine points of every segment.
+fn points(path: &BezPath) -> Vec<Point> {
+    path.segments().flat_map(|s| (0..=8).map(move |i| s.eval(f64::from(i) / 8.0))).collect()
+}
+
+/// The furthest a point of one outline is from the other. `nearest` finds the place on a curve only to a thousandth of
+/// its length, so two equal outlines are up to a unit apart: for those, compare their [`points`].
 fn apart(a: &BezPath, b: &BezPath) -> f64 {
-    let points = |p: &BezPath| p.segments().flat_map(|s| (0..=8).map(move |i| s.eval(f64::from(i) / 8.0))).collect::<Vec<Point>>();
     let off = |p: Point, from: &BezPath| from.segments().map(|s| s.nearest(p, 1e-3).distance_sq).fold(f64::MAX, f64::min).sqrt();
     let one = |a: &BezPath, b: &BezPath| points(a).into_iter().map(|p| off(p, b)).fold(0.0, f64::max);
     one(a, b).max(one(b, a))
@@ -243,7 +248,9 @@ fn an_interpolation_curve_goes_from_one_effective_place_to_the_next() {
     for wght in [100.0, 300.0, 500.0, 700.0, 900.0] {
         let shown = canvas(&f, wght).0;
         let resolved = canvas(&each_layer(&f, |l| l.resolved().into_owned()), wght).0;
-        assert!(apart(&shown, &resolved) < 1e-9, "at {wght}");
+        let (one, other) = (points(&shown), points(&resolved));
+        assert_eq!(one.len(), other.len(), "at {wght}");
+        assert!(one.iter().zip(&other).all(|(p, q)| p.distance(*q) < 1e-9), "at {wght}");
         for (kind, v) in [("TrueType", &tt), ("CFF2", &cff2)] {
             let off = apart(&shown, &exported(&v.compiled, Some(wght)));
             assert!(off <= 3.5, "{kind} at {wght} is {off} from the canvas");
