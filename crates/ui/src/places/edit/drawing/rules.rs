@@ -1,5 +1,7 @@
 //! Pulling a guide out of the rulers ([`shared`]) onto the paper.
 
+use std::sync::Arc;
+
 use craft::behavior::kurbo::Point as KPoint;
 use craft::behavior::{Cursor, CursorPriority};
 use craft::ui::runtime::commands::CommandRef;
@@ -197,10 +199,12 @@ impl Draw {
 /// middle of the paper when the pointer is not over it. Returns whether there is a letter a guide can go to.
 pub(crate) fn add_guide(ui: &Ui, paper: Rect, cx: &mut PlaceCx<'_>) -> bool {
     let at = ui.input(|i| i.pointer.hover_pos()).filter(|at| paper.contains(*at)).unwrap_or_else(|| paper.center());
+    let held = Arc::clone(&cx.glyph);
     let app = cx.old_window();
     let camera = apply::camera(app);
-    // Where the letter is turned or slanted the canvas gives no level numbers, as at the rulers.
-    let Some(glyph) = app.models.canvas.glyph.as_ref().filter(|_| camera.along().is_some()) else { return false };
+    // Where the letter is turned or slanted the canvas gives no level numbers, as at the rulers. With a tool that does not draw
+    // the canvas may show another letter than the held one.
+    let Some(glyph) = app.models.canvas.glyph.as_ref().filter(|glyph| glyph.name == *held && camera.along().is_some()) else { return false };
     let (layer, index) = (glyph.layer.id.clone(), glyph.layer.info.guides.len());
     let selected = app.view.selected().selection.points.clone();
     let on_curve = |&(shape, node): &(usize, usize)| match glyph.layer.shapes.get(shape) {

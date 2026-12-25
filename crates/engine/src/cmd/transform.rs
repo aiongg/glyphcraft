@@ -1158,7 +1158,7 @@ struct Ran {
 
 /// The jobs of a transformation of a copy: what each of `jobs` names is duplicated where it stands, and the job is of
 /// the duplicate. A job with nothing to duplicate is left out, never kept: without lists it would be the whole layer.
-fn duplicated(font: &mut Font, data: &GlyphData, jobs: &[Targets], step: f64) -> Result<Vec<Targets>> {
+fn duplicated(font: &mut Font, data: &GlyphData, jobs: &[Targets]) -> Result<Vec<Targets>> {
     let mut out = Vec::with_capacity(jobs.len());
     for t in jobs {
         let mut of = t.clone();
@@ -1171,7 +1171,8 @@ fn duplicated(font: &mut Font, data: &GlyphData, jobs: &[Targets], step: f64) ->
             }
         }
         if of.has_lists() {
-            let made = duplicate(font, data, &of, step)?;
+            // Not to the grid: the transformation rounds what it moves, and a copy is to come out as the original would.
+            let made = duplicate(font, data, &of, 0.0)?;
             if made.has_lists() {
                 out.push(made);
             }
@@ -1215,7 +1216,7 @@ fn run_jobs(
     let step = if settings.is_some_and(|t| t.exact) { 0.0 } else { grid(s.font()?) };
     let data = s.glyph_data()?;
     s.edit_told(label, |font, told| {
-        let copies = if copy { Some(duplicated(font, &data, jobs, step)?) } else { None };
+        let copies = if copy { Some(duplicated(font, &data, jobs)?) } else { None };
         let jobs = copies.as_deref().unwrap_or(jobs);
         let chosen = |t: &Targets, r: &ResolvedTargets<'_>| -> Result<Selection> {
             if image_alone(image.is_some(), t) { Ok(Selection::default()) } else { movable(t, r.parts, r.master) }

@@ -330,6 +330,8 @@ pub struct Canvas {
     /// How deep the rulers at the left and the top of the paper are; 0 while they don't show.
     edge: f32,
     part_view: part::PartView,
+    /// This pass drew the frame of Crop Picture.
+    crop_drawn: bool,
     /// Somebody dragged the value of a line in this pass ([`Canvas::pass_over`]).
     dragged: bool,
     /// The rule that is tried in the offered text ([`Canvas::show_trial`]).
@@ -459,8 +461,15 @@ impl Canvas {
         if !keep {
             return;
         }
-        let info = cx.query("image.getInfo", &json!({ "glyph": &*crop.glyph, "layer": crop.layer })).unwrap_or_default();
-        if info.get("image").and_then(drawing::crop::frame_of).is_some_and(|stored| stored != crop.rect) {
+        let on = json!({ "glyph": &*crop.glyph, "layer": crop.layer });
+        let info = cx.query("image.getInfo", &on).unwrap_or_default();
+        let Some(image) = info.get("image") else { return };
+        if drawing::crop::frame_of(image).is_none_or(|stored| stored == crop.rect) {
+            return;
+        }
+        if drawing::crop::whole_of(image) == Some(crop.rect) {
+            cx.run("image.resetCrop", on);
+        } else {
             cx.run("image.setCrop", json!({ "glyph": &*crop.glyph, "layer": crop.layer, "rect": crop.rect }));
         }
     }
@@ -3045,12 +3054,14 @@ impl Place for Edit {
             self.choose("select", cx);
         }
         if self.batch_view(ui, cx) {
+            self.canvas.end_crop(false, cx);
             self.drag_goes_on(ui, cx);
             return;
         }
         let Edit { tools, canvas, .. } = self;
         if let Some(kern) = frame::bodies::kern(tools).filter(|kern| kern.large()) {
             kern.large_view(ui, canvas, cx);
+            canvas.end_crop(false, cx);
             self.drag_goes_on(ui, cx);
             return;
         }
@@ -3175,6 +3186,10 @@ impl Place for Edit {
         let placed = (!cx.active && cx.other == Some(cx.place)).then(|| cx.old_window().view.placed.clone());
         if !space || draws {
             self.tool(|tool, canvas| tool.over(ui, canvas, cx));
+        }
+        // A frame of Crop Picture that this pass did not draw is gone: no key is for what is out of sight.
+        if !std::mem::take(&mut self.canvas.crop_drawn) {
+            self.canvas.end_crop(false, cx);
         }
         if !space {
             if let Some((kern, canvas)) = self.at_caret() {

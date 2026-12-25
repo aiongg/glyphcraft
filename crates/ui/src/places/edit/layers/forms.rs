@@ -166,15 +166,16 @@ impl Layers {
             self.trace.section(ui, cx, &layer, picture, glyph.info.locked, &words);
         }
         // The frame stands on a picture that can change and is in sight.
-        let frame = frame_of(image).filter(|_| !locked && self.picture_shows() && !cx.old_window().view.edits_background());
+        let frame = frame_of(image).filter(|_| !locked && !glyph.info.locked && self.picture_shows() && !cx.old_window().view.edits_background());
+        let frame = frame.zip(image.get("path").and_then(Value::as_str));
         let pressed = Section::bare(ui, "picture.do", |ui| {
             panel::buttons(ui, &[Button::new(words.crop.as_str()).off(frame.is_none()), Button::new(words.replace.as_str())])
         });
         if pressed == Some(1) {
             cx.fire(CommandRef::with_params("glyph.addImage", json!({ "glyphs": [&*held], "layer": layer })));
         }
-        let rect = frame.filter(|_| pressed == Some(0))?;
-        Some(Crop { glyph: held, layer, rect })
+        let (rect, path) = frame.filter(|_| pressed == Some(0))?;
+        Some(Crop { path: path.to_owned(), glyph: held, layer, rect })
     }
 
     /// Card P16, for the row `key`: the place of a glyph or style in the list of what stands behind.

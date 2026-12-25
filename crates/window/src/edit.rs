@@ -53,6 +53,8 @@ impl Waits {
 pub struct Crop {
     pub glyph: Arc<str>,
     pub layer: String,
+    /// The file of the picture the frame stands on, as the layer stores it.
+    pub path: String,
     /// `[x, y, width, height]` in the picture's pixels, from its bottom left.
     pub rect: [f64; 4],
 }

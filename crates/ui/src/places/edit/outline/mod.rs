@@ -468,6 +468,7 @@ impl Tool for Outline {
         canvas.layers.below = canvas.lift(ui.ctx());
         let (clean, covered) = (canvas.clean, canvas.covered);
         let crop = canvas.crop().cloned();
+        canvas.crop_drawn = crop.is_some();
         match self.draw.drawing(ui, paper_id, (clean, covered), crop.as_ref(), cx, &mut canvas.layers) {
             Some(Cropped::Frame(rect)) => {
                 let frame = crop.map(|crop| Crop { rect, ..crop });
