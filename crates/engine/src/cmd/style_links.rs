@@ -28,7 +28,6 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use glyphcraft_compile::info::{DEFAULT_LANGUAGES, StyleFamily, linked_family, names_only, style_family};
-use glyphcraft_fontinfo::family_names;
 use glyphcraft_fontinfo::target::instance_name;
 use glyphcraft_fontinfo::warnings::family_of;
 use glyphcraft_model::plist::{Str, Value as PlistValue};
@@ -36,6 +35,7 @@ use glyphcraft_model::{Font, Instance, PropertyValue, is_ufo_family};
 use serde_json::{Value, json};
 
 use super::instances::is_static;
+use super::made_names;
 
 /// The Link Style of a style whose base's name says nothing else. An export reads it as none.
 const REGULAR: &str = "Regular";
@@ -285,13 +285,13 @@ impl StyleLinks {
     /// [`Self::follow`] after a merge. `all_of` is the other font when everything of it was taken: where the
     /// styles have the families they have there, each stays as it came.
     ///
-    /// The names that are made from the family name go with a new one ([`family_names::follow`]), but not where everything
+    /// The stated names that are made from a style name or the family name go with a new one ([`made_names::follow`]), but not where everything
     /// of the other font was taken.
     #[must_use]
     pub(super) fn follow_merge(&self, font: &mut Font, said: &[usize], all_of: Option<&Font>) -> Vec<String> {
         let mut warnings = self.link(font, said, all_of);
         if all_of.is_none() {
-            warnings.extend(family_names::follow(&self.before, font));
+            warnings.extend(made_names::follow(&self.before, font));
         }
         warnings
     }

@@ -447,9 +447,11 @@ fn set(s: &mut Session, p: &Value) -> Result<Value> {
         let hints = HintLists::of(font);
         let mut warnings = Vec::new();
         if let Some(n) = name {
+            let before = font.clone();
             for &i in &indices {
                 warnings.extend(super::master_refs::rename(font, i, n));
             }
+            warnings.extend(super::made_names::follow(&before, font));
         }
         let masters = Arc::make_mut(&mut font.masters);
         for &i in &indices {

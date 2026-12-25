@@ -9,7 +9,8 @@
 //!   begin no new word (`Font1` in `Font12`). In a name of the greatest length the family name may be cut short;
 //! - in a unique identifier, one of its parts between semicolons, as either.
 //!
-//! Every other name was chosen on its own and stays.
+//! Every other name was chosen on its own and stays. A name that is made from the style name too follows by
+//! [`crate::made_names`], which goes first.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -20,24 +21,24 @@ use glyphcraft_model::{Font, Params, Properties, PropertyValue, UserData};
 use crate::MAX_FIELD_BYTES;
 
 /// Longest PostScript name, in characters.
-const MAX_POSTSCRIPT_NAME: usize = 63;
+pub(crate) const MAX_POSTSCRIPT_NAME: usize = 63;
 /// The most names one message lists.
 const MAX_LISTED: usize = 3;
 /// The most characters of a name a message shows.
 const MAX_SHOWN: usize = 60;
 /// The family names in every language. Beside a family name of plain letters they are the place for another spelling.
-const FAMILY_NAMES: &str = "familyNames";
-const NAME_ENTRY: &str = "Name Table Entry";
+pub(crate) const FAMILY_NAMES: &str = "familyNames";
+pub(crate) const NAME_ENTRY: &str = "Name Table Entry";
 /// The user data in which a designspace states font information in the keys of a UFO.
 const PUBLIC_INFO: &str = "public.fontInfo";
 /// The name records in it.
-const NAME_RECORDS: &str = "openTypeNameRecords";
+pub(crate) const NAME_RECORDS: &str = "openTypeNameRecords";
 /// The name of the Macintosh font family, which no exported font has.
-const FOND_NAME: &str = "macintoshFONDName";
+pub(crate) const FOND_NAME: &str = "macintoshFONDName";
 
 /// How a name holds the family name.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-enum Form {
+pub(crate) enum Form {
     /// A name for people.
     Plain,
     /// A PostScript name.
@@ -46,6 +47,8 @@ enum Form {
     Prefix,
     /// A unique identifier: parts with semicolons between them.
     Unique,
+    /// The name of a style, which holds no family name.
+    Style,
 }
 
 /// How the property, the parameter or the font information key `key` holds the family name; `None` for one that does not.
@@ -70,6 +73,15 @@ fn form_of(key: &str) -> Option<Form> {
         "postscriptFontName" | "postscriptFontNames" | "variablePostscriptFontName" => Form::PostScript,
         "variationsPostScriptNamePrefix" => Form::Prefix,
         "uniqueID" | "openTypeNameUniqueID" => Form::Unique,
+        "styleNames"
+        | "styleName"
+        | "preferredSubfamilyNames"
+        | "preferredSubfamilyName"
+        | "openTypeNamePreferredSubfamilyName"
+        | "WWSSubfamilyName"
+        | "openTypeNameWWSSubfamilyName"
+        | "styleMapStyleNames"
+        | "styleMapStyleName" => Form::Style,
         _ => return None,
     })
 }
@@ -78,6 +90,7 @@ fn form_of(key: &str) -> Option<Form> {
 fn form_of_id(id: u16) -> Option<Form> {
     match id {
         1 | 4 | 16 | 18 | 21 => Some(Form::Plain),
+        2 | 17 | 22 => Some(Form::Style),
         3 => Some(Form::Unique),
         6 | 20 => Some(Form::PostScript),
         25 => Some(Form::Prefix),
@@ -85,9 +98,10 @@ fn form_of_id(id: u16) -> Option<Form> {
     }
 }
 
-/// [`form_of_id`] of a Name Table Entry with the numbers `head` before its semicolon.
-fn form_of_entry(head: &str) -> Option<Form> {
-    form_of_id(crate::value::entry_number(head.split_whitespace().next()?)?)
+/// The name ID of a Name Table Entry with the numbers `head` before its semicolon, and [`form_of_id`] of it.
+fn form_of_entry(head: &str) -> Option<(u16, Form)> {
+    let id = crate::value::entry_number(head.split_whitespace().next()?)?;
+    Some((id, form_of_id(id)?))
 }
 
 /// The language of a Name Table Entry or a record with these numbers; `None` where it is US English (on the Macintosh
@@ -98,10 +112,10 @@ fn entry_language(platform: Option<u16>, language: Option<u16>) -> Option<String
 }
 
 /// The family name as names of `form` hold it.
-fn held_as(form: Form, family: &str) -> String {
+pub(crate) fn held_as(form: Form, family: &str) -> String {
     let family = family.trim();
     match form {
-        Form::Plain | Form::Unique => family.to_string(),
+        Form::Plain | Form::Unique | Form::Style => family.to_string(),
         Form::PostScript => family.chars().filter(|c| c.is_ascii_graphic() && !"[](){}<>/%".contains(*c)).collect(),
         Form::Prefix => family.chars().filter(char::is_ascii_alphanumeric).collect(),
     }
@@ -113,7 +127,7 @@ fn rest_of<'a>(form: Form, name: &'a str, family: &str) -> Option<&'a str> {
     let rest = name.strip_prefix(family)?;
     let Some(next) = rest.chars().next() else { return Some(rest) };
     let new_word = match form {
-        Form::Plain | Form::Unique => next == ' ',
+        Form::Plain | Form::Unique | Form::Style => next == ' ',
         Form::PostScript | Form::Prefix if next.is_ascii_digit() => !last.is_ascii_digit(),
         Form::PostScript | Form::Prefix if next.is_uppercase() => !last.is_uppercase(),
         Form::PostScript | Form::Prefix => !next.is_alphanumeric(),
@@ -138,7 +152,7 @@ fn goes_with(form: Form, name: &str, family: &str) -> bool {
     let family = held_as(form, family);
     // A PostScript name states the family before its hyphen.
     let own = if form == Form::PostScript { name.split('-').next().unwrap_or(name) } else { name };
-    form == Form::Unique
+    matches!(form, Form::Unique | Form::Style)
         || name.trim().is_empty()
         || name.contains("{{{")
         || made_from(form, name, &family).is_some()
@@ -147,7 +161,10 @@ fn goes_with(form: Form, name: &str, family: &str) -> bool {
 
 /// `name` with the family name `to` in place of `from`; `None` when it stays: it is not made from `from`, already made from
 /// a `to` that itself begins with `from`, or nothing of `to` can stand in it.
-fn renamed(form: Form, name: &str, from: &str, to: &str) -> Option<String> {
+pub(crate) fn renamed(form: Form, name: &str, from: &str, to: &str) -> Option<String> {
+    if form == Form::Style {
+        return None;
+    }
     if form == Form::Unique {
         let part = |part: &str| renamed(Form::Plain, part, from, to).or_else(|| renamed(Form::PostScript, part, from, to));
         let new: Vec<Option<String>> = name.split(';').map(part).collect();
@@ -162,7 +179,7 @@ fn renamed(form: Form, name: &str, from: &str, to: &str) -> Option<String> {
         return None;
     }
     let new = match form {
-        Form::Plain | Form::Unique => Some(format!("{to}{rest}")).filter(|new| new.len() <= MAX_FIELD_BYTES),
+        Form::Plain | Form::Unique | Form::Style => Some(format!("{to}{rest}")).filter(|new| new.len() <= MAX_FIELD_BYTES),
         // The family gives way: the rest tells the styles apart.
         Form::PostScript | Form::Prefix => {
             let room = MAX_POSTSCRIPT_NAME.checked_sub(rest.chars().count()).filter(|room| *room > 0)?;
@@ -173,27 +190,29 @@ fn renamed(form: Form, name: &str, from: &str, to: &str) -> Option<String> {
 }
 
 /// One name a font, a master or an export entry keeps.
-struct Kept<'a> {
-    form: Form,
-    key: &'a str,
+pub(crate) struct Kept<'a> {
+    pub(crate) form: Form,
+    pub(crate) key: &'a str,
+    /// The name ID of an entry or a record of the name table; 0 where the key says which name it is.
+    pub(crate) id: u16,
     /// Its language, when it is not the one of all languages.
-    language: Option<&'a str>,
-    text: String,
+    pub(crate) language: Option<&'a str>,
+    pub(crate) text: String,
     /// It is in a parameter that is switched off.
-    off: bool,
+    pub(crate) off: bool,
 }
 
 /// Whether a property, a parameter or user data under `key` can hold a name [`each`] visits.
-fn holds_names(key: &str) -> bool {
+pub(crate) fn holds_names(key: &str) -> bool {
     matches!(key, NAME_ENTRY | PUBLIC_INFO) || form_of(key).is_some()
 }
 
 /// Asks `change` for a new text of each name that a font, a master or an export entry keeps in these three places.
-fn each(properties: &mut Properties, params: &mut Params, user_data: &mut UserData, change: &mut dyn FnMut(&Kept<'_>) -> Option<String>) {
+pub(crate) fn each(properties: &mut Properties, params: &mut Params, user_data: &mut UserData, change: &mut dyn FnMut(&Kept<'_>) -> Option<String>) {
     for p in &mut properties.0 {
         let Some(form) = form_of(&p.key) else { continue };
         let mut ask = |language: Option<&str>, text: &mut String| {
-            if let Some(new) = change(&Kept { form, key: &p.key, language, text: text.clone(), off: false }) {
+            if let Some(new) = change(&Kept { form, key: &p.key, id: 0, language, text: text.clone(), off: false }) {
                 *text = new;
             }
         };
@@ -210,15 +229,15 @@ fn each(properties: &mut Properties, params: &mut Params, user_data: &mut UserDa
             let text = text.as_str();
             let new = if p.name == NAME_ENTRY {
                 let Some((head, name)) = text.split_once(';') else { return };
-                let Some(form) = form_of_entry(head) else { return };
+                let Some((id, form)) = form_of_entry(head) else { return };
                 let number = |at: usize| head.split_whitespace().nth(at).and_then(crate::value::entry_number);
                 let own = entry_language(number(1), number(3));
                 let language = language.or(own.as_deref());
-                let new = change(&Kept { form, key: NAME_ENTRY, language, text: name.trim().to_string(), off });
+                let new = change(&Kept { form, key: NAME_ENTRY, id, language, text: name.trim().to_string(), off });
                 new.map(|new| format!("{head}; {new}"))
             } else {
                 let Some(form) = form_of(&p.name) else { return };
-                change(&Kept { form, key: &p.name, language, text: text.to_string(), off })
+                change(&Kept { form, key: &p.name, id: 0, language, text: text.to_string(), off })
             };
             if let Some(new) = new {
                 *value = Value::String(Str::new(new));
@@ -241,16 +260,16 @@ fn each(properties: &mut Properties, params: &mut Params, user_data: &mut UserDa
         }
     }
     if let Some((_, Value::Dict(info))) = user_data.0.entries.iter_mut().find(|(key, _)| key.as_str() == PUBLIC_INFO) {
-        let mut ask = |form: Form, key: &str, language: Option<&str>, value: &mut Value| {
+        let mut ask = |(id, form): (u16, Form), key: &str, language: Option<&str>, value: &mut Value| {
             let Value::String(text) = &*value else { return };
-            let new = change(&Kept { form, key, language, text: text.as_str().to_string(), off: false });
+            let new = change(&Kept { form, key, id, language, text: text.as_str().to_string(), off: false });
             if let Some(new) = new {
                 *value = Value::String(Str::new(new));
             }
         };
         for (key, value) in &mut info.entries {
             if let Some(form) = form_of(key.as_str()) {
-                ask(form, key.as_str(), None, value);
+                ask((0, form), key.as_str(), None, value);
             } else if key.as_str() == NAME_RECORDS
                 && let Value::Array(records) = value
             {
@@ -263,7 +282,7 @@ fn each(properties: &mut Properties, params: &mut Params, user_data: &mut UserDa
                         let whole = v as u16;
                         (f64::from(whole) == v).then_some(whole)
                     };
-                    let form = number("nameID").and_then(form_of_id);
+                    let form = number("nameID").and_then(|id| Some((id, form_of_id(id)?)));
                     let language = entry_language(number("platformID"), number("languageID"));
                     if let (Some(form), Some(name)) = (form, record.get_mut("string")) {
                         ask(form, NAME_RECORDS, language.as_deref(), name);
@@ -275,7 +294,7 @@ fn each(properties: &mut Properties, params: &mut Params, user_data: &mut UserDa
 }
 
 /// Shows `look` each name kept in these three places.
-fn look_at(properties: &Properties, params: &Params, user_data: &UserData, look: &mut dyn FnMut(&Kept<'_>)) {
+pub(crate) fn look_at(properties: &Properties, params: &Params, user_data: &UserData, look: &mut dyn FnMut(&Kept<'_>)) {
     // Only what holds names is copied: the rest can be large.
     let mut properties = Properties(properties.0.iter().filter(|p| holds_names(&p.key)).cloned().collect());
     let mut params = Params(params.0.iter().filter(|p| holds_names(&p.name)).cloned().collect());
@@ -289,15 +308,15 @@ fn look_at(properties: &Properties, params: &Params, user_data: &UserData, look:
     });
 }
 
-/// What tells a kept name from the others of its font, master or export entry: form, key, language and text. Names with one
-/// key can have several forms: the entries and records of the name table do.
-type NameId = (Form, String, Option<String>, String);
+/// What tells a kept name from the others of its font, master or export entry: name ID, form, key, language and text. Names
+/// with one key can have several IDs and forms: the entries and records of the name table do.
+pub(crate) type NameId = (u16, Form, String, Option<String>, String);
 
 /// The places [`each`] reads.
-type Places<'a> = (&'a Properties, &'a Params, &'a UserData);
+pub(crate) type Places<'a> = (&'a Properties, &'a Params, &'a UserData);
 
-fn id_of(name: &Kept<'_>) -> NameId {
-    (name.form, name.key.to_string(), name.language.map(str::to_string), name.text.clone())
+pub(crate) fn id_of(name: &Kept<'_>) -> NameId {
+    (name.id, name.form, name.key.to_string(), name.language.map(str::to_string), name.text.clone())
 }
 
 /// `language`, unless it stands for all languages.
@@ -307,13 +326,13 @@ fn other_language(language: &str) -> Option<&str> {
 
 /// The names of one kind that a message lists.
 #[derive(Default)]
-struct Listed {
+pub(crate) struct Listed {
     names: Vec<String>,
     more: usize,
 }
 
 impl Listed {
-    fn add(&mut self, name: &Kept<'_>, of: &str) {
+    pub(crate) fn add(&mut self, name: &Kept<'_>, of: &str) {
         if self.names.len() >= MAX_LISTED {
             self.more += 1;
             return;
@@ -325,7 +344,7 @@ impl Listed {
     }
 
     /// `what` and the names; `None` without any.
-    fn message(self, what: &str) -> Option<String> {
+    pub(crate) fn message(self, what: &str) -> Option<String> {
         let more = if self.more > 0 { format!(" and {} more", self.more) } else { String::new() };
         (!self.names.is_empty()).then(|| format!("{what}: {}{more}", self.names.join(", ")))
     }
@@ -408,8 +427,13 @@ pub fn follow(before: &Font, font: &mut Font) -> Vec<String> {
         }
     }
     let stay = stay.message("these names are not made from the old family name and stay as they are");
-    let short = short.message(&format!("a PostScript name has at most {MAX_POSTSCRIPT_NAME} characters, so the family is shortened in these"));
+    let short = short_message(short);
     stay.into_iter().chain(short).collect()
+}
+
+/// What to tell the user about the PostScript names `short` whose family had to be shortened.
+pub(crate) fn short_message(short: Listed) -> Option<String> {
+    short.message(&format!("a PostScript name has at most {MAX_POSTSCRIPT_NAME} characters, so the family is shortened in these"))
 }
 
 /// What Font Info says under the family name when the font or a master keeps names for all languages that do not go with it.

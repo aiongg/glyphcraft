@@ -154,6 +154,7 @@ pub mod layers_menu;
 pub mod layers_rows;
 mod licences;
 mod loss_report;
+mod made_names;
 mod mark_decision;
 mod mark_giving;
 mod mark_places;
