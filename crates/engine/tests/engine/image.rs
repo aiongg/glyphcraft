@@ -265,6 +265,16 @@ fn an_svg_image_has_its_viewport_for_box_crop_and_size() {
 }
 
 #[test]
+fn the_whole_of_an_svg_with_a_fractional_size_can_be_cropped() {
+    let dir = folder("svg-fraction");
+    let file = write(&dir, "A.svg", br#"<svg xmlns="http://www.w3.org/2000/svg" width="12.7" height="8.1"/>"#);
+    let mut s = Session::with_document();
+    run(&mut s, "glyph.addImage", json!({"files": [file]}));
+    run(&mut s, "image.setCrop", json!({"glyph": "A", "rect": [0, 0, 12.7, 8.1]}));
+    assert!(run_err(&mut s, "image.setCrop", json!({"glyph": "A", "rect": [0, 0, 12.8, 8.1]})).contains("beyond"));
+}
+
+#[test]
 fn a_locked_image_keeps_its_place_until_unlocked() {
     let dir = folder("lock");
     let file = write(&dir, "A.png", &png(400, 300, None));
