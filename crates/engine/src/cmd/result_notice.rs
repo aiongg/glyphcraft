@@ -6,8 +6,9 @@
 //! |---|---|---|
 //! | Tidy up Paths, Round Coordinates (and their All Masters forms), also as steps of `command.batch`: `incompatible` | `glyphcraftNotice.incompatible`: the glyphs no longer compatible across masters |
 //! | `widthKept` (also in batch `results`), as Copy Layer to Layer gives it | `glyphcraftNotice.widthKept`: the glyphs whose layer kept its width |
-//! | the commands that add glyphs (Add Glyphs, Generate Missing Glyphs, Add to Font, Duplicate, Paste of glyphs, Paste Special) | `glyphcraftNotice.addedGlyphs`: how many glyphs were added, replaced, renamed, already there and skipped, then the first format warning |
+//! | the commands that add glyphs (Add Glyphs, Generate Missing Glyphs, Add to Font, Duplicate, Paste of glyphs, Paste Special) | `glyphcraftNotice.addedGlyphs`: how many glyphs were added, replaced, renamed, already there and skipped, the glyphs of `offByDefault`, then the first format warning |
 //! | Make Alternate | `glyphcraftNotice.alternates`: the forms that were made and the stylistic set that switches them on |
+//! | Make Ligature | `glyphcraftNotice.ligature`: the ligature that got its glyph or its rule, and its feature; `glyphcraftNotice.ligatureThere`: the ligature the font had |
 //! | Match Masters, Relocate Start Points, the two glyph Autohints, Set Component Transform and Anchor, the edits that take `matchLayers`, the commands "in All Masters": `skipped` | `glyphcraftNotice.skipped`: each skipped glyph or component base, with its reason |
 //! | the transformations: `freed` | `glyphcraftNotice.freed`: the components that were aligned automatically are placed by hand from now on |
 //! | `font.info.pasteRows`: `skipped` | `glyphcraftNotice.skipped`: each skipped row key once, with its first reason |
@@ -242,9 +243,15 @@ fn added_with_warning(id: &str, reply: &Value) -> Option<Notice> {
     if said.is_empty() {
         return None;
     }
+    // Ligatures that programs show only when somebody turns their feature on.
+    let hidden: Vec<&str> = list(reply, "offByDefault").filter_map(glyph_name).take(MAX_NOTICE_NAMES).collect();
+    let hidden_more = count(reply, "offByDefault") > hidden.len();
     // The menu row says it in the submenu Import.
     let command = if id == OUTLINES { "Import Outlines" } else { label(id) };
     let mut text = format!("{command}: {}", said.join(", "));
+    if !hidden.is_empty() {
+        text.push_str(&format!(" · off by default: {}{}", hidden.join(", "), if hidden_more { ", …" } else { "" }));
+    }
     let warning = notice(id, reply);
     if let Some(warning) = &warning {
         text.push_str(" · ");
@@ -258,6 +265,7 @@ fn added_with_warning(id: &str, reply: &Value) -> Option<Notice> {
         "existing": existing,
         "skipped": skipped,
         "reason": reason,
+        "offByDefault": hidden,
         "warning": warning.as_ref().map(Notice::to_json),
     });
     Some(Notice { key: "glyphcraftNotice.addedGlyphs", args, text })
@@ -285,6 +293,7 @@ fn notice(id: &str, reply: &Value) -> Option<Notice> {
         "font.features.compile" => Some(compiled(reply)),
         "font.features.update" => Some(updated(reply)),
         "glyph.makeAlternate" => alternates(reply),
+        "glyph.makeLigature" => ligature(reply),
         "font.info.pasteRows" => skipped_rows(id, reply),
         "color.generateDarkPalette" => dark_palette(reply),
         _ => format_warning(reply),
@@ -298,6 +307,21 @@ fn alternates(reply: &Value) -> Option<Notice> {
     let set = feature.trim_start_matches("ss").trim_start_matches('0');
     let made = names_notice("glyphcraftNotice.alternates", &format!("Stylistic Set {set} ({feature})"), &names);
     (!names.is_empty()).then_some(made)
+}
+
+/// `Ligature t_t.liga in liga`, or `Already a ligature: t_t.liga (liga)` when the font had both the glyph and its rule.
+fn ligature(reply: &Value) -> Option<Notice> {
+    let glyph = reply.get("glyph").and_then(glyph_name)?;
+    let feature = cut(reply.get("feature").and_then(Value::as_str)?, MAX_NOTICE_TEXT);
+    let is = |key: &str| reply.get(key).and_then(Value::as_bool).unwrap_or_default();
+    let off = is("off");
+    let note = if off { ", off by default" } else { "" };
+    let (key, text) = if is("made") || is("ruled") {
+        ("glyphcraftNotice.ligature", format!("Ligature {glyph} in {feature}{note}"))
+    } else {
+        ("glyphcraftNotice.ligatureThere", format!("Already a ligature: {glyph} ({feature}{note})"))
+    };
+    Some(Notice { key, args: json!({"glyph": glyph, "feature": feature, "off": off}), text })
 }
 
 /// `Match Masters: skipped B (reason), C, …`.

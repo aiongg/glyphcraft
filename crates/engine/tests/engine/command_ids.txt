@@ -37,6 +37,9 @@ cornerComponent.add
 cornerComponent.setGlyph
 cornerComponent.setScale
 cornerComponent.setAlignment
+glyph.ligature
+glyph.makeLigature
+glyph.setLigatureFeature
 pixel.addPixelGlyph
 pixel.setPixels
 glyph.newGlyph

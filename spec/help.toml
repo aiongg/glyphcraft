@@ -332,6 +332,8 @@
 "places.addToOthers" = "Opens Batch Edit with a step that adds the selected accent, corner shape or stroke end to other glyphs."
 "places.replacePart" = "Replaces the selected component, corner shape, stroke end, segment component or brush, in this glyph or in every glyph."
 "view.splitWindow" = "Shows or hides a second place beside the one you work in."
+"places.makeLigature" = "Joins letters side by side in Edit into one glyph, with the rule that joins them."
+"places.makeLigatureWithPrevious" = "Joins the held letter in Edit with the one before it into one glyph."
 "places.colorShape" = "Gives the selected shapes of a glyph a color."
 "places.showSimilarGlyph" = "Shows or hides a glyph with similar strokes behind the one you draw."
 "glyph.inThisMasterOnly" = "Runs a command that changes how a glyph is built on the master in use only, and leaves the other masters as they are."
