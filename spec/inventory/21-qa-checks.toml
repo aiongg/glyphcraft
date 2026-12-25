@@ -1318,7 +1318,7 @@ milestone = "M12"
 summary = "A glyph's sidebearings or width no longer match the metrics key or formula stored for them. The fix recomputes the metrics from the keys."
 ref = "Editor audit convention (metrics keys out of sync)"
 status = "inferred"
-notes = "Reported through the spacing crate's out-of-sync scan (spacing.scan_glyph): out-of-sync, unlinked and unreadable keys. Only out-of-sync keys carry the update fix; an unlinked or unreadable key needs a new key first."
+notes = "Reported through the spacing crate's out-of-sync scan (spacing.scan_glyph_with): out-of-sync, unlinked and unreadable keys. As in the editor, a key on an intermediate layer reads the glyph interpolated there. Only out-of-sync keys carry the update fix; an unlinked or unreadable key needs a new key first."
 
 [[check]]
 id = "check.metrics.negativeAdvance"
