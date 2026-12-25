@@ -2,6 +2,7 @@
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 
 use craft::ui::runtime::commands::CommandRef;
+use egui::{Event, Modifiers, PointerButton};
 use serde_json::json;
 
 use crate::dialogs::print::{PageLayout, Paper, Style};
@@ -541,6 +542,48 @@ fn a_removed_text_follows_undo_and_redo() {
             if let Some(shown) = in_font.or(*on_computer) {
                 assert_eq!(lines(&mut t, shown).len(), 1, "{font:?} {own:?} {done:?}");
             }
+        }
+    }
+}
+
+/// What went with Remove Text follows the removal's own step, not one made after it; a removal that was turned away has
+/// none, and follows no later step of the same name.
+#[test]
+fn a_removed_text_keeps_to_the_step_of_its_removal() {
+    let ooo = json!({"own": "ooo"});
+    for refused in [false, true] {
+        let mut t = started();
+        t.ok("engine.execute", json!({"command": "font.record.set", "params": {"name": "proof.texts", "value": ooo}}));
+        go(&mut t, json!({"place": "proof"}));
+        t.app.places.as_mut().unwrap().first.made.get_mut("proof").unwrap().take_work("proof.texts", &ooo);
+        restore(&mut t, json!({"text": "own"}));
+        let computer = |t: &TestApp| t.app.places.as_ref().unwrap().first.made["proof"].work().remove(0).1;
+        let at = rect(&mut t, "Remove Text").center();
+        let button = |pressed| Event::PointerButton { pos: at, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
+        t.frame_with(vec![Event::PointerMoved(at), button(true)]);
+        t.frames(2);
+        t.frame_with(vec![button(false)]);
+        assert!(!t.app.sent.is_empty(), "the removal is on its way");
+
+        // Before the next frame of the window, the removal is turned away, or runs and another step comes after it.
+        let width = json!({"glyphs": ["o"], "value": 700});
+        if refused {
+            t.app.sent.clear();
+            t.frames(4);
+            let later = json!({"label": "Remove Text", "steps": [{"command": "spacing.setWidth", "params": width}]});
+            t.app.session.execute("command.batch", &later).unwrap();
+        } else {
+            t.app.drain();
+            t.app.session.execute("spacing.setWidth", &width).unwrap();
+        }
+        t.frames(4);
+        t.ok("engine.execute", json!({"command": "edit.undo"}));
+        t.frames(4);
+        assert_eq!(computer(&t), json!({}), "the later step was taken back, refused: {refused}");
+        if !refused {
+            t.ok("engine.execute", json!({"command": "edit.undo"}));
+            t.frames(4);
+            assert_eq!((kept(&t, "proof.texts"), computer(&t)), (ooo.clone(), ooo.clone()));
         }
     }
 }
