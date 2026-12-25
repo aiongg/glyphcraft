@@ -528,7 +528,7 @@ fn usual_spot(font: &Font, data: &GlyphData, below: &[(&str, Point)], side: &str
 /// Whether a letter other than `name` that uses one of `given` has a part which a person or the font placed ([`placed`]),
 /// and which stands elsewhere in `next` than in `font`. A letter that hangs together by an anchor at the side of a turned
 /// part of `given` counts too: it was made that way.
-fn moves_placed_parts(font: &Font, data: &GlyphData, next: &Font, given: &[String], name: &str) -> bool {
+pub fn moves_placed_parts(font: &Font, data: &GlyphData, next: &Font, given: &[String], name: &str) -> bool {
     let at_side = |glyph: &&String| {
         font.masters.iter().any(|m| {
             let all = effective_anchors_with(font, Some(data), glyph, &m.id).map_or(0, |all| all.len());

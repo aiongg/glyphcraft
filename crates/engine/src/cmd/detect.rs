@@ -183,14 +183,14 @@ struct Base<'f> {
 
 /// The shapes of `layer` that corner components, cap components, segment components or brushes sit
 /// on: they draw more than their nodes say, so their outline is no other glyph's.
-fn dressed(layer: &Layer) -> HashSet<usize> {
+pub(super) fn dressed(layer: &Layer) -> HashSet<usize> {
     let hints = layer.info.hints.iter();
     hints.filter(|h| glyphcraft_model::corner::is_corner(h) || glyphcraft_model::attach::is_attachment(h)).flat_map(hint_shapes).collect()
 }
 
 /// The layer of a glyph as a base outline: closed, non-empty paths, no components and nothing
 /// attached to the paths ([`dressed`]).
-fn base_outline(layer: &Layer) -> Option<(Vec<Contour>, usize)> {
+pub(super) fn base_outline(layer: &Layer) -> Option<(Vec<Contour>, usize)> {
     if !dressed(layer).is_empty() {
         return None;
     }
@@ -400,7 +400,7 @@ fn named_len(base: &str, target: &str) -> usize {
 
 /// The match's transform with its offset rounded to `grid` when every pattern node then still
 /// has a node of its target contour within the tolerance.
-fn rounded(m: &Match, pattern: &[Contour], target: &[Contour], grid: f64, tol: f64, work: &mut usize) -> Affine {
+pub(super) fn rounded(m: &Match, pattern: &[Contour], target: &[Contour], grid: f64, tol: f64, work: &mut usize) -> Affine {
     if grid <= 0.0 || !grid.is_finite() {
         return m.transform;
     }
@@ -429,7 +429,7 @@ fn rounded(m: &Match, pattern: &[Contour], target: &[Contour], grid: f64, tol: f
 
 /// A component of `glyph` placed by `affine`: a plain offset, an offset with a mirroring scale,
 /// or a matrix, with the default automatic alignment ([`settle_alignment`] decides).
-fn component(glyph: &str, affine: Affine) -> Component {
+pub(super) fn component(glyph: &str, affine: Affine) -> Component {
     let [a, b, c, d, e, f] = affine.as_coeffs();
     let mut out = Component::new(glyph, e, f);
     if (a, b, c, d) != (1.0, 0.0, 0.0, 1.0) {
@@ -446,7 +446,7 @@ fn component(glyph: &str, affine: Affine) -> Component {
 /// alignment would move by more than `tol`, and on all of them when it would change the width by
 /// more than `tol` or cannot place them. A component turned off can change where the others go,
 /// so the check repeats until nothing moves.
-fn settle_alignment(font: &Font, glyph: &Glyph, layer: &mut Layer, created: &[usize], tol: f64, cache: &mut AnchorCache) {
+pub(super) fn settle_alignment(font: &Font, glyph: &Glyph, layer: &mut Layer, created: &[usize], tol: f64, cache: &mut AnchorCache) {
     let disable = |layer: &mut Layer, i: usize| {
         if let Some(Shape::Component(c)) = layer.shapes.get_mut(i) {
             c.info.alignment = Alignment::Disabled;
@@ -493,7 +493,7 @@ fn settle_alignment(font: &Font, glyph: &Glyph, layer: &mut Layer, created: &[us
 /// PostScript end on a replaced path becomes a number, a TrueType instruction or corner component
 /// on one is removed and reported. Also returns the new index of each component, in entry order,
 /// and the renumbered layer side for the session's hint upkeep to leave alone.
-fn replace_paths(layer: &Layer, glyph: &str, entries: &[(Vec<usize>, Component)]) -> (Layer, Vec<usize>, Renumbered) {
+pub(super) fn replace_paths(layer: &Layer, glyph: &str, entries: &[(Vec<usize>, Component)]) -> (Layer, Vec<usize>, Renumbered) {
     let mut at_first: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
     let mut gone: HashSet<usize> = HashSet::new();
     for (e, (shapes, _)) in entries.iter().enumerate() {

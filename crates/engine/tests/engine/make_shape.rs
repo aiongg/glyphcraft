@@ -18,28 +18,28 @@ const CAP: &str = "capComponent.fromSelection";
 
 /// The measures of a master: the width of a stem, and how far a serif reaches and how high it is.
 #[derive(Clone, Copy)]
-struct M {
-    w: f64,
-    reach: f64,
-    high: f64,
+pub(super) struct M {
+    pub(super) w: f64,
+    pub(super) reach: f64,
+    pub(super) high: f64,
 }
 
-const MASTERS: [(&str, M); 2] = [("light", M { w: 80.0, reach: 40.0, high: 60.0 }), ("bold", M { w: 160.0, reach: 55.0, high: 85.0 })];
+pub(super) const MASTERS: [(&str, M); 2] = [("light", M { w: 80.0, reach: 40.0, high: 60.0 }), ("bold", M { w: 160.0, reach: 55.0, high: 85.0 })];
 
-type Drawn = fn(M) -> Vec<Shape>;
+pub(super) type Drawn = fn(M) -> Vec<Shape>;
 
-fn run(s: &mut Session, id: &str, p: Value) -> Value {
+pub(super) fn run(s: &mut Session, id: &str, p: Value) -> Value {
     s.execute(id, &p).unwrap_or_else(|e| panic!("{id} {p}: {e}"))
 }
 
-fn run_err(s: &mut Session, id: &str, p: Value) -> String {
+pub(super) fn run_err(s: &mut Session, id: &str, p: Value) -> String {
     let before = snapshot(s);
     let e = s.execute(id, &p).err().unwrap_or_else(|| panic!("{id} {p} succeeded")).to_string();
     assert_eq!(snapshot(s), before, "{id} {p} failed but changed the session");
     e
 }
 
-fn lines(points: &[(f64, f64)]) -> Vec<Shape> {
+pub(super) fn lines(points: &[(f64, f64)]) -> Vec<Shape> {
     vec![Shape::Path(Path::new(true, points.iter().map(|&(x, y)| Node::new(x, y, NodeKind::Line)).collect()))]
 }
 
@@ -210,7 +210,7 @@ fn uneven(m: M) -> Vec<Shape> {
     shapes
 }
 
-fn session(glyphs: &[(&str, Drawn)]) -> Session {
+pub(super) fn session(glyphs: &[(&str, Drawn)]) -> Session {
     let mut f = Font::new("Make");
     let first = f.masters[0].clone();
     f.masters = Arc::new(MASTERS.map(|(id, _)| Master { id: id.into(), name: id.to_uppercase(), ..first.clone() }).to_vec());
@@ -230,7 +230,7 @@ fn session(glyphs: &[(&str, Drawn)]) -> Session {
 }
 
 /// A session whose font is changed before it is opened.
-fn changed(glyphs: &[(&str, Drawn)], change: impl FnOnce(&mut Font)) -> Session {
+pub(super) fn changed(glyphs: &[(&str, Drawn)], change: impl FnOnce(&mut Font)) -> Session {
     let mut font = session(glyphs).font().unwrap().clone();
     change(&mut font);
     let mut s = Session::new();
