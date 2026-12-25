@@ -17,41 +17,59 @@
 //! | any command: `formatWarnings` (what a UFO, UFOZ or designspace save would lose), else the command's own `warnings` | the first warning, and how many follow |
 //!
 //! The notices of the Font View commands (`font_view::incompatible_notice`) come first.
+//!
+//! A notice is written by a function that takes a [`Tongue`]: once in English for the status line and once in the language
+//! of the window ([`Told::of`]). What it is made of:
+//!
+//! - its words: `t.words::<…>()`, whole templates and counts ([`counted`]), never pieces;
+//! - the command it is about: [`of_command`], which writes `Rotate: …`;
+//! - a reason or warning of the engine in it: [`why`];
+//! - names out of the font as they are.
+//!
+//! In English that gives the text as the control channel has it. Whoever sets the status line leaves the [`Told`] in
+//! `app.told` (`GlyphCraftApp::notify`, or just the field, where the status is set later): `places::frame::said` draws it as
+//! long as the status line still says the same.
 
-use craft::ui::runtime::env::WordSet as _;
+use craft::i18n::fmt;
+use craft::ui::runtime::env::Count;
+use glyphcraft_model::Font;
 use serde_json::Value;
 
 use super::font_view::MAX_NOTICE_NAMES;
 use super::tongue::Tongue;
+use super::{names, plain_text};
 
 craft::ui::words! {
     /// The status notices the app layer writes from a command's reply.
     pub struct ReplyNoticeWords {
-        /// Before the glyphs or components a command left alone.
-        skipped: "glyphcraftNotice.skipped" = "skipped";
-        /// Before the new palette's number.
-        dark_palette: "glyphcraftNotice.darkPalette" = "Added dark palette";
-        error: "glyphcraftNotice.error" = "error";
-        errors: "glyphcraftNotice.errors" = "errors";
-        warning: "glyphcraftNotice.warning" = "warning";
-        warnings: "glyphcraftNotice.warnings" = "warnings";
+        /// The glyphs or components a command left alone.
+        skipped: template "glyphcraftNotice.skipped" = "skipped {list}";
+        /// One of several things in a list, and why it is there.
+        because: template "glyphcraftNotice.because" = "{name} ({why})";
+        dark_palette: template "glyphcraftNotice.darkPalette" = "Added dark palette {index}";
+        dark_palette_named: template "glyphcraftNotice.darkPaletteNamed" = "Added dark palette {index}: {name}";
+        errors: count "glyphcraftNotice.errors" = "{n} error" | "{n} errors";
+        warnings: count "glyphcraftNotice.warnings" = "{n} warning" | "{n} warnings";
         no_errors: "glyphcraftNotice.noErrors" = "no errors";
-        /// After the number of feature entries Update added, changed or removed.
-        added: "glyphcraftNotice.entriesAdded" = "added";
-        changed: "glyphcraftNotice.entriesChanged" = "changed";
-        removed: "glyphcraftNotice.entriesRemoved" = "removed";
+        /// How many feature entries Update added, changed or removed.
+        added: count "glyphcraftNotice.entriesAdded" = "{n} added" | "{n} added";
+        changed: count "glyphcraftNotice.entriesChanged" = "{n} changed" | "{n} changed";
+        removed: count "glyphcraftNotice.entriesRemoved" = "{n} removed" | "{n} removed";
+        /// The letters a macro names itself.
+        letters_changed: template "glyphcraftNotice.lettersChanged" = "{letters} changed";
         /// After the name of a macro that names its letters itself, when none of them differs now.
         nothing_changed: "glyphcraftNotice.nothingChanged" = "nothing changed";
         /// After the name of a change that turned or moved a component which had been placed automatically.
         by_hand: "glyphcraftNotice.byHand" = "the component is placed by hand from now on";
-        /// After the number of installed test fonts that stayed.
-        kept: "glyphcraftNotice.kept" = "kept";
+        /// How many installed test fonts stayed.
+        kept: count "glyphcraftNotice.kept" = "{n} kept" | "{n} kept";
         nothing_to_update: "glyphcraftNotice.nothingToUpdate" = "every automatic entry is up to date";
         same: "glyphcraftNotice.same" = "the font and the file do not differ";
-        /// After the number of glyphs a written list leaves out.
-        left_out: "glyphcraftNotice.leftOut" = "glyphs left out: the file cannot hold their names";
-        /// After the first warning, before how many follow.
-        more_warnings: "glyphcraftNotice.moreWarnings" = "more warnings";
+        /// How many glyphs a written list leaves out.
+        left_out: count "glyphcraftNotice.leftOutOfFile" =
+            "{n} glyphs left out: the file cannot hold their names" | "{n} glyphs left out: the file cannot hold their names";
+        /// The first warning, and how many follow.
+        more_warnings: count "glyphcraftNotice.moreWarnings" = "{first} (+{n} more warnings)" | "{first} (+{n} more warnings)";
     }
 }
 
@@ -62,6 +80,8 @@ pub struct Told {
     pub shown: String,
     /// The language of `shown` (`Tongue::generation`).
     language: Option<u64>,
+    /// The status line says `english` after the command that failed.
+    refused: bool,
 }
 
 impl Told {
@@ -69,12 +89,28 @@ impl Told {
     pub fn of(t: &Tongue, write: impl Fn(&Tongue) -> Option<String>) -> Option<Told> {
         let english = write(&Tongue::default())?;
         let shown = if t.is_english() { None } else { write(t) }.unwrap_or_else(|| english.clone());
-        Some(Told { english, shown, language: t.generation() })
+        Some(Told::both(t, english, shown))
+    }
+
+    /// A notice that is written already: in English, and in the language of `t`.
+    pub fn both(t: &Tongue, english: String, shown: String) -> Told {
+        Told { english, shown, language: t.generation(), refused: false }
+    }
+
+    /// Why the command `id` failed, for an error `write` writes: the status line has it after the command's name.
+    pub fn refused(t: &Tongue, id: &str, write: impl Fn(&Tongue) -> String) -> Told {
+        let english = write(&Tongue::default());
+        let shown = if t.is_english() { english.clone() } else { of_command(t, id, &write(t)) };
+        Told { english, shown, language: t.generation(), refused: true }
     }
 
     /// Whether this is the notice in the status line `status`, in the language of `t`.
     pub fn is(&self, status: &str, t: &Tongue) -> bool {
-        self.english == status && self.language == t.generation()
+        let says = match status.strip_suffix(self.english.as_str()) {
+            Some(before) => before.is_empty() || (self.refused && before.ends_with(": ")),
+            None => false,
+        };
+        says && self.language == t.generation()
     }
 }
 
@@ -95,48 +131,86 @@ fn reports_skipped(id: &str, reply: &Value) -> bool {
     id != "command.batch" && (REPORTS_SKIPPED.contains(&id) || id.ends_with("InAllMasters") || reply.get("matched").is_some_and(Value::is_array))
 }
 
-/// `Rotate Clockwise: the part is placed by hand from now on`, after a change alignment would have undone.
-fn freed(id: &str, reply: &Value) -> Option<String> {
-    reply.get("freed")?.as_array().filter(|list| !list.is_empty())?;
-    Some(format!("{}: {}", label(id), ReplyNoticeWords::english().by_hand.as_str()))
+/// `n` things as `word` writes them.
+pub fn counted(t: &Tongue, word: &Count, n: usize) -> String {
+    word.text(n as u64, &t.count(n))
 }
 
-/// The notice for `reply` of command `id`, or `None` when it has nothing to say.
+/// `said` by the command `id`: `Rotate: …`. The window calls the command by its own name ([`names`]).
+pub fn of_command(t: &Tongue, id: &str, said: &str) -> String {
+    let label = label(id);
+    if t.is_english() {
+        return format!("{label}: {said}");
+    }
+    let name = names::label(id, label.trim_end_matches('…'));
+    t.of_command(&t.command(id, &name), said)
+}
+
+/// A reason or a warning of the engine, for a notice in the language of `t`. The names of `font` stand for its ids there.
+pub fn why(t: &Tongue, font: Option<&Font>, text: &str) -> String {
+    if t.is_english() { text.to_string() } else { plain_text::refusal(t, text, font) }
+}
+
+/// `B (paths differ)`: `name`, out of the font, in a list of what a command left alone, and why.
+pub fn because(t: &Tongue, name: &str, reason: &str) -> String {
+    t.words::<ReplyNoticeWords>().because.fill(&[("name", name), ("why", why(t, None, reason).as_str())])
+}
+
+/// The notice for `reply` of command `id` in English, or `None` when it has nothing to say.
 pub fn notice(id: &str, reply: &Value) -> Option<String> {
+    written(&Tongue::default(), None, id, reply)
+}
+
+/// [`notice`] in English and in the language of `t`; `font` is the font the command ran on.
+pub fn told(t: &Tongue, font: Option<&Font>, id: &str, reply: &Value) -> Option<Told> {
+    Told::of(t, |t| written(t, font, id, reply))
+}
+
+/// `Rotate Clockwise: the part is placed by hand from now on`, after a change alignment would have undone.
+fn freed(t: &Tongue, id: &str, reply: &Value) -> Option<String> {
+    reply.get("freed")?.as_array().filter(|list| !list.is_empty())?;
+    Some(of_command(t, id, t.words::<ReplyNoticeWords>().by_hand.as_str()))
+}
+
+/// [`notice`] in the language of `t`.
+pub fn written(t: &Tongue, font: Option<&Font>, id: &str, reply: &Value) -> Option<String> {
     // What a change says of other weights stands beside what it says of the parts it took out of their places.
-    let said: Vec<String> = [skipped(id, reply).filter(|_| reports_skipped(id, reply)), freed(id, reply)].into_iter().flatten().collect();
+    let skipped = skipped(t, font, id, reply).filter(|_| reports_skipped(id, reply));
+    let said: Vec<String> = [skipped, freed(t, id, reply)].into_iter().flatten().collect();
     if !said.is_empty() {
         return Some(said.join(". "));
     }
     if reports_skipped(id, reply) {
-        return format_warning(reply);
+        return format_warning(t, font, reply);
     }
     if id == "font.features.compile" {
-        return Some(compiled(reply));
+        return Some(compiled(t, reply));
     }
     if id == "font.features.update" {
-        return Some(updated(reply));
+        return Some(updated(t, reply));
     }
     if super::menus_dynamic::runs_macro(id) {
-        return named_letters(reply).or_else(|| format_warning(reply));
+        return named_letters(t, reply).or_else(|| format_warning(t, font, reply));
     }
     if id == "font.info.pasteRows" {
-        return skipped_rows(id, reply);
+        return skipped_rows(t, id, reply);
     }
     if id == "file.removeTestInstalls" {
-        return Some(removed_installs(id, reply));
+        return Some(removed_installs(t, id, reply));
     }
     if id == crate::dialogs::merge_version::COMPARE && reply.get("same") == Some(&Value::Bool(true)) {
-        return Some(ReplyNoticeWords::english().same.as_str().to_string());
+        return Some(t.words::<ReplyNoticeWords>().same.as_str().to_string());
     }
     if matches!(id, "file.exportEncodingFile" | "font.exportNamelist") {
         let count = reply.get("skippedCount").and_then(Value::as_u64).filter(|n| *n > 0)?;
-        return Some(format!("{count} {}", ReplyNoticeWords::english().left_out.as_str()));
+        return Some(counted(t, &t.words::<ReplyNoticeWords>().left_out, usize::try_from(count).ok()?));
     }
     if id == "color.generateDarkPalette" {
-        return dark_palette(reply);
+        return dark_palette(t, reply);
     }
-    crate::dialogs::font_questions::notice(id, reply).or_else(|| format_warning(reply))
+    crate::dialogs::font_questions::notice(id, reply)
+        .map(|said| if t.is_english() { said } else { plain_text::said(t, &said, font, names::step) })
+        .or_else(|| format_warning(t, font, reply))
 }
 
 fn label(id: &str) -> &str {
@@ -145,34 +219,36 @@ fn label(id: &str) -> &str {
 
 /// `Recorded Macro: E changed`, for a macro whose steps name letters themselves: they may be others than the chosen ones.
 /// `None` for one that works on what is chosen.
-fn named_letters(reply: &Value) -> Option<String> {
+fn named_letters(t: &Tongue, reply: &Value) -> Option<String> {
     let letters: Vec<&str> = reply.get("named")?.as_array()?.iter().filter_map(Value::as_str).collect();
+    // What a macro calls itself.
     let title = reply.get("title").and_then(Value::as_str).unwrap_or_default();
-    let words = ReplyNoticeWords::english();
+    let words = t.words::<ReplyNoticeWords>();
     if letters.is_empty() {
         let nothing = reply.get("changed").and_then(Value::as_bool) == Some(false);
-        return nothing.then(|| format!("{title}: {}", words.nothing_changed.as_str()));
+        return nothing.then(|| t.of_command(title, words.nothing_changed.as_str()));
     }
     let mut shown: Vec<&str> = letters.iter().copied().take(MAX_NOTICE_NAMES).collect();
     if letters.len() > MAX_NOTICE_NAMES {
         shown.push("…");
     }
-    Some(format!("{title}: {} {}", shown.join(", "), words.changed.as_str()))
+    Some(t.of_command(title, &words.letters_changed.fill(&[("letters", shown.join(", ").as_str())])))
 }
 
 /// `Remove Test Installs: 3 removed, 1 kept`.
-fn removed_installs(id: &str, reply: &Value) -> String {
+fn removed_installs(t: &Tongue, id: &str, reply: &Value) -> String {
     let count = |key: &str| reply.get(key).and_then(Value::as_array).map_or(0, Vec::len);
-    let words = ReplyNoticeWords::english();
-    let removed = format!("{}: {} {}", label(id), count("removed"), words.removed.as_str());
-    match count("kept") {
+    let words = t.words::<ReplyNoticeWords>();
+    let removed = counted(t, &words.removed, count("removed"));
+    let said = match count("kept") {
         0 => removed,
-        kept => format!("{removed}, {kept} {}", words.kept.as_str()),
-    }
+        kept => format!("{removed}, {}", counted(t, &words.kept, kept)),
+    };
+    of_command(t, id, &said)
 }
 
 /// `Paste Rows: skipped Filter (cannot be set on the font), …`; each key once, with its first reason.
-fn skipped_rows(id: &str, reply: &Value) -> Option<String> {
+fn skipped_rows(t: &Tongue, id: &str, reply: &Value) -> Option<String> {
     let entries = reply.get("skipped")?.as_array()?;
     let mut named: Vec<(&str, &str)> = Vec::new();
     let mut more = false;
@@ -190,27 +266,28 @@ fn skipped_rows(id: &str, reply: &Value) -> Option<String> {
     if named.is_empty() {
         return None;
     }
-    let mut list: Vec<String> = named.iter().map(|(key, reason)| format!("{key} ({reason})")).collect();
+    let words = t.words::<ReplyNoticeWords>();
+    let mut list: Vec<String> = named.iter().map(|(key, reason)| because(t, key, reason)).collect();
     if more {
         list.push("…".into());
     }
-    let words = ReplyNoticeWords::english();
-    Some(format!("{}: {} {}", label(id), words.skipped.as_str(), list.join(", ")))
+    Some(of_command(t, id, &words.skipped.fill(&[("list", list.join(", ").as_str())])))
 }
 
 /// `Match Masters: skipped B (reason), C …`.
-fn skipped(id: &str, reply: &Value) -> Option<String> {
+fn skipped(t: &Tongue, font: Option<&Font>, id: &str, reply: &Value) -> Option<String> {
     let entries = reply.get("skipped")?.as_array()?;
     if entries.is_empty() {
         return None;
     }
+    let words = t.words::<ReplyNoticeWords>();
     let mut named: Vec<String> = entries
         .iter()
         .take(MAX_NOTICE_NAMES)
         .filter_map(|e| {
             let glyph = e.get("glyph").or_else(|| e.get("base"))?.as_str()?;
             Some(match e.get("reason").and_then(Value::as_str) {
-                Some(reason) => format!("{glyph} ({reason})"),
+                Some(reason) => words.because.fill(&[("name", glyph), ("why", why(t, font, reason).as_str())]),
                 None => glyph.to_string(),
             })
         })
@@ -218,61 +295,63 @@ fn skipped(id: &str, reply: &Value) -> Option<String> {
     if entries.len() > MAX_NOTICE_NAMES {
         named.push("…".into());
     }
-    Some(format!("{}: {} {}", label(id), ReplyNoticeWords::english().skipped.as_str(), named.join(", ")))
+    Some(of_command(t, id, &words.skipped.fill(&[("list", named.join(", ").as_str())])))
 }
 
 /// `Compile: 2 errors, 1 warning`, over the compiled master and the other targets.
-fn compiled(reply: &Value) -> String {
-    let words = ReplyNoticeWords::english();
-    let sum = |a: &str, b: &str| [a, b].iter().filter_map(|key| reply.get(key)?.as_u64()).fold(0u64, u64::saturating_add);
+fn compiled(t: &Tongue, reply: &Value) -> String {
+    let words = t.words::<ReplyNoticeWords>();
+    let sum = |a: &str, b: &str| {
+        let sum = [a, b].iter().filter_map(|key| reply.get(key)?.as_u64()).fold(0u64, u64::saturating_add);
+        usize::try_from(sum).unwrap_or(usize::MAX)
+    };
     let (errors, warnings) = (sum("errors", "targetErrors"), sum("warnings", "targetWarnings"));
-    let count = |n: u64, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
     let mut parts = Vec::new();
     if errors > 0 {
-        parts.push(count(errors, words.error.as_str(), words.errors.as_str()));
+        parts.push(counted(t, &words.errors, errors));
     }
     if warnings > 0 {
-        parts.push(count(warnings, words.warning.as_str(), words.warnings.as_str()));
+        parts.push(counted(t, &words.warnings, warnings));
     }
     if parts.is_empty() {
         parts.push(words.no_errors.as_str().to_string());
     }
-    format!("{}: {}", label("font.features.compile"), parts.join(", "))
+    of_command(t, "font.features.compile", &parts.join(", "))
 }
 
-/// `Update: 2 entries added, 3 changed, 1 removed`.
-fn updated(reply: &Value) -> String {
-    let words = ReplyNoticeWords::english();
+/// `Update: 2 added, 3 changed, 1 removed`.
+fn updated(t: &Tongue, reply: &Value) -> String {
+    let words = t.words::<ReplyNoticeWords>();
     let count = |key: &str| reply.get(key).and_then(Value::as_array).map_or(0, Vec::len);
     let parts: Vec<String> = [("added", &words.added), ("updated", &words.changed), ("removed", &words.removed)]
         .into_iter()
         .map(|(key, word)| (count(key), word))
         .filter(|(n, _)| *n > 0)
-        .map(|(n, word)| format!("{n} {}", word.as_str()))
+        .map(|(n, word)| counted(t, word, n))
         .collect();
     let text = if parts.is_empty() { words.nothing_to_update.as_str().to_string() } else { parts.join(", ") };
-    format!("{}: {text}", label("font.features.update"))
+    of_command(t, "font.features.update", &text)
 }
 
 /// `Added dark palette 2: Dark`.
-fn dark_palette(reply: &Value) -> Option<String> {
-    let index = reply.get("palette")?.as_u64()?;
-    let words = ReplyNoticeWords::english();
+fn dark_palette(t: &Tongue, reply: &Value) -> Option<String> {
+    let index = reply.get("palette")?.as_u64()?.to_string();
+    let words = t.words::<ReplyNoticeWords>();
     Some(match reply.get("name").and_then(Value::as_str).filter(|n| !n.is_empty()) {
-        Some(name) => format!("{} {index}: {name}", words.dark_palette.as_str()),
-        None => format!("{} {index}", words.dark_palette.as_str()),
+        Some(name) => words.dark_palette_named.fill(&[("index", index.as_str()), ("name", name)]),
+        None => words.dark_palette.fill(&[("index", index.as_str())]),
     })
 }
 
 /// The first warning of a reply: from `formatWarnings` when the reply has it, else from the command's own
 /// `warnings`, whose entries are texts or hold one in `message` (`anchor.setExpressions`).
-fn format_warning(reply: &Value) -> Option<String> {
+fn format_warning(t: &Tongue, font: Option<&Font>, reply: &Value) -> Option<String> {
     let list = reply.get("formatWarnings").or_else(|| reply.get("warnings"))?.as_array()?;
     let texts: Vec<&str> = list.iter().filter_map(|w| w.as_str().or_else(|| w.get("message")?.as_str())).collect();
-    let first = texts.first()?;
+    let first = why(t, font, texts.first()?);
     Some(match texts.len() {
-        1 => first.to_string(),
-        n => format!("{first} (+{} {})", n - 1, ReplyNoticeWords::english().more_warnings.as_str()),
+        1 => first,
+        n => fmt(&counted(t, &t.words::<ReplyNoticeWords>().more_warnings, n - 1), &[("first", first.as_str())]),
     })
 }
 

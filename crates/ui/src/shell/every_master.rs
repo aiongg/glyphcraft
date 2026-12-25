@@ -13,6 +13,7 @@
 //!
 //! A panel that repairs one master says so with `matchLayers: false`, which keeps its command there.
 
+use craft::i18n::fmt;
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::WordSet as _;
 use glyphcraft_engine::cmd::every_master::{REPEAT, goes, goes_now, parted};
@@ -23,7 +24,9 @@ use serde_json::{Map, Value, json};
 use super::commands::{Module, UiCommand};
 use super::every_weight::{Everywhere, glyphs_in, stays};
 use crate::app::GlyphCraftApp;
+use crate::app::notices::counted;
 use crate::app::targets::BATCH;
+use crate::app::tongue::Tongue;
 use crate::places::edit::missing::MissingWords;
 use crate::places::kit::panel::Reach;
 
@@ -62,8 +65,9 @@ craft::ui::words! {
         only: "glyphcraftEveryMaster.only" = "In {master} Only";
         /// After the name of a command.
         only_in: "glyphcraftEveryMaster.onlyIn" = "in {master} Only";
+        command_only: "glyphcraftEveryMaster.commandOnly" = "{command} in {master} Only";
         /// After what was done, as in "Glyph decomposed in 3 masters".
-        all: "glyphcraftEveryMaster.all" = "{done} in {count} masters";
+        all: count "glyphcraftEveryMaster.all" = "{done} in {n} masters" | "{done} in {n} masters";
         some: "glyphcraftEveryMaster.some" = "{done} in {count} of {total} masters.";
         one: "glyphcraftEveryMaster.one" = "{done} in {master} only";
         /// The same for several glyphs.
@@ -90,6 +94,10 @@ craft::ui::words! {
         turned: "glyphcraftEveryMaster.turned" = "Turned";
         /// After the first sentence, when a master was drawn in another way before; `{master}` may be several names.
         redrawn: "glyphcraftEveryMaster.redrawn" = "The drawing in {master} was replaced.";
+        /// What was done, then what came of it.
+        both: "glyphcraftEveryMaster.both" = "{done}. {more}";
+        /// A sentence that has no full stop yet.
+        full: "glyphcraftEveryMaster.full" = "{sentence}.";
         /// The last two of several names.
         and: "glyphcraftEveryMaster.and" = "{a} and {b}";
         started: "glyphcraftEveryMaster.started" = "Start node set";
@@ -111,7 +119,10 @@ craft::ui::words! {
 /// What the window says, with the button beside it: its name, and the commands it runs one after the other.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Told {
+    /// In English, for the status line.
     pub words: String,
+    /// `words` and the name of the button as they are drawn: in the language of the window.
+    pub shown: String,
     pub button: Option<(String, Vec<CommandRef>)>,
 }
 
@@ -156,9 +167,20 @@ pub fn only_name(master: &str) -> String {
     EveryMasterWords::english().only.as_str().replace("{master}", master)
 }
 
+/// [`only_name`] in the language of `t`.
+pub fn only_name_drawn(t: &Tongue, master: &str) -> String {
+    fmt(t.words::<EveryMasterWords>().only.as_str(), &[("master", master)])
+}
+
 /// The same after the name of a command, as in "Decompose Glyph in Regular Only".
 pub fn only_in(master: &str) -> String {
     EveryMasterWords::english().only_in.as_str().replace("{master}", master)
+}
+
+/// `command`, a name in the language of `t`, with [`only_in`] after it.
+pub fn only_in_drawn(t: &Tongue, command: &str, master: &str) -> String {
+    let words = t.words::<EveryMasterWords>();
+    fmt(words.command_only.as_str(), &[("command", command), ("master", master)])
 }
 
 /// Runs the command that `command` names on the master in use.
@@ -297,7 +319,8 @@ pub fn building(
 }
 
 /// What was done, as in "Glyph decomposed".
-fn done(words: &EveryMasterWords, id: &str, label: &str) -> String {
+fn done(t: &Tongue, id: &str, label: &str) -> String {
+    let words = t.words::<EveryMasterWords>();
     let done = match id {
         "glyph.createComposite" => &words.composite,
         "glyph.addComponent" => &words.component,
@@ -321,9 +344,14 @@ fn done(words: &EveryMasterWords, id: &str, label: &str) -> String {
         "anchor.add" => &words.anchor_added,
         "anchor.remove" => &words.anchor_removed,
         "glyph.setAnchors" | "glyph.resetAnchors" => &words.anchors_set,
-        _ => return words.done.as_str().replace("{command}", crate::app::names::label(id, label).trim_end_matches('…')),
+        _ => return fmt(words.done.as_str(), &[("command", called(t, id, label).as_str())]),
     };
     done.as_str().to_string()
+}
+
+/// The command `id` as the window calls it, in the language of `t`, without a "…".
+fn called(t: &Tongue, id: &str, label: &str) -> String {
+    t.command(id, crate::app::names::label(id, label).trim_end_matches('…')).into_owned()
 }
 
 /// The first step of `command` that builds, with the label of its command.
@@ -345,10 +373,11 @@ fn kept(params: &Map<String, Value>) -> bool {
 }
 
 /// The styles of `font` that can't be calculated for `glyph` now: "Medium and SemiBold are unavailable."
-fn unavailable(font: &Font, glyph: &str) -> String {
+fn unavailable(t: &Tongue, font: &Font, glyph: &str) -> String {
     let missing = Designspace::new(font).map(|space| missing::styles(font, &space, glyph)).unwrap_or_default();
     let names = missing.iter().map(|style| font.instances.get(style.instance).map(|style| style.name.clone()).unwrap_or_default());
-    format!("{}.", MissingWords::english().missing(&names.collect::<Vec<_>>()))
+    let said = t.words::<MissingWords>().missing(&names.collect::<Vec<_>>());
+    fmt(t.words::<EveryMasterWords>().full.as_str(), &[("sentence", said.as_str())])
 }
 
 /// What the history calls `command` when it was kept to one master: "Decompose Glyph in Regular Only".
@@ -361,28 +390,44 @@ pub fn step_name(font: &Font, command: &CommandRef) -> Option<String> {
 
 /// What the window says after `asked` ran, which made `font` of `before` and answered `reply`: in how many masters it was
 /// done, which were left out and why, and whether they still match. `None` for a command that has nothing to do with the
-/// masters.
+/// masters. In English.
 pub fn message(before: &Font, font: &Font, asked: &CommandRef, reply: &Value) -> Option<Told> {
+    written(&Tongue::default(), before, font, asked, reply)
+}
+
+/// [`message`] in English and in the language of `t`, for `GlyphCraftApp::tell`.
+pub fn message_in(t: &Tongue, before: &Font, font: &Font, asked: &CommandRef, reply: &Value) -> Option<Told> {
+    let english = message(before, font, asked, reply)?;
+    let drawn = if t.is_english() { None } else { written(t, before, font, asked, reply) };
+    Some(match drawn {
+        Some(drawn) => Told { words: english.words, ..drawn },
+        None => english,
+    })
+}
+
+fn written(t: &Tongue, before: &Font, font: &Font, asked: &CommandRef, reply: &Value) -> Option<Told> {
     let total = font.masters.len();
     if total < 2 {
         return None;
     }
     let all = steps(asked);
     let (id, params, label) = first_building(asked)?;
-    let words = EveryMasterWords::english();
-    let done = done(&words, id, label);
+    let words = t.words::<EveryMasterWords>();
+    let done = done(t, id, label);
+    let told = |shown: String, button| Told { words: shown.clone(), shown, button };
+    let both = |done: &str, more: &str| fmt(words.both.as_str(), &[("done", done), ("more", more)]);
     let own = layer_in(params)?;
     let name = |id: &str| font.masters.iter().find(|m| m.id == id).map(|m| font.master_label(m).to_string());
     if kept(params) {
-        let one = words.one.as_str().replace("{done}", &done).replace("{master}", &name(own)?);
+        let one = fmt(words.one.as_str(), &[("done", done.as_str()), ("master", name(own)?.as_str())]);
         let Some(apart) = glyphs_in(params).find(|glyph| !parted(before, font, glyph, own).is_empty()) else {
-            return Some(Told { words: one, button: None });
+            return Some(told(one, None));
         };
         let mut again = asked.clone();
         free(&mut again);
-        let button = words.in_all.as_str().replace("{command}", crate::app::names::label(id, label).trim_end_matches('…'));
+        let button = fmt(words.in_all.as_str(), &[("command", called(t, id, label).as_str())]);
         let runs = vec![CommandRef::new("edit.undo"), again];
-        return Some(Told { words: format!("{one}. {}", unavailable(font, apart)), button: Some((button, runs)) });
+        return Some(told(both(&one, &unavailable(t, font, apart)), Some((button, runs))));
     }
     let list = |key: &str| reply.get(key).and_then(Value::as_array).into_iter().flatten();
     if id != FROM_SELECTION {
@@ -393,7 +438,8 @@ pub fn message(before: &Font, font: &Font, asked: &CommandRef, reply: &Value) ->
     masters.extend(name(own).map(|_| own.to_string()));
     let left_alone = || list("skipped").filter_map(master).count();
     let count = if id == FROM_SELECTION { total.saturating_sub(left_alone()) } else { masters.len() };
-    let put = |text: &str| text.replace("{done}", &done).replace("{count}", &count.to_string()).replace("{total}", &total.to_string());
+    let (digits, of) = (t.count(count), t.count(total));
+    let put = |text: &str| fmt(text, &[("done", done.as_str()), ("count", digits.as_str()), ("total", of.as_str())]);
     let undo = || Some((words.undo.as_str().to_string(), vec![CommandRef::new("edit.undo")]));
     let apart = list("apart").next().and_then(|entry| entry.get("glyph")?.as_str());
     let glyphs = all.iter().map(|(_, p)| p.get("glyphs").and_then(Value::as_array).map_or(1, Vec::len)).sum::<usize>();
@@ -408,34 +454,35 @@ pub fn message(before: &Font, font: &Font, asked: &CommandRef, reply: &Value) ->
             Some("refused") => words.refused.as_str(),
             _ => words.differs.as_str(),
         };
-        let said = format!("{} {}", put(words.some.as_str()), why.replace("{master}", who));
+        let said = format!("{} {}", put(words.some.as_str()), fmt(why, &[("master", who.as_str())]));
         let shows = left.get("layer").and_then(Value::as_str).filter(|id| name(id).is_some());
-        let show =
-            |id: &str| (words.show.as_str().replace("{master}", who), vec![CommandRef::with_params("view.selectMaster", json!({ "master": id }))]);
-        return Some(Told { words: said, button: shows.map(show) });
+        let show = |id: &str| {
+            (fmt(words.show.as_str(), &[("master", who.as_str())]), vec![CommandRef::with_params("view.selectMaster", json!({ "master": id }))])
+        };
+        return Some(told(said, shows.map(show)));
     }
     let pattern = match id {
-        _ if glyphs < 2 => &words.all,
-        "glyph.decomposeGlyph" => &words.glyphs_decomposed,
-        "glyph.createComposite" => &words.composites,
-        _ => &words.glyphs_all,
+        _ if glyphs < 2 => counted(t, &words.all, count),
+        "glyph.decomposeGlyph" => words.glyphs_decomposed.as_str().to_string(),
+        "glyph.createComposite" => words.composites.as_str().to_string(),
+        _ => words.glyphs_all.as_str().to_string(),
     };
-    let said = put(pattern.as_str()).replace("{glyphs}", &glyphs.to_string());
+    let said = fmt(&put(&pattern), &[("glyphs", t.count(glyphs).as_str())]);
     let redrawn: std::collections::BTreeSet<&str> = list("replaced").filter_map(|entry| entry.get("name")?.as_str()).collect();
     if !redrawn.is_empty() {
         let names = every_name(&words, &redrawn.into_iter().collect::<Vec<_>>());
-        return Some(Told { words: format!("{said}. {}", words.redrawn.as_str().replace("{master}", &names)), button: undo() });
+        return Some(told(both(&said, &fmt(words.redrawn.as_str(), &[("master", names.as_str())])), undo()));
     }
     if let Some(apart) = apart {
-        return Some(Told { words: format!("{said}. {}", unavailable(font, apart)), button: undo() });
+        return Some(told(both(&said, &unavailable(t, font, apart)), undo()));
     }
-    (count > 1 && !quiet).then_some(Told { words: said, button: None })
+    (count > 1 && !quiet).then(|| told(said, None))
 }
 
 /// "Bold", "Bold and Black", "Light, Bold and Black".
 fn every_name(words: &EveryMasterWords, names: &[&str]) -> String {
     match names {
-        [first @ .., last] if !first.is_empty() => words.and.as_str().replace("{a}", &first.join(", ")).replace("{b}", last),
+        [first @ .., last] if !first.is_empty() => fmt(words.and.as_str(), &[("a", first.join(", ").as_str()), ("b", last)]),
         _ => names.concat(),
     }
 }

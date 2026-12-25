@@ -34,8 +34,8 @@ const AROUND: f32 = gap::M;
 /// Something the window says.
 pub struct Said {
     pub words: String,
-    /// The app's status line it tells of, in English with ids: `words` is then English too, and what is drawn is made of
-    /// this ([`Self::drawn`]).
+    /// The app's status line it tells of, in English with ids: `words` is then English too, and what is drawn is
+    /// `app.told` as long as that says the same, else made of this ([`Self::drawn`]).
     status: Option<String>,
     since: f64,
     goes: Goes,
@@ -117,7 +117,7 @@ impl Said {
     /// What a command did to the masters. A button that takes the step back first counts as long as `step` is the last.
     pub fn of_masters(told: crate::shell::every_master::Told, step: Option<(u64, u64)>, now: f64) -> Said {
         let undoes = told.button.as_ref().and_then(|(_, runs)| runs.first()).filter(|first| first.id == "edit.undo").and(step);
-        Said { undoes, runs: told.button, ..Said::passing(told.words, now) }
+        Said { undoes, runs: told.button, status: Some(told.words.clone()), ..Said::passing(told.words, now) }
     }
 
     /// What the app's status line `text` says in `words`. Of the failures, `failed`, one of a file stays: work may not
@@ -277,7 +277,8 @@ mod tests {
         let past = [Some((1, 5)), Some((1, 6)), Some((2, 5)), None].map(|step| added.is_past(step));
         assert_eq!((past, long.is_past(Some((1, 6)))), ([false, true, true, true], false), "Undo takes back only this step");
         let button = Some(("Undo".to_string(), vec![craft::ui::runtime::commands::CommandRef::new("edit.undo")]));
-        let masters = |button| crate::shell::every_master::Told { words: "Flipped in 3 masters".into(), button };
+        let masters =
+            |button| crate::shell::every_master::Told { words: "Flipped in 3 masters".into(), shown: "Flipped in 3 masters".into(), button };
         let (undo, plain) = (Said::of_masters(masters(button), Some((1, 5)), 10.0), Said::of_masters(masters(None), Some((1, 5)), 10.0));
         assert_eq!([undo.is_past(Some((1, 6))), plain.is_past(Some((1, 6)))], [true, false]);
         assert_eq!([undo.over(15.0, false), plain.over(15.0, false)], [false, true], "time to press the button");
