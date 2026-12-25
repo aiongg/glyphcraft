@@ -1,9 +1,12 @@
 //! The Glyph Info view model: the rows `glyphData.search` finds for the panel's query and sort, and the selected ones.
-//! The search runs again only when the query, the sort or the glyph data changed, and not while the panel is hidden.
+//! The search runs again only when the query, the sort, the font or the glyph data changed, and not while the panel is
+//! hidden.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use craft::ui::contract::{PlainData, Tracked};
+use glyphcraft_engine::model::glyphdata::GlyphData;
 use serde_json::Value;
 
 use super::ProjectCx;
@@ -60,10 +63,29 @@ pub struct GlyphInfoModel {
     pub has_font: bool,
 }
 
+/// What a search was run for: the query, the sort, the font (its document and revision) and the glyph data. The data
+/// is held, so no other one can have its address.
+struct Key {
+    query: String,
+    sort_by: Option<Column>,
+    font: Option<(u64, u64)>,
+    data: Option<Arc<GlyphData>>,
+}
+
+impl Key {
+    fn is(&self, other: &Key) -> bool {
+        let same_data = match (&self.data, &other.data) {
+            (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+            (a, b) => a.is_none() && b.is_none(),
+        };
+        same_data && self.query == other.query && self.sort_by == other.sort_by && self.font == other.font
+    }
+}
+
 /// The last search: what it was run for and what it found.
 #[derive(Default)]
 pub struct SearchCache {
-    key: Option<(String, Option<Column>, u64)>,
+    key: Option<Key>,
     rows: Vec<InfoRow>,
     error: Option<String>,
 }
@@ -75,8 +97,13 @@ pub fn project(model: &mut Tracked<GlyphInfoModel>, cache: &mut SearchCache, cx:
         super::set(model, GlyphInfoModel { query: state.query.clone(), sort_by: state.sort_by, has_font, ..GlyphInfoModel::default() });
         return;
     }
-    let key = (state.query.clone(), state.sort_by, cx.session.glyph_data_revision());
-    if cache.key.as_ref() != Some(&key) {
+    let key = Key {
+        query: state.query.clone(),
+        sort_by: state.sort_by,
+        font: cx.session.active().map(|d| (d.id, d.revision)),
+        data: cx.session.glyph_data().ok(),
+    };
+    if !cache.key.as_ref().is_some_and(|k| k.is(&key)) {
         match cx.session.query("glyphData.search", &search_params(&state.query, state.sort_by)) {
             Ok(v) => {
                 let rows = v.get("results").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
