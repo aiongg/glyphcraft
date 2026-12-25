@@ -51,11 +51,20 @@ pub const SELECT_TOOL: &str = "tool.select";
 /// panel or a dialog, works everywhere: the panel or dialog that has the keyboard keeps its own keys.
 pub fn shortcut_works(id: &str, font_view: bool, tool: &str) -> bool {
     let when = glyphcraft_engine::cmd::command_specs().iter().find(|spec| spec.id == id).and_then(|spec| spec.when);
+    in_view(when, font_view)
+        && match when {
+            Some("textMode") => tool == crate::canvas::text::TEXT_TOOL,
+            Some(when) => when.strip_prefix("tool:").is_none_or(|own| own == tool),
+            None => true,
+        }
+}
+
+/// Whether a key with this `when` can work with Font View shown (`font_view`) or the edit view, in some tool.
+fn in_view(when: Option<&str>, font_view: bool) -> bool {
     match when {
         Some("fontView") => font_view,
-        Some("editView") => !font_view,
-        Some("textMode") => !font_view && tool == crate::canvas::text::TEXT_TOOL,
-        Some(when) => when.strip_prefix("tool:").is_none_or(|own| !font_view && own == tool),
+        Some("editView" | "textMode") => !font_view,
+        Some(when) => !(font_view && when.starts_with("tool:")),
         None => true,
     }
 }
@@ -99,6 +108,8 @@ pub struct Catalog {
     /// Why the catalog could not be built.
     pub error: Option<String>,
     generation: u64,
+    /// Font View shows, whose commands come before those of the edit view that have the same key.
+    font_view: bool,
     /// Each engine command's enabled state, in `command_specs()` order, as last asked.
     enabled: Vec<bool>,
     /// The rows that come from the extensions (`menus_dynamic`), after the catalog's own, and what they were made for.
@@ -133,7 +144,7 @@ impl Catalog {
     /// The catalog of every engine command, shell command and tool, with every command enabled.
     pub fn build() -> Catalog {
         let generation = 1;
-        let (app, error) = match app_catalog(&[], generation) {
+        let (app, error) = match app_catalog(&[], false, generation) {
             Ok(app) => (Some(app), None),
             Err(e) => (None, Some(e)),
         };
@@ -149,6 +160,7 @@ impl Catalog {
             menu: Tracked::new(menu(|_| true, &MenuStates { dialogs: &dialogs, ..MenuStates::default() }, &[], &[], &[], &[])),
             error,
             generation,
+            font_view: false,
             enabled: Vec::new(),
             dynamic: Vec::new(),
             dynamic_key: None,
@@ -241,8 +253,22 @@ impl Catalog {
             return;
         }
         self.module_keys = module_keys;
+        self.remake();
+    }
+
+    /// Says whether Font View shows. A key that a command of Font View and one of the edit view have belongs to the one
+    /// that works there, in the menus too.
+    pub fn set_font_view(&mut self, shows: bool) {
+        if self.font_view != shows {
+            self.font_view = shows;
+            self.remake();
+        }
+    }
+
+    /// Makes the definitions again.
+    fn remake(&mut self) {
         self.generation += 1;
-        match app_catalog(&self.module_keys, self.generation) {
+        match app_catalog(&self.module_keys, self.font_view, self.generation) {
             Ok(app) => {
                 self.input = self.input.clone().catalog(app.clone());
                 self.app = Some(app);
@@ -421,12 +447,16 @@ pub fn chosen_tool(own: &'static str, command: &CommandRef) -> Result<&'static s
     }
 }
 
-/// The catalog of `module_keys` and [`definitions`]. Of two definitions with one combination the keymap runs the first,
-/// and the user's own shortcut comes before a built-in one. craft's canvas has zoom keys of its own, which it would take
+/// The catalog of `module_keys` and [`definitions`]. Of two definitions with one combination the keymap runs and shows the
+/// first: the user's own shortcut comes before a built-in one, and the commands whose keys can't work in the view that
+/// shows (`font_view`) come last. craft's canvas has zoom keys of its own, which it would take
 /// while it has the keyboard; they are dropped, so that they run the View menu's commands and the master keys.
 /// The keys of [`foreign`] commands are dropped too.
-fn app_catalog(module_keys: &[ModuleKey], generation: u64) -> Result<AppCatalog, String> {
-    let defs = module_keys.iter().filter_map(ModuleKey::definition).chain(definitions()).collect();
+fn app_catalog(module_keys: &[ModuleKey], font_view: bool, generation: u64) -> Result<AppCatalog, String> {
+    let specs = glyphcraft_engine::cmd::command_specs().iter();
+    let idle: std::collections::BTreeSet<&str> = specs.filter(|spec| !in_view(spec.when, font_view)).map(|spec| spec.id).collect();
+    let (elsewhere, here): (Vec<CommandDef>, Vec<CommandDef>) = definitions().into_iter().partition(|def| idle.contains(&*def.command.id));
+    let defs = module_keys.iter().filter_map(ModuleKey::definition).chain(here).chain(elsewhere).collect();
     let catalog = AppCatalog::new(defs, generation).map_err(|e| format!("command catalog: {e:?}"))?;
     let taken = [ViewCommands::ZoomIn, ViewCommands::ZoomOut, ViewCommands::FitOnScreen, ViewCommands::ActualPixels];
     let taken = taken.into_iter().map(|command| command.id().to_string());

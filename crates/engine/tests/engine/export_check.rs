@@ -406,6 +406,56 @@ fn letter(path: &Path, wght: f32) -> (f32, f32, f32) {
     (bounds.x_min, bounds.x_max, metrics.advance_width(glyph).unwrap())
 }
 
+/// One code on two glyphs stops the files that hold both, static and variable, and they say which glyphs and which code. A
+/// style whose Remove Glyphs takes one of them out is written.
+#[test]
+fn a_code_on_two_glyphs_stops_only_the_files_that_hold_both() {
+    use glyphcraft_engine::model::plist::openstep::parse_value;
+    let dir = temp("one-code");
+    let out = dir.join("out");
+    let mut s = two_masters(&dir, false);
+    s.edit("One code twice", |font| {
+        font.add_glyph("second", vec![0x41], 500.0)?;
+        let style = std::sync::Arc::make_mut(&mut font.instances).iter_mut().find(|i| i.name == "Medium").unwrap();
+        style.params.0.push(glyphcraft_engine::model::Param::new("Remove Glyphs", parse_value("(second)").unwrap()));
+        Ok(())
+    })
+    .unwrap();
+    let styles = s.font().unwrap().instances.len();
+    assert!(styles > 1, "a style beside Medium");
+
+    let check = run(&mut s, "file.exportCheck", json!({}));
+    let error = &check["errors"][0];
+    assert_eq!(
+        (kinds(&check["errors"]), &error["glyphs"], &error["codepoint"]),
+        (vec!["codepoint"], &json!(["A", "second"]), &json!(0x41)),
+        "{check}"
+    );
+    let stopped = error["instances"].as_array().unwrap();
+    assert!(stopped.len() == styles - 1 && !stopped.contains(&json!("Medium")), "{check}");
+    assert_eq!(check["files"], json!(1), "{check}");
+
+    let both = json!({ "formats": ["ttf", "variable"], "destination": out });
+    for command in ["font.compilePlan", "font.compile"] {
+        let reply = run(&mut s, command, both.clone());
+        let made = reply[if command == "font.compile" { "fonts" } else { "outputs" }].as_array().unwrap();
+        assert_eq!(made.iter().map(|f| f["instance"].as_str().unwrap()).collect::<Vec<_>>(), ["Medium"], "{command}: {reply}");
+        let left = reply["skipped"].as_array().unwrap();
+        assert_eq!(left.len(), styles, "the other styles and the variable font: {reply}");
+        for entry in left {
+            assert!(entry["reason"].as_str().unwrap().starts_with("U+0041 is mapped to both `A` and `second`"), "{entry}");
+            assert!(entry["error"] == true && !entry["files"].as_array().unwrap().is_empty(), "{entry}");
+        }
+    }
+    assert_eq!(std::fs::read_dir(&out).unwrap().count(), 1);
+
+    // An export that is left without a file fails with the same words.
+    let error = s.execute("file.exportVariable", &json!({ "destination": dir.join("vf") })).unwrap_err();
+    assert_eq!(error.to_string(), "U+0041 is mapped to both `A` and `second`");
+    assert_eq!(kinds(&error.data().unwrap()["errors"]), ["codepoint"]);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// Without a master at the end of the axis the variable font's Bold would have the outlines of the lightest master. It is an
 /// error of that file: an older one stays as it was, and the single styles are written.
 #[test]

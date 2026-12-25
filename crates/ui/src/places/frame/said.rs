@@ -7,12 +7,13 @@
 //! What is said belongs to the font that shows then ([`Places::tell`]). It goes when another font comes to the front; a fault
 //! that stays waits there until its font shows again, and goes with it when that is closed.
 //!
-//! It stands above the row of weights, whose names and scale one works with. The line about a file another program
+//! It stands above the row of weights, whose names and scale one works with, and above a row with buttons that a place has
+//! at its bottom ([`keep_clear`]). The line about a file another program
 //! changed (`shell::disk_watch`) stands above it.
 
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
-use egui::{Event, Id, Rect, Stroke, StrokeKind, Ui, pos2, vec2};
+use egui::{Context, Event, Id, Rect, Stroke, StrokeKind, Ui, pos2, vec2};
 use serde_json::json;
 
 use super::{FrameWords, Places};
@@ -175,12 +176,39 @@ impl Said {
     }
 }
 
+/// The rows kept clear, with the pass they were drawn in.
+type Clear = (u64, Vec<Rect>);
+
+fn clear_key() -> Id {
+    Id::unique("places.said.clear")
+}
+
+/// Keeps `row`, which a place draws in this pass at its bottom, clear of what the window says: its words and buttons may be
+/// needed while a fault stands there.
+pub fn keep_clear(ctx: &Context, row: Rect) {
+    let pass = ctx.cumulative_pass_nr();
+    ctx.data_mut(|data| {
+        let (of, rows) = data.get_temp_mut_or_default::<Clear>(clear_key());
+        if *of != pass {
+            (*of, *rows) = (pass, Vec::new());
+        }
+        rows.push(row);
+    });
+}
+
+/// The top of what stands at the bottom of the window from `line` up, `line` where nothing does.
+fn above_rows(ctx: &Context, line: f32) -> f32 {
+    let (of, rows) = ctx.data(|data| data.get_temp::<Clear>(clear_key())).unwrap_or_default();
+    let rows = if of == ctx.cumulative_pass_nr() { rows } else { Vec::new() };
+    rows.iter().filter(|row| row.bottom() >= line - 1.0).map(|row| row.top()).fold(line, f32::min)
+}
+
 /// Shows it in `whole`, the window without the row at its bottom. Returns how far down what stands above it may reach.
 pub fn show(ui: &mut Ui, whole: Rect, places: &mut Places, app: &mut GlyphCraftApp) -> f32 {
     // A row of weights that ends higher up belongs to a place above another one: this line does not reach it.
     let line = whole.bottom();
     let row = places.weights_row.filter(|row| row.bottom() >= line - 1.0);
-    let foot = row.map_or(line, |row| row.top()) - gap::L;
+    let foot = above_rows(ui.ctx(), row.map_or(line, |row| row.top())) - gap::L;
     let saves = places.said.as_ref().is_some_and(|said| said.goes == Goes::WithSave);
     if app.held.waits() && !saves {
         let words = Env::of(ui).words::<FrameWords>().saving.as_str().to_string();

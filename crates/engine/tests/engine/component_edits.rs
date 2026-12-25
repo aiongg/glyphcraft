@@ -326,6 +326,9 @@ fn set_instance_location_pins_a_component_to_a_master_in_one_step() {
 fn a_form_for_capitals_is_a_copy_that_the_capitals_built_with_the_mark_take_in_every_master() {
     let (mut s, _) = session();
     run(&mut s, "glyph.newGlyph", json!({"name": "aacute", "unicodes": [0xE1]}));
+    // No table of glyphs has these two; the letters they are built of tell.
+    run(&mut s, "glyph.newGlyph", json!({"name": "IJacute"}));
+    run(&mut s, "glyph.newGlyph", json!({"name": "ijacute"}));
     s.edit("built", |f| {
         for name in ["Aacute", "aacute", "Acomp"] {
             let mut g = f.glyph_mut(name)?;
@@ -333,6 +336,11 @@ fn a_form_for_capitals_is_a_copy_that_the_capitals_built_with_the_mark_take_in_e
             g.info.locked = name == "Acomp";
             for l in g.layers.iter_mut() {
                 l.shapes = ["A", "acutecomb"].map(|part| Shape::Component(Component::new(part, 10.0, 20.0))).to_vec();
+            }
+        }
+        for (name, letter) in [("IJacute", "A"), ("ijacute", "aacute")] {
+            for l in f.glyph_mut(name)?.layers.iter_mut() {
+                l.shapes = [letter, "acutecomb"].map(|part| Shape::Component(Component::new(part, 10.0, 20.0))).to_vec();
             }
         }
         Ok(())
@@ -343,8 +351,14 @@ fn a_form_for_capitals_is_a_copy_that_the_capitals_built_with_the_mark_take_in_e
         s.font().unwrap().glyph(name).unwrap().layers.iter().filter_map(|l| l.shapes.iter().filter_map(of).nth(1)).collect()
     };
     let out = one_step(&mut s, "glyph.addFormForCapitals", json!({"glyphs": ["acutecomb"]}));
-    assert_eq!((&out["glyphs"], &out["capitals"], &out["skipped"][0]["glyph"]), (&json!(["acutecomb.case"]), &json!(["Aacute"]), &json!("Acomp")));
-    assert_eq!(marks(&s, "Aacute"), ["acutecomb.case"; 2]);
+    assert_eq!((&out["glyphs"], &out["skipped"][0]["glyph"]), (&json!(["acutecomb.case"]), &json!("Acomp")));
+    let mut capitals: Vec<&str> = out["capitals"].as_array().unwrap().iter().filter_map(Value::as_str).collect();
+    capitals.sort_unstable();
+    assert_eq!(capitals, ["Aacute", "IJacute"]);
+    for name in capitals {
+        assert_eq!(marks(&s, name), ["acutecomb.case"; 2], "{name}");
+    }
+    assert_eq!(marks(&s, "ijacute"), ["acutecomb"; 2]);
     assert_eq!((marks(&s, "aacute"), marks(&s, "Acomp")), (vec!["acutecomb".to_string(); 2], vec!["acutecomb".to_string(); 2]));
     let anchors = |s: &Session, name: &str| s.font().unwrap().glyph(name).unwrap().layers[1].anchors.len();
     assert_eq!(anchors(&s, "acutecomb.case"), anchors(&s, "acutecomb"));

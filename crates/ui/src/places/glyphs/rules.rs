@@ -47,6 +47,7 @@ craft::ui::words! {
         unread: "glyphcraftRules.unread" = "Invalid rule";
         // The parts of a rule.
         property: "glyphcraftRules.property" = "Property";
+        find_property: "glyphcraftRules.findProperty" = "Find Property";
         comparison: "glyphcraftRules.comparison" = "Comparison";
         value: "glyphcraftRules.value" = "Value";
         yes: "glyphcraftRules.yes" = "Yes";
@@ -411,7 +412,7 @@ impl Page<'_> {
         if now == What::Group || depth + 2 < MAX_GROUP_DEPTH {
             choices.push(Choice::new(What::Group, self.words.group.as_str()).off(!self.room));
         }
-        List::new(self.words.property.as_str(), Some(&now), &choices).show(ui, rect)
+        List::new(self.words.property.as_str(), Some(&now), &choices).find(self.words.find_property.as_str()).show(ui, rect)
     }
 
     fn ops(&self, ui: &mut Ui, rect: Rect, now: RuleOp, all: &[RuleOp]) -> Option<RuleOp> {
@@ -660,8 +661,12 @@ impl Glyphs {
     /// The set was made or changed: it shows.
     pub(super) fn smart_made(&mut self, reply: &Value, cx: &mut PlaceCx<'_>) {
         self.known.read_own(cx);
-        let path: Vec<String> =
+        let mut path: Vec<String> =
             reply.get("filter").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect();
+        // The engine names a set of this computer by its place among the sets alone.
+        if data::shelf_of(&path) == Shelf::Computer {
+            path.insert(0, "filters".to_string());
+        }
         if self.known.own.iter().any(|own| own.path == path) {
             self.show_every();
             self.show.set = Set::Own(path);

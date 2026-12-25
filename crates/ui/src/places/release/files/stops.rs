@@ -53,9 +53,12 @@ impl Blocker {
             "incompatible" => (glyph(), None),
             "features" => (None, Some(Lead::Code(error.get("entry").and_then(EntryKey::from_json)))),
             "axis" => (None, Some(Lead::Axes)),
-            _ => (None, glyph().map(Lead::Letter)),
+            // One code on two letters: either of them can lose it.
+            "codepoint" => (None, Some(Lead::Letters(super::texts(error, "glyphs").into_iter().map(Arc::from).collect()))),
+            _ => (None, glyph().map(|name| Lead::Letters(vec![name]))),
         };
-        Some(Blocker { letter, message: text(error, "message"), styles: super::texts(error, "instances"), whole, alone: kind == "axis", lead })
+        let alone = matches!(kind, "axis" | "codepoint");
+        Some(Blocker { letter, message: text(error, "message"), styles: super::texts(error, "instances"), whole, alone, lead })
     }
 
     /// Whether it stops the files of the single style `style`, whatever its letters are.
@@ -67,8 +70,8 @@ impl Blocker {
 /// The place that repairs a cause.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum Lead {
-    /// The letter, in Edit.
-    Letter(Arc<str>),
+    /// The letters, in Edit.
+    Letters(Vec<Arc<str>>),
     /// The feature code, at this entry where the engine names one.
     Code(Option<EntryKey>),
     /// The axes, in Masters.
@@ -78,7 +81,7 @@ pub(super) enum Lead {
 impl Lead {
     fn go(&self, cx: &mut PlaceCx<'_>) {
         match self {
-            Lead::Letter(name) => cx.open_in_edit(Seen::letter(name)),
+            Lead::Letters(names) => cx.open_in_edit(Seen { letters: names.clone(), ..Seen::default() }),
             Lead::Axes => cx.go(weights::DEF.id, json!({ "view": "axes" })),
             Lead::Code(entry) => {
                 let entry = entry.as_ref().and_then(|entry| entry.resolve(&cx.view.doc.font.features));
@@ -206,7 +209,7 @@ impl Plan {
         let of = |lead: fn(&Lead) -> bool| self.blockers.iter().any(|blocker| blocker.lead.as_ref().is_some_and(lead));
         match check {
             "check.layout.undefinedGlyphInFeatures" => of(|lead| matches!(lead, Lead::Code(_))),
-            "check.glyphset.duplicateCodepoint" => of(|lead| matches!(lead, Lead::Letter(_))),
+            "check.glyphset.duplicateCodepoint" => of(|lead| matches!(lead, Lead::Letters(_))),
             BEYOND => !self.beyond.is_empty(),
             _ => {
                 check.starts_with("check.variations.")
@@ -288,6 +291,13 @@ impl Cause {
             }
             Cause::Other { message, lead } => {
                 head(ui, Icon::Fault, message);
+                // A way to each of several letters; "Show" leads to all of them.
+                if let Some(Lead::Letters(letters)) = lead
+                    && letters.len() > 1
+                    && let Some(name) = glyphs(ui, cx, letters, words)
+                {
+                    cx.open_in_edit(Seen::letter(&name));
+                }
                 if let Some(lead) = lead
                     && buttons(ui, &[(Button::new(words.show_cause.as_str()), "")]).is_some()
                 {
@@ -390,6 +400,19 @@ mod tests {
         let two = ["light", "bold"];
         assert_eq!(at_fault(&glyph(&two, &[]), &told(&two, &[("light", "bold")])), two);
         assert_eq!(at_fault(&glyph(&["bold"], &["light"]), &told(&two, &[("light", "bold")])), ["light"]);
+    }
+
+    /// One code on two letters leads to both, and stops the styles that hold them.
+    #[test]
+    fn a_code_on_two_letters_leads_to_both_and_halts_only_the_styles_with_them() {
+        let error = json!({
+            "kind": "codepoint", "message": "U+0078 is mapped to both `x` and `y`", "codepoint": 0x78, "glyph": "y",
+            "glyphs": ["x", "y"], "instances": ["Bold"],
+        });
+        let blocker = Blocker::read(&error, false).unwrap();
+        assert_eq!(blocker.lead, Some(Lead::Letters(vec!["x".into(), "y".into()])));
+        assert!(blocker.halts("Bold") && !blocker.halts("Light"));
+        assert!(Blocker::read(&error, true).unwrap().alone, "a variable font without them is written");
     }
 
     #[test]

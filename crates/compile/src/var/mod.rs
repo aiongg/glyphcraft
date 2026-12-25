@@ -1019,6 +1019,16 @@ pub fn turned_axes(font: &Font, setting: Option<usize>) -> Result<Vec<glyphcraft
     Ok(variable_designspace(&font, setting)?.axis_faults(&font))
 }
 
+/// The code points two glyphs of the variable font of `setting` share ([`crate::left_out::shared_codes`]):
+/// [`compile_variable`] refuses the font while there is one. Refused where no designspace can be built.
+pub fn shared_codes(font: &Font, setting: Option<usize>, options: &Options) -> Result<Vec<crate::preflight::SharedCode>, CompileError> {
+    font.check()?;
+    let font = setting_font(font, setting);
+    let designspace = variable_designspace(&font, setting)?;
+    let origin = designspace.origin().ok_or(CompileError::NotYetImplemented("a designspace without an origin"))?;
+    crate::left_out::shared_codes(&font, font.resolve(&Target::Master(origin.id.clone()))?, options)
+}
+
 /// The paths that go astray between the drawings of the variable font of `setting`
 /// ([`glyphcraft_interp::astray`]), of the glyphs it draws, in glyph order, with what
 /// [`crate::prepare_source`] draws into them.
@@ -1032,6 +1042,21 @@ pub fn astray_paths(font: &Font, setting: Option<usize>) -> Result<Vec<glyphcraf
             out.extend(glyphcraft_interp::astray::of_glyph(font, &sources, &scope));
         }
         Ok(out)
+    })
+}
+
+/// The warning about the feature rules that the variable font of `setting` loses with the glyphs it
+/// is made without, as [`compile_variable`] gives it; `None` without such rules, or when the code
+/// does not compile.
+pub fn rules_left_out(font: &Font, setting: Option<usize>, options: &Options) -> Result<Option<String>, CompileError> {
+    in_designspace(font, setting, |font, designspace, output| {
+        let target = match designspace.origin() {
+            Some(origin) => Target::Master(origin.id.clone()),
+            None => font.default_target()?,
+        };
+        let mut resolved = font.resolve(&target)?;
+        let glyphs = std::mem::take(&mut resolved.glyphs).into_iter().filter(|g| output.exported.contains(&g.name)).collect();
+        Ok(crate::layout::rules_left_out_of(font, &resolved, glyphs, options))
     })
 }
 

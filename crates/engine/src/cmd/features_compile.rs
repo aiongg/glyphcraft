@@ -39,6 +39,7 @@ use glyphcraft_compile::live::{Included, feature_code};
 use glyphcraft_compile::preview::{self, PreviewBuild, PreviewFont, PreviewKind};
 use glyphcraft_fea::{CompileRequest, Diagnostic, GlyphOrder, LayoutTable, MAX_DIAGNOSTICS, MAX_GLYPHS, Severity};
 use glyphcraft_features::edit::{self, Bodies, CompletionKind, CompletionNames, Definitions, Fix, MAX_FIXES};
+use glyphcraft_features::left_out::with_left_out;
 use glyphcraft_features::tokens;
 use glyphcraft_features::var_info::StaticLocation;
 use glyphcraft_features::{
@@ -441,7 +442,8 @@ pub(super) fn glyph_order(font: &Font) -> Vec<String> {
 }
 
 /// The glyph order a check compiles against: the names of [`glyph_order`], with production names
-/// accepted as an export accepts them, and CIDs in a CID-keyed font.
+/// accepted as an export accepts them, and CIDs in a CID-keyed font. The code loses the rules that need the
+/// other glyphs of the font, as it does in an export.
 pub(super) fn compiler_order(font: &Font, data: &GlyphData) -> std::result::Result<GlyphOrder, Diagnostic> {
     let order = GlyphOrder::new(glyph_order(font))?;
     // An export of UFO sources takes production names from the glyphs only.
@@ -458,11 +460,12 @@ pub(super) fn compiler_order(font: &Font, data: &GlyphData) -> std::result::Resu
         })
         .collect();
     let order = order.with_production_names(production.iter().map(|(name, p)| (*name, p.as_str())));
-    Ok(match CidFont::read(font) {
+    let order = match CidFont::read(font) {
         Ok(Some(cid)) => order.with_cids(cid.cid_map()),
         // An unreadable CID map leaves CIDs naming no glyph; `check.cid` reports the map.
         _ => order,
-    })
+    };
+    Ok(with_left_out(order, font, Some(data)))
 }
 
 /// A diagnostic about no entry.
@@ -515,9 +518,12 @@ pub(crate) fn prepare(
         g.name.hash(&mut hasher);
         g.unicodes.hash(&mut hasher);
     }
-    // Code may name glyphs by production name or CID.
-    for g in font.glyphs.as_arcs().iter().filter(|g| g.export) {
+    // Code may name glyphs by production name or CID, and loses the rules of those that do not export.
+    for g in font.glyphs.as_arcs().iter() {
         g.info.production.hash(&mut hasher);
+        if !g.export {
+            g.name.hash(&mut hasher);
+        }
     }
     if let Ok(Some(cid)) = CidFont::read(font) {
         cid.cids.hash(&mut hasher);

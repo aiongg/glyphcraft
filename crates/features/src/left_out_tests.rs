@@ -1,0 +1,72 @@
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
+
+use std::sync::Arc;
+
+use super::*;
+
+fn font() -> Font {
+    let mut font = Font::new("Taken Out");
+    for name in ["A", "B", "C", "a", "b", "c", "f", "i", "f_i", "a.sc", "b.sc"] {
+        font.add_glyph(name, Vec::new(), 500.0).unwrap();
+    }
+    font
+}
+
+fn entry(name: &str, code: &str) -> Snippet {
+    Snippet { name: name.into(), code: code.into(), ..Snippet::default() }
+}
+
+fn codes(list: &[Snippet]) -> Vec<(&str, &str)> {
+    list.iter().map(|e| (e.name.as_str(), e.code.as_str())).collect()
+}
+
+/// Rules go with the glyph they need, a class keeps the rest, an entry left empty goes, and the
+/// text around them stays as it is written. Automatic entries are left to Update.
+#[test]
+fn the_rules_of_glyphs_that_go_are_taken_out_of_the_code() {
+    let mut font = font();
+    let off = Snippet { disabled: true, ..entry("ss02", "sub f_i by A;\nsub A by B;") };
+    let automatic = Snippet { automatic: true, ..entry("smcp", "sub b by b.sc;") };
+    font.features = Arc::new(Features {
+        prefixes: vec![entry("Lookups", "lookup join {\n    sub f i by f_i;\n} join;\n")],
+        classes: vec![entry("Low", "a b c"), entry("Joined", "f_i"), entry("Token", "$[name endswith \".sc\"] b.sc")],
+        features: vec![
+            entry("liga", "# Joined letters\nlookup join;"),
+            entry("ss01", "# Kept\nsub A by B; # and this\nsub @Low by A;\n    sub [a b.sc C] by B;\nsub b.sc by B;\nsub @Token by A;\n"),
+            off,
+            automatic,
+        ],
+    });
+    let taken = take_out(&font, None, &HashSet::from(["f_i", "b.sc", "b"])).unwrap();
+    assert!(taken.features.prefixes.is_empty());
+    assert_eq!(codes(&taken.features.classes), [("Low", "a c"), ("Token", "$[name endswith \".sc\"]")]);
+    assert_eq!(
+        codes(&taken.features.features),
+        [
+            ("ss01", "# Kept\nsub A by B; # and this\nsub @Low by A;\n    sub [a C] by B;\nsub @Token by A;\n"),
+            ("ss02", "sub A by B;"),
+            ("smcp", "sub b by b.sc;"),
+        ]
+    );
+    let rules: Vec<(&str, &str)> = taken.rules.iter().map(|r| (r.place.as_str(), r.rule.as_str())).collect();
+    assert_eq!(
+        rules,
+        [("prefix `Lookups`, line 2", "sub f i by f_i;"), ("feature `ss01`, line 5", "sub b.sc by B;"), ("feature `ss02`, line 1", "sub f_i by A;"),]
+    );
+    assert_eq!(take_out(&font, None, &HashSet::from(["i.alt"])).unwrap().features, *font.features);
+}
+
+/// A name used in several places is one error, which says so; other errors stay as they are.
+#[test]
+fn a_name_that_no_glyph_has_is_told_once() {
+    let at = |name: Option<&str>, message: &str| EntryDiagnostic {
+        place: None,
+        diagnostic: Diagnostic { glyph: name.map(str::to_string), ..Diagnostic::request(glyphcraft_fea::Severity::Error, message) },
+    };
+    let none = Diagnostic::NO_GLYPH;
+    let found = vec![at(Some("x"), none), at(None, "a fault"), at(Some("y"), none), at(Some("x"), none), at(None, "a fault")];
+    let told = one_per_name(found);
+    let messages: Vec<&str> = told.iter().map(EntryDiagnostic::message).collect();
+    assert_eq!(messages, ["glyph not in font: x, in 2 places", "a fault", "glyph not in font: y", "a fault"]);
+    assert_eq!(one_per_name(told.clone()), told);
+}

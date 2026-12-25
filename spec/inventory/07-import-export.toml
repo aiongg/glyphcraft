@@ -78,7 +78,7 @@ milestone = "M2"
 summary = "Compiles one static font per export instance (or one default instance derived from the first master when the font defines none) in the chosen outline flavour, writing each requested container format. Existing files with the same name are replaced. This is the headless form of the dialog's OTF tab."
 ref = "Import & Export › Exporting Font Files › OpenType Export"
 status = "handbook"
-notes = "A designspace without axes is refused when it states a location, or when it has two or more sources and instances to build, as fontmake refuses it (docs/spec/40-compile.md). M2.20: a font refused by the compiler fails with every problem file.exportCheck finds; a skipped instance that cannot be interpolated lists its glyphs."
+notes = "A designspace without axes is refused when it states a location, or when it has two or more sources and instances to build, as fontmake refuses it (docs/spec/40-compile.md). M2.20: a font refused by the compiler fails with every problem file.exportCheck finds, but one code point on two glyphs leaves out only the fonts that hold both (`skipped` with `error` true; compile.cmapConflict); a skipped instance that cannot be interpolated lists its glyphs."
 
 [[command]]
 id = "file.exportVariable"
@@ -92,7 +92,7 @@ milestone = "M9"
 summary = "Compiles one variable font per variable font setting, or one from a default setting when the font defines none. Output is TrueType-flavoured unless `outlines: cff2` asks for CFF2 (an addition of ours; the dialog offers TrueType only); container formats and destination work as for static export. Headless form of the dialog's Variable Fonts tab."
 ref = "Import & Export › Exporting Font Files › Exporting Variable Fonts"
 status = "handbook"
-notes = "Documented, not yet observed. Built in M9.5 (`glyphcraft_compile::var::compile_variable`); the command line runs it as `compile --variable`. CFF2 (`outlines: cff2`, M9.13) writes an .otf file; the command line runs it as `compile --variable --format otf`. The dialog's test-install option is the app's (M9.23), not this command's. Alternate layers (M9.8) and variable kerning and marks (M9.9) are not in the font yet; `GPOS` comes from the origin master. M2.20: a refused font fails with every problem file.exportCheck finds. H2.cmpl.1: the compatibility check covers the glyphs left after Export, Keep and Remove Glyphs (compatibility.exportBlocked). A font with an axis that turns back (past its last master, or by its mapping) is not written: it is in `skipped` with `error` true, the axes and the names of its files, an older file stays, and the other fonts are written; the command fails when none is left (docs/spec/10-interpolation.md § 10.1). Tests: `crates/engine/tests/engine/export_check.rs`."
+notes = "Documented, not yet observed. Built in M9.5 (`glyphcraft_compile::var::compile_variable`); the command line runs it as `compile --variable`. CFF2 (`outlines: cff2`, M9.13) writes an .otf file; the command line runs it as `compile --variable --format otf`. The dialog's test-install option is the app's (M9.23), not this command's. Alternate layers (M9.8) and variable kerning and marks (M9.9) are not in the font yet; `GPOS` comes from the origin master. M2.20: a refused font fails with every problem file.exportCheck finds. H2.cmpl.1: the compatibility check covers the glyphs left after Export, Keep and Remove Glyphs (compatibility.exportBlocked). A font with an axis that turns back (past its last master, or by its mapping) is not written: it is in `skipped` with `error` true, the axes and the names of its files, an older file stays, and the other fonts are written; the command fails when none is left (docs/spec/10-interpolation.md § 10.1). A font with one code point on two of its glyphs is left out the same way, with the code and both glyphs in `codepoints` (compile.cmapConflict). Tests: `crates/engine/tests/engine/export_check.rs`."
 guesses = [
   "A glyph that has no layer for the origin master does not vary and keeps the origin's empty outline, with a warning; exporting such a font from the reference app would settle it.",
   "An intermediate layer that lies outside the axes of a variable font setting (one that disables masters) is left out of that font, with a note; exporting such a setting from the reference app would settle it.",
@@ -121,10 +121,10 @@ label = "Check Export"
 menu = []
 shortcut = ""
 kind = "engine"
-params = '{document?: title or path, tab?: "otf"|"variable", params?: {…}} → {tab, document, ok, errors: [{kind, message, glyph?, layer?, character?, position?, codepoint?, glyphs?, entry?, line?, column?, axis?, instances?, masters?}], more?, skipped, warnings, files}'
+params = '{document?: title or path, tab?: "otf"|"variable", params?: {…}} → {tab, document, ok, errors: [{kind, message, glyph?, layer?, character?, position?, codepoint?, glyphs?, entry?, line?, column?, axis?, instances?, masters?}], more?, skipped, warnings, rulesLeftOut?, files}'
 area = "compile"
 milestone = "M2"
-summary = "What would stop an export of a document, or keep one of its fonts from being written, all at once and without writing anything: glyph names, code points on two glyphs, incompatible layers, axes that turn back in a variable font, feature code, and whatever else decides a font's glyphs and tables. The export commands list the same problems when they fail. `warnings` also names each custom parameter that has no effect in this kind of export or is not supported."
+summary = "What would stop an export of a document, or keep one of its fonts from being written, all at once and without writing anything: glyph names, code points on two glyphs, incompatible layers, axes that turn back in a variable font, feature code, and whatever else decides a font's glyphs and tables. The export commands list the same problems when they fail. `warnings` also names each custom parameter that has no effect in this kind of export or is not supported; `rulesLeftOut` has those of them that list the feature rules left out because they need glyphs that aren't exported."
 ref = "GlyphCraft addition"
 status = "docs"
 notes = "H4.cmpl.1: on the Variable Fonts tab the feature code is compiled as the variable export compiles it (variable syntax lowered for the variable font, number tokens of metric statements read at every master) and once for each master's own font; an error of the variable compile lists in `masters` the masters whose code meets it, when that is not every master. Errors only a master's own font meets (a `variation` block, which a static font cannot hold) are not listed. Test: `crates/engine/tests/engine/export_check.rs`."
@@ -1096,7 +1096,7 @@ milestone = "M3"
 summary = "Sizes and names drawing files before they become glyphs."
 ref = "GlyphCraft design"
 status = "docs"
-notes = "`crates/ui/src/dialogs/import_outlines.rs`; the plan, the sizes and the names are the engine's (file.importPlan). After the import Glyphs shows with the new glyphs selected; after that of a part its paths are selected on the canvas. Size and Width of a part start as last chosen while the app runs."
+notes = "`crates/ui/src/dialogs/import_outlines.rs`; the plan, the sizes and the names are the engine's (file.importPlan). After the import Glyphs shows with the new glyphs selected; after that of a part its paths are selected on the canvas. A sign at a picture names what of the file a glyph can't have. Size and Width of a part start as last chosen while the app runs."
 
 [[panel]]
 id = "dialog.importOutlinesMissingGlyph"
@@ -1148,7 +1148,7 @@ milestone = "M3"
 summary = "Only path geometry is taken from an imported file; fill colours and other styling are thrown away. The one exception stated: the stroke width of paths in a PDF is carried over as a stroke style on the path."
 ref = "Import & Export › Importing Font Data › Importing Outlines"
 status = "handbook"
-notes = "SVG, EPS and PDF files and pasted SVG and PDF keep path geometry only and name what was left out in `notes`. Parts of an SVG hidden by `display` or `visibility`, as attributes or in a `style` attribute, are not read. A PDF path's line width becomes its stroke width (`glyphcraft-io-pdf`)."
+notes = "SVG, EPS and PDF files and pasted SVG and PDF keep path geometry only and name what was left out in `notes`. Parts of an SVG hidden by `display` or `visibility`, as attributes or in a `style` attribute, are not read. A PDF path's line width becomes its stroke width (`glyphcraft-io-pdf`). Files imported with `as`, and in the window Import Outlines, are read as they look in one colour: an SVG's lines keep their thickness and white is cut out of what is below it (docs/spec/07-import-export.md § 4.1)."
 
 [[command]]
 id = "file.importMetrics"

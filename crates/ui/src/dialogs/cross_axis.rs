@@ -268,7 +268,7 @@ impl StackDialog for CrossAxisDialog {
         if self.closing {
             return Some(DialogResult::Cancel);
         }
-        if windows::waits(ui) {
+        if windows::waits(ui, "crossAxisMappings") {
             return None;
         }
         let words = Env::of(ui).words::<CrossAxisWords>();

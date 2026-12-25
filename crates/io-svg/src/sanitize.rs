@@ -1,9 +1,9 @@
 //! The first pass over an SVG document: checks it against the limits and writes the subset that
-//! carries geometry as a new document for usvg. Everything else is left out and counted in
-//! [`Dropped`].
+//! carries geometry, and with [`Keep::Paint`] what is filled and stroked, as a new document for usvg.
+//! Everything else is left out and counted in [`Dropped`].
 //!
 //! The rewrite is what keeps usvg's work bounded and side-effect free: without `image`, `style`,
-//! `filter`, `pattern`, `marker` or `clipPath` elements and without presentation attributes, usvg
+//! `filter`, `pattern`, `marker` or `clipPath` elements, and without a paint that refers to one, usvg
 //! has nothing to load, decode or multiply except the shapes we counted.
 
 use std::collections::{HashMap, HashSet};
@@ -53,14 +53,45 @@ const GEOMETRY_ATTRIBUTES: &[&str] = &[
 /// Properties kept, from the `style` attribute or else the attribute of their own, so that hidden
 /// parts stay hidden: drawing applications hide a layer with `style="display:none"`.
 const HIDING_PROPERTIES: &[&str] = &["display", "visibility"];
+/// Properties kept beside the geometry of a drawing that is read as it looks. They come from `style`, a class or an attribute
+/// of their own.
+const PAINT_PROPERTIES: &[&str] =
+    &["display", "visibility", "fill", "fill-opacity", "fill-rule", "stroke", "stroke-opacity", "stroke-width", "stroke-linecap", "stroke-linejoin"];
+/// Attributes that are read through those, or that change next to nothing.
+const PAINT_ATTRIBUTES: &[&str] = &["class", "color", "stroke-miterlimit"];
+/// Properties in `style` that change the look of a drawing and are not read.
+const LOST_PROPERTIES: &[&str] = &["opacity", "stroke-dasharray", "clip-path", "mask", "filter", "mix-blend-mode"];
+/// Most values read from the style sheets of a document, and the longest one.
+const MAX_CLASS_VALUES: usize = 20_000;
+const MAX_VALUE: usize = 100;
+/// Most classes of one element that count.
+const MAX_CLASSES: usize = 16;
 /// The kept attributes whose numbers are counted and range-checked.
 const NUMERIC_ATTRIBUTES: &[&str] =
     &["transform", "x", "y", "width", "height", "viewBox", "rx", "ry", "cx", "cy", "r", "x1", "y1", "x2", "y2", "points", "d"];
 /// Attributes left out without being reported: they describe the file, not the drawing.
 const SILENT_ATTRIBUTES: &[&str] = &["version", "baseProfile"];
 
+/// What of a drawing goes on to usvg.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Keep {
+    /// Its geometry alone.
+    Geometry,
+    /// What it takes to tell how it looks in one colour: also what is filled, what is stroked and how.
+    Paint,
+}
+
+impl Keep {
+    fn properties(self) -> &'static [&'static str] {
+        match self {
+            Keep::Geometry => HIDING_PROPERTIES,
+            Keep::Paint => PAINT_PROPERTIES,
+        }
+    }
+}
+
 pub(crate) struct Sanitized {
-    /// The geometry-only document. Its root has no `viewBox`, so usvg's coordinates are the
+    /// The document with nothing but what is kept. Its root has no `viewBox`, so usvg's coordinates are the
     /// source's user units.
     pub text: String,
     /// The root element's `viewBox` as `[x, y, width, height]`, when it has a usable one.
@@ -71,7 +102,7 @@ pub(crate) struct Sanitized {
     pub dropped: Dropped,
 }
 
-pub(crate) fn sanitize(text: &str) -> Result<Sanitized, SvgError> {
+pub(crate) fn sanitize(text: &str, keep: Keep) -> Result<Sanitized, SvgError> {
     // The XML parser recurses once per open element, so nesting is checked before it runs.
     let nesting = markup_nesting(text.as_bytes());
     if nesting.body > MAX_SVG_DEPTH || nesting.literals > MAX_SVG_DEPTH {
@@ -86,7 +117,7 @@ pub(crate) fn sanitize(text: &str) -> Result<Sanitized, SvgError> {
     if !(is_svg_element(root) && root.tag_name().name() == "svg") {
         return Err(SvgError::NoSvgRoot);
     }
-    let survey = survey(&doc)?;
+    let mut survey = survey(&doc, keep)?;
     let mut ctx = Measure { kept: &survey.kept, ids: &survey.ids, memo: HashMap::new() };
     measure(root, 0, &mut ctx)?;
 
@@ -94,7 +125,11 @@ pub(crate) fn sanitize(text: &str) -> Result<Sanitized, SvgError> {
     let length = |name: &str| root.attribute(name).is_some_and(|v| positive_length(v) && !v.trim_end().ends_with('%'));
     let artboard = view_box.is_some() || (length("width") && length("height"));
     let mut out = String::with_capacity(text.len().min(1 << 20));
-    write_root(root, view_box, &survey.kept, &mut out);
+    let classes = if keep == Keep::Paint { Classes::read(&doc) } else { Classes::default() };
+    if keep == Keep::Paint && !classes.others {
+        survey.dropped.elements.remove("style");
+    }
+    Writer { kept: &survey.kept, keep, classes }.root(root, view_box, &mut out);
     Ok(Sanitized { text: out, view_box, artboard, dropped: survey.dropped })
 }
 
@@ -208,7 +243,7 @@ struct Survey<'a, 'input> {
 
 /// One pass over every element, without recursion: counts and depth against the limits, which
 /// elements are kept, their ids, and what is left out.
-fn survey<'a, 'input>(doc: &'a Document<'input>) -> Result<Survey<'a, 'input>, SvgError> {
+fn survey<'a, 'input>(doc: &'a Document<'input>, looks: Keep) -> Result<Survey<'a, 'input>, SvgError> {
     let mut s = Survey { kept: HashSet::new(), ids: HashMap::new(), dropped: Dropped::default() };
     let mut elements = 0usize;
     let mut stack: Vec<(Node<'a, 'input>, usize, bool)> = vec![(doc.root_element(), 1, true)];
@@ -229,8 +264,17 @@ fn survey<'a, 'input>(doc: &'a Document<'input>) -> Result<Survey<'a, 'input>, S
             }
             for a in node.attributes() {
                 let n = a.name();
-                let silent = a.namespace().is_some() || SILENT_ATTRIBUTES.contains(&n) || n.starts_with("data-");
-                if !(silent || GEOMETRY_ATTRIBUTES.contains(&n) || HIDING_PROPERTIES.contains(&n)) {
+                if looks == Keep::Paint && n == "style" {
+                    for lost in LOST_PROPERTIES.iter().filter(|name| declared(a.value(), name).is_some()) {
+                        *s.dropped.attributes.entry((*lost).to_string()).or_insert(0) += 1;
+                    }
+                    continue;
+                }
+                let silent = a.namespace().is_some()
+                    || SILENT_ATTRIBUTES.contains(&n)
+                    || n.starts_with("data-")
+                    || (looks == Keep::Paint && PAINT_ATTRIBUTES.contains(&n));
+                if !(silent || GEOMETRY_ATTRIBUTES.contains(&n) || looks.properties().contains(&n)) {
                     *s.dropped.attributes.entry(n.to_string()).or_insert(0) += 1;
                 }
             }
@@ -412,83 +456,152 @@ fn positive_length(s: &str) -> bool {
     first.is_some_and(|v| v > 0.0)
 }
 
-/// The root `<svg>`: no `viewBox`, so that usvg places nothing and its coordinates are the
-/// source's user units; with a `viewBox`, its size as width and height, so that percentages
-/// resolve as in the source.
-fn write_root(root: Node, view_box: Option<[f64; 4]>, kept: &HashSet<NodeId>, out: &mut String) {
-    out.push_str(r#"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink""#);
-    match view_box {
-        Some([_, _, w, h]) => {
-            let _ = write!(out, r#" width="{w}" height="{h}""#);
-        }
-        None => {
-            for name in ["width", "height"] {
-                if let Some(v) = root.attribute(name).filter(|v| positive_length(v)) {
-                    write_attribute(out, name, v);
+/// What the style sheets of a document give the elements of a class. Only rules for classes are read
+/// (`.a, .b { fill: red }`), which is how drawing applications write them.
+#[derive(Default)]
+struct Classes {
+    /// By class and property: the place of the declaration among all, since the last one counts, and its value.
+    values: HashMap<(String, &'static str), (usize, String)>,
+    /// There are rules for something else.
+    others: bool,
+}
+
+impl Classes {
+    fn read(doc: &Document) -> Classes {
+        let mut out = Classes::default();
+        let mut met = 0usize;
+        for sheet in doc.descendants().filter(|n| is_svg_element(*n) && n.tag_name().name() == "style") {
+            let text: String = sheet.children().filter_map(|n| n.text()).collect();
+            for rule in without_comments(&text).split('}') {
+                let Some((selectors, body)) = rule.split_once('{') else { continue };
+                let short = |name: &&'static str| Some((*name, declared(body, name).filter(|value| value.len() <= MAX_VALUE)?));
+                let values: Vec<(&'static str, &str)> = PAINT_PROPERTIES.iter().filter_map(short).collect();
+                for selector in selectors.split(',') {
+                    let plain = |c: char| c.is_alphanumeric() || matches!(c, '-' | '_');
+                    let Some(class) = selector.trim().strip_prefix('.').filter(|c| !c.is_empty() && c.chars().all(plain)) else {
+                        out.others = true;
+                        continue;
+                    };
+                    for (name, value) in &values {
+                        if met >= MAX_CLASS_VALUES {
+                            out.others = true;
+                            return out;
+                        }
+                        out.values.insert((class.to_string(), *name), (met, (*value).to_string()));
+                        met += 1;
+                    }
                 }
             }
         }
+        out
     }
-    const PLACEMENT: &[&str] = &["viewBox", "preserveAspectRatio", "width", "height", "x", "y"];
-    for a in root.attributes() {
-        if a.namespace().is_none() && GEOMETRY_ATTRIBUTES.contains(&a.name()) && !PLACEMENT.contains(&a.name()) {
-            write_attribute(out, a.name(), a.value());
-        }
-    }
-    write_hiding(root, out);
-    out.push('>');
-    write_children(root, kept, out);
-    out.push_str("</svg>");
-}
 
-/// The kept children of `node`. Recursion depth is bounded by [`MAX_SVG_DEPTH`], which the
-/// survey checked for every element.
-fn write_children(node: Node, kept: &HashSet<NodeId>, out: &mut String) {
-    for child in node.children() {
-        if kept.contains(&child.id()) {
-            write_element(child, kept, out);
-        }
+    fn value(&self, node: Node, name: &'static str) -> Option<&str> {
+        let classes = node.attribute("class")?.split_whitespace().take(MAX_CLASSES);
+        let values = classes.filter_map(|class| self.values.get(&(class.to_string(), name)));
+        values.max_by_key(|(place, _)| *place).map(|(_, value)| value.as_str())
     }
 }
 
-fn write_element(node: Node, kept: &HashSet<NodeId>, out: &mut String) {
-    let name = node.tag_name().name();
-    out.push('<');
-    out.push_str(name);
-    // One link, the one `href` reads (and so the one `measure` counted).
-    if let Some(link) = node.attribute((XLINK_NS, "href")).or_else(|| node.attribute("href")) {
-        write_attribute(out, "xlink:href", link);
+/// `css` without its comments.
+fn without_comments(css: &str) -> String {
+    let mut out = String::with_capacity(css.len());
+    let mut rest = css;
+    while let Some((before, comment)) = rest.split_once("/*") {
+        out.push_str(before);
+        rest = comment.split_once("*/").map_or("", |(_, after)| after);
     }
-    for a in node.attributes() {
-        if a.namespace().is_none() && a.name() != "href" && GEOMETRY_ATTRIBUTES.contains(&a.name()) {
-            write_attribute(out, a.name(), a.value());
+    out.push_str(rest);
+    out
+}
+
+/// Writes the new document.
+struct Writer<'k> {
+    kept: &'k HashSet<NodeId>,
+    keep: Keep,
+    classes: Classes,
+}
+
+impl Writer<'_> {
+    /// The root `<svg>`: no `viewBox`, so that usvg places nothing and its coordinates are the
+    /// source's user units; with a `viewBox`, its size as width and height, so that percentages
+    /// resolve as in the source.
+    fn root(&self, root: Node, view_box: Option<[f64; 4]>, out: &mut String) {
+        out.push_str(r#"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink""#);
+        match view_box {
+            Some([_, _, w, h]) => {
+                let _ = write!(out, r#" width="{w}" height="{h}""#);
+            }
+            None => {
+                for name in ["width", "height"] {
+                    if let Some(v) = root.attribute(name).filter(|v| positive_length(v)) {
+                        write_attribute(out, name, v);
+                    }
+                }
+            }
         }
-    }
-    write_hiding(node, out);
-    if node.children().any(|c| kept.contains(&c.id())) {
+        const PLACEMENT: &[&str] = &["viewBox", "preserveAspectRatio", "width", "height", "x", "y"];
+        for a in root.attributes() {
+            if a.namespace().is_none() && GEOMETRY_ATTRIBUTES.contains(&a.name()) && !PLACEMENT.contains(&a.name()) {
+                write_attribute(out, a.name(), a.value());
+            }
+        }
+        self.properties(root, out);
         out.push('>');
-        write_children(node, kept, out);
-        out.push_str("</");
+        self.children(root, out);
+        out.push_str("</svg>");
+    }
+
+    /// The kept children of `node`. Recursion depth is bounded by [`MAX_SVG_DEPTH`], which the
+    /// survey checked for every element.
+    fn children(&self, node: Node, out: &mut String) {
+        for child in node.children() {
+            if self.kept.contains(&child.id()) {
+                self.element(child, out);
+            }
+        }
+    }
+
+    fn element(&self, node: Node, out: &mut String) {
+        let name = node.tag_name().name();
+        out.push('<');
         out.push_str(name);
-        out.push('>');
-    } else {
-        out.push_str("/>");
+        // One link, the one `href` reads (and so the one `measure` counted).
+        if let Some(link) = node.attribute((XLINK_NS, "href")).or_else(|| node.attribute("href")) {
+            write_attribute(out, "xlink:href", link);
+        }
+        for a in node.attributes() {
+            if a.namespace().is_none() && a.name() != "href" && GEOMETRY_ATTRIBUTES.contains(&a.name()) {
+                write_attribute(out, a.name(), a.value());
+            }
+        }
+        self.properties(node, out);
+        if node.children().any(|c| self.kept.contains(&c.id())) {
+            out.push('>');
+            self.children(node, out);
+            out.push_str("</");
+            out.push_str(name);
+            out.push('>');
+        } else {
+            out.push_str("/>");
+        }
     }
-}
 
-/// The [`HIDING_PROPERTIES`] of `node` as attributes.
-fn write_hiding(node: Node, out: &mut String) {
-    for name in HIDING_PROPERTIES {
-        if let Some(value) = style_property(node, name).or_else(|| node.attribute(*name)) {
-            write_attribute(out, name, value);
+    /// The kept properties of `node` as attributes: from `style`, else from its classes, else from the attribute.
+    fn properties(&self, node: Node, out: &mut String) {
+        for name in self.keep.properties() {
+            let own = node.attribute("style").and_then(|style| declared(style, name));
+            let Some(value) = own.or_else(|| self.classes.value(node, name)).or_else(|| node.attribute(*name)) else { continue };
+            // A gradient or a pattern paints; what it looks like is left out with it.
+            let served = value.get(..4).is_some_and(|start| start.eq_ignore_ascii_case("url("));
+            write_attribute(out, name, if served { "#000" } else { value });
         }
     }
 }
 
-/// The value the `style` attribute of `node` gives `name`: its last declaration's, without
-/// `!important`.
-fn style_property<'a>(node: Node<'a, '_>, name: &str) -> Option<&'a str> {
-    let mut declarations = node.attribute("style")?.split(';').filter_map(|d| d.split_once(':'));
+/// The value the declarations `style` give `name`: the last one's, without `!important`.
+fn declared<'a>(style: &'a str, name: &str) -> Option<&'a str> {
+    let mut declarations = style.split(';').filter_map(|d| d.split_once(':'));
     let (_, value) = declarations.rfind(|(property, _)| property.trim().eq_ignore_ascii_case(name))?;
     Some(value.split('!').next().unwrap_or(value).trim())
 }

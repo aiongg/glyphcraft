@@ -1,5 +1,7 @@
 //! Dialogs and panels in windows of the operating system, over the stand-in for the window system.
 
+use craft::ui::runtime::commands::CommandRef;
+use craft::ui::runtime::overlay;
 use egui::{Event, Key, Modifiers, PointerButton, Pos2, Rect, Vec2, ViewportId, WindowLevel, pos2, vec2};
 use serde_json::{Value, json};
 
@@ -259,6 +261,19 @@ fn long_texts_wrap_in_export_results() {
     }
 }
 
+/// The window of Simplify Path is as small as its one slider asks.
+#[test]
+fn simplify_path_opens_small() {
+    let mut t = NativeApp::on_a_screen();
+    let nodes = json!([{"x": 0, "y": 0}, {"x": 100, "y": 0}, {"x": 50, "y": 90}]);
+    t.app.session.execute("glyph.newGlyph", &json!({"name": "n"})).ok();
+    t.app.session.execute("path.addPath", &json!({"glyph": "n", "nodes": nodes})).unwrap();
+    let window = opened(&mut t, "dialog.open", json!({"dialog": "dialog.simplifyPath", "params": {"glyph": "n"}}));
+    t.frames(20);
+    let size = t.place(window).size();
+    assert!(size.x < 400.0 && size.y < 200.0, "{size}");
+}
+
 /// The labels of a row of fields stand beside them, also the longest one.
 #[test]
 fn fields_in_a_row_stand_on_one_line() {
@@ -371,6 +386,107 @@ fn what_is_typed_while_a_window_opens_goes_into_its_field() {
         }
     }
     assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// The middle of the control `name` of the main window whose role begins with `role`.
+fn in_main(t: &mut NativeApp, name: &str, role: &str) -> Pos2 {
+    let all = t.ok("ui.elements", json!({"limit": 2000}));
+    let is = |e: &&Value| e["label"] == name && e["role"].as_str().is_some_and(|r| r.starts_with(role)) && e["rect"].is_array();
+    let found = all["elements"].as_array().unwrap().iter().find(is).unwrap_or_else(|| panic!("no `{name}`"));
+    let at: Vec<f32> = found["rect"].as_array().unwrap().iter().map(|n| n.as_f64().unwrap() as f32).collect();
+    Rect::from_min_max(pos2(at[0], at[1]), pos2(at[2], at[3])).center()
+}
+
+/// A window chosen from a menu opens once the menu has faded: craft would lift the fading menu over it and then give the
+/// keyboard to the main window.
+#[test]
+fn a_window_chosen_from_a_menu_opens_after_the_menu_has_faded() {
+    let mut t = NativeApp::places();
+    let file = in_main(&mut t, "File", "menuItem");
+    click(&mut t, ViewportId::ROOT, file);
+    t.frames(20);
+    let row = in_main(&mut t, "Font Info…", "menuItem");
+    let menu: Vec<egui::Id> = overlay::open_popups(&t.ctx).into_iter().map(|(id, ..)| id).collect();
+    assert!(!menu.is_empty(), "the menu is open");
+    t.take_commands();
+    let button = |pressed| Event::PointerButton { pos: row, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
+    t.window_frame(ViewportId::ROOT, vec![Event::PointerMoved(row), button(true)]);
+    t.window_frame(ViewportId::ROOT, vec![button(false)]);
+    let mut faded = 0;
+    for _ in 0..60 {
+        if menu.iter().any(|id| overlay::entry(&t.ctx, *id).is_some_and(|entry| entry.exiting)) {
+            faded += 1;
+            assert!(t.windows().is_empty(), "nothing opens over the menu that fades");
+        }
+        t.frame();
+    }
+    assert!(faded > 0, "the menu fades");
+    assert_eq!(t.windows().len(), 1, "the window opens");
+    let taken = t.take_commands().iter().any(|(id, command)| *id == ViewportId::ROOT && matches!(command, egui::ViewportCommand::Focus));
+    assert!(!taken, "the main window does not take the keyboard back");
+}
+
+/// What the control `name` of the window `id` holds.
+fn value(t: &NativeApp, id: ViewportId, name: &str) -> Option<String> {
+    t.window(id, |window| {
+        let tree = window.tree.as_ref()?;
+        tree.keys().into_iter().filter(|key| tree.name_of(*key) == Some(name)).find_map(|key| tree.value_of(key).map(str::to_string))
+    })
+}
+
+/// The list of rules opens with a search, which finds the rules that have no room in the small window.
+#[test]
+fn the_search_in_the_list_of_rules_finds_one() {
+    let mut t = NativeApp::on_a_screen();
+    t.ok("engine.execute", json!({"command": "window.newWindow", "params": {"on": true}}));
+    t.ok("engine.execute", json!({"command": "places.go", "params": {"place": "glyphs"}}));
+    t.frames(4);
+    let new = in_main(&mut t, "New Smart Set…", "");
+    click(&mut t, ViewportId::ROOT, new);
+    t.frames(20);
+    let window = *t.windows().first().expect("New Smart Set opens in a window");
+    t.focus(window);
+    let at = middle(&t, window, "Property");
+    click(&mut t, window, at);
+    t.frames(20);
+    assert!(names(&t, window, "Find Property"));
+    t.window_frame(window, typed("pairs"));
+    t.frames(4);
+    t.press(window, Key::Enter, Modifiers::NONE);
+    assert_eq!(value(&t, window, "Property").as_deref(), Some("Kerning pairs"));
+}
+
+/// The list of layers stays inside the window of Smart Glyph Settings, which is high enough for several of them.
+#[test]
+fn several_layers_show_in_smart_glyph_settings() {
+    const LAYERS: usize = 12;
+    let mut t = NativeApp::on_a_screen();
+    for nth in 0..LAYERS {
+        let params = json!({"glyphs": ["A"], "name": format!("Version {nth}")});
+        t.ok("engine.execute", json!({"command": "layers.addBackupLayer", "params": params}));
+    }
+    let window = opened(&mut t, "smartGlyph.showSettings", json!({"glyph": "A", "tab": "layers"}));
+    t.frames(30);
+    let at = middle(&t, window, "Layer");
+    click(&mut t, window, at);
+    t.frames(20);
+    let inside = Rect::from_min_size(Pos2::ZERO, t.place(window).size());
+    let whole = |name: &str| names(&t, window, name) && inside.contains_rect(bounds(&t, window, name));
+    let shown = (0..LAYERS).filter(|nth| whole(&format!("Version {nth}"))).count();
+    assert!(shown >= 5, "{shown} of {LAYERS} layers show");
+}
+
+/// The Layers tab opens at the layer the glyph shows and not at its first one.
+#[test]
+fn smart_glyph_settings_open_at_the_layer_that_shows() {
+    let mut t = NativeApp::places();
+    t.ok("engine.execute", json!({"command": "layers.addBackupLayer", "params": {"glyphs": ["A"]}}));
+    let layer = t.app.session.font().unwrap().glyph("A").unwrap().layers.last().unwrap().id.clone();
+    t.app.view.layers.layers.insert("A".into(), layer.clone());
+    t.app.view.layers.item = None;
+    let open = CommandRef::with_params("smartGlyph.showSettings", json!({"glyph": "A"}));
+    crate::shell::commands::run(&mut t.app, &open).unwrap();
+    assert_eq!(t.app.view.components.smart_glyph.as_ref().and_then(|view| view.layer.clone()), Some(layer));
 }
 
 /// Under X11 a tooltip in a window beside the font would take the keyboard, close, and open again without end.

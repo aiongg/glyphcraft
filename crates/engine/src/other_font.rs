@@ -7,13 +7,15 @@
 //!
 //! A letter is taken as it looks there: its parts that differ or are gone come along, and parts that do not stand where
 //! automatic alignment would put them stay where they are ([`crate::stated_placement`]). The letters built from a taken
-//! one are not touched here: they follow after the command, as after every other.
+//! one follow after the command, as after every other. One that looks as it does there already, and that following would
+//! move away from it, is held in place: taking a letter makes no new difference.
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Weak};
 
 use glyphcraft_compile::drawing::shown_outline;
+use glyphcraft_components::align::{AlignMode, aligned_components};
 use glyphcraft_geom::{BezPath, Shape as _};
 use glyphcraft_hinting::Renumbered;
 use glyphcraft_interp::places::Places;
@@ -22,7 +24,7 @@ use glyphcraft_spacing::kerning::{Direction, GroupSide, Position, Side, facing, 
 
 use crate::cmd::merged_layers::leave_out_crowded;
 use crate::io::Stamp;
-use crate::stated_placement::Copies;
+use crate::stated_placement::{Copies, ROUNDING};
 use crate::{EngineError, Result, Session, image_carry};
 
 /// How far two values lie apart that count as one, in units: between sources, and with a compiled font, which rounds.
@@ -274,14 +276,17 @@ impl<'f> Matched<'f> {
                         *black = black.saturating_sub(1);
                         by = same_black(&p, &q, closely).then_some((0.0, 0.0));
                     }
-                    let off = by.unwrap_or_default();
-                    What {
+                    let mut off = by.unwrap_or_default();
+                    let mut what = What {
                         drawn: by.is_none(),
                         moved: off.1.abs() > self.near,
                         space: off.0.abs() > self.near || (x.width - y.width).abs() > self.near,
-                        anchors: !self.loose && anchors_differ(x, y, off),
                         ..What::default()
+                    };
+                    if (what.drawn || what.moved || what.space) && self.rounded(x, y) {
+                        (what, off) = (What::default(), (0.0, 0.0));
                     }
+                    What { anchors: !self.loose && anchors_differ(x, y, off), ..what }
                 }
                 (None, None) => What::default(),
                 _ => What { drawn: true, ..What::default() },
@@ -292,6 +297,20 @@ impl<'f> Matched<'f> {
             }
         }
         (all, at)
+    }
+
+    /// Whether the layers `x` here and `y` there differ by no more than rounding, where automatic alignment places
+    /// everything on both. A file states whole units and alignment works them out: taking `y` would give `x` again.
+    fn rounded(&self, x: &Layer, y: &Layer) -> bool {
+        let follows = |font: &Font, layer: &Layer| {
+            let aligned = aligned_components(font, layer);
+            !layer.shapes.is_empty() && aligned.len() == layer.shapes.len() && aligned.iter().all(|(_, mode)| *mode != AlignMode::Horizontal)
+        };
+        let by = ROUNDING - EXACT;
+        (x.width - y.width).abs() <= by
+            && shift(&x.shapes, &y.shapes, &self.renamed, by).is_some_and(|(dx, dy)| dx.abs() <= by && dy.abs() <= by)
+            && follows(self.now, x)
+            && follows(self.then, y)
     }
 }
 
@@ -372,6 +391,9 @@ pub struct Plan {
     pub along: Vec<String>,
     /// The letters of the font that change too, because they are built from one that is taken.
     pub follow: Vec<String>,
+    /// Letters built from one that is taken that look as they do there already, and that following would change: they are
+    /// held in place. By their names there.
+    pub held: Vec<String>,
     /// The letters asked for that are locked in the font and stay as they are, by their names here.
     pub locked: Vec<String>,
     /// The same of the parts that would come along.
@@ -434,6 +456,33 @@ impl Matched<'_> {
         }
         if !changed.is_empty() {
             out.follow = followers(self.now, &changed);
+            out.held = self.held(&out, only, &mut black);
+            let held: HashSet<&str> = out.held.iter().map(|there| self.name_here(there)).collect();
+            out.follow.retain(|name| !held.contains(name.as_str()));
+        }
+        out
+    }
+
+    /// [`Plan::held`] of a plan with its letters and those that follow, at the drawing `only` or at all of them.
+    fn held(&self, plan: &Plan, only: Option<&str>, black: &mut usize) -> Vec<String> {
+        // A compiled font says nothing of alignment.
+        if self.loose || plan.follow.is_empty() {
+            return Vec::new();
+        }
+        let follow: HashSet<&str> = plan.follow.iter().map(String::as_str).collect();
+        // Those hold what they need by themselves.
+        let taken: HashSet<&str> = plan.letters.iter().map(String::as_str).collect();
+        let mut copies = Copies::new(self.then, self.now);
+        let mut out = Vec::new();
+        for (here, old) in self.both.iter().filter(|(here, old)| follow.contains(here.name.as_str()) && !taken.contains(old.name.as_str())) {
+            let what = self.what(here, old, black).0;
+            if here.info.locked || what.drawn || what.moved || what.space {
+                continue;
+            }
+            let mut masters = self.masters.iter().filter(|(here, _)| only.is_none_or(|o| o == here));
+            if masters.any(|(_, there)| old.layer(there).is_some_and(|layer| copies.holds(&old.name, layer))) {
+                out.push(old.name.clone());
+            }
         }
         out
     }
@@ -477,6 +526,15 @@ impl Matched<'_> {
                 // The other layers of a drawing that font did not have yet stay.
                 glyph.layers.retain(|l| l.is_master_layer() || !self.masters.iter().any(|(here, _)| *here == l.master));
                 taking.put_others(&mut glyph, old);
+            }
+        }
+        for name in &plan.held {
+            let (Some(old), Some(here)) = (self.then.glyph(name), self.here(name)) else { continue };
+            let Ok(mut glyph) = font.glyph_mut(&here.name) else { continue };
+            for (here, there) in self.masters.iter().filter(|(here, _)| only.is_none_or(|o| o == here)) {
+                if let (Some(layer), Some(mine)) = (old.layer(there), glyph.layer_mut(here)) {
+                    taking.copies.hold(&old.name, layer, mine);
+                }
             }
         }
         if keyed.is_some() {
