@@ -112,10 +112,7 @@ fn leads_nowhere(t: &mut TestApp, what: &Control) -> Option<String> {
         t.frames(SETTLE);
     }
     // A dialog asks for its folder itself, without `picks`.
-    let opened = openings(t) != dialogs
-        || dialogs_shown(t) > shown
-        || t.app.picks.waiting()
-        || t.app.host.files().pending_pick().is_some();
+    let opened = openings(t) != dialogs || dialogs_shown(t) > shown || t.app.picks.waiting() || t.app.host.files().pending_pick().is_some();
     if lacks(&words) {
         Some(format!("lacks a parameter: {words}"))
     } else if opened {
