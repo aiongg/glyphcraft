@@ -11,7 +11,6 @@
 //! | The same place once the masters or axes changed | [`Stand::carried`] |
 //! | The font as it is there | [`crate::places::PlaceCx::view_at`] |
 
-use std::sync::Arc;
 
 use glyphcraft_model::{Axis, Font, Master, axes};
 
