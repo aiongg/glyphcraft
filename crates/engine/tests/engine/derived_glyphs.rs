@@ -163,6 +163,21 @@ fn numerators_hang_from_the_flat_figures_of_each_master() {
         // One raise for all of a master's numerators: the taller figure starts no higher.
         assert!(near(six.0, top / 3.0, 1.0) && near(six.0, one.0, 1.0), "{master}: {one:?} {six:?}");
     }
+
+    // A variant made on its own hangs from the same variant of one.
+    s.edit("lining figures", |f| {
+        f.add_glyph("one.lf", vec![], 300.0)?;
+        f.add_glyph("six.lf", vec![], 300.0)?;
+        Ok(())
+    })
+    .unwrap();
+    add_polygon(&mut s, "one.lf", &[(200, 0), (280, 0), (280, 720), (200, 720)]);
+    add_polygon(&mut s, "six.lf", &[(200, 0), (280, 0), (280, 720), (200, 720)]);
+    let p = json!({"glyphs": ["six.lf"], "suffix": "numr", "feature": "numr", "stemScale": 2.0 / 3.0});
+    run(&mut s, "glyph.addSubSuperscripts", p);
+    let font = s.font().unwrap();
+    let top = font.outline("six.lf.numr", &font.masters[0].id).unwrap().bounding_box().y1;
+    assert!(near(top, 720.0, 1.0), "{top}");
 }
 
 #[test]
