@@ -108,7 +108,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Component from Selection",
             ["Glyph"],
             None,
-            "{glyph: name, layer?: id (a master layer), shapes?: [indices] (default: every path and component), name?: string (default: `_part.` and the glyph's name, with .001, .002… while taken), masters?: \"matching\" (default) | \"own\"} move the shapes into a new glyph with that name (one that starts with an underscore does not export), at their coordinates, and put a component of it at offset zero where the first of them was. Every master with the same shapes and node types in the same order does the same; a master that is built differently, where those indices may be other shapes, stays as it is, the new glyph's layer for it is empty, and it is listed in `skipped`. \"own\", or `matchLayers: false`, changes the named layer alone. Hints move with the paths they point at. Anchors stay. A name that is already a glyph is an error → {name, glyph, layer, component: index, skipped: [{layer, reason}], warnings: [string], selection: {glyph, layer, shapes}}",
+            "{glyph: name, layer?: id (a master layer), shapes?: [indices] (default: every path and component), name?: string (default: `_part.` and the glyph's name, with .001, .002… while taken), masters?: \"matching\" (default) | \"own\"} move the shapes into a new glyph with that name (one that starts with an underscore does not export), at their coordinates, and put a component of it at offset zero where the first of them was. Every master with the same shapes and node types in the same order does the same; a master that is built differently, where those indices may be other shapes, stays as it is, the new glyph's layer for it is empty, and it is listed in `skipped`. \"own\", or `matchLayers: false`, changes the named layer alone. Hints move with the paths they point at. Anchors stay. A name that is already a glyph is an error → {name, glyph, layer, component: index, skipped: [{layer, name: that of its master, reason}], warnings: [string], selection: {glyph, layer, shapes}}",
             has_doc,
             component_from_selection
         )
@@ -847,12 +847,13 @@ fn component_from_selection(s: &mut Session, value: &Value) -> Result<Value> {
                 }
             }
             let unlike = super::every_master::unlike(font, &t.glyph, &source.id);
+            let left = |m: &glyphcraft_model::Master, why: &str| json!({"layer": m.id, "name": font.master_label(m), "reason": why});
             let glyph: &Glyph = r.glyph;
             let (mut part_layers, mut rewrites, mut skipped, mut warnings) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
             for m in font.masters.iter() {
                 let Some(layer) = glyph.layer(&m.id) else {
                     part_layers.push(Layer::new(m.id.as_str(), source.width));
-                    skipped.push(json!({"layer": m.id, "reason": "the glyph has no layer for this master"}));
+                    skipped.push(left(m, "the glyph has no layer for this master"));
                     continue;
                 };
                 if own && layer.id != source.id {
@@ -861,7 +862,7 @@ fn component_from_selection(s: &mut Session, value: &Value) -> Result<Value> {
                 }
                 if let Some((_, _, why)) = unlike.iter().find(|(id, _, _)| *id == m.id) {
                     part_layers.push(Layer::new(m.id.as_str(), layer.width));
-                    skipped.push(json!({"layer": m.id, "reason": why}));
+                    skipped.push(left(m, why));
                     continue;
                 }
                 let sp = split(layer, &picked, &name, &t.glyph, &mut done);

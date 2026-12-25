@@ -848,6 +848,7 @@ fn remove_targets(s: &mut Session, v: &Value, command: &'static str) -> Result<V
     let together = is_together(&p);
     let source = if together { t.resolve(s.font()?)?.layer.info.hints.clone() } else { Vec::new() };
     let attached = super::attachment_match::attached(&source, &hints);
+    let wanted: usize = attached.iter().map(|(_, list)| list.len()).sum();
     let built = !(t.points.is_empty() && t.shapes.is_empty()) || !attached.is_empty() || (together && !t.anchors.is_empty());
     let plan = if built { Plan::of(s.font()?, &p, &t)? } else { None };
     s.edit(&undo_label(&p, "Delete"), |font| {
@@ -874,7 +875,8 @@ fn remove_targets(s: &mut Session, v: &Value, command: &'static str) -> Result<V
             }
             plan.apply_layers(font, &p, |layer| {
                 let there = super::attachment_match::present(&source, &attached, &layer.info.hints);
-                if there.is_empty() && !attached.is_empty() && !outline.has_lists() {
+                // Where nodes or shapes go as well, what isn't there is as it should be, and the layers have to stay alike.
+                if there.len() < wanted && outline.points.is_empty() && outline.shapes.is_empty() {
                     return Err("it has no such component there".into());
                 }
                 remove_at(&mut layer.info.hints, &there);

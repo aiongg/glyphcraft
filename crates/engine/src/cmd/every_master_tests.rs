@@ -231,27 +231,47 @@ fn anchors_go_by_their_names() {
     }
 }
 
+/// Four masters with a corner component on each of the nodes that `nodes` lists for them.
+fn with_corners(nodes: [&[usize]; 4]) -> Session {
+    let mut s = font(4);
+    s.edit("corner", |font| {
+        font.add_glyph("_corner.one", Vec::new(), 200.0)?;
+        let points = [(0.0, 50.0), (-50.0, 50.0), (-50.0, 0.0), (25.0, 0.0)];
+        let corner = Path::new(false, points.iter().map(|&(x, y)| Node::new(x, y, NodeKind::Line)).collect());
+        for layer in &mut font.glyph_mut("_corner.one")?.layers {
+            layer.shapes = vec![Shape::Path(corner.clone())];
+        }
+        Ok(())
+    })
+    .unwrap();
+    each(&mut s, |nth, layer| layer.info.hints.extend(nodes[nth].iter().map(|node| CornerHint::new("_corner.one", 0, *node).to_hint())));
+    s
+}
+
+/// A master that has only one of two corner components keeps it and is named. When a node goes with them it takes part, for the
+/// masters have to stay alike.
+#[test]
+fn a_master_with_some_of_the_corner_components_loses_none() {
+    let corners = |s: &Session| -> Vec<usize> { n(s).layers.iter().map(|layer| layer.info.hints.len()).collect() };
+    let mut s = with_corners([&[0, 2], &[2, 0], &[0, 2], &[2]]);
+    let (changed, skipped, _) = every(&mut s, "edit.delete", json!({"glyph": "n", "layer": "m01", "hints": [0, 1]}));
+    assert_eq!(changed, ["m01", "m02", "m03"]);
+    assert_eq!(skipped, [("m04".to_string(), "refused".to_string())]);
+    assert_eq!(corners(&s), [0, 0, 0, 1]);
+
+    s.execute("edit.undo", &json!({})).unwrap();
+    let (changed, skipped, reply) = every(&mut s, "edit.delete", json!({"glyph": "n", "layer": "m01", "hints": [0, 1], "points": [[0, 1]]}));
+    assert_eq!((changed.len(), skipped.len()), (4, 0), "{reply}");
+    assert_eq!((corners(&s), &reply["apart"]), (vec![0; 4], &json!([])));
+}
+
 /// A corner component is found by its node, wherever it stands in the list of another master. A master without one there is
 /// named and keeps those it has.
 #[test]
 fn corner_components_go_by_the_node_they_sit_on() {
     let steps = [("cornerComponent.decompose", "corners"), ("edit.delete", "hints")];
     for (id, key) in steps {
-        let mut s = font(4);
-        s.edit("corner", |font| {
-            font.add_glyph("_corner.one", Vec::new(), 200.0)?;
-            let points = [(0.0, 50.0), (-50.0, 50.0), (-50.0, 0.0), (25.0, 0.0)];
-            let corner = Path::new(false, points.iter().map(|&(x, y)| Node::new(x, y, NodeKind::Line)).collect());
-            for layer in &mut font.glyph_mut("_corner.one")?.layers {
-                layer.shapes = vec![Shape::Path(corner.clone())];
-            }
-            Ok(())
-        })
-        .unwrap();
-        each(&mut s, |nth, layer| {
-            let nodes: &[usize] = [&[0, 2][..], &[2, 0], &[0, 2], &[2]][nth];
-            layer.info.hints.extend(nodes.iter().map(|node| CornerHint::new("_corner.one", 0, *node).to_hint()));
-        });
+        let mut s = with_corners([&[0, 2], &[2, 0], &[0, 2], &[2]]);
         let (changed, skipped, reply) = every(&mut s, id, json!({"glyph": "n", "layer": "m01", key: [0]}));
         assert_eq!(changed, ["m01", "m02", "m03"], "{id}: {reply}");
         assert_eq!(skipped, [("m04".to_string(), "refused".to_string())], "{id}");
@@ -325,6 +345,71 @@ fn a_locked_glyph_is_left_alone_in_every_master() {
     assert_eq!(reply["matched"], json!([{"glyph": "n", "layer": "m02"}]), "{reply}");
 }
 
+/// What is locked in one master, in any of them: a master is named exactly when it did not change, nothing changes anywhere
+/// when the one in hand stays as it is, what is locked in hand is left alone in the others, and every lock stays where it was.
+#[test]
+fn a_lock_keeps_no_master_from_a_step_that_changes_the_one_in_hand() {
+    let commands = [
+        ("component.decompose", json!({"glyph": "n"})),
+        ("edit.delete", json!({"glyph": "n", "points": [[0, 1]]})),
+        ("filter.roundCorners", json!({"glyphs": ["n"], "radius": 10})),
+        ("glyph.addComponent", json!({"glyph": "n", "component": "part"})),
+        ("glyph.decomposeGlyph", json!({"glyphs": ["n"]})),
+        ("glyph.swapShapes", json!({"glyph": "n", "a": 0, "b": 2})),
+        ("path.reverseContours", json!({"glyph": "n", "shapes": [0]})),
+        ("transform.mirrorHorizontal", json!({"glyph": "n"})),
+        ("transform.mirrorVertical", json!({"glyphs": ["n"]})),
+    ];
+    // The masters that have locks, and the components that are locked there.
+    let locked: [(&[usize], &[usize]); 6] = [(&[0], &[1]), (&[0], &[1, 2]), (&[1], &[1]), (&[1], &[1, 2]), (&[0, 1, 2], &[1]), (&[0, 1, 2], &[1, 2])];
+    for (id, params) in commands {
+        for (masters, parts) in locked {
+            let mut s = font(3);
+            let drawn = n(&s);
+            s.edit("part", |font| {
+                font.add_glyph("part", Vec::new(), 500.0)?;
+                font.glyph_mut("part")?.layers = drawn.layers.clone();
+                Ok(())
+            })
+            .unwrap();
+            for layer in ["m01", "m02", "m03"] {
+                for _ in 0..2 {
+                    s.execute("glyph.addComponent", &json!({"glyph": "n", "layer": layer, "component": "part"})).unwrap();
+                }
+            }
+            each(&mut s, |nth, layer| {
+                for (at, shape) in layer.shapes.iter_mut().enumerate() {
+                    let Shape::Component(component) = shape else { continue };
+                    component.info.locked = masters.contains(&nth) && parts.contains(&at);
+                }
+            });
+            let locks = |s: &Session| -> Vec<usize> {
+                let locked = |shape: &&Shape| matches!(shape, Shape::Component(component) if component.info.locked);
+                n(s).layers.iter().map(|layer| layer.shapes.iter().filter(locked).count()).collect()
+            };
+            let before = locks(&s);
+            let mut params = params.clone();
+            params["layer"] = json!("m01");
+            let (changed, skipped, reply) = every(&mut s, id, params);
+            let case = format!("{id}, {parts:?} locked in {masters:?}: {reply}");
+            assert_eq!(locks(&s), before, "{case}");
+            if !changed.contains(&"m01".to_string()) {
+                assert_eq!((changed.len(), skipped.len(), reply["matched"].as_array().unwrap().len()), (0, 0, 0), "{case}");
+                continue;
+            }
+            for other in ["m02", "m03"] {
+                let took = changed.iter().any(|id| id == other);
+                let matched = reply["matched"].as_array().unwrap().iter().any(|entry| entry["layer"] == other);
+                let refused = skipped.contains(&(other.to_string(), "refused".to_string()));
+                assert_eq!((matched, refused), (took, !took), "{case}: {other}");
+            }
+            if masters.contains(&0) {
+                assert_eq!((changed.len(), &reply["apart"]), (3, &json!([])), "{case}");
+            }
+        }
+    }
+}
+
 /// Create Composite draws every master anew, and names those that were drawn in another way. An empty one is not among them.
 #[test]
 fn create_composite_names_the_masters_whose_own_drawing_it_replaced() {
@@ -364,6 +449,16 @@ fn repeating_a_filter_that_builds_goes_to_all_masters() {
     s.execute("filter.roundCorners", &json!({"glyph": "n", "layer": "m01", "radius": 10, "matchLayers": false})).unwrap();
     s.execute("edit.undo", &json!({})).unwrap();
     assert_eq!(every(&mut s, "filter.repeatLastFilter", json!({"glyph": "n", "layer": "m01"})).0, ["m01"]);
+
+    // After a batch for chosen masters it goes to one when that was for one.
+    let chosen: [(&[&str], usize); 2] = [(&["m01"], 1), (&["m01", "m02", "m03"], 3)];
+    for (layers, count) in chosen {
+        s.execute("edit.undo", &json!({})).unwrap();
+        let steps = json!([{"command": "filter.roundCorners", "params": {"glyphs": ["n"], "layers": layers, "radius": 10}}]);
+        s.execute("command.batch", &json!({"steps": steps, "everyMaster": false})).unwrap();
+        s.execute("edit.undo", &json!({})).unwrap();
+        assert_eq!(every(&mut s, "filter.repeatLastFilter", json!({"glyph": "n", "layer": "m01"})).0.len(), count, "{layers:?}");
+    }
 }
 
 /// Component from Selection takes nothing by its place in the list from a master that is built differently.
@@ -382,7 +477,8 @@ fn a_component_from_selection_is_made_where_the_masters_match() {
         let after = n(&s);
         let changed: Vec<&str> = before.layers.iter().zip(&after.layers).filter(|(a, b)| a != b).map(|(a, _)| &*a.id).collect();
         assert_eq!(changed, changes, "{masters}");
-        assert_eq!(reply["skipped"].as_array().unwrap().len(), skips, "{reply}");
+        let named: Vec<&str> = reply["skipped"].as_array().unwrap().iter().filter_map(|entry| entry["name"].as_str()).collect();
+        assert_eq!(named, vec!["Master 2"; skips], "{reply}");
         s.execute("edit.undo", &json!({})).unwrap();
         assert!(s.font().unwrap().glyph("_part.serif").is_none(), "one undo");
     }
