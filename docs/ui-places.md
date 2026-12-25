@@ -115,6 +115,7 @@ one comes back to the window.
 | `weight_cluster` | glyphs that stand on each other, drawn at each stop of every axis instead of the letters |
 | `has_foot`, `foot` | the row at the bottom of the window; without them it is not there |
 | `key` | what a plain key does here. Name the key in the tooltip of the control that does the same, or in its row of a menu |
+| `read` | going over to what you keep for another font, before anybody asks for it: called in every pass, also while the place doesn’t show |
 | `open` | going to a thing of this place, from `cx.go("edit", json!({"tool": "space", "glyph": "n", "side": "left"}))` |
 | `settle` | forgetting your drag: the window made the change you had open an undo step |
 | `hidden` | stopping what works for you on other threads: the slot shows another place now |
@@ -261,6 +262,7 @@ Add to them rather than making a second one.
 | `kit/` | buttons, segments, lists, slider, fields, chips, words, and signs (`kit/sign.rs`): an icon with a number where a sentence would stand. The name you give a control is how tests and agents find it |
 | `kit/panel/` | what panels, popovers and dialogs are made of: the body with its bottom row, sections, fields for numbers and text, lists, sliders, segments, switches, chips, rows, the rows of layers, the strip of glyphs, a list with search. Its sizes are in `tokens::part`. The head of `kit/panel/mod.rs` has the rules all of them keep |
 | `properties/` | the values of what is selected, the same in every place: say what it is as a `Thing`, and `Properties` shows its form. One file for each kind of thing; the head of `properties/mod.rs` says how to fill one |
+| `shared/stand.rs`, `shared/rows.rs` | `Stand` is a place on the axes, with a value for each of them and the master one stands at. `cx.view_at(&stand)` is the font there, whatever the window holds: its row of weights always has that place in it, a master past the end of the row and a place where the masters don’t blend too. The window keeps the rows, so ask in every pass |
 | `shared/line.rs` | a line of letters with kerning, given as they stand from left to right: draw it, and ask which letter or side a point is on. A letter whose masters don’t match stands pale as the nearest master has it (`View::shown_at`), so that it keeps its room. It does not shape |
 | `shared/cell.rs` | a letter in a cell of a list, pale or by its name while it is not drawn: `letter` on a baseline, `fitted` for a mark, `line` for several. Every list of letters draws with it |
 | `shared/order.rs` | the letters by kind; `Order::reads` says which of two letters side by side is read first and which direction kerns them |
