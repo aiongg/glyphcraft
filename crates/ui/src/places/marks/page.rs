@@ -7,7 +7,7 @@ use egui::{Align2, CursorIcon, Key, Layout, Pos2, Rect, Response, ScrollArea, Sh
 
 use super::cells::{Cell, Head};
 use super::edit::{self, Grab};
-use super::known::{Known, compose_by, live};
+use super::known::{Known, live, put_on};
 use super::{Groups, MOVE_ANCHOR, Marks, MarksWords, SIZES, every_master, fill};
 use crate::places::kit::controls::shortcut;
 use crate::places::kit::panel::{self, IconButton, MenuRow};
@@ -94,9 +94,14 @@ pub(super) struct Measured {
 
 /// A cell that was drawn in the last pass.
 pub(super) struct Drawn {
-    base: Arc<str>,
-    mark: Arc<str>,
+    cell: Cell,
     rect: Rect,
+}
+
+/// What a cell is called, with the anchor on a part of a ligature, which has a cell for each.
+fn cell_words(one: &Cell, words: &MarksWords) -> String {
+    let text = if one.part().is_some() { words.on_part.as_str() } else { words.on.as_str() };
+    fill(&fill(&fill(text, "mark", &one.mark), "letter", &one.base), "place", &one.at)
 }
 
 fn head_words(head: &Head, words: &MarksWords) -> String {
@@ -142,8 +147,7 @@ impl Marks {
                     continue;
                 }
                 let spots = |glyph: &str| live(&view.doc.font, &known.data, weight, glyph);
-                let names = [Arc::clone(&one.base), Arc::clone(&one.mark)];
-                if let Some(put) = compose_by(&names, &spots).and_then(|puts| puts.into_iter().nth(1)) {
+                if let Some(put) = put_on(&one.base, &one.mark, &one.at, &spots) {
                     add(&view.get(&put.name), put.dx, put.dy);
                 }
             }
@@ -158,6 +162,7 @@ impl Marks {
     pub(super) fn page(&mut self, ui: &mut Ui, canvas: &Response, cx: &mut PlaceCx<'_>, words: &MarksWords) {
         let Some(known) = self.known(cx) else { return };
         let groups = self.cells(&known, cx);
+        let selected = self.selected_cell(&known, cx);
         let area = ui.max_rect();
         self.follow_drag(ui, cx);
         if groups.is_empty() {
@@ -192,11 +197,11 @@ impl Marks {
             }
             before += cells.len();
         }
-        let top_of = |base: &str, mark: &str| {
+        let top_of = |cell: &Cell| {
             lines.iter().find_map(|(top, line)| {
                 let Line::Cells(group, from, _) = line else { return None };
                 let cells = groups.get(*group)?.1.iter().skip(*from).take(per_row);
-                cells.into_iter().any(|c| *c.base == *base && *c.mark == *mark).then_some(*top)
+                cells.into_iter().any(|c| c.is(cell)).then_some(*top)
             })
         };
         // A new size keeps the glyph under the pointer at its height, or the selected one.
@@ -204,17 +209,17 @@ impl Marks {
         if self.laid_size != self.size {
             let pointer = ui.input(|i| i.pointer.hover_pos());
             let under = pointer.and_then(|p| self.drawn.iter().find(|d| d.rect.contains(p)));
-            let selected = self.selected.as_ref().and_then(|(base, mark)| self.drawn.iter().find(|d| d.base == *base && d.mark == *mark));
+            let selected = selected.as_ref().and_then(|cell| self.drawn.iter().find(|d| d.cell.is(cell)));
             if let Some(kept) = under.or(selected)
-                && let Some(top) = top_of(&kept.base, &kept.mark)
+                && let Some(top) = top_of(&kept.cell)
             {
                 to = Some(top - (kept.rect.top() - area.top()));
             }
             self.laid_size = self.size;
         }
         if std::mem::take(&mut self.reveal)
-            && let Some((base, mark)) = &self.selected
-            && let Some(top) = top_of(base, mark)
+            && let Some(cell) = &selected
+            && let Some(top) = top_of(cell)
         {
             to = Some(top - area.height() / 3.0);
         }
@@ -251,8 +256,9 @@ impl Marks {
                                 let rect = Rect::from_min_size(pos2(left + nth as f32 * wide, y), vec2(wide, high));
                                 let reach = reach.get(before + from + nth).copied().unwrap_or_default();
                                 let fits = reach.fit(scale, *room, wide / columns.len().max(1) as f32);
-                                self.drawn.push(Drawn { base: Arc::clone(&one.base), mark: Arc::clone(&one.mark), rect });
-                                self.paint_cell(ui, canvas, cx, words, &known, one, (rect, y + room.over, fits, columns.as_slice()));
+                                self.drawn.push(Drawn { cell: one.clone(), rect });
+                                let on = selected.as_ref().is_some_and(|cell| cell.is(one));
+                                self.paint_cell(ui, canvas, cx, words, &known, (one, on), (rect, y + room.over, fits, columns.as_slice()));
                             }
                         }
                     }
@@ -269,21 +275,20 @@ impl Marks {
         cx: &mut PlaceCx<'_>,
         words: &MarksWords,
         known: &Rc<Known>,
-        one: &Cell,
+        (one, on): (&Cell, bool),
         (rect, baseline, scale, columns): (Rect, f32, f32, &[usize]),
     ) {
         let look = Look::of(ui);
-        let id = cx.slot.with(("marks.cell", &one.base, &one.mark));
-        let name = fill(&fill(words.on.as_str(), "mark", &one.mark), "letter", &one.base);
+        let id = cx.slot.with(("marks.cell", &one.base, &one.mark, &one.at));
+        let name = cell_words(one, words);
         let response = kit::press(ui, rect, id, &name, true).on_hover_text(&name);
-        let on = self.selected.as_ref().is_some_and(|(base, mark)| *base == one.base && *mark == one.mark);
         if on {
             ui.painter().rect(rect.shrink(1.0), look.radius_chip, look.soft, Stroke::new(1.0, look.hold), StrokeKind::Inside);
         } else if response.hovered() {
             ui.painter().rect_filled(rect.shrink(1.0), look.radius_chip, look.band);
         }
         if response.clicked() {
-            self.select(&one.base, &one.mark, cx);
+            self.select(one, cx);
             canvas.request_focus();
         }
         if response.double_clicked() {
@@ -308,8 +313,7 @@ impl Marks {
             if one.missing {
                 continue;
             }
-            let names = [Arc::clone(&one.base), Arc::clone(&one.mark)];
-            if let Some(put) = compose_by(&names, &spots).and_then(|puts| puts.into_iter().nth(1)) {
+            if let Some(put) = put_on(&one.base, &one.mark, &one.at, &spots) {
                 cx.ink.letter(&painter, &view.get(&put.name), stage.point(put.dx, put.dy), scale, look.ink);
             }
             if self.anchors
@@ -322,7 +326,7 @@ impl Marks {
             let at = Rect::from_min_size(pos2(rect.right() - 2.0 * REACH - gap::XS, rect.top() + gap::XS), vec2(2.0 * REACH, 2.0 * REACH));
             let plus = ui.push_id(id, |ui| IconButton::new(Icon::Plus, words.give_one.as_str()).show(ui, at)).inner;
             if plus.clicked() {
-                self.select(&one.base, &one.mark, cx);
+                self.select(one, cx);
                 if let Some(command) = edit::give(known, &[Arc::clone(&one.base)], &one.at, words.give_one.as_str()) {
                     cx.edit(command);
                 }
@@ -344,7 +348,7 @@ impl Marks {
     ) {
         let look = Look::of(ui);
         let [_, red, _] = look.marks;
-        let id = cx.slot.with(("marks.anchor", &one.base, &one.mark, weight_at));
+        let id = cx.slot.with(("marks.anchor", &one.base, &one.mark, &one.at, weight_at));
         let room = Rect::from_center_size(at, vec2(2.0 * REACH, 2.0 * REACH));
         let name = fill(&fill(words.anchor_on.as_str(), "place", &one.at), "letter", &one.base);
         let response = ui.interact(room, id, egui::Sense::click_and_drag()).on_hover_cursor(CursorIcon::Move);
@@ -366,7 +370,7 @@ impl Marks {
         ui.painter().add(Painted::convex_polygon(points, face, Stroke::new(1.3, edge)));
         let dragged = response.drag_started_by(egui::PointerButton::Primary);
         if response.clicked() || dragged {
-            self.select(&one.base, &one.mark, cx);
+            self.select(one, cx);
             canvas.request_focus();
         }
         let every = dragged && every_master(cx);

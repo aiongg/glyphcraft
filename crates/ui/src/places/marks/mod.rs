@@ -32,7 +32,7 @@ use serde_json::{Value, json};
 
 use self::cells::{By, Cell, Head, Lacking};
 use self::edit::Grab;
-use self::known::{Keeper, Known, compose_by, live};
+use self::known::{Keeper, Known, at_part, live, put_on, shared};
 use self::ready::{MissingMark, Unbuilt};
 use super::edit::drawing::{change_every, several};
 use super::kit::panel::{self, IconButton, Number, Slider, Turn};
@@ -76,6 +76,8 @@ craft::ui::words! {
         marks: "glyphcraftMarks.marks" = "Marks";
         /// A cell of the grid: `{mark}` on `{letter}`.
         on: "glyphcraftMarks.on" = "{mark} on {letter}";
+        /// The same on one part of a ligature, whose anchor there is `{place}`.
+        on_part: "glyphcraftMarks.onPart" = "{mark} on {letter}, {place}";
         /// The anchor `{place}` of `{letter}`.
         anchor_on: "glyphcraftMarks.anchorOn" = "Anchor {place} on {letter}";
         give_one: "glyphcraftMarks.giveOne" = "Add Anchor";
@@ -170,6 +172,14 @@ struct Asked {
     weight: WeightKey,
 }
 
+/// The selected cell: its base glyph, its mark, and the part of a ligature.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Held {
+    base: Arc<str>,
+    mark: Arc<str>,
+    part: Option<usize>,
+}
+
 type Groups = Rc<Vec<(Head, Vec<Cell>)>>;
 type Bases = Rc<Vec<(Head, Vec<Arc<str>>)>>;
 type Counts = (WeightKey, HashMap<Arc<str>, usize>);
@@ -183,8 +193,7 @@ pub struct Marks {
     mark: Arc<str>,
     base: Arc<str>,
     query: String,
-    /// The selected cell: its base glyph and mark.
-    selected: Option<(Arc<str>, Arc<str>)>,
+    selected: Option<Held>,
     size: f32,
     /// The size the grid was last laid out at.
     laid_size: f32,
@@ -321,9 +330,17 @@ impl Marks {
         groups
     }
 
-    fn select(&mut self, base: &Arc<str>, mark: &Arc<str>, cx: &mut PlaceCx<'_>) {
-        self.selected = Some((Arc::clone(base), Arc::clone(mark)));
-        cx.hold(base);
+    fn select(&mut self, cell: &Cell, cx: &mut PlaceCx<'_>) {
+        self.selected = Some(Held { base: Arc::clone(&cell.base), mark: Arc::clone(&cell.mark), part: cell.part() });
+        cx.hold(&cell.base);
+    }
+
+    /// The selected cell as the font has it now: on its part of a ligature, else on the first one its mark sits on.
+    fn selected_cell(&mut self, known: &Known, cx: &PlaceCx<'_>) -> Option<Cell> {
+        let Held { base, mark, part } = self.selected.clone()?;
+        let mut cells = cells::on(known, cx.view.weight()?, &mut self.lacking, &base, &mark);
+        let at = cells.iter().position(|cell| cell.part() == part).unwrap_or(0);
+        (at < cells.len()).then(|| cells.swap_remove(at))
     }
 
     /// Chooses a mark or a base glyph at the left.
@@ -332,12 +349,11 @@ impl Marks {
             By::Mark => {
                 self.mark = Arc::clone(name);
                 // The selected base glyph stays selected, with the new mark.
-                if let Some((base, mark)) = &mut self.selected {
-                    let base = Arc::clone(base);
-                    if let Some(known) = self.keeper.last() {
-                        *mark = cells::form(known, name, &base);
-                        self.reveal = true;
-                    }
+                if let Some(held) = &mut self.selected
+                    && let Some(known) = self.keeper.last()
+                {
+                    held.mark = cells::form(known, name, &held.base);
+                    self.reveal = true;
                 }
             }
             By::Base => {
@@ -354,7 +370,7 @@ impl Marks {
         }
         self.by = by;
         self.query.clear();
-        if let Some((base, mark)) = self.selected.clone() {
+        if let Some(Held { base, mark, .. }) = self.selected.clone() {
             match by {
                 By::Base => {
                     self.base = base;
@@ -366,20 +382,17 @@ impl Marks {
     }
 
     /// The selected cell, while its base glyph is the held one.
-    fn held_cell(&self, cx: &PlaceCx<'_>) -> Option<(Arc<str>, Arc<str>)> {
-        self.selected.clone().filter(|(base, _)| *base == cx.focus.glyph)
+    fn held_cell(&self, cx: &PlaceCx<'_>) -> Option<Held> {
+        self.selected.clone().filter(|held| held.base == cx.focus.glyph)
     }
 
     /// The anchor of the selected cell, to be moved.
     fn grab(&mut self, cx: &mut PlaceCx<'_>) -> Option<(Arc<str>, Grab)> {
-        let (base, mark) = self.held_cell(cx)?;
+        let base = self.held_cell(cx)?.base;
         let known = self.known(cx)?;
-        let weight = cx.view.weight()?;
-        let names = [Arc::clone(&base), mark];
-        let on = known.compose(weight, &names)?.into_iter().nth(1)?.on?;
+        let cell = self.selected_cell(&known, cx).filter(|cell| !cell.missing)?;
         let every = every_master(cx);
-        let weight = cx.view.weight()?;
-        Grab::of(&known, &cx.view.doc.font, weight, &base, &on.at, every).map(|grab| (base, grab))
+        Grab::of(&known, &cx.view.doc.font, cx.view.weight()?, &base, &cell.at, every).map(|grab| (base, grab))
     }
 }
 
@@ -458,8 +471,10 @@ impl Place for Marks {
         let cell = self.held_cell(cx);
         let mark = (self.by == By::Mark && !self.mark.is_empty()).then(|| Arc::clone(&self.mark));
         panel::flow(ui, "p27", |ui| match (cell, mark) {
-            (Some((_, mark)), _) => {
-                let thing = Thing::Mark(mark);
+            (Some(held), _) => {
+                let known = self.known(cx);
+                self.form.at = known.and_then(|known| self.selected_cell(&known, cx)).map(|cell| cell.at);
+                let thing = Thing::Mark(held.mark);
                 self.form.show(ui, &mut Of::new(&thing), cx);
             }
             (None, Some(mark)) => self.form.alone(ui, cx, &mark),
@@ -467,29 +482,31 @@ impl Place for Marks {
         });
         // A mark of that list was pressed: its cell on the same base glyph.
         if let Some(mark) = self.form.picked.take() {
-            let base = Arc::clone(&cx.focus.glyph);
             if self.by == By::Mark {
                 self.mark = self.keeper.last().map_or_else(|| Arc::clone(&mark), |known| cells::plain(known, &mark));
             }
-            self.select(&base, &mark, cx);
+            let part = self.selected.as_ref().and_then(|held| held.part);
+            self.selected = Some(Held { base: Arc::clone(&cx.focus.glyph), mark, part });
             self.reveal = true;
         }
     }
 
     fn weight_letters(&self, cx: &PlaceCx<'_>) -> Vec<Arc<str>> {
         match self.held_cell(cx) {
-            Some((base, mark)) => vec![base, mark],
+            Some(held) => vec![held.base, held.mark],
             None => vec![Arc::clone(&cx.focus.glyph)],
         }
     }
 
     fn weight_cluster(&self, weight: &Weight, cx: &PlaceCx<'_>) -> Option<Cluster> {
-        let (base, mark) = self.held_cell(cx)?;
+        let Held { base, mark, part } = self.held_cell(cx)?;
         let known = self.keeper.last()?;
         let font = &cx.view.doc.font;
-        let puts = compose_by(&[Arc::clone(&base), mark], &|glyph| live(font, &known.data, weight, glyph))?;
+        let spots = |glyph: &str| live(font, &known.data, weight, glyph);
+        let places = shared(&spots(&base), &spots(&mark));
+        let put = put_on(&base, &mark, at_part(&places, part)?, &spots)?;
         let width = cx.view.shown_at(weight, &base).0.width;
-        Some(Cluster { glyphs: puts.into_iter().map(|p| (p.name, p.dx, p.dy)).collect(), width })
+        Some(Cluster { glyphs: vec![(base, 0.0, 0.0), (put.name, put.dx, put.dy)], width })
     }
 
     fn key(&mut self, ui: &Ui, press: Press, cx: &mut PlaceCx<'_>) -> bool {
@@ -524,7 +541,7 @@ impl Place for Marks {
             Key::Enter => {
                 // Without a cell: the mark that is chosen, while it is the held glyph.
                 let mark = (self.by == By::Mark && self.mark == cx.focus.glyph).then(|| Arc::clone(&self.mark));
-                let Some(glyph) = self.held_cell(cx).map(|(base, _)| base).or(mark) else { return false };
+                let Some(glyph) = self.held_cell(cx).map(|held| held.base).or(mark) else { return false };
                 cx.open_in_edit(Seen::letter(&glyph));
                 true
             }
@@ -574,7 +591,7 @@ impl Place for Marks {
         let spot = text("spot");
         let found = groups.iter().flat_map(|(_, cells)| cells).find(|c| c.base == held && spot.is_none_or(|s| *c.at == *s));
         if let Some(cell) = found {
-            self.selected = Some((Arc::clone(&cell.base), Arc::clone(&cell.mark)));
+            self.selected = Some(Held { base: Arc::clone(&cell.base), mark: Arc::clone(&cell.mark), part: cell.part() });
             self.reveal = true;
         }
     }
