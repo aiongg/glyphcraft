@@ -1306,9 +1306,27 @@ impl Canvas {
         self.stay_at(true);
     }
 
+    /// As [`Canvas::stay`] where letters are joined or taken apart: the place before the item `item` stays, because the held letter
+    /// becomes another one of another width.
+    fn stay_before(&mut self, (text, row): (TextId, usize), item: usize) {
+        if self.is_kept() {
+            return;
+        }
+        let on = On::Caret(item);
+        self.still = self.room(text, row, on).map(|(line, x, _)| {
+            let at = self.eye.to_screen(Point::new(line.left + x * line.scale, line.base));
+            Still { text, row, on, part: 0.0, up: 0.0, at, eye: self.eye }
+        });
+    }
+
+    /// Texts that were just opened get a view of their own, and a change that is not laid out yet goes on.
+    fn is_kept(&self) -> bool {
+        let goes_on = |still: Still| (still.eye.at, still.eye.zoom) == (self.eye.at, self.eye.zoom);
+        self.is_apart() || self.fresh.is_some() || self.still.is_some_and(goes_on)
+    }
+
     fn stay_at(&mut self, sized: bool) {
-        // Texts that were just opened get a view of their own, and a change that is not laid out yet goes on.
-        if self.is_apart() || self.fresh.is_some() || self.still.is_some_and(|still| (still.eye.at, still.eye.zoom) == (self.eye.at, self.eye.zoom)) {
+        if self.is_kept() {
             return;
         }
         self.still = None;

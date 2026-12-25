@@ -344,12 +344,13 @@ kind = "engine"
 params = "{letters: [names] (2 to 16), feature?: \"liga\"|\"dlig\"|\"hlig\"|\"rlig\"} → {glyph, letters: [names], feature: tag, made: bool, ruled: bool, off: bool, missing: [master ids]}"
 area = "font-view"
 milestone = "M8"
-summary = "Makes one glyph of letters that stand side by side and, in the same undo step, the rule that joins them. The glyph holds the letters as components in every master and takes the kerning of the first letter on one side and of the last on the other."
+summary = "Makes one glyph of letters that stand side by side and, in the same undo step, the rule that joins them. The glyph holds the letters as components in every master, a ligature among them as one component, and takes the kerning of the first letter on one side and of the last on the other."
 ref = "docs/spec/05-font-view.md § 3"
 status = "inferred"
 own = true
 notes = "Our addition: the reference app makes the rule from the glyph's name at Update. The code it writes is in docs/spec/12-feature-code.md › Ligatures. The window's menu row is `places.makeLigature`, which reads the selected letters."
 guesses = [
+  "A longer ligature is built from the shorter one as it is drawn, linked, while its rule and its name go by the letters. Our choice; nothing to settle.",
   "Letters that are kerned in any master are placed by hand at their kerned distance, so a later change of a letter's width does not move the letters after it. Our choice; nothing to settle.",
   "Where generated code would put the plain name in another feature, the name takes the feature as its ending (t_t.liga). Our choice; nothing to settle.",
   "The ligature kerns as its first letter on one side and as its last on the other, by their groups and the pairs they have by themselves. Our choice; nothing to settle.",

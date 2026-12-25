@@ -493,6 +493,7 @@ impl Edit {
             letters.iter().map(|name| item(&doc, &Arc::from(*name))).collect::<Vec<Item>>()
         });
         let made = Made { font: cx.view.doc.id, span, items, instead, before, step, features, undone: false };
+        self.canvas.stay_before((made.span.text, made.span.row), made.span.items.start);
         if let Some(new) = made.instead.clone() {
             let (id, range) = (made.span.text, made.span.items.clone());
             if made.step == made.before.step {
@@ -527,6 +528,7 @@ impl Edit {
 
     fn show_ligature(&mut self, made: &Made, cx: &mut PlaceCx<'_>) {
         let Span { text, row, items, .. } = &made.span;
+        self.canvas.stay_before((*text, *row), items.start);
         self.canvas.set_features(*text, *row, made.features.clone());
         if !self.draws_letters() {
             self.choose("select", cx);
@@ -562,6 +564,7 @@ impl Edit {
         if !self.canvas.stands((id, row), start, now) {
             return false;
         }
+        self.canvas.stay_before((id, row), start);
         if made.instead.is_some() {
             self.canvas.put_instead(id, start..start.saturating_add(now.len()), then.to_vec());
         }
