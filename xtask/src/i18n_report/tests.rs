@@ -21,14 +21,26 @@ fn tongue(list: &List, code: &str) -> Tongue {
     Tongue::new(&Host::builder(APP).i18n(Arc::new(i18n)).lang(lang).build())
 }
 
-/// `template` with `values` in its placeholders, in order.
+/// `template` with `values` in its placeholders, in order, and its `{{` and `}}` as the signs they stand for.
 fn filled(template: &str, values: &[&str]) -> String {
-    let mut out = template.to_owned();
-    for value in values {
-        let (Some(open), Some(close)) = (out.find('{'), out.find('}')) else { panic!("{template} has too few placeholders") };
-        out.replace_range(open..=close, value);
+    let (mut out, mut rest, mut values) = (String::new(), template, values.iter());
+    while let Some((before, after)) = rest.split_once('{') {
+        out.push_str(&before.replace("}}", "}"));
+        if let Some(after) = after.strip_prefix('{') {
+            out.push('{');
+            rest = after;
+            continue;
+        }
+        let (Some(value), Some((_, after))) = (values.next(), after.split_once('}')) else { panic!("{template} has other placeholders") };
+        out.push_str(value);
+        rest = after;
     }
-    out
+    out + &rest.replace("}}", "}")
+}
+
+#[test]
+fn a_template_is_filled_around_its_own_braces() {
+    assert_eq!(filled("give {{x, y}} or }}, got {kind} in {name}", &["{a}", "b"]), "give {x, y} or }, got {a} in b");
 }
 
 /// Messages as the engine says them, with their values: each has a row, and shows in the test language with its values
