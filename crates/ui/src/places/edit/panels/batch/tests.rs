@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use crate::app::APP;
 use crate::places::change::recipe::{Make, Recipe};
 use crate::places::change::steps::{Kind, Step};
-use crate::places::testing::{chord, go, key, masters, sides, started, steps};
+use crate::places::testing::{chord, go, key, masters, parts, sides, started, started_with, steps};
 use crate::testing::TestApp;
 
 /// What is said when something would change the glyph under the view.
@@ -308,6 +308,73 @@ fn glyphs_opens_the_panel_for_its_selection() {
     assert!(!view_shows(&mut t) && control(&mut t, "Add Step").is_some());
     come(&mut t);
     assert!(view_shows(&mut t));
+}
+
+/// What this computer would keep of the recipe.
+fn kept(t: &mut TestApp) -> Value {
+    let mut places = t.app.places.take().unwrap();
+    let work = places.with(&mut t.app, false, |place, _| place.work()).unwrap();
+    t.app.places = Some(places);
+    work.into_iter().find(|(part, _)| *part == super::WORK).unwrap().1
+}
+
+/// A step a command brings stands alone, for all glyphs, and lands as one step that one undo takes back, the letters it made
+/// too. One's own recipe is what is kept meanwhile and is back once the panel closed. A step that is refused changes nothing.
+#[test]
+fn a_step_from_a_command_leaves_the_recipe_as_it_was() {
+    let mut t = started_with(parts());
+    t.frames.screen(vec2(1440.0, 1600.0));
+    go(&mut t, json!({"place": "edit", "glyph": "n"}));
+    t.app.view.font_view.selected = vec!["n".into(), "h".into()];
+    shows_panel(&mut t, true);
+    add(&mut t, "Slant");
+    shows_panel(&mut t, false);
+    let own = kept(&mut t);
+    assert_eq!(own["steps"][0]["kind"], json!("slant"));
+
+    for bad in [
+        json!({"kind": "melt", "part": "acutecomb"}),
+        json!({"kind": "accent"}),
+        json!({"kind": "accent", "part": "gravecomb.gone"}),
+        json!({"kind": "replace", "from": "acutecomb", "part": "acutecomb"}),
+    ] {
+        let reply = t.call("engine.execute", json!({"command": "places.go", "params": {"place": "change", "step": bad}}));
+        assert_eq!(reply["ok"], json!(false), "{reply}");
+        t.frames(6);
+        assert!(!view_shows(&mut t) && called(&mut t, "Add Step").is_empty());
+        assert_eq!(kept(&mut t), own);
+    }
+    // The new part of a replacement may still be open: there is nothing to do yet.
+    go(&mut t, json!({"place": "change", "step": {"kind": "replace", "from": "acutecomb"}}));
+    t.frames(6);
+    assert!(view_shows(&mut t) && control(&mut t, "Change 0 Glyphs").is_some());
+
+    let found = t.app.session.execute("glyph.markPlaces", &json!({"mark": "acutecomb"})).unwrap();
+    let on = found["letters"].as_array().unwrap().iter().filter(|l| l["group"] == "lacks" || l["group"] == "missing").count();
+    go(&mut t, json!({"place": "change", "step": {"kind": "accent", "part": "acutecomb"}}));
+    t.frames(6);
+    assert_eq!(kept(&mut t), own);
+    let button = format!("Change {on} Glyphs");
+    for _ in 0..600 {
+        if control(&mut t, &button).is_some() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+        t.frames(2);
+    }
+    let (font, before) = (t.app.session.font().unwrap().clone(), steps(&t));
+    run(&mut t, &button);
+    t.frames(6);
+    let after = t.app.session.font().unwrap().clone();
+    assert!(after.glyph("aacute").is_some() && after.glyph("nacute") == font.glyph("nacute"));
+    assert_eq!(steps(&t), before + 1);
+    assert!(!view_shows(&mut t) && called(&mut t, "Add Step").is_empty());
+    chord(&mut t, "z");
+    assert!(*t.app.session.font().unwrap() == font);
+
+    shows_panel(&mut t, true);
+    assert!(control(&mut t, "Change 2 Glyphs").is_some(), "the glyphs that were chosen are back too");
+    assert_eq!(kept(&mut t), own);
 }
 
 /// Whether the view lies over the canvas.

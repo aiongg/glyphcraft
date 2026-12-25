@@ -362,3 +362,144 @@ pub fn together(answers: &[Answer], names: &[Arc<str>], turned: &BTreeSet<Arc<st
     }
     out
 }
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::super::recipe::Recipe;
+    use super::super::run::Order;
+    use super::super::{Outcome, work};
+    use super::*;
+    use crate::places::testing;
+
+    fn names(list: &[&str]) -> Vec<Arc<str>> {
+        list.iter().map(|name| Arc::from(*name)).collect()
+    }
+
+    /// In which group a glyph stands with one step or with two, which steps take it, and what a press on it changes.
+    #[test]
+    fn a_glyph_is_in_the_first_group_where_it_is_on() {
+        let (on, other, no) = (Some(Does::In(Group::On)), Some(Does::In(Group::OtherShape)), Some(Does::No(Why::Locked)));
+        let (accent, made) = (Some(Does::In(Group::OtherAccent)), Some(Does::In(Group::Missing)));
+        // What each step says; the group; the steps that take the glyph as it is at first, and those once it is switched.
+        type Case<'a> = (&'a [&'a Option<Does>], Option<Group>, &'a [usize], &'a [usize]);
+        let cases: [Case<'_>; 13] = [
+            (&[&on], Some(Group::On), &[0], &[]),
+            (&[&made], Some(Group::Missing), &[0], &[]),
+            (&[&other], Some(Group::OtherShape), &[], &[0]),
+            (&[&no], None, &[], &[]),
+            (&[&None], None, &[], &[]),
+            (&[&on, &on], Some(Group::On), &[0, 1], &[]),
+            // On for one step: the one it is off for doesn't take it.
+            (&[&other, &on], Some(Group::On), &[1], &[]),
+            (&[&on, &accent], Some(Group::On), &[0], &[]),
+            (&[&None, &made], Some(Group::Missing), &[1], &[]),
+            (&[&other, &accent], Some(Group::OtherShape), &[], &[0, 1]),
+            (&[&no, &accent], Some(Group::OtherAccent), &[], &[1]),
+            (&[&no, &on], Some(Group::On), &[1], &[]),
+            (&[&no, &None], None, &[], &[]),
+        ];
+        for (nth, (says, group, first, then)) in cases.into_iter().enumerate() {
+            let answer = |(step, does): (usize, &&Option<Does>)| {
+                let found = does.iter().map(|does| Found { glyph: "x".into(), does: does.clone() }).collect();
+                Answer { step, found, stopped: None }
+            };
+            let answers: Vec<Answer> = says.iter().enumerate().map(answer).collect();
+            for (turned, takes) in [(BTreeSet::new(), first), (BTreeSet::from([Arc::from("x")]), then)] {
+                let out = together(&answers, &names(&["x"]), &turned, |_| None);
+                let taken: Vec<usize> = out.takes.iter().filter(|(_, take)| !take.glyphs.is_empty()).map(|(step, _)| *step).collect();
+                assert_eq!((out.groups.get("x").copied(), taken.as_slice()), (group, takes), "case {nth}, {turned:?}");
+                assert_eq!((out.all.len(), out.pairs.len()), (usize::from(group.is_some()), usize::from(!takes.is_empty())), "case {nth}");
+                let gives_way = out.takes.values().any(|take| !take.other.is_empty());
+                assert_eq!(gives_way, group == Some(Group::OtherShape) && !takes.is_empty(), "case {nth}");
+            }
+        }
+    }
+
+    /// The groups stand in their order, each in the order of the glyphs, and a check says whether all, some or none take part.
+    #[test]
+    fn groups_stand_in_order_with_the_state_of_their_check() {
+        let of = |glyph: &str, does: Does| Found { glyph: glyph.into(), does };
+        let found = vec![
+            of("made", Does::In(Group::Missing)),
+            of("s", Does::In(Group::OtherShape)),
+            of("a", Does::In(Group::On)),
+            of("t", Does::In(Group::OtherShape)),
+            of("locked", Does::No(Why::Locked)),
+            of("b", Does::In(Group::On)),
+        ];
+        let answers = [Answer { step: 0, found, stopped: None }];
+        let turned = names(&["t", "a", "b"]).into_iter().collect();
+        let out = together(&answers, &names(&["b", "a", "s", "t", "none"]), &turned, |_| Some(Why::Components));
+        let all: Vec<&str> = out.all.iter().map(|pair| &*pair.to).collect();
+        assert_eq!(all, ["b", "a", "made", "s", "t"]);
+        let sections: Vec<_> = out.sections.iter().map(|s| (s.group, s.on, s.range.clone())).collect();
+        assert_eq!(sections, [(Group::On, Some(false), 0..2), (Group::Missing, Some(true), 2..3), (Group::OtherShape, None, 3..5)]);
+        let skipped = [Skipped::new(&"none".into(), Why::Components), Skipped::new(&"locked".into(), Why::Locked)];
+        assert_eq!(out.skipped, skipped);
+    }
+
+    /// What `step` finds among `list` in `session`, and what comes of the run once `turned` are switched.
+    fn run(session: &mut Session, step: Step, list: &[&str], turned: &[&str]) -> (Planned, Outcome) {
+        let question = Question { doc: (0, 0), steps: vec![(0, step.clone())], names: Arc::new(names(list)), scope: Scope::Chosen, layer: None };
+        let answers = ask(session, &Desk::alone(), &question).unwrap();
+        let why = unnamed(&step);
+        let planned = together(&answers, &question.names, &names(turned).into_iter().collect(), |_| Some(why.clone()));
+        let recipe = Recipe { steps: vec![step], ..Recipe::default() };
+        let order = Order { recipe, masters: testing::masters(session), sample: Vec::new(), takes: Arc::new(planned.takes.clone()) };
+        let out = work(session, &Desk::alone(), &order, &planned.pairs).unwrap();
+        (planned, out)
+    }
+
+    fn groups(planned: &Planned, list: &[&str]) -> Vec<Option<Group>> {
+        list.iter().map(|name| planned.groups.get(*name).copied()).collect()
+    }
+
+    /// The shapes that hang in `glyph`, for each master.
+    fn hung(font: &Font, glyph: &str) -> Vec<Vec<String>> {
+        let layers = font.glyph(glyph).unwrap().layers.iter();
+        layers.map(|layer| layer.info.hints.iter().filter_map(|hint| used_glyph(hint).map(|(_, name)| name.to_string())).collect()).collect()
+    }
+
+    #[test]
+    fn another_shape_stays_until_its_glyph_is_switched_on() {
+        let foot = Step { part: "_corner.foot".into(), source: "n".into(), ..Step::new(Kind::Shape, 0.0) };
+        let list = ["n", "h", "H"];
+        for (turned, changed, h) in [(&[][..], 1, "_corner.slab"), (&["h"][..], 2, "_corner.foot")] {
+            let mut session = testing::parts();
+            let (planned, out) = run(&mut session, foot.clone(), &list, turned);
+            assert_eq!(groups(&planned, &list), [Some(Group::On), Some(Group::OtherShape), Some(Group::OtherGlyphs)]);
+            assert_eq!((planned.pairs.len(), out.changed, out.skipped.as_slice()), (changed, changed, &[][..]));
+            assert_eq!(hung(&out.font, "n"), [["_corner.foot"; 2]; 2]);
+            assert_eq!(hung(&out.font, "h"), [[h; 2]; 2]);
+            assert!(hung(&out.font, "H").iter().all(Vec::is_empty));
+        }
+    }
+
+    /// The parts of `glyph` with where each stands, for each master.
+    fn built(font: &Font, glyph: &str) -> Vec<Vec<(String, f64)>> {
+        let part = |shape: &Shape| if let Shape::Component(c) = shape { Some((c.glyph.clone(), c.affine().as_coeffs()[4])) } else { None };
+        font.glyph(glyph).unwrap().layers.iter().map(|layer| layer.shapes.iter().filter_map(part).collect()).collect()
+    }
+
+    #[test]
+    fn an_accent_makes_the_letter_the_font_lacks_and_leaves_a_drawn_one() {
+        let mut session = testing::parts();
+        let before = session.font().unwrap().clone();
+        let acute = Step { part: "acutecomb".into(), ..Step::new(Kind::Accent, 0.0) };
+        let list = ["aacute", "cacute", "nacute", "Eacute", "n"];
+        let (planned, out) = run(&mut session, acute, &list, &[]);
+        assert_eq!(groups(&planned, &list), [Some(Group::Missing), Some(Group::On), None, Some(Group::OtherAccent), None]);
+        let words = BatchWords::default();
+        let why: Vec<(&str, String)> = planned.skipped.iter().map(|one| (&*one.glyph, one.brief(&words))).collect();
+        assert_eq!(why, [("nacute", "Own Drawing".to_string()), ("n", "Doesn't take the accent".to_string())]);
+        assert_eq!((out.changed, out.skipped.as_slice()), (2, &[][..]));
+        for (glyph, letter) in [("aacute", "a"), ("cacute", "c")] {
+            let with = |x: f64| vec![(letter.to_string(), 0.0), ("acutecomb".to_string(), x)];
+            assert_eq!(built(&out.font, glyph), [with(250.0), with(270.0)], "{glyph}");
+        }
+        for glyph in ["nacute", "Eacute", "n"] {
+            assert_eq!(out.font.glyph(glyph), before.glyph(glyph), "{glyph}");
+        }
+    }
+}

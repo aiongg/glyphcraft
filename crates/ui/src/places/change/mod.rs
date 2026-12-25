@@ -935,7 +935,10 @@ impl Batch {
         if self.asks() || self.lacks().is_some() {
             return None;
         }
-        let (pairs, skipped) = (Rc::clone(&listed.pairs), Rc::clone(&listed.skipped));
+        // What the steps don't find among all glyphs nobody asked for: the report of the run has no word for it.
+        let asked_for = listed.of.as_ref().is_none_or(|of| of.scope == Scope::Chosen);
+        let skipped = if asked_for { Rc::clone(&listed.skipped) } else { Rc::default() };
+        let pairs = Rc::clone(&listed.pairs);
         let masters = self.one_master(cx).map_or_else(|| cx.view.doc.font.masters.iter().map(|m| m.id.clone()).collect(), |id| vec![id]);
         let order = Rc::new(Order { recipe: self.recipe.clone(), masters, sample: run::sample(&pairs), takes: Arc::clone(&listed.takes) });
         let english = BatchWords::english();
@@ -1022,5 +1025,92 @@ impl Batch {
             self.last = Some(said.last.clone());
             said.say(cx);
         }
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::panic)]
+mod tests {
+    use std::time::Duration;
+
+    use super::steps::Kind as Does;
+    use super::*;
+    use crate::places::testing;
+    use crate::testing::TestApp;
+
+    fn within<R>(t: &mut TestApp, f: impl FnOnce(&mut PlaceCx<'_>) -> R) -> R {
+        let mut places = t.app.places.take().unwrap();
+        let out = places.with(&mut t.app, false, |_, cx| f(cx)).unwrap();
+        t.app.places = Some(places);
+        out
+    }
+
+    fn answered(t: &mut TestApp, batch: &mut Batch) {
+        for _ in 0..600 {
+            within(t, |cx| batch.list(cx));
+            if !batch.asks() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+            t.frames(2);
+        }
+        panic!("no answer");
+    }
+
+    /// The button is off until the engine has said which glyphs of the font as it is use the part, and the list of before
+    /// stays meanwhile. The part changes in every master, also when the recipe was for one before.
+    #[test]
+    fn the_button_waits_for_the_answer() {
+        let mut t = testing::started_with(testing::parts());
+        let mut batch = Batch { who: Who::All, ..Batch::default() };
+        let step = Step { from: "_corner.slab".into(), part: "_corner.foot".into(), ..Step::new(Does::Replace, 0.0) };
+        batch.set(Recipe { steps: vec![step.clone()], one_weight: true, ..Recipe::default() });
+        within(&mut t, |cx| batch.list(cx));
+        assert!(batch.asks() && !batch.can_go() && within(&mut t, |cx| batch.wanted(cx).is_none()));
+        answered(&mut t, &mut batch);
+        assert!(batch.can_go() && batch.count() == 1);
+        let masters = within(&mut t, |cx| batch.wanted(cx).unwrap().order.masters.clone());
+        assert_eq!(masters, testing::masters(&t.app.session));
+
+        let lock = |font: &mut Font| -> glyphcraft_engine::Result<()> {
+            font.glyph_mut("h")?.info.locked = true;
+            Ok(())
+        };
+        t.app.session.edit("lock", lock).unwrap();
+        t.app.view_changed();
+        t.frames(2);
+        within(&mut t, |cx| batch.list(cx));
+        assert!(batch.asks() && !batch.can_go() && batch.count() == 1);
+        answered(&mut t, &mut batch);
+        assert_eq!((batch.count(), batch.skipped().as_slice()), (0, &[Skipped::new(&"h".into(), Why::Locked)][..]));
+
+        // The font lacks what the step names: nothing is asked.
+        batch.set(Recipe { steps: vec![Step { part: "_corner.gone".into(), ..step }], ..Recipe::default() });
+        within(&mut t, |cx| batch.list(cx));
+        assert!(!batch.asks() && !batch.can_go() && batch.lacks() == Some("_corner.gone"));
+    }
+
+    /// A glyph that was switched stays so while only the font changes, and not once another height is chosen.
+    #[test]
+    fn another_question_switches_the_glyphs_back() {
+        let mut t = testing::started_with(testing::parts());
+        let mut batch = Batch { who: Who::All, ..Batch::default() };
+        let step = Step { part: "_corner.foot".into(), source: "n".into(), ..Step::new(Does::Shape, 0.0) };
+        let recipe = |height| Recipe { steps: vec![Step { height, ..step.clone() }], ..Recipe::default() };
+        batch.set(recipe(steps::Height::Baseline));
+        answered(&mut t, &mut batch);
+        let first = batch.count();
+        batch.turn_group(Group::OtherShape);
+        within(&mut t, |cx| batch.list(cx));
+        assert!(batch.takes_part("h") && batch.count() == first + 1);
+
+        t.app.session.execute("spacing.setWidth", &json!({"glyphs": ["n"], "value": 555})).unwrap();
+        t.app.view_changed();
+        t.frames(2);
+        answered(&mut t, &mut batch);
+        assert!(batch.takes_part("h"));
+        batch.set(recipe(steps::Height::Ascender));
+        within(&mut t, |cx| batch.list(cx));
+        assert!(batch.turned.is_empty());
     }
 }
