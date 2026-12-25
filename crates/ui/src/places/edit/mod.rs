@@ -2139,6 +2139,7 @@ impl Edit {
     /// Chooses the tool behind a button. What is to wait for the texts to be shaped is set after this.
     fn choose(&mut self, button: &'static str, cx: &mut PlaceCx<'_>) {
         self.canvas.wait_no_more();
+        self.panels.batch.close_view();
         if let Some(kern) = self.large_groups() {
             kern.close_large();
         }
@@ -2555,6 +2556,10 @@ impl Place for Edit {
         self.canvas.eye.paper = ui.max_rect();
         self.canvas.edge = if cx.old_window().view.display.rulers { rulers::band() } else { 0.0 };
         self.canvas.paper = Some(paper.id);
+        if self.batch_view(ui, cx) {
+            self.drag_goes_on(ui, cx);
+            return;
+        }
         let Edit { tools, canvas, .. } = self;
         if let Some(kern) = frame::bodies::kern(tools).filter(|kern| kern.large()) {
             kern.large_view(ui, canvas, cx);
@@ -2769,6 +2774,14 @@ impl Place for Edit {
         if press.key == Key::Escape && self.canvas.give_up_drag(cx) {
             return true;
         }
+        if self.panels.batch.covers() {
+            if press.key == Key::Escape {
+                self.panels.batch.leave(cx);
+                return true;
+            }
+            // What has Cmd is a command, and `Place::covers` says which of them run.
+            return !(press.mods.command || press.mods.ctrl);
+        }
         if let Some(kern) = self.large_groups() {
             return kern.large_key(press, cx);
         }
@@ -2849,6 +2862,9 @@ impl Place for Edit {
     }
 
     fn claims(&self) -> &'static [Chord] {
+        if self.panels.batch.covers() {
+            return &[];
+        }
         // Nothing is held while a line is selected as a whole, so the tool has no use for its own.
         if self.canvas.whole_line().is_some() && self.tool_on().is_some_and(|tool| !tool.types()) {
             return LINE_KEYS;
@@ -2858,6 +2874,10 @@ impl Place for Edit {
 
     fn let_go(&mut self, cx: &mut PlaceCx<'_>) -> bool {
         // Escape comes here from the canvas, which hears it first, and from [`Place::key`].
+        if self.panels.batch.covers() {
+            self.panels.batch.leave(cx);
+            return true;
+        }
         if let Some(kern) = self.large_groups() {
             kern.leave_large(cx);
             return true;
@@ -2880,7 +2900,11 @@ impl Place for Edit {
         true
     }
 
-    fn close_page(&mut self) -> bool {
+    fn close_page(&mut self, cx: &mut PlaceCx<'_>) -> bool {
+        if self.panels.batch.covers() {
+            self.panels.batch.leave(cx);
+            return true;
+        }
         if let Some(kern) = self.large_groups() {
             kern.close_large();
             return true;
@@ -2888,8 +2912,12 @@ impl Place for Edit {
         self.tool(|tool, _| tool.close_page()).unwrap_or(false)
     }
 
+    fn covers(&self) -> bool {
+        self.panels.batch.covers()
+    }
+
     fn takes_text(&self) -> bool {
-        self.tool_on().is_some_and(|tool| tool.types())
+        !self.panels.batch.covers() && self.tool_on().is_some_and(|tool| tool.types())
     }
 
     fn copy_text(&mut self, takes: bool, cx: &mut PlaceCx<'_>) -> Option<Option<String>> {
@@ -2906,6 +2934,10 @@ impl Place for Edit {
     }
 
     fn select_all(&mut self, cx: &mut PlaceCx<'_>) -> bool {
+        if self.panels.batch.covers() {
+            self.panels.batch.batch.left_out.clear();
+            return true;
+        }
         if let Some(kern) = self.large_groups() {
             kern.select_group(cx);
             return true;
@@ -2921,6 +2953,8 @@ impl Place for Edit {
         if self.take_file(at, cx) {
             return;
         }
+        // What is asked for shows on the canvas.
+        self.panels.batch.close_view();
         let asked = cx.take_asked();
         let to = place_of_layer(at, &cx.view.doc.font).or(asked);
         self.begin(cx);
@@ -3004,6 +3038,10 @@ impl Place for Edit {
     }
 
     fn view(&mut self, what: Move, cx: &mut PlaceCx<'_>) -> bool {
+        if self.panels.batch.covers() {
+            self.panels.batch.zoom(what.factor());
+            return true;
+        }
         if let Some(kern) = self.large_groups() {
             kern.zoom_large(what.factor());
             return true;
@@ -3031,7 +3069,8 @@ impl Place for Edit {
     }
 
     fn undo(&mut self, redo: bool, cx: &mut PlaceCx<'_>) -> bool {
-        let own = self.canvas.undo(redo, cx);
+        // Under the view of Batch Edit nobody sees the step of a text: the font's comes first there.
+        let own = !self.panels.batch.covers() && self.canvas.undo(redo, cx);
         if !own {
             self.canvas.undoing(cx);
         }
@@ -3061,6 +3100,7 @@ impl Place for Edit {
     fn hidden(&mut self) {
         self.arrived = None;
         self.checks.stop();
+        self.panels.batch.batch.end_trial();
     }
 
     fn answer(&mut self, tag: &'static str, out: &Result<Value, String>, cx: &mut PlaceCx<'_>) {
@@ -3161,7 +3201,7 @@ impl Place for Edit {
             "edit.own" => self.text_panel.take_own(value),
             "edit.behind" => self.canvas.layers.restore(&json!({ "behind": value })),
             "edit.previewWeight" => self.preview.take_weight(value),
-            panels::batch::WORK => self.panels.batch.batch.take_kept(value),
+            panels::batch::WORK => self.panels.batch.take_kept(value),
             panels::compare::WORK => self.panels.compare.take_work(value),
             _ => self.tools.iter_mut().for_each(|tool| tool.take_work(part, value)),
         }

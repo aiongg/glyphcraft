@@ -1391,6 +1391,7 @@ impl GlyphCraftApp {
                 && !crate::places::frame::close_page::closes_page(self, &command, fired.source)
                 && !crate::places::frame::own_print::prints_page(self, &command, fired.source)
                 && !clipboard::to_focused_list(self, &command, by_key)
+                && !crate::places::frame::covered::keeps_from(self, &command, fired.source)
                 && !(by_key && crate::places::commands::deletes_aside(self, &command))
             {
                 self.fire(command);

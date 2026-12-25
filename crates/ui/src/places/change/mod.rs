@@ -140,6 +140,7 @@ craft::ui::words! {
         view_grid: "glyphcraftBatch.viewGrid" = "Grid";
         view_text: "glyphcraftBatch.viewText" = "Text";
         line_in_use: "glyphcraftBatch.lineInUse" = "Line in use";
+        sample_text: "glyphcraftBatch.sampleText" = "Sample Text";
         glyph_size: "glyphcraftBatch.glyphSize" = "Glyph size";
         show_changes: "glyphcraftBatch.showChanges" = "Show Changes";
         close_view: "glyphcraftBatch.closeView" = "Close";
@@ -147,6 +148,8 @@ craft::ui::words! {
         after: "glyphcraftBatch.after" = "After";
         not_possible: "glyphcraftBatch.notPossible" = "Not Possible";
         no_glyphs: "glyphcraftBatch.noGlyphs" = "No glyphs";
+        /// Why a row of a menu does nothing while the view lies over the canvas.
+        covered: "glyphcraftBatch.covered" = "Close the view of Batch Edit first";
         // What the last run did.
         last_run: "glyphcraftBatch.lastRun" = "Last Run";
         run_changed: "glyphcraftBatch.runChanged" = "Changed";
@@ -544,6 +547,11 @@ impl Batch {
     /// How many runs changed the font so far.
     pub fn landed(&self) -> u64 {
         self.landed
+    }
+
+    /// Whether the last run passed glyphs by.
+    pub fn passed_by(&self) -> bool {
+        self.last.as_ref().is_some_and(|last| !last.report.skipped.is_empty())
     }
 
     /// Works out what the button would do now, for [`Batch::tried`]. Call it in every pass that shows it.

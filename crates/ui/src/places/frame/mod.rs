@@ -8,6 +8,7 @@
 //! | [`menu_bar`] | every menu of the app in a row at the top, where the system has no menu bar |
 //! | [`font_menu`] | the menu under the font's name: the open fonts |
 //! | [`close_page`] | Close closes a page that lies over a place before the font |
+//! | [`covered`] | no key and no menu row changes the glyph under what lies over a place |
 //! | [`top`] | the top bar: the font and the other open ones, the places, save, undo, redo, panes, search |
 //! | [`pane_switches`] | the panes on and off, from the bar, the keys and the View menu |
 //! | [`sides`] | where each side stands on the axes, and the letter it shows |
@@ -25,6 +26,7 @@
 pub mod arrange;
 pub mod blend;
 pub mod close_page;
+pub mod covered;
 pub mod finds;
 pub mod font_menu;
 pub mod menu_bar;

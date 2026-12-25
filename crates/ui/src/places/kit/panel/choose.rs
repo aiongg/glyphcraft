@@ -548,8 +548,9 @@ pub fn check_in_row(ui: &mut Ui, rect: Rect, name: &str, on: bool) -> Option<boo
     clicked.then_some(!on)
 }
 
-/// `edge` is the color of the frame while the box is empty.
-fn check_box(ui: &Ui, middle: egui::Pos2, response: &Response, on: Option<bool>, off: bool, edge: Color32) {
+/// Draws the box of a check that `response` switches, for one that stands in something larger one presses. `edge` is the color
+/// of the frame while the box is empty.
+pub fn check_box(ui: &Ui, middle: egui::Pos2, response: &Response, on: Option<bool>, off: bool, edge: Color32) {
     let look = Look::of(ui);
     let at = Rect::from_center_size(middle, Vec2::splat(part::BOX));
     let lit = on == Some(true);

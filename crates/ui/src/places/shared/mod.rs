@@ -15,6 +15,7 @@
 //! | [`store`] | a letter's outline, width and sides at a weight, kept until the letter changes; [`store::View`] |
 //! | [`line`] | a line of letters with kerning: where each stands, what a point hits |
 //! | [`ink`] | filling letters, kept as meshes |
+//! | [`grid`] | where the cells of a grid of glyphs stand |
 //! | [`language_list`] | the one list of languages every place shows: its order, "More languages", the search |
 //! | [`languages`] | the languages the person chose for each font, and the ones used last |
 //! | [`letters`] | the list of letters of the left pane, which draws only what is in view |
@@ -31,6 +32,7 @@ pub mod axis_names;
 pub mod cell;
 pub mod doc;
 pub mod followed;
+pub mod grid;
 pub mod heading;
 pub mod ink;
 pub mod language_list;

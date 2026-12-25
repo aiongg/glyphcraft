@@ -241,7 +241,14 @@ pub trait Place {
     }
 
     /// Close was asked for: a page that lies over the place closes, and the font stays open. `true` when there was one.
-    fn close_page(&mut self) -> bool {
+    fn close_page(&mut self, cx: &mut PlaceCx<'_>) -> bool {
+        let _ = cx;
+        false
+    }
+
+    /// Whether something lies over the place that shows other glyphs than the held one. No command that a key or a menu gives
+    /// for what lies under it runs then.
+    fn covers(&self) -> bool {
         false
     }
 

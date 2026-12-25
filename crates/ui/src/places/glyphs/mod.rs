@@ -1387,7 +1387,7 @@ impl Place for Glyphs {
         true
     }
 
-    fn close_page(&mut self) -> bool {
+    fn close_page(&mut self, _: &mut PlaceCx<'_>) -> bool {
         self.open.take().is_some()
     }
 
