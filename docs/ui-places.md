@@ -71,14 +71,19 @@ it; the editor (`panels/font_info/code_editor.rs`) only says how its typing ende
 - It never goes over code that came meanwhile. Refused, it stays in its field with the reason, Discard and Use Mine. One whose
   entry is gone or does not show is listed over the code. Save, Save As, Close and Quit then ask: Go On Without It, which
   throws the text away, or Cancel.
+- What one types on while a save waits goes on from the code that save gave (`typed::Given`).
+- While a text is held, nothing works at a place of the shown text in the code of the font: no snippet, no Replace in this
+  entry, no jump to an error and no mark.
+- Escape leaves the field, and the font gets the text.
 - `file.close` from the control channel asks nothing: it closes a document without unsaved changes together with what is
   typed for it, and its reply does not mention the text. A request that saves writes the font without the text.
 
 ## Included feature files
 
-The group Files of Features lists the files the code includes, also those a file includes. A press shows the text in the code
-editor (`features/included.rs`). One reads it, selects and copies; the tooltip says that the file is changed in another program.
-The files are read again when one comes back to the window.
+The section Files at the end of the left pane of Features lists the files the code includes, also those a file includes. A
+press shows the text in the code editor (`features/included.rs`); Show File at a feature that stands in a file opens it there.
+One reads it, selects and copies; the tooltip says that the file is changed in another program. The files are read again when
+one comes back to the window.
 
 - Typing in files is built and switched off: `EDITS_FILES` in `features/included.rs`. With it on, a typed text is kept with its
   document (`ViewState::typed_files`) by the rule above, and shows with Discard also when its file is gone. A test turns it on
