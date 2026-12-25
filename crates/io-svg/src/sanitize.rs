@@ -65,6 +65,9 @@ pub(crate) struct Sanitized {
     pub text: String,
     /// The root element's `viewBox` as `[x, y, width, height]`, when it has a usable one.
     pub view_box: Option<[f64; 4]>,
+    /// The root element says how large the drawing's box is: by a `viewBox`, or a width and a height that are lengths of
+    /// their own.
+    pub artboard: bool,
     pub dropped: Dropped,
 }
 
@@ -88,9 +91,11 @@ pub(crate) fn sanitize(text: &str) -> Result<Sanitized, SvgError> {
     measure(root, 0, &mut ctx)?;
 
     let view_box = root.attribute("viewBox").and_then(parse_view_box);
+    let length = |name: &str| root.attribute(name).is_some_and(|v| positive_length(v) && !v.trim_end().ends_with('%'));
+    let artboard = view_box.is_some() || (length("width") && length("height"));
     let mut out = String::with_capacity(text.len().min(1 << 20));
     write_root(root, view_box, &survey.kept, &mut out);
-    Ok(Sanitized { text: out, view_box, dropped: survey.dropped })
+    Ok(Sanitized { text: out, view_box, artboard, dropped: survey.dropped })
 }
 
 /// The deepest element nesting in the markup (`body`) and inside any quoted literal of the

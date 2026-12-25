@@ -21,6 +21,7 @@ use serde_json::{Map, Value, json};
 use crate::app::files::BITMAP_EXTENSIONS;
 use crate::app::{GlyphCraftApp, Msg};
 use crate::canvas::tools;
+use crate::dialogs::import_outlines;
 
 /// Whether the file name says it is an image Add Image places.
 pub fn is_image(name: &str) -> bool {
@@ -112,39 +113,32 @@ pub fn cell_params(glyph: &str, master: &str, paths: &[PathBuf]) -> Option<Value
     }
 }
 
-/// The `file.importOutlines` parameters for the chosen `files`: one file goes into the glyph open in the canvas, whatever
-/// the file is called, on the layer and the side being edited; several files, and one with no glyph open, go into the
-/// glyphs their names match, on the current master.
-fn outline_params(app: &GlyphCraftApp, files: &[Value]) -> Option<Value> {
-    let font = app.session.font().ok()?;
+/// The `file.importOutlines` parameters for the one of the chosen `files` that goes into the glyph open in the canvas,
+/// whatever the file is called, on the layer and the side being edited; `None` for several files, and with no glyph open.
+fn outline_params(app: &GlyphCraftApp, files: &[Value]) -> Option<Map<String, Value>> {
     let open = app.targets_chosen() && !app.font_view_shows() && crate::places::frame::letter_open(app);
-    let target = if open { tools::target(&app.session, &app.view) } else { None };
+    let ([_], Some(target)) = (files, if open { tools::target(&app.session, &app.view) } else { None }) else { return None };
     let mut m = Map::new();
-    m.insert("files".into(), json!(files));
-    match (target, files) {
-        (Some(target), [_]) => {
-            m.insert("glyphs".into(), json!([target.glyph]));
-            m.insert("layer".into(), json!(target.layer));
-            if target.side == LayerSide::Background {
-                m.insert("side".into(), json!("background"));
-            }
-        }
-        _ => {
-            m.insert("layer".into(), json!(crate::shell::masters::current_master(font, &app.view.layers)?.id));
-        }
+    m.insert("glyphs".into(), json!([target.glyph]));
+    m.insert("layer".into(), json!(target.layer));
+    if target.side == LayerSide::Background {
+        m.insert("side".into(), json!("background"));
     }
-    Some(Value::Object(m))
+    Some(m)
 }
 
-/// `command` as the file chooser answered it. File › Import › Outlines… gets the glyph and the layer ([`outline_params`]).
+/// `command` as the file chooser answered it. File › Import › Outlines… gets the glyph and the layer ([`outline_params`]);
+/// files for no open glyph go to the window Import Outlines, which shows them before anything is added.
 /// Glyph › Add Image… gets the glyphs and the layer, as files dropped on the window do: one file goes on the edited glyph,
 /// or on every glyph selected in Font View; several files, and one with no glyph chosen, go on the glyphs their names
 /// match. Any other command stays as it is, and so does one that names its glyphs or layer.
 pub fn picked(app: &GlyphCraftApp, command: CommandRef) -> CommandRef {
     let given = command.params.as_object();
-    if command.id == "file.importOutlines" && given.is_some_and(|m| !m.contains_key("glyphs") && !m.contains_key("layer")) {
-        let files = given.and_then(|m| m.get("files")).and_then(Value::as_array);
-        let Some(Value::Object(targets)) = files.and_then(|files| outline_params(app, files)) else { return command };
+    if command.id == "file.importOutlines" && given.is_some_and(|m| !["glyphs", "layer", "as"].iter().any(|key| m.contains_key(*key))) {
+        let Some(files) = given.and_then(|m| m.get("files")).and_then(Value::as_array) else { return command };
+        let Some(targets) = outline_params(app, files) else {
+            return CommandRef::with_params(import_outlines::ID, json!({ "files": files }));
+        };
         let mut params = given.cloned().unwrap_or_default();
         params.extend(targets);
         return CommandRef::with_params(command.id, Value::Object(params));

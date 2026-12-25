@@ -1491,6 +1491,13 @@ pub(super) const ROWS: &[WindowSpec] = &[
         "{layout?: \"fontChart\"|\"glyphPerPage\"|\"glyphWaterfall\"|\"sampleText\"|\"placed\" (default fontChart), glyphs?: [name]|\"selected\"|\"all\" (the Font View selection or every glyph; default every glyph for the chart and the sample text, else the selection), text?: string (the waterfall's and the sample's text; without it the glyphs' characters, else the proof's own sample), pointSize?: number (4 to 720, the sample text's size, default 24), runs?: [{text, size, features?: [tag, or -tag for off]}] (the sample text as runs of their own size, in place of text and pointSize; at most 256, dropped by a later layout or text), placed?: {styles, sheets} (with the layout placed: pages that are set already, as font.proof takes them; they have their own styles, so of the other choices only paper, landscape and color apply; dropped by a later layout), master?: id|name, instance?: name (default the default master), paper?: \"letter\"|\"a4\"|\"a3\", landscape?: bool, header?: bool (a title on each page, default true), color?: bool (letters with color layers in their colors, default true; one glyph per page stays an outline), output?: path, saveAs?: bool, close?: bool} opens the Print dialog on the active font's proof pages (font.proof with document), or changes the open dialog; what is left out stays as it was. output writes the pages as a PDF file instead; saveAs asks for that file in the window; close closes the dialog. The pages are made in the background: ui.inspect reports the dialog under `print`: {open, layout, glyphs, making (true until the pages are the ones asked for), pages, font, error}",
     ),
     window(
+        "dialog.importOutlines",
+        "Import Outlines…",
+        &[],
+        None,
+        "{files: [paths] (SVG, PDF or EPS), open?: bool (default true; false closes the window)} shows the files as they would stand in the font, with the size, the width, the names and the codes to choose before file.importOutlines imports them as glyphs of their own (its `as`); file.importPlan gives the same without the window",
+    ),
+    window(
         "view.filterByEncodingFile",
         "Filter by Encoding File",
         &["View"],
