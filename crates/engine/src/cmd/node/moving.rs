@@ -38,7 +38,7 @@ use glyphcraft_model::attach::{is_attachment, is_cap};
 use glyphcraft_model::corner::is_corner;
 use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::guide_follow::{Holder, can_place, place_x, placed_x};
-use glyphcraft_model::shown_metrics::glyph_italic_angle;
+use glyphcraft_model::shown_metrics::glyph_slant;
 use glyphcraft_model::{
     Component, Font, Glyph, Guide, Hint, Layer, LayerParts, LayerPartsMut, LayerSide, MAX_COORDINATE, MAX_LAYER_HINTS, Node, NodeKind, Path, Shape,
     Transform, hint_place,
@@ -101,8 +101,7 @@ fn slanted(d: Vec2, slant: f64, y: f64, step: f64) -> Vec2 {
 
 /// The tangent of the slant of `glyph` in the master `master`; 0 where that has none.
 fn slant_of(font: &Font, data: &GlyphData, glyph: &Glyph, master: &str) -> f64 {
-    let angle = font.masters.iter().find(|m| m.id == master).and_then(|m| glyph_italic_angle(font, m, Some(glyph), Some(data)));
-    angle.filter(|a| a.is_finite() && a.abs() < 90.0).map_or(0.0, |a| a.to_radians().tan())
+    font.masters.iter().find(|m| m.id == master).map_or(0.0, |m| glyph_slant(font, m, Some(glyph), Some(data)))
 }
 
 /// What `by` comes to for `t` on one layer whose master has `slant`.

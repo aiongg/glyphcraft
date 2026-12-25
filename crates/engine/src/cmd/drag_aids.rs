@@ -1,10 +1,10 @@
-//! Servant nodes, the Power Nudge switch and sliding a node along its curve
-//! (`path.setServantNode`, `path.togglePowerNudge`, `path.slideNode`).
+//! Servant nodes, the switches Power Nudge and Move Along Slant, and sliding a node along its curve
+//! (`path.setServantNode`, `path.togglePowerNudge`, `path.toggleMoveAlongSlant`, `path.slideNode`).
 //!
 //! A servant link is stored on the node, in its user data under `fc_keys::SERVANT`, as
 //! `{axis = x | y | both;}`, so `.glyphs` and UFO files keep it. Power Nudge is the user setting
-//! `editing.powerNudge`, kept across sessions. The drags that use both are in the tools crate
-//! (`glyphcraft_tools::drag_aids`). `path.slideNode` is the slide drag by a distance: it finds how
+//! `editing.powerNudge` and Move Along Slant `editing.moveAlongSlant`, kept across sessions. The drags and keys that use them
+//! are in the tools crate (`glyphcraft_tools::drag_aids`, `glyphcraft_tools::keymap`). `path.slideNode` is the slide drag by a distance: it finds how
 //! far along the curve that is and makes the same moves the drag does (`slide_moves_at`).
 
 use glyphcraft_geom::{CubicBez, Line, ParamCurve, ParamCurveArclen, PathSeg};
@@ -22,6 +22,8 @@ use crate::params::{Params, TargetKind as K, Targets};
 
 /// The user setting that holds the Power Nudge switch.
 pub const POWER_NUDGE_SETTING: &str = "editing.powerNudge";
+/// The user setting that holds the Move Along Slant switch.
+pub const ALONG_SLANT_SETTING: &str = "editing.moveAlongSlant";
 /// Farthest a node may slide in one step, in font units of arc length.
 pub const MAX_SLIDE_DISTANCE: f64 = 2.0 * MAX_COORDINATE;
 /// How closely arc lengths are measured, in font units.
@@ -41,6 +43,15 @@ pub fn specs() -> Vec<CommandSpec> {
             "{on?: bool} switches Power Nudge (default: the other state): while it is on, moving nodes in Edit View also moves the unselected smooth nodes next to them, up to a corner node or an extreme, in proportion. Kept in the user setting editing.powerNudge → {on}",
             always,
             toggle_power_nudge
+        ),
+        cmd!(
+            "path.toggleMoveAlongSlant",
+            "Move Along Slant",
+            ["Path"],
+            None,
+            "{on?: bool} switches Move Along Slant (default: the other state): while it is on, the up and down keys in Edit View move the selection along the italic angle of the master (`selection.move` with `alongSlant`); left and right stay level, and in a master with no italic angle up and down stay upright. Kept in the user setting editing.moveAlongSlant → {on}",
+            always,
+            toggle_along_slant
         ),
         cmd!(
             "path.setServantNode",
@@ -68,10 +79,18 @@ pub fn specs() -> Vec<CommandSpec> {
 }
 
 fn toggle_power_nudge(s: &mut Session, v: &Value) -> Result<Value> {
-    let p = Params::new("path.togglePowerNudge", v)?;
-    let current = s.settings().get_bool(POWER_NUDGE_SETTING).unwrap_or(false);
+    flip(s, &Params::new("path.togglePowerNudge", v)?, POWER_NUDGE_SETTING)
+}
+
+fn toggle_along_slant(s: &mut Session, v: &Value) -> Result<Value> {
+    flip(s, &Params::new("path.toggleMoveAlongSlant", v)?, ALONG_SLANT_SETTING)
+}
+
+/// Sets the user setting `id` as the parameter `on` says, else to its other state.
+fn flip(s: &mut Session, p: &Params, id: &str) -> Result<Value> {
+    let current = s.settings().get_bool(id).unwrap_or(false);
     let on = p.bool_or("on", !current)?;
-    s.settings_mut().set(POWER_NUDGE_SETTING, json!(on)).map_err(|e| p.bad(e.to_string()))?;
+    s.settings_mut().set(id, json!(on)).map_err(|e| p.bad(e.to_string()))?;
     Ok(json!({ "on": on }))
 }
 

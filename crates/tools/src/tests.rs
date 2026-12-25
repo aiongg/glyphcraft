@@ -59,16 +59,19 @@ struct Harness {
     selection: Selection,
     view: View,
     settings: ToolSettings,
+    /// The slant of the layer's master.
+    slant: f64,
     actions: Vec<Action>,
 }
 
 impl Harness {
     fn new(layer: Layer) -> Self {
-        Self { layer, selection: Selection::new(), view: View::default(), settings: ToolSettings::default(), actions: Vec::new() }
+        Self { layer, selection: Selection::new(), view: View::default(), settings: ToolSettings::default(), slant: 0.0, actions: Vec::new() }
     }
 
     fn run(&mut self, f: impl FnOnce(&Context<'_>) -> Output) -> Output {
-        let scene = Scene::new("A", "m01", &self.layer);
+        let mut scene = Scene::new("A", "m01", &self.layer);
+        scene.slant = self.slant;
         let cx = Context { scene: &scene, view: self.view, selection: &self.selection, settings: self.settings };
         let out = f(&cx);
         for a in &out.actions {
@@ -668,6 +671,53 @@ fn arrow_keys_move_the_selection_by_the_increments() {
         assert_eq!((&run[0].params["dx"], &run[0].params["dy"]), (&dx, &dy), "{key:?} {mods:?}");
         assert_eq!(run[0].params.get("mode").and_then(Value::as_str), mode);
     }
+}
+
+#[test]
+fn up_and_down_follow_the_slant_while_the_switch_is_on() {
+    let mut h = Harness::new(test_layer());
+    let mut tools = Toolbox::new();
+    h.selection = points(&[(0, 0)]);
+    for (on, slant, key, along) in [
+        (true, 0.2, Key::Up, true),
+        (true, 0.2, Key::Down, true),
+        (true, 0.2, Key::Right, false),
+        (true, 0.0, Key::Up, false),
+        (false, 0.2, Key::Up, false),
+    ] {
+        h.settings.along_slant = on;
+        h.slant = slant;
+        let out = h.key(&mut tools, key, Modifiers::SHIFT);
+        let params = &runs(&out)[0].params;
+        assert_eq!(params.get("alongSlant").is_some(), along, "{key:?}, switch {on}, slant {slant}");
+        assert_eq!(params["dx"], if key == Key::Right { json!(10.0) } else { json!(0.0) });
+    }
+}
+
+/// The slant is a way of its own beside level and upright, whatever the switch says. Only heights snap along it.
+#[test]
+fn shift_holds_a_drag_to_the_slant_when_that_is_nearest() {
+    let mut h = Harness::new(test_layer());
+    h.slant = 0.25;
+    let mut t = SelectTool::default();
+    let along = |h: &Harness| h.previews().last().unwrap().params.get("alongSlant").is_some();
+    h.pointer(&mut t, Down, 200.0, 0.0, NONE);
+    h.pointer(&mut t, Drag, 211.0, 40.0, Modifiers::SHIFT);
+    assert_eq!((last_offset(&h), along(&h)), ((0.0, 40.0), true));
+    h.pointer(&mut t, Drag, 223.0, 97.0, Modifiers::SHIFT);
+    assert_eq!((last_offset(&h), along(&h)), ((0.0, 100.0), true), "as high as the nodes at 100");
+    h.pointer(&mut t, Drag, 201.0, 40.0, Modifiers::SHIFT);
+    assert!(!along(&h), "upright is nearer");
+    h.pointer(&mut t, Drag, 260.0, 9.0, Modifiers::SHIFT);
+    assert_eq!((last_offset(&h).1, along(&h)), (0.0, false), "level is nearer");
+    h.pointer(&mut t, Drag, 211.0, 40.0, NONE);
+    assert!(!along(&h), "without Shift the drag is free");
+    h.pointer(&mut t, Up, 211.0, 40.0, NONE);
+
+    // A lone handle keeps to the axes through its node.
+    h.pointer(&mut t, Down, 200.0, 50.0, NONE);
+    h.pointer(&mut t, Drag, 224.0, 97.0, Modifiers::SHIFT);
+    assert!(!along(&h));
 }
 
 #[test]
