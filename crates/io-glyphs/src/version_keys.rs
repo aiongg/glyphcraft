@@ -136,3 +136,59 @@ fn dicts<'a>(d: &'a Dict, key: &str) -> impl Iterator<Item = &'a Dict> {
 fn text<'a>(d: &'a Dict, key: &str) -> Option<&'a str> {
     d.get(key).and_then(Value::as_str).filter(|s| !s.is_empty())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use glyphcraft_plist::openstep;
+
+    /// What a file with `entry` in its one object of the kind `of` states without a place, in `version`.
+    fn found(of: Object, entry: &str, version: u32) -> Vec<Stated> {
+        let layer = |body: String| format!("{{glyphs = ({{glyphname = N; layers = ({{{body}}});}});}}");
+        let text = match of {
+            Object::Font => format!("{{{entry}}}"),
+            Object::Master => format!("{{fontMaster = ({{name = N; {entry}}});}}"),
+            Object::Instance => format!("{{instances = ({{name = N; {entry}}});}}"),
+            Object::Part => format!("{{glyphs = ({{glyphname = N; partsSettings = ({{{entry}}});}});}}"),
+            Object::Path if version == 2 => layer(format!("paths = ({{nodes = (); {entry}}});")),
+            Object::Path => layer(format!("shapes = ({{nodes = (); {entry}}});")),
+            Object::Component if version == 2 => layer(format!("components = ({{name = B; {entry}}});")),
+            Object::Component => layer(format!("shapes = ({{ref = B; {entry}}});")),
+            Object::Anchor => layer(format!("background = {{anchors = ({{name = top; {entry}}});}};")),
+            Object::Attr => layer(format!("background = {{shapes = ({{ref = B; attr = {{{entry}}};}});}};")),
+        };
+        let Value::Dict(root) = openstep::parse(&text).unwrap().root else { panic!("{text}") };
+        without_place(&root, version)
+    }
+
+    #[test]
+    fn each_key_a_version_lacks_is_named_there_unless_it_states_the_default() {
+        for Row { of, key, version, default, what } in ROWS {
+            let object = match of {
+                Object::Font => ("", ""),
+                Object::Master => ("master", "N"),
+                Object::Instance => ("instance", "N"),
+                _ => ("glyph", "N"),
+            };
+            let expected = vec![(object.0, what, object.1.to_string())];
+            assert_eq!(found(of, &format!("{key} = odd;"), version), expected, "{key}");
+            for says_nothing in [format!("{key} = \"{default}\";"), format!("{key} = ();"), format!("{key} = {{}};"), String::new()] {
+                assert!(found(of, &says_nothing, version).is_empty(), "{says_nothing}");
+            }
+            for other in [2, 3, 4].into_iter().filter(|v| *v != version) {
+                assert!(found(of, &format!("{key} = odd;"), other).is_empty(), "{key} in {other}");
+            }
+        }
+        // The flags are numbers in the file.
+        for (of, entry, version, named) in [
+            (Object::Path, "locked = 0;", 2, 0),
+            (Object::Path, "locked = 1;", 2, 1),
+            (Object::Instance, "visible = 1;", 2, 0),
+            (Object::Instance, "visible = 0;", 2, 1),
+            (Object::Attr, "opacity = 1.0;", 3, 0),
+            (Object::Attr, "opacity = 0.5;", 3, 1),
+        ] {
+            assert_eq!(found(of, entry, version).len(), named, "{entry}");
+        }
+    }
+}

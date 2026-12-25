@@ -84,7 +84,7 @@ fn saved_as(text: &str, from: u32, to: u32, edit: impl Fn(&mut Font)) -> (String
 }
 
 /// `V2` with one instance.
-fn v2_instance(body: &str) -> String {
+pub(super) fn v2_instance(body: &str) -> String {
     replaced(V2, "unitsPerEm = 1000;", &format!("instances = (\n{{\n{body}\n}}\n);\nunitsPerEm = 1000;"))
 }
 

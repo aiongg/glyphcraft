@@ -20,7 +20,7 @@ fn different(mut lines: Vec<String>) -> Vec<String> {
     lines
 }
 
-fn v4(text: &str) -> String {
+pub(super) fn v4(text: &str) -> String {
     replaced(&replaced(text, ".formatVersion = 3;", ".formatVersion = 4;"), "familyName = \"Test Sans\";\n", "")
 }
 
