@@ -386,7 +386,8 @@ impl Placed {
         self.inliner.file_of(tag)
     }
 
-    /// The blocks of the feature `tag` in the code that is compiled, one after another.
+    /// The blocks of the feature `tag` as written in the shared code and its entries, one after
+    /// another: what the compiler adds to them (set names, automatic kerning) is left out.
     pub fn code_of(&self, tag: &str) -> String {
         let prefixes = self.features.prefixes.iter().filter(|e| !e.disabled);
         // A feature entry is compiled as a block of its own name, after the shared code.
