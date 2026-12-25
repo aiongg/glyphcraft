@@ -530,8 +530,8 @@ fn shown(app: &GlyphCraftApp) -> Option<(u64, u64)> {
     app.session.active().map(|d| (d.id, app.session.includes_seen(d).key))
 }
 
-/// Lists `report`, a result document of the panel's `target`, as the panel's run on a document and its included files. It opens no panel: the last step of a
-/// run can come after its panel was closed.
+/// Lists `report`, a result document of the panel's `target`, as the panel's run on a document and its included files. It
+/// opens no panel: the last step of a run can come after its panel was closed.
 fn list_report(app: &mut GlyphCraftApp, report: Value, (doc, includes): (u64, u64), target: String, params: Value, profile: Option<String>) {
     let revision = app.session.documents().iter().find(|d| d.id == doc).map_or(0, |d| d.revision);
     let checks = check_catalogue(app);
