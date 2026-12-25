@@ -352,7 +352,7 @@ impl<'a> Scene<'a> {
         }
     }
 
-    /// The background's on-curve points (of paths and components) and anchors, or with
+    /// The background's on-curve points (of paths, where the outline has them, and components) and anchors, or with
     /// `on_curve` false its off-curve points: snap targets while the background shows.
     pub fn background_points(&self, on_curve: bool) -> impl Iterator<Item = Point> + '_ {
         let background = self.layer.info.background.as_ref();
@@ -360,7 +360,10 @@ impl<'a> Scene<'a> {
             Shape::Path(p) => Some(p),
             _ => None,
         });
-        let nodes = paths.flat_map(|p| p.nodes.iter()).filter(move |n| n.on_curve() == on_curve).map(Node::point);
+        let nodes = paths.flat_map(move |p| {
+            let wanted = p.nodes.iter().enumerate().filter(move |(_, n)| n.on_curve() == on_curve);
+            wanted.map(move |(i, n)| if n.is_super_smooth() { p.effective_place(i).unwrap_or(n.point()) } else { n.point() })
+        });
         let anchors = background.into_iter().filter(move |_| on_curve).flat_map(|b| &b.anchors).map(|a| Point::new(a.x, a.y));
         let components = if on_curve { &self.background_nodes } else { &self.background_handles };
         nodes.chain(anchors).chain(components.iter().copied())

@@ -27,6 +27,7 @@ use glyphcraft_model::{Layer, MAX_COORDINATE, Metrics, Node, NodeKind, Path, Sha
 use serde_json::{Value, json};
 
 use super::common::{each_layer, grid, in_range, master_metrics, scope};
+use super::keep_marks::clear_woken;
 use super::*;
 use crate::params::Params;
 
@@ -389,7 +390,14 @@ fn warp_layer(w: &mut Warp, layer: &mut Layer) -> std::result::Result<Option<Str
     let mut new_paths: Vec<(usize, Vec<Node>)> = Vec::new();
     for (i, shape) in layer.shapes.iter().enumerate() {
         if let Shape::Path(path) = shape {
-            new_paths.push((i, w.path(path)?));
+            // Where a super-smooth node is in the outline is what the map takes along; it is super-smooth there too.
+            let mut mapped = path.settled().into_owned();
+            let nodes = w.path(&mapped)?;
+            if nodes != mapped.nodes {
+                mapped.nodes = nodes;
+                clear_woken(path, &mut mapped);
+                new_paths.push((i, mapped.nodes));
+            }
         }
     }
     let mut new_anchors: Vec<(usize, Point)> = Vec::new();
@@ -399,7 +407,7 @@ fn warp_layer(w: &mut Warp, layer: &mut Layer) -> std::result::Result<Option<Str
             new_anchors.push((i, q));
         }
     }
-    if new_paths.is_empty() && new_anchors.is_empty() {
+    if !layer.shapes.iter().any(|shape| matches!(shape, Shape::Path(_))) && new_anchors.is_empty() {
         return Ok(Some("the layer has no paths or unlocked anchors".into()));
     }
     let mut changed = false;

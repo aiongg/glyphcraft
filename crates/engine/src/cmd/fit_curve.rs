@@ -190,7 +190,7 @@ fn named(parts: LayerParts, t: &Targets) -> Vec<Named> {
             if !chosen {
                 continue;
             }
-            let at = |i: usize| path.nodes.get(i).map(|n| n.point());
+            let at = |i: usize| super::keep_marks::outline_place(path, i);
             let (Some(p0), Some(h1), Some(h2), Some(p3)) = (at(seg.start), at(a), at(b), at(seg.end)) else { continue };
             if let Some(frame) = Frame::new(p0, h1, h2, p3) {
                 out.push(Named { shape: s, end: seg.end, handles: (a, b), frame });

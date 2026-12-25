@@ -91,7 +91,7 @@ fn quick_outline_errors(s: &mut Session, v: &Value) -> Result<Value> {
         .and_then(|m| shown_metrics::glyph_italic_angle(font, m, Some(glyph), Some(&*data)))
         .filter(|a| a.is_finite())
         .unwrap_or(0.0);
-    let (overlaps, segments, truncated) = scan(layer, max, italic);
+    let (overlaps, segments, truncated) = scan(&layer.resolved(), max, italic);
     let count = overlaps.len() + segments.len();
     let mut out = json!({
         "glyph": name,

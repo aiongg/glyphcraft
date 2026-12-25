@@ -51,6 +51,7 @@ use glyphcraft_pathops::{Contour, Node as PNode, NodeKind as PKind};
 use serde_json::json;
 
 use super::common::{grid, in_range, master_metrics};
+use super::keep_marks::follow;
 use super::stem_filters::MAX_STEM_FILTER_WORK;
 use super::*;
 use crate::EngineError;
@@ -400,16 +401,15 @@ fn contours(layer: &Layer) -> (Vec<Contour>, Vec<usize>) {
     (out, slots)
 }
 
-/// Writes moved contours back into `layer`, node by node.
-fn write_back(layer: &mut Layer, slots: &[usize], moved: &[Contour]) -> std::result::Result<(), String> {
-    for (&slot, contour) in slots.iter().zip(moved) {
+/// Moves the nodes of `layer` as its outline went from the contours `was` to `moved`, node by node.
+fn write_back(layer: &mut Layer, slots: &[usize], was: &[Contour], moved: &[Contour], step: f64) -> std::result::Result<(), String> {
+    for ((&slot, was), contour) in slots.iter().zip(was).zip(moved) {
         let Some(Shape::Path(path)) = layer.shapes.get_mut(slot) else { return Err("a path went missing".into()) };
-        if path.nodes.len() != contour.nodes.len() {
+        if path.nodes.len() != contour.nodes.len() || was.nodes.len() != contour.nodes.len() {
             return Err("the stem change altered a path's nodes".into());
         }
-        for (node, new) in path.nodes.iter_mut().zip(&contour.nodes) {
-            node.x = new.point.x;
-            node.y = new.point.y;
+        for ((node, was), new) in path.nodes.iter_mut().zip(&was.nodes).zip(&contour.nodes) {
+            follow(node, was.point, new.point, step);
         }
     }
     Ok(())
@@ -527,7 +527,7 @@ fn derive_layer(
     let (cv, ch) = if lowercase { m.lower } else { m.upper };
     let top_metric = if lowercase { m.metrics.x_height } else { m.metrics.cap_height };
     let (bottom, top) = (m.shift, m.shift + m.scale * top_metric);
-    let (shapes, slots) = contours(&layer);
+    let (shapes, slots) = contours(&layer.resolved());
     let mut done = 0.0;
     if cv.abs() >= MIN_STEM_CHANGE && !shapes.is_empty() {
         let method = if top > bottom { WeightMethod::Lcg } else { WeightMethod::Cjk };
@@ -548,7 +548,7 @@ fn derive_layer(
         if out.rebuilt {
             return Err("the stem change rebuilt the paths".into());
         }
-        write_back(&mut layer, &slots, &out.contours)?;
+        write_back(&mut layer, &slots, &shapes, &out.contours, step)?;
         layer.width = snap(layer.width + out.width_change, step);
         for a in &mut layer.anchors {
             a.x = snap(out.map.apply(Point::new(a.x, a.y)).x, step);
@@ -566,7 +566,7 @@ fn derive_layer(
     }
     let rest = ch - done;
     if rest.abs() >= MIN_STEM_CHANGE && !shapes.is_empty() {
-        let (shapes, slots) = contours(&layer);
+        let (shapes, slots) = contours(&layer.resolved());
         let options = AdjustStems {
             vertical: Vec::new(),
             horizontal: vec![StemRule { from: sf::MIN_STEM_WIDTH, to: sf::MAX_FILTER_STEM, set: None, offset: Some(rest) }],
@@ -574,7 +574,7 @@ fn derive_layer(
             grid: step,
         };
         match sf::adjust_stems_within(&shapes, None, &options, work) {
-            Ok(out) => write_back(&mut layer, &slots, &out.contours)?,
+            Ok(out) => write_back(&mut layer, &slots, &shapes, &out.contours, step)?,
             Err(e) => warnings.push(format!("layer `{}`: the horizontal stems were left as the weight change made them: {e}", src.id)),
         }
     }

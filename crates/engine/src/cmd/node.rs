@@ -760,10 +760,12 @@ fn split_segment(s: &mut Session, v: &Value, command: &'static str) -> Result<Va
     let (at, step) = {
         let font = s.font()?;
         let r = t.resolve(font)?;
+        // The segment as the outline has it: that is the one a pointer is on.
         let seg = r
             .parts
             .path(shape)
-            .and_then(|path| path.segment_ending_at(end).or_else(|| ops::spline_piece(path, end)))
+            .map(Path::settled)
+            .and_then(|path| path.segment_ending_at(end).or_else(|| ops::spline_piece(&path, end)))
             .ok_or_else(|| p.bad("`segment` does not resolve"))?;
         let mut at = match near {
             Some(pt) => seg.nearest(pt).map(|n| n.t).ok_or_else(|| p.bad("`near` has no nearest point on the segment"))?,

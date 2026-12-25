@@ -6,6 +6,7 @@
 
 use glyphcraft_geom::{CutAxis, CutPlace, LineCrossing, Segment, carry_cut, line_crossings};
 
+use super::super::keep_marks::Marks;
 use super::*;
 
 /// Most places one line may cross.
@@ -160,9 +161,10 @@ fn on_both(shape: usize, place: &Place, here: &(Path, Vec<Segment>), there: &(Pa
     }
 }
 
-/// `path` with its first on-curve node at the beginning of the list. The path starts where it did.
+/// `path` as the outline has it ([`Path::settled`]), with its first on-curve node at the beginning of the list. The path starts
+/// where it did.
 fn tidy(path: &Path) -> Path {
-    let mut out = path.clone();
+    let mut out = path.settled().into_owned();
     if out.closed
         && let Some(first) = out.nodes.iter().position(Node::on_curve)
     {
@@ -299,15 +301,18 @@ fn apply(
             continue;
         };
         let mut path = tidy(old);
+        let marks = Marks::of([old]);
         let nodes = split(&mut path, places, step)?;
         if !opens {
+            marks.put(&mut path);
             picked.extend(nodes.iter().map(|&n| (shapes.len(), n)));
             shapes.push(Shape::Path(path));
             continue;
         }
         let (closed, pieces) = (path.closed, open(&path, &nodes));
         let last = pieces.len().saturating_sub(1);
-        for (k, piece) in pieces.into_iter().enumerate() {
+        for (k, mut piece) in pieces.into_iter().enumerate() {
+            marks.put(&mut piece);
             // The two ends an open path had are not new.
             if closed || k > 0 {
                 picked.push((shapes.len(), 0));

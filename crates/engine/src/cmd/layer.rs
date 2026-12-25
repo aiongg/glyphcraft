@@ -14,7 +14,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Inspect Layer",
             [],
             None,
-            "{glyph: name, layer?: id (default: the first master's layer), side?: \"foreground\" | \"background\"} one layer with the address of every shape, node, anchor, guide and annotation, in the form the editing commands' targets use → {glyph, layer, master, side, locked, width, shapes: [{index, kind: \"path\" | \"component\" | \"image\" | \"other\", closed?, locked?, nodes?: [{index, x, y, type: \"line\" | \"curve\" | \"qcurve\" | \"offcurve\", smooth}], component?: name, transform?: [xx, xy, yx, yy, dx, dy]}], anchors: [{name, x, y}], guides: [{scope: \"local\" | \"global\", index, x (the place in this layer, whatever the guide is relative to), y, angle, locked}], annotations: [{index, type: \"text\" | \"arrow\" | \"circle\" | \"plus\" | \"minus\" (another type as stored), x, y, text?}]}",
+            "{glyph: name, layer?: id (default: the first master's layer), side?: \"foreground\" | \"background\"} one layer with the address of every shape, node, anchor, guide and annotation, in the form the editing commands' targets use → {glyph, layer, master, side, locked, width, shapes: [{index, kind: \"path\" | \"component\" | \"image\" | \"other\", closed?, locked?, nodes?: [{index, x, y, type: \"line\" | \"curve\" | \"qcurve\" | \"offcurve\", smooth, superSmooth}], component?: name, transform?: [xx, xy, yx, yy, dx, dy]}], anchors: [{name, x, y}], guides: [{scope: \"local\" | \"global\", index, x (the place in this layer, whatever the guide is relative to), y, angle, locked}], annotations: [{index, type: \"text\" | \"arrow\" | \"circle\" | \"plus\" | \"minus\" (another type as stored), x, y, text?}]}",
             has_doc,
             inspect
         )
@@ -49,7 +49,7 @@ fn inspect(s: &mut Session, p: &Value) -> Result<Value> {
                     .nodes
                     .iter()
                     .enumerate()
-                    .map(|(i, n)| json!({"index": i, "x": n.x, "y": n.y, "type": node_type(n.kind), "smooth": n.smooth}))
+                    .map(|(i, n)| json!({"index": i, "x": n.x, "y": n.y, "type": node_type(n.kind), "smooth": n.smooth, "superSmooth": n.is_super_smooth()}))
                     .collect();
                 json!({"index": index, "kind": "path", "closed": path.closed, "locked": path.info.locked, "nodes": nodes})
             }

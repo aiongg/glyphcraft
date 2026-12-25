@@ -29,6 +29,7 @@ use serde_json::{Map, Value, json};
 
 use super::clipboard_masters::{CopiedFrom, Drawn, Each, Gets, Hand, Most, Open, Others, TOO_MUCH, Taker};
 use super::common::{grid, in_range};
+use super::keep_marks::Marks;
 use super::node::{TOGETHER, is_together};
 use super::paste_scale::{self, PasteScale};
 use super::widths::new_layer_width;
@@ -362,6 +363,9 @@ fn selected_pieces(path: &Path, nodes: &BTreeSet<usize>, ends: &BTreeSet<usize>)
     if !picked.is_empty() && picked.iter().all(|b| *b) {
         return vec![path.clone()];
     }
+    // The pieces look as the path does there: a super-smooth node that becomes an end stands where the outline passed it.
+    let marks = Marks::of([path]);
+    let path = &*path.settled();
     let count = segs.len();
     // In a closed path, start after an unselected segment so that no run is split at the seam.
     let first = if path.closed { picked.iter().position(|b| !*b).map_or(0, |u| u + 1) } else { 0 };
@@ -380,6 +384,7 @@ fn selected_pieces(path: &Path, nodes: &BTreeSet<usize>, ends: &BTreeSet<usize>)
         }
     }
     out.extend(open_path(path, &run));
+    out.iter_mut().for_each(|piece| marks.put(piece));
     out
 }
 

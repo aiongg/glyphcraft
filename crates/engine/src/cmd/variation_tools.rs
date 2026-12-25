@@ -33,7 +33,7 @@ use std::sync::Arc;
 use glyphcraft_fontinfo::{MAX_MASTERS, MAX_METRIC_DEFS, MAX_STEM_DEFS, target};
 use glyphcraft_interp::GlyphSources;
 use glyphcraft_interp::designspace::{Designspace, Location};
-use glyphcraft_interp::instance::{InterpOptions, ModelKind, interpolate_layer};
+use glyphcraft_interp::instance::{InterpOptions, ModelKind, interpolate_layer, source_weights};
 use glyphcraft_interp::params::{self as iparams, AXIS_MAPPINGS, AxisLocationEntry, VIRTUAL_MASTER};
 use glyphcraft_interp::places::Places;
 use glyphcraft_model::axes::{self, Mapping};
@@ -541,6 +541,8 @@ fn replace_with_instance(s: &mut Session, v: &Value) -> Result<Value> {
                 out.anchors = new.anchors;
                 out.info.vert_width = new.info.vert_width;
                 out.info.vert_origin = new.info.vert_origin;
+                let weights = source_weights(font, &sources, &location, &options).unwrap_or_default();
+                glyphcraft_interp::marks::put_back(&mut out, &super::special_layers::with_a_part(glyph, &weights));
                 replaced.push((name.clone(), out));
             }
             Err(e) => skip(e.to_string()),
