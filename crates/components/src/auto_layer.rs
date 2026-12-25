@@ -15,7 +15,8 @@
 //!   automatic layer whose components all exist holds exactly one component per recipe part, in
 //!   order; until every part exists it holds nothing (pending), and it fills in once the missing
 //!   glyph is added. Positions and width come from automatic alignment, which runs next; the
-//!   alignment of the components is forced, so it places those of every category. It holds
+//!   alignment of the components is forced, so it places those of every category. One in a file whose
+//!   alignment is left to the layer counts as forced there too. It holds
 //!   nothing either while a part leads back to its glyph (a cycle), and fills in once none does.
 //! - A layer is only rewritten when its shapes differ from what the recipe gives, so a layer
 //!   that is already built keeps its components (and the positions alignment gave them).

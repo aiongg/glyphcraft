@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use glyphcraft_model::fc_keys::ANCHOR_EXPRESSIONS;
 use glyphcraft_model::plist::{Dict, Str, Value};
-use glyphcraft_model::{Anchor, Component, Font, Glyph, GlyphTable, Layer, Shape, metric};
+use glyphcraft_model::{Alignment, Anchor, Component, Font, Glyph, GlyphTable, Layer, Shape, metric};
 
 use crate::auto_layer::{AutoRecipe, parse_auto_recipe, set_layer_recipe};
 use crate::expressions::{AnchorExpressions, anchor_expressions, evaluate_glyphs, follow_changes, set_anchor_expressions};
@@ -125,6 +125,25 @@ fn an_automatic_layer_of_punctuation_stands_in_a_row() {
     let built = follow_changes(&base, edit(&base, "aacute", |l| set_layer_recipe(l, Some("a+period+period"))), &built_in()).unwrap();
     let row = [("a".to_string(), 0.0, 0.0), ("period".to_string(), 500.0, 0.0), ("period".to_string(), 720.0, 0.0)];
     assert_eq!((components(&built, "aacute"), built.glyph("aacute").unwrap().layers[0].width), (row.to_vec(), 940.0));
+
+    // One from a file has its alignment left to the layer, and follows its bases all the same.
+    let from_file = edit(&built, "aacute", |l| {
+        for shape in &mut l.shapes {
+            if let Shape::Component(c) = shape {
+                c.info.alignment = Alignment::Default;
+            }
+        }
+    });
+    for (by_hand, places, width) in [(false, [0.0, 510.0, 730.0], 950.0), (true, [0.0, 510.0, 720.0], 730.0)] {
+        let start = edit(&from_file, "aacute", |l| {
+            if let (true, Some(Shape::Component(c))) = (by_hand, l.shapes.last_mut()) {
+                c.info.alignment = Alignment::Disabled;
+            }
+        });
+        let wider = follow_changes(&start, edit(&start, "a", |l| l.width = 510.0), &built_in()).unwrap();
+        let at: Vec<f64> = components(&wider, "aacute").iter().map(|c| c.1).collect();
+        assert_eq!((at, wider.glyph("aacute").unwrap().layers[0].width), (places.to_vec(), width), "the last one by hand: {by_hand}");
+    }
 }
 
 /// The recipe of `x` names `p`, which holds `r`. While `r` holds `x` the layer holds nothing; it follows when `r`, which the

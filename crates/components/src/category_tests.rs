@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use glyphcraft_model::{Alignment, Component, ComponentInfo, Font, Glyph, metric};
+use glyphcraft_model::{Alignment, Component, ComponentInfo, Font, Glyph, Shape, metric};
 
 use crate::align::{align_layer, beside_the_rest, derives_width, released_components};
 use crate::align_tests::{M, composite, drawn, font, letter_a, part, part_at, pos, with_info};
@@ -126,6 +126,8 @@ fn punctuation_of_real_fonts_keeps_its_place() {
         ("six.tf", vec![part_at("six", 15.0, 0.0)]),
         ("six.sc.tosf", vec![part_at("six", 15.0, 0.0)]),
     ];
+    // The font says so: the glyph data counts a fraction as a number.
+    all.iter_mut().filter(|g| g.name == "fraction").for_each(|g| g.info.category = Some("Symbol".into()));
     all.extend(stay.iter().map(|(name, parts)| made_of(name, parts.clone())));
     // These follow, one of them raised.
     all.extend([made_of("n.subs", vec![part_at("n", 9.0, -150.0)]), made_of("six.sinf", vec![part_at("six", 9.0, -150.0)])]);
@@ -224,9 +226,48 @@ fn a_new_category_or_name_decides_what_the_next_alignment_places() {
     assert_eq!(out.glyph("six.tf").unwrap().layers[0].width, OWN, "a tabular figure has a width of its own");
 }
 
+/// What gave a lone number a width of its own is taken away: a width typed in its stead and the place stay, for good.
+#[test]
+fn a_number_that_loses_its_own_width_is_placed_by_hand() {
+    let six = || drawn("six", 580.0, (10.0, 0.0, 570.0, 700.0), &[]);
+    let with = |name: &str, width: f64, key: fn(&mut Glyph)| {
+        let mut g = made_of(name, vec![part_at("six", 9.0, 40.0)]);
+        g.layers[0].width = width;
+        key(&mut g);
+        g
+    };
+    let bare = |_: &mut Glyph| ();
+    let width: fn(&mut Glyph) = |g| g.info.metrics_keys.width = Some("=670".into());
+    let side: fn(&mut Glyph) = |g| g.layers[0].info.metrics_keys.left = Some("=n".into());
+    let offset: fn(&mut Glyph) = |g| g.info.metrics_keys.right = Some("=+10".into());
+    let held = ((9.0, 40.0), 600.0, Alignment::Disabled);
+    let cases = [
+        ("the width key", with("six.wide", 670.0, width), with("six.wide", 600.0, bare), held),
+        ("the only side key", with("six.wide", 670.0, side), with("six.wide", 600.0, bare), held),
+        ("a key for another", with("six.wide", 670.0, width), with("six.wide", 600.0, side), ((9.0, 40.0), 600.0, Alignment::Default)),
+        ("an offset for the key", with("six.wide", 670.0, width), with("six.wide", 600.0, offset), ((0.0, 40.0), 590.0, Alignment::Default)),
+        ("the name", with("six.tf", 600.0, bare), with("six.alt", 600.0, bare), held),
+        ("nothing", with("six.alt", 600.0, bare), with("six.alt", 610.0, bare), ((0.0, 40.0), 580.0, Alignment::Default)),
+    ];
+    for (what, before, after, wanted) in cases {
+        let name = after.name.clone();
+        let out = realign(&font(vec![six(), before]), font(vec![six(), after]), &built_in()).unwrap();
+        let l = &out.glyph(&name).unwrap().layers[0];
+        let Shape::Component(c) = &l.shapes[0] else { panic!("a component") };
+        assert_eq!((pos(l, 0), l.width, c.info.alignment), wanted, "{what}");
+        // The next edit of the base finds it as it is.
+        let mut wider = out.clone();
+        wider.glyphs.get_mut("six").unwrap().layers[0].width = 700.0;
+        let next = realign(&out, wider, &built_in()).unwrap();
+        let follows = wanted.0.0 == 0.0;
+        assert_eq!(next.glyph(&name).unwrap().layers[0].width != wanted.1, follows, "{what}: after an edit of the base");
+    }
+}
+
 /// What is added and not aligned begins where the layer ends.
 #[test]
 fn added_parts_stand_beside_the_rest() {
+    use Alignment::Forced;
     let mut f = font(vec![
         letter_a(),
         drawn("period", 200.0, (50.0, 0.0, 150.0, 100.0), &[]),
@@ -236,6 +277,9 @@ fn added_parts_stand_beside_the_rest() {
         made_of("word", vec![part("A"), part("acutecomb"), part("period"), part("A"), part("acutecomb")]),
         made_of("AA", vec![part("A"), part("A")]),
         made_of("byhand", vec![at(part_at("A", 10.0, 0.0), Alignment::Disabled), part("period")]),
+        made_of("ellipsis", vec![at(part("period"), Forced), at(part_at("period", 200.0, 0.0), Forced), part("period"), part("period")]),
+        made_of("Aellipsis", vec![at(part("A"), Forced), part("period"), part("A")]),
+        made_of("ended", vec![at(part("A"), Forced), part_at("period", 600.0, 0.0), part("A")]),
     ]);
     let after = |f: &Font, glyph: &str, from: usize| {
         let g = f.glyph(glyph).unwrap();
@@ -247,6 +291,13 @@ fn added_parts_stand_beside_the_rest() {
     assert_eq!(after(&f, "word", 0), Some((vec![0.0, 0.0, 600.0, 800.0, 800.0], 1400.0)), "each accent goes to its letter");
     assert_eq!(after(&f, "AA", 1), None, "alignment places letters");
     assert_eq!(after(&f, "byhand", 1), None);
+    // Alignment gives the width: what is added joins the row, and stays in it.
+    assert_eq!(after(&f, "ellipsis", 2), Some((vec![0.0, 200.0, 400.0, 600.0], 800.0)));
+    assert_eq!(after(&f, "Aellipsis", 1), Some((vec![0.0, 600.0, 800.0], 1400.0)), "the letter after the period too");
+    let g = f.glyph("Aellipsis").unwrap();
+    let joined = beside_the_rest(&f, &built_in(), g, &g.layers[0], 1).unwrap();
+    assert!(joined.shapes.iter().all(|s| matches!(s, Shape::Component(c) if c.info.alignment == Forced)));
+    assert_eq!(after(&f, "ended", 2), Some((vec![0.0, 600.0, 800.0], OWN)), "behind the last part, and the width stays");
     // The font leaves everything to the person.
     Arc::make_mut(&mut f.info).settings.disables_automatic_alignment = Some(true);
     assert_eq!(after(&f, "dots", 0), None);

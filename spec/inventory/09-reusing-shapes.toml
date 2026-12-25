@@ -74,7 +74,7 @@ ref = "Reusing Shapes › Components › Building Composites"
 status = "handbook"
 notes = "Video \"Design Amazing Fonts | The Best Beginners tutorial to Glyphs 3 and Type Design\" (channel of playlist PLcxk4zxYs459_dJ3WFzEkjdVFjd3sEWp8, https://www.youtube.com/watch?v=VGe96Qjlvvc; it shows Glyphs 3, not Glyphs 4), 11:42–11:51: the canvas context menu offers Add Component…, which opens a search field titled Choose Component at the bottom of the window; typing O and confirming adds O as a component, drawn filled without nodes. Not shown: the Glyph menu, Cmd+Shift+C, lookup by Unicode value."
 guesses = [
-  "The component is appended after every other shape, and the layer's automatic alignment places it; one that alignment leaves in its place begins where the layer ends (`components.autoAlignMixed`), and on a layer with something drawn or placed by hand it stands at offset zero; on a layer with paths a mark is put on the layer's anchor once and is free to move from there; a component that would make the glyph contain itself is refused; adding a component in the reference app settles it.",
+  "The component is appended after every other shape, and the layer's automatic alignment places it; one that alignment leaves in its place begins where the layer ends or joins a forced row (`components.autoAlignMixed`), and on a layer with something drawn or placed by hand it stands at offset zero; on a layer with paths a mark is put on the layer's anchor once and is free to move from there; a component that would make the glyph contain itself is refused; adding a component in the reference app settles it.",
 ]
 
 [[command]]
@@ -916,6 +916,7 @@ guesses = [
   "A category of the designer's own counts like punctuation, since no source has a component of one.",
   "A mark decided by the layer that finds no anchor releases the letters beside it, so the width is the designer's: in 21 of 209 sources the width is not the letter's.",
   "A component added to a layer without anything placed by hand, and that alignment leaves in its place, begins where the layer ends, and the layer grows by its width. A mark goes to the letter added with it, else to the left edge.",
+  "Where alignment gives the layer its width, as in an ellipsis of forced periods, such a component joins the row: its alignment is forced. Behind a row that a component placed by hand has ended it begins where the last component ends, and the width stays that of the row.",
 ]
 observe = [
   "Build `Aacute` from `A` and `acutecomb`, choose Disable Automatic Alignment on the accent only, then change the right sidebearing of `A`: note whether the width of `Aacute` follows.",
@@ -999,6 +1000,7 @@ guesses = [
   "Alignment 3 gives horizontal-only alignment to any component; it stands at the left edge at any height, also in an italic, since no source has a raised one there.",
   "A raised letter in an italic stands on the slant as a number does; no source has one.",
   "A number decided by the layer keeps its place and the width is the designer's when the composite has a metrics key other than an offset such as =+10, or when a part of its name after a period is tf, tosf, tnum or full; tnum has no example in the sources.",
+  "A number that loses that key or that part of the name gets its alignment turned off, so that it keeps its place and the width that was typed; with an offset key in place of the other key it follows its base.",
 ]
 
 [[behavior]]

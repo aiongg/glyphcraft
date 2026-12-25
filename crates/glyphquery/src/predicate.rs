@@ -23,7 +23,7 @@ use std::borrow::Cow;
 use std::fmt;
 
 use glyphcraft_cff::BoundsPen;
-use glyphcraft_components::align::{aligned_components, derives_width};
+use glyphcraft_components::align::{aligned_components_cached, derives_width_cached};
 use glyphcraft_geom::{PathSeg, Point};
 use glyphcraft_glyphdata::is_blank;
 use glyphcraft_model::{Glyph, GlyphProps, Layer, Shape};
@@ -340,7 +340,7 @@ pub enum Flag {
     /// Smart-glyph properties or pole layers.
     IsSmartGlyph,
     Locked,
-    /// Every master layer takes its width from automatic alignment ([`derives_width`]).
+    /// Every master layer takes its width from automatic alignment ([`derives_width_cached`]).
     HasAlignedWidth,
 }
 
@@ -784,9 +784,9 @@ fn text(t: Option<&str>) -> Val<'_> {
     Val::Text(t.map(Cow::Borrowed))
 }
 
-/// Whether `glyph`'s layer `layer` has a component that automatic alignment places ([`aligned_components`]).
+/// Whether `glyph`'s layer `layer` has a component that automatic alignment places ([`aligned_components_cached`]).
 fn layer_aligned(env: &Env, glyph: &Glyph, layer: &Layer) -> bool {
-    !aligned_components(env.font, env.data, glyph, layer).is_empty()
+    !env.aligning(|cache| aligned_components_cached(env.font, glyph, layer, cache)).is_empty()
 }
 
 fn flag(f: Flag, g: &Glyph, env: &Env) -> bool {
@@ -826,7 +826,7 @@ fn flag(f: Flag, g: &Glyph, env: &Env) -> bool {
         Flag::Locked => g.info.locked,
         Flag::HasAlignedWidth => {
             let mut masters = g.layers.iter().filter(|l| l.is_master_layer()).peekable();
-            masters.peek().is_some() && masters.all(|l| derives_width(env.font, env.data, g, l))
+            masters.peek().is_some() && masters.all(|l| env.aligning(|cache| derives_width_cached(env.font, g, l, cache)))
         }
     }
 }

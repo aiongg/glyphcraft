@@ -4,7 +4,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use glyphcraft_components::AnchorCache;
-use glyphcraft_components::align::derives_width_cached;
+use glyphcraft_components::align::{asks_for_width, derives_width_cached};
 use glyphcraft_geom::Rect;
 use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::{Font, Glyph, Layer, MAX_COMPONENT_DEPTH, Shape};
@@ -42,6 +42,11 @@ pub enum EvalError {
     NoLayer(String),
     #[error("glyph `{0}` is empty here, so it has no sidebearing")]
     Empty(String),
+    /// An offset key on a layer whose components automatic alignment leaves in their place.
+    #[error(
+        "automatic alignment leaves the components of `{0}` in their place, so there is no value to add to: type a number, or force their alignment"
+    )]
+    NothingToOffset(String),
     #[error("the key divides by zero")]
     DivisionByZero,
     #[error("the key's references lead back to it")]
@@ -85,7 +90,8 @@ pub fn centres_in_width(font: &Font, glyph: &Glyph, layer: &Layer, field: Field)
 
 /// The value of the key that applies to `field` of layer `layer` of `glyph`; `None` when no key
 /// applies, which includes a field that automatic alignment derives ([`crate::aligned`]): there
-/// alignment sets the metric, and applies an offset key itself. `data` is the document's glyph data.
+/// alignment sets the metric, and applies an offset key itself. Nor does an offset key apply where alignment leaves the
+/// components in their place. `data` is the document's glyph data.
 pub fn evaluate(font: &Font, data: &GlyphData, glyph: &str, layer: &str, field: Field) -> Result<Option<f64>, EvalError> {
     evaluate_with(font, data, None, glyph, layer, field)
 }
@@ -106,7 +112,10 @@ pub fn evaluate_with(
     }
     let Some((scope, text)) = effective_key(g, l, field) else { return Ok(None) };
     let key = parse_stored(text, scope, field, |n| font.glyph(n).is_some())?;
-    Ctx::new(font, data).interpolating(interp).value(g, l, field, &key).map(Some)
+    match Ctx::new(font, data).interpolating(interp).value(g, l, field, &key) {
+        Err(EvalError::NothingToOffset(_)) => Ok(None),
+        value => value.map(Some),
+    }
 }
 
 /// The value `key` gives in `field` of layer `layer` of `glyph`, whatever key is stored there.
@@ -374,6 +383,12 @@ impl<'a> Ctx<'a> {
         *self.derived.entry(address(layer)).or_insert_with(|| derives_width_cached(font, glyph, layer, anchors))
     }
 
+    /// Whether `field` of `glyph`'s layer `layer` would be derived if alignment did not leave the components in their place: an
+    /// offset key there has no value to add to ([`asks_for_width`]).
+    fn nothing_to_offset(&mut self, glyph: &Glyph, layer: &Layer, field: Field) -> bool {
+        is_derived_field(field) && asks_for_width(self.font, layer) && !self.derived_field(glyph, layer, field)
+    }
+
     /// Whether `layer`'s master shows its own metrics ([`metrics_source`]).
     pub(crate) fn own_metrics(&mut self, layer: &Layer) -> bool {
         let font = self.font;
@@ -513,6 +528,7 @@ impl<'a> Ctx<'a> {
     pub(crate) fn value(&mut self, glyph: &Glyph, layer: &Layer, field: Field, key: &Key) -> Result<f64, EvalError> {
         self.check_chain(glyph, layer, field, key)?;
         let raw = match &key.body {
+            Body::Signed(_) if self.nothing_to_offset(glyph, layer, field) => return Err(EvalError::NothingToOffset(glyph.name.clone())),
             Body::Constant(v) | Body::Signed(v) => *v,
             Body::SelfMirror => {
                 let v = self.metric(glyph, layer, field.opposite());

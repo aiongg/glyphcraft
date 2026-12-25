@@ -15,6 +15,10 @@
 //!   the out-of-sync scan does not list it, and Update Metrics leaves the metric alone.
 //!
 //! The top and bottom sidebearings are not derived; their keys work as on any layer.
+//!
+//! Where the alignment of the first component is on but leaves it in its place, as a period, the metrics are the
+//! designer's and keys apply, except an offset key: there is no derived value to add to, so it gives none. On a
+//! layer whose first component has its alignment off `=+18` is the number 18.
 
 use glyphcraft_components::align;
 use glyphcraft_model::glyphdata::GlyphData;

@@ -28,6 +28,8 @@
 //!   layers follow whose only component stands above or below the baseline, `leaning_layers`), and the
 //!   alignment setting and Propagate Anchors (every layer follows).
 //! - Locked glyphs are skipped: a lock keeps the glyph's drawing as it is.
+//! - A number alone on its layer that a metrics key or the name of its glyph kept in its place, and that has lost it, gets its
+//!   alignment turned off ([`hold_freed_numbers`]): what the change left, such as a width typed over the key, stays.
 //! - The dependency order is worked out for the affected glyphs only, from an index of each base
 //!   glyph's users. The index of the last glyph tables seen is kept per thread and brought up to
 //!   date from the glyphs that differ, so one edit costs a pointer comparison over the glyphs
@@ -40,10 +42,10 @@ use std::sync::Arc;
 
 use glyphcraft_geom::{BezPath, Shape as _};
 use glyphcraft_glyphdata::GlyphData;
-use glyphcraft_model::{Component, Font, Glyph, GlyphTable, Layer, Master, Shape, Transform};
+use glyphcraft_model::{Alignment, Component, Font, Glyph, GlyphTable, Layer, Master, Shape, Transform};
 
 use crate::ComponentsError;
-use crate::align::{align_layer_cached, alignment_off, find_layer, lone_lean, plan_layer};
+use crate::align::{align_layer_cached, alignment_off, find_layer, freed_number, lone_lean, plan_layer};
 use crate::propagate::{AnchorCache, BaseRead, base_read, propagate_anchors_enabled};
 
 /// The width and sidebearings automatic alignment gives a layer.
@@ -626,6 +628,8 @@ pub fn realign(old: &Font, new: Font, data: &GlyphData) -> Result<Font, Componen
 /// [`realign`] with the glyphs that changed since `old` already known (in the order
 /// [`changed_glyphs`] gives them), so the font is not compared glyph by glyph again.
 pub(crate) fn realign_known(old: &Font, new: Font, data: &GlyphData, changed: &[String]) -> Result<Font, ComponentsError> {
+    let renamed = renamed_glyphs(old, &new, changed);
+    let new = hold_freed_numbers(old, new, data, changed, &renamed);
     let reach = reach(old, &new);
     if reach == Reach::Everything {
         let all: Vec<String> = new.glyphs.iter().map(|g| g.name.clone()).collect();
@@ -651,6 +655,48 @@ pub(crate) fn realign_known(old: &Font, new: Font, data: &GlyphData, changed: &[
         return Ok(new);
     }
     realign_on(new, data, &glyphs, Scope { changes: Some(&changes), intermediate, before: lost.then_some(old) })
+}
+
+/// New name → old name of the glyphs that a change renamed.
+type Renamed = HashMap<String, String>;
+
+/// The glyphs among `changed` that `old` has under another name. A rename keeps a glyph's position in the table.
+fn renamed_glyphs(old: &Font, new: &Font, changed: &[String]) -> Renamed {
+    let added = changed.iter().filter(|name| old.glyph(name).is_none());
+    added
+        .filter_map(|name| {
+            let was = old.glyphs.as_arcs().get(new.glyphs.position(name)?)?;
+            new.glyph(&was.name).is_none().then(|| (name.clone(), was.name.clone()))
+        })
+        .collect()
+}
+
+/// `new` with the numbers placed by hand that lost what kept them in their place since `old` ([`freed_number`]).
+fn hold_freed_numbers(old: &Font, mut new: Font, data: &GlyphData, changed: &[String], renamed: &Renamed) -> Font {
+    if alignment_off(&new) {
+        return new;
+    }
+    for name in changed {
+        let (Some(was), Some(now)) = (old.glyph(renamed.get(name).unwrap_or(name)), new.glyph(name)) else { continue };
+        if Arc::ptr_eq(was, now) {
+            continue;
+        }
+        let freed = now.layers.iter().enumerate().filter_map(|(k, layer)| {
+            let before = was.layers.iter().find(|l| l.id == layer.id)?;
+            Some((k, freed_number(data, (old, was, before), (&new, now, layer))?))
+        });
+        let freed: Vec<(usize, usize)> = freed.collect();
+        if freed.is_empty() {
+            continue;
+        }
+        let Ok(mut glyph) = new.glyph_mut(name) else { continue };
+        for (k, shape) in freed {
+            if let Some(Shape::Component(c)) = glyph.layers.get_mut(k).and_then(|l| l.shapes.get_mut(shape)) {
+                c.info.alignment = Alignment::Disabled;
+            }
+        }
+    }
+    new
 }
 
 /// The layers of `new` whose only component a change of the italic angle, or of the grid it is rounded to, brings to
