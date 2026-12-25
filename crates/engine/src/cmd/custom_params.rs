@@ -355,8 +355,8 @@ pub(super) fn hidden_records(before: &Font, font: &Font, scope: Scope) -> Vec<St
         return Vec::new();
     }
     let prevents = |_: &Properties, params: &Params| params.0.iter().any(|p| !p.disabled && p.name == PREVENT_NAME);
-    let kinds: [(&str, &dyn Fn(&Properties, &Params) -> bool); 2] =
-        [("name records and other languages of its names", &states_records), ("`Prevent Name ID` rows", &prevents)];
+    #[allow(clippy::type_complexity)]
+    let kinds: [(&str, &dyn Fn(&Properties, &Params) -> bool); 2] = [("name records", &states_records), ("`Prevent Name ID` rows", &prevents)];
     let mut out = Vec::new();
     for (what, states) in kinds {
         if !states(&font.info.properties, &font.info.params) {
@@ -365,10 +365,15 @@ pub(super) fn hidden_records(before: &Font, font: &Font, scope: Scope) -> Vec<St
         let was =
             |m: &glyphcraft_model::Master| before.masters.iter().find(|old| old.id == m.id).is_some_and(|old| states(&old.properties, &old.params));
         let first = font.masters.iter().filter(|m| states(&m.properties, &m.params) && !was(m));
-        let named: Vec<String> = first.map(|m| format!("`{}`", font.master_label(m))).take(MAX_NAMED_MASTERS).collect();
-        if !named.is_empty() {
-            out.push(format!("here a master's {what} take the place of the font's, which no longer count in {}", named.join(", ")));
+        let mut named: Vec<String> = first.map(|m| format!("`{}`", font.master_label(m))).collect();
+        let (count, more) = (named.len(), named.len().saturating_sub(MAX_NAMED_MASTERS));
+        if more > 0 {
+            named.truncate(MAX_NAMED_MASTERS);
+            named.push(format!("{more} more"));
         }
+        let Some(last) = named.pop() else { continue };
+        let masters = if named.is_empty() { last } else { format!("{} and {last}", named.join(", ")) };
+        out.push(format!("{masters} now {} own {what} instead of the font's.", glyphcraft_model::noun(count, "uses its", "use their")));
     }
     out
 }

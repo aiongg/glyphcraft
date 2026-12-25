@@ -236,6 +236,29 @@ fn a_glyph_table_keeps_and_renames_the_listed_glyphs() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// What a table's renames do not reach is in the warnings.
+#[test]
+fn a_glyph_table_names_what_keeps_an_old_name() {
+    use glyphcraft_model::Param;
+    use glyphcraft_model::plist::{Str, Value};
+    let dir = scratch("table-still-used");
+    let mut font = two_masters();
+    Arc::make_mut(&mut font.info).params.0.push(Param::new("Remove Glyphs", Value::String(Str::new("A"))));
+    let input = saved(&dir, &font);
+    let warnings = |output: &str| {
+        let table = json!([
+            {"source": ".notdef", "output": ".notdef", "x": 0, "y": 0},
+            {"source": "A", "output": output, "x": 0, "y": 0}
+        ]);
+        run(&input, &dir.join("out.glyphcraft"), json!({"glyphTable": table})).unwrap()["warnings"].clone()
+    };
+    assert!(!warnings("A").to_string().contains("old glyph names"));
+    let told = warnings("Alpha");
+    let line = json!("old glyph names still in use; change them by hand: A (parameter `Remove Glyphs`)");
+    assert!(told.as_array().unwrap().contains(&line), "{told}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// Shifting `A` rewrites the offset of `B`, which the table does not list.
 #[test]
 fn a_glyph_table_counts_only_changed_glyphs_that_it_writes() {

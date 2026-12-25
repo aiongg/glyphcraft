@@ -12,7 +12,7 @@
 //! | a number value | `$name` and the expressions of `${…}` |
 //!
 //! The code is read as tokens. Comments, quoted text and anonymous blocks stay as they are.
-//! Included files are not read. Two places beside the entries hold feature code:
+//! Included files belong to whoever wrote them: they are only reported ([`glyphs_in_files`]). Two places beside the entries hold feature code:
 //!
 //! - A UFO master's own `features.fea` ([`crate::per_master`]) follows like an entry while it
 //!   counts, and goes on counting.
@@ -22,7 +22,7 @@ use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::sync::Arc;
 
-use glyphcraft_model::{Features, Font, GlyphReference, Snippet};
+use glyphcraft_model::{Features, Font, GlyphReference, Snippet, shown_name};
 
 use crate::glyph_refs::{Form, Kind, Renamer, Rewritten, Tok, text, tokenize, words};
 use crate::per_master::{MasterCode, master_code, set_own};
@@ -127,7 +127,7 @@ pub fn rename_in_code(font: &mut Font, subject: &Subject, mut scope: Scope) -> R
         for kind in [EntryKind::Prefix, EntryKind::Class, EntryKind::Feature] {
             let form = if kind == EntryKind::Class { Form::Members } else { Form::Statements };
             for s in group_mut(&mut features, kind) {
-                let place = format!("{} `{}`", kind_name(kind), s.name);
+                let place = format!("{} `{}`", kind_name(kind), shown_name(&s.name));
                 let rewrite = match scope {
                     Scope::Nothing => false,
                     Scope::HandWritten => !s.automatic,
@@ -174,6 +174,40 @@ pub fn rename_in_code(font: &mut Font, subject: &Subject, mut scope: Scope) -> R
     Ok(uses)
 }
 
+/// Where `files`, the names and texts of the files the code includes, name a glyph of `map` (old name → new name), as
+/// [`CodeUses::still_used`] says it. `known` holds every glyph name before the rename.
+pub fn glyphs_in_files<'f>(
+    files: impl IntoIterator<Item = (&'f str, &'f str)>,
+    known: &HashSet<&str>,
+    map: &HashMap<&str, &str>,
+) -> Vec<GlyphReference> {
+    let mut renamer = Renamer::new(known, map);
+    let mut uses = CodeUses::default();
+    for (name, code) in files {
+        let found = renamer.rewrite(code, Form::Statements);
+        uses.note(found.renamed, found.still_used, code, &format!("included file `{}`", shown_name(name)), false);
+    }
+    uses.still_used
+}
+
+/// Whether `place`, out of a list of the places that still use an old name, is an entry that Update writes, which then has
+/// the new one.
+pub fn is_automatic(features: &Features, place: &str) -> bool {
+    let mut automatic = None;
+    for kind in [EntryKind::Prefix, EntryKind::Class, EntryKind::Feature] {
+        let Some(rest) = place.strip_prefix(kind_name(kind)).and_then(|rest| rest.strip_prefix(" `")) else { continue };
+        let of_place = |s: &&Snippet| {
+            rest.strip_prefix(shown_name(&s.name))
+                .and_then(|rest| rest.strip_prefix('`'))
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with(", line"))
+        };
+        for entry in group(features, kind).iter().filter(of_place) {
+            automatic = Some(automatic.unwrap_or(true) && entry.automatic);
+        }
+    }
+    automatic == Some(true)
+}
+
 fn group(f: &Features, kind: EntryKind) -> &[Snippet] {
     match kind {
         EntryKind::Prefix => &f.prefixes,
@@ -204,15 +238,21 @@ impl CodeUses {
         if result.too_large && rewrite && scope == Scope::HandWritten {
             return Err(format!("{place}: the code is longer than {MAX_ENTRY_BYTES} bytes, or would be with the new name"));
         }
-        let found = if rewrite { &mut self.updated } else { &mut self.still_used };
+        self.note(result.renamed, result.still_used, code, place, rewrite);
+        Ok(if rewrite { result.code } else { None })
+    }
+
+    /// Lists the names found in `code`: those `renamed`, each with its byte offset, which are written anew when `rewritten`,
+    /// and those it may `still` use.
+    fn note(&mut self, renamed: Vec<(String, usize)>, still: Vec<String>, code: &str, place: &str, rewritten: bool) {
+        let found = if rewritten { &mut self.updated } else { &mut self.still_used };
         let mut listed: HashSet<String> = HashSet::new();
-        for (name, lines) in lines_of(code, result.renamed) {
+        for (name, lines) in lines_of(code, renamed) {
             found.push(GlyphReference { name: name.clone(), place: format!("{place}, {lines}") });
             listed.insert(name);
         }
-        let left = result.still_used.into_iter().filter(|n| rewrite || !listed.contains(n));
+        let left = still.into_iter().filter(|n| rewritten || !listed.contains(n));
         self.still_used.extend(left.map(|name| GlyphReference { name, place: place.to_string() }));
-        Ok(if rewrite { result.code } else { None })
     }
 }
 
@@ -380,7 +420,7 @@ impl Label<'_> {
         }
         for kind in [EntryKind::Prefix, EntryKind::Class, EntryKind::Feature] {
             if let Some(e) = group(features, kind).iter().find(|e| self.defines(name, &e.code)) {
-                return Some(format!("the {} `{}`", kind_name(kind), e.name));
+                return Some(format!("the {} `{}`", kind_name(kind), shown_name(&e.name)));
             }
         }
         let (index, _) = own.iter().find(|(_, code)| self.defines(name, code))?;
@@ -469,7 +509,10 @@ impl Label<'_> {
                     in_code && (!found.renamed.is_empty() || !found.still_used.is_empty())
                 };
                 if by_name || in_code() {
-                    out.push(GlyphReference { name: self.from.to_string(), place: format!("parameter `{}` of instance `{}`", p.name, i.name) });
+                    out.push(GlyphReference {
+                        name: self.from.to_string(),
+                        place: format!("parameter `{}` of instance `{}`", shown_name(&p.name), shown_name(&i.name)),
+                    });
                 }
             }
         }

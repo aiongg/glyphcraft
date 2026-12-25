@@ -4,7 +4,9 @@ use glyphcraft_model::{Orientation, PerAxis, Transform};
 mod as_read;
 mod other_version;
 mod package_files;
+mod read_back;
 mod unread_items;
+mod version_change;
 
 const V3: &str = "{
 .appVersion = \"3343\";
@@ -748,7 +750,7 @@ fn version_2_holds_properties_and_palettes_in_its_own_forms() {
     }
     let lost = info_losses(&font);
     for expected in [
-        "property `licenses`: languages other than the default (1)",
+        "property `licenses`: values other than the default one (1)",
         "property `styleNames` (no key in format version 2)",
         "instance `Bold`: property `designers` (no parameter in format version 2)",
     ] {
