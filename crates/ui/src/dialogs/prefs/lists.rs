@@ -307,7 +307,7 @@ pub fn languages(ui: &mut Ui, model: &Model, sent: &mut Vec<Msg>) {
     });
     let look = Look::of(ui);
     ui.painter().hline(list.x_range(), below_search - 0.5, look.rule());
-    column(ui, contents, "prefs.languages.contents", |ui| languages::contents(ui, all, searched.shown, sent));
+    column(ui, contents, "prefs.languages.contents", |ui| languages::contents(ui, all, searched.shown, true, sent));
 
     let (above, below) = above_foot(Rect::from_min_max(pos2(list.left(), below_search.min(list.bottom())), list.max));
     let language = |nth: usize| searched.places.get(nth).and_then(|at| all.languages.get(*at));
