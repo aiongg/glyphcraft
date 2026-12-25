@@ -43,8 +43,9 @@ use glyphcraft_geom::{Affine, BezPath, Point};
 
 use glyphcraft_glyphdata::GlyphData;
 
+use crate::master_lists::{FAMILY_NAMES, SELECTION_FLAGS, Stated, default_text, merged_names, remove_default, states_records};
 use crate::param_names::{self, ParamKey, STYLE_FLAGS, canonical_params};
-use crate::{AlignmentZone, Font, Glyph, Layer, Master, ModelError, Params, Properties, Shape, SourceFormat, metric, param_flag};
+use crate::{AlignmentZone, Font, Glyph, Layer, Master, ModelError, Params, Properties, PropertyValue, Shape, SourceFormat, metric, param_flag};
 
 /// The parameter that keeps source glyph names in compiled fonts.
 pub const DONT_USE_PRODUCTION_NAMES: &str = "Don't use Production Names";
@@ -386,8 +387,12 @@ impl Font {
         if ufo_instance && !lone {
             // fontmake's instancer takes the default source's information and interpolates its
             // numbers; at a master, the numbers are that master's. So are the lists of blue values and
-            // stem widths, which the instancer interpolates too.
-            let own = |p: &&crate::Param| matches!(p.value, glyphcraft_plist::Value::Number(_)) || crate::HINT_LISTS.contains(&p.name.as_str());
+            // stem widths, which the instancer interpolates too. The flags of `fsSelection` are numbers here only:
+            // the file states a list of bits, which comes from the default source.
+            let own = |p: &&crate::Param| {
+                let number = matches!(p.value, glyphcraft_plist::Value::Number(_)) && !SELECTION_FLAGS.contains(&p.name.as_str());
+                number || crate::HINT_LISTS.contains(&p.name.as_str())
+            };
             let mut numbers = Params(master.params.0.iter().filter(own).cloned().collect());
             for name in crate::HINT_LISTS {
                 let of = self.hint_list_master(master, name);
@@ -395,9 +400,13 @@ impl Font {
                     numbers.0.extend(of.params.0.iter().filter(|p| p.name == name).cloned());
                 }
             }
-            overlay(&mut properties, &mut params, &Properties::default(), &numbers);
+            overlay(&mut properties, &mut params, &Properties::default(), &numbers, false);
         } else {
-            overlay(&mut properties, &mut params, &master.properties, &master.params);
+            let whole = is_ufo_family(self.source.format);
+            if whole {
+                notes.extend(crate::master_lists::taken_over(self, master));
+            }
+            overlay(&mut properties, &mut params, &master.properties, &master.params, whole);
         }
         if ufo_instance {
             // The embedding type is copied from the default source, so its file decides.
@@ -425,7 +434,7 @@ impl Font {
                     }
                 }
             }
-            overlay(&mut properties, &mut params, &inst.properties, &inst.params);
+            overlay(&mut properties, &mut params, &inst.properties, &inst.params, false);
         }
         if instance.is_some() || master.params.get(STYLE_FLAGS).is_none() {
             params.remove(STYLE_FLAGS);
@@ -754,15 +763,6 @@ const NAME_PARAMS: [(&str, &str); 8] = [
     ("versionString", "versionString"),
 ];
 
-/// Parameters that set an `fsSelection` bit. glyphsLib adds the bit for the font's parameter and
-/// for the master's, and never clears it: a master's that is off leaves the font's on (fontc
-/// reads the font's only, which gives the same bit).
-const SELECTION_PARAMS: [&str; 2] = ["Use Typo Metrics", "Has WWS Names"];
-
-/// Parameters a master's or instance's own add to the font's instead of replacing them, as
-/// glyphsLib adds the name records of every level together.
-const ADDED_PARAMS: [&str; 2] = ["Name Table Entry", "Prevent Name ID"];
-
 /// Whether a parameter's value is on, read as the compiler reads it ([`crate::param_flag`]).
 fn is_on(v: &glyphcraft_plist::Value) -> bool {
     crate::param_flag(v).unwrap_or(false)
@@ -771,10 +771,20 @@ fn is_on(v: &glyphcraft_plist::Value) -> bool {
 /// Puts `own` properties and enabled parameters in place of those of the same key or name, in
 /// any spelling ([`crate::param_names`]; `params` is under catalogue names already). An
 /// own parameter of [`NAME_PARAMS`] also takes the place of the property it holds, as glyphsLib
-/// writes a master's parameters over the font's names; one of [`SELECTION_PARAMS`] that is off
-/// does not replace one that is on; one of [`ADDED_PARAMS`] is added after the others.
-fn overlay(properties: &mut Properties, params: &mut Params, own_properties: &Properties, own_params: &Params) {
-    for p in &own_properties.0 {
+/// writes a master's parameters over the font's names, and a `familyName` that of the family name for all languages.
+///
+/// The lists that a font states in several parameters follow [`crate::master_lists`]. `whole`: the own
+/// ones are those of a master of a UFO or a designspace, whose lists take the place of the font's.
+/// Otherwise the rows of [`crate::master_lists::ADDED_PARAMS`] are added after the others, and a flag of
+/// `fsSelection` that is off does not replace one that is on: glyphsLib adds the bit for the
+/// font's parameter and for the master's, and never clears it (fontc reads the font's only, which
+/// gives the same bit).
+fn overlay(properties: &mut Properties, params: &mut Params, own_properties: &Properties, own_params: &Params, whole: bool) {
+    let records = whole && states_records(own_properties, own_params);
+    if whole {
+        *properties = merged_names(properties, own_properties, records);
+    }
+    for p in own_properties.0.iter().filter(|_| !whole) {
         match properties.0.iter_mut().find(|q| q.key == p.key) {
             Some(q) => *q = p.clone(),
             None => properties.0.push(p.clone()),
@@ -785,12 +795,22 @@ fn overlay(properties: &mut Properties, params: &mut Params, own_properties: &Pr
             properties.remove(property);
         }
     }
+    // The family name for all languages: a version 4 file has the font's in `familyNames`, an older one in a key of its own.
+    // The other languages stay in both.
+    let names_family = |p: &crate::Param| !p.disabled && p.name == "familyName" && p.value.as_str().is_some_and(|name| !name.is_empty());
+    if own_params.0.iter().any(names_family) && own_properties.get(FAMILY_NAMES).and_then(default_text).is_none() {
+        for p in properties.0.iter_mut().filter(|p| p.key == FAMILY_NAMES) {
+            remove_default(p);
+        }
+        properties.0.retain(|p| p.key != FAMILY_NAMES || !matches!(&p.value, PropertyValue::Localized(values) if values.is_empty()));
+    }
     let own_params = canonical_params(own_params);
-    let on: Vec<&str> = SELECTION_PARAMS.into_iter().filter(|name| params.0.iter().any(|q| q.name == *name && is_on(&q.value))).collect();
-    let kept_on = |p: &crate::Param| on.contains(&p.name.as_str()) && !is_on(&p.value);
+    let stated = Stated::of(own_params.0.iter().filter(|p| !p.disabled).map(|p| p.name.as_str()), whole).with_records(records);
+    let on: Vec<&str> = SELECTION_FLAGS.into_iter().filter(|name| params.0.iter().any(|q| q.name == *name && is_on(&q.value))).collect();
+    let kept_on = |p: &crate::Param| stated.keeps_flags_on() && on.contains(&p.name.as_str()) && !is_on(&p.value);
     let own: Vec<&crate::Param> = own_params.0.iter().filter(|p| !p.disabled && !kept_on(p)).collect();
     let replaced: HashSet<ParamKey<'_>> = own.iter().copied().map(param_names::key).collect();
-    params.0.retain(|p| ADDED_PARAMS.contains(&p.name.as_str()) || !replaced.contains(&param_names::key(p)));
+    params.0.retain(|p| !stated.covers(&p.name) && (stated.adds(&p.name) || !replaced.contains(&param_names::key(p))));
     params.0.extend(own.into_iter().cloned());
 }
 
