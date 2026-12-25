@@ -84,8 +84,8 @@ use crate::{MAX_CACHED_MODELS, MAX_COORDINATE, MAX_GLYPHS, MAX_KERN_PAIRS, MAX_L
 /// The most glyphs one note of the export report names.
 const MAX_NAMED_GLYPHS: usize = 20;
 
-/// Which variation model static instances use (the Font Type setting; a guess on
-/// `fontInfo.fontType`).
+/// Which variation model static instances use (the Font Type setting). Both kinds give the same
+/// result, since no source says how the reference's differ (the guess on `fontInfo.fontType`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ModelKind {
     /// The model anchored at the origin master, as variable fonts use it.

@@ -87,9 +87,11 @@ const USAGE: &str = "\
       conversion and quadratic splines imply (--drop-implied-oncurves: the default).
       --no-subset ignores the Keep Glyphs and Remove Glyphs parameters (--subset: the default).
       --dsig adds an empty DSIG table. --pass-through-tables copies the legacy, bitmap and Apple
-      tables a compiled SOURCE kept when it was opened, while its glyph order is unchanged.
+      tables a compiled SOURCE kept when it was opened, while its glyph order is unchanged;
+      hdmx, LTSH and VDMX only while its outlines and advances are unchanged too.
       --keep-outline-table (-dr) embeds the CFF or CFF2 table of a compiled SOURCE unchanged, in
-      place of the one built from its outlines, while its glyph order is unchanged.
+      place of the one built from its outlines, while its glyph order, outlines and advances
+      are unchanged.
       --device-tables computes hdmx, LTSH and VDMX for each static TrueType font that has
       TrueType instructions, by running its programs at every pixel size up to 255.
       --collection packs the fonts of each format into one collection that stores identical

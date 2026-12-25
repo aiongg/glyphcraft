@@ -1433,6 +1433,7 @@ ref = "Color Fonts › sbix Fonts › Standard Bitmap Graphics"
 status = "handbook"
 guesses = [
   "When a glyph has two iColor layers of one size for a master, the first in the file is exported and the second is reported in a warning. Settled by exporting a glyph with two iColor 64 layers from the reference.",
+  "An intermediate iColor layer, one with coordinates, is never exported and is reported in a warning, since images do not interpolate.",
 ]
 
 [[behavior]]

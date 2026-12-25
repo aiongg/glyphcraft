@@ -24,7 +24,8 @@ use crate::{Component, Font, Glyph, Layer, MAX_COMPONENT_DEPTH, MAX_OUTLINE_ELEM
 
 /// Most components looked at, nested ones included, while one layer's pinned components are drawn.
 pub const MAX_PINNED_VISITS: usize = 4_096;
-/// Most layers a base glyph is interpolated from.
+/// Most layers a base glyph is interpolated from; a component of one with more is not drawn at
+/// its location.
 pub const MAX_LOCATION_SOURCES: usize = 64;
 /// Most nodes drawing the pinned components of one font may add.
 pub const MAX_PINNED_NODES: usize = 5_000_000;
@@ -358,9 +359,15 @@ impl<'a> LocationSources<'a> {
         let masters: Vec<(&str, Vec<f64>)> = font.masters.iter().map(|m| (m.id.as_str(), place(m))).collect();
         // The origin's layer first: its paths give the result its nodes' kinds.
         let mut found: Vec<(&'a Layer, Vec<f64>)> = Vec::new();
+        let mut too_many = false;
         let mut add = |layer: &'a Layer, at: Vec<f64>| {
-            if found.len() < MAX_LOCATION_SOURCES && !found.iter().any(|(_, l)| *l == at) {
+            if found.iter().any(|(_, l)| *l == at) {
+                return;
+            }
+            if found.len() < MAX_LOCATION_SOURCES {
                 found.push((layer, at));
+            } else {
+                too_many = true;
             }
         };
         let no_layer = || format!("`{}` has no layer for master `{}`", base.name, font.master_label(origin));
@@ -373,6 +380,10 @@ impl<'a> LocationSources<'a> {
         for layer in base.layers.iter().filter(|l| !l.is_master_layer() && is_outline_layer(l) && l.info.attrs.axis_rules.is_empty()) {
             let Some(at) = intermediate_location(font, layer) else { continue };
             add(layer, at);
+        }
+        // Drawn from some of its layers only, the glyph would have another shape.
+        if too_many {
+            return Err(format!("`{}` has layers at more than {MAX_LOCATION_SOURCES} locations", base.name));
         }
         let default = place(origin);
         let wanted: Vec<f64> = place(home)

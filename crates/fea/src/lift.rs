@@ -1996,9 +1996,11 @@ impl Lifter<'_> {
             let number = match device_table(file.text, device) {
                 Ok(None) => value,
                 Ok(Some(device)) => {
-                    let placeholder = if self.out.carets.len() < MAX_DEVICE_CARETS { self.placeholder() } else { None };
-                    let Some(placeholder) = placeholder else {
+                    if self.out.carets.len() >= MAX_DEVICE_CARETS {
                         return self.error(file.path, span, format!("the code has more than {MAX_DEVICE_CARETS} ligature carets with device tables"));
+                    }
+                    let Some(placeholder) = self.placeholder() else {
+                        return self.error(file.path, span, "the code uses every number a caret with a device table could stand in for");
                     };
                     self.out.carets.insert(placeholder, DeviceCaret { position: value, device });
                     placeholder
@@ -2015,16 +2017,17 @@ impl Lifter<'_> {
         file.edits.append(&mut edits);
     }
 
-    /// A position the code does not use, to stand for a caret with a device table or a
-    /// variable value.
+    /// A negative position the code does not use, to stand for a caret with a device table or a
+    /// variable value. `None` when it uses all of them.
     fn placeholder(&mut self) -> Option<i16> {
         let files = self.files;
         let (used, next) = self.placeholders.get_or_insert_with(|| (files.values().flat_map(|t| negative_numbers(t)).collect(), i16::MIN));
         while used.contains(&*next) {
-            *next = next.checked_add(1)?;
+            *next = next.saturating_add(1);
         }
-        let found = *next;
-        *next = next.checked_add(1)?;
+        // Only the negative numbers of the code were looked for.
+        let found = Some(*next).filter(|n| *n < 0)?;
+        *next = found.saturating_add(1);
         Some(found)
     }
 
@@ -2401,6 +2404,21 @@ mod tests {
         assert_eq!(code.get(span.end..).unwrap(), " x");
         assert!(anonymous_block("anon sbit { } sbit\n;", 0).is_none());
         assert_eq!(anonymous_block("anon a { b c } a;", 0).unwrap().content, 8..13);
+    }
+
+    /// A caret of the code at a placeholder's number would get the device table meant for another.
+    #[test]
+    fn a_placeholder_is_never_a_number_the_code_uses() {
+        let lift_with = |lowest_free: i32| {
+            let used: String = (1..=32_768).filter(|n| *n != lowest_free).map(|n| format!(" -{n}")).collect();
+            let code = format!("#{used}\ntable GDEF {{ LigatureCaretByDev f_i 300 <device 11 -1>; LigatureCaretByPos f_l 0; }} GDEF;\n");
+            let files: Loaded = Arc::new(BTreeMap::from([("f.fea".to_string(), Arc::from(code))]));
+            lift("f.fea", &files, &GlyphOrder::default(), &Limits::default(), Scope::default())
+        };
+        let free = lift_with(7).unwrap_or_else(|d| panic!("{d:?}"));
+        assert_eq!(free.carets.keys().copied().collect::<Vec<_>>(), [-7]);
+        let taken = lift_with(0).err().expect("no number is free");
+        assert!(taken.iter().any(|d| d.message.contains("uses every number")), "{taken:?}");
     }
 
     #[test]

@@ -4,13 +4,14 @@
 //! Each distinct table is stored once and every font lists the indices of its tables. The writer
 //! drops `DSIG` and sets bit 11 of every `head.flags`, as for a single font, and keeps each
 //! table's bytes otherwise. A `glyf` table is transformed only when every font that uses it
-//! uses the same `loca` and no `head` would need two different `loca` formats; an `hmtx` table
+//! uses the same `loca` and no `head` would need two different `loca` formats, also for a font whose
+//! `glyf` is stored as it is; an `hmtx` table
 //! only when every font that uses it uses the same `glyf`, `hhea` and `maxp`. Each `loca` follows
 //! its `glyf` in the table directory, which the specification asks of collections. The reader
 //! rebuilds a collection file with each distinct table once, in directory order.
 
 use std::borrow::Cow;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::hash::BuildHasher;
 
 use super::{
@@ -152,6 +153,32 @@ pub(crate) fn encode(ttc: &[u8], options: &Options) -> Result<Vec<u8>, Error> {
             }
             glyf_plan.insert(g, (l, new_glyf, new_loca, stream));
         }
+    }
+    // A font whose `glyf` stays as it is needs its `head` to stay too, so a `glyf` that would
+    // change the format of such a shared `head` also stays. Each pass drops at least one plan.
+    loop {
+        let clashes: HashSet<usize> = members
+            .iter()
+            .filter(|m| lookup(m, LOCA).is_some() && lookup(m, GLYF).is_none_or(|g| !glyf_plan.contains_key(&g)))
+            .filter_map(|m| lookup(m, HEAD))
+            .filter(|h| {
+                let format = distinct.get(*h).and_then(|d| u16_at(&d.data, HEAD_LOCA_FORMAT_AT));
+                head_format.get(h).is_some_and(|long| format.is_some_and(|f| (f != 0) != *long))
+            })
+            .collect();
+        if clashes.is_empty() {
+            break;
+        }
+        for m in &members {
+            if let (Some(g), Some(h)) = (lookup(m, GLYF), lookup(m, HEAD))
+                && clashes.contains(&h)
+            {
+                glyf_plan.remove(&g);
+            }
+        }
+        let planned: HashSet<usize> =
+            members.iter().filter(|m| lookup(m, GLYF).is_some_and(|g| glyf_plan.contains_key(&g))).filter_map(|m| lookup(m, HEAD)).collect();
+        head_format.retain(|h, _| planned.contains(h));
     }
     let mut hmtx_plan: HashMap<usize, Vec<u8>> = HashMap::new();
     if options.transform_hmtx {

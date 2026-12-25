@@ -191,11 +191,6 @@ fn bitmap(layer: &Layer, src: &mut Sources<'_>) -> Option<Content> {
     Some(Content::Bitmap { bitmap, place })
 }
 
-/// The colour layers of `glyph` in `master` that are not intermediate layers, in file order.
-fn static_layers<'g>(glyph: &'g Glyph, master: &str) -> Vec<(&'g Layer, ColorLayerKind)> {
-    kinds::color_layers(glyph, master).into_iter().filter(|(l, _)| l.info.attrs.coordinates.is_empty()).collect()
-}
-
 /// What a colour drawing is made from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Source {
@@ -238,10 +233,14 @@ pub fn content_from(font: &Font, glyph: &Glyph, mode: &Mode, exact: Option<&Laye
     }
     let paint = |src: &mut Sources<'_>| vector(font, glyph, master, src).map(tag(Source::Paint));
     let svg_layer = |src: &mut Sources<'_>| {
-        static_layers(glyph, master).into_iter().filter(|(_, k)| *k == ColorLayerKind::Svg).find_map(|(l, _)| svg(l, src)).map(tag(Source::Svg))
+        kinds::static_color_layers(glyph, master)
+            .into_iter()
+            .filter(|(_, k)| *k == ColorLayerKind::Svg)
+            .find_map(|(l, _)| svg(l, src))
+            .map(tag(Source::Svg))
     };
     let icolor = |src: &mut Sources<'_>| {
-        let sized: Vec<(&Layer, u16)> = static_layers(glyph, master)
+        let sized: Vec<(&Layer, u16)> = kinds::static_color_layers(glyph, master)
             .into_iter()
             .filter(|(l, _)| l.info.image.as_ref().is_some_and(|i| i.path.is_some()))
             .filter_map(|(l, k)| if let ColorLayerKind::IColor(size) = k { Some((l, size)) } else { None })

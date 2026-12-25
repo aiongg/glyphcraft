@@ -225,6 +225,29 @@ fn keep_outline_table_embeds_the_opened_fonts_cff_while_the_glyph_order_holds() 
     assert!(out.warnings.iter().any(|w| w.contains("glyph order")), "{:?}", out.warnings);
 }
 
+/// The tables that hold outlines or advances are of no use to a font that was redrawn since.
+#[test]
+fn stored_tables_that_depend_on_the_drawing_go_when_it_changes() {
+    let mut f = Font::new("Kept Sans");
+    f.glyph_mut("A").unwrap().layers[0].shapes.push(Shape::Path(Path::rect(0.0, 0.0, 500.0, 500.0)));
+    let order = compile_ttf(&f, &options()).unwrap().glyph_order;
+    let bytes = b"twenty bytes of table".as_slice();
+    store_tables(&mut f, &[b"hdmx", b"LTSH", b"VDMX", b"JSTF", b"CFF "].map(|t| (Tag::new(t), bytes)), &order);
+    let redrawn = |change: fn(&mut glyphcraft_model::Layer)| {
+        let mut f = f.clone();
+        change(&mut f.glyph_mut("A").unwrap().layers[0]);
+        let ttf = compile_ttf(&f, &Options { pass_through_tables: true, ..options() }).unwrap();
+        let kept = [b"hdmx", b"LTSH", b"VDMX", b"JSTF"].map(|t| table(&ttf, t).is_some());
+        assert_eq!(super::passed_through(&f, &order).len(), kept.iter().filter(|k| **k).count(), "the plan says what the build does");
+        assert_eq!(ttf.warnings.iter().any(|w| w.contains("hdmx") && w.contains("no longer those")), !kept[0], "{:?}", ttf.warnings);
+        let cff = compile(&f, &f.default_target().unwrap(), Flavour::Cff, &Options { keep_outline_table: true, ..options() }).unwrap();
+        (kept, table(&cff, b"CFF ").unwrap() == bytes)
+    };
+    assert_eq!(redrawn(|_| {}), ([true; 4], true));
+    assert_eq!(redrawn(|l| l.width += 20.0), ([false, false, false, true], false));
+    assert_eq!(redrawn(|l| l.shapes = vec![Shape::Path(Path::rect(0.0, 0.0, 500.0, 480.0))]), ([false, false, false, true], false));
+}
+
 /// Two cubic arcs that are exact quadratics, (0,0) → (600,0) → (1200,0), closed by a line: the
 /// node at (600,0) lies exactly halfway between the two quadratic control points.
 fn arcs_font() -> Font {
