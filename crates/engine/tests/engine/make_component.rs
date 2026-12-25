@@ -293,17 +293,18 @@ fn beside_a_path(m: M) -> Vec<Shape> {
     vec![hook(m, 0.0, 0.0, 1.0), part("i", 200.0)]
 }
 
-/// Components become a part where alignment follows by itself, and where it would move them inside the new glyph.
+/// Components become a part. A part is no letter, so nothing places it in the glyph; alignment that would move the components
+/// inside the new glyph is off there.
 #[test]
 fn a_part_made_of_components_keeps_the_look() {
     /// The glyph, the shapes, the component of the part and whether its alignment is off, how many warnings.
     type Case = (&'static str, Drawn, &'static [usize], [(f64, bool); 2], usize);
     let cases: &[Case] = &[
-        // A part is no letter, so nothing places it: it begins at its own zero and stays beside the f.
-        ("f_i", two_letters, &[1], [(600.0, false), (700.0, false)], 0),
-        // The i of the part keeps its distance, and both masters of the part say so. The part in the letter keeps its place anyway.
+        // Alone in the part the i would go to its zero: it keeps its distance, and both masters of the part say so.
+        ("f_i", two_letters, &[1], [(0.0, false), (0.0, false)], 2),
+        // Beside an f in the part the i would close the gap.
         ("f_f_i", three_letters, &[0, 2], [(0.0, false), (0.0, false)], 2),
-        // Beside a path nothing was aligned, and alone in the part the i would go to its zero.
+        // Beside a path nothing was aligned.
         ("n", beside_a_path, &[1], [(0.0, false), (0.0, false)], 2),
     ];
     for (name, drawing, shapes, placed, warnings) in cases {
