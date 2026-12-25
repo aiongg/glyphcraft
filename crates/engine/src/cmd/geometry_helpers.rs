@@ -868,9 +868,9 @@ fn join_with_arc(shapes: &mut Vec<Shape>, a: (usize, usize), b: (usize, usize), 
     }
     let (mut path, joint) = if a.0 == b.0 {
         // The closing segment runs from the last node to the first.
-        (super::node::close_open_path(pa, false)?, 0)
+        (super::node::close_open_path(pa, false, step)?, 0)
     } else {
-        let (path, at) = super::node::join_open_paths(pa, a.1, pb, b.1, false)?;
+        let (path, at) = super::node::join_open_paths(pa, a.1, pb, b.1, false, step)?;
         let joint = at.last().copied().ok_or("the paths could not be joined")?;
         (path, joint)
     };

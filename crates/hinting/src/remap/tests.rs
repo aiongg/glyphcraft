@@ -152,3 +152,96 @@ fn a_super_smooth_node_is_found_where_the_outline_passes_it() {
         }
     }
 }
+
+/// A closed path of four curves whose node 0 is super-smooth and drawn at (`x`, 0); the outline passes it at (`x` + `gap`, 0).
+fn loop_at(x: f64, gap: f64) -> Path {
+    let points = [
+        (0.0, 0.0),
+        (110.0 + 2.0 * gap, 0.0),
+        (400.0, 110.0),
+        (400.0, 200.0),
+        (400.0, 300.0),
+        (111.0, 420.0),
+        (0.0, 420.0),
+        (-110.0, 420.0),
+        (-200.0, 300.0),
+        (-200.0, 200.0),
+        (-200.0, 110.0),
+        (-110.0, 0.0),
+    ];
+    let kind = |i: usize| if i % 3 == 0 { NodeKind::Curve } else { NodeKind::OffCurve };
+    let mut nodes: Vec<Node> = points.iter().enumerate().map(|(i, &(px, y))| Node::new(px + x, y, kind(i))).collect();
+    nodes[0].set_super_smooth(true);
+    Path::new(true, nodes)
+}
+
+/// `path`, a [`loop_at`], with a node on the curve between its nodes 3 and 6.
+fn with_a_node_between(path: &Path) -> Path {
+    let at = |i: usize| path.nodes[i].point();
+    let (a, b) = CubicBez::new(at(3), at(4), at(5), at(6)).subdivide();
+    let mut out = path.clone();
+    let node = |p: Point, kind| Node::new(p.x, p.y, kind);
+    let (off, on) = (NodeKind::OffCurve, NodeKind::Curve);
+    drop(out.nodes.splice(4..6, [node(a.p1, off), node(a.p2, off), node(a.p3, on), node(b.p1, off), node(b.p2, off)]));
+    out
+}
+
+/// However close the two places of a super-smooth node are, an edit that turns, reverses, reorders or splits paths leaves every
+/// reference on its own node, in the marked path and in the others.
+#[test]
+fn every_node_is_found_again_beside_a_super_smooth_one() {
+    for gap in [0.0, 1e-4, 0.2, 0.5, 0.7, 60.0] {
+        let p = loop_at(0.0, gap);
+        let place = p.effective_place(0).unwrap();
+        assert!((place.x - gap).abs() < 1e-6 && place.y.abs() < 1e-6, "{gap}: {place:?}");
+        let marked = loop_at(1000.0, gap);
+        let mut ordinary = marked.clone();
+        ordinary.nodes[0].set_super_smooth(false);
+        let len = p.nodes.len();
+        let turned = |path: &Path| {
+            let mut out = path.clone();
+            out.nodes.rotate_left(3);
+            out
+        };
+        let reversed = |path: &Path| {
+            let mut out = path.clone();
+            out.nodes.reverse();
+            out
+        };
+        let same = |at: (usize, usize)| at;
+        let split = |node: usize| if node >= 6 { node + 3 } else { node };
+        let mut rounded = with_a_node_between(&p.settled());
+        rounded.nodes.iter_mut().for_each(|n| (n.x, n.y) = (n.x.round(), n.y.round()));
+        for q in [&marked, &ordinary] {
+            type Row<'a> = (&'a str, Vec<Path>, &'a dyn Fn((usize, usize)) -> (usize, usize));
+            let first = |node: &dyn Fn(usize) -> usize, (path, at): (usize, usize)| if path == 0 { (0, node(at)) } else { (path, at) };
+            let table: Vec<Row> = vec![
+                ("turned", vec![turned(&p), q.clone()], &|at| first(&|i| (i + len - 3) % len, at)),
+                ("reversed", vec![reversed(&p), q.clone()], &|at| first(&|i| len - 1 - i, at)),
+                ("the outline, turned", vec![turned(&p.resolved()), q.clone()], &|at| first(&|i| (i + len - 3) % len, at)),
+                ("another path turned", vec![p.clone(), turned(q)], &|(path, i)| if path == 1 { (1, (i + len - 3) % len) } else { (path, i) }),
+                ("changed places", vec![q.clone(), p.clone()], &|(path, i)| (1 - path, i)),
+                ("a path before them", vec![loop_at(3000.0, gap), p.clone(), q.clone()], &|(path, i)| (path + 1, i)),
+                ("split as drawn", vec![with_a_node_between(&p), q.clone()], &|at| first(&split, at)),
+                ("split as settled", vec![with_a_node_between(&p.settled()), q.clone()], &|at| first(&split, at)),
+                ("split and rounded", vec![rounded.clone(), q.clone()], &|at| first(&split, at)),
+                ("left alone", vec![p.clone(), q.clone()], &same),
+            ];
+            for (what, made, now) in table {
+                let old: Vec<Shape> = [&p, q].into_iter().map(|p| Shape::Path(p.clone())).collect();
+                let new: Vec<Shape> = made.into_iter().map(Shape::Path).collect();
+                let wanted: BTreeSet<(usize, usize)> = (0..2).flat_map(|path| (0..len).step_by(3).map(move |i| (path, i))).collect();
+                let moves = node_moves(&old, &new, &wanted);
+                let certain = certain_nodes(&old, &new, &wanted);
+                for &at in &wanted {
+                    let to = now(at);
+                    assert_eq!(moves.get(&at).copied().unwrap_or(Some(at)), Some(to), "{what}, gap {gap}, node {at:?}");
+                    // A selection follows only to the very place.
+                    if what != "split and rounded" {
+                        assert_eq!(certain.get(&at).copied(), Some(to), "{what}, gap {gap}, node {at:?}: a selection");
+                    }
+                }
+            }
+        }
+    }
+}

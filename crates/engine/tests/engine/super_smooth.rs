@@ -302,6 +302,22 @@ fn a_handle_length_beside_a_marked_node_is_the_one_asked_for() {
     }
 }
 
+/// Where no handles give what is asked for beside a marked node, they are not driven further and further away.
+#[test]
+fn handle_lengths_that_nothing_gives_stay_near_the_drawing() {
+    let points = [(-79.0, 169.0), (-45.0, 56.0), (-68.0, 0.0), (0.0, 0.0), (36.0, 0.0), (130.0, 235.0), (149.0, 360.0)];
+    let mut path = marked(0.0, 0.0);
+    path.nodes.iter_mut().zip(points).for_each(|(node, (x, y))| (node.x, node.y) = (x, y));
+    for (id, key) in [("fitCurve.setHandleLength", "percent"), ("path.setCurveTension", "tension")] {
+        let mut s = one(path.clone());
+        let mut params = json!({"glyph": "e", "layer": "thin", "segments": [[0, 3], [0, 6]]});
+        params[key] = json!(55.0);
+        run(&mut s, id, params);
+        let far = paths(&s, "thin")[0].nodes[2..5].iter().map(|n| n.point().to_vec2().hypot()).fold(0.0, f64::max);
+        assert!(far <= 150.0, "{id}: {far}");
+    }
+}
+
 #[test]
 fn a_map_that_moves_nothing_leaves_a_marked_node_as_it_is_drawn() {
     let mut s = one(marked(0.0, 0.0));

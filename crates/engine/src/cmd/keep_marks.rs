@@ -187,12 +187,14 @@ pub(crate) fn outline_place(path: &Path, at: usize) -> Option<Point> {
 
 /// The new places of handles that `measure` works out from the ends of their curves in the outline ([`outline_place`]), by node
 /// index. The handles of a super-smooth node decide where the outline passes it, so `measure` reads the path again with the
-/// handles it gave until they stay where they are.
+/// handles it gave until they stay where they are. Where they never do, what the first reading gave counts. With the curves on both
+/// sides measured, the handles slide along their line, and the place in the outline with them.
 pub(crate) fn handles_for(path: &Path, measure: impl Fn(&Path) -> Vec<(usize, Point)>) -> BTreeMap<usize, Point> {
-    let mut found: BTreeMap<usize, Point> = measure(path).into_iter().collect();
+    let first: BTreeMap<usize, Point> = measure(path).into_iter().collect();
     if !path.has_super_smooth() {
-        return found;
+        return first;
     }
+    let mut found = first.clone();
     let mut now = path.clone();
     for _ in 0..MOST_ROUNDS {
         let mut far = 0.0f64;
@@ -203,11 +205,11 @@ pub(crate) fn handles_for(path: &Path, measure: impl Fn(&Path) -> Vec<(usize, Po
             }
         }
         if far <= STILL {
-            break;
+            return found;
         }
         found.extend(measure(&now));
     }
-    found
+    first
 }
 
 /// Moves `node` as a command moves the place `from` the outline has it at to `to`. A node drawn elsewhere keeps its distance from

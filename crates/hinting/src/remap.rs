@@ -21,10 +21,12 @@
 //! places.
 //!
 //! A super-smooth node has two places: where it was drawn, and where the outline passed it. An edit that
-//! splits a curve beside it, or replaces the outline, writes it at the second one. Where on-curve nodes
-//! are at both after the edit, the one in the same path decides, then the one with more of its handles,
-//! then a super-smooth one, then the place in the outline. A node of another path that has none of these
-//! is not the node that was drawn.
+//! splits a curve beside it, or replaces the outline, writes it at the second one. It is looked for where it
+//! was drawn when its whole path is still there as drawn, in whatever order and at whatever index. Otherwise the
+//! on-curve nodes at the two places are compared, without those of paths that are still there whole. When one
+//! node is near both, the closer place counts. Of two nodes, the one in the path at the same index decides while
+//! the paths kept their order, then the one with more of its handles, then a super-smooth one, then the place
+//! in the outline. A node at the drawn place that has none of these is not the node that was drawn.
 //!
 //! A node not found is gone. A PostScript end on a gone node becomes a number, the node's last y
 //! (horizontal hints) or x (vertical hints). A TrueType instruction on a gone node is removed and
@@ -804,38 +806,69 @@ fn same_nodes(a: &Path, b: &Path) -> bool {
     std::ptr::eq(a, b) || (a.nodes.len() == b.nodes.len() && a.nodes.iter().zip(&b.nodes).all(|(m, n)| m.kind == n.kind && same_place(m, n)))
 }
 
+/// The path of `new` that each path of `old` is, where all its nodes are at the places they were drawn at, in whatever order:
+/// the one at the same index first. Each path of `new` is used once.
+fn drawn_again(old: &[&Path], new: &[&Path]) -> Vec<Option<usize>> {
+    let (was, now): (Vec<PathKey>, Vec<PathKey>) = (old.iter().map(|p| path_key(p)).collect(), new.iter().map(|p| path_key(p)).collect());
+    let mut out: Vec<Option<usize>> = was.iter().enumerate().map(|(i, key)| (now.get(i) == Some(key)).then_some(i)).collect();
+    let mut free: HashMap<&PathKey, Vec<usize>> = HashMap::new();
+    for (i, key) in now.iter().enumerate().rev().filter(|(i, _)| out.get(*i).copied().flatten().is_none()) {
+        free.entry(key).or_default().push(i);
+    }
+    for (slot, key) in out.iter_mut().zip(&was).filter(|(slot, _)| slot.is_none()) {
+        *slot = free.get_mut(key).and_then(Vec::pop);
+    }
+    out
+}
+
+/// A node of `new` that a super-smooth node may be: how well it answers for it (in the path at the same index, with how many of
+/// its handles, super-smooth), and how far it is from the place it was looked for at.
+struct Candidate {
+    rank: (bool, usize, bool),
+    off: f64,
+    at: NodeRef,
+}
+
 /// `old` with each super-smooth node at the one of its two places where it is to be looked for in `new` (module doc).
 fn at_found_places<'a>(old: &[&'a Path], new: &[&Path]) -> Vec<Cow<'a, Path>> {
     if !old.iter().any(|p| p.has_super_smooth()) {
         return old.iter().map(|p| Cow::Borrowed(*p)).collect();
     }
     let grid = grid_of(new);
-    let in_order = old.len() == new.len();
-    // How well the nodes of `new` at `place` answer for the node `at` of the path `pi`: in the same path, with how many of
-    // its handles, and super-smooth.
-    let best = |pi: usize, at: usize, place: Point| {
+    let again = drawn_again(old, new);
+    let others: HashSet<usize> = again.iter().flatten().copied().collect();
+    let in_order = old.len() == new.len() && again.iter().enumerate().all(|(i, now)| now.is_none_or(|now| now == i));
+    let best = |pi: usize, at: usize, place: Point| -> Option<Candidate> {
         let handles = old.get(pi).map(|p| neighbours(p, at)).unwrap_or_default();
         let (cx, cy) = cell(place.x, place.y);
         let cells = (-1..=1i64).flat_map(move |dx| (-1..=1i64).map(move |dy| (cx.saturating_add(dx), cy.saturating_add(dy))));
-        let nodes = cells.filter_map(|at| grid.get(&at)).flatten();
+        let nodes = cells.filter_map(|at| grid.get(&at)).flatten().filter(|r| !others.contains(&r.path));
         nodes
             .filter_map(|r| {
                 let path = new.get(r.path)?;
                 let node = path.nodes.get(r.node)?;
-                let there = on_curve(node) && (node.x - place.x).abs() <= NEAR && (node.y - place.y).abs() <= NEAR;
+                let off = (node.x - place.x).abs().max((node.y - place.y).abs());
                 let beside = neighbours(path, r.node);
                 let kept = handles.iter().flatten().filter(|h| beside.iter().flatten().any(|n| same_place(n, h))).count();
-                there.then_some((in_order && r.path == pi, kept, node.is_super_smooth()))
+                let rank = (in_order && r.path == pi, kept, node.is_super_smooth());
+                (on_curve(node) && off <= NEAR).then_some(Candidate { rank, off, at: *r })
             })
-            .max()
+            .max_by(|a, b| a.rank.cmp(&b.rank).then(b.off.total_cmp(&a.off)))
     };
     let placed = |(pi, path): (usize, &&'a Path)| {
         let mut out = Cow::Borrowed(*path);
+        if again.get(pi).copied().flatten().is_some() {
+            return out;
+        }
         for (at, node) in path.nodes.iter().enumerate().filter(|(_, n)| n.is_super_smooth()) {
             let Ok(to) = path.effective_place(at) else { continue };
-            let (drawn, passed) = (best(pi, at, node.point()), best(pi, at, to));
-            let there = drawn == Some((false, 0, false)) || (passed.is_some() && passed >= drawn);
-            if there && let Some(node) = out.to_mut().nodes.get_mut(at) {
+            let stays = match (best(pi, at, node.point()), best(pi, at, to)) {
+                (Some(drawn), Some(passed)) if drawn.at == passed.at => drawn.off <= passed.off,
+                (Some(drawn), Some(passed)) => drawn.rank > passed.rank,
+                (Some(drawn), None) => drawn.rank != (false, 0, false),
+                (None, _) => false,
+            };
+            if !stays && let Some(node) = out.to_mut().nodes.get_mut(at) {
                 node.move_to(to);
             }
         }
