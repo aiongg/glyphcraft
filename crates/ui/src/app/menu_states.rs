@@ -45,6 +45,7 @@ pub const SWITCHES: &[&str] = &[
     "view.showPathDirection",
     "view.showMetrics",
     "view.showMetricsNames",
+    "view.showAlignmentZones",
     "view.showInfo",
     "view.showBackground",
     "view.showGuides",
@@ -89,6 +90,7 @@ pub const SWITCHES: &[&str] = &[
     "view.leftPane",
     "view.rightPane",
     crate::places::commands::SPLIT,
+    crate::places::commands::ONE_GLYPH,
 ];
 
 /// Edit menu rows that a focused list or text mode takes before the selection is asked (`app::clipboard`).
@@ -219,6 +221,7 @@ fn checked(app: &GlyphCraftApp, id: &str) -> Option<bool> {
         "view.leftPane" => app.places.as_ref().is_some_and(|places| places.pane_shows(true)),
         "view.rightPane" => app.places.as_ref().is_some_and(|places| places.pane_shows(false)),
         crate::places::commands::SPLIT => app.places.as_ref().is_some_and(|places| places.is_split()),
+        crate::places::commands::ONE_GLYPH => app.places.as_ref().is_some_and(|places| places.one_glyph() == Some(true)),
         "window.previewPanel" => shows(PanelId::Preview),
         "view.animateAxis" => app.view.preview.sweep.is_some(),
         "audit.showPanel" => shows(PanelId::FontAudit),

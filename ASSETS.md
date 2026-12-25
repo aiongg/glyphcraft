@@ -283,6 +283,7 @@ traced from or redrawn after an icon of a reference app. Letters in icons are ou
 | `assets/icons/view-grid.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
 | `assets/icons/view-lines.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
 | `assets/icons/view-list.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
+| `assets/icons/view-one.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
 | `assets/icons/view-table.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
 | `assets/icons/warning.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
 | `assets/icons/weights.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |

@@ -182,7 +182,9 @@ fn edit_base_glyph(app: &mut GlyphCraftApp, p: &Value) -> Result<(), String> {
         return Ok(());
     }
     crate::places::frame::from_held(app);
-    edit(app, base);
+    if !crate::places::commands::bring_behind(app, &base) {
+        edit(app, base);
+    }
     Ok(())
 }
 

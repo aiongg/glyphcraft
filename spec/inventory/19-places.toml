@@ -100,6 +100,48 @@ status = "inferred"
 own = true
 
 [[command]]
+id = "view.oneGlyph"
+label = "One Glyph"
+menu = ["View"]
+shortcut = ""
+kind = "ui"
+params = "{on?: bool}"
+area = "ui-chrome"
+milestone = "M5"
+summary = "Shows the held glyph of a line alone in Edit, or the lines again, with a check mark while it does. The other glyphs, the lines and their labels are hidden; height lines and alignment zones go over the whole width, and a row at the top has the glyphs of the line. A double click on a glyph does it too, and one beside the glyph, or Escape, leads back to the lines at the zoom and place they had. With nothing held it is the first glyph of the line in use. Text, Spacing and Kerning lead back to the lines. Greyed out outside Edit."
+ref = "docs/ui-places.md"
+status = "inferred"
+own = true
+
+[[command]]
+id = "view.previousGlyphInLine"
+label = "Previous Glyph in Line"
+menu = ["View"]
+shortcut = ""
+kind = "ui"
+params = "{}"
+area = "ui-chrome"
+milestone = "M5"
+summary = "Goes to the glyph before the held one in its line in Edit, spaces left out, among the lines and with one glyph alone. Option with the arrow that points there does the same, except with Text; with one glyph alone and nothing selected in it the arrow does it by itself. It stops at the start of the line."
+ref = "docs/ui-places.md"
+status = "inferred"
+own = true
+
+[[command]]
+id = "view.nextGlyphInLine"
+label = "Next Glyph in Line"
+menu = ["View"]
+shortcut = ""
+kind = "ui"
+params = "{}"
+area = "ui-chrome"
+milestone = "M5"
+summary = "Goes to the glyph after the held one in its line in Edit, as Previous Glyph in Line does to the one before. It stops at the end of the line."
+ref = "docs/ui-places.md"
+status = "inferred"
+own = true
+
+[[command]]
 id = "view.resetWindow"
 label = "Reset Window"
 menu = ["View"]

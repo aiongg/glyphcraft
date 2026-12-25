@@ -9,8 +9,8 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use craft::ui::runtime::env::{Env, Label};
-use egui::{Align, Key, Layout, Order, Painter, PointerButton, Pos2, Rect, Ui, pos2, vec2};
-use glyphcraft_tools::Selection;
+use egui::{Align, Key, Layout, Modifiers, Order, Painter, PointerButton, Pos2, Rect, Ui, pos2, vec2};
+use glyphcraft_tools::{PointerKind, Selection};
 use serde_json::{Value, json};
 
 use self::bars::Pick;
@@ -19,7 +19,7 @@ use super::eye::Eye;
 use super::hit::Hit;
 use super::texts::Spot;
 use super::tool::{Button, Phase, Pointer, Tool, ToolDef};
-use super::{Canvas, EditWords, letter_area};
+use super::{Canvas, EditWords, drop_inside, letter_area};
 use crate::app::Msg;
 use crate::app::catalog::SELECT_TOOL;
 use crate::canvas::hinting::INSTRUCTOR;
@@ -78,6 +78,7 @@ pub const DEF: ToolDef = ToolDef {
             tried: None,
             parts: None,
             pressed: None,
+            came: None,
         })
     },
 };
@@ -130,6 +131,8 @@ struct Outline {
     parts: Option<(Spot, Selection)>,
     /// Where the button went down last on the paper.
     pressed: Option<Pos2>,
+    /// The letter the last click selected; `None` where it did something else. A second click there shows the letter alone.
+    came: Option<Spot>,
 }
 
 /// The button that stands for a tool of today's canvas.
@@ -246,16 +249,20 @@ impl Outline {
         }
     }
 
-    /// A press holds the letter; with a tool that draws, or twice, it comes near to one that is too small for it. No letter is open here
+    /// A press holds the letter; twice shows it alone, and with a tool that draws it comes near to one that is too small for it. No letter is open here
     /// and there are no points to let go of, so one is pressed anywhere in its room.
-    fn press(&self, pointer: &Pointer, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
+    fn press(&mut self, pointer: &Pointer, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
         if matches!(pointer.phase, Phase::Click | Phase::Double)
             && let Some(hit) = &pointer.hit
         {
             let Some(spot) = spot_at(hit, canvas, true) else { return };
+            self.came = Some(spot).filter(|spot| canvas.held_spot() != Some(*spot));
             canvas.hold(spot, cx);
-            let draws = self.button != Some("select") || matches!(pointer.phase, Phase::Double);
-            if draws && Self::is_small(canvas) {
+            let selects = self.button == Some("select");
+            if selects && matches!(pointer.phase, Phase::Double) {
+                self.came = None;
+                canvas.go_alone(cx);
+            } else if !selects && Self::is_small(canvas) {
                 canvas.approach();
             }
         }
@@ -455,6 +462,11 @@ impl Tool for Outline {
             }
             ui.ctx().request_repaint();
         }
+        let held_down = ui.input(|i| i.pointer.any_down());
+        if !held_down && !crate::canvas::text::text_mode(&cx.old_window().view) && canvas.walk(cx) {
+            ui.ctx().request_repaint();
+            return;
+        }
         // Another letter of any text opens with a click ([`next_spot`], [`spot_at`]), while one selects or hints.
         let app = cx.old_window();
         if !(selects(app.view.tool) || app.view.tool == glyphcraft_tools::hint::ID) {
@@ -468,12 +480,9 @@ impl Tool for Outline {
         let at = at.filter(|at| paper.contains(*at) && ui.ctx().layer_id_at(*at).is_none_or(|l| l.order == Order::Background));
         // The tool begins its selection box sooner than the window calls a press a drag.
         let dragged = |at: Pos2| from.filter(|from| from.distance(at) >= ToolTokens::standard().drag_threshold);
-        if let Some(at) = at
-            && twice
-            && canvas.has_part()
-            && !canvas.is_covered(at)
-            && !self.draw.takes_click(app, at)
-        {
+        let Some(at) = at else { return };
+        let came = self.came.take() == Some(held);
+        if twice && canvas.has_part() && !canvas.is_covered(at) && !self.draw.takes_click(app, at) {
             // Beside what is open inside the letter. The tool would take the click for one on the glyph that comes back, whose units are
             // others.
             app.sent.retain(|msg| !matches!(msg, Msg::Tool(ToolInput::Pointer(_))));
@@ -481,9 +490,33 @@ impl Tool for Outline {
             ui.ctx().request_repaint();
             return;
         }
-        let Some(at) = at.filter(|at| !canvas.is_covered(*at) && !self.draw.takes_click(app, *at)) else { return };
-        if canvas.is_beside(at) {
-            canvas.click_beside(at, cx);
+        if twice && is_select(app.view.tool) && !canvas.is_alone() && !canvas.has_part() && !canvas.is_covered(at) && !self.draw.is_over() {
+            let inside = canvas.field().is_some_and(|field| field.contains(at));
+            if came && canvas.hit(at).is_some_and(|hit| spot_at(&hit, canvas, true) == Some(held)) {
+                // The click that selected the letter came first: this one is not for the node or the component that lies there.
+                app.sent.retain(|msg| !matches!(msg, Msg::Tool(ToolInput::Pointer(event)) if event.kind == PointerKind::DoubleClick));
+                drop_inside(cx);
+                canvas.go_alone(cx);
+                ui.ctx().request_repaint();
+                return;
+            }
+            if inside && !takes_press(app, at) {
+                canvas.go_alone(cx);
+                ui.ctx().request_repaint();
+                return;
+            }
+        }
+        if canvas.is_covered(at) || self.draw.takes_click(app, at) {
+            return;
+        }
+        if canvas.is_alone() {
+            // What reaches out of the field of the glyph, such as a guide, keeps its clicks, and a small box what it took.
+            if canvas.is_beside(at) && !takes_press(app, at) && dragged(at).is_none() {
+                canvas.click_beside(at, twice, cx);
+                ui.ctx().request_repaint();
+            }
+        } else if canvas.is_beside(at) {
+            canvas.click_beside(at, twice, cx);
         } else if let Some(hit) = Hit::of(&laid, &canvas.eye, at) {
             let spot = if twice || !is_select(app.view.tool) {
                 spot_at(&hit, canvas, twice)
@@ -496,6 +529,7 @@ impl Tool for Outline {
                 next_spot(&hit, canvas, !on_image(app, at))
             };
             if let Some(spot) = spot.filter(|spot| *spot != held) {
+                self.came = Some(spot);
                 canvas.hold(spot, cx);
             }
         }
@@ -535,6 +569,10 @@ impl Tool for Outline {
     }
 
     fn key(&mut self, ui: &Ui, press: Press, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) -> bool {
+        // They change the held glyph for its neighbor in the font, which nobody would see happen in the line.
+        if canvas.is_alone() && press.mods == Modifiers::NONE && matches!(press.key, Key::Home | Key::End) {
+            return true;
+        }
         self.ready && !matches!(press.key, Key::Slash | Key::Escape) && self.draw.key(ui, press, &mut canvas.layers, cx)
     }
 

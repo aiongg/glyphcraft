@@ -94,16 +94,18 @@ impl Canvas {
     fn shows(&self, changed: &[Changed]) -> bool {
         let desk = self.desk();
         let lines = self.laid.lines.get(self.laid.seen(&self.eye)).unwrap_or_default();
-        lines.iter().any(|line| {
+        let first = self.laid.seen(&self.eye).start;
+        lines.iter().enumerate().any(|(l, line)| {
             let Some(weight) = line.view.weight() else { return false };
             let on_paper = |x: f64, width: f64| {
                 let corner = |x: f64, y: f64| self.eye.to_screen(Point::new(line.left + x * line.scale, y));
                 desk.intersects(Rect::from_two_pos(corner(x, line.top), corner(x + width, line.bottom)))
             };
-            line.letters.iter().any(|letter| {
+            line.letters.iter().enumerate().any(|(i, letter)| {
                 let change = changed.iter().find(|change| change.name == letter.name);
                 change.is_some_and(|change| weight.sources().any(|id| change.masters.iter().any(|m| m == id)))
                     && on_paper(letter.x, letter.drawn.width)
+                    && self.shows_letter(first + l, i)
             })
         })
     }
