@@ -21,6 +21,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use glyphcraft_geom::{Point, Vec2};
+use glyphcraft_model::{Layer, NodeId, Shape};
 use serde::Serialize;
 use serde_json::{Value, json};
 
@@ -214,14 +215,44 @@ enum State {
 pub struct HoiTool {
     state: State,
     picked: Vec<Knob>,
+    /// The nodes of the picks, by the numbers these have: after an edit they are found by them again.
+    nodes: BTreeMap<(usize, usize), NodeId>,
     hover: Option<Knob>,
     /// The knobs to ring, as the last event saw them.
     rings: Vec<(OverlayKind, Point)>,
 }
 
 impl HoiTool {
-    /// Drops the picks whose knob is gone and finds the ringed knobs.
-    fn refresh(&mut self, marks: &HoiMarks) {
+    /// Gives the picks the numbers their nodes have in `layer`, and drops those whose node is gone.
+    fn follow_nodes(&mut self, layer: &Layer) {
+        let is_there = |(at, id): (&(usize, usize), &NodeId)| layer.node(at.0, at.1).is_some_and(|node| node.id == *id);
+        if self.nodes.iter().all(is_there) {
+            return;
+        }
+        let wanted: BTreeSet<NodeId> = self.nodes.values().copied().collect();
+        let mut places: BTreeMap<NodeId, (usize, usize)> = BTreeMap::new();
+        for (shape, one) in layer.shapes.iter().enumerate() {
+            let Shape::Path(path) = one else { continue };
+            places.extend(path.nodes.iter().enumerate().filter(|(_, node)| wanted.contains(&node.id)).map(|(at, node)| (node.id, (shape, at))));
+        }
+        let nodes = std::mem::take(&mut self.nodes);
+        self.picked.retain_mut(|pick| {
+            // One without an id is in no document.
+            let Some(id) = nodes.get(&(pick.shape, pick.node)) else { return true };
+            let Some(&(shape, node)) = places.get(id) else { return false };
+            (pick.shape, pick.node) = (shape, node);
+            true
+        });
+        self.note_nodes(layer);
+    }
+
+    fn note_nodes(&mut self, layer: &Layer) {
+        let id = |pick: &Knob| layer.node(pick.shape, pick.node).map(|node| node.id).filter(|id| !id.is_none());
+        self.nodes = self.picked.iter().filter_map(|pick| Some(((pick.shape, pick.node), id(pick)?))).collect();
+    }
+
+    /// Drops the picks whose knob is gone and finds the ringed knobs. The picks have the numbers of `layer`.
+    fn refresh(&mut self, layer: &Layer, marks: &HoiMarks) {
         let spans = marks.by_key();
         let place = |k: &Knob| spans.get(&k.key()).and_then(|s| s.knobs.get(k.index)).copied();
         self.picked.retain(|k| place(k).is_some());
@@ -230,6 +261,7 @@ impl HoiTool {
         if let Some(at) = self.hover.filter(|k| !self.picked.contains(k)).as_ref().and_then(place) {
             self.rings.push((OverlayKind::Hover, at));
         }
+        self.note_nodes(layer);
     }
 
     fn press(&mut self, cx: &Context<'_>, marks: &HoiMarks, ev: &PointerEvent) {
@@ -349,8 +381,10 @@ impl Tool for HoiTool {
         if !finite(ev.pos) {
             return Output::default();
         }
+        self.follow_nodes(&cx.scene.layer);
         let Some(marks) = &cx.scene.hoi else {
             self.picked.clear();
+            self.nodes.clear();
             self.rings.clear();
             // What the drag showed is kept at its release, also when the marks went meanwhile.
             if ev.kind == PointerKind::Up && matches!(std::mem::take(&mut self.state), State::Dragging(d) if d.began) {
@@ -373,21 +407,27 @@ impl Tool for HoiTool {
             PointerKind::Up => self.release(cx, marks, ev),
             PointerKind::DoubleClick => Output::default(),
         };
-        self.refresh(marks);
+        self.refresh(&cx.scene.layer, marks);
         out
+    }
+
+    fn follow(&mut self, scene: &Scene<'_>) {
+        self.follow_nodes(&scene.layer);
+        if let Some(marks) = &scene.hoi {
+            self.refresh(&scene.layer, marks);
+        }
     }
 
     fn key(&mut self, cx: &Context<'_>, ev: &KeyEvent) -> Output {
         if !ev.pressed {
             return Output::default();
         }
-        if let Some(marks) = &cx.scene.hoi {
-            self.refresh(marks);
-        }
+        self.follow(cx.scene);
         let (label, mut commands) = match ev.key {
             Key::Escape if self.busy() => return self.end_gesture(),
             Key::Escape if !self.picked.is_empty() => {
                 self.picked.clear();
+                self.nodes.clear();
                 self.rings.clear();
                 return Output::handled();
             }
@@ -416,6 +456,7 @@ impl Tool for HoiTool {
     fn cancel(&mut self) -> Output {
         let state = std::mem::take(&mut self.state);
         self.picked.clear();
+        self.nodes.clear();
         self.rings.clear();
         self.hover = None;
         match state {

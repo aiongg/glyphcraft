@@ -144,6 +144,7 @@ pub(crate) fn carry(app: &mut GlyphCraftApp, change: &FontChange) {
         picks.swap(&mut app.view);
         picks.carry(change, &names, right);
         picks.swap(&mut app.view);
+        crate::dialogs::review_hints::carry(&mut app.view.hinting.review, change, &names);
         if !names.same_glyphs() {
             carry_shown(app, &names);
         }
