@@ -26,6 +26,8 @@ pub(super) struct Letters {
     assets: Arc<dyn AssetStore>,
     /// The document's name of each glyph, by its compiled name; `None` where the letters go by the document's names.
     names: Option<HashMap<String, String>>,
+    /// Font units of the drawings asked for, in one of the document's.
+    scale: f64,
     files: ColorFiles,
     blends: InterpCache,
 }
@@ -47,19 +49,28 @@ impl Place {
 }
 
 impl Letters {
-    /// `names` gives the compiled name of each glyph by its name in the document.
-    pub(super) fn new(font: Arc<Font>, revision: u64, target: Target, assets: Arc<dyn AssetStore>, names: &HashMap<String, String>) -> Letters {
+    /// `names` gives the compiled name of each glyph by its name in the document. The drawings are in the units of the
+    /// compiled font, which has `units_per_em` of them.
+    pub(super) fn new(
+        font: Arc<Font>,
+        revision: u64,
+        target: Target,
+        assets: Arc<dyn AssetStore>,
+        names: &HashMap<String, String>,
+        units_per_em: f64,
+    ) -> Letters {
+        let scale = units_per_em / f64::from(font.units_per_em.max(1));
         let place = match target {
             Target::Master(id) => Place::master(&font, &id),
             Target::Instance(index) => Place::Instance(index),
         };
         let names = names.iter().map(|(own, compiled)| (compiled.clone(), own.clone())).collect();
-        Letters { names: Some(names), ..Letters::at(font, revision, place, assets) }
+        Letters { names: Some(names), scale, ..Letters::at(font, revision, place, assets) }
     }
 
     /// The letters at `place`, by the names the document has for them.
     pub(super) fn at(font: Arc<Font>, revision: u64, place: Place, assets: Arc<dyn AssetStore>) -> Letters {
-        Letters { font, revision, place, assets, names: None, files: ColorFiles::default(), blends: InterpCache::new() }
+        Letters { font, revision, place, assets, names: None, scale: 1.0, files: ColorFiles::default(), blends: InterpCache::new() }
     }
 
     /// The document's name of the glyph `name`.
@@ -98,35 +109,37 @@ impl Colors for Letters {
     }
 
     fn drawing(&mut self, name: &str, pixels_per_unit: f64) -> Option<ColorDrawing> {
+        let to_font = Affine::scale(self.scale);
         match self.content(name)? {
-            Content::Items(items) => match fills(&items) {
+            Content::Items(items) => match fills(&items, to_font) {
                 Some(fills) => Some(ColorDrawing::Fills(fills)),
-                None => picture(&items, pixels_per_unit).map(ColorDrawing::Picture),
+                None => picture(&items, pixels_per_unit * self.scale, to_font).map(ColorDrawing::Picture),
             },
             Content::Bitmap { bitmap, place } => {
                 let image = &bitmap.image;
-                let place = (place * Affine::scale_non_uniform(f64::from(image.width), f64::from(image.height))).as_coeffs();
+                let place = (to_font * place * Affine::scale_non_uniform(f64::from(image.width), f64::from(image.height))).as_coeffs();
                 Some(ColorDrawing::Picture(ColorPicture { width: image.width, height: image.height, pixels: image.pixels.clone(), place }))
             }
         }
     }
 }
 
-/// `items` as filled outlines; `None` when one of them is more than an outline in one opaque color.
-fn fills(items: &[Item]) -> Option<Vec<ColorFill>> {
+/// `items` as filled outlines, placed by `to_font`; `None` when one of them is more than an outline in one opaque color.
+fn fills(items: &[Item], to_font: Affine) -> Option<Vec<ColorFill>> {
     items
         .iter()
         .map(|item| {
             let Item::Fill(drawable) = item else { return None };
             let [r, g, b, a] = drawable.leaf.solid()?;
             let [outline] = drawable.clips.as_slice() else { return None };
-            (a >= 1.0).then(|| ColorFill { segments: super::view_export::segments(outline), color: [r, g, b] })
+            (a >= 1.0).then(|| ColorFill { segments: super::view_export::segments(&(to_font * outline)), color: [r, g, b] })
         })
         .collect()
 }
 
-/// `items` as pixels, `pixels_per_unit` for each font unit or as many as the longest side allows.
-fn picture(items: &[Item], pixels_per_unit: f64) -> Option<ColorPicture> {
+/// `items` as pixels, `pixels_per_unit` for each of their units or as many as the longest side allows, placed by
+/// `to_font`.
+fn picture(items: &[Item], pixels_per_unit: f64, to_font: Affine) -> Option<ColorPicture> {
     let bounds = artwork::bounds(items)?;
     let longest = bounds.width().max(bounds.height());
     let scale = pixels_per_unit.min(MAX_SIDE / longest);
@@ -140,7 +153,8 @@ fn picture(items: &[Item], pixels_per_unit: f64) -> Option<ColorPicture> {
     let (mut pixels, _) = raster::rasterise(items, to_pixels, width, height, TEXT);
     straighten(&mut pixels);
     let (across, up) = (f64::from(width) / scale, f64::from(height) / scale);
-    Some(ColorPicture { width, height, pixels, place: [across, 0.0, 0.0, up, bounds.x0, bounds.y1 - up] })
+    let place = (to_font * Affine::new([across, 0.0, 0.0, up, bounds.x0, bounds.y1 - up])).as_coeffs();
+    Some(ColorPicture { width, height, pixels, place })
 }
 
 /// Premultiplied pixels as straight ones.

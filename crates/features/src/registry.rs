@@ -286,6 +286,24 @@ pub fn all() -> &'static [FeatureTag] {
     TAGS
 }
 
+/// Features programs apply by themselves and let a reader switch off.
+const ON: [&str; 4] = ["calt", "clig", "kern", "liga"];
+/// How a script is written, and what programs ask for by themselves: nothing a reader switches.
+const NEEDED: &str = "ccmp locl init medi fina med2 fin2 fin3 isol rlig rclt rvrn mset stch nukt akhn rphf rkrf pref blwf abvf half pstf \
+    vatu cjct pres abvs blws psts haln ljmo vjmo tjmo mark mkmk abvm blwm dist curs aalt rtlm rtla ltra ltrm vert vrt2 vkrn size";
+/// Features a shaper leaves alone until a text asks for them, although no reader switches them.
+const ASKED: [&str; 7] = ["aalt", "size", "vert", "vrt2", "vkrn", "rtlm", "rtla"];
+
+/// Whether a reader switches `tag`.
+pub fn optional(tag: &str) -> bool {
+    !NEEDED.split_whitespace().any(|t| t == tag)
+}
+
+/// Whether a text has the feature `tag` unless it says otherwise.
+pub fn default_on(tag: &str) -> bool {
+    ON.contains(&tag) || (!optional(tag) && !ASKED.contains(&tag))
+}
+
 /// The registered feature `tag`, or `None` for a tag the specification does not register.
 pub fn lookup(tag: &str) -> Option<&'static FeatureTag> {
     TAGS.iter().find(|t| t.tag == tag)

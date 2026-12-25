@@ -1238,6 +1238,12 @@ on, so the engine track, where oracles prove correctness, goes first.
   the masters, of the instances between them and of single letters that had a value of their own; `glyph.swapUnicodes`; layers to draw on, which no export holds; and the proof
   layout `placed`, which prints pages as they stand on the screen.
 
+- **Make Ligature** (LIG.1): letters side by side become one glyph with its rule, in one undo step (`glyph.makeLigature`,
+  `crates/engine/src/cmd/ligature.rs`). It holds them as components at their kerned distance in every master and kerns as its first and
+  last letter. `glyph.setLigatureFeature` moves it between Ligatures and Discretionary, `glyph.ligature` reads one, and Add Glyphs
+  writes the rules of the ligatures it adds. In Edit: the right click, the menu Glyph, Search, and the section Ligature of
+  Properties, which also switches the feature in the line. Left: caret positions inside the ligature, and components that follow
+  a later change of a letter's width where the letters are kerned.
 - **One shape added to many glyphs** (ENG.1, engine only; no window for it yet): `glyph.shapePlaces` finds the ends of straight stems
   at a height, in every master, and says of each glyph why it has none; `glyph.addShape` hangs a corner or cap glyph there in one undo
   step, mirrored where the corner needs it. `cornerComponent.add` mirrors by itself with `mirrored: "auto"`, as the window does. A

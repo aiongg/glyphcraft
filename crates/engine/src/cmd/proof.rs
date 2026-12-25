@@ -836,9 +836,10 @@ impl Built {
     }
 }
 
-/// What a kept build was made of: the document, its revision, the target, whether it has the layout tables, and what
-/// stands for the image files and, with layout tables, for the included files ([`crate::kept_files`]).
-type BuildKey = (u64, u64, Target, bool, (u64, u64));
+/// What a kept build was made of: the document, its revision, the target, whether it has the layout tables, what
+/// stands for the image files and, with layout tables, for the included files ([`crate::kept_files`]), and the filter
+/// modules it could run.
+type BuildKey = (u64, u64, Target, bool, (u64, u64), crate::extensions::ModuleStamp);
 
 /// The last build of a document's proof.
 #[derive(Clone, Debug, Default)]
@@ -914,14 +915,15 @@ impl Source {
     /// The colors of the letters of `built`, which was built with the parameters `p`.
     fn letters(&self, p: &Params<'_>, built: &Built) -> Result<Letters> {
         let (_, target) = document_target(&self.font, p)?;
-        Ok(Letters::new(Arc::clone(&self.font), self.revision, target, Arc::clone(&self.assets), &built.names))
+        let units_per_em = crate::preview_font::units_per_em(&built.bytes).unwrap_or_else(|| f64::from(self.font.units_per_em));
+        Ok(Letters::new(Arc::clone(&self.font), self.revision, target, Arc::clone(&self.assets), &built.names, units_per_em))
     }
 
     /// What a build at `target` is kept by; `None` when nothing tells whether it still stands.
     fn key(&self, target: &Target, shaped: bool) -> Option<BuildKey> {
         let (files, includes) = self.beside?;
         let includes = if shaped { includes? } else { 0 };
-        Some((self.id, self.revision, target.clone(), shaped, (files, includes)))
+        Some((self.id, self.revision, target.clone(), shaped, (files, includes), crate::extensions::ModuleScope::stamp()))
     }
 
     /// While the document and the files beside it are as they were for the build `kept`, it is not compiled again.
@@ -945,7 +947,8 @@ impl Source {
             ..Options::default()
         };
         super::compile::source_includes(&mut options, self.path.as_deref(), &self.include_texts);
-        let compiled = glyphcraft_compile::compile(&self.font, &target, Flavour::TrueType, &options)?;
+        let job = super::compile::Job { label: name.clone(), source: "proof", target };
+        let compiled = crate::export_steps::compile_exported(&self.font, &job, Flavour::TrueType, &options, &self.glyph_data)?;
         let named = glyphcraft_proof::select_glyphs(&compiled.bytes, 0, &Selection::default())?;
         let names = compiled.glyph_order.into_iter().zip(named).collect();
         let label = format!("{} {name}", self.font.family_name).trim().to_string();
@@ -962,6 +965,8 @@ pub struct DocumentProof {
     params: Value,
     run_fonts: Vec<RunFont>,
     roots: Option<Arc<crate::file_access::AutomationRoots>>,
+    /// The session's filter modules, which a Filter parameter may name.
+    modules: Option<Arc<crate::extensions::ModuleSet>>,
 }
 
 /// The proof `font.proof` makes with `params`, which have `document` and no output. A master or instance the
@@ -980,12 +985,14 @@ pub fn document_proof(s: &mut Session, params: Value) -> Result<DocumentProof> {
     keeps_documents(s, &params)?;
     let kept = s.slot_mut::<KeptBuild>().clone();
     let run_fonts = run_fonts_of(s, &params)?;
-    Ok(DocumentProof { source, kept, params, run_fonts, roots: crate::file_access::current() })
+    let modules = crate::extensions::ModuleScope::modules_of(&s.extensions);
+    Ok(DocumentProof { source, kept, params, run_fonts, roots: crate::file_access::current(), modules })
 }
 
 impl DocumentProof {
     /// What `font.proof` answers, and the build for [`keep_build`].
     pub fn run(mut self) -> (Result<Value>, KeptBuild) {
+        let _modules = crate::extensions::ModuleScope::enter_set(self.modules.take());
         let (source, kept) = (&self.source, &mut self.kept);
         let made = crate::file_access::confine(self.roots.as_ref(), || {
             crate::guard::catch_panic(|| {

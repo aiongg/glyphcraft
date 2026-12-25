@@ -1,4 +1,4 @@
-//! Make an Alternate (`glyph.makeAlternate`): a second form of a letter that people can switch on. The copy is named for
+//! Make Alternate (`glyph.makeAlternate`): a second form of a letter that people can switch on. The copy is named for
 //! a stylistic set (`O.ss01`), and the feature of that set changes the letter into it.
 //!
 //! The feature part goes through the commands of the feature code: a set the font lacks, or one it generates, is
@@ -19,7 +19,7 @@ use crate::params::{Params, TargetKind};
 use crate::{Result, Session};
 
 const ID: &str = "glyph.makeAlternate";
-const LABEL: &str = "Make an Alternate";
+const LABEL: &str = "Make Alternate";
 /// Stylistic sets a font can have: ss01 to ss20.
 const SETS: u8 = 20;
 /// Rules and letters of a set of letters read at a time: the most `font.features.rules` gives.
@@ -30,7 +30,7 @@ pub fn specs() -> Vec<CommandSpec> {
     vec![
         cmd!(
             "glyph.makeAlternate",
-            "Make an Alternate",
+            "Make Alternate",
             ["Glyph"],
             None,
             "{glyphs: [names], set?: 1 to 20} gives each glyph a second form that a stylistic set switches on: a copy without code points named for the set (O.ss01), placed after the original, and the substitution in the set's feature. Without `set` it is the first set, the same for all the glyphs, that has no form for any of them, has no name of its own and is not turned off. An alternate of O.ss01 is one more form of O (O.ss02) and starts from the drawing of O.ss01. A set the font lacks is made as a generated feature, a generated one is brought up to date, and one written by hand gets a rule, which is compiled first; a generated salt, aalt and Languagesystems follow. Refused: a glyph that does not export, and two forms of one letter at once → {glyphs: [copies], copies: [{glyph, copy}], feature: tag, added: bool (the feature is new)}",

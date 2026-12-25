@@ -157,6 +157,7 @@ mod layers;
 pub mod layers_menu;
 pub mod layers_rows;
 mod licences;
+pub mod ligature;
 mod loss_report;
 mod made_names;
 mod mark_decision;
@@ -615,6 +616,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     decompose::specs,
     glyph_set::specs,
     glyph_alternate::specs,
+    ligature::specs,
     glyph_unicode_swap::specs,
     path::specs,
     spacing::specs,
