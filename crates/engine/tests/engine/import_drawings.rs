@@ -222,6 +222,8 @@ fn a_name_that_is_taken_is_replaced_numbered_or_left_out() {
 /// [`two_masters`] with a g that is drawn in `m01` only, a locked k that is drawn there too, and an empty h.
 fn with_letters() -> Session {
     let mut s = two_masters();
+    // The new family's own letters lack the second master's layer.
+    run(&mut s, "glyph.removeGlyph", json!({"glyphs": ["g", "h", "k"]}));
     for (name, code) in [("g", "0067"), ("h", "0068"), ("k", "006B")] {
         run(&mut s, "glyph.newGlyph", json!({"name": name, "unicodes": [code], "width": 640}));
     }

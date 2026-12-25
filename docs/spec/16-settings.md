@@ -32,7 +32,8 @@ settings. The window without places keeps the one above.
   gives up the drag: what the row writes is stored as it was before, and a setting nobody set is unset again.
 - A row whose value differs from its default has Reset beside it, and the sign beside the section's title resets the
   section. The two sets of themes have no Reset of their own: one picks another, or resets the section. In Keyboard
-  Shortcuts a command's default is taken back from another command that has it by now.
+  Shortcuts a command's default is taken back from another command that has it by now, and a line under the table names
+  that command until the next change of a shortcut.
 - Search finds rows by title, group, section and keywords, in the window's language and in English. A section that holds a
   list is found as one row that opens it. The search of the window leads to the same sections and rows, by the names of the
   window without places too.
@@ -40,10 +41,14 @@ settings. The window without places keeps the one above.
 - Files compressed above another size than the ones offered show it in MB, KB or bytes; Slow drag and Sidebearings show the
   decimals that are stored.
 - Theme holds mode, contrast, which apps the choice is for, the themes as pictures (one for light, one for dark) and
-  import. Appearance holds text size, control spacing and motion.
+  import. Appearance holds text size, control spacing and motion. While Paper in dark mode is on, the themes for light
+  show in mode Dark too: they colour the paper there.
+- Sample Texts, Word Lists and Languages: the list at the left, its signs below it (add; bring back and remove), what the
+  shown one holds at the right. Up and Down on a row pick the one beside it. More Languages is the last row of the
+  languages.
 - Canvas holds node size, one opacity for guides and hints, marks at the selected anchor, Paper in dark mode and seven
   colours: Canvas, Outline, Corner nodes, Smooth nodes, Height lines, Background, Other layers. A colour field and the
-  drawing below show what Edit draws with, for light and for dark; Reset takes the choice away for light and dark together.
+  drawing (beside the fields where there is room, else below them) show what Edit draws with, for light and for dark; Reset takes the choice away for light and dark together.
 - The height lines show with `appearance.guideOpacity.metricLines`. A colour picked for them is drawn as picked: the opacity
   goes into the colours of both sets and its setting is cleared. Reset clears it too, and is offered for it alone.
 - Guides and hints writes `appearance.guideOpacity` and clears its values for local guides, global guides and hint

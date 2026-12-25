@@ -68,13 +68,26 @@ fn dump_folder(path: &Path) -> Result<PathBuf> {
 }
 
 /// `file`, which `by` names as `src`, with its links resolved; refused when that leaves
-/// `folder` (resolved), so a link inside the dump's folder cannot pull in a file from elsewhere.
+/// `folder` (resolved), so a link inside the dump's folder cannot pull in a file from elsewhere, or
+/// when it may not be read. With automation roots in force every refusal is one sentence: it does not
+/// tell whether a file is there, or where a link leads.
 fn inside_folder(folder: &Path, file: &Path, by: &Path, src: &str) -> Result<PathBuf> {
-    let resolved = file.canonicalize().map_err(|e| EngineError::Input(format!("{}: {e}", file.display())))?;
+    let resolved = file.canonicalize();
+    if crate::file_access::current().is_some() {
+        let allowed = resolved.ok().filter(|real| real.starts_with(folder) && crate::file_access::check_read(real).is_ok());
+        let why = || format!("{} names the file `{src}`, which was not found in the dump's folder, or may not be read", by.display());
+        return allowed.ok_or_else(|| EngineError::Input(why()));
+    }
+    let resolved = resolved.map_err(|e| EngineError::Input(format!("{}: {e}", file.display())))?;
     if !resolved.starts_with(folder) {
         return Err(EngineError::Input(format!("{} names the file `{src}`, which leads outside the dump's folder", by.display())));
     }
     Ok(resolved)
+}
+
+/// Whether something is at `path`; what may not be read is as if it were not there.
+fn is_there(path: &Path) -> bool {
+    crate::file_access::check_read(path).is_ok() && std::fs::symlink_metadata(path).is_ok()
 }
 
 /// The most image files one dump may name.
@@ -126,7 +139,6 @@ pub(super) fn read_dump(path: &Path) -> Result<Element> {
         }
         let part_path: PathBuf = dir.join(src);
         let resolved = inside_folder(&folder, &part_path, path, src)?;
-        crate::file_access::check_read(&resolved).map_err(|e| EngineError::Input(format!("refusing to read {}: {e}", part_path.display())))?;
         let mut part = parse_within(&read_text(&resolved)?, &mut budget).map_err(|e| EngineError::Input(format!("{}: {e}", part_path.display())))?;
         if part.children.iter().any(|c| c.attribute("src").is_some()) {
             return Err(EngineError::Input(format!("{} names further files at the level of tables; only the main file may", part_path.display())));
@@ -165,7 +177,6 @@ fn read_glyph_parts(table: &mut Element, part_path: &Path, main: &Path, budget: 
         }
         let glyph_path = dir.join(&src);
         let resolved = inside_folder(&folder, &glyph_path, part_path, &src)?;
-        crate::file_access::check_read(&resolved).map_err(|e| EngineError::Input(format!("refusing to read {}: {e}", glyph_path.display())))?;
         let glyph = parse_within(&read_text(&resolved)?, budget).map_err(|e| EngineError::Input(format!("{}: {e}", glyph_path.display())))?;
         let inner = glyph.children.into_iter().flat_map(|t| t.children).last();
         let Some(inner) = inner else {
@@ -203,7 +214,6 @@ fn read_image_files(table: &mut Element, holder: &Path, main: &Path, budget: &mu
             let Some(root) = &folder else { continue };
             let file = image_path(&dir, &value, holder)?;
             let resolved = inside_folder(root, &file, holder, &value)?;
-            crate::file_access::check_read(&resolved).map_err(|e| EngineError::Input(format!("refusing to read {}: {e}", file.display())))?;
             let bytes = file_io::read_input_up_to(&resolved, MAX_IMAGE_FILE_BYTES)?.bytes;
             if bytes.len() > MAX_IMAGE_FILE_BYTES {
                 return Err(EngineError::Input(format!(
@@ -230,7 +240,7 @@ fn image_path(dir: &Path, value: &str, holder: &Path) -> Result<PathBuf> {
     let plain = !value.is_empty() && given.components().all(|c| matches!(c, Component::Normal(_) | Component::CurDir));
     if plain {
         let file = dir.join(given);
-        if std::fs::symlink_metadata(&file).is_ok() {
+        if is_there(&file) {
             return Ok(file);
         }
     }
@@ -240,7 +250,7 @@ fn image_path(dir: &Path, value: &str, holder: &Path) -> Result<PathBuf> {
         && strike.to_str().and_then(|s| s.strip_prefix("strike")).is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
     {
         let file = dir.join("bitmaps").join(strike).join(file);
-        if !plain || std::fs::symlink_metadata(&file).is_ok() {
+        if !plain || is_there(&file) {
             return Ok(file);
         }
     }

@@ -308,7 +308,13 @@ fn the_canvas_draws_and_fills_a_letter_by_the_values_of_its_smart_components() {
                 }
             }
         };
-        fixed(&mut font.glyph_mut("A")?.layer_mut("m01").unwrap().shapes);
+        let mut a = font.glyph_mut("A")?;
+        let shapes = &mut a.layer_mut("m01").unwrap().shapes;
+        fixed(shapes);
+        // While it was aligned it stood at 0.
+        let Some(Shape::Component(c)) = shapes.first_mut() else { panic!("no component") };
+        c.transform = Component::new("_part.bar", 10.0, 0.0).transform;
+        drop(a);
         let mut around = Glyph::new("around");
         let mut l = Layer::new("m01", 600.0);
         l.shapes.push(Shape::Component(Component::new("A", 5.0, 0.0)));

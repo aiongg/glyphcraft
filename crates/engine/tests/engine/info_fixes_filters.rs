@@ -240,6 +240,13 @@ fn filter_folders_nest_and_removing_one_takes_what_it_holds() {
         assert_eq!(filters(&s), before, "{id} {p}: a refusal changed the stored filters");
     }
 
+    // The folder's dialog shows this message as it stands.
+    for (id, p) in [("fontView.addFilterFolder", json!({"name": "  "})), ("fontView.editFilter", json!({"filter": "Work", "name": ""}))] {
+        let message = s.execute(id, &p).unwrap_err().to_string();
+        assert!(message.ends_with("type a name for the folder"), "{id} {p}: {message}");
+    }
+    assert_eq!(filters(&s), before);
+
     let r = run(&mut s, "fontView.removeFilter", json!({"filter": "Work/Inner"}));
     assert_eq!((r["kind"].clone(), r["removed"].clone()), (json!("folder"), json!(["Work", "Inner"])));
     let work = filters(&s).as_array().unwrap().iter().find(|f| f["name"] == "Work").cloned().unwrap();

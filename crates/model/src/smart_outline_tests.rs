@@ -207,3 +207,18 @@ fn a_smart_glyph_without_any_mapped_layer_is_a_plain_component() {
     let (_, report) = draw_smart_components(&font);
     assert_eq!(report.kept.len(), 1, "{:?}", report.kept);
 }
+
+/// Every pole layer is read to draw a smart component, also when they do not match and the plain layer is drawn instead.
+#[test]
+fn what_a_smart_component_reads_is_counted() {
+    let mut font = bar_font("Width", 100.0, 300.0);
+    add_user(&mut font, "Width", Some(200.0), 0.0, false);
+    let Shape::Component(c) = font.glyph("user").unwrap().layers[0].shapes[0].clone() else { unreachable!() };
+    let (drawn, spent) = font.component_outline_counted(&c, "m01");
+    assert!(drawn.is_ok() && (8..200).contains(&spent), "{spent}");
+    let line = |i: u32| crate::Node::new(f64::from(i), f64::from(i % 7), crate::NodeKind::Line);
+    font.glyph_mut("_part.bar").unwrap().layers[1].shapes = vec![Shape::Path(Path::new(true, (0..2000).map(line).collect()))];
+    let (drawn, spent) = font.component_outline_counted(&c, "m01");
+    assert_eq!(drawn.unwrap().bounding_box().width(), 100.0);
+    assert!(spent >= 2000, "{spent}");
+}

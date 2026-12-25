@@ -323,7 +323,7 @@ fn finite(seg: &PathSeg) -> bool {
 }
 
 /// Answers whether points are ink, within a budget of segment visits.
-struct Ink<'a> {
+pub(crate) struct Ink<'a> {
     path: &'a BezPath,
     cost: usize,
     left: usize,
@@ -331,14 +331,24 @@ struct Ink<'a> {
     short: bool,
 }
 
-impl Ink<'_> {
+impl<'a> Ink<'a> {
+    /// The fill of `path`, for at most `left` segment visits.
+    pub(crate) fn new(path: &'a BezPath, left: usize) -> Self {
+        Self { path, cost: path.elements().len().max(1), left, short: false }
+    }
+
+    /// The segment visits that are left; 0 when one was refused.
+    pub(crate) fn left(&self) -> usize {
+        if self.short { 0 } else { self.left }
+    }
+
     /// Whether `p` is ink; `None` once the budget is spent.
-    fn at(&mut self, p: Point) -> Option<bool> {
+    pub(crate) fn at(&mut self, p: Point) -> Option<bool> {
         self.spend(self.cost)?;
         Some(self.path.winding(p) != 0)
     }
 
-    fn spend(&mut self, n: usize) -> Option<()> {
+    pub(crate) fn spend(&mut self, n: usize) -> Option<()> {
         let left = self.left.checked_sub(n);
         self.short |= left.is_none();
         self.left = left?;
@@ -377,14 +387,20 @@ pub(crate) fn find(parts: &[Part], ink: &BezPath, options: &StemOptions) -> Vec<
 /// [`find`] drawing its segment visits from `work` as well (at most [`MAX_WORK`] of them). When
 /// `work` runs out it is left at 0 and the stems found so far are returned.
 pub(crate) fn find_within(parts: &[Part], ink: &BezPath, options: &StemOptions, work: &mut usize) -> Vec<Found> {
+    find_short(parts, ink, options, 1.0, work)
+}
+
+/// [`find_within`] for stems whose two sides run beside each other for at least `ratio` times their width: a crossbar cuts
+/// the side of a heavy stem into pieces shorter than the stem is wide.
+pub(crate) fn find_short(parts: &[Part], ink: &BezPath, options: &StemOptions, ratio: f64, work: &mut usize) -> Vec<Found> {
     let start = (*work).min(MAX_WORK);
-    let mut ink = Ink { path: ink, cost: ink.elements().len().max(1), left: start, short: false };
-    let found = find_with(parts, &mut ink, options);
+    let mut ink = Ink::new(ink, start);
+    let found = find_with(parts, &mut ink, options, ratio);
     *work = if ink.short && start == *work { 0 } else { work.saturating_sub(start.saturating_sub(ink.left)) };
     found
 }
 
-fn find_with(parts: &[Part], ink: &mut Ink, options: &StemOptions) -> Vec<Found> {
+fn find_with(parts: &[Part], ink: &mut Ink, options: &StemOptions, ratio: f64) -> Vec<Found> {
     let Some(o) = sane(options) else { return Vec::new() };
     let sin_tol = o.angle_tolerance.to_radians().sin();
 
@@ -405,7 +421,7 @@ fn find_with(parts: &[Part], ink: &mut Ink, options: &StemOptions) -> Vec<Found>
     let mut pairs = Vec::new();
     'outer: for (i, a) in edges.iter().enumerate() {
         for b in edges.iter().skip(i + 1) {
-            match pair(a, b, &o, sin_tol, ink) {
+            match pair(a, b, &o, ratio, sin_tol, ink) {
                 Ok(Some(p)) => pairs.push(p),
                 Ok(None) => {}
                 Err(()) => break 'outer,
@@ -439,7 +455,7 @@ fn sane(o: &StemOptions) -> Option<StemOptions> {
 }
 
 /// Whether `seg` is a line or a curve that keeps within [`STRAIGHT_TOLERANCE`] of its chord.
-fn straight(seg: &PathSeg) -> bool {
+pub(crate) fn straight(seg: &PathSeg) -> bool {
     let near = |a: Point, b: Point, ctrl: &[Point]| {
         let len = a.distance(b);
         if len <= 0.0 {
@@ -470,7 +486,7 @@ fn classify(u: Vec2, sin_tol: f64) -> StemDirection {
 }
 
 /// The stem between edges `a` and `b`, if they make one. `Err` when the work budget is spent.
-fn pair(a: &Edge, b: &Edge, o: &StemOptions, sin_tol: f64, ink: &mut Ink) -> Result<Option<Pair>, ()> {
+fn pair(a: &Edge, b: &Edge, o: &StemOptions, ratio: f64, sin_tol: f64, ink: &mut Ink) -> Result<Option<Pair>, ()> {
     if a.u.cross(b.u).abs() > sin_tol {
         return Ok(None);
     }
@@ -508,7 +524,7 @@ fn pair(a: &Edge, b: &Edge, o: &StemOptions, sin_tol: f64, ink: &mut Ink) -> Res
         return Ok(None);
     }
     let width = (w0.abs() + w1.abs()) / 2.0;
-    if width < o.min_width || width > o.max_width || width > overlap {
+    if width < o.min_width || width > o.max_width || width * ratio > overlap {
         return Ok(None);
     }
     for f in [0.25, 0.5, 0.75] {
