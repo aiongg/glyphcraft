@@ -18,6 +18,16 @@ pub const MAX_FIT_COORDINATE: f64 = 10_000_000.0;
 /// Samples closer than this to the previous one are dropped.
 const MIN_STEP: f64 = 1e-6;
 
+/// How far a fitted path may stray from the drawn one with no smoothing, and how many times as far with all of it.
+const ACCURACY: f64 = 0.5;
+const SMOOTHEST: f64 = 16.0;
+
+/// The accuracy for a smoothing from 0 to 100, in the unit the caller counts in: screen points for the Pencil, thousandths
+/// of the em for a path that stands. 25 gives 1.
+pub fn smoothing_accuracy(smoothing: f64) -> f64 {
+    ACCURACY * SMOOTHEST.powf((smoothing / 100.0).clamp(0.0, 1.0))
+}
+
 /// Cubic curves that follow the polyline through `points` within about `accuracy` font units,
 /// as one subpath (closed when `closed`). Samples that are not finite, lie beyond
 /// [`MAX_FIT_COORDINATE`] or repeat the previous one are skipped; fewer than two usable samples give an empty path, exactly two a straight line.

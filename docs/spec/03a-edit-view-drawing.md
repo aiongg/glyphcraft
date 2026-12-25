@@ -202,6 +202,11 @@ Headless: `path.addPath`, `path.insertNode` (inferred).
 Freehand drag converted to a Bézier path. Output is deliberately faithful and node-heavy; follow
 with Tidy up Paths or manual cleanup. Works with tablets and styluses.
 
+In GlyphCraft the options bar has Smoothing and a stroke thickness. While the line drawn last is the
+one path selected and nobody has touched its nodes, Smoothing changes it, fitted anew to the
+positions of the hand (`path.setNodes`). For any other path there is Simplify. The thickness is that
+of the selected open path (`path.setStroke`, 0 for no stroke). Both also hold for the next line.
+
 ### Primitives (`rectangle`, `ellipse`, `F`)
 
 One toolbar button with two modes. `Shift+F`, click-and-hold on the button, or the context-menu
@@ -441,6 +446,14 @@ the selected glyphs. It
 
 Caution carried by the reference: removing "redundant" points in one master can break point
 compatibility with others (`tidyUp.mayBreakCompatibility`).
+
+### Simplify (`path.simplify`)
+
+Our own: the curves of the selected paths, else of all, are drawn again with as few nodes as stay
+near them. Corners, straight segments, the ends of an open path and the first node of a closed one
+stay; a run of curves between two of them that would not lose a node is left alone. `smoothing`, 0
+to 100, stands for a distance from 0.5 to 8 thousandths of the em. Like Tidy up Paths it can break
+point compatibility, and says so.
 
 ### Super-smooth nodes (`path.toggleSuperSmooth`, `Alt+Shift+Return` or `Shift`+double-click)
 

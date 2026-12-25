@@ -1,5 +1,5 @@
 //! Path operations (M3.6): Remove Overlap and the boolean operations, Correct Path Direction,
-//! Add and Force Extremes, Tidy up Paths, Open Corner and Reconnect Nodes, Cut with Line (the
+//! Add and Force Extremes, Tidy up Paths, Simplify Path, Open Corner and Reconnect Nodes, Cut with Line (the
 //! Knife tool's command), Erase (the Eraser's), conversion between cubic and quadratic curves, and Round Coordinates
 //! (`docs/spec/03a-edit-view-drawing.md` §§ 8 and 12–15, `docs/spec/11-filters.md`,
 //! `docs/spec/05-font-view.md` › Batch-Processing).
@@ -25,6 +25,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
+use glyphcraft_geom::fit::smoothing_accuracy;
 use glyphcraft_geom::{BezPath, CubicBez, Point, Rect, Shape as _, Vec2, cubics_to_quadratic_splines, round_point, round_to_grid};
 use glyphcraft_model::{Font, Layer, LayerPartsMut, LayerSide, MAX_COORDINATE, Master, Node, NodeKind, Path, Shape, Transform};
 use glyphcraft_pathops::{self as po, BoolOp, OpenPaths, OrderRule, OverlapOptions, PathOpError, TIME_LIMIT, run_with_time_limit};
@@ -47,6 +48,8 @@ const MAX_OVERLAP: f64 = 10_000.0;
 /// Range of the cubic-to-quadratic tolerance, in units.
 const MIN_TOLERANCE: f64 = 0.001;
 const MAX_TOLERANCE: f64 = 1_000.0;
+/// The smoothing of Simplify Path when none is given.
+const SMOOTHING: f64 = 25.0;
 /// The keys that address things inside one layer; they go with one `glyph`.
 const LIST_KEYS: [&str; 7] = ["points", "segments", "segment", "shapes", "anchors", "guides", "annotations"];
 
@@ -184,6 +187,16 @@ pub fn specs() -> Vec<CommandSpec> {
             tidy_up_paths_for_all_masters
         )
         .targets(&[K::Glyphs]),
+        cmd!(
+            "path.simplify",
+            "Simplify Path…",
+            ["Path"],
+            None,
+            "{glyph: name, layer?: id, side?, shapes?: [index] (default every path)} or {glyphs: [names], layer?: id | layers?: [ids]}, smoothing?: 0 to 100 (default 25), tolerance?: units, more than 0 and at most 100 (instead of `smoothing`: how far a curve may move; smoothing 0 gives 0.5, 25 gives 1 and 100 gives 8 thousandths of the em). Draws the curves again with as few nodes as stay near them. Corners, straight segments, the ends of an open path and the first node of a closed one stay, and so do strokes and locked paths. New points on the grid. Removing nodes can break compatibility with other masters: `incompatible` lists the glyphs whose layers could interpolate before and no longer can → {glyphs, skipped, incompatible: [names], selection?: {glyph, layer, shapes}}",
+            has_doc,
+            simplify
+        )
+        .targets(&[K::Glyphs, K::Layer, K::Shapes]),
         cmd!(
             "path.openCorner",
             "Open Corner",
@@ -1001,6 +1014,32 @@ fn tidy_up_paths_for_all_masters(s: &mut Session, v: &Value) -> Result<Value> {
     let before = font_before(s)?;
     let out = run_all_masters(s, &p, "Tidy up Paths for All Masters", master_layer, |layer, side, t| {
         each_contour(layer.parts_mut(side).shapes, t, po::tidy_up)
+    })?;
+    Ok(note_incompatible(s, before, out))
+}
+
+fn simplify(s: &mut Session, v: &Value) -> Result<Value> {
+    let p = Params::new("path.simplify", v)?;
+    let font = s.font()?;
+    let (step, em) = (grid(font), f64::from(font.units_per_em));
+    let tolerance = match (p.opt_f64("smoothing")?, p.opt_f64("tolerance")?) {
+        (Some(_), Some(_)) => return Err(p.bad("give `smoothing` or `tolerance`, not both")),
+        (_, Some(t)) if !(t > 0.0 && t <= po::MAX_SIMPLIFY) => {
+            return Err(p.bad(format!("`tolerance` must be more than 0 and at most {}", po::MAX_SIMPLIFY)));
+        }
+        (_, Some(t)) => t,
+        (Some(s), _) if !(0.0..=100.0).contains(&s) => return Err(p.bad("`smoothing` must be between 0 and 100")),
+        (smoothing, _) => (smoothing_accuracy(smoothing.unwrap_or(SMOOTHING)) * em / 1000.0).clamp(MIN_TOLERANCE, po::MAX_SIMPLIFY),
+    };
+    let before = font_before(s)?;
+    let out = run_layers(s, &p, "Simplify Path", &["shapes"], |layer, side, t| {
+        let shapes = layer.parts_mut(side).shapes;
+        let chosen = chosen_paths(t, shapes)?;
+        let free = |i: usize| matches!(shapes.get(i), Some(Shape::Path(path)) if !path.info.locked);
+        let input = Input::new(shapes, |i| free(i) && chosen.as_ref().is_none_or(|c| c.contains(&i)));
+        apply(shapes, input, TIME_LIMIT, move |contours| {
+            Ok(Done::in_place(contours.iter().map(|c| po::simplify(c, tolerance, step)).collect::<std::result::Result<_, _>>()?))
+        })
     })?;
     Ok(note_incompatible(s, before, out))
 }

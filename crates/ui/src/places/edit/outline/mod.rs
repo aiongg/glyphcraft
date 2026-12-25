@@ -409,7 +409,7 @@ impl Tool for Outline {
 
     fn options(&mut self, ui: &mut Ui, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
         let Some(button) = self.button else { return };
-        match bars::show(ui, button, self.hints, cx) {
+        match bars::show(ui, button, self.hints, canvas, cx) {
             Some(Pick::Button(other)) => self.take(other, canvas, cx),
             Some(Pick::Hints(hints)) => {
                 self.hints = hints;

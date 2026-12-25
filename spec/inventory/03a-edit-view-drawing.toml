@@ -725,6 +725,20 @@ status = "inferred"
 own = true
 
 [[command]]
+id = "path.setNodes"
+label = "Set Nodes"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{glyph: name, layer?: id, side?: foreground|background, shapes: [index] (one path), nodes: [{x, y, type?, smooth?}], curve?: cubic|quadratic} → {glyph, layer, shape: index, nodes: count, selection}"
+area = "drawing"
+milestone = "M3"
+summary = "Gives one path other nodes and leaves its stroke, its colors, and whether it is open or closed; a closed path runs in the direction it had. What Smoothing in the options bar of the Pencil does to the line just drawn. Our own command."
+ref = "Edit View › Pencil Tool"
+status = "inferred"
+own = true
+
+[[command]]
 id = "layer.inspect"
 label = "Inspect Layer"
 menu = []
@@ -1455,6 +1469,23 @@ status = "handbook"
 notes = "Built in M3.5: a click places the reference point as for the Rotate tool; a drag runs transform.scale about it (or about the centre of the selection's box while none is placed). Each axis scales by the pointer's distance from the origin over the press's; an axis on which the press lies within the drag threshold of the origin keeps its size. Shift gives both axes the factor that differs more from 1. With nothing selected, the whole layer. Documented in the handbook, not yet observed. M3.20: the drag shows both percentages beside the pointer (`120.0%/80.0%`)."
 guesses = [
   "The Scale tool's badge shows the horizontal and vertical percentages, without the new size.",
+]
+
+[[command]]
+id = "path.simplify"
+label = "Simplify Path…"
+menu = ["Path"]
+shortcut = ""
+kind = "engine"
+params = "{glyph: name, layer?: id, side?, shapes?: [index]} | {glyphs: [names], layer?: id | layers?: [ids]}, smoothing?: 0 to 100 = 25, tolerance?: units → {glyphs, skipped, incompatible, selection?}"
+area = "path-ops"
+milestone = "M3"
+summary = "Draws the curves of a path again with as few nodes as stay near them. Corners, straight segments, the ends of an open path and the first node of a closed one stay. For a line drawn with the Pencil and for any other path. Our own command."
+ref = "Edit View › Pencil Tool"
+status = "inferred"
+own = true
+guesses = [
+  "Smoothing goes from half a thousandth of the em to eight thousandths, by equal factors.",
 ]
 
 [[command]]

@@ -56,8 +56,8 @@ const REPORTS_SKIPPED: [&str; 12] = [
 ];
 
 /// The commands whose reply lists, under `incompatible`, the glyphs the run left incompatible across masters.
-const REPORTS_INCOMPATIBLE: [&str; 4] =
-    ["path.tidyUpPaths", "path.tidyUpPathsForAllMasters", "path.roundCoordinates", "path.roundCoordinatesForAllMasters"];
+const REPORTS_INCOMPATIBLE: [&str; 5] =
+    ["path.tidyUpPaths", "path.tidyUpPathsForAllMasters", "path.simplify", "path.roundCoordinates", "path.roundCoordinatesForAllMasters"];
 
 /// The commands that add glyphs and say how many.
 const ADDS_GLYPHS: [&str; 6] =

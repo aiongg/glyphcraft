@@ -236,6 +236,7 @@ const GLYPH: &[Entry] = &[
 
 const PATH: &[Entry] = &[
     Row("path.tidyUpPaths"),
+    Row("path.simplify"),
     Row("path.removeOverlap"),
     Row("path.correctPathDirection"),
     Row("path.reverseContours"),

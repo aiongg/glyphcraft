@@ -17,6 +17,7 @@
 //! | Add Extremes, Force Extremes | [`add_extremes`] |
 //! | Add Inflections | [`add_inflections`] |
 //! | Tidy up Paths | [`tidy_up`] |
+//! | Simplify Path | [`simplify()`] |
 //! | Open Corner, Reconnect Nodes | [`open_corners()`], [`reconnect_nodes`] |
 //! | Invisible open corners erased, open corners found | [`erase_invisible_corners`], [`erase_invisible_corners_in`], [`find_open_corners`] |
 //! | Cut with Line (the Knife) | [`cut_with_line`] |
@@ -54,6 +55,7 @@ mod open_corners;
 mod quadratic;
 #[cfg(test)]
 mod reference_tests;
+mod simplify;
 pub mod stem_filters;
 pub mod stems;
 mod stroke;
@@ -90,6 +92,7 @@ pub use open_corners::{
     find_open_corners,
 };
 pub use quadratic::{QUADRATIC_TOLERANCE, contours_quadratic, make_quadratic};
+pub use simplify::{MAX_SIMPLIFY, simplify};
 pub use stroke::{
     Cap, CapAxis, Join, MAX_PEN_RATIO, MAX_STROKE_SEGMENTS, MAX_STROKE_WIDTH, MITER_LIMIT, STROKE_TOLERANCE, StrokeStyle, position_from_stored,
     position_to_stored, stroke_outline,
