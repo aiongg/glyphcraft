@@ -588,6 +588,7 @@ glyph.addFormForCapitals
 font.axes.list
 font.axes.add
 font.axes.set
+font.axes.setEnds
 font.axes.remove
 font.axes.reorder
 font.axes.listPredefined

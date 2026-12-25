@@ -24,6 +24,7 @@
 //! | [`hoi`] | M9.29 | higher-order interpolation curves: positions, timing, the handles of a Point curve |
 //! | [`overlay`] | M9.8 | non-overlapping feature-variation records from alternate boxes |
 //! | [`labels`] | M9.16 | the brace and bracket labels of special layers |
+//! | [`reach`] | R21.7 | the ends of the axes at the last masters, and the styles beyond them |
 //!
 //! Who calls what: the engine keeps one [`Designspace`] and one compatibility table per font
 //! revision (`glyphcraft_engine::interp_cache`); commands use every module; the compiler reads
@@ -50,6 +51,7 @@ pub mod overlay;
 pub mod params;
 pub mod places;
 pub mod problems;
+pub mod reach;
 pub mod regions;
 pub mod repair;
 pub mod rules;

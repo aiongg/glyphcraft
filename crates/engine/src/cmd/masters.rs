@@ -12,6 +12,7 @@ use std::sync::Arc;
 use glyphcraft_color::export;
 use glyphcraft_fontinfo::{MAX_MASTERS, MAX_METRIC_DEFS, MAX_STEM_DEFS, target, value};
 use glyphcraft_interp::places::Places;
+use glyphcraft_interp::reach;
 use glyphcraft_interp::sources::set_inactive;
 use glyphcraft_model::axes::design_value;
 use glyphcraft_model::plist::Value as Plist;
@@ -113,7 +114,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Remove Master",
             [],
             None,
-            "{masters: [id|name|index]} delete the masters with their layers in every glyph and their kerning; the last master is refused. Parameters that name a removed master and components pinned to one are kept and listed → {removed: [id], warnings: [string]}",
+            "{masters: [id|name|index]} delete the masters with their layers in every glyph and their kerning; the last master is refused. Parameters that name a removed master and components pinned to one are kept and listed. An axis the masters left do not reach to the end of ends at the last of them: mapping points beyond it go, and the static instances that lie beyond it now stay in the list but are switched off for export. `axes` has the new ends in user coordinates (one value where a single place is left), `off` the instances switched off, `start` the master the font starts from where that is another one, and `warnings` says it in words → {removed: [id], axes: [{axis: tag, minimum?: number, maximum?: number}], off: [{index, name}], start: id|null, warnings: [string]}",
             has_doc,
             remove
         ),
@@ -795,9 +796,10 @@ fn remove(s: &mut Session, p: &Value) -> Result<Value> {
     }
     let gone: Vec<&Master> = indices.iter().filter_map(|i| font.masters.get(*i)).collect();
     let ids: BTreeSet<String> = gone.iter().map(|m| m.id.clone()).collect();
-    let warnings = super::master_refs::naming_removed(font, &gone);
+    let mut warnings = super::master_refs::naming_removed(font, &gone);
     let ordered: Vec<String> = gone.iter().map(|m| m.id.clone()).collect();
-    s.edit("Remove Master", |font| {
+    let reach = s.edit("Remove Master", |font| {
+        let before = font.clone();
         let hints = HintLists::of(font);
         glyphcraft_io_ufo::designspace::release_masters(font, &ids);
         Arc::make_mut(&mut font.masters).retain(|m| !ids.contains(&m.id));
@@ -830,9 +832,17 @@ fn remove(s: &mut Session, p: &Value) -> Result<Value> {
         }
         // A new master may get a removed one's id, and must not find its results ignored.
         super::axis_refs::edit_ignored(font, |entry| !entry.get("master").and_then(Plist::as_str).is_some_and(|m| ids.contains(m)));
-        hints.follow_main(&p, font)
+        hints.follow_main(&p, font)?;
+        Ok(reach::end_at_masters(font, &before))
     })?;
-    Ok(json!({"removed": ordered, "warnings": warnings}))
+    let font = s.font()?;
+    warnings.extend(super::axis_ends::sentences(font, &reach));
+    let mut out = super::axis_ends::reach_json(font, &reach);
+    if let Some(out) = out.as_object_mut() {
+        out.insert("removed".into(), json!(ordered));
+        out.insert("warnings".into(), json!(warnings));
+    }
+    Ok(out)
 }
 
 fn reorder(s: &mut Session, p: &Value) -> Result<Value> {
