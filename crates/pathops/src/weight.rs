@@ -638,14 +638,36 @@ pub fn folded(before: &[Contour], after: &[Contour]) -> Result<bool, PathOpError
     Ok(pairs.into_iter().any(|(old, new)| (0..old.len()).any(|j| segment_folds(old, new, j))))
 }
 
+/// Whether a handle of `after` points back against its counterpart in `before`. This is what two drawings that were each
+/// made by hand are compared with: a handle beyond the other end of its segment, as [`folded`] finds it too, is there in
+/// every bow without a node at its extreme.
+pub fn turned_back(before: &Contour, after: &Contour) -> Result<bool, PathOpError> {
+    let (before, after) = (std::slice::from_ref(before), std::slice::from_ref(after));
+    if !alike(before, after) {
+        return Ok(false);
+    }
+    let (old, new) = (rings(before)?, rings(after)?);
+    let mut pairs = old.iter().zip(&new).filter_map(|(a, b)| Some((a.as_ref()?, b.as_ref()?)));
+    Ok(pairs.any(|(old, new)| (0..old.len()).any(|j| old.seg(j).zip(new.seg(j)).is_some_and(|(old, new)| handle_back(&old, &new)))))
+}
+
+/// The first and the last handle of a segment.
+fn handles(s: &Seg<'_>) -> Option<(Point, Point)> {
+    s.ctrl.first().map(|c| c.point).zip(s.ctrl.last().map(|c| c.point))
+}
+
+fn handle_back(old: &Seg<'_>, new: &Seg<'_>) -> bool {
+    let (Some((a, b)), Some((c, d))) = (handles(old), handles(new)) else { return false };
+    let back = |was: Vec2, is: Vec2| was.hypot() >= 1.0 && was.dot(is) < 0.0;
+    back(a - old.from, c - new.from) || back(b - old.to, d - new.to)
+}
+
 fn segment_folds(old: &Ring, new: &Ring, j: usize) -> bool {
     let (Some(old), Some(new)) = (old.seg(j), new.seg(j)) else { return false };
-    let handles = |s: &Seg<'_>| s.ctrl.first().map(|c| c.point).zip(s.ctrl.last().map(|c| c.point));
-    let (Some((a, b)), Some((c, d))) = (handles(&old), handles(&new)) else { return false };
-    let back = |was: Vec2, is: Vec2| was.hypot() >= 1.0 && was.dot(is) < 0.0;
-    if back(a - old.from, c - new.from) || back(b - old.to, d - new.to) {
+    if handle_back(&old, &new) {
         return true;
     }
+    let (Some((a, b)), Some((c, d))) = (handles(&old), handles(&new)) else { return false };
     let beyond = |s: &Seg<'_>, p: Point| {
         let out = |v: f64, a: f64, b: f64| v < a.min(b) - 1.0 || v > a.max(b) + 1.0;
         out(p.x, s.from.x, s.to.x) || out(p.y, s.from.y, s.to.y)
