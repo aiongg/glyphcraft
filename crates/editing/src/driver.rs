@@ -274,9 +274,10 @@ impl ToolSession {
             };
         }
         let drawn_in = self.kept.document();
-        if self.kept.sync(session, &mut self.edit, self.scene_options).is_some() {
-            // Another glyph, layer or side: a gesture in progress ends without touching the new one.
-            let left = self.toolbox.cancel();
+        let elsewhere = drawn_in.is_some() && drawn_in != crate::selection::revision(session).map(|(document, _)| document);
+        if self.kept.sync(session, &mut self.edit, self.scene_options).is_some() || elsewhere {
+            // Another font, glyph, layer or side: a gesture in progress ends without touching the new one.
+            let mut left = self.toolbox.cancel();
             self.handles.reset();
             self.image_sizes.clear();
             if self.before.take().is_some() && session.interaction().is_some() {
@@ -284,13 +285,16 @@ impl ToolSession {
             }
             // What leaving finishes, such as a contour drawn so far, goes where it was drawn: its command names the
             // glyph and the layer, but not the document.
-            for action in left.actions {
-                let Action::Run { invocation } = action else { continue };
-                if drawn_in != crate::selection::revision(session).map(|(document, _)| document) {
-                    self.status = Some(crate::selection::NOT_ADDED.to_string());
-                } else if let Err(e) = self.run(session, invocation) {
-                    self.status = Some(e);
+            left.actions.retain(|action| matches!(action, Action::Run { .. }));
+            if elsewhere && !left.actions.is_empty() {
+                self.status = Some(crate::selection::NOT_ADDED.to_string());
+            } else if !left.actions.is_empty() {
+                // What it adds is not selected where one is now.
+                let selection = self.kept.selection.clone();
+                if let Some(error) = self.apply(session, left).pop() {
+                    self.status = Some(error);
                 }
+                self.kept.selection = selection;
             }
         }
         if self.before.is_some() && session.interaction().is_none() {
