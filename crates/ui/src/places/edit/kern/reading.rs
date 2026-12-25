@@ -92,6 +92,13 @@ pub fn plain(name: &str) -> &str {
     name.split_once('.').map_or(name, |(plain, _)| plain)
 }
 
+/// How the letter `name` is put into a text: a joining form as its letter, where the font has that one, so that the text
+/// joins it.
+pub(crate) fn typed_as(doc: &Doc, name: &Arc<str>) -> Arc<str> {
+    let plain = plain(name);
+    if form(name).is_some() && doc.font.glyph(plain).is_some() { plain.into() } else { Arc::clone(name) }
+}
+
 /// The character of a letter, or of the letter it is a form of.
 fn char_of(doc: &Doc, name: &str) -> Option<char> {
     let code = |n: &str| doc.order.entry(n).and_then(|e| e.code);

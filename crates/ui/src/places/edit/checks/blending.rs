@@ -67,8 +67,10 @@ pub fn told(results: Option<&Value>, session: &mut Session, desk: &Desk) -> Resu
             reply => reply.unwrap_or_default(),
         };
         for one in reply.get("glyphs").and_then(Value::as_array).into_iter().flatten() {
-            // The first cause is the one to repair first.
-            let kind = match one.pointer("/causes/0/cause").and_then(Value::as_str) {
+            // The first cause is the one to repair first; a part without drawings for its properties is none to repair.
+            let causes = one.get("causes").and_then(Value::as_array).into_iter().flatten();
+            let first = causes.filter_map(|cause| cause.get("cause").and_then(Value::as_str)).find(|cause| *cause != "smart");
+            let kind = match first {
                 Some("direction") => DIRECTION,
                 Some("start") => START,
                 _ => continue,

@@ -212,7 +212,10 @@ impl ExternalDialog {
                     ColumnSpec::new(ITEM, words.item.clone(), ColumnWidth::Content),
                 ];
                 let positions: Vec<usize> = (0..list.len()).collect();
-                let source = keyed(&positions, |at| *at).with_text(|at| Cow::Owned(list.get(*at).map_or_else(String::new, |(_, i)| i.drawn(&t))));
+                // What a press on a box flips: without it every box reads as off, and a press can only tick.
+                let source = keyed(&positions, |at| *at)
+                    .with_text(|at| Cow::Owned(list.get(*at).map_or_else(String::new, |(_, i)| i.drawn(&t))))
+                    .with_toggled(|at, _| before.contains(at));
                 let out = Table::<usize>::new(words.items.clone(), columns).max_rows(rows).empty(words.none.clone()).show_items(
                     ui,
                     &source,
