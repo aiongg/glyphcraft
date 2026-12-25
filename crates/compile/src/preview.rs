@@ -189,6 +189,7 @@ impl Stages {
         let data = crate::compile_glyph_data(&options);
         let input = LayoutInput {
             font: Some(&*source),
+            whole: None,
             data: data.as_deref(),
             resolved: &resolved,
             order: &glyphs,

@@ -7,7 +7,7 @@
 
 use std::collections::HashMap;
 
-use glyphcraft_components::compose::{is_capital, is_mark};
+use glyphcraft_components::compose::{is_mark, stands_as_capital};
 use glyphcraft_model::{Font, Glyph, MAX_NAME_LEN, Shape};
 use serde_json::{Value, json};
 
@@ -84,7 +84,7 @@ fn add_form_for_capitals(s: &mut Session, v: &Value) -> Result<Value> {
         made.push((mark, form));
     }
     let forms: HashMap<String, String> = made.iter().cloned().collect();
-    let built = font.glyphs.iter().filter(|g| built_with(g, &forms) && is_capital(&font, &data, &g.name));
+    let built = font.glyphs.iter().filter(|g| built_with(g, &forms) && stands_as_capital(&font, &data, g));
     let mut capitals: Vec<String> = built.map(|g| g.name.clone()).collect();
     let skipped = skip_locked(&font, &mut capitals);
     s.edit(LABEL, |f| {

@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use glyphcraft_engine::Session;
 use glyphcraft_engine::cmd::import_drawings::{Drawings, Existing};
-use glyphcraft_engine::model::{Axis, Font, Master, Path, Shape, metric};
+use glyphcraft_engine::model::{Axis, Dimension, Font, Master, Path, Shape, metric};
 use glyphcraft_testkit::{snapshot, temp_dir};
 use serde_json::{Value, json};
 
@@ -93,6 +93,47 @@ fn a_set_of_icons_comes_in_as_high_as_the_letters() {
 
     run(&mut s, "edit.undo", json!({}));
     assert_eq!(snapshot(&s)["fonts"], before["fonts"]);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// An icon keeps its lines: a white one is cut out of the box below it, with the same points in every master, and a black one
+/// has its thickness, which counts for the size of the drawing.
+#[test]
+fn the_lines_of_an_icon_are_in_the_glyph() {
+    let dir = temp_dir("import-lines");
+    let mut s = two_masters();
+    let write = |name: &str, body: &str| {
+        let file = dir.join(name);
+        std::fs::write(&file, format!(r#"<svg xmlns="http://www.w3.org/2000/svg" {ARTBOARD}>{body}</svg>"#)).unwrap();
+        file.to_string_lossy().into_owned()
+    };
+    let flap = r##"<path d="m3 7 9 6 9-6" fill="none" stroke="#fff" stroke-width="2"/>"##;
+    let mail = write("mail.svg", &format!(r#"<rect x="2" y="5" width="20" height="14" rx="2"/>{flap}"#));
+    let minus = write("minus.svg", r#"<path d="M4 12H20" fill="none" stroke="black" stroke-width="2"/>"#);
+    let files = [mail.clone(), minus];
+    let plan = s.query("file.importPlan", &json!({ "files": files })).unwrap();
+    assert_eq!(plan["items"][1]["bounds"], json!([167.0, 258.0, 833.0, 342.0]), "{plan}");
+    run(&mut s, "file.importOutlines", json!({ "files": files, "as": "icons" }));
+
+    // The artboard of 24 units is as high as ascender and descender.
+    let at = |x: f64, y: f64| glyphcraft_geom::Point::new(x * 1000.0 / 24.0, 800.0 - y * 1000.0 / 24.0);
+    let filled = |s: &Session, glyph: &str, x: f64, y: f64| {
+        let winding = |path: &Path| glyphcraft_geom::Shape::winding(&path.to_bez().unwrap(), at(x, y));
+        paths(s, glyph, "m01").iter().map(winding).sum::<i32>() != 0
+    };
+    assert!(filled(&s, "mail", 12.0, 6.0) && filled(&s, "mail", 12.0, 17.0), "the box above and below the flap");
+    assert!(!filled(&s, "mail", 12.0, 13.0), "the flap");
+    let kinds = |s: &Session, layer: &str| paths(s, "mail", layer).iter().map(|p| p.nodes.iter().map(|n| n.kind).collect()).collect::<Vec<Vec<_>>>();
+    assert_eq!(kinds(&s, "m01"), kinds(&s, "bold"));
+    let width = paths(&s, "minus", "m01")[0].info.attrs.stroke_width.clone();
+    assert!(matches!(width, Some(Dimension::Number(w)) if (w - 2000.0 / 24.0).abs() < 1e-6), "{width:?}");
+
+    // Into a glyph with a drawing the white line cuts its own box only.
+    let before = paths(&s, "minus", "m01");
+    run(&mut s, "file.importOutlines", json!({ "files": [mail], "as": "part", "glyphs": ["minus"], "layer": "m01" }));
+    let after = paths(&s, "minus", "m01");
+    assert_eq!(after[..before.len()], before[..]);
+    assert!(after.len() > before.len() && after.iter().all(|path| path.info.attrs.mask.is_none()));
     let _ = std::fs::remove_dir_all(&dir);
 }
 
