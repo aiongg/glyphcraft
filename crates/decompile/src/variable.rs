@@ -719,6 +719,7 @@ impl TtGlyph {
                     let (dx, dy) = (d.x.to_f64(), d.y.to_f64());
                     let [a, b, c, e] = *m;
                     shapes.push(Shape::Component(Component {
+                        id: Default::default(),
                         glyph: base.clone(),
                         transform: Transform::Matrix([a, b, c, e, ot_round(x + dx), ot_round(y + dy)]),
                         info: Default::default(),

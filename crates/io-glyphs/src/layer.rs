@@ -393,7 +393,7 @@ fn read_annotation(v: &Value, version: u32) -> Option<Annotation> {
         Some(w) => number(&w)?,
         None => 0.0,
     };
-    Some(Annotation { kind, x, y, angle, text, width, extra: into_extra(d) })
+    Some(Annotation { id: Default::default(), kind, x, y, angle, text, width, extra: into_extra(d) })
 }
 
 fn write_annotation(a: &Annotation, version: u32) -> Option<Value> {
@@ -569,7 +569,7 @@ fn take_content(d: &mut Dict, version: u32) -> Content {
             "hints",
             version,
             MAX_LAYER_HINTS,
-            |v| Some(Hint { family: glyphcraft_model::Family::Glyphs, value: v.clone() }),
+            |v| Some(Hint::new(glyphcraft_model::Family::Glyphs, v.clone())),
             |h: &Hint| Some(h.value.clone()),
         ),
         annotations: take_list(d, "annotations", version, MAX_ANNOTATIONS, |v| read_annotation(v, version), |a| write_annotation(a, version)),

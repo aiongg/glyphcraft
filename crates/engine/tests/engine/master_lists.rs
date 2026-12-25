@@ -478,7 +478,7 @@ fn a_change_of_format_keeps_what_each_master_exports() {
     };
     let mut font = Font::new("Duo");
     font.source.format = SourceFormat::Glyphs;
-    font.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
+    font.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
     let light = &mut Arc::make_mut(&mut font.masters)[0];
     (light.name, light.location) = ("Light".into(), PerAxis::as_read(vec![300.0]));
     let mut s = Session::new();

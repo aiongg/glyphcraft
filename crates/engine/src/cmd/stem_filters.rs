@@ -474,6 +474,7 @@ fn write(
     for c in &change.contours {
         let first = c.nodes.iter().find_map(|n| n.tag).and_then(|t| sources.get(t)).map(|(s, _)| *s);
         let mut path = Path::new(c.closed, Vec::with_capacity(c.nodes.len()));
+        path.id = first.and_then(|s| layer.shapes.get(s)).map(Shape::id).unwrap_or_default();
         if let Some(src) = first.filter(|s| claimed.insert(*s)).and_then(|s| old(&layer.shapes, s)) {
             path.info = src.info.clone();
             path.extra = src.extra.clone();
@@ -489,7 +490,7 @@ fn write(
             let mut node = source.unwrap_or_else(|| Node::new(n.point.x, n.point.y, mkind(n.kind)));
             node.x = n.point.x;
             node.y = n.point.y;
-            node.kind = mkind(n.kind);
+            node.set_kind(mkind(n.kind));
             node.smooth = n.smooth && n.on_curve();
             if !node.smooth {
                 node.tangent = false;

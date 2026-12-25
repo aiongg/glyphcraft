@@ -247,7 +247,7 @@ fn add_cap(p: &Params, l: &mut glyphcraft_model::Layer, name: &str, one: (usize,
     if let Some(i) = cap_targets(&l.info.hints).iter().position(|c| *c == Some((shape, node)))
         && let Some(slot) = l.info.hints.get_mut(i)
     {
-        *slot = hint;
+        slot.say(hint);
         return Ok((i, true));
     }
     if l.info.hints.len() >= MAX_LAYER_HINTS {

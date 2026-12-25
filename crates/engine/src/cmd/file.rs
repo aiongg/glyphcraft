@@ -626,7 +626,7 @@ fn write_document(
     doc.title = path.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| doc.title.clone());
     let after = layered.filter(|own| !own.same_as(&font)).map_or_else(|| font.clone(), Arc::new);
     let before = std::mem::replace(&mut doc.font, Arc::clone(&after));
-    doc.ids.go_on_past(&font);
+    doc.ids.go_on_past(&font, &before);
     doc.set_saved(font);
     let unsaved = doc.modified();
     doc.set_ext(crate::WrittenUfos(ufos));
@@ -713,7 +713,6 @@ fn with_written_layer(p: &Params, doc: &crate::DocState, name: &str, format: cra
     // It becomes the saved state of the document.
     let mut ids = doc.ids;
     font = ids.of_document(&font, &[&doc.font, &doc.saved]).into_owned();
-    ids.number_state(&mut font, &doc.font);
     if name == "default" {
         return Err(p.bad("`layer` names a layer other than the default one, which a save writes anyway"));
     }
@@ -730,6 +729,7 @@ fn with_written_layer(p: &Params, doc: &crate::DocState, name: &str, format: cra
         for master in glyph.layers.iter().filter(|l| l.is_master_layer()) {
             let id = format!("{}#{wanted}", master.master);
             let mut layer = master.clone();
+            layer.forget_ids();
             layer.id = id.clone();
             layer.info.name = Some(wanted.to_string());
             let at = target.layers.iter().position(|l| l.id == id);
@@ -748,6 +748,7 @@ fn with_written_layer(p: &Params, doc: &crate::DocState, name: &str, format: cra
         }
         written += 1;
     }
+    ids.number_state(&mut font, &doc.font);
     Ok((font, json!({"name": wanted, "glyphs": written, "skipped": skipped})))
 }
 
@@ -1050,8 +1051,8 @@ fn keep_references(font: &Font, mut drawn: Font) -> Result<(Font, Vec<String>)> 
             continue;
         }
         for (li, (old, new)) in was.layers.iter().zip(&now.layers).enumerate() {
-            // The upkeep below compares whole hint lists, so it leaves a layer alone whose
-            // attachments were taken off.
+            // The attachments were taken off. In a font that is no document, whose hints have no ids, the upkeep below can't tell
+            // which of the others is which then.
             if new.info.hints.is_empty() || old.info.hints == new.info.hints {
                 continue;
             }
@@ -1069,8 +1070,18 @@ fn keep_references(font: &Font, mut drawn: Font) -> Result<(Font, Vec<String>)> 
             *slot = layer;
         }
     }
-    let (drawn, rest) = remap_after_edit(font, drawn, &Default::default())
+    let (mut drawn, rest) = remap_after_edit(font, drawn, &Default::default())
         .map_err(|e| EngineError::Disabled("file.exportUfo".into(), format!("the hints on the drawn outlines cannot be kept: {e}")))?;
+    // The next stage knows what this one drew by its ids.
+    for (i, was) in font.glyphs.as_arcs().iter().enumerate() {
+        if drawn.glyphs.as_arcs().get(i).is_none_or(|now| Arc::ptr_eq(was, now)) {
+            continue;
+        }
+        let Some(mut g) = drawn.glyphs.get_mut_at(i) else { continue };
+        for (layer, was) in g.layers.iter_mut().zip(&was.layers) {
+            layer.fill_ids(was);
+        }
+    }
     let mut removed = report.removed;
     removed.extend(rest.removed);
     Ok((drawn, removed))

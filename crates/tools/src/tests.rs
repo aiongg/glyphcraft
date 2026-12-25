@@ -1508,8 +1508,16 @@ type Hidden = (&'static str, fn(&mut Scene<'_>), Point, Item);
 #[test]
 fn what_is_not_drawn_is_neither_hit_nor_selected() {
     let mut layer = test_layer();
-    let note =
-        glyphcraft_model::Annotation { kind: "Plus".into(), x: 700.0, y: 500.0, angle: 0.0, text: None, width: 0.0, extra: Default::default() };
+    let note = glyphcraft_model::Annotation {
+        id: Default::default(),
+        kind: "Plus".into(),
+        x: 700.0,
+        y: 500.0,
+        angle: 0.0,
+        text: None,
+        width: 0.0,
+        extra: Default::default(),
+    };
     layer.info.annotations.push(note);
     let global = [guide(0.0, 400.0, 0.0), guide(0.0, 450.0, 0.0)];
     let guide_item = |scope, index| Item::Guide(GuideRef { scope, index });

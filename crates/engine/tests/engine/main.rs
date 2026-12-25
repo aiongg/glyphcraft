@@ -321,6 +321,7 @@ mod resolve_targets;
 mod result_notice;
 mod rules_schema;
 mod sample_strings;
+mod saved_references;
 mod script_metrics;
 mod script_modules;
 mod selection_describe;

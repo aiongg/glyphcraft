@@ -5,7 +5,6 @@
 
 use std::collections::HashSet;
 
-use glyphcraft_hinting::Renumbered;
 use glyphcraft_model::{Font, Glyph, Layer, LayerAttrs};
 use serde_json::{Value, json};
 
@@ -443,8 +442,7 @@ fn use_as_master(s: &mut Session, p: &Value) -> Result<Value> {
     let backup = fresh_id(&p, font, &glyphs, &id)?;
     let data = s.glyph_data()?;
     // The backup's hints and guides come with its drawing, so they are on their nodes as they are.
-    let mut done = Renumbered::default();
-    let kept_any = s.edit("Use as Master", |font| {
+    let kept_any = s.edit_told("Use as Master", |font, told| {
         let mut kept_any = false;
         let mut copies = Copies::new(font, font, &data);
         for glyph in &glyphs {
@@ -459,7 +457,7 @@ fn use_as_master(s: &mut Session, p: &Value) -> Result<Value> {
             let mut restored = chosen.clone();
             copies.place(glyph, [&chosen], &mut restored);
             restored.id = master.clone();
-            done.insert_replaced(glyph, &master);
+            told.done.put_back(glyph, &master);
             match mi.and_then(|mi| g.layers.get(mi).cloned()) {
                 Some(old) => {
                     restored.info.name = old.info.name.clone();
@@ -494,7 +492,6 @@ fn use_as_master(s: &mut Session, p: &Value) -> Result<Value> {
         }
         Ok(kept_any)
     })?;
-    s.hints_renumbered(done);
     Ok(json!({"glyphs": glyphs, "backup": kept_any.then_some(backup), "skipped": skipped}))
 }
 

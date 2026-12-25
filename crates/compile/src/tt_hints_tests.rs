@@ -1231,7 +1231,7 @@ fn a_source_made_from_an_instance_has_the_instructions_the_instance_exports_with
         let mut d = glyphcraft_model::plist::Dict::new();
         d.insert("horizontal", Value::Bool(true));
         d.insert("place", Value::Array(Array { items: place.map(|v| Value::Number(Number::int(v))).to_vec(), ..Default::default() }));
-        glyphcraft_model::Hint { family: glyphcraft_model::Family::Glyphs, value: Value::Dict(d) }
+        glyphcraft_model::Hint::new(glyphcraft_model::Family::Glyphs, Value::Dict(d))
     };
     let zone = |position: i64| {
         let mut d = glyphcraft_model::plist::Dict::new();

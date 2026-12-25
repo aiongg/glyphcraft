@@ -217,7 +217,7 @@ fn an_unreadable_hint_leaves_the_others_following_their_nodes() {
     use glyphcraft_engine::model::plist::openstep;
     use glyphcraft_engine::model::{Family, Hint};
     let mut s = stem();
-    let bad = |text: &str| Hint { family: Family::Glyphs, value: openstep::parse_value(text).unwrap() };
+    let bad = |text: &str| Hint::new(Family::Glyphs, openstep::parse_value(text).unwrap());
     let (stem_hint, snap) = (bad("{horizontal = 1; place = (1); type = Stem;}"), bad("{horizontal = 1; origin = (0,1,2); type = TTSnap;}"));
     s.edit("unreadable hints", |font| {
         let mut g = font.glyph_mut("I")?;
@@ -565,10 +565,9 @@ fn instructions_move_to_the_crossings_whatever_combined_the_paths() {
     }
 }
 
-/// What a command says of a side it combined goes with a rename, and is gone when the layer is put back.
+/// An instruction moves to a crossing only when the edit says that it combined paths.
 #[test]
-fn only_a_side_that_was_combined_moves_its_instructions() {
-    use glyphcraft_engine::model::{LayerSide, Renamed};
+fn only_paths_that_were_combined_move_their_instructions() {
     let s = two_masters(
         vec![Path::rect(100.0, 0.0, 200.0, 700.0), Path::rect(150.0, 300.0, 300.0, 400.0)],
         vec![Path::rect(100.0, 0.0, 220.0, 700.0), Path::rect(150.0, 300.0, 320.0, 400.0)],
@@ -589,13 +588,8 @@ fn only_a_side_that_was_combined_moves_its_instructions() {
     };
     let mut says = glyphcraft_hinting::Renumbered::default();
     assert_eq!(moved(&says), (0, 2));
-    says.insert_merged("H", "m01", LayerSide::Foreground);
-    says.insert_merged("I", "m02", LayerSide::Background);
-    assert_eq!(moved(&says), (0, 2), "another glyph and another side");
-    says.rename_sides(&[Renamed { from: "H".into(), to: "I".into() }]);
-    assert_eq!(moved(&says), (1, 1));
-    says.forget("I", "m01");
-    assert_eq!(moved(&says), (0, 2), "the layer is as it was again");
+    says.overlap = true;
+    assert_eq!(moved(&says), (2, 0));
 }
 
 #[test]

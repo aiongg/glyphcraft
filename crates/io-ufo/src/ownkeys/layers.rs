@@ -134,7 +134,7 @@ fn hint_of(v: &Value) -> Option<Hint> {
         "native" => Family::Native,
         _ => return None,
     };
-    Some(Hint { family, value: d.get("value")?.without_spellings() })
+    Some(Hint::new(family, d.get("value")?.without_spellings()))
 }
 
 fn hints_value(hints: &[Hint]) -> Option<Value> {
@@ -165,6 +165,7 @@ fn annotation_of(v: &Value) -> Option<Annotation> {
         _ => return None,
     };
     Some(Annotation {
+        id: Default::default(),
         kind: string(d.get("type")?)?,
         x,
         y,
