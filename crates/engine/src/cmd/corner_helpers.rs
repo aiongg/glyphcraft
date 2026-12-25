@@ -265,9 +265,7 @@ pub fn default_ink_trap_width(font: &Font, master: &Master) -> f64 {
 
 /// Half the master's first vertical stem (or its first horizontal one), else a share of the em.
 pub fn default_loop_size(font: &Font, master: &Master) -> f64 {
-    let half = |horizontal: bool| {
-        font.stem_widths(master, horizontal).first().map(|v| v / 2.0).filter(|v| v.is_finite() && *v > 0.0 && *v <= ch::MAX_LOOP_SIZE)
-    };
+    let half = |horizontal: bool| font.first_stem(master, horizontal).map(|v| v / 2.0).filter(|v| *v > 0.0 && *v <= ch::MAX_LOOP_SIZE);
     half(false).or_else(|| half(true)).unwrap_or_else(|| em_share(font, DEFAULT_LOOP_SHARE))
 }
 

@@ -1313,9 +1313,7 @@ fn corner_overlap(p: &Params, font: &Font, master: &Master) -> Result<Vec2> {
         }
         Some(other) => return Err(p.bad(format!("`overlap` must be a number or [x, y], found {}", kind(other)))),
     }
-    let first = |horizontal: bool| {
-        font.stem_widths(master, horizontal).first().copied().filter(|v| v.is_finite() && *v > 0.0 && *v <= 2.0 * MAX_OVERLAP).map(|v| v / 2.0)
-    };
+    let first = |horizontal: bool| font.first_stem(master, horizontal).filter(|v| *v <= 2.0 * MAX_OVERLAP).map(|v| v / 2.0);
     let (vertical, horizontal) = (first(false), first(true));
     let fallback = f64::from(font.units_per_em) * DEFAULT_OVERLAP_SHARE;
     Ok(Vec2::new(vertical.or(horizontal).unwrap_or(fallback), horizontal.or(vertical).unwrap_or(fallback)))

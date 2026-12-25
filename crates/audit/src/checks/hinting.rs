@@ -1159,9 +1159,8 @@ pub(crate) fn zones_overlap_in_source(ctx: &SourceCtx<'_>, params: &Params<'_>, 
 /// `check.hinting.stemsUndefined`.
 pub(crate) fn stems_undefined(ctx: &SourceCtx<'_>, _: &Params<'_>, sink: &mut Sink) {
     let font = ctx.audit.font;
-    let defined = |widths: Vec<f64>| widths.iter().any(|w| w.is_finite() && *w > 0.0);
     for master in font.masters.iter() {
-        if !defined(font.stem_widths(master, true)) {
+        if font.first_stem(master, true).is_none() {
             sink.push(
                 Hit::new(
                     "no-horizontal-stems",
@@ -1170,7 +1169,7 @@ pub(crate) fn stems_undefined(ctx: &SourceCtx<'_>, _: &Params<'_>, sink: &mut Si
                 .place(master_at(master)),
             );
         }
-        if !defined(font.stem_widths(master, false)) {
+        if font.first_stem(master, false).is_none() {
             sink.push(
                 Hit::new(
                     "no-vertical-stems",

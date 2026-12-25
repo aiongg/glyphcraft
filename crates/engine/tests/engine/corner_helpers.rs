@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use glyphcraft_engine::Session;
 use glyphcraft_model::plist::{Number, Value as Plist};
-use glyphcraft_model::{Component, Font, LayerSide, Node, NodeKind, Path, Shape};
+use glyphcraft_model::{Component, Font, LayerSide, Node, NodeKind, Path, Shape, StemDef};
 use glyphcraft_testkit::snapshot;
 use serde_json::{Value, json};
 
@@ -99,6 +99,22 @@ fn loop_corner_crosses_the_segments_past_the_corner() {
     assert_eq!(nodes(&s, 0), vec![(100.0, 0.0), (410.0, 0.0), (400.0, -10.0), (400.0, 500.0), (100.0, 500.0)]);
     run_err(&mut s, "path.loopCorner", json!({"glyph": "g", "points": [[0, 0]], "size": 0}));
     run_err(&mut s, "path.loopCorner", json!({"glyph": "g"}));
+}
+
+#[test]
+fn loop_and_open_corner_skip_a_stem_without_a_width() {
+    for command in ["path.loopCorner", "path.openCorner"] {
+        let square = lines(true, &[(100.0, 0.0), (400.0, 0.0), (400.0, 500.0), (100.0, 500.0)]);
+        let mut s = session_with(vec![square], |font| {
+            Arc::make_mut(&mut font.stems).extend(["unset", "stem"].map(|name| StemDef { name: name.into(), ..StemDef::default() }));
+            for master in Arc::make_mut(&mut font.masters).iter_mut() {
+                master.stem_values = vec![0.0, 80.0];
+            }
+        });
+        run(&mut s, command, json!({"glyph": "g", "points": [[0, 1]]}));
+        let after = nodes(&s, 0);
+        assert!(after.contains(&(440.0, 0.0)) && after.contains(&(400.0, -40.0)), "{command} takes half the stem of 80: {after:?}");
+    }
 }
 
 #[test]
