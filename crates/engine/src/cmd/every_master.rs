@@ -7,9 +7,10 @@
 //!
 //! | [`Goes`] | What the other masters get | Example |
 //! |---|---|---|
-//! | `Settled` | what was worked out on the layer in hand, at the same nodes | Add Node, Delete |
+//! | `Settled` | what was worked out on the layer in hand, at the same nodes | Add Node, Delete, Cut, Paste |
 //! | `Repeated` | the same command, worked out on their own drawing | Decompose, Flip, Union |
-//! | `Together` | one result, worked out for all of them at once | Convert to Quadratic, Correct Path Direction |
+//! | `Together` | one result, worked out for all of them at once | Convert to Quadratic |
+//! | `EachWay` | the order, the starts and the directions of the one in hand, also when that one stays as it is | Correct Path Direction |
 //! | `Twin` | what the command for all masters makes, which keeps them alike | Expand Outline |
 //! | `Free` | the same, whatever is drawn there | Set Default Anchors |
 //! | `Replaced` | a drawing made anew, whatever was there | Create Composite |
@@ -23,26 +24,52 @@
 //! - Nodes, paths and components are the same by their place in the list. An anchor is found by its name, a corner, cap or
 //!   segment component or brush by its kind and the nodes it sits on ([`super::attachment_match`]). A layer that has
 //!   the anchor already which a step adds, or lacks the one it removes, is as it should be and is not listed.
-//! - A glyph the step leaves alone on the layer in hand, such as a locked one, is left alone everywhere. So is a path or a
-//!   component that is locked there: it counts as locked in the others during the step, as far as they have no locks of
-//!   their own.
-//! - What a command lists as skipped may be a glyph, a layer or a part of one. A layer counts as left alone only when it is
-//!   listed and the same as before the step ([`Left`]).
-//! - Deleting all there is empties the layer in hand only: whoever does that draws this one weight anew.
-//! - `apart` lists the layers that were built the same before the batch and are not after it, `replaced` those that were
-//!   built differently and whose drawing was made anew.
+//! - The others get only what the step did to the layer in hand. When that is the same after the step as before, so are they,
+//!   whatever the reply says: the fonts before and after are compared, not the lists of what was skipped. `Free`, `EachWay`
+//!   and `Replaced` steps are made on every layer in any case, `EachWay` ones also on those built differently, each by itself.
+//!   A paste gives each layer its own, also when the one in hand gets nothing.
+//! - A glyph that is in the end as it was before the batch keeps its last-change time, and a font that is so counts as
+//!   unchanged.
+//! - A path or a component that is locked on one of the layers which take part counts as locked on all of them ([`Locks`]), for
+//!   the commands that respect a lock ([`respects`]).
+//! - `everyMaster: "listed"` is for steps that name all their layers, as Batch Edit does for all masters: they stay on these,
+//!   each set of layers that match goes by the two rules above, its first layer as the one in hand, and one that matches no
+//!   other goes by itself.
+//! - Deleting or cutting all there is empties the layer in hand only: whoever does that draws this one weight anew.
+//! - Cut copies the parts of all the layers it takes them from, and Paste gives each its own
+//!   ([`super::clipboard_masters`]), so that both together leave every shape and anchor that was cut whole where it was, at the
+//!   end of its list, alike in every master. Some nodes of a path come back as an open path. What sat on a path, such as a
+//!   corner component, does not come back. A paste of anything else is made on the layer it names. A layer that matches again
+//!   after a paste, as when all of the one in hand was cut, is not listed.
+//! - A layer for which a paste has nothing is listed with `why: "nothing"`.
+//! - A layer that would come out of a step with as many nodes as the one in hand, but of which it isn't sure that they pair up
+//!   ([`order::is_sure`]), is put back as it was before that step and listed with `why: "unsure"`. What other steps of the batch did to
+//!   it stays, and it may still have as many nodes as the one in hand.
+//! - `apart` lists the layers that were built the same before the batch and do not match after it: those that are built
+//!   differently now, and those that have as many nodes of the same kinds but not the same ones ([`marks`]), which would twist the
+//!   weights between. `replaced` lists those that were built differently and whose drawing was made anew.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
+use glyphcraft_hinting::Renumbered;
 use glyphcraft_interp::labels::layer_title;
 use glyphcraft_model::{Font, Glyph, Layer, Shape};
 use serde_json::{Map, Value, json};
 
 use super::attachment_match::{attached, names_attached, on_other};
+pub use super::clipboard_masters::Open;
 use super::node::{Differs, TOGETHER, differs};
+use super::pathops::same_but_for_order;
 use super::widths::new_layer_width;
+use crate::clock::same_but_last_change;
 use crate::{EngineError, Result, Session};
+use marks::Marks;
+
+#[path = "every_master_marks.rs"]
+mod marks;
+#[path = "every_master_order.rs"]
+mod order;
 
 /// The angle of a half and a quarter turn is a multiple of this.
 const QUARTER: f64 = 90.0;
@@ -55,6 +82,8 @@ pub enum Goes {
     Repeated,
     /// By this command on all of them at once, the layer in hand first in `layers`.
     Together,
+    /// As `Together`, on every layer that needs it, whether the one in hand does or not.
+    EachWay,
     /// By this command, when every master takes part; else as `Repeated`.
     Twin(&'static str),
     Free,
@@ -134,13 +163,19 @@ const REPEATED: &[&str] = &[
 ];
 
 /// The commands whose result depends on all the drawings: worked out on each by itself it could differ.
-const AT_ONCE: &[&str] = &["path.convertToQuadratic", "path.correctPathDirection"];
+const AT_ONCE: &[&str] = &["path.convertToQuadratic"];
+
+/// The commands that put right what may be wrong in one master alone.
+const EACH_WAY: &[&str] = &["path.correctPathDirection"];
 
 /// Repeat Last Filter.
 pub const REPEAT: &str = "filter.repeatLastFilter";
 
 /// The commands that work whatever is drawn.
 const FREE: &[&str] = &["glyph.resetAnchors", "glyph.setAnchors"];
+
+const CUT: &str = "edit.cut";
+const PASTE: &str = "edit.paste";
 
 /// The keys that name a part of the drawing by its place in a list.
 const LISTS: &[&str] = &[
@@ -171,6 +206,9 @@ pub fn goes(id: &str, params: &Map<String, Value>) -> Option<Goes> {
     match id {
         "edit.delete" if filled("points") || filled("shapes") || filled("hints") => Some(Goes::Settled("edit.delete")),
         "edit.delete" => filled("anchors").then_some(Goes::Repeated),
+        // Without a list it cuts all there is.
+        CUT => (cuts_drawing(params) || !["segments", "guides", "annotations"].iter().any(|key| filled(key))).then_some(Goes::Settled(CUT)),
+        PASTE => Some(Goes::Settled(PASTE)),
         "glyph.createComposite" => Some(Goes::Replaced),
         "path.expandOutline" => Some(Goes::Twin("path.expandOutlineForAllMasters")),
         // A negative scale flips.
@@ -190,14 +228,18 @@ pub fn goes(id: &str, params: &Map<String, Value>) -> Option<Goes> {
         }
         _ if REPEATED.contains(&id) => Some(Goes::Repeated),
         _ if AT_ONCE.contains(&id) => Some(Goes::Together),
+        _ if EACH_WAY.contains(&id) => Some(Goes::EachWay),
         _ if FREE.contains(&id) => Some(Goes::Free),
         _ => SETTLED.iter().find(|(own, _)| *own == id).map(|(_, all)| Goes::Settled(*all)),
     }
 }
 
 /// [`goes`] in the font as it is: Repeat Last Filter goes where the filter it repeats went, and deleting PostScript or
-/// TrueType hints, which belong to one layer, stays.
+/// TrueType hints, which belong to one layer, stays, as does a paste that has nothing of its own for the other masters.
 pub fn goes_now(s: &Session, id: &str, params: &Map<String, Value>) -> Option<Goes> {
+    if id == PASTE && !pastes_own(s.font().ok()?, params) {
+        return None;
+    }
     if id != REPEAT {
         let on_hints = || {
             let font = s.font().ok()?;
@@ -216,6 +258,22 @@ pub fn goes_now(s: &Session, id: &str, params: &Map<String, Value>) -> Option<Go
     }
     // A filter that is run by its name says neither that it builds nor that it doesn't: the check afterwards does.
     goes(&last, given).filter(|goes| *goes == Goes::Repeated)
+}
+
+/// Whether the `edit.paste` that `params` ask for gives each master of the glyph its own shapes: the clipboard text has them.
+pub fn pastes_own(font: &Font, params: &Map<String, Value>) -> bool {
+    super::clipboard::pastes_own(font, params)
+}
+
+/// Whether the `edit.paste` that `params` ask for, made on every master, has something for another than the one it names. `open` are
+/// the documents that are open, of which the active one has `font`.
+pub fn pastes_into_others(font: &Font, params: &Map<String, Value>, open: &Open) -> bool {
+    super::clipboard::pastes_into_others(font, params, open)
+}
+
+/// Whether the cut that `params` ask for names nodes, shapes or anchors.
+fn cuts_drawing(params: &Map<String, Value>) -> bool {
+    ["points", "shapes", "anchors"].iter().any(|key| names(params, key))
 }
 
 /// Whether the list `key` of `params` names something.
@@ -242,6 +300,12 @@ pub fn unlike(font: &Font, glyph: &str, layer: &str) -> Vec<(String, String, &'s
     };
     let others = font.masters.iter().filter(|m| m.id != own.id);
     others.filter_map(|m| Some((m.id.clone(), font.master_label(m).to_string(), why(&m.id)?.reason()))).collect()
+}
+
+/// The layers of `glyph` that take a step on its layer `own` which names parts by their place, also masters without a layer
+/// where nothing is drawn yet.
+pub(super) fn takers(font: &Font, glyph: &str, own: &str) -> Vec<String> {
+    Part::of(font, glyph, own, Some(true), false).take
 }
 
 /// Where a step works: a layer, by its id, of one or several glyphs.
@@ -275,6 +339,11 @@ fn layer_of<'g>(glyph: &'g Glyph, id: &str) -> Option<&'g Layer> {
     glyph.layers.iter().find(|l| l.id == id)
 }
 
+/// [`differs`]; with `each_way`, for a step that puts the direction and the start of paths right, not when only these differ.
+fn stands_apart(layer: &Layer, own: &Layer, lists: bool, each_way: bool) -> Option<Differs> {
+    differs(layer, own, lists).filter(|_| !(each_way && same_but_for_order(&layer.shapes, &own.shapes)))
+}
+
 /// Whether `params` name parts of the drawing by their place in a list.
 fn names_parts(params: &Map<String, Value>) -> bool {
     LISTS.iter().any(|key| params.contains_key(*key))
@@ -304,6 +373,8 @@ pub fn parted<'f>(before: &Font, after: &'f Font, glyph: &str, layer: &str) -> V
 
 /// Runs the steps of a batch on every master, and keeps what came of it.
 pub(super) struct EveryMaster {
+    /// The document the batch began in, by its id, and its font then.
+    doc: u64,
     before: Arc<Font>,
     /// The glyph and the layer in hand of each step that builds.
     touched: Vec<(String, String)>,
@@ -315,12 +386,81 @@ pub(super) struct EveryMaster {
     named: HashSet<(String, String)>,
     /// The layers that were built differently and whose drawing a step replaced.
     replaced: Vec<Value>,
+    /// Why a layer did not take the running step, by glyph and layer.
+    reasons: HashMap<(String, String), String>,
+    /// The layers for which the running step has nothing, by glyph and layer.
+    nothing: HashSet<(String, String)>,
+    /// The layers whose nodes were not those of the layer in hand any more after a step: the glyph, the layer in hand and the layer.
+    twisted: Vec<(String, String, String)>,
+    /// The steps name all the layers they are for.
+    listed: bool,
 }
 
+/// The layers of one glyph that a step is about.
+struct Part {
+    glyph: String,
+    /// The layer in hand.
+    own: String,
+    /// Those that take the step as well.
+    take: Vec<String>,
+    /// Those that are built differently: the id, the name, and why.
+    leave: Vec<(String, String, Differs)>,
+}
+
+impl Part {
+    /// For a step on the layer `own` of `glyph`. `lists`: whether the step names parts by their place; `None` when it works
+    /// whatever is drawn. With `each_way`, a layer takes part also when only the direction or the start of paths differs.
+    fn of(font: &Font, glyph: &str, own: &str, lists: Option<bool>, each_way: bool) -> Part {
+        let mut part = Part { glyph: glyph.to_string(), own: own.to_string(), take: Vec::new(), leave: Vec::new() };
+        let Some(glyph) = font.glyph(glyph) else { return part };
+        let Some(own) = layer_of(glyph, own) else { return part };
+        for other in blends_with(glyph, own) {
+            match lists.and_then(|lists| stands_apart(other, own, lists, each_way)) {
+                None => part.take.push(other.id.clone()),
+                Some(why) => part.leave.push((other.id.clone(), layer_title(font, other), why)),
+            }
+        }
+        if own.info.attrs.axis_rules.is_empty() {
+            for master in font.masters.iter().filter(|m| layer_of(glyph, &m.id).is_none()) {
+                if own.shapes.is_empty() {
+                    // Nothing is drawn yet: what is built is built in every master. Anchors alone make no drawing.
+                    part.take.extend(lists.map(|_| master.id.clone()));
+                } else {
+                    part.leave.push((master.id.clone(), font.master_label(master).to_string(), Differs::Empty));
+                }
+            }
+        }
+        part
+    }
+
+    /// The layers `listed` of `glyph` by sets that match, the first of each in hand. `lists` and `each_way` as in [`Part::of`].
+    fn listed(font: &Font, glyph: &str, listed: &[&str], lists: bool, each_way: bool) -> Vec<Part> {
+        let Some(from) = font.glyph(glyph) else { return Vec::new() };
+        let mut out: Vec<Part> = Vec::new();
+        for layer in listed.iter().filter_map(|id| layer_of(from, id)).filter(|layer| layer.is_source_layer()) {
+            let same = |part: &&mut Part| {
+                let own = layer_of(from, &part.own);
+                own.is_some_and(|own| own.info.attrs.axis_rules == layer.info.attrs.axis_rules && stands_apart(layer, own, lists, each_way).is_none())
+            };
+            match out.iter_mut().find(same) {
+                Some(part) => part.take.push(layer.id.clone()),
+                None => out.push(Part { glyph: glyph.to_string(), own: layer.id.clone(), take: Vec::new(), leave: Vec::new() }),
+            }
+        }
+        out
+    }
+}
+
+/// Why a layer gets nothing of a step that would leave it with nodes of which it isn't sure that they pair up.
+const UNSURE: &str = "it isn't sure which of its nodes would belong to those of the edited layer";
+
 impl EveryMaster {
-    pub fn new(s: &Session) -> Result<Self> {
+    /// `listed`: the steps name all the layers they are for.
+    pub fn new(s: &Session, listed: bool) -> Result<Self> {
+        let doc = s.doc()?;
         Ok(Self {
-            before: Arc::clone(&s.doc()?.font),
+            doc: doc.id,
+            before: Arc::clone(&doc.font),
             touched: Vec::new(),
             seen: HashSet::new(),
             matched: Vec::new(),
@@ -328,50 +468,309 @@ impl EveryMaster {
             skipped: Vec::new(),
             named: HashSet::new(),
             replaced: Vec::new(),
+            reasons: HashMap::new(),
+            nothing: HashSet::new(),
+            twisted: Vec::new(),
+            listed,
         })
     }
 
     /// Runs the step `id` and, when it builds, the same on the other masters. The result is that of the layer in hand.
     pub fn run(&mut self, s: &mut Session, id: &str, params: &Value) -> Result<Value> {
         let Some(map) = params.as_object() else { return s.execute(id, params) };
+        if self.listed {
+            return self.on_listed(s, id, map);
+        }
         let Some((goes, place)) = goes_now(s, id, map).and_then(|goes| Some((goes, Place::of(s.font().ok()?, map)?))) else {
             return s.execute(id, params);
         };
-        for glyph in &place.glyphs {
-            let at = (glyph.clone(), place.layer.clone());
+        with_own_numbers(s, |s| self.on_all(s, id, map, goes, &place))
+    }
+
+    /// Runs a step that builds on the layer it names and on those that blend with it.
+    fn on_all(&mut self, s: &mut Session, id: &str, map: &Map<String, Value>, goes: Goes, place: &Place) -> Result<Value> {
+        self.touch(place.glyphs.iter().map(|glyph| (glyph.clone(), place.layer.clone())));
+        let mut alone = map.clone();
+        alone.remove("matchLayers");
+        let font = Arc::clone(&s.doc()?.font);
+        if id == CUT {
+            // Also when the cut stays on one layer, a paste into another glyph can give each master its own.
+            alone.insert("everyMaster".into(), json!(true));
+        }
+        let all = |layer: &Layer| empties(layer, map) || (id == CUT && !cuts_drawing(map));
+        if ["edit.delete", CUT].contains(&id) && place.glyphs.iter().filter_map(|g| layer_of(font.glyph(g)?, &place.layer)).any(all) {
+            return s.execute(id, &Value::Object(alone));
+        }
+        let lists = match goes {
+            Goes::Replaced => return self.replaced(s, &font, id, alone, place),
+            Goes::Free => None,
+            Goes::Settled(_) => Some(true),
+            Goes::Repeated | Goes::Together | Goes::EachWay | Goes::Twin(_) => Some(names_parts(map)),
+        };
+        let parts: Vec<Part> = place.glyphs.iter().map(|glyph| Part::of(&font, glyph, &place.layer, lists, goes == Goes::EachWay)).collect();
+        let lent = if lists.is_some() { Lent::to(s, id, &parts)? } else { Lent::default() };
+        // What the step is compared with has the lent locks too.
+        let was = Arc::clone(&s.doc()?.font);
+        let marks = Marks::put(s, id, &parts)?;
+        let reply = match goes {
+            Goes::Settled(all) => self.settled(s, (id, all), &alone, &parts),
+            Goes::Together => self.together(s, id, alone.clone(), place, parts.iter()),
+            Goes::EachWay => {
+                let reply = self.together(s, id, alone.clone(), place, parts.iter())?;
+                self.by_itself(s, id, &alone, &parts)?;
+                Ok(reply)
+            }
+            Goes::Twin(all) => self.twin(s, &was, (id, all), &alone, place, &parts),
+            Goes::Repeated | Goes::Free | Goes::Replaced => self.repeated(s, &was, id, &alone, place, &parts, lists.is_none()),
+        };
+        let reply = match reply {
+            Err(e) if lent.in_hand && !matches!(e, EngineError::Cancelled) => {
+                return self.kept_by_lock(s, id, &Value::Object(alone), &font);
+            }
+            reply => reply?,
+        };
+        self.unmark(s, marks)?;
+        self.settle(s, &was, &parts, goes)?;
+        lent.take_back(s)?;
+        Ok(reply)
+    }
+
+    /// For a step that failed with locks lent to the layer in hand: it may have refused a part that is locked on another layer
+    /// only. Then that lock keeps the glyph as it is, on all of them, and the reply says so with `locked`, unless the step would
+    /// change nothing without it either. What fails without those locks too is an error. `font` is the one before the step.
+    fn kept_by_lock(&mut self, s: &mut Session, id: &str, params: &Value, font: &Arc<Font>) -> Result<Value> {
+        put_font(s, font)?;
+        let reply = s.execute(id, params)?;
+        let changes = !s.font()?.same_as(font);
+        put_font(s, font)?;
+        s.renumbered = Renumbered::default();
+        self.reasons.clear();
+        Ok(if changes { json!({ "glyphs": [], "skipped": [], "locked": true }) } else { reply })
+    }
+
+    /// Takes the marks off after a step, and keeps what they say. A layer that was put back is one the step refused.
+    fn unmark(&mut self, s: &mut Session, marks: Marks) -> Result<()> {
+        let left = marks.take_off(s)?;
+        self.twisted.extend(left.twisted);
+        for (glyph, layer) in left.unsure {
+            s.renumbered.forget(&glyph, &layer);
+            self.keep_reason(&glyph, &layer, UNSURE);
+        }
+        Ok(())
+    }
+
+    fn touch(&mut self, places: impl Iterator<Item = (String, String)>) {
+        for at in places {
             if self.seen.insert(at.clone()) {
                 self.touched.push(at);
             }
         }
-        let mut alone = map.clone();
-        alone.remove("matchLayers");
+    }
+
+    /// Runs a step that names its layers on these and no other.
+    fn on_listed(&mut self, s: &mut Session, id: &str, map: &Map<String, Value>) -> Result<Value> {
+        let params = Value::Object(map.clone());
+        let list = |key: &str| map.get(key).and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).collect::<Vec<_>>();
+        let (layers, mut glyphs) = (list("layers"), list("glyphs"));
+        glyphs.extend(map.get("glyph").and_then(Value::as_str));
+        let goes = goes_now(s, id, map).filter(|goes| !matches!(goes, Goes::Free | Goes::Replaced));
+        let Some(goes) = goes.filter(|_| !layers.is_empty() && map.get("side").and_then(Value::as_str) != Some("background")) else {
+            return s.execute(id, &params);
+        };
+        with_own_numbers(s, |s| self.on_sets(s, id, map, goes, (layers.as_slice(), glyphs.as_slice())))
+    }
+
+    /// Runs a step that builds on the `layers` it names of `glyphs`, those that match as one set.
+    fn on_sets(&mut self, s: &mut Session, id: &str, map: &Map<String, Value>, goes: Goes, (layers, glyphs): (&[&str], &[&str])) -> Result<Value> {
+        let params = Value::Object(map.clone());
         let font = Arc::clone(&s.doc()?.font);
-        if id == "edit.delete" && place.glyphs.iter().filter_map(|g| layer_of(font.glyph(g)?, &place.layer)).any(|l| empties(l, map)) {
-            return s.execute(id, &Value::Object(alone));
+        let each_way = goes == Goes::EachWay;
+        let parts: Vec<Part> = glyphs.iter().flat_map(|glyph| Part::listed(&font, glyph, layers, names_parts(map), each_way)).collect();
+        self.touch(parts.iter().map(|part| (part.glyph.clone(), part.own.clone())));
+        let lent = Lent::to(s, id, &parts)?;
+        let was = Arc::clone(&s.doc()?.font);
+        let marks = Marks::put(s, id, &parts)?;
+        let reply = if matches!(goes, Goes::Together | Goes::EachWay) && !parts.is_empty() {
+            self.together_listed(s, id, map, &parts, unmatched(&font, glyphs, layers))
+        } else {
+            s.execute(id, &params)
+        };
+        let reply = match reply {
+            Err(e) if lent.in_hand && !matches!(e, EngineError::Cancelled) => {
+                return self.kept_by_lock(s, id, &params, &font);
+            }
+            reply => reply?,
+        };
+        self.because(&reply);
+        self.unmark(s, marks)?;
+        self.settle(s, &was, &parts, goes)?;
+        lent.take_back(s)?;
+        Ok(reply)
+    }
+
+    /// Compares the font with `was`, from before the step. A glyph that is the same on the layer in hand gets its other layers
+    /// back; of any other the layers that changed are noted, and those that did not, with the reason. One that is the same
+    /// for no reason and still matches is as the step would make it. A `Free` or `EachWay` step is made on every layer in any
+    /// case, and a paste gives each its own, whether the one in hand gets something or not.
+    fn settle(&mut self, s: &mut Session, was: &Font, parts: &[Part], goes: Goes) -> Result<()> {
+        let each_way = goes == Goes::EachWay;
+        let free = each_way || goes == Goes::Free;
+        let reasons = std::mem::take(&mut self.reasons);
+        let mut back: Vec<&Part> = Vec::new();
+        // Whether something is left of the step.
+        let mut left = false;
+        {
+            let now = s.font()?;
+            for part in parts {
+                let locked = was.glyph(&part.glyph).is_some_and(|glyph| glyph.info.locked);
+                if locked || !(free || goes == Goes::Settled(PASTE) || changed(was, now, &part.glyph, &part.own)) {
+                    if part.take.iter().any(|id| changed(was, now, &part.glyph, id)) {
+                        back.push(part);
+                    }
+                    continue;
+                }
+                left = true;
+                let there = |id: &str| now.glyph(&part.glyph).and_then(|glyph| layer_of(glyph, id));
+                let again = |id: &str| there(id).zip(there(&part.own)).is_some_and(|(other, own)| differs(other, own, true).is_none());
+                for (id, name, why) in &part.leave {
+                    if goes == Goes::Settled(PASTE) && again(id) {
+                        continue;
+                    }
+                    if !each_way || *why == Differs::Empty {
+                        self.skip(&part.glyph, id, name, why.word(), why.reason());
+                    } else if changed(was, now, &part.glyph, id) {
+                        self.took(&part.glyph, id);
+                    } else if let Some(reason) = reasons.get(&(part.glyph.clone(), id.clone())) {
+                        self.refused_one(was, &part.glyph, id, reason);
+                    }
+                }
+                for id in &part.take {
+                    if changed(was, now, &part.glyph, id) {
+                        self.took(&part.glyph, id);
+                        continue;
+                    }
+                    let parted = there(id).zip(there(&part.own)).is_some_and(|(other, own)| differs(other, own, false).is_some());
+                    match reasons.get(&(part.glyph.clone(), id.clone())) {
+                        Some(reason) => self.refused_one(was, &part.glyph, id, reason),
+                        None if parted && !free => self.refused_one(was, &part.glyph, id, "there is nothing to change"),
+                        None => {}
+                    }
+                }
+            }
         }
-        match goes {
-            Goes::Settled(all) => self.settled(s, &font, (id, all), alone, &place),
-            Goes::Repeated => self.repeated(s, &font, id, alone, &place, Some(names_parts(map))),
-            Goes::Together => self.together(s, &font, id, alone, &place),
-            Goes::Twin(all) => self.twin(s, &font, (id, all), alone, &place),
-            Goes::Free => self.repeated(s, &font, id, alone, &place, None),
-            Goes::Replaced => self.replaced(s, &font, id, alone, &place),
+        // What the step says of hints it renumbered is not so for a layer that is as it was.
+        let undone: Vec<&Part> = if left { back.clone() } else { parts.iter().collect() };
+        for part in undone {
+            part.take.iter().for_each(|layer| s.renumbered.forget(&part.glyph, layer));
+            if !left {
+                s.renumbered.forget(&part.glyph, &part.own);
+            }
+        }
+        if back.is_empty() {
+            return Ok(());
+        }
+        s.edit("Keep Layers", |font| {
+            for part in back {
+                let mut glyph = font.glyph_mut(&part.glyph)?;
+                glyph
+                    .layers
+                    .retain(|layer| !part.take.contains(&layer.id) || was.glyph(&part.glyph).is_some_and(|g| layer_of(g, &layer.id).is_some()));
+                for layer in glyph.layers.iter_mut().filter(|layer| part.take.contains(&layer.id)) {
+                    if let Some(old) = was.glyph(&part.glyph).and_then(|g| layer_of(g, &layer.id)) {
+                        *layer = old.clone();
+                    }
+                }
+            }
+            Ok(())
+        })
+    }
+
+    /// Keeps the reasons that `reply` gives for layers it skipped.
+    fn because(&mut self, reply: &Value) {
+        // A command whose `skipped` are nodes lists the layers by themselves.
+        let listed = ["skipped", "skippedLayers"].iter().filter_map(|key| reply.get(*key)?.as_array());
+        for entry in listed.flatten() {
+            let text = |key: &str| entry.get(key).and_then(Value::as_str);
+            if let (Some(glyph), Some(layer)) = (text("glyph"), text("layer")) {
+                if text("why") == Some("nothing") {
+                    self.nothing.insert((glyph.to_string(), layer.to_string()));
+                }
+                self.keep_reason(glyph, layer, text("reason").unwrap_or_default());
+            }
         }
     }
 
+    fn keep_reason(&mut self, glyph: &str, layer: &str, reason: &str) {
+        self.reasons.insert((glyph.to_string(), layer.to_string()), reason.to_string());
+    }
+
     /// What the batch says of the other masters.
-    pub fn report(self, s: &Session, reply: &mut Map<String, Value>) -> Result<()> {
+    pub fn report(self, s: &mut Session, reply: &mut Map<String, Value>) -> Result<()> {
+        self.keep_times(s)?;
         let after = s.font()?;
         let mut apart = Vec::new();
+        let mut listed = HashSet::new();
         for (name, id) in &self.touched {
-            let layers = parted(&self.before, after, name, id);
-            apart.extend(layers.into_iter().map(|other| json!({"glyph": name, "layer": other.id, "name": layer_title(after, other)})));
+            for other in parted(&self.before, after, name, id) {
+                listed.insert((name.clone(), other.id.clone()));
+                apart.push(json!({"glyph": name, "layer": other.id, "name": layer_title(after, other), "why": "shapes"}));
+            }
+        }
+        for (name, own, id) in self.twisted {
+            let layer = |id: &str| after.glyph(&name).and_then(|glyph| layer_of(glyph, id));
+            // A later step may have drawn it anew, put components in place of the paths, or put it back.
+            let paths = |layer: &Layer| layer.shapes.iter().any(|shape| matches!(shape, Shape::Path(_)));
+            let alike = |other: &&Layer| paths(other) && layer(&own).is_some_and(|own| differs(other, own, false).is_none());
+            let Some(other) = layer(&id).filter(alike) else { continue };
+            if [&own, &id].iter().any(|id| changed(&self.before, after, &name, id)) && listed.insert((name.clone(), id.clone())) {
+                apart.push(json!({"glyph": name, "layer": id, "name": layer_title(after, other), "why": "twisted"}));
+            }
         }
         let pair = |(glyph, layer): (String, String)| json!({"glyph": glyph, "layer": layer});
         reply.insert("matched".into(), Value::Array(self.matched.into_iter().map(pair).collect()));
         reply.insert("skipped".into(), Value::Array(self.skipped));
         reply.insert("apart".into(), Value::Array(apart));
         reply.insert("replaced".into(), Value::Array(self.replaced));
+        Ok(())
+    }
+
+    /// Gives each glyph that is as it was before the batch its last-change time back: a lock that was lent, or a layer that got
+    /// its drawing back, has set it ([`Session::edit`]). A font of which nothing else has changed is put back itself, since an
+    /// equal one counts as modified.
+    fn keep_times(&self, s: &mut Session) -> Result<()> {
+        // A step may have shown another document, or closed this one.
+        let Some(at) = s.docs.iter().position(|doc| doc.id == self.doc) else { return Ok(()) };
+        let shown = s.active.replace(at);
+        let out = self.keep_times_here(s);
+        s.active = shown;
+        out
+    }
+
+    fn keep_times_here(&self, s: &mut Session) -> Result<()> {
+        let doc = s.doc()?;
+        if Arc::ptr_eq(&doc.font, &self.before) {
+            return Ok(());
+        }
+        let names: BTreeSet<&str> = self.touched.iter().map(|(glyph, _)| glyph.as_str()).collect();
+        let stamped = names.into_iter().filter_map(|name| {
+            let (was, now) = (self.before.glyph(name)?, doc.font.glyph(name)?);
+            (was.info.last_change != now.info.last_change && same_but_last_change(was, now)).then(|| (name, was.info.last_change.clone()))
+        });
+        let stamped: Vec<(&str, Option<String>)> = stamped.collect();
+        if !stamped.is_empty() {
+            // Only the time differs, so this sets no new one.
+            s.edit("Keep Times", |font| {
+                for (name, time) in stamped {
+                    font.glyph_mut(name)?.info.last_change = time;
+                }
+                Ok(())
+            })?;
+        }
+        // One that a step has saved is unchanged as it is.
+        let doc = s.doc()?;
+        if doc.modified() && doc.font.same_as(&self.before) {
+            put_font(s, &self.before)?;
+        }
         Ok(())
     }
 
@@ -389,125 +788,62 @@ impl EveryMaster {
         }
     }
 
-    /// The layers of the glyph `name` that take the step made on `layer`, and those that do not get listed. `lists`:
-    /// whether the step names parts by their place; `None` when it works whatever is drawn.
-    fn others(&mut self, font: &Font, name: &str, layer: &str, lists: Option<bool>) -> Vec<String> {
-        let Some(glyph) = font.glyph(name) else { return Vec::new() };
-        let Some(own) = layer_of(glyph, layer) else { return Vec::new() };
-        let mut out = Vec::new();
-        for other in blends_with(glyph, own) {
-            match lists.and_then(|lists| differs(other, own, lists)) {
-                None => out.push(other.id.clone()),
-                Some(why) => self.skip(name, &other.id, &layer_title(font, other), why.word(), why.reason()),
-            }
-        }
-        if own.info.attrs.axis_rules.is_empty() {
-            for master in font.masters.iter().filter(|m| layer_of(glyph, &m.id).is_none()) {
-                if own.shapes.is_empty() {
-                    // Nothing is drawn yet: what is built is built in every master. Anchors alone make no drawing.
-                    out.extend(lists.map(|_| master.id.clone()));
-                } else {
-                    self.skip(name, &master.id, font.master_label(master), Differs::Empty.word(), Differs::Empty.reason());
-                }
-            }
-        }
-        out
-    }
-
-    /// Notes that the layers `ids` of `glyphs` did not take a step, because of `e`. A cancel ends the batch.
-    fn refused(&mut self, font: &Font, glyphs: &[String], ids: &[String], e: EngineError) -> Result<()> {
-        let reason = said(e)?;
-        for name in glyphs {
-            for id in ids {
-                self.refused_one(font, name, id, &reason);
-            }
-        }
-        Ok(())
-    }
-
     fn refused_one(&mut self, font: &Font, glyph: &str, id: &str, reason: &str) {
         let layer = font.glyph(glyph).and_then(|g| layer_of(g, id));
-        let title = layer.map_or_else(|| id.to_string(), |l| layer_title(font, l));
-        self.skip(glyph, id, &title, "refused", reason);
+        let master = || font.masters.iter().find(|m| m.id == id).map_or_else(|| id.to_string(), |m| font.master_label(m).to_string());
+        let title = layer.map_or_else(master, |l| layer_title(font, l));
+        let nothing = self.nothing.remove(&(glyph.to_string(), id.to_string()));
+        let why = match reason {
+            _ if nothing => "nothing",
+            UNSURE => "unsure",
+            _ => "refused",
+        };
+        self.skip(glyph, id, &title, why, reason);
     }
 
-    /// Notes which of the layers `ids` of `glyphs` took a step, and which it left alone.
-    fn answered(&mut self, font: &Font, glyphs: &[String], ids: &[String], left: &Left<'_>) {
-        for glyph in glyphs {
-            for id in ids {
-                match left.why(glyph, id) {
-                    Some(reason) => self.refused_one(font, glyph, id, reason),
-                    None => self.took(glyph, id),
-                }
-            }
-        }
-    }
-
-    /// The glyphs of `place` that the step did not leave alone on its layer, by the other layers that take the step too.
-    /// Glyphs that go to the same layers go together, so that a selection of thousands makes a few steps.
-    fn runs(&mut self, font: &Font, place: &Place, lists: Option<bool>, left: &Left<'_>) -> Vec<(Vec<String>, Vec<String>)> {
-        let changed = |glyph: &str| left.why(glyph, &place.layer).is_none();
-        let mut runs: Vec<(Vec<String>, Vec<String>)> = Vec::new();
-        let mut at: HashMap<Vec<String>, usize> = HashMap::new();
-        for glyph in place.glyphs.iter().filter(|glyph| changed(glyph.as_str())) {
-            let to = self.others(font, glyph, &place.layer, lists);
-            let run = *at.entry(to.clone()).or_insert_with(|| {
-                runs.push((to, Vec::new()));
-                runs.len().saturating_sub(1)
-            });
-            if let Some((_, glyphs)) = runs.get_mut(run) {
-                glyphs.push(glyph.clone());
-            }
-        }
-        runs
-    }
-
-    fn settled(&mut self, s: &mut Session, font: &Font, (id, all): (&str, &str), alone: Map<String, Value>, place: &Place) -> Result<Value> {
-        let mut any = false;
-        for glyph in &place.glyphs {
-            // A layer the glyph lacks has nothing these commands could change.
-            any |= self.others(font, glyph, &place.layer, Some(true)).iter().any(|id| font.glyph(glyph).is_some_and(|g| layer_of(g, id).is_some()));
-        }
-        if !any {
-            return s.execute(id, &Value::Object(alone));
+    /// Makes the step with the command that finds the matching layers itself, `all`.
+    fn settled(&mut self, s: &mut Session, (id, all): (&str, &str), alone: &Map<String, Value>, parts: &[Part]) -> Result<Value> {
+        // A layer the glyph lacks has nothing these commands could change, but Paste makes it.
+        let font = Arc::clone(&s.doc()?.font);
+        let there = |part: &Part| part.take.iter().any(|id| font.glyph(&part.glyph).is_some_and(|g| layer_of(g, id).is_some()));
+        if id != PASTE && !parts.iter().any(there) {
+            return s.execute(id, &Value::Object(alone.clone()));
         }
         let mut every = alone.clone();
         every.insert("matchLayers".into(), json!(TOGETHER));
         match s.execute(all, &Value::Object(every)) {
             Ok(reply) => {
-                let list = |key: &str| reply.get(key).and_then(Value::as_array).into_iter().flatten();
-                let at = |entry: &Value| Some((entry.get("glyph")?.as_str()?.to_string(), entry.get("layer")?.as_str()?.to_string()));
-                for (glyph, layer) in list("matched").filter_map(at) {
-                    self.took(&glyph, &layer);
-                }
-                // Those that are built differently are listed by now.
-                for entry in list("skipped").filter(|entry| entry.get("why").is_some()) {
-                    let Some((glyph, layer)) = at(entry) else { continue };
-                    let reason = entry.get("reason").and_then(Value::as_str).unwrap_or_default();
-                    self.refused_one(font, &glyph, &layer, reason);
-                }
+                self.because(&reply);
                 Ok(reply)
             }
+            // On its own, the layer in hand would get the shape of the master that was copied.
+            Err(e) if id == PASTE => Err(e),
             Err(e) => {
                 // The command cannot be done with the others in view, or not at all: then this fails as well.
-                let reply = s.execute(id, &Value::Object(alone))?;
+                let reply = s.execute(id, &Value::Object(alone.clone()))?;
                 let reason = said(e)?;
-                for name in &place.glyphs {
-                    let Some(glyph) = font.glyph(name) else { continue };
-                    let Some(own) = layer_of(glyph, &place.layer) else { continue };
-                    for other in blends_with(glyph, own) {
-                        self.refused_one(font, name, &other.id, &reason);
-                    }
+                for part in parts {
+                    part.take.iter().for_each(|other| self.keep_reason(&part.glyph, other, &reason));
                 }
                 Ok(reply)
             }
         }
     }
 
-    fn repeated(&mut self, s: &mut Session, font: &Font, id: &str, alone: Map<String, Value>, place: &Place, lists: Option<bool>) -> Result<Value> {
+    /// Makes the step on the layer in hand, and then on the others of each glyph it changed.
+    #[allow(clippy::too_many_arguments)]
+    fn repeated(
+        &mut self,
+        s: &mut Session,
+        was: &Font,
+        id: &str,
+        alone: &Map<String, Value>,
+        place: &Place,
+        parts: &[Part],
+        free: bool,
+    ) -> Result<Value> {
         let reply = s.execute(id, &Value::Object(alone.clone()))?;
-        let runs = self.runs(font, place, lists, &Left::new(&reply, font, s.font()?));
-        let mut other = alone;
+        let mut other = alone.clone();
         let named = |map: &Map<String, Value>| ["points", "segments", "shapes", "anchors"].iter().any(|key| map.contains_key(*key));
         let had = named(&other) || OWN.iter().any(|key| other.contains_key(*key));
         for key in OWN {
@@ -517,8 +853,15 @@ impl EveryMaster {
             // Only guides, notes or the picture were named, and they belong to one layer.
             return Ok(reply);
         }
-        let lent = if lists.is_some() { lend_locks(s, font, &place.layer, &runs)? } else { Vec::new() };
-        for (layers, glyphs) in runs.into_iter().filter(|(layers, _)| !layers.is_empty()) {
+        let runs = {
+            let now = s.font()?;
+            let takes = |part: &&Part| {
+                let locked = was.glyph(&part.glyph).is_some_and(|glyph| glyph.info.locked);
+                !locked && (free || changed(was, now, &part.glyph, &part.own))
+            };
+            runs(parts.iter().filter(takes))
+        };
+        for (layers, glyphs) in runs {
             self.add_layers(s, &glyphs, &layers)?;
             if other.contains_key("glyphs") {
                 other.insert("glyphs".into(), json!(glyphs));
@@ -527,18 +870,18 @@ impl EveryMaster {
             if other.contains_key("layers") && glyphs.len() > 1 {
                 other.insert("layers".into(), json!(layers));
                 if let Ok(reply) = s.execute(id, &Value::Object(other.clone())) {
-                    self.answered(font, &glyphs, &layers, &Left::new(&reply, font, s.font()?));
+                    self.because(&reply);
                     continue;
                 }
             }
             for layer in layers {
                 let mut params = other.clone();
                 if let Some(name) = glyphs.first() {
-                    match on_layer(font, name, (place.layer.as_str(), layer.as_str()), id, params, &reply) {
+                    match on_layer(was, name, (place.layer.as_str(), layer.as_str()), id, params, &reply) {
                         Ok(Some(own)) => params = own,
                         Ok(None) => continue,
                         Err(why) => {
-                            self.refused_one(font, name, &layer, &why);
+                            self.keep_reason(name, &layer, &why);
                             continue;
                         }
                     }
@@ -548,24 +891,34 @@ impl EveryMaster {
                 } else {
                     params.insert("layer".into(), json!(layer));
                 }
-                let ids = [layer];
                 match s.execute(id, &Value::Object(params)) {
-                    Ok(reply) => self.answered(font, &glyphs, &ids, &Left::new(&reply, font, s.font()?)),
-                    Err(e) => self.refused(font, &glyphs, &ids, e)?,
+                    Ok(reply) => self.because(&reply),
+                    Err(e) => {
+                        let reason = said(e)?;
+                        glyphs.iter().for_each(|name| self.keep_reason(name, &layer, &reason));
+                    }
                 }
             }
         }
-        take_locks_back(s, lent)?;
         Ok(reply)
     }
 
-    fn together(&mut self, s: &mut Session, font: &Font, id: &str, mut alone: Map<String, Value>, place: &Place) -> Result<Value> {
+    /// Makes the step with one run of the command for all layers of a glyph.
+    fn together<'p>(
+        &mut self,
+        s: &mut Session,
+        id: &str,
+        mut alone: Map<String, Value>,
+        place: &Place,
+        parts: impl Iterator<Item = &'p Part>,
+    ) -> Result<Value> {
         for key in ["layer", "side"] {
             alone.remove(key);
         }
         alone.insert("matchLayers".into(), json!(TOGETHER));
+        let font = Arc::clone(&s.doc()?.font);
         let mut out: Option<Map<String, Value>> = None;
-        for (others, glyphs) in self.runs(font, place, Some(names_parts(&alone)), &Left::new(&Value::Null, font, font)) {
+        for (others, glyphs) in runs(parts) {
             let there = |id: &String| glyphs.iter().filter_map(|name| font.glyph(name)).all(|g| layer_of(g, id).is_some());
             let others: Vec<String> = others.into_iter().filter(there).collect();
             let layers: Vec<&String> = std::iter::once(&place.layer).chain(&others).collect();
@@ -574,11 +927,7 @@ impl EveryMaster {
                 alone.insert("glyphs".into(), json!(glyphs));
             }
             let reply = s.execute(id, &Value::Object(alone.clone()))?;
-            {
-                let left = Left::new(&reply, font, s.font()?);
-                let glyphs: Vec<String> = glyphs.into_iter().filter(|name| !left.whole(name, &place.layer)).collect();
-                self.answered(font, &glyphs, &others, &left);
-            }
+            self.because(&reply);
             match (&mut out, reply) {
                 (Some(out), Value::Object(reply)) => add_up(out, reply),
                 (out, Value::Object(reply)) => *out = Some(reply),
@@ -593,7 +942,78 @@ impl EveryMaster {
         Ok(Value::Object(out))
     }
 
-    fn twin(&mut self, s: &mut Session, font: &Font, (id, all): (&str, &str), alone: Map<String, Value>, place: &Place) -> Result<Value> {
+    /// Makes the step on the layers that are built differently from the one in hand, on each by itself.
+    fn by_itself(&mut self, s: &mut Session, id: &str, alone: &Map<String, Value>, parts: &[Part]) -> Result<()> {
+        let left = |part: &Part| {
+            let drawn = part.leave.iter().filter(|(.., why)| *why != Differs::Empty);
+            Part { glyph: part.glyph.clone(), own: part.own.clone(), take: drawn.map(|(id, ..)| id.clone()).collect(), leave: Vec::new() }
+        };
+        let left: Vec<Part> = parts.iter().map(left).filter(|part| !part.take.is_empty()).collect();
+        let mut params = alone.clone();
+        for key in ["glyph", "layer", "side"] {
+            params.remove(key);
+        }
+        for (layers, glyphs) in runs(left.iter()) {
+            params.insert("glyphs".into(), json!(glyphs));
+            params.insert("layers".into(), json!(layers));
+            match s.execute(id, &Value::Object(params.clone())) {
+                Ok(reply) => self.because(&reply),
+                Err(e) => {
+                    let reason = said(e)?;
+                    for name in &glyphs {
+                        layers.iter().for_each(|layer| self.keep_reason(name, layer, &reason));
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// [`EveryMaster::together`] for the sets of layers that a step names. The layers `rest`, with their glyphs, get the command as
+    /// it is.
+    fn together_listed(
+        &mut self,
+        s: &mut Session,
+        id: &str,
+        map: &Map<String, Value>,
+        parts: &[Part],
+        rest: BTreeMap<Vec<&str>, Vec<&str>>,
+    ) -> Result<Value> {
+        let mut by: BTreeMap<&str, Vec<&Part>> = BTreeMap::new();
+        for part in parts {
+            by.entry(part.own.as_str()).or_default().push(part);
+        }
+        let mut out = Map::new();
+        let mut add = |reply: Value| match reply {
+            Value::Object(reply) if out.is_empty() => out = reply,
+            Value::Object(reply) => add_up(&mut out, reply),
+            _ => {}
+        };
+        for (own, parts) in by {
+            let place = Place { layer: own.to_string(), glyphs: parts.iter().map(|part| part.glyph.clone()).collect() };
+            add(self.together(s, id, map.clone(), &place, parts.iter().copied())?);
+        }
+        for (layers, glyphs) in rest {
+            let mut params = map.clone();
+            params.insert("layers".into(), json!(layers));
+            if params.contains_key("glyphs") {
+                params.insert("glyphs".into(), json!(glyphs));
+            }
+            add(s.execute(id, &Value::Object(params))?);
+        }
+        out.remove("selection");
+        Ok(Value::Object(out))
+    }
+
+    fn twin(
+        &mut self,
+        s: &mut Session,
+        font: &Font,
+        (id, all): (&str, &str),
+        alone: &Map<String, Value>,
+        place: &Place,
+        parts: &[Part],
+    ) -> Result<Value> {
         // The command for all masters asks neither whether they match nor for layers between them.
         let whole = |name: &String| {
             let Some(glyph) = font.glyph(name) else { return false };
@@ -608,11 +1028,6 @@ impl EveryMaster {
                 every.remove(key);
             }
             if let Ok(mut reply) = s.execute(all, &Value::Object(every)) {
-                for name in &place.glyphs {
-                    for master in font.masters.iter().filter(|m| m.id != place.layer) {
-                        self.took(name, &master.id);
-                    }
-                }
                 // The paths that were selected are gone.
                 if let (Some(out), [name]) = (reply.as_object_mut(), place.glyphs.as_slice()) {
                     out.insert("selection".into(), json!({"glyph": name, "layer": place.layer}));
@@ -620,8 +1035,7 @@ impl EveryMaster {
                 return Ok(reply);
             }
         }
-        let lists = names_parts(&alone);
-        self.repeated(s, font, id, alone, place, Some(lists))
+        self.repeated(s, font, id, alone, place, parts, false)
     }
 
     /// Gives each of `glyphs` an empty layer for the masters among `layers` it has none for.
@@ -658,24 +1072,30 @@ impl EveryMaster {
         every.insert("allMasters".into(), json!(true));
         let reply = s.execute(id, &Value::Object(every))?;
         let masters: Vec<String> = font.masters.iter().map(|m| m.id.clone()).filter(|id| *id != place.layer).collect();
-        let glyphs: Vec<String> = {
-            let left = Left::new(&reply, font, s.font()?);
-            let glyphs = place.glyphs.iter().filter(|name| !left.whole(name, &place.layer)).cloned().collect::<Vec<_>>();
-            self.answered(font, &glyphs, &masters, &left);
-            glyphs
-        };
-        for name in &glyphs {
+        self.because(&reply);
+        let reasons = std::mem::take(&mut self.reasons);
+        let open = |name: &&String| font.glyph(name).is_some_and(|glyph| !glyph.info.locked);
+        for name in place.glyphs.iter().filter(open) {
+            for id in &masters {
+                match reasons.get(&(name.clone(), id.clone())) {
+                    _ if changed(font, s.font()?, name, id) => self.took(name, id),
+                    Some(reason) => self.refused_one(font, name, id, reason),
+                    None => {}
+                }
+            }
             let Some(glyph) = font.glyph(name) else { continue };
             let Some(own) = layer_of(glyph, &place.layer) else { continue };
-            for other in blends_with(glyph, own).filter(|other| differs(other, own, false).is_some_and(|why| why != Differs::Empty)) {
-                self.replaced.push(json!({"glyph": name, "layer": other.id, "name": layer_title(font, other)}));
-            }
             // The layer in hand may itself be one between the masters.
             for layer in std::iter::once(own).chain(blends_with(glyph, own)).filter(|l| !l.is_master_layer()) {
                 match s.execute(id, &json!({"glyph": name, "layer": layer.id})) {
-                    Ok(_) if layer.id == own.id => {}
+                    Ok(_) if layer.id == own.id || !changed(font, s.font()?, name, &layer.id) => {}
                     Ok(_) => self.took(name, &layer.id),
-                    Err(e) => self.refused(font, std::slice::from_ref(name), std::slice::from_ref(&layer.id), e)?,
+                    Err(e) => self.refused_one(font, name, &layer.id, &said(e)?),
+                }
+            }
+            for other in blends_with(glyph, own).filter(|other| differs(other, own, false).is_some_and(|why| why != Differs::Empty)) {
+                if changed(font, s.font()?, name, &other.id) {
+                    self.replaced.push(json!({"glyph": name, "layer": other.id, "name": layer_title(font, other)}));
                 }
             }
         }
@@ -683,51 +1103,256 @@ impl EveryMaster {
     }
 }
 
-/// What a step left alone. Its reply lists under `skipped` whole glyphs, layers and parts of a layer, such as a locked component
-/// of one that is decomposed all the same; so the font says whether a layer was left alone, and the reply says why.
-pub struct Left<'a> {
-    /// The reasons, by glyph and, where one is given, layer.
-    said: HashMap<(&'a str, Option<&'a str>), &'a str>,
-    before: &'a Font,
-    after: &'a Font,
+/// The layers `layers` of `glyphs` that are in no [`Part`]: those that are no source of their glyph, such as color layers and kept
+/// versions, and those that aren't there, of which the command says so itself. The glyphs by these layers.
+fn unmatched<'a>(font: &Font, glyphs: &[&'a str], layers: &[&'a str]) -> BTreeMap<Vec<&'a str>, Vec<&'a str>> {
+    let mut out: BTreeMap<Vec<&str>, Vec<&str>> = BTreeMap::new();
+    for name in glyphs {
+        let source = |id: &str| font.glyph(name).and_then(|glyph| layer_of(glyph, id)).is_some_and(Layer::is_source_layer);
+        let rest: Vec<&str> = layers.iter().copied().filter(|id| !source(id)).collect();
+        if !rest.is_empty() {
+            out.entry(rest).or_default().push(name);
+        }
+    }
+    out
 }
 
-impl<'a> Left<'a> {
-    /// For a step that made `after` of `before` and answered `reply`.
-    pub fn new(reply: &'a Value, before: &'a Font, after: &'a Font) -> Self {
-        let entry = |v: &'a Value| {
-            let text = |key: &str| v.get(key).and_then(Value::as_str);
-            Some(((v.as_str().or_else(|| text("glyph"))?, text("layer")), text("reason").unwrap_or_default()))
-        };
-        let said = reply.get("skipped").and_then(Value::as_array).into_iter().flatten().filter_map(entry).collect();
-        Self { said, before, after }
-    }
-
-    /// Why the step left the layer `layer` of `glyph` alone; `None` when it did not.
-    pub fn why(&self, glyph: &str, layer: &str) -> Option<&'a str> {
-        let reason = self.said.get(&(glyph, None)).or_else(|| self.said.get(&(glyph, Some(layer)))).copied()?;
-        let there = |font: &'a Font| font.glyph(glyph).and_then(|g| layer_of(g, layer));
-        let same = match (there(self.before), there(self.after)) {
-            // The lent locks are no change.
-            (Some(was), Some(now)) => was == now || unlocked(was) == unlocked(now),
-            (None, Some(made)) => made.shapes.is_empty(),
-            (None, None) => true,
-            (Some(_), None) => false,
-        };
-        same.then_some(reason)
-    }
-
-    /// Whether the step left all of `glyph` alone, the layer `layer` in hand with it, such as a locked glyph.
-    fn whole(&self, glyph: &str, layer: &str) -> bool {
-        self.said.contains_key(&(glyph, None)) && self.why(glyph, layer).is_some()
+/// Whether the layer `id` of `glyph` is another one in `now` than in `was`. An empty layer that was added is no change, nor is a mark.
+fn changed(was: &Font, now: &Font, glyph: &str, id: &str) -> bool {
+    match (was.glyph(glyph).and_then(|g| layer_of(g, id)), now.glyph(glyph).and_then(|g| layer_of(g, id))) {
+        (Some(was), Some(now)) => was != now && !marks::only_marks_differ(was, now),
+        (None, Some(made)) => !(made.shapes.is_empty() && made.anchors.is_empty()),
+        (Some(_), None) => true,
+        (None, None) => false,
     }
 }
 
-fn is_locked(shape: &Shape) -> bool {
-    match shape {
-        Shape::Path(path) => path.info.locked,
-        Shape::Component(component) => component.info.locked,
-        _ => false,
+/// The glyphs of `parts` by the layers that take the step too: those that go to the same ones go together, so that a selection
+/// of thousands makes a few steps.
+fn runs<'p>(parts: impl Iterator<Item = &'p Part>) -> Vec<(Vec<String>, Vec<String>)> {
+    let mut runs: Vec<(Vec<String>, Vec<String>)> = Vec::new();
+    let mut at: HashMap<&[String], usize> = HashMap::new();
+    for part in parts {
+        let run = *at.entry(part.take.as_slice()).or_insert_with(|| {
+            runs.push((part.take.clone(), Vec::new()));
+            runs.len().saturating_sub(1)
+        });
+        if let Some((_, glyphs)) = runs.get_mut(run) {
+            glyphs.push(part.glyph.clone());
+        }
+    }
+    runs
+}
+
+/// Puts `font`, an earlier one of the active document, back as it was.
+fn put_font(s: &mut Session, font: &Arc<Font>) -> Result<()> {
+    let doc = s.doc_mut()?;
+    if !Arc::ptr_eq(&doc.font, font) {
+        doc.font = Arc::clone(font);
+        doc.bump_revision();
+    }
+    Ok(())
+}
+
+/// Runs `step`, one that builds, with a list of its own for the layers whose hints it renumbers itself
+/// ([`Session::hints_renumbered`]), and adds that list to the one of the steps before: a layer that gets its drawing back comes
+/// off the step's own. Such a step renames no glyph.
+fn with_own_numbers<T>(s: &mut Session, step: impl FnOnce(&mut Session) -> Result<T>) -> Result<T> {
+    let earlier = std::mem::take(&mut s.renumbered);
+    let out = step(s);
+    let own = std::mem::replace(&mut s.renumbered, earlier);
+    s.hints_renumbered(own);
+    out
+}
+
+/// What a lock is on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Lock {
+    Component,
+    Path,
+}
+
+impl Lock {
+    fn on(self, shape: &Shape) -> bool {
+        match (self, shape) {
+            (Lock::Component, Shape::Component(component)) => component.info.locked,
+            (Lock::Path, Shape::Path(path)) => path.info.locked,
+            _ => false,
+        }
+    }
+
+    fn kind(self, shape: &Shape) -> bool {
+        matches!((self, shape), (Lock::Component, Shape::Component(_)) | (Lock::Path, Shape::Path(_)))
+    }
+}
+
+/// The locks that the command `id` respects; every other one changes what is locked like anything else.
+pub fn respects(id: &str) -> Option<Lock> {
+    match id {
+        "component.decompose" | "component.flatten" | "glyph.decomposeGlyph" | "glyph.setComponents" => Some(Lock::Component),
+        "path.transformations" | "transform.mirrorHorizontal" | "transform.mirrorVertical" => Some(Lock::Component),
+        "transform.reverseScale" | "transform.rotateClockwise" | "transform.rotateCounterclockwise" | "transform.scale" => Some(Lock::Component),
+        "path.detectComponent" | "path.erase" | "path.findIntersections" | "path.setNodes" | "path.simplify" => Some(Lock::Path),
+        _ => None,
+    }
+}
+
+/// What is locked in one glyph, of the paths or components a step is about: their places in the list of shapes, on the layers
+/// that take part.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Locks {
+    pub glyph: String,
+    /// The layer in hand, and what is locked on it.
+    pub own: String,
+    pub here: BTreeSet<usize>,
+    /// What is locked on another layer and not on the one in hand, by the layer's id.
+    pub elsewhere: Vec<(String, BTreeSet<usize>)>,
+    /// How many paths or components the step is about.
+    pub of: usize,
+}
+
+impl Locks {
+    /// Everything that is locked, here or elsewhere.
+    pub fn every(&self) -> BTreeSet<usize> {
+        self.elsewhere.iter().flat_map(|(_, list)| list).chain(&self.here).copied().collect()
+    }
+
+    /// Whether there is something the step is about, and all of it is locked.
+    pub fn is_all(&self) -> bool {
+        self.of > 0 && self.every().len() == self.of
+    }
+
+    fn of(font: &Font, lock: Lock, params: &Map<String, Value>, part: &Part) -> Option<Locks> {
+        let glyph = font.glyph(&part.glyph)?;
+        let own = layer_of(glyph, &part.own)?;
+        let named = named_shapes(params);
+        let about = |at: usize| named.as_ref().is_none_or(|named| named.contains(&at));
+        let on = |layer: &Layer| -> BTreeSet<usize> {
+            layer.shapes.iter().enumerate().filter(|(at, shape)| about(*at) && lock.on(shape)).map(|(at, _)| at).collect()
+        };
+        let here = on(own);
+        let elsewhere = part.take.iter().filter_map(|id| Some((id.clone(), &on(layer_of(glyph, id)?) - &here)));
+        Some(Locks {
+            glyph: part.glyph.clone(),
+            own: part.own.clone(),
+            elsewhere: elsewhere.filter(|(_, list)| !list.is_empty()).collect(),
+            of: own.shapes.iter().enumerate().filter(|(at, shape)| about(*at) && lock.kind(shape)).count(),
+            here,
+        })
+    }
+}
+
+/// What is locked in the glyphs of `font` that the step `id` with `params` is about, when it is a building one that respects
+/// locks: on the layer in hand and, unless `matchLayers: false` keeps the step there, on those that match it.
+pub fn locks(font: &Font, id: &str, params: &Map<String, Value>) -> Vec<Locks> {
+    let Some(lock) = respects(id).filter(|_| goes(id, params).is_some()) else { return Vec::new() };
+    let mut map = params.clone();
+    let kept = map.remove("matchLayers") == Some(Value::Bool(false));
+    let Some(place) = Place::of(font, &map) else { return Vec::new() };
+    let part = |glyph: &String| {
+        let mut part = Part::of(font, glyph, &place.layer, Some(names_parts(&map)), false);
+        if kept {
+            part.take.clear();
+        }
+        Locks::of(font, lock, &map, &part)
+    };
+    place.glyphs.iter().filter_map(part).collect()
+}
+
+/// The places of the shapes that `params` name, by themselves or by a node; `None` when the step is about all of them.
+fn named_shapes(params: &Map<String, Value>) -> Option<BTreeSet<usize>> {
+    let index = |v: &Value| usize::try_from(v.as_u64()?).ok();
+    let list = |key: &str| params.get(key).and_then(Value::as_array).into_iter().flatten();
+    let mut out: BTreeSet<usize> = ["components", "shapes"].iter().flat_map(|key| list(key)).filter_map(index).collect();
+    out.extend(["points", "segments"].iter().flat_map(|key| list(key)).filter_map(|at| index(at.get(0)?)));
+    out.extend(params.get("component").and_then(index));
+    let named = ["anchors", "annotations", "component", "components", "guides", "points", "segments", "shapes"];
+    // The components of `glyph.setComponents` are names.
+    let names = list("components").any(Value::is_string);
+    (!names && named.iter().any(|key| names_some(params, key))).then_some(out)
+}
+
+/// Whether `params` name something under `key`, a list or a single one.
+fn names_some(params: &Map<String, Value>, key: &str) -> bool {
+    params.get(key).is_some_and(|v| v.as_array().map_or(!v.is_null(), |list| !list.is_empty()))
+}
+
+/// The locks that a step's layers got from each other, to be taken off again.
+#[derive(Default)]
+struct Lent {
+    /// Per glyph and layer: the shapes that are locked there during the step, in their order, each with whether it got the lock.
+    layers: Vec<(String, String, Vec<(Shape, bool)>)>,
+    /// The layer in hand got one.
+    in_hand: bool,
+}
+
+impl Lent {
+    /// Locks on each layer of `parts` what is locked on another layer of the same part, for a command that respects locks. Also
+    /// what the step doesn't name: it may be in the way of what it does.
+    fn to(s: &mut Session, id: &str, parts: &[Part]) -> Result<Lent> {
+        let Some(lock) = respects(id) else { return Ok(Lent::default()) };
+        let mut lent = Lent::default();
+        let mut places: Vec<BTreeSet<usize>> = Vec::new();
+        {
+            let font = s.font()?;
+            let all = Map::new();
+            for part in parts {
+                let Some(every) = Locks::of(font, lock, &all, part).map(|locks| locks.every()).filter(|every| !every.is_empty()) else { continue };
+                // A locked glyph takes no edit, and no step changes it.
+                let Some(glyph) = font.glyph(&part.glyph).filter(|glyph| !glyph.info.locked) else { continue };
+                for id in std::iter::once(&part.own).chain(&part.take) {
+                    let Some(layer) = layer_of(glyph, id) else { continue };
+                    let own: BTreeSet<usize> = layer.shapes.iter().enumerate().filter(|(_, shape)| lock.on(shape)).map(|(at, _)| at).collect();
+                    let more = &every - &own;
+                    if more.is_empty() {
+                        continue;
+                    }
+                    let locked = |at: &usize| {
+                        let mut shape = layer.shapes.get(*at)?.clone();
+                        set_lock(&mut shape, true);
+                        Some((shape, more.contains(at)))
+                    };
+                    lent.in_hand |= *id == part.own;
+                    lent.layers.push((part.glyph.clone(), id.clone(), every.iter().filter_map(locked).collect()));
+                    places.push(more);
+                }
+            }
+        }
+        if !places.is_empty() {
+            s.edit("Lock", |font| {
+                for ((name, id, ..), places) in lent.layers.iter().zip(&places) {
+                    let mut glyph = font.glyph_mut(name)?;
+                    let Some(layer) = glyph.layers.iter_mut().find(|l| l.id == *id) else { continue };
+                    for (_, shape) in layer.shapes.iter_mut().enumerate().filter(|(at, _)| places.contains(at)) {
+                        set_lock(shape, true);
+                    }
+                }
+                Ok(())
+            })?;
+        }
+        Ok(lent)
+    }
+
+    /// Takes these locks off again, and no other: neither one that was there nor one the step made. A command that respects a lock
+    /// leaves the shape as it is and among the others in its order, so it is found by comparing, two that are alike by their
+    /// order.
+    fn take_back(self, s: &mut Session) -> Result<()> {
+        if self.layers.is_empty() {
+            return Ok(());
+        }
+        s.edit("Unlock", |font| {
+            for (name, id, mut locked) in self.layers {
+                let mut glyph = font.glyph_mut(&name)?;
+                let Some(layer) = glyph.layers.iter_mut().find(|l| l.id == id) else { continue };
+                for shape in &mut layer.shapes {
+                    let Some(at) = locked.iter().position(|(kept, _)| kept == shape) else { continue };
+                    if locked.remove(at).1 {
+                        set_lock(shape, false);
+                    }
+                }
+            }
+            Ok(())
+        })
     }
 }
 
@@ -739,70 +1364,15 @@ fn set_lock(shape: &mut Shape, on: bool) {
     }
 }
 
-/// `layer` with no path or component locked.
-fn unlocked(layer: &Layer) -> Layer {
-    let mut layer = layer.clone();
-    layer.shapes.iter_mut().for_each(|shape| set_lock(shape, false));
-    layer
-}
-
-/// Locks on the layers that `runs` lists the paths and components that are locked on the layer `own` of `font`, so that a step
-/// leaves the same ones alone everywhere. A layer with a lock of its own keeps to that. Returns the layers it locked something
-/// on, by glyph and id.
-fn lend_locks(s: &mut Session, font: &Font, own: &str, runs: &[(Vec<String>, Vec<String>)]) -> Result<Vec<(String, String)>> {
-    let mut lent: Vec<(String, String)> = Vec::new();
-    let mut locks: Vec<Vec<usize>> = Vec::new();
-    for (layers, glyphs) in runs {
-        for name in glyphs {
-            let Some(glyph) = font.glyph(name) else { continue };
-            let Some(hand) = layer_of(glyph, own) else { continue };
-            let held: Vec<usize> = hand.shapes.iter().enumerate().filter(|(_, shape)| is_locked(shape)).map(|(i, _)| i).collect();
-            if held.is_empty() {
-                continue;
-            }
-            for id in layers.iter().filter(|id| layer_of(glyph, id).is_some_and(|l| !l.shapes.iter().any(is_locked))) {
-                lent.push((name.clone(), id.clone()));
-                locks.push(held.clone());
-            }
-        }
-    }
-    if !lent.is_empty() {
-        s.edit("Lock", |font| {
-            for ((name, id), held) in lent.iter().zip(&locks) {
-                let mut glyph = font.glyph_mut(name)?;
-                let Some(layer) = glyph.layers.iter_mut().find(|l| l.id == *id) else { continue };
-                held.iter().for_each(|&i| {
-                    if let Some(shape) = layer.shapes.get_mut(i) {
-                        set_lock(shape, true);
-                    }
-                });
-            }
-            Ok(())
-        })?;
-    }
-    Ok(lent)
-}
-
-/// Takes the locks of [`lend_locks`] off again. Nothing was locked on these layers before.
-fn take_locks_back(s: &mut Session, lent: Vec<(String, String)>) -> Result<()> {
-    if lent.is_empty() {
-        return Ok(());
-    }
-    s.edit("Unlock", |font| {
-        for (name, id) in &lent {
-            let mut glyph = font.glyph_mut(name)?;
-            if let Some(layer) = glyph.layers.iter_mut().find(|l| l.id == *id) {
-                layer.shapes.iter_mut().for_each(|shape| set_lock(shape, false));
-            }
-        }
-        Ok(())
-    })
-}
-
 /// Adds the reply `more` of a step for other glyphs to `out`: lists go on, numbers add up.
 fn add_up(out: &mut Map<String, Value>, more: Map<String, Value>) {
     for (key, value) in more {
         match (out.get_mut(&key), value) {
+            // A glyph may be in several sets of layers.
+            (Some(Value::Array(list)), Value::Array(more)) if ["glyphs", "skipped"].contains(&key.as_str()) => {
+                let known: HashSet<String> = list.iter().map(Value::to_string).collect();
+                list.extend(more.into_iter().filter(|entry| !known.contains(&entry.to_string())));
+            }
             (Some(Value::Array(list)), Value::Array(more)) => list.extend(more),
             (Some(had), Value::Number(more)) => {
                 if let (Some(a), Some(b)) = (had.as_u64(), more.as_u64()) {
@@ -870,3 +1440,12 @@ fn on_layer(
 #[cfg(test)]
 #[path = "every_master_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "every_master_made_up.rs"]
+#[allow(clippy::unwrap_used, clippy::indexing_slicing)]
+mod made_up;
+
+#[cfg(test)]
+#[path = "every_master_search_tests.rs"]
+mod search;

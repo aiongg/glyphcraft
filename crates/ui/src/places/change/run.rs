@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use craft::behavior::kurbo::{BezPath, PathEl, Shape as _};
 use glyphcraft_engine::Session;
+use glyphcraft_engine::cmd::every_master::goes;
 use glyphcraft_engine::components::align::is_aligned;
 use glyphcraft_model::{Font, Glyph, Shape};
 use serde_json::{Value, json};
@@ -12,8 +13,10 @@ use serde_json::{Value, json};
 use super::recipe::{Make, Pair, Recipe};
 use super::skipped::{Made, Notes, Why, on_outlines};
 use super::steps::{Command, Stems, commands};
+use crate::app::targets::BATCH;
 use crate::places::release::work::Desk;
 use crate::places::shared::store::Drawn;
+use crate::shell::every_master::LISTED;
 
 /// How many letters a filter takes at once: one can stop between them.
 const AT_ONCE: usize = 400;
@@ -55,11 +58,22 @@ impl Runner<'_> {
 
     /// [`Runner::run`] for a command that makes the glyphs `made`.
     fn make(&mut self, id: &'static str, params: Value, made: Option<&Made<'_>>) -> Result<(), String> {
-        let out = self.desk.run(self.session, id, &params)?;
-        if out.get("skipped").and_then(Value::as_array).is_some_and(|list| !list.is_empty()) {
-            let font = self.font()?;
-            self.notes.take(id, &out, &font, self.masters, made);
+        // One for several masters goes to them as it will in the font (`Batch::land`), so that those that match stay alike.
+        let several = params.get("layers").and_then(Value::as_array).is_some_and(|layers| layers.len() > 1);
+        let out = if several && params.as_object().is_some_and(|params| goes(id, params).is_some()) {
+            let steps = json!([{ "command": id, "params": params }]);
+            self.desk.run(self.session, BATCH, &json!({ "label": id, "steps": steps, "everyMaster": LISTED }))?
+        } else {
+            self.desk.run(self.session, id, &params)?
+        };
+        // Of a batch both count: what the command left alone, and the masters that did not take it.
+        for reply in out.pointer("/results/0").into_iter().chain([&out]) {
+            if reply.get("skipped").and_then(Value::as_array).is_some_and(|list| !list.is_empty()) {
+                let font = self.font()?;
+                self.notes.take(id, reply, &font, self.masters, made);
+            }
         }
+        self.notes.take_twisted(&out);
         self.ran.push((id, params));
         Ok(())
     }
@@ -122,8 +136,8 @@ fn strings(params: &Value, key: &str) -> Vec<String> {
     list.filter_map(|v| v.as_str().map(str::to_string)).collect()
 }
 
-/// `command` for the glyphs that have the drawings it is about, a command for each drawing where they differ: a glyph without
-/// one would have it refused for all of them.
+/// `command` for the glyphs that have the drawings it is about, a command for each set of drawings where they differ: a glyph
+/// without one would have it refused for all of them, and the drawings of a glyph go together so that they stay alike.
 fn drawn(font: &Font, (id, params): Command) -> Vec<Command> {
     let glyphs = strings(&params, "glyphs");
     let mut layers = strings(&params, "layers");
@@ -132,17 +146,28 @@ fn drawn(font: &Font, (id, params): Command) -> Vec<Command> {
     if layers.iter().all(|layer| glyphs.iter().all(|glyph| has(glyph, layer))) {
         return vec![(id, params)];
     }
-    let one = |layer: &String| {
-        let own: Vec<&String> = glyphs.iter().filter(|glyph| has(glyph, layer)).collect();
-        let mut params = params.clone();
-        let map = params.as_object_mut().filter(|_| !own.is_empty())?;
-        map.insert("glyphs".into(), json!(own));
-        if map.contains_key("layers") {
-            map.insert("layers".into(), json!([layer]));
+    let mut sets: Vec<(Vec<&String>, Vec<&String>)> = Vec::new();
+    for glyph in &glyphs {
+        let own: Vec<&String> = layers.iter().filter(|layer| has(glyph, layer)).collect();
+        if own.is_empty() {
+            continue;
         }
-        Some((id, params))
+        match sets.iter_mut().find(|(set, _)| *set == own) {
+            Some((_, there)) => there.push(glyph),
+            None => sets.push((own, vec![glyph])),
+        }
+    }
+    let one = |(own, there): (Vec<&String>, Vec<&String>)| {
+        let mut params = params.clone();
+        if let Some(map) = params.as_object_mut() {
+            map.insert("glyphs".into(), json!(there));
+            if map.contains_key("layers") {
+                map.insert("layers".into(), json!(own));
+            }
+        }
+        (id, params)
     };
-    layers.iter().filter_map(one).collect()
+    sets.into_iter().map(one).collect()
 }
 
 /// Makes the letters a change makes, before its steps.
@@ -379,9 +404,15 @@ pub fn fault(before: &Font, after: &Font, pair: &Pair, masters: &[String]) -> Op
 
 #[cfg(test)]
 mod tests {
-    use craft::behavior::kurbo::Rect;
+    #![allow(clippy::unwrap_used)]
 
+    use craft::behavior::kurbo::Rect;
+    use glyphcraft_model::{Node, NodeKind, Path};
+
+    use super::super::recipe::pairs;
+    use super::super::steps::{Kind, Step};
     use super::*;
+    use crate::places::testing;
 
     fn ring(outer: Rect, inner: Rect) -> BezPath {
         let mut path = outer.to_path(0.1);
@@ -398,5 +429,64 @@ mod tests {
         let mut over = Rect::new(0.0, 0.0, 500.0, 500.0).to_path(0.1);
         over.extend(Rect::new(240.0, 240.0, 260.0, 260.0).to_path(0.1));
         assert_eq!([&small, &shut, &over].map(|after| closed_up(&before, after)), [false, true, true]);
+    }
+
+    /// The drawings of a glyph go in one command, so that they stay alike, also when another glyph lacks one of them.
+    #[test]
+    fn glyphs_with_the_same_drawings_go_together() {
+        let mut session = testing::font();
+        let without = |font: &mut Font| -> glyphcraft_engine::Result<()> {
+            font.glyph_mut("o")?.layers.retain(|layer| layer.id != "m02");
+            Ok(())
+        };
+        session.edit("one drawing less", without).unwrap();
+        let params = json!({ "glyphs": ["n", "o", "h"], "layers": ["m01", "m02"], "radius": 5 });
+        let out = drawn(session.font().unwrap(), ("filter.roundCorners", params));
+        let sets: Vec<(Vec<String>, Vec<String>)> = out.iter().map(|(_, p)| (strings(p, "glyphs"), strings(p, "layers"))).collect();
+        let names = |list: &[&str]| list.iter().map(|name| (*name).to_string()).collect::<Vec<_>>();
+        assert_eq!(sets, [(names(&["n", "h"]), names(&["m01", "m02"])), (names(&["o"]), names(&["m01"]))]);
+    }
+
+    /// A component that is locked in Bold stays in both masters: decomposed in one alone, they would no longer match.
+    #[test]
+    fn a_run_for_all_masters_keeps_them_alike() {
+        let mut session = testing::font();
+        session.execute("glyph.newGlyph", &json!({"name": "nn"})).unwrap();
+        session.execute("glyph.addComponentAllMasters", &json!({"glyph": "nn", "component": "n"})).unwrap();
+        let lock = |font: &mut Font| -> glyphcraft_engine::Result<()> {
+            if let Some(Shape::Component(n)) = font.glyph_mut("nn")?.layers.last_mut().and_then(|layer| layer.shapes.first_mut()) {
+                n.info.locked = true;
+            }
+            Ok(())
+        };
+        session.edit("lock", lock).unwrap();
+        let recipe = Recipe { steps: vec![Step::new(Kind::Corners, 20.0)], ..Recipe::default() };
+        let list = pairs(session.font().unwrap(), None, &recipe, &[Arc::from("nn")]).list;
+        let order = Order { recipe, masters: testing::masters(&session), sample: Vec::new() };
+        carry_out(&mut session, &Desk::alone(), &order, &list).unwrap();
+        let glyph = session.font().unwrap().glyph("nn").unwrap();
+        assert_eq!(glyph.layers.len(), 2);
+        assert!(glyph.layers.iter().all(|layer| matches!(layer.shapes.as_slice(), [Shape::Component(_)])));
+    }
+
+    /// A letter whose masters have as many nodes as each other afterwards, but not the same ones, is among those to look at.
+    #[test]
+    fn a_letter_whose_nodes_no_longer_pair_up_is_to_be_looked_at() {
+        for (width, height, wrong) in [(120.0, 240.0, false), (240.0, 120.0, true)] {
+            let mut session = testing::font();
+            let bars = |font: &mut Font| -> glyphcraft_engine::Result<()> {
+                for (layer, (w, h)) in font.glyph_mut("n")?.layers.iter_mut().zip([(120.0, 240.0), (width, height)]) {
+                    let nodes = [(0.0, 0.0), (w, 0.0), (w, h), (0.0, h)].map(|(x, y)| Node::new(x, y, NodeKind::Line));
+                    (layer.shapes, layer.anchors) = (vec![Shape::Path(Path::new(true, nodes.into()))], Vec::new());
+                }
+                Ok(())
+            };
+            session.edit("bars", bars).unwrap();
+            let recipe = Recipe { steps: vec![Step { b: 60.0, ..Step::new(Kind::Roughen, 5.0) }], ..Recipe::default() };
+            let list = pairs(session.font().unwrap(), None, &recipe, &[Arc::from("n")]).list;
+            let order = Order { recipe, masters: testing::masters(&session), sample: Vec::new() };
+            let out = super::super::work(&mut session, &Desk::alone(), &order, &list).unwrap();
+            assert_eq!(out.wrong.contains("n"), wrong, "{width} {height}");
+        }
     }
 }

@@ -743,8 +743,9 @@ fn param_json(p: &Param) -> Value {
 // ── filter.repeatLastFilter ─────────────────────────────────────────────────────────────────────
 
 /// The last filter run in this session, from the journal: a `filter.*` command of the registry,
-/// or `filter.apply`, run by itself or as a step of a `command.batch`. A step of a batch that is for
-/// one chosen layer (`everyMaster: false`) is given with `matchLayers: false`: repeated, it is for one layer again.
+/// or `filter.apply`, run by itself or as a step of a `command.batch`. A step of a batch that names its
+/// layers (`everyMaster: false` or `"listed"`) is given with `matchLayers: false` when the steps with this filter don't
+/// name all the masters: repeated, it is for the layer in hand alone.
 pub(super) fn last_filter(s: &Session) -> Option<(String, Value)> {
     let is_filter = |id: &str| id == "filter.apply" || filters::registry().iter().any(|f| f.id() == id);
     s.journal().iter().rev().find_map(|(id, params)| {
@@ -752,17 +753,32 @@ pub(super) fn last_filter(s: &Session) -> Option<(String, Value)> {
             return Some((id.clone(), params.clone()));
         }
         let steps = params.get("steps").filter(|_| id == "command.batch")?.as_array()?;
-        let layers: HashSet<&str> = steps.iter().filter_map(|step| step.get("params")).flat_map(layers_in).collect();
-        let chosen = params.get("everyMaster") == Some(&Value::Bool(false)) && layers.len() == 1;
+        let names_layers = params.get("everyMaster").is_some_and(|every| *every == Value::Bool(false) || every.as_str() == Some("listed"));
         steps.iter().rev().find_map(|step| {
             let id = step.get("command")?.as_str().filter(|id| is_filter(id))?;
             let mut params = step.get("params").cloned().unwrap_or_default();
+            let of_it = steps.iter().filter(|other| other.get("command") == step.get("command"));
+            let chosen = names_layers && !for_all_masters(s, of_it);
             if let Some(map) = params.as_object_mut().filter(|_| chosen) {
                 map.insert("matchLayers".into(), Value::Bool(false));
             }
             Some((id.to_string(), params))
         })
     })
+}
+
+/// Whether `steps` of a batch name every master of the font between them; one that names no layer is for the first.
+fn for_all_masters<'a>(s: &'a Session, steps: impl Iterator<Item = &'a Value>) -> bool {
+    let masters = s.font().map(|font| font.masters.as_slice()).unwrap_or_default();
+    let mut layers: HashSet<&str> = HashSet::new();
+    for step in steps {
+        let mut named = step.get("params").into_iter().flat_map(layers_in).peekable();
+        if named.peek().is_none() {
+            layers.extend(masters.first().map(|m| m.id.as_str()));
+        }
+        layers.extend(named);
+    }
+    masters.iter().all(|m| layers.contains(m.id.as_str()))
 }
 
 /// The layers that the parameters of a step name.

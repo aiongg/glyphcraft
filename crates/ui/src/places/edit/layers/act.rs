@@ -188,6 +188,7 @@ impl Layers {
             Key::Color(id) => Some(Chosen::Color(id.clone())),
             _ => None,
         };
+        self.led = None;
         // The drawing and its shapes are lit by what is selected on the canvas.
         self.rows = if matches!(key, Key::Drawing | Key::Shape(..)) { Vec::new() } else { vec![key.clone()] };
         self.shape = matches!(key, Key::Shape(..)).then(|| key.clone());

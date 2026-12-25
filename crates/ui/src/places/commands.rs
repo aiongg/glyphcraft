@@ -32,7 +32,7 @@ const COMMANDS: &[UiCommand] = &[
         label: "Go to Place",
         menu: &[],
         shortcut: None,
-        params: "{place: start | glyphs | edit | marks | features | weights | proof | release, glyph?: name, fit?: bool (edit: false leaves the zoom as it is, where the glyph is otherwise shown large), line?: new (edit: the glyph, or the caret, in a new line), side?: left | right (edit), weight?: index in the row of weights, axes?: {tag: number} (a place on the axes), layer?: id of a drawing (edit), pair?: [name, name] (edit), spot?: name of an anchor (marks), tool?: id of a tool (edit; the places draw, space and kern of older versions open edit with the tool select, space or kern, and change and compare open it with the panel Batch Edit or Compare), view?: masters | styles | axes | letter | word (weights), color?: shape | layers (edit: the color of the selected shapes, the list of color layers), checks?: font | files (edit: what the panel Checks is about), page?: combinations | one | missing | marks (marks), letters | checks | lines | names | credits | files (release), folder?: where Release writes, write?: bool (with page files and folder: write the files there now), with?: saved | id of a version, or path?: a font file (edit: the panel Compare sets the font against it), set?: id of a ready-made set, language?: script/id, or own?: path of an own set (glyphs), groups?: name of a glyph (edit, with the tool kern: the kerning groups large, at that glyph), second?: bool (the place beside the first)} shows a place, at a letter or a page; a value the place does not know is left out",
+        params: "{place: start | glyphs | edit | marks | features | weights | proof | release, glyph?: name, master?: id (the weight it is drawn at is held), fit?: bool (edit: false leaves the zoom as it is, where the glyph is otherwise shown large), line?: new (edit: the glyph, or the caret, in a new line), side?: left | right (edit), weight?: index in the row of weights, axes?: {tag: number} (a place on the axes), layer?: id of a drawing (edit), pair?: [name, name] (edit), spot?: name of an anchor (marks), tool?: id of a tool (edit; the places draw, space and kern of older versions open edit with the tool select, space or kern, and change and compare open it with the panel Batch Edit or Compare), view?: masters | styles | axes | letter | word (weights), color?: shape | layers (edit: the color of the selected shapes, the list of color layers), rows?: {layer: id, shapes: [index]} (edit: the paths and components whose rows are lit in the panel Layers, once that drawing shows), checks?: font | files (edit: what the panel Checks is about), page?: combinations | one | missing | marks (marks), letters | checks | lines | names | credits | files (release), folder?: where Release writes, write?: bool (with page files and folder: write the files there now), with?: saved | id of a version, or path?: a font file (edit: the panel Compare sets the font against it), set?: id of a ready-made set, language?: script/id, or own?: path of an own set (glyphs), groups?: name of a glyph (edit, with the tool kern: the kerning groups large, at that glyph), second?: bool (the place beside the first)} shows a place, at a letter or a page; a value the place does not know is left out",
     },
     UiCommand {
         id: "places.arrange",
@@ -157,6 +157,10 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
                 if places.doc.is_none() && place != super::start::DEF.id {
                     return Err("no font is open".to_string());
                 }
+                let master = string(p, "master")?;
+                if master.is_some_and(|id| places.doc.as_ref().is_none_or(|doc| doc.font.masters.iter().all(|m| m.id != id))) {
+                    return Err("the font has no such master".to_string());
+                }
                 let second = p.get("second").and_then(Value::as_bool).unwrap_or(false);
                 if second && places.second.is_none() {
                     places.beside(Some((place, arrange::Beside::Right)));
@@ -185,6 +189,9 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
                     places.weight(app, second, usize::try_from(weight).unwrap_or(usize::MAX))?;
                 }
                 places.go(app, second, place, p);
+                if let Some(master) = master {
+                    places.with(app, second, |_, cx| hold_master(cx, master));
+                }
                 match panel {
                     Some(panel) => super::edit::frame::show_panel(places, app, panel, Some(true)),
                     None => Ok(()),
@@ -355,6 +362,11 @@ fn at_keys<R>(app: &mut GlyphCraftApp, f: impl FnOnce(&mut dyn super::Place, &mu
     out
 }
 
+/// Whether a caret stands in a text of the place that has the keys: then Cut and Paste are about that text.
+pub fn has_caret(app: &mut GlyphCraftApp) -> bool {
+    at_keys(app, |place, _| place.takes_text()) == Some(true)
+}
+
 /// The text of the clipboard goes to the caret of the place that has the keys.
 pub fn paste_text(app: &mut GlyphCraftApp, text: &str) {
     let _ = at_keys(app, |place, cx| place.paste_text(text, cx));
@@ -380,7 +392,7 @@ fn edits_text(app: &mut GlyphCraftApp, command: &CommandRef) -> bool {
             true
         }
         "edit.paste" | "edit.pasteSpecial" => {
-            if at_keys(app, |place, _| place.takes_text()) != Some(true) {
+            if !has_caret(app) {
                 return false;
             }
             match command.params.get("text").and_then(Value::as_str) {
@@ -417,6 +429,12 @@ pub fn deletes_aside(app: &GlyphCraftApp, command: &CommandRef) -> bool {
     used::DELETES.contains(&command.id.as_str()) && used::delete_came(ctx) && !used::is_middle(ctx, slot.id, slot.place)
 }
 
+/// Holds the weight of the master `id`, with its own drawing and not one between it and another.
+fn hold_master(cx: &mut super::PlaceCx<'_>, id: &str) {
+    super::edit::layers::show_own(cx, id);
+    cx.hold_drawing(id);
+}
+
 /// Hands Select All, Delete and another master to the place that has the keys. `false` when the command is still to run.
 pub(super) fn by_place(places: &mut Places, app: &mut GlyphCraftApp, command: &CommandRef) -> bool {
     let ctx = app.window.clone();
@@ -436,11 +454,7 @@ pub(super) fn by_place(places: &mut Places, app: &mut GlyphCraftApp, command: &C
         && let Some(master) = asked_master(app, command)
     {
         let second = places.on_second && places.second.is_some();
-        let choose = |cx: &mut super::PlaceCx<'_>| {
-            super::edit::layers::show_own(cx, &master);
-            cx.hold_drawing(&master);
-        };
-        return places.with(app, second, |_, cx| choose(cx)).is_some();
+        return places.with(app, second, |_, cx| hold_master(cx, &master)).is_some();
     }
     ctx.is_some_and(|ctx| deletes_elsewhere(&ctx, places, command))
 }

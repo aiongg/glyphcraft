@@ -69,6 +69,7 @@ use craft::ui::runtime::env::RootEnv;
 use craft::ui::runtime::frame::{FrameInput, FrameOutput};
 use craft::ui::shell::app::ShellApp;
 use craft::ui::shell::embed::CloseDecision;
+use glyphcraft_engine::cmd::every_master::Open;
 use glyphcraft_engine::{Session, file_access};
 use serde_json::{Map, Value, json};
 
@@ -748,6 +749,7 @@ impl GlyphCraftApp {
                 {
                     return Ok(asked);
                 }
+                let command = if origin == Origin::Person { crate::shell::every_master::naming(self, command) } else { command };
                 let of_masters = (origin == Origin::Person && self.places.is_some()).then(|| command.clone());
                 let every = if origin == Origin::Person { every_weight::everywhere(self, &command) } else { None };
                 let left_out = every.as_ref().and_then(|every| every.told(&self.tongue));
@@ -844,7 +846,10 @@ impl GlyphCraftApp {
                         None => crate::dialogs::after::after_run(self, &command.id, &params, &reply),
                     }
                     // A request that names a copy gets the text in its reply; the system clipboard stays the person's.
-                    clipboard::after_run(self, &command.id, &reply);
+                    match &own {
+                        Some((one, own)) => clipboard::after_run(self, &one.id, own),
+                        None => clipboard::after_run(self, &command.id, &reply),
+                    }
                     crate::shell::font_info_tabs::after_run(self, &command.id, &reply);
                 }
                 kept_texts::after_run(self, &command.id);
@@ -861,14 +866,24 @@ impl GlyphCraftApp {
                 let exported = if origin == Origin::Person { export_results::after_run(self, &command.id, &reply) } else { None };
                 let drawing = drew || (self.tools.by_tool && self.tools.drawing());
                 let told = of_masters.filter(|_| !drawing).zip(font_before).zip(self.session.font().ok());
-                let told =
-                    told.and_then(|((asked, before), font)| crate::shell::every_master::message_in(&self.tongue, &before, font, &asked, &reply));
+                let doc = self.places.as_ref().and_then(|places| places.doc.as_deref());
+                let open = Open::of(&self.session);
+                let told = told.and_then(|((asked, before), font)| {
+                    crate::shell::every_master::message_in(&self.tongue, (&before, font), doc, &open, &asked, &reply)
+                });
                 if let Some(mut told) = told {
                     // What the command itself warns of. The layers it left alone are in the message.
-                    let warns = own.as_ref().filter(|(_, own)| own.get("matched").is_none()).and_then(|(one, own)| self.notice(&one.id, own));
+                    let warns = own
+                        .as_ref()
+                        .filter(|(one, own)| one.id == "edit.paste" || own.get("matched").is_none())
+                        .and_then(|(one, own)| self.notice(&one.id, own));
                     if let Some(warns) = warns {
                         told.words = format!("{}. {}", told.words.trim_end_matches('.'), warns.english);
-                        told.shown = format!("{}. {}", told.shown.trim_end_matches('.'), warns.shown);
+                        told.shown = if self.tongue.is_english() {
+                            told.words.clone()
+                        } else {
+                            crate::shell::every_master::and_then(&self.tongue, &told.shown, &warns.shown)
+                        };
                     }
                     self.tell(told);
                 } else if let Some(notice) = opened.pop().or(exported) {
@@ -1221,6 +1236,7 @@ impl GlyphCraftApp {
                     return Err(why);
                 }
                 let targeted = self.with_targets(fired.clone());
+                let targeted = clipboard::whole_glyph(self, &fired, targeted);
                 let Some(command) = clipboard::fired(self, targeted) else { return Ok(None) };
                 let chosen = self.targets_chosen();
                 // A batch is no target list for the dialog, which then reads the selection itself.

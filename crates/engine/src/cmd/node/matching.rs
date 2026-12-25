@@ -75,15 +75,23 @@ impl Differs {
 /// How the foreground of `layer` is built differently from that of `edited`; `None` when both are built the same. With
 /// `by_place`, for an edit that names nodes by their place, the lists must begin at the same node as well.
 pub(in crate::cmd) fn differs(layer: &Layer, edited: &Layer, by_place: bool) -> Option<Differs> {
-    let (own, sig) = (signature(layer.parts(LayerSide::Foreground)), signature(edited.parts(LayerSide::Foreground)));
-    if own == sig {
-        None
-    } else if own.is_empty() {
-        Some(Differs::Empty)
-    } else if own.len() == sig.len() && own.iter().zip(&sig).all(|(a, b)| a.same_from_start(b)) {
-        by_place.then_some(Differs::Start)
-    } else {
-        Some(Differs::Shapes)
+    differs_from(edited, by_place)(layer)
+}
+
+/// [`differs`] for many layers beside one that is `edited`, whose drawing is gone through once.
+pub(in crate::cmd) fn differs_from(edited: &Layer, by_place: bool) -> impl Fn(&Layer) -> Option<Differs> + use<> {
+    let sig = signature(edited.parts(LayerSide::Foreground));
+    move |layer| {
+        let own = signature(layer.parts(LayerSide::Foreground));
+        if own == sig {
+            None
+        } else if own.is_empty() {
+            Some(Differs::Empty)
+        } else if own.len() == sig.len() && own.iter().zip(&sig).all(|(a, b)| a.same_from_start(b)) {
+            by_place.then_some(Differs::Start)
+        } else {
+            Some(Differs::Shapes)
+        }
     }
 }
 

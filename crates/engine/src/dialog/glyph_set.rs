@@ -285,5 +285,12 @@ pub fn bounds_follow_up(_request: &Value, result: &Value) -> Option<Map<String, 
     let (dx, dy) = (correction.first()?.as_f64()?, correction.get(1)?.as_f64()?);
     m.insert("dx".into(), json!(dx));
     m.insert("dy".into(), json!(dy));
+    // Where each master got its own, what it got moves there: an anchor may be missing, or be an older one that stays.
+    let entry = |entry: &Value| Some(json!({"layer": entry.get("layer")?, "shapes": entry.get("shapes")?, "anchors": entry.get("anchors")?}));
+    let others: Vec<Value> = result.get("matched").and_then(Value::as_array).into_iter().flatten().filter_map(entry).collect();
+    if !others.is_empty() {
+        m.insert("others".into(), Value::Array(others));
+        m.insert("matchLayers".into(), Value::Bool(false));
+    }
     Some(m)
 }

@@ -16,8 +16,20 @@
 //! another size can scale them; text without it is pasted as it is. A reader takes the versions
 //! up to its own and refuses newer ones; fields it does not know are ignored. Pasted text is untrusted: [`decode`] caps its size and its counts and checks every
 //! number before the engine sees it.
+//!
+//! `masters` is optional ([`FragmentMasters`]): the same parts as the other masters of the glyph draw them, with the masters of
+//! that font, so that a paste into a font with the same ones can give each its own. `shapes` is what a reader without it pastes.
+//! `glyph`, `document` and `session` say where the parts are from: a paste into the same glyph brings them back, one into another
+//! adds them.
+//!
+//! ```json
+//! {"masters": {"glyph": "n", "document": 1, "session": "9f86d081884c7d65", "axes": ["wght"],
+//!              "masters": [{"id": "m01", "location": [400]}, {"id": "m02", "location": [700]}],
+//!              "from": {"layer": "m01", "master": "m01", "location": [400]},
+//!              "layers": [{"place": {"layer": "m02", "master": "m02", "location": [700]}, "shapes": […], "anchors": […]}]}}
+//! ```
 
-use glyphcraft_model::{Anchor, Component, Guide, MAX_COORDINATE, MAX_LAYER_GUIDES, MAX_NAME_LEN, MAX_OUTLINE_ELEMENTS, Path, Shape};
+use glyphcraft_model::{Anchor, AxisRule, Component, Guide, MAX_COORDINATE, MAX_LAYER_GUIDES, MAX_NAME_LEN, MAX_OUTLINE_ELEMENTS, Path, Shape};
 use serde::{Deserialize, Serialize};
 
 /// The `format` value that marks our fragment.
@@ -34,6 +46,10 @@ pub const MAX_FRAGMENT_NODES: usize = MAX_OUTLINE_ELEMENTS;
 pub const MAX_FRAGMENT_ANCHORS: usize = 4096;
 /// Most guides one fragment may hold.
 pub const MAX_FRAGMENT_GUIDES: usize = MAX_LAYER_GUIDES;
+/// Most layers beside its own whose drawing one fragment may hold.
+pub const MAX_FRAGMENT_LAYERS: usize = 64;
+/// Most masters one fragment may name.
+pub const MAX_FRAGMENT_MASTERS: usize = 1_024;
 
 #[derive(Debug, thiserror::Error, PartialEq)]
 pub enum ClipboardError {
@@ -114,6 +130,72 @@ pub struct Fragment {
     /// The file format version of the source font, which says how a shape's `mask` 2 reads: not
     /// checked, and `None` when the text states none.
     pub glyphs_version: Option<u32>,
+    /// The same parts as the other layers of the source glyph draw them.
+    pub masters: Option<FragmentMasters>,
+}
+
+/// The shapes and anchors of a fragment as the other layers of the source glyph draw them, and where these layers stand.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FragmentMasters {
+    /// The glyph that the parts are from. `None` when the text doesn't say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub glyph: Option<String>,
+    /// The number of its document in the session it was copied in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub document: Option<u64>,
+    /// Which session that was, since each numbers its documents from 1. Without it `document` says nothing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session: Option<String>,
+    /// The axis tags of the source font, in its order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub axes: Vec<String>,
+    /// Every master of the source font.
+    pub masters: Vec<FragmentMaster>,
+    /// The layer that the fragment's own shapes are from.
+    pub from: FragmentPlace,
+    /// Empty when the copy names the masters and holds nothing of theirs.
+    pub layers: Vec<FragmentLayer>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FragmentMaster {
+    pub id: String,
+    /// In design coordinates, one for each axis.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub location: Vec<f64>,
+}
+
+/// Where a layer stands among those of its glyph, to find the same one in another glyph.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FragmentPlace {
+    pub layer: String,
+    pub master: String,
+    /// In design coordinates, one for each axis: the layer's own, else its master's.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub location: Vec<f64>,
+    /// An alternate layer's range on each axis.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub axis_rules: Vec<AxisRule>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FragmentLayer {
+    pub place: FragmentPlace,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub shapes: Vec<FragmentShape>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub anchors: Vec<Anchor>,
+}
+
+impl FragmentLayer {
+    /// Whether [`decode`] takes the layer.
+    pub fn is_sound(&self) -> bool {
+        check_parts(&self.shapes, &self.anchors, &mut 0).is_ok()
+    }
 }
 
 impl Fragment {
@@ -141,6 +223,8 @@ struct WireOut<'a> {
     anchors: &'a [Anchor],
     #[serde(skip_serializing_if = "empty")]
     guides: &'a [FragmentGuide],
+    #[serde(skip_serializing_if = "Option::is_none")]
+    masters: Option<&'a FragmentMasters>,
 }
 
 /// Read first, so that text that is not ours gets a plain answer instead of a parse error about
@@ -166,6 +250,8 @@ struct WireIn {
     anchors: Vec<Anchor>,
     #[serde(default)]
     guides: Vec<FragmentGuide>,
+    #[serde(default)]
+    masters: Option<FragmentMasters>,
 }
 
 /// The fragment as clipboard text. Fails when the text would be larger than a paste accepts.
@@ -178,6 +264,7 @@ pub fn encode(fragment: &Fragment) -> Result<String, ClipboardError> {
         shapes: &fragment.shapes,
         anchors: &fragment.anchors,
         guides: &fragment.guides,
+        masters: fragment.masters.as_ref(),
     };
     let text = serde_json::to_string(&wire).map_err(|e| ClipboardError::Encode(e.to_string()))?;
     if text.len() > MAX_FRAGMENT_BYTES {
@@ -212,6 +299,7 @@ pub fn decode(text: &str) -> Result<Fragment, ClipboardError> {
         guides: wire.guides,
         units_per_em: wire.units_per_em,
         glyphs_version: wire.glyphs_version,
+        masters: wire.masters,
     };
     check(&fragment)?;
     Ok(fragment)
@@ -223,22 +311,45 @@ pub fn looks_like_fragment(text: &str) -> bool {
     text.trim_start().starts_with('{') && text.contains(FRAGMENT_FORMAT)
 }
 
-fn check(f: &Fragment) -> Result<(), ClipboardError> {
-    if f.shapes.len() > MAX_FRAGMENT_SHAPES {
-        return Err(too_many("shapes", MAX_FRAGMENT_SHAPES));
-    }
-    if f.anchors.len() > MAX_FRAGMENT_ANCHORS {
-        return Err(too_many("anchors", MAX_FRAGMENT_ANCHORS));
-    }
+/// Whether [`decode`] takes what `f` holds: for a fragment that is made of other text from outside.
+pub fn check(f: &Fragment) -> Result<(), ClipboardError> {
+    // The nodes of all layers count together.
+    let mut nodes = 0usize;
+    check_parts(&f.shapes, &f.anchors, &mut nodes)?;
     if f.guides.len() > MAX_FRAGMENT_GUIDES {
         return Err(too_many("guides", MAX_FRAGMENT_GUIDES));
     }
-    let mut nodes = 0usize;
-    for shape in &f.shapes {
+    for g in &f.guides {
+        if !(in_range(g.guide.x) && in_range(g.guide.y) && g.guide.angle.is_finite()) {
+            return Err(ClipboardError::Invalid(format!("a guide's position or angle is not a number or lies beyond ±{MAX_COORDINATE}")));
+        }
+    }
+    let Some(masters) = &f.masters else { return Ok(()) };
+    if let Some(glyph) = &masters.glyph {
+        check_name("glyph", glyph)?;
+    }
+    if masters.masters.len() > MAX_FRAGMENT_MASTERS {
+        return Err(too_many("masters", MAX_FRAGMENT_MASTERS));
+    }
+    if masters.layers.len() > MAX_FRAGMENT_LAYERS {
+        return Err(too_many("layers", MAX_FRAGMENT_LAYERS));
+    }
+    masters.layers.iter().try_for_each(|layer| check_parts(&layer.shapes, &layer.anchors, &mut nodes))
+}
+
+/// Checks what one layer draws, and adds its nodes to `nodes`.
+fn check_parts(shapes: &[FragmentShape], anchors: &[Anchor], nodes: &mut usize) -> Result<(), ClipboardError> {
+    if shapes.len() > MAX_FRAGMENT_SHAPES {
+        return Err(too_many("shapes", MAX_FRAGMENT_SHAPES));
+    }
+    if anchors.len() > MAX_FRAGMENT_ANCHORS {
+        return Err(too_many("anchors", MAX_FRAGMENT_ANCHORS));
+    }
+    for shape in shapes {
         match shape {
             FragmentShape::Path(p) => {
-                nodes = nodes.saturating_add(p.nodes.len());
-                if nodes > MAX_FRAGMENT_NODES {
+                *nodes = nodes.saturating_add(p.nodes.len());
+                if *nodes > MAX_FRAGMENT_NODES {
                     return Err(too_many("nodes", MAX_FRAGMENT_NODES));
                 }
                 p.to_bez().map_err(|m| ClipboardError::Invalid(format!("a path: {m}")))?;
@@ -251,15 +362,10 @@ fn check(f: &Fragment) -> Result<(), ClipboardError> {
             }
         }
     }
-    for a in &f.anchors {
+    for a in anchors {
         check_name("anchor", &a.name)?;
         if !(in_range(a.x) && in_range(a.y)) {
             return Err(ClipboardError::Invalid(format!("anchor `{}` lies beyond ±{MAX_COORDINATE} or is not a number", a.name)));
-        }
-    }
-    for g in &f.guides {
-        if !(in_range(g.guide.x) && in_range(g.guide.y) && g.guide.angle.is_finite()) {
-            return Err(ClipboardError::Invalid(format!("a guide's position or angle is not a number or lies beyond ±{MAX_COORDINATE}")));
         }
     }
     Ok(())

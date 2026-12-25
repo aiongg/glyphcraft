@@ -152,7 +152,7 @@ fn paste_special_and_find_and_replace_run_their_commands() {
     assert_eq!(asked["params"]["targets"], json!(["B"]), "{asked}");
     assert!(asked["params"].get("allMasters").is_none(), "All Masters goes to As Components only");
     let master = asked["params"]["master"].clone();
-    call(&mut app, "ui.dialog.set", json!({"field": "mode", "value": "selected"}));
+    assert_eq!(asked["params"]["mode"], "selected", "one glyph over one other: {asked}");
     call(&mut app, "ui.dialog.confirm", json!({}));
     let params = json!({"text": text, "mode": "selected", "parts": ["all"], "targets": ["B"], "master": master});
     assert_eq!(shapes(&app, "B"), 1, "B took A's square");
@@ -184,6 +184,30 @@ fn a_paste_far_outside_the_glyph_asks_to_move_it() {
     expected.session.execute("edit.paste", &json!({"glyph": "A", "svg": svg})).unwrap();
     expected.session.execute("selection.move", &Value::Object(given)).unwrap();
     assert!(moved.same_as(&font(&expected)), "Move gives the font the command gives");
+}
+
+/// Where each master got its own, Move takes along what each got: an anchor that a master lacks holds back nothing, and an older one
+/// of the same name stays.
+#[test]
+fn move_pasted_outline_moves_what_each_master_got() {
+    let mut s = crate::places::testing::font();
+    for master in ["m01", "m02"] {
+        s.execute("path.addRectangle", &json!({"glyph": "o", "layer": master, "x": 9000, "y": 0, "width": 50, "height": 50})).unwrap();
+        s.execute("anchor.add", &json!({"glyph": "n", "layer": master, "name": "top", "x": 100, "y": 500})).unwrap();
+    }
+    s.execute("anchor.add", &json!({"glyph": "o", "layer": "m01", "name": "top", "x": 9000, "y": 500})).unwrap();
+    let copied = json!({"glyph": "o", "layer": "m01", "shapes": [1], "anchors": ["top"], "everyMaster": true});
+    let text = s.execute("edit.copy", &copied).unwrap()["json"].clone();
+    let steps = json!([{"command": "edit.paste", "params": {"glyph": "n", "layer": "m01", "json": text}}]);
+    let reply = s.execute("command.batch", &json!({"steps": steps, "everyMaster": true})).unwrap();
+    let given = super::bounds_follow_up(&Value::Null, &reply["results"][0]).unwrap();
+    s.execute("selection.move", &Value::Object(given)).unwrap();
+    let n = s.font().unwrap().glyph("n").unwrap();
+    for (nth, top) in [(0, 0.0), (1, 100.0)] {
+        let glyphcraft_engine::model::Shape::Path(path) = &n.layers[nth].shapes[1] else { panic!("no path") };
+        assert!(path.nodes.iter().all(|node| node.x <= 50.0), "layer {nth}: {path:?}");
+        assert_eq!(n.layers[nth].anchors[0].x, top, "layer {nth}");
+    }
 }
 
 /// [`square_app`] with Font View showing and `glyphs` selected in it.
