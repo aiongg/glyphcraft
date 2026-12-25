@@ -91,6 +91,7 @@ fn place(x: &Crossing, here: &[Ring], there: &[Ring]) -> Option<CutPlace> {
         At::Inside { seg, piece, t } => {
             let of = |ring: &Ring| ring.seg(seg)?.pieces().get(piece).copied();
             let (a, b) = (of(here)?, of(there)?);
+            // At a point between two pieces no node is added, so the cut has to go through that point there too.
             if t >= 1.0 {
                 return Some(CutPlace::Fixed(a.end(), b.end()));
             }

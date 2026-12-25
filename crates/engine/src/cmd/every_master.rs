@@ -21,6 +21,7 @@
 //!   names nodes, paths or components needs the same lists; one on the whole drawing may meet a path whose list begins
 //!   at another node.
 //! - A layer that cannot take the step is left alone too, listed with `why: "refused"`, and the others get it.
+//!   The commands of the Knife and a paste ([`ALL_OR_NONE`]) are refused as a whole instead.
 //! - Nodes, paths and components are the same by their place in the list. An anchor is found by its name, a corner, cap or
 //!   segment component or brush by its kind and the nodes it sits on ([`super::attachment_match`]). A layer that has
 //!   the anchor already which a step adds, or lacks the one it removes, is as it should be and is not listed.
