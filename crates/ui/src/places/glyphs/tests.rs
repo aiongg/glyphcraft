@@ -1701,3 +1701,16 @@ fn the_set_with_issues_has_the_font_checked_and_shows_the_glyphs_with_a_fault() 
     assert!(shown && !in_grid(&mut t, "n"));
     assert_eq!(first(&mut t)["glyph"], json!("o"));
 }
+
+/// The line under the grid counts the glyphs of the grid and the selected ones, and a click on it selects nothing else.
+#[test]
+fn the_line_under_the_grid_counts_the_glyphs_and_the_selected_ones() {
+    let mut t = glyphs();
+    press_row(&mut t, "Lowercase");
+    let h = called(&mut t, "h").pop().unwrap();
+    click(&mut t, &h);
+    key(&mut t, "ArrowRight", json!({"shift": true}));
+    let line = called(&mut t, "2 of 26 glyphs selected").pop().unwrap();
+    click(&mut t, &line);
+    assert_eq!(chosen(&t), ["h", "i"]);
+}

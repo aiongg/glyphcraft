@@ -38,10 +38,11 @@ use std::collections::HashSet;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use craft::i18n::fmt;
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::{Env, WordSet as _};
 use craft::ui::runtime::windows::WindowHost;
-use egui::{Align, Key, Layout, PointerButton, Pos2, Response, Sense, Ui, pos2};
+use egui::{Align, Align2, Key, Layout, PointerButton, Pos2, Rect, Response, Role, Sense, Ui, WidgetInfo, pos2};
 use glyphcraft_engine::font_changes::FontChange;
 use glyphcraft_engine::undo_steps::StepChange;
 use glyphcraft_window::tabs::TabAct;
@@ -187,6 +188,8 @@ craft::ui::words! {
         like_title: "glyphcraftGlyphs.likeTitle" = "Like {letter}";
         like_none: "glyphcraftGlyphs.likeNone" = "No similar glyphs";
         letters: count "glyphcraftGlyphs.letters" = "{n} glyph" | "{n} glyphs";
+        /// The line under the grid, while glyphs are selected.
+        selected_of: count "glyphcraftGlyphs.selectedOf" = "{selected} of {n} glyph selected" | "{selected} of {n} glyphs selected";
         /// Said at a side or a width of the master, while the glyph shows in its form for a range of weights.
         other_form: "glyphcraftGlyphs.otherForm" = "Value in {weight}. Shape on screen: {value}";
         open_line: "glyphcraftGlyphs.openLine" = "Open in One Line";
@@ -264,6 +267,8 @@ struct Stepped {
 
 /// The height of the row with the button that adds what Enter adds.
 const ADDS: f32 = 48.0;
+/// The height of the line under the grid.
+const STATUS: f32 = 27.0;
 
 /// The state of one instance of Glyphs.
 pub struct Glyphs {
@@ -1418,7 +1423,9 @@ impl Place for Glyphs {
             self.enter_adds = says.filter(|_| !(self.right_shows && self.adds_chosen()));
         }
         let extra = Extra { table: &self.table, kinds: &kinds, stale: &stale, unmatched: &unmatched };
-        let whole = ui.available_rect_before_wrap();
+        let room = ui.available_rect_before_wrap();
+        let told = room.with_min_y((room.bottom() - STATUS).max(room.top()));
+        let whole = room.with_max_y(told.top());
         let foot = if self.enter_adds.is_some() { ADDS } else { 0.0 };
         let paper = whole.with_max_y((whole.bottom() - foot).max(whole.top()));
         let hits = kit::part(ui, paper, "letters", Layout::top_down(Align::Min), |ui| {
@@ -1444,6 +1451,7 @@ impl Place for Glyphs {
         }
         self.act(hits, cx, &words);
         self.tell_set(cx);
+        self.status(ui, told, cx, &words);
         self.table.tend(&cx.view.doc.font);
         // With the pointer: Enter and Space on the paper that has the keyboard count as a click too.
         if canvas.clicked_by(PointerButton::Primary) {
@@ -1452,6 +1460,27 @@ impl Place for Glyphs {
         }
         self.letter_menu(ui, canvas, cx, &words);
         self.table_menus(ui, canvas, cx, &words, &kinds);
+    }
+
+    /// The line under the grid: how many glyphs stand in it, and how many of them are selected.
+    fn status(&self, ui: &mut Ui, row: Rect, cx: &PlaceCx<'_>, words: &GlyphsWords) {
+        let look = Look::of(ui);
+        ui.painter().rect_filled(row, 0.0, look.frame);
+        ui.painter().hline(row.x_range(), row.top() + 0.5, look.rule());
+        // Without this a click here would be one on the paper, which leaves a single glyph selected.
+        let response = ui.interact(row, cx.slot.with("glyphs.status"), Sense::click_and_drag());
+        let t = Tongue::of(ui);
+        let all = self.grid.letters();
+        let selected = self.picked.iter().filter(|name| self.grid.place_of(name).is_some()).count();
+        let text = if selected == 0 {
+            counted(&t, &words.letters, all)
+        } else {
+            fmt(&counted(&t, &words.selected_of, all), &[("selected", &t.count(selected))])
+        };
+        response.widget_info(|| WidgetInfo::labeled(Role::Label, true, &text));
+        let way = kit::Way::of(row);
+        let at = way.pos(pos2(row.left() + gap::S, row.center().y));
+        kit::say(ui, at, way.anchor(Align2::LEFT_CENTER), &text, font(size::SMALL), look.quiet);
     }
 
     fn right_shows(&mut self, shows: bool) {
