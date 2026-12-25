@@ -1929,6 +1929,37 @@ fn variable_values_in_table_blocks_vary_and_static_fonts_read_them() {
     }
 }
 
+/// A range that is wider than the axis map: feature code and the font's axis go on past the end of the map alike, so a
+/// condition starts to hold at the user value it names.
+#[test]
+fn a_condition_past_the_end_of_the_axis_map_holds_from_its_user_value() {
+    use glyphcraft_model::plist::{Dict, Number, Value};
+    let mut f = two_masters();
+    // User 200 is design 40, so user 100 is -60.
+    let masters = Arc::make_mut(&mut f.masters);
+    masters[0].location = vec![-60.0];
+    masters[1].location = vec![640.0];
+    f.glyphs = GlyphTable::from_glyphs(f.glyphs.as_arcs().iter().filter(|g| matches!(g.name.as_str(), "a" | "o")).cloned().collect());
+    Arc::make_mut(&mut f.axes)[0].range = Some(glyphcraft_model::AxisRange { minimum: 100.0, default: 100.0, maximum: 900.0 });
+    let mut points = Dict::new();
+    points.insert("200", Value::Number(Number::int(40)));
+    points.insert("900", Value::Number(Number::int(640)));
+    let mut map = Dict::new();
+    map.insert("wght", Value::Dict(points));
+    Arc::make_mut(&mut f.info).params.set("Axis Mappings", Value::Dict(map));
+    Arc::make_mut(&mut f.features).prefixes.push(glyphcraft_model::Snippet {
+        name: "Conditions".into(),
+        code: "conditionset heavy { wght 150 900; } heavy;\nvariation rvrn heavy { sub a by o; } rvrn;".into(),
+        ..Default::default()
+    });
+    let v = build(&f, None);
+    let font = FontRef::new(&v.compiled.bytes).unwrap();
+    for (user, holds) in [(100.0, false), (149.0, false), (151.0, true), (200.0, true), (900.0, true)] {
+        let place = font.axes().location([("wght", user)]).coords()[0].to_f32();
+        assert_eq!(!variation_subs(&v, place).is_empty(), holds, "at {user}, normalized {place}");
+    }
+}
+
 /// P12.layout.1: the standard variable syntax in rules, in static fonts: a master and an instance
 /// get what the variable font has at their location.
 #[test]
