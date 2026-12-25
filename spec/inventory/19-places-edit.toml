@@ -236,7 +236,7 @@ guesses = ["All texts and both places beside each other stand at the same place 
 id = "places.weights.sign"
 area = "interpolation"
 milestone = "M5"
-summary = "A weight whose drawing of the held letter does not blend with the others has a warning sign in the row of weights, by the rule the panel Checks counts faults with: a letter that blends and may only turn on the way has none, and the dot of its width or slant on a scale beside the row has the warning color. A press on the sign holds that drawing, shows in the canvas which point goes with which over all drawings, and opens a menu with the repair, where nothing has to be drawn anew, Hide points, and Open in Masters."
+summary = "A weight whose drawing of the held letter does not blend with the others has a warning sign in the row of weights, by the rule the panel Checks counts faults with: a letter that blends and may only turn on the way has none, and the dot of its width or slant on a scale beside the row has the warning color. A press on the sign holds that drawing, shows in the canvas which point goes with which over all drawings, and opens a menu with the repair, where nothing has to be drawn anew, Hide points, and Open in Masters. In Edit the row over the axes says it in place of the sign (places.edit.unavailable), and the master it names has a frame."
 ref = "docs/ui-places.md"
 status = "inferred"
 
