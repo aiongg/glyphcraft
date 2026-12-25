@@ -377,6 +377,23 @@ fn a_tab_left_during_an_interaction_keeps_its_node() {
     assert_eq!((selection(&app), held(&app)), (json!({"points": [[0, 1]]}), vec![(300.0, 100.0)]));
 }
 
+/// A drag of a tool that is still open when another tab is shown ends without a change, and its tab keeps what was
+/// selected before it.
+#[test]
+fn a_drag_ends_with_its_tab() {
+    let mut app = two_tabs();
+    shell(&mut app, "selection.set", json!({"points": [[0, 1]]}));
+    let before = layer(&app);
+    let delete = CommandRef::with_params("edit.delete", json!({"glyph": "A", "points": [[0, 1]]}));
+    app.apply_msg(Msg::Preview(Preview::Begin("drag".into()))).unwrap();
+    app.apply_msg(Msg::Preview(Preview::Update(delete))).unwrap();
+    assert_ne!(layer(&app), before);
+    shell(&mut app, "view.showTab", json!({"index": 3}));
+    assert_eq!((app.session.interaction(), layer(&app)), (None, before));
+    shell(&mut app, "view.showTab", json!({"index": 2}));
+    assert_eq!((selection(&app), held(&app)), (json!({"points": [[0, 1]]}), vec![(300.0, 100.0)]));
+}
+
 /// A tab that shows while an interaction runs keeps its node when that ends, though the node has another number since the
 /// tab showed last.
 #[test]
