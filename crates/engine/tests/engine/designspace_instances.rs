@@ -395,11 +395,12 @@ fn a_new_family_name_reaches_the_names_the_masters_state() {
     let dir = std::env::temp_dir().join(format!("glyphcraft-family-of-masters-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     for (style, stem, full) in [("Light", 100, "Slice Light"), ("Bold", 300, "Fat One")] {
+        // The Bold states no unique identifier.
+        let unique = if style == "Light" { "<key>openTypeNameUniqueID</key><string>1.0;TEST;Slice-Light</string>" } else { "" };
         let info = format!(
             "<key>openTypeNamePreferredFamilyName</key><string>Slice</string><key>openTypeNamePreferredSubfamilyName</key><string>{style}</string>\
 <key>styleMapFamilyName</key><string>Slice {style}</string><key>styleMapStyleName</key><string>regular</string>\
-<key>postscriptFontName</key><string>Slice-{style}</string><key>postscriptFullName</key><string>{full}</string>\
-<key>openTypeNameUniqueID</key><string>1.0;TEST;Slice-{style}</string>"
+<key>postscriptFontName</key><string>Slice-{style}</string><key>postscriptFullName</key><string>{full}</string>{unique}"
         );
         put(&dir.join(format!("Slice-{style}.ufo")), &ufo(style, stem, &info));
     }
@@ -420,9 +421,12 @@ fn a_new_family_name_reaches_the_names_the_masters_state() {
 
     let r = s.execute("font.info.set", &json!({ "values": { "familyName": "Lector Pro" } })).unwrap();
     let after = variable(&s);
-    // The unique identifier here holds the PostScript name.
-    let family = |id: u16| if matches!(id, 3 | 6 | 25) { "LectorPro" } else { "Lector Pro" };
-    let expected: BTreeMap<u16, String> = before.iter().map(|(id, name)| (*id, name.replace("Slice", family(*id)))).collect();
+    // The unique identifier here holds the PostScript name, and one instance states a PostScript name.
+    let new = |id: u16, name: &str| {
+        let postscript = matches!(id, 3 | 6 | 25) || name == "SliceDisplay-Bd";
+        name.replace("Slice", if postscript { "LectorPro" } else { "Lector Pro" })
+    };
+    let expected: BTreeMap<u16, String> = before.iter().map(|(id, name)| (*id, new(*id, name))).collect();
     assert_eq!(after, expected);
     let warnings = r["warnings"].to_string();
     assert!(warnings.contains("postscriptFullName `Fat One` of the master `Bold`"), "{warnings}");
@@ -439,6 +443,7 @@ fn a_new_family_name_reaches_the_names_the_masters_state() {
     for style in ["Light", "Bold"] {
         let info = std::fs::read_to_string(dir.join(format!("Slice-{style}.ufo/fontinfo.plist"))).unwrap();
         assert!(!info.contains("Slice") && info.contains(&format!("LectorPro-{style}")), "{info}");
+        assert_eq!(info.contains("openTypeNameUniqueID"), style == "Light", "a name only the default master states stays there: {info}");
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
