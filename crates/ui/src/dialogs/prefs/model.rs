@@ -2,8 +2,9 @@
 
 use craft::theme::SuiteChoice;
 use craft::theme_store::Target;
+use egui::Color32;
 
-use super::table::{COLOR_ITEMS, Page, State, is_faded};
+use super::table::{COLOR_ITEMS, Page, State};
 use crate::app::models::color::{Rgba8, parse_hex};
 use crate::app::suite::{self, Suite};
 use crate::app::{GlyphCraftApp, tongue};
@@ -23,11 +24,13 @@ impl Colors {
         let sets = [false, true].map(|dark| {
             let drawn = drawn(&state.settings, app.view.look(dark), COLOR_ITEMS);
             let mut colors = drawn.map(|color| color.map(|c| c.to_srgba_unmultiplied()));
-            for (color, item) in colors.iter_mut().zip(COLOR_ITEMS) {
-                // A colour one chose shows digit by digit as it was chosen: the canvas's own form of a pale one rounds.
+            for ((color, shown), item) in colors.iter_mut().zip(drawn).zip(COLOR_ITEMS) {
+                // A chosen colour that Edit draws shows digit by digit: the canvas's own form of a pale one rounds.
                 let chosen = state.settings.stored().get(&color_id(item, dark)).and_then(|v| v.as_str()).and_then(parse_hex);
-                if !is_faded(state, item) {
-                    *color = chosen.or(*color);
+                if let Some(chosen @ [r, g, b, a]) = chosen
+                    && shown == Some(Color32::from_rgba_unmultiplied(r, g, b, a))
+                {
+                    *color = Some(chosen);
                 }
             }
             colors

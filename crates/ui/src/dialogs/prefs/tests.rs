@@ -336,8 +336,8 @@ fn a_color_shows_as_edit_draws_it() {
         [
             ("canvas", rgba(look.paper), "#102030FF"),
             ("foregroundStroke", rgba(look.ink), "#203040FF"),
-            ("cornerNodes", rgba(look.hold), "#2D6CDFFF"),
-            ("smoothNodes", rgba(look.hold), "#2FA84FFF"),
+            ("cornerNodes", rgba(look.hold), "#AA3344FF"),
+            ("smoothNodes", rgba(look.hold), "#44AA33FF"),
             ("metricLines", rgba(look.level), "#405060FF"),
             ("backgroundStroke", rgba(plain.background_outline), "#506070FF"),
             ("otherLayersStroke", rgba(plain.visible_layer_outline), "#607080FF"),

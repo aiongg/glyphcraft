@@ -272,8 +272,8 @@ impl Draw {
         };
         let em = cx.view.em();
         let told = missing::of(ui.ctx(), cx.slot, &cx.focus.glyph);
-        let GlyphCraftApp { session, view, models, sent, active_tool, tools, overlays, .. } = cx.old_window();
-        let mut tokens = look::tokens(session.settings(), &models.canvas_tokens, look, view.display.rulers);
+        let GlyphCraftApp { view, models, sent, active_tool, tools, overlays, .. } = cx.old_window();
+        let mut tokens = look::tokens(&models.canvas_tokens, look, view.display.rulers);
         tokens.master_canvas = None;
         if canvas::tools::little_room(view, em) {
             look::small(&mut tokens);
