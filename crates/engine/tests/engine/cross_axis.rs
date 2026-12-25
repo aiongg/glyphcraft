@@ -229,9 +229,11 @@ fn font_interpolate_fonts_names_the_layers_it_leaves_out() {
     let text = warnings[0].as_str().unwrap();
     assert!(text.contains("3 layers") && text.contains("A (Before the crossbar, Sketch), B ("), "{text}");
 
-    // Nothing of the first font is missing here.
+    // The second font's layers are not in it either.
     let r = run(&mut s, "font.interpolateFonts", json!({"a": b, "b": a, "amount": 50}));
-    assert_eq!(r.get("warnings"), None, "{r}");
+    assert!(r["warnings"][0].as_str().unwrap().contains("3 layers of the second font left out: A ("), "{r}");
+    let r = run(&mut s, "font.interpolateFonts", json!({"a": a, "b": a, "amount": 50}));
+    assert_eq!(r["warnings"].as_array().unwrap().len(), 1, "a font with itself is named once: {r}");
 }
 
 /// A and B share their right side in both fonts. Where only one font has an exception, the other counts with the value of

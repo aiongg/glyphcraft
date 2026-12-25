@@ -3963,7 +3963,7 @@ summary = "Builds a new font between, or beyond, two compatible single-master fo
 ref = "FontForge Element menu › Interpolate Fonts"
 status = "docs"
 origin = "fontforge"
-notes = "Documented in the secondary reference's manual, not yet observed. Built (M13.48): a fontRef is an open document's title or path, anything else is read as a font file. The new font opens as an untitled document: a copy of the first font with each glyph's master layer (width, nodes, component placement, smart values, anchors), the master's metrics, stems and zones, and the kerning interpolated as a·(1 − t) + b·t. Fonts with another number of masters, other units per em, another glyph set, or a glyph whose shapes or anchors do not correspond are refused with the first difference, and nothing opens. The first font's layers beside the master layers are not in the new font: warnings gives how many and names them by glyph, at most five glyphs. The menu item opens dialog.interpolateFonts (M7.35)."
+notes = "Documented in the secondary reference's manual, not yet observed. Built (M13.48): a fontRef is an open document's title or path, anything else is read as a font file. The new font opens as an untitled document: a copy of the first font with each glyph's master layer (width, nodes, component placement, smart values, anchors), the master's metrics, stems and zones, and the kerning interpolated as a·(1 − t) + b·t. Fonts with another number of masters, other units per em, another glyph set, or a glyph whose shapes or anchors do not correspond are refused with the first difference, and nothing opens. The layers of both fonts beside the master layers are not in the new font: warnings gives for each font how many and names them by glyph, at most five glyphs. The menu item opens dialog.interpolateFonts (M7.35)."
 guesses = [
   "Fonts that differ anywhere are refused with the first difference, rather than leaving out the glyphs that do not match; the secondary reference's handling of a partly compatible pair would settle it.",
   "The new font keeps only the master layer of each glyph, and its family name, Font Info, features and other data are the first font's; the secondary reference's result on two fonts with different names and extra layers would settle it.",
@@ -4025,6 +4025,7 @@ guesses = [
   "With points, only their places and whether each is smooth go back, in one layer of one glyph, where the shape has the same points in both; the secondary reference has nothing like it.",
   "A reverted glyph keeps its layers of masters added since the save and leaves out the saved ones of masters deleted since; the secondary reference has no masters, so nothing there settles it.",
   "An intermediate layer that comes back where a master added since stands is left out of interpolation, with a warning; the secondary reference has no masters, so nothing there settles it.",
+  "A deleted glyph comes back with its variation sequences and bitmaps, also where a new glyph took its name and has none of these; deleting a glyph with a bitmap in the secondary reference and reverting it would settle it.",
 ]
 
 [[command]]

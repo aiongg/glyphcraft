@@ -6,7 +6,7 @@ Each entry is a choice GlyphCraft made where no written source says what the ref
 
 To add a guess, append a sentence to the row's `guesses` list and run `cargo xtask guesses`. A live command whose status is `inferred` or `memory` must have at least one entry, unless its row says `own = true` (no counterpart in the reference app). **Live** is yes when the row is a command registered in the engine or the shell; it is – for other row kinds.
 
-**4729 guesses on 2187 rows (941 of them live commands).**
+**4730 guesses on 2187 rows (941 of them live commands).**
 
 ## `00-app-basics.toml`
 
@@ -4533,6 +4533,7 @@ To add a guess, append a sentence to the row's `guesses` list and run `cargo xta
 | `file.revertGlyph` | M13 | docs | yes | With points, only their places and whether each is smooth go back, in one layer of one glyph, where the shape has the same points in both; the secondary reference has nothing like it. |
 | `file.revertGlyph` | M13 | docs | yes | A reverted glyph keeps its layers of masters added since the save and leaves out the saved ones of masters deleted since; the secondary reference has no masters, so nothing there settles it. |
 | `file.revertGlyph` | M13 | docs | yes | An intermediate layer that comes back where a master added since stands is left out of interpolation, with a warning; the secondary reference has no masters, so nothing there settles it. |
+| `file.revertGlyph` | M13 | docs | yes | A deleted glyph comes back with its variation sequences and bitmaps, also where a new glyph took its name and has none of these; deleting a glyph with a bitmap in the secondary reference and reverting it would settle it. |
 | `edit.copyMetrics` | M13 | docs | yes | The menu item asks which glyph to copy from, which values and in which masters; the selected glyphs, or the edited one, are changed. |
 | `edit.copyMetrics` | M13 | docs | yes | GlyphCraft copies straight from `from` to the glyphs in `to` in one command, layer by layer with the same layer id (the first master by default); without `to` it only returns the values. FontForge copies to a clipboard and pastes later; commands take explicit targets, so the two steps are one. |
 | `edit.copyMetrics` | M13 | docs | yes | The values apply in the order width, lsb, rsb, vertical advance, so copying lsb and rsb together decides the width. A copied value removes the metrics key its field showed, as typing a number does. |
