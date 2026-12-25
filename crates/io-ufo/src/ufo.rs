@@ -546,14 +546,15 @@ pub(crate) fn read_master_as(files: &Files, master_id: &str, named: Option<Named
         ufo1_lib = Some(lib);
     }
     // A lib that is not a well-formed property list (some old tools wrote keys without values)
-    // is kept as a file and written back as it is.
+    // is kept as a file and written back as it is while the font has no lib of its own to write; a save that
+    // replaces it says so before ([`unread_files_replaced`]).
     let lib = match ufo1_lib {
         Some(lib) => lib,
         None => plists.dict(LIB).ok().flatten(),
     };
     if lib.is_none() && files.contains_key(LIB) {
         warnings
-            .push(format!("{LIB} is not a property list of a dictionary and was not read; it is kept, and replaced when the font's lib is written"));
+            .push(format!("{LIB} is not a property list of a dictionary and was not read; it stays as it is until the font has data to save in it"));
     }
     // A style-map style outside the four that the writer moved to the lib ([`write_master`]).
     if let (Some(info), Some(v)) = (&mut info, lib.as_ref().and_then(|d| d.get(STYLE_MAP_STYLE_LIB)))
@@ -1716,6 +1717,48 @@ pub(crate) fn own_files_replaced(font: &Font) -> Vec<String> {
         (orders, "glyph order of a master that differed from the default source's, which the new order replaces"),
     ];
     lines.into_iter().filter(|(n, _)| *n > 0).map(|(n, what)| format!("{what} ({n})")).collect()
+}
+
+/// The files of the UFOs of `font` that could not be read and that a save has something to write in place of, one line
+/// each. The UFO specification has a dictionary in `lib.plist` and UTF-8 text in `features.fea`; a file that holds
+/// something else stays as it is while the font has nothing for it.
+fn unread_files_replaced(font: &Font, files: FilesFrom) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    if !glyphcraft_model::is_ufo_family(font.source.format) {
+        return out;
+    }
+    let mut sources: Option<BTreeMap<String, Files>> = None;
+    for m in font.masters.iter().filter(|m| m.extra.get(Family::Designspace, "layer").is_none()) {
+        let Some(prefix) = files_prefix(font, files, &m.id) else { continue };
+        // A file that was read is not among the font's files.
+        let unread: Vec<(&str, String, &[u8])> = [LIB, FEATURES]
+            .into_iter()
+            .filter_map(|name| {
+                let path = format!("{prefix}{name}");
+                let bytes = font.files.0.get(&path)?;
+                Some((name, path, &**bytes))
+            })
+            .collect();
+        if unread.is_empty() {
+            continue;
+        }
+        // Whether there is anything to write depends on all that goes into the lib, so the save is tried.
+        let written = match files {
+            FilesFrom::Single => write(font).ok(),
+            FilesFrom::PerMaster => write_one(font, &m.id).ok(),
+            FilesFrom::Designspace => sources
+                .get_or_insert_with(|| crate::designspace::write(font).map(|w| w.ufos).unwrap_or_default())
+                .remove(prefix.trim_end_matches('/')),
+        };
+        let Some(written) = written else { continue };
+        for (name, path, bytes) in unread {
+            let line = format!("`{path}` as it was, which could not be read: the font's own data replaces it");
+            if written.get(name).is_some_and(|now| now.as_slice() != bytes) && !out.contains(&line) {
+                out.push(line);
+            }
+        }
+    }
+    out
 }
 
 /// Sets a font lib dictionary that maps glyph names to one glyph field (`public.postscriptNames`,
@@ -2951,6 +2994,7 @@ pub(crate) fn font_losses(font: &Font, files: FilesFrom, carried: Option<Carried
         out.extend(crate::features::losses(&font.features));
     }
     out.extend(ownkeys::kerning_losses(font, designspace));
+    out.extend(unread_files_replaced(original, files));
     match carried {
         Some(carried) => out.extend(libkeys::losses(font, designspace, carried)),
         // What is alike with nothing and with everything brought back is alike in the cases between.
@@ -4455,6 +4499,39 @@ mod tests {
         let out = write(&font).unwrap();
         let info = s(&out[FONTINFO]);
         assert!(info.contains("<integer>-1</integer>") && info.contains("<key>versionMinor</key>\n    <integer>5</integer>"), "{info}");
+    }
+
+    /// An unreadable `lib.plist` stays while the font has nothing to save there, and the save says when it goes.
+    #[test]
+    fn an_unreadable_lib_stays_until_the_font_has_one() {
+        let bad = format!("{PLIST_HEAD}  <dict>\n    <key>org.example.kept</key>\n  </dict>\n</plist>\n").into_bytes();
+        let mut files = write(&Font::new("Odd")).unwrap();
+        files.insert(LIB.into(), bad.clone());
+        let (mut font, warnings) = unchanged(&files);
+        one(&warnings, "lib.plist is not a property list of a dictionary and was not read; it stays as it is");
+        let named = |font: &Font| info_losses(font).into_iter().filter(|l| l.contains("`lib.plist`")).count();
+        assert_eq!(named(&font), 0);
+
+        font.note = "beside".into();
+        let out = write(&font).unwrap();
+        assert!(out[LIB] == bad, "{}", s(&out[LIB]));
+        assert_eq!(named(&font), 0);
+        let (mut font, warnings) = read_reporting(&out).unwrap();
+        one(&warnings, "lib.plist");
+        assert_eq!(font.note, "beside");
+
+        let without = font.clone();
+        Arc::make_mut(&mut font.masters)[0].user_data.0.insert("org.example.new", str_value("ours"));
+        assert_eq!(named(&font), 1, "{:?}", info_losses(&font));
+        let (back, warnings) = read_reporting(&write(&font).unwrap()).unwrap();
+        assert_eq!(warnings, Vec::<String>::new());
+        assert_eq!(back.masters[0].user_data.get("org.example.new").and_then(Value::as_str), Some("ours"));
+
+        // An edit of a glyph can give the font a lib too, which the comparison after an edit has to see.
+        let mut hidden = without.clone();
+        hidden.glyph_mut("A").unwrap().export = false;
+        assert!(info_losses_may_differ(&without, &hidden, FilesFrom::Single));
+        assert_eq!(named(&hidden), 1);
     }
 
     #[test]

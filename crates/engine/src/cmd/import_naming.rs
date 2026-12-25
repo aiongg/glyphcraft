@@ -79,7 +79,7 @@ pub(crate) fn name_imported(s: &mut Session, warnings: &mut Vec<String>) -> usiz
     let Ok(doc) = s.doc_mut() else { return 0 };
     let font = Arc::new(font);
     doc.font = font.clone();
-    doc.saved = font;
+    doc.set_saved(font);
     count
 }
 

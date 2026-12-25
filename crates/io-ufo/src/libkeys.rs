@@ -799,6 +799,11 @@ pub(crate) fn losses(font: &Font, designspace: bool, whole: Carried) -> Vec<Stri
     if !gone.is_empty() && !whole.settings {
         out.push(format!("the font's settings: {}", gone.join(", ")));
     }
+    if designspace && !whole.settings {
+        for a in font.axes.iter().filter(|a| a.extra.iter().any(|e| matches!(e.family, Family::Glyphs | Family::Native))) {
+            out.push(format!("axis `{}`: what its file has beyond the name, the tag and whether it is hidden", a.name));
+        }
+    }
     // The designspace states the default source, not this older name for it; our own key holds it.
     if designspace && !whole.info && font.info.params.get(ORIGIN_BY_NAME).is_some() {
         out.push(format!("parameter `{ORIGIN_BY_NAME}`"));
