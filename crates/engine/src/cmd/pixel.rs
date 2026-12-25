@@ -2,7 +2,7 @@
 //!
 //! Rows: `spec/inventory/09-reusing-shapes.toml` (`pixel`, `pixel.*`, `dialog.addPixelGlyph`).
 //!
-//! A pixel is a component of the glyph named `pixel` placed on the font's grid: cell
+//! A pixel is a component of the glyph named `pixel`, a round one of `pixel.round`, placed on the font's grid: cell
 //! `[column, row]` puts the component's offset at `(column × spacing, row × spacing)`, where
 //! spacing is the font's Grid Spacing. A pixel is found again by that offset alone. Pixels are
 //! written with automatic alignment off, so the re-alignment after each command leaves them
@@ -10,13 +10,13 @@
 //!
 //! `pixel.setPixels` is also what the Pixel tool runs: the tool sends the pointer positions of a
 //! click or drag as `stroke` with mode `paint`, and the command finds the cells they cross.
-//! When the font has no glyph named `pixel`, the command changes nothing and says so in its
+//! When the font lacks the glyph it paints with, the command changes nothing and says so in its
 //! result (`pixelGlyphMissing`), which is what makes the shell offer Add Pixel Glyph.
 
 use std::collections::{HashMap, HashSet};
 
-pub use glyphcraft_components::PIXEL_GLYPH;
-use glyphcraft_components::{ComponentIndex, MAX_LAYER_COMPONENTS};
+use glyphcraft_components::{ComponentIndex, MAX_LAYER_COMPONENTS, is_pixel_glyph};
+pub use glyphcraft_components::{PIXEL_GLYPH, ROUND_PIXEL_GLYPH};
 use glyphcraft_model::{Alignment, Component, Layer, MAX_COORDINATE, Path, Shape};
 use serde_json::{Value, json};
 
@@ -31,6 +31,8 @@ pub const MAX_PIXEL_CELLS: usize = 65_536;
 pub const MAX_STROKE_POINTS: usize = 65_536;
 /// Largest side of the pixel glyph's square, in font units (the largest grid spacing).
 const MAX_PIXEL_SIZE: f64 = 10_000.0;
+/// The smallest round pixel whose points are rounded to whole units.
+const MIN_WHOLE_CIRCLE: f64 = 20.0;
 /// How far a component's offset may lie from a cell's corner and still be that cell's pixel.
 const OFFSET_EPSILON: f64 = 1e-6;
 
@@ -41,7 +43,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Add Pixel Glyph",
             [],
             None,
-            "{size?: number (default the font's grid spacing), above 0 up to 10000} adds the glyph named pixel, which the Pixel tool paints with: on every master a square of that side with its lower left corner at the origin, as wide as the square. Refused when the font already has a glyph named pixel → {name, size, index}",
+            "{size?: number (default the font's grid spacing), above 0 up to 10000, round?: bool (default false)} adds the glyph named pixel, which the Pixel tool paints with: on every master a square of that side with its lower left corner at the origin, as wide as the square. With round it is the glyph pixel.round, the circle in that square. Refused when the font already has the glyph → {name, size, index}",
             has_doc,
             add_pixel_glyph
         ),
@@ -50,7 +52,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Paint Pixels",
             [],
             None,
-            "{glyph: name, layer?: id (default the first master's layer), cells: [[column, row]] | stroke: [[x, y]] (pointer positions in font units; the cells are those the straight pieces between them cross), mode?: add | remove | toggle | paint = paint} paints with the Pixel tool: a pixel is a component of the glyph named pixel at (column × grid spacing, row × grid spacing), found again by that offset. add fills empty cells, remove empties filled ones, toggle flips each cell, paint removes from every cell when the first cell holds a pixel and adds to every cell otherwise (a click or drag of the tool). Repeated cells count once; at most 65,536 cells. Refused when the grid spacing is below 2. When the font has no glyph named pixel nothing changes and the result has pixelGlyphMissing: true → {glyph, layer, mode, added: [[column, row]], removed: [[column, row]], pixelGlyphMissing?, selection}",
+            "{glyph: name, layer?: id (default the first master's layer), cells: [[column, row]] | stroke: [[x, y]] (pointer positions in font units; the cells are those the straight pieces between them cross), mode?: add | remove | toggle | paint = paint, round?: bool (default false)} paints with the Pixel tool: a pixel is a component of the glyph named pixel, or with round of pixel.round, at (column × grid spacing, row × grid spacing), found again by that offset. A cell with either kind is filled. add fills empty cells, remove empties filled ones, toggle flips each cell, paint removes from every cell when the first cell holds a pixel and adds to every cell otherwise (a click or drag of the tool). Repeated cells count once; at most 65,536 cells. Refused when the grid spacing is below 2. When pixels are to be added and the font lacks their glyph nothing changes and the result has pixelGlyphMissing: true, and round: true when it is the round one → {glyph, layer, mode, added: [[column, row]], removed: [[column, row]], pixelGlyphMissing?, round?, selection}",
             has_doc,
             set_pixels
         )
@@ -63,8 +65,10 @@ pub fn specs() -> Vec<CommandSpec> {
 fn add_pixel_glyph(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("pixel.addPixelGlyph", v)?;
     let font = s.doc()?.font.clone();
-    if font.glyph(PIXEL_GLYPH).is_some() {
-        return Err(p.bad("the font already has a glyph named pixel"));
+    let round = p.bool_or("round", false)?;
+    let name = pixel_glyph(round);
+    if font.glyph(name).is_some() {
+        return Err(p.bad(format!("the font already has a glyph named {name}")));
     }
     let size = match p.opt_f64("size")? {
         Some(size) => size,
@@ -80,16 +84,28 @@ fn add_pixel_glyph(s: &mut Session, v: &Value) -> Result<Value> {
         return Err(p.bad(format!("`size` must be above 0 and at most {MAX_PIXEL_SIZE}, got {size}")));
     }
     let data = s.glyph_data()?;
+    let path = if round { circle(size, font.draws_quadratic()) } else { Path::rect(0.0, 0.0, size, size) };
     let index = s.edit("Add Pixel Glyph", |f| {
-        let index = glyphcraft_model::insertion_index(f, &data, &glyphcraft_model::Glyph::new(PIXEL_GLYPH));
-        f.add_glyph_at(index, PIXEL_GLYPH, Vec::new(), size)?;
-        let mut g = f.glyph_mut(PIXEL_GLYPH)?;
+        let index = glyphcraft_model::insertion_index(f, &data, &glyphcraft_model::Glyph::new(name));
+        f.add_glyph_at(index, name, Vec::new(), size)?;
+        let mut g = f.glyph_mut(name)?;
         for layer in g.layers.iter_mut() {
-            layer.shapes = vec![Shape::Path(Path::rect(0.0, 0.0, size, size))];
+            layer.shapes = vec![Shape::Path(path.clone())];
         }
         Ok(index)
     })?;
-    Ok(json!({ "name": PIXEL_GLYPH, "size": size, "index": index }))
+    Ok(json!({ "name": name, "size": size, "index": index }))
+}
+
+fn pixel_glyph(round: bool) -> &'static str {
+    if round { ROUND_PIXEL_GLYPH } else { PIXEL_GLYPH }
+}
+
+/// The circle in the square of a pixel. The grid is as large as the pixel, so its points go to whole units, and where
+/// the middle of a side is none, or the circle is too small to stay round, they stay where they fall.
+fn circle(size: f64, quadratic: bool) -> Path {
+    let step = if size >= MIN_WHOLE_CIRCLE && size % 2.0 == 0.0 { 1.0 } else { 0.0 };
+    super::path::follow_curve_type(&[], quadratic, None, super::node::ellipse(0.0, 0.0, size, size, step), step)
 }
 
 // ── Paint Pixels ────────────────────────────────────────────────────────────────────────────────
@@ -127,6 +143,17 @@ impl Mode {
 
 type Cell = (i64, i64);
 
+impl Mode {
+    /// What [`Mode::Paint`] comes to on a layer with these filled cells; the other modes are what they are.
+    fn on(self, filled: &HashMap<Cell, Vec<usize>>, cells: &[Cell]) -> Self {
+        match self {
+            Mode::Paint if cells.first().is_some_and(|c| filled.contains_key(c)) => Mode::Remove,
+            Mode::Paint => Mode::Add,
+            other => other,
+        }
+    }
+}
+
 /// The cells changed on the layer, and the mode that changed them.
 struct Painted {
     mode: Mode,
@@ -149,16 +176,27 @@ fn set_pixels(s: &mut Session, v: &Value) -> Result<Value> {
         return Err(p.bad(format!("a pixel is as large as the grid, which has to be 2 units or more; the grid of this font is {spacing}")));
     }
     let cells = cells(&p, spacing)?;
-    let layer = t.resolve(&font)?.layer.id.clone();
-    if font.glyph(PIXEL_GLYPH).is_none() {
-        return Ok(json!({
+    let round = p.bool_or("round", false)?;
+    let name = pixel_glyph(round);
+    let (layer, mode) = {
+        let layer = t.resolve(&font)?.layer;
+        (layer.id.clone(), mode.on(&filled(layer, spacing).0, &cells))
+    };
+    // Pixels of the other kind are removed without the glyph of this one.
+    let paints = mode != Mode::Remove || font.glyph(pixel_glyph(!round)).is_none();
+    if paints && font.glyph(name).is_none() {
+        let mut reply = json!({
             "glyph": t.glyph, "layer": layer, "mode": mode.name(), "added": [], "removed": [], "pixelGlyphMissing": true,
-        }));
+        });
+        if round && let Some(reply) = reply.as_object_mut() {
+            reply.insert("round".into(), json!(true));
+        }
+        return Ok(reply);
     }
-    if mode != Mode::Remove && (t.glyph == PIXEL_GLYPH || ComponentIndex::new(&font).users(&t.glyph).iter().any(|u| u == PIXEL_GLYPH)) {
-        return Err(p.bad(format!("a pixel in `{}` would make the glyph pixel contain itself", t.glyph)));
+    if mode != Mode::Remove && (t.glyph == name || ComponentIndex::new(&font).users(&t.glyph).iter().any(|u| u == name)) {
+        return Err(p.bad(format!("a pixel in `{}` would make the glyph {name} contain itself", t.glyph)));
     }
-    let painted = s.edit("Paint Pixels", |f| t.edit_layer(f, |l| paint(&p, l, &cells, mode, spacing)))?;
+    let painted = s.edit("Paint Pixels", |f| t.edit_layer(f, |l| paint(&p, l, &cells, mode, spacing, name)))?;
     let list = |cells: &[Cell]| Value::Array(cells.iter().map(|(c, r)| json!([c, r])).collect());
     // Removing shapes moves the indices after them: the selection starts empty.
     let selection = Targets::new(p.command(), t.glyph.clone(), Some(layer.clone())).to_json();
@@ -305,24 +343,26 @@ fn cell_of(c: &Component, spacing: f64) -> Option<Cell> {
     on_grid.then_some((col as i64, row as i64))
 }
 
-/// Applies `mode` to `cells` on the layer.
-fn paint(p: &Params, layer: &mut Layer, cells: &[Cell], mode: Mode, spacing: f64) -> Result<Painted> {
+/// The cells of the layer that hold pixels of either kind, with the indices of their shapes, and how many components it has.
+fn filled(layer: &Layer, spacing: f64) -> (HashMap<Cell, Vec<usize>>, usize) {
     let mut filled: HashMap<Cell, Vec<usize>> = HashMap::new();
     let mut components = 0usize;
     for (i, shape) in layer.shapes.iter().enumerate() {
         let Shape::Component(c) = shape else { continue };
         components += 1;
-        if c.glyph == PIXEL_GLYPH
+        if is_pixel_glyph(&c.glyph)
             && let Some(cell) = cell_of(c, spacing)
         {
             filled.entry(cell).or_default().push(i);
         }
     }
-    let mode = match mode {
-        Mode::Paint if cells.first().is_some_and(|c| filled.contains_key(c)) => Mode::Remove,
-        Mode::Paint => Mode::Add,
-        other => other,
-    };
+    (filled, components)
+}
+
+/// Applies `mode` to `cells` on the layer, with new pixels of the glyph `name`.
+fn paint(p: &Params, layer: &mut Layer, cells: &[Cell], mode: Mode, spacing: f64, name: &str) -> Result<Painted> {
+    let (filled, components) = filled(layer, spacing);
+    let mode = mode.on(&filled, cells);
     let mut dropped: HashSet<usize> = HashSet::new();
     let (mut added, mut removed) = (Vec::new(), Vec::new());
     for cell in cells {
@@ -347,7 +387,7 @@ fn paint(p: &Params, layer: &mut Layer, cells: &[Cell], mode: Mode, spacing: f64
         });
     }
     for &(col, row) in &added {
-        let mut c = Component::new(PIXEL_GLYPH, col as f64 * spacing, row as f64 * spacing);
+        let mut c = Component::new(name, col as f64 * spacing, row as f64 * spacing);
         c.info.alignment = Alignment::Disabled;
         layer.shapes.push(Shape::Component(c));
     }

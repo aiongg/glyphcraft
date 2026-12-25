@@ -425,7 +425,7 @@ fn put_on_anchors(aligning: &Font, data: &GlyphData, glyph: &Glyph, layer: &mut 
     for (i, shape) in still.shapes.iter_mut().enumerate() {
         if let Shape::Component(c) = shape
             && !shapes.contains(&i)
-            && c.glyph != align::PIXEL_GLYPH
+            && !align::is_pixel_glyph(&c.glyph)
         {
             c.info.alignment = Alignment::Disabled;
         }

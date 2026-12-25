@@ -67,7 +67,7 @@ use std::sync::Arc;
 
 use glyphcraft_geom::{Point, grid_step, round_to_grid};
 use glyphcraft_glyphdata::{Category, GlyphData};
-pub use glyphcraft_model::aligned_row::{PIXEL_GLYPH, is_painted_pixel};
+pub use glyphcraft_model::aligned_row::{PIXEL_GLYPH, ROUND_PIXEL_GLYPH, is_painted_pixel, is_pixel_glyph};
 use glyphcraft_model::aligned_row::{has_part_by_hand, joins_row};
 use glyphcraft_model::shown_metrics::glyph_italic_angle;
 use glyphcraft_model::smart::{anchor_interpolation_cost, component_width};
@@ -400,7 +400,7 @@ pub fn holds_in_place(font: &Font, data: &GlyphData, glyph: &Glyph, layer: &Laye
     for shape in &mut still.shapes {
         // A pixel whose alignment is off is painted, and takes no part.
         if let Shape::Component(c) = shape
-            && c.glyph != PIXEL_GLYPH
+            && !is_pixel_glyph(&c.glyph)
         {
             c.info.alignment = Alignment::Disabled;
         }
