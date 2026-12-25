@@ -841,6 +841,7 @@ fn settings() -> Settings {
         drop_implied: true,
         max_expanded: MAX_EXPANDED_ELEMENTS,
         remove_overlap: false,
+        overlapping: crate::overlapping::OverlappingComponents::Leave,
         overlap_time_limit: glyphcraft_pathops::TIME_LIMIT,
         single_precision: false,
     }
@@ -860,7 +861,7 @@ fn decomposition_follows_the_reference_rules() {
     let kind = |p: &Prepared| match p {
         Prepared::Empty => "empty",
         Prepared::Simple(_) => "simple",
-        Prepared::Composite(_) => "composite",
+        Prepared::Composite { .. } => "composite",
         Prepared::Points(_) => "points",
         Prepared::Cubic(_) => "cubic",
     };
@@ -1164,7 +1165,8 @@ fn use_my_metrics_goes_on_the_first_component_with_the_advance() {
     c.layers[0].shapes.push(Shape::Component(Component::new("A", 0.0, 30.0)));
     c.layers[0].shapes.push(Shape::Component(Component::new("A", 0.0, 0.0)));
     drop(c);
-    let out = compile_sample(&f);
+    // The two overlap, and would be joined.
+    let out = compile_ttf(&f, &Options { remove_overlap: false, ..Options::default() }).unwrap();
     let font = FontRef::new(&out.bytes).unwrap();
     let flags = |name: &str| -> Vec<bool> {
         let Some(RawGlyph::Composite(c)) = raw(&font, gid_of(&out, name)) else { panic!("{name}") };

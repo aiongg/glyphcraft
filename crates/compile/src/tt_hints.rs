@@ -217,7 +217,7 @@ fn master_name<'a>(font: &'a Font, id: &'a str) -> &'a str {
     font.masters.iter().find(|m| m.id == id).map_or(id, |m| font.master_label(m))
 }
 
-fn names(list: &[String]) -> String {
+pub(crate) fn names<S: std::fmt::Display>(list: &[S]) -> String {
     let mut out = list.iter().take(MAX_NAMED).map(|n| format!("`{n}`")).collect::<Vec<_>>().join(", ");
     if list.len() > MAX_NAMED {
         out.push_str(&format!(" and {} more", list.len() - MAX_NAMED));
@@ -404,6 +404,20 @@ pub(crate) fn exports_own_program(source: &Font, settings: &HintSettings, option
     own_programs_wanted(settings, options) && matches!(own_program(source, settings, name, layer, Some(prepared), None), OwnProgram::Glyph(_))
 }
 
+/// The composites among `glyphs` that the static font of `resolved` writes with their own
+/// programs, as long as they stay composites.
+pub(crate) fn composites_with_own_programs(source: &Font, resolved: &Resolved, glyphs: &[ResolvedGlyph], options: &Options) -> HashSet<String> {
+    let Some(settings) = settings_for(source, resolved, &mut Vec::new()).filter(|s| own_programs_wanted(s, options)) else {
+        return HashSet::new();
+    };
+    let kept = |g: &&ResolvedGlyph| {
+        let Some(layer) = source.glyph(&g.name).and_then(|s| s.layer(&settings.master)) else { return false };
+        let composite = Prepared::Composite { components: Vec::new(), overlaps: false };
+        !g.components.is_empty() && matches!(own_program(source, &settings, &g.name, layer, Some(&composite), None), OwnProgram::Composite(_))
+    };
+    glyphs.iter().filter(kept).map(|g| g.name.clone()).collect()
+}
+
 /// The layer of glyph `name` for master `built` when a variable font of `masters` (ids) can keep
 /// the imported program on it, which numbers the layer's nodes.
 pub(crate) fn own_program_layer<'a, 'm>(source: &'a Font, name: &str, built: &str, masters: impl Iterator<Item = &'m str>) -> Option<&'a Layer> {
@@ -566,7 +580,7 @@ fn hinting_with(
         // A glyph without an outline of its own would get no program in any case.
         let without: Vec<String> = unfit
             .iter()
-            .filter(|gid| !raw_gids.contains(*gid) && !matches!(outlines.get(**gid), None | Some(Prepared::Empty | Prepared::Composite(_))))
+            .filter(|gid| !raw_gids.contains(*gid) && !matches!(outlines.get(**gid), None | Some(Prepared::Empty | Prepared::Composite { .. })))
             .filter_map(|gid| order.get(*gid).map(|g| g.name.clone()))
             .collect();
         if !without.is_empty() {
@@ -651,7 +665,7 @@ fn hinting_with(
     for (gid, instructions) in &instructed {
         crate::check_stop()?;
         let (Some(g), Some(prepared)) = (order.get(*gid), outlines.get(*gid)) else { continue };
-        if matches!(prepared, Prepared::Empty | Prepared::Composite(_)) {
+        if matches!(prepared, Prepared::Empty | Prepared::Composite { .. }) {
             continue;
         }
         if matches!(prepared, Prepared::Cubic(_)) {
@@ -1098,7 +1112,7 @@ fn own_program(
     };
     let Some(prepared) = prepared.filter(|_| !bytes.is_empty()) else { return OwnProgram::Absent };
     let dependent = !imported(settings) && uses_font_programs(&bytes);
-    if matches!(prepared, Prepared::Composite(_)) {
+    if matches!(prepared, Prepared::Composite { .. }) {
         // The program of a mixed glyph numbers points of contours the composite does not hold.
         return if layer.shapes.iter().any(|s| matches!(s, glyphcraft_model::Shape::Path(_))) {
             OwnProgram::Unwritable("its contours are a glyph of their own".to_string())
