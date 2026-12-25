@@ -134,6 +134,52 @@ fn dialog_actions_saves_a_set_that_script_run_runs_to_the_same_font() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A set the person opened holds what stands in its file: a request sees none, and neither runs, changes nor saves it. Its
+/// own set it sees.
+#[test]
+fn the_persons_set_is_not_told_to_a_request() {
+    use glyphcraft_engine::file_access::{AutomationRoots, Scope};
+    let base = std::env::temp_dir().join(format!("glyphcraft-ui-actions-whose-{}", std::process::id()));
+    let inside = base.join("in");
+    std::fs::create_dir_all(&inside).unwrap();
+    let request = Scope::request(AutomationRoots::new(Some(&inside), Some(&inside)).unwrap());
+    let mut app = app_with_outlines();
+    let drive = |app: &mut GlyphCraftApp, asks: &Scope, params: Value| {
+        let command = CommandRef::with_params("dialog.actions", params);
+        asks.run(|| crate::shell::commands::run(app, &command))
+    };
+    let shown = |app: &GlyphCraftApp, asks: &Scope| {
+        let mut state = serde_json::Map::new();
+        asks.run(|| super::inspect(app, &mut state));
+        state["actions"].clone()
+    };
+    let file = base.join("zzsecret.fcmacro");
+    let build = json!({"command": "path.removeOverlap", "scope": "category", "category": "Letter", "add": true, "title": "zzsecret"});
+    drive(&mut app, &Scope::PERSON, build).unwrap();
+    drive(&mut app, &Scope::PERSON, json!({"savePath": file})).unwrap();
+    drive(&mut app, &Scope::PERSON, json!({"clear": true, "scope": "font"})).unwrap();
+    drive(&mut app, &Scope::PERSON, json!({"openSet": file})).unwrap();
+
+    let whole = shown(&app, &Scope::PERSON);
+    assert_eq!((&whole["set"]["title"], &whole["category"], &whole["status"]), (&json!("zzsecret"), &json!("Letter"), &json!("opened zzsecret")));
+    let told = shown(&app, &request);
+    assert_eq!((&told["set"]["steps"], &told["category"]), (&json!([]), &json!("")), "{told}");
+    assert!(!told.to_string().contains("zzsecret"), "{told}");
+    let copy = inside.join("copy.fcmacro");
+    for params in [json!({"runSet": true}), json!({"savePath": copy}), json!({"remove": 7}), json!({"clear": true}), json!({"title": "Mine"})] {
+        let why = drive(&mut app, &request, params.clone()).unwrap_err();
+        assert!(why.contains("the person's"), "{params}: {why}");
+    }
+    assert!(!copy.exists());
+    assert_eq!(shown(&app, &Scope::PERSON)["set"], whole["set"], "the person's set stands");
+
+    drive(&mut app, &Scope::PERSON, json!({"clear": true})).unwrap();
+    drive(&mut app, &request, json!({"command": "path.removeOverlap", "add": true})).unwrap();
+    let own = shown(&app, &request);
+    assert_eq!((own["set"]["steps"].as_array().map(Vec::len), &own["set"]["title"]), (Some(1), &json!("Action Set")), "{own}");
+    let _ = std::fs::remove_dir_all(&base);
+}
+
 /// A saved set gives the same font from the Script menu and from Run Action Set as Run Set gives in the window, whatever
 /// letters and layers it was made for.
 #[test]

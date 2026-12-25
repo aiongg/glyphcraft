@@ -101,7 +101,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "{tab?: id (default: the showing tab's, else \"1\"), index?: integer, text?: string} replace the tab's whole text with a sample string: `index` counts the strings of all groups in order from 0 (settings.listSampleStrings), `text` gives a string itself (at most 4,096 bytes), stored or not; exactly one of them. `/name`, `/Placeholder` and the two characters `\\n`, a line break, are read as in the settings; the cursor ends after the text. The tab remembers the string for editView.stepSampleText → the text as editView.getText reports it, with `sample`: {index, group, string} | null (null for a `text` that is not stored)",
             has_doc,
             set_sample
-        ).on_showing_tab(no_tab),
+        ).own_text(const { &["string", "text"] }).on_showing_tab(no_tab),
         cmd!(
             "editView.stepSampleText",
             "Step Sample Text",
@@ -110,7 +110,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "{tab?: id (default: the showing tab's, else \"1\"), forward?: bool (default true)} replace the tab's whole text with the sample string after the one the tab took last (`forward: false`: before it), through the strings of all groups in order; after the last comes the first, before the first the last. A tab that took none yet, or one the settings no longer hold, takes the first (`forward: false`: the last). Refused when the settings hold no strings → the text as editView.getText reports it, with `sample`: {index, group, string}",
             has_doc,
             step_sample
-        ).on_showing_tab(no_tab),
+        ).own_text(const { &["string", "text"] }).on_showing_tab(no_tab),
     ]
 }
 

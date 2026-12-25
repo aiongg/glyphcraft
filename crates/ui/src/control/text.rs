@@ -26,6 +26,8 @@ fn text(app: &mut GlyphCraftApp, params: &Value) -> Result<Value, String> {
         return Ok(json!({"typed": false, "closePrompt": true}));
     }
     if app.dialogs.open.is_some() {
+        // What is typed into the person's dialog would become theirs once they leave the field.
+        crate::dialogs::form::mine(app).map_err(|e| format!("{M}: {e}"))?;
         let reply = super::dialogs::text(app, params).map_err(|e| format!("{M}: {e}"))?;
         if reply.get("field").and_then(Value::as_bool) == Some(true) {
             return Ok(reply);

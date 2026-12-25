@@ -357,6 +357,10 @@ impl DisplayOrder<usize> for Labels<'_> {
 
 impl ItemSource<usize> for Labels<'_> {}
 
+/// Said when an agent's clicks and keys were at work in the window while the person's dialog was changed: whose the change
+/// was is not known, so it is not taken.
+const NOT_TAKEN: &str = "an agent was using the window at that moment, so the dialog keeps what it held: make the change again";
+
 /// Keeps the host's dialog in step with the app's and applies what the person did.
 pub fn run(host: &mut DialogHost, app: &mut GlyphCraftApp) {
     form::poll_chooser(app);
@@ -371,18 +375,24 @@ pub fn run(host: &mut DialogHost, app: &mut GlyphCraftApp) {
     let open = app.dialogs.open.as_ref().map(|d| d.serial);
     let shown = host.get_mut::<SpecDialog>().filter(|d| !d.closing && Some(d.view.serial) == open);
     let events = shown.map(SpecDialog::take_events).unwrap_or_default();
+    let mut refused = false;
     for event in events {
         if app.dialogs.open.as_ref().map(|d| d.serial) != open {
             break;
         }
-        if let Err(e) = apply(app, event) {
-            app.status = e;
+        if let Err(e) = crate::control::pressed(app, |app| apply(app, event)) {
+            refused = e == form::NOT_YOURS;
+            app.status = if refused { NOT_TAKEN.into() } else { e };
+            if refused {
+                break;
+            }
         }
     }
     let shown = host.get_mut::<SpecDialog>().filter(|d| !d.closing);
     match (app.dialogs.open.as_ref(), shown) {
         (Some(d), Some(shown)) if shown.view.serial == d.serial => {
-            if shown.view.revision != d.revision {
+            // The rows show what was not taken until they are read again, and OK would run something else than they say.
+            if refused || shown.view.revision != d.revision {
                 shown.refresh(FormView::of(d));
             }
             if let Some(text) = app.dialogs.clipboard.take() {
@@ -418,7 +428,7 @@ mod tests {
     use glyphcraft_engine::Session;
     use serde_json::json;
 
-    use super::{Event, SpecDialog, run};
+    use super::{DialogFields, Event, SpecDialog, run};
     use crate::app::{APP, GlyphCraftApp};
     use crate::dialogs::form;
 
@@ -435,5 +445,34 @@ mod tests {
         form::open_command(&mut app, &open).unwrap();
         run(&mut host, &mut app);
         assert!(app.dialogs.open.is_some());
+    }
+
+    /// What the person changes in their dialog is taken also right after a request ran a command. While an agent's clicks are
+    /// at work in the window it is not known whose the change was: the dialog keeps its value, and the row shows it again.
+    #[test]
+    fn a_change_is_taken_or_the_row_goes_back() {
+        use glyphcraft_engine::file_access::AutomationRoots;
+        let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
+        app.control.roots = AutomationRoots::new(Some(&std::env::temp_dir()), None).unwrap();
+        let mut host = DialogHost::new();
+        form::open_command(&mut app, &json!({"dialog": "dialog.exportUfo"})).unwrap();
+        run(&mut host, &mut app);
+        let asks = json!({"id": 1, "method": "engine.execute", "params": {"command": "glyph.newGlyph", "params": {"name": "new"}}});
+        let mut enter = |app: &mut GlyphCraftApp, folder: &str| {
+            assert_eq!(crate::control::handle(app, &asks)["id"], 1);
+            let shown = host.get_mut::<SpecDialog>().unwrap();
+            shown.rows = DialogFields::new();
+            shown.events.push(Event::Set("destination".into(), json!(folder)));
+            if folder == "/second" {
+                crate::control::pressing(app);
+            }
+            run(&mut host, app);
+            let shown = host.get_mut::<SpecDialog>().unwrap();
+            assert_eq!(format!("{:?}", shown.rows), format!("{:?}", shown.view.rows()), "the rows show what OK runs");
+            app.dialogs.open.as_ref().unwrap().params()["destination"].clone()
+        };
+        assert_eq!(enter(&mut app, "/first"), "/first");
+        assert_eq!(enter(&mut app, "/second"), "/first");
+        assert_eq!(app.status, super::NOT_TAKEN);
     }
 }

@@ -277,6 +277,19 @@ fn a_request_can_write_back_the_text_it_read() {
     run(&mut s, "font.features.addFeature", json!({"tag": "calt", "code": code}));
     assert_eq!(answer(&mut s, "font.features.get", json!({"kind": "feature", "name": "calt"}))["code"], code);
 
+    // The texts of an instance, the editor of a parameter, and the steps an edit of a row would run.
+    run(&mut s, "font.instance.add", json!({"styleName": "Text"}));
+    run(&mut s, "font.info.set", json!({"scope": "instance", "targets": [0], "values": {"descriptions": TEXT}}));
+    let instance = answer(&mut s, "font.instance.get", json!({"instance": 0}));
+    assert_eq!(instance["instance"]["properties"], run(&mut s, "font.instance.get", json!({"instance": 0}))["instance"]["properties"]);
+    assert!(instance.to_string().contains(TEXT), "{instance}");
+    let editor = answer(&mut s, "font.customParameters.editor", json!({"name": "Drawn After", "scope": "font"}));
+    assert_eq!(editor, json!({"kind": "plain", "value": TEXT}));
+    let edit = json!({"kind": "value", "value": TEXT});
+    let row = json!({"scope": "font", "row": {"kind": "param", "key": "Drawn After"}, "edit": edit, "dryRun": true});
+    let steps = answer(&mut s, "font.info.editRow", row);
+    assert!(steps["steps"].to_string().contains(TEXT), "{steps}");
+
     // In a batch each answer is told as its own command's.
     run(&mut s, "settings.set", json!({"id": "export.ttfAutohintBinary", "value": folders.outside("ttfautohint")}));
     let steps = json!([{"command": "font.note.get"}, {"command": "settings.get"}]);
@@ -284,6 +297,29 @@ fn a_request_can_write_back_the_text_it_read() {
     assert_eq!(batch["results"][0]["text"], TEXT);
     assert_eq!(batch["results"][1], answer(&mut s, "settings.get", json!({})));
     assert!(!batch["results"][1].to_string().contains(MARK), "{batch}");
+}
+
+/// Every command that reads settings leaves out the same: a program and an extension source below a folder no list knows.
+#[test]
+fn a_setting_tells_no_place_outside_whichever_command_reads_it() {
+    let folders = Folders::new("places");
+    let mut s = Session::new();
+    let (program, sources) = ("export.ttfAutohintBinary", "addons.alternatePluginRepos");
+    run(&mut s, "settings.set", json!({"id": program, "value": "/work/tools/autohint"}));
+    run(&mut s, "settings.set", json!({"id": sources, "value": "/work/plugins\nhttps://example.com/index.json"}));
+    for (id, params) in [
+        ("settings.get", json!({})),
+        ("settings.get", json!({"id": program})),
+        ("settings.get", json!({"id": sources})),
+        ("settings.schema", json!({})),
+        ("settings.exportText", json!({})),
+    ] {
+        assert!(told(&mut s, id, &params).contains("/work/"), "{id} {params}: the person is told");
+        let reply = confine(Some(&folders.roots), || told(&mut s, id, &params));
+        assert!(!reply.contains("/work/"), "{id} {params}: {reply}");
+    }
+    let kept = confine(Some(&folders.roots), || run(&mut s, "settings.get", json!({"id": sources})));
+    assert_eq!(kept["value"], "https://example.com/index.json");
 }
 
 /// Settings that name a folder outside are left out of the exported text, which can be imported again and changes nothing.

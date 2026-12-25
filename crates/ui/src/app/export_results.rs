@@ -129,6 +129,11 @@ pub struct ExportResults {
 }
 
 impl ExportResults {
+    /// Whether this thread may be told of them.
+    pub fn tells_here(&self) -> bool {
+        self.reader.tells_here()
+    }
+
     /// The whole list as text, one row a line under its group.
     pub fn text(&self, name: impl Fn(Group) -> String) -> String {
         let mut out = String::new();
@@ -429,7 +434,7 @@ fn reveal(app: &mut GlyphCraftApp, at: usize) -> Result<(), String> {
 fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     let p = &command.params;
     // Whether there are any would tell a request how somebody else's export went.
-    if !app.view.export_results.reader.tells_here() {
+    if !app.view.export_results.tells_here() {
         return Err(NOT_YOURS.into());
     }
     if app.view.export_results.rows.is_empty() {
@@ -453,7 +458,7 @@ pub fn reveal_msg(at: usize) -> Msg {
 pub fn inspect(app: &GlyphCraftApp, out: &mut Map<String, Value>) {
     let results = &app.view.export_results;
     // Somebody else's results look like none: how many there are, and of what kind, tells how the files were.
-    let told = results.reader.tells_here();
+    let told = results.tells_here();
     let rows: Vec<Value> = results
         .rows
         .iter()

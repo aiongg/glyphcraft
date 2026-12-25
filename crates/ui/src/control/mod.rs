@@ -189,6 +189,8 @@ pub struct Control {
     input: Input,
     /// The window input of a request that has not settled presses keys.
     keys: bool,
+    /// A request that has not settled sent window input: what is pressed or typed in the window may be its.
+    presses: bool,
     /// What the person chose in the Mac's menu bar since the last frame.
     pub(crate) chosen: Vec<CommandRef>,
     by: By,
@@ -416,6 +418,7 @@ fn run_method(app: &mut GlyphCraftApp, method: &str, params: &Value) -> Result<V
     }
     if app.control.queued > 0 {
         app.control.input = Input::InFlight;
+        app.control.presses = true;
         app.control.keys |= !POINTS.contains(&method) || !window_input::modifiers(method, params).is_ok_and(|mods| mods == Modifiers::NONE);
     }
     match result {
@@ -547,7 +550,7 @@ fn note(app: &mut GlyphCraftApp) {
         control.request_at = Some(now);
     }
     if control.request_at.is_none_or(|at| at.settled(now)) {
-        control.keys = false;
+        (control.keys, control.presses) = (false, false);
         if control.person_waits {
             (control.by, control.person_waits) = (By::Person, false);
         }
@@ -660,6 +663,29 @@ pub fn act<T>(app: &mut GlyphCraftApp, f: impl FnOnce(&mut GlyphCraftApp) -> T) 
     note(app);
     let scope = app.control.scope();
     within(app, &scope, f)
+}
+
+/// Runs `f`, what was pressed or entered in a dialog of the window, for whoever did it: for the request that acted last only
+/// while window input of its may still be at work, else for the person. A request that ran a command pressed nothing.
+pub(crate) fn pressed<T>(app: &mut GlyphCraftApp, f: impl FnOnce(&mut GlyphCraftApp) -> T) -> T {
+    note(app);
+    let scope = app.control.scope();
+    if scope.is_request() && app.control.input == Input::Idle && !app.control.presses {
+        return persons(app, f);
+    }
+    within(app, &scope, f)
+}
+
+/// Has window input of the request that acted last be at work.
+#[cfg(test)]
+pub(crate) fn pressing(app: &mut GlyphCraftApp) {
+    app.control.presses = true;
+}
+
+/// Runs `f`, which the person did, as theirs, whoever acted last.
+pub(crate) fn persons<T>(app: &mut GlyphCraftApp, f: impl FnOnce(&mut GlyphCraftApp) -> T) -> T {
+    person_acts(app);
+    within(app, &Scope::PERSON, f)
 }
 
 /// Runs `f`, something the window works out by itself ([`OWN`]).

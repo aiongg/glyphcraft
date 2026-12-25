@@ -694,11 +694,11 @@ fn for_every_weight(app: &GlyphCraftApp, run: CommandRef) -> (CommandRef, Option
 }
 
 /// Why a request may not work on the open dialog.
-const NOT_YOURS: &str = "the open dialog is the person's at the computer: they confirm it, and ui.dialog.cancel puts it away";
+pub const NOT_YOURS: &str = "the open dialog is the person's at the computer: they confirm it, and ui.dialog.cancel puts it away";
 
 /// Whether this thread may work on the open dialog: the person on any, which makes it theirs, a confined request on its own.
 /// Whatever reads or changes its values asks here first. Anybody may cancel it.
-fn mine(app: &mut GlyphCraftApp) -> Result<(), String> {
+pub fn mine(app: &mut GlyphCraftApp) -> Result<(), String> {
     let Some(d) = app.dialogs.open.as_mut() else { return Ok(()) };
     if !d.reader.tells_here() {
         return Err(NOT_YOURS.into());
@@ -1018,8 +1018,8 @@ pub fn choose(app: &mut GlyphCraftApp, key: &str, then_ok: bool) -> Result<(), S
     Ok(())
 }
 
-/// Takes the chooser's answer: the field gets the path, and OK follows when the person pressed it. A cancelled chooser
-/// changes nothing.
+/// Takes the chooser's answer, which is the person's whoever opened it and whoever acted since: the field gets the path, and
+/// OK follows when the person pressed it. A cancelled chooser changes nothing.
 pub fn poll_chooser(app: &mut GlyphCraftApp) {
     let Some((pick, serial, key, then_ok)) = app.dialogs.choosing.take() else { return };
     let Some(answer) = app.host.files().take_answer(pick) else {
@@ -1029,10 +1029,14 @@ pub fn poll_chooser(app: &mut GlyphCraftApp) {
     if app.dialogs.open.as_ref().is_none_or(|d| d.serial != serial) {
         return;
     }
+    crate::control::persons(app, |app| take_chosen(app, answer, &key, then_ok));
+}
+
+fn take_chosen(app: &mut GlyphCraftApp, answer: Picked, key: &str, then_ok: bool) {
     let result = match crate::app::files::chosen(answer) {
         Picked::Paths(paths) => match paths.first() {
             Some(path) => own_font(app)
-                .and_then(|()| set(app, &key, &json!(path.to_string_lossy())))
+                .and_then(|()| set(app, key, &json!(path.to_string_lossy())))
                 .and_then(|_| if then_ok { confirm_by(app, true).map(drop) } else { Ok(()) }),
             None => Ok(()),
         },

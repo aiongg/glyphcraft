@@ -40,13 +40,22 @@ fn the_persons_results_are_not_told_to_a_request() {
         asks.run(|| super::inspect(&t.app, &mut state));
         state["exportResults"].clone()
     };
-    let none = shown(&t, &request);
+    let row = |t: &mut TestApp, asks: &Scope| {
+        let menus = asks.run(|| crate::control::dispatch(&mut t.app, "ui.menu.list", &json!({}))).unwrap();
+        let mut items = menus.as_array().unwrap().iter().flat_map(|menu| menu["items"].as_array().unwrap());
+        let row = items.find(|item| item["command"] == "file.exportResults").unwrap();
+        (row["enabled"].clone(), row["disabled_reason"].clone())
+    };
+    let (none, no_row) = (shown(&t, &request), row(&mut t, &request));
     for (whose, hidden) in [(Scope::PERSON, true), (request.clone(), false)] {
         let export = Msg::run("file.exportStatic", json!({"destination": dir.join("a")}));
         whose.run(|| t.app.run_now(export, false)).unwrap_err();
         let whole = shown(&t, &Scope::PERSON);
         assert_eq!((&whole["rows"][0]["subject"], &whole["rows"][0]["group"]), (&json!("bad name"), &json!("error")), "{whole}");
         assert_eq!(shown(&t, &request), if hidden { none.clone() } else { whole });
+        // Neither does the menu say that there are any.
+        assert_eq!(row(&mut t, &Scope::PERSON).0, true);
+        assert_eq!(row(&mut t, &request) == no_row, hidden);
         let revealed = request.run(|| t.app.run_now(reveal_msg(0), false));
         assert_eq!(revealed.is_err(), hidden, "{revealed:?}");
     }

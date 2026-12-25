@@ -417,6 +417,35 @@ fn the_answer_of_a_file_window_is_the_persons() {
     assert!(file.exists(), "{}", t.app.status);
 }
 
+/// So is the answer for a folder field of a dialog, also when a request acted while the window of the system was open. What an
+/// agent types does not reach the person's dialog.
+#[test]
+fn the_folder_chosen_for_the_persons_dialog_is_taken() {
+    let folders = Folders::new("field");
+    let mut t = started();
+    let files = Arc::new(ScriptedFiles::held());
+    t.app.host = Arc::new(Host::builder(APP).files(files.clone()).build());
+    folders.confine(&mut t);
+    t.by_person();
+    crate::dialogs::form::open_command(&mut t.app, &json!({"dialog": "dialog.exportUfo"})).unwrap();
+    crate::dialogs::form::choose(&mut t.app, "destination", false).unwrap();
+    assert_eq!(files.open(), 1, "{}", t.app.status);
+    t.frames(SETTLES as usize + 1);
+    t.ok("engine.execute", json!({"command": "glyph.newGlyph", "params": {"name": "meanwhile"}}));
+    files.answer(Picked::Paths(vec![folders.outside("ufo")])).unwrap();
+    t.frames(2);
+    let chosen = |t: &TestApp| t.app.dialogs.open.as_ref().unwrap().params()["destination"].clone();
+    assert_eq!(chosen(&t), json!(folders.outside("ufo")), "{}", t.app.status);
+
+    for (method, params) in
+        [("ui.text", json!({"text": "x"})), ("ui.key", json!({"key": "x"})), ("ui.set", json!({"element": "Export Folder", "value": "x"}))]
+    {
+        let why = t.error(method, params);
+        assert!(why.contains("the person's"), "{method}: {why}");
+    }
+    assert_eq!(chosen(&t), json!(folders.outside("ufo")));
+}
+
 /// The window's own commands that read a file at once.
 #[test]
 fn a_request_reads_no_file_outside_through_the_windows_commands() {

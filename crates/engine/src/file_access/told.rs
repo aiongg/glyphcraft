@@ -332,8 +332,11 @@ fn on_a_drive(text: &str) -> bool {
 /// What no path in a text goes beyond: the end of its line or its quotes, or markup.
 const ENDS: [char; 8] = ['\n', '`', '"', '”', '“', '»', '<', '>'];
 
+/// The names that begin a place in a request's parameters (`/steps/0/params`), where a number follows.
+const POINTERS: &[&str] = &["edits", "layers", "params", "queries", "steps"];
+
 /// Whether what `text` begins with is a path by its look, and not glyphs written with slashes. In a `sentence` two names are
-/// enough, but for places in JSON (`/steps/0`).
+/// enough, but for places in JSON ([`POINTERS`]).
 fn starts_path(text: &str, sentence: bool) -> bool {
     if !is_absolute(text) {
         return false;
@@ -352,8 +355,8 @@ fn starts_path(text: &str, sentence: bool) -> bool {
         return true;
     }
     let second = word(names.next().unwrap_or_default());
-    let number = |name: &str| name.bytes().all(|b| b.is_ascii_digit());
-    if sentence && !first.ends_with(char::is_whitespace) && !second.is_empty() && !number(&top) && !number(&second) {
+    let pointer = POINTERS.contains(&top.as_str()) && second.bytes().all(|b| b.is_ascii_digit());
+    if sentence && !first.ends_with(char::is_whitespace) && !top.is_empty() && !second.is_empty() && !pointer {
         return true;
     }
     // Below another folder only a file's ending tells: `/work/Mine.glyphs`.
@@ -417,6 +420,7 @@ mod tests {
             (json!(r#"<image x="1"/><image href="a.png"/>"#), json!(r#"<image x="1"/><image href="a.png"/>"#)),
             (json!({"message": "no value at /steps/0/x"}), json!({"message": "no value at /steps/0/x"})),
             (json!("cannot read /work/My Fonts/a.ufo"), cut("cannot read ")),
+            (json!({"error": "cannot write /work/2024/private"}), json!({"error": format!("cannot write {ELSEWHERE}")})),
             // A folder no list knows, in a sentence: by the name of the value, or by the field of a dialog that holds it too.
             (json!({"error": "cannot write /work/out"}), json!({"error": format!("cannot write {ELSEWHERE}")})),
             (json!({"any": "/work/out"}), json!({"any": "/work/out"})),

@@ -202,7 +202,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "{glyphs?: [names] (default: every glyph)} every property the inspector, List View and Selection Info show, in glyph order. Each database-backed property has its value and its source: stored (set on the glyph), custom (a custom glyph data file), database, synthesised (from the name), default or none → {glyphs: [{name, unicodes: [hex], export, locked, color, tags, note, lastChange, metricsKeys, kernGroups, properties: {productionName, category, subCategory, case, direction, script, sortName, description: {value, source}}, dataUnicode, hasCustomInfo}]}",
             has_doc,
             get_info
-        ).own_text(const { &["note"] })
+        ).own_text(const { &["description", "note"] })
         .targets(GLYPHS),
         cmd!(
             query "glyph.copyGlyphNames",
@@ -212,7 +212,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "{glyphs?: [names] (default: every glyph), format: \"spaceSeparated\" | \"onePerLine\" | \"commaSeparated\" | \"slashed\" | \"pythonList\" | \"unicodes\" | \"productionNames\"} the glyphs' names, in glyph order, as clipboard text: spaceSeparated `a b ` and commaSeparated `a, b, ` put the separator after every name; onePerLine one name a line; slashed `/a/b`; pythonList `\"a\",` a line each; unicodes one line per glyph with its code points as hex (at least four digits, several joined by `, `), or `- # name` for a glyph without one; productionNames the names the glyphs export under (as glyph.setProductionName and glyphData.productionName give them) separated like spaceSeparated → {text}",
             has_doc,
             copy_glyph_names
-        )
+        ).own_text(const { &["text"] })
         .targets(GLYPHS),
         cmd!(
             "edit.findAndReplace",

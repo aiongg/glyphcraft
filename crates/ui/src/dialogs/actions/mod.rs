@@ -29,7 +29,7 @@ use craft::ui::dialog::DialogHost;
 use craft::ui::runtime::commands::CommandRef;
 use glyphcraft_engine::CommandSpec;
 use glyphcraft_engine::cmd::stroke::shown_outline;
-use glyphcraft_engine::file_access::{Reader, TO_THE_PERSON};
+use glyphcraft_engine::file_access::{Reader, TO_THE_PERSON, as_told};
 use glyphcraft_engine::macros::{self, MAX_MACRO_STEPS, MAX_MACRO_TEXT, Macro, Scope, Step};
 use glyphcraft_engine::params::TargetKind;
 use glyphcraft_model::{Font, MAX_GLYPHS, MAX_NAME_LEN};
@@ -71,6 +71,8 @@ pub const MAX_SCOPE_LAYERS: usize = 1_024;
 pub const MAX_SEARCH_CHARS: usize = 256;
 /// The parameters the scope supplies; the JSON editor refuses them.
 pub const SCOPE_KEYS: &[&str] = &["glyph", "glyphs", "layer", "layers", "allMasters"];
+/// Why a request may not use the action set.
+const SET_NOT_YOURS: &str = "the action set in the window is the person's at the computer: script.run and command.batch run steps without the window";
 /// The undo label of the preview's interaction (never kept).
 const PREVIEW_LABEL: &str = "Actions Preview";
 
@@ -256,17 +258,32 @@ pub struct ActionsState {
     /// The action set in the sidebar.
     pub set: Vec<Step>,
     pub set_title: String,
+    /// Whose set it is: its steps can come from a file.
+    set_reader: Reader,
+    /// Who opened the set that `scope`, `category` and `layers` came with, until they are chosen in the window again.
+    scope_reader: Option<Reader>,
     /// The arguments and modules of the macro last opened into the set, kept when it is saved.
     pub set_args: Map<String, Value>,
     pub set_requires: Vec<String>,
     /// What the last run, save or open did.
     pub status: String,
+    /// To whom `status` was said.
+    status_reader: Reader,
     pub shown: Shown,
     /// Moves whenever anything the window shows changes.
     pub generation: u64,
 }
 
 impl ActionsState {
+    /// Whether this thread may be told of the action set.
+    pub fn tells_set(&self) -> bool {
+        self.set_reader.tells_here()
+    }
+
+    fn say(&mut self, status: String) {
+        (self.status, self.status_reader) = (status, Reader::here());
+    }
+
     /// The action's parameters: the form's, or the JSON editor's checked against `spec`.
     pub fn params(&self, spec: &CommandSpec) -> Result<Map<String, Value>, String> {
         match &self.form {
@@ -732,6 +749,7 @@ fn open_set(app: &GlyphCraftApp, st: &mut ActionsState, spec: &str) -> Result<()
     // One without a scope takes the window's.
     if let Some(scope) = m.scope {
         show_scope(st, scope);
+        st.scope_reader = Some(Reader::here());
     }
     Ok(())
 }
@@ -881,9 +899,21 @@ pub fn preview_art(shown: &Shown) -> [Option<CellArt>; 2] {
     })
 }
 
-/// The `ui.inspect` keys: the window's state under `actions`.
+/// The `ui.inspect` keys: the window's state under `actions`. A confined request is told neither the person's action set nor
+/// the scope that came with it, and what the action would work on only where the scope is told.
 pub fn inspect(app: &GlyphCraftApp, state: &mut Map<String, Value>) {
-    let st = &app.view.actions;
+    let mut held = std::borrow::Cow::Borrowed(&app.view.actions);
+    if !held.tells_set() {
+        let st = held.to_mut();
+        st.set.clear();
+        st.set_title.clear();
+    }
+    if held.scope_reader.as_ref().is_some_and(|reader| !reader.tells_here()) {
+        let st = held.to_mut();
+        (st.scope, st.category, st.layers) = Default::default();
+        st.shown = Shown { summary: TO_THE_PERSON.into(), ..Shown::default() };
+    }
+    let st = &*held;
     let spec = st.command.as_deref().and_then(|id| action_spec(id).ok());
     // What the action would work on comes from the open font alone. The preview runs the action, which may read files.
     let told = !st.preview || st.shown.key.is_none() || st.shown.reader.tells_here();
@@ -913,7 +943,7 @@ pub fn inspect(app: &GlyphCraftApp, state: &mut Map<String, Value>) {
         },
         "set": {"title": st.set_title(), "steps": st.set},
         "summary": st.shown.summary,
-        "status": st.status,
+        "status": as_told(&st.status, &st.status_reader),
     });
     if let Value::Object(m) = &mut out {
         match &st.form {
@@ -1000,9 +1030,13 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     }
     if let Some(word) = string(params, "scope", MAX_SEARCH_CHARS)? {
         st.scope = GlyphScope::parse(word).ok_or_else(|| format!("`scope` is \"glyph\", \"selected\", \"category\" or \"font\", not {word:?}"))?;
+        if st.scope != GlyphScope::Category {
+            st.scope_reader = None;
+        }
     }
     if let Some(category) = string(params, "category", MAX_SEARCH_CHARS)? {
         st.category = category.to_string();
+        st.scope_reader = None;
     }
     if let Some(word) = string(params, "layers", MAX_SEARCH_CHARS)? {
         st.layers = LayerScope::parse(word).ok_or_else(|| format!("`layers` is \"active\", \"visible\" or \"masters\", not {word:?}"))?;
@@ -1021,6 +1055,20 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     }
     if !st.open {
         st.shown = Shown::default();
+    }
+
+    // A set of the person's is theirs alone: what it runs, how many steps it has and what a copy of it holds would tell of
+    // the file it came from.
+    if ["add", "remove", "clear", "title", "runSet", "openSet", "save", "savePath"].into_iter().any(|key| asked(params, key)) {
+        if !st.tells_set() {
+            if !st.set.is_empty() {
+                return Err(SET_NOT_YOURS.into());
+            }
+            st.set_title.clear();
+            st.set_args.clear();
+            st.set_requires.clear();
+        }
+        st.set_reader = Reader::here();
     }
 
     // The sidebar's edits.
@@ -1056,19 +1104,19 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     if flag(params, "run")? == Some(true) {
         run_action(app, &st)?;
         let command = spec.map_or("Action", |s| s.label);
-        st.status = format!("{command}: done");
+        st.say(format!("{command}: done"));
     } else if flag(params, "runSet")? == Some(true) {
         run_set(app, &st)?;
-        let command = st.set_title();
-        st.status = format!("{command}: done");
+        let said = format!("{}: done", st.set_title());
+        st.say(said);
     } else if let Some(source) = string(params, "openSet", MAX_MACRO_TEXT)? {
         open_set(app, &mut st, source)?;
-        let name = &st.set_title;
-        st.status = format!("opened {name}");
+        let said = format!("opened {}", st.set_title);
+        st.say(said);
     } else if save.is_some() || save_path.is_some() {
         let r = save_set(app, &st, save, save_path, replace)?;
         let path = r.get("path").and_then(Value::as_str).unwrap_or("");
-        st.status = format!("saved {path}");
+        st.say(format!("saved {path}"));
     }
     st.generation = app.view.actions.generation + 1;
     app.view.actions = st;
