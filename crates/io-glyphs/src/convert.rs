@@ -25,25 +25,33 @@ use glyphcraft_plist::{Array, Dict, Number, Str, Value};
 
 /// Version 2's weight classes with the numbers of later versions (`GlyphsFileFormatv2.md`; the
 /// numbers are glyphsLib's `WEIGHT_CODES`, Apache-2.0). The first name of a number is written.
-const WEIGHTS: [(&str, f64); 9] = [
+/// Names are read by their letters and digits alone, in either case ([`class_name`]).
+const WEIGHTS: [(&str, f64); 15] = [
     ("Thin", 100.0),
+    ("Hairline", 100.0),
     ("ExtraLight", 200.0),
+    ("UltraLight", 200.0),
     ("Light", 300.0),
     ("Regular", 400.0),
+    ("Normal", 400.0),
     ("Medium", 500.0),
     ("SemiBold", 600.0),
+    ("DemiBold", 600.0),
     ("Bold", 700.0),
     ("ExtraBold", 800.0),
+    ("UltraBold", 800.0),
     ("Black", 900.0),
+    ("Heavy", 900.0),
 ];
 /// Version 2's width classes, as [`WEIGHTS`].
-const WIDTHS: [(&str, f64); 10] = [
+const WIDTHS: [(&str, f64); 11] = [
     ("Ultra Condensed", 1.0),
     ("Extra Condensed", 2.0),
     ("Condensed", 3.0),
     ("SemiCondensed", 4.0),
     ("Medium (normal)", 5.0),
     ("Medium", 5.0),
+    ("Normal", 5.0),
     ("Semi Expanded", 6.0),
     ("Expanded", 7.0),
     ("Extra Expanded", 8.0),
@@ -153,7 +161,7 @@ fn drop_entries(extra: &mut Extra, is: impl Fn(&str, &Value) -> bool) {
 }
 
 /// Rewrites the instances' weight and width classes for version `to`. A class without a form
-/// there stays as it is; one line for each such number in version 2, which has only names.
+/// there stays as it is, with a line for it.
 fn convert_classes(font: &mut Font, to: u32) -> Vec<String> {
     let mut lost = Vec::new();
     for i in Arc::make_mut(&mut font.instances) {
@@ -166,9 +174,12 @@ fn convert_classes(font: &mut Font, to: u32) -> Vec<String> {
                         continue;
                     }
                 },
-                Some(StyleClass::Name(name)) if to != 2 => match table.iter().find(|(k, _)| k == name) {
-                    Some((_, v)) => StyleClass::Number(*v),
-                    None => continue,
+                Some(StyleClass::Name(name)) if to != 2 => match class_number(name, table) {
+                    Some(n) => StyleClass::Number(n),
+                    None => {
+                        lost.push(format!("instance `{}`: {what} class `{name}`, which has no number in version {to} (written as the name)", i.name));
+                        continue;
+                    }
                 },
                 _ => continue,
             };
@@ -176,6 +187,18 @@ fn convert_classes(font: &mut Font, to: u32) -> Vec<String> {
         }
     }
     lost
+}
+
+/// The number of a class version 2 names, or states as a number in text.
+fn class_number(name: &str, table: &[(&str, f64)]) -> Option<f64> {
+    let wanted = class_name(name);
+    let named = table.iter().find(|(known, _)| class_name(known) == wanted).map(|(_, n)| *n);
+    named.or_else(|| name.trim().parse::<u16>().ok().map(f64::from))
+}
+
+/// A class name as it is compared: sources differ in spaces and capitals (`Semi Bold`, `semibold`).
+fn class_name(name: &str) -> String {
+    name.chars().filter(char::is_ascii_alphanumeric).map(|c| c.to_ascii_lowercase()).collect()
 }
 
 /// Keeps what each mask does when a document of version `from` is written as version `to`.

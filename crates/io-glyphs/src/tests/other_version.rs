@@ -191,3 +191,28 @@ fn a_metric_without_a_value_has_none_in_every_version() {
         }
     }
 }
+
+#[test]
+fn a_class_name_other_sources_use_is_the_number_it_stands_for() {
+    let cases = [
+        ("weightClass", "DemiBold", 600.0),
+        ("weightClass", "Heavy", 900.0),
+        ("weightClass", "Normal", 400.0),
+        ("weightClass", "UltraLight", 200.0),
+        ("weightClass", "\"semi bold\"", 600.0),
+        ("weightClass", "\"650 \"", 650.0),
+        ("widthClass", "SemiExpanded", 6.0),
+        ("widthClass", "\"Medium (normal)\"", 5.0),
+        ("widthClass", "Normal", 5.0),
+    ];
+    for (key, name, number) in cases {
+        for to in [3, 4] {
+            let (out, lines) = saved_as(&v2_instance(&format!("name = Odd;\n{key} = {name};")), 2, to, |_| {});
+            assert!(lines.is_empty() && out.contains(&format!("{key} = {number};")), "{name} to {to}: {lines:?} {out}");
+        }
+    }
+    // A name nobody knows is written as it is, and named.
+    let (out, lines) = saved_as(&v2_instance("name = Odd;\nweightClass = Grade;"), 2, 3, |_| {});
+    assert!(out.contains("weightClass = Grade;"), "{out}");
+    assert_eq!(lines, ["instance `Odd`: weight class `Grade`, which has no number in version 3 (written as the name)"]);
+}
