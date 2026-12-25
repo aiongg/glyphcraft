@@ -1332,6 +1332,18 @@ ref = "Editor audit convention (advance widths)"
 status = "inferred"
 notes = "Master layers and layers with attributes (intermediate, alternate, colour) are checked; backup layers are not."
 
+[[check]]
+id = "check.metrics.zeroAdvance"
+severity = "fail"
+scope = "source"
+fixable = false
+area = "qa"
+milestone = "M12"
+summary = "A glyph has a width of 0 in one master or intermediate layer and a width in another, so the styles between get too narrow and the letters overlap."
+ref = "Editor audit convention (advance widths)"
+status = "inferred"
+notes = "Non-spacing marks are left out: they are exported without a width. A layer without shapes beside one with shapes is a missing drawing, which the compatibility checks report; backup layers are not checked."
+
 # ---------------------------------------------------------------------------
 # names: Name table
 # ---------------------------------------------------------------------------

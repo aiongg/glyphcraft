@@ -66,7 +66,7 @@ use super::kit::{self, panel};
 use super::properties::{Of, Properties, Thing};
 use super::shared::letters::Letters;
 use super::shared::line::Side;
-use super::shared::pan::{Move, Pan, Sizes};
+use super::shared::pan::{self, Move, Pan, Sizes};
 use super::shared::words::{Words, typed};
 use super::tokens::{gap, size};
 use super::{Parts, Place, PlaceCx, PlaceDef, Press, used};
@@ -318,7 +318,7 @@ impl Weights {
     /// before and after it.
     fn read_view(&mut self, ui: &Ui, canvas: &Response, cx: &PlaceCx<'_>, actual: f32) -> (f32, f32) {
         let here = ui.ctx().memory(|m| m.focused()).is_none_or(|id| id == canvas.id);
-        let space = here && cx.active && self.typing.is_none() && ui.input(|i| i.key_down(Key::Space));
+        let space = here && cx.active && self.typing.is_none() && pan::space(ui.ctx());
         let was = self.zoom;
         self.pan.read(ui, canvas, space, &mut self.zoom, &Sizes { range: ZOOM, usual: 1.0, actual });
         (was, self.zoom)

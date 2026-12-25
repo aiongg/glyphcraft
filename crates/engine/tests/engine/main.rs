@@ -256,6 +256,7 @@ mod macro_chosen;
 mod macros;
 mod makeotf_expected;
 mod masters;
+mod match_causes;
 mod match_layers;
 mod match_masters;
 mod math_base;

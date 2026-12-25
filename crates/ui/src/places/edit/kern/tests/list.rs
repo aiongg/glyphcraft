@@ -125,7 +125,7 @@ fn pairs_copied_at_one_weight_are_pasted_at_another() {
     let copied = t.app.session.execute("kerning.copyPairs", &json!({"pairs": pairs})).unwrap();
     HELD.with(|held| *held.borrow_mut() = copied["text"].as_str().map(str::to_string));
     t.app.clipboard_reader = Some(|| Ok(HELD.with(|held| held.borrow().clone())));
-    key(&mut t, "3", json!({}));
+    chord(&mut t, "2");
     chord(&mut t, "V");
     t.frames(3);
     assert_eq!(values(&t, 1), [Some(-10.0), Some(-20.0), None]);
@@ -171,7 +171,7 @@ fn a_clean_up_deletes_what_the_groups_give_anyway_and_changes_no_value() {
 #[test]
 fn kerning_is_taken_from_another_weight_for_all_or_the_chosen_pairs() {
     let mut t = kerned();
-    key(&mut t, "3", json!({}));
+    chord(&mut t, "2");
     row(&mut t, "no ", json!({}));
     row(&mut t, "ho ", json!({"cmd": true}));
     more(&mut t, "Copy from Master…");

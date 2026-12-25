@@ -109,7 +109,7 @@ fn a_name_that_is_cut_stands_whole_at_the_pointer() {
     for (name, told) in [(long, 1), ("alef", 1)] {
         let (mut fixture, _) = shown(move |ui| {
             let rect = one(ui);
-            super::super::lay_line(ui, rect.left_center(), name, font(part::TEXT), Look::of(ui).text, 80.0);
+            super::super::lay_line(ui, rect.left_center(), name, crate::places::tokens::font(part::TEXT), Look::of(ui).text, 80.0);
             Some(rect)
         });
         let whole = |fixture: &Fixture| fixture.texts().iter().filter(|painted| painted.text == name && !painted.elided).count();

@@ -464,6 +464,20 @@ guesses = [
 ]
 
 [[command]]
+id = "view.fitAllLines"
+label = "Fit All Lines"
+menu = ["View"]
+shortcut = "Cmd+Shift+0"
+kind = "ui"
+params = "{}"
+area = "ui-chrome"
+milestone = "M5"
+summary = "Shows all lines of text of the canvas in Edit, never larger than at 100 %. In other places it is the usual view."
+ref = "docs/ui-canvas.md"
+status = "inferred"
+notes = "GlyphCraft's own command; the reference has no counterpart."
+
+[[command]]
 id = "view.zoomToActualSize"
 label = "Zoom to Actual Size"
 menu = ["View"]

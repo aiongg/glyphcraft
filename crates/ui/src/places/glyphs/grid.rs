@@ -651,11 +651,15 @@ fn letter(
         };
         WidgetInfo::selected(Role::Button, true, on, name)
     });
-    // The name whole: the caption under a narrow cell is cut.
-    let response = response.on_hover_text(match item {
-        Item::Has(name) => &**name,
-        Item::Lacks(wish) => &*wish.name,
-    });
+    // Without a caption nothing below tells the name; a caption that is cut tells itself.
+    let response = if cap > 0.0 {
+        response
+    } else {
+        response.on_hover_text(match item {
+            Item::Has(name) => &**name,
+            Item::Lacks(wish) => &*wish.name,
+        })
+    };
     let ground = Rect::from_min_max(rect.min + vec2(1.0, 0.0), rect.max - vec2(1.0, 2.0));
     if on || response.hovered() {
         ui.painter().rect_filled(ground, look.radius_chip, if on { look.soft } else { look.band });
@@ -715,6 +719,7 @@ fn letter(
         let galley = lay_in(ui.painter(), line, font(size::CAPTION), colour, rect.width() - gap::S);
         let at = pos2(rect.center().x, top + n as f32 * CAPTION_LINE);
         let text = Align2::CENTER_CENTER.anchor_size(at, galley.size());
+        kit::tell_cut(ui, text, &galley, line);
         ui.painter().galley(text.min, galley, colour);
     }
     if let Some(mark) = mark {

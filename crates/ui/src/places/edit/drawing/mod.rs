@@ -33,8 +33,8 @@ use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::focus::{self, FocusTarget};
 use egui::{Event, Id, Key, Layout, Modifiers, Painter, Rect, Ui};
 use glyphcraft_textlayout::Text;
-use glyphcraft_tools::Selection;
 use glyphcraft_tools::options::Measures;
+use glyphcraft_tools::{KeyEvent, Selection};
 use serde_json::{Value, json};
 
 use self::numbers::{Edited, Typing};
@@ -44,6 +44,7 @@ use crate::app::{GlyphCraftApp, Msg};
 use crate::canvas;
 use crate::canvas::camera::Camera;
 use crate::canvas::text;
+use crate::canvas::tools::{ToolInput, bridge};
 use crate::places::kit;
 use crate::places::tokens::Look;
 use crate::places::weights::stem::Stems;
@@ -222,20 +223,21 @@ impl Draw {
 
 impl Draw {
     /// The canvas of today with its tools, and over it the numbers, the stems and the rulers, inside a text of Edit. The
-    /// canvas is opaque: what Edit painted (the other letters, the height lines) comes in [`Layers::below`].
-    pub fn drawing(&mut self, ui: &mut Ui, paper: Id, cx: &mut PlaceCx<'_>, layers: &mut Layers) {
+    /// canvas is opaque: what Edit painted (the other letters, the height lines) comes in [`Layers::below`]. While Space is
+    /// held (`clean`) only the letters show.
+    pub fn drawing(&mut self, ui: &mut Ui, paper: Id, clean: bool, cx: &mut PlaceCx<'_>, layers: &mut Layers) {
         let look = Look::of(ui);
         self.over = false;
         let room = ui.max_rect();
         let active = cx.active;
         let focused = ui.ctx().memory(|m| m.focused());
-        let here = focused.is_none() || focused == self.canvas || focused == Some(paper);
         let app = cx.old_window();
         self.types = canvas::text::text_mode(&app.view);
-        self.clean = here && active && !self.types && ui.input(|i| i.key_down(Key::Space));
-        // Delete is the canvas's only while it is what was used last, and no menu or popover is open over it.
+        self.clean = clean && !self.types;
+        // Delete is the canvas's only while it is what was used last, in the slot one works in, and no menu or popover is open
+        // over it.
         let covered = used::menu_open(ui.ctx());
-        let aside = covered || !used::is_middle(ui.ctx(), cx.slot, cx.place);
+        let aside = covered || !active || !used::is_middle(ui.ctx(), cx.slot, cx.place);
         let (held_down, works) = ui.input(|i| {
             let presses = |wants: &dyn Fn(Key, bool) -> bool| {
                 i.raw.events.iter().any(|event| matches!(event, Event::Key { key, pressed: true, repeat, .. } if wants(*key, *repeat)))
@@ -289,7 +291,23 @@ impl Draw {
         // The numbers of the held points stand in the pane: the ruler tells those of its line only.
         display.coordinates = false;
         if self.clean {
-            display = canvas::Display { nodes: false, anchors: false, guides: false, info: false, ..display };
+            display = canvas::Display {
+                nodes: false,
+                nodes_in_background: false,
+                extra_nodes: false,
+                anchors: false,
+                bounding_box: false,
+                guides: false,
+                annotations: false,
+                info: false,
+                hints: false,
+                master_compatibility: false,
+                outline_at_location: false,
+                background: false,
+                image: false,
+                fill_preview: colors.is_none(),
+                ..display
+            };
         }
         if hints_only {
             display = canvas::Display { nodes: false, extra_nodes: false, anchors: false, bounding_box: false, ..display };
@@ -314,6 +332,7 @@ impl Draw {
         };
         let id = kit::part(ui, room, "canvas", Layout::top_down(egui::Align::Min), |ui| time("canvas", || canvas::show(ui, &mut props, sent)));
         self.canvas = Some(id);
+        used::reads_keys(ui.ctx(), cx.slot, id);
         if !(self.clean || self.types) {
             self.tell_arrows(room, cx);
         }
@@ -364,8 +383,35 @@ impl Draw {
         self.over || app.models.canvas.glyph.as_ref().is_some_and(|glyph| sight::touches(glyph, app, at))
     }
 
-    /// The canvas takes its keys first: arrows, Tab, Space, Enter, Escape and the deletes. The letters come here.
+    /// Gives the tool a key the canvas did not hear, as if it had come there: an arrow or Delete from the window of a panel, and
+    /// Delete while a control beside the canvas has the keyboard. An arrow may be that control's own.
+    fn unheard(&mut self, ui: &Ui, press: Press, cx: &mut PlaceCx<'_>) -> bool {
+        let deletes = used::is_delete(press.key);
+        if !(press.handed || deletes) || (deletes && press.mods.command) || self.types {
+            return false;
+        }
+        // One who went to that control with keys means it, not the drawing.
+        if !press.handed && used::walked(ui.ctx()) {
+            return false;
+        }
+        let Some((key, mods)) = bridge::tool_key(press.key, press.mods) else { return false };
+        let app = cx.old_window();
+        if (deletes && app.active_tool.heard_delete()) || ui.input(|i| i.pointer.any_down()) {
+            return true;
+        }
+        app.sent.push(Msg::Tool(ToolInput::Key(KeyEvent { key, mods, pressed: true })));
+        let room = app.view.canvas.rect;
+        self.tell_arrows(room, cx);
+        ui.ctx().request_repaint();
+        true
+    }
+
+    /// The canvas takes its keys first: arrows, Tab, Space, Enter, Escape and the deletes. The letters come here, and what
+    /// the canvas did not hear.
     pub fn key(&mut self, ui: &Ui, press: Press, layers: &mut Layers, cx: &mut PlaceCx<'_>) -> bool {
+        if self.guide.is_none() && self.unheard(ui, press, cx) {
+            return true;
+        }
         if press.mods != Modifiers::NONE {
             return self.every_key(press, cx);
         }
@@ -395,6 +441,11 @@ impl Draw {
         // The canvas stays at the weight the drawing belongs to.
         cx.hold_drawing(&master);
         self.at_layer = Some((held, layer.to_string()));
+    }
+
+    /// What has the keyboard while one draws.
+    pub fn board(&self) -> Option<Id> {
+        self.canvas
     }
 
     /// Whether the thickness of the strokes shows.
@@ -437,7 +488,7 @@ fn show_alone(cx: &mut PlaceCx<'_>, held: &str) {
 pub fn escape(app: &mut GlyphCraftApp) -> Result<(), String> {
     let mut second = false;
     if let Some(mut places) = app.places.take() {
-        let press = Press { key: Key::Escape, mods: Modifiers::NONE, repeat: false, text: None };
+        let press = Press { key: Key::Escape, mods: Modifiers::NONE, repeat: false, text: None, handed: false };
         let closed = crate::places::frame::panels::key(&mut places, app, press);
         second = places.on_second && places.second.is_some();
         app.places = Some(places);

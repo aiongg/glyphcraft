@@ -145,6 +145,8 @@ pub struct ToolBridge {
     /// Delete is for another part of the window: the tools hear none, and [`ActiveTool::take_delete`] says that it came.
     aside: bool,
     deleted: bool,
+    /// Delete or Backspace came in this pass.
+    heard: bool,
     /// Something is open over the window, whose Escape it is.
     covered: bool,
     /// The pointer's shape over the canvas.
@@ -159,18 +161,25 @@ pub struct ToolBridge {
     arrows: Vec<(Key, Modifiers)>,
 }
 
-/// The presses of arrows among `events`, with their modifiers as [`key_mods`] gives them.
+/// An arrow, Delete or Backspace as the tools know it, with its modifiers as [`key_mods`] gives them.
+pub fn tool_key(key: egui::Key, m: egui::Modifiers) -> Option<(Key, Modifiers)> {
+    let key = match key {
+        egui::Key::ArrowLeft => Key::Left,
+        egui::Key::ArrowRight => Key::Right,
+        egui::Key::ArrowUp => Key::Up,
+        egui::Key::ArrowDown => Key::Down,
+        egui::Key::Delete => Key::Delete,
+        egui::Key::Backspace => Key::Backspace,
+        _ => return None,
+    };
+    Some((key, Modifiers { shift: m.shift, alt: m.alt, cmd: m.command, ctrl: cfg!(target_os = "macos") && m.ctrl }))
+}
+
+/// The presses of arrows among `events`, as [`tool_key`] gives them.
 pub fn arrows(events: &[egui::Event]) -> Vec<(Key, Modifiers)> {
     let press = |event: &egui::Event| {
-        let egui::Event::Key { key, pressed: true, modifiers: m, .. } = event else { return None };
-        let key = match key {
-            egui::Key::ArrowLeft => Key::Left,
-            egui::Key::ArrowRight => Key::Right,
-            egui::Key::ArrowUp => Key::Up,
-            egui::Key::ArrowDown => Key::Down,
-            _ => return None,
-        };
-        Some((key, Modifiers { shift: m.shift, alt: m.alt, cmd: m.command, ctrl: cfg!(target_os = "macos") && m.ctrl }))
+        let egui::Event::Key { key, pressed: true, modifiers, .. } = event else { return None };
+        tool_key(*key, *modifiers).filter(|(key, _)| !matches!(key, Key::Delete | Key::Backspace))
     };
     events.iter().filter_map(press).collect()
 }
@@ -272,6 +281,12 @@ impl CanvasTool for ToolBridge {
     }
 
     fn key(&mut self, key: &ToolKey, cx: &mut ToolContext<'_>) -> bool {
+        let deletes = match key {
+            ToolKey::Delete { .. } => true,
+            ToolKey::Kept(chord) => matches!(chord.key, CKey::Delete | CKey::Backspace),
+            _ => false,
+        };
+        self.heard |= deletes;
         if self.elsewhere() {
             self.escaped |= matches!(key, ToolKey::Cancel);
             return true;
@@ -281,11 +296,6 @@ impl CanvasTool for ToolBridge {
             return false;
         }
         let mods = key_mods(cx.mods);
-        let deletes = match key {
-            ToolKey::Delete { .. } => true,
-            ToolKey::Kept(chord) => matches!(chord.key, CKey::Delete | CKey::Backspace),
-            _ => false,
-        };
         if deletes && self.aside {
             self.deleted |= !(mods.shift || mods.alt || mods.cmd || mods.ctrl);
             return true;
@@ -364,7 +374,12 @@ impl ActiveTool for ToolBridge {
     }
 
     fn set_aside(&mut self, on: bool) {
-        self.aside = on;
+        // It is said as each pass begins.
+        (self.aside, self.heard) = (on, false);
+    }
+
+    fn heard_delete(&self) -> bool {
+        self.heard
     }
 
     fn take_delete(&mut self) -> bool {

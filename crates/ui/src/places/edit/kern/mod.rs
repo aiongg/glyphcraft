@@ -906,8 +906,7 @@ impl Tool for Kern {
             }
             Key::Escape if self.changing() => self.cancel(cx),
             // What follows does something once, however long the key is held.
-            Key::Q | Key::E | Key::A | Key::Num0 | Key::G | Key::X | Key::Slash | Key::Enter | Key::Equals | Key::Delete | Key::Backspace
-                if press.repeat => {}
+            Key::Q | Key::E | Key::A | Key::G | Key::X | Key::Slash | Key::Enter | Key::Equals | Key::Delete | Key::Backspace if press.repeat => {}
             Key::Q if open => self.toggle_only(Side::Left, canvas, cx, &words),
             Key::E if open => self.toggle_only(Side::Right, canvas, cx, &words),
             // As in the list of pairs: with Alt out of every weight.
@@ -916,7 +915,7 @@ impl Tool for Kern {
                     self.delete_rows(&[t.pair], true, cx, &words);
                 }
             }
-            Key::Num0 | Key::Delete | Key::Backspace if open => self.clear(canvas, cx, &words),
+            Key::Delete | Key::Backspace if open => self.clear(canvas, cx, &words),
             Key::Equals if open => {
                 self.finish(cx);
                 self.typing = Some(true);
@@ -932,7 +931,7 @@ impl Tool for Kern {
                 self.tab = panel::Tab::Pairs;
                 self.ask_find = true;
             }
-            Key::Q | Key::E | Key::Num0 | Key::Delete | Key::Backspace => {}
+            Key::Q | Key::E | Key::Delete | Key::Backspace => {}
             _ => return false,
         }
         true

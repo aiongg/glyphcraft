@@ -156,7 +156,8 @@ fn what_is_said_of_a_font_stays_with_it() {
         t.frames(2);
         assert_ne!(t.app.session.doc().unwrap().id, first);
         assert!(!about_the_first(&mut t), "{command}: said over the new font");
-        t.app.session.activate(first).unwrap();
+        t.app.session.execute("document.activate", &json!({"index": 0})).unwrap();
+        assert_eq!(t.app.session.doc().unwrap().id, first);
         t.frames(2);
         assert_eq!(about_the_first(&mut t), waits, "{command}: back in its font");
     }

@@ -287,6 +287,7 @@ pub(crate) mod closing_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::panic)]
 pub(crate) mod whole_tests;
 
 #[cfg(test)]

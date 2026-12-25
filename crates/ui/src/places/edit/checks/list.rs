@@ -30,14 +30,6 @@ pub struct ListKey {
     /// Only this letter.
     pub here: Option<Arc<str>>,
     pub ignored: bool,
-    /// Also what makes no file wrong.
-    pub details: bool,
-}
-
-impl ListKey {
-    fn wants(&self, kind: &Kind) -> bool {
-        self.details || kind.fault()
-    }
 }
 
 /// A kind of fault with the letters that show, and the numbers of those.
@@ -58,12 +50,12 @@ pub struct List {
 impl Row {
     fn of(kind: &Arc<Kind>, key: &ListKey) -> Option<Row> {
         if kind.about == About::Font {
-            let shows = (kind.count > 0 && key.wants(kind)) || (key.ignored && kind.ignored > 0);
+            let shows = kind.count > 0 || (key.ignored && kind.ignored > 0);
             let row = Row { kind: Arc::clone(kind), letters: Vec::new(), count: kind.count, fixable: kind.fixable };
             return (shows && key.here.is_none()).then_some(row);
         }
         // A letter with open faults stands once, although others of its faults are ignored.
-        let open = |letter: &Letter| !letter.ignored && key.wants(kind);
+        let open = |letter: &Letter| !letter.ignored;
         let named: HashSet<&Arc<str>> = if key.ignored { kind.letters.iter().filter(|l| open(l)).map(|l| &l.name).collect() } else { HashSet::new() };
         let mut row = Row { kind: Arc::clone(kind), letters: Vec::new(), count: 0, fixable: 0 };
         for (i, letter) in kind.letters.iter().enumerate() {
