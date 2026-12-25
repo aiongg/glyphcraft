@@ -24,6 +24,7 @@ modules, macros), the event log and the running interaction.
 | `documents()`, `active()`, `doc()`, `font()` | direct read access to the documents and the active font |
 | `settings()`, `settings_mut()` | the user settings (`crates/engine/src/settings.rs`); changing one through `settings.set` is a command |
 | `set_window_commands(list)` | hands over the host's own commands (view and window state) and fixed keys, once at start; without it the shortcut commands and `commands.search` use the table of `window_commands` |
+| `set_host_steps(runs)` | for a host that keeps state of its own in place of the engine's: `runs(id, params)` says whether it runs a command itself. A batch, macro or script with such a step is refused, before it starts where the step can be seen by then, else at that step, and undone. Without it every step runs in the engine |
 
 `Session::edit` and `Session::one_step` exist for commands and tests. A UI never calls them: every change the
 user can make is a command, so the CLI, a macro, an agent and the UI make it the same way.

@@ -104,7 +104,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Record Macro",
             ["Script"],
             None,
-            "{action: \"start\" | \"stop\" | \"cancel\", name?: string, title?: string, description?: string, replace?: bool} start: record every font-changing command that succeeds from now on, from any surface (queries, undo and redo are left out); a letter, layer, weight or part that is what the person has chosen in the window is recorded as {\"$chosen\": word}, so the macro works on what is chosen as it runs, and every other target by name; stop: end the recording and return it as a macro, written as `name`.fcmacro in the Macros folder when `name` is given; cancel: drop it. A recording keeps at most 100,000 steps and 64 MiB of step parameters; past either limit it stops taking steps and stop reports full: true with a message. A command that names an open document or project by its session id is recorded without the id when that was the active one, and is not recorded otherwise: leftOut counts those → {recording: bool, macro?, steps?: count, full?: bool, leftOut?: count, message?: string, path?: path}",
+            "{action: \"start\" | \"stop\" | \"cancel\", name?: string, title?: string, description?: string, replace?: bool} start: record every font-changing command that succeeds from now on, from any surface (queries, undo and redo are left out); a letter, layer, weight or part that is what the person has chosen in the window is recorded as {\"$chosen\": word}, so the macro works on what is chosen as it runs, and every other target by name; stop: end the recording and return it as a macro, written as `name`.fcmacro in the Macros folder when `name` is given; cancel: drop it. A recording keeps at most 100,000 steps and 64 MiB of step parameters; past either limit it stops taking steps and stop reports full: true with a message. A command that names an open document or project by its session id is recorded without the id when that was the active one, and is not recorded otherwise; one on the text of a tab in the window is not recorded: leftOut counts both → {recording: bool, macro?, steps?: count, full?: bool, leftOut?: count, message?: string, path?: path}",
             always,
             record_macro
         ).writes_files(),
@@ -246,7 +246,7 @@ fn load(s: &mut Session, p: &Params, spec: &Value) -> Result<Loaded> {
                     }
                     loaded
                 }
-                (None, None) => read_file(s, p, name, in_run)?,
+                (None, None) => read_file(p, name, if in_run { Some(&mut s.extensions_mut().macro_run.bytes_left) } else { None })?,
             };
             if in_run {
                 s.extensions_mut().macro_run.loaded.insert(by_name, loaded.clone());
@@ -258,9 +258,13 @@ fn load(s: &mut Session, p: &Params, spec: &Value) -> Result<Loaded> {
     }
 }
 
-/// Reads the macro file `name`. Inside a run its bytes count against the run's
-/// [`MAX_MACRO_RUN_BYTES`].
-fn read_file(s: &mut Session, p: &Params, name: &str, in_run: bool) -> Result<LoadedMacro> {
+/// Reads the macro file `name`. Its bytes are taken from `left`, what a run may still read of its
+/// [`MAX_MACRO_RUN_BYTES`]; once a file does not fit any more, none is read.
+pub(super) fn read_file(p: &Params, name: &str, left: Option<&mut usize>) -> Result<LoadedMacro> {
+    let over = || p.bad(format!("{name}: the macro reads more than {} MiB of macro files in all", MAX_MACRO_RUN_BYTES >> 20));
+    if left.as_ref().is_some_and(|left| **left == 0) {
+        return Err(over());
+    }
     if name.len() > MAX_MACRO_TEXT || !(macros::is_macro_file(name) || name.contains(['/', '\\'])) {
         return Err(p.bad(format!("there is no macro named {name:?} in the Macros folder")));
     }
@@ -268,12 +272,12 @@ fn read_file(s: &mut Session, p: &Params, name: &str, in_run: bool) -> Result<Lo
     // `macro` is a name or a path, so no file declaration covers it.
     crate::file_access::check_read(path).map_err(|e| p.bad(e))?;
     let bytes = macros::read_macro_file(path).map_err(|e| p.bad(format!("{name}: {e}")))?;
-    if in_run {
-        let run = &mut s.extensions_mut().macro_run;
-        run.bytes_left = run
-            .bytes_left
-            .checked_sub(bytes.len())
-            .ok_or_else(|| p.bad(format!("{name}: the macro reads more than {} MiB of macro files in all", MAX_MACRO_RUN_BYTES >> 20)))?;
+    if let Some(left) = left {
+        let rest = left.checked_sub(bytes.len());
+        *left = rest.unwrap_or(0);
+        if rest.is_none() {
+            return Err(over());
+        }
     }
     let m = Macro::parse(&bytes).map_err(|e| p.bad(format!("{name}: {e}")))?;
     let key = std::fs::canonicalize(path).map_or_else(|_| name.to_string(), |c| c.display().to_string());
@@ -281,7 +285,7 @@ fn read_file(s: &mut Session, p: &Params, name: &str, in_run: bool) -> Result<Lo
 }
 
 /// The arguments of a run: `args`, with `glyphs` and `layers` given beside it.
-fn call_args(p: &Params) -> Result<Value> {
+pub(super) fn call_args(p: &Params) -> Result<Value> {
     let mut args = p.opt_object("args")?.cloned().unwrap_or_default();
     for key in BUILT_IN_ARGS {
         if let Some(v) = p.get(key) {
@@ -429,7 +433,7 @@ fn in_batch(r: &StepRef, run: usize) -> StepRef {
 }
 
 /// Runs resolved steps in order. `refs` holds each step's references to earlier results (none for
-/// a step past its end), filled in just before the step runs.
+/// a step past its end), filled in just before the step runs. A step the host runs itself fails ([`host_steps`]).
 pub(super) fn run_steps(s: &mut Session, steps: &[Step], refs: &[Vec<StepRef>], lines: Option<&[usize]>) -> Result<Vec<Value>> {
     let mut results = Vec::with_capacity(steps.len());
     let mut ran = Ok(());
@@ -450,7 +454,7 @@ pub(super) fn run_steps(s: &mut Session, steps: &[Step], refs: &[Vec<StepRef>], 
         let params = filled.as_deref().unwrap_or(&step.params);
         s.note_target(&step.command, params);
         let ran_step = match &filled {
-            Ok(params) => match s.execute(&step.command, params) {
+            Ok(params) => match host_steps::refuse(s, &step.command, params).and_then(|()| s.execute(&step.command, params)) {
                 // A cancel stays a cancel, so the caller can tell it from a step that failed.
                 Err(EngineError::Cancelled) => return Err(EngineError::Cancelled),
                 Ok(v) => macros::hold_result(s.extensions_mut(), &v).map(|()| v),
@@ -478,7 +482,7 @@ pub(super) fn run_steps(s: &mut Session, steps: &[Step], refs: &[Vec<StepRef>], 
 }
 
 /// The macro text a `script.runText` or `script.parseText` call names, read with its header.
-fn read_text(p: &Params) -> Result<(ParsedText, Macro)> {
+pub(super) fn read_text(p: &Params) -> Result<(ParsedText, Macro)> {
     let text = p.str("text")?;
     let line = |key: &str| -> Result<Option<usize>> {
         match p.get(key) {
@@ -656,7 +660,7 @@ fn record_macro(s: &mut Session, value: &Value) -> Result<Value> {
                 ));
             }
             if left_out > 0 {
-                messages.push(format!("{left_out} commands on a document or project that was not the active one were not recorded"));
+                messages.push(format!("{left_out} commands were not recorded: they were for a document or project that was not the active one, or for the text of a tab in the window"));
             }
             if !messages.is_empty()
                 && let Value::Object(map) = &mut out

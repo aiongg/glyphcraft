@@ -273,6 +273,7 @@ pub(super) fn run(s: &mut Session, p: &Params) -> Result<Value> {
     if dry_run {
         return Ok(json!({ "title": title, "module": id, "steps": steps, "log": out.log }));
     }
+    super::host_steps::check(s, "script.run", &steps)?;
     let (results, outermost) = run_steps(s, &title, &steps)?;
     if outermost {
         work::seal()?;
