@@ -1225,7 +1225,7 @@ impl Stack {
     }
 
     /// The first letter that is another one than in `before` ([`Stack::letters_in_order`]); the one before it in a text that is
-    /// shorter now.
+    /// shorter now. Of several that came in, the first that is no space.
     pub fn changed_since(&self, before: &[(TextId, usize, Item)]) -> Option<Spot> {
         self.mine.iter().find_map(|text| {
             let (old, now) = (before.iter().filter(|(id, ..)| *id == text.id).map(|(.., item)| item), text.items.items());
@@ -1234,7 +1234,10 @@ impl Stack {
             if same == had && same == now.len() {
                 return None;
             }
-            let item = if now.len() < had { same.saturating_sub(1) } else { same };
+            let space = |item: &Item| matches!(item, Item::Glyph { typed: Some(c), .. } if c.is_whitespace());
+            let come = now.iter().skip(same).take(now.len().saturating_sub(had));
+            let item = if now.len() < had { same.saturating_sub(1) } else { same + come.take_while(|item| space(item)).count() };
+            let item = if item < now.len() { item } else { same };
             (item < now.len()).then_some(Spot { text: text.id, item, nth: 0 })
         })
     }

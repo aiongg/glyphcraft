@@ -100,7 +100,7 @@ stay the only record of what one works on: `Canvas::alone` is a way of looking a
   field, the sign Lines, the same command, Escape after the nodes and the tool, and choosing Text, Spacing or Kerning. The lines come
   back at the zoom and place they had.
 - The view is fitted on the way in. After that the same glyph stays where it is on the screen whatever moves it in its line, and
-  another one comes to the middle at the same zoom (`settle_alone`).
+  another one comes to the middle at the same zoom (`settle_alone`). So does the same one when a smaller paper leaves it out of sight.
 - Alt with an arrow goes along the line, also among the lines; alone, a plain arrow does while no node is selected. An arrow goes
   where it points, over spaces, and stops at the end of the line. Home, End and Backspace leave the line as it is.
 - Glyphs goes to a glyph the line has and puts another one behind the held one, between spaces where the font

@@ -533,6 +533,13 @@ impl Tool for Outline {
             if let Some(spot) = spot.filter(|spot| *spot != held) {
                 self.came = Some(spot);
                 canvas.hold(spot, cx);
+                // Both clicks of a slow pass: the first selects the letter, the second opens it.
+                if twice && is_select(cx.old_window().view.tool) {
+                    self.came = None;
+                    drop_inside(cx);
+                    canvas.go_alone(cx);
+                    ui.ctx().request_repaint();
+                }
             }
         }
     }
