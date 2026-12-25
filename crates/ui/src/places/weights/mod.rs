@@ -477,6 +477,13 @@ impl Weights {
 }
 
 impl Place for Weights {
+    fn another_font(&mut self) {
+        self.properties = Properties::default();
+        self.typing = None;
+        self.hold_next = None;
+        self.only = None;
+    }
+
     fn parts(&self, _: &PlaceCx<'_>) -> Parts {
         // The screen has the axes on its map.
         let views = self.mode != Mode::Masters;

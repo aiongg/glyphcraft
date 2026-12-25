@@ -1006,6 +1006,10 @@ impl Tool for Space {
         self.drag = None;
     }
 
+    fn another_font(&mut self) {
+        self.typing = None;
+    }
+
     fn open(&mut self, at: &Value, _: &mut Canvas, _: &mut PlaceCx<'_>) {
         match at.get("side").and_then(Value::as_str) {
             Some("left") => self.side = Side::Left,

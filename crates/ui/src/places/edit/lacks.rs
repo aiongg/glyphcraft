@@ -57,6 +57,13 @@ pub struct Lacks {
     words: Option<Arc<GlyphsWords>>,
 }
 
+impl Lacks {
+    /// Another font is in front: what was pressed for the one before is not added to it.
+    pub fn another_font(&mut self) {
+        self.adding = None;
+    }
+}
+
 /// The character `letter` stands for, when the font lacks it and it can be added.
 fn lacking(doc: &Doc, letter: &Letter) -> Option<char> {
     letter.missing.filter(|c| !c.is_control() && !is_ignorable(*c) && *c != char::REPLACEMENT_CHARACTER && doc.letter(*c).is_none())

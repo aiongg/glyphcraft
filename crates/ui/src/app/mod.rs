@@ -20,6 +20,7 @@ pub mod file_questions;
 pub mod files;
 pub mod first_name;
 pub mod font_view;
+pub(crate) mod front;
 pub(crate) mod item_targets;
 pub mod kept_texts;
 pub mod menu_alternates;
@@ -322,6 +323,10 @@ pub struct GlyphCraftApp {
     pub models: Models,
     /// What views posted this frame.
     pub sent: Vec<Msg>,
+    /// What waits with the font it was posted for ([`front`]); it runs before [`Self::sent`].
+    pub(crate) posted: Vec<front::Posted>,
+    /// The font the window shows, as [`front`] saw it last.
+    pub(crate) shown: Option<Arc<about::About>>,
     /// A save that waits until the window says so, and what was posted after it.
     pub held: saving::Held,
     /// The status line: the last error or notice.
@@ -330,6 +335,8 @@ pub struct GlyphCraftApp {
     pub closing: close::ClosePrompt,
     /// The hinting dialogs' state (`dialogs::tt`).
     pub tt: crate::dialogs::tt::TtState,
+    /// The fonts of the open dialogs that stay with theirs.
+    pub(crate) dialog_fonts: crate::dialogs::fonts::Fonts,
     /// The open form dialog (`dialogs::form`).
     pub dialogs: crate::dialogs::form::DialogState,
     /// The open canvas and glyph context menus.
@@ -461,10 +468,13 @@ impl GlyphCraftApp {
             enabled_at: None,
             models: Models::default(),
             sent: Vec::new(),
+            posted: Vec::new(),
+            shown: None,
             held: saving::Held::default(),
             status: String::new(),
             closing: close::ClosePrompt::default(),
             tt: Default::default(),
+            dialog_fonts: Default::default(),
             dialogs: crate::dialogs::form::DialogState::default(),
             context_menus: context_menu::ContextMenus::default(),
             clipboard: clipboard::Clipboard::default(),
@@ -546,7 +556,7 @@ impl GlyphCraftApp {
     /// Runs the answer of a file window, as the person's, while a request acted last. Answers whether one came.
     pub(crate) fn take_file_answer(&mut self) -> bool {
         // What was posted before it runs first, as the request's.
-        if !self.picks.waiting() || self.held.waits() || !self.sent.is_empty() {
+        if !self.picks.waiting() || self.held.waits() || !front::is_idle(self) {
             return false;
         }
         let before = self.picks.done();
@@ -573,16 +583,21 @@ impl GlyphCraftApp {
             ctx.request_repaint();
         }
         self.sent.extend(came);
+        front::claim(self);
         saves(self);
         for error in &failed {
             self.control.events.error(error);
         }
         let taken = crate::places::frame::take_old_window(self);
         timing::time("messages", || {
-            for msg in std::mem::take(&mut self.sent) {
-                if let Err(error) = self.apply_msg(msg) {
+            let mut loan = front::Loan::default();
+            for posted in std::mem::take(&mut self.posted) {
+                if let Err(error) = loan.apply(self, posted) {
                     failed.push(error);
                 }
+            }
+            if let Err(error) = loan.give_back(self) {
+                failed.push(error);
             }
         });
         crate::places::frame::give_back(self, taken);
@@ -592,7 +607,6 @@ impl GlyphCraftApp {
         }
         // A save that waited runs in the scope it was asked for in, inside another one.
         crate::control::note_status(self);
-        crate::canvas::anchor_editor::drop_stale(self);
         // A shell command may have switched or closed the active document: its tab set shows before anything reads
         // the tabs, and again after a close the drain answered.
         timing::time("sync", || {
@@ -602,11 +616,19 @@ impl GlyphCraftApp {
             crate::canvas::text::sync(self);
             self.tools.refresh();
         });
+        // After the tabs, which enter a name typed in the font of before.
+        crate::canvas::anchor_editor::drop_stale(self);
         close::after_drain(self);
         crate::shell::tabs::follow_document(self);
         crate::canvas::text::sync_layer(self);
         timing::time("models", || self.project());
         crate::canvas::text::after_project(self);
+        // What was left open in the font of before runs in the next drain.
+        if !front::is_idle(self)
+            && let Some(ctx) = &self.window
+        {
+            ctx.request_repaint();
+        }
         timing::time("events", || crate::control::events::observe(self));
     }
 
@@ -723,7 +745,7 @@ impl GlyphCraftApp {
             Msg::Ask(question) => {
                 let out = self.apply_now(GlyphCraftApp::route(question.command.clone()), ask_files, origin);
                 if let Some(places) = &mut self.places {
-                    places.answers.push((question, out.clone()));
+                    places.answered(question, out.clone(), self.session.active().map(|doc| doc.id));
                 }
                 out
             }

@@ -636,6 +636,11 @@ fn kept_run(app: &GlyphCraftApp) -> Result<Arc<Run>, String> {
     Ok(run)
 }
 
+/// The font whose results `run` holds comes to the front, for a command that changes it or runs its audit again.
+fn bring_font(app: &mut GlyphCraftApp, run: &Run) -> Result<(), String> {
+    crate::app::close::activate(app, run.doc)
+}
+
 /// The `results` given, else the selected results that `keep` keeps.
 fn results_param(app: &GlyphCraftApp, run: &Run, p: &Map<String, Value>, keep: fn(&Item) -> bool) -> Result<Vec<String>, String> {
     let ids = match strings(p, "results", MAX_ITEMS)? {
@@ -655,6 +660,7 @@ fn preview_fix(app: &mut GlyphCraftApp, p: &Map<String, Value>) -> Result<(), St
     if ids.is_empty() {
         return Err("no selected result has a fix".into());
     }
+    bring_font(app, &run)?;
     let mut fix = Map::new();
     fix.insert("results".into(), json!(ids));
     fix.insert("safeOnly".into(), json!(safe_only));
@@ -764,6 +770,7 @@ fn fix(app: &mut GlyphCraftApp, p: &Map<String, Value>) -> Result<(), String> {
     if ids.is_empty() {
         return Err("no selected result has a fix".into());
     }
+    bring_font(app, &run)?;
     let mut params = Map::new();
     params.insert("results".into(), json!(ids));
     params.insert("safeOnly".into(), json!(safe_only));
@@ -787,6 +794,7 @@ fn ignore(app: &mut GlyphCraftApp, p: &Map<String, Value>) -> Result<(), String>
     }
     let reason = string(p, "reason")?.unwrap_or_else(|| app.view.font_audit.reason.clone());
     let reason: String = reason.trim().chars().take(MAX_TEXT).collect();
+    bring_font(app, &run)?;
     if !kept_matches(app, &run, &ids) {
         again(app)?;
     }
@@ -829,6 +837,7 @@ fn unignore(app: &mut GlyphCraftApp, p: &Map<String, Value>) -> Result<(), Strin
         })
         .collect();
     let msg = one_step("Stop Ignoring Issues", steps).ok_or("no selected result is ignored")?;
+    bring_font(app, &run)?;
     app.apply_msg(msg)?;
     again(app)
 }

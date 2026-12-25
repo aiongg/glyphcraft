@@ -205,19 +205,20 @@ impl StackDialog for PasteConflict {
     }
 }
 
-/// Opens the question the window asked, and runs the command its answer names.
-pub fn run(host: &mut DialogHost, app: &mut GlyphCraftApp) {
-    match app.view.kerning.question.take() {
-        Some(Question::Rename(params)) => {
-            host.open(RenameGroup::new(params));
-        }
-        Some(Question::Paste { params, conflicts, count }) => {
-            host.open(PasteConflict::new(params, conflicts, count));
-        }
-        None => {}
+/// Opens Rename Kerning Group when the window asked for it, and posts the command its answer names.
+pub fn run_rename(host: &mut DialogHost, app: &mut GlyphCraftApp) {
+    if let Some(Question::Rename(params)) = app.view.kerning.question.take_if(|asked| matches!(asked, Question::Rename(_))) {
+        host.open(RenameGroup::new(params));
     }
     if let Some(DialogResult::Ok(params)) = host.take::<RenameGroup>() {
         app.sent.push(Msg::run("kerning.renameGroup", params));
+    }
+}
+
+/// The same for the question of a paste over existing pairs.
+pub fn run_paste(host: &mut DialogHost, app: &mut GlyphCraftApp) {
+    if let Some(Question::Paste { params, conflicts, count }) = app.view.kerning.question.take_if(|asked| matches!(asked, Question::Paste { .. })) {
+        host.open(PasteConflict::new(params, conflicts, count));
     }
     if let Some(DialogResult::Ok(params)) = host.take::<PasteConflict>() {
         app.sent.push(Msg::run("kerning.pastePairs", params));

@@ -190,6 +190,8 @@ pub struct Control {
     /// When a request and the person last acted.
     request_at: Option<Moment>,
     person_at: Option<Moment>,
+    /// Since when requests wait for a pass ([`waits_for_pass`]).
+    behind: Option<Moment>,
     /// The first pass after the last frame, and the passes that drew no frame.
     drawn: Option<Moment>,
     undrawn: u64,
@@ -345,8 +347,8 @@ fn answer(app: &mut GlyphCraftApp, method: &str, params: &Value) -> Answer {
     })
 }
 
-/// Frames a host that draws its own draws before [`handle`] answers a request: none, or enough for the windows'
-/// elements to be read.
+/// Frames a host that draws its own draws before [`handle`] answers a request: none, enough for the windows' elements to be
+/// read, or the one that [`waits_for_pass`] waits for.
 #[cfg(test)]
 pub(crate) fn frames_before(app: &GlyphCraftApp, method: &str, params: &Value) -> u64 {
     match &app.window {
@@ -354,6 +356,7 @@ pub(crate) fn frames_before(app: &GlyphCraftApp, method: &str, params: &Value) -
             elements::activate(ctx);
             elements::FRAMES
         }
+        Some(ctx) if crate::places::frame::left_behind(app, ctx).is_some() => 1,
         _ => 0,
     }
 }
@@ -465,12 +468,12 @@ fn request_acts(app: &mut GlyphCraftApp, method: &str, params: &Value) {
 /// Runs what was posted, and what that posts, in `scope`. Answers whether nothing is left.
 fn run_sent(app: &mut GlyphCraftApp, scope: &Scope) -> bool {
     for _ in 0..MOST_DRAINS {
-        if app.sent.is_empty() {
+        if crate::app::front::is_idle(app) {
             return true;
         }
         within(app, scope, GlyphCraftApp::drain_frame);
     }
-    app.sent.is_empty()
+    crate::app::front::is_idle(app)
 }
 
 /// Drops the window input of a request that a hidden window does not carry, once the person waits for its end. Answers
@@ -561,6 +564,24 @@ pub(crate) fn fired(app: &mut GlyphCraftApp, fired: Vec<Fired>, take: fn(&mut Gl
     }
     within(app, &Scope::PERSON, |app| take(app, persons));
     run_sent(app, &Scope::PERSON);
+}
+
+/// Whether requests wait for the next pass: another font came to the front, and the one of before has yet to take what is
+/// typed in it ([`crate::places::frame::left_behind`]). A request could close it, or show another place, before that. A
+/// hidden window has no pass to wait for.
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+fn waits_for_pass(app: &mut GlyphCraftApp) -> bool {
+    let Some(ctx) = app.window.clone().filter(|ctx| crate::places::frame::left_behind(app, ctx).is_some()) else {
+        app.control.behind = None;
+        return false;
+    };
+    let now = now(app);
+    let since = *app.control.behind.get_or_insert(now);
+    if since.undrawn_until(now) {
+        return false;
+    }
+    ctx.request_repaint();
+    true
 }
 
 /// Whether a request may run now: not while something the person did a moment ago is still on its way through the window,

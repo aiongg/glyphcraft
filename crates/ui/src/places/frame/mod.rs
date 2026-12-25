@@ -66,7 +66,7 @@ use super::edit::asked::Wish;
 use super::edit::checks::repairs::Repairs;
 use super::edit::frame::{self as edit_frame, Dock, Handed};
 use super::edit::kern::groups::GoneWords;
-use super::kit::{self, Way};
+use super::kit::{self, Way, field};
 use super::shared::doc::Doc;
 use super::shared::ink::Ink;
 use super::shared::languages::Chosen;
@@ -77,6 +77,7 @@ use super::shared::store::{Store, View};
 use super::tokens::{Look, gap, size};
 use super::{Ask, Parts, Place, PlaceCx, PlaceDef, Press, Question, Reads, def};
 use super::{info, moved, used};
+use crate::app::about::About;
 use crate::app::{GlyphCraftApp, Msg, Preview, timing};
 
 craft::ui::words! {
@@ -285,7 +286,7 @@ pub struct Places {
     /// The repairs one pressed for in Checks.
     pub(in crate::places) repairs: Repairs,
     /// Replies on their way to the places that asked.
-    pub(crate) answers: Vec<(Question, Result<Value, String>)>,
+    answers: Vec<Answer>,
     /// The view models of the old window are read by something that shows, or a command from outside the places ran.
     pub old_models_due: bool,
     slots_made: u64,
@@ -723,9 +724,33 @@ impl Places {
         }
     }
 
-    /// Hands the replies that came to the places that asked for them.
+    /// Keeps the reply to `question` for the place that asked. `doc` is the font in front once the command had run, `None`
+    /// when it did not run.
+    pub(crate) fn answered(&mut self, question: Question, out: Result<Value, String>, doc: Option<u64>) {
+        self.answers.push(Answer { question, out, doc });
+    }
+
+    /// The font `doc` can't be shown: the replies over it count as refusals.
+    fn give_up(&mut self, doc: Option<u64>) {
+        for answer in self.answers.iter_mut().filter(|answer| answer.doc == doc) {
+            (answer.doc, answer.out) = (None, Err(GONE.into()));
+        }
+    }
+
+    /// Hands the replies that came to the places that asked for them. One over another font waits until that shows
+    /// ([`left_behind`]): what it names is chosen, opened or undone there. Once that font is closed the reply counts as a
+    /// refusal, so that nothing waits for it.
     fn deliver(&mut self, app: &mut GlyphCraftApp, ui: &Ui) {
-        for (question, out) in std::mem::take(&mut self.answers) {
+        let shown = self.doc.as_ref().map(|doc| doc.id);
+        let elsewhere = |answer: &Answer| answer.doc.is_some() && answer.doc != shown;
+        let is_open = |id: Option<u64>| app.session.documents().iter().any(|doc| Some(doc.id) == id);
+        let (later, now): (Vec<Answer>, Vec<Answer>) =
+            std::mem::take(&mut self.answers).into_iter().partition(|answer| elsewhere(answer) && is_open(answer.doc));
+        self.answers = later;
+        for answer in now {
+            let gone = elsewhere(&answer);
+            let Answer { question, out, .. } = answer;
+            let out = if gone { Err(GONE.into()) } else { out };
             if let Some(gone) = question.gone {
                 if out.is_ok() {
                     let words = gone.told(&Env::of(ui).words::<GoneWords>(), &app.tongue);
@@ -973,6 +998,15 @@ impl Places {
         std::iter::once(&mut self.first).chain(self.second.as_mut())
     }
 
+    /// Has the search and every place let go of what is of the font before.
+    fn another_font(&mut self) {
+        self.search.another_font();
+        for place in self.slots_mut().flat_map(|slot| slot.made.values_mut()) {
+            place.settle();
+            place.another_font();
+        }
+    }
+
     /// Reads the font again when it changed. Where every side stands goes along with it, before anything asks for that.
     pub fn read(&mut self, app: &mut GlyphCraftApp) {
         let other = self.doc.as_ref().map(|d| d.id) != app.session.active().map(|d| d.id);
@@ -983,6 +1017,9 @@ impl Places {
         let old = std::mem::replace(&mut self.doc, doc);
         if other {
             self.store = Rc::default();
+            if old.is_some() {
+                self.another_font();
+            }
         }
         match self.doc.clone() {
             None => self.rows = Rows::default(),
@@ -1044,8 +1081,73 @@ struct Now {
     passes: bool,
 }
 
-/// Shows the window for one frame. The state is taken out of the app for the pass, so places can be lent both.
+/// The reply to what a place asked, on its way there.
+struct Answer {
+    question: Question,
+    out: Result<Value, String>,
+    /// The font it is about.
+    doc: Option<u64>,
+}
+
+/// The reply over a font that shows no more.
+const GONE: &str = "the font does not show any more";
+
+/// Shows the window for one frame.
+///
+/// A field gives what is typed in it only while it shows, and a place takes the reply to its command only over the font it
+/// gave it for. So when another font came to the front before that, as a script can bring it, the window shows the font of
+/// before for one more pass. A value that a place enters by a command it wants the reply of takes two, and the font of before
+/// may be seen for a moment.
 pub fn show(app: &mut GlyphCraftApp, ui: &mut Ui) {
+    let ctx = ui.ctx().clone();
+    let (Some(behind), Some(came)) = (left_behind(app, &ctx), About::active(&app.session)) else { return pass(app, ui) };
+    if !bring(app, &behind) {
+        field::typing_over(&ctx);
+        if let Some(places) = &mut app.places {
+            places.give_up(behind.font());
+        }
+        return pass(app, ui);
+    }
+    field::enter_typed(&ctx);
+    pass(app, ui);
+    field::typing_over(&ctx);
+    // What was entered and pressed in the pass runs now. It may bring another font to the front, which then stays there.
+    app.drain();
+    if app.session.active().map(|doc| doc.id) == behind.font() {
+        bring(app, &came);
+    }
+    ctx.request_discard("the font of before, for what was under way in it");
+    ctx.request_repaint();
+}
+
+/// An open font behind the one in front for which something is typed and not entered, or a reply waits for its place.
+pub(crate) fn left_behind(app: &GlyphCraftApp, ctx: &egui::Context) -> Option<About> {
+    // No other font comes to the front during a change.
+    if app.session.interaction().is_some() {
+        return None;
+    }
+    let front = app.session.active()?.id;
+    let typed = field::types(ctx);
+    // A pass over another font would end the typing in this one.
+    if typed == Some(front) {
+        return None;
+    }
+    let replies = app.places.as_ref()?.answers.iter().filter_map(|answer| answer.doc);
+    let open = |id: u64| app.session.documents().iter().find(|doc| doc.id == id);
+    let doc = typed.into_iter().chain(replies).filter(|id| *id != front).find_map(open)?;
+    Some(About::Font { id: doc.id, title: doc.title.clone() })
+}
+
+/// Brings the font to the front after all that was posted before, with the models of the window. Answers whether it is there.
+fn bring(app: &mut GlyphCraftApp, about: &About) -> bool {
+    app.sent.push(Msg::Show(about.clone()));
+    // Not `drain_frame`: a save that waits for a frame would hold this back too.
+    app.drain();
+    app.session.active().map(|doc| doc.id) == about.font()
+}
+
+/// One pass of the window. The state is taken out of the app for it, so places can be lent both.
+fn pass(app: &mut GlyphCraftApp, ui: &mut Ui) {
     let Some(mut places) = app.places.take() else { return };
     app.view.between = places.between();
     let begun = timing::clock();
@@ -1053,6 +1155,7 @@ pub fn show(app: &mut GlyphCraftApp, ui: &mut Ui) {
     places.give_left(app);
     let repaired = timing::time("repairs", || places.repairs.poll(app, ui));
     timing::time("read", || places.read(app));
+    field::shows(ui.ctx(), places.doc.as_ref().map(|doc| doc.id));
     timing::time("renew", || places.store.renew(&mut app.session, places.held_places()));
     // What a place says of a command it asked for stands in the place of the command's own notice; a failure is said as the
     // window words it.
@@ -1076,7 +1179,7 @@ pub fn show(app: &mut GlyphCraftApp, ui: &mut Ui) {
         place: places.active().place,
         font: app.session.active().map(|doc| (doc.id, doc.revision)),
         looks: places.looks(),
-        ran: app.sent.is_empty(),
+        ran: crate::app::front::is_idle(app),
         waits: searching,
     };
     if used::begin(ui.ctx(), now) {
@@ -1127,7 +1230,7 @@ pub fn show(app: &mut GlyphCraftApp, ui: &mut Ui) {
         ctx.request_discard("letters of a weight between masters");
         ctx.request_repaint();
     }
-    if !app.sent.is_empty() {
+    if !crate::app::front::is_idle(app) {
         ctx.request_repaint();
     }
     if let (Some(a), Some(b)) = (begun, timing::clock()) {
@@ -1527,7 +1630,7 @@ pub fn menus_read(app: &mut GlyphCraftApp) {
 /// Commands are about to run. While Edit shows beside the place that has the keys, the old window shows Edit's letter;
 /// for the commands it shows what that other place has chosen. What it shows then, when that took a change.
 pub(crate) fn take_old_window(app: &mut GlyphCraftApp) -> Option<Shown> {
-    if !app.sent.iter().any(|msg| msg.command_id().is_some()) {
+    if !crate::app::front::waiting(app).any(|msg| msg.command_id().is_some()) {
         return None;
     }
     let places = app.places.take()?;
@@ -1647,6 +1750,8 @@ fn run(places: &mut Places, app: &mut GlyphCraftApp, command: CommandRef) {
     app.fire(command);
 }
 
+#[cfg(test)]
+mod fonts_tests;
 #[cfg(test)]
 mod keys_tests;
 #[cfg(test)]

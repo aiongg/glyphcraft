@@ -61,6 +61,9 @@ pub struct ParamChoice {
     pub kind: String,
 }
 
+/// The picker's row in the table of dialogs.
+pub(super) const NAME: &str = "parameterPicker";
+
 /// The picker: what it adds to, the search, the parameters it lists and the selected ones (positions in `choices`).
 pub struct ParameterPicker {
     id: DialogId,
@@ -197,6 +200,8 @@ pub fn run(host: &mut DialogHost, app: &mut GlyphCraftApp) {
         host.open(picker);
     }
     if let Some((project, instances)) = app.view.project.picker.take() {
+        // Its answer names the project.
+        app.dialog_fonts.forget(NAME);
         host.open(ParameterPicker::for_project(project, instances));
     }
     if let Some(picker) = host.get_mut::<ParameterPicker>()

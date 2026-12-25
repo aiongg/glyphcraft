@@ -7,7 +7,8 @@ use glyphcraft_model::{Component, Instance, Node, NodeKind, Path, PerAxis, Shape
 use serde_json::json;
 
 use crate::places::testing::{
-    chord, drag, drag_with_space, element, enter, go, hover, key, masters, numbers, pinch, rect, said, sides, started, steps, swipe, two_axes,
+    chord, drag, drag_with_space, element, enter, go, hover, key, masters, numbers, open_beside, pinch, rect, said, sides, started, steps, swipe,
+    two_axes,
 };
 use crate::testing::TestApp;
 
@@ -288,6 +289,31 @@ fn a_place_can_ask_for_the_problems_of_some_glyphs() {
     fix(&mut t);
     t.frames(20);
     assert_eq!((named(&mut t, "Different start node"), named(&mut t, "Show All")), (1, 0));
+}
+
+/// The problems asked for are of one font. Another one shows all of its own, also when Masters was behind another place as
+/// that font came to the front.
+#[test]
+fn another_font_shows_all_its_problems() {
+    for behind in [false, true] {
+        let mut t = started();
+        let bold = masters(&t.app.session)[1].clone();
+        for glyph in ["h", "o"] {
+            t.app.session.execute("path.makeNodeFirst", &json!({"glyph": glyph, "layer": bold, "point": [0, 2]})).unwrap();
+        }
+        open_beside(&mut t);
+        go(&mut t, json!({"place": "weights", "view": "masters", "glyph": "o", "problems": ["o"], "master": bold}));
+        t.frames(20);
+        assert_eq!(named(&mut t, "Different start node"), 1);
+        if behind {
+            go(&mut t, json!({"place": "edit"}));
+        }
+        t.ok("engine.execute", json!({"command": "document.activate", "params": {"index": 1}}));
+        // Without a glyph: one that is asked for would bring the other rows back by itself.
+        go(&mut t, json!({"place": "weights", "view": "masters"}));
+        t.frames(20);
+        assert_eq!((named(&mut t, "Different start node"), named(&mut t, "Show All")), (2, 0), "behind: {behind}");
+    }
 }
 
 #[test]

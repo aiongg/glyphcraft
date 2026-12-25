@@ -293,8 +293,7 @@ fn shell(id: &str, params: Value) -> Msg {
     Msg::Shell(CommandRef::with_params(id, params))
 }
 
-/// Opens the audit and Match Kerning dialogs the shell commands asked for, takes each new report into the open
-/// audit dialog, and posts what their buttons ask.
+/// Opens the audit dialog the shell command asked for, takes each new report into it, and posts what its buttons ask.
 pub fn run(host: &mut DialogHost, app: &mut GlyphCraftApp) {
     if host.take::<AuditDialog>().is_some() {
         app.view.kerning.audit = None;
@@ -311,7 +310,10 @@ pub fn run(host: &mut DialogHost, app: &mut GlyphCraftApp) {
     if let Some(params) = host.get_mut::<AuditDialog>().and_then(|d| d.request.take()) {
         app.sent.push(shell("dialog.auditKerningExceptions", params));
     }
+}
 
+/// The same for Match Kerning: its question, and the summary once it ran.
+pub fn run_match(host: &mut DialogHost, app: &mut GlyphCraftApp) {
     if let Some(answer) = host.take::<MatchDialog>() {
         match answer {
             DialogResult::Ok(params) => app.sent.push(shell("dialog.matchKerning", params)),

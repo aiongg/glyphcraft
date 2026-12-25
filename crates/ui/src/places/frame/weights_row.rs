@@ -201,8 +201,8 @@ fn strip(ui: &mut Ui, rect: Rect, bad: &[Bad], at: Option<&[f64]>, made: &dyn Pl
     let mut used: Vec<String> = ui.data(|d| d.get_temp(used_id)).unwrap_or_default();
     let tags: Vec<&str> = list.iter().map(|axis| axis.scale.tag.as_str()).collect();
     let stops: Vec<usize> = list.iter().map(|axis| axis.stops.len()).collect();
-    // While something is dragged every axis stays where it is: the row can have more weights at another width.
-    let shown_id = cx.slot.with("axes shown");
+    // While something is dragged every axis of the font stays where it is: the row can have more weights at another width.
+    let shown_id = cx.slot.with(("axes shown", doc.id));
     let still = ui.data(|d| d.get_temp::<(f32, usize, Shown)>(shown_id)).filter(|_| ui.input(|i| i.pointer.any_down()));
     let still = still.filter(|(width, count, _)| *width == rect.width() && *count == list.len());
     let shown = still.map_or_else(|| Shown::of(&stops, &rank(&tags, &used), rect.width()), |(_, _, shown)| shown);

@@ -833,10 +833,14 @@ pub fn run(host: &mut DialogHost, app: &mut GlyphCraftApp) {
         return;
     };
     app.view.kerning.batch_open = Some(dialog.kind);
-    match dialog.request.take() {
-        Some(Ask::Preview) => dialog.preview(app),
-        Some(Ask::Apply) => dialog.apply(app),
-        None => {}
+    let Some(request) = dialog.request.take() else { return };
+    if let Err(error) = super::fonts::act(app) {
+        dialog.note = error;
+        return;
+    }
+    match request {
+        Ask::Preview => dialog.preview(app),
+        Ask::Apply => dialog.apply(app),
     }
 }
 
@@ -911,6 +915,29 @@ mod tests {
         shell(&mut app, "kerning.loadPairList", json!({"text": "o c\nc T\n", "list": "pairs"}));
         s.source = Source::List;
         assert_eq!(pairs(&mut app, Batch::AutoKern, &s).unwrap(), named(&[("o", "c"), ("c", "T")]));
+    }
+
+    /// The rows chosen in the Kerning window are parked with their font. A press in the dialog of that font takes them, not
+    /// those of the font in front.
+    #[test]
+    fn a_press_takes_the_rows_of_the_dialogs_font() {
+        use crate::dialogs::fonts;
+        let mut app = app();
+        let twin = glyphcraft_model::Font::clone(app.session.font().unwrap());
+        app.session.add_document(twin, None).unwrap();
+        app.session.execute("document.activate", &json!({"index": 0})).unwrap();
+        app.drain();
+        shell(&mut app, "window.kerning", json!({"select": [{"left": "T", "right": "@o"}]}));
+        shell(&mut app, "dialog.autoKern", json!({}));
+        app.sent.push(Msg::run("document.activate", json!({"index": 1})));
+        app.drain();
+        app.status.clear();
+        shell(&mut app, "window.kerning", json!({"select": [{"left": "A", "right": "V"}]}));
+        let taken = fonts::with(&mut app, "kerningBatch", |app| {
+            fonts::act(app)?;
+            pairs(app, Batch::AutoKern, &Settings::default())
+        });
+        assert_eq!(taken.unwrap().unwrap(), named(&[("T", "@o")]));
     }
 
     /// Kern to Distance previews without storing; Apply stores the ticked rows in one undo step and leaves the unticked

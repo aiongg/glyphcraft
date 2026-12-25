@@ -539,6 +539,10 @@ impl Place for Info {
         self.go(&Where::read(at), cx);
     }
 
+    fn another_font(&mut self) {
+        self.fields.another_font();
+    }
+
     fn answer(&mut self, tag: &'static str, out: &Result<Value, String>, _: &mut PlaceCx<'_>) {
         if tag == FIELD {
             self.fields.answer(out);

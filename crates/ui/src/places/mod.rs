@@ -337,6 +337,11 @@ pub trait Place {
     /// behind it; a drag that goes on with the button held must not begin again.
     fn settle(&mut self) {}
 
+    /// Another font is in front: what is chosen, open or typed here for the one before, by a name, an id or a number, is let go
+    /// of. Every place that was made is told, also one that does not show, after [`Place::settle`] and before it reads the
+    /// font. What the place keeps for each font by its document stays.
+    fn another_font(&mut self) {}
+
     /// Its slot shows another place now. What works for it on other threads can stop until it shows again.
     fn hidden(&mut self) {}
 
