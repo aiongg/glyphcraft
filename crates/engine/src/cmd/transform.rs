@@ -1162,7 +1162,7 @@ fn run_jobs(
     settings: Option<&Transformations>,
 ) -> Result<Ran> {
     let step = if settings.is_some_and(|t| t.exact) { 0.0 } else { grid(s.font()?) };
-    let data = if matches!(origin, Origin::Metric(_)) { s.glyph_data().ok() } else { None };
+    let data = s.glyph_data()?;
     s.edit(label, |font| {
         // The image alone, when it is given without target lists.
         let chosen = |t: &Targets, r: &ResolvedTargets<'_>| -> Result<Selection> {
@@ -1176,7 +1176,7 @@ fn run_jobs(
             let origin = match glyph_origin {
                 Some((name, o)) if name == t.glyph => o,
                 _ => {
-                    let o = origin_for(origin, font, data.as_deref(), &t.glyph);
+                    let o = origin_for(origin, font, Some(&data), &t.glyph);
                     glyph_origin = Some((t.glyph.as_str(), o));
                     o
                 }
@@ -1237,7 +1237,7 @@ fn run_jobs(
             relink(font, p, t, mirrored.turns, &mut relinks)?;
             // A run over `glyphs` changes the letters the components show as well, and alignment places them on those.
             if m != Affine::IDENTITY && p.get("glyph").is_some() {
-                freed.extend(leave_where_put(font, t, &sel.shapes)?);
+                freed.extend(leave_where_put(font, &data, t, &sel.shapes)?);
             }
             if !mirrored.inexact.is_empty() {
                 inexact.push(json!({"glyph": t.glyph, "layer": t.resolve(font)?.layer.id, "hints": mirrored.inexact}));
@@ -1803,11 +1803,12 @@ pub(super) fn arrange(s: &mut Session, p: &Params, label: &str, how: Arrange) ->
         return Ok(json!({"glyph": t.glyph, "moved": 0, "message": message}));
     }
     let (plan, more) = matched(p, font, &t, |t, r| movable(t, r.parts, r.master).map(|_| ()))?;
+    let data = s.glyph_data()?;
     let (moved, freed) = s.edit(label, |font| {
-        let (moved, own) = line_up(font, p, &t, how)?;
+        let (moved, own) = line_up(font, &data, p, &t, how)?;
         let mut freed: Vec<Value> = own.into_iter().collect();
         for t in &more {
-            freed.extend(line_up(font, p, t, how)?.1);
+            freed.extend(line_up(font, &data, p, t, how)?.1);
         }
         Ok((moved, freed))
     })?;
@@ -1835,7 +1836,7 @@ fn area_of(font: &Font, r: &ResolvedTargets, to: To, own: Rect) -> Rect {
 
 /// Puts the objects `t` names on its layer in the order `how`. Returns how many moved, and the components taken out of
 /// automatic alignment for it.
-fn line_up(font: &mut Font, p: &Params, t: &Targets, how: Arrange) -> Result<(usize, Option<Value>)> {
+fn line_up(font: &mut Font, data: &GlyphData, p: &Params, t: &Targets, how: Arrange) -> Result<(usize, Option<Value>)> {
     let step = grid(font);
     let (units, shifts, master, width) = {
         let r = t.resolve(font)?;
@@ -1875,7 +1876,7 @@ fn line_up(font: &mut Font, p: &Params, t: &Targets, how: Arrange) -> Result<(us
         }
     }
     let shapes = units.iter().flat_map(|u| u.sel.shapes.iter().copied()).collect();
-    Ok((moved, leave_where_put(font, t, &shapes)?))
+    Ok((moved, leave_where_put(font, data, t, &shapes)?))
 }
 
 fn align_left(s: &mut Session, v: &Value) -> Result<Value> {
@@ -1932,15 +1933,16 @@ pub(super) fn align_selection_as(s: &mut Session, v: &Value, command: &'static s
     };
     let origin = parse_origin(&p, Origin::Box(BoxPoint::Center))?;
     let plan = Plan::of(s.font()?, &p, &t)?;
+    let data = s.glyph_data()?;
     let reply = s.edit(&undo_label(&p, "Align Selection"), |font| {
-        let reply = align_in(font, &p, &t, axis, origin)?;
+        let reply = align_in(font, &data, &p, &t, axis, origin)?;
         if let Some(plan) = &plan {
             let axis = match reply.get("axis").and_then(Value::as_str) {
                 Some("x") => AlignAxis::X,
                 Some(_) => AlignAxis::Y,
                 None => axis,
             };
-            plan.apply_targets(font, &p, &t, |font, at| align_in(font, &p, at, axis, origin).map(|_| ()))?;
+            plan.apply_targets(font, &p, &t, |font, at| align_in(font, &data, &p, at, axis, origin).map(|_| ()))?;
         }
         Ok(reply)
     })?;
@@ -1948,8 +1950,8 @@ pub(super) fn align_selection_as(s: &mut Session, v: &Value, command: &'static s
 }
 
 /// Align Selection on the layer `t` names. Returns the reply.
-fn align_in(font: &mut Font, p: &Params, t: &Targets, axis: AlignAxis, origin: Origin) -> Result<Value> {
-    if let Some(out) = super::anchor::align_special(font, p, t)? {
+fn align_in(font: &mut Font, data: &GlyphData, p: &Params, t: &Targets, axis: AlignAxis, origin: Origin) -> Result<Value> {
+    if let Some(out) = super::anchor::align_special(font, data, p, t)? {
         return Ok(out);
     }
     let step = grid(font);

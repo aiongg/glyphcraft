@@ -103,6 +103,31 @@ fn alignment_reads_what_a_mark_is_from_the_documents_data() {
         let letter = s.font().unwrap().glyph("zzletter").unwrap().clone();
         let Some(Shape::Component(hat)) = letter.layers[0].shapes.get(1) else { panic!("{letter:?}") };
         assert_eq!(hat.affine().as_coeffs()[4..], [x, 0.0], "with a file: {}", file.is_some());
+        // Slanted about the baseline, a part that attaches by an anchor above it would be moved by alignment, and one that
+        // stands beside the letter would not.
+        let slant = json!({"glyph": "zzletter", "shapes": [1], "angle": 10, "origin": "baseline"});
+        let freed = run(&mut s, "transform.slantRight", slant).get("freed").map(|freed| freed[0]["components"].clone());
+        assert_eq!(freed, file.is_none().then(|| json!([1])));
+    }
+}
+
+/// The slant for one script applies to a letter whose script only the file beside the source gives.
+#[test]
+fn align_selection_leans_by_the_script_from_the_documents_data() {
+    let own = br#"<glyphData><glyph name="zzletter" unicode="E300" category="Letter" script="cyrillic"/></glyphData>"#;
+    for (file, x) in [(None, 100.0), (Some(&own[..]), 100.0 + 500.0 * 10f64.to_radians().tan())] {
+        let mut s = Session::with_document();
+        if let Some(file) = file {
+            assert!(s.set_source_glyph_data(&[("GlyphData.xml", file)]).unwrap().is_empty());
+        }
+        set_param(&mut s, "italicAngle", Plist::String(Str::new("cyrillic: 10")));
+        s.edit("letter", |f| Ok(f.add_glyph("zzletter", vec![], 600.0)?)).unwrap();
+        let nodes = json!([{"x": 100, "y": 0}, {"x": 300, "y": 0}, {"x": 300, "y": 100}]);
+        run(&mut s, "path.addPath", json!({"glyph": "zzletter", "nodes": nodes}));
+        run(&mut s, "anchor.add", json!({"glyph": "zzletter", "name": "top", "x": 0, "y": 500}));
+        let out = run(&mut s, "path.alignSelection", json!({"glyph": "zzletter", "anchors": ["top"], "points": [[0, 0]]}));
+        let got = out["x"].as_f64().unwrap();
+        assert!((got - x).abs() <= 0.5, "with a file: {}: {got}", file.is_some());
     }
 }
 
