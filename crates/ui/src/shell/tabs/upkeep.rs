@@ -182,6 +182,7 @@ pub(crate) fn after_command(app: &mut GlyphCraftApp, id: &str, params: &Value, r
         Some((was, old)) if was == doc && !switched && !Arc::ptr_eq(&old, &font) => old,
         _ => return,
     };
+    crate::shell::text_preview::follow_styles(&mut app.view.text_preview, &old, &font);
     for (from, to) in renames(id, params, reply) {
         if from != to {
             app.view.tabs.renamed.note(doc, &from, &to);

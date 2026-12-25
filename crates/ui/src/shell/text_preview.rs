@@ -511,6 +511,20 @@ pub fn shown_master(font: &Font, view: &ViewState) -> Option<String> {
     super::masters::current_master(font, &view.layers).map(|m| m.id.clone())
 }
 
+/// After a command changed `old` into `new`: a chosen style whose name is gone goes on with the style that draws its
+/// master now, so a rename keeps the choice; without that master it is the current master.
+pub(crate) fn follow_styles(state: &mut TextPreviewState, old: &Font, new: &Font) {
+    let Some(name) = &state.style else { return };
+    let list = styles(new);
+    if list.iter().any(|s| s.name == *name) {
+        return;
+    }
+    let master = styles(old).into_iter().find(|s| s.name == *name).map(|s| s.master);
+    if let Some(master) = master {
+        state.style = list.into_iter().find(|s| s.master == master).map(|s| s.name);
+    }
+}
+
 /// Whether the Text Preview panel shows.
 pub fn shows(view: &ViewState) -> bool {
     view.panel_shows(PanelId::TextPreview)
