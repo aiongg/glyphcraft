@@ -170,6 +170,9 @@ craft::ui::words! {
         color_height: "glyphcraftPrefs.colorHeight" = "Height lines";
         color_back: "glyphcraftPrefs.colorBack" = "Background";
         color_other: "glyphcraftPrefs.colorOther" = "Other layers";
+        /// The captions of the two fields of a group of sample texts.
+        group_name: "glyphcraftPrefs.groupName" = "Name";
+        per_line: "glyphcraftPrefs.perLine" = "One text per line";
         /// `{color}` and `{set}`: what one color field is called.
         in_set: template "glyphcraftPrefs.inSet" = "{color} ({set})";
     }

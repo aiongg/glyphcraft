@@ -19,7 +19,7 @@ use std::sync::Arc;
 use craft::behavior::{Selection, SelectionChange, keyed};
 use craft::ui::buttons::Button;
 use craft::ui::contract::{
-    Bind, CollectionEvent, Entry as Choice, Props as _, SelectMode, Show as _, ShowCollection as _, ShowContainer as _, Sizing,
+    Bind, CollectionEvent, Entry as Choice, FieldLayout, Props as _, SelectMode, Show as _, ShowCollection as _, ShowContainer as _, Sizing,
 };
 use craft::ui::display::{Shade, Text};
 use craft::ui::form::{Field, FieldGroup, Help};
@@ -37,6 +37,7 @@ use serde_json::{Value, json};
 
 use crate::app::tongue::Tongue;
 use crate::app::{GlyphCraftApp, Msg};
+use crate::places::kit::Way;
 use crate::places::shared::language_list::{self, Finder, Listing, key_of};
 use crate::places::shared::languages::First;
 
@@ -48,6 +49,8 @@ const LIST_ROWS: u16 = 8;
 const LINES: usize = 5;
 /// Most characters the field with the letters takes: more than the longest alphabet, with a space after each letter.
 const MAX_TEXT: usize = 400_000;
+/// The least width in which the two names stand side by side.
+const SIDE_BY_SIDE: f32 = 260.0;
 /// Longest text one searches for.
 const MAX_SEARCH: usize = 64;
 
@@ -68,6 +71,8 @@ craft::ui::words! {
         restore_tip: "glyphcraftLanguages.restoreTip" = "The language as it came with GlyphCraft";
         name: "glyphcraftLanguages.name" = "Name";
         own_name: "glyphcraftLanguages.ownName" = "Name in the Language";
+        /// The caption of the field for the name in the language, where captions stand above the fields.
+        own_name_short: "glyphcraftLanguages.ownNameShort" = "Own name";
         script: "glyphcraftLanguages.script" = "Script";
         letters: "glyphcraftLanguages.letters" = "Letters";
         letters_help: "glyphcraftLanguages.lettersHelp" = "Every letter it needs, with spaces between them";
@@ -184,7 +189,7 @@ pub fn section(ui: &mut Ui, model: &LanguagesModel, sent: &mut Vec<Msg>) {
         add_remove(ui, model, shown, &words, sent);
         bring_back(ui, model, shown, &words, sent);
     });
-    contents(ui, model, shown, sent);
+    contents(ui, model, shown, false, sent);
 }
 
 /// What the letters are for.
@@ -277,11 +282,12 @@ pub(super) fn bring_back(ui: &mut Ui, model: &LanguagesModel, shown: Option<usiz
     }
 }
 
-/// The names, the script, the letters and the marks of the language at `shown`.
-pub(super) fn contents(ui: &mut Ui, model: &LanguagesModel, shown: Option<usize>, sent: &mut Vec<Msg>) {
+/// The names, the script, the letters and the marks of the language at `shown`; `above`: as the window with places has
+/// them, each caption above its control and the two names side by side.
+pub(super) fn contents(ui: &mut Ui, model: &LanguagesModel, shown: Option<usize>, above: bool, sent: &mut Vec<Msg>) {
     let words = Env::of(ui).words::<LanguagesWords>();
     if let Some(language) = shown.and_then(|at| model.languages.get(at)) {
-        fields(ui, model, language, &words, sent);
+        fields(ui, model, language, &words, above, sent);
     }
 }
 
@@ -320,8 +326,9 @@ fn list(ui: &mut Ui, model: &LanguagesModel, places: &[usize], shown: Option<usi
     }
 }
 
-/// The names, the script, the letters and the marks of the shown language.
-fn fields(ui: &mut Ui, model: &LanguagesModel, language: &Entry, words: &LanguagesWords, sent: &mut Vec<Msg>) {
+/// The names, the script, the letters and the marks of the shown language. With `above` the fields explain themselves
+/// by what they hold, so no line stands under them.
+fn fields(ui: &mut Ui, model: &LanguagesModel, language: &Entry, words: &LanguagesWords, above: bool, sent: &mut Vec<Msg>) {
     let id = language.id.as_str();
     let mut set = |key: &str, value: Value| {
         let mut params = json!({ "language": id });
@@ -333,25 +340,44 @@ fn fields(ui: &mut Ui, model: &LanguagesModel, language: &Entry, words: &Languag
     let (letters, t) = (letters_of(language), Tongue::of(ui));
     let letters_text = letters.iter().map(String::as_str).collect::<Vec<_>>().join(" ");
     let _ = FieldGroup::new(words.languages.clone()).id_salt("language fields").show(ui, |ui, _| {
-        let name = line(ui, &words.name, &language.name, ("language name", id));
+        let (mut name, mut own_name) = (None, None);
+        let mut english = |ui: &mut Ui| name = line(ui, &words.name, &language.name, ("language name", id), above);
+        let caption = if above { &words.own_name_short } else { &words.own_name };
+        let mut native = |ui: &mut Ui| own_name = line(ui, caption, &language.own_name, ("language own name", id), above);
+        let room = ui.available_width();
+        if above && room.is_finite() && room >= SIDE_BY_SIDE {
+            let turns = Way::of(ui.max_rect()).turns();
+            ui.columns(2, |halves| {
+                if let [left, right] = halves {
+                    let (first, second) = if turns { (right, left) } else { (left, right) };
+                    english(first);
+                    native(second);
+                }
+            });
+        } else {
+            english(ui);
+            native(ui);
+        }
         if let Some(name) = name.filter(|name| !name.trim().is_empty() && name.trim() != language.name) {
             set("name", json!(name.trim()));
         }
-        let own_name = line(ui, &words.own_name, &language.own_name, ("language own name", id));
         if let Some(name) = own_name.filter(|name| name.trim() != language.own_name) {
             set("ownName", json!(name.trim()));
         }
         let scripts: Vec<Choice<String>> = model.scripts.iter().map(|(id, name)| Choice::new(id.clone(), t.name(name).into_owned())).collect();
         let mut script = None;
-        Field::new(words.script.clone()).show(ui, |ui, _| {
+        field(&words.script, above).show(ui, |ui, _| {
             let select = Select::new(words.script.clone(), Bind::given(language.script.clone()), &scripts).id_salt(("language script", id));
+            let select = if above { select.sizing(Sizing::FillWidth) } else { select };
             script = select.show(ui).events.committed().cloned();
         });
         if let Some(script) = script.filter(|script| *script != language.script) {
             set("script", json!(script));
         }
         let mut typed = None;
-        Field::new(words.letters.clone()).help(Help::Text(words.letters_help.clone())).show(ui, |ui, _| {
+        let letters_field = field(&words.letters, above);
+        let letters_field = if above { letters_field } else { letters_field.help(Help::Text(words.letters_help.clone())) };
+        letters_field.show(ui, |ui, _| {
             let field = TextField::new(words.letters.clone(), Bind::given(letters_text.clone())).lines(LINES).limit(MAX_TEXT);
             typed = field.id_salt(("language letters", id)).sizing(Sizing::FillWidth).show(ui).events.committed().cloned();
         });
@@ -360,7 +386,9 @@ fn fields(ui: &mut Ui, model: &LanguagesModel, language: &Entry, words: &Languag
         }
         let text = marks_text(&language.marks);
         let mut typed = None;
-        Field::new(words.marks.clone()).help(Help::Text(words.marks_help.clone())).show(ui, |ui, _| {
+        let marks_field = field(&words.marks, above);
+        let marks_field = if above { marks_field } else { marks_field.help(Help::Text(words.marks_help.clone())) };
+        marks_field.show(ui, |ui, _| {
             let field = TextField::new(words.marks.clone(), Bind::given(text.clone())).limit(MAX_TEXT);
             typed = field.id_salt(("language marks", id)).sizing(Sizing::FillWidth).show(ui).events.committed().cloned();
         });
@@ -372,11 +400,18 @@ fn fields(ui: &mut Ui, model: &LanguagesModel, language: &Entry, words: &Languag
     });
 }
 
+/// A field named `label`, its caption over its control when `above`.
+fn field<'a>(label: &Label, above: bool) -> Field<'a> {
+    let field = Field::new(label.clone());
+    if above { field.layout(FieldLayout::Above) } else { field }
+}
+
 /// A name with its label; what was typed there, once it is entered.
-fn line(ui: &mut Ui, label: &Label, held: &str, salt: (&str, &str)) -> Option<String> {
+fn line(ui: &mut Ui, label: &Label, held: &str, salt: (&str, &str), above: bool) -> Option<String> {
     let mut typed = None;
-    Field::new(label.clone()).show(ui, |ui, _| {
+    field(label, above).show(ui, |ui, _| {
         let field = TextField::new(label.clone(), Bind::given(held.to_string())).limit(MAX_NAME_CHARS).id_salt(salt);
+        let field = if above { field.sizing(Sizing::FillWidth) } else { field };
         typed = field.show(ui).events.committed().cloned();
     });
     typed
