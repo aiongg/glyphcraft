@@ -580,7 +580,7 @@ fn add(s: &mut Session, v: &Value) -> Result<Value> {
     let axes = opt_axes(&p, s.font()?)?;
     s.edit("Add Instance", |font| {
         if font.instances.len() >= MAX_INSTANCES {
-            return Err(p.bad(format!("a font holds at most {MAX_INSTANCES} export entries")));
+            return Err(p.bad(format!("a font holds at most {MAX_INSTANCES} instances and variable font settings")));
         }
         let none = PerAxis::default();
         let start = font.masters.first().map_or(&none, |m| &m.location);
@@ -610,7 +610,7 @@ fn duplicate(s: &mut Session, v: &Value) -> Result<Value> {
     let to = p.opt_int("to", 0, count)?.and_then(|n| usize::try_from(n).ok());
     s.edit("Duplicate Instance", |font| {
         if font.instances.len().saturating_add(originals.len()) > MAX_INSTANCES {
-            return Err(p.bad(format!("a font holds at most {MAX_INSTANCES} export entries")));
+            return Err(p.bad(format!("a font holds at most {MAX_INSTANCES} instances and variable font settings")));
         }
         let mut taken: HashSet<String> = font.instances.iter().map(|i| target::instance_name(i).to_string()).collect();
         let mut numbers: HashMap<String, usize> = HashMap::new();

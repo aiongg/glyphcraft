@@ -748,15 +748,15 @@ pub(crate) fn losses(glyphs: &[std::sync::Arc<glyphcraft_model::Glyph>], version
     let what = [
         "the identifiers of paths and nodes",
         "the identifiers of components",
-        "the colours and identifiers of anchors",
+        "the colors and identifiers of anchors",
         "tangent nodes, written as smooth",
         "node locks and orientations",
         "the paths' drawing attributes",
-        "the paths' conic gradients, extend modes, gradient radii and colours finer than 8 bits",
+        "the paths' conic gradients, extend modes, gradient radii and colors finer than 8 bits",
         "stroke positions given as expressions, written without conversion to the version 3 convention",
         "the nodes' higher-order interpolation curves",
         "the components' drawing attributes",
-        "the components' conic gradients, extend modes, gradient radii and colours finer than 8 bits",
+        "the components' conic gradients, extend modes, gradient radii and colors finer than 8 bits",
         "the forced axes of axis-aligned caps",
         if version == 2 {
             "intersecting masks, left out with the other drawing attributes"

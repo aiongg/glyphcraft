@@ -513,7 +513,7 @@ pub fn read(text: &str) -> Result<KerningText, ReadError> {
             [(kb, "vmetrics"), _, _, _, ..] => return Err(bad(*kb, format!("a vmetrics line has 10 fields, this one has {}", fields.len()))),
             [(kb, "metrics"), ..] => return Err(bad(*kb, format!("a metrics line has 8 fields, this one has {}", fields.len()))),
             [(kb, "group"), ..] => return Err(bad(*kb, "a group line needs a side, a name and at least one member".into())),
-            _ => return Err(bad(start, format!("a line with {} fields is not a pair (left, right, value)", fields.len()))),
+            _ => return Err(bad(start, format!("a pair line has 3 fields (left, right, value), this one has {}", fields.len()))),
         }
     }
     Ok(doc)
@@ -807,8 +807,8 @@ mod tests {
             ("a\t\t1", "empty"),
             ("\tb\t1", "empty"),
             ("a\tb", "not a line kind"),
-            ("a", "1 fields"),
-            ("a\tb\tc\td", "4 fields"),
+            ("a", "3 fields (left, right, value), this one has 1"),
+            ("a\tb\tc\td", "3 fields (left, right, value), this one has 4"),
             ("metrics\ta\tb\tc", "8 fields"),
             ("group\tleft\tg\t", "empty"),
             ("group\tmiddle\tg\ta", "left, right"),

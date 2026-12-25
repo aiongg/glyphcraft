@@ -965,7 +965,7 @@ fn undo_takes_back_proposed_places_before_anything_else() {
 fn styles_take_even_steps_when_one_agrees() {
     let mut t = styles_of_l();
     click(&mut t, "Same units");
-    assert!(said(&mut t).to_string().contains("even already"));
+    assert!(said(&mut t).to_string().contains("already even"));
     click(&mut t, "Same ratio");
     click(&mut t, "Keep Current Positions");
     assert!(!shows(&mut t, "Use These Positions"));
@@ -1481,7 +1481,7 @@ fn the_weight_axis_goes_with_its_styles() {
     let font = t.app.session.font().unwrap();
     assert_eq!((font.axes.len(), font.masters.len(), font.instances.len()), (0, 1, 0));
     // n, o, h, H and the box of `.notdef` were drawn in Bold.
-    assert!(said(&mut t).to_string().contains("5 drawings of Bold are gone. Undo brings them back."));
+    assert!(said(&mut t).to_string().contains("5 drawings of Bold deleted. Press Undo to restore."));
     assert_eq!(steps(&t), before + 1);
 }
 

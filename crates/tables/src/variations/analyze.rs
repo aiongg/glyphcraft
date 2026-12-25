@@ -950,7 +950,7 @@ pub fn check_reachable(font: &SfntFont, target: &[(Tag, f64)], units: Space, tol
         return Err(TablesError::BadOptions("the tolerance must be a finite number, 0 or more".into()));
     }
     if units == Space::Mapped {
-        return Err(TablesError::BadOptions("targets are user or normalised values".into()));
+        return Err(TablesError::BadOptions("targets are user or normalized values".into()));
     }
     let model = Model::read(font)?;
     let mut wanted: Vec<Option<f64>> = vec![None; model.len()];

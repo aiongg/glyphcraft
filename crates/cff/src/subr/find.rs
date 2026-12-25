@@ -70,7 +70,7 @@ pub(super) fn read(glyphs: usize, mut next: impl FnMut(usize) -> Result<Flat, Su
         let flat = next(gid)?;
         let total = t.text.len().saturating_add(flat.tokens.len()).saturating_add(1);
         if total > MAX_TOKENS {
-            return Err(SubrError::TooLarge { what: "charstring tokens to subroutinise", limit: MAX_TOKENS });
+            return Err(SubrError::TooLarge { what: "charstring tokens to subroutinize", limit: MAX_TOKENS });
         }
         t.glyph_start.push(t.text.len() as u32);
         t.glyph_len.push(flat.tokens.len() as u32);

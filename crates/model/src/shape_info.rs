@@ -298,7 +298,7 @@ pub(crate) fn check_attrs(a: &ShapeAttrs) -> Result<(), String> {
     let colors = a.fill_color.iter().chain(&a.stroke_color).chain(a.shadow.iter().chain(&a.shadow_in).map(|s| &s.color));
     let stops = a.gradient.iter().flat_map(|g| g.stops.iter().map(|s| &s.color));
     if colors.chain(stops).any(|c| !c.is_valid()) || a.color.is_some_and(|c| !c.is_valid()) {
-        return Err("a colour component is not a number from 0 to 1".into());
+        return Err("a color component is not a number from 0 to 1".into());
     }
     if a.gradient.as_ref().is_some_and(|g| g.stops.len() > MAX_GRADIENT_STOPS) {
         return Err(format!("a gradient has more than {MAX_GRADIENT_STOPS} stops"));

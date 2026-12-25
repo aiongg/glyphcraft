@@ -45,7 +45,7 @@ craft::ui::words! {
         default: "glyphcraftStatusDefinitions.default" = "Default";
         remove: "glyphcraftStatusDefinitions.remove" = "Remove";
         add: "glyphcraftStatusDefinitions.add" = "Add Status";
-        none: "glyphcraftStatusDefinitions.none" = "No statuses are defined.";
+        none: "glyphcraftStatusDefinitions.none" = "No statuses";
     }
 }
 
