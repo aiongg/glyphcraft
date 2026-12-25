@@ -18,7 +18,7 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), FormatError> {
         return crate::output::plan_write(path, bytes);
     }
     // craft-atomic's errors already name the file and say whether the original was kept.
-    craft_atomic::atomic_write(path, bytes).map_err(|e| {
+    crate::rollback::changing(path, true, || craft_atomic::atomic_write(path, bytes))?.map_err(|e| {
         crate::written::touched();
         FormatError::Io(e.to_string())
     })?;
@@ -39,7 +39,7 @@ pub fn write_atomic_with(path: &Path, write: impl FnOnce(&mut dyn Write) -> Resu
         // What cannot be read or removed stays.
         let _ = craft_atomic::sweep_temp_files(dir, LEFT_BEHIND);
     }
-    let bytes = stage(path, write).inspect_err(|_| crate::written::touched())?;
+    let bytes = crate::rollback::changing(path, true, || stage(path, write))?.inspect_err(|_| crate::written::touched())?;
     crate::written::record(path);
     Ok(bytes)
 }

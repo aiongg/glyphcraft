@@ -77,6 +77,34 @@ fn revert_glyph_restores_one_glyph_and_keeps_other_unsaved_edits() {
     assert_eq!(snapshot(&s), before);
 }
 
+/// Deleted glyphs come back to their neighbours of the saved file, in whatever order they are named, and whatever was deleted
+/// or added in front of them since.
+#[test]
+fn deleted_glyphs_go_back_between_their_saved_neighbours() {
+    let order = |s: &Session| s.font().unwrap().glyphs.iter().map(|g| g.name.clone()).collect::<Vec<String>>();
+    let mut s = Session::with_document();
+    let saved = order(&s);
+    s.edit("delete", |font| {
+        for name in [".notdef", "B", "C", "E"] {
+            font.remove_glyph(name)?;
+        }
+        Ok(())
+    })
+    .unwrap();
+    let deleted = order(&s);
+
+    run(&mut s, "file.revertGlyph", json!({"glyphs": ["E"]}));
+    let without: Vec<String> = saved.iter().filter(|n| ![".notdef", "B", "C"].contains(&n.as_str())).cloned().collect();
+    assert_eq!(order(&s), without, "alone, behind D");
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(order(&s), deleted);
+
+    run(&mut s, "file.revertGlyph", json!({"glyphs": ["E", "C", ".notdef", "B"]}));
+    assert_eq!(order(&s), saved);
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(order(&s), deleted, "one undo step");
+}
+
 /// Some points alone go back, from another layer or from the saved file, as long as the shape has the same points there.
 #[test]
 fn chosen_points_go_back_and_the_others_stay() {

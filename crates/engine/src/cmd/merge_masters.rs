@@ -171,6 +171,7 @@ mod native {
         let dir = req.output_dir.clone().unwrap_or_else(|| source_dir(input).to_path_buf());
         let named = req.output.clone().map_or(Dest::Memory, Dest::File).extension();
         let mut outs: Vec<PathBuf> = Vec::new();
+        let mut claimed = HashSet::new();
         // The files of the run that must stay: the designspace and every master.
         let mut read: HashSet<PathBuf> = HashSet::from([file_io::resolved(input)]);
         let mut fonts = Vec::with_capacity(picks.len());
@@ -191,9 +192,7 @@ mod native {
                     Some(out) => out.clone(),
                     None => dir.join(format!("{}.{}", pick.stem, container.extension(flavour))),
                 };
-                if outs.contains(&out) {
-                    return Err(p.bad(format!("two variable fonts would both be written to {}", out.display())));
-                }
+                file_io::claim_output(&mut claimed, &out, "variable fonts").map_err(|e| p.bad(e))?;
                 file_io::check_write(&out)?;
                 if req.no_clobber && out.exists() {
                     return Err(EngineError::Io(format!("{} exists and noClobber is set", out.display())));

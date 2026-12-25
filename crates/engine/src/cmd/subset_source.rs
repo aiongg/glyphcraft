@@ -269,17 +269,7 @@ fn prune(font: &mut Font, all: &HashSet<String>, removed: &HashSet<String>) -> R
     }
     font.glyphs.retain(|g| !removed.contains(&g.name));
     super::axis_refs::drop_ignored_of_glyphs(font, |name| removed.contains(name));
-    if font.info.variation_sequences.iter().any(|s| removed.contains(&s.glyph)) {
-        Arc::make_mut(&mut font.info).variation_sequences.retain(|s| !removed.contains(&s.glyph));
-    }
-    if font.bitmap_strikes.iter().any(|s| s.glyphs.iter().any(|g| removed.contains(&g.glyph))) {
-        for s in Arc::make_mut(&mut font.bitmap_strikes).iter_mut() {
-            s.glyphs.retain(|g| !removed.contains(&g.glyph));
-            for g in s.glyphs.iter_mut() {
-                g.references.retain(|r| !removed.contains(&r.glyph));
-            }
-        }
-    }
+    font.forget_glyphs(|name| removed.contains(name));
 
     // A kerning group lives on as long as a kept glyph is in it, on any side.
     let groups: HashSet<&str> = font

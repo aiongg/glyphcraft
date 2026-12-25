@@ -225,6 +225,29 @@ fn a_composite_whose_base_cannot_be_made_is_skipped_and_a_disabled_feature_is_na
     assert!(out["warnings"].to_string().contains("`smcp` is disabled"), "{out}");
 }
 
+/// No generator writes `test`, so its automatic entry stays as it was and the report does not call it regenerated.
+#[test]
+fn an_automatic_feature_that_cannot_be_regenerated_is_named() {
+    let mut s = fixture();
+    s.edit("automatic", |f| {
+        for tag in ["test", "sups"] {
+            std::sync::Arc::make_mut(&mut f.features).features.push(glyphcraft_model::Snippet {
+                name: tag.into(),
+                automatic: true,
+                ..Default::default()
+            });
+        }
+        Ok(())
+    })
+    .unwrap();
+    let out = run(&mut s, "glyph.addSubSuperscripts", json!({"glyphs": ["H"], "suffix": "test", "feature": "test"}));
+    assert_eq!(out["features"][0]["action"], "notRegenerated", "{out}");
+    assert!(out["warnings"].to_string().contains("`test` was not regenerated"), "{out}");
+    assert_eq!(feature(&s, "test"), "");
+    let out = run(&mut s, "glyph.addSubSuperscripts", json!({"glyphs": ["H"], "suffix": "sups", "feature": "sups"}));
+    assert_eq!(out["features"][0]["action"], "automatic", "{out}");
+}
+
 /// `i.sc` and `dotlessi.sc` both come from `I`; an accented small capital is built on `I`'s own one.
 #[test]
 fn a_component_points_at_the_small_cap_of_its_own_base() {

@@ -842,7 +842,7 @@ pub(super) mod staged {
         #[cfg(target_arch = "wasm32")]
         return write_each(files, request);
         #[cfg(not(target_arch = "wasm32"))]
-        super::super::file_io::undone(glyphcraft_format::rollback::atomic(|| write_each(files, request)))
+        super::super::file_io::write_together(|| write_each(files, request))
     }
 
     fn write_each(files: Vec<(PathBuf, Vec<u8>)>, request: &OutputRequest) -> Result<()> {
@@ -863,7 +863,7 @@ pub(super) mod staged {
                 return Err(EngineError::Io(format!("{} exists and noClobber is set", path.display())));
             }
         }
-        // Before any folder is made: this also notes what a failure has to put back.
+        // Before any folder is made.
         for (path, _) in &unique {
             output::check_clobber(path)?;
         }
@@ -901,12 +901,12 @@ pub(super) mod staged {
             if output::diverted(target) {
                 continue;
             }
-            if let Err(e) = std::fs::rename(tmp, target) {
+            if let Err(e) = output::put(tmp, target) {
                 for (rest, _) in staged.iter().skip(i) {
                     let _ = std::fs::remove_file(rest);
                 }
                 for dir in made.iter().rev() {
-                    let _ = std::fs::remove_dir(dir);
+                    let _ = output::remove_dir(dir);
                 }
                 return Err(EngineError::Io(format!("cannot write {}: {e}", target.display())));
             }
