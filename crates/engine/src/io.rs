@@ -1380,7 +1380,7 @@ enum Body {
 pub fn save(font: &Font, path: &Path, format: SaveFormat) -> Result<Saved> {
     let prepared = prepare_save(font, &*crate::glyph_data::builtin()?, path, format)?;
     prepared.check(path, &Replace::Named(&[]))?;
-    crate::cmd::file_io::save_together(|| prepared.write(path)).map_err(|failed| failed.error)
+    crate::cmd::file_io::save_together(prepared.is_one_file(), || prepared.write(path)).map_err(|failed| failed.error)
 }
 
 /// Makes everything a save of `font` to `path` in `format` writes ([`save`]), and writes nothing. `data` is the glyph data
@@ -1461,6 +1461,11 @@ impl PreparedSave {
             Body::Designspace(_, ufos) => ufos.keys().cloned().collect(),
             _ => Vec::new(),
         }
+    }
+
+    /// Whether the save is a single file, which is written whole or not at all.
+    pub(crate) fn is_one_file(&self) -> bool {
+        matches!(self.body, Body::Native(_) | Body::File(_) | Body::Ufoz(_))
     }
 
     /// The files, packages and UFOs a save to `path` writes.
@@ -2095,7 +2100,8 @@ mod tests {
         // No file system here takes a name this long; it comes after the other files and before the index files.
         let mut broken = whole.clone();
         broken.insert(format!("images/{}", "x".repeat(300)), b"new".to_vec());
-        let save = |ufo: &Path| crate::cmd::file_io::save_together(|| write_ufo(ufo, &broken)).map_err(|failed| assert!(failed.undone));
+        let save =
+            |ufo: &Path| crate::cmd::file_io::save_together(false, || write_ufo(ufo, &broken)).map_err(|failed| assert!(failed.left.is_empty()));
 
         for (name, stays) in [("new/deeper/one.ufo", "new"), ("empty.ufo", "empty.ufo/glyphs"), ("via/../two.ufo", "via")] {
             assert!(save(&base.join(name)).is_err(), "{name}");

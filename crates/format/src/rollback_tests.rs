@@ -317,6 +317,28 @@ fn undo_takes_back_what_the_run_did_and_nothing_else() {
     std::fs::remove_dir_all(&base).unwrap();
 }
 
+/// A file put back has its date again, whichever way its original was kept.
+#[test]
+fn a_file_put_back_has_its_date() {
+    let dir = scratch("date");
+    let path = dir.join("plain.txt");
+    let date = SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000_000);
+    for (none, limit) in [(false, MAX_BACKUP_BYTES), (true, MAX_BACKUP_BYTES), (true, 0)] {
+        other(&path, "original");
+        std::fs::File::options().write(true).open(&path).unwrap().set_modified(date).unwrap();
+        NO_SECOND_NAMES.set(none);
+        let run = atomic_within(limit, || {
+            write(&path, "changed");
+            Err::<(), ()>(())
+        });
+        NO_SECOND_NAMES.set(false);
+        assert_eq!(run, Err(((), Vec::new())));
+        assert_eq!(std::fs::read(&path).unwrap(), b"original");
+        assert_eq!(std::fs::metadata(&path).unwrap().modified().unwrap(), date, "no second names: {none}, {limit} bytes in memory");
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// Whatever stops the undo, an original is at its place or at the path that is named.
 #[cfg(unix)]
 #[test]
