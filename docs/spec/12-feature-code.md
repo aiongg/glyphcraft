@@ -922,7 +922,7 @@ sub f_f_i by f_f_i.swsh;
 The name behind the colon is their maker, the part of the app they were made in. A mark without its
 end marks nothing.
 
-### Writing (`font.features.addRule`, `setRule`, `moveRule`, `removeRules`)
+### Writing (`font.features.addRule`, `setRule`, `moveRule`, `removeRules`, `holdException`)
 
 Each command changes one stretch of one entry, one undo step; every other byte stays as it is.
 
@@ -936,8 +936,9 @@ Each command changes one stretch of one entry, one undo step; every other byte s
   that needs it. Within a block: exceptions, contextual rules, ligatures, then `multiple` and
   `delete`, `single`, `alternates`; more letters first. A rule for a language goes to the rules of
   that language, which are started behind those of its script when there are none.
-- An exception holds for the contextual rules that follow it in the same lookup. To except a letter
-  from one certain rule, put it `above` that rule.
+- An exception keeps its letters from the replacements the app writes for the same place, whichever
+  is made first; see "Exceptions" below. To except a letter from one certain rule, put it `above`
+  that rule.
 - Rules of a language are written behind the rules for all languages and run after them.
 - Where lookup flags are in force, a block turns them off for its rules and on again behind them.
 - **Taking out** a rule takes its line when nothing else stands on it. The marks go with the last
@@ -951,6 +952,29 @@ Each command changes one stretch of one entry, one undo step; every other byte s
   turned off is compiled for the check as if it were on.
 - **Generated code** is refused with the reason: Update would write it anew. `takeOver` makes the
   entry one written by hand in the same undo step.
+
+### Exceptions
+
+`ignore sub t' a;` holds only for the contextual rules behind it in its own lookup. A plain
+`sub t by t.fina;` begins a lookup of its own and changes every `t`. Marked, `sub t' by t.fina;`
+stands in the lookup of the exception and keeps to it.
+
+- **What the app writes.** After each edit, a replacement between the marks of the app is marked and
+  stands behind the exception when the first letter it takes is one the exception keeps, and both
+  are for the same feature, lookup, languages, flags and condition. A replacement of the app between
+  the two that takes or makes the same letters is marked with it. When the exception goes, so do the
+  marks.
+- **What stays.** A replacement is left as it is when marking it would change what another rule
+  does: one in that lookup makes its letters or takes one of them, or a rule by hand for the same
+  letters stands between. Exceptions to moving rules (`ignore pos`) are written as given.
+- **What is said.** An edit warns, with both rules named, of each replacement at the same place that
+  the exception does not reach. That includes a ligature with the letter in second place: an
+  exception for `t` does not stop `sub s t by s_t;`, which is found at its `s`.
+- **Code by hand** is not rewritten. `font.features.rules` gives an exception that no rule keeps to
+  as `idle` with the reason (`why`) and whether it can be mended (`repair`).
+- **`font.features.holdException`** mends one: it marks the replacements that change its letters,
+  those by hand included, and brings them into its lookup. It refuses where the exception would
+  still have no effect.
 
 ## Open questions
 
