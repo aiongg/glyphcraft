@@ -1,8 +1,9 @@
 //! What a repair of `audit.fix` may not do to a glyph: leave more faults than there were, stop its masters from
 //! interpolating, or, among the safe ones, draw another shape. A repair that does is taken back.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 
+use glyphcraft_audit::profile::DocumentSettings;
 use glyphcraft_audit::{self as audit, CHECKS, CheckGroup, CheckScope, CheckSpec, Finding, Severity};
 use glyphcraft_interp::compat::{MasterPairs, check_outlines};
 use glyphcraft_interp::{Designspace, GlyphSources};
@@ -33,17 +34,40 @@ pub(super) struct Guard<'r> {
     /// Whether the drawings are compared.
     shapes: bool,
     least: f64,
+    /// Of the document, for what somebody ignores.
+    pub(super) settings: DocumentSettings,
 }
 
 /// The results on some layers by [`AuditGrade`], the worst first.
 type Counts = [usize; 3];
 
+/// The results on a layer, or between the layers of a glyph.
+#[derive(Clone, Default)]
+struct Tally {
+    grades: Counts,
+    /// The errors and warnings of each check; its notes are left out.
+    checks: BTreeMap<&'static str, usize>,
+}
+
+/// What the checks find on a glyph.
+#[derive(Clone)]
+pub(super) struct Faults {
+    /// Of each layer; `None` for one with components, whose faults come to light once it is decomposed.
+    layers: Vec<Option<Tally>>,
+    /// Between the layers.
+    across: Tally,
+}
+
+/// A check with more errors and warnings on a glyph after its repairs than before.
+pub(super) struct Raised {
+    pub(super) check: &'static str,
+    pub(super) before: usize,
+    pub(super) after: usize,
+}
+
 /// A glyph as it stands between two repairs.
 pub(super) struct Seen {
-    /// Of each layer; `None` for one with components, whose faults come to light once it is decomposed.
-    faults: Vec<Option<Counts>>,
-    /// Between the layers.
-    across: Counts,
+    pub(super) faults: Faults,
     /// Of each layer; `None` when it can't be measured.
     ink: Vec<Option<Ink>>,
     blends: Option<bool>,
@@ -57,17 +81,43 @@ pub(super) enum Harm {
     Blending,
 }
 
-fn counted(findings: &[Finding]) -> Counts {
-    let mut counts = Counts::default();
-    let [stops, faults, details] = &mut counts;
+fn counted(findings: &[Finding]) -> Tally {
+    let mut tally = Tally::default();
+    let [stops, faults, details] = &mut tally.grades;
     for f in findings {
+        if f.severity != Severity::Info {
+            *tally.checks.entry(f.check).or_default() += 1;
+        }
         match AuditGrade::of(f.check, f.severity == Severity::Fail, Writing::default()) {
             AuditGrade::Stop => *stops += 1,
             AuditGrade::Fault => *faults += 1,
             AuditGrade::Detail => *details += 1,
         }
     }
-    counts
+    tally
+}
+
+impl Faults {
+    /// The parts of a glyph that could be counted both times, `self` before its repairs and `after` them.
+    fn beside<'f>(&'f self, after: &'f Faults) -> impl Iterator<Item = (&'f Tally, &'f Tally)> {
+        let layers = self.layers.iter().zip(&after.layers).filter_map(|(a, b)| a.as_ref().zip(b.as_ref()));
+        std::iter::once((&self.across, &after.across)).chain(layers)
+    }
+
+    /// The checks that find more errors and warnings on the glyph `after` its repairs than there were, by their ids.
+    pub(super) fn raised(&self, after: &Faults) -> Vec<Raised> {
+        let mut sums: BTreeMap<&'static str, (usize, usize)> = BTreeMap::new();
+        for (then, now) in self.beside(after) {
+            for (check, n) in &then.checks {
+                sums.entry(*check).or_default().0 += n;
+            }
+            for (check, n) in &now.checks {
+                sums.entry(*check).or_default().1 += n;
+            }
+        }
+        let more = sums.into_iter().filter(|(_, (before, after))| after > before);
+        more.map(|(check, (before, after))| Raised { check, before, after }).collect()
+    }
 }
 
 impl Harm {
@@ -100,26 +150,36 @@ impl<'r> Guard<'r> {
         let masters = space.map(|space| (space, all()));
         let em = f64::from(font.units_per_em);
         let least = (em * SAME_SHAPE).max(2.0 * super::super::common::grid(font));
-        Guard { checks: of(CheckScope::Layer), across: of(CheckScope::Glyph), run, facts, masters, shapes: safe_only, least }
+        Guard {
+            checks: of(CheckScope::Layer),
+            across: of(CheckScope::Glyph),
+            run,
+            facts,
+            masters,
+            shapes: safe_only,
+            least,
+            settings: DocumentSettings::read(font).0,
+        }
     }
 
     /// Measures `layers` (ids) of `glyph`.
     pub(super) fn look(&self, font: &Font, glyph: &str, layers: &[&str]) -> Seen {
         let ctx = context(font, self.facts);
-        let mut seen = Seen { faults: Vec::with_capacity(layers.len()), across: Counts::default(), ink: Vec::new(), blends: None };
+        let faults = Faults { layers: Vec::with_capacity(layers.len()), across: Tally::default() };
+        let mut seen = Seen { faults, ink: Vec::new(), blends: None };
         if let Some(g) = font.glyph(glyph).filter(|_| !self.across.is_empty()) {
             let services = EngineServices::with_glyph_data(self.run.data.clone());
             let gctx = audit::GlyphCtx::new(&ctx, g, &services);
-            seen.across = counted(&audit::audit_glyph(&gctx, &self.across, &self.run.config).findings);
+            seen.faults.across = counted(&audit::audit_glyph(&gctx, &self.across, &self.run.config).findings);
         }
         for id in layers {
             let Some((g, layer)) = find_layer(font, glyph, id) else {
-                seen.faults.push(None);
+                seen.faults.layers.push(None);
                 seen.ink.push(None);
                 continue;
             };
             let whole = !layer.shapes.iter().any(|shape| matches!(shape, Shape::Component(_)));
-            seen.faults.push(whole.then(|| counted(&audit::audit_layer(&ctx, g, layer, &self.checks, &self.run.config).findings)));
+            seen.faults.layers.push(whole.then(|| counted(&audit::audit_layer(&ctx, g, layer, &self.checks, &self.run.config).findings)));
             let drawn = || glyphcraft_compile::drawing::layer_outline(font, layer).ok();
             seen.ink.push(if self.shapes { drawn().and_then(|outline| Ink::of(&outline)) } else { None });
         }
@@ -135,10 +195,9 @@ impl<'r> Guard<'r> {
         if before.blends == Some(true) && after.blends == Some(false) {
             return Some(Harm::Blending);
         }
-        let (mut then, mut now) = (before.across, after.across);
-        for (a, b) in before.faults.iter().zip(&after.faults) {
-            let (Some(a), Some(b)) = (a, b) else { continue };
-            for (sum, one) in then.iter_mut().zip(a).chain(now.iter_mut().zip(b)) {
+        let (mut then, mut now) = (Counts::default(), Counts::default());
+        for (a, b) in before.faults.beside(&after.faults) {
+            for (sum, one) in then.iter_mut().zip(&a.grades).chain(now.iter_mut().zip(&b.grades)) {
                 *sum += one;
             }
         }
