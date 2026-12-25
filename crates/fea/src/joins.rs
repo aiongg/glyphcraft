@@ -6,6 +6,7 @@
 //!   of the single substitutions before it into one of its own type (`compile_ctx.rs`).
 //! - A lookup ends at a `script` or `language` statement, at `# Automatic Code`, and where a lookup block
 //!   begins and ends.
+//! - The name of a lookup block stands for the last lookup in it.
 //! - A pair with a class in it goes into the last subtable for classes when each of its two classes is
 //!   there already or shares no glyph with those there, else into a new one. The pairs of glyphs come before
 //!   these subtables, up to the next `subtable;` (write-fonts' `PairPosBuilder`).
@@ -32,9 +33,17 @@ pub(crate) enum RuleKind {
     MarkToLigature,
     MarkToMark,
     PosContext,
+    /// Of a lookup only: the last one of an included file that is not read.
+    Unread,
 }
 
 impl RuleKind {
+    /// Whether a rule of this type positions glyphs.
+    fn positions(self) -> bool {
+        use RuleKind::*;
+        matches!(self, PosSingle | PosPair | Cursive | MarkToBase | MarkToLigature | MarkToMark | PosContext)
+    }
+
     /// The type of the lookup a rule of this type begins.
     fn begins(self) -> Self {
         if self == Self::Delete { Self::Multiple } else { self }
@@ -80,8 +89,19 @@ impl Grouping {
         (self.groups, true)
     }
 
+    /// Whether the lookup before may go on.
+    pub(crate) fn is_open(&self) -> bool {
+        self.current.is_some()
+    }
+
     pub(crate) fn end(&mut self) {
         self.current = None;
+    }
+
+    /// The number for the lookups of a file that is not read, or for the call of a lookup.
+    pub(crate) fn other(&mut self) -> usize {
+        self.groups = self.groups.saturating_add(1);
+        self.groups
     }
 }
 
@@ -95,11 +115,18 @@ pub(crate) struct Step {
 pub(crate) enum What {
     /// A feature, or a lookup block outside one, by its number.
     Root(usize),
-    /// A lookup block in a feature begins or ends.
+    /// A lookup block in a feature begins.
     Open(usize),
+    /// Any lookup block ends.
     Close(usize),
     /// A statement that ends the lookup before it and stays.
     Ends,
+    /// An include statement whose file is not read: the lookup before it may go on there, and the last one there
+    /// behind it.
+    Included { group: usize, inside: bool },
+    /// `lookup NAME;` in a lookup block where no lookup is open. The name of the block stands for none
+    /// when no rule is behind it.
+    Calls { group: usize, kept: bool },
     Rule {
         kind: RuleKind,
         kept: bool,
@@ -119,14 +146,41 @@ pub(crate) enum What {
 pub(crate) enum Insert {
     /// The end of a lookup, in a feature.
     End,
-    /// The same in a lookup block: a rule of another type that does nothing.
-    Ignore { positioning: bool },
+    /// A lookup that does nothing, in a lookup block: an `ignore` rule for positions or for substitutions.
+    /// With `parted` one of the other kind stands before it, so that it does not join a lookup in context.
+    Ignore { positioning: bool, parted: bool },
     /// The begin of a one-to-many lookup.
     OneToMany,
 }
 
-/// What to write, and at which place of which file. `gone` tells the blocks that go.
-pub(crate) fn inserts(steps: &mut [Step], gone: impl Fn(usize) -> bool) -> Vec<((usize, usize), Insert)> {
+/// A place: a file's number and the offset in it.
+pub(crate) type Place = (usize, usize);
+
+/// What the name of a lookup block stands for.
+#[derive(Default)]
+struct Named {
+    /// In the full font: the lookup, or the call instead of one, and what takes its place when it goes.
+    last: Option<(usize, Place, Insert)>,
+    /// The number of the same in the smaller font.
+    kept: Option<usize>,
+}
+
+impl Named {
+    /// The next one, at `here`, behind `before` in the smaller font.
+    fn goes_on(&mut self, group: usize, kept: bool, positioning: bool, here: Place, before: Option<Lookup>) {
+        if self.last.is_none_or(|(last, ..)| last != group) {
+            let context = if positioning { RuleKind::PosContext } else { RuleKind::Context };
+            let parted = before.is_some_and(|l| l.kind == context || l.kind == RuleKind::Unread);
+            self.last = Some((group, here, Insert::Ignore { positioning, parted }));
+        }
+        if kept {
+            self.kept = Some(group);
+        }
+    }
+}
+
+/// What to write, and at which place. `gone` tells the blocks that go.
+pub(crate) fn inserts(steps: &mut [Step], gone: impl Fn(usize) -> bool) -> Vec<(Place, Insert)> {
     // What is left of a block that goes, an `ignore` rule, goes with it.
     let (mut root, mut nested) = (false, false);
     for step in steps.iter_mut() {
@@ -134,42 +188,75 @@ pub(crate) fn inserts(steps: &mut [Step], gone: impl Fn(usize) -> bool) -> Vec<(
             What::Root(block) => (root, nested) = (gone(*block), false),
             What::Open(block) => nested = gone(*block),
             What::Close(_) => nested = false,
-            What::Rule { kept, .. } => *kept &= !(root || nested),
-            What::Ends => {}
+            What::Rule { kept, .. } | What::Calls { kept, .. } => *kept &= !(root || nested),
+            What::Ends | What::Included { .. } => {}
         }
     }
     let one_to_many = split_up(steps);
 
     let mut out = Vec::new();
+    let mut root = false;
+    let mut named = Named::default();
     let mut current: Option<Lookup> = None;
-    // Where the full font leaves the current lookup.
-    let mut left: Option<(usize, usize)> = None;
+    // Where the full font leaves the current lookup, and the number of the lookup there.
+    let mut left: Option<(Place, usize)> = None;
     for step in steps.iter() {
         let here = (step.file, step.at);
         match step.what {
+            What::Root(block) => {
+                root = gone(block);
+                (current, left, named) = (None, None, Named::default());
+            }
             What::Open(block) if gone(block) => {
                 if current.is_some() {
-                    left.get_or_insert(here);
+                    left.get_or_insert((here, 0));
                 }
             }
+            What::Open(_) => (current, left, named) = (None, None, Named::default()),
             What::Close(block) if gone(block) => {}
-            What::Root(_) | What::Open(_) | What::Close(_) | What::Ends => (current, left) = (None, None),
-            What::Rule { kept: false, group, .. } => {
-                if current.is_some_and(|l| l.group != group) {
-                    left.get_or_insert(here);
+            What::Close(_) => {
+                if let Some((last, at, insert)) = named.last
+                    && !root
+                    && named.kept != Some(last)
+                {
+                    out.push((at, insert));
                 }
+                (current, left, named) = (None, None, Named::default());
             }
-            What::Rule { kind, group, flags, apart, inside, .. } => {
+            What::Ends => (current, left) = (None, None),
+            What::Included { group, inside } => {
+                if let Some((at, _)) = left {
+                    out.push((at, if inside { Insert::Ignore { positioning: true, parted: true } } else { Insert::End }));
+                }
+                named.goes_on(group, true, false, here, current);
+                current = Some(Lookup { kind: RuleKind::Unread, flags: 0, group });
+                left = None;
+            }
+            What::Calls { group, kept } => named.goes_on(group, kept, false, here, current),
+            What::Rule { kind, kept, group, flags, apart, inside } => {
+                named.goes_on(group, kept, kind.positions(), here, current);
+                if !kept {
+                    if current.is_some_and(|l| l.group != group) {
+                        left.get_or_insert((here, group));
+                    }
+                    continue;
+                }
                 let goes_on = current.filter(|l| l.group == group).and_then(|l| l.kind.joined(kind, apart));
                 let kind = goes_on.unwrap_or_else(|| {
                     let opened = one_to_many.contains(&group);
                     let first = if opened { RuleKind::Delete } else { kind };
-                    if let Some(before) = current
-                        && before.flags == flags
-                        && before.kind.joined(first, apart).is_some()
-                    {
-                        let end = if inside { Insert::Ignore { positioning: before.kind == RuleKind::Context } } else { Insert::End };
-                        out.push((left.unwrap_or(here), end));
+                    if let Some(before) = current {
+                        let unread = before.kind == RuleKind::Unread;
+                        // Behind an unread file the lookup is another one when a lookup between them went.
+                        let joins = match left {
+                            Some((_, between)) if unread => between != group,
+                            _ => before.flags == flags && before.kind.joined(first, apart).is_some(),
+                        };
+                        let positioning = if unread { kind != RuleKind::PosContext } else { before.kind == RuleKind::Context };
+                        let end = if inside { Insert::Ignore { positioning, parted: unread } } else { Insert::End };
+                        if joins {
+                            out.push((left.map_or(here, |(at, _)| at), end));
+                        }
                     }
                     if opened {
                         out.push((here, Insert::OneToMany));

@@ -56,6 +56,20 @@ fn the_rules_of_glyphs_that_go_are_taken_out_of_the_code() {
     assert_eq!(take_out(&font, None, &HashSet::from(["i.alt"])).unwrap().features, *font.features);
 }
 
+/// What is written goes by how the font's code is compiled: with a lookup for each type of rule or without.
+#[test]
+fn rules_keep_to_the_lookups_the_font_puts_them_in() {
+    use glyphcraft_model::Param;
+    use glyphcraft_model::plist::Value;
+    for (on, code) in [(false, "sub a by b;\nsub b by c;"), (true, "sub a by b;\nlookup lookup_end_1 { } lookup_end_1; \nsub b by c;")] {
+        let mut font = font();
+        Arc::make_mut(&mut font.info).params.0.push(Param::new("MakeOTF Compatibility Mode", Value::Bool(on))); // brand-ok: the file-format key
+        font.features = Arc::new(Features { features: vec![entry("liga", "sub a by b;\nsub f i by f_i;\nsub b by c;")], ..Features::default() });
+        let taken = take_out(&font, None, &HashSet::from(["f_i"])).unwrap();
+        assert_eq!(codes(&taken.features.features), [("liga", code)]);
+    }
+}
+
 /// A name used in several places is one error, which says so; other errors stay as they are.
 #[test]
 fn a_name_that_no_glyph_has_is_told_once() {

@@ -357,14 +357,17 @@ The feature code in the source stays as it is. Before the compiler reads it, `cr
   which skips the same marks.
 
 **Every rule that stays acts on the glyphs that stay exactly as in the full font.** What goes would
-otherwise change that in two ways:
+otherwise change that in three ways:
 
 - The compiler puts neighboring rules of one type and with one set of flags into one lookup, of which only one
   rule applies at a place in the text. Rules that a rule or a lookup block between them, or a flag that differed
   by a missing glyph alone, kept in two lookups stay in two: a lookup block without rules is written between
   them (`lookup lookup_end_1 { } lookup_end_1;`), or in a lookup block an `ignore` rule of `.notdef`. Single
   substitutions and deletions (`by NULL`) that a one-to-many rule held in one lookup stay in one behind
-  `sub [] by NULL;`.
+  `sub [] by NULL;`. Remove Glyph writes the same into the source, by the MakeOTF Compatibility Mode of the
+  default master.
+- The name of a lookup block stands for the last lookup in it. When nothing of that is left, an `ignore` rule of
+  `.notdef`, which does nothing, takes its place; the name would else stand for the lookup before it.
 - Where the classes of class kerning overlap, the first subtable that has the first glyph settles the pair.
   A first glyph that never reached a rule for that reason goes from the rule; the rule goes when none is
   left, and is not listed, as it never applied. Where two subtables would become one that later rules do not
@@ -377,7 +380,8 @@ warning below lists the rules that need such a glyph.
 One warning of the export, and of `file.exportCheck` before it, says how many rules went and lists
 them with their places and the glyphs they need. A name that neither the font nor its source has is
 still an error, one for each name, at the first rule that uses it, and so are classes of different sizes
-in a substitution that replaces one for one, counted with the missing glyphs. An error stops only the fonts whose
+in a substitution that replaces one for one, counted with the missing glyphs, and an anchor or value that is not
+defined. A statement that cannot be read stays, with its block. An error stops only the fonts whose
 code has it: a static export writes the others and lists this one in `skipped` with `error`. A rule that
 goes for a missing glyph takes its errors with it.
 
