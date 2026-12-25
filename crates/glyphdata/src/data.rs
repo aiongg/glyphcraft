@@ -662,6 +662,11 @@ impl GlyphData {
         self.tables.canonical_decomposition(cp)
     }
 
+    /// Every code point [`GlyphData::canonical_decomposition`] has parts for, in ascending order.
+    pub fn decomposable(&self) -> impl Iterator<Item = u32> + '_ {
+        self.tables.decomposable()
+    }
+
     /// The full canonical decomposition of `cp`: [`GlyphData::canonical_decomposition`] applied
     /// again to each resulting code point until none decomposes further (U+1EA6 → [U+0041,
     /// U+0302, U+0300]). `None` when `cp` has no decomposition. Unicode's mappings nest at most

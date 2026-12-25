@@ -1127,6 +1127,9 @@ component.lock
 component.unlock
 glyph.listComposites
 glyph.setComponents
+component.replaceInGlyphs
+glyph.markPlaces
+glyph.addMark
 font.overlayFonts
 font.overlayPreview
 font.overlayDefaults

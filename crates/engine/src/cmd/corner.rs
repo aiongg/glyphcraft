@@ -86,7 +86,7 @@ pub fn specs() -> Vec<CommandSpec> {
 // ── Parameters ──────────────────────────────────────────────────────────────────────────────────
 
 /// Refuses `name` unless it is a corner glyph of `font` other than `host`.
-fn check_corner_glyph(p: &Params, font: &Font, name: &str, host: &str) -> Result<()> {
+pub(super) fn check_corner_glyph(p: &Params, font: &Font, name: &str, host: &str) -> Result<()> {
     if name.len() <= CORNER_PREFIX.len() || !name.starts_with(CORNER_PREFIX) || name.len() > MAX_NAME_LEN {
         return Err(p.bad(format!("`{name}` is not a corner glyph: a corner glyph's name starts with {CORNER_PREFIX}")));
     }
