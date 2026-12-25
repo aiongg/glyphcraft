@@ -31,9 +31,9 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use glyphcraft_fontinfo::target;
-use glyphcraft_model::axes::{AXIS_LOCATION, AXIS_MAPPINGS, VIRTUAL_MASTER, design_value, number_value};
+use glyphcraft_model::axes::{AXIS_LOCATION, AXIS_MAPPINGS, VIRTUAL_MASTER, number_value};
 use glyphcraft_model::plist::{Dict, Str, Value as Plist};
-use glyphcraft_model::{Axis, Font, Instance, MAX_AXIS_VALUES, MAX_COORDINATE, MAX_NAME_LEN, Params as ModelParams, PerAxis};
+use glyphcraft_model::{Axes, Axis, Font, Instance, MAX_AXIS_VALUES, MAX_COORDINATE, MAX_NAME_LEN, Params as ModelParams, PerAxis};
 use serde_json::{Map, json};
 
 use super::axis_refs::{self, TagEdit};

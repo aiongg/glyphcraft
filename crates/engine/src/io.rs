@@ -1338,7 +1338,7 @@ enum Body {
 /// What is at `path` is replaced, for a designspace with the UFOs it names. Any other file or UFO
 /// where a designspace's UFO goes is refused before anything is written.
 pub fn save(font: &Font, path: &Path, format: SaveFormat) -> Result<Saved> {
-    let prepared = prepare_save(font, &crate::glyph_data::builtin()?, path, format)?;
+    let prepared = prepare_save(font, &*crate::glyph_data::builtin()?, path, format)?;
     prepared.check(path, &Replace::Named(&[]))?;
     prepared.write(path)
 }
