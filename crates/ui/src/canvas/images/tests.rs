@@ -386,3 +386,30 @@ fn thumbnail_sides_are_powers_of_two_within_limits() {
     assert_eq!(thumb_side(f64::INFINITY, 1.0), MAX_THUMB_SIDE);
     assert_eq!(thumb_side(5_000.0, 1.0), MAX_THUMB_SIDE);
 }
+
+/// The canvas draws the picture a UFO holds in its `images/` folder.
+#[test]
+fn a_picture_inside_a_ufo_is_drawn() {
+    let dir = temp_dir("in-ufo");
+    let ufo = dir.join("Pictures.ufo");
+    std::fs::create_dir_all(ufo.join("glyphs")).unwrap();
+    std::fs::create_dir_all(ufo.join("images")).unwrap();
+    let plist = |body: &str| format!("<?xml version='1.0' encoding='UTF-8'?>\n<plist version=\"1.0\"><dict>{body}</dict></plist>\n");
+    std::fs::write(ufo.join("metainfo.plist"), plist("<key>formatVersion</key><integer>3</integer>")).unwrap();
+    std::fs::write(ufo.join("glyphs/contents.plist"), plist("<key>A</key><string>A_.glif</string>")).unwrap();
+    let glif =
+        "<?xml version='1.0' encoding='UTF-8'?>\n<glyph name=\"A\" format=\"2\"><advance width=\"600\"/><image fileName=\"photo.png\"/></glyph>\n";
+    std::fs::write(ufo.join("glyphs/A_.glif"), glif).unwrap();
+    png(&ufo.join("images"), "photo.png", 100, 50);
+
+    let mut session = Session::new();
+    session.execute("file.open", &json!({"path": ufo})).unwrap();
+    let mut app = GlyphCraftApp::with_edit_tab(session, Arc::new(Host::builder(APP).build()));
+    app.sent.push(Msg::View(ViewMsg::SelectGlyph("A".into())));
+    app.drain();
+    let placed = &app.tools.view.images.placed;
+    assert!(placed.len() == 1 && matches!(&placed[0].look, Look::Pixels { size: [100, 50], .. }), "{placed:?}");
+    let (_, geom, on) = super::current(&app).unwrap();
+    assert!(on && geom.visible().is_some(), "its size is known, so it can be pressed");
+    let _ = std::fs::remove_dir_all(dir);
+}

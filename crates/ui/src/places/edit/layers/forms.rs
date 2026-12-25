@@ -33,7 +33,7 @@ craft::ui::words! {
         opacity: "glyphcraftLayerForms.opacity" = "Opacity";
         /// The section of the settings for a trace.
         trace: "glyphcraftLayerForms.traceSection" = "Trace";
-        trace_image: "glyphcraftLayerForms.traceImage" = "Trace Image";
+        trace_image: "glyphcraftLayerForms.traceImage" = "Trace Picture";
         /// How dark a point of the picture must be to count as ink.
         threshold: "glyphcraftLayerForms.threshold" = "Threshold";
         smoothness: "glyphcraftLayerForms.smoothness" = "Smoothness";
@@ -158,8 +158,8 @@ impl Layers {
                 CommandRef::with_params("image.setOpacity", params)
             });
         }
-        if let Some(picture) = glyph.layers.iter().find(|l| l.id == layer).and_then(|l| l.info.image.as_ref()) {
-            self.trace.section(ui, cx, &layer, picture, glyph.info.locked, &words);
+        if let Some((drawing, picture)) = glyph.layers.iter().find(|l| l.id == layer).and_then(|l| Some((l, l.info.image.as_ref()?))) {
+            self.trace.section(ui, cx, drawing, picture, glyph.info.locked, &words);
         }
         let pressed = Section::bare(ui, "picture.do", |ui| {
             panel::buttons(ui, &[Button::new(words.crop.as_str()).off(true), Button::new(words.replace.as_str())])

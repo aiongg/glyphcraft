@@ -17,8 +17,9 @@
 //! - Decoded pixels are kept shrunk to at most [`MAX_KEPT_SIDE`] on the longer side, by a whole factor. The cache
 //!   holds at most [`MAX_FILES`] files and [`MAX_FILE_BYTES`] bytes of pixels; past either it empties.
 //! - A file is read again when the window gets the focus back ([`ImageFiles::reread`]), so a changed or restored file
-//!   shows; switching documents empties the cache, as the same stored path may name another file, and what a job
-//!   decoded for the document before is dropped.
+//!   shows, and when the document takes in other files of its UFOs; switching documents empties the cache, as the same
+//!   stored path may name another file, and what a job decoded for the document before is dropped.
+//! - A path here is what [`AssetStore::on_layer`] gives for an image, so two UFOs can each have a file of one name.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -26,6 +27,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use craft::host::Host;
 use glyphcraft_engine::color::AssetStore;
 use glyphcraft_engine::imagery::{self, ImageFormat, Rgba8};
+use glyphcraft_engine::model::FileStore;
 
 /// Bytes read from the start of a file for its format and pixel size.
 pub const HEADER_BYTES: usize = 1 << 20;
@@ -92,6 +94,8 @@ type Landing = Arc<Mutex<Vec<(Named, u64, Loaded)>>>;
 #[derive(Default)]
 pub struct ImageFiles {
     doc: Option<u64>,
+    /// The files the document's font holds, those of a UFO's `images/` folder among them.
+    held: Option<Arc<FileStore>>,
     /// Raised by [`ImageFiles::reread`]; an entry of an older revision is read again when next asked for.
     revision: u64,
     entries: HashMap<String, (u64, Loaded)>,
@@ -103,12 +107,18 @@ pub struct ImageFiles {
 }
 
 impl ImageFiles {
-    /// Empties the cache when `doc` is another document than the one it was filled for.
-    pub fn follow(&mut self, doc: Option<u64>) {
+    /// Empties the cache when `doc` is another document than the one it was filled for, and reads every file again when its
+    /// font holds other files.
+    pub fn follow(&mut self, doc: Option<(u64, &Arc<FileStore>)>) {
+        let (doc, held) = doc.unzip();
         if self.doc != doc {
             self.doc = doc;
             self.entries.clear();
             self.bytes = 0;
+        }
+        if self.held.as_ref().map(Arc::as_ptr) != held.map(Arc::as_ptr) {
+            self.held = held.cloned();
+            self.reread();
         }
     }
 
@@ -369,14 +379,15 @@ mod tests {
         let jobs = Arc::new(ManualJobs::new());
         let host = Host::builder(crate::app::APP).jobs(Arc::<ManualJobs>::clone(&jobs)).build();
         let mut cache = ImageFiles::default();
-        cache.follow(Some(1));
+        let held = Arc::default();
+        cache.follow(Some((1, &held)));
         for _ in 0..2 {
             assert!(matches!(cache.get(&assets, &path, Some(&host), None), Loaded::Pending { .. }));
         }
         assert_eq!(jobs.waiting(), 1);
 
         // Another document names a file the same way.
-        cache.follow(Some(2));
+        cache.follow(Some((2, &held)));
         cache.get(&assets, &path, Some(&host), None);
         assert_eq!(jobs.waiting(), 2);
         assert!(jobs.run_next());
@@ -393,10 +404,11 @@ mod tests {
     #[test]
     fn what_a_job_decoded_for_another_document_is_dropped() {
         let mut files = ImageFiles::default();
-        files.follow(Some(1));
+        let held = Arc::default();
+        files.follow(Some((1, &held)));
         let named = (Some(1), "img/a.png".to_string());
         files.running.insert(named.clone());
-        files.follow(Some(2));
+        files.follow(Some((2, &held)));
         files.landing.lock().unwrap_or_else(PoisonError::into_inner).push((named, files.revision, Loaded::Failed("of the first".into())));
         assert!(files.collect());
         assert!(files.peek("img/a.png").is_none() && !files.busy());

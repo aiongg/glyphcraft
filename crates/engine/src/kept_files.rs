@@ -24,6 +24,8 @@
 //! - for what is new: another document, another path or other folders in force, feature code or the text of an included
 //!   file that changed in the document, and an image nobody asked for since the number is there.
 //!
+//! The files of a UFO's `images/` folder are in the font. When the document takes in others, the number is another one.
+//!
 //! A look compares the state of every file asked for since the number is there. While all are as they were the number
 //! stays, so a look that finds nothing new costs no work after it. One change, a file that is gone or one that is there
 //! at last gives a new number.
@@ -39,6 +41,7 @@
 //! is kept for each reader apart as well ([`crate::file_access::PerReader`]): a number says which files were read, and not
 //! who may see what came of them.
 
+use std::borrow::Cow;
 use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -49,6 +52,7 @@ use glyphcraft_compile::live::Included;
 use glyphcraft_fea::IncludeTexts;
 use glyphcraft_model::{Features, Instance};
 
+use crate::assets::UfoImages;
 use crate::cmd::features_compile::included_of;
 use crate::file_access::Reader;
 use crate::{DocState, Session};
@@ -95,6 +99,8 @@ impl State {
 /// asks the state of each file once; the bytes come from the store.
 pub struct FilesSeen {
     store: Arc<dyn AssetStore>,
+    /// The files of the document's UFOs that `store` reads.
+    images: Option<UfoImages>,
     /// Shared by the looks that found nothing changed.
     asked: Arc<Mutex<HashMap<String, State>>>,
     number: u64,
@@ -102,7 +108,12 @@ pub struct FilesSeen {
 
 impl FilesSeen {
     fn new(store: Arc<dyn AssetStore>) -> FilesSeen {
-        FilesSeen { store, asked: Arc::default(), number: next() }
+        FilesSeen { store, images: None, asked: Arc::default(), number: next() }
+    }
+
+    /// The same look through `store`, which reads the same files.
+    fn through(&self, store: Arc<dyn AssetStore>) -> FilesSeen {
+        FilesSeen { store, images: None, asked: Arc::clone(&self.asked), number: self.number }
     }
 
     /// Stands for the state of all files asked for here: another number, and one of them may have changed.
@@ -114,11 +125,7 @@ impl FilesSeen {
     fn again(&self, store: Arc<dyn AssetStore>) -> FilesSeen {
         let asked: Vec<(String, State)> =
             self.asked.lock().unwrap_or_else(PoisonError::into_inner).iter().map(|(path, state)| (path.clone(), *state)).collect();
-        if asked.iter().all(|(path, then)| State::of(store.as_ref(), path).same(*then)) {
-            FilesSeen { store, asked: Arc::clone(&self.asked), number: self.number }
-        } else {
-            FilesSeen::new(store)
-        }
+        if asked.iter().all(|(path, then)| State::of(store.as_ref(), path).same(*then)) { self.through(store) } else { FilesSeen::new(store) }
     }
 
     /// Counts `path` among the files that were asked for, for what reads it through another store: ask before reading.
@@ -138,6 +145,10 @@ impl FilesSeen {
 }
 
 impl AssetStore for FilesSeen {
+    fn on_layer<'a>(&self, master: &str, path: &'a str) -> Cow<'a, str> {
+        self.store.on_layer(master, path)
+    }
+
     fn read(&self, path: &str) -> Result<Arc<[u8]>, AssetError> {
         self.state(path);
         self.store.read(path)
@@ -302,12 +313,19 @@ impl Session {
     pub fn files_seen(&self) -> Arc<FilesSeen> {
         let looks = &self.assets.looks;
         let (turn, doc) = (looks.now(), self.active());
-        let seen = match looks.files.get(doc) {
-            Some((then, seen)) if then == turn => return seen,
+        let last = looks.files.get(doc);
+        if let Some((_, seen)) = last.as_ref().filter(|(then, seen)| *then == turn && UfoImages::is_of(seen.images.as_ref(), doc)) {
+            return Arc::clone(seen);
+        }
+        let images = UfoImages::of(doc);
+        // With other files in a UFO a name can stand for another file, also one that was missing.
+        let last = last.filter(|(_, seen)| UfoImages::same(seen.images.as_ref(), images.as_ref()));
+        let seen = match last {
+            Some((then, seen)) if then == turn => seen.through(self.assets()),
             Some((_, seen)) => seen.again(self.assets()),
             None => FilesSeen::new(self.assets()),
         };
-        let seen = Arc::new(seen);
+        let seen = Arc::new(FilesSeen { images, ..seen });
         looks.files.put(doc, turn, Arc::clone(&seen));
         seen
     }

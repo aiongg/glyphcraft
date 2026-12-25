@@ -41,6 +41,7 @@ use craft::ui::primitives::TextureCache;
 use craft::ui::runtime::commands::CommandRef;
 use egui::epaint::Vertex;
 use egui::{Align2, ColorImage, FontId, Mesh, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, TextureOptions, pos2, vec2};
+use glyphcraft_engine::color::AssetStore as _;
 use glyphcraft_engine::imagery::ImageFormat;
 use glyphcraft_geom::{Affine, Point};
 use glyphcraft_model::{Image, Layer, LayerSide, Shape as ModelShape};
@@ -190,7 +191,8 @@ pub fn current(app: &GlyphCraftApp) -> Option<(Target, ImageGeom, bool)> {
     let font = app.session.font().ok()?;
     let layer = tools::active_layer(font, &app.view)?;
     let image = side_image(layer, target.side)?;
-    let size = image.path.as_deref().and_then(|p| app.images.files.peek(p)).and_then(Loaded::size).map(|[w, h]| (f64::from(w), f64::from(h)));
+    let file = image.path.as_deref().map(|p| OWN.run(|| app.session.files_seen()).on_layer(&layer.master, p));
+    let size = file.and_then(|f| app.images.files.peek(&f)).and_then(Loaded::size).map(|[w, h]| (f64::from(w), f64::from(h)));
     let geom = ImageGeom::new(image, size);
     let on = !app.images.hidden && shown(app.view.display.image, layer, target.side);
     Some((target, geom, on))
@@ -221,7 +223,7 @@ pub fn select(app: &mut GlyphCraftApp) {
 /// Takes in decoded files, drops a selection that no longer applies and works out what the image layers paint. Runs
 /// after each drain.
 pub fn refresh(app: &mut GlyphCraftApp) {
-    app.images.files.follow(app.session.active().map(|d| d.id));
+    app.images.files.follow(app.session.active().map(|d| (d.id, &d.font.files)));
     app.images.files.collect();
     let keep = app.view.selected().image && app.view.selected().selection.is_empty() && current(app).is_some_and(|(_, geom, on)| on && !geom.locked);
     if app.view.selected().image && !keep {
@@ -279,11 +281,13 @@ fn painted(app: &mut GlyphCraftApp) -> ImagePaint {
             continue;
         }
         let Some(image) = side_image(layer, side).filter(|_| shown(show_image, layer, side)) else { continue };
-        let loaded = image.path.as_deref().map(|p| app.images.files.get(&assets, p, Some(&*app.host), app.window.as_ref()));
+        let loaded =
+            image.path.as_deref().map(|p| app.images.files.get(&assets, &assets.on_layer(&layer.master, p), Some(&*app.host), app.window.as_ref()));
         placed.push(PlacedImage::new(image, loaded.as_ref()));
     }
     let selected = app.view.selected().image.then(|| side_image(layer, target.side)).flatten().map(|image| {
-        let size = image.path.as_deref().and_then(|p| app.images.files.peek(p)).and_then(Loaded::size).map(|[w, h]| (f64::from(w), f64::from(h)));
+        let file = image.path.as_deref().map(|p| assets.on_layer(&layer.master, p));
+        let size = file.and_then(|f| app.images.files.peek(&f)).and_then(Loaded::size).map(|[w, h]| (f64::from(w), f64::from(h)));
         ImageGeom::new(image, size)
     });
     ImagePaint { placed, selected }
