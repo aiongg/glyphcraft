@@ -34,6 +34,7 @@ use std::path::{Component, Path, PathBuf};
 #[cfg(not(target_arch = "wasm32"))]
 use glyphcraft_format::output;
 use glyphcraft_interp::compat::{self, MasterPairs};
+use glyphcraft_interp::instance::{instance_font_with_stand_ins, options_for};
 use glyphcraft_interp::{Designspace, GlyphSources, UserLocation, doc_rules};
 use glyphcraft_model::attach::used_glyph;
 use glyphcraft_model::plist::xml;
@@ -134,7 +135,7 @@ pub(super) fn instantiate(p: &Params<'_>, input: &Path, req: &OutputRequest) -> 
     if jobs.len() > 1 && req.output.is_some() {
         return Err(p.bad("`output` names one file, and this run builds several instances: give `outputDir`"));
     }
-    let left_out = if strict { Vec::new() } else { set_aside_incompatible(p, &mut font, &designspace, kind)? };
+    let left_out = if strict { Vec::new() } else { set_aside_incompatible(p, &mut font, &designspace, &jobs, kind)? };
     warnings.extend(left_out.iter().map(|g| match &g.draws {
         None => format!("glyph `{}` cannot be interpolated: its layers are not compatible, so the instances leave it out", g.name),
         Some(base) => format!("glyph `{}` draws `{base}`, whose layers are not compatible, so the instances leave it out", g.name),
@@ -385,11 +386,11 @@ struct LeftOut {
     draws: Option<String>,
 }
 
-/// Marks every exporting glyph whose master layers are not compatible as not exporting, and with it
-/// the glyphs drawn from it at any depth, so the interpolation keeps going without them and no
-/// instance names a glyph it lacks; answers them. For a compiled instance only the exporting ones
-/// are listed, as the others are not in it anyway.
-fn set_aside_incompatible(p: &Params<'_>, font: &mut Font, ds: &Designspace, kind: Kind) -> Result<Vec<LeftOut>> {
+/// Marks every exporting glyph that cannot be interpolated for one of `jobs` as not exporting, and
+/// with it the glyphs drawn from it at any depth, so the interpolation keeps going without them and
+/// no instance names a glyph it lacks; answers them. For a compiled instance only the exporting ones
+/// are listed, as the others are not in it anyway. The instances of a run leave out the same glyphs.
+fn set_aside_incompatible(p: &Params<'_>, font: &mut Font, ds: &Designspace, jobs: &[Job], kind: Kind) -> Result<Vec<LeftOut>> {
     let scope = MasterPairs { masters: ds.masters().iter().map(|m| m.id.clone()).collect(), indicators: true };
     let mut names = Vec::new();
     for g in font.glyphs.as_arcs().iter().filter(|g| g.export) {
@@ -398,6 +399,7 @@ fn set_aside_incompatible(p: &Params<'_>, font: &mut Font, ds: &Designspace, kin
             names.push(g.name.clone());
         }
     }
+    keep_failing(font, jobs, &mut names);
     let out = if names.is_empty() { Vec::new() } else { with_users(font, names, kind) };
     for left in &out {
         if let Some(mut g) = font.glyphs.get_mut(&left.name) {
@@ -405,6 +407,23 @@ fn set_aside_incompatible(p: &Params<'_>, font: &mut Font, ds: &Designspace, kin
         }
     }
     Ok(out)
+}
+
+/// Keeps of `names`, glyphs whose layers differ somewhere in the font, those that one of `jobs`
+/// cannot interpolate. A master without weight at an instance has no say in it, so the instance's own
+/// interpolation decides, as in an export ([`instance_font_with_stand_ins`]). When an instance cannot
+/// be made at all, `names` stays as it is, and building that instance says why.
+fn keep_failing(font: &Font, jobs: &[Job], names: &mut Vec<String>) {
+    let mut failing: HashSet<String> = HashSet::new();
+    for job in jobs {
+        if names.iter().all(|n| failing.contains(n)) {
+            return;
+        }
+        let made = options_for(font, job.index).and_then(|options| instance_font_with_stand_ins(font, job.index, &options));
+        let Ok((_, _, stand_ins)) = made else { return };
+        failing.extend(stand_ins.into_iter().map(|s| s.source));
+    }
+    names.retain(|n| failing.contains(n));
 }
 
 /// The glyphs `names`, then the glyphs that use one of them, directly or through another.
@@ -1624,6 +1643,47 @@ mod tests {
         let out = dir.join("instances").join("Test-Regular.ufo");
         let lc = std::fs::read_to_string(out.join("layercontents.plist")).unwrap();
         assert!(lc.contains("<string>glyphs</string>") && !lc.contains("{600}"), "a layer the default source lists but does not have: {lc}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// `B` has another shape in Bold alone. An instance between Light and Medium has nothing of Bold, so it has `B`; a run
+    /// that also makes an instance between Medium and Bold leaves it out of both.
+    #[test]
+    fn a_glyph_is_left_out_only_where_a_master_that_counts_differs() {
+        let (dir, ds) = source("unused-master");
+        ufo(&dir.join("Medium.ufo"), "Medium", (80, 480, 560), &rect(80, 480));
+        let instance = |style: &str, at: i32| {
+            format!(
+                r#"<instance familyname="Test" stylename="{style}" filename="instances/Test-{style}.ufo"><location><dimension name="Weight" xvalue="{at}"/></location></instance>"#
+            )
+        };
+        let read = std::fs::read_to_string(&ds).unwrap();
+        let with = |instances: &str| {
+            let (head, rest) = read.split_once("<instances>").unwrap();
+            let (_, tail) = rest.split_once("</instances>").unwrap();
+            let medium =
+                r#"<source filename="Medium.ufo" name="Medium"><location><dimension name="Weight" xvalue="500"/></location></source></sources>"#;
+            std::fs::write(&ds, format!("{}<instances>{instances}</instances>{tail}", head.replace("</sources>", medium))).unwrap();
+        };
+        let mut s = Session::new();
+        let has_b = |style: &str| dir.join(format!("instances/Test-{style}.ufo/glyphs/B_.glif")).exists();
+
+        with(&instance("Book", 400));
+        let out = s.execute("font.instantiate", &json!({ "input": ds, "autohint": false })).unwrap();
+        assert!(has_b("Book"), "{out}");
+        assert!(!out["warnings"].to_string().contains("`B`"), "{out}");
+        let glif = std::fs::read_to_string(dir.join("instances/Test-Book.ufo/glyphs/B_.glif")).unwrap();
+        assert!(glif.contains("x=\"90\"") && glif.contains("x=\"440\""), "halfway from Light to Medium: {glif}");
+        // An export of the same place agrees.
+        let ttf = dir.join("Book.ttf");
+        s.execute("font.instantiate", &json!({ "input": ds, "to": "ttf", "output": ttf })).unwrap();
+        let bytes = std::fs::read(&ttf).unwrap();
+        assert!(skrifa::MetadataProvider::charmap(&skrifa::FontRef::new(&bytes).unwrap()).map('B').is_some(), "the compiled instance has it too");
+
+        with(&format!("{}{}", instance("Text", 400), instance("Semibold", 600)));
+        let out = s.execute("font.instantiate", &json!({ "input": ds, "autohint": false })).unwrap();
+        assert!(!has_b("Text") && !has_b("Semibold"), "{out}");
+        assert!(out["warnings"].to_string().contains("`B`"), "{out}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

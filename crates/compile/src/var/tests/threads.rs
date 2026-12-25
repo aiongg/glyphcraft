@@ -107,6 +107,7 @@ fn the_decomposition_budget_refuses_the_same_glyph_on_any_number_of_threads() {
         drop_implied: true,
         max_expanded,
         remove_overlap: true,
+        overlapping: crate::overlapping::OverlappingComponents::Leave,
         overlap_time_limit: glyphcraft_pathops::TIME_LIMIT,
         single_precision: false,
     };

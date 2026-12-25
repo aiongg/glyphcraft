@@ -20,11 +20,11 @@
 
 use std::collections::HashMap;
 
-use glyphcraft_compile::drawing::stated_vertical;
 use glyphcraft_compile::info::GlobalMetrics;
 use glyphcraft_components::compose::is_mark;
 use glyphcraft_geom::{Affine, Rect, Shape as _};
 use glyphcraft_model::glyphdata::GlyphData;
+use glyphcraft_model::link::stated_vertical;
 use glyphcraft_model::{Component, Font, Glyph, KernGroups, Layer, Shape};
 use glyphcraft_spacing::measure::slant_at;
 

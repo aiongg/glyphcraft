@@ -4130,6 +4130,31 @@ mod tests {
         assert_eq!(glyphcraft_model::axes::mapping_parameter(&back, "wght"), glyphcraft_model::axes::mapping_parameter(&font, "wght"));
     }
 
+    /// The file name of a variable font is read without folder and ending, comes back as it was, and keeps both under
+    /// another name.
+    #[test]
+    fn a_variable_font_s_file_name_is_read_without_its_folder_and_ending() {
+        let (doc, ufos) = rich();
+        for (filename, name, renamed) in [
+            ("DuoVF.ttf", "DuoVF", "Other.ttf"),
+            ("out/DuoVF.{ext}", "DuoVF", "out/Other.{ext}"),
+            // The name it has without one, with an ending: stated all the same.
+            ("Duo-UprightVF.ttf", "Duo-UprightVF", "Other.ttf"),
+            ("Duo1.5VF", "Duo1.5VF", "Other"),
+        ] {
+            let doc = doc.replace("filename=\"DuoVF\"", &format!("filename=\"{filename}\""));
+            let mut font = read(&doc, &ufos).unwrap();
+            assert_eq!(font.instances[2].params.get("fileName").and_then(Value::as_str), Some(name), "{filename}");
+            assert_eq!(write(&font).unwrap().document, doc, "{filename}");
+            Arc::make_mut(&mut font.instances)[2].params.set("Export STAT Table", Value::Bool(false));
+            let out = write(&font).unwrap().document;
+            assert!(out.contains(&format!("filename=\"{filename}\"")), "{out}");
+            Arc::make_mut(&mut font.instances)[2].params.set("fileName", Value::String("Other".into()));
+            let out = write(&font).unwrap().document;
+            assert!(out.contains(&format!("filename=\"{renamed}\"")), "{out}");
+        }
+    }
+
     #[test]
     fn numbers_are_written_as_designspacelib_writes_them() {
         assert_eq!(int_or_float(400.0), "400");

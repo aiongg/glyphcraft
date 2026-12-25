@@ -71,9 +71,10 @@ USAGE:
       TTFs: every exportable instance (or the named ones; a font without instances builds its
       first master), plus each master with --masters-as-instances. Files are named by PostScript
       name in DIR (default: the current folder); -o names the one file a single SOURCE builds.
-      Overlapping contours of static fonts are merged unless --keep-overlaps is given. --plan
-      prints what would be built, without building. One line per file written; with --json, and
-      for --plan, one JSON line per SOURCE. `glyphcraft-cli compile --help` describes every option.
+      Overlapping contours and components of static fonts are merged unless --keep-overlaps is
+      given. --plan prints what would be built, without building. One line per file written; with
+      --json, and for --plan, one JSON line per SOURCE. `glyphcraft-cli compile --help` describes
+      every option.
 
   glyphcraft-cli info INPUT... [--section NAME,...] [--all-names] [--face N] [--json]
       Describe each INPUT (a compiled font or a source) without opening it: format, names,
