@@ -84,7 +84,7 @@ pub use order::{
 pub use paint::{Color, ColorStop, Extend, Gradient, GradientKind, MAX_GRADIENT_STOPS, Shadow, add_range_stops, drop_range_stops};
 pub use props_cache::PropsCache;
 pub use rare::{Rare, RareDefault};
-pub use rename::{GlyphReference, RenameReport, Renamed, rename_glyphs};
+pub use rename::{GlyphReference, RenameReport, Renamed, rename_glyphs, with_renamed_references};
 pub use resolve::{
     DONT_USE_PRODUCTION_NAMES, Metrics, ORIGIN_ANCHOR, OWN_LAYER, Resolved, ResolvedAxis, ResolvedComponent, ResolvedGlyph, StyleLinking, Target,
     blue_values, is_ufo_family, location_class, replaces_as_written, strip_instance_info, user_class,
