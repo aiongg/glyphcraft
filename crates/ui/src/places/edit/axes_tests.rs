@@ -52,7 +52,7 @@ fn lines_in(side: &crate::places::frame::Slot) -> Vec<Vec<f64>> {
 /// Where the window stands: what every panel, Proof and Compare read.
 pub(super) fn window(t: &TestApp) -> Vec<f64> {
     let places = t.app.places.as_ref().unwrap();
-    places.view_of(false).unwrap().weight().unwrap().location.clone()
+    places.view_of(&t.app.view.state, false).unwrap().weight().unwrap().location.clone()
 }
 
 /// The number fields `name`: the id, the place and the number of each, from the top. The last one is that of the strip.
@@ -376,17 +376,6 @@ fn a_line_goes_along_with_its_master() {
     }
 }
 
-/// Without the axis a line keeps its weight, and on a new one it is where the font starts from.
-#[test]
-fn a_line_keeps_its_place_on_the_axes_there_still_are() {
-    let two = optical().font().unwrap().clone();
-    let one = crate::places::testing::font().font().unwrap().clone();
-    let at = |values: &[f64]| Stand::new(values.to_vec(), None);
-    assert_eq!(at(&[450.0, 40.0]).carried(&two, &one), at(&[450.0]));
-    assert_eq!(at(&[450.0]).carried(&one, &two), at(&[450.0, 18.0]));
-    assert_eq!(at(&[450.0, 40.0]).carried(&two, &two), at(&[450.0, 40.0]));
-}
-
 /// Every way that leads to a letter at a place: a line that stands there and has the letter is taken, else it comes in an offered
 /// line there. No line moves.
 #[test]
@@ -420,7 +409,7 @@ fn a_letter_asked_for_at_a_place_moves_no_line() {
             way(&mut t, letter, at);
             t.frames(8);
             assert_eq!((lines(&t), window(&t)), (start.map(|at| at.to_vec()).to_vec(), at.to_vec()), "{name}, {letter} at {at:?}");
-            assert_eq!(&*t.app.places.as_ref().unwrap().glyph_of(false), letter, "{name}");
+            assert_eq!(&*t.app.places.as_ref().unwrap().glyph_of(&t.app.view.state, false), letter, "{name}");
         }
     }
 }
@@ -559,8 +548,8 @@ fn two_linked_sides_with_edit_move_no_line_of_each_other() {
                 (lines(&t), lines_in(places.second.as_ref().unwrap())),
                 (PLACES.map(|at| at.to_vec()).to_vec(), PLACES.map(|at| at.to_vec()).to_vec())
             );
-            let now = [false, true].map(|second| places.view_of(second).unwrap().weight().unwrap().location.clone());
-            let held = [false, true].map(|second| places.glyph_of(second).to_string());
+            let now = [false, true].map(|second| places.view_of(&t.app.view.state, second).unwrap().weight().unwrap().location.clone());
+            let held = [false, true].map(|second| places.glyph_of(&t.app.view.state, second).to_string());
             assert_eq!((now, held), (stands.map(|at| at.to_vec()), [letter, letter].map(String::from)), "second: {second}, used: {used}");
             let master = PLACES.iter().position(|at| *at == stands[usize::from(used)]).unwrap();
             assert_eq!(t.app.view.layers.master, Some(masters(&t.app.session)[DRAWN[master]].clone()), "second: {second}, used: {used}");
@@ -572,7 +561,7 @@ fn two_linked_sides_with_edit_move_no_line_of_each_other() {
     chord(&mut t, "1");
     t.frames(8);
     let places = t.app.places.as_ref().unwrap();
-    let now = [false, true].map(|second| places.view_of(second).unwrap().weight().unwrap().location.clone());
+    let now = [false, true].map(|second| places.view_of(&t.app.view.state, second).unwrap().weight().unwrap().location.clone());
     assert_eq!(now, [PLACES[0].to_vec(), stands[1].to_vec()]);
     assert_eq!(lines_in(places.second.as_ref().unwrap()), PLACES);
 }
@@ -628,7 +617,7 @@ fn undo_goes_to_the_line_at_the_drawing_that_changed() {
     chord(&mut t, "z");
     t.frames(8);
     assert_eq!((lines(&t), window(&t)), (places.map(|at| at.to_vec()).to_vec(), places[0].to_vec()));
-    assert_eq!(&*t.app.places.as_ref().unwrap().glyph_of(false), "H");
+    assert_eq!(&*t.app.places.as_ref().unwrap().glyph_of(&t.app.view.state, false), "H");
 }
 
 /// The place on every axis is kept with the line. In a font of an older build only the weight counted, and all lines stood at
@@ -770,13 +759,13 @@ fn proof_and_masters_go_where_the_line_in_use_stands() {
 fn an_unlinked_side_stands_by_itself() {
     let mut t = opened(optical(), &three(), json!({"glyph": "n"}));
     go(&mut t, json!({"place": "glyphs", "second": true}));
-    t.app.places.as_mut().unwrap().link(false);
+    t.link(false);
     t.frames(3);
     go(&mut t, json!({"place": "glyphs", "second": true, "axes": {"opsz": 72}}));
     t.frames(4);
     let second = |t: &TestApp| {
         let places = t.app.places.as_ref().unwrap();
-        places.view_of(true).unwrap().weight().unwrap().location.clone()
+        places.view_of(&t.app.view.state, true).unwrap().weight().unwrap().location.clone()
     };
     assert_eq!((window(&t), second(&t)), (PLACES[0].to_vec(), vec![100.0, 72.0]));
     go(&mut t, json!({"place": "edit", "glyph": "h", "fit": false, "axes": {"wght": 900, "opsz": 6}}));
@@ -784,7 +773,7 @@ fn an_unlinked_side_stands_by_itself() {
     assert_eq!((window(&t), second(&t)), (PLACES[1].to_vec(), vec![100.0, 72.0]));
     assert_eq!(lines(&t), PLACES);
     // Linked again, it holds what the first side does.
-    t.app.places.as_mut().unwrap().link(true);
+    t.link(true);
     t.frames(4);
     assert_eq!((window(&t), second(&t)), (PLACES[1].to_vec(), PLACES[1].to_vec()));
     assert_eq!(lines(&t), PLACES);

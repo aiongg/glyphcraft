@@ -3,6 +3,7 @@
 
 use serde_json::json;
 
+use crate::app::GlyphCraftApp;
 use crate::places::frame::Places;
 use crate::places::frame::arrange::Beside;
 use crate::places::testing::{font, font_of, go, optical, steps};
@@ -18,7 +19,7 @@ fn on(session: glyphcraft_engine::Session) -> TestApp {
 /// Where a side stands, by its axes, and its letter.
 fn stands(t: &TestApp, second: bool) -> (Vec<f64>, String) {
     let places = t.app.places.as_ref().unwrap();
-    (places.view_of(second).unwrap().weight().unwrap().location.clone(), places.glyph_of(second).to_string())
+    (places.view_of(&t.app.view.state, second).unwrap().weight().unwrap().location.clone(), places.glyph_of(&t.app.view.state, second).to_string())
 }
 
 /// Every change of what shows where, with the sides at one place and at two.
@@ -38,37 +39,35 @@ fn no_side_jumps_when_the_window_changes() {
         for second in screens.into_iter().filter(|second| (first, *second) != ("glyphs", "glyphs")) {
             let note = format!("{first} and {second}");
             let both = |t: &TestApp| (stands(t, false), stands(t, true));
-            let window = |t: &mut TestApp, change: &dyn Fn(&mut Places)| {
-                change(t.app.places.as_mut().unwrap());
+            let window = |t: &mut TestApp, change: &dyn Fn(&mut Places, &mut GlyphCraftApp)| {
+                t.with_places(change);
                 t.frames(3);
             };
-            window(&mut t, &|places| places.beside(Some((second, Beside::Right))));
+            window(&mut t, &|places, app| places.beside(app, Some((second, Beside::Right))));
             assert_eq!(both(&t), (there.clone(), there.clone()), "{note}, beside");
-            window(&mut t, &|places| places.link(false));
+            window(&mut t, &|places, app| places.link(app, false));
             assert_eq!(both(&t), (there.clone(), there.clone()), "{note}, not linked");
             go(&mut t, json!({"place": second, "second": true, "glyph": "o", "axes": {"wght": 900, "opsz": 6}}));
             t.frames(3);
             assert_eq!(both(&t), (there.clone(), elsewhere.clone()), "{note}, the second one elsewhere");
-            window(&mut t, &|places| places.arrange(places.arrangement()));
+            window(&mut t, &|places, app| places.arrange(app, places.arrangement()));
             assert_eq!(both(&t), (there.clone(), elsewhere.clone()), "{note}, arranged");
             // The side that shows Edit says where both stand; else, or where both do, the first one.
-            window(&mut t, &|places| places.link(true));
+            window(&mut t, &|places, app| places.link(app, true));
             if (first, second) == ("edit", "edit") {
                 // As the button does it. They share the letter, and each keeps its own place: it is held in a line that has it.
-                let mut places = t.app.places.take().unwrap();
-                places.pass_letter(&mut t.app, false);
-                t.app.places = Some(places);
+                t.with_places(|places, app| places.pass_letter(app, false));
                 t.frames(3);
                 assert_eq!((stands(&t, false), stands(&t, true).1), (there.clone(), "h".to_string()), "{note}, linked again");
-                window(&mut t, &|places| places.beside(None));
+                window(&mut t, &|places, app| places.beside(app, None));
                 assert_eq!(stands(&t, false), there, "{note}, alone again");
                 continue;
             }
             let one = if second == "edit" && first != "edit" { &elsewhere } else { &there };
             assert_eq!(both(&t), (one.clone(), one.clone()), "{note}, linked again");
-            window(&mut t, &|places| places.arrange(places.arrangement()));
+            window(&mut t, &|places, app| places.arrange(app, places.arrangement()));
             assert_eq!(both(&t), (one.clone(), one.clone()), "{note}, linked and arranged");
-            window(&mut t, &|places| places.beside(None));
+            window(&mut t, &|places, app| places.beside(app, None));
             assert_eq!(stands(&t, false), *one, "{note}, alone again");
             go(&mut t, json!({"place": first, "glyph": "h", "axes": {"wght": 500, "opsz": 30}}));
             t.frames(3);
@@ -92,8 +91,8 @@ fn edit_begins_where_one_stands_and_goes_on_where_it_was_left() {
     assert_eq!(t.app.places.as_ref().unwrap().first.place, "glyphs", "such a font opens in Glyphs");
     for second in [false, true] {
         if second {
-            t.app.places.as_mut().unwrap().beside(Some(("proof", Beside::Right)));
-            t.app.places.as_mut().unwrap().link(false);
+            t.beside(Some(("proof", Beside::Right)));
+            t.link(false);
         }
         let to = |place: &str, more: serde_json::Value| {
             let mut at = more;
@@ -191,7 +190,7 @@ fn an_edit_that_is_made_beside_a_screen_begins_where_that_stands() {
 fn another_place_for_a_line_leaves_the_linked_screen_its_letter() {
     let mut t = on(optical());
     go(&mut t, json!({"place": "edit", "glyph": "n", "axes": {"wght": 100, "opsz": 18}}));
-    t.app.places.as_mut().unwrap().beside(Some(("proof", Beside::Right)));
+    t.beside(Some(("proof", Beside::Right)));
     t.frames(3);
     let mut places = t.app.places.take().unwrap();
     places.with(&mut t.app, true, |_, cx| cx.hold_own("H"));
@@ -209,14 +208,14 @@ fn another_place_for_a_line_leaves_the_linked_screen_its_letter() {
 fn a_side_that_is_not_linked_has_its_own_place_and_letter() {
     let mut t = on(optical());
     go(&mut t, json!({"place": "proof", "glyph": "n", "axes": {"wght": 100, "opsz": 18}}));
-    t.app.places.as_mut().unwrap().beside(Some(("weights", Beside::Right)));
-    t.app.places.as_mut().unwrap().link(false);
+    t.beside(Some(("weights", Beside::Right)));
+    t.link(false);
     t.frames(2);
     go(&mut t, json!({"place": "weights", "second": true, "glyph": "o", "axes": {"wght": 900, "opsz": 6}}));
     t.frames(2);
     let (first, second) = ((vec![100.0, 18.0], "n".to_string()), (vec![900.0, 6.0], "o".to_string()));
     assert_eq!((stands(&t, false), stands(&t, true)), (first.clone(), second));
-    t.app.places.as_mut().unwrap().link(true);
+    t.link(true);
     t.frames(2);
     assert_eq!((stands(&t, false), stands(&t, true)), (first.clone(), first));
 }
@@ -253,7 +252,7 @@ fn only_a_picked_letter_opens_in_edit() {
             if names[1] == "several" { cx.hold_several("n") } else { cx.hold("lacks") }
         });
         places.go(&mut t.app, false, "edit", &json!({}));
-        assert_eq!(&*places.glyph_of(false), "o", "{names:?}");
+        assert_eq!(&*places.glyph_of(&t.app.view.state, false), "o", "{names:?}");
     }
     t.app.places = Some(places);
 }
@@ -262,12 +261,12 @@ fn only_a_picked_letter_opens_in_edit() {
 /// drawing. Where it is not linked, it goes to the drawing by itself.
 #[test]
 fn a_press_in_masters_moves_no_line_of_the_edit_beside_it() {
-    let drawn = |t: &TestApp, second| t.app.places.as_ref().unwrap().view_of(second).unwrap().weight().unwrap().drawn.clone();
+    let drawn = |t: &TestApp, second| t.app.places.as_ref().unwrap().view_of(&t.app.view.state, second).unwrap().weight().unwrap().drawn.clone();
     for linked in [true, false] {
         let mut t = on(font());
         go(&mut t, json!({"place": "edit", "glyph": "n", "weight": 0}));
-        t.app.places.as_mut().unwrap().beside(Some(("weights", Beside::Right)));
-        t.app.places.as_mut().unwrap().link(linked);
+        t.beside(Some(("weights", Beside::Right)));
+        t.link(linked);
         go(&mut t, json!({"place": "weights", "second": true, "view": "word"}));
         t.frames(3);
         // The name of a row has the word "drawn" under it.

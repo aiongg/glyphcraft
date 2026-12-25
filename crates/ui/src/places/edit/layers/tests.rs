@@ -799,7 +799,7 @@ fn style_box(t: &mut TestApp, name: &str) -> Option<Value> {
 
 fn held_letter(t: &TestApp) -> std::sync::Arc<str> {
     let places = t.app.places.as_ref().unwrap();
-    places.glyph_of(places.active_side())
+    places.glyph_of(&t.app.view.state, places.active_side())
 }
 
 /// Puts a first style behind the glyph, in the list that W opens.

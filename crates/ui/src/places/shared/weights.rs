@@ -15,10 +15,11 @@ use glyphcraft_model::{Font, Instance, axes};
 use crate::places::kit::panel::Number;
 use crate::places::kit::text::number;
 
+pub use super::stand::APART;
+use super::stand::Stand;
+
 /// Most weights the row shows.
 const MAX_WEIGHTS: usize = 40;
-/// How far two places on an axis lie apart at least.
-pub const APART: f64 = 1e-6;
 /// An axis shorter than this has places between two whole numbers.
 const SHORT: f64 = 40.0;
 
@@ -158,6 +159,11 @@ pub struct Weight {
 }
 
 impl Weight {
+    /// Its place on the axes.
+    pub fn stand(&self) -> Stand {
+        Stand::new(self.location.clone(), self.drawn.clone())
+    }
+
     /// The masters an edit at this weight goes to: those with a part in it.
     pub fn sources(&self) -> impl Iterator<Item = &str> {
         self.blend.iter().filter(|(_, part)| part.abs() > 1e-4).map(|(id, _)| id.as_str())

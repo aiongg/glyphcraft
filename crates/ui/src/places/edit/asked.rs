@@ -31,7 +31,7 @@ pub enum Wish {
         to: Stand,
         /// The value is still being dragged ([`super::texts::Stack::drag_to`]).
         drag: bool,
-        /// The number the going there was given ([`crate::places::frame::sides::Side::visit`]).
+        /// The number the going there was given ([`glyphcraft_window::Desk::visit`]).
         visit: u64,
     },
     /// Show this letter at a place, which is where one stands unless it is named: in a line there that has it, else in an offered

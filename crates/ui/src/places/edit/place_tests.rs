@@ -59,7 +59,7 @@ fn line(text: &str, at: &[f64]) -> Value {
 fn check(t: &TestApp, masters: &[&[f64]], expected: &[Vec<f64>], stands: &[f64], what: &str) {
     assert_eq!((lines(t).as_slice(), window(t).as_slice()), (expected, stands), "{what}");
     if let Some(master) = masters.iter().position(|at| *at == stands) {
-        let view = t.app.places.as_ref().unwrap().view_of(false).unwrap();
+        let view = t.app.places.as_ref().unwrap().view_of(&t.app.view.state, false).unwrap();
         assert_eq!(view.get("n").width, n_at(master).1, "{what}: the width at M{master}");
     }
 }
@@ -113,17 +113,17 @@ fn walk((axes, masters): Made) {
     check(&t, masters, &now, end, "after Undo");
 
     // A screen beside Edit leads the line in use while it is linked, and only itself when it is not.
-    t.app.places.as_mut().unwrap().beside(Some(("glyphs", Beside::Right)));
+    t.beside(Some(("glyphs", Beside::Right)));
     t.frames(4);
     for linked in [true, false] {
-        t.app.places.as_mut().unwrap().link(linked);
+        t.link(linked);
         t.frames(3);
         let to = if linked { start } else { end };
         on_side(&mut t, true, |_, cx| cx.move_to(Stand::new(to.to_vec(), None)));
         t.frames(4);
         now[1] = start.to_vec();
         check(&t, masters, &now, start, &format!("linked: {linked}"));
-        let beside = t.app.places.as_ref().unwrap().view_of(true).unwrap().weight().unwrap().location.clone();
+        let beside = t.app.places.as_ref().unwrap().view_of(&t.app.view.state, true).unwrap().weight().unwrap().location.clone();
         assert_eq!(beside, to, "linked: {linked}");
     }
 }
@@ -195,7 +195,7 @@ fn escape_gives_a_drag_on_the_strip_up() {
     button(&mut t, end, false);
     t.frames(4);
     assert_eq!((window(&t), lines(&t)), (PLACES[0].to_vec(), PLACES.map(|at| at.to_vec()).to_vec()));
-    assert_eq!(&*t.app.places.as_ref().unwrap().glyph_of(false), "n");
+    assert_eq!(&*t.app.places.as_ref().unwrap().glyph_of(&t.app.view.state, false), "n");
     assert!(found(&mut t, "Delete Line").is_some(), "the line is still in use");
 }
 
@@ -261,8 +261,8 @@ fn a_drag_on_the_map_in_masters_moves_the_held_row_at_its_end() {
         let mut text = line("n\nn\nn", &PLACES[0]);
         text["lines"] = json!({"0": own(100.0), "1": own(500.0), "2": own(900.0)});
         let mut t = opened(optical(), &json!({"texts": [text]}), json!({"glyph": "n"}));
-        t.app.places.as_mut().unwrap().beside(Some(("weights", Beside::Right)));
-        t.app.places.as_mut().unwrap().link(true);
+        t.beside(Some(("weights", Beside::Right)));
+        t.link(true);
         t.frames(3);
         go(&mut t, json!({"place": "weights", "second": true, "view": "masters"}));
         t.frames(3);
@@ -312,7 +312,7 @@ fn a_drag_nobody_goes_on_with_ends_at_its_last_value() {
 #[test]
 fn a_place_asked_for_as_another_font_comes_moves_no_line_of_the_first() {
     let mut t = opened(optical(), &three(), json!({"glyph": "n"}));
-    let doc = Rc::clone(&t.app.places.as_ref().unwrap().view_of(false).unwrap().doc);
+    let doc = Rc::clone(&t.app.places.as_ref().unwrap().view_of(&t.app.view.state, false).unwrap().doc);
     let before = on_side(&mut t, false, |made, _| made.line(&doc)).unwrap();
     let other = glyphcraft_model::Font::clone(optical().font().unwrap());
     t.app.session.add_document(other, None).unwrap();
@@ -517,14 +517,14 @@ fn a_letter_chosen_in_linked_glyphs_is_held_where_a_line_has_it() {
     let mut texts = three();
     texts["texts"][0]["text"] = json!("n");
     let mut t = opened(optical(), &texts, json!({"glyph": "n"}));
-    t.app.places.as_mut().unwrap().beside(Some(("glyphs", Beside::Right)));
+    t.beside(Some(("glyphs", Beside::Right)));
     t.frames(4);
     let labels = at_labels(&mut t, "Optical size").len();
     for (letter, nth, held) in [("h", 1, "h"), ("H", 2, "H"), ("o", 2, "H"), ("n", 0, "n")] {
         on_side(&mut t, true, |_, cx| cx.hold(letter));
         t.frames(5);
         let places = t.app.places.as_ref().unwrap();
-        assert_eq!((&*places.glyph_of(false), &*places.glyph_of(true)), (held, letter));
+        assert_eq!((&*places.glyph_of(&t.app.view.state, false), &*places.glyph_of(&t.app.view.state, true)), (held, letter));
         assert_eq!((window(&t), lines(&t)), (PLACES[nth].to_vec(), PLACES.map(|at| at.to_vec()).to_vec()), "{letter}");
         assert_eq!(at_labels(&mut t, "Optical size").len(), labels, "{letter}: nothing is offered");
     }

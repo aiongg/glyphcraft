@@ -336,7 +336,7 @@ impl GlyphCraftApp {
     /// The name of the weight one holds when it lies between masters, asked of the window with places. While that is lent out
     /// for a pass or a command, it is what [`ViewState::between`] was given then.
     pub(crate) fn between(&self) -> Option<String> {
-        self.places.as_ref().map_or_else(|| self.view.between.clone(), |places| places.between())
+        self.places.as_ref().map_or_else(|| self.view.between.clone(), |places| places.between(&self.view.state))
     }
 
     /// `command` with the targets it acts on filled in (module doc), when it takes targets and was given none. While

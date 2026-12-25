@@ -935,9 +935,9 @@ impl Stack {
                         Some(row) => places.rows.get(&row)?,
                         None => &places.at,
                     };
-                    Some(if same_masters(font, now) { at.clone() } else { at.carried(font, now) })
+                    Some(if same_masters(font, now) { at.clone() } else { at.carried(&font.axes, now) })
                 });
-                there.unwrap_or_else(|| at.carried(before, now))
+                there.unwrap_or_else(|| at.carried(&before.axes, now))
             })
         };
         // A text that several steps have is one still. The old ones are kept until the end, so that no new one has their address.

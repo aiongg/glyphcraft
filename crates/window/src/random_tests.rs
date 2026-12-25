@@ -457,7 +457,7 @@ fn whatever_is_done_the_state_names_what_is_there() {
                 }
                 2 => {
                     let (glyph, one) = (run.dice.name().into(), run.dice.flip());
-                    run.act(nth, Action::Glyph { doc: DOCS[nth], second, glyph, one });
+                    run.act(nth, Action::Glyph { doc: DOCS[nth], second, glyph, one, passes: true });
                 }
                 3 | 4 => run.change(nth),
                 5 => run.there_and_back(nth),

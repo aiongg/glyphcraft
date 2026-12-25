@@ -28,13 +28,19 @@ pub enum Shown {
     Screen,
 }
 
-/// What the window shows where. It is handed in and not kept.
+/// What the window shows where. It is handed in and not kept. A window that has not begun has one side, with no Edit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Layout {
     pub first: Shown,
     /// `None` without a second side.
     pub second: Option<Shown>,
     pub linked: bool,
+}
+
+impl Default for Layout {
+    fn default() -> Self {
+        Layout { first: Shown::Screen, second: None, linked: true }
+    }
 }
 
 impl Layout {
@@ -152,6 +158,11 @@ impl State {
         self.docs.get(&doc)
     }
 
+    /// The fonts it has something of.
+    pub fn documents(&self) -> impl Iterator<Item = DocId> + '_ {
+        self.docs.keys().copied()
+    }
+
     /// The number the next text, tab or going to a place gets.
     pub fn next_id(&self) -> u64 {
         self.ids.next()
@@ -169,14 +180,15 @@ pub struct Change {
     /// `after` is only shown: the change goes on, is kept or is withdrawn, and is told again then. Meanwhile only the places on
     /// the axes come along, each from where it was at the beginning.
     pub open: bool,
-    /// The letter a side shows where its own is gone.
+    /// The letter a side shows where its own is gone; empty while nobody knows one, as in [`Action::Opened`].
     pub first: Arc<str>,
 }
 
 /// What changes the state. It says for which font and side it is meant: one for a font that is closed by now does nothing.
 #[derive(Clone, Debug)]
 pub enum Action {
-    /// A font is opened. `first`: the letter its sides show.
+    /// A font is opened. `first`: the letter its sides show, or nothing until it shows and who shows it names one
+    /// ([`Action::Glyph`]).
     Opened {
         doc: DocId,
         first: Arc<str>,
@@ -202,12 +214,15 @@ pub enum Action {
         /// The number of this going, where who goes has to know it before: one from [`State::next_id`] on.
         visit: Option<u64>,
     },
-    /// A side that shows another screen than Edit, or an Edit without texts, shows a letter. `one`: a person picked this one.
+    /// A side that shows another screen than Edit, or an Edit without texts, shows a letter.
     Glyph {
         doc: DocId,
         second: Second,
         glyph: Arc<str>,
+        /// A person picked this one.
         one: bool,
+        /// The side that is linked to this one goes over to it.
+        passes: bool,
     },
     /// What an Edit without texts here says of its line in use: until the state has the texts of Edit, the window has them. Nothing
     /// goes over to the other side; [`Action::Glyph`] is for that.
@@ -313,14 +328,16 @@ impl State {
                 }
                 doc.follow(layout, ids, true);
             }
-            Action::Glyph { doc, second, glyph, one } => {
+            Action::Glyph { doc, second, glyph, one, passes } => {
                 let (Some(doc), Some(font)) = (docs.get_mut(doc), facts.font) else { return };
                 if doc.has_line(layout, *second) || font.glyph(glyph).is_none() {
                     return;
                 }
                 let desk = doc.desk_mut(*second);
                 (desk.glyph, desk.picked) = (Arc::clone(glyph), *one);
-                doc.pass_letter(layout, *second);
+                if *passes {
+                    doc.pass_letter(layout, *second);
+                }
             }
             Action::Line { doc, second, at, glyph, visit, carried } => {
                 let (Some(doc), Some(font)) = (docs.get_mut(doc), facts.font) else { return };

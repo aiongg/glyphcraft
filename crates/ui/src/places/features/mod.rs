@@ -73,7 +73,6 @@ use super::tokens::{Look, part};
 use super::{Parts, Place, PlaceCx, PlaceDef, Press, used};
 use crate::app::models::font_features::{self, EntryRow, FeaturesModel};
 use crate::app::models::{ProjectCx, Stamp};
-use crate::places::shared::stand::Stand;
 use crate::shell::font_info_tabs::{EntryKey, EntryKind, FeaturesView};
 
 craft::ui::words! {
@@ -383,7 +382,7 @@ impl Place for FeaturesPlace {
         let choices: Vec<Choice<usize>> = cx.view.doc.names.iter().enumerate().map(|(at, name)| Choice::new(at, name.clone())).collect();
         let now = cx.view.weight;
         if let Some(to) = List::new(words.weight.as_str(), Some(&now), &choices).off(choices.len() < 2).show(ui, weight)
-            && let Some(to) = cx.view.at(to).weight().map(Stand::of)
+            && let Some(to) = cx.view.at(to).weight().map(|weight| weight.stand())
         {
             cx.move_to(to);
         }

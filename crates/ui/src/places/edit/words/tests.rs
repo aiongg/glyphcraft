@@ -27,7 +27,7 @@ fn panel(glyph: &str) -> TestApp {
 fn holds(t: &mut TestApp, glyph: &str, when: &str) {
     let texts = texts(t);
     let places = t.app.places.as_ref().unwrap();
-    assert_eq!(&*places.glyph_of(false), glyph, "held {when}; texts {texts}, the old window at {:?}", t.app.view.glyph);
+    assert_eq!(&*places.glyph_of(&t.app.view.state, false), glyph, "held {when}; texts {texts}, the old window at {:?}", t.app.view.glyph);
 }
 
 fn state(t: &mut TestApp) -> Value {
@@ -67,7 +67,7 @@ fn a_sample_shows_the_held_letter() {
     press_only(&mut t, "Texts");
     press_only(&mut t, "Sample texts");
     press(&mut t, "nnhnn oohoo");
-    assert_eq!(&*t.app.places.as_ref().unwrap().glyph_of(false), "h");
+    assert_eq!(&*t.app.places.as_ref().unwrap().glyph_of(&t.app.view.state, false), "h");
     assert!(texts(&mut t).contains("nnhnn oohoo"));
 }
 

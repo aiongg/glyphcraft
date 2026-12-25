@@ -31,7 +31,7 @@ fn run(t: &mut TestApp, command: &str, params: Value) {
 
 fn stands(t: &TestApp, second: bool) -> (Vec<f64>, String) {
     let places = t.app.places.as_ref().unwrap();
-    (places.view_of(second).unwrap().weight().unwrap().location.clone(), places.glyph_of(second).to_string())
+    (places.view_of(&t.app.view.state, second).unwrap().weight().unwrap().location.clone(), places.glyph_of(&t.app.view.state, second).to_string())
 }
 
 /// The letter and the master of the old window.
@@ -236,8 +236,8 @@ fn of_two_edits_the_one_in_use_goes_along() {
 #[test]
 fn a_command_that_begins_at_the_letter_beside_leads_edit() {
     let mut t = window();
-    t.app.places.as_mut().unwrap().beside(Some(("marks", Beside::Right)));
-    t.app.places.as_mut().unwrap().link(false);
+    t.beside(Some(("marks", Beside::Right)));
+    t.link(false);
     t.app.places.as_mut().unwrap().on_second = true;
     t.frames(4);
     let mut places = t.app.places.take().unwrap();

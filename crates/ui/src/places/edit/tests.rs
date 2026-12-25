@@ -141,7 +141,7 @@ fn draws(t: &mut TestApp) -> bool {
 }
 
 fn held(t: &TestApp) -> String {
-    t.app.places.as_ref().unwrap().glyph_of(false).to_string()
+    t.app.places.as_ref().unwrap().glyph_of(&t.app.view.state, false).to_string()
 }
 
 /// A menu that opens in another place points the old window at the letter held there. Edit, which showed h last, opens at h
@@ -398,7 +398,7 @@ fn typed_and_left(two: bool, tag: &str) {
             run(t, "file.save", json!({"strict": false}));
         }),
         ("the second side goes", |t, _, _| {
-            t.app.places.as_mut().unwrap().beside(None);
+            t.beside(None);
             t.frames(2);
         }),
         ("another arrangement", |t, _, _| run(t, "places.arrange", json!({"window": {}}))),
@@ -484,7 +484,7 @@ fn a_font_nobody_typed_in_is_saved_without_texts() {
     go(&mut t, json!({"place": "edit", "glyph": "n", "fit": false}));
     go(&mut t, json!({"place": "edit", "glyph": "o", "fit": false, "second": true}));
     t.frames(4);
-    t.app.places.as_mut().unwrap().beside(None);
+    t.beside(None);
     t.frames(2);
     run(&mut t, "places.arrange", json!({"window": {}}));
     run(&mut t, "file.saveAs", json!({"path": dir.join("Untyped.glyphcraft"), "strict": false}));
@@ -1571,7 +1571,7 @@ fn choosing_tools_changes_neither_the_texts_nor_the_font() {
 fn a_weight_between_two_drawings_shows_and_offers_a_drawing() {
     let drawn =
         |t: &TestApp| t.app.session.font().unwrap().glyph("n").unwrap().layers.iter().filter(|l| !l.info.attrs.coordinates.is_empty()).count();
-    let weight = |t: &TestApp| t.app.places.as_ref().unwrap().view_of(false).unwrap().weight;
+    let weight = |t: &TestApp| t.app.places.as_ref().unwrap().view_of(&t.app.view.state, false).unwrap().weight;
     for tool in ["v", "p", "o"] {
         let mut t = edit_of(with_text("n", 400.0));
         let middle = on_screen(&t, 250.0, 250.0);
@@ -1632,7 +1632,7 @@ fn a_drawing_between_two_weights_says_so_and_a_chosen_weight_shows_its_own() {
         press(&mut t, "Draw Medium here");
         t.frames(8);
         assert!(draws_between(&t) && shows(&mut t, "layer at 500"), "{way}");
-        let weight = t.app.places.as_ref().unwrap().view_of(false).unwrap().weight;
+        let weight = t.app.places.as_ref().unwrap().view_of(&t.app.view.state, false).unwrap().weight;
         let (name, nth) = if weight == 0 { ("Regular", "1") } else { ("Bold", "2") };
         match way {
             "key" => chord(&mut t, nth),
@@ -1647,7 +1647,7 @@ fn a_drawing_between_two_weights_says_so_and_a_chosen_weight_shows_its_own() {
         }
         t.frames(6);
         own(&mut t, way);
-        assert_eq!(t.app.places.as_ref().unwrap().view_of(false).unwrap().weight, weight, "{way}");
+        assert_eq!(t.app.places.as_ref().unwrap().view_of(&t.app.view.state, false).unwrap().weight, weight, "{way}");
     }
 }
 
@@ -1718,7 +1718,7 @@ fn the_line_in_use_follows_an_axis_between_two_weights() {
     for part in [0.3, 0.6] {
         let at = (ends[0] + (ends[1] - ends[0]) * part).round();
         let mut places = t.app.places.take().unwrap();
-        let to = places.stand_of(false).unwrap().with(places.doc.as_ref().unwrap().along.unwrap(), at);
+        let to = places.stand_of(&t.app.view.state, false).unwrap().with(places.doc.as_ref().unwrap().along.unwrap(), at);
         places.move_to(&mut t.app, false, to);
         t.app.places = Some(places);
         t.frames(5);
@@ -1759,7 +1759,7 @@ fn a_letter_opened_from_a_word_stands_in_that_word() {
     t.frames(6);
     let held = |t: &TestApp| {
         let places = t.app.places.as_ref().unwrap();
-        (places.glyph_of(false), places.view_of(false).unwrap().weight)
+        (places.glyph_of(&t.app.view.state, false), places.view_of(&t.app.view.state, false).unwrap().weight)
     };
     assert_eq!(held(&t), ("n".into(), 2));
     assert_eq!((written(&t), labels(&mut t)), (vec!["nn".to_string()], 2));
@@ -1837,7 +1837,7 @@ fn a_letter_pressed_during_a_drag_changes_neither_tool_nor_place() {
     {
         let mut t = edit_of(with_text("n", 400.0));
         key(&mut t, tools, json!({}));
-        let (was, weight) = (tool(&t), t.app.places.as_ref().unwrap().view_of(false).unwrap().weight);
+        let (was, weight) = (tool(&t), t.app.places.as_ref().unwrap().view_of(&t.app.view.state, false).unwrap().weight);
         // Across the letter, from beside it to beside it.
         let (from, to) = (on_screen(&t, -40.0, 250.0), on_screen(&t, 520.0, 250.0));
         let modifiers = Modifiers { shift, ..Modifiers::NONE };
@@ -1852,7 +1852,11 @@ fn a_letter_pressed_during_a_drag_changes_neither_tool_nor_place() {
         t.frame_with(vec![button(to, false)]);
         t.frames(3);
         let places = t.app.places.as_ref().unwrap();
-        assert_eq!((places.first.place, tool(&t), places.view_of(false).unwrap().weight), ("edit", was, weight), "{tools}, {letter:?}");
+        assert_eq!(
+            (places.first.place, tool(&t), places.view_of(&t.app.view.state, false).unwrap().weight),
+            ("edit", was, weight),
+            "{tools}, {letter:?}"
+        );
         let font = t.app.session.font().unwrap();
         let layers = &font.glyph("n").unwrap().layers;
         let there: Vec<_> = layers.iter().flat_map(|l| &l.info.guides).collect();
@@ -2436,7 +2440,7 @@ fn all_masters_stand_over_the_word_which_stays() {
     t.ok("engine.execute", json!({"command": "edit.showAllMasters", "params": {}}));
     t.frames(8);
     assert_eq!((written(&t), held(&t), steps(&t)), (vec!["noh".to_string()], "o".to_string(), before));
-    let weight = t.app.places.as_ref().unwrap().view_of(false).unwrap().weight;
+    let weight = t.app.places.as_ref().unwrap().view_of(&t.app.view.state, false).unwrap().weight;
     // The two lines fill the paper, and their label has no name for two weights.
     assert_eq!(named(&t), [1, 1], "each line has its name");
     assert_eq!((held(&t).as_str(), weight), ("o", 0));
@@ -2484,7 +2488,7 @@ fn undo_shows_what_it_changes() {
     let bar = |glyph: &str, layer: &str| json!({"command": "path.addRectangle", "params": {"glyph": glyph, "layer": layer, "x": 0, "y": 600, "width": 50, "height": 50}});
     let master = |t: &TestApp| {
         let places = t.app.places.as_ref().unwrap();
-        places.view_of(false).unwrap().weight().unwrap().drawn.clone()
+        places.view_of(&t.app.view.state, false).unwrap().weight().unwrap().drawn.clone()
     };
     let light = masters(&t.app.session)[0].clone();
     t.ok("engine.execute", bar("o", &light));
@@ -3390,7 +3394,7 @@ fn a_glyph_opens_in_a_new_line() {
 /// A digit alone changes nothing, whatever tool is on; with Ctrl it holds a master, in other places too.
 #[test]
 fn a_digit_holds_a_master_only_with_ctrl() {
-    let weight = |t: &TestApp| t.app.places.as_ref().unwrap().view_of(false).unwrap().weight;
+    let weight = |t: &TestApp| t.app.places.as_ref().unwrap().view_of(&t.app.view.state, false).unwrap().weight;
     for at in [
         json!({"place": "edit", "tool": "select"}),
         json!({"place": "edit", "tool": "space"}),

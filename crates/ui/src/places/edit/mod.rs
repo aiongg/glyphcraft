@@ -1584,7 +1584,7 @@ impl Canvas {
         }
         let _ = text.replace(0..0, items);
         text.plain = true;
-        let text = text.with_numbers().with_own(drawn.iter().map(|(_, weight)| Own::new(Some(Stand::of(weight)), None)));
+        let text = text.with_numbers().with_own(drawn.iter().map(|(_, weight)| Own::new(Some(weight.stand()), None)));
         // A line break stands between two letters.
         let hold = drawn.iter().position(|(weight, _)| *weight == view.weight).unwrap_or(0) * 2;
         self.offer(Offer { by: "weights", name: doc.show(name), text, hold: Some(hold) }, cx);

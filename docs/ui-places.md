@@ -164,7 +164,8 @@ one comes back to the window.
   side, and two linked screens share one. While a value is dragged, call `cx.drag_to(stand)` in every pass instead: a line has
   the place once the drag ends. `cx.visit()` is a number for the going there: what is chosen for as long as one stays keeps it,
   since somebody who goes elsewhere and back gets another one. Whatever changes what shows where goes through
-  `Places::hand_over`, so that no side jumps. `cx.go_at(place, stand, at)` opens another place at a stand and moves no line.
+  `Places::hand_over`, so that no side jumps. Place and letter of each side stand in
+  `app.view.state`, for each open font, and change through `app.act(&Action)` alone (`app/window_state.rs`). `cx.go_at(place, stand, at)` opens another place at a stand and moves no line.
 - **One row of weights.** The strip at the bottom (`frame/weights_row.rs`, its
   axes in `frame/scales.rs`) shows every axis the font has drawings along in the same way: a head with name, number and
   reset, the held letter at every stop, a track. As many axes as fit stand open, the rest with head and track only; a press

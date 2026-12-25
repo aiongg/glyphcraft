@@ -84,10 +84,10 @@ impl What {
 /// The place of a drawing once the font `before` became `now`. A drawing at a master goes along with it and is gone with it. One
 /// between masters is gone when the font has its place no longer: the nearest one it still has is that of another drawing.
 fn same_place(place: &Stand, before: &Font, now: &Font) -> Option<Stand> {
-    let there = place.carried(before, now);
+    let there = place.carried(&before.axes, now);
     let stays = match place.master() {
         Some(id) => now.master(id).is_ok(),
-        None => same(there.carried(now, before).values(), place.values()),
+        None => same(there.carried(&now.axes, before).values(), place.values()),
     };
     stays.then_some(there)
 }
@@ -185,7 +185,7 @@ impl Weights {
         if stands && self.picked(cx, listing).is_none() {
             return None;
         }
-        listing.of(&marked).map(|row| Stand::of(&row.weight).settled(&cx.view.doc.font))
+        listing.of(&marked).map(|row| row.weight.stand().settled(&cx.view.doc.font))
     }
 
     /// What Properties shows and writes to, and where on the axes when that need not be where one stands. Between masters it has
@@ -232,7 +232,7 @@ impl Weights {
         let Some(what) = What::of(row, &cx.view.doc.font) else { return };
         if what.has_place() {
             let Some(listed) = listing.of(row) else { return };
-            cx.move_to(Stand::of(&listed.weight));
+            cx.move_to(listed.weight.stand());
         }
         self.chosen.set(what, cx);
     }

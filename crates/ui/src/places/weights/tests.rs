@@ -774,7 +774,7 @@ fn drawings(t: &TestApp) -> Vec<(String, Vec<f64>)> {
 /// Where one looks, and what is drawn there.
 fn looks_at(t: &TestApp) -> (Vec<f64>, Option<String>) {
     let places = t.app.places.as_ref().unwrap();
-    let view = places.view_of(false).unwrap();
+    let view = places.view_of(&t.app.view.state, false).unwrap();
     let weight = view.weight().unwrap();
     (weight.location.clone(), weight.drawn.clone())
 }
@@ -1730,7 +1730,7 @@ fn a_style_that_the_row_leaves_out_is_gone_to_once_it_is_added() {
 #[test]
 fn a_zoom_is_for_the_glyph_that_shows_and_for_no_other() {
     let mut t = started();
-    t.app.places.as_mut().unwrap().beside(Some(("weights", Beside::Right)));
+    t.beside(Some(("weights", Beside::Right)));
     t.frames(3);
     let view = put(&mut t, Weights { mode: Mode::Letter, ..Weights::default() });
     let ask = |t: &mut TestApp, what: Move| {
@@ -1837,7 +1837,7 @@ fn a_master_of_another_width_is_the_drawing_that_opens_from_its_row() {
     go(&mut t, json!({"place": "weights", "glyph": "n", "weight": 0, "view": "masters"}));
     let held = |t: &TestApp| {
         let places = t.app.places.as_ref().unwrap();
-        (places.first.place, places.view_of(false).unwrap().weight().unwrap().drawn.clone())
+        (places.first.place, places.view_of(&t.app.view.state, false).unwrap().weight().unwrap().drawn.clone())
     };
     click(&mut t, "Master Narrow Regular");
     assert_eq!(held(&t), ("weights", Some("m03".into())));

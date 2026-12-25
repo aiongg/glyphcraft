@@ -90,9 +90,9 @@ mod tests {
                 assert_eq!(written["places"], json!([{ "file": "/a", "place": "edit" }, { "file": "/b", "place": "marks" }]), "{old}");
                 assert!(!written.to_string().contains(&format!("\"place\":\"{old}\"")), "{old}: {written}");
 
-                places.arrange(places.setups.find("First").unwrap());
+                places.arrange_there(places.setups.find("First").unwrap());
                 assert_eq!((places.first.place, &state(&places.first.made)["tool"]), ("edit", &json!(tool)), "{old}");
-                places.arrange(places.setups.find("Second").unwrap());
+                places.arrange_there(places.setups.find("Second").unwrap());
                 let second = places.second.as_ref().unwrap();
                 assert_eq!((places.first.place, second.place, &state(&second.made)["tool"]), ("weights", "edit", &json!(tool)), "{old}");
             }
@@ -149,7 +149,7 @@ mod tests {
             go(&mut t, json!({ "place": old }));
             t.frames(3);
             let places = t.app.places.as_ref().unwrap();
-            assert_eq!((places.first.place, &*places.glyph_of(false)), ("edit", "o"), "{old}");
+            assert_eq!((places.first.place, &*places.glyph_of(&t.app.view.state, false)), ("edit", "o"), "{old}");
             assert!(places.dock.is_open(panel), "{old}");
         }
     }
@@ -170,7 +170,12 @@ mod tests {
                 let places = t.app.places.as_ref().unwrap();
                 let first = &places.first;
                 assert_eq!(
-                    (first.place, first.made["edit"].held_tool(), &*places.glyph_of(false), places.view_of(false).unwrap().weight),
+                    (
+                        first.place,
+                        first.made["edit"].held_tool(),
+                        &*places.glyph_of(&t.app.view.state, false),
+                        places.view_of(&t.app.view.state, false).unwrap().weight
+                    ),
                     ("edit", tool, "o", 2),
                     "{old}"
                 );

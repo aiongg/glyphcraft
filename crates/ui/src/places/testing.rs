@@ -10,8 +10,29 @@ use glyphcraft_engine::Session;
 use glyphcraft_model::{Anchor, Axis, Component, Font, Instance, Layer, Master, Node, NodeKind, Path, PerAxis, Shape};
 use serde_json::{Value, json};
 
-use crate::app::APP;
+use crate::app::{APP, GlyphCraftApp};
+use crate::places::frame::Places;
+use crate::places::frame::arrange::Beside;
 use crate::testing::TestApp;
+
+impl TestApp {
+    /// Does something with the places, as a button of the window does.
+    pub fn with_places<R>(&mut self, act: impl FnOnce(&mut Places, &mut GlyphCraftApp) -> R) -> R {
+        let mut places = self.app.places.take().unwrap();
+        let out = act(&mut places, &mut self.app);
+        self.app.places = Some(places);
+        out
+    }
+
+    /// Puts a place beside the first one, or takes the second one away.
+    pub fn beside(&mut self, place: Option<(&'static str, Beside)>) {
+        self.with_places(|places, app| places.beside(app, place));
+    }
+
+    pub fn link(&mut self, on: bool) {
+        self.with_places(|places, app| places.link(app, on));
+    }
+}
 
 /// n, o, h and an n with a part, drawn at Light and Bold on a weight axis; h follows the left side of n. The sides
 /// differ from letter to letter and from weight to weight.

@@ -2,9 +2,9 @@
 //!
 //! The engine tells of each change once ([`FontChange`]), whoever made it: a command, undo, a script, a file read again. For
 //! each of them [`follow`] brings in line what is picked, open or remembered by a name or a place in a list, in the font it is
-//! of, whether that one is in front or not. Only the places keep nothing of a font that is not in front. What is kept by an id
-//! needs nothing: it is looked up where it is read ([`crate::shell::picked`]). Another font that comes to the front is no change
-//! of a font (`shell::tabs::follow_document`).
+//! of, whether that one is in front or not: first of all the state of the window ([`super::window_state`]). Only the places
+//! themselves keep nothing of a font that is not in front. What is kept by an id needs nothing: it is looked up where it is read
+//! ([`crate::shell::picked`]). Another font that comes to the front is no change of a font (`shell::tabs::follow_document`).
 //!
 //! - Glyphs and kerning groups that got another name keep their picks ([`Names`]).
 //! - An entry of a list without ids is followed by [`crate::shell::picked::row_after`]. One that can't be told for certain is not
@@ -45,8 +45,12 @@ pub(crate) fn follow(app: &mut GlyphCraftApp) {
     // The session can be another one than the window began with.
     app.session.report_font_changes();
     crate::shell::project::follow(app);
+    let new = super::window_state::meet(app);
     let mut changes = std::mem::take(&mut app.for_places);
     for change in app.session.take_font_changes() {
+        if !new.contains(&change.document) {
+            super::window_state::changed(app, &change);
+        }
         crate::shell::tabs::upkeep::carry(app, &change);
         crate::shell::font_info_rows::carry(app, &change);
         app.tt.carry(&change);
@@ -54,8 +58,11 @@ pub(crate) fn follow(app: &mut GlyphCraftApp) {
         crate::dialogs::interp::masters::carry(app, &change);
         changes.push(change);
     }
-    match &mut app.places {
-        Some(places) => changes.iter().for_each(|change| places.carry(change)),
+    match app.places.take() {
+        Some(mut places) => {
+            changes.iter().for_each(|change| places.carry(app, change));
+            app.places = Some(places);
+        }
         // The places are being drawn: they take what waits when they read the font next.
         None if app.catalog.in_places() => app.for_places = changes,
         None => {}

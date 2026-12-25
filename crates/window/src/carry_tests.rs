@@ -41,7 +41,7 @@ fn window(font: &Arc<Font>) -> Window {
     window.edit(EditAct::Hold { spot, letter: Some("B".into()) });
     window.edit(EditAct::Wait(Waits::Letter("B".into())));
     window.act(&Action::Go { doc: DOC, second: true, to: bold, visit: None });
-    window.act(&Action::Glyph { doc: DOC, second: true, glyph: "B".into(), one: true });
+    window.act(&Action::Glyph { doc: DOC, second: true, glyph: "B".into(), one: true, passes: true });
     window.tab(TabAct::New { text: typed("ABC", 1), shows: true });
     let first = window.state.doc(DOC).unwrap().tabs().live().id();
     window.tab(TabAct::Master("m1".into()));

@@ -540,11 +540,13 @@ pub struct PlaceCx<'a> {
     line: Option<LineRow>,
     /// Where this place stands on the axes; `view` is the font there.
     at: Stand,
-    /// As [`frame::sides::Side::visit`].
+    /// As [`glyphcraft_window::Desk::visit`].
     visit: u64,
+    /// Where Edit was asked to lead a line in this call, and the number of that going.
+    went: Option<(Stand, u64)>,
     /// Where somebody asked for what is opened now, for Edit ([`Place::open`]).
     asked: Option<Stand>,
-    /// As [`frame::sides::Side::picked`].
+    /// As [`glyphcraft_window::Desk::picked`].
     picked: bool,
     /// The letter goes on to the side that is linked to this one.
     passes: bool,
@@ -886,7 +888,8 @@ impl PlaceCx<'_> {
 
     fn go_to(&mut self, to: Stand, drag: bool) {
         let to = to.settled(&self.view.doc.font);
-        self.visit = frame::sides::new_visit();
+        // The state gives this number to the going, and another one to each further going in this call.
+        self.visit = self.app.view.state.next_id().max(self.visit.saturating_add(1));
         if self.line.is_some() {
             self.asks.push(Ask::Lead(Wish::Move { line: self.line, to: to.clone(), drag, visit: self.visit }));
         }

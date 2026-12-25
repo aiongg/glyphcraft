@@ -43,10 +43,20 @@ fn a_linked_screen_goes_with_the_line_in_use_and_its_letter() {
         assert_eq!(read(&window), then, "linked: {linked}");
         assert_eq!(window.desk(true).visit() == window.desk(false).visit(), linked);
         // The letter a linked screen picks waits in Edit until the texts are shaped, and moves nothing before.
-        window.act(&Action::Glyph { doc: DOC, second: true, glyph: "C".into(), one: true });
+        window.act(&Action::Glyph { doc: DOC, second: true, glyph: "C".into(), one: true, passes: true });
         assert_eq!(window.canvas().waits(), linked.then(|| Waits::Letter("C".into())).as_ref());
         assert_eq!((&**window.desk(false).glyph(), &**window.desk(true).glyph()), ("B", "C"));
     }
+}
+
+/// A list shows another letter because the one before it is gone: nobody picked it, and the other side stays.
+#[test]
+fn a_letter_that_is_not_passed_on_is_of_one_side() {
+    let mut window = window(beside(Shown::Screen, Shown::Screen, true));
+    window.act(&Action::Glyph { doc: DOC, second: false, glyph: "C".into(), one: true, passes: true });
+    window.act(&Action::Glyph { doc: DOC, second: false, glyph: "B".into(), one: false, passes: false });
+    let shown = [false, true].map(|second| (window.desk(second).glyph().to_string(), window.desk(second).picked()));
+    assert_eq!(shown, [("B".to_string(), false), ("C".to_string(), true)]);
 }
 
 /// What is picked at a place counts for one going there. So going to where one stands is a going as well, with the number that
@@ -87,7 +97,7 @@ fn a_screen_begins_where_the_one_before_it_was() {
     };
     arrange(&mut window, alone(Screen), false, false);
     window.act(&Action::Go { doc: DOC, second: false, to: at(&[400.0]), visit: None });
-    window.act(&Action::Glyph { doc: DOC, second: false, glyph: "C".into(), one: true });
+    window.act(&Action::Glyph { doc: DOC, second: false, glyph: "C".into(), one: true, passes: true });
     arrange(&mut window, beside(Screen, Screen, false), true, false);
     assert_eq!(read(&window), sides((400.0, "C"), (400.0, "C")), "a new side is as the first one");
     arrange(&mut window, beside(Edit, Screen, false), false, false);
@@ -131,7 +141,7 @@ fn a_letter_goes_over_to_the_linked_side_and_not_back() {
     use Shown::{Edit, Screen};
     let mut window = window(beside(Edit, Screen, true));
     let (one, other) = (window.text(0), window.text(1));
-    let pick = |window: &mut Window| window.act(&Action::Glyph { doc: DOC, second: true, glyph: "C".into(), one: true });
+    let pick = |window: &mut Window| window.act(&Action::Glyph { doc: DOC, second: true, glyph: "C".into(), one: true, passes: true });
     let screen = |window: &Window| (window.desk(true).glyph().to_string(), window.desk(true).picked());
     window.edit(hold(other, "B"));
     pick(&mut window);
@@ -163,7 +173,7 @@ fn an_edit_without_texts_has_a_place_and_a_letter() {
     window.act(&Action::Opened { doc: DOC, first: "A".into() });
     window.layout = beside(Screen, Edit, true);
     window.act(&Action::Go { doc: DOC, second: true, to: at(&[400.0]), visit: None });
-    window.act(&Action::Glyph { doc: DOC, second: true, glyph: "B".into(), one: false });
+    window.act(&Action::Glyph { doc: DOC, second: true, glyph: "B".into(), one: false, passes: true });
     assert_eq!(read(&window), sides((400.0, "B"), (400.0, "B")));
     window.layout = alone(Screen);
     window.act(&Action::Arranged { second_is_new: false, links: false });
@@ -178,7 +188,7 @@ fn a_line_that_is_told_again_and_again_goes_nowhere() {
     window.act(&Action::Closed { doc: DOC });
     window.act(&Action::Opened { doc: DOC, first: "A".into() });
     window.layout = beside(Screen, Edit, true);
-    window.act(&Action::Glyph { doc: DOC, second: false, glyph: "C".into(), one: true });
+    window.act(&Action::Glyph { doc: DOC, second: false, glyph: "C".into(), one: true, passes: true });
     // Where a master stands, which the line does not name.
     let line = |visit, carried, to| Action::Line { doc: DOC, second: true, at: at(&[to]), glyph: Some("B".into()), visit, carried };
     let opened = window.desk(true).visit();

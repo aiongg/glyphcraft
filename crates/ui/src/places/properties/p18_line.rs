@@ -26,7 +26,6 @@ use crate::places::proof::pane::hint_picture;
 use crate::places::proof::set::Shapers;
 use crate::places::shared::axis_names;
 use crate::places::shared::language_list::{self, Finder, Listing, key_of};
-use crate::places::shared::stand::Stand;
 use crate::places::shared::turned;
 use crate::places::shared::weights::{Scale, run};
 use crate::places::tokens::part;
@@ -261,7 +260,7 @@ fn places(ui: &mut Ui, id: TextId, canvas: &mut Canvas, cx: &mut PlaceCx<'_>, wo
         if let Some(weight) = picked
             && let Some(to) = doc.weights.get(weight)
         {
-            canvas.lead_line(id, Stand::of(to), false, cx);
+            canvas.lead_line(id, to.stand(), false, cx);
         }
         return;
     }

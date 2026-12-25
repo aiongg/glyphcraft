@@ -332,7 +332,7 @@ const ROWS: [Row; 13] = [
 /// The glyph and the weight one looks at.
 fn looks(t: &TestApp) -> (String, usize) {
     let places = t.app.places.as_ref().unwrap();
-    (places.glyph_of(false).to_string(), places.view_of(false).unwrap().weight)
+    (places.glyph_of(&t.app.view.state, false).to_string(), places.view_of(&t.app.view.state, false).unwrap().weight)
 }
 
 /// Changes something the panel has nothing to do with.
@@ -1130,7 +1130,7 @@ fn delete_on_a_control_reached_with_keys_leaves_the_drawing() {
 #[test]
 fn delete_is_for_the_place_one_works_in() {
     let mut t = drawing();
-    t.app.places.as_mut().unwrap().beside(Some(("proof", crate::places::frame::arrange::Beside::Right)));
+    t.beside(Some(("proof", crate::places::frame::arrange::Beside::Right)));
     t.frames(4);
     chord(&mut t, "a");
     assert_eq!(t.app.tools.selection.len(), 4, "every node of n");

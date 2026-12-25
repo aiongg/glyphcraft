@@ -784,7 +784,7 @@ mod tests {
             let has = |slot: &crate::places::frame::Slot| slot.made["proof"].work().remove(0).1;
             typed(&mut places.first, json!({ "own": "noh" }));
             places.beside(Some((begins_with, Beside::Right)));
-            places.show(true, "proof");
+            places.show_there(true, "proof");
             assert_eq!(has(places.second.as_ref().unwrap()), json!({ "own": "noh" }), "{begins_with}");
 
             // Both change something before anything is noted.

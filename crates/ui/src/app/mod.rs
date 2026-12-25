@@ -57,6 +57,7 @@ pub mod tooltips;
 pub mod typed;
 pub mod user_store;
 pub mod web_store;
+pub(crate) mod window_state;
 
 use std::sync::Arc;
 
@@ -99,6 +100,10 @@ pub enum Origin {
 
 /// View and window state: what no engine command changes.
 pub struct ViewState {
+    /// What the window shows of each open font. [`GlyphCraftApp::act`] is the only way to change it.
+    pub state: glyphcraft_window::State,
+    /// What the window shows where, as the places said last (`Places::arranged`).
+    pub layout: glyphcraft_window::Layout,
     /// The current tool's id (`glyphcraft_tools::TOOLS`).
     pub tool: &'static str,
     /// The tool each rail slot showed last.
@@ -222,6 +227,8 @@ impl ViewState {
 impl Default for ViewState {
     fn default() -> Self {
         ViewState {
+            state: Default::default(),
+            layout: Default::default(),
             tool: "select",
             tools_last_used: Tracked::default(),
             glyph: None,

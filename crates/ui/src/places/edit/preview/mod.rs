@@ -231,7 +231,7 @@ impl Preview {
             if Arc::ptr_eq(before, &doc.font) || cx.changing() {
                 return;
             }
-            *at = at.carried(before, &doc.font);
+            *at = at.carried(&before.axes, &doc.font);
         }
         self.font = Some(Arc::clone(&doc.font));
     }
@@ -315,7 +315,7 @@ impl Preview {
         let picked = List::new(words.style.as_str(), Some(&now), &choices).off(weights.len() < 2).show(ui, rect);
         if let Some(nth) = picked {
             self.style = match nth.checked_sub(2) {
-                Some(nth) => weights.get(nth).map(Stand::of).map_or(Style::Current, Style::At),
+                Some(nth) => weights.get(nth).map(|weight| weight.stand()).map_or(Style::Current, Style::At),
                 None if nth == 1 => Style::Every,
                 None => Style::Current,
             };
@@ -339,12 +339,12 @@ impl Preview {
         match &self.style {
             Style::At(at) => {
                 if let Some(weight) = as_heavy(at, doc).and_then(|nth| doc.weights.get(nth)) {
-                    text = text.standing(Stand::of(weight));
+                    text = text.standing(weight.stand());
                 }
             }
             Style::Every if doc.weights.len() > 1 => {
                 let lines: Vec<Row> = lines_of(&text).collect();
-                let all = doc.weights.iter().flat_map(|weight| lines.iter().map(|line| Row { at: Some(Stand::of(weight)), ..line.clone() }));
+                let all = doc.weights.iter().flat_map(|weight| lines.iter().map(|line| Row { at: Some(weight.stand()), ..line.clone() }));
                 text = of_lines(&text, all);
             }
             Style::Every | Style::Current => {}
