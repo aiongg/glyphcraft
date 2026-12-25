@@ -170,7 +170,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Transform Again",
             ["Path", "Transform"],
             Some("Cmd+D"),
-            "{glyph?: name, glyphs?: [names], layer?: id, side?, points?, segments?, shapes?, anchors?, guides?, annotations?, matchLayers?: bool} runs the last flip, turn, scaling or slant of the session (transform.mirrorHorizontal to transform.slantUp, by itself or as a step of command.batch) again, by the same amount and about the same origin, on these targets, and on one master alone when that one was kept to it with `matchLayers: false` → that command's result with {repeated: {command, params}}",
+            "{glyph?: name, glyphs?: [names], layer?: id, side?, points?, segments?, shapes?, anchors?, guides?, annotations?, matchLayers?: bool} runs the last flip, turn, scaling or slant of the session (transform.mirrorHorizontal to transform.slantUp, by itself or as a step of command.batch) again, by the same amount and about the same origin, on these targets, and on one master alone when that one was kept to it with `matchLayers: false` A mirror of `corners` or `caps` in place is passed over → that command's result with {repeated: {command, params}}",
             can_turn_again,
             again
         )
@@ -1254,11 +1254,16 @@ const TOLD: [&str; 4] = ["angle", "x", "y", "origin"];
 /// How many commands back Transform Again looks: a window asks whether there is one at each change.
 const MOST_BACK: usize = 1_000;
 
-/// The last of [`TURNS`] that ran, by itself or as a step of a batch, with what it was told beside its targets. One that was
-/// kept to a single master (`matchLayers: false`) says so.
+/// The last of [`TURNS`] that ran, by itself or as a step of a batch, with what it was told beside its targets. A mirror
+/// of corners or caps in place is none of them. One that was kept to a single master (`matchLayers: false`) says so.
 pub fn last_turn(s: &Session) -> Option<(&'static str, Map<String, Value>)> {
     let turn = |id: &str, params: &Value| {
         let id = TURNS.into_iter().find(|turn| *turn == id)?;
+        // A mirror of `corners` or `caps` flips them where they sit, as their scale does, and names them by their
+        // places in one layer: repeated without them it would mirror a whole layer.
+        if params.get("corners").is_some() || params.get("caps").is_some() {
+            return None;
+        }
         let mut told: Map<String, Value> = TOLD.iter().filter_map(|key| Some(((*key).to_string(), params.get(*key)?.clone()))).collect();
         if params.get("matchLayers") == Some(&Value::Bool(false)) {
             told.insert("matchLayers".into(), Value::Bool(false));
