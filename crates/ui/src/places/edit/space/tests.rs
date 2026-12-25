@@ -753,14 +753,23 @@ fn tab_goes_from_number_to_number_through_the_word() {
 #[test]
 fn a_hidden_number_is_not_typed_into() {
     let mut t = opened("o");
-    press(&mut t, "Measure at Height");
-    enter(&mut t, "Height", "300");
-    press(&mut t, "At 300, left of o 40");
-    press(&mut t, "Measure at Height");
-    let before = sides(&t, "o", 0);
+    press(&mut t, "Right of o");
+    // A script takes the drawing away, and with it the numbers of the sides.
+    t.app
+        .session
+        .edit("nothing drawn", |font| {
+            for layer in &mut font.glyph_mut("o")?.layers {
+                layer.shapes.clear();
+            }
+            Ok(())
+        })
+        .unwrap();
+    t.frames(4);
+    let n = sides(&t, "n", 0);
     key(&mut t, "Tab", json!({}));
     key(&mut t, "ArrowRight", json!({}));
-    assert_eq!(sides(&t, "o", 0), before, "Tab went on to the next letter, which is the one the arrow changes");
+    run_over(&mut t);
+    assert_ne!(sides(&t, "n", 0), n, "Tab went on to the next letter, which is the one the arrow changes");
 }
 
 /// Up and Down move the number in a field at once, by 1, 10 and 100; a run of them is one step, also after typing.
