@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use crate::edit::EditAct;
 use crate::stand::Stand;
 use crate::testing::{DOC, Window, alone, at, font, letters, with_glyphs};
-use crate::texts::{Codes, Offer, Own, Reader, RowId, Spot, Text, TextId, read_texts};
+use crate::texts::{Codes, Look, Offer, Own, Reader, RowId, Spot, Text, TextId, read_texts};
 use crate::{Action, Layout, Shown};
 
 /// Edit over `font` with one line, whose rows stand at `places`: a letter each.

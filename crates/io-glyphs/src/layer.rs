@@ -27,8 +27,9 @@
 //! Written from the GlyphsSDK format documents (Apache-2.0).
 
 use glyphcraft_model::{
-    Anchor, Annotation, Axes, Axis, AxisRule, Background, Extra, Font, Guide, Hint, Image, LayerAttrs, LayerInfo, MAX_ANNOTATIONS, MAX_AXIS_VALUES,
-    MAX_COORDINATE, MAX_LAYER_GUIDES, MAX_LAYER_HINTS, MAX_PART_PROPERTIES, MetricsKeys, PaletteEntry, PerAxis, Shape, SmartPole, Transform,
+    Anchor, Annotation, Axes, Axis, AxisRule, Background, Extra, Font, Guide, Hint, Image, Layer, LayerAttrs, LayerInfo, MAX_ANNOTATIONS,
+    MAX_AXIS_VALUES, MAX_COORDINATE, MAX_LAYER_GUIDES, MAX_LAYER_HINTS, MAX_PART_PROPERTIES, MetricsKeys, PaletteEntry, PerAxis, Shape, SmartPole,
+    Transform,
 };
 use glyphcraft_plist::openstep::{self, Dialect};
 use glyphcraft_plist::{Array, Dict, Layout, Num, Str, Value};

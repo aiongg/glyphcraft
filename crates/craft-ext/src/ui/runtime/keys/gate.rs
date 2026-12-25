@@ -585,7 +585,7 @@ mod tests {
         let [press, release]: [Event; 2] = click().try_into().unwrap();
         assert!(counted(vec![press]) && holding(&ctx));
         assert!(!counted(vec![Event::PointerMoved(egui::Pos2::ZERO)]) && holding(&ctx), "a drag");
-        count(&ctx, ViewportId(egui::Id::new("another")), &[Event::WindowFocused(false)], false);
+        count(&ctx, ViewportId(egui::Id::unique("another")), &[Event::WindowFocused(false)], false);
         assert!(holding(&ctx), "the press took the keyboard from another window");
         assert!(counted(vec![release]) && !holding(&ctx));
         let wheel = Event::MouseWheel {
