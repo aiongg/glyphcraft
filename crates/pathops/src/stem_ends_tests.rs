@@ -25,7 +25,7 @@ fn drawn(parts: &[&[(f64, f64)]]) -> Contour {
 }
 
 fn at(y: f64, head: bool) -> EndOptions {
-    EndOptions { low: y - 10.0, high: y + 10.0, head, em: 1000.0 }
+    EndOptions { low: y - 10.0, high: y + 10.0, head, em: 1000.0, own: usize::MAX }
 }
 
 fn ends(contours: &[Contour], options: &EndOptions) -> Ends {
@@ -144,7 +144,11 @@ fn every_letter_has_the_ends_it_should() {
         (46.0, 60.0),
     ]);
     type Case<'a> = (&'a str, &'a [Contour], f64, bool, Vec<Told>);
-    let cases: [Case; 18] = [
+    // An A in part: a leaning stem on a serif that reaches far and is thin, as in Newsreader 6pt ExtraBold.
+    let wide_serif = poly(&[(0.0, 0.0), (460.0, 0.0), (460.0, 55.0), (340.0, 80.0), (440.0, 700.0), (220.0, 700.0), (120.0, 80.0), (0.0, 55.0)]);
+    let cases: [Case; 20] = [
+        ("a thin serif that reaches far, foot", std::slice::from_ref(&wide_serif), 0.0, false, vec![one(0, 1)]),
+        ("a dot taller than wide is no stem", &[bar(0.0, 0.0, 60.0, 100.0)], 0.0, false, vec![]),
         ("a heavy H, feet", std::slice::from_ref(&heavy_h), 0.0, false, vec![one(0, 1), one(4, 5)]),
         ("a heavy E, foot", std::slice::from_ref(&heavy_e), 0.0, false, vec![(Some((0, 0)), None, false)]),
         ("a heavy dotless i with serifs, foot", std::slice::from_ref(&heavy_i), 0.0, false, vec![one(0, 1)]),
@@ -197,7 +201,25 @@ fn an_end_that_is_none_has_its_reason() {
         &[(320.0, 540.0), (260.0, 600.0), (160.0, 600.0)],
         &[(60.0, 600.0), (0.0, 540.0), (0.0, 420.0)],
     ]);
-    let cases: [(&str, Vec<Contour>, NoEnd); 10] = [
+    let sharp_v = poly(&[(250.0, 0.0), (500.0, 700.0), (410.0, 700.0), (250.0, 250.0), (90.0, 700.0), (0.0, 700.0)]);
+    let z = poly(&[
+        (0.0, 0.0),
+        (500.0, 0.0),
+        (500.0, 80.0),
+        (140.0, 80.0),
+        (500.0, 620.0),
+        (500.0, 700.0),
+        (0.0, 700.0),
+        (0.0, 620.0),
+        (360.0, 620.0),
+        (0.0, 80.0),
+    ]);
+    // A contour of off-curve nodes alone.
+    let blob: Vec<Node> = [(0.0, 0.0), (80.0, 0.0), (80.0, 700.0), (0.0, 700.0)].map(|(x, y)| Node::new(Point::new(x, y), NodeKind::OffCurve)).into();
+    let cases: [(&str, Vec<Contour>, NoEnd); 13] = [
+        ("the point of a sharp V", vec![sharp_v], NoEnd::Joined),
+        ("the bar of Z is no serif of the diagonal", vec![z], NoEnd::Joined),
+        ("off-curve nodes only", vec![Contour::new(true, blob)], NoEnd::Round),
         ("a narrow heavy T: its bar is no serif", vec![t], NoEnd::Joined),
         ("a bowl with straight sides", vec![straight_o, turned(bar(100.0, 150.0, 220.0, 450.0))], NoEnd::Round),
         ("the stem of ? ends above the dot", vec![bar(0.0, 0.0, 80.0, 80.0), bar(0.0, 150.0, 80.0, 700.0)], NoEnd::NoStem),
@@ -225,6 +247,16 @@ fn overlapping_shapes_give_their_own_nodes() {
     // An H of three bars.
     let h = [bar(80.0, 300.0, 520.0, 360.0), bar(520.0, 0.0, 600.0, 700.0), bar(0.0, 0.0, 80.0, 700.0)];
     assert_eq!(told(&ends(&h, &at(0.0, false))), vec![(Some((2, 0)), Some((2, 1)), true), (Some((1, 0)), Some((1, 1)), true)]);
+}
+
+/// What a glyph draws with components counts as ink, and has no nodes for a shape.
+#[test]
+fn only_own_contours_have_corners() {
+    let only = |own: usize, contours: &[Contour]| ends(contours, &EndOptions { own, ..at(0.0, false) });
+    let parts = [bar(0.0, 0.0, 80.0, 700.0), bar(80.0, 0.0, 400.0, 80.0)];
+    assert_eq!(told(&only(1, &parts)), vec![(Some((0, 0)), None, false)]);
+    let found = only(1, &[bar(300.0, 0.0, 400.0, 80.0), bar(0.0, 0.0, 80.0, 700.0)]);
+    assert_eq!((told(&found), found.missed.iter().max().copied()), (vec![], Some(NoEnd::Part)));
 }
 
 /// The same nodes on another master: at its own height, whatever that is, or no corner.

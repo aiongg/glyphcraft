@@ -8,7 +8,8 @@
 //! - A level edge that belongs to two strokes (the point of `V`, the joined heads of `N`) ends neither of them
 //!   ([`NoEnd::Joined`]).
 //! - A side that leaves the stem before the height and reaches the level edge by a short way of its own has a drawing there: a
-//!   serif, a rounded or a cut corner ([`EndCorner::drawn`]).
+//!   serif, a rounded or a cut corner ([`EndCorner::drawn`]). At a half end only what goes outward from the stem is one: the end
+//!   of the bar of `Z` lies inside the line of the diagonal.
 //!
 //! The ends are found on the joined shape ([`crate::stems::joined`]) and looked up in the outline as it is drawn, by the place
 //! of the node and the directions of both its sides. A corner that only comes about where two contours cross has no node
@@ -26,6 +27,8 @@ use crate::{Contour, PathOpError};
 /// Both sides of a stem run on from its end for at least this many times its width. Those of the dot of an `i`, of the bar
 /// of a `T` and of the arm of an `E` do not; those of an `i` in a very heavy weight do.
 pub const LEAST_LENGTH: f64 = 1.3;
+/// They run on for at least this share of the em, whatever the width: the dots of light weights are taller than wide.
+const LEAST_HEIGHT: f64 = 0.2;
 /// The two sides run beside each other in one piece for at least this many times the width of the stem.
 const LEAST_BESIDE: f64 = 0.4;
 /// How far a stem may lean, in degrees from upright.
@@ -36,8 +39,10 @@ pub const LEVEL_DEGREES: f64 = 2.0;
 pub const LEVEL_SLACK: f64 = 1.0;
 /// How far a drawing at the end of a stem reaches up the stem, as a share of the em.
 pub const DRAWING_DEPTH: f64 = 0.2;
-/// How far it reaches sideways from the stem. The bar of a `T` reaches farther, in a narrow heavy face too.
+/// How far it reaches sideways from the stem, and how far when its end is thin: less than half as thick as the stem is wide.
+/// The bar of a `T` in a narrow face reaches as far as the serifs of a wide one, and is thicker.
 pub const DRAWING_REACH: f64 = 0.1;
+pub const THIN_DRAWING_REACH: f64 = 0.15;
 /// Most on-curve nodes it has.
 const DRAWING_NODES: usize = 12;
 /// Widest stem, as a share of the em.
@@ -62,6 +67,9 @@ pub struct EndOptions {
     pub head: bool,
     /// Units per em.
     pub em: f64,
+    /// How many of the contours, the first ones, have nodes to sit on. The others are ink all the same: what a glyph draws
+    /// with components.
+    pub own: usize,
 }
 
 /// Why a stem has no end at the height, or no corner that a shape can sit on.
@@ -79,6 +87,8 @@ pub enum NoEnd {
     Joined,
     /// The corner has no node of its own: it is where two contours cross.
     Overlap,
+    /// The corner is on a contour that is no [`EndOptions::own`].
+    Part,
     /// The path runs clockwise around the ink.
     Direction,
 }
@@ -205,6 +215,8 @@ struct Terminal {
     way: Vec<usize>,
     /// The direction from there up or down the stem, away from the end.
     stem: Vec2,
+    /// The level edge is reached outside the line of the stem's side.
+    outward: bool,
 }
 
 /// The x of the line through `line` at height `y`; the line is not level.
@@ -220,7 +232,12 @@ pub fn stem_ends(contours: &[Contour], options: &EndOptions, work: &mut usize) -
     let mut out = Ends::default();
     let sane = [options.low, options.high, options.em].iter().all(|v| v.is_finite()) && options.low <= options.high && options.em > 0.0;
     let within = |y: f64| (options.low..=options.high).contains(&y);
-    let reaches = real.rings.iter().flatten().flat_map(|r| &r.nodes).any(|r| within(r.node.point.y));
+    // A contour of off-curve nodes alone has no ring.
+    let blob = |c: &Contour| {
+        let side = |s: f64| c.nodes.iter().any(|n| (n.point.y - (options.low + options.high) / 2.0) * s >= 0.0);
+        c.closed && !c.nodes.iter().any(crate::Node::on_curve) && side(1.0) && side(-1.0)
+    };
+    let reaches = real.rings.iter().flatten().flat_map(|r| &r.nodes).any(|r| within(r.node.point.y)) || contours.iter().any(blob);
     if !sane || !reaches {
         out.missed.push(NoEnd::Nothing);
         return Ok(out);
@@ -239,7 +256,7 @@ pub fn stem_ends(contours: &[Contour], options: &EndOptions, work: &mut usize) -
         let end = match terminals {
             Reached::No => continue,
             Reached::Missed(why) => Err(why),
-            Reached::At(terminals) => end_of(stem, terminals, &found, shape, &real),
+            Reached::At(terminals) => end_of(stem, terminals, &found, shape, &real, options.own),
         };
         match end {
             Ok(end) if !out.ends.iter().any(|e| same(e, &end)) => out.ends.push(end),
@@ -347,7 +364,7 @@ impl Search<'_> {
             for &(_, contour, node, forward) in side.iter().take(4) {
                 let Some(ring) = shape.rings.get(contour).and_then(Option::as_ref) else { continue };
                 match self.terminal(ring, contour, (node, forward), own, other)? {
-                    Err(why) => missed = missed.max(Some(why)),
+                    Err(why) => missed = missed.max(Some((side_rank(why), why))),
                     Ok(terminal) => {
                         // Ink all the way: the dot of an `i` lies on the lines of its stem.
                         let y = point(ring, terminal.run.start).map_or(near, |p| p.y);
@@ -386,7 +403,8 @@ impl Search<'_> {
                 }
             }
             let d = line.p1 - line.p0;
-            if (to - foot).abs() * d.hypot() < stem.stem.width * LEAST_LENGTH * d.y.abs() {
+            let length = (to - foot).abs() * d.hypot() / d.y.abs();
+            if length < (stem.stem.width * LEAST_LENGTH).max(self.options.em * LEAST_HEIGHT) {
                 return Some(Reached::No);
             }
         }
@@ -396,7 +414,7 @@ impl Search<'_> {
         }
         Some(match (found.iter().any(Option::is_some), missed) {
             (true, _) => Reached::At(found),
-            (false, Some(why)) => Reached::Missed(why),
+            (false, Some((_, why))) => Reached::Missed(why),
             (false, None) => Reached::No,
         })
     }
@@ -412,18 +430,19 @@ impl Search<'_> {
         if within(at.y) {
             match run(ring, node, forward) {
                 Ok(run) if run.toward == inward => {
-                    let terminal = Terminal { contour, run, way: vec![node], stem };
+                    let terminal = Terminal { contour, run, way: vec![node], stem, outward: false };
                     if self.is_corner(at, stem, inward)? {
                         return Some(Ok(terminal));
                     }
                     why = Some(NoEnd::Overlap);
                 }
                 Ok(_) => {}
-                Err(no) => why = Some(no),
+                Err(_) => why = Way::new(ring, node, forward).map(|step| leads(&step, own, other)),
             }
         }
         // A way of its own from the side of the stem to the level edge.
-        let (depth, reach) = (self.options.em * DRAWING_DEPTH, self.options.em * DRAWING_REACH);
+        let (depth, reach) = (self.options.em * DRAWING_DEPTH, self.options.em * THIN_DRAWING_REACH);
+        let width = (x_at(other, at.y) - x_at(own, at.y)).abs();
         let mut way = vec![node];
         for _ in 0..DRAWING_NODES {
             let Some(last) = way.last().copied() else { break };
@@ -433,13 +452,7 @@ impl Search<'_> {
                 (p.x - x_at(own, p.y)).abs() <= reach && inside <= depth.min(ALONG) && -inside <= depth * 2.0
             };
             if !step.pieces.iter().all(|piece| [piece.start(), piece.end(), piece.eval(0.5)].into_iter().all(near)) || way.contains(&step.to) {
-                why = why.or(Some(match step.line() {
-                    None => NoEnd::Round,
-                    // Straight across to the other side: the stem ends at another height. Away from it: it meets a crossbar.
-                    Some(line) if is_level(&line) && (line.p1.x - line.p0.x).signum() == inward => NoEnd::NoStem,
-                    Some(line) if is_level(&line) || is_steep(line.p1 - line.p0) => NoEnd::Joined,
-                    Some(_) => NoEnd::Slanted,
-                }));
+                why = why.or(Some(leads(&step, own, other)));
                 break;
             }
             way.push(step.to);
@@ -448,9 +461,17 @@ impl Search<'_> {
                 continue;
             }
             match run(ring, step.to, forward) {
-                Ok(run) if run.toward == inward => return Some(Ok(Terminal { contour, run, way, stem })),
+                Ok(run) if run.toward == inward => {
+                    let thick = point(ring, last).map_or(0.0, |q| (q.y - p.y).abs());
+                    if (p.x - x_at(own, p.y)).abs() > self.options.em * DRAWING_REACH && thick * 2.0 >= width {
+                        why = Some(NoEnd::Joined);
+                        break;
+                    }
+                    let outward = (p.x - x_at(own, p.y)) * inward < 0.0;
+                    return Some(Ok(Terminal { contour, run, way, stem, outward }));
+                }
                 Ok(_) => {}
-                Err(no) => why = why.or(Some(no)),
+                Err(_) => why = why.or(Way::new(ring, step.to, forward).map(|step| leads(&step, own, other))),
             }
         }
         Some(Err(why.unwrap_or(NoEnd::NoStem)))
@@ -474,8 +495,37 @@ impl Search<'_> {
     }
 }
 
-/// The end that two sides of a stem make, on the nodes of `real`.
-fn end_of(stem: &Found, [left, right]: [Option<Terminal>; 2], found: &[Found], shape: &Loaded, real: &Loaded) -> Result<StemEnd, NoEnd> {
+/// Which reason of the two sides of one stem counts, the greater one: where the outline is round or cut on one side, the other
+/// side only looks as if it met a crossbar.
+fn side_rank(why: NoEnd) -> u8 {
+    match why {
+        NoEnd::Nothing | NoEnd::NoStem => 0,
+        NoEnd::Joined => 1,
+        NoEnd::Round => 2,
+        NoEnd::Slanted => 3,
+        NoEnd::Overlap | NoEnd::Part | NoEnd::Direction => 4,
+    }
+}
+
+/// Why the side `own` of a stem comes to no end where the outline goes on with `step`. `other` is the other side.
+fn leads(step: &Way, own: &Line, other: &Line) -> NoEnd {
+    let Some(line) = step.line() else { return NoEnd::Round };
+    let level = is_level(&line);
+    if (line.p1.x - x_at(other, line.p1.y)).abs() <= ON_LINE {
+        // Straight across to the other side, and the stem ends at another height or is cut.
+        return if level { NoEnd::NoStem } else { NoEnd::Slanted };
+    }
+    let inward = (x_at(other, line.p0.y) - x_at(own, line.p0.y)).signum();
+    match (level, is_steep(line.p1 - line.p0)) {
+        (true, _) if (line.p1.x - line.p0.x).signum() == inward => NoEnd::NoStem,
+        // A crossbar, or the other stroke of a pointed `V`.
+        (true, _) | (_, true) => NoEnd::Joined,
+        _ => NoEnd::Slanted,
+    }
+}
+
+/// The end that two sides of a stem make, on the nodes of the first `own` contours of `real`.
+fn end_of(stem: &Found, [left, right]: [Option<Terminal>; 2], found: &[Found], shape: &Loaded, real: &Loaded, own: usize) -> Result<StemEnd, NoEnd> {
     let closes = |a: &Terminal, b: &Terminal| a.contour == b.contour && a.run.end == b.run.start && b.run.end == a.run.start;
     let whole = matches!((&left, &right), (Some(a), Some(b)) if closes(a, b));
     // The level edge of a half end is a side of a crossbar.
@@ -489,8 +539,8 @@ fn end_of(stem: &Found, [left, right]: [Option<Terminal>; 2], found: &[Found], s
     };
     let mut missed = NoEnd::Joined;
     let mut corner = |t: Option<Terminal>| {
-        let t = t.filter(|t| whole || bar(t))?;
-        real_corner(&t, shape, real).map_err(|why| missed = missed.max(why)).ok()
+        let t = t.filter(|t| whole || (bar(t) && (t.way.len() == 1 || t.outward)))?;
+        real_corner(&t, shape, real, own).map_err(|why| missed = missed.max(why)).ok()
     };
     let (left, right) = (corner(left), corner(right));
     if left.is_none() && right.is_none() {
@@ -501,8 +551,8 @@ fn end_of(stem: &Found, [left, right]: [Option<Terminal>; 2], found: &[Found], s
 }
 
 /// The corner `t` of the joined shape on the outline as it is drawn. Where several contours have the corner, it is the one
-/// whose side runs farthest up the stem.
-fn real_corner(t: &Terminal, shape: &Loaded, real: &Loaded) -> Result<EndCorner, NoEnd> {
+/// whose side runs farthest up the stem. Only the first `own` contours count.
+fn real_corner(t: &Terminal, shape: &Loaded, real: &Loaded, own: usize) -> Result<EndCorner, NoEnd> {
     let ring = shape.rings.get(t.contour).and_then(Option::as_ref).ok_or(NoEnd::Overlap)?;
     let places: Option<Vec<(i64, i64)>> = t.way.iter().map(|&j| point(ring, j).map(key)).collect();
     let places = places.ok_or(NoEnd::Overlap)?;
@@ -510,7 +560,7 @@ fn real_corner(t: &Terminal, shape: &Loaded, real: &Loaded) -> Result<EndCorner,
     let same_way = |a: Vec2, b: Vec2| a.cross(b).abs() <= SAME_WAY && a.dot(b) > 0.0;
     let level = Vec2::new(t.run.toward, 0.0);
     let mut best: Option<(f64, EndCorner)> = None;
-    let mut turned = false;
+    let (mut turned, mut part) = (false, false);
     for (contour, ring) in real.rings.iter().enumerate() {
         let Some(ring) = ring else { continue };
         for j in 0..ring.len() {
@@ -536,6 +586,10 @@ fn real_corner(t: &Terminal, shape: &Loaded, real: &Loaded) -> Result<EndCorner,
                     turned = true;
                     continue;
                 }
+                if contour >= own {
+                    part = true;
+                    continue;
+                }
                 let source = |j: usize| ring.nodes.get(j).and_then(|r| r.src);
                 let (Some(node), Some(side)) = (source(last), source(j)) else { continue };
                 let length = point(ring, up.to).zip(point(ring, j)).map_or(0.0, |(a, b)| a.distance(b));
@@ -545,7 +599,11 @@ fn real_corner(t: &Terminal, shape: &Loaded, real: &Loaded) -> Result<EndCorner,
             }
         }
     }
-    best.map(|(_, c)| c).ok_or(if turned { NoEnd::Direction } else { NoEnd::Overlap })
+    best.map(|(_, c)| c).ok_or(match (part, turned) {
+        (true, _) => NoEnd::Part,
+        (_, true) => NoEnd::Direction,
+        _ => NoEnd::Overlap,
+    })
 }
 
 fn is_flat(d: Vec2) -> bool {
