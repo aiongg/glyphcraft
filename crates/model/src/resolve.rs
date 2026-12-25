@@ -43,9 +43,9 @@ use glyphcraft_geom::{Affine, BezPath, Point};
 
 use glyphcraft_glyphdata::GlyphData;
 
-use crate::master_lists::{SELECTION_FLAGS, Stated, merged_names, states_records};
+use crate::master_lists::{FAMILY_NAMES, SELECTION_FLAGS, Stated, merged_names, remove_default, states_records};
 use crate::param_names::{self, ParamKey, STYLE_FLAGS, canonical_params};
-use crate::{AlignmentZone, Font, Glyph, Layer, Master, ModelError, Params, Properties, Shape, SourceFormat, metric, param_flag};
+use crate::{AlignmentZone, Font, Glyph, Layer, Master, ModelError, Params, Properties, PropertyValue, Shape, SourceFormat, metric, param_flag};
 
 /// The parameter that keeps source glyph names in compiled fonts.
 pub const DONT_USE_PRODUCTION_NAMES: &str = "Don't use Production Names";
@@ -757,7 +757,7 @@ fn is_on(v: &glyphcraft_plist::Value) -> bool {
 /// Puts `own` properties and enabled parameters in place of those of the same key or name, in
 /// any spelling ([`crate::param_names`]; `params` is under catalogue names already). An
 /// own parameter of [`NAME_PARAMS`] also takes the place of the property it holds, as glyphsLib
-/// writes a master's parameters over the font's names.
+/// writes a master's parameters over the font's names, and a `familyName` that of the family name for all languages.
 ///
 /// The lists that a font states in several parameters follow [`crate::master_lists`]. `whole`: the own
 /// ones are those of a master of a UFO or a designspace, whose lists take the place of the font's.
@@ -780,6 +780,15 @@ fn overlay(properties: &mut Properties, params: &mut Params, own_properties: &Pr
         if own_params.0.iter().any(|p| !p.disabled && p.name == param) && own_properties.get(property).is_none() {
             properties.remove(property);
         }
+    }
+    // The family name for all languages: a version 4 file has the font's in `familyNames`, an older one in a key of its own.
+    // The other languages stay in both.
+    let names_family = |p: &crate::Param| !p.disabled && p.name == "familyName" && p.value.as_str().is_some_and(|name| !name.is_empty());
+    if own_params.0.iter().any(names_family) && own_properties.get(FAMILY_NAMES).is_none() {
+        for p in properties.0.iter_mut().filter(|p| p.key == FAMILY_NAMES) {
+            remove_default(p);
+        }
+        properties.0.retain(|p| p.key != FAMILY_NAMES || !matches!(&p.value, PropertyValue::Localized(values) if values.is_empty()));
     }
     let own_params = canonical_params(own_params);
     let stated = Stated::of(own_params.0.iter().filter(|p| !p.disabled).map(|p| p.name.as_str()), whole).with_records(records);
