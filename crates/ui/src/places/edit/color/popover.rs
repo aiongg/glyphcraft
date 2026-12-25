@@ -167,7 +167,8 @@ fn rows(ui: &mut Ui, scheme: &Scheme, now: Paint, words: &ColorWords) -> Option<
             line(ui, at);
         }
     } else {
-        egui::ScrollArea::vertical().id_salt("colors").max_height(LINE * LINES as f32).show_rows(ui, LINE, lines, |ui, shown| {
+        let scroll = egui::ScrollArea::vertical().id_salt(kit::scroll_id(ui, "colors")).max_height(LINE * LINES as f32);
+        scroll.show_rows(ui, LINE, lines, |ui, shown| {
             for at in shown {
                 line(ui, at);
             }

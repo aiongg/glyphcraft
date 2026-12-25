@@ -473,7 +473,7 @@ fn pictures(ui: &mut Ui, work: &mut Work, words: &ImportOutlinesWords, done: &mu
     let shown = lines.clamp(1, ROWS) as f32 * high;
     kit::bare_scroll(ui);
     ui.spacing_mut().item_spacing = Vec2::ZERO;
-    let area = ScrollArea::vertical().id_salt("importOutlines.files").max_height(shown).auto_shrink([false, true]);
+    let area = ScrollArea::vertical().id_salt(kit::scroll_id(ui, "importOutlines.files")).max_height(shown).auto_shrink([false, true]);
     area.show_rows(ui, high, lines, |ui, seen| {
         for line in seen {
             let row = ui.allocate_space(vec2(ui.available_width(), high)).1;

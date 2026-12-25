@@ -289,7 +289,7 @@ fn sections(ui: &mut Ui, model: &Model, local: &mut Local, w: &PrefsWords, narro
         }
         return;
     }
-    ScrollArea::vertical().id_salt("prefs.sections").auto_shrink([false, false]).show(ui, |ui| {
+    ScrollArea::vertical().id_salt(kit::scroll_id(ui, "prefs.sections")).auto_shrink([false, false]).show(ui, |ui| {
         ui.spacing_mut().item_spacing = Vec2::ZERO;
         for page in Page::ALL {
             if page.starts_group() {
@@ -346,7 +346,7 @@ fn content_of(ui: &mut Ui, model: &Model, local: &mut Local, w: &PrefsWords, sen
         });
         return;
     }
-    let mut scroll = ScrollArea::vertical().id_salt("prefs.body").auto_shrink([false, false]);
+    let mut scroll = ScrollArea::vertical().id_salt(kit::scroll_id(ui, "prefs.body")).auto_shrink([false, false]);
     if fresh {
         scroll = scroll.vertical_scroll_offset(0.0);
     }

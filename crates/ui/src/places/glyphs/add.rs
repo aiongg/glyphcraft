@@ -511,7 +511,8 @@ fn preview(ui: &mut Ui, lacks: &Plan, without: &HashSet<Arc<str>>, nothing: &str
         }
         ui.set_min_height(high);
         kit::bare_scroll(ui);
-        ScrollArea::vertical().id_salt("add.preview").max_height(high).auto_shrink([false, true]).show_rows(ui, CELL.y, lines, |ui, seen| {
+        let scroll = ScrollArea::vertical().id_salt(kit::scroll_id(ui, "add.preview")).max_height(high).auto_shrink([false, true]);
+        scroll.show_rows(ui, CELL.y, lines, |ui, seen| {
             for line in seen {
                 let row = ui.allocate_space(vec2(ui.available_width(), CELL.y)).1;
                 for (nth, wish) in lacks.wishes.iter().skip(line * columns).take(columns).enumerate() {

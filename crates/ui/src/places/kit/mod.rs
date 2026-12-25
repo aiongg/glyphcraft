@@ -32,7 +32,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use craft::host::Host;
 use craft::i18n::{CalendarDate, DateStyle, DateTime, Lang};
 use craft::ui::runtime::env::Env;
-use egui::{Event, Id, Key, Modifiers, Rect, Response, Role, Sense, Ui, UiBuilder, WidgetInfo};
+use egui::{Event, Id, IdSalt, Key, Modifiers, Rect, Response, Role, Sense, Ui, UiBuilder, WidgetInfo};
 
 use crate::app::tongue::Tongue;
 
@@ -163,6 +163,22 @@ pub fn take_keys(ui: &Ui, mut takes: impl FnMut(Key, Modifiers) -> bool) {
 /// Scroll bars of `ui` without a track: on light paper the theme's track is darker than the handle on it.
 pub fn bare_scroll(ui: &mut Ui) {
     ui.visuals_mut().extreme_bg_color = egui::Color32::TRANSPARENT;
+}
+
+/// The id of the scroll area `id` in the body of a popover or a dialog. craft measures such a body in a run of its own before
+/// the one that shows, in the same pass and often at another place, and egui paints a warning over a scroll area whose id it
+/// meets at two places in a pass. So each measuring run of a pass has another id, and only the run that shows has `id`.
+pub fn scroll_id(ui: &Ui, id: impl std::hash::Hash + std::fmt::Debug) -> IdSalt {
+    let id = IdSalt::new(id);
+    if !ui.is_sizing_pass() {
+        return id;
+    }
+    let pass = ui.ctx().cumulative_pass_nr();
+    let key = ui.scope_id().with(("scroll area measured", id));
+    // Counted from nothing in each pass, so that egui keeps the state of a few and not of every run there was.
+    let nth = ui.data(|d| d.get_temp::<(u64, u32)>(key)).filter(|(last, _)| *last == pass).map_or(0, |(_, nth)| nth.saturating_add(1));
+    ui.data_mut(|d| d.insert_temp(key, (pass, nth)));
+    IdSalt::new(("measured", id, nth))
 }
 
 #[cfg(test)]
