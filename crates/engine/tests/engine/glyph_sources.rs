@@ -6,7 +6,10 @@ use glyphcraft_model::PerAxis;
 use std::sync::Arc;
 
 use glyphcraft_engine::Session;
+use glyphcraft_engine::interp::Designspace;
 use glyphcraft_engine::interp::instance::{InterpOptions, instance_font};
+use glyphcraft_engine::interp::sources::{is_inactive, left_out, set_inactive};
+use glyphcraft_engine::model::sources::start_at;
 use glyphcraft_engine::model::{Axis, Component, Font, Glyph, GlyphTable, Instance, Layer, Master, Path, Shape};
 use serde_json::{Value, json};
 
@@ -77,6 +80,75 @@ fn an_inactive_source_leaves_the_instance_and_comes_back_with_undo() {
     refused(&mut s, "glyph.setSourceActive", json!({"glyph": "e", "source": "thin", "active": false}));
     refused(&mut s, "glyph.setSourceActive", json!({"glyph": "e", "source": "backup", "active": false}));
     refused(&mut s, "glyph.setSourceActive", json!({"glyph": "e", "source": "brace"}));
+}
+
+/// A place that another drawing took meanwhile is not taken back, and the refusal says which one has it.
+#[test]
+fn a_source_does_not_come_back_to_a_place_that_is_taken() {
+    let mut s = session();
+    run(&mut s, "glyph.setSourceActive", json!({"glyph": "e", "source": "brace", "active": false}));
+    s.edit("another one there", |font| {
+        let mut e = font.glyph_mut("e")?;
+        let mut other = layer("black", "other", 260.0);
+        other.info.attrs.coordinates = PerAxis::as_read(vec![Some(500.0), None]);
+        e.layers.push(other);
+        Ok(())
+    })
+    .unwrap();
+    let why = refused(&mut s, "glyph.setSourceActive", json!({"glyph": "e", "source": "brace", "active": true}));
+    assert!(why.contains("black {500") && why.contains("stands at the same place and is used"), "{why}");
+}
+
+/// Whether a drawing is used belongs to the master: a version that takes its place, or is made of it, brings nothing of it.
+#[test]
+fn a_version_takes_the_place_of_a_source_as_it_is_used() {
+    let mut s = session();
+    let inactive = |s: &Session, name: &str| {
+        let font = s.font().unwrap();
+        font.glyph("e").unwrap().layers.iter().filter(|l| l.info.name.as_deref() == Some(name) || l.id == name).map(is_inactive).collect::<Vec<_>>()
+    };
+    run(&mut s, "glyph.setSourceActive", json!({"glyph": "e", "source": "black", "active": false}));
+    run(&mut s, "layers.addBackupLayer", json!({"glyphs": ["e"], "master": "black", "name": "kept"}));
+    assert_eq!((inactive(&s, "kept"), inactive(&s, "black")), (vec![false], vec![true]));
+    let kept = s.font().unwrap().glyph("e").unwrap().layers.iter().find(|l| l.info.name.as_deref() == Some("kept")).unwrap().id.clone();
+    run(&mut s, "layers.useAsMaster", json!({"glyphs": ["e"], "layer": kept, "name": "was"}));
+    assert_eq!((inactive(&s, "was"), inactive(&s, "black")), (vec![false], vec![true]));
+    run(&mut s, "glyph.setSourceActive", json!({"glyph": "e", "source": "brace", "active": false}));
+    run(&mut s, "layers.clearIntermediate", json!({"glyph": "e", "layer": "brace"}));
+    assert_eq!(inactive(&s, "brace"), [false], "an intermediate layer that becomes a version");
+}
+
+/// Each value of an axis with listed values has a master from which its export starts. The drawing there is used whatever its mark
+/// says, and cannot be left out.
+#[test]
+fn each_value_of_a_discrete_axis_keeps_the_drawing_it_starts_from() {
+    let mut f = Font::new("Slopes");
+    f.axes = vec![
+        Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() },
+        Axis { name: "Italic".into(), tag: "ital".into(), values: vec![0.0, 1.0], ..Axis::default() },
+    ]
+    .into();
+    let master =
+        |id: &str, location: [f64; 2]| Master { id: id.into(), name: id.into(), location: PerAxis::as_read(location.to_vec()), ..Master::default() };
+    let all = [("regular", [400.0, 0.0]), ("bold", [700.0, 0.0]), ("boldItalic", [700.0, 1.0]), ("italic", [400.0, 1.0])];
+    f.masters = Arc::new(all.map(|(id, at)| master(id, at)).to_vec());
+    let mut e = Glyph::new("e");
+    e.layers = all.map(|(id, _)| layer(id, id, 100.0)).to_vec();
+    f.glyphs = GlyphTable::from_glyphs(vec![Arc::new(e.clone())]);
+    for (at, id) in [([500.0, 0.0], "regular"), ([500.0, 1.0], "italic")] {
+        let exported = Designspace::for_discrete(&f, &at).unwrap().origin().unwrap().id.clone();
+        assert_eq!((exported.as_str(), start_at(&f, &at).unwrap().id.as_str()), (id, id));
+    }
+    e.layers.iter_mut().for_each(|l| set_inactive(l, true));
+    assert_eq!(left_out(&f, &e), ["bold", "boldItalic"]);
+
+    let mut s = Session::new();
+    s.add_document(f, None).unwrap();
+    for id in ["regular", "italic"] {
+        let why = refused(&mut s, "glyph.setSourceActive", json!({"glyph": "e", "source": id, "active": false}));
+        assert!(why.contains("starts from this layer"), "{why}");
+    }
+    run(&mut s, "glyph.setSourceActive", json!({"glyph": "e", "source": "boldItalic", "active": false}));
 }
 
 #[test]

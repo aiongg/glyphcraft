@@ -15,7 +15,7 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Toggle Node Type in All Masters",
             [],
             None,
-            "{glyph: name, layer?: id (whose addresses are given; default the first master's), side?, points: [[shape, node]], to?: \"smooth\" | \"corner\", keepOutline?: bool} path.toggleNodeType in that layer and, by the same addresses, in every master, intermediate and alternate layer of the glyph with the same shapes and node types, in one undo step; a master or intermediate layer that differs is left alone and listed in `skipped`, and an edit one of them cannot take, or that would leave one incompatible, is refused. Each node gets on every layer the type it gets on that one → {selection, matched: [{glyph, layer}], skipped: [{glyph, layer, reason}]}",
+            "{glyph: name, layer?: id (whose addresses are given; default the first master's), side?, points: [[shape, node]], to?: \"smooth\" | \"corner\", keepOutline?: bool, matchLayers?: [layer ids] (only these of the others)} path.toggleNodeType in that layer and, by the same addresses, in every master, intermediate and alternate layer of the glyph with the same shapes and node types, in one undo step; a master or intermediate layer that differs is left alone and listed in `skipped`, and an edit one of them cannot take, or that would leave one incompatible, is refused. Each node gets on every layer the type it gets on that one → {selection, matched: [{glyph, layer}], skipped: [{glyph, layer, reason}]}",
             has_doc,
             |s, v| super::toggle(s, v, "path.toggleNodeTypeInAllMasters", false)
         )

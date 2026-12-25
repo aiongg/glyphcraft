@@ -62,9 +62,10 @@ use serde_json::{Map, Value, json};
 
 use super::attachment_match::{attached, names_attached, on_other};
 pub use super::clipboard_masters::Open;
-use super::node::{Differs, TOGETHER, differs};
+use super::node::{Differs, TOGETHER, differs, moves};
 pub use super::pathops::LOCKED_PATH;
 use super::pathops::{MERGES, put_glyph_back, same_but_for_order};
+use super::transform::last_turn;
 use super::widths::new_layer_width;
 use crate::clock::same_but_last_change;
 use crate::{EngineError, Result, Session};
@@ -181,6 +182,9 @@ const EACH_WAY: &[&str] = &["path.correctPathDirection"];
 /// Repeat Last Filter.
 pub const REPEAT: &str = "filter.repeatLastFilter";
 
+/// Transform Again.
+const AGAIN: &str = "transform.again";
+
 /// The commands that work whatever is drawn.
 const FREE: &[&str] = &["glyph.resetAnchors", "glyph.setAnchors"];
 
@@ -226,6 +230,12 @@ pub fn goes(id: &str, params: &Map<String, Value>) -> Option<Goes> {
             let x = number("x")?;
             (x < 0.0 || number("y").unwrap_or(x) < 0.0).then_some(Goes::Repeated)
         }
+        "transform.each" => {
+            let x = number("scaleX").unwrap_or(100.0);
+            let turn = number("rotate").unwrap_or(0.0);
+            let flips = x < 0.0 || number("scaleY").unwrap_or(x) < 0.0;
+            (flips || (turn % QUARTER == 0.0 && turn % 360.0 != 0.0)).then_some(Goes::Repeated)
+        }
         "path.transformations" => {
             let scale = params.get("scale")?;
             let x = scale.get("x").and_then(Value::as_f64)?;
@@ -268,6 +278,17 @@ pub fn goes_now(s: &Session, id: &str, params: &Map<String, Value>) -> Option<Go
     }
     // A filter that is run by its name says neither that it builds nor that it doesn't: the check afterwards does.
     goes(&last, given).filter(|goes| *goes == Goes::Repeated)
+}
+
+/// Whether the command `id`, run with `params` in the font as it is, only moves, turns or sizes what there is. A layer that
+/// matched before still does when it is left without it, so a drawing that is not used between the masters needs none of it.
+/// Not so for a copy, nor for a flip or a quarter turn, after which the nodes stand in each other's places ([`goes`]).
+pub fn only_moves(s: &Session, id: &str, params: &Map<String, Value>) -> bool {
+    if !moves(id) || params.get("duplicate") == Some(&Value::Bool(true)) {
+        return false;
+    }
+    let builds = if id == AGAIN { last_turn(s).is_some_and(|(id, told)| goes(id, &told).is_some()) } else { goes(id, params).is_some() };
+    !builds
 }
 
 /// Whether the `edit.paste` that `params` ask for gives each master of the glyph its own shapes: the clipboard text has them.
