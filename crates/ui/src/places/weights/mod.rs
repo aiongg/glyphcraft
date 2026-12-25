@@ -95,6 +95,8 @@ craft::ui::words! {
         stem: "glyphcraftWeights.stem" = "Stem";
         left: "glyphcraftWeights.left" = "Left";
         width: "glyphcraftWeights.width" = "Width";
+        /// One of the four numbers above or below, and the weight it is of: `Width Bold`.
+        number_of: template "glyphcraftWeights.numberOf" = "{number} {weight}";
         right: "glyphcraftWeights.right" = "Right";
         no_number: "glyphcraftWeights.noNumber" = "Type a number";
         no_letters: "glyphcraftWeights.noLetters" = "No glyphs yet";
@@ -144,7 +146,8 @@ craft::ui::words! {
         in_between: "glyphcraftWeights.inBetween" = "In between: {name}";
         /// The undo step of a weight that is added.
         add_step: "glyphcraftWeights.addStep" = "Add {name}";
-        too_many: "glyphcraftWeights.tooMany" = "A second weight can be begun here for up to {count} glyphs";
+        too_many: count "glyphcraftWeights.tooMany" =
+            "A second weight can be begun here for up to {n} glyph" | "A second weight can be begun here for up to {n} glyphs";
         place_taken: "glyphcraftWeights.placeTaken" = "Another style is at this place";
         stem_of: "glyphcraftWeights.stemOf" = "Stem of {letter}";
         /// In the row of a style whose place is proposed: its stem now and there.
@@ -161,10 +164,10 @@ craft::ui::words! {
         leave_places: "glyphcraftWeights.leavePlaces" = "Leave them as they are";
         start_stays: "glyphcraftWeights.startStays" = "The font starts from this drawing, so it stays";
         /// Said when drawings went with a style or an axis, or a style is calculated from now on.
-        gone_one: "glyphcraftWeights.goneOne" = "1 drawing of {weight} is gone. Undo brings it back.";
-        gone_many: "glyphcraftWeights.goneMany" = "{count} drawings of {weight} are gone. Undo brings them back.";
+        gone: count "glyphcraftWeights.gone" =
+            "{n} drawing of {weight} is gone. Undo brings it back." | "{n} drawings of {weight} are gone. Undo brings them back.";
         /// Instead of the names of more weights than fit there.
-        gone_weights: "glyphcraftWeights.goneWeights" = "{count} weights";
+        gone_weights: count "glyphcraftWeights.goneWeights" = "{n} weight" | "{n} weights";
     }
 }
 
@@ -311,9 +314,14 @@ impl Default for Weights {
     }
 }
 
-/// `text` with `{name}` filled in.
+/// `text` with `{name}` filled in, to be drawn.
 pub fn fill(text: &str, name: &str, value: &str) -> String {
-    text.replace(&format!("{{{name}}}"), value)
+    craft::i18n::fmt(text, &[(name, value)])
+}
+
+/// [`fill`] for the name of an undo step, whose `text` is English.
+fn step_name(text: &str, name: &str, value: &str) -> String {
+    craft::i18n::fmt_plain(text, &[(name, value)])
 }
 
 impl Weights {

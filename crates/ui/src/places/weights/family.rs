@@ -11,6 +11,7 @@ use serde_json::{Value, json};
 use super::axis::APART;
 use super::edit::{batch, step};
 use super::{WeightsWords, fill};
+use crate::app::tongue::Tongue;
 use crate::places::PlaceCx;
 use crate::places::shared::doc::Doc;
 use crate::places::shared::weights::Weight;
@@ -239,28 +240,28 @@ pub fn rename(index: usize, name: &str, label: &str) -> CommandRef {
 const NAMED: usize = 3;
 
 /// What is said of the drawings that go with `command`; `None` when none does.
-pub fn goes(font: &Font, command: &CommandRef, words: &WeightsWords) -> Option<String> {
+pub fn goes(font: &Font, command: &CommandRef, t: &Tongue) -> Option<String> {
     let steps = command.params.get("steps").and_then(Value::as_array)?;
     let removes = steps.iter().filter(|s| s.get("command").and_then(Value::as_str) == Some("font.master.remove"));
     let listed = removes.filter_map(|s| s.pointer("/params/masters")?.as_array()).flatten();
     let gone: Vec<&Master> = listed.filter_map(|m| font.master(m.get("id")?.as_str()?).ok()).collect();
     let drawn = |m: &&Master| font.glyphs.iter().filter(|g| g.layer(&m.id).is_some_and(|l| !l.shapes.is_empty())).count();
     let count: usize = gone.iter().map(drawn).sum();
+    if count == 0 {
+        return None;
+    }
+    let words = t.words::<WeightsWords>();
     let weights = if gone.len() > NAMED {
-        fill(words.gone_weights.as_str(), "count", &gone.len().to_string())
+        words.gone_weights.text(gone.len() as u64, &t.count(gone.len()))
     } else {
         gone.iter().map(|m| font.master_name(m)).collect::<Vec<_>>().join(", ")
     };
-    match count {
-        0 => None,
-        1 => Some(fill(words.gone_one.as_str(), "weight", &weights)),
-        _ => Some(fill(&fill(words.gone_many.as_str(), "count", &count.to_string()), "weight", &weights)),
-    }
+    Some(fill(&words.gone.text(count as u64, &t.count(count)), "weight", &weights))
 }
 
 /// Runs `command`, and says which drawings go with it.
-pub fn edit(cx: &mut PlaceCx<'_>, command: CommandRef, words: &WeightsWords) {
-    let goes = goes(&cx.view.doc.font, &command, words);
+pub fn edit(cx: &mut PlaceCx<'_>, command: CommandRef) {
+    let goes = goes(&cx.view.doc.font, &command, &cx.app.tongue);
     cx.edit(command);
     if let Some(text) = goes {
         cx.say(text);
