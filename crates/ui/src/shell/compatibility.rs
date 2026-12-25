@@ -4,12 +4,10 @@
 
 use std::collections::HashMap;
 
-use craft::ui::runtime::commands::CommandRef;
 use glyphcraft_engine::interp::{Designspace, GlyphSources, Source};
 use glyphcraft_engine::model::{Layer, Shape};
 use glyphcraft_engine::prelude::*;
 use glyphcraft_tools::Selection;
-use serde_json::{Value, json};
 
 use crate::app::GlyphCraftApp;
 use crate::canvas::tools::Target;

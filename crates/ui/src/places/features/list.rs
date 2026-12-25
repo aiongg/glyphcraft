@@ -186,6 +186,7 @@ impl FeaturesPlace {
                 acts.push(Act::New(kind));
             }
         }
+        found |= self.file_group(ui, cx, acts);
         if !found && searching {
             Section::bare(ui, "features.nothing", |ui| panel::empty(ui, pane_words.nothing.as_str()));
         }
@@ -425,7 +426,7 @@ fn example(ui: &Ui, rect: Rect, sample: Option<&Sample>, cx: &PlaceCx<'_>, colou
 
 /// `rows` under the head `title` of the section `id`, whose plus is called `plus`; whether that was pressed. What a search
 /// finds shows also where the section is folded.
-fn under(
+pub(super) fn under(
     ui: &mut Ui,
     cx: &mut PlaceCx<'_>,
     (id, title): (&'static str, &str),

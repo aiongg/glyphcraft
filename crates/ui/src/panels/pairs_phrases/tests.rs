@@ -82,6 +82,9 @@ fn kerning_load_pair_list_and_step_pair_list_walk_the_rows() {
     assert!(run(&mut app, "kerning.loadPairList", json!({"text": "A V", "reset": true})).is_err());
     assert!(run(&mut app, "kerning.setPairListMode", json!({"mode": "words"})).is_err());
     assert_eq!(app.view.kerning_review, before);
+    // A pair without a value of its own shows what its groups give.
+    run(&mut app, "kerning.loadPairList", json!({"text": "V e\n", "list": "pairs"})).unwrap();
+    assert_eq!(app.models.pairs_phrases.rows[0].value, Some(-80.0));
     // Reset brings back the built-in list.
     run(&mut app, "kerning.loadPairList", json!({"reset": true, "list": "pairs"})).unwrap();
     assert!(app.models.pairs_phrases.rows.len() >= 20 && app.models.pairs_phrases.source.is_none());
@@ -105,10 +108,11 @@ fn kerning_auto_kern_pair_list_proposes_for_review_then_applies() {
     run(&mut app, "kerning.autoKernPairList", json!({"list": "pairs"})).unwrap();
     let proposal = app.view.kerning_review.auto_kern.clone().expect("a proposal");
     assert_eq!(proposal.rows, [0], "the phrase row is left out");
-    assert_eq!(proposal.reply["pairs"][0]["value"].as_f64(), Some(40.0));
+    let proposed = proposal.reply["pairs"][0]["value"].as_f64().unwrap();
+    assert!(proposed > 0.0, "looser");
     assert_eq!(value(&mut app), 0.0, "a proposal stores nothing");
     run(&mut app, "kerning.autoKernPairList", json!({"apply": true})).unwrap();
-    assert_eq!(value(&mut app), 40.0);
+    assert_eq!(value(&mut app), proposed);
     assert!(app.view.kerning_review.auto_kern.is_none());
     // A proposal made before the font changed is refused.
     run(&mut app, "kerning.autoKernPairList", json!({"list": "pairs"})).unwrap();

@@ -234,9 +234,15 @@ pub fn view(ui: &mut Ui, model: &FeaturesModel, sent: &mut Vec<Msg>) {
                 }
             });
         Stack::new().id_salt("glyphcraftFeatures.entry").scroll(Scroll::vertical()).fill().show_at(ui, pane, |ui, _| {
+            let top = ui.cursor().min.y;
+            let shown = model.entry.as_ref().filter(|_| model.expanded.is_none()).map(|entry| &entry.key);
+            if let Some(key) = code_editor::unkept(ui, &model.unkept, shown, &mut entry_sent) {
+                entry_sent.push(Msg::Shell(select_entries(&[key])));
+            }
+            let height = (pane.height() - (ui.cursor().min.y - top)).max(0.0);
             match (&model.expanded, &model.entry) {
-                (Some(expanded), _) => expanded_code::view(ui, expanded, pane.height(), &mut entry_sent),
-                (None, Some(entry)) => entry_pane(ui, model, entry, pane.height(), &words, &mut entry_sent),
+                (Some(expanded), _) => expanded_code::view(ui, expanded, height, &mut entry_sent),
+                (None, Some(entry)) => entry_pane(ui, model, entry, height, &words, &mut entry_sent),
                 (None, None) => {
                     unplaced(ui, model, &words);
                     Text::new(words.empty.clone()).shade(Shade::Muted).show(ui);
@@ -529,7 +535,8 @@ fn entry_pane(ui: &mut Ui, model: &FeaturesModel, entry: &EntryPane, height: f32
     unplaced(ui, model, words);
     let gap = Env::of(ui).tokens.space.gap.row;
     let under = if memory.under > 0.0 { memory.under } else { (NOTES_LINES + 4.0) * line };
-    let code = code_editor::view(ui, entry, code_editor::Room { top, height: height - gap, under, mark: None });
+    let code =
+        code_editor::view(ui, entry, code_editor::Room { top, height: height - gap, under, mark: None, because: code_editor::ReadOnly::Automatic });
     let selection = code.selection;
     sent.extend(code.sent);
     let divider_top = ui.cursor().min.y;
@@ -654,10 +661,10 @@ fn label_rows(ui: &mut Ui, entry: &EntryPane, words: &FeaturesWords, sent: &mut 
     });
 }
 
-/// The Snippets menu: the built-in snippets, one group per user file, and Show Snippet Folder. A snippet goes at the
-/// end of the shown entry's code; an automatic entry takes none.
-/// The snippets menu: a pick puts the snippet in place of `selection` (the code field's last selection, in characters),
-/// or at the end of the code without one.
+/// The Snippets menu: the built-in snippets, one group per user file, and Show Snippet Folder. A pick puts the snippet in
+/// place of `selection` (the code field's last selection, in characters), or at the end of the code without one. An
+/// automatic entry takes none. Nor does one with typed text the font does not have: the snippet goes into the font's code,
+/// where the places of the shown text mean something else.
 fn snippet_menu(
     ui: &mut Ui,
     entry: &EntryPane,
@@ -669,7 +676,7 @@ fn snippet_menu(
     const FOLDER: &str = "#folder";
     let button = Button::new(words.snippets.clone()).show(ui);
     let mut entries: Vec<Entry<String>> = Vec::new();
-    let take = !entry.automatic;
+    let take = !entry.automatic && entry.base.is_none();
     let t = Tongue::of(ui);
     for title in &snippets.built_in {
         entries.push(Entry::new(format!("\u{0}{title}"), t.name(title).into_owned()).enabled(take));

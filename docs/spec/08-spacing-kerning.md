@@ -346,7 +346,9 @@ Maintenance (actions menu, `kerningWindow.actionsMenu`):
   settings into the command's parameters (at most 20,000 pairs, then `capped`), and
   `kerning.verticalCounts` gives the pairs Vertical Kerning from Horizontal deletes. Previews
   (`apply: false`) of Auto Kern, Kern to Distance and Remove Pairs list their changes as
-  `rows: [{left, right, master, gap, now, new, classValue}]`.
+  `rows: [{left, right, master, gap, now, new, classValue}]`. In Auto Kern `now` is the value the pair has on the canvas,
+  of its own or through its groups; the row names the stored pair the new value goes to: the one that applies, else the
+  pair of the two glyphs' groups.
 
 **Dialogs without a window.** `dialog.describe`, `dialog.check` and `dialog.params` answer for the kerning dialogs.
 Auto Kern, Kern to Distance, Remove Pairs and Vertical Kerning from Horizontal give the parameters of

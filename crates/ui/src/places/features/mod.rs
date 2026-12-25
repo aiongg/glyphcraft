@@ -9,6 +9,7 @@
 //! | [`line`] | the text without the chosen feature and with it |
 //! | [`code`] | the chosen entry: its rules or its code, what is wrong with it |
 //! | [`files`] | features that are no entries: in files the code includes, or in shared code |
+//! | [`included`] | the files the code includes: their rows, and the text of one in the code editor |
 //! | [`book`] | the rules as the engine reads them, a page at a time |
 //! | [`rules`], [`picture`] | the list of rules with what one can do with them; how a rule is drawn |
 //! | [`draft`], [`maker`] | a rule one makes or changes: its glyphs, and the controls for them |
@@ -29,6 +30,7 @@ pub mod code;
 pub mod draft;
 pub mod due;
 pub mod files;
+pub mod included;
 pub mod language;
 pub mod line;
 pub mod list;
@@ -49,6 +51,7 @@ use serde_json::{Value, json};
 
 use self::arrange::Pane;
 use self::files::{Files, Known, Made};
+use self::included::Included;
 use self::line::Shown;
 use self::list::Counts;
 use self::rules::Rules;
@@ -85,6 +88,7 @@ craft::ui::words! {
         in_file: "glyphcraftFeaturesPlace.inFile" = "In a file";
         in_shared: "glyphcraftFeaturesPlace.inShared" = "In shared code";
         go_shared: "glyphcraftFeaturesPlace.goShared" = "Show Shared Code";
+        go_file: "glyphcraftFeaturesPlace.goFile" = "Show File";
         choose: "glyphcraftFeaturesPlace.choose" = "No feature selected";
         /// Before the text without the feature, and before the one with it.
         off: "glyphcraftFeaturesPlace.off" = "Off";
@@ -162,6 +166,7 @@ pub struct FeaturesPlace {
     count: Option<(u64, usize)>,
     rules: Rules,
     files: Files,
+    included: Included,
     /// What the chosen feature makes that is no entry.
     made: Option<Made>,
     /// How many glyphs the lists have.
@@ -192,6 +197,7 @@ impl Default for FeaturesPlace {
             count: None,
             rules: Rules::default(),
             files: Files::default(),
+            included: Included::default(),
             made: None,
             counts: Counts::default(),
             pane: Pane::default(),
@@ -234,8 +240,10 @@ impl FeaturesPlace {
     fn attend(&mut self, model: &FeaturesModel, cx: &mut PlaceCx<'_>) {
         let doc = cx.view.doc.id;
         // A fault somebody went to is selected in the code.
-        if let Some((key, _, _)) = &cx.old_window().view.font_info.features.jump {
-            self.pane.reveal = Some(key.clone());
+        let jump = cx.old_window().view.font_info.features.jump.as_ref().map(|(key, _, _)| key.clone());
+        if jump.is_some() {
+            self.leave_file(cx);
+            self.pane.reveal = jump;
             self.files.chosen = None;
             self.rules.code = true;
         }
@@ -246,7 +254,7 @@ impl FeaturesPlace {
         let app = cx.old_window();
         let chosen = &app.view.font_info.features.selected;
         let none = app.session.font().is_ok_and(|f| !chosen.iter().any(|key| key.resolve(&f.features).is_some()));
-        let first = none && self.files.chosen.is_none();
+        let first = none && !self.elsewhere();
         let choose = if added { list.len().checked_sub(1) } else { first.then_some(0) };
         if let Some(index) = choose
             && let Some(row) = list.get(index)
@@ -263,7 +271,7 @@ impl FeaturesPlace {
             && self.files.known == Known::All
             && let Some(tag) = self.files.list.first().map(|filed| filed.tag.clone())
         {
-            self.choose_filed(tag);
+            self.choose_filed(tag, cx);
         }
         if model.stale && !model.compiling && self.compiled != Some(doc) {
             self.compiled = Some(doc);
@@ -272,23 +280,25 @@ impl FeaturesPlace {
     }
 
     /// Shows the feature `tag`, which is no entry.
-    fn choose_filed(&mut self, tag: String) {
+    fn choose_filed(&mut self, tag: String, cx: &mut PlaceCx<'_>) {
+        self.leave_file(cx);
         self.files.chosen = Some(tag);
         self.rules.cancel();
         self.rules.chosen = None;
     }
 
-    /// Reads which features stand outside the entries.
+    /// Reads which features stand outside the entries, and the included files.
     fn read_files(&mut self, cx: &mut PlaceCx<'_>) {
         let weight = cx.focus.weight;
         let setting = self.shapers.of(cx, weight);
         self.files.sync(cx.view.doc.id, &cx.view.doc.font.features, &setting);
+        self.included.follow(cx.old_window());
     }
 
     /// Starts a rule for the chosen feature.
     fn make(&mut self, cx: &mut PlaceCx<'_>) {
         let model = self.model(cx);
-        if let Some(entry) = model.entry.as_ref().filter(|e| e.key.kind == EntryKind::Feature && self.files.chosen.is_none()) {
+        if let Some(entry) = model.entry.as_ref().filter(|e| e.key.kind == EntryKind::Feature && !self.elsewhere()) {
             self.rules.make(to_left(cx), entry.automatic);
         }
     }
@@ -359,9 +369,9 @@ impl Place for FeaturesPlace {
         }
         if let Some(tag) = &self.files.chosen {
             let key = EntryKey { kind: EntryKind::Feature, name: tag.clone(), index: 0 };
-            self.rules.sync(&key, false, true, cx);
+            self.rules.sync(&key, false, Some(self.included.reads), cx);
         } else if let Some(entry) = &model.entry {
-            self.rules.sync(&entry.key, entry.automatic, false, cx);
+            self.rules.sync(&entry.key, entry.automatic, None, cx);
         }
         let paper = ui.max_rect();
         // Large letters leave the code half of the room.
@@ -394,6 +404,10 @@ impl Place for FeaturesPlace {
                 }
                 None => {}
             }
+            return;
+        }
+        // A file has no values of its own.
+        if self.included.open.is_some() {
             return;
         }
         let Some(entry) = &model.entry else { return };
@@ -457,12 +471,12 @@ impl Place for FeaturesPlace {
         match key {
             Key::ArrowUp if chosen => self.rules.step(-1),
             Key::ArrowDown if chosen => self.rules.step(1),
-            Key::ArrowRight if !chosen && !self.rules.code => self.rules.step(1),
+            Key::ArrowRight if !chosen && !self.rules.code && self.included.open.is_none() => self.rules.step(1),
             Key::ArrowLeft | Key::Escape if chosen => self.rules.chosen = None,
             Key::Enter if chosen && !press.repeat => self.rules.change(cx),
             Key::Delete | Key::Backspace if chosen && !press.repeat => self.rules.take_out(cx),
             Key::N if !press.repeat => self.make(cx),
-            Key::C if !press.repeat => self.rules.code = !self.rules.code,
+            Key::C if !press.repeat && self.included.open.is_none() => self.rules.code = !self.rules.code,
             Key::ArrowUp | Key::ArrowDown => {
                 let by = if press.key == Key::ArrowUp { -1 } else { 1 };
                 let keys = self.next(by, cx, &Env::of(ui).words::<FeaturesWords>());

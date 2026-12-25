@@ -1,0 +1,84 @@
+# Source: GlyphCraft's own window design (docs/ui-places.md) over the include statement of the feature file format;
+# the reference's handling of the text of included files has not been observed.
+# Date:   2026-12-24
+
+[[command]]
+id = "font.features.includedFiles"
+label = "Included Files"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{include?: string}"
+area = "features"
+milestone = "M5"
+summary = "Lists the files on disk the feature code includes, directly or through another file, with what is changed and not written, what changed on disk since, and why one can't be read or changed. With a name it gives that file's text and the last compile's problems in it."
+ref = "docs/ui-places.md"
+status = "inferred"
+
+[[command]]
+id = "font.features.setIncluded"
+label = "Edit Included File"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{include: string, code: string, version?: string, document?: number}"
+area = "features"
+milestone = "M5"
+summary = "Changes the text of an included file without writing it, as one undo step of the font. Compiles, previews, checks and exports read the changed text. Lines keep the ends they have in the file, and a byte order mark stays. `document` names the open document whose code includes the file; without it that is the active one."
+ref = "docs/ui-places.md"
+status = "inferred"
+guesses = ["The change of an included file is a step of the font's undo history, not of a history of its own."]
+
+[[command]]
+id = "font.features.writeIncluded"
+label = "Write Included Files"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{includes?: [string], force?: bool | [string]}"
+area = "features"
+milestone = "M5"
+summary = "Writes the changed texts of included files to disk, all or those named. Every file is checked before the first is written; one that changed on disk since it was read is replaced only when `force` names it. When a file cannot be written all the same, the others are, and the error names both."
+ref = "docs/ui-places.md"
+status = "inferred"
+
+[[behavior]]
+id = "features.includedFiles.edit"
+area = "ui-chrome"
+milestone = "M5"
+summary = "The files the feature code includes stand by name in the section Files at the end of the left pane of Features. A press shows the file's text in the code editor, with its colours and the problems the last compile found in it. The text is read only: it can be selected and copied, and the tooltip of the field says that one changes the file in another program. Coming back to the window reads the files again, so a change shows at once. What `font.features.setIncluded` changed shows in place of the text on disk, and the letters, Proof and the checks follow it before it is written. A file that can't be read is marked, with the reason."
+notes = "Typing in included files is built and switched off (`EDITS_FILES` in `crates/ui/src/places/features/included.rs`)."
+ref = "docs/ui-places.md"
+status = "inferred"
+guesses = ["Included files are listed in the order the code reads them."]
+
+[[behavior]]
+id = "features.typedCode"
+area = "ui-chrome"
+milestone = "M5"
+summary = "What is typed in the code of an entry goes into the font when the editor loses the keyboard, when the person saves, closes or quits, and when another entry or document shows, and always into its own entry and document, also when the entry moved. Until the font has it the editor goes on from the code the typing began from, whatever comes into the font meanwhile. It is not written over code that came from elsewhere, nor over what the app writes: then it stays in the editor with the reason, Discard and Use Mine, which puts it in place of the code that is there. One whose entry is gone or does not show is listed over the editor with Discard, Copy and Show. Save, Save As, Close and Quit ask before they go on without such a text. What one types on while a save waits goes on from the code that save gave. While the editor shows a text the font does not have, no snippet can be picked and Replace changes nothing in this entry, since both write into the code of the font. Escape leaves the editor, and the font gets what was typed."
+ref = "docs/ui-places.md"
+status = "inferred"
+guesses = ["A typed text is refused, and not merged, when its entry got other code while one typed."]
+
+[[behavior]]
+id = "features.includedFiles.save"
+area = "import-export"
+milestone = "M5"
+summary = "A changed text of an included file is unsaved work: the document shows as changed and closing it asks. A person's Save or Save As asks before it writes files beside the font and names them: Write, Font Only, which leaves the texts unsaved, or Cancel. Those that changed on disk too are marked, and Write replaces them. A file the font does not read from where it is now is named by its whole path. The files are checked before the font is saved and written after it: a file that can't be written, or a font that can't be saved, stops the save and nothing is written. A write that fails after the font was saved is told in the message, and the change stays."
+notes = "A save into another folder follows features.includedFiles.along."
+ref = "docs/ui-places.md"
+status = "inferred"
+guesses = ["Save asks each time while a text is not written; an answer is not remembered."]
+
+[[behavior]]
+id = "features.includedFiles.along"
+area = "import-export"
+milestone = "M5"
+summary = "A save into another folder takes the files the feature code includes along, also those a file includes: each goes to the place it has beside the font, with its text as changed here, and the old file stays as it was. A file outside the font's folder stays where it is. A different file that has the place is replaced only when the answer Write or `replaceIncluded` says so, and never one that went along in the same save. A file the code does not read in the new folder, because another one of its name hides it there, is named. The font is saved in any case, and the message after the save names every file that did not go along, with the reason. A change in such a file stays unsaved work, and the next save asks about it."
+ref = "docs/ui-places.md"
+status = "inferred"
+guesses = [
+  "The files go along without a question when nothing is in their way.",
+  "The folder of the font's file counts as the font's folder, so a designspace with its UFOs in a folder takes files beside that folder along too.",
+]

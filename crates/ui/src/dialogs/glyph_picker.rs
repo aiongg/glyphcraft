@@ -27,7 +27,7 @@ use std::sync::Arc;
 
 use craft::behavior::{ColumnKey, ColumnWidth, Selection, keyed};
 use craft::ui::buttons::Button;
-use craft::ui::contract::{Bind, ColumnSpec, SelectMode, Show as _, ShowCollection as _};
+use craft::ui::contract::{Bind, ColumnSpec, Props as _, SelectMode, Show as _, ShowCollection as _};
 use craft::ui::dialog::{DialogHost, DialogId, DialogResult, DialogStack, StackDialog, dialog_id};
 use craft::ui::display::{Shade, Text};
 use craft::ui::list::{ListRow, ThumbSize};
