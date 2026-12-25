@@ -15,7 +15,7 @@ use glyphcraft_model::{Font, Layer, Path, Shape};
 use glyphcraft_pathops::coverage_difference;
 use serde_json::{Map, Value, json};
 
-use super::{layer_of, on_layer, put_font};
+use super::{holds, layer_of, on_layer, put_font};
 use crate::{EngineError, Result, Session};
 
 /// The box round two drawings is compared at this many pixels along its longer side at most.
@@ -158,6 +158,8 @@ fn made(s: &mut Session, before: &Arc<Font>, step: &Step, id: &str, drawings: Ve
         params.insert("layer".into(), json!(id));
     }
     match s.execute(&step.id, &Value::Object(params)) {
+        // One that was left as it is doesn't show what the step makes of it.
+        Ok(reply) if holds(&reply) => return Ok(None),
         Ok(_) => {}
         Err(EngineError::Cancelled) => return Err(EngineError::Cancelled),
         Err(_) => return Ok(None),

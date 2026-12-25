@@ -406,6 +406,8 @@ filter-registry entry for the same operation as `path.addExtremes`.
 
 - Merges the selected paths; all paths when nothing is selected or when several glyphs are targeted.
 - Also deletes every open path and stray node from the processed glyphs.
+- Leaves a glyph alone in which it would change a locked path, in every master it runs on. Where it would only turn a locked path
+  round, its whole result runs the other way instead. Filters, files and exports merge locked paths (`ignoreLocks`).
 - Assumes path directions are already correct.
 - Export string `RemoveOverlap`, no arguments; the export dialog also has a Remove Overlap checkbox
   that does the same for all glyphs.

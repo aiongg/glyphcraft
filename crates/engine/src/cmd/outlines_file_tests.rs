@@ -29,7 +29,9 @@ fn paths_of(font: &glyphcraft_model::Font, glyph: &str) -> usize {
 #[test]
 fn outlines_remove_overlaps_on_a_source_and_a_binary() {
     let dir = scratch("overlaps");
-    let s = drawn();
+    let mut s = drawn();
+    // A command on a file merges a locked path like any other.
+    s.execute("path.lockPath", &json!({"glyph": "A", "shapes": [0]})).unwrap();
     let source = dir.join("in.glyphcraft");
     crate::io::save(s.font().unwrap(), &source, crate::io::SaveFormat::Native).unwrap();
     let options = glyphcraft_compile::Options { remove_overlap: false, ..glyphcraft_compile::Options::default() };

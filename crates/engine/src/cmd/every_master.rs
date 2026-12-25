@@ -32,7 +32,8 @@
 //! - A glyph that is in the end as it was before the batch keeps its last-change time, and a font that is so counts as
 //!   unchanged.
 //! - A path or a component that is locked on one of the layers which take part counts as locked on all of them ([`Locks`]), for
-//!   the commands that respect a lock ([`respects`]).
+//!   the commands that respect a lock ([`respects`]). A merge ([`MERGES`]) that would change such a path in one of the layers
+//!   leaves the glyph as it is on all of them.
 //! - `everyMaster: "listed"` is for steps that name all their layers, as Batch Edit does for all masters: they stay on these,
 //!   each set of layers that match goes by the two rules above, its first layer as the one in hand, and one that matches no
 //!   other goes by itself.
@@ -55,14 +56,14 @@ use std::sync::Arc;
 
 use glyphcraft_hinting::Upkeep;
 use glyphcraft_interp::labels::layer_title;
-use glyphcraft_model::{Font, Glyph, Layer, LayerSide, Shape};
+use glyphcraft_model::{Font, Glyph, Layer, Shape};
 use serde_json::{Map, Value, json};
 
 use super::attachment_match::{attached, names_attached, on_other};
 pub use super::clipboard_masters::Open;
 use super::node::{Differs, TOGETHER, differs};
 pub use super::pathops::LOCKED_PATH;
-use super::pathops::{MERGES, keep_locked, put_glyph_back, same_but_for_order};
+use super::pathops::{MERGES, put_glyph_back, same_but_for_order};
 use super::widths::new_layer_width;
 use crate::clock::same_but_last_change;
 use crate::{EngineError, Result, Session};
@@ -516,7 +517,9 @@ impl EveryMaster {
             Goes::Repeated | Goes::Together | Goes::EachWay | Goes::Twin(_) => Some(names_parts(map)),
         };
         let parts: Vec<Part> = place.glyphs.iter().map(|glyph| Part::of(&font, glyph, &place.layer, lists, goes == Goes::EachWay)).collect();
-        let lent = if lists.is_some() { Lent::to(s, id, &parts)? } else { Lent::default() };
+        let merges = MERGES.contains(&id) && alone.get("ignoreLocks") != Some(&Value::Bool(true));
+        let lock = if merges { Some(Lock::Path) } else { respects(id) };
+        let lent = Lent::to(s, lock.filter(|_| lists.is_some()), &parts)?;
         // What the step is compared with has the lent locks too.
         let was = Arc::clone(&s.doc()?.font);
         let marks = Marks::put(s, id, &alone, &parts)?;
@@ -533,49 +536,55 @@ impl EveryMaster {
         };
         let reply = match reply {
             Err(e) if lent.in_hand && !matches!(e, EngineError::Cancelled) => {
-                return self.kept_by_lock(s, id, &Value::Object(alone), &font);
+                let kept = self.kept_by_lock(s, id, &Value::Object(alone), &font)?;
+                let held = merges && kept.get("locked") == Some(&Value::Bool(true));
+                let skipped = |glyph: &String| json!({"glyph": glyph, "layer": place.layer, "reason": LOCKED_PATH});
+                return Ok(if held { json!({"glyphs": [], "skipped": place.glyphs.iter().map(skipped).collect::<Vec<_>>()}) } else { kept });
             }
             reply => reply?,
         };
         self.unmark(s, marks)?;
-        let reply = if MERGES.contains(&id) && alone.get("ignoreLocks") != Some(&Value::Bool(true)) {
-            self.keep_locked_alike(s, &was, &parts, reply)?
-        } else {
-            reply
-        };
+        let reply = if merges { self.keep_locked_alike(s, &was, &parts, reply)? } else { reply };
         self.settle(s, &was, &parts, goes)?;
         lent.take_back(s)?;
         Ok(reply)
     }
 
-    /// After a merge on the layers `parts` one by one: a glyph in which a locked path of one of them kept another from it, or
-    /// would have, is as in `was` on all of them, and listed in `skipped` of the `reply`.
+    /// After a merge on the layers `parts` one by one: a glyph that a locked path kept from it on one of them is as in `was` on all of
+    /// them. The `reply` lists it in `skipped` and says nothing else of it.
     fn keep_locked_alike(&mut self, s: &mut Session, was: &Font, parts: &[Part], mut reply: Value) -> Result<Value> {
-        let locked = |glyph: &Glyph| glyph.layers.iter().flat_map(|layer| &layer.shapes).any(|shape| Lock::Path.on(shape));
-        if !parts.iter().filter_map(|part| was.glyph(&part.glyph)).any(locked) {
+        let refused = |part: &&Part| {
+            let why = |id: &String| self.reasons.get(&(part.glyph.clone(), id.clone()));
+            part.take.iter().any(|id| why(id).is_some_and(|why| why == LOCKED_PATH))
+        };
+        let held: Vec<&Part> = parts.iter().filter(refused).collect();
+        if held.is_empty() {
             return Ok(reply);
         }
-        let held = s.edit_told("Keep Glyphs", |font, told| {
-            let mut held = Vec::new();
-            for part in parts {
-                let on = |layer: &Layer| layer.id == part.own || part.take.contains(&layer.id);
-                let why = |id: &String| self.reasons.get(&(part.glyph.clone(), id.clone()));
-                let refused = part.take.iter().any(|id| why(id).is_some_and(|why| why == LOCKED_PATH));
-                let changed = !keep_locked(font, told, was, std::slice::from_ref(&part.glyph), LayerSide::Foreground, on)?.is_empty();
-                if refused
-                    && !changed
-                    && let Some(old) = was.glyph(&part.glyph)
-                {
-                    put_glyph_back(font, told, old, on)?;
-                }
-                if refused || changed {
-                    self.twisted.retain(|(name, ..)| *name != part.glyph);
-                    held.push(json!({"glyph": part.glyph, "layer": part.own, "reason": LOCKED_PATH}));
+        s.edit_told("Keep Glyphs", |font, told| {
+            for part in &held {
+                if let Some(old) = was.glyph(&part.glyph) {
+                    put_glyph_back(font, told, old, |layer| layer.id == part.own || part.take.contains(&layer.id))?;
                 }
             }
-            Ok(held)
+            Ok(())
         })?;
-        super::common::report_locked(&mut reply, held);
+        let layers = |part: &&Part| part.take.iter().chain([&part.own]).map(|id| (part.glyph.clone(), id.clone())).collect::<Vec<_>>();
+        s.upkeep.forget(&held.iter().flat_map(layers).collect());
+        let names: HashSet<&str> = held.iter().map(|part| part.glyph.as_str()).collect();
+        self.twisted.retain(|(name, ..)| !names.contains(name.as_str()));
+        let named = |glyph: Option<&Value>| glyph.and_then(Value::as_str).is_some_and(|name| names.contains(name));
+        if let Some(reply) = reply.as_object_mut() {
+            if let Some(Value::Array(glyphs)) = reply.get_mut("glyphs") {
+                glyphs.retain(|glyph| !named(Some(glyph)));
+            }
+            // Its places are those of the drawing that is gone.
+            if named(reply.get("selection").and_then(|selection| selection.get("glyph"))) {
+                reply.remove("selection");
+            }
+        }
+        let entry = |part: &&Part| json!({"glyph": part.glyph, "layer": part.own, "reason": LOCKED_PATH});
+        super::common::report_locked(&mut reply, held.iter().map(entry).collect());
         Ok(reply)
     }
 
@@ -631,7 +640,7 @@ impl EveryMaster {
         let each_way = goes == Goes::EachWay;
         let parts: Vec<Part> = glyphs.iter().flat_map(|glyph| Part::listed(&font, glyph, layers, names_parts(map), each_way)).collect();
         self.touch(parts.iter().map(|part| (part.glyph.clone(), part.own.clone())));
-        let lent = Lent::to(s, id, &parts)?;
+        let lent = Lent::to(s, respects(id), &parts)?;
         let was = Arc::clone(&s.doc()?.font);
         let marks = Marks::put(s, id, map, &parts)?;
         let reply = if matches!(goes, Goes::Together | Goes::EachWay) && !parts.is_empty() {
@@ -1218,7 +1227,8 @@ impl Lock {
     }
 }
 
-/// The locks that the command `id` respects; every other one changes what is locked like anything else.
+/// The locks of the parts that the command `id` passes over. Remove Overlap and the booleans pass over none and leave the whole glyph
+/// alone where they would change a locked path; every other command changes what is locked like anything else.
 pub fn respects(id: &str) -> Option<Lock> {
     match id {
         "component.decompose" | "component.flatten" | "glyph.decomposeGlyph" | "glyph.setComponents" => Some(Lock::Component),
@@ -1321,10 +1331,10 @@ struct Lent {
 }
 
 impl Lent {
-    /// Locks on each layer of `parts` what is locked on another layer of the same part, for a command that respects locks. Also
-    /// what the step doesn't name: it may be in the way of what it does.
-    fn to(s: &mut Session, id: &str, parts: &[Part]) -> Result<Lent> {
-        let Some(lock) = respects(id) else { return Ok(Lent::default()) };
+    /// Locks on each layer of `parts` what is locked on another layer of the same part, for a command that respects the lock `lock`.
+    /// Also what the step doesn't name: it may be in the way of what it does.
+    fn to(s: &mut Session, lock: Option<Lock>, parts: &[Part]) -> Result<Lent> {
+        let Some(lock) = lock else { return Ok(Lent::default()) };
         let mut lent = Lent::default();
         let mut places: Vec<BTreeSet<usize>> = Vec::new();
         {
@@ -1416,6 +1426,12 @@ fn add_up(out: &mut Map<String, Value>, more: Map<String, Value>) {
             _ => {}
         }
     }
+}
+
+/// Whether `reply` says that a locked path kept a merge from a glyph.
+fn holds(reply: &Value) -> bool {
+    let mut skipped = reply.get("skipped").and_then(Value::as_array).into_iter().flatten();
+    skipped.any(|entry| entry.get("reason").and_then(Value::as_str) == Some(LOCKED_PATH))
 }
 
 /// What `e` says of a master that is left alone. A cancel ends the batch.
