@@ -624,7 +624,7 @@ fn small_svg_glyph_scales_keep_their_precision() {
 }
 
 #[test]
-fn a_cid_keyed_font_is_named_by_cid_on_a_sheet_without_hints() {
+fn a_cid_keyed_font_keeps_its_baseline_on_a_sheet_without_hints() {
     use glyphcraft_model::cid::{CidFont, Ros, SubFont};
     let mut f = model("Cid", ABC);
     let mut all = SubFont::new("Cid-All");
@@ -638,6 +638,11 @@ fn a_cid_keyed_font_is_named_by_cid_on_a_sheet_without_hints() {
     .store(&mut f);
     let options = Options { remove_overlap: false, skip_features: true, ..Options::default() };
     let font = compile(&f, &f.default_target().unwrap(), Flavour::Cff, &options).unwrap().bytes;
-    let boxes = layout(&[font], &sheet(Sheet::Boxes));
-    assert!(labels(&boxes, 0).iter().any(|l| l == "CID 1"), "{:?}", labels(&boxes, 0));
+    let fonts = [font];
+    let origins = |baseline: Option<f64>| -> Vec<f64> {
+        let doc = layout(&fonts, &ProofOptions { baseline, ..sheet(Sheet::Boxes) });
+        doc.pages[0].items.iter().filter_map(|it| if let Item::Glyph { y, .. } = it { Some(*y) } else { None }).collect()
+    };
+    assert_ne!(origins(Some(-120.0)), origins(Some(0.0)));
+    assert_eq!(origins(None), origins(Some(-120.0)));
 }

@@ -56,8 +56,8 @@ pub(crate) fn read(face: &Face<'_>) -> FontHints {
     instanced(face).unwrap_or_default()
 }
 
-/// [`read`] for a sheet that shows hints or does not: a font that is CID-keyed names its glyphs and places its
-/// baseline by that either way. Only a `CFF ` table says so, so no other font is read for nothing.
+/// [`read`] for a sheet that shows hints or does not: a CID-keyed font places its baseline and writes its `cidNNN`
+/// glyph names by that either way. Only a `CFF ` table says so, so no other font is read for nothing.
 pub(crate) fn read_for(face: &Face<'_>, shown: bool) -> FontHints {
     if shown || face.font.table_data(Tag::new(b"CFF ")).is_some() { read(face) } else { FontHints::default() }
 }
