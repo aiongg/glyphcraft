@@ -638,8 +638,10 @@ fn shapes_and_nodes_are_listed_by_where_they_stand() {
             ],
         ),
     ];
-    let stem = PsHint::stem(true, Edge::Node(NodeRef::new(0, 0)), Edge::Node(NodeRef::new(0, 1)));
     for (what, regular, bold) in cases {
+        // The hint is on the first two nodes of a path at the foot, which the step leaves in their places.
+        let foot = regular.iter().position(|path: &Path| path.nodes[0].y == 0.0).unwrap();
+        let stem = PsHint::stem(true, Edge::Node(NodeRef::new(foot, 0)), Edge::Node(NodeRef::new(foot, 1)));
         for (hand, hinted) in [(0, false), (1, false), (0, true), (1, true)] {
             let case = format!("{what}, hand {hand}, hinted {hinted}");
             let mut s = font(2);
@@ -658,15 +660,13 @@ fn shapes_and_nodes_are_listed_by_where_they_stand() {
             };
             let far = nodes(0).iter().zip(nodes(1)).filter(|(a, b)| a.distance(*b) > 90.0).count();
             assert_eq!(far, 0, "{case}: {:?} {:?}", nodes(0), nodes(1));
-            // An end whose node went is a number now.
             for (layer, was) in glyph.layers.iter().zip([&regular, &bold]) {
                 let hints = ps_hints(layer).unwrap();
                 assert_eq!(hints.len(), usize::from(hinted), "{case}");
-                let ends = hints.iter().flat_map(|(_, hint)| [Some(hint.origin), hint.other]).zip([0, 1]);
-                for (end, node) in ends {
-                    let Some(Edge::Node(on)) = end else { continue };
-                    let Shape::Path(path) = &layer.shapes[on.path] else { panic!("{on:?}") };
-                    assert_eq!(path.nodes[on.node].point(), was[0].nodes[node].point(), "{case}");
+                for (end, node) in hints.iter().flat_map(|(_, hint)| [Some(hint.origin), hint.other]).zip([0, 1]) {
+                    let Some(Edge::Node(on)) = end else { panic!("{case}: {end:?}") };
+                    let Shape::Path(path) = &layer.shapes[on.path] else { panic!("{case}: {on:?}") };
+                    assert_eq!(path.nodes[on.node].point(), was[foot].nodes[node].point(), "{case}");
                 }
             }
         }
