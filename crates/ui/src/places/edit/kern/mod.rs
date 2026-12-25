@@ -858,7 +858,7 @@ impl Kern {
     /// The first gap with this pair, taken and shown: in a line at the weight of the window, which is the one the pair was asked
     /// for at, and among those the row in use; else in another row of that text. Without one the pair is offered. While it is
     /// opened at a place, only the lines that stand there count.
-    fn go_to(&mut self, pair: &Pair, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
+    pub(super) fn go_to(&mut self, pair: &Pair, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
         let laid = Rc::clone(&canvas.laid);
         let (key, opens) = (cx.view.key(), canvas.aim.is_some());
         let gaps = laid.lines.iter().enumerate().filter(|(_, line)| canvas.is_there(line)).filter_map(|(l, line)| {
@@ -909,6 +909,7 @@ impl Tool for Kern {
     fn leave(&mut self, _: &mut Canvas, _: &mut PlaceCx<'_>) {
         self.fresh();
         self.asked = None;
+        self.list.wants = None;
     }
 
     fn pass(&mut self, ui: &Ui, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {

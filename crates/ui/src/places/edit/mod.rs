@@ -2171,6 +2171,19 @@ impl Edit {
         self.tool(|tool, canvas| tool.take(button, canvas, cx));
     }
 
+    /// Takes the Kerning tool for a pair that was chosen in the list of pairs. The tool that was on lets go of the canvas first,
+    /// so the pair is held once more.
+    fn hold_listed_pair(&mut self, cx: &mut PlaceCx<'_>) {
+        let Some(pair) = frame::bodies::kern(&mut self.tools).and_then(kern::Kern::wants_tool) else { return };
+        if self.button == kern::DEF.id {
+            return;
+        }
+        self.choose(kern::DEF.id, cx);
+        if let Some(kern) = frame::bodies::kern(&mut self.tools) {
+            kern.go_to(&pair, &mut self.canvas, cx);
+        }
+    }
+
     /// The texts of the font `doc` that was opened: its own, else a word it has, never those of another font. Those of one that
     /// showed before are as they were left. They are made of the font alone and nothing of them is laid out.
     fn bring(&mut self, doc: &Rc<Doc>, with: &Reads<'_>) -> Canvas {
@@ -2794,6 +2807,7 @@ impl Place for Edit {
         }
         let Edit { tools, canvas, .. } = self;
         if tools.iter_mut().any(|tool| tool.panel_key(ui, press, canvas, cx)) {
+            self.hold_listed_pair(cx);
             return true;
         }
         let types = self.tool_on().is_some_and(|tool| tool.types());

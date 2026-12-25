@@ -366,9 +366,10 @@ lists of phrases are in Pairs & Phrases, under Window › More.
 brings it in front, from any place, and so do the commands of the other two old panels of the kerning. The menu of the
 panel opens the Kerning Table, the list of the window with panels: it alone has the pairs of text set from top to bottom.
 
-- *Pairs* (`list.rs`): a search, which pairs and their order, and each pair with a field for its value and a check. The
-  check is a box one presses; Return checks the chosen pair and goes to the next one (`Kern::check_next`). Previous Pair
-  and Next Pair go through the list when the pair was chosen there, else along the line (`Kern::walk`). A value typed or dragged at one of
+- *Pairs* (`list.rs`): a search, which pairs and their order, and each pair with a field for its value and a check. A press
+  holds the pair with Kerning on (`Edit::hold_listed_pair`): Properties says whether it has the value of its groups or is an
+  exception, and makes one of it. The check is a box one presses; Return checks the chosen pair and goes to the next one
+  (`Kern::check_next`). Previous Pair and Next Pair go through the list when the pair was chosen there, else along the line (`Kern::walk`). A value typed or dragged at one of
   several chosen pairs goes to all of them. A right click also renames the group a pair has its kerning from, everywhere
   or for this pair alone. The menu of the panel has what works on the whole kerning (`tidy.rs`).
 - *Groups* (`group/`): the glyphs without a group and the groups of a side of the glyphs, found by any member, and under

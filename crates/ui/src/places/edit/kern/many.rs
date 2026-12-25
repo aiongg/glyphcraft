@@ -199,7 +199,13 @@ impl Kern {
         self.list.held = Some(pair.clone());
         self.list.led = Some(pair.clone());
         self.list.going = Some((pair.clone(), cx.now()));
+        self.list.wants = Some(pair.clone());
         self.go_to(pair, canvas, cx);
+    }
+
+    /// The pair that was chosen in the list since this was last asked. It is held with Kerning on.
+    pub fn wants_tool(&mut self) -> Option<Pair> {
+        self.list.wants.take()
     }
 
     /// A key while the list has the keyboard, whatever tool is on. What the list has no use for goes on, and mostly takes
