@@ -9,8 +9,6 @@
 //! does, glyph by glyph and layer by layer, plus the font-level parts in [`PARTS`]. What only the
 //! document changed is never listed, so taking every change keeps the document's own edits.
 //! Accepted items are taken from the file as one undo step; the rest stay as the document has them.
-//! All of them are compared with the names they have in the document ([`glyphcraft_io_glyphs::names_in`]): that a version of the
-//! format has one place for a name is no change another program made.
 //!
 //! The document's stamp (what its files looked like when last read or written here) decides
 //! whether `file.save` asks before overwriting. A review that leaves nothing listed out (nothing
@@ -30,7 +28,6 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use glyphcraft_io_glyphs::NameLine;
 use glyphcraft_model::{AxisId, Font, Glyph, GlyphTable, Layer};
 use serde_json::{Value, json};
 
@@ -57,7 +54,7 @@ pub fn specs() -> Vec<CommandSpec> {
         "Review External Changes",
         [],
         None,
-        "{font?: number | string, accept?: [{glyph: name, layer?: id, attributes?: bool} | {part: name}] | \"all\" | \"none\", glyph?: name} read the file of an open document again (font: its position among the open documents, its title, the path it was opened from or its reference; default the active one) and list what the file changed since the document last read or wrote it, where the document does not already match: glyphs added, removed or changed (by layer, and attributes for the glyph's own data apart from its layers) and the font-level parts info, axes, masters, instances, kerning, features, groups, glyphOrder, bitmapStrikes and other. What only the document changed is not listed; conflict marks what both changed. Without accept it only reports. accept takes the named items from the file as one undo step and keeps the document's version of the rest: {glyph} every listed item of the glyph, {glyph, layer} one layer, {glyph, attributes: true} the glyph's own data, {part} a font-level part; \"all\" takes everything, \"none\" nothing. A locked glyph whose layers or metrics keys an accepted item would change stays as it is, is listed under skipped and counts as rejected; when the masters or the axes are accepted too, it refuses the review. The document's locks stay on: a glyph the file has unlocked is named in warnings. When nothing listed is left out, a later save writes without asking; after a refusal, file.save refuses until force: true. glyph: also return that glyph's stored text as a line difference, the file's lines as additions and the document's as removals → {index, title, path, modified, changed, glyphs: [{glyph, change: \"added\"|\"removed\"|\"changed\", locked, conflict, attributes, layers: [{layer, name, change}]}], parts: [{part, conflict}], accepted?, rejected?, skipped?: [{glyph, reason}] (with accept), saveNeedsForce, text?: [{op: \" \"|\"-\"|\"+\", text}] (at most 20000 lines), textTruncated?: bool (lines past 20000 left out), warnings: [what reading the file reported, such as parts it could not read, the glyphs with an intermediate layer left out of interpolation since another source stands at its place now, the masters that came to one place, the instances that could not stay in their style-linked family, the names of the file that the document's format version has no place for, and whether the text was cut]}",
+        "{font?: number | string, accept?: [{glyph: name, layer?: id, attributes?: bool} | {part: name}] | \"all\" | \"none\", glyph?: name} read the file of an open document again (font: its position among the open documents, its title, the path it was opened from or its reference; default the active one) and list what the file changed since the document last read or wrote it, where the document does not already match: glyphs added, removed or changed (by layer, and attributes for the glyph's own data apart from its layers) and the font-level parts info, axes, masters, instances, kerning, features, groups, glyphOrder, bitmapStrikes and other. What only the document changed is not listed; conflict marks what both changed. Without accept it only reports. accept takes the named items from the file as one undo step and keeps the document's version of the rest: {glyph} every listed item of the glyph, {glyph, layer} one layer, {glyph, attributes: true} the glyph's own data, {part} a font-level part; \"all\" takes everything, \"none\" nothing. A locked glyph whose layers or metrics keys an accepted item would change stays as it is, is listed under skipped and counts as rejected; when the masters or the axes are accepted too, it refuses the review. The document's locks stay on: a glyph the file has unlocked is named in warnings. When nothing listed is left out, a later save writes without asking; after a refusal, file.save refuses until force: true. glyph: also return that glyph's stored text as a line difference, the file's lines as additions and the document's as removals → {index, title, path, modified, changed, glyphs: [{glyph, change: \"added\"|\"removed\"|\"changed\", locked, conflict, attributes, layers: [{layer, name, change}]}], parts: [{part, conflict}], accepted?, rejected?, skipped?: [{glyph, reason}] (with accept), saveNeedsForce, text?: [{op: \" \"|\"-\"|\"+\", text}] (at most 20000 lines), textTruncated?: bool (lines past 20000 left out), warnings: [what reading the file reported, such as parts it could not read, the glyphs with an intermediate layer left out of interpolation since another source stands at its place now, the masters that came to one place, the instances that could not stay in their style-linked family, and whether the text was cut]}",
         has_file,
         review
     )]
@@ -280,15 +277,11 @@ fn review(s: &mut Session, v: &Value) -> Result<Value> {
     use super::kerning_group_edits::{Along, Version, keep_all_own_values};
     use crate::font_record::same_font_but_notes;
     let data = s.glyph_data_of(doc)?;
-    // With the names the document has places for, whatever version the file has.
-    let named = |font: &Font| glyphcraft_io_glyphs::names_in(font, &cur);
-    let alike = |font: &Font| crate::stated_placement::comparable(&named(font).0, &data);
+    let alike = |font: &Font| crate::stated_placement::comparable(font, &data);
     let base = file_base(s, doc, &path);
     // The file names its axes by its own numbers. In those of the document its places can be compared and taken.
     let states: Vec<&Font> = base.as_deref().into_iter().chain([&*saved, &*cur]).collect();
     let disk = doc.ids.of_document(&read, &states).into_owned();
-    let (disk_named, disk_names) = named(&disk);
-    let (_, base_names) = named(base.as_deref().unwrap_or(&saved));
     let (saved_read, cur_read, disk_read) = (alike(&saved), alike(&cur), alike(&disk));
     let base_read = base.map(|base| alike(&base));
     let base_read = base_read.as_ref().unwrap_or(&saved_read);
@@ -299,9 +292,8 @@ fn review(s: &mut Session, v: &Value) -> Result<Value> {
     };
     let mut accept = parse_accept(&p, &diff)?;
     // `disk` counts as the saved state does. What goes into the document goes onto the axes it has now.
-    let theirs = disk_named.for_state(&cur);
+    let theirs = disk.for_state(&cur);
     let skipped = accept.as_mut().map(|picks| leave_locked(&cur, &theirs, &diff, picks)).unwrap_or_default();
-    warnings.extend(name_lines(&disk_names, &base_names, &diff, accept.as_ref()));
     let (accepted, rejected) = match &accept {
         Some(picks) => {
             let mut next = merge(&cur, &theirs, &diff, picks);
@@ -314,16 +306,13 @@ fn review(s: &mut Session, v: &Value) -> Result<Value> {
             if picks.parts.contains("info") && !picks.parts.contains("instances") {
                 let links = super::style_links::StyleLinks::of(&cur);
                 warnings.extend(links.follow_merge(&mut next, everything.then_some(&*theirs)));
-            } else {
+            } else if !everything {
                 let mut before = (*cur).clone();
-                // The entries of the file can stand in another order, and their style names and stated names go together.
                 if picks.parts.contains("instances") {
+                    // The entries of the file can stand in another order, and their style names and stated names go together.
                     before.instances = next.instances.clone();
                 }
-                glyphcraft_io_glyphs::follow_names(&mut before, &mut next);
-                if !everything {
-                    warnings.extend(super::made_names::follow(&before, &mut next));
-                }
+                warnings.extend(super::made_names::follow(&before, &mut next));
             }
             keep_all_own_values(p.command(), &mut next, &cur, &Along::Version(&Version::of_same(&theirs)))?;
             replace_font(s, i, "Accept External Changes", next, &theirs, picks.parts.contains("masters"))?;
@@ -337,25 +326,18 @@ fn review(s: &mut Session, v: &Value) -> Result<Value> {
     let merged = diff.is_empty() || (accept.is_some() && rejected == 0);
     if merged && let Some(doc) = s.docs_mut().get_mut(i) {
         doc.stamp = stamp;
-        // A file with a name the document has no place for is not as the document is.
-        let names_stay = disk_names.is_empty();
-        let same = names_stay && same_font_but_notes(&alike(&doc.font), &disk_read);
+        let same = same_font_but_notes(&alike(&doc.font), &disk_read);
         // The saved font takes what the file changed and keeps the rest, so the document's unsaved edits stay the only
         // difference between the two.
         let since = compare(base_read, &saved_read, &saved_read, &disk_read);
         let followed = if since.is_empty() {
             saved
         } else {
-            // Both as files of their own versions, which the saved font can have another one of than the document.
-            let (own, _) = glyphcraft_io_glyphs::names_in(&disk, &saved);
-            let mut merged = merge(&saved, &own, &since, &Picks::all(&since));
+            let mut merged = merge(&saved, &disk, &since, &Picks::all(&since));
             doc.ids.number_state(&mut merged, &doc.font);
             Arc::new(merged)
         };
-        if !names_stay {
-            // Also where the document has everything else as the file does, it is changed until it is saved.
-            doc.saved = Arc::new(Font::clone(&followed));
-        } else if same || same_font_but_notes(&followed, &doc.font) {
+        if same || same_font_but_notes(&followed, &doc.font) {
             doc.set_saved(doc.font.clone());
         } else {
             // Its glyphs keep the names they had, but for what the file changed.
@@ -363,9 +345,9 @@ fn review(s: &mut Session, v: &Value) -> Result<Value> {
         }
         doc.recovered &= !same;
         let saved_is_file = if Arc::ptr_eq(&doc.saved, &doc.font) { same } else { same_font_but_notes(&alike(&doc.saved), &disk_read) };
-        if saved_is_file && names_stay {
+        if saved_is_file {
             doc.remove_ext::<FileBase>();
-        } else if !names_stay || !disk_read.same_as(base_read) {
+        } else if !disk_read.same_as(base_read) {
             doc.set_ext(FileBase::Read(Arc::new(disk.clone())));
         }
     }
@@ -392,23 +374,6 @@ fn review(s: &mut Session, v: &Value) -> Result<Value> {
         o.insert("warnings".into(), json!(warnings));
     }
     Ok(out)
-}
-
-/// What to tell of the names of the file that the document has no place for (`disk`): of those that `picks` takes, and of those the
-/// comparison cannot list, since the document has the name that stays. What the file had before (`base`) was told then.
-#[cfg(not(target_arch = "wasm32"))]
-fn name_lines(disk: &[NameLine], base: &[NameLine], diff: &Diff, picks: Option<&Picks>) -> Vec<String> {
-    let line = |line: &NameLine| {
-        let part = if line.instance.is_some() { "instances" } else { "info" };
-        if base.iter().any(|before| before.text == line.text) {
-            None
-        } else if diff.parts.contains(&part) {
-            picks.is_some_and(|picks| picks.parts.contains(part)).then(|| line.text.clone())
-        } else {
-            Some(format!("in the file, {}", line.text))
-        }
-    };
-    disk.iter().filter_map(line).collect()
 }
 
 /// The position of the document `font` names, else of the active one.
