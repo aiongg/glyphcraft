@@ -990,7 +990,7 @@ fn recalculate(s: &mut Session, v: &Value) -> Result<Value> {
                 }
             }
         }
-        hints.follow(&p, font, &Some::<usize>, &Some::<usize>)
+        hints.follow(&p, font)
     })?;
     Ok(json!({"masters": report, "skipped": skipped}))
 }

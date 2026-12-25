@@ -661,6 +661,17 @@ fn line_links_follow_a_rename_a_node_edit_and_the_metric_list_in_one_step() {
         link(BASELINE - 1, false, "A", 6),
     ];
     assert_eq!(line_links(&s), want, "{out}");
+
+    // A metric that gets another name while one before it goes.
+    let mut s = session_with_line_links();
+    let steps = json!([
+        {"command": "font.metrics.set", "params": {"metric": X_HEIGHT, "name": "Low"}},
+        {"command": "font.metrics.remove", "params": {"metric": 0}},
+    ]);
+    let before = line_links(&s);
+    let out = one_step(&mut s, "command.batch", json!({"steps": steps}));
+    let want: Vec<_> = before.into_iter().map(|(metric, zone, glyph, node)| (metric - 1, zone, glyph, node)).collect();
+    assert_eq!(line_links(&s), want, "{out}");
 }
 
 #[test]

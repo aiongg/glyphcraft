@@ -489,7 +489,7 @@ fn set(s: &mut Session, p: &Value) -> Result<Value> {
                 }
             }
         }
-        hints.follow(&p, font, &Some::<usize>, &Some::<usize>)?;
+        hints.follow(&p, font)?;
         Ok(warnings)
     })?;
     Ok(json!({"masters": ids, "warnings": warnings}))
