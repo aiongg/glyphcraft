@@ -195,7 +195,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Add Attribute",
             [],
             None,
-            "{glyph: name, layer: id (a full-color layer), side?, shapes?: [index] (default: every path), attribute: \"gradient\" | \"shadow\" | \"innerShadow\" | \"patternImage\", …} add a style to the paths. `gradient` takes the parameters of `attributes.addGradient`. `shadow` and `innerShadow` take blur?: number (font units, 0 to 10000), offset?: [x, y] (font units, within ±10000), color?: \"#RRGGBBAA\" | {palette, alpha?}; a new one is black at 50 % opacity with blur 10 and offset [10, −10], and given keys change an existing one. `patternImage` takes image?: path (a file reference). Shadows and pattern images are drawn by image export only and never written to a font → {glyph, layer, shapes, attributes} (as `attributes.setStrokeWidth`)",
+            "{glyph: name, layer: id (a full-color layer), side?, shapes?: [index] (default: every path), attribute: \"gradient\" | \"shadow\" | \"innerShadow\" | \"patternImage\", …} add a style to the paths. `gradient` takes the parameters of `attributes.addGradient`. `shadow` and `innerShadow` take blur?: number (font units, 0 to 10000), offset?: [x, y] (font units, within ±10000), color?: \"#RRGGBBAA\" | {palette, alpha?}; a new one is black at 50 % opacity with blur 10 and offset [10, −10], and given keys change an existing one. Refused, as `gradient` is, on a path that keeps a value of that style from its file that can't be edited. `patternImage` takes image?: path (a file reference). Shadows and pattern images are drawn by image export only and never written to a font → {glyph, layer, shapes, attributes} (as `attributes.setStrokeWidth`)",
             has_doc,
             add_attribute
         ).files(const { &[FileParam::read("image")] }),
@@ -764,7 +764,8 @@ fn add_gradient(s: &mut Session, value: &Value) -> Result<Value> {
     let new = NewGradient::read(&p)?;
     let t = targets(&p, s)?;
     check_rows(&p, s, &t, new.colors())?;
-    edit_paths(s, &p, &t, "Add Gradient", |_, path| {
+    edit_paths(s, &p, &t, "Add Gradient", |i, path| {
+        Style::Gradient.refuse_kept(&p, i, &path.info.attrs)?;
         new.apply(&mut path.info.attrs);
         Ok(())
     })?;
@@ -1019,6 +1020,23 @@ impl Style {
         }
     }
 
+    /// Refuses to add over a style kept as the file had it: it reads as absent, and a new one in
+    /// its place would drop the file's values.
+    fn refuse_kept(self, p: &Params, i: usize, a: &ShapeAttrs) -> Result<()> {
+        let (typed, name) = match self {
+            Style::Gradient => (a.gradient.is_some(), "gradient"),
+            Style::Shadow => (a.shadow.is_some(), "shadow"),
+            Style::InnerShadow => (a.shadow_in.is_some(), "innerShadow"),
+            Style::Pattern => return Ok(()),
+        };
+        if !typed && self.present(a) {
+            return Err(
+                p.bad(format!("path {i} keeps a `{name}` from the file that can't be edited here: remove it first (attributes.removeAttribute)"))
+            );
+        }
+        Ok(())
+    }
+
     fn remove(self, a: &mut ShapeAttrs) {
         match self {
             Style::Gradient => {
@@ -1122,8 +1140,14 @@ fn add_attribute(s: &mut Session, value: &Value) -> Result<Value> {
         Edit::Shadow(e) | Edit::InnerShadow(e) => check_rows(&p, s, &t, &e.color)?,
         Edit::Pattern(_) => {}
     }
-    edit_paths(s, &p, &t, "Add Attribute", |_, path| {
+    edit_paths(s, &p, &t, "Add Attribute", |i, path| {
         let a = &mut path.info.attrs;
+        match &edit {
+            Edit::Gradient(_) => Style::Gradient.refuse_kept(&p, i, a)?,
+            Edit::Shadow(_) => Style::Shadow.refuse_kept(&p, i, a)?,
+            Edit::InnerShadow(_) => Style::InnerShadow.refuse_kept(&p, i, a)?,
+            Edit::Pattern(_) => {}
+        }
         match &edit {
             Edit::Gradient(g) => g.apply(a),
             Edit::Shadow(e) => {
