@@ -12,7 +12,8 @@ use std::sync::Arc;
 
 use egui::{Color32, Painter, pos2};
 pub use glyphcraft_engine::features::registry::{default_on, optional};
-use glyphcraft_model::{Features, Font};
+use glyphcraft_model::feature_text::{noted_names, written_name};
+use glyphcraft_model::{Features, Font, Snippet};
 use glyphcraft_textlayout::preview::{self, PreviewText};
 use glyphcraft_textlayout::shaping::FeatureSetting;
 use glyphcraft_textlayout::{Layout, Placed, PreviewShaper, Text, shape_line_with, tag};
@@ -53,15 +54,24 @@ pub fn name_in<'a>(t: &'a Tongue, tag: &'a str) -> Cow<'a, str> {
     if name == tag { Cow::Borrowed(tag) } else { t.name(name) }
 }
 
-/// The name `tag` was given in this font.
-pub fn own_name<'a>(doc: &'a Doc, tag: &str) -> Option<&'a str> {
-    let own = doc.font.features.features.iter().filter(|entry| entry.name.trim() == tag).filter_map(|entry| entry.labels.first());
-    own.map(|label| label.value.trim()).find(|name| !name.is_empty())
+/// The name `tag` was given in this font: a label, else for a set or a variant the name its notes or its code give it, as
+/// the compiler reads them.
+pub fn own_name<'a>(doc: &'a Doc, tag: &str) -> Option<Cow<'a, str>> {
+    let entries = || doc.font.features.features.iter().filter(|entry| entry.name.trim() == tag);
+    let label = entries().filter_map(|entry| entry.labels.first()).map(|label| label.value.trim()).find(|name| !name.is_empty());
+    if let Some(label) = label {
+        return Some(Cow::Borrowed(label));
+    }
+    if !(tag.starts_with("ss") || tag.starts_with("cv")) {
+        return None;
+    }
+    let noted = |entry: &Snippet| entry.labels.is_empty().then(|| written_name(&noted_names(&entry.notes).0.join("\n"))).flatten();
+    entries().find_map(|entry| noted(entry).or_else(|| written_name(&entry.code))).map(Cow::Owned)
 }
 
 /// What a feature is called in this font: the name it was given there, else [`name`].
 pub fn title(doc: &Doc, tag: &str) -> String {
-    own_name(doc, tag).unwrap_or_else(|| name(tag)).to_string()
+    own_name(doc, tag).map_or_else(|| name(tag).to_string(), Cow::into_owned)
 }
 
 /// [`title`] in the language of `t`: a name the font gives stays.

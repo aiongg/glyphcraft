@@ -70,10 +70,11 @@ pub fn example(ui: &Ui, view: &View, ink: &Ink, sample: &Sample, room: Rect, let
     effects::draw(&painter, view, ink, &after, (begins(x + arrow, &after), y), scale, colour);
 }
 
-/// [`example`] in the hint of a feature's chip.
+/// [`example`] in the hint of a feature's chip, in the colour of the hint's words: the page's ink does not show there.
 pub fn hint_picture(ui: &mut Ui, view: &View, ink: &Ink, sample: &Sample) {
     let room = ui.allocate_space(vec2(EXAMPLE, LETTERS * 1.6)).1;
-    example(ui, view, ink, sample, room, LETTERS, Look::of(ui).ink);
+    let colour = ui.visuals().text_color();
+    example(ui, view, ink, sample, room, LETTERS, colour);
 }
 
 /// Follows `turn` in a number that is no part of the font. `from` keeps what it was, for a drag that is given up.
