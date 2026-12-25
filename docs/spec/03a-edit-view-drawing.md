@@ -667,7 +667,8 @@ Path focus ends when the edited glyph, layer or side changes. A headless session
 
 Engine consequence: every engine command must check the glyph lock and refuse or skip the glyph (§ 4,
 "Addressing", gives the rule); the path lock is
-enforced only by the interactive tools. The engine checks the lock on every edit, whichever
+enforced by the interactive tools, and by Remove Overlap and the booleans, which leave a glyph alone in
+which they would change a locked path. The engine checks the lock on every edit, whichever
 command makes it, so a command that forgets the check still cannot change a locked glyph.
 
 ## 17. Strokes

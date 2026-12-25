@@ -4287,12 +4287,13 @@ label = "Remove Overlap for All Masters"
 menu = ["Path"]
 shortcut = ""
 kind = "engine"
-params = "{glyphs: [names] | glyph: name, keepOpenPaths?: bool, keepContourOrder?: bool = true} → {glyphs, skipped}"
+params = "{glyphs: [names] | glyph: name, keepOpenPaths?: bool, keepContourOrder?: bool = true, ignoreLocks?: bool = false} → {glyphs, skipped}"
 area = "path-ops"
 milestone = "M3"
 summary = "The Option-key form of Remove Overlap: applies it to every master layer of the targeted glyphs. An alias of path.removeOverlap over all masters; the label is ours."
 ref = "Font View › Batch-Processing"
 status = "handbook"
+notes = "A glyph in which a locked path would change in one master is left alone in all of them, unless `ignoreLocks` is given (as path.removeOverlap)."
 guesses = [
   "The label \"… for All Masters\" is ours; the handbook describes the Option key but not the item's label (03a question 18).",
 ]
