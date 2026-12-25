@@ -1692,10 +1692,19 @@ fn order_of(font: &Font, master: &Master, scopes: &Scopes<'_>) -> Order {
     Order::Model { names, replaces_own }
 }
 
+/// In a save's line about a value a UFO had of its own, what comes before the value written in its place.
+const REPLACED_BY: &str = ", its own when opened, replaced by ";
+
+/// What makes a line of a save's report the same line at the next save: the value written in place
+/// of a UFO's own follows the font, so it is no part of this.
+pub fn loss_line_identity(line: &str) -> &str {
+    line.split_once(REPLACED_BY).map_or(line, |(own, _)| own)
+}
+
 /// What the sources of a designspace other than the default kept of their own and an edit took
 /// from them: the font has one feature code, glyph order, family name and version, so an edited one
 /// is every source's. Code and order get one line each with a count; a family name or version gets
-/// a line for each UFO, with the value it stated and the one it gets.
+/// a line for each UFO, with the value it stated of its own and the one it gets.
 pub(crate) fn own_files_replaced(font: &Font) -> Vec<String> {
     let Some(default) = glyphcraft_model::axes::default_source(font) else { return Vec::new() };
     let code = crate::features::write(&font.features);
@@ -1704,9 +1713,8 @@ pub(crate) fn own_files_replaced(font: &Font) -> Vec<String> {
     let mut named: Vec<String> = Vec::new();
     let read = ufo_kept::default_source(font).unwrap_or(Cow::Borrowed(default));
     let (default_info, _) = kept_dict(&read, FONTINFO);
-    let files = font.masters.iter().zip(crate::designspace::master_files(font));
-    let sources = files.filter(|(m, _)| !matches!(&read, Cow::Borrowed(d) if d.id == m.id) && read_from_ufo(m));
-    for (m, file) in sources.filter(|(m, _)| m.extra.get(Family::Designspace, "layer").is_none()) {
+    let sources = font.masters.iter().filter(|m| !matches!(&read, Cow::Borrowed(d) if d.id == m.id) && read_from_ufo(m));
+    for m in sources.filter(|m| m.extra.get(Family::Designspace, "layer").is_none()) {
         if let Some([theirs, own]) = ufo_get(&m.extra, FEATURES_KEY).and_then(Value::as_array).map(|a| a.items.as_slice()) {
             // The default source gets the font's code whether it was edited or not.
             let replaced = m.id == default.id || theirs.as_str() != code.as_deref();
@@ -1715,29 +1723,30 @@ pub(crate) fn own_files_replaced(font: &Font) -> Vec<String> {
         if kept_lib(m, GLYPH_ORDER).is_some_and(|own| Some(own) != kept_lib(&read, GLYPH_ORDER)) {
             orders += usize::from(matches!(order_of(font, m, &Scopes::new(font, m, default, true)), Order::Model { replaces_own: true, .. }));
         }
+        // A master added from another font has no file yet, so nothing in one is replaced.
+        let Some(file) = crate::designspace::ufo_of(font, m) else { continue };
         let (info, _) = kept_dict(m, FONTINFO);
         let beside = m.id != default.id;
         let mut lines = Vec::new();
-        let family = info.get("familyName");
-        if family.is_some() && read_family(family) != read_family(default_info.get("familyName")) {
+        let family = read_family(info.get("familyName"));
+        if !family.is_empty() && family != read_family(default_info.get("familyName")) {
             let written = family_for(font, &info, &default_info, beside);
-            let (had, gets) = (read_family(family), read_family(written.as_ref()));
-            if had != gets {
-                lines.push(format!("family name in `{file}` that differed from the default source's: `{had}` is replaced by `{gets}`"));
+            let gets = read_family(written.as_ref());
+            if family != gets {
+                lines.push(format!("family name in `{file}`: `{family}`{REPLACED_BY}`{gets}`"));
             }
         }
-        let version = |d: &Dict| (read_version(d.get("versionMajor")), read_version(d.get("versionMinor")));
-        let had = version(&info);
-        if (info.get("versionMajor").is_some() || info.get("versionMinor").is_some()) && had != version(&default_info) {
-            let major = version_for("versionMajor", font.version_major, &info, &default_info, beside);
-            let minor = version_for("versionMinor", font.version_minor, &info, &default_info, beside);
-            let gets = (read_version(major.as_ref()), read_version(minor.as_ref()));
-            if had != gets {
-                lines.push(format!(
-                    "version in `{file}` that differed from the default source's: {}.{:03} is replaced by {}.{:03}",
-                    had.0, had.1, gets.0, gets.1
-                ));
-            }
+        // The numbers as stated, also one the model has no place for.
+        let number = |v: Option<&Value>| v.and_then(Value::as_num).and_then(int_of).unwrap_or(0);
+        let mut own_replaced = false;
+        let [major, minor] = [("versionMajor", font.version_major), ("versionMinor", font.version_minor)].map(|(key, model)| {
+            let had = number(info.get(key));
+            let gets = number(version_for(key, model, &info, &default_info, beside).as_ref());
+            own_replaced |= info.get(key).is_some() && had != number(default_info.get(key)) && had != gets;
+            (had, gets)
+        });
+        if own_replaced {
+            lines.push(format!("version in `{file}`: {}.{:03}{REPLACED_BY}{}.{:03}", major.0, minor.0, major.1, minor.1));
         }
         // A copy of a master has the same file until the two differ.
         lines.retain(|l| !named.contains(l));
