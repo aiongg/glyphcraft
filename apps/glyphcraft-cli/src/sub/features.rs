@@ -170,7 +170,7 @@ fn freeze(args: &[String]) -> Outcome {
         }
     }
     if let Some(output) = result.get("output").and_then(Value::as_str) {
-        io::note(&format!("wrote {output} ({} characters remapped)", remapped.len()));
+        io::note(&format!("wrote {output} (characters remapped: {})", remapped.len()));
     }
     Ok(())
 }

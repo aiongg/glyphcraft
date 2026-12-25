@@ -94,7 +94,7 @@ pub const SETTINGS: &[Setting] = &[
     Setting { name: "drawGlyph_BlueZones", default: "1", about: "draw the alignment zones of BlueValues (CFF fonts)" },
     Setting { name: "drawGlyph_Baseline", default: "1", about: "draw the baseline" },
     Setting { name: "drawGlyph_CenterMarks", default: "0", about: "draw marks at the middle of the advance and of the em height" },
-    Setting { name: "drawGlyph_CenterMarksWithBox", default: "0", about: "draw the centre marks and the advance-width box" },
+    Setting { name: "drawGlyph_CenterMarksWithBox", default: "0", about: "draw the center marks and the advance-width box" },
     Setting { name: "drawGlyph_GlyphBox", default: "0", about: "draw a box of advance width and em height" },
     Setting { name: "drawGlyph_XAdvance", default: "0", about: "draw ticks at the origin and the advance" },
     Setting { name: "drawGlyph_ContourLabels", default: "1", about: "label the start of each contour (P 0, P 1 …)" },
@@ -462,12 +462,12 @@ impl Display {
             }
             (Some(Slot::Colour(c)), SettingValue::Rgb(v)) => {
                 if !v.iter().all(|p| (0.0..=1.0).contains(p)) {
-                    return Err(bad("takes a colour with parts from 0 to 1, such as (0, 0.75, 0)"));
+                    return Err(bad("takes a color with parts from 0 to 1, such as (0, 0.75, 0)"));
                 }
                 *c = rgb(v);
                 Ok(())
             }
-            (Some(Slot::Colour(_)), SettingValue::Number(_)) => Err(bad("takes a colour such as (0, 0.75, 0)")),
+            (Some(Slot::Colour(_)), SettingValue::Number(_)) => Err(bad("takes a color such as (0, 0.75, 0)")),
             (Some(_), SettingValue::Rgb(_)) => Err(bad("takes a number")),
         }
     }

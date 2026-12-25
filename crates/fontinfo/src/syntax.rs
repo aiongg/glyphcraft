@@ -545,7 +545,12 @@ pub fn warnings(font: &Font, spec: &ParamSpec, value: &Value) -> Vec<String> {
             out.push(format!("{}: `{name}` names no master of the font; the value is kept", spec.name));
         }
         if missing.len() > MAX_WARNINGS {
-            out.push(format!("{}: {} more names name no master", spec.name, missing.len() - MAX_WARNINGS));
+            out.push(format!(
+                "{}: {} more {names} no master",
+                spec.name,
+                missing.len() - MAX_WARNINGS,
+                names = glyphcraft_model::noun(missing.len() - MAX_WARNINGS, "name names", "names name")
+            ));
         }
     }
     if NAMES_A_PALETTE.contains(&spec.name)

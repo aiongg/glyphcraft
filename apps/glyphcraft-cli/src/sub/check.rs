@@ -338,7 +338,7 @@ fn finish(s: &mut Session, doc: Value, o: &mut Output) -> Outcome {
     }
     if found > 0 || errors > 0 {
         let level = ["fail", "warn", "info"].get(usize::from(o.fail_on)).copied().unwrap_or("fail");
-        let message = if o.quiet { String::new() } else { format!("{found} results at or above {level}, {errors} checks failed to run") };
+        let message = if o.quiet { String::new() } else { format!("results at or above {level}: {found}, checks that failed to run: {errors}") };
         return Err(Failure::Found(message));
     }
     Ok(())
