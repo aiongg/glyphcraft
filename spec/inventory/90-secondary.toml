@@ -1547,7 +1547,7 @@ guesses = [
   "An empty location takes only the location away and an empty layerName only the pin, since omitting both takes both away; the command is our own form of a dialog.",
   "A smart component is drawn by its smart values, so a location on one is refused.",
   "Anchors and automatic alignment follow the layer the component reads (its pin, else its own layer), not the location; the secondary reference settles it.",
-  "With Match When Editing on, a master layer, or a layer with a name or kind, goes to each master as its own one; a layer of another master, and a value on an axis where the masters stand apart, stay in the edited master.",
+  "With Match When Editing on, a master layer, or a layer with a name or kind, goes to each master as its own one; a layer of another master, and a value on an axis where the masters stand apart, stay in the edited master. An intermediate layer keeps its own place.",
 ]
 observe = [
   "Place a component, select an instance for it between two masters, and note where its anchors and the composite's sidebearings go.",

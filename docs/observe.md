@@ -32,7 +32,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
 
 ## Counts
 
-**1912 rows to check: 3833 guesses and 1253 observe steps.**
+**1912 rows to check: 3834 guesses and 1253 observe steps.**
 
 | Group | Place | Rows |
 |---|---|---|
@@ -3455,6 +3455,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: An empty location takes only the location away and an empty layerName only the pin, since omitting both takes both away; the command is our own form of a dialog.
   - Guess: A smart component is drawn by its smart values, so a location on one is refused.
   - Guess: Anchors and automatic alignment follow the layer the component reads (its pin, else its own layer), not the location; the secondary reference settles it.
+  - Guess: With Match When Editing on, a master layer, or a layer with a name or kind, goes to each master as its own one; a layer of another master, and a value on an axis where the masters stand apart, stay in the edited master. An intermediate layer keeps its own place.
   - Observe: Place a component, select an instance for it between two masters, and note where its anchors and the composite's sidebearings go.
 - [ ] `anchor.removeExpressions` (M13, docs, live): Remove Anchor Expressions
   - Guess: Without `glyph` or `glyphs` it acts on every glyph, and locked glyphs are skipped and listed; the reference acts on the selection.
