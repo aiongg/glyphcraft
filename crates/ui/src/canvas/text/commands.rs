@@ -4,19 +4,18 @@
 //! members, the measurement line and showing a kerning pair. None makes an undo step, and a command that fails changes
 //! nothing. `ui.inspect` reports the text under `editText`.
 
-use std::ops::Range;
-
 use craft::ui::runtime::commands::CommandRef;
 use glyphcraft_engine::edit_tabs::{EditTab, PreviewSettings, Shows};
 use glyphcraft_engine::model::{Font, MAX_COORDINATE};
 use glyphcraft_engine::text_session::{SampleChoice, TabFeatures, TextSession, WINDOW_TAB, names_window_tab};
 pub(crate) use glyphcraft_engine::text_session::{glyph_item, parse_items as items};
 use glyphcraft_spacing::kerning::{Position, facing, members};
-use glyphcraft_textlayout::Item;
+use glyphcraft_textlayout::{Item, Text};
+use glyphcraft_window::tabs::TabAct;
 use serde_json::{Map, Value, json};
 
+use super::TEXT_TOOL;
 use super::features::Features;
-use super::{EditText, TEXT_TOOL};
 use crate::app::GlyphCraftApp;
 use crate::shell::commands::{Module, UiCommand};
 use crate::shell::preview;
@@ -94,18 +93,18 @@ fn toggle(app: &mut GlyphCraftApp, p: &Map<String, Value>) -> Result<(), String>
     if text {
         super::hold_shown_glyph(app);
         // The cursor goes before the edited glyph; at the end of the text it stays after the last one.
-        let state = &mut app.view.text;
-        let len = state.text.len();
-        let cursor = state.text.cursor();
-        let before = match state.edited_index() {
+        let mut next = Text::clone(&app.view.tab().text);
+        let len = next.len();
+        let cursor = next.cursor();
+        let before = match next.edited_index() {
             Some(i) if i + 1 == cursor && cursor == len => cursor,
             Some(i) => i,
             None => cursor,
         };
-        let current = state.current().map(str::to_string);
-        state.text.set_cursor(before);
-        state.text.set_current_glyph(current.as_deref());
-        state.touch();
+        let current = next.current_glyph().map(str::to_string);
+        next.set_cursor(before);
+        next.set_current_glyph(current.as_deref());
+        app.tab(TabAct::Text { text: next, goes: false });
     }
     let tool = if text { TEXT_TOOL } else { "select" };
     app.view.tool = tool;
@@ -136,8 +135,9 @@ pub(crate) fn show_pair_of(
     if !crate::shell::tabs::bring_edit_view(app) {
         crate::shell::tabs::open_glyphs(app, &[l, r])?;
         super::set_direction(app, direction);
-        app.view.text.text.set_cursor(1);
-        super::follow(app);
+        let mut next = Text::clone(&app.view.tab().text);
+        next.set_cursor(1);
+        app.tab(TabAct::Text { text: next, goes: true });
         return Ok(());
     }
     let font = app.session.font().map_err(|e| e.to_string())?;
@@ -145,19 +145,18 @@ pub(crate) fn show_pair_of(
         super::hold_shown_glyph(app);
     }
     let font = app.session.font().map_err(|e| e.to_string())?;
-    let mut next = app.view.text.clone();
+    let mut next = Text::clone(&app.view.tab().text);
     let range = match next.edited_index() {
         Some(i) if i > 0 && next.item_glyph(i - 1).is_some() => i - 1..i + 1,
         _ => {
-            let c = next.text.cursor();
+            let c = next.cursor();
             c..c
         }
     };
     let start = range.start;
-    edit(&mut next, range, vec![glyph_item(font, &l), glyph_item(font, &r)])?;
-    next.text.set_cursor(start + 1);
-    app.view.text = next;
-    super::follow(app);
+    next.replace(range, vec![glyph_item(font, &l), glyph_item(font, &r)]).map_err(|e| e.to_string())?;
+    next.set_cursor(start + 1);
+    app.tab(TabAct::Text { text: next, goes: true });
     Ok(())
 }
 
@@ -173,11 +172,6 @@ fn side_glyph(font: &Font, direction: glyphcraft_textlayout::Direction, position
                 .ok_or_else(|| format!("no glyph has the {} kerning group `{group}`", side.name()))
         }
     }
-}
-
-/// Replaces `range` of the text with `items`.
-fn edit(text: &mut EditText, range: Range<usize>, items: Vec<Item>) -> Result<(), String> {
-    text.text.replace(range, items).map_err(|e| e.to_string())
 }
 
 fn string<'a>(p: &'a Map<String, Value>, key: &str) -> Result<Option<&'a str>, String> {
@@ -261,7 +255,7 @@ pub fn check_tab(app: &GlyphCraftApp, id: &str, params: &Value) -> Result<(), St
         if !live {
             return Err(format!("`{id}` does not reach `{tab}`, a tab of the window's own"));
         }
-        if tab != window_tab(app.view.tabs.live()) {
+        if tab != window_tab(app.view.tabs().live_id()) {
             return Err(format!("`{tab}` is not the tab that shows: show it with view.showTab first"));
         }
     } else if !on_showing_tab(id, params) {
@@ -291,7 +285,7 @@ pub fn before_engine(app: &mut GlyphCraftApp, id: &str, params: &mut Value) -> O
     if matches!(id, "editView.previousGlyph" | "editView.nextGlyph" | "editView.previousVisibleGlyph" | "editView.nextVisibleGlyph") {
         crate::places::frame::leave_part(app);
     }
-    let tab = window_tab(app.view.tabs.live());
+    let tab = window_tab(app.view.tabs().live_id());
     let alone = if id == "editView.getText" { None } else { super::shown_alone(app) };
     let state = &app.view.text;
     let sample = state.samples.current.and_then(|index| {
@@ -299,7 +293,7 @@ pub fn before_engine(app: &mut GlyphCraftApp, id: &str, params: &mut Value) -> O
         Some(SampleChoice { index, string })
     });
     let session = TextSession {
-        text: alone.unwrap_or_else(|| state.text.clone()),
+        text: alone.unwrap_or_else(|| Text::clone(&app.view.tab().text)),
         direction: state.direction,
         kerning: state.kerning,
         features: TabFeatures {
@@ -327,8 +321,14 @@ pub fn before_engine(app: &mut GlyphCraftApp, id: &str, params: &mut Value) -> O
 
 /// The master, the layers and the previews of the live tab, as the engine keeps those of its own.
 fn drawn(app: &GlyphCraftApp) -> EditTab {
-    let view = &app.view.layers;
-    let layers = view.layers.iter().map(|(glyph, layer)| (glyph.clone(), layer.clone(), view.homes.get(layer).unwrap_or(layer).clone()));
+    let shown = app.view.tab();
+    let font = app.session.font().ok();
+    // The master of a picked layer; that of a master has its id.
+    let home = |glyph: &str, id: &String| {
+        let layer = font.and_then(|font| font.glyph(glyph)).and_then(|glyph| glyph.layers.iter().find(|layer| layer.id == *id));
+        layer.map_or(id, |layer| &layer.master).clone()
+    };
+    let layers = shown.layers.iter().map(|(glyph, layer)| (glyph.clone(), layer.clone(), home(glyph, layer)));
     let preview = |target| {
         let (options, shows) = (app.view.preview.options(target), app.view.preview.shows(target));
         PreviewSettings {
@@ -345,7 +345,7 @@ fn drawn(app: &GlyphCraftApp) -> EditTab {
             always_center: options.always_center,
         }
     };
-    let mut tab = EditTab::of_window(view.master.clone(), layers);
+    let mut tab = EditTab::of_window(shown.master.clone(), layers);
     tab.area = preview(preview::Target::Area);
     tab.panel = preview(preview::Target::Panel);
     tab
@@ -374,11 +374,9 @@ pub fn after_engine(app: &mut GlyphCraftApp, id: &str, tab: &str, ok: bool) {
     if id == "editView.setText" || sets(Part::Sample) {
         state.fit_pending = true;
     }
+    state.touch();
+    app.view_changed();
     if sets(Part::Text) {
-        state.text = session.text;
-        super::follow(app);
-    } else {
-        state.touch();
-        app.view_changed();
+        app.tab(TabAct::Text { text: session.text, goes: true });
     }
 }

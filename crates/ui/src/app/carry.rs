@@ -39,6 +39,7 @@ use glyphcraft_engine::model::{Font, Glyph};
 
 use super::GlyphCraftApp;
 use crate::shell::kerning_window::{row_id, split_id};
+use crate::shell::tabs::upkeep;
 
 /// Brings what the window remembers in line with every change of a font since the last call.
 pub(crate) fn follow(app: &mut GlyphCraftApp) {
@@ -48,10 +49,7 @@ pub(crate) fn follow(app: &mut GlyphCraftApp) {
     let new = super::window_state::meet(app);
     let mut changes = std::mem::take(&mut app.for_places);
     for change in app.session.take_font_changes() {
-        if !new.contains(&change.document) {
-            super::window_state::changed(app, &change);
-        }
-        crate::shell::tabs::upkeep::carry(app, &change);
+        tell(app, &change, new.contains(&change.document));
         crate::shell::font_info_rows::carry(app, &change);
         app.tt.carry(&change);
         crate::dialogs::interp::fonts::carry(app, &change);
@@ -67,6 +65,17 @@ pub(crate) fn follow(app: &mut GlyphCraftApp) {
         None if app.catalog.in_places() => app.for_places = changes,
         None => {}
     }
+}
+
+/// The state of the window, and what is remembered beside the tabs in it, hear of `change`. `met`: the state has the font as it is
+/// after it.
+fn tell(app: &mut GlyphCraftApp, change: &FontChange, met: bool) {
+    let names = Names::of(change);
+    let column = names.as_ref().and_then(|_| upkeep::column(&app.view, change));
+    if !met {
+        super::window_state::changed(app, change);
+    }
+    upkeep::carry(app, change, names.as_ref(), column);
 }
 
 /// What names no glyph.

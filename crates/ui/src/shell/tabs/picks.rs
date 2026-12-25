@@ -32,8 +32,6 @@ pub(super) struct Picks {
     previewed: Option<(String, String)>,
     opened_with: Option<(String, BTreeMap<String, f64>)>,
     group: Option<String>,
-    /// The masters of picked layers.
-    homes: BTreeMap<String, String>,
     shape_order: Option<String>,
     bitmap_glyph: Option<String>,
     bitmap_strike: Option<(u16, u8)>,
@@ -53,7 +51,6 @@ impl Picks {
         swap(&mut self.previewed, &mut view.kerning_tools.preview.selected);
         swap(&mut self.opened_with, &mut view.kerning_tools.preview.opened_with);
         swap(&mut self.group, &mut view.kerning_tools.groups.group);
-        swap(&mut self.homes, &mut view.layers.homes);
         swap(&mut self.shape_order, &mut view.shape_order.glyph);
         swap(&mut self.bitmap_glyph, &mut view.bitmap_editor.glyph);
         swap(&mut self.bitmap_strike, &mut view.bitmap_editor.strike);

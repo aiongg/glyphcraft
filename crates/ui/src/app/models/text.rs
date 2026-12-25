@@ -19,7 +19,7 @@ use glyphcraft_textlayout::{Direction, LENGTH_RANGE, Layout, Options, PreviewSha
 
 use super::ProjectCx;
 use crate::app::ViewState;
-use crate::canvas::text::{self, EditText};
+use crate::canvas::text;
 
 /// Most glyphs of the text drawn besides the edited one; a longer text draws the first ones.
 pub const MAX_DRAWN_GLYPHS: usize = 2000;
@@ -222,7 +222,7 @@ pub fn project(model: &mut Tracked<TextModel>, files: &mut crate::canvas::color:
     let shaper = model.shaper.for_preview(text::features::preview(cx.session, &cx.view.text.features));
     let mut value = build(cx.session, cx.view, &shaper).unwrap_or_default();
     let placed: Vec<crate::canvas::color::TextPlace<'_>> =
-        value.glyphs.iter().map(|g| (g.name.as_str(), cx.view.text.text.layer_of(g.item, &g.name), g.at)).collect();
+        value.glyphs.iter().map(|g| (g.name.as_str(), cx.view.tab().text.layer_of(g.item, &g.name), g.at)).collect();
     value.colors = crate::canvas::color::text_colors(cx.session, cx.view, files, &placed);
     value.shaper = shaper;
     super::set(model, value);
@@ -246,7 +246,7 @@ pub fn layout(session: &mut Session, view: &ViewState, shaper: &ShaperSlot) -> O
     let features = &view.text.features;
     let preview = text::features::preview(session, features);
     let font = session.font().ok()?;
-    let master = crate::shell::masters::current_master(font, &view.layers)?.id.clone();
+    let master = crate::shell::masters::current_master(font, view.tab())?.id.clone();
     let line_width = line_width(session.settings(), font.units_per_em);
     let active = features.active_tags();
     let found = shaper.shaper(preview.as_ref());
@@ -259,12 +259,12 @@ pub fn layout(session: &mut Session, view: &ViewState, shaper: &ShaperSlot) -> O
         kerning: view.text.kerning,
         line_width,
         index: index.as_deref(),
-        layers: Some(&view.layers.layers),
+        layers: Some(&view.tab().layers),
         shaping,
         cursive: true,
         ..Default::default()
     };
-    let mut layout = glyphcraft_textlayout::layout(font, &master, &view.text.text, &options).ok()?;
+    let mut layout = glyphcraft_textlayout::layout(font, &master, &view.tab().text, &options).ok()?;
     match found {
         Some(Err(e)) => {
             layout.shaping_error.get_or_insert_with(|| e.clone());
@@ -281,7 +281,7 @@ pub fn layout(session: &mut Session, view: &ViewState, shaper: &ShaperSlot) -> O
 pub fn key(session: &Session, view: &ViewState) -> Option<LayoutKey> {
     let font = session.font().ok()?;
     let doc = session.active().map(|d| (d.id, d.revision))?;
-    let master = crate::shell::masters::current_master(font, &view.layers)?.id.clone();
+    let master = crate::shell::masters::current_master(font, view.tab())?.id.clone();
     Some(LayoutKey {
         doc,
         text: view.text.revision,
@@ -299,12 +299,12 @@ fn build(session: &mut Session, view: &ViewState, shaper: &ShaperSlot) -> Option
     let key = key(session, view)?;
     let layout = layout(session, view, shaper)?;
     let font = session.font().ok()?;
-    let state = &view.text;
-    let edited = state.edited_index()?;
+    let (state, items) = (&view.text, &view.tab().text);
+    let edited = items.edited_index()?;
     let origin = layout.placed.get(edited).map_or([0.0, 0.0], |p| [p.x, p.y]);
     let shift = Affine::translate((-origin[0], -origin[1]));
     let master = key.master.as_str();
-    let descender = crate::shell::masters::current_master(font, &view.layers)
+    let descender = crate::shell::masters::current_master(font, view.tab())
         .map_or(layout.ascender - layout.line_height, |m| super::canvas::vertical_span(font, m).0);
     let heights = (descender.min(layout.ascender), layout.ascender);
     let move_box = |[x0, y0, x1, y1]: [f64; 4]| [x0 - origin[0], y0 - origin[1], x1 - origin[0], y1 - origin[1]];
@@ -320,7 +320,7 @@ fn build(session: &mut Session, view: &ViewState, shaper: &ShaperSlot) -> Option
         if glyphs.len() >= MAX_DRAWN_GLYPHS {
             break;
         }
-        let own = state.text.layer_of(item, name);
+        let own = items.layer_of(item, name);
         let outline = outlines.entry((name, own)).or_insert_with(|| item_outline(font, view, &corners, master, name, own));
         if let Some((outline, fill)) = outline {
             let place = |path: &BezPath| (shift * Affine::translate((placed.x, placed.y))) * path;
@@ -342,15 +342,14 @@ fn build(session: &mut Session, view: &ViewState, shaper: &ShaperSlot) -> Option
             }
         }
     }
-    let selection: Vec<[f64; 4]> = state
-        .text
+    let selection: Vec<[f64; 4]> = items
         .selection()
         .filter_map(|i| layout.placed.get(i))
         .map(|p| move_box(band(&layout, p.line, (p.offset, p.offset + p.advance), heights)))
         .filter(|[x0, y0, x1, y1]| x1 > x0 && y1 > y0)
         .collect();
-    let cursor = state.text.selection().is_empty().then(|| {
-        let (x, y) = layout.caret(state.text.cursor());
+    let cursor = items.selection().is_empty().then(|| {
+        let (x, y) = layout.caret(items.cursor());
         let lh = layout.line_height;
         let (a, b) = match layout.direction {
             Direction::Vertical => ([x - lh / 2.0, y], [x + lh / 2.0, y]),
@@ -358,14 +357,14 @@ fn build(session: &mut Session, view: &ViewState, shaper: &ShaperSlot) -> Option
         };
         [[a[0] - origin[0], a[1] - origin[1]], [b[0] - origin[0], b[1] - origin[1]]]
     });
-    let members = if state.group_members { group_members(font, state, &layout, master, shift) } else { Vec::new() };
+    let members = if state.group_members { group_members(font, view, &layout, master, shift) } else { Vec::new() };
     let measurement = (state.measurement && text::text_mode(view) && layout.direction != Direction::Vertical)
         .then(|| measurement_line(font, view, &layout, origin));
     let labels = if text::text_mode(view) && view.display.metrics { metrics_labels(font, view, &layout, origin, heights.0) } else { Vec::new() };
     Some(TextModel {
         shown: true,
         text_mode: text::text_mode(view),
-        edited_glyph: state.current().map(str::to_string),
+        edited_glyph: items.current_glyph().map(str::to_string),
         edited: Some(edited),
         origin,
         layout: Some(layout.clone()),
@@ -388,7 +387,7 @@ type ItemKey<'a> = (&'a str, Option<&'a str>);
 /// The layer an item of the text draws `glyph` in: `own`, the item's own, while the glyph has it, else the glyph's
 /// shown layer.
 pub fn item_layer<'f>(font: &'f Font, view: &ViewState, glyph: &'f Glyph, own: Option<&str>) -> Option<&'f Layer> {
-    own.and_then(|id| glyph.layers.iter().find(|l| l.id == id)).or_else(|| crate::shell::masters::base_layer(font, &view.layers, glyph))
+    own.and_then(|id| glyph.layers.iter().find(|l| l.id == id)).or_else(|| crate::shell::masters::base_layer(font, view.tab(), glyph))
 }
 
 /// The outline an item of the text draws `name` as, and what Fill Preview fills in its place when an export erases
@@ -423,7 +422,7 @@ fn metrics_labels(font: &Font, view: &ViewState, layout: &Layout, origin: [f64; 
         if out.len() >= MAX_DRAWN_GLYPHS {
             break;
         }
-        let own = view.text.text.layer_of(i, name);
+        let own = view.tab().text.layer_of(i, name);
         let measured = *sides.entry((name, own)).or_insert_with(|| {
             let glyph = font.glyph(name)?;
             let layer = item_layer(font, view, glyph, own)?;
@@ -455,7 +454,7 @@ pub fn measurement_height(font: &Font, view: &ViewState) -> f64 {
         return y;
     }
     let upm = f64::from(font.units_per_em);
-    let x_height = crate::shell::masters::current_master(font, &view.layers)
+    let x_height = crate::shell::masters::current_master(font, view.tab())
         .map_or(upm * 0.5, |m| font.metric_pos(m, glyphcraft_engine::model::metric::X_HEIGHT, upm * 0.5));
     if x_height.is_finite() { x_height / 2.0 } else { 0.0 }
 }
@@ -470,7 +469,7 @@ fn measurement_line(font: &Font, view: &ViewState, layout: &Layout, origin: [f64
         if glyphs.len() >= MAX_DRAWN_GLYPHS {
             break;
         }
-        let own = view.text.text.layer_of(item, name);
+        let own = view.tab().text.layer_of(item, name);
         let measured = *sides.entry((name, own)).or_insert_with(|| {
             let glyph = font.glyph(name)?;
             let layer = item_layer(font, view, glyph, own)?;
@@ -531,9 +530,9 @@ pub struct Member {
 /// The members to draw (`kerning.groupMembersDisplayScope`): the edited glyph with the group of its side that faces
 /// the glyph before it, and that glyph, on the same line, with the group of its side that faces the edited glyph.
 /// Each member is placed so its facing side lines up with the glyph it stands in for.
-pub fn members_shown(font: &Font, state: &EditText, layout: &Layout, master: &str) -> Vec<Member> {
-    let Some(edited) = state.edited_index() else { return Vec::new() };
-    let direction = state.direction.layout();
+pub fn members_shown(font: &Font, view: &ViewState, layout: &Layout, master: &str) -> Vec<Member> {
+    let Some(edited) = view.tab().text.edited_index() else { return Vec::new() };
+    let direction = view.text.direction.layout();
     let line = layout.placed.get(edited).map(|p| p.line);
     let before = edited.checked_sub(1).filter(|i| layout.placed.get(*i).map(|p| p.line) == line);
     let mut out = Vec::new();
@@ -557,8 +556,8 @@ pub fn members_shown(font: &Font, state: &EditText, layout: &Layout, master: &st
     out
 }
 
-fn group_members(font: &Font, state: &EditText, layout: &Layout, master: &str, shift: Affine) -> Vec<BezPath> {
-    members_shown(font, state, layout, master)
+fn group_members(font: &Font, view: &ViewState, layout: &Layout, master: &str, shift: Affine) -> Vec<BezPath> {
+    members_shown(font, view, layout, master)
         .into_iter()
         .filter_map(|m| {
             let mut outline = shown_outline(font, font.glyph(&m.glyph)?, master).ok()?;
