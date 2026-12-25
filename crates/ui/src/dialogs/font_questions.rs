@@ -17,9 +17,11 @@ use glyphcraft_engine::model::MAX_NAME_LEN;
 use serde_json::{Map, Value, json};
 
 use super::export::master_field;
-use super::fields::{Field, Kind, MAX_CHOICES, Needed};
+use super::fields::{Field, Kind, MAX_CHOICES, Names, Needed};
 use super::spec::{DialogSpec, Fields, Shaped};
 use crate::app::GlyphCraftApp;
+use crate::app::notices;
+use crate::app::tongue::Tongue;
 use crate::shell::kerning_tools::MAX_DIFFERENCE;
 
 /// Lists the versions; its menu item opens the dialog of [`REVERT`].
@@ -77,16 +79,17 @@ craft::ui::words! {
         no_versions: "glyphcraftQuestions.noVersions" = "Browse Versions: no earlier version of this file is kept. Turn on Use Versions in the General section of the settings, and each save keeps one.";
         /// The name a stored selection is offered, before a number.
         selection: "glyphcraftQuestions.selection" = "Selection";
-        /// After the number of groups of left and of right sides.
-        left_groups: "glyphcraftQuestions.leftGroups" = "left groups";
-        right_groups: "glyphcraftQuestions.rightGroups" = "right groups";
+        left_groups: count "glyphcraftQuestions.leftGroups" = "{n} left groups" | "{n} left groups";
+        right_groups: count "glyphcraftQuestions.rightGroups" = "{n} right groups" | "{n} right groups";
+        /// How many groups of left and of right sides.
+        groups: template "glyphcraftQuestions.groups" = "{left}, {right}";
         no_groups: "glyphcraftQuestions.noGroups" = "no two glyphs without a group are alike enough";
-        /// After the number of glyphs built, skipped and of rules that could not be used.
-        built: "glyphcraftQuestions.built" = "built";
-        skipped: "glyphcraftQuestions.skipped" = "skipped";
-        unusable: "glyphcraftQuestions.unusable" = "rules not used";
-        /// Before a rule's line number.
-        line: "glyphcraftQuestions.line" = "line";
+        /// How many glyphs were built and skipped, and how many rules could not be used.
+        built: count "glyphcraftQuestions.built" = "{n} built" | "{n} built";
+        skipped: count "glyphcraftQuestions.skipped" = "{n} skipped" | "{n} skipped";
+        unusable: count "glyphcraftQuestions.unusable" = "{n} rules not used" | "{n} rules not used";
+        /// `rules` is how many could not be used, and `why` what is wrong with the first.
+        first_unusable: template "glyphcraftQuestions.firstUnusable" = "{rules} (line {line}: {why})";
     }
 }
 
@@ -129,6 +132,7 @@ fn version_fields(session: &mut Session, _: &Map<String, Value>) -> Result<Vec<F
     Ok(vec![Field {
         kind: Kind::Choice { choices, labels },
         default: json!(newest),
+        names: Names::CHOICES,
         ..Field::choice("version", "Saved", &[], "", "The version to go back to, newest first")
     }])
 }
@@ -240,32 +244,44 @@ fn rule_params(v: &Map<String, Value>) -> Map<String, Value> {
 /// What Build Kerning Groups and Build Glyphs from Constructions did: `… : 5 left groups, 4 right groups`,
 /// `… : 12 built, 1 rules not used (line 3: …)`. `None` for any other command.
 pub fn notice(id: &str, reply: &Value) -> Option<String> {
-    let words = QuestionWords::english();
+    written(&Tongue::default(), id, reply)
+}
+
+/// [`notice`] in the language of `t`.
+pub fn written(t: &Tongue, id: &str, reply: &Value) -> Option<String> {
+    let words = t.words::<QuestionWords>();
     let count = |list: Option<&Value>| list.and_then(Value::as_array).map_or(0, Vec::len);
-    let label = glyphcraft_engine::find_command(id).map_or(id, |spec| spec.label).trim_end_matches('…');
-    match id {
+    let said = match id {
         GROUPS => {
             let groups = reply.get("groups")?;
             let (left, right) = (count(groups.get("left")), count(groups.get("right")));
             if left == 0 && right == 0 {
-                return Some(format!("{label}: {}", words.no_groups.as_str()));
+                words.no_groups.as_str().to_string()
+            } else {
+                let (left, right) = (notices::counted(t, &words.left_groups, left), notices::counted(t, &words.right_groups, right));
+                words.groups.fill(&[("left", &left), ("right", &right)])
             }
-            Some(format!("{label}: {left} {}, {right} {}", words.left_groups.as_str(), words.right_groups.as_str()))
         }
         CONSTRUCTIONS => {
-            let mut parts = vec![format!("{} {}", count(reply.get("built")), words.built.as_str())];
+            let mut parts = vec![notices::counted(t, &words.built, count(reply.get("built")))];
             let skipped = count(reply.get("skipped"));
             if skipped > 0 {
-                parts.push(format!("{skipped} {}", words.skipped.as_str()));
+                parts.push(notices::counted(t, &words.skipped, skipped));
             }
             let errors = reply.get("errors").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
             if let Some(first) = errors.first() {
-                let line = first.get("line").and_then(Value::as_u64).unwrap_or(0);
-                let why = first.get("message").and_then(Value::as_str).unwrap_or_default();
-                parts.push(format!("{} {} ({} {line}: {why})", errors.len(), words.unusable.as_str(), words.line.as_str()));
+                let line = first.get("line").and_then(Value::as_u64).unwrap_or(0).to_string();
+                let why = t.message(first.get("message").and_then(Value::as_str).unwrap_or_default());
+                let rules = notices::counted(t, &words.unusable, errors.len());
+                parts.push(words.first_unusable.fill(&[("rules", &rules), ("line", &line), ("why", &why)]));
             }
-            Some(format!("{label}: {}", parts.join(", ")))
+            parts.join(", ")
         }
-        _ => None,
+        _ => return None,
+    };
+    if t.is_english() {
+        let label = glyphcraft_engine::find_command(id).map_or(id, |spec| spec.label).trim_end_matches('…');
+        return Some(format!("{label}: {said}"));
     }
+    Some(notices::of_command(t, id, &said))
 }

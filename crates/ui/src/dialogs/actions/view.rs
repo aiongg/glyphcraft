@@ -43,6 +43,7 @@ use serde_json::{Map, Value, json};
 use super::{ActionsState, GlyphScope, ID, LayerScope, MAX_JSON_BYTES, MAX_SEARCH_CHARS, action_spec, actions, check_json, matching, preview_art};
 use crate::app::Msg;
 use crate::app::models::font_view::CellArt;
+use crate::app::tongue::Tongue;
 use crate::dialogs::fields::Field;
 use crate::dialogs::late_text::LateText;
 use crate::dialogs::windows;
@@ -363,16 +364,17 @@ fn action_form(ui: &mut Ui, words: &ActionsWords, m: &ActionsModel, sent: &mut V
 
 /// The form's fields as parameter rows; a changed row posts `{set: {key: value}}`.
 fn form_rows(ui: &mut Ui, title: &str, rows: &[FieldRow], values: &Map<String, Value>, sent: &mut Vec<Msg>) {
+    let t = Tongue::of(ui);
     let mut params = Vec::with_capacity(rows.len());
     let mut group: Option<&str> = None;
     for FieldRow(field) in rows {
         if field.group.as_deref() != group {
             group = field.group.as_deref();
-            if let Some(heading) = group {
-                params.push(Param::section(Label::from(heading.to_string())));
+            if let Some(heading) = field.shown_group(&t) {
+                params.push(Param::section(Label::from(heading.into_owned())));
             }
         }
-        params.push(field.param());
+        params.push(field.param(&t));
     }
     let mut fields = DialogFields::new();
     for FieldRow(field) in rows {
@@ -381,7 +383,7 @@ fn form_rows(ui: &mut Ui, title: &str, rows: &[FieldRow], values: &Map<String, V
         }
     }
     let before = fields.clone();
-    let _ = ParamRows::new(Label::from(title.to_string()), &params, Bind::bound(&mut fields)).show(ui);
+    let _ = ParamRows::new(Label::from(t.name(title).into_owned()), &params, Bind::bound(&mut fields)).show(ui);
     for FieldRow(field) in rows {
         let (was, now) = (before.get(&field.key), fields.get(&field.key));
         if was != now

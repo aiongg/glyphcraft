@@ -10,7 +10,7 @@ use glyphcraft_engine::Session;
 use glyphcraft_engine::model::{MAX_NAME_LEN, Shape};
 use serde_json::{Map, Value, json};
 
-use super::fields::{Field, Kind, MAX_CHOICES};
+use super::fields::{Field, Kind, MAX_CHOICES, Names};
 use super::spec::{DialogSpec, Fields, Shaped};
 use crate::app::GlyphCraftApp;
 use crate::shell::masters;
@@ -84,7 +84,8 @@ fn metric_fields(session: &Session) -> Vec<Field> {
     let masters: Vec<(&str, &str)> =
         session.font().map(|f| f.masters.iter().take(MAX_CHOICES).map(|m| (m.id.as_str(), m.name.as_str())).collect()).unwrap_or_default();
     if let [(first, _), _, ..] = masters.as_slice() {
-        fields.push(Field::multi("layers", "Masters", &masters, &[*first], "The masters to copy in, each from the same master of the other glyph"));
+        let layers = Field::multi("layers", "Masters", &masters, &[*first], "The masters to copy in, each from the same master of the other glyph");
+        fields.push(layers.with_names(Names::CHOICES));
     }
     fields
 }
@@ -148,10 +149,12 @@ fn component_fields(session: &mut Session, targets: &Map<String, Value>) -> Resu
     let choice = Field {
         kind: Kind::Choice { choices: words.clone(), labels: labels.clone() },
         default: json!(first.to_string()),
+        names: Names::CHOICES,
         ..Field::choice("component", "From", &[], "", "The component whose transformation is copied")
     };
     let onto = Field {
         default: json!(others),
+        names: Names::CHOICES,
         kind: Kind::Multi { choices: words, labels },
         ..Field::multi("onto", "Onto", &[], &[], "The components that take it; the source itself stays as it is")
     };

@@ -21,7 +21,7 @@ use glyphcraft_engine::interp::Designspace;
 use glyphcraft_engine::model::{Font, Layer};
 use serde_json::{Map, Value, json};
 
-use super::super::fields::{Field, MAX_FIELDS, format_number};
+use super::super::fields::{Field, MAX_FIELDS, Names, format_number};
 use super::super::spec::{DialogSpec, Fields, Shaped};
 use super::no_link;
 
@@ -74,8 +74,8 @@ fn axis_name(font: &Font, i: usize) -> String {
 }
 
 /// Each font axis's name with the range of the masters and virtual masters on it, as the
-/// fields show it: `Weight (100 to 900)`. Just the name when the font cannot interpolate.
-fn axis_headings(font: &Font) -> Vec<String> {
+/// fields show it: `Weight (100 to 900)`. Just the name when the font cannot interpolate; then the `bool` is set.
+fn axis_headings(font: &Font) -> Vec<(String, bool)> {
     let designspace = Designspace::new(font).ok();
     (0..font.axes.len())
         .map(|i| {
@@ -87,8 +87,11 @@ fn axis_headings(font: &Font) -> Vec<String> {
                 (lo.is_finite() && hi.is_finite()).then_some((lo, hi))
             });
             match range {
-                Some((lo, hi)) => format!("{} ({} to {})", axis_name(font, i), format_number(lo), format_number(hi)),
-                None => axis_name(font, i),
+                Some((lo, hi)) => {
+                    let (name, from, to) = (axis_name(font, i), format_number(lo), format_number(hi));
+                    (format!("{name} ({from} to {to})"), false)
+                }
+                None => (axis_name(font, i), true),
             }
         })
         .collect()
@@ -99,13 +102,14 @@ fn intermediate_fields(session: &Session) -> Vec<Field> {
     font.axes
         .iter()
         .zip(axis_headings(font))
-        .map(|(axis, heading)| {
+        .map(|(axis, (heading, named))| {
             Field::text(
                 &axis.tag,
                 &heading,
                 MAX_NUMBER_TEXT,
                 "The layer's internal coordinate on this axis; empty takes the coordinate of its master",
             )
+            .with_names(Names { label: named, ..Names::NONE })
         })
         .chain([all_masters()])
         .collect()
@@ -116,7 +120,7 @@ fn alternate_fields(session: &Session) -> Vec<Field> {
     font.axes
         .iter()
         .zip(axis_headings(font))
-        .flat_map(|(axis, heading)| {
+        .flat_map(|(axis, (heading, named))| {
             [
                 Field::text(
                     &format!("{}.min", axis.tag),
@@ -124,14 +128,16 @@ fn alternate_fields(session: &Session) -> Vec<Field> {
                     MAX_NUMBER_TEXT,
                     "The lowest internal coordinate on this axis where the alternate shape is used; empty for no lower bound",
                 )
-                .in_group(&heading),
+                .in_group(&heading)
+                .with_names(Names { group: named, ..Names::NONE }),
                 Field::text(
                     &format!("{}.max", axis.tag),
                     "max",
                     MAX_NUMBER_TEXT,
                     "The highest internal coordinate on this axis where the alternate shape is used; empty for no upper bound",
                 )
-                .in_group(&heading),
+                .in_group(&heading)
+                .with_names(Names { group: named, ..Names::NONE }),
             ]
         })
         .chain([all_masters()])

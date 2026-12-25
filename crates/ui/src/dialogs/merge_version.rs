@@ -23,6 +23,7 @@ use serde_json::{Map, Value, json};
 use super::fields::{Custom, Field, Kind, MAX_LIST_ROWS};
 use super::scope;
 use super::spec::{After, DialogSpec, Fields, Shaped};
+use crate::app::tongue::Tongue;
 
 /// The command the first dialog runs, whose answer asks the second.
 pub const COMPARE: &str = "document.compareWithFile";
@@ -70,12 +71,6 @@ craft::ui::words! {
         kerning: "glyphcraftMerge.kerning" = "Kerning";
         features: "glyphcraftMerge.features" = "Features";
         glyphs: "glyphcraftMerge.glyphs" = "Glyphs";
-        added: "glyphcraftMerge.added" = "added";
-        removed: "glyphcraftMerge.removed" = "removed";
-        renamed: "glyphcraftMerge.renamed" = "renamed";
-        changed: "glyphcraftMerge.changed" = "changed";
-        /// Before how many differences there are, when the list cannot hold them.
-        too_many: "glyphcraftMerge.tooMany" = "Too many differences to list. Compare fewer parts or only the selected glyphs. Found:";
     }
 }
 
@@ -136,7 +131,7 @@ fn merge_fields(session: &mut Session, targets: &Map<String, Value>) -> Result<V
     let found = session.query(COMPARE, &Value::Object(targets.clone())).map_err(|e| e.to_string())?;
     let changes = found.get("changes").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
     if changes.len() > MAX_LIST_ROWS {
-        return Err(format!("{} {}", MergeWords::english().too_many.as_str(), changes.len()));
+        return Err(format!("Too many differences to list. Compare fewer parts or only the selected glyphs. Found: {n}", n = changes.len()));
     }
     let words = MergeWords::english();
     let rows: Vec<Value> =
@@ -164,30 +159,31 @@ fn describe(change: &Value, words: &MergeWords) -> String {
         "features" => &words.features,
         _ => &words.glyphs,
     };
-    let kind = match text("kind") {
-        "added" => &words.added,
-        "removed" => &words.removed,
-        "renamed" => &words.renamed,
-        _ => &words.changed,
+    let target = match text("glyph") {
+        "" => part.as_str(),
+        glyph => glyph,
     };
-    let mut line = match text("glyph") {
-        "" => part.as_str().to_string(),
-        glyph => glyph.to_string(),
+    let what = spaced(text("field"));
+    let named = !what.is_empty();
+    // Whole sentences, for the list shows them translated.
+    let done = match (text("kind"), change.get("a").and_then(short).zip(change.get("b").and_then(short))) {
+        ("added", _) if named => format!("{what} added"),
+        ("added", _) => "added".to_string(),
+        ("removed", _) if named => format!("{what} removed"),
+        ("removed", _) => "removed".to_string(),
+        ("renamed", Some((a, b))) if named => format!("{what} renamed ({a} → {b})"),
+        ("renamed", Some((a, b))) => format!("renamed ({a} → {b})"),
+        ("renamed", None) if named => format!("{what} renamed"),
+        ("renamed", None) => "renamed".to_string(),
+        (_, Some((a, b))) if named => format!("{what} changed ({a} → {b})"),
+        (_, Some((a, b))) => format!("changed ({a} → {b})"),
+        (_, None) if named => format!("{what} changed"),
+        (_, None) => "changed".to_string(),
     };
-    if !text("master").is_empty() {
-        line.push_str(", ");
-        line.push_str(text("master"));
+    match text("master") {
+        "" => format!("{target}: {done}"),
+        master => format!("{target}, {master}: {done}"),
     }
-    line.push_str(": ");
-    if !text("field").is_empty() {
-        line.push_str(&spaced(text("field")));
-        line.push(' ');
-    }
-    line.push_str(kind.as_str());
-    if let (Some(a), Some(b)) = (change.get("a").and_then(short), change.get("b").and_then(short)) {
-        line.push_str(&format!(" ({a} → {b})"));
-    }
-    line
 }
 
 /// `kernGroups` as `kern groups`. A field with a space in it is a name or a pair and stays.
@@ -249,9 +245,10 @@ fn row(ui: &mut Ui, fields: &mut DialogFields, _: &mut CustomContext, field: &Fi
     let lead = before.last().copied();
     let mut picked = Selection::new(before.clone(), lead, lead);
     let positions: Vec<usize> = (0..rows.len()).collect();
-    let text = |at: &usize| rows.get(*at).map(|(_, text)| (*text).to_string()).unwrap_or_default();
+    let t = Tongue::of(ui);
+    let text = |at: &usize| rows.get(*at).map(|(_, text)| t.message(text).into_owned()).unwrap_or_default();
     let source = keyed(&positions, |at| *at).with_text(|at| Cow::Owned(text(at)));
-    let out = List::<usize>::new(Label::from(field.label.clone()))
+    let out = List::<usize>::new(Label::from(field.shown_label(&t).into_owned()))
         .max_rows(LIST_ROWS)
         .selection(Bind::bound(&mut picked))
         .id_salt(("glyphcraftMergeList", field.key.as_str()))
