@@ -87,6 +87,16 @@ fn plugin_kind_check_findings_join_audit_run_and_the_markers() {
 }
 
 #[test]
+fn a_layer_module_runs_under_a_profile_with_any_check_of_the_source() {
+    let (mut s, _) = square_doc();
+    install_check(&mut s, "org.test.width", width_findings());
+    // A check of one glyph across the masters, none of a single layer.
+    run(&mut s, "audit.profile.save", json!({"profile": "glyphs", "checks": ["check.components.misaligned"]}));
+    let doc = run(&mut s, "audit.run", json!({"profile": "glyphs", "glyphs": ["A"]}));
+    assert_eq!(module_results(&doc), 2, "{doc:#}");
+}
+
+#[test]
 fn plugin_kind_check_removing_the_module_removes_its_checks() {
     let (mut s, _) = square_doc();
     install_check(&mut s, "org.test.width", width_findings());
