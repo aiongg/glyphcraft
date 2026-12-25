@@ -62,15 +62,15 @@ impl KeptSelection {
         self.shown = None;
     }
 
-    /// Brings the selection in line with `session` and `edit`. When `edit` resolves to another glyph, layer or side,
-    /// the selection and `edit`'s focus are emptied and what the selection held is returned.
-    /// When the active document's revision changed since the last call (an edit, undo or redo), the addresses that no
-    /// longer resolve are dropped from the selection and the focus. What `options` hides leaves the selection too.
     /// The document the selection was last checked in.
     pub fn document(&self) -> Option<u64> {
         self.checked.map(|(document, _)| document)
     }
 
+    /// Brings the selection in line with `session` and `edit`. When `edit` resolves to another glyph, layer or side,
+    /// the selection and `edit`'s focus are emptied and what the selection held is returned.
+    /// When the active document's revision changed since the last call (an edit, undo or redo), the addresses that no
+    /// longer resolve are dropped from the selection and the focus. What `options` hides leaves the selection too.
     pub fn sync(&mut self, session: &Session, edit: &mut EditTarget, options: SceneOptions) -> Option<Left> {
         let now = session.font().ok().and_then(|font| resolve(font, edit));
         let mut left = None;

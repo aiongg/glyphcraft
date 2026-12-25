@@ -125,6 +125,8 @@ pub struct Tools {
     pub by_key: bool,
     /// The document the tools were last brought in line with, which what they have open belongs to.
     document: Option<u64>,
+    /// The glyph, layer and side they were brought in line with then.
+    drawn_at: Option<Target>,
     /// The document revision the selection was last checked against.
     checked: Option<(u64, u64)>,
     /// The selection as the last check left it: another one is looked through for what is locked.
@@ -168,6 +170,7 @@ impl Default for Tools {
             by_tool: false,
             by_key: false,
             document: None,
+            drawn_at: None,
             checked: None,
             vetted: Selection::new(),
             shown: None,
@@ -271,6 +274,7 @@ impl Tools {
     /// Keeps the selection on glyph `old` after it was renamed `new`.
     pub fn rename_glyph(&mut self, old: &str, new: &str) {
         rename_target(&mut self.target, old, new);
+        rename_target(&mut self.drawn_at, old, new);
         let Some((document, _)) = self.checked else { return };
         if let Some(points) = self.nodes.remove(&(document, old.to_string())) {
             self.nodes.insert((document, new.to_string()), points);

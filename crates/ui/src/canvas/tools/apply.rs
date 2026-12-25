@@ -161,14 +161,21 @@ pub fn sync(app: &mut GlyphCraftApp) {
     let target = super::target(&app.session, &app.view);
     crate::canvas::compatibility::sync(app);
     let document = app.session.active().map(|d| d.id);
+    // Where the tools worked last, which a tab that comes to the front does not bring back with its selection.
     let drawn_in = std::mem::replace(&mut app.tools.document, document);
-    if target != app.tools.target {
-        // Another glyph, layer or side: a gesture in progress ends without touching the new one.
-        let left = app.tools.toolbox.cancel();
+    let drawn_at = std::mem::replace(&mut app.tools.drawn_at, target.clone());
+    let elsewhere = drawn_in != document;
+    let moved = elsewhere || drawn_at != target;
+    let mut left = Output::default();
+    if moved {
+        // Another font, glyph, layer or side: a gesture in progress ends without touching the new one.
+        left = app.tools.toolbox.cancel();
         app.compat_press = None;
         if app.tools.before.take().is_some() && app.session.interaction().is_some() {
             let _ = app.session.cancel();
         }
+    }
+    if target != app.tools.target {
         app.tools.remember();
         let old = app.tools.target.take();
         app.tools.selection = crate::shell::compatibility::carried(app, old.as_ref(), target.as_ref()).unwrap_or_default();
@@ -176,8 +183,8 @@ pub fn sync(app: &mut GlyphCraftApp) {
         app.tools.vetted = Selection::new();
         app.tools.image = false;
         app.tools.target = target;
-        finish(app, left, drawn_in != document);
     }
+    finish(app, left, elsewhere);
     if app.tools.before.is_some() && app.session.interaction().is_none() {
         // The interaction ended elsewhere: the gesture ends, and the selection is what it was.
         let _ = app.tools.toolbox.cancel();
@@ -242,9 +249,14 @@ fn finish(app: &mut GlyphCraftApp, mut left: Output, elsewhere: bool) {
         app.status_failed = true;
         return;
     }
-    // It is a tool's work, for the master it was drawn in.
+    // It is a tool's work, for the master it was drawn in. What it adds is not selected where one is now.
     let by_tool = std::mem::replace(&mut app.tools.by_tool, true);
-    let _ = apply(app, left);
+    let selection = app.tools.selection.clone();
+    if let Some(error) = apply(app, left).pop() {
+        app.status = error;
+        app.status_failed = true;
+    }
+    app.tools.selection = selection;
     app.tools.by_tool = by_tool;
 }
 

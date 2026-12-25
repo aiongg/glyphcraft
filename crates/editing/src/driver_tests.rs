@@ -102,6 +102,24 @@ fn a_contour_left_open_is_added_to_the_glyph_it_was_drawn_in() {
 }
 
 #[test]
+fn a_contour_left_open_is_not_added_to_another_font() {
+    let (mut s, mut tools) = session();
+    run(&mut s, "file.new", json!({}));
+    run(&mut s, "glyph.addGlyphs", json!({"text": "H O n"}));
+    run(&mut s, "document.activate", json!({"index": 0}));
+    call(&mut tools, &mut s, "edit.tool.select", json!({"tool": "rapid"}));
+    call(&mut tools, &mut s, "edit.selection", json!({"glyph": "H"}));
+    for (x, y) in [(80.0, 0.0), (300.0, 500.0), (500.0, 100.0)] {
+        call(&mut tools, &mut s, "edit.pointer", events(&[("down", x, y), ("up", x, y)]));
+    }
+    // The other font shows the same glyph and layer, so only the document tells the two apart.
+    run(&mut s, "document.activate", json!({"index": 1}));
+    call(&mut tools, &mut s, "edit.selection", json!({"glyph": "H"}));
+    call(&mut tools, &mut s, "edit.selection", json!({"glyph": "O"}));
+    assert_eq!((shapes(&s, "H"), shapes(&s, "O")), (0, 0));
+}
+
+#[test]
 fn a_cancelled_drag_leaves_the_font_pointer_equal() {
     let (mut s, mut tools) = session();
     call(&mut tools, &mut s, "edit.tool.select", json!({"tool": "rectangle"}));
