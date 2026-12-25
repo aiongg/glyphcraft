@@ -186,6 +186,18 @@ fn a_clean_up_deletes_what_the_groups_give_anyway_and_changes_no_value() {
 }
 
 #[test]
+fn a_clean_up_keeps_a_value_given_just_before_it() {
+    let mut t = started(font(), "n", "o");
+    run(&mut t, "kerning.setRightGroup", json!({"glyphs": ["n", "h"], "group": "n"}));
+    run(&mut t, "kerning.pastePairs", json!({"pairs": [{"left": "@n", "right": "o", "value": -30}, {"left": "n", "right": "o", "value": -30}]}));
+    row(&mut t, "no ", json!({}));
+    more(&mut t, "Clean Up Kerning…");
+    key(&mut t, "ArrowLeft", json!({}));
+    press(&mut t, "Clean Up ");
+    assert_eq!(kern(&t, "n", "o", 0), Some(-31.0));
+}
+
+#[test]
 fn kerning_is_taken_from_another_weight_for_all_or_the_chosen_pairs() {
     let mut t = kerned();
     chord(&mut t, "2");
