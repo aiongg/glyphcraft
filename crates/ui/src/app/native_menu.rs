@@ -48,7 +48,7 @@ fn tagged(bar: &MenuBar) -> MenuBar {
     bar
 }
 
-fn each_item(nodes: &mut [Node], change: &mut impl FnMut(&mut Item)) {
+pub(super) fn each_item(nodes: &mut [Node], change: &mut impl FnMut(&mut Item)) {
     for node in nodes {
         match node {
             Node::Item(item) => change(item),

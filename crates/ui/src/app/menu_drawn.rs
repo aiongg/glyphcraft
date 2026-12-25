@@ -10,6 +10,7 @@ use egui::Ui;
 
 use super::GlyphCraftApp;
 use super::menus_dynamic::SHOW_REPORTER;
+use super::native_menu::each_item;
 use super::tongue::Tongue;
 use super::{document_menu, plain_text};
 use crate::places::make;
@@ -59,6 +60,15 @@ pub(super) fn in_language(menu: &MenuBar, t: &Tongue, folders: &HashSet<&str>, m
         let shown = t.name(&menu.title).into_owned();
         menu.english = Some(std::mem::replace(&mut menu.title, shown));
         translate(&mut menu.children, &names, MAX_DEPTH);
+    }
+    bar
+}
+
+/// `menu` for the window in English: the names as they are, the reasons as messages of the window ([`write_reasons`]).
+pub(super) fn in_english(menu: &MenuBar, t: &Tongue) -> MenuBar {
+    let mut bar = menu.clone();
+    for menu in &mut bar.menus {
+        each_item(&mut menu.children, &mut |item| write_reasons(item, t));
     }
     bar
 }
@@ -116,12 +126,17 @@ fn with_name(item: &Item, t: &Tongue) -> Option<String> {
 }
 
 fn translate_item(item: &mut Item, t: &Tongue) {
-    // What a macro or a module says of itself, or a path.
-    let own_tip = item.english.is_some() && item.enabled;
+    write_reasons(item, t);
     let shown = with_name(item, t).or_else(|| item.english.is_none().then(|| t.command(&item.command.id, &item.label).into_owned()));
     if let Some(shown) = shown {
         item.english = Some(std::mem::replace(&mut item.label, shown));
     }
+}
+
+/// Why a row can't run, as a message on a line of its own. Call it before the row gets its English name.
+fn write_reasons(item: &mut Item, t: &Tongue) {
+    // What a macro or a module says of itself, or a path.
+    let own_tip = item.english.is_some() && item.enabled;
     for why in [&mut item.tooltip, &mut item.disabled_reason].into_iter().flatten().filter(|_| !own_tip) {
         *why = plain_text::refusal(t, why, None);
     }
