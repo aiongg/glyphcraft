@@ -249,7 +249,9 @@ impl FeaturesPlace {
             self.rules.code = true;
         }
         let list = features(model);
-        let added = self.count.is_some_and(|(of, count)| of == doc && list.len() == count + 1);
+        // One more feature is one just added, unless a step back brought it.
+        let back = cx.old_window().session.active().is_some_and(|doc| !doc.history.redo.is_empty());
+        let added = !back && self.count.is_some_and(|(of, count)| of == doc && list.len() == count + 1);
         self.count = Some((doc, list.len()));
         // With nothing chosen the model shows the first entry there is, and shared code stands before the features.
         let app = cx.old_window();

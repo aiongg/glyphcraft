@@ -1513,3 +1513,19 @@ fn a_language_goes_with_its_rules() {
     assert!(code.contains("sub h by n;") && !code.contains("sub n by o;"), "{code}");
     assert_eq!((steps(&t), count(&mut t, "Remove Language: Turkish")), (before + 1, 0));
 }
+
+/// Undo of a deleted feature adds none: no rule is begun for the one that is chosen.
+#[test]
+fn undo_of_a_deleted_feature_begins_no_rule() {
+    let mut t = started();
+    run(&mut t, "font.features.addFeature", json!({"tag": "liga", "code": "sub n by o;"}));
+    run(&mut t, "font.features.addFeature", json!({"tag": "dlig"}));
+    go(&mut t, json!({"place": "features"}));
+    t.frames(4);
+    run(&mut t, "font.features.remove", json!({"entries": [{"kind": "feature", "name": "liga"}]}));
+    t.frames(4);
+    let before = count(&mut t, FROM);
+    run(&mut t, "edit.undo", json!({}));
+    t.frames(4);
+    assert_eq!(count(&mut t, FROM), before);
+}
