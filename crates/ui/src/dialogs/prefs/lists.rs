@@ -3,10 +3,9 @@
 //!
 //! What stands at the right is drawn first: a field gives what was typed there before a sign or another row acts.
 
-use craft::ui::contract::{Bind, Gap, Props as _, Show as _, ShowContainer as _, Sizing};
+use craft::ui::contract::{Gap, Props as _, ShowContainer as _};
 use craft::ui::layout_components::Stack;
 use craft::ui::runtime::env::Env;
-use craft::ui::text::TextField;
 use egui::{EventFilter, Id, Key, Layout, Modifiers, Rect, ScrollArea, Sense, Ui, Vec2, pos2, vec2};
 use serde_json::json;
 
@@ -16,6 +15,7 @@ use super::words::PrefsWords;
 use crate::app::Msg;
 use crate::app::tongue::Tongue;
 use crate::dialogs::languages::{self, LanguagesWords};
+use crate::dialogs::sample_strings;
 use crate::dialogs::settings::SettingsWords;
 use crate::dialogs::word_lists::{self, WordListsWords};
 use crate::places::kit::panel::{self, IconButton, Row, RowTurn};
@@ -115,7 +115,8 @@ impl Rows<'_> {
             kept.shown = Some(shown);
         }
         let mut picked = None;
-        let mut held = false;
+        // The row that has the keyboard: Up and Down step from it.
+        let mut held = None;
         kit::part(ui, at, (self.salt, "list"), Layout::top_down(egui::Align::Min), |ui| {
             if total == 0 {
                 panel::empty(ui, self.empty);
@@ -151,13 +152,13 @@ impl Rows<'_> {
                         let arrows = EventFilter { vertical_arrows: true, ..EventFilter::default() };
                         ui.memory_mut(|m| m.set_focus_lock_filter(response.id, arrows));
                         kit::keep_keys(ui.ctx(), response.id);
-                        held = true;
+                        held = Some(nth);
                     }
                 }
             });
             kept.offset = drawn.state.offset().y;
         });
-        if held && let Some(now) = self.shown {
+        if let Some(now) = held {
             let (up, down) = ui.input_mut(|i| (i.consume_key(Modifiers::NONE, Key::ArrowUp), i.consume_key(Modifiers::NONE, Key::ArrowDown)));
             let next = if down {
                 now.saturating_add(1).min(self.count.saturating_sub(1))
@@ -213,15 +214,12 @@ fn foot(ui: &mut Ui, at: Rect, salt: &'static str, signs: [(&str, bool); 3]) -> 
 pub fn sample_texts(ui: &mut Ui, model: &Model, sent: &mut Vec<Msg>) {
     let (words, own, t) = (Env::of(ui).words::<SettingsWords>(), Env::of(ui).words::<PrefsWords>(), Tongue::of(ui));
     let (list, contents) = halves(ui);
-    let shown = model.group.min(model.groups.len().saturating_sub(1));
+    let selected = model.group.min(model.groups.len().saturating_sub(1));
+    // While one types, the page stays with the group typed in, also when the list moves it.
+    let mut shown = selected;
     column(ui, contents, "prefs.samples.contents", |ui| {
-        let Some(group) = model.groups.get(shown) else { return };
-        let text = group.strings.join("\n");
-        let lines = group.strings.len().clamp(8, 16);
-        let field = TextField::new(words.strings.clone(), Bind::given(text)).lines(lines).id_salt(("prefs.strings", shown));
-        if let Some(typed) = field.sizing(Sizing::FillWidth).show(ui).events.committed() {
-            let strings: Vec<&str> = typed.lines().filter(|l| !l.is_empty()).collect();
-            sent.push(shell("settings.setSampleStrings", json!({ "group": shown, "strings": strings })));
+        if let Some(at) = sample_strings::strings_field(ui, &model.groups, selected, words.strings.clone(), 8, sent) {
+            shown = at;
         }
     });
     let (above, below) = above_foot(list);
@@ -246,8 +244,14 @@ pub fn sample_texts(ui: &mut Ui, model: &Model, sent: &mut Vec<Msg>) {
     let signs = [(words.add_group.as_str(), true), (words.defaults.as_str(), true), (words.remove_group.as_str(), some)];
     match foot(ui, below, "prefs.samples", signs) {
         Some(Sign::Add) => sent.push(shell("settings.addSampleStringGroup", json!({}))),
-        Some(Sign::Restore) => sent.push(shell("settings.resetSampleStrings", json!({}))),
-        Some(Sign::Remove) if some => sent.push(shell("settings.removeSampleStringGroup", json!({ "group": shown }))),
+        Some(Sign::Restore) => {
+            sample_strings::forget_held(ui.ctx());
+            sent.push(shell("settings.resetSampleStrings", json!({})));
+        }
+        Some(Sign::Remove) if some => {
+            sample_strings::forget_held(ui.ctx());
+            sent.push(shell("settings.removeSampleStringGroup", json!({ "group": shown })));
+        }
         _ => {}
     }
 }

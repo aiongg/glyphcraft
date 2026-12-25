@@ -556,11 +556,11 @@ fn escape_cancels() {
 fn a_reset_that_takes_a_shortcut_back_names_who_lost_it() {
     let mut t = opened(Page::Keys);
     post(&mut t, [Msg::run("settings.setShortcut", json!({"command": "edit.redo", "shortcut": "Cmd+Z", "replace": true}))]);
-    assert_eq!(t.app.view.settings.lost_shortcut, None);
+    assert!(t.app.view.settings.lost_shortcut.is_empty());
     post(&mut t, [Msg::run("settings.resetShortcut", json!({"command": "edit.undo", "replace": true}))]);
-    assert!(t.app.view.settings.lost_shortcut.as_deref().is_some_and(|lost| lost.contains("Redo")));
+    assert!(t.app.view.settings.lost_shortcut.iter().any(|lost| lost.contains("Redo")));
     post(&mut t, [Msg::run("settings.removeShortcut", json!({"command": "edit.undo"}))]);
-    assert_eq!(t.app.view.settings.lost_shortcut, None);
+    assert!(t.app.view.settings.lost_shortcut.is_empty());
 }
 
 #[test]
@@ -572,4 +572,38 @@ fn the_signs_under_a_list_add_to_it_and_bring_it_back() {
     assert_eq!(groups(&t), before + 1);
     press(&mut t, "Default");
     assert_eq!(groups(&t), before);
+}
+
+/// Types `text` over the strings of the shown group and keeps the keyboard in the field.
+fn retype(t: &mut TestApp, text: &str) {
+    press(t, "Sample strings, one per line");
+    key(t, "a", json!({"cmd": true}));
+    t.ok("ui.text", json!({"text": text}));
+    t.frames(4);
+}
+
+#[test]
+fn typed_strings_stay_with_their_group_when_the_group_above_goes() {
+    let mut t = opened(Page::SampleTexts);
+    settings(&mut t, json!({"group": 1}));
+    let before = Model::of(&t.app).groups;
+    retype(&mut t, "HOH");
+    post(&mut t, [Msg::run("settings.removeSampleStringGroup", json!({"group": 0}))]);
+    press(&mut t, "Find setting");
+    let now = Model::of(&t.app).groups;
+    assert_eq!((now[0].name.as_str(), &now[0].strings), (before[1].name.as_str(), &vec!["HOH".to_string()]));
+    assert_eq!(now[1], before[2]);
+}
+
+#[test]
+fn undo_after_a_group_is_removed_leaves_its_neighbor_alone() {
+    let mut t = opened(Page::SampleTexts);
+    settings(&mut t, json!({"group": 1}));
+    let before = Model::of(&t.app).groups;
+    retype(&mut t, "HOH");
+    press(&mut t, "Remove Group");
+    press(&mut t, "Sample strings, one per line");
+    key(&mut t, "z", json!({"cmd": true}));
+    press(&mut t, "Find setting");
+    assert_eq!(Model::of(&t.app).groups[1], before[2]);
 }

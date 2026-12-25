@@ -20,14 +20,16 @@ use std::borrow::Cow;
 
 use craft::behavior::{ColumnKey, ColumnWidth, Selection, SelectionChange, keyed};
 use craft::ui::buttons::ToggleButton;
-use craft::ui::contract::{Bind, CollectionEvent, ColumnSpec, LeadSource, Props as _, SelectMode, Show as _, ShowCollection as _};
+use craft::ui::contract::{Bind, CollectionEvent, ColumnSpec, LeadSource, Props as _, SelectMode, Show as _, ShowCollection as _, Sizing};
 use craft::ui::dialog::{DialogHost, DialogId, DialogResult, DialogStack, StackDialog, dialog_id};
 use craft::ui::display::{Shade, Text};
 use craft::ui::list::ListRow;
 use craft::ui::patterns::form_dialogs::FormDialog;
 use craft::ui::runtime::commands::CommandRef;
-use craft::ui::runtime::env::Env;
+use craft::ui::runtime::env::{Env, Label};
+use craft::ui::runtime::focus;
 use craft::ui::table::Table;
+use craft::ui::text::TextField;
 use egui::Ui;
 use glyphcraft_engine::Session;
 pub use glyphcraft_engine::sample_strings::{Group, MAX_GROUPS, MAX_NAME_CHARS, MAX_STRING_BYTES, MAX_STRINGS, as_text, default_groups};
@@ -70,6 +72,73 @@ pub struct SampleStrings {
 /// The groups the settings hold; the built-in ones while none are stored.
 pub fn groups(session: &Session) -> Vec<Group> {
     glyphcraft_engine::sample_strings::groups(session.settings())
+}
+
+/// The group the field of Settings › Sample Texts holds, from pass to pass.
+#[derive(Clone, Default)]
+struct Held {
+    /// Counts the groups the field has held: what was typed and its Undo end with each.
+    serial: u64,
+    group: Option<Group>,
+    /// Where the group stood, among how many.
+    at: usize,
+    count: usize,
+    field: Option<egui::Id>,
+}
+
+impl Held {
+    fn memo() -> egui::Id {
+        egui::Id::unique("settings.strings.held")
+    }
+
+    /// Where the held group stands now: at its place, also when another writer changed its strings there, else where it
+    /// moved to.
+    fn place(&self, groups: &[Group]) -> Option<usize> {
+        let held = self.group.as_ref()?;
+        let there = |g: &Group| g == held || (groups.len() == self.count && g.name == held.name);
+        if groups.get(self.at).is_some_and(there) {
+            return Some(self.at);
+        }
+        groups.iter().position(|g| g == held)
+    }
+}
+
+/// The field with the strings of one group, one per line, at least `least` lines high. It shows the group at `selected`;
+/// while one types in it, it stays with its group, wherever a change of the list takes that one. Gives the place of the
+/// group it shows.
+pub(super) fn strings_field(ui: &mut Ui, groups: &[Group], selected: usize, label: Label, least: usize, sent: &mut Vec<Msg>) -> Option<usize> {
+    let mut held: Held = ui.ctx().data(|data| data.get_temp(Held::memo())).unwrap_or_default();
+    let typing = held.field.is_some_and(|id| ui.memory(|m| m.has_focus(id)) || focus::has(ui.ctx(), id));
+    let place = held.place(groups);
+    let followed = place.filter(|_| typing);
+    let shown = followed.unwrap_or(selected.min(groups.len().saturating_sub(1)));
+    if place != Some(shown) {
+        held.serial = held.serial.wrapping_add(1);
+    }
+    let group = groups.get(shown);
+    held.group = group.cloned();
+    held.at = shown;
+    held.count = groups.len();
+    held.field = None;
+    if followed.is_some_and(|at| at != selected) {
+        sent.push(Msg::Shell(CommandRef::with_params("app.settings", json!({ "group": shown }))));
+    }
+    if let Some(group) = group {
+        let field = TextField::new(label, Bind::given(group.strings.join("\n"))).lines(group.strings.len().clamp(least, 16));
+        let out = field.id_salt("settings.strings").edit_target(held.serial).sizing(Sizing::FillWidth).show(ui);
+        held.field = Some(out.response.id);
+        if let Some(typed) = out.events.committed() {
+            let strings: Vec<&str> = typed.lines().filter(|l| !l.is_empty()).collect();
+            sent.push(Msg::Shell(CommandRef::with_params("settings.setSampleStrings", json!({ "group": shown, "strings": strings }))));
+        }
+    }
+    ui.ctx().data_mut(|data| data.insert_temp(Held::memo(), held));
+    group.map(|_| shown)
+}
+
+/// The group the field holds is removed or replaced: what comes into its place is another one, also when it reads alike.
+pub(super) fn forget_held(ctx: &egui::Context) {
+    ctx.data_mut(|data| data.get_temp_mut_or_default::<Held>(Held::memo()).group = None);
 }
 
 /// Every string of every group, in order, with its group's name.

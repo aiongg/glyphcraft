@@ -33,7 +33,6 @@ craft::ui::words! {
         address: "glyphcraftPrefs.address" = "Address";
         copy_address: "glyphcraftPrefs.copyAddress" = "Copy Address";
         waiting: "glyphcraftPrefs.waiting" = "Waiting";
-        device: "glyphcraftPrefs.device" = "Device";
         allow: "glyphcraftPrefs.allow" = "Allow";
         allowed: "glyphcraftPrefs.allowed" = "Allowed devices";
         remove_devices: "glyphcraftPrefs.removeDevices" = "Remove All";
@@ -53,6 +52,8 @@ craft::ui::words! {
         changed: "glyphcraftPrefs.changed" = "Changed";
         /// `{command}`: the name of a command.
         lost_shortcut: template "glyphcraftPrefs.lostShortcut" = "{command} used that shortcut and has none now.";
+        /// `{commands}`: the names of several commands.
+        lost_shortcuts: template "glyphcraftPrefs.lostShortcuts" = "{commands} used that shortcut and have none now.";
 
         app: "glyphcraftPrefs.app" = "App";
         formats: "glyphcraftPrefs.formats" = "Opening other formats";

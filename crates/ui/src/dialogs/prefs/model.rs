@@ -77,7 +77,7 @@ pub struct Model {
     /// A command has a shortcut of the person's own.
     pub own_shortcuts: bool,
     /// The commands that lost their shortcut to a reset just now.
-    pub lost_shortcut: Option<String>,
+    pub lost_shortcut: Vec<String>,
     /// Another app changed the theme while ours was on its way.
     pub conflict: bool,
     /// Why the theme could not be kept.
