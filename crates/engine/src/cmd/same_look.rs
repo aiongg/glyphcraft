@@ -88,7 +88,9 @@ pub(super) type Lost = (Thing, Affine);
 
 /// Whether the two lists hold the same things at the same places, in whatever order. `None` when `work` is spent.
 fn same_lost(before: &[Lost], mut after: Vec<Lost>, limit: f64, work: &mut usize) -> Option<bool> {
-    spend(work, before.len().saturating_mul(after.len()).saturating_add(1)).then_some(())?;
+    let size = |(thing, _): &Lost| if let Thing::Path(nodes) = thing { nodes.len().saturating_add(1) } else { 1 };
+    let all = after.iter().map(size).fold(1usize, usize::saturating_add);
+    spend(work, before.len().saturating_mul(all).saturating_add(1)).then_some(())?;
     let stands = |a: &Affine, b: &Affine| {
         let limits = [TURNED, TURNED, TURNED, TURNED, limit, limit];
         a.as_coeffs().into_iter().zip(b.as_coeffs()).zip(limits).all(|((a, b), limit)| near(a, b, limit))
@@ -107,8 +109,8 @@ pub(super) struct Drawing {
 }
 
 /// What `layer` of `glyph` draws. On an intermediate layer a component shows its glyph's layer at that place, where it has one;
-/// [`Font::layer_outline_of`] reads the master's. `None` when `work` is spent, which is then 0, and when the layer draws more
-/// than [`MAX_OUTLINE_ELEMENTS`].
+/// [`Font::layer_outline_of`] reads the master's. `None` when `work` is spent, which is then 0, and when the layer draws, or
+/// loses, more than [`MAX_OUTLINE_ELEMENTS`].
 pub(super) fn drawing(font: &Font, glyph: &Glyph, layer: &Layer, work: &mut usize) -> Option<Drawing> {
     let mut drawer =
         Drawer { font, out: Drawing { outline: BezPath::new(), lost: Vec::new() }, room: MAX_OUTLINE_ELEMENTS, work, within: Vec::new() };
@@ -123,14 +125,14 @@ pub(super) fn drawing(font: &Font, glyph: &Glyph, layer: &Layer, work: &mut usiz
             Err(_) => {}
         }
     }
-    drawer.add(glyph, layer, Affine::IDENTITY)?;
+    drawer.add(layer, Affine::IDENTITY)?;
     Some(drawer.out)
 }
 
 struct Drawer<'a> {
     font: &'a Font,
     out: Drawing,
-    /// How many more elements the outline may get, over all components.
+    /// How much more the drawing may get, over all components: elements of the outline, things that are lost and their nodes.
     room: usize,
     work: &'a mut usize,
     /// The layers that are being drawn, each within the one before it.
@@ -138,14 +140,24 @@ struct Drawer<'a> {
 }
 
 impl<'a> Drawer<'a> {
+    fn take(&mut self, size: usize) -> Option<()> {
+        self.room = self.room.checked_sub(size)?;
+        spend(self.work, size.saturating_add(1)).then_some(())
+    }
+
+    fn lose(&mut self, glyph: &str, place: Affine) -> Option<()> {
+        self.take(1)?;
+        self.out.lost.push((Thing::Glyph(glyph.to_string()), place));
+        Some(())
+    }
+
     fn put(&mut self, path: BezPath) -> Option<()> {
-        self.room = self.room.checked_sub(path.elements().len())?;
-        spend(self.work, path.elements().len().saturating_add(1)).then_some(())?;
+        self.take(path.elements().len())?;
         self.out.outline.extend(path);
         Some(())
     }
 
-    fn add(&mut self, glyph: &'a Glyph, layer: &'a Layer, place: Affine) -> Option<()> {
+    fn add(&mut self, layer: &'a Layer, place: Affine) -> Option<()> {
         let font = self.font;
         let cost = fitting_cost(font, layer).saturating_mul(FIT_WORK).saturating_add(layer.shapes.len()).saturating_add(1);
         spend(self.work, cost).then_some(())?;
@@ -156,13 +168,15 @@ impl<'a> Drawer<'a> {
             match shape {
                 Shape::Path(path) => match path.to_bez() {
                     Ok(drawn) => self.put(place * drawn)?,
-                    Err(_) => self.out.lost.push((Thing::Path(bits(path)), place)),
+                    Err(_) => {
+                        self.take(path.nodes.len().saturating_add(1))?;
+                        self.out.lost.push((Thing::Path(bits(path)), place));
+                    }
                 },
                 Shape::Component(c) => {
                     let stands = place * c.affine();
-                    let lost = (Thing::Glyph(c.glyph.clone()), stands);
                     let Some(base) = font.glyph(&c.glyph) else {
-                        self.out.lost.push(lost);
+                        self.lose(&c.glyph, stands)?;
                         continue;
                     };
                     let read = match base_read(font, base, layer, c) {
@@ -183,9 +197,9 @@ impl<'a> Drawer<'a> {
                     }
                     match read {
                         Some(read) if self.within.len() <= MAX_COMPONENT_DEPTH && !self.within.iter().any(|l| std::ptr::eq(*l, read)) => {
-                            self.add(base, read, stands)?;
+                            self.add(read, stands)?;
                         }
-                        _ => self.out.lost.push(lost),
+                        _ => self.lose(&c.glyph, stands)?,
                     }
                 }
                 Shape::Image(_) | Shape::Raw(_) => {}
