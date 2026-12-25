@@ -44,6 +44,8 @@ struct Package {
 
 /// A licence or notice text.
 struct Found {
+    /// For the tests, which tell the files apart by name.
+    #[cfg_attr(not(test), expect(dead_code))]
     path: PathBuf,
     text: String,
     /// The licence of the package that carries it. False for the text of somebody whose work the package contains.
