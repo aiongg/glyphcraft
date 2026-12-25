@@ -501,7 +501,8 @@ input did takes several rounds of frames and is answered after the last:
   its text selected and replaced, and Tab commits it; a list of suggestions the typing opened is
   closed first with Escape, so the text stays as given. Nothing is typed, and the request fails,
   when the click did not give the field the keyboard. Line breaks are taken by multi-line fields
-  only; other control characters are refused.
+  only; other control characters are refused. The Tab can open the next number field for typing:
+  it is a `textInput` then, with the id it had.
 - `set: "choice"`: `value` is the label of an option, in any case where only one matches. The list
   opens and the option is clicked; one that is not in view is typed first, which brings it there.
   `{changed: false}` when it is chosen already. A label the list does not show is refused with the
