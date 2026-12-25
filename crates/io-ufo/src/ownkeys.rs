@@ -28,9 +28,10 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 use glyphcraft_model::axes::{AXIS_MAPPINGS, ORIGIN, ORIGIN_BY_NAME, ORIGIN_READ, design_value, named_origin};
+use glyphcraft_model::master_lists::{are_stated_whole, is_list_part, merged_names, other_languages, states_records};
 use glyphcraft_model::{
-    Axis, Family, Font, Glyph, GlyphTable, Instance, KernContext, KernFirst, KernTable, Master, MasterKerning, MetricDef, MetricValue, NumberDef,
-    Param, PerAxis, Property, StemDef, metric, side_group, ufo_side,
+    Axis, Family, Font, FontInfo, Glyph, GlyphTable, Instance, KernContext, KernFirst, KernTable, Master, MasterKerning, MetricDef, MetricValue,
+    NumberDef, Param, PerAxis, Property, StemDef, metric, side_group, ufo_side,
 };
 use glyphcraft_plist::{Dict, Str, Value};
 
@@ -315,6 +316,24 @@ fn comparable<'a>(ours: &[Param], back: &'a [Param], doc: Doc<'_>) -> Cow<'a, [P
     if back.iter().any(made) { Cow::Owned(back.iter().filter(|p| !made(p)).cloned().collect()) } else { Cow::Borrowed(back) }
 }
 
+/// The parameters and properties of `back`, a master read from its file, as a version before
+/// [`glyphcraft_model::master_lists`] read them: without the parts of a list that the font (`info`) has too or that say none, and
+/// with a name that differs from the font's in some language. `ours` is the document's own.
+fn as_older(info: &FontInfo, ours: &Master, back: &Master) -> (Vec<Param>, Vec<Property>) {
+    let empty = |v: &Value| glyphcraft_model::param_flag(v) == Some(false) || v.as_array().is_some_and(|a| a.items.is_empty());
+    let same = |p: &Param| info.params.all(&p.name).eq(back.params.all(&p.name));
+    let is_part = |p: &Param| is_list_part(&p.name);
+    let params = back.params.0.iter().filter(|p| !is_part(p) || !empty(&p.value) && !same(p)).cloned().collect();
+    let merged = merged_names(&info.properties, &back.properties, states_records(&back.properties, &back.params));
+    // Our names that say what the file does are the ones it was read with. A language that no record can hold is not in the file.
+    let in_file = |p: &Property| other_languages(p).all(|l| glyphcraft_model::LANGUAGES.iter().any(|(tag, _)| *tag == l.language));
+    let kept = ours.properties.0.iter().filter(|p| in_file(p) && merged.get(&p.key).is_some_and(|q| p.default_value() == q.default_value()));
+    let mut properties: Vec<Property> = kept.cloned().collect();
+    let more: Vec<Property> = back.properties.0.iter().filter(|p| !properties.iter().any(|q| q.key == p.key)).cloned().collect();
+    properties.extend(more);
+    (params, properties)
+}
+
 fn params_record(ours: &[Param], back: &[Param], doc: Doc<'_>) -> Option<Value> {
     let back = comparable(ours, back, doc);
     if same_list(ours, &back, doc.elsewhere()) { None } else { list_value(ours, &back, doc.elsewhere()) }
@@ -451,8 +470,14 @@ fn records(font: &Font, back: &Font, doc: Doc<'_>) -> Records {
             fields.put("location", location_value(&m.location.in_order(&font.axes), 0));
         }
         out.put(i, MASTER, (!fields.0.is_empty()).then(|| fields.value()));
-        out.put(i, MASTER_PARAMS, params_record(&m.params.0, &b.params.0, doc));
-        out.put(i, MASTER_PROPERTIES, properties_record(&m.properties.0, &b.properties.0));
+        if are_stated_whole(font) {
+            out.put(i, MASTER_PARAMS, params_record(&m.params.0, &b.params.0, doc));
+            out.put(i, MASTER_PROPERTIES, properties_record(&m.properties.0, &b.properties.0));
+        } else {
+            let (params, properties) = as_older(&back.info, m, b);
+            out.put(i, MASTER_PARAMS, params_record(&m.params.0, &params, doc));
+            out.put(i, MASTER_PROPERTIES, properties_record(&m.properties.0, &properties));
+        }
         if metrics_differ {
             out.put(i, METRICS, defs_value(&metrics, &m.metric_values));
         }
