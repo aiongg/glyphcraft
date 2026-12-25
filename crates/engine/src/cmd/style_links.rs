@@ -33,7 +33,7 @@ use glyphcraft_fontinfo::target::instance_name;
 use glyphcraft_fontinfo::warnings::family_of;
 use glyphcraft_model::master_lists::{FAMILY_NAMES, default_text};
 use glyphcraft_model::plist::{Str, Value as PlistValue};
-use glyphcraft_model::{Font, Instance, PropertyValue, SourceFormat, is_ufo_family, stated_name};
+use glyphcraft_model::{Family, Font, Instance, PropertyValue, SourceFormat, is_ufo_family, stated_name};
 use serde_json::{Value, json};
 
 use super::instances::is_static;
@@ -242,9 +242,10 @@ pub(super) fn with_warnings(mut out: Value, warnings: Vec<String>) -> Value {
     out
 }
 
-/// A `.glyphs` file of version 4 holds the font's family name as the text of `familyNames` for all languages. So an edit that
-/// gives the font another such text there names the family, unless it gives the family another name as well.
-fn follow_family_property(before: &Font, font: &mut Font) {
+/// A `.glyphs` file of version 4 holds the font's family name as the text of `familyNames` for all languages, and an instance's
+/// name as that of its `styleNames`. So an edit that gives one another such text there names the family or the instance, unless it
+/// gives it another name as well. `before` has the instances at the places they have in `font`.
+fn follow_name_properties(before: &Font, font: &mut Font) {
     let is_glyphs = matches!(font.source.format, SourceFormat::Glyphs | SourceFormat::GlyphsPackage);
     if !is_glyphs || font.source.glyphs_version.is_none_or(|version| version < 4) {
         return;
@@ -254,6 +255,26 @@ fn follow_family_property(before: &Font, font: &mut Font) {
         stated(font).filter(|name| !name.is_empty() && font.family_name == before.family_name && Some(name) != stated(before).as_ref())
     {
         font.family_name = name;
+    }
+    if before.instances.len() != font.instances.len() {
+        return;
+    }
+    fn style(i: &Instance) -> Option<&str> {
+        i.properties.get("styleNames").and_then(default_text)
+    }
+    for at in 0..font.instances.len() {
+        let (Some(old), Some(now)) = (before.instances.get(at), font.instances.get(at)) else { continue };
+        let name = style(now).filter(|name| now.name == old.name && Some(*name) != style(old)).map(str::to_string);
+        // A name under the key of the older versions, which the file has all the same, is the old one.
+        let kept = (name.is_some() || now.name != old.name) && now.extra.get(Family::Glyphs, "name").is_some();
+        if (name.is_some() || kept)
+            && let Some(entry) = Arc::make_mut(&mut font.instances).get_mut(at)
+        {
+            entry.extra.remove(Family::Glyphs, "name");
+            if let Some(name) = name {
+                entry.name = name;
+            }
+        }
     }
 }
 
@@ -333,7 +354,7 @@ impl StyleLinks {
     /// not where everything of the other font was taken.
     #[must_use]
     pub(super) fn follow_merge(&self, font: &mut Font, said: &[usize], all_of: Option<&Font>) -> Vec<String> {
-        follow_family_property(&self.before, font);
+        follow_name_properties(&self.before, font);
         if all_of.is_none() {
             follow_style_names(&self.before, font);
         }

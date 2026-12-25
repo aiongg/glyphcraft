@@ -45,6 +45,7 @@
 
 use std::sync::Arc;
 
+use glyphcraft_model::master_lists::{FAMILY_NAMES, default_text};
 use glyphcraft_model::{
     AlignmentZone, Anchor, Axes, Axis, Component, Extra, Family, Font, FontInfo, Glyph, GlyphTable, Guide, Instance, Keyed, Layer, MAX_COORDINATE,
     Master, MetricDef, MetricValue, NameParts, Node, NodeInfo, NodeKind, Param, Params, Path, PathInfo, PerAxis, Properties, RawShape, Settings,
@@ -55,6 +56,7 @@ use glyphcraft_plist::openstep::canonical_number;
 use glyphcraft_plist::{Array, Dict, Layout, Num, Number, Str, Value};
 
 use crate::design::{self, same_text, take_text};
+use crate::names::{one_text, other_values};
 use crate::usable_name;
 use crate::{
     GlyphsError, Result, as_f64, as_items, as_u16, bad, finish, int, into_extra, list, num, opt_string, push_features, push_kern_groups,
@@ -285,7 +287,7 @@ fn v2_params(font: &Font, stated: usize) -> Result<Params> {
     let mut params = params_with_axes(font, stated)?.into_owned();
     for (name, property) in NAME_PARAMS {
         if params.get(name).is_none()
-            && let Some(v) = font.info.properties.value(property)
+            && let Some(v) = font.info.properties.get(property).and_then(one_text)
         {
             params.0.push(Param::new(name, string(v)));
         }
@@ -316,25 +318,13 @@ pub(crate) fn palettes_v2(v: &Value) -> Option<Value> {
     changed.then(|| list(palettes))
 }
 
-/// How many of a property's values version 2 has no place for: it has the default language alone, once
-/// ([`glyphcraft_model::Property::default_value`]), and takes the first value where no other is the default.
-fn other_values(p: &glyphcraft_model::Property) -> usize {
-    match &p.value {
-        glyphcraft_model::PropertyValue::Single(_) => 0,
-        glyphcraft_model::PropertyValue::Localized(values) => {
-            let default = values.iter().any(|l| l.language == glyphcraft_model::DEFAULT_LANGUAGE);
-            values.len().saturating_sub(usize::from(default))
-        }
-    }
-}
-
 /// The font's properties version 2 cannot hold, one line each: those without a key or
 /// parameter, other languages than the default, and those whose parameter the font already has.
 pub(crate) fn property_losses(font: &Font) -> Vec<String> {
     let mut out = Vec::new();
     for p in &font.info.properties.0 {
         // The family name has a key of its own.
-        let family = p.key == "familyNames" && p.default_value() == Some(font.family_name.as_str());
+        let family = p.key == FAMILY_NAMES && default_text(p) == Some(font.family_name.as_str());
         let top = family || NAMES.iter().any(|(_, k, _)| *k == p.key);
         let param = NAME_PARAMS.iter().find(|(_, k)| *k == p.key).map(|(n, _)| *n);
         if !top && param.is_none() {
@@ -390,7 +380,7 @@ pub(crate) fn design_losses(font: &Font) -> Vec<String> {
 fn push_font_info(e: &mut Vec<(Str, Value)>, font: &Font, stated: usize) -> Result<()> {
     crate::push_font_info_common(e, font, &v2_params(font, stated)?);
     for (key, property, _) in NAMES {
-        if let Some(v) = font.info.properties.get(property).and_then(crate::info::default_text) {
+        if let Some(v) = font.info.properties.get(property).and_then(crate::info::one_text) {
             e.push((key.into(), v));
         }
     }
@@ -1335,15 +1325,20 @@ const INSTANCE_NAME_PARAMS: [(&str, &str); 10] = [
     ("WWSSubfamilyName", "WWSSubfamilyName"),
 ];
 
+/// Those of [`INSTANCE_NAME_PARAMS`] of which an export takes the default value alone: one in another language names nothing
+/// for all languages, which a parameter would.
+const DEFAULT_ALONE: [&str; 3] = ["familyNames", "styleMapFamilyNames", "styleMapStyleNames"];
+
 /// An instance's properties and parameters as version 2 writes them: the names of
-/// [`INSTANCE_NAME_PARAMS`] (their default value) as parameters, where the instance has no
+/// [`INSTANCE_NAME_PARAMS`] (their one value, [`one_text`]) as parameters, where the instance has no
 /// parameter of that name; other properties stay a `properties` list, which only this app reads.
 fn instance_names_v2(i: &Instance) -> (Properties, Params) {
     let mut params = i.params.clone();
     let mut properties = Properties::default();
     for p in &i.properties.0 {
         let name = INSTANCE_NAME_PARAMS.iter().find(|(k, _)| *k == p.key).map(|(_, n)| *n).filter(|n| params.get(n).is_none());
-        match (name, p.default_value()) {
+        let text = if DEFAULT_ALONE.contains(&p.key.as_str()) { default_text(p) } else { one_text(p) };
+        match (name, text) {
             (Some(name), Some(v)) => params.0.push(Param::new(name, string(v))),
             _ => properties.0.push(p.clone()),
         }
@@ -1384,7 +1379,7 @@ pub(crate) fn settle_read_back(w: &mut Font, r: &mut Font) {
         let info = Arc::make_mut(&mut w.info);
         for (name, property) in NAME_PARAMS {
             if info.params.get(name).is_none()
-                && let Some(v) = info.properties.value(property)
+                && let Some(v) = info.properties.get(property).and_then(one_text)
             {
                 let param = Param::new(name, string(v));
                 info.params.0.push(param);
@@ -1396,7 +1391,7 @@ pub(crate) fn settle_read_back(w: &mut Font, r: &mut Font) {
                 info.params.0.retain(|p| p.name != "Axes" || p.disabled);
             }
             for p in &mut info.properties.0 {
-                p.value = glyphcraft_model::PropertyValue::Single(p.default_value().unwrap_or_default().to_string());
+                p.value = glyphcraft_model::PropertyValue::Single(one_text(p).unwrap_or_default().to_string());
             }
         }
     }

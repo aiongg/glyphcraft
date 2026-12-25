@@ -36,6 +36,7 @@ mod info;
 mod kept;
 mod layer;
 mod lenient;
+mod names;
 mod package;
 mod palettes;
 mod path_attributes;
@@ -160,9 +161,6 @@ pub fn info_losses(font: &Font) -> Vec<String> {
         if labelled > 0 {
             out.push(format!("feature labels ({labelled} {features})", features = glyphcraft_model::noun(labelled, "feature", "features")));
         }
-    }
-    if version >= 4 {
-        out.extend(font.instances.iter().filter_map(style_name_loss));
     }
     out
 }
@@ -360,143 +358,10 @@ pub(crate) fn take_family_name(d: &mut Dict) -> Result<String> {
     Ok(String::new())
 }
 
-/// The property that states the family name in every version, and is its only place in version 4.
-const FAMILY_NAMES: &str = "familyNames";
-
-/// The languages that stand for the default one, the first one stated (`DEFAULT_LANGUAGES` in the compile
-/// crate).
-const DEFAULT_LANGUAGES: [&str; 3] = [glyphcraft_model::DEFAULT_LANGUAGE, "default", "ENG"];
-
-/// Which of a name's values is the default one, the last where it is stated twice; `None` when there are other
-/// languages alone.
-fn default_value_at(values: &[glyphcraft_model::Localized]) -> Option<usize> {
-    DEFAULT_LANGUAGES.iter().find_map(|language| values.iter().rposition(|l| l.language == *language))
-}
-
-/// The default value of the name `key`, which the export of a static instance takes before the `familyName` or
-/// `name` of the font or instance.
-fn stated_name<'a>(props: &'a glyphcraft_model::Properties, key: &str) -> Option<&'a str> {
-    match &props.get(key)?.value {
-        PropertyValue::Single(name) => Some(name),
-        PropertyValue::Localized(values) => values.get(default_value_at(values)?).map(|l| l.value.as_str()),
-    }
-}
-
-/// A name a version 4 file keeps among the `properties` alone: the default value, or the first language's
-/// where there is none.
-fn v4_name<'a>(props: &'a glyphcraft_model::Properties, key: &str) -> Option<&'a str> {
-    stated_name(props, key).or_else(|| props.value(key))
-}
-
-/// The family name of a version 4 file.
-fn v4_family_name(props: &glyphcraft_model::Properties) -> Option<String> {
-    v4_name(props, FAMILY_NAMES).filter(|n| usable_name(n)).map(str::to_string)
-}
-
-/// Below version 4 a file can state two family names, and a static instance's export takes the property's. In
-/// version 4 there is one, the font's. This makes them one when a document of version `from` goes to `to`: into
-/// version 4 the font takes the property's, out of it the property takes the font's. The line for the name replaced.
-fn join_family_names(font: &mut Font, from: u32, to: u32) -> Option<String> {
-    if from >= 4 && to < 4 {
-        let before = stated_name(&font.info.properties, FAMILY_NAMES).unwrap_or_default().to_string();
-        if font.family_name.is_empty() || font.info.properties.get(FAMILY_NAMES).is_none() {
-            return None;
-        }
-        let synced = sync_v4_family_name(&font.info.properties, &font.family_name);
-        if synced == font.info.properties {
-            return None;
-        }
-        Arc::make_mut(&mut font.info).properties = synced;
-        return replaced_family_name(&before, &font.family_name);
-    }
-    if from >= 4 || to < 4 {
-        return None;
-    }
-    if font.family_name.is_empty() {
-        font.family_name = v4_family_name(&font.info.properties).unwrap_or_default();
-        return None;
-    }
-    let stated = stated_name(&font.info.properties, FAMILY_NAMES).filter(|n| *n != font.family_name)?.to_string();
-    if !usable_name(&stated) {
-        return replaced_family_name(&stated, &font.family_name);
-    }
-    let before = std::mem::replace(&mut font.family_name, stated);
-    Some(format!("the family name `{before}`, which the familyNames field replaces with `{}`", font.family_name))
-}
-
-/// The line for a value of [`FAMILY_NAMES`] the font's family name replaces; a blank one said nothing.
-fn replaced_family_name(stated: &str, family: &str) -> Option<String> {
-    (!stated.trim().is_empty()).then(|| format!("the familyNames field `{stated}`, which the family name `{family}` replaces"))
-}
-
-/// The instance property that holds the instance's name in version 4, which has no `name` key for
-/// it (`styleNames`, as the reference app saves it).
-const STYLE_NAMES: &str = "styleNames";
-
-/// `properties` with `name` as the default-language value of [`STYLE_NAMES`], added at the
-/// property's sorted place. Unchanged when `name` is empty or the property states a
-/// default value of its own ([`stated_name`]), which replaces the name.
-fn with_style_name(properties: &glyphcraft_model::Properties, name: &str) -> glyphcraft_model::Properties {
-    let mut out = properties.clone();
-    if name.is_empty() {
-        return out;
-    }
-    let value = || glyphcraft_model::Localized { language: glyphcraft_model::DEFAULT_LANGUAGE.into(), value: name.into(), extra: Extra::new() };
-    match out.0.iter_mut().find(|p| p.key == STYLE_NAMES) {
-        Some(p) => {
-            let stated = p.default_value() == Some(name);
-            if let PropertyValue::Localized(values) = &mut p.value
-                && !stated
-                && default_value_at(values).is_none()
-            {
-                values.insert(0, value());
-            }
-        }
-        None => {
-            let sorted_after = |p: &glyphcraft_model::Property| p.key.to_lowercase() > STYLE_NAMES.to_lowercase();
-            let at = out.0.iter().position(sorted_after).unwrap_or(out.0.len());
-            let property =
-                glyphcraft_model::Property { key: STYLE_NAMES.into(), value: PropertyValue::Localized(vec![value()]), extra: Extra::new() };
-            out.0.insert(at, property);
-        }
-    }
-    out
-}
-
-/// What version 4 leaves out of an instance's name: all of it when the instance's `styleNames`
-/// states another one.
-fn style_name_loss(i: &Instance) -> Option<String> {
-    if i.name.is_empty() || i.extra.get(Family::Glyphs, "name").is_some() {
-        return None;
-    }
-    let stated = v4_name(&with_style_name(&i.properties, &i.name), STYLE_NAMES).map(str::to_string)?;
-    (stated != i.name).then(|| format!("instance `{}`: its name, which its styleNames field replaces with `{stated}`", i.name))
-}
-
-/// A version 4 instance: its name is the default-language value of [`STYLE_NAMES`], taken out of
-/// the property when [`with_style_name`] puts it back the same. A `name` key, which the version
-/// does not have, is read as the name and kept.
+/// A version 4 instance ([`names::read_v4_style`]).
 fn read_v4_instance(v: &Value) -> Option<Instance> {
     let mut i = read_instance(v)?;
-    if let Some(stated) = v.as_dict().and_then(|d| d.get("name")) {
-        i.extra.push(Family::Glyphs, "name", stated.clone());
-        return Some(i);
-    }
-    let Some(name) = v4_name(&i.properties, STYLE_NAMES).map(str::to_string) else { return Some(i) };
-    let mut rest = i.properties.clone();
-    if let Some(at) = rest.0.iter().position(|p| p.key == STYLE_NAMES)
-        && let Some(p) = rest.0.get_mut(at)
-        && let PropertyValue::Localized(values) = &mut p.value
-    {
-        values.retain(|l| l.language != glyphcraft_model::DEFAULT_LANGUAGE);
-        if values.is_empty() {
-            rest.0.remove(at);
-        }
-    }
-    if with_style_name(&rest, &name) == i.properties {
-        i.properties = rest;
-    }
-    i.name = name;
+    names::read_v4_style(&mut i, v.as_dict().and_then(|d| d.get("name")));
     Some(i)
 }
 
@@ -672,7 +537,11 @@ fn read_font(mut root: Dict) -> Result<Font> {
     let mut font_info = take_font_info(&mut root)?;
     let mut v2_keys = v2_names_as_properties(&root, &mut font_info.properties);
     v2_keys.extend(info::take_v2_settings(v2_settings, &mut font_info.settings));
-    let family_name = if version >= 4 { v4_family_name(&font_info.properties).unwrap_or_default() } else { take_family_name(&mut root)? };
+    let family_name = if version >= 4 {
+        names::Name::Family.in_property(&font_info.properties).unwrap_or_default().to_string()
+    } else {
+        take_family_name(&mut root)?
+    };
     let units_per_em = as_u16(&take(&mut root, "unitsPerEm").ok_or_else(|| bad("the file", "no unitsPerEm"))?, "unitsPerEm")?;
     let version_major = take(&mut root, "versionMajor").map(|v| as_u16(&v, "versionMajor")).transpose()?.unwrap_or(0);
     let version_minor = take(&mut root, "versionMinor").map(|v| as_u16(&v, "versionMinor")).transpose()?.unwrap_or(0);
@@ -1084,8 +953,7 @@ fn write_numbers(n: &[f64], at: &str) -> Result<Value> {
 
 fn write_instance(i: &Instance, axes: &[Axis], version: u32) -> Result<Value> {
     let mut e = Vec::new();
-    let in_properties = version >= 4 && i.extra.get(Family::Glyphs, "name").is_none();
-    if !i.name.is_empty() && !in_properties {
+    if version < 4 && !i.name.is_empty() {
         e.push(("name".into(), string(&i.name)));
     }
     if !i.location.is_empty() {
@@ -1095,8 +963,8 @@ fn write_instance(i: &Instance, axes: &[Axis], version: u32) -> Result<Value> {
         e.push(("exports".into(), int(0)));
     }
     design::push_instance_fields(&mut e, i)?;
-    if in_properties {
-        info::push_properties(&mut e, &with_style_name(&i.properties, &i.name));
+    if version >= 4 {
+        info::push_properties(&mut e, &names::v4_style(i));
     } else {
         info::push_properties(&mut e, &i.properties);
     }
@@ -1392,29 +1260,6 @@ fn finish(mut entries: Vec<(Str, Value)>, extra: &Extra) -> Dict {
     Dict { entries, layout: Layout::Multiline, ..Default::default() }
 }
 
-/// The properties with `family` as the family name they state. Values of other languages stay; the
-/// default language gets a value where it has none, and the property goes first where there is none.
-fn sync_v4_family_name(props: &glyphcraft_model::Properties, family: &str) -> glyphcraft_model::Properties {
-    let mut props = props.clone();
-    if v4_family_name(&props).as_deref() == Some(family) {
-        return props;
-    }
-    let value = || glyphcraft_model::Localized { language: glyphcraft_model::DEFAULT_LANGUAGE.into(), value: family.into(), extra: Extra::new() };
-    match props.0.iter_mut().find(|p| p.key == FAMILY_NAMES) {
-        Some(p) => match &mut p.value {
-            PropertyValue::Localized(v) => match default_value_at(v).and_then(|at| v.get_mut(at)) {
-                Some(l) => l.value = family.into(),
-                None => v.insert(0, value()),
-            },
-            PropertyValue::Single(s) => *s = family.into(),
-        },
-        None => props
-            .0
-            .insert(0, glyphcraft_model::Property { key: FAMILY_NAMES.into(), value: PropertyValue::Localized(vec![value()]), extra: Extra::new() }),
-    }
-    props
-}
-
 fn write_font(font: &Font, version: u32) -> Result<Dict> {
     let mut e: Vec<(Str, Value)> = vec![(".formatVersion".into(), int(version))];
     let mut extra = without_stale_v2_names(&font.info.properties, &font.extra);
@@ -1439,8 +1284,8 @@ fn write_font(font: &Font, version: u32) -> Result<Dict> {
     push_font_info_common(&mut e, font, &palettes::for_version(&font.info.params, version));
     design::push_defs(&mut e, &font.stems, &font.numbers);
     let properties = without_kept_v2_names(&font.info.properties, extra);
-    if version >= 4 && !font.family_name.is_empty() {
-        info::push_properties(&mut e, &sync_v4_family_name(&properties, &font.family_name));
+    if version >= 4 {
+        info::push_properties(&mut e, &names::Name::Family.written(&properties, &font.family_name));
     } else {
         info::push_properties(&mut e, &properties);
     }

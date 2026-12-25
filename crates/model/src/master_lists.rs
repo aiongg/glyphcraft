@@ -140,12 +140,16 @@ pub fn states_default(p: &Property) -> bool {
     }
 }
 
+/// Which of a name's values is the one for all languages, whether or not it says something. Of several in one language it is the
+/// last.
+pub fn default_at(values: &[Localized]) -> Option<usize> {
+    DEFAULT_LANGUAGES.iter().find_map(|language| values.iter().rposition(|l| l.language == *language))
+}
+
 /// The text of a name that an export takes for all languages, where it states one.
 pub fn default_text(p: &Property) -> Option<&str> {
     let text = match &p.value {
-        PropertyValue::Localized(values) => {
-            DEFAULT_LANGUAGES.iter().find_map(|language| values.iter().rev().find(|l| l.language == *language)).map(|l| l.value.as_str())
-        }
+        PropertyValue::Localized(values) => default_at(values).and_then(|at| values.get(at)).map(|l| l.value.as_str()),
         PropertyValue::Single(text) => Some(text.as_str()),
     };
     text.filter(|text| !text.is_empty())

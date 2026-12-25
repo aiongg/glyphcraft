@@ -22,6 +22,7 @@ use glyphcraft_plist::Value;
 use glyphcraft_plist::openstep;
 use serde_json::Value as Json;
 
+use crate::names::Name;
 use crate::shape_places;
 use crate::version_keys::{Stated, without_place};
 
@@ -575,8 +576,8 @@ fn compare_font(font: &Font, mut r: Font, found: &mut Found) {
     {
         let info = Arc::make_mut(&mut w.info);
         info.params = crate::palettes::for_version(&info.params, version).into_owned();
-        if version >= 4 && !w.family_name.is_empty() {
-            info.properties = crate::sync_v4_family_name(&info.properties, &w.family_name);
+        if version >= 4 {
+            info.properties = Name::Family.written(&info.properties, &w.family_name);
         }
     }
     if crate::display_strings_withheld(&w) {
@@ -636,13 +637,10 @@ fn settle_info(wu: &UserData, ru: &mut UserData, wp: &mut Properties, rp: &mut P
     }
 }
 
-/// Version 4 has an instance's name among its properties; `info_losses` names one they replace.
+/// Version 4 has an instance's name among its properties.
 fn settle_style_names(w: &mut Font, r: &mut Font) {
     for i in Arc::make_mut(&mut w.instances).iter_mut().chain(Arc::make_mut(&mut r.instances)) {
-        i.properties = crate::with_style_name(&i.properties, &i.name);
-        if let Some(name) = crate::v4_name(&i.properties, crate::STYLE_NAMES).map(str::to_string) {
-            i.name = name;
-        }
+        i.properties = Name::Style.written(&i.properties, &i.name);
     }
 }
 
