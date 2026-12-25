@@ -535,7 +535,7 @@ pub fn is_message(text: &str, role: Role) -> bool {
     let own = words.filter(|word| word.len() >= 2 && word.chars().all(|c| c.is_ascii_lowercase() || matches!(c, '\'' | '’' | '-'))).count();
     match role {
         Role::Never => false,
-        Role::Message => has_word(text, 3) && !is_markup(text) && !is_parameters(text),
+        Role::Message => has_word(text, 3) && glyphcraft_ui::app::tongue::own_words(text) > 0 && !is_markup(text) && !is_parameters(text),
         _ => own >= 2 && text.contains(' ') && !is_code(text) && !is_parameters(text),
     }
 }

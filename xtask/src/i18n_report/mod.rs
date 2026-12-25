@@ -354,6 +354,10 @@ impl List {
         }
         // A word the app writes into a message in English comes back as a part of the message.
         for (item, context, source, place, old) in words {
+            // `{a} and {b}` would fit the names of files and styles.
+            if tongue::own_words(&source) == 0 {
+                continue;
+            }
             let context = match context {
                 Context::Plural => Context::MessagePlural,
                 Context::Plain(_) if !placeholders(&source).is_empty() => Context::Message,
