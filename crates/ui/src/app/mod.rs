@@ -57,6 +57,7 @@ pub mod tooltips;
 pub mod typed;
 pub mod user_store;
 pub mod web_store;
+pub(crate) mod window_state;
 
 use std::sync::Arc;
 
@@ -74,6 +75,7 @@ use craft::ui::shell::embed::CloseDecision;
 use glyphcraft_engine::cmd::every_master::Open;
 use glyphcraft_engine::components::placed::has_inverse;
 use glyphcraft_engine::{Session, file_access};
+use glyphcraft_window::tabs::TabAct;
 use serde_json::{Map, Value, json};
 
 use self::catalog::{Catalog, Kind, TOOL_PREFIX};
@@ -101,36 +103,35 @@ pub enum Origin {
 
 /// View and window state: what no engine command changes.
 pub struct ViewState {
+    /// What the window shows of each open font. [`GlyphCraftApp::act`] is the only way to change it.
+    pub state: glyphcraft_window::State,
+    /// What the window shows where, as the places said last (`Places::arranged`).
+    pub layout: glyphcraft_window::Layout,
     /// What the letters that are selected in Edit can be joined to.
     pub ligatures: crate::places::edit::ligature::Offers,
     /// The current tool's id (`glyphcraft_tools::TOOLS`).
     pub tool: &'static str,
     /// The tool each rail slot showed last.
     pub tools_last_used: Tracked<LastUsed<&'static str>>,
-    /// The glyph the glyph panels show; `None` shows the font's first glyph. This field and `canvas`, `text`'s text,
-    /// `layers`' master and picked layers and `edit_background` belong to the live Edit View tab (`tabs`).
-    pub glyph: Option<String>,
-    /// While the window with places is lent out, the name of the weight one holds when it lies between masters: `layers` then
+    /// While the window with places is lent out, the name of the weight one holds when it lies between masters: the tab then
     /// still names a master, which commands must not take for the one in use. Read it with `GlyphCraftApp::between`.
     pub between: Option<String>,
-    /// The Edit View tabs beside Font View, the showing one and the closed ones (`shell::tabs`).
-    pub tabs: crate::shell::tabs::EditTabs,
+    /// Whose tabs show, and how those are seen that are not live (`shell::tabs`). The tabs themselves: [`ViewState::tabs`].
+    pub tab_views: crate::shell::tabs::TabViews,
     /// The dock: which panels show where.
     pub workspace: Workspace<PanelId>,
     /// The panels that places of the new window lend room (`places::frame::panels`).
     pub lent: crate::places::frame::panels::Lent,
-    /// The document canvas's view.
+    /// The document canvas's view. As the look of the `text` it is that of the live tab.
     pub canvas: CanvasView,
     /// Where in the letter of the line the glyph is edited, while it is open there and not as a letter of its own. Read it
     /// with [`ViewState::stands`]: it may still be about the glyph from before.
     pub placed: Option<Placed>,
     /// The canvas's display toggles (View menu).
     pub display: crate::canvas::Display,
-    /// The canvas edits the background of the layer (`path.editBackground`).
-    pub edit_background: bool,
     /// The masters unchecked for the nodes of a glyph, by its name: a move of the selected node leaves them out.
     pub unchecked_masters: (String, std::collections::BTreeSet<String>),
-    /// Font View's mode, sort, columns, search and glyph selection.
+    /// Font View's mode, sort, columns and search.
     pub font_view: font_view::FontViewState,
     /// The sidebar's open entries and the glyph inspector's rows.
     pub sidebar: sidebar::SidebarView,
@@ -142,7 +143,7 @@ pub struct ViewState {
     pub kerning_review: crate::shell::kerning_review::KerningReviewState,
     /// Glyph Info's search, sort and selection.
     pub glyph_info: crate::shell::glyph_info::GlyphInfoState,
-    /// The current master, the active layer and the Layers panel's state.
+    /// The filters of the Layers panel and its open menu.
     pub layers: crate::shell::masters::LayersView,
     /// The Command Console, the command palette and About.
     pub commands: console::CommandSurfaces,
@@ -152,7 +153,7 @@ pub struct ViewState {
     pub kerning_tools: crate::shell::kerning_tools::KerningToolsView,
     /// The Info box's reference point and size lock, the Transformations settings and the Fit Curve range.
     pub palette: crate::shell::palette::PaletteView,
-    /// The edit view's text, its cursor and layout options (`canvas::text`).
+    /// How the edit view sets the text of the live tab, and what is open beside it (`canvas::text`).
     pub text: crate::canvas::text::EditText,
     /// The Space Center's text, options and selected glyph.
     pub space_center: crate::shell::space_center::SpaceCenterState,
@@ -227,7 +228,7 @@ impl ViewState {
 
     /// Where the edited glyph stands in the letter of the line, while it is open there.
     pub fn stands(&self) -> Option<&Placed> {
-        self.placed.as_ref().filter(|placed| self.glyph.as_ref() == Some(&placed.glyph) && has_inverse(placed.by))
+        self.placed.as_ref().filter(|placed| self.tab().glyph.as_ref() == Some(&placed.glyph) && has_inverse(placed.by))
     }
 
     /// The edited glyph's units to those of the letter in the line, while it is open there.
@@ -244,18 +245,18 @@ impl ViewState {
 impl Default for ViewState {
     fn default() -> Self {
         ViewState {
+            state: Default::default(),
+            layout: Default::default(),
             ligatures: Default::default(),
             tool: "select",
             tools_last_used: Tracked::default(),
-            glyph: None,
             between: None,
-            tabs: Default::default(),
+            tab_views: Default::default(),
             workspace: dock::default_workspace(),
             lent: Default::default(),
             canvas: CanvasView::new(egui::Rect::NOTHING, Point::ZERO, 1.0),
             placed: None,
             display: crate::canvas::Display::default(),
-            edit_background: false,
             unchecked_masters: Default::default(),
             font_view: font_view::FontViewState::default(),
             sidebar: sidebar::SidebarView::default(),
@@ -325,7 +326,7 @@ pub struct GlyphCraftApp {
     pub space_preview: crate::shell::space_center::drag::SpacePreview,
     /// The Bitmap Glyph Editor's pixel canvas: its view and its pointer tool.
     pub bitmap_canvas: crate::shell::bitmap_editor::BitmapCanvas,
-    /// The toolbox, the selection and the running interaction.
+    /// The toolbox and the running interaction.
     pub tools: crate::canvas::tools::Tools,
     /// The gradient knob drag in progress (`canvas::color::knobs`).
     pub knobs: crate::canvas::color::knobs::KnobDrag,
@@ -650,10 +651,9 @@ impl GlyphCraftApp {
         timing::time("sync", || {
             crate::shell::tabs::follow_document(self);
             carry::follow(self);
-            crate::canvas::text::sync_layer(self);
             crate::canvas::tools::apply::sync(self);
             crate::canvas::text::sync(self);
-            self.tools.refresh();
+            self.tools.refresh(self.view.selected());
             let spacing = crate::shell::space_center::shows(self);
             self.space_preview.end_if_hidden(spacing);
         });
@@ -661,7 +661,7 @@ impl GlyphCraftApp {
         crate::canvas::anchor_editor::drop_stale(self);
         close::after_drain(self);
         crate::shell::tabs::follow_document(self);
-        crate::canvas::text::sync_layer(self);
+        carry::follow(self);
         timing::time("models", || self.project());
         crate::canvas::text::after_project(self);
         // What was left open in the font of before runs in the next drain.
@@ -746,7 +746,7 @@ impl GlyphCraftApp {
         carry::follow(self);
         if !selects {
             // A selection made for this message's command goes when the command changed nothing, failed or did not run.
-            self.tools.settle();
+            crate::canvas::tools::apply::settle(self);
         }
         crate::places::frame::old_window::go_along(self, watches);
         match command {
@@ -915,16 +915,6 @@ impl GlyphCraftApp {
                         }
                         let listed = if origin == Origin::Person { export_results::after_error(self, &command.id, &e) } else { None };
                         let error = e.to_string();
-                        // Locked paths have a message of their own, with a button that shows them.
-                        let doc = self.places.as_ref().and_then(|places| places.doc.as_deref());
-                        let told = of_masters
-                            .as_ref()
-                            .zip(self.session.font().ok())
-                            .and_then(|(asked, font)| crate::shell::every_master::refused(&self.tongue, font, doc, asked, &error));
-                        if let Some(told) = told {
-                            self.tell(told);
-                            return Ok(json!({ "locked": true }));
-                        }
                         self.refuse_draft(&error);
                         crate::shell::start::after_error(self, &command.id, &error);
                         crate::shell::disk_watch::after_error(self, &command.id);
@@ -1185,9 +1175,9 @@ impl GlyphCraftApp {
         models::palette_modules::project(&mut self.models.modules, &mut cx);
         models::compare::project_fonts(&mut self.models.compare_fonts, &mut cx);
         models::text_preview::project(&mut self.models.text_preview, &mut cx, &self.host);
-        models::color::project(&mut self.models.color, &mut cx, &self.tools, stamp);
-        self.models.project_selections(&mut cx, &self.tools, stamp);
-        self.models.project_probe(&self.tools.selection, stamp, &cx);
+        models::color::project(&mut self.models.color, &mut cx, stamp);
+        self.models.project_selections(&mut cx, stamp);
+        self.models.project_probe(&self.view.selected().selection, stamp, &cx);
         crate::canvas::compatibility::refresh(self);
         if self.models.compat_scan.waiting()
             && let Some(ctx) = &self.window
@@ -1292,8 +1282,10 @@ impl GlyphCraftApp {
                     *self.view.tools_last_used = last_used;
                 }
             }
-            ViewMsg::SelectForNext(selection) => self.tools.select_for_next(&self.session, self.view.tabs.live(), *selection),
-            ViewMsg::SelectGlyph(glyph) => self.view.glyph = Some(glyph),
+            ViewMsg::SelectForNext(selection) => crate::canvas::tools::apply::select_for_next(self, *selection),
+            ViewMsg::SelectGlyph(glyph) => {
+                self.tab(TabAct::Glyph(glyph));
+            }
             ViewMsg::Agents(change) => return crate::control::agents::change(self, change),
             ViewMsg::TogglePanel(panel) => dock::toggle(&mut self.view.workspace, panel),
             ViewMsg::LayerMenu(row) => self.view.layers.menu_row = row,

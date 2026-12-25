@@ -36,6 +36,7 @@ glyphcraft-host = { path = "crates/host" }
 glyphcraft-ui = { path = "crates/ui" }
 glyphcraft-craft-ext = { path = "crates/craft-ext" }
 glyphcraft-tools = { path = "crates/tools" }
+glyphcraft-window = { path = "crates/window" }
 glyphcraft-testkit = { path = "crates/testkit" }
 glyphcraft-pathops = { path = "crates/pathops" }
 glyphcraft-render = { path = "crates/render" }

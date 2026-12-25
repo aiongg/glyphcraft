@@ -663,7 +663,7 @@ impl Batch {
             Who::Selected => {
                 let held = Arc::clone(&cx.glyph);
                 let there = cx.view.doc.font.glyph(&held).is_some();
-                let selected = &cx.old_window().view.font_view.selected;
+                let selected = cx.old_window().view.tabs().selected();
                 if there && !selected.iter().any(|name| **name == *held) {
                     Cow::Owned(vec![held.to_string()])
                 } else {

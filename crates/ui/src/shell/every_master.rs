@@ -312,7 +312,7 @@ pub fn in_use(app: &GlyphCraftApp) -> Option<(String, String)> {
 /// [`in_use`] for a place or a panel of the window with places, which draws itself while the app has no hold of them.
 pub fn at_hand(app: &GlyphCraftApp) -> Option<(String, String)> {
     let font = app.session.font().ok()?;
-    if font.masters.len() < 2 || (app.view.edit_background && !app.font_view_shows()) {
+    if font.masters.len() < 2 || (app.view.edits_background() && !app.font_view_shows()) {
         return None;
     }
     // In Glyphs with nothing selected no layer shows.
@@ -320,7 +320,7 @@ pub fn at_hand(app: &GlyphCraftApp) -> Option<(String, String)> {
     let master = match layer {
         Some(layer) if !layer.is_master_layer() => return None,
         Some(layer) => font.masters.iter().find(|m| m.id == layer.id)?,
-        None => super::masters::current_master(font, &app.view.layers)?,
+        None => super::masters::current_master(font, app.view.tab())?,
     };
     Some((master.id.clone(), font.master_label(master).to_string()))
 }
@@ -670,28 +670,6 @@ pub fn message_in(t: &Tongue, fonts: (&Font, &Font), doc: Option<&Doc>, open: &O
     let english = message(fonts, doc, open, asked, reply)?;
     let drawn = if t.is_english() { None } else { written(t, fonts, doc, open, asked, reply) };
     Some(match drawn {
-        Some(drawn) => Told { words: english.words, ..drawn },
-        None => english,
-    })
-}
-
-/// What the window says when `asked` was refused with `error` and left `font` as it is because of locked paths: which they are, with
-/// the button that shows them. `None` for any other error, and when that is all the error says as well.
-pub fn refused(t: &Tongue, font: &Font, doc: Option<&Doc>, asked: &CommandRef, error: &str) -> Option<Told> {
-    if !glyphcraft_engine::cmd::every_master::tells_of_locked_path(error) {
-        return None;
-    }
-    let all = steps(asked);
-    let (id, ..) = first_building(asked)?;
-    let of = |t: &Tongue| {
-        let params = all.iter().filter(|(other, _)| *other == id).map(|(_, params)| *params);
-        Found::of((font, font), doc, id, false, params)?.refused(t)
-    };
-    let english = of(&Tongue::default())?;
-    let words = notices::plain(english.words);
-    let button = english.button.map(|(name, runs)| (notices::plain(name), runs));
-    let english = Told { shown: words.clone(), words, button };
-    Some(match (!t.is_english()).then(|| of(t)).flatten() {
         Some(drawn) => Told { words: english.words, ..drawn },
         None => english,
     })

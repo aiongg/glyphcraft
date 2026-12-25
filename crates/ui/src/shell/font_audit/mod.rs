@@ -434,12 +434,12 @@ pub fn refresh_profiles(app: &mut GlyphCraftApp) {
 /// The glyph the panel calls current: the shown glyph.
 pub fn current_glyph(app: &GlyphCraftApp) -> Option<String> {
     let font = app.session.font().ok()?;
-    app.view.glyph.as_ref().filter(|g| font.glyphs.get(g.as_str()).is_some()).cloned().or_else(|| font.glyphs.first().map(|g| g.name.clone()))
+    app.view.tab().glyph.as_ref().filter(|g| font.glyphs.get(g.as_str()).is_some()).cloned().or_else(|| font.glyphs.first().map(|g| g.name.clone()))
 }
 
 /// The glyphs Selected Glyphs audits: the Font View selection, else the shown glyph.
 fn selected_glyphs(app: &GlyphCraftApp) -> Vec<String> {
-    let selected: Vec<String> = app.view.font_view.selected.iter().take(glyphcraft_model::MAX_GLYPHS).cloned().collect();
+    let selected: Vec<String> = app.view.tabs().selected().iter().take(glyphcraft_model::MAX_GLYPHS).cloned().collect();
     if selected.is_empty() { current_glyph(app).into_iter().collect() } else { selected }
 }
 

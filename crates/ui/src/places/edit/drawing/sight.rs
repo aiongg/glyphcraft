@@ -29,7 +29,7 @@ pub fn touches(glyph: &EditedGlyph, app: &GlyphCraftApp, at: egui::Pos2) -> bool
         });
     let view = crate::canvas::tools::apply::tools_view(&camera);
     let on = glyphcraft_geom::Point::new(p.x, p.y);
-    if app.tools.view.locks && locked_handle(&glyph.layer, &app.tools.selection).is_some_and(|locked| on_lock(&locked, &view, on)) {
+    if app.tools.view.locks && locked_handle(&glyph.layer, &app.view.selected().selection).is_some_and(|locked| on_lock(&locked, &view, on)) {
         return true;
     }
     let anchors = shown.anchors && glyph.layer.anchors.iter().any(|a| near(a.x, a.y));

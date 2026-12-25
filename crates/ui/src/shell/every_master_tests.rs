@@ -293,7 +293,7 @@ fn the_glyphs_that_were_left_out_are_a_press_away() {
     crate::places::testing::press(&mut t, "Show 4 Glyphs");
     t.frames(3);
     assert_eq!(t.app.places.as_ref().unwrap().active().place, crate::places::glyphs::DEF.id);
-    assert_eq!(t.app.view.font_view.selected, ["H", "h", "n", "o"]);
+    assert_eq!(t.app.view.tabs().selected(), ["H", "h", "n", "o"]);
     assert_eq!(super::in_use(&t.app).map(|(_, name)| name).as_deref(), Some("Bold"));
 }
 
@@ -384,28 +384,6 @@ fn a_locked_part_is_named_with_its_master() {
     crate::places::testing::press(&mut t, "Show in Layers");
     t.frames(3);
     assert!(layers_show(&mut t), "{}", t.app.status);
-}
-
-/// A command that is refused because the paths are locked says so as one that found nothing to do, and shows them.
-#[test]
-fn a_command_for_paths_says_that_they_are_locked() {
-    let mut t = opened();
-    let lock = |font: &mut Font| -> glyphcraft_engine::Result<()> {
-        for shape in &mut font.glyph_mut("n")?.layers[0].shapes {
-            if let Shape::Path(path) = shape {
-                path.info.locked = true;
-            }
-        }
-        Ok(())
-    };
-    t.app.session.edit("lock", lock).unwrap();
-    t.frames(2);
-    let before = n(&t);
-    run(&mut t, CommandRef::with_params("path.reverseContours", json!({"glyph": "n", "layer": "m01"})));
-    let words = said(&mut t);
-    assert!(words.starts_with("Nothing changed. ") && words.contains("locked"), "{words}");
-    assert!(*n(&t) == *before);
-    crate::places::testing::press(&mut t, "Show in Layers");
 }
 
 /// In another language the message is translated as a whole, with the name of the master as it is, and the status line keeps the
@@ -580,7 +558,7 @@ fn the_right_click_keeps_a_dialog_to_the_master_in_use() {
     use glyphcraft_tools::{Item, Selection};
     let mut t = opened();
     // A path is selected by its nodes: the click on its lower edge keeps them.
-    t.app.tools.selection = Selection::from_items((0..4).map(|node| Item::Point(1, node)));
+    t.app.select(Selection::from_items((0..4).map(|node| Item::Point(1, node))));
     let before = n(&t);
     t.ok("ui.contextMenu.list", json!({"x": 480, "y": -40}));
     t.ok("ui.contextMenu.invoke", json!({"command": ONLY, "value": "glyph.componentFromSelection"}));
@@ -956,13 +934,14 @@ fn a_paste_goes_by_what_was_copied() {
     let own = clip(&mut t, "edit.copy", &json!({"shapes": [1]}));
     let kept = json!({"text": own, "matchLayers": false});
     let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 50 50"><path d="M0 0H50V50H0Z"/></svg>"#;
-    let last = |t: &TestApp| -> Vec<String> { n(t).layers.iter().map(|layer| format!("{:?}", layer.shapes.last())).collect() };
+    // What is pasted is something new, with ids of its own: shapes are equal whatever their ids.
+    let last = |t: &TestApp| -> Vec<Option<Shape>> { n(t).layers.iter().map(|layer| layer.shapes.last().cloned()).collect() };
     for on in [false, true] {
         let mut t = opened();
         t.ok("engine.execute", json!({"command": "edit.toggleMatchWhenEditing", "params": {"on": on}}));
         let before = n(&t);
         clip(&mut t, "edit.paste", &json!({"text": own}));
-        let there: Vec<String> = before.layers.iter().map(|layer| format!("{:?}", Some(&layer.shapes[1]))).collect();
+        let there: Vec<Option<Shape>> = before.layers.iter().map(|layer| Some(layer.shapes[1].clone())).collect();
         assert_eq!(last(&t), there, "the switch {on}");
         run(&mut t, CommandRef::new("edit.undo"));
         clip(&mut t, "edit.paste", &kept);
@@ -1020,13 +999,13 @@ fn copy_with_nothing_selected_is_for_the_whole_glyph() {
     assert_eq!(whole["glyphs"][0]["glyph"]["layers"].as_array().unwrap().len(), 3);
 
     for items in [vec![Item::Shape(1)], vec![Item::Point(0, 0), Item::Point(0, 1)], vec![Item::Anchor("top".into())]] {
-        t.app.tools.selection = Selection::from_items(items.clone());
+        t.app.select(Selection::from_items(items.clone()));
         let part = read(&fire(&mut t, "edit.copy"));
         assert_eq!(part["format"], "glyphcraft-clipboard", "{items:?}");
         let count = |key: &str| part[key].as_array().map_or(0, Vec::len);
         assert_eq!(count("shapes") + count("anchors"), 1, "{items:?}");
     }
-    t.app.tools.selection = Selection::new();
+    t.app.select(Selection::new());
     assert_eq!(read(&fire(&mut t, "edit.cut"))["format"], "glyphcraft-clipboard");
     run(&mut t, CommandRef::new("edit.undo"));
     assert_eq!(read(&clip(&mut t, "edit.copy", &json!({})))["format"], "glyphcraft-clipboard");

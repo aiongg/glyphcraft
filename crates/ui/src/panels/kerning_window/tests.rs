@@ -161,8 +161,8 @@ fn show_all_glyphs_puts_every_pair_of_the_current_row_into_the_text() {
         }
         expected.extend(["T".to_string(), member.to_string()]);
     }
-    let text = &app.view.text;
-    let shown: Vec<String> = (0..text.text.len()).filter_map(|i| text.item_glyph(i).map(str::to_string)).collect();
+    let text = &app.view.tab().text;
+    let shown: Vec<String> = (0..text.len()).filter_map(|i| text.item_glyph(i).map(str::to_string)).collect();
     assert!(shown.starts_with(&expected), "{shown:?} starts with {expected:?}");
 
     app.sent.push(shell("kerning.showAllGlyphs", json!({"left": "T"})));
@@ -482,8 +482,8 @@ fn a_row_chosen_from_font_view_shows_in_an_edit_view_tab() {
     let mut app = GlyphCraftApp::new(kerned_session(-60.0), Arc::new(Host::builder(APP).build()));
     app.project();
     let names = |app: &GlyphCraftApp| -> Vec<String> {
-        let text = &app.view.text;
-        (0..text.text.len()).filter_map(|i| text.item_glyph(i).map(str::to_string)).collect()
+        let text = &app.view.tab().text;
+        (0..text.len()).filter_map(|i| text.item_glyph(i).map(str::to_string)).collect()
     };
     ran(&mut app, shell("window.kerning", json!({"select": [{"left": "A", "right": "V"}]})));
     assert!(!app.font_view_shows());
@@ -493,7 +493,7 @@ fn a_row_chosen_from_font_view_shows_in_an_edit_view_tab() {
     crate::shell::tabs::show(&mut app, None);
     ran(&mut app, shell("kerning.selectPreviousPair", json!({})));
     assert!(!app.font_view_shows());
-    assert_eq!(app.view.tabs.tabs.len(), 1, "the same tab");
+    assert_eq!(app.view.tabs().tabs().len(), 1, "the same tab");
     assert_eq!(names(&app), ["T", "T", "c", "o"], "the text around the pair stays");
 }
 

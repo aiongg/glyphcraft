@@ -35,6 +35,7 @@ use glyphcraft_engine::color::layers::{self as kinds, ColorLayerKind};
 use glyphcraft_engine::color::palette::{self, COLOR_PALETTES_PARAM, FOREGROUND_INDEX, PaletteInfo};
 use glyphcraft_engine::color::{Palettes, Rgba};
 use glyphcraft_model::{Color, Font, Glyph, Layer, Master, PaletteEntry, Shape, ShapeAttrs};
+use glyphcraft_window::tabs::TabAct;
 use serde_json::{Value, json};
 
 use self::files::Asked;
@@ -274,7 +275,7 @@ impl Here {
 
     /// The layer one draws on.
     pub fn shown(&self, cx: &mut PlaceCx<'_>) -> Option<&Layer> {
-        masters::shown_layer(&self.font, &cx.old_window().view.layers, &self.glyph)
+        masters::shown_layer(&self.font, cx.old_window().view.tab(), &self.glyph)
     }
 
     /// The weights with the same drawn color layers as the held one, which comes first. Weights with palettes of their own go
@@ -750,11 +751,10 @@ impl Colors {
 fn end(left: &str, cx: &mut PlaceCx<'_>) {
     let font = Arc::clone(&cx.view.doc.font);
     let app = cx.old_window();
-    let Some(layer) = app.view.layers.layers.get(left) else { return };
+    let Some(layer) = app.view.tab().layers.get(left) else { return };
     let color = font.glyph(left).is_some_and(|g| g.layers.iter().any(|l| l.id == *layer && kinds::kind(l).is_some()));
     if color {
-        app.view.layers.layers.remove(left);
-        app.view_changed();
+        app.tab(TabAct::Layers(vec![(left.to_string(), None)]));
     }
 }
 

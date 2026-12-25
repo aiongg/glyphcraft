@@ -633,10 +633,10 @@ fn project_exported(models: &mut TextPreviewModels, state: &TextPreviewState, ho
 /// line; when that is empty, the first line of the preview text. At most [`MAX_WATERFALL_ITEMS`] items.
 fn waterfall_items(font: &Font, view: &crate::app::ViewState) -> Vec<Item> {
     let one_line = |i: &&Item| !matches!(i, Item::LineBreak | Item::Placeholder);
-    let items: Vec<Item> = if view.tabs.font_view_shows() {
-        view.font_view.selected.iter().take(MAX_WATERFALL_ITEMS).map(|n| Item::glyph(n)).collect()
+    let items: Vec<Item> = if view.tabs().font_view_shows() {
+        view.tabs().selected().iter().take(MAX_WATERFALL_ITEMS).map(|n| Item::glyph(n)).collect()
     } else {
-        view.text.text.items().iter().filter(one_line).take(MAX_WATERFALL_ITEMS).cloned().collect()
+        view.tab().text.items().iter().filter(one_line).take(MAX_WATERFALL_ITEMS).cloned().collect()
     };
     if !items.is_empty() {
         return items;

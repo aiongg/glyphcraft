@@ -137,17 +137,17 @@ fn greyed_key(app: &GlyphCraftApp) -> u64 {
     app.view_revision.hash(&mut h);
     app.targets_chosen().hash(&mut h);
     app.font_view_targets().hash(&mut h);
-    app.view.font_view.selected.hash(&mut h);
-    app.view.glyph.hash(&mut h);
+    app.view.tabs().selected().hash(&mut h);
+    app.view.tab().glyph.hash(&mut h);
     app.between().hash(&mut h);
-    app.view.edit_background.hash(&mut h);
+    app.view.edits_background().hash(&mut h);
     crate::canvas::text::text_mode(&app.view).hash(&mut h);
     app.places.as_ref().map(|places| (places.has_pane(true), places.has_pane(false))).hash(&mut h);
     Peek::ALL.map(|peek| crate::places::commands::peek_lacks(app, peek)).hash(&mut h);
     app.makes.came.hash(&mut h);
-    app.tools.focus.hash(&mut h);
-    app.tools.image.hash(&mut h);
-    serde_json::to_string(&app.tools.selection).unwrap_or_default().hash(&mut h);
+    app.view.selected().focus.hash(&mut h);
+    app.view.selected().image.hash(&mut h);
+    serde_json::to_string(&app.view.selected().selection).unwrap_or_default().hash(&mut h);
     h.finish()
 }
 
@@ -218,7 +218,7 @@ fn checked(app: &GlyphCraftApp, id: &str) -> Option<bool> {
     let shows = |panel: PanelId| app.view.workspace.layout().panel_state(&panel) != PanelState::Hidden;
     Some(match id {
         "view.setSpacingCutOff" => app.view.space_center.cut_off.on,
-        "path.editBackground" => app.view.edit_background,
+        "path.editBackground" => app.view.edits_background(),
         "path.togglePowerNudge" => app.session.settings().get_bool(glyphcraft_tools::drag_aids::POWER_NUDGE_SETTING).unwrap_or(false),
         "path.toggleMoveAlongSlant" => app.session.settings().get_bool(glyphcraft_tools::drag_aids::ALONG_SLANT_SETTING).unwrap_or(false),
         "window.palette" => crate::shell::window::palette_shows(app),
@@ -345,7 +345,7 @@ mod tests {
         assert!(app.targets_chosen());
         assert!(state(&app, "path.removeOverlap").0, "it acts on the edited glyph");
         assert_eq!(state(&app, "path.spacePoints"), (false, Some("select nodes first".into())));
-        app.tools.selection = glyphcraft_tools::Selection::from_items([glyphcraft_tools::Item::Point(0, 0), glyphcraft_tools::Item::Point(0, 2)]);
+        app.select(glyphcraft_tools::Selection::from_items([glyphcraft_tools::Item::Point(0, 0), glyphcraft_tools::Item::Point(0, 2)]));
         app.drain();
         assert_eq!(state(&app, "path.spacePoints"), (true, None), "the selected nodes supply it");
     }

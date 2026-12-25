@@ -34,7 +34,7 @@ pub struct Stays {
 
 /// The one shape that is held, when nothing else is.
 fn only(app: &GlyphCraftApp) -> Option<usize> {
-    match app.tools.selection.items().as_slice() {
+    match app.view.selected().selection.items().as_slice() {
         [Item::Shape(shape)] => Some(*shape),
         _ => None,
     }
@@ -69,7 +69,7 @@ impl Draw {
     pub(super) fn tell_arrows(&mut self, room: Rect, cx: &mut PlaceCx<'_>) {
         let letter = Arc::clone(&cx.glyph);
         let app = cx.old_window();
-        if !app.sent.iter().any(|msg| arrow(msg, Some(""))) || app.view.edit_background {
+        if !app.sent.iter().any(|msg| arrow(msg, Some(""))) || app.view.edits_background() {
             return;
         }
         let Some(shape) = only(app) else { return };
@@ -98,7 +98,7 @@ impl Draw {
     pub(super) fn tell_part(&mut self, at: Pos2, cx: &mut PlaceCx<'_>) {
         let letter = Arc::clone(&cx.glyph);
         let app = cx.old_window();
-        if !matches!(app.tools.over, Over::Thing { .. }) || app.tools.changes() || app.view.edit_background || !peeks::selects(app.view.tool) {
+        if !matches!(app.tools.over, Over::Thing { .. }) || app.tools.changes() || app.view.edits_background() || !peeks::selects(app.view.tool) {
             return;
         }
         let Some(shape) = only(app) else { return };

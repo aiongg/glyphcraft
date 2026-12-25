@@ -176,7 +176,7 @@ impl Map {
             return Some(row.pick.clone());
         }
         // Of two masters at one spot it is the one whose row that is.
-        let to = near.map_or_else(|| Stand::new(frame.place(p, &held), None), |row| Stand::of(&row.weight));
+        let to = near.map_or_else(|| Stand::new(frame.place(p, &held), None), |row| row.weight.stand());
         if response.clicked() {
             // A press where one stands already counts as going there too.
             cx.move_to(to);

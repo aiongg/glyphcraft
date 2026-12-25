@@ -522,6 +522,11 @@ mod tests {
     use crate::places::frame::Places;
     use crate::places::frame::arrange::{MAX_LAST, MAX_LAYOUT, MAX_PANELS, Setups};
 
+    /// An app for places of their own, which show none of its fonts.
+    fn app() -> crate::app::GlyphCraftApp {
+        crate::testing::TestApp::new().app
+    }
+
     /// A small value of `part`, and one over its limit.
     fn values(part: &Part) -> (Value, Value) {
         let long = "x".repeat(part.limit);
@@ -700,7 +705,7 @@ mod tests {
 
         // The workspace opens with its place and what it shows, and leaves the work.
         let kerning = places.setups.find("Kerning").unwrap();
-        places.arrange(kerning);
+        places.arrange(&mut app(), kerning);
         assert_eq!((places.first.place, places.window.share, places.second.is_none()), ("edit", 0.3, true));
         assert_eq!(whole("edit", places.first.made["edit"].as_ref())["tool"], json!("kern"));
         assert_eq!(places.stored_value()["work"], *work);
@@ -765,7 +770,7 @@ mod tests {
             assert_eq!(now["edit.own"], json!(["nono"]), "{second}");
             assert!(["a\tb", "a\tc"].iter().all(|pair| now["kern.seen"].as_str().unwrap().contains(pair)), "{now}");
             for window in [places.setups.find("Mine").unwrap(), Arrangement::default(), places.setups.find("Mine").unwrap()] {
-                places.arrange(window);
+                places.arrange(&mut app(), window);
                 assert_eq!(places.stored_value()["work"], now, "taken with {second}");
             }
         }
@@ -783,8 +788,9 @@ mod tests {
             let typed = |slot: &mut crate::places::frame::Slot, texts: Value| slot.made.get_mut("proof").unwrap().take_work("proof.texts", &texts);
             let has = |slot: &crate::places::frame::Slot| slot.made["proof"].work().remove(0).1;
             typed(&mut places.first, json!({ "own": "noh" }));
-            places.beside(Some((begins_with, Beside::Right)));
-            places.show(true, "proof");
+            let mut app = app();
+            places.beside(&mut app, Some((begins_with, Beside::Right)));
+            places.show_there(true, "proof");
             assert_eq!(has(places.second.as_ref().unwrap()), json!({ "own": "noh" }), "{begins_with}");
 
             // Both change something before anything is noted.
@@ -795,7 +801,7 @@ mod tests {
 
             // What a side changed last is kept when the side goes.
             typed(places.second.as_mut().unwrap(), json!({ "own": "noh" }));
-            places.beside(None);
+            places.beside(&mut app, None);
             let stored = places.stored_value();
             assert_eq!(stored["work"]["proof.texts"], json!({ "own": "nono" }), "{begins_with}");
             let again = Places::of(Arrangement::read(&json!({ "first": { "place": "proof" } })), Setups::read(&stored));

@@ -96,7 +96,7 @@ fn a_press_selects_the_image_and_a_drag_moves_it_in_one_undo_step() {
 
     let before = undo_steps(&app);
     click_drag(&mut app, (20.0, 20.0), (60.0, 40.0), Modifiers::NONE);
-    assert!(is_selected(&app) && app.tools.selection.is_empty());
+    assert!(is_selected(&app) && app.view.selected().selection.is_empty());
     assert!(app.tools.view.images.selected.is_some());
     let info = image_info(&mut app);
     assert_eq!((info["x"].as_f64(), info["y"].as_f64()), (Some(40.0), Some(20.0)), "{info}");
@@ -145,7 +145,7 @@ fn arrows_move_the_selected_image_and_delete_removes_it() {
     assert!(apply::input(&mut app, ToolInput::Key(KeyEvent::press(Key::Delete, Modifiers::NONE))).is_empty());
     app.drain();
     assert!(image_info(&mut app).is_null());
-    assert!(app.tools.view.images.placed.is_empty() && !app.tools.image);
+    assert!(app.tools.view.images.placed.is_empty() && !app.view.selected().image);
     let _ = std::fs::remove_dir_all(dir);
 }
 
@@ -156,7 +156,7 @@ fn a_selected_image_supplies_the_menu_rows_of_the_commands_that_take_it() {
     pointer(&mut app, PointerKind::Down, 20.0, 20.0, Modifiers::NONE);
     pointer(&mut app, PointerKind::Up, 20.0, 20.0, Modifiers::NONE);
     app.drain();
-    assert!(is_selected(&app) && app.tools.selection.is_empty());
+    assert!(is_selected(&app) && app.view.selected().selection.is_empty());
     let greyed = crate::app::menu_states::greyed(&app);
     let takes_image: Vec<&str> = greyed
         .iter()

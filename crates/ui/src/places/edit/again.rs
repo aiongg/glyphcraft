@@ -7,6 +7,7 @@ use craft::ui::runtime::env::Env;
 use egui::{Align2, Rect, Ui, pos2, vec2};
 
 use super::Canvas;
+use super::texts::Spot;
 use crate::places::PlaceCx;
 use crate::places::kit::panel::{Button, one};
 use crate::places::kit::text::lay_in;
@@ -35,15 +36,15 @@ impl Canvas {
     /// The glyph that was selected last, while none is.
     pub fn last_glyph(&self, cx: &PlaceCx<'_>) -> Option<Arc<str>> {
         let name = &cx.glyph;
-        (self.held.is_none() && cx.view.doc.font.glyph(name).is_some()).then(|| Arc::clone(name))
+        (self.mine.held().is_none() && cx.view.doc.font.glyph(name).is_some()).then(|| Arc::clone(name))
     }
 
     /// Selects the last glyph again, where it was or else where a line has it; one that no line has any more gets a line.
     /// `false` when there is none, or one is selected.
     pub fn select_again(&mut self, cx: &mut PlaceCx<'_>) -> bool {
         let Some(name) = self.last_glyph(cx) else { return false };
-        let there =
-            self.was.filter(|spot| self.laid.find(*spot).and_then(|(l, i)| self.laid.lines.get(l)?.letters.get(i)).is_some_and(|l| l.name == name));
+        let is = |spot: &Spot| self.laid.find(*spot).and_then(|(l, i)| self.laid.lines.get(l)?.letters.get(i)).is_some_and(|l| l.name == name);
+        let there = self.mine.was().filter(is);
         if let Some(spot) = there {
             self.hold(spot, cx);
             self.reveal_held();

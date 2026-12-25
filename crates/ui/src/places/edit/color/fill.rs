@@ -255,11 +255,11 @@ impl Colors {
     pub fn fill(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
         let look = Look::of(ui);
         let Some(here) = self.here(cx, look) else { return };
-        if cx.old_window().view.edit_background {
+        if cx.old_window().view.edits_background() {
             return;
         }
         let Some(layer) = here.shown(cx).filter(|l| matches!(kinds::kind(l), Some(ColorLayerKind::FullColor))) else { return };
-        let mut selected = selected_paths(&cx.old_window().tools.selection);
+        let mut selected = selected_paths(&cx.old_window().view.selected().selection);
         selected.retain(|i| attrs_of(layer, *i).is_some());
         let Some(first) = selected.first().and_then(|i| attrs_of(layer, *i)) else { return };
         // The same shapes in the weights that have them.

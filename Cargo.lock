@@ -3927,10 +3927,23 @@ dependencies = [
  "glyphcraft-spacing",
  "glyphcraft-textlayout",
  "glyphcraft-tools",
+ "glyphcraft-window",
  "log",
  "serde",
  "serde_json",
  "unicode-normalization",
+]
+
+[[package]]
+name = "glyphcraft-window"
+version = "0.1.0-alpha.1"
+dependencies = [
+ "glyphcraft-components",
+ "glyphcraft-geom",
+ "glyphcraft-model",
+ "glyphcraft-textlayout",
+ "glyphcraft-tools",
+ "serde_json",
 ]
 
 [[package]]

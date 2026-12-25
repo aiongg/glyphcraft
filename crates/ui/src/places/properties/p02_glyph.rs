@@ -237,7 +237,7 @@ fn layer_of<'f>(doc: &'f Doc, glyph: &'f Glyph, on_canvas: bool, cx: &mut PlaceC
         if is_between(cx) {
             return None;
         }
-        return masters::shown_layer(&doc.font, &cx.old_window().view.layers, glyph);
+        return masters::shown_layer(&doc.font, cx.old_window().view.tab(), glyph);
     }
     let nearest = cx.view.weight().and_then(|weight| weight.nearest()).and_then(|master| glyph.layer(master));
     nearest.or_else(|| glyph.layers.first())

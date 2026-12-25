@@ -321,7 +321,7 @@ impl Layers {
         self.shape = None;
         self.turned.clear();
         (self.new, self.selected, self.renaming, self.dragged, self.users) = (None, None, None, None, None);
-        if !first && cx.old_window().view.edit_background {
+        if !first && cx.old_window().view.edits_background() {
             cx.fire(CommandRef::with_params("path.editBackground", json!({ "on": false })));
         }
     }
@@ -337,7 +337,7 @@ impl Layers {
             self.behind.reread();
         }
         // What is selected on the canvas shows in Properties instead of a row.
-        if !cx.old_window().tools.selection.is_empty() {
+        if !cx.old_window().view.selected().selection.is_empty() {
             self.selected = None;
         }
         if self.selected.as_ref().is_some_and(|row| !self.stands(cx, row)) {
@@ -353,14 +353,14 @@ impl Layers {
             self.rows.retain(|row| act::layer_of(row, master).is_none_or(there));
             // A locked shape, which only its row shows as selected, gives way to what is selected on the canvas.
             let locked = |row: &Key| matches!(row, Key::Shape(..)) && act::is_locked(glyph, master, "", row);
-            if self.shape.as_ref().is_some_and(locked) && !cx.old_window().tools.selection.is_empty() {
+            if self.shape.as_ref().is_some_and(locked) && !cx.old_window().view.selected().selection.is_empty() {
                 self.shape = None;
             }
             // Nor do the rows a message lit stay once the canvas selects something or shows another layer: what one presses then,
             // such as the trash can, is for that.
             if let Some((layer, been)) = &mut self.led {
                 let on = shown(&font, cx, glyph).as_deref() == Some(layer.as_str());
-                if !cx.old_window().tools.selection.is_empty() || !there(layer) || (*been && !on) {
+                if !cx.old_window().view.selected().selection.is_empty() || !there(layer) || (*been && !on) {
                     self.rows.retain(|row| !matches!(row, Key::Shape(..)));
                     self.led = None;
                 } else {
@@ -585,7 +585,7 @@ pub(super) fn name_of(layer: &Layer) -> &str {
 
 /// The id of the drawing the canvas shows for `glyph`.
 pub(super) fn shown(font: &Font, cx: &mut PlaceCx<'_>, glyph: &Glyph) -> Option<String> {
-    masters::shown_layer(font, &cx.old_window().view.layers, glyph).map(|l| l.id.clone())
+    masters::shown_layer(font, cx.old_window().view.tab(), glyph).map(|l| l.id.clone())
 }
 
 /// What one draws on in place of the glyph, when that is something in its background.
@@ -598,17 +598,17 @@ pub enum DrawsOn {
 }
 
 pub fn draws_behind(cx: &mut PlaceCx<'_>) -> Option<DrawsOn> {
-    if cx.old_window().view.edit_background {
+    if cx.old_window().view.edits_background() {
         return Some(DrawsOn::Outline);
     }
     let font = Arc::clone(&cx.view.doc.font);
     let glyph = font.glyph(&cx.glyph)?;
-    let shown = masters::shown_layer(&font, &cx.old_window().view.layers, glyph)?;
+    let shown = masters::shown_layer(&font, cx.old_window().view.tab(), glyph)?;
     is_drawing_layer(shown).then_some(DrawsOn::Layer)
 }
 
 pub(super) fn edit_sketch(cx: &mut PlaceCx<'_>, on: bool) {
-    if cx.old_window().view.edit_background != on {
+    if cx.old_window().view.edits_background() != on {
         cx.fire(CommandRef::with_params("path.editBackground", json!({ "on": on })));
     }
 }

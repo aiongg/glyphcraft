@@ -12,8 +12,9 @@ use glyphcraft_engine::color::AssetStore;
 use glyphcraft_engine::components::placed::{At, stands_alone};
 use glyphcraft_model::attach::used_glyph;
 use glyphcraft_model::{Font, Glyph, Node, Path, Shape};
+use glyphcraft_window::part::{Host, Part, walk};
 
-use super::{Asked, Host, Part, walk};
+use super::bar;
 use crate::canvas::color::{ColorArt, paint as color_paint, swatch};
 use crate::places::PlaceCx;
 use crate::places::edit::color::UNDER;
@@ -21,7 +22,7 @@ use crate::places::edit::outline::AIM;
 use crate::places::edit::{Canvas, NEAR};
 use crate::places::shared::ink::Ink;
 use crate::places::shared::store::Drawn;
-use crate::places::tokens::Look;
+use crate::places::tokens::{Look, gap};
 
 /// What is opened comes so near that its longer side has at least this many points on the screen.
 const CLOSE: f64 = 150.0;
@@ -39,8 +40,6 @@ struct Key {
     root: Arc<str>,
     master: String,
     part: Part,
-    /// Which of its levels show alone.
-    alone: Vec<bool>,
     /// The text shows its letters without colors.
     black: bool,
 }
@@ -156,12 +155,12 @@ impl Canvas {
     }
 
     fn around(&mut self, before: Option<Around>, cx: &mut PlaceCx<'_>) -> Option<Around> {
-        let part = self.part.clone()?;
+        let part = self.mine.part().cloned()?;
         let (line, letter) = self.held()?;
         let (root, master, width) = (Arc::clone(&letter.name), line.view.weight()?.drawn.clone()?, letter.drawn.width);
-        let black = self.stack.get(line.text).is_some_and(|text| text.black);
+        let black = self.texts().get(line.text).is_some_and(|text| text.black);
         let art = self.layers.color.art();
-        let key = Key { turn: art.turn(), root, master, part, alone: self.part_view.alone.clone(), black };
+        let key = Key { turn: art.turn(), root, master, part, black };
         if let Some(before) = before.as_ref()
             && before.key == key
         {
@@ -170,9 +169,9 @@ impl Canvas {
         let font = Arc::clone(&cx.view.doc.font);
         let assets: Arc<dyn AssetStore> = cx.old_window().session.files_seen();
         // Only this field is borrowed: the colors above are still in hand.
-        let asked = Asked { kept: &self.part_view.alone, data: None };
-        let way = walk(&key.part, &font, &key.root, &key.master, None, asked, &self.part_view.fits);
-        if way.steps.len() != key.part.steps.len() {
+        let fits = &self.part_view.fits;
+        let way = walk(&key.part, &font, &key.root, &key.master, &|glyph, layer| fits.of(&font, glyph, layer));
+        if way.steps.len() != key.part.steps().len() {
             // Halfway through a drag, or emptied to be drawn again, a serif may fit nowhere: the letter stays as it was shown.
             let kept = cx.old_window().tools.changes() || self.keeps_place();
             return before.filter(|_| kept);
@@ -226,7 +225,8 @@ impl Canvas {
     }
 
     /// Comes near to what was opened, around its middle, until its longer side is [`CLOSE`] and points and handles show; larger
-    /// already, it only comes into view. Where nothing is drawn yet one comes near to the letter.
+    /// already, it only comes into view. Either way it goes under the bar with its name. Where nothing is drawn yet one comes near to
+    /// the letter.
     pub(super) fn come_near(&mut self, cx: &PlaceCx<'_>) {
         let area = self.open_area(cx);
         let Some((area, points)) = area.zip(self.held().map(|(line, _)| self.points(line))) else {
@@ -242,6 +242,23 @@ impl Canvas {
             self.zoomed = self.eye.zoom;
         }
         self.reveal(area);
+        self.clear_of_bar(area);
+    }
+
+    /// Moves the view down until the bar covers nothing of `area`, but no further than its lower end stays in view. The glyph that
+    /// shows alone goes along.
+    fn clear_of_bar(&mut self, area: Area) {
+        // Texts that were just opened get a view of their own.
+        let (desk, on_screen) = (self.desk(), self.on_screen(area));
+        if self.fresh.is_some() || !desk.is_positive() {
+            return;
+        }
+        let over = desk.top() + bar::reach() + gap::S - on_screen.top();
+        let left = desk.bottom() - self.covered - gap::S - on_screen.bottom();
+        let by = f64::from(over.min(left)) / self.eye.zoom;
+        if by.is_finite() && by > 0.0 {
+            self.eye.at.y -= by;
+        }
     }
 }
 

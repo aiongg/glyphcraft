@@ -27,7 +27,6 @@ use crate::canvas::tools::ToolInput;
 use crate::canvas::tools::tokens::ToolTokens;
 use crate::places::edit::drawing::{Draw, is_select, on_image, select_tool, selects, takes_press};
 use crate::places::kit::{self, Icon};
-use crate::places::shared::stand::Stand;
 use crate::places::shared::store::WeightKey;
 use crate::places::shared::weights::Weight;
 use crate::places::tokens::{Look, font, gap, size};
@@ -165,7 +164,7 @@ fn is_drawn(ui: &Ui, letter: &str, cx: &mut PlaceCx<'_>) -> bool {
     let far = |weight: &Weight| (weight.along - held.along).abs();
     let near = doc.weights.iter().enumerate().filter(|(_, weight)| has(weight)).min_by(|a, b| far(a.1).total_cmp(&far(b.1)));
     if let Some((_, weight)) = near {
-        cx.move_to(Stand::of(weight));
+        cx.move_to(weight.stand());
         ui.ctx().request_repaint();
     }
     false
@@ -238,7 +237,7 @@ impl Outline {
             self.parts = None;
             return;
         };
-        let now = &cx.old_window().tools.selection;
+        let now = &cx.old_window().view.selected().selection;
         let known = self.parts.as_ref().filter(|(spot, ..)| *spot == held);
         if known.is_some_and(|(_, before, _)| before == now) {
             return;

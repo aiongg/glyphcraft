@@ -44,7 +44,7 @@ pub fn fired(app: &mut GlyphCraftApp, command: &CommandRef) -> Option<Result<Vec
             Ok(if command.id == "edit.cut" { remove(app, false).into_iter().collect() } else { Vec::new() })
         }
         "edit.delete" => Ok(remove(app, true).into_iter().collect()),
-        "edit.selectAll" => Ok(vec![shell("editView.setCursor", json!({"index": app.view.text.text.len(), "anchor": 0}))]),
+        "edit.selectAll" => Ok(vec![shell("editView.setCursor", json!({"index": app.view.tab().text.len(), "anchor": 0}))]),
         "edit.paste" => match command.params.get("text").and_then(Value::as_str) {
             Some(text) => paste(text).map(|m| m.into_iter().collect()),
             None => {
@@ -60,21 +60,21 @@ pub fn fired(app: &mut GlyphCraftApp, command: &CommandRef) -> Option<Result<Vec
 
 /// The selected items as clipboard text; `None` when nothing is selected.
 pub fn selected_text(app: &GlyphCraftApp) -> Option<String> {
-    let state = &app.view.text;
+    let shown = &app.view.tab().text;
     let font = app.session.font().ok()?;
-    let items = state.text.items().get(state.text.selection())?.to_vec();
+    let items = shown.items().get(shown.selection())?.to_vec();
     if items.is_empty() {
         return None;
     }
     let mut text = Text::new();
     text.replace(0..0, items).ok()?;
-    text.set_current_glyph(state.current());
+    text.set_current_glyph(shown.current_glyph());
     Some(text.to_display_string(font))
 }
 
 /// The message that removes the selection; with nothing selected and `forward`, the item after the cursor.
 fn remove(app: &GlyphCraftApp, forward: bool) -> Option<Msg> {
-    let text = &app.view.text.text;
+    let text = &app.view.tab().text;
     let (selection, cursor, len) = (text.selection(), text.cursor(), text.len());
     let range = if !selection.is_empty() {
         selection

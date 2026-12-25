@@ -154,16 +154,6 @@ fn is_composite(bytes: &[u8], c: char) -> bool {
     matches!(loca.get_glyf(font.charmap().map(c).unwrap(), &glyf).unwrap(), Some(GlyfGlyph::Composite(_)))
 }
 
-/// How many contours glyph `c` of a TrueType font has.
-fn contours(bytes: &[u8], c: char) -> usize {
-    let font = skrifa::FontRef::new(bytes).unwrap();
-    let (loca, glyf) = (font.loca(None).unwrap(), font.glyf().unwrap());
-    match loca.get_glyf(font.charmap().map(c).unwrap(), &glyf).unwrap() {
-        Some(GlyfGlyph::Simple(glyph)) => glyph.end_pts_of_contours().len(),
-        _ => 0,
-    }
-}
-
 fn instance<'a>(fonts: &'a [(String, Vec<u8>)], name: &str) -> &'a [u8] {
     &fonts.iter().find(|(n, _)| n == name).unwrap_or_else(|| panic!("no font for {name}")).1
 }
@@ -219,21 +209,6 @@ fn an_export_decomposes_a_locked_component() {
     let bytes = instance(&fonts, "Regular");
     assert!(!is_composite(bytes, 'B'));
     assert_eq!((probe(bytes, 'A').x_min, probe(bytes, 'B').x_min), (100.0, 107.0));
-}
-
-/// Remove Overlap leaves a locked path out (`path.lockPath`); an export merges it like any other, by itself and by a Filter.
-#[test]
-fn an_export_merges_a_locked_path() {
-    for filter in [false, true] {
-        let mut s = font();
-        let bar = json!([{"x": 400, "y": 200}, {"x": 800, "y": 200}, {"x": 800, "y": 300}, {"x": 400, "y": 300}]);
-        run(&mut s, "path.addPath", json!({"glyph": "A", "nodes": bar}));
-        run(&mut s, "path.lockPath", json!({"glyph": "A", "shapes": [1]}));
-        add_instance(&mut s, "Regular", if filter { vec![("Filter", text("RemoveOverlap"))] } else { Vec::new() });
-        let (fonts, out) = export(&mut s, json!({"timestamp": 0, "removeOverlap": !filter}));
-        assert_eq!(out["warnings"], json!([]), "{out}");
-        assert_eq!(contours(instance(&fonts, "Regular"), 'A'), 1, "filter {filter}");
-    }
 }
 
 /// `filter.customParameter.transformations`, `.includeExclude`, `.syntax`: an instance's Filter

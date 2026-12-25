@@ -88,7 +88,7 @@ fn click(t: &mut TestApp, at: egui::Pos2) {
 
 fn place(t: &TestApp) -> (&'static str, String) {
     let places = t.app.places.as_ref().unwrap();
-    (places.first.place, places.glyph_of(false).to_string())
+    (places.first.place, places.glyph_of(&t.app.view.state, false).to_string())
 }
 
 /// The points of the first path of `glyph` at the first master.
@@ -194,7 +194,7 @@ fn an_anchor_is_chosen_in_the_pane() {
     t.ok("engine.execute", json!({"command": "anchor.add", "params": anchor}));
     t.frames(4);
     // The new one is selected, and its form shows.
-    assert!(t.app.tools.selection.anchors.contains("top"));
+    assert!(t.app.view.selected().selection.anchors.contains("top"));
     enter_in_pane(&mut t, "Horizontal position", "215");
     let font = t.app.session.font().unwrap();
     assert_eq!(font.glyph("o").unwrap().layer(&layer).unwrap().anchors[0].x, 215.0);
@@ -456,7 +456,7 @@ fn no_key_reaches_a_locked_path() {
     key(&mut t, "ArrowRight", json!({}));
     assert_eq!(left(&t), [before[0] + 2.0, before[1]], "after Select All");
     hold(&mut t, [Item::Point(1, 0)]);
-    assert!(t.app.tools.selection.is_empty(), "whoever selects it");
+    assert!(t.app.view.selected().selection.is_empty(), "whoever selects it");
     chord(&mut t, "a");
     key(&mut t, "Delete", json!({}));
     assert_eq!(left(&t), [before[1]]);
@@ -481,7 +481,7 @@ fn an_anchor_a_box_and_a_shape_are_dragged_on_the_paper() {
     assert_eq!(steps(&t), before + 1, "an anchor");
     let (from, to) = (on_screen(&t, -20.0, -40.0), on_screen(&t, 480.0, 540.0));
     drag(&mut t, from, to);
-    assert_eq!((t.app.tools.selection.points.len(), steps(&t)), (4, before + 1), "a box around the points");
+    assert_eq!((t.app.view.selected().selection.points.len(), steps(&t)), (4, before + 1), "a box around the points");
     key(&mut t, "o", json!({}));
     let (from, to) = (on_screen(&t, 100.0, 100.0), on_screen(&t, 300.0, 300.0));
     drag(&mut t, from, to);
@@ -573,7 +573,7 @@ fn layer(t: &TestApp, master: usize) -> &Layer {
 }
 
 fn hold(t: &mut TestApp, items: impl IntoIterator<Item = Item>) {
-    t.app.tools.selection = Selection::from_items(items);
+    t.app.select(Selection::from_items(items));
     t.frames(4);
 }
 
@@ -637,7 +637,8 @@ fn a_part_beside_another_is_freed_by_a_drag() {
     assert_eq!((now[1], steps(&t)), (was[1], before + 1));
 }
 
-/// An arrow does what a drag does: it moves a part beside others in its weight, and says why a held one stays.
+/// An arrow does what a drag does: it moves a part beside others in its weight, and says why a held one stays. One that is alone in
+/// its letter goes up and down by itself, and along the line once it is let go of.
 #[test]
 fn a_part_follows_the_arrows_as_it_follows_a_drag() {
     let mut t = high("n");
@@ -652,12 +653,15 @@ fn a_part_follows_the_arrows_as_it_follows_a_drag() {
     let (before, was) = (steps(&t), placed(&t, "alone", 0));
     hold(&mut t, [Item::Shape(0)]);
     key(&mut t, "ArrowUp", json!({}));
-    assert_eq!((placed(&t, "alone", 0), steps(&t)), (was, before));
+    let up = (was[0].0.0, was[0].0.1 + 1.0);
+    assert_eq!((placed(&t, "alone", 0), steps(&t)), ([(up, false), was[1]], before + 1));
+    key(&mut t, "ArrowRight", json!({}));
+    assert_eq!((placed(&t, "alone", 0), steps(&t)), ([(up, false), was[1]], before + 1));
     assert!(found(&mut t, "Placed automatically").is_some());
     press(&mut t, "Disable Automatic Alignment");
-    key(&mut t, "ArrowUp", json!({}));
+    key(&mut t, "ArrowRight", json!({}));
     let now = placed(&t, "alone", 0);
-    assert_eq!((now[0].0, now[1].0), ((was[0].0.0, was[0].0.1 + 1.0), was[1].0));
+    assert_eq!((now[0].0, now[1].0), ((up.0 + 1.0, up.1), was[1].0));
 }
 
 /// Edit All Masters, on or off, by its shortcut: with it the Select All Layers tool is in use.
@@ -728,7 +732,7 @@ fn a_part_beside_another_is_freed_only_where_it_is_moved() {
             edit_all_masters(&mut t, true);
             let was = placed(&t, "pair", 1);
             if by_arrow {
-                t.app.tools.selection = Selection::from_items([Item::Shape(1)]);
+                t.app.select(Selection::from_items([Item::Shape(1)]));
                 t.frames(2);
                 key(&mut t, "ArrowUp", json!({}));
             } else {
@@ -760,7 +764,7 @@ fn a_part_is_changed_and_deleted_in_both_weights() {
     key(&mut t, "Delete", json!({}));
     t.frames(2);
     assert_eq!((parts(&t), steps(&t)), ([vec![], vec![]], before + 2));
-    assert!([0, 1].iter().all(|w| layer(&t, *w).shapes.len() == 1) && t.app.tools.selection.is_empty());
+    assert!([0, 1].iter().all(|w| layer(&t, *w).shapes.len() == 1) && t.app.view.selected().selection.is_empty());
 }
 
 /// The words, the lists and the pictures of other weights draw a letter from one store.

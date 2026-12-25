@@ -90,7 +90,7 @@ impl Edit {
         let span = Span { text: line.text, row: line.row, items: letter.items.clone(), letters: vec![Arc::clone(&letter.name)] };
         let reply = cx.query(READ, &json!({ "glyph": made })).unwrap_or_default();
         let Some(form) = reply.get("alternate").and_then(Form::read) else { return false };
-        let items = self.canvas.stack.get(span.text).and_then(|text| text.items.items().get(span.items.clone())).map(<[Item]>::to_vec);
+        let items = self.canvas.texts().get(span.text).and_then(|text| text.items.items().get(span.items.clone())).map(<[Item]>::to_vec);
         let Some(items) = items else { return false };
         // A form that stands in the line by itself is no letter to the rule: the letter it is a form of takes its place.
         let apart = |it: &Item| matches!(it, Item::Glyph { name, .. } if span.letters.contains(name) && *name != form.of);
@@ -102,7 +102,7 @@ impl Edit {
         let done = Made { font, span, items, instead, before, step, features: shown, undone: false };
         self.canvas.stay_before((done.span.text, done.span.row), done.span.items.start);
         if let Some(new) = done.instead.clone() {
-            self.canvas.put_instead(done.span.text, done.span.items.clone(), new);
+            self.canvas.put_instead(done.span.text, done.span.items.clone(), new, cx);
         }
         self.show_ligature(&done, cx);
         self.ligatures.doubt = self.canvas.held_spot().map(|spot| Doubt { font, step, spot, made: Arc::from(made) });

@@ -262,6 +262,12 @@ impl<'a> Number<'a> {
         (part::INSET + sign + letter + wide(&self.value.map_or(MIXED.into(), |v| self.written(v))) + unit + chevron).ceil()
     }
 
+    /// Whether somebody types in the field that `ui` shows under this name.
+    pub fn types(&self, ui: &Ui) -> bool {
+        let id = ui.scope_id().with(("panel.number", key(ui, self.name)));
+        matches!(ui.data(|d| d.get_temp::<Phase>(id)), Some(Phase::Types { .. }))
+    }
+
     /// Shows it in `rect`.
     pub fn show(self, ui: &mut Ui, rect: Rect) -> Option<Turn<f64>> {
         self.show_text(ui, rect).0

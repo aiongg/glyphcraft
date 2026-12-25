@@ -95,14 +95,11 @@ fn guest_head(ui: &mut Ui, head: Rect, places: &mut Places, app: &mut GlyphCraft
         places.go(app, true, d.id, &serde_json::Value::Null);
     }
     if let Some(link) = link {
-        places.link(link);
-        if link && places.edits(false) && places.edits(true) {
-            places.pass_letter(app, false);
-        }
+        places.link(app, link);
     }
     if close {
         places.settle(app);
-        places.beside(None);
+        places.beside(app, None);
     }
 }
 

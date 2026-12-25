@@ -120,7 +120,7 @@ impl Draw {
                     }
                 }
                 if pull.at != At::Paper([x, y]) {
-                    let side = if cx.old_window().view.edit_background { "background" } else { "foreground" };
+                    let side = if cx.old_window().view.edits_background() { "background" } else { "foreground" };
                     let params = json!({
                         "glyph": &*cx.glyph, "layer": edited.layer, "side": side, "x": x, "y": y, "angle": pull.angle,
                     });
@@ -139,11 +139,11 @@ impl Draw {
         match self.guide.take().map(|p| p.at) {
             Some(At::Paper(_)) => {
                 cx.commit();
-                let tools = &mut cx.old_window().tools;
-                if super::peeks::selects(tools.toolbox.base_id()) {
+                let app = cx.old_window();
+                if super::peeks::selects(app.tools.toolbox.base_id()) {
                     // The Delete key takes it out again. Another tool keeps what it works on.
                     let guide = GuideRef { scope: GuideScope::Local, index: pull.index };
-                    tools.selection = Selection::from_items([Item::Guide(guide)]);
+                    app.select(Selection::from_items([Item::Guide(guide)]));
                 }
             }
             Some(At::Ruler) => cx.cancel(),
@@ -188,9 +188,6 @@ impl Draw {
                 cx.say(Env::of(ui).words::<DrawWords>().guide_locked.as_str());
             } else if let Some(from) = from.filter(|p| !self.over && room.contains(*p)) {
                 self.tell_part(from, cx);
-                if self.stays.is_none() && matches!(cx.old_window().tools.over, Over::Thing { locked: true }) {
-                    cx.say(Env::of(ui).words::<DrawWords>().locked.as_str());
-                }
             }
         }
     }

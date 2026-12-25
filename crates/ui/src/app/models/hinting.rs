@@ -83,7 +83,7 @@ pub fn project(model: &mut Tracked<Waterfall>, cx: &mut ProjectCx<'_>) {
         super::set(model, Waterfall { scale, ..Waterfall::default() });
         return;
     };
-    let master = cx.session.font().ok().and_then(|font| masters::current_master(font, &cx.view.layers)).map(|m| m.id.clone());
+    let master = cx.session.font().ok().and_then(|font| masters::current_master(font, cx.view.tab())).map(|m| m.id.clone());
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     (cx.session.active().map(|d| (d.id, d.revision)), &glyph, &master).hash(&mut hasher);
     let key = hasher.finish();
@@ -97,7 +97,7 @@ pub fn project(model: &mut Tracked<Waterfall>, cx: &mut ProjectCx<'_>) {
 /// Renders the rows of `glyph` in the current master.
 fn render(cx: &mut ProjectCx<'_>, glyph: &str) -> Result<Vec<WaterfallRow>, String> {
     let font = cx.session.font().map_err(|e| e.to_string())?;
-    let master = masters::current_master(font, &cx.view.layers).ok_or("the font has no master")?;
+    let master = masters::current_master(font, cx.view.tab()).ok_or("the font has no master")?;
     let (range, upm, instance) = (preview_range(font, master), f64::from(font.units_per_em), master.id.clone());
     if !(upm.is_finite() && upm > 0.0) {
         return Err("the font's units per em are not usable".into());

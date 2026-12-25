@@ -80,10 +80,10 @@ fn the_window_lists_what_stopped_an_export() {
     assert!(t.app.status.ends_with("nothing was written. Export Results lists 1 problem"), "{}", t.app.status);
     let text = t.app.view.export_results.text(|group| format!("{group:?}"));
     assert!(text.starts_with("Error\n  bad name: ") && text.contains("position 4"), "{text}");
-    let tabs = t.app.view.tabs.tabs.len();
+    let tabs = t.app.view.tabs().tabs().len();
     t.app.sent.push(reveal_msg(0));
     t.frames(2);
-    assert_eq!(t.app.view.tabs.tabs.len(), tabs + 1, "{}", t.app.status);
+    assert_eq!(t.app.view.tabs().tabs().len(), tabs + 1, "{}", t.app.status);
 
     t.app
         .session

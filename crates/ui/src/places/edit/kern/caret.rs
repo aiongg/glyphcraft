@@ -83,7 +83,7 @@ pub fn named(words: &KernKeyWords, id: &str, name: &str) -> Option<String> {
 
 /// The caret of the text in use; `None` while letters are selected.
 fn caret_of(canvas: &Canvas) -> Option<Caret> {
-    let text = canvas.stack.get(canvas.in_use()?)?;
+    let text = canvas.texts().get(canvas.in_use()?)?;
     text.items.selection().is_empty().then(|| (text.id, text.items.cursor()))
 }
 

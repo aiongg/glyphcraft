@@ -496,7 +496,7 @@ impl Weights {
         let of_master = fault.as_ref().is_some_and(|fault| doc.font.master(&fault.layer).is_ok());
         let several = of_master && {
             let held = Arc::clone(&cx.glyph);
-            let chosen = &cx.old_window().view.font_view.selected;
+            let chosen = cx.old_window().view.tabs().selected();
             chosen.len() > 1 && chosen.iter().any(|name| **name == *held)
         };
         let again = |how: &Again| match how {

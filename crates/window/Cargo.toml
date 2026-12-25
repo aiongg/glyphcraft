@@ -1,0 +1,19 @@
+[package]
+name = "glyphcraft-window"
+description = "GlyphCraft window state: what a window shows of each open font, the actions that change it, and the one function that applies them (L4)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+glyphcraft-components.workspace = true
+glyphcraft-geom.workspace = true
+glyphcraft-model.workspace = true
+glyphcraft-textlayout.workspace = true
+glyphcraft-tools.workspace = true
+serde_json.workspace = true

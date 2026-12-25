@@ -6,7 +6,7 @@ use serde_json::json;
 
 use super::ligature::{MAKE, WITH_PREVIOUS, row};
 use super::texts::RECORD;
-use crate::places::testing::{choose, chord, font, found, go, key, press, rect, said, steps};
+use crate::places::testing::{chord, font, found, go, key, pick_row, press, rect, said, steps};
 use crate::testing::TestApp;
 
 /// Edit over the letters n, o, h and H in two weights, at the first letter of `text`.
@@ -47,7 +47,7 @@ fn invoke(t: &mut TestApp, command: &str) {
 }
 
 fn held(t: &TestApp) -> String {
-    t.app.places.as_ref().unwrap().glyph_of(false).to_string()
+    t.app.places.as_ref().unwrap().glyph_of(&t.app.view.state, false).to_string()
 }
 
 fn has(t: &TestApp, glyph: &str) -> bool {
@@ -225,7 +225,12 @@ fn properties_switches_a_ligature_and_moves_it() {
     t.frames(4);
     assert_eq!((held(&t).as_str(), features(&t).len()), ("h_n.liga", 0));
     let before = steps(&t);
-    choose(&mut t, "Feature", "Discretionary");
+    // The section Features stands in the same panel.
+    let lists = t.ok("ui.elements", json!({"role": "comboBox", "prefix": "Feature"}));
+    let list = lists["elements"].as_array().unwrap().iter().find(|e| e["label"] == "Feature").unwrap()["id"].clone();
+    t.ok("ui.click", json!({"element": list}));
+    t.frames(4);
+    pick_row(&mut t, "Discretionary");
     t.frames(4);
     assert_eq!((held(&t).as_str(), steps(&t)), ("h_n", before + 1), "{}", t.app.status);
     assert_eq!(features(&t), ["dlig"], "it stays in view");

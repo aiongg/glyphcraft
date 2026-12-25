@@ -52,7 +52,7 @@ pub(super) fn value_at(canvas: &Canvas, line: &Line, gap: &Gap) -> Pos2 {
 impl Canvas {
     /// Whether the text of a line has its kerning turned off.
     pub(super) fn unkerned(&self, line: &Line) -> bool {
-        let text = self.stack.get(line.text);
+        let text = self.texts().get(line.text);
         text.is_some_and(|t| t.features_of(line.row).iter().any(|f| f == "-kern" || f == "kern=0"))
     }
 

@@ -137,7 +137,7 @@ fn counts(t: &mut TestApp, row: &str, count: usize) -> bool {
 }
 
 fn held(t: &TestApp) -> Arc<str> {
-    t.app.places.as_ref().unwrap().glyph_of(false)
+    t.app.places.as_ref().unwrap().glyph_of(&t.app.view.state, false)
 }
 
 /// Nobody is made to wait for minutes, or to lose the window for want of memory, by opening the panel. The held letter
@@ -211,6 +211,8 @@ fn checks_opens_at_the_held_glyph_when_it_has_a_fault() {
     // The faults are known a little later: they are looked for away from the window.
     let reopened = |t: &mut TestApp, count: usize| {
         toggle(t, false);
+        // The panel beside its icon shows until it has faded out.
+        t.frames(30);
         toggle(t, true);
         counts(t, FAULT, count)
     };
@@ -364,7 +366,7 @@ fn ring_at_a_kink(beside: Option<[Path; 2]>) -> bool {
     let first = t.ok("ui.inspect", json!({}))["places"]["first"].clone();
     assert_eq!((&first["place"], &first["glyph"]), (&json!("weights"), &json!("o")), "{first}");
     let slot = &t.app.places.as_ref().unwrap();
-    let view = slot.view_of(false).unwrap();
+    let view = slot.view_of(&t.app.view.state, false).unwrap();
     let held = view.weight().unwrap();
     assert_eq!(held.location, [500.0], "halfway from 100 to 900");
     t.frames.record_paint();

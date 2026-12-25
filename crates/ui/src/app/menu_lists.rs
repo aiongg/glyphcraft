@@ -74,7 +74,7 @@ fn edited_glyph(app: &GlyphCraftApp) -> Option<String> {
 
 /// Whether the edit view has a glyph before the current one, the pair `kerning.stepGroupMember` changes.
 fn has_pair(app: &GlyphCraftApp) -> bool {
-    let text = &app.view.text;
+    let text = &app.view.tab().text;
     let before = text.edited_index().and_then(|current| current.checked_sub(1).map(|left| (left, current)));
     !app.font_view_shows() && before.is_some_and(|(left, right)| text.item_glyph(left).is_some() && text.item_glyph(right).is_some())
 }

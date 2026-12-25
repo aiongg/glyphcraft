@@ -1,18 +1,19 @@
-//! The master the edit view draws in, the active layer and the Layers panel's own state: `layers.select` (a click
+//! The master the live tab draws in, the active layer and the Layers panel's own state: `layers.select` (a click
 //! on a row of the Layers panel), `view.selectMaster` (a master icon), the panel's two filters and
 //! `layers.editSpecialLayerSettings`, which opens the editor of a special layer (`dialogs::interp::special`).
 //!
-//! Every glyph is drawn in the current master; `layers.select` shows single glyphs in another layer (another
-//! master's, or a backup). The shown glyph's layer is the active layer: the canvas draws it and the tools edit it.
+//! Every glyph is drawn in the current master ([`Tab::master`]); `layers.select` shows single glyphs in another layer (another
+//! master's, or a backup; [`Tab::layers`]). The shown glyph's layer is the active layer: the canvas draws it and the tools edit it.
 //! The metric lines and zones are those of its master.
 //!
 //! An item of the edit view's text can have its own layer (`edit.showAllMasters`). While such an item is the edited
 //! one, its layer is the active layer, and the Layers panel and the master icons change that item alone.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 
 use craft::ui::runtime::commands::CommandRef;
 use glyphcraft_engine::model::{Font, Glyph, Layer, Master};
+use glyphcraft_window::tabs::{Tab, TabAct};
 use serde_json::{Map, Value, json};
 
 use super::commands::{Module, UiCommand};
@@ -24,8 +25,6 @@ pub const MODULE: Module = Module { commands: COMMANDS, run };
 
 /// Most glyphs one `layers.select` names.
 const MAX_GLYPHS: usize = 4096;
-/// Most picked layers whose master is kept.
-const MAX_HOMES: usize = 100_000;
 
 const COMMANDS: &[UiCommand] = &[
     UiCommand {
@@ -51,20 +50,9 @@ const COMMANDS: &[UiCommand] = &[
     },
 ];
 
-/// The Layers panel's and the master switcher's view state.
+/// What the Layers panel lists, for every tab.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct LayersView {
-    /// The master every glyph is drawn in; `None` or an id the font lacks: the first master.
-    pub master: Option<String>,
-    /// The layer single glyphs are shown in instead of their layer of `master`, by glyph name.
-    pub layers: BTreeMap<String, String>,
-    /// The glyph and the own layer of the edited text item, when it has one; `canvas::text::sync_layer` keeps it.
-    pub item: Option<(String, String)>,
-    /// The master of each layer that was picked and is no master layer, by layer id: the layer a glyph shows once the
-    /// picked one is deleted.
-    pub homes: BTreeMap<String, String>,
-    /// The selected rows of the Layers panel; empty selects the active layer's row.
-    pub selection: Vec<String>,
     /// "Only Show Layers from Current Master".
     pub current_master_only: bool,
     /// "Hide Backup Layers".
@@ -74,51 +62,40 @@ pub struct LayersView {
 }
 
 /// The master glyphs are drawn in: the picked one, else the first.
-pub fn current_master<'f>(font: &'f Font, view: &LayersView) -> Option<&'f Master> {
-    view.master.as_deref().and_then(|id| font.masters.iter().find(|m| m.id == id)).or_else(|| font.masters.first())
+pub fn current_master<'f>(font: &'f Font, tab: &Tab) -> Option<&'f Master> {
+    tab.current_master(font)
 }
 
 /// The id of [`current_master`]: the master the glyph panels, Font View and the Space Center draw in.
-pub fn current_master_id(font: &Font, view: &LayersView) -> Option<String> {
-    current_master(font, view).map(|m| m.id.clone())
+pub fn current_master_id(font: &Font, tab: &Tab) -> Option<String> {
+    current_master(font, tab).map(|m| m.id.clone())
 }
 
 /// The layer `glyph` is shown in: the edited text item's own, else [`base_layer`].
-pub fn shown_layer<'f>(font: &'f Font, view: &LayersView, glyph: &'f Glyph) -> Option<&'f Layer> {
-    if let Some((name, id)) = &view.item
-        && *name == glyph.name
-        && let Some(layer) = glyph.layers.iter().find(|l| l.id == *id)
-    {
-        return Some(layer);
-    }
-    base_layer(font, view, glyph)
+pub fn shown_layer<'f>(font: &'f Font, tab: &Tab, glyph: &'f Glyph) -> Option<&'f Layer> {
+    tab.shown_layer(font, glyph)
 }
 
 /// The layer `glyph` is shown in where no text item has its own: the one picked for it, else its layer of the current
 /// master.
-pub fn base_layer<'f>(font: &'f Font, view: &LayersView, glyph: &'f Glyph) -> Option<&'f Layer> {
-    if let Some(id) = view.layers.get(&glyph.name)
-        && let Some(layer) = glyph.layers.iter().find(|l| l.id == *id)
-    {
-        return Some(layer);
-    }
-    glyph.layer(&current_master(font, view)?.id)
+pub fn base_layer<'f>(font: &'f Font, tab: &Tab, glyph: &'f Glyph) -> Option<&'f Layer> {
+    tab.base_layer(font, glyph)
 }
 
 /// The master `layer` belongs to, else the current master.
-pub fn layer_master<'f>(font: &'f Font, view: &LayersView, layer: &Layer) -> Option<&'f Master> {
-    font.masters.iter().find(|m| m.id == layer.master).or_else(|| current_master(font, view))
+pub fn layer_master<'f>(font: &'f Font, tab: &Tab, layer: &Layer) -> Option<&'f Master> {
+    font.masters.iter().find(|m| m.id == layer.master).or_else(|| current_master(font, tab))
 }
 
 /// The glyph the glyph panels show and their commands act on: in the edit view the glyph the canvas draws (the shown
 /// one, else the font's first); with Font View in front its one selected glyph, and none while it has several or no
 /// glyphs selected.
 pub fn shown_glyph<'f>(font: &'f Font, view: &ViewState) -> Option<&'f Glyph> {
-    if view.tabs.font_view_shows() {
-        let [name] = view.font_view.selected.as_slice() else { return None };
+    if view.tabs().font_view_shows() {
+        let [name] = view.tabs().selected() else { return None };
         return font.glyph(name).map(|g| &**g);
     }
-    view.glyph.as_deref().and_then(|name| font.glyph(name)).or_else(|| font.glyphs.first()).map(|g| &**g)
+    view.tab().shown_glyph(font)
 }
 
 /// The glyphs the Layers panel lists the layers of: the selected ones in Font View, those of the text selection, else
@@ -134,17 +111,17 @@ pub fn panel_glyphs(font: &Font, view: &ViewState) -> Vec<String> {
 /// View in front the glyph's layer of the current master, which its cell draws.
 pub fn panel_layer<'f>(font: &'f Font, view: &ViewState) -> Option<&'f Layer> {
     let glyph = shown_glyph(font, view)?;
-    if view.tabs.font_view_shows() {
-        return glyph.layer(&current_master(font, &view.layers)?.id);
+    if view.tabs().font_view_shows() {
+        return glyph.layer(&current_master(font, view.tab())?.id);
     }
-    shown_layer(font, &view.layers, glyph)
+    shown_layer(font, view.tab(), glyph)
 }
 
 /// The master of [`panel_layer`], else the current master.
 pub fn panel_master<'f>(font: &'f Font, view: &ViewState) -> Option<&'f Master> {
     match panel_layer(font, view) {
-        Some(layer) => layer_master(font, &view.layers, layer),
-        None => current_master(font, &view.layers),
+        Some(layer) => layer_master(font, view.tab(), layer),
+        None => current_master(font, view.tab()),
     }
 }
 
@@ -201,7 +178,7 @@ fn select_layer(app: &mut GlyphCraftApp, params: &Value) -> Result<(), String> {
         Some(other) => return Err(format!("`extend` must be \"range\" or \"toggle\", got \"{other}\"")),
     };
     let font = app.session.font().map_err(|e| e.to_string())?;
-    let font_view = app.view.tabs.font_view_shows();
+    let font_view = app.view.tabs().font_view_shows();
     let panel = panel_glyphs(font, &app.view);
     let given: Option<Vec<String>> = match params.get("glyphs") {
         None | Some(Value::Null) => None,
@@ -235,23 +212,22 @@ fn select_layer(app: &mut GlyphCraftApp, params: &Value) -> Result<(), String> {
             return Err(format!("glyph `{name}` has no layer `{id}`"));
         }
     }
-    let mut next = app.view.layers.clone();
-    // The layers items of the text with a layer of their own take.
-    let mut own: Vec<(usize, String)> = Vec::new();
+    // The selected rows, the glyphs that show in another layer, and the items of the text that take one of their own.
+    let mut rows = Some(vec![layer.clone()]);
+    let mut layers: Vec<(String, Option<String>)> = Vec::new();
+    let mut own: Vec<(usize, Option<String>)> = Vec::new();
     match extend {
         // In Font View the cells draw the current master: a click picks the row the buttons act on.
-        None if font_view && given.is_none() => next.selection = vec![layer],
+        None if font_view && given.is_none() => {}
         None => {
-            let master = current_master(font, &app.view.layers).map(|m| m.id.clone());
-            let edited = next.item.as_ref().filter(|_| !font_view).map(|(glyph, _)| glyph.clone());
-            let shown = if font_view { None } else { shown_glyph(font, &app.view).map(|g| g.name.clone()) };
-            let text = &app.view.text;
+            let shown = if font_view { None } else { shown_glyph(font, &app.view) };
+            let text = &app.view.tab().text;
             // With a text selection, those of its items that have a layer of their own, and the glyphs of the rest.
             let mut items: HashMap<&str, Vec<usize>> = HashMap::new();
             let mut free: HashSet<&str> = HashSet::new();
             if given.is_none() && !crate::app::targets::chosen_glyphs(font, &app.view).is_empty() {
-                for index in text.text.selection() {
-                    match (text.item_glyph(index), text.text.layer(index)) {
+                for index in text.selection() {
+                    match (text.item_glyph(index), text.layer(index)) {
                         (Some(glyph), Some(_)) => items.entry(glyph).or_default().push(index),
                         (Some(glyph), None) => {
                             free.insert(glyph);
@@ -259,98 +235,58 @@ fn select_layer(app: &mut GlyphCraftApp, params: &Value) -> Result<(), String> {
                         (None, _) => {}
                     }
                 }
-            } else if let Some((index, glyph)) = text.edited_index().filter(|_| edited.is_some()).and_then(|i| Some((i, text.item_glyph(i)?))) {
-                items.insert(glyph, vec![index]);
+            } else if let Some((name, index)) = app.view.tab().item_with_layer(font).filter(|_| !font_view) {
+                items.insert(name, vec![index]);
             }
             for (name, id) in &picks {
-                let Some(l) = font.glyph(name).and_then(|g| g.layers.iter().find(|l| l.id == *id)) else { continue };
-                if !l.is_master_layer() && next.homes.len() < MAX_HOMES {
-                    next.homes.insert(id.clone(), l.master.clone());
-                }
                 if let Some(indexes) = items.get(name.as_str()) {
-                    own.extend(indexes.iter().map(|i| (*i, id.clone())));
+                    own.extend(indexes.iter().map(|i| (*i, Some(id.clone()))));
                     if !free.contains(name.as_str()) {
                         continue;
                     }
                 }
-                if l.is_master_layer() && master.as_deref() == Some(l.master.as_str()) {
-                    next.layers.remove(name);
-                } else {
-                    next.layers.insert(name.clone(), id.clone());
-                }
+                layers.push((name.clone(), Some(id.clone())));
             }
-            if given.is_none() || shown.is_some_and(|shown| picks.iter().any(|(name, _)| *name == shown)) {
-                next.selection = vec![layer];
+            if given.is_some() && !shown.is_some_and(|shown| picks.iter().any(|(name, _)| *name == shown.name)) {
+                rows = None;
             }
         }
         Some(Extend::Toggle) => {
+            let mut now = app.view.tab().rows.clone();
             // As the panel shows it: a row the filters hide is not selected.
-            if let Some((rows, active)) = model::shown_rows(&mut app.session, &app.view) {
-                let shown = |id: &String| rows.iter().any(|r| r.id == *id);
-                next.selection.retain(shown);
-                if next.selection.is_empty() {
-                    next.selection.extend(active.filter(shown));
+            if let Some((listed, active)) = model::shown_rows(&mut app.session, &app.view) {
+                let shown = |id: &String| listed.iter().any(|r| r.id == *id);
+                now.retain(shown);
+                if now.is_empty() {
+                    now.extend(active.filter(shown));
                 }
             }
-            match next.selection.iter().position(|l| *l == layer) {
+            match now.iter().position(|l| *l == layer) {
                 Some(at) => {
-                    next.selection.remove(at);
+                    now.remove(at);
                 }
-                None => next.selection.push(layer),
+                None => now.push(layer),
             }
+            rows = Some(now);
         }
         Some(Extend::Range) => {
-            let (rows, active) = model::shown_rows(&mut app.session, &app.view).ok_or("no glyph is shown")?;
-            let to = rows.iter().position(|r| r.id == layer).ok_or_else(|| format!("layer `{layer}` is not listed in the Layers panel"))?;
-            let from = active.and_then(|a| rows.iter().position(|r| r.id == a)).unwrap_or(to);
+            let (listed, active) = model::shown_rows(&mut app.session, &app.view).ok_or("no glyph is shown")?;
+            let to = listed.iter().position(|r| r.id == layer).ok_or_else(|| format!("layer `{layer}` is not listed in the Layers panel"))?;
+            let from = active.and_then(|a| listed.iter().position(|r| r.id == a)).unwrap_or(to);
             let (lo, hi) = (from.min(to), from.max(to));
-            next.selection = rows.get(lo..=hi).unwrap_or_default().iter().map(|r| r.id.clone()).collect();
+            rows = Some(listed.get(lo..=hi).unwrap_or_default().iter().map(|r| r.id.clone()).collect());
         }
     }
-    app.view.layers = next;
-    crate::canvas::text::set_item_layers(app, &own);
+    if let Some(rows) = rows {
+        app.tab(TabAct::Rows(rows));
+    }
+    if !layers.is_empty() {
+        app.tab(TabAct::Layers(layers));
+    }
+    if !own.is_empty() {
+        app.tab(TabAct::ItemLayers(own));
+    }
     Ok(())
-}
-
-/// Shows the master layer in place of a picked layer that is gone (`layers.delete`, an undo), for the glyphs and the text
-/// items that showed it.
-pub fn follow_deleted(app: &mut GlyphCraftApp) {
-    if app.view.layers.homes.is_empty() {
-        return;
-    }
-    let Ok(font) = app.session.font() else { return };
-    let view = &app.view;
-    let current = current_master(font, &view.layers).map(|m| m.id.as_str());
-    // The master layer glyph `name` shows in place of `id`: `None` while it has `id`, else the master, or none when the
-    // glyph has no layer of it.
-    let gone = |name: &str, id: &str| -> Option<Option<String>> {
-        let glyph = font.glyph(name)?;
-        let home = view.layers.homes.get(id).filter(|_| !glyph.layers.iter().any(|l| l.id == id))?;
-        Some(glyph.layer(home).map(|_| home.clone()))
-    };
-    let glyphs: Vec<(String, Option<String>)> = view
-        .layers
-        .layers
-        .iter()
-        .filter_map(|(name, id)| Some((name.clone(), gone(name, id)?.filter(|home| Some(home.as_str()) != current))))
-        .collect();
-    let text = &view.text;
-    let items: Vec<(usize, Option<String>)> =
-        (0..text.text.len()).filter_map(|index| Some((index, gone(text.item_glyph(index)?, text.text.layer(index)?)?))).collect();
-    if glyphs.is_empty() && items.is_empty() {
-        return;
-    }
-    for (name, home) in glyphs {
-        match home {
-            Some(home) => app.view.layers.layers.insert(name, home),
-            None => app.view.layers.layers.remove(&name),
-        };
-    }
-    for (index, home) in items {
-        app.view.text.text.set_layer(index, home.as_deref());
-    }
-    app.view.text.touch();
-    app.view_changed();
 }
 
 pub(crate) fn select_master(app: &mut GlyphCraftApp, params: &Value) -> Result<(), String> {
@@ -373,17 +309,7 @@ pub(crate) fn select_master(app: &mut GlyphCraftApp, params: &Value) -> Result<(
         _ => return Err("`master` must be an index, an id or a name".into()),
     };
     let id = master.id.clone();
-    // The edited item keeps a layer of its own while the glyph has one in the master.
-    // With Font View in front, the text item behind it is left alone.
-    let item = app.view.layers.item.as_ref().filter(|_| !app.view.tabs.font_view_shows());
-    let own = item.map(|(glyph, _)| font.glyph(glyph).is_some_and(|g| g.layer(&id).is_some()));
-    let view = &mut app.view.layers;
-    view.master = Some(id.clone());
-    view.layers.clear();
-    view.selection.clear();
-    if let Some(has) = own {
-        crate::canvas::text::set_item_layer(app, has.then_some(id.as_str()));
-    }
+    app.tab(TabAct::Master(id));
     Ok(())
 }
 
@@ -408,7 +334,7 @@ fn edit_special(app: &mut GlyphCraftApp, params: &Value) -> Result<(), String> {
         (None, Some(Value::Null) | None) => {
             let active = panel_layer(font, &app.view)
                 .filter(|l| glyph.layers.iter().any(|own| own.id == l.id))
-                .or_else(|| shown_layer(font, &app.view.layers, glyph));
+                .or_else(|| shown_layer(font, app.view.tab(), glyph));
             vec![active.ok_or_else(|| format!("glyph `{}` has no layer to edit: give `layer`", glyph.name))?.id.clone()]
         }
         (None, Some(_)) => return Err("`layers` must be a list of layer ids".into()),
@@ -424,8 +350,8 @@ fn edit_special(app: &mut GlyphCraftApp, params: &Value) -> Result<(), String> {
     let mut given = Map::new();
     given.insert("glyph".into(), json!(glyph.name));
     given.insert("layers".into(), json!(layers));
-    let selected = &app.view.font_view.selected;
-    if app.view.tabs.font_view_shows() && selected.len() > 1 && selected.len() <= MAX_GLYPHS && selected.contains(&glyph.name) {
+    let selected = app.view.tabs().selected();
+    if app.view.tabs().font_view_shows() && selected.len() > 1 && selected.len() <= MAX_GLYPHS && selected.contains(&glyph.name) {
         given.insert("glyphs".into(), json!(selected));
     }
     let dialog = match part {

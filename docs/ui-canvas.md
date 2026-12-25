@@ -7,6 +7,9 @@ Edit is the place where one types, draws, spaces and kerns on the same texts. Th
 - **A canvas is a stack of texts** from top to bottom. They never overlap. A text has lines (Return), a size, a line
   spacing (1 is the font's ascender to descender), a place on the axes, height lines on or off, features, a language and a
   direction. A row can have a place and features of its own (`Own`): Show All Masters, "without and with".
+- **The texts, the held letter, what is open in it, the line in use and what waits are in the state of the window**
+  (`crates/window/src/edit.rs`), for each font and side. The canvas reads its copy (`Canvas::mine`, `Canvas::texts`) and changes it by
+  `Canvas::act(cx, EditAct::…)` alone. The canvas itself has only how one looks at them: the view, what comes into it, one glyph alone.
 - **One letter is held** (`Canvas::held`), by what was typed (`Spot`), so it stays the same through edits and layout, also
   when its character goes to another glyph or to none. It is the letter open for drawing, the one Space moves, and Kern's
   gap is the one before it as one reads (`Line::gap_of`).
@@ -17,7 +20,7 @@ Edit is the place where one types, draws, spaces and kerns on the same texts. Th
   right for a line, for its letters, sides, kerning and heights. An index into `doc.weights` counts in the row of one place
   alone: compare weights by `View::key`. A new line, a copy, an offered text and the parts of a line that is broken in two stand
   where the line does that they come from; a line that is joined goes where the one over it stands. A master that is moved
-  on the axes takes the lines along that stand at it, and Undo brings them back (`Stack::carry`).
+  on the axes takes the lines along that stand at it, and Undo brings them back (`Action::Changed` in `crates/window`).
 - **A line moves only when somebody moves that line**: with the strip, the key of a master, a number at its label or in
   Properties (`Canvas::lead_line`), all of which end in `Canvas::move_to`. There is no way to lead all lines at once. Opening a
   letter, a pair or a word at a place moves none (below).
@@ -25,7 +28,7 @@ Edit is the place where one types, draws, spaces and kerns on the same texts. Th
   all of them. Where they differ, a row that stands at the new place is held instead, and without one the held row goes there
   (`Stack::move_to`). A drag counts at its end: until then the row shows the value and passes over the others
   (`Stack::drag_to`), so two rows never end at one place.
-- **The window stands where the line in use does** (`Canvas::tell`), in the same pass in which the line comes into use, and after
+- **The window stands where the line in use does** (`PlaceCx::stands`), in the same pass in which the line comes into use, and after
   Undo. The panels, Proof and Compare read `cx.view` and so the drawing of that line.
 - **One line is in use** (`Canvas::in_use`): that of the held letter, or with the caret. A band, an edge at the left and its
   label in the accent show it. (On the screen a text is called a line; Enter breaks it in two and Backspace at its beginning joins it to the one
@@ -686,15 +689,18 @@ click deselects everything.
 **An accent is edited where it stands** (`part.rs`). `component.editBaseGlyph` (a double click on a component, Info,
 Properties, Layers, Search) opens a mark, or a glyph that is neither exported nor encoded, over the letter that has it: é
 stays in its line and the canvas edits `acutecomb`. A component that is a letter and a Spacing Combining mark open as a
-letter of the text (`placed::opens` in `crates/components`). The letter lies pale around what
-is open (`part/around.rs`). A bar at the top names it, says "In 89 glyphs", which shows them in Glyphs, and has × to close
-(`part/bar.rs`). A component in what is open opens one level deeper. Escape, after the chosen points, the × and a double
-click beside lead back one level, to the view one came from and with the component selected. That view goes by where the letter
-stood in it (`Back`), so it finds the letter also when Undo gave the line another line spacing meanwhile. Beside is all but
-what is open and the black of the other letters: one click on that black opens the letter and leaves the view, one in its white
-or on a space does nothing. Text, Spacing, Kerning and Hint close all levels; Hand and Zoom keep them. Whatever closes a level
-goes back to that view (`Canvas::close_to`), also Next Glyph in Line, Undo and Delete Line, and what is held or in use then is in
-sight. Only the click on another letter leaves the view.
+letter of the text (`placed::opens` in `crates/components`). The letter lies pale around what is open (`part/around.rs`). A
+bar at the top of the canvas, in the middle, names it, says "In 89 glyphs", which shows them in Glyphs, and has × to close
+(`part/bar.rs`). It covers no control of a line: at its height a label shows only the fields that end before it, one
+somebody types in, and the grip and buttons it doesn't reach, and over one glyph alone it has the place of the row of
+glyphs. What opens at the upper edge comes down from under the bar as far as there is room for its lower end (`clear_of_bar`
+in `part/around.rs`); a scroll can still bring it there. A component in what is open opens one level deeper. Escape, after
+the chosen points, the × and a double click beside lead back one level, to the view one came from and with the component
+selected. That view goes by where the letter stood in it (`Back`), so it finds the letter also when Undo gave the line
+another line spacing meanwhile. Beside is all but what is open and the black of the other letters: one click on that black
+opens the letter and leaves the view, one in its white or on a space does nothing. Text, Spacing, Kerning and Hint close all
+levels; Hand and Zoom keep them. Whatever closes a level goes back to that view (`Canvas::close_to`), also Next Glyph in
+Line, Undo and Delete Line, and what is held or in use then is in sight. Only the click on another letter leaves the view.
 
 **So is a corner shape, a stroke end, a segment or a brush**, by `cornerComponent.editGlyph`, `segmentComponent.editGlyph` and
 `brush.editGlyph` (a double click on its line, Edit Shape in the context menu, Info, Search, for the first two kinds also Edit
@@ -708,7 +714,7 @@ fitted at all, and a component of an accent that is scaled to nothing. It is the
 only moved, so that its origin is at the node its hint names (`placed::stands_alone`). No letter shows and none takes a click
 (`Canvas::shows_shape_alone`); a cross marks the origin, and two short pale lines stand for the stem of a corner or a cap
 (`Foot` in `part/around.rs`). In place or alone is asked on opening and at each other weight, not while one draws
-(`PartView::alone`), so at another weight the view may change from one to the other and what is open stays open. A shape whose
+(`Part::is_alone`), so at another weight the view may change from one to the other and what is open stays open. A shape whose
 hint names no node opens as a letter of the text.
 
 **Below 120 px per em** on the screen (`AIM` in `outline/mod.rs`) the held letter is not open: it stays filled, with its
@@ -741,7 +747,7 @@ Properties or on a screen that is linked beside Edit, moves the line in use; on 
 instead of Edit, it moves none.
 
 What is outside the canvas asks with a `Wish` (`edit/asked.rs`): `Move` names the line it is meant for, `Bring` opens a letter
-at a place, `Follow` says that the linked side went over to a letter. Two linked Edits share the letter and not the place: the
+at a place. The letter a linked side went over to waits in the state (`Waits::Letter`) until the texts are shaped. Two linked Edits share the letter and not the place: the
 other one holds it in a line that has it, the row in use there before others, and where none has it nothing changes.
 
 **Every weight of a letter** (Show All Masters, `Canvas::offer_weights`) is an offered text too: one line for each weight of

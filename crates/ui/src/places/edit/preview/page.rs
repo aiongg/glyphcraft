@@ -9,7 +9,7 @@ use glyphcraft_model::Font;
 use glyphcraft_textlayout::Item;
 
 use super::super::lay::{self, Laid, Line};
-use super::super::texts::{Offer, Stack, Text, TextId};
+use super::super::texts::{Ids, Offer, Stack, Text, TextId, With};
 use super::{Source, Style};
 use crate::places::PlaceCx;
 use crate::places::shared::doc::Doc;
@@ -139,9 +139,10 @@ const MAX_SPOKEN: usize = 200;
 
 /// A text alone on a canvas of its own.
 fn of_text(text: Text, cx: &mut PlaceCx<'_>) -> (Laid, bool) {
-    let mut stack = Stack::default();
-    let _ = stack.offer(Offer { by: "preview", name: String::new(), text, hold: None });
-    lay::lay(&stack, None, cx)
+    let (mut stack, font) = (Stack::default(), Arc::clone(&cx.view.doc.font));
+    let offer = Offer { by: "preview", name: String::new(), text, hold: None };
+    let _ = stack.offer(&mut With { ids: &mut Ids::default(), font: &font, font_step: 0 }, &offer);
+    lay::lay(&stack, None, None, cx)
 }
 
 /// `text` with its lines ended at `breaks`, which go up. A line goes on in the direction it began in.

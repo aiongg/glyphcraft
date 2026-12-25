@@ -139,7 +139,7 @@ pub(crate) fn show(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
     let main = if matches!(what, Ok(What::There { .. })) { words.edit.as_str() } else { words.add.as_str() };
     let off = what.is_err();
     // The window has the drawings of the font in front only.
-    let view = places.view_of(places.active_side()).filter(|view| Some(view.doc.id) == own);
+    let view = places.view_of(&app.view.state, places.active_side()).filter(|view| Some(view.doc.id) == own);
     let ink = &places.ink;
     let (done, closed) = dialog::show(ui, "glyphs.new", words.title.as_str(), WIDE, |ui| {
         // The field takes Enter for itself, so it is read before.

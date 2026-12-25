@@ -60,6 +60,7 @@ pub const TABLE: &[(&str, Class)] = &[
     ("tables", Class::Layer(3)),
     ("proof", Class::Layer(3)),
     ("tools", Class::Layer(4)),
+    ("window", Class::Layer(4)),
     ("engine-core", Class::Layer(5)),
     ("engine", Class::Layer(5)),
     ("editing", Class::Layer(5)),
@@ -85,7 +86,7 @@ pub const TABLE: &[(&str, Class)] = &[
 /// and stem filters through `glyphquery`. `tables` uses the glyph encoders of `compile` and the
 /// decoders of `decompile`; `proof` draws through `render` and reads `tables`; `oracle` compares
 /// layout tables through the decompiler of `tables` and runs charstrings through the reader of `decompile`. `engine` builds on the session-free parts in
-/// `engine-core`, and `editing` on `engine`. `ui` builds on the framework pieces staged in `craft-ext` (decision 0009) and
+/// `engine-core`, and `editing` on `engine`. `window` keeps the selection type of `tools`. `ui` builds on the framework pieces staged in `craft-ext` (decision 0009) and
 /// takes the preview types and pages from `host`; its tests reach the window with the client of `mcp`.
 pub const INTRA_LAYER_ORDER: &[&[&str]] = &[
     &["components", "spacing"],
@@ -104,6 +105,7 @@ pub const INTRA_LAYER_ORDER: &[&[&str]] = &[
     &["tables", "oracle"],
     &["decompile", "oracle"],
     &["render", "proof"],
+    &["tools", "window"],
     &["engine-core", "engine", "editing"],
     &["craft-ext", "ui"],
     &["host", "ui"],

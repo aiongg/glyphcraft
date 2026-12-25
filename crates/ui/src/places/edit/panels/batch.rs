@@ -81,7 +81,7 @@ impl State {
     pub fn come(&mut self, step: Option<&Value>, cx: &PlaceCx<'_>) {
         match step.and_then(|step| Step::handed(step, &cx.view.doc.font).ok()) {
             Some(step) => {
-                let selected = &cx.app.view.font_view.selected;
+                let selected = cx.app.view.tabs().selected();
                 let several = selected.len() > 1 && selected.iter().any(|name| **name == *cx.glyph);
                 // A redraw takes the place of what is drawn: never of glyphs nobody chose.
                 let chosen = step.kind == Kind::Redraw || (step.kind == Kind::Space && several);

@@ -6,10 +6,11 @@ use craft::ui::contract::{PlainData, Tracked};
 use glyphcraft_engine::Session;
 use glyphcraft_engine::cmd::layers_rows as engine;
 use glyphcraft_engine::model::{Font, Master};
+use glyphcraft_window::tabs::Tab;
 
 use super::ProjectCx;
 use crate::app::ViewState;
-use crate::shell::masters::{self, LayersView};
+use crate::shell::masters;
 
 pub use glyphcraft_engine::cmd::layers_rows::{DEFAULT_ICON, ICON_GLYPH_PARAM, ICON_WIDTHS, MAX_CHOOSER_ROWS, ROW_CONTEXT};
 
@@ -185,7 +186,7 @@ pub fn project(model: &mut Tracked<LayersModel>, cx: &mut ProjectCx<'_>) {
 }
 
 pub fn project_masters(model: &mut Tracked<MastersModel>, cx: &mut ProjectCx<'_>) {
-    let value = cx.session.font().map(|font| masters(font, &cx.view.layers)).unwrap_or_default();
+    let value = cx.session.font().map(|font| masters(font, cx.view.tab())).unwrap_or_default();
     super::set(model, value);
 }
 
@@ -195,7 +196,7 @@ fn layers(session: &mut Session, view: &ViewState) -> Option<LayersModel> {
     let (active_layer, active_master) = active(font, view, &glyphs, &all);
     let shown: Vec<String> = filtered(&all, view, active_master.as_deref()).map(|r| r.id.clone()).collect();
     // The buttons and the row menu act on the selection, so a row the filters hide is not part of it.
-    let mut selection: Vec<String> = view.layers.selection.iter().filter(|id| shown.contains(id)).cloned().collect();
+    let mut selection: Vec<String> = view.tab().rows.iter().filter(|id| shown.contains(id)).cloned().collect();
     if selection.is_empty() {
         selection.extend(active_layer.clone().filter(|id| shown.contains(id)));
     }
@@ -233,7 +234,7 @@ pub fn shown_rows(session: &mut Session, view: &ViewState) -> Option<(Vec<LayerR
 
 /// The row the panel's glyphs are shown in, when it is one, and its master, else the current master.
 fn active(font: &Font, view: &ViewState, glyphs: &[String], all: &[LayerRow]) -> (Option<String>, Option<String>) {
-    let current = masters::current_master(font, &view.layers).map(|m| m.id.clone());
+    let current = masters::current_master(font, view.tab()).map(|m| m.id.clone());
     let chosen = crate::app::targets::chosen_glyphs(font, view);
     let shown: HashMap<String, String> = if chosen.is_empty() {
         let layer = masters::panel_layer(font, view).map(|l| l.id.clone());
@@ -256,10 +257,10 @@ fn row_menu(session: &Session) -> Vec<RowCommand> {
     engine::row_menu(session).into_iter().map(|c| RowCommand { id: c.id, label: c.label, refused: c.refused }).collect()
 }
 
-fn masters(font: &Font, view: &LayersView) -> MastersModel {
+fn masters(font: &Font, tab: &Tab) -> MastersModel {
     MastersModel {
         masters: font.masters.iter().map(|m| MasterEntry { id: m.id.clone(), name: m.name.clone(), icon: icon(font, m) }).collect(),
-        current: masters::current_master(font, view).map(|m| m.id.clone()),
+        current: masters::current_master(font, tab).map(|m| m.id.clone()),
     }
 }
 

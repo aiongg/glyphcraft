@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use serde_json::{Value, json};
 
 use super::collection::resolved;
-use super::common::{COMPONENT_LOCKED, components_by_lock, locked_component, locked_shapes, put_locked_back, skip_locked, tells_of_locked_path};
+use super::common::{COMPONENT_LOCKED, components_by_lock, locked_component, skip_locked};
 use super::file_io::{self, InputKind, OutputRequest};
 use super::glyph_selector::{Lists, Roster, Rules};
 use super::stamp::Stamp;
@@ -389,7 +389,7 @@ fn transformed(c: &glyphcraft_model::Component) -> bool {
 
 /// `tolerance` on a source: points, component offsets and anchors of every layer that are within
 /// it of the grid move onto it; the rest stay. Advance widths stay, as when every value rounds.
-fn round_near(session: &mut Session, glyphs: &[String], o: &OutlineOptions, skipped: &mut Vec<Value>) -> Result<()> {
+fn round_near(session: &mut Session, glyphs: &[String], o: &OutlineOptions) -> Result<()> {
     use glyphcraft_model::{Shape, Transform};
     let (grid, tolerance) = (o.grid, o.tolerance.unwrap_or(0.0));
     let r = |v: &mut f64| {
@@ -402,7 +402,6 @@ fn round_near(session: &mut Session, glyphs: &[String], o: &OutlineOptions, skip
         for name in glyphs {
             let mut glyph = font.glyph_mut(name)?;
             for layer in &mut glyph.layers {
-                let was = layer.shapes.clone();
                 for shape in &mut layer.shapes {
                     match shape {
                         Shape::Path(path) => {
@@ -424,9 +423,7 @@ fn round_near(session: &mut Session, glyphs: &[String], o: &OutlineOptions, skip
                         _ => {}
                     }
                 }
-                let (held, _) = put_locked_back(&mut layer.shapes, &was);
-                skipped.extend(locked_shapes(name, &layer.id, &layer.shapes, &held));
-                for a in layer.anchors.iter_mut().filter(|a| !a.info.locked) {
+                for a in &mut layer.anchors {
                     r(&mut a.x);
                     r(&mut a.y);
                 }
@@ -476,17 +473,17 @@ fn flatten_nested(session: &mut Session, glyphs: &[String], skipped: &mut Vec<Va
     Ok(())
 }
 
-/// Whether an entry of `skipped` is a locked path or component left as it is, which is no failure.
-fn is_locked_part(entry: &Value) -> bool {
-    entry.get("reason").and_then(Value::as_str).is_some_and(|why| why == COMPONENT_LOCKED || tells_of_locked_path(why))
+/// Whether an entry of `skipped` is a locked component left in place, which is no failure.
+fn is_locked_component(entry: &Value) -> bool {
+    entry.get("reason").and_then(Value::as_str) == Some(COMPONENT_LOCKED)
 }
 
 /// Adds a document command's `skipped` entries to `failed`, each once: two commands on the same
-/// glyphs may leave out the same one. Locked paths and components are not among them ([`is_locked_part`]).
+/// glyphs may leave out the same one. Locked components are not among them ([`is_locked_component`]).
 fn add_skipped(failed: &mut Vec<Value>, result: &Value) {
     let Some(skipped) = result.get("skipped").and_then(Value::as_array) else { return };
     let mut seen: std::collections::HashSet<String> = failed.iter().map(Value::to_string).collect();
-    for s in skipped.iter().filter(|s| !is_locked_part(s)) {
+    for s in skipped.iter().filter(|s| !is_locked_component(s)) {
         let entry = json!({"glyph": s.get("glyph").cloned().unwrap_or(Value::Null), "reason": s.get("reason").cloned().unwrap_or(Value::Null)});
         if seen.insert(entry.to_string()) {
             failed.push(entry);
@@ -495,7 +492,7 @@ fn add_skipped(failed: &mut Vec<Value>, result: &Value) {
 }
 
 /// Refuses a source some of whose glyphs could not be done, unless `ignoreErrors` was given. Locked glyphs are not
-/// among `failed`: they are left out before the commands run and listed under `skipped`, as locked paths and components are.
+/// among `failed`: they are left out before the commands run and listed under `skipped`, as locked components are.
 fn refuse_failed(p: &Params, failed: &[Value], ignore: bool) -> Result<()> {
     if failed.is_empty() || ignore {
         return Ok(());
@@ -607,15 +604,10 @@ fn prepare_source(p: &Params, input: &Path, o: &OutlineOptions, request: OutputR
         let result = session.execute(id, params)?;
         add_skipped(&mut failed, &result);
         let left = result.get("skipped").and_then(Value::as_array).into_iter().flatten();
-        // Two commands on the same glyphs leave out the same path.
-        for entry in left.filter(|entry| is_locked_part(entry)) {
-            if !skipped.contains(entry) {
-                skipped.push(entry.clone());
-            }
-        }
+        skipped.extend(left.filter(|entry| is_locked_component(entry)).cloned());
     }
     if o.action == OutlineAction::Round && o.tolerance.is_some() {
-        round_near(&mut session, &glyphs, o, &mut skipped)?;
+        round_near(&mut session, &glyphs, o)?;
     }
     if o.action == OutlineAction::Decompose && o.nested_only {
         flatten_nested(&mut session, &glyphs, &mut skipped, &mut failed)?;

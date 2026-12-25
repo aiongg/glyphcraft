@@ -224,7 +224,7 @@ impl Models {
             .session
             .font()
             .ok()
-            .and_then(|font| crate::shell::masters::current_master(font, &cx.view.layers))
+            .and_then(|font| crate::shell::masters::current_master(font, cx.view.tab()))
             .and_then(|master| crate::canvas::tokens::master_background(master, dark));
         self.hint_tokens = crate::canvas::hinting::tokens::HintTokens::with_opacity(self.canvas_tokens.guide_opacity);
         time("font_view", || font_view::project(&mut self.font_view, &mut self.font_view_outlines, &mut self.color_files, cx));
@@ -273,8 +273,8 @@ impl Models {
     }
 
     /// Projects the Selections panel; outside [`Models::project`], since it reads the canvas's selection.
-    pub fn project_selections(&mut self, cx: &mut ProjectCx<'_>, tools: &crate::canvas::tools::Tools, stamp: Stamp) {
-        glyph_sections::project_selections(&mut self.selections, &mut self.selections_seen, cx, tools, stamp);
+    pub fn project_selections(&mut self, cx: &mut ProjectCx<'_>, stamp: Stamp) {
+        glyph_sections::project_selections(&mut self.selections, &mut self.selections_seen, cx, stamp);
     }
 
     /// Where the axis sweep is along its axis, 0 to 1: the clock of the timing graph's dots. `None` while no axis is

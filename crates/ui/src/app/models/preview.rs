@@ -178,7 +178,7 @@ pub fn drawn(font: &Font, shows: &Shows) -> Drawn {
 /// glyph, else that glyph alone. The flag says whether it is the edit view's text.
 fn line_text(font: &Font, view: &ViewState) -> Option<(Text, usize, bool)> {
     if text::shows_text(font, view) {
-        return Some((view.text.text.clone(), view.text.edited_index()?, true));
+        return Some((glyphcraft_textlayout::Text::clone(&view.tab().text), view.tab().text.edited_index()?, true));
     }
     let shown = crate::canvas::tools::edited_glyph(font, view)?;
     let typed = font.glyph(shown).and_then(|g| g.unicodes.first().copied()).and_then(char::from_u32);
@@ -203,7 +203,7 @@ fn build(session: &mut Session, view: &ViewState, target: Target, with: &mut Lin
     let at_location = shows == Shows::Location;
     let designspace = if state.sweep.is_some() || at_location { session.designspace().ok() } else { None };
     let font = session.font().ok()?;
-    let master = crate::shell::masters::current_master(font, &view.layers)?;
+    let master = crate::shell::masters::current_master(font, view.tab())?;
     let (low, high) = preview_range(font, master);
     let master = master.id.clone();
     let (text, edited, is_text) = line_text(font, view)?;
@@ -236,7 +236,7 @@ fn build(session: &mut Session, view: &ViewState, target: Target, with: &mut Lin
         kerning: view.text.kerning,
         single_line: true,
         index: index.as_deref(),
-        layers: Some(&view.layers.layers),
+        layers: Some(&view.tab().layers),
         shaping,
         cursive: true,
         ..Default::default()
@@ -266,7 +266,7 @@ fn build(session: &mut Session, view: &ViewState, target: Target, with: &mut Lin
     match &drawn {
         Drawn::Master => {
             let shown = crate::shell::masters::shown_glyph(font, view)
-                .and_then(|g| crate::shell::masters::shown_layer(font, &view.layers, g).map(|l| (g.name.clone(), l.id.clone())));
+                .and_then(|g| crate::shell::masters::shown_layer(font, view.tab(), g).map(|l| (g.name.clone(), l.id.clone())));
             let mut colors = color.own(session, &master, with);
             let art = |item: usize, name: &str, own: Option<&str>| {
                 let exact = shown.as_ref().filter(|(glyph, _)| item == edited && glyph == name).map(|(_, layer)| layer.as_str());
@@ -314,7 +314,7 @@ fn build(session: &mut Session, view: &ViewState, target: Target, with: &mut Lin
         }
     }
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    (doc, view.text.revision, &shows, &master, &view.layers.layers, view.text.direction.name(), view.text.kerning.name(), &drawn).hash(&mut hasher);
+    (doc, view.text.revision, &shows, &master, &view.tab().layers, view.text.direction.name(), view.text.kerning.name(), &drawn).hash(&mut hasher);
     edited_glyph.hash(&mut hasher);
     (text::features::compile_stamp(session), format!("{features:?}"), shaper.as_ref().map(|s| Arc::as_ptr(s) as usize)).hash(&mut hasher);
     for c in &model.colors {
@@ -336,7 +336,7 @@ fn text_glyph(text: &Text, index: usize) -> Option<String> {
 /// How Edit View draws in colour, and so the line; `None` for the ordinary drawing.
 fn color_mode(font: &Font, view: &ViewState, dark: bool) -> Option<Mode> {
     let glyph = crate::shell::masters::shown_glyph(font, view)?;
-    let layer = crate::shell::masters::shown_layer(font, &view.layers, glyph)?;
+    let layer = crate::shell::masters::shown_layer(font, view.tab(), glyph)?;
     color::mode(font, glyph, layer, dark)
 }
 
@@ -387,7 +387,7 @@ pub fn shown_line(session: &Session, view: &ViewState) -> Option<ShownLine> {
     };
     Some(ShownLine {
         glyphs,
-        master: crate::shell::masters::current_master(font, &view.layers).map(|m| m.id.clone()),
+        master: crate::shell::masters::current_master(font, view.tab()).map(|m| m.id.clone()),
         features: features.active.iter().filter(|t| tag(t).is_some()).take(MAX_FEATURES).cloned().collect(),
         script,
         language,

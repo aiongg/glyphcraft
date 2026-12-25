@@ -11,7 +11,6 @@ use serde_json::json;
 use super::fill::has_path;
 use super::{ColorWords, Colors, New, WAIT, is_drawn, popover};
 use crate::canvas::color::knobs::selected_paths;
-use crate::canvas::tools::apply;
 use crate::places::PlaceCx;
 use crate::places::edit::frame::panels;
 use crate::places::kit;
@@ -73,7 +72,7 @@ impl Colors {
         let Some(here) = self.here(cx, Look::of(ui)) else { return };
         let Some(shown) = here.shown(cx).map(|l| l.id.clone()) else { return };
         show_panel(panels::PROPERTIES.id(), cx);
-        let selection = cx.old_window().tools.selection.clone();
+        let selection = cx.old_window().view.selected().selection.clone();
         let layers = here.layers();
         let on = layers.iter().find(|(l, _)| l.id == shown);
         let full = || layers.iter().rev().find(|(_, kind)| matches!(kind, ColorLayerKind::FullColor));
@@ -96,13 +95,11 @@ impl Colors {
     pub(super) fn take_carried(&mut self, cx: &mut PlaceCx<'_>) {
         let Some(carry) = self.carry.take() else { return };
         let font = std::sync::Arc::clone(&cx.view.doc.font);
-        let shown = font.glyph(&cx.glyph).and_then(|glyph| masters::shown_layer(&font, &cx.old_window().view.layers, glyph));
+        let shown = font.glyph(&cx.glyph).and_then(|glyph| masters::shown_layer(&font, cx.old_window().view.tab(), glyph));
         if let Some(layer) = shown.filter(|l| carry.to.as_ref() == Some(&l.id)) {
             let app = cx.old_window();
-            // The tools empty the selection when they come to another layer.
-            apply::sync(app);
-            app.tools.selection = carried_selection(&carry.selection, layer);
-            app.tools.refresh();
+            app.select(carried_selection(&carry.selection, layer));
+            app.tools.refresh(app.view.selected());
         } else if carry.wait > 0 {
             self.carry = Some(Carry { wait: carry.wait - 1, ..carry });
         }
@@ -112,11 +109,11 @@ impl Colors {
     pub fn black_fill(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
         let look = Look::of(ui);
         let Some(here) = self.here(cx, look) else { return };
-        if cx.old_window().view.edit_background {
+        if cx.old_window().view.edits_background() {
             return;
         }
         let Some(layer) = here.shown(cx).filter(|l| l.is_master_layer()) else { return };
-        if !selected_paths(&cx.old_window().tools.selection).iter().any(|i| has_path(layer, *i)) {
+        if !selected_paths(&cx.old_window().view.selected().selection).iter().any(|i| has_path(layer, *i)) {
             return;
         }
         let words = Env::of(ui).words::<ColorWords>();

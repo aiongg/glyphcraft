@@ -38,6 +38,7 @@ use egui::{Event, Id, Key, Layout, Modifiers, Painter, Rect, Ui};
 use glyphcraft_textlayout::Text;
 use glyphcraft_tools::options::Measures;
 use glyphcraft_tools::{KeyEvent, Selection};
+use glyphcraft_window::tabs::TabAct;
 use serde_json::{Value, json};
 
 use self::numbers::{Edited, Typing};
@@ -78,8 +79,6 @@ craft::ui::words! {
         space_of: template "glyphcraftDraw.spaceOf" = "Space of {letter}";
         add_guide: "glyphcraftDraw.addGuide" = "Add Guide";
         guide_locked: "glyphcraftDraw.guideLocked" = "Guide locked";
-        /// When a drag begins on a point, an anchor or a component that is locked.
-        locked: "glyphcraftDraw.locked" = "Locked";
         /// At the pointer, when a drag does not move a component: `{name}` is an anchor.
         held_by: template "glyphcraftDraw.heldBy" = "Placed by anchor {name}";
         placed: "glyphcraftDraw.placed" = "Placed automatically";
@@ -170,7 +169,7 @@ impl Draw {
             self.told = Some(want);
         }
         let held = Arc::clone(&cx.glyph);
-        if std::mem::take(&mut self.fresh) || (arrives && cx.old_window().view.text.current() != Some(&*held)) {
+        if std::mem::take(&mut self.fresh) || (arrives && cx.old_window().view.tab().text.current_glyph() != Some(&*held)) {
             show_alone(cx, &held);
         }
         if let Some((glyph, layer)) = self.at_layer.take()
@@ -280,7 +279,7 @@ impl Draw {
         // The numbers of the held points stand in the pane: the ruler tells those of its line only.
         display.coordinates = false;
         display.unlike =
-            told.filter(|_| !(text::text_mode(view) || view.edit_background)).and_then(|told| unlike::of(&told, models.canvas.glyph.as_ref()?));
+            told.filter(|_| !(text::text_mode(view) || view.edits_background())).and_then(|told| unlike::of(&told, models.canvas.glyph.as_ref()?));
         if self.clean {
             display = canvas::Display {
                 nodes: false,
@@ -314,13 +313,14 @@ impl Draw {
             };
         }
         let placed = view.place();
+        let edit_background = view.edits_background();
         let mut props = canvas::CanvasProps {
             view: &mut view.canvas,
             placed,
             model: &models.canvas,
             tokens: &tokens,
             display,
-            edit_background: view.edit_background,
+            edit_background,
             tools: &tools.view,
             text: &models.text,
             compatibility: &models.compatibility,
@@ -503,8 +503,7 @@ pub(super) fn show_alone(cx: &mut PlaceCx<'_>, held: &str) {
         return;
     }
     alone.set_cursor(0);
-    app.view.text.text = alone;
-    text::follow(app);
+    app.tab(TabAct::Text { text: alone, goes: true });
 }
 
 /// Escape on the canvas that no tool took: it closes the panel in front, puts the tool down, lets go of what is selected,
@@ -530,8 +529,8 @@ pub fn escape(app: &mut GlyphCraftApp) -> Result<(), String> {
             return Ok(());
         }
     }
-    if !app.tools.selection.is_empty() {
-        app.tools.selection = Selection::new();
+    if !app.view.selected().selection.is_empty() {
+        app.select(Selection::new());
         return Ok(());
     }
     app.apply_msg(Msg::Shell(CommandRef::with_params("places.go", json!({ "place": to, "second": second }))))

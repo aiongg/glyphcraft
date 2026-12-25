@@ -108,6 +108,8 @@ fn duplicate_copies_the_selected_exports_and_selects_the_copies() {
     while app.session.font().expect("a font").instances.len() < 2 {
         app.session.execute("font.instance.add", &json!({})).expect("an export");
     }
+    // What is selected there is made for the tab that shows.
+    app.sent.push(Msg::Shell(craft::ui::runtime::commands::CommandRef::with_params("font.info", json!({"tab": "exports"}))));
     app.sent.push(copy);
     app.drain();
     assert_eq!(app.models.font_info.exports.selected, vec![1, 3], "{}", app.status);

@@ -140,6 +140,11 @@ impl Session {
         }
     }
 
+    /// Whether [`Session::take_font_changes`] has something to tell.
+    pub fn has_font_changes(&self) -> bool {
+        self.font_changes.list.as_ref().is_some_and(|list| !list.is_empty())
+    }
+
     /// What became of the fonts since the last call, oldest first, also of documents that were closed since. Nothing for a
     /// host that never called [`Session::report_font_changes`].
     pub fn take_font_changes(&mut self) -> Vec<FontChange> {

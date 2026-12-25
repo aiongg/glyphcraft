@@ -783,8 +783,11 @@ fn a_selection_stays_with_its_masters_and_exports() {
     assert_eq!(app.models.font_info.masters_tab.selected, vec![0], "after redo");
 
     app.sent.push(shell("font.info.selectTab", json!({ "tab": "exports" })));
-    while app.session.font().expect("a font").instances.len() < 3 {
-        run(&mut app, "font.instance.add", json!({}));
+    // Each has a name of its own: the font is the same whatever the order of exports that are alike.
+    for name in ["One", "Two", "Three"] {
+        if app.session.font().expect("a font").instances.len() < 3 {
+            run(&mut app, "font.instance.add", json!({ "styleName": name }));
+        }
     }
     app.sent.push(shell("font.info.exports.select", json!({ "instances": [2, 1] })));
     app.drain();
@@ -792,6 +795,11 @@ fn a_selection_stays_with_its_masters_and_exports() {
     assert_eq!(app.models.font_info.exports.selected, vec![0]);
     run(&mut app, "edit.undo", json!({}));
     assert_eq!(app.models.font_info.exports.selected, vec![2], "after undo");
+    // Moved to where it stands: the font stays as it is, and what was moved is selected all the same.
+    app.sent.push(shell("font.info.exports.select", json!({ "instances": [2, 1] })));
+    app.drain();
+    run(&mut app, "font.instance.reorder", json!({ "instances": [2], "toIndex": 2 }));
+    assert_eq!(app.models.font_info.exports.selected, vec![2], "after a move to its own place");
     // One before it goes, from elsewhere.
     app.session.execute("font.instance.remove", &json!({ "instances": [0] })).expect("one goes");
     app.drain();
@@ -840,7 +848,11 @@ fn rows_copied_from_one_export_paste_on_five() {
         send(&mut app, Msg::run("edit.undo", json!({})));
         assert_eq!(counts(&app), vec![3, 0, 0, 0, 0, 0], "one undo step");
     }
+    // Undo took the pasted rows, which were the selected ones by then, so they are let go of.
     send(&mut app, shell("font.info.exports.select", json!({ "instances": [first] })));
+    send(&mut app, shell("font.info.rows.delete", json!({})));
+    assert_eq!(counts(&app), vec![3, 0, 0, 0, 0, 0], "no row is selected");
+    send(&mut app, shell("font.info.rows.select", json!({ "scope": "instance", "rows": rows })));
     send(&mut app, shell("font.info.rows.delete", json!({})));
     assert_eq!(counts(&app), vec![0; 6]);
 }
@@ -872,7 +884,12 @@ fn a_cut_that_copies_nothing_keeps_the_rows_and_another_document_has_none_select
     assert_eq!((held(&app), app.clipboard.out.is_some()), (0, true), "{}", app.status);
 
     send(&mut app, Msg::run("edit.undo", json!({})));
-    assert!(app.models.font_info.font.params.iter().any(|r| r.mark != RowMark::None), "the row is back, still selected");
+    assert_eq!(held(&app), 1, "the row is back");
+    assert!(app.models.font_info.font.params.iter().all(|r| r.mark == RowMark::None), "a row that went is let go of");
+    send(&mut app, shell("font.info.rows.delete", json!({})));
+    assert_eq!(held(&app), 1, "no row is selected");
+    send(&mut app, shell("font.info.rows.select", json!({ "scope": "font", "rows": [{ "kind": "param", "key": "fileName" }] })));
+    assert!(app.models.font_info.font.params.iter().all(|r| r.mark != RowMark::None));
     app.session.add_document(Font::new("Other Sans"), None).expect("a second document");
     send(&mut app, Msg::run("font.customParameters.add", file_name()));
     assert!(app.models.font_info.font.params.iter().all(|r| r.mark == RowMark::None));

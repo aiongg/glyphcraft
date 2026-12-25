@@ -17,6 +17,7 @@ glyphcraft-decompile.workspace = true
 glyphcraft-geom.workspace = true
 glyphcraft-glyphquery.workspace = true
 glyphcraft-tools.workspace = true
+glyphcraft-window.workspace = true
 glyphcraft-model.workspace = true
 glyphcraft-render.workspace = true
 glyphcraft-spacing.workspace = true

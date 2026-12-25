@@ -7,6 +7,8 @@
 
 use std::sync::Arc;
 
+use glyphcraft_window::State;
+
 use super::Places;
 use crate::app::GlyphCraftApp;
 use crate::places::shared::stand::Stand;
@@ -27,9 +29,9 @@ impl Shown {
     pub(in crate::places) fn of(app: &GlyphCraftApp) -> Shown {
         Shown {
             doc: app.session.active().map(|doc| doc.id),
-            font_view: app.view.tabs.font_view_shows(),
+            font_view: app.view.tabs().font_view_shows(),
             glyph: app.session.font().ok().and_then(|font| masters::shown_glyph(font, &app.view)).map(|glyph| glyph.name.clone()),
-            master: app.view.layers.master.clone(),
+            master: app.view.tab().master.clone(),
         }
     }
 
@@ -108,11 +110,11 @@ impl Places {
     }
 
     /// Whether the canvas was pointed at what a side shows. Else it is behind, and what a command did there says nothing.
-    fn was_pointed(&self, second: bool, shown: &Shown) -> bool {
-        let view = self.view_of(second);
+    fn was_pointed(&self, state: &State, second: bool, shown: &Shown) -> bool {
+        let view = self.view_of(state, second);
         let Some(weight) = view.as_ref().and_then(View::weight) else { return false };
         // Between two masters any may be there.
-        shown.is(&self.glyph_of(second), weight.drawn.as_deref().or(shown.master.as_deref()))
+        shown.is(&self.glyph_of(state, second), weight.drawn.as_deref().or(shown.master.as_deref()))
     }
 
     /// A command took the canvas from `before` to `now`: Edit goes to the letter, whatever tool is on, and while one draws to the
@@ -120,10 +122,10 @@ impl Places {
     /// in Font View. `false` when Edit has no part in it.
     fn follow_canvas(&mut self, app: &mut GlyphCraftApp, before: &Shown, now: &Shown) -> bool {
         let Some(second) = self.side_that_edits() else { return false };
-        if !before.font_view && ![second, self.active_side()].into_iter().any(|side| self.was_pointed(side, before)) {
+        if !before.font_view && ![second, self.active_side()].into_iter().any(|side| self.was_pointed(&app.view.state, side, before)) {
             return false;
         }
-        let (Some(view), held) = (self.view_of(second), self.glyph_of(second)) else { return false };
+        let (Some(view), held) = (self.view_of(&app.view.state, second), self.glyph_of(&app.view.state, second)) else { return false };
         let Some(weight) = view.weight() else { return false };
         let draws = self.side_that_draws() == Some(second);
         let font = Arc::clone(&view.doc.font);

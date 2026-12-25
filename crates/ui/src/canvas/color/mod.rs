@@ -66,7 +66,7 @@ pub fn project(cx: &ProjectCx<'_>, files: &mut ColorFiles) -> Option<ColorPictur
     files.follow(cx.session.active().map(|d| d.id));
     let font = cx.session.font().ok()?;
     let glyph = font.glyph(crate::canvas::tools::edited_glyph(font, cx.view)?)?;
-    let layer = crate::shell::masters::shown_layer(font, &cx.view.layers, glyph)?;
+    let layer = crate::shell::masters::shown_layer(font, cx.view.tab(), glyph)?;
     // The canvas is light: black text colour, Master Color rather than Master Color Dark.
     let mode = mode(font, glyph, layer, false)?;
     let assets: Arc<dyn glyphcraft_engine::color::AssetStore> = OWN.run(|| cx.session.files_seen());
@@ -84,7 +84,7 @@ pub fn text_colors(session: &glyphcraft_engine::Session, view: &ViewState, files
     files.follow(session.active().map(|d| d.id));
     let Ok(font) = session.font() else { return Vec::new() };
     let Some(edited) = crate::canvas::tools::edited_glyph(font, view).and_then(|name| font.glyph(name)) else { return Vec::new() };
-    let Some(layer) = crate::shell::masters::shown_layer(font, &view.layers, edited) else { return Vec::new() };
+    let Some(layer) = crate::shell::masters::shown_layer(font, view.tab(), edited) else { return Vec::new() };
     let Some(mode) = mode(font, edited, layer, false) else { return Vec::new() };
     let assets: Arc<dyn glyphcraft_engine::color::AssetStore> = OWN.run(|| session.files_seen());
     let mut src = Sources { assets: assets.as_ref(), files, text: TEXT, palette: 0 };

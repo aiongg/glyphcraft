@@ -33,7 +33,7 @@ fn make(t: &mut TestApp) {
 }
 
 fn held(t: &TestApp) -> String {
-    t.app.places.as_ref().unwrap().glyph_of(false).to_string()
+    t.app.places.as_ref().unwrap().glyph_of(&t.app.view.state, false).to_string()
 }
 
 /// The first text: its words and its features.

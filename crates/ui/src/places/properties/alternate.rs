@@ -90,7 +90,7 @@ impl Alternate {
             let pressed = down_from(ui, rect, |ui| feature_chips(ui, cx, &chips, &|_, _| {}));
             let Some(form) = pressed.switch.and_then(|tag| forms.iter().find(|form| form.feature == tag)) else { return };
             let features = if is_on(now, &form.feature) { with(now, &form.feature, false) } else { form.shown_in(now) };
-            canvas.set_features(place.0, place.1, features);
+            canvas.set_features(place.0, place.1, features, cx);
         });
         way
     }

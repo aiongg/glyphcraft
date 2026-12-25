@@ -41,7 +41,7 @@ fn layer<'t>(t: &'t TestApp, glyph: &str, master: usize) -> &'t Layer {
 }
 
 fn hold(t: &mut TestApp, items: impl IntoIterator<Item = Item>) {
-    t.app.tools.selection = Selection::from_items(items);
+    t.app.select(Selection::from_items(items));
     t.frames(4);
 }
 
@@ -119,13 +119,16 @@ fn a_component_keeps_its_proportions_until_the_chain_is_open() {
     press(&mut t, "Reset Scale and Rotation");
     assert_eq!((scales(&t, 0), steps(&t)), ((100.0, 100.0), before + 3));
 
-    for (locked, step) in [(true, "Lock Component"), (false, "Unlock Component")] {
-        hold(&mut t, [Item::Shape(1)]);
-        tap(&mut t, "Panel Menu");
-        press(&mut t, "Lock Component");
-        assert_eq!(component(&t, "n", 0, 1).info.locked, locked);
-        assert_eq!(&*t.app.session.active().unwrap().history.undo.last().unwrap().label, step);
-    }
+    let step = |t: &TestApp| t.app.session.active().unwrap().history.undo.last().unwrap().label.to_string();
+    hold(&mut t, [Item::Shape(1)]);
+    tap(&mut t, "Panel Menu");
+    press(&mut t, "Lock Component");
+    assert_eq!((component(&t, "n", 0, 1).info.locked, step(&t)), (true, "Lock Component".to_string()));
+    hold(&mut t, [Item::Shape(1)]);
+    assert!(t.app.view.selected().selection.is_empty(), "the canvas selects nothing that is locked");
+    let layer = masters(&t.app.session).remove(0);
+    run(&mut t, "component.unlock", json!({"glyph": "n", "layer": layer, "components": [1]}));
+    assert_eq!((component(&t, "n", 0, 1).info.locked, step(&t)), (false, "Unlock Component".to_string()));
 
     every_master(&mut t, true);
     hold(&mut t, [Item::Shape(1)]);
@@ -327,7 +330,7 @@ fn an_anchor_is_renamed_and_follows_a_formula_until_a_number_is_typed() {
         hold(&mut t, [Item::Anchor("top".into())]);
         type_in(&mut t, "Anchor name", "textInput", "ogonek");
         assert_eq!(names(&t), ["ogonek", "ogonek"]);
-        assert_eq!(t.app.tools.selection, Selection::from_items([Item::Anchor("ogonek".into())]));
+        assert_eq!(t.app.view.selected().selection, Selection::from_items([Item::Anchor("ogonek".into())]));
     }
 
     let mut t = edit("n");
@@ -352,7 +355,7 @@ fn a_name_another_anchor_has_is_refused_and_the_selection_stays() {
     both(&mut t, "anchor.add", &json!({"name": "above", "x": 200, "y": 600}));
     hold(&mut t, [Item::Anchor("top".into())]);
     type_in(&mut t, "Anchor name", "textInput", "above");
-    assert_eq!(t.app.tools.selection, Selection::from_items([Item::Anchor("top".into())]));
+    assert_eq!(t.app.view.selected().selection, Selection::from_items([Item::Anchor("top".into())]));
 }
 
 /// A field for text with usual names behind its chevron, set by an agent twice by the same id.
@@ -381,7 +384,7 @@ fn an_anchor_is_deleted_from_properties_and_with_the_key() {
         let before = steps(&t);
         tap(&mut t, "Delete Anchor");
         assert_eq!((count(&t), steps(&t)), ([0, 0], before + 1));
-        assert!(t.app.tools.selection.is_empty());
+        assert!(t.app.view.selected().selection.is_empty());
     }
     let mut t = edit("n");
     both(&mut t, "anchor.add", &json!({"name": "top", "x": 200, "y": 500}));
@@ -500,7 +503,7 @@ fn a_selection_is_stored_recalled_and_deleted_in_the_menu() {
         t.frames(4);
     };
     row(&mut t, false);
-    assert_eq!(t.app.tools.selection.points, corners.points);
+    assert_eq!(t.app.view.selected().selection.points, corners.points);
     let before = steps(&t);
     row(&mut t, true);
     let stored = t.app.session.query("edit.getStoredSelections", &json!({"glyph": "n"})).unwrap();
@@ -518,7 +521,7 @@ fn a_picture_selected_on_the_canvas_has_its_form() {
     run(&mut t, "glyph.addImage", json!({"files": [file.to_string_lossy()], "glyphs": ["n"], "layer": master}));
     t.app.view.display.image = true;
     hold(&mut t, []);
-    t.app.tools.image = true;
+    t.app.select_image(true);
     t.frames(4);
     enter(&mut t, "Horizontal position", "70");
     let at = t.app.session.query("image.getInfo", &json!({"glyph": "n", "layer": master})).unwrap()["image"]["x"].clone();

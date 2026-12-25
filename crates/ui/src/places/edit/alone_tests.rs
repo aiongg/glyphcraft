@@ -50,7 +50,7 @@ fn is_alone(t: &TestApp) -> bool {
 }
 
 fn held(t: &TestApp) -> String {
-    t.app.places.as_ref().unwrap().glyph_of(false).to_string()
+    t.app.places.as_ref().unwrap().glyph_of(&t.app.view.state, false).to_string()
 }
 
 fn written(t: &TestApp) -> String {
@@ -165,9 +165,9 @@ fn the_lines_come_back_as_they_stood() {
 fn escape_goes_from_the_nodes_over_the_tool_to_the_lines() {
     let mut t = alone("no", "n");
     chord(&mut t, "a");
-    assert!(!t.app.tools.selection.is_empty());
+    assert!(!t.app.view.selected().selection.is_empty());
     key(&mut t, "Escape", json!({}));
-    assert!(t.app.tools.selection.is_empty() && is_alone(&t), "the nodes first");
+    assert!(t.app.view.selected().selection.is_empty() && is_alone(&t), "the nodes first");
     key(&mut t, "p", json!({}));
     key(&mut t, "Escape", json!({}));
     assert_eq!((t.app.view.tool, is_alone(&t)), ("select", true), "then the tool");
@@ -269,7 +269,7 @@ fn undo_goes_to_the_glyph_it_changes() {
     chord(&mut t, "z");
     t.frames(6);
     assert_eq!((held(&t).as_str(), sides(&t, "n", 0).0, is_alone(&t)), ("n", moved - 1.0, true));
-    assert_eq!(t.app.tools.selection.points.len(), 4, "the nodes it had chosen");
+    assert_eq!(t.app.view.selected().selection.points.len(), 4, "the nodes it had chosen");
     assert_eq!(written(&t), "no");
 }
 
@@ -382,8 +382,8 @@ fn an_arrow_on_one_side_leaves_the_glyph_alone_on_the_other() {
     assert!(!is_alone(&t));
     key(&mut t, "ArrowRight", json!({}));
     t.frames(4);
-    let places = t.app.places.as_ref().unwrap();
-    assert_eq!((places.glyph_of(false).to_string(), places.glyph_of(true).to_string()), ("n".to_string(), "n".to_string()));
+    let (places, state) = (t.app.places.as_ref().unwrap(), &t.app.view.state);
+    assert_eq!((places.glyph_of(state, false).to_string(), places.glyph_of(state, true).to_string()), ("n".to_string(), "n".to_string()));
 }
 
 /// The second side is hidden with the panels, and the keys go to what still shows.
@@ -400,12 +400,7 @@ fn hiding_the_panels_gives_the_keys_to_the_side_that_stays() {
 #[test]
 fn a_glyph_that_would_become_a_ligature_is_set_apart() {
     let mut s = font();
-    for (name, code) in [("space", Some("0020")), ("n_H", None)] {
-        s.execute("glyph.newGlyph", &json!({"name": name})).unwrap();
-        if let Some(code) = code {
-            s.execute("glyph.setUnicodes", &json!({"glyphs": [name], "unicodes": [code]})).unwrap();
-        }
-    }
+    s.execute("glyph.newGlyph", &json!({"name": "n_H"})).unwrap();
     s.execute("path.addRectangle", &json!({"glyph": "n_H", "x": 0, "y": 0, "width": 700, "height": 500})).unwrap();
     s.execute("font.features.addFeature", &json!({"tag": "ccmp", "automatic": false, "code": "sub n H by n_H;"})).unwrap();
     let mut t = lines_of(s, "no", "n");

@@ -15,7 +15,7 @@ use super::{Of, Thing};
 use crate::places::PlaceCx;
 use crate::places::edit::Canvas;
 use crate::places::edit::ligature::{is_on, with};
-use crate::places::edit::texts::{LEADS, SIZES, Text, TextId, spell};
+use crate::places::edit::texts::{LEADS, Look, SIZES, Text, TextId, spell};
 use crate::places::features::due::Due;
 use crate::places::features::files::Files;
 use crate::places::frame::weights_row::new_style;
@@ -29,7 +29,6 @@ use crate::places::proof::pane::hint_picture;
 use crate::places::proof::set::Shapers;
 use crate::places::shared::axis_names;
 use crate::places::shared::language_list::{self, Finder, Listing, key_of};
-use crate::places::shared::stand::Stand;
 use crate::places::shared::turned;
 use crate::places::shared::weights::{Scale, run};
 use crate::places::tokens::part;
@@ -98,7 +97,7 @@ impl Form {
     pub fn show(&mut self, ui: &mut Ui, of: &mut Of<'_>, cx: &mut PlaceCx<'_>) {
         let Thing::Line(id) = *of.thing else { return };
         let Some(canvas) = of.canvas.as_deref_mut() else { return };
-        let Some(text) = canvas.stack.get(id).cloned() else { return };
+        let Some(text) = canvas.texts().get(id).cloned() else { return };
         let words = Env::of(ui).words::<LineWords>();
         let icons = vec![
             HeadIcon::new("duplicate", Icon::Copy, words.duplicate.as_str()).key("Ctrl D"),
@@ -126,9 +125,9 @@ impl Form {
         self.features(ui, &text, canvas, cx, &words);
         Section::bare(ui, "line.reading", |ui| {
             self.language(ui, &text, canvas, cx, &words);
-            direction(ui, &text, canvas, &words);
+            direction(ui, &text, canvas, cx, &words);
             if let Some(on) = switch(ui, words.height_lines.as_str(), Some(text.heights), false) {
-                canvas.look(id, |text| text.heights = on);
+                canvas.look(id, Look::Heights(on), cx);
             }
         });
     }
@@ -172,7 +171,7 @@ impl Form {
             new = Some(Vec::new());
         }
         if let Some(new) = new {
-            canvas.look(text.id, |text| text.set_features_of(row, new));
+            canvas.look(text.id, Look::Features(row, new), cx);
         }
         // The examples are worked out only while somebody looks for one.
         if hovered {
@@ -237,7 +236,7 @@ impl Form {
             if let Some(key) = &language {
                 cx.languages.used(key);
             }
-            canvas.look(text.id, |text| text.language = language);
+            canvas.look(text.id, Look::Language(language), cx);
         }
     }
 }
@@ -277,7 +276,7 @@ fn places(ui: &mut Ui, id: TextId, canvas: &mut Canvas, cx: &mut PlaceCx<'_>, wo
         if let Some(weight) = picked
             && let Some(to) = doc.weights.get(weight)
         {
-            canvas.lead_line(id, Stand::of(to), false, cx);
+            canvas.lead_line(id, to.stand(), false, cx);
         }
         return;
     }
@@ -317,7 +316,7 @@ fn places(ui: &mut Ui, id: TextId, canvas: &mut Canvas, cx: &mut PlaceCx<'_>, wo
     }
 }
 
-fn direction(ui: &mut Ui, text: &Text, canvas: &mut Canvas, words: &LineWords) {
+fn direction(ui: &mut Ui, text: &Text, canvas: &mut Canvas, cx: &mut PlaceCx<'_>, words: &LineWords) {
     // Until one chooses, the letters say it.
     let to_left = text.rtl.or_else(|| canvas.laid.lines.iter().find(|line| line.text == text.id).map(|line| line.to_left));
     let now = if to_left == Some(true) { Way::Left } else { Way::Right };
@@ -328,7 +327,7 @@ fn direction(ui: &mut Ui, text: &Text, canvas: &mut Canvas, words: &LineWords) {
     ];
     let rect = row(ui, words.direction.as_str());
     if let Some(way) = segments(ui, rect, Some(now), &all) {
-        canvas.look(text.id, |text| text.rtl = Some(way == Way::Left));
+        canvas.look(text.id, Look::Direction(Some(way == Way::Left)), cx);
     }
 }
 

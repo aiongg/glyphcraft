@@ -585,13 +585,13 @@ pub fn on_this_layer(app: &GlyphCraftApp, command: &mut CommandRef) {
 /// stand in Properties while one node is selected (card P21), and hold only then.
 fn checked(app: &GlyphCraftApp, params: &Map<String, Value>) -> Option<Vec<String>> {
     let (name, unchecked) = &app.view.unchecked_masters;
-    if unchecked.is_empty() || app.view.edit_background || params.get("glyph").and_then(Value::as_str) != Some(name.as_str()) {
+    if unchecked.is_empty() || app.view.edits_background() || params.get("glyph").and_then(Value::as_str) != Some(name.as_str()) {
         return None;
     }
     let font = app.session.interaction_start().or_else(|| app.session.font().ok())?;
     let id = params.get("layer")?.as_str()?;
     let layer = font.glyph(name)?.layers.iter().find(|l| l.id == id)?;
-    let selection = &app.tools.selection;
+    let selection = &app.view.selected().selection;
     let (1, Some((shape, node))) = (selection.len(), selection.points.first()) else { return None };
     if !layer.parts(LayerSide::Foreground).path(*shape)?.nodes.get(*node)?.on_curve() {
         return None;

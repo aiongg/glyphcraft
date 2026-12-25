@@ -7,6 +7,7 @@ use std::time::Duration;
 use craft::behavior::kurbo::Shape as _;
 use craft::host::{Host, Picked, ScriptedFiles};
 use egui::{Rect, pos2, vec2};
+use glyphcraft_window::tabs::TabAct;
 use serde_json::{Value, json};
 
 use crate::app::APP;
@@ -19,12 +20,19 @@ use crate::testing::TestApp;
 /// What is said when something would change the glyph under the view.
 const WHY: &str = "Close the view of Batch Edit first";
 
+/// Selects the glyphs `names` in Font View.
+fn select_cells(t: &mut TestApp, names: &[&str]) {
+    let anchor = t.app.view.tabs().anchor().map(str::to_string);
+    let selected = names.iter().map(|name| (*name).to_string()).collect();
+    t.app.tab(TabAct::Cells { selected, anchor });
+}
+
 /// Edit at n with n and o selected, and the panel open.
 fn panel() -> TestApp {
     let mut t = started();
     t.frames.screen(vec2(1440.0, 1600.0));
     go(&mut t, json!({"place": "edit", "glyph": "n"}));
-    t.app.view.font_view.selected = vec!["n".into(), "o".into()];
+    select_cells(&mut t, &["n", "o"]);
     shows_panel(&mut t, true);
     t
 }
@@ -195,7 +203,7 @@ fn the_skipped_glyphs_stand_in_a_list_with_the_reason() {
 #[test]
 fn a_deleted_step_is_gone_and_the_held_glyph_goes_alone() {
     let mut t = panel();
-    t.app.view.font_view.selected = vec!["o".into(), "h".into()];
+    select_cells(&mut t, &["o", "h"]);
     let (n, o) = (width(&t, "n", 0), width(&t, "o", 0));
     add(&mut t, "Set Width");
     press(&mut t, "Delete Step");
@@ -221,7 +229,7 @@ fn copies_get_the_suffix_and_one_that_is_there_stays() {
     let font = t.app.session.font().unwrap().clone();
     assert!(font.glyph("n.ss01").is_some() && font.glyph("o.ss01").is_some());
     assert_eq!((width(&t, "n", 0), steps(&t)), (n, before + 1));
-    t.app.view.font_view.selected = vec!["n".into(), "h".into()];
+    select_cells(&mut t, &["n", "h"]);
     shows_panel(&mut t, true);
     assert!(control(&mut t, "Add 1 Glyph").is_some());
 }
@@ -229,7 +237,7 @@ fn copies_get_the_suffix_and_one_that_is_there_stays() {
 #[test]
 fn superscripts_and_subscripts_are_made_in_every_master() {
     let mut t = panel();
-    t.app.view.font_view.selected = vec!["n".into()];
+    select_cells(&mut t, &["n"]);
     press(&mut t, "New glyphs");
     press(&mut t, "Kind");
     let row = called(&mut t, "Subscripts / Superscripts").pop().unwrap().0;
@@ -250,8 +258,11 @@ fn numerators_of_the_panel_stand_at_the_top_of_the_figures() {
         let low = json!({"glyph": "one", "layer": master, "x": 40, "y": 0, "width": 300, "height": 500});
         t.app.session.execute("path.addRectangle", &low).unwrap();
     }
-    t.app.view.font_view.selected = vec!["one".into()];
     t.frames(3);
+    // A held glyph that is not selected goes alone.
+    go(&mut t, json!({"place": "edit", "glyph": "one"}));
+    select_cells(&mut t, &["one"]);
+    shows_panel(&mut t, true);
     press(&mut t, "New glyphs");
     press(&mut t, "Kind");
     let row = called(&mut t, "Subscripts / Superscripts").pop().unwrap().0;
@@ -320,7 +331,7 @@ fn glyphs_opens_the_panel_for_its_selection() {
     t.frames.screen(vec2(1440.0, 1600.0));
     let come = |t: &mut TestApp| {
         go(t, json!({"place": "glyphs", "glyph": "n"}));
-        t.app.view.font_view.selected = vec!["n".into(), "o".into()];
+        select_cells(&mut t, &["n", "o"]);
         t.app.view_changed();
         t.frames(6);
         let cell = called(t, "n").pop().expect("n stands in the grid").0;
@@ -355,7 +366,7 @@ fn a_step_from_a_command_leaves_the_recipe_as_it_was() {
     let mut t = started_with(parts());
     t.frames.screen(vec2(1440.0, 1600.0));
     go(&mut t, json!({"place": "edit", "glyph": "n"}));
-    t.app.view.font_view.selected = vec!["n".into(), "h".into()];
+    select_cells(&mut t, &["n", "h"]);
     shows_panel(&mut t, true);
     add(&mut t, "Slant");
     shows_panel(&mut t, false);
@@ -542,13 +553,13 @@ fn no_key_reaches_the_canvas_under_the_view() {
     // Something is selected on the canvas, and it is what was used last.
     shows_panel(&mut t, false);
     chord(&mut t, "a");
-    assert!(!t.app.tools.selection.is_empty());
+    assert!(!t.app.view.selected().selection.is_empty());
     shows_panel(&mut t, true);
     add(&mut t, "Slant");
     turn(&mut t, "o");
     turn(&mut t, "o");
     let (font, before) = (t.app.session.font().unwrap().clone(), steps(&t));
-    let selected = t.app.tools.selection.clone();
+    let selected = t.app.view.selected().selection.clone();
     for name in ["Delete", "Backspace", "ArrowRight", "k", "t"] {
         key(&mut t, name, json!({}));
         assert!(view_shows(&mut t), "{name}");
@@ -558,14 +569,14 @@ fn no_key_reaches_the_canvas_under_the_view() {
     }
     t.frames(4);
     assert!(*t.app.session.font().unwrap() == font && steps(&t) == before);
-    assert!(t.app.tools.selection == selected && view_shows(&mut t));
+    assert!(t.app.view.selected().selection == selected && view_shows(&mut t));
 
     chord(&mut t, "k");
     t.ok("ui.text", json!({"text": "Invert Selection"}));
     t.frames(3);
     key(&mut t, "Return", json!({}));
     assert_eq!(crate::places::testing::said(&mut t), json!(WHY));
-    assert!(t.app.tools.selection == selected && view_shows(&mut t));
+    assert!(t.app.view.selected().selection == selected && view_shows(&mut t));
 
     assert_eq!(drop_image(&mut t), (0, WHY.to_string()));
 }
@@ -577,7 +588,7 @@ fn what_the_view_shows_is_what_lands() {
     let mut t = panel();
     shows_panel(&mut t, false);
     chord(&mut t, "a");
-    let selected = t.app.tools.selection.clone();
+    let selected = t.app.view.selected().selection.clone();
     shows_panel(&mut t, true);
     let (n, o, before) = (width(&t, "n", 0), width(&t, "o", 0), steps(&t));
     add(&mut t, "Set Width");
@@ -605,7 +616,7 @@ fn what_the_view_shows_is_what_lands() {
     assert!(!view_shows(&mut t) && called(&mut t, "Add Step").is_empty());
     assert_eq!(panel_stands(&t), (false, true));
     assert_eq!(t.ok("ui.inspect", json!({}))["places"]["first"]["glyph"], json!("n"));
-    assert!(t.app.tools.selection == selected);
+    assert!(t.app.view.selected().selection == selected);
     chord(&mut t, "z");
     assert_eq!(width(&t, "n", 0), n);
 }
@@ -643,7 +654,7 @@ fn panel_with_parts(selected: &[&str]) -> TestApp {
     let mut t = started_with(parts());
     t.frames.screen(vec2(1440.0, 1600.0));
     go(&mut t, json!({"place": "edit", "glyph": selected[0]}));
-    t.app.view.font_view.selected = selected.iter().map(|name| (*name).into()).collect();
+    select_cells(&mut t, selected);
     shows_panel(&mut t, true);
     t
 }
@@ -857,7 +868,7 @@ fn auto_space_in_the_menu_shows_what_comes_of_it_first() {
     let mut t = started();
     t.frames.screen(vec2(1440.0, 1600.0));
     go(&mut t, json!({"place": "edit", "glyph": "n"}));
-    t.app.view.font_view.selected = vec!["n".into()];
+    select_cells(&mut t, &["n"]);
     let (own, font, before) = (kept(&mut t), t.app.session.font().unwrap().clone(), steps(&t));
     t.ok("ui.menu.invoke", json!({"command": "spacing.autoSpace"}));
     t.frames(6);
@@ -887,7 +898,7 @@ fn auto_space_is_for_the_selected_glyphs_and_runs_at_once_for_a_script() {
     let mut t = started();
     t.frames.screen(vec2(1440.0, 1600.0));
     go(&mut t, json!({"place": "edit", "glyph": "n"}));
-    t.app.view.font_view.selected = vec!["n".into(), "h".into()];
+    select_cells(&mut t, &["n", "h"]);
     t.ok("ui.menu.invoke", json!({"command": "spacing.autoSpace"}));
     t.frames(6);
     settles(&mut t, "Change 2 Glyphs");
@@ -915,7 +926,7 @@ fn auto_space_takes_the_white_where_nothing_is_drawn_to_follow() {
     t.app.session.edit("undraw", undraw).unwrap();
     t.app.view_changed();
     go(&mut t, json!({"place": "edit", "glyph": "x"}));
-    t.app.view.font_view.selected = vec!["x".into()];
+    select_cells(&mut t, &["x"]);
     t.ok("ui.menu.invoke", json!({"command": "spacing.autoSpace"}));
     t.frames(6);
     assert!(t.frames.texts().iter().any(|run| run.text == "Not drawn: n, o, v, H, O, V"));

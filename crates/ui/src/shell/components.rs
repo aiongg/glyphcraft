@@ -18,6 +18,7 @@ use glyphcraft_engine::components::placed::{At, Opens, copy_at, opens, stands_al
 use glyphcraft_engine::model::attach::used_glyph;
 use glyphcraft_engine::model::{Font, Layer, LayerSide, Shape};
 use glyphcraft_tools::attachment::{AttachmentKind, kind};
+use glyphcraft_window::tabs::TabAct;
 use serde_json::Value;
 
 use super::commands::{Module, UiCommand};
@@ -148,7 +149,8 @@ fn index(p: &Value, key: &str) -> Result<Option<usize>, String> {
 /// The edited glyph and the layer the canvas shows.
 fn edited(app: &GlyphCraftApp) -> Result<(String, String, LayerSide), String> {
     let font = app.session.font().map_err(|e| e.to_string())?;
-    let scene = scene(font, app.session.glyph_data().ok().as_deref(), &app.view, app.tools.focus.as_ref()).ok_or("no glyph is being edited")?;
+    let scene =
+        scene(font, app.session.glyph_data().ok().as_deref(), &app.view, app.view.selected().focus.as_ref()).ok_or("no glyph is being edited")?;
     Ok((scene.glyph.clone(), scene.layer_id.clone(), scene.side))
 }
 
@@ -162,13 +164,13 @@ fn layer_of<'f>(app: &GlyphCraftApp, font: &'f Font, glyph: &str, layer: Option<
     let shown = edited(app).ok().filter(|(name, ..)| name == glyph).and_then(|(_, id, _)| g.layers.iter().find(|l| l.id == id));
     match shown {
         Some(l) => Ok(l),
-        None => shown_layer(font, &app.view.layers, g).ok_or_else(|| format!("glyph `{glyph}` has no master layer")),
+        None => shown_layer(font, app.view.tab(), g).ok_or_else(|| format!("glyph `{glyph}` has no master layer")),
     }
 }
 
 /// Edits `glyph`. The selection of the glyph left goes with it.
 fn edit(app: &mut GlyphCraftApp, glyph: String) {
-    app.view.glyph = Some(glyph);
+    app.tab(TabAct::Glyph(glyph));
 }
 
 /// A copy of a glyph in the foreground of a layer: what a command opens the original of.
@@ -225,7 +227,8 @@ fn base_asked(app: &GlyphCraftApp, p: &Value) -> Result<(String, Option<CopyIn>)
         Some(Shape::Component(c)) => Some(c.glyph.as_str()),
         _ => None,
     };
-    let selected: Vec<usize> = app.tools.selection.shapes.iter().copied().filter(|&i| edits == Some(side) && base_of(i).is_some()).collect();
+    let selected: Vec<usize> =
+        app.view.selected().selection.shapes.iter().copied().filter(|&i| edits == Some(side) && base_of(i).is_some()).collect();
     let component = match (given, named) {
         (Some(i), _) => {
             let base = base_of(i).ok_or_else(|| format!("shape {i} is not a component of the edited layer"))?;
@@ -286,7 +289,7 @@ fn edit_attached_glyph(app: &mut GlyphCraftApp, p: &Value, (key, noun): (&str, &
         None => {
             // What is selected is on the layer that shows.
             let shows = shown.is_ok_and(|(glyph, id, _)| glyph == host && id == layer.id);
-            let mut selected = app.tools.selection.hints.iter().copied().filter(|&hint| shows && fits(hint));
+            let mut selected = app.view.selected().selection.hints.iter().copied().filter(|&hint| shows && fits(hint));
             match (selected.next(), selected.next()) {
                 (Some(only), None) => only,
                 _ => return Err(format!("select exactly one {noun}, or give `{key}`, its index in the layer's hint list")),
@@ -345,7 +348,7 @@ fn show_smart_glyph(app: &mut GlyphCraftApp, p: &Value) -> Result<(), String> {
         None => previous
             .layer
             .filter(|l| g.layers.iter().any(|x| &x.id == l))
-            .or_else(|| super::masters::shown_layer(font, &app.view.layers, g).map(|l| l.id.clone())),
+            .or_else(|| super::masters::shown_layer(font, app.view.tab(), g).map(|l| l.id.clone())),
     };
     app.view.components.smart_glyph = Some(SmartGlyphView { glyph: name, tab: tab.unwrap_or(previous.tab), layer });
     Ok(())
@@ -368,7 +371,7 @@ fn show_smart_component(app: &mut GlyphCraftApp, p: &Value) -> Result<(), String
         None => {
             let (glyph, shown, edited_side) = edited(app)?;
             let layer = layer_of(app, font, &glyph, Some(string(p, "layer")?.unwrap_or(&shown)))?;
-            let selected: Vec<usize> = app.tools.selection.shapes.iter().copied().collect();
+            let selected: Vec<usize> = app.view.selected().selection.shapes.iter().copied().collect();
             (glyph, layer, side.unwrap_or(edited_side), Some(selected))
         }
     };

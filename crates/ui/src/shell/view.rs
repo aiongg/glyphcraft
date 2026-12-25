@@ -9,6 +9,8 @@
 use craft::behavior::CanvasView;
 use craft::behavior::kurbo::Point;
 use craft::ui::runtime::commands::CommandRef;
+use glyphcraft_model::LayerSide;
+use glyphcraft_window::tabs::TabAct;
 use serde_json::Value;
 
 use super::commands::{Module, UiCommand};
@@ -129,10 +131,9 @@ impl Args<'_> {
 pub(crate) fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     let args = Args { id: &command.id, params: &command.params };
     if command.id == "path.editBackground" {
-        let on = args.toggle(app.view.edit_background)?;
-        if on != app.view.edit_background {
-            app.view.edit_background = on;
-            app.view_changed();
+        let on = args.toggle(app.view.edits_background())?;
+        if on != app.view.edits_background() {
+            app.tab(TabAct::Side(if on { LayerSide::Background } else { LayerSide::Foreground }));
         }
         return Ok(());
     }

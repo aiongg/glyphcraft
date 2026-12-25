@@ -611,7 +611,7 @@ fn notes(ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &ToolBarWords) {
         cx.run("view.showAnnotations", json!({ "on": !on }));
     }
     let app = cx.old_window();
-    let side = if app.view.edit_background { "background" } else { "foreground" };
+    let side = if app.view.edits_background() { "background" } else { "foreground" };
     let all = app.models.canvas.glyph.as_ref().filter(|glyph| !glyph.layer.info.annotations.is_empty()).map(|glyph| {
         let every: Vec<usize> = (0..glyph.layer.info.annotations.len()).collect();
         json!({ "glyph": glyph.name, "layer": glyph.layer.id, "side": side, "annotations": every })
@@ -666,7 +666,7 @@ fn instructions(ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &ToolBarWords) {
     if icons(ui, Some(now), &ways).is_some() {
         cx.fire(CommandRef::new("hint.tt.toggleDirection"));
     }
-    let none = is_between(cx) || cx.old_window().tools.selection.is_empty();
+    let none = is_between(cx) || cx.old_window().view.selected().selection.is_empty();
     for (name, key, id) in [
         (words.snap.as_str(), "A", "hint.tt.snapPoint"),
         (words.stem.as_str(), "S", "hint.tt.addStemHint"),

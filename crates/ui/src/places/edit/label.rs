@@ -4,6 +4,8 @@
 //!
 //! What one changes about a line brings it into use. A click on its label beside the fields selects the line as a whole; a drag there is
 //! that of the canvas under it. Where the held letter reaches into the label, as with an accent, the pointer is on the letter.
+//! While a part is open in a letter, its bar stands at the top of the canvas (`part/bar.rs`), and a control that it would cover does
+//! not show.
 //! Size and line spacing are undo steps, a whole drag one.
 
 use std::rc::Rc;
@@ -84,6 +86,8 @@ struct Stand {
     color: Color32,
     /// The arrow of the choices shows.
     arrow: bool,
+    /// How far to the right it may reach.
+    end: f32,
     /// The pointer is there on the held letter, which has it before the field.
     ink: Option<Pos2>,
 }
@@ -101,13 +105,23 @@ fn told(response: &Response, role: Role, name: &str, value: &str) {
     });
 }
 
-/// The weight: a list. `now` is `None` where the rows of the line have different ones; `called` goes before its name.
-fn weight_field(ui: &mut Ui, name: &str, (now, called): (Option<usize>, Option<&str>), names: &[String], stand: &Stand) -> (f32, Option<usize>) {
+/// The weight: a list. `now` is `None` where the rows of the line have different ones; `called` goes before its name. Gives its right
+/// end and what was picked, or `None` where it has no room.
+fn weight_field(
+    ui: &mut Ui,
+    name: &str,
+    (now, called): (Option<usize>, Option<&str>),
+    names: &[String],
+    stand: &Stand,
+) -> Option<(f32, Option<usize>)> {
     let look = Look::of(ui);
     let words = called.or(now.and_then(|at| names.get(at)).map(String::as_str)).unwrap_or("–");
     let laid = lay_in(ui.painter(), words, font(part::TEXT), stand.color, size::line(WEIGHT));
     let height = size::line(HEIGHT);
     let rect = Rect::from_min_size(pos2(stand.at.x, stand.at.y - height / 2.0), vec2(part::INSET + laid.size().x + part::CHEVRON_ROOM, height));
+    if rect.right() > stand.end {
+        return None;
+    }
     let passed = stand.ink.is_some_and(|at| rect.contains(at));
     let response = ui.interact(rect, stand.id, if passed { Sense::hover() } else { Sense::click() });
     let response = if passed { response } else { response.on_hover_cursor(CursorIcon::PointingHand) };
@@ -126,7 +140,7 @@ fn weight_field(ui: &mut Ui, name: &str, (now, called): (Option<usize>, Option<&
     if !passed {
         response.on_hover_text(name);
     }
-    (rect.right(), kit::picked(picked, ui))
+    Some((rect.right(), kit::picked(picked, ui)))
 }
 
 impl Edit {
@@ -137,7 +151,7 @@ impl Edit {
         // does at another line.
         let (mut typed, mut act) = (None, None);
         if !ui.input(|i| i.pointer.any_down()) {
-            self.canvas.stack.measured();
+            self.canvas.measured(cx);
         }
         self.find_ink(ui, cx);
         self.canvas.labelled.clear();
@@ -210,7 +224,7 @@ impl Edit {
         let color = if used { look.hold } else { look.quiet };
         let arrow = used || pointed;
 
-        let text = self.canvas.stack.get(id)?;
+        let text = self.canvas.texts().get(id)?;
         let shown = self.canvas.stand_in(id)?.clone();
         // The font where this line stands: the window may stand elsewhere on every axis.
         let view = cx.view_at(&shown);
@@ -252,6 +266,11 @@ impl Edit {
         let first = Rect::from_min_size(row.min + vec2(gap::XS, 0.0), vec2(size::icon_button(), height));
         let mut x = beside(ui.ctx(), cx.slot, first).right() + gap::XS;
         let end = desk.right() - 2.0 * size::icon_button() - gap::M;
+        // The bar over an open part leaves room for the fields before it, and for the buttons if it ends before them. A field in which
+        // somebody types stays even without room (`full`), else what was typed would be lost.
+        let bar = self.canvas.bar_place().filter(|bar| bar.intersects(row));
+        let last = bar.map_or(f32::INFINITY, |bar| bar.left() - gap::S);
+        let mut full = false;
         for (at, (part, now, number)) in numbers.into_iter().enumerate() {
             if x + TYPING > end {
                 break;
@@ -259,10 +278,12 @@ impl Edit {
             let number = number.quiet(color).still();
             // The room of the chevron stays where it does not show, so that nothing moves under the pointer.
             let rect = Rect::from_min_size(pos2(x, y - height / 2.0), vec2(number.width(ui), height));
+            full |= rect.right() > last;
             let number = if arrow { number } else { number.common(&[]) };
             let number = number.passed_over(on_ink(rect));
-            let show = |ui: &mut Ui| number.show_text(ui, rect);
-            let (turn, other) = kit::part(ui, rect, ("line number", id, part), Layout::left_to_right(Align::Center), show);
+            let show = |ui: &mut Ui| (!full || number.types(ui)).then(|| number.show_text(ui, rect));
+            let shown = kit::part(ui, rect, ("line number", id, part), Layout::left_to_right(Align::Center), show);
+            let Some((turn, other)) = shown else { continue };
             if let Some(value) = turn.and_then(|turn| turned::value(ui, slot.with(part), now, turn)) {
                 let scale = doc.scales.iter().find(|scale| part == Part::Axis(scale.axis));
                 *typed = Some(Act::Number(id, part, scale.map_or(value, |scale| scale.placed(value))));
@@ -271,19 +292,23 @@ impl Edit {
                 cx.say(words.no_number.as_str());
             }
             x = rect.right() + gap::S;
-            if at == 0 && doc.weights.len() > 1 && x + TYPING <= end {
-                let stand = Stand { at: pos2(x, y), id: slot.with("weight"), color, arrow, ink };
-                let (right, new) = weight_field(ui, words.weight.as_str(), (weight, between.as_deref()), &doc.names, &stand);
+            if at == 0 && doc.weights.len() > 1 && x + TYPING <= end && !full {
+                let stand = Stand { at: pos2(x, y), id: slot.with("weight"), color, arrow, end: last, ink };
+                let field = weight_field(ui, words.weight.as_str(), (weight, between.as_deref()), &doc.names, &stand);
+                let Some((right, new)) = field else {
+                    full = true;
+                    continue;
+                };
                 act = new.and_then(|weight| doc.weights.get(weight)).map(|weight| Act::Weight(id, Place::of(weight))).or(act);
                 x = right + gap::S;
             }
         }
         // A press on a field brings its line into use, so that a list opened there stays while the pointer is on another line.
         let fields = Rect::from_min_max(pos2(first.right(), row.top()), pos2(x, row.bottom()));
-        // The bar over a glyph that is open inside a letter can lie on the label: a press there is the bar's. One on the held letter,
+        // The bar over an open part stands between the fields and the buttons: a press there is the bar's. One on the held letter,
         // where that reaches into the label, is the letter's.
-        let time = ui.input(|i| i.time);
-        let on_label = |at: Pos2| ink.is_none() && ui.ctx().layer_id_at(at) == Some(ui.layer_id()) && !self.canvas.is_on_part_bar(at, time);
+        let free_of_bar = |at: Pos2| bar.is_none_or(|bar| !bar.contains(at));
+        let on_label = |at: Pos2| ink.is_none() && ui.ctx().layer_id_at(at) == Some(ui.layer_id()) && free_of_bar(at);
         let on_field = |at: &Pos2| fields.contains(*at) && on_label(*at);
         if !used && ui.input(|i| i.pointer.press_origin().filter(|_| i.pointer.primary_pressed())).as_ref().is_some_and(on_field) {
             act = act.or(Some(Act::Use(id)));
@@ -296,8 +321,8 @@ impl Edit {
         if clicked.is_some_and(|at| free.contains(at) && on_label(at)) {
             act = act.or(Some(Act::Choose(id)));
         }
-        if arrow {
-            let buttons = Rect::from_min_max(pos2(end, row.top()), pos2(desk.right() - gap::S, row.bottom()));
+        let buttons = Rect::from_min_max(pos2(end, row.top()), pos2(desk.right() - gap::S, row.bottom()));
+        if arrow && !self.canvas.is_under_bar(buttons) {
             let free = !on_ink(buttons);
             kit::part(ui, buttons, ("line buttons", id), Layout::left_to_right(Align::Center), |ui| {
                 if kit::icon_button(ui, Icon::Copy, words.duplicate_line.as_str(), "", None, free).clicked() {
@@ -319,7 +344,13 @@ impl Edit {
         let height = size::line(HEIGHT);
         let room = Rect::from_min_size(pos2(desk.left() + gap::XS, y - height / 2.0), vec2(size::icon_button(), height));
         let room = beside(ui.ctx(), cx.slot, room);
-        let response = ui.interact(room, cx.slot.with(("grip", block.text)), Sense::drag());
+        let key = cx.slot.with(("grip", block.text));
+        // A drag that goes on under the bar ends where the button is let go, and moves the line then.
+        let in_hand = ui.ctx().is_being_dragged(key) || ui.ctx().drag_stopped_id() == Some(key);
+        if self.canvas.is_under_bar(room) && !in_hand {
+            return None;
+        }
+        let response = ui.interact(room, key, Sense::drag());
         response.widget_info(|| WidgetInfo::labeled(Role::Button, true, words.move_line.as_str()));
         let strong = response.hovered() || response.dragged() || self.canvas.in_use() == Some(block.text);
         icon::paint(ui.painter(), room, Icon::Grip, size::icon(), if strong { look.icon } else { look.icon.gamma_multiply(0.35) });
@@ -351,13 +382,17 @@ impl Edit {
         }
         let words = Env::of(ui).words::<EditWords>();
         let look = Look::of(ui);
-        let lead = f64::from(self.canvas.stack.get(id)?.lead);
+        let lead = f64::from(self.canvas.texts().get(id)?.lead);
         // How far the edge goes on the screen for the line spacing of the font once more.
         let lines = self.canvas.laid.lines.get(block.lines.clone())?;
         let whole = lines.iter().map(|line| line.bottom - line.top).sum::<f64>() * self.canvas.eye.zoom / lead.max(0.01);
         let rect = Rect::from_center_size(pos2(desk.center().x, y), vec2(BAR.x, 2.0 * NEAR));
-        self.canvas.labelled.push(rect);
         let key = cx.slot.with(("lower edge", id));
+        // A drag that goes on under the bar ends where the button is let go.
+        if self.canvas.is_under_bar(rect) && !ui.ctx().is_being_dragged(key) {
+            return None;
+        }
+        self.canvas.labelled.push(rect);
         let response = ui.interact(rect, key, Sense::drag()).on_hover_cursor(CursorIcon::ResizeVertical);
         told(&response, Role::Slider, words.line_spacing.as_str(), &format!("{}%", number((lead * 100.0).round())));
         let color = if response.hovered() || response.dragged() { look.hold } else { look.edge };
@@ -385,6 +420,9 @@ impl Edit {
         }
         let top = self.canvas.uncovered(rect.top(), rect.height() + gap::XS);
         let rect = beside(ui.ctx(), cx.slot, rect.translate(vec2(0.0, top - rect.top())));
+        if self.canvas.is_under_bar(rect) {
+            return None;
+        }
         self.canvas.labelled.push(rect);
         let words = Env::of(ui).words::<EditWords>();
         let pressed = kit::part(ui, rect, "add line", Layout::left_to_right(Align::Center), |ui| {
@@ -406,11 +444,11 @@ impl Edit {
                 self.canvas.adopt(id, cx);
             }
             Act::Number(id, Part::Size, value) => {
-                let Some(lead) = self.canvas.stack.get(id).map(|text| text.lead) else { return };
+                let Some(lead) = self.canvas.texts().get(id).map(|text| text.lead) else { return };
                 self.canvas.measure(id, value as f32, lead, cx);
             }
             Act::Number(id, Part::Lead, value) => {
-                let Some(size) = self.canvas.stack.get(id).map(|text| text.size) else { return };
+                let Some(size) = self.canvas.texts().get(id).map(|text| text.size) else { return };
                 self.canvas.measure(id, size, value as f32 / 100.0, cx);
             }
             Act::Number(id, Part::Axis(axis), to) => {

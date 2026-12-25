@@ -644,18 +644,22 @@ mod tests {
 
     #[test]
     fn the_letter_that_keeps_its_height_is_told_by_its_name() {
+        // What the font calls the letters a, b and c.
+        const A: &str = "uni0061";
+        const B: &str = "uni0062";
+        const C: &str = "uni0063";
         let order = |codes: &[u32]| Rc::clone(&Doc::read(&mut font_of(codes, &[]), None).unwrap().order);
         let (all, fewer) = (order(&[0x61, 0x62, 0x63]), order(&[0x62, 0x63]));
         let kept = |shown: &[&str], nth: usize| list(&all, shown).spot(&all, nth).unwrap();
         for (shown, nth, order, now, y) in [
-            (&["a", "b", "c"][..], 1, &all, &["a", "b", "c"][..], Some(10.0)),
+            (&[A, B, C][..], 1, &all, &[A, B, C][..], Some(10.0)),
             // One before it goes, and it goes itself.
-            (&["a", "b", "c"], 2, &fewer, &["b", "c"], Some(10.0)),
-            (&["a", "b", "c"], 0, &fewer, &["b", "c"], None),
-            (&["a", "b", "c"], 1, &all, &["c", "a"], None),
+            (&[A, B, C], 2, &fewer, &[B, C], Some(10.0)),
+            (&[A, B, C], 0, &fewer, &[B, C], None),
+            (&[A, B, C], 1, &all, &[C, A], None),
             // A search shows one twice.
-            (&["b", "a", "b"], 2, &all, &["b", "a", "b"], Some(20.0)),
-            (&["b", "a", "b"], 2, &all, &["a", "b"], Some(10.0)),
+            (&[B, A, B], 2, &all, &[B, A, B], Some(20.0)),
+            (&[B, A, B], 2, &all, &[A, B], Some(10.0)),
         ] {
             assert_eq!(list(order, now).row_with(order, &kept(shown, nth)), y, "{shown:?} {nth}, now {now:?}");
         }

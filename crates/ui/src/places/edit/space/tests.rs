@@ -68,7 +68,7 @@ fn arrows_move_the_held_side_and_its_followers() {
 fn the_numbers_under_the_letters_have_no_decimals_between_masters() {
     let mut t = opened("n");
     go(&mut t, json!({"place": "edit", "axes": {"wght": 333}}));
-    let view = t.app.places.as_ref().unwrap().view_of(false).unwrap();
+    let view = t.app.places.as_ref().unwrap().view_of(&t.app.view.state, false).unwrap();
     let n = view.get("n");
     assert!(n.left().fract() != 0.0 || n.right().fract() != 0.0, "{} {}", n.left(), n.right());
     let said = both_sides(&view, "n");
@@ -1011,7 +1011,7 @@ fn the_keys_of_the_spacing_commands_work_on_the_held_letter() {
 fn letters_stand_between_those_of_a_text_and_are_none_of_it() {
     let mut t = at_the_h_of_oho(100);
     t.frames(4);
-    let held = |t: &TestApp| t.app.places.as_ref().unwrap().glyph_of(false).to_string();
+    let held = |t: &TestApp| t.app.places.as_ref().unwrap().glyph_of(&t.app.view.state, false).to_string();
     let text = |t: &mut TestApp| t.ok("ui.inspect", json!({}))["places"]["window"]["first"]["states"]["edit"]["texts"].clone();
     let middle = |t: &mut TestApp, letter: &str| {
         let [left, right] = ["Left", "Right"].map(|side| rect(t, &format!("{side} of {letter}")));

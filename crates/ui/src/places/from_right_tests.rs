@@ -19,7 +19,7 @@ fn reads(mut t: TestApp, from_right: bool) -> TestApp {
 }
 
 fn held(t: &TestApp) -> String {
-    t.app.places.as_ref().unwrap().glyph_of(false).to_string()
+    t.app.places.as_ref().unwrap().glyph_of(&t.app.view.state, false).to_string()
 }
 
 fn click(t: &mut TestApp, at: Pos2) {
@@ -138,7 +138,7 @@ fn the_grid_is_read_and_walked_as_it_stands() {
         // From under the second letter up into the third one.
         let from = pos2(cells[1].center().x, cells[1].bottom() + 40.0);
         drag(&mut t, PointerButton::Primary, from, cells[2].center());
-        let mut selected = t.app.view.font_view.selected.clone();
+        let mut selected = t.app.view.tabs().selected().to_vec();
         selected.sort();
         assert_eq!(selected, ["h", "n"], "from the right: {from_right}");
     }

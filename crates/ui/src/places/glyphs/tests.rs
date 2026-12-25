@@ -36,7 +36,7 @@ fn first(t: &mut TestApp) -> Value {
 }
 
 fn chosen(t: &TestApp) -> Vec<String> {
-    t.app.view.font_view.selected.clone()
+    t.app.view.tabs().selected().to_vec()
 }
 
 /// The controls called exactly `name`, from left to right.
@@ -174,11 +174,11 @@ fn several_chosen_letters_open_side_by_side_in_edit() {
         let old = &t.app.view;
         passes.push((
             slot.place,
-            t.app.places.as_ref().unwrap().glyph_of(false).to_string(),
+            t.app.places.as_ref().unwrap().glyph_of(&t.app.view.state, false).to_string(),
             strip,
-            old.tabs.font_view_shows(),
-            old.glyph.clone(),
-            old.text.current().map(str::to_string),
+            old.tabs().font_view_shows(),
+            old.tab().glyph.clone(),
+            old.tab().text.current_glyph().map(str::to_string),
         ));
     }
     let now = first(&mut t);
@@ -239,7 +239,7 @@ fn glyphs_and_edit_stand_beside_each_other() {
     t.frames(4);
     assert!(chosen(&t).len() > 50, "{:?}", chosen(&t));
     assert_eq!(there(&mut t).0, json!("glyphs"));
-    assert!(!t.app.view.tabs.font_view_shows(), "Edit has its letter back");
+    assert!(!t.app.view.tabs().font_view_shows(), "Edit has its letter back");
 }
 
 /// Enter opens the letter in the Edit that shows beside, and the keys go there.

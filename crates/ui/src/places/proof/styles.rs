@@ -51,7 +51,7 @@ fn in_row(doc: &Doc, style: &Weight) -> Option<usize> {
 
 /// Where a style stands on the axes.
 pub fn stand(doc: &Doc, style: &Weight) -> Stand {
-    Stand::of(style).settled(&doc.font)
+    style.stand().settled(&doc.font)
 }
 
 /// The place of the held style among `all`.

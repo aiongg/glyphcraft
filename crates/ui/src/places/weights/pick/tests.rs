@@ -114,8 +114,8 @@ fn window(linked: bool) -> (TestApp, View) {
         .unwrap();
     t.frames(2);
     go(&mut t, json!({"place": "edit", "glyph": "n", "axes": {"wght": 100, "opsz": 18}}));
-    t.app.places.as_mut().unwrap().beside(Some(("weights", Beside::Right)));
-    t.app.places.as_mut().unwrap().link(linked);
+    t.beside(Some(("weights", Beside::Right)));
+    t.link(linked);
     t.frames(3);
     let view = put(&mut t, Weights { mode: Mode::Masters, show: Show::Every, ..Weights::default() });
     view.borrow_mut().lists.tab = Tab::Styles;
@@ -600,7 +600,7 @@ fn what_is_marked_written_opened_and_deleted_is_one_thing_after_every_step() {
             t.app.places.as_mut().unwrap().on_second = true;
             key(&mut t, "D", json!({}));
             t.frames(3);
-            let there = t.app.places.as_ref().unwrap().stand_of(false).unwrap();
+            let there = t.app.places.as_ref().unwrap().stand_of(&t.app.view.state, false).unwrap();
             assert!(same(there.values(), &now.1), "linked: {linked}, {steps:?}: D opened {there:?}, not {now:?}");
         }
     }

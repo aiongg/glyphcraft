@@ -47,7 +47,7 @@ fn a_click_on_a_node_lists_the_node_commands_and_runs_them_like_the_command() {
     let mut app = edit_app();
     assert_eq!(call(&mut app, "ui.contextMenu.list", json!({})), json!({"open": false}));
     let menu = call(&mut app, "ui.contextMenu.list", json!({"x": 300, "y": 300}));
-    assert_eq!(serde_json::to_value(&app.tools.selection).unwrap(), json!({"points": [[0, 2]]}), "the clicked node is selected first");
+    assert_eq!(serde_json::to_value(&app.view.selected().selection).unwrap(), json!({"points": [[0, 2]]}), "the clicked node is selected first");
     let contexts: Vec<&str> = menu["sections"].as_array().unwrap().iter().map(|s| s["context"].as_str().unwrap()).collect();
     assert_eq!(contexts, ["canvas.node", "canvas"], "{menu}");
     let node = commands(&menu, 0);
@@ -147,10 +147,10 @@ fn component_items_follow_the_state_of_the_selected_components() {
     };
     assert_eq!(locked(&app), [true, true, false], "only the selected components");
     app.drain();
-    assert!(app.tools.selection.is_empty(), "what is locked is not selected");
+    assert!(app.view.selected().selection.is_empty(), "what is locked is not selected");
     let menu = call(&mut app, "ui.contextMenu.list", json!({"x": 450, "y": 550}));
     assert_eq!((menu["sections"][0]["context"].as_str(), commands(&menu, 0)), (Some("canvas.locked"), vec!["component.unlock".to_string()]));
-    assert!(app.tools.selection.is_empty(), "nor by the click");
+    assert!(app.view.selected().selection.is_empty(), "nor by the click");
     call(&mut app, "ui.contextMenu.invoke", json!({"command": "component.unlock"}));
     assert_eq!(locked(&app), [true, false, false], "only the one under the click");
     app.session.execute("component.unlock", &json!({"glyph": "A"})).unwrap();
@@ -199,7 +199,7 @@ fn an_anchor_offers_its_name_and_its_removal() {
 fn reverse_paths_turns_on_and_off_again() {
     let mut app = edit_app();
     for on in [true, false] {
-        app.tools.selection = serde_json::from_value(json!({"shapes": [0]})).unwrap();
+        app.select(serde_json::from_value(json!({"shapes": [0]})).unwrap());
         let menu = call(&mut app, "ui.contextMenu.list", json!({"x": 400, "y": 100}));
         let items = menu["sections"].as_array().unwrap().iter().flat_map(|s| s["items"].as_array().unwrap());
         let item = items.into_iter().find(|i| i["command"] == "path.setReversePaths").unwrap_or_else(|| panic!("{menu}"));
@@ -219,11 +219,11 @@ fn a_click_on_something_locked_only_unlocks_it() {
     app.session.execute("path.lockPath", &json!({"glyph": "A", "shapes": [0]})).unwrap();
     app.drain();
     for (at, unlock) in [([300, 300], "path.unlockPath"), ([600, 700], "guide.unlock")] {
-        let before = app.tools.selection.clone();
+        let before = app.view.selected().selection.clone();
         let menu = call(&mut app, "ui.contextMenu.list", json!({"x": at[0], "y": at[1]}));
         assert_eq!(commands(&menu, 0), [unlock], "{menu}");
         assert_eq!(menu["sections"][1]["context"], "canvas", "{menu}");
-        assert_eq!(app.tools.selection, before, "the click selects nothing");
+        assert_eq!(app.view.selected().selection, before, "the click selects nothing");
         call(&mut app, "ui.contextMenu.invoke", json!({"command": unlock}));
         app.drain();
     }
@@ -248,9 +248,9 @@ fn slice_along_guide_cuts_the_paths_at_the_clicked_guide() {
 #[test]
 fn a_click_on_empty_canvas_keeps_the_selection_and_the_window_path_runs_items() {
     let mut app = edit_app();
-    app.tools.selection = glyphcraft_tools::Selection::from_items([glyphcraft_tools::Item::Point(0, 0)]);
+    app.select(glyphcraft_tools::Selection::from_items([glyphcraft_tools::Item::Point(0, 0)]));
     let menu = call(&mut app, "ui.contextMenu.list", json!({"x": 700, "y": 700}));
-    assert_eq!(serde_json::to_value(&app.tools.selection).unwrap(), json!({"points": [[0, 0]]}), "the selection stays");
+    assert_eq!(serde_json::to_value(&app.view.selected().selection).unwrap(), json!({"points": [[0, 0]]}), "the selection stays");
     assert_eq!(menu["sections"][0]["context"], "canvas.node", "the menu follows the selection: {menu}");
 
     // The window posts a secondary click as `contextMenu.open` and a pick as `contextMenu.invoke`.
@@ -486,12 +486,12 @@ fn a_point_without_a_place_on_the_screen_opens_no_menu_and_reaches_no_tool() {
     ] {
         let mut t = TestApp::new();
         t.app.view.canvas = CanvasView::new(Rect::NOTHING, KPoint::ZERO, 1.0);
-        let before = (t.app.tools.selection.clone(), t.app.session.inspect());
+        let before = (t.app.view.selected().selection.clone(), t.app.session.inspect());
         let reply = control::dispatch(&mut t.app, method, &params);
         t.frames(2);
         assert!(reply.as_ref().is_err_and(|e| e.contains("no size yet")), "{method} {params}: {reply:?}");
         assert!(t.app.context_menus.canvas.is_none() && !t.app.tools.toolbox.busy(), "{method} {params}");
-        assert_eq!((t.app.tools.selection.clone(), t.app.session.inspect()), before, "{method} {params}");
+        assert_eq!((t.app.view.selected().selection.clone(), t.app.session.inspect()), before, "{method} {params}");
     }
 }
 

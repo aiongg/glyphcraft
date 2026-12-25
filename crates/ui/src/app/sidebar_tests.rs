@@ -43,7 +43,7 @@ fn sidebar_entries_narrow_font_view_and_deselect_hidden_glyphs() {
     assert_eq!(app.status, "");
     assert_eq!(app.models.sidebar.selected, vec![path("categories/Letter")]);
     assert!(app.models.font_view.visible.len() < total);
-    assert_eq!(app.view.font_view.selected, vec!["A".to_string()], "space is hidden, so it is deselected");
+    assert_eq!(app.view.tabs().selected(), vec!["A".to_string()], "space is hidden, so it is deselected");
 
     shell(&mut app, "fontView.selectSidebarEntries", json!({ "entries": [""] }));
     assert!(!app.status.is_empty());
@@ -104,8 +104,8 @@ fn the_inspector_shows_the_edited_glyph_while_edit_view_shows() {
     assert_eq!(app.models.inspector.glyphs, vec!["A".to_string()]);
     shell(&mut app, "view.editSelectedGlyphs", json!({ "glyphs": ["B"] }));
     assert_eq!(app.status, "");
-    assert!(!app.view.tabs.font_view_shows());
-    assert_eq!(app.view.font_view.selected, vec!["A".to_string()], "Font View keeps its selection");
+    assert!(!app.view.tabs().font_view_shows());
+    assert_eq!(app.view.tabs().selected(), vec!["A".to_string()], "Font View keeps its selection");
     assert_eq!(app.models.inspector.glyphs, vec!["B".to_string()], "the edited glyph");
     assert_eq!(app.models.inspector.field(PropField::Name).text, "B");
     shell(&mut app, "fontView.show", json!({}));

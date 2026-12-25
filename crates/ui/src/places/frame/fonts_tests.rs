@@ -175,7 +175,7 @@ const ROWS: &[Row] = &[
             go(t, json!({"place": "glyphs", "choose": ["o", "h"]}));
             t.frames(3);
         },
-        is: |t| ["o", "h"].iter().all(|name| t.app.view.font_view.selected.iter().any(|chosen| chosen == name)),
+        is: |t| ["o", "h"].iter().all(|name| t.app.view.tabs().selected().iter().any(|chosen| chosen == name)),
     },
     Row {
         place: "edit",

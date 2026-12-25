@@ -237,7 +237,7 @@ fn every_kind_of_shape_opens_by_every_way_in() {
             key(&mut t, "Escape", json!({}));
             t.frames(4);
             let back = (itself(LETTER), Selection::from_items([Item::Hint(SHAPE)]));
-            assert_eq!((now(&t), t.app.tools.selection.clone()), back, "{name} by {way}");
+            assert_eq!((now(&t), t.app.view.selected().selection.clone()), back, "{name} by {way}");
         }
     }
 }
@@ -312,7 +312,7 @@ fn the_serif_shows_alone_at_a_weight_whose_stem_leans_and_in_place_at_the_other(
         }
         key(&mut t, "Escape", json!({}));
         t.frames(4);
-        assert_eq!((now(&t), t.app.tools.selection.clone()), (itself(LETTER), Selection::from_items([Item::Hint(SHAPE)])));
+        assert_eq!((now(&t), t.app.view.selected().selection.clone()), (itself(LETTER), Selection::from_items([Item::Hint(SHAPE)])));
     }
 }
 
@@ -392,7 +392,7 @@ fn a_double_click_beside_a_serif_alone_closes_it() {
     t.ok("ui.click", json!({"x": at.x, "y": at.y, "count": 2}));
     t.frames(6);
     assert_eq!((now(&t), labels(&mut t)), (itself(LETTER), 1));
-    assert_eq!(t.app.tools.selection, Selection::from_items([Item::Hint(SHAPE)]));
+    assert_eq!(t.app.view.selected().selection, Selection::from_items([Item::Hint(SHAPE)]));
 }
 
 /// In place and alone, as for an accent.
@@ -407,7 +407,7 @@ fn the_way_back_from_a_serif_finds_the_letter_in_lines_laid_out_anew() {
         assert_eq!((now(&t), lead(&t)), (inside("_corner.serif"), 1.0));
         key(&mut t, "Escape", json!({}));
         t.frames(4);
-        assert_eq!((now(&t), &t.app.tools.selection), (itself(LETTER), &Selection::from_items([Item::Hint(SHAPE)])));
+        assert_eq!((now(&t), &t.app.view.selected().selection), (itself(LETTER), &Selection::from_items([Item::Hint(SHAPE)])));
         assert_stands(&t, before, "after Escape");
     }
 }

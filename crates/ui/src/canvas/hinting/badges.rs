@@ -228,7 +228,7 @@ fn drop_point(tt: &TtCanvas, camera: &Camera, at: Pos2) -> Option<((usize, usize
 
 /// The Instructor's picture while the Instructor is the chosen tool, on the foreground, with no gesture running.
 fn active(app: &GlyphCraftApp) -> Option<&TtCanvas> {
-    if app.view.tool != INSTRUCTOR || app.view.edit_background {
+    if app.view.tool != INSTRUCTOR || app.view.edits_background() {
         return None;
     }
     app.models.hint_canvas.tt.as_ref().filter(|tt| tt.instructor)
@@ -316,7 +316,7 @@ pub fn key(app: &mut GlyphCraftApp, ev: &KeyEvent) -> Option<Vec<String>> {
     if !ev.pressed || !matches!(ev.key, Key::Delete | Key::Backspace) || m.shift || m.alt || m.cmd || m.ctrl || app.tools.toolbox.busy() {
         return None;
     }
-    if app.view.tool != INSTRUCTOR || app.view.edit_background {
+    if app.view.tool != INSTRUCTOR || app.view.edits_background() {
         return None;
     }
     let target = crate::canvas::tools::target(&app.session, &app.view)?;

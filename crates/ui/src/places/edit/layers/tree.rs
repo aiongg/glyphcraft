@@ -580,7 +580,7 @@ impl Layers {
     /// row was pressed, which the canvas doesn't select, else the drawing shown.
     pub(super) fn lit(&self, cx: &mut PlaceCx<'_>, font: &Font, glyph: &Glyph, master: &str) -> Vec<Key> {
         let shown = shown(font, cx, glyph).unwrap_or_default();
-        let selection = &cx.old_window().tools.selection;
+        let selection = &cx.old_window().view.selected().selection;
         let mut shapes: Vec<usize> = selection.shapes.iter().copied().chain(selection.points.iter().map(|(s, _)| *s)).collect();
         shapes.sort_unstable();
         shapes.dedup();
@@ -596,7 +596,7 @@ impl Layers {
         {
             return vec![key.clone()];
         }
-        if cx.old_window().view.edit_background {
+        if cx.old_window().view.edits_background() {
             return vec![Key::Outline];
         }
         if shown == master {

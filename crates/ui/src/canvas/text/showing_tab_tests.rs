@@ -2,6 +2,8 @@
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 
 use glyphcraft_engine::prelude::SessionTextExt;
+use glyphcraft_textlayout::Text;
+use glyphcraft_window::tabs::TabAct;
 use serde_json::{Value, json};
 
 use super::commands::{NOT_HERE, ON_LIVE_TAB, on_live_tab};
@@ -72,7 +74,12 @@ fn a_command_that_names_no_tab_gets_the_one_that_shows_or_is_refused() {
     run(&mut t, "view.selectMaster", json!({"master": master}));
     run(&mut t, "editView.setText", json!({"glyphs": ["n", "h", "o"]}));
     run(&mut t, "editView.setCursor", json!({"index": 1}));
-    let (text, glyph) = (t.app.view.text.clone(), t.app.view.glyph.clone());
+    let (set, text, glyph) = (t.app.view.text.clone(), Text::clone(&t.app.view.tab().text), t.app.view.tab().glyph.clone().unwrap());
+    let restore = |t: &mut TestApp| {
+        t.app.view.text = set.clone();
+        t.app.tab(TabAct::Text { text: text.clone(), goes: false });
+        t.app.tab(TabAct::Glyph(glyph.clone()));
+    };
     let strings = t.app.session.font().unwrap().display_strings.clone();
 
     let steps = table.iter().map(|(id, params, _)| (*id, params.clone()));
@@ -88,29 +95,29 @@ fn a_command_that_names_no_tab_gets_the_one_that_shows_or_is_refused() {
     }
 
     for (id, params, right) in table {
-        (t.app.view.text, t.app.view.glyph) = (text.clone(), glyph.clone());
+        restore(&mut t);
         let sent = json!({"command": id, "params": params});
         if let Some((_, why)) = NOT_HERE.iter().find(|(other, _)| other == id) {
             assert!(t.error("engine.execute", sent).contains(why), "{id}");
         } else {
             let reply = t.ok("engine.execute", sent);
             assert!(right(&reply, &master), "{id}: {reply}");
-            let shown = &t.app.view.text;
+            let (shown, set) = (&t.app.view.tab().text, &t.app.view.text);
             let query = !glyphcraft_engine::find_command(id).unwrap().journal;
             assert_eq!(on_live_tab(id).unwrap().is_empty(), query, "{id}: what it sets");
             if !query {
-                assert_eq!(reply["cursor"], shown.text.cursor(), "{id}");
-                assert_eq!((&reply["direction"], &reply["kerning"]), (&json!(shown.direction.name()), &json!(shown.kerning.name())), "{id}");
+                assert_eq!(reply["cursor"], shown.cursor(), "{id}");
+                assert_eq!((&reply["direction"], &reply["kerning"]), (&json!(set.direction.name()), &json!(set.kerning.name())), "{id}");
                 let now = t.ok("engine.execute", json!({"command": "editView.getText"}));
                 assert_eq!(now["items"], reply["items"], "{id}");
             } else {
-                assert_eq!((shown.text.items(), shown.text.cursor()), (text.text.items(), text.text.cursor()), "{id}: a query");
+                assert_eq!((shown.items(), shown.cursor()), (text.items(), text.cursor()), "{id}: a query");
             }
         }
         assert!(t.app.session.text_tabs().is_empty(), "{id}: the engine keeps no text");
         assert_eq!(t.app.session.font().unwrap().display_strings, strings, "{id}");
     }
-    (t.app.view.text, t.app.view.glyph) = (text, glyph);
+    restore(&mut t);
     run(&mut t, "editView.setFeature", json!({"tag": "smcp"}));
     assert_eq!(t.app.view.text.features.active, ["smcp"]);
     run(&mut t, "editView.clearTabFeatures", json!({}));
@@ -134,11 +141,11 @@ fn a_command_that_names_no_tab_gets_the_one_that_shows_or_is_refused() {
 fn a_command_on_the_tab_that_shows_changes_what_it_sets_and_nothing_when_it_fails() {
     let mut t = TestApp::with(optical());
     run(&mut t, "editView.setText", json!({"glyphs": ["n", "h", "o"]}));
-    t.app.view.glyph = Some("H".into());
-    let before = t.app.view.text.clone();
+    t.app.tab(TabAct::Glyph("H".into()));
+    let before = Text::clone(&t.app.view.tab().text);
     let state = |t: &TestApp| {
-        let text = &t.app.view.text;
-        (text.text.clone(), text.direction, text.kerning, text.features.clone(), text.samples.clone(), t.app.view.glyph.clone())
+        let (tab, set) = (t.app.view.tab(), &t.app.view.text);
+        (Text::clone(&tab.text), set.direction, set.kerning, set.features.clone(), set.samples.clone(), tab.glyph.clone())
     };
     let kept = state(&t);
     for (id, params) in [
@@ -161,12 +168,12 @@ fn a_command_on_the_tab_that_shows_changes_what_it_sets_and_nothing_when_it_fail
     run(&mut t, "editView.setWritingDirection", json!({"direction": "rtl"}));
     run(&mut t, "kerning.setMode", json!({"mode": "none"}));
     let (now, features) = (&t.app.view.text, &t.app.view.text.features);
-    assert_eq!((&now.text, t.app.view.glyph.as_deref()), (&before.text, Some("H")));
+    assert_eq!((&*t.app.view.tab().text, t.app.view.tab().glyph.as_deref()), (&before, Some("H")));
     assert_eq!((features.active.join(" "), features.localized, features.script.as_deref()), ("smcp".into(), true, Some("latn")));
     assert_eq!((now.direction.name(), now.kerning.name()), ("rtl", "none"));
 
     // A text command goes on from what shows.
     run(&mut t, "editView.setCursor", json!({"index": 1}));
     let reply = t.ok("engine.execute", json!({"command": "editView.pasteText", "params": {"text": "n"}}));
-    assert_eq!((&reply["items"], t.app.view.text.text.len()), (&json!(["H", "n"]), 2));
+    assert_eq!((&reply["items"], t.app.view.tab().text.len()), (&json!(["H", "n"]), 2));
 }

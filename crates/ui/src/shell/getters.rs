@@ -8,6 +8,7 @@
 //! earlier window gave them.
 
 use craft::ui::runtime::commands::CommandRef;
+use glyphcraft_model::LayerSide;
 use serde_json::{Map, Value, json};
 
 use super::commands::{Module, UiCommand};
@@ -114,10 +115,10 @@ fn display(app: &GlyphCraftApp) -> Map<String, Value> {
     out
 }
 
-/// `tabs.list` for the window's own tabs, in the engine's shape; the showing tab's state is the live view's.
+/// `tabs.list` for the window's own tabs, in the engine's shape.
 pub fn tabs(app: &GlyphCraftApp) -> Value {
     let Ok(font) = app.session.font() else { return Value::Null };
-    let tabs = &app.view.tabs;
+    let tabs = app.view.tabs();
     let settings = |target| {
         let (o, shows) = (app.view.preview.options(target), app.view.preview.shows(target));
         let (shows, instance) = match shows {
@@ -136,17 +137,12 @@ pub fn tabs(app: &GlyphCraftApp) -> Value {
     // The window's previews are shared by its tabs.
     let preview = json!({"area": settings(Target::Area), "panel": settings(Target::Panel)});
     let rows: Vec<Value> = tabs
-        .tabs
+        .tabs()
         .iter()
         .enumerate()
         .map(|(at, tab)| {
-            let live = tabs.live() == Some(tab.id);
-            let (glyph, master, layers, background, text) = if live {
-                let view = &app.view;
-                (&view.glyph, &view.layers.master, &view.layers.layers, view.edit_background, &view.text.text)
-            } else {
-                (&tab.state.glyph, &tab.state.master, &tab.state.layers, tab.state.edit_background, &tab.state.text.text)
-            };
+            let (glyph, master, layers, text) = (&tab.glyph, &tab.master, &tab.layers, &tab.text);
+            let background = tab.side == LayerSide::Background;
             let names: Vec<&str> = (0..text.len()).filter_map(|i| text.item_glyph(i)).take(5).collect();
             let master = font.masters.iter().find(|m| Some(&m.id) == master.as_ref()).or_else(|| font.masters.first());
             let edited = glyph.as_deref().and_then(|name| font.glyph(name));
@@ -155,7 +151,7 @@ pub fn tabs(app: &GlyphCraftApp) -> Value {
                 picked.or_else(|| g.layer(&master?.id)).map(|l| l.id.as_str())
             });
             json!({
-                "id": tab.id,
+                "id": tab.id(),
                 "position": at + 2,
                 "title": glyphcraft_engine::text_session::text_of(font, names.iter().take(4).copied()),
                 "more": names.len() > 4,
@@ -171,10 +167,10 @@ pub fn tabs(app: &GlyphCraftApp) -> Value {
     json!({
         "document": app.session.active().map(|d| d.id),
         "position": tabs.position(),
-        "active": tabs.active,
-        "master": super::masters::current_master_id(font, &app.view.layers),
+        "active": tabs.active(),
+        "master": super::masters::current_master_id(font, app.view.tab()),
         "tabs": rows,
-        "closed": tabs.closed.len(),
+        "closed": tabs.closed().len(),
     })
 }
 
@@ -183,7 +179,7 @@ pub fn tabs(app: &GlyphCraftApp) -> Value {
 pub fn display_options(app: &GlyphCraftApp, reply: Value) -> Value {
     let Value::Object(mut out) = reply else { return reply };
     let canvas = &app.view.canvas;
-    out.insert("tab".into(), json!(app.view.tabs.active));
+    out.insert("tab".into(), json!(app.view.tabs().active()));
     out.insert("zoom".into(), json!(canvas.zoom));
     out.insert("center".into(), json!([canvas.center.x, canvas.center.y]));
     out.insert("palette".into(), json!(crate::shell::window::palette_shows(app)));
@@ -230,8 +226,8 @@ fn font_view_state(app: &GlyphCraftApp) -> Value {
         "hidden": ids(&fv.hidden),
         "sidebarEntries": fv.entries.clone().unwrap_or_else(|| json!([])),
         "search": fv.search.to_json(),
-        "selected": fv.selected,
-        "counts": {"selected": fv.selected.len(), "visible": visible.len(), "total": model.rows.len()},
+        "selected": app.view.tabs().selected(),
+        "counts": {"selected": app.view.tabs().selected().len(), "visible": visible.len(), "total": model.rows.len()},
         "visible": visible,
         "error": model.error,
     })
@@ -250,7 +246,7 @@ pub fn inspect(app: &GlyphCraftApp, state: &mut Map<String, Value>) {
     };
     state.insert("display".into(), Value::Object(display(app)));
     state.insert("switches".into(), Value::Object(switches));
-    state.insert("selectedGlyphs".into(), json!(app.view.font_view.selected));
+    state.insert("selectedGlyphs".into(), json!(app.view.tabs().selected()));
     state.insert("editing".into(), json!(editing));
     state.insert("interaction".into(), json!(app.session.interaction()));
     state.insert("dialog".into(), json!(app.dialogs.open.as_ref().map(|d| d.id.as_str())));

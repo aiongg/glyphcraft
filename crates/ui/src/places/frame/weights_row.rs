@@ -25,7 +25,6 @@ use crate::places::shared::doc::Doc;
 use crate::places::shared::line::{Line, Stage};
 use crate::places::shared::missing;
 use crate::places::shared::part_names::PartWords;
-use crate::places::shared::stand::Stand;
 use crate::places::shared::weights::{self, APART, Weight};
 use crate::places::tokens::{Look, font, gap, size};
 use crate::places::weights::{WeightsWords, add, names};
@@ -154,13 +153,13 @@ pub fn show(ui: &mut Ui, row: Rect, places: &mut Places, app: &mut GlyphCraftApp
     let Some(Some((To { axis, v, drag }, at))) = to else { return };
     let Some(axis) = axis else {
         places.with(app, second, |_, cx| {
-            if let Some(to) = cx.view.at(v.round().max(0.0) as usize).weight().map(Stand::of) {
+            if let Some(to) = cx.view.at(v.round().max(0.0) as usize).weight().map(|weight| weight.stand()) {
                 cx.move_to(to);
             }
         });
         return;
     };
-    let Some(held) = places.stand_of(second) else { return };
+    let Some(held) = places.stand_of(&app.view.state, second) else { return };
     // The weight of the drawing that shows is chosen while one between the weights shows in its place.
     if at.as_ref().and_then(|at| at.get(axis)).is_some_and(|at| (at - v).abs() < APART) {
         return;
@@ -176,7 +175,7 @@ pub fn show(ui: &mut Ui, row: Rect, places: &mut Places, app: &mut GlyphCraftApp
     });
     if held.values().get(axis).is_some_and(|at| drag || *at != v) {
         // Edit lays its lines out as soon as one moves, and the canvas is drawn after the row: the letters there are made first.
-        places.store.follow(&mut app.session, places.held_places_with(second, &there));
+        places.store.follow(&mut app.session, places.held_places_with(&app.view.state, second, &there));
         if drag {
             places.settle(app);
             places.with(app, second, |_, cx| cx.drag_to(there));
