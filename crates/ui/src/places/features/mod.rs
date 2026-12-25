@@ -49,6 +49,7 @@ use std::sync::Arc;
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
 use egui::{Key, Rect, Response, Ui, pos2};
+use glyphcraft_model::Font;
 use serde_json::{Value, json};
 
 use self::arrange::Pane;

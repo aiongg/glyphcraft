@@ -294,7 +294,7 @@ impl Weights {
             return;
         }
         let glyph = Arc::clone(&cx.glyph);
-        let links = self.links(cx);
+        let links = self.links(cx, column.weight.nearest());
         let label = step_name(WeightsWords::english().change_of.as_str(), "letter", &cx.view.doc.show(&glyph));
         let doc = Rc::clone(&cx.view.doc);
         let edit = Edit { doc: &doc, links: &links, column, all: self.all, glyph: &glyph, label: &label };
@@ -361,7 +361,7 @@ impl Weights {
 
     fn move_side(&mut self, cx: &mut PlaceCx<'_>, drag: &Drag, delta: f64) {
         let glyph = Arc::clone(&cx.glyph);
-        let links = self.links(cx);
+        let links = self.links(cx, drag.column.weight.nearest());
         let label = step_name(WeightsWords::english().change_of.as_str(), "letter", &cx.view.doc.show(&glyph));
         let doc = Rc::clone(&cx.view.doc);
         let edit = Edit { doc: &doc, links: &links, column: &drag.column, all: self.all, glyph: &glyph, label: &label };

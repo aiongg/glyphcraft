@@ -11,7 +11,7 @@ use glyphcraft_engine::cmd::font_view::FONT_FILTERS;
 use glyphcraft_engine::language_list::folded;
 use serde_json::{Value, json};
 
-use super::add::Source;
+use super::add::{Source, say_full};
 use super::data::{self, Cover, FOUND as FOUND_MOST, Item, Set, Wish};
 use super::{Glyphs, GlyphsWords};
 use crate::app::notices::counted;
@@ -583,7 +583,9 @@ impl Glyphs {
             });
         });
         if let Some((key, on)) = follow {
-            self.set_followed(&key, on, cx);
+            if !self.set_followed(&key, on, cx) {
+                say_full(ui, cx);
+            }
             if !on && self.show.set == Set::Language(key) {
                 self.show_set(Set::All, ui);
             }

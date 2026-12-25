@@ -188,6 +188,22 @@ fn ignore_hides_the_selected_result_and_show_ignored_lists_it_again() {
     assert!(has(&app, "check.outlines.openPath", "B"), "Stop Ignoring lists it again");
 }
 
+/// Stop Ignoring on a result of the whole font leaves what single glyphs have ignored.
+#[test]
+fn a_result_without_a_glyph_takes_back_the_whole_fonts_entry() {
+    let item = |location: Value| super::run::Item::from_result(json!({"id": "r1", "check": "c", "location": location})).unwrap();
+    for (location, params) in [
+        (json!({}), json!({"check": "c", "fontWide": true})),
+        (json!({"master": "m"}), json!({"check": "c", "master": "m", "fontWide": true})),
+        (json!({"glyph": "A", "master": "m"}), json!({"check": "c", "glyph": "A", "master": "m"})),
+    ] {
+        assert_eq!(super::unignore_params(&item(location)), params);
+    }
+    let (wide, master) = (json!({"check": "c", "fontWide": true}), json!({"check": "c", "master": "m", "fontWide": true}));
+    assert_eq!(super::once(vec![master.clone(), wide.clone(), wide.clone()]), vec![wide]);
+    assert_eq!(super::once(vec![master.clone()]), vec![master]);
+}
+
 #[test]
 fn a_run_in_steps_goes_on_once_a_frame_and_lists_what_audit_run_returns() {
     let mut session = audited_session();

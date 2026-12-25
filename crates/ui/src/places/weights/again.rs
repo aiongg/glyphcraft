@@ -117,7 +117,7 @@ pub fn of(doc: &Doc, glyph: &Glyph, layer: &str) -> Again {
         }
     }
     // A side that follows another letter follows it again.
-    let links = Links::read(font);
+    let links = Links::read_at(font, Some(layer));
     if [Side::Left, Side::Right].iter().any(|side| links.of(name, *side).is_some()) {
         steps.push(step("glyph.updateMetrics", json!({ "glyphs": [name], "layer": layer, "keepComposites": true })));
     }

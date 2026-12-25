@@ -3448,3 +3448,33 @@ fn press_in_properties(t: &mut TestApp, name: &str) {
     t.ok("ui.click", json!({"element": id}));
     t.frames(4);
 }
+
+/// A step back over what was typed into an offered text offers it again. A full canvas refuses without a step.
+#[test]
+fn what_typing_took_over_is_offered_again_and_a_full_canvas_takes_no_step() {
+    let mut stack = Stack::default();
+    stack.offer(Offer { by: "letter", name: "n".into(), text: Text::new(items("nno"), Stand::default(), 120.0), hold: None });
+    let offered = stack.strip().unwrap().text.id;
+    assert!(stack.write(offered, 0, |text| {
+        let _ = text.replace(0..0, items("h"));
+    }));
+    assert!(stack.undo(0));
+    assert_eq!((stack.strip().map(|offer| offer.text.id), stack.mine().len()), (Some(offered), 0));
+    assert!(stack.redo(0));
+    assert_eq!((stack.strip().is_none(), stack.mine().len()), (true, 1));
+    // A removal done again is no offer.
+    assert!(stack.remove(0, offered).is_some());
+    assert!(stack.undo(0));
+    assert!(stack.redo(0));
+    assert!(stack.strip().is_none() && stack.get(offered).is_none());
+    assert!(stack.undo(0));
+
+    let room = super::texts::MAX_LETTERS - 4;
+    stack.add(0, Text::new(items(&"n".repeat(room - 1)), Stand::default(), 120.0), None).unwrap();
+    let blank = stack.add(0, Text::new(Vec::new(), Stand::default(), 120.0), None).unwrap();
+    assert!(!stack.write(blank, 0, |text| {
+        let _ = text.replace(0..0, items("nn"));
+    }));
+    assert!(stack.undo(0));
+    assert!(stack.get(blank).is_none(), "the step back is the one that added the line");
+}

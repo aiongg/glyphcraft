@@ -4044,13 +4044,13 @@ label = "Stop Ignoring Issue"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{check: id, glyph?: name, master?: id, location?: object}"
+params = "{check: id, glyph?: name, fontWide?: bool, master?: id, location?: object}"
 area = "qa"
 milestone = "M12"
 summary = "Removes matching entries from the document's ignore list."
 ref = "Our design"
 status = "inferred"
-notes = "Built in M12.59. Keys left out match any entry; a call that matches no entry is refused."
+notes = "Built in M12.59. Keys left out match any entry; fontWide takes only entries without a glyph; a call that matches no entry is refused."
 guesses = ["A call that matches no entry is refused rather than doing nothing, so a mistyped check id is noticed."]
 
 [[command]]

@@ -343,6 +343,8 @@ pub struct Canvas {
     still: Option<Still>,
     /// A letter was opened, which is to come into view ([`Canvas::bring_whole`]).
     opened: Option<Opened>,
+    /// The letter `opened` is about, where one was named.
+    opened_for: Option<Arc<str>>,
     /// The view from before the letter was fitted to the paper, for Ctrl 0 to go back to.
     away: Option<Eye>,
     /// The zoom the line in use was last brought into view at ([`Canvas::keep_line`]).
@@ -757,6 +759,8 @@ impl Canvas {
     /// another. Where no letter stands, as at the caret in an empty line, the window goes to the place alone.
     pub fn hold(&mut self, spot: Spot, cx: &mut PlaceCx<'_>) {
         let another = self.held != Some(spot);
+        // A letter that was to come with its word, which is not waited for any more.
+        let waited = another && self.lead.is_some();
         if another {
             self.finish_drag(cx);
             self.wait_no_more();
@@ -764,6 +768,11 @@ impl Canvas {
         let before = self.letter.clone();
         (self.held, self.was, self.chosen) = (Some(spot), Some(spot), None);
         self.tell(cx);
+        // The letter that was to come into view is left for another: nothing is to come into view any more.
+        let left = self.letter != before && before.is_some() && before == self.opened_for;
+        if left || waited && self.letter != self.opened_for {
+            self.opened = None;
+        }
         if another || self.letter != before {
             cx.passes_letter();
         }
@@ -1656,11 +1665,12 @@ impl Canvas {
     }
 
     /// Changes the words of a text and lays it out, so that the letters can be read at once.
-    pub fn write(&mut self, id: TextId, cx: &mut PlaceCx<'_>, change: impl FnOnce(&mut Text)) {
+    pub fn write(&mut self, id: TextId, cx: &mut PlaceCx<'_>, change: impl FnOnce(&mut Text)) -> bool {
         self.finish_drag(cx);
         let font_step = font_step(cx);
-        self.stack.write(id, font_step, change);
+        let written = self.stack.write(id, font_step, change);
         self.lay(cx);
+        written
     }
 
     /// An empty text under all others, with the size, the place on the axes and the line spacing of the one worked in. An offered
@@ -2231,6 +2241,7 @@ impl Edit {
     fn pick(&mut self, name: &Arc<str>, cx: &mut PlaceCx<'_>) {
         if self.letters.twice && self.draws_letters() && self.canvas.held().is_some_and(|(_, letter)| letter.name == *name) {
             self.canvas.opened = Some(Opened::Large);
+            self.canvas.opened_for = Some(Arc::clone(name));
             return;
         }
         self.tool(|tool, canvas| tool.pick(name, canvas, cx));
@@ -3003,6 +3014,7 @@ impl Place for Edit {
                 self.canvas.aim = None;
                 if self.draws_letters() {
                     self.canvas.opened = self.canvas.opened.or(Some(Opened::Large));
+                    self.canvas.opened_for = Some(name);
                 }
             }
             Wish::Follow(name) => self.canvas.follow(name, cx),
@@ -3158,6 +3170,7 @@ impl Place for Edit {
         if called {
             let fits = at.get("fit").and_then(Value::as_bool) != Some(false);
             self.canvas.opened = Some(if fits { Opened::Large } else { Opened::Whole });
+            self.canvas.opened_for = asked.clone();
         }
         // What is named opens at the place that was asked for, else where one stands, and no line moves for it. A place that is
         // named alone is one for the line in use.

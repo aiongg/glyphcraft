@@ -8,8 +8,9 @@ use glyphcraft_engine::Session;
 use glyphcraft_engine::interp::instance::{interpolate_layer, master_weights};
 use glyphcraft_engine::interp::sources::{GlyphSources, set_inactive};
 use glyphcraft_engine::interp::{Designspace, InterpOptions, Location};
-use glyphcraft_model::{Anchor, Axis, AxisRule, Component, Instance, PerAxis, Shape};
-use glyphcraft_spacing::{Field, glyph_metric};
+use glyphcraft_model::{Anchor, Axis, AxisRule, Component, Font, Instance, PerAxis, Shape};
+use glyphcraft_spacing::keys::Scope;
+use glyphcraft_spacing::{Field, effective_key, glyph_metric};
 use serde_json::{Value, json};
 
 use super::agree;
@@ -687,6 +688,127 @@ fn a_drawing_without_a_key_is_left_alone() {
     assert_eq!((agree::asked(font, &weight(&ids[0]), "h", Side::Left), agree::asked(font, &bold, "h", Side::Left)), (Some(80.0), None));
 }
 
+/// A key of one drawing links that drawing alone.
+#[test]
+fn a_key_of_one_drawing_is_no_link_of_another() {
+    let mut s = font();
+    let ids = masters(&s);
+    s.edit("no key", |font| {
+        font.glyph_mut("h")?.info.metrics_keys = Default::default();
+        Ok(())
+    })
+    .unwrap();
+    s.execute("spacing.setLeftSidebearing", &json!({"glyphs": ["h"], "layer": ids[0], "value": "==n"})).unwrap();
+    let font = s.font().unwrap();
+    let followed = |master: &str| links::Links::read_at(font, Some(master)).root("h", Side::Left).0;
+    assert_eq!((&*followed(&ids[0]), &*followed(&ids[1])), ("n", "h"));
+}
+
+/// What a key of the left side says, as far as the tests of a drag tell keys apart.
+fn left_key(font: &Font, master: &str) -> Option<(Scope, &'static str)> {
+    let glyph = font.glyph("h").unwrap();
+    let (scope, text) = effective_key(glyph, links::layer(glyph, master).unwrap(), links::field(Side::Left))?;
+    let what = if text.contains('*') {
+        "times"
+    } else if text.ends_with("+10") {
+        "more"
+    } else {
+        "same"
+    };
+    Some((scope, what))
+}
+
+fn left(s: &Session, master: &str) -> f64 {
+    let font = s.font().unwrap();
+    let glyph = font.glyph("h").unwrap();
+    glyph_metric(font, glyph, links::layer(glyph, master).unwrap(), links::field(Side::Left)).unwrap().unwrap()
+}
+
+/// An h with the key `letters` for its left side and the keys `drawings` on its two masters.
+fn keys_of_h(letters: Option<&str>, drawings: [Option<&str>; 2]) -> Session {
+    let mut s = font();
+    let ids = masters(&s);
+    s.edit("no key", |font| {
+        let mut h = font.glyph_mut("h")?;
+        h.info.metrics_keys = Default::default();
+        h.layers.iter_mut().for_each(|layer| layer.info.metrics_keys = Default::default());
+        Ok(())
+    })
+    .unwrap();
+    let mut set = |master: &str, key: String| {
+        s.execute("spacing.setLeftSidebearing", &json!({"glyphs": ["h"], "layer": master, "value": key})).unwrap();
+    };
+    if let Some(key) = letters {
+        ids.iter().for_each(|id| set(id, format!("={key}")));
+    }
+    for (id, key) in ids.iter().zip(drawings) {
+        if let Some(key) = key {
+            set(id, format!("=={key}"));
+        }
+    }
+    s
+}
+
+/// Each drawing changes by the key it goes by, whatever the other one goes by and at whatever weight.
+#[test]
+fn a_drag_changes_each_drawing_by_its_own_key() {
+    let keys = [None, Some("n"), Some("n*2")];
+    for letters in keys {
+        for drawings in keys.into_iter().flat_map(|a| keys.map(|b| [a, b])) {
+            for at in ["first", "second", "between", "every"] {
+                let mut s = keys_of_h(letters, drawings);
+                let ids = masters(&s);
+                let weight = match at {
+                    "first" => weight(&ids[0]),
+                    "second" => weight(&ids[1]),
+                    "between" => between_masters(&s, &[500.0]),
+                    _ => rules::every(s.font().unwrap(), &weight(&ids[0])),
+                };
+                let reached = [at != "second", at != "first"];
+                let takes = |i: usize| drawings[i].is_none() && letters.is_some();
+                let taken = (0..2).any(|i| reached[i] && takes(i));
+                let (moves, released) = (letters == Some("n") && taken, letters == Some("n*2") && taken);
+                let gives_way = letters.is_some() && !released;
+                let before = [left(&s, &ids[0]), left(&s, &ids[1])];
+
+                let font = s.font().unwrap();
+                let found = links::Links::read_at(font, weight.nearest());
+                let change = links::shift(font, &found, &weight, "h", Side::Left, 10.0, "drag");
+                s.execute("command.batch", &change.params).unwrap();
+
+                for i in 0..2 {
+                    let say = format!("letter {letters:?}, drawings {drawings:?}, at {at}, drawing {i}");
+                    let more = if reached[i] || moves && takes(i) { 10.0 } else { 0.0 };
+                    assert_eq!(left(&s, &ids[i]), before[i] + more, "{say}");
+                    let key = match drawings[i] {
+                        Some("n") => Some((Scope::Local, if reached[i] { "more" } else { "same" })),
+                        Some(_) => Some((Scope::Local, "times")).filter(|_| !reached[i] || gives_way),
+                        None => match letters {
+                            Some("n") => Some((Scope::Glyph, if moves { "more" } else { "same" })),
+                            Some(_) => Some((Scope::Glyph, "times")).filter(|_| !released),
+                            None => None,
+                        },
+                    };
+                    assert_eq!(left_key(s.font().unwrap(), &ids[i]), key, "{say}");
+                }
+            }
+        }
+    }
+}
+
+/// A side that is let stand alone is only moved, whatever key it still has.
+#[test]
+fn a_side_that_stands_alone_is_only_moved() {
+    let mut s = keys_of_h(None, [Some("n"), None]);
+    let first = masters(&s)[0].clone();
+    let before = left(&s, &first);
+    let font = s.font().unwrap();
+    let found = links::Links::read_at(font, Some(&first)).without("h", Side::Left);
+    let change = links::shift(font, &found, &weight(&first), "h", Side::Left, 10.0, "drag");
+    s.execute("command.batch", &change.params).unwrap();
+    assert_eq!((left(&s, &first), left_key(s.font().unwrap(), &first)), (before + 10.0, Some((Scope::Local, "same"))));
+}
+
 /// Tab ends one number and goes to the next, over the end of the letter to the one after it; Shift with Tab goes back.
 #[test]
 fn tab_goes_from_number_to_number_through_the_word() {
@@ -710,6 +832,29 @@ fn tab_goes_from_number_to_number_through_the_word() {
     key(&mut t, "Tab", json!({"shift": true}));
     write(&mut t, "40", "Return", false);
     assert_eq!((sides(&t, "o", 0), sides(&t, "n", 0).0), ((60.0, 520.0), 70.0));
+}
+
+/// A number that is hidden while it is typed into takes its field with it: Tab goes on, and it comes back closed.
+#[test]
+fn a_hidden_number_is_not_typed_into() {
+    let mut t = opened("o");
+    press(&mut t, "Right of o");
+    // A script takes the drawing away, and with it the numbers of the sides.
+    t.app
+        .session
+        .edit("nothing drawn", |font| {
+            for layer in &mut font.glyph_mut("o")?.layers {
+                layer.shapes.clear();
+            }
+            Ok(())
+        })
+        .unwrap();
+    t.frames(4);
+    let n = sides(&t, "n", 0);
+    key(&mut t, "Tab", json!({}));
+    key(&mut t, "ArrowRight", json!({}));
+    run_over(&mut t);
+    assert_ne!(sides(&t, "n", 0), n, "Tab went on to the next letter, which is the one the arrow changes");
 }
 
 /// Up and Down move the number in a field at once, by 1, 10 and 100; a run of them is one step, also after typing.

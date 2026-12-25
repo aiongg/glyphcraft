@@ -313,6 +313,9 @@ fn pens(ui: &mut Ui, canvas: &Canvas, cx: &mut PlaceCx<'_>, words: &ToolBarWords
     stroke_width(ui, cx, words, selected.as_ref(), *ToolOptions::STROKE.start(), !now.as_stroke, |options| &mut options.stroke);
 }
 
+/// A path by its font, glyph, drawing and place among the shapes.
+type Which = (u64, String, String, usize);
+
 /// The one path that is selected.
 struct Line {
     hand: Hand,
@@ -343,6 +346,11 @@ impl Line {
         CommandRef::with_params(id, self.hand.own(&extra))
     }
 
+    /// Which path it is: a value that is dragged stays with the one it began on.
+    fn which(&self, cx: &PlaceCx<'_>) -> Which {
+        (cx.view.doc.id, self.hand.glyph.clone(), self.hand.layer_id.clone(), self.shape)
+    }
+
     /// Its nodes with `smoothing`, from the positions of the hand.
     fn drawn_again(&self, cx: &mut PlaceCx<'_>, smoothing: f64) -> Option<CommandRef> {
         let app = cx.old_window();
@@ -361,7 +369,8 @@ fn pencil(ui: &mut Ui, canvas: &Canvas, cx: &mut PlaceCx<'_>, words: &ToolBarWor
     let selected = Line::of(canvas, cx);
     // While a value is dragged, the font shows what the last one gave.
     let held = cx.slot.with("pencil smooths");
-    let going = cx.changing() && ui.data(|d| d.get_temp::<bool>(held)).unwrap_or(false);
+    let began: Option<Which> = ui.data(|d| d.get_temp(held)).filter(|_| cx.changing());
+    let going = began.is_some();
     let smoothed = selected.as_ref().and_then(|line| line.smoothing(cx));
     if let Some(smoothing) = smoothed {
         cx.old_window().tools.options.smoothing = smoothing;
@@ -377,18 +386,38 @@ fn pencil(ui: &mut Ui, canvas: &Canvas, cx: &mut PlaceCx<'_>, words: &ToolBarWor
         if let Some(value) = value {
             cx.old_window().tools.options.smoothing = value;
         }
-        if let Some(line) = selected.as_ref().filter(|_| smoothed.is_some() || going) {
-            ui.data_mut(|d| d.insert_temp(held, matches!(turn, Turn::Begin | Turn::To(_))));
+        let on = |line: &&Line| began.as_ref().map_or_else(|| smoothed.is_some(), |began| *began == line.which(cx));
+        if let Some(line) = selected.as_ref().filter(on) {
+            keep_dragged(ui, held, line.which(cx), matches!(turn, Turn::Begin | Turn::To(_)));
             match value.and_then(|value| line.drawn_again(cx, value)) {
                 Some(command) => follow(cx, ToolBarWords::english().smoothing.as_str(), turn, |_| command.clone()),
                 None if matches!(turn, Turn::Begin) => cx.begin(ToolBarWords::english().smoothing.as_str()),
                 None if matches!(turn, Turn::Done(_)) => cx.commit(),
                 None => {}
             }
+        } else if going {
+            end_dragged(cx, &turn);
         }
     }
     line(ui);
     stroke_width(ui, cx, words, selected.as_ref(), 0.0, false, |options| &mut options.pencil_stroke);
+}
+
+/// Ends a drag whose path is selected no longer: what was dragged stays as it is, or is given up.
+fn end_dragged<T>(cx: &mut PlaceCx<'_>, turn: &Turn<T>) {
+    match turn {
+        Turn::Done(_) => cx.commit(),
+        Turn::Back => cx.cancel(),
+        _ => {}
+    }
+}
+
+/// Remembers the path a value is dragged on, and forgets it with the drag.
+fn keep_dragged(ui: &Ui, held: egui::Id, which: Which, dragged: bool) {
+    ui.data_mut(|d| match dragged {
+        true => d.insert_temp(held, which),
+        false => d.remove::<Which>(held),
+    });
 }
 
 /// The field for the thickness of a stroke, from `least` on: that of the selected path when it has one, and always `next`, the
@@ -409,7 +438,8 @@ fn stroke_width(
     let thick = stroke.width.filter(|_| stroke.stroked && selected.is_some());
     // A value dragged to 0 takes the stroke away until it is dragged on.
     let held = cx.slot.with("stroke of the selected path");
-    let going = cx.changing() && ui.data(|d| d.get_temp::<bool>(held)).unwrap_or(false);
+    let began: Option<Which> = ui.data(|d| d.get_temp(held)).filter(|_| cx.changing());
+    let going = began.is_some();
     let now = match thick {
         Some(width) => {
             *next(&mut cx.old_window().tools.options) = width;
@@ -423,10 +453,13 @@ fn stroke_width(
     if let Some(value) = turned::value(ui, cx.slot.with(("tool option", "thickness")), now, turn) {
         *next(&mut cx.old_window().tools.options) = value;
     }
-    if let Some(line) = selected.filter(|_| on) {
-        ui.data_mut(|d| d.insert_temp(held, matches!(turn, Turn::Begin | Turn::To(_))));
+    let dragged = |line: &&Line| on && began.as_ref().is_none_or(|began| *began == line.which(cx));
+    if let Some(line) = selected.filter(dragged) {
+        keep_dragged(ui, held, line.which(cx), matches!(turn, Turn::Begin | Turn::To(_)));
         let width = |to: f64| if to > 0.0 { json!(to) } else { Value::Null };
         follow(cx, ToolBarWords::english().thickness.as_str(), turn, |to| line.command("path.setStroke", json!({ "width": width(to) })));
+    } else if going {
+        end_dragged(cx, &turn);
     }
 }
 

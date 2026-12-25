@@ -309,6 +309,16 @@ fn an_anchor_is_renamed_and_follows_a_formula_until_a_number_is_typed() {
     assert_eq!(layer(&t, "n", 1).anchors[0].x, 200.0);
 }
 
+#[test]
+fn a_name_another_anchor_has_is_refused_and_the_selection_stays() {
+    let mut t = edit("n");
+    both(&mut t, "anchor.add", &json!({"name": "top", "x": 200, "y": 500}));
+    both(&mut t, "anchor.add", &json!({"name": "above", "x": 200, "y": 600}));
+    hold(&mut t, [Item::Anchor("top".into())]);
+    type_in(&mut t, "Anchor name", "textInput", "above");
+    assert_eq!(t.app.tools.selection, Selection::from_items([Item::Anchor("top".into())]));
+}
+
 /// The trash can and the key Delete take an anchor away in every master, whatever Edit All Masters says.
 #[test]
 fn an_anchor_is_deleted_from_properties_and_with_the_key() {

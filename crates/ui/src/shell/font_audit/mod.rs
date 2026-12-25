@@ -824,27 +824,40 @@ fn ignore(app: &mut GlyphCraftApp, p: &Map<String, Value>) -> Result<(), String>
     again(app)
 }
 
+/// `calls` without those that would find nothing and fail the step: a repeat, and one that names a master where another
+/// takes the same entries of every master.
+fn once(calls: Vec<Value>) -> Vec<Value> {
+    let all: std::collections::HashSet<String> = calls.iter().map(Value::to_string).collect();
+    let mut seen = std::collections::HashSet::new();
+    let covered = |params: &Value| {
+        let mut wider = params.clone();
+        wider.as_object_mut().is_some_and(|p| p.remove("master").is_some()) && all.contains(&wider.to_string())
+    };
+    calls.into_iter().filter(|params| !covered(params) && seen.insert(params.to_string())).collect()
+}
+
+/// What takes an ignored result off the list. One of the whole font takes back the entries of the whole font alone.
+fn unignore_params(it: &Item) -> Value {
+    let mut p = Map::new();
+    p.insert("check".into(), json!(it.check));
+    match &it.glyph {
+        Some(g) => p.insert("glyph".into(), json!(g)),
+        None => p.insert("fontWide".into(), json!(true)),
+    };
+    if let Some(m) = &it.master {
+        p.insert("master".into(), json!(m));
+    }
+    Value::Object(p)
+}
+
 fn unignore(app: &mut GlyphCraftApp, p: &Map<String, Value>) -> Result<(), String> {
     let run = app.view.font_audit.run.clone().ok_or("nothing has run in the Font Audit panel yet")?;
     if !run.kept {
         return Err("results of font files are ignored in the files themselves".into());
     }
     let ids = results_param(app, &run, p, |i| i.ignored)?;
-    let steps: Vec<(&'static str, Value)> = ids
-        .iter()
-        .filter_map(|id| run.item(id))
-        .map(|it| {
-            let mut p = Map::new();
-            p.insert("check".into(), json!(it.check));
-            if let Some(g) = &it.glyph {
-                p.insert("glyph".into(), json!(g));
-            }
-            if let Some(m) = &it.master {
-                p.insert("master".into(), json!(m));
-            }
-            ("audit.unignoreIssue", Value::Object(p))
-        })
-        .collect();
+    let calls = ids.iter().filter_map(|id| run.item(id)).map(unignore_params).collect();
+    let steps = once(calls).into_iter().map(|params| ("audit.unignoreIssue", params)).collect();
     let msg = one_step("Stop Ignoring Issues", steps).ok_or("no selected result is ignored")?;
     bring_font(app, &run)?;
     app.apply_msg(msg)?;
