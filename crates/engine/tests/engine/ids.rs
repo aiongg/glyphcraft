@@ -179,3 +179,120 @@ fn an_axis_taken_from_the_file_on_disk_is_the_one_with_its_tag() {
     assert_eq!(places(&s), places(&read(&path)));
     let _ = std::fs::remove_dir_all(path.parent().unwrap());
 }
+
+/// How the axes of a font came to be in their order, which says what numbers they have.
+#[derive(Clone, Copy, Debug)]
+enum Axes {
+    /// Weight and Width, as the file has them.
+    Read,
+    /// The same, after somebody put them in that order.
+    Reordered,
+    /// Width and Weight, as the file has them.
+    Swapped,
+}
+
+/// A font with one master and one style, at these weights and widths.
+fn one_master(family: &str, (master, at): (&str, [f64; 2]), (style, there): (&str, [f64; 2]), axes: Axes) -> Font {
+    let mut f = Font::new(family);
+    let mut list = vec![("Weight", "wght"), ("Width", "wdth")];
+    let swapped = !matches!(axes, Axes::Read);
+    let place = |[weight, width]: [f64; 2]| PerAxis::as_read(if swapped { vec![width, weight] } else { vec![weight, width] });
+    if swapped {
+        list.reverse();
+    }
+    f.axes = list.into_iter().map(|(name, tag)| Axis { name: name.into(), tag: tag.into(), ..Axis::default() }).collect();
+    let one = &mut Arc::make_mut(&mut f.masters)[0];
+    (one.name, one.location) = (master.into(), place(at));
+    f.instances = Arc::new(vec![Instance { name: style.into(), location: place(there), ..Instance::default() }]);
+    f
+}
+
+/// Adds `f` to the documents, with its axes in the order somebody put them in.
+fn open(s: &mut Session, f: Font, axes: Axes) {
+    s.add_document(f, None).unwrap();
+    if let Axes::Reordered = axes {
+        run(s, "font.axes.reorder", json!({"order": [1, 0]}));
+    }
+}
+
+/// Two fonts each count their axes from one, so one axis has two numbers, or two axes the same one. Whatever is taken from another
+/// font has to stand where it does there, however the numbers came about in either.
+#[test]
+fn what_comes_from_another_font_stands_at_its_own_place() {
+    // What is done with the other font, which is the second document and the file `path`; `path` is also where the first one is
+    // saved for the last three.
+    type Take = fn(&mut Session, &std::path::Path);
+    fn accept(s: &mut Session, parts: Value) {
+        run(s, "file.reviewExternalChanges", json!({ "accept": parts }));
+    }
+    let (regular, heavy) = (("Regular", [400.0, 100.0]), ("Heavy", [900.0, 75.0]));
+    let (light, caption) = (("Light", [300.0, 110.0]), ("Caption", [650.0, 85.0]));
+    let cases: [(&str, bool, Take, &[(&str, [f64; 2])]); 7] = [
+        (
+            "add a master",
+            false,
+            |s, _| drop(run(s, "font.master.addFromOtherFont", json!({"sources": [{"font": 1, "master": 0}]}))),
+            &[regular, heavy, light],
+        ),
+        ("merge a file", false, |s, path| drop(run(s, "document.mergeFromFile", json!({"path": path, "take": "all"}))), &[heavy, caption]),
+        (
+            "a font between two",
+            false,
+            |s, _| {
+                let title = |n: usize| s.documents()[n].title.clone();
+                let two = json!({"a": title(0), "b": title(1), "amount": 0});
+                run(s, "font.interpolateFonts", two);
+            },
+            &[regular, light],
+        ),
+        ("all of the file on disk", true, |s, _| accept(s, json!("all")), &[heavy, caption]),
+        ("the masters on disk", true, |s, _| accept(s, json!([{"part": "masters"}])), &[heavy, light]),
+        ("the styles on disk", true, |s, _| accept(s, json!([{"part": "instances"}])), &[regular, caption]),
+        ("the axes on disk", true, |s, _| accept(s, json!([{"part": "axes"}])), &[regular, light]),
+    ];
+    let mut wrong = Vec::new();
+    for (nth, (what, on_disk, take, expected)) in cases.into_iter().enumerate() {
+        for mine in [Axes::Read, Axes::Reordered, Axes::Swapped] {
+            for theirs in [Axes::Read, Axes::Reordered, Axes::Swapped] {
+                let dir = std::env::temp_dir().join(format!("glyphcraft-ids-two-{nth}-{mine:?}-{theirs:?}-{}", std::process::id()));
+                std::fs::create_dir_all(&dir).unwrap();
+                let path = dir.join("Test.glyphcraft");
+                let first = one_master("First", regular, light, mine);
+                let mut s = Session::new();
+                if on_disk {
+                    s.add_document(first, None).unwrap();
+                    run(&mut s, "file.saveAs", json!({ "path": path }));
+                    if let Axes::Reordered = mine {
+                        run(&mut s, "font.axes.reorder", json!({"order": [1, 0]}));
+                    }
+                } else {
+                    open(&mut s, first, mine);
+                }
+                open(&mut s, one_master("Second", heavy, caption, theirs), theirs);
+                let file = if on_disk { dir.join("Other.glyphcraft") } else { path.clone() };
+                run(&mut s, "file.saveAs", json!({ "path": file }));
+                if on_disk {
+                    std::fs::copy(&file, &path).unwrap();
+                }
+                run(&mut s, "document.activate", json!({"index": 0}));
+                take(&mut s, &path);
+                let expected: Vec<(String, BTreeMap<String, f64>)> = expected
+                    .iter()
+                    .map(|(name, [weight, width])| (name.to_string(), BTreeMap::from([("wght".into(), *weight), ("wdth".into(), *width)])))
+                    .collect();
+                let now = places(&s);
+                if now != expected {
+                    wrong.push(format!("{what}, {mine:?} and {theirs:?}: {now:?}"));
+                }
+                // What is written is the same again.
+                let kept = dir.join("Kept.glyphcraft");
+                run(&mut s, "file.saveAs", json!({ "path": kept, "force": true }));
+                if places(&read(&kept)) != now {
+                    wrong.push(format!("{what}, {mine:?} and {theirs:?}, saved: {:?}", places(&read(&kept))));
+                }
+                let _ = std::fs::remove_dir_all(&dir);
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
