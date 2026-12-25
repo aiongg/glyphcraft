@@ -3232,6 +3232,7 @@ impl Place for Edit {
         if let Some(placed) = placed {
             cx.old_window().view.placed = placed;
         }
+        self.find_part_bar(ui, space, cx);
         if self.canvas.is_alone() {
             kit::way::as_it_is(|| self.glyphs_in_line(ui, cx));
         } else {
@@ -3242,7 +3243,7 @@ impl Place for Edit {
         self.checks.arrive(ui.ctx(), draws, cx);
         self.panels.compare.over(ui, &self.canvas, cx);
         self.missing_row(ui, space, cx);
-        self.part_bar(ui, space, cx);
+        self.part_bar(ui, cx);
     }
 
     fn right(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {

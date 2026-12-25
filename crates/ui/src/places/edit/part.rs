@@ -25,7 +25,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use craft::behavior::kurbo::{Affine, Point, Rect as Area};
-use egui::{Pos2, Rect};
+use egui::Rect;
 use glyphcraft_engine::components::placed::{At, Opens, PlacedCopy, attached_copies, copy_at, has_inverse, opens, stands_alone};
 use glyphcraft_engine::model::glyphdata::GlyphData;
 use glyphcraft_model::attach::used_glyph;
@@ -177,9 +177,11 @@ pub(super) struct PartView {
     around: Option<around::Around>,
     /// The glyphs that use what is open.
     users: Option<bar::Users>,
-    /// Where the bar over it stood on the screen in the last pass, and until when it goes on taking presses once its cross closed it:
-    /// the second click of a double one is on nothing that lay under it.
-    bar: Option<(Rect, f64)>,
+    /// Where the bar over it stands on the screen.
+    bar: Option<Rect>,
+    /// Where the bar stood whose cross closed a level last, and until when it goes on taking presses: the second click of a double
+    /// one is on nothing that lay under it, nor on the bar of the level that is open now.
+    closed: Option<(Rect, f64)>,
 }
 
 impl PartView {
@@ -498,9 +500,16 @@ impl Canvas {
         self.hold(spot, cx);
     }
 
-    /// Whether a point of the screen is on the bar over what is open, at the `time` of the pass. It lies over the labels of the lines.
-    pub(super) fn is_on_part_bar(&self, at: Pos2, time: f64) -> bool {
-        self.part_view.bar.is_some_and(|(bar, until)| bar.contains(at) && (self.has_part() || (until.is_finite() && time <= until)))
+    /// The place on the screen that the bar over what is open takes in this pass, with that of one that was just closed. No control
+    /// of a line stands in it.
+    pub(super) fn bar_place(&self) -> Option<Rect> {
+        let closed = self.part_view.closed.map(|(bar, _)| bar);
+        self.part_view.bar.into_iter().chain(closed).reduce(Rect::union)
+    }
+
+    /// Whether the bar would cover some of `rect`.
+    pub(super) fn is_under_bar(&self, rect: Rect) -> bool {
+        self.bar_place().is_some_and(|bar| bar.intersects(rect))
     }
 
     /// Goes back one level: the glyph over it is edited again, in the view from before, with the copy selected. `false` when
