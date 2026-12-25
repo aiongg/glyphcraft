@@ -163,11 +163,12 @@ struct Laid {
     em: u64,
 }
 
-/// Whether every letter of `new` is as wide as in `old` at the master the rows are measured at.
-fn same_widths(old: &Arc<Font>, new: &Arc<Font>, start: Option<&str>) -> bool {
-    let width = |g: &Glyph| start.and_then(|m| g.layer(m)).or(g.layers.first()).map(|l| l.width.to_bits());
+/// Whether every letter of `new` takes the room it took in `old`: `wide` says of an advance at the master the rows are
+/// measured at whether it takes the room of two.
+fn same_room(old: &Arc<Font>, new: &Arc<Font>, start: Option<&str>, wide: impl Fn(f64) -> bool) -> bool {
+    let room = |g: &Glyph| start.and_then(|m| g.layer(m)).or(g.layers.first()).is_some_and(|l| wide(l.width));
     let (a, b) = (old.glyphs.as_arcs(), new.glyphs.as_arcs());
-    Arc::ptr_eq(old, new) || (a.len() == b.len() && a.iter().zip(b).all(|(a, b)| Arc::ptr_eq(a, b) || width(a) == width(b)))
+    Arc::ptr_eq(old, new) || (a.len() == b.len() && a.iter().zip(b).all(|(a, b)| Arc::ptr_eq(a, b) || room(a) == room(b)))
 }
 
 /// The list's state: one per place that shows it.
@@ -180,6 +181,8 @@ pub struct Letters {
     laid: Option<Laid>,
     /// The font the rows were measured in, and the order, held so that no other can come to its address.
     of: Option<(Arc<Font>, Rc<Order>)>,
+    /// The scale the rows were measured at, and the advance past which a letter takes the room of two.
+    measure: (f32, f32),
     /// Bring the held letter into view in the next pass.
     reveal: Option<Arc<str>>,
     /// The letter last held here, to notice when it changes from outside.
@@ -412,9 +415,11 @@ impl Letters {
             start: start.clone(),
             em: view.em().to_bits(),
         };
-        let as_wide = self.of.as_ref().is_some_and(|(font, _)| same_widths(font, &view.doc.font, start.as_deref()));
+        let (scale, past) = self.measure;
+        let as_wide = self.of.as_ref().is_some_and(|(font, _)| same_room(font, &view.doc.font, start.as_deref(), |w| w as f32 * scale > past));
         self.of = Some((Arc::clone(&view.doc.font), Rc::clone(&view.doc.order)));
-        if as_wide && self.laid.as_ref() == Some(&laid) {
+        let same = self.laid.as_ref() == Some(&laid);
+        if same && as_wide {
             return;
         }
         self.laid = Some(laid);
@@ -429,6 +434,8 @@ impl Letters {
             None => room / (room / (LETTER * 0.94)).floor().max(1.0),
         };
         let scale = self.scale(view);
+        let past = column * 0.98;
+        self.measure = (scale, past);
         let advance = |entry: usize| -> f32 {
             let glyph = view.doc.order.entries.get(entry).and_then(|e| view.doc.font.glyph(&e.name));
             let layer = glyph.and_then(|g| start.as_deref().and_then(|m| g.layer(m)).or(g.layers.first()));
@@ -443,7 +450,7 @@ impl Letters {
             let mut x = 0.0;
             for entry in list {
                 // A wide letter takes the room of two.
-                let wide = if advance(entry) > column * 0.98 { (column * 2.0).min(room) } else { column };
+                let wide = if advance(entry) > past { (column * 2.0).min(room) } else { column };
                 if x + wide > room + 1.0 && !cells.is_empty() {
                     self.rows.push(Row::Letters { y, cells: std::mem::take(&mut cells) });
                     y += step;
@@ -459,7 +466,8 @@ impl Letters {
             y += gap::S;
         }
         self.height = y + 20.0;
-        if self.anchor.is_none() {
+        // Where only a width made them anew, the list stays where one scrolled it.
+        if self.anchor.is_none() && !same {
             self.reveal = self.reveal.take().or_else(|| self.held.clone());
         }
     }
@@ -590,18 +598,18 @@ mod tests {
 
     use super::*;
 
-    /// The rows are made anew for another width and for nothing else that changes a letter.
+    /// The rows are made anew when a letter takes other room and for nothing else that changes a letter.
     #[test]
-    fn another_width_is_seen_and_another_drawing_is_not() {
+    fn other_room_is_seen_and_another_drawing_is_not() {
         let mut font = Font::new("Widths");
-        font.add_glyph("o", vec![0x6F], 500.0).unwrap();
         let start = font.masters.first().map(|m| m.id.clone()).unwrap();
         let old = Arc::new(font);
-        let (mut colored, mut wider) = ((*old).clone(), (*old).clone());
+        let (mut colored, mut wider, mut much_wider) = ((*old).clone(), (*old).clone(), (*old).clone());
         colored.glyph_mut("o").unwrap().info.category = Some("Letter".into());
-        wider.glyph_mut("o").unwrap().layers[0].width = 900.0;
-        for (new, same) in [(Arc::clone(&old), true), (Arc::new(colored), true), (Arc::new(wider), false)] {
-            assert_eq!(same_widths(&old, &new, Some(&start)), same);
+        wider.glyph_mut("o").unwrap().layers[0].width = 650.0;
+        much_wider.glyph_mut("o").unwrap().layers[0].width = 900.0;
+        for (new, same) in [(Arc::clone(&old), true), (Arc::new(colored), true), (Arc::new(wider), true), (Arc::new(much_wider), false)] {
+            assert_eq!(same_room(&old, &new, Some(&start), |width| width > 800.0), same);
         }
     }
 }

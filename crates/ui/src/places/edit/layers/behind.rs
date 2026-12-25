@@ -145,7 +145,8 @@ pub struct Behind {
     /// Versions shown behind, by layer, the last one that was turned on at the end; [`SAVED`] is the letter in the file.
     compare: Vec<String>,
     kept: Vec<Kept>,
-    /// Font files read, each with the state it was in; no font for one that cannot be read.
+    /// Font files read, each with the state it was in; no font for one that cannot be read. A folder of files (a UFO) has no
+    /// state and is read once; a designspace is read again only when its own file changes.
     files: Vec<(Arc<str>, Option<u64>, Option<Arc<Font>>)>,
     /// The files as the last look found them ([`Behind::look`]).
     seen: Option<Arc<FilesSeen>>,

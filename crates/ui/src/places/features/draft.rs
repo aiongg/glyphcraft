@@ -317,6 +317,8 @@ pub enum Lack {
     Unknown(String),
     /// Nothing differs from the rule as it is.
     Same,
+    /// The rule that is changed is not in the font in front as it was read.
+    Gone,
 }
 
 /// The rule that is changed.
@@ -327,8 +329,10 @@ pub struct Changed {
     was: BTreeMap<&'static str, Value>,
     /// The draft as it was read from the rule, for telling what the person typed over.
     from: Box<Draft>,
-    /// The code of the rule it was read from, by which the rule is known at another id.
-    text: String,
+    /// The document the rule was read from.
+    pub doc: u64,
+    /// The font has no rule at this id any more: it was changed or taken out.
+    pub gone: bool,
 }
 
 /// A way to finish the rule.
@@ -432,14 +436,8 @@ impl Draft {
         }
         let was = Part::ALL.into_iter().map(|p| (p.key(), Value::Array(draft.values(doc, p)))).collect();
         let from = Box::new(draft.clone());
-        draft.change = Some(Changed { id: rule.id.clone(), was, from, text: rule.text.clone() });
+        draft.change = Some(Changed { id: rule.id.clone(), was, from, doc: doc.id, gone: false });
         Some(draft)
-    }
-
-    /// Whether `other` is read from the rule this one changes: the one at its id, or the same code at another.
-    pub fn of_same_rule(&self, other: &Draft) -> bool {
-        let pair = self.change.as_ref().zip(other.change.as_ref());
-        pair.is_some_and(|(a, b)| a.id == b.id || a.text == b.text)
     }
 
     /// Follows the rule being changed, `now` as [`Draft::of`] reads it: what the person has not typed over becomes what
@@ -503,6 +501,10 @@ impl Draft {
 
     /// The command that keeps it in the feature `tag`, or what it lacks.
     pub fn command(&self, doc: &Doc, tag: &str) -> Result<(&'static str, Value), Lack> {
+        // What is typed stays, but nothing acts on it while its rule is not there or another font is in front.
+        if self.change.as_ref().is_some_and(|change| change.gone || change.doc != doc.id) {
+            return Err(Lack::Gone);
+        }
         for part in self.parts() {
             if let Some(lacks) = self.slots(part).iter().find_map(|s| s.read(doc).lacks) {
                 return Err(Lack::Unknown(lacks));
@@ -827,11 +829,16 @@ mod tests {
         draft.input.push(Slot { text: "j".into(), ..Slot::default() });
         // The results are undone behind the window.
         let now = ligature(&doc, "feature:liga:0", &["f", "i"], "fi", "sub f i by fi;");
-        assert!(draft.of_same_rule(&now));
         draft.follow(now);
         let (_, params) = draft.command(&doc, "liga").unwrap();
         assert!(params.get("results").is_none() && params.get("input").is_some(), "{params}");
         assert_eq!(draft.results.first().map(|s| s.letters(&doc)), Some(vec![Arc::from("fi")]));
-        assert!(!draft.of_same_rule(&ligature(&doc, "feature:liga:1", &["f", "j"], "fi", "sub f j by fi;")));
+        // The rule is gone, or another font is in front: what was typed stays and is not to be kept.
+        let typed = draft.input.clone();
+        for (gone, other) in [(true, doc.id), (false, doc.id + 1)] {
+            draft.change.iter_mut().for_each(|change| (change.gone, change.doc) = (gone, other));
+            assert_eq!(draft.command(&doc, "liga"), Err(Lack::Gone));
+        }
+        assert_eq!(draft.input, typed);
     }
 }

@@ -132,8 +132,8 @@ pub struct Panel {
     spaced: Texts,
     /// The row that was pressed last.
     on: Option<String>,
-    /// The letters it was written on the canvas as ([`set_of`]); `None` when it was not.
-    put: Option<Vec<Item>>,
+    /// The text written on the canvas last, and the letters it was written as ([`set_of`]).
+    put: Option<(String, Vec<Item>)>,
     lines: Lines,
     /// What the menu and a file that was chosen say.
     says: Option<Arc<TextPanelWords>>,
@@ -152,6 +152,7 @@ impl Default for Panel {
             kept: Texts::new(RECORD, LONGEST),
             spaced: Texts::new(SPACED, LONGEST),
             on: None,
+            put: None,
             lines: Lines::default(),
             says: None,
         }
@@ -280,7 +281,7 @@ impl Panel {
         let room = !typed.is_empty() && typed.chars().count() <= LONGEST && mine.len() < MOST && !mine.contains(&typed);
         let on = self.on.clone().filter(|on| self.source == Source::Mine && mine.contains(on));
         // The row is marked while its letters stand on the canvas: an undo or typing can take them.
-        let marked = self.on.clone().filter(|_| self.put.as_ref().is_some_and(|put| stands(canvas, put)));
+        let marked = self.put.as_ref().filter(|(_, put)| stands(canvas, put)).map(|(row, _)| row.clone());
         let (pressed, act) = body_and_foot(
             ui,
             "text",
@@ -324,7 +325,7 @@ impl Panel {
             cx.say(words.lacking.as_str());
             return false;
         }
-        let put = set_of(&items).cloned().collect();
+        let put = (text.to_string(), set_of(&items).cloned().collect());
         let blank = canvas.in_use().filter(|id| canvas.stack.get(*id).is_some_and(|text| text.items.is_empty()));
         let id = if let Some(id) = blank {
             canvas.write(id, cx, |text| {

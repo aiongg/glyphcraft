@@ -7,7 +7,7 @@ use craft::ui::runtime::env::Env;
 use egui::{Color32, Rect, Ui, pos2, vec2};
 use glyphcraft_engine::cmd::stroke::shown_layer_outline;
 use glyphcraft_engine::cmd::{drawing_group, is_drawing_layer};
-use glyphcraft_model::{Font, Glyph, Layer, Shape, fc_keys};
+use glyphcraft_model::{Font, Glyph, Layer, Master, Shape, fc_keys};
 
 use super::special::{self, Reach};
 use super::{Layers, PaneWords, behind, is_special, is_version, name_of, own_color, peek, shown};
@@ -121,6 +121,9 @@ struct Shapes {
     glyph: Arc<Glyph>,
     /// The glyph and all it is made of: a component shows its base as that was.
     made_of: Parts,
+    /// The masters and the em: parts that have a style or follow their own axes are drawn by them.
+    masters: Arc<Vec<Master>>,
+    em: u16,
     layer: String,
     drawn: Vec<Rc<Drawn>>,
 }
@@ -131,7 +134,13 @@ pub(super) struct Pictures(Vec<Rc<Shapes>>);
 impl Pictures {
     /// The pictures of the shapes of `layer`, each alone.
     fn of(&mut self, font: &Font, glyph: &Arc<Glyph>, layer: &Layer) -> Rc<Shapes> {
-        let same = |k: &&Rc<Shapes>| Arc::ptr_eq(&k.glyph, glyph) && k.layer == layer.id && k.made_of.stand_in(font);
+        let same = |k: &&Rc<Shapes>| {
+            Arc::ptr_eq(&k.glyph, glyph)
+                && k.layer == layer.id
+                && k.made_of.stand_in(font)
+                && Arc::ptr_eq(&k.masters, &font.masters)
+                && k.em == font.units_per_em
+        };
         if let Some(kept) = self.0.iter().find(same) {
             return Rc::clone(kept);
         }
@@ -151,7 +160,8 @@ impl Pictures {
                 Rc::new(Drawn::new(shown_layer_outline(font, glyph, &alone).unwrap_or_default(), layer.width))
             })
             .collect();
-        let made = Rc::new(Shapes { glyph: Arc::clone(glyph), made_of: Parts::of(font, glyph), layer: layer.id.clone(), drawn });
+        let (masters, em) = (Arc::clone(&font.masters), font.units_per_em);
+        let made = Rc::new(Shapes { glyph: Arc::clone(glyph), made_of: Parts::of(font, glyph), masters, em, layer: layer.id.clone(), drawn });
         if self.0.len() >= KEPT {
             self.0.drain(..KEPT / 2);
         }

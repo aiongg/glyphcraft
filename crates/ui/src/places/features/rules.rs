@@ -7,6 +7,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use egui::{Align, Align2, Color32, Layout, Rect, Response, Role, Sense, Stroke, StrokeKind, Ui, UiBuilder, Vec2, WidgetInfo, pos2, vec2};
+use glyphcraft_model::Features;
 use serde_json::{Value, json};
 
 use super::book::{self, Book, Does, Part, Rule};
@@ -21,6 +22,7 @@ use crate::places::kit::panel::{Button, IconButton, MenuRow, context_menu};
 use crate::places::kit::{self, Chip, Icon, Way, icon, lay_line, press, press_on, say, way};
 use crate::places::proof::set::Setting;
 use crate::places::shared::letters::Letters;
+use crate::places::shared::order::Order;
 use crate::places::tokens::{Look, font, part, size};
 use crate::places::{PlaceCx, edit, marks};
 use crate::shell::font_info_tabs::{EntryKey, EntryKind, select_entries};
@@ -78,8 +80,9 @@ pub struct Rules {
     reveal: Option<usize>,
     /// The height of what stands under the chosen row.
     under: f32,
-    /// What the engine warned of, by rule.
+    /// What the engine warned of, by rule, and what the rules show now.
     warned: HashMap<String, Warned>,
+    now: Option<Made>,
     pub refused: Option<Refused>,
     /// The rule that is made or changed.
     pub draft: Option<Draft>,
@@ -97,10 +100,13 @@ pub struct Rules {
     pub caret: Option<usize>,
 }
 
+/// What a warning was made from: the document, its features and its letters.
+type Made = (u64, Arc<Features>, Rc<Order>);
+
 /// What the engine warned of a rule.
 struct Warned {
-    /// The code of the rule they are about, which they are shown with only; `None` until the rule has been read.
-    of: Option<String>,
+    /// What they are about, which they are shown with only; `None` until the rule has been read.
+    of: Option<Made>,
     lines: Vec<String>,
 }
 
@@ -151,6 +157,8 @@ impl Rules {
             draft.takes_over = automatic;
         }
         self.automatic = automatic;
+        let doc = &cx.view.doc;
+        self.now = Some((doc.id, Arc::clone(&doc.font.features), Rc::clone(&doc.order)));
         self.languages.sync(&cx.view.doc.font.features);
         self.endings.sync(&cx.view.doc);
         let changed = self.book.sync(entry, filed, cx);
@@ -174,26 +182,38 @@ impl Rules {
         }
     }
 
-    /// Brings a rule that is being changed to the rule as the font has it now; one whose rule is gone is dropped.
+    /// Brings a rule that is being changed to the rule as the font has it now. While the font in front has no rule at its
+    /// id, or is another one, what was typed stays and is not to be kept.
     fn follow(&mut self, cx: &mut PlaceCx<'_>) {
-        let Some(mut draft) = self.draft.take_if(|d| d.change.is_some()) else { return };
-        let now = self.chosen.as_ref().and_then(|c| book::whole(cx, &c.rule)).and_then(|rule| Draft::of(&cx.view.doc, &rule));
-        if let Some(now) = now.filter(|now| draft.of_same_rule(now)) {
-            draft.follow(now);
-            self.draft = Some(draft);
+        let Some(change) = self.draft.as_ref().and_then(|draft| draft.change.as_ref()) else { return };
+        // Tried again in the next pass, from the draft as it is then.
+        self.want = None;
+        if change.doc != cx.view.doc.id {
+            return;
+        }
+        let id = change.id.clone();
+        let rule = self.book.find(cx, true, |r| r.id == id).and_then(|(_, rule)| book::whole(cx, &rule));
+        let now = rule.and_then(|rule| Draft::of(&cx.view.doc, &rule));
+        let Some(draft) = &mut self.draft else { return };
+        match now {
+            Some(now) => draft.follow(now),
+            None => draft.change.iter_mut().for_each(|change| change.gone = true),
         }
     }
 
-    /// Ties the warnings of `rule` that have none yet to its code.
+    /// Ties the warnings of `rule` that have none yet to what the rules show now.
     fn warned_of(&mut self, rule: &Rule) {
-        if let Some(warned) = self.warned.get_mut(&rule.id) {
-            warned.of.get_or_insert_with(|| rule.text.clone());
+        if let Some(warned) = self.warned.get_mut(&rule.id)
+            && warned.of.is_none()
+        {
+            warned.of = self.now.clone();
         }
     }
 
-    /// What was warned of `rule` as it is: an undo or another change takes it from sight, and a redo brings it back.
+    /// What was warned of `rule` while all it was made from is the same.
     fn warnings_of(&self, rule: &Rule) -> &[String] {
-        let warned = self.warned.get(&rule.id).filter(|w| w.of.as_ref().is_none_or(|of| *of == rule.text));
+        let same = |of: &Made| self.now.as_ref().is_some_and(|now| of.0 == now.0 && Arc::ptr_eq(&of.1, &now.1) && Rc::ptr_eq(&of.2, &now.2));
+        let warned = self.warned.get(&rule.id).filter(|w| w.of.as_ref().is_none_or(same));
         warned.map(|w| w.lines.as_slice()).unwrap_or_default()
     }
 
@@ -687,13 +707,13 @@ impl Rules {
     }
 }
 
-/// Whether a warning of the engine is about what an exception does not reach.
 /// The set at `at` of `part` of `rule`, as an open set shows it.
 fn opened(cx: &mut PlaceCx<'_>, rule: &Rule, part: Part, at: usize) -> Option<(Part, usize, Vec<Arc<str>>, usize)> {
     let set = book::whole(cx, rule).and_then(|rule| rule.part(part).get(at).cloned())?;
     Some((part, at, set.glyphs.into_iter().take(OPEN).collect(), set.count))
 }
 
+/// Whether a warning of the engine is about what an exception does not reach.
 fn of_exception(warning: &str) -> bool {
     warning.starts_with("the exception `")
 }
@@ -715,19 +735,22 @@ mod tests {
     #![allow(clippy::unwrap_used)]
 
     use super::*;
+    use crate::places::shared::doc::Doc;
 
     #[test]
-    fn a_warning_is_shown_with_the_code_it_was_about() {
-        let rule = |text: &str| {
-            let v = json!({"id": "feature:liga:0", "entry": {"kind": "feature", "name": "liga", "index": 0}, "kind": "ligature", "range": [0, 1], "text": text});
-            Rule::read(&v).unwrap()
-        };
-        let mut rules = Rules::default();
+    fn a_warning_is_shown_with_what_it_was_made_from() {
+        let v = json!({"id": "feature:liga:0", "entry": {"kind": "feature", "name": "liga", "index": 0}, "kind": "ligature", "range": [0, 1], "text": "sub f i by f_i;"});
+        let rule = Rule::read(&v).unwrap();
+        let doc = Doc::read(&mut crate::places::testing::font(), None).unwrap();
+        let made: Made = (doc.id, Arc::clone(&doc.font.features), Rc::clone(&doc.order));
+        let mut rules = Rules { now: Some(made.clone()), ..Rules::default() };
         rules.answer("rule kept", &Ok(json!({"id": "feature:liga:0", "warnings": ["no such letter"]})));
-        rules.warned_of(&rule("sub f i by f_i;"));
-        // Undone, and then redone.
-        for (text, warned) in [("sub f i by fi;", 0), ("sub f i by f_i;", 1)] {
-            assert_eq!(rules.warnings_of(&rule(text)).len(), warned, "{text}");
+        rules.warned_of(&rule);
+        // Another font in front, other features, and back.
+        let others = [(doc.id + 1, Arc::clone(&made.1), Rc::clone(&made.2)), (doc.id, Arc::new(Features::default()), Rc::clone(&made.2))];
+        for (now, warned) in others.map(|now| (now, 0)).into_iter().chain([(made, 1)]) {
+            rules.now = Some(now);
+            assert_eq!(rules.warnings_of(&rule).len(), warned);
         }
     }
 }
