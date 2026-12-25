@@ -242,6 +242,81 @@ fn what_names_a_node_that_becomes_one_with_another_goes_over_to_that() {
     }
 }
 
+/// A super-smooth node is drawn at one place and passed by the outline at another, where an edit writes it that splits a curve beside
+/// it, unites its path with another one or draws the outline anew. What names it stays on it.
+#[test]
+fn what_names_a_super_smooth_node_stays_on_it_at_both_its_places() {
+    let points = [(-300.0, 300.0), (-300.0, 120.0), (-100.0, 0.0), (0.0, 0.0), (250.0, 0.0), (400.0, 150.0), (400.0, 400.0)];
+    let kind = |i: usize| match i {
+        0 => NodeKind::Line,
+        3 | 6 => NodeKind::Curve,
+        _ => NodeKind::OffCurve,
+    };
+    let mut bowl = Path::new(true, points.iter().enumerate().map(|(i, &(x, y))| Node::new(x, y, kind(i))).collect());
+    bowl.nodes[3].set_super_smooth(true);
+    let place = bowl.effective_place(3).unwrap();
+    assert!(place.x.abs() > 1.0, "not where it is drawn: {place:?}");
+    let mut s = Session::with_document();
+    s.edit("setup", |font| {
+        let mut g = font.glyph_mut("A")?;
+        let layer = g.layer_mut("m01").unwrap();
+        layer.shapes = vec![Shape::Path(bowl.clone()), Shape::Path(Path::rect(300.0, 200.0, 700.0, 350.0))];
+        set_ps_hints(layer, &[PsHint::stem(false, node(0, 3), Edge::Value(50.0))]).unwrap();
+        Ok(())
+    })
+    .unwrap();
+    for (command, params) in [("guide.add", json!({"glyph": "A", "x": 0, "angle": 90})), ("guide.addGlobal", json!({"x": 0, "angle": 90}))] {
+        let guide = run(&mut s, command, params)["guide"].clone();
+        run(&mut s, "guide.makePowerGuide", json!({"glyph": "A", "guides": [guide], "nodes": [[0, 3]]}));
+    }
+    run(&mut s, "edit.storeSelection", json!({"glyph": "A", "name": "bottom", "points": [[0, 3]]}));
+    let named = |x: f64, y: f64| {
+        vec![format!("stem {x} {y}"), "stem at 50".into(), format!("guide {x} {y}"), format!("global {x} {y}"), format!("stored {x} {y}")]
+    };
+    let drawn = named(0.0, 0.0);
+    assert_eq!(held(&mut s), drawn);
+    // The node of the outline where the super-smooth one is now.
+    let in_the_outline = |s: &Session| {
+        let paths = layer(s).shapes;
+        let nodes = paths.iter().flat_map(|shape| if let Shape::Path(path) = shape { path.nodes.as_slice() } else { &[] });
+        let found: Vec<(f64, f64)> = nodes.filter(|n| n.on_curve() && n.point().distance(place) < 1.0).map(|n| (n.x, n.y)).collect();
+        assert_eq!(found.len(), 1, "{paths:?}");
+        named(found[0].0, found[0].1)
+    };
+
+    let mut states = vec![drawn];
+    for (id, params) in [("path.insertNode", json!({"glyph": "A", "segment": [0, 3], "t": 0.4})), ("path.removeOverlap", json!({"glyph": "A"}))] {
+        let out = run(&mut s, id, params);
+        assert_eq!(out["hintUpkeep"], Value::Null, "{id}: nothing was moved or removed");
+        states.push(in_the_outline(&s));
+        assert_eq!(Some(&held(&mut s)), states.last(), "{id}");
+    }
+    for state in states.iter().rev().skip(1) {
+        run(&mut s, "edit.undo", json!({}));
+        assert_eq!(&held(&mut s), state, "undone");
+    }
+    for state in &states[1..] {
+        run(&mut s, "edit.redo", json!({}));
+        assert_eq!(&held(&mut s), state, "redone");
+    }
+    run(&mut s, "edit.undo", json!({}));
+    run(&mut s, "edit.undo", json!({}));
+
+    // The outline without any ids, as a script or a plug-in writes it, and with one node more before the first.
+    s.edit("draw anew", |font| {
+        let mut nodes: Vec<Node> = bowl.resolved().nodes.iter().cloned().map(Node::anew).collect();
+        nodes.insert(0, Node::new(50.0, 350.0, NodeKind::Line));
+        font.glyph_mut("A")?.layer_mut("m01").unwrap().shapes[0] = Shape::Path(Path::new(true, nodes));
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(held(&mut s), in_the_outline(&s));
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(held(&mut s), states[0]);
+    run(&mut s, "edit.redo", json!({}));
+    assert_eq!(held(&mut s), in_the_outline(&s));
+}
+
 /// Two outlines that touch in one node, which both have after the edit: each path keeps its own nodes.
 #[test]
 fn paths_that_touch_in_a_node_can_be_united() {
