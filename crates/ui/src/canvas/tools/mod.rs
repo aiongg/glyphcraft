@@ -107,6 +107,8 @@ pub struct Tools {
     left_out: Option<String>,
     /// The document revision the selection was last checked against.
     checked: Option<(u64, u64)>,
+    /// What the canvas showed at that check.
+    shown: Option<SceneOptions>,
     /// The modifiers the toolbox last saw.
     mods: Modifiers,
     /// The edited side's placed image is selected (`canvas::images`); it belongs to the same target as the selection.
@@ -142,6 +144,7 @@ impl Default for Tools {
             before: None,
             left_out: None,
             checked: None,
+            shown: None,
             mods: Modifiers::NONE,
             image: false,
             over: Over::Nothing,
@@ -216,6 +219,11 @@ impl Tools {
         } else if self.nodes.len() < MAX_REMEMBERED || self.nodes.contains_key(&key) {
             self.nodes.insert(key, self.selection.points.clone());
         }
+    }
+
+    /// Has the next [`apply::sync`] check the selection: it was replaced by one nothing has checked.
+    pub fn recheck(&mut self) {
+        self.shown = None;
     }
 
     /// Takes the selection out, leaving none: its tab goes behind another. A running interaction is not cancelled
@@ -315,9 +323,18 @@ pub fn edit_target(font: &Font, view: &ViewState, focus: Option<&Vec<usize>>) ->
     edit
 }
 
-/// What the canvas shows besides the edited side.
+/// What the canvas shows, for the tool in use.
 pub fn scene_options(view: &ViewState) -> SceneOptions {
-    SceneOptions { background: view.display.background, guides: view.display.guides, extra_nodes: view.display.extra_nodes }
+    let on = &view.display;
+    let options = SceneOptions {
+        background: on.background,
+        guides: on.guides,
+        extra_nodes: on.extra_nodes,
+        nodes: on.nodes,
+        anchors: on.anchors,
+        annotations: on.annotations,
+    };
+    options.for_tool(view.tool)
 }
 
 /// The glyph the canvas edits: the shown one, else the font's first.

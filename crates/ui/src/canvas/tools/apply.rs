@@ -150,13 +150,16 @@ pub fn sync(app: &mut GlyphCraftApp) {
         }
     }
     let revision = glyphcraft_editing::selection::revision(&app.session);
-    if revision != app.tools.checked {
+    let shown = super::scene_options(&app.view);
+    if revision != app.tools.checked || app.tools.shown != Some(shown) {
         app.tools.checked = revision;
-        // After an edit, undo or redo, drop the addresses that no longer resolve.
+        app.tools.shown = Some(shown);
+        // After an edit, undo or redo, drop the addresses that no longer resolve, and at any time what is hidden.
         if let Ok(font) = app.session.font()
-            && let Some(scene) = scene(font, app.session.glyph_data().ok().as_deref(), &app.view, None)
+            && let Some(mut scene) = scene(font, app.session.glyph_data().ok().as_deref(), &app.view, None)
         {
             glyphcraft_editing::selection::retain_valid(&scene, &mut app.tools.selection, &mut app.tools.focus);
+            glyphcraft_editing::selection::retain_shown(&mut scene, &mut app.tools.selection, app.tools.focus.as_ref());
         }
     }
     if app.tools.toolbox.base_id() != app.view.tool

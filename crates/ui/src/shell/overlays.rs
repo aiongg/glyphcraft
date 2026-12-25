@@ -78,7 +78,9 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
             let font = app.session.font().map_err(|e| e.to_string())?;
             let layer = target.layer_in(font).ok_or_else(|| args.err("the edited layer is missing"))?;
             let mut selection = Selection::new();
-            selection.annotations.extend(0..layer.parts(target.side).annotations.len());
+            if app.view.display.annotations {
+                selection.annotations.extend(0..layer.parts(target.side).annotations.len());
+            }
             app.tools.selection = selection;
             Ok(())
         }

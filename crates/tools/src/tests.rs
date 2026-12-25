@@ -1445,3 +1445,62 @@ fn a_box_dragged_back_to_nothing_adds_no_shape() {
     assert_eq!(out.actions, [Action::Cancel], "no width, no rectangle");
     assert!(!t.busy());
 }
+
+/// A kind of thing on the canvas: how it is hidden, where it lies and its item.
+type Hidden = (&'static str, fn(&mut Scene<'_>), Point, Item);
+
+/// What the canvas does not draw is not hit, not taken by a selection box, Select All or Tab, and leaves the selection.
+#[test]
+fn what_is_not_drawn_is_neither_hit_nor_selected() {
+    let mut layer = test_layer();
+    let note = glyphcraft_model::Annotation { kind: "Plus".into(), x: 700.0, y: 500.0, ..Default::default() };
+    layer.info.annotations.push(note);
+    let global = [guide(0.0, 400.0, 0.0), guide(0.0, 450.0, 0.0)];
+    let guide_item = |scope, index| Item::Guide(GuideRef { scope, index });
+    let kinds: [Hidden; 6] = [
+        ("node", |s| s.nodes_shown = false, Point::new(400.0, 0.0), Item::Point(2, 0)),
+        ("handle", |s| s.nodes_shown = false, Point::new(200.0, 50.0), Item::Point(1, 1)),
+        ("anchor", |s| s.anchors_shown = false, Point::new(50.0, 150.0), Item::Anchor("top".into())),
+        ("local guide", |s| s.guides_shown = false, Point::new(650.0, 300.0), guide_item(GuideScope::Local, 0)),
+        ("global guide", |s| s.guides_shown = false, Point::new(650.0, 400.0), guide_item(GuideScope::Global, 0)),
+        ("filtered guide", |s| s.hidden_global_guides = vec![1], Point::new(650.0, 450.0), guide_item(GuideScope::Global, 1)),
+    ];
+    let view = View::default();
+    let everything = [Point::new(-10.0, -10.0), Point::new(800.0, -10.0), Point::new(800.0, 800.0), Point::new(-10.0, 800.0)];
+    for (name, hide, at, item) in kinds {
+        let mut scene = Scene::new("A", "m01", &layer);
+        scene.global_guides = &global;
+        let hit = |scene: &Scene<'_>| hit_test_with_corners(scene, &view, at, 4.0).is_some_and(|h| h.items() == [item.clone()]);
+        let one = Selection::from_items([item.clone()]);
+        let kept = |scene: &Scene<'_>| {
+            let mut s = one.clone();
+            s.retain_shown(scene);
+            s == one
+        };
+        assert!(hit(&scene) && kept(&scene) && tab_order(&scene).contains(&item), "{name} while it shows");
+        hide(&mut scene);
+        assert!(hit_test_with_corners(&scene, &view, at, 4.0).is_none(), "{name}: hit");
+        assert!(!kept(&scene), "{name}: stays selected");
+        assert!(!tab_order(&scene).contains(&item), "{name}: reached by Tab");
+        assert!(!in_region(&scene, &everything, false, true).contains(&item), "{name}: in a selection box");
+        let all = select_all(&scene, &select_all(&scene, &Selection::new()));
+        assert!(!all.contains(&item) && !crate::selection::invert(&scene, &Selection::new()).contains(&item), "{name}: in Select All");
+    }
+
+    let mut scene = Scene::new("A", "m01", &layer);
+    let mut notes = Selection::from_items([Item::Annotation(0)]);
+    notes.retain_shown(&scene);
+    assert_eq!(notes.len(), 1);
+    scene.annotations_shown = false;
+    notes.retain_shown(&scene);
+    assert!(notes.is_empty() && scene.shown_annotations().is_empty(), "a hidden note");
+
+    let mut scene = Scene::new("A", "m01", &layer);
+    scene.nodes_shown = false;
+    assert!(crate::hit::segment_test(&scene, &view, Point::new(450.0, 0.0), 4.0).is_none(), "a segment stands for its two nodes");
+    let mut scene = Scene::new("A", "m01", &layer);
+    scene.focus = Some(vec![0]);
+    let mut held = points(&[(0, 0), (2, 0)]);
+    held.retain_shown(&scene);
+    assert_eq!(held, points(&[(0, 0)]), "a path outside the focus shows no nodes");
+}
