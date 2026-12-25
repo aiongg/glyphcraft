@@ -3137,7 +3137,7 @@ With `--avar` one input axis is drawn as the curve of an output; two are drawn a
 Dispatches any registered engine command by id with a JSON parameter object and prints its JSON result, which makes every editor feature scriptable from a shell. A script file runs a sequence of commands, and session mode keeps documents open while commands arrive as JSON lines on standard input. Needed from the first milestone, since it is how the vertical slice is exercised headless.
 
 ```
-glyphcraft-cli run COMMAND-ID [--params JSON | --params-file FILE | KEY=VALUE...] [--document PATH] [--save] | run --script FILE | run --session
+glyphcraft-cli run COMMAND-ID [--params JSON | --params-file FILE | KEY=VALUE...] [--document PATH] [--save] | run --connect ... | run --script FILE | run --session
 ```
 
 A script file holds one step per line: `ID {JSON}` runs an engine command on the open document, and a
@@ -3150,6 +3150,11 @@ switches. `--params-file` reads TOML when the file name ends in `.toml`. `--undo
 the engine steps as one `command.batch`: one undo step, and when a step fails none of them takes
 effect. `--session` serves the control channel's requests from standard input once the steps have
 run, on the documents the run opened, and `--save` and `--export` apply at end of input.
+
+`--connect` runs the steps in the open window instead, which must let agents in (Settings › AI Agents), inside
+the folders chosen there: on the font it shows, or on those `--in` opens. It opens no app. The person sees each step and
+can undo it. `--in`, `--save` and `--export` name files from the folder the command runs in; a relative path inside
+parameters is one of the app's own folder.
 
 `run` is the generic door; every other subcommand is a convenience in front of it. A command that is
 `kind = "ui"` (view and window state) is refused headless with exit status 2 and a message saying so.
@@ -3183,10 +3188,11 @@ Engine command: `commands.list`.
 
 ### `mcp`
 
-Runs a Model Context Protocol server that exposes the command registry as tools, one tool per engine command with its parameter schema, plus resources for open documents. Agents then drive GlyphCraft headless exactly as the CLI does.
+Runs a Model Context Protocol server that exposes the command registry as tools, one tool per engine command with its parameter schema, plus resources for open documents. Agents then drive GlyphCraft headless exactly as the CLI does, or, once the person lets them in (Settings › AI Agents), the
+window that is open.
 
 ```
-glyphcraft-cli mcp [--connect ADDR | --headless] [--transport stdio|http] [--listen ADDR] [--automation-read-root DIR] [--automation-write-root DIR] [--read-only] [--allow PATTERN]... [--deny PATTERN]...
+glyphcraft-cli mcp [--connect ADDR | --headless | --when-closed launch|headless|error] [--transport stdio|http] [--listen ADDR] [--automation-read-root DIR] [--automation-write-root DIR] [--read-only] [--allow PATTERN]... [--deny PATTERN]...
 ```
 
 ### `bench`
