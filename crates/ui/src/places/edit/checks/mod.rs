@@ -10,10 +10,10 @@
 //!
 //! The checks run on a copy of the font on a thread of their own (`release::work`), again when the font stood still for
 //! a moment, and examine only the drawings that changed ([`glyphcraft_engine::AuditMemory`]). The whole font is looked at
-//! while the list shows. Those that need the finished files compile them, so they run when one asks.
+//! while the list shows. Those that need the finished files compile them, so they run when one asks. For the dot at the icon
+//! of the panel ([`Checks::dot`]) the held letter alone is looked at, in a large font too.
 //!
-//! In a large font ([`found::large`]) nothing but the held letter, while the list is about it, is looked at before somebody
-//! presses Check Again, and again after each change of the font; Fix All is not tried there.
+//! In a large font ([`found::large`]) nothing but the held letter is looked at before somebody presses Check Again, and again after each change of the font; Fix All is not tried there.
 //!
 //! What Fix All does is tried on such a copy first ([`found::try_all`]), so it is off where nothing can be repaired. The press takes the font from there, and the repair of one kind is
 //! made on a copy too: nothing is checked or compiled in the window. A look or a trial ends as soon as the font is another
@@ -94,6 +94,9 @@ craft::ui::words! {
         more_faults: "glyphcraftChecks.moreFaults" = "Not fixed: that would make more faults than it repairs. Press the glyph to draw it.";
         other_shape: "glyphcraftChecks.otherShape" = "Not fixed: the glyph would look different. Press the glyph to draw it.";
         no_blend: "glyphcraftChecks.noBlend" = "Not fixed: the weights would no longer match. Press the glyph to draw it.";
+        /// At the icon of the panel, which has a dot then.
+        problem: "glyphcraftChecks.problem" = "1 problem in this glyph";
+        problems: template "glyphcraftChecks.problems" = "{n} problems in this glyph";
     }
 }
 
@@ -140,6 +143,15 @@ struct Wanted {
     points: Vec<[usize; 2]>,
     passes: u8,
     there: u8,
+}
+
+/// What the dot at the icon of the panel says, and what that was read from.
+struct Said {
+    font: At,
+    /// Whether the files were checked as well.
+    files: bool,
+    glyph: Arc<str>,
+    count: usize,
 }
 
 /// How the checks of the font and its files stand.
@@ -192,6 +204,9 @@ pub struct Checks {
     /// The held letter of a large font, while the list is about it alone.
     held: Checked<(u64, u64, Arc<str>), Answer>,
     files: Checked<At, Answer>,
+    /// How many faults the held letter has, while the font was not looked at as it is now.
+    dot: Checked<(u64, u64, Arc<str>), Result<usize, String>>,
+    said: Option<Said>,
     /// What Fix All does with what is known of the font and its files, or with one letter.
     tried: Checked<TryKey, Result<Tried, String>>,
     /// What the buttons of the single kinds in the list do.
@@ -203,6 +218,8 @@ pub struct Checks {
     /// The repairs that had ended without a change when the list last looked ([`repairs::Repairs::vain`]).
     vain: u64,
     shows: Shows,
+    /// Somebody asked for the font or its files ([`Checks::turn_to`]) since the list showed last.
+    led: bool,
     ignored: bool,
     list: Option<(ListKey, Rc<List>)>,
     /// The sets of checks to choose from, of the font as it was then.
@@ -267,6 +284,48 @@ impl Checks {
         }
     }
 
+    /// What the dot at the icon of the panel says: how many faults the held letter has. `None`, and no dot, without one; what
+    /// makes no file wrong is none. Called in every pass that shows the icon. The look at the whole font counts while it is of
+    /// the font as it is now. Else the letter is looked at alone, away from the window, once the font stood still. Another
+    /// letter or a change ends that look, and while something is dragged none begins and the dot stays.
+    pub fn dot(&mut self, words: &ChecksWords, ctx: &Context, cx: &mut PlaceCx<'_>) -> Option<String> {
+        let at = now(cx);
+        let glyph = Arc::clone(&cx.focus.glyph);
+        let (key, changing) = ((at.0, at.1, Arc::clone(&glyph)), cx.changing());
+        self.dot.halt(|of| changing || *of != key);
+        if let Some((_, whole)) = known(&self.whole, at.0).filter(|(of, _)| **of == at) {
+            let files = known(&self.files, at.0).filter(|(of, _)| **of == at).map(|(_, found)| found);
+            let same = |said: &Said| said.font == at && said.files == files.is_some() && said.glyph == glyph;
+            if !self.said.as_ref().is_some_and(same) {
+                let count = found::troubles(whole.kinds.iter().chain(files.iter().flat_map(|files| &files.kinds)), &glyph);
+                self.said = Some(Said { font: at, files: files.is_some(), glyph: Arc::clone(&glyph), count });
+            }
+        } else if !changing && !self.comes(ctx, cx) && cx.view.doc.font.glyph(&glyph).is_some() {
+            let name = Arc::clone(&glyph);
+            self.dot.keep(cx, ctx, &key, "check for the dot", move |session: &mut Session, desk: &Desk| found::troubled(session, desk, &name));
+            if let Some((_, Ok(count))) = self.dot.known().filter(|(of, _)| **of == key) {
+                self.said = Some(Said { font: at, files: false, glyph: Arc::clone(&glyph), count: *count });
+            }
+        }
+        match self.troubles(cx) {
+            0 => None,
+            1 => Some(words.problem.as_str().to_string()),
+            n => Some(words.problems.fill(&[("n", n.to_string().as_str())])),
+        }
+    }
+
+    /// How many faults the dot knows of the held letter, which may be of the font before the last change.
+    fn troubles(&self, cx: &PlaceCx<'_>) -> usize {
+        let said = self.said.as_ref().filter(|said| said.font.0 == cx.view.doc.id && said.glyph == cx.focus.glyph);
+        said.map_or(0, |said| said.count)
+    }
+
+    /// Whether the list shows and has the whole font looked at, so that nobody needs to look at a letter alone.
+    fn comes(&self, ctx: &Context, cx: &PlaceCx<'_>) -> bool {
+        let goes = !found::large(&cx.view.doc.font) || self.agreed == Some(now(cx));
+        goes && self.shown.is_some_and(|shown| is_recent(ctx, shown))
+    }
+
     /// Has the held letter looked at alone.
     fn look_at_held(&mut self, ctx: &Context, cx: &mut PlaceCx<'_>) {
         let at = now(cx);
@@ -321,6 +380,7 @@ impl Checks {
     pub fn stop(&mut self) {
         self.whole.halt(|_| true);
         self.held.halt(|_| true);
+        self.dot.halt(|_| true);
         self.files.halt(|_| true);
         self.tried.halt(|_| true);
         self.alone.halt(|_| true);
@@ -462,6 +522,7 @@ impl Checks {
 
     /// The list is about the font or its files from now on, when `what` is `font` or `files`.
     pub fn turn_to(&mut self, what: &str, cx: &PlaceCx<'_>) {
+        self.led = true;
         match what {
             "font" => self.shows = Shows::Font,
             "files" => (self.shows, self.asked) = (Shows::Files, Some(now(cx))),

@@ -210,19 +210,19 @@ fn the_glyph_dialogs_act_on_the_edited_glyph() {
     assert!(app.session.font().unwrap().glyph("A.subs").is_some(), "{}", app.status);
 }
 
-/// One file of outlines goes into the open glyph, whatever it is called; several go to the window Import Outlines, and so does
-/// one while Font View shows. Targets that were given stay.
+/// Files of outlines go to the window Import Outlines, one for the open glyph too. Targets that were given stay.
 #[test]
-fn chosen_outlines_get_their_glyph() {
+fn chosen_outlines_show_before_they_are_added() {
     let mut app = app();
     let import = |params: Value| CommandRef::with_params("file.importOutlines", params);
-    let one = picked(&app, import(json!({"files": ["/x/K-logo.svg"], "scale": "em"}))).params;
-    let layer = app.session.font().unwrap().masters[0].id.clone();
-    assert_eq!(one, json!({"files": ["/x/K-logo.svg"], "scale": "em", "glyphs": ["A"], "layer": layer}));
     let window = |files: Value| CommandRef::with_params("dialog.importOutlines", json!({ "files": files }));
-    assert_eq!(picked(&app, import(json!({"files": ["/x/A.svg", "/x/B.pdf"]}))), window(json!(["/x/A.svg", "/x/B.pdf"])));
-    let given = json!({"files": ["/x/K-logo.svg"], "glyphs": ["B"]});
-    assert_eq!(picked(&app, import(given.clone())).params, given);
+    for files in [json!(["/x/K-logo.svg"]), json!(["/x/A.svg", "/x/B.pdf"])] {
+        assert_eq!(picked(&app, import(json!({ "files": files }))), window(files));
+    }
+    let layer = app.session.font().unwrap().masters[0].id.clone();
+    for given in [json!({"files": ["/x/K-logo.svg"], "glyphs": ["B"]}), json!({"files": ["/x/A.svg"], "layer": layer})] {
+        assert_eq!(picked(&app, import(given.clone())), import(given));
+    }
 
     app.sent.push(Msg::Shell(CommandRef::new("fontView.show")));
     app.sent.push(Msg::Shell(CommandRef::with_params("fontView.setSelection", json!({"glyphs": ["A"]}))));
