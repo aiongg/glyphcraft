@@ -27,7 +27,6 @@ use std::time::Duration;
 
 use glyphcraft_geom::fit::smoothing_accuracy;
 use glyphcraft_geom::{BezPath, CubicBez, ParamCurve as _, Point, Rect, Shape as _, Vec2, cubics_to_quadratic_splines, round_point, round_to_grid};
-use glyphcraft_hinting::Renumbered;
 use glyphcraft_model::{Font, Layer, LayerPartsMut, LayerSide, MAX_COORDINATE, Master, Node, NodeKind, Path, Shape, Transform};
 use glyphcraft_pathops::{self as po, BoolOp, OpenPaths, OrderRule, OverlapOptions, PathOpError, TIME_LIMIT, run_with_time_limit};
 use serde_json::{Value, json};
@@ -637,27 +636,11 @@ fn form(p: &Params, font: &Font) -> Result<Form> {
     Ok(Form::Many(scope(p, font)?))
 }
 
-<<<<<<< HEAD
-/// [`Session::edit`] for the commands here. Remove Overlap says what it is, so that an instruction or corner on a node it takes away
-/// moves to the nearest one it makes.
-fn edit<T>(s: &mut Session, p: &Params, label: &str, f: impl FnOnce(&mut Font) -> Result<T>) -> Result<T> {
-    let overlap = matches!(p.command(), "path.removeOverlap" | "path.removeOverlapForAllMasters");
-    s.edit_told(label, |font, told| {
-        told.done.overlap = overlap;
-        f(font)
-    })
+/// Says that the edit combined paths when `picked` does: an instruction or corner on a node that went moves to the nearest one made.
+fn note_merged(told: &mut Told, picked: Option<&Picked>) {
+    told.done.overlap |= picked.is_some_and(|picked| picked.merged);
 }
 
-||||||| merged common ancestors
-=======
-/// Lists `side` of `layer` in `done` when `picked` says that its paths were combined.
-fn note_merged(done: &mut Renumbered, glyph: &str, layer: &str, side: LayerSide, picked: Option<&Picked>) {
-    if picked.is_some_and(|picked| picked.merged) {
-        done.insert_merged(glyph, layer, side);
-    }
-}
-
->>>>>>> e40686b
 /// Runs `op` on the addressed layers and returns `{glyphs, skipped, selection?}`. `op` gets the
 /// layer, the side, and the target object when one glyph is addressed with `glyph`; it returns
 /// what to select (`None`: nothing to do), or why it leaves the layer alone. `lists` are the
@@ -673,45 +656,32 @@ fn run_layers(
         Form::One(t) => {
             takes_only(p, &t, lists)?;
             let layer = t.layer_id(s.font()?)?;
-            let picked = edit(s, p, label, |font| {
-                t.edit_layer(font, |l| {
+            let picked = s.edit_told(label, |font, told| {
+                let picked = t.edit_layer(font, |l| {
                     // Editing a background the layer does not have would add an empty one.
                     if t.side == LayerSide::Background && l.info.background.is_none() {
                         return Ok(None);
                     }
                     op(l, t.side, Some(&t)).map_err(|m| p.bad(m))
-                })
+                })?;
+                note_merged(told, picked.as_ref());
+                Ok(picked)
             })?;
-            let mut done = Renumbered::default();
-            note_merged(&mut done, &t.glyph, &layer, t.side, picked.as_ref());
-            s.hints_renumbered(done);
             let selection = selection_json(p, &t, &layer, picked);
             Ok(json!({"glyphs": [t.glyph], "skipped": [], "selection": selection}))
         }
         Form::Many(scope) => {
             let single = scope.single;
-<<<<<<< HEAD
-            let out = edit(s, p, label, |font| {
+            let out = s.edit_told(label, |font, told| {
                 each_layer(font, &scope, p.command(), |_, layer| match op(layer, LayerSide::Foreground, None) {
-                    Ok(_) => Ok(None),
-||||||| merged common ancestors
-            let out = s.edit(label, |font| {
-                each_layer(font, &scope, p.command(), |_, layer| match op(layer, LayerSide::Foreground, None) {
-                    Ok(_) => Ok(None),
-=======
-            let mut done = Renumbered::default();
-            let out = s.edit(label, |font| {
-                each_layer(font, &scope, p.command(), |name, layer| match op(layer, LayerSide::Foreground, None) {
                     Ok(picked) => {
-                        note_merged(&mut done, name, &layer.id, LayerSide::Foreground, picked.as_ref());
+                        note_merged(told, picked.as_ref());
                         Ok(None)
                     }
->>>>>>> e40686b
                     Err(why) if single => Err(p.bad(why)),
                     Err(why) => Ok(Some(why)),
                 })
             })?;
-            s.hints_renumbered(done);
             Ok(out.to_json())
         }
     }
@@ -774,20 +744,13 @@ fn run_all_masters(
     op: impl Fn(&mut Layer, LayerSide, Option<&Targets>) -> Op<Option<Picked>>,
 ) -> Result<Value> {
     let (glyphs, single) = all_masters_glyphs(p, s.font()?)?;
-<<<<<<< HEAD
-    let out = edit(s, p, label, |font| {
-||||||| merged common ancestors
-    let out = s.edit(label, |font| {
-=======
-    let mut done = Renumbered::default();
-    let out = s.edit(label, |font| {
->>>>>>> e40686b
+    let out = s.edit_told(label, |font, told| {
         each_glyph(font, &glyphs, single, which, |name, layers, out| {
             let mut changed = false;
             for layer in layers {
                 match op(layer, LayerSide::Foreground, None) {
                     Ok(picked) => {
-                        note_merged(&mut done, name, &layer.id, LayerSide::Foreground, picked.as_ref());
+                        note_merged(told, picked.as_ref());
                         changed = true;
                     }
                     Err(why) => out.skip(name, Some(layer.id.as_str()), why),
@@ -796,7 +759,6 @@ fn run_all_masters(
             Ok(changed)
         })
     })?;
-    s.hints_renumbered(done);
     Ok(out.to_json())
 }
 

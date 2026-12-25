@@ -116,7 +116,7 @@ pub use glyphcraft_features as features;
 pub use glyphcraft_fontinfo as fontinfo;
 pub use glyphcraft_format as format;
 pub use glyphcraft_hinting as hinting;
-use glyphcraft_hinting::{Renumbered, Upkeep};
+use glyphcraft_hinting::{RemapReport, Renumbered, Upkeep};
 pub use glyphcraft_imagery as imagery;
 pub use glyphcraft_interp as interp;
 pub use glyphcraft_model as model;
@@ -282,6 +282,14 @@ pub(crate) struct Told {
     pub stands: bool,
     /// Whether it may take the lock off a glyph.
     pub lock: Lock,
+}
+
+impl Told {
+    /// Says that the edit kept the hints of the outline of `layer` on their nodes itself, with what `report` says it removed.
+    pub fn hints_kept(&mut self, glyph: &str, layer: &str, report: RemapReport) {
+        self.done.insert(glyph, layer, LayerSide::Foreground);
+        self.upkeep.add(glyph, layer, report);
+    }
 }
 
 /// Keeps what names shapes and nodes by number in `next`, which an edit made of `old`, on the same ones
@@ -1079,6 +1087,20 @@ impl Session {
         Ok(out)
     }
 
+    /// Begins a step that is taken back as a whole when it fails or does harm, and returns what the steps before it removed or
+    /// unlinked of the hints, for [`Session::end_step`].
+    pub(crate) fn begin_step(&mut self) -> Upkeep {
+        std::mem::take(&mut self.upkeep)
+    }
+
+    /// Ends the step that began with `earlier`. What it removed or unlinked is reported only when it `holds`.
+    pub(crate) fn end_step(&mut self, earlier: Upkeep, holds: bool) {
+        let own = std::mem::replace(&mut self.upkeep, earlier);
+        if holds {
+            self.upkeep.extend(own);
+        }
+    }
+
     /// Runs `step`, which may put layers back as they were before it, and has what names nodes from outside their layer follow them
     /// once it is over. The step begins with an empty [`Session::upkeep`], so that what it takes back of its own is not that of an
     /// earlier one.
@@ -1088,10 +1110,9 @@ impl Session {
         if first {
             self.hold = Some((doc.id, Arc::clone(&doc.font)));
         }
-        let earlier = std::mem::take(&mut self.upkeep);
+        let earlier = self.begin_step();
         let out = step(self);
-        let own = std::mem::replace(&mut self.upkeep, earlier);
-        self.upkeep.extend(own);
+        self.end_step(earlier, true);
         let held = if first { self.hold.take() } else { None };
         // Also after a failure: the caller may go on with the edits that succeeded.
         let followed = held.map_or(Ok(()), |(doc, from)| self.follow_from(doc, &from));

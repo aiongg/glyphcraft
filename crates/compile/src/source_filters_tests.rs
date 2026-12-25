@@ -277,25 +277,8 @@ fn filters_with_unusable_options_are_reported_and_change_nothing() {
 }
 
 #[test]
-<<<<<<< HEAD
-fn a_stem_hint_stored_as_a_position_goes_with_the_transformation() {
-    let mut f = letters();
-    let hint = |text: &str| Hint::new(Family::Glyphs, parse_value(text).unwrap());
-    f.glyph_mut("a").unwrap().layers[0].info.hints =
-        vec![hint("{place = (0, 300); type = Stem;}"), hint("{origin = (0, 0); target = (0, 1); type = Stem;}")];
-    let (f, _) = filtered(&with_filters(f, "({name = transformations; kwargs = {OffsetX = 10;};})"));
-    assert_eq!(layer(&f, "a").info.hints.len(), 1, "a hint attached to nodes follows them");
-||||||| merged common ancestors
-fn a_stem_hint_stored_as_a_position_goes_with_the_transformation() {
-    let mut f = letters();
-    let hint = |text: &str| Hint { family: Family::Glyphs, value: parse_value(text).unwrap() };
-    f.glyph_mut("a").unwrap().layers[0].info.hints =
-        vec![hint("{place = (0, 300); type = Stem;}"), hint("{origin = (0, 0); target = (0, 1); type = Stem;}")];
-    let (f, _) = filtered(&with_filters(f, "({name = transformations; kwargs = {OffsetX = 10;};})"));
-    assert_eq!(layer(&f, "a").info.hints.len(), 1, "a hint attached to nodes follows them");
-=======
 fn what_a_drawing_keeps_as_positions_goes_with_the_transformation() {
-    let hint = |text: &str| Hint { family: Family::Glyphs, value: parse_value(text).unwrap() };
+    let hint = |text: &str| Hint::new(Family::Glyphs, parse_value(text).unwrap());
     let run = |options: &str| {
         let mut f = letters();
         {
@@ -315,7 +298,6 @@ fn what_a_drawing_keeps_as_positions_goes_with_the_transformation() {
     // The stem no longer stands upright; a hint attached to nodes follows them.
     let (hints, _) = run("Slant = 10;");
     assert_eq!(hints, [hint("{origin = (0, 0); target = (0, 1); type = Stem;}")]);
->>>>>>> e40686b
 }
 
 /// `a` and `c` with the outline widths and anchors of ufo2ft's `DottedCircleTest.ufo`, and its two marks.

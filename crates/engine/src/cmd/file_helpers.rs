@@ -8,7 +8,6 @@ use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use glyphcraft_hinting::Renumbered;
 use glyphcraft_interp::instance::is_drawn;
 use glyphcraft_interp::places::Places;
 use glyphcraft_model::guide_follow::BothGuides;
@@ -504,7 +503,6 @@ fn revert_glyph(s: &mut Session, p: &Value) -> Result<Value> {
             no_bitmaps = bring_along(font, saved, &along);
             keep_all_own_values(p.command(), font, &before, &Along::Version(&Version::of_same(saved)))
         })?;
-        s.hints_renumbered(done);
     }
     let mut out = json!({"reverted": reverted, "unchanged": unchanged, "skipped": skipped});
     let mut warnings: Vec<String> = left_out(&crowded).into_iter().collect();

@@ -19,14 +19,8 @@ use glyphcraft_components::align::{AlignMode, aligned_components};
 use glyphcraft_geom::{BezPath, Shape as _};
 use glyphcraft_hinting::Renumbered;
 use glyphcraft_interp::places::Places;
-<<<<<<< HEAD
-use glyphcraft_model::{Font, Glyph, KernGroups, KernWrite, Layer, Master, Shape, SourceFormat, axes};
-||||||| merged common ancestors
-use glyphcraft_model::{Font, Glyph, KernGroups, KernWrite, Layer, LayerSide, Master, Shape, SourceFormat, axes};
-=======
 use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::{Font, Glyph, KernGroups, KernWrite, Layer, Master, Shape, SourceFormat};
->>>>>>> e40686b
 use glyphcraft_spacing::kerning::{Direction, GroupSide, Position, Side, facing, members};
 
 use crate::cmd::merged_layers::leave_out_crowded;
@@ -522,13 +516,7 @@ impl Matched<'_> {
     /// Takes the letters of `plan` over into `font`, the font [`Matched::now`] on its way to change, whose numbers the axes of
     /// [`Matched::then`] have: at the drawing `only`
     /// of it, or at all of them. `kin` says that both are the same font at different times, so that everything else a
-<<<<<<< HEAD
     /// letter holds comes back with it. Returns the layers that came whole, with their hints and guides, and the letters with a layer that
-||||||| merged common ancestors
-    /// letter holds comes back with it. Returns the layers whose hints came with them, and the letters with a layer that
-=======
-    /// letter holds comes back with it. Returns the layers whose hints and guides came with them, and the letters with a layer that
->>>>>>> e40686b
     /// comes back where another source of the letter stands by now: that layer is left out of interpolation.
     pub(crate) fn take(&self, font: &mut Font, data: &GlyphData, plan: &Plan, only: Option<&str>, kin: bool) -> (Renumbered, Vec<String>) {
         let keyed = image_carry::keyed(self.then);
@@ -649,13 +637,7 @@ impl Taking<'_, '_> {
     fn put(&mut self, glyph: &mut Glyph, old: &Glyph, here: &str, there: &str) {
         let Some(layer) = old.layer(there) else { return };
         let layer = self.layer(old, layer, here, here);
-<<<<<<< HEAD
         self.done.put_back(&glyph.name, here);
-||||||| merged common ancestors
-        self.note(&glyph.name, here);
-=======
-        self.done.insert_replaced(&glyph.name, here);
->>>>>>> e40686b
         match glyph.layer_mut(here) {
             Some(mine) => *mine = layer,
             None => glyph.layers.push(layer),
@@ -668,13 +650,7 @@ impl Taking<'_, '_> {
         for layer in old.layers.iter().filter(|l| !l.is_master_layer()) {
             let Some(master) = self.master_here(&layer.master).map(str::to_string) else { continue };
             let layer = self.layer(old, layer, &layer.id, &master);
-<<<<<<< HEAD
             self.done.put_back(&glyph.name, &layer.id);
-||||||| merged common ancestors
-            self.note(&glyph.name, &layer.id);
-=======
-            self.done.insert_replaced(&glyph.name, &layer.id);
->>>>>>> e40686b
             glyph.layers.push(layer);
         }
         // The layers under the other masters were there before.

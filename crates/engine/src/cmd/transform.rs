@@ -1176,18 +1176,8 @@ fn run_jobs(
     settings: Option<&Transformations>,
 ) -> Result<Ran> {
     let step = if settings.is_some_and(|t| t.exact) { 0.0 } else { grid(s.font()?) };
-<<<<<<< HEAD
-    let data = if matches!(origin, Origin::Metric(_)) { s.glyph_data().ok() } else { None };
-    s.edit_told(label, |font, told| {
-        // The image alone, when it is given without target lists.
-||||||| merged common ancestors
-    let data = if matches!(origin, Origin::Metric(_)) { s.glyph_data().ok() } else { None };
-    s.edit(label, |font| {
-        // The image alone, when it is given without target lists.
-=======
     let data = s.glyph_data()?;
-    s.edit(label, |font| {
->>>>>>> e40686b
+    s.edit_told(label, |font, told| {
         let chosen = |t: &Targets, r: &ResolvedTargets<'_>| -> Result<Selection> {
             if image_alone(image.is_some(), t) { Ok(Selection::default()) } else { movable(t, r.parts, r.master) }
         };
@@ -1546,14 +1536,8 @@ fn restore(s: &mut Session, p: &Params, label: &str, jobs: &[Targets], layers: V
     s.edit_told(label, |font, told| {
         let mut relinks = mirror_attached::Relinks::default();
         for (t, old) in jobs.iter().zip(layers) {
-<<<<<<< HEAD
             told.done.put_back(&t.glyph, &old.id);
-            let turns = if mirrored && t.side == LayerSide::Foreground {
-||||||| merged common ancestors
-            let turns = if mirrored && t.side == LayerSide::Foreground {
-=======
             let turns = if mirrored && t.side == LayerSide::Foreground && !image_alone(image, t) {
->>>>>>> e40686b
                 let r = t.resolve(font)?;
                 mirror_attached::turns(r.layer, &whole_paths(r.parts, &selection(t, r.parts)))
             } else {
