@@ -239,7 +239,7 @@ fn expand_pair(s: &mut Session, p: &Value) -> Result<Value> {
     let font = s.font()?;
     let direction = direction_param(&p)?.unwrap_or(Direction::Ltr);
     let (lefts, rights) = row_glyphs(&p, font, direction)?;
-    let space = font.glyphs.iter().find(|g| g.unicodes.contains(&0x20)).map(|g| g.name.clone());
+    let space = font.encoded_glyph(0x20).map(|g| g.name.clone());
     // Two glyphs a pair, a space between pairs, a line break between lines.
     let per_line = rights.len().saturating_mul(2).saturating_add(if space.is_some() { rights.len().saturating_sub(1) } else { 0 });
     let items = lefts.len().saturating_mul(per_line).saturating_add(lefts.len().saturating_sub(1));

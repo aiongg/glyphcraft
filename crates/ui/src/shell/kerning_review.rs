@@ -283,11 +283,7 @@ fn glyphs_for_text(font: &Font, text: &str) -> Result<Vec<String>, String> {
     text.chars()
         .map(|c| {
             let code = u32::from(c);
-            font.glyphs
-                .iter()
-                .find(|g| g.unicodes.contains(&code))
-                .map(|g| g.name.clone())
-                .ok_or_else(|| format!("no glyph encodes U+{code:04X} `{c}`"))
+            font.encoded_glyph(code).map(|g| g.name.clone()).ok_or_else(|| format!("no glyph encodes U+{code:04X} `{c}`"))
         })
         .collect()
 }
@@ -295,7 +291,7 @@ fn glyphs_for_text(font: &Font, text: &str) -> Result<Vec<String>, String> {
 /// The glyphs of one phrase line: a word that names a glyph is that glyph, any other word its characters; two words of
 /// characters in a row get the space glyph between them.
 fn phrase_glyphs(font: &Font, words: &[String]) -> Result<Vec<String>, String> {
-    let space = font.glyphs.iter().find(|g| g.unicodes.contains(&0x20)).map(|g| g.name.clone());
+    let space = font.encoded_glyph(0x20).map(|g| g.name.clone());
     let mut out = Vec::new();
     let mut after_chars = false;
     for word in words {

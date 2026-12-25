@@ -440,7 +440,7 @@ impl Behind {
             name
         } else {
             let code = cx.view.doc.order.entry(&name).and_then(|e| e.code).ok_or(Gone::Letter)?;
-            font.glyphs.iter().find(|g| g.unicodes.contains(&code)).map(|g| Arc::from(g.name.as_str())).ok_or(Gone::Letter)?
+            font.encoded_glyph(code).map(|g| Arc::from(g.name.as_str())).ok_or(Gone::Letter)?
         };
         let weight = cx.view.weight().map(|w| w.name.clone()).unwrap_or_default();
         let master = font.masters.iter().find(|m| m.name == weight).or_else(|| font.default_master().ok()).map(|m| m.id.clone());
