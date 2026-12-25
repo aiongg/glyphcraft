@@ -367,7 +367,7 @@ pub const SCREEN: &[ScreenDef] = &[
     screen(
         GUIDE_OPACITY,
         "All",
-        "In percent. An item below that has no value of its own takes this one.",
+        "In percent. An item below that has no value of its own takes this one, except Metric Lines.",
         "Opacity of Guides and Zones",
         "appearance",
     ),
