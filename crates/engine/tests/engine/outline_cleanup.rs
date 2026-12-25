@@ -306,18 +306,105 @@ fn a_locked_path_that_lies_apart_does_not_stop_a_merge() {
         let mut s = session();
         add(&mut s, "i", "m01", rect(0.0, 0.0, 100.0, 500.0));
         // The dot runs the other way round.
-        add(&mut s, "i", "m01", json!([{"x": 0, "y": 600}, {"x": 0, "y": 700}, {"x": 100, "y": 700}, {"x": 100, "y": 600}]));
+        let dot = turned(rect(0.0, 600.0, 100.0, 700.0));
+        add(&mut s, "i", "m01", dot.clone());
         run(&mut s, "path.lockPath", json!({"glyph": "i", "layer": "m01", "shapes": [1]}));
         let clean = paths(&s, "i", "m01");
         let r = run(&mut s, id, json!({"glyph": "i", "layer": "m01"}));
         assert_eq!((&r["glyphs"], &r["skipped"]), (&json!(["i"]), &json!([])), "{id}: {r}");
-        assert_eq!(paths(&s, "i", "m01")[1], clean[1], "{id}: the locked dot");
+        assert_eq!(paths(&s, "i", "m01"), clean, "{id}: no path is turned round for nothing");
 
         add(&mut s, "i", "m01", rect(-50.0, 0.0, 150.0, 50.0));
         run(&mut s, id, json!({"glyph": "i", "layer": "m01"}));
         let merged = paths(&s, "i", "m01");
         assert!(merged.len() == 2 && merged.contains(&clean[1]), "{id}: {merged:?}");
+
+        // Nothing to unite, and no direction that suits both: they stay as they are.
+        add(&mut s, "j", "m01", rect(0.0, 0.0, 100.0, 500.0));
+        add(&mut s, "j", "m01", dot);
+        run(&mut s, "path.lockPath", json!({"glyph": "j", "layer": "m01", "shapes": [0, 1]}));
+        let locked = paths(&s, "j", "m01");
+        run(&mut s, id, json!({"glyph": "j", "layer": "m01"}));
+        assert_eq!(paths(&s, "j", "m01"), locked, "{id}");
+        add(&mut s, "j", "m01", rect(300.0, 0.0, 400.0, 100.0));
+        add(&mut s, "j", "m01", rect(350.0, 50.0, 450.0, 150.0));
+        let e = refused(&mut s, id, json!({"glyph": "j", "layer": "m01"}));
+        assert!(e.contains("a locked path would change"), "{id}: {e}");
     }
+}
+
+/// The nodes of a path of straight lines in the opposite order.
+fn turned(mut nodes: Value) -> Value {
+    nodes.as_array_mut().unwrap().reverse();
+    nodes
+}
+
+/// An o whose outlines run as in TrueType, against the way a merge draws them: a locked outline keeps its direction, and the
+/// counter stays a hole.
+#[test]
+fn a_counter_stays_open_beside_a_locked_path_that_a_merge_turns_round() {
+    for id in ["path.removeOverlap", "transform.booleanUnion"] {
+        for (locked, selected) in [(vec![0], false), (vec![1], false), (vec![0, 1], false), (vec![1], true)] {
+            let mut s = session();
+            add(&mut s, "o", "m01", turned(rect(0.0, 0.0, 300.0, 300.0)));
+            add(&mut s, "o", "m01", rect(100.0, 100.0, 200.0, 200.0));
+            run(&mut s, "path.lockPath", json!({"glyph": "o", "layer": "m01", "shapes": locked}));
+            let before = paths(&s, "o", "m01");
+            run(&mut s, id, json!({"glyph": "o", "layer": "m01"}));
+            assert_eq!(paths(&s, "o", "m01"), before, "{id}, locked {locked:?}: nothing overlaps");
+
+            add(&mut s, "o", "m01", turned(rect(400.0, 0.0, 500.0, 100.0)));
+            add(&mut s, "o", "m01", turned(rect(450.0, 50.0, 550.0, 150.0)));
+            let mut params = json!({"glyph": "o", "layer": "m01"});
+            if selected {
+                // The last path takes no part, and runs the other way.
+                add(&mut s, "o", "m01", rect(700.0, 0.0, 800.0, 100.0));
+                params["shapes"] = json!([0, 1, 2, 3]);
+            }
+            let before = paths(&s, "o", "m01");
+            run(&mut s, id, params.clone());
+            let after = paths(&s, "o", "m01");
+            let case = format!("{id} {params}, locked {locked:?}: {after:?}");
+            assert!(locked.iter().all(|at| after.contains(&before[*at])), "{case}");
+            assert_eq!(after.len(), before.len() - 1, "{case}");
+            assert_eq!(after.iter().filter(|path| path.info.locked).count(), locked.len(), "{case}");
+            // The o without its counter and the two squares together, all of them turned round.
+            let mut ink = -80_000.0 - 17_500.0;
+            if selected {
+                assert!(after.contains(&before[4]), "{case}");
+                ink += 10_000.0;
+            }
+            assert!((after.iter().map(area).sum::<f64>() - ink).abs() < 1e-6, "{case}");
+        }
+    }
+}
+
+/// One of two paths that lie exactly on each other goes in a merge: never a locked one.
+#[test]
+fn two_locked_paths_on_each_other_are_not_made_one() {
+    for id in ["path.removeOverlap", "transform.booleanUnion"] {
+        let mut s = session();
+        for _ in 0..2 {
+            add(&mut s, "A", "m01", rect(0.0, 0.0, 100.0, 100.0));
+        }
+        run(&mut s, "path.lockPath", json!({"glyph": "A", "layer": "m01", "shapes": [1]}));
+        let locked = paths(&s, "A", "m01")[1].clone();
+        run(&mut s, "path.lockPath", json!({"glyph": "A", "layer": "m01", "shapes": [0]}));
+        refused(&mut s, id, json!({"glyph": "A", "layer": "m01"}));
+        run(&mut s, "path.unlockPath", json!({"glyph": "A", "layer": "m01", "shapes": [0]}));
+        run(&mut s, id, json!({"glyph": "A", "layer": "m01"}));
+        assert_eq!(paths(&s, "A", "m01"), [locked], "{id}");
+    }
+}
+
+/// The Remove Overlap filter, run on the open font, merges a locked path like any other.
+#[test]
+fn the_filter_ignores_a_locked_path() {
+    let mut s = session();
+    overlapping(&mut s, "A");
+    run(&mut s, "path.lockPath", json!({"glyph": "A", "layer": "m01", "shapes": [0]}));
+    run(&mut s, "filter.apply", json!({"glyphs": ["A"], "string": "RemoveOverlap"}));
+    assert_eq!(paths(&s, "A", "m01").len(), 1);
 }
 
 /// A path that is locked in one master keeps the glyph as it is in both, so that they still match.
@@ -339,6 +426,28 @@ fn a_lock_in_one_master_keeps_a_merge_from_all() {
         let r = run(&mut s, id, params.clone());
         assert_eq!((paths(&s, "A", "m01"), paths(&s, "A", "m02")), before, "{id} {params}: {r}");
         assert!(r.to_string().contains("a locked path would change"), "{id} {params}: {r}");
+        let reply = r["results"].get(0).unwrap_or(&r);
+        assert_eq!((&reply["glyphs"], reply.get("selection")), (&json!([]), None), "{id} {params}: {r}");
+    }
+
+    // The merge can be made in the master in use, and would change the locked path of the other one only.
+    for params in [json!({"glyphs": ["A"], "layer": "m01"}), json!({"glyph": "A", "layer": "m01"})] {
+        let mut s = session();
+        overlapping(&mut s, "A");
+        add(&mut s, "A", "m01", rect(300.0, 0.0, 400.0, 100.0));
+        add(&mut s, "A", "m02", rect(170.0, 0.0, 400.0, 100.0));
+        run(&mut s, "path.lockPath", json!({"glyph": "A", "layer": "m02", "shapes": [2]}));
+        let before = (paths(&s, "A", "m01"), paths(&s, "A", "m02"));
+        let (id, batch) = every("path.removeOverlap", params);
+        let r = run(&mut s, id, batch.clone());
+        assert_eq!((paths(&s, "A", "m01"), paths(&s, "A", "m02")), before, "{batch}: {r}");
+        let reply = &r["results"][0];
+        assert_eq!((&reply["glyphs"], reply.get("selection")), (&json!([]), None), "{batch}: {r}");
+        assert_eq!(
+            reply["skipped"],
+            json!([{"glyph": "A", "layer": "m01", "reason": "a locked path would change: unlock it first"}]),
+            "{batch}: {r}"
+        );
     }
 }
 

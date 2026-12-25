@@ -339,6 +339,23 @@ fn what_is_locked_is_not_said_to_have_changed() {
     assert!(calculates(&t), "the locked component stays in every master");
 }
 
+/// Of several glyphs, one that a locked path keeps from a merge is named with that reason.
+#[test]
+fn a_glyph_that_a_locked_path_keeps_from_a_merge_is_named() {
+    let mut t = opened();
+    for master in masters(&t.app.session) {
+        for at in [1000, 1050] {
+            let square = json!({"glyph": "o", "layer": master, "x": at, "y": at - 1000, "width": 100, "height": 100});
+            t.app.session.execute("path.addRectangle", &square).unwrap();
+        }
+    }
+    t.app.session.execute("path.lockPath", &json!({"glyph": "n", "layer": "m02", "shapes": [0]})).unwrap();
+    t.frames(2);
+    run(&mut t, CommandRef::with_params("path.removeOverlap", json!({"glyphs": ["n", "o"], "layer": "m01"})));
+    let words = said(&mut t).to_string();
+    assert!(words.contains(" of 2 glyphs") && words.contains("Not merged, a locked path would change: n."), "{words}");
+}
+
 /// A part that is locked in another master is named with it, and so is one that keeps a command from doing anything. The button
 /// shows its row in Layers, at that master.
 #[test]

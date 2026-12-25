@@ -36,6 +36,7 @@ use super::commands::{Module, UiCommand};
 use super::every_weight::{Everywhere, glyphs_in, stays};
 use crate::app::GlyphCraftApp;
 use crate::app::clipboard::PasteKind;
+use crate::app::font_view;
 use crate::app::notices::{self, counted};
 use crate::app::plain_text;
 use crate::app::targets::BATCH;
@@ -1012,11 +1013,16 @@ fn several(
     // The stop goes before the values come in: a name may end with one of its own.
     let bare = first.clone().unwrap_or_else(|| fmt(without_stop(pattern.as_str()), &values));
     let said = first.map_or_else(|| fmt(pattern.as_str(), &values), |first| full(t, &first));
+    // A locked path keeps a merge from all masters, so none is named, and it is said beside any other reason.
+    let paths = font_view::not_merged(t, reply).map(|paths| full(t, &paths));
     let Some(first) = left.first() else {
         // A glyph whose own words are given stands in no list of the reply.
         let whole = || Found::whole_glyphs(t, font, &out);
-        let Some((why, master)) = locks.and_then(|locks| locks.in_glyphs(t, &out)).or_else(whole) else {
-            return Some(Told::new(bare, None));
+        let (why, master) = match (locks.and_then(|locks| locks.in_glyphs(t, &out)).or_else(whole), paths) {
+            (Some((why, master)), Some(paths)) => (next(t, &why, &paths), master),
+            (Some(found), None) => found,
+            (None, Some(paths)) => (paths, None),
+            (None, None) => return Some(Told::new(bare, None)),
         };
         return Some(Told::new(next(t, &said, &why), Some(show(t, font, &out, master))));
     };
@@ -1030,6 +1036,7 @@ fn several(
     let names = listed_names(t, &there.iter().map(String::as_str).collect::<Vec<_>>());
     let of_first = || fmt(pattern(first), &[("master", text(first, "name").unwrap_or_default().as_str()), ("names", names.as_str())]);
     let why = unsure(t, true, reply).unwrap_or_else(of_first);
+    let why = paths.map_or_else(|| why.clone(), |paths| next(t, &why, &paths));
     Some(Told::new(next(t, &said, &why), Some(show(t, font, &out, text(first, "layer")))))
 }
 

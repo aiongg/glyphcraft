@@ -15,6 +15,7 @@ use super::GlyphCraftApp;
 use super::models::ProjectCx;
 use super::notices::{self, Told, because, counted, of_command};
 use super::tongue::Tongue;
+use crate::shell::every_master::and_then;
 
 /// Smallest and largest grid cell, in points (`fontView.setCellSize`).
 pub const MIN_CELL_SIZE: f64 = 16.0;
@@ -389,25 +390,34 @@ pub(crate) fn listed(names: &[&str]) -> String {
     list
 }
 
-/// The status message for `reply` of a command that ran on several glyphs: the locked ones among those it lists under
-/// `skipped`, as names or as objects with a `glyph`.
-pub(crate) fn locked_notice(t: &Tongue, font: &glyphcraft_engine::model::Font, reply: &Value) -> Option<String> {
+/// What `reply` lists under `skipped`, and what the replies of the steps of a batch in it do.
+fn skipped(reply: &Value) -> impl Iterator<Item = &Value> {
     let batched = reply.get("results").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
-    let skipped = std::iter::once(reply).chain(batched).filter_map(|r| r.get("skipped").and_then(Value::as_array)).flatten();
+    std::iter::once(reply).chain(batched).filter_map(|r| r.get("skipped").and_then(Value::as_array)).flatten()
+}
+
+/// The glyphs that `reply` says a merge left alone, since a locked path would have changed.
+pub(crate) fn not_merged(t: &Tongue, reply: &Value) -> Option<String> {
     let mut seen = HashSet::new();
     let by_path = |entry: &&Value| entry.get("reason").and_then(Value::as_str) == Some(LOCKED_PATH);
-    let (paths, others): (Vec<&Value>, Vec<&Value>) = skipped.partition(by_path);
-    let mut names: Vec<&str> = paths.iter().filter_map(|entry| entry.get("glyph")?.as_str()).collect();
-    names.dedup();
-    if !names.is_empty() {
-        return Some(t.words::<NoticeWords>().locked_path.fill(&[("names", listed(&names).as_str())]));
-    }
-    let names: Vec<&str> = others
-        .into_iter()
+    let glyphs = skipped(reply).filter(by_path).filter_map(|entry| entry.get("glyph")?.as_str());
+    let names: Vec<&str> = glyphs.filter(|name| seen.insert(*name)).collect();
+    (!names.is_empty()).then(|| t.words::<NoticeWords>().locked_path.fill(&[("names", listed(&names).as_str())]))
+}
+
+/// The status message for `reply` of a command that ran on several glyphs: the locked ones among those it lists under
+/// `skipped`, as names or as objects with a `glyph`, and those that a locked path kept from a merge.
+pub(crate) fn locked_notice(t: &Tongue, font: &glyphcraft_engine::model::Font, reply: &Value) -> Option<String> {
+    let mut seen = HashSet::new();
+    let names: Vec<&str> = skipped(reply)
         .filter_map(|entry| entry.as_str().or_else(|| entry.get("glyph").and_then(Value::as_str)))
         .filter(|name| font.glyph(name).is_some_and(|g| g.info.locked) && seen.insert(*name))
         .collect();
-    (!names.is_empty()).then(|| t.words::<NoticeWords>().locked.fill(&[("names", listed(&names).as_str())]))
+    let locked = (!names.is_empty()).then(|| t.words::<NoticeWords>().locked.fill(&[("names", listed(&names).as_str())]));
+    match (locked, not_merged(t, reply)) {
+        (Some(locked), Some(paths)) => Some(and_then(t, &locked, &paths)),
+        (locked, paths) => locked.or(paths),
+    }
 }
 
 const OUTLINES: &str = "file.importOutlines";
