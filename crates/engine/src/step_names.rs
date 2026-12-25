@@ -3,9 +3,10 @@
 
 use serde_json::Value;
 
-/// The name of the undo step of the command `id` with `params`: its label, or, for one that turns something on or off by a
-/// parameter, the name of the way it goes, as the command itself records it. A toggle that is not told the way has its
-/// label. `None` for a command there is not.
+/// The name of the undo step of the command `id` with `params`: its label, or, for one that goes two ways by a parameter,
+/// the name of the way it goes, as the command itself records it. A command whose parameters do not tell the way has its
+/// label: a toggle left to find it, or `hint.tt.setAssembly`, where it takes assembling the text. `None` for a command
+/// there is not.
 pub fn label(id: &str, params: &Value) -> Option<&'static str> {
     let given = |key: &str| params.get(key).and_then(Value::as_bool);
     let text = |key: &str| params.get(key).and_then(Value::as_str);
@@ -14,19 +15,32 @@ pub fn label(id: &str, params: &Value) -> Option<&'static str> {
         "font.features.setAutomatic" => way("automatic", "Turn On Automatic Update", "Turn Off Automatic Update"),
         "font.features.setDisabled" => way("disabled", "Disable Feature Entries", "Enable Feature Entries"),
         "font.instance.setActive" => way("active", "Include Instance in Export", "Leave Instance Out of Export"),
+        "glyph.setAutoLayerRecipe" => way("auto", "Set Auto Layer Recipe", "Remove Auto Layer Recipe"),
         "glyph.setExport" => way("export", "Include Glyph in Export", "Leave Glyph Out of Export"),
         "glyph.setSourceActive" => way("active", "Use Source in Interpolation", "Leave Source Out of Interpolation"),
         "glyph.toggleLocked" => way("locked", "Lock Glyph", "Unlock Glyph"),
+        "guide.addMarkers" => way("clear", "Clear Guide Markers", "Add Guide Markers"),
         "guide.toggleMeasurement" => way("on", "Show Guide Measurements", "Hide Guide Measurements"),
         "layers.toggleVisibility" => way("visible", "Show Layer", "Hide Layer"),
+        "path.convertNodes" => match text("to") {
+            Some("smooth") => Some("Convert to Smooth"),
+            Some("corner") => Some("Convert to Corner"),
+            _ => None,
+        },
         "path.setMask" => match (given("mask"), text("mode")) {
             (Some(false), _) => Some("Unmask"),
             (_, Some("intersect")) => Some("Intersecting Mask"),
             _ => Some("Mask"),
         },
+        "path.setNodeWidths" => way("clear", "Clear Node Widths", "Set Node Widths"),
         "path.setReversePaths" => Some(if given("reverse") == Some(false) { "Stop Reversing Paths" } else { "Reverse Paths" }),
         "preview.toggleInstanceVisibility" => way("on", "Show Instance in Preview", "Hide Instance in Preview"),
         "smartGlyph.setLayerPole" if text("pole") == Some("none") => Some("Remove Layer from Property Value"),
+        "transform.distribute" => match text("axis") {
+            Some("horizontal") => Some("Distribute Horizontally"),
+            Some("vertical") => Some("Distribute Vertically"),
+            _ => None,
+        },
         _ => None,
     };
     name.or_else(|| crate::find_command(id).map(|spec| spec.label))
