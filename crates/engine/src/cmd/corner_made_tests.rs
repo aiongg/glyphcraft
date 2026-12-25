@@ -111,7 +111,8 @@ fn a_corner_counts_while_its_points_stand_as_they_were_cut() {
         let moved = |s: &mut Session, only: Option<usize>| {
             s.edit("move", |font| {
                 let id = font.masters[0].id.clone();
-                let layer = font.glyph_mut("n")?.layers.iter_mut().find(|l| l.id == id).map(|l| &mut l.shapes[0]);
+                let mut glyph = font.glyph_mut("n")?;
+                let layer = glyph.layers.iter_mut().find(|l| l.id == id).map(|l| &mut l.shapes[0]);
                 let Some(Shape::Path(path)) = layer else { panic!("no path") };
                 for (_, node) in path.nodes.iter_mut().enumerate().filter(|(n, _)| only.is_none_or(|only| *n == only)) {
                     node.x += 7.0;
