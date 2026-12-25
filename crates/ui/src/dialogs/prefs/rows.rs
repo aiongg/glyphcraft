@@ -27,6 +27,28 @@ pub struct Cells {
     pub slot: Rect,
 }
 
+/// Brings into view the control that got the keyboard, when it is one of the scroll area around `ui`: the toolkit leaves
+/// it where it is, out of sight. Call it after the last control of the area.
+pub fn follow_focus(ui: &Ui) {
+    let Some(id) = ui.memory(egui::Memory::focused) else { return };
+    let memo = ui.scope_id().with("prefs.followed");
+    if ui.data(|d| d.get_temp::<egui::Id>(memo)) == Some(id) {
+        return;
+    }
+    let Some(control) = ui.ctx().read_response(id) else { return };
+    ui.data_mut(|d| d.insert_temp(memo, id));
+    // What is pressed is under the pointer, and would slide away from it.
+    if ui.input(|i| i.pointer.any_down() || i.pointer.any_released()) {
+        return;
+    }
+    let (seen, at) = (ui.clip_rect(), control.rect);
+    // Drawn in this area: among its contents, and cut at its edge where it does not show.
+    let cut_here = !control.interact_rect.is_positive() || seen.expand(1.0).contains_rect(control.interact_rect);
+    if control.layer_id == ui.layer_id() && cut_here && ui.min_rect().expand(part::XS).contains_rect(at) && !seen.contains_rect(at) {
+        ui.scroll_to_rect_animation(at.expand(part::XS), None, egui::style::ScrollAnimation::none());
+    }
+}
+
 /// The next row, `high` points high.
 pub fn cells(ui: &mut Ui, high: f32) -> Cells {
     let row = ui.allocate_space(vec2(ui.available_width(), high)).1;

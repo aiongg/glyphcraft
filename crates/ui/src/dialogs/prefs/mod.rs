@@ -7,9 +7,10 @@
 //!
 //! A change acts at once. OK keeps the changes; Cancel, Escape and the close box put the settings back as they were when
 //! the window opened (`app.settings {cancel: true}`). Escape in a field leaves the field first, and during a drag it gives up
-//! the drag. A row whose value differs from its default has Reset beside it, but for the two sets of themes, where one picks
-//! another; the sign beside the section's title resets the section, the themes too. Below [`NARROW`] points the list is a
-//! field at the top.
+//! the drag. In the search field Escape empties the field, and in an empty one it cancels; Down and Enter go to the first
+//! thing found. A control that gets the keyboard scrolls into view. A row whose value differs from its default has Reset
+//! beside it, but for the two sets of themes, where one picks another; the sign beside the section's title resets the
+//! section, the themes too. Below [`NARROW`] points the list is a field at the top.
 //!
 //! | Module | Holds |
 //! |---|---|
@@ -40,7 +41,7 @@ use craft::ui::dialog::{Dialog, DialogHost, DialogId, DialogResult, DialogStack,
 use craft::ui::runtime::env::Env;
 use craft::ui::runtime::keys;
 use craft::ui::runtime::overlay::{Backdrop, CloseReason};
-use egui::{Align2, Layout, Rect, Role, ScrollArea, Sense, Ui, Vec2, WidgetInfo, pos2, vec2};
+use egui::{Align2, Key, Layout, Rect, Role, ScrollArea, Sense, Ui, Vec2, WidgetInfo, pos2, vec2};
 use serde_json::{Value, json};
 
 use self::model::Model;
@@ -88,6 +89,14 @@ pub enum Asked {
 pub struct Local {
     /// What is typed into the search field.
     pub find: String,
+    /// The search field had the keyboard in the pass before.
+    pub find_held: bool,
+    /// The search field asks for the keyboard until it has it.
+    pub take_find: bool,
+    /// Down or Enter in the search field: after this pass the keyboard goes to the first thing found.
+    pub to_found: Option<u64>,
+    /// Escape in the empty search field: the window closes as for Cancel.
+    pub cancel: bool,
     /// The pictures of the themes.
     pub tiles: theme::Tiles,
     /// The text field of the Extensions section's Add.
@@ -212,6 +221,9 @@ impl StackDialog for PrefsDialog {
             let whole = Rect::from_min_max(pos2(room.left() - margin, room.top()), pos2(room.right() + margin, bottom));
             press = kit::part(ui, whole, "prefs.room", Layout::top_down(egui::Align::Min), |ui| body(ui, model, local, &w, outbox, asked));
         });
+        if std::mem::take(&mut local.cancel) {
+            return Some(DialogResult::Cancel);
+        }
         match shown.output.closed {
             Some(CloseReason::Escape) if dragged => give_up(ui, local, outbox),
             Some(_) => return Some(DialogResult::Cancel),
@@ -277,7 +289,7 @@ fn sections(ui: &mut Ui, model: &Model, local: &mut Local, w: &PrefsWords, narro
     let pad = part::L;
     let at = ui.allocate_space(vec2(ui.available_width(), part::field() + 2.0 * part::M)).1;
     let field = Rect::from_center_size(at.center(), vec2((at.width() - 2.0 * pad).max(1.0), part::field()));
-    let _ = Text::new(w.find.as_str(), None).icon(Icon::Find).placeholder(w.find.as_str()).limit(MAX_FIND).live(ui, field, &mut local.find);
+    search(ui, field, local, w);
     if narrow {
         let at = ui.allocate_space(vec2(ui.available_width(), part::field() + part::S)).1;
         let field = Rect::from_center_size(at.center(), vec2((at.width() - 2.0 * pad).max(1.0), part::field()));
@@ -317,7 +329,30 @@ fn sections(ui: &mut Ui, model: &Model, local: &mut Local, w: &PrefsWords, narro
                 sent.push(pick(page));
             }
         }
+        rows::follow_focus(ui);
     });
+}
+
+/// The search field, with its own Escape, Down and Enter.
+fn search(ui: &mut Ui, at: Rect, local: &mut Local, w: &PrefsWords) {
+    let (held, empty) = (local.find_held, local.find.is_empty());
+    let text = Text::new(w.find.as_str(), None).icon(Icon::Find).placeholder(w.find.as_str()).limit(MAX_FIND);
+    let typed = text.take(local.take_find).live(ui, at, &mut local.find);
+    local.find_held = typed.has_focus;
+    local.take_find &= !typed.has_focus;
+    if !held {
+        return;
+    }
+    if !keys::escape_places(ui.ctx()).is_empty() {
+        // The field puts back what it had when the keyboard came to it, which is not what Escape is for here.
+        local.find.clear();
+        local.cancel = empty;
+        local.take_find = !empty;
+        ui.ctx().request_repaint();
+    } else if !local.find.trim().is_empty() && ui.input(|i| i.key_pressed(Key::ArrowDown) || i.key_pressed(Key::Enter)) {
+        local.to_found = Some(ui.ctx().cumulative_pass_nr());
+        ui.ctx().request_repaint();
+    }
 }
 
 /// The title with its reset, and the section or the rows found.
@@ -356,9 +391,19 @@ fn content_of(ui: &mut Ui, model: &Model, local: &mut Local, w: &PrefsWords, sen
             let at = Rect::from_min_size(pos2(ui.max_rect().left() + left, ui.cursor().top()), vec2(wide, f32::INFINITY));
             let mut child = ui.new_child(egui::UiBuilder::new().max_rect(at).layout(Layout::top_down(egui::Align::Min)));
             child.spacing_mut().item_spacing = Vec2::ZERO;
+            // The controls of the page are those that come after the ones there are now.
+            let before = child.memory(|m| m.focus_candidates().len());
             page::show(&mut child, model, local, w, sent, asked);
+            if local.to_found.is_some_and(|asked| child.ctx().cumulative_pass_nr() > asked) {
+                local.to_found = None;
+                if let Some(first) = child.memory(|m| m.focus_candidates().get(before).map(|c| c.id)) {
+                    child.memory_mut(|m| m.request_focus(first));
+                    child.ctx().request_repaint();
+                }
+            }
             let used = child.min_rect().height() + part::L;
             ui.allocate_space(vec2(ui.available_width(), used));
+            rows::follow_focus(ui);
         });
     });
 }
