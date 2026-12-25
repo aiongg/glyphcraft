@@ -376,110 +376,35 @@ fn a_document_with_two_names_saved_as_version_4_exports_as_before_and_names_what
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// A version 3 file has two names where the document has one.
+/// A version 3 file has two names where the document has one. The document exports with the name the file does, and the save that
+/// makes them one says which goes.
 #[test]
-fn names_taken_from_a_font_of_another_version_are_those_it_exports_with() {
-    let dir = temp("merge");
-    let path = dir.join("Other.glyphs");
-    std::fs::write(&path, glyphs::write(&two_names(SourceFormat::Glyphs, 3)).unwrap()).unwrap();
-    // The instance is new to a document without one, and takes the place of another.
-    for instances in [0, 1] {
-        let mut font = Name::Family.document("Kin", None, 4);
-        if instances == 0 {
-            font.instances = Arc::default();
-        }
-        let mut s = Session::new();
-        s.add_document(font, None).unwrap();
-        let answer = run(&mut s, "document.mergeFromFile", json!({"path": path, "take": "all"}));
-        let merged = s.font().unwrap().clone();
-        let case = format!("{instances} instances before: {answer}");
-        assert_eq!(exported(&merged), names("Anna", "Heavy"), "{case}");
-        assert_eq!(fields(&merged), ("Anna", "Heavy"), "{case}");
-        let lines = answer["warnings"].to_string();
-        assert!(lines.contains("`Foon` is replaced by `Anna`") && lines.contains("`Bold` is replaced by `Heavy`"), "{case}");
-    }
-    std::fs::remove_dir_all(&dir).unwrap();
-}
-
-#[test]
-fn names_another_program_changed_on_disk_are_one_in_a_version_4_document() {
-    let dir = temp("disk");
-    let path = dir.join("Test.glyphs");
-    let mut font = two_names(SourceFormat::Glyphs, 3);
-    let file = glyphs::write(&font).unwrap();
-    font.instances = Arc::new(vec![Instance { name: "Text".into(), ..Instance::default() }]);
-    Arc::make_mut(&mut font.info).properties = Properties::default();
-    for accept in [json!("all"), json!([{"part": "instances"}])] {
-        std::fs::write(&path, glyphs::write(&font).unwrap()).unwrap();
+fn two_names_taken_from_another_file_are_one_after_the_save_with_a_line() {
+    let dir = temp("taken");
+    let (path, other, saved) = (dir.join("Test.glyphs"), dir.join("Other.glyphs"), dir.join("Saved.glyphs"));
+    let file = glyphs::write(&two_names(SourceFormat::Glyphs, 3)).unwrap();
+    let mut plain = two_names(SourceFormat::Glyphs, 3);
+    plain.family_name = "Kin".into();
+    plain.instances = Arc::new(vec![Instance { name: "Text".into(), ..Instance::default() }]);
+    Arc::make_mut(&mut plain.info).properties = Properties::default();
+    for from_disk in [false, true] {
+        std::fs::write(&path, glyphs::write(&plain).unwrap()).unwrap();
         let mut s = Session::new();
         run(&mut s, "file.open", json!({"path": path}));
         run(&mut s, "font.settings.set", json!({"fileFormatVersion": 4}));
-        std::fs::write(&path, &file).unwrap();
-        let answer = run(&mut s, "file.reviewExternalChanges", json!({"accept": accept}));
-        let taken = s.font().unwrap();
-        assert_eq!((Name::Style.field(taken), Name::Style.exported(taken).as_str()), ("Heavy", "Heavy"), "{accept}: {answer}");
-        let family = if accept == json!("all") { "Anna" } else { "Foon" };
-        assert_eq!((Name::Family.field(taken), Name::Family.exported(taken).as_str()), (family, family), "{accept}: {answer}");
-        assert!(answer["warnings"].to_string().contains("`Bold` is replaced by `Heavy`"), "{accept}: {answer}");
-    }
-    std::fs::remove_dir_all(&dir).unwrap();
-}
-
-/// The two documents have the same default values, and only the fields of the version 3 file say something else. An export of both
-/// is the same, so the document keeps its names, and none of them is listed as a change.
-#[test]
-fn a_font_with_the_same_default_values_and_other_fields_changes_no_name() {
-    let dir = temp("same-default");
-    let (path, other) = (dir.join("Test.glyphs"), dir.join("Other.glyphs"));
-    let font = two_names(SourceFormat::Glyphs, 3);
-    let mut changed = font.clone();
-    changed.version_minor = 7;
-    let (file, new) = (glyphs::write(&font).unwrap(), glyphs::write(&changed).unwrap());
-    // A document of version 4 whose file still is one of version 3.
-    let opened = || {
-        std::fs::write(&path, &file).unwrap();
-        let mut s = Session::new();
-        run(&mut s, "file.open", json!({"path": path}));
-        let lines = run(&mut s, "font.settings.set", json!({"fileFormatVersion": 4}))["warnings"].clone();
-        assert_eq!(lines.as_array().unwrap().len(), 2, "{lines}");
-        s
-    };
-    let check = |s: &Session, case: &str| {
-        let font = s.font().unwrap();
-        assert_eq!(font.version_minor, 7, "{case}");
-        assert_eq!(exported(font), names("Anna", "Heavy"), "{case}");
-        assert_eq!(fields(font), ("Anna", "Heavy"), "{case}");
-        assert!(!case.contains("is replaced by"), "{case}");
-    };
-
-    std::fs::write(&other, &new).unwrap();
-    let mut s = opened();
-    let listed = run(&mut s, "document.compareWithFile", json!({"path": other}));
-    let about: Vec<&Value> = listed["changes"].as_array().unwrap().iter().filter(|c| c["part"] == "info" || c["part"] == "instances").collect();
-    assert_eq!(about.len(), 1, "{listed}");
-    assert_eq!(about[0]["field"], "versionMinor", "{listed}");
-    let answer = run(&mut s, "document.mergeFromFile", json!({"path": other, "take": "all"}));
-    check(&s, &format!("merged: {answer}"));
-
-    for accept in [json!("all"), json!([{"part": "info"}])] {
-        let mut s = opened();
-        std::fs::write(&path, &new).unwrap();
-        let answer = run(&mut s, "file.reviewExternalChanges", json!({"accept": accept}));
-        assert_eq!(answer["parts"], json!([{"part": "info", "conflict": false}]), "{answer}");
-        check(&s, &format!("{accept}: {answer}"));
-    }
-
-    // Another field in the file is no change of the document's name, but the next save takes it out of the file.
-    let mut s = opened();
-    changed.version_minor = font.version_minor;
-    changed.family_name = "Foo".into();
-    std::fs::write(&path, glyphs::write(&changed).unwrap()).unwrap();
-    for nth in 0..2 {
-        let answer = run(&mut s, "file.reviewExternalChanges", json!({"accept": "all"}));
-        assert_eq!(answer["parts"], json!([]), "{answer}");
-        let said = answer["warnings"].to_string().contains("in the file, the family name `Foo` is replaced by `Anna`");
-        assert_eq!(said, nth == 0, "said once: {answer}");
-        assert!(s.doc().unwrap().modified());
+        if from_disk {
+            std::fs::write(&path, &file).unwrap();
+            run(&mut s, "file.reviewExternalChanges", json!({"accept": "all"}));
+        } else {
+            std::fs::write(&other, &file).unwrap();
+            run(&mut s, "document.mergeFromFile", json!({"path": other, "take": "all"}));
+        }
+        assert_eq!(exported(s.font().unwrap()), names("Anna", "Heavy"), "from disk: {from_disk}");
+        let lines = name_lines(&run(&mut s, "file.saveAs", json!({"path": saved, "version": 4}))).join("; ");
+        assert!(lines.contains("`Foon` is replaced by `Anna`") && lines.contains("`Bold` is replaced by `Heavy`"), "{from_disk}: {lines}");
+        assert_eq!(fields(s.font().unwrap()), ("Anna", "Heavy"), "from disk: {from_disk}");
+        assert_eq!(exported(s.font().unwrap()), names("Anna", "Heavy"), "from disk: {from_disk}");
+        std::fs::remove_file(&saved).unwrap();
     }
     std::fs::remove_dir_all(&dir).unwrap();
 }
@@ -518,30 +443,7 @@ fn a_native_file_with_two_names_opens_with_the_one_it_exports_with() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// The merge writes BASE without a document, and names what goes of its names as well.
-#[test]
-fn a_merge_of_files_names_what_goes_of_both() {
-    let dir = temp("files");
-    let (base, other, output) = (dir.join("Base.glyphcraft"), dir.join("Other.glyphs"), dir.join("Out.glyphcraft"));
-    glyphcraft_engine::io::save(&two_names(SourceFormat::Glyphs, 4), &base, glyphcraft_engine::io::SaveFormat::Native).unwrap();
-    let mut font = two_names(SourceFormat::Glyphs, 3);
-    font.family_name = "Fred".into();
-    Arc::make_mut(&mut font.info).properties =
-        Properties(vec![Property { key: "familyNames".into(), value: localized(&[("dflt", "Berta")]), extra: Extra::new() }]);
-    std::fs::write(&other, glyphs::write(&font).unwrap()).unwrap();
-    let mut s = Session::new();
-    let answer = run(&mut s, "source.merge", json!({"base": base, "other": other, "take": "all", "output": output}));
-    let lines = answer["warnings"].to_string();
-    assert!(lines.contains("`Foon` is replaced by `Anna`") && lines.contains("`Fred` is replaced by `Berta`"), "{answer}");
-    // Both have the instance under the name Heavy, so nothing of it is taken from OTHER.
-    assert_eq!(lines.matches("`Bold` is replaced by `Heavy`").count(), 1, "{answer}");
-    run(&mut s, "file.open", json!({"path": output}));
-    assert_eq!(exported(s.font().unwrap()), names("Berta", "Heavy"));
-    assert_eq!(fields(s.font().unwrap()), ("Berta", "Heavy"));
-    std::fs::remove_dir_all(&dir).unwrap();
-}
-
-/// Font Info refuses an empty name; an edit that leaves one, as a merge can, empties the default value too.
+/// Font Info refuses an empty name; an edit that leaves one empties the default value too.
 #[test]
 fn an_instance_name_made_empty_is_empty_in_the_version_4_file() {
     let mut before = Name::Style.document("Bold", Some(&localized(&[("ENG", "Bold")])), 4);

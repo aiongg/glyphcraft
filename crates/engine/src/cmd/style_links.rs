@@ -307,29 +307,30 @@ impl StyleLinks {
     /// could not stay in its family.
     #[must_use]
     pub(super) fn follow(&self, font: &mut Font, said: &[usize]) -> Vec<String> {
-        self.follow_all(font, said, None)
+        // Without the names that do not follow.
+        let mut before = self.before.clone();
+        glyphcraft_io_glyphs::follow_names(&mut before, font);
+        self.follow_from(&before, font, said, None)
     }
 
-    /// [`Self::follow`] after a merge of a font with the names of the document ([`glyphcraft_io_glyphs::names_in`]). `all_of` is
-    /// that font when everything of it was taken: where the styles have the families they have there, each stays as it came.
+    /// [`Self::follow`] after a merge. `all_of` is the other font when everything of it was taken: where the
+    /// styles have the families they have there, each stays as it came. Names stay in the places they came in: a document whose
+    /// format version has one place for them can have two until it is saved ([`glyphcraft_io_glyphs::join_names`]).
     ///
     /// The stated names that are made from a style name or the family name go with a new one ([`made_names::follow`]), but
     /// not where everything of the other font was taken.
     #[must_use]
     pub(super) fn follow_merge(&self, font: &mut Font, all_of: Option<&Font>) -> Vec<String> {
-        self.follow_all(font, &[], all_of)
+        self.follow_from(&self.before, font, &[], all_of)
     }
 
-    fn follow_all(&self, font: &mut Font, said: &[usize], all_of: Option<&Font>) -> Vec<String> {
-        // Without the names that do not follow.
-        let mut before = self.before.clone();
-        glyphcraft_io_glyphs::follow_names(&mut before, font);
+    fn follow_from(&self, before: &Font, font: &mut Font, said: &[usize], all_of: Option<&Font>) -> Vec<String> {
         if all_of.is_none() {
-            follow_style_names(&before, font);
+            follow_style_names(before, font);
         }
         let mut warnings = self.link(font, said, all_of);
         if all_of.is_none() {
-            warnings.extend(made_names::follow(&before, font));
+            warnings.extend(made_names::follow(before, font));
         }
         warnings
     }

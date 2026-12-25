@@ -175,9 +175,9 @@ pub(super) fn open(s: &mut Session, p: &Value) -> Result<Value> {
     let as_written = native || module.is_some();
     let (font, unaligned) = if as_written { (font, 0) } else { super::shared::keep_placement(s, &data, font) };
     // A native file of an earlier build and a module's can have two names where the version has one place.
-    let (font, names) = glyphcraft_io_glyphs::names_in(&font, &font);
-    let joined = !names.is_empty();
-    warnings.extend(names.into_iter().map(|line| line.text));
+    let as_read = font;
+    let (font, names) = glyphcraft_io_glyphs::names_in(&as_read, &as_read);
+    warnings.extend(names.iter().map(|line| line.text.clone()));
     // A source keeps its names, so that saving it changes only what was edited.
     let keep_names = keep_names.unwrap_or(by_setting || glyphcraft_model::is_ufo_family(font.source.format));
     let glyph_data = crate::glyph_data::source_files(&path, &mut warnings);
@@ -207,8 +207,15 @@ pub(super) fn open(s: &mut Session, p: &Value) -> Result<Value> {
     }
     // The file has the names as they were, so the document counts as changed. One that Save cannot write stays as it was opened.
     let doc = s.doc_mut()?;
-    if joined && crate::io::SaveFormat::of_source(doc.file_format()).is_some() {
-        doc.set_saved(Arc::new(Font::clone(&doc.font)));
+    if !names.is_empty() && crate::io::SaveFormat::of_source(doc.file_format()).is_some() {
+        let mut saved = Font::clone(&doc.font);
+        saved.family_name.clone_from(&as_read.family_name);
+        saved.info = Arc::clone(&as_read.info);
+        for (style, was) in Arc::make_mut(&mut saved.instances).iter_mut().zip(as_read.instances.iter()) {
+            style.name.clone_from(&was.name);
+            style.properties = was.properties.clone();
+        }
+        doc.set_saved(Arc::new(saved));
     }
     super::file_questions::keep_warnings(doc, &warnings);
     let doc = s.doc()?;
@@ -1368,8 +1375,6 @@ fn open_recovered(s: &mut Session, p: &Value) -> Result<Value> {
                 // The document looks at the files of the font that was read, which can name other UFOs than the copy.
                 let unchanged = stamp_all().as_ref() == Some(&stamp);
                 let stamp = crate::io::document_stamp(path, &read, format).filter(|_| unchanged).unwrap_or(stamp);
-                // It becomes the saved state, which Revert to Saved puts back.
-                let (read, _) = glyphcraft_io_glyphs::names_in(&read, &read);
                 Some((read, format, stamp))
             }
             Err(e) => {
