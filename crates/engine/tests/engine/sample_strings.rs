@@ -47,6 +47,25 @@ fn defaults_then_add_set_remove_and_reset() {
 }
 
 #[test]
+fn a_group_is_renamed_and_keeps_its_strings() {
+    let mut s = Session::with_document();
+    let before = listed(&mut s);
+    let r = run(&mut s, "settings.renameSampleStringGroup", json!({"group": 1, "name": "Mine"}));
+    assert_eq!(r["group"], json!(1));
+    assert_eq!(listed(&mut s)[1], json!({"name": "Mine", "strings": before[1]["strings"]}));
+    let renamed = listed(&mut s);
+    for p in [
+        json!({"group": 1}),
+        json!({"group": 1, "name": "  "}),
+        json!({"group": 1, "name": "n".repeat(MAX_NAME_CHARS + 1)}),
+        json!({"group": 99, "name": "Other"}),
+    ] {
+        assert!(s.execute("settings.renameSampleStringGroup", &p).is_err(), "{p}");
+    }
+    assert_eq!(listed(&mut s), renamed);
+}
+
+#[test]
 fn limits_hold_and_a_refused_command_changes_nothing() {
     let mut s = Session::with_document();
     let before = listed(&mut s);

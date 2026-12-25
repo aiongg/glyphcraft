@@ -1,4 +1,4 @@
-//! The Sample Strings settings headless: list, add, remove, set and reset the groups of sample strings stored as
+//! The Sample Strings settings headless: list, add, remove, rename, set and reset the groups of sample strings stored as
 //! `sampleStrings.groups` (`crate::sample_strings`). Each command reads the groups the settings hold (the built-in
 //! ones while none are stored), checks the limits, and stores the whole list or nothing. They answer with the groups
 //! after the change and `group`, the index the Settings window shows next.
@@ -38,6 +38,15 @@ pub fn specs() -> Vec<CommandSpec> {
             "{group: name | index} delete a sample-string group with all its strings (the minus button) → {groups, group: the index that takes its place, or the last}",
             always,
             remove
+        ),
+        cmd!(
+            "settings.renameSampleStringGroup",
+            "Rename Group",
+            [],
+            None,
+            "{group: name | index, name: string} give a sample-string group another name (the section's Name field); the limits are those of Add Group → {groups, group}",
+            always,
+            rename
         ),
         cmd!(
             "settings.setSampleStrings",
@@ -115,10 +124,7 @@ fn add(s: &mut Session, v: &Value) -> Result<Value> {
         return Err(p.bad(format!("there are at most {MAX_GROUPS} sample-string groups")));
     }
     let used: usize = all.iter().map(|g| g.strings.len()).sum();
-    let name = p.opt_str("name")?.unwrap_or(NEW_GROUP);
-    if name.trim().is_empty() || name.chars().count() > MAX_NAME_CHARS {
-        return Err(p.bad(format!("`name` must be from 1 to {MAX_NAME_CHARS} characters")));
-    }
+    let name = checked_name(&p, p.opt_str("name")?.unwrap_or(NEW_GROUP))?;
     let strings = checked_strings(&p, "strings", MAX_STRINGS.saturating_sub(used))?.unwrap_or_default();
     all.push(Group { name: name.to_string(), strings });
     store(s, &p, &all)?;
@@ -132,6 +138,26 @@ fn remove(s: &mut Session, v: &Value) -> Result<Value> {
     all.remove(at);
     store(s, &p, &all)?;
     Ok(answer(&all, at.min(all.len().saturating_sub(1))))
+}
+
+/// `name` when it can name a group.
+fn checked_name<'a>(p: &Params, name: &'a str) -> Result<&'a str> {
+    if name.trim().is_empty() || name.chars().count() > MAX_NAME_CHARS {
+        return Err(p.bad(format!("`name` must be from 1 to {MAX_NAME_CHARS} characters")));
+    }
+    Ok(name)
+}
+
+fn rename(s: &mut Session, v: &Value) -> Result<Value> {
+    let p = Params::new("settings.renameSampleStringGroup", v)?;
+    let mut all = groups(s.settings());
+    let at = group_index(&p, &all)?;
+    let name = checked_name(&p, p.opt_str("name")?.ok_or_else(|| p.bad("give `name`, the new name"))?)?;
+    if let Some(g) = all.get_mut(at) {
+        g.name = name.to_string();
+    }
+    store(s, &p, &all)?;
+    Ok(answer(&all, at))
 }
 
 fn set(s: &mut Session, v: &Value) -> Result<Value> {

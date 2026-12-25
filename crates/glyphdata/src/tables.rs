@@ -562,7 +562,7 @@ impl Tables {
 
     /// Every code point with a canonical decomposition, in ascending order.
     pub fn decomposable(&self) -> impl Iterator<Item = u32> + '_ {
-        self.bytes(&self.decm).chunks_exact(DECM_SIZE).filter_map(|row| u24_at(row, 0))
+        self.bytes(&self.decm).as_chunks::<DECM_SIZE>().0.iter().filter_map(|row| u24_at(row, 0))
     }
 
     /// The canonical combining class of `cp` (0 for a starter).

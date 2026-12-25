@@ -12,14 +12,15 @@
 //!    the glyph. A letter that is to get the mark may change here: it keeps what it has through [`Giving::keep_the_rest`].
 //!    One that is refused may not, so it can cost others their anchors in turn ([`Decision::settle`]).
 //! 2. Marks. The letters that are left get the mark. One that is not as it should be, or that a glyph is built with which
-//!    changes otherwise, is refused; all that fail go at once.
-//! 3. When letters were refused in 2, the font is made and compared once more. If something is still otherwise than it
-//!    should be, the command fails as a whole.
+//!    changes otherwise, is refused.
+//! 3. The font is made and compared again without the refused ones, until it is as it should be: a glyph may be built with
+//!    other letters in each master, and what stood on a letter that is refused may go on one that is left. When that takes
+//!    more than [`ROUNDS`], the command fails as a whole.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
-use glyphcraft_components::align::{Hold, align_layer_cached, held_by};
-use glyphcraft_components::first_places::{lacking_parts, placed_among, with_default_anchors};
+use glyphcraft_components::align::{Hold, Step, align_layer_cached, held_by};
+use glyphcraft_components::first_places::{Pairs, lacking_parts, placed_among, with_default_anchors};
 use glyphcraft_components::metrics::changed_glyphs;
 use glyphcraft_components::propagate::{BaseRead, base_read};
 use glyphcraft_components::{AnchorCache, ComponentIndex};
@@ -31,6 +32,9 @@ use super::holds::{Change, layer_name, lost_hold};
 use super::mark_giving::{Giving, ROUNDING, aligning, apart, glyph_of, goes_under_another, placing};
 use super::mark_places::{Letter, Look, State};
 use crate::{EngineError, Result, work};
+
+/// How many times the font is made and compared for one command, at most. Each time but the last refuses a letter.
+const ROUNDS: usize = 32;
 
 /// What became of the letters, in the order they were named.
 pub(super) struct Given {
@@ -48,17 +52,22 @@ pub(super) struct Given {
 pub(super) fn give(look: &Look, letters: &[&Letter]) -> Result<Given> {
     let mut decision = Decision::new(look, letters)?;
     decision.give_anchors()?;
-    let mut made = decision.make()?;
-    let (mut verdict, mut result) = decision.judge(&made)?;
-    if verdict.fails() {
+    let mut why = String::new();
+    for _ in 0..ROUNDS {
+        let (made, cannot) = decision.make()?;
+        let verdict = if cannot.is_empty() {
+            let (verdict, result) = decision.judge(&made)?;
+            if !verdict.fails() {
+                return decision.report(made, verdict, &result);
+            }
+            verdict
+        } else {
+            Verdict { letters: cannot, ..Verdict::default() }
+        };
+        why = verdict.first().unwrap_or_default();
         decision.refuse(verdict)?;
-        made = decision.make()?;
-        (verdict, result) = decision.judge(&made)?;
-        if let Some(why) = verdict.first() {
-            return Err(failed(&why));
-        }
     }
-    decision.report(made, verdict, &result)
+    Err(failed(&why))
 }
 
 fn failed(why: &str) -> EngineError {
@@ -125,10 +134,11 @@ impl Verdict {
 
 impl<'l> Decision<'l> {
     fn new(look: &'l Look<'l>, letters: &[&'l Letter]) -> Result<Self> {
+        let pairs = Pairs::of(look.font);
         let wanted = |letter: &&'l Letter| {
             work::check()?;
             let refused = goes_under_another(look, letter);
-            let needs = if refused.is_some() { Vec::new() } else { lacking_parts(look.font, look.data, &letter.name, &letter.parts) };
+            let needs = if refused.is_some() { Vec::new() } else { lacking_parts(&pairs, look.data, &letter.name, &letter.parts) };
             Ok(Wanted { letter, needs, refused })
         };
         let letters = letters.iter().map(wanted).collect::<Result<_>>()?;
@@ -220,22 +230,11 @@ impl<'l> Decision<'l> {
         Ok(())
     }
 
-    /// The font with the mark on every letter that is left. A letter on which it cannot be put is refused, and the font made
-    /// again without it.
-    fn make(&mut self) -> Result<Made<'l>> {
-        let (made, refused) = self.try_to_make()?;
-        if refused.is_empty() {
-            return Ok(made);
-        }
-        self.refuse(Verdict { letters: refused, ..Verdict::default() })?;
-        let (made, refused) = self.try_to_make()?;
-        refused.into_values().next().map_or(Ok(made), |why| Err(failed(&why)))
-    }
-
-    fn try_to_make(&self) -> Result<(Made<'l>, BTreeMap<usize, String>)> {
+    /// The font with the mark on every letter that is left, and the letters on which it cannot be put.
+    fn make(&self) -> Result<(Made<'l>, BTreeMap<usize, String>)> {
         let (look, start) = (self.look, self.look.font);
         let (mut font, anchored) = with_default_anchors(start, look.data, &self.needed()).map_err(internal)?;
-        let on = aligning(&font);
+        let (on, pairs) = (aligning(&font), Pairs::of(&font));
         let (mut givings, mut refused) = (Vec::new(), BTreeMap::new());
         let (mut there, mut new): (Vec<Glyph>, Vec<Glyph>) = (Vec::new(), Vec::new());
         let mut taken: HashSet<u32> = start.glyphs.iter().flat_map(|g| g.unicodes.iter().copied()).collect();
@@ -251,7 +250,7 @@ impl<'l> Decision<'l> {
                     fresh_glyph(&font, look.data, &letter.name, &code)
                 }
             };
-            match self.put_on(&font, &on, letter, &old) {
+            match self.put_on(&font, &pairs, &on, letter, &old) {
                 Ok((giving, glyph)) => {
                     givings.push((at, giving));
                     if was.is_some() { there.push(glyph) } else { new.push(glyph) }
@@ -271,9 +270,9 @@ impl<'l> Decision<'l> {
         Ok((Made { font, anchored, givings }, refused))
     }
 
-    /// `old`, the glyph of `letter`, with the mark on each of its source layers.
-    fn put_on(&self, font: &Font, on: &Font, letter: &'l Letter, old: &Glyph) -> std::result::Result<(Giving<'l>, Glyph), String> {
-        let mut giving = Giving::new(self.look, font, letter)?;
+    /// `old`, the glyph of `letter`, with the mark on each of its source layers. `pairs` are those of `font`.
+    fn put_on(&self, font: &Font, pairs: &Pairs, on: &Font, letter: &'l Letter, old: &Glyph) -> std::result::Result<(Giving<'l>, Glyph), String> {
+        let mut giving = Giving::new(self.look, font, pairs, letter)?;
         let mut glyph = old.clone();
         if !glyph.layers.iter().any(Layer::is_source_layer) {
             return Err("there is no master for which each of its parts has a layer".to_string());
@@ -556,20 +555,27 @@ fn letters_on(font: &Font, layer: &Layer, forms: &HashMap<String, String>) -> Ve
 fn comes_from_empty(font: &Font, layer: &Layer, hold: &Hold, empty: &Empty) -> bool {
     let mut layers: Vec<&Layer> = vec![layer];
     for step in &hold.by {
-        let mut below: Vec<&Layer> = Vec::new();
-        for layer in layers {
-            let Some(Shape::Component(c)) = layer.shapes.get(step.shape).filter(|s| matches!(s, Shape::Component(c) if c.glyph == step.glyph)) else {
-                continue;
-            };
-            let read = read_by(font, layer, c);
-            if is_empty_there(empty, c, &read) {
-                return true;
-            }
-            below.extend(read);
+        layers = read_at(font, &layers, step);
+        if empty.get(step.glyph.as_str()).is_some_and(|ids| layers.iter().any(|l| ids.contains(&l.id))) {
+            return true;
         }
-        layers = below;
     }
     false
+}
+
+/// The layers of the glyph of `step` that `layers`, those of one glyph, draw it from. Each once: several layers may draw it
+/// from all of its layers, and so on at every depth.
+fn read_at<'f>(font: &'f Font, layers: &[&Layer], step: &Step) -> Vec<&'f Layer> {
+    let mut seen: HashSet<&'f str> = HashSet::new();
+    let mut out: Vec<&'f Layer> = Vec::new();
+    for layer in layers {
+        if let Some(Shape::Component(c)) = layer.shapes.get(step.shape)
+            && c.glyph == step.glyph
+        {
+            out.extend(read_by(font, layer, c).into_iter().filter(|read| seen.insert(read.id.as_str())));
+        }
+    }
+    out
 }
 
 /// The glyphs that `wanted` picks among `name` itself and what it is built of, on any layer and however deep, sorted.
@@ -592,4 +598,55 @@ fn built_of(font: &Font, name: &str, wanted: &dyn Fn(&str) -> bool) -> Vec<Strin
     }
     out.sort();
     out
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
+
+    use std::sync::Arc;
+
+    use glyphcraft_model::Axis;
+
+    use super::*;
+
+    /// Every layer of a glyph draws the next one from all layers of that, none of which is at its place. The way down holds the
+    /// layers of one glyph at a time, however deep it goes, and still finds the letter at the end.
+    #[test]
+    fn the_way_to_an_anchor_does_not_grow_with_the_depth() {
+        const DEPTH: usize = 30;
+        let mut font = Font::new("Test");
+        Arc::make_mut(&mut font.axes).push(Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() });
+        let master = font.masters[0].id.clone();
+        let layers = |at: usize| -> Vec<Layer> {
+            let part = Shape::Component(Component::new(format!("q{}", at + 1), 0.0, 0.0));
+            let between = (0..3).map(|k| {
+                let mut layer = Layer::new(master.as_str(), 500.0);
+                layer.id = format!("q{at}.{k}");
+                layer.info.attrs.coordinates = vec![Some((1000 + 10 * at + k) as f64)];
+                layer
+            });
+            let mut out: Vec<Layer> = std::iter::once(Layer::new(master.as_str(), 500.0)).chain(between).collect();
+            out.iter_mut().for_each(|l| l.shapes = vec![part.clone()]);
+            out
+        };
+        for at in 1..=DEPTH {
+            let mut glyph = Glyph::new(format!("q{at}"));
+            glyph.layers = layers(at);
+            font.glyphs.push(glyph);
+        }
+        let top = layers(0);
+        let by: Vec<Step> = (1..=DEPTH).map(|at| Step { shape: 0, glyph: format!("q{at}") }).collect();
+        let mut on: Vec<&Layer> = vec![&top[1]];
+        for step in &by {
+            on = read_at(&font, &on, step);
+            assert_eq!(on.len(), 4, "{}", step.glyph);
+        }
+        let hold = Hold { shape: 1, anchor: "top".to_string(), by, at: glyphcraft_geom::Point::ZERO };
+        let last = format!("q{DEPTH}");
+        for (id, comes) in [(format!("{last}.2"), true), ("another".to_string(), false)] {
+            let empty: Empty = HashMap::from([(last.as_str(), HashSet::from([id]))]);
+            assert_eq!(comes_from_empty(&font, &top[1], &hold, &empty), comes);
+        }
+    }
 }
