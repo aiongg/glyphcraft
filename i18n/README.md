@@ -13,6 +13,10 @@ placeholders, plural forms and folder names. One context more is in use, which c
 
 Rules:
 
+- A text may have two rows: a plain one where it is a name in the window, and an `@msg` one where the engine says it. In a
+  message the plain row does not count, since `Bold` may be a style of the font there.
+- `{command}: {why}` and `“{name}”` are plain rows, though they have placeholders. As `@msg` the first would catch every
+  message with a colon.
 - A build with a checkout of craft-i18n also has its `common.tsv`, with texts that several apps show, such as Save. A
   row here wins over it. Leave out a row that says the same as the shared one.
 - `cargo xtask i18n-report` writes the list of English texts, and what each language lacks. A text without a row shows

@@ -356,7 +356,7 @@ impl List {
         for (item, context, source, place, old) in words {
             let context = match context {
                 Context::Plural => Context::MessagePlural,
-                Context::Plain(_) if !placeholders(&source).is_empty() => Context::Message,
+                Context::Plain(_) => Context::Message,
                 _ => continue,
             };
             if in_english.contains(&item) {
@@ -469,8 +469,7 @@ impl List {
         let mut out = String::new();
         let mut others = Vec::new();
         for code in &codes {
-            // `pt-br` falls back to `pt`.
-            let base = code.split_once('-').filter(|(_, region)| region.len() == 2).map(|(base, _)| base);
+            let base = parent(code);
             let rows = Translated::read(
                 std::iter::once(code.as_str()).chain(base).flat_map(|code| folders.iter().map(move |folder| (code, folder.join(code)))),
             );
@@ -492,6 +491,15 @@ impl List {
         }
         Ok(out)
     }
+}
+
+/// The language whose rows stand for those `code` lacks, as craft has it: `pt` for `pt-br`, `es` for `es-419` and `zh-hant` for
+/// `zh-hant-hk`, but none for the script of `zh-hant`.
+fn parent(code: &str) -> Option<&str> {
+    let (parent, region) = code.rsplit_once('-')?;
+    let letters = region.len() == 2 && region.bytes().all(|b| b.is_ascii_alphabetic());
+    let digits = region.len() == 3 && region.bytes().all(|b| b.is_ascii_digit());
+    (letters || digits).then_some(parent)
 }
 
 impl Entry {
@@ -522,8 +530,7 @@ impl Translated {
         has(entry.context.column(), &source)
             || match &entry.context {
                 Context::Plain(_) => has("", &source) || (entry.kind == Kind::Name && has("", &format!("{source}…"))),
-                Context::Message => placeholders(&entry.source).is_empty() && has("", &source),
-                Context::Plural | Context::MessagePlural => false,
+                Context::Message | Context::Plural | Context::MessagePlural => false,
             }
     }
 }
@@ -556,23 +563,6 @@ impl Rows {
     }
 
     fn finish(mut self) -> List {
-        // `Tongue::message` finds a whole message among the names, too: one row is enough.
-        let plain = |shape: &str| (Context::Plain(String::new()), shape.to_owned());
-        let doubled: Vec<(Context, String)> = self
-            .rows
-            .keys()
-            .filter(|(context, shape)| *context == Context::Message && !shape.contains('\u{1}') && self.rows.contains_key(&plain(shape)))
-            .cloned()
-            .collect();
-        for key in doubled {
-            let messages = self.rows.remove(&key).unwrap_or_default();
-            if let Some(entry) = self.rows.get_mut(&plain(&key.1)).and_then(|entries| entries.first_mut()) {
-                for message in messages {
-                    entry.old &= message.old;
-                    entry.places.extend(message.places);
-                }
-            }
-        }
         let mut entries: Vec<Entry> = self
             .rows
             .into_values()
