@@ -408,3 +408,26 @@ fn a_change_stays_on_a_drawing_that_is_no_masters() {
         }
     }
 }
+
+/// A double click on the arc of a round corner selects the corner, on another segment the whole path.
+#[test]
+fn a_double_click_on_a_cut_corner_selects_both_its_nodes() {
+    let mut t = edit();
+    hold_at(&mut t, 450.0, 500.0);
+    tap(&mut t, "Round corner");
+    enter(&mut t, "Corner size", "100");
+    let corner = t.app.tools.selection.clone();
+    hold(&mut t, []);
+    let mut twice = |x: f64, y: f64| {
+        for kind in [PointerKind::Down, PointerKind::Up, PointerKind::DoubleClick] {
+            let event = PointerEvent { kind, pos: Point::new(x, y), mods: Modifiers::NONE };
+            crate::canvas::tools::apply::input(&mut t.app, ToolInput::Pointer(event));
+        }
+        t.app.tools.selection.clone()
+    };
+    // The middle of an arc of 100 about (350, 400).
+    let half = 100.0 * std::f64::consts::FRAC_1_SQRT_2;
+    assert_eq!(twice(350.0 + half, 400.0 + half), corner);
+    assert_eq!(corner.points.len(), 2);
+    assert!(twice(50.0, 250.0).points.len() > 2);
+}
