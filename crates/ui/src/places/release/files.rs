@@ -110,6 +110,8 @@ craft::ui::words! {
         choose: "glyphcraftReleaseFiles.choose" = "Choose Folder…";
         folder_title: "glyphcraftReleaseFiles.folderTitle" = "Export Folder";
         no_window: "glyphcraftReleaseFiles.noWindow" = "No folder window on this system";
+        /// The tooltip of the folder behind the chevron of the field.
+        design_fonts: "glyphcraftReleaseFiles.designFonts" = "Font folder of design apps";
         install: "glyphcraftReleaseFiles.install" = "Install Test Font";
         export: count "glyphcraftReleaseFiles.export" = "Export {n} File" | "Export {n} Files";
         /// Where something stops the others.
@@ -730,6 +732,8 @@ pub struct Files {
     chosen: bool,
     /// What was typed for a folder and is none.
     not_a_folder: Option<String>,
+    /// The folder design apps read fonts from, while it is there.
+    design: Option<String>,
     /// The folders of fonts by their file, kept between runs.
     folders: BTreeMap<String, String>,
     /// The font's own file.
@@ -768,6 +772,12 @@ fn version(cx: &PlaceCx<'_>) -> (u64, u64) {
     (cx.view.doc.id, cx.view.doc.revision)
 }
 
+/// The folder design apps on this computer read fonts from, where one is known, and whether it is there.
+fn design_folder(cx: &mut PlaceCx<'_>) -> (Option<String>, bool) {
+    let reply = cx.query("file.designAppsFontFolder", &json!({})).unwrap_or_default();
+    (reply.get("folder").and_then(Value::as_str).map(str::to_string), reply.get("exists").and_then(Value::as_bool) == Some(true))
+}
+
 /// The font's own file.
 fn own_file<'c>(cx: &'c mut PlaceCx<'_>) -> Option<Cow<'c, str>> {
     cx.old_window().session.active().and_then(|doc| doc.path.as_deref()).map(Path::to_string_lossy)
@@ -793,6 +803,7 @@ impl Files {
         self.not_a_folder = None;
         self.file = own_file(cx).map(Cow::into_owned);
         self.find_folder(cx);
+        self.find_design_folder(cx);
     }
 
     /// The font was saved for the first time, or in another place: a folder nobody chose goes along.
@@ -820,6 +831,11 @@ impl Files {
             let beside = self.file.as_deref().and_then(|file| Path::new(file).parent()).filter(|folder| FOLDERS && folder.is_absolute());
             self.folder = beside.map(Path::to_path_buf);
         }
+    }
+
+    fn find_design_folder(&mut self, cx: &mut PlaceCx<'_>) {
+        let (folder, exists) = design_folder(cx);
+        self.design = folder.filter(|_| exists);
     }
 
     pub fn set_folder(&mut self, folder: PathBuf) {
@@ -861,6 +877,7 @@ impl Files {
         if (now - self.looked).abs() >= LOOK {
             self.looked = now;
             self.tested.take_if(|last| !last.outcome.still_there());
+            self.find_design_folder(cx);
         }
         if self.due.is_some() && self.running.is_none() {
             let now = self.question(cx);
@@ -933,6 +950,15 @@ impl Files {
     /// Writes the files, after asking what becomes of empty letters, and for a folder when there is none.
     pub fn write(&mut self, ui: &Ui, cx: &mut PlaceCx<'_>) {
         if !FOLDERS || self.running.is_some() {
+            return;
+        }
+        // An export makes the folders that are missing, and this one is never made.
+        if let (Some(design), false) = design_folder(cx)
+            && self.folder.as_deref() == Some(Path::new(&design))
+        {
+            self.type_folder("");
+            self.not_a_folder = Some(design);
+            cx.say(Env::of(ui).words::<FilesWords>().no_folder.as_str());
             return;
         }
         let question = self.question(cx);

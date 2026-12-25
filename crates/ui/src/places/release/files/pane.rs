@@ -223,7 +223,10 @@ impl Files {
             let (icon, field) = (Way::of(row).rect(icon), Way::of(row).rect(field));
             let known = self.folder.as_ref().map(|folder| folder.to_string_lossy().into_owned());
             let shown = self.not_a_folder.clone().or(known).unwrap_or_default();
+            let design = self.design.clone();
+            let design: Vec<&str> = design.as_deref().into_iter().collect();
             let text = Text::new(words.folder.as_str(), Some(&shown)).bad(self.not_a_folder.is_some()).off(!FOLDERS);
+            let text = text.choices(&design).choices_note(words.design_fonts.as_str());
             if let Some(typed) = text.show(ui, field) {
                 self.type_folder(&typed);
             }

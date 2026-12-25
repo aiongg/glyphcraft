@@ -1,7 +1,7 @@
 //! What one chooses with: list, text with choices, segments, switch, check, chips, color labels, swatch, reference point.
 
-use craft::ui::contract::{Entry, Trigger};
-use craft::ui::menu::Menu;
+use craft::ui::contract::{Entry, Props as _, Show as _, ShowContainer as _, Trigger};
+use craft::ui::menu::{Menu, MenuItem};
 use craft::ui::runtime::env::Env;
 use craft_ext::ui::runtime::shown::passes;
 use egui::{Align2, Color32, CursorIcon, Id, Key, Rect, Response, Role, Sense, Stroke, StrokeKind, Ui, Vec2, WidgetInfo, pos2, vec2};
@@ -247,6 +247,7 @@ pub struct Text<'a> {
     text: Option<&'a str>,
     placeholder: &'a str,
     choices: &'a [&'a str],
+    choices_note: &'a str,
     icon: Option<Icon>,
     off: bool,
     bad: bool,
@@ -257,7 +258,19 @@ pub struct Text<'a> {
 impl<'a> Text<'a> {
     /// A field called `name` that holds `text`; `None` while the things selected differ.
     pub fn new(name: &'a str, text: Option<&'a str>) -> Text<'a> {
-        Text { name, key: "", text, placeholder: "", choices: &[], icon: None, off: false, bad: false, take: false, shape: Shape::PANEL }
+        Text {
+            name,
+            key: "",
+            text,
+            placeholder: "",
+            choices: &[],
+            choices_note: "",
+            icon: None,
+            off: false,
+            bad: false,
+            take: false,
+            shape: Shape::PANEL,
+        }
     }
 
     #[must_use]
@@ -274,6 +287,12 @@ impl<'a> Text<'a> {
     #[must_use]
     pub fn choices(self, choices: &'a [&'a str]) -> Self {
         Text { choices, ..self }
+    }
+
+    /// What the tooltip of each of the choices says.
+    #[must_use]
+    pub fn choices_note(self, choices_note: &'a str) -> Self {
+        Text { choices_note, ..self }
     }
 
     #[must_use]
@@ -415,7 +434,24 @@ impl<'a> Text<'a> {
         let entry = |(nth, words): (usize, &&str)| Entry::new(nth, (*words).to_string()).checked(self.text == Some(*words));
         let entries: Vec<Entry<usize>> = self.choices.iter().enumerate().map(entry).collect();
         let menu = Menu::new(self.name.to_string()).opened_by(&response, Trigger::Click);
-        let nth = in_window(ui, response.id.with("menu"), |ui| picked(menu.pick(ui, &entries).picked, ui))?;
+        let nth = in_window(ui, response.id.with("menu"), |ui| {
+            let nth = if self.choices_note.is_empty() {
+                menu.pick(ui, &entries).picked
+            } else {
+                let noted = |ui: &mut Ui| {
+                    let mut ran = None;
+                    for (nth, words) in self.choices.iter().enumerate() {
+                        let row = MenuItem::new((*words).to_string()).check(self.text == Some(*words)).tooltip(self.choices_note.to_string());
+                        if row.show(ui).ran {
+                            ran = Some(nth);
+                        }
+                    }
+                    ran
+                };
+                menu.show(ui, |ui, _| noted(ui)).inner.flatten()
+            };
+            picked(nth, ui)
+        })?;
         self.choices.get(nth).map(|words| (*words).to_string())
     }
 }
