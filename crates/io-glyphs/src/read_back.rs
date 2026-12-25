@@ -5,7 +5,8 @@
 //! version only spells otherwise, is made equal before the comparison (the `settle` functions here,
 //! in [`crate::v2`] and in [`crate::shape`]). A case missing there gives a line too many, never silence.
 //! The comparison leaves out what the reader kept without reading it (`extra`), which
-//! [`crate::unread`] names.
+//! [`crate::unread`] names. What it cannot see, because this app reads keys the version does not have, is
+//! named from the written file ([`crate::version_keys`]).
 //!
 //! The glyphs go through in parts of [`PART`], so the work is one write and one read of the document
 //! and the memory that of one part.
@@ -17,9 +18,12 @@ use glyphcraft_model::{
     Anchor, ColorLabel, Family, Font, Glyph, GlyphTable, Guide, Hint, Image, KernTable, Kerning, LayerAttrs, Master, MetricsKeys, Node, Params,
     Properties, Shape, Transform, UserData,
 };
+use glyphcraft_plist::Value;
+use glyphcraft_plist::openstep;
 use serde_json::Value as Json;
 
 use crate::shape_places;
+use crate::version_keys::{Stated, without_place};
 
 /// Most glyphs written and read at a time.
 const PART: usize = 200;
@@ -43,7 +47,8 @@ pub fn read_back_losses(font: &Font, stop: &dyn Fn() -> bool) -> Option<Vec<Stri
     part.glyphs = GlyphTable::default();
     part.files = Arc::default();
     part.bitmap_strikes = Arc::default();
-    let Ok(text) = crate::write(&part) else { return Some(Vec::new()) };
+    let Some((text, stated)) = written(&part, version) else { return Some(Vec::new()) };
+    found.no_place(stated);
     match crate::read(&text) {
         Ok(read) => compare_font(&part, read, &mut found),
         Err(_) => found.add("", UNREADABLE_FONT, ""),
@@ -56,9 +61,10 @@ pub fn read_back_losses(font: &Font, stop: &dyn Fn() -> bool) -> Option<Vec<Stri
         }
         let mut part = frame.clone();
         part.glyphs = GlyphTable::from_glyphs(glyphs.to_vec());
-        let Ok(text) = crate::write(&part) else { return Some(Vec::new()) };
+        let Some((text, stated)) = written(&part, version) else { return Some(Vec::new()) };
         match crate::read(&text) {
             Ok(read) if read.glyphs.len() == glyphs.len() => {
+                found.no_place(stated);
                 if version == 2 {
                     part = shape_places::paths_first(&part).into_owned();
                 }
@@ -81,6 +87,14 @@ pub fn read_back_losses(font: &Font, stop: &dyn Fn() -> bool) -> Option<Vec<Stri
         }
     }
     Some(found.lines())
+}
+
+/// The text of the file `font` is written as, with what it states where `version` has no place for it.
+/// `None` when it cannot be written.
+fn written(font: &Font, version: u32) -> Option<(String, Vec<Stated>)> {
+    let (root, dialect) = crate::write_root(font).ok()?;
+    let stated = without_place(&root, version);
+    Some((openstep::write(&openstep::Document::new(Value::Dict(root)), dialect), stated))
 }
 
 /// `font` with nothing but its masters' ids and names, to write glyphs in.
@@ -113,6 +127,9 @@ struct Line {
     /// `glyph`, `master` or `instance`; empty for the font.
     of: &'static str,
     what: &'static str,
+    /// Whether the file states it where the version has no place for it; otherwise it reads back
+    /// differently.
+    no_place: bool,
     /// The first [`NAMED`] objects.
     names: Vec<String>,
     count: usize,
@@ -125,10 +142,20 @@ struct Found {
 
 impl Found {
     fn add(&mut self, of: &'static str, what: &'static str, name: &str) {
+        self.count(of, what, false, name);
+    }
+
+    fn no_place(&mut self, stated: Vec<Stated>) {
+        for (of, what, name) in stated {
+            self.count(of, what, true, &name);
+        }
+    }
+
+    fn count(&mut self, of: &'static str, what: &'static str, no_place: bool, name: &str) {
         // One line per kind of data, of which there are few.
-        let at = self.lines.iter().position(|l| l.of == of && l.what == what).unwrap_or(self.lines.len());
+        let at = self.lines.iter().position(|l| (l.of, l.what, l.no_place) == (of, what, no_place)).unwrap_or(self.lines.len());
         if at == self.lines.len() {
-            self.lines.push(Line { of, what, names: Vec::new(), count: 0 });
+            self.lines.push(Line { of, what, no_place, names: Vec::new(), count: 0 });
         }
         if let Some(l) = self.lines.get_mut(at) {
             l.count = l.count.saturating_add(1);
@@ -160,6 +187,10 @@ impl Found {
             match l.what {
                 UNREADABLE => format!("{named}: cannot be opened again from a version {version} file"),
                 UNREADABLE_FONT => format!("{UNREADABLE_FONT} (masters, instances, names): cannot be opened again from a version {version} file"),
+                what if l.no_place => {
+                    let named = if l.of.is_empty() { String::new() } else { format!(" ({named})") };
+                    format!("{what}: version {version} files have no place for this, so other apps may not read it{named}")
+                }
                 what if l.of.is_empty() => format!("{what}: different when the version {version} file is opened"),
                 what => format!("{what}: different when the version {version} file is opened ({named})"),
             }

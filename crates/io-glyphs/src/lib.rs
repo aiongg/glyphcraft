@@ -47,6 +47,7 @@ mod ufo_records;
 mod unread;
 mod uvs;
 mod v2;
+mod version_keys;
 
 pub use convert::{convert, images_to_layer_images, keep_attrs_mask_mode, keep_layer_mask_modes, keep_mask_modes};
 pub use kept::without_stale_layouts;
