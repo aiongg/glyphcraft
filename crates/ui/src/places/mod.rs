@@ -570,8 +570,12 @@ impl PlaceCx<'_> {
         self.edit(CommandRef::with_params(id, params));
     }
 
-    /// Runs `command`, made elsewhere, as one undo step.
+    /// Runs `command`, made elsewhere, as one undo step. One that adds a style whose name is open runs once the person gave
+    /// it one, from [`PlaceCx::ask`] and [`PlaceCx::run_then`] as well ([`weights::names`]).
     pub fn edit(&mut self, command: CommandRef) {
+        if weights::names::open_in(&command).is_some() {
+            return self.question("", command, None, None);
+        }
         self.end();
         self.app.sent.push(GlyphCraftApp::route(command));
     }

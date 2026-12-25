@@ -696,7 +696,9 @@ impl GlyphCraftApp {
                 result
             });
         }
-        let command = msg.command_id().map(str::to_owned);
+        // A command that waits for a name has not run yet.
+        let waits = matches!(&msg, Msg::Ask(question) if crate::places::weights::names::open_in(&question.command).is_some());
+        let command = msg.command_id().filter(|_| !waits).map(str::to_owned);
         let watches = crate::places::frame::old_window::watch(self);
         let selects = matches!(msg, Msg::View(ViewMsg::SelectForNext(_)));
         let result = self.apply_now(msg, ask_files, origin);
@@ -750,6 +752,11 @@ impl GlyphCraftApp {
         }
         match msg {
             Msg::Change(step) => self.change(step).map(|()| Value::Null),
+            // It comes back with the name.
+            Msg::Ask(question) if crate::places::weights::names::open_in(&question.command).is_some() => {
+                self.dialogs.naming = Some(question);
+                Ok(Value::Null)
+            }
             Msg::Ask(question) => {
                 let out = self.apply_now(GlyphCraftApp::route(question.command.clone()), ask_files, origin);
                 // The reply that counts is that of the command OK runs.
@@ -758,6 +765,10 @@ impl GlyphCraftApp {
                     && let Some(dialog) = &mut self.dialogs.open
                 {
                     dialog.asked = Some(question);
+                    return out;
+                }
+                if out.is_ok() && question.command.id == crate::shell::font_info::OPEN_DIALOG {
+                    self.dialogs.picking = Some(question);
                     return out;
                 }
                 self.reply_to(question, out.clone());

@@ -619,7 +619,7 @@ impl Place for Marks {
                     self.choose_first(names, cx);
                 }
             }
-            Then::Hold(_) | Then::Master(_) | Then::Style(_) | Then::Axis(_) | Then::Rule => {}
+            Then::Hold(_) | Then::Master(_) | Then::Style(_) | Then::Axis(_) | Then::Rule | Then::Feature => {}
         }
     }
 

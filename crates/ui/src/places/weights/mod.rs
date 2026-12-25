@@ -159,7 +159,7 @@ craft::ui::words! {
         heavier: "glyphcraftWeights.heavier" = "Heavier: {name}";
         lighter: "glyphcraftWeights.lighter" = "Lighter: {name}";
         /// Behind either of them, in a menu.
-        with_sides: "glyphcraftWeights.withSides" = "{weight}, with the same side spaces";
+        with_widths: "glyphcraftWeights.withWidths" = "{weight}, every letter as wide as before";
         in_between: "glyphcraftWeights.inBetween" = "In between: {name}";
         /// The undo step of a weight that is added.
         add_step: "glyphcraftWeights.addStep" = "Add {name}";
@@ -747,7 +747,7 @@ impl Place for Weights {
             Made::Master(id) => Pick::Master(id.clone()),
             Made::Style(i) => Pick::Style(*i),
             Made::Axis(i) => Pick::Axis(*i),
-            Made::Rule(_) | Made::Glyph(_) | Made::Glyphs(_) => return,
+            Made::Rule(_) | Made::Feature(_) | Made::Glyph(_) | Made::Glyphs(_) => return,
         };
         let listing = self.read_lists(cx);
         self.pick_row(&row, cx, &listing);

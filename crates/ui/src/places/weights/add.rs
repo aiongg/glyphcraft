@@ -14,6 +14,7 @@ use super::family::Family;
 use super::stem::Stems;
 use super::{WeightsWords, family, fill, names, step_name};
 use crate::app::tongue::Tongue;
+use crate::places::edit::space::sides::monospaced;
 use crate::places::shared::doc::Doc;
 use crate::places::shared::scripts;
 use crate::places::shared::store::View;
@@ -21,9 +22,8 @@ use crate::places::shared::weights::Weight;
 
 /// How much thicker a stroke is a hundred steps further on.
 const RATIO: f64 = 1.2;
-/// How much of the counter of a plain letter, and of the room beside it, thicker strokes take where the letters keep their
-/// width. The counter of the n is a quarter to a third smaller in the Bold of Oswald and Inter than in their Regular, and
-/// those letters are wider too.
+/// How much of the counter of a plain letter thicker strokes take, and of the room beside it where the letters keep their
+/// width. The counter of the n is a quarter to a third smaller in the Bold of Oswald and Inter than in their Regular.
 const OF_COUNTER: f64 = 0.4;
 const OF_SIDES: f64 = 0.5;
 /// The least part of a step that is made however little room there is: a Bold has to look like one.
@@ -45,11 +45,12 @@ pub enum Which {
 /// What becomes of the room beside the letters when a second drawing gets thicker or thinner strokes from the first.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Sides {
-    /// The strokes grow into it and into the letter, and every letter stays as wide as it is.
+    /// It stays, and every letter gets wider or narrower by as much as a stem does. The sides of the n in the Bold of Oswald
+    /// and Inter are a twentieth and a fifth smaller than in their Regular, and most of what the stems gain makes it wider.
     #[default]
-    Give,
-    /// It stays, and the letters get wider or narrower.
     Stay,
+    /// The strokes grow into it and into the letter, and every letter stays as wide as it is.
+    Give,
 }
 
 /// A weight one can add.
@@ -91,12 +92,11 @@ struct Plain {
 /// How much thicker strokes get from the number `class` to `to`, in units; less than nothing for thinner ones.
 fn amount(plain: Plain, em: f64, class: f64, to: f64, sides: Sides) -> f64 {
     let wanted = plain.stem.unwrap_or(em * STEM) * (RATIO.powf((to - class) / 100.0) - 1.0);
-    let mut most = wanted;
-    if sides == Sides::Give {
-        // Half of it goes into the counter from either side, and half into the room at each side.
-        let rooms = [plain.counter.map(|v| v * OF_COUNTER), plain.side.map(|v| 2.0 * v * OF_SIDES)];
-        most = rooms.into_iter().flatten().fold(wanted, f64::min).max(wanted * LEAST);
-    }
+    // Half of it goes into the counter from either side, and half outward, which is into the room beside a letter that stays as
+    // wide as it is.
+    let side = plain.side.filter(|_| sides == Sides::Give);
+    let rooms = [plain.counter.map(|v| v * OF_COUNTER), side.map(|v| 2.0 * v * OF_SIDES)];
+    let most = rooms.into_iter().flatten().fold(wanted, f64::min).max(wanted * LEAST);
     (if wanted > 0.0 { most } else { wanted }).round().clamp(-1000.0, 1000.0)
 }
 
@@ -108,6 +108,44 @@ fn further(from: f64, heavier: bool) -> Option<f64> {
     } else {
         usual().rfind(|c| *c < from - 25.0).or((from >= 20.0).then(|| (from / 2.0).round()))
     }
+}
+
+/// Where the value `class` lies, seen from a drawing at `from`, on an axis with the map `map`. The map goes on beyond its ends
+/// at the pace it has between them, and beyond a drawing that lies past its end from there.
+fn mapped(map: &axes::Mapping, from: f64, class: f64) -> f64 {
+    let (Some(first), Some(last)) = (map.pairs().first(), map.pairs().last()) else { return class };
+    if class >= first.0 && class <= last.0 {
+        return map.to_design(class);
+    }
+    let pace = if last.0 - first.0 > APART { (last.1 - first.1) / (last.0 - first.0) } else { 1.0 };
+    let (number, heavier) = (map.to_user(from), class > last.0);
+    let past = if heavier { number > last.0 && class > number } else { number < first.0 && class < number };
+    let end = if past {
+        (number, from)
+    } else if heavier {
+        *last
+    } else {
+        *first
+    };
+    (end.1 + (class - end.0) * pace).round()
+}
+
+/// Whether `at` lies past the drawing at `from`: no weight goes between two drawings, or onto one, as one beyond them. A map
+/// that turns back or stands still has no place for it.
+fn past(from: f64, at: f64, heavier: bool) -> bool {
+    if heavier { at - from > APART } else { from - at > APART }
+}
+
+/// The map the font itself gives its weight axis. `None` without one, or without the axis.
+fn own_map(font: &Font) -> Option<axes::Mapping> {
+    let axis = font.axes.iter().position(|a| a.tag == "wght")?;
+    axes::mapping_parameter(font, "wght").filter(|own| !own.is_empty()).map(|_| axes::mapping(font, axis))
+}
+
+/// The step that takes the font's own map as far as `plan`. `None` where it reaches there, and without one.
+fn new_end(font: &Font, plan: &Plan) -> Option<Value> {
+    own_map(font).filter(|map| plan.class < map.minimum() || plan.class > map.maximum())?;
+    Some(step("axisMappings.addPoint", json!({ "axis": "wght", "internal": plan.at, "external": plan.class })))
 }
 
 /// The weight `which` asks for, `None` where the font has no room for one. `held` is the held weight of the row.
@@ -136,10 +174,8 @@ pub fn plan(doc: &Doc, which: Which, held: usize) -> Option<Plan> {
         let class = further(from, heavier)?;
         // The numbers go on beyond the end at the pace they have between the ends.
         let pace = if high - low > APART { (row.high - row.low) / (high - low) } else { 1.0 };
-        let mapped = axes::mapping_parameter(font, "wght").unwrap_or_default();
-        let known = mapped.first().zip(mapped.last()).is_some_and(|(first, last)| class >= first.0 && class <= last.0);
-        let at = if known { row.design(class) } else { (end + (class - from) * pace).round() };
-        return Some(Plan { name: names::suggest(font, class), class, at, how: How::Beyond });
+        let at = own_map(font).map_or_else(|| (end + (class - from) * pace).round(), |map| mapped(&map, end, class));
+        return past(end, at, heavier).then(|| Plan { name: names::suggest(font, class), class, at, how: How::Beyond });
     }
     // Several drawings without an axis have no order one could go on from.
     if font.axes.is_empty() && font.masters.len() != 1 {
@@ -150,27 +186,38 @@ pub fn plan(doc: &Doc, which: Which, held: usize) -> Option<Plan> {
     let own = font.instances.iter().filter(|i| i.kind.is_none());
     let instance =
         own.clone().find(|i| family::same(&family::full(font, &i.location), &family::full(font, &master.location))).or_else(|| own.clone().next());
-    let class = instance.map(|i| axes::instance_class_value(i, "wght")).or_else(|| names::class_of(font.master_name(master))).unwrap_or(400.0);
+    // The map says which number the drawing has, and where the new one goes.
+    let map = own_map(font);
+    let stated = map.as_ref().zip(weight_axis).map(|(map, i)| map.to_user(master.location.design(&font.axes, i)).clamp(1.0, 1000.0));
+    let by_name = || instance.map(|i| axes::instance_class_value(i, "wght")).or_else(|| names::class_of(font.master_name(master)));
+    let class = stated.or_else(by_name).unwrap_or(400.0);
     let to = match (heavier, class) {
         (true, c) if c < 675.0 => 700.0,
         (false, c) if c > 325.0 => 300.0,
         _ => further(class, heavier)?,
     };
     let here = weight_axis.map_or(class, |i| master.location.design(&font.axes, i));
-    Some(Plan { name: names::suggest(font, to), class: to, at: here + to - class, how: How::Second { here, class } })
+    let at = map.map_or(here + to - class, |map| mapped(&map, here, to));
+    past(here, at, heavier).then(|| Plan { name: names::suggest(font, to), class: to, at, how: How::Second { here, class } })
 }
 
 /// What one can add beside the weight `held` of the row, with the words for it. A second drawing is offered with either
-/// kind of sides.
+/// kind of sides; in a font with one width for every letter it keeps that.
 pub fn choices(doc: &Doc, held: usize, words: &WeightsWords) -> Vec<((Which, Sides), String)> {
     let kinds = [(Which::Heavier, &words.heavier), (Which::Lighter, &words.lighter), (Which::Between, &words.in_between)];
     let mut out = Vec::new();
     for (which, text) in kinds {
         let Some(plan) = plan(doc, which, held) else { continue };
-        let text = fill(text.as_str(), "name", &plan.name);
-        let stay = matches!(plan.how, How::Second { .. }).then(|| fill(words.with_sides.as_str(), "weight", &text));
-        out.push(((which, Sides::Give), text));
-        out.extend(stay.map(|text| ((which, Sides::Stay), text)));
+        let text = |name: &str| fill(text.as_str(), "name", name);
+        let second = matches!(plan.how, How::Second { .. });
+        let give = second.then(|| {
+            let row = names::row(&plan.name, |name| fill(words.with_widths.as_str(), "weight", &text(name)));
+            ((which, Sides::Give), row)
+        });
+        if !second || !monospaced(&doc.font) {
+            out.push(((which, Sides::Stay), names::row(&plan.name, text)));
+        }
+        out.extend(give);
     }
     out
 }
@@ -364,11 +411,7 @@ fn adding(doc: &Doc, plan: &Plan, sides: Sides, plain: Plain, label: &str) -> Op
             steps.extend(named_style(font, &plan.name, place, plan.class));
         }
         How::Beyond => {
-            // An axis with a map of its own needs a point for the new end.
-            let mapped = axes::mapping_parameter(font, "wght").unwrap_or_default();
-            if mapped.first().zip(mapped.last()).is_some_and(|(first, last)| plan.class < first.0 || plan.class > last.0) {
-                steps.push(step("axisMappings.addPoint", json!({ "axis": "wght", "internal": plan.at, "external": plan.class })));
-            }
+            steps.extend(new_end(font, plan));
             steps.extend(of_drawings(font));
             made = steps.len();
             steps.push(added);
@@ -376,6 +419,7 @@ fn adding(doc: &Doc, plan: &Plan, sides: Sides, plain: Plain, label: &str) -> Op
         }
         How::Second { here, class } => {
             let id = start.drawn.as_ref()?;
+            steps.extend(new_end(font, plan));
             let styles: Vec<Value> =
                 font.instances.iter().enumerate().filter(|(_, i)| i.kind.is_none()).map(|(i, _)| json!({ "index": i })).collect();
             if !font.axes.iter().any(|a| a.tag == "wght") {
@@ -402,14 +446,14 @@ fn adding(doc: &Doc, plan: &Plan, sides: Sides, plain: Plain, label: &str) -> Op
             let letters = drawn(&|_| true);
             let mut thicker = Vec::new();
             if !letters.is_empty() && amount != 0.0 {
-                let counters = if sides == Sides::Give { "squish" } else { "auto" };
                 let level = (amount * LEVEL).round();
                 thicker.push(step(
                     "filter.changeWeight",
-                    json!({ "glyphs": letters, "layer": "$master", "amount": amount, "horizontal": level, "counters": counters }),
+                    json!({ "glyphs": letters, "layer": "$master", "amount": amount, "horizontal": level, "counters": "squish" }),
                 ));
-                // A stroke grows by half on either side. A mark without a width of its own keeps none.
-                let wide = drawn(&|l| l.width > 0.0);
+                // A stroke grows by half on either side. Every letter gets the same, so that figures of one width still have
+                // one. A mark without a width of its own keeps none, and none falls below nothing.
+                let wide = drawn(&|l| l.width > 0.0 && l.width + amount > 0.0);
                 if sides == Sides::Stay && !wide.is_empty() {
                     let left = (amount / 2.0).round();
                     for (command, more) in [("spacing.increaseLeftSidebearing", left), ("spacing.increaseRightSidebearing", amount - left)] {

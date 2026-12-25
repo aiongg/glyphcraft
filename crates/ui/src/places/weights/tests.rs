@@ -4,7 +4,7 @@
 use craft::ui::runtime::commands::CommandRef;
 use egui::{CursorIcon, PointerButton, Rect, ViewportId, pos2, vec2};
 use glyphcraft_engine::interp::{Designspace, GlyphSources};
-use glyphcraft_model::{Component, Instance, Node, NodeKind, Path, PerAxis, Shape};
+use glyphcraft_model::{Component, Font, Instance, Node, NodeKind, Path, PerAxis, Shape};
 use serde_json::json;
 
 use super::pick::tests::{pass, put};
@@ -1063,17 +1063,116 @@ fn one_drawing() -> TestApp {
 }
 
 #[test]
-fn a_second_weight_keeps_the_side_spaces_where_one_asks_for_it() {
+fn a_second_weight_keeps_the_side_spaces() {
+    for (row, wider) in [("Heavier: Bold", true), ("Lighter: Light", false)] {
+        let mut t = one_drawing();
+        pick(&mut t, "Add Master", row);
+        let [old, new] = boxes(&t, "n")[..] else { panic!("two drawings") };
+        assert!((new.0 > old.0) == wider && new.0 != old.0, "{row}: {old:?} {new:?}");
+        assert_eq!((new.1, new.2), (old.1, old.2), "{row}");
+    }
+}
+
+/// Figures of one width stay so, a mark and a space keep their width, what is built of a letter follows it, and a letter that is
+/// narrower than the change keeps its width.
+#[test]
+fn every_letter_gets_as_much_wider_as_the_others() {
+    for row in ["Heavier: Bold", "Lighter: Light"] {
+        let mut t = one_drawing();
+        let s = &mut t.app.session;
+        for (name, x, width, advance) in [("one", 200, 60, 500), ("eight", 40, 420, 500), ("mark", -30, 60, 0), ("hair", 0, 4, 4)] {
+            s.execute("glyph.newGlyph", &json!({"name": name})).unwrap();
+            s.execute("path.addRectangle", &json!({"glyph": name, "x": x, "y": 0, "width": width, "height": 500})).unwrap();
+            s.execute("spacing.setWidth", &json!({"glyphs": [name], "value": advance})).unwrap();
+        }
+        s.execute("glyph.newGlyph", &json!({"name": "space"})).unwrap();
+        s.execute("spacing.setWidth", &json!({"glyphs": ["space"], "value": 250})).unwrap();
+        s.edit("a part", |font| {
+            let width = font.glyph("n")?.layers[0].width;
+            let mut glyph = font.glyph_mut("y")?;
+            glyph.layers[0].shapes.push(Shape::Component(Component::new("n", 0.0, 0.0)));
+            glyph.layers[0].width = width;
+            Ok(())
+        })
+        .unwrap();
+        t.frames(3);
+        pick(&mut t, "Add Master", row);
+        let font = t.app.session.font().unwrap();
+        let more = |name: &str| {
+            let layers = &font.glyph(name).unwrap().layers;
+            layers[1].width - layers[0].width
+        };
+        let by = more("n");
+        assert_eq!(by > 0.0, row.starts_with("Heavier"), "{row}: {by}");
+        assert_eq!([more("one"), more("eight"), more("y")], [by; 3], "{row}");
+        assert_eq!([more("mark"), more("space")], [0.0; 2], "{row}");
+        assert!(font.glyphs.iter().all(|g| g.layers.iter().all(|l| l.width >= 0.0)), "{row}");
+        let reach = |i: usize| craft::behavior::kurbo::Shape::bounding_box(&font.outline_of(font.glyph("y").unwrap(), &font.masters[i].id).unwrap());
+        assert_eq!(reach(0).x0, reach(1).x0, "{row}: what is built of n stands where it stood");
+    }
+}
+
+/// A font with one width for every letter is offered no weight that breaks it.
+#[test]
+fn a_second_weight_of_a_font_with_one_width_keeps_it() {
     let mut t = one_drawing();
-    pick(&mut t, "Add Master", "Heavier: Bold, with the same side spaces");
-    let [light, bold] = boxes(&t, "n")[..] else { panic!("two drawings") };
-    assert!(bold.0 > light.0 && (bold.1, bold.2) == (light.1, light.2), "{light:?} {bold:?}");
+    t.app.session.execute("font.customParameters.set", &json!({"scope": "font", "name": "isFixedPitch", "value": true, "addMissing": true})).unwrap();
+    t.frames(3);
+    click(&mut t, "Add Master");
+    let all = t.ok("ui.elements", json!({"prefix": "Heavier", "limit": 100}));
+    let rows: Vec<&str> = all["elements"].as_array().unwrap().iter().filter_map(|e| e["label"].as_str()).collect();
+    assert_eq!(rows, ["Heavier: Bold, every letter as wide as before"]);
+}
+
+/// The map ends before the drawings do: the new one goes past the last drawing, and not between the two.
+#[test]
+fn a_weight_beyond_the_drawings_is_beyond_them_whatever_the_map_says() {
+    for (drawn, row, at) in [([80.0, 190.0], "Heavier", 204.0), ([40.0, 150.0], "Lighter", 26.0)] {
+        let mut t = started();
+        t.app.session.execute("font.instance.remove", &json!({"instances": [0]})).unwrap();
+        for (index, place) in drawn.into_iter().enumerate() {
+            t.app.session.execute("font.master.set", &json!({"masters": [{"index": index}], "axes": {"wght": place}})).unwrap();
+        }
+        let map = json!({"scope": "font", "name": "Axis Mappings", "value": {"wght": {"400": 80, "700": 150}}, "addMissing": true});
+        t.app.session.execute("font.customParameters.set", &map).unwrap();
+        go(&mut t, json!({"place": "weights", "glyph": "n", "view": "masters"}));
+        pick(&mut t, "Add Master", row);
+        let font = t.app.session.font().unwrap();
+        assert_eq!(font.masters[2].location.design(&font.axes, 0), at, "{row}");
+        assert!(glyphcraft_engine::interp::designspace::axis_faults(font).is_empty(), "{row}");
+    }
+}
+
+/// The axis says 700 where the font has 710, as in Oswald, and goes on beyond its ends at the same pace.
+#[test]
+fn a_second_weight_stands_at_the_number_one_picked() {
+    for (drawn, row, at, user) in
+        [(400.0, "Heavier: Bold", 710.0, 700.0), (400.0, "Lighter: Light", 275.0, 300.0), (710.0, "Heavier: ExtraBold", 819.0, 800.0)]
+    {
+        let mut t = started();
+        for (command, params) in [
+            ("font.instance.remove", json!({"instances": [0]})),
+            ("font.master.remove", json!({"masters": [1]})),
+            ("font.master.set", json!({"masters": [{"index": 0}], "axes": {"wght": drawn}})),
+        ] {
+            t.app.session.execute(command, &params).unwrap();
+        }
+        let map = json!({"wght": {"300": 275, "400": 400, "700": 710}});
+        let map = json!({"scope": "font", "name": "Axis Mappings", "value": map, "addMissing": true});
+        t.app.session.execute("font.customParameters.set", &map).unwrap();
+        go(&mut t, json!({"place": "weights", "glyph": "n", "view": "masters"}));
+        pick(&mut t, "Add Master", row);
+        let font = t.app.session.font().unwrap();
+        let new = font.masters[1].location.design(&font.axes, 0);
+        assert_eq!((new, glyphcraft_model::axes::mapping(font, 0).to_user(new)), (at, user), "{row}");
+        assert!(glyphcraft_engine::interp::designspace::axis_faults(font).is_empty(), "{row}");
+    }
 }
 
 /// Also a letter with two stems, one that is built of it, and h, whose left side follows n.
 #[test]
-fn a_second_weight_keeps_every_width_unless_told_otherwise() {
-    for (button, thicker) in [("Heavier: ", true), ("Lighter: ", false)] {
+fn a_second_weight_keeps_every_width_where_one_asks_for_it() {
+    for (button, thicker) in [("Heavier: Bold, every letter", true), ("Lighter: Light, every letter", false)] {
         let mut t = one_drawing();
         let s = &mut t.app.session;
         for x in [50, 300] {
@@ -1132,6 +1231,73 @@ fn styles_stand_in_order_of_weight_however_they_are_added() {
             t.app.session.font().unwrap().instances.iter().map(|i| i.location.in_order(&t.app.session.font().unwrap().axes)[0]).collect();
         assert!(places.len() == 2 && places[0] < places[1], "{way}: {places:?}");
     }
+}
+
+/// Light is a style at 700, so the one at 300 has no name until the person types it. The field has the keyboard, and Return does
+/// nothing while it is empty or says a name of the font.
+#[test]
+fn a_style_whose_usual_name_is_taken_waits_for_its_name() {
+    let light = |font: &Font| font.instances.iter().filter(|i| i.location.design(&font.axes, 0) == 300.0).map(|i| i.name.clone()).collect::<Vec<_>>();
+    let from_list = |t: &mut TestApp| pick(t, "Add Style", "In between: Light\u{2026}");
+    let any_place = |t: &mut TestApp| {
+        go(t, json!({"place": "weights", "glyph": "n", "view": "between"}));
+        enter(t, "Weight of this place", "300");
+        click(t, "Make it a style");
+    };
+    let in_strip = |t: &mut TestApp| {
+        go(t, json!({"place": "weights", "glyph": "n", "view": "masters", "axes": {"wght": 300}}));
+        click(t, "Add Style");
+    };
+    for (way, ask) in [("in the list", &from_list as &dyn Fn(&mut TestApp)), ("at any place", &any_place), ("in the strip", &in_strip)] {
+        let mut t = started();
+        t.app.session.execute("font.instance.add", &json!({"styleName": "Light", "axes": {"wght": 700}})).unwrap();
+        go(&mut t, json!({"place": "weights", "glyph": "n", "weight": 0, "view": "styles"}));
+        let before = steps(&t);
+        ask(&mut t);
+        assert!(shows(&mut t, "Name of the New Style"), "{way}");
+        key(&mut t, "Return", json!({}));
+        t.ok("ui.text", json!({"text": "light"}));
+        key(&mut t, "Return", json!({}));
+        assert!(shows(&mut t, "Name of the New Style"), "{way}: a name of the font is refused");
+        assert_eq!(steps(&t), before, "{way}");
+        key(&mut t, "Escape", json!({}));
+        assert_eq!((shows(&mut t, "Name of the New Style"), steps(&t)), (false, before), "{way}: Cancel adds nothing");
+        ask(&mut t);
+        t.ok("ui.text", json!({"text": "Book"}));
+        key(&mut t, "Return", json!({}));
+        t.frames(3);
+        assert!(!shows(&mut t, "Name of the New Style"), "{way}");
+        assert_eq!((light(t.app.session.font().unwrap()), steps(&t)), (vec!["Book".to_string()], before + 1), "{way}");
+        let class = t.app.session.execute("font.instance.list", &json!({})).unwrap();
+        let class = class["instances"].as_array().unwrap().iter().find(|i| i["name"] == "Book").unwrap()["weightClass"].clone();
+        assert_eq!(class.as_f64(), Some(300.0), "{way}");
+    }
+}
+
+/// Regular is a drawing without a style, and Medium has one: the button in the strip takes the name of the drawing and asks nothing.
+#[test]
+fn a_drawing_becomes_a_style_under_its_own_name() {
+    let mut t = list("masters", 0);
+    let before = steps(&t);
+    click(&mut t, "Add Style");
+    let font = t.app.session.font().unwrap();
+    let styles: Vec<_> = font.instances.iter().map(|i| (i.name.clone(), i.location.design(&font.axes, 0))).collect();
+    assert_eq!(styles, [("Regular".to_string(), 100.0), ("Medium".to_string(), 500.0)]);
+    assert_eq!(steps(&t), before + 1);
+    let last = t.app.session.active().unwrap().history.undo.last().unwrap().label.clone();
+    assert_eq!(&*last, "Add Regular");
+}
+
+/// Light is a style at 700, and Regular, Medium and Bold are there: the other usual weights between the masters get a style.
+#[test]
+fn styles_from_the_axes_never_share_a_name() {
+    let mut t = started();
+    t.app.session.execute("font.instance.add", &json!({"styleName": "Light", "axes": {"wght": 700}})).unwrap();
+    go(&mut t, json!({"place": "weights", "glyph": "n", "weight": 0, "view": "styles"}));
+    pick(&mut t, "Panel Menu", "Create Styles from Axes");
+    let mut names: Vec<String> = t.app.session.font().unwrap().instances.iter().map(|i| i.name.clone()).collect();
+    names.sort();
+    assert_eq!(names, ["Bold", "ExtraBold", "ExtraLight", "Light", "Medium", "Regular", "SemiBold"]);
 }
 
 /// Until its first style a font writes every drawing, and after it only styles.
@@ -1220,7 +1386,7 @@ fn a_bold_leaves_the_counter_of_a_narrow_letter_open() {
     let mut edges: Vec<f64> = path.nodes.iter().map(|n| n.x).collect();
     edges.sort_by(f64::total_cmp);
     edges.dedup();
-    assert_eq!((edges, layer.width), (vec![30.0, 170.0, 230.0, 370.0], 400.0));
+    assert_eq!((edges, layer.width), (vec![50.0, 190.0, 250.0, 390.0], 440.0));
 }
 
 #[test]
