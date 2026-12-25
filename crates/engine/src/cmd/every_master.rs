@@ -55,13 +55,14 @@ use std::sync::Arc;
 
 use glyphcraft_hinting::Upkeep;
 use glyphcraft_interp::labels::layer_title;
-use glyphcraft_model::{Font, Glyph, Layer, Shape};
+use glyphcraft_model::{Font, Glyph, Layer, LayerSide, Shape};
 use serde_json::{Map, Value, json};
 
 use super::attachment_match::{attached, names_attached, on_other};
 pub use super::clipboard_masters::Open;
 use super::node::{Differs, TOGETHER, differs};
-use super::pathops::same_but_for_order;
+pub use super::pathops::LOCKED_PATH;
+use super::pathops::{MERGES, keep_locked, put_glyph_back, same_but_for_order};
 use super::widths::new_layer_width;
 use crate::clock::same_but_last_change;
 use crate::{EngineError, Result, Session};
@@ -537,8 +538,44 @@ impl EveryMaster {
             reply => reply?,
         };
         self.unmark(s, marks)?;
+        let reply = if MERGES.contains(&id) && alone.get("ignoreLocks") != Some(&Value::Bool(true)) {
+            self.keep_locked_alike(s, &was, &parts, reply)?
+        } else {
+            reply
+        };
         self.settle(s, &was, &parts, goes)?;
         lent.take_back(s)?;
+        Ok(reply)
+    }
+
+    /// After a merge on the layers `parts` one by one: a glyph in which a locked path of one of them kept another from it, or
+    /// would have, is as in `was` on all of them, and listed in `skipped` of the `reply`.
+    fn keep_locked_alike(&mut self, s: &mut Session, was: &Font, parts: &[Part], mut reply: Value) -> Result<Value> {
+        let locked = |glyph: &Glyph| glyph.layers.iter().flat_map(|layer| &layer.shapes).any(|shape| Lock::Path.on(shape));
+        if !parts.iter().filter_map(|part| was.glyph(&part.glyph)).any(locked) {
+            return Ok(reply);
+        }
+        let held = s.edit_told("Keep Glyphs", |font, told| {
+            let mut held = Vec::new();
+            for part in parts {
+                let on = |layer: &Layer| layer.id == part.own || part.take.contains(&layer.id);
+                let why = |id: &String| self.reasons.get(&(part.glyph.clone(), id.clone()));
+                let refused = part.take.iter().any(|id| why(id).is_some_and(|why| why == LOCKED_PATH));
+                let changed = !keep_locked(font, told, was, std::slice::from_ref(&part.glyph), LayerSide::Foreground, on)?.is_empty();
+                if refused
+                    && !changed
+                    && let Some(old) = was.glyph(&part.glyph)
+                {
+                    put_glyph_back(font, told, old, on)?;
+                }
+                if refused || changed {
+                    self.twisted.retain(|(name, ..)| *name != part.glyph);
+                    held.push(json!({"glyph": part.glyph, "layer": part.own, "reason": LOCKED_PATH}));
+                }
+            }
+            Ok(held)
+        })?;
+        super::common::report_locked(&mut reply, held);
         Ok(reply)
     }
 

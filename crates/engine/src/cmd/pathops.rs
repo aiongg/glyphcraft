@@ -27,7 +27,7 @@ use std::time::Duration;
 
 use glyphcraft_geom::fit::smoothing_accuracy;
 use glyphcraft_geom::{BezPath, CubicBez, ParamCurve as _, Point, Rect, Shape as _, Vec2, cubics_to_quadratic_splines, round_point, round_to_grid};
-use glyphcraft_model::{Font, Layer, LayerPartsMut, LayerSide, MAX_COORDINATE, Master, Node, NodeKind, Path, Shape, ShapeId, Transform};
+use glyphcraft_model::{Font, Glyph, Layer, LayerPartsMut, LayerSide, MAX_COORDINATE, Master, Node, NodeKind, Path, Shape, ShapeId, Transform};
 use glyphcraft_pathops::{self as po, BoolOp, OpenPaths, OrderRule, OverlapOptions, PathOpError, TIME_LIMIT, run_with_time_limit};
 use serde_json::{Value, json};
 
@@ -64,7 +64,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Remove Overlap",
             ["Path"],
             Some("Cmd+Shift+O"),
-            "{glyph: name, layer?: id (default the first master's), side?: \"foreground\" | \"background\", shapes?: [index] (default every path)} or {glyphs: [names], layer?: id | layers?: [ids]}, keepOpenPaths?: bool = false, keepContourOrder?: bool = true. Merges the overlapping closed paths into outlines without overlaps (nonzero rule; new points on the grid) and deletes the open paths and one-node paths among them unless keepOpenPaths. With keepContourOrder the result paths keep the order and start points of the paths they come from: a path that comes back unchanged takes its old place and start point, a merged path the place and start point of the first earlier path with a node on its top point, and the rest follow; without it they come in the engine's order. Small open corners are erased first when an export of the font erases them in every glyph. Components stay. With `glyphs`, a locked glyph or a layer that cannot be done (one taking longer than 5 s included) is skipped and left as it was → {glyphs: [names], skipped: [{glyph, layer?, reason}], selection?: {glyph, layer, shapes} (one glyph: the result paths)}",
+            "{glyph: name, layer?: id (default the first master's), side?: \"foreground\" | \"background\", shapes?: [index] (default every path)} or {glyphs: [names], layer?: id | layers?: [ids]}, keepOpenPaths?: bool = false, keepContourOrder?: bool = true, ignoreLocks?: bool = false (a glyph in which a locked path would change is refused, or skipped with `glyphs`). Merges the overlapping closed paths into outlines without overlaps (nonzero rule; new points on the grid) and deletes the open paths and one-node paths among them unless keepOpenPaths. With keepContourOrder the result paths keep the order and start points of the paths they come from: a path that comes back unchanged takes its old place and start point, a merged path the place and start point of the first earlier path with a node on its top point, and the rest follow; without it they come in the engine's order. Small open corners are erased first when an export of the font erases them in every glyph. Components stay. With `glyphs`, a locked glyph or a layer that cannot be done (one taking longer than 5 s included) is skipped and left as it was → {glyphs: [names], skipped: [{glyph, layer?, reason}], selection?: {glyph, layer, shapes} (one glyph: the result paths)}",
             has_doc,
             remove_overlap
         )
@@ -74,7 +74,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Remove Overlap for All Masters",
             ["Path"],
             None,
-            "{glyphs: [names] | glyph: name, keepOpenPaths?: bool = false, keepContourOrder?: bool = true} path.removeOverlap on every master layer of the glyphs. A locked glyph is skipped (an error with one `glyph`); a layer that cannot be done is skipped and left as it was → {glyphs: [names], skipped: [{glyph, layer?, reason}]}",
+            "{glyphs: [names] | glyph: name, keepOpenPaths?: bool = false, keepContourOrder?: bool = true, ignoreLocks?: bool = false} path.removeOverlap on every master layer of the glyphs. A locked glyph is skipped (an error with one `glyph`); a layer that cannot be done is skipped and left as it was → {glyphs: [names], skipped: [{glyph, layer?, reason}]}",
             has_doc,
             remove_overlap_for_all_masters
         )
@@ -692,6 +692,102 @@ fn note_merged(told: &mut Told, picked: Option<&Picked>) {
     told.done.overlap |= picked.is_some_and(|picked| picked.merged);
 }
 
+/// Why paths are not merged: a locked one would change (`path.lockPath`).
+pub const LOCKED_PATH: &str = "a locked path would change: unlock it first";
+
+/// The commands that leave a glyph alone in which they would change a locked path. The others change it like any other.
+pub(super) const MERGES: [&str; 6] = [
+    "path.removeOverlap",
+    "path.removeOverlapForAllMasters",
+    "transform.booleanUnion",
+    "transform.booleanSubtract",
+    "transform.booleanIntersect",
+    "transform.booleanExclude",
+];
+
+/// Whether the command asks for locks: one of [`MERGES`], unless `ignoreLocks` is given.
+fn asks_for_locks(p: &Params) -> Result<bool> {
+    Ok(MERGES.contains(&p.command()) && !p.bool_or("ignoreLocks", false)?)
+}
+
+/// Puts back what `was` has for each of `glyphs` in which a merge changed a locked path, on all the layers `which` accepts, and
+/// returns the glyph and the id of each of these layers. A path that is locked on one of them counts as locked on those with
+/// as many shapes. One that came through keeps its start and direction too.
+pub(super) fn keep_locked(
+    font: &mut Font,
+    told: &mut Told,
+    was: &Font,
+    glyphs: &[String],
+    side: LayerSide,
+    which: impl Fn(&Layer) -> bool,
+) -> Result<Vec<(String, String)>> {
+    let mut held = Vec::new();
+    for old in glyphs.iter().filter_map(|name| was.glyph(name)) {
+        let layers: Vec<&Layer> = old.layers.iter().filter(|l| which(l)).collect();
+        let locked = |count: usize| -> BTreeSet<usize> {
+            let alike = layers.iter().map(|l| l.parts(side).shapes).filter(|shapes| shapes.len() == count);
+            alike
+                .flat_map(|shapes| shapes.iter().enumerate().filter(|(_, s)| matches!(s, Shape::Path(p) if p.info.locked)).map(|(at, _)| at))
+                .collect()
+        };
+        if layers.iter().all(|l| locked(l.parts(side).shapes.len()).is_empty()) {
+            continue;
+        }
+        let mut glyph = font.glyph_mut(&old.name)?;
+        let mut whole = true;
+        for layer in &mut glyph.layers {
+            let Some(shapes) = layers.iter().find(|l| l.id == layer.id).map(|l| l.parts(side).shapes) else { continue };
+            for path in locked(shapes.len()).into_iter().filter_map(|at| shapes.get(at)) {
+                let now = layer.parts_mut(side).shapes;
+                match now.iter_mut().find(|now| same_points(now, path)) {
+                    Some(now) => *now = path.clone(),
+                    None => whole = false,
+                }
+            }
+        }
+        if !whole {
+            drop(glyph);
+            held.extend(layers.iter().map(|l| (old.name.clone(), l.id.clone())));
+            put_glyph_back(font, told, old, &which)?;
+        }
+    }
+    Ok(held)
+}
+
+/// Gives the layers of a glyph that `which` accepts the drawing back that they have in `old`.
+pub(super) fn put_glyph_back(font: &mut Font, told: &mut Told, old: &Glyph, which: impl Fn(&Layer) -> bool) -> Result<()> {
+    let mut glyph = font.glyph_mut(&old.name)?;
+    for layer in glyph.layers.iter_mut().filter(|l| which(l)) {
+        if let Some(old_layer) = old.layers.iter().find(|l| l.id == layer.id) {
+            *layer = old_layer.clone();
+            told.done.put_back(&old.name, &old_layer.id);
+        }
+    }
+    Ok(())
+}
+
+/// Whether two paths have the same points, wherever they begin and whichever way they run.
+fn same_points(a: &Shape, b: &Shape) -> bool {
+    let points = |path: &Path| {
+        let mut points: Vec<(u64, u64, bool)> = path.nodes.iter().map(|n| ((n.x + 0.0).to_bits(), (n.y + 0.0).to_bits(), n.on_curve())).collect();
+        points.sort_unstable();
+        points
+    };
+    matches!((a, b), (Shape::Path(a), Shape::Path(b)) if a.closed == b.closed && a.nodes.len() == b.nodes.len() && points(a) == points(b))
+}
+
+/// Refuses a merge that a lock kept from `held`, layers by glyph, when one glyph was asked for; else lists them as skipped.
+fn leave_held(p: &Params, single: bool, out: &mut Outcome, held: Vec<(String, String)>) -> Result<()> {
+    if single && !held.is_empty() {
+        return Err(p.bad(LOCKED_PATH));
+    }
+    for (glyph, layer) in held {
+        out.glyphs.retain(|name| *name != glyph);
+        out.skip(&glyph, Some(layer.as_str()), LOCKED_PATH);
+    }
+    Ok(())
+}
+
 /// Runs `op` on the addressed layers and returns `{glyphs, skipped, selection?}`. `op` gets the
 /// layer, the side, and the target object when one glyph is addressed with `glyph`; it returns
 /// what to select (`None`: nothing to do), or why it leaves the layer alone. `lists` are the
@@ -703,6 +799,7 @@ fn run_layers(
     lists: &[&str],
     op: impl Fn(&mut Layer, LayerSide, Option<&Targets>) -> Op<Option<Picked>>,
 ) -> Result<Value> {
+    let was = asks_for_locks(p)?.then(|| s.doc().map(|doc| Arc::clone(&doc.font))).transpose()?;
     match form(p, s.font()?)? {
         Form::One(t) => {
             takes_only(p, &t, lists)?;
@@ -716,6 +813,10 @@ fn run_layers(
                     op(l, t.side, Some(&t)).map_err(|m| p.bad(m))
                 })?;
                 note_merged(told, picked.as_ref());
+                if let Some(was) = &was {
+                    let held = keep_locked(font, told, was, std::slice::from_ref(&t.glyph), t.side, |l| l.id == layer)?;
+                    leave_held(p, true, &mut Outcome::default(), held)?;
+                }
                 Ok(picked)
             })?;
             let selection = selection_json(p, &t, &layer, picked);
@@ -724,14 +825,19 @@ fn run_layers(
         Form::Many(scope) => {
             let single = scope.single;
             let out = s.edit_told(label, |font, told| {
-                each_layer(font, &scope, p.command(), |_, layer| match op(layer, LayerSide::Foreground, None) {
+                let mut out = each_layer(font, &scope, p.command(), |_, layer| match op(layer, LayerSide::Foreground, None) {
                     Ok(picked) => {
                         note_merged(told, picked.as_ref());
                         Ok(None)
                     }
                     Err(why) if single => Err(p.bad(why)),
                     Err(why) => Ok(Some(why)),
-                })
+                })?;
+                if let Some(was) = &was {
+                    let held = keep_locked(font, told, was, &scope.glyphs, LayerSide::Foreground, |l| scope.layers.contains(&l.id))?;
+                    leave_held(p, single, &mut out, held)?;
+                }
+                Ok(out)
             })?;
             Ok(out.to_json())
         }
@@ -795,8 +901,9 @@ fn run_all_masters(
     op: impl Fn(&mut Layer, LayerSide, Option<&Targets>) -> Op<Option<Picked>>,
 ) -> Result<Value> {
     let (glyphs, single) = all_masters_glyphs(p, s.font()?)?;
+    let was = asks_for_locks(p)?.then(|| s.doc().map(|doc| Arc::clone(&doc.font))).transpose()?;
     let out = s.edit_told(label, |font, told| {
-        each_glyph(font, &glyphs, single, which, |name, layers, out| {
+        let mut out = each_glyph(font, &glyphs, single, which, |name, layers, out| {
             let mut changed = false;
             for layer in layers {
                 match op(layer, LayerSide::Foreground, None) {
@@ -808,7 +915,12 @@ fn run_all_masters(
                 }
             }
             Ok(changed)
-        })
+        })?;
+        if let Some(was) = &was {
+            let held = keep_locked(font, told, was, &glyphs, LayerSide::Foreground, which)?;
+            leave_held(p, single, &mut out, held)?;
+        }
+        Ok(out)
     })?;
     Ok(out.to_json())
 }
