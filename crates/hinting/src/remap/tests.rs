@@ -197,7 +197,6 @@ fn every_node_is_found_again_beside_a_super_smooth_one() {
         let marked = loop_at(1000.0, gap);
         let mut ordinary = marked.clone();
         ordinary.nodes[0].set_super_smooth(false);
-        let len = p.nodes.len();
         let turned = |path: &Path| {
             let mut out = path.clone();
             out.nodes.rotate_left(3);
@@ -208,29 +207,29 @@ fn every_node_is_found_again_beside_a_super_smooth_one() {
             out.nodes.reverse();
             out
         };
-        let same = |at: (usize, usize)| at;
-        let split = |node: usize| if node >= 6 { node + 3 } else { node };
         let mut rounded = with_a_node_between(&p.settled());
         rounded.nodes.iter_mut().for_each(|n| (n.x, n.y) = (n.x.round(), n.y.round()));
         for q in [&marked, &ordinary] {
-            type Row<'a> = (&'a str, Vec<Path>, &'a dyn Fn((usize, usize)) -> (usize, usize));
-            let first = |node: &dyn Fn(usize) -> usize, (path, at): (usize, usize)| if path == 0 { (0, node(at)) } else { (path, at) };
+            // Where a node of the two paths is after the edit.
+            type Row = (&'static str, Vec<Path>, fn((usize, usize)) -> (usize, usize));
             let table: Vec<Row> = vec![
-                ("turned", vec![turned(&p), q.clone()], &|at| first(&|i| (i + len - 3) % len, at)),
-                ("reversed", vec![reversed(&p), q.clone()], &|at| first(&|i| len - 1 - i, at)),
-                ("the outline, turned", vec![turned(&p.resolved()), q.clone()], &|at| first(&|i| (i + len - 3) % len, at)),
-                ("another path turned", vec![p.clone(), turned(q)], &|(path, i)| if path == 1 { (1, (i + len - 3) % len) } else { (path, i) }),
-                ("changed places", vec![q.clone(), p.clone()], &|(path, i)| (1 - path, i)),
-                ("a path before them", vec![loop_at(3000.0, gap), p.clone(), q.clone()], &|(path, i)| (path + 1, i)),
-                ("split as drawn", vec![with_a_node_between(&p), q.clone()], &|at| first(&split, at)),
-                ("split as settled", vec![with_a_node_between(&p.settled()), q.clone()], &|at| first(&split, at)),
-                ("split and rounded", vec![rounded.clone(), q.clone()], &|at| first(&split, at)),
-                ("left alone", vec![p.clone(), q.clone()], &same),
+                ("turned", vec![turned(&p), q.clone()], |(path, i)| (path, if path == 0 { (i + 9) % 12 } else { i })),
+                ("reversed", vec![reversed(&p), q.clone()], |(path, i)| (path, if path == 0 { 11 - i } else { i })),
+                ("the outline, turned", vec![turned(&p.resolved()), q.clone()], |(path, i)| (path, if path == 0 { (i + 9) % 12 } else { i })),
+                ("another path turned", vec![p.clone(), turned(q)], |(path, i)| (path, if path == 1 { (i + 9) % 12 } else { i })),
+                ("changed places", vec![q.clone(), p.clone()], |(path, i)| (1 - path, i)),
+                ("a path before them", vec![loop_at(3000.0, gap), p.clone(), q.clone()], |(path, i)| (path + 1, i)),
+                ("split as drawn", vec![with_a_node_between(&p), q.clone()], |(path, i)| (path, if path == 0 && i >= 6 { i + 3 } else { i })),
+                ("split as settled", vec![with_a_node_between(&p.settled()), q.clone()], |(path, i)| {
+                    (path, if path == 0 && i >= 6 { i + 3 } else { i })
+                }),
+                ("split and rounded", vec![rounded.clone(), q.clone()], |(path, i)| (path, if path == 0 && i >= 6 { i + 3 } else { i })),
+                ("left alone", vec![p.clone(), q.clone()], |at| at),
             ];
             for (what, made, now) in table {
                 let old: Vec<Shape> = [&p, q].into_iter().map(|p| Shape::Path(p.clone())).collect();
                 let new: Vec<Shape> = made.into_iter().map(Shape::Path).collect();
-                let wanted: BTreeSet<(usize, usize)> = (0..2).flat_map(|path| (0..len).step_by(3).map(move |i| (path, i))).collect();
+                let wanted: BTreeSet<(usize, usize)> = (0..2).flat_map(|path| (0..12).step_by(3).map(move |i| (path, i))).collect();
                 let moves = node_moves(&old, &new, &wanted);
                 let certain = certain_nodes(&old, &new, &wanted);
                 for &at in &wanted {

@@ -144,18 +144,22 @@ fn tables(f: &Font) -> Vec<Vec<u8>> {
 #[derive(Default)]
 struct Pen(BezPath);
 
+fn at(x: f32, y: f32) -> Point {
+    Point::new(x.into(), y.into())
+}
+
 impl OutlinePen for Pen {
     fn move_to(&mut self, x: f32, y: f32) {
-        self.0.move_to((x.into(), y.into()));
+        self.0.move_to(at(x, y));
     }
     fn line_to(&mut self, x: f32, y: f32) {
-        self.0.line_to((x.into(), y.into()));
+        self.0.line_to(at(x, y));
     }
     fn quad_to(&mut self, ax: f32, ay: f32, x: f32, y: f32) {
-        self.0.quad_to((ax.into(), ay.into()), (x.into(), y.into()));
+        self.0.quad_to(at(ax, ay), at(x, y));
     }
     fn curve_to(&mut self, ax: f32, ay: f32, bx: f32, by: f32, x: f32, y: f32) {
-        self.0.curve_to((ax.into(), ay.into()), (bx.into(), by.into()), (x.into(), y.into()));
+        self.0.curve_to(at(ax, ay), at(bx, by), at(x, y));
     }
     fn close(&mut self) {
         self.0.close_path();

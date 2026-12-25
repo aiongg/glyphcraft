@@ -71,7 +71,8 @@ fn marks(path: &Path) -> Vec<usize> {
 /// The furthest that points along the outline of `a` lie from that of `b`.
 fn apart(a: &Path, b: &Path) -> f64 {
     let b: Vec<_> = b.to_bez().unwrap().segments().collect();
-    let on_a = a.to_bez().unwrap().segments().flat_map(|seg| (0..=10).map(move |k| seg.eval(f64::from(k) / 10.0)));
+    let a = a.to_bez().unwrap();
+    let on_a = a.segments().flat_map(|seg| (0..=10).map(move |k| seg.eval(f64::from(k) / 10.0)));
     let far = |p: Point| b.iter().map(|seg| seg.nearest(p, 1e-6).distance_sq).fold(f64::INFINITY, f64::min).sqrt();
     on_a.collect::<Vec<Point>>().into_iter().map(far).fold(0.0, f64::max)
 }
