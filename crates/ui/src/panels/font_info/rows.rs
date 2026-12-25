@@ -197,7 +197,12 @@ fn draw(ui: &mut Ui, row: &RowModel, total: usize, masters: &[(String, String)],
     // The minus of a localizable field's last language removes the field.
     let minus = row.removable && !matches!(&row.editor, Editor::Languages(l) if !l.is_empty());
     let salt = (row.sort == RowSort::Param, row.key.as_str(), row.occurrence);
-    let field = Field::new(param_value::label(ui, row)).id_salt(salt).show(ui, |ui, _| {
+    let field = Field::new(param_value::label(ui, row));
+    let field = match param_value::turn(ui.ctx(), row) {
+        0 => field.id_salt(salt),
+        turn => field.id_salt((salt, turn)),
+    };
+    let field = field.show(ui, |ui, _| {
         body = ui.available_rect_before_wrap();
         Row::new().show(ui, |ui, _| {
             if row.sort == RowSort::Param {

@@ -18,6 +18,7 @@ use super::windows;
 use crate::app::tongue::Tongue;
 use crate::app::{GlyphCraftApp, Msg};
 use crate::shell::font_info::{InfoDialog, Target};
+use crate::shell::font_info_rows::{answered, opened};
 
 craft::ui::words! {
     /// The words of the PANOSE dialog.
@@ -217,9 +218,12 @@ pub fn run(host: &mut DialogHost, app: &mut GlyphCraftApp) {
     if let Some(InfoDialog::Panose { target, index }) = app.view.font_info.request.clone() {
         app.view.font_info.request = None;
         let stored = stored_value(app, &target, "panose", index).map(|v| numbers(&v)).unwrap_or_default();
+        opened::<PanoseDialog>(app, &target, Some(("panose", index)));
         host.open(PanoseDialog::new(target, index, &stored));
     }
-    if let Some(DialogResult::Ok((target, index, digits))) = host.take::<PanoseDialog>() {
+    if let Some(DialogResult::Ok((_, _, digits))) = host.take::<PanoseDialog>()
+        && let Some((target, index)) = answered::<PanoseDialog>(app)
+    {
         let mut p = target.params();
         p.insert("name".into(), json!("panose"));
         p.insert("index".into(), json!(index));

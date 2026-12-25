@@ -1,6 +1,8 @@
 //! The Designspace section of the Masters tab: the axes, the masters, virtual masters and instances on them, and what
 //! is wrong with the set-up (`glyphcraft_interp::problems`).
 
+use std::hash::{DefaultHasher, Hash, Hasher};
+
 use craft::ui::contract::PlainData;
 use glyphcraft_engine::fontinfo::target::instance_name;
 use glyphcraft_engine::interp::problems::{self, problems};
@@ -45,6 +47,8 @@ pub enum PointKind {
 #[derive(PlainData, Clone, Debug, PartialEq)]
 pub struct MapPoint {
     pub kind: PointKind,
+    /// Tells the point apart from the others, also when its place in the font's list changes.
+    pub key: u64,
     pub name: String,
     /// The internal coordinate on each axis.
     pub location: Vec<f64>,
@@ -63,7 +67,14 @@ pub struct MapProblem {
     pub message: String,
 }
 
-pub fn project(font: &Font, (across, up): (usize, usize), selected: &[usize], selected_instances: &[usize]) -> DesignspaceModel {
+/// The key of a point: `what` it is by its id, in the open font `doc`.
+pub(super) fn key(doc: u64, what: impl Hash) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    (doc, what).hash(&mut hasher);
+    hasher.finish()
+}
+
+pub fn project(doc: u64, font: &Font, (across, up): (usize, usize), selected: &[usize], selected_instances: &[usize]) -> DesignspaceModel {
     let count = font.axes.len().min(MAX_AXES_SHOWN);
     if count == 0 {
         return DesignspaceModel::default();
@@ -77,8 +88,9 @@ pub fn project(font: &Font, (across, up): (usize, usize), selected: &[usize], se
     let external = |location: &[f64]| -> Vec<f64> {
         ds.as_ref().and_then(|d| d.to_external(&Location(location.to_vec())).ok()).map_or_else(Vec::new, |u| u.0.into_iter().take(count).collect())
     };
-    let point = |kind: PointKind, name: &str, location: Vec<f64>| MapPoint {
+    let point = |kind: PointKind, key: u64, name: &str, location: Vec<f64>| MapPoint {
         kind,
+        key,
         name: name.to_string(),
         external: external(&location),
         location: location.into_iter().take(count).collect(),
@@ -93,17 +105,17 @@ pub fn project(font: &Font, (across, up): (usize, usize), selected: &[usize], se
             origin: origin == Some(i),
             selected: selected.contains(&i),
             problem: placed().any(|p| p.masters.contains(&i)),
-            ..point(PointKind::Master(i), &m.name, place(&m.location))
+            ..point(PointKind::Master(i), key(doc, ("master", &m.id)), &m.name, place(&m.location))
         });
     }
     for (i, v) in ds.iter().flat_map(|d| d.virtual_masters()).enumerate() {
-        points.push(point(PointKind::Virtual(i), &v.name, v.location.0.clone()));
+        points.push(point(PointKind::Virtual(i), key(doc, ("virtual", i)), &v.name, v.location.0.clone()));
     }
     for (i, inst) in font.instances.iter().enumerate().filter(|(_, inst)| inst.kind.as_deref() != Some("variable")) {
         points.push(MapPoint {
             selected: selected_instances.contains(&i),
             problem: placed().any(|p| p.instances.contains(&i)),
-            ..point(PointKind::Instance(i), instance_name(inst), place(&inst.location))
+            ..point(PointKind::Instance(i), key(doc, ("instance", inst.style_id)), instance_name(inst), place(&inst.location))
         });
         if points.len() >= MAX_POINTS {
             break;

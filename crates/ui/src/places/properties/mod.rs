@@ -72,6 +72,7 @@ mod things_tests;
 use std::sync::Arc;
 
 use egui::Ui;
+use glyphcraft_engine::font_changes::FontChange;
 use glyphcraft_model::{Glyph, Shape};
 
 use super::PlaceCx;
@@ -262,6 +263,11 @@ forms! {
 }
 
 impl Properties {
+    /// The font changed: what a form keeps by a number goes along.
+    pub fn carry(&mut self, change: &FontChange) {
+        self.p01_master.carry(change);
+    }
+
     /// The button that renames several glyphs was pressed: the place opens its dialog.
     pub fn wants_rename(&mut self) -> bool {
         std::mem::take(&mut self.p24_glyphs.renames)

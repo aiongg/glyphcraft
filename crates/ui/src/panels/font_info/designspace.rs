@@ -160,7 +160,7 @@ impl Frame {
 }
 
 /// The point a press at `p` takes: the nearest within reach, masters before instances.
-fn hit(model: &DesignspaceModel, frame: &Frame, p: Pos2) -> Option<PointKind> {
+fn hit<'a>(model: &'a DesignspaceModel, frame: &Frame, p: Pos2) -> Option<&'a MapPoint> {
     let rank = |k: PointKind| match k {
         PointKind::Master(_) => 0,
         PointKind::Instance(_) => 1,
@@ -168,9 +168,9 @@ fn hit(model: &DesignspaceModel, frame: &Frame, p: Pos2) -> Option<PointKind> {
     };
     let near = model.points.iter().filter(|m| !matches!(m.kind, PointKind::Virtual(_))).filter_map(|m| {
         let d = frame.pos(&m.location)?.distance(p);
-        (d <= REACH).then_some((m.kind, d))
+        (d <= REACH).then_some((m, d))
     });
-    near.min_by(|a, b| a.1.total_cmp(&b.1).then(rank(a.0).cmp(&rank(b.0)))).map(|(kind, _)| kind)
+    near.min_by(|a, b| a.1.total_cmp(&b.1).then(rank(a.0.kind).cmp(&rank(b.0.kind)))).map(|(point, _)| point)
 }
 
 /// The command that puts `kind` at these coordinates, the other axes left as they are.
@@ -200,26 +200,28 @@ fn map(ui: &mut Ui, model: &DesignspaceModel, words: &DesignspaceWords, axes: (u
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, name.clone()));
     let Some(frame) = Frame::new(model, rect, axes) else { return };
     let memory = response.id.with("drag");
-    let mut dragged: Option<PointKind> = ui.data(|d| d.get_temp(memory));
+    // By its key: the lists can change during the drag. The drag of a point that is gone ends.
+    let key: Option<u64> = ui.data(|d| d.get_temp(memory));
+    let mut dragged = key.and_then(|key| model.points.iter().find(|point| point.key == key));
     if response.drag_started() {
         dragged = ui.input(|i| i.pointer.press_origin()).and_then(|p| hit(model, &frame, p));
     }
     let pointer = response.interact_pointer_pos();
     if response.drag_stopped() || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
         let moved = dragged.zip(pointer).filter(|_| response.drag_stopped());
-        sent.extend(moved.and_then(|(kind, p)| place(kind, &frame.coordinates(p))));
+        sent.extend(moved.and_then(|(point, p)| place(point.kind, &frame.coordinates(p))));
         dragged = None;
     } else if response.clicked() {
-        sent.extend(pointer.and_then(|p| hit(model, &frame, p)).and_then(select));
+        sent.extend(pointer.and_then(|p| hit(model, &frame, p)).and_then(|point| select(point.kind)));
     }
     ui.data_mut(|d| match dragged {
-        Some(kind) => {
-            d.insert_temp(memory, kind);
+        Some(point) => {
+            d.insert_temp(memory, point.key);
         }
-        None => d.remove::<PointKind>(memory),
+        None => d.remove::<u64>(memory),
     });
     if ui.is_rect_visible(rect) {
-        let moving = dragged.zip(pointer);
+        let moving = dragged.map(|point| point.key).zip(pointer);
         paint(ui, model, &frame, rect, moving);
     }
 }
@@ -228,7 +230,7 @@ fn color(c: Rgba) -> Color32 {
     Color32::from(Srgba::from(c))
 }
 
-fn paint(ui: &Ui, model: &DesignspaceModel, frame: &Frame, rect: Rect, moving: Option<(PointKind, Pos2)>) {
+fn paint(ui: &Ui, model: &DesignspaceModel, frame: &Frame, rect: Rect, moving: Option<(u64, Pos2)>) {
     let env = Env::of(ui);
     let colors = &env.tokens.color;
     let (ink, muted, accent, warn) =
@@ -245,7 +247,7 @@ fn paint(ui: &Ui, model: &DesignspaceModel, frame: &Frame, rect: Rect, moving: O
         }
     }
     for p in &model.points {
-        let free = moving.filter(|(kind, _)| *kind == p.kind).map(|(_, at)| at);
+        let free = moving.filter(|(key, _)| *key == p.key).map(|(_, at)| at);
         let Some(at) = free.or_else(|| frame.pos(&p.location)) else { continue };
         let tint = if p.problem {
             warn
@@ -328,7 +330,7 @@ fn table(ui: &mut Ui, model: &DesignspaceModel, words: &DesignspaceWords, sent: 
                     row = row.cell(internal_key(i), number(value));
                 } else {
                     let label = format!("{} {}", p.name, axis.name);
-                    let field = NumberField::new(label, Bind::given(Some(value))).id_salt(("glyphcraftDesignspace.value", *at, i));
+                    let field = NumberField::new(label, Bind::given(Some(value))).id_salt(("glyphcraftDesignspace.value", p.key, i));
                     let (typed, kind) = (&typed, p.kind);
                     row = row.cell_field(internal_key(i), field, move |out| {
                         if let Some(Some(v)) = out.edit.events.committed()
@@ -351,6 +353,8 @@ fn table(ui: &mut Ui, model: &DesignspaceModel, words: &DesignspaceWords, sent: 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing)]
 mod tests {
+    use std::cell::RefCell;
+    use std::rc::Rc;
     use std::sync::Arc;
 
     use craft::host::Host;
@@ -394,7 +398,7 @@ mod tests {
         let m = model(&app);
         let frame = Frame::new(&m, Rect::from_min_size(Pos2::ZERO, Vec2::new(236.0, 136.0)), (0, 1)).unwrap();
         let black = frame.pos(&[900.0, 100.0]).unwrap();
-        assert_eq!(hit(&m, &frame, black + Vec2::new(3.0, 2.0)), Some(PointKind::Master(1)));
+        assert_eq!(hit(&m, &frame, black + Vec2::new(3.0, 2.0)).map(|point| point.kind), Some(PointKind::Master(1)));
         assert_eq!(hit(&m, &frame, black - Vec2::new(40.0, 0.0)), None);
         let steps = app.session.doc().unwrap().history.undo.len();
         let to = frame.coordinates(frame.pos(&[700.0, 80.0]).unwrap());
@@ -405,6 +409,36 @@ mod tests {
         assert_eq!(app.session.doc().unwrap().history.undo.len(), steps + 1);
         assert_eq!(*app.session.font().unwrap().masters[1].location.in_order(&app.session.font().unwrap().axes), [700.0, 80.0]);
         assert!(place(PointKind::Virtual(0), &to).is_none());
+    }
+
+    /// What is dragged stays the same point when the lists change under the hand, and nothing moves once it is gone.
+    #[test]
+    fn a_drag_keeps_its_master_when_another_one_goes() {
+        for (goes, moved) in [([100.0, 100.0], Some(0)), ([900.0, 100.0], None)] {
+            let mut app = app();
+            let shown = Rc::new(RefCell::new(model(&app)));
+            let posted = Rc::new(RefCell::new(Vec::new()));
+            let (seen, sent) = (Rc::clone(&shown), Rc::clone(&posted));
+            let mut fixture = Fixture::new(move |ui| view(ui, &seen.borrow(), &mut sent.borrow_mut()));
+            fixture.settle();
+            let map = fixture.by_label("Designspace map").expect("the map").rect;
+            let from = Frame::new(&shown.borrow(), map, (0, 1)).unwrap().pos(&[900.0, 100.0]).unwrap();
+            fixture.drag_hold_at(from, Vec2::new(-60.0, 20.0));
+            let at = {
+                let font = app.session.font().unwrap();
+                font.masters.iter().position(|m| *m.location.in_order(&font.axes) == goes).unwrap()
+            };
+            app.run_now(Msg::run("font.master.remove", json!({"masters": [at]})), false).unwrap();
+            app.drain();
+            *shown.borrow_mut() = model(&app);
+            fixture.idle(1).release_at(from + Vec2::new(-60.0, 20.0)).settle();
+            let posted = posted.borrow();
+            let masters = posted.iter().find_map(|msg| match msg {
+                Msg::Run(run) => Some(run.params["masters"].clone()),
+                _ => None,
+            });
+            assert_eq!(masters, moved.map(|at: usize| json!([at])), "{goes:?} goes: {posted:?}");
+        }
     }
 
     /// A duplicated master is named with its original, and marked on the map, until it moves.

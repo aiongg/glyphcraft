@@ -150,7 +150,7 @@ pub struct Scheme {
     pub names: Rc<[Option<String>]>,
     pub shown: usize,
     /// The weight, when it has palettes of its own.
-    own: Option<String>,
+    pub(in crate::places) own: Option<String>,
 }
 
 impl Scheme {
@@ -544,6 +544,11 @@ impl Colors {
         } else {
             self.hidden.remove(&layer);
         }
+    }
+
+    /// The layers `new` came just now: one that was hidden before that is another one.
+    pub(in crate::places::edit) fn forget(&mut self, new: &HashSet<&str>) {
+        self.hidden.retain(|layer| !new.contains(layer.as_str()));
     }
 
     /// Adds a color layer and goes to it: a copy of the drawing, in a color the letter does not use yet or with fills of its
