@@ -55,6 +55,14 @@ craft::ui::words! {
         metric_lines: "glyphcraftSettingsRows.metricLines" = "Metric Lines";
         zones: "glyphcraftSettingsRows.zones" = "Alignment Zones";
         system_language: "glyphcraftSettingsRows.systemLanguage" = "Language of the Computer";
+        /// Instead of a language's own name, where no font on the computer can show it.
+        needs_font: template "glyphcraftSettingsRows.needsFont" = "{language}: needs a font";
+        arabic: "glyphcraftSettingsRows.arabic" = "Arabic";
+        chinese_simplified: "glyphcraftSettingsRows.chineseSimplified" = "Chinese (Simplified)";
+        chinese_traditional: "glyphcraftSettingsRows.chineseTraditional" = "Chinese (Traditional)";
+        hebrew: "glyphcraftSettingsRows.hebrew" = "Hebrew";
+        hindi: "glyphcraftSettingsRows.hindi" = "Hindi";
+        japanese: "glyphcraftSettingsRows.japanese" = "Japanese";
         one_opacity: "glyphcraftSettingsRows.oneOpacity" = "Use One Value for All";
     }
 }
@@ -187,12 +195,20 @@ fn row(ui: &mut Ui, def: &'static ScreenDef, value: &Value, sent: &mut Vec<Msg>,
     note(ui, &named(t, def.help));
 }
 
-/// The languages, each in its own name. A stored one without a catalog shows as the computer's.
+/// The languages, each in its own name; one that no font can show is off and says so. A stored one without a catalog shows as
+/// the computer's.
 fn language(ui: &mut Ui, def: &ScreenDef, held: &str, sent: &mut Vec<Msg>, words: &RowWords, t: &Tongue) {
     let host = Host::try_of_ctx(ui.ctx());
     let choices = tongue::choices(host.as_ref().and_then(|host| host.i18n()), words.system_language.as_str());
     let held = choices.iter().find(|(code, _)| code.eq_ignore_ascii_case(held)).map_or(tongue::SYSTEM, |(code, _)| code.as_str()).to_owned();
-    let entries: Vec<Entry<String>> = choices.into_iter().map(|(code, name)| Entry::new(code, Label::from(name))).collect();
+    let entry = |(code, name): (String, String)| {
+        if tongue::drawable(&code) {
+            return Entry::new(code, Label::from(name));
+        }
+        let off = words.needs_font.fill(&[("language", plain_name(&code, words))]);
+        Entry::new(code, Label::from(off)).enabled(false)
+    };
+    let entries: Vec<Entry<String>> = choices.into_iter().map(entry).collect();
     let label = named(t, def.label);
     let mut picked = None;
     Field::new(label.clone()).show(ui, |ui, _| {
@@ -201,6 +217,19 @@ fn language(ui: &mut Ui, def: &ScreenDef, held: &str, sent: &mut Vec<Msg>, words
     });
     if let Some(picked) = picked.filter(|picked| *picked != held) {
         sent.push(set(def.id, json!(picked)));
+    }
+}
+
+/// The name of the language `code` in the language of the window, for one whose own name can't be shown; else its code.
+fn plain_name<'a>(code: &'a str, words: &'a RowWords) -> &'a str {
+    match code {
+        "ar" => words.arabic.as_str(),
+        "zh-hans" => words.chinese_simplified.as_str(),
+        "zh-hant" => words.chinese_traditional.as_str(),
+        "he" => words.hebrew.as_str(),
+        "hi" => words.hindi.as_str(),
+        "ja" => words.japanese.as_str(),
+        code => code,
     }
 }
 

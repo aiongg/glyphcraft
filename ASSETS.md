@@ -49,6 +49,15 @@ Rules for fonts (the full text is in [docs/clean-room.md](docs/clean-room.md)):
 | `crates/decompile/tests/data/corpus_TestT1-ellipsis-hinted.pfa.txt` | AFDKO tx 5.0.1's dump of the corpus font `TestT1-ellipsis-hinted.pfa`, the expected output of the reader | the fontTools authors (the font); output of AFDKO tx | made with tx from fontTools `Tests/t1Lib/data/TestT1-ellipsis-hinted.pfa` (corpus) | MIT |
 | `crates/decompile/tests/data/corpus_TestSupplementEncoding.cff.txt` | AFDKO tx 5.0.1's dump of the corpus font `TestSupplementEncoding.cff`, the expected output of the reader | the fontTools authors (the font); output of AFDKO tx | made with tx from fontTools `Tests/cffLib/data/TestSupplementEncoding.cff` (corpus) | MIT |
 
+## Faces of the interface
+
+A release embeds three faces of craft-fonts, at the commit `craft-fonts.rev` names ([`docs/development.md`](docs/development.md)). The
+font files are not in this repository; their licence text is, so that every release carries it.
+
+| Path | What | Author | Source | Licence |
+|---|---|---|---|---|
+| `crates/ui/licenses/OFL-Noto.txt` | The licence of the embedded interface faces for Arabic, Devanagari and Hebrew | The Noto Project Authors | Noto Sans Arabic (variable) from [google/fonts@7085eb8](https://github.com/google/fonts/tree/7085eb89a950e85db5b166b7a58d414544b4140c/ofl/notosansarabic); Noto Sans Devanagari Regular from [notofonts/devanagari NotoSansDevanagari-v2.007](https://github.com/notofonts/devanagari/releases/tag/NotoSansDevanagari-v2.007); Noto Sans Hebrew Regular from [notofonts/hebrew NotoSansHebrew-v3.001](https://github.com/notofonts/hebrew/releases/tag/NotoSansHebrew-v3.001) | OFL-1.1 |
+
 ## Icons of the interface
 
 The icon set (`crates/ui/src/icons/`): SVG on a 16-unit grid, stroke 1, in the style of DesignCraft's set

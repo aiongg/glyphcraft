@@ -6,7 +6,7 @@
 
 use std::borrow::Cow;
 use std::cell::Cell;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use craft::host::Host;
@@ -81,6 +81,22 @@ pub fn chosen(i18n: &I18n, settings: &UserSettings) -> Lang {
     i18n.from_code(stored).unwrap_or_else(|| i18n.system_lang())
 }
 
+/// Whether a face that ships or one of the system draws the language `code`; without one its texts would be boxes. A language
+/// somebody tries with `--language-file` counts as drawn. Looked up once: a font installed later counts from the next start.
+pub fn drawable(code: &str) -> bool {
+    static KNOWN: Mutex<BTreeMap<String, bool>> = Mutex::new(BTreeMap::new());
+    if [SYSTEM, "en"].contains(&code) || EXTRA.get().is_some_and(|extra| extra.iter().any(|e| e.code == code)) {
+        return true;
+    }
+    let mut known = KNOWN.lock().unwrap_or_else(PoisonError::into_inner);
+    *known.entry(code.to_owned()).or_insert_with(|| has_faces(code, true))
+}
+
+/// Whether the faces that ship, and with `system` those of the computer, have the letters of the language `code`.
+fn has_faces(code: &str, system: bool) -> bool {
+    UiFonts::new(&I18nScripts).languages(&[code]).ui_language(code).craft_faces(CRAFT_FONTS).stack().covers_language(code, system)
+}
+
 /// What Settings lists, as (value, name): the computer's language, then each language in its own name, so that a person
 /// who cannot read the one that shows still finds theirs.
 pub fn choices(i18n: Option<&I18n>, system: &str) -> Vec<(String, String)> {
@@ -94,6 +110,7 @@ pub fn choices(i18n: Option<&I18n>, system: &str) -> Vec<(String, String)> {
 pub(super) fn follow(app: &mut GlyphCraftApp) {
     let Some(i18n) = app.host.i18n_shared().cloned() else { return };
     let lang = chosen(&i18n, app.session.settings());
+    let lang = if drawable(i18n.code(lang)) { lang } else { i18n.from_code("en").unwrap_or(lang) };
     if lang != app.host.lang() {
         app.host = Arc::new(app.host.with_lang(lang));
         app.tongue = Arc::new(Tongue::new(&app.host));

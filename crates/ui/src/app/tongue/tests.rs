@@ -3,7 +3,7 @@ use std::sync::Arc;
 use craft::host::Host;
 use craft::i18n::{Digits, I18n, Region};
 
-use super::{Extra, Tongue, catalogs, choices, chosen};
+use super::{Extra, Tongue, catalogs, choices, chosen, drawable, has_faces};
 use crate::app::{APP, plain_text};
 
 /// A German catalog with every kind of row, one of them broken and one without its value.
@@ -109,6 +109,13 @@ fn a_language_without_a_catalog_is_the_computers() {
     assert_eq!((found("zh-CN"), found("pt")), (None, None));
     let names: Vec<String> = choices(Some(&i18n), "Computer").into_iter().map(|(_, name)| name).collect();
     assert!(names.starts_with(&["Computer".into(), "English".into()]) && names.contains(&"正體中文".into()), "{names:?}");
+}
+
+/// Without a face of the system, as in a browser, Japanese would be boxes: its row in Settings is off. German is not.
+#[test]
+fn a_language_that_no_face_shows_is_told_from_one_that_shows() {
+    assert_eq!(["de", "ja", "zh-hans"].map(|code| has_faces(code, false)), [true, false, false]);
+    assert!([super::SYSTEM, "en", "de"].into_iter().all(drawable));
 }
 
 /// Each catalog of the repository (`i18n/README.md`) has only rows that craft can read, so that no translation is lost
