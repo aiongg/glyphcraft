@@ -544,7 +544,7 @@ fn a_glyph_with_a_node_less_in_one_weight_has_no_fix() {
 }
 
 /// A frame crossed by a bar, its counter, and two crossing strokes inside the counter: the strokes
-/// stay, though the counter overlaps nothing and no result names it.
+/// stay, though the counter overlaps nothing and no result names it. A locked path is merged like the others.
 #[test]
 fn audit_fix_merges_overlaps_without_losing_what_stands_in_a_counter() {
     let mut s = Session::with_document();
@@ -563,6 +563,7 @@ fn audit_fix_merges_overlaps_without_losing_what_stands_in_a_counter() {
     for nodes in paths {
         add(&mut s, "A", nodes);
     }
+    run(&mut s, "path.lockPath", json!({"glyph": "A", "shapes": [0]}));
     let drawn = |s: &Session| -> Vec<glyphcraft_geom::BezPath> {
         let layer = &s.font().unwrap().glyph("A").unwrap().layers[0];
         layer.shapes.iter().filter_map(|x| if let Shape::Path(p) = x { p.to_bez().ok() } else { None }).collect()

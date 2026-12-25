@@ -27,7 +27,9 @@ use std::time::Duration;
 
 use glyphcraft_geom::fit::smoothing_accuracy;
 use glyphcraft_geom::{BezPath, CubicBez, ParamCurve as _, Point, Rect, Shape as _, Vec2, cubics_to_quadratic_splines, round_point, round_to_grid};
-use glyphcraft_model::{Font, Layer, LayerPartsMut, LayerSide, MAX_COORDINATE, Master, Node, NodeKind, Path, Shape, ShapeId, Transform};
+use glyphcraft_model::{
+    Font, Glyph, Layer, LayerPartsMut, LayerSide, MAX_COORDINATE, Master, Node, NodeId, NodeKind, Path, Shape, ShapeId, Transform,
+};
 use glyphcraft_pathops::{self as po, BoolOp, OpenPaths, OrderRule, OverlapOptions, PathOpError, TIME_LIMIT, run_with_time_limit};
 use serde_json::{Value, json};
 
@@ -64,7 +66,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Remove Overlap",
             ["Path"],
             Some("Cmd+Shift+O"),
-            "{glyph: name, layer?: id (default the first master's), side?: \"foreground\" | \"background\", shapes?: [index] (default every path)} or {glyphs: [names], layer?: id | layers?: [ids]}, keepOpenPaths?: bool = false, keepContourOrder?: bool = true. Merges the overlapping closed paths into outlines without overlaps (nonzero rule; new points on the grid) and deletes the open paths and one-node paths among them unless keepOpenPaths. With keepContourOrder the result paths keep the order and start points of the paths they come from: a path that comes back unchanged takes its old place and start point, a merged path the place and start point of the first earlier path with a node on its top point, and the rest follow; without it they come in the engine's order. Small open corners are erased first when an export of the font erases them in every glyph. Components stay. With `glyphs`, a locked glyph or a layer that cannot be done (one taking longer than 5 s included) is skipped and left as it was → {glyphs: [names], skipped: [{glyph, layer?, reason}], selection?: {glyph, layer, shapes} (one glyph: the result paths)}",
+            "{glyph: name, layer?: id (default the first master's), side?: \"foreground\" | \"background\", shapes?: [index] (default every path)} or {glyphs: [names], layer?: id | layers?: [ids]}, keepOpenPaths?: bool = false, keepContourOrder?: bool = true, ignoreLocks?: bool = false. Merges the overlapping closed paths into outlines without overlaps (nonzero rule; new points on the grid) and deletes the open paths and one-node paths among them unless keepOpenPaths. With keepContourOrder the result paths keep the order and start points of the paths they come from: a path that comes back unchanged takes its old place and start point, a merged path the place and start point of the first earlier path with a node on its top point, and the rest follow; without it they come in the engine's order. Small open corners are erased first when an export of the font erases them in every glyph. Components stay. A glyph in which a locked path would change is refused, or skipped with `glyphs`; with ignoreLocks locked paths are merged like the others. With `glyphs`, a locked glyph or a layer that cannot be done (one taking longer than 5 s included) is skipped and left as it was → {glyphs: [names], skipped: [{glyph, layer?, reason}], selection?: {glyph, layer, shapes} (one glyph: the result paths)}",
             has_doc,
             remove_overlap
         )
@@ -74,7 +76,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Remove Overlap for All Masters",
             ["Path"],
             None,
-            "{glyphs: [names] | glyph: name, keepOpenPaths?: bool = false, keepContourOrder?: bool = true} path.removeOverlap on every master layer of the glyphs. A locked glyph is skipped (an error with one `glyph`); a layer that cannot be done is skipped and left as it was → {glyphs: [names], skipped: [{glyph, layer?, reason}]}",
+            "{glyphs: [names] | glyph: name, keepOpenPaths?: bool = false, keepContourOrder?: bool = true, ignoreLocks?: bool = false} path.removeOverlap on every master layer of the glyphs. A glyph in which a locked path would change in one of them is left alone in all, listed in `skipped` (an error with one `glyph`); with ignoreLocks locked paths are merged like the others. A locked glyph is skipped (an error with one `glyph`); a layer that cannot be done is skipped and left as it was → {glyphs: [names], skipped: [{glyph, layer?, reason}]}",
             has_doc,
             remove_overlap_for_all_masters
         )
@@ -84,7 +86,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Unite",
             [],
             None,
-            "{glyph: name, layer?: id, side?, shapes?: [index] (default every path)} or {glyphs: [names], layer?: id | layers?: [ids]}. Merges the closed paths into their combined outline (nonzero rule); open paths stay as they are. With `glyphs`, a locked glyph or a layer that cannot be done is skipped → {glyphs, skipped, selection?: {glyph, layer, shapes}}",
+            "{glyph: name, layer?: id, side?, shapes?: [index] (default every path)} or {glyphs: [names], layer?: id | layers?: [ids]}, ignoreLocks?: bool = false. Merges the closed paths into their combined outline (nonzero rule); open paths stay as they are. A glyph in which a locked path would change is refused, or skipped with `glyphs`; with ignoreLocks locked paths are combined like the others. With `glyphs`, a locked glyph or a layer that cannot be done is skipped → {glyphs, skipped, selection?: {glyph, layer, shapes}}",
             has_doc,
             boolean_union
         )
@@ -94,7 +96,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Subtract",
             [],
             None,
-            "{glyph: name, layer?: id, side?, shapes?: [index], among?: bool = false} or {glyphs: [names], layer?: id | layers?: [ids]}. Cuts the closed paths in `shapes` out of the other closed paths of the layer. Two or more `shapes` that reach no other closed path are combined with each other: the frontmost (the last one) is cut out of those behind it. With `among` the paths in `shapes`, two or more, are combined with each other in any case and no other path takes part. Without `shapes`, the frontmost closed path is cut out of the rest. Each group is merged first. Needs closed paths on both sides; with `glyphs` a layer without them is skipped → {glyphs, skipped, selection?: {glyph, layer, shapes}}",
+            "{glyph: name, layer?: id, side?, shapes?: [index], among?: bool = false} or {glyphs: [names], layer?: id | layers?: [ids]}, ignoreLocks?: bool = false. Cuts the closed paths in `shapes` out of the other closed paths of the layer. Two or more `shapes` that reach no other closed path are combined with each other: the frontmost (the last one) is cut out of those behind it. With `among` the paths in `shapes`, two or more, are combined with each other in any case and no other path takes part. Without `shapes`, the frontmost closed path is cut out of the rest. Each group is merged first. Needs closed paths on both sides; with `glyphs` a layer without them is skipped. A glyph in which a locked path would change is refused, or skipped with `glyphs`; with ignoreLocks locked paths are combined like the others. → {glyphs, skipped, selection?: {glyph, layer, shapes}}",
             has_doc,
             boolean_subtract
         )
@@ -104,7 +106,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Intersect",
             [],
             None,
-            "{glyph: name, layer?: id, side?, shapes?: [index], among?: bool = false} or {glyphs: [names], layer?: id | layers?: [ids]}. Keeps the area where the closed paths in `shapes` and the other closed paths overlap. Two or more `shapes` that reach no other closed path are combined with each other, the frontmost (the last one) with those behind it. With `among` the paths in `shapes`, two or more, are combined with each other in any case and no other path takes part. Without `shapes`, the frontmost closed path plays the selected part. Needs closed paths on both sides; with `glyphs` a layer without them is skipped → {glyphs, skipped, selection?: {glyph, layer, shapes}}",
+            "{glyph: name, layer?: id, side?, shapes?: [index], among?: bool = false} or {glyphs: [names], layer?: id | layers?: [ids]}, ignoreLocks?: bool = false. Keeps the area where the closed paths in `shapes` and the other closed paths overlap. Two or more `shapes` that reach no other closed path are combined with each other, the frontmost (the last one) with those behind it. With `among` the paths in `shapes`, two or more, are combined with each other in any case and no other path takes part. Without `shapes`, the frontmost closed path plays the selected part. Needs closed paths on both sides; with `glyphs` a layer without them is skipped. A glyph in which a locked path would change is refused, or skipped with `glyphs`; with ignoreLocks locked paths are combined like the others. → {glyphs, skipped, selection?: {glyph, layer, shapes}}",
             has_doc,
             boolean_intersect
         )
@@ -114,7 +116,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Exclude",
             [],
             None,
-            "{glyph: name, layer?: id, side?, shapes?: [index], among?: bool = false} or {glyphs: [names], layer?: id | layers?: [ids]}. Keeps the area of the closed paths in `shapes` and of the other closed paths, without the area where the two overlap. Which paths are set against which is as for transform.booleanSubtract, `among` too. Needs closed paths on both sides; with `glyphs` a layer without them is skipped → {glyphs, skipped, selection?: {glyph, layer, shapes}}",
+            "{glyph: name, layer?: id, side?, shapes?: [index], among?: bool = false} or {glyphs: [names], layer?: id | layers?: [ids]}, ignoreLocks?: bool = false. Keeps the area of the closed paths in `shapes` and of the other closed paths, without the area where the two overlap. Which paths are set against which is as for transform.booleanSubtract, `among` too. Needs closed paths on both sides; with `glyphs` a layer without them is skipped. A glyph in which a locked path would change is refused, or skipped with `glyphs`; with ignoreLocks locked paths are combined like the others. → {glyphs, skipped, selection?: {glyph, layer, shapes}}",
             has_doc,
             boolean_exclude
         )
@@ -293,6 +295,8 @@ struct Picked {
     shapes: Vec<usize>,
     /// The paths were combined with each other, and that changed them ([`note_merged`]).
     merged: bool,
+    /// The paths that took part, by their places among the shapes before.
+    took: Vec<usize>,
 }
 
 /// The form of its paths an operation reads ([`glyphcraft_model::super_smooth`]).
@@ -578,7 +582,7 @@ fn apply_ordered<T: Send + 'static>(
     let points = done.selection.iter().filter_map(|&(r, k)| index.get(r).map(|&s| (s, k))).collect();
     let mut made = index;
     made.sort_unstable();
-    Ok(Some((Picked { points, shapes: made, merged }, more)))
+    Ok(Some((Picked { points, shapes: made, merged, took: input.slots }, more)))
 }
 
 /// Paths with their slots in the layer's path order.
@@ -692,6 +696,272 @@ fn note_merged(told: &mut Told, picked: Option<&Picked>) {
     told.done.overlap |= picked.is_some_and(|picked| picked.merged);
 }
 
+/// Why paths are not merged: a locked one would change (`path.lockPath`).
+pub const LOCKED_PATH: &str = "a locked path would change: unlock it first";
+
+/// The commands that leave a glyph alone in which they would change a locked path. The others change it like any other.
+pub(super) const MERGES: [&str; 6] = [
+    "path.removeOverlap",
+    "path.removeOverlapForAllMasters",
+    "transform.booleanUnion",
+    "transform.booleanSubtract",
+    "transform.booleanIntersect",
+    "transform.booleanExclude",
+];
+
+/// Whether the command asks for locks: one of [`MERGES`], unless `ignoreLocks` is given.
+fn asks_for_locks(p: &Params) -> Result<bool> {
+    Ok(MERGES.contains(&p.command()) && !p.bool_or("ignoreLocks", false)?)
+}
+
+/// How a merge ran, to see what it did to locked paths.
+struct Merge<'a> {
+    /// The font before it.
+    was: &'a Font,
+    side: LayerSide,
+    /// In the one layer it ran on, the paths that took part, by their places before, and those made of them, by their places now.
+    /// `None`: all paths of all layers.
+    parts: Option<(&'a [usize], &'a [usize])>,
+    /// It unites what the paths fill, so paths that all came back fill the same as before in the directions they had.
+    unites: bool,
+}
+
+impl<'a> Merge<'a> {
+    fn new(p: &Params, was: &'a Font, side: LayerSide, parts: Option<(&'a [usize], &'a [usize])>) -> Self {
+        let unites = matches!(p.command(), "path.removeOverlap" | "path.removeOverlapForAllMasters" | "transform.booleanUnion");
+        Self { was, side, parts, unites }
+    }
+
+    fn took(&self, was: &[Shape]) -> Vec<usize> {
+        self.parts.map_or_else(|| places_of_paths(was), |(took, _)| took.to_vec())
+    }
+
+    fn made(&self, now: &[Shape]) -> Vec<usize> {
+        self.parts.map_or_else(|| places_of_paths(now), |(_, made)| made.to_vec())
+    }
+}
+
+fn places_of_paths(shapes: &[Shape]) -> Vec<usize> {
+    shapes.iter().enumerate().filter(|(_, shape)| matches!(shape, Shape::Path(_))).map(|(at, _)| at).collect()
+}
+
+/// Sees to it that the merge left the locked paths of `glyphs` as they are, on all the layers `which` accepts. A path that is locked
+/// on one of them counts as locked on those with as many shapes.
+///
+/// A merge gives its result directions of its own: outlines run one way and counters the other. When a locked path came back
+/// turned round, all paths made with it are turned as well, so that a counter stays one. A glyph in which the locked paths cannot
+/// all stay as they are in such a result gets back what it had, and is returned with the id of each of these layers.
+fn keep_locked(
+    font: &mut Font,
+    told: &mut Told,
+    merge: &Merge<'_>,
+    glyphs: &[String],
+    which: impl Fn(&Layer) -> bool,
+) -> Result<Vec<(String, String)>> {
+    let side = merge.side;
+    let mut held = Vec::new();
+    for old in glyphs.iter().filter_map(|name| merge.was.glyph(name)) {
+        let layers: Vec<&Layer> = old.layers.iter().filter(|l| which(l)).collect();
+        // By the number of shapes.
+        let mut locked: HashMap<usize, BTreeSet<usize>> = HashMap::new();
+        for shapes in layers.iter().map(|l| l.parts(side).shapes) {
+            let on = shapes.iter().enumerate().filter(|(_, shape)| matches!(shape, Shape::Path(path) if path.info.locked)).map(|(at, _)| at);
+            locked.entry(shapes.len()).or_default().extend(on);
+        }
+        if locked.values().all(BTreeSet::is_empty) {
+            continue;
+        }
+        let Some(now) = font.glyph(&old.name) else { continue };
+        let came = |old: &Layer| -> Option<Through> {
+            let now = now.layers.iter().find(|l| l.id == old.id)?.parts(side).shapes;
+            let was = old.parts(side).shapes;
+            came_through(merge, was, now, locked.get(&was.len())?)
+        };
+        let found: Option<Vec<(&Layer, Through)>> = layers.iter().map(|old| Some((*old, came(old)?))).collect();
+        let Some(found) = found else {
+            held.extend(layers.iter().map(|l| (old.name.clone(), l.id.clone())));
+            put_glyph_back(font, told, old, &which)?;
+            continue;
+        };
+        // A layer in which nothing locked says how its paths run goes with the others, to match them.
+        let says = |turned: bool| found.iter().any(|(_, through)| through.turned == Some(turned));
+        let others = says(true) && !says(false);
+        let mut glyph = font.glyph_mut(&old.name)?;
+        for layer in &mut glyph.layers {
+            let Some((old, through)) = found.iter().find(|(old, _)| old.id == layer.id) else { continue };
+            let (was, now) = (old.parts(side).shapes, layer.parts(side).shapes);
+            let turn = through.turned.unwrap_or(others && now != was);
+            if through.pairs.is_empty() && !turn {
+                continue;
+            }
+            let made = merge.made(now);
+            put_through(layer.parts_mut(side).shapes, was, &made, &through.pairs, turn);
+        }
+    }
+    Ok(held)
+}
+
+fn path_at(shapes: &[Shape], at: usize) -> Option<&Path> {
+    if let Shape::Path(path) = shapes.get(at)? { Some(path) } else { None }
+}
+
+/// What became of the paths of a layer that have to stay as they are.
+#[derive(Default)]
+struct Through {
+    /// Each of them, by its place among the shapes before and its place now.
+    pairs: Vec<(usize, usize)>,
+    /// Whether the merge turned the locked ones round; `None` when nothing says so, as when none is locked.
+    turned: Option<bool>,
+}
+
+/// Finds the paths `locked` of `was` among those that `merge` made in `now`, each at a place of its own. `None` when one is not
+/// there, or when some came back as they ran and others turned round: no result has them all as they were. When all paths of
+/// a union came back, there was nothing to unite: then all of them stay as they are instead of being turned.
+fn came_through(merge: &Merge<'_>, was: &[Shape], now: &[Shape], locked: &BTreeSet<usize>) -> Option<Through> {
+    let (first, rest): (Vec<usize>, Vec<usize>) = merge.took(was).into_iter().partition(|at| locked.contains(at));
+    if first.is_empty() {
+        return Some(Through::default());
+    }
+    let made = merge.made(now);
+    let mut by_points: HashMap<(bool, Vec<Spot>), Vec<(ShapeId, usize)>> = HashMap::new();
+    for at in &made {
+        if let Some(path) = path_at(now, *at) {
+            by_points.entry(points_of(path)).or_default().push((path.id, *at));
+        }
+    }
+    let mut pairs = Vec::new();
+    // Finds where a path is now. Whether it runs as it did, and whether turned round.
+    let mut find = |at: usize| -> Option<(bool, bool)> {
+        let path = path_at(was, at)?;
+        let there = by_points.get_mut(&points_of(path))?;
+        // Its own copy first: another one can have the same points.
+        let nth = there.iter().position(|(id, _)| *id == path.id).unwrap_or(0);
+        let to = there.get(nth)?.1;
+        there.remove(nth);
+        let (same, turned) = ways(path_at(now, to)?, path);
+        pairs.push((at, to));
+        (same || turned).then_some((same, turned))
+    };
+    let (mut same, mut turned) = (true, true);
+    for at in &first {
+        let way = find(*at)?;
+        (same, turned) = (same && way.0, turned && way.1);
+    }
+    if same {
+        // With both, they are the same either way round.
+        return Some(Through { pairs, turned: (!turned).then_some(false) });
+    }
+    let count = first.len().saturating_add(rest.len());
+    if merge.unites && made.len() == count && rest.iter().all(|at| find(*at).is_some()) {
+        // Every path is among the pairs, so none is turned here, but the other layers have to match them as they are.
+        return Some(Through { pairs, turned: turned.then_some(true) });
+    }
+    pairs.truncate(first.len());
+    turned.then_some(Through { pairs, turned: Some(true) })
+}
+
+/// A point of a path as two paths are compared: its place, and whether the curve passes it.
+type Spot = (u64, u64, bool);
+
+fn spots(path: &Path) -> Vec<Spot> {
+    // `+ 0.0` turns a negative zero into zero.
+    path.nodes.iter().map(|n| ((n.x + 0.0).to_bits(), (n.y + 0.0).to_bits(), n.on_curve())).collect()
+}
+
+/// What two paths with the same points have in common, wherever they begin and whichever way they run.
+fn points_of(path: &Path) -> (bool, Vec<Spot>) {
+    let mut points = spots(path);
+    points.sort_unstable();
+    (path.closed, points)
+}
+
+/// Whether `now` runs through its points as `was` does, and whether it does so turned round. A closed path may begin at another
+/// point. No merge turns an open path round, so one says nothing of how the others run.
+fn ways(now: &Path, was: &Path) -> (bool, bool) {
+    let (now, there) = (spots(now), spots(was));
+    if !was.closed || there.is_empty() {
+        let same = now == there;
+        return (same, same);
+    }
+    let first = there.first();
+    let starts: Vec<usize> = (0..now.len()).filter(|at| now.get(*at) == first).collect();
+    // One that passes a point over and over counts as changed.
+    if starts.len().saturating_mul(now.len()) > PAIRING_WORK {
+        return (false, false);
+    }
+    let runs = |list: &[Spot]| starts.iter().any(|at| now.iter().cycle().skip(*at).take(now.len()).eq(list));
+    let back: Vec<Spot> = first.into_iter().chain(there.iter().skip(1).rev()).copied().collect();
+    (runs(&there), runs(&back))
+}
+
+/// Puts the paths `pairs` of `was` back at their places among `shapes`, with their numbers and all they have, and turns the others
+/// that were `made` round when `turn` is set. A path made beside a locked one can have taken from it what only one can have.
+fn put_through(shapes: &mut [Shape], was: &[Shape], made: &[usize], pairs: &[(usize, usize)], turn: bool) {
+    let kept: HashMap<usize, &Path> = pairs.iter().filter_map(|(from, to)| Some((*to, path_at(was, *from)?))).collect();
+    let paths: HashSet<ShapeId> = kept.values().map(|path| path.id).collect();
+    let nodes: HashSet<NodeId> = kept.values().flat_map(|path| &path.nodes).map(|node| node.id).collect();
+    let mut names: HashSet<&str> = kept.values().filter_map(|path| path.info.identifier.as_deref()).collect();
+    names.extend(kept.values().flat_map(|path| &path.nodes).filter_map(|node| node.info.identifier.as_deref()));
+    for at in made {
+        let Some(Shape::Path(path)) = shapes.get_mut(*at) else { continue };
+        if let Some(own) = kept.get(at) {
+            *path = (*own).clone();
+            continue;
+        }
+        if turn && path.closed {
+            turn_round(path);
+        }
+        if path.info.locked {
+            path.info.locked = false;
+        }
+        if paths.contains(&path.id) {
+            path.id = ShapeId::ANEW;
+        }
+        if path.info.identifier.as_deref().is_some_and(|name| names.contains(name)) {
+            path.info.identifier = None;
+        }
+        for node in &mut path.nodes {
+            if nodes.contains(&node.id) {
+                node.id = NodeId::default();
+            }
+            if node.info.identifier.as_deref().is_some_and(|name| names.contains(name)) {
+                node.info.identifier = None;
+            }
+        }
+    }
+}
+
+/// Gives the layers of a glyph that `which` accepts the drawing back that they have in `old`.
+pub(super) fn put_glyph_back(font: &mut Font, told: &mut Told, old: &Glyph, which: impl Fn(&Layer) -> bool) -> Result<()> {
+    let mut glyph = font.glyph_mut(&old.name)?;
+    for layer in glyph.layers.iter_mut().filter(|l| which(l)) {
+        if let Some(old_layer) = old.layers.iter().find(|l| l.id == layer.id) {
+            *layer = old_layer.clone();
+            told.done.put_back(&old.name, &old_layer.id);
+        }
+    }
+    Ok(())
+}
+
+/// Refuses a merge that a lock kept from `held`, layers by glyph, when one glyph was asked for; else lists them as skipped.
+fn leave_held(p: &Params, single: bool, out: &mut Outcome, held: Vec<(String, String)>) -> Result<()> {
+    if single && !held.is_empty() {
+        return Err(p.bad(LOCKED_PATH));
+    }
+    let at: HashSet<(&str, &str)> = held.iter().map(|(glyph, layer)| (glyph.as_str(), layer.as_str())).collect();
+    let names: HashSet<&str> = at.iter().map(|(glyph, _)| *glyph).collect();
+    out.glyphs.retain(|name| !names.contains(name.as_str()));
+    // A layer that was skipped for another reason stands there once.
+    out.skipped.retain(|entry| {
+        let text = |key: &str| entry.get(key).and_then(Value::as_str);
+        !text("glyph").zip(text("layer")).is_some_and(|entry| at.contains(&entry))
+    });
+    for (glyph, layer) in &held {
+        out.skip(glyph, Some(layer.as_str()), LOCKED_PATH);
+    }
+    Ok(())
+}
+
 /// Runs `op` on the addressed layers and returns `{glyphs, skipped, selection?}`. `op` gets the
 /// layer, the side, and the target object when one glyph is addressed with `glyph`; it returns
 /// what to select (`None`: nothing to do), or why it leaves the layer alone. `lists` are the
@@ -703,6 +973,7 @@ fn run_layers(
     lists: &[&str],
     op: impl Fn(&mut Layer, LayerSide, Option<&Targets>) -> Op<Option<Picked>>,
 ) -> Result<Value> {
+    let was = asks_for_locks(p)?.then(|| s.doc().map(|doc| Arc::clone(&doc.font))).transpose()?;
     match form(p, s.font()?)? {
         Form::One(t) => {
             takes_only(p, &t, lists)?;
@@ -716,6 +987,11 @@ fn run_layers(
                     op(l, t.side, Some(&t)).map_err(|m| p.bad(m))
                 })?;
                 note_merged(told, picked.as_ref());
+                if let (Some(was), Some(picked)) = (&was, &picked) {
+                    let merge = Merge::new(p, was, t.side, Some((picked.took.as_slice(), picked.shapes.as_slice())));
+                    let held = keep_locked(font, told, &merge, std::slice::from_ref(&t.glyph), |l| l.id == layer)?;
+                    leave_held(p, true, &mut Outcome::default(), held)?;
+                }
                 Ok(picked)
             })?;
             let selection = selection_json(p, &t, &layer, picked);
@@ -724,14 +1000,20 @@ fn run_layers(
         Form::Many(scope) => {
             let single = scope.single;
             let out = s.edit_told(label, |font, told| {
-                each_layer(font, &scope, p.command(), |_, layer| match op(layer, LayerSide::Foreground, None) {
+                let mut out = each_layer(font, &scope, p.command(), |_, layer| match op(layer, LayerSide::Foreground, None) {
                     Ok(picked) => {
                         note_merged(told, picked.as_ref());
                         Ok(None)
                     }
                     Err(why) if single => Err(p.bad(why)),
                     Err(why) => Ok(Some(why)),
-                })
+                })?;
+                if let Some(was) = &was {
+                    let merge = Merge::new(p, was, LayerSide::Foreground, None);
+                    let held = keep_locked(font, told, &merge, &scope.glyphs, |l| scope.layers.contains(&l.id))?;
+                    leave_held(p, single, &mut out, held)?;
+                }
+                Ok(out)
             })?;
             Ok(out.to_json())
         }
@@ -795,8 +1077,9 @@ fn run_all_masters(
     op: impl Fn(&mut Layer, LayerSide, Option<&Targets>) -> Op<Option<Picked>>,
 ) -> Result<Value> {
     let (glyphs, single) = all_masters_glyphs(p, s.font()?)?;
+    let was = asks_for_locks(p)?.then(|| s.doc().map(|doc| Arc::clone(&doc.font))).transpose()?;
     let out = s.edit_told(label, |font, told| {
-        each_glyph(font, &glyphs, single, which, |name, layers, out| {
+        let mut out = each_glyph(font, &glyphs, single, which, |name, layers, out| {
             let mut changed = false;
             for layer in layers {
                 match op(layer, LayerSide::Foreground, None) {
@@ -808,7 +1091,12 @@ fn run_all_masters(
                 }
             }
             Ok(changed)
-        })
+        })?;
+        if let Some(was) = &was {
+            let held = keep_locked(font, told, &Merge::new(p, was, LayerSide::Foreground, None), &glyphs, which)?;
+            leave_held(p, single, &mut out, held)?;
+        }
+        Ok(out)
     })?;
     Ok(out.to_json())
 }
