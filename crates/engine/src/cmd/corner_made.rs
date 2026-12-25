@@ -176,7 +176,7 @@ impl Pair {
                 return None;
             }
             let numbers: Vec<f64> = items.iter().map(amount).collect::<Option<_>>()?;
-            Some(numbers.chunks_exact(2).filter_map(|pair| if let [x, y] = pair { Some(Vec2::new(*x, *y)) } else { None }).collect())
+            Some(numbers.as_chunks::<2>().0.iter().map(|[x, y]| Vec2::new(*x, *y)).collect())
         };
         let [now, was] = value.as_array()?.items.as_slice() else { return None };
         Some(Pair { now: points(now)?, was: points(was)? })

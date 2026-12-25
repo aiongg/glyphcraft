@@ -283,9 +283,9 @@ impl<'a> Measure<'a> {
     }
 }
 
-/// Whether two glyphs, in logical order, join: their names end in the forms that connect.
 const JOINED: &str = "the two letters join";
 
+/// Whether two glyphs, in logical order, join: their names end in the forms that connect.
 fn join(first: &str, second: &str) -> bool {
     let ends = |name: &str, forms: [&str; 2]| name.split('.').skip(1).any(|part| forms.contains(&part));
     ends(first, ["init", "medi"]) && ends(second, ["medi", "fina"])
@@ -382,9 +382,18 @@ struct Place {
     previous: Option<f64>,
 }
 
-/// No pair asked for here names two glyphs, which are known to join or not by their own names.
-fn groups_only(place: &Place) -> bool {
-    !place.asked.iter().any(|pair| matches!(pair, (Side::Glyph(_), Side::Glyph(_))))
+impl Place {
+    /// The two glyphs to measure on, given the members that stand for the sides: where those join, the first two glyphs
+    /// asked for by name, which don't ([`Members::refused`]). `None` when there are only joined ones.
+    fn measured_on(&self, first: String, second: String) -> Option<(String, String)> {
+        if !join(&first, &second) {
+            return Some((first, second));
+        }
+        self.asked.iter().find_map(|pair| match pair {
+            (Side::Glyph(f), Side::Glyph(s)) => Some((f.clone(), s.clone())),
+            _ => None,
+        })
+    }
 }
 
 /// The stored pairs `asked` comes to in one master, in the order asked.
@@ -477,13 +486,16 @@ pub(in crate::cmd) fn auto_kern(s: &mut Session, v: &Value) -> Result<Value> {
                 skipped.push(pair_skip(first, second, id, "a group of the pair has no members"));
                 continue;
             };
+            let Some((f, sd)) = place.measured_on(f, sd) else {
+                skipped.push(pair_skip(first, second, id, JOINED));
+                continue;
+            };
             let (left, right) = if direction == Direction::Rtl { (&sd, &f) } else { (&f, &sd) };
             let (Some(a), Some(b)) = (members.kind(left), members.kind(right)) else {
                 skipped.push(pair_skip(first, second, id, "the pair names a glyph the font does not have"));
                 continue;
             };
-            let refused = a.refused.or(b.refused).or_else(|| (groups_only(&place) && join(&f, &sd)).then_some(JOINED));
-            if let Some(reason) = refused {
+            if let Some(reason) = a.refused.or(b.refused) {
                 skipped.push(pair_skip(first, second, id, reason));
                 continue;
             }

@@ -8,13 +8,15 @@
 //! - [`end_at_masters`], for an edit that removes masters, ends each axis at the masters that stay: the
 //!   points of the Axis Mappings beyond them go, a stated range gets smaller, and the static styles that
 //!   lie beyond now are switched off for export. No style is deleted;
-//! - [`set_ends`] does the same for a minimum or maximum somebody types;
+//! - [`set_ends`] does the same for a minimum or maximum somebody types, also where the masters go on past it;
 //! - [`go_on_to_masters`], for every edit, has an axis that ended at the last master go on to one that is
 //!   placed further out, by the user values the styles there state. The styles stay switched off:
 //!   [`reached_again`] names them, for whoever asks the person.
 //!
-//! What lay beyond the masters before the edit stays as it was: a source may extrapolate on purpose.
+//! What lay beyond the masters before one is removed, or past the axis before its end is typed, stays as it was: a
+//! source may extrapolate on purpose.
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use glyphcraft_model::axes::{self, Mapping, drawn_span};
@@ -150,12 +152,33 @@ fn exported_beyond(font: &Font) -> Vec<usize> {
     exported.into_iter().zip(beyond).filter(|(_, axes)| !axes.is_empty()).map(|(i, _)| i).collect()
 }
 
-/// Switches off the exported styles beyond the masters that were not beyond them in `before`, which has the
-/// same styles.
-fn switch_off(font: &mut Font, before: &Font) -> Vec<usize> {
-    let mut off = exported_beyond(font);
+/// The exported static styles past an end of axis `i`, whether or not a master is drawn there.
+fn exported_past_ends(font: &Font, i: usize) -> Vec<usize> {
+    let Some(axis) = font.axes.get(i) else { return Vec::new() };
+    let (styles, designs): (Vec<usize>, Vec<f64>) = font
+        .instances
+        .iter()
+        .enumerate()
+        .filter(|(_, inst)| inst.exports && is_static(inst))
+        .map(|(at, inst)| (at, axes::design_value(&inst.location, i)))
+        .unzip();
+    let own = axes::mapping_parameter(font, &axis.tag).is_some_and(|points| !points.is_empty());
+    let (values, low, high) = if own || axis.range.is_some() {
+        let range = axes::range(font, i);
+        (axes::stated_range_values(font, i, designs), range.minimum, range.maximum)
+    } else {
+        // The map follows from the masters and styles: it ends at its outermost design coordinates.
+        let map = axes::mapping(font, i);
+        let (low, high) = map.pairs().iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), (_, d)| (lo.min(*d), hi.max(*d)));
+        (designs, low, high)
+    };
+    styles.into_iter().zip(values).filter(|(_, v)| *v < low - SAME_PLACE || *v > high + SAME_PLACE).map(|(at, _)| at).collect()
+}
+
+/// Switches off the styles `off` of `font` but for those in `already`, and says which these are.
+fn switch_off(font: &mut Font, mut off: Vec<usize>, already: impl FnOnce() -> Vec<usize>) -> Vec<usize> {
     if !off.is_empty() {
-        let already = exported_beyond(before);
+        let already: BTreeSet<usize> = already().into_iter().collect();
         off.retain(|i| !already.contains(i));
     }
     if !off.is_empty() {
@@ -219,7 +242,8 @@ pub fn end_at_masters(font: &mut Font, before: &Font) -> Reach {
         }
         cut_stated_maps(font, i, low, high);
     }
-    let off = switch_off(font, before);
+    let beyond = exported_beyond(font);
+    let off = switch_off(font, beyond, || exported_beyond(before));
     // A map that comes from the exported styles has fewer of them to come from. Where it would give the places
     // that stay other user values, the values they had are written down.
     for (i, low, high) in derived {
@@ -240,7 +264,8 @@ pub fn end_at_masters(font: &mut Font, before: &Font) -> Reach {
 enum Hold {
     /// It stands at the last master: up to the point beside it, it stays there and only gets the new number.
     Place,
-    /// It goes past the last master: every number inside it cuts the map.
+    /// It goes past the last master, or the axis has no map and its numbers are design coordinates: every number
+    /// inside it cuts the axis.
     Line,
     /// The stated range ends elsewhere than the map, which gives way only where the range ends inside it.
     Neither,
@@ -273,9 +298,10 @@ fn with_end(mut points: Vec<Point>, low: bool, to: f64, hold: Hold) -> Vec<Point
     points
 }
 
-/// Has axis `i` begin at the user value `minimum` and end at `maximum`, where these are given, and switches off
-/// the styles that lie beyond the axis then. Refuses an axis with a list of values, a number that is no usable
-/// one, a minimum that is not under the maximum, and an end that would leave out the place the font starts from.
+/// Has axis `i` begin at the user value `minimum` and end at `maximum`, where these are given, and switches off the
+/// styles that lie beyond the axis then and did not before. Refuses an axis with a list of values, a number that is
+/// no usable one, a minimum that is not under the maximum, and an end that would leave out the place the font
+/// starts from.
 pub fn set_ends(font: &mut Font, i: usize, minimum: Option<f64>, maximum: Option<f64>) -> Result<Reach, InterpError> {
     let axis = font.axes.get(i).ok_or_else(|| InterpError::UnknownAxis(format!("number {}", i + 1)))?;
     let (tag, stated) = (axis.tag.clone(), axis.range);
@@ -323,7 +349,7 @@ pub fn set_ends(font: &mut Font, i: usize, minimum: Option<f64>, maximum: Option
         let within = |d: f64| drawn_span(font, i).is_some_and(|(a, b)| (a - SAME_PLACE..=b + SAME_PLACE).contains(&d));
         let hold = match end {
             Some(p) if stated.is_some() && (p.0 - old).abs() > SAME_PLACE => Hold::Neither,
-            Some(p) if !within(p.1) => Hold::Line,
+            Some(p) if !within(p.1) || (own.is_none() && stated.is_some()) => Hold::Line,
             _ => Hold::Place,
         };
         points = with_end(points, is_low, to, hold);
@@ -340,7 +366,8 @@ pub fn set_ends(font: &mut Font, i: usize, minimum: Option<f64>, maximum: Option
     {
         axis.range = Some(AxisRange { minimum: low, default: r.default.max(low).min(high), maximum: high });
     }
-    let off = switch_off(font, &before);
+    let past = exported_past_ends(font, i);
+    let off = switch_off(font, past, || exported_past_ends(&before, i));
     Ok(told(font, &before, off))
 }
 

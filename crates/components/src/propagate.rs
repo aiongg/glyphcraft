@@ -83,10 +83,11 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 use glyphcraft_glyphdata::{Category, GlyphData, SubCategory};
-use glyphcraft_model::pinned::{LocationSources, intermediate_location, is_outline_layer};
+use glyphcraft_model::pinned::{LocationSources, intermediate_location, is_outline_layer, is_redirected};
 use glyphcraft_model::{Anchor, Axis, Component, Font, FontInfo, Glyph, Layer, Master, Shape, param_flag, smart};
 
 use crate::align::in_range;
+use crate::auto_layer::{NO_ANCHORS, set_layer_recipe};
 use crate::{ComponentsError, MAX_ANCHOR_NAME_LEN, MAX_COMPONENT_DEPTH, MAX_LAYER_ANCHORS, MAX_LAYER_COMPONENTS};
 
 /// The font custom parameter that turns propagation off when its checkbox is off.
@@ -267,6 +268,36 @@ pub fn effective_anchors_of_layers(font: &Font, data: Option<&GlyphData>, wanted
         });
     }
     LayerAnchors { anchors, failed: run.failed }
+}
+
+/// Whether a layer of `glyph` has a smart component or one that is drawn from another layer than its own master's. Such a
+/// component needs the layers of its base glyph, and a font at one location has only one of each glyph.
+pub fn needs_layers(font: &Font, glyph: &Glyph) -> bool {
+    let is_smart = |c: &Component| font.glyph(&c.glyph).is_some_and(|base| !base.info.parts.is_empty());
+    let needs = |l: &Layer, s: &Shape| matches!(s, Shape::Component(c) if is_smart(c) || is_redirected(font, c, l));
+    glyph.layers.iter().any(|l| l.shapes.iter().any(|s| needs(l, s)))
+}
+
+/// Gives the layers of the glyphs `hosts` in `to` the effective anchors they have in `font`, for a font that is
+/// interpolated: at one location the components that [`needs_layers`] tells of no longer pass on the right ones. The
+/// layers of `to` then take nothing from their components: beside paths, those that are left would give a letter the
+/// `_top` of its accent, say.
+pub fn pass_anchors_on(font: &Font, data: Option<&GlyphData>, to: &mut Font, hosts: &[String]) {
+    let layers = |name: &String| font.glyphs.get(name).map(|g| g.layers.iter().map(|l| (g.name.as_str(), l.id.as_str())));
+    let wanted: Vec<(&str, &str)> = hosts.iter().filter_map(layers).flatten().collect();
+    let found = effective_anchors_of_layers(font, data, &wanted);
+    let own_only = format!("#?{NO_ANCHORS}");
+    for ((name, id), anchors) in wanted.into_iter().zip(found.anchors) {
+        let Ok(mut glyph) = to.glyph_mut(name) else { continue };
+        let Some(layer) = glyph.layers.iter_mut().find(|l| l.id == id) else { continue };
+        let own = std::mem::take(&mut layer.anchors);
+        let placed = |a: EffectiveAnchor| {
+            let known = own.iter().rfind(|o| o.name == a.name).cloned();
+            Anchor { x: a.x, y: a.y, ..known.unwrap_or_else(|| Anchor::new(a.name, a.x, a.y)) }
+        };
+        layer.anchors = anchors.into_iter().map(placed).collect();
+        set_layer_recipe(layer, Some(&own_only));
+    }
 }
 
 /// What [`effective_anchors_of_layers`] works out.

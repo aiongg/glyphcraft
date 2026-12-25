@@ -65,6 +65,20 @@ queries through `Session::query`, which refuses edits.
 
    Keys are `glyphcraft<Panel>.camelCase`: the macro wants `module.camelCase`. Text names no other
    product (`cargo xtask brands`).
+
+   A text can be shown in another language ([decision 0011](decisions/0011-interface-languages.md)) when:
+
+   - it is whole: a value in a sentence is a placeholder (`template "…" = "{name} is locked"`, filled with `fill`), a
+     count is a `count` word (`"{n} glyph" | "{n} glyphs"`). Never join a word and a value with `format!`;
+   - a name from a table of the app or the engine (a command, a check, a setting, a parameter) goes through
+     `Tongue::of(ui).name(…)`, a finished message through `Tongue::of(ui).message(…)`, and the error of a command
+     through `plain_text::refusal(&tongue, …)`. Code without a `Ui` has `app.tongue`;
+   - only what is drawn is translated. A word in a command's parameters, in the `label` of a `command.batch`, in a
+     comparison, in an `Id` or in what the app keeps is the English: `KerningWords::english().pair`;
+   - names out of the font, tags, keys, paths and file formats go through neither.
+
+   Lay out for longer words (German is about a third longer) and from the right (`Env::is_rtl`): start and end, never
+   left and right, except on the canvas and where left and right are the font's.
 3. **View model.** In `app/models/<area>.rs`, a `#[derive(PlainData, Clone, Debug, Default, PartialEq)]`
    struct and `pub fn project(model: &mut Tracked<T>, cx: &mut ProjectCx<'_>)`. Write it with
    `models::set(model, value)`, which leaves the revision alone when nothing changed. Add the field to

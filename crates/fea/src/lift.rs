@@ -194,6 +194,8 @@ pub(crate) struct Scope<'a> {
     /// The font's own glyphs, when the code is compiled with those left out too: the rules that need one of
     /// those are listed for it and stay in the code.
     pub(crate) font: Option<&'a GlyphOrder>,
+    /// [`crate::resolve::missing`] of the files.
+    pub(crate) missing: &'static str,
 }
 
 /// Where a variable value of a table block goes.
@@ -513,7 +515,7 @@ fn os2_field<'a>(values: &'a mut Os2Values, keyword: &str) -> Option<&'a mut Opt
 /// the font is made without are listed for [`Scope::font`], or taken out when `order` leaves the glyph out.
 /// Errors name the files as written.
 pub(crate) fn lift(root: &str, files: &Loaded, order: &GlyphOrder, limits: &Limits, scope: Scope) -> Result<Lifted, Vec<Diagnostic>> {
-    let Spliced { files, map, warnings } = crate::splice::splice(root, files, order, limits)?;
+    let Spliced { files, map, warnings } = crate::splice::splice(root, files, order, limits, scope.missing)?;
     let purpose = Purpose { source: false, lookup_per_rule_type: scope.lookup_per_rule_type };
     let mut unlisted = None;
     let cut = match scope.font {
