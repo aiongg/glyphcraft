@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 
 use super::texts::RECORD;
 use crate::app::{APP, GlyphCraftApp};
-use crate::places::testing::{chord, font, go, key, press, steps};
+use crate::places::testing::{chord, font, go, key, press, rect, steps};
 use crate::testing::TestApp;
 
 const MAKE: &str = "glyph.makeAlternate";
@@ -71,14 +71,16 @@ fn a_second_form_switches_off_the_set_that_hides_it() {
     assert_eq!((held(&t).as_str(), line(&t).1), ("h.ss01", vec!["ss01".to_string()]), "undo brings the first one back");
 }
 
-/// Properties keeps the chip on the letter while the form is off.
+/// Properties keeps the chip on the letter while the form is off, in the same place, so that a second press there switches it on.
 #[test]
 fn properties_switches_the_form_off_and_on() {
     let mut t = at("hno");
     make(&mut t);
+    let chip = rect(&mut t, "Stylistic Set 1").center();
     press(&mut t, "Stylistic Set 1");
     t.frames(4);
     assert_eq!((held(&t).as_str(), line(&t).1.len()), ("h", 0));
+    assert!(rect(&mut t, "Stylistic Set 1").contains(chip), "the chip moved away");
     press(&mut t, "Stylistic Set 1");
     t.frames(4);
     assert_eq!((held(&t).as_str(), line(&t).1), ("h.ss01", vec!["ss01".to_string()]));
