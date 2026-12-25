@@ -702,7 +702,7 @@ mod tests {
     use std::collections::BTreeSet;
     use std::sync::Arc;
 
-    use glyphcraft_model::{Axis, Font, Glyph, GlyphTable, Layer, Master, Path, Shape};
+    use glyphcraft_model::{Axis, Font, Glyph, GlyphTable, Layer, Master, Path, PerAxis, Shape};
 
     use super::{LinkKind, MAX_LINES, MAX_LINKED, MAX_PLACED, SegmentState, view};
 
@@ -710,9 +710,11 @@ mod tests {
     /// count for the masters past the list).
     fn font(masters: usize, counts: &[usize]) -> Font {
         let mut f = Font::new("Compat");
-        f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
+        f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
         f.masters = Arc::new(
-            (0..masters).map(|i| Master { id: format!("m{i}"), name: format!("M{i}"), location: vec![i as f64], ..Master::default() }).collect(),
+            (0..masters)
+                .map(|i| Master { id: format!("m{i}"), name: format!("M{i}"), location: PerAxis::as_read(vec![i as f64]), ..Master::default() })
+                .collect(),
         );
         let mut g = Glyph::new("n");
         for i in 0..masters {

@@ -84,7 +84,7 @@ use std::sync::Arc;
 
 use glyphcraft_glyphdata::{Category, GlyphData, SubCategory};
 use glyphcraft_model::pinned::{LocationSources, intermediate_location, is_outline_layer, is_redirected};
-use glyphcraft_model::{Anchor, Axis, Component, Font, FontInfo, Glyph, Layer, Master, Shape, param_flag, smart};
+use glyphcraft_model::{Anchor, Axes, Component, Font, FontInfo, Glyph, Layer, Master, Shape, param_flag, smart};
 
 use crate::align::in_range;
 use crate::{ComponentsError, MAX_ANCHOR_NAME_LEN, MAX_COMPONENT_DEPTH, MAX_LAYER_ANCHORS, MAX_LAYER_COMPONENTS};
@@ -438,7 +438,7 @@ struct CacheEntry {
     glyphs: Vec<(String, Option<Arc<Glyph>>)>,
     info: Arc<FontInfo>,
     /// Intermediate layers read their bases by location, which the axes and masters decide.
-    axes: Arc<Vec<Axis>>,
+    axes: Axes,
     masters: Arc<Vec<Master>>,
     anchors: Arc<[EffectiveAnchor]>,
 }
@@ -446,7 +446,7 @@ struct CacheEntry {
 impl CacheEntry {
     fn is_current(&self, font: &Font) -> bool {
         Arc::ptr_eq(&self.info, &font.info)
-            && Arc::ptr_eq(&self.axes, &font.axes)
+            && self.axes.shares(&font.axes)
             && Arc::ptr_eq(&self.masters, &font.masters)
             && self.glyphs.iter().all(|(name, seen)| match (seen, font.glyphs.get(name)) {
                 (Some(a), Some(b)) => Arc::ptr_eq(a, b),
@@ -953,6 +953,7 @@ pub fn base_read<'g>(font: &Font, base: &'g Glyph, layer: &Layer, c: &Component)
         .info
         .attrs
         .coordinates
+        .in_order(&font.axes)
         .iter()
         .zip(font.axes.iter())
         .filter_map(|(v, axis)| v.filter(|v| v.is_finite()).map(|v| (axis.tag.clone(), v)))

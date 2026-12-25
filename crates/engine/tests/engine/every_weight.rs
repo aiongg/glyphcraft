@@ -6,7 +6,7 @@
 use std::sync::Arc;
 
 use glyphcraft_engine::Session;
-use glyphcraft_model::{Alignment, Anchor, Axis, Component, Font, Glyph, GlyphTable, Layer, Master, Node, NodeKind, Path, Shape};
+use glyphcraft_model::{Alignment, Anchor, Axis, Component, Font, Glyph, GlyphTable, Layer, Master, Node, NodeKind, Path, PerAxis, Shape};
 use serde_json::{Value, json};
 
 const WEIGHTS: [(&str, f64); 2] = [("light", 300.0), ("bold", 340.0)];
@@ -19,8 +19,8 @@ fn run(s: &mut Session, id: &str, p: Value) -> Value {
 /// `beside` of two of them, `held` of the base with the mark on it, each placed by alignment.
 fn session() -> Session {
     let mut f = Font::new("Weights");
-    f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
-    let master = |id: &str, w: f64| Master { id: id.into(), name: id.to_uppercase(), location: vec![w], ..Master::default() };
+    f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
+    let master = |id: &str, w: f64| Master { id: id.into(), name: id.to_uppercase(), location: PerAxis::as_read(vec![w]), ..Master::default() };
     f.masters = Arc::new(vec![master("light", 300.0), master("bold", 700.0)]);
     let glyph = |name: &str, shapes: &dyn Fn(f64) -> Vec<Shape>, anchor: Option<(&str, f64)>, width: &dyn Fn(f64) -> f64| {
         let mut g = Glyph::new(name);

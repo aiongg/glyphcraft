@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use glyphcraft_engine::{EngineError, Session};
-use glyphcraft_model::{Axis, Font, Glyph, GlyphTable, Instance, Layer, Master, Path, Shape};
+use glyphcraft_model::{Axis, Font, Glyph, GlyphTable, Instance, Layer, Master, Path, PerAxis, Shape};
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -27,13 +27,13 @@ fn near(v: &Value, wanted: f64) {
 /// `one` 40 and 90 units high, `space` is empty.
 fn session() -> Session {
     let mut f = Font::new("Stems");
-    f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
+    f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
     let template = f.masters[0].clone();
     f.masters = Arc::new(vec![
-        Master { id: "thin".into(), name: "Thin".into(), location: vec![100.0], ..template.clone() },
-        Master { id: "black".into(), name: "Black".into(), location: vec![900.0], ..template },
+        Master { id: "thin".into(), name: "Thin".into(), location: PerAxis::as_read(vec![100.0]), ..template.clone() },
+        Master { id: "black".into(), name: "Black".into(), location: PerAxis::as_read(vec![900.0]), ..template },
     ]);
-    let style = |name: &str, at: f64| Instance { name: name.into(), location: vec![at], ..Instance::default() };
+    let style = |name: &str, at: f64| Instance { name: name.into(), location: PerAxis::as_read(vec![at]), ..Instance::default() };
     f.instances = Arc::new(vec![style("Light", 300.0), style("Medium", 500.0), style("Bold", 700.0), style("Black", 900.0)]);
     let glyph = |name: &str, thin: Option<Path>, black: Option<Path>| {
         let mut g = Glyph::new(name);
@@ -55,7 +55,7 @@ fn session() -> Session {
 }
 
 fn places(s: &Session) -> Vec<f64> {
-    s.font().unwrap().instances.iter().map(|i| i.location[0]).collect()
+    s.font().unwrap().instances.iter().map(|i| i.location.in_order(&s.font().unwrap().axes)[0]).collect()
 }
 
 #[test]

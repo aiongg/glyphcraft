@@ -15,8 +15,9 @@
 //! outer command decides what its transaction is.
 //!
 //! A locked glyph refuses every edit of its drawing (decision 0004 item 7): [`Session::edit`]
-//! rejects a change to the layers or metrics keys of a glyph that was locked, whichever command
-//! makes it, and [`check_unlocked`] lets a command refuse early with the same message.
+//! rejects a change to the layers or metrics keys of a glyph that was locked, and taking its lock
+//! off, whichever command makes it (`locks`); [`check_unlocked`] lets a command refuse early with
+//! the same message.
 //!
 //! A drag or a dialog preview is one *interaction* ([`Session::begin`], [`Session::preview`],
 //! [`Session::commit`], [`Session::cancel`]): previews run on the snapshot taken at the start
@@ -26,6 +27,7 @@
 pub mod assets;
 pub(crate) mod astray;
 pub mod audit_grade;
+mod base_groups;
 mod carried_on;
 pub mod changes;
 pub mod cmd;
@@ -33,6 +35,7 @@ pub mod color_drawing;
 pub mod crash_reports;
 mod detached;
 pub mod dialog;
+pub mod doc_ref;
 pub mod edit_tabs;
 pub mod events;
 pub(crate) mod export_steps;
@@ -53,8 +56,10 @@ pub mod include_files;
 pub mod interp_cache;
 pub mod io;
 pub mod joined_letters;
+pub mod kept_files;
 pub(crate) mod linked;
 pub mod live_lines;
+pub(crate) mod locks;
 pub mod log;
 pub mod macros;
 pub mod menu_layout;
@@ -77,11 +82,13 @@ pub mod slots;
 pub mod spacing_state;
 pub(crate) mod stated_placement;
 pub mod stem_width;
+pub mod step_names;
 pub mod tabs;
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic)]
 mod tabs_tests;
 pub mod text_session;
+pub mod undo_steps;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod versions;
 pub mod view_state;
@@ -116,7 +123,9 @@ use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::{Font, PropsCache, Renamed};
 pub use glyphcraft_pathops as pathops;
 pub use glyphcraft_plugins as plugins;
+use locks::Lock;
 use serde_json::{Value, json};
+use undo_steps::StepChange;
 
 /// The registered name of the language a name's language tag (`model::LANGUAGES`) stands for: `DEU` is German.
 pub fn language_name(tag: &str) -> Option<&'static str> {
@@ -314,9 +323,23 @@ pub(crate) fn push_undo(
     renames: Arc<[Renamed]>,
     budget: usize,
 ) -> Option<String> {
+    push_numbered(doc, undo_steps::next_number(), label, before, revision, renames, budget)
+}
+
+/// [`push_undo`] for a step that has its number `step` already.
+fn push_numbered(
+    doc: &mut DocState,
+    step: u64,
+    label: Arc<str>,
+    before: Arc<Font>,
+    revision: u64,
+    renames: Arc<[Renamed]>,
+    budget: usize,
+) -> Option<String> {
     let approx_bytes = unshared_bytes(&before, &doc.font).saturating_add(glyph_renames::approx_bytes(&renames));
     let includes = include_files::IncludeTexts::default();
-    doc.history.undo.push(HistoryEntry { label, font: before, path: doc.path.clone(), revision, renames, includes, approx_bytes });
+    doc.history.undo.push(HistoryEntry { step, label, font: before, path: doc.path.clone(), revision, renames, includes, approx_bytes });
+    doc.steps.note(StepChange::Made(step));
     if doc.history.undo.len() > UNDO_LIMIT {
         let extra = doc.history.undo.len() - UNDO_LIMIT;
         doc.history.undo.drain(..extra);
@@ -334,31 +357,6 @@ pub(crate) fn push_undo(
             steps(r, "redo")
         )),
     }
-}
-
-/// The first glyph that was locked in `before` and whose drawing (layers or metrics keys)
-/// differs in `next`. Unlocking, renaming, re-encoding or removing a locked glyph is allowed;
-/// kerning is font data. Only glyphs `next` no longer shares with `before` are looked into.
-fn locked_glyph_changed(next: &Font, before: &Font) -> Option<String> {
-    let (new, old) = (next.glyphs.as_arcs(), before.glyphs.as_arcs());
-    if std::ptr::eq(new, old) {
-        return None;
-    }
-    for (i, g) in new.iter().enumerate() {
-        let was = match old.get(i) {
-            Some(b) if Arc::ptr_eq(b, g) => continue,
-            Some(b) if b.name == g.name => b,
-            _ => match before.glyph(&g.name) {
-                Some(b) if Arc::ptr_eq(b, g) => continue,
-                Some(b) => b,
-                None => continue,
-            },
-        };
-        if was.info.locked && (was.layers != g.layers || was.info.metrics_keys != g.info.metrics_keys) {
-            return Some(was.name.clone());
-        }
-    }
-    None
 }
 
 /// Most labels of each history list `document.inspect` shows; `edit.history` lists more.
@@ -414,6 +412,8 @@ pub(crate) fn unshared_bytes(old: &Font, new: &Font) -> usize {
 /// One undo step: the font as it was before the change.
 #[derive(Clone, Debug)]
 pub struct HistoryEntry {
+    /// The step's number: it keeps it when it is undone and redone, and no other step gets it ([`undo_steps`]).
+    pub step: u64,
     pub label: Arc<str>,
     pub font: Arc<Font>,
     /// Where the document was saved while `font` was current. Its relative image paths start
@@ -481,6 +481,8 @@ pub struct DocState {
     pub id: u64,
     pub font: Arc<Font>,
     pub history: History,
+    /// What happened to the steps of `history` ([`DocState::step_changes`]).
+    pub(crate) steps: undo_steps::StepLog,
     /// Where the document is saved (`None`: never saved).
     pub path: Option<PathBuf>,
     pub title: String,
@@ -491,6 +493,8 @@ pub struct DocState {
     /// The font as it is on disk (for a new document: as it was created). Undoing back to it
     /// makes the document unmodified again.
     pub saved: Arc<Font>,
+    /// The numbers its axes and styles got so far. Undo leaves the count as it is.
+    pub(crate) ids: glyphcraft_model::Ids,
     /// What the file on disk looked like when it was last read or written, so a save notices a
     /// change made by something else in between.
     pub stamp: Option<io::Stamp>,
@@ -648,6 +652,10 @@ pub struct OpenedThrough {
     pub sha256: String,
 }
 
+/// Whether the host runs the command of this id with these parameters itself, on state of its own that the engine does not
+/// have ([`Session::set_host_steps`]).
+pub type HostSteps = fn(&str, &Value) -> bool;
+
 /// The open documents and everything commands act on.
 #[derive(Default)]
 pub struct Session {
@@ -715,6 +723,8 @@ pub struct Session {
     tool_state: view_state::ToolState,
     /// The window's commands that can have a keyboard shortcut ([`shortcuts`]).
     window_commands: Vec<shortcuts::WindowCommand>,
+    /// The steps the host runs itself ([`Session::set_host_steps`]).
+    host_steps: Option<HostSteps>,
     /// What happened: commands run, documents opened, saved and closed, hosts' failures ([`events`]).
     events: events::EventLog,
     /// The undo memory budget of each document, in bytes; `None` is [`UNDO_BYTES`].
@@ -743,10 +753,17 @@ impl Default for TablesInstalled {
 /// A running interaction (see [`Session::begin`]).
 struct Interaction {
     label: Arc<str>,
+    /// The number the undo step gets that a commit makes.
+    step: u64,
     /// The document it edits.
     doc: u64,
     /// The font when it began; every preview starts from it.
     before: Arc<Font>,
+    /// The numbers the axes and styles of the document had got then. Every preview counts on from there, so that a new axis
+    /// has the same number in each of them.
+    ids: glyphcraft_model::Ids,
+    /// How far any of the previews counted.
+    furthest: glyphcraft_model::Ids,
     /// The document's revision then.
     revision: u64,
     /// The last preview that succeeded: what the commit journals.
@@ -854,7 +871,9 @@ impl Session {
     }
 
     /// [`Session::add_document`] for a font already known to be valid.
-    pub(crate) fn push_document(&mut self, font: Font, path: Option<PathBuf>) {
+    pub(crate) fn push_document(&mut self, mut font: Font, path: Option<PathBuf>) {
+        let mut ids = glyphcraft_model::Ids::default();
+        ids.number(&mut font, None);
         let title = match &path {
             Some(p) => p.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default(),
             None => {
@@ -869,7 +888,9 @@ impl Session {
             id: self.next_id,
             saved: font.clone(),
             font,
+            ids,
             history: History::default(),
+            steps: undo_steps::StepLog::default(),
             path,
             title,
             revision: 0,
@@ -901,7 +922,11 @@ impl Session {
         doc.recovered = true;
         doc.set_ext(SavedAs(format));
         (doc.saved, doc.stamp) = match original {
-            Some((font, stamp)) => (Arc::new(font), Some(stamp)),
+            Some((font, stamp)) => {
+                let mut font = doc.ids.of_document(&font, &[&doc.font]).into_owned();
+                doc.ids.number_state(&mut font, &doc.font);
+                (Arc::new(font), Some(stamp))
+            }
             None => (Arc::new(Font::clone(&doc.font)), None),
         };
         if let Some(title) = title {
@@ -934,6 +959,11 @@ impl Session {
     /// text sessions show renamed glyphs under their new names and lose removed ones, and undo goes by the list too;
     /// a rename missing from it counts as a glyph removed and another added.
     pub(crate) fn edit_renaming<T>(&mut self, label: &str, f: impl FnOnce(&mut Font, &mut Vec<Renamed>) -> Result<T>) -> Result<T> {
+        self.edit_with(label, Lock::Stays, f)
+    }
+
+    /// [`Session::edit_renaming`] that says whether the edit may take the lock off a glyph ([`locks`]).
+    pub(crate) fn edit_with<T>(&mut self, label: &str, lock: Lock, f: impl FnOnce(&mut Font, &mut Vec<Renamed>) -> Result<T>) -> Result<T> {
         let i = self.active.filter(|i| *i < self.docs.len()).ok_or(EngineError::NoDocument)?;
         let stamp = self.stamp();
         let budget = self.undo_budget();
@@ -949,7 +979,8 @@ impl Session {
         if next.same_as(&doc.font) {
             return Ok(out);
         }
-        if let Some(name) = locked_glyph_changed(&next, &doc.font) {
+        doc.ids.number(&mut next, Some(&doc.font));
+        if let Some(name) = locks::broken(&next, &doc.font, &renames, lock) {
             return Err(EngineError::Locked(name));
         }
         if let Some(stamp) = stamp
@@ -1032,6 +1063,7 @@ impl Session {
         let steps: Vec<HistoryEntry> = doc.history.undo.drain(keep..).collect();
         for step in steps.iter().rev() {
             doc.includes.swap(&step.includes);
+            doc.steps.note(StepChange::Withdrawn(step.step));
         }
         let Some(first) = steps.into_iter().next() else { return Ok(()) };
         let ufo = glyphcraft_model::is_ufo_family(doc.file_format());
@@ -1055,6 +1087,7 @@ impl Session {
         if let Some(step) = doc.history.undo.last_mut() {
             step.renames = renames.pairs();
             step.includes = includes;
+            doc.steps.note(StepChange::FoldedInto(step.step));
         }
         Ok(())
     }
@@ -1180,6 +1213,15 @@ impl Session {
         self.window_commands = commands;
     }
 
+    /// Tells the session which commands its host runs itself, in place of the engine's. Sent by itself, such a command goes
+    /// to the host; as a step of a batch, macro or script it would run here, and the host would not follow. So a run with
+    /// such a step is refused: before anything runs where the step can be seen by then, else (an earlier step gives it or
+    /// writes its macro, or a script module works it out) when its turn comes, and the run is undone. Without a host that
+    /// says so, every step runs here.
+    pub fn set_host_steps(&mut self, runs: HostSteps) {
+        self.host_steps = Some(runs);
+    }
+
     /// The user's settings, for the app (loading) and for the commands that own reserved ids.
     /// A command that fails after changing them is rolled back with the rest of the session.
     pub fn settings_mut(&mut self) -> &mut settings::UserSettings {
@@ -1293,12 +1335,23 @@ impl Session {
     }
 
     /// The position of the document with this id.
-    pub(crate) fn position_of(&self, id: u64) -> Option<usize> {
+    pub fn position_of(&self, id: u64) -> Option<usize> {
         self.docs.iter().position(|d| d.id == id)
     }
 
     pub(crate) fn docs_mut(&mut self) -> &mut [DocState] {
         &mut self.docs
+    }
+
+    /// Makes the open document `id` the active one, for a host that lets a part of its window read that one while another
+    /// is in front, and returns the id of the one that was active. It is no `document.activate`: nothing is journaled or
+    /// logged, so the host puts the other one back before a command runs. `None`, changing nothing, when `id` is not open
+    /// or no document is active.
+    pub fn lend(&mut self, id: u64) -> Option<u64> {
+        let at = self.position_of(id)?;
+        let was = self.active().map(|doc| doc.id)?;
+        self.active = Some(at);
+        Some(was)
     }
 
     pub(crate) fn set_active(&mut self, i: usize) -> Result<()> {
@@ -1452,19 +1505,28 @@ impl Session {
             // modules are read again, so a step sees what an earlier step installed or removed.
             let _modules = extensions::ModuleScope::enter(&self.extensions);
             self.depth += 1;
+            let files = glyphcraft_format::written::mark();
             let r = (spec.run)(self, params);
             self.depth -= 1;
+            // The next step may read what this one wrote.
+            if glyphcraft_format::written::mark() != files {
+                self.wrote_files();
+            }
             return r;
         }
         self.docs.iter_mut().for_each(|doc| doc.includes.begin_command());
         // Read before the command runs: it may rename or remove what is chosen.
         let marked = (record && spec.journal).then(|| cmd::macro_chosen::mark(self.font().ok()?, &self.extensions, id, params)).flatten();
+        // Named before the command runs too: it may close a font or save it under another name.
+        let named = doc_ref::lasting(&self.docs, id, params);
+        let marked = marked.map(|m| doc_ref::lasting(&self.docs, id, &m).into_owned());
         // Snapshot for rollback. It copies pointers and labels, no glyph data, but it does walk
         // each document's history, so queries (which change nothing) skip it.
         let snapshot = spec.journal.then(|| {
             let view = (self.view_switches, self.tool_state.clone());
             (self.docs.clone(), self.active, self.untitled, self.settings.clone(), self.projects.clone(), view)
         });
+        let macros = self.extensions.macros_revision;
         let _modules = extensions::ModuleScope::enter(&self.extensions);
         self.depth = 1;
         self.renumbered = glyphcraft_hinting::Renumbered::default();
@@ -1473,8 +1535,17 @@ impl Session {
         self.dropped_steps.clear();
         self.elsewhere = false;
         self.note_target(id, params);
-        let (outcome, written) = glyphcraft_format::written::collect(|| guard::catch_panic_in(id, || (spec.run)(self, params)));
+        let files = glyphcraft_format::written::mark();
+        let (outcome, written) = glyphcraft_format::written::collect(|| {
+            guard::catch_panic_in(id, || {
+                cmd::host_steps::look_ahead(self, id, params)?;
+                (spec.run)(self, params)
+            })
+        });
         self.depth = 0;
+        if glyphcraft_format::written::mark() != files {
+            self.wrote_files();
+        }
         let result = match outcome {
             Ok(r) => r
                 .and_then(|v| self.realign_after(id, snapshot.as_ref().map(|s| s.0.as_slice())).map(|upkeep| with_hint_upkeep(v, upkeep)))
@@ -1497,7 +1568,9 @@ impl Session {
             Ok(v)
         });
         if record {
-            let run = extensions::Ran { command: id, params, marked, journal: spec.journal, elsewhere: self.elsewhere };
+            let window = self.host_steps.is_some();
+            let (journal, elsewhere) = (spec.journal, self.elsewhere);
+            let run = extensions::Ran { command: id, params: &named, docs: &self.docs, marked, journal, elsewhere, window };
             if let Some(left_out) = self.extensions.after_command(run, &result) {
                 self.events.error(&left_out);
             }
@@ -1512,11 +1585,7 @@ impl Session {
                     self.events.error(&message);
                 }
                 if spec.journal && record {
-                    self.journal.push((id.to_string(), params.clone()));
-                    if self.journal.len() > JOURNAL_LIMIT {
-                        let extra = self.journal.len() - JOURNAL_LIMIT;
-                        self.journal.drain(..extra);
-                    }
+                    self.keep_in_journal(id, params);
                 }
                 Ok(value)
             }
@@ -1528,8 +1597,21 @@ impl Session {
                     (self.docs, self.active, self.untitled, self.settings, self.projects) = (docs, active, untitled, settings, projects);
                     (self.view_switches, self.tool_state) = view;
                 }
+                if self.extensions.macros_revision != macros {
+                    crate::macros::read_again(&mut self.extensions);
+                }
                 Err(e)
             }
+        }
+    }
+
+    /// The journal holds no tab of the window, whose ids are good for one command.
+    fn keep_in_journal(&mut self, id: &str, params: &Value) {
+        let params = if self.host_steps.is_some() { text_session::without_window_tabs(params).into_owned() } else { params.clone() };
+        self.journal.push((id.to_string(), params));
+        if self.journal.len() > JOURNAL_LIMIT {
+            let extra = self.journal.len() - JOURNAL_LIMIT;
+            self.journal.drain(..extra);
         }
     }
 
@@ -1625,8 +1707,11 @@ impl Session {
         let id = doc.id;
         self.interaction = Some(Interaction {
             label: label.into(),
+            step: undo_steps::next_number(),
             doc: id,
             before: doc.font.clone(),
+            ids: doc.ids,
+            furthest: doc.ids,
             revision: doc.revision,
             last: None,
             renames: Arc::default(),
@@ -1639,6 +1724,12 @@ impl Session {
     /// The label of the running interaction, if one runs.
     pub fn interaction(&self) -> Option<&str> {
         self.interaction.as_ref().map(|i| i.label.as_ref())
+    }
+
+    /// The number of the undo step a commit of the running interaction makes, if one runs. What happens while it is open
+    /// comes after that step.
+    pub fn interaction_step(&self) -> Option<u64> {
+        self.interaction.as_ref().map(|i| i.step)
     }
 
     /// The font the running interaction began from, which cancelling it gives back.
@@ -1658,8 +1749,8 @@ impl Session {
 
     /// [`Session::preview`], for the open dialog too.
     pub(crate) fn preview_now(&mut self, id: &str, params: &Value) -> Result<Value> {
-        let (doc_id, before, label) = match &self.interaction {
-            Some(i) => (i.doc, i.before.clone(), i.label.clone()),
+        let (doc_id, before, ids, label) = match &self.interaction {
+            Some(i) => (i.doc, i.before.clone(), i.ids, i.label.clone()),
             None => return Err(EngineError::Interaction("no interaction is running: begin one first".into())),
         };
         let spec = cmd::registry::lookup(id)?;
@@ -1674,6 +1765,7 @@ impl Session {
         let views = self.docs.get(i).map(DocState::kept_views);
         let doc = self.docs.get_mut(i).ok_or(EngineError::NoDocument)?;
         let (shown, shown_revision) = (std::mem::replace(&mut doc.font, before.clone()), doc.revision);
+        doc.ids = ids;
         let count = self.docs.len();
         // The batch state keeps `edit` from recording undo steps; it is discarded afterwards.
         self.batch = Some(Batch { label: "".into(), before: Vec::new() });
@@ -1689,6 +1781,9 @@ impl Session {
         });
         let renames = self.batch.take().and_then(|b| b.before.into_iter().find(|b| b.doc == doc_id)).map(|b| b.renames.pairs());
         let doc = self.docs.get_mut(i).ok_or(EngineError::NoDocument)?;
+        if let Some(it) = &mut self.interaction {
+            it.furthest.go_on_from(doc.ids);
+        }
         match result {
             Ok(value) => {
                 doc.revision = if Arc::ptr_eq(&doc.font, &shown) { shown_revision } else { next_revision() };
@@ -1756,6 +1851,7 @@ impl Session {
         let stamp = self.stamp();
         let budget = self.undo_budget();
         let doc = self.docs.get_mut(i).ok_or(EngineError::NoDocument)?;
+        doc.ids.go_on_from(it.furthest);
         if Arc::ptr_eq(&doc.font, &it.before) || doc.font.same_as(&it.before) {
             doc.font = it.before;
             return Ok(false);
@@ -1776,21 +1872,24 @@ impl Session {
         }
         text_session::follow_glyphs(doc, &it.before, &it.renames);
         let marked = it.last.as_ref().and_then(|(id, params)| cmd::macro_chosen::mark(&it.before, &self.extensions, id, params));
-        if let Some(dropped) = push_undo(doc, it.label, it.before, it.revision, it.renames, budget) {
+        // The numbers grow along the undo list, also when something else made a step meanwhile.
+        let later = doc.history.undo.last().is_some_and(|newest| newest.step > it.step);
+        let step = if later { undo_steps::next_number() } else { it.step };
+        if let Some(dropped) = push_numbered(doc, step, it.label, it.before, it.revision, it.renames, budget) {
             self.note_dropped(dropped);
         }
         if let Some(entry) = it.last {
             // The interaction counts as one top-level command, its last preview's: the command
             // log and a running macro recording see it once.
-            let run = extensions::Ran { command: &entry.0, params: &entry.1, marked, journal: true, elsewhere: it.elsewhere };
+            let (command, params) = (&entry.0, &entry.1);
+            let named = doc_ref::lasting(&self.docs, command, params);
+            let marked = marked.map(|m| doc_ref::lasting(&self.docs, command, &m).into_owned());
+            let (elsewhere, window) = (it.elsewhere, self.host_steps.is_some());
+            let run = extensions::Ran { command, params: &named, docs: &self.docs, marked, journal: true, elsewhere, window };
             if let Some(left_out) = self.extensions.after_command(run, &Ok(Value::Null)) {
                 self.events.error(&left_out);
             }
-            self.journal.push(entry);
-            if self.journal.len() > JOURNAL_LIMIT {
-                let extra = self.journal.len() - JOURNAL_LIMIT;
-                self.journal.drain(..extra);
-            }
+            self.keep_in_journal(command, params);
         }
         Ok(true)
     }
@@ -1809,11 +1908,12 @@ impl Session {
     pub(crate) fn cancel_now(&mut self) -> Result<()> {
         let it = self.interaction.take().ok_or_else(|| EngineError::Interaction("no interaction is running".into()))?;
         self.events.interaction("cancelled", &it.label, it.doc, serde_json::Map::new());
-        if let Some(doc) = self.position_of(it.doc).and_then(|i| self.docs.get_mut(i))
-            && !Arc::ptr_eq(&doc.font, &it.before)
-        {
-            doc.font = it.before;
-            doc.bump_revision();
+        if let Some(doc) = self.position_of(it.doc).and_then(|i| self.docs.get_mut(i)) {
+            doc.ids.go_on_from(it.furthest);
+            if !Arc::ptr_eq(&doc.font, &it.before) {
+                doc.font = it.before;
+                doc.bump_revision();
+            }
         }
         Ok(())
     }

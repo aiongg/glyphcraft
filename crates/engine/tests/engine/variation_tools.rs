@@ -16,7 +16,9 @@ use glyphcraft_interp::doc_rules::document_rules;
 use glyphcraft_interp::params::{AxisLocationEntry, set_axis_location, set_axis_mappings};
 use glyphcraft_model::axes::{instance_class_value, master_user_value};
 use glyphcraft_model::plist::{Number, Str, Value as Plist};
-use glyphcraft_model::{Axis, AxisRule, Component, Family, Font, Glyph, GlyphTable, Instance, Layer, LocationLabel, Params, Path, Shape, Target};
+use glyphcraft_model::{
+    Axis, AxisRule, Component, Family, Font, Glyph, GlyphTable, Instance, Layer, LocationLabel, Params, Path, PerAxis, Shape, Target,
+};
 use serde_json::{Value, json};
 use skrifa::FontRef;
 use skrifa::raw::TableProvider;
@@ -67,13 +69,13 @@ fn stem(master: &str, stem_right: f64, width: f64) -> Layer {
 /// units wide in Regular and 200 in Bold.
 pub(crate) fn two_masters(regular: f64, bold: f64) -> Font {
     let mut f = Font::new("Vary Sans");
-    f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }]);
+    f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }].into();
     let mut masters = (*f.masters).clone();
-    masters[0].location = vec![regular];
+    masters[0].location = PerAxis::as_read(vec![regular]);
     let mut b = masters[0].clone();
     b.id = "m02".into();
     b.name = "Bold".into();
-    b.location = vec![bold];
+    b.location = PerAxis::as_read(vec![bold]);
     masters.push(b);
     f.masters = Arc::new(masters);
     let mut i = Glyph::new("I");
@@ -113,14 +115,14 @@ fn adjust_by_variation_interpolates_and_extrapolates_a_master_layer() {
 #[test]
 fn set_master_locations_moves_every_source_on_the_axis_through_one_map() {
     let mut f = two_masters(40.0, 160.0);
-    f.instances = Arc::new(vec![Instance { name: "Mid".into(), location: vec![100.0], ..Default::default() }]);
+    f.instances = Arc::new(vec![Instance { name: "Mid".into(), location: PerAxis::as_read(vec![100.0]), ..Default::default() }]);
     let mut glyph = Glyph::clone(f.glyph("I").unwrap());
     let mut brace = stem("m01", 250.0, 350.0);
     brace.id = "brace".into();
-    brace.info.attrs.coordinates = vec![Some(100.0)];
+    brace.info.attrs.coordinates = PerAxis::as_read(vec![Some(100.0)]);
     let mut bracket = stem("m02", 320.0, 400.0);
     bracket.id = "bracket".into();
-    bracket.info.attrs.axis_rules = vec![AxisRule { min: Some(120.0), max: None }];
+    bracket.info.attrs.axis_rules = PerAxis::as_read(vec![AxisRule { min: Some(120.0), max: None }]);
     glyph.layers.extend([brace, bracket]);
     f.glyphs = GlyphTable::from_glyphs(vec![Arc::new(glyph)]);
     let mut s = session(f);
@@ -128,22 +130,22 @@ fn set_master_locations_moves_every_source_on_the_axis_through_one_map() {
     let r = run(&mut s, "font.setMasterLocations", json!({"axis": "wght", "map": [{"from": 160, "to": 900}, {"from": 40, "to": 100}]}));
     assert_eq!((r["masters"].clone(), r["layers"].clone()), (json!(["m01", "m02"]), json!(2)));
     let f = s.font().unwrap();
-    let locations: Vec<f64> = f.masters.iter().map(|m| m.location[0]).collect();
+    let locations: Vec<f64> = f.masters.iter().map(|m| m.location.in_order(&f.axes)[0]).collect();
     assert_eq!(locations, [100.0, 900.0]);
-    assert_eq!(f.instances[0].location, [500.0], "halfway between the masters before and after");
+    assert_eq!(*f.instances[0].location.in_order(&f.axes), [500.0], "halfway between the masters before and after");
     let layers = &f.glyph("I").unwrap().layers;
     let layer = |id: &str| layers.iter().find(|l| l.id == id).unwrap();
-    assert_eq!(layer("brace").info.attrs.coordinates, [Some(500.0)]);
-    let min = layer("bracket").info.attrs.axis_rules[0].min.unwrap();
+    assert_eq!(layer("brace").info.attrs.coordinates, PerAxis::as_read(vec![Some(500.0)]));
+    let min = layer("bracket").info.attrs.axis_rules.in_order(&f.axes)[0].min.unwrap();
     assert!((min - 1900.0 / 3.0).abs() < 1e-9, "the range starts at {min}");
 
     // A list moves only what it names.
     run(&mut s, "font.setMasterLocations", json!({"axis": "Weight", "scale": 2, "masters": ["Bold"]}));
     let f = s.font().unwrap();
-    let locations: Vec<f64> = f.masters.iter().map(|m| m.location[0]).collect();
+    let locations: Vec<f64> = f.masters.iter().map(|m| m.location.in_order(&f.axes)[0]).collect();
     assert_eq!(locations, [100.0, 1800.0]);
-    assert_eq!(f.instances[0].location, [500.0]);
-    assert_eq!(f.glyph("I").unwrap().layers.iter().find(|l| l.id == "brace").unwrap().info.attrs.coordinates, [Some(500.0)]);
+    assert_eq!(*f.instances[0].location.in_order(&f.axes), [500.0]);
+    assert_eq!(f.glyph("I").unwrap().layers.iter().find(|l| l.id == "brace").unwrap().info.attrs.coordinates, PerAxis::as_read(vec![Some(500.0)]));
 
     let e = refused(
         &mut s,
@@ -159,10 +161,11 @@ fn set_master_locations_moves_every_source_on_the_axis_through_one_map() {
 fn set_master_locations_moves_every_other_design_coordinate_of_the_font() {
     let mut f = two_masters(40.0, 160.0);
     let mapping = |regular: f64, bold: f64| set_axis_mappings(&Params::default(), "wght", &[(400.0, regular), (700.0, bold)]).unwrap();
-    let mut mid = Instance { name: "Mid".into(), location: vec![100.0], ..Default::default() };
+    let mut mid = Instance { name: "Mid".into(), location: PerAxis::as_read(vec![100.0]), ..Default::default() };
     mid.params.set("Local Interpolation", Plist::String(Str::new("120; include: I")));
     mid.params.set("InterpolationWeightY", Plist::Number(Number::int(160)));
-    let setting = Instance { kind: Some("variable".into()), location: vec![40.0], params: mapping(40.0, 160.0), ..Default::default() };
+    let setting =
+        Instance { kind: Some("variable".into()), location: PerAxis::as_read(vec![40.0]), params: mapping(40.0, 160.0), ..Default::default() };
     f.instances = Arc::new(vec![mid, setting]);
     let mut pinned = Component::new("I", 0.0, 0.0);
     pinned.set_location(&BTreeMap::from([("wght".to_string(), 100.0)]));
@@ -245,7 +248,7 @@ fn add_variation_copies_a_master_onto_a_new_axis_in_one_undo_step() {
     let f = s.font().unwrap();
     assert_eq!(f.axes.iter().map(|a| a.tag.as_str()).collect::<Vec<_>>(), ["wdth"]);
     let copy = f.master(&id).unwrap();
-    assert_eq!((f.masters[0].location.clone(), copy.location.clone()), (vec![0.0], vec![75.0]));
+    assert_eq!((f.masters[0].location.in_order(&f.axes).into_owned(), copy.location.in_order(&f.axes).into_owned()), (vec![0.0], vec![75.0]));
     assert_eq!(f.metric_pos(copy, "x-height", 0.0), 450.0, "the command ran on the copy");
     assert_eq!(f.metric_pos(&f.masters[0], "x-height", 0.0), 500.0);
     assert!(f.glyphs.iter().all(|g| g.layer(&id).is_some()), "every glyph has a layer for the copy");
@@ -271,8 +274,9 @@ fn add_variation_places_the_other_masters_and_makes_the_copy_a_style() {
     let wdth = json!({"axis": {"tag": "wdth", "name": "Width"}, "start": 100, "location": 75, "name": "Condensed", "style": true});
     run(&mut s, "font.addVariation", wdth.clone());
     let f = s.font().unwrap();
-    assert_eq!(f.masters.iter().map(|m| m.location[1]).collect::<Vec<_>>(), [100.0, 75.0, 100.0]);
-    let styles: Vec<_> = f.instances.iter().map(|i| (i.name.as_str(), i.location.clone(), instance_class_value(i, "wght"))).collect();
+    assert_eq!(f.masters.iter().map(|m| m.location.in_order(&f.axes)[1]).collect::<Vec<_>>(), [100.0, 75.0, 100.0]);
+    let styles: Vec<_> =
+        f.instances.iter().map(|i| (i.name.as_str(), i.location.in_order(&f.axes).into_owned(), instance_class_value(i, "wght"))).collect();
     assert_eq!(styles, [("Regular", vec![40.0, 100.0], 350.0), ("Condensed", vec![40.0, 75.0], 350.0)]);
     assert_eq!(instance_class_value(&f.instances[1], "wdth"), 75.0);
     assert_eq!(s.doc().unwrap().history.undo.len(), undo + 1);
@@ -431,13 +435,13 @@ fn special_layers_of_merged_fonts_follow_the_new_axes() {
     // Light has two axes in another order than the merged font, which has Weight only.
     let mut light = static_font("Light", 300, 160.0, 260.0);
     let axis = |name: &str, tag: &str| Axis { name: name.into(), tag: tag.into(), ..Default::default() };
-    light.axes = Arc::new(vec![axis("Width", "wdth"), axis("Weight", "wght")]);
-    Arc::make_mut(&mut light.masters)[0].location = vec![100.0, 300.0];
+    light.axes = vec![axis("Width", "wdth"), axis("Weight", "wght")].into();
+    Arc::make_mut(&mut light.masters)[0].location = PerAxis::as_read(vec![100.0, 300.0]);
     let layer = |id: &str, coordinates: &[Option<f64>], rules: &[(Option<f64>, Option<f64>)]| {
         let mut l = stem("m01", 200.0, 300.0);
         l.id = id.into();
-        l.info.attrs.coordinates = coordinates.to_vec();
-        l.info.attrs.axis_rules = rules.iter().map(|&(min, max)| AxisRule { min, max }).collect();
+        l.info.attrs.coordinates = PerAxis::as_read(coordinates.to_vec());
+        l.info.attrs.axis_rules = PerAxis::as_read(rules.iter().map(|&(min, max)| AxisRule { min, max }).collect());
         l
     };
     let mut drawn = layer("drawn", &[None, Some(600.0)], &[]);
@@ -461,7 +465,7 @@ fn special_layers_of_merged_fonts_follow_the_new_axes() {
     let i = f.glyph("I").unwrap();
     let attrs = |id: &str| {
         let a = &i.layers.iter().find(|l| l.id == id).unwrap().info.attrs;
-        (a.coordinates.clone(), a.axis_rules.iter().map(|r| (r.min, r.max)).collect::<Vec<_>>())
+        (a.coordinates.in_order(&f.axes).into_owned(), a.axis_rules.in_order(&f.axes).iter().map(|r| (r.min, r.max)).collect::<Vec<_>>())
     };
     assert_eq!(attrs("weight"), (vec![Some(500.0)], vec![]));
     assert_eq!(attrs("both"), (vec![Some(400.0)], vec![]), "at the master's own width");
@@ -477,8 +481,8 @@ fn special_layers_of_merged_fonts_follow_the_new_axes() {
 
     // On a Weight axis with other coordinates, 130 is no place on the new one.
     let mut other = static_font("Light", 300, 160.0, 260.0);
-    other.axes = Arc::new(vec![axis("Weight", "wght")]);
-    Arc::make_mut(&mut other.masters)[0].location = vec![40.0];
+    other.axes = vec![axis("Weight", "wght")].into();
+    Arc::make_mut(&mut other.masters)[0].location = PerAxis::as_read(vec![40.0]);
     other.glyph_mut("I").unwrap().layers.push(layer("weight", &[Some(130.0)], &[]));
     let merged = merge_fonts(&[("Light".into(), Arc::new(other)), ("Bold".into(), Arc::new(static_font("Bold", 700, 320.0, 420.0)))]).unwrap();
     assert!(merged.glyph("I").unwrap().layers.iter().find(|l| l.id == "weight").unwrap().info.attrs.coordinates.is_empty());
@@ -486,8 +490,8 @@ fn special_layers_of_merged_fonts_follow_the_new_axes() {
     // Both fonts draw 500, and Light draws 700, where Bold is: one drawing is used at a place, the others are backup layers.
     let with = |name: &str, weight: i64, own: &[(&str, f64)]| {
         let mut f = static_font(name, weight, 160.0, 260.0);
-        f.axes = Arc::new(vec![axis("Weight", "wght")]);
-        Arc::make_mut(&mut f.masters)[0].location = vec![weight as f64];
+        f.axes = vec![axis("Weight", "wght")].into();
+        Arc::make_mut(&mut f.masters)[0].location = PerAxis::as_read(vec![weight as f64]);
         f.glyph_mut("I").unwrap().layers.extend(own.iter().map(|(id, at)| layer(id, &[Some(*at)], &[])));
         (name.to_string(), Arc::new(f))
     };
@@ -537,7 +541,7 @@ fn kerning_of_merged_fonts_with_other_groups_keeps_its_values() {
 #[test]
 fn a_merged_font_leaves_the_designspace_of_the_first_font_behind() {
     let mut light = static_font("Light", 300, 160.0, 260.0);
-    light.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }]);
+    light.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }].into();
     let document = "<designspace format=\"5.0\"><axes><axis tag=\"wght\" name=\"Weight\" minimum=\"1\" maximum=\"9\" default=\"1\"/></axes>\
          <rules><rule name=\"heavy\"><conditionset><condition name=\"Weight\" minimum=\"5\"/></conditionset><sub name=\"I\" with=\"space\"/></rule>\
          </rules></designspace>";

@@ -1311,7 +1311,7 @@ pub(crate) fn read_plain(files: &Files) -> Result<(Font, Vec<String>)> {
         units_per_em,
         version_major: r.version_major,
         version_minor: r.version_minor,
-        axes: Arc::default(),
+        axes: Default::default(),
         metrics: Arc::new(metrics),
         stems: Arc::new(stem_defs(stems)),
         numbers: Arc::default(),
@@ -2565,6 +2565,7 @@ pub fn info_losses(font: &Font) -> Vec<String> {
 /// [`info_losses`] for the writer `files` names (not a designspace: see
 /// [`crate::designspace::info_losses`]).
 pub fn info_losses_for(font: &Font, files: FilesFrom) -> Vec<String> {
+    let font = &*font.as_file();
     info_losses_with(font, files, ownkeys::carried(font, files))
 }
 
@@ -2576,9 +2577,12 @@ pub fn info_losses_for(font: &Font, files: FilesFrom) -> Vec<String> {
 /// ([`order_losses_may_differ`]). The others are the same for
 /// both fonts, and so is what our own lib keys bring back, which takes a trial save to find out.
 pub fn info_losses_may_differ(a: &Font, b: &Font, files: FilesFrom) -> bool {
-    let lines = |font: &Font| match files {
-        FilesFrom::Designspace => crate::designspace::info_losses_with(font, None),
-        FilesFrom::Single | FilesFrom::PerMaster => font_losses(font, files, None),
+    let lines = |font: &Font| {
+        let font = &*font.as_file();
+        match files {
+            FilesFrom::Designspace => crate::designspace::info_losses_with(font, None),
+            FilesFrom::Single | FilesFrom::PerMaster => font_losses(font, files, None),
+        }
     };
     lines(a) != lines(b)
 }
@@ -3372,16 +3376,17 @@ pub fn ufo_layer_name(font: &Font, l: &Layer) -> Option<String> {
         // (a version 2 source's, such as `Bold {600}`).
         if font.source.glyphs_version.is_none()
             && let Some(n) = l.info.name.as_deref()
-            && braced_coordinates(n).is_some_and(|c| c.iter().map(|v| Some(*v)).eq(a.coordinates.iter().copied()))
+            && braced_coordinates(n).is_some_and(|c| c.iter().map(|v| Some(*v)).eq(a.coordinates.in_order(&font.axes).iter().copied()))
         {
             return Some(n.to_string());
         }
         let master = font.masters.iter().find(|m| m.id == l.master);
         let parts = a
             .coordinates
+            .in_order(&font.axes)
             .iter()
             .enumerate()
-            .map(|(i, c)| c.or_else(|| master.and_then(|m| m.location.get(i).copied())).map(|v| glif::fmt_number(v, false)))
+            .map(|(i, c)| c.or_else(|| master.and_then(|m| m.location.in_order(&font.axes).get(i).copied())).map(|v| glif::fmt_number(v, false)))
             .collect::<Option<Vec<_>>>()?;
         return Some(format!("{{{}}}", parts.join(", ")));
     }
@@ -3858,6 +3863,7 @@ pub(crate) fn read_from_ufo(master: &Master) -> bool {
 
 /// Writes one master of a document as a UFO of its own, with the document's font-wide values.
 pub fn write_one(font: &Font, master_id: &str) -> Result<Files> {
+    let font = &*font.as_file();
     let turned = glyphcraft_model::alternates::with_pairs_turned(font);
     let font = turned.as_ref().unwrap_or(font);
     let master = font.master(master_id)?;
@@ -3870,6 +3876,7 @@ pub fn write_one(font: &Font, master_id: &str) -> Result<Files> {
 /// [`write_one`] for a UFO that is built from a source, as an instance's is, rather than kept as one:
 /// without GlyphCraft's own lib keys ([`crate::ownkeys`]).
 pub fn write_built(font: &Font, master_id: &str) -> Result<Files> {
+    let font = &*font.as_file();
     let prefix = designspace_file(font, font.master(master_id)?).map(|f| format!("{f}/")).unwrap_or_default();
     let font = &ownkeys::with_merged_kerning(font, master_id);
     let master = font.master(master_id)?;
@@ -3878,6 +3885,7 @@ pub fn write_built(font: &Font, master_id: &str) -> Result<Files> {
 
 /// Writes a document as a single UFO; it must have exactly one master.
 pub fn write(font: &Font) -> Result<Files> {
+    let font = &*font.as_file();
     let turned = glyphcraft_model::alternates::with_pairs_turned(font);
     let font = turned.as_ref().unwrap_or(font);
     let [master] = font.masters.as_slice() else {
@@ -3896,7 +3904,7 @@ pub(crate) fn write_plain(font: &Font) -> Result<Files> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use glyphcraft_model::{Component, Node, NodeKind, Path, Shape, Transform};
+    use glyphcraft_model::{Component, Node, NodeKind, Path, PerAxis, Shape, Transform};
 
     fn s(b: &[u8]) -> &str {
         std::str::from_utf8(b).unwrap()
@@ -4975,7 +4983,7 @@ mod tests {
     fn layered() -> Font {
         use glyphcraft_model::{AxisRule, Background, Guide, Image, PaletteEntry};
         let mut font = Font::new("Layers");
-        Arc::make_mut(&mut font.masters)[0].location = vec![400.0];
+        Arc::make_mut(&mut font.masters)[0].location = PerAxis::as_read(vec![400.0]);
         let mut a = font.glyph_mut("A").unwrap();
         let rect = || Shape::Path(Path::rect(0.0, 0.0, 100.0, 100.0));
         {
@@ -4996,11 +5004,11 @@ mod tests {
         let mut second = other("L2", Some("Backup"));
         second.info.background = Some(Background { shapes: vec![rect()], ..Default::default() });
         let mut brace = other("L3", Some("Apr 1 24"));
-        brace.info.attrs.coordinates = vec![Some(550.0)];
+        brace.info.attrs.coordinates = PerAxis::as_read(vec![Some(550.0)]);
         let mut color = other("L4", None);
         color.info.attrs.color_palette = Some(PaletteEntry::Foreground);
         let mut bracket = other("L5", Some("Alt"));
-        bracket.info.attrs.axis_rules = vec![AxisRule { min: Some(500.0), max: None }];
+        bracket.info.attrs.axis_rules = PerAxis::as_read(vec![AxisRule { min: Some(500.0), max: None }]);
         let unnamed = other("L6", None);
         a.layers.extend([backup, second, brace, color, bracket, unnamed]);
         drop(a);

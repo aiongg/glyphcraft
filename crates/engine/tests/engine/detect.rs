@@ -516,6 +516,35 @@ fn detect_composites_finds_an_attachment_merged_into_the_base() {
     assert_eq!(layer(s.font().unwrap(), "Aogonek").shapes.len(), 2, "one undo step gives the merged paths back");
 }
 
+/// `hmstroke` is `hm` with a bar through both of its stems, merged into one contour. `hm` serves as its base only where it is
+/// not made of two glyphs itself, and whether it was searched before does not matter.
+#[test]
+fn detect_composites_gives_a_merged_glyph_the_same_parts_whatever_was_searched_before() {
+    let stem = |x: f64, height: f64| Shape::Path(Path::rect(x, 0.0, x + 100.0, height));
+    let bar = || Shape::Path(Path::rect(-50.0, 300.0, 350.0, 340.0));
+    let detected = |with_letters: bool, glyphs: Value| {
+        let mut all = vec![
+            ("hm", vec![stem(0.0, 700.0), stem(200.0, 500.0)]),
+            ("bar", vec![bar()]),
+            ("hmstroke", vec![stem(0.0, 700.0), stem(200.0, 500.0), bar()]),
+        ];
+        if with_letters {
+            all.extend([("h", vec![stem(0.0, 700.0)]), ("m", vec![stem(0.0, 500.0)])]);
+        }
+        let mut s = only(all);
+        run(&mut s, "path.removeOverlap", json!({"glyph": "hmstroke"}));
+        assert_eq!(layer(s.font().unwrap(), "hmstroke").shapes.len(), 1, "one contour");
+        run(&mut s, "font.detectComposites", json!({"glyphs": glyphs}));
+        let name = |sh: &Shape| if let Shape::Component(c) = sh { Some(c.glyph.clone()) } else { None };
+        layer(s.font().unwrap(), "hmstroke").shapes.iter().filter_map(name).collect::<Vec<String>>()
+    };
+    let orders = [json!(["hmstroke"]), json!(["hm", "hmstroke"]), json!(["hmstroke", "hm", "bar"])];
+    for glyphs in orders {
+        assert_eq!(detected(false, glyphs.clone()), ["hm", "bar"], "{glyphs}: `hm` is drawn as one");
+        assert_eq!(detected(true, glyphs.clone()), [""; 0], "{glyphs}: `hm` is made of `h` and `m`");
+    }
+}
+
 /// A bar across a stem cuts the stem's sides, so only its two ends survive in the merged
 /// outline; `Lslash` still becomes `L` and the bar. A drawn glyph whose name starts with
 /// another's and that shares most of its nodes (`Lcaron`, an `L` with a longer foot) but is no

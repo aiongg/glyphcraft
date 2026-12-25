@@ -7,6 +7,7 @@
 //! axis. There the outlines and widths are interpolated, while the substitutions, the kerning and the mark positions
 //! are the shown style's, whose font is compiled once and not once per size.
 
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
@@ -154,12 +155,12 @@ fn waterfall(s: &mut Session, v: &Value) -> Result<Value> {
     let (items, cut) = items(&p, &font)?;
     let direction = direction(&p, &font, &items)?;
     let shown = place(&p, &font)?;
-    let values: &[f64] = match &shown {
-        Place::Master(id) => font.masters.iter().find(|m| m.id == *id).map(|m| m.location.as_slice()).unwrap_or_default(),
-        Place::Instance(i) => font.instances.get(*i).map(|i| i.location.as_slice()).unwrap_or_default(),
-        Place::Location(values) => values,
+    let values: Cow<'_, [f64]> = match &shown {
+        Place::Master(id) => font.masters.iter().find(|m| m.id == *id).map(|m| m.location.in_order(&font.axes)).unwrap_or_default(),
+        Place::Instance(i) => font.instances.get(*i).map(|i| i.location.in_order(&font.axes)).unwrap_or_default(),
+        Place::Location(values) => Cow::Borrowed(values),
     };
-    let home: Vec<f64> = (0..font.axes.len()).map(|i| axes::design_value(values, i)).collect();
+    let home: Vec<f64> = (0..font.axes.len()).map(|i| axes::design_value(&values, i)).collect();
     let text = text_of(&p, items.clone())?;
 
     // The shown style's line. Its glyphs, the ones shaping made included, are what the other lines' views hold.

@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use glyphcraft_model::{Anchor, Axis, Component, Font, Glyph, GlyphTable, Layer, Master, Path, Shape};
+use glyphcraft_model::{Anchor, Axis, Component, Font, Glyph, GlyphTable, Layer, Master, Path, PerAxis, Shape};
 
 use crate::align::align_layer;
 use crate::metrics::{derived_metrics, realign, realign_glyphs};
@@ -21,7 +21,7 @@ fn layer(master: &str, width: f64, rect: Option<(f64, f64)>, anchors: &[(&str, f
 
 fn brace(mut l: Layer, id: &str, wght: f64) -> Layer {
     l.id = id.into();
-    l.info.attrs.coordinates = vec![Some(wght)];
+    l.info.attrs.coordinates = PerAxis::as_read(vec![Some(wght)]);
     l
 }
 
@@ -43,10 +43,10 @@ fn comps(master: &str, parts: &[&str]) -> Layer {
 /// between its masters; `acutecomb` has none.
 fn font() -> Font {
     let mut f = Font::new("Brace");
-    f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
+    f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
     f.masters = Arc::new(vec![
-        Master { id: "light".into(), name: "Light".into(), location: vec![400.0], ..Master::default() },
-        Master { id: "bold".into(), name: "Bold".into(), location: vec![900.0], ..Master::default() },
+        Master { id: "light".into(), name: "Light".into(), location: PerAxis::as_read(vec![400.0]), ..Master::default() },
+        Master { id: "bold".into(), name: "Bold".into(), location: PerAxis::as_read(vec![900.0]), ..Master::default() },
     ]);
     let a = glyph(
         "A",
@@ -194,7 +194,7 @@ fn a_moved_master_moves_only_intermediate_layers() {
     let mut f = realign_glyphs(f, &all).unwrap();
     f.glyphs.get_mut("Aalt").unwrap().layers[0].width = 999.0;
     let mut new = f.clone();
-    Arc::make_mut(&mut new.masters)[1].location = vec![800.0];
+    Arc::make_mut(&mut new.masters)[1].location = PerAxis::as_read(vec![800.0]);
     let out = realign(&f, new).unwrap();
     let width = |id: &str| out.glyph("Aalt").unwrap().layers.iter().find(|l| l.id == id).unwrap().width;
     // Halfway now from A's layer at 500 (500 wide) to its Bold master (600).

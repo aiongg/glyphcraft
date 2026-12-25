@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use glyphcraft_engine::{EngineError, Session};
-use glyphcraft_model::{Axis, Font, Glyph, GlyphTable, Layer, Master, Node, NodeKind, Path, Shape};
+use glyphcraft_model::{Axis, Font, Glyph, GlyphTable, Layer, Master, Node, NodeKind, Path, PerAxis, Shape};
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -40,11 +40,11 @@ fn bow(foot: [(f64, f64); 2], before: (f64, f64), after: (f64, f64), end: [(f64,
 /// divides its handles alike in both, in `slight` it turns by 5 degrees in between, in `kinked` by 7, in `far` by 21.
 fn session() -> Session {
     let mut f = Font::new("Kinks");
-    f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
+    f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
     let template = f.masters[0].clone();
     f.masters = Arc::new(vec![
-        Master { id: "light".into(), name: "Light".into(), location: vec![100.0], ..template.clone() },
-        Master { id: "bold".into(), name: "Bold".into(), location: vec![900.0], ..template },
+        Master { id: "light".into(), name: "Light".into(), location: PerAxis::as_read(vec![100.0]), ..template.clone() },
+        Master { id: "bold".into(), name: "Bold".into(), location: PerAxis::as_read(vec![900.0]), ..template },
     ]);
     let glyph = |name: &str, light: [(f64, f64); 2], bold: [(f64, f64); 2]| {
         let mut g = Glyph::new(name);

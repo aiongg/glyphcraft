@@ -2,6 +2,7 @@
 // Integration tests may unwrap and panic, unlike shipped code (AGENTS.md › Never crash).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
+use glyphcraft_model::PerAxis;
 use std::sync::Arc;
 
 use glyphcraft_engine::Session;
@@ -32,15 +33,16 @@ fn layer(master: &str, id: &str, w: f64) -> Layer {
 /// 500, and an instance stands at 500.
 fn session() -> Session {
     let mut f = Font::new("Sources");
-    f.axes = Arc::new(vec![
+    f.axes = vec![
         Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() },
         Axis { name: "Width".into(), tag: "wdth".into(), ..Axis::default() },
-    ]);
+    ]
+    .into();
     let master = |id: &str, location: [f64; 2]| Master { id: id.into(), name: id.into(), location: location.to_vec(), ..Master::default() };
     f.masters = Arc::new(vec![master("thin", [100.0, 100.0]), master("black", [900.0, 100.0]), master("wide", [100.0, 200.0])]);
-    f.instances = Arc::new(vec![Instance { name: "Medium".into(), location: vec![500.0, 100.0], ..Instance::default() }]);
+    f.instances = Arc::new(vec![Instance { name: "Medium".into(), location: PerAxis::as_read(vec![500.0, 100.0]), ..Instance::default() }]);
     let mut brace = layer("thin", "brace", 280.0);
-    brace.info.attrs.coordinates = vec![Some(500.0), None];
+    brace.info.attrs.coordinates = PerAxis::as_read(vec![Some(500.0), None]);
     let mut e = Glyph::new("e");
     e.layers = vec![layer("thin", "thin", 100.0), layer("black", "black", 300.0), brace, layer("thin", "backup", 1.0)];
     f.glyphs = GlyphTable::from_glyphs(vec![Arc::new(e)]);

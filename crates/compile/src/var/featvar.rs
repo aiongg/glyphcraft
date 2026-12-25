@@ -47,7 +47,7 @@ use glyphcraft_interp::overlay::{Substitutions, overlay_substitutions};
 use glyphcraft_interp::{AxisSpan, Designspace, GlyphSources, MAX_OVERLAY_RECORDS, MAX_OVERLAY_WORK, OverlayRecord, OverlayRule, RegionBox};
 use std::sync::Arc;
 
-use glyphcraft_model::{Font, Glyph, GlyphTable, KernFirst, MasterKerning, Shape};
+use glyphcraft_model::{Font, Glyph, GlyphTable, KernFirst, MasterKerning, PerAxis, Shape};
 use write_fonts::tables::gsub::builders::SingleSubBuilder;
 use write_fonts::tables::gsub::{Gsub, SubstitutionLookup, SubstitutionLookupList};
 use write_fonts::tables::layout::builders::{Builder, LookupBuilder};
@@ -168,13 +168,13 @@ pub const MAX_ALIGN_ROUNDS: usize = 32;
 /// `None` when nothing changes. A glyph that has alternate layers of its own but not
 /// the components' gets a warning.
 pub fn align_alternate_layers(font: &Font, warnings: &mut Vec<String>) -> Result<Option<Font>, CompileError> {
-    type Rules = Vec<glyphcraft_model::AxisRule>;
+    type Rules = PerAxis<glyphcraft_model::AxisRule>;
     // The range lists of a glyph's layers under one master, a master layer with a range among
     // them; a list with every bound empty is the `[]` partner, not a range (`GlyphSources`).
     let ranges_of = |g: &Glyph, master: &str| -> Vec<Rules> {
         g.layers
             .iter()
-            .filter(|l| l.master == master && l.info.attrs.axis_rules.iter().any(|r| r.min.is_some() || r.max.is_some()))
+            .filter(|l| l.master == master && l.info.attrs.axis_rules.values().any(|r| r.min.is_some() || r.max.is_some()))
             .map(|l| l.info.attrs.axis_rules.clone())
             .collect()
     };
@@ -220,7 +220,9 @@ pub fn align_alternate_layers(font: &Font, warnings: &mut Vec<String>) -> Result
         let bound = |v: Option<f64>, open: f64| v.unwrap_or(open);
         for (i, master, mut want) in needed {
             want.sort_by(|a, b| {
-                let key = |r: &Rules| r.iter().map(|x| (bound(x.min, f64::NEG_INFINITY), bound(x.max, f64::INFINITY))).collect::<Vec<_>>();
+                let key = |r: &Rules| {
+                    r.in_order(&font.axes).iter().map(|x| (bound(x.min, f64::NEG_INFINITY), bound(x.max, f64::INFINITY))).collect::<Vec<_>>()
+                };
                 key(a).partial_cmp(&key(b)).unwrap_or(std::cmp::Ordering::Equal)
             });
             let Some(g) = glyphs.get_mut(i) else { continue };
@@ -809,7 +811,7 @@ pub fn build_gsub(variations: &[FeatureVariation], axes: &VarAxes, glyph_order: 
 mod tests {
     use std::sync::Arc;
 
-    use glyphcraft_model::{Axis, AxisRule, Layer, Path, Shape};
+    use glyphcraft_model::{Axis, AxisRule, Layer, Path, PerAxis, Shape};
 
     use super::*;
     use crate::var::VarAxis;
@@ -981,12 +983,12 @@ mod tests {
     /// `b` with one that does not export. Needs the designspace and glyph sources (M9.2, M9.3).
     fn alternate_font() -> Font {
         let mut font = Font::new("Alternates");
-        Arc::make_mut(&mut font.axes).push(Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() });
+        font.axes.edit().push(Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() });
         let mut bold = font.masters[0].clone();
         bold.id = "m02".into();
         bold.name = "Bold".into();
-        bold.location = vec![1000.0];
-        Arc::make_mut(&mut font.masters)[0].location = vec![400.0];
+        bold.location = PerAxis::as_read(vec![1000.0]);
+        Arc::make_mut(&mut font.masters)[0].location = PerAxis::as_read(vec![400.0]);
         Arc::make_mut(&mut font.masters).push(bold);
         let names: Vec<String> = font.glyphs.iter().map(|g| g.name.clone()).collect();
         for n in names {
@@ -1002,7 +1004,7 @@ mod tests {
             for master in ["m01", "m02"] {
                 let mut l = Layer::new(master, 600.0);
                 l.id = format!("{glyph}-{master}-alt");
-                l.info.attrs.axis_rules = vec![AxisRule { min: Some(600.0), max: None }];
+                l.info.attrs.axis_rules = PerAxis::as_read(vec![AxisRule { min: Some(600.0), max: None }]);
                 l.shapes.push(Shape::Path(Path::rect(0.0, 0.0, 10.0, 10.0)));
                 g.layers.push(l);
             }

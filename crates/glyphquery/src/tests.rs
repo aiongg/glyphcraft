@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use glyphcraft_glyphdata::GlyphData;
-use glyphcraft_model::{Annotation, ColorLabel, Component, Extra, Font, Layer, Path, Shape};
+use glyphcraft_model::{Annotation, ColorLabel, Component, Extra, Font, Layer, Path, PerAxis, Shape};
 use serde_json::{Value, json};
 
 use crate::*;
@@ -708,7 +708,7 @@ fn master_compatible_and_special_layer_rules_and_the_incompatible_masters_filter
         let mut e = font.glyph_mut("E").unwrap();
         let mut brace = Layer::new("m01", 600.0);
         brace.id = "brace".into();
-        brace.info.attrs.coordinates.push(Some(400.0));
+        brace.info.attrs.coordinates = PerAxis::as_read(vec![Some(400.0)]);
         e.layers.push(brace);
     }
     let special = with_rules(&font, &data, None, one("hasSpecialLayers", "is", json!(true)));

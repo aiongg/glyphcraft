@@ -64,6 +64,9 @@ pub struct CheckContext {
     pub include_dir: Option<PathBuf>,
     /// The included files changed in the document and not written yet.
     pub include_texts: IncludeTexts,
+    /// Stands for the included files as they were before the check ([`crate::kept_files::IncludesSeen::key`]), for a
+    /// result that is kept.
+    pub includes_key: u64,
 }
 
 impl CheckContext {
@@ -79,6 +82,7 @@ pub fn check_context(s: &Session) -> Result<CheckContext> {
         glyph_data: s.glyph_data_of(doc)?,
         include_dir: doc.path.as_deref().and_then(super::shared::source_feature_dir),
         include_texts: doc.changed_includes().clone(),
+        includes_key: s.includes_seen(doc).key,
     })
 }
 

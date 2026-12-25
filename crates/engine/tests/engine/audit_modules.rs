@@ -86,6 +86,30 @@ fn plugin_kind_check_findings_join_audit_run_and_the_markers() {
     assert!(result(&doc, WIDE).is_none() && result(&doc, TINY).is_some());
 }
 
+/// A module passes in the kept run once all its results are ignored, and stands with them again when they are not.
+#[test]
+fn a_module_of_the_kept_run_passes_with_its_last_result_ignored() {
+    let (mut s, _) = square_doc();
+    install_check(&mut s, "org.test.width", width_findings());
+    let ask = json!({"checks": ["check.plugin.*"], "glyphs": ["A"], "includePassed": true});
+    let mut last = run(&mut s, "audit.run", ask.clone());
+    for ignored in [None, Some(WIDE), Some(TINY)] {
+        if let Some(check) = ignored {
+            let id = result(&last, check).unwrap()["id"].clone();
+            run(&mut s, "audit.ignoreIssue", json!({"result": id}));
+        }
+        let kept = run(&mut s, "audit.results", json!({}));
+        last = run(&mut s, "audit.run", ask.clone());
+        assert_eq!((&kept["checks"], &kept["summary"]["passed"]), (&last["checks"], &last["summary"]["passed"]), "{ignored:?}");
+        assert_eq!(check_entry(&kept, "check.plugin.org.test.width").is_some(), ignored == Some(TINY), "{kept}");
+        assert_eq!(check_entry(&kept, TINY).is_some(), ignored != Some(TINY), "{kept}");
+    }
+    run(&mut s, "edit.undo", json!({}));
+    let kept = run(&mut s, "audit.results", json!({}));
+    assert_eq!(check_entry(&kept, TINY).unwrap()["status"], "fail");
+    assert!(check_entry(&kept, "check.plugin.org.test.width").is_none());
+}
+
 #[test]
 fn plugin_kind_check_removing_the_module_removes_its_checks() {
     let (mut s, _) = square_doc();

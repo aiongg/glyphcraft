@@ -42,7 +42,7 @@ use glyphcraft_model::glyphdata::{Category, GlyphData, validate};
 use glyphcraft_model::plist::Value as PValue;
 use glyphcraft_model::{
     Component, Font, Glyph, Layer, MAX_COORDINATE, MAX_GLYPHS, MAX_NAME_LEN, Master, Metrics, ModelError, NodeKind, Shape, Snippet, Transform,
-    insert_by_sort_key,
+    insert_by_sort_key, metric,
 };
 use glyphcraft_pathops::stem_filters::{self as sf, AdjustStems, ChangeWeight, CounterMode, PositionMap, StemRule, WeightMethod};
 use glyphcraft_pathops::stems::{StemDirection, StemOptions, detect_stems};
@@ -91,7 +91,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Add Subscripts / Superscripts…",
             ["Glyph", "Build"],
             None,
-            "{glyphs?: [names] (default: the figures zero to nine), masters?: [ids] (default: all), suffix: string (a dot is added in front when it has none), feature: tag (four letters, digits or underscores, such as sups, subs, sinf, numr, dnom), scale?: number (default 2/3), stemScale?: number (new stem width ÷ the source's; default 0.75, so the copies look darker than plain scaling makes them), shiftY?: units (default: 450 units per 1000 of the em up for every feature but subs, sinf and dnom; 150 per 1000 down for subs and sinf; 0 for dnom)} makes a scaled and shifted copy of each glyph under the suffixed name and maps each original to its copy in the feature. A glyph built from components takes the width of its base's copy, with its accents centered on it again. The originals stay as they are. The substitutions are appended to a hand-written feature with the tag, added as a new feature, or regenerated when that feature is automatic. One undo step → {glyphs: [made or remade], created: [names], replaced: [names], skipped: [{glyph, master?, reason}], features: [{tag, action, lines}], warnings: [text]}",
+            "{glyphs?: [names] (default: the figures zero to nine), masters?: [ids] (default: all), suffix: string (a dot is added in front when it has none), feature: tag (four letters, digits or underscores, such as sups, subs, sinf, numr, dnom), scale?: number (default 2/3), stemScale?: number (new stem width ÷ the source's; default 0.75, so the copies look darker than plain scaling makes them), shiftY?: units (default: 450 units per 1000 of the em up for every feature but subs, sinf, numr and dnom; 150 per 1000 down for subs and sinf; 0 for dnom; for numr, on each master, what puts the numerators' top at the figures' top: the figures' height × (1 − scale), the height being the top of one, else of seven, else the cap height, and 450 per 1000 up without any of them)} makes a scaled and shifted copy of each glyph under the suffixed name and maps each original to its copy in the feature. A glyph built from components takes the width of its base's copy, with its accents centered on it again. The originals stay as they are. The substitutions are appended to a hand-written feature with the tag, added as a new feature, or regenerated when that feature is automatic. One undo step → {glyphs: [made or remade], created: [names], replaced: [names], skipped: [{glyph, master?, reason}], features: [{tag, action, lines}], warnings: [text]}",
             has_doc,
             add_sub_superscripts
         )
@@ -1128,6 +1128,28 @@ fn add_small_caps(s: &mut Session, v: &Value) -> Result<Value> {
 
 // ── glyph.addSubSuperscripts ────────────────────────────────────────────────────────────────────
 
+/// How high the figures stand on `master`: the top of one, else of seven, which are flat where
+/// round figures overshoot. Those the copies are made from come first, then the same variant of
+/// them as another figure's (`one.lf` beside `six.lf`), then the font's own. Without any, the cap
+/// height.
+fn figure_height(font: &Font, cps: &HashMap<u32, String>, plans: &[Plan], master: &Master) -> Option<f64> {
+    let flat: Vec<&str> = ['1', '7'].iter().filter_map(|c| cps.get(&u32::from(*c))).map(String::as_str).collect();
+    let sources = || plans.iter().map(|pl| pl.source.as_str());
+    let plain = sources().filter(|s| flat.contains(s));
+    let variants = sources().filter(|s| s.split_once('.').is_some_and(|(base, _)| flat.contains(&base)));
+    let beside: Vec<String> =
+        sources().filter_map(|s| s.split_once('.')).flat_map(|(_, end)| flat.iter().map(move |f| format!("{f}.{end}"))).collect();
+    plain
+        .chain(variants)
+        .chain(beside.iter().map(String::as_str))
+        .chain(flat.iter().copied())
+        .filter_map(|name| font.outline(name, &master.id).ok())
+        .filter(|outline| !outline.elements().is_empty())
+        .map(|outline| outline.bounding_box().y1)
+        .chain(font.metric(master, metric::CAP_HEIGHT).map(|m| m.pos))
+        .find(|top| top.is_finite() && *top > 0.0)
+}
+
 fn add_sub_superscripts(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("glyph.addSubSuperscripts", v)?;
     let suffix = suffix(&p, p.str("suffix")?)?;
@@ -1140,14 +1162,14 @@ fn add_sub_superscripts(s: &mut Session, v: &Value) -> Result<Value> {
     let data = s.glyph_data()?;
     let font = s.font()?;
     let em = f64::from(font.units_per_em) / 1000.0;
-    let shift = match p.opt_f64("shiftY")? {
-        Some(y) if in_range(y) => y,
-        Some(y) => return Err(p.bad(format!("`shiftY` must be within ±{MAX_COORDINATE}, got {y}"))),
-        None => match tag {
-            "subs" | "sinf" => DEFAULT_DROP * em,
-            "dnom" => 0.0,
-            _ => DEFAULT_RAISE * em,
-        },
+    let given = match p.opt_f64("shiftY")? {
+        Some(y) if !in_range(y) => return Err(p.bad(format!("`shiftY` must be within ±{MAX_COORDINATE}, got {y}"))),
+        y => y,
+    };
+    let standard = match tag {
+        "subs" | "sinf" => DEFAULT_DROP * em,
+        "dnom" => 0.0,
+        _ => DEFAULT_RAISE * em,
     };
     let names: Vec<String> = match p.opt_glyphs("glyphs", font)? {
         Some(n) => n,
@@ -1191,6 +1213,12 @@ fn add_sub_superscripts(s: &mut Session, v: &Value) -> Result<Value> {
         let lower = lower.unwrap_or(upper);
         check_change(&p, &m.id, upper)?;
         check_change(&p, &m.id, lower)?;
+        // One raise for every numerator of a master: by each figure's own height, old-style ones
+        // would stand at different heights.
+        let shift = given.unwrap_or_else(|| {
+            let figures = (tag == "numr").then(|| figure_height(font, &cps, &plans, m)).flatten();
+            figures.map_or(standard, |height| height * (1.0 - scale))
+        });
         masters_cx.push(MasterCx { id: m.id.clone(), metrics, scale, shift, upper, lower });
     }
     let derived_name = |base: &str| format!("{base}{suffix}");

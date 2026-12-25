@@ -168,7 +168,7 @@ mod tests {
     #![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
 
     use glyphcraft_model::node_width;
-    use glyphcraft_model::{Dimension, Font, Instance, Path, Shape, ShapeAttrs};
+    use glyphcraft_model::{Dimension, Font, Instance, Path, PerAxis, Shape, ShapeAttrs};
 
     use crate::instance::{InterpOptions, instance_font_with_notes, interpolate_layer};
     use crate::sources::GlyphSources;
@@ -188,7 +188,7 @@ mod tests {
         font_with(
             &[("Weight", "wght")],
             vec![master("thin", "Thin", &[100.0]), master("black", "Black", &[900.0])],
-            vec![Instance { name: "I".into(), location: vec![at], ..Instance::default() }],
+            vec![Instance { name: "I".into(), location: PerAxis::as_read(vec![at]), ..Instance::default() }],
             vec![glyph("n", vec![layer("thin", "thin", thin), layer("black", "black", black)])],
         )
     }

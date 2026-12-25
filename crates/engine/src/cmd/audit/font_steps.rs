@@ -147,7 +147,7 @@ pub(super) fn run_steps(s: &mut Session, run: &Run, steps: &Selected, order: &[&
                     let locked = super::super::common::locked_glyphs(&reply);
                     for &glyph in &locked {
                         if left_out.insert(glyph.to_string()) {
-                            report.skip(Some(glyph), None, None, Some(fix), super::super::common::LOCKED);
+                            report.hold("locked", glyph, None, None, Some(fix), super::super::common::LOCKED);
                         }
                     }
                     if command == "glyph.addGlyphs" {

@@ -261,10 +261,10 @@ pub(super) fn column(p: &Params, font: &Font, key: &str) -> Result<String> {
         return Ok(delta_column_key(&values));
     }
     if let Some(i) = font.instances.iter().find(|i| i.name == key || i.id.as_deref() == Some(key)) {
-        return Ok(delta_column_key(&i.location));
+        return Ok(delta_column_key(&i.location.in_order(&font.axes)));
     }
     if let Some(m) = font.masters.iter().find(|m| m.id == key || m.name == key) {
-        return Ok(delta_column_key(&m.location));
+        return Ok(delta_column_key(&m.location.in_order(&font.axes)));
     }
     Err(p.bad(format!("`cells`: the font has no instance or master `{key}`")))
 }
@@ -549,10 +549,10 @@ fn reference_json(auto: bool, index: Option<usize>, names: &[String]) -> Value {
 fn column_names(font: &Font) -> BTreeMap<String, Vec<String>> {
     let mut out: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for i in font.instances.iter() {
-        out.entry(delta_column_key(&i.location)).or_default().push(i.name.clone());
+        out.entry(delta_column_key(&i.location.in_order(&font.axes))).or_default().push(i.name.clone());
     }
     for m in font.masters.iter() {
-        out.entry(delta_column_key(&m.location)).or_default().push(m.name.clone());
+        out.entry(delta_column_key(&m.location.in_order(&font.axes))).or_default().push(m.name.clone());
     }
     out
 }

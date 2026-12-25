@@ -16,7 +16,7 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
 use glyphcraft_format::project::Project as StoredProject;
-use glyphcraft_model::{Font, Instance};
+use glyphcraft_model::{Axes, Axis, Font, Instance, PerAxis};
 use serde_json::{Map, Value, json};
 
 use crate::{EngineError, Result, Session};
@@ -224,10 +224,19 @@ impl Session {
             Some(Value::String(name)) => {
                 let wanted = Path::new(name);
                 let want = canonical(wanted);
-                docs.iter()
-                    .position(|d| d.path.as_deref().is_some_and(|p| p == wanted || (want.is_some() && canonical(p) == want)))
-                    .or_else(|| docs.iter().position(|d| d.title == *name))
-                    .ok_or_else(|| format!("no open project is called or saved as `{name}`"))
+                let saved = docs.iter().position(|d| d.path.as_deref().is_some_and(|p| p == wanted || (want.is_some() && canonical(p) == want)));
+                if let Some(at) = saved {
+                    return Ok(at);
+                }
+                let titled: Vec<usize> = docs.iter().enumerate().filter(|(_, d)| d.title == *name).map(|(i, _)| i).collect();
+                match titled.as_slice() {
+                    [] => Err(format!("no open project is called or saved as `{name}`")),
+                    [at] => Ok(*at),
+                    several => {
+                        let ids: Vec<String> = several.iter().take(8).filter_map(|i| docs.get(*i)).map(|d| d.id.to_string()).collect();
+                        Err(format!("{} open projects are called `{name}`: give the id of one ({})", several.len(), ids.join(", ")))
+                    }
+                }
             }
             Some(other) => Err(format!("`project` is a project id, a path or a title, not {other}")),
         }
@@ -400,7 +409,8 @@ pub fn adopt_axes(data: &mut ProjectData, font: &Font) -> Option<String> {
         return None;
     }
     let from = std::mem::take(&mut data.axes);
-    let base = |k: usize| font.masters.first().and_then(|m| m.location.get(k)).copied().unwrap_or(0.0);
+    let written_for: Axes = from.iter().map(|tag| Axis { tag: tag.clone(), ..Axis::default() }).collect();
+    let base = |k: usize| font.masters.first().and_then(|m| m.location.in_order(&font.axes).get(k).copied()).unwrap_or(0.0);
     let source: Vec<Option<usize>> = to.iter().map(|tag| from.iter().position(|t| t == tag)).collect();
     let moved: Vec<Instance> = data
         .instances
@@ -409,8 +419,9 @@ pub fn adopt_axes(data: &mut ProjectData, font: &Font) -> Option<String> {
             let mut inst = inst.clone();
             // An instance with no coordinates has none on any axis: it stays so.
             if !inst.location.is_empty() {
-                inst.location =
-                    source.iter().enumerate().map(|(k, at)| at.and_then(|f| inst.location.get(f)).copied().unwrap_or_else(|| base(k))).collect();
+                let old = inst.location.in_order(&written_for);
+                let new = source.iter().enumerate().map(|(k, at)| at.and_then(|f| old.get(f)).copied().unwrap_or_else(|| base(k)));
+                inst.location = PerAxis::as_read(new.collect());
             }
             inst
         })

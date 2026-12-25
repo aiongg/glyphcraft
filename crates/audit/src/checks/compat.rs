@@ -33,7 +33,8 @@ pub const MAX_COMPAT_MASTERS: usize = 256;
 /// Most intermediate layers of one glyph taken into the comparison.
 pub(crate) const MAX_INTERMEDIATE_LAYERS: usize = 256;
 /// Most points a contour may have for the start-point and weight tests (they take quadratic
-/// time); larger contours are left out of those two tests.
+/// time); larger contours are left out of those two tests, and the kink test does not ask where
+/// they start.
 pub(crate) const MAX_START_POINT_NODES: usize = 2_000;
 
 pub(crate) const TOLERANCE: Threshold = Threshold {
@@ -54,6 +55,9 @@ const KINK_LENGTH: f64 = 0.002;
 const DEFAULT_KINKINESS: f64 = 0.5;
 /// About the sine of 6°, the kink test's angle tolerance.
 const KINK_T: f64 = 0.1;
+/// A path starts at another node beyond doubt when its start-point score is below this. Of a letter that turns a lot from
+/// one master to the next the right start can score 0.66, and its kinks are real.
+const OTHER_START: f64 = 0.5;
 
 // ---------------------------------------------------------------------------
 // Where the masters sit and which pairs are compared
@@ -73,9 +77,9 @@ impl Space {
                 let (lo, hi) = font
                     .masters
                     .iter()
-                    .map(|m| axes::design_value(&m.location, i))
+                    .map(|m| m.location.design(&font.axes, i))
                     .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), v| (lo.min(v), hi.max(v)));
-                let def = origin.map_or(lo, |m| axes::design_value(&m.location, i));
+                let def = origin.map_or(lo, |m| m.location.design(&font.axes, i));
                 let discrete = font.axes.get(i).is_some_and(|a| !a.values.is_empty());
                 (lo.min(def), def, hi.max(def), discrete)
             })
@@ -131,7 +135,7 @@ fn find_root(root: &[usize], mut i: usize) -> usize {
 
 fn master_tree(font: &Font, space: &Space) -> Tree {
     let n = font.masters.len();
-    let norm: Vec<Vec<f64>> = font.masters.iter().map(|m| space.normalise(|i| axes::design_value(&m.location, i))).collect();
+    let norm: Vec<Vec<f64>> = font.masters.iter().map(|m| space.normalise(|i| m.location.design(&font.axes, i))).collect();
     // Kruskal: the cheapest edges first, edges only between masters on the same discrete values.
     let mut edges = Vec::new();
     for (i, a) in norm.iter().enumerate() {
@@ -220,7 +224,7 @@ pub fn master_graph(font: &Font) -> Option<Vec<ComparedMaster>> {
         let norm = tree.norm.get(i)?;
         let place = |(a, axis): (usize, &glyphcraft_model::Axis)| {
             let discrete = space.axes.get(a).is_some_and(|x| x.3);
-            let value = if discrete { axes::design_value(&master.location, a) } else { norm.get(a).copied().unwrap_or(0.0) };
+            let value = if discrete { master.location.design(&font.axes, a) } else { norm.get(a).copied().unwrap_or(0.0) };
             (discrete || value != 0.0).then(|| (axis.tag.clone(), value))
         };
         Some(ComparedMaster {
@@ -289,7 +293,7 @@ fn participants<'a>(font: &'a Font, glyph: &'a Glyph, tree: &Tree, space: &Space
         let own = masters.iter().find(|m| m.id == layer.master);
         let coords = &layer.info.attrs.coordinates;
         let norm = space.normalise(|i| {
-            coords.get(i).copied().flatten().filter(|v| v.is_finite()).unwrap_or_else(|| own.map_or(0.0, |m| axes::design_value(&m.location, i)))
+            coords.at_place(&font.axes, i).filter(|v| v.is_finite()).unwrap_or_else(|| own.map_or(0.0, |m| m.location.design(&font.axes, i)))
         });
         let parent = (0..master_parts).min_by(|&a, &b| {
             let d = |p: usize| parts.get(p).map_or(f64::INFINITY, |p| dist2(&p.norm, &norm));
@@ -598,7 +602,7 @@ pub(crate) fn masters_share_location(ctx: &SourceCtx<'_>, _: &Params<'_>, sink: 
     let n = font.axes.len().max(1);
     let at = |loc: &dyn Fn(usize) -> f64| (0..n).map(loc).collect::<Vec<f64>>();
     let same = |a: &[f64], b: &[f64]| a.iter().zip(b).all(|(x, y)| (x - y).abs() <= SAME);
-    let locations: Vec<Vec<f64>> = masters.iter().map(|m| at(&|i| axes::design_value(&m.location, i))).collect();
+    let locations: Vec<Vec<f64>> = masters.iter().map(|m| at(&|i| m.location.design(&font.axes, i))).collect();
     for (i, (a, la)) in masters.iter().zip(&locations).enumerate() {
         for (b, lb) in masters.iter().zip(&locations).skip(i + 1) {
             if same(la, lb) {
@@ -623,12 +627,7 @@ pub(crate) fn masters_share_location(ctx: &SourceCtx<'_>, _: &Params<'_>, sink: 
                 let own = masters.iter().find(|m| m.id == l.master);
                 let coords = &l.info.attrs.coordinates;
                 let loc = at(&|i| {
-                    coords
-                        .get(i)
-                        .copied()
-                        .flatten()
-                        .filter(|v| v.is_finite())
-                        .unwrap_or_else(|| own.map_or(0.0, |m| axes::design_value(&m.location, i)))
+                    coords.at_place(&font.axes, i).filter(|v| v.is_finite()).unwrap_or_else(|| own.map_or(0.0, |m| m.location.design(&font.axes, i)))
                 });
                 (l, loc)
             })
@@ -704,7 +703,7 @@ pub(crate) fn instance_outside_axis_range(ctx: &SourceCtx<'_>, _: &Params<'_>, s
         .map(|i| {
             font.masters
                 .iter()
-                .map(|m| axes::design_value(&m.location, i))
+                .map(|m| m.location.design(&font.axes, i))
                 .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), v| (lo.min(v), hi.max(v)))
         })
         .collect();
@@ -719,7 +718,7 @@ pub(crate) fn instance_outside_axis_range(ctx: &SourceCtx<'_>, _: &Params<'_>, s
                     .iter()
                     .enumerate()
                     .filter(|&(i, &(lo, hi))| {
-                        let v = axes::design_value(&inst.location, i);
+                        let v = inst.location.design(&font.axes, i);
                         lo <= hi && (v < lo || v > hi)
                     })
                     .map(|(i, _)| i)
@@ -729,7 +728,7 @@ pub(crate) fn instance_outside_axis_range(ctx: &SourceCtx<'_>, _: &Params<'_>, s
     });
     for (i, (axis, &(lo, hi))) in font.axes.iter().zip(&ranges).enumerate() {
         for (inst, _) in exported.iter().zip(&beyond).filter(|(_, axes)| axes.contains(&i)).filter_map(|(&k, a)| Some((font.instances.get(k)?, a))) {
-            let v = axes::design_value(&inst.location, i);
+            let v = inst.location.design(&font.axes, i);
             let place = Location { instance: Some(inst.name.clone()), axis: Some(axis.tag.clone()), ..Location::default() };
             let message = if v < lo || v > hi {
                 format!(
@@ -1027,7 +1026,8 @@ pub(crate) const MAX_COMPAT_GLYPH_WORK: u64 = 250_000_000;
 
 /// An upper estimate of the heuristic tests' work on `parts`: the isomorphisms of every contour
 /// (quadratic in its points), and per compared pair the four contour-order matchings (cubic in
-/// the contours) and the start-point costs (quadratic in the points).
+/// the contours) and the start-point costs (quadratic in the points). The kink test asks for these once more of a path with
+/// corners, which is not counted.
 fn comparison_work(parts: &[Part<'_>]) -> u64 {
     let items = |layer: &Layer| layer.shapes.iter().filter(|s| matches!(s, Shape::Path(_) | Shape::Component(_))).count() as u64;
     let squares = |layer: &Layer| {
@@ -1129,6 +1129,16 @@ fn prepare<'a>(audit: &'a crate::AuditContext<'a>, glyph: &'a Glyph) -> Result<O
     Ok(Some(prep))
 }
 
+/// The segments of the contour halfway between two. `None` when there is none, because they run opposite ways or their
+/// segments differ in number or kind: no test says anything of what lies between two such contours.
+fn halfway(c0: &Item, c1: &Item) -> Option<Vec<Op>> {
+    let same_way = (c0.green[0] < 0.0) == (c1.green[0] < 0.0);
+    if !same_way || c0.ops.len() != c1.ops.len() {
+        return None;
+    }
+    c0.ops.iter().zip(&c1.ops).map(|(a, b)| a.lerp(*b)).collect()
+}
+
 /// Runs `test` on every compared pair of the glyph's parts.
 fn compare_pairs(font: &Font, prep: &Prepared<'_>, test: Test, tolerance: f64, kinkiness: f64) -> Vec<Found> {
     let mut out = Vec::new();
@@ -1182,11 +1192,7 @@ fn compare_pair(
                 }
                 continue;
             }
-            // The weight tests: the halfway contour of two contours that run the same way.
-            if (c0.green[0] < 0.0) != (c1.green[0] < 0.0) || c0.ops.len() != c1.ops.len() {
-                continue;
-            }
-            let Some(ops) = c0.ops.iter().zip(&c1.ops).map(|(x, y)| x.lerp(*y)).collect::<Option<Vec<Op>>>() else { continue };
+            let Some(ops) = halfway(c0, c1) else { continue };
             let mut mid = Stats::new(c0.start.midpoint(c1.start));
             for op in ops {
                 mid.op(op);
@@ -1214,7 +1220,19 @@ fn compare_pair(
         for ix in 0..g0.len() {
             let Some(j) = matching.get(ix).copied() else { continue };
             let (Some(c0), Some(c1)) = (g0.get(ix), g1.get(j)) else { continue };
-            for (i, score) in kinks(&c0.points, &c1.points, tolerance, kinkiness, threshold) {
+            // Quadratic paths can have the same segments and still list other nodes, as on-curve points may be left out.
+            let same_nodes = c0.points.iter().map(|p| p.1).eq(c1.points.iter().map(|p| p.1));
+            if !same_nodes || halfway(c0, c1).is_none() {
+                continue;
+            }
+            let corners = kinks(&c0.points, &c1.points, tolerance, kinkiness, threshold);
+            // Of a path that starts at another node, the nodes compared are not each other's counterparts. The start-point
+            // test takes quadratic time, so only a path with corners is asked.
+            let start = || start_point(g0, g1, ix, TOLERANCE.default, &matching);
+            if corners.is_empty() || start().is_some_and(|(score, ..)| score < OTHER_START) {
+                continue;
+            }
+            for (i, score) in corners {
                 out.push(found(Test::Kink, Some(j), c1.nodes.get(i).copied(), score));
             }
         }

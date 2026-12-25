@@ -44,6 +44,8 @@ mod cursivy;
 mod cut;
 mod direction;
 mod erase;
+#[cfg(test)]
+mod exact_fill_tests;
 mod extremes;
 pub mod filters;
 pub mod geometry_helpers;

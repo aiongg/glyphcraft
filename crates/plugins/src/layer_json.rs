@@ -59,10 +59,12 @@ pub struct LayerInput {
 }
 
 impl LayerInput {
-    /// The input for `layer` of `glyph` in `font`, without selection or view data. A layer whose
+    /// The input for `layer` of `glyph` in `font`, its place given in the order of the font's axes, without selection or view data. A layer whose
     /// master is missing gets no metrics.
     pub fn from_layer(font: &Font, glyph: &Glyph, layer: &Layer) -> Result<LayerInput> {
-        let layer_json = serde_json::to_value(layer).map_err(|e| Error::Output(format!("layer input: {e}")))?;
+        let mut layer = layer.clone();
+        layer.leave_axes(&font.axes);
+        let layer_json = serde_json::to_value(&layer).map_err(|e| Error::Output(format!("layer input: {e}")))?;
         let mut metrics = BTreeMap::new();
         if let Ok(master) = font.master(&layer.master) {
             for def in font.metrics.iter().filter(|d| d.name.is_none() && d.filter.is_none()) {
