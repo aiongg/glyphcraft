@@ -18,7 +18,9 @@ use crate::app::tongue::Tongue;
 use crate::places::PlaceCx;
 use crate::places::doors::{self, Rows};
 use crate::places::kit::Icon;
-use crate::places::kit::panel::{Choice, HeadIcon, List, MenuRow, Number, Row, RowTurn, Section, Turn, follow, list, long_list, pair, row, switch};
+use crate::places::kit::panel::{
+    Button, Choice, HeadIcon, List, MenuRow, Number, Row, RowTurn, Section, Turn, follow, list, long_list, pair, row, switch,
+};
 use crate::places::make;
 use crate::places::tokens::{Look, part};
 
@@ -279,7 +281,7 @@ impl Shapes {
         if !hung.is_empty() {
             section = section.icon(HeadIcon::new("delete", Icon::Trash, words.delete_shape.as_str()).off(still));
         }
-        let (mut picked, mut ran) = (None, false);
+        let (mut picked, mut ran, mut apart) = (None, false, false);
         let pressed = section.empty(hung.is_empty() && !self.adding).show(ui, cx, |ui, cx| {
             if self.adding {
                 picked = choices(ui, hand.font(), &words);
@@ -287,10 +289,24 @@ impl Shapes {
             for one in &hung {
                 ran |= ui.push_id(one.sort.list, |ui| values(ui, cx, hand, one, still, &words)).inner;
             }
+            if hung.iter().any(|one| one.sort.list == CORNER.list) {
+                let room = crate::places::kit::panel::one(ui);
+                apart = Button::new(words.decompose_shape.as_str()).icon(Icon::Decompose).off(still).show(ui, room).clicked();
+            }
         });
         // What changes a shape selects it.
         if let Some(at) = at.filter(|_| ran && !hand.selection.points.is_empty()) {
             nodes.keep(hand, at);
+        }
+        if apart {
+            // Every master that matches, so that they stay alike.
+            let layers = matched(hand);
+            let steps = layers.iter().filter_map(|layer| {
+                let corners: Vec<usize> =
+                    hung.iter().filter(|one| one.sort.list == CORNER.list).flat_map(|one| there(hand, layer, &one.hints)).collect();
+                (!corners.is_empty()).then(|| step("cornerComponent.decompose", hand.on(&layer.id, &json!({ "corners": corners }))))
+            });
+            cx.edit(batch(NodeWords::english().decompose_shape.as_str(), steps.collect()));
         }
         if let (Some((name, ready)), Some(at)) = (picked, takes) {
             self.adding = false;

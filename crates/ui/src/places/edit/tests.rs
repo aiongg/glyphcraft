@@ -3636,3 +3636,16 @@ fn rotate_with_copy_leaves_the_original() {
     let now = shapes(&t);
     assert_eq!((now.len(), &now[..1]), (2, &before[..]));
 }
+
+/// The menu of Properties folds all its sections and opens them again, those that begin folded too.
+#[test]
+fn properties_folds_and_opens_all_its_sections() {
+    let mut t = edit();
+    // What the window keeps of a section is that it is not as it began.
+    let turned = |t: &TestApp| ["glyph.spacing", "glyph.advanced"].map(|id| t.app.places.as_ref().unwrap().window.is_folded("edit", id));
+    for (row, then) in [("Collapse All Sections", [true, false]), ("Expand All Sections", [false, true])] {
+        press_in_properties(&mut t, "Panel Menu");
+        press(&mut t, row);
+        assert_eq!(turned(&t), then, "{row}");
+    }
+}
