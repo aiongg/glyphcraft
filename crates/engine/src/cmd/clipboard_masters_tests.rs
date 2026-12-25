@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use glyphcraft_model::{Alignment, Anchor, Axis, AxisRule, Component, Glyph, Layer, Node, NodeKind, Path, Shape};
+use glyphcraft_model::{Alignment, Anchor, Axis, AxisRule, Background, Component, Glyph, Guide, Layer, Node, NodeKind, Path, Shape};
 use serde_json::{Value, json};
 
 use super::{MAX_OTHER_PARTS, differs};
@@ -712,5 +712,173 @@ fn a_move_with_others_moves_each_layer_once() {
         let params = json!({"glyph": "n", "layer": layer, "shapes": [1], "dx": 10, "dy": 0, "matchLayers": matching, "others": others});
         assert_eq!(s.execute("selection.move", &params).is_ok(), done, "{params}");
         assert_eq!(*glyph(&s, "n") != *before, done, "{params}");
+    }
+}
+
+/// [`font`] at [`PLACES`] for the copies of a whole n: it is empty in m03, has a kerning group, and on m01 a guide and a background,
+/// and it has a layer between the masters and an alternate.
+fn many_sided() -> Session {
+    let mut s = font(&PLACES);
+    s.edit("many sides", |font| {
+        let mut n = font.glyph_mut("n")?;
+        n.kern_groups.left = Some("n".into());
+        n.layers[2].shapes.clear();
+        n.layers[0].info.guides = vec![Guide { x: 20.0, angle: 90.0, ..Guide::default() }];
+        n.layers[0].info.background = Some(Background { shapes: vec![rectangle(5.0, 5.0, 60.0, 60.0)], ..Background::default() });
+        for (id, by) in [("between", 5.0), ("range", 40.0)] {
+            let mut layer = Layer { id: id.into(), ..drawing(0, by) };
+            match id {
+                "between" => layer.info.attrs.coordinates = vec![Some(150.0)],
+                _ => layer.info.attrs.axis_rules = vec![AxisRule { min: Some(150.0), max: None }],
+            }
+            n.layers.push(layer);
+        }
+        Ok(())
+    })
+    .unwrap();
+    s
+}
+
+/// A glyph copied whole, in Glyphs or in Edit, pastes with `intoGlyph` as its drawing, just as a copy of the drawing that was shown
+/// does which holds what all masters draw there. The width and the kerning groups stay.
+#[test]
+fn a_glyph_copied_whole_pastes_as_its_drawing() {
+    // What was shown, and the copy of the glyph that shows it.
+    let shown = [
+        (json!({"layer": "m01"}), json!({"layer": "m01"})),
+        (json!({"layer": "m02"}), json!({"layer": "m02"})),
+        (json!({"layer": "m01"}), json!({})),
+        (json!({"layer": "m02"}), json!({"master": "m02"})),
+        (json!({"layer": "m01", "side": "background"}), json!({"layer": "m01", "side": "background"})),
+        (json!({"layer": "between"}), json!({"layer": "between"})),
+        (json!({"layer": "range"}), json!({"layer": "range"})),
+    ];
+    let large = || {
+        let mut s = font(&PLACES);
+        s.edit("em", |font| Ok(font.units_per_em = 2000)).unwrap();
+        s
+    };
+    let mut from = many_sided();
+    for (drawing, glyph_at) in shown {
+        let more = |given: &Value, key: &str, value: Value| {
+            let mut params = given.clone();
+            params[key] = value;
+            params
+        };
+        let drawn = more(&more(&drawing, "everyMaster", json!(true)), "glyph", json!("n"));
+        let drawn = from.execute("edit.copy", &drawn).unwrap();
+        let whole = from.execute("edit.copy", &more(&glyph_at, "glyphs", json!(["n"]))).unwrap();
+        assert_eq!(whole["glyphs"], json!(["n"]));
+        if glyph_at.get("layer").is_some() {
+            assert_eq!((&whole["svg"], &whole["glif"]), (&drawn["svg"], &drawn["glif"]), "other apps get what was shown: {drawing}");
+        }
+        // The same font, one with masters at other places, one with a single master, and one with other units per em.
+        for (nth, into) in [many_sided(), font(&[100.0, 200.0, 900.0]), font(&[100.0]), large()].into_iter().enumerate() {
+            let mut into = into;
+            for (name, fill) in [("e", false), ("e", true), ("w", true), ("n", true)] {
+                let case = format!("{drawing} as {glyph_at} into {name} of font {nth}, fillOthers {fill}");
+                let before = glyph(&into, name);
+                let mut paste = |text: &Value| {
+                    let params = on(name, "m01", &json!({"text": text, "fillOthers": fill, "intoGlyph": true}));
+                    let got = every(&mut into, "edit.paste", params);
+                    let after = glyph(&into, name);
+                    into.execute("edit.undo", &json!({})).unwrap();
+                    (got, after)
+                };
+                let (as_drawing, as_glyph) = (paste(&drawn["json"]), paste(&whole["json"]));
+                assert!(as_glyph == as_drawing, "{case}: {:?} and not {:?}", as_glyph.0, as_drawing.0);
+                let after = as_glyph.1;
+                assert!(after.layers[0] != before.layers[0], "{case}");
+                assert_eq!(after.kern_groups, before.kern_groups, "{case}");
+                assert!(after.layers.iter().zip(&before.layers).all(|(now, was)| now.width == was.width), "{case}");
+            }
+        }
+    }
+}
+
+/// Without `intoGlyph` a copied glyph is added to the font, and so are several with it. Text of a glyph that doesn't say where the
+/// masters stand gives its drawing to the layer in hand alone.
+#[test]
+fn copied_glyphs_are_added_unless_a_single_one_is_for_the_glyph() {
+    let mut s = font(&PLACES);
+    let whole = |s: &mut Session, names: Value| s.execute("edit.copy", &json!({"glyphs": names})).unwrap()["json"].clone();
+    let (one, two) = (whole(&mut s, json!(["n"])), whole(&mut s, json!(["n", "o"])));
+    let before = glyph(&s, "e");
+    for (text, into, added) in [(&one, false, vec!["n.001"]), (&two, true, vec!["n.001", "o.001"])] {
+        let pasted = s.execute("edit.paste", &on("e", "m01", &json!({"text": text, "intoGlyph": into}))).unwrap();
+        assert_eq!((&pasted["flavour"], &pasted["glyphs"]), (&json!("glyphs"), &json!(added)));
+        assert!(*glyph(&s, "e") == *before);
+        s.execute("edit.undo", &json!({})).unwrap();
+    }
+    let mut old: Value = serde_json::from_str(one.as_str().unwrap()).unwrap();
+    old.as_object_mut().unwrap().remove("axes");
+    let (_, matched, _) = every(&mut s, "edit.paste", on("e", "m01", &json!({"text": old.to_string(), "intoGlyph": true})));
+    assert!(matched.is_empty());
+    let after = glyph(&s, "e");
+    assert!(after.layers[0].shapes == glyph(&s, "n").layers[0].shapes && after.layers[1..] == before.layers[1..]);
+}
+
+/// An empty glyph is copied whole, with its width. Pasted as a drawing it changes nothing and says why, and so does text from outside
+/// that can't be a drawing. Paste Special takes the width.
+#[test]
+fn an_empty_or_broken_copied_glyph_pastes_no_drawing() {
+    let mut s = font(&PLACES);
+    let copied = s.execute("edit.copy", &json!({"glyphs": ["e"], "layer": "m01"})).unwrap();
+    assert!(copied.get("svg").is_none() && copied.get("glif").is_none(), "{copied}");
+    let whole = s.execute("edit.copy", &json!({"glyphs": ["n"], "layer": "m01"})).unwrap()["json"].clone();
+    let edited = |change: fn(&mut Value)| {
+        let mut value: Value = serde_json::from_str(whole.as_str().unwrap()).unwrap();
+        change(&mut value);
+        json!(value.to_string())
+    };
+    let far = edited(|clip| clip["glyphs"][0]["glyph"]["layers"][0]["anchors"][0]["x"] = json!(1e9));
+    let gone = edited(|clip| clip["activeLayer"] = json!("no such layer"));
+    let before = s.font().unwrap().clone();
+    for (text, why) in [(&copied["json"], "Paste Special"), (&far, "beyond"), (&gone, "Paste Special")] {
+        let refused = s.execute("edit.paste", &on("w", "m01", &json!({"text": text, "intoGlyph": true}))).unwrap_err().to_string();
+        assert!(refused.contains(why), "{refused}");
+        assert!(s.font().unwrap().same_as(&before));
+    }
+    // More axes than a font has are not looked at.
+    let axes = edited(|clip| clip["axes"] = json!(vec!["wght"; 100_000]));
+    let (_, matched, _) = every(&mut s, "edit.paste", on("w", "m01", &json!({"text": axes, "intoGlyph": true})));
+    assert!(matched.is_empty());
+
+    for (params, why) in [
+        (json!({"glyphs": ["n", "o"], "layer": "m01"}), "a single one"),
+        (json!({"glyphs": ["n"], "layer": "m09"}), "no layer"),
+        (json!({"glyphs": ["n"], "layer": "m01", "side": "left"}), "side"),
+    ] {
+        let refused = s.execute("edit.copy", &params).unwrap_err().to_string();
+        assert!(refused.contains(why), "{refused}");
+    }
+
+    s.execute("edit.pasteSpecial", &json!({"mode": "selected", "targets": ["w"], "json": copied["json"]})).unwrap();
+    let w = glyph(&s, "w");
+    assert!(w.layers.iter().all(|layer| layer.shapes.is_empty() && layer.width == 600.0));
+}
+
+/// Paste Special replaces the whole glyph by one copied in Edit, whatever drawing was shown. Content of Active Layer is what was
+/// shown, and a master's layer it goes into stays one.
+#[test]
+fn paste_special_takes_a_glyph_copied_in_edit() {
+    let mut s = many_sided();
+    let n = glyph(&s, "n");
+    for shown in [json!({"layer": "m02"}), json!({"layer": "m01", "side": "background"}), json!({"layer": "between"})] {
+        let mut copy = shown.clone();
+        copy["glyphs"] = json!(["n"]);
+        let text = s.execute("edit.copy", &copy).unwrap()["json"].clone();
+        let special = |parts: &str| json!({"mode": "selected", "targets": ["w"], "master": "m01", "parts": [parts], "json": text});
+        s.execute("edit.pasteSpecial", &special("all")).unwrap();
+        let w = glyph(&s, "w");
+        assert!(w.layers == n.layers && w.kern_groups == n.kern_groups && w.name == "w", "{shown}");
+        s.execute("edit.undo", &json!({})).unwrap();
+
+        s.execute("edit.pasteSpecial", &special("activeLayer")).unwrap();
+        let w = glyph(&s, "w");
+        let seen = n.layers.iter().find(|layer| layer.id == shown["layer"].as_str().unwrap()).unwrap();
+        assert_eq!(w.layers[0].shapes, seen.shapes, "{shown}");
+        assert!(w.layers[0].is_master_layer() && w.layers[0].info.attrs.is_empty(), "{shown}");
+        s.execute("edit.undo", &json!({})).unwrap();
     }
 }

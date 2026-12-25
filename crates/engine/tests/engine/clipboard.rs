@@ -606,6 +606,19 @@ fn paste_target_picks_the_command_for_where_the_paste_goes() {
     assert_eq!(v["refused"], "Paste Special: the clipboard holds no copied glyphs");
     let v = target(&mut s, json!({"flavour": "glyphs", "front": "fontView", "glyphs": ["B", "C"], "special": true, "master": "m01"}));
     assert_eq!(v, json!({"dialog": "dialog.pasteSpecial", "params": {"targets": ["B", "C"], "master": "m01"}}));
+    // Whether one copied glyph goes over one other: then the dialog begins with Selected Glyphs.
+    let both = s.query("edit.copy", &json!({"glyphs": ["A", "B"]})).unwrap()["json"].as_str().unwrap().to_string();
+    for (text, over, mode) in
+        [(&glyphs, vec!["C"], Some("selected")), (&glyphs, vec!["A"], None), (&glyphs, vec!["C", "D"], None), (&both, vec!["C"], None)]
+    {
+        let v = target(&mut s, json!({"text": text, "front": "fontView", "glyphs": over, "special": true}));
+        assert_eq!(v["params"].get("mode").and_then(Value::as_str), mode, "{over:?}");
+    }
+    let v = target(&mut s, json!({"text": glyphs, "front": "canvas", "editedGlyph": "C", "special": true}));
+    assert_eq!(v["params"]["mode"], "selected");
+    // On the canvas a copied glyph goes into the edited one.
+    let v = target(&mut s, json!({"text": glyphs, "front": "canvas", "editedGlyph": "C"}));
+    assert_eq!(v, json!({"command": "edit.paste", "params": {"glyph": "C", "intoGlyph": true, "text": glyphs}}));
     // Lists take their own kinds.
     let v = target(&mut s, json!({"text": "# entry: x", "front": "features"}));
     assert_eq!(v["command"], "font.features.pasteEntries");
