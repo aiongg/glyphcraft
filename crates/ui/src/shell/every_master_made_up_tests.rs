@@ -160,3 +160,89 @@ fn what_is_said_is_true_of_the_fonts() {
     let wrong: Vec<String> = seeds.filter_map(|seed| check(seed, &blanks).err()).collect();
     assert!(wrong.is_empty(), "{} are wrong:\n{}", wrong.len(), wrong.iter().take(12).cloned().collect::<Vec<_>>().join("\n"));
 }
+
+/// `blank` with three masters, changed by `change`, after `steps`; and what is said.
+fn said_after(change: impl FnOnce(&mut Font), steps: Value) -> (String, Font) {
+    let mut font = Font::clone(&made_up::blank(3));
+    change(&mut font);
+    let command = CommandRef::with_params(BATCH, json!({"label": "Test", "steps": steps, "everyMaster": true}));
+    let (before, after, reply) = ran(&Arc::new(font), &command).unwrap();
+    (message((&before, &after), None, &command, &reply).map(|told| told.words).unwrap_or_default(), after)
+}
+
+/// Correct Path Direction says something of a background, of a glyph of components, and of layers it did not look at.
+#[test]
+fn correct_path_direction_always_says_something() {
+    let correct =
+        |glyph: &str, side: &str| json!([{"command": "path.correctPathDirection", "params": {"glyph": glyph, "layer": "m01", "side": side}}]);
+    let behind = |turned: bool| {
+        move |font: &mut Font| {
+            let mut glyph = font.glyph_mut("part").unwrap();
+            let mut shapes = glyph.layers[0].shapes.clone();
+            if let (true, Shape::Path(path)) = (turned, &mut shapes[0]) {
+                path.reverse();
+            }
+            glyph.layers[0].info.background = Some(glyphcraft_engine::model::Background { shapes, ..Default::default() });
+        }
+    };
+    assert_eq!(said_after(behind(false), correct("part", "background")).0, "Nothing changed. All paths run the right way in the background.");
+    assert_eq!(said_after(behind(true), correct("part", "background")).0, "Path direction corrected in the background");
+    assert_eq!(said_after(|_| (), correct("nested", "foreground")).0, "Nothing changed. There are no paths.");
+    let other = |font: &mut Font| {
+        let mut glyph = font.glyph_mut("part").unwrap();
+        let mut layer = glyph.layers[1].clone();
+        (layer.id, layer.master) = ("other".into(), "m02".into());
+        layer.info.attrs.axis_rules = vec![glyphcraft_engine::model::AxisRule { min: Some(180.0), max: None }];
+        glyph.layers.push(layer);
+    };
+    let words = said_after(other, correct("part", "foreground")).0;
+    assert!(words.starts_with("Nothing changed. All paths run the right way. Not checked: "), "{words}");
+}
+
+/// Several glyphs that got a composite in one master alone are counted with its name.
+#[test]
+fn composites_in_one_master_are_said_so() {
+    let accents = |font: &mut Font| {
+        let drawn = font.glyph("part").unwrap().layers.clone();
+        for name in ["A", "E", "acutecomb", "Aacute", "Eacute"] {
+            if font.glyph(name).is_none() {
+                font.add_glyph(name, Vec::new(), 500.0).unwrap();
+            }
+            font.glyph_mut(name).unwrap().layers = drawn.clone();
+        }
+        for name in ["Aacute", "Eacute"] {
+            let base = name.trim_end_matches("acute").to_string();
+            for layer in font.glyph_mut(name).unwrap().layers.iter_mut().skip(1) {
+                layer.shapes =
+                    [base.as_str(), "acutecomb"].map(|part| Shape::Component(glyphcraft_engine::model::Component::new(part, 0.0, 0.0))).to_vec();
+            }
+        }
+    };
+    let make = json!([{"command": "glyph.createComposite", "params": {"glyphs": ["Aacute", "Eacute"], "layer": "m01"}}]);
+    let (words, after) = said_after(accents, make.clone());
+    // Placed by the command, so that only the first master is another one the second time.
+    let again = |font: &mut Font| {
+        *font = after;
+        for name in ["Aacute", "Eacute"] {
+            font.glyph_mut(name).unwrap().layers[0].shapes.clear();
+        }
+    };
+    assert!(!words.is_empty());
+    let (words, _) = said_after(again, make);
+    assert!(words.starts_with("2 composites created in Regular only"), "{words}");
+}
+
+/// Flatten that is given components lists those with nothing to flatten, which no lock has kept.
+#[test]
+fn flattening_a_plain_component_blames_no_lock() {
+    let locked = |font: &mut Font| {
+        for layer in &mut font.glyph_mut("nested").unwrap().layers {
+            if let Shape::Component(component) = &mut layer.shapes[0] {
+                component.info.locked = layer.id == "m02";
+            }
+        }
+    };
+    let flatten = json!([{"command": "component.flatten", "params": {"glyph": "nested", "layer": "m01", "components": [0]}}]);
+    let words = said_after(locked, flatten).0;
+    assert!(!words.contains("locked"), "{words}");
+}
