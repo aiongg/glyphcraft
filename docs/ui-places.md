@@ -223,7 +223,8 @@ one comes back to the window.
     pick is a `used::Thing`: everything that names what the pressed row stands for (the id of a master or a layer, a color
     with its palette; for several rows all of them). Say it with `used::picks(ui.ctx(), thing)` for a press on a row, once or
     twice, and with `cx.picks_in` for a key that goes along the rows.
-  - The pick is gone after the next press anywhere but on the menu bar and its menus, typing, any change of the font (a
+  - The pick is gone after the next press anywhere but on the menu bar and its menus (one that only closes a menu
+    counts), typing, any change of the font (a
     command, Undo, an agent), another glyph or weight, and the deletion itself. Where the press itself leads to another glyph after some passes, as a pair does, say
     `used::goes` until it is there. Don't pick for a row that is let go, for what is always selected or for what only shows
     the selection of the canvas.
