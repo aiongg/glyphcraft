@@ -79,6 +79,22 @@ impl Group {
     }
 }
 
+/// Where the glyph `member` of the group `name` stands among those the group can go by: the glyph of that name first, the
+/// others in the order of the font.
+pub(crate) fn rank(doc: &Doc, name: &str, member: &str) -> (bool, usize) {
+    (member != name, doc.order.at.get(member).copied().unwrap_or(usize::MAX))
+}
+
+/// The glyph the group `name` of the glyphs' side `side` goes by, wherever one glyph stands for the group: the first by
+/// [`rank`]. `None` for a group without glyphs.
+pub(crate) fn lead_of(doc: &Doc, side: GroupSide, name: &str) -> Option<Arc<str>> {
+    let index = doc.kerning.as_ref()?;
+    if index.group(name, side) == Some(name) {
+        return Some(Arc::from(name));
+    }
+    index.members(side, name).min_by_key(|member| rank(doc, name, member)).map(Arc::from)
+}
+
 /// The groups of one side, in the order of the glyphs they go by, with the place of the group of each glyph.
 #[derive(Debug, Default)]
 pub(crate) struct OneSide {
@@ -98,7 +114,7 @@ impl OneSide {
         let mut groups: Vec<(usize, Group)> = members
             .into_iter()
             .map(|(name, mut members)| {
-                members.sort_by_key(|member| (**member != *name, place(member)));
+                members.sort_by_key(|member| rank(doc, name, member));
                 (members.first().map_or(usize::MAX, place), Group { name: name.to_string(), members })
             })
             .collect();
@@ -451,13 +467,18 @@ mod tests {
                 }
             }
             font.glyph_mut("o")?.kern_groups.left = Some("g7".into());
+            // A capital stands before the small letters in the list, and here after them in the font.
+            font.add_glyph("Lambda", vec![0x39B], 500.0)?;
+            for name in ["o", "Lambda"] {
+                font.glyph_mut(name)?.kern_groups.right = Some("round".into());
+            }
             Ok(())
         })
         .unwrap();
         let doc = Doc::read(&mut s, None).unwrap();
         let both = Both::read(&doc);
         let left = both.of(Side::Left);
-        assert_eq!((left.groups.len(), both.of(Side::Right).groups.len()), (400, 0));
+        assert_eq!((left.groups.len(), both.of(Side::Right).groups.len()), (400, 1));
         let names = |find: &str| left.find(&doc, find).into_iter().map(|nth| left.groups[nth].name.as_str()).collect::<Vec<_>>();
         assert_eq!(names("g399.b"), ["g399"]);
         assert_eq!(names("o"), ["g7"], "by the character of a member");
@@ -467,5 +488,10 @@ mod tests {
         let group = &left.groups[left.of("o").unwrap()];
         assert_eq!(group.lead().map(|lead| &**lead), Some("g7"), "it goes by the glyph of its name");
         assert_eq!(group.members.len(), 3);
+        for side in [Side::Left, Side::Right] {
+            for group in &both.of(side).groups {
+                assert_eq!(lead_of(&doc, group_side(side), &group.name).as_ref(), group.lead(), "{}: one glyph everywhere", group.name);
+            }
+        }
     }
 }

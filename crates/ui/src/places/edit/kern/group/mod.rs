@@ -43,7 +43,7 @@ use super::groups::{Families, base_of};
 use super::values::Pair;
 use super::{Kern, KernToolWords};
 use crate::app::tongue::Tongue;
-use crate::places::properties::p28_groups::{Both, Group, Groups, Pick, group_side};
+use crate::places::properties::p28_groups::{Both, Group, Groups, Pick, group_side, lead_of};
 use crate::places::shared::line::Side;
 use crate::places::shared::order::Kind;
 use crate::places::shared::store::View;
@@ -395,7 +395,7 @@ fn partner(view: &View, side: Side, group: &str) -> Option<Arc<str>> {
     let (_, other) = most?;
     if other.is_group() {
         let across = group_side(side.other());
-        return view.doc.kerning.as_ref()?.members(across, other.name()).next().map(Arc::from);
+        return lead_of(&view.doc, across, other.name());
     }
     font.glyph(other.name()).map(|glyph| Arc::from(glyph.name.as_str()))
 }

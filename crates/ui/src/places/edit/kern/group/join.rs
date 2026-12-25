@@ -8,7 +8,7 @@ use glyphcraft_spacing::metrics_source;
 use serde_json::{Value, json};
 
 use super::super::{Kern, fill, signed, values};
-use super::pairs::{lead_of, others_of};
+use super::pairs::others_of;
 use super::{GroupWords, Open, by_letter};
 use crate::app::tongue::Tongue;
 use crate::places::PlaceCx;
@@ -16,7 +16,7 @@ use crate::places::glyphs::dialog;
 use crate::places::kit::panel::{self, Button, DialogPress, Segment, Strip};
 use crate::places::kit::text::lay_in;
 use crate::places::kit::{self, Way, lay_line};
-use crate::places::properties::p28_groups::{down_from, draw_row, group_side, picture};
+use crate::places::properties::p28_groups::{down_from, draw_row, group_side, lead_of, picture};
 use crate::places::shared::ink::Ink;
 use crate::places::shared::line::Side;
 use crate::places::shared::store::View;
@@ -115,14 +115,13 @@ fn difference(view: &View, side: Side, told: &Value) -> Option<Difference> {
     let (id, values) = here.or_else(|| all.first())?;
     let master = if here.is_some() { None } else { view.doc.font.master(id).ok().map(|master| master.name.clone()) };
     let across = group_side(side.other());
-    let (lead, others) = match (partner.strip_prefix('@'), &view.doc.kerning) {
-        (Some(group), Some(index)) => {
-            let lead = lead_of(index, across, group);
+    let (lead, others) = match partner.strip_prefix('@') {
+        Some(group) => {
+            let lead = lead_of(&view.doc, across, group);
             let others = lead.as_ref().map(|lead| others_of(view, across, group, lead)).unwrap_or_default();
             (lead, others)
         }
-        (Some(_), None) => (None, Vec::new()),
-        (None, _) => (Some(Arc::from(partner.as_str())), Vec::new()),
+        None => (Some(Arc::from(partner.as_str())), Vec::new()),
     };
     Some(Difference { direction, partner, lead, others, values: *values, master, second: false })
 }
