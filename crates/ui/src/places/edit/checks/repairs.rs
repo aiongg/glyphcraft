@@ -120,7 +120,7 @@ impl Repairs {
         let t = Tongue::of(ui);
         let said = |why: String| notices::why(&t, None, &why);
         let why = match made {
-            Ok((told, font)) if told.changed() => match self.put(app, &mut repair, font) {
+            Ok((told, font)) if told.changed() => match self.put(app, &mut repair, font, &told) {
                 Ok(()) => return Some(told.text(&words, &Env::of(ui).words::<PlainWords>(), &t)),
                 Err(why) => said(why),
             },
@@ -177,7 +177,7 @@ impl Repairs {
 
     /// Puts the font a repair made in place of the one it stands on, as one undo step. What was pressed after it stands on
     /// that font then.
-    fn put(&mut self, app: &mut GlyphCraftApp, repair: &mut Repair, font: Arc<Font>) -> Result<(), String> {
+    fn put(&mut self, app: &mut GlyphCraftApp, repair: &mut Repair, font: Arc<Font>, told: &Digest) -> Result<(), String> {
         let label = std::mem::take(&mut repair.pressed.label);
         let put = app.session.edit_in(repair.doc, &label, move |f| {
             *f = Font::clone(&font);
@@ -186,7 +186,10 @@ impl Repairs {
         put.map_err(|e| e.to_string())?;
         app.view_changed();
         if let Some(doc) = app.session.documents().iter().find(|doc| doc.id == repair.doc) {
-            self.queue.iter_mut().filter(|next| next.doc == doc.id).for_each(|next| next.at = doc.revision);
+            self.queue.iter_mut().filter(|next| next.doc == doc.id).for_each(|next| {
+                next.at = doc.revision;
+                next.pressed.told.follow(told);
+            });
         }
         Ok(())
     }

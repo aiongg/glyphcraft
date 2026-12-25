@@ -190,6 +190,13 @@ impl Whole {
         self.count
     }
 
+    /// As it is once a repair of `other` left `left` of those.
+    pub fn after(&mut self, other: &Whole, left: usize) {
+        if (&self.check, self.about, self.grade) == (&other.check, other.about, other.grade) {
+            self.count = left;
+        }
+    }
+
     /// How many are still there, by the `reply` of the call that was to repair them.
     pub fn left(&self, reply: &Value) -> usize {
         let (drawn, writing) = self.by;
@@ -251,6 +258,11 @@ impl Kind {
     /// Something in the files is wrong, or can't be written.
     pub fn fault(&self) -> bool {
         self.grade > Grade::Detail
+    }
+
+    /// How many of its faults Fix All may repair that are in no letter.
+    pub fn loose(&self) -> usize {
+        if self.fault() && self.about != About::Letters { self.safe } else { 0 }
     }
 }
 
