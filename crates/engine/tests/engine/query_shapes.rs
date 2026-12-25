@@ -11,7 +11,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use glyphcraft_engine::{Session, command_specs, params_doc};
-use glyphcraft_model::{Axis, Layer, Master};
+use glyphcraft_model::{Axis, Layer, Master, PerAxis};
 use glyphcraft_testkit::{oval, rect, temp_dir};
 use serde_json::{Value, json};
 
@@ -190,14 +190,14 @@ fn files(dir: &Path) -> (String, String) {
 fn fixture() -> Session {
     let mut s = Session::with_document();
     s.edit("setup", |font| {
-        Arc::make_mut(&mut font.axes).push(Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() });
+        font.axes.edit().push(Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() });
         let masters = Arc::make_mut(&mut font.masters);
         let regular = masters.get_mut(0).unwrap();
-        regular.location = vec![400.0];
+        regular.location = PerAxis::as_read(vec![400.0]);
         let bold = Master {
             id: "m02".into(),
             name: "Bold".into(),
-            location: vec![700.0],
+            location: PerAxis::as_read(vec![700.0]),
             metric_values: regular.metric_values.clone(),
             ..Default::default()
         };

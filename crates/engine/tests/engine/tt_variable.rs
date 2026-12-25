@@ -3,6 +3,7 @@
 // Integration tests may unwrap and panic, unlike shipped code (AGENTS.md › Never crash).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
+use glyphcraft_model::PerAxis;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
@@ -38,13 +39,13 @@ fn zones(top: i64) -> Param {
 fn session() -> Session {
     let mut s = Session::with_document();
     s.edit("setup", |font| {
-        font.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }]);
+        font.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }].into();
         let masters = Arc::make_mut(&mut font.masters);
-        masters[0].location = vec![100.0];
+        masters[0].location = PerAxis::as_read(vec![100.0]);
         let mut bold = masters[0].clone();
         bold.id = "m02".into();
         bold.name = "Bold".into();
-        bold.location = vec![200.0];
+        bold.location = PerAxis::as_read(vec![200.0]);
         masters[0].params.0.push(zones(700));
         bold.params.0.push(zones(760));
         masters.push(bold);
@@ -75,7 +76,7 @@ fn session() -> Session {
             set_tt_instructions(&mut g.layers[0], &[snap(node(0, 0)), snap(node(0, 2))]).unwrap();
             let mut brace = g.layers[0].clone();
             brace.id = "brace".into();
-            brace.info.attrs.coordinates = vec![Some(150.0)];
+            brace.info.attrs.coordinates = PerAxis::as_read(vec![Some(150.0)]);
             set_tt_instructions(&mut brace, &[snap(node(0, 0))]).unwrap();
             g.layers.push(brace);
         }
@@ -84,7 +85,7 @@ fn session() -> Session {
             set_tt_instructions(&mut g.layers[0], &[snap(node(0, 0))]).unwrap();
             let mut brace = g.layers[0].clone();
             brace.id = "brace".into();
-            brace.info.attrs.coordinates = vec![Some(150.0)];
+            brace.info.attrs.coordinates = PerAxis::as_read(vec![Some(150.0)]);
             g.layers.push(brace);
         }
         let mut g = font.glyph_mut("X")?;

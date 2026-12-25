@@ -7,7 +7,7 @@ use std::sync::Arc;
 use craft::ui::runtime::commands::CommandRef;
 use glyphcraft_engine::interp::instance::master_weights;
 use glyphcraft_engine::interp::{Designspace, InterpOptions, Location};
-use glyphcraft_model::{Font, Instance, Master, axes, is_ufo_family};
+use glyphcraft_model::{Font, Instance, Master, PerAxis, axes, is_ufo_family};
 use serde_json::{Value, json};
 
 use super::axis::APART;
@@ -68,8 +68,8 @@ pub fn name_of(instance: &Instance) -> &str {
 }
 
 /// A place with a value on every axis.
-pub fn full(font: &Font, location: &[f64]) -> Vec<f64> {
-    (0..font.axes.len()).map(|i| axes::design_value(location, i)).collect()
+pub fn full(font: &Font, position: &PerAxis<f64>) -> Vec<f64> {
+    (0..font.axes.len()).map(|i| position.design(&font.axes, i)).collect()
 }
 
 /// Whether two places are one.
@@ -290,8 +290,8 @@ pub fn edit(cx: &mut PlaceCx<'_>, command: CommandRef) {
 /// Takes an axis out, with the styles and drawings that lie away from the place the font starts from.
 pub fn take_axis_out(doc: &Doc, index: usize, label: &str) -> Option<CommandRef> {
     let font = &doc.font;
-    let home = axes::design_value(&axes::origin(font).or(font.masters.first())?.location, index);
-    let away = |location: &[f64]| (axes::design_value(location, index) - home).abs() >= APART;
+    let home = axes::origin(font).or(font.masters.first())?.location.design(&font.axes, index);
+    let away = |position: &PerAxis<f64>| (position.design(&font.axes, index) - home).abs() >= APART;
     let styles: Vec<Value> =
         font.instances.iter().enumerate().filter(|(_, i)| i.kind.is_none() && away(&i.location)).map(|(i, _)| json!({ "index": i })).collect();
     let drawings: Vec<Value> = font.masters.iter().filter(|m| away(&m.location)).map(|m| json!({ "id": m.id })).collect();

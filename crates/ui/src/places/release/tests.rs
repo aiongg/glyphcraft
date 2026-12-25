@@ -1,6 +1,7 @@
 //! Export, driven the way a person or an agent does.
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 
+use glyphcraft_model::PerAxis;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -451,7 +452,7 @@ fn a_file_that_can_be_made_is_made_beside_one_that_can_not() {
             let mut black = font.masters[1].clone();
             black.id = "m03".into();
             black.name = "Black".into();
-            black.location = vec![1000.0];
+            black.location = PerAxis::as_read(vec![1000.0]);
             Arc::make_mut(&mut font.masters).push(black);
             let names: Vec<String> = font.glyphs.iter().map(|g| g.name.clone()).collect();
             for name in names {
@@ -464,7 +465,7 @@ fn a_file_that_can_be_made_is_made_beside_one_that_can_not() {
             let mut regular = font.instances[0].clone();
             regular.name = "Text".into();
             regular.id = None;
-            regular.location = vec![100.0];
+            regular.location = PerAxis::as_read(vec![100.0]);
             Arc::make_mut(&mut font.instances).push(regular);
             Ok(())
         })
@@ -592,13 +593,14 @@ fn empty_letters_are_asked_about_and_can_be_left_out() {
 fn an_axis_that_turns_back_stops_the_variable_font_and_a_style_there_is_warned_of() {
     let dir = folder("turns-back");
     let mut t = harbor();
-    let end = t.app.session.font().unwrap().masters.iter().map(|m| m.location[0]).fold(f64::MIN, f64::max);
+    let end =
+        t.app.session.font().unwrap().masters.iter().map(|m| m.location.in_order(&t.app.session.font().unwrap().axes)[0]).fold(f64::MIN, f64::max);
     t.app.session.execute("axisMappings.addPoint", &json!({"axis": "wght", "internal": end + 100.0, "external": end + 100.0})).unwrap();
     t.app
         .session
         .edit("a style there", |font| {
             let mut far = font.instances[0].clone();
-            (far.name, far.id, far.location) = ("Far".into(), None, vec![end + 50.0]);
+            (far.name, far.id, far.location) = ("Far".into(), None, PerAxis::as_read(vec![end + 50.0]));
             Arc::make_mut(&mut font.instances).push(far);
             Ok(())
         })

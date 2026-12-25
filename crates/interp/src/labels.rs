@@ -16,12 +16,12 @@
 //!   An alternate layer without any bound is `[]`.
 //! - Numbers are written in their shortest form, rounded to three decimals: `90`, `90.5`.
 
-use glyphcraft_model::{Axis, Font, Layer, axes};
+use glyphcraft_model::{Axis, Font, Layer};
 
 /// The intermediate-layer label of `layer` (`{400}`, `{400, 100}`); `None` when it is not an
 /// intermediate layer.
 pub fn brace_label(font: &Font, layer: &Layer) -> Option<String> {
-    let coords = &layer.info.attrs.coordinates;
+    let coords = layer.info.attrs.coordinates.in_order(&font.axes);
     if coords.is_empty() {
         return None;
     }
@@ -31,7 +31,7 @@ pub fn brace_label(font: &Font, layer: &Layer) -> Option<String> {
     let parts: Vec<String> = (0..count)
         .map(|i| match coords.get(i).copied().flatten() {
             Some(v) => number(v),
-            None => master.map(|m| number(axes::design_value(&m.location, i))).unwrap_or_default(),
+            None => master.map(|m| number(m.location.design(&font.axes, i))).unwrap_or_default(),
         })
         .collect();
     Some(format!("{{{}}}", parts.join(", ")))
@@ -39,7 +39,7 @@ pub fn brace_label(font: &Font, layer: &Layer) -> Option<String> {
 
 /// The alternate-layer label of `layer` (`[600‹wg]`); `None` when it is not an alternate layer.
 pub fn bracket_label(font: &Font, layer: &Layer) -> Option<String> {
-    let rules = &layer.info.attrs.axis_rules;
+    let rules = layer.info.attrs.axis_rules.in_order(&font.axes);
     if rules.is_empty() {
         return None;
     }
@@ -104,14 +104,19 @@ fn number(v: f64) -> String {
 mod tests {
     use std::sync::Arc;
 
-    use glyphcraft_model::{Axis, AxisRule, Font, Layer, Master};
+    use glyphcraft_model::{Axis, AxisRule, Font, Layer, Master, PerAxis};
 
     use super::*;
 
     fn font(tags: &[&str]) -> Font {
         let mut f = Font::new("Labels");
-        f.axes = Arc::new(tags.iter().map(|t| Axis { name: (*t).into(), tag: (*t).into(), ..Axis::default() }).collect());
-        f.masters = Arc::new(vec![Master { id: "m".into(), name: "Regular".into(), location: vec![400.0, 100.0, 12.0], ..Master::default() }]);
+        f.axes = tags.iter().map(|t| Axis { name: (*t).into(), tag: (*t).into(), ..Axis::default() }).collect();
+        f.masters = Arc::new(vec![Master {
+            id: "m".into(),
+            name: "Regular".into(),
+            location: PerAxis::as_read(vec![400.0, 100.0, 12.0]),
+            ..Master::default()
+        }]);
         f
     }
 
@@ -126,9 +131,9 @@ mod tests {
         let f = font(&["wght", "wdth"]);
         let mut l = layer();
         assert_eq!(brace_label(&f, &l), None, "a backup layer has no label");
-        l.info.attrs.coordinates = vec![Some(90.0), Some(120.5)];
+        l.info.attrs.coordinates = PerAxis::as_read(vec![Some(90.0), Some(120.5)]);
         assert_eq!(brace_label(&f, &l).as_deref(), Some("{90, 120.5}"));
-        l.info.attrs.coordinates = vec![Some(-0.0001), None];
+        l.info.attrs.coordinates = PerAxis::as_read(vec![Some(-0.0001), None]);
         assert_eq!(brace_label(&f, &l).as_deref(), Some("{0, 100}"), "an empty coordinate shows the master's value");
     }
 
@@ -137,12 +142,12 @@ mod tests {
         let f = font(&["wght", "wdth", "XHGT"]);
         let mut l = layer();
         assert_eq!(bracket_label(&f, &l), None);
-        l.info.attrs.axis_rules = vec![AxisRule { min: Some(90.0), max: None }];
+        l.info.attrs.axis_rules = PerAxis::as_read(vec![AxisRule { min: Some(90.0), max: None }]);
         assert_eq!(bracket_label(&f, &l).as_deref(), Some("[90‹wg]"));
         l.info.attrs.axis_rules =
             vec![AxisRule { min: Some(80.0), max: None }, AxisRule { min: Some(25.0), max: Some(50.0) }, AxisRule { min: None, max: Some(500.0) }];
         assert_eq!(bracket_label(&f, &l).as_deref(), Some("[80‹wg, 25‹wd‹50, XHGT‹500]"));
-        l.info.attrs.axis_rules = vec![AxisRule::default(); 3];
+        l.info.attrs.axis_rules = PerAxis::as_read(vec![AxisRule::default(); 3]);
         assert_eq!(bracket_label(&f, &l).as_deref(), Some("[]"), "the partner of a master layer with a range");
         let abbr: Vec<String> = ["ital", "opsz", "slnt", "wdth", "wght", "GRAD"]
             .iter()
@@ -156,9 +161,9 @@ mod tests {
         let f = font(&["wght"]);
         let mut l = layer();
         assert_eq!(special_label(&f, &l), None);
-        l.info.attrs.coordinates = vec![Some(400.0)];
+        l.info.attrs.coordinates = PerAxis::as_read(vec![Some(400.0)]);
         assert_eq!(special_label(&f, &l).as_deref(), Some("{400}"));
-        l.info.attrs.axis_rules = vec![AxisRule { min: Some(90.0), max: None }];
+        l.info.attrs.axis_rules = PerAxis::as_read(vec![AxisRule { min: Some(90.0), max: None }]);
         assert_eq!(special_label(&f, &l).as_deref(), Some("[90‹wg] {400}"));
     }
 }

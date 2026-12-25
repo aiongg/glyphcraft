@@ -14,7 +14,7 @@
 use crate::Session;
 use glyphcraft_fontinfo::target;
 use glyphcraft_interp::MAX_COORDINATE;
-use glyphcraft_model::axes::{AXIS_LOCATION, VIRTUAL_MASTER, design_value};
+use glyphcraft_model::axes::{AXIS_LOCATION, VIRTUAL_MASTER};
 use glyphcraft_model::plist::Value as Plist;
 use glyphcraft_model::{Font, Params};
 use serde_json::{Map, Value, json};
@@ -150,7 +150,7 @@ fn given(session: &Session, given: &Map<String, Value>) -> Result<Map<String, Va
         // The parameter takes one value; the first row is the one that counts.
         out.insert("index".into(), json!(0));
     }
-    first_values(font, &mut out, &entries(first), |i| design_value(location, i));
+    first_values(font, &mut out, &entries(first), |i| location.design(&font.axes, i));
     Ok(out)
 }
 
@@ -185,7 +185,7 @@ fn virtual_given(session: &Session, given: &Map<String, Value>) -> Result<Map<St
         out.remove("index");
     }
     let origin = font.masters.first().map(|m| m.location.clone()).unwrap_or_default();
-    first_values(font, &mut out, &entries(value), |i| design_value(&origin, i));
+    first_values(font, &mut out, &entries(value), |i| origin.design(&font.axes, i));
     Ok(out)
 }
 

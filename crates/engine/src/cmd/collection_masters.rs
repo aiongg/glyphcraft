@@ -4,7 +4,7 @@
 //! members are added to the first as masters. Members that do not fit together are refused,
 //! naming the first difference, and nothing opens.
 
-use glyphcraft_model::{Axis, Font, Master, MetricValue};
+use glyphcraft_model::{Axis, Font, Master, MetricValue, PerAxis};
 
 use crate::{EngineError, Result};
 
@@ -99,7 +99,7 @@ pub(super) fn merge(mut members: Vec<Member>) -> Result<(Font, Vec<String>)> {
     let mut taken: std::collections::HashSet<String> = font.masters.iter().map(|m| m.id.clone()).collect();
     let mut masters = font.masters.as_ref().clone();
     if let Some(m) = masters.first_mut() {
-        m.location = place(first.weight, first.width);
+        m.location = PerAxis::as_read(place(first.weight, first.width));
     }
     let base_defs = font.metrics.clone();
     let mut kerning = font.kerning.as_ref().clone();
@@ -171,7 +171,7 @@ pub(super) fn merge(mut members: Vec<Member>) -> Result<(Font, Vec<String>)> {
             warnings.push(format!("the OpenType features of member {} are not kept: the document has those of member {base_face}", m.face));
         }
     }
-    font.axes = std::sync::Arc::new(axes);
+    font.axes = axes.into();
     font.masters = std::sync::Arc::new(masters);
     font.kerning = std::sync::Arc::new(kerning);
     font.check()?;

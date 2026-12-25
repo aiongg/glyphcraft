@@ -8,7 +8,7 @@
 use std::collections::HashMap;
 
 use glyphcraft_model::alternates::has_range;
-use glyphcraft_model::{Font, Glyph, Layer, axes};
+use glyphcraft_model::{Font, Glyph, Layer};
 
 use crate::designspace::{Designspace, Location, variable_settings};
 use crate::instance::instances_beyond_masters;
@@ -193,7 +193,7 @@ fn shared_locations(font: &Font) -> Vec<Problem> {
     let mut firsts: Vec<(usize, Vec<f64>)> = Vec::new();
     let mut out = Vec::new();
     for (i, m) in font.masters.iter().enumerate().take(MAX_SOURCES) {
-        let place: Vec<f64> = (0..axes).map(|k| axes::design_value(&m.location, k)).collect();
+        let place: Vec<f64> = (0..axes).map(|k| m.location.design(&font.axes, k)).collect();
         match firsts.iter().find(|(_, p)| same_place(p, &place)) {
             Some(&(first, _)) => {
                 let name = font.masters.get(first).map_or("", |m| font.master_label(m));
@@ -321,7 +321,7 @@ fn duplicate_instances(font: &Font, out: &mut Vec<Problem>) {
         let name = if inst.name.is_empty() { inst.properties.value("styleNames").unwrap_or("") } else { &inst.name };
         let family = inst.properties.value("familyNames").or_else(|| inst.params.get("familyName").and_then(|v| v.as_str()));
         // Millionths of a unit; a cast of a float saturates.
-        let place = (0..axes).map(|k| (axes::design_value(&inst.location, k) * 1e6).round() as i64).collect();
+        let place = (0..axes).map(|k| (inst.location.design(&font.axes, k) * 1e6).round() as i64).collect();
         let first = *firsts.entry((family.unwrap_or(&font.family_name), name, place)).or_insert(i);
         if first != i {
             let message = format!("The instance {name} is exported twice at the same location.");
@@ -339,14 +339,14 @@ fn glyph_layers(font: &Font, ds: &Designspace, out: &mut Vec<Problem>) {
         if g.layers.iter().all(|l| l.info.attrs.axis_rules.is_empty() && (l.is_master_layer() || l.info.attrs.coordinates.is_empty())) {
             continue;
         }
-        intermediate_layers(ds, g, out);
+        intermediate_layers(font, ds, g, out);
         alternate_sets(font, ds, g, out);
     }
 }
 
 /// The range set of an alternate layer as the box it covers.
-fn set_of(ds: &Designspace, layer: &Layer) -> Option<Vec<(u64, u64)>> {
-    let ranges = RangeSet::from_rules(ds, &layer.info.attrs.axis_rules).ok()?;
+fn set_of(font: &Font, ds: &Designspace, layer: &Layer) -> Option<Vec<(u64, u64)>> {
+    let ranges = RangeSet::from_rules(ds, &layer.info.attrs.axis_rules.in_order(&font.axes)).ok()?;
     Some(range_box(ds, &ranges))
 }
 
@@ -360,7 +360,7 @@ type Placed<'a> = (Option<Vec<(u64, u64)>>, Location, &'a Layer);
 
 /// Intermediate layers outside an axis, or where a master layer of the glyph or an earlier
 /// intermediate layer of the same set is. A layer whose location cannot be read is left out.
-fn intermediate_layers(ds: &Designspace, g: &Glyph, out: &mut Vec<Problem>) {
+fn intermediate_layers(font: &Font, ds: &Designspace, g: &Glyph, out: &mut Vec<Problem>) {
     let masters: Vec<_> = ds.masters().iter().filter(|m| g.layer(&m.id).is_some()).collect();
     let mut placed: Vec<Placed<'_>> = Vec::new();
     for layer in g.layers.iter().filter(|l| !l.is_master_layer() && !l.info.attrs.coordinates.is_empty()).take(MAX_SOURCES) {
@@ -372,7 +372,7 @@ fn intermediate_layers(ds: &Designspace, g: &Glyph, out: &mut Vec<Problem>) {
             continue;
         }
         let Some(master) = ds.master(&layer.master) else { continue };
-        let Ok(location) = own_location(ds, master, layer) else { continue };
+        let Ok(location) = own_location(font, ds, master, layer) else { continue };
         let beyond = ds.axes().iter().zip(&location.0).find(|(a, v)| {
             let v = **v;
             (v < a.internal.minimum && !same(v, a.internal.minimum)) || (v > a.internal.maximum && !same(v, a.internal.maximum))
@@ -381,7 +381,7 @@ fn intermediate_layers(ds: &Designspace, g: &Glyph, out: &mut Vec<Problem>) {
             let message = format!("The layer {} of {} sits at {} on {}, outside the axis.", layer_name(layer), g.name, number(*v), axis.name);
             out.push(Problem::new(INTERMEDIATE_OUTSIDE, message).axis(axis.font_axis).layers(&g.name, vec![layer.id.clone()]));
         }
-        let set = if alternate { set_of(ds, layer) } else { None };
+        let set = if alternate { set_of(font, ds, layer) } else { None };
         if alternate && set.is_none() {
             continue;
         }
@@ -412,7 +412,7 @@ fn alternate_sets(font: &Font, ds: &Designspace, g: &Glyph, out: &mut Vec<Proble
         if is_inactive(layer) || ds.master(&layer.master).is_none() {
             continue;
         }
-        let Some(covers) = set_of(ds, layer) else { continue };
+        let Some(covers) = set_of(font, ds, layer) else { continue };
         let at = match sets.iter().position(|s| s.covers == covers) {
             Some(at) => at,
             None if sets.len() < MAX_RANGE_SETS => {
@@ -451,7 +451,7 @@ fn alternate_sets(font: &Font, ds: &Designspace, g: &Glyph, out: &mut Vec<Proble
 mod tests {
     use std::sync::Arc;
 
-    use glyphcraft_model::{AxisRule, GlyphTable, Instance};
+    use glyphcraft_model::{AxisRule, GlyphTable, Instance, PerAxis};
 
     use super::*;
     use crate::designspace::tests::font;
@@ -478,13 +478,13 @@ mod tests {
         assert_eq!(found[0].code, SHARED_LOCATION);
         assert!(found[0].message.contains("Black and Black Copy") && found[0].masters == [1, 2], "{found:?}");
 
-        Arc::make_mut(&mut f.masters)[2].location = vec![900.0, 60.0];
+        Arc::make_mut(&mut f.masters)[2].location = PerAxis::as_read(vec![900.0, 60.0]);
         assert_eq!(codes(&f), [ORIGIN_NOT_MINIMAL], "no master differs from the origin on Width alone");
-        Arc::make_mut(&mut f.masters)[2].location = vec![100.0, 60.0];
+        Arc::make_mut(&mut f.masters)[2].location = PerAxis::as_read(vec![100.0, 60.0]);
         assert_eq!(codes(&f), [] as [&str; 0]);
 
         f.instances = Arc::new(vec![
-            Instance { name: "Ultra".into(), location: vec![1000.0, 100.0], exports: true, ..Instance::default() },
+            Instance { name: "Ultra".into(), location: PerAxis::as_read(vec![1000.0, 100.0]), exports: true, ..Instance::default() },
             Instance { name: "VF".into(), kind: Some("variable".into()), exports: true, ..Instance::default() },
         ]);
         let setting = &mut Arc::make_mut(&mut f.instances)[1];
@@ -547,18 +547,19 @@ mod tests {
     #[test]
     fn layer_and_instance_problems_appear_and_go() {
         let mut f = font(&[("Weight", "wght")], &[("Thin", &[100.0]), ("Black", &[900.0])]);
-        let instance = |name: &str, at: f64| Instance { name: name.into(), location: vec![at], exports: true, ..Instance::default() };
+        let instance =
+            |name: &str, at: f64| Instance { name: name.into(), location: PerAxis::as_read(vec![at]), exports: true, ..Instance::default() };
         f.instances = Arc::new(vec![instance("Regular", 400.0), instance("Regular", 500.0), instance("Bold", 400.0)]);
         let brace = |id: &str, at: f64| {
             let mut l = Layer::new("m0", 500.0);
             l.id = id.into();
-            l.info.attrs.coordinates = vec![Some(at)];
+            l.info.attrs.coordinates = PerAxis::as_read(vec![Some(at)]);
             l
         };
         let alternate = |master: &str, id: &str| {
             let mut l = Layer::new(master, 500.0);
             l.id = id.into();
-            l.info.attrs.axis_rules = vec![AxisRule { min: Some(600.0), max: None }];
+            l.info.attrs.axis_rules = PerAxis::as_read(vec![AxisRule { min: Some(600.0), max: None }]);
             l
         };
         let mut g = Glyph::new("a");
@@ -595,17 +596,13 @@ mod tests {
 
         // The masters at another value of a discrete axis have no part in the set.
         let mut split = f.clone();
-        Arc::make_mut(&mut split.axes).push(glyphcraft_model::Axis {
-            name: "Italic".into(),
-            tag: "ital".into(),
-            values: vec![0.0, 1.0],
-            ..Default::default()
-        });
+        split.axes.edit().push(glyphcraft_model::Axis { name: "Italic".into(), tag: "ital".into(), values: vec![0.0, 1.0], ..Default::default() });
+        let ital = split.axes.last().unwrap().id;
         for m in Arc::make_mut(&mut split.masters) {
-            m.location.push(0.0);
+            m.location.set(ital, 0.0);
         }
         let mut italic = split.masters[0].clone();
-        (italic.id, italic.name, italic.location) = ("it".into(), "Italic".into(), vec![100.0, 1.0]);
+        (italic.id, italic.name, italic.location) = ("it".into(), "Italic".into(), PerAxis::as_read(vec![100.0, 1.0]));
         Arc::make_mut(&mut split.masters).push(italic);
         let mut with_italic = g.clone();
         with_italic.layers.push(Layer::new("it", 500.0));
@@ -613,7 +610,7 @@ mod tests {
         set(&mut split, &with_italic);
         assert!(!codes(&split).contains(&ALTERNATE_SET_INCOMPLETE), "{:?}", problems(&split));
 
-        Arc::make_mut(&mut f.instances)[1].location = vec![400.0];
+        Arc::make_mut(&mut f.instances)[1].location = PerAxis::as_read(vec![400.0]);
         let found = problems(&f);
         assert_eq!(codes(&f), [DUPLICATE_INSTANCE]);
         assert_eq!(found[0].instances, [0, 1]);

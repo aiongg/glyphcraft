@@ -51,7 +51,7 @@ fn layers(t: &TestApp) -> Vec<Layer> {
 
 /// From and to of each range drawing of n on the first axis, in design units.
 fn ranges(t: &TestApp) -> Vec<(Option<f64>, Option<f64>)> {
-    layers(t).iter().filter_map(|l| l.info.attrs.axis_rules.first()).map(|r| (r.min, r.max)).collect()
+    layers(t).iter().filter_map(|l| l.info.attrs.axis_rules.values().next()).map(|r| (r.min, r.max)).collect()
 }
 
 /// The highest element called `name` in the panels at the right; `field` asks for a number.
@@ -319,7 +319,7 @@ fn an_intermediate_drawing_made_between_two_masters_has_its_place_in_properties(
     let mut t = at(MEDIUM);
     press(&mut t, "Add Intermediate Layer");
     t.frames(8);
-    let place = |t: &TestApp| layers(t).iter().find_map(|l| l.info.attrs.coordinates.first().copied().flatten());
+    let place = |t: &TestApp| layers(t).iter().find_map(|l| l.info.attrs.coordinates.values().next().copied().flatten());
     assert_eq!(place(&t), Some(500.0));
     set(&mut t, "Place: Weight", "400");
     assert_eq!(place(&t), Some(400.0));
@@ -386,7 +386,8 @@ fn a_range_on_one_axis_keeps_that_on_the_other() {
     tall(&mut t);
     tap(&mut t, "Range");
     set(&mut t, "To: Breadth", "80");
-    let rules: Vec<_> = layers(&t).iter().map(|l| l.info.attrs.axis_rules.clone()).filter(|rules| !rules.is_empty()).collect();
+    let rules: Vec<_> =
+        layers(&t).iter().map(|l| l.info.attrs.axis_rules.values().copied().collect::<Vec<_>>()).filter(|rules| !rules.is_empty()).collect();
     assert_eq!(rules.len(), 4, "in every master");
     for rules in rules {
         assert_eq!([(rules[0].min, rules[0].max), (rules[1].min, rules[1].max)], [(Some(600.0), None), (None, Some(80.0))]);

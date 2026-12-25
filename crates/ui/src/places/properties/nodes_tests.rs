@@ -362,7 +362,7 @@ fn with_other_drawings() -> TestApp {
                 let mut layer = first.clone();
                 layer.id = id.into();
                 match id {
-                    "between" => layer.info.attrs.coordinates = vec![Some(500.0)],
+                    "between" => layer.info.attrs.coordinates = glyphcraft_model::PerAxis::as_read(vec![Some(500.0)]),
                     "color" => layer.info.attrs.color_palette = Some(PaletteEntry::Index(0)),
                     _ => {}
                 }

@@ -6,7 +6,7 @@ Each entry is a choice GlyphCraft made where no written source says what the ref
 
 To add a guess, append a sentence to the row's `guesses` list and run `cargo xtask guesses`. A live command whose status is `inferred` or `memory` must have at least one entry, unless its row says `own = true` (no counterpart in the reference app). **Live** is yes when the row is a command registered in the engine or the shell; it is – for other row kinds.
 
-**4802 guesses on 2210 rows (956 of them live commands).**
+**4803 guesses on 2210 rows (956 of them live commands).**
 
 ## `00-app-basics.toml`
 
@@ -787,6 +787,7 @@ To add a guess, append a sentence to the row's `guesses` list and run `cargo xta
 | `edit.pasteSpecial` | M4 | handbook | yes | Selected Glyphs pairs the copied glyphs, in copy order, with the selected targets in glyph order. Settled by observation (05 question 18). |
 | `edit.pasteSpecial` | M4 | handbook | yes | Content of Active Layer writes into the target's layer for the master Font View shows. Settled by observation (05 question 18). |
 | `edit.pasteSpecial` | M4 | handbook | yes | Copied masters are matched to the target's by id, then by name, then by position; layers of an unmatched master are not pasted. Settled by pasting between fonts with different masters. |
+| `edit.pasteSpecial` | M4 | handbook | yes | An intermediate or alternate layer goes onto the axes with the tags it was copied with, in whatever order this font has them; a value on an axis this font lacks has no effect. Settled by pasting between fonts with the same axes in another order. |
 | `edit.pasteSpecial` | M4 | handbook | yes | An intermediate layer that would be where a master of the target or a copied layer is becomes a backup layer. Settled by pasting between fonts whose masters are at other places. |
 | `edit.pasteSpecial` | M4 | handbook | yes | All Data keeps the target's name and code points. Settled by observation. |
 | `edit.pasteSpecial` | M4 | handbook | yes | In Edit View's text mode Paste Special (menu item or the paste key with Option) is refused with a message instead of typing the clipboard's text; the Edit menu of the running reference app in text mode settles it. |

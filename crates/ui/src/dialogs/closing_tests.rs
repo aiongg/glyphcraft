@@ -15,7 +15,7 @@ use craft::ui::testing::Frames;
 use craft::ui::testing::input::key_press;
 use egui::{Event, Key, Modifiers, PointerButton, Pos2, Rect, pos2};
 use glyphcraft_engine::Session;
-use glyphcraft_model::{AlignmentZone, Axis, Component, Font, Instance, Master, Node, NodeKind, Path as Outline, Shape};
+use glyphcraft_model::{AlignmentZone, Axis, Component, Font, Instance, Master, Node, NodeKind, Path as Outline, PerAxis, Shape};
 use serde_json::{Value, json};
 
 use super::whole_tests::{WINDOWS, as_before, cut_off, resize};
@@ -111,14 +111,14 @@ fn outline(closed: bool, points: &[(f64, f64)]) -> Shape {
 /// PostScript hint in `A`, and a component in `B`.
 fn session() -> Session {
     let mut font = Font::new("Dialogs");
-    font.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
+    font.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
     let template = font.masters[0].clone();
     font.masters = Arc::new(vec![
-        Master { name: "Light".into(), location: vec![30.0], ..template.clone() },
-        Master { id: "bold".into(), name: "Bold".into(), location: vec![120.0], ..template },
+        Master { name: "Light".into(), location: PerAxis::as_read(vec![30.0]), ..template.clone() },
+        Master { id: "bold".into(), name: "Bold".into(), location: PerAxis::as_read(vec![120.0]), ..template },
     ]);
     font.instances = Arc::new(vec![
-        Instance { name: "Regular".into(), location: vec![75.0], ..Instance::default() },
+        Instance { name: "Regular".into(), location: PerAxis::as_read(vec![75.0]), ..Instance::default() },
         Instance { name: "VF".into(), kind: Some("variable".into()), ..Instance::default() },
     ]);
     font.add_glyph("_corner.one", Vec::new(), 600.0).unwrap();

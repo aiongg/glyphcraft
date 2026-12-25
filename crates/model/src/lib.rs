@@ -16,6 +16,7 @@ mod address;
 pub mod alternates;
 pub mod attach;
 pub mod axes;
+mod axis_list;
 pub mod cid;
 pub mod corner;
 mod corner_join;
@@ -31,6 +32,7 @@ mod glyph_props;
 pub mod guide_data;
 pub mod guide_follow;
 pub mod hoi;
+pub mod ids;
 mod info;
 mod kerning;
 mod layer_info;
@@ -39,6 +41,7 @@ mod order;
 pub mod paint;
 pub mod param_names;
 pub mod param_tables;
+mod per_axis;
 pub mod pinned;
 mod props_cache;
 pub mod ranges;
@@ -58,6 +61,7 @@ mod variation;
 pub mod windows_language;
 
 pub use address::{LayerParts, LayerPartsMut, LayerSide};
+pub use axis_list::{Axes, AxesMut};
 pub use extra::{Extra, ExtraEntry, Family};
 pub use features::{Features, Group, Snippet};
 pub use font::{
@@ -71,6 +75,7 @@ pub use glyph_props::{GlyphProps, Prop, PropSource, data_props, glyph_props};
 pub use glyphcraft_glyphdata as glyphdata;
 pub use glyphcraft_plist as plist;
 pub use hoi::{DEFAULT_HOI_TIME, Hoi, HoiAxis, HoiCenter, HoiCurve, HoiDirection, HoiTiming};
+pub use ids::{AxisId, Ids, StyleId};
 pub use info::{
     AS_WRITTEN, DEFAULT_LANGUAGE, HINT_LISTS, LANGUAGES, Localized, Param, Params, Properties, Property, PropertyValue, UserData, hint_list,
     language_id, param_flag,
@@ -82,6 +87,7 @@ pub use order::{
     keeps_alternates, place_by_sort_key, sort_key,
 };
 pub use paint::{Color, ColorStop, Extend, Gradient, GradientKind, MAX_GRADIENT_STOPS, Shadow, add_range_stops, drop_range_stops};
+pub use per_axis::{Missing, PerAxis};
 pub use props_cache::PropsCache;
 pub use rare::{Rare, RareDefault};
 pub use rename::{GlyphReference, RenameReport, Renamed, rename_glyphs};

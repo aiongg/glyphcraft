@@ -660,14 +660,15 @@ fn probe_links(placed: &[Placed], layers: &[&Layer], current: &Layer, points: &B
 #[allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
 mod tests {
     use glyphcraft_engine::model::{Axis, Font, Glyph, GlyphTable, Layer, Master, Path, Shape};
+    use glyphcraft_model::PerAxis;
 
     use super::{LinkKind, MAX_LINES, model_of, placed_layers, probe_links};
 
     /// Masters Light and Bold; glyph `n` of `light` and `bold` squares, 200 units apart.
     fn font(light: usize, bold: usize) -> Font {
         let mut f = Font::new("Compat");
-        f.axes = std::sync::Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
-        let master = |id: &str, at: f64| Master { id: id.into(), name: id.into(), location: vec![at], ..Master::default() };
+        f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
+        let master = |id: &str, at: f64| Master { id: id.into(), name: id.into(), location: PerAxis::as_read(vec![at]), ..Master::default() };
         f.masters = std::sync::Arc::new(vec![master("Light", 30.0), master("Bold", 120.0)]);
         let mut g = Glyph::new("n");
         for (id, count) in [("Light", light), ("Bold", bold)] {

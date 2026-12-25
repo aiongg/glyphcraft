@@ -297,10 +297,11 @@ impl Layers {
 
     pub(super) fn rename(&mut self, cx: &mut PlaceCx<'_>, glyph: &Glyph, key: &Key, name: &str) {
         let one = |id: &str| step("layers.rename", json!({ "glyph": glyph.name, "layer": id, "name": name }));
+        let font = Arc::clone(&cx.view.doc.font);
         match key {
             // A version has one name in every master.
             Key::Version(id) => {
-                batch(cx, StepWords::english().rename_version.as_str(), special::together(glyph, id).iter().map(|l| one(l)).collect())
+                batch(cx, StepWords::english().rename_version.as_str(), special::together(&font, glyph, id).iter().map(|l| one(l)).collect())
             }
             Key::Free(id) => batch(cx, StepWords::english().rename_layer.as_str(), vec![one(id)]),
             Key::Group(old) => {
@@ -383,7 +384,7 @@ impl Layers {
             .collect();
         for key in &keys {
             match key {
-                Key::Version(id) | Key::Special(id) => layers.extend(special::together(glyph, id)),
+                Key::Version(id) | Key::Special(id) => layers.extend(special::together(&font, glyph, id)),
                 Key::Free(id) => layers.push(id.clone()),
                 Key::Color(id) => match self.color.here(cx, Look::of(ui)) {
                     Some(here) => layers.extend(here.kin(id).into_iter().map(|l| l.id.clone())),
@@ -558,7 +559,7 @@ impl Layers {
                     let master = &layer(glyph, from)?.master;
                     Some(step("layers.addBackupLayer", json!({ "glyphs": [glyph.name], "master": master, "from": from, "name": name })))
                 };
-                batch(cx, PaneWords::english().duplicate_version.as_str(), special::together(glyph, id).iter().filter_map(copy).collect());
+                batch(cx, PaneWords::english().duplicate_version.as_str(), special::together(&font, glyph, id).iter().filter_map(copy).collect());
             }
             ("points", _) => {
                 if let Some(own) = glyph.layer(master)

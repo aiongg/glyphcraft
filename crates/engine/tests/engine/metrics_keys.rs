@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use glyphcraft_engine::Session;
 use glyphcraft_model::plist::Value as Plist;
-use glyphcraft_model::{Anchor, Axis, Font, Glyph, GlyphTable, Layer, Master, Param, Path, Shape};
+use glyphcraft_model::{Anchor, Axis, Font, Glyph, GlyphTable, Layer, Master, Param, Path, PerAxis, Shape};
 use serde_json::{Value, json};
 
 /// Masters `m01` Regular, `m02` Bold and `m03` Linked (Link Metrics With First Master).
@@ -177,8 +177,8 @@ fn a_width_key_gives_a_sidebearing_key_one_unit_of_room() {
 /// 70 at 500. o: LSB 40 everywhere, with a brace layer at 500 and the glyph-level key `=n`.
 fn brace_session() -> Session {
     let mut f = Font::new("Brace");
-    f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
-    let master = |id: &str, wght: f64| Master { id: id.into(), name: id.into(), location: vec![wght], ..Master::default() };
+    f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
+    let master = |id: &str, wght: f64| Master { id: id.into(), name: id.into(), location: PerAxis::as_read(vec![wght]), ..Master::default() };
     f.masters = Arc::new(vec![master("light", 100.0), master("bold", 900.0)]);
     let layer = |master: &str, id: &str, left: f64| {
         let mut l = Layer::new(master, 500.0);
@@ -189,7 +189,7 @@ fn brace_session() -> Session {
     let mut n = Glyph::new("n");
     n.layers = vec![layer("light", "light", 50.0), layer("bold", "bold", 90.0)];
     let mut brace = layer("light", "o-brace", 40.0);
-    brace.info.attrs.coordinates = vec![Some(500.0)];
+    brace.info.attrs.coordinates = PerAxis::as_read(vec![Some(500.0)]);
     let mut o = Glyph::new("o");
     o.layers = vec![layer("light", "light", 40.0), layer("bold", "bold", 40.0), brace];
     o.info.metrics_keys.left = Some("n".into());
@@ -229,7 +229,7 @@ fn a_key_on_a_brace_layer_reads_the_referenced_glyph_interpolated_there() {
         let mut g = f.glyph_mut("n")?;
         let mut l = g.layers[0].clone();
         l.id = "n-brace".into();
-        l.info.attrs.coordinates = vec![Some(500.0)];
+        l.info.attrs.coordinates = PerAxis::as_read(vec![Some(500.0)]);
         l.shapes = vec![Shape::Path(Path::rect(75.0, 0.0, 450.0, 500.0))];
         g.layers.push(l);
         Ok(())

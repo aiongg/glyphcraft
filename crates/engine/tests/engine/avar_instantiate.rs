@@ -4,6 +4,7 @@
 // Integration tests may unwrap and panic, unlike shipped code (AGENTS.md › Never crash).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
+use glyphcraft_model::PerAxis;
 use std::path::{Path as FsPath, PathBuf};
 use std::sync::Arc;
 
@@ -58,13 +59,13 @@ impl Drop for Dir {
 /// weight classes of the instances, which would move the range away from the masters'.
 fn weight_font() -> Font {
     let mut f = Font::new("Vary Sans");
-    f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }]);
+    f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }].into();
     let mut masters = (*f.masters).clone();
-    masters[0].location = vec![400.0];
+    masters[0].location = PerAxis::as_read(vec![400.0]);
     let mut bold = masters[0].clone();
     bold.id = "m02".into();
     bold.name = "Bold".into();
-    bold.location = vec![700.0];
+    bold.location = PerAxis::as_read(vec![700.0]);
     masters.push(bold);
     f.masters = Arc::new(masters);
     let mut glyphs: Vec<Arc<Glyph>> = f.glyphs.iter().filter(|g| matches!(g.name.as_str(), ".notdef" | "space")).cloned().collect();
@@ -122,7 +123,8 @@ fn instantiate_at_a_location_matches_the_interpolation_of_the_masters() {
 
     // The interpolation of the sources at the Medium instance: halfway to Bold would be 550.
     let mut with_medium = font.clone();
-    with_medium.instances = Arc::new(vec![Instance { name: "Medium".into(), exports: true, location: vec![550.0], ..Default::default() }]);
+    with_medium.instances =
+        Arc::new(vec![Instance { name: "Medium".into(), exports: true, location: PerAxis::as_read(vec![550.0]), ..Default::default() }]);
     let medium = instance_font(&with_medium, 0, &InterpOptions::default()).unwrap();
     let layer = &medium.glyph("I").unwrap().layers[0];
     let source_right = match &layer.shapes[0] {

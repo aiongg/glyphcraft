@@ -10,6 +10,7 @@ use glyphcraft_interp::Designspace;
 use glyphcraft_io_ufo::Files;
 use glyphcraft_io_ufo::designspace;
 use glyphcraft_model::Font;
+use glyphcraft_model::PerAxis;
 use skrifa::FontRef;
 use skrifa::raw::TableProvider;
 use skrifa::raw::types::GlyphId;
@@ -238,7 +239,7 @@ fn instances_and_checks_stay_inside_a_sub_space() {
     // Half italic is no value of the axis.
     let mut half = font.clone();
     let at = std::sync::Arc::make_mut(&mut half.instances).get_mut(italic).unwrap();
-    at.location[2] = 0.5;
+    at.location.set(half.axes[2].id, 0.5);
     let refused = glyphcraft_interp::instance::instance_font(&half, italic, &options).unwrap_err().to_string();
     assert!(refused.contains("0.5") && refused.contains("0, 1"), "{refused}");
 }
@@ -317,7 +318,7 @@ fn a_sub_space_takes_its_default_sources_glyph_classes() {
             assert_eq!(class(&made.compiled), want, "{name}, {anchor}");
         }
         let instance = |name: &str| Target::Instance(font.instances.iter().position(|i| i.name == name).unwrap());
-        let master = |at: [f64; 3]| Target::Master(font.masters.iter().find(|m| m.location == at).unwrap().id.clone());
+        let master = |at: [f64; 3]| Target::Master(font.masters.iter().find(|m| *m.location.in_order(&font.axes) == at).unwrap().id.clone());
         for (target, want) in
             [(instance("Medium"), 1), (instance("Medium Italic"), 2), (master([700.0, 75.0, 0.0]), 1), (master([700.0, 75.0, 1.0]), 2)]
         {
@@ -333,11 +334,12 @@ fn an_added_axis_is_not_pinned_by_the_documents_subsets() {
     let weight = variable_font("Weight", "<axis-subset name=\"Weight\"/>");
     let mut font = read(&format!("<variable-fonts>{weight}</variable-fonts>"));
     let index = setting(&font, "Weight");
-    std::sync::Arc::make_mut(&mut font.axes).push(glyphcraft_model::Axis { name: "Grade".into(), tag: "GRAD".into(), ..Default::default() });
+    font.axes.edit().push(glyphcraft_model::Axis { name: "Grade".into(), tag: "GRAD".into(), ..Default::default() });
     for m in std::sync::Arc::make_mut(&mut font.masters) {
         // Regular becomes the light master at another grade.
-        let graded = m.location == [500.0, 75.0, 0.0];
-        m.location = if graded { vec![300.0, 75.0, 0.0, 20.0] } else { m.location.iter().copied().chain([0.0]).collect() };
+        let place = m.location.in_order(&font.axes).into_owned();
+        let graded = place == [500.0, 75.0, 0.0];
+        m.location = PerAxis::as_read(if graded { vec![300.0, 75.0, 0.0, 20.0] } else { place.into_iter().chain([0.0]).collect() });
     }
     let ds = Designspace::for_setting(&font, index).unwrap();
     let tags: Vec<&str> = ds.axes().iter().map(|a| a.tag.as_str()).collect();

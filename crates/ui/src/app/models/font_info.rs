@@ -361,6 +361,9 @@ pub fn project(model: &mut Tracked<FontInfoModel>, cx: &mut ProjectCx<'_>) {
         lists: if tab == FontInfoTab::Font { super::font_lists::project(font) } else { Default::default() },
     };
     let map = tab == FontInfoTab::Masters;
+    let doc = cx.session.active().map(|d| d.id);
+    // The map marks what is selected, and not the first entry the Exports tab shows without a selection.
+    let marked = cx.view.font_info.exports.selected.places(doc.unwrap_or_default(), font.instances.iter().map(|i| i.style_id));
     let mut value = FontInfoModel {
         open: true,
         tab,
@@ -370,9 +373,8 @@ pub fn project(model: &mut Tracked<FontInfoModel>, cx: &mut ProjectCx<'_>) {
         masters: font.masters.iter().take(MAX_SHOWN).map(|m| (m.id.clone(), m.name.clone())).collect(),
         features,
         exports,
-        masters_tab: super::font_masters::project(font, &cx.view.font_info.masters, map.then_some(cx.view.font_info.exports.selected.as_slice())),
+        masters_tab: super::font_masters::project(font, doc.unwrap_or_default(), &cx.view.font_info.masters, map.then_some(marked.as_slice())),
     };
-    let doc = cx.session.active().map(|d| d.id);
     value.belong_to(doc.unwrap_or_default());
     value.mark_rows(&cx.view.font_info.rows, doc);
     super::set(model, value);

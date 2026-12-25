@@ -1,6 +1,7 @@
 //! The window around the places.
 #![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
 
+use glyphcraft_model::PerAxis;
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -306,7 +307,11 @@ fn the_held_weight_stays_held_when_the_row_changes() {
     t.app
         .session
         .edit("a lighter style", |font| {
-            Arc::make_mut(&mut font.instances).push(glyphcraft_model::Instance { name: "Book".into(), location: vec![300.0], ..Default::default() });
+            Arc::make_mut(&mut font.instances).push(glyphcraft_model::Instance {
+                name: "Book".into(),
+                location: PerAxis::as_read(vec![300.0]),
+                ..Default::default()
+            });
             Ok(())
         })
         .unwrap();
@@ -329,7 +334,11 @@ fn a_drag_along_the_axis_of_many_weights_stays_under_the_pointer() {
     t.app
         .session
         .edit("many styles", |font| {
-            let style = |i: u32| glyphcraft_model::Instance { name: format!("Style {i}"), location: vec![f64::from(i) * 25.0], ..Default::default() };
+            let style = |i: u32| glyphcraft_model::Instance {
+                name: format!("Style {i}"),
+                location: PerAxis::as_read(vec![f64::from(i) * 25.0]),
+                ..Default::default()
+            };
             Arc::make_mut(&mut font.instances).extend((5..35).map(style));
             Ok(())
         })
@@ -1044,16 +1053,17 @@ fn a_press_on_a_closed_head_opens_the_axis() {
     s.edit("three axes more", |font| {
         for (n, name) in more.iter().enumerate() {
             let axis = glyphcraft_model::Axis { name: (*name).into(), tag: name.to_uppercase(), ..Default::default() };
-            Arc::make_mut(&mut font.axes).push(axis);
+            font.axes.edit().push(axis);
+            let axis = font.axes[n + 2].id;
             let masters = Arc::make_mut(&mut font.masters);
-            masters.iter_mut().for_each(|master| master.location.push(0.0));
+            masters.iter_mut().for_each(|master| master.location.set(axis, 0.0));
             let mut far = masters[0].clone();
             far.id = format!("far{n}");
             far.name = format!("Far {name}");
-            far.location[n + 2] = 50.0;
+            far.location.set(axis, 50.0);
             masters.push(far);
             let instances = Arc::make_mut(&mut font.instances);
-            instances.iter_mut().for_each(|instance| instance.location.push(0.0));
+            instances.iter_mut().for_each(|instance| instance.location.set(axis, 0.0));
             let names: Vec<String> = font.glyphs.iter().map(|g| g.name.clone()).collect();
             for name in names {
                 let mut g = font.glyph_mut(&name)?;

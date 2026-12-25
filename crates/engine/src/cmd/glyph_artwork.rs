@@ -139,7 +139,7 @@ fn glyph_artwork(s: &mut Session, v: &Value) -> Result<Value> {
     let palette = super::preview_line::palette(&p, &font, &home_id, true)?;
     let located = match p.opt_object("location")? {
         Some(map) => {
-            let at = location_of(&p, &font, &home.location, map)?;
+            let at = location_of(&p, &font, &home.location.in_order(&font.axes), map)?;
             let view = s.location_color_view(&at, &page).map_err(|e| e.refusing(|why| p.bad(format!("`location`: {why}"))))?;
             let id = view.masters.first().map(|m| m.id.clone()).ok_or_else(|| p.bad("`location` gave no layer"))?;
             Some((view, id))

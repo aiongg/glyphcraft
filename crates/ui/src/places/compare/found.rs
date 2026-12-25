@@ -383,12 +383,12 @@ fn facts(now: &Font, then: &Font, masters: &[(String, String)]) -> Vec<Fact> {
         let file = |i: &Instance| Some(if i.exports { EXPORTED } else { NOT_EXPORTED }.to_string());
         add(About::Style, short(&new.name), file(old), file(new));
         // A compiled font can count its axes in other units.
-        if now.axes == then.axes {
-            let place = |i: &Instance| {
-                let at = |(n, axis): (usize, &Axis)| format!("{} {}", axis.tag, crate::places::kit::number(axes::design_value(&i.location, n)));
-                Some(now.axes.iter().enumerate().map(at).collect::<Vec<String>>().join(", "))
+        if now.axes[..] == then.axes[..] {
+            let place = |font: &Font, i: &Instance| {
+                let at = |(n, axis): (usize, &Axis)| format!("{} {}", axis.tag, crate::places::kit::number(i.location.design(&font.axes, n)));
+                Some(font.axes.iter().enumerate().map(at).collect::<Vec<String>>().join(", "))
             };
-            add(About::Style, short(&new.name), place(old), place(new));
+            add(About::Style, short(&new.name), place(then, old), place(now, new));
         }
     }
     let (f, g) = (&then.features, &now.features);
@@ -474,7 +474,8 @@ mod tests {
         let mut now = then.clone();
         let style = Arc::make_mut(&mut now.instances).last_mut().unwrap();
         style.exports = false;
-        style.location[0] += 7.0;
+        let axis = now.axes[0].id;
+        style.location.set(axis, style.location.on(axis).unwrap() + 7.0);
         let facts = compare(&now, &then, &|_, _| true).unwrap().facts;
         assert_eq!(facts.iter().map(|f| (f.about, f.what.as_str())).collect::<Vec<_>>(), [(About::Style, "Book"); 2]);
         assert_eq!((facts[0].then.as_deref(), facts[0].now.as_deref()), (Some("exported"), Some("not exported")));

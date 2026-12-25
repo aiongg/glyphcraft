@@ -618,6 +618,7 @@ fn write_document(
     doc.title = path.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| doc.title.clone());
     let after = layered.filter(|own| !own.same_as(&font)).map_or_else(|| font.clone(), Arc::new);
     let before = std::mem::replace(&mut doc.font, Arc::clone(&after));
+    doc.ids.go_on_past(&font);
     doc.saved = font;
     let unsaved = doc.modified();
     doc.set_ext(crate::WrittenUfos(ufos));
@@ -698,6 +699,10 @@ fn with_written_layer(p: &Params, doc: &crate::DocState, name: &str, format: cra
     if native || !glyphcraft_model::is_ufo_family(font.source.format) {
         return Err(p.bad("`layer` applies to a document read from a UFO, UFOZ or designspace"));
     }
+    // It becomes the saved state of the document.
+    let mut ids = doc.ids;
+    font = ids.of_document(&font, &[&doc.font, &doc.saved]).into_owned();
+    ids.number_state(&mut font, &doc.font);
     if name == "default" {
         return Err(p.bad("`layer` names a layer other than the default one, which a save writes anyway"));
     }

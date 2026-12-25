@@ -127,7 +127,7 @@ fn design_location(p: &Params, font: &Font) -> Result<Vec<f64>> {
         Some(Value::Object(map)) => Some(map),
         Some(_) => return Err(p.bad("`location` must be an object of axis tags and values")),
     };
-    let place: &[f64] = if p.opt_str("instance")?.is_some() {
+    let place = if p.opt_str("instance")?.is_some() {
         if given.is_some() {
             return Err(p.bad("give `location` or `instance`, not both"));
         }
@@ -138,11 +138,12 @@ fn design_location(p: &Params, font: &Font) -> Result<Vec<f64>> {
     } else {
         &origin.location
     };
+    let place = place.in_order(&font.axes);
     if let Some(tag) = given.and_then(|m| m.keys().find(|t| !font.axes.iter().any(|a| a.tag == **t))) {
         return Err(p.bad(format!("`location`: the font has no axis `{}`", tag.chars().take(16).collect::<String>())));
     }
     let at = |(i, axis): (usize, &glyphcraft_model::Axis)| match given.and_then(|m| m.get(&axis.tag)) {
-        None => Ok(glyphcraft_model::axes::design_value(place, i)),
+        None => Ok(glyphcraft_model::axes::design_value(&place, i)),
         Some(v) => v.as_f64().filter(|v| v.is_finite()).ok_or_else(|| p.bad(format!("`location`: `{}` must be a number", axis.tag))),
     };
     font.axes.iter().enumerate().map(at).collect()

@@ -41,6 +41,7 @@
 //!   like it, so the first layer's order is taken as right. Only another order that keeps the two
 //!   compatible is reported; layers with an open path are left out.
 
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 
@@ -212,16 +213,16 @@ fn check_fitted(font: &Font, sources: &GlyphSources, scope: &MasterPairs, fitted
 pub(crate) fn layer_groups<'a>(font: &Font, glyph: &'a Glyph, sources: &GlyphSources, scope: &MasterPairs) -> Vec<(Vec<&'a Layer>, bool)> {
     let in_scope = |s: &Source| scope.masters.contains(&s.master);
     let groups = std::iter::once(sources.main.as_slice()).chain(sources.alternates.iter().map(|a| a.sources.as_slice()));
-    let place = |s: &Source| font.masters.iter().find(|m| m.id == s.master).map_or(&[][..], |m| m.location.as_slice());
-    let mut spaces: Vec<&[f64]> = Vec::new();
+    let place = |s: &Source| font.masters.iter().find(|m| m.id == s.master).map_or(Cow::Borrowed(&[][..]), |m| m.location.in_order(&font.axes));
+    let mut spaces: Vec<Cow<'_, [f64]>> = Vec::new();
     for s in groups.clone().flatten() {
-        if !spaces.iter().any(|at| regions::same_sub_space(font, at, place(s))) {
+        if !spaces.iter().any(|at| regions::same_sub_space(font, at, &place(s))) {
             spaces.push(place(s));
         }
     }
     let mut out = Vec::new();
     for at in spaces {
-        let here = |s: &Source| regions::same_sub_space(font, at, place(s));
+        let here = |s: &Source| regions::same_sub_space(font, &at, &place(s));
         let any_master = sources.main.iter().any(|s| s.is_master && in_scope(s) && here(s));
         for group in groups.clone() {
             let mut layers = Vec::with_capacity(group.len());
@@ -629,7 +630,7 @@ pub fn scope(font: &Font, designspace: &Designspace) -> MasterPairs {
             }
             continue;
         }
-        if font.instances.get(i).is_some_and(|inst| !designspace.admits_location(&inst.location)) {
+        if font.instances.get(i).is_some_and(|inst| !designspace.admits_location(&inst.location.in_order(&font.axes))) {
             continue;
         }
         let weights = model.as_ref().and_then(|m| {
@@ -665,7 +666,7 @@ mod tests {
     use glyphcraft_model::attach::{CapHint, insert_all};
     use glyphcraft_model::corner::CornerHint;
     use glyphcraft_model::plist::Value;
-    use glyphcraft_model::{Anchor, Component, Instance, Layer, Node, NodeKind, Path, Shape};
+    use glyphcraft_model::{Anchor, Component, Instance, Layer, Node, NodeKind, Path, PerAxis, Shape};
 
     use super::*;
     use crate::designspace::Location;
@@ -993,8 +994,8 @@ mod tests {
     #[test]
     fn scope_with_three_masters_and_one_instance() {
         let masters = vec![master("thin", "Thin", &[100.0]), master("regular", "Regular", &[400.0]), master("black", "Black", &[900.0])];
-        let between = Instance { name: "Light".into(), location: vec![250.0], ..Instance::default() };
-        let on_black = Instance { name: "Black".into(), location: vec![900.0], ..Instance::default() };
+        let between = Instance { name: "Light".into(), location: PerAxis::as_read(vec![250.0]), ..Instance::default() };
+        let on_black = Instance { name: "Black".into(), location: PerAxis::as_read(vec![900.0]), ..Instance::default() };
         let mut font = font_with(&[("Weight", "wght")], masters, vec![between, on_black], Vec::new());
         let ds = Designspace::new(&font).unwrap();
         assert_eq!(scope(&font, &ds), MasterPairs { masters: vec!["thin".into(), "regular".into()], indicators: true });
@@ -1018,7 +1019,7 @@ mod tests {
         // designspace, each mapping its axis from every instance pair by pair, would not finish.
         let masters = vec![master("thin", "Thin", &[100.0]), master("regular", "Regular", &[400.0]), master("black", "Black", &[900.0])];
         let mut instances: Vec<Instance> =
-            (0..2_000).map(|k| Instance { name: format!("Light {k}"), location: vec![250.0], ..Instance::default() }).collect();
+            (0..2_000).map(|k| Instance { name: format!("Light {k}"), location: PerAxis::as_read(vec![250.0]), ..Instance::default() }).collect();
         for k in 0..2_000 {
             let mut setting = Instance { name: format!("VF {k}"), kind: Some("variable".into()), ..Instance::default() };
             if k % 2 == 0 {
