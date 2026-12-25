@@ -677,7 +677,9 @@ fn keep_version(s: &Session, path: &std::path::Path, next: &Font) -> Option<Stri
     let own = s.active().filter(|doc| doc.path.as_deref() == Some(path));
     let through = own.and_then(|doc| doc.ext::<crate::OpenedThrough>());
     let (previous, _) = super::external_changes::read_original(s, path, through).ok()?;
-    if crate::stated_placement::comparable(&previous).same_as(&crate::stated_placement::comparable(next)) {
+    // The document's metrics and axes may have other numbers than those of a font just read.
+    let (previous_read, next_read) = (crate::stated_placement::comparable(&previous), crate::stated_placement::comparable(next));
+    if previous_read.as_file().same_as(&next_read.as_file()) {
         return None;
     }
     crate::versions::keep(dir, path, &previous, &crate::versions::Limits::default()).err()
