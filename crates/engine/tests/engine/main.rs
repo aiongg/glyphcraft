@@ -263,6 +263,7 @@ mod m7_end_to_end;
 mod m9_end_to_end;
 mod macro_chosen;
 mod macros;
+mod made_names;
 mod make_component;
 mod make_shape;
 mod makeotf_expected;

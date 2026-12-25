@@ -2012,28 +2012,31 @@ pub(crate) fn write_master(font: &Font, target: &Target<'_>) -> Result<Files> {
         }
         patch(&mut info, key, value.map(num_value));
     }
-    // The rest of the font information. As above, a master whose file differed from the default
-    // master's keeps its own value while the default master's is unchanged and this master has
-    // none of its own; a key its file does not have stays out of it after a change too, with the
-    // exceptions named at the rule below.
+    // The rest of the font information. A master's file states the master's value wherever a reader would take another
+    // without it. What the model holds no difference for (an unusable value, a part of a list) stays as the file has it
+    // while the master's value is the one the reader made of the two files. A key the file lacks stays out of it only where
+    // the document's default master now, whose value a reader takes instead, says the same, in whatever form its file does.
     let (read_info, _) = kept_dict(master, FONTINFO);
     let mine_now = info_entries(font, master, &read_info).0;
-    let default_now = if is_default { mine_now.clone() } else { info_entries(font, read_default, &default_info).0 };
+    let default_now = if is_default { BTreeMap::new() } else { info_entries(font, default, &read_info).0 };
     // What the master itself states, without the font's.
     let own = Info { properties: master.properties.clone(), params: master.params.clone(), ..Default::default() };
     let own_now = fontinfo::write(&own, f64::from(font.units_per_em), Some(&read_info)).0;
+    let (as_read, own_read) = if is_default || !from_ufo { Default::default() } else { entries_as_read(read_default, master) };
     let mut keys: Vec<&str> = read_info.entries.iter().map(|(k, _)| k.as_str()).chain(mine_now.keys().map(String::as_str)).collect();
     keys.retain(|k| !fontinfo::ELSEWHERE.contains(k));
     keys.dedup();
     for key in keys {
         let mut value = mine_now.get(key).cloned();
+        let same_as_default = value.as_ref() == default_now.get(key);
         // A master's design values are its own, never the font's.
         if !is_default
             && from_ufo
             && !design::KEYS.contains(&key)
-            && value.as_ref() == default_now.get(key)
-            && default_info.get(key) == default_now.get(key)
+            && value.as_ref() == as_read.get(key)
+            && own_now.get(key) == own_read.get(key)
             && read_info.get(key) != default_info.get(key)
+            && (read_info.get(key).is_some() || same_as_default)
         {
             value = read_info.get(key).cloned();
         }
@@ -2042,7 +2045,7 @@ pub(crate) fn write_master(font: &Font, target: &Target<'_>) -> Result<Files> {
         if !is_default
             && from_ufo
             && !design::KEYS.contains(&key)
-            && value.as_ref() == default_now.get(key)
+            && same_as_default
             && default_info.get(key).is_some()
             && read_info.get(key).is_none()
             && !fontinfo::DEFAULTED.contains(&key)
@@ -2574,6 +2577,25 @@ fn info_entries(font: &Font, master: &Master, read: &Dict) -> fontinfo::Written 
         Info { properties: font.info.properties.clone(), params: font.info.params.clone(), date: font.info.date.clone(), ..Default::default() };
     let own = Info { properties: master.properties.clone(), params: master.params.clone(), date: None, design: design_of(font, master) };
     fontinfo::write(&fontinfo::effective(&font_info, &own), f64::from(font.units_per_em), Some(read))
+}
+
+/// The entries ([`info_entries`]) that `master` had when its file was read beside the one of `default`, and those of them it
+/// stated itself. The design values are left out.
+fn entries_as_read(default: &Master, master: &Master) -> (BTreeMap<String, Value>, BTreeMap<String, Value>) {
+    let upm = |info: &Dict| units_per_em(info.get("unitsPerEm").and_then(as_f64)).map_or(1000.0, f64::from);
+    // The keys a file may hold depend on its format. The files of a UFO 1 are kept as those of a UFO 3.
+    let version = |m: &Master| if kept_dict(m, METAINFO).0.get("formatVersion").and_then(as_f64) == Some(2.0) { 2 } else { 3 };
+    let read = |info: &Dict, m: &Master| {
+        let mut read = fontinfo::read_checked(info, upm(info), &valid::bad_keys(info, version(m)));
+        read.design = Design::default();
+        read.params.0.retain(|p| !design::KEYS.contains(&p.name.as_str()));
+        read
+    };
+    let (theirs, mine) = (kept_dict(default, FONTINFO).0, kept_dict(master, FONTINFO).0);
+    let font = read(&theirs, default);
+    let own = fontinfo::split(&font, read(&mine, master));
+    let entries = |info: &Info| fontinfo::write(info, upm(&theirs), Some(&mine)).0;
+    (entries(&fontinfo::effective(&font, &own)), entries(&own))
 }
 
 /// A master's design values as a UFO holds them: as zones, the overshoots of every metric except

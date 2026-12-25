@@ -23,7 +23,8 @@
 //! compiles UFOs: `fsType` (bit 3 there, bit 2 here), the underline thickness (50 there, 5% of
 //! the em here) and position (-100 there, -7.5% of the em here). The model means the reference's
 //! defaults, so reading a UFO without one of these keys gives a parameter with ufo2ft's default,
-//! a value equal to the reference's default is no parameter, and writing does the reverse.
+//! a value equal to the reference's default is no parameter, and writing does the reverse. In a
+//! master beside a default master with another value it is one ([`split`]).
 //!
 //! **Reading is checked by writing.** A key whose model form would not write back to the same
 //! value (an unusual order) is kept as a parameter under its UFO name, marked [`RAW`], and written
@@ -809,17 +810,30 @@ pub(crate) fn replaced(font: &Info, master: &Info, master_name: &str) -> Vec<Str
 }
 
 /// What a master's own font information has that the font's does not: the properties and the
-/// parameter names whose values differ. A different date becomes a raw parameter.
+/// parameter names whose values differ. A different date becomes a raw parameter. The reference's default, for which
+/// [`derive`] gives no parameter, is one where the font has another value: the master would take that else.
 pub(crate) fn split(font: &Info, mine: Info) -> Info {
     let properties = mine.properties.0.into_iter().filter(|p| font.properties.get(&p.key) != Some(p)).collect();
     let values = |params: &[Param], name: &str| -> Vec<Param> { params.iter().filter(|p| p.name == name).cloned().collect() };
     let differs: Vec<String> =
         mine.params.0.iter().filter(|p| values(&font.params.0, &p.name) != values(&mine.params.0, &p.name)).map(|p| p.name.clone()).collect();
-    let mut params: Vec<Param> = mine.params.0.into_iter().filter(|p| differs.contains(&p.name)).collect();
+    let stated = mine.params.0;
+    let mut params: Vec<Param> = stated.iter().filter(|p| differs.contains(&p.name)).cloned().collect();
     if let Some(d) = mine.date.filter(|d| font.date.as_ref() != Some(d))
         && let Some(t) = model_date_to_ufo(&d)
     {
         params.push(raw_param(CREATED, &string(&t)));
+    }
+    for key in DEFAULTED {
+        let states = |params: &[Param]| params.iter().any(|p| !p.disabled && ufo_key_of(&p.name) == key);
+        // The reference's default does not depend on the units per em.
+        if states(&font.params.0)
+            && !states(&stated)
+            && let Some((reference, _)) = defaults(key, 0.0)
+        {
+            let name = RENAMED.iter().find(|(_, u)| *u == key).map_or(key, |(g, _)| *g);
+            params.push(Param::new(name, reference));
+        }
     }
     Info { properties: Properties(properties), params: Params(params), date: None, design: mine.design }
 }
