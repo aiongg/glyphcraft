@@ -21,19 +21,20 @@ use std::sync::Arc;
 use craft::behavior::CancelReason;
 use craft::behavior::dock::{Action, PanelPlace, PanelState, Permissions, Workspace};
 use craft::menu::{ItemKind, Row};
-use craft::ui::contract::{Bind, BodyCx, Pad, PlainData, Revision, SizeLimits, Tracked};
+use craft::ui::contract::{Bind, BodyCx, MemoKey, MemoProps, Pad, PlainData, Revision, SizeLimits, Tracked};
 use craft::ui::docking::{
     DockConfig, DockGripMarks, DockHeights, DockPanels, GroupAt, GroupDrag, HeaderPlace, HidePanels, PanelDrag, PanelKey, PanelSpec, PanelSpecs,
     request_actions,
 };
 use craft::ui::patterns::dock::DockArea;
-use craft::ui::primitives::IconSpec;
+use craft::ui::primitives::{Glyph, IconSpec, paint_icon};
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::drag;
-use craft::ui::runtime::env::{Env, Overrides, WordSet as _, with_env};
+use craft::ui::runtime::env::{Direction, Env, Overrides, WordSet as _, with_env};
 use craft::ui::runtime::windows::WindowHost;
+use craft::ui::style::{DataColor, UiTokens};
 use craft_ext::ui::runtime::pointer::end_lost_press;
-use egui::{Align, Event, Layout, Pos2, Rect, Ui, UiBuilder, vec2};
+use egui::{Align, Color32, Event, Layout, Painter, Pos2, Rect, Ui, UiBuilder, Vec2, vec2};
 use serde_json::{Value, json};
 
 use self::panels::{Body, PANELS, PanelDef, Stands};
@@ -46,7 +47,7 @@ use crate::places::kit::Icon;
 use crate::places::kit::panel::{IconButton, MenuRow, menu};
 use crate::places::tokens::{Look, part, size};
 use crate::places::used::{self, Part};
-use crate::places::{Parts, PlaceCx, kit};
+use crate::places::{Parts, Place, PlaceCx, kit};
 use crate::shell::dock::{self, PanelId, PanelWords};
 use crate::shell::kept_layout;
 
@@ -60,6 +61,8 @@ craft::ui::words! {
         panel_menu: "glyphcraftEditPanel.panelMenu" = "Panel Menu";
         close_panel: "glyphcraftEditPanel.closePanel" = "Close Panel";
         collapse: "glyphcraftEditPanel.collapse" = "Collapse to Icons";
+        /// The name of an icon with a dot: `{panel}` is the panel's title, `{why}` what the dot says ("Checks: 2 findings").
+        dotted: "glyphcraftEditPanel.dotted" = "{panel}: {why}";
     }
 }
 
@@ -81,6 +84,8 @@ const HEAD_SHARE: f32 = 0.02;
 /// The rows at the end of every menu of a panel.
 const COLLAPSE: &str = "edit.panel.collapse";
 const CLOSE: &str = "edit.panel.close";
+/// The dot on the icon of a panel ([`PanelDef::dot`]).
+const DOT: f32 = 6.0;
 /// What [`dock::show_window`] leaves free of the room a panel opens in.
 const MARGIN: egui::Vec2 = vec2(40.0, 40.0);
 
@@ -126,6 +131,9 @@ pub struct Dock {
     pub keys: Vec<(Event, bool)>,
     /// A panel, a window or an edge is being dragged: nothing about the font changes until the button comes up.
     pub moving: bool,
+    /// Dots besides those of [`PanelDef::dot`], each with its panel and its words.
+    #[cfg(test)]
+    pub dotted: Vec<(&'static str, String)>,
 }
 
 impl Default for Dock {
@@ -145,6 +153,8 @@ impl Default for Dock {
             left: Vec::new(),
             keys: Vec::new(),
             moving: false,
+            #[cfg(test)]
+            dotted: Vec::new(),
         }
     }
 }
@@ -457,6 +467,49 @@ struct Specs {
     words: Arc<PanelWords>,
     /// How high the dock is, in whole points.
     high: f32,
+    /// The panels whose icon has a dot ([`dots`]).
+    dots: Dots,
+}
+
+/// Each panel whose icon has a dot, with the name of the icon; `None` while the panel is open beside it: the name is the title
+/// of the open panel too.
+type Dots = Vec<(&'static str, Option<String>)>;
+
+/// The panel's icon with its dot, at the upper right.
+impl Glyph for PanelDef {
+    fn paint(&self, painter: &Painter, tokens: &UiTokens, rect: Rect, color: Color32, _: bool) {
+        let icon = IconSpec::svg(crate::icons::boxed_id(self.icon)).data_color(DataColor::new(color));
+        paint_icon(painter, tokens, Direction::Ltr, rect, &icon);
+        let dot = Rect::from_min_size(rect.right_top() - vec2(DOT, 0.0), Vec2::splat(DOT));
+        painter.circle_filled(dot.center(), DOT / 2.0, Look::of_painter(painter).warn);
+    }
+}
+
+impl MemoProps for PanelDef {
+    fn key(&self, key: &mut MemoKey) {
+        key.feed_hash(self.id);
+    }
+}
+
+/// The title of `panel`.
+fn title(panel: PanelId, words: &PanelWords) -> String {
+    names::words(panel.title(words).as_str()).into_owned()
+}
+
+/// Asks every panel that stands as an icon in `layout` whether it has a dot.
+fn dots(ui: &Ui, layout: &craft::behavior::dock::Layout<PanelId>, words: &PanelWords, places: &mut Places, app: &mut GlyphCraftApp) -> Dots {
+    let asked = PANELS.iter().filter(|def| def.dot.is_some() && layout.opens_in_flyout(&def.panel()));
+    let ask =
+        |made: &mut dyn Place, cx: &mut PlaceCx<'_>| -> Vec<_> { asked.filter_map(|def| Some((def.id, made.panel_dot(def.id, ui, cx)?))).collect() };
+    let found = places.with(app, false, ask).unwrap_or_default();
+    #[cfg(test)]
+    let found = [found, places.dock.dotted.clone()].concat();
+    if found.is_empty() {
+        return Vec::new();
+    }
+    let (open, own) = (places.dock.flyout, Env::of(ui).words::<EditPanelWords>());
+    let name = |id, why: &str| own.dotted.fill(&[("panel", title(PanelId::Own(id), words).as_str()), ("why", why)]);
+    found.into_iter().map(|(id, why)| (id, (open != Some(PanelId::Own(id))).then(|| name(id, &why)))).collect()
 }
 
 impl Specs {
@@ -470,12 +523,14 @@ impl Specs {
 
 impl PanelSpecs<PanelId> for Specs {
     fn spec(&self, panel: &PanelId) -> PanelSpec {
-        let spec = PanelSpec::new(names::words(panel.title(&self.words).as_str()).into_owned());
+        let dot = self.dots.iter().find(|(id, _)| *id == panel.id());
+        let name = dot.and_then(|(_, name)| name.clone());
+        let spec = PanelSpec::new(name.unwrap_or_else(|| title(*panel, &self.words)));
         if *panel == PanelId::Document {
             return spec.canvas().limits(SizeLimits::at_least(LEAST_CANVAS));
         }
         let Some(def) = panels::def(panel.id()) else { return spec.limits(SizeLimits::at_least(LEAST)) };
-        let spec = spec.icon(IconSpec::svg(crate::icons::boxed_id(def.icon)));
+        let spec = spec.icon(if dot.is_some() { IconSpec::glyph(def) } else { IconSpec::svg(crate::icons::boxed_id(def.icon)) });
         if def.stands == Stands::Rail {
             return spec.grid(rail::grid()).compact_window();
         }
@@ -632,8 +687,9 @@ pub fn show(ui: &mut Ui, rect: Rect, places: &mut Places, app: &mut GlyphCraftAp
     let words = Env::of(ui).words::<PanelWords>();
     let Some(given) = places.dock.shown.as_ref().map(|(_, shown)| Arc::clone(shown)) else { return };
     let high = rect.height().round();
-    let held = places.dock.specs.take().filter(|specs| Arc::ptr_eq(&specs.words, &words) && specs.high == high);
-    let specs = held.unwrap_or_else(|| Tracked::new(Specs { words: Arc::clone(&words), high }));
+    let dots = if places.window.bare || clean { Vec::new() } else { dots(ui, given.layout(), &words, places, app) };
+    let held = places.dock.specs.take().filter(|specs| Arc::ptr_eq(&specs.words, &words) && specs.high == high && specs.dots == dots);
+    let specs = held.unwrap_or_else(|| Tracked::new(Specs { words: Arc::clone(&words), high, dots }));
     if places.dock.moving && modal_open(ui.ctx()) {
         // The dialog takes the pointer: the panel stays where it was.
         drag::cancel(ui.ctx(), CancelReason::Dismissed);
@@ -713,6 +769,13 @@ pub fn wants_old_models(dock: &Dock) -> bool {
 }
 
 impl Edit {
+    /// Why the icon of the panel `id` has a dot.
+    pub(super) fn dot_of(&mut self, id: &str, ui: &Ui, cx: &mut PlaceCx<'_>) -> Option<String> {
+        // As in `show_panel`: this comes before the canvas in a pass.
+        self.begin(cx);
+        panels::def(id)?.dot?(self, ui, cx)
+    }
+
     /// Shows the panel `id` in `ui`.
     pub(super) fn show_panel(&mut self, id: &str, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
         // A panel can come before the canvas in a pass; it reads the texts of the font that is open now.
