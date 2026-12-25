@@ -618,6 +618,33 @@ fn state_location(p: &Params, m: &mut Master, axis: &str, location: f64) -> Resu
     Ok(())
 }
 
+/// Gives `master`, which `font` is about to get, an `Axis Location` for its place where those of the masters make the axis map:
+/// one master without it takes the map from all of them. On each axis it is the value in `users`, by the axis's tag, else the one of
+/// a master at the same place there, else what the map comes to.
+pub(crate) fn state_place(font: &Font, master: &mut Master, users: &[(String, f64)]) -> std::result::Result<(), glyphcraft_interp::InterpError> {
+    if !axes::uses_axis_locations(font) {
+        return Ok(());
+    }
+    let mut entries = Vec::with_capacity(font.axes.len());
+    for (i, axis) in font.axes.iter().enumerate() {
+        let design = master.location.design(&font.axes, i);
+        let there = font.masters.iter().find(|m| m.location.design(&font.axes, i) == design).map(|m| axes::master_user_value(font, i, m));
+        let given = users.iter().find(|(tag, _)| *tag == axis.tag).map(|(_, user)| *user);
+        let location = match (given, there) {
+            (Some(user), Some(there)) if (user - there).abs() < axes::SAME_VALUE => there,
+            (Some(user), _) => user,
+            (None, Some(there)) => there,
+            (None, None) => {
+                let map = axes::location_map(font, i).unwrap_or_else(|| axes::mapping(font, i));
+                (external_at(&map, design) * 1e6).round() / 1e6
+            }
+        };
+        entries.push(AxisLocationEntry { axis: axis.name.clone(), location });
+    }
+    master.params = iparams::set_axis_location(&master.params, &entries)?;
+    Ok(())
+}
+
 /// Where the drawings a font has usually stand on a new axis with this tag, and where one goes from there first. The
 /// text size of a font nobody gave one is 12.
 pub fn usual_places(tag: &str) -> (f64, f64) {

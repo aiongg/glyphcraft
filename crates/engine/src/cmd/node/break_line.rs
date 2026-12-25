@@ -64,16 +64,11 @@ fn at_line(s: &mut Session, v: &Value, command: &'static str, label: &str, opens
     };
     let step = grid(s.font()?);
     let plan = Plan::of(s.font()?, &p, &t)?;
-    let named = t.resolve(s.font()?)?.parts.shapes;
-    let held: Vec<usize> = t.shapes.iter().copied().filter(|at| named.get(*at).is_some_and(is_locked_path)).collect();
-    if !held.is_empty() && held.len() == t.shapes.len() {
-        return Err(p.bad(only_locked_shapes(named, &held)));
-    }
     // The crossings by shape, for its nodes as `tidy` puts them.
     let mut places: BTreeMap<usize, Vec<Place>> = BTreeMap::new();
     for (shape, found) in t.resolve(s.font()?)?.parts.shapes.iter().enumerate() {
         let Shape::Path(path) = found else { continue };
-        if path.info.locked || !(t.shapes.is_empty() || t.shapes.contains(&shape)) {
+        if !(t.shapes.is_empty() || t.shapes.contains(&shape)) {
             continue;
         }
         let path = tidy(path);

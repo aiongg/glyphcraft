@@ -60,10 +60,8 @@ use serde_json::{Map, Value, json};
 
 use super::attachment_match::{attached, names_attached, on_other};
 pub use super::clipboard_masters::Open;
-pub use super::common::tells_of_locked_path;
 use super::node::{Differs, TOGETHER, differs};
 use super::pathops::same_but_for_order;
-pub use super::result_notice::with_locked_paths;
 use super::widths::new_layer_width;
 use crate::clock::same_but_last_change;
 use crate::{EngineError, Result, Session};
@@ -695,10 +693,9 @@ impl EveryMaster {
 
     /// Keeps the reasons that `reply` gives for layers it skipped.
     fn because(&mut self, reply: &Value) {
-        // A command whose `skipped` are nodes lists the layers by themselves. A path that stayed for its lock says nothing of the
-        // rest of its layer.
+        // A command whose `skipped` are nodes lists the layers by themselves.
         let listed = ["skipped", "skippedLayers"].iter().filter_map(|key| reply.get(*key)?.as_array());
-        for entry in listed.flatten().filter(|entry| entry.get("path").is_none()) {
+        for entry in listed.flatten() {
             let text = |key: &str| entry.get(key).and_then(Value::as_str);
             if let (Some(glyph), Some(layer)) = (text("glyph"), text("layer")) {
                 if text("why") == Some("nothing") {
@@ -1168,36 +1165,29 @@ fn put_font(s: &mut Session, font: &Arc<Font>) -> Result<()> {
 pub enum Lock {
     Component,
     Path,
-    /// On a path or a component.
-    Shape,
 }
 
 impl Lock {
     fn on(self, shape: &Shape) -> bool {
         match (self, shape) {
-            (Lock::Component | Lock::Shape, Shape::Component(component)) => component.info.locked,
-            (Lock::Path | Lock::Shape, Shape::Path(path)) => path.info.locked,
+            (Lock::Component, Shape::Component(component)) => component.info.locked,
+            (Lock::Path, Shape::Path(path)) => path.info.locked,
             _ => false,
         }
     }
 
     fn kind(self, shape: &Shape) -> bool {
-        matches!((self, shape), (Lock::Component | Lock::Shape, Shape::Component(_)) | (Lock::Path | Lock::Shape, Shape::Path(_)))
+        matches!((self, shape), (Lock::Component, Shape::Component(_)) | (Lock::Path, Shape::Path(_)))
     }
 }
 
-/// The locks that the command `id` respects; every other one changes what is locked like anything else, as the filters do.
+/// The locks that the command `id` respects; every other one changes what is locked like anything else.
 pub fn respects(id: &str) -> Option<Lock> {
     match id {
         "component.decompose" | "component.flatten" | "glyph.decomposeGlyph" | "glyph.setComponents" => Some(Lock::Component),
-        "path.transformations" | "transform.mirrorHorizontal" | "transform.mirrorVertical" => Some(Lock::Shape),
-        "transform.reverseScale" | "transform.rotateClockwise" | "transform.rotateCounterclockwise" | "transform.scale" => Some(Lock::Shape),
+        "path.transformations" | "transform.mirrorHorizontal" | "transform.mirrorVertical" => Some(Lock::Component),
+        "transform.reverseScale" | "transform.rotateClockwise" | "transform.rotateCounterclockwise" | "transform.scale" => Some(Lock::Component),
         "path.detectComponent" | "path.erase" | "path.findIntersections" | "path.setNodes" | "path.simplify" => Some(Lock::Path),
-        "path.addExtremes" | "path.addInflections" | "path.forceExtremes" | "path.tidyUpPaths" => Some(Lock::Path),
-        "path.addNodesAtLine" | "path.cutWithLine" | "path.openAtLine" => Some(Lock::Path),
-        "path.convertToCubic" | "path.convertToQuadratic" | "path.correctPathDirection" | "path.reverseContours" => Some(Lock::Path),
-        "path.eraseOpenCorners" | "path.expandOutline" | "path.removeOverlap" => Some(Lock::Path),
-        "transform.booleanExclude" | "transform.booleanIntersect" | "transform.booleanSubtract" | "transform.booleanUnion" => Some(Lock::Path),
         _ => None,
     }
 }

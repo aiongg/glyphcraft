@@ -1034,9 +1034,7 @@ fn what_is_locked_in_one_master_is_locked_in_all() {
             Paths,
             Treats::Named,
         ),
-        ("path.reverseContours", json!({"glyph": "n", "shapes": [1]}), Paths, Treats::Named),
-        ("path.reverseContours", json!({"glyph": "n"}), Paths, Treats::Whole),
-        ("transform.mirrorHorizontal", json!({"glyph": "n"}), Paths, Treats::Whole),
+        ("path.reverseContours", json!({"glyph": "n", "shapes": [1]}), Paths, Treats::Ignores),
         ("edit.delete", json!({"glyph": "n", "shapes": [1]}), Paths, Treats::Ignores),
         ("filter.roundCorners", json!({"glyphs": ["n"], "radius": 10}), Paths, Treats::Ignores),
     ];
