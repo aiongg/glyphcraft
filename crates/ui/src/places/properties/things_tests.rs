@@ -355,6 +355,20 @@ fn a_name_another_anchor_has_is_refused_and_the_selection_stays() {
     assert_eq!(t.app.tools.selection, Selection::from_items([Item::Anchor("top".into())]));
 }
 
+/// A field for text with usual names behind its chevron, set by an agent twice by the same id.
+#[test]
+fn an_agent_sets_the_name_of_an_anchor_again() {
+    let mut t = edit("n");
+    both(&mut t, "anchor.add", &json!({"name": "top", "x": 200, "y": 500}));
+    hold(&mut t, [Item::Anchor("top".into())]);
+    let id = control(&mut t, "Anchor name", Some("textInput"));
+    for name in ["ogonek", "cedilla"] {
+        t.ok("ui.set", json!({"element": id, "value": name}));
+        t.frames(6);
+        assert_eq!(layer(&t, "n", 0).anchors[0].name, name);
+    }
+}
+
 /// The trash can and the key Delete take an anchor away in every master, whatever Edit All Masters says.
 #[test]
 fn an_anchor_is_deleted_from_properties_and_with_the_key() {

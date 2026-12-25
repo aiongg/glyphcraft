@@ -373,6 +373,13 @@ pub(crate) fn frames_before(app: &GlyphCraftApp, method: &str, params: &Value) -
     }
 }
 
+/// Has the element list call the element `shown` of this pass by the id of `known`, in the window that runs: a control that
+/// shows another element while it is in use is one element for an agent, with the id it has at rest. `known` must not show
+/// in the same pass.
+pub(crate) fn known_as(ctx: &egui::Context, shown: egui::Id, known: egui::Id) {
+    elements::known_as(ctx, shown, known);
+}
+
 /// The middle of the part that shows of the element `id`, where a test can rest the pointer.
 #[cfg(test)]
 pub(crate) fn shown_at(app: &GlyphCraftApp, id: &Value) -> Option<egui::Pos2> {

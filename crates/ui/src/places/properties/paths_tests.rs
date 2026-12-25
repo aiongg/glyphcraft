@@ -124,6 +124,19 @@ fn a_path_takes_a_place_and_a_size_and_a_drag_is_one_step() {
     assert_eq!(boxed(&t, 1, 0), (50.0, 0.0, 400.0, 500.0), "the other master stays while the switch is off");
 }
 
+/// An agent lists the fields once. What it sets is taken as typed: a sign makes a change of it.
+#[test]
+fn an_agent_sets_both_places_of_a_path_one_as_a_change() {
+    let mut t = edit();
+    hold(&mut t, [Item::Shape(0)]);
+    let fields = ["Horizontal position", "Vertical position"].map(|name| control(&mut t, name, true, PROPERTIES));
+    for (id, value) in fields.iter().zip(["+10", "20"]) {
+        t.ok("ui.set", json!({"element": id, "value": value}));
+        t.frames(6);
+    }
+    assert_eq!(boxed(&t, 0, 0), (60.0, 20.0, 400.0, 500.0));
+}
+
 /// Between two weights no drawing is open: Properties shows the glyph there, whether the masters match or not, and not the
 /// path that is selected in a weight.
 #[test]
