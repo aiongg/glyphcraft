@@ -26,7 +26,7 @@ use glyphcraft_components::align::{self, AlignMode};
 use glyphcraft_geom::{Point, Rect, Shape as _};
 use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::guide_follow::{BothGuides, follow_width};
-use glyphcraft_model::{Font, Layer, MAX_OUTLINE_ELEMENTS, Metrics, ModelError, Node, NodeKind, Path, Shape, Transform};
+use glyphcraft_model::{Font, Glyph, Layer, MAX_OUTLINE_ELEMENTS, Metrics, ModelError, Node, NodeKind, Path, Shape, Transform};
 use glyphcraft_pathops::stem_filters::{
     self as sf, AdjustStems, ChangeWeight, ChangeXHeight, CondenseExtend, CounterMode, PositionMap, StemRule, WeightMethod,
 };
@@ -158,8 +158,8 @@ fn moved_to(from: Point, to: Point, grid: f64) -> Option<(f64, f64)> {
     (x != from.x || y != from.y).then_some((x, y))
 }
 
-/// Where `map` takes the unlocked anchors and the unaligned, unlocked components of `layer`.
-fn carry(p: &Params, font: &Font, data: &GlyphData, layer: &Layer, map: &PositionMap, grid: f64) -> Result<Carried> {
+/// Where `map` takes the unlocked anchors and the unaligned, unlocked components of `glyph`'s layer `layer`.
+fn carry(p: &Params, font: &Font, data: &GlyphData, glyph: &Glyph, layer: &Layer, map: &PositionMap, grid: f64) -> Result<Carried> {
     let mut out = Carried::default();
     if *map == PositionMap::Stay {
         return Ok(out);
@@ -178,7 +178,7 @@ fn carry(p: &Params, font: &Font, data: &GlyphData, layer: &Layer, map: &Positio
         }
     }
     let origin = map.apply(Point::ZERO);
-    let modes: HashMap<usize, AlignMode> = align::aligned_components(font, data, layer).into_iter().collect();
+    let modes: HashMap<usize, AlignMode> = align::aligned_components(font, data, glyph, layer).into_iter().collect();
     for (i, shape) in layer.shapes.iter().enumerate() {
         let Shape::Component(c) = shape else { continue };
         if c.info.locked {
@@ -309,11 +309,14 @@ fn run_layers(s: &mut Session, p: &Params, label: &str, mut op: impl FnMut(&Cx, 
                 change.contours.clear();
                 change.rebuilt = false;
                 // An aligned composite takes its width from realignment.
-                if glyphcraft_spacing::derives_metrics(&before, layer) {
+                if before.glyph(name).is_some_and(|glyph| glyphcraft_spacing::derives_metrics(&before, &data, glyph, layer)) {
                     change.width_change = 0.0;
                 }
             }
-            let carried = carry(p, &before, &data, layer, &change.map, step)?;
+            let carried = match before.glyph(name) {
+                Some(glyph) => carry(p, &before, &data, glyph, layer, &change.map, step)?,
+                None => Carried::default(),
+            };
             if (composite || change.contours == contours) && change.width_change == 0.0 && carried.is_empty() {
                 return Ok(Some("nothing changed".into()));
             }
@@ -471,6 +474,7 @@ fn write(
     for c in &change.contours {
         let first = c.nodes.iter().find_map(|n| n.tag).and_then(|t| sources.get(t)).map(|(s, _)| *s);
         let mut path = Path::new(c.closed, Vec::with_capacity(c.nodes.len()));
+        path.id = first.and_then(|s| layer.shapes.get(s)).map(Shape::id).unwrap_or_default();
         if let Some(src) = first.filter(|s| claimed.insert(*s)).and_then(|s| old(&layer.shapes, s)) {
             path.info = src.info.clone();
             path.extra = src.extra.clone();
@@ -486,7 +490,7 @@ fn write(
             let mut node = source.unwrap_or_else(|| Node::new(n.point.x, n.point.y, mkind(n.kind)));
             node.x = n.point.x;
             node.y = n.point.y;
-            node.kind = mkind(n.kind);
+            node.set_kind(mkind(n.kind));
             node.smooth = n.smooth && n.on_curve();
             if !node.smooth {
                 node.tangent = false;

@@ -516,7 +516,7 @@ fn read_as(text: &str, ufos: &BTreeMap<String, Files>, convert: bool) -> Result<
         let Some(s) = sources.get(i) else { continue };
         let mut master = r.master;
         if i != default_index {
-            let own = fontinfo::split(&font_info, r.info);
+            let own = fontinfo::split(&font_info, r.info, true);
             master.properties = own.properties;
             master.params = own.params;
         }
@@ -610,6 +610,7 @@ fn read_as(text: &str, ufos: &BTreeMap<String, Files>, convert: bool) -> Result<
     ds(&mut extra, "document", Value::String(text.into()));
     ds(&mut extra, DEFAULT_SOURCE, Value::String(default_id.as_str().into()));
     ds(&mut extra, ufo_kept::READ_FROM, Value::String(default_id.as_str().into()));
+    glyphcraft_model::master_lists::mark_stated_whole(&mut extra);
     let family = family_name.unwrap_or_default();
     let model_axes = Axes::from(model_axes(root)?);
     // The axes' maps, as the `Axis Mappings` parameter.
@@ -2971,8 +2972,7 @@ mod tests {
         String::from_utf8(out.ufos[&format!("Duo-{style}.ufo")]["fontinfo.plist"].clone()).unwrap().split_whitespace().collect()
     }
 
-    /// A key that several parameters or records make up: a master takes the parts it does not state from the font, so its
-    /// value in the model is neither file's, and its file stays as it is.
+    /// A key that several parameters or records make up: an unedited file keeps it as it is, in its own order.
     #[test]
     fn a_list_made_of_several_parts_stays_as_each_file_has_it() {
         let ints = |key: &str, list: &[u8]| {

@@ -62,6 +62,7 @@ use std::sync::Arc;
 use glyphcraft_geom::parallel;
 use glyphcraft_geom::variation::{VariationError, VariationModel};
 use glyphcraft_model::link::{LINK_WITH_FIRST_MASTER, LINK_WITH_MASTER, metrics_source, with_linked_metrics};
+use glyphcraft_model::master_lists::is_list_part;
 use glyphcraft_model::param_names::{STYLE_FLAGS, by_name, catalogue_name};
 use glyphcraft_model::plist::{Array, Dict, Number, Value};
 use glyphcraft_model::{
@@ -1997,6 +1998,12 @@ fn interpolate_hint_lists<'a>(
 const NOT_INTERPOLATED: [&str; 7] =
     ["postscriptWindowsCharacterSet", "year", "postscriptUniqueID", "macintoshFONDFamilyID", "woffMajorVersion", "woffMinorVersion", "Scale to UPM"];
 
+/// Whether [`ufo_instance_info`] interpolates the number `name`: not one of [`NOT_INTERPOLATED`], nor a flag of
+/// `openTypeOS2Selection`, a list of bits that ufo2ft copies from the default source as well.
+fn is_interpolated(name: &str) -> bool {
+    !NOT_INTERPOLATED.contains(&name) && !is_list_part(name)
+}
+
 /// The font information of a UFO-family source's instance (`out`, whose one master is `master`):
 /// each number of the font's information that a master does not set itself is interpolated over
 /// the masters, each master taking the font's value where it has none (a designspace's masters
@@ -2010,7 +2017,7 @@ fn ufo_instance_info(font: &Font, location: &[f64], weights: &[(String, f64)], o
     let own_names = by_name(&font.info.params);
     // What the master states, by catalogue name.
     let mut stated: HashSet<String> = by_name(&master.params).into_keys().map(Cow::into_owned).collect();
-    for p in font.info.params.0.iter().filter(|p| !p.disabled && !NOT_INTERPOLATED.contains(&p.name.as_str())) {
+    for p in font.info.params.0.iter().filter(|p| !p.disabled && is_interpolated(&p.name)) {
         let Value::Number(own) = &p.value else { continue };
         let name = catalogue_name(&p.name);
         // The font's short name wins over another spelling beside it.
@@ -2047,7 +2054,7 @@ fn ufo_instance_info(font: &Font, location: &[f64], weights: &[(String, f64)], o
     let mut replaced: HashSet<&str> = HashSet::new();
     let mut interpolated: Vec<Param> = Vec::new();
     for name in names.iter().map(|n| &**n) {
-        if NOT_INTERPOLATED.contains(&name) || MASTER_LINKS.contains(&name) || own_names.contains_key(name) {
+        if !is_interpolated(name) || MASTER_LINKS.contains(&name) || own_names.contains_key(name) {
             continue;
         }
         let mut whole = true;
@@ -2085,15 +2092,15 @@ fn ufo_instance_info(font: &Font, location: &[f64], weights: &[(String, f64)], o
 }
 
 /// `params` with each parameter that is a number, or a list of numbers of one length, on every
-/// weighted master interpolated; the rest as they are. Parameters linking to another master are
-/// dropped.
+/// weighted master interpolated; the rest as they are, the code pages and the bits of `fsSelection` too, which are
+/// lists of what a font has. Parameters linking to another master are dropped.
 fn interpolate_params<'a>(params: &Params, weights: &[(String, f64)], of: impl Fn(&str) -> Option<&'a Params>) -> Params {
     let lists: HashMap<&str, HashMap<Cow<'_, str>, &Param>> =
         weights.iter().filter(|(_, w)| *w != 0.0).filter_map(|(id, _)| Some((id.as_str(), by_name(of(id)?)))).collect();
     let find = |id: &str, name: &str| lists.get(id).and_then(|l| l.get(&*catalogue_name(name))).map(|p| &p.value);
     let mut out = params.clone();
     out.0.retain(|p| !MASTER_LINKS.contains(&p.name.as_str()));
-    for p in out.0.iter_mut().filter(|p| !p.disabled) {
+    for p in out.0.iter_mut().filter(|p| !p.disabled && !is_list_part(&catalogue_name(&p.name))) {
         match &mut p.value {
             Value::Number(n) => {
                 // Whole numbers on every master stay whole, rounded as fontmake rounds them.
@@ -2113,7 +2120,7 @@ fn interpolate_params<'a>(params: &Params, weights: &[(String, f64)], of: impl F
             }
             Value::Array(Array { items, .. }) if !items.is_empty() && items.iter().all(|v| v.as_num().is_some()) => {
                 let len = items.len();
-                // As above: a list of whole numbers (code pages, zones) stays one.
+                // As above: a list of whole numbers (zones) stays one.
                 let whole = weights.iter().filter(|(_, w)| *w != 0.0).all(|(id, _)| {
                     let list = find(id, &p.name).and_then(Value::as_array);
                     list.is_some_and(|a| a.items.iter().all(|v| matches!(v.as_num(), Some(glyphcraft_model::plist::Num::Int(_)))))
@@ -3024,7 +3031,7 @@ mod tests {
             "place",
             Value::Array(Array { items: vec![Value::Number(Number::int(pos)), Value::Number(Number::int(width))], ..Default::default() }),
         );
-        glyphcraft_model::Hint { family: Family::Glyphs, value: Value::Dict(d) }
+        glyphcraft_model::Hint::new(Family::Glyphs, Value::Dict(d))
     }
 
     fn guide(name: Option<&str>, y: f64) -> glyphcraft_model::Guide {
@@ -3032,7 +3039,16 @@ mod tests {
     }
 
     fn circle(at: f64, width: f64) -> glyphcraft_model::Annotation {
-        glyphcraft_model::Annotation { kind: "Circle".into(), x: at, y: at, angle: 0.0, text: None, width, extra: glyphcraft_model::Extra::new() }
+        glyphcraft_model::Annotation {
+            id: Default::default(),
+            kind: "Circle".into(),
+            x: at,
+            y: at,
+            angle: 0.0,
+            text: None,
+            width,
+            extra: glyphcraft_model::Extra::new(),
+        }
     }
 
     fn place(layer: &Layer, i: usize) -> Vec<f64> {

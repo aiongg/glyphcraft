@@ -71,9 +71,9 @@ pub struct AnchorBox {
     pub locked: bool,
 }
 
-/// The state of the `components` of `layer`.
-pub fn component_state(font: &Font, data: Option<&GlyphData>, layer: &Layer, components: &[usize]) -> ComponentState {
-    let aligned: BTreeSet<usize> = aligned_components_with(font, data, layer).into_iter().map(|(i, _)| i).collect();
+/// The state of the `components` of `layer`, one of the glyph called `glyph`.
+pub fn component_state(font: &Font, data: Option<&GlyphData>, glyph: &str, layer: &Layer, components: &[usize]) -> ComponentState {
+    let aligned: BTreeSet<usize> = aligned_components_with(font, data, glyph, layer).into_iter().map(|(i, _)| i).collect();
     let alignment_off = font.info.settings.disables_automatic_alignment == Some(true);
     let mut state = ComponentState::default();
     for &i in components {

@@ -1096,7 +1096,7 @@ enum OutlineItem {
 fn raw_shape(el: &Element) -> Shape {
     let mut text = String::new();
     el.write(&mut text);
-    Shape::Raw(RawShape { family: Family::Ufo, value: s(&text) })
+    Shape::Raw(RawShape::new(Family::Ufo, s(&text)))
 }
 
 fn read_outline_child(el: &Element, format: u32, at: &str, style: &Style, checks: &mut Checks) -> Result<OutlineItem> {
@@ -1129,7 +1129,13 @@ fn read_outline_child(el: &Element, format: u32, at: &str, style: &Style, checks
             for (slot, (name, default)) in m.iter_mut().zip(TRANSFORM) {
                 *slot = bounded(el, name, at)?.unwrap_or(default);
             }
-            let mut c = Component { glyph: base.to_string(), transform: Transform::Matrix(m), info: Default::default(), extra: Extra::new() };
+            let mut c = Component {
+                id: Default::default(),
+                glyph: base.to_string(),
+                transform: Transform::Matrix(m),
+                info: Default::default(),
+                extra: Extra::new(),
+            };
             let ids = format >= 2;
             if ids && let Some(i) = checks.identifier(&mut c.extra, el.attr("identifier")) {
                 c.info.identifier = Some(i);
@@ -1859,7 +1865,7 @@ hello
     #[test]
     fn a_shape_another_format_kept_is_left_out() {
         let mut l = Layer::new("m", 500.0);
-        l.shapes.push(Shape::Raw(RawShape { family: Family::Glyphs, value: s("{closed = 1;}") }));
+        l.shapes.push(Shape::Raw(RawShape::new(Family::Glyphs, s("{closed = 1;}"))));
         let head = Head { name: "a", unicodes: &[], note: "", mark_color: MarkColor::Keep, vertical_origin: None, height: None, lib_keys: &NO_KEYS };
         let out = write(head, &l, 2, &Style::fonttools()).unwrap();
         assert!(!out.contains("<outline"), "{out}");

@@ -394,7 +394,7 @@ fn notes_colors_guides_and_hints_move_no_part() {
         ("color", |g| g.info.color = Some(ColorLabel::Index(3))),
         ("export", |g| g.export = false),
         ("guides", |g| g.layers[0].info.guides.push(Guide { y: 10.0, ..Guide::default() })),
-        ("hints", |g| g.layers[0].info.hints.push(Hint { family: Family::Glyphs, value: Value::Bool(true) })),
+        ("hints", |g| g.layers[0].info.hints.push(Hint::new(Family::Glyphs, Value::Bool(true)))),
     ];
     let moving: [(&str, Change); 3] = [
         ("width", |g| g.layers[0].width += 10.0),
@@ -515,6 +515,8 @@ fn mixed() -> Font {
         composite("A.loose.ss01", vec![part("A.loose")]),
     ]);
     f.glyphs.get_mut("A.loose").unwrap().layers[0].width = 777.0;
+    // The glyph data has it as a symbol, and a symbol alone on its layer gives no width.
+    f.glyphs.get_mut("A.circled").unwrap().info.category = Some("Letter".into());
     let all: Vec<String> = f.glyphs.iter().map(|g| g.name.clone()).collect();
     let mut f = realign_glyphs(f, &built_in(), &all).unwrap();
     let mut second = f.masters[0].clone();

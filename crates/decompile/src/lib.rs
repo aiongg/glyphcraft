@@ -335,6 +335,7 @@ fn read(font: &FontRef) -> Result<Decompiled, DecompileError> {
                         let t = comp.transform;
                         let m = [t.xx.to_f64(), t.yx.to_f64(), t.xy.to_f64(), t.yy.to_f64(), x, y];
                         layer.shapes.push(Shape::Component(Component {
+                            id: Default::default(),
                             glyph: base.clone(),
                             transform: Transform::Matrix(m),
                             info: Default::default(),

@@ -34,6 +34,7 @@ fn session() -> Session {
         l.anchors.push(Anchor::new("top", 50.0, 700.0));
         l.info.guides.push(Guide { x: 20.0, angle: 90.0, ..Guide::default() });
         l.info.annotations.push(Annotation {
+            id: Default::default(),
             kind: "Text".into(),
             x: 1.0,
             y: 2.0,
