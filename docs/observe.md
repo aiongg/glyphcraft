@@ -1775,7 +1775,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: A comma is not a separator: an item containing one is an invalid name and is reported. Settled by observation (05 question 7).
   - Guess: A range covers every code point from the first endpoint's to the second's; code points Unicode does not assign, and surrogates, are skipped, and one range holds at most 65,536 code points. Settled by observation (05 question 7).
   - Guess: An invalid item is reported in `skipped` and the valid items are still added. Settled by observation.
-  - Guess: Replace puts a fresh empty glyph with database properties in the old glyph's place in the glyph order; kerning and other references by name stay. Settled by observation (05 question 8).
+  - Guess: Replace puts a fresh empty glyph with database properties in the old glyph's place in the glyph order; its kerning groups, its kerning and other references by name stay. Settled by observation (05 question 8).
   - Guess: A range whose second endpoint comes before its first is reported in `skipped`, not reversed. Settled by observation.
   - Guess: With Use Custom Naming on, a typed character and the code points of a range are named uniXXXX or uXXXXX, as typed code-point names are kept. Settled by observing a font with the option on.
   - Guess: New glyphs that land between the same two existing glyphs are in sort-key order; the glyphs already in the font are never moved. Settled by observation (05 question 2).

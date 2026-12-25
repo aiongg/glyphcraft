@@ -294,6 +294,7 @@ mod outline_cleanup;
 mod overlay_fonts;
 mod pair_list;
 mod palette_settings;
+mod part_groups;
 mod paste_em;
 mod pathops;
 mod per_master_features;
