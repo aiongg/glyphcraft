@@ -729,7 +729,7 @@ impl Compare {
             (&words.locked, count("skipped")),
         ];
         let told = told.into_iter().filter(|(_, n)| *n > 0);
-        let told: Vec<String> = told.map(|(words, n)| words.fill(&[("n", n.to_string().as_str())])).collect();
+        let told: Vec<String> = told.map(|(words, n)| words.fill(&[("n", cx.app.tongue.count(n).as_str())])).collect();
         if !told.is_empty() {
             cx.say_undo(told.join("  "));
         }

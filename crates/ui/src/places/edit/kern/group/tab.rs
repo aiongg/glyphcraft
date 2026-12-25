@@ -65,7 +65,7 @@ impl Page {
         // Of a name that is too long the end goes, never the number.
         let many = match &group {
             Some(_) => count(&cx.app.tongue, words, names.len()),
-            None => names.len().to_string(),
+            None => cx.app.tongue.count(names.len()),
         };
         // A number alone is set from the left. After a name at its right its comma stands at the right end.
         let many = if way.turns() && !line_from_right(&many) { format!("{many} ,") } else { format!(", {many}") };

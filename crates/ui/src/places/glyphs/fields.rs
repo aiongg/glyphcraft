@@ -357,8 +357,8 @@ pub fn set_cell(names: &[Arc<str>], column: &str, text: &str, cx: &mut PlaceCx<'
     if column == "components"
         && let Some(weight) = cx.view.weight().filter(|w| w.drawn.is_none())
     {
-        let why = no_drawing(&weight.name);
-        return cx.say(&why);
+        let why = cx.app.tongue.message(&no_drawing(&weight.name)).into_owned();
+        return cx.say(why);
     }
     let master = cx.view.weight().and_then(|w| w.nearest()).map(str::to_string);
     cx.run("fontView.setCell", json!({ "glyphs": strings(names), "column": column, "text": text, "master": master }));

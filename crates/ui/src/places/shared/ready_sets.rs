@@ -91,7 +91,7 @@ impl ReadySet {
             return if self.joined { words.few_joined.fill(&[named]) } else { some };
         }
         let line = if self.joined { &words.covers_joined } else { &words.covers };
-        line.fill(&[("n", self.covers.count.to_string().as_str()), named])
+        line.fill(&[("n", t.count(self.covers.count).as_str()), named])
     }
 }
 
@@ -199,8 +199,8 @@ pub fn seen_rows(ui: &mut Ui, high: f32, count: usize, mut add: impl FnMut(&mut 
 }
 
 /// How much of a set or a language is drawn: `84 / 312`, or `312` once all of it is.
-pub fn share(drawn: usize, all: usize) -> String {
-    if drawn >= all { all.to_string() } else { format!("{drawn} / {all}") }
+pub fn share(t: &Tongue, drawn: usize, all: usize) -> String {
+    if drawn >= all { t.count(all) } else { format!("{} / {}", t.count(drawn), t.count(all)) }
 }
 
 #[cfg(test)]

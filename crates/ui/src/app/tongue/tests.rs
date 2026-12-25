@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use craft::host::Host;
-use craft::i18n::{Digits, I18n, Region};
+use craft::i18n::{Digits, I18n, Lang, Region};
 
 use super::{CRAFT_FONTS, Extra, Tongue, catalogs, choices, chosen, drawable, has_faces};
 use crate::app::{APP, plain_text};
@@ -35,6 +35,19 @@ fn tongue(code: &str, text: &str) -> Tongue {
     let i18n = i18n(code, text);
     let lang = i18n.from_code(code).expect("the catalog is offered");
     Tongue::new(&Host::builder(APP).i18n(i18n).lang(lang).build())
+}
+
+/// An English window writes 1234 on every computer; a German one as the region does.
+#[test]
+fn numbers_in_english_do_not_follow_the_region() {
+    let i18n = i18n("de", GERMAN);
+    let count = |lang| i18n.trn(lang, 1234, "{n} thing", "{n} things");
+    assert_eq!(count(Lang::EN), "1.234 things", "without the rule");
+    super::write_numbers(&i18n, Lang::EN);
+    assert_eq!(count(Lang::EN), "1234 things");
+    assert_eq!(catalogs(Vec::new()).trn(Lang::EN, 1234, "{n} thing", "{n} things"), "1234 things");
+    super::write_numbers(&i18n, i18n.from_code("de").expect("German"));
+    assert_eq!(i18n.format().integer(1234_u64), craft::i18n::Format::new(&Region::system(), Digits::Locale).integer(1234_u64));
 }
 
 /// Every shape a message comes in, from the engine to the window: exact, with names of the font (which stay, also where

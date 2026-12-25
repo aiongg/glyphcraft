@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use craft::ui::runtime::env::{Env, WordSet as _};
+use craft::ui::runtime::env::{Count, Env, WordSet as _};
 use egui::{Align2, Color32, Rect, Ui, pos2, vec2};
 use glyphcraft_spacing::metrics_source;
 use serde_json::{Value, json};
@@ -114,6 +114,12 @@ pub(super) fn show(ui: &mut Ui, mut state: Box<Deleting>, cx: &mut PlaceCx<'_>, 
     let off = state.refused.is_some();
     let t = &cx.app.tongue;
     let number = |count: usize| if t.is_english() { crate::shell::text_preview::grouped(count) } else { t.count(count) };
+    // An English window groups the digits here, which a count word does not.
+    let many = |word: &Count, count: usize| {
+        let forms = word.counted();
+        let english = if count == 1 { forms.one } else { forms.word.english };
+        if t.is_english() { craft::i18n::fmt(english, &[("n", number(count).as_str())]) } else { word.text(count as u64, &number(count)) }
+    };
     let (done, closed) = dialog::show(ui, "kern.groups.delete", &title, WIDE, |ui| {
         let look = Look::of(ui);
         let mut keep = None;
@@ -130,11 +136,11 @@ pub(super) fn show(ui: &mut Ui, mut state: Box<Deleting>, cx: &mut PlaceCx<'_>, 
             let of = |nth: usize| numbers.and_then(|all| all.get(nth).copied());
             row(ui, own.now.as_str(), of(0).map(number), look.text);
             if state.keep {
-                row(ui, own.afterwards.as_str(), of(1).map(|count| own.glyph_pairs.text(count as u64, &number(count))), look.text);
+                row(ui, own.afterwards.as_str(), of(1).map(|count| many(&own.glyph_pairs, count)), look.text);
             } else {
                 row(ui, own.afterwards.as_str(), Some("0".to_string()), look.bad);
             }
-            row(ui, own.exceptions.as_str(), of(2).map(|count| own.kept.text(count as u64, &number(count))), look.text);
+            row(ui, own.exceptions.as_str(), of(2).map(|count| many(&own.kept, count)), look.text);
             if let Some(why) = state.refused.as_deref() {
                 dialog::refusal(ui, why);
             }

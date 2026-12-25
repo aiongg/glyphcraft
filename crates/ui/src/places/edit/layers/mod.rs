@@ -395,7 +395,10 @@ impl Layers {
         self.blends = glyph.is_some() && !reaches.is_empty();
         let between = self.blends && master.is_none();
         let standing = glyph.as_deref().and_then(|glyph| special::standing(&font, glyph, cx, &reaches));
-        self.stands = standing.map(|layer| special::name(&font, &reaches, layer, &words));
+        self.stands = standing.map(|layer| {
+            let (kind, applies) = special::name(&font, &reaches, layer, &words);
+            format!("{kind}: {applies}")
+        });
         let here = glyph.zip(master).filter(|(g, m)| g.layer(m).is_some());
         match (self.asked.take(), &here) {
             (Some(asked), Some((glyph, master))) => self.act_menu(ui, cx, asked, glyph, master, &words),

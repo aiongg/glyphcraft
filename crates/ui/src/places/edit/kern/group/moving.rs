@@ -9,6 +9,7 @@ use egui::{CursorIcon, Id, Key, LayerId, Modifiers, Order, Rect, Shape, Stroke, 
 
 use super::super::groups::{self, Families};
 use super::{GroupWords, Page};
+use crate::app::tongue::Tongue;
 use crate::places::PlaceCx;
 use crate::places::kit::say;
 use crate::places::properties::p28_groups::{Pick, group_side, picture};
@@ -157,7 +158,7 @@ impl Dragged {
         if count > 1 {
             let middle = card.right_top();
             above.painter().add(Shape::circle_filled(middle, COUNT / 2.0, look.hold));
-            say(&above, middle, egui::Align2::CENTER_CENTER, &count.to_string(), bold(part::OVER_LIST), look.on_hold);
+            say(&above, middle, egui::Align2::CENTER_CENTER, &Tongue::of(ui).count(count), bold(part::OVER_LIST), look.on_hold);
         }
     }
 }

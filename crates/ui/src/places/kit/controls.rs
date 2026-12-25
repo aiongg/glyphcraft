@@ -252,7 +252,7 @@ pub fn title(ui: &mut Ui, words: &str, tip: &str, count: Option<usize>, folded: 
     let (start, anchor) = (way.pos(pos2(rect.left(), rect.center().y)), way.anchor(Align2::LEFT_CENTER));
     let head = way.rect(say(ui, start, anchor, words, bold(size::TEXT), if held { look.hold } else { look.text }));
     if let Some(count) = count {
-        say(ui, way.pos(pos2(head.right() + gap::S, rect.center().y)), anchor, &count.to_string(), font(size::SMALL), look.quiet);
+        say(ui, way.pos(pos2(head.right() + gap::S, rect.center().y)), anchor, &Tongue::of(ui).count(count), font(size::SMALL), look.quiet);
     }
     if response.hovered() || folded || response.has_focus() {
         let at = Rect::from_center_size(pos2(rect.left() - 9.0, rect.center().y), Vec2::splat(size::icon()));

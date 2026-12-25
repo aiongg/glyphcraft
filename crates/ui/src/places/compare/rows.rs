@@ -154,7 +154,7 @@ impl Compare {
                 told.push(words.along.fill(&[("names", list(&mut plan.along.iter().cloned()).as_str())]));
             }
             if !plan.follow.is_empty() {
-                told.push(words.follow.fill(&[("n", plan.follow.len().to_string().as_str())]));
+                told.push(words.follow.fill(&[("n", cx.app.tongue.count(plan.follow.len()).as_str())]));
             }
         }
         if let Some((answer, pair)) = self.answer.as_ref().and_then(|a| Some((a, a.pair(nth)?))) {

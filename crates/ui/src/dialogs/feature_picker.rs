@@ -69,6 +69,8 @@ pub struct FeaturePicker {
     pub query: String,
     /// The search text the list was made for; `None` before the first listing.
     pub listed: Option<String>,
+    /// The language the list was made in, whose words the search finds too.
+    language: Option<u64>,
     pub choices: Vec<FeatureChoice>,
     pub error: Option<String>,
     pub selection: Selection<usize>,
@@ -83,6 +85,7 @@ impl Default for FeaturePicker {
             id: dialog_id("fontInfo.featurePicker"),
             query: String::new(),
             listed: None,
+            language: None,
             choices: Vec::new(),
             error: None,
             selection: Selection::default(),
@@ -241,6 +244,11 @@ pub fn run(host: &mut DialogHost, app: &mut GlyphCraftApp) {
     if app.view.font_info.request == Some(InfoDialog::FeaturePicker) {
         app.view.font_info.request = None;
         host.open(FeaturePicker::default());
+    }
+    if let Some(picker) = host.get_mut::<FeaturePicker>()
+        && picker.language != app.tongue.generation()
+    {
+        (picker.language, picker.listed) = (app.tongue.generation(), None);
     }
     if let Some(picker) = host.get_mut::<FeaturePicker>()
         && picker.needs_listing()

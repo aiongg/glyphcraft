@@ -169,7 +169,7 @@ pub fn picked(edit: &mut Edit, row: &'static str, cx: &mut PlaceCx<'_>) {
             let Some(words) = edit.text_panel.says.clone() else { return };
             let title = words.import.as_str().trim_end_matches('…');
             let request = PickRequest::open("document").title(title).filter(words.files.as_str(), &["txt"]);
-            cx.pick_for(request, words.no_window.as_str(), IMPORT_TEXTS, json!({}));
+            cx.pick_for(request, TextPanelWords::english().no_window.as_str(), IMPORT_TEXTS, json!({}));
         }
         _ => {}
     }

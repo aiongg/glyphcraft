@@ -17,6 +17,7 @@ use serde_json::{Value, json};
 use super::reading::reads;
 use super::values::{self, Pair};
 use super::{Kern, KernToolWords, fill};
+use crate::app::tongue::Tongue;
 use crate::places::PlaceCx;
 use crate::places::kit::panel::{self, Button, Choice, List};
 use crate::places::kit::{self, Icon};
@@ -290,7 +291,8 @@ impl Kern {
         };
         let rows = Some(self.chosen_pairs()).filter(|rows| rows.len() > 1);
         if let Some(rows) = &rows
-            && let Some(on) = panel::switch(ui, &fill(words.take_chosen.as_str(), "count", &rows.len().to_string()), Some(take.chosen), false)
+            && let Some(on) =
+                panel::switch(ui, &fill(words.take_chosen.as_str(), "count", &Tongue::of(ui).count(rows.len())), Some(take.chosen), false)
         {
             take.chosen = on;
         }
@@ -346,14 +348,16 @@ impl Kern {
             }
         };
         let more = if covered.more { "+" } else { "" };
-        if let Some(on) = panel::check(ui, &words.idle_count.fill(&[("count", &idle.to_string())]), Some(clean.idle), false) {
+        if let Some(on) = panel::check(ui, &words.idle_count.fill(&[("count", &Tongue::of(ui).count(idle))]), Some(clean.idle), false) {
             clean.idle = on;
         }
-        if let Some(on) = panel::check(ui, &words.covered.fill(&[("count", &format!("{}{more}", covered.count))]), Some(clean.covered), false) {
+        if let Some(on) =
+            panel::check(ui, &words.covered.fill(&[("count", &format!("{}{more}", Tongue::of(ui).count(covered.count)))]), Some(clean.covered), false)
+        {
             clean.covered = on;
         }
         let count = if clean.idle { idle } else { 0 } + if clean.covered { covered.count } else { 0 };
-        let go = fill(words.clean_up.as_str(), "count", &count.to_string());
+        let go = fill(words.clean_up.as_str(), "count", &Tongue::of(ui).count(count));
         match panel::buttons(ui, &[Button::new(words.cancel.as_str()), Button::new(&go).main().off(count == 0)]) {
             Some(0) => return true,
             Some(_) => {}

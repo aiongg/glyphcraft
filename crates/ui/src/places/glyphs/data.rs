@@ -305,12 +305,21 @@ impl Facts {
 pub struct Cover {
     pub key: String,
     pub name: String,
+    /// It comes with the app; the name of one that a person added stays as it is.
+    pub built_in: bool,
     /// How many people use it; 0 when nobody counted them.
     pub speakers: u32,
     pub all: Vec<u32>,
     pub lack: Vec<u32>,
     /// How many of them are not drawn: not in the font, or empty there.
     pub undrawn: usize,
+}
+
+impl Cover {
+    /// The name in the language of `t`.
+    pub fn called<'a>(&'a self, t: &'a Tongue) -> Cow<'a, str> {
+        if self.built_in { t.name(&self.name) } else { Cow::Borrowed(&self.name) }
+    }
 }
 
 /// The language of a key without its script, region and variant: `latin/sw-KE` is `sw`.
@@ -324,7 +333,7 @@ fn cover(doc: &Doc, language: &Entry, drawn: &HashSet<u32>) -> Cover {
     let lack = all.iter().copied().filter(|c| char::from_u32(*c).is_none_or(|c| doc.letter(c).is_none())).collect();
     let there = |c: u32| char::from_u32(c).is_some_and(|c| doc.letter(c).is_some());
     let undrawn = all.iter().filter(|c| !drawn.contains(c) && !(blank(**c) && there(**c))).count();
-    Cover { key: key_of(language), name: language.name.clone(), speakers: language.speakers, all, lack, undrawn }
+    Cover { key: key_of(language), name: language.name.clone(), built_in: language.built_in, speakers: language.speakers, all, lack, undrawn }
 }
 
 /// The code points of the letters with something in them. A new font has letters, all of them empty.
@@ -1055,7 +1064,7 @@ impl Known {
     /// The names of the languages one follows.
     pub fn followed_names(&self, t: &Tongue) -> String {
         let followed = self.followed();
-        let names: Vec<_> = self.covers.iter().filter(|c| followed.contains(&c.key)).map(|c| t.name(&c.name)).collect();
+        let names: Vec<_> = self.covers.iter().filter(|c| followed.contains(&c.key)).map(|c| c.called(t)).collect();
         names.join(", ")
     }
 
@@ -1200,7 +1209,7 @@ impl Known {
             }
             Set::Language(key) => {
                 let Some(cover) = self.covers.iter().find(|c| c.key == *key).cloned() else { return one("", Vec::new()) };
-                one(&t.name(&cover.name), self.letters_of_language(cx, &cover.all))
+                one(&cover.called(&t), self.letters_of_language(cx, &cover.all))
             }
             Set::Ready(id) => {
                 let name = self.sets_have.iter().find(|s| s.id == *id).map(|s| s.name.clone()).unwrap_or_default();

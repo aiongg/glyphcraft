@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use craft::host::Host;
-use craft::i18n::{Direction, I18n, Lang, MessageMatch, WordSet, Words};
+use craft::i18n::{Digits, Direction, Format, I18n, Lang, MessageMatch, Region, WordSet, Words};
 use craft::ui::fonts::{EmbeddedFace, I18nScripts, UiFonts};
 use egui::{Context, Ui};
 use glyphcraft_engine::settings::UserSettings;
@@ -71,7 +71,18 @@ pub fn catalogs(extra: Vec<Extra>) -> I18n {
         log::warn!("translation catalog: {problem}");
     }
     EXTRA.lock().unwrap_or_else(PoisonError::into_inner).extend(extra);
+    write_numbers(&i18n, Lang::EN);
     i18n
+}
+
+/// Numbers in a window in `lang`: in English as the code writes them, without grouping, whatever the region of the computer
+/// is; in every other language as the region writes them.
+fn write_numbers(i18n: &I18n, lang: Lang) {
+    if lang == Lang::EN {
+        i18n.set_format(Format::new(&Region { grouping: Some(None), decimal: None, ..Region::from_tag("en-US") }, Digits::Latin));
+    } else {
+        i18n.reset_format();
+    }
 }
 
 /// The language the settings choose among those of `i18n`. A code it has no catalog for counts as [`SYSTEM`].
@@ -112,6 +123,7 @@ pub(super) fn follow(app: &mut GlyphCraftApp) {
     let lang = chosen(&i18n, app.session.settings());
     let lang = if drawable(i18n.code(lang)) { lang } else { i18n.from_code("en").unwrap_or(lang) };
     if lang != app.host.lang() {
+        write_numbers(&i18n, lang);
         app.host = Arc::new(app.host.with_lang(lang));
         app.tongue = Arc::new(Tongue::new(&app.host));
         app.view_changed();
@@ -425,15 +437,22 @@ fn backwards(code: &str) -> HashMap<String, Vec<String>> {
     let extra = EXTRA.lock().unwrap_or_else(PoisonError::into_inner);
     let given = extra.iter().filter(|e| e.code == code).map(|e| e.text.as_str());
     let embedded = CRAFT_I18N.iter().filter(|(of, ..)| *of == code).flat_map(|(_, shared, app)| [*shared, *app]);
+    // A row for one command or one control counts where no other row has its translation.
+    let mut of_one = Vec::new();
     for text in embedded.chain(given) {
         for row in craft::i18n::catalog::parse(text, forms).0 {
-            if !row.context.starts_with("@id") && !row.context.contains("plural") {
+            if row.context.starts_with("@id") {
+                of_one.push(row);
+            } else if !row.context.contains("plural") {
                 let english = back.entry(row.translation).or_default();
                 if !english.contains(&row.source) {
                     english.push(row.source);
                 }
             }
         }
+    }
+    for row in of_one {
+        back.entry(row.translation).or_insert_with(|| vec![row.source]);
     }
     back
 }

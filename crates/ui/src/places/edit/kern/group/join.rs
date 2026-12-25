@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 use super::super::{Kern, fill, signed, values};
 use super::pairs::{lead_of, others_of};
 use super::{GroupWords, Open, by_letter};
+use crate::app::tongue::Tongue;
 use crate::places::PlaceCx;
 use crate::places::glyphs::dialog;
 use crate::places::kit::panel::{self, Button, DialogPress, Segment, Strip};
@@ -220,7 +221,7 @@ fn differ(ui: &mut Ui, (state, all): (&Joining, &[Difference]), (view, ink): (&V
         let [first, second] = &state.groups;
         let [a, b] = state.counts;
         let [a, b] = [format!("{first}, {a}"), format!("{second}, {b}")];
-        let title = fill(words.differ.as_str(), "count", &all.len().to_string());
+        let title = fill(words.differ.as_str(), "count", &Tongue::of(ui).count(all.len()));
         let left = head.left() + part::SIDE;
         let (way, wide) = (Way::of(head), field(head).left() - part::M - left);
         let from = way.rect(Rect::from_min_size(pos2(left, head.center().y), vec2(wide, 0.0))).min;

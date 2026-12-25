@@ -2,6 +2,7 @@
 //! adds it in one step. What has its components in the font, or gets them in the same step, is built from them; the rest
 //! comes in empty.
 
+use std::borrow::Cow;
 use std::collections::HashSet;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -186,14 +187,14 @@ struct Lists {
 
 impl Lists {
     /// The key, the name, how many glyphs the one at the place `nth` has and how many of them the font lacks.
-    fn row(&self, from: Source, nth: usize) -> Option<(&str, &str, usize, usize)> {
+    fn row<'a>(&'a self, from: Source, nth: usize, t: &'a Tongue) -> Option<(&'a str, Cow<'a, str>, usize, usize)> {
         let at = *self.rows.get(nth)?;
         if from == Source::Languages {
             let cover = self.every.get(at)?;
-            return Some((&cover.key, &cover.name, cover.all.len(), cover.lack.len()));
+            return Some((&cover.key, cover.called(t), cover.all.len(), cover.lack.len()));
         }
         let (set, have) = (self.ready.get(at)?, self.have.get(at)?);
-        Some((&set.id, &set.name, have.all, have.all.saturating_sub(have.has)))
+        Some((&set.id, t.name(&set.name), have.all, have.all.saturating_sub(have.has)))
     }
 }
 
@@ -475,10 +476,10 @@ fn list(ui: &mut Ui, from: Source, lists: &Lists, picked: &[String], words: &Add
     dialog::paper(ui, 1, |ui| {
         ui.set_min_height(high);
         panel::long_list(ui, ("add", from as u8), high, lists.rows.len(), |ui, nth| {
-            let Some((key, name, all, lack)) = lists.row(from, nth) else { return };
+            let Some((key, name, all, lack)) = lists.row(from, nth, &t) else { return };
             let on = picked.iter().any(|one| one == key);
-            let quiet = if lack == 0 { all.to_string() } else { fill(words.lacks.as_str(), "count", &t.count(lack)) };
-            let (response, turn) = Row::new(("add", key), &t.name(name)).plain().check(Some(on)).quiet(&quiet).show(ui);
+            let quiet = if lack == 0 { t.count(all) } else { fill(words.lacks.as_str(), "count", &t.count(lack)) };
+            let (response, turn) = Row::new(("add", key), &name).plain().check(Some(on)).quiet(&quiet).show(ui);
             if from == Source::Sets
                 && response.hovered()
                 && let Some(set) = lists.rows.get(nth).and_then(|at| lists.ready.get(*at))

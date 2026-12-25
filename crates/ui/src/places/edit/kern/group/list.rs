@@ -11,6 +11,7 @@ use egui::{Key, Rect, Response, Stroke, StrokeKind, Ui, pos2, vec2};
 use super::super::Kern;
 use super::super::panel::{over_foot, room};
 use super::{Act, GroupWords, Page};
+use crate::app::tongue::Tongue;
 use crate::places::PlaceCx;
 use crate::places::kit::panel::{self, IconButton, MenuRow, Row, RowTurn, Section, Segment, Strip, StripPick};
 use crate::places::kit::{self, Icon, Way, icon};
@@ -144,7 +145,7 @@ impl Page {
                             picture(ui, &view, ink, lead, (rect, part::STRIP_GLYPH));
                         }
                     };
-                    let (name, many) = (others(&view, group), group.members.len().to_string());
+                    let (name, many) = (others(&view, group), Tongue::of(ui).count(group.members.len()));
                     let drawn = |ui: &Ui, room: Rect| draw_others(ui, &view, ink, group, room);
                     Row::new(("group", &group.name), &name).paint(LEAD, &paint).drawn(&drawn).quiet(&many).on(on).show(ui)
                 }

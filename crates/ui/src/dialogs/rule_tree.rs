@@ -382,7 +382,8 @@ fn popup(ui: &mut Ui, label: &Label, salt: (&str, &[usize], &str), list: &[(&'st
 /// The list of the properties, with a search; the property picked, if it is another.
 fn properties(ui: &mut Ui, words: &RuleTreeWords, salt: (&str, &[usize]), current: &str) -> Option<&'static str> {
     let now = PROPERTIES.iter().map(|(word, _)| *word).find(|word| *word == current);
-    let choices: Vec<Choice<&'static str>> = PROPERTIES.iter().map(|(word, label)| Choice::new(*word, *label)).collect();
+    let t = Tongue::of(ui);
+    let choices: Vec<Choice<&'static str>> = PROPERTIES.iter().map(|(word, label)| Choice::new(*word, t.name(label))).collect();
     let rect = ui.allocate_space(vec2(PROPERTY_WIDTH, part::field())).1;
     let list = List::new(words.property.as_str(), now.as_ref(), &choices).find(words.find_property.as_str());
     ui.push_id((salt, "property"), |ui| list.show(ui, rect)).inner

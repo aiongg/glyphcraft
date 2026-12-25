@@ -252,14 +252,14 @@ impl Report {
         Report { new: self.new, changed: self.changed, skipped: self.skipped.iter().map(one).collect() }
     }
 
-    pub fn words(&self, words: &BatchWords) -> String {
-        let changed = self.changed.to_string();
+    pub fn words(&self, words: &BatchWords, t: &Tongue) -> String {
+        let changed = t.count(self.changed);
         if self.skipped.is_empty() {
             let template = if self.new { &words.made } else { &words.changed };
             return template.fill(&[("n", changed.as_str())]);
         }
         let template = if self.new { &words.made_skipped } else { &words.changed_skipped };
-        template.fill(&[("n", changed.as_str()), ("skipped", self.skipped.len().to_string().as_str())])
+        template.fill(&[("n", changed.as_str()), ("skipped", t.count(self.skipped.len()).as_str())])
     }
 }
 
