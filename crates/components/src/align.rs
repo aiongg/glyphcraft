@@ -235,7 +235,8 @@ fn hold(font: &Font, layer: &Layer, shape: usize, held: Held, cache: &mut Anchor
     Hold { shape, by, anchor: held.anchor, at: held.at }
 }
 
-/// The way from the component `by` of `layer` to where its anchor `name` is stored.
+/// The way from the component `by` of `layer` to where its anchor `name` is stored. It goes by names: in a ligature made of
+/// ligatures, whose numbers change twice, it may end at another letter than the one that has the anchor.
 fn way_to(font: &Font, layer: &Layer, by: usize, name: &str, cache: &mut AnchorCache) -> Vec<Step> {
     let mut out = Vec::new();
     let (mut layer, mut by, mut name) = (layer, by, name.to_string());
