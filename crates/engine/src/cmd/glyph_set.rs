@@ -42,8 +42,6 @@ const GLYPHS_VERSION: u32 = 1;
 const MAX_CLIP_BYTES: usize = 64 << 20;
 /// Most masters copied-glyphs text may describe.
 const MAX_CLIP_MASTERS: usize = 4096;
-/// Most layers of a copied glyph that are looked through for the drawings of the other masters.
-const MAX_CLIP_LAYERS: usize = 1024;
 /// Most entries in one `parts` list.
 const MAX_PARTS: usize = 16;
 
@@ -677,7 +675,7 @@ pub(super) fn drawing(text: &str) -> std::result::Result<Option<Fragment>, Strin
     let (t, fragment) = super::clipboard::whole_side(&glyph.name, layer, side);
     let mut fragment = Fragment { units_per_em: clip.units_per_em, glyphs_version: clip.glyphs_version, ..fragment };
     check(&fragment).map_err(|e| format!("the copied glyph cannot be pasted: {e}"))?;
-    if let Some(axes) = clip.axes.as_ref().filter(|axes| axes.len() <= MAX_AXES && glyph.layers.len() <= MAX_CLIP_LAYERS) {
+    if let Some(axes) = clip.axes.as_ref().filter(|axes| axes.len() <= MAX_AXES) {
         // What a copy asks of a font is where its masters stand.
         let mut font = Font::new("");
         font.axes = Arc::new(axes.iter().map(|tag| Axis { tag: tag.clone(), ..Axis::default() }).collect());

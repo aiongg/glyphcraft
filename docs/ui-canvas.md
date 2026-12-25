@@ -253,6 +253,7 @@ says how each goes to the other masters.
   is and is not named.
 - Another glyph is one of another name, also when the copied one was renamed since, or one in another font while the font it was
   copied from is open too. A font that was closed and opened again holds the same glyphs, also when GlyphCraft was quit in between.
+  In the browser the name alone counts.
 - Copy with nothing selected in the open glyph copies the whole glyph, as Copy in Glyphs does: every master, the spacing, the anchors
   and the kerning groups. It knows which drawing was shown: the layer, and whether it was the background.
   - Paste in Edit adds that drawing to the open glyph, by the rules here; the width, the kerning groups and all else of the glyph
@@ -271,7 +272,8 @@ says how each goes to the other masters.
 - A paste in another master than the one it was copied in gives that one its own shape too. In that master only, it is the copied one.
 - An anchor that a master lacks when it is copied with other parts is not made there by Paste.
 - What is too much to copy from all masters (more than 64 others that match, or 50,000 nodes) is cut from the master in use only,
-  and the message says so. A paste then has something for that master alone. A glyph copied whole has no such limit.
+  and the message says so. A paste then has something for that master alone. A glyph copied whole has its
+  drawing for up to 1,024 others.
 - A copy with Alt and a drag draws by hand: it goes to the master in use, or with Edit All Masters to every one that matches, each
   with a copy of its own shape.
 - Convert to Quadratic is worked out once for all masters that match, so they still match afterwards.
