@@ -455,6 +455,7 @@ impl DocState {
         self.carry_places(after, change.open);
         if change.open {
             // A name that `after` does not have may come back: nothing is dropped before the change is kept.
+            Shared::make_mut(&mut self.tabs).show_change(change, &names);
             return;
         }
         for desk in &mut self.desks {

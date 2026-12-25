@@ -33,6 +33,8 @@ mod random_tests;
 #[cfg(test)]
 mod state_tests;
 #[cfg(test)]
+mod tabs_tests;
+#[cfg(test)]
 mod testing;
 #[cfg(test)]
 mod texts_tests;

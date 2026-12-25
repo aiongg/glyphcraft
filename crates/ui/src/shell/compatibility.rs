@@ -10,20 +10,21 @@ use glyphcraft_engine::prelude::*;
 use glyphcraft_tools::Selection;
 
 use crate::app::GlyphCraftApp;
-use crate::canvas::tools::Target;
+use crate::shell::tabs::Was;
 
-/// The selection the tools keep when the canvas moves from editing `old` to editing `new`, while Keep Layer Selection
+/// What stays selected when the canvas has moved from the drawing of `was` to another, while Keep Layer Selection
 /// in Sync is on: the same glyph and side, two layers that interpolate with each other (both among the master and
 /// intermediate layers, or both of one alternate set), and a glyph whose layers interpolate. Items the new layer does
 /// not have are dropped; guides, annotations, hints and intersections are not carried. `None`: the selection starts
 /// empty.
-pub fn carried(app: &mut GlyphCraftApp, old: Option<&Target>, new: Option<&Target>) -> Option<Selection> {
-    let (old, new) = (old?, new?);
+pub(crate) fn carried(app: &mut GlyphCraftApp, was: &Was) -> Option<Selection> {
+    let (old, new) = (was.target()?, app.view.selected().target()?.clone());
+    let selected = &was.selected().selection;
     if !app.view.display.keep_layer_selection_in_sync
         || old.glyph != new.glyph
         || old.side != new.side
         || old.layer == new.layer
-        || app.tools.selection.is_empty()
+        || selected.is_empty()
     {
         return None;
     }
@@ -40,7 +41,7 @@ pub fn carried(app: &mut GlyphCraftApp, old: Option<&Target>, new: Option<&Targe
     if !app.session.glyph_compat(&new.glyph).is_some_and(|c| c.ok) {
         return None;
     }
-    let mut selection = app.tools.selection.clone();
+    let mut selection = selected.clone();
     if let Some(from) = from {
         // The same nodes, wherever each layer's lists begin.
         let mut by_shape = HashMap::new();
@@ -108,10 +109,9 @@ mod tests {
     fn select_then_switch(app: &mut GlyphCraftApp, glyph: &str) -> Vec<(usize, usize)> {
         app.sent.push(Msg::View(ViewMsg::SelectGlyph(glyph.into())));
         shell(app, "view.selectMaster", json!({"master": 0}));
-        app.tools.selection = glyphcraft_tools::Selection::new();
-        app.tools.selection.points.insert((0, 2));
+        app.select(glyphcraft_tools::Selection::from_items([glyphcraft_tools::Item::Point(0, 2)]));
         shell(app, "view.selectMaster", json!({"master": 1}));
-        app.tools.selection.points.iter().copied().collect()
+        app.view.selected().selection.points.iter().copied().collect()
     }
 
     #[test]
@@ -141,10 +141,9 @@ mod tests {
         shell(&mut app, "edit.keepLayerSelectionInSync", json!({"on": true}));
         let mut moved = |from: &str, to: &str| -> bool {
             shell(&mut app, "layers.select", json!({"layer": from}));
-            app.tools.selection = glyphcraft_tools::Selection::new();
-            app.tools.selection.points.insert((0, 2));
+            app.select(glyphcraft_tools::Selection::from_items([glyphcraft_tools::Item::Point(0, 2)]));
             shell(&mut app, "layers.select", json!({"layer": to}));
-            app.tools.selection.points.contains(&(0, 2))
+            app.view.selected().selection.points.contains(&(0, 2))
         };
         assert!(moved(&ids[0], &brace) && moved(&brace, &ids[1]), "master layers and intermediate layers");
         assert!(moved(&brackets[0], &brackets[1]), "two layers of one alternate set");

@@ -26,7 +26,8 @@
 //! | The column selected in the Space Center | `shell::tabs::upkeep` |
 //! | The instances selected in the panel Project, of which the engine tells no changes | `shell::project` |
 //!
-//! Nodes, shapes, guides and hints in the drawing have the record of the undo steps (`glyphcraft_editing::past`).
+//! Nodes, shapes, guides and hints that are selected in the drawing go along in the state of the window, by their ids. What was
+//! selected before a step that is undone the record of the undo steps has (`glyphcraft_editing::past`).
 //!
 //! [`Place::carry`]: crate::places::Place::carry
 
@@ -38,8 +39,9 @@ use glyphcraft_engine::font_changes::{ChangeKind, FontChange};
 use glyphcraft_engine::model::{Font, Glyph};
 
 use super::GlyphCraftApp;
+use crate::canvas::tools::apply;
 use crate::shell::kerning_window::{row_id, split_id};
-use crate::shell::tabs::upkeep;
+use crate::shell::tabs::{Was, upkeep};
 
 /// Brings what the window remembers in line with every change of a font since the last call.
 pub(crate) fn follow(app: &mut GlyphCraftApp) {
@@ -48,14 +50,17 @@ pub(crate) fn follow(app: &mut GlyphCraftApp) {
     crate::shell::project::follow(app);
     let new = super::window_state::meet(app);
     let mut changes = std::mem::take(&mut app.for_places);
+    let mut was = Was::of(&app.view);
     for change in app.session.take_font_changes() {
         tell(app, &change, new.contains(&change.document));
+        was.follow(&app.view, &change);
         crate::shell::font_info_rows::carry(app, &change);
         app.tt.carry(&change);
         crate::dialogs::interp::fonts::carry(app, &change);
         crate::dialogs::interp::masters::carry(app, &change);
         changes.push(change);
     }
+    apply::moved(app, &was);
     match app.places.take() {
         Some(mut places) => {
             changes.iter().for_each(|change| places.carry(app, change));

@@ -12,7 +12,7 @@ use glyphcraft_tools::{Item as Part, Selection};
 use crate::edit::{EditAct, Waits};
 use crate::stand::Stand;
 use crate::tabs::TabAct;
-use crate::testing::{DOC, Window, at, font, letters, with_glyphs};
+use crate::testing::{DOC, Window, at, each_layer, font, letters, paths, with_glyphs};
 use crate::texts::{Own, Spot, Text, spell};
 use crate::{Action, Facts, Layout, Shown, reduce};
 
@@ -49,7 +49,7 @@ fn window(font: &Arc<Font>) -> Window {
     window.tab(TabAct::Layers(vec![("C".into(), "c2".into())]));
     window.tab(TabAct::Rows(vec!["b2".into()]));
     let selection = Selection::from_items([Part::Point(0, 0), Part::Point(0, 1)]);
-    window.tab(TabAct::Select { selection, focus: None, image: false });
+    window.tab(TabAct::Select { tab: None, selection, focus: None, image: false, ahead: false });
     window.tab(TabAct::New { text: typed("B", 0), shows: true });
     window.tab(TabAct::Show(Some(first)));
     window.tab(TabAct::Cells { selected: vec!["A".into(), "B".into()], anchor: Some("B".into()) });
@@ -98,7 +98,17 @@ fn other(before: &Reading, window: &Window) -> Vec<(&'static str, String)> {
 
 fn base() -> Arc<Font> {
     let font = font(&["wght", "opsz"], &[&[100.0, 18.0], &[900.0, 18.0], &[100.0, 72.0]]);
-    Arc::new(with_glyphs(&font, &GLYPHS))
+    Arc::new(drawn(with_glyphs(&font, &GLYPHS)))
+}
+
+/// `font` with the same paths in every layer that has none.
+fn drawn(font: Font) -> Font {
+    let paths = paths();
+    each_layer(&font, |layer| {
+        if layer.shapes.is_empty() {
+            layer.shapes = paths.to_vec();
+        }
+    })
 }
 
 fn masters(base: &Font, change: impl FnOnce(&mut Vec<Master>)) -> Font {
@@ -134,7 +144,7 @@ fn row(
     after: &'static [(&'static str, &'static str)],
     undone: &'static [(&'static str, &'static str)],
 ) -> Row {
-    Row { what, steps: steps.into_iter().map(|(font, renames)| (Arc::new(font), renames)).collect(), after, undone }
+    Row { what, steps: steps.into_iter().map(|(font, renames)| (Arc::new(drawn(font)), renames)).collect(), after, undone }
 }
 
 fn table(base: &Font) -> Vec<Row> {
@@ -297,13 +307,15 @@ fn what_the_window_has_of_a_font_goes_along_with_each_change() {
         }
         assert_eq!(window.desk(true).visit(), visit, "{what}: nobody went anywhere");
 
-        // While it is shown only the places come along, whatever was shown before it.
+        // While it is shown only the places come along, whatever was shown before it, and the numbers of what is selected.
         for kept in [true, false] {
             window.state = begun.clone();
             // A change that is withdrawn leaves the font as it was, so no other can follow it.
             for (i, (font, renames)) in steps.iter().enumerate().take(if kept { steps.len() } else { 1 }) {
                 let odd = Arc::new(with_glyphs(&masters(&base, |masters| masters[1].location = PerAxis::as_read(vec![120.0, 18.0])), &[GLYPHS[3]]));
-                let names = |window: &Window| Reading::from_iter(read(window).into_iter().filter(|(what, _)| !["lines", "stands"].contains(what)));
+                let names = |window: &Window| {
+                    Reading::from_iter(read(window).into_iter().filter(|(what, _)| !["lines", "stands", "selected"].contains(what)))
+                };
                 let before = names(&window);
                 window.tell(fonts[i], &odd, &[], true);
                 window.tell(fonts[i], font, renames, true);

@@ -5,9 +5,12 @@
 //! font. [`ViewState::tabs`] has those of the font that shows and [`ViewState::tab`] the *live* one, which is the showing tab or,
 //! while Font View shows, the tab shown last. [`GlyphCraftApp::tab`] changes them.
 //!
-//! How a tab is seen is beside it ([`TabView`]): the canvas view, how the text is set, whether the Preview Area shows, and the
-//! selection. [`ViewState`] and [`GlyphCraftApp::tools`] have those of the live tab, [`TabViews`] keeps them for every other one,
-//! and [`show_live`] exchanges the two whenever another tab is live.
+//! What is selected in the drawing is part of the tab as well: [`ViewState::selected`] has it for the live one, and
+//! [`GlyphCraftApp::select`] and its neighbours change it.
+//!
+//! How a tab is seen is beside it ([`TabView`]): the canvas view, how the text is set, whether the Preview Area shows, and what the
+//! record of the undo steps has of its selection. [`ViewState`] and [`GlyphCraftApp::tools`] have those of the live tab, [`TabViews`]
+//! keeps them for every other one, and [`show_live`] exchanges the two whenever another tab is live.
 //!
 //! The tab commands are the engine's (`glyphcraft_engine::edit_tabs`), which the window runs on these tabs
 //! ([`super::commands::own`]). They name tabs by their position in the strip, counting from 1 for Font View, as Cmd+Alt+1 to Cmd+Alt+9
@@ -22,17 +25,20 @@ use std::collections::{BTreeMap, HashSet};
 use craft::behavior::CanvasView;
 use craft::behavior::kurbo::Point;
 use craft::ui::runtime::commands::CommandRef;
+use glyphcraft_editing::past::Parked;
+use glyphcraft_engine::font_changes::FontChange;
 use glyphcraft_engine::model::Font;
 use glyphcraft_model::LayerSide;
 use glyphcraft_textlayout::{Item, MAX_ITEMS, Text};
+use glyphcraft_tools::Selection;
 use glyphcraft_window::shared::Shared;
-use glyphcraft_window::tabs::{Tab, TabAct, Tabs};
-use glyphcraft_window::{DocId, DocState};
+use glyphcraft_window::tabs::{Selected, Tab, TabAct, Tabs, Target};
+use glyphcraft_window::{Action, DocId, DocState};
 use serde_json::{Map, Value, json};
 
+use crate::app::carry::moves_rows;
 use crate::app::{GlyphCraftApp, ViewState};
 use crate::canvas::text::TabLook;
-use crate::canvas::tools::ParkedSelection;
 
 mod open;
 mod picks;
@@ -46,12 +52,13 @@ struct TabView {
     look: TabLook,
     /// The Preview Area shows under the canvas (`PreviewState::area_open`); all tabs share its height.
     preview_area: bool,
-    selection: ParkedSelection,
+    /// What the record of the undo steps has of what is selected in it.
+    past: Parked,
 }
 
 impl Default for TabView {
     fn default() -> Self {
-        TabView { canvas: fresh_canvas(), look: TabLook::default(), preview_area: false, selection: ParkedSelection::default() }
+        TabView { canvas: fresh_canvas(), look: TabLook::default(), preview_area: false, past: Parked::default() }
     }
 }
 
@@ -92,6 +99,11 @@ impl ViewState {
         self.tabs().live()
     }
 
+    /// What is selected in the drawing one edits.
+    pub fn selected(&self) -> &Selected {
+        &self.tab().selected
+    }
+
     /// Whether the canvas edits the background of the layer (`path.editBackground`).
     pub fn edits_background(&self) -> bool {
         self.tab().side == LayerSide::Background
@@ -100,7 +112,7 @@ impl ViewState {
     /// A view of a font on its own, after `acts`.
     #[cfg(test)]
     pub(crate) fn of(font: &Font, acts: &[TabAct]) -> ViewState {
-        use glyphcraft_window::{Action, Facts, reduce};
+        use glyphcraft_window::{Facts, reduce};
         const DOC: DocId = 1;
         let mut view = ViewState::default();
         let facts = Facts { layout: view.layout, font: Some(font), font_step: 0 };
@@ -114,6 +126,42 @@ impl ViewState {
         view.tab_views.live = (Some(DOC), view.tabs().live_id());
         view
     }
+}
+
+/// What a person or a command selects in the drawing one edits. The numbers are of the font as it is now.
+impl GlyphCraftApp {
+    pub(crate) fn select(&mut self, selection: Selection) {
+        self.hear();
+        let now = self.view.selected();
+        if now.selection != selection || now.is_ahead() {
+            let (focus, image) = (now.focus.clone(), now.image);
+            self.tab(TabAct::Select { tab: None, selection, focus, image, ahead: false });
+        }
+    }
+
+    /// Shows the nodes of these paths alone; `None`: of all.
+    pub(crate) fn focus(&mut self, paths: Option<Vec<usize>>) {
+        self.edit_selected(|selected| selected.focus = paths);
+    }
+
+    pub(crate) fn select_image(&mut self, image: bool) {
+        self.edit_selected(|selected| selected.image = image);
+    }
+
+    pub(crate) fn edit_selected(&mut self, edit: impl FnOnce(&mut Selected)) {
+        self.hear();
+        let mut selected = self.view.selected().clone();
+        edit(&mut selected);
+        if !selected.same_as(self.view.selected()) || selected.is_ahead() {
+            self.tab(selects(None, selected, false));
+        }
+    }
+}
+
+/// The action that selects what `selected` has in the tab `tab`; `None`: the one that is edited.
+pub(crate) fn selects(tab: Option<u64>, selected: Selected, ahead: bool) -> TabAct {
+    let Selected { selection, focus, image, .. } = selected;
+    TabAct::Select { tab, selection, focus, image, ahead }
 }
 
 pub(crate) fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
@@ -291,9 +339,57 @@ pub(crate) fn show(app: &mut GlyphCraftApp, to: Option<u64>) {
     app.tab(TabAct::Show(to));
 }
 
-/// After the state of the window changed in the tabs that show, whose live one had the text `before`.
-pub(crate) fn changed(app: &mut GlyphCraftApp, before: &Shared<Text>) {
-    if !show_live(app) && app.view.tab().text != *before {
+/// The live tab before the state of the window changed.
+pub(crate) struct Was {
+    tab: Option<u64>,
+    text: Shared<Text>,
+    selected: Shared<Selected>,
+    /// What that was of, under the name the glyph has now.
+    target: Option<Target>,
+    /// Another drawing was in the tab meanwhile.
+    elsewhere: bool,
+}
+
+impl Was {
+    pub(crate) fn of(view: &ViewState) -> Was {
+        let tab = view.tab();
+        let target = tab.selected.target().cloned();
+        Was { tab: view.tabs().live_id(), text: tab.text.clone(), selected: tab.selected.clone(), target, elsewhere: false }
+    }
+
+    /// The font changed, and the state has heard of it.
+    pub(crate) fn follow(&mut self, view: &ViewState, change: &FontChange) {
+        if view.tab_views.document != Some(change.document) {
+            return;
+        }
+        if let Some(target) = self.target.as_mut().filter(|_| moves_rows(change))
+            && let Some(renamed) = change.renames.iter().find(|renamed| renamed.from.as_str() == target.glyph)
+        {
+            target.glyph = renamed.to.to_string();
+        }
+        self.elsewhere |= view.selected().target() != self.target();
+    }
+
+    pub(crate) fn tab(&self) -> Option<u64> {
+        self.tab
+    }
+
+    pub(crate) fn selected(&self) -> &Selected {
+        &self.selected
+    }
+
+    pub(crate) fn target(&self) -> Option<&Target> {
+        self.target.as_ref()
+    }
+
+    pub(crate) fn was_elsewhere(&self) -> bool {
+        self.elsewhere
+    }
+}
+
+/// After the state of the window changed in the tabs that show, whose live one was `was`.
+pub(crate) fn changed(app: &mut GlyphCraftApp, was: &Was) {
+    if !show_live(app, was) && app.view.tab().text != was.text {
         app.view.text.touch();
     }
     app.view_changed();
@@ -301,13 +397,13 @@ pub(crate) fn changed(app: &mut GlyphCraftApp, before: &Shared<Text>) {
 
 /// Has the window see the tab that is live now, and keeps how it saw the one before: the one place where they are exchanged. A
 /// gesture ends with its tab. Whether another one is live.
-fn show_live(app: &mut GlyphCraftApp) -> bool {
+fn show_live(app: &mut GlyphCraftApp, left: &Was) -> bool {
     let now = (app.view.tab_views.document, app.view.tabs().live_id());
     let was = std::mem::replace(&mut app.view.tab_views.live, now);
     if was == now {
         return false;
     }
-    let seen = take_view(app, was.1);
+    let seen = take_view(app, was, left.selected());
     if let Some(id) = was.1 {
         app.view.tab_views.views.insert(id, seen);
     }
@@ -316,12 +412,12 @@ fn show_live(app: &mut GlyphCraftApp) -> bool {
     app.view.canvas = view.canvas;
     app.view.text.restore(view.look);
     app.view.preview.area_open = view.preview_area;
-    app.tools.restore(view.selection);
+    app.tools.restore(view.past);
     true
 }
 
-/// Takes how the tab `id` is seen out of the window, leaving a fresh view.
-fn take_view(app: &mut GlyphCraftApp, id: Option<u64>) -> TabView {
+/// Takes how the tab `id` of `document`, in which `selected` was selected, is seen out of the window, leaving a fresh view.
+fn take_view(app: &mut GlyphCraftApp, (document, id): (Option<DocId>, Option<u64>), selected: &Selected) -> TabView {
     // Nothing else would end the change the gesture of a tool has open. The drags of an image and of a color's knob open
     // theirs the same way.
     if app.tools.changes() && app.session.interaction().is_some() {
@@ -329,13 +425,21 @@ fn take_view(app: &mut GlyphCraftApp, id: Option<u64>) -> TabView {
     }
     app.images.let_go();
     app.knobs = Default::default();
-    let selection = app.tools.park(&app.session, id);
+    let mut kept = selected.clone();
+    let past = app.tools.park(&app.session, document, id, &mut kept);
+    // While an interaction goes on the state holds what was selected before the previews, and has it when they are withdrawn.
+    if app.session.interaction().is_none()
+        && !kept.same_as(selected)
+        && let Some(doc) = document.filter(|_| id.is_some())
+    {
+        app.act(&Action::Tabs { doc, act: selects(id, kept, false) });
+    }
     let view = &mut app.view;
     TabView {
         canvas: std::mem::replace(&mut view.canvas, fresh_canvas()),
         look: view.text.park(),
         preview_area: std::mem::take(&mut view.preview.area_open),
-        selection,
+        past,
     }
 }
 
@@ -362,13 +466,14 @@ pub(crate) fn follow_document(app: &mut GlyphCraftApp) -> bool {
     if shown == active {
         return false;
     }
+    let left = Was::of(&app.view);
     let Some(was) = shown else {
         // What the window shows without a document becomes the first one's.
         app.view.tab_views.document = active;
         if app.view.tabs().live_id().is_none() {
             app.view.tab_views.live = (active, None);
         }
-        show_live(app);
+        show_live(app, &left);
         return false;
     };
     open::end(app, shown);
@@ -381,7 +486,7 @@ pub(crate) fn follow_document(app: &mut GlyphCraftApp) -> bool {
     }
     let mut back = active.and_then(|now| views.picks.remove(&now)).unwrap_or_default();
     views.document = active;
-    show_live(app);
+    show_live(app, &left);
     back.swap(&mut app.view);
     super::kerning_tools::follow_document(app);
     app.view_changed();
@@ -420,17 +525,16 @@ fn edited(font: Option<&Font>, tab: &Tab) -> Option<String> {
 pub fn inspect(app: &GlyphCraftApp, state: &mut Map<String, Value>) {
     let font = app.session.font().ok();
     let tabs = app.view.tabs();
-    let unseen = TabView::default();
     let list: Vec<Value> = tabs
         .tabs()
         .iter()
         .zip(2usize..)
         .map(|(tab, position)| {
-            let (canvas, selection) = if tabs.live_id() == Some(tab.id()) {
-                (&app.view.canvas, &app.tools.selection)
-            } else {
-                let seen = app.view.tab_views.views.get(&tab.id()).unwrap_or(&unseen);
-                (&seen.canvas, seen.selection.selection())
+            let seen = app.view.tab_views.views.get(&tab.id()).filter(|_| tabs.live_id() != Some(tab.id()));
+            let canvas = match seen {
+                Some(seen) => seen.canvas,
+                None if tabs.live_id() == Some(tab.id()) => app.view.canvas,
+                None => fresh_canvas(),
             };
             json!({
                 "id": tab.id(),
@@ -440,7 +544,7 @@ pub fn inspect(app: &GlyphCraftApp, state: &mut Map<String, Value>) {
                 "master": font.and_then(|font| tab.current_master(font)).map(|master| &master.id),
                 "zoom": canvas.zoom,
                 "center": [canvas.center.x, canvas.center.y],
-                "selection": serde_json::to_value(selection).unwrap_or(Value::Null),
+                "selection": serde_json::to_value(&tab.selected.selection).unwrap_or(Value::Null),
             })
         })
         .collect();

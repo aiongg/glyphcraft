@@ -132,7 +132,7 @@ pub(crate) fn carry(app: &mut GlyphCraftApp, change: &FontChange, names: Option<
         let views = &mut app.view.tab_views.views;
         for id in app.view.state.doc(change.document).into_iter().flat_map(|doc| ids(doc.tabs())) {
             if let Some(view) = views.get_mut(&id) {
-                view.selection.rename_glyph(names);
+                view.past.rename_glyph(|name| names.new_name(name).map(str::to_string));
             }
         }
         app.view_changed();

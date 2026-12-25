@@ -2,20 +2,20 @@
 //! holds in every state is looked at.
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 use std::sync::Arc;
 
 use glyphcraft_components::placed::At;
-use glyphcraft_model::{Component, Font, Glyph, LayerSide, Shape};
+use glyphcraft_model::{Component, Font, Glyph, LayerSide, NodeId, Shape};
 use glyphcraft_textlayout::Text as Typed;
 use glyphcraft_tools::{Item as Piece, Selection};
 
 use crate::edit::{EditAct, Waits};
 use crate::part::{MAX_DEPTH, PartAt};
 use crate::stand::Stand;
-use crate::tabs::TabAct;
-use crate::testing::{Window, alone, at, font, letters, with_glyphs};
+use crate::tabs::{Tab, TabAct, Target};
+use crate::testing::{Window, alone, at, font, letters, paths, with_glyphs};
 use crate::texts::{Look, MAX_LETTERS, MAX_TEXTS, Offer, Own, Spot, Text};
 use crate::{Action, DocId, Facts, Layout, Shown, State, reduce};
 
@@ -85,6 +85,8 @@ struct Run {
     docs: [Document; 2],
     dice: Dice,
     steps: u64,
+    /// The nodes that were selected in each tab by whoever did last, and where.
+    chosen: BTreeMap<u64, (Target, BTreeSet<NodeId>)>,
     /// What happened, for a test that fails.
     told: Vec<String>,
 }
@@ -109,6 +111,20 @@ fn some_font(dice: &mut Dice) -> Font {
         let mut glyph = Glyph::clone(glyph);
         let copies: Vec<Shape> = (0..dice.below(3)).map(|_| Shape::Component(Component::new(dice.name(), 10.0, 0.0))).collect();
         glyph.layers.iter_mut().for_each(|layer| layer.shapes.extend(copies.iter().cloned()));
+        // Some layers have one of two paths or both, with fewer nodes or all.
+        let paths = paths();
+        for layer in &mut glyph.layers {
+            for _ in 0..dice.below(3) {
+                let mut path = paths[dice.below(2)].clone();
+                if layer.shapes.iter().any(|shape| shape.id() == path.id()) {
+                    continue;
+                }
+                if let (Shape::Path(path), true) = (&mut path, dice.flip()) {
+                    path.nodes.remove(dice.below(4));
+                }
+                layer.shapes.push(path);
+            }
+        }
         new.glyphs.push(glyph);
     }
     new
@@ -137,7 +153,7 @@ impl Run {
     fn new(seed: u64) -> Run {
         let mut dice = Dice(seed);
         let docs = DOCS.map(|_| Document { font: Arc::new(some_font(&mut dice)), step: 0, done: Vec::new(), undone: Vec::new(), begun: None });
-        let mut run = Run { state: State::default(), layout: alone(Shown::Edit), docs, dice, steps: 0, told: Vec::new() };
+        let mut run = Run { state: State::default(), layout: alone(Shown::Edit), docs, dice, steps: 0, chosen: BTreeMap::new(), told: Vec::new() };
         for (nth, doc) in DOCS.into_iter().enumerate() {
             run.act(nth, Action::Opened { doc, first: run.docs[nth].first() });
         }
@@ -286,15 +302,75 @@ impl Run {
             10 => TabAct::Side(if dice.flip() { LayerSide::Background } else { LayerSide::Foreground }),
             11 => TabAct::Rows(vec![layer]),
             _ if dice.flip() => TabAct::Cells { selected: vec![dice.name(), dice.name()], anchor: Some(dice.name()) },
-            _ => TabAct::Select { selection: Selection::from_items([Piece::Point(0, dice.below(3))]), focus: None, image: false },
+            _ => {
+                let nodes: Vec<Piece> = (0..dice.below(4)).map(|_| Piece::Point(dice.below(4), dice.below(4))).collect();
+                TabAct::Select {
+                    tab: dice.flip().then_some(id),
+                    selection: Selection::from_items(nodes),
+                    focus: dice.flip().then(|| vec![dice.below(4)]),
+                    image: dice.flip(),
+                    ahead: dice.below(4) == 0,
+                }
+            }
         };
+        let selects = if let TabAct::Select { tab, .. } = &act { Some(*tab) } else { None };
         self.act(nth, Action::Tabs { doc, act });
+        // With another drawing nothing is selected.
+        let tabs = self.tabs(nth);
+        let elsewhere = |id: &u64, target: &Target| tabs.iter().any(|tab| tab.id() == *id && tab.selected.target() != Some(target));
+        self.chosen.retain(|id, (target, _)| !elsewhere(id, target));
+        if let Some(tab) = selects {
+            let tabs = self.state.doc(doc).unwrap().tabs();
+            let tab = tab.map_or(Some(tabs.live()), |id| tabs.get(id)).cloned();
+            tab.into_iter().for_each(|tab| self.note_chosen(nth, &tab));
+        }
+    }
+
+    /// The tabs of a font, also those that were closed.
+    fn tabs(&self, nth: usize) -> Vec<Tab> {
+        let tabs = self.state.doc(DOCS[nth]).unwrap().tabs();
+        tabs.tabs().iter().chain(tabs.closed().iter().map(|(_, tab)| tab)).cloned().collect()
+    }
+
+    /// What is selected in `tab` now is what somebody chose.
+    fn note_chosen(&mut self, nth: usize, tab: &Tab) {
+        self.chosen.remove(&tab.id());
+        if let Some(target) = tab.selected.target().filter(|_| tab.id() != 0 && !tab.selected.is_ahead()) {
+            let nodes = nodes(&self.docs[nth].font, target);
+            let ids = tab.selected.selection.points.iter().filter_map(|place| nodes.get(place).copied()).collect();
+            self.chosen.insert(tab.id(), (target.clone(), ids));
+        }
+    }
+
+    /// After a change the nodes that were chosen in the drawing of a tab are selected there, where the font has them, and no others.
+    fn selected_after(&mut self, nth: usize, renames: &Renames, ahead: &[u64]) {
+        for tab in self.tabs(nth) {
+            if ahead.contains(&tab.id()) {
+                self.note_chosen(nth, &tab);
+                continue;
+            }
+            let Some((target, chosen)) = self.chosen.get_mut(&tab.id()) else { continue };
+            if let Some((_, to)) = renames.iter().find(|(from, _)| *from == target.glyph) {
+                target.glyph.clone_from(to);
+            }
+            if tab.selected.target() != Some(&*target) {
+                self.chosen.remove(&tab.id());
+                assert!(tab.selected.selection.is_empty() && tab.selected.focus.is_none() && !tab.selected.image, "{self}");
+                continue;
+            }
+            let nodes = nodes(&self.docs[nth].font, target);
+            let there: BTreeSet<(usize, usize)> = nodes.iter().filter(|(_, id)| chosen.contains(id)).map(|(place, _)| *place).collect();
+            assert_eq!(tab.selected.selection.points, there, "{self}: other nodes are selected");
+        }
     }
 
     fn tell(&mut self, nth: usize, before: Arc<Font>, after: Arc<Font>, renames: Renames, open: bool) {
         self.docs[nth].font = Arc::clone(&after);
         let first = self.docs[nth].first();
+        let ahead: Vec<u64> = self.tabs(nth).iter().filter(|tab| tab.selected.is_ahead()).map(Tab::id).collect();
+        let kept = if open { Vec::new() } else { renames.clone() };
         self.act(nth, Action::Changed { doc: DOCS[nth], change: crate::Change { before, after, renames, open, first } });
+        self.selected_after(nth, &kept, &ahead);
     }
 
     /// A command, one step of an open change, or Undo or Redo.
@@ -443,6 +519,14 @@ impl std::fmt::Display for Run {
         let from = self.told.len().saturating_sub(6);
         writeln!(f, "after {} actions, the last: {:#?}", self.told.len(), &self.told[from..])
     }
+}
+
+/// The nodes of the paths of a drawing by their place there.
+fn nodes(font: &Font, target: &Target) -> BTreeMap<(usize, usize), NodeId> {
+    let layer = font.glyph(&target.glyph).and_then(|glyph| glyph.layers.iter().find(|layer| layer.id == target.layer));
+    let shapes = layer.map_or(&[][..], |layer| layer.parts(target.side).shapes).iter().enumerate();
+    let nodes = shapes.filter_map(|(at, shape)| if let Shape::Path(path) = shape { Some((at, path)) } else { None });
+    nodes.flat_map(|(at, path)| path.nodes.iter().enumerate().map(move |(nth, node)| ((at, nth), node.id))).collect()
 }
 
 /// The numbers of the texts, rows and tabs, and of the goings.
