@@ -41,8 +41,9 @@
 //!   reused for components with the same values.
 //! - When [`propagate_anchors_enabled`] is false the result is the layer's own anchors.
 //! - Errors: a cycle ([`ComponentsError::Cycle`]), nesting past [`MAX_COMPONENT_DEPTH`], more
-//!   than [`MAX_LAYER_ANCHORS`] anchors or [`MAX_LAYER_COMPONENTS`] components, a transform that
-//!   is not finite, a missing layer of the glyph asked for. A missing base glyph passes nothing
+//!   than [`MAX_LAYER_ANCHORS`] anchors or [`MAX_LAYER_COMPONENTS`] components, a base read at a
+//!   location that has layers at more than [`MAX_LOCATION_SOURCES`], a transform that is not
+//!   finite, a missing layer of the glyph asked for. A missing base glyph passes nothing
 //!   on and is not an error (compile's preflight reports it).
 //! - A whole master ([`effective_anchors_for_master`]) never fails for one glyph: a glyph whose
 //!   anchors cannot be worked out keeps its own anchors and is listed in
@@ -84,7 +85,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 use glyphcraft_glyphdata::{Category, GlyphData, SubCategory};
-use glyphcraft_model::pinned::{LocationSources, intermediate_location, is_outline_layer, is_redirected};
+use glyphcraft_model::pinned::{LocationError, LocationSources, MAX_LOCATION_SOURCES, intermediate_location, is_outline_layer, is_redirected};
 use glyphcraft_model::{Anchor, Axes, Component, Font, FontInfo, Glyph, Layer, Master, Shape, param_flag, smart};
 
 use crate::align::in_range;
@@ -788,7 +789,7 @@ impl<'a> Run<'a> {
         master: &str,
         depth: usize,
     ) -> Result<Option<Worked>, ComponentsError> {
-        let Ok(sources) = LocationSources::of(self.font, base, location, master) else { return Ok(None) };
+        let Some(sources) = location_sources(self.font, base, location, master)? else { return Ok(None) };
         let mut lists = Vec::with_capacity(sources.layers.len());
         let mut height = 0;
         for &l in &sources.layers {
@@ -940,6 +941,24 @@ pub fn base_layer<'g>(font: &Font, base: &'g Glyph, layer: &Layer, c: &Component
     base_read(font, base, layer, c)?.layer()
 }
 
+/// The layers `base` is interpolated from at `location`; `None` when it cannot be interpolated there, where it is read
+/// at its master layer. A base with more sources than are read is an error: its master layer is not a stand-in for a
+/// drawing that interpolates.
+fn location_sources<'g>(
+    font: &Font,
+    base: &'g Glyph,
+    location: &BTreeMap<String, f64>,
+    master: &str,
+) -> Result<Option<LocationSources<'g>>, ComponentsError> {
+    match LocationSources::of(font, base, location, master) {
+        Ok(sources) => Ok(Some(sources)),
+        Err(LocationError::TooManyLocations { .. }) => {
+            Err(ComponentsError::LimitExceeded { what: "locations to interpolate one component's glyph from", limit: MAX_LOCATION_SOURCES })
+        }
+        Err(LocationError::Unusable(_)) => Ok(None),
+    }
+}
+
 /// A base glyph's effective anchors and advance width at a location.
 pub(crate) type LocatedBase = (Arc<[EffectiveAnchor]>, f64);
 
@@ -953,7 +972,7 @@ pub(crate) fn located_base(
     location: &BTreeMap<String, f64>,
     master: &str,
 ) -> Result<Option<LocatedBase>, ComponentsError> {
-    let Ok(sources) = LocationSources::of(font, base, location, master) else { return Ok(None) };
+    let Some(sources) = location_sources(font, base, location, master)? else { return Ok(None) };
     let mut lists = Vec::with_capacity(sources.layers.len());
     for l in &sources.layers {
         lists.push(cache.get(font, &base.name, &l.id)?);
