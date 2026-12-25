@@ -58,7 +58,7 @@ use crate::places::{PlaceCx, Press};
 
 /// Both sides of the letter `name`, for the list of letters.
 pub fn both_sides(view: &View, name: &str) -> String {
-    let letter = view.get(name);
+    let letter = view.own(name);
     format!("{}  {}", number(letter.left()), number(letter.right()))
 }
 

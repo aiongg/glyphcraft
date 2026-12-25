@@ -63,10 +63,10 @@ impl Common {
     }
 }
 
-/// The left side, the width and the right side the letters share at the held weight, in whole units. A letter with
-/// nothing in it has a width alone.
+/// The left side, the width and the right side the letters share at the held weight, in whole units, as its master has
+/// them. A letter with nothing in it has a width alone.
 pub fn room_of(names: &[Arc<str>], cx: &PlaceCx<'_>) -> [Option<f64>; 3] {
-    let drawn = || names.iter().map(|n| cx.view.get(n));
+    let drawn = || names.iter().map(|n| cx.view.own(n));
     let left = same(drawn().map(|d| d.bounds.is_some().then(|| d.left().round()))).flatten();
     let right = same(drawn().map(|d| d.bounds.is_some().then(|| d.right().round()))).flatten();
     [left, same(drawn().map(|d| d.width.round())), right]

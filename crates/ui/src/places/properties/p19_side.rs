@@ -170,7 +170,7 @@ impl Form {
     fn here<'a>(&mut self, name: &'a Arc<str>, side: Side, canvas: Option<&Canvas>, cx: &PlaceCx<'_>) -> Option<Here<'a>> {
         let held = canvas.and_then(Canvas::held).filter(|(_, letter)| letter.name == *name);
         let view = held.map_or_else(|| cx.view.clone(), |(line, _)| line.view.clone());
-        let drawn = held.map_or_else(|| view.get(name), |(_, letter)| Rc::clone(&letter.drawn));
+        let drawn = held.filter(|_| !view.switches(name)).map_or_else(|| view.own(name), |(_, letter)| Rc::clone(&letter.drawn));
         let stands = held.is_none_or(|(_, letter)| letter.stands());
         let font = Arc::clone(&view.doc.font);
         let kept = self.read.take().filter(|read| cx.changing() || Arc::ptr_eq(&read.font, &font));
