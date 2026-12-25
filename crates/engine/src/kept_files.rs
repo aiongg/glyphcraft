@@ -35,7 +35,9 @@
 //! A file's state is noted before it is read, so that a change in between is found by the next look.
 //!
 //! What is remembered holds for the folders that may be read on the calling thread ([`crate::file_access`]): a request
-//! that is confined to a folder has numbers of its own, and a file outside is missing for it.
+//! that is confined to a folder has numbers of its own, and a file outside is missing for it. What is kept by such a number
+//! is kept for each reader apart as well ([`crate::file_access::PerReader`]): a number says which files were read, and not
+//! who may see what came of them.
 
 use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
@@ -48,7 +50,7 @@ use glyphcraft_fea::IncludeTexts;
 use glyphcraft_model::{Features, Instance};
 
 use crate::cmd::features_compile::included_of;
-use crate::file_access::AutomationRoots;
+use crate::file_access::Reader;
 use crate::{DocState, Session};
 
 /// Most documents, each with the folders in force, whose files are remembered.
@@ -189,21 +191,16 @@ impl Read {
 struct Whose {
     doc: Option<u64>,
     path: Option<PathBuf>,
-    roots: Option<Arc<AutomationRoots>>,
+    reader: Reader,
 }
 
 impl Whose {
     fn of(doc: Option<&DocState>) -> Whose {
-        Whose { doc: doc.map(|d| d.id), path: doc.and_then(|d| d.path.clone()), roots: crate::file_access::current() }
+        Whose { doc: doc.map(|d| d.id), path: doc.and_then(|d| d.path.clone()), reader: Reader::here() }
     }
 
-    fn is(&self, doc: Option<&DocState>, roots: Option<&Arc<AutomationRoots>>) -> bool {
-        let same_roots = match (&self.roots, roots) {
-            (None, None) => true,
-            (Some(a), Some(b)) => Arc::ptr_eq(a, b),
-            _ => false,
-        };
-        same_roots && self.doc == doc.map(|d| d.id) && self.path.as_deref() == doc.and_then(|d| d.path.as_deref())
+    fn is(&self, doc: Option<&DocState>, reader: &Reader) -> bool {
+        self.reader == *reader && self.doc == doc.map(|d| d.id) && self.path.as_deref() == doc.and_then(|d| d.path.as_deref())
     }
 }
 
@@ -225,16 +222,16 @@ impl<T> Default for Looks<T> {
 impl<T> Looks<T> {
     /// The look kept for `doc` and the folders in force, and its turn.
     fn get(&self, doc: Option<&DocState>) -> Option<(u64, Arc<T>)> {
-        let roots = crate::file_access::current();
+        let here = Reader::here();
         let kept = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        kept.iter().rev().find(|k| k.whose.is(doc, roots.as_ref())).map(|k| (k.turn, Arc::clone(&k.seen)))
+        kept.iter().rev().find(|k| k.whose.is(doc, &here)).map(|k| (k.turn, Arc::clone(&k.seen)))
     }
 
     /// Keeps `seen` in place of the look there was.
     fn put(&self, doc: Option<&DocState>, turn: u64, seen: Arc<T>) {
         let whose = Whose::of(doc);
         let mut kept = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        kept.retain(|k| !k.whose.is(doc, whose.roots.as_ref()));
+        kept.retain(|k| !k.whose.is(doc, &whose.reader));
         while kept.len() >= MAX_LOOKS {
             kept.pop_front();
         }
@@ -243,8 +240,8 @@ impl<T> Looks<T> {
 
     /// Drops the look kept for `doc` and the folders in force.
     fn forget(&self, doc: Option<&DocState>) {
-        let roots = crate::file_access::current();
-        self.0.lock().unwrap_or_else(PoisonError::into_inner).retain(|k| !k.whose.is(doc, roots.as_ref()));
+        let here = Reader::here();
+        self.0.lock().unwrap_or_else(PoisonError::into_inner).retain(|k| !k.whose.is(doc, &here));
     }
 }
 

@@ -41,6 +41,7 @@ use super::proof_placed;
 pub use super::proof_placed::{MAX_PLACED, MAX_PLACED_SHEETS};
 use super::*;
 use crate::EngineError;
+use crate::file_access::PerReader;
 use crate::params::Params;
 
 /// Most fonts one call proofs.
@@ -840,9 +841,10 @@ impl Built {
 /// stands for the image files and, with layout tables, for the included files ([`crate::kept_files`]).
 type BuildKey = (u64, u64, Target, bool, (u64, u64));
 
-/// The last build of a document's proof.
+/// The last build of a document's proof for each reader: one made for the person holds the rules of files that a request
+/// confined to a folder may not read.
 #[derive(Clone, Debug, Default)]
-pub struct KeptBuild(Option<(BuildKey, Built)>);
+pub struct KeptBuild(PerReader<(BuildKey, Built)>);
 
 /// The master or instance the parameters name, with its label; the default master by default.
 fn document_target(font: &Font, p: &Params<'_>) -> Result<(String, Target)> {
@@ -933,7 +935,7 @@ impl Source {
     /// [`Source::build`] at `target`, whose label is `name`.
     pub(super) fn build_target(&self, kept: &mut KeptBuild, name: String, target: Target, shaped: bool) -> Result<Built> {
         let key = self.key(&target, shaped);
-        if let Some((of, built)) = &kept.0
+        if let Some((of, built)) = kept.0.get()
             && key.as_ref() == Some(of)
         {
             return Ok(built.clone());
@@ -950,7 +952,10 @@ impl Source {
         let names = compiled.glyph_order.into_iter().zip(named).collect();
         let label = format!("{} {name}", self.font.family_name).trim().to_string();
         let built = Built { label, bytes: Arc::new(compiled.bytes), names: Arc::new(names) };
-        kept.0 = key.map(|key| (key, built.clone()));
+        match key {
+            Some(key) => kept.0.put((key, built.clone())),
+            None => kept.0.forget(),
+        }
         Ok(built)
     }
 }
@@ -1351,13 +1356,13 @@ mod tests {
         let cyrillic = s.execute("font.proof", &json!({"document": true, "layout": "outline", "glyphs": ["A", "a-cy"]})).unwrap();
         assert_eq!(cyrillic["proofs"][0]["pages"], 2);
 
-        let first = s.slot_mut::<KeptBuild>().0.as_ref().map(|(k, b)| (k.clone(), b.bytes.clone())).unwrap();
+        let first = s.slot_mut::<KeptBuild>().0.get().map(|(k, b)| (k.clone(), b.bytes.clone())).unwrap();
         s.execute("font.proof", &json!({"document": true, "layout": "palette"})).unwrap();
-        let again = s.slot_mut::<KeptBuild>().0.as_ref().map(|(_, b)| b.bytes.clone()).unwrap();
+        let again = s.slot_mut::<KeptBuild>().0.get().map(|(_, b)| b.bytes.clone()).unwrap();
         assert!(Arc::ptr_eq(&first.1, &again), "an unchanged document is not compiled again");
         s.execute("path.addPath", &json!({"glyph": "A", "nodes": rect})).unwrap();
         s.execute("font.proof", &json!({"document": true, "layout": "palette"})).unwrap();
-        assert_ne!(s.slot_mut::<KeptBuild>().0.as_ref().map(|(k, _)| k.1), Some(first.0.1), "an edit builds the document again");
+        assert_ne!(s.slot_mut::<KeptBuild>().0.get().map(|(k, _)| k.1), Some(first.0.1), "an edit builds the document again");
 
         for (bad, why) in [
             (json!({"document": true, "fonts": ["a.ttf"], "layout": "palette"}), "fonts"),

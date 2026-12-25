@@ -26,7 +26,8 @@ use std::path::Path;
 use std::sync::Arc;
 
 pub use glyphcraft_format::access::{
-    Access, AutomationRoots, Scope, check_read, check_write, confine, current, may_name, open, read, read_dir, read_to_string, scope, unguarded,
+    Access, AutomationRoots, PerReader, Reader, Scope, check_read, check_write, confine, current, may_name, open, read, read_dir, read_to_string,
+    scope, unguarded,
 };
 
 /// Writes a file the person chose, whole or not at all, where the roots allow it.
