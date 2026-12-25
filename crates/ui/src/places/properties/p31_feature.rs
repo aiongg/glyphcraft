@@ -160,7 +160,11 @@ impl Form {
             // What is held: the names of a set stand beside its code, those of a variant in it.
             let fields: Vec<(Field, Vec<(String, String)>)> = if variant {
                 let held = |names: &[variant_names::Name]| names.iter().map(|n| (n.language.clone(), n.text.clone())).collect();
-                let forms = read.forms.len().max(read.variant.forms.len()).min(MAX_FORMS);
+                // The one form of a variant is what "Name" names, so it has no field of its own unless it has a name.
+                let forms = match read.forms.len().max(read.variant.forms.len()).min(MAX_FORMS) {
+                    1 if read.variant.forms.iter().all(Vec::is_empty) => 0,
+                    forms => forms,
+                };
                 [Field::Name, Field::Sample]
                     .into_iter()
                     .chain((0..forms).map(Field::Form))

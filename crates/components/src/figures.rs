@@ -152,8 +152,10 @@ pub(crate) fn parts(
             match circle.or_else(|| CIRCLES.iter().find_map(|code| find(&data.nice_name(*code)))) {
                 Some(circle) => out.push(circle),
                 None => {
-                    lacking = Some(CIRCLE.to_string());
-                    out.push(CIRCLE.to_string());
+                    // The large circle is what gets reported: Add Glyphs knows it, `_part.circle` nobody does.
+                    let usual = data.nice_name(0x25EF);
+                    lacking = Some(usual.clone());
+                    out.push(usual);
                 }
             }
             number(n, &IN_A_CIRCLE, Figures::Plain, &mut out);
