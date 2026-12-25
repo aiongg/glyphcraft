@@ -8,7 +8,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use glyphcraft_engine::{EngineError, Session, work};
-use glyphcraft_model::attach::{CapHint, cap_hint, fit_layer};
+use glyphcraft_model::attach::{CapHint, SegmentHint, cap_hint, fit_layer};
 use glyphcraft_model::corner::{CornerAlignment, CornerHint, corner_hint};
 use glyphcraft_model::{Anchor, AxisRule, Component, Font, Glyph, Layer, MAX_LAYER_HINTS, Master, Node, NodeKind, Path, Shape};
 use glyphcraft_testkit::{snapshot, temp_dir};
@@ -487,9 +487,10 @@ fn large_components_that_touch_nothing_are_too_complex() {
     let r = run(&mut s, "glyph.shapePlaces", json!({"shape": "_corner.serif", "height": "baseline", "glyphs": ["A", "B", "I"]}));
     let told: Vec<&Value> = r["glyphs"].as_array().unwrap().iter().map(|g| g.get("why").unwrap_or(&g["group"])).collect();
     assert_eq!(told, ["tooComplex", "tooComplex", "included"]);
-    // A filter that measures the stems with the components names the glyph and changes nothing.
-    let e = run_err(&mut s, "filter.changeWeight", json!({"glyph": "A", "amount": 10}));
-    assert!(e.contains("work limit") && e.contains("`A`"), "{e}");
+    // A filter that measures the stems with the components leaves the glyph as it is, and goes on with the next one.
+    let r = run(&mut s, "filter.changeWeight", json!({"glyphs": ["A", "I"], "amount": 10}));
+    assert_eq!((&r["glyphs"], &r["skipped"][0]["glyph"]), (&json!(["I"]), &json!("A")), "{r}");
+    assert!(r["skipped"][0]["reason"].as_str().unwrap().contains("too many points"), "{r}");
 }
 
 /// A shape that hung before still hangs afterwards, on its own edge: a cap that would take the edge of a segment component
@@ -516,6 +517,44 @@ fn a_new_shape_pushes_out_none_that_fitted() {
     let r = run(&mut s, "glyph.addShape", json!({"shape": "_cap.flat", "height": "capHeight", "glyphs": ["I"]}));
     assert_eq!(r["glyphs"], json!(["I"]), "{r}");
     fitted(&s, "I", "bold");
+    // One whose glyph the font does not have is not there to be pushed out.
+    let mut font = s.font().unwrap().clone();
+    for layer in font.glyph_mut("one").unwrap().layers.iter_mut() {
+        layer.info.hints = (0..4).map(|node| SegmentHint::new("_segment.gone", 0, node).to_hint()).collect();
+    }
+    let mut s = Session::new();
+    s.add_document(font, None).unwrap();
+    assert_eq!(told(&mut s, "one", "_cap.flat", "baseline", json!({})).1.first().map(|p| p.3.as_str()), Some("free"));
+}
+
+/// Of three feet, the one whose cap would leave a brush no edge is refused, and the others get theirs.
+#[test]
+fn only_the_place_that_pushes_a_shape_out_is_refused() {
+    let mut s = with(&[
+        ("_brush.rod", |_| vec![bar(0.0, 100.0, -10.0, 10.0)]),
+        ("m", |w| {
+            let last = [(550.0, 0.0), (550.0 + w, 0.0), (550.0 + w, 20.0), (550.0 + w, 700.0), (550.0, 700.0)];
+            vec![bar(50.0, w, 0.0, 700.0), bar(300.0, w, 0.0, 700.0), lines(true, &last)]
+        }),
+    ]);
+    let mut font = s.font().unwrap().clone();
+    for layer in font.glyph_mut("_brush.rod").unwrap().layers.iter_mut() {
+        layer.anchors = vec![Anchor::new("start", 0.0, 0.0), Anchor::new("end", 100.0, 0.0)];
+    }
+    s = Session::new();
+    s.add_document(font, None).unwrap();
+    for layer in MASTERS {
+        run(&mut s, "brush.add", json!({"glyph": "m", "layer": layer, "segments": [[2, 2]], "brush": "_brush.rod"}));
+    }
+    let r = run(&mut s, "glyph.shapePlaces", json!({"shape": "_cap.flat", "height": "baseline", "glyphs": ["m"]}));
+    let places = r["glyphs"][0]["places"].as_array().unwrap();
+    assert_eq!(places.iter().map(|p| &p["state"]).collect::<Vec<_>>(), ["free", "free", "no"], "{r}");
+    assert!(places[2]["detail"].as_str().unwrap().contains("_brush.rod"), "{r}");
+    let r = run(&mut s, "glyph.addShape", json!({"shape": "_cap.flat", "height": "baseline", "glyphs": ["m"]}));
+    assert_eq!((&r["places"], &r["skipped"][0]["why"]), (&json!(2), &json!("unfitted")), "{r}");
+    for master in MASTERS {
+        fitted(&s, "m", master);
+    }
 }
 
 /// What cannot be fitted or has no room is no free place, and the command says the same as the query.

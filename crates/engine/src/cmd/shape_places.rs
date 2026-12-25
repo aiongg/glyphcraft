@@ -18,6 +18,7 @@
 //! - A shape drawn for the right foot goes only where it need not be mirrored ([`mirrored`]).
 //! - On a path that runs clockwise around the ink no scale puts a shape right: such a corner is no place.
 
+use std::cell::LazyCell;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -531,7 +532,7 @@ struct Drawing<'f> {
 }
 
 impl<'f> Drawing<'f> {
-    /// `None` once the budget is spent.
+    /// `None` once the budget is spent, and where the components draw too much.
     fn of(font: &Font, layer: &'f Layer, work: &mut usize) -> Option<Drawing<'f>> {
         let (mut contours, mut paths) = (Vec::new(), Vec::new());
         for (i, shape) in layer.shapes.iter().enumerate() {
@@ -548,9 +549,9 @@ impl<'f> Drawing<'f> {
             return None;
         }
         let composed = !contours.is_empty() && layer.shapes.iter().any(|s| matches!(s, Shape::Component(_)));
-        let whole = composed.then(|| with_parts(font, layer, &contours, work)).flatten();
+        let whole = if composed { with_parts(font, layer, &contours, work).ok()? } else { None };
         let drawn = whole.as_deref().unwrap_or(&contours);
-        if *work == 0 || !spend(work, nodes(drawn)) {
+        if !spend(work, nodes(drawn)) {
             return None;
         }
         let fill = Fill::of(drawn).map_err(|e| unread(&e));
@@ -700,31 +701,31 @@ impl<'f> Planner<'f> {
             Err(e) => return vec![(None, e.to_string())],
             Ok(fit) => fit.map(|fit| fit.failed).unwrap_or_default(),
         };
+        // The old ones that do not fit without the new ones either.
+        let failing = LazyCell::new(|| {
+            let fit = attach::fit_layer(self.font, layer).ok().flatten();
+            fit.iter().flat_map(|fit| &fit.failed).filter_map(|f| layer.info.hints.get(f.hint)).collect::<Vec<&Hint>>()
+        });
         let (old, new) = tried.info.hints.split_at_checked(first).unwrap_or((&tried.info.hints, &[]));
-        let along: Vec<(usize, usize, Attachment)> = old
+        let along: Vec<(&Hint, Attachment)> = old
             .iter()
-            .filter_map(|h| attach::attachment(h).ok().flatten())
-            .filter(|a| !matches!(a, Attachment::Cap(_)))
-            .map(|a| (a.origin().0, a.origin().1, a))
+            .filter_map(|h| Some((h, attach::attachment(h).ok()??)))
+            .filter(|(_, a)| !matches!(a, Attachment::Cap(_)) && self.font.glyph(a.name()).is_some())
             .collect();
         let mut out = Vec::new();
         for (i, cap) in new.iter().enumerate().filter_map(|(i, h)| Some((i, attach::cap_hint(h).ok()??))) {
             let Some(Shape::Path(path)) = layer.shapes.get(cap.shape) else { continue };
             let second = cap.node.checked_add(1).and_then(|n| n.checked_rem(path.nodes.len()));
-            if let Some((_, _, a)) = along.iter().find(|(shape, node, _)| *shape == cap.shape && Some(*node) == second) {
+            let on_edge = |a: &Attachment| second.is_some_and(|node| a.origin() == (cap.shape, node));
+            if let Some((_, a)) = along.iter().find(|(hint, a)| on_edge(a) && !failing.contains(hint)) {
                 out.push((Some(i), format!("it would push out the {} `{}`, which lies on the same edge", a.noun(), a.name())));
             }
         }
-        let mut before: Option<Vec<&Hint>> = None;
         for f in failed {
             if let Some(new) = f.hint.checked_sub(first) {
                 out.push((Some(new), f.message));
                 continue;
             }
-            let failing = before.get_or_insert_with(|| {
-                let fit = attach::fit_layer(self.font, layer).ok().flatten();
-                fit.iter().flat_map(|fit| &fit.failed).filter_map(|f| layer.info.hints.get(f.hint)).collect()
-            });
             if !tried.info.hints.get(f.hint).is_some_and(|hint| failing.contains(&hint)) {
                 out.push((None, format!("it would push out the {} `{}`: {}", f.kind, f.glyph, f.message)));
             }
@@ -732,39 +733,70 @@ impl<'f> Planner<'f> {
         out
     }
 
-    /// Hangs the shape at the free places, then also where another one gives way, and marks each place where that fails.
+    /// The places whose new hint cannot stay on `layer` when the shape is hung at all of `places` that take it. An old hint that is
+    /// pushed out counts against the places that push it out alone; where only several together do, against all. `None` once the
+    /// budget is spent.
+    fn failing(&self, layer: &Layer, places: &[Place], replace: bool, work: &mut usize) -> Option<Vec<(usize, Why, Option<String>)>> {
+        let nodes = layer.shapes.iter().map(|s| if let Shape::Path(p) = s { p.nodes.len() } else { 0 }).fold(1, usize::saturating_add);
+        let mut pay = |tried: &Layer| {
+            // Fitted twice where an old hint is looked at, once with and once without the new ones.
+            let hints = tried.info.hints.len().saturating_add(layer.info.hints.len());
+            spend(work, nodes.saturating_mul(hints).saturating_mul(FIT_WORK))
+        };
+        let (tried, new) = self.hung(layer, places, replace);
+        if new.is_empty() {
+            return Some(Vec::new());
+        }
+        if !pay(&tried) {
+            return None;
+        }
+        let all = |why: Why, detail: Option<String>| new.iter().map(move |&i| (i, why, detail.clone())).collect::<Vec<_>>();
+        if tried.info.hints.len() > MAX_LAYER_HINTS {
+            return Some(all(Why::Full, None));
+        }
+        let (mut out, mut pushed) = (Vec::new(), None);
+        for (hint, message) in self.unfitted(layer, &tried, tried.info.hints.len().saturating_sub(new.len())) {
+            match hint {
+                Some(hint) => out.extend(new.get(hint).map(|&i| (i, Why::Unfitted, Some(message)))),
+                None => pushed = pushed.or(Some(message)),
+            }
+        }
+        let Some(pushed) = pushed else { return Some(out) };
+        let known = out.len();
+        for &i in new.iter().filter(|_| new.len() > 1) {
+            let (tried, one) = self.hung(layer, places.get(i..)?.get(..1)?, replace);
+            if !pay(&tried) {
+                return None;
+            }
+            let failed = self.unfitted(layer, &tried, tried.info.hints.len().saturating_sub(one.len()));
+            out.extend(failed.into_iter().find(|(hint, _)| hint.is_none()).map(|(_, message)| (i, Why::Unfitted, Some(message))));
+        }
+        if out.len() == known {
+            out.extend(all(Why::Unfitted, Some(pushed)));
+        }
+        Some(out)
+    }
+
+    /// Hangs the shape at the free places, then also where another one gives way, and marks each place where that fails, until
+    /// all that are left can be hung together.
     fn try_on(&self, layers: &[&Layer], places: &mut [Place], work: &mut usize) {
         for (replace, judged) in [(false, State::Free), (true, State::OtherShape)] {
-            if !places.iter().any(|p| p.state == judged) {
-                continue;
-            }
-            let mut failed: Vec<(usize, Why, &str, Option<String>)> = Vec::new();
-            for layer in layers {
-                let (tried, new) = self.hung(layer, places, replace);
-                let nodes = layer.shapes.iter().map(|s| if let Shape::Path(p) = s { p.nodes.len() } else { 0 }).fold(1, usize::saturating_add);
-                // Fitted twice where an old hint fails, once with and once without the new ones.
-                let hints = tried.info.hints.len().saturating_add(layer.info.hints.len());
-                if !spend(work, nodes.saturating_mul(hints).saturating_mul(FIT_WORK)) {
-                    return;
+            while places.iter().any(|p| p.state == judged) {
+                let mut failed: Vec<(usize, Why, &str, Option<String>)> = Vec::new();
+                for layer in layers {
+                    let Some(found) = self.failing(layer, places, replace, work) else { return };
+                    failed.extend(found.into_iter().map(|(i, why, detail)| (i, why, layer.id.as_str(), detail)));
                 }
-                let all =
-                    |why: Why, detail: Option<String>| new.iter().map(move |&i| (i, why, layer.id.as_str(), detail.clone())).collect::<Vec<_>>();
-                if tried.info.hints.len() > MAX_LAYER_HINTS {
-                    failed.extend(all(Why::Full, None));
-                    continue;
-                }
-                let first = tried.info.hints.len().saturating_sub(new.len());
-                for (hint, message) in self.unfitted(layer, &tried, first) {
-                    match hint {
-                        Some(hint) => failed.extend(new.get(hint).map(|&i| (i, Why::Unfitted, layer.id.as_str(), Some(message)))),
-                        None => failed.extend(all(Why::Unfitted, Some(message))),
+                let mut marked = false;
+                for (i, why, layer, detail) in failed {
+                    if let Some(place) = places.get_mut(i).filter(|p| p.state == judged) {
+                        place.state = State::No(why, Some(layer.to_string()));
+                        place.detail = detail;
+                        marked = true;
                     }
                 }
-            }
-            for (i, why, layer, detail) in failed {
-                if let Some(place) = places.get_mut(i).filter(|p| p.state == judged) {
-                    place.state = State::No(why, Some(layer.to_string()));
-                    place.detail = detail;
+                if !marked {
+                    break;
                 }
             }
         }

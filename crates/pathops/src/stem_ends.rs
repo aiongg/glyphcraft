@@ -486,7 +486,7 @@ impl Search<'_> {
                     let bent = if round { NoEnd::Round } else { NoEnd::Joined };
                     let off = (p.x - x_at(own, p.y)) * inward;
                     let across = (off > width + ON_LINE).then_some(bent);
-                    if across.is_none() && off.abs() > at_least && thick * 2.0 >= width {
+                    if across.is_none() && thick * 2.0 >= width {
                         why = Some(bent);
                         break;
                     }

@@ -100,6 +100,16 @@ pub(crate) fn fitted(font: &Font, layer: &Layer) -> Option<Vec<Shape>> {
     crate::attach::fit_layer(font, layer).ok().flatten().map(|f| f.shapes)
 }
 
+/// What [`fitted`] takes for `layer` at most, in nodes read and moved: each attachment and corner goes over its path, which may
+/// have grown by all the others.
+pub(crate) fn fitting_cost(font: &Font, layer: &Layer) -> usize {
+    let nodes = |l: &Layer| l.shapes.iter().fold(0usize, |n, s| n.saturating_add(if let Shape::Path(p) = s { p.nodes.len() } else { 0 }));
+    let used = layer.info.hints.iter().filter_map(|h| font.glyph(crate::attach::used_glyph(h)?.1));
+    let (count, added) =
+        used.fold((0usize, 0usize), |(count, added), g| (count.saturating_add(1), added.saturating_add(g.layer(&layer.master).map_or(0, nodes))));
+    if count == 0 { 0 } else { count.saturating_mul(nodes(layer).saturating_add(added)).min(crate::attach::MAX_ATTACH_WORK) }
+}
+
 /// `font` with the pinned components of its layers (not the backgrounds) written as paths, and
 /// the components of the same base glyphs on the other layers of those glyphs.
 pub fn draw_pinned_components(font: &Font) -> (Font, PinnedOutlines) {
@@ -119,7 +129,7 @@ pub fn draw_pinned_components(font: &Font) -> (Font, PinnedOutlines) {
         }
         for (li, layer) in glyph.layers.iter().enumerate() {
             let budget = nodes_left.min(MAX_OUTLINE_ELEMENTS);
-            let mut drawing = Drawing { font, nodes_left: budget, visits_left: MAX_PINNED_VISITS };
+            let mut drawing = Drawing { font, nodes_left: budget, visits_left: MAX_PINNED_VISITS, read: 0 };
             let mut shapes = Vec::with_capacity(layer.shapes.len());
             let mut drawn = 0;
             for shape in &layer.shapes {
@@ -177,7 +187,8 @@ fn at_layer(font: &Font, c: &Component, layer: &Layer) -> Option<Component> {
 }
 
 /// The paths of `base` interpolated at `location` for a component on a layer of `master`, in
-/// `base`'s coordinates. Takes one from `visits` for each component looked at.
+/// `base`'s coordinates. Takes one from `visits` for each component looked at, and adds to `read` what is read, also where the
+/// drawing fails.
 pub(crate) fn located_paths(
     font: &Font,
     base: &Glyph,
@@ -185,17 +196,19 @@ pub(crate) fn located_paths(
     master: &str,
     depth: usize,
     visits: &mut usize,
+    read: &mut usize,
 ) -> Result<Vec<Path>, String> {
-    let mut drawing = Drawing { font, nodes_left: MAX_OUTLINE_ELEMENTS, visits_left: *visits };
+    let mut drawing = Drawing { font, nodes_left: MAX_OUTLINE_ELEMENTS, visits_left: *visits, read: 0 };
     let result = drawing.located(base, location, master, depth);
     *visits = drawing.visits_left;
+    *read = read.saturating_add(drawing.read);
     result
 }
 
 /// The paths the component `c` draws on a layer of `master`, nested components included.
 pub fn component_paths(font: &Font, c: &Component, master: &str) -> Result<Vec<Path>, String> {
     let mut out = Vec::new();
-    let mut drawing = Drawing { font, nodes_left: MAX_OUTLINE_ELEMENTS, visits_left: MAX_PINNED_VISITS };
+    let mut drawing = Drawing { font, nodes_left: MAX_OUTLINE_ELEMENTS, visits_left: MAX_PINNED_VISITS, read: 0 };
     drawing.component(c, master, 1, &mut out)?;
     Ok(out)
 }
@@ -205,9 +218,15 @@ struct Drawing<'f> {
     font: &'f Font,
     nodes_left: usize,
     visits_left: usize,
+    /// What was read so far. It has no limit of its own.
+    read: usize,
 }
 
 impl Drawing<'_> {
+    fn count(&mut self, units: usize) {
+        self.read = self.read.saturating_add(units);
+    }
+
     /// Appends the paths the component `c` draws on a layer of `master`; `depth` is 1 for a
     /// component of the layer drawn.
     fn component(&mut self, c: &Component, master: &str, depth: usize, out: &mut Vec<Path>) -> Result<(), String> {
@@ -222,7 +241,7 @@ impl Drawing<'_> {
         let base = font.glyph(&c.glyph).ok_or_else(|| format!("the component's glyph `{}` does not exist", c.glyph))?;
         let start = out.len();
         // Each smart component drawn counts as a visit. What it draws is reversed already.
-        if let Ok(Some(drawn)) = crate::smart::component_shapes(font, c, master, &mut self.visits_left) {
+        if let Ok(Some(drawn)) = crate::smart::component_shapes_counted(font, c, master, &mut self.visits_left, &mut self.read) {
             for shape in &drawn {
                 self.shape(shape, Affine::IDENTITY, master, depth, out)?;
             }
@@ -244,7 +263,9 @@ impl Drawing<'_> {
     /// The paths of `base` at `location`, interpolated from what its sources draw.
     fn located(&mut self, base: &Glyph, location: &BTreeMap<String, f64>, master: &str, depth: usize) -> Result<Vec<Path>, String> {
         self.visits_left = self.visits_left.checked_sub(1).ok_or_else(|| format!("drawing it visits more than {MAX_PINNED_VISITS} components"))?;
+        self.count(base.layers.len().saturating_add(self.font.masters.len()).saturating_mul(self.font.axes.len().saturating_add(1)));
         let sources = LocationSources::of(self.font, base, location, master)?;
+        self.count(sources.layers.len().saturating_mul(sources.layers.len()).saturating_mul(self.font.axes.len()));
         let mut drawn: Vec<Vec<Path>> = Vec::with_capacity(sources.layers.len());
         for layer in &sources.layers {
             let mut paths = Vec::new();
@@ -270,6 +291,7 @@ impl Drawing<'_> {
 
     /// Appends the paths of `layer`, moved by `affine`.
     fn layer(&mut self, layer: &Layer, affine: Affine, depth: usize, out: &mut Vec<Path>) -> Result<(), String> {
+        self.count(fitting_cost(self.font, layer));
         let fitted = fitted(self.font, layer);
         for shape in fitted.as_deref().unwrap_or(&layer.shapes) {
             self.shape(shape, affine, &layer.master, depth, out)?;
@@ -278,8 +300,10 @@ impl Drawing<'_> {
     }
 
     fn shape(&mut self, shape: &Shape, affine: Affine, master: &str, depth: usize, out: &mut Vec<Path>) -> Result<(), String> {
+        self.count(1);
         match shape {
             Shape::Path(path) => {
+                self.count(path.nodes.len());
                 self.nodes_left = self.nodes_left.checked_sub(path.nodes.len()).ok_or_else(|| "the drawing would hold too many nodes".to_string())?;
                 let mut path = path.clone();
                 for n in &mut path.nodes {

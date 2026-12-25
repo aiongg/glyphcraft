@@ -1028,6 +1028,7 @@ impl Font {
         let mut out = BezPath::new();
         // Caps and other attachments go in first, then corners. One that cannot be fitted is left
         // out, as the compile leaves it.
+        budget.read = budget.read.saturating_add(crate::pinned::fitting_cost(self, layer));
         let cornered = crate::pinned::fitted(self, layer);
         let shapes = cornered.as_deref().unwrap_or(&layer.shapes);
         // Smart components come after the layer's other shapes.
@@ -1042,7 +1043,7 @@ impl Font {
                     if c.transform.numbers().iter().any(|v| !v.is_finite()) {
                         return Err(bad("a component transform is not a number"));
                     }
-                    let drawn = crate::smart::component_shapes(self, c, master, &mut budget.smart_draws).ok().flatten();
+                    let drawn = crate::smart::component_shapes_counted(self, c, master, &mut budget.smart_draws, &mut budget.read).ok().flatten();
                     if let Some(drawn) = drawn {
                         let part = self.shapes_outline(&drawn, master, depth + 1, budget, glyph)?;
                         budget.charge(&part, glyph)?;
@@ -1089,7 +1090,7 @@ impl Font {
     /// component that draws nothing or cannot be resolved may take as much as a large one.
     pub fn component_outline_counted(&self, c: &Component, master: &str) -> (Result<BezPath, ModelError>, usize) {
         let mut budget = OutlineBudget::default();
-        let drawn = crate::smart::component_shapes(self, c, master, &mut budget.smart_draws).ok().flatten();
+        let drawn = crate::smart::component_shapes_counted(self, c, master, &mut budget.smart_draws, &mut budget.read).ok().flatten();
         let out = match drawn {
             Some(drawn) => self.shapes_outline(&drawn, master, 1, &mut budget, &c.glyph),
             None => self.plain_component_outline(c, master, 1, &mut budget, &c.glyph),
@@ -1112,7 +1113,8 @@ impl Font {
             return Err(bad("a component transform is not a number".into()));
         }
         let base = self.glyph(&c.glyph).ok_or_else(|| ModelError::NoSuchGlyph(c.glyph.clone()))?;
-        let located = c.location().and_then(|at| crate::pinned::located_paths(self, base, &at, master, depth, &mut budget.visits).ok());
+        let located =
+            c.location().and_then(|at| crate::pinned::located_paths(self, base, &at, master, depth, &mut budget.visits, &mut budget.read).ok());
         let mut inner = match (located, c.pinned_layer(base)) {
             (Some(paths), _) => {
                 let mut out = BezPath::new();
@@ -1446,7 +1448,8 @@ struct OutlineBudget {
     smart_draws: usize,
     /// Components looked at while components at a location of their own are drawn.
     visits: usize,
-    /// Nodes of paths read so far. It has no limit of its own.
+    /// What was read so far: the nodes of paths, those of every layer an interpolated component is made from, and the fitting of
+    /// attachments and corners. It has no limit of its own.
     read: usize,
 }
 
