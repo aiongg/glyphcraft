@@ -462,9 +462,19 @@ impl AlternateRules {
         Ok(Some(AlternateRules { features: feature_tags(font, warnings), axes: VarAxes::from_designspace(designspace)?, records }))
     }
 
-    /// The feature variations with glyph ids from `glyph_order`.
+    /// The feature variations with glyph ids from `glyph_order`. A glyph that is not in it, which
+    /// Keep or Remove Glyphs leave out, is not substituted. A record keeps its place without its
+    /// substitutions: the first record that holds is the one that applies.
     pub fn variations(&self, glyph_order: &[String]) -> Result<Vec<FeatureVariation>, CompileError> {
-        feature_variations(&self.records, &self.axes, &self.features, glyph_order)
+        let ids = glyph_ids(glyph_order);
+        let mut records = self.records.clone();
+        for pairs in records.iter_mut().flat_map(|record| &mut record.payloads) {
+            pairs.retain(|(glyph, alternate)| ids.contains_key(glyph.as_str()) && ids.contains_key(alternate.as_str()));
+        }
+        if records.iter().flat_map(|record| &record.payloads).all(Vec::is_empty) {
+            return Ok(Vec::new());
+        }
+        feature_variations(&records, &self.axes, &self.features, glyph_order)
     }
 }
 
@@ -900,6 +910,20 @@ mod tests {
 
         let missing = feature_variations(&records, &axes, &[Tag::new(b"rvrn")], &order(&[".notdef", "a"]));
         assert!(matches!(missing, Err(CompileError::Table { .. })), "{missing:?}");
+    }
+
+    /// Keep and Remove Glyphs take a glyph's alternates out of the variations; the records keep their places, and with no
+    /// substitution left there is none.
+    #[test]
+    fn variations_lose_the_glyphs_the_font_is_made_without() {
+        let records = vec![
+            record(&[(0, 0.8, 1.0)], &[&[("a", "a.BRACKET.varAlt01"), ("b", "b.BRACKET.varAlt01")]]),
+            record(&[(0, 0.5, 0.8)], &[&[("b", "b.BRACKET.varAlt01")]]),
+        ];
+        let rules = AlternateRules { features: vec![Tag::new(b"rvrn")], axes: axes(&["wght"]), records };
+        let left = rules.variations(&order(&[".notdef", "a", "a.BRACKET.varAlt01"])).unwrap();
+        assert_eq!(left.iter().map(|v| v.substitutions.len()).collect::<Vec<_>>(), [1, 0]);
+        assert!(rules.variations(&order(&[".notdef", "a"])).unwrap().is_empty());
     }
 
     /// Two glyphs whose ranges overlap (wght ≥ 0.5 for `dollar`, ≥ 0.25 for `cent`): the second

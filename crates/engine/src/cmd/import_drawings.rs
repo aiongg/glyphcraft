@@ -8,7 +8,7 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use glyphcraft_geom::{Affine, BezPath, ParamCurve as _, Rect, Shape as _, round_to_grid};
+use glyphcraft_geom::{Affine, BezPath, Rect, Shape as _, round_to_grid};
 use glyphcraft_io_svg::glyph_name_for_file;
 use glyphcraft_model::glyphdata::{GlyphData, validate};
 use glyphcraft_model::{Dimension, Font, Glyph, Layer, LayerSide, MAX_NAME_LEN, Master, Metrics, Path, Shape, data_props, insert_by_sort_key};
@@ -16,9 +16,10 @@ use glyphcraft_spacing::WIDTH_RANGE;
 use serde_json::{Map, Value, json};
 
 pub use super::clipboard::MAX_IMPORT_FILES;
-use super::clipboard::{Drawing, MAX_IMPORT_NODES, SAME_HEIGHT, import_files, read_bytes, read_drawing};
+use super::clipboard::{Drawing, Looks, MAX_IMPORT_NODES, SAME_HEIGHT, import_files, read_bytes, read_drawing};
 use super::common::{LOCKED, grid, in_range, master_metrics};
 use super::glyph_set::fresh_glyph;
+use super::stroke::to_paths;
 use super::widths::BUILT_IN_LAYER_WIDTH;
 use super::*;
 use crate::EngineError;
@@ -38,8 +39,8 @@ const PRIVATE_USE: std::ops::RangeInclusive<u32> = 0xE000..=0xF8FF;
 const MORE_PRIVATE_USE: u32 = 0xF_0000;
 /// The name of a file whose own name has nothing a glyph's name can have.
 const NAMELESS: &str = "icon";
-/// Most contours, and most nodes, whose nesting is worked out for a drawing filled by the even-odd rule.
-const MAX_NESTED: (usize, usize) = (400, 20_000);
+/// The grid of the points of a drawing that is cut, in units of its own: that of the readers.
+const PRECISION: f64 = 0.001;
 
 pub fn specs() -> Vec<CommandSpec> {
     vec![
@@ -248,7 +249,9 @@ pub struct Fit {
 #[derive(Clone, Debug)]
 pub struct Outline {
     paths: Vec<Path>,
-    /// The box of the curves.
+    /// What one sees of them, where lines have a thickness.
+    lines: Option<BezPath>,
+    /// The box of what one sees.
     area: Rect,
     /// The box of all points, handles included.
     reach: Rect,
@@ -263,10 +266,17 @@ pub struct Outline {
 impl Outline {
     fn new(drawing: Drawing, unit: f64, artboard: Option<Rect>) -> std::result::Result<Outline, String> {
         let Drawing { paths, notes, svg, .. } = drawing;
-        let area = paths.iter().filter_map(super::transform::path_box).reduce(|a, b| a.union(b));
+        let thick = paths.iter().any(|path| path.info.attrs.stroke_width.is_some());
+        // A line whose thickness can't be worked out counts as its path.
+        let lines = thick.then(|| drawn(&paths).ok()).flatten().map(|parts| parts.into_iter().flatten().collect::<BezPath>());
+        let lines = lines.filter(|lines| !lines.elements().is_empty());
+        let area = match &lines {
+            Some(lines) => Some(lines.bounding_box()).filter(|area| area.is_finite()),
+            None => paths.iter().filter_map(super::transform::path_box).reduce(|a, b| a.union(b)),
+        };
         let reach = glyphcraft_geom::bounds(paths.iter().flat_map(|path| path.nodes.iter().map(glyphcraft_model::Node::point)));
         let (Some(area), Some(reach)) = (area, reach) else { return Err("the file has no outlines".into()) };
-        Ok(Outline { paths, area, reach, unit, artboard, svg, notes })
+        Ok(Outline { paths, lines, area, reach: reach.union(area), unit, artboard, svg, notes })
     }
 
     fn nodes(&self) -> usize {
@@ -275,12 +285,20 @@ impl Outline {
 
     /// The curves, for a picture of the drawing.
     pub fn curves(&self) -> BezPath {
+        if let Some(lines) = &self.lines {
+            return lines.clone();
+        }
         self.paths.iter().filter_map(|path| path.to_bez().ok()).flatten().collect()
     }
 
-    /// Whether anything of it is filled: a drawing of lines alone shows nothing in a font.
+    /// Whether anything of it is filled: a drawing of lines without a thickness shows nothing in a font.
     pub fn is_filled(&self) -> bool {
-        self.paths.iter().any(|path| path.closed)
+        self.lines.is_some() || self.paths.iter().any(|path| path.closed)
+    }
+
+    /// What of the file is not in the drawing, in words.
+    pub fn notes(&self) -> Option<&str> {
+        self.notes.as_deref()
     }
 
     /// Where it stands among `metrics`, with an advance width on the font's grid of `step`; else why it can't.
@@ -356,13 +374,13 @@ type LayerDrawing = (String, Vec<Path>, Option<f64>);
 /// Reads the drawing in `file`.
 fn read_outline(file: &str) -> std::result::Result<Outline, String> {
     let bytes = read_bytes(file).map_err(|e| e.to_string())?;
-    let plain = read_drawing(&bytes, 0.0, None);
+    let plain = read_drawing(&bytes, 0.0, None, Looks::Painted);
     let again = match &plain {
         Ok(drawing) => drawing.page.is_some_and(|page| page.height < SMALL),
         // Its numbers may be beyond the range of coordinates as they are.
         Err(_) => true,
     };
-    let fine = again.then(|| read_drawing(&bytes, 0.0, Some(FINE)).ok()).flatten();
+    let fine = again.then(|| read_drawing(&bytes, 0.0, Some(FINE), Looks::Painted).ok()).flatten();
     let high = fine.as_ref().and_then(|drawing| drawing.page).map(|page| page.height).filter(|high| *high > 0.0);
     let (mut drawing, unit) = match (fine, high) {
         (Some(drawing), Some(high)) => (drawing, FINE / high),
@@ -373,42 +391,19 @@ fn read_outline(file: &str) -> std::result::Result<Outline, String> {
         Some(_) => Rect::new(0.0, -FINE, page.width * unit, 0.0),
         None => Rect::new(page.left, page.top - page.height, page.left + page.width, page.top),
     });
-    if drawing.svg && bytes.windows(7).any(|word| word == b"evenodd") {
-        turn_holes(&mut drawing.paths);
+    // White is cut out here and not left to the glyph as a mask: a mask would also cut what a glyph has already, and the
+    // drawing keeps the same points in every master.
+    if drawing.paths.iter().any(|path| path.info.attrs.mask.is_some()) {
+        let cut = drawn(&drawing.paths)?;
+        drawing.paths = to_paths(&cut, &Path::new(true, Vec::new()), PRECISION, false).map_err(|e| e.to_string())?;
     }
     Outline::new(drawing, unit, artboard)
 }
 
-/// Makes every other contour of a drawing filled by the even-odd rule run the other way, from the outside in: a font fills
-/// by the nonzero rule, and the holes would be gone.
-fn turn_holes(paths: &mut [Path]) {
-    if paths.len() > MAX_NESTED.0 || paths.iter().map(|path| path.nodes.len()).sum::<usize>() > MAX_NESTED.1 {
-        return;
-    }
-    let closed = |(i, path): (usize, &Path)| {
-        let curve = path.closed.then(|| path.to_bez().ok()).flatten()?;
-        let first = curve.segments().next()?.start();
-        let area = curve.area();
-        Some((i, curve, first, area))
-    };
-    let all: Vec<(usize, BezPath, glyphcraft_geom::Point, f64)> = paths.iter().enumerate().filter_map(closed).collect();
-    let turned: Vec<usize> = all
-        .iter()
-        .filter(|(i, _, first, area)| {
-            let holds =
-                |other: &&(usize, BezPath, glyphcraft_geom::Point, f64)| other.0 != *i && other.3.abs() > area.abs() && other.1.winding(*first) != 0;
-            let filled = all.iter().filter(holds).count().is_multiple_of(2);
-            (*area > 0.0) != filled
-        })
-        .map(|(i, ..)| *i)
-        .collect();
-    for i in turned {
-        if let Some(path) = paths.get_mut(i)
-            && let Ok(other) = super::node::reversed(path)
-        {
-            *path = other;
-        }
-    }
+/// The outline of `paths` with their lines as thick as they are, and with what is painted white taken away.
+fn drawn(paths: &[Path]) -> std::result::Result<Vec<BezPath>, String> {
+    let shapes: Vec<Shape> = paths.iter().cloned().map(Shape::Path).collect();
+    glyphcraft_compile::drawing::shapes_outline(&Font::new(""), &shapes, "")
 }
 
 /// One of the files.

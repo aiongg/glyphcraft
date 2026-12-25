@@ -4,6 +4,8 @@
 //!   read (`import.outlinesDropStyling`): styling, text, images, gradients, clip paths, masks,
 //!   markers and filters are left out, and [`Dropped`] says what was. Paths and basic shapes are
 //!   converted after every transform is applied.
+//! - [`read_svg_painted`]: the same as the drawing looks in one colour: lines with their thickness, white taken away from
+//!   what is below it, and nothing where there is no paint.
 //! - [`shapes_to_svg`], [`bez_to_svg`]: outlines as a compact SVG document, for other apps.
 //! - [`clipboard`]: our own JSON fragment of shapes, anchors and guides, with a version field.
 //! - [`svg_font`]: SVG 1.1 fonts read into a document and written from one master.
@@ -11,9 +13,9 @@
 //!   [`eps`]).
 //!
 //! SVG input is untrusted. It is checked against the limits below before usvg sees it, rewritten
-//! as a geometry-only document (so usvg never reads files, decodes images or runs filters), and
-//! the result is checked again. The functions work on file contents; reading files is the
-//! caller's job, so they also run in the browser.
+//! as a document of geometry (with its fills and strokes for [`read_svg_painted`], so usvg never
+//! reads files, decodes images or runs filters), and the result is checked again. The functions
+//! work on file contents; reading files is the caller's job, so they also run in the browser.
 #![forbid(unsafe_code)]
 
 use std::collections::BTreeMap;
@@ -28,7 +30,7 @@ pub mod svg_font;
 mod write;
 
 pub use eps::{EpsError, EpsOutlines, looks_like_eps, read_eps};
-pub use read::{Placement, SvgOutlines, read_svg};
+pub use read::{Placement, SvgOutlines, read_svg, read_svg_painted};
 pub use write::{bez_to_svg, is_on_baseline, on_baseline, shapes_to_svg};
 
 /// Largest SVG input, in bytes.

@@ -146,6 +146,7 @@ impl<'a> ExportedNames<'a> {
         let edits = crate::export_params::ExportEdits::default();
         let input = crate::layout::LayoutInput {
             font: Some(source),
+            whole: Some(self.font),
             data: data.as_deref(),
             resolved,
             order: &order,

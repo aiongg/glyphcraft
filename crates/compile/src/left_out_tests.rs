@@ -107,7 +107,7 @@ fn an_incompatible_glyph_the_export_needs_stops_the_instance() {
 }
 
 #[test]
-fn feature_code_that_reads_or_names_a_glyph_left_out_stops_the_instance() {
+fn feature_code_that_reads_a_glyph_left_out_stops_the_instance() {
     let coded = |code: &str| {
         let mut f = with(list("Remove Glyphs", &["o", "c", "d"]));
         f.features =
@@ -116,8 +116,7 @@ fn feature_code_that_reads_or_names_a_glyph_left_out_stops_the_instance() {
     };
     assert_made(&coded("pos a ${a:width};"), "a token of another glyph");
     assert_refused(&coded("pos a ${o:width};"), &Options::default(), "a token of the glyph");
-    let e = made(&coded("sub a by o;"), &Options::default()).unwrap_err();
-    assert!(matches!(e, CompileError::Features(_)), "{e}");
+    assert_made(&coded("sub a by o;"), "a rule that names the glyph goes with it");
 }
 
 /// [`font`] with the export flag of `o` off and `params` added.
