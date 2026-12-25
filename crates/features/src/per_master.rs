@@ -305,9 +305,12 @@ pub fn merge(font: &Font, layout: &VarLayout) -> Merged {
         return merged;
     }
 
+    let unit = layout.unit();
     let locations: Vec<String> = masters
         .iter()
-        .map(|(at, ..)| layout.axes().iter().zip(*at).map(|(tag, v)| format!("{}={v}n", tag.to_string().trim_end())).collect::<Vec<_>>().join(","))
+        .map(|(at, ..)| {
+            layout.axes().iter().zip(*at).map(|(tag, v)| format!("{}={v}{unit}", tag.to_string().trim_end())).collect::<Vec<_>>().join(",")
+        })
         .collect();
     let mut code = String::with_capacity(base_code.len());
     let mut copied = 0usize;

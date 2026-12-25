@@ -15,13 +15,16 @@
 //!   the one above changes or its own name does. In a UFO that goes for each name its file states.
 //! - The names made from the family name in any other way follow by [`crate::family_names`].
 //!
+//! - A copy of an export entry cannot have a chosen name that tells one font from another. Those get the ending of the copy's
+//!   own name ([`FontNames::part`]).
+//!
 //! What an export builds is the compiler's to say, which stands above this crate: the caller hands it in ([`Build`]).
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use glyphcraft_model::master_lists::{merged_names, other_languages, records_of, states_records};
-use glyphcraft_model::plist::Value;
+use glyphcraft_model::plist::{Str, Value};
 use glyphcraft_model::{
     Family, Font, FontInfo, Instance, Master, Param, Params, Properties, Property, PropertyValue, UserData, axes, is_ufo_family, strip_instance_info,
 };
@@ -35,6 +38,12 @@ use crate::family_names::{
 /// The parameter that keeps a name out of an export.
 const PREVENT_NAME: &str = "Prevent Name ID";
 const REGULAR: &str = "Regular";
+/// The parameter that names the exported file, without its extension.
+const FILE_NAME: &str = "fileName";
+/// Most bytes of a file name made here: file systems take 255, with the extension.
+const MAX_FILE_NAME: usize = 200;
+/// Bytes that hold the ending of any copy's name.
+const ENDING_ROOM: usize = 32;
 
 /// The names an export builds.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -139,6 +148,132 @@ pub fn leave_out(properties: &mut Properties, params: &mut Params, of: Of<'_>, b
     };
     properties.0.retain(|p| stays(&p.key));
     params.0.retain(|p| stays(&p.name));
+}
+
+/// A name that has to tell one font from another.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Distinct {
+    /// Full names and unique identifiers.
+    Full,
+    PostScript,
+    File,
+}
+
+impl Distinct {
+    /// What `name` is; `None` for a family or a style name, which several fonts share.
+    fn of(name: &Kept<'_>) -> Option<Self> {
+        match kind_of(name.key, name.id)? {
+            Kind::PostScript => Some(Distinct::PostScript),
+            Kind::Full if name.key != FOND_NAME => Some(Distinct::Full),
+            Kind::Unique => Some(Distinct::Full),
+            _ => None,
+        }
+    }
+
+    /// Most bytes of a new name.
+    fn most(self) -> usize {
+        match self {
+            Distinct::Full => MAX_FIELD_BYTES,
+            Distinct::PostScript => MAX_POSTSCRIPT_NAME,
+            Distinct::File => MAX_FILE_NAME,
+        }
+    }
+
+    /// The start of `text` that leaves `room` bytes free.
+    fn cut(self, text: &str, room: usize) -> &str {
+        let mut end = text.len().min(self.most().saturating_sub(room));
+        while !text.is_char_boundary(end) {
+            end = end.saturating_sub(1);
+        }
+        text.get(..end).unwrap_or(text)
+    }
+
+    /// `text` with ` copy` or ` copy 2` at its end, cut to have room for it.
+    fn with_ending(self, text: &str, ending: &str) -> String {
+        let ending = if self == Distinct::Full { ending.to_string() } else { ending.replace(' ', "") };
+        format!("{}{ending}", self.cut(text, ending.len()))
+    }
+}
+
+/// The names stated by the export entries of a font that have to tell one font from another.
+#[derive(Debug)]
+pub struct FontNames {
+    used: HashSet<(Distinct, String)>,
+    /// The number to go on with for the names that begin alike.
+    next: HashMap<(Distinct, String), usize>,
+}
+
+impl FontNames {
+    pub fn of(font: &Font) -> Self {
+        let mut names = HashSet::new();
+        for entry in font.instances.iter() {
+            look_at(&entry.properties, &entry.params, &entry.user_data, &mut |name| {
+                names.extend(Distinct::of(name).map(|kind| (kind, name.text.clone())));
+            });
+            let files = entry.params.0.iter().filter(|p| p.name == FILE_NAME).filter_map(|p| p.value.as_str());
+            names.extend(files.map(|file| (Distinct::File, file.to_string())));
+        }
+        FontNames { used: names, next: HashMap::new() }
+    }
+
+    /// Gives `copy`, a copy of the export entry `original` under a name of its own, new names in place of the chosen ones that
+    /// have to tell one font from another: the old text with the ending of the copy's name. `followed` is the copy after
+    /// [`follow`], where the names an export builds are new already; a name that it still shares with `original` was chosen.
+    /// A name with text tokens says itself what it is made from and stays; a file name is exported as it is written, tokens
+    /// too. Returns whether a name changed.
+    pub fn part(&mut self, original: &Instance, followed: &Instance, copy: &mut Instance) -> bool {
+        let ids = |entry: &Instance| {
+            let mut ids = HashSet::new();
+            look_at(&entry.properties, &entry.params, &entry.user_data, &mut |name| {
+                if Distinct::of(name).is_some() && !name.text.trim().is_empty() && !name.text.contains("{{{") {
+                    ids.insert(id_of(name));
+                }
+            });
+            ids
+        };
+        let (theirs, still) = (ids(original), ids(followed));
+        let own = crate::target::instance_name(copy).to_string();
+        let ending = own.rfind(" copy").and_then(|at| own.get(at..)).unwrap_or(" copy");
+        // A text that stands in several places gets one new text.
+        let mut new: HashMap<(Distinct, String), String> = HashMap::new();
+        let mut parted = |kind: Distinct, text: &str| -> Option<String> {
+            let key = (kind, text.to_string());
+            if let Some(text) = new.get(&key) {
+                return Some(text.clone());
+            }
+            let first = kind.with_ending(text, ending);
+            let text = if self.used.contains(&(kind, first.clone())) {
+                let next = self.next.entry((kind, kind.cut(text, ENDING_ROOM).to_string())).or_insert(2);
+                // One more number than there are names: one of them is free.
+                let mut numbers = *next..=next.saturating_add(self.used.len());
+                let (n, text) = numbers.find_map(|n| {
+                    let text = kind.with_ending(text, &format!(" copy {n}"));
+                    (!self.used.contains(&(kind, text.clone()))).then_some((n, text))
+                })?;
+                *next = n.saturating_add(1);
+                text
+            } else {
+                first
+            };
+            self.used.insert((kind, text.clone()));
+            new.insert(key, text.clone());
+            Some(text)
+        };
+        let mut any = false;
+        each(&mut copy.properties, &mut copy.params, &mut copy.user_data, &mut |name| {
+            let id = id_of(name);
+            let text = Distinct::of(name).filter(|_| theirs.contains(&id) && still.contains(&id)).and_then(|kind| parted(kind, &name.text));
+            any |= text.is_some();
+            text
+        });
+        for p in copy.params.0.iter_mut().filter(|p| p.name == FILE_NAME) {
+            if let Some(text) = p.value.as_str().filter(|text| !text.trim().is_empty()).and_then(|text| parted(Distinct::File, text)) {
+                p.set_value(Value::String(Str::new(text)));
+                any = true;
+            }
+        }
+        any
+    }
 }
 
 /// The names built for one master or export entry.

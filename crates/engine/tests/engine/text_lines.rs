@@ -314,6 +314,8 @@ fn a_build_with_included_files_is_kept_until_one_changes() {
     check(&mut s, "included and a side");
     assert_eq!(builds(&s), 1);
     std::fs::write(dir.join("more.fea"), "sub f i by f_i; sub A V by O;\n").unwrap();
+    // What another program writes counts from the next look at the disk on.
+    s.look_again();
     widen(&mut s);
     check(&mut s, "another file and a side");
     assert_eq!(builds(&s), 2);

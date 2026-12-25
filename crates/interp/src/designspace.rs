@@ -334,19 +334,8 @@ impl Designspace {
             .filter(|n| !font.masters.iter().any(|m| params::names_master(n, m)))
             .map(|n| format!("{} names `{n}`, which is not a master", params::DISABLE_MASTERS))
             .collect();
-        let is_disabled = |m: &Master| disabled.iter().any(|n| params::names_master(n, m));
-        let keep: Vec<usize> = font.masters.iter().enumerate().filter(|(_, m)| !is_disabled(m)).map(|(i, _)| i).collect();
-        if keep.is_empty() && !font.masters.is_empty() {
-            return Err(InterpError::BadMasterSetup(format!("{} leaves no master", params::DISABLE_MASTERS)));
-        }
+        let (lite, keep) = setting_masters(font, instance, &disabled)?;
         let subset = keep.len() != font.masters.len();
-        let mut lite = font.clone();
-        if subset {
-            lite.masters = Arc::new(keep.iter().filter_map(|&i| font.masters.get(i).cloned()).collect());
-        }
-        if let Some(value) = instance.params.get(params::AXIS_MAPPINGS) {
-            Arc::make_mut(&mut lite.info).params.set(params::AXIS_MAPPINGS, value.clone());
-        }
         let mut ds = build(&lite, &keep, None)?;
         ds.setting = Some(setting);
         warnings.append(&mut ds.warnings);
@@ -358,6 +347,39 @@ impl Designspace {
             ds.drop_unused_axes();
         }
         Ok(ds)
+    }
+
+    /// What the locations in feature code can mean where this variable font holds only a part of the design it is made from:
+    /// the axes, one per axis of `font` in its order, of up to three designs, the likeliest reading first. They are the masters
+    /// the setting keeps, over their whole range; every master, with that design's default; and every master with the default
+    /// the font declares. Empty when the variable font has the axes of all three, so that there is one reading.
+    ///
+    /// `font` is the font this designspace was made from.
+    pub fn design_axes(&self, font: &Font) -> Result<Vec<Vec<AxisInfo>>, InterpError> {
+        let all: Vec<usize> = (0..font.masters.len()).collect();
+        let instance = self.setting.and_then(|i| font.instances.get(i));
+        let (kept, keep) = match instance {
+            Some(instance) => setting_masters(font, instance, &params::disabled_masters(instance))?,
+            None => (font.clone(), all.clone()),
+        };
+        let mut whole = font.clone();
+        if let Some(value) = instance.and_then(|i| i.params.get(params::AXIS_MAPPINGS)) {
+            Arc::make_mut(&mut whole.info).params.set(params::AXIS_MAPPINGS, value.clone());
+        }
+        let read = build(&kept, &keep, None)?;
+        let origin = read.origin().map(|m| m.index);
+        let mut out = vec![stated_axes(&kept, read)];
+        for origin in [origin, None] {
+            // A design that cannot be had is no reading; the variable font itself could be made.
+            if let Ok(design) = build(&whole, &all, origin) {
+                let axes = stated_axes(&whole, design);
+                if !out.iter().any(|known| same_axes(known, &axes)) {
+                    out.push(axes);
+                }
+            }
+        }
+        let whole_font = out.len() == 1 && out.first().is_some_and(|axes| same_axes(axes, &self.axes));
+        Ok(if whole_font { Vec::new() } else { out })
     }
 
     /// Removes the axes on which every master and virtual master sits at the origin's value.
@@ -695,6 +717,55 @@ const F2DOT14_ONE: f64 = 16_384.0;
 
 pub(crate) fn same(a: f64, b: f64) -> bool {
     (a - b).abs() <= SAME * (1.0 + a.abs().max(b.abs()))
+}
+
+/// `font` with only the masters a variable font setting keeps, and with its Axis Mappings; and the kept masters' indices.
+fn setting_masters(font: &Font, setting: &glyphcraft_model::Instance, disabled: &[String]) -> Result<(Font, Vec<usize>), InterpError> {
+    let is_disabled = |m: &Master| disabled.iter().any(|n| params::names_master(n, m));
+    let keep: Vec<usize> = font.masters.iter().enumerate().filter(|(_, m)| !is_disabled(m)).map(|(i, _)| i).collect();
+    if keep.is_empty() && !font.masters.is_empty() {
+        return Err(InterpError::BadMasterSetup(format!("{} leaves no master", params::DISABLE_MASTERS)));
+    }
+    let mut lite = font.clone();
+    if keep.len() != font.masters.len() {
+        lite.masters = Arc::new(keep.iter().filter_map(|&i| font.masters.get(i).cloned()).collect());
+    }
+    if let Some(value) = setting.params.get(params::AXIS_MAPPINGS) {
+        Arc::make_mut(&mut lite.info).params.set(params::AXIS_MAPPINGS, value.clone());
+    }
+    Ok((lite, keep))
+}
+
+/// The axes of `design`, made from `font`. One on which every master stands at one value has no extent there and no map; code
+/// can still name its user values, so it gets the map and the range the font states for it.
+fn stated_axes(font: &Font, design: Designspace) -> Vec<AxisInfo> {
+    let mut axes = design.axes;
+    for a in axes.iter_mut().filter(|a| a.internal.minimum == a.internal.maximum) {
+        let origin = a.internal.default;
+        let mut map = axes::mapping(font, a.font_axis);
+        let usable = |(u, d): &(f64, f64)| [*u, *d].iter().all(|v| v.is_finite() && v.abs() <= MAX_COORDINATE);
+        if map.pairs().len() > MAX_MAPPING_POINTS || !monotonic(map.pairs()) || !map.pairs().iter().all(usable) {
+            continue;
+        }
+        let user = map.to_user(origin);
+        let stated = axes::range(font, a.font_axis);
+        let ends = [map.minimum(), map.maximum(), stated.minimum, stated.maximum, user];
+        let ends = ends.iter().copied().filter(|v| v.is_finite() && v.abs() <= MAX_COORDINATE);
+        let (lowest, highest) = ends.fold((user, user), |(lo, hi), v| (lo.min(v), hi.max(v)));
+        map.default = user;
+        a.internal = AxisRange { minimum: map.to_design(lowest), default: origin, maximum: map.to_design(highest) };
+        a.external = AxisRange { minimum: lowest, default: user, maximum: highest };
+        a.map = map;
+    }
+    axes
+}
+
+/// Whether two lists hold the same axes, with the same ranges and maps.
+fn same_axes(a: &[AxisInfo], b: &[AxisInfo]) -> bool {
+    // A map that changes nothing can list any places.
+    let same_map = |a: &AxisInfo, b: &AxisInfo| (a.map.is_identity() && b.map.is_identity()) || a.map.pairs() == b.map.pairs();
+    let equal = |(a, b): (&AxisInfo, &AxisInfo)| a.font_axis == b.font_axis && a.internal == b.internal && a.external == b.external && same_map(a, b);
+    a.len() == b.len() && a.iter().zip(b).all(equal)
 }
 
 /// The designspace of `font`, whose masters are the font's masters at `indices` (in order).
