@@ -47,10 +47,10 @@ use self::list::{List, ListKey, Row};
 use self::plain::PlainWords;
 use self::repairs::{Pressed, nothing_done};
 use crate::app::Msg;
-use crate::places::PlaceCx;
 use crate::places::kit::panel::MenuRow;
 use crate::places::release::work::{Checked, Desk};
 use crate::places::tokens::Look;
+use crate::places::{PlaceCx, STAND, put};
 use crate::shell::font_audit::reveal::font_info_tab;
 use crate::shell::font_audit::run::Severity;
 use crate::shell::font_info_tabs::show_code;
@@ -720,19 +720,32 @@ impl Checks {
         let there = |name: &str| cx.view.doc.font.glyph(name).is_some();
         let name = letter.map(|letter| Arc::clone(&letter.name)).filter(|name| there(name));
         let master = letter.and_then(|letter| letter.master.clone());
-        let weight = master.as_ref().and_then(|id| cx.view.doc.weights.iter().position(|w| w.drawn.as_ref() == Some(id)));
-        if let Some(weight) = weight {
-            cx.hold_weight(weight);
+        if let Some(id) = &master {
+            cx.hold_drawing(id);
         }
+        // The line that has the letter goes to that drawing: without a place it would be held at its own.
+        let stand = master.as_ref().and_then(|id| cx.view.doc.font.master(id).ok()).map(|master| {
+            let axes = 0..cx.view.doc.font.axes.len();
+            axes.map(|i| glyphcraft_model::axes::design_value(&master.location, i)).collect::<Vec<f64>>()
+        });
+        let weight = master.as_ref().and_then(|id| cx.view.doc.weights.iter().position(|w| w.drawn.as_ref() == Some(id)));
+        let with_place = |mut at: Value| {
+            match (&stand, weight) {
+                (Some(stand), _) if !stand.is_empty() => put(&mut at, STAND, json!(stand)),
+                (_, Some(weight)) => put(&mut at, "weight", weight),
+                _ => {}
+            }
+            at
+        };
         match (kind.repair, &name) {
             (Repair::Drawing, Some(name)) => {
                 self.want(name, letter, master, cx);
-                cx.go("edit", json!({ "tool": "select", "glyph": &**name }));
+                cx.go("edit", with_place(json!({ "tool": "select", "glyph": &**name })));
             }
-            (Repair::Spacing, Some(name)) => cx.go("edit", json!({ "tool": "space", "glyph": &**name })),
+            (Repair::Spacing, Some(name)) => cx.go("edit", with_place(json!({ "tool": "space", "glyph": &**name }))),
             (Repair::Kerning, _) => {
                 let pair = letter.and_then(|letter| Some([&*letter.name, &**letter.second.as_ref()?]));
-                cx.go("edit", pair.map_or_else(|| json!({ "tool": "kern" }), |pair| json!({ "tool": "kern", "pair": pair })));
+                cx.go("edit", with_place(pair.map_or_else(|| json!({ "tool": "kern" }), |pair| json!({ "tool": "kern", "pair": pair }))));
             }
             (repair, name) => {
                 if let Some(name) = name {

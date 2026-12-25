@@ -3,6 +3,7 @@
 //! | Module | Holds |
 //! |---|---|
 //! | [`texts`] | the texts, the offered one, their undo steps, what a save keeps |
+//! | [`stands`] | the place of every line on the axes, and the font at it |
 //! | [`lay`] | where every line, letter and gap stands |
 //! | [`eye`] | the view: the one way between the canvas and the screen |
 //! | [`hit`] | what a point is on |
@@ -48,6 +49,7 @@ pub mod panels;
 pub mod preview;
 pub mod shows;
 pub mod space;
+pub mod stands;
 pub mod texts;
 pub mod tool;
 pub mod typing;

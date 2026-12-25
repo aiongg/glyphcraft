@@ -49,6 +49,7 @@ use craft::keymap::Chord;
 use craft::ui::runtime::commands::CommandRef;
 use egui::{Id, Key, Modifiers, Rect, Ui};
 use glyphcraft_engine::DocState;
+use glyphcraft_engine::interp_cache::SessionInterpExt as _;
 use glyphcraft_model::axes;
 use serde_json::{Value, json};
 
@@ -56,12 +57,13 @@ use crate::app::{GlyphCraftApp, Msg, Preview};
 use crate::shell::line_work::LinesNow;
 use edit::checks::repairs::{Pressed, Repairs};
 use edit::kern::groups::Gone;
+use shared::doc::Doc;
 use shared::ink::Ink;
 use shared::languages::Chosen;
 use shared::line::Cluster;
 use shared::pan::Move;
 use shared::store::View;
-use shared::weights::Weight;
+use shared::weights::{Beside, Weight};
 
 /// The places, in the order of the bar.
 pub const PLACES: &[PlaceDef] = &[start::DEF, glyphs::DEF, edit::DEF, marks::DEF, features::DEF, weights::DEF, proof::DEF, release::DEF];
@@ -190,6 +192,9 @@ pub trait Place {
         let _ = cx;
         None
     }
+
+    /// The strip of the axes under this place, or a key that chooses a master, is about to lead the held weight elsewhere.
+    fn led(&mut self) {}
 
     /// A key was pressed. `true` when it was for this place; the window's own keys come after. Delete and Backspace come only
     /// while the middle is the part of the window used last ([`used`]).
@@ -384,7 +389,8 @@ pub trait Place {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Focus {
     pub glyph: Arc<str>,
-    /// The place in the row of weights.
+    /// The place in the row of weights of this side of the window. Another row has another weight there: what is remembered
+    /// of the weight goes by [`View::key`].
     pub weight: usize,
 }
 
@@ -464,7 +470,8 @@ pub struct PlaceCx<'a> {
     pub second: bool,
     /// The font at the held weight. `view.doc` has the weights, the order of the letters and what the font has.
     pub view: View,
-    /// The letter and the weight one holds. Change them with [`PlaceCx::hold`] and [`PlaceCx::hold_weight`].
+    /// The letter and the weight one holds. Change them with [`PlaceCx::hold`], [`PlaceCx::hold_weight`] and
+    /// [`PlaceCx::hold_view`].
     pub focus: &'a mut Focus,
     pub ink: &'a Ink,
     /// The languages the person chose for the font.
@@ -617,7 +624,6 @@ impl PlaceCx<'_> {
     /// the masters give none.
     pub fn blend(&mut self, location: &[f64]) -> Vec<(String, f64)> {
         use glyphcraft_engine::interp::{InterpOptions, Location, instance::master_weights};
-        use glyphcraft_engine::interp_cache::SessionInterpExt as _;
         let Ok(space) = self.app.session.designspace() else { return Vec::new() };
         master_weights(&space, &Location(location.to_vec()), &InterpOptions::default()).unwrap_or_default()
     }
@@ -700,20 +706,49 @@ impl PlaceCx<'_> {
         }
     }
 
-    /// Holds a weight of the row, by its place there.
+    /// Holds a weight of the row, by its place there. [`PlaceCx::view`] is at that weight from then on.
     pub fn hold_weight(&mut self, weight: usize) {
         if self.focus.weight != weight && weight < self.view.doc.weights.len() {
             self.end();
-            self.focus.weight = weight;
+            (self.focus.weight, self.view.weight) = (weight, weight);
         }
     }
 
     /// Holds a weight the person chose: a drawn one shows its own drawing of the letter, and none between the weights.
     pub fn choose_weight(&mut self, weight: usize) {
-        if let Some(id) = self.view.doc.weights.get(weight).and_then(|weight| weight.drawn.clone()) {
+        self.choose_view(&self.view.at(weight));
+    }
+
+    /// The font with its row of weights at `beside` ([`Doc::standing`]), the row taken from one of `known` where it can be.
+    pub fn standing(&mut self, beside: &Beside, known: &[Rc<Doc>]) -> Rc<Doc> {
+        let session = &mut self.app.session;
+        self.view.doc.standing(beside, known, || session.designspace().ok())
+    }
+
+    /// Holds the weight of `view`, whose row may stand at another place on the axes: the row of the window goes there at once.
+    /// What is read and changed through [`PlaceCx::view`] from then on is of that weight, in the same pass too.
+    pub fn hold_view(&mut self, view: &View) {
+        if view.doc.id != self.view.doc.id {
+            return;
+        }
+        let doc = self.standing(view.doc.stands(), std::slice::from_ref(&view.doc));
+        // A place in the row is one of that row only.
+        let same = Rc::ptr_eq(&doc.weights, &view.doc.weights).then_some(view.weight);
+        let weight = same.or_else(|| view.weight()?.again(&doc.weights)).unwrap_or(doc.start);
+        if doc.stands_as(&self.view.doc) {
+            return self.hold_weight(weight);
+        }
+        self.end();
+        self.view.doc = doc;
+        (self.focus.weight, self.view.weight) = (weight, weight);
+    }
+
+    /// [`PlaceCx::hold_view`] of a weight the person chose, as [`PlaceCx::choose_weight`].
+    pub fn choose_view(&mut self, view: &View) {
+        if let Some(id) = view.weight().and_then(|weight| weight.drawn.clone()) {
             edit::layers::show_own(self, &id);
         }
-        self.hold_weight(weight);
+        self.hold_view(view);
     }
 
     /// Holds the weight at `location`, a place on every axis in design units, such as a style's: the row of weights goes to

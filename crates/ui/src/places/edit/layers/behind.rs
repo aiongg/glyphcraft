@@ -224,6 +224,13 @@ pub(super) fn file_name(path: &str) -> &str {
     path.rsplit(['/', '\\']).next().unwrap_or_default()
 }
 
+/// The weight of the row that is called `name`, by its whole name or by what the row calls it for short: away from where the font
+/// starts from, `Bold` is `Bold · Optical size 72`.
+fn style_at(cx: &PlaceCx<'_>, name: &str) -> Option<usize> {
+    let doc = &cx.view.doc;
+    doc.weights.iter().position(|w| w.name == name).or_else(|| doc.names.iter().position(|short| short == name))
+}
+
 impl Behind {
     /// What goes with the letter one left.
     pub fn leave(&mut self) {
@@ -416,7 +423,7 @@ impl Behind {
                 return Ok((cx.view.get(&name), 1.0, name));
             }
             Source::Style(style) => {
-                let at = cx.view.doc.weights.iter().position(|w| *w.name == **style).ok_or(Gone::Letter)?;
+                let at = style_at(cx, style).ok_or(Gone::Letter)?;
                 return Ok((cx.view.at(at).get(&name), 1.0, name));
             }
             Source::Saved => {
@@ -447,7 +454,6 @@ impl Behind {
         let held = Arc::clone(&cx.focus.glyph);
         let em = cx.view.em();
         let own = cx.view.get(&held);
-        let style = cx.view.weight().map(|w| w.name.clone()).unwrap_or_default();
         let mut out = Vec::new();
         for entry in self.entries.clone().into_iter().filter(|e| e.on) {
             // A letter behind itself would only hide the drawing.
@@ -455,7 +461,7 @@ impl Behind {
             let here = match &entry.from {
                 Source::Here => true,
                 Source::Open(id) => *id == cx.view.doc.id,
-                Source::Style(name) => **name == *style,
+                Source::Style(name) => style_at(cx, name) == Some(cx.view.weight),
                 Source::Saved | Source::File(_) => false,
             };
             if same && here {

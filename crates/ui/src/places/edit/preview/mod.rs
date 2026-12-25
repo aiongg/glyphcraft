@@ -106,6 +106,7 @@ pub enum Style {
     #[default]
     Current,
     Every,
+    /// One of the row of weights where the held line stands on the other axes.
     At(At),
 }
 
@@ -275,14 +276,14 @@ impl Preview {
     }
 
     fn styles(&mut self, ui: &mut Ui, rect: Rect, cx: &PlaceCx<'_>, words: &PreviewWords) {
-        let weights = &cx.view.doc.weights;
+        let (weights, along) = (&cx.view.doc.weights, cx.view.doc.along);
         // The style of the text, all of them, then each.
         let mut choices = vec![Choice::new(0, words.same_style.as_str()), Choice::new(1, words.all_styles.as_str())];
         choices.extend(weights.iter().enumerate().map(|(nth, weight)| Choice::new(nth + 2, weight.name.as_str())));
         let now = match &self.style {
             Style::Current => 0,
             Style::Every => 1,
-            Style::At(at) => at.find(weights).map_or(0, |nth| nth + 2),
+            Style::At(at) => at.across(weights, along).map_or(0, |nth| nth + 2),
         };
         let picked = List::new(words.style.as_str(), Some(&now), &choices).off(weights.len() < 2).show(ui, rect);
         if let Some(nth) = picked {
@@ -307,11 +308,12 @@ impl Preview {
             }
         };
         text.size = UNIT;
+        let chosen = if let Style::At(at) = &self.style { at.across(&doc.weights, doc.along).and_then(|nth| doc.weights.get(nth)) } else { None };
+        if let Some(weight) = chosen {
+            text.at = At::of(weight);
+            text.own.values_mut().for_each(|own| own.at = None);
+        }
         match &self.style {
-            Style::At(at) if at.find(&doc.weights).is_some() => {
-                text.at = at.clone();
-                text.own.values_mut().for_each(|own| own.at = None);
-            }
             Style::Every if doc.weights.len() > 1 => {
                 let lines: Vec<(Vec<Item>, Own)> = lines_of(&text).collect();
                 let all = doc.weights.iter().flat_map(|weight| {

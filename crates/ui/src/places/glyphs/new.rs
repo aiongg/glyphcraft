@@ -124,7 +124,7 @@ pub(crate) fn show(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
     let main = if matches!(what, Ok(What::There { .. })) { words.edit.as_str() } else { words.add.as_str() };
     let off = what.is_err();
     let weight = places.active().focus.weight;
-    let view = places.doc.clone().map(|doc| View { doc, weight, store: Rc::clone(&places.store) });
+    let view = places.active_doc().cloned().map(|doc| View { doc, weight, store: Rc::clone(&places.store) });
     let ink = &places.ink;
     let (done, closed) = dialog::show(ui, "glyphs.new", words.title.as_str(), WIDE, |ui| {
         // The field takes Enter for itself, so it is read before.

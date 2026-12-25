@@ -25,6 +25,7 @@ use crate::app::catalog::SELECT_TOOL;
 use crate::canvas::hinting::INSTRUCTOR;
 use crate::places::edit::drawing::{Draw, select_tool, selects};
 use crate::places::kit::{self, Icon};
+use crate::places::shared::store::WeightKey;
 use crate::places::shared::weights::Weight;
 use crate::places::tokens::{Look, font, gap, size};
 use crate::places::{PlaceCx, Press, inset, properties, used};
@@ -121,7 +122,7 @@ struct Outline {
     /// The tool for notes that was on last.
     note: &'static str,
     /// The letter and the weight between two drawings one tried to draw at.
-    tried: Option<(Arc<str>, usize)>,
+    tried: Option<(Arc<str>, WeightKey)>,
     /// How today's canvas was left in the last pass.
     left: Option<Left>,
     /// The held letter in the last pass, and what was selected in it.
@@ -208,7 +209,7 @@ impl Outline {
     /// weight between two drawings.
     fn point(&mut self, ui: &Ui, canvas: &Canvas, cx: &mut PlaceCx<'_>) -> bool {
         let Some((line, letter)) = canvas.held() else { return false };
-        if letter.missing.is_some() || *cx.focus.glyph != *letter.name || line.view.weight != cx.focus.weight {
+        if letter.missing.is_some() || *cx.focus.glyph != *letter.name || line.view.key() != cx.view.key() {
             return false;
         }
         if is_between(cx) {
@@ -291,7 +292,7 @@ impl Outline {
 
     /// Offers a drawing at a weight between two drawings, under the letter one tried to draw there.
     fn offer_drawing(&mut self, ui: &mut Ui, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
-        let here = self.tried.as_ref().is_some_and(|(glyph, weight)| *glyph == cx.focus.glyph && *weight == cx.focus.weight);
+        let here = self.tried.as_ref().is_some_and(|(glyph, weight)| *glyph == cx.focus.glyph && *weight == cx.view.key());
         let Some(weight) = cx.view.weight().filter(|weight| here && weight.drawn.is_none()).map(|weight| weight.name.clone()) else { return };
         let Some((line, letter)) = canvas.held() else { return };
         let area = letter_area(line, letter);
@@ -369,7 +370,7 @@ impl Tool for Outline {
         self.press(pointer, canvas, cx);
         let ends = matches!(pointer.phase, Phase::Click | Phase::Double | Phase::Drop);
         if ends && held.is_some() && canvas.held_spot() == held && is_between(cx) {
-            self.tried = Some((Arc::clone(&cx.focus.glyph), cx.focus.weight));
+            self.tried = Some((Arc::clone(&cx.focus.glyph), cx.view.key()));
         }
     }
 

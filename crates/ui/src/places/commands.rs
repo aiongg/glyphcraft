@@ -168,7 +168,7 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
                 }
                 if let Some(at) = p.get("axes") {
                     let at = at.as_object().ok_or("`axes` must be an object of numbers by axis tag")?;
-                    let doc = places.doc.clone().ok_or("no font is open")?;
+                    let doc = places.doc_of(second).cloned().ok_or("no font is open")?;
                     let slot = if second { places.second.as_ref() } else { Some(&places.first) };
                     let held = slot.and_then(|slot| doc.weights.get(slot.focus.weight)).ok_or("the font has no weights")?;
                     let mut location = held.location.clone();
@@ -184,7 +184,15 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
                 if let Some(weight) = p.get("weight").and_then(Value::as_u64) {
                     places.weight(app, second, usize::try_from(weight).unwrap_or(usize::MAX))?;
                 }
-                places.go(app, second, place, p);
+                // Edit brings a letter with the place of its line, unless it is told the one that was asked for.
+                let slot = if second { places.second.as_ref() } else { Some(&places.first) };
+                let held = slot.filter(|_| p.get("axes").is_some() && place == super::edit::DEF.id).map(|slot| slot.focus.weight);
+                let with_weight = held.map(|weight| {
+                    let mut p = p.clone();
+                    super::put(&mut p, "weight", weight);
+                    p
+                });
+                places.go(app, second, place, with_weight.as_ref().unwrap_or(p));
                 match panel {
                     Some(panel) => super::edit::frame::show_panel(places, app, panel, Some(true)),
                     None => Ok(()),
@@ -440,7 +448,11 @@ pub(super) fn by_place(places: &mut Places, app: &mut GlyphCraftApp, command: &C
             super::edit::layers::show_own(cx, &master);
             cx.hold_drawing(&master);
         };
-        return places.with(app, second, |_, cx| choose(cx)).is_some();
+        let led = places.with(app, second, |made, cx| {
+            made.led();
+            choose(cx);
+        });
+        return led.is_some();
     }
     ctx.is_some_and(|ctx| deletes_elsewhere(&ctx, places, command))
 }
@@ -491,7 +503,7 @@ pub fn every_weight(app: &mut GlyphCraftApp, glyph: Option<&str>) -> Result<(), 
     with(app, |places, app| {
         places.read(app);
         let name = glyph.map_or_else(|| places.active().focus.glyph.to_string(), str::to_string);
-        let doc = places.doc.as_ref().ok_or("no font is open")?;
+        let doc = places.active_doc().ok_or("no font is open")?;
         let there = doc.font.glyph(&name).ok_or_else(|| format!("there is no glyph `{}`", quoted(&name)))?;
         if !doc.weights.iter().any(|weight| weight.drawn.as_deref().is_some_and(|id| there.layer(id).is_some())) {
             return Err(format!("glyph `{}` has no drawing in any weight", quoted(&name)));

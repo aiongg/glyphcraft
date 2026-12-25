@@ -848,11 +848,11 @@ impl Kern {
     /// stands as it does here. Without one the pair is offered.
     fn go_to(&mut self, pair: &Pair, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
         let laid = Rc::clone(&canvas.laid);
-        let now = canvas.text().and_then(|text| laid.lines.iter().find(|line| line.text == text.id)).map(|line| (line.text, line.view.weight));
+        let now = canvas.text().and_then(|text| laid.lines.iter().find(|line| line.text == text.id)).map(|line| (line.text, line.view.key()));
         let find = |here: bool| {
             let lines = laid.lines.iter().enumerate();
-            let mut lines =
-                lines.filter(|(_, line)| now.is_none_or(|(text, weight)| if here { line.text == text } else { line.view.weight == weight }));
+            let mut lines = lines
+                .filter(|(_, line)| now.as_ref().is_none_or(|(text, weight)| if here { line.text == *text } else { line.view.key() == *weight }));
             lines.find_map(|(l, line)| Some((l, (0..line.gaps.len()).find(|g| pair_of(line, *g).as_ref() == Some(pair))?)))
         };
         match find(true).or_else(|| find(false)) {

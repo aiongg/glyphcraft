@@ -9,24 +9,26 @@
 //! | one text becomes several, two become one | [`Stack::split`], [`Stack::part`], [`Stack::join`] | a step of the canvas |
 //! | size and line spacing at the label | [`Stack::measure`] | a step of the canvas, a whole drag one |
 //! | an empty text goes when one leaves it | [`Stack::sweep`] | none |
-//! | weight, height lines, features, direction | [`Stack::look`] | none |
+//! | place on the axes, height lines, features, direction | [`Stack::look`] | none |
+//! | the places go along with the masters and axes of the font | [`Stack::carry`] | none |
 //! | an offer comes, is replaced, goes | [`Stack::offer`], [`Stack::close`] | none |
 //!
 //! None of them changes the font: looking at a font leaves it unmodified. The window notes the texts in it before a save
 //! and before the canvas goes ([`Stack::noted`]). Another canvas may show the same font: [`joined`] is the one rule for
 //! what the font holds then.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::ops::{Range, RangeInclusive};
 use std::rc::Rc;
 use std::sync::Arc;
 
+use glyphcraft_model::axes;
 use glyphcraft_textlayout::{Item, PLACEHOLDER, PreviewShaper, Text as Items};
 use serde_json::{Map, Value, json};
 
 use crate::places::shared::doc::Doc;
 use crate::places::shared::scripts::is_drawn;
-use crate::places::shared::weights::Weight;
+use crate::places::shared::weights::{APART, Weight, nearest_along};
 
 /// The name of the texts in the font's record.
 pub const RECORD: &str = "edit.texts";
@@ -59,10 +61,13 @@ pub struct Spot {
     pub nth: usize,
 }
 
-/// A weight a text keeps while the row of weights changes: by its place on the axes, else by its name.
+/// The place of a text on every axis of the font, which is its own: no other text moves it. [`super::stands::Rows`] finds the
+/// weight there.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct At {
+    /// What the weight there is called; empty where nothing says it.
     pub name: String,
+    /// Design coordinates, one per axis. A font without axes tells its weights apart by their names.
     pub location: Vec<f64>,
 }
 
@@ -71,30 +76,69 @@ impl At {
         At { name: weight.name.clone(), location: weight.location.clone() }
     }
 
-    /// Its place in the row. Where the row stands at another width or slant, texts go along: the weight as heavy, then one
-    /// of the name, then the one nearest in weight.
+    /// The place in `row` of the weight that stands exactly there, else of the one called so.
     pub fn find(&self, row: &[Weight]) -> Option<usize> {
-        let fits = |w: &Weight| !w.location.is_empty() && w.location.len() == self.location.len();
-        let near = |w: &Weight| w.location.iter().zip(&self.location).all(|(a, b)| (a - b).abs() < 1e-6);
-        // The row runs along the one axis its weights differ on.
-        let apart = |i: usize| row.first().is_some_and(|first| row.iter().any(|w| w.location.get(i) != first.location.get(i)));
-        let along = row.first().filter(|w| fits(w)).and_then(|_| (0..self.location.len()).find(|i| apart(*i)));
-        let far = |w: &Weight| along.and_then(|i| Some((w.location.get(i)? - self.location.get(i)?).abs())).unwrap_or(f64::INFINITY);
-        let there = row.iter().position(|w| fits(w) && near(w));
-        let as_heavy = || row.iter().position(|w| far(w) < 1e-6);
-        let named = || row.iter().position(|w| w.name == self.name);
-        let nearest = || row.iter().enumerate().min_by(|a, b| far(a.1).total_cmp(&far(b.1))).map(|(i, _)| i).filter(|_| along.is_some());
-        there.or_else(as_heavy).or_else(named).or_else(nearest)
+        row.iter().position(|w| self.is(w)).or_else(|| self.named(row))
+    }
+
+    /// Whether `weight` stands at this place, on every axis.
+    pub fn is(&self, weight: &Weight) -> bool {
+        let pairs = || weight.location.iter().zip(&self.location);
+        !weight.location.is_empty() && weight.location.len() == self.location.len() && pairs().all(|(a, b)| (a - b).abs() < APART)
+    }
+
+    fn named(&self, row: &[Weight]) -> Option<usize> {
+        row.iter().position(|w| w.name == self.name).filter(|_| !self.name.is_empty())
+    }
+
+    /// The place in `row`, which may stand elsewhere on the further axes, of the weight that is as heavy along the axis `along`,
+    /// then of one called so, then of the one nearest in weight.
+    pub fn across(&self, row: &[Weight], along: Option<usize>) -> Option<usize> {
+        let v = along.and_then(|along| self.location.get(along)).copied();
+        let far = |w: &Weight| v.zip(along.and_then(|along| w.location.get(along))).map(|(a, b)| (a - b).abs());
+        let there = row.iter().position(|w| self.is(w));
+        let as_heavy = || row.iter().position(|w| far(w).is_some_and(|far| far < APART));
+        there.or_else(as_heavy).or_else(|| self.named(row)).or_else(|| nearest_along(row, v?, along?))
+    }
+
+    /// The same weight at the place `location` has on the further axes.
+    pub fn beside(&self, location: &[f64], along: Option<usize>) -> At {
+        let own = along.and_then(|along| self.location.get(along)).copied();
+        let mut location = location.to_vec();
+        if let Some((slot, own)) = along.and_then(|along| location.get_mut(along)).zip(own) {
+            *slot = own;
+        }
+        At { name: String::new(), location }
     }
 
     pub fn write(&self) -> Value {
-        json!({ "name": self.name, "at": self.location })
+        let mut out = json!({ "name": self.name, "at": self.location });
+        // The place counts on every axis. In a font of older builds only the weight did, and the lines stood at one place.
+        if self.location.len() > 1
+            && let Some(out) = out.as_object_mut()
+        {
+            out.insert("axes".into(), json!(true));
+        }
+        out
     }
 
     pub fn read(value: &Value) -> Option<At> {
         let name = value.get("name")?.as_str()?.chars().take(200).collect();
         let location = value.get("at").and_then(Value::as_array).map(|l| l.iter().take(64).filter_map(Value::as_f64).collect());
         Some(At { name, location: location.unwrap_or_default() })
+    }
+
+    /// [`At::read`] of a text of `doc`. One that was written before each line had its own place on every axis has its weight
+    /// where the font starts from.
+    fn read_in(value: &Value, doc: &Doc) -> Option<At> {
+        let at = At::read(value)?;
+        let fits = at.location.len() == doc.font.axes.len();
+        if !fits || value.get("axes").and_then(Value::as_bool) == Some(true) {
+            return Some(at);
+        }
+        let Some(origin) = axes::origin(&doc.font).or(doc.font.masters.first()) else { return Some(at) };
+        let home: Vec<f64> = (0..doc.font.axes.len()).map(|i| axes::design_value(&origin.location, i)).collect();
+        Some(At { location: at.beside(&home, doc.along).location, ..at })
     }
 }
 
@@ -111,7 +155,7 @@ pub struct Text {
     pub id: TextId,
     /// What is typed, the caret and the selection. Change it with [`Text::replace`], which keeps [`Text::own`] in step.
     pub items: Items,
-    /// The weight of its lines.
+    /// The place of its lines on the axes, the weight among them.
     pub at: At,
     /// What single lines have of their own, by their number.
     pub own: BTreeMap<usize, Own>,
@@ -176,7 +220,7 @@ impl Text {
         breaks(self.items.items().get(..item.min(self.items.len())).unwrap_or_default())
     }
 
-    /// The weight and the features of a line.
+    /// The place of a line on the axes.
     pub fn at_of(&self, row: usize) -> &At {
         self.own.get(&row).and_then(|own| own.at.as_ref()).unwrap_or(&self.at)
     }
@@ -225,6 +269,22 @@ impl Text {
         text
     }
 
+    /// The same text with its places on the axes where `to` says; `None` where none of them moves.
+    fn carried(&self, to: &impl Fn(&At) -> Option<At>) -> Option<Text> {
+        let (at, own) = (to(&self.at), self.own.iter().filter_map(|(row, own)| Some((*row, to(own.at.as_ref()?)?))).collect::<Vec<_>>());
+        if at.is_none() && own.is_empty() {
+            return None;
+        }
+        let mut text = self.clone();
+        text.at = at.unwrap_or(text.at);
+        for (row, at) in own {
+            if let Some(own) = text.own.get_mut(&row) {
+                own.at = Some(at);
+            }
+        }
+        Some(text)
+    }
+
     /// As the record and [`Stack::saved`] hold it.
     pub fn saved(&self) -> Value {
         let mut out = json!({
@@ -253,7 +313,8 @@ impl Text {
             let n = value.get(key).and_then(Value::as_f64).map(|v| v as f32).filter(|v| v.is_finite());
             n.unwrap_or(or).clamp(*range.start(), *range.end())
         };
-        let mut text = Text::new(items, value.get("weight").and_then(At::read).unwrap_or_default(), number("size", &SIZES, 120.0));
+        let at = |value: &Value| value.get("weight").and_then(|at| At::read_in(at, doc));
+        let mut text = Text::new(items, at(value).unwrap_or_default(), number("size", &SIZES, 120.0));
         text.lead = number("lead", &LEADS, 1.0);
         text.heights = value.get("heights").and_then(Value::as_bool).unwrap_or(true);
         text.black = value.get("black").and_then(Value::as_bool).unwrap_or(false);
@@ -265,7 +326,7 @@ impl Text {
         let rows = text.rows().len();
         for (row, own) in value.get("lines").and_then(Value::as_object).into_iter().flatten().take(rows) {
             if let Some(row) = row.parse::<usize>().ok().filter(|row| *row < rows) {
-                text.own.insert(row, Own { at: own.get("weight").and_then(At::read), features: features(own.get("features")) });
+                text.own.insert(row, Own { at: at(own), features: features(own.get("features")) });
             }
         }
         Some(text)
@@ -488,6 +549,29 @@ impl Stack {
         }
         self.revision += 1;
         self.looks += 1;
+    }
+
+    /// The masters or the axes of the font changed: every place on the axes goes where `to` says, also in the steps one can take
+    /// back. It is no change of the person's.
+    pub fn carry(&mut self, to: impl Fn(&At) -> Option<At>) {
+        // A text that several steps have is one still. The old ones are kept until the end, so that no new one has their address.
+        let mut seen: HashMap<*const Text, (Rc<Text>, Option<Rc<Text>>)> = HashMap::new();
+        let mut moved = false;
+        let steps = self.done.iter_mut().chain(&mut self.undone).flat_map(|step| &mut step.texts);
+        for text in self.mine.iter_mut().chain(steps) {
+            let (_, new) = seen.entry(Rc::as_ptr(text)).or_insert_with(|| (Rc::clone(text), text.carried(&to).map(Rc::new)));
+            if let Some(new) = new {
+                *text = Rc::clone(new);
+                moved = true;
+            }
+        }
+        if let Some(offer) = &mut self.strip
+            && let Some(new) = offer.text.carried(&to)
+        {
+            offer.text = new;
+            moved = true;
+        }
+        self.revision += u64::from(moved);
     }
 
     /// Moves with every change of what stands in the texts, and not with a change of how they look.
