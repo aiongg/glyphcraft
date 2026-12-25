@@ -40,6 +40,7 @@ pub mod tokens;
 pub mod used;
 pub mod weights;
 
+use std::cell::RefCell;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -50,6 +51,7 @@ use craft::ui::runtime::commands::CommandRef;
 use egui::{Id, Key, Modifiers, Rect, Ui};
 use glyphcraft_engine::DocState;
 use glyphcraft_engine::interp_cache::SessionInterpExt as _;
+use glyphcraft_engine::settings::UserSettings;
 use glyphcraft_model::axes;
 use serde_json::{Value, json};
 
@@ -62,6 +64,8 @@ use shared::ink::Ink;
 use shared::languages::Chosen;
 use shared::line::Cluster;
 use shared::pan::Move;
+use shared::rows::Rows;
+use shared::stand::Stand;
 use shared::store::View;
 use shared::weights::{Beside, Weight};
 
@@ -266,6 +270,13 @@ pub trait Place {
         false
     }
 
+    /// The window read the font `doc`. A place that keeps something of its own for each font goes over to that of this one here,
+    /// before anybody asks for it. It is called at the beginning of every pass for all places that were made, also those that
+    /// don't show, so it does nothing for a font it knows.
+    fn read(&mut self, doc: &Rc<Doc>, with: &Reads<'_>) {
+        let _ = (doc, with);
+    }
+
     /// The window opens the place at a thing: a letter, or a value only this place understands (`PlaceCx::open`).
     fn open(&mut self, at: &Value, cx: &mut PlaceCx<'_>) {
         let _ = (at, cx);
@@ -385,6 +396,17 @@ pub trait Place {
     }
 }
 
+/// What a place can go by when the window reads a font ([`Place::read`]).
+pub struct Reads<'a> {
+    /// The documents that are open.
+    pub open: &'a [u64],
+    pub settings: &'a UserSettings,
+    /// The languages the person chose for the font.
+    pub languages: Option<&'a [String]>,
+    /// The weight a text begins at that nobody gave one.
+    pub weight: Option<&'a Weight>,
+}
+
 /// What linked places share: the letter and the weight.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Focus {
@@ -489,6 +511,7 @@ pub struct PlaceCx<'a> {
     /// [`PlaceCx::hold_view`].
     pub focus: &'a mut Focus,
     pub ink: &'a Ink,
+    rows: &'a Rows,
     /// The languages the person chose for the font.
     pub languages: &'a mut Chosen,
     /// Whether no other place has the keyboard's attention.
@@ -749,6 +772,13 @@ impl PlaceCx<'_> {
     /// Holds a weight the person chose: a drawn one shows its own drawing of the letter, and none between the weights.
     pub fn choose_weight(&mut self, weight: usize) {
         self.choose_view(&self.view.at(weight));
+    }
+
+    /// The font at any place on its axes ([`Rows::view`]). It holds nothing: [`PlaceCx::view`] stays where it is.
+    pub fn view_at(&mut self, stand: &Stand) -> View {
+        let (rows, View { doc, store, .. }) = (self.rows, &self.view);
+        let session = RefCell::new(&mut self.app.session);
+        rows.view(doc, store, stand, || session.borrow_mut().designspace().ok())
     }
 
     /// The font with its row of weights at `beside` ([`Doc::standing`]), the row taken from one of `known` where it can be.

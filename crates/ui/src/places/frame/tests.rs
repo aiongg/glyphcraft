@@ -9,6 +9,8 @@ use craft::ui::testing::input::key_press;
 use egui::{Key, Modifiers, PointerButton, pos2};
 use serde_json::{Value, json};
 
+use super::Places;
+use super::arrange::Beside;
 use crate::places::testing::{choose, drag, element, enter, go, hover, key, masters, press, rect, said, started, steps, window};
 use crate::places::{Place, PlaceCx};
 use crate::testing::TestApp;
@@ -21,6 +23,31 @@ fn every_place_has_its_own_id_and_key() {
             assert!(a.key.is_none() || a.key != b.key, "{} and {}", a.id, b.id);
         }
         assert!(crate::places::def(a.id).is_some());
+    }
+}
+
+/// Whose place the strip shows and moves, by what the sides show. `true` is the second side.
+#[test]
+fn a_linked_side_stands_where_edit_does_and_else_where_the_first_one_does() {
+    let cases = [
+        (("edit", None, true), (false, false)),
+        (("glyphs", None, true), (false, false)),
+        (("glyphs", Some("weights"), true), (false, false)),
+        (("edit", Some("glyphs"), true), (false, false)),
+        (("weights", Some("edit"), true), (true, true)),
+        (("edit", Some("edit"), true), (false, true)),
+        (("glyphs", Some("edit"), false), (false, true)),
+        (("edit", Some("glyphs"), false), (false, true)),
+        (("glyphs", Some("proof"), false), (false, true)),
+    ];
+    let mut places = Places::default();
+    for ((first, second, linked), owners) in cases {
+        places.first.place = first;
+        places.beside(second.map(|id| (id, Beside::Right)));
+        if let Some(setup) = &mut places.window.second {
+            setup.linked = linked;
+        }
+        assert_eq!((places.owner(false), places.owner(true)), owners, "{first} and {second:?}, linked: {linked}");
     }
 }
 

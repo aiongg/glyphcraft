@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 
 use super::stands::carried;
 use super::texts::{At, RECORD, Spot, TextId};
-use super::{Canvas, PlaceCx};
+use super::{Canvas, Edit, Place, PlaceCx, Reads};
 use crate::places::testing::{OPTICAL, chord, found, go, key, masters, optical, press, sides, swipe, two_axes};
 use crate::testing::TestApp;
 
@@ -821,4 +821,50 @@ fn a_label_shows_the_axes_its_own_line_stands_away_on() {
     assert_eq!(shows("Width"), [vec![], vec![75.0]]);
     assert_eq!(shows("Grade"), [vec![], vec![50.0]]);
     assert_eq!(shows("Lean"), [Vec::<f64>::new(), vec![]]);
+}
+
+/// Another font brings its lines while Edit does not show, and nothing of the one before is lost for it.
+#[test]
+fn the_lines_of_a_font_are_there_before_edit_shows() {
+    fn read(t: &mut TestApp, edit: &mut Edit) -> u64 {
+        pass(t, |cx| {
+            let doc = Rc::clone(&cx.view.doc);
+            let open: Vec<u64> = cx.app.session.documents().iter().map(|doc| doc.id).collect();
+            edit.read(&doc, &Reads { open: &open, settings: cx.app.session.settings(), languages: None, weight: cx.view.weight() });
+            doc.id
+        })
+    }
+    let mut t = crate::places::testing::started();
+    let mut edit = Edit::default();
+    let first = read(&mut t, &mut edit);
+    assert!(!edit.canvas.stack.mine().is_empty() && !edit.stays(), "nobody saw them yet");
+    pass(&mut t, |cx| {
+        edit.begin(cx);
+        let (id, doc) = (edit.canvas.stack.mine()[0].id, Rc::clone(&cx.view.doc));
+        edit.canvas.write(id, cx, |text| assert!(text.replace(0..text.items.len(), doc.items("ohn", 9))));
+        edit.canvas.hold(Spot { text: id, item: 1, nth: 0 }, cx);
+    });
+    let (texts, line) = (edit.canvas.stack.kept(), edit.canvas.stack.mine()[0].id);
+    assert!(edit.stays() && read(&mut t, &mut edit) == first && edit.canvas.stack.mine()[0].id == line, "the font it has");
+
+    let other = glyphcraft_model::Font::clone(&optical().active().unwrap().font);
+    t.app.session.add_document(other, None).unwrap();
+    let second = read(&mut t, &mut edit);
+    assert!(second != first && edit.font == Some(second) && edit.canvas.held().is_none());
+    assert!(edit.canvas.stack.get(line).is_none() && edit.canvas.stack.kept() != texts);
+    assert!(edit.work().iter().all(|(part, _)| *part != "edit.texts"), "what nobody saw is no work");
+    assert_eq!(edit.left.iter().map(|left| (left.font, left.kept.clone())).collect::<Vec<_>>(), [(first, texts.clone())]);
+
+    // Back again before that one showed.
+    t.ok("engine.execute", json!({"command": "document.activate", "params": {"index": 0}}));
+    assert_eq!(read(&mut t, &mut edit), first);
+    assert!(edit.canvas.stack.kept() == texts && edit.left.is_empty());
+    t.ok("engine.execute", json!({"command": "document.activate", "params": {"index": 1}}));
+    read(&mut t, &mut edit);
+    assert_eq!(edit.left.iter().map(|left| (left.font, left.kept.clone())).collect::<Vec<_>>(), [(first, texts.clone())]);
+    t.ok("engine.execute", json!({"command": "document.activate", "params": {"index": 0}}));
+    read(&mut t, &mut edit);
+    pass(&mut t, |cx| edit.begin(cx));
+    let held = edit.canvas.held().map(|(_, letter)| Arc::clone(&letter.name));
+    assert_eq!((edit.canvas.stack.kept(), held.as_deref()), (texts, Some("h")), "the letter that was held there");
 }

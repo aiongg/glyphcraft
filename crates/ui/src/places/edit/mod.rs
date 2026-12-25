@@ -98,7 +98,7 @@ use super::shared::store::{Lacks, View};
 use super::shared::weights::Weight;
 use super::shared::words::Words;
 use super::tokens::{Look, font, gap, size};
-use super::{Place, PlaceCx, PlaceDef, Press, Why};
+use super::{Place, PlaceCx, PlaceDef, Press, Reads, Why};
 use crate::app::catalog::SELECT_TOOL;
 use crate::app::timing::time;
 use crate::canvas::color::swatch;
@@ -374,6 +374,16 @@ pub struct Canvas {
 }
 
 impl Canvas {
+    /// The texts of the font `font` as they are left while another one shows.
+    fn leave(&self, font: u64) -> Left {
+        let stack = &self.stack;
+        let (texts, made, changed) = (stack.saved(), stack.made(), stack.noted().is_some());
+        let eye = self.before.map_or(self.eye, |(eye, _)| eye);
+        let place = |spot: Spot| Some((stack.texts().position(|text| text.id == spot.text)?, spot));
+        let held = self.held.and_then(place).or_else(|| self.before.and_then(|(_, held)| held).and_then(place));
+        Left { font, texts, kept: stack.kept(), known: stack.known.clone(), changed, made, eye, fitted: self.fitted, held }
+    }
+
     /// The held letter and its line. Kern's gap hangs on it ([`Line::gap_of`]), and so does the letter open for drawing.
     pub fn held(&self) -> Option<(&Line, &Letter)> {
         let (line, letter) = self.laid.find(self.held?)?;
@@ -1960,6 +1970,14 @@ struct Left {
     held: Option<(usize, Spot)>,
 }
 
+/// The texts of a font that came and did not show yet ([`Edit::bring`]).
+struct Arrives {
+    /// The letter one held in the font one comes from.
+    told: Option<Arc<str>>,
+    /// How this font was left the last time.
+    left: Option<Left>,
+}
+
 /// The room of a letter on the canvas: its advance, as high as its line.
 fn letter_area(line: &Line, letter: &Letter) -> Area {
     let x = |x: f64| line.left + x * line.scale;
@@ -2033,8 +2051,12 @@ pub struct Edit {
     text_panel: words::Panel,
     /// The panel Preview.
     preview: preview::Preview,
-    /// The font the texts are of.
+    /// The font the texts are of ([`Edit::bring`]).
     font: Option<u64>,
+    /// They were not shown yet since that font came.
+    arrives: Option<Arrives>,
+    /// Texts were shown here once.
+    shown: bool,
     left: Vec<Left>,
     /// Where the button went down and what was there, until it comes up or the change behind it is an undo step.
     pressed: Option<(Pos2, Option<Hit>)>,
@@ -2068,6 +2090,8 @@ impl Default for Edit {
             text_panel: words::Panel::default(),
             preview: preview::Preview::default(),
             font: None,
+            arrives: None,
+            shown: false,
             left: Vec::new(),
             pressed: None,
             waits: Vec::new(),
@@ -2169,41 +2193,41 @@ impl Edit {
         self.tool(|tool, canvas| tool.take(button, canvas, cx));
     }
 
-    /// The texts of a font that was opened: its own, else a word it has, never those of another font. One that showed before
-    /// is as it was left.
-    fn begin(&mut self, cx: &mut PlaceCx<'_>) {
-        let doc = Rc::clone(&cx.view.doc);
-        if self.font == Some(doc.id) {
-            return;
-        }
-        let told = self.canvas.told.take().map(|(glyph, ..)| glyph);
-        if let Some(before) = self.font {
-            let stack = &self.canvas.stack;
-            let (texts, made, changed) = (stack.saved(), stack.made(), stack.noted().is_some());
-            let open: Vec<u64> = cx.old_window().session.documents().iter().map(|doc| doc.id).collect();
-            self.left.retain(|left| left.font != before && open.contains(&left.font));
-            if open.contains(&before) {
-                let eye = self.canvas.before.map_or(self.canvas.eye, |(eye, _)| eye);
-                let place = |spot: Spot| Some((stack.texts().position(|text| text.id == spot.text)?, spot));
-                let held = self.canvas.held.and_then(place).or_else(|| self.canvas.before.and_then(|(_, held)| held).and_then(place));
-                let (kept, known) = (stack.kept(), stack.known.clone());
-                self.left.push(Left { font: before, texts, kept, known, changed, made, eye, fitted: self.canvas.fitted, held });
+    /// The texts of the font `doc` that was opened: its own, else a word it has, never those of another font. Those of one that
+    /// showed before are as they were left. This much is made of the font alone. What needs the texts laid out follows when
+    /// they show ([`Edit::begin`]). Until then nobody saw them, and they may be brought again.
+    fn bring(&mut self, doc: &Rc<Doc>, with: &Reads<'_>) {
+        let waits = self.arrives.take();
+        let told = match &waits {
+            Some(waits) => waits.told.clone(),
+            None => self.canvas.told.take().map(|(glyph, ..)| glyph),
+        };
+        if let Some(before) = self.font.filter(|before| *before != doc.id) {
+            self.left.retain(|left| left.font != before && with.open.contains(&left.font));
+            if with.open.contains(&before) {
+                let known = self.canvas.stack.known.clone();
+                match waits {
+                    None => self.left.push(self.canvas.leave(before)),
+                    Some(Arrives { left: Some(left), .. }) => self.left.push(Left { known, ..left }),
+                    // It never showed: it opens as for the first time.
+                    Some(Arrives { left: None, .. }) => {}
+                }
             }
         }
         self.font = Some(doc.id);
         let own = font_record::get(&doc.font, RECORD).map(|(_, value)| value);
-        let mut canvas = Canvas { eye: self.canvas.eye, ..Canvas::default() };
+        let mut canvas = Canvas { eye: self.canvas.eye, placed: Some(Arc::clone(&doc.font)), ..Canvas::default() };
         let left = self.left.iter().position(|left| left.font == doc.id).map(|at| self.left.remove(at));
         match (&left, &own) {
-            (Some(left), _) if left.made => canvas.stack.read(&left.texts, &doc),
-            (Some(left), _) => canvas.stack.words(&left.texts, &doc),
+            (Some(left), _) if left.made => canvas.stack.read(&left.texts, doc),
+            (Some(left), _) => canvas.stack.words(&left.texts, doc),
             (None, Some(own)) => {
-                canvas.stack.read_own(own, &doc);
-                if canvas.stack.is_given() && canvas.stack.foreign(&doc) {
-                    canvas.stack.read(&Value::Null, &doc);
+                canvas.stack.read_own(own, doc);
+                if canvas.stack.is_given() && canvas.stack.foreign(doc) {
+                    canvas.stack.read(&Value::Null, doc);
                 }
             }
-            (None, None) => canvas.stack.read(&Value::Null, &doc),
+            (None, None) => canvas.stack.read(&Value::Null, doc),
         }
         if let Some(left) = &left {
             canvas.stack.known.clone_from(&left.known);
@@ -2213,14 +2237,33 @@ impl Edit {
         }
         canvas.fresh = left.is_none().then_some(Fresh { size: None, eye: None });
         if canvas.stack.mine().is_empty() {
-            let word = self.words.first(cx);
-            let text = canvas.like(doc.items(&word, MAX_TEXT), cx);
-            canvas.stack.words(&json!({ "texts": [text.saved()] }), &doc);
+            let word = self.words.first_in(doc, with);
+            let text = Text::new(doc.items(&word, MAX_TEXT), with.weight.map(At::of).unwrap_or_default(), FIRST);
+            canvas.stack.words(&json!({ "texts": [text.saved()] }), doc);
             canvas.fresh = Some(Fresh { size: Some(text.size), eye: None });
         }
         // The panel goes on; what stands behind changes with the font (`layers::behind`).
         canvas.layers = std::mem::take(&mut self.canvas.layers);
         self.canvas = canvas;
+        self.arrives = Some(Arrives { told, left });
+    }
+
+    /// Shows the texts of the font for the first time since it came: they are laid out, and the tool takes hold of a letter.
+    fn begin(&mut self, cx: &mut PlaceCx<'_>) {
+        let doc = Rc::clone(&cx.view.doc);
+        let here = self.font == Some(doc.id);
+        if here && self.arrives.is_none() {
+            return;
+        }
+        // The font may have got other letters and texts since it was opened, and the window another weight.
+        if !here || self.arrives.as_ref().is_some_and(|waits| waits.left.is_none()) {
+            let session = &cx.app.session;
+            let open: Vec<u64> = session.documents().iter().map(|doc| doc.id).collect();
+            let with = Reads { open: &open, settings: session.settings(), languages: cx.languages.now(), weight: cx.view.weight() };
+            self.bring(&doc, &with);
+        }
+        let Some(Arrives { told, left }) = self.arrives.take() else { return };
+        self.shown = true;
         // The tool takes hold of its letter, and today's canvas its drawing tool.
         self.canvas.lay(cx);
         let first = self.canvas.laid.lines.iter().find_map(|line| line.spot(line.first()?));
@@ -3080,14 +3123,20 @@ impl Place for Edit {
         }
     }
 
+    fn read(&mut self, doc: &Rc<Doc>, with: &Reads<'_>) {
+        if self.font != Some(doc.id) {
+            self.bring(doc, with);
+        }
+    }
+
     fn stays(&self) -> bool {
-        self.font.is_some()
+        self.shown
     }
 
     /// The texts are given only once they are somebody's.
     fn work(&self) -> Vec<(&'static str, Value)> {
         let mut work: Vec<(&'static str, Value)> = self.tools.iter().flat_map(|tool| tool.work()).collect();
-        if self.font.is_some() && self.canvas.stack.made() {
+        if self.shown && self.arrives.is_none() && self.canvas.stack.made() {
             work.push(("edit.texts", self.canvas.stack.kept()));
         }
         work.push(("edit.own", self.text_panel.own()));

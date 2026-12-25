@@ -21,6 +21,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::ops::{Range, RangeInclusive};
 use std::rc::Rc;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use glyphcraft_model::axes;
 use glyphcraft_textlayout::{Item, PLACEHOLDER, PreviewShaper, Text as Items};
@@ -48,8 +49,15 @@ const MAX_STEPS: usize = 100;
 pub const SIZES: RangeInclusive<f32> = 8.0..=1600.0;
 pub const LEADS: RangeInclusive<f32> = 0.6..=4.0;
 
-/// A text of this canvas, for as long as the font is open. Not written into the font.
-pub type TextId = u32;
+/// A text, and a row of one, for as long as the font is open: neither is written into the font. Each is given once while the
+/// app runs, on whatever canvas and in whatever font, so that what is meant for one that is gone finds no other one.
+pub type TextId = u64;
+pub type RowId = u64;
+
+fn new_id() -> u64 {
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    NEXT.fetch_add(1, Ordering::Relaxed)
+}
 
 /// A letter by what was typed, so that it stays the same one through edits of the font and another layout.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -165,6 +173,9 @@ pub struct Text {
     pub at: At,
     /// What single lines have of their own, by their number.
     pub own: BTreeMap<usize, Own>,
+    /// One for each of its lines, from top to bottom. A line keeps its own wherever it goes: into another text, and back with a
+    /// step that is taken back.
+    pub(super) ids: Vec<RowId>,
     /// Points per em where the view is not zoomed.
     pub size: f32,
     /// Line spacing: 1 is the font's own.
@@ -193,6 +204,7 @@ impl Text {
             items: Items::new(),
             at,
             own: BTreeMap::new(),
+            ids: vec![new_id()],
             size: size.clamp(*SIZES.start(), *SIZES.end()),
             lead: 1.0,
             heights: true,
@@ -226,6 +238,22 @@ impl Text {
         breaks(self.items.items().get(..item.min(self.items.len())).unwrap_or_default())
     }
 
+    /// The name of a line.
+    pub fn row_id(&self, row: usize) -> Option<RowId> {
+        self.ids.get(row).copied()
+    }
+
+    /// The line called `id` now.
+    pub fn row_with(&self, id: RowId) -> Option<usize> {
+        self.ids.iter().position(|row| *row == id)
+    }
+
+    /// Calls every line anew: this text is another one than that it was made from.
+    fn renamed(mut self) -> Text {
+        self.ids.iter_mut().for_each(|id| *id = new_id());
+        self
+    }
+
     /// The place of a line on the axes.
     pub fn at_of(&self, row: usize) -> &At {
         self.own.get(&row).and_then(|own| own.at.as_ref()).unwrap_or(&self.at)
@@ -253,6 +281,9 @@ impl Text {
         }
         self.plain = false;
         if gone != new {
+            let from = (row + 1).min(self.ids.len());
+            let to = (from + gone).min(self.ids.len());
+            self.ids.splice(from..to, std::iter::repeat_with(new_id).take(new));
             let own = std::mem::take(&mut self.own);
             let here = own.get(&row).cloned();
             let stays = own.into_iter().filter(|(at, _)| *at <= row || *at > row + gone);
@@ -267,11 +298,15 @@ impl Text {
     /// The items `range` as a text that looks the same. Its first row keeps what it had of its own.
     fn cut(&self, range: Range<usize>) -> Text {
         let mut text = Text { given: false, ..self.clone() };
-        let own = text.own.get(&text.row_of(range.start)).cloned();
+        let first = text.row_of(range.start);
+        let (own, id) = (text.own.get(&first).cloned(), text.row_id(first));
         let _ = text.replace(range.end..text.items.len(), Vec::new());
         let _ = text.replace(0..range.start, Vec::new());
         text.own.remove(&0);
         text.own.extend(own.map(|own| (0, own)));
+        if let Some((slot, id)) = text.ids.first_mut().zip(id) {
+            *slot = id;
+        }
         text
     }
 
@@ -483,7 +518,6 @@ struct Step {
 pub struct Stack {
     mine: Vec<Rc<Text>>,
     strip: Option<Offer>,
-    made: TextId,
     done: Vec<Step>,
     undone: Vec<Step>,
     /// The text one types in: what is typed there goes on with the last step.
@@ -520,11 +554,6 @@ impl Stack {
 
     pub fn get(&self, id: TextId) -> Option<&Text> {
         self.texts().find(|text| text.id == id)
-    }
-
-    fn name(&mut self) -> TextId {
-        self.made = self.made.wrapping_add(1).max(1);
-        self.made
     }
 
     fn letters(&self) -> usize {
@@ -678,7 +707,7 @@ impl Stack {
             return None;
         }
         self.step(depth);
-        text.id = self.name();
+        text = Text { id: new_id(), ..text.renamed() };
         let id = text.id;
         self.mine.insert(at.unwrap_or(usize::MAX).min(self.mine.len()), Rc::new(text));
         Some(id)
@@ -698,7 +727,7 @@ impl Stack {
         self.step(depth);
         let gone = self.mine.remove(at);
         if self.mine.is_empty() && self.strip.is_none() {
-            let empty = Text { id: self.name(), lead: gone.lead, heights: gone.heights, ..Text::new(Vec::new(), gone.at.clone(), gone.size) };
+            let empty = Text { id: new_id(), lead: gone.lead, heights: gone.heights, ..Text::new(Vec::new(), gone.at.clone(), gone.size) };
             self.mine.push(Rc::new(empty));
         }
         self.texts().take(at + 1).last().map(|text| text.id)
@@ -758,9 +787,9 @@ impl Stack {
         let (chosen, len) = (text.items.selection(), text.items.len());
         self.step(depth);
         let at = self.place(id)?;
-        let new = self.name();
+        let new = new_id();
         if chosen.end == 0 && len > 0 {
-            let mut empty = Text { id: new, given: false, ..text };
+            let mut empty = Text { id: new, given: false, ..text.renamed() };
             let _ = empty.replace(0..len, Vec::new());
             self.mine.insert(at, Rc::new(empty));
             return Some(new);
@@ -768,6 +797,10 @@ impl Stack {
         let mut under = Text { id: new, ..text.cut(chosen.end..len) };
         under.items.set_cursor(0);
         let over = text.cut(0..chosen.start);
+        // The line that was broken goes on over the break, and what stood behind it is a new one.
+        if let Some(first) = under.ids.first_mut().filter(|first| over.ids.contains(&**first)) {
+            *first = new_id();
+        }
         if let Some(slot) = self.mine.get_mut(at) {
             *slot = Rc::new(over);
         }
@@ -798,7 +831,7 @@ impl Stack {
         rows.push(from..len);
         let mut lines: Vec<Rc<Text>> = Vec::with_capacity(rows.len());
         for row in rows {
-            let id = if lines.is_empty() { id } else { self.name() };
+            let id = if lines.is_empty() { id } else { new_id() };
             let mut line = Text { id, ..text.cut(row) };
             line.items.set_cursor(line.items.len().saturating_sub(behind));
             lines.push(Rc::new(line));
@@ -813,11 +846,13 @@ impl Stack {
     /// meet. `None` for the first one.
     pub fn join(&mut self, depth: usize, id: TextId) -> Option<(TextId, usize)> {
         let mut whole = self.beside(id, -1)?.clone();
-        let under = self.get(id)?.items.items().to_vec();
-        let caret = whole.items.len();
+        let (under, rows) = self.get(id).map(|text| (text.items.items().to_vec(), text.ids.clone()))?;
+        let (caret, last) = (whole.items.len(), whole.ids.len());
         if !whole.replace(caret..caret, under) {
             return None;
         }
+        // The first line of the lower one goes on in the last of the upper one, and the others stay what they were.
+        whole.ids.iter_mut().skip(last).zip(rows.into_iter().skip(1)).for_each(|(slot, id)| *slot = id);
         super::typing::wrap(&mut whole);
         whole.items.set_cursor(caret);
         whole.given = false;
@@ -850,7 +885,7 @@ impl Stack {
 
     /// Offers a text under the others, in the place of the one offered last. Returns the letter to hold.
     pub fn offer(&mut self, mut offer: Offer) -> Option<Spot> {
-        offer.text.id = self.name();
+        offer.text = Text { id: new_id(), ..offer.text.renamed() };
         let spot = offer.hold.map(|item| Spot { text: offer.text.id, item, nth: 0 });
         self.strip = Some(offer);
         self.trial = None;
@@ -930,7 +965,15 @@ impl Stack {
         let dress = |text: Rc<Text>| match old.iter().find(|now| now.id == text.id) {
             Some(now) if !Rc::ptr_eq(now, &text) => {
                 let (size, lead) = if measured == Some(text.id) { (text.size, text.lead) } else { (now.size, now.lead) };
-                Rc::new(Text { items: text.items.clone(), own: text.own.clone(), given: text.given, size, lead, ..Text::clone(now) })
+                Rc::new(Text {
+                    items: text.items.clone(),
+                    own: text.own.clone(),
+                    ids: text.ids.clone(),
+                    given: text.given,
+                    size,
+                    lead,
+                    ..Text::clone(now)
+                })
             }
             _ => text,
         };
@@ -1014,10 +1057,10 @@ impl Stack {
 
     /// Takes texts as [`Stack::saved`] gives them: at the first pass over a font. The value is untrusted.
     pub fn read(&mut self, value: &Value, doc: &Doc) {
-        *self = Stack { made: self.made, revision: self.revision + 1, looks: self.looks, known: std::mem::take(&mut self.known), ..Stack::default() };
+        *self = Stack { revision: self.revision + 1, looks: self.looks, known: std::mem::take(&mut self.known), ..Stack::default() };
         for value in value.get("texts").and_then(Value::as_array).into_iter().flatten().take(MAX_TEXTS) {
             if let Some(mut text) = Text::read(value, doc, MAX_LETTERS.saturating_sub(self.letters())) {
-                text.id = self.name();
+                text.id = new_id();
                 self.mine.push(Rc::new(text));
             }
         }

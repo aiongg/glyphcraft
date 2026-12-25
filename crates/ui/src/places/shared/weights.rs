@@ -26,6 +26,15 @@ const SHORT: f64 = 40.0;
 /// named is where the font starts from. The axis the row runs along is named while a weight between the others is held.
 pub type Beside = BTreeMap<String, f64>;
 
+/// A place that a row has in any case ([`of`]).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Held {
+    /// The design value on the axis the row runs along.
+    pub value: f64,
+    /// The master one stands at. Of several at one spot the row shows this one. In a font without axes it is the place.
+    pub master: Option<String>,
+}
+
 /// The place of a row along the axis `along` that goes through `location`.
 pub fn beside(font: &Font, along: Option<usize>, location: &[f64]) -> Beside {
     let Some(origin) = axes::origin(font).or(font.masters.first()) else { return Beside::default() };
@@ -232,8 +241,9 @@ fn scales(font: &Font, along: usize, home: &[f64], beside: &Beside) -> Vec<Scale
     out
 }
 
-/// The row of `font` at `beside`. A font without axes has one weight per master.
-pub fn of(font: &Font, designspace: Option<&Designspace>, beside: &Beside) -> Row {
+/// The row of `font` at `beside`. A font without axes has one weight per master. `held` is in the row whatever else there is,
+/// also past the most weights a row shows and where the masters do not blend: then it is made of none.
+pub fn of(font: &Font, designspace: Option<&Designspace>, beside: &Beside, held: Option<&Held>) -> Row {
     let Some(origin) = axes::origin(font).or(font.masters.first()) else { return Row::default() };
     let axis = font.axes.iter().position(|a| a.tag == "wght").or((!font.axes.is_empty()).then_some(0));
     let Some(axis) = axis else {
@@ -244,7 +254,9 @@ pub fn of(font: &Font, designspace: Option<&Designspace>, beside: &Beside) -> Ro
             along: 0.0,
             blend: vec![(m.id.clone(), 1.0)],
         };
-        let list: Vec<Weight> = font.masters.iter().take(MAX_WEIGHTS).map(one).collect();
+        let mut list: Vec<Weight> = font.masters.iter().take(MAX_WEIGHTS).map(one).collect();
+        let more = held.and_then(|held| font.masters.iter().skip(MAX_WEIGHTS).find(|m| Some(&m.id) == held.master.as_ref()));
+        list.extend(more.map(one));
         let start = font.masters.iter().position(|m| m.id == origin.id).unwrap_or(0).min(list.len().saturating_sub(1));
         let names = list.iter().map(|w| w.name.clone()).collect();
         return Row { weights: spread(list), names, start, along: None, passing: None, scales: Vec::new() };
@@ -319,6 +331,8 @@ pub fn of(font: &Font, designspace: Option<&Designspace>, beside: &Beside) -> Ro
         let name = number(axes::mapping(font, axis).to_user(v));
         list.push(Weight { name, location, drawn: None, along: 0.0, blend: Vec::new() });
     }
+    let stands = stands.or(held.filter(|held| hold(font, &mut list, (axis, &home), held)).map(|held| held.value));
+    let is_held = |w: &Weight| held.is_some_and(|held| w.location.get(axis).is_some_and(|v| (v - held.value).abs() < APART));
     let at = |w: &Weight| w.location.get(axis).copied().unwrap_or_default();
     list.sort_by(|a, b| at(a).total_cmp(&at(b)));
     let (low, high) = (list.first().map_or(0.0, at), list.last().map_or(0.0, at));
@@ -331,7 +345,7 @@ pub fn of(font: &Font, designspace: Option<&Designspace>, beside: &Beside) -> Ro
         };
     }
     // A weight that cannot be made from the masters is not offered.
-    list.retain(|w| !w.blend.is_empty());
+    list.retain(|w| !w.blend.is_empty() || is_held(w));
     let passing = stands.and_then(|v| list.iter().position(|w| (at(w) - v).abs() < APART));
     let start = list.iter().position(|w| w.drawn.as_deref() == Some(origin.id.as_str()));
     let far = |w: &Weight| origin_at.get(axis).map_or(0.0, |v| (at(w) - v).abs());
@@ -343,6 +357,28 @@ pub fn of(font: &Font, designspace: Option<&Designspace>, beside: &Beside) -> Ro
     };
     let names = list.iter().map(called).collect();
     Row { weights: list, names, start, along: Some(axis), passing, scales }
+}
+
+/// Has `list`, a row along `axis` whose further axes are at `home`, stand at `held`. `true` for a weight that came into it.
+fn hold(font: &Font, list: &mut Vec<Weight>, (axis, home): (usize, &[f64]), held: &Held) -> bool {
+    let mut location = home.to_vec();
+    let Some(slot) = location.get_mut(axis) else { return false };
+    *slot = held.value;
+    let there = |at: &[f64]| (0..location.len()).all(|i| (axes::design_value(at, i) - location.get(i).copied().unwrap_or_default()).abs() < APART);
+    let mut masters = font.masters.iter().filter(|m| there(&m.location));
+    let asked = masters.clone().find(|m| Some(&m.id) == held.master.as_ref());
+    if let Some(weight) = list.iter_mut().find(|w| w.location.get(axis).is_some_and(|v| (v - held.value).abs() < APART)) {
+        if let Some(master) = asked.filter(|m| weight.drawn.as_ref() != Some(&m.id)) {
+            (weight.name, weight.drawn) = (font.master_name(master).to_string(), Some(master.id.clone()));
+        }
+        return false;
+    }
+    let master = asked.or_else(|| masters.next());
+    let style = || font.instances.iter().find(|i| i.kind.is_none() && there(&i.location)).map(|i| i.name.clone());
+    let name = style().or_else(|| master.map(|m| font.master_name(m).to_string()));
+    let name = name.unwrap_or_else(|| number(axes::mapping(font, axis).to_user(held.value)));
+    list.push(Weight { name, location, drawn: master.map(|m| m.id.clone()), along: 0.0, blend: Vec::new() });
+    true
 }
 
 /// Whether `name` has the words of `short` in it, one after the other: `Narrow Bold` says `Bold`, `Condensed` does not say

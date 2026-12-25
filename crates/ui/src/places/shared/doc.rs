@@ -8,12 +8,12 @@ use glyphcraft_engine::Session;
 use glyphcraft_engine::interp::Designspace;
 use glyphcraft_engine::interp_cache::SessionInterpExt as _;
 use glyphcraft_engine::spacing_state::SessionSpacingExt as _;
-use glyphcraft_model::{Font, axes};
+use glyphcraft_model::{Axis, Font, Instance, Master, axes};
 use glyphcraft_spacing::kerning::KernIndex;
 use glyphcraft_textlayout::text::{Charmap, Item, parse_prefix};
 
 use super::order::{Kind, Order, blank};
-use super::weights::{self, Beside, Scale, Weight};
+use super::weights::{self, Beside, Held, Row, Scale, Weight};
 use crate::places::tokens::{font, size};
 
 /// Most letters a text of a place has.
@@ -47,12 +47,75 @@ pub struct Doc {
     /// The other axes there are drawings along, with the place of the row on each.
     pub scales: Rc<Vec<Scale>>,
     beside: Beside,
+    /// The place the row has whatever else is there ([`super::rows`]).
+    held: Option<Held>,
     pub order: Rc<Order>,
     pub kerning: Option<Arc<KernIndex>>,
     pub facts: Facts,
     map: Rc<Charmap>,
     /// The window that shows it, whose own font says which characters a name can be written with.
     pub window: OnceCell<egui::Context>,
+}
+
+/// A row of weights, as every state of the font shares it that has the same masters, axes and styles.
+#[derive(Clone)]
+struct Shared {
+    weights: Rc<Vec<Weight>>,
+    start: usize,
+    names: Rc<Vec<String>>,
+    along: Option<usize>,
+    passing: Option<usize>,
+    scales: Rc<Vec<Scale>>,
+}
+
+impl Shared {
+    fn new(row: Row) -> Shared {
+        let Row { weights, names, start, along, passing, scales } = row;
+        Shared { weights: Rc::new(weights), start, names: Rc::new(names), along, passing, scales: Rc::new(scales) }
+    }
+
+    fn of(doc: &Doc) -> Shared {
+        let Doc { weights, start, names, along, passing, scales, .. } = doc;
+        Shared { weights: Rc::clone(weights), start: *start, names: Rc::clone(names), along: *along, passing: *passing, scales: Rc::clone(scales) }
+    }
+}
+
+/// A row of weights by itself, with what it was made from.
+pub struct Made {
+    document: u64,
+    masters: Arc<Vec<Master>>,
+    axes: Arc<Vec<Axis>>,
+    instances: Arc<Vec<Instance>>,
+    beside: Beside,
+    held: Option<Held>,
+    row: Shared,
+}
+
+impl Made {
+    /// The row of the font of `doc` at `beside`, with `held` in it.
+    pub fn new(doc: &Doc, beside: &Beside, held: Option<&Held>, space: Option<&Designspace>) -> Made {
+        let font = &doc.font;
+        Made {
+            document: doc.id,
+            masters: Arc::clone(&font.masters),
+            axes: Arc::clone(&font.axes),
+            instances: Arc::clone(&font.instances),
+            beside: beside.clone(),
+            held: held.cloned(),
+            row: Shared::new(weights::of(font, space, beside, held)),
+        }
+    }
+
+    /// Whether it is what [`Made::new`] makes of the same.
+    pub fn is_of(&self, doc: &Doc, beside: &Beside, held: Option<&Held>) -> bool {
+        let font = &doc.font;
+        self.document == doc.id
+            && self.beside == *beside
+            && self.held.as_ref() == held
+            && Arc::ptr_eq(&self.masters, &font.masters)
+            && Arc::ptr_eq(&self.axes, &font.axes)
+            && Arc::ptr_eq(&self.instances, &font.instances)
+    }
 }
 
 impl Doc {
@@ -74,7 +137,7 @@ impl Doc {
             && Arc::ptr_eq(&o.font, &font)
             && (o.modified, o.can_undo, o.can_redo) == (modified, can_undo, can_redo)
             && o.title == title
-            && o.beside == *beside
+            && o.is_row(beside, None)
         {
             return Some(Rc::clone(o));
         }
@@ -90,13 +153,12 @@ impl Doc {
                 (Rc::new(Order::of(&font, &props, data.as_deref())), Rc::new(Charmap::new(&font)))
             }
         };
-        let same_weights = old.filter(|o| o.beside == *beside && o.has_row_of(&font));
-        let (weights, start, names, (along, passing), scales) = match same_weights {
-            Some(o) => (Rc::clone(&o.weights), o.start, Rc::clone(&o.names), (o.along, o.passing), Rc::clone(&o.scales)),
+        let same_weights = old.filter(|o| o.is_row(beside, None) && o.has_row_of(&font));
+        let Shared { weights, start, names, along, passing, scales } = match same_weights {
+            Some(o) => Shared::of(o),
             None => {
                 let space = (!font.axes.is_empty()).then(|| session.designspace().ok()).flatten();
-                let row = weights::of(&font, space.as_deref(), beside);
-                (Rc::new(row.weights), row.start, Rc::new(row.names), (row.along, row.passing), Rc::new(row.scales))
+                Shared::new(weights::of(&font, space.as_deref(), beside, None))
             }
         };
         let kerning = session.kern_index().ok();
@@ -116,6 +178,7 @@ impl Doc {
             passing,
             scales,
             beside: beside.clone(),
+            held: None,
             order,
             kerning,
             facts,
@@ -135,22 +198,26 @@ impl Doc {
     /// the window. All but the row is shared. The row, and where nothing changed since the whole, is that of one of `known`
     /// which stands there; else it is made in `space`.
     pub fn standing(self: &Rc<Doc>, beside: &Beside, known: &[Rc<Doc>], space: impl FnOnce() -> Option<Arc<Designspace>>) -> Rc<Doc> {
-        if self.beside == *beside {
+        if self.is_row(beside, None) {
             return Rc::clone(self);
         }
-        let there = known.iter().find(|doc| doc.id == self.id && doc.beside == *beside && doc.has_row_of(&self.font));
-        let state = |doc: &Doc| (doc.revision, doc.modified, doc.can_undo, doc.can_redo);
-        if let Some(there) = there.filter(|doc| Arc::ptr_eq(&doc.font, &self.font) && state(doc) == state(self) && doc.title == self.title) {
+        let there = known.iter().find(|doc| doc.id == self.id && doc.is_row(beside, None) && doc.has_row_of(&self.font));
+        if let Some(there) = there.filter(|doc| doc.is_state_of(self)) {
             return Rc::clone(there);
         }
-        let (weights, start, names, (along, passing), scales) = match there {
-            Some(o) => (Rc::clone(&o.weights), o.start, Rc::clone(&o.names), (o.along, o.passing), Rc::clone(&o.scales)),
-            None => {
-                let row = weights::of(&self.font, space().as_deref(), beside);
-                (Rc::new(row.weights), row.start, Rc::new(row.names), (row.along, row.passing), Rc::new(row.scales))
-            }
-        };
-        Rc::new(Doc {
+        let row = there.map_or_else(|| Shared::new(weights::of(&self.font, space().as_deref(), beside, None)), |doc| Shared::of(doc));
+        Rc::new(self.on(row, beside, None))
+    }
+
+    /// The same font with the row `made`, which is one of it ([`Made::is_of`]).
+    pub fn with(&self, made: &Made) -> Doc {
+        self.on(made.row.clone(), &made.beside, made.held.as_ref())
+    }
+
+    /// The same font with another row of weights. All else is shared.
+    fn on(&self, row: Shared, beside: &Beside, held: Option<&Held>) -> Doc {
+        let Shared { weights, start, names, along, passing, scales } = row;
+        Doc {
             id: self.id,
             revision: self.revision,
             font: Arc::clone(&self.font),
@@ -166,11 +233,23 @@ impl Doc {
             passing,
             scales,
             beside: beside.clone(),
+            held: held.cloned(),
             order: Rc::clone(&self.order),
             kerning: self.kerning.clone(),
             map: Rc::clone(&self.map),
             window: self.window.clone(),
-        })
+        }
+    }
+
+    /// Whether its row stands at `beside` and has `held` in it.
+    pub fn is_row(&self, beside: &Beside, held: Option<&Held>) -> bool {
+        self.beside == *beside && self.held.as_ref() == held
+    }
+
+    /// Whether it is the font as `other` has it, whatever row of weights each has.
+    pub fn is_state_of(&self, other: &Doc) -> bool {
+        let state = |doc: &Doc| (doc.id, doc.revision, doc.modified, doc.can_undo, doc.can_redo);
+        state(self) == state(other) && Arc::ptr_eq(&self.font, &other.font) && self.title == other.title
     }
 
     /// Where the row stands that has a weight at `location`, a place on every axis in design units: on the further axes, and on
@@ -206,6 +285,7 @@ impl Doc {
             passing: None,
             scales: Rc::default(),
             beside: Beside::default(),
+            held: None,
             order: Rc::default(),
             kerning: None,
             facts: Facts::default(),
@@ -225,7 +305,7 @@ impl Doc {
 
     /// Whether the row of weights stands at the same place on the other axes as in `other`.
     pub fn stands_as(&self, other: &Doc) -> bool {
-        self.beside == other.beside
+        self.beside == other.beside && self.held == other.held
     }
 
     /// Whether `weight` is the drawing the font starts from, which cannot go.

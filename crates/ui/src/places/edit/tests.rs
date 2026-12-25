@@ -1081,6 +1081,50 @@ fn a_text_is_broken_joined_and_measured_in_steps() {
     assert_eq!(stack.beside(id, -1).map(|text| text.id), Some(empty));
 }
 
+/// What is meant for a line finds that one or none: a name is given once, on whatever canvas, and a line keeps its own when
+/// texts are broken and joined, and with a step that is taken back.
+#[test]
+fn a_line_keeps_its_name_and_no_other_one_gets_it() {
+    let (mut stack, mut other) = (Stack::default(), Stack::default());
+    let new = || Text::new(items("one\ntwo\nthree"), At::default(), 80.0);
+    let (id, there) = (stack.add(0, new(), None).unwrap(), other.add(0, new(), None).unwrap());
+    let rows = |stack: &Stack, id: u64| {
+        let text = stack.get(id).unwrap();
+        (0..text.rows().len()).map(|row| text.row_id(row).unwrap()).collect::<Vec<u64>>()
+    };
+    let all = rows(&stack, id);
+    assert!(id != there && rows(&other, there).iter().all(|row| !all.contains(row)));
+    // Broken inside the second line.
+    stack.caret(id, 5, 5);
+    let under = stack.split(0, id).unwrap();
+    let below = rows(&stack, under);
+    assert_eq!((rows(&stack, id), below[1]), (all[..2].to_vec(), all[2]));
+    assert!(!all.contains(&below[0]));
+    assert_eq!(stack.join(0, under), Some((id, 5)));
+    assert_eq!(rows(&stack, id), all);
+    assert!(stack.undo(0));
+    assert_eq!((rows(&stack, id), rows(&stack, under)), (all[..2].to_vec(), below.clone()));
+    assert!(stack.redo(0) && rows(&stack, id) == all);
+    // Written in: the line in which it was broken stays, and the one that came goes with the step.
+    stack.write(id, 0, |text| assert!(text.replace(1..1, items("\n"))));
+    let text = stack.get(id).unwrap();
+    assert_eq!([all[0], all[1], all[2]].map(|row| text.row_with(row)), [Some(0), Some(2), Some(3)]);
+    let came = text.row_id(1).unwrap();
+    assert!(stack.undo(0) && rows(&stack, id) == all);
+    assert_eq!(stack.get(id).unwrap().row_with(came), None);
+    // Rows that become lines of their own, and a copy.
+    let copy = stack.twice(0, id).unwrap();
+    assert!(rows(&stack, copy).iter().all(|row| !all.contains(row)));
+    stack.part(id, 0..13);
+    let parted: Vec<u64> = stack.mine().iter().filter(|text| text.id != copy).flat_map(|text| rows(&stack, text.id)).collect();
+    assert_eq!(parted, all);
+    let mut names: Vec<u64> = stack.mine().iter().flat_map(|text| rows(&stack, text.id).into_iter().chain([text.id])).collect();
+    let many = names.len();
+    names.sort_unstable();
+    names.dedup();
+    assert_eq!(names.len(), many);
+}
+
 /// While the caret stands in a line, Copy, Cut, Delete and Paste are about its text and leave the drawing alone.
 #[test]
 fn the_edit_menu_acts_on_the_text_with_the_caret() {

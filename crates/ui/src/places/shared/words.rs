@@ -21,9 +21,9 @@ use super::doc::{Doc, MAX_TEXT};
 use super::language_list::key_of;
 use super::order::Order;
 use super::scripts::{is_drawn, is_joined_or_wide, main_of, plain_beside, plain_script_of, script_of, word_of};
-use crate::places::PlaceCx;
 use crate::places::kit::panel::{Choice, List};
 use crate::places::proof::texts::story_in;
+use crate::places::{PlaceCx, Reads};
 
 /// The choice that takes the words from the languages the font can set.
 pub const AUTOMATIC: &str = "auto";
@@ -294,6 +294,11 @@ impl Words {
     /// counts. A word stays as long as its letters are drawn, and nothing changes while a change is open.
     pub fn first(&mut self, cx: &PlaceCx<'_>) -> String {
         self.first_of(cx.app.session.settings(), &cx.view.doc, cx.languages.now(), cx.changing())
+    }
+
+    /// [`Words::first`] of a font that was just read, while no change is open.
+    pub fn first_in(&mut self, doc: &Doc, with: &Reads<'_>) -> String {
+        self.first_of(with.settings, doc, with.languages, false)
     }
 
     fn first_of(&mut self, settings: &UserSettings, doc: &Doc, languages: Option<&[String]>, changing: bool) -> String {

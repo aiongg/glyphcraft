@@ -67,11 +67,13 @@ use super::shared::doc::Doc;
 use super::shared::ink::Ink;
 use super::shared::languages::Chosen;
 use super::shared::pan::Move;
+use super::shared::rows::Rows;
 use super::shared::scripts::first_letter;
+use super::shared::stand::Stand;
 use super::shared::store::{Store, View};
 use super::shared::weights::{self, nearest_along};
 use super::tokens::{Look, gap, size};
-use super::{Ask, Focus, Parts, Place, PlaceCx, PlaceDef, Press, Question, Why, def};
+use super::{Ask, Focus, Parts, Place, PlaceCx, PlaceDef, Press, Question, Reads, Why, def};
 use super::{info, moved, used};
 use crate::app::{GlyphCraftApp, Msg, Preview, timing};
 
@@ -256,6 +258,8 @@ pub struct Places {
     /// was in the second slot.
     back: Option<(bool, &'static str)>,
     pub store: Rc<Store>,
+    /// The font at each place that something in the window stands at ([`Places::view_at`]).
+    rows: Rows,
     pub ink: Ink,
     pub search: search::Search,
     /// The window of New Glyph while it is open.
@@ -329,6 +333,7 @@ impl Places {
             before: None,
             back: None,
             store: Rc::default(),
+            rows: Rows::default(),
             ink: Ink::default(),
             search: Default::default(),
             new_glyph: None,
@@ -441,6 +446,23 @@ impl Places {
     /// [`Places::doc_of`] for the side that has the keys, whose letter and weight are those of [`Places::active`].
     pub(in crate::places) fn active_doc(&self) -> Option<&Rc<Doc>> {
         self.doc_of(self.on_second && self.second.is_some())
+    }
+
+    /// The font at any place on its axes ([`Rows::view`]). `None` while none is open.
+    pub fn view_at(&self, app: &mut GlyphCraftApp, stand: &Stand) -> Option<View> {
+        let session = RefCell::new(&mut app.session);
+        Some(self.rows.view(self.doc.as_ref()?, &self.store, stand, || session.borrow_mut().designspace().ok()))
+    }
+
+    /// The side whose place counts for what shows on a side, `true` for the second. A side that shows Edit has its own, that of
+    /// a line. Another one that is linked has none: it stands where the other side does if that shows Edit, else where the first
+    /// one does. A side that shows nowhere for the moment (`Arrangement::bare`) counts as well, so that nothing changes hands
+    /// when it is hidden.
+    pub fn owner(&self, second: bool) -> bool {
+        let edits = |slot: &Slot| slot.place == super::edit::DEF.id;
+        let Some(beside) = &self.second else { return false };
+        let (own, other) = if second { (beside, &self.first) } else { (&self.first, beside) };
+        if !self.linked() || edits(own) { second } else { edits(other) && !second }
     }
 
     /// A second side that is not linked gets a row of its own, which begins where that of the first one stands. One that is
@@ -848,6 +870,7 @@ impl Places {
                 view,
                 focus: &mut focus,
                 ink,
+                rows: &self.rows,
                 languages: &mut self.languages,
                 active,
                 other,
@@ -1061,6 +1084,16 @@ impl Places {
         }
         self.apart = own.map(|(own, _)| own);
         self.part_rows();
+        self.bring(app, &doc);
+    }
+
+    /// Has every place go over to the font that was read, those that don't show too ([`Place::read`]).
+    fn bring(&mut self, app: &GlyphCraftApp, doc: &Rc<Doc>) {
+        let open: Vec<u64> = app.session.documents().iter().map(|doc| doc.id).collect();
+        let with = Reads { open: &open, settings: app.session.settings(), languages: self.languages.now(), weight: doc.weights.get(doc.start) };
+        for slot in std::iter::once(&mut self.first).chain(&mut self.second) {
+            slot.made.values_mut().for_each(|place| place.read(doc, &with));
+        }
     }
 
     /// The slot whose weight the first row follows: the one that has the keys, where both have that row.

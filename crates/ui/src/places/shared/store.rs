@@ -144,11 +144,13 @@ impl Kept {
 }
 
 fn key(weight: &Weight) -> At {
-    match &weight.drawn {
-        // Fonts without axes tell their masters apart by id.
-        Some(id) if weight.location.is_empty() => id.bytes().map(u64::from).collect(),
-        _ => weight.location.iter().map(|v| v.to_bits()).collect(),
-    }
+    key_at(&weight.location, weight.drawn.as_deref())
+}
+
+/// What a letter at `location` is kept by. One a master draws goes by its id too: a font without axes, and one with two
+/// masters at one spot, tell them apart by nothing else.
+fn key_at(location: &[f64], drawn: Option<&str>) -> At {
+    location.iter().map(|v| v.to_bits()).chain(drawn.into_iter().flat_map(str::bytes).map(u64::from)).collect()
 }
 
 /// `glyph` and every glyph it is made of, in any of its layers, into `out`; `depth` is 0 for the glyph itself.
@@ -272,7 +274,7 @@ impl Store {
             _ => Drawn { lacks, ..made.unwrap_or_else(|| Drawn::new(BezPath::new(), 0.0)) },
         };
         let drawn = Rc::new(drawn);
-        let at = location.iter().map(|v| v.to_bits()).collect();
+        let at = key_at(location, master.as_deref());
         let mut kept = self.kept.borrow_mut();
         if kept.len() > MAX_KEPT {
             kept.clear();

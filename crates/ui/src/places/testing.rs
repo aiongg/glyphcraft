@@ -7,7 +7,7 @@ use std::sync::Arc;
 use craft::host::{Host, ScriptedFiles};
 use egui::{CursorIcon, Event, Key, Modifiers, MouseWheelSource, MouseWheelUnit, PointerButton, Pos2, Rect, TouchPhase, Vec2, pos2, vec2};
 use glyphcraft_engine::Session;
-use glyphcraft_model::{Axis, Font, Instance, Layer};
+use glyphcraft_model::{Axis, Font, Instance, Layer, Master};
 use serde_json::{Value, json};
 
 use crate::app::APP;
@@ -140,6 +140,39 @@ pub fn optical() -> Session {
 /// The left side and the width of n and the kerning of n and o at each master of [`optical`].
 pub const OPTICAL: [(f64, f64, f64); 6] =
     [(50.0, 480.0, -10.0), (51.0, 540.0, -20.0), (56.0, 520.0, -30.0), (57.0, 580.0, -40.0), (42.0, 440.0, -50.0), (43.0, 500.0, -60.0)];
+
+/// A font with the axes `axes` and a master at each of `places`, called `m0`, `m1` …; it starts from the first. The left side
+/// of n and its width are others in every drawing ([`n_at`]).
+pub fn font_at(axes: &[&str], places: &[&[f64]]) -> Session {
+    let mut s = Session::with_document();
+    s.execute("path.addRectangle", &json!({"glyph": "n", "x": 0, "y": 0, "width": 400, "height": 500})).unwrap();
+    s.execute("glyph.setUnicodes", &json!({"glyphs": ["n"], "unicodes": ["006E"]})).unwrap();
+    s.edit("masters", |font| {
+        font.axes = Arc::new(axes.iter().map(|tag| Axis { name: (*tag).into(), tag: (*tag).into(), ..Axis::default() }).collect());
+        let one = font.default_master()?.clone();
+        let named = |(i, at): (usize, &&[f64])| Master { id: format!("m{i}"), name: format!("M{i}"), location: at.to_vec(), ..one.clone() };
+        font.masters = Arc::new(places.iter().enumerate().map(named).collect());
+        let names: Vec<String> = font.glyphs.iter().map(|g| g.name.clone()).collect();
+        for name in names {
+            let mut g = font.glyph_mut(&name)?;
+            let Some(drawn) = g.layer(&one.id).cloned() else { continue };
+            g.layers = (0..places.len()).map(|i| Layer { id: format!("m{i}"), master: format!("m{i}"), ..drawn.clone() }).collect();
+        }
+        Ok(())
+    })
+    .unwrap();
+    for i in 0..places.len() {
+        let (left, width) = n_at(i);
+        s.execute("spacing.setLeftSidebearing", &json!({"glyphs": ["n"], "layer": format!("m{i}"), "value": left})).unwrap();
+        s.execute("spacing.setWidth", &json!({"glyphs": ["n"], "layer": format!("m{i}"), "value": width})).unwrap();
+    }
+    s
+}
+
+/// The left side and the width of n at the master `i` of [`font_at`].
+pub fn n_at(i: usize) -> (f64, f64) {
+    (10.0 + 2.0 * i as f64, 500.0 + 20.0 * i as f64)
+}
 
 /// A font whose letters are the characters `drawn`, each a box, and `empty`, each with nothing in it.
 pub fn font_of(drawn: &[u32], empty: &[u32]) -> Session {
