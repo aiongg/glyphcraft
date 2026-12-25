@@ -952,8 +952,17 @@ fn drawn() -> Font {
     let right = Guide { orientation: Some("right".into()), filter: Some("case == 3".into()), show_measurement: true, ..guide(-74.0) };
     let locked = Guide { angle_locked: true, extra: future.clone(), ..guide(20.0) };
     Arc::make_mut(&mut f.masters)[0].guides = vec![guide(5.0), right.clone()];
-    let hint = Hint { family: Family::Glyphs, value: plist("{origin = (0, 1); settings = {a = 1;}; type = Corner; name = _corner.x;}") };
-    let note = |width: f64| Annotation { kind: "Text".into(), x: 3.0, y: 4.5, angle: 0.0, text: Some("look".into()), width, extra: future.clone() };
+    let hint = Hint::new(Family::Glyphs, plist("{origin = (0, 1); settings = {a = 1;}; type = Corner; name = _corner.x;}"));
+    let note = |width: f64| Annotation {
+        id: Default::default(),
+        kind: "Text".into(),
+        x: 3.0,
+        y: 4.5,
+        angle: 0.0,
+        text: Some("look".into()),
+        width,
+        extra: future.clone(),
+    };
     let rect = |w: f64| Shape::Path(Path::rect(0.0, 0.0, w, 100.0));
     let mut a = f.glyph_mut("A").unwrap();
     {

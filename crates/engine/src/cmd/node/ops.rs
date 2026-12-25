@@ -141,6 +141,7 @@ fn run_path(path: &Path, run: &[&Segment]) -> Option<Path> {
         nodes.push(path.nodes.get(seg.end)?.clone());
     }
     let mut out = Path::new(false, nodes);
+    out.id = path.id;
     out.info = path.info.clone();
     if out.info.identifier.is_some() {
         out.info.identifier = None;
@@ -571,7 +572,7 @@ pub(in crate::cmd) fn close(path: &Path, merge: bool, step: f64) -> Result<Path,
         let kind = last.kind;
         out.nodes.pop();
         if let Some(f) = out.nodes.first_mut() {
-            f.kind = kind;
+            f.set_kind(kind);
         }
     } else if let Some(f) = out.nodes.first_mut() {
         f.kind = NodeKind::Line;

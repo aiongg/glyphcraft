@@ -15,7 +15,7 @@ use crate::*;
 fn hint(kind: &str) -> Hint {
     let mut d = Dict::new();
     d.insert("type", Value::String(kind.into()));
-    Hint { family: glyphcraft_model::Family::Glyphs, value: Value::Dict(d) }
+    Hint::new(glyphcraft_model::Family::Glyphs, Value::Dict(d))
 }
 
 fn extra_layer(id: &str, master: &str) -> Layer {

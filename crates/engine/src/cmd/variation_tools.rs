@@ -804,8 +804,6 @@ fn add_variation(s: &mut Session, v: &Value) -> Result<Value> {
             }
             Ok(())
         })?;
-        // The steps' edits of the copy are followed from here: the font before the command has no layers for it.
-        s.keep_hints(p.command())?;
         let mut results = Vec::with_capacity(steps.len());
         for (i, step) in steps.iter().enumerate() {
             let command = step.get("command").and_then(Value::as_str).unwrap_or_default();
@@ -822,7 +820,6 @@ fn add_variation(s: &mut Session, v: &Value) -> Result<Value> {
                 EngineError::Cancelled => e,
                 e => failed(e.to_string()),
             })?;
-            s.keep_hints(command).map_err(|e| failed(e.to_string()))?;
             crate::macros::hold_result(s.extensions_mut(), &value).map_err(failed)?;
             results.push(value);
         }
