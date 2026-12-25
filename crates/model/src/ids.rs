@@ -1,9 +1,9 @@
-//! The numbers that tell the axes and styles of an open font apart.
+//! The numbers that tell the axes, metrics, stems, numbers and styles of an open font apart.
 //!
 //! The name of one, its place in the list and its values can all change, and another one can be equal to it. Its number stays,
 //! through every edit and through undo, which brings the lists back as they were. A number belongs to the document and is in no
-//! file: the axes and the styles of a font have the numbers 1, 2, 3 … when it is opened, and a new one gets the next. For the
-//! axes the list itself sees to that ([`crate::Axes`]), for the styles [`Ids`] does.
+//! file: each list of a font has the numbers 1, 2, 3 … when it is opened, and a new entry gets the next. The lists of definitions see
+//! to that themselves ([`crate::Defs`]), for the styles [`Ids`] does.
 //! [`Ids`] keeps count for the document and not for a state of its font, so that a number that was given is never given again, also
 //! not once undo took the axis back that had it.
 //!
@@ -17,7 +17,8 @@ use std::sync::Arc;
 use glyphcraft_geom::variation::MAX_AXES;
 
 use crate::axis_list::{Def, DefId};
-use crate::{Axis, Font, Instance};
+use crate::by_master::{self, OfMasters};
+use crate::{Axis, Defs, Font, Instance, Keyed, Master, MetricDef, MetricValue, NumberDef, StemDef};
 
 /// Which axis of its document one is. The default is that of an axis no document has yet.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -44,6 +45,99 @@ impl Def for Axis {
     }
 }
 
+/// The numbers of the definitions only the masters have values for: type, definition, value, and where font and master have them.
+macro_rules! of_masters {
+    ($(#[$doc:meta])* $id:ident, $def:ident, $value:ty, $defs:ident, $values:ident, $same:expr, $edited:expr) => {
+        $(#[$doc])*
+        #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+        pub struct $id(u32);
+
+        impl DefId for $id {
+            type Def = $def;
+            const MOST: usize = MOST_DEFS;
+            fn number(self) -> u32 {
+                self.0
+            }
+            fn of(number: u32) -> $id {
+                $id(number)
+            }
+        }
+
+        impl Def for $def {
+            type Id = $id;
+            fn id(&self) -> $id {
+                self.id
+            }
+            fn set_id(&mut self, id: $id) {
+                self.id = id;
+            }
+        }
+
+        impl OfMasters for $id {
+            type Value = $value;
+            fn defs(font: &Font) -> &Defs<$def> {
+                &font.$defs
+            }
+            fn defs_mut(font: &mut Font) -> &mut Defs<$def> {
+                &mut font.$defs
+            }
+            fn values(master: &Master) -> &Keyed<$id, $value> {
+                &master.$values
+            }
+            fn values_mut(master: &mut Master) -> &mut Keyed<$id, $value> {
+                &mut master.$values
+            }
+            fn same(one: &$def, other: &$def) -> bool {
+                let same: fn(&$def, &$def) -> bool = $same;
+                same(one, other)
+            }
+            fn edited(one: &$def, other: &$def) -> bool {
+                let edited: fn(&$def, &$def) -> bool = $edited;
+                edited(one, other)
+            }
+        }
+    };
+}
+
+/// How far a list of values is filled up for one that names a definition far beyond the others. The commands make fewer: up to 10,000
+/// numbers, and 256 of each of the others.
+const MOST_DEFS: usize = 16_384;
+
+of_masters!(
+    /// Which metric of its document one is. The default is that of a metric no document has yet.
+    MetricId,
+    MetricDef,
+    MetricValue,
+    metrics,
+    metric_values,
+    |one, other| one.kind == other.kind && one.name == other.name && one.filter == other.filter,
+    |one, other| one.kind == other.kind || one.name.is_some() && one.name == other.name
+);
+
+of_masters!(
+    /// Which stem of its document one is. The default is that of a stem no document has yet.
+    StemId,
+    StemDef,
+    f64,
+    stems,
+    stem_values,
+    // Stems without a name are taken in their order.
+    |one, other| one.name == other.name && (!one.name.is_empty() || one.horizontal == other.horizontal),
+    |one, other| one.horizontal == other.horizontal
+);
+
+of_masters!(
+    /// Which number of its document one is, a value with a name for feature code and metrics keys. The default is that of one no document
+    /// has yet.
+    NumberId,
+    NumberDef,
+    f64,
+    numbers,
+    number_values,
+    |one, other| one.name == other.name,
+    |_, _| true
+);
+
 /// Of how many styles with one name one is looked for ([`Ids::number_state`]).
 const MOST_ALIKE: usize = 64;
 
@@ -54,15 +148,21 @@ pub struct StyleId(u32);
 /// The highest numbers a document gave so far.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Ids {
-    axis: u32,
+    pub(crate) axis: u32,
+    pub(crate) metric: u32,
+    pub(crate) stem: u32,
+    pub(crate) number: u32,
     style: u32,
 }
 
 impl Ids {
-    /// Gives every axis and style of `font` that has no number the next one, and every copy: what is copied brings the number
-    /// of its original along. `before` is the font an edit began with, which tells the original from its copies.
+    /// Gives every axis, metric, stem, number and style of `font` that has no number the next one, and every copy: what is copied brings
+    /// the number of its original along. `before` is the font an edit began with, which tells the original from its copies.
     pub fn number(&mut self, font: &mut Font, before: Option<&Font>) {
         self.number_axes(font, before);
+        number_defs::<MetricId>(&mut self.metric, font, before);
+        number_defs::<StemId>(&mut self.stem, font, before);
+        number_defs::<NumberId>(&mut self.number, font, before);
         number_in(&mut font.instances, before.map(|font| &font.instances), &mut self.style);
     }
 
@@ -82,10 +182,10 @@ impl Ids {
         font.renumber_axes(&again);
     }
 
-    /// `font`, which was read by itself, with its axes numbered as in `states` of the document that counts here. An axis none of
-    /// them has gets a number that was never given, also not to an axis undo took back, so that the font can become a state too.
+    /// `font`, which was read by itself, with its axes, metrics, stems and numbers numbered as in `states` of the document that counts here.
+    /// One none of them has gets a number that was never given, also not to one undo took back, so that the font can become a state too.
     pub fn of_document<'a>(&self, font: &'a Font, states: &[&Font]) -> Cow<'a, Font> {
-        font.with_ids_above(self.axis, states)
+        font.with_ids_above(self, states)
     }
 
     /// Makes `font`, whose axes [`Ids::of_document`] numbered, a state of the document that is `known` as it is now. A style without
@@ -114,17 +214,38 @@ impl Ids {
         self.go_on_past(font);
     }
 
-    /// Counts on from the numbers of `font`, a state of the document: none of them is given to another axis or style.
+    /// Counts on from the numbers of `font`, a state of the document: none of them is given again.
     pub fn go_on_past(&mut self, font: &Font) {
         self.axis = self.axis.max(font.axes.highest()).max(font.highest_axis_named(None));
+        self.metric = self.metric.max(font.metrics.highest()).max(by_master::highest_named::<MetricId>(font));
+        self.stem = self.stem.max(font.stems.highest()).max(by_master::highest_named::<StemId>(font));
+        self.number = self.number.max(font.numbers.highest()).max(by_master::highest_named::<NumberId>(font));
         self.style = font.instances.iter().map(|style| style.style_id.0).fold(self.style, u32::max);
     }
 
     /// Counts on from where `other` is, if that is further.
     pub fn go_on_from(&mut self, other: Ids) {
         self.axis = self.axis.max(other.axis);
+        self.metric = self.metric.max(other.metric);
+        self.stem = self.stem.max(other.stem);
+        self.number = self.number.max(other.number);
         self.style = self.style.max(other.style);
     }
+}
+
+/// What [`Ids::number_axes`] does, for what only the masters have values for. `given` is the highest number the document gave.
+fn number_defs<K: OfMasters>(given: &mut u32, font: &mut Font, before: Option<&Font>) {
+    let first = *given;
+    let named = by_master::highest_named::<K>(font).max(before.map_or(0, |before| K::defs(before).highest()));
+    K::defs_mut(font).count_from(named);
+    *given = first.max(K::defs(font).highest());
+    let Some(before) = before.map(|before| K::defs(before)).filter(|before| !before.shares(K::defs(font))) else { return };
+    let mut again = BTreeMap::new();
+    for def in K::defs(font).iter().filter(|def| def.id().number() <= first && before.place(def.id()).is_none()) {
+        *given = given.saturating_add(1);
+        again.insert(def.id(), K::of(*given));
+    }
+    by_master::renumber(font, &again);
 }
 
 /// Has a number, 0 for none.

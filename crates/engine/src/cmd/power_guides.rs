@@ -990,7 +990,7 @@ fn move_line(s: &mut Session, p: &Params, line: MetricLine) -> Result<Value> {
     let old = line_at(font, master, line, p)?;
     let step = grid(font);
     let y = round_to_grid(y, step);
-    let value = master.metric_values.get(line.metric).copied().unwrap_or_default();
+    let value = master.metric_values.at_place(&font.metrics, line.metric);
     let new = if line.zone { MetricValue { pos: value.pos, over: y - value.pos } } else { MetricValue { pos: y, over: value.over } };
     if !(in_range(y) && in_range(new.pos) && in_range(new.over)) {
         return Err(p.bad(format!("`y` must be within the coordinate limit of {MAX_COORDINATE}")));
@@ -1047,12 +1047,9 @@ fn move_line(s: &mut Session, p: &Params, line: MetricLine) -> Result<Value> {
             moved_nodes += count;
             done.push(name);
         }
-        let m = master_mut(font, &master_id, p)?;
-        if m.metric_values.len() <= line.metric {
-            m.metric_values.resize(line.metric + 1, MetricValue::default());
-        }
-        if let Some(v) = m.metric_values.get_mut(line.metric) {
-            *v = new;
+        let defs = font.metrics.clone();
+        if let Some(def) = defs.get(line.metric) {
+            master_mut(font, &master_id, p)?.metric_values.put(&defs, def.id, new);
         }
         Ok(())
     })?;

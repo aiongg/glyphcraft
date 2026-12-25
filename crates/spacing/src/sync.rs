@@ -12,7 +12,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::{Arc, Weak};
 
 use glyphcraft_model::shown_metrics::italic_entries;
-use glyphcraft_model::{Axes, Font, FontInfo, Glyph, Layer, MAX_COMPONENT_DEPTH, Master, MetricDef, Shape};
+use glyphcraft_model::{Axes, Defs, Font, FontInfo, Glyph, Layer, MAX_COMPONENT_DEPTH, Master, MetricDef, Shape};
 
 use crate::aligned::{alignment_off, derived_field, is_derived_field};
 use crate::eval::{Collect, Ctx, EvalError, LayerBounds, Read, centres_in_width, effective_key};
@@ -182,7 +182,7 @@ pub struct SyncCache {
     info: Option<Arc<FontInfo>>,
     interpolating: bool,
     masters: Option<Arc<Vec<Master>>>,
-    metrics: Option<Arc<Vec<MetricDef>>>,
+    metrics: Option<Defs<MetricDef>>,
     units_per_em: u16,
     /// The font's Disable Automatic Alignment option at the last update.
     alignment_off: bool,
@@ -315,7 +315,7 @@ impl SyncCache {
             // The font's `italicAngle` entries set the angle sidebearings are measured at.
             && self.info.as_ref().is_some_and(|i| Arc::ptr_eq(i, &font.info) || italic_entries(&i.params) == italic_entries(&font.info.params))
             && self.masters.as_ref().is_some_and(|m| Arc::ptr_eq(m, &font.masters))
-            && self.metrics.as_ref().is_some_and(|m| Arc::ptr_eq(m, &font.metrics))
+            && self.metrics.as_ref().is_some_and(|m| m.shares(&font.metrics))
             && self.units_per_em == font.units_per_em
             && self.alignment_off == alignment_off(font);
         if !same {

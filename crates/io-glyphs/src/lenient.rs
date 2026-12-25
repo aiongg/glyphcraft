@@ -203,7 +203,7 @@ fn add_master(font: &mut Font, warnings: &mut Vec<String>) {
         id,
         name: "Regular".into(),
         location: PerAxis::as_read(vec![origin; font.axes.len()]),
-        metric_values: vec![MetricValue::default(); font.metrics.len()],
+        metric_values: font.metrics.at(vec![MetricValue::default(); font.metrics.len()]),
         ..Default::default()
     };
     Arc::make_mut(&mut font.masters).push(master);
@@ -290,7 +290,7 @@ mod tests {
         assert_eq!(font.metric(&font.masters[0], metric::CAP_HEIGHT).map(|v| v.pos), Some(0.0));
         assert!(write(&font).unwrap().contains("capHeight = 9223372036854775808;"));
         let at = font.metrics.iter().position(|d| d.kind == metric::CAP_HEIGHT).unwrap();
-        Arc::make_mut(&mut font.masters)[0].metric_values[at].pos = 650.0;
+        Arc::make_mut(&mut font.masters)[0].metric_values.on_mut(font.metrics[at].id).unwrap().pos = 650.0;
         let out = write(&font).unwrap();
         assert!(out.contains("capHeight = 650;") && !out.contains("capHeight = 9223372036854775808;"), "{out}");
     }
@@ -300,9 +300,9 @@ mod tests {
         let text = "{\n.formatVersion = 3;\nfamilyName = Lenient;\nfontMaster = (\n{\nid = m01;\nmetricValues = (\n{\npos = 800;\n},\n{\npos = 9223372036854775808;\n}\n);\nname = Regular;\n}\n);\nglyphs = (\n);\nmetrics = (\n{\ntype = ascender;\n},\n{\ntype = \"x-height\";\n}\n);\nunitsPerEm = 1000;\nversionMajor = 1;\nversionMinor = 0;\n}\n";
         let (mut font, warnings) = read(text);
         assert!(warnings.len() == 1 && warnings[0].contains("`Regular` has no value for x-height"), "{warnings:?}");
-        assert_eq!(font.masters[0].metric_values[1], MetricValue::default());
+        assert_eq!(font.masters[0].metric_values.on(font.metrics[1].id), Some(&MetricValue::default()));
         assert!(write(&font).unwrap().contains("pos = 9223372036854775808;"));
-        Arc::make_mut(&mut font.masters)[0].metric_values[1].pos = 500.0;
+        Arc::make_mut(&mut font.masters)[0].metric_values.on_mut(font.metrics[1].id).unwrap().pos = 500.0;
         let out = write(&font).unwrap();
         assert!(out.contains("pos = 500;") && out.contains("pos = 800;") && !out.contains("9223372036854775808"), "{out}");
     }
@@ -312,12 +312,11 @@ mod tests {
         let text = "{\n.formatVersion = 3;\nfamilyName = Lenient;\nfontMaster = (\n{\nid = m01;\nmetricValues = (\n{\npos = 800;\n},\n{\npos = 9223372036854775808;\n}\n);\nname = Regular;\n}\n);\nglyphs = (\n);\nmetrics = (\n{\ntype = ascender;\n},\n{\ntype = \"x-height\";\n}\n);\nunitsPerEm = 1000;\nversionMajor = 1;\nversionMinor = 0;\n}\n";
         // Another metric of 0 in its place.
         let (mut font, _) = read(text);
-        Arc::make_mut(&mut font.metrics)[1].kind = metric::BASELINE.into();
+        font.metrics.edit()[1].kind = metric::BASELINE.into();
         assert!(!write(&font).unwrap().contains("9223372036854775808"));
         // The same metrics in another order.
         let (mut font, _) = read(text);
-        Arc::make_mut(&mut font.metrics).swap(0, 1);
-        Arc::make_mut(&mut font.masters)[0].metric_values.swap(0, 1);
+        font.metrics.edit().swap(0, 1);
         let out = write(&font).unwrap();
         let (unset, set) = (out.find("pos = 9223372036854775808;"), out.find("pos = 800;"));
         assert!(unset.is_some() && unset < set, "{out}");

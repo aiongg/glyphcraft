@@ -286,8 +286,7 @@ impl Font {
     /// master's other zones (glyphsLib's `GSFontMaster.alignmentZones`).
     pub fn alignment_zones(&self, master: &Master) -> Vec<AlignmentZone> {
         self.metrics
-            .iter()
-            .zip(master.metric_values.iter())
+            .with(&master.metric_values)
             .filter(|(d, v)| d.kind != metric::ITALIC_ANGLE && v.over != 0.0)
             .map(|(_, v)| AlignmentZone { pos: v.pos, size: v.over })
             .chain(master.zones.iter().copied())
@@ -296,7 +295,7 @@ impl Font {
 
     /// A master's stem widths of one direction, in the order of the font's stem definitions.
     pub fn stem_widths(&self, master: &Master, horizontal: bool) -> Vec<f64> {
-        self.stems.iter().zip(master.stem_values.iter()).filter(|(d, _)| d.horizontal == horizontal).map(|(_, v)| *v).collect()
+        self.stems.with(&master.stem_values).filter(|(d, _)| d.horizontal == horizontal).map(|(_, v)| *v).collect()
     }
 
     /// The master whose list `name`, one of [`crate::HINT_LISTS`], an instance at `master` takes:
@@ -432,7 +431,7 @@ impl Font {
         // absent, and the format's default applies (the editor shows it as zero).
         let defaults = Metrics::defaults(self.source.format, self.units_per_em);
         let pos = |kind: &str, default: f64| {
-            self.metrics.iter().position(|d| d.is_plain(kind)).and_then(|i| master.metric_values.get(i)).map_or(default, |v| v.pos)
+            self.metrics.iter().find(|d| d.is_plain(kind)).and_then(|d| master.metric_values.on(d.id)).map_or(default, |v| v.pos)
         };
         let metrics = Metrics {
             ascender: pos(metric::ASCENDER, defaults.ascender),
@@ -827,8 +826,10 @@ mod tests {
         f.units_per_em = 2000;
         // The definitions stay; the master's list stops after the ascender.
         let i = f.metrics.iter().position(|d| d.kind == metric::ASCENDER).unwrap();
-        Arc::make_mut(&mut f.masters)[0].metric_values.truncate(i + 1);
-        Arc::make_mut(&mut f.masters)[0].metric_values[i].pos = 1500.0;
+        for def in &f.metrics[i + 1..] {
+            Arc::make_mut(&mut f.masters)[0].metric_values.take(def.id);
+        }
+        Arc::make_mut(&mut f.masters)[0].metric_values.on_mut(f.metrics[i].id).unwrap().pos = 1500.0;
         let r = f.resolve(&f.default_target().unwrap()).unwrap();
         assert_eq!((r.metrics.ascender, r.metrics.descender, r.metrics.x_height, r.metrics.cap_height), (1500.0, -200.0, 500.0, 700.0));
         // A UFO means fractions of the em instead.
@@ -836,7 +837,7 @@ mod tests {
         let r = f.resolve(&f.default_target().unwrap()).unwrap();
         assert_eq!((r.metrics.ascender, r.metrics.descender, r.metrics.x_height, r.metrics.cap_height), (1500.0, -400.0, 1000.0, 1400.0));
         // A value of zero that the master states stays zero.
-        Arc::make_mut(&mut f.masters)[0].metric_values[i].pos = 0.0;
+        Arc::make_mut(&mut f.masters)[0].metric_values.on_mut(f.metrics[i].id).unwrap().pos = 0.0;
         assert_eq!(f.resolve(&f.default_target().unwrap()).unwrap().metrics.ascender, 0.0);
     }
 

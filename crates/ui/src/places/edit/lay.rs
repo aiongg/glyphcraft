@@ -12,7 +12,7 @@ use std::sync::Arc;
 use craft::behavior::kurbo::{BezPath, Rect as Area, Shape as _};
 use glyphcraft_engine::cmd::preview_line::Place;
 use glyphcraft_engine::cmd::text_preview_lines::{LineText, LinesAsk, MAX_LINES};
-use glyphcraft_model::metric;
+use glyphcraft_model::{MetricId, metric};
 use glyphcraft_textlayout::shaping::FeatureSetting;
 use glyphcraft_textlayout::strings::{self, Look, Reach, Shown, StringGlyph, StringLine};
 use glyphcraft_textlayout::{Item, PreviewShaper};
@@ -390,9 +390,9 @@ fn is_space(doc: &Doc, put: &Put, name: &str) -> bool {
 fn heights_of(view: &View) -> Vec<f64> {
     let font = &view.doc.font;
     let blend = view.weight().map(|w| w.blend.as_slice()).unwrap_or_default();
-    let of = |i: usize| blend.iter().filter_map(|(id, part)| Some(font.master(id).ok()?.metric_values.get(i)?.pos * part)).sum::<f64>();
-    let plain = font.metrics.iter().enumerate().filter(|(_, d)| d.filter.is_none() && d.kind != metric::ITALIC_ANGLE);
-    plain.map(|(i, _)| of(i)).filter(|y| y.is_finite()).collect()
+    let of = |d: MetricId| blend.iter().filter_map(|(id, part)| Some(font.master(id).ok()?.metric_values.on(d)?.pos * part)).sum::<f64>();
+    let plain = font.metrics.iter().filter(|d| d.filter.is_none() && d.kind != metric::ITALIC_ANGLE);
+    plain.map(|d| of(d.id)).filter(|y| y.is_finite()).collect()
 }
 
 fn feature(text: &str) -> Option<FeatureSetting> {

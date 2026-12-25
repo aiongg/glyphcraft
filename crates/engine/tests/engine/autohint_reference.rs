@@ -30,7 +30,7 @@ fn write_source(path: &FsPath, x: f64, w: f64, i_shapes: Vec<Shape>, only_l: boo
         font.glyph_mut("I")?.layer_mut("m01").unwrap().shapes = i_shapes;
         let master = &mut Arc::make_mut(&mut font.masters)[0];
         // The only zones: the new font's metrics give overshoot zones too, which would overlap these.
-        master.metric_values.iter_mut().for_each(|v| v.over = 0.0);
+        master.metric_values.values_mut().for_each(|v| v.over = 0.0);
         master.zones = vec![AlignmentZone { pos: 0.0, size: -10.0 }, AlignmentZone { pos: 700.0, size: 10.0 }];
         for key in ["postscriptStemSnapH", "postscriptStemSnapV"] {
             master.params.0.push(Param::new(key, parse_value("(80)").unwrap()));

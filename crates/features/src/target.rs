@@ -237,9 +237,9 @@ impl TargetValues for MasterValues<'_> {
     }
 
     fn number_value(&self, name: &str) -> Option<f64> {
-        let index = self.font.numbers.iter().position(|n| n.name == name)?;
+        let number = self.font.numbers.iter().find(|n| n.name == name)?;
         // A master that stores fewer values than the font has names reads zero for the others.
-        let value = self.master.number_values.get(index).copied().unwrap_or(0.0);
+        let value = self.master.number_values.on(number.id).copied().unwrap_or(0.0);
         Some(if value.is_finite() { value } else { 0.0 })
     }
 

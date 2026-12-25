@@ -288,11 +288,22 @@ fn masters_missing_number_values_read_zero() {
     use glyphcraft_model::{Axis, Master, NumberDef};
     let mut font = Font::new("Numbers");
     font.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
-    font.numbers =
-        Arc::new(vec![NumberDef { name: "gap".into(), extra: Default::default() }, NumberDef { name: "kern".into(), extra: Default::default() }]);
+    font.numbers = vec![NumberDef { name: "gap".into(), ..Default::default() }, NumberDef { name: "kern".into(), ..Default::default() }].into();
     font.masters = Arc::new(vec![
-        Master { id: "a".into(), name: "A".into(), location: PerAxis::as_read(vec![100.0]), number_values: vec![10.0], ..Master::default() },
-        Master { id: "b".into(), name: "B".into(), location: PerAxis::as_read(vec![900.0]), number_values: vec![30.0, 4.0], ..Master::default() },
+        Master {
+            id: "a".into(),
+            name: "A".into(),
+            location: PerAxis::as_read(vec![100.0]),
+            number_values: glyphcraft_model::Keyed::as_read(vec![10.0]),
+            ..Master::default()
+        },
+        Master {
+            id: "b".into(),
+            name: "B".into(),
+            location: PerAxis::as_read(vec![900.0]),
+            number_values: glyphcraft_model::Keyed::as_read(vec![30.0, 4.0]),
+            ..Master::default()
+        },
     ]);
     let axes = FeatureAxes::from_font(&font);
     assert_eq!(axes.masters[0].numbers, vec![("gap".to_string(), 10.0), ("kern".to_string(), 0.0)]);

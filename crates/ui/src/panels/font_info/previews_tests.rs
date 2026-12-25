@@ -203,7 +203,7 @@ fn the_expanded_code_is_the_querys() {
 
     app.session
         .edit("gap", |font| {
-            Arc::make_mut(&mut font.masters)[0].number_values = vec![25.0];
+            Arc::make_mut(&mut font.masters)[0].number_values = glyphcraft_model::Keyed::as_read(vec![25.0]);
             Ok(())
         })
         .unwrap();

@@ -42,8 +42,8 @@ use std::sync::Arc;
 
 use glyphcraft_model::plist::{Array, Dict, Layout, Number, Str, Value};
 use glyphcraft_model::{
-    AlignmentZone, Component, Family, Font, FontInfo, Glyph, GlyphTable, Hint, Layer, MAX_COORDINATE, MAX_GLYPHS, Master, MetricDef, MetricValue,
-    Shape, Source, SourceFormat, StemDef, Transform, UPM_RANGE, metric,
+    AlignmentZone, Component, Defs, Family, Font, FontInfo, Glyph, GlyphTable, Hint, Keyed, Layer, MAX_COORDINATE, MAX_GLYPHS, Master, MetricDef,
+    MetricValue, Shape, Source, SourceFormat, StemDef, Transform, UPM_RANGE, metric,
 };
 use skrifa::outline::OutlinePen;
 use skrifa::raw::ps::encoding::PredefinedEncoding;
@@ -2031,15 +2031,16 @@ pub fn to_font(ps: &PsFont, mut warnings: Vec<String>) -> Result<Decompiled, Dec
         .unwrap_or_else(|| "Regular".into());
 
     let (defs, values, zones) = metrics(ps, &glyphs);
-    let mut master = Master { id: MASTER.into(), name: clean_name(&style), metric_values: values, zones, ..Default::default() };
+    let mut master = Master { id: MASTER.into(), name: clean_name(&style), metric_values: Keyed::as_read(values), zones, ..Default::default() };
     let p = &ps.private;
-    let mut stems = Vec::new();
+    let (mut stems, mut widths) = (Vec::new(), Vec::new());
     for (horizontal, snaps, std) in [(true, &p.stem_snap_h, p.std_hw), (false, &p.stem_snap_v, p.std_vw)] {
         for (i, w) in stem_widths(snaps, std).into_iter().enumerate() {
             stems.push(StemDef { name: format!("{}Stem{i}", if horizontal { 'h' } else { 'v' }), horizontal, ..Default::default() });
-            master.stem_values.push(w);
+            widths.push(w);
         }
     }
+    master.stem_values = Keyed::as_read(widths);
     for (key, v) in [("blueScale", p.blue_scale), ("blueShift", p.blue_shift), ("blueFuzz", p.blue_fuzz)] {
         if let Some(v) = v {
             master.params.set(key, number(v));
@@ -2112,9 +2113,9 @@ pub fn to_font(ps: &PsFont, mut warnings: Vec<String>) -> Result<Decompiled, Dec
         version_major: (thousandths / 1000.0).floor().min(f64::from(u16::MAX)) as u16,
         version_minor: (thousandths % 1000.0) as u16,
         axes: Default::default(),
-        metrics: Arc::new(defs),
-        stems: Arc::new(stems),
-        numbers: Arc::default(),
+        metrics: defs.into(),
+        stems: stems.into(),
+        numbers: Defs::default(),
         masters: Arc::new(vec![master]),
         instances: Arc::default(),
         glyphs: GlyphTable::from_glyphs(glyphs.into_iter().map(Arc::new).collect()),
@@ -2431,7 +2432,7 @@ mod tests {
         let (font, params) = (&d.font, &d.font.info.params);
         assert_eq!((font.version_major, font.version_minor), (2, 0));
         assert_eq!(font.family_name, "Text Bold", "the family name is blank");
-        assert_eq!(font.masters[0].stem_values, [50.0, 40.0, 80.0]);
+        assert_eq!(*font.masters[0].stem_values.in_order(&font.stems), [50.0, 40.0, 80.0]);
         let int = |v: i64| Value::Number(Number::int(v));
         for (key, v) in [("postscriptIsFixedPitch", 1), ("underlinePosition", -120), ("underlineThickness", 60), ("postscriptForceBold", 1)] {
             assert_eq!(params.get(key), Some(&int(v)), "{key}");

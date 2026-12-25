@@ -195,7 +195,7 @@ fn check_holds_every_limit() {
         let m = f.masters[0].clone();
         Arc::make_mut(&mut f.masters).push(m);
     }));
-    assert!(broken(&|f| Arc::make_mut(&mut f.masters)[0].metric_values[0].pos = f64::NAN));
+    assert!(broken(&|f| Arc::make_mut(&mut f.masters)[0].metric_values.values_mut().next().unwrap().pos = f64::NAN));
     assert!(broken(&|f| f.glyph_mut("A").unwrap().name = "a\u{0}b".into()));
     assert!(broken(&|f| f.glyph_mut("A").unwrap().unicodes = vec![0xD800]));
     assert!(broken(&|f| f.glyph_mut("A").unwrap().unicodes = vec![u32::MAX]));
@@ -246,8 +246,8 @@ fn check_refuses_numbers_that_are_not_finite_anywhere_in_the_font() {
     };
     let master = |f: &mut Font, edit: &dyn Fn(&mut Master)| edit(&mut Arc::make_mut(&mut f.masters)[0]);
     refused("master location", &|f| master(f, &|m| m.location = PerAxis::as_read(vec![f64::INFINITY])));
-    refused("stem value", &|f| master(f, &|m| m.stem_values = vec![nan]));
-    refused("number value", &|f| master(f, &|m| m.number_values = vec![nan]));
+    refused("stem value", &|f| master(f, &|m| m.stem_values = crate::Keyed::as_read(vec![nan])));
+    refused("number value", &|f| master(f, &|m| m.number_values = crate::Keyed::as_read(vec![nan])));
     refused("zone", &|f| master(f, &|m| m.zones = vec![AlignmentZone { pos: 0.0, size: nan }]));
     refused("global guide", &|f| master(f, &|m| m.guides = vec![Guide { angle: nan, ..Default::default() }]));
     let axis = |a: Axis| move |f: &mut Font| f.axes = vec![a.clone()].into();

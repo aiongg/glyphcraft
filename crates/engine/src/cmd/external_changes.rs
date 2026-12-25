@@ -602,7 +602,7 @@ fn part_differs(a: &Font, b: &Font, part: &str) -> bool {
                 || ne(&a.info, &b.info) && !crate::font_record::same_but_notes(&a.info, &b.info)
         }
         "axes" => a.axes != b.axes,
-        "masters" => ne(&a.masters, &b.masters) || ne(&a.metrics, &b.metrics) || ne(&a.stems, &b.stems) || ne(&a.numbers, &b.numbers),
+        "masters" => ne(&a.masters, &b.masters) || a.metrics != b.metrics || a.stems != b.stems || a.numbers != b.numbers,
         "instances" => ne(&a.instances, &b.instances),
         "kerning" => ne(&a.kerning, &b.kerning),
         "features" => ne(&a.features, &b.features),

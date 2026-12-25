@@ -345,8 +345,8 @@ fn the_variable_tab_checks_variable_feature_code_at_every_master() {
 
     // A number value the second master lacks reads 0 there, where the token divides by it.
     s.edit("Numbers", |font| {
-        std::sync::Arc::make_mut(&mut font.numbers).push(glyphcraft_model::NumberDef { name: "shift".into(), ..Default::default() });
-        std::sync::Arc::make_mut(&mut font.masters)[0].number_values = vec![2.0];
+        font.numbers.edit().push(glyphcraft_model::NumberDef { name: "shift".into(), ..Default::default() });
+        std::sync::Arc::make_mut(&mut font.masters)[0].number_values = glyphcraft_model::Keyed::as_read(vec![2.0]);
         Ok(())
     })
     .unwrap();

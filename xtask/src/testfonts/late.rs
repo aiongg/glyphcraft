@@ -72,12 +72,13 @@ fn t1_font(family: &str, masters: &[(&str, &str, f64)]) -> (Font, Vec<Style>) {
     let axes: &[(&str, &str)] = if masters.len() > 1 { &[("Weight", "wght")] } else { &[] };
     let specs: Vec<_> = masters.iter().map(|(id, name, w)| m(id, name, &if masters.len() > 1 { vec![*w] } else { vec![] }, *w)).collect();
     let (mut f, styles) = font(family, axes, &specs);
-    f.stems = Arc::new(vec![
+    f.stems = vec![
         StemDef { name: "lc".into(), horizontal: true, ..Default::default() },
         StemDef { name: "lc".into(), horizontal: false, ..Default::default() },
-    ]);
+    ]
+    .into();
     for (mm, s) in Arc::make_mut(&mut f.masters).iter_mut().zip(&styles) {
-        mm.stem_values = vec![s.bar, s.stem];
+        mm.stem_values = f.stems.at([s.bar, s.stem]);
     }
     add_letter(&mut f, &styles, "space", &[0x20]);
     for n in ["H", "I", "L", "O", "P", "n", "m", "o", "e", "eight"] {
@@ -186,21 +187,16 @@ fn t4() -> Built {
 
 fn t5() -> Built {
     let (mut f, _) = t1_font("FC Ten T5", &[("m01", "Regular", 400.0)]);
-    let stems = Arc::make_mut(&mut f.stems);
-    for i in 2..=13 {
-        stems.push(StemDef { name: format!("v{i}"), ..Default::default() });
-    }
-    let metrics = Arc::make_mut(&mut f.metrics);
+    f.stems.edit().extend((2..=13).map(|i| StemDef { name: format!("v{i}"), ..Default::default() }));
     let extra = [300.0, 380.0, 560.0, 620.0, 660.0];
-    for p in extra {
-        metrics.push(MetricDef { kind: String::new(), name: Some(format!("zone {p}")), filter: None, extra: Default::default() });
-    }
+    f.metrics.edit().extend(extra.map(|p| MetricDef { name: Some(format!("zone {p}")), ..MetricDef::new("") }));
     for mm in Arc::make_mut(&mut f.masters).iter_mut() {
-        for i in 2..=13 {
-            mm.stem_values.push(60.0 + 4.0 * f64::from(i));
+        // Both lists begin with what the font had before.
+        for (def, i) in f.stems.iter().rev().zip((2..=13).rev()) {
+            mm.stem_values.set(def.id, 60.0 + 4.0 * f64::from(i));
         }
-        for p in extra {
-            mm.metric_values.push(MetricValue { pos: p, over: 10.0 });
+        for (def, pos) in f.metrics.iter().rev().zip(extra.into_iter().rev()) {
+            mm.metric_values.set(def.id, MetricValue { pos, over: 10.0 });
         }
     }
     Built::font("m10-T5.glyphs", "M10 § 8", "T5 limits", f)

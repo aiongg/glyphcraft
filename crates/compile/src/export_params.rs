@@ -276,8 +276,8 @@ pub(crate) fn fixed_pitch(font: Option<&Font>, resolved: &mut Resolved, warnings
         return;
     }
     let number = font.and_then(|f| {
-        let index = f.numbers.iter().position(|n| n.name == MONOSPACE_NUMBER)?;
-        f.master(&resolved.master).ok()?.number_values.get(index).copied()
+        let number = f.numbers.iter().find(|n| n.name == MONOSPACE_NUMBER)?;
+        f.master(&resolved.master).ok()?.number_values.on(number.id).copied()
     });
     let space = || resolved.glyphs.iter().find(|g| g.name == "space").map(|g| g.width);
     let Some(width) = number.filter(|w| *w > 0.0).or_else(space) else {
