@@ -23,4 +23,15 @@ mod state;
 pub mod tabs;
 pub mod texts;
 
+#[cfg(test)]
+mod carry_tests;
+#[cfg(test)]
+mod random_tests;
+#[cfg(test)]
+mod state_tests;
+#[cfg(test)]
+mod testing;
+#[cfg(test)]
+mod texts_tests;
+
 pub use state::{Action, Change, Desk, DocId, DocState, Facts, Layout, Second, Shown, State, reduce};

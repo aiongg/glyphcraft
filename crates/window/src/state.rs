@@ -72,7 +72,7 @@ impl Desk {
         &self.at
     }
 
-    /// The number of the going there: somebody who goes elsewhere and back gets another one. A place that is carried along with
+    /// The number of the going there: each has another one, also of somebody who goes elsewhere and back. A place that is carried along with
     /// a change of the font keeps it.
     pub fn visit(&self) -> u64 {
         self.visit
@@ -86,6 +86,27 @@ impl Desk {
     /// A person picked this one letter here, so that Edit opens it when one goes there by the bar.
     pub fn picked(&self) -> bool {
         self.picked
+    }
+
+    /// Stands and shows the letter as the line in use does. Whether it stands elsewhere now.
+    fn follow_line(&mut self) -> bool {
+        let Some(edit) = self.edit.clone() else { return false };
+        // What Edit holds is no pick of the screen after it.
+        self.picked = false;
+        if let Some(letter) = edit.letter() {
+            self.glyph = Arc::clone(letter);
+        }
+        let elsewhere = edit.stand().filter(|at| **at != self.at);
+        if let Some(at) = elsewhere {
+            self.at = at.clone();
+        }
+        elsewhere.is_some()
+    }
+
+    /// Somebody led the line in use somewhere, which is the going `visit`.
+    fn go_with_line(&mut self, visit: u64) {
+        self.follow_line();
+        self.visit = visit;
     }
 
     /// What Edit has here, also while another screen shows. `None` before Edit showed in this font.
@@ -131,7 +152,7 @@ impl State {
         self.docs.get(&doc)
     }
 
-    /// The number the next text, tab or going to a place gets. An action that makes a text or a tab gives it this one.
+    /// The number the next text, tab or going to a place gets.
     pub fn next_id(&self) -> u64 {
         self.ids.next()
     }
@@ -172,11 +193,14 @@ pub enum Action {
     },
     /// The Edit of the second side goes on in the first one, which has none.
     EditGoesOver,
-    /// A side goes to a place on the axes. In Edit a line does ([`EditAct::Move`]).
+    /// A side goes to a place on the axes, also to where it stands: that counts as well ([`Desk::visit`]). In Edit a line does
+    /// ([`EditAct::Move`]).
     Go {
         doc: DocId,
         second: Second,
         to: Stand,
+        /// The number of this going, where who goes has to know it before: one from [`State::next_id`] on.
+        visit: Option<u64>,
     },
     /// A side that shows another screen than Edit shows a letter. `one`: a person picked this one.
     Glyph {
@@ -237,7 +261,9 @@ impl State {
                 let desk = Desk { at: Stand::home(font), visit: ids.give(), glyph: Arc::clone(first), picked: false, edit: None };
                 let other = Desk { visit: ids.give(), ..desk.clone() };
                 let (tabs, passed) = (Shared::new(Tabs::new(font)), Shared::new(Passed::new(font)));
-                docs.insert(*doc, DocState { desks: [desk, other], tabs, passed });
+                let mut new = DocState { desks: [desk, other], tabs, passed };
+                new.follow(layout, ids, true);
+                docs.insert(*doc, new);
             }
             Action::Closed { doc } => {
                 docs.remove(doc);
@@ -267,13 +293,13 @@ impl State {
                     doc.follow(layout, ids, true);
                 }
             }
-            Action::Go { doc, second, to } => {
+            Action::Go { doc, second, to, visit } => {
                 let (Some(doc), Some(font)) = (docs.get_mut(doc), facts.font) else { return };
                 let owner = layout.owner(*second);
                 let to = to.clone().settled(font);
-                let desk = doc.desk_mut(owner);
-                if !layout.edits(owner) && desk.at != to {
-                    (desk.at, desk.visit) = (to, ids.give());
+                if !layout.edits(owner) {
+                    let desk = doc.desk_mut(owner);
+                    (desk.at, desk.visit) = (to, ids.give_as(*visit));
                 }
                 doc.follow(layout, ids, true);
             }
@@ -297,10 +323,18 @@ impl State {
                 let (Some(doc), Some(font)) = (docs.get_mut(doc), facts.font) else { return };
                 let Some(edit) = &mut doc.desk_mut(*second).edit else { return };
                 let before = Shared::clone(edit);
+                let goes = edit.goes(act);
                 Shared::make_mut(edit).act(act, &mut With { ids: &mut *ids, font, font_step: facts.font_step });
                 let passes = edit.went_on(&before);
+                if !layout.edits(*second) {
+                    return;
+                }
+                if let Some(visit) = goes {
+                    let visit = ids.give_as(visit);
+                    doc.desk_mut(*second).go_with_line(visit);
+                }
                 doc.follow(layout, ids, true);
-                if passes && layout.edits(*second) {
+                if passes {
                     doc.pass_letter(layout, *second);
                 }
             }
@@ -323,22 +357,10 @@ impl DocState {
     /// is, and stay as they are when something else takes its place. `went`: somebody went there, and the font did not change.
     fn follow(&mut self, layout: &Layout, ids: &mut Ids, went: bool) {
         for second in [false, true] {
-            if !layout.edits(second) {
-                continue;
-            }
             let desk = self.desk_mut(second);
-            let Some(edit) = desk.edit.clone() else { continue };
-            if let Some(at) = edit.stand().filter(|at| **at != desk.at) {
-                desk.at = at.clone();
-                if went {
-                    desk.visit = ids.give();
-                }
+            if layout.edits(second) && desk.follow_line() && went {
+                desk.visit = ids.give();
             }
-            if let Some(letter) = edit.letter() {
-                desk.glyph = Arc::clone(letter);
-            }
-            // What Edit holds is no pick of the screen after it.
-            desk.picked = false;
         }
         for second in [false, true] {
             let owner = layout.owner(second);
@@ -368,7 +390,8 @@ impl DocState {
     /// Brings all that is of the font in line with it. This is the one place that does.
     fn carry(&mut self, change: &Change, ids: &mut Ids) {
         let (before, after) = (&*change.before, &*change.after);
-        if self.passed.differs(after) {
+        // A drag remembers its text as it was, with the places and the names of the font from before.
+        if self.passed.differs(after) || !(change.open || change.renames.is_empty()) {
             for edit in self.desks.iter_mut().filter_map(|desk| desk.edit.as_mut()) {
                 if edit.texts().dragged().is_some() {
                     Shared::make_mut(edit).settle(&mut With { ids: &mut *ids, font: before, font_step: 0 });

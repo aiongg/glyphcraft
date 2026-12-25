@@ -30,6 +30,12 @@ pub enum Waits {
 }
 
 impl Waits {
+    fn glyph(&self) -> &Arc<str> {
+        match self {
+            Waits::Word { glyph, .. } | Waits::Letter(glyph) | Waits::Itself { glyph, .. } => glyph,
+        }
+    }
+
     fn glyph_mut(&mut self) -> &mut Arc<str> {
         match self {
             Waits::Word { glyph, .. } | Waits::Letter(glyph) | Waits::Itself { glyph, .. } => glyph,
@@ -93,17 +99,19 @@ pub enum EditAct {
         from: f32,
         to: f32,
     },
-    /// A line goes to another place on the axes.
+    /// A line goes to a place on the axes. `visit`: as in [`crate::Action::Go`].
     Move {
         text: TextId,
         row: RowId,
         to: Stand,
+        visit: Option<u64>,
     },
     /// It is on its way there, until one of the next two.
     Drag {
         text: TextId,
         row: RowId,
         to: Stand,
+        visit: Option<u64>,
     },
     EndDrag,
     CancelDrag,
@@ -365,13 +373,13 @@ impl Edit {
             EditAct::Close => self.close(with),
             EditAct::Sweep => self.sweep(with),
             EditAct::Fit { from, to } => self.texts.fit(with, *from, *to),
-            EditAct::Move { text, row, to } if self.has(*text, *row) => {
+            EditAct::Move { text, row, to, .. } if self.has(*text, *row) => {
                 self.work_in(*text);
                 if let Some(row) = self.texts.move_to(with, *text, *row, to.clone()) {
                     self.go_on_in(*text, row, with);
                 }
             }
-            EditAct::Drag { text, row, to } if self.has(*text, *row) => {
+            EditAct::Drag { text, row, to, .. } if self.has(*text, *row) => {
                 self.work_in(*text);
                 self.texts.drag_to(with, *text, *row, to.clone());
             }
@@ -406,6 +414,14 @@ impl Edit {
             EditAct::Wait(waits) => self.waits = Some(waits.clone()),
             EditAct::StopWaiting => {}
             EditAct::Noted { before, now } => self.texts.follow_record(with.font, before, now),
+        }
+    }
+
+    /// The number asked for the going that `act` is; `None` for one that takes no line of these anywhere.
+    pub(crate) fn goes(&self, act: &EditAct) -> Option<Option<u64>> {
+        match act {
+            EditAct::Move { text, row, visit, .. } | EditAct::Drag { text, row, visit, .. } if self.has(*text, *row) => Some(*visit),
+            _ => None,
         }
     }
 
@@ -594,6 +610,6 @@ impl Edit {
     pub(crate) fn drop_gone(&mut self, font: &Font) {
         let has = |name: &Arc<str>| font.glyph(name).is_some();
         self.hand.letter = self.hand.letter.take().filter(has);
-        self.waits = self.waits.take().filter(|waits| has(waits.clone().glyph_mut()));
+        self.waits = self.waits.take().filter(|waits| has(waits.glyph()));
     }
 }

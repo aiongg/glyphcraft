@@ -75,6 +75,12 @@ impl Ids {
         self.0 = self.0.saturating_add(1);
         id
     }
+
+    /// The number `wanted`, which somebody read from [`Ids::next`] on, or the next one where that was given meanwhile.
+    pub(crate) fn give_as(&mut self, wanted: Option<u64>) -> u64 {
+        self.0 = self.0.max(wanted.unwrap_or(0));
+        self.give()
+    }
 }
 
 /// What a change of the texts is made with.

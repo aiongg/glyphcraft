@@ -1,46 +1,33 @@
-//! Where the lines of a [`Stack`] stand on the axes, without a window: what one line does when it is led somewhere, when the font
-//! changes under it, and when a step is taken back.
+//! Where the lines of Edit stand on the axes: what one line does when it is led somewhere, when the font changes under it, and
+//! when a step is taken back.
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 
 use std::sync::Arc;
 
-use glyphcraft_model::{Axis, Font, Master};
+use glyphcraft_model::Font;
 use glyphcraft_textlayout::Item;
 
-use super::texts::{Own, RowId, Stack, Text, TextId};
-use crate::places::shared::stand::Stand;
+use crate::edit::EditAct;
+use crate::stand::Stand;
+use crate::testing::{Window, at, font};
+use crate::texts::{Own, RowId, Text, TextId};
 
-/// A font with these axes and a master at each of `places`, called `m0`, `m1` …; it starts from the first.
-fn font(tags: &[&str], places: &[&[f64]]) -> Arc<Font> {
-    let mut font = Font::new("Lines");
-    font.axes = tags.iter().map(|tag| Axis { name: (*tag).into(), tag: (*tag).into(), ..Axis::default() }).collect();
-    let one = font.masters.first().unwrap().clone();
-    let masters = places.iter().enumerate().map(|(i, at)| Master { id: format!("m{i}"), location: at.to_vec(), ..one.clone() });
-    font.masters = Arc::new(masters.collect());
-    Arc::new(font)
-}
-
-fn at(values: &[f64]) -> Stand {
-    Stand::new(values.to_vec(), None)
-}
-
-/// A canvas over `font` with one line, whose rows stand at `places`: a letter each.
-fn line(font: &Arc<Font>, places: &[&[f64]]) -> (Stack, TextId) {
-    let mut stack = Stack::default();
-    stack.carry(font, false);
+/// Edit over `font` with one line, whose rows stand at `places`: a letter each.
+fn line(font: &Arc<Font>, places: &[&[f64]]) -> (Window, TextId) {
+    let mut window = Window::new(font);
     let mut items = vec![Item::Missing('a'); 2 * places.len() - 1];
     items.iter_mut().skip(1).step_by(2).for_each(|item| *item = Item::LineBreak);
-    let text = Text::new(items, at(places[0]), 80.0).with_own(places.iter().map(|to| Own::new(Some(at(to)), None)));
-    let id = stack.add(0, text, None).unwrap();
-    (stack, id)
+    window.texts(vec![Text::new(items, at(places[0]), 80.0).with_own(places.iter().map(|to| Own::new(Some(at(to)), None)))]);
+    let id = window.text(0);
+    (window, id)
 }
 
-fn places(stack: &Stack, id: TextId) -> Vec<Vec<f64>> {
-    stack.get(id).unwrap().places().map(|at| at.values().to_vec()).collect()
+fn led(text: TextId, row: RowId, to: &[f64]) -> EditAct {
+    EditAct::Move { text, row, to: at(to), visit: None }
 }
 
-fn row(stack: &Stack, id: TextId, row: usize) -> RowId {
-    stack.get(id).unwrap().row_id(row).unwrap()
+fn drag(text: TextId, row: RowId, to: &[f64]) -> EditAct {
+    EditAct::Drag { text, row, to: at(to), visit: None }
 }
 
 /// Rows go together on the axes on which all agree. Where one stands at the place already it is the one to go on with, else the
@@ -57,40 +44,44 @@ fn a_row_goes_alone_where_the_rows_differ_and_with_all_where_they_agree() {
         ("where one stands", [light, bold], 1, bold, [light, bold], 1),
         ("weight, of all", [light, [100.0, 72.0]], 1, [900.0, 72.0], [bold, [900.0, 72.0]], 1),
     ];
-    for (what, before, led, to, after, on) in rows {
-        let (mut stack, id) = line(&font, &[&before[0], &before[1]]);
-        let ids = [0, 1].map(|nth| row(&stack, id, nth));
-        assert_eq!(stack.move_to(id, ids[led], at(&to)), Some(ids[on]), "{what}");
-        assert_eq!(places(&stack, id), after, "{what}");
-        assert!(stack.move_to(id, 0, at(&light)).is_none() && places(&stack, id) == after, "{what}: a row that is gone moves nothing");
+    for (what, before, row, to, after, on) in rows {
+        let (mut window, id) = line(&font, &[&before[0], &before[1]]);
+        let ids = [0, 1].map(|nth| window.row(id, nth));
+        window.edit(led(id, ids[row], &to));
+        assert_eq!((window.places(id), window.canvas().line_in_use()), (after.map(|at| at.to_vec()).to_vec(), Some((id, ids[on]))), "{what}");
+        assert!(!window.edit(led(id, 0, &light)), "{what}: a row that is gone moves nothing");
     }
 }
 
 /// While a value is dragged the row shows it, also over the place of another row, and is still where it was for a save. It moves
-/// once nobody goes on with the drag and no button is down.
+/// when the drag ends, also by whatever the person does next; what the window does by itself lets it go on.
 #[test]
 fn a_drag_shows_the_place_and_moves_the_row_when_it_ends() {
     let font = font(&["wght"], &[&[100.0], &[900.0]]);
     let start: [&[f64]; 3] = [&[100.0], &[400.0], &[700.0]];
-    let saved = |stack: &Stack| stack.kept();
+    let ends = |id: TextId| [EditAct::EndDrag, EditAct::LetGo, EditAct::Step { redo: false }, EditAct::Caret { text: id, anchor: 0, cursor: 0 }];
     for (path, then, on) in
         [(vec![250.0, 400.0, 700.0], start.map(<[f64]>::to_vec), 2), (vec![700.0, 250.0], [vec![250.0], vec![400.0], vec![700.0]], 0)]
     {
-        let (mut stack, id) = line(&font, &start);
-        let (kept, rows) = (saved(&stack), [0, 1, 2].map(|nth| row(&stack, id, nth)));
-        for to in &path {
-            stack.drag_to(id, rows[0], at(&[*to]));
-            assert_eq!(places(&stack, id), [vec![*to], vec![400.0], vec![700.0]]);
-            assert_eq!((saved(&stack), stack.pass_over(false)), (kept.clone(), None), "a pass in which it moved");
-        }
-        assert_eq!(stack.pass_over(true), None, "the pointer rests");
-        assert_eq!(stack.pass_over(false), Some((id, rows[on])), "{path:?}");
-        assert_eq!((places(&stack, id), stack.dragged()), (then.to_vec(), None), "{path:?}");
+        for nth in 0..4 {
+            let (mut window, id) = line(&font, &start);
+            let (kept, rows) = (window.stack().kept(&font), [0, 1, 2].map(|nth| window.row(id, nth)));
+            for to in &path {
+                window.edit(drag(id, rows[0], &[*to]));
+                window.edit(EditAct::LaidOut { held: None, letter: None });
+                assert_eq!(window.places(id), [vec![*to], vec![400.0], vec![700.0]]);
+                assert_eq!((window.stack().kept(&font), window.stack().dragged()), (kept.clone(), Some((id, rows[0]))));
+            }
+            let end = ends(id)[nth].clone();
+            let what = format!("{path:?}, {end:?}");
+            window.edit(end);
+            assert_eq!((window.places(id), window.stack().dragged()), (then.to_vec(), None), "{what}");
+            assert_eq!(window.canvas().line_in_use(), Some((id, rows[on])), "{what}");
 
-        let before = places(&stack, id);
-        stack.drag_to(id, rows[1], at(&[500.0]));
-        stack.cancel_drag();
-        assert_eq!((places(&stack, id), stack.dragged()), (before, None), "given up");
+            window.edit(drag(id, rows[1], &[500.0]));
+            window.edit(EditAct::CancelDrag);
+            assert_eq!((window.places(id), window.stack().dragged()), (then.to_vec(), None), "{what}: given up");
+        }
     }
 }
 
@@ -98,27 +89,27 @@ fn a_drag_shows_the_place_and_moves_the_row_when_it_ends() {
 /// stays when a master passes over it. Undo has every line back where it was, but for one that somebody moved since.
 #[test]
 fn a_line_goes_along_with_its_own_master_and_comes_back_with_undo() {
-    let spots: [&[f64]; 3] = [&[100.0], &[900.0], &[900.0]];
-    let before = font(&["wght"], &spots);
-    let mut stack = Stack::default();
-    stack.carry(&before, false);
-    let mut add = |to: Stand| stack.add(0, Text::new(vec![Item::Missing('a')], to, 80.0), None).unwrap();
-    let [first, second, between] = [Stand::at_master(&before, "m1").unwrap(), Stand::at_master(&before, "m2").unwrap(), at(&[400.0])].map(&mut add);
-    let of = |stack: &Stack| [first, second, between].map(|id| places(stack, id)[0][0]);
+    let before = font(&["wght"], &[&[100.0], &[900.0], &[900.0]]);
+    let mut window = Window::new(&before);
+    let stands = [Stand::at_master(&before, "m1").unwrap(), Stand::at_master(&before, "m2").unwrap(), at(&[400.0])];
+    window.texts(stands.map(|to| Text::new(vec![Item::Missing('a')], to, 80.0)).to_vec());
+    let ids @ [first, second, between] = [0, 1, 2].map(|nth| window.text(nth));
+    let of = |window: &Window| ids.map(|id| window.places(id)[0][0]);
+    let master = |window: &Window, id| window.stack().get(id).unwrap().at().master().map(str::to_string);
     let moved = |to: f64| font(&["wght"], &[&[100.0], &[900.0], &[to]]);
     let over = moved(400.0);
-    stack.carry(&over, false);
-    assert_eq!(of(&stack), [900.0, 400.0, 400.0]);
-    assert_eq!(stack.get(between).unwrap().at().master(), None, "it doesn't take the line there along");
-    stack.carry(&moved(200.0), false);
-    assert_eq!(of(&stack), [900.0, 200.0, 400.0]);
-    let id = row(&stack, between, 0);
-    stack.move_to(between, id, at(&[300.0]));
-    stack.carry(&over, false);
-    assert_eq!(of(&stack), [900.0, 400.0, 300.0]);
-    stack.carry(&before, false);
-    assert_eq!(of(&stack), [900.0, 900.0, 300.0]);
-    assert_eq!([first, second].map(|id| stack.get(id).unwrap().at().master().map(str::to_string)), [Some("m1".into()), Some("m2".into())]);
+    window.moves(&over, false);
+    assert_eq!(of(&window), [900.0, 400.0, 400.0]);
+    assert_eq!(master(&window, between), None, "it doesn't take the line there along");
+    window.moves(&moved(200.0), false);
+    assert_eq!(of(&window), [900.0, 200.0, 400.0]);
+    let row = window.row(between, 0);
+    window.edit(led(between, row, &[300.0]));
+    window.moves(&over, false);
+    assert_eq!(of(&window), [900.0, 400.0, 300.0]);
+    window.moves(&before, false);
+    assert_eq!(of(&window), [900.0, 900.0, 300.0]);
+    assert_eq!([first, second].map(|id| master(&window, id)), [Some("m1".into()), Some("m2".into())]);
 }
 
 /// A master that is dragged past a line and back leaves it where it is, whether the change is given up or kept.
@@ -127,19 +118,19 @@ fn a_change_under_way_carries_the_lines_from_its_beginning() {
     let bold = |at: f64| font(&["wght"], &[&[100.0], &[at]]);
     let before = bold(900.0);
     for kept in [false, true] {
-        let (mut stack, id) = line(&before, &[&[850.0]]);
+        let (mut window, id) = line(&before, &[&[850.0]]);
         for to in [500.0, 120.0, 870.0] {
-            stack.carry(&bold(to), true);
-            assert_eq!(places(&stack, id), [[850.0_f64.min(to)]], "{to}");
+            window.tell(&before, &bold(to), &[], true);
+            assert_eq!(window.places(id), [[850.0_f64.min(to)]], "{to}");
         }
         if kept {
             let after = bold(600.0);
-            stack.carry(&after, true);
-            stack.carry(&after, false);
-            assert_eq!(places(&stack, id), [[600.0]]);
+            window.tell(&before, &after, &[], true);
+            window.tell(&before, &after, &[], false);
+            assert_eq!(window.places(id), [[600.0]]);
         }
-        stack.carry(&before, false);
-        assert_eq!(places(&stack, id), [[850.0]], "kept: {kept}");
+        window.tell(&before, &before, &[], false);
+        assert_eq!(window.places(id), [[850.0]], "kept: {kept}");
     }
 }
 
@@ -149,16 +140,16 @@ fn a_change_under_way_carries_the_lines_from_its_beginning() {
 fn a_line_has_its_place_on_an_axis_back() {
     let two = font(&["wght", "opsz"], &[&[100.0, 18.0], &[900.0, 18.0], &[100.0, 72.0]]);
     let one = font(&["wght"], &[&[100.0], &[900.0]]);
-    let (mut stack, id) = line(&two, &[&[450.0, 40.0], &[900.0, 72.0]]);
-    stack.carry(&one, false);
-    assert_eq!(places(&stack, id), [[450.0], [900.0]]);
-    stack.carry(&two, false);
-    assert_eq!(places(&stack, id), [[450.0, 40.0], [900.0, 72.0]]);
-    stack.carry(&one, false);
-    let first = row(&stack, id, 0);
-    stack.move_to(id, first, at(&[500.0]));
-    stack.carry(&two, false);
-    assert_eq!(places(&stack, id), [[500.0, 18.0], [900.0, 18.0]], "moved since");
+    let (mut window, id) = line(&two, &[&[450.0, 40.0], &[900.0, 72.0]]);
+    window.moves(&one, false);
+    assert_eq!(window.places(id), [[450.0], [900.0]]);
+    window.moves(&two, false);
+    assert_eq!(window.places(id), [[450.0, 40.0], [900.0, 72.0]]);
+    window.moves(&one, false);
+    let first = window.row(id, 0);
+    window.edit(led(id, first, &[500.0]));
+    window.moves(&two, false);
+    assert_eq!(window.places(id), [[500.0, 18.0], [900.0, 18.0]], "moved since");
 }
 
 /// A place is no step. A row that comes back with a step stands where it stood, and on an axis on which it agreed with the rows that
@@ -166,14 +157,14 @@ fn a_line_has_its_place_on_an_axis_back() {
 #[test]
 fn a_row_that_comes_back_goes_along_with_the_others() {
     let font = font(&["wght", "opsz"], &[&[100.0, 6.0], &[900.0, 6.0], &[100.0, 72.0], &[900.0, 72.0]]);
-    let (mut stack, id) = line(&font, &[&[100.0, 6.0], &[900.0, 6.0]]);
-    let gone = row(&stack, id, 1);
-    stack.write(id, 0, |text| assert!(text.replace(1..3, Vec::new())));
-    let first = row(&stack, id, 0);
-    stack.move_to(id, first, at(&[500.0, 72.0]));
-    assert_eq!(places(&stack, id), [[500.0, 72.0]]);
-    assert!(stack.undo(0));
-    assert_eq!((places(&stack, id), row(&stack, id, 1)), (vec![vec![500.0, 72.0], vec![900.0, 72.0]], gone));
-    assert!(stack.redo(0));
-    assert_eq!(places(&stack, id), [[500.0, 72.0]]);
+    let (mut window, id) = line(&font, &[&[100.0, 6.0], &[900.0, 6.0]]);
+    let gone = window.row(id, 1);
+    window.edit(EditAct::Write { text: id, range: 1..3, items: Vec::new() });
+    let first = window.row(id, 0);
+    window.edit(led(id, first, &[500.0, 72.0]));
+    assert_eq!(window.places(id), [[500.0, 72.0]]);
+    window.edit(EditAct::Step { redo: false });
+    assert_eq!((window.places(id), window.row(id, 1)), (vec![vec![500.0, 72.0], vec![900.0, 72.0]], gone));
+    window.edit(EditAct::Step { redo: true });
+    assert_eq!(window.places(id), [[500.0, 72.0]]);
 }
