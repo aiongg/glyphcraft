@@ -91,13 +91,35 @@ fn with_parts(font: &mut Font) {
     }
 }
 
+/// An upright stem in each of `count` layers.
+fn bars(rng: &mut Rng, name: &str, middle: Point, count: usize) -> Vec<Path> {
+    let corners = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)];
+    let first = rng.below(4);
+    let mut drawn = || {
+        let node = |(at, (x, y)): (usize, (f64, f64))| {
+            let mut node = Node::new(middle.x + x * 45.0 + rng.off(5), middle.y + y * 190.0 + rng.off(5), NodeKind::Line);
+            node.info.name = Some(format!("{name}n{at}"));
+            node
+        };
+        let mut nodes: Vec<Node> = corners.into_iter().enumerate().map(node).collect();
+        nodes.rotate_left(first);
+        Path::new(true, nodes)
+    };
+    (0..count).map(|_| drawn()).collect()
+}
+
 /// The outline of `path` in each of `count` layers: nodes round a middle, in order of their angles.
 fn paths(rng: &mut Rng, name: &str, middle: Point, radius: f64, count: usize) -> Vec<Path> {
+    if rng.one_in(8) {
+        return bars(rng, name, middle, count);
+    }
     let sides = 3 + rng.below(6);
     let (turn, from) = (TAU / sides as f64, rng.below(628) as f64 / 100.0);
     let round: Vec<(f64, f64, bool)> =
         (0..sides).map(|k| (from + turn * k as f64, radius * (0.8 + 0.02 * rng.below(11) as f64), rng.one_in(2))).collect();
     let closed = !rng.one_in(6);
+    // The handles of a curve stand on two sides of the line between its ends.
+    let bent = rng.one_in(4);
     let handle_first = rng.one_in(8).then(|| rng.below(count));
     let drawn = |(nth, rng): (usize, &mut Rng)| {
         let node = |&(angle, r, _): &(f64, f64, bool)| {
@@ -121,7 +143,7 @@ fn paths(rng: &mut Rng, name: &str, middle: Point, radius: f64, count: usize) ->
                 let before = on[(k + sides - 1) % sides];
                 for (side, part) in [("a", 1.0 / 3.0), ("b", 2.0 / 3.0)] {
                     let at = before.lerp(*to, part);
-                    let out = (at - middle) * 0.2;
+                    let out = (at - middle) * if bent && side == "b" { -0.3 } else { 0.2 };
                     nodes.push(named((at + out).round(), NodeKind::OffCurve, format!("{name}h{k}{side}")));
                 }
             }

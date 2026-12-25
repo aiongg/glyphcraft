@@ -256,6 +256,11 @@ says how each goes to the other masters.
   selects nothing that is locked) until something is selected on the canvas or another drawing shows. When nothing changed because of a lock: "Nothing changed. All components are locked.", with "Show in
   Layers", or "… is locked in Bold." With several glyphs: "Locked in Bold: a, b.", and "Locked: a." for glyphs that are locked
   as a whole (`shell/every_master/locked.rs`).
+- A command that works out on each drawing how many nodes there are (Remove Overlap, Roughen, Extrude) can leave Bold with as many
+  nodes as Regular, but not the same ones. Then the message says: "The nodes in Bold no longer pair up, so weights in between are
+  distorted.", with Undo.
+- Correct Path Direction turns each path as its own master needs it. Two that ran the same way still do afterwards, as in the
+  master in use: a counter that reaches over the edge in Bold only stays a counter there.
 - Repeat Last Filter goes to all masters, but only to the one in use after a batch that ran the filter on some of the masters.
 - Backspace while a path is being drawn takes back its last node where it is drawn, and nothing is said of the masters.
 - The Knife with Edit All Masters cuts the same segments at the same share of their length, not along the same line.

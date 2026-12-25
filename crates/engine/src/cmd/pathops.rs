@@ -35,6 +35,7 @@ use super::common::{Outcome, each_layer, grid, in_range, scope};
 use super::contour_order;
 use super::corner_helpers::handles_of;
 use super::corner_made::{self, CornerKind};
+use super::match_masters::direction as way;
 use super::node::{Plan, group, is_together, segments_of_handles, undo_label, with_matched};
 use super::*;
 use crate::EngineError;
@@ -1061,9 +1062,11 @@ fn turned_round(path: &Path) -> Path {
 }
 
 /// Makes the closed paths of `shapes` run as those of `edited` do, for which `order` was worked out, so that this order holds for
-/// `shapes`, drawn in `master`, too. When only one of a pair of paths has to be turned, the two run opposite ways: then this
+/// `shapes`, drawn in `master`, too. When only one of a pair of paths has to be turned because the two run opposite ways, this
 /// one is turned round its start node, and the same nodes stand at the same places. A path whose nodes are of other kinds
-/// that way gets, in the order given back, those that come out for its own drawing.
+/// that way gets, in the order given back, those that come out for its own drawing. When the two run the same way and their
+/// drawings need opposite ones, as when a counter reaches over the edge in one master, the order holds for both: turned in one
+/// of them alone, the masters would no longer match.
 fn each_way(shapes: &mut [Shape], master: &str, order: &[Put], edited: &[Shape], outlines: &Outlines) -> Op<Vec<Put>> {
     for pair in shapes.iter_mut().zip(edited) {
         if let (Shape::Path(path), Shape::Path(like)) = pair {
@@ -1081,7 +1084,8 @@ fn each_way(shapes: &mut [Shape], master: &str, order: &[Put], edited: &[Shape],
         if let (Some(own), Some(Shape::Path(path)), Some(Shape::Path(like))) = (found.get(&put.from), shapes.get_mut(put.from), edited.get(put.from))
         {
             let count = path.nodes.len();
-            if own.is_turned(count).zip(put.is_turned(count)).is_some_and(|(own, put)| own != put) {
+            let opposite = way(path).zip(way(like)).is_none_or(|(own, like)| own != like);
+            if opposite && own.is_turned(count).zip(put.is_turned(count)).is_some_and(|(own, put)| own != put) {
                 let mut turned = turned_round(path);
                 turned.list_like(like);
                 if turned.same_structure(like) {
