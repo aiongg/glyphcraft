@@ -662,11 +662,13 @@ fn a_double_click_on_the_cross_closes_one_level() {
 #[test]
 fn a_number_that_is_typed_outlasts_a_scroll_under_the_bar() {
     let field = |t: &mut TestApp| {
-        let all = t.ok("ui.elements", json!({"role": "spinButton", "prefix": "Line spacing"}));
+        let all = t.ok("ui.elements", json!({"prefix": "Line spacing"}));
         let paper = t.app.view.canvas.rect;
+        // It is a field of text while somebody types in it.
         let on_paper = |e: &&Value| {
             let at = |i: usize| e["rect"][i].as_f64().map(|v| v as f32);
-            at(0).zip(at(1)).is_some_and(|(x, y)| paper.contains(pos2(x, y)))
+            let is_field = e["role"] == "spinButton" || e["role"] == "textInput";
+            is_field && at(0).zip(at(1)).is_some_and(|(x, y)| paper.contains(pos2(x, y)))
         };
         all["elements"].as_array().unwrap().iter().find(on_paper).map(|e| e["id"].clone())
     };
@@ -741,15 +743,17 @@ fn beside_the_bar(t: &mut TestApp, what: &str) -> Vec<String> {
         let at = |i: usize| e["rect"][i].as_f64().map(|v| v as f32);
         Some(Rect::from_min_max(pos2(at(0)?, at(1)?), pos2(at(2)?, at(3)?)))
     };
-    let all: Vec<(&str, Rect)> = all["elements"].as_array().unwrap().iter().filter_map(|e| Some((e["label"].as_str()?, place(e)?))).collect();
+    // The words of a label are its value.
+    let name = |e: &Value| e[if e["role"] == "label" { "value" } else { "label" }].as_str().map(str::to_string);
+    let all: Vec<(String, Rect)> = all["elements"].as_array().unwrap().iter().filter_map(|e| Some((name(e)?, place(e)?))).collect();
     let users = all.iter().find(|(name, _)| *name == "In 2 glyphs").unwrap_or_else(|| panic!("{what}: no bar")).1;
     let bar = all.iter().find(|(name, at)| *name == "acutecomb" && at.contains_rect(users)).unwrap().1;
-    let controls: Vec<&(&str, Rect)> = all.iter().filter(|(name, _)| CONTROLS.contains(name)).collect();
+    let controls: Vec<&(String, Rect)> = all.iter().filter(|(name, _)| CONTROLS.contains(&name.as_str())).collect();
     let covered: Vec<_> = controls.iter().filter(|(_, at)| at.intersects(bar)).collect();
     assert!(covered.is_empty(), "{what}: {bar:?} covers {covered:?}");
     let paper = t.app.view.canvas.rect;
     let row = Rect::from_x_y_ranges(paper.x_range(), bar.y_range());
-    controls.iter().filter(|(_, at)| row.contains(at.center())).map(|(name, _)| (*name).to_string()).collect()
+    controls.iter().filter(|(_, at)| row.contains(at.center())).map(|(name, _)| name.clone()).collect()
 }
 
 /// The label of a line that begins above the paper stands at the height of the bar. What the bar would cover gives way, at every width
@@ -865,7 +869,7 @@ fn undo_that_takes_the_letter_away_goes_back_to_the_view_from_before() {
         }
         run(&mut t, "view.setZoom", json!({"size": 1200, "center": [240, 250]}));
         let before = stood(&t);
-        pick(&mut t, "\u{e9}");
+        pick(&mut t, LETTER);
         assert_eq!(now(&t), itself(LETTER));
         open_near(&mut t);
         undo(&mut t);
@@ -985,8 +989,8 @@ fn the_white_of_another_letter_is_beside_the_accent() {
         let mut t = in_high_line(alone);
         let before = stood(&t);
         open(&mut t, json!({"component": 1}));
-        // Over the o.
-        let at = in_letter(&t, 850.0, 800.0);
+        // Over the o, which begins at 640. In the line the view went along to the accent, and the right of the o is out of it.
+        let at = in_letter(&t, 700.0, 800.0);
         assert!(t.app.view.canvas.rect.contains(at));
         t.ok("ui.click", json!({"x": at.x, "y": at.y}));
         t.frames(30);
@@ -1001,7 +1005,8 @@ fn the_white_of_another_letter_is_beside_the_accent() {
     let mut t = in_high_line(false);
     open(&mut t, json!({"component": 1}));
     let zoom = t.app.view.canvas.zoom;
-    let at = in_letter(&t, 850.0, 250.0);
+    let at = in_letter(&t, 700.0, 250.0);
+    assert!(t.app.view.canvas.rect.contains(at));
     t.ok("ui.click", json!({"x": at.x, "y": at.y}));
     t.frames(6);
     assert_eq!((now(&t), t.app.view.canvas.zoom), (itself("o"), zoom), "the view stays under the pointer");
