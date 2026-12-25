@@ -326,6 +326,8 @@
 "places.arrange" = "Arranges the places and panels of the window, or keeps the arrangement as a workspace under a name."
 "view.leftPane" = "Shows or hides the pane at the left."
 "view.rightPane" = "Shows or hides the pane at the right."
+"places.addToOthers" = "Opens Batch Edit with a step that adds the selected accent, corner shape or stroke end to other glyphs."
+"places.replacePart" = "Replaces the selected component, corner shape, stroke end, segment component or brush, in this glyph or in every glyph."
 "view.splitWindow" = "Shows or hides a second place beside the one you work in."
 "places.colorShape" = "Gives the selected shapes of a glyph a color."
 "places.showSimilarGlyph" = "Shows or hides a glyph with similar strokes behind the one you draw."

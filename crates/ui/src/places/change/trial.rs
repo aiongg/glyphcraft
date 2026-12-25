@@ -150,7 +150,7 @@ mod tests {
             let pair = Pair { from: "n".into(), to: "n".into() };
             let recipe = Recipe { steps: vec![Step::new(Kind::Sides, 5.0)], ..Recipe::default() };
             let masters = font.masters.iter().map(|m| m.id.clone()).collect();
-            let order = Rc::new(Order { recipe, masters, sample: Vec::new() });
+            let order = Rc::new(Order { recipe, masters, sample: Vec::new(), takes: Arc::default() });
             let wanted = Wanted { pairs: Rc::new(vec![pair]), skipped: Rc::default(), order, label: String::new() };
             let held = |trial: &mut Trial| {
                 let (running, land) = Running::held();

@@ -41,6 +41,7 @@ pub struct Module {
 pub const MODULES: &[Module] = &[
     super::window::MODULE,
     crate::places::commands::MODULE,
+    crate::places::doors::MODULE,
     super::view::MODULE,
     super::font_view::MODULE,
     super::font_info::MODULE,

@@ -20,6 +20,7 @@
 pub mod change;
 pub mod commands;
 pub mod compare;
+pub mod doors;
 pub mod edit;
 pub mod features;
 pub mod follow;

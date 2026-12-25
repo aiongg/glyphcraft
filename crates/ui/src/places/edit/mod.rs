@@ -3130,7 +3130,7 @@ impl Place for Edit {
 
     fn select_all(&mut self, cx: &mut PlaceCx<'_>) -> bool {
         if self.panels.batch.covers() {
-            self.panels.batch.batch.left_out.clear();
+            self.panels.batch.batch.turned.clear();
             return true;
         }
         if let Some(kern) = self.large_groups() {
@@ -3219,7 +3219,7 @@ impl Place for Edit {
             _ => {}
         }
         if at.get("batch").and_then(Value::as_bool) == Some(true) {
-            self.panels.batch.ask();
+            self.panels.batch.come(at.get("step"), &cx.view.doc.font);
         }
         if new_line && named.is_none() {
             self.start_line(cx);
