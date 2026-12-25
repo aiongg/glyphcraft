@@ -22,7 +22,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use glyphcraft_fea::{CompileRequest, Diagnostic, GlyphOrder, VirtualFiles};
+use glyphcraft_fea::{CompileRequest, Diagnostic, GlyphOrder, IncludeTexts, VirtualFiles};
 use glyphcraft_features::EntryKind;
 use glyphcraft_features::params::{ADD_CLASS, ADD_FEATURE, ADD_PREFIX, REPLACE_CLASS, REPLACE_FEATURE, REPLACE_PREFIX, apply_instance_params};
 use glyphcraft_features::var_info::StaticLocation;
@@ -33,7 +33,8 @@ use glyphcraft_model::glyphdata::GlyphData;
 use serde_json::{Value, json};
 
 use super::features_compile::{
-    Prepared, compiler_order, counts, diagnostics_json, entry_param, feature_error, group, group_mut, master_id, prepare, request_diagnostic,
+    Includes, Prepared, compiler_order, counts, diagnostics_json, entry_param, feature_error, group, group_mut, master_id, prepare,
+    request_diagnostic,
 };
 use super::features_targets::{check_targets, count, names_json, targets_json, targets_param};
 use super::*;
@@ -61,12 +62,24 @@ pub fn specs() -> Vec<CommandSpec> {
 pub struct CheckContext {
     pub glyph_data: Arc<GlyphData>,
     pub include_dir: Option<PathBuf>,
+    /// The included files changed in the document and not written yet.
+    pub include_texts: IncludeTexts,
+}
+
+impl CheckContext {
+    pub(crate) fn includes(&self) -> Includes<'_> {
+        Includes { dir: self.include_dir.as_deref(), texts: &self.include_texts }
+    }
 }
 
 /// The context of the active document, as `font.features.compile` reads it.
 pub fn check_context(s: &Session) -> Result<CheckContext> {
     let doc = s.doc()?;
-    Ok(CheckContext { glyph_data: s.glyph_data_of(doc)?, include_dir: doc.path.as_deref().and_then(super::shared::source_feature_dir) })
+    Ok(CheckContext {
+        glyph_data: s.glyph_data_of(doc)?,
+        include_dir: doc.path.as_deref().and_then(super::shared::source_feature_dir),
+        include_texts: doc.changed_includes().clone(),
+    })
 }
 
 fn check(s: &mut Session, raw: &Value) -> Result<Value> {
@@ -101,7 +114,7 @@ pub fn check_font(font: &Font, cx: &CheckContext, raw: &Value) -> Result<Value> 
             "diagnostics": targets_json(&features, &check, check.found.iter()),
         }));
     }
-    let diagnostics: Vec<EntryDiagnostic> = match prepare(font, &features, &master, cx.include_dir.as_deref(), &values) {
+    let diagnostics: Vec<EntryDiagnostic> = match prepare(font, &features, &master, &cx.includes(), &values) {
         Err(FeatureError::Code(found)) => found,
         Err(e @ (FeatureError::NotYetImplemented(_) | FeatureError::Unsupported(_))) => return Err(feature_error(&p, e)),
         Err(other) => vec![request_diagnostic(other.to_string())],
@@ -151,7 +164,7 @@ pub(super) fn compile_entries(
     values: &MasterValues,
     p: &Params,
 ) -> Result<Vec<EntryDiagnostic>> {
-    Ok(match prepare(font, features, master, cx.include_dir.as_deref(), values) {
+    Ok(match prepare(font, features, master, &cx.includes(), values) {
         Err(FeatureError::Code(found)) => found,
         Err(e @ (FeatureError::NotYetImplemented(_) | FeatureError::Unsupported(_))) => return Err(feature_error(p, e)),
         Err(other) => vec![request_diagnostic(other.to_string())],

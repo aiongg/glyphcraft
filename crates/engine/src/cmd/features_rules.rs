@@ -239,8 +239,10 @@ fn list(s: &mut Session, raw: &Value) -> Result<Value> {
     let data = s.glyph_data()?;
     let font = s.font()?;
     let placed = if p.bool_or("included", false)? {
-        let dir = s.doc()?.path.as_deref().and_then(super::shared::source_feature_dir);
-        Some(super::features_io::with_files(&font.features, dir.as_deref()).map_err(|e| p.bad(e))?)
+        let doc = s.doc()?;
+        let dir = doc.path.as_deref().and_then(super::shared::source_feature_dir);
+        let from = super::features_compile::Includes { dir: dir.as_deref(), texts: doc.changed_includes() };
+        Some(super::features_io::with_files(&font.features, &from).map_err(|e| p.bad(e))?)
     } else {
         None
     };

@@ -48,6 +48,7 @@ pub fn build_options(s: &Session) -> Result<Options> {
         glyph_data: DataRef(Some(cx.glyph_data)),
         feature_dir: cx.include_dir,
         include_check: crate::file_access::include_check(),
+        include_texts: cx.include_texts,
         ..Options::default()
     })
 }

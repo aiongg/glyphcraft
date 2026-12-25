@@ -182,16 +182,7 @@ fn audit_exceptions(s: &mut Session, v: &Value) -> Result<Value> {
         if jobs.is_empty() {
             continue;
         }
-        let mut names = HashSet::new();
-        let mut needs = Vec::new();
-        for j in &jobs {
-            for n in [j.first, j.second] {
-                if names.insert(n) {
-                    needs.push((n.to_string(), 0));
-                }
-            }
-        }
-        let kit = Kit::new(font, m, None, None, 0.0, &needs, true).map_err(|e| p.bad(e))?;
+        let kit = Kit::new(font, m, jobs.iter().flat_map(|j| [j.first, j.second]));
         crate::work::plan(jobs.len());
         for j in &jobs {
             crate::work::check()?;

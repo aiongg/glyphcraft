@@ -1,0 +1,15 @@
+[package]
+name = "glyphcraft-licenses"
+description = "Collects the licence texts of everything compiled into the release binaries"
+version = "0.0.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+
+# Build tooling that runs while packaging, not shipped code. Few dependencies, so that every release job builds it in
+# seconds.
+[lints.rust]
+unsafe_code = "forbid"
+
+[dependencies]
+serde_json.workspace = true

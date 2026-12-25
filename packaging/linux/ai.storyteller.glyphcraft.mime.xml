@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- File types for the desktop's MIME database. GlyphCraft's own two have the usual weight (50). The font sources it
+     shares with other editors have a lower one, so that a type another app defines for them wins. -->
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-glyphcraft">
+    <comment>GlyphCraft document</comment>
+    <icon name="ai.storyteller.glyphcraft"/>
+    <glob pattern="*.glyphcraft"/>
+  </mime-type>
+  <mime-type type="application/x-glyphcraft-project">
+    <comment>GlyphCraft project</comment>
+    <icon name="ai.storyteller.glyphcraft"/>
+    <glob pattern="*.glyphcraftproject"/>
+  </mime-type>
+  <mime-type type="application/x-glyphcraft-glyphs-source">
+    <comment>Font source (.glyphs)</comment>
+    <sub-class-of type="text/plain"/>
+    <generic-icon name="font-x-generic"/>
+    <glob pattern="*.glyphs" weight="40"/>
+  </mime-type>
+  <mime-type type="application/x-glyphcraft-ufoz">
+    <comment>Font source (.ufoz)</comment>
+    <sub-class-of type="application/zip"/>
+    <generic-icon name="font-x-generic"/>
+    <glob pattern="*.ufoz" weight="40"/>
+  </mime-type>
+  <mime-type type="application/x-glyphcraft-designspace">
+    <comment>Font family description (.designspace)</comment>
+    <sub-class-of type="application/xml"/>
+    <generic-icon name="font-x-generic"/>
+    <glob pattern="*.designspace" weight="40"/>
+  </mime-type>
+</mime-info>
