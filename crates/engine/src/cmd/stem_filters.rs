@@ -228,7 +228,7 @@ fn run_layers(s: &mut Session, p: &Params, label: &str, mut op: impl FnMut(&Cx, 
     let fallback = font.masters.first().map(|m| master_metrics(font, m)).unwrap_or_default();
     let unicodes: HashMap<String, Option<u32>> =
         scope.glyphs.iter().map(|g| (g.clone(), font.glyph(g).and_then(|g| g.unicodes.first().copied()))).collect();
-    let angles = super::filter::glyph_angles(font, &scope);
+    let angles = super::filter::glyph_angles(font, &scope, &s.glyph_data()?);
     let step = grid(font);
     let em = f64::from(font.units_per_em);
     let both = BothGuides::of(font);

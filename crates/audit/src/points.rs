@@ -245,10 +245,10 @@ pub(crate) fn short_segments(input: &LayerInput<'_>, p: &Params<'_>, sink: &mut 
     }
 }
 
-/// A line within `maxAngle` degrees of horizontal or vertical. Skipped on italic masters.
+/// A line within `maxAngle` degrees of horizontal or vertical. Skipped on glyphs with an italic angle.
 pub(crate) fn almost_orthogonal_line(input: &LayerInput<'_>, p: &Params<'_>, sink: &mut Sink) {
     if crate::metrics::italic_angle(input) != 0.0 {
-        sink.skip("the master is italic");
+        sink.skip("the glyph is italic");
         return;
     }
     let max = p.get(&ORTHOGONAL_LINE_MAX_ANGLE);
