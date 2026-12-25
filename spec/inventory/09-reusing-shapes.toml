@@ -513,6 +513,67 @@ guesses = [
   "Swapping the base glyph keeps the component's slot in the shape order, its transform, its alignment setting and its stored attachment anchor; swapping a component in the reference app settles it.",
 ]
 
+[[command]]
+id = "component.replaceInGlyphs"
+label = "Replace in Glyphs"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{from: name, to: name, glyphs?: [names]} → {from, to, glyphs, skipped}"
+area = "components"
+milestone = "M6"
+summary = "One part exchanged for another in every glyph that uses it, or in the glyphs given: components, and corner, cap, segment and brush components, on every layer, in one undo step. Only the name of the part changes. Our own command."
+ref = "Reusing Shapes › Components › Editing Components"
+status = "inferred"
+own = true
+notes = "`crates/engine/src/cmd/replace_part.rs`."
+guesses = [
+  "A glyph is taken whole or left whole: one layer that cannot take the new part leaves all its layers as they were.",
+  "A glyph is left as it is when an aligned component would no longer stand on the anchor it stood on, when the new corner, cap, segment or brush glyph lacks an anchor the old one has, or when it cannot be fitted where the old one was.",
+  "Backup layers change with the others and are not checked.",
+]
+
+[[command]]
+id = "glyph.markPlaces"
+label = "Letters That Take a Mark"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{mark: name} → {mark, letters: [{glyph, group, form, holds?, locked?, reason?}]}"
+area = "components"
+milestone = "M6"
+summary = "Query: the letters known to carry a mark, those of the font and those it lacks, each with the form of the mark it would get and whether it lacks it, is missing, holds another form, is drawn its own way, lacks its letter or has it already. Our own command."
+ref = "Reusing Shapes › Components › Building Composites"
+status = "inferred"
+own = true
+notes = "`crates/engine/src/cmd/mark_places.rs`."
+guesses = [
+  "A letter carries a mark when its recipe, from the glyph database, has the mark among its parts; a mark ligature in the recipe counts only for the ligature itself.",
+  "Each letter takes the form of a mark its recipe prefers, the `.case` one on a capital; a mark named with a suffix is taken by every letter as it is.",
+  "A letter with paths, or built of other parts than its recipe's, is drawn its own way, also when only one master is.",
+]
+
+[[command]]
+id = "glyph.addMark"
+label = "Add Accent"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{mark: name, glyphs?: [names]} → {mark, added, changed, skipped}"
+area = "components"
+milestone = "M6"
+summary = "Gives a mark to the letters known to carry it, in one undo step: missing letters are added, a letter that holds its letter alone gets the mark component on every master, one with another form of the mark is changed only when named. Our own command."
+ref = "Reusing Shapes › Components › Building Composites"
+status = "inferred"
+own = true
+notes = "`crates/engine/src/cmd/mark_places.rs`."
+guesses = [
+  "Without `glyphs` the letters that lack the mark or are missing get it; a letter with another form of it changes only when named.",
+  "A letter whose accent is drawn stays as it is.",
+  "Parts without anchors to meet by get the default ones of Set Anchors, unless that would move an accent placed by hand in another glyph.",
+  "The mark has to be a glyph of the font; it may still be empty.",
+]
+
 [[behavior]]
 id = "components.flipViaNegativeScaleOrMirror"
 area = "components"

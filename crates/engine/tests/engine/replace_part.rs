@@ -1,0 +1,204 @@
+//! `component.replaceInGlyphs`: which glyphs take the new part and which stay as they are, on a font whose two masters
+//! differ.
+// Integration tests may unwrap and panic, unlike shipped code (AGENTS.md › Never crash).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
+
+use glyphcraft_engine::Session;
+use glyphcraft_engine::model::{Anchor, Component, Font, Shape};
+use glyphcraft_testkit::{rect, snapshot, temp_dir};
+use serde_json::{Value, json};
+
+fn run(s: &mut Session, id: &str, p: Value) -> Value {
+    s.execute(id, &p).unwrap_or_else(|e| panic!("{id} {p}: {e}"))
+}
+
+fn run_err(s: &mut Session, id: &str, p: Value) -> String {
+    let before = snapshot(s);
+    let e = s.execute(id, &p).err().unwrap_or_else(|| panic!("{id} {p} succeeded")).to_string();
+    assert_eq!(snapshot(s), before, "{id} {p} failed but changed the session");
+    e
+}
+
+/// The components of a glyph's layer of master `id`: name, offset, hand-placed.
+fn parts(s: &Session, glyph: &str, id: &str) -> Vec<(String, f64, f64)> {
+    let l = s.font().unwrap().glyph(glyph).unwrap().layers.iter().find(|l| l.id == id).unwrap();
+    l.shapes
+        .iter()
+        .filter_map(|shape| match shape {
+            Shape::Component(c) => {
+                let t = c.affine().as_coeffs();
+                Some((c.glyph.clone(), t[4], t[5]))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+fn add(f: &mut Font, name: &str, anchors: &[[(&str, f64, f64); 2]]) {
+    f.add_glyph(name, Vec::new(), 500.0).unwrap();
+    for (i, mut layer) in f.glyph_mut(name).unwrap().layers.iter_mut().enumerate() {
+        for both in anchors {
+            let (anchor, x, y) = both[i];
+            layer.anchors.push(Anchor::new(anchor, x, y));
+        }
+    }
+}
+
+/// Two masters. The letter `base` and its form `base.alt` have `top`, `base.bare` has none. The marks `acute` and
+/// `acute.alt` attach by `_top`, `dot` by nothing. `aligned` and `held` are `base` with `acute`, `held` with the accent
+/// moved by hand in the second master only, `locked` is locked.
+fn session() -> (Session, [String; 2]) {
+    let mut s = Session::with_document();
+    run(&mut s, "font.axes.add", json!({}));
+    run(&mut s, "font.master.add", json!({"name": "Bold"}));
+    let ids: Vec<String> = s.font().unwrap().masters.iter().map(|m| m.id.clone()).collect();
+    s.edit("fixture", |f| {
+        let top = [("top", 250.0, 500.0), ("top", 260.0, 520.0)];
+        let under = [("_top", 0.0, 500.0), ("_top", 0.0, 520.0)];
+        add(f, "base", &[top]);
+        add(f, "base.alt", &[[("top", 270.0, 500.0), ("top", 290.0, 520.0)]]);
+        add(f, "base.bare", &[]);
+        add(f, "acute", &[under]);
+        add(f, "acute.alt", &[[("_top", 10.0, 500.0), ("_top", 20.0, 520.0)]]);
+        add(f, "dot", &[]);
+        for name in ["aligned", "held", "locked"] {
+            add(f, name, &[]);
+            for mut layer in f.glyph_mut(name).unwrap().layers.iter_mut() {
+                layer.shapes.push(Shape::Component(Component::new("base", 0.0, 0.0)));
+                layer.shapes.push(Shape::Component(Component::new("acute", 0.0, 0.0)));
+            }
+        }
+        Ok(())
+    })
+    .unwrap();
+    for (name, stem) in [("base", 200.0), ("base.alt", 210.0), ("base.bare", 190.0), ("acute", 20.0), ("acute.alt", 25.0), ("dot", 30.0)] {
+        for (id, wider) in ids.iter().zip([0.0, 30.0]) {
+            run(&mut s, "path.addPath", json!({"glyph": name, "layer": id, "nodes": rect(0.0, 0.0, stem + wider, 100.0)}));
+        }
+    }
+    run(&mut s, "component.disableAutomaticAlignment", json!({"glyph": "held", "layer": ids[1], "components": [1]}));
+    run(&mut s, "component.move", json!({"glyph": "held", "layer": ids[1], "components": [1], "dx": 33, "dy": 7}));
+    run(&mut s, "glyph.toggleLocked", json!({"glyphs": ["locked"], "locked": true}));
+    (s, [ids[0].clone(), ids[1].clone()])
+}
+
+fn names(list: &Value) -> Vec<&str> {
+    list.as_array().unwrap().iter().map(|v| v.get("glyph").unwrap_or(v).as_str().unwrap()).collect()
+}
+
+#[test]
+fn every_user_takes_the_new_part_or_stays_whole() {
+    // (from, to, changed, left as they are)
+    let table: [(&str, &str, &[&str], &[&str]); 5] = [
+        ("acute", "acute.alt", &["aligned", "held"], &["locked"]),
+        // No `_top`: the aligned accent would fall off, the one moved by hand in Bold is still aligned in Regular.
+        ("acute", "dot", &[], &["aligned", "held", "locked"]),
+        ("base", "base.alt", &["aligned", "held"], &["locked"]),
+        // No `top` for the accent to stand on.
+        ("base", "base.bare", &[], &["aligned", "held", "locked"]),
+        // A glyph would contain itself.
+        ("base", "aligned", &[], &["aligned", "held", "locked"]),
+    ];
+    for (from, to, changed, left) in table {
+        let (mut s, ids) = session();
+        let before: Vec<_> = ["aligned", "held", "locked"].map(|g| ids.clone().map(|id| parts(&s, g, &id))).to_vec();
+        let out = run(&mut s, "component.replaceInGlyphs", json!({"from": from, "to": to}));
+        let mut taken = names(&out["glyphs"]);
+        let mut skipped = names(&out["skipped"]);
+        taken.sort_unstable();
+        skipped.sort_unstable();
+        // `aligned` into `aligned` is its own case: `held` can hold it.
+        if to == "aligned" {
+            assert!(skipped.contains(&"aligned"), "{out}");
+            continue;
+        }
+        assert_eq!((taken.as_slice(), skipped.as_slice()), (changed, left), "{from} to {to}: {out}");
+        for (name, was) in ["aligned", "held", "locked"].iter().zip(before) {
+            for (id, was) in ids.iter().zip(was) {
+                let now = parts(&s, name, id);
+                if left.contains(name) {
+                    assert_eq!(now, was, "{name} {from} to {to}");
+                } else {
+                    assert!(now.iter().all(|(n, ..)| n != from) && now.iter().any(|(n, ..)| n == to), "{name} {now:?}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_part_placed_by_hand_keeps_its_place_and_an_aligned_one_is_placed_again() {
+    let (mut s, ids) = session();
+    let by_hand = parts(&s, "held", &ids[1])[1].clone();
+    let aligned = parts(&s, "aligned", &ids[0])[1].clone();
+    run(&mut s, "component.replaceInGlyphs", json!({"from": "acute", "to": "acute.alt"}));
+    assert_eq!(parts(&s, "held", &ids[1])[1], ("acute.alt".to_string(), by_hand.1, by_hand.2));
+    assert_eq!(parts(&s, "aligned", &ids[0])[1], ("acute.alt".to_string(), aligned.1 - 10.0, aligned.2));
+}
+
+#[test]
+fn replace_is_one_step_and_survives_saving() {
+    let (mut s, ids) = session();
+    let before = s.font().unwrap().clone();
+    let steps = s.doc().unwrap().history.undo.len();
+    run(&mut s, "component.replaceInGlyphs", json!({"from": "acute", "to": "acute.alt", "glyphs": ["aligned"]}));
+    assert_eq!(s.doc().unwrap().history.undo.len(), steps + 1);
+    assert_eq!(parts(&s, "held", &ids[0])[1].0, "acute", "only the listed glyphs");
+    let after = ids.clone().map(|id| parts(&s, "aligned", &id));
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(s.font().unwrap(), &before);
+    run(&mut s, "edit.redo", json!({}));
+    let path = temp_dir("replace-part").join("f.glyphcraft");
+    run(&mut s, "file.saveAs", json!({"path": path}));
+    let mut opened = Session::new();
+    run(&mut opened, "file.open", json!({"path": path}));
+    assert_eq!(ids.map(|id| parts(&opened, "aligned", &id)), after);
+}
+
+#[test]
+fn a_corner_is_replaced_only_by_a_corner_that_sits_the_same_way() {
+    let (mut s, ids) = session();
+    s.edit("corners", |f| {
+        let origin = [("origin", 0.0, 0.0), ("origin", 0.0, 0.0)];
+        add(f, "_corner.one", &[origin]);
+        add(f, "_corner.two", &[origin]);
+        add(f, "_corner.loose", &[]);
+        add(f, "stem", &[]);
+        Ok(())
+    })
+    .unwrap();
+    for id in &ids {
+        for name in ["_corner.one", "_corner.two", "_corner.loose"] {
+            let nodes = json!([{"x": 0, "y": 50}, {"x": -50, "y": 50}, {"x": -50, "y": 0}, {"x": 25, "y": 0}]);
+            run(&mut s, "path.addPath", json!({"glyph": name, "layer": id, "nodes": nodes, "closed": false}));
+        }
+        run(&mut s, "path.addPath", json!({"glyph": "stem", "layer": id, "nodes": rect(100.0, 0.0, 400.0, 500.0)}));
+        run(&mut s, "cornerComponent.add", json!({"glyph": "stem", "layer": id, "points": [[0, 0]], "corner": "_corner.one"}));
+    }
+    let used = |s: &Session| -> Vec<Value> {
+        let layers = &s.font().unwrap().glyph("stem").unwrap().layers;
+        layers.iter().flat_map(|l| &l.info.hints).map(|h| serde_json::to_value(h).unwrap()).collect()
+    };
+    for to in ["_corner.loose", "base"] {
+        let before = used(&s);
+        let out = run(&mut s, "component.replaceInGlyphs", json!({"from": "_corner.one", "to": to}));
+        assert_eq!(names(&out["skipped"]), ["stem"], "{to}: {out}");
+        assert_eq!(used(&s), before);
+    }
+    let out = run(&mut s, "component.replaceInGlyphs", json!({"from": "_corner.one", "to": "_corner.two"}));
+    assert_eq!(out["glyphs"], json!(["stem"]), "{out}");
+    assert!(used(&s).iter().all(|h| h.to_string().contains("_corner.two")), "{:?}", used(&s));
+}
+
+#[test]
+fn replace_refuses_what_names_nothing() {
+    let (mut s, _) = session();
+    for call in [
+        json!({"from": "acute", "to": "nosuch"}),
+        json!({"from": "acute", "to": "acute"}),
+        json!({"from": "nosuch", "to": "acute"}),
+        json!({"from": "acute", "to": "dot", "glyphs": ["nosuch"]}),
+    ] {
+        run_err(&mut s, "component.replaceInGlyphs", call);
+    }
+}

@@ -85,12 +85,12 @@ pub fn specs() -> Vec<CommandSpec> {
 
 /// What differs between segment components and brushes.
 #[derive(Clone, Copy)]
-struct Kind {
+pub(super) struct Kind {
     brush: bool,
 }
 
-const SEGMENT: Kind = Kind { brush: false };
-const BRUSH: Kind = Kind { brush: true };
+pub(super) const SEGMENT: Kind = Kind { brush: false };
+pub(super) const BRUSH: Kind = Kind { brush: true };
 
 impl Kind {
     /// The parameter and result key listing hint indices.
@@ -140,7 +140,7 @@ impl Kind {
 // ── Parameters ──────────────────────────────────────────────────────────────────────────────────
 
 /// Refuses `name` unless it is a glyph of `kind` in `font` other than `host`.
-fn check_glyph(p: &Params, font: &Font, kind: Kind, name: &str, host: &str) -> Result<()> {
+pub(super) fn check_glyph(p: &Params, font: &Font, kind: Kind, name: &str, host: &str) -> Result<()> {
     if !kind.is_name(name) || name.len() > MAX_NAME_LEN {
         return Err(p.bad(format!("`{name}` is not a {}: its name starts with {}", kind.glyph_noun(), kind.prefix())));
     }

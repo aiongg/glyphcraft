@@ -169,6 +169,13 @@ pub fn standing(font: &Font, glyph: &Glyph, layer: &Layer) -> Result<Vec<(usize,
         .collect())
 }
 
+/// The anchor each aligned component of `layer` stands on (`exit` for a cursive join), by shape index in shape order:
+/// of a component aligned in both directions or across only.
+pub fn held_by(font: &Font, glyph: &Glyph, layer: &Layer) -> Result<Vec<(usize, String)>, ComponentsError> {
+    let Some(plan) = plan_layer(font, glyph, layer, &mut AnchorCache::new())? else { return Ok(Vec::new()) };
+    Ok(plan.parts.into_iter().filter(|p| p.mode.is_some()).filter_map(|p| p.held.map(|name| (p.shape, name))).collect())
+}
+
 /// A component attached through its anchors to a glyph before it on the layer.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Attachment {
