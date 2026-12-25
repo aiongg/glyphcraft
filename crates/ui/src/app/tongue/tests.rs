@@ -3,7 +3,7 @@ use std::sync::Arc;
 use craft::host::Host;
 use craft::i18n::{Digits, I18n, Lang, Region};
 
-use super::{CRAFT_FONTS, Extra, Tongue, choices, chosen, drawable, has_faces, only};
+use super::{CRAFT_FONTS, Extra, Tongue, choices, chosen, drawable, has_faces, host_of, only};
 use crate::app::{APP, plain_text};
 
 /// A German catalog with every kind of row, one of them broken and one without its value.
