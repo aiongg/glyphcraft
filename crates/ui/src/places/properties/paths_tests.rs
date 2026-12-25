@@ -3,13 +3,13 @@
 
 use craft::behavior::kurbo::Shape as _;
 use craft::ui::runtime::commands::CommandRef;
-use egui::{PointerButton, vec2};
+use egui::{Event, Key, Modifiers, PointerButton, vec2};
 use glyphcraft_model::{Path, Shape, node_width};
 use glyphcraft_tools::{Item, Selection};
 use serde_json::{Value, json};
 
 use crate::app::shortcuts;
-use crate::places::testing::{drag, go, masters, reveal, started, steps};
+use crate::places::testing::{drag, go, masters, rect, reveal, started, steps};
 use crate::testing::TestApp;
 
 /// Where Properties begins, from the left, and the panel that the column of icons opens over the canvas.
@@ -341,4 +341,44 @@ fn transform_in_the_menu_shows_the_panel() {
     t.ok("ui.menu.invoke", json!({"command": "transform.show"}));
     t.frames(6);
     assert!(t.app.places.as_ref().unwrap().dock.is_open(crate::shell::dock::PanelId::Own("edit.transform")));
+}
+
+/// A thickness that is dragged stays with the path it began on, also when a script selects another one: the release keeps
+/// what was dragged, Escape gives it up.
+#[test]
+fn a_dragged_thickness_stays_with_its_path() {
+    for give_up in [false, true] {
+        let mut t = edit();
+        let layer = masters(&t.app.session)[0].clone();
+        let nodes = json!([{"x": 600, "y": 0}, {"x": 700, "y": 300}]);
+        run(&mut t, "path.addPath", json!({"glyph": "n", "layer": layer, "closed": false, "nodes": nodes}));
+        let other = paths(&t, 0).len() - 1;
+        run(&mut t, "path.setStroke", json!({"glyph": "n", "layer": layer, "shapes": [0, other], "width": 30}));
+        go(&mut t, json!({"place": "edit", "tool": "pencil"}));
+        let stroke = |t: &TestApp, nth: usize| node_width::path_stroke(&paths(t, 0)[nth]).map(|(width, _)| width);
+        hold(&mut t, [Item::Shape(0)]);
+        let before = steps(&t);
+
+        let from = rect(&mut t, "Stroke thickness").center();
+        let press = |pos, pressed| Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
+        t.frame_with(vec![Event::PointerMoved(from)]);
+        t.frame_with(vec![press(from, true)]);
+        for part in 1..=4u8 {
+            t.frame_with(vec![Event::PointerMoved(from + vec2(10.0 * f32::from(part), 0.0))]);
+        }
+        let dragged = stroke(&t, 0);
+        assert_ne!(dragged, Some(30.0), "the drag is under way");
+        hold(&mut t, [Item::Shape(other)]);
+        let to = from + vec2(40.0, 0.0);
+        if give_up {
+            t.frame_with(vec![Event::Key { key: Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE }]);
+            t.frames(2);
+        }
+        t.frame_with(vec![press(to, false)]);
+        t.frames(4);
+
+        assert!(t.app.session.interaction().is_none(), "give up: {give_up}");
+        let (first, more) = if give_up { (Some(30.0), 0) } else { (dragged, 1) };
+        assert_eq!((stroke(&t, 0), stroke(&t, other), steps(&t)), (first, Some(30.0), before + more), "give up: {give_up}");
+    }
 }
