@@ -166,8 +166,8 @@ pub struct FeaturesPlace {
     compiled: Option<u64>,
     /// The document and how many features it had: one more is the one just added.
     count: Option<(u64, usize)>,
-    /// The font that the next Redo brings: a feature that comes with it is not new.
-    ahead: Weak<Font>,
+    /// The fonts that Redo can bring: a feature that comes with one is not new.
+    ahead: Vec<Weak<Font>>,
     rules: Rules,
     files: Files,
     included: Included,
@@ -199,7 +199,7 @@ impl Default for FeaturesPlace {
             woken: Trials::default(),
             compiled: None,
             count: None,
-            ahead: Weak::new(),
+            ahead: Vec::new(),
             rules: Rules::default(),
             files: Files::default(),
             included: Included::default(),
@@ -256,8 +256,8 @@ impl FeaturesPlace {
         // One more feature is one just added, unless a step back or one done again brought it.
         let active = cx.old_window().session.active();
         let back = active.is_some_and(|doc| !doc.history.redo.is_empty());
-        let redone = active.is_some_and(|doc| std::ptr::eq(self.ahead.as_ptr(), Arc::as_ptr(&doc.font)));
-        self.ahead = active.and_then(|doc| doc.history.redo.last()).map_or_else(Weak::new, |step| Arc::downgrade(&step.font));
+        let redone = active.is_some_and(|doc| self.ahead.iter().any(|font| std::ptr::eq(font.as_ptr(), Arc::as_ptr(&doc.font))));
+        self.ahead = active.map(|doc| doc.history.redo.iter().map(|step| Arc::downgrade(&step.font)).collect()).unwrap_or_default();
         let added = !back && !redone && self.count.is_some_and(|(of, count)| of == doc && list.len() == count + 1);
         self.count = Some((doc, list.len()));
         // With nothing chosen the model shows the first entry there is, and shared code stands before the features.
