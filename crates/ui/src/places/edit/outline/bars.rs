@@ -491,11 +491,10 @@ fn pixel(ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &ToolBarWords) {
     if let Some(turn) = number(ui, field.common(&[20.0, 25.0, 50.0, 100.0]), COMMON) {
         follow(cx, ToolBarWords::english().pixel.as_str(), turn, |to| CommandRef::with_params("font.settings.set", json!({ "gridSpacing": to })));
     }
-    let forms = [
-        Segment::icon(false, Icon::TipSquare, words.square_pixel.as_str()),
-        Segment::icon(true, Icon::TipRound, words.round_pixel.as_str()).off(true),
-    ];
-    let _ = icons(ui, Some(false), &forms);
+    let forms = [Segment::icon(false, Icon::TipSquare, words.square_pixel.as_str()), Segment::icon(true, Icon::TipRound, words.round_pixel.as_str())];
+    if let Some(to) = icons(ui, Some(bar::options(cx).pixel_round), &forms) {
+        set(cx, "pixelRound", json!(to));
+    }
 }
 
 fn shapes(ui: &mut Ui, button: &str, cx: &mut PlaceCx<'_>, words: &ToolBarWords) -> Option<Pick> {

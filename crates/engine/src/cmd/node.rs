@@ -1419,7 +1419,7 @@ fn size(p: &Params, key: &str) -> Result<f64> {
     Ok(v)
 }
 
-fn ellipse(x0: f64, y0: f64, x1: f64, y1: f64, step: f64) -> Path {
+pub(super) fn ellipse(x0: f64, y0: f64, x1: f64, y1: f64, step: f64) -> Path {
     let (cx, cy, rx, ry) = ((x0 + x1) / 2.0, (y0 + y1) / 2.0, (x1 - x0) / 2.0, (y1 - y0) / 2.0);
     let (kx, ky) = (rx * KAPPA, ry * KAPPA);
     let node = |x: f64, y: f64, kind: NodeKind| {

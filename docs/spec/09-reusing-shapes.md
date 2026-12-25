@@ -721,6 +721,8 @@ and brush test fonts (`docs/plans/M13.md` § 8) settles them:
 - If `pixel` is missing, the first click offers to add it (`dialog.addPixelGlyph`); Add runs
   `pixel.addPixelGlyph`, which creates a square with side = grid spacing
   (`pixel.defaultShapeIsGridSquare`).
+- Ours: round pixels are components of a second glyph, `pixel.round`, the circle in that square, so that both kinds
+  can stand in one font. A cell with either kind is filled. The options bar says which kind the tool paints.
 - Gestures:
 
 | Input | Effect |

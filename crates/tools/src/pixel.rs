@@ -10,7 +10,8 @@
 //! pixels show as they are painted. Each preview holds the whole stroke, so of several drags in one
 //! request only the last is previewed ([`ToolSettings::drag_follows`](crate::ToolSettings)). On release the preview is dropped and the whole stroke runs
 //! once as one command: one undo step, and the result the shell reads to offer Add Pixel Glyph
-//! when the font has no glyph named `pixel` (`dialog.addPixelGlyph`).
+//! when the font lacks the glyph it paints with (`dialog.addPixelGlyph`). The options bar says whether pixels are round
+//! (`pixel_round`).
 
 use glyphcraft_geom::Point;
 use serde_json::{Value, json};
@@ -38,6 +39,9 @@ impl PixelTool {
         let mut params = cx.scene.target();
         params.insert("stroke".into(), Value::Array(stroke.iter().map(|p| json!([p.x, p.y])).collect()));
         params.insert("mode".into(), json!("paint"));
+        if cx.settings.options.pixel_round {
+            params.insert("round".into(), json!(true));
+        }
         Invocation::new("pixel.setPixels", Value::Object(params))
     }
 }
