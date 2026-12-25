@@ -415,8 +415,17 @@ impl Tool for Outline {
 
     fn over(&mut self, ui: &mut Ui, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
         // Also while the letter is still on its way: the click that ends this press may come once it is there.
-        let pressed = ui.input(|i| i.pointer.interact_pos().filter(|_| i.pointer.primary_pressed()));
-        self.pressed = pressed.or(self.pressed);
+        // One slow pass can hold several moves and presses: `from` is where the press began that came up last.
+        let mut from = self.pressed;
+        ui.input(|i| {
+            for event in &i.events {
+                match event {
+                    egui::Event::PointerButton { pos, button: PointerButton::Primary, pressed: true, .. } => self.pressed = Some(*pos),
+                    egui::Event::PointerButton { button: PointerButton::Primary, pressed: false, .. } => from = self.pressed,
+                    _ => {}
+                }
+            }
+        });
         if !self.ready {
             self.offer_drawing(ui, canvas, cx);
             return;
@@ -470,7 +479,7 @@ impl Tool for Outline {
         });
         let at = at.filter(|at| paper.contains(*at) && ui.ctx().layer_id_at(*at).is_none_or(|l| l.order == Order::Background));
         // The tool begins its selection box sooner than the window calls a press a drag.
-        let dragged = |at: Pos2| self.pressed.filter(|from| from.distance(at) >= ToolTokens::standard().drag_threshold);
+        let dragged = |at: Pos2| from.filter(|from| from.distance(at) >= ToolTokens::standard().drag_threshold);
         let Some(at) = at.filter(|at| !canvas.is_covered(*at) && !self.draw.takes_click(app, *at)) else { return };
         if canvas.is_beside(at) {
             canvas.click_beside(at, cx);
