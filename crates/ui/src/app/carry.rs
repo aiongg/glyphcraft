@@ -68,7 +68,11 @@ pub(crate) fn follow(app: &mut GlyphCraftApp) {
             app.places = Some(places);
         }
         // The places are being drawn: they take what waits when they read the font next.
-        None if app.catalog.in_places() => app.for_places = changes,
+        None if app.catalog.in_places() => {
+            // Those that came while these were told ([`crate::shell::tabs`] withdraws the change of a tool) are the later ones.
+            changes.append(&mut app.for_places);
+            app.for_places = changes;
+        }
         None => {}
     }
 }

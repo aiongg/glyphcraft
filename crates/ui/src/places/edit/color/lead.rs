@@ -11,7 +11,6 @@ use serde_json::json;
 use super::fill::has_path;
 use super::{ColorWords, Colors, New, WAIT, is_drawn, popover};
 use crate::canvas::color::knobs::selected_paths;
-use crate::canvas::tools::apply;
 use crate::places::PlaceCx;
 use crate::places::edit::frame::panels;
 use crate::places::kit;
@@ -99,8 +98,6 @@ impl Colors {
         let shown = font.glyph(&cx.glyph).and_then(|glyph| masters::shown_layer(&font, cx.old_window().view.tab(), glyph));
         if let Some(layer) = shown.filter(|l| carry.to.as_ref() == Some(&l.id)) {
             let app = cx.old_window();
-            // The tools empty the selection when they come to another layer.
-            apply::sync(app);
             app.select(carried_selection(&carry.selection, layer));
             app.tools.refresh(app.view.selected());
         } else if carry.wait > 0 {
