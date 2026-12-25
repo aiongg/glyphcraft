@@ -35,6 +35,7 @@ use std::collections::BTreeMap;
 use std::io::{self, Write};
 use std::sync::Arc;
 
+use glyphcraft_geom::stop;
 use glyphcraft_model::Font;
 use serde::de::{Error as _, MapAccess, Visitor};
 use serde::{Deserialize, Deserializer};
@@ -60,7 +61,7 @@ pub enum FormatError {
     #[error("this file was written by a newer GlyphCraft (format version {found}; this build reads up to {supported})")]
     TooNew { found: u32, supported: u32 },
     /// The size in bytes, as far as it was counted.
-    #[error("the file is too large: it takes {} MB, and at most {} MB are possible", .0.div_ceil(1 << 20), MAX_BYTES >> 20)]
+    #[error("the file is too large: it takes {} MB or more, and at most {} MB are possible", (.0 >> 20), MAX_BYTES >> 20)]
     TooLarge(usize),
     #[error("the font in the file is not valid: {0}")]
     Invalid(#[from] glyphcraft_model::ModelError),
@@ -293,7 +294,8 @@ fn read_font(mut file: FileIn<'_>, version: u32) -> Result<(Font, Vec<String>), 
         _ => match glyph_parts::read(raw) {
             Some(read) => read,
             // Read whole, it says what is wrong and where.
-            None => unknown::parse::<Font>(raw).map(|p| (p.item, unknown::lost_lines(p.lost))).map_err(bad)?,
+            None if stop::requested() => return Err(FormatError::Io("the work was stopped".into())),
+            None => unknown::parse::<Font>(raw, &unknown::Budget::new()).map(|p| (p.item, unknown::lost_lines(p.lost))).map_err(bad)?,
         },
     };
     for (key, v) in file.0.iter().filter(|(k, _)| !HEADER.contains(&k.as_str())) {
@@ -376,6 +378,32 @@ mod tests {
         assert_eq!(save(&load(&bytes).unwrap()).unwrap(), bytes);
     }
 
+    /// However many bytes the images beside it take, a key of a newer build is kept.
+    #[test]
+    fn keys_beside_large_parts_are_kept() {
+        let mut font = Font::new("Images");
+        let files = std::sync::Arc::make_mut(&mut font.files);
+        files.0.insert("images/a.png".into(), vec![7u8; 30 << 20].into());
+        let text = String::from_utf8(save(&font).unwrap()).unwrap();
+        let newer = text.replacen("\"family_name\"", "\"hue\": {\"a\": [1, 2]},\n    \"family_name\"", 1);
+        assert_ne!(newer, text);
+        let (read, lost) = load_reporting(newer.as_bytes()).unwrap();
+        assert_eq!((lost, &read.files), (Vec::new(), &font.files));
+        let again = String::from_utf8(save(&read).unwrap()).unwrap();
+        let hue = &serde_json::from_str::<serde_json::Value>(&again).unwrap()["font"]["hue"];
+        assert_eq!(*hue, serde_json::json!({"a": [1, 2]}));
+        assert_eq!(load(again.as_bytes()).unwrap(), read);
+    }
+
+    #[test]
+    fn a_file_with_too_many_glyphs_is_refused_as_they_are_counted() {
+        let glyphs = |n: usize| vec!["{\"name\":\"\",\"layers\":[]}"; n].join(",");
+        let count =
+            |n: usize| serde_json::from_str::<glyphcraft_model::GlyphTable>(&format!("[{}]", glyphs(n))).map(|t| t.len()).map_err(|e| e.to_string());
+        assert_eq!(count(glyphcraft_model::MAX_GLYPHS), Ok(glyphcraft_model::MAX_GLYPHS));
+        assert!(count(glyphcraft_model::MAX_GLYPHS + 1).unwrap_err().contains("more than 65535 glyphs"));
+    }
+
     #[test]
     fn a_compressed_file_holds_the_text_of_a_plain_one() {
         let mut font = Font::new("Small");
@@ -411,7 +439,6 @@ mod tests {
     /// Work that is asked to stop gives the old file back untouched.
     #[test]
     fn a_save_that_is_stopped_leaves_the_old_file() {
-        use glyphcraft_geom::stop;
         let dir = std::env::temp_dir().join(format!("glyphcraft-format-stopped-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("a.glyphcraft");

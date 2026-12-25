@@ -49,6 +49,11 @@ fn tick_at(app: &mut GlyphCraftApp, now: f64, focused: bool) -> Option<Duration>
         log::warn!("recovery copies: {text}");
         app.status = format!("{NOT_COPIED} {text}");
         app.status_failed = true;
+    } else if tick.works_again && app.status.starts_with(NOT_COPIED) {
+        app.status.clear();
+    } else if let Some(text) = tick.trouble {
+        log::warn!("recovery copies: {text}");
+        app.status = format!("An old safety copy could not be tidied away. Your work is not affected. The reason: {text}");
     }
     tick.next
 }
@@ -121,6 +126,8 @@ mod tests {
         calls: Vec<String>,
         leftovers: Vec<Leftover>,
         problem: Option<Problem>,
+        written: Vec<(u64, Duration)>,
+        trouble: Option<String>,
     }
 
     struct Fake(Arc<Mutex<Log>>);
@@ -153,6 +160,12 @@ mod tests {
         fn problem(&mut self) -> Option<Problem> {
             self.0.lock().unwrap().problem.take()
         }
+        fn written(&mut self) -> Vec<(u64, Duration)> {
+            std::mem::take(&mut self.0.lock().unwrap().written)
+        }
+        fn trouble(&mut self) -> Option<String> {
+            self.0.lock().unwrap().trouble.take()
+        }
         fn finish(&mut self) {
             self.call("finish".into());
         }
@@ -160,6 +173,29 @@ mod tests {
 
     fn calls(log: &Arc<Mutex<Log>>) -> Vec<String> {
         std::mem::take(&mut log.lock().unwrap().calls)
+    }
+
+    /// That unsaved work has no copy is said until it has one again; a copy nobody needs that stays is no such failure.
+    #[test]
+    fn work_without_a_copy_is_told_until_it_has_one() {
+        let log = Arc::new(Mutex::new(Log::default()));
+        let mut t = TestApp::new();
+        start(&mut t.app, Some(Box::new(Fake(Arc::clone(&log)))));
+        t.ok("engine.execute", json!({"command": "glyph.newGlyph", "params": {"name": "recoverA"}}));
+        let id = t.app.session.active().unwrap().id;
+        tick_at(&mut t.app, 1000.0, true);
+        tick_at(&mut t.app, 1001.0, false);
+        log.lock().unwrap().problem = Some(Problem { text: "the disk is full".into(), documents: vec![id], lasting: vec![] });
+        tick_at(&mut t.app, 1002.0, false);
+        assert!(t.app.status.starts_with(NOT_COPIED) && t.app.status.ends_with("the disk is full") && t.app.status_failed);
+        tick_at(&mut t.app, 1100.0, false);
+        log.lock().unwrap().written = vec![(id, Duration::from_secs(1))];
+        tick_at(&mut t.app, 1101.0, false);
+        assert_eq!(t.app.status, "");
+        log.lock().unwrap().trouble = Some("in use".into());
+        t.app.status_failed = false;
+        tick_at(&mut t.app, 1102.0, false);
+        assert!(!t.app.status.contains(NOT_COPIED) && t.app.status.ends_with("in use") && !t.app.status_failed);
     }
 
     /// The copy of an earlier run opens as a document with unsaved changes; saving over its file asks first. A hostile

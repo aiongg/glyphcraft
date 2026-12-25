@@ -360,11 +360,13 @@ pub fn read_folder(root: &Path) -> Result<BTreeMap<String, Vec<u8>>> {
     }
     // The files may have grown since they were listed.
     let total = AtomicUsize::new(0);
+    // Whom the work is for holds for one thread: the readers take it along.
+    let scope = crate::file_access::scope();
     let read = map(
         &found,
         || (),
         |(), _, (_, path)| {
-            let bytes = read_file(path)?;
+            let bytes = scope.run(|| read_file(path))?;
             let total = total.fetch_add(bytes.len(), Ordering::Relaxed).saturating_add(bytes.len());
             if total > glyphcraft_format::MAX_BYTES { Err(glyphcraft_format::FormatError::TooLarge(total).into()) } else { Ok(bytes) }
         },
@@ -1329,6 +1331,11 @@ pub(crate) fn prepare_save(font: &Font, path: &Path, format: SaveFormat) -> Resu
     };
     let body = match format {
         SaveFormat::Native => {
+            // Before an earlier version of the file is kept and anything is written.
+            let least = glyphcraft_format::least_size(font);
+            if least > glyphcraft_format::MAX_BYTES {
+                return Err(glyphcraft_format::FormatError::TooLarge(least).into());
+            }
             // Layouts the .glyphs reader kept for values an edit has since changed.
             let pruned = glyphcraft_io_glyphs::without_stale_layouts(font);
             Body::Native(Box::new(pruned.unwrap_or_else(|| font.clone())))

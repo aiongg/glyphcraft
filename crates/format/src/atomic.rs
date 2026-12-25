@@ -32,7 +32,7 @@ pub fn write_atomic_with(path: &Path, write: impl FnOnce(&mut dyn Write) -> Resu
     if crate::output::diverted(path) {
         return divert(path, write);
     }
-    if let Some(dir) = path.parent() {
+    if let Some(dir) = path.parent().filter(|dir| !dir.as_os_str().is_empty()) {
         // What cannot be read or removed stays.
         let _ = craft_atomic::sweep_temp_files(dir, LEFT_BEHIND);
     }
@@ -54,13 +54,15 @@ fn divert(path: &Path, write: impl FnOnce(&mut dyn Write) -> Result<u64, FormatE
     Ok(size)
 }
 
-/// How long a partial file lies untouched before it counts as left behind: longer than any write goes without a byte.
+/// How long a partial file lies untouched before it counts as left behind: longer than any write goes without a byte, also
+/// where the clock of a network drive is some hours off.
 #[cfg(not(target_arch = "wasm32"))]
-const LEFT_BEHIND: std::time::Duration = std::time::Duration::from_secs(60 * 60);
+const LEFT_BEHIND: std::time::Duration = std::time::Duration::from_secs(24 * 60 * 60);
 
 /// Writes a file of the app's own piece by piece, whole or not at all, without asking [`crate::output`].
 #[cfg(not(target_arch = "wasm32"))]
 pub fn stage(path: &Path, write: impl FnOnce(&mut dyn Write) -> Result<u64, FormatError>) -> Result<u64, FormatError> {
+    use std::io::ErrorKind;
     let mut result = Ok(0);
     let written = craft_atomic::atomic_write_with(path, |file| {
         let mut out = std::io::BufWriter::with_capacity(1 << 20, file);
@@ -70,7 +72,10 @@ pub fn stage(path: &Path, write: impl FnOnce(&mut dyn Write) -> Result<u64, Form
                 Ok(())
             }
             // The error of the disk goes on with its kind; craft-atomic names the file.
-            Err(FormatError::Write(e)) => Err(e),
+            Err(FormatError::Write(e)) => Err(match e.kind() {
+                full @ (ErrorKind::StorageFull | ErrorKind::QuotaExceeded) => std::io::Error::new(full, "the disk is full"),
+                _ => e,
+            }),
             Err(e) => {
                 let text = e.to_string();
                 result = Err(e);
@@ -123,7 +128,7 @@ mod tests {
         write_atomic(&path, b"old").unwrap();
         let full = write_atomic_with(&path, |out| Ok(half(out).and(Err(std::io::ErrorKind::StorageFull.into()))?)).unwrap_err();
         assert!(matches!(&full, FormatError::Write(e) if e.kind() == std::io::ErrorKind::StorageFull), "{full:?}");
-        assert!(full.to_string().contains("a.glyphcraft"), "{full}");
+        assert!(full.to_string().contains("a.glyphcraft") && full.to_string().contains("the disk is full"), "{full}");
         let large = write_atomic_with(&path, |out| {
             half(out)?;
             Err(FormatError::TooLarge(1))

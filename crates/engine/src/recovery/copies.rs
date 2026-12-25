@@ -42,7 +42,8 @@ use crate::settings_file::DIR_VARIABLE;
 pub const MAX_AGE: Duration = Duration::from_secs(14 * 24 * 60 * 60);
 /// The extension of the file beside a copy that says it was asked about.
 const OFFERED: &str = "offered";
-/// Most bytes the folder may hold: some copies of the largest fonts, which take a gigabyte each.
+/// Most bytes the folder may hold: some copies of the largest fonts, which take a gigabyte each. The copy a new one is to
+/// replace is not counted.
 pub const MAX_BYTES: u64 = 8 << 30;
 /// What a copy leaves free on the disk, unless it is a [`SMALL`] one.
 pub const KEEP_FREE: u64 = 2 << 30;
@@ -98,6 +99,8 @@ struct Request {
 #[derive(Default)]
 struct Shared {
     problem: Mutex<Option<Problem>>,
+    /// The first failure at something else than writing a copy.
+    trouble: Mutex<Option<String>>,
     /// The copies written whole and how long each took.
     written: Mutex<Vec<(u64, Duration)>>,
     /// The copies asked for whose end was not told yet.
@@ -175,14 +178,18 @@ impl Copies {
         let lost = match jobs.try_send(job) {
             Ok(()) => false,
             Err(TrySendError::Full(Job::Write(request))) => {
-                report(&self.shared, Some(request.snapshot.document), "too many copies are waiting to be written".into());
+                report(&self.shared, request.snapshot.document, Failed::again("too many copies are waiting to be written"));
+                false
+            }
+            Err(TrySendError::Disconnected(Job::Write(request))) => {
+                report(&self.shared, request.snapshot.document, Failed::again("the thread that writes them ended"));
                 false
             }
             Err(TrySendError::Full(job)) => jobs.send(job).is_err(),
             Err(TrySendError::Disconnected(_)) => true,
         };
         if lost {
-            report(&self.shared, None, "the thread that writes them ended".into());
+            tell(&self.shared, "the thread that writes them ended".into());
         }
     }
 
@@ -207,15 +214,36 @@ impl Drop for Copies {
     }
 }
 
-/// Keeps the first failure, and every document without its copy, until they are read.
-fn report(shared: &Shared, document: Option<u64>, text: String) {
-    let mut kept = shared.problem.lock().unwrap_or_else(PoisonError::into_inner);
-    let kept = kept.get_or_insert_with(|| Problem { text, documents: Vec::new() });
-    if let Some(id) = document
-        && !kept.documents.contains(&id)
-    {
-        kept.documents.push(id);
+/// Why a copy was not written.
+#[derive(Debug, PartialEq)]
+struct Failed {
+    why: String,
+    /// It fails until the document changes.
+    lasting: bool,
+}
+
+impl Failed {
+    fn again(why: impl Into<String>) -> Failed {
+        Failed { why: why.into(), lasting: false }
     }
+}
+
+/// Keeps the first failure, and every document without its copy, until they are read.
+fn report(shared: &Shared, document: u64, failed: Failed) {
+    let mut kept = shared.problem.lock().unwrap_or_else(PoisonError::into_inner);
+    let kept = kept.get_or_insert_with(|| Problem { text: failed.why, documents: Vec::new(), lasting: Vec::new() });
+    if !kept.documents.contains(&document) {
+        kept.documents.push(document);
+    }
+    kept.lasting.retain(|id| *id != document);
+    if failed.lasting {
+        kept.lasting.push(document);
+    }
+}
+
+/// Keeps the first failure at something else until it is read.
+fn tell(shared: &Shared, text: String) {
+    shared.trouble.lock().unwrap_or_else(PoisonError::into_inner).get_or_insert(text);
 }
 
 /// Whether `key` is a name this app gives its copies: `doc-<run>-<document>`.
@@ -275,7 +303,7 @@ fn work(store: &Store, jobs: &Receiver<Job>, shared: &Shared) {
                 match write(store, &request) {
                     Ok(true) => shared.written.lock().unwrap_or_else(PoisonError::into_inner).push((document, start.elapsed())),
                     Ok(false) => {}
-                    Err(e) => report(shared, Some(document), e),
+                    Err(failed) => report(shared, document, failed),
                 }
                 Ok(())
             }
@@ -287,7 +315,7 @@ fn work(store: &Store, jobs: &Receiver<Job>, shared: &Shared) {
             }
         };
         if let Err(e) = done {
-            report(shared, None, e);
+            tell(shared, e);
         }
     }
 }
@@ -336,7 +364,7 @@ impl Write for Capped<'_> {
 }
 
 /// Writes a copy; false when it was stopped.
-fn write(store: &Store, request: &Request) -> Result<bool, String> {
+fn write(store: &Store, request: &Request) -> Result<bool, Failed> {
     let snapshot = &request.snapshot;
     let stopped = || request.stop.load(Ordering::Relaxed);
     if stopped() {
@@ -348,14 +376,14 @@ fn write(store: &Store, request: &Request) -> Result<bool, String> {
         // Writing follows a link, which could lead to a file of the user's.
         let path = store.dir().join(format!("{key}.{extension}"));
         if !writable(&path) {
-            return Err(format!("{} is not a plain file", path.display()));
+            return Err(Failed::again(format!("{} is not a plain file", path.display())));
         }
     }
     // The document's last copy goes when this one is there.
     let last = std::fs::symlink_metadata(store.dir().join(format!("{key}.{extension}"))).map_or(0, |m| m.len());
     let room = room(folder_size(store.dir()).saturating_sub(last), fs4::available_space(store.dir()).ok());
     if snapshot.content.least_size() > room.bytes {
-        return Err(room.why);
+        return Err(Failed::again(room.why));
     }
     let meta = Meta {
         name: snapshot.title.clone(),
@@ -387,13 +415,14 @@ fn write(store: &Store, request: &Request) -> Result<bool, String> {
     match written {
         Ok(()) => Ok(true),
         Err(_) if stopped() => Ok(false),
-        Err(_) if past => Err(room.why),
-        Err(FormatError::Write(e)) => Err(match e.kind() {
+        Err(_) if past => Err(Failed::again(room.why)),
+        Err(FormatError::Write(e)) => Err(Failed::again(match e.kind() {
             ErrorKind::StorageFull | ErrorKind::QuotaExceeded => "the disk is full".into(),
             ErrorKind::PermissionDenied | ErrorKind::ReadOnlyFilesystem => format!("nothing can be written to the folder {}", store.dir().display()),
             _ => e.to_string(),
-        }),
-        Err(e) => Err(e.to_string()),
+        })),
+        // The font itself is why: the same one fails again.
+        Err(e) => Err(Failed { why: e.to_string(), lasting: true }),
     }
 }
 
@@ -478,6 +507,10 @@ impl RecoveryHost for Copies {
 
     fn problem(&mut self) -> Option<Problem> {
         self.shared.problem.lock().unwrap_or_else(PoisonError::into_inner).take()
+    }
+
+    fn trouble(&mut self) -> Option<String> {
+        self.shared.trouble.lock().unwrap_or_else(PoisonError::into_inner).take()
     }
 
     fn finish(&mut self) {

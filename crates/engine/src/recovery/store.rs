@@ -24,9 +24,9 @@ use crate::OpenedThrough;
 pub const FOLDER: &str = "Recovery";
 /// Largest sidecar read.
 const MAX_SIDECAR: u64 = 1 << 20;
-/// A temporary file of an interrupted write is removed once it has been left this long, or at once when no other run is
-/// alive.
-const ORPHAN_AGE: Duration = Duration::from_secs(24 * 60 * 60);
+/// A temporary file of an interrupted write is removed once nothing was written to it for this long. A write of another run
+/// goes on all the time.
+const ORPHAN_AGE: Duration = Duration::from_secs(10 * 60);
 /// Most entries of the folder looked at.
 const MAX_ENTRIES: usize = 100_000;
 
@@ -111,8 +111,7 @@ impl Store {
             });
         }
         let store = Store { dir, run, adopted: Mutex::new(HashMap::new()), instance, lock };
-        // With no other run there is no write in progress: what is there was left by one that was killed.
-        sweep_temporary(&store.dir, if store.other_run_alive() { ORPHAN_AGE } else { Duration::ZERO });
+        sweep_temporary(&store.dir);
         Ok(store)
     }
 
@@ -299,13 +298,18 @@ fn create_private_dir(dir: &Path) -> std::io::Result<()> {
     builder.create(dir)
 }
 
-/// Removes the temporary files of interrupted writes that were last touched `left` ago or longer.
-fn sweep_temporary(dir: &Path, left: Duration) {
+/// Removes the temporary files of interrupted writes that were last touched [`ORPHAN_AGE`] ago or longer.
+fn sweep_temporary(dir: &Path) {
     let Ok(read) = std::fs::read_dir(dir) else { return };
     for e in read.flatten().take(MAX_ENTRIES) {
         let temporary = e.file_name().to_str().is_some_and(|n| n.starts_with('.') && n.ends_with(".craft_tmp"));
-        let old =
-            e.metadata().ok().filter(|m| m.is_file()).and_then(|m| m.modified().ok()).and_then(|t| t.elapsed().ok()).is_some_and(|age| age >= left);
+        let old = e
+            .metadata()
+            .ok()
+            .filter(|m| m.is_file())
+            .and_then(|m| m.modified().ok())
+            .and_then(|t| t.elapsed().ok())
+            .is_some_and(|age| age >= ORPHAN_AGE);
         if temporary && old {
             let _ = std::fs::remove_file(e.path());
         }
