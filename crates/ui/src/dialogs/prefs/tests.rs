@@ -436,7 +436,11 @@ fn escape_gives_up_a_drag_and_not_the_window() {
             }
             t.frames(2);
             assert_ne!(*t.app.session.settings().stored(), before, "{name}, {role}: the drag acts at once");
-            t.frame_with(vec![key_press(Key::Escape, Modifiers::NONE)]);
+            // A second Escape while the button is still down is the drag's too.
+            for _ in 0..2 {
+                t.frame_with(vec![key_press(Key::Escape, Modifiers::NONE)]);
+                t.frames(1);
+            }
             let to = from - vec2(40.0, 0.0);
             t.frame_with(vec![Event::PointerMoved(to)]);
             t.frame_with(vec![press(to, false)]);
@@ -716,7 +720,7 @@ fn escape_empties_the_search_field_and_cancels_in_an_empty_one() {
 
     let mut t = opened(Page::General);
     find(&mut t, "grid");
-    press(&mut t, "Paper in dark mode");
+    press_field(&mut t, "Light");
     find(&mut t, "qqq");
     key(&mut t, "Escape", json!({}));
     t.frames(3);
@@ -730,7 +734,8 @@ fn escape_empties_the_search_field_and_cancels_in_an_empty_one() {
 fn down_and_enter_go_from_the_search_field_to_what_was_found() {
     for way in ["ArrowDown", "Enter"] {
         let mut t = opened(Page::General);
-        find(&mut t, "grid");
+        // A switch is what this word finds first: Space on a choice that is already chosen changes nothing.
+        find(&mut t, "launch");
         let before = t.app.session.settings().stored().clone();
         key(&mut t, way, json!({}));
         t.frames(3);

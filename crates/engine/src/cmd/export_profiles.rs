@@ -590,7 +590,7 @@ fn with_active<T>(s: &mut Session, i: usize, f: impl FnOnce(&mut Session) -> Res
 
 /// The documents `fonts` names, else the active one, as positions.
 fn chosen_documents(s: &Session, p: &Params) -> Result<Vec<usize>> {
-    let Some(names) = p.opt_array("fonts")? else {
+    let Some(names) = super::shared::font_list(p, "fonts")? else {
         return Ok(vec![s.position_of(s.doc()?.id).ok_or(EngineError::NoDocument)?]);
     };
     if names.len() > MAX_FONT_REFS {

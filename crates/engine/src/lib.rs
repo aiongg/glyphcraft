@@ -1443,6 +1443,9 @@ impl Session {
         self.docs.iter_mut().for_each(|doc| doc.includes.begin_command());
         // Read before the command runs: it may rename or remove what is chosen.
         let marked = (record && spec.journal).then(|| cmd::macro_chosen::mark(self.font().ok()?, &self.extensions, id, params)).flatten();
+        // Named before the command runs too: it may close a font or save it under another name.
+        let named = doc_ref::lasting(&self.docs, id, params);
+        let marked = marked.map(|m| doc_ref::lasting(&self.docs, id, &m).into_owned());
         // Snapshot for rollback. It copies pointers and labels, no glyph data, but it does walk
         // each document's history, so queries (which change nothing) skip it.
         let snapshot = spec.journal.then(|| {
@@ -1481,9 +1484,7 @@ impl Session {
             Ok(v)
         });
         if record {
-            let params = doc_ref::lasting(&self.docs, id, params);
-            let marked = marked.map(|m| doc_ref::lasting(&self.docs, id, &m).into_owned());
-            let run = extensions::Ran { command: id, params: &params, marked, journal: spec.journal, elsewhere: self.elsewhere };
+            let run = extensions::Ran { command: id, params: &named, docs: &self.docs, marked, journal: spec.journal, elsewhere: self.elsewhere };
             if let Some(left_out) = self.extensions.after_command(run, &result) {
                 self.events.error(&left_out);
             }
@@ -1770,7 +1771,7 @@ impl Session {
             // log and a running macro recording see it once.
             let params = doc_ref::lasting(&self.docs, &entry.0, &entry.1);
             let marked = marked.map(|m| doc_ref::lasting(&self.docs, &entry.0, &m).into_owned());
-            let run = extensions::Ran { command: &entry.0, params: &params, marked, journal: true, elsewhere: it.elsewhere };
+            let run = extensions::Ran { command: &entry.0, params: &params, docs: &self.docs, marked, journal: true, elsewhere: it.elsewhere };
             if let Some(left_out) = self.extensions.after_command(run, &Ok(Value::Null)) {
                 self.events.error(&left_out);
             }

@@ -40,6 +40,8 @@ pub fn find(s: &Session, value: &Value) -> Result<u64, String> {
     match value {
         Value::Number(n) => n
             .as_u64()
+            // `1.0` counts as 1, as in every whole number a command takes.
+            .or_else(|| n.as_f64().filter(|f| f.fract() == 0.0 && (0.0..1e9).contains(f)).map(|f| f as u64))
             .and_then(|at| usize::try_from(at).ok())
             .and_then(|at| s.documents().get(at))
             .map(|d| d.id)
@@ -159,7 +161,8 @@ fn params_of(command: &str) -> &'static [&'static str] {
 }
 
 /// `params` of `command` with every reference to an open font replaced by its file's path, or by its title when it has
-/// none: what a macro or the log keeps. The steps of a batch or macro have theirs replaced too.
+/// none: what a macro or the log keeps. The steps of a batch or macro have theirs replaced too, and so have the other
+/// values of a script command, which can reach a step from anywhere (`args`).
 pub(crate) fn lasting<'a>(docs: &[DocState], command: &str, params: &'a Value) -> Cow<'a, Value> {
     if !holds_reference(params, 0) {
         return Cow::Borrowed(params);
@@ -205,7 +208,7 @@ fn holds_reference(value: &Value, depth: u32) -> bool {
         return false;
     }
     match value {
-        Value::String(text) => id_in(text).is_some(),
+        Value::String(text) => text.contains(PREFIX),
         Value::Array(items) => items.iter().any(|v| holds_reference(v, depth + 1)),
         Value::Object(map) => map.values().any(|v| holds_reference(v, depth + 1)),
         _ => false,
@@ -216,14 +219,17 @@ fn name_fonts(docs: &[DocState], command: &str, params: &mut Value, depth: u32) 
     for place in params_of(command) {
         let Some(params) = params.as_object_mut() else { return };
         at_place(params, place, &mut |value| {
-            let Some(id) = value.as_str().and_then(id_in) else { return };
-            let name = docs.iter().find(|d| d.id == id).map(|d| match d.path.as_deref().filter(|p| may_be_told(p)) {
-                Some(path) => path.display().to_string(),
-                None => d.title.clone(),
-            });
-            // Another session gives the number to another font.
-            *value = Value::String(name.unwrap_or_else(|| format!("{PREFIX}closed")));
+            if let Some(id) = value.as_str().and_then(id_in) {
+                *value = Value::String(name_of(docs, id));
+            }
         });
+    }
+    if command.starts_with("script.") {
+        name_in_script(docs, params, depth, 0);
+        if let Some(Value::String(text)) = params.get_mut("text") {
+            *text = named_in_text(docs, text);
+        }
+        return;
     }
     let steps = crate::extensions::steps_at(command);
     if steps.is_empty() || depth >= crate::MAX_DEPTH {
@@ -236,6 +242,75 @@ fn name_fonts(docs: &[DocState], command: &str, params: &mut Value, depth: u32) 
             name_fonts(docs, &command, params, depth + 1);
         }
     }
+}
+
+/// The path or title of the document `id`; what names none when it is closed, since another session gives the number to
+/// another font, or when its title would read as a reference.
+fn name_of(docs: &[DocState], id: u64) -> String {
+    let name = docs.iter().find(|d| d.id == id).map(|d| match d.path.as_deref().filter(|p| may_be_told(p)) {
+        Some(path) => path.display().to_string(),
+        None => d.title.clone(),
+    });
+    name.filter(|name| id_in(name).is_none()).unwrap_or_else(|| format!("{PREFIX}closed"))
+}
+
+/// Names the fonts in what a script command holds: in a step (`command` with `params`) where its command takes a font,
+/// elsewhere wherever a value is a reference. `depth` counts commands in commands, `nested` lists and objects.
+fn name_in_script(docs: &[DocState], value: &mut Value, depth: u32, nested: u32) {
+    if nested > MAX_NESTED {
+        return;
+    }
+    match value {
+        Value::String(text) => {
+            if let Some(id) = id_in(text) {
+                *text = name_of(docs, id);
+            }
+        }
+        Value::Array(items) => items.iter_mut().for_each(|item| name_in_script(docs, item, depth, nested + 1)),
+        Value::Object(map) => {
+            let command = map.get("command").and_then(Value::as_str).map(str::to_string);
+            for (key, value) in map.iter_mut() {
+                match &command {
+                    Some(command) if key == "params" => {
+                        if depth < crate::MAX_DEPTH {
+                            name_fonts(docs, command, value, depth + 1);
+                        }
+                    }
+                    _ => name_in_script(docs, value, depth, nested + 1),
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Macro text with the references in it named: one in quotes, as JSON writes it, by the font's name; one without quotes
+/// (`font=document:2`) by what names no font, since a name may not fit there.
+fn named_in_text(docs: &[DocState], text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some((before, after)) = rest.split_once(PREFIX) {
+        let digits = after.bytes().take_while(u8::is_ascii_digit).count();
+        let (number, tail) = after.split_at_checked(digits).unwrap_or((after, ""));
+        out.push_str(before);
+        match (number.parse::<u64>(), before.strip_suffix('"'), tail.strip_prefix('"')) {
+            (Ok(id), Some(_), Some(_)) => {
+                let quoted = Value::String(name_of(docs, id)).to_string();
+                out.push_str(quoted.strip_prefix('"').and_then(|q| q.strip_suffix('"')).unwrap_or_default());
+            }
+            (Ok(_), ..) if before.is_empty() || before.ends_with(['=', ' ', '\t', '\n']) => {
+                out.push_str(PREFIX);
+                out.push_str("closed");
+            }
+            _ => {
+                out.push_str(PREFIX);
+                out.push_str(number);
+            }
+        }
+        rest = tail;
+    }
+    out.push_str(rest);
+    out
 }
 
 /// Runs `f` on every value of `params` at `place`, written as in [`PARAMS`].
@@ -279,6 +354,7 @@ mod tests {
         for (value, wanted) in [
             (json!(of(ids[1])), ids[1]),
             (json!(1), ids[1]),
+            (json!(1.0), ids[1]),
             (json!("/fonts/b/Brand.glyphcraft"), ids[1]),
             (json!("/fonts/./b/Brand.glyphcraft"), ids[1]),
             (json!("Untitled"), ids[2]),
@@ -289,7 +365,7 @@ mod tests {
         for part in [of(ids[0]), of(ids[1]), "/fonts/a/".into(), "/fonts/b/".into()] {
             assert!(two.contains(&part), "{two}");
         }
-        for nothing in [json!("Other"), json!(3), json!(-1), json!(null), json!("document:"), json!("document:+1")] {
+        for nothing in [json!("Other"), json!(3), json!(-1), json!(0.5), json!(null), json!("document:"), json!("document:+1")] {
             assert!(find(&s, &nothing).is_err(), "{nothing}");
         }
         assert_eq!(find_text(&s, "/fonts/c.ttf"), Ok(None), "it may be a file");
@@ -342,6 +418,27 @@ mod tests {
                 {"command": "font.overlayFonts", "params": {"layers": [{"font": "Untitled"}, {"font": 1}]}},
             ]})
         );
+    }
+
+    #[test]
+    fn scripts_name_the_font_wherever_it_stands() {
+        let s = session();
+        let (b, untitled) = (of(s.documents()[1].id), of(s.documents()[2].id));
+        let path = "/fonts/b/Brand.glyphcraft";
+        let kept = |command: &str, params: Value| lasting(s.documents(), command, &params).into_owned();
+        let step = |font: &str| json!({"command": "path.assignBackground", "params": {"font": font, "note": b}});
+        for (command, key) in [("script.runActionSet", "set"), ("script.saveActionSet", "steps")] {
+            assert_eq!(kept(command, json!({key: [step(&b)]})), json!({key: [step(path)]}), "{command}: a note is no font");
+        }
+        assert_eq!(
+            kept("script.run", json!({"macro": {"steps": [step(&untitled)]}, "args": {"fonts": [b, "document:99"], "n": 1}})),
+            json!({"macro": {"steps": [step("Untitled")]}, "args": {"fonts": [path, "document:closed"], "n": 1}})
+        );
+        let text = format!("path.assignBackground {{\"font\": \"{b}\"}}\npath.assignBackground font={b} glyph=a\n# {PREFIX} {b}x");
+        let named = format!(
+            "path.assignBackground {{\"font\": \"{path}\"}}\npath.assignBackground font=document:closed glyph=a\n# {PREFIX} document:closedx"
+        );
+        assert_eq!(kept("script.runText", json!({ "text": text })), json!({ "text": named }));
     }
 
     /// Whatever way a font is named, a dialog holds its reference; words, empty values and other parameters stay.
