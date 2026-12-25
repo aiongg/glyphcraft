@@ -499,26 +499,10 @@ pub(super) fn settle_alignment(font: &Font, glyph: &Glyph, layer: &mut Layer, cr
     }
 }
 
-<<<<<<< HEAD
 /// `layer` with the paths of each entry replaced by its component, which takes
 /// the place of the first of them (entries sharing a first path keep their order there). Also returns the new index of each
 /// component, in entry order.
-fn replace_paths(layer: &Layer, entries: &[(Vec<usize>, Component)]) -> (Layer, Vec<usize>) {
-||||||| merged common ancestors
-/// `layer` (of glyph `glyph`) with the paths of each entry replaced by its component, which takes
-/// the place of the first of them (entries sharing a first path keep their order there), and its hints kept on their nodes ([`renumber_hints`]): a
-/// PostScript end on a replaced path becomes a number, a TrueType instruction or corner component
-/// on one is removed and reported. Also returns the new index of each component, in entry order,
-/// and the renumbered layer side for the session's hint upkeep to leave alone.
-fn replace_paths(layer: &Layer, glyph: &str, entries: &[(Vec<usize>, Component)]) -> (Layer, Vec<usize>, Renumbered) {
-=======
-/// `layer` (of glyph `glyph`) with the paths of each entry replaced by its component, which takes
-/// the place of the first of them (entries sharing a first path keep their order there), and its hints kept on their nodes ([`renumber_hints`]): a
-/// PostScript end on a replaced path becomes a number, a TrueType instruction or corner component
-/// on one is removed and reported. Also returns the new index of each component, in entry order,
-/// and the renumbered layer side for the session's hint upkeep to leave alone.
-pub(super) fn replace_paths(layer: &Layer, glyph: &str, entries: &[(Vec<usize>, Component)]) -> (Layer, Vec<usize>, Renumbered) {
->>>>>>> e40686b
+pub(super) fn replace_paths(layer: &Layer, entries: &[(Vec<usize>, Component)]) -> (Layer, Vec<usize>) {
     let mut at_first: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
     let mut gone: HashSet<usize> = HashSet::new();
     for (e, (shapes, _)) in entries.iter().enumerate() {
@@ -1436,16 +1420,8 @@ fn detect_component(s: &mut Session, value: &Value) -> Result<Value> {
             let why = if work == 0 { "the search reached its work limit before finding" } else { "there is" };
             return Err(p.bad(format!("{why} no glyph whose whole outline equals the chosen paths")));
         };
-<<<<<<< HEAD
         let (mut new_layer, placed) = replace_paths(layer, &[(which, component(&base_name, affine))]);
-        settle_alignment(font, r.glyph, &mut new_layer, &placed, opts.tolerance, &mut AnchorCache::new());
-||||||| merged common ancestors
-        let (mut new_layer, placed, done) = replace_paths(layer, &t.glyph, &[(which, component(&base_name, affine))]);
-        settle_alignment(font, r.glyph, &mut new_layer, &placed, opts.tolerance, &mut AnchorCache::new());
-=======
-        let (mut new_layer, placed, done) = replace_paths(layer, &t.glyph, &[(which, component(&base_name, affine))]);
         settle_alignment(font, r.glyph, &mut new_layer, &placed, opts.tolerance, &mut AnchorCache::new(&*s.glyph_data()?));
->>>>>>> e40686b
         t.layer = Some(layer.id.clone());
         t.shapes = placed;
         (new_layer, base_name, affine)

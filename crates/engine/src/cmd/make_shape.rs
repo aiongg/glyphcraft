@@ -15,7 +15,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use glyphcraft_geom::{Piece, Point};
-use glyphcraft_hinting::{RemapMode, RemapReport, Renumbered, remap_layer};
+use glyphcraft_hinting::{RemapMode, RemapReport, remap_layer};
 use glyphcraft_interp::labels::layer_title;
 use glyphcraft_model::attach::{self, CAP_PREFIX, CapHint};
 use glyphcraft_model::corner::{CornerAlignment, CornerHint};
@@ -792,25 +792,20 @@ fn make(s: &mut Session, p: &Params, kind: Kind, label: &str) -> Result<Value> {
         .collect();
     let (glyph, own) = (glyph.name.clone(), own.id.clone());
     let ids: Vec<String> = done.iter().map(|hung| hung.layer.id.clone()).collect();
-    let renumbered = s.edit(label, |font| {
-        let mut out = Renumbered::default();
+    s.edit_told(label, |font, told| {
         if let Some(shape) = made.as_ref().and_then(|made| Some((made.glyphs.iter().position(|g| g.name == name)?, made.glyph(&name)?))) {
             font.add_glyph_at(shape.0, &name, Vec::new(), 0.0)?;
             *font.glyph_mut(&name)? = Glyph::clone(shape.1);
         }
         let mut target = font.glyph_mut(&glyph)?;
         for hung in done {
-            out.insert(&glyph, &hung.layer.id, LayerSide::Foreground);
-            out.report.removed.extend(hung.report.removed);
-            out.report.unlinked += hung.report.unlinked;
-            out.report.moved += hung.report.moved;
+            told.hints_kept(&glyph, &hung.layer.id, hung.report);
             if let Some(slot) = target.layers.iter_mut().find(|l| l.id == hung.layer.id) {
                 *slot = hung.layer;
             }
         }
-        Ok(out)
+        Ok(())
     })?;
-    s.hints_renumbered(renumbered);
     t.layer = Some(own.clone());
     t.points = Vec::new();
     let mut selection = t.to_json();

@@ -56,8 +56,8 @@ fn erase_open_corners(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("path.eraseOpenCorners", v)?;
     let t = Targets::parse(&p)?;
     let step = grid(s.font()?);
-    let (erased, skipped) = s.edit("Erase Open Corners", |font| {
-        t.edit_layer(font, |layer| {
+    let (erased, skipped) = s.edit_told("Erase Open Corners", |font, told| {
+        let (erased, skipped) = t.edit_layer(font, |layer| {
             let mut parts = layer.parts_mut(t.side);
             let mut wanted: BTreeMap<usize, Vec<(usize, Point)>> = BTreeMap::new();
             for &(shape, node) in &t.points {
@@ -80,14 +80,11 @@ fn erase_open_corners(s: &mut Session, v: &Value) -> Result<Value> {
                 skipped.extend(left.into_iter().map(|n| json!([shape, n])));
             }
             Ok((erased, skipped))
-        })
+        })?;
+        // Both nodes of a corner go and the crossing comes, as when Remove Overlap erases it.
+        told.done.overlap = erased > 0;
+        Ok((erased, skipped))
     })?;
-    if erased > 0 {
-        // Both nodes of a corner went and the crossing came, as when Remove Overlap erases it.
-        let mut done = Renumbered::default();
-        done.insert_merged(&t.glyph, &t.layer_id(s.font()?)?, t.side);
-        s.hints_renumbered(done);
-    }
     let mut sel = Targets::new("path.eraseOpenCorners", t.glyph.clone(), t.layer.clone());
     sel.side = t.side;
     Ok(json!({"erased": erased, "skipped": skipped, "selection": sel.to_json()}))
