@@ -1927,14 +1927,14 @@ kind = "engine"
 params = "{glyph: name, layer?: id (whose addresses are given), side?, from: [x, y], to: [x, y], shapes?: [index] (default every path)} → {selection, matched: [{glyph, layer}], skipped: [{glyph, layer, reason}]}"
 area = "drawing"
 milestone = "M3"
-summary = "The Knife on every compatible layer of the glyph: each is cut at the places on its paths where the line cuts the edited one. A master or intermediate layer whose shapes or node types differ is left alone and named."
+summary = "The Knife on every compatible layer of the glyph: each is cut on the segments the line cuts in the edited one. A level or upright cut stays so in each, and where one has no such place nothing is cut. A master or intermediate layer whose shapes or node types differ is left alone and named."
 ref = "Release notes 4.1 (4100), build 4002"
 status = "docs"
 notes = "Release notes of the reference app (updates.glyphsapp.com/Glyphs4.1-4100.html), build 4002; build 3821: forms for all masters act on compatible layers only. The same edit by the same addresses on every other master, intermediate and alternate layer with the edited layer's shapes and node types, in one undo step (`crates/engine/src/cmd/node/matching.rs`, shared with `matchLayers`); an edit that one layer cannot take, or that would leave one incompatible, is refused whole. It is the Alt alternate of `path.cutWithLine` in the menus and the Knife tool."
 guesses = [
   "The release note's word is Cut; it is read as the Knife's cut.",
   "Holding Alt at the end of a Knife drag cuts all masters.",
-  "The other layers are cut at the same places of the same segments, not along the same line.",
+  "The other layers are cut on the same segments, not along the same line: at the same share of each, or where a level or upright line crosses them when the cut is level or upright.",
 ]
 observe = [
   "Cut a stem with the Knife holding Option at the release, and note whether the other masters are cut, and along which line.",

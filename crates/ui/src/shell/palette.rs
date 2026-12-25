@@ -117,6 +117,18 @@ pub struct PaletteView {
     pub hidden: Vec<(super::dock::PanelId, bool)>,
 }
 
+impl PaletteView {
+    /// The `origin` of the transformation `id` in the menu, the panel Transform and the options bars. A flip and a turn go about
+    /// the transformation origin, at first the center of what is selected, so that it stays where it is. A change of size and a
+    /// slant go from the reference point, as the fields W and H do.
+    pub fn origin_of(&self, id: &str) -> Value {
+        if id.starts_with("transform.mirror") || id.starts_with("transform.rotate") {
+            return self.transform.origin_param();
+        }
+        json!({"mode": "box", "boxPoint": self.reference_point})
+    }
+}
+
 impl Default for PaletteView {
     fn default() -> Self {
         PaletteView {

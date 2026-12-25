@@ -299,20 +299,38 @@ fn the_place_and_the_size_go_to_every_master_with_the_switch_on() {
     assert_eq!(steps(&t), before + 2);
 }
 
-/// The rows of Path > Transform turn about the reference point, and Transform Again has Cmd+D while one edits.
+/// The rows of Path > Transform and the buttons of the panel flip and turn a path where it stands, in every master, whatever the
+/// reference point is. Transform Again has Cmd+D while one edits.
 #[test]
-fn the_menu_turns_what_is_selected_and_turns_it_again() {
-    let mut t = edit();
-    add_box(&mut t, 500.0, 0.0);
+fn a_flip_and_a_turn_leave_a_path_where_it_stands() {
+    let mut t = panel("Transform");
+    run(&mut t, "edit.toggleMatchWhenEditing", json!({"on": true}));
+    for (nth, master) in masters(&t.app.session).into_iter().enumerate() {
+        let wide = 100 + 100 * nth;
+        run(&mut t, "path.addRectangle", json!({"glyph": "n", "layer": master, "x": 500, "y": 100, "width": wide, "height": 300}));
+    }
+    let both = |t: &TestApp| [boxed(t, 0, 1), boxed(t, 1, 1)];
+    let (upright, lying) =
+        ([(500.0, 100.0, 100.0, 300.0), (500.0, 100.0, 200.0, 300.0)], [(400.0, 200.0, 300.0, 100.0), (450.0, 150.0, 300.0, 200.0)]);
     hold(&mut t, [Item::Shape(1)]);
+    for (id, params) in
+        [("transform.rotateClockwise", json!({"angle": 180})), ("transform.mirrorHorizontal", json!({})), ("transform.mirrorVertical", json!({}))]
+    {
+        t.ok("ui.menu.invoke", json!({"command": id, "params": params}));
+        t.frames(6);
+        assert_eq!(both(&t), upright, "{id}");
+    }
     t.ok("ui.menu.invoke", json!({"command": "transform.rotateClockwise", "params": {"angle": 90}}));
     t.frames(6);
-    // About its lower left corner, a turn to the right brings it below.
-    assert_eq!(boxed(&t, 0, 1), (500.0, -100.0, 100.0, 100.0));
+    assert_eq!(both(&t), lying);
     t.ok("ui.key", json!({"key": "d", "cmd": true}));
     t.frames(6);
-    assert_eq!(boxed(&t, 0, 1), (500.0, -200.0, 100.0, 100.0));
+    assert_eq!(both(&t), upright);
     assert!(t.app.session.font().unwrap().glyph("n.001").is_none(), "Cmd+D copies glyphs in Glyphs alone");
+    // The angle of the panel is a quarter at first.
+    hold(&mut t, [Item::Shape(1)]);
+    tap(&mut t, "Rotate Counterclockwise");
+    assert_eq!(both(&t), lying);
 }
 
 /// Transform Again and Duplicate Glyph have one key. It stands with the row it runs in the place that shows, in the menus and

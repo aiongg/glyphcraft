@@ -8,8 +8,9 @@
 //! | `transform.rotateClockwise`, `transform.rotateCounterclockwise` | Rotate 180°, Rotate 90° Clockwise and Counterclockwise |
 //!
 //! A row fires the command with its word; [`fill`] adds the targets of the selection. The rows are greyed out together
-//! (`item_targets`). The turns and flips of the menu go about the reference point of the panel Transform, and Transform
-//! Again runs the last of them, or of the panel's, by its own name ([`turned`]).
+//! (`item_targets`). The turns and flips of the menu go about the same origin as those of
+//! the panel Transform and the options bars (`PaletteView::origin_of`), and Transform Again runs the last of them, or of the
+//! panel's, by its own name ([`turned`]).
 
 use craft::menu::Row;
 use craft::ui::runtime::commands::CommandRef;
@@ -86,7 +87,7 @@ fn turned(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<Option<Comman
         return Ok(Some(CommandRef::with_params(id, corners.with(json!({})))));
     }
     if command.id != AGAIN {
-        told.insert("origin".into(), json!({ "mode": "box", "boxPoint": app.view.palette.reference_point }));
+        told.insert("origin".into(), app.view.palette.origin_of(id));
     }
     let mut targeted = app.with_targets(CommandRef::new(id));
     // Glyphs of several layers are a batch, a step for each layer.

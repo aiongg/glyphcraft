@@ -238,14 +238,14 @@ fn corners(cx: &mut PlaceCx<'_>, id: &str) -> Option<CommandRef> {
     corners.filter(|_| id.starts_with("transform.mirror")).map(|corners| CommandRef::with_params(id, corners.with(json!({}))))
 }
 
-/// The turn `id` with `extra` of what `hand` has selected, about the reference point.
+/// The turn `id` with `extra` of what `hand` has selected, about its origin (`PaletteView::origin_of`).
 fn turned(hand: &Hand, cx: &mut PlaceCx<'_>, id: &str, extra: &Value) -> CommandRef {
     if let Some(flip) = corners(cx, id) {
         return flip;
     }
-    let point = cx.old_window().view.palette.reference_point.clone();
+    let origin = cx.old_window().view.palette.origin_of(id);
     let address = with(&reach(hand, cx, true), extra);
-    CommandRef::with_params(id, with(&address, &json!({ "origin": { "mode": "box", "boxPoint": point } })))
+    CommandRef::with_params(id, with(&address, &json!({ "origin": origin })))
 }
 
 impl State {

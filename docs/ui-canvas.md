@@ -336,7 +336,7 @@ says how each goes to the other masters.
   over the edge in Bold only stays a counter there. A master that is built differently goes by its own drawing.
 - Repeat Last Filter goes to all masters, but only to the one in use after a batch that ran the filter on some of the masters.
 - Backspace while a path is being drawn takes back its last node where it is drawn, and nothing is said of the masters.
-- The Knife with Edit All Masters cuts the same segments at the same share of their length, not along the same line.
+- The Knife with Edit All Masters cuts the same segments in every master, not along the same line. A level or upright cut stays level or upright: at one height, or one x, near the same share of each segment's length, the shorter segment counting more. A slanted one cuts each at the same share. Where a master has no such height, nothing is cut in any and the message names it.
 - "In Regular Only", with the name of the master in use, is the second way: a submenu at the end of Glyph, Path, the
   context menu and, with Cut and Paste while a drawing shows, Edit, and Alt or a right click on a button. Its parameter is `matchLayers: false`, which a panel that repairs one
   master sends as well. The message then has the way back to all: "Decompose Glyph in All Masters". After a paste it has it only
