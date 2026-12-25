@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::skipped::{Skipped, Why};
-use super::steps::{MAX_STEPS, Step};
+use super::steps::{Kind, MAX_STEPS, Step};
 
 /// Most characters of a name ending.
 const MAX_ENDING: usize = 32;
@@ -79,6 +79,10 @@ impl Recipe {
     pub fn sound(mut self) -> Recipe {
         self.steps.truncate(MAX_STEPS);
         self.steps = self.steps.into_iter().map(Step::sound).collect();
+        self.one_weight &= !self.takes_every_master();
+        if self.keeps_glyphs() {
+            self.make = Make::Same;
+        }
         let fit = |v: f64, low: f64, high: f64, other: f64| if v.is_finite() { v.clamp(low, high) } else { other };
         match &mut self.make {
             Make::Same => {}
@@ -103,6 +107,22 @@ impl Recipe {
     /// Whether it makes letters rather than changing the ones there are.
     pub fn makes_new(&self) -> bool {
         self.make != Make::Same
+    }
+
+    /// Whether a step works on every master whatever is chosen, so that there is no choice of masters.
+    pub fn takes_every_master(&self) -> bool {
+        self.steps.iter().any(|step| step.kind.takes_every_master())
+    }
+
+    /// Whether a step makes copies impossible: an accent makes the letters themselves.
+    pub fn keeps_glyphs(&self) -> bool {
+        self.steps.iter().any(|step| step.kind == Kind::Accent)
+    }
+
+    /// Whether its glyphs are those its steps find among the ones it is for. Copies are made first, and every one gets every
+    /// step.
+    pub fn finds(&self) -> bool {
+        !self.makes_new() && self.steps.iter().any(|step| step.kind.finds())
     }
 
     /// Whether running it would change nothing.
@@ -276,7 +296,7 @@ mod tests {
 
     use glyphcraft_model::{Font, Glyph};
 
-    use super::super::steps::Kind;
+    use super::super::steps::{Height, Side};
     use super::*;
 
     fn font(letters: &[(&str, Option<char>)]) -> Font {
@@ -338,9 +358,30 @@ mod tests {
         }
     }
 
+    /// The steps that find their glyphs come back too, with every master and without copies where they need that; the file of a
+    /// recipe without them has none of their keys.
+    #[test]
+    fn a_step_that_finds_its_glyphs_comes_back_from_its_file() {
+        let shape =
+            Step { part: "_corner.foot".into(), height: Height::XHeight, side: Side::Left, source: "n".into(), ..Step::new(Kind::Shape, 0.0) };
+        let accent = Step { part: "acutecomb".into(), ..Step::new(Kind::Accent, 0.0) };
+        let replace = Step { from: "acutecomb".into(), part: "acutecomb.001".into(), ..Step::new(Kind::Replace, 0.0) };
+        let back = |recipe: &Recipe| Recipe::read(recipe.written().as_bytes()).unwrap();
+        let of = |steps: &[&Step]| Recipe { make: Make::copies(), steps: steps.iter().copied().cloned().collect(), one_weight: true, again: false };
+
+        assert_eq!(back(&of(&[&shape])), of(&[&shape]));
+        assert_eq!(back(&of(&[&shape, &replace])), Recipe { one_weight: false, ..of(&[&shape, &replace]) });
+        assert_eq!(back(&of(&[&accent])), Recipe { one_weight: false, make: Make::Same, ..of(&[&accent]) });
+
+        let plain = of(&[&Step::new(Kind::Slant, 7.0)]);
+        assert_eq!(serde_json::to_value(&plain).unwrap()["steps"][0], json!({"kind": "slant", "a": 7.0, "b": 0.0, "way": "keep"}));
+        let odd = Step { part: "a".repeat(65), from: "b".into(), side: Side::Left, ..Step::new(Kind::Accent, 0.0) }.sound();
+        assert_eq!(odd, Step::new(Kind::Accent, 0.0), "no other glyph is meant by a name that is too long");
+    }
+
     #[test]
     fn a_recipe_comes_back_from_its_file_and_other_files_are_none() {
-        let steps: Vec<Step> = Kind::ALL.iter().map(|kind| Step::new(*kind, 7.0).sound()).take(MAX_STEPS).collect();
+        let steps: Vec<Step> = Kind::ALL.iter().filter(|kind| !kind.finds()).map(|kind| Step::new(*kind, 7.0).sound()).take(MAX_STEPS).collect();
         for make in [Make::Same, Make::copies(), Make::small_caps(), Make::scripts()] {
             let recipe = Recipe { make, steps: steps.clone(), one_weight: true, again: true };
             assert_eq!(Recipe::read(recipe.written().as_bytes()), Some(recipe));

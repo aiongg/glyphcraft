@@ -176,7 +176,7 @@ impl State {
         if self.view.open.take().is_none() {
             return false;
         }
-        self.batch.left_out.clear();
+        self.batch.turned.clear();
         self.batch.end_trial();
         self.view.shared = Shared::default();
         true
@@ -295,10 +295,8 @@ impl Edit {
                 }
             }
         });
-        if let Some(name) = pressed
-            && !batch.left_out.remove(&name)
-        {
-            batch.left_out.insert(name);
+        if let Some(name) = pressed {
+            batch.turn(&name);
         }
         if batch.fulfil() || view.shared.waits {
             ui.ctx().request_repaint();
@@ -379,7 +377,7 @@ impl<'a> Shows<'a> {
     }
 
     fn is_out(&self, name: &str) -> bool {
-        self.batch.left_out.contains(name)
+        !self.batch.takes_part(name)
     }
 
     /// `response` with the reasons why the steps leave `name` as it is.

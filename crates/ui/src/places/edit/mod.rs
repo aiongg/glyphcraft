@@ -2936,7 +2936,7 @@ impl Place for Edit {
 
     fn select_all(&mut self, cx: &mut PlaceCx<'_>) -> bool {
         if self.panels.batch.covers() {
-            self.panels.batch.batch.left_out.clear();
+            self.panels.batch.batch.turned.clear();
             return true;
         }
         if let Some(kern) = self.large_groups() {

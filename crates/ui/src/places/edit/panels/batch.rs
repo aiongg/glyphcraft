@@ -182,7 +182,7 @@ fn steps(ui: &mut Ui, cx: &mut PlaceCx<'_>, recipe: &mut Recipe, begun: &mut Opt
     let mut gone = None;
     for (nth, step) in recipe.steps.iter_mut().enumerate() {
         let trash = HeadIcon::new("delete", Icon::Trash, words.delete_step.as_str());
-        let section = Section::new(step.kind.id(), step.kind.title(words)).empty(step.kind.bare()).icon(trash);
+        let section = Section::new(step.kind.id(), step.title(words)).empty(step.kind.bare()).icon(trash);
         let pressed = ui.push_id(("batch.step", nth), |ui| section.show(ui, cx, |ui, _| fields(ui, step, em, begun, words))).inner;
         if pressed.is_some() {
             gone = Some(nth);
@@ -193,8 +193,14 @@ fn steps(ui: &mut Ui, cx: &mut PlaceCx<'_>, recipe: &mut Recipe, begun: &mut Opt
     }
     let above = ui.allocate_space(vec2(ui.available_width(), part::L)).1;
     ui.painter().hline(above.x_range(), above.top() + 0.5, Look::of(ui).rule());
-    let mut kinds: Vec<MenuRow> = Kind::ALL.iter().map(|kind| MenuRow::new(kind.id(), kind.title(words))).collect();
-    kinds.insert(Kind::USUAL.min(kinds.len()), MenuRow::Line);
+    // The steps that find their glyphs come from a command alone: the panel has no fields to say which shape, accent or part.
+    let offered = |kinds: &[Kind]| -> Vec<MenuRow> {
+        kinds.iter().filter(|kind| !kind.finds()).map(|kind| MenuRow::new(kind.id(), kind.title(words))).collect()
+    };
+    let (usual, more) = Kind::ALL.split_at(Kind::USUAL);
+    let mut kinds = offered(usual);
+    kinds.push(MenuRow::Line);
+    kinds.extend(offered(more));
     let added = Section::bare(ui, "batch.add", |ui| {
         let rect = one(ui);
         let button = Button::new(words.add_step.as_str()).icon(Icon::Plus).off(recipe.steps.len() >= MAX_STEPS).show(ui, rect);
