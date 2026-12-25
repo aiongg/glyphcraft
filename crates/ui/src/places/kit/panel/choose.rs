@@ -488,6 +488,11 @@ pub fn segments<T: Copy + PartialEq>(ui: &mut Ui, rect: Rect, now: Option<T>, al
 
 /// A row that turns something on or off at once: `name` where one begins to read, the switch at the end. Gives what it is to be.
 pub fn switch(ui: &mut Ui, name: &str, on: Option<bool>, off: bool) -> Option<bool> {
+    switch_noted(ui, name, "", on, off)
+}
+
+/// [`switch`] with `note` quiet before the track.
+pub fn switch_noted(ui: &mut Ui, name: &str, note: &str, on: Option<bool>, off: bool) -> Option<bool> {
     let look = Look::of(ui);
     let rect = super::one(ui);
     let lit = on == Some(true);
@@ -504,7 +509,17 @@ pub fn switch(ui: &mut Ui, name: &str, on: Option<bool>, off: bool) -> Option<bo
     };
     let knob = if lit { look.on_hold } else { AS_IT_IS };
     ui.painter().circle_filled(way.pos(pos2(x, track.center().y)), part::KNOB, faded(knob, off));
-    let words = Rect::from_min_max(rect.min, pos2(track.left() - part::M, rect.bottom()));
+    let mut words = Rect::from_min_max(rect.min, pos2(track.left() - part::M, rect.bottom()));
+    if !note.is_empty() {
+        // It takes half of the room at most, so that the name keeps the rest.
+        let quiet = faded(look.quiet, off);
+        let laid = lay_in(ui.painter(), note, font(part::TEXT), quiet, words.width() / 2.0);
+        let at = Rect::from_min_size(pos2(words.right() - laid.size().x, rect.center().y - laid.size().y / 2.0), laid.size());
+        ui.painter().galley(way.rect(at).min, laid, quiet);
+        let said = ui.interact(way.rect(at), response.id.with("note"), Sense::hover());
+        said.widget_info(|| WidgetInfo::labeled(Role::Label, true, note));
+        words.max.x = at.left() - part::M;
+    }
     beside(ui, way.rect(words), name, response, off).clicked().then_some(!lit)
 }
 

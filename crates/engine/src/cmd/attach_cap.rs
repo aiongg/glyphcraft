@@ -85,7 +85,7 @@ pub fn specs() -> Vec<CommandSpec> {
 // ── Parameters ──────────────────────────────────────────────────────────────────────────────────
 
 /// Refuses `name` unless it is a cap glyph of `font` other than `host`.
-fn check_cap_glyph(p: &Params, font: &Font, name: &str, host: &str) -> Result<()> {
+pub(super) fn check_cap_glyph(p: &Params, font: &Font, name: &str, host: &str) -> Result<()> {
     if !attach::is_cap_name(name) || name.len() > MAX_NAME_LEN {
         return Err(p.bad(format!("`{name}` is not a cap glyph: a cap glyph's name starts with {CAP_PREFIX}")));
     }
