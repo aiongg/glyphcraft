@@ -27,15 +27,17 @@ Edit is the place where one types, draws, spaces and kerns on the same texts. Th
   under them, so it moves none. The next offer replaces it, until somebody writes in it or changes it at its label.
 - **An empty line** goes when one leaves it, without an undo step, and with Backspace (`Stack::sweep`).
 - **Height lines** are all the font has for every letter, on the line in use when it shows them. They have no names there.
-- **A line has a label** over it (`label.rs`). Size, weight, the place on every other axis and line spacing are fields: a drag
-  or a click changes them there. At its left the grip moves the line, at its right it is copied and deleted; the lower edge
-  of the line in use is dragged for its line spacing, and Add Line stands under the last one. The place on the other axes is
-  that of the row at the bottom, so it is the same for all lines; of more than three axes the label has those that stand away
-  from where the font starts from. On a view that is zoomed in, the label stands as near to the
-  first row as without a zoom. A press on a
-  field brings its line into use; on another line the arrows of the choices show while the pointer is over it.
-- **The zoom** stands at the lower left in percent, with Fit Glyph beside it (`zoom.rs`): at 100 % a line has the size its label
-  says.
+- **A line has a label** over it (`label.rs`). Size, weight, the place on every other axis and line spacing are fields: a click,
+  the list and the arrow keys change them there. A drag changes no number: one that begins on the label is that of the canvas
+  under it, and draws the selection box. At its left the grip moves the line, at its right it is copied and deleted; the short
+  handle in the middle of the lower edge of the line in use is dragged for its line spacing, and Add Line stands under the last
+  one. The place on the other axes is that of the row at the bottom, so it is the same for all lines; of more than three axes
+  the label has those that stand away from where the font starts from. On a view that is zoomed in, the label stands as near to
+  the first row as without a zoom, over the letters, on the ground of the line. A press on a field brings its line into use; on
+  another line the arrows of the choices show while the pointer is over it.
+- **The zoom** stands at the lower left in percent, with Fit Glyph, Fit Line and Fit All Lines beside it and at the end of its
+  list (`zoom.rs`): at 100 % a line has the size its label says. By field, list or key it goes around the held letter or the caret,
+  also where that was out of view (`Canvas::zoom_by`); by wheel or pinch around the pointer.
 - **The first look** (`Canvas::settle_in`). A font without texts shows a word of its own script, as large as the paper takes
   it, and a save leaves no trace of it until somebody writes (`Stack::made`). Texts somebody made keep their size. The
   first line begins at the upper left (`Canvas::home`), one read from right to left at the upper right. Another size of the window or width of the paper fits both
@@ -44,14 +46,27 @@ Edit is the place where one types, draws, spaces and kerns on the same texts. Th
   `Canvas::desk` is the paper beside the rulers, all of it while they are off.
 - **A tool changes neither text nor view** when it is chosen.
 - **What one has in hand stays where it is on the screen** when the look of a text changes: its size, line spacing, weight,
-  features or language. That is the caret while one types, else the held letter; where neither shows, the middle of what
-  shows of the text. Change a look with `Canvas::look`, which sees to it.
-- **A letter opened from another place** is wholly in sight. The zoom stays, unless the letter is larger than the paper.
-- **Ctrl 0** shows the held letter, then its whole line, then all texts where there are more lines.
-- **Escape** ends a path that was begun or takes a measured line away (`Toolbox::open`), and only then puts the tool down.
-- **The row at the bottom** of the window has the zoom in percent and Fit Glyph (`zoom.rs`), and nothing else.
+  features or language. That is the held letter; for a weight, features or a language also the caret while one types, and
+  without either the middle of what shows of the text. Another size or line spacing without a held letter keeps the beginning of
+  the line. Change a look with `Canvas::look`, which sees to it.
+- **The view follows the text.** The caret has 80 points free on the side one types towards. A line the paper is wide enough
+  for stands in view as a whole and begins at its usual place (`Canvas::keep_line`), after typing, a zoom or another size. A view
+  moved by hand goes to where half the paper is empty (`Canvas::stop_at_the_end`).
+- **A letter that is opened** is fitted to the paper from ascender to descender, and more where it is taller or deeper
+  (`Canvas::bring_whole`). The view stays when an em is 240 points high or more and the whole letter is in view. The size of the
+  line stays. `places.go` with `fit: false` leaves the zoom, unless the letter is larger than the paper; with `line: new` the
+  letter gets a line of its own.
+- **Ctrl 0** is Fit Glyph, and once more the view before it. Ctrl Shift 0 is Fit All Lines (`view.fitAllLines`).
+- **Space** held shows only the letters: no nodes, handles, anchors, guides, signs or pictures (`Canvas::clean`).
+- **Escape** ends a path that was begun or takes a measured line away (`Toolbox::open`), then
+  lets go of what is selected inside the letter, a picture too, then puts the tool down, and then lets go of the letter. A click on the empty paper
+  lets go of what is inside the letter first, too. `ONE_BY_ONE` in `edit/mod.rs` is the switch for these steps.
+- **The way back** (`again.rs`). The letter one let go of last comes back with Enter and with every tool that draws. Until then
+  Layers shows it pale, with a button.
+- **The row at the bottom** of the window has the zoom in percent and the three views to fit (`zoom.rs`), and nothing else.
 - **A letter without a picture** never leaves a silent gap. One that is not drawn yet has the sign of the window's font,
-  pale, on the baseline and as high as the font's own heights say; one whose drawings do not blend has a warning sign.
+  pale, on the baseline and as high as the font's own heights say; one whose masters
+  don't match shows pale, as the nearest master has it, and the strip under the canvas has it in a dashed frame with a sign.
 
 ### Colors
 
@@ -353,7 +368,7 @@ the rows of that menu that do nothing here and are left out.
 
 **Another letter** opens with a click on its black, or a double click in its room. One click in the room is enough
 while no letter is open, for one that is not drawn, and in another line. In the line of the held letter a single click in the room of a letter
-lets go of the points; beside all lines a click deselects.
+lets go of the points; beside all lines a click deselects, what is selected inside the letter first.
 
 **Below 120 px per em** on the screen (`AIM` in `outline/mod.rs`) the held letter is not open: it stays filled, with its
 field, a click selects a letter and a drag moves nothing. A press of a tool that draws zooms in to it.
