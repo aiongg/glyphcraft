@@ -168,7 +168,12 @@ fn remove_fields(session: &mut Session, targets: &Map<String, Value>) -> Result<
     }
     let rules = places_by_name(report.get("usedInCode"));
     if !rules.is_empty() {
-        fields.push(Field::rows("usedInCode", "These rules name them", rules, "Feature code written by hand that names a removed glyph"));
+        fields.push(Field::rows(
+            "usedInCode",
+            "These rules name them",
+            rules,
+            "Feature code written by hand that names a removed glyph, or a generated class that goes with the glyphs",
+        ));
         fields.push(Field::choice(
             "featureCode",
             "",

@@ -137,9 +137,13 @@ fn writers(r: crate::settings::Reserved) -> &'static [&'static str] {
         Reserved::VisibleScripts => &["fontView.setVisibleScripts"],
         Reserved::RecentDocuments => &["file.open", "file.save", "file.saveAs", "file.openRecent"],
         Reserved::ChooserPicks => &["file.newFromGlyphSets"],
-        Reserved::SampleStrings => {
-            &["settings.addSampleStringGroup", "settings.removeSampleStringGroup", "settings.setSampleStrings", "settings.resetSampleStrings"]
-        }
+        Reserved::SampleStrings => &[
+            "settings.addSampleStringGroup",
+            "settings.removeSampleStringGroup",
+            "settings.renameSampleStringGroup",
+            "settings.setSampleStrings",
+            "settings.resetSampleStrings",
+        ],
         Reserved::WordLists => &["settings.addWordList", "settings.setWordList", "settings.removeWordList", "settings.resetWordLists"],
         Reserved::Languages => &["settings.addLanguage", "settings.setLanguage", "settings.removeLanguage", "settings.resetLanguages"],
         Reserved::AuditProfiles => &["audit.profile.save", "audit.profile.delete", "audit.profile.setDefault"],

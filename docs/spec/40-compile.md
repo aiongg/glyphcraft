@@ -112,11 +112,17 @@ Input: the source model plus export options. Output: a list of errors and warnin
   glyphsLib does. A smart component that cannot be interpolated passes on its glyph's layer
   anchors instead, with a warning. A glyph
   whose anchors cannot be worked out keeps its own, with a warning; the rest of the master
-  propagates. For a static instance between masters the anchors that smart and pinned
-  components pass on are worked out in each master and then interpolated, so marks stand on the
-  part that is drawn; other components pass theirs on at the instance. The composite then has
-  these anchors as its own there, for everything that reads them: marks, ligature carets
-  (`caret_N`), the automatic `ccmp`, and anchor tokens and predicates in feature code.
+  propagates. For a static instance between masters the anchors that smart components drawn as
+  paths alone and components pinned to a layer pass on are worked out in each master and then
+  interpolated, so marks stand on the part that is drawn; other components, and those pinned to
+  a location, pass theirs on at the instance. This needs the same components, pinned to the same
+  layer, in every layer the composite is made from (backup layers do not count), and in each of
+  them the anchor from the same component or as the layer's own. A composite whose layers differ
+  in this, such as one with a smart component only in the layers for a range, has all its
+  anchors passed on at the instance, so a mark can stand beside the part that is drawn there. An
+  anchor worked out in the masters counts as the composite's own at the instance, for everything
+  that reads anchors: marks, ligature carets (`caret_N`), the automatic `ccmp`, and anchor
+  tokens and predicates in feature code.
 
 ### 1.3 Outline preparation
 
