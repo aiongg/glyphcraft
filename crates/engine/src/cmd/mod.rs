@@ -328,7 +328,7 @@ mod segment_reshape;
 mod selections;
 mod stat_labels;
 pub mod status;
-mod stem_filters;
+pub(crate) mod stem_filters;
 mod tab_previews;
 mod tabs;
 pub mod tension;

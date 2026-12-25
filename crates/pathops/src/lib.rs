@@ -25,6 +25,7 @@
 //! | Stroke outlines | [`stroke_outline`] |
 //! | Cubic segments as quadratic splines | [`make_quadratic`] |
 //! | A layer's shapes in order: strokes expanded, masks applied | [`composite`] |
+//! | Handles that follow moved nodes; the flaws a moved drawing got | [`weight::refit`], [`weight::flaws`] |
 //! | One operation on a worker thread with a time limit | [`run_with_time_limit`] |
 //!
 //! Every function works on one layer's contours and holds no state, so a caller can run one
@@ -62,6 +63,7 @@ pub mod tension;
 pub mod thickness;
 mod tidy;
 pub mod trace;
+pub mod weight;
 
 use std::fmt;
 
