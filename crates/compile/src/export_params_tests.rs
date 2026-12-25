@@ -669,12 +669,12 @@ fn is_fixed_pitch_gives_every_glyph_the_space_width_or_the_monospace_number() {
     assert_eq!(advances(&out, &names), [512.0; 7], "{:?}", out.warnings);
     assert_eq!(x_min(&out, "A"), Some(60.0), "outlines stay");
 
-    Arc::make_mut(&mut f.numbers).push(NumberDef { name: ".monospace".into(), ..Default::default() });
-    Arc::make_mut(&mut f.masters)[0].number_values = vec![640.0];
+    f.numbers.edit().push(NumberDef { name: ".monospace".into(), ..Default::default() });
+    Arc::make_mut(&mut f.masters)[0].number_values = glyphcraft_model::Keyed::as_read(vec![640.0]);
     assert_eq!(advances(&compile(&f), &names), [640.0; 7]);
 
     // A number that is not above 0 does not count.
-    Arc::make_mut(&mut f.masters)[0].number_values = vec![0.0];
+    Arc::make_mut(&mut f.masters)[0].number_values = glyphcraft_model::Keyed::as_read(vec![0.0]);
     assert_eq!(advances(&compile(&f), &names), [512.0; 7]);
 }
 

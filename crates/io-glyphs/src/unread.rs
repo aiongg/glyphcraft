@@ -404,7 +404,7 @@ fn each<'a>(font: &'a Font, version: u32, visit: &mut dyn FnMut(Place<'a>, &'a E
     for m in font.masters.iter() {
         let mut keys = vec![(guides, !m.guides.is_empty()), ("customParameters", !m.params.is_empty())];
         if v2 {
-            let stems = |horizontal: bool| font.stems.iter().zip(&m.stem_values).any(|(s, _)| s.horizontal == horizontal);
+            let stems = |horizontal: bool| font.stems.iter().zip(&*m.stem_values.in_order(&font.stems)).any(|(s, _)| s.horizontal == horizontal);
             keys.extend([("horizontalStems", stems(true)), ("verticalStems", stems(false))]);
         } else {
             keys.extend([

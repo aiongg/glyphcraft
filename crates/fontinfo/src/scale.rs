@@ -41,8 +41,8 @@ use std::sync::Arc;
 use glyphcraft_geom::{Affine, grid_step, round_to_grid};
 use glyphcraft_model::drawing::{self, Change, NodeAt, NoteMut, PartAt};
 use glyphcraft_model::{
-    Family, Font, Glyph, Guide, Hint, HoiCurve, KernTable, Layer, LayerSide, Params, RawShape, ShapeAttrs, Transform, guide_data, hint_place, metric,
-    node_width,
+    Family, Font, Glyph, Guide, Hint, HoiCurve, KernTable, Layer, LayerSide, MetricId, Params, RawShape, ShapeAttrs, Transform, guide_data,
+    hint_place, metric, node_width,
 };
 use glyphcraft_plist::{Number, Str, Value};
 
@@ -74,13 +74,12 @@ pub fn scale_font_reporting(font: &Font, units_per_em: u16) -> Result<(Font, Vec
         scaler.glyph(glyph)?;
     }
 
-    let defs = Arc::clone(&font.metrics);
+    let angles: Vec<MetricId> = font.metrics.iter().filter(|d| d.kind == metric::ITALIC_ANGLE).map(|d| d.id).collect();
     for (m, old) in Arc::make_mut(&mut out.masters).iter_mut().zip(font.masters.iter()) {
         let what = format!("master `{}`", font.master_label(old));
-        for (i, v) in m.metric_values.iter_mut().enumerate() {
-            if defs.get(i).is_some_and(|d| d.kind == metric::ITALIC_ANGLE) {
-                continue;
-            }
+        let lengths: Vec<MetricId> = m.metric_values.keys().copied().filter(|id| !angles.contains(id)).collect();
+        for id in lengths {
+            let Some(v) = m.metric_values.on_mut(id) else { continue };
             v.pos = scaler.len(v.pos, &what)?;
             v.over = scaler.len(v.over, &what)?;
         }
@@ -88,7 +87,7 @@ pub fn scale_font_reporting(font: &Font, units_per_em: u16) -> Result<(Font, Vec
             z.pos = scaler.len(z.pos, &what)?;
             z.size = scaler.len(z.size, &what)?;
         }
-        for s in &mut m.stem_values {
+        for s in m.stem_values.values_mut() {
             *s = scaler.len(*s, &what)?;
         }
         for g in &mut m.guides {
@@ -630,9 +629,9 @@ mod tests {
             }
             l.shapes.push(Shape::Component(c));
         }
-        font.stems = Arc::new(vec![StemDef { name: "Stem".into(), ..Default::default() }]);
+        font.stems = vec![StemDef { name: "Stem".into(), ..Default::default() }].into();
         let m = &mut Arc::make_mut(&mut font.masters)[0];
-        m.stem_values = vec![83.0];
+        m.stem_values = glyphcraft_model::Keyed::as_read(vec![83.0]);
         m.zones = vec![AlignmentZone { pos: 550.0, size: 13.0 }];
         m.user_data.0.insert(POST_UNDERLINE_POSITION, Value::Number(Number::int(-75)));
         font.kerning = Arc::new(glyphcraft_model::Kerning {
@@ -658,9 +657,9 @@ mod tests {
         let Shape::Component(c) = &big.glyph("B").unwrap().layer("m01").unwrap().shapes[0] else { panic!("component") };
         let Transform::Decomposed { pos, scale, .. } = c.transform else { panic!("decomposed") };
         assert_eq!((pos, scale), ((26.0, -18.0), (0.5, 0.5)));
-        assert_eq!(big.masters[0].stem_values, vec![166.0]);
+        assert_eq!(*big.masters[0].stem_values.in_order(&big.stems), [166.0]);
         assert_eq!(big.masters[0].user_data.get(POST_UNDERLINE_POSITION).and_then(Value::as_num).map(|n| n.as_f64()), Some(-150.0));
-        assert_eq!(big.masters[0].metric_values[0].pos, 1600.0);
+        assert_eq!(big.masters[0].metric_values.on(big.metrics[0].id).unwrap().pos, 1600.0);
         assert_eq!(big.kerning.ltr.get("m01", "A", "B"), Some(-74.0));
     }
 

@@ -401,30 +401,18 @@ fn link_master(font: &mut Font, linked: &Font, which: Option<&str>, source: &str
             unmatched.iter().map(|a| format!("`{a}`")).collect::<Vec<_>>().join(", ")
         ));
     }
-    master.metric_values = font
-        .metrics
-        .iter()
-        .map(|d| {
-            let j = linked.metrics.iter().position(|l| l.kind == d.kind && l.name == d.name && l.filter == d.filter);
-            j.and_then(|j| src.metric_values.get(j).copied()).unwrap_or_default()
-        })
-        .collect();
-    master.stem_values = font
-        .stems
-        .iter()
-        .map(|d| {
-            let j = linked.stems.iter().position(|l| l.name == d.name && l.horizontal == d.horizontal);
-            j.and_then(|j| src.stem_values.get(j).copied()).unwrap_or(0.0)
-        })
-        .collect();
-    master.number_values = font
-        .numbers
-        .iter()
-        .map(|d| {
-            let j = linked.numbers.iter().position(|l| l.name == d.name);
-            j.and_then(|j| src.number_values.get(j).copied()).unwrap_or(0.0)
-        })
-        .collect();
+    master.metric_values = font.metrics.at(font.metrics.iter().map(|d| {
+        let there = linked.metrics.iter().find(|l| l.kind == d.kind && l.name == d.name && l.filter == d.filter);
+        there.and_then(|l| src.metric_values.on(l.id)).copied().unwrap_or_default()
+    }));
+    master.stem_values = font.stems.at(font.stems.iter().map(|d| {
+        let there = linked.stems.iter().find(|l| l.name == d.name && l.horizontal == d.horizontal);
+        there.and_then(|l| src.stem_values.on(l.id)).copied().unwrap_or(0.0)
+    }));
+    master.number_values = font.numbers.at(font.numbers.iter().map(|d| {
+        let there = linked.numbers.iter().find(|l| l.name == d.name);
+        there.and_then(|l| src.number_values.on(l.id)).copied().unwrap_or(0.0)
+    }));
     mark(&mut master.user_data, source);
     Arc::make_mut(&mut font.masters).push(master);
 

@@ -463,7 +463,7 @@ fn the_values_of_the_master_in_use() {
     let height = |t: &TestApp, master: usize| {
         let font = t.app.session.font().unwrap();
         let at = font.metrics.iter().position(|def| def.is_plain(metric::X_HEIGHT)).unwrap();
-        let value = font.masters[master].metric_values[at];
+        let value = font.masters[master].metric_values.on(font.metrics[at].id).unwrap();
         (value.pos, value.over)
     };
     let (other, before) = (height(&t, 1), steps(&t));

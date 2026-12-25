@@ -20,7 +20,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use glyphcraft_interp::places::Places;
-use glyphcraft_model::{Font, Glyph, Image, Layer, MAX_GLYPHS, MetricDef, MetricValue, Param, Shape};
+use glyphcraft_model::{Font, Glyph, Image, Layer, MAX_GLYPHS, MetricDef, MetricId, NumberDef, NumberId, Param, Shape, StemDef, StemId};
 use serde_json::json;
 
 use super::merged_layers::{leave_out_crowded, left_out};
@@ -226,16 +226,16 @@ fn stem_key(name: &str, i: usize) -> String {
 fn master_metric_entries(font: &Font, master: &str) -> Result<Vec<Entry>> {
     let m = font.master(master)?;
     let mut out = Vec::new();
-    for (i, d) in font.metrics.iter().enumerate() {
-        let v = m.metric_values.get(i).copied().unwrap_or_default();
+    for d in font.metrics.iter() {
+        let v = m.metric_values.on(d.id).copied().unwrap_or_default();
         out.push((metric_key(d), metric_label(d), json!({ "pos": v.pos, "over": v.over })));
     }
     for (i, d) in font.stems.iter().enumerate() {
         let label = if d.name.is_empty() { format!("Stem {}", i + 1) } else { d.name.clone() };
-        out.push((stem_key(&d.name, i), label, json!(m.stem_values.get(i).copied().unwrap_or(0.0))));
+        out.push((stem_key(&d.name, i), label, json!(m.stem_values.on(d.id).copied().unwrap_or(0.0))));
     }
-    for (i, d) in font.numbers.iter().enumerate() {
-        out.push((format!("number:{}", d.name), d.name.clone(), json!(m.number_values.get(i).copied().unwrap_or(0.0))));
+    for d in font.numbers.iter() {
+        out.push((format!("number:{}", d.name), d.name.clone(), json!(m.number_values.on(d.id).copied().unwrap_or(0.0))));
     }
     Ok(out)
 }
@@ -654,60 +654,36 @@ impl Transfer<'_> {
         let (giver, _) = self.names;
         let missing = || self.p.bad(format!("the {giver} font has no `{key}`; there is no value to copy"));
         if key.starts_with("metric:") {
-            let si = src.metrics.iter().position(|d| metric_key(d) == key).ok_or_else(missing)?;
-            let def = src.metrics.get(si).cloned().ok_or_else(missing)?;
-            let value = sm.metric_values.get(si).copied().unwrap_or_default();
-            let ti = match font.metrics.iter().position(|d| metric_key(d) == key) {
-                Some(i) => i,
-                None => {
-                    Arc::make_mut(&mut font.metrics).push(def);
-                    font.metrics.len().saturating_sub(1)
-                }
-            };
-            let m = self.receiving_master(font)?;
-            if m.metric_values.len() <= ti {
-                m.metric_values.resize(ti + 1, MetricValue::default());
+            let def = src.metrics.iter().find(|d| metric_key(d) == key).ok_or_else(missing)?;
+            let value = sm.metric_values.on(def.id).copied().unwrap_or_default();
+            if !font.metrics.iter().any(|d| metric_key(d) == key) {
+                font.metrics.edit().push(MetricDef { id: MetricId::default(), ..def.clone() });
             }
-            if let Some(slot) = m.metric_values.get_mut(ti) {
-                *slot = value;
-            }
+            let defs = font.metrics.clone();
+            let id = defs.iter().find(|d| metric_key(d) == key).ok_or_else(missing)?.id;
+            self.receiving_master(font)?.metric_values.put(&defs, id, value);
         } else if key.starts_with("stem:") {
-            let si = src.stems.iter().enumerate().position(|(i, d)| stem_key(&d.name, i) == key).ok_or_else(missing)?;
-            let def = src.stems.get(si).cloned().ok_or_else(missing)?;
-            let value = sm.stem_values.get(si).copied().unwrap_or(0.0);
-            let ti = match font.stems.iter().enumerate().position(|(i, d)| stem_key(&d.name, i) == key) {
-                Some(i) => i,
-                None if !def.name.is_empty() => {
-                    Arc::make_mut(&mut font.stems).push(def);
-                    font.stems.len().saturating_sub(1)
+            let named = |font: &Font| font.stems.iter().enumerate().find(|(i, d)| stem_key(&d.name, *i) == key).map(|(_, d)| d.clone());
+            let def = named(src).ok_or_else(missing)?;
+            let value = sm.stem_values.on(def.id).copied().unwrap_or(0.0);
+            if named(font).is_none() {
+                if def.name.is_empty() {
+                    return Err(self.p.bad(format!("the receiving font has no `{key}`; an unnamed stem is not added")));
                 }
-                None => return Err(self.p.bad(format!("the receiving font has no `{key}`; an unnamed stem is not added"))),
-            };
-            let m = self.receiving_master(font)?;
-            if m.stem_values.len() <= ti {
-                m.stem_values.resize(ti + 1, 0.0);
+                font.stems.edit().push(StemDef { id: StemId::default(), ..def });
             }
-            if let Some(slot) = m.stem_values.get_mut(ti) {
-                *slot = value;
-            }
+            let id = named(font).ok_or_else(missing)?.id;
+            let defs = font.stems.clone();
+            self.receiving_master(font)?.stem_values.put(&defs, id, value);
         } else if let Some(name) = key.strip_prefix("number:") {
-            let si = src.numbers.iter().position(|d| d.name == name).ok_or_else(missing)?;
-            let def = src.numbers.get(si).cloned().ok_or_else(missing)?;
-            let value = sm.number_values.get(si).copied().unwrap_or(0.0);
-            let ti = match font.numbers.iter().position(|d| d.name == name) {
-                Some(i) => i,
-                None => {
-                    Arc::make_mut(&mut font.numbers).push(def);
-                    font.numbers.len().saturating_sub(1)
-                }
-            };
-            let m = self.receiving_master(font)?;
-            if m.number_values.len() <= ti {
-                m.number_values.resize(ti + 1, 0.0);
+            let def = src.numbers.iter().find(|d| d.name == name).ok_or_else(missing)?;
+            let value = sm.number_values.on(def.id).copied().unwrap_or(0.0);
+            if !font.numbers.iter().any(|d| d.name == name) {
+                font.numbers.edit().push(NumberDef { id: NumberId::default(), ..def.clone() });
             }
-            if let Some(slot) = m.number_values.get_mut(ti) {
-                *slot = value;
-            }
+            let defs = font.numbers.clone();
+            let id = defs.iter().find(|d| d.name == name).ok_or_else(missing)?.id;
+            self.receiving_master(font)?.number_values.put(&defs, id, value);
         } else {
             return Err(self.p.bad(format!("`{key}` is not a master metrics row")));
         }
