@@ -2,8 +2,8 @@
 //! sideways, the kerning parameter readers, path parameter checks, finding an open document,
 //! the composites of an imported font and the clock.
 
+pub(crate) use glyphcraft_hinting::shape_refs::{hint_shapes, move_hint_origin, move_hint_shapes as remap_hint};
 use glyphcraft_model::guide_follow::{self, BothGuides, Reference};
-use glyphcraft_model::plist::{Num, Number, Str, Value as Plist};
 use glyphcraft_model::{Font, Guide, Hint, Layer, LayerSide, MAX_COORDINATE, Shape, Transform};
 use glyphcraft_spacing::kerning::Direction;
 use glyphcraft_spacing::metrics_source;
@@ -18,48 +18,6 @@ use crate::{Result, Session};
 /// Also the most components decomposing one layer may visit, nested ones included.
 pub(crate) const MAX_LAYER_SHAPES: usize = 65_535;
 
-/// The hint keys that hold node references: `(path, node)`, or `(path, node, path, node)` for an
-/// intersection.
-const NODE_REF_KEYS: [&str; 4] = ["origin", "target", "other1", "other2"];
-
-/// Where the shape indices sit in a node reference of `len` numbers.
-fn shape_slots(len: usize) -> &'static [usize] {
-    match len {
-        2 => &[0],
-        4 => &[0, 2],
-        _ => &[],
-    }
-}
-
-/// The numbers of a node reference: a list (format version 3) or a `{a, b}` string (version 2).
-fn ref_numbers(v: &Plist) -> Option<Vec<usize>> {
-    let index = |f: f64| (f.is_finite() && f >= 0.0 && f.fract() == 0.0 && f <= f64::from(u32::MAX)).then_some(f as usize);
-    match v {
-        Plist::Array(a) if a.items.len() <= 4 => a.items.iter().map(|i| i.as_num().map(Num::as_f64).and_then(index)).collect(),
-        Plist::String(s) => {
-            let inner = s.as_str().trim().strip_prefix('{')?.strip_suffix('}')?;
-            let parts: Vec<&str> = inner.split(',').collect();
-            if parts.len() > 4 {
-                return None;
-            }
-            parts.iter().map(|p| p.trim().parse::<f64>().ok().and_then(index)).collect()
-        }
-        _ => None,
-    }
-}
-
-/// The shape indices `hint` points at.
-pub(crate) fn hint_shapes(hint: &Hint) -> Vec<usize> {
-    let Some(d) = hint.value.as_dict() else { return Vec::new() };
-    let mut out = Vec::new();
-    for key in NODE_REF_KEYS {
-        if let Some(nums) = d.get(key).and_then(ref_numbers) {
-            out.extend(shape_slots(nums.len()).iter().filter_map(|&i| nums.get(i).copied()));
-        }
-    }
-    out
-}
-
 /// The shapes of `shapes` (a layer side) that the node references of `hint` point at. PostScript
 /// hints and TrueType instructions count paths only, so their path indices are turned into shape
 /// indices; a reference past the paths comes back as `usize::MAX`.
@@ -71,40 +29,6 @@ pub(crate) fn hint_shapes_on(hint: &Hint, shapes: &[Shape]) -> Vec<usize> {
     }
     let slots: Vec<usize> = shapes.iter().enumerate().filter(|(_, sh)| matches!(sh, Shape::Path(_))).map(|(i, _)| i).collect();
     refs.into_iter().map(|p| slots.get(p).copied().unwrap_or(usize::MAX)).collect()
-}
-
-/// `hint` with each shape index it points at replaced by what `map` gives; `None` when `map`
-/// drops one of them. A hint without node references comes back unchanged.
-pub(crate) fn remap_hint(hint: &Hint, map: &impl Fn(usize) -> Option<usize>) -> Option<Hint> {
-    let mut out = hint.clone();
-    let Plist::Dict(d) = &mut out.value else { return Some(out) };
-    for key in NODE_REF_KEYS {
-        let Some(v) = d.get_mut(key) else { continue };
-        let Some(nums) = ref_numbers(v) else { continue };
-        let mut new = nums.clone();
-        for &slot in shape_slots(nums.len()) {
-            if let Some(n) = new.get_mut(slot) {
-                *n = map(*n)?;
-            }
-        }
-        if new != nums {
-            write_ref(v, &nums, &new);
-        }
-    }
-    Some(out)
-}
-
-/// `hint` with its `origin`, a path and a node, replaced by what `map` gives; `None` when it has
-/// no such origin, or when `map` drops it.
-pub(crate) fn move_hint_origin(hint: &Hint, map: &impl Fn(usize, usize) -> Option<(usize, usize)>) -> Option<Hint> {
-    let mut out = hint.clone();
-    let Plist::Dict(d) = &mut out.value else { return None };
-    let v = d.get_mut("origin")?;
-    let old = ref_numbers(v)?;
-    let &[shape, node] = old.as_slice() else { return None };
-    let (shape, node) = map(shape, node)?;
-    write_ref(v, &old, &[shape, node]);
-    Some(out)
 }
 
 /// Keeps the hints of `side` of `layer` (glyph `glyph`) on their nodes after an edit that replaced
@@ -175,25 +99,6 @@ pub(crate) fn renumber_hints(
     };
     if let Some(out) = glyphcraft_hinting::renumber_side(before, layer, side, glyph, &paths, report) {
         *layer = out;
-    }
-}
-
-/// Writes `new` into the node reference `v`, which held `old`, in its own syntax.
-fn write_ref(v: &mut Plist, old: &[usize], new: &[usize]) {
-    let int = |n: usize| Plist::Number(Number::int(i64::try_from(n).unwrap_or(i64::MAX)));
-    match v {
-        Plist::Array(a) => {
-            for ((slot, &was), &now) in a.items.iter_mut().zip(old).zip(new) {
-                if was != now {
-                    *slot = int(now);
-                }
-            }
-        }
-        Plist::String(s) => {
-            let parts: Vec<String> = new.iter().map(usize::to_string).collect();
-            *s = Str::new(format!("{{{}}}", parts.join(", ")));
-        }
-        _ => {}
     }
 }
 

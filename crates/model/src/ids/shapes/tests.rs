@@ -467,3 +467,68 @@ fn after_hundreds_of_edits_and_undos_every_id_is_there_once_and_none_is_given_ag
         undo.push(before);
     }
 }
+
+#[test]
+fn halfway_through_an_edit_a_node_is_found_where_its_id_puts_it_at_the_end() {
+    use LayerSide::{Background as Back, Foreground as Front};
+    type Edit = fn(&mut Layer);
+    type Node = (LayerSide, usize, usize);
+    // A node before the edit, and where it is after it.
+    let cases: [(&str, Edit, Node, Option<Node>); 7] = [
+        ("nothing changed", |_| {}, (Front, 1, 2), Some((Front, 1, 2))),
+        ("a node before it", |l| path(l, 0).nodes.insert(1, line(50.0, 0.0)), (Front, 0, 2), Some((Front, 0, 3))),
+        ("it went", |l| drop(path(l, 0).nodes.remove(2)), (Front, 0, 2), None),
+        ("a shape before it", |l| l.shapes.insert(0, Shape::Component(Component::new("dot", 0.0, 0.0))), (Front, 1, 0), Some((Front, 2, 0))),
+        (
+            "the sides changed places",
+            |l| std::mem::swap(&mut l.shapes, &mut l.info.background.as_mut().unwrap().shapes),
+            (Front, 1, 1),
+            Some((Back, 1, 1)),
+        ),
+        ("the same outline without ids", |l| l.forget_ids(), (Front, 1, 1), Some((Front, 1, 1))),
+        ("the same outline, made anew", |l| l.shapes = l.shapes.iter().cloned().map(Shape::anew).collect(), (Front, 1, 1), None),
+    ];
+    for (name, edit, (side, shape, node), expected) in cases {
+        let (before, mut ids) = opened();
+        let mut font = before.clone();
+        edit(&mut font.glyphs.get_mut("Q").unwrap().layers[1]);
+        let kept = Kept::worked_out(layer(&before, 1), layer(&font, 1));
+        assert_eq!(kept.node(side, shape, node), expected, "{name}, halfway");
+        ids.number(&mut font, &before, &[]);
+        let kept = Kept::numbered(layer(&before, 1), layer(&font, 1));
+        assert_eq!(kept.node(side, shape, node), expected, "{name}, at the end");
+        assert_eq!(kept.shape(side, shape), expected.map(|(side, shape, _)| (side, shape)).or(kept.shape(side, shape)), "{name}");
+    }
+}
+
+#[test]
+fn a_layer_put_back_in_a_batch_has_the_ids_it_had() {
+    let (first, mut ids) = opened();
+    let mut second = first.clone();
+    path(&mut second.glyphs.get_mut("Q").unwrap().layers[1], 0).nodes.remove(2);
+    ids.number(&mut second, &first, &[]);
+    let mut third = second.clone();
+    third.glyphs.get_mut("Q").unwrap().layers[1] = layer(&first, 1).clone();
+    let id = layer(&first, 1).id.clone();
+    ids.number_with(&mut third, &second, &[], &HashSet::from([("Q".to_string(), id)]));
+    assert_eq!(told(layer(&third, 1), layer(&first, 1)), AS_IT_WAS);
+}
+
+#[test]
+fn filled_in_ids_last_from_one_change_to_the_next_and_not_into_the_document() {
+    let (before, mut ids) = opened();
+    let was = layer(&before, 1).clone();
+    let mut halfway = was.clone();
+    path(&mut halfway, 0).nodes.insert(2, line(100.0, 0.0));
+    path(&mut halfway, 0).nodes.insert(3, line(100.0, 0.0));
+    halfway.fill_ids(&was);
+    let mut next = halfway.clone();
+    path(&mut next, 0).nodes.remove(0);
+    // Two new nodes at one place: only an id tells them apart.
+    let kept = Kept::worked_out(&halfway, &next);
+    assert_eq!(kept.node(LayerSide::Foreground, 0, 3), Some((LayerSide::Foreground, 0, 2)));
+    let mut font = before.clone();
+    font.glyphs.get_mut("Q").unwrap().layers[1] = next;
+    ids.number(&mut font, &before, &[]);
+    assert_eq!(told(layer(&font, 1), &was), "A(A1 * * A2 A3) B(B0 B1 B2) K / C(C0 C1 C2 C3)");
+}

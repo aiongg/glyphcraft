@@ -19,6 +19,8 @@ use crate::{Axis, Font, Instance, Renamed};
 
 mod shapes;
 
+pub use shapes::Kept;
+
 /// Which axis of its document one is. The default is that of an axis no document has yet.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct AxisId(u32);
@@ -49,6 +51,10 @@ pub struct ShapeId {
 }
 
 impl ShapeId {
+    /// That of a shape which was made anew and is none of those before it, whatever it looks like: it is given a number without
+    /// looking for one that is gone, and so are its nodes.
+    pub const ANEW: ShapeId = ShapeId { document: u32::MAX, number: 0 };
+
     pub fn is_none(self) -> bool {
         self == ShapeId::default()
     }
@@ -113,8 +119,14 @@ impl Ids {
     /// original along. `before` is the font an edit began with, which tells the original from its copies, and `renames` are the
     /// glyphs the edit renamed.
     pub fn number(&mut self, font: &mut Font, before: &Font, renames: &[Renamed]) {
+        self.number_with(font, before, renames, &HashSet::new());
+    }
+
+    /// [`Ids::number`] for an edit that put layers back as an earlier state of the document has them: `states`, each a glyph and a
+    /// layer id. What such a layer holds keeps its number, also where `before` has lost it.
+    pub fn number_with(&mut self, font: &mut Font, before: &Font, renames: &[Renamed], states: &HashSet<(String, String)>) {
         self.number_lists(font, Some(before));
-        self.number_shapes(font, before, renames);
+        self.number_shapes(font, before, renames, states);
     }
 
     fn number_lists(&mut self, font: &mut Font, before: Option<&Font>) {
