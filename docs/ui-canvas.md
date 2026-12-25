@@ -156,7 +156,8 @@ do not move on the screen.
   longer one is built from it as it is drawn.
 - **Four doors**: the right click, the button in Properties of a selected range, the menu Glyph and Search. All fire
   `places.makeLigature`; `places.makeLigatureWithPrevious` takes the letter before. With a tool that draws, a right click on a
-  letter that is too small to draw, or between two drawings, holds it and offers it with each neighbor (`Edit::letters_menu`).
+  letter that is too small to draw, or between two drawings, holds it and offers it with each neighbor (`Edit::letters_menu`),
+  and a letter with components has Decompose Glyph there too.
 - **The ligature stands in the place of its letters** and is held, with Select. Its feature goes on in that line (`with`), because
   the line belongs to the canvas and not to the font. The line stays where the ligature begins (`Canvas::stay_before`).
 - **A ligature that stands in the line by itself**, put there from a panel, is no letter to a rule. When it is joined with
