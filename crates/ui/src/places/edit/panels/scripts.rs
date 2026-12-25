@@ -345,7 +345,7 @@ fn loose<'a>(texts: &'a ConsoleState, entries: &[MacroEntry]) -> Vec<(&'a Which,
 }
 
 /// What a text that is no script of the folder is called.
-fn title(which: &Which, header: &Macro, words: &ScriptWords) -> String {
+pub fn title(which: &Which, header: &Macro, words: &ScriptWords) -> String {
     if !header.title.trim().is_empty() {
         return header.title.clone();
     }

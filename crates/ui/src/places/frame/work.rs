@@ -149,6 +149,27 @@ fn fits_in(limit: usize) -> impl FnMut(&Value) -> bool {
     }
 }
 
+/// Which of the list `all` are kept: at most `most` of them, as far as they fit in `room` bytes.
+fn fitting(all: &[Value], most: usize, room: usize) -> Vec<bool> {
+    let (mut fits, mut count) = (fits_in(room), 0);
+    let stays = |one| {
+        let stays = count < most && fits(one);
+        count += usize::from(stays);
+        stays
+    };
+    all.iter().map(stays).collect()
+}
+
+/// Which texts of the list `all` the part with the rule [`Rule::Own`] keeps.
+fn own_fitting(part: &Part, all: &[Value]) -> Vec<bool> {
+    fitting(all, MAX_OWN, part.limit)
+}
+
+/// Which of all the texts of the panel Scripts [`Work::keep`] keeps.
+pub fn scripts_fitting(all: &[Value]) -> Vec<bool> {
+    PARTS.iter().find(|part| part.name == SCRIPTS).map(|part| own_fitting(part, all)).unwrap_or_default()
+}
+
 /// Nothing is there to keep. An empty text is something: somebody may have typed it.
 fn empty(value: &Value) -> bool {
     match value {
@@ -284,20 +305,21 @@ impl Work {
 
     /// Keeps `value`, as far as the part's limit allows.
     fn put(&mut self, part: &'static Part, value: Value) {
-        let some = |all: &[Value], most: usize, room: usize| {
-            let mut fits = fits_in(room);
-            let kept: Vec<Value> = all.iter().filter(|one| fits(one)).take(most).cloned().collect();
+        let some = |all: &[Value], stays: Vec<bool>| {
+            let kept: Vec<Value> = all.iter().zip(stays).filter(|(_, stays)| *stays).map(|(one, _)| one.clone()).collect();
             let whole = kept.len() == all.len();
             (kept, whole)
         };
         let (value, whole) = match part.rule {
             Rule::Own => {
-                let (kept, whole) = some(list(Some(&value)), MAX_OWN, part.limit);
+                let all = list(Some(&value));
+                let (kept, whole) = some(all, own_fitting(part, all));
                 (Some(Value::Array(kept)), whole)
             }
             Rule::Texts => {
+                let all = list(value.get("texts"));
                 // The object around the list takes 12 bytes.
-                let (kept, whole) = some(list(value.get("texts")), MAX_TEXTS, part.limit.saturating_sub(12));
+                let (kept, whole) = some(all, fitting(all, MAX_TEXTS, part.limit.saturating_sub(12)));
                 (Some(json!({ "texts": kept })), whole)
             }
             Rule::Marks { cut, .. } => {

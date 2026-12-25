@@ -335,7 +335,8 @@ to a command, a projection, the close decision) is a plain test on `GlyphCraftAp
   thread and says in a line that another program changed one (`shell/disk_watch.rs`).
 - **Closing.** `app/close.rs` keeps the question asked before unsaved work closes (the close box,
   `app.quit`, File › Close): one document at a time, then the window or the document closes.
-  `dialogs/unsaved.rs` shows it; `window.closePrompt` answers it from the control channel.
+  `dialogs/unsaved.rs` shows it; `window.closePrompt` answers it from the control channel. Before quitting, a question of
+  `app/file_questions.rs` names the unsaved scripts that a restart would lose (`user_store::lost_scripts`).
 - **Frame hook.** `GlyphCraftApp::frame_hook` (`app/preview_host.rs`) runs once per frame in
   `logic`. `apps/glyphcraft` puts External Preview there and hands over the web server for the
   TrueType preview page; both come from `crates/host`, which has no UI toolkit.

@@ -220,9 +220,21 @@ impl ConsoleState {
             return None;
         }
         let noted: Vec<Waiting> = self.unkept().map(own).collect();
-        let written = noted.iter().map(|text| text.write(text.which == self.scripts.on)).collect();
+        let written = self.written(&noted);
         self.scripts.noted = noted;
         Some(Value::Array(written))
+    }
+
+    fn written(&self, texts: &[Waiting]) -> Vec<Value> {
+        texts.iter().map(|text| text.write(text.which == self.scripts.on)).collect()
+    }
+
+    /// The texts a restart loses, where `fitting` says which of all the texts [`ConsoleState::note_texts`] gives are kept. One
+    /// that a file has is not lost.
+    pub fn lost_texts(&self, fitting: impl FnOnce(&[Value]) -> Vec<bool>) -> Vec<Waiting> {
+        let all: Vec<Waiting> = self.unkept().map(own).collect();
+        let stays = fitting(&self.written(&all));
+        all.into_iter().zip(stays).filter(|(text, stays)| !stays && !text.filed).map(|(text, _)| text).collect()
     }
 
     /// Takes the texts of the last run back, as the window opens: a loose text that was in the editor stands there again,

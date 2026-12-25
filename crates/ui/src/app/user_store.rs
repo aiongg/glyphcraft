@@ -16,6 +16,7 @@ use glyphcraft_engine::Session;
 use serde_json::Value;
 
 use super::GlyphCraftApp;
+use super::script_texts::Waiting;
 use crate::places::frame::arrange::{MAX_PANELS, Setups};
 use crate::places::frame::work;
 use crate::shell::dock::{self, PanelId};
@@ -104,6 +105,11 @@ pub fn flush(app: &mut GlyphCraftApp) {
     }
     let problem = app.user_store.as_mut().and_then(|store| store.flush());
     report(app, problem);
+}
+
+/// The unsaved scripts for which [`flush`] has no room: a restart loses them.
+pub fn lost_scripts(app: &GlyphCraftApp) -> Vec<Waiting> {
+    app.view.commands.console.lost_texts(work::scripts_fitting)
 }
 
 /// Hands the store the settings and the layout when they changed; `None` without a store.
