@@ -727,6 +727,33 @@ pub fn seat(contour: &Contour, corner: &EndCorner, head: bool) -> Result<Seat, N
     Ok(Seat { at, side: at.distance(far), edge, next, stem, toward: level.toward })
 }
 
+/// Whether the drawing at `corner`, found on another master, begins on the side of the stem on `contour` too, where no end was
+/// looked for or found. The side runs straight up from there for at least the least height of a stem. Where it bends into
+/// another straight line, that one is the shorter: else the stem ends higher up, and what lies below belongs to the drawing.
+pub fn begins_on_stem(contour: &Contour, corner: &EndCorner, em: f64) -> bool {
+    let Ok(ring) = Ring::from_contour(contour) else { return false };
+    let side = corner.drawn.unwrap_or(corner.node);
+    let Some(mut at) = ring.nodes.iter().position(|r| r.src == Some(side)) else { return false };
+    let mut along: Option<Vec2> = None;
+    let mut length = 0.0;
+    for _ in 0..ring.len() {
+        let Some(way) = Way::new(&ring, at, !corner.leaves) else { break };
+        let Some(line) = way.line().filter(|line| is_steep(line.p1 - line.p0)) else { break };
+        let own = line.p0.distance(line.p1);
+        let direction = (line.p1 - line.p0) / own;
+        let first = *along.get_or_insert(direction);
+        if first.cross(direction).abs() > SAME_WAY || first.dot(direction) <= 0.0 {
+            if own > length {
+                return false;
+            }
+            break;
+        }
+        length += own;
+        at = way.to;
+    }
+    length >= em * LEAST_HEIGHT
+}
+
 #[cfg(test)]
 #[path = "stem_ends_tests.rs"]
 mod tests;

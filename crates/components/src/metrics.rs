@@ -197,7 +197,7 @@ fn reach(old: &Font, new: &Font) -> Reach {
     }
     let places = |f: &Font| f.masters.iter().map(place).map(|(id, at)| (id.to_string(), at.to_vec())).collect::<BTreeMap<String, Vec<f64>>>();
     let masters = !Arc::ptr_eq(&old.masters, &new.masters) && places(old) != places(new);
-    let axes = !Arc::ptr_eq(&old.axes, &new.axes) && !old.axes.iter().map(|a| &a.tag).eq(new.axes.iter().map(|a| &a.tag));
+    let axes = !old.axes.shares(&new.axes) && !old.axes.iter().map(|a| &a.tag).eq(new.axes.iter().map(|a| &a.tag));
     if masters || axes { Reach::Intermediate } else { Reach::Nothing }
 }
 
@@ -584,7 +584,7 @@ fn order_with(font: &Font, users: &Users, changed: &[String]) -> Vec<usize> {
 }
 
 /// The distinct base names of the components on every layer of `glyph`.
-fn component_names(glyph: &Glyph) -> impl Iterator<Item = &str> {
+pub(crate) fn component_names(glyph: &Glyph) -> impl Iterator<Item = &str> {
     let mut seen: HashSet<&str> = HashSet::new();
     glyph
         .layers

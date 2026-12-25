@@ -10,6 +10,7 @@ use glyphcraft_model::Font;
 use crate::changes;
 use crate::params::Params;
 use crate::text_session::follow_glyphs;
+use crate::undo_steps::StepChange;
 use crate::{DocState, EngineError, HistoryEntry, glyph_renames};
 
 /// Most steps one `edit.undo`, `edit.redo` or `edit.history` call takes or lists.
@@ -116,8 +117,10 @@ fn travel(doc: &mut DocState, n: usize, redoing: bool) -> Vec<Arc<str>> {
         let current = std::mem::replace(&mut doc.font, font);
         if redoing {
             follow_glyphs(doc, &current, &step.renames);
+            doc.note_renames(&step.renames);
         } else {
             follow_glyphs(doc, &current, &glyph_renames::reversed(&step.renames));
+            doc.undo_renames(&step.renames);
         }
         let includes = doc.includes.swap(&step.includes);
         // The step's size counts against the font that now replaces it, as when it was first recorded.
@@ -125,6 +128,7 @@ fn travel(doc: &mut DocState, n: usize, redoing: bool) -> Vec<Arc<str>> {
             .saturating_add(glyph_renames::approx_bytes(&step.renames))
             .saturating_add(crate::include_files::bytes(&includes));
         let entry = HistoryEntry {
+            step: step.step,
             label: step.label.clone(),
             font: current,
             path: doc.path.clone(),
@@ -135,8 +139,10 @@ fn travel(doc: &mut DocState, n: usize, redoing: bool) -> Vec<Arc<str>> {
         };
         if redoing {
             doc.history.undo.push(entry);
+            doc.steps.note(StepChange::Redone(step.step));
         } else {
             doc.history.redo.push(entry);
+            doc.steps.note(StepChange::Undone(step.step));
         }
         // While further steps are taken, the font put back keeps the revision it had, so the entry
         // that replaces it records that number.

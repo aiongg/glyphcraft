@@ -6,6 +6,7 @@
 
 use std::borrow::Cow;
 
+use crate::alternates::normal_layer;
 use crate::{Font, Glyph, Layer, Master, param_flag};
 
 pub const LINK_WITH_FIRST_MASTER: &str = "Link Metrics With First Master";
@@ -26,30 +27,41 @@ pub fn metrics_source<'a>(font: &'a Font, master: &str) -> Option<&'a Master> {
     Some(m)
 }
 
-/// The layer whose width, vertical width and vertical origin an exported font has for `layer`. For
-/// a master layer of a master that takes its metrics from another master ([`metrics_source`]), that
-/// is the glyph's layer of the other master when the glyph has one. Every other layer, intermediate
-/// layers included, keeps its own (fontc `glyphs2fontir/src/source.rs`).
+/// The layer that gives `glyph` its advances in the master `master`, and the glyph's own there. The first is the glyph's layer
+/// of the master that `master` takes its metrics from ([`metrics_source`]), or its own when that master has none for it. Both
+/// are the ones with the normal drawing ([`normal_layer`]), also in a font that is not in plain form.
+fn advance_layers<'a>(font: &Font, glyph: &'a Glyph, master: &str) -> Option<(&'a Layer, &'a Layer)> {
+    let own = normal_layer(glyph, master)?;
+    let source = metrics_source(font, master).and_then(|source| normal_layer(glyph, &source.id));
+    Some((source.unwrap_or(own), own))
+}
+
+/// The layer whose width, vertical width and vertical origin an exported font has for `layer`. For a
+/// master layer that is the one of the master it takes its metrics from, or the glyph's own where
+/// that master has none for it, each the one with the normal drawing. Every other layer,
+/// intermediate layers included, keeps its own (fontc `glyphs2fontir/src/source.rs`).
 pub fn metrics_layer<'a>(font: &Font, glyph: &'a Glyph, layer: &'a Layer) -> &'a Layer {
     if !layer.is_master_layer() {
         return layer;
     }
-    match metrics_source(font, &layer.master) {
-        Some(source) if source.id != layer.master => glyph.layer(&source.id).unwrap_or(layer),
-        _ => layer,
-    }
+    advance_layers(font, glyph, &layer.master).map_or(layer, |(source, _)| source)
 }
 
-/// `layer` of `glyph` with the width, vertical width and vertical origin of its [`metrics_layer`].
-/// A vertical width or origin that layer does not state keeps `layer`'s own, as fontc does.
+/// The vertical width and the vertical origin an exported font has for `glyph` in the master `master`, where a layer states
+/// them: those of its [`metrics_layer`], and the glyph's own for one that is not stated there, as fontc does.
+pub fn stated_vertical(font: &Font, glyph: &Glyph, master: &str) -> (Option<f64>, Option<f64>) {
+    let Some((source, own)) = advance_layers(font, glyph, master) else { return (None, None) };
+    (source.info.vert_width.or(own.info.vert_width), source.info.vert_origin.or(own.info.vert_origin))
+}
+
+/// `layer` of `glyph`; where it is a master layer of a master that takes its metrics from another, with the width of its
+/// [`metrics_layer`] and its [`stated_vertical`] metrics.
 pub fn with_linked_metrics<'a>(font: &Font, glyph: &'a Glyph, layer: &'a Layer) -> Cow<'a, Layer> {
-    let source = metrics_layer(font, glyph, layer);
-    if std::ptr::eq(source, layer) {
+    if !layer.is_master_layer() || metrics_source(font, &layer.master).is_none_or(|source| source.id == layer.master) {
         return Cow::Borrowed(layer);
     }
     let mut out = layer.clone();
-    out.width = source.width;
-    out.info.vert_width = source.info.vert_width.or(out.info.vert_width);
-    out.info.vert_origin = source.info.vert_origin.or(out.info.vert_origin);
+    out.width = metrics_layer(font, glyph, layer).width;
+    (out.info.vert_width, out.info.vert_origin) = stated_vertical(font, glyph, &layer.master);
     Cow::Owned(out)
 }

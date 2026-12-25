@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use glyphcraft_model::plist::{Array, Value};
-use glyphcraft_model::{Axis, Component, Features, Glyph, GlyphTable, Instance, Layer, Master, Param, Path, Snippet};
+use glyphcraft_model::{Axis, Component, Features, Glyph, GlyphTable, Instance, Layer, Master, Param, Path, PerAxis, Snippet};
 
 use super::*;
 use crate::{Flavour, compile, plan};
@@ -33,12 +33,12 @@ fn glyph(name: &str, unicode: u32, [thin, black]: [(f64, Vec<Shape>); 2]) -> Arc
 /// `o`, and `d` made of `c`.
 fn font() -> Font {
     let mut f = Font::new("Left Out");
-    f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
+    f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
     f.masters = Arc::new(vec![
-        Master { id: "thin".into(), name: "Thin".into(), location: vec![100.0], ..Master::default() },
-        Master { id: "black".into(), name: "Black".into(), location: vec![900.0], ..Master::default() },
+        Master { id: "thin".into(), name: "Thin".into(), location: PerAxis::as_read(vec![100.0]), ..Master::default() },
+        Master { id: "black".into(), name: "Black".into(), location: PerAxis::as_read(vec![900.0]), ..Master::default() },
     ]);
-    f.instances = Arc::new(vec![Instance { name: "Medium".into(), location: vec![500.0], ..Instance::default() }]);
+    f.instances = Arc::new(vec![Instance { name: "Medium".into(), location: PerAxis::as_read(vec![500.0]), ..Instance::default() }]);
     f.glyphs = GlyphTable::from_glyphs(vec![
         glyph("a", 0x61, [(300.0, vec![rect(100.0)]), (500.0, vec![rect(300.0)])]),
         glyph("o", 0x6F, [(300.0, vec![rect(200.0)]), (700.0, vec![rect(600.0), rect(10.0)])]),
@@ -191,7 +191,7 @@ fn a_pinned_component_does_not_need_its_glyph_interpolated() {
 #[test]
 fn an_instance_on_a_master_takes_the_masters_drawing() {
     let mut f = hidden(&[list("Export Glyphs", &["o"])]);
-    Arc::make_mut(&mut f.instances)[0].location = vec![100.0];
+    Arc::make_mut(&mut f.instances)[0].location = PerAxis::as_read(vec![100.0]);
     let order = made(&f, &Options::default()).unwrap();
     assert!(["o", "c", "d"].iter().all(|name| order.iter().any(|g| g == name)), "{order:?}");
     assert!(incompatible_at(&f, &Target::Instance(0), &Options::default()).unwrap().is_empty());

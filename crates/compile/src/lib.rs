@@ -594,23 +594,24 @@ pub(crate) fn sources_with<'a>(
 pub fn needs_instance_font(font: &Font, target: &Target) -> Option<usize> {
     let Target::Instance(index) = *target else { return None };
     let inst = font.instances.get(index).filter(|i| i.kind.is_none())?;
-    if font.master_at(&inst.location).is_none()
+    let place = inst.location.in_order(&font.axes);
+    if font.master_at(&place).is_none()
         || glyphcraft_interp::instance::adjusts_interpolation(font, index)
         || glyphcraft_interp::sources::has_inactive(font)
         || glyphcraft_io_ufo::public_info::stated(font, index)
-        || glyphcraft_interp::instance::source_categories(font, &inst.location).is_some()
+        || glyphcraft_interp::instance::source_categories(font, &place).is_some()
     {
         return Some(index);
     }
     // A designspace rule that holds at the instance swaps glyphs, which the instance font does.
     if glyphcraft_model::is_ufo_family(font.source.format)
         && glyphcraft_interp::doc_rules::document_rules(font)
-            .is_some_and(|r| !glyphcraft_interp::doc_rules::swaps_at(&r, &inst.location, |n| font.glyph(n).is_some()).is_empty())
+            .is_some_and(|r| !glyphcraft_interp::doc_rules::swaps_at(&r, &place, |n| font.glyph(n).is_some()).is_empty())
     {
         return Some(index);
     }
     let has_alternates =
-        font.glyphs.iter().any(|g| g.layers.iter().any(|l| l.info.attrs.axis_rules.iter().any(|r| r.min.is_some() || r.max.is_some())));
+        font.glyphs.iter().any(|g| g.layers.iter().any(|l| l.info.attrs.axis_rules.values().any(|r| r.min.is_some() || r.max.is_some())));
     if !has_alternates {
         return None;
     }
@@ -626,7 +627,7 @@ pub fn needs_instance_font(font: &Font, target: &Target) -> Option<usize> {
         .any(|g| {
             g.layers.iter().any(|l| {
                 !l.info.attrs.axis_rules.is_empty()
-                    && glyphcraft_interp::RangeSet::from_rules(&designspace, &l.info.attrs.axis_rules)
+                    && glyphcraft_interp::RangeSet::from_rules(&designspace, &l.info.attrs.axis_rules.in_order(&font.axes))
                         .is_ok_and(|r| r.axes.iter().any(|a| a.min.is_some() || a.max.is_some()) && r.contains(&location))
             })
         })
@@ -638,7 +639,7 @@ pub fn needs_instance_font(font: &Font, target: &Target) -> Option<usize> {
 pub fn instance_feature_axes(font: &Font, target: &Target) -> Option<(glyphcraft_features::fea_variable::FeatureAxes, Vec<f64>)> {
     let index = needs_instance_font(font, target)?;
     let inst = font.instances.get(index)?;
-    let location = (0..font.axes.len()).map(|i| glyphcraft_model::axes::design_value(&inst.location, i)).collect();
+    let location = (0..font.axes.len()).map(|i| inst.location.design(&font.axes, i)).collect();
     Some((glyphcraft_features::fea_variable::FeatureAxes::from_font(font), location))
 }
 

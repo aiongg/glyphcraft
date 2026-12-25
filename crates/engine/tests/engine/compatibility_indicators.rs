@@ -4,6 +4,7 @@
 // Integration tests may unwrap and panic, unlike shipped code (AGENTS.md › Never crash).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
+use glyphcraft_model::PerAxis;
 use std::sync::Arc;
 
 use glyphcraft_engine::Session;
@@ -31,14 +32,14 @@ fn glyph(name: &str, thin: Vec<Shape>, black: Vec<Shape>) -> Arc<Glyph> {
 /// `o` one box on each.
 fn session() -> Session {
     let mut f = Font::new("Compat");
-    f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
+    f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
     f.masters = Arc::new(
         [("thin", 100.0), ("black", 900.0)]
             .iter()
-            .map(|(id, w)| Master { id: (*id).into(), name: (*id).into(), location: vec![*w], ..Master::default() })
+            .map(|(id, w)| Master { id: (*id).into(), name: (*id).into(), location: PerAxis::as_read(vec![*w]), ..Master::default() })
             .collect(),
     );
-    f.instances = Arc::new(vec![Instance { name: "Regular".into(), location: vec![400.0], ..Instance::default() }]);
+    f.instances = Arc::new(vec![Instance { name: "Regular".into(), location: PerAxis::as_read(vec![400.0]), ..Instance::default() }]);
     f.glyphs = GlyphTable::from_glyphs(vec![
         glyph("e", vec![rect(0.0, 100.0)], vec![rect(0.0, 300.0), rect(400.0, 50.0)]),
         glyph("o", vec![rect(0.0, 100.0)], vec![rect(0.0, 300.0)]),

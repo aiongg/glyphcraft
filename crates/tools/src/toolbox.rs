@@ -24,6 +24,7 @@ use crate::drawn::Drawn;
 use crate::event::{Key, KeyEvent, Modifiers, PointerEvent, PointerKind};
 use crate::keymap::edit_view_key;
 use crate::output::{Action, Invocation, Output, Overlay};
+use crate::scene::Scene;
 use crate::select::SelectTool;
 use crate::tool::{Context, TOOLS, Tool, make_tool};
 
@@ -146,6 +147,11 @@ impl Toolbox {
     /// The chosen tool, ignoring a temporary one.
     pub fn base_id(&self) -> &'static str {
         self.active.id()
+    }
+
+    /// Whether a tool in use turns or scales about the origin of the transformations.
+    pub fn goes_about_origin(&self) -> bool {
+        [self.base_id(), self.active_id()].iter().any(|id| matches!(*id, "rotate" | "scale"))
     }
 
     /// `tool.select`: makes `id` the active tool. A gesture in progress is cancelled.
@@ -302,6 +308,13 @@ impl Toolbox {
         }
         let id = tool_for_letter(c, ev.mods.shift, self.active.id(), &self.recent)?;
         Some(Action::Run { invocation: Invocation::new("tool.select", json!({ "tool": id })) })
+    }
+
+    /// [`Tool::follow`] for every tool there is.
+    pub fn follow(&mut self, scene: &Scene<'_>) {
+        for tool in [self.temporary.as_mut(), self.held.as_mut(), Some(&mut self.active)].into_iter().flatten() {
+            tool.follow(scene);
+        }
     }
 
     /// Cancels the gesture of the current tool and drops a temporary tool.

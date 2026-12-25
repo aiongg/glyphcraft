@@ -497,7 +497,7 @@ fn inspect_source(path: &str, font: &glyphcraft_model::Font, wanted: &[&str]) ->
                 .iter()
                 .map(|m| {
                     json!({
-                        "id": m.id, "name": m.name, "location": m.location,
+                        "id": m.id, "name": m.name, "location": m.location.in_order(&font.axes),
                         "ascender": font.metric_pos(m, metric::ASCENDER, 0.0), "capHeight": font.metric_pos(m, metric::CAP_HEIGHT, 0.0),
                         "xHeight": font.metric_pos(m, metric::X_HEIGHT, 0.0), "descender": font.metric_pos(m, metric::DESCENDER, 0.0),
                     })
@@ -506,7 +506,12 @@ fn inspect_source(path: &str, font: &glyphcraft_model::Font, wanted: &[&str]) ->
         ))
     });
     section(&mut out, wanted, "instances", || {
-        Ok(json!(font.instances.iter().map(|i| json!({ "name": i.name, "location": i.location, "exports": i.exports })).collect::<Vec<_>>()))
+        Ok(json!(
+            font.instances
+                .iter()
+                .map(|i| json!({ "name": i.name, "location": i.location.in_order(&font.axes), "exports": i.exports }))
+                .collect::<Vec<_>>()
+        ))
     });
     section(&mut out, wanted, "layout", || {
         let tags: Vec<&str> = font.features.features.iter().map(|f| f.name.as_str()).collect();

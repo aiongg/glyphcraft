@@ -7,7 +7,8 @@
 //! glyphs. Of a UFO that sources use only so, one is the UFO's master ([`crate::ownlayer`]): the
 //! default source if it is among them, else the first. Values a master's UFO held differently from the default source's (code points, file
 //! names, feature code, export lists, groups, font info) are kept per master and written back as
-//! long as the model has not changed the default master's.
+//! long as the model has not changed the default master's; font info only the default master's UFO states stays there after
+//! a change too, unless the master has a value of its own or a missing key means the format's default.
 //!
 //! The axes ([`axes`]) and the instances and variable fonts ([`instances`]) are model fields; the
 //! axes' maps are the font's `Axis Mappings` parameter, and a default source that glyphsLib would
@@ -32,14 +33,15 @@
 //! own with `<rules>` ([`rules`]), as glyphsLib writes them; the reader turns that form back into
 //! layers when the result writes back the same ([`read`]).
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use glyphcraft_model::axes::{AXIS_MAPPINGS, DEFAULT_SOURCE, ORIGIN, ORIGIN_READ, default_source, named_origin, piecewise_linear_map};
 use glyphcraft_model::fc_keys::CROSS_AXIS_MAPPINGS;
 use glyphcraft_model::{
-    Extra, Family, FileStore, Font, FontInfo, Glyph, GlyphTable, Instance, KernTable, Kerning, Master, MetricDef, MetricValue, Param, Source,
-    SourceFormat, UserData, stated_name, ufo_kept,
+    Axes, Extra, Family, FileStore, Font, FontInfo, Glyph, GlyphTable, Instance, KernTable, Kerning, Master, MetricDef, MetricValue, Param, PerAxis,
+    Source, SourceFormat, UserData, stated_name, ufo_kept,
 };
 use glyphcraft_plist::xml::{self, Element, Node as XNode, Text};
 use glyphcraft_plist::{Array, Dict, Value, xmlplist};
@@ -518,7 +520,7 @@ fn read_as(text: &str, ufos: &BTreeMap<String, Files>, convert: bool) -> Result<
             master.properties = own.properties;
             master.params = own.params;
         }
-        master.location = s.location.clone();
+        master.location = PerAxis::as_read(s.location.clone());
         ufo::place_design(&mut master, &r.metrics, r.design, r.design_raw, &kinds, stems);
         main_values.insert(s.filename.clone(), master.metric_values.clone());
         ds(&mut master.extra, "filename", Value::String(s.filename.as_str().into()));
@@ -544,7 +546,7 @@ fn read_as(text: &str, ufos: &BTreeMap<String, Files>, convert: bool) -> Result<
         let main_id = main.map(|m| m.id.clone()).unwrap_or_default();
         if let Some(Some(c)) = braced.get(i) {
             // The layers of that name are intermediate layers at the source's location.
-            let coordinates: Vec<Option<f64>> = c.iter().map(|v| Some(*v)).collect();
+            let coordinates = PerAxis::as_read(c.iter().map(|v| Some(*v)).collect());
             for (_, glyphs) in &mut per_master_glyphs {
                 for g in glyphs.iter_mut() {
                     for l in g.layers.iter_mut().filter(|l| l.master == main_id && !l.is_master_layer() && l.info.name.as_deref() == Some(in_model)) {
@@ -557,7 +559,7 @@ fn read_as(text: &str, ufos: &BTreeMap<String, Files>, convert: bool) -> Result<
         let mut master = Master {
             id: s.id.clone(),
             name: stated_name(s.style_name.as_deref().unwrap_or(layer)).to_string(),
-            location: s.location.clone(),
+            location: PerAxis::as_read(s.location.clone()),
             metric_values: main.and_then(|m| main_values.get(&m.filename)).cloned().unwrap_or_default(),
             ..Default::default()
         };
@@ -609,12 +611,13 @@ fn read_as(text: &str, ufos: &BTreeMap<String, Files>, convert: bool) -> Result<
     ds(&mut extra, DEFAULT_SOURCE, Value::String(default_id.as_str().into()));
     ds(&mut extra, ufo_kept::READ_FROM, Value::String(default_id.as_str().into()));
     let family = family_name.unwrap_or_default();
-    let model_axes = model_axes(root)?;
+    let model_axes = Axes::from(model_axes(root)?);
     // The axes' maps, as the `Axis Mappings` parameter.
     let mut params = font_info.params;
     // The sources' locations, intermediate layers' included.
     let braced = sources.iter().zip(&intermediate).filter(|(_, b)| **b).map(|(s, _)| s.location.as_slice());
-    let sources: Vec<&[f64]> = masters.iter().map(|m| m.location.as_slice()).chain(braced).collect();
+    let places: Vec<Cow<'_, [f64]>> = masters.iter().map(|m| m.location.in_order(&model_axes)).collect();
+    let sources: Vec<&[f64]> = places.iter().map(|place| &**place).chain(braced).collect();
     if let Some(v) = doc_mappings(root, &model_axes, &sources)? {
         params.0.push(Param::new(AXIS_MAPPINGS, v));
     }
@@ -628,7 +631,7 @@ fn read_as(text: &str, ufos: &BTreeMap<String, Files>, convert: bool) -> Result<
         units_per_em: ufo::units_per_em(units_per_em)?,
         version_major,
         version_minor,
-        axes: Arc::new(model_axes),
+        axes: model_axes,
         metrics: Arc::new(kinds.iter().map(|k| MetricDef::new(k)).collect()),
         stems: Arc::new(ufo::stem_defs(stems)),
         numbers: Arc::default(),
@@ -763,6 +766,7 @@ fn names_origin(font: &Font, id: &str) -> bool {
 /// What saving `font` as a designspace and its UFOs leaves out of its font information, axes and
 /// instances, one line each.
 pub fn info_losses(font: &Font) -> Vec<String> {
+    let font = &*font.as_file();
     info_losses_with(font, Some(ownkeys::carried(font, ufo::FilesFrom::Designspace)))
 }
 
@@ -855,8 +859,7 @@ fn mappings_come_back(font: &Font) -> bool {
             Some((glyphcraft_model::Axis { range: Some(range), ..a.clone() }, map))
         })
         .collect();
-    let locations: Vec<Vec<f64>> =
-        font.masters.iter().map(|m| (0..font.axes.len()).map(|i| glyphcraft_model::axes::design_value(&m.location, i)).collect()).collect();
+    let locations: Vec<Vec<f64>> = font.masters.iter().map(|m| (0..font.axes.len()).map(|i| m.location.design(&font.axes, i)).collect()).collect();
     let extents = axes::extents(locations.iter().map(Vec::as_slice), font.axes.len());
     let sources: Vec<axes::MapSource<'_>> =
         written.iter().zip(extents).map(|((axis, map), extent)| axes::MapSource { axis, map: map.clone(), extent }).collect();
@@ -1052,6 +1055,7 @@ pub fn int_or_float(v: f64) -> String {
 /// ([`sparse`]); alternate layers become glyphs of their own with rules ([`rules`]). A master layer
 /// with a range and its `[]` layer trade places first ([`glyphcraft_model::alternates`]).
 pub fn write(font: &Font) -> Result<Written> {
+    let font = &*font.as_file();
     let turned = glyphcraft_model::alternates::with_pairs_turned(font);
     write_plain(&ownkeys::stow(turned.as_ref().unwrap_or(font), Doc::Designspace))
 }
@@ -1864,11 +1868,11 @@ fn patch_document(font: &Font, kept: &str, file_of: &HashMap<&str, String>, laye
                 instances::patch_variable(el, kept, model, font, &unit)?;
             }
         }
-        arrange(list, "variable-font", &pairing, &unit, 1, |i| Some(instances::variable_element(font, variables.get(i)?, &names)));
+        arrange(list, "variable-font", &pairing, &unit, 1, |i| Some(instances::variable_element(font, variables.get(i)?, &names, &axes)));
     } else if !variables.is_empty() {
         let mut list = Element::new("variable-fonts");
         for inst in &variables {
-            list.children.push(XNode::Element(instances::variable_element(font, inst, &names)));
+            list.children.push(XNode::Element(instances::variable_element(font, inst, &names, &axes)));
         }
         let at = doc.root.elements().position(|e| e.name() == "instances").unwrap_or(usize::MAX);
         insert_child(&mut doc.root, at, list, &unit, 0);
@@ -2248,7 +2252,7 @@ fn patch_sources(
         match kind {
             Kept::Master(id) => {
                 if let Some(m) = font.masters.iter().find(|m| &m.id == id) {
-                    patch_location(el, axes, &no_labels, names, &m.location, unit, 2);
+                    patch_location(el, axes, &no_labels, names, &m.location.in_order(&font.axes), unit, 2);
                     patch_source_names(el, font, m);
                     match source_layer(m) {
                         Some(l) if el.attr("layer") != Some(l) => el.set_attr("layer", l),
@@ -2376,7 +2380,7 @@ fn source_element(font: &Font, m: &Master, file_of: &HashMap<&str, String>, name
     if let Some(l) = source_layer(m) {
         el.set_attr("layer", l);
     }
-    let loc: Vec<f64> = (0..names.len()).map(|i| glyphcraft_model::axes::design_value(&m.location, i)).collect();
+    let loc: Vec<f64> = (0..names.len()).map(|i| m.location.design(&font.axes, i)).collect();
     if let Some(l) = location_element(names, &loc) {
         el.children.push(XNode::Element(l));
     }
@@ -2458,7 +2462,7 @@ fn new_document(font: &Font, file_of: &HashMap<&str, String>, layers: &DocLayers
     if !variables.is_empty() {
         let mut list = Element::new("variable-fonts");
         for inst in variables {
-            list.children.push(XNode::Element(instances::variable_element(font, inst, &names)));
+            list.children.push(XNode::Element(instances::variable_element(font, inst, &names, &infos)));
         }
         root.children.push(XNode::Element(list));
     }
@@ -2500,13 +2504,16 @@ mod tests {
 
         // A location the model holds without axes gets no element in the kept document either: our lib
         // keys have it.
-        Arc::make_mut(&mut back.masters)[0].location = vec![400.0];
-        Arc::make_mut(&mut back.instances)[0].location = vec![700.0];
+        Arc::make_mut(&mut back.masters)[0].location = PerAxis::as_read(vec![400.0]);
+        Arc::make_mut(&mut back.instances)[0].location = PerAxis::as_read(vec![700.0]);
         let again = write(&back).unwrap();
         assert!(!again.document.contains("<location"), "{}", again.document);
         assert!(again.document.contains("<axis-subsets/>"), "{}", again.document);
         let same = read(&again.document, &again.ufos).unwrap();
-        assert_eq!((&same.masters[0].location, &same.instances[0].location), (&vec![400.0], &vec![700.0]));
+        assert_eq!(
+            (&*same.masters[0].location.in_order(&same.axes), &*same.instances[0].location.in_order(&same.axes)),
+            (&[400.0][..], &[700.0][..])
+        );
     }
 
     fn two_masters() -> (String, BTreeMap<String, Files>) {
@@ -2565,34 +2572,35 @@ mod tests {
     fn adding_and_removing_an_axis_patches_the_kept_document() {
         let (doc, ufos) = two_masters();
         let mut font = read(&doc, &ufos).unwrap();
-        Arc::make_mut(&mut font.axes).push(width_axis());
+        font.axes.edit().push(width_axis());
+        let width = font.axes[1].id;
         for (m, w) in Arc::make_mut(&mut font.masters).iter_mut().zip([100.0, 125.0]) {
-            m.location.push(w);
+            m.location.set(width, w);
         }
-        Arc::make_mut(&mut font.instances)[0].location.push(90.0);
+        Arc::make_mut(&mut font.instances)[0].location.set(width, 90.0);
         let out = write(&font).unwrap();
         assert!(out.document.contains("<!-- kept -->"), "{}", out.document);
         assert!(out.document.contains("<axis tag=\"wdth\" name=\"Width\""), "{}", out.document);
         assert!(out.document.contains("<map input=\"300\" output=\"0\"/>"), "the Weight axis stays as written");
         let back = read(&out.document, &out.ufos).unwrap();
         assert_eq!(back.axes.iter().map(|a| a.name.as_str()).collect::<Vec<_>>(), ["Weight", "Width"]);
-        assert_eq!(back.masters.iter().map(|m| m.location.clone()).collect::<Vec<_>>(), [vec![0.0, 100.0], vec![1000.0, 125.0]]);
-        assert_eq!(back.instances[0].location, [500.0, 90.0]);
+        assert_eq!(
+            back.masters.iter().map(|m| m.location.in_order(&back.axes).into_owned()).collect::<Vec<_>>(),
+            [vec![0.0, 100.0], vec![1000.0, 125.0]]
+        );
+        assert_eq!(*back.instances[0].location.in_order(&back.axes), [500.0, 90.0]);
 
         // Removing the first axis leaves the second, with no dimension of the removed one.
         let mut font = back;
-        Arc::make_mut(&mut font.axes).remove(0);
-        for m in Arc::make_mut(&mut font.masters).iter_mut() {
-            m.location.remove(0);
-        }
-        Arc::make_mut(&mut font.instances)[0].location.remove(0);
+        let weight = font.axes.edit().remove(0).id;
+        font.forget_axis(weight);
         let out = write(&font).unwrap();
         assert!(out.document.contains("<!-- kept -->"), "{}", out.document);
         assert!(!out.document.contains("Weight"), "{}", out.document);
         let back = read(&out.document, &out.ufos).unwrap();
         assert_eq!(back.axes.iter().map(|a| a.name.as_str()).collect::<Vec<_>>(), ["Width"]);
-        assert_eq!(back.masters.iter().map(|m| m.location.clone()).collect::<Vec<_>>(), [vec![100.0], vec![125.0]]);
-        assert_eq!(back.instances[0].location, [90.0]);
+        assert_eq!(back.masters.iter().map(|m| m.location.in_order(&back.axes).into_owned()).collect::<Vec<_>>(), [vec![100.0], vec![125.0]]);
+        assert_eq!(*back.instances[0].location.in_order(&back.axes), [90.0]);
     }
 
     /// Removing the last axis takes `<axes>` and every location with it.
@@ -2600,7 +2608,7 @@ mod tests {
     fn removing_the_last_axis_leaves_no_location() {
         let (doc, ufos) = two_masters();
         let mut font = read(&doc, &ufos).unwrap();
-        Arc::make_mut(&mut font.axes).clear();
+        font.axes.edit().clear();
         let out = write(&font).unwrap();
         assert!(!out.document.contains("<axes") && !out.document.contains("<location"), "{}", out.document);
         assert_eq!(read(&out.document, &out.ufos).unwrap().masters.len(), 2);
@@ -2614,20 +2622,86 @@ mod tests {
         Arc::make_mut(&mut font.instances).push(Instance { name: "VF".into(), kind: Some("variable".into()), ..Default::default() });
         let first = write(&font).unwrap();
         let mut font = read(&first.document, &first.ufos).unwrap();
-        Arc::make_mut(&mut font.axes).push(width_axis());
+        font.axes.edit().push(width_axis());
+        let width = font.axes[1].id;
         for m in Arc::make_mut(&mut font.masters).iter_mut() {
-            m.location.push(100.0);
+            m.location.set(width, 100.0);
         }
         let out = write(&font).unwrap();
         assert!(out.document.contains("<axis-subset name=\"Width\"/>"), "{}", out.document);
         let mut font = read(&out.document, &out.ufos).unwrap();
-        Arc::make_mut(&mut font.axes).remove(0);
-        for m in Arc::make_mut(&mut font.masters).iter_mut() {
-            m.location.remove(0);
-        }
+        let weight = font.axes.edit().remove(0).id;
+        font.forget_axis(weight);
         let out = write(&font).unwrap();
         assert!(!out.document.contains("Weight"), "{}", out.document);
         assert!(out.document.contains("<axis-subset name=\"Width\"/>"), "{}", out.document);
+    }
+
+    /// The value a variable font takes on a discrete axis leads through the document's own map to the design value of
+    /// the instance, also where the masters' `Axis Location`s, which an axis with a stated range does not go by, say
+    /// something else.
+    #[test]
+    fn a_variable_fonts_discrete_value_goes_by_the_map_of_its_document() {
+        use glyphcraft_plist::Number;
+        let dict = |entries: &[(&str, Value)]| {
+            let mut d = Dict::new();
+            for (k, v) in entries {
+                d.insert(*k, v.clone());
+            }
+            Value::Dict(d)
+        };
+        let number = |v: i64| Value::Number(Number::int(v));
+        let locate = |font: &mut Font| {
+            for (m, (weight, italic)) in Arc::make_mut(&mut font.masters).iter_mut().zip([(300, 20), (900, 30)]) {
+                let at = |axis: &str, v: i64| dict(&[("Axis", Value::String(axis.into())), ("Location", number(v))]);
+                m.params.set("Axis Location", Value::Array(Array { items: vec![at("Weight", weight), at("Italic", italic)], ..Default::default() }));
+            }
+        };
+        let map = |pairs: [(&str, i64); 2]| dict(&pairs.map(|(user, design)| (user, number(design))));
+        for (italic, mapped) in [(1_i32, false), (10, true)] {
+            let mut font = duo();
+            font.source.format = SourceFormat::Designspace;
+            font.axes.edit().push(glyphcraft_model::Axis {
+                name: "Italic".into(),
+                tag: "ital".into(),
+                values: vec![0.0, 1.0],
+                range: Some(glyphcraft_model::AxisRange { minimum: 0.0, default: 0.0, maximum: 1.0 }),
+                ..Default::default()
+            });
+            let design = f64::from(italic);
+            let slant = font.axes[1].id;
+            for (m, at) in Arc::make_mut(&mut font.masters).iter_mut().zip([0.0, design]) {
+                m.location.set(slant, at);
+            }
+            locate(&mut font);
+            let mappings = dict(&[("wght", map([("300", 400), ("900", 1000)])), ("ital", map([("0", 0), ("1", i64::from(italic))]))]);
+            if mapped {
+                Arc::make_mut(&mut font.info).params.set(AXIS_MAPPINGS, mappings);
+            }
+            let variable = Instance {
+                name: "Slanted".into(),
+                kind: Some("variable".into()),
+                location: PerAxis::as_read(vec![400.0, design]),
+                ..Default::default()
+            };
+            let check = |font: &Font| {
+                let document = write(font).unwrap().document;
+                assert!(document.contains("<axis-subset name=\"Italic\" uservalue=\"1\"/>"), "{document}");
+                let axes = read_axes(&xml::parse(&document).unwrap().root).unwrap();
+                assert_eq!(axes[1].to_design(1.0), design, "{document}");
+            };
+            // The variable font comes into the document that was read, then into a new one.
+            let first = write(&font).unwrap();
+            let mut kept = read(&first.document, &first.ufos).unwrap();
+            if !mapped {
+                Arc::make_mut(&mut kept.info).params.remove(AXIS_MAPPINGS);
+            }
+            locate(&mut kept);
+            Arc::make_mut(&mut kept.instances).push(variable.clone());
+            check(&kept);
+            Arc::make_mut(&mut font.instances).push(variable);
+            check(&font);
+        }
     }
 
     #[test]
@@ -2636,9 +2710,9 @@ mod tests {
         assert_eq!(ufo_paths(&doc).unwrap(), ["Duo-Light.ufo", "Duo-Bold.ufo"]);
         let font = read(&doc, &ufos).unwrap();
         assert_eq!(font.masters.len(), 2);
-        assert_eq!(font.masters[1].location, [1000.0], "user coordinates map to design coordinates");
+        assert_eq!(*font.masters[1].location.in_order(&font.axes), [1000.0], "user coordinates map to design coordinates");
         assert_eq!(font.axes[0].tag, "wght");
-        assert_eq!(font.instances[0].location, [500.0]);
+        assert_eq!(*font.instances[0].location.in_order(&font.axes), [500.0]);
         assert_eq!(font.glyph("a").unwrap().layer("bold").unwrap().width, 650.0);
         let out = write(&font).unwrap();
         assert_eq!(out.document, doc);
@@ -2736,7 +2810,7 @@ mod tests {
     fn edits_change_only_what_they_touch() {
         let (doc, ufos) = two_masters();
         let mut font = read(&doc, &ufos).unwrap();
-        Arc::make_mut(&mut font.masters)[1].location = vec![900.0];
+        Arc::make_mut(&mut font.masters)[1].location = PerAxis::as_read(vec![900.0]);
         font.glyph_mut("b").unwrap().layer_mut("light").unwrap().width = 1.0;
         let out = write(&font).unwrap();
         assert!(out.document.contains("<dimension name=\"Weight\" xvalue=\"900\"/>"), "{}", out.document);
@@ -2784,6 +2858,174 @@ mod tests {
         assert_eq!(write(&font).unwrap().ufos, ufos);
     }
 
+    /// A master's UFO states the master's value wherever a reader would take another without it, whichever side changed.
+    #[test]
+    fn each_masters_file_states_its_own_value() {
+        #[derive(Clone, Copy, Debug)]
+        enum Do {
+            Leave,
+            Clear,
+            Set(i64),
+        }
+        use Do::{Clear, Leave, Set};
+        const ASCENDER: (&str, &str) = ("openTypeOS2TypoAscender", "typoAscender");
+        // A file without this key says 50.
+        const THICKNESS: (&str, &str) = ("postscriptUnderlineThickness", "underlineThickness");
+        // One without this key says -75, and -100 is the value the model leaves out.
+        const POSITION: (&str, &str) = ("postscriptUnderlinePosition", "underlinePosition");
+        // The key, what the files of Light (the default) and Bold state, what is done to each, then what Bold's file states
+        // and the value Bold has once it is read again.
+        type Row = ((&'static str, &'static str), [Option<i64>; 2], [Do; 2], Option<i64>, Option<i64>);
+        let table: &[Row] = &[
+            (ASCENDER, [Some(750), Some(750)], [Leave, Leave], Some(750), Some(750)),
+            (ASCENDER, [Some(750), Some(700)], [Leave, Leave], Some(700), Some(700)),
+            (ASCENDER, [Some(750), None], [Leave, Leave], None, Some(750)),
+            (ASCENDER, [None, Some(700)], [Leave, Leave], Some(700), Some(700)),
+            // Bold changes.
+            (ASCENDER, [Some(750), Some(700)], [Leave, Set(750)], Some(750), Some(750)),
+            (ASCENDER, [Some(750), Some(700)], [Leave, Set(650)], Some(650), Some(650)),
+            (ASCENDER, [Some(750), Some(700)], [Leave, Clear], Some(750), Some(750)),
+            (ASCENDER, [Some(750), Some(750)], [Leave, Set(700)], Some(700), Some(700)),
+            (ASCENDER, [Some(750), None], [Leave, Set(750)], Some(750), Some(750)),
+            (ASCENDER, [Some(750), None], [Leave, Set(700)], Some(700), Some(700)),
+            (ASCENDER, [None, Some(700)], [Leave, Clear], None, None),
+            // Light changes.
+            (ASCENDER, [Some(750), Some(700)], [Set(700), Leave], Some(700), Some(700)),
+            (ASCENDER, [Some(750), Some(700)], [Set(800), Leave], Some(700), Some(700)),
+            (ASCENDER, [Some(750), Some(700)], [Clear, Leave], Some(700), Some(700)),
+            (ASCENDER, [Some(750), Some(750)], [Set(800), Leave], Some(800), Some(800)),
+            (ASCENDER, [Some(750), None], [Set(800), Leave], None, Some(800)),
+            (ASCENDER, [None, None], [Set(800), Leave], Some(800), Some(800)),
+            // Both change.
+            (ASCENDER, [Some(750), Some(700)], [Set(800), Set(800)], Some(800), Some(800)),
+            (ASCENDER, [Some(750), Some(700)], [Set(800), Clear], Some(800), Some(800)),
+            (ASCENDER, [Some(750), Some(750)], [Set(800), Set(750)], Some(750), Some(750)),
+            (ASCENDER, [Some(750), None], [Set(800), Set(750)], Some(750), Some(750)),
+            // A key whose absence says a value.
+            (THICKNESS, [Some(100), Some(70)], [Leave, Set(100)], Some(100), Some(100)),
+            (THICKNESS, [Some(100), Some(50)], [Leave, Leave], Some(50), Some(50)),
+            (THICKNESS, [Some(100), Some(50)], [Leave, Set(100)], Some(100), Some(100)),
+            (THICKNESS, [Some(100), Some(50)], [Set(80), Leave], Some(50), Some(50)),
+            (THICKNESS, [Some(100), None], [Leave, Leave], None, Some(50)),
+            (THICKNESS, [Some(100), None], [Leave, Set(100)], Some(100), Some(100)),
+            (THICKNESS, [Some(100), None], [Set(80), Leave], None, Some(50)),
+            (THICKNESS, [Some(100), Some(70)], [Set(70), Leave], Some(70), Some(70)),
+            (THICKNESS, [Some(100), Some(70)], [Leave, Clear], Some(100), Some(100)),
+            (POSITION, [None, Some(-100)], [Leave, Leave], Some(-100), Some(-100)),
+            (POSITION, [Some(-120), None], [Leave, Leave], None, Some(-75)),
+            (POSITION, [Some(-120), None], [Leave, Set(-120)], Some(-120), Some(-120)),
+        ];
+        fn change(params: &mut glyphcraft_model::Params, name: &str, what: Do) {
+            match what {
+                Leave => {}
+                Clear => {
+                    params.remove(name);
+                }
+                Set(v) => params.set(name, Value::Number(glyphcraft_plist::Number::int(v))),
+            }
+        }
+        for row @ ((key, name), files, [light, bold], in_file, value) in table {
+            let (doc, mut ufos) = two_masters();
+            for (style, stated) in ["Light", "Bold"].into_iter().zip(files) {
+                let stated = stated.map(|v| format!("<key>{key}</key><integer>{v}</integer>")).unwrap_or_default();
+                let info = format!(
+                    "<?xml version=\"1.0\" encoding=\"UTF-8\"?><plist version=\"1.0\"><dict><key>familyName</key><string>Duo</string>\
+<key>styleName</key><string>{style}</string><key>unitsPerEm</key><integer>1000</integer>{stated}</dict></plist>"
+                );
+                ufos.get_mut(&format!("Duo-{style}.ufo")).unwrap().insert("fontinfo.plist".into(), info.into_bytes());
+            }
+            let mut font = read(&doc, &ufos).unwrap();
+            change(&mut Arc::make_mut(&mut font.info).params, name, *light);
+            change(&mut Arc::make_mut(&mut font.masters)[1].params, name, *bold);
+            let out = write(&font).unwrap();
+            let info = String::from_utf8(out.ufos["Duo-Bold.ufo"]["fontinfo.plist"].clone()).unwrap();
+            let info: String = info.split_whitespace().collect();
+            match in_file {
+                Some(v) => assert!(info.contains(&format!("<key>{key}</key><integer>{v}</integer>")), "{row:?}: {info}"),
+                None => assert!(!info.contains(key), "{row:?}: {info}"),
+            }
+            let back = read(&out.document, &out.ufos).unwrap();
+            let read = back.masters[1].params.get(name).or_else(|| back.info.params.get(name)).and_then(Value::as_num).map(|v| v.as_f64());
+            assert_eq!(read, value.map(|v| v as f64), "{row:?}");
+        }
+    }
+
+    /// `two_masters` and a Medium between them, each file stating `info`.
+    fn three_stating(info: [&str; 3]) -> (String, BTreeMap<String, Files>) {
+        let (doc, mut ufos) = two_masters();
+        let medium = "    <source filename=\"Duo-Medium.ufo\" name=\"medium\" stylename=\"Medium\">\n      <location>\n        \
+<dimension name=\"Weight\" xvalue=\"500\"/>\n      </location>\n    </source>\n  </sources>";
+        ufos.insert("Duo-Medium.ufo".into(), ufos["Duo-Light.ufo"].clone());
+        for (style, stated) in ["Light", "Bold", "Medium"].into_iter().zip(info) {
+            let info = format!(
+                "<?xml version=\"1.0\" encoding=\"UTF-8\"?><plist version=\"1.0\"><dict><key>familyName</key><string>Duo</string>\
+<key>styleName</key><string>{style}</string><key>unitsPerEm</key><integer>1000</integer>{stated}</dict></plist>"
+            );
+            ufos.get_mut(&format!("Duo-{style}.ufo")).unwrap().insert("fontinfo.plist".into(), info.into_bytes());
+        }
+        (doc.replace("  </sources>", medium), ufos)
+    }
+
+    /// The `fontinfo.plist` of a written UFO without white space.
+    fn info_of(out: &Written, style: &str) -> String {
+        String::from_utf8(out.ufos[&format!("Duo-{style}.ufo")]["fontinfo.plist"].clone()).unwrap().split_whitespace().collect()
+    }
+
+    /// A key that several parameters or records make up: a master takes the parts it does not state from the font, so its
+    /// value in the model is neither file's, and its file stays as it is.
+    #[test]
+    fn a_list_made_of_several_parts_stays_as_each_file_has_it() {
+        let ints = |key: &str, list: &[u8]| {
+            let items: String = list.iter().map(|n| format!("<integer>{n}</integer>")).collect();
+            format!("<key>{key}</key><array>{items}</array>")
+        };
+        let record = |id: u8| {
+            let numbers: String = [("encodingID", 1), ("languageID", 1031), ("nameID", u32::from(id)), ("platformID", 3)]
+                .map(|(key, n)| format!("<key>{key}</key><integer>{n}</integer>"))
+                .concat();
+            format!("<key>openTypeNameRecords</key><array><dict>{numbers}<key>string</key><string>Name{id}</string></dict></array>")
+        };
+        for (light, bold) in [
+            (ints("openTypeOS2CodePageRanges", &[0, 1, 29]), ints("openTypeOS2CodePageRanges", &[0, 1, 2])),
+            (ints("openTypeOS2Selection", &[7]), ints("openTypeOS2Selection", &[8])),
+            // Not in the order a new file has.
+            (ints("openTypeOS2CodePageRanges", &[29, 1, 0]), ints("openTypeOS2CodePageRanges", &[2, 0])),
+            (ints("openTypeOS2Selection", &[8, 7]), ints("openTypeOS2Selection", &[8])),
+            (ints("openTypeOS2Type", &[2]), ints("openTypeOS2Type", &[3])),
+            (record(1), record(0)),
+        ] {
+            let (doc, ufos) = three_stating([&light, &bold, ""]);
+            let out = write(&read(&doc, &ufos).unwrap()).unwrap();
+            for (style, stated) in [("Light", light.as_str()), ("Bold", bold.as_str()), ("Medium", "openType")] {
+                let info = info_of(&out, style);
+                assert_eq!(info.contains(stated), style != "Medium", "{style}: {info}");
+            }
+        }
+    }
+
+    /// A reader takes what a file leaves out from the default master, so the file of a Medium that left out what Light says
+    /// states it once Bold is the default one, whether Light is still there or not.
+    #[test]
+    fn a_value_left_out_is_stated_when_another_master_becomes_the_default() {
+        let stated = |v: i64| format!("<key>openTypeOS2TypoAscender</key><integer>{v}</integer>");
+        for light_goes in [false, true] {
+            let (doc, ufos) = three_stating([&stated(750), &stated(700), ""]);
+            let mut font = read(&doc, &ufos).unwrap();
+            let (light, bold) = (font.masters[0].id.clone(), font.masters[1].id.clone());
+            Arc::make_mut(&mut font.info).params.set(ORIGIN, Value::String(bold.as_str().into()));
+            if light_goes {
+                release_masters(&mut font, &BTreeSet::from([light.clone()]));
+                Arc::make_mut(&mut font.masters).retain(|m| m.id != light);
+                for i in 0..font.glyphs.len() {
+                    font.glyphs.get_mut_at(i).unwrap().layers.retain(|l| l.master != light);
+                }
+            }
+            let out = write(&font).unwrap();
+            assert!(info_of(&out, "Medium").contains(&stated(750)), "{light_goes}: {}", info_of(&out, "Medium"));
+            assert!(info_of(&out, "Bold").contains(&stated(700)), "{light_goes}: {}", info_of(&out, "Bold"));
+        }
+    }
+
     /// [`two_masters`] with a second instance, one the model holds nothing of but its name and
     /// place, and an unmodelled child in the first.
     fn two_instances() -> (String, BTreeMap<String, Files>) {
@@ -2800,7 +3042,7 @@ mod tests {
     fn an_instance_keeps_its_own_element_when_others_go_or_move() {
         let (doc, ufos) = two_instances();
         let font = read(&doc, &ufos).unwrap();
-        assert_eq!(font.instances[1].location, [1000.0], "the label's place");
+        assert_eq!(*font.instances[1].location.in_order(&font.axes), [1000.0], "the label's place");
         assert_eq!(write(&font).unwrap().document, doc);
         let mut one = font.clone();
         Arc::make_mut(&mut one.instances).remove(0);
@@ -2816,6 +3058,33 @@ mod tests {
         Arc::make_mut(&mut renamed.instances)[1].name = "Fat".into();
         let out = write(&renamed).unwrap().document;
         assert!(out.contains("stylename=\"Fat\" location=\"Heavy\""), "{out}");
+    }
+
+    /// An `<instance>` without style-map names gets them when the instance states one, not for another edit.
+    #[test]
+    fn a_style_map_name_set_on_an_instance_without_any_is_saved() {
+        let (doc, ufos) = two_instances();
+        let font = read(&doc, &ufos).unwrap();
+        let stated = |doc: &str| doc.matches("stylemap").count();
+        let mut other = font.clone();
+        Arc::make_mut(&mut other.instances)[1].exports = false;
+        let out = write(&other).unwrap();
+        assert_eq!(stated(&out.document), stated(&doc), "{}", out.document);
+        assert!(!read(&out.document, &out.ufos).unwrap().instances[1].exports);
+
+        for (param, value, attributes) in [
+            ("styleMapFamilyName", "Other Family", "stylemapfamilyname=\"Other Family\" stylemapstylename=\"regular\""),
+            ("styleMapStyleName", "thin", "stylemapfamilyname=\"Duo Black\" stylemapstylename=\"thin\""),
+        ] {
+            let mut edited = font.clone();
+            Arc::make_mut(&mut edited.instances)[1].params.set(param, Value::String(value.into()));
+            let out = write(&edited).unwrap();
+            assert!(out.document.contains(attributes), "{}", out.document);
+            let back = read(&out.document, &out.ufos).unwrap();
+            assert_eq!(back.instances[1].params.get(param).and_then(Value::as_str), Some(value));
+            assert_eq!(back.instances[0], font.instances[0]);
+            assert_eq!(write(&back).unwrap().document, out.document);
+        }
     }
 
     #[test]
@@ -2843,7 +3112,7 @@ mod tests {
             );
         let mut font = read(&doc, &ufos).unwrap();
         assert_eq!(write(&font).unwrap().document, doc);
-        Arc::make_mut(&mut font.axes)[0].name = "Boldness".into();
+        font.axes.edit()[0].name = "Boldness".into();
         assert_eq!(write(&font).unwrap().document, doc.replace("\"Weight\"", "\"Boldness\""));
     }
 
@@ -2853,7 +3122,7 @@ mod tests {
         let mut font = read(&doc, &ufos).unwrap();
         let mut copy = font.masters[1].clone();
         copy.id = "copy".into();
-        copy.location = vec![800.0];
+        copy.location = PerAxis::as_read(vec![800.0]);
         Arc::make_mut(&mut font.masters).insert(0, copy);
         for i in 0..font.glyphs.len() {
             let mut g = font.glyphs.get_mut_at(i).unwrap();
@@ -2875,7 +3144,7 @@ mod tests {
     fn a_new_master_does_not_take_the_file_of_a_later_one() {
         let (doc, ufos) = two_masters();
         let mut font = read(&doc, &ufos).unwrap();
-        let new = Master { id: "new".into(), name: "BOLD".into(), location: vec![400.0], ..Default::default() };
+        let new = Master { id: "new".into(), name: "BOLD".into(), location: PerAxis::as_read(vec![400.0]), ..Default::default() };
         Arc::make_mut(&mut font.masters).insert(0, new);
         for i in 0..font.glyphs.len() {
             font.glyphs.get_mut_at(i).unwrap().layers.push(glyphcraft_model::Layer::new("new", 500.0));
@@ -3286,7 +3555,12 @@ mod tests {
             });
         }
         let mut font = read(&doc, &ufos).unwrap();
-        Arc::make_mut(&mut font.masters).push(Master { id: "mid".into(), name: "Mid".into(), location: vec![500.0], ..Default::default() });
+        Arc::make_mut(&mut font.masters).push(Master {
+            id: "mid".into(),
+            name: "Mid".into(),
+            location: PerAxis::as_read(vec![500.0]),
+            ..Default::default()
+        });
         for i in 0..font.glyphs.len() {
             font.glyphs.get_mut_at(i).unwrap().layers.push(glyphcraft_model::Layer::new("mid", 500.0));
         }
@@ -3348,12 +3622,12 @@ mod tests {
     #[test]
     fn a_new_designspace_is_written_in_designspacelib_layout() {
         let mut font = glyphcraft_model::Font::new("Fresh");
-        Arc::make_mut(&mut font.axes).push(glyphcraft_model::Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() });
+        font.axes.edit().push(glyphcraft_model::Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() });
         let mut bold = font.masters[0].clone();
         bold.id = "m02".into();
         bold.name = "Bold".into();
-        bold.location = vec![700.0];
-        Arc::make_mut(&mut font.masters)[0].location = vec![400.0];
+        bold.location = PerAxis::as_read(vec![700.0]);
+        Arc::make_mut(&mut font.masters)[0].location = PerAxis::as_read(vec![400.0]);
         Arc::make_mut(&mut font.masters).push(bold);
         let names: Vec<String> = font.glyphs.iter().map(|g| g.name.clone()).collect();
         for n in names {
@@ -3412,28 +3686,31 @@ mod tests {
         let mut font = Font::new("Stand-in");
         let mut file_of = HashMap::new();
         let mut masters = Vec::new();
+        let mut locations: Vec<Vec<f64>> = Vec::new();
         for (el, id) in elements.iter().zip(source_ids(&elements)) {
             let location = read_location(el, &axes, &labels).unwrap();
             file_of.insert(id.clone(), el.attr("filename").unwrap_or("").to_string());
-            let mut master = Master { id, name: el.attr("stylename").unwrap_or("").into(), location, ..Default::default() };
+            let mut master =
+                Master { id, name: el.attr("stylename").unwrap_or("").into(), location: PerAxis::as_read(location.clone()), ..Default::default() };
             if let Some(layer) = el.attr("layer") {
                 ds(&mut master.extra, "layer", Value::String(layer.into()));
             }
             masters.push(master);
+            locations.push(location);
         }
         // As the reader keeps it, so that no default moves.
         let places: Vec<Option<&[f64]>> =
-            elements.iter().zip(&masters).map(|(el, m)| el.attr("layer").is_none().then_some(m.location.as_slice())).collect();
+            elements.iter().zip(&locations).map(|(el, location)| el.attr("layer").is_none().then_some(location.as_slice())).collect();
         let default = masters.get(default_place(&places, &axes)).map(|m: &Master| m.id.clone()).unwrap_or_default();
         ds(Arc::make_mut(&mut font.extra), DEFAULT_SOURCE, Value::String(default.into()));
         let model_axes = model_axes(root).unwrap();
-        let refs: Vec<&[f64]> = masters.iter().map(|m| m.location.as_slice()).collect();
+        let refs: Vec<&[f64]> = locations.iter().map(Vec::as_slice).collect();
         if let Some(v) = doc_mappings(root, &model_axes, &refs).unwrap() {
             Arc::make_mut(&mut font.info).params.0.push(Param::new(AXIS_MAPPINGS, v));
         }
         let ctx = instances::Ctx { family: &font.family_name, axes: &axes, labels: &labels, unit: &indent_unit(root) };
         font.instances = Arc::new(read_instances(root, &ctx).unwrap());
-        font.axes = Arc::new(model_axes);
+        font.axes = model_axes.into();
         font.masters = Arc::new(masters);
         Arc::make_mut(&mut font.info).user_data = font_user_data(root).unwrap();
         Arc::make_mut(&mut font.info).location_labels = location_labels::read(root, &axes).unwrap();
@@ -3706,7 +3983,7 @@ mod tests {
         assert_eq!(glyphcraft_model::axes::mapping_parameter(&font, "ital").unwrap(), [(0.0, 0.0), (1.0, 1.0)]);
         // Instances: attributes, lib keys, user data, derived classes.
         let (medium, bold, vf) = (&font.instances[0], &font.instances[1], &font.instances[2]);
-        assert_eq!((medium.name.as_str(), medium.exports, medium.location.as_slice()), ("Medium", false, [500.0, 0.0].as_slice()));
+        assert_eq!((medium.name.as_str(), medium.exports, &*medium.location.in_order(&font.axes)), ("Medium", false, [500.0, 0.0].as_slice()));
         assert_eq!(medium.params.0.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["Remove Glyphs", "UFO Filename"]);
         assert_eq!(medium.properties.get("postscriptFontName").map(|p| p.value.clone()), Some(PropertyValue::Single("Duo-Medium".into())));
         assert!(medium.properties.get("familyNames").is_none(), "the font's family name is not repeated");
@@ -3714,7 +3991,7 @@ mod tests {
         assert_eq!((medium.weight_class.clone(), medium.link_style.clone()), (Some(StyleClass::Number(500.0)), None));
         assert_eq!(bold.properties.get("familyNames").and_then(|p| p.default_value()), Some("Other"));
         assert_eq!((bold.is_bold, bold.is_italic, bold.link_style.clone()), (true, false, None));
-        assert_eq!((bold.location.as_slice(), bold.weight_class.clone()), ([1000.0, 0.0].as_slice(), Some(StyleClass::Number(700.0))));
+        assert_eq!((&*bold.location.in_order(&font.axes), bold.weight_class.clone()), ([1000.0, 0.0].as_slice(), Some(StyleClass::Number(700.0))));
         assert_eq!((vf.name.as_str(), vf.kind.as_deref()), ("Upright", Some("variable")));
         assert_eq!(vf.params.get("fileName").and_then(Value::as_str), Some("DuoVF"), "not the default, Duo-UprightVF");
         assert_eq!(write(&font).unwrap().document, doc);
@@ -3726,12 +4003,12 @@ mod tests {
     fn a_default_master_the_reader_names_is_reported() {
         let font = |names: [&str; 2]| {
             let mut f = glyphcraft_model::Font::new("Duo");
-            f.axes = Arc::new(vec![glyphcraft_model::Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }]);
+            f.axes = vec![glyphcraft_model::Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }].into();
             let masters = Arc::make_mut(&mut f.masters);
             masters.push(Master { id: "m02".into(), ..masters[0].clone() });
             for (m, (name, at)) in masters.iter_mut().zip(names.into_iter().zip([300.0, 400.0])) {
                 m.name = name.into();
-                m.location = vec![at];
+                m.location = PerAxis::as_read(vec![at]);
             }
             for i in 0..f.glyphs.len() {
                 f.glyphs.get_mut_at(i).unwrap().layers.push(glyphcraft_model::Layer::new("m02", 500.0));
@@ -3756,7 +4033,7 @@ mod tests {
         let (doc, ufos) = rich();
         let mut font = read(&doc, &ufos).unwrap();
         {
-            let axes = Arc::make_mut(&mut font.axes);
+            let mut axes = font.axes.edit();
             axes[0].label_names.remove(1);
             axes[0].labels.push(AxisLabel { name: "Medium".into(), user_value: 500.0, ..Default::default() });
             axes[0].range.as_mut().unwrap().maximum = 800.0;
@@ -3782,7 +4059,7 @@ mod tests {
             m.interpolation = vec![("light".into(), 0.5), ("bold".into(), 0.5)];
             m.params.0.retain(|p| p.name != "UFO Filename");
             m.user_data.0.insert("com.example.more", Value::Bool(true));
-            m.location = vec![600.0, 0.0];
+            m.location = PerAxis::as_read(vec![600.0, 0.0]);
             let b = &mut list[1];
             b.is_italic = true;
             b.link_style = Some("Light".into());
@@ -3790,7 +4067,7 @@ mod tests {
             list[2].params.set("fileName", Value::String("Other-VF".into()));
             let mut extra = list[0].clone();
             extra.name = "Black".into();
-            extra.location = vec![1000.0, 1.0];
+            extra.location = PerAxis::as_read(vec![1000.0, 1.0]);
             // Instances come before variable fonts in the document.
             list.insert(2, extra);
         }
@@ -3891,9 +4168,9 @@ mod tests {
         // As designspaceLib's `map_forward` does: 800 is 100 beyond the 700 that is 1000.
         let (doc, ufos) = two_masters();
         let font = read(&doc.replace("uservalue=\"700\"", "uservalue=\"800\""), &ufos).unwrap();
-        assert_eq!(font.masters[1].location, [1100.0]);
+        assert_eq!(*font.masters[1].location.in_order(&font.axes), [1100.0]);
         let font = read(&doc.replace("uservalue=\"700\"", "uservalue=\"400\""), &ufos).unwrap();
-        assert_eq!(font.masters[1].location, [250.0]);
+        assert_eq!(*font.masters[1].location.in_order(&font.axes), [250.0]);
     }
 
     #[test]
@@ -3915,8 +4192,8 @@ mod tests {
         let font = |map: &[(&str, f64)], at: f64| {
             let mut f = duo();
             let masters = Arc::make_mut(&mut f.masters);
-            masters[0].location = vec![80.0];
-            masters[1].location = vec![at];
+            masters[0].location = PerAxis::as_read(vec![80.0]);
+            masters[1].location = PerAxis::as_read(vec![at]);
             let mut pairs = Dict::new();
             for (user, design) in map {
                 pairs.insert(*user, glyphcraft_model::axes::number_value(*design).unwrap());
@@ -3997,17 +4274,17 @@ mod tests {
 
     // ── intermediate and alternate layers ─────────────────────────────────────────────────
 
-    use glyphcraft_model::{AxisRule, Component, KernFirst, Layer, MasterKerning, Shape};
+    use glyphcraft_model::{AxisRule, Component, KernFirst, Layer, MasterKerning, PerAxis, Shape};
 
     /// [`Font::new`] with a weight axis from 400 to 1000 and a second master `m02` at 1000.
     fn duo() -> Font {
         let mut font = glyphcraft_model::Font::new("Duo");
-        Arc::make_mut(&mut font.axes).push(glyphcraft_model::Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() });
+        font.axes.edit().push(glyphcraft_model::Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() });
         let mut bold = font.masters[0].clone();
         bold.id = "m02".into();
         bold.name = "Bold".into();
-        bold.location = vec![1000.0];
-        Arc::make_mut(&mut font.masters)[0].location = vec![400.0];
+        bold.location = PerAxis::as_read(vec![1000.0]);
+        Arc::make_mut(&mut font.masters)[0].location = PerAxis::as_read(vec![400.0]);
         Arc::make_mut(&mut font.masters).push(bold);
         let names: Vec<String> = font.glyphs.iter().map(|g| g.name.clone()).collect();
         for n in names {
@@ -4038,16 +4315,16 @@ mod tests {
         {
             let mut a = font.glyph_mut("a").unwrap();
             let mut l = other_layer("m01", "brace-a", Some("Apr 1 24"), 610.0);
-            l.info.attrs.coordinates = vec![Some(550.0)];
+            l.info.attrs.coordinates = PerAxis::as_read(vec![Some(550.0)]);
             a.layers.push(l);
         }
         {
             let mut b = font.glyph_mut("b").unwrap();
             let mut l = other_layer("m01", "brace-b", None, 620.0);
-            l.info.attrs.coordinates = vec![Some(550.0)];
+            l.info.attrs.coordinates = PerAxis::as_read(vec![Some(550.0)]);
             b.layers.push(l);
             let mut l = other_layer("m02", "brace-b2", None, 640.0);
-            l.info.attrs.coordinates = vec![Some(800.0)];
+            l.info.attrs.coordinates = PerAxis::as_read(vec![Some(800.0)]);
             b.layers.push(l);
         }
         let out = write(&font).unwrap();
@@ -4066,9 +4343,9 @@ mod tests {
         let layer = |f: &Font, g: &str, master: &str| {
             f.glyph(g).unwrap().layers.iter().find(|l| !l.is_master_layer() && l.master == master).cloned().unwrap()
         };
-        assert_eq!(layer(&back, "a", "m01").info.attrs.coordinates, [Some(550.0)]);
+        assert_eq!(layer(&back, "a", "m01").info.attrs.coordinates, PerAxis::as_read(vec![Some(550.0)]));
         assert_eq!(layer(&back, "a", "m01").width, 610.0);
-        assert_eq!(layer(&back, "b", "m02").info.attrs.coordinates, [Some(800.0)]);
+        assert_eq!(layer(&back, "b", "m02").info.attrs.coordinates, PerAxis::as_read(vec![Some(800.0)]));
         let again = write(&back).unwrap();
         assert_eq!(again.document, out.document);
         assert_eq!(again.ufos, out.ufos);
@@ -4078,7 +4355,7 @@ mod tests {
         {
             let mut b = edited.glyph_mut("b").unwrap();
             let l = b.layers.iter_mut().find(|l| !l.is_master_layer() && l.master == "m02").unwrap();
-            l.info.attrs.coordinates = vec![Some(850.0)];
+            l.info.attrs.coordinates = PerAxis::as_read(vec![Some(850.0)]);
         }
         let out = write(&edited).unwrap();
         assert!(
@@ -4088,7 +4365,7 @@ mod tests {
         );
         assert!(!out.document.contains("{800}"), "{}", out.document);
         let back = read(&out.document, &out.ufos).unwrap();
-        assert_eq!(layer(&back, "b", "m02").info.attrs.coordinates, [Some(850.0)]);
+        assert_eq!(layer(&back, "b", "m02").info.attrs.coordinates, PerAxis::as_read(vec![Some(850.0)]));
     }
 
     /// A layer source finds the UFO of its master however each of the two spells the name, and both keep their spelling.
@@ -4098,7 +4375,7 @@ mod tests {
         {
             let mut a = font.glyph_mut("a").unwrap();
             let mut l = other_layer("m01", "brace-a", None, 610.0);
-            l.info.attrs.coordinates = vec![Some(550.0)];
+            l.info.attrs.coordinates = PerAxis::as_read(vec![Some(550.0)]);
             a.layers.push(l);
         }
         let out = write(&font).unwrap();
@@ -4190,7 +4467,7 @@ mod tests {
         {
             let mut a = font.glyph_mut("a").unwrap();
             let mut l = other_layer("m01", "alt-a", Some("a [600]"), 700.0);
-            l.info.attrs.axis_rules = vec![AxisRule { min: Some(600.0), max: None }];
+            l.info.attrs.axis_rules = PerAxis::as_read(vec![AxisRule { min: Some(600.0), max: None }]);
             l.shapes.push(Shape::Path(glyphcraft_model::Path::rect(0.0, 0.0, 10.0, 10.0)));
             a.layers.push(l);
         }
@@ -4236,7 +4513,7 @@ mod tests {
         let alt: Vec<&Layer> = a.layers.iter().filter(|l| !l.info.attrs.axis_rules.is_empty()).collect();
         assert_eq!(alt.len(), 1);
         assert_eq!((alt[0].master.as_str(), alt[0].info.name.as_deref(), alt[0].width), ("m01", Some("a [600]"), 700.0));
-        assert_eq!(alt[0].info.attrs.axis_rules, [AxisRule { min: Some(600.0), max: None }]);
+        assert_eq!(alt[0].info.attrs.axis_rules, PerAxis::as_read(vec![AxisRule { min: Some(600.0), max: None }]));
         assert!(alt[0].info.user_data.is_empty(), "the original name is no user data");
         assert!(back.glyph("b").unwrap().layers.iter().all(|l| l.info.attrs.axis_rules.is_empty()), "the composite's copies go");
         assert_eq!(back.kerning.ltr.pair_count(), 1, "the bracket glyph's kerning goes");
@@ -4249,7 +4526,7 @@ mod tests {
         {
             let mut a = edited.glyph_mut("a").unwrap();
             let l = a.layers.iter_mut().find(|l| !l.info.attrs.axis_rules.is_empty()).unwrap();
-            l.info.attrs.axis_rules = vec![AxisRule { min: Some(700.0), max: Some(900.0) }];
+            l.info.attrs.axis_rules = PerAxis::as_read(vec![AxisRule { min: Some(700.0), max: Some(900.0) }]);
         }
         let out = write(&edited).unwrap();
         assert!(out.document.contains("<rule name=\"BRACKET.Weight_700_900\">"), "{}", out.document);
@@ -4268,7 +4545,7 @@ mod tests {
         {
             let mut a = font.glyph_mut("a").unwrap();
             let mut l = other_layer("m01", "alt-a2", Some("a [500]"), 710.0);
-            l.info.attrs.axis_rules = vec![AxisRule { min: Some(500.0), max: None }];
+            l.info.attrs.axis_rules = PerAxis::as_read(vec![AxisRule { min: Some(500.0), max: None }]);
             let at = a.layers.iter().position(|l| l.id == "alt-a").unwrap();
             a.layers.insert(at, l);
         }
@@ -4342,7 +4619,7 @@ mod tests {
         {
             let mut a = font.glyph_mut("a").unwrap();
             let mut l = other_layer("m01", "brace-a", None, 610.0);
-            l.info.attrs.coordinates = vec![Some(550.0)];
+            l.info.attrs.coordinates = PerAxis::as_read(vec![Some(550.0)]);
             a.layers.push(l);
         }
         let out = write(&font).unwrap();

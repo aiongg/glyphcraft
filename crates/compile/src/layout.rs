@@ -487,7 +487,7 @@ pub fn build(input: &LayoutInput, opts: &LayoutOptions, warnings: &mut Vec<Strin
                     let axes = glyphcraft_features::fea_variable::FeatureAxes::from_font(font);
                     let master = font.master(&resolved.master).ok();
                     let design = (0..axes.axes.len())
-                        .map(|i| glyphcraft_model::axes::design_value(master.map_or(&[][..], |m| m.location.as_slice()), i))
+                        .map(|i| master.map_or_else(|| glyphcraft_model::axes::design_value(&[], i), |m| m.location.design(&font.axes, i)))
                         .collect();
                     (axes, design)
                 }

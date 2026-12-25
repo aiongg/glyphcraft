@@ -54,7 +54,7 @@ pub enum TextError {
     NameTooLong { at: usize },
 }
 
-/// Characters to glyph names: the first glyph in glyph order that lists a code point wins.
+/// Characters to glyph names, each to its [`Font::encoded_glyph`].
 /// Build it once per font revision when parsing often.
 pub struct Charmap {
     by_code: HashMap<u32, Arc<str>>,
@@ -63,15 +63,9 @@ pub struct Charmap {
 
 impl Charmap {
     pub fn new(font: &Font) -> Charmap {
-        let mut by_code = HashMap::new();
-        let mut names = HashSet::with_capacity(font.glyphs.len());
-        for glyph in font.glyphs.iter() {
-            let name: Arc<str> = Arc::from(glyph.name.as_str());
-            for u in &glyph.unicodes {
-                by_code.entry(*u).or_insert_with(|| name.clone());
-            }
-            names.insert(name);
-        }
+        let names: HashSet<Arc<str>> = font.glyphs.iter().map(|glyph| Arc::from(glyph.name.as_str())).collect();
+        let kept = |name: &str| names.get(name).cloned().unwrap_or_else(|| Arc::from(name));
+        let by_code = font.encoded_glyphs().into_iter().map(|(code, glyph)| (code, kept(&glyph.name))).collect();
         Charmap { by_code, names }
     }
 

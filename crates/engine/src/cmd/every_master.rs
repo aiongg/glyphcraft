@@ -21,6 +21,7 @@
 //!   names nodes, paths or components needs the same lists; one on the whole drawing may meet a path whose list begins
 //!   at another node.
 //! - A layer that cannot take the step is left alone too, listed with `why: "refused"`, and the others get it.
+//!   The commands of the Knife and a paste ([`ALL_OR_NONE`]) are refused as a whole instead.
 //! - Nodes, paths and components are the same by their place in the list. An anchor is found by its name, a corner, cap or
 //!   segment component or brush by its kind and the nodes it sits on ([`super::attachment_match`]). A layer that has
 //!   the anchor already which a step adds, or lacks the one it removes, is as it should be and is not listed.
@@ -113,6 +114,10 @@ const SETTLED: &[(&str, &str)] = &[
     ("path.reverseContours", "path.reverseContours"),
     ("segmentComponent.add", "segmentComponent.add"),
 ];
+
+/// The settled commands that change nothing when the others can't take them, not even the layer in hand: cut in one master alone, a
+/// glyph has no weights between them.
+const ALL_OR_NONE: &[&str] = &[PASTE, "path.addNodesAtLine", "path.cutWithLine", "path.openAtLine"];
 
 /// The commands that mean the same on each master built the same way, by the same indices and values.
 const REPEATED: &[&str] = &[
@@ -818,8 +823,8 @@ impl EveryMaster {
                 self.because(&reply);
                 Ok(reply)
             }
-            // On its own, the layer in hand would get the shape of the master that was copied.
-            Err(e) if id == PASTE => Err(e),
+            // Pasted on its own, the layer in hand would get the shape of the master that was copied.
+            Err(e) if ALL_OR_NONE.contains(&id) => Err(e),
             Err(e) => {
                 // The command cannot be done with the others in view, or not at all: then this fails as well.
                 let reply = s.execute(id, &Value::Object(alone.clone()))?;

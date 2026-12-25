@@ -349,7 +349,8 @@ fn location_job(p: &Params<'_>, font: &mut Font, ds: &Designspace, clamp: bool) 
     let user = UserLocation(user);
     let internal = ds.to_internal(&user).map_err(|e| p.bad(e.to_string()))?;
     let default_master = font.default_master()?;
-    let mut location: Vec<f64> = (0..font.axes.len()).map(|i| default_master.location.get(i).copied().unwrap_or(0.0)).collect();
+    let place = default_master.location.in_order(&font.axes);
+    let mut location: Vec<f64> = (0..font.axes.len()).map(|i| place.get(i).copied().unwrap_or(0.0)).collect();
     for (a, v) in ds.axes().iter().zip(&internal.0) {
         if let Some(slot) = location.get_mut(a.font_axis) {
             *slot = *v;
@@ -363,7 +364,7 @@ fn location_job(p: &Params<'_>, font: &mut Font, ds: &Designspace, clamp: bool) 
         .find(|n| !taken(n))
         .unwrap_or(base);
     let instances = std::sync::Arc::make_mut(&mut font.instances);
-    instances.push(Instance { name, location, ..Instance::default() });
+    instances.push(Instance { name, location: font.axes.at(location), ..Instance::default() });
     let index = instances.len().saturating_sub(1);
     Ok(Job { index, from_location: true, location: user_json(ds, &user) })
 }
@@ -685,7 +686,7 @@ fn finish(
     remove_glyphs(&mut made, &names_in_instance(font, inst, skipped));
     let mut made = run_steps(made, steps, label, warnings)?;
     made.source.ufo_version = Some(steps.ufo_version);
-    let lone = font.masters.len() == 1 && font.master_at(&inst.location).is_some();
+    let lone = font.masters.len() == 1 && font.master_at(&inst.location.in_order(&font.axes)).is_some();
     let info = std::sync::Arc::make_mut(&mut made.info);
     let has = |params: &glyphcraft_model::Params, keys: &[&str]| keys.iter().any(|k| params.get(k).is_some());
     let font_weight = has(&info.params, &["weightClass", "openTypeOS2WeightClass"]);
@@ -729,7 +730,7 @@ fn finish(
     // instance's own class when the masters state none.
     let class = |tag: &str, param: &str, known: bool| {
         inst.params.get(param).cloned().or_else(|| {
-            let value = glyphcraft_model::location_class(font, &inst.location, tag).or_else(|| {
+            let value = glyphcraft_model::location_class(font, &inst.location.in_order(&font.axes), tag).or_else(|| {
                 let own = if tag == "wght" { inst.weight_class.is_some() } else { inst.width_class.is_some() };
                 (own && !known).then(|| glyphcraft_model::user_class(tag, glyphcraft_model::axes::instance_class_value(inst, tag))).flatten()
             });
@@ -755,12 +756,13 @@ fn names_in_instance(font: &Font, inst: &Instance, skipped: &[String]) -> HashSe
     let renamed = match rules {
         Some(rules) if !skipped.is_empty() => {
             // As the interpolation swapped them, among the glyphs of the default source.
-            let origin =
-                Designspace::for_static(font, &inst.location).ok().and_then(|(ds, declared)| declared.or_else(|| Some(ds.origin()?.id.clone())));
+            let origin = Designspace::for_static(font, &inst.location.in_order(&font.axes))
+                .ok()
+                .and_then(|(ds, declared)| declared.or_else(|| Some(ds.origin()?.id.clone())));
             let mut glyphs: Vec<std::sync::Arc<glyphcraft_model::Glyph>> =
                 font.glyphs.iter().filter(|g| origin.as_deref().is_none_or(|id| g.layer(id).is_some())).cloned().collect();
             let names: HashSet<String> = glyphs.iter().map(|g| g.name.clone()).collect();
-            let swaps = doc_rules::swaps_at(&rules, &inst.location, |n| names.contains(n));
+            let swaps = doc_rules::swaps_at(&rules, &inst.location.in_order(&font.axes), |n| names.contains(n));
             doc_rules::apply_swaps(&mut glyphs, &swaps).renamed
         }
         _ => HashMap::new(),
@@ -1111,10 +1113,6 @@ fn compile_fonts(
     warnings: &mut Vec<String>,
 ) -> Result<Vec<Value>> {
     let mut font = font;
-    let labels: Vec<String> = jobs
-        .iter()
-        .map(|j| font.instances.get(j.index).map(|i| if i.name.is_empty() { format!("#{}", j.index) } else { i.name.clone() }).unwrap_or_default())
-        .collect();
     // font.compile chooses instances by name, and two instances can share one, so the jobs are
     // chosen by index instead: they alone export, and font.compile builds every exporting one.
     let instances = std::sync::Arc::make_mut(&mut font.instances);
@@ -1195,19 +1193,12 @@ fn compile_fonts(
         let reason = skip.get("reason").and_then(Value::as_str).unwrap_or("skipped");
         warnings.push(format!("instance `{name}` was not built: {reason}"));
     }
-    // font.compile reports its fonts in the font's order, so the n-th font labelled `label`
-    // belongs to the n-th job, by index, with that label.
-    let mut by_index: Vec<(&Job, &String)> = jobs.iter().zip(&labels).collect();
-    by_index.sort_by_key(|(j, _)| j.index);
-    let mut taken = vec![false; by_index.len()];
     // Each entry: the job's place, the result entry, the file's key, and where font.compile wrote it.
     let mut built: Vec<(usize, Value, String, PathBuf)> = Vec::new();
     for f in r.get("fonts").and_then(Value::as_array).into_iter().flatten() {
         let label = f.get("instance").and_then(Value::as_str).unwrap_or_default();
-        let found = by_index.iter().zip(taken.iter_mut()).find(|((_, l), taken)| !**taken && l.as_str() == label);
-        let Some(((job, _), taken)) = found else { continue };
-        *taken = true;
-        let order = jobs.iter().position(|j| j.index == job.index).unwrap_or(usize::MAX);
+        let index = f.get("instanceIndex").and_then(Value::as_u64).and_then(|i| usize::try_from(i).ok());
+        let Some((order, job)) = jobs.iter().enumerate().find(|(_, j)| Some(j.index) == index) else { continue };
         let entry_warnings = f.get("warnings").cloned().unwrap_or_else(|| json!([]));
         for file in f.get("files").and_then(Value::as_array).into_iter().flatten() {
             let written = PathBuf::from(file.get("path").and_then(Value::as_str).unwrap_or_default());
@@ -1337,6 +1328,7 @@ impl Drop for Scratch {
 #[cfg(not(target_arch = "wasm32"))]
 mod tests {
     use super::*;
+    use glyphcraft_model::PerAxis;
 
     /// glyphsLib's `test_rename_glyphs_components` and `test_rename_glyphs_missing_glyph_warns_and_skips`.
     #[test]
@@ -1611,11 +1603,11 @@ mod tests {
         let mut font = Font::new("Rules");
         font.source.format = SourceFormat::Designspace;
         let axis = glyphcraft_model::Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() };
-        std::sync::Arc::make_mut(&mut font.axes).push(axis);
+        font.axes.edit().push(axis);
         let document = r#"<designspace format="5.0"><rules><rule name="r"><conditionset><condition name="Weight" minimum="600" maximum="700"/></conditionset><sub name="A" with="B"/></rule></rules></designspace>"#;
         std::sync::Arc::make_mut(&mut font.extra).push(Family::Designspace, "document", PValue::String(document.into()));
         for (at, want) in [(500.0, "A"), (650.0, "B")] {
-            let inst = Instance { location: vec![at], ..Default::default() };
+            let inst = Instance { location: PerAxis::as_read(vec![at]), ..Default::default() };
             assert_eq!(names_in_instance(&font, &inst, &["A".to_string()]), HashSet::from([want.to_string()]), "at {at}");
         }
     }

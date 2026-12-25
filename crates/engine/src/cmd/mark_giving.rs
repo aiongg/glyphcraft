@@ -251,7 +251,7 @@ impl<'l> Giving<'l> {
     /// Whether the other letters say where the mark `part` goes on `layer`: they say it for the masters, not for a place
     /// between them.
     fn is_said(&self, layer: &Layer, part: usize) -> bool {
-        let between = !layer.is_master_layer() && layer.info.attrs.coordinates.iter().any(Option::is_some);
+        let between = !layer.is_master_layer() && layer.info.attrs.coordinates.values().any(Option::is_some);
         !between && self.said.get(part).copied().unwrap_or(false)
     }
 

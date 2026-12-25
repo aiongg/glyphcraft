@@ -47,6 +47,7 @@ use crate::macros::{
     FolderFile, MAX_MACRO_RUN_BYTES, MAX_MACRO_RUN_STEPS, MAX_MACRO_TEXT, MAX_REFERENCED_BYTES, MAX_RESOLVED_VALUES, Macro, Recording, file_stem,
     natural_cmp,
 };
+use crate::text_session::{names_window_tab, without_window_tabs};
 
 /// Most files listed from one extension folder (subfolders included).
 pub const MAX_FOLDER_FILES: usize = 10_000;
@@ -284,12 +285,16 @@ pub struct ExtensionState {
 pub(crate) struct Ran<'a> {
     pub(crate) command: &'a str,
     pub(crate) params: &'a Value,
+    /// The open documents, for the names of those that an earlier run was given.
+    pub(crate) docs: &'a [crate::DocState],
     /// Its parameters with `$chosen` for what was chosen as it ran (`cmd::macro_chosen::mark`).
     pub(crate) marked: Option<Value>,
     /// It changes the font.
     pub(crate) journal: bool,
     /// It named a document or project that was not the active one as it ran, or a step of it did ([`names_another`]).
     pub(crate) elsewhere: bool,
+    /// The session has a window, whose tabs have ids of their own ([`crate::text_session::WINDOW_TAB`]).
+    pub(crate) window: bool,
 }
 
 impl ExtensionState {
@@ -311,10 +316,13 @@ impl ExtensionState {
     /// logs it, and hands a successful font-changing command (`journal`) other than undo and redo
     /// to the recording. Both get it without what means something in this session alone
     /// ([`without_session_params`]). A step without its document or project works on the active one, so a command that
-    /// named another is not recorded; what to tell the person about it is returned.
+    /// named another is not recorded; what to tell the person about it is returned. One on the text of a tab in the window is
+    /// not recorded either, and only counted: there is one for every key.
     pub(crate) fn after_command(&mut self, run: Ran<'_>, result: &crate::Result<Value>) -> Option<String> {
-        let Ran { command, params, marked, journal, elsewhere } = run;
-        let logged = for_log(command, params);
+        let Ran { command, params, docs, marked, journal, elsewhere, window } = run;
+        let lasting = |params: &Value| crate::doc_ref::lasting(docs, "script.run", params).into_owned();
+        let own = if window { without_window_tabs(params) } else { std::borrow::Cow::Borrowed(params) };
+        let logged = for_log(command, own.as_ref());
         let logged = without_index_passwords(command, logged.as_ref());
         let shown = result.as_ref().map(|r| without_index_passwords(command, r));
         self.log.push_command(command, logged.as_ref(), shown.as_ref().map(|r| r.as_ref()).map_err(ToString::to_string));
@@ -323,6 +331,10 @@ impl ExtensionState {
             && !matches!(command, "edit.undo" | "edit.redo")
             && let Some(recording) = &mut self.recording
         {
+            if window && names_window_tab(params) {
+                recording.left_out = recording.left_out.saturating_add(1);
+                return None;
+            }
             if elsewhere && crate::macros::Recording::takes(command) {
                 recording.left_out = recording.left_out.saturating_add(1);
                 let said = format!("`{command}` was not recorded: it was for a document or project that was not the active one");
@@ -340,9 +352,9 @@ impl ExtensionState {
                         if let (Some(now), Value::Object(run)) = (now, &mut run) {
                             run.insert("chosen".into(), now.clone());
                         }
-                        recording.record("script.run", without_session_params("script.run", &run).as_ref());
+                        recording.record("script.run", without_session_params("script.run", &lasting(&run)).as_ref());
                     }
-                    Some(LastRun::Module(params)) => recording.record("script.run", without_session_params("script.run", params).as_ref()),
+                    Some(LastRun::Module(params)) => recording.record("script.run", without_session_params("script.run", &lasting(params)).as_ref()),
                     None => {}
                 }
             } else {
@@ -757,11 +769,14 @@ pub(crate) fn names_another(command: &str, params: &Value, document: Option<u64>
     other("document", document) || other("project", project)
 }
 
-/// Where the parameters of `command` hold the steps it runs, as the keys that lead there.
-fn steps_at(command: &str) -> &'static [&'static str] {
+/// Where `params` of `command` hold the steps it runs or keeps, as the keys that lead there. An action set is given as its
+/// steps or as a macro.
+pub(crate) fn steps_at(command: &str, params: &Value) -> &'static [&'static str] {
     match command {
-        "command.batch" => &["steps"],
+        "command.batch" | "script.saveActionSet" => &["steps"],
         "script.run" => &["macro", "steps"],
+        "script.runActionSet" if params.get("set").is_some_and(Value::is_array) => &["set"],
+        "script.runActionSet" => &["set", "steps"],
         _ => &[],
     }
 }
@@ -769,7 +784,7 @@ fn steps_at(command: &str) -> &'static [&'static str] {
 /// The steps in `params` of `command` ([`steps_at`]) with the parameters each has without its session's, when that
 /// changes one.
 fn steps_without_session_params(command: &str, params: &Value, log: bool, depth: u32) -> Option<Value> {
-    let path = steps_at(command);
+    let path = steps_at(command, params);
     if path.is_empty() {
         return None;
     }
@@ -787,6 +802,51 @@ fn steps_without_session_params(command: &str, params: &Value, log: bool, depth:
     });
     let kept: Vec<Value> = kept.collect();
     changed.then_some(Value::Array(kept))
+}
+
+/// Takes the ids of this session ([`names_session_ids`]) out of `steps` that are kept in a file, also out of the batches
+/// and macros among them: they run on the font and project that are active then. A step for another document or project
+/// than the active ones is an error, which names the step. In macro text ([`crate::doc_ref::lasting`] takes the ids out of
+/// it) the steps are only looked at.
+pub(crate) fn settle_steps(steps: &mut [Value], document: Option<u64>, project: Option<u64>, depth: u32) -> std::result::Result<(), String> {
+    for (i, step) in steps.iter_mut().enumerate() {
+        let Some(command) = step.get("command").and_then(Value::as_str).map(str::to_string) else { continue };
+        let Some(params) = step.get_mut("params") else { continue };
+        settle_params(&command, params, document, project, depth).map_err(|e| format!("step {} (`{command}`): {e}", i + 1))?;
+    }
+    Ok(())
+}
+
+fn settle_params(command: &str, params: &mut Value, document: Option<u64>, project: Option<u64>, depth: u32) -> std::result::Result<(), String> {
+    let lists_another = ID_LISTS.iter().filter(|(c, _)| *c == command).any(|(_, key)| {
+        let active = if *key == "projects" { project } else { document };
+        let other = |id: &Value| id.is_number() && (active.is_none() || id.as_u64() != active);
+        params.get(*key).and_then(Value::as_array).is_some_and(|ids| ids.iter().any(other))
+    });
+    if lists_another || names_another(command, params, document, project) {
+        return Err("it is for a document or project that is not the active one, and its number means another one in another session".into());
+    }
+    if let Some(map) = params.as_object_mut() {
+        map.retain(|key, value| !names_session_ids(command, key, value));
+    }
+    if depth >= crate::MAX_DEPTH {
+        return Ok(());
+    }
+    if command == "script.runText" {
+        for (i, line) in params.get("text").and_then(Value::as_str).unwrap_or_default().lines().enumerate() {
+            for mut step in crate::macros::text::parse_line(line).unwrap_or_default() {
+                settle_params(&step.command, &mut step.params, document, project, depth + 1).map_err(|e| format!("line {}: {e}", i + 1))?;
+            }
+        }
+    }
+    let path = steps_at(command, params);
+    if path.is_empty() {
+        return Ok(());
+    }
+    match path.iter().try_fold(params, |at, key| at.get_mut(*key)).and_then(Value::as_array_mut) {
+        Some(steps) => settle_steps(steps, document, project, depth + 1),
+        None => Ok(()),
+    }
 }
 
 /// `params` without the ids of this session ([`names_session_ids`]), also in the steps of a batch or macro, without the
@@ -818,7 +878,7 @@ fn without_params<'a>(command: &str, params: &'a Value, log: bool, depth: u32) -
     }
     let mut kept = params.clone();
     if let Some(steps) = steps
-        && let Some(at) = steps_at(command).iter().try_fold(&mut kept, |at, key| at.get_mut(*key))
+        && let Some(at) = steps_at(command, params).iter().try_fold(&mut kept, |at, key| at.get_mut(*key))
     {
         *at = steps;
     }
@@ -941,11 +1001,23 @@ impl ExtensionState {
         removed
     }
 
+    /// After every change of the listing. The next step of a running macro reads the macros of the folder as they are now.
     fn index_titles(&mut self) {
         self.macro_titles.clear();
         for e in self.macros.iter().filter(|e| e.error.is_none()) {
             self.macro_titles.entry(e.title.clone()).or_insert_with(|| e.path.clone());
         }
+        let mut loaded = std::mem::take(&mut self.macro_run.loaded);
+        let now_listed = |name: &str| name.strip_prefix("name:").is_some_and(|name| self.find_macro(name).is_some());
+        let folder = self.macros_dir.as_ref().and_then(|dir| dir.canonicalize().ok());
+        let in_folder = |key: &str| key.strip_prefix("file:").zip(folder.as_ref()).is_some_and(|(file, dir)| Path::new(file).starts_with(dir));
+        loaded.retain(|name, m| !m.key.starts_with("folder:") && !in_folder(&m.key) && !now_listed(name));
+        self.macro_run.loaded = loaded;
+    }
+
+    /// The macro file with the key `key` was written: the next step of a running macro reads it again.
+    pub fn forget_loaded(&mut self, key: &str) {
+        self.macro_run.loaded.retain(|_, m| m.key != key);
     }
 
     /// The macro of the Macros folder that `name` names: its path (`Tools/Tighten.fcmacro`), its
@@ -1282,7 +1354,7 @@ mod module_checks {
     }
 
     /// What the check modules did in one audit run.
-    #[derive(Debug, Default)]
+    #[derive(Clone, Debug, Default)]
     pub struct ModuleRun {
         /// The modules that ran at least once.
         ran: BTreeSet<String>,
@@ -1317,19 +1389,12 @@ mod module_checks {
             }
         }
 
-        /// The result document's `checks` entries for the modules: each module check id with results
+        /// The result document's `checks` entries for the modules that ran: each module check id with results
         /// (`results` and the worst severity as `status`, from `results`, the counts of the listed
         /// results by check id), each module that failed (`check.plugin.<module>`, status `error`,
-        /// with `message`), each source, binary or family module of `checks` that had nothing to
-        /// read (status `skipped`, with `reason`), and, with `include_passed`, each module that ran
-        /// and reported nothing (status `pass`). Returns the entries, the passes, the skips and the
-        /// errors.
-        pub fn entries(
-            &self,
-            checks: &ModuleChecks,
-            results: &HashMap<&str, (usize, AuditSeverity)>,
-            include_passed: bool,
-        ) -> (Vec<Value>, usize, usize, usize) {
+        /// with `message`) and, with `include_passed`, each module that ran and reported nothing
+        /// (status `pass`). Returns the entries, the passes and the errors.
+        pub fn entries(&self, results: &HashMap<&str, (usize, AuditSeverity)>, include_passed: bool) -> (Vec<Value>, usize, usize) {
             let mut out = Vec::new();
             let mut reported: BTreeSet<&str> = BTreeSet::new();
             for (check, module) in &self.modules_of {
@@ -1351,7 +1416,13 @@ mod module_checks {
                     }
                 }
             }
-            let mut skipped = 0;
+            (out, passed, errors)
+        }
+
+        /// The source, binary and family modules of `checks` that had nothing to read, each by its
+        /// `check.plugin.<module>` with the reason.
+        pub fn left_out(&self, checks: &ModuleChecks) -> Vec<(String, &'static str)> {
+            let mut out = Vec::new();
             for m in &checks.modules {
                 let reason = match m.plugin.manifest().scope {
                     Scope::Layer => continue,
@@ -1360,12 +1431,10 @@ mod module_checks {
                     Scope::Family => "a family check needs at least two compiled fonts",
                 };
                 if !self.ran.contains(m.plugin.id()) {
-                    skipped += 1;
-                    let id = format!("{MODULE_CHECK_PREFIX}{}", m.plugin.id());
-                    out.push(json!({"id": id, "status": "skipped", "results": 0, "reason": reason}));
+                    out.push((format!("{MODULE_CHECK_PREFIX}{}", m.plugin.id()), reason));
                 }
             }
-            (out, passed, skipped, errors)
+            out
         }
     }
 }

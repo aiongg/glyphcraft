@@ -373,7 +373,7 @@ impl Placed {
             let (own, location) = match style {
                 Style::Master(id) => {
                     let Ok(master) = font.master(id) else { continue };
-                    let location = (0..font.axes.len()).map(|i| design_value(&master.location, i)).collect();
+                    let location = (0..font.axes.len()).map(|i| master.location.design(&font.axes, i)).collect();
                     (Some(id.as_str()), location)
                 }
                 Style::Location(location) => (None, location.clone()),

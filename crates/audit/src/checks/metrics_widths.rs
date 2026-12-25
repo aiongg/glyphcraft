@@ -1104,8 +1104,7 @@ fn live_layers<'a>(ctx: &'a GlyphCtx<'_>) -> impl Iterator<Item = &'a glyphcraft
 /// master and attribute layers. Only a key whose value differs from the metric has the update fix;
 /// an unlinked or unreadable key needs a new key first.
 pub(crate) fn metrics_key_out_of_sync(ctx: &GlyphCtx<'_>, _: &Params<'_>, sink: &mut Sink) {
-    let font = ctx.audit.font;
-    for f in glyphcraft_spacing::sync::scan_glyph(font, ctx.glyph) {
+    for f in ctx.services.metrics_sync(ctx.audit.font, ctx.glyph) {
         let field = f.field.name();
         let hit = match &f.problem {
             glyphcraft_spacing::sync::Problem::OutOfSync { value, actual } => Hit::new(

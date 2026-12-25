@@ -195,6 +195,61 @@ fn selection_describe_frame_shows_the_box_for_two_items_with_the_select_tool() {
     let rotate = s.execute("selection.describe", &json!({"glyph": "probe", "points": [[0, 0], [0, 2]], "frame": {"tool": "rotate"}})).unwrap();
     assert_eq!(rotate["frame"]["show"], json!(false));
     assert_eq!(rotate["frame"]["origin"], json!({"at": [50.0, 50.0], "active": true}));
+    let mut origin = |tool: &str, origin: Value| {
+        let params = json!({"glyph": "probe", "points": [[0, 0], [0, 2]], "frame": {"tool": tool, "origin": origin}});
+        s.execute("selection.describe", &params).map(|r| r["frame"]["origin"].clone())
+    };
+    let corner = json!({"mode": "box", "boxPoint": "bottomLeft"});
+    assert_eq!(origin("scale", corner.clone()).unwrap(), json!({"at": [0.0, 0.0], "active": true}));
+    assert_eq!(origin("select", corner).unwrap(), Value::Null);
+    let placed = json!({"mode": "reference", "point": [7, 9]});
+    assert_eq!(origin("scale", placed.clone()).unwrap(), json!({"at": [7.0, 9.0], "active": true}));
+    assert_eq!(origin("select", placed).unwrap(), json!({"at": [7.0, 9.0], "active": false}));
+    assert!(origin("scale", json!({"mode": "box", "boxPoint": "middle"})).is_err());
+}
+
+/// The ring stands where the command turns, also with what the two could measure in different ways: a locked component, a path of one
+/// node, and a component whose turned curves reach less far than their handles.
+#[test]
+fn the_origin_of_the_frame_is_the_point_the_command_goes_about() {
+    let mut s = Session::with_document();
+    s.edit("setup", |font| {
+        let mut probe = rect_glyph("probe", 100.0);
+        let shapes = &mut probe.layers[0].shapes;
+        let mut stray = Path::rect(20.0, 20.0, 30.0, 30.0);
+        stray.nodes.truncate(1);
+        stray.closed = false;
+        *shapes = vec![Shape::Path(Path::rect(100.0, 100.0, 300.0, 300.0)), Shape::Path(stray)];
+        let mut locked = Component::new("part", 900.0, 0.0);
+        locked.info.locked = true;
+        shapes.push(Shape::Component(locked));
+        font.glyphs.push(probe);
+        font.glyphs.push(rect_glyph("part", 100.0));
+        font.glyphs.push(rect_glyph("round", 100.0));
+        let mut host = rect_glyph("host", 100.0);
+        let mut round = Component::new("round", 0.0, 0.0);
+        round.info.alignment = Alignment::Disabled;
+        host.layers[0].shapes = vec![Shape::Component(round)];
+        font.glyphs.push(host);
+        Ok(())
+    })
+    .unwrap();
+    s.execute("path.addEllipse", &json!({"glyph": "round", "layer": "m01", "x": 200, "y": 0, "width": 200, "height": 200})).unwrap();
+    s.execute("edit.delete", &json!({"glyph": "round", "layer": "m01", "shapes": [0]})).unwrap();
+    s.execute("transform.rotateCounterclockwise", &json!({"glyph": "host", "layer": "m01", "angle": 45})).unwrap();
+    let corner = json!({"mode": "box", "boxPoint": "bottomLeft"});
+    let ring = |s: &mut Session, glyph: &str| {
+        let params = json!({"glyph": glyph, "layer": "m01", "frame": {"tool": "rotate", "origin": corner}});
+        let at = s.execute("selection.describe", &params).unwrap()["frame"]["origin"]["at"].clone();
+        (at[0].as_f64().unwrap(), at[1].as_f64().unwrap())
+    };
+    let probe = ring(&mut s, "probe");
+    assert_eq!(probe, (20.0, 20.0));
+    // A component keeps fractions: half as large about its corner, the corner stays.
+    let before = ring(&mut s, "host");
+    s.execute("transform.scale", &json!({"glyph": "host", "layer": "m01", "x": 50, "y": 50, "origin": corner})).unwrap();
+    let after = ring(&mut s, "host");
+    assert!((before.0 - after.0).abs() < 1e-3 && (before.1 - after.1).abs() < 1e-3, "{before:?} {after:?}");
 }
 
 /// With the font parameter `unfilledLoops`, Fill Preview leaves out a loop of any size.

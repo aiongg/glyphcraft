@@ -150,7 +150,8 @@ pub fn variable_plan(font: Option<&Font>, master: &str, switches: &Switches, mas
         plan.cpal = None;
     }
     if let Some(colr) = plan.colr.as_mut() {
-        let others: Vec<(String, Vec<f64>)> = masters.iter().filter(|m| m.id != master).map(|m| (m.id.clone(), m.location.clone())).collect();
+        let others: Vec<(String, Vec<f64>)> =
+            masters.iter().filter(|m| m.id != master).map(|m| (m.id.clone(), m.location.in_order(&font.axes).into_owned())).collect();
         let variation = variable::variation(font, colr, master, &others, &mut plan.problems);
         if colr.glyphs.iter().any(|g| variation.varies(&g.glyph, &g.paint)) {
             colr.version = ColrVersion::V1;
@@ -513,7 +514,7 @@ mod tests {
     use glyphcraft_model::plist::{Number, Str, Value};
     use glyphcraft_model::{
         Color, ColorStop as GradientStop, Component, Dimension, Extend, Font, Gradient, GradientKind, Instance, Layer, LayerAttrs, Master,
-        PaletteEntry, Param, Path, ResolvedGlyph, Shape, Target,
+        PaletteEntry, Param, Path, PerAxis, ResolvedGlyph, Shape, Target,
     };
     use skrifa::color::{Brush, ColorGlyphFormat, ColorPainter, CompositeMode, Transform};
     use skrifa::instance::{LocationRef, Size};
@@ -710,7 +711,7 @@ mod tests {
         assert_eq!((b.x_min, b.y_max), (50.0, 700.0), "the master layer stays as the outline");
 
         // An instance between masters exports interpolated colour layers.
-        Arc::make_mut(&mut f.instances).push(Instance { name: "Between".into(), location: vec![500.0], ..Default::default() });
+        Arc::make_mut(&mut f.instances).push(Instance { name: "Between".into(), location: PerAxis::as_read(vec![500.0]), ..Default::default() });
         let between = compile(&f, &Target::Instance(2), Flavour::TrueType, &Options::default()).unwrap();
         assert!(has_table(&between, b"COLR") && has_table(&between, b"CPAL"));
 
@@ -880,13 +881,13 @@ mod tests {
 
         // A variable font: the layer glyphs vary as any glyph, so the tables are written.
         let mut v = listed_font();
-        v.axes = Arc::new(vec![glyphcraft_model::Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }]);
+        v.axes = vec![glyphcraft_model::Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }].into();
         let masters = Arc::make_mut(&mut v.masters);
-        masters[0].location = vec![400.0];
+        masters[0].location = PerAxis::as_read(vec![400.0]);
         let mut bold = masters[0].clone();
         bold.id = "m02".into();
         bold.name = "Bold".into();
-        bold.location = vec![700.0];
+        bold.location = PerAxis::as_read(vec![700.0]);
         masters.push(bold);
         for i in 0..v.glyphs.len() {
             let mut g = v.glyphs.get_mut_at(i).unwrap();
@@ -1100,13 +1101,13 @@ mod tests {
         let mut f = Font::new("Var Colour");
         let palettes = Palettes::new(vec![vec![Rgba::new(255, 0, 0, 255), Rgba::new(0, 0, 255, 255)]]).unwrap();
         Arc::make_mut(&mut f.info).params.0.push(to_param(&palettes));
-        f.axes = Arc::new(vec![glyphcraft_model::Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }]);
+        f.axes = vec![glyphcraft_model::Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }].into();
         let masters = Arc::make_mut(&mut f.masters);
-        masters[0].location = vec![400.0];
+        masters[0].location = PerAxis::as_read(vec![400.0]);
         let mut bold = masters[0].clone();
         bold.id = "m02".into();
         bold.name = "Bold".into();
-        bold.location = vec![700.0];
+        bold.location = PerAxis::as_read(vec![700.0]);
         masters.push(bold);
         for i in 0..f.glyphs.len() {
             let mut g = f.glyphs.get_mut_at(i).unwrap();
@@ -1237,7 +1238,7 @@ mod tests {
     #[test]
     fn an_instance_between_masters_exports_its_interpolated_colour_layers() {
         let mut f = variable_colour_font();
-        Arc::make_mut(&mut f.instances).push(Instance { name: "Medium".into(), location: vec![550.0], ..Default::default() });
+        Arc::make_mut(&mut f.instances).push(Instance { name: "Medium".into(), location: PerAxis::as_read(vec![550.0]), ..Default::default() });
         let out = compile(&f, &Target::Instance(0), Flavour::TrueType, &Options::default()).unwrap();
         let font = FontRef::new(&out.bytes).unwrap();
         // Halfway: the rectangle is 63–692 by 0–600, the gradient at 10 % and 90 % of it.
@@ -1258,18 +1259,14 @@ mod tests {
         // The upright masters of [`variable_colour_font`], and italic ones at 1 on a discrete axis
         // whose palette layers use the other colour.
         let mut f = variable_colour_font();
-        Arc::make_mut(&mut f.axes).push(glyphcraft_model::Axis {
-            name: "Italic".into(),
-            tag: "ital".into(),
-            values: vec![0.0, 1.0],
-            ..Default::default()
-        });
+        f.axes.edit().push(glyphcraft_model::Axis { name: "Italic".into(), tag: "ital".into(), values: vec![0.0, 1.0], ..Default::default() });
         let italic = |id: &str| if id == "m01" { "m03" } else { "m04" };
         let masters = Arc::make_mut(&mut f.masters);
         let mut added: Vec<Master> = masters.clone();
-        masters.iter_mut().for_each(|m| m.location.push(0.0));
+        let slope = f.axes[f.axes.len() - 1].id;
+        masters.iter_mut().for_each(|m| m.location.set(slope, 0.0));
         for m in &mut added {
-            m.location.push(1.0);
+            m.location.set(slope, 1.0);
             m.id = italic(&m.id).into();
             m.name.push_str(" Italic");
         }
@@ -1290,7 +1287,7 @@ mod tests {
             g.layers.extend(layers);
         }
         for (name, ital) in [("Medium", 0.0), ("Medium Italic", 1.0)] {
-            Arc::make_mut(&mut f.instances).push(Instance { name: name.into(), location: vec![550.0, ital], ..Default::default() });
+            Arc::make_mut(&mut f.instances).push(Instance { name: name.into(), location: PerAxis::as_read(vec![550.0, ital]), ..Default::default() });
         }
         for (instance, entry) in [(0, 0), (1, 1)] {
             let out = compile(&f, &Target::Instance(instance), Flavour::TrueType, &Options::default()).unwrap();

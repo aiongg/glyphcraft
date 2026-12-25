@@ -7,7 +7,9 @@ use std::sync::Arc;
 
 use glyphcraft_engine::Session;
 use glyphcraft_model::plist::{Dict, Str, Value as Plist};
-use glyphcraft_model::{Axis, Extra, Font, Instance, Localized, Master, MetricDef, MetricValue, Param, Property, PropertyValue, StyleClass, metric};
+use glyphcraft_model::{
+    Axis, Extra, Font, Instance, Localized, Master, MetricDef, MetricValue, Param, PerAxis, Property, PropertyValue, StyleClass, metric,
+};
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -137,14 +139,14 @@ fn the_masters_tab_lists_no_added_fields() {
 #[test]
 fn a_variable_font_setting_first_shows_only_active_and_name() {
     let mut s = session_with(|font| {
-        font.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }]);
+        font.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }].into();
         let instances = Arc::make_mut(&mut font.instances);
-        instances[0].location = vec![400.0];
+        instances[0].location = PerAxis::as_read(vec![400.0]);
         instances.push(Instance {
             name: "VF".into(),
             kind: Some("variable".into()),
             weight_class: Some(StyleClass::Number(700.0)),
-            location: vec![900.0],
+            location: PerAxis::as_read(vec![900.0]),
             ..Default::default()
         });
     });

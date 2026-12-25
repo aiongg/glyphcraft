@@ -153,8 +153,8 @@ Applies to points, paths, components, anchors, guides and images. Scope follows 
 selected segments or paths in Edit View, else whole layers, including all glyphs selected in
 Font View. The session holds the section's origin, scale, lock, rotate and slant values
 (`transform.setOrigin`, `transform.setSettings`, `transform.setScaleLock`); `transform.getSettings` reads
-them. The transform commands take what they apply as parameters. The pointer tools take the reference
-point, one value with `transform.setOrigin`'s.
+them. The transform commands take what they apply as parameters. The Rotate and Scale tools
+go about the same origin as the buttons.
 
 ### Origin (`transform.setOrigin`)
 
@@ -211,12 +211,14 @@ separate command that does respect the origin setting (see the path editing note
 
 **How GlyphCraft applies them (our design).**
 
-- Every button is one affine map about the origin. A tool or the bounding box passes its own
-  point as `origin` (`{mode: "reference", point: [x, y]}`) and runs the same command inside an
-  interaction, so a drag is one undo step.
+- Every button is one affine map about the origin. The Rotate and Scale tools go about the same
+  origin. A placed point is sent as `[x, y]`, any other origin by its name (`{mode: "box", boxPoint}`),
+  so that with Edit All Masters each master takes its own box or metric. The knobs of the bounding
+  box send their own point. A drag runs the command inside an interaction, so it is one undo step.
 - `origin` takes the four modes of the table above. The shell keeps the chosen mode
   (`transform.setOrigin` is a shell command); the engine command receives it each time.
-  Default: the centre of the selection's box.
+  Default: the centre of the selection's box. In the window the nine points of the panel Transform choose it, and a click
+  with the Rotate or Scale tool makes the clicked point the origin. The ring of those tools marks it. The nine points in Properties are for X, Y, W and H alone.
 - The selection's box is measured from the addressed nodes and handles, the curves of whole
   paths, the outlines of components, and the anchors, guides and annotations named. For a whole
   layer it is the box of its shapes, or of its anchors when it has none.
@@ -235,7 +237,7 @@ separate command that does respect the origin setting (see the path editing note
   glyph data), a metrics origin is the layer centre, and the section shows a Layer Center button
   in place of the metric heights.
 - Path › Transform has the mirrors, Rotate 180° and 90° either way, and Transform Again. They go
-  about the reference point of the panel Transform.
+  about the origin that the panel Transform sets.
 - Align and Distribute: the objects are each component, each whole path with the outermost path it
   lies in and everything in that one, so that a ring keeps its hole, each addressed on-curve node
   with its handles, each lone handle, each anchor, each guide (by the point it passes through; its

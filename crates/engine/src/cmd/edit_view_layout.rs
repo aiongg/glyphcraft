@@ -16,7 +16,7 @@ use glyphcraft_textlayout::{Direction, Item, LENGTH_RANGE, Layout, MAX_ITEMS, Op
 use serde_json::{Value, json};
 
 use super::layer_display::vertical_span;
-use super::text::tab;
+use super::text::{no_tab, tab};
 use super::*;
 use crate::params::Params;
 use crate::prelude::*;
@@ -45,7 +45,7 @@ pub fn specs() -> Vec<CommandSpec> {
              measurement: {height, rules: [y], glyphs: [{item, x0, x1, bottom, top, y, sides: [left, right] | null}]} | null (horizontal text only), members: [{glyph, item, side, x, y}] (with `groupMembers`: the edited glyph's group on its side facing the glyph before it and, in the same run, that glyph's group facing it, each member's facing side lined up with the glyph it stands for), features: [tags] (the tab's active preview features, set with editView.setFeature; the text is shaped with them through the master's preview font), shapingError: string | null (why the text is not shaped as the features ask)}. Boxes are [x0, y0, x1, y1] from the descender to the ascender of each line, one line height wide in vertical text",
             has_doc,
             layout_query
-        ),
+        ).on_showing_tab(no_tab),
         cmd!(
             query "editView.hit",
             "Edit View Hit Test",
@@ -54,7 +54,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "{tab?: id (default: the showing tab's, else \"1\"), x: number, y: number, master?, width?, layers?, origin? (as editView.layout)} where a click at (x, y) lands in the tab's text → {index (the cursor place nearest to the point: the line under it, then the nearer edge of the item there), item: index | null (the glyph item whose advance box, across the line's full height, holds the point), side: \"left\" | \"right\" | \"top\" | \"bottom\" | null (the half of that item's box the point is in; top and bottom in vertical text)}",
             has_doc,
             hit_query
-        ),
+        ).on_showing_tab(no_tab),
     ]
 }
 

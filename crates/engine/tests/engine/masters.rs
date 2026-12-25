@@ -11,7 +11,7 @@ use glyphcraft_interp::sources::is_inactive;
 use glyphcraft_interp::{Designspace, GlyphSources};
 use glyphcraft_model::fc_keys::LINKED_SOURCE;
 use glyphcraft_model::plist::{Array, Dict, Str, Value as Plist};
-use glyphcraft_model::{Axis, AxisRule, Component, Font, Instance, Layer, Master, MetricValue, Param, Shape, fc_keys};
+use glyphcraft_model::{Axis, AxisRule, Component, Font, Instance, Layer, Master, MetricValue, Param, PerAxis, Shape, fc_keys};
 use glyphcraft_testkit::temp_dir;
 use serde_json::{Value, json};
 
@@ -44,12 +44,12 @@ fn master_ids(s: &Session) -> Vec<String> {
 fn two_masters() -> Session {
     let mut s = Session::with_document();
     s.edit("setup", |font| {
-        Arc::make_mut(&mut font.axes).push(Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() });
+        font.axes.edit().push(Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() });
         let masters = Arc::make_mut(&mut font.masters);
         let regular = masters.get_mut(0).unwrap();
-        regular.location = vec![400.0];
+        regular.location = PerAxis::as_read(vec![400.0]);
         regular.params.0.push(Param::new("Get Hints From Master", Plist::String(Str::new("Bold"))));
-        let mut bold = Master { id: "m02".into(), name: "Bold".into(), location: vec![700.0], ..Default::default() };
+        let mut bold = Master { id: "m02".into(), name: "Bold".into(), location: PerAxis::as_read(vec![700.0]), ..Default::default() };
         bold.metric_values = regular.metric_values.clone();
         if let Some(v) = bold.metric_values.first_mut() {
             *v = MetricValue { pos: 820.0, over: 16.0 };
@@ -63,7 +63,7 @@ fn two_masters() -> Session {
                 let mut brace = Layer::new("m02", width);
                 brace.id = "brace-a".into();
                 brace.info.name = Some("{550}".into());
-                brace.info.attrs.coordinates = vec![Some(550.0)];
+                brace.info.attrs.coordinates = PerAxis::as_read(vec![Some(550.0)]);
                 g.layers.push(brace);
             }
         }
@@ -111,11 +111,11 @@ fn set_writes_every_named_master_in_one_undo_step() {
     run(&mut s, "font.master.set", json!({"masters": ["Regular", "Bold"], "metrics": {"x-height": {"position": 520}}, "axes": {"wght": 450}}));
     for m in font(&s).masters.iter() {
         assert_eq!(font(&s).metric_pos(m, "x-height", 0.0), 520.0, "{}", m.name);
-        assert_eq!(m.location, vec![450.0], "{}", m.name);
+        assert_eq!(*m.location.in_order(&font(&s).axes), [450.0], "{}", m.name);
     }
     run(&mut s, "edit.undo", json!({}));
     let f = font(&s);
-    assert_eq!(f.masters.iter().map(|m| m.location[0]).collect::<Vec<_>>(), vec![400.0, 700.0], "one undo restores both masters");
+    assert_eq!(f.masters.iter().map(|m| m.location.in_order(&f.axes)[0]).collect::<Vec<_>>(), vec![400.0, 700.0], "one undo restores both masters");
 
     run(&mut s, "font.master.set", json!({"masters": ["m02"], "name": "Black"}));
     assert_eq!(font(&s).masters[1].name, "Black");
@@ -155,7 +155,7 @@ fn add_appends_an_empty_master_with_a_layer_in_every_glyph() {
     let f = font(&s);
     let m = &f.masters[2];
     assert_eq!(m.name, "Regular");
-    assert_eq!(m.location, vec![400.0], "the first master's coordinates");
+    assert_eq!(*m.location.in_order(&f.axes), [400.0], "the first master's coordinates");
     assert_eq!(f.metric(m, "ascender"), Some(MetricValue { pos: 800.0, over: 16.0 }));
     assert_eq!(f.metric(m, "descender"), Some(MetricValue { pos: -200.0, over: -16.0 }));
     for g in f.glyphs.iter() {
@@ -164,7 +164,7 @@ fn add_appends_an_empty_master_with_a_layer_in_every_glyph() {
     }
 
     run(&mut s, "font.master.add", json!({"name": "Thin", "axes": {"wght": 100}}));
-    assert_eq!(font(&s).masters[3].location, vec![100.0]);
+    assert_eq!(*font(&s).masters[3].location.in_order(&font(&s).axes), [100.0]);
     run(&mut s, "edit.undo", json!({}));
     assert_eq!(font(&s).masters.len(), 3);
 }
@@ -175,7 +175,7 @@ fn duplicate_copies_layers_alternate_layers_and_kerning_right_after_the_original
     s.edit("an alternate layer", |font| {
         let mut bracket = Layer::new("m02", 640.0);
         bracket.id = "bracket-a".into();
-        bracket.info.attrs.axis_rules = vec![AxisRule { min: Some(600.0), max: None }];
+        bracket.info.attrs.axis_rules = PerAxis::as_read(vec![AxisRule { min: Some(600.0), max: None }]);
         font.glyph_mut("a")?.layers.push(bracket);
         Ok(())
     })
@@ -209,7 +209,7 @@ fn duplicate_copies_layers_alternate_layers_and_kerning_right_after_the_original
 /// The intermediate layers of a glyph: their master, their weight and whether they take part in interpolation.
 fn places(s: &Session, glyph: &str) -> Vec<(String, f64, bool)> {
     let layers = &font(s).glyph(glyph).unwrap().layers;
-    let weight = |l: &Layer| l.info.attrs.coordinates.iter().flatten().next().copied();
+    let weight = |l: &Layer| l.info.attrs.coordinates.values().flatten().next().copied();
     layers.iter().filter_map(|l| Some((l.master.clone(), weight(l)?, !is_inactive(l)))).collect()
 }
 
@@ -217,11 +217,11 @@ fn places(s: &Session, glyph: &str) -> Vec<(String, f64, bool)> {
 fn others(bold: f64, brace: f64) -> Font {
     let mut s = two_masters();
     s.edit("other places", |font| {
-        Arc::make_mut(&mut font.masters)[1].location = vec![bold];
+        Arc::make_mut(&mut font.masters)[1].location = PerAxis::as_read(vec![bold]);
         let mut a = font.glyph_mut("a")?;
         let layer = a.layers.iter_mut().find(|l| l.id == "brace-a").unwrap();
         layer.id = "brace-b".into();
-        layer.info.attrs.coordinates = vec![Some(brace)];
+        layer.info.attrs.coordinates = PerAxis::as_read(vec![Some(brace)]);
         Ok(())
     })
     .unwrap();
@@ -283,7 +283,7 @@ fn a_layer_at_500(s: &mut Session, id: &str) {
         let mut layer = a.layers.iter().find(|l| l.id == "brace-a").unwrap().clone();
         layer.id = id.into();
         layer.info.name = Some("{500}".into());
-        layer.info.attrs.coordinates = vec![Some(500.0)];
+        layer.info.attrs.coordinates = PerAxis::as_read(vec![Some(500.0)]);
         a.layers.push(layer);
         Ok(())
     })
@@ -598,7 +598,7 @@ fn with_setting(disabled: Plist, params: &[(&str, &str)]) -> Session {
     s.edit("setting", |font| {
         let masters = Arc::make_mut(&mut font.masters);
         let mut black = masters[1].clone();
-        (black.id, black.name, black.location) = ("m03".into(), "Black".into(), vec![900.0]);
+        (black.id, black.name, black.location) = ("m03".into(), "Black".into(), PerAxis::as_read(vec![900.0]));
         masters.push(black);
         for i in 0..font.glyphs.len() {
             let mut g = font.glyphs.get_mut_at(i).unwrap();

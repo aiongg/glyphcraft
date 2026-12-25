@@ -407,6 +407,7 @@ const VIEW: &[Entry] = &[
     Line,
     Row("view.leftPane"),
     Row("view.rightPane"),
+    Row("view.splitWindow"),
     Row("view.resetWindow"),
 ];
 

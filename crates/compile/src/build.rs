@@ -984,8 +984,11 @@ pub fn assemble(
         builder.add_table(&vhea).map_err(table("vhea"))?;
         builder.add_table(&vmtx).map_err(table("vmtx"))?;
         if flavour == Flavour::Cff {
-            let origins: Vec<i16> =
-                order.iter().enumerate().map(|(i, g)| code_vmtx(&blocks.vmtx.origins, i).unwrap_or_else(|| vertical_origin(g, &info))).collect();
+            let origins: Vec<i16> = order
+                .iter()
+                .enumerate()
+                .map(|(i, g)| code_vmtx(&blocks.vmtx.origins, i).unwrap_or_else(|| info.metrics.vertical_origin(g.vert_origin)))
+                .collect();
             if let Some(vorg) = crate::extras::vorg_table(&origins) {
                 builder.add_raw(Tag::new(b"VORG"), vorg);
             }
@@ -1116,7 +1119,7 @@ fn vertical(order: &[ResolvedGlyph], boxes: &Boxes, info: &Info, code: &glyphcra
             (None, None, Some(upright)) => u16_of(upright.width),
             (None, None, None) => u16_of(m.typo_ascender - m.typo_descender),
         };
-        let origin = code_vmtx(&code.origins, i).unwrap_or_else(|| vertical_origin(g, info));
+        let origin = code_vmtx(&code.origins, i).unwrap_or_else(|| m.vertical_origin(g.vert_origin));
         let bbox = boxes.glyphs.get(i).copied().flatten();
         let top = clamp16(i32::from(origin) - i32::from(bbox.map_or(0, |b| b.y_max)));
         v.update(advance, top, boxes.extents.get(i).copied().flatten().map(|e| e.1));
@@ -1137,13 +1140,6 @@ fn vertical(order: &[ResolvedGlyph], boxes: &Boxes, info: &Info, code: &glyphcra
         number_of_long_ver_metrics: u16::try_from(long.len()).unwrap_or(u16::MAX),
     };
     (vhea, Vmtx::new(long, short))
-}
-
-/// The y of `g`'s vertical origin: its own, measured down from the typographic ascender, or the
-/// ascender.
-fn vertical_origin(g: &ResolvedGlyph, info: &Info) -> i16 {
-    let m = &info.metrics;
-    i16_of(g.vert_origin.map_or(m.typo_ascender, |o| m.typo_ascender - o))
 }
 
 /// The value the feature code's `table vmtx` block gives glyph `i` at the default location.

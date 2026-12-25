@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use glyphcraft_geom::{PathEl, Point, Shape as _};
 
+use crate::PerAxis;
 use crate::*;
 
 fn path(closed: bool, nodes: Vec<Node>) -> Path {
@@ -215,7 +216,7 @@ fn check_holds_every_limit() {
     assert!(broken(&|f| f.glyph_mut("A").unwrap().layers[0].anchors.push(Anchor::new("top", f64::INFINITY, 0.0))));
     // The layer's own data.
     assert!(broken(&|f| f.glyph_mut("A").unwrap().layers[0].info.vert_width = Some(f64::NAN)));
-    assert!(broken(&|f| f.glyph_mut("A").unwrap().layers[0].info.attrs.coordinates = vec![None; MAX_AXIS_VALUES + 1]));
+    assert!(broken(&|f| f.glyph_mut("A").unwrap().layers[0].info.attrs.coordinates = PerAxis::as_read(vec![None; MAX_AXIS_VALUES + 1])));
     assert!(broken(&|f| f.glyph_mut("A").unwrap().layers[0].info.guides = vec![Guide::default(); MAX_LAYER_GUIDES + 1]));
     assert!(broken(&|f| f.glyph_mut("A").unwrap().layers[0].info.color = Some(ColorLabel::Rgba([2.0, 0.0, 0.0, 1.0]))));
     assert!(
@@ -244,17 +245,17 @@ fn check_refuses_numbers_that_are_not_finite_anywhere_in_the_font() {
         assert!(matches!(f.check_changed(&ok), Err(ModelError::NotFinite(_))), "{what} after an edit");
     };
     let master = |f: &mut Font, edit: &dyn Fn(&mut Master)| edit(&mut Arc::make_mut(&mut f.masters)[0]);
-    refused("master location", &|f| master(f, &|m| m.location = vec![f64::INFINITY]));
+    refused("master location", &|f| master(f, &|m| m.location = PerAxis::as_read(vec![f64::INFINITY])));
     refused("stem value", &|f| master(f, &|m| m.stem_values = vec![nan]));
     refused("number value", &|f| master(f, &|m| m.number_values = vec![nan]));
     refused("zone", &|f| master(f, &|m| m.zones = vec![AlignmentZone { pos: 0.0, size: nan }]));
     refused("global guide", &|f| master(f, &|m| m.guides = vec![Guide { angle: nan, ..Default::default() }]));
-    let axis = |a: Axis| move |f: &mut Font| f.axes = Arc::new(vec![a.clone()]);
+    let axis = |a: Axis| move |f: &mut Font| f.axes = vec![a.clone()].into();
     refused("axis range", &axis(Axis { range: Some(AxisRange { minimum: 0.0, default: 0.0, maximum: nan }), ..Default::default() }));
     refused("axis value", &axis(Axis { values: vec![nan], ..Default::default() }));
     refused("axis label", &axis(Axis { labels: vec![AxisLabel { user_maximum: Some(nan), ..Default::default() }], ..Default::default() }));
     let instance = |i: Instance| move |f: &mut Font| f.instances = Arc::new(vec![i.clone()]);
-    refused("instance location", &instance(Instance { location: vec![nan], ..Default::default() }));
+    refused("instance location", &instance(Instance { location: PerAxis::as_read(vec![nan]), ..Default::default() }));
     refused("master weight", &instance(Instance { interpolation: vec![("m01".into(), nan)], ..Default::default() }));
     refused("width class", &instance(Instance { width_class: Some(StyleClass::Number(nan)), ..Default::default() }));
     refused("grid", &|f| Arc::make_mut(&mut f.info).settings.grid_length = Some(nan));
