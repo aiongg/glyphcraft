@@ -246,7 +246,11 @@ pub fn input(app: &mut GlyphCraftApp, input: BitmapInput) -> Result<(), String> 
         BitmapInput::Press { at, alt } => press(app, at, alt),
         BitmapInput::Move(at) => moved(app, at),
         BitmapInput::Release(at) => {
-            moved(app, at)?;
+            // The release ends the stroke, also when its last step is refused.
+            if let Err(error) = moved(app, at) {
+                cancel_stroke(app);
+                return Err(error);
+            }
             let Some((stroke, glyph, strike)) = app.view.bitmap_editor.stroke.take() else { return Ok(()) };
             let changed = stroke.params(&glyph, strike_param(strike)).is_some();
             if app.session.interaction().is_none() {
