@@ -2,9 +2,9 @@
 //!
 //! | Rule | Items |
 //! |---|---|
-//! | [`visible`] | Lock Path or Unlock Path, never both; a guide's Lock or Unlock, Make Global or Make Local; Guide Properties… for one editable guide; Slice Along Guide for one guide; Open Corner for a selected corner node that is not an open end; Make Node First for nodes of closed paths; Decompose Corner on a node that holds a corner component; Add Cap Component for the two nodes of one straight segment; Add Segment Component for selected segments; Add Brush for selected segments or nodes that end one; Decompose Cap, Segment Component or Brush for one selected or on a selected node |
+//! | [`visible`] | Lock Path or Unlock Path, never both; a guide's Lock or Unlock, Make Global or Make Local; Guide Properties… for one editable guide; Slice Along Guide for one guide; Open Corner for a selected corner node that is not an open end; Make Node First for nodes of closed paths; Decompose Corner on a node that holds a corner component; Add Cap Component for the two nodes of one straight segment; Add Segment Component for selected segments; Add Brush for selected segments or nodes that end one; Decompose Cap, Segment Component or Brush for one selected or on a selected node; Edit Shape for one selected corner, cap, segment component or brush |
 //! | [`component_targets`] | the component section: Enable Automatic Alignment, Disable Automatic Alignment, Lock Component, Unlock Component and Flatten Components act on the selected components they change and hide when there are none |
-//! | [`label`] | Reverse Selected Contours while a path is selected, Reverse All Contours otherwise; Replace names the kind of part that is selected |
+//! | [`label`] | Reverse Selected Contours while a path is selected, Reverse All Contours otherwise; Replace names the kind of part that is selected; Edit Shape for the glyph of each kind of attachment |
 //! | [`ready`] | Connect Nodes needs two open ends; Close Open Paths needs an open path; Toggle Super Smooth needs a node between two curves or one that is super-smooth; Decompose needs every selected component unlocked |
 //! | [`checked`] | Locked (the glyph), Measurement Guide, Reverse Paths, Toggle Super Smooth |
 
@@ -17,7 +17,7 @@ use glyphcraft_engine::model::corner::{CornerTarget, corner_hint, is_corner};
 use glyphcraft_engine::model::{Font, Layer, LayerSide, Path, Shape};
 use glyphcraft_engine::params::TargetKind;
 use glyphcraft_tools::attachment::{self, AttachmentKind};
-use glyphcraft_tools::{GuideScope, Scene, Selection, guide_drag};
+use glyphcraft_tools::{GuideScope, Item, Scene, Selection, guide_drag};
 use serde_json::Value;
 
 use crate::app::models::components::{caps_on_nodes, segments_on_nodes, selected_components};
@@ -122,6 +122,7 @@ pub fn visible(scene: &Scene, selection: &Selection, id: &str) -> bool {
             !selected_segments(scene, selection).is_empty()
                 || selection.on_curve_points(scene).iter().any(|&(s, n)| scene.path(s).is_some_and(|p| p.ends_segment(n)))
         }
+        "cornerComponent.editGlyph" | "segmentComponent.editGlyph" | "brush.editGlyph" => edited_attachment(scene, selection) == Some(id),
         _ => match decompose_kind(id) {
             Some(kind) => !selected_attachments(scene, selection, kind).is_empty(),
             None => true,
@@ -163,6 +164,9 @@ pub fn component_targets(font: Option<&Font>, scene: &Scene, selection: &Selecti
 pub fn label(scene: &Scene, selection: &Selection, id: &str) -> Option<&'static str> {
     if id == "anchor.remove" {
         return Some(if selection.anchors.len() > 1 { "Delete Anchors" } else { "Delete Anchor" });
+    }
+    if matches!(id, "cornerComponent.editGlyph" | "segmentComponent.editGlyph" | "brush.editGlyph") {
+        return Some("Edit Shape");
     }
     if id == doors::ADD {
         return Some("Add to Other Glyphs…");
@@ -258,6 +262,14 @@ pub fn decompose_kind(id: &str) -> Option<AttachmentKind> {
         "capComponent.decompose" => Some(AttachmentKind::Cap),
         "segmentComponent.decompose" => Some(AttachmentKind::Segment),
         "brush.decompose" => Some(AttachmentKind::Brush),
+        _ => None,
+    }
+}
+
+/// The command that edits the glyph of the selected attachment, where one alone is selected.
+fn edited_attachment(scene: &Scene, selection: &Selection) -> Option<&'static str> {
+    match attachment::items(scene, selection).as_slice() {
+        [Item::Hint(only)] => scene.layer.info.hints.get(*only).and_then(attachment::kind).map(|kind| kind.edits().0),
         _ => None,
     }
 }
