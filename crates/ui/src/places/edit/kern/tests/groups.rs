@@ -302,6 +302,24 @@ fn delete_takes_the_selected_glyph_out_of_the_group_and_leaves_the_pair_on_the_c
     assert_eq!(kern(&t, "n", "o", 0), Some(-30.0));
 }
 
+/// n shares its group with h. The popover names that group, which shows in the list, and takes another glyph.
+#[test]
+fn new_group_opens_the_group_of_a_glyph_that_has_one_and_changes_nothing() {
+    let mut t = grouped();
+    let before = steps(&t);
+    press(&mut t, "New Group");
+    let mut take = |name: &str| {
+        t.ok("ui.text", json!({ "text": name }));
+        t.frames(2);
+        key(&mut t, "Return", json!({}));
+        t.frames(3);
+        (["n", "h", "o"].map(|name| group_of(&t, name)), steps(&t) - before, reads(&t, "n, Group n"))
+    };
+    let n = Some("n".to_string());
+    assert_eq!(take("n"), ([n.clone(), n.clone(), None], 0, true));
+    assert_eq!(take("o"), ([n.clone(), n, Some("o".to_string())], 1, false));
+}
+
 #[test]
 fn return_takes_a_glyph_in_the_list_of_new_group_which_stays_open_for_the_next() {
     let mut t = grouped();

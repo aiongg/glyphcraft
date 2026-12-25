@@ -263,7 +263,8 @@ impl Page {
     }
 
     /// The popover of New Group: the glyph it begins with, one without a group until another one is searched. It stays
-    /// open, and the next glyphs go into the group it made.
+    /// open, and the next glyphs go into the group it made. A glyph that is in a group begins none: its group shows, and
+    /// the popover names it. Such a glyph leaves its group by [`Page::put_selected`] or a drag.
     fn begin(&mut self, ui: &mut Ui, opener: &Response, all: &Both, cx: &mut PlaceCx<'_>, words: &GroupWords) {
         let mut search = std::mem::take(&mut self.beginning);
         let there = all.of(self.side);
@@ -274,15 +275,27 @@ impl Page {
             None => !find.is_empty() || there.of(name).is_none(),
         };
         let into = into.map(|group| Pick::Into(group.name.clone()));
-        let title = if into.is_some() { "" } else { words.first_glyph.as_str() };
+        let title = match &self.grouped {
+            _ if into.is_some() => "",
+            Some(grouped) => grouped.as_str(),
+            None => words.first_glyph.as_str(),
+        };
         let picked = choose_glyph(ui, opener, (words.new_group.as_str(), title), &mut search, free, cx, words);
         self.beginning = search;
         match picked {
-            None => self.growing = false,
-            Some(Some(glyph)) => {
-                self.put_along(&[glyph], into.as_ref().unwrap_or(&Pick::New), cx);
-                self.growing = true;
-            }
+            None => (self.growing, self.grouped) = (false, None),
+            Some(Some(glyph)) => match of(&glyph).filter(|_| into.is_none()) {
+                Some(group) => {
+                    self.grouped = Some(format!("{glyph}, {}", super::super::fill(words.in_group.as_str(), "group", &group.name)));
+                    self.growing = false;
+                    self.find.clear();
+                    self.choose(Some(group.name.clone()));
+                }
+                None => {
+                    self.put_along(&[glyph], into.as_ref().unwrap_or(&Pick::New), cx);
+                    (self.growing, self.grouped) = (true, None);
+                }
+            },
             Some(None) => {}
         }
     }
