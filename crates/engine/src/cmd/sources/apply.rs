@@ -45,7 +45,10 @@ pub(super) fn apply(command: &'static str, a: &Font, b: &Font, diff: &Diff, chos
 
     let sel = of(List::Axes);
     if !sel.is_empty() {
-        let (axes, from) = records(&font.axes, &b.axes, &pairs(List::Axes), &sel, Clone::clone)?;
+        let (mut axes, from) = records(&font.axes, &b.axes, &pairs(List::Axes), &sel, Clone::clone)?;
+        for (axis, from) in axes.iter_mut().zip(&from) {
+            axis.id = from.and_then(|i| font.axes.get(i)).map(|was| was.id).unwrap_or_default();
+        }
         let identity = from.len() == font.axes.len() && from.iter().enumerate().all(|(i, f)| *f == Some(i));
         if !identity {
             let fill: Vec<f64> = axes.iter().map(|x| x.range.as_ref().map_or(0.0, |r| r.default)).collect();
@@ -80,7 +83,10 @@ pub(super) fn apply(command: &'static str, a: &Font, b: &Font, diff: &Diff, chos
     let mut styles = None;
     let sel = of(List::Instances);
     if !sel.is_empty() {
-        let (instances, from) = records(&font.instances, &b.instances, &pairs(List::Instances), &sel, Clone::clone)?;
+        let (mut instances, from) = records(&font.instances, &b.instances, &pairs(List::Instances), &sel, Clone::clone)?;
+        for (style, from) in instances.iter_mut().zip(&from) {
+            style.style_id = from.and_then(|i| font.instances.get(i)).map(|was| was.style_id).unwrap_or_default();
+        }
         font.instances = Arc::new(instances);
         styles = Some(from);
     }
@@ -158,7 +164,8 @@ fn set_field<T: Serialize + DeserializeOwned>(item: &T, from: &T, field: &str) -
 }
 
 /// The list `base` with the chosen record changes applied, and for each resulting item its index
-/// in `base` (`None` for an item added from `other`).
+/// in `base` (`None` for an item added from `other`). An axis or a style that comes from `other`, whole or with one field,
+/// does not have the number of the one in `base`: the caller gives it that.
 fn records<T: Clone + Serialize + DeserializeOwned>(
     base: &[T],
     other: &[T],
