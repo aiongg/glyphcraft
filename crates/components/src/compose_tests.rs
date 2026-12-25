@@ -504,5 +504,5 @@ fn a_circled_number_is_its_figures_inside_the_circle() {
     let small = |x: f64| Transform::Decomposed { pos: (x, 160.0), scale: (0.7, 0.7), angle: 0.0, slant: (0.0, 0.0) };
     assert_eq!(places, [Transform::translate(0.0, 0.0), small(90.0), small(300.0)]);
     let bare = font_with(&["one.numr"]);
-    assert_eq!(components_for(&bare, &data(), "one.circled"), Err(missing("one.circled", &["_part.circle"])));
+    assert_eq!(components_for(&bare, &data(), "one.circled"), Err(missing("one.circled", &[&data().nice_name(0x25EF)])));
 }

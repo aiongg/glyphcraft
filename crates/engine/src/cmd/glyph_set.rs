@@ -285,7 +285,7 @@ fn add_glyphs(s: &mut Session, v: &Value) -> Result<Value> {
 /// Has the feature zero lead to those of the glyphs `added` that are slashed zeros, as `glyph.makeAlternate` does for
 /// an alternate. Returns why the feature took none: the glyphs are there all the same.
 fn lead_to_slashed_zeros(s: &mut Session, added: &[String]) -> Option<String> {
-    let refused = |why: String| Some(format!("the feature `zero` does not lead to the slashed zero: {why}"));
+    let refused = |why: String| Some(format!("Slashed Zero not updated: {why}"));
     let font = match s.font() {
         Ok(font) => font,
         Err(e) => return refused(e.to_string()),
