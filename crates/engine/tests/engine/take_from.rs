@@ -10,8 +10,9 @@ use std::sync::Arc;
 use glyphcraft_engine::model::corner::CornerHint;
 use glyphcraft_engine::model::smart::component_shapes;
 use glyphcraft_engine::model::{
-    Alignment, Anchor, Axis, AxisRule, Component, ComponentInfo, ComponentInfoBox, Font, Glyph, GlyphInfo, GlyphInfoBox, GlyphTable, KernGroups,
-    Kerning, Layer, LayerAttrs, LayerInfo, LayerInfoBox, Master, PaletteEntry, PartProperty, Path, Shape, SmartPole, SmartValue,
+    Alignment, Anchor, Axis, AxisRule, Component, ComponentInfo, ComponentInfoBox, Font, Glyph, GlyphInfo, GlyphInfoBox, GlyphTable, Hoi, HoiAxis,
+    HoiCurve, KernGroups, Kerning, Layer, LayerAttrs, LayerInfo, LayerInfoBox, Master, PaletteEntry, PartProperty, Path, Shape, SmartPole,
+    SmartValue,
 };
 use glyphcraft_engine::other_font::{Matched, What};
 use glyphcraft_engine::{Session, doc_ref};
@@ -383,8 +384,8 @@ fn an_open_font_gives_the_glyphs_the_document_lacks_and_leaves_those_it_has() {
     let before = Arc::clone(&s.doc().unwrap().font);
     let had = layer(&s, "o", "light");
 
-    let reply =
-        run(&mut s, "document.takeFrom", json!({"sourceDocument": there, "glyphs": ["o", "odieresis"], "parts": "missing", "onExisting": "keep"}));
+    // What odieresis is made of differs here, and `parts` is not given.
+    let reply = run(&mut s, "document.takeFrom", json!({"sourceDocument": there, "glyphs": ["o", "odieresis"], "onExisting": "keep"}));
     assert_eq!(reply["existing"], json!(["o"]));
     assert_eq!(reply["added"], json!(["dieresiscomb", "odieresis"]));
     assert_eq!(layer(&s, "o", "light"), had, "the font keeps its own o");
@@ -482,6 +483,84 @@ fn a_glyph_of_another_font_comes_with_the_layers_that_mean_the_same_here() {
     let (s, reply) = take(900.0);
     assert_eq!(beside_of(&s), ["color"]);
     assert!(reply["warnings"][0].as_str().unwrap().contains("`q`"), "{reply}");
+}
+
+/// Light goes with light, bold gets the drawing of Thin, and nothing here is drawn from Black.
+#[test]
+fn a_component_of_another_font_is_drawn_from_the_layer_that_came() {
+    let masters = [("thin", "Thin", 100.0), ("a", "Light", 300.0), ("black", "Black", 900.0)];
+    let drawings = || masters.map(|(id, ..)| layer_of(id, id, 100.0, LayerAttrs::default()));
+    let mut q = glyph_of("q", drawings().into());
+    q.layers.extend([("kept", "a"), ("far", "black")].map(|(id, master)| layer_of(id, master, 50.0, LayerAttrs::default())));
+    let host = |pinned: &str| {
+        let mut layers = drawings();
+        for layer in &mut layers {
+            let mut part = Component::new("q", 0.0, 0.0);
+            part.info.master_id = Some(pinned.into());
+            layer.shapes = vec![Shape::Component(part)];
+        }
+        glyph_of(&format!("from.{pinned}"), layers.into())
+    };
+    let hosts = ["kept", "thin", "far", "black"];
+    let there = other(&masters, std::iter::once(q).chain(hosts.map(host)).collect());
+    let (mut s, there) = beside(there, font());
+
+    let glyphs = hosts.map(|pinned| format!("from.{pinned}"));
+    let reply = run(&mut s, "document.takeFrom", json!({"sourceDocument": there, "glyphs": glyphs}));
+    let pins = |glyph: &str| {
+        MASTERS.map(|master| {
+            let Some(Shape::Component(part)) = layer(&s, glyph, master).shapes.pop() else { panic!("no component") };
+            part.info.master_id.clone()
+        })
+    };
+    assert_eq!(pins("from.kept"), [Some("kept".to_string()), Some("kept".to_string())]);
+    assert_eq!(pins("from.thin"), [Some("bold".to_string()), Some("bold".to_string())]);
+    assert_eq!((pins("from.far"), pins("from.black")), ([None, None], [None, None]));
+    let warnings = reply["warnings"].as_array().unwrap();
+    assert!(warnings.len() == 1 && warnings[0].as_str().unwrap().contains("components of `from.far`, `from.black` are"), "{reply}");
+}
+
+#[test]
+fn a_location_or_a_curve_on_an_axis_that_means_something_else_here_is_left_out() {
+    let glyphs = || {
+        let drawings = || ["a", "b"].map(|id| layer_of(id, id, 100.0, LayerAttrs::default()));
+        let mut host = drawings();
+        let mut bent = drawings();
+        for (layer, curved) in host.iter_mut().zip(&mut bent) {
+            let mut part = Component::new("q", 0.0, 0.0);
+            part.set_location(&[("wght".to_string(), 900.0)].into());
+            layer.shapes = vec![Shape::Component(part)];
+            let Shape::Path(path) = &mut curved.shapes[0] else { panic!("no path") };
+            path.nodes[0].info.hoi = Hoi(vec![HoiAxis { axis: "wght".into(), curve: HoiCurve::Point { x: 10.0, y: 10.0 } }]);
+        }
+        vec![glyph_of("q", drawings().into()), glyph_of("host", host.into()), glyph_of("bent", bent.into())]
+    };
+    // The bold master here stands at 700.
+    for (bold, stays) in [(700.0, true), (900.0, false)] {
+        let (mut s, there) = beside(other(&[("a", "Light", 300.0), ("b", "Bold", bold)], glyphs()), font());
+        let reply = run(&mut s, "document.takeFrom", json!({"sourceDocument": there, "glyphs": ["host", "bent"]}));
+        for master in MASTERS {
+            let (host, bent) = (layer(&s, "host", master), layer(&s, "bent", master));
+            let (Shape::Component(part), Shape::Path(path)) = (&host.shapes[0], &bent.shapes[0]) else { panic!("not as drawn") };
+            assert_eq!(part.location().is_some(), stays, "{bold} at {master}");
+            assert_eq!(path.nodes[0].info.hoi.get("wght").is_some(), stays, "{bold} at {master}");
+        }
+        let named = reply["warnings"][0].as_str().is_some_and(|text| text.contains("curves of `host`, `bent` are"));
+        assert_eq!(named, !stays, "{reply}");
+    }
+}
+
+/// Both masters here get the layers of the one there.
+#[test]
+fn a_glyph_that_would_get_too_many_layers_is_refused() {
+    let color = || LayerAttrs { color_palette: Some(PaletteEntry::Index(1)), ..LayerAttrs::default() };
+    let mut layers = vec![layer_of("one", "one", 100.0, LayerAttrs::default())];
+    layers.extend((0..2048).map(|n| layer_of(&format!("color{n}"), "one", 100.0, color())));
+    let (mut s, there) = beside(other(&[("one", "Light", 300.0)], vec![glyph_of("q", layers)]), font());
+    let before = Arc::clone(&s.doc().unwrap().font);
+    let error = s.execute("document.takeFrom", &json!({"sourceDocument": there, "glyphs": ["q"]})).unwrap_err().to_string();
+    assert!(error.contains("`q` would have more than 4096 layers"), "{error}");
+    assert!(Arc::ptr_eq(&s.doc().unwrap().font, &before));
 }
 
 /// The corner on z is named in no component.

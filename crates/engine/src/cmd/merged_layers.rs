@@ -15,7 +15,7 @@ use glyphcraft_model::alternates::in_plain_form;
 use glyphcraft_model::axes::design_value;
 use glyphcraft_model::{Axes, Axis, AxisId, AxisRule, Font, Glyph, Layer, LayerAttrs, Master, Missing, PerAxis, Shape};
 
-use super::axis_refs::{TagEdit, edit_glyphs};
+use super::axis_refs::{TagEdit, edit_glyphs, edit_layer};
 
 /// Most glyphs a warning names; the rest are counted.
 const MAX_NAMED_GLYPHS: usize = 8;
@@ -105,6 +105,20 @@ pub(crate) fn stayed_behind(glyphs: &[String]) -> Option<String> {
     Some(format!("intermediate or alternate layers of {named} are left out: the axes or masters of the two fonts do not go together"))
 }
 
+/// The warning about `glyphs` with a component that was drawn from a layer of its glyph in the other font which this one lacks.
+pub(crate) fn unpinned(glyphs: &[String]) -> Option<String> {
+    let named = named_glyphs(glyphs)?;
+    Some(format!(
+        "components of {named} are not drawn from the layer they name in the other font, which did not come: they follow the layer they are on"
+    ))
+}
+
+/// The warning about the `glyphs` [`drop_tags`] changed.
+pub(crate) fn off_axis(glyphs: &[String]) -> Option<String> {
+    let named = named_glyphs(glyphs)?;
+    Some(format!("locations of components or interpolation curves of {named} are left out on an axis that does not go together in the two fonts"))
+}
+
 /// The warning about the `glyphs` [`set_aside_crowded`] changed.
 pub(super) fn set_aside(glyphs: &[String]) -> Option<String> {
     let named = named_glyphs(glyphs)?;
@@ -166,6 +180,38 @@ fn carried_list<T: Missing<AxisId> + PartialEq>(old: &PerAxis<T>, axes: &[Axis],
     list
 }
 
+/// The axis tags by which a component location or a curve may not go on the axes `to`: of `axes`, with their places, those that do not
+/// carry over (`from` is the place in `axes` of each of `to`), and those only `to` has. A location left over on such a one would start to
+/// count there.
+pub(crate) fn tags_left<'a>(axes: &'a [Axis], to: &'a [Axis], from: &[Option<usize>]) -> Vec<(&'a str, Option<usize>)> {
+    let gone = axes.iter().enumerate().filter(|(i, _)| !from.contains(&Some(*i))).map(|(i, axis)| (axis.tag.as_str(), Some(i)));
+    let new = to.iter().filter(|a| axes.iter().all(|o| o.tag != a.tag)).map(|axis| (axis.tag.as_str(), None));
+    gone.chain(new).collect()
+}
+
+/// Whether a component of `layer` is drawn away from `own`, the place of the layer's master, on an axis of `tags`.
+fn drawn_elsewhere(layer: &Layer, tags: &[(&str, Option<usize>)], own: &[f64]) -> bool {
+    layer.shapes.iter().any(|shape| {
+        let Shape::Component(c) = shape else { return false };
+        let Some(at) = c.location() else { return false };
+        tags.iter().any(|(tag, i)| i.is_some_and(|i| at.get(*tag).is_some_and(|v| (v - design_value(own, i)).abs() > SAME_COORDINATE)))
+    })
+}
+
+/// Takes what the component locations and interpolation curves of `layer` say of the axes `tags` ([`tags_left`]) out of it. Whether it is
+/// drawn otherwise for it: a component was drawn away from `own`, the place of the layer's master, or a node had a curve.
+pub(crate) fn drop_tags(layer: &mut Layer, tags: &[(&str, Option<usize>)], own: &[f64]) -> bool {
+    let curved = |shape: &Shape| {
+        let Shape::Path(path) = shape else { return false };
+        path.nodes.iter().any(|n| tags.iter().any(|(tag, i)| i.is_some() && n.info.hoi.get(tag).is_some()))
+    };
+    let lost = drawn_elsewhere(layer, tags, own) || layer.shapes.iter().any(curved);
+    for (tag, _) in tags {
+        edit_layer(layer, TagEdit::Remove { tag });
+    }
+    lost
+}
+
 /// `font` with what its layers say on its own axes said on `axes`, where its master sits at
 /// `location`. A layer that sits, or applies, somewhere on an axis that does not carry over becomes a
 /// backup layer.
@@ -178,7 +224,6 @@ pub(super) fn fit(font: &Font, axes: &[Axis], location: &[f64]) -> Fitted {
         .zip(location)
         .map(|(axis, at)| font.axes.iter().position(|a| a.tag == axis.tag).filter(|&i| (design_value(&own, i) - at).abs() <= SAME_COORDINATE))
         .collect();
-    let carries = |i: usize| from.contains(&Some(i));
 
     let mut set_aside = 0usize;
     for gi in 0..out.glyphs.len() {
@@ -201,22 +246,8 @@ pub(super) fn fit(font: &Font, axes: &[Axis], location: &[f64]) -> Fitted {
         }
     }
 
-    let mut tags: Vec<(&str, Option<usize>)> = Vec::new();
-    for (i, axis) in font.axes.iter().enumerate().filter(|(i, _)| !carries(*i)) {
-        tags.push((&axis.tag, Some(i)));
-    }
-    // A location left over on an axis the font does not have starts to count on a new one.
-    for axis in axes.iter().filter(|a| font.axes.iter().all(|o| o.tag != a.tag)) {
-        tags.push((&axis.tag, None));
-    }
-    let elsewhere = |layer: &Layer| {
-        layer.shapes.iter().any(|shape| {
-            let Shape::Component(c) = shape else { return false };
-            let Some(at) = c.location() else { return false };
-            tags.iter().any(|(tag, i)| i.is_some_and(|i| at.get(*tag).is_some_and(|v| (v - design_value(&own, i)).abs() > SAME_COORDINATE)))
-        })
-    };
-    let moved_components = out.glyphs.iter().flat_map(|g| g.layers.iter()).filter(|l| elsewhere(l)).count();
+    let tags = tags_left(&font.axes, axes, &from);
+    let moved_components = out.glyphs.iter().flat_map(|g| g.layers.iter()).filter(|l| drawn_elsewhere(l, &tags, &own)).count();
     for (tag, _) in &tags {
         edit_glyphs(&mut out, TagEdit::Remove { tag });
     }
