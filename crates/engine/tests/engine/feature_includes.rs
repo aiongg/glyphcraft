@@ -130,6 +130,24 @@ fn an_include_outside_the_folder_that_may_be_read_is_neither_shown_nor_written()
     std::fs::remove_dir_all(dir.parent().unwrap()).unwrap();
 }
 
+/// A text changed while its file might be read waits for it still: what became of the file since is not told.
+#[test]
+fn a_request_does_not_learn_whether_a_file_it_may_not_read_changed() {
+    let (mut s, dir) = including("includes-untold", "../secret.fea");
+    let secret = dir.parent().unwrap().join("secret.fea");
+    std::fs::write(&secret, "sub a by b;\n").unwrap();
+    run(&mut s, "font.features.setIncluded", json!({"include": "../secret.fea", "code": "sub b by a;\n"}));
+    let roots = AutomationRoots::new(Some(&dir), Some(&dir)).unwrap().unwrap();
+    let mut asked = || confine(Some(&roots), || run(&mut s, "file.questions", json!({"command": "file.save"}))["questions"][0]["includes"].clone());
+    let before = asked();
+    assert_eq!(before.as_array().map(Vec::len), Some(1), "{before}");
+    std::fs::write(&secret, "# another program\n").unwrap();
+    assert_eq!(asked(), before);
+    std::fs::remove_file(&secret).unwrap();
+    assert_eq!(asked(), before);
+    std::fs::remove_dir_all(dir.parent().unwrap()).unwrap();
+}
+
 #[test]
 fn a_save_into_another_folder_takes_the_files_along_as_changed() {
     let (mut s, dir) = including("includes-along", "parts/all.fea");
