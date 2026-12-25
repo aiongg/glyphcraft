@@ -447,6 +447,39 @@ fn remembered_nodes_follow_the_glyph() {
     assert_eq!(remembered(&app), None);
 }
 
+/// A glyph keeps its nodes under another name, and Undo of the step before that has them under the old one.
+#[test]
+fn nodes_stay_selected_when_their_glyph_gets_another_name() {
+    let mut app = edit_app();
+    shell(&mut app, "selection.set", json!({"points": [[0, 2]]}));
+    run(&mut app, "glyph.rename", json!({"glyph": "A", "newName": "A.round", "updateInfo": false}));
+    assert_eq!((app.view.selected().target().unwrap().glyph.as_str(), selection(&app)), ("A.round", json!({"points": [[0, 2]]})));
+    run(&mut app, "edit.undo", json!({}));
+    assert_eq!((app.view.selected().target().unwrap().glyph.as_str(), selection(&app)), ("A", json!({"points": [[0, 2]]})));
+}
+
+/// A drag that is open when another glyph is shown ends without a change, and nothing of it is selected there, also when the tool
+/// takes it back only then.
+#[test]
+fn a_drag_ends_with_its_glyph() {
+    let mut app = edit_app();
+    shell(&mut app, "selection.set", json!({"points": [[0, 1]]}));
+    let before = layer(&app);
+    let delete = CommandRef::with_params("edit.delete", json!({"glyph": "A", "points": [[0, 1]]}));
+    for cancels in [false, true] {
+        app.apply_msg(Msg::Preview(Preview::Begin("drag".into()))).unwrap();
+        app.apply_msg(Msg::Preview(Preview::Update(delete.clone()))).unwrap();
+        app.apply_msg(Msg::View(ViewMsg::SelectGlyph("B".into()))).unwrap();
+        if cancels {
+            app.apply_msg(Msg::Preview(Preview::Cancel)).unwrap();
+        }
+        app.drain();
+        assert_eq!((app.session.interaction(), layer(&app), selection(&app)), (None, before.clone(), json!({})), "{cancels}");
+        show_glyph(&mut app, "A");
+        shell(&mut app, "selection.set", json!({"points": [[0, 1]]}));
+    }
+}
+
 fn press_and_release(app: &mut GlyphCraftApp, x: f64, y: f64) {
     pointer(app, json!([{"kind": "move", "x": x, "y": y}, {"kind": "down", "x": x, "y": y}, {"kind": "up", "x": x, "y": y}]));
 }

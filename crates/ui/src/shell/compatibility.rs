@@ -126,6 +126,27 @@ mod tests {
         assert!(checks.contains(&("edit.keepLayerSelectionInSync", true)), "the Edit menu row is checked");
     }
 
+    /// A master that is taken out and brought back has its nodes selected again, whether the window hears of each or of both at once.
+    #[test]
+    fn nodes_are_selected_again_when_their_master_comes_back() {
+        for one_by_one in [true, false] {
+            let mut app = two_masters();
+            select_then_switch(&mut app, "n");
+            app.select(glyphcraft_tools::Selection::from_items([glyphcraft_tools::Item::Point(0, 2)]));
+            app.drain();
+            let count = |app: &GlyphCraftApp| app.view.selected().selection.points.len();
+            assert_eq!(count(&app), 1);
+            app.session.execute("font.master.remove", &json!({"masters": [1]})).unwrap();
+            if one_by_one {
+                app.drain();
+                assert_eq!(count(&app), 0);
+            }
+            app.session.execute("edit.undo", &json!({})).unwrap();
+            app.drain();
+            assert_eq!(app.view.selected().selection.points.iter().copied().collect::<Vec<_>>(), [(0, 2)], "{one_by_one}");
+        }
+    }
+
     /// The selection also moves to an intermediate layer and between the layers of one alternate set, not from a master
     /// layer to an alternate one.
     #[test]

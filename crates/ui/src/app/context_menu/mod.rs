@@ -477,7 +477,7 @@ pub fn open_canvas(app: &mut GlyphCraftApp, at: Point, space: Space) -> Result<(
         return open_on_text(app, screen, pos);
     }
     if apply::pick_knob(app, pos) {
-        app.tools.refresh();
+        app.tools.refresh(app.view.selected());
         let glyph = scene_glyph(app).ok_or("no glyph is being edited")?;
         let sections = sections(app, &[HOI, CANVAS]);
         let target = tools::target(&app.session, &app.view);
@@ -508,7 +508,7 @@ pub fn open_canvas(app: &mut GlyphCraftApp, at: Point, space: Space) -> Result<(
     {
         app.select(Selection::from_items(h.items()));
     }
-    app.tools.refresh();
+    app.tools.refresh(app.view.selected());
     let (glyph, kinds) = {
         let (scene, selection) = scene_of(app).ok_or("no glyph is being edited")?;
         let kinds = if hint.is_some() {

@@ -32,7 +32,7 @@ fn finish(app: &mut GlyphCraftApp, errors: Vec<String>) -> Value {
         app.status = last.clone();
     }
     apply::sync(app);
-    app.tools.refresh();
+    app.tools.refresh(app.view.selected());
     app.project();
     json!({
         "tool": app.tools.toolbox.active_id(),

@@ -214,7 +214,7 @@ pub fn select(app: &mut GlyphCraftApp) {
         selected.selection = Selection::new();
         selected.image = true;
     });
-    app.tools.refresh();
+    app.tools.refresh(app.view.selected());
 }
 
 /// Takes in decoded files, drops a selection that no longer applies and works out what the image layers paint. Runs
@@ -224,7 +224,7 @@ pub fn refresh(app: &mut GlyphCraftApp) {
     app.images.files.collect();
     let keep = app.view.selected().image && app.view.selected().selection.is_empty() && current(app).is_some_and(|(_, geom, on)| on && !geom.locked);
     if app.view.selected().image && !keep {
-        app.tools.drop_image();
+        tools::apply::drop_image(app);
     }
     let painted = painted(app);
     if app.tools.view.images != painted {

@@ -193,11 +193,16 @@ pub(crate) fn take_up(app: &mut GlyphCraftApp) {
             target = super::target(&app.session, &app.view);
         }
     }
-    if !super::belongs_to(&app.view, app.view.selected(), target.as_ref()) {
+    if !other_tabs_show(app) && !super::belongs_to(&app.view, app.view.selected(), target.as_ref()) {
         // Only a change that is still open shows another drawing than the state is in, which goes there with what is selected.
         app.tab(tabs::selects(None, Selected::default(), false));
     }
     finish(app, left, elsewhere);
+}
+
+/// Whether the tabs of another font show than the one in use: what is selected in them is not for the tools now.
+fn other_tabs_show(app: &GlyphCraftApp) -> bool {
+    app.view.tab_views.document().is_some_and(|shown| app.session.active().is_none_or(|doc| doc.id != shown))
 }
 
 /// In the live tab, which was `was`, another drawing may be edited now: the nodes that were selected are remembered for theirs, and
@@ -289,6 +294,9 @@ pub fn sync(app: &mut GlyphCraftApp) {
         // The interaction ended elsewhere: the gesture ends, and [`follow`] brings back what was selected when it began.
         let _ = app.tools.toolbox.cancel();
         app.tools.before = None;
+    }
+    if other_tabs_show(app) {
+        return;
     }
     let mut selected = in_line(app);
     let revision = glyphcraft_editing::selection::revision(&app.session);

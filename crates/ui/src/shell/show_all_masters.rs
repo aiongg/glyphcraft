@@ -146,7 +146,7 @@ mod tests {
     }
 
     fn active(app: &GlyphCraftApp) -> String {
-        app.tools.target().unwrap().layer.clone()
+        app.view.selected().target().unwrap().layer.clone()
     }
 
     #[test]
