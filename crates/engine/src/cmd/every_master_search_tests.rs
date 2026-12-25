@@ -261,8 +261,7 @@ fn paired(a: &Layer, b: &Layer, turned: bool) -> bool {
 
 /// How far the nodes at the same places of two drawings are from each other, at most.
 fn distance(a: &Layer, b: &Layer) -> f64 {
-    let paths = |layer: &Layer| layer.shapes.iter().filter_map(|shape| if let Shape::Path(path) = shape { Some(path.clone()) } else { None });
-    let pairs = paths(a).zip(paths(b));
+    let pairs = (0..a.shapes.len()).filter_map(|at| Some((path_at(a, at)?, path_at(b, at)?)));
     let far = pairs.map(|(a, b)| a.from_start().zip(b.from_start()).map(|(a, b)| a.point().distance(b.point())).fold(0.0, f64::max));
     far.fold(0.0, f64::max)
 }
@@ -277,11 +276,7 @@ fn locked(shape: &Shape) -> bool {
 
 /// Runs `case` and checks what holds for each. Whether it changed something, or what is wrong, a word for it first.
 fn check(s: &mut Session, case: &Case) -> std::result::Result<bool, String> {
-    s.edit("Case", |font| {
-        *font = Font::clone(&case.font);
-        Ok(())
-    })
-    .unwrap();
+    put_font(s, &case.font).unwrap();
     let before = Arc::clone(&s.doc().unwrap().font);
     let undo = undo_steps(s);
     let steps: Vec<Value> = case.steps.iter().map(|(id, params)| json!({"command": id, "params": params})).collect();
@@ -447,7 +442,7 @@ fn alone(
     let each_way = EACH_WAY.contains(&id);
     let glyphs = case.glyphs.iter().filter_map(|name| before.glyph(name));
     let plain = |glyph: &Glyph| glyph.layers.iter().all(|l| l.info.hints.is_empty() && !l.shapes.iter().any(locked)) && !glyph.info.locked;
-    if !(each_way || REPEATED.contains(&id)) || !glyphs.clone().all(plain) {
+    if !(each_way || REPEATED.contains(&id)) || !glyphs.clone().all(|glyph| plain(glyph)) {
         return Ok(());
     }
     for glyph in glyphs {
@@ -460,11 +455,7 @@ fn alone(
             if skipped.contains(&(name.to_string(), was.id.clone())) {
                 continue;
             }
-            s.edit("Case", |font| {
-                *font = Font::clone(before);
-                Ok(())
-            })
-            .unwrap();
+            put_font(s, &Arc::new(before.clone())).unwrap();
             let mut params = params.clone();
             params.insert("layer".into(), json!(was.id));
             let ran = s.execute(id, &Value::Object(params)).is_ok();
@@ -477,11 +468,7 @@ fn alone(
         }
     }
     if each_way {
-        s.edit("Case", |font| {
-            *font = Font::clone(after);
-            Ok(())
-        })
-        .unwrap();
+        put_font(s, &Arc::new(after.clone())).unwrap();
         let first = Arc::clone(&s.doc().unwrap().font);
         s.execute("command.batch", &json!({"steps": [{"command": id, "params": params}], "everyMaster": true})).unwrap();
         if !s.font().unwrap().same_as(&first) {
