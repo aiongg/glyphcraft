@@ -262,7 +262,12 @@ pub(super) fn remember(s: &mut Session, tab: Tab, mut set: Map<String, Value>) -
         Some(path) => {
             let mut items = match entries(s) {
                 Ok(items) => items,
-                Err(e) => return Some(format!("the export settings were not kept: {e}")),
+                Err(e) => {
+                    return Some(format!(
+                        "the export settings were not kept: {e}. To keep them again, close the app and remove `{}` from config.toml in the settings folder",
+                        Reserved::ExportSettings.id()
+                    ));
+                }
             };
             let own = items.iter().position(|item| item.get("path").and_then(Value::as_str) == Some(path.as_str()));
             let mut entry = match own.map(|at| items.remove(at)) {

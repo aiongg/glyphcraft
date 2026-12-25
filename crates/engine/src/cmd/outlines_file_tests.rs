@@ -422,3 +422,29 @@ fn a_refused_output_leaves_the_others_unwritten() {
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Two names a command makes up may not differ only in case: some file systems have one file for both. Files written in
+/// place are there under both names.
+#[test]
+fn outputs_whose_names_differ_only_in_case_are_refused() {
+    let dir = scratch("case");
+    let s = drawn();
+    let ttf = glyphcraft_compile::compile_ttf(s.font().unwrap(), &glyphcraft_compile::Options::default()).unwrap();
+    let mut session = Session::new();
+    let (one, two, out) = (dir.join("one"), dir.join("two"), dir.join("out"));
+    let inputs = [one.join("Demo-Bold.ttf"), two.join("Demo-bold.ttf")];
+    for input in &inputs {
+        std::fs::create_dir_all(input.parent().unwrap()).unwrap();
+        std::fs::write(input, &ttf.bytes).unwrap();
+    }
+    let error = session.execute("outlines.decompose", &json!({"inputs": inputs, "outputDir": out})).unwrap_err().to_string();
+    assert!(error.contains("would both be written to"), "{error}");
+    assert!(!out.exists());
+
+    let beside = one.join("Demo-bold.ttf");
+    if !beside.exists() {
+        std::fs::write(&beside, &ttf.bytes).unwrap();
+        session.execute("outlines.decompose", &json!({"inputs": [inputs[0], beside], "inPlace": true})).unwrap();
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}

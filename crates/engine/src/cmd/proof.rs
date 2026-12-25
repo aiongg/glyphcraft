@@ -773,7 +773,7 @@ fn write_made(p: &Params<'_>, made: Vec<Made>, extra: &Extras, log: &[String], r
         if read.contains(&place) {
             return Err(p.bad(format!("{} is a file the proof reads: choose another output", path.display())));
         }
-        if !seen.insert(place) {
+        if !seen.insert(file_io::output_key(path, false)) {
             return Err(p.bad(format!("two files would both be written to {}: give `outputDir` or distinct file names", path.display())));
         }
         file_io::check_output(path, req)?;

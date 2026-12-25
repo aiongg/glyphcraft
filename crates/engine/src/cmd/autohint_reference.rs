@@ -12,7 +12,8 @@
 //! do not match across the fonts is hinted in none and listed under `skipped`.
 //!
 //! Each font is read as a source and hinted on its default master. Every font is read and hinted
-//! before the first is written, and the outputs are checked first, so a refusal writes nothing.
+//! before the first is written, and the outputs are checked first, so a refusal writes nothing. A write
+//! that fails takes back those before it.
 
 use std::collections::{BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
@@ -111,9 +112,7 @@ fn run(_: &mut Session, v: &Value) -> Result<Value> {
         files.push(file);
     }
     if !dry_run {
-        for member in &mut members {
-            write_member(member, write_layer)?;
-        }
+        file_io::write_together(|| members.iter_mut().try_for_each(|member| write_member(member, write_layer)))?;
     }
     Ok(json!({"written": !dry_run, "files": files, "warnings": warnings}))
 }
@@ -157,7 +156,7 @@ fn output_paths(p: &Params<'_>, reference: &Path, fonts: &[PathBuf]) -> Result<V
     let mut taken = HashSet::new();
     for (i, o) in out.iter().enumerate() {
         let resolved = file_io::resolved(o);
-        if !taken.insert(resolved.clone()) {
+        if !taken.insert(file_io::output_key(o, in_place)) {
             return Err(p.bad(format!("{} is the output of two fonts", o.display())));
         }
         if let Some(j) = inputs.iter().position(|x| *x == resolved).filter(|j| *j != i) {
@@ -397,6 +396,8 @@ fn font_has(fonts: &[&Font], i: usize, name: &str) -> bool {
 
 /// Saves a member's document to its output: over its own file when that is where it came from.
 fn write_member(member: &mut Member, layer: Option<&str>) -> Result<()> {
+    // Before its folder is made: this notes what a failure has to put back.
+    glyphcraft_format::output::check_clobber(&member.output)?;
     if let Some(dir) = member.output.parent().filter(|d| !d.as_os_str().is_empty() && !d.exists()) {
         file_io::check_write(dir)?;
         glyphcraft_format::output::create_dir_all(dir).map_err(|e| EngineError::Io(format!("cannot create {}: {e}", dir.display())))?;

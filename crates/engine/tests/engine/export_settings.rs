@@ -138,10 +138,11 @@ fn an_export_leaves_kept_settings_it_cannot_read_in_the_file() {
     assert_eq!((&kept["otf"]["outlines"], &kept["variable"]), (&json!("cff"), &Value::Null), "{kept}");
     assert_eq!(kept["problems"].as_array().unwrap().len(), 2, "{kept}");
 
-    // A value that is no list is not replaced either, and the export says that it kept nothing.
+    // A value that is no list is not replaced either, and the export says that it kept nothing and what to do.
     let other = json!({"version": 2});
     s.settings_mut().set_reserved(Reserved::ExportSettings, &other).unwrap();
     let r = run(&mut s, "file.exportStatic", json!({"destination": dir.join("again"), "timestamp": 0}));
-    assert!(r["warnings"].to_string().contains("were not kept"), "{r}");
+    let warnings = r["warnings"].to_string();
+    assert!(warnings.contains("were not kept") && warnings.contains("remove `export.keptSettings` from config.toml"), "{r}");
     assert_eq!(s.settings().reserved::<Value>(Reserved::ExportSettings).unwrap(), Some(other));
 }
