@@ -301,7 +301,7 @@ fn check_outputs(parsed: &Parsed, action: &str) -> Outcome {
 }
 
 /// Prints result rows: one JSON line each, or with `list` the names of the changed glyphs, after
-/// their input when there are several, and notes of how many locked glyphs, paths and components of a source were left as
+/// their input when there are several, and notes of how many locked glyphs and components of a source were left as
 /// they are.
 fn print_rows(rows: &[&Value], list: bool, several: bool) -> Outcome {
     for r in rows {
@@ -316,10 +316,8 @@ fn print_rows(rows: &[&Value], list: bool, several: bool) -> Outcome {
         // A compiled font has no locks; its `skipped` lists other things.
         let source = r.get("kind").and_then(Value::as_str) == Some("source");
         let left = r.get("skipped").and_then(Value::as_array).filter(|_| source).into_iter().flatten();
-        let (components, others): (Vec<&Value>, Vec<&Value>) = left.partition(|entry| entry.get("component").is_some());
-        // Of a layer whose paths are all locked only the layer is named.
-        let (paths, glyphs): (Vec<&Value>, Vec<&Value>) = others.into_iter().partition(|entry| entry.get("layer").is_some());
-        for (count, what) in [(glyphs.len(), "glyphs"), (paths.len(), "paths"), (components.len(), "components")] {
+        let (components, glyphs): (Vec<&Value>, Vec<&Value>) = left.partition(|entry| entry.get("component").is_some());
+        for (count, what) in [(glyphs.len(), "glyphs"), (components.len(), "components")] {
             if count > 0 {
                 note(&format!("{input}: {count} locked {what} are left as they are"));
             }

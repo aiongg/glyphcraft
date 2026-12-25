@@ -19,7 +19,7 @@ use glyphcraft_model::{Alignment, Component, Font, Glyph, Layer, MAX_COMPONENT_D
 use glyphcraft_pathops::{OpenCorner, find_open_corners};
 use serde_json::{Value, json};
 
-use super::common::{components_by_lock, grid, only_locked_shapes};
+use super::common::{components_by_lock, grid};
 use super::keep_marks::Marks;
 use super::match_masters::compatible;
 use super::shared::MAX_LAYER_SHAPES;
@@ -72,23 +72,13 @@ fn erase_open_corners(s: &mut Session, v: &Value) -> Result<Value> {
             let shapes: Vec<usize> = if t.points.is_empty() { (0..parts.shapes.len()).collect() } else { wanted.keys().copied().collect() };
             let mut erased = 0usize;
             let mut skipped = Vec::new();
-            let mut held = Vec::new();
             for shape in shapes {
                 let Some(path) = parts.path_mut(shape) else { continue };
                 let asked = wanted.remove(&shape);
                 let (new, count, left) = erase_in_path(path, asked.as_deref(), step)?;
-                if path.info.locked {
-                    if count > 0 {
-                        held.push(shape);
-                    }
-                    continue;
-                }
                 *path = new;
                 erased += count;
                 skipped.extend(left.into_iter().map(|n| json!([shape, n])));
-            }
-            if erased == 0 && !held.is_empty() {
-                return Err(p.bad(only_locked_shapes(parts.shapes, &held)));
             }
             Ok((erased, skipped))
         })?;
