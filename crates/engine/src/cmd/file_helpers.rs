@@ -44,7 +44,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Revert Glyph",
             ["File"],
             None,
-            "{glyphs?: [names] (default: every glyph that differs from the saved file), layers?: [layer ids], points?: [[shape, node]] (with one glyph and one layer)} puts the glyphs back as they are in the saved file (for a document never saved: as it was created), as one undo step; every other unsaved change stays. Without `layers` the whole glyph is restored, and a glyph deleted since the save comes back at its saved position. With `layers` only those layers of each glyph are restored: a layer added since the save is removed, one deleted is put back, and glyphs that have none of the layers are left alone. Layers of masters added since the save stay, and those of masters deleted since are left out. An intermediate layer that comes back where another source of the glyph stands by now, as a master added since, is left out of interpolation, as glyph.setSourceActive does it, with a warning. With `points` only the places of these points go back, and whether each is smooth; refused where the shape has other points in the saved file. A named glyph the saved file lacks is refused. Glyphs added since the save are never touched. A locked glyph whose layers or metrics keys would change is skipped → {reverted: [names], unchanged: [names], skipped: [{glyph, reason}], warnings?: [string]}",
+            "{glyphs?: [names] (default: every glyph that differs from the saved file), layers?: [layer ids], points?: [[shape, node]] (with one glyph and one layer)} puts the glyphs back as they are in the saved file (for a document never saved: as it was created), as one undo step; every other unsaved change stays. Without `layers` the whole glyph is restored, and a glyph deleted since the save comes back at its saved position. With `layers` only those layers of each glyph are restored: a layer added since the save is removed, one deleted is put back, and glyphs that have none of the layers are left alone. Layers of masters added since the save stay, and those of masters deleted since are left out. An intermediate layer that comes back where another source of the glyph stands by now, as a master added since, is left out of interpolation, as glyph.setSourceActive does it, with a warning. With `points` only the places of these points go back, and whether each is smooth; refused where the shape has other points in the saved file. A named glyph the saved file lacks is refused. Glyphs added since the save are never touched. A locked glyph whose layers or metrics keys would change is skipped, and a lock set since the save stays → {reverted: [names], unchanged: [names], skipped: [{glyph, reason}], warnings?: [string]}",
             has_doc,
             revert_glyph
         )
@@ -177,12 +177,13 @@ enum Revert {
 }
 
 /// `old`, a glyph of `saved`, as `font` can hold it: without layers of masters deleted since the save, and with a layer for
-/// each master added since, the one `current` has or, for a deleted glyph, an empty one.
+/// each master added since, the one `current` has or, for a deleted glyph, an empty one. A glyph locked in `font` stays so.
 fn restored(font: &Font, saved: &Font, old: &Glyph, current: Option<&Glyph>) -> Glyph {
     let mut glyph = old.clone();
     glyph.layers.retain(|l| font.master(&l.master).is_ok());
     match current {
         Some(current) => {
+            glyph.info.locked |= current.info.locked;
             for (i, layer) in current.layers.iter().enumerate() {
                 if saved.master(&layer.master).is_err() {
                     glyph.layers.insert(i.min(glyph.layers.len()), layer.clone());
@@ -275,7 +276,7 @@ fn revert_glyph(s: &mut Session, p: &Value) -> Result<Value> {
                     unchanged.push(name.clone());
                     continue;
                 }
-                // A lock guards the drawing; the glyph's other data goes back.
+                // A lock guards the drawing; the glyph's other data goes back, all but the lock itself.
                 if current.is_some_and(|g| g.info.locked && (g.layers != glyph.layers || g.info.metrics_keys != glyph.info.metrics_keys)) {
                     skipped.push(locked_entry(name));
                     continue;
