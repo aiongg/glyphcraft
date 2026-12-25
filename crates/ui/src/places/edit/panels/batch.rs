@@ -477,6 +477,7 @@ fn space(
             step.white = Some(white);
         }
     } else {
+        let _ = row(ui, words.distance.as_str());
         amount(ui, cx.view.em(), step, words.distance.as_str(), begun, words);
     }
 

@@ -169,8 +169,8 @@ impl<'a, T: Clone + PartialEq> List<'a, T> {
         in_window(ui, opener.id.with("menu"), |ui| picked(menu.pick(ui, &entries).picked, ui))
     }
 
-    /// The values under a search. Those that begin with what is searched come first, and Enter takes the first one. It opens
-    /// at the value the list stands at.
+    /// The values under a search, in the order of [`nearness`], and Enter takes the first one. It opens at the value the list
+    /// stands at.
     fn found(&self, ui: &mut Ui, opener: &Response, chosen: Option<usize>) -> Option<usize> {
         if ui.is_sizing_pass() {
             return None;
@@ -187,13 +187,14 @@ impl<'a, T: Clone + PartialEq> List<'a, T> {
         let mut open = false;
         let rows = |ui: &mut Ui, find: &str| {
             open = true;
-            let find = find.trim().to_lowercase();
+            let typed = find.trim();
+            let find = typed.to_lowercase();
             let rank = |choice: &Choice<T>| {
                 let words = choice.words.to_lowercase();
                 let english = || super::super::key(ui, &choice.words).to_lowercase().contains(&find);
-                (words.contains(&find) || choice.note.to_lowercase().contains(&find) || english()).then(|| !words.starts_with(&find))
+                (words.contains(&find) || choice.note.to_lowercase().contains(&find) || english()).then(|| nearness(&choice.words, typed))
             };
-            let mut some: Vec<(bool, usize, &Choice<T>)> =
+            let mut some: Vec<(u8, usize, &Choice<T>)> =
                 self.choices.iter().enumerate().filter_map(|(nth, choice)| Some((rank(choice)?, nth, choice))).collect();
             some.sort_by_key(|(rank, nth, _)| (*rank, *nth));
             let mut pick = if enter && !find.is_empty() { some.iter().find(|(.., choice)| !choice.off).map(|(_, nth, _)| *nth) } else { None };
@@ -226,6 +227,22 @@ impl<'a, T: Clone + PartialEq> List<'a, T> {
             FindPick::Row(nth) => Some(nth),
             FindPick::Foot(_) => None,
         }
+    }
+}
+
+/// How far `words` are from what was typed, the nearest first: the same, the same but for capitals, words that begin with it, and
+/// all others. So "a" finds the glyph a before A and AE.
+fn nearness(words: &str, typed: &str) -> u8 {
+    if words == typed {
+        return 0;
+    }
+    let (words, typed) = (words.to_lowercase(), typed.to_lowercase());
+    if words == typed {
+        1
+    } else if words.starts_with(&typed) {
+        2
+    } else {
+        3
     }
 }
 
@@ -837,12 +854,24 @@ pub fn reference(ui: &mut Ui, rect: Rect, name: &str, now: Option<usize>, off: b
 
 #[cfg(test)]
 mod tests {
-    use super::shares;
+    use super::{nearness, shares};
 
     #[test]
     fn segments_are_equal_until_one_would_be_cut() {
         assert_eq!(shares(&[20.0, 30.0], 100.0), [50.0, 50.0]);
         assert_eq!(shares(&[60.0, 20.0], 100.0), [70.0, 30.0]);
         assert_eq!(shares(&[150.0, 50.0], 100.0), [75.0, 25.0]);
+    }
+
+    #[test]
+    fn a_search_finds_the_name_as_it_was_typed_first() {
+        let sorted = |typed: &str| {
+            let mut names = ["A", "AE", "Aacute", "a", "ae", "ordfeminine.a"];
+            names.sort_by_key(|name| nearness(name, typed));
+            names
+        };
+        assert_eq!(sorted("a"), ["a", "A", "AE", "Aacute", "ae", "ordfeminine.a"]);
+        assert_eq!(sorted("ae"), ["ae", "AE", "A", "Aacute", "a", "ordfeminine.a"]);
+        assert_eq!(sorted("AE")[0], "AE");
     }
 }
