@@ -601,6 +601,8 @@ impl GlyphCraftApp {
             crate::canvas::tools::apply::sync(self);
             crate::canvas::text::sync(self);
             self.tools.refresh();
+            let spacing = crate::shell::space_center::shows(self);
+            self.space_preview.end_if_hidden(spacing);
         });
         close::after_drain(self);
         crate::shell::tabs::follow_document(self);
