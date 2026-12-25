@@ -275,12 +275,27 @@ impl ToolSession {
                 focus: self.edit.focus.take(),
             };
         }
-        if self.kept.sync(session, &mut self.edit, self.scene_options).is_some() {
-            // Another glyph, layer or side: a gesture in progress ends without touching the new one.
-            let _ = self.toolbox.cancel();
+        if let Some(before) = self.kept.sync(session, &mut self.edit, self.scene_options) {
+            let document = session.active().map(|d| d.id);
+            let elsewhere = before.target.is_some_and(|target| target.document != document);
+            // Another font, glyph, layer or side: a gesture in progress ends without touching the new one.
+            let mut left = self.toolbox.cancel();
             self.handles.reset();
             if self.before.take().is_some() && session.interaction().is_some() {
                 let _ = session.cancel();
+            }
+            // What leaving finishes, such as a contour drawn so far, goes where it was drawn: its command names the
+            // glyph and the layer, but not the document.
+            left.actions.retain(|action| matches!(action, Action::Run { .. }));
+            if elsewhere && !left.actions.is_empty() {
+                self.status = Some(crate::selection::NOT_ADDED.to_string());
+            } else if !left.actions.is_empty() {
+                // What it adds is not selected where one is now.
+                let selection = self.kept.selection.clone();
+                if let Some(error) = self.apply(session, left).pop() {
+                    self.status = Some(error);
+                }
+                self.kept.selection = selection;
             }
         }
         if self.before.is_some() && session.interaction().is_none() {
