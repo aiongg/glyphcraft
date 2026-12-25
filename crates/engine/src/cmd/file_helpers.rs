@@ -10,7 +10,10 @@ use std::sync::Arc;
 
 use glyphcraft_interp::places::Places;
 use glyphcraft_model::guide_follow::BothGuides;
-use glyphcraft_model::{Font, Glyph, GlyphTable, Layer, MAX_COORDINATE, MAX_GLYPHS, MAX_VARIATION_SEQUENCES, ModelError, Shape};
+use glyphcraft_model::strike::MAX_ALL_STRIKES_BYTES;
+use glyphcraft_model::{
+    BitmapStrike, Font, Glyph, GlyphTable, Layer, MAX_COORDINATE, MAX_GLYPHS, MAX_VARIATION_SEQUENCES, ModelError, Shape, StrikeGlyph,
+};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -44,7 +47,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Revert Glyph",
             ["File"],
             None,
-            "{glyphs?: [names] (default: every glyph that differs from the saved file), layers?: [layer ids], points?: [[shape, node]] (with one glyph and one layer)} puts the glyphs back as they are in the saved file (for a document never saved: as it was created), as one undo step; every other unsaved change stays. Without `layers` the whole glyph is restored, and a glyph deleted since the save comes back behind the glyph it follows in the saved file, or the nearest one before that which is still there. With `layers` only those layers of each glyph are restored: a layer added since the save is removed, one deleted is put back, and glyphs that have none of the layers are left alone. Layers of masters added since the save stay, and those of masters deleted since are left out. An intermediate layer that comes back where another source of the glyph stands by now, as a master added since, is left out of interpolation, as glyph.setSourceActive does it, with a warning. With `points` only the places of these points go back, and whether each is smooth; refused where the shape has other points in the saved file. A named glyph the saved file lacks is refused. Glyphs added since the save are never touched. A locked glyph whose layers or metrics keys would change is skipped → {reverted: [names], unchanged: [names], skipped: [{glyph, reason}], warnings?: [string]}",
+            "{glyphs?: [names] (default: every glyph that differs from the saved file), layers?: [layer ids], points?: [[shape, node]] (with one glyph and one layer)} puts the glyphs back as they are in the saved file (for a document never saved: as it was created), as one undo step; every other unsaved change stays. Without `layers` the whole glyph is restored, and a glyph deleted since the save comes back behind the glyph it follows in the saved file, or the nearest one before that which is still there. What went with a deleted glyph, its variation sequences, its bitmaps and the references to them, comes back too, also for a new glyph that has its name and none of these; a strike that cannot take the bitmaps is named in warnings. With `layers` only those layers of each glyph are restored: a layer added since the save is removed, one deleted is put back, and glyphs that have none of the layers are left alone. Layers of masters added since the save stay, and those of masters deleted since are left out. An intermediate layer that comes back where another source of the glyph stands by now, as a master added since, is left out of interpolation, as glyph.setSourceActive does it, with a warning. With `points` only the places of these points go back, and whether each is smooth; refused where the shape has other points in the saved file. A named glyph the saved file lacks is refused. Glyphs added since the save are never touched. A locked glyph whose layers or metrics keys would change is skipped → {reverted: [names], unchanged: [names], skipped: [{glyph, reason}], warnings?: [string]}",
             has_doc,
             revert_glyph
         )
@@ -200,20 +203,12 @@ fn restored(font: &Font, saved: &Font, old: &Glyph, current: Option<&Glyph>) -> 
 
 /// Puts the deleted glyphs `back` into `font`: each right behind the nearest glyph before it in the saved order that the
 /// font has, so that no glyph deleted or added since the save shifts it. One without such a glyph goes before the first
-/// saved glyph that is there. Their variation sequences come back with them, but for a pair that selects another glyph by now.
+/// saved glyph that is there.
 fn put_back(font: &mut Font, saved: &Font, back: Vec<Glyph>) {
     if back.is_empty() {
         return;
     }
     let mut back: HashMap<String, Glyph> = back.into_iter().map(|g| (g.name.clone(), g)).collect();
-    for sequence in saved.info.variation_sequences.iter().filter(|s| back.contains_key(&s.glyph)) {
-        let list = &font.info.variation_sequences;
-        if list.len() < MAX_VARIATION_SEQUENCES
-            && let Err(at) = list.binary_search_by_key(&(sequence.selector, sequence.base), |s| (s.selector, s.base))
-        {
-            Arc::make_mut(&mut font.info).variation_sequences.insert(at, sequence.clone());
-        }
-    }
     let mut front: Vec<Arc<Glyph>> = Vec::new();
     let mut behind: HashMap<usize, Vec<Arc<Glyph>>> = HashMap::new();
     let (mut first, mut last): (Option<usize>, Option<usize>) = (None, None);
@@ -239,6 +234,81 @@ fn put_back(font: &mut Font, saved: &Font, back: Vec<Glyph>) {
     }
     glyphs.append(&mut front);
     font.glyphs = GlyphTable::from_glyphs(glyphs);
+}
+
+/// The names `font` has a variation sequence, a bitmap or a reference to a bitmap for.
+fn named_beside_glyphs(font: &Font) -> HashSet<&str> {
+    let strikes = font.bitmap_strikes.iter().flat_map(|s| &s.glyphs);
+    let bitmaps = strikes.flat_map(|g| std::iter::once(g.glyph.as_str()).chain(g.references.iter().map(|r| r.glyph.as_str())));
+    font.info.variation_sequences.iter().map(|s| s.glyph.as_str()).chain(bitmaps).collect()
+}
+
+/// Gives the glyphs `names`, which are as in `saved` again, what [`Font::forget_glyphs`] took when they were removed: their
+/// variation sequences, but for a pair that selects another glyph by now, their bitmaps, and the references to these in
+/// the bitmaps of other glyphs that are otherwise as saved. Answers the strikes that cannot take the bitmaps, by size.
+fn bring_along(font: &mut Font, saved: &Font, names: &HashSet<String>) -> Vec<String> {
+    for sequence in saved.info.variation_sequences.iter().filter(|s| names.contains(&s.glyph)) {
+        let list = &font.info.variation_sequences;
+        if list.len() < MAX_VARIATION_SEQUENCES
+            && let Err(at) = list.binary_search_by_key(&(sequence.selector, sequence.base), |s| (s.selector, s.base))
+        {
+            Arc::make_mut(&mut font.info).variation_sequences.insert(at, sequence.clone());
+        }
+    }
+    let mut full = Vec::new();
+    for old in saved.bitmap_strikes.iter() {
+        // A font has one strike of a size and depth; one deleted since the save stays deleted.
+        let Some(at) = font.bitmap_strikes.iter().position(|s| (s.ppem, s.depth) == (old.ppem, old.depth)) else { continue };
+        let Some(next) = font.bitmap_strikes.get(at).and_then(|now| with_bitmaps(now, old, names)) else { continue };
+        let others = font.bitmap_strikes.iter().enumerate().filter(|(i, _)| *i != at);
+        let bytes = others.fold(next.bytes(), |n, (_, s)| n.saturating_add(s.bytes()));
+        // What was drawn since can leave no room, or make a loop of references.
+        if bytes > MAX_ALL_STRIKES_BYTES || next.check().is_err() {
+            full.push(old.label());
+        } else if let Some(slot) = Arc::make_mut(&mut font.bitmap_strikes).get_mut(at) {
+            *slot = next;
+        }
+    }
+    full
+}
+
+/// `now` with the bitmaps `old`, the saved strike, has for `names`, each behind the one it follows there, and with the
+/// references to them. `None` when `old` has neither.
+fn with_bitmaps(now: &BitmapStrike, old: &BitmapStrike, names: &HashSet<String>) -> Option<BitmapStrike> {
+    if !old.glyphs.iter().any(|g| names.contains(&g.glyph) || g.references.iter().any(|r| names.contains(&r.glyph))) {
+        return None;
+    }
+    let place: HashMap<&str, usize> = now.glyphs.iter().enumerate().map(|(i, g)| (g.glyph.as_str(), i)).collect();
+    let had: HashSet<&str> = old.glyphs.iter().map(|g| g.glyph.as_str()).collect();
+    // A reference to another bitmap deleted since is left out.
+    let there = |name: &str| place.contains_key(name) || !had.contains(name);
+    let mut next = now.clone();
+    let mut front = Vec::new();
+    let mut behind: HashMap<usize, Vec<StrikeGlyph>> = HashMap::new();
+    let mut last = None;
+    for g in &old.glyphs {
+        let mut whole = g.clone();
+        whole.references.retain(|r| names.contains(&r.glyph) || there(&r.glyph));
+        if let Some(&at) = place.get(g.glyph.as_str()) {
+            last = Some(at);
+            let mut cut = whole.clone();
+            cut.references.retain(|r| !names.contains(&r.glyph));
+            if let Some(slot) = next.glyphs.get_mut(at).filter(|slot| **slot == cut) {
+                *slot = whole;
+            }
+        } else if names.contains(&g.glyph) {
+            match last {
+                Some(at) => behind.entry(at).or_default().push(whole),
+                None => front.push(whole),
+            }
+        }
+    }
+    for (i, g) in std::mem::take(&mut next.glyphs).into_iter().enumerate() {
+        front.push(g);
+        front.extend(behind.remove(&i).unwrap_or_default());
+    }
+    next.glyphs = front;
+    Some(next)
 }
 
 /// The layers `glyph` has as `old`, a glyph of the saved font, keep their components where they are there.
@@ -301,6 +371,8 @@ fn revert_glyph(s: &mut Session, p: &Value) -> Result<Value> {
     let mut unchanged = Vec::new();
     let mut skipped = Vec::new();
     let mut any_layer = false;
+    // A glyph that is there may be a new one with the name of a removed one: nothing that goes with a glyph names it then.
+    let (named, named_when_saved) = (named_beside_glyphs(font), named_beside_glyphs(&saved));
     for name in &names {
         let Some(old) = saved.glyph(name) else { continue };
         let current = font.glyph(name);
@@ -314,7 +386,7 @@ fn revert_glyph(s: &mut Session, p: &Value) -> Result<Value> {
                     placed_as_saved(&mut copies, old, &mut glyph);
                     unchanged_now = same(&glyph);
                 }
-                if unchanged_now {
+                if unchanged_now && (named.contains(name.as_str()) || !named_when_saved.contains(name.as_str())) {
                     unchanged.push(name.clone());
                     continue;
                 }
@@ -393,6 +465,14 @@ fn revert_glyph(s: &mut Session, p: &Value) -> Result<Value> {
         return Err(p.bad(format!("none of the glyphs has the layers {ids:?}, in the document or in the saved file")));
     }
 
+    let along: HashSet<String> = plan
+        .iter()
+        .filter_map(|r| match r {
+            Revert::Whole { glyph, deleted } if *deleted || !named.contains(glyph.name.as_str()) => Some(glyph.name.clone()),
+            _ => None,
+        })
+        .collect();
+    let mut no_bitmaps = Vec::new();
     if !plan.is_empty() {
         s.edit("Revert Glyph", |font| {
             let before = font.clone();
@@ -408,12 +488,20 @@ fn revert_glyph(s: &mut Session, p: &Value) -> Result<Value> {
                 }
             }
             put_back(font, &saved, back);
+            no_bitmaps = bring_along(font, &saved, &along);
             keep_all_own_values(p.command(), font, &before, &Along::Version(&Version::of_same(&saved)))
         })?;
     }
     let mut out = json!({"reverted": reverted, "unchanged": unchanged, "skipped": skipped});
-    if let (Some(warning), Some(o)) = (left_out(&crowded), out.as_object_mut()) {
-        o.insert("warnings".into(), json!([warning]));
+    let mut warnings: Vec<String> = left_out(&crowded).into_iter().collect();
+    if !no_bitmaps.is_empty() {
+        warnings.push(format!(
+            "the bitmaps of the reverted glyphs do not fit into the strikes {} as they are now: they did not come back",
+            no_bitmaps.join(", ")
+        ));
+    }
+    if let (false, Some(o)) = (warnings.is_empty(), out.as_object_mut()) {
+        o.insert("warnings".into(), json!(warnings));
     }
     Ok(out)
 }

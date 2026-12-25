@@ -210,7 +210,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Interpolate Fonts…",
             ["Font"],
             None,
-            "{a: document title | path, b: document title | path, amount: percent (-100000..100000)} opens a new font between, or beyond, two single-master fonts: 0 gives a, 100 gives b, 50 the midpoint, values below 0 or above 100 extrapolate. Both fonts need the same units per em and the same glyphs, and each glyph the same shapes in the same order (paths with the same node count, node types and closedness; components of the same glyph) and the same anchors; the first difference is reported and nothing opens. Widths, nodes, component placements, anchors, the master's metrics, stems and zones, and the kerning interpolate; each glyph's other layers (backups, intermediate, alternate and color layers) are left out of the new font, and warnings names those of a; everything else is copied from a → {title, glyphs, amount, warnings?: [text]}",
+            "{a: document title | path, b: document title | path, amount: percent (-100000..100000)} opens a new font between, or beyond, two single-master fonts: 0 gives a, 100 gives b, 50 the midpoint, values below 0 or above 100 extrapolate. Both fonts need the same units per em and the same glyphs, and each glyph the same shapes in the same order (paths with the same node count, node types and closedness; components of the same glyph) and the same anchors; the first difference is reported and nothing opens. Widths, nodes, component placements, anchors, the master's metrics, stems and zones, and the kerning interpolate; each glyph's other layers (backups, intermediate, alternate and color layers) are left out of the new font, and warnings names those of each font; everything else is copied from a → {title, glyphs, amount, warnings?: [text]}",
             always,
             interpolate
         )
@@ -376,14 +376,17 @@ fn interpolate(s: &mut Session, v: &Value) -> Result<Value> {
     s.add_document(font, None)?;
     let title = s.doc()?.title.clone();
     let mut out = json!({"title": title, "glyphs": glyphs, "amount": amount});
-    if let (Some(warning), Some(o)) = (other_layers(&a), out.as_object_mut()) {
-        o.insert("warnings".into(), json!([warning]));
+    // A font interpolated with itself is named once.
+    let fonts = [(&a, "first"), (&b, "second")].into_iter().take(if Arc::ptr_eq(&a, &b) { 1 } else { 2 });
+    let warnings: Vec<String> = fonts.filter_map(|(font, which)| other_layers(font, which)).collect();
+    if let (false, Some(o)) = (warnings.is_empty(), out.as_object_mut()) {
+        o.insert("warnings".into(), json!(warnings));
     }
     Ok(out)
 }
 
-/// What the new font lacks of `font`, the first one: its layers beside the master layers, by glyph. `None` when it has none.
-fn other_layers(font: &Font) -> Option<String> {
+/// What the new font lacks of `font`, the `which` one: its layers beside the master layers, by glyph. `None` when it has none.
+fn other_layers(font: &Font, which: &str) -> Option<String> {
     let title = |l: &Layer| match l.info.name.as_deref().map(str::trim) {
         Some(name) if !name.is_empty() => name.to_string(),
         _ => special_label(font, l).unwrap_or_else(|| "a layer without a name".into()),
@@ -413,7 +416,7 @@ fn other_layers(font: &Font) -> Option<String> {
         named.push("…".into());
     }
     let layers = if count == 1 { "1 layer".to_string() } else { format!("{count} layers") };
-    Some(format!("the new font has the master layers alone; {layers} of the first font left out: {}", named.join(", ")))
+    Some(format!("the new font has the master layers alone; {layers} of the {which} font left out: {}", named.join(", ")))
 }
 
 /// Interpolates numbers at `t` and remembers the first result that is not a usable coordinate.

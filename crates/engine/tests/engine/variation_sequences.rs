@@ -4,6 +4,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use glyphcraft_engine::Session;
 use serde_json::{Value, json};
@@ -121,6 +122,54 @@ fn sequences_go_with_their_glyph_and_come_back_with_it() {
     run(&mut s, "glyph.removeGlyph", json!({"glyphs": ["a.alt"]}));
     run(&mut s, "file.revertGlyph", json!({"glyphs": ["a.alt"]}));
     assert_eq!(named(&s), ["a.alt", "zero"]);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// Also where a new glyph has the name by now. What another glyph's bitmap became since stays.
+#[test]
+fn revert_glyph_brings_back_the_sequences_and_bitmaps_of_a_removed_glyph() {
+    use glyphcraft_engine::model::{BitmapReference, BitmapStrike, StrikeGlyph};
+    let dir = temp("bitmaps");
+    let mut s = session();
+    run(&mut s, "font.variationSequences.add", json!({"base": "0061", "selector": "FE00", "glyph": "a.alt"}));
+    s.edit("bitmaps", |font| {
+        let mut strike = BitmapStrike::new(12, 1);
+        strike.glyphs = ["a", "a.alt", "zero"].map(|name| StrikeGlyph::empty(name, 6)).to_vec();
+        for i in [0, 2] {
+            strike.glyphs[i].references.push(BitmapReference { glyph: "a.alt".into(), x: 1, y: 0 });
+        }
+        font.bitmap_strikes = Arc::new(vec![strike]);
+        Ok(())
+    })
+    .unwrap();
+    run(&mut s, "file.saveAs", json!({"path": dir.join("Bitmaps.glyphcraft")}));
+    let (sequences, strikes) = (s.font().unwrap().info.variation_sequences.clone(), s.font().unwrap().bitmap_strikes.clone());
+    assert_eq!((sequences.len(), strikes.len()), (1, 1));
+
+    for new in [None, Some(0), Some(321)] {
+        run(&mut s, "glyph.removeGlyph", json!({"glyphs": ["a.alt"]}));
+        assert_eq!(s.font().unwrap().bitmap_strikes[0].glyphs.len(), 2);
+        if let Some(width) = new {
+            run(&mut s, "glyph.newGlyph", json!({"name": "a.alt"}));
+            if width > 0 {
+                run(&mut s, "spacing.setWidth", json!({"glyphs": ["a.alt"], "value": width}));
+            }
+        }
+        run(&mut s, "file.revertGlyph", json!({"glyphs": ["a.alt"]}));
+        let font = s.font().unwrap();
+        assert_eq!((&font.info.variation_sequences, &font.bitmap_strikes), (&sequences, &strikes), "{new:?}");
+    }
+
+    run(&mut s, "glyph.removeGlyph", json!({"glyphs": ["a.alt"]}));
+    s.edit("advance", |font| {
+        Arc::make_mut(&mut font.bitmap_strikes)[0].glyphs[0].advance = 9;
+        Ok(())
+    })
+    .unwrap();
+    run(&mut s, "file.revertGlyph", json!({"glyphs": ["a.alt"]}));
+    let now = &s.font().unwrap().bitmap_strikes[0].glyphs;
+    assert_eq!((now[0].advance, now[0].references.len()), (9, 0));
+    assert_eq!(now[1..], strikes[0].glyphs[1..]);
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

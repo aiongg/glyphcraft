@@ -837,6 +837,9 @@ fn merge(cur: &Font, disk: &Font, diff: &Diff, picks: &Picks) -> Font {
             take_part(&mut next, disk, part);
         }
     }
+    // After the parts, which bring the file's sequences and bitmaps.
+    let gone: HashSet<&str> = replace.iter().filter(|(name, new)| new.is_none() && next.glyph(name).is_none()).map(|(name, _)| *name).collect();
+    next.forget_glyphs(|name| gone.contains(name));
     next
 }
 
