@@ -741,7 +741,7 @@ mod tests {
             p.info.attrs.stroke_width = Some(Dimension::Expression(" 20".into()));
             p.info.attrs.stroke_height = Some(Dimension::Expression("w * 2".into()));
             node_width::set(&mut p.nodes[1], Some([10.0, 0.0])).unwrap();
-            l.shapes.push(Shape::Raw(RawShape { family: Family::Glyphs, value: raw }));
+            l.shapes.push(Shape::Raw(RawShape::new(Family::Glyphs, raw)));
         }
         let big = scale_font(&font, 2000).unwrap();
         let shapes = &big.glyph("A").unwrap().layer("m01").unwrap().shapes;
