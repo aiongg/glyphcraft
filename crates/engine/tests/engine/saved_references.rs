@@ -624,7 +624,10 @@ fn many_edits_and_their_undo_keep_everything_on_its_node() {
             0 => ("path.insertNode", json!({"glyph": "A", "segment": [shape, any(nodes)], "t": 0.3})),
             1 => ("path.makeNodeFirst", json!({"glyph": "A", "point": [shape, 1 + any(nodes - 1)]})),
             2 => ("path.reverseContours", json!({"glyph": "A", "shapes": [shape]})),
-            _ => ("glyph.setShapeOrder", json!({"glyph": "A", "order": [[1, 2, 0], [2, 0, 1], [1, 0, 2]][any(3)]})),
+            _ => {
+                let order = [[1, 2, 0], [2, 0, 1], [1, 0, 2]][any(3)];
+                ("glyph.setShapeOrder", json!({"glyph": "A", "order": order}))
+            }
         };
         done.push(id);
         run(&mut s, id, params);
