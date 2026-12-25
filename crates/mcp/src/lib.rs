@@ -845,7 +845,7 @@ mod tests {
     fn window_commands_explain_themselves_headless() {
         let mut s = server();
         let (is_error, text) = tool(&mut s, "run_command", json!({"command": "view.zoomIn"}));
-        assert!(is_error && text.contains("needs the running app"), "{text}");
+        assert!(is_error && text.contains("it needs the open window") && text.contains("glyphcraft-cli mcp --help"), "{text}");
     }
 
     #[test]
