@@ -116,9 +116,9 @@ impl Weights {
                 Broken::Kink(kink) => same(&cell.column.weight.location, &kink.location),
                 _ => cell.column.layer() == Some(f.layer.as_str()),
             };
-            if let Some(fault) = fault.as_ref().filter(|f| here(f))
-                && let Some((x, y)) = fault.at
-            {
+            let marked = self.marked.as_ref().and_then(|marked| marked.on(cx.view.doc.font.glyph(&name)?, &cell.column.weight));
+            let told = fault.as_ref().filter(|f| here(f)).and_then(|fault| fault.at);
+            if let Some((x, y)) = marked.or(told) {
                 ui.painter().with_clip_rect(ui.clip_rect().intersect(cell.rect)).circle_stroke(
                     cell.stage.point(x, y),
                     13.0,

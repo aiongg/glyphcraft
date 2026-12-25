@@ -9,6 +9,7 @@ use glyphcraft_engine::{AUDIT_NOT_COMPILED, AuditMemory, Session};
 use glyphcraft_model::{Features, Font};
 use serde_json::{Value, json};
 
+use super::dents::{self, Dent};
 use super::{blending, unattached};
 use crate::app::timing;
 use crate::places::release::letters;
@@ -131,6 +132,8 @@ pub struct Letter {
     pub layer: Option<String>,
     pub points: Vec<[usize; 2]>,
     pub spot: Option<Spot>,
+    /// Its kinks between two drawings, for the kind that is about those.
+    pub dents: Vec<Dent>,
 }
 
 /// What tells one kind from another: its check, what it is about and what it means.
@@ -179,6 +182,7 @@ impl Kind {
                 layer: None,
                 points: Vec::new(),
                 spot: None,
+                dents: Vec::new(),
             })
             .collect();
         (!letters.is_empty()).then(|| Kind {
@@ -626,11 +630,15 @@ pub fn kinds(results: Option<&Value>, checks: &HashMap<String, Check>, writing: 
             (None, None) => None,
         };
         let there = key.as_ref().and_then(|key| at.get(key)).copied();
+        let dent = Some(&item.raw).filter(|_| item.check == dents::CHECK).and_then(Dent::of);
         if kind.repair == Repair::Weights
             && about == About::Letters
             && let Some(letter) = there.and_then(|i| kind.letters.get_mut(i))
         {
             letter.worst = letter.worst.max(item.severity);
+            if letter.dents.len() < dents::MOST {
+                letter.dents.extend(dent);
+            }
             continue;
         }
         let count = stands_for(&item);
@@ -678,6 +686,7 @@ pub fn kinds(results: Option<&Value>, checks: &HashMap<String, Check>, writing: 
                 layer: item.layer.filter(|id| !id.is_empty()),
                 points,
                 spot,
+                dents: dent.into_iter().collect(),
             });
         }
     }

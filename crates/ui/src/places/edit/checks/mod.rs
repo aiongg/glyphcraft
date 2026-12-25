@@ -3,6 +3,7 @@
 //! | Module | Holds |
 //! |---|---|
 //! | [`blending`] | the button for letters whose shapes stand in another order from weight to weight |
+//! | [`dents`] | the kinks between two drawings: which ones, and the place halfway |
 //! | [`found`] | a run of the checks and its answer, sorted for the list |
 //! | [`list`] | what shows: a row for each kind of fault, the strip of its glyphs, the bottom row |
 //! | [`plain`] | the common faults in few words |
@@ -23,6 +24,7 @@
 //! checks and letters instead of results, and finds them again in the font as it is then.
 
 pub mod blending;
+mod dents;
 pub mod found;
 mod list;
 mod plain;
@@ -94,6 +96,8 @@ craft::ui::words! {
         more_faults: "glyphcraftChecks.moreFaults" = "Not fixed: that would make more faults than it repairs. Press the glyph to draw it.";
         other_shape: "glyphcraftChecks.otherShape" = "Not fixed: the glyph would look different. Press the glyph to draw it.";
         no_blend: "glyphcraftChecks.noBlend" = "Not fixed: the weights would no longer match. Press the glyph to draw it.";
+        /// The tooltip of a kink, whose line has only the names of the glyph and of the two masters.
+        kink: template "glyphcraftChecks.kink" = "A node is smooth in {one} and in {other}, and makes a corner between them.";
         /// At the icon of the panel, which has a dot then.
         problem: "glyphcraftChecks.problem" = "1 problem in this glyph";
         problems: template "glyphcraftChecks.problems" = "{n} problems in this glyph";
@@ -182,6 +186,8 @@ pub enum Shows {
 enum Act {
     Show(Shows),
     Go(Arc<Kind>, Option<usize>),
+    /// The place of a kink: the letter, by its place in the kind, and which of its kinks.
+    Dent(Arc<Kind>, usize, usize),
     /// All of a kind, or the letters named.
     Fix(Arc<Kind>, Option<Vec<usize>>),
     /// Every fault the list shows that can be repaired without changing how a letter looks, as it was tried; the details
@@ -611,6 +617,7 @@ impl Checks {
     fn act(&mut self, act: Act, cx: &mut PlaceCx<'_>) {
         match act {
             Act::Go(kind, letter) => self.go(&kind, letter, cx),
+            Act::Dent(kind, letter, nth) => self.go_between(&kind, letter, nth, cx),
             Act::Fix(kind, letters) => {
                 let (params, names) = found::fix(&kind, letters.as_deref());
                 if names.is_empty() {
@@ -756,6 +763,19 @@ impl Checks {
                 }
             }
         }
+    }
+
+    /// Goes to Masters, at the place between two drawings where a node makes a corner, with a ring around it.
+    fn go_between(&mut self, kind: &Kind, letter: usize, nth: usize, cx: &mut PlaceCx<'_>) {
+        let font = Arc::clone(&cx.view.doc.font);
+        let there = kind.letters.get(letter).and_then(|letter| {
+            let (glyph, dent) = (font.glyph(&letter.name)?, letter.dents.get(nth)?);
+            Some((&letter.name, dent.place(&font, glyph)?, dent.at(glyph)))
+        });
+        let Some((name, place, at)) = there else { return self.go(kind, Some(letter), cx) };
+        cx.hold(name);
+        cx.hold_at(&place);
+        cx.go("weights", json!({ "view": "letter", "glyph": &**name, "node": { "location": place, "at": at } }));
     }
 
     /// What a kind is called: in our words where there are some.

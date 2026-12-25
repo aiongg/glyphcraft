@@ -17,6 +17,7 @@ use glyphcraft_engine::components::{AnchorSource, EffectiveAnchor};
 use glyphcraft_model::glyphdata::{GlyphData, SubCategory};
 use glyphcraft_model::{Font, Shape};
 
+use super::for_marks;
 use super::ready::{apart, general, pictures_marks};
 use crate::places::PlaceCx;
 use crate::places::shared::doc::Doc;
@@ -46,27 +47,17 @@ pub struct Spot {
     pub from: Option<Arc<str>>,
 }
 
-/// What holds a mark: a glyph beside it, by its place in the list both stand in, that glyph's place `at` and the mark's
-/// own, `by`.
-#[derive(Clone, Debug, PartialEq)]
-pub struct On {
-    pub glyph: usize,
-    pub at: Arc<str>,
-    pub by: Arc<str>,
-}
-
 /// A glyph and how far it is moved from the origin.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Put {
     pub name: Arc<str>,
     pub dx: f64,
     pub dy: f64,
-    pub on: Option<On>,
 }
 
 impl Put {
     pub fn new(name: &Arc<str>, dx: f64, dy: f64) -> Put {
-        Put { name: Arc::clone(name), dx, dy, on: None }
+        Put { name: Arc::clone(name), dx, dy }
     }
 }
 
@@ -119,6 +110,40 @@ pub fn partner<'s>(mark: &'s [Spot], at: &str) -> Option<&'s Spot> {
     named(at).or_else(|| at.rsplit_once('_').filter(|(plain, _)| !plain.is_empty()).and_then(|(plain, _)| named(plain)))
 }
 
+/// The name of a place without the part of a ligature it is for, and that part: `top_2` is `top` of the second.
+pub fn part_of(at: &str) -> (&str, Option<usize>) {
+    let numbered = at.rsplit_once('_').filter(|(plain, part)| !plain.is_empty() && part.bytes().all(|b| b.is_ascii_digit()));
+    match numbered.and_then(|(plain, part)| Some((plain, part.parse().ok()?))) {
+        Some((plain, part)) => (plain, Some(part)),
+        None => (at, None),
+    }
+}
+
+/// The places on a letter with the places `base` where a mark with the places `mark` sits: the first that takes it, and the
+/// same one on every other part of a ligature, by their numbers.
+pub fn shared(base: &[Spot], mark: &[Spot]) -> Vec<Arc<str>> {
+    let takes = |spot: &&Spot| partner(mark, &spot.name).is_some();
+    let Some(first) = base.iter().find(takes) else { return Vec::new() };
+    let plain = part_of(&first.name).0;
+    let mut out: Vec<Arc<str>> = base.iter().filter(|s| part_of(&s.name).0 == plain).filter(takes).map(|s| Arc::clone(&s.name)).collect();
+    out.sort_by_key(|at| part_of(at).1);
+    out.dedup();
+    out
+}
+
+/// The one of `places` on the part `part` of a ligature, else the first.
+pub fn at_part(places: &[Arc<str>], part: Option<usize>) -> Option<&Arc<str>> {
+    places.iter().find(|at| part_of(at).1 == part).or_else(|| places.first())
+}
+
+/// `mark` where it sits on `base` at the place `at`; `None` when either has no such place.
+pub fn put_on(base: &str, mark: &Arc<str>, at: &str, spots: Spots<'_>) -> Option<Put> {
+    let spot = spots(base).into_iter().find(|s| *s.name == *at)?;
+    let own = spots(mark);
+    let by = partner(&own, at)?;
+    Some(Put::new(mark, spot.x - by.x, spot.y - by.y))
+}
+
 /// The places of a glyph at one weight, in one state of the font.
 pub type Spots<'a> = &'a dyn Fn(&str) -> Vec<Spot>;
 
@@ -126,23 +151,21 @@ pub type Spots<'a> = &'a dyn Fn(&str) -> Vec<Spot>;
 /// has the place, else on the letter. `None` when one of them has nowhere to sit.
 pub fn compose_by(names: &[Arc<str>], spots: Spots<'_>) -> Option<Vec<Put>> {
     let (first, marks) = names.split_first()?;
-    // The places that are free, each with the glyph of `out` that has it.
-    let mut free: Vec<(usize, Spot)> = spots(first).into_iter().map(|s| (0, s)).collect();
+    // The places that are free.
+    let mut free = spots(first);
     let mut out = vec![Put::new(first, 0.0, 0.0)];
     for mark in marks {
         let own = spots(mark);
-        let (holder, at, by) = free.iter().find_map(|(i, spot)| partner(&own, &spot.name).map(|by| (*i, spot.clone(), by.clone())))?;
-        let (dx, dy) = (at.x - by.x, at.y - by.y);
-        let me = out.len();
+        let (dx, dy) = free.iter().find_map(|spot| partner(&own, &spot.name).map(|by| (spot.x - by.x, spot.y - by.y)))?;
         // What sits next at this place sits on this mark.
         for next in own.iter().filter(|s| !s.name.starts_with('_')) {
             let moved = Spot { x: next.x + dx, y: next.y + dy, ..next.clone() };
-            match free.iter_mut().find(|(_, s)| s.name == next.name) {
-                Some(spot) => *spot = (me, moved),
-                None => free.push((me, moved)),
+            match free.iter_mut().find(|s| s.name == next.name) {
+                Some(spot) => *spot = moved,
+                None => free.push(moved),
             }
         }
-        out.push(Put { on: Some(On { glyph: holder, at: at.name, by: by.name }), ..Put::new(mark, dx, dy) });
+        out.push(Put::new(mark, dx, dy));
     }
     Some(out)
 }
@@ -170,6 +193,8 @@ pub struct Known {
     pub marks: Vec<Arc<str>>,
     /// The script of each mark that goes on the letters of one script only.
     bound: HashMap<Arc<str>, String>,
+    /// The ligatures with a place for marks on a part of theirs, in the order of the list.
+    pub parted: Vec<Arc<str>>,
 }
 
 /// Of one kind and script: how many letters have a place, and which lack it.
@@ -186,8 +211,11 @@ impl Known {
         let passed: HashMap<String, PassedAnchors> = font.masters.iter().map(|m| (m.id.clone(), PassedAnchors::of(&font, &m.id))).collect();
         let exports = |name: &str| font.glyph(name).is_some_and(|g| g.export);
         let marks = doc.order.entries.iter().filter(|e| e.kind == Kind::Mark && exports(&e.name)).map(|e| Arc::clone(&e.name)).collect();
-        let mut known = Known { data, order: Rc::clone(&doc.order), masters, passed, marks, bound: HashMap::new(), font };
+        let mut known = Known { data, order: Rc::clone(&doc.order), masters, passed, marks, bound: HashMap::new(), parted: Vec::new(), font };
         known.bound = known.marks.iter().filter_map(|m| Some((Arc::clone(m), known.belongs(m)?))).collect();
+        let anchors = |name: &str| known.masters.values().filter_map(|drawn| drawn.get(name)).flatten();
+        let parted = |name: &str| anchors(name).any(|a| for_marks(&a.name) && part_of(&a.name).1.is_some());
+        known.parted = known.order.entries.iter().filter(|e| known.letter(e) && parted(&e.name)).map(|e| Arc::clone(&e.name)).collect();
         known
     }
 
@@ -220,9 +248,21 @@ impl Known {
         blend(weight, |master| self.exported(master, glyph).cloned().collect())
     }
 
-    /// [`compose_by`] as a line of text is set.
-    pub fn compose(&self, weight: &Weight, names: &[Arc<str>]) -> Option<Vec<Put>> {
-        compose_by(names, &|glyph| self.exported_spots(weight, glyph))
+    /// [`shared`] of two glyphs as a line of text is set.
+    pub fn places_on(&self, weight: &Weight, base: &str, mark: &str) -> Vec<Arc<str>> {
+        shared(&self.exported_spots(weight, base), &self.exported_spots(weight, mark))
+    }
+
+    /// Whether `glyph` has a drawing without the place `at`.
+    pub fn lacks(&self, glyph: &str, at: &str) -> bool {
+        let Some(drawn) = self.font.glyph(glyph) else { return false };
+        self.font.masters.iter().any(|m| drawn.layer(&m.id).is_some() && !self.exported(&m.id, glyph).any(|a| a.name == at))
+    }
+
+    /// The places the parts of the ligature `glyph` usually have under the plain name `plain`.
+    pub fn usual_parts(&self, glyph: &str, plain: &str) -> Vec<Arc<str>> {
+        let names = default_anchor_names(&self.font, &self.data, glyph);
+        names.iter().filter(|n| matches!(part_of(n), (p, Some(_)) if p == plain)).map(|n| Arc::from(n.as_str())).collect()
     }
 
     /// [`compose_by`] as a letter is built of parts, which have the places of their own parts in any font.
@@ -319,7 +359,7 @@ impl Known {
                 continue;
             }
             let Some(glyph) = self.font.glyph(&e.name).filter(|g| g.export && g.layers.iter().any(|l| !l.shapes.is_empty())) else { continue };
-            let lacks = self.font.masters.iter().any(|m| glyph.layer(&m.id).is_some() && !self.exported(&m.id, &e.name).any(|a| a.name == at));
+            let lacks = self.lacks(&glyph.name, at);
             let group = groups.entry((e.kind.plain(), own)).or_default();
             if lacks { group.1.push(Arc::clone(&e.name)) } else { group.0 += 1 }
         }
@@ -521,5 +561,20 @@ mod tests {
         assert_eq!(partner(&mark, "top_2").map(|s| &*s.name), Some("_top"));
         assert_eq!(partner(&mark, "bottom"), None);
         assert_eq!(partner(&mark, "_top"), None, "a mark's own place takes none");
+    }
+
+    #[test]
+    fn a_mark_sits_at_the_same_place_on_every_part_of_a_ligature() {
+        let spots = |names: &[&str]| names.iter().map(|name| Spot { name: (*name).into(), x: 0.0, y: 0.0, from: None }).collect::<Vec<_>>();
+        let on = |base: &[&str], mark: &[&str]| shared(&spots(base), &spots(mark)).iter().map(|at| at.to_string()).collect::<Vec<_>>();
+        let ligature = ["bottom_1", "top_2", "top_10", "top_1", "caret_1"];
+        assert_eq!(on(&ligature, &["_top"]), ["top_1", "top_2", "top_10"]);
+        assert_eq!(on(&ligature, &["_bottom"]), ["bottom_1"]);
+        assert_eq!(on(&ligature, &["_top_2"]), ["top_2"], "a mark for one part alone");
+        assert_eq!(on(&["top", "bottom", "top_viet"], &["_top", "_bottom"]), ["top"], "one place on a letter, as in a line");
+        assert_eq!(on(&["top"], &["_ogonek"]), [""; 0]);
+        let places = shared(&spots(&ligature), &spots(&["_top"]));
+        assert_eq!(at_part(&places, Some(2)).map(|at| &**at), Some("top_2"));
+        assert_eq!(at_part(&places, Some(7)).map(|at| &**at), Some("top_1"), "a part it does not have");
     }
 }
