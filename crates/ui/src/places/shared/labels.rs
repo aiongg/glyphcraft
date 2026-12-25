@@ -11,24 +11,20 @@ use std::sync::Arc;
 
 use craft::ui::runtime::env::Label;
 use egui::{Color32, Ui};
-use glyphcraft_engine::settings::{LABEL_NAMES, UserSettings};
-use glyphcraft_model::ColorLabel;
+use glyphcraft_engine::settings::{LABEL_NAMES, UserSettings, name_shows};
+use glyphcraft_model::{ColorLabel, Font};
 
 use crate::app::GlyphCraftApp;
 use crate::app::models::cell_marks::label_rgb;
 use crate::app::models::font_view::COLOR_LABEL_NAMES;
 use crate::app::tongue::Tongue;
+use crate::dialogs::prefs::words::PrefsWords;
 use crate::places::tokens::Look;
 
 craft::ui::words! {
-    /// What the labels are called.
+    /// What a glyph has beside the labels. Their own names are those of Settings ([`PrefsWords`]).
     pub struct LabelWords {
         none: "glyphcraftLabels.none" = "No mark";
-        to_check: "glyphcraftLabels.toCheck" = "To check";
-        redraw: "glyphcraftLabels.redraw" = "To redraw";
-        done: "glyphcraftLabels.done" = "Done";
-        blue: "glyphcraftLabels.blue" = "Blue";
-        purple: "glyphcraftLabels.purple" = "Purple";
         /// A color that is none of the numbered ones.
         other: "glyphcraftLabels.other" = "Another color";
     }
@@ -39,6 +35,9 @@ pub const LABELS: usize = LABEL_NAMES.len();
 
 /// The color each label is given as, in their order: its number in the file, and what `glyph.setColorLabel` calls it.
 pub const COLORS: [(u8, &str); LABELS] = [(1, "orange"), (0, "red"), (5, "darkGreen"), (7, "blue"), (8, "purple")];
+
+/// The numbered colors of a file that read as each label, in the order of [`COLORS`].
+pub const READS: [&[u8]; LABELS] = [&[1, 2, 3], &[0], &[4, 5], &[6, 7], &[8]];
 
 /// The place of the names in a context.
 const IN_CONTEXT: &str = "glyphcraft labels";
@@ -57,11 +56,10 @@ impl Marked {
     pub fn of(color: Option<&ColorLabel>) -> Marked {
         match color {
             None => Marked::No,
-            Some(ColorLabel::Index(1..=3)) => Marked::Label(0),
-            Some(ColorLabel::Index(0)) => Marked::Label(1),
-            Some(ColorLabel::Index(4 | 5)) => Marked::Label(2),
-            Some(ColorLabel::Index(6 | 7)) => Marked::Label(3),
-            Some(ColorLabel::Index(8)) => Marked::Label(4),
+            Some(ColorLabel::Index(index)) => {
+                let label = READS.iter().position(|colors| colors.contains(index));
+                label.map_or(Marked::Other(ColorLabel::Index(*index)), Marked::Label)
+            }
             Some(other) => Marked::Other(*other),
         }
     }
@@ -106,11 +104,11 @@ impl Default for LabelNames {
 
 impl LabelNames {
     fn new(t: &Tongue, given: [String; LABELS]) -> LabelNames {
-        let words = t.words::<LabelWords>();
+        let (words, usual) = (t.words::<LabelWords>(), t.words::<PrefsWords>());
         let text = |label: &Label| label.as_str().to_string();
-        let mut labels = [&words.to_check, &words.redraw, &words.done, &words.blue, &words.purple].map(text);
+        let mut labels = [&usual.label_check, &usual.label_redraw, &usual.label_done, &usual.label_blue, &usual.label_purple].map(text);
         for (label, given) in labels.iter_mut().zip(&given) {
-            if !given.trim().is_empty() {
+            if name_shows(given) {
                 label.clone_from(given);
             }
         }
@@ -174,6 +172,14 @@ impl LabelNames {
 /// What `glyph.setColorLabel` takes for the dot at the place `nth` of [`LabelNames::dots`].
 pub fn given(nth: usize) -> Option<&'static str> {
     nth.checked_sub(1).and_then(|nth| COLORS.get(nth)).map(|(_, color)| *color)
+}
+
+/// The glyphs of `names` whose color changes when all of them are given the label at the place `label`, or none: one that reads
+/// as it keeps its color.
+pub fn without<'a>(font: &Font, names: &'a [Arc<str>], label: Option<usize>) -> Vec<&'a str> {
+    let wanted = label.map_or(Marked::No, Marked::Label);
+    let read = |name: &str| Marked::of(font.glyph(name).and_then(|glyph| glyph.info.color.as_ref()));
+    names.iter().map(|name| &**name).filter(|name| read(name) != wanted).collect()
 }
 
 /// The names the person gave the labels.

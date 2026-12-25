@@ -223,7 +223,10 @@ fn all_five_labels_are_given_and_have_one_name_everywhere() {
     }
     let kept = |t: &TestApp, name: &str| t.app.session.font().unwrap().glyph(name).unwrap().info.color;
     assert_eq!(letters.map(|letter| kept(&t, letter)), COLORS.map(|(color, _)| Some(ColorLabel::Index(color))));
-    t.ok("engine.execute", json!({"command": "glyph.setColorLabel", "params": {"glyphs": ["g"], "color": "pink"}}));
+    // Yellow reads as To check and cyan as Blue; pink is none of the labels.
+    for (letter, color) in [("g", "pink"), ("i", "yellow"), ("j", "cyan")] {
+        t.ok("engine.execute", json!({"command": "glyph.setColorLabel", "params": {"glyphs": [letter], "color": color}}));
+    }
     let mut state = saved(&t, "glyphs");
     state["way"] = json!("table");
     state["table"]["columns"] = json!(["name", "color"]);
@@ -233,6 +236,10 @@ fn all_five_labels_are_given_and_have_one_name_everywhere() {
         press_row(&mut t, name);
         let cells = called(&mut t, &format!("{letter} Label: {name}")).len();
         assert_eq!((cells, called(&mut t, "g").len()), (1, 0), "{name}");
+    }
+    for (letter, name) in [("i", "To check"), ("j", "Blue")] {
+        press_row(&mut t, name);
+        assert_eq!(called(&mut t, &format!("{letter} Label: {name}")).len(), 1, "{letter}");
     }
     go(&mut t, json!({"place": "glyphs", "glyph": "g"}));
     assert_eq!(called(&mut t, "Pink").len(), 1, "its own dot in Properties");

@@ -56,7 +56,7 @@ use super::kit::panel::{self, Button, IconButton, List, MenuRow, Number, Segment
 use super::kit::{self, Icon};
 use super::properties::{Of, Properties, Thing};
 use super::shared::cell;
-use super::shared::labels::{COLORS, LabelNames};
+use super::shared::labels::{COLORS, LabelNames, without};
 use super::shared::language_list::Finder;
 use super::shared::letters::LetterWords;
 use super::shared::mine::{self, Shelf};
@@ -649,9 +649,10 @@ impl Glyphs {
 
     fn set_mark(&mut self, mark: Option<usize>, cx: &mut PlaceCx<'_>) {
         let names = self.real(cx);
-        if !names.is_empty() {
+        let glyphs = without(&cx.view.doc.font, &names, mark);
+        if !glyphs.is_empty() {
             let label = mark.and_then(|m| COLORS.get(m)).map_or(Value::Null, |(_, color)| json!(color));
-            cx.run("glyph.setColorLabel", json!({ "glyphs": strings(&names), "color": label }));
+            cx.run("glyph.setColorLabel", json!({ "glyphs": glyphs, "color": label }));
         }
     }
 

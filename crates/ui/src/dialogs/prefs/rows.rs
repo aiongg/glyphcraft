@@ -1,7 +1,7 @@
 //! How a row of the window stands: the label, the control under one line with all others, and the slot for Reset.
 
 use egui::{Align2, CursorIcon, Pos2, Rect, Role, Sense, Stroke, Ui, WidgetInfo, pos2, vec2};
-use glyphcraft_engine::settings::MAX_NAME_CHARS;
+use glyphcraft_engine::settings::{MAX_NAME_CHARS, name_shows};
 use serde_json::{Value, json};
 
 use super::Asked;
@@ -334,8 +334,7 @@ pub fn row(ui: &mut Ui, item: Item, state: &State, w: &PrefsWords, drag: &mut Op
             let entered = panel::salted(ui, id, |ui| Text::new(name, Some(text)).placeholder(name).limit(MAX_NAME_CHARS).show(ui, field));
             // Nothing, or the name the label has anyway: it goes on following the language.
             picked = entered.map(|text| text.split_whitespace().collect::<Vec<_>>().join(" ")).map(|text| match text.as_str() {
-                "" => Value::Null,
-                own if own == name => Value::Null,
+                own if !name_shows(own) || own == name => Value::Null,
                 own => json!(own),
             });
         }

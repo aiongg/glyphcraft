@@ -5,7 +5,7 @@ use std::sync::Arc;
 use egui::{Align, Align2, Layout, Rect, Ui, pos2, vec2};
 use serde_json::{Value, json};
 
-use super::labels::{LABELS, LabelNames, Marked, given};
+use super::labels::{LabelNames, Marked, given};
 use crate::places::kit::{self, Way, say};
 use crate::places::properties::p02_glyph::shown_code;
 use crate::places::tokens::{Look, bold, font, gap, size};
@@ -65,8 +65,8 @@ pub fn row(ui: &mut Ui, cx: &PlaceCx<'_>) -> Option<Value> {
             for (nth, (name, colour)) in marks.iter().enumerate() {
                 // Two labels can have one name.
                 let pressed = ui.push_id(nth, |ui| kit::dot(ui, name, *colour, on == Some(nth))).inner;
-                // The dot of a color outside the labels gives nothing: the glyph has that color.
-                if pressed && nth <= LABELS {
+                // The one that is on gives nothing: another color that reads as this label stays.
+                if pressed && on != Some(nth) {
                     set = Some(json!(given(nth)));
                 }
             }
@@ -78,9 +78,24 @@ pub fn row(ui: &mut Ui, cx: &PlaceCx<'_>) -> Option<Value> {
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
 mod tests {
+    use glyphcraft_model::ColorLabel;
     use serde_json::json;
 
-    use crate::places::testing::{go, rect, started};
+    use crate::places::testing::{go, press, rect, started};
+
+    /// A yellow glyph reads as To check: a press on that dot leaves it yellow, one on another dot gives that label.
+    #[test]
+    fn a_press_on_the_label_a_glyph_has_changes_no_color() {
+        let mut t = started();
+        go(&mut t, json!({"place": "weights", "glyph": "n", "view": "letter"}));
+        t.ok("engine.execute", json!({"command": "glyph.setColorLabel", "params": {"glyphs": ["n"], "color": "yellow"}}));
+        t.frames(3);
+        for (dot, color) in [("To check", 3), ("Done", 5)] {
+            press(&mut t, dot);
+            let now = t.app.session.font().unwrap().glyph("n").unwrap().info.color;
+            assert_eq!(now, Some(ColorLabel::Index(color)), "{dot}");
+        }
+    }
 
     #[test]
     fn the_name_and_the_code_stand_clear_of_the_marks_in_the_narrowest_pane() {

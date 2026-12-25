@@ -21,7 +21,7 @@ use crate::places::glyphs::pane::{KindOf, codes_of};
 use crate::places::kit::icon::{self, Icon};
 use crate::places::kit::panel::{Choice, IconButton, List, Section, Tag, Text, labels, one, row, switch, tags};
 use crate::places::kit::{Way, say};
-use crate::places::shared::labels::{LabelNames, Marked, given};
+use crate::places::shared::labels::{LabelNames, Marked, given, without};
 use crate::places::tokens::{Look, font, part, size};
 use crate::places::{Ask, PlaceCx};
 
@@ -272,6 +272,7 @@ impl Facts {
         let called = LabelNames::of(ui);
         let (dots, now) = called.dots(marked, Look::of(ui));
         if let Some(nth) = down_from(ui, rect, |ui| labels(ui, &dots, now)) {
+            let glyphs = without(&doc.font, names, nth.checked_sub(1));
             cx.run("glyph.setColorLabel", json!({ "glyphs": glyphs, "color": given(nth) }));
         }
         let defs = status::definitions(&doc.font);

@@ -106,6 +106,7 @@ craft::ui::words! {
         control_spacing: "glyphcraftPrefs.controlSpacing" = "Control spacing";
         motion: "glyphcraftPrefs.motion" = "Motion";
         label_names: "glyphcraftPrefs.labelNames" = "Names of labels";
+        // Every place that names a label takes these (`places::shared::labels`).
         label_check: "glyphcraftPrefs.labelCheck" = "To check";
         label_redraw: "glyphcraftPrefs.labelRedraw" = "To redraw";
         label_done: "glyphcraftPrefs.labelDone" = "Done";

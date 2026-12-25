@@ -22,7 +22,7 @@ use crate::app::tongue::Tongue;
 use crate::dialogs::sidebar_filters::new_set_name;
 use crate::places::kit::panel::{self, Button, Choice, DialogPress, IconButton, List, Segment, Text};
 use crate::places::kit::{self, Icon, Way};
-use crate::places::shared::labels::{COLORS, LabelNames};
+use crate::places::shared::labels::{COLORS, LABELS, LabelNames, READS};
 use crate::places::shared::mine::{self, Shelf};
 use crate::places::tokens::part;
 use crate::places::{PlaceCx, put};
@@ -315,9 +315,60 @@ impl RuleWords {
     }
 }
 
-/// The color a rule about labels looks for.
-fn mark_in(rule: &Rule) -> Option<u8> {
-    if let RuleValue::Number(n) = rule.value { Some(n as u8) } else { None }
+/// What a rule about labels looks for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Sought {
+    Nothing,
+    /// A label, by its place.
+    Label(usize),
+    /// A color of the file by its number, which is not the one its label is given as.
+    Color(u8),
+}
+
+/// Whether it looks at the glyph's label or at the master's, its comparison and what it looks for.
+type Asks = (Property, RuleOp, Sought);
+
+/// A rule about labels. A label that several colors read as is a group with a rule for each of them.
+fn label_node(property: Property, op: RuleOp, sought: Sought) -> RuleNode {
+    let one = |op: RuleOp, value: RuleValue| RuleNode::Rule(Rule { property, op, value });
+    let number = |color: u8| RuleValue::Number(f64::from(color));
+    let colors = match sought {
+        Sought::Nothing => return one(op, RuleValue::NotSet),
+        Sought::Color(color) => return one(op, number(color)),
+        Sought::Label(nth) => READS.get(nth).copied().unwrap_or_default(),
+    };
+    if let [color] = colors {
+        return one(op, number(*color));
+    }
+    let kind = if op == RuleOp::IsNot { GroupKind::None } else { GroupKind::Any };
+    RuleNode::Group(RuleTree { kind, rules: colors.iter().map(|color| one(RuleOp::Is, number(*color))).collect() })
+}
+
+/// What a rule about labels, or a group [`label_node`] makes, looks for; `None` for every other node. A rule with one color
+/// finds that color alone, also where it goes by the name of its label.
+fn label_in(node: &RuleNode) -> Option<Asks> {
+    let of_labels = |rule: &Rule| rule.property.value_kind() == "color";
+    match node {
+        RuleNode::Rule(rule) if of_labels(rule) => {
+            let sought = if let RuleValue::Number(n) = rule.value {
+                let color = n as u8;
+                COLORS.iter().position(|(known, _)| *known == color).map_or(Sought::Color(color), Sought::Label)
+            } else {
+                Sought::Nothing
+            };
+            Some((rule.property, rule.op, sought))
+        }
+        RuleNode::Rule(_) => None,
+        RuleNode::Group(group) => {
+            let Some(RuleNode::Rule(Rule { property, .. })) =
+                group.rules.first().filter(|first| matches!(first, RuleNode::Rule(rule) if of_labels(rule)))
+            else {
+                return None;
+            };
+            let all = [RuleOp::Is, RuleOp::IsNot].into_iter().flat_map(|op| (0..LABELS).map(move |nth| (*property, op, Sought::Label(nth))));
+            all.into_iter().find(|(property, op, sought)| label_node(*property, *op, *sought) == *node)
+        }
+    }
 }
 
 /// What the rows are drawn with.
@@ -326,8 +377,8 @@ struct Page<'a> {
     labels: &'a LabelNames,
     /// The day a rule about changes begins with.
     day: &'a str,
-    /// The tree takes more rules.
-    room: bool,
+    /// How many more rules the tree takes.
+    room: usize,
 }
 
 /// The rooms of a rule: its property, its comparison, its value, and the trash can.
@@ -368,7 +419,7 @@ impl Page<'_> {
         if let Some(i) = gone {
             tree.rules.remove(i);
         }
-        let button = Button::new(self.words.add.as_str()).icon(Icon::Plus).off(!self.room);
+        let button = Button::new(self.words.add.as_str()).icon(Icon::Plus).off(self.room == 0);
         let row = panel::one(ui);
         let rect = Way::of(row).rect(Rect::from_min_size(row.min, vec2(button.width(ui).min(row.width()), row.height())));
         if ui.push_id(("add", depth), |ui| button.show(ui, rect).clicked()).inner {
@@ -379,9 +430,11 @@ impl Page<'_> {
     /// The row of a rule, or that of a group with its rules below it. `false` when it is to go.
     fn row(&self, ui: &mut Ui, node: &mut RuleNode, depth: usize) -> bool {
         let [property, comparison, value, trash] = columns(ui);
-        let now = match node {
-            RuleNode::Rule(rule) => What::Rule(about(rule)),
-            RuleNode::Group(_) => What::Group,
+        let label = label_in(node);
+        let now = match (label, &*node) {
+            (Some((property, ..)), _) => What::Rule(About::Is(property)),
+            (None, RuleNode::Rule(rule)) => What::Rule(about(rule)),
+            (None, RuleNode::Group(_)) => What::Group,
         };
         let stays = !IconButton::new(Icon::Trash, self.words.delete.as_str()).quiet().show(ui, trash).clicked();
         match self.what(ui, property, now, depth) {
@@ -391,6 +444,7 @@ impl Page<'_> {
                 let first = node.clone();
                 *node = RuleNode::Group(RuleTree { kind: GroupKind::Any, rules: vec![first] });
             }
+            None if let Some(label) = label => self.label(ui, (comparison, value), node, label, depth),
             None => match node {
                 RuleNode::Rule(rule) => self.rule(ui, (comparison, value), rule),
                 RuleNode::Group(group) => {
@@ -413,7 +467,7 @@ impl Page<'_> {
         let every = FIRST.into_iter().chain(others);
         let mut choices: Vec<Choice<What>> = every.map(|about| Choice::new(What::Rule(about), self.words.about(about))).collect();
         if now == What::Group || depth + 2 < MAX_GROUP_DEPTH {
-            choices.push(Choice::new(What::Group, self.words.group.as_str()).off(!self.room));
+            choices.push(Choice::new(What::Group, self.words.group.as_str()).off(self.room == 0));
         }
         List::new(self.words.property.as_str(), Some(&now), &choices).find(self.words.find_property.as_str()).show(ui, rect)
     }
@@ -480,7 +534,6 @@ impl Page<'_> {
                 }
                 return;
             }
-            "color" => return self.mark(ui, rect, now),
             "category" => vec![
                 ("Letter", words.letter.as_str()),
                 ("Letter/Uppercase", words.upper.as_str()),
@@ -527,19 +580,25 @@ impl Page<'_> {
         }
     }
 
-    /// The labels by the color each is kept as; another color of the font stays among them by its number.
-    fn mark(&self, ui: &mut Ui, rect: Rect, now: &mut Rule) {
-        let color = mark_in(now);
-        let other = color.filter(|c| COLORS.iter().all(|(known, _)| known != c));
-        let all = std::iter::once(None).chain(COLORS.iter().map(|(color, _)| Some(*color))).chain(other.map(Some));
-        let called = |color: Option<u8>| {
-            let Some(color) = color else { return self.words.nothing.as_str().to_string() };
-            let known = COLORS.iter().position(|(known, _)| *known == color);
-            known.map_or_else(|| self.labels.color(color), |nth| self.labels.label(nth)).to_string()
-        };
-        let choices: Vec<Choice<Option<u8>>> = all.map(|color| Choice::new(color, called(color))).collect();
-        if let Some(picked) = List::new(self.words.value.as_str(), Some(&color), &choices).show(ui, rect) {
-            now.value = picked.map_or(RuleValue::NotSet, |c| RuleValue::Number(f64::from(c)));
+    /// The comparison and the value of a rule about labels.
+    fn label(&self, ui: &mut Ui, (comparison, value): (Rect, Rect), node: &mut RuleNode, (property, op, sought): Asks, depth: usize) {
+        let mut op = op;
+        if let Some(to) = self.ops(ui, comparison, op, property.ops()) {
+            op = to;
+            match node {
+                RuleNode::Rule(rule) => rule.op = op,
+                RuleNode::Group(_) => *node = label_node(property, op, sought),
+            }
+        }
+        // A label of several colors is a group in the file.
+        let no_room = |colors: &[u8]| colors.len() > 1 && (self.room < colors.len() || depth + 2 >= MAX_GROUP_DEPTH);
+        let mut choices = vec![Choice::new(Sought::Nothing, self.words.nothing.as_str())];
+        choices.extend(READS.iter().enumerate().map(|(nth, colors)| Choice::new(Sought::Label(nth), self.labels.label(nth)).off(no_room(colors))));
+        if let Sought::Color(color) = sought {
+            choices.push(Choice::new(sought, self.labels.color(color)));
+        }
+        if let Some(to) = List::new(self.words.value.as_str(), Some(&sought), &choices).show(ui, value) {
+            *node = label_node(property, op, to);
         }
     }
 }
@@ -587,7 +646,7 @@ impl Glyphs {
             _ => String::new(),
         };
         let day = self.known.facts.day.clone().unwrap_or_else(|| LONG_AGO.to_string());
-        let page = Page { words: &words, labels: &labels, day: &day, room: count(&smart.tree) < MAX_RULES };
+        let page = Page { words: &words, labels: &labels, day: &day, room: MAX_RULES.saturating_sub(count(&smart.tree)) };
         let now = &*smart;
         let (title, main) = if now.own.is_some() { (&words.change, &words.save) } else { (&words.title, &words.add_set) };
         let off = !read || now.waits || now.tree.rules.is_empty() || now.name.trim().is_empty();
@@ -692,6 +751,41 @@ mod tests {
             let again = RuleTree::from_json(&tree.to_json()).unwrap();
             let Some(RuleNode::Rule(read)) = again.rules.first() else { panic!("{what:?}") };
             assert_eq!(about(read), what, "{what:?}");
+        }
+    }
+
+    /// A label one picks finds every color that reads as it, stays one rule when it is kept, and "is not" finds the others. A
+    /// rule with one color of a label finds that color alone and goes by the color's name.
+    #[test]
+    fn a_rule_about_a_label_finds_all_its_colors() {
+        use glyphcraft_model::ColorLabel;
+        let letters = 0x61..0x6E_u32;
+        let mut s = crate::places::testing::font_of(&letters.clone().collect::<Vec<_>>(), &[]);
+        let names: Vec<String> = letters.map(|code| format!("uni{code:04X}")).collect();
+        // The first twelve have a color each, the last one has none.
+        for (color, name) in (0..12).zip(&names) {
+            s.execute("glyph.setColorLabel", &json!({"glyphs": [name], "color": color})).unwrap();
+        }
+        let color_of = |s: &glyphcraft_engine::Session, name: &str| s.font().unwrap().glyph(name).unwrap().info.color;
+        let mut check = |op: RuleOp, node: RuleNode, finds: &[u8]| {
+            let tree = RuleTree { kind: GroupKind::All, rules: vec![node.clone()] };
+            assert_eq!(RuleTree::from_json(&tree.to_json()).unwrap().rules, [node]);
+            let reply = s.execute("fontView.queryGlyphs", &json!({ "rules": tree.to_json() })).unwrap();
+            let found: Vec<&str> = reply["glyphs"].as_array().unwrap().iter().map(|n| n.as_str().unwrap()).collect();
+            for name in &names {
+                let has = matches!(color_of(&s, name), Some(ColorLabel::Index(color)) if finds.contains(&color));
+                assert_eq!(found.contains(&name.as_str()), has == (op == RuleOp::Is), "{op:?} {finds:?}: {name}");
+            }
+        };
+        for op in [RuleOp::Is, RuleOp::IsNot] {
+            for (nth, colors) in READS.iter().enumerate() {
+                let node = label_node(Property::ColorLabel, op, Sought::Label(nth));
+                assert_eq!(label_in(&node), Some((Property::ColorLabel, op, Sought::Label(nth))));
+                check(op, node, colors);
+            }
+            let yellow = label_node(Property::ColorLabel, op, Sought::Color(3));
+            assert_eq!(label_in(&yellow), Some((Property::ColorLabel, op, Sought::Color(3))));
+            check(op, yellow, &[3]);
         }
     }
 
