@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::{Diagnostic, GlyphClass, GlyphId16, LookupDebug, Metric, Tag};
+use crate::{Diagnostic, GlyphClass, GlyphId16, LeftOutRule, LookupDebug, Metric, Tag};
 
 /// Which layout table a feature is in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -128,6 +128,9 @@ pub struct Compiled {
     pub anonymous: Vec<AnonymousBlock>,
     /// Warnings that did not stop the compile.
     pub warnings: Vec<Diagnostic>,
+    /// The rules left out because they need a glyph the font is made without
+    /// ([`crate::GlyphOrder::with_left_out`]), in code order.
+    pub left_out: Vec<LeftOutRule>,
 }
 
 /// What [`crate::first_pass`] reads from the code for the feature writers.
@@ -136,7 +139,8 @@ pub struct FirstPass {
     /// The `languagesystem` statements, as (script, language), each once, in code order.
     pub language_systems: Vec<(Tag, Tag)>,
     /// The top-level feature blocks, each tag once in code order, with `true` when one of its
-    /// blocks holds an `# Automatic Code` marker.
+    /// blocks holds an `# Automatic Code` marker. Last, with `false`, the features left out whole
+    /// with the glyphs they need: nothing is generated in their place.
     pub features: Vec<(Tag, bool)>,
     /// `GSUB` compiled from the code alone; `None` when the code has no substitutions.
     pub gsub: Option<Vec<u8>>,

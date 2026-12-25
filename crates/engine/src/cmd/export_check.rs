@@ -15,6 +15,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use glyphcraft_compile::{CompileError, Options, information};
+use glyphcraft_features::left_out::one_per_name;
 use glyphcraft_features::params::apply_instance_params;
 use glyphcraft_features::{EntryDiagnostic, EntryKind};
 use glyphcraft_interp::{InterpError, Mismatch};
@@ -48,7 +49,7 @@ pub fn specs() -> Vec<CommandSpec> {
         "Check Export",
         [],
         None,
-        "{document?: title or path, tab?: \"otf\" (default)|\"variable\", params?: {…}} what would stop an export of the document (default: the active one) or keep one of its fonts from being written, all at once and without writing anything. tab and params name the export: the parameters of file.exportStatic (otf; with strict, its default, an instance that cannot be interpolated is an error, and with strict false it is listed in skipped) or file.exportVariable (variable). Checked: the names of the exported glyphs, code points given to two glyphs, layers that are not compatible, axes that turn back in a variable font, the feature code of each font (of a variable font as its export compiles it, and at each master), and everything else that decides a font's glyphs and tables; outlines are not prepared. At most 64 fonts are checked; a warning says when there are more. A failing export lists the errors of its first 8 fonts the same way in its message → {tab, document, ok, errors: [{kind: \"glyphName\"|\"codepoint\"|\"incompatible\"|\"features\"|\"glyph\"|\"axis\"|\"font\", message, glyph?, layer?, character?, position? (from 1), codepoint?, glyphs?, entry?: {kind, name, index?}, line?, column?, axis?: tag (axis: it turns back in this variable font), instances?: [name], masters?: [name] (variable: the masters whose feature code meets the error, when not every master), document? and documentId? (of an export of several documents)}], more?: errors not listed, skipped: [{instance, source, reason, glyphs?: [{glyph, layer?, message}]}], warnings: [text] (also each custom parameter that has no effect in this kind of export or is not supported), files: how many font files it would write for the fonts checked (otf)}",
+        "{document?: title or path, tab?: \"otf\" (default)|\"variable\", params?: {…}} what would stop an export of the document (default: the active one) or keep one of its fonts from being written, all at once and without writing anything. tab and params name the export: the parameters of file.exportStatic (otf; with strict, its default, an instance that cannot be interpolated is an error, and with strict false it is listed in skipped) or file.exportVariable (variable). Checked: the names of the exported glyphs, code points given to two glyphs, layers that are not compatible, axes that turn back in a variable font, the feature code of each font (of a variable font as its export compiles it, and at each master), and everything else that decides a font's glyphs and tables; outlines are not prepared. At most 64 fonts are checked; a warning says when there are more. A failing export lists the errors of its first 8 fonts the same way in its message → {tab, document, ok, errors: [{kind: \"glyphName\"|\"codepoint\"|\"incompatible\"|\"features\"|\"glyph\"|\"axis\"|\"font\", message, glyph?, layer?, character?, position? (from 1), codepoint?, glyphs?, entry?: {kind, name, index?}, line?, column?, axis?: tag (axis: it turns back in this variable font), instances?: [name], masters?: [name] (variable: the masters whose feature code meets the error, when not every master), document? and documentId? (of an export of several documents)}], more?: errors not listed, skipped: [{instance, source, reason, glyphs?: [{glyph, layer?, message}]}], warnings: [text] (also each custom parameter that has no effect in this kind of export or is not supported), rulesLeftOut?: [text] (those of the warnings that say which rules of the feature code are left out because they need glyphs that aren't exported: a line with the count, then a line for each rule), files: how many font files it would write for the fonts checked (otf)}",
         has_doc,
         export_check
     )]
@@ -249,7 +250,7 @@ fn features_at(found: &mut Problems, font: &Font, job: Option<&Job>, list: &[Ent
     });
     let edited = params.and_then(|p| apply_instance_params(&font.features, p).ok());
     let code: &Features = edited.as_ref().unwrap_or(&font.features);
-    for d in list.iter().filter(|d| d.diagnostic.is_error()) {
+    for d in one_per_name(list.to_vec()).iter().filter(|d| d.diagnostic.is_error()) {
         let place = d.place.as_ref().and_then(|place| Some((place, snippet_of(code, place.entry)?)));
         let Some((place, snippet)) = place else {
             found.add("features", format!("feature code: {}", d.message()), job.map(|j| j.label.as_str()), json!({ "masters": masters }));
@@ -384,6 +385,7 @@ impl Subject<'_> {
                 let font = crate::export_steps::linked(self.font, self.path, &mut warnings)?;
                 let own = glyphcraft_compile::var::with_subspace_settings(&font)?;
                 let font = own.as_ref().unwrap_or(&font);
+                let options = Options { glyph_data: glyphcraft_compile::DataRef(Some(self.data.clone())), ..compile::source_options(self.path) };
                 for &setting in settings.iter().take(limit) {
                     crate::work::check()?;
                     let label = setting.and_then(|i| font.instances.get(i)).map(|i| i.name.as_str());
@@ -404,6 +406,12 @@ impl Subject<'_> {
                         found.add("axis", fault.message, label, json!({ "axis": tag }));
                     }
                     folds.add_variable(font, setting);
+                    // Nor where the code does not compile.
+                    if let Ok(Some(warning)) = glyphcraft_compile::var::rules_left_out(font, setting, &options)
+                        && !warnings.contains(&warning)
+                    {
+                        warnings.push(warning);
+                    }
                 }
                 folds.before(&mut warnings);
                 codepoints(font, found);
@@ -455,7 +463,12 @@ impl Subject<'_> {
             })
             .collect();
         let place = |d: &EntryDiagnostic| d.place.as_ref().map(|p| (p.entry, p.range.start));
+        let mut unknown: BTreeSet<&str> = BTreeSet::new();
         for d in check.found.iter().filter(|d| d.targets.first() == Some(&0)) {
+            // A name no glyph has is one error, however often the code uses it.
+            if d.found.diagnostic.glyph.as_deref().is_some_and(|name| !unknown.insert(name)) {
+                continue;
+            }
             // A token read at every master names in its message the first one it fails at; the
             // masters' own code gives the message without the name.
             let message = d.found.message();
@@ -601,6 +614,10 @@ fn export_check(s: &mut Session, v: &Value) -> Result<Value> {
     out.insert("ok".into(), json!(found.is_empty() && checked.files > 0));
     out.insert("skipped".into(), json!(checked.skipped));
     out.insert("warnings".into(), json!(checked.warnings));
+    let rules: Vec<&String> = checked.warnings.iter().filter(|w| glyphcraft_compile::layout::tells_rules_left_out(w)).collect();
+    if !rules.is_empty() {
+        out.insert("rulesLeftOut".into(), json!(rules));
+    }
     if tab == "otf" {
         out.insert("files".into(), json!(checked.files));
     }
