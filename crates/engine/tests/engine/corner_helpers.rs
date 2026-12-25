@@ -108,12 +108,12 @@ fn loop_and_open_corner_skip_a_stem_without_a_width() {
         let mut s = session_with(vec![square], |font| {
             Arc::make_mut(&mut font.stems).extend(["unset", "stem"].map(|name| StemDef { name: name.into(), ..StemDef::default() }));
             for master in Arc::make_mut(&mut font.masters).iter_mut() {
-                master.stem_values = vec![0.0, 80.0];
+                master.stem_values = vec![0.0, 100.0];
             }
         });
         run(&mut s, command, json!({"glyph": "g", "points": [[0, 1]]}));
         let after = nodes(&s, 0);
-        assert!(after.contains(&(440.0, 0.0)) && after.contains(&(400.0, -40.0)), "{command} takes half the stem of 80: {after:?}");
+        assert!(after.contains(&(450.0, 0.0)) && after.contains(&(400.0, -50.0)), "{command} takes half the stem of 100: {after:?}");
     }
 }
 
