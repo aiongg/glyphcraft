@@ -477,7 +477,7 @@ fn shows_held(cx: &mut PlaceCx<'_>) -> bool {
 }
 
 /// Puts the letter `held` alone on the canvas, without the text the old window had.
-fn show_alone(cx: &mut PlaceCx<'_>, held: &str) {
+pub(super) fn show_alone(cx: &mut PlaceCx<'_>, held: &str) {
     let item = text::commands::glyph_item(&cx.view.doc.font, held);
     let app = cx.old_window();
     let mut alone = Text::new();

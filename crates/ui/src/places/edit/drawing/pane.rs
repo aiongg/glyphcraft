@@ -208,7 +208,7 @@ impl Draw {
                         cell::pale(ui.painter(), Look::of(ui), &cx.view, base, room);
                     }
                     if response.double_clicked() {
-                        opened = Some(Arc::clone(base));
+                        opened = Some(*i);
                     } else if response.clicked() {
                         pressed = Some(*i);
                     }
@@ -218,9 +218,9 @@ impl Draw {
                 select(cx, Selection::from_items([Item::Shape(i)]));
             }
             let on: Vec<usize> = parts.iter().map(|(i, _)| *i).filter(|i| chosen.contains(i)).collect();
-            if let Some((_, base)) = parts.iter().find(|(i, _)| on.first() == Some(i)) {
+            if let Some((i, base)) = parts.iter().find(|(i, _)| on.first() == Some(i)) {
                 if wide(ui, &words.open_part.fill(&[("name", cx.view.doc.show(base).as_str())])) {
-                    opened = Some(Arc::clone(base));
+                    opened = Some(*i);
                 }
                 if wide(ui, words.other_part.as_str()) {
                     let params =
@@ -237,8 +237,8 @@ impl Draw {
             } else if wide(ui, words.add_part.as_str()) {
                 add_part(cx);
             }
-            if let Some(name) = opened {
-                cx.hold(&name);
+            if let Some(i) = opened {
+                cx.run("component.editBaseGlyph", json!({ "in": &*held, "layer": layer.id, "component": i }));
             }
         });
     }

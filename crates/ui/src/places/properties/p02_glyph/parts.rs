@@ -117,7 +117,7 @@ impl Parts {
                     let row = Row::new(("component", *nth), &name).paint(size::icon(), &paint).icons(icons).on(selected == Some(*nth));
                     match row.show(ui).1 {
                         Some(RowTurn::Icon("users")) => way = Some(Way::users(&doc, &name)),
-                        Some(RowTurn::Icon("open")) => way = Some(Way::Open(name)),
+                        Some(RowTurn::Icon("open")) => way = Some(Way::Part { host: glyph.name.clone(), layer: layer.id.clone(), shape: *nth }),
                         turn if is_press(turn) => picked = Some(*nth),
                         _ => {}
                     }

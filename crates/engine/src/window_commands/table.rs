@@ -1199,7 +1199,7 @@ pub(super) const ROWS: &[WindowSpec] = &[
         "Edit Base Glyph",
         &[],
         None,
-        "{component?: index, glyph?: name} edit a base glyph: `glyph` names it, else it is the base of component `component` of the edited layer, else of the only selected component",
+        "{component?: index, glyph?: name, in?: name (default the edited glyph), layer?: id (default the layer shown)} edit a base glyph. `in` and `layer` name the layer that has the component. `component` is an index among its shapes; `glyph` names the base instead, for the selected component of that base, else the first; without both it is the only selected component. In Edit of the window with places the base opens where the component stands when it is a mark, but not a spacing combining one, or neither exported nor encoded; any other base, one the layer has no component of, and one scaled to nothing open as a letter of the text",
     ),
     window(
         "cornerComponent.editGlyph",

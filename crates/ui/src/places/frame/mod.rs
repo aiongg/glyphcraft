@@ -69,6 +69,7 @@ use super::edit::asked::Wish;
 use super::edit::checks::repairs::Repairs;
 use super::edit::frame::{self as edit_frame, Dock, Handed};
 use super::edit::kern::groups::GoneWords;
+use super::edit::part::PartAt;
 use super::follow::Answer;
 use super::kit::{self, Way, field};
 use super::shared::doc::Doc;
@@ -1728,6 +1729,51 @@ pub(crate) fn open_drawing(app: &mut GlyphCraftApp, glyph: &str, layer: Option<&
     }
     app.places = Some(places);
     old_window::note(app);
+}
+
+/// Edit opens the original of a copy where the copy stands, whatever place shows: where Edit shows already, else in the place that
+/// has the keys. The old window goes there too, for the commands that follow in the message that runs.
+pub(crate) fn open_part(app: &mut GlyphCraftApp, wanted: PartAt) {
+    let Some(mut places) = app.places.take() else { return };
+    places.read(app);
+    let second = places.side_that_edits().unwrap_or_else(|| {
+        let second = places.active_side();
+        let from = places.slot(second).map(|slot| slot.place);
+        places.go_at(app, second, EDIT, &json!({ "glyph": &*wanted.host, "layer": wanted.layer, "tool": "select" }), None);
+        // As from any press in a place that leads to drawing.
+        if let Some(from) = from.filter(|from| places.returns_to(second, from)) {
+            places.back = Some((second, from));
+        }
+        second
+    });
+    let base = Arc::clone(&wanted.base);
+    places.lead(app, second, Wish::Part(wanted));
+    if let Some(view) = places.view_of(second).filter(|view| view.doc.font.glyph(&base).is_some()) {
+        // Edit did it already, unless the letter is still on its way.
+        point(app, &base, view.weight().and_then(|weight| weight.nearest()));
+    }
+    app.places = Some(places);
+    old_window::note(app);
+}
+
+/// Closes what is open inside the letter of the Edit that shows: a step along the line goes from the letter in it.
+pub(crate) fn leave_part(app: &mut GlyphCraftApp) {
+    let Some(mut places) = app.places.take() else { return };
+    places.read(app);
+    if let Some(second) = places.side_that_edits() {
+        places.lead(app, second, Wish::Leave);
+    }
+    app.places = Some(places);
+}
+
+/// Has the old window show what Edit holds while Edit has the keys, whatever tool is on: a command that goes elsewhere in it
+/// begins there, and Edit goes along.
+pub(crate) fn from_held(app: &mut GlyphCraftApp) {
+    let Some(places) = app.places.take() else { return };
+    if places.edits(places.active_side()) {
+        places.point(app);
+    }
+    app.places = Some(places);
 }
 
 /// The hand or the zoom of the canvas one draws on moved it: the place that draws there has the view.

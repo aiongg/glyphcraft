@@ -34,7 +34,7 @@ use crate::places::{PlaceCx, Press, inset, properties, used};
 /// Letters can be drawn from this many points per em on the screen on: their points can still be told apart. Smaller
 /// ones stay filled; a click selects one. A double click, a press of a tool that draws and a part chosen in a panel come near
 /// to it.
-const AIM: f64 = 120.0;
+pub(super) const AIM: f64 = 120.0;
 /// How much of its color the field of the selected glyph has.
 const FIELD_TINT: f32 = 0.35;
 /// How many passes today's canvas may take to show another letter.
@@ -147,13 +147,13 @@ pub fn is_between(cx: &PlaceCx<'_>) -> bool {
     cx.view.weight().is_some_and(|weight| weight.drawn.is_none())
 }
 
-/// Whether the held letter has a drawing at the weight one holds. A font may leave a letter out of a weight it draws; then
-/// the nearest weight that has it is held, one pass later.
-fn is_drawn(ui: &Ui, cx: &mut PlaceCx<'_>) -> bool {
+/// Whether the glyph that is edited has a drawing at the weight one holds, and so has `letter`, the one in the line. A font may
+/// leave a letter out of a weight it draws; then the nearest weight that has both is held, one pass later.
+fn is_drawn(ui: &Ui, letter: &str, cx: &mut PlaceCx<'_>) -> bool {
     let doc = Rc::clone(&cx.view.doc);
-    let Some(glyph) = doc.font.glyph(&cx.glyph) else { return false };
+    let (Some(glyph), Some(letter)) = (doc.font.glyph(&cx.glyph), doc.font.glyph(letter)) else { return false };
     let Some(held) = doc.weights.get(cx.view.weight) else { return false };
-    let has = |weight: &Weight| weight.drawn.as_deref().is_some_and(|id| glyph.layer(id).is_some());
+    let has = |weight: &Weight| weight.drawn.as_deref().is_some_and(|id| glyph.layer(id).is_some() && letter.layer(id).is_some());
     if has(held) {
         return true;
     }
@@ -191,12 +191,13 @@ impl Outline {
         }
     }
 
-    /// Points today's canvas at the held letter. `true` when it can be drawn where it stands in this pass. What says no for
-    /// longer than a pass: a character the font lacks, a letter no weight has a drawing of, one too small to aim at, and a
-    /// weight between two drawings.
+    /// Points today's canvas at the held letter, or at what is open inside it. `true` when it can be drawn where it stands in this
+    /// pass. What says no for longer than a pass: a character the font lacks, a letter no weight has a drawing of, one too small to
+    /// aim at, and a weight between two drawings.
     fn point(&mut self, ui: &Ui, canvas: &Canvas, cx: &mut PlaceCx<'_>) -> bool {
         let Some((line, letter)) = canvas.held() else { return false };
-        if letter.missing.is_some() || *cx.glyph != *letter.name || line.view.key() != cx.view.key() {
+        let open = canvas.open_name().unwrap_or(&letter.name);
+        if letter.missing.is_some() || cx.glyph != *open || line.view.key() != cx.view.key() {
             return false;
         }
         if is_between(cx) {
@@ -205,10 +206,13 @@ impl Outline {
         if !self.draw.point_at_held(cx) {
             return false;
         }
-        if !is_drawn(ui, cx) || canvas.points(line) < AIM {
+        if !is_drawn(ui, &letter.name, cx) || canvas.points(line) < AIM {
             return false;
         }
-        let shows = cx.old_window().models.canvas.glyph.as_ref().is_some_and(|g| g.name == *letter.name);
+        if canvas.has_part() && canvas.placed(&cx.view.doc.font).is_none() {
+            return false;
+        }
+        let shows = cx.old_window().models.canvas.glyph.as_ref().is_some_and(|g| g.name == **open);
         self.waits = if shows { 0 } else { self.waits.saturating_add(1) };
         if !shows && self.waits <= WAIT {
             ui.ctx().request_repaint();
@@ -321,7 +325,11 @@ fn next_spot(hit: &Hit, canvas: &Canvas, room: bool) -> Option<Spot> {
 }
 
 impl Tool for Outline {
-    fn take(&mut self, button: &'static str, _: &mut Canvas, cx: &mut PlaceCx<'_>) {
+    fn take(&mut self, button: &'static str, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
+        if button == "hint" {
+            // Hints are set in the letter that stands in the line.
+            canvas.leave_part(cx);
+        }
         let view = &cx.old_window().view;
         let (now, every) = (view.tool, view.display.match_when_editing);
         let tool = self.behind(button, every);
@@ -353,6 +361,7 @@ impl Tool for Outline {
         {
             self.note = note_tool(tool).unwrap_or(self.note);
             if button == "hint" {
+                canvas.leave_part(cx);
                 self.hints = if tool == INSTRUCTOR { Hints::TrueType } else { Hints::PostScript };
             }
             if self.button.replace(button) != Some(button) {
@@ -416,7 +425,7 @@ impl Tool for Outline {
             return;
         };
         // A chosen place of a mark shows the one that stands there.
-        let marks = line.letters.iter().filter(|mark| mark.on == Some(at) && !mark.name.is_empty());
+        let marks = line.letters.iter().filter(|mark| mark.on == Some(at) && !mark.name.is_empty() && !canvas.has_part());
         let marks: Vec<String> = marks.map(|mark| mark.name.to_string()).collect();
         let cloud = &mut cx.old_window().tools.cloud;
         if cloud.beside != marks {
@@ -428,6 +437,7 @@ impl Tool for Outline {
         let mut lent = canvas.eye.lend(line, letter, top);
         let off = Eye::to_pixels(&mut lent, top, ui.pixels_per_point());
         cx.old_window().view.canvas = lent;
+        canvas.place_view(cx);
         canvas.layers.color.black = canvas.text().is_some_and(|text| text.black);
         canvas.layers.below = canvas.lift(ui.ctx());
         let (clean, covered) = (canvas.clean, canvas.covered);
