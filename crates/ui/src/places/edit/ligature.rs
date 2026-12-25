@@ -415,7 +415,7 @@ impl Edit {
         let selected = text.items.selection();
         let caret = text.items.cursor();
         let range = (!selected.is_empty() && self.tool_on().is_some_and(|tool| tool.types()))
-            .then(|| (caret, if caret == selected.start { selected.end } else { selected.start }));
+            .then_some((caret, if caret == selected.start { selected.end } else { selected.start }));
         let before =
             Before { step: font_step(cx), button: self.button, held: self.canvas.held_spot(), range, features: text.features_of(span.row).to_vec() };
         let letters: Vec<&str> = span.letters.iter().map(|name| &**name).collect();

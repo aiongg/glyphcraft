@@ -362,6 +362,7 @@ impl fmt::Display for Place<'_> {
 /// Every object with extra data, with the keys whose value the reader leaves whole there when it
 /// cannot read it, and whether a field is written over each. Not the font's `customParameters`: an
 /// opened binary keeps its glyph order there beside the parameters.
+#[allow(clippy::type_complexity)]
 fn each<'a>(font: &'a Font, version: u32, visit: &mut dyn FnMut(Place<'a>, &'a Extra, &[(&str, bool)])) {
     let v2 = version == 2;
     let guides = if v2 { "guideLines" } else { "guides" };

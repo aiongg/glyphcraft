@@ -136,6 +136,7 @@ fn everything_that_names_a_node_or_shape_stays_on_it() {
     };
     let with_decompose = |glyph: &str| ("glyph.removeGlyph", json!({"glyphs": [glyph], "components": "decompose"}));
     // The steps, and what they take away with the node or shape it is on.
+    #[allow(clippy::type_complexity)]
     let cases: Vec<(Vec<(&str, Value)>, Vec<&str>)> = vec![
         (vec![insert([0, 1])], vec![]),
         (vec![insert([2, 1])], vec![]),

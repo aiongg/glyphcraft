@@ -645,6 +645,7 @@ mod tests {
     #[test]
     fn a_font_read_and_then_changed_is_written_with_the_right_values() {
         type Change = fn(&mut Font);
+        #[allow(clippy::type_complexity)]
         let changes: [(&str, Change, &[&str], &[f64], &[f64]); 5] = [
             ("reordered", |f| f.axes.edit().rotate_right(1), &["opsz", "wght", "wdth"], &[12.0, 400.0, 75.0], &[8.0, 700.0, 90.0]),
             (
