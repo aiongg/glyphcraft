@@ -838,7 +838,9 @@ fn auto_space_in_the_menu_shows_what_comes_of_it_first() {
     run(&mut t, "Change 4 Glyphs");
     // The letters the others follow move along with the distance.
     assert_eq!((sides(&t, "n", 0), sides(&t, "H", 0)), ((60.0, 500.0), (90.0, 630.0)));
-    for glyph in ["n", "o", "H"] {
+    // The left side of h is linked to that of n.
+    assert_eq!(sides(&t, "h", 0), (60.0, 490.0));
+    for glyph in ["n", "o", "h", "H"] {
         assert_eq!(sides(&t, glyph, 1), crate::places::testing::sides_of(&font, glyph, 1), "{glyph}");
     }
     assert_eq!((steps(&t), kept(&mut t)), (before + 1, own));
@@ -889,6 +891,29 @@ fn auto_space_takes_the_white_where_nothing_is_drawn_to_follow() {
     settles(&mut t, "Change 1 Glyph");
     run(&mut t, "Change 1 Glyph");
     assert_eq!(sides(&t, "x", 0), (40.0, 180.0));
+}
+
+/// Add Accent and Replace Component work on every master, so they can't join Auto Space while it is for one: a master that is
+/// spaced already would be spaced again.
+#[test]
+fn a_step_for_every_master_does_not_join_auto_space_for_one() {
+    let mut t = panel();
+    let mut offered = |one: bool| {
+        keeps(&mut t, &json!({"steps": [{"kind": "space", "a": 0}], "one_weight": one}));
+        press(&mut t, "Add Step");
+        let all = t.ok("ui.elements", json!({"limit": 2000}));
+        let all = all["elements"].as_array().unwrap();
+        let rows = ["Add Accent", "Replace Component", "Slant"].map(|name| {
+            let mut rows = all.iter().filter(|e| e["label"] == name).peekable();
+            assert!(rows.peek().is_some(), "{name}");
+            rows.all(|row| row["enabled"] != false)
+        });
+        t.ok("ui.key", json!({"key": "Escape"}));
+        t.frames(4);
+        rows
+    };
+    assert_eq!(offered(true), [false, false, true]);
+    assert_eq!(offered(false), [true, true, true]);
 }
 
 /// The glyphs the others follow stand in the panel. One can be added by its name, and a press on one leads to it with the tool

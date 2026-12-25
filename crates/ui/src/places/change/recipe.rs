@@ -121,6 +121,11 @@ impl Recipe {
         self.steps.iter().any(|step| step.kind.takes_every_master())
     }
 
+    /// Whether a step gives glyphs their first sidebearings.
+    pub fn spaces(&self) -> bool {
+        self.steps.iter().any(|step| step.kind == Kind::Space)
+    }
+
     /// Whether a step makes copies impossible: an accent makes the letters themselves.
     pub fn keeps_glyphs(&self) -> bool {
         self.steps.iter().any(|step| step.kind == Kind::Accent)

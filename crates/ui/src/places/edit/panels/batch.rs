@@ -9,6 +9,7 @@ use std::sync::Arc;
 use craft::ui::runtime::env::Env;
 use craft_ext::ui::runtime::shown::{is_recent, passes};
 use egui::{Align2, Rect, Role, Sense, Ui, Vec2, ViewportId, WidgetInfo, pos2, vec2};
+use glyphcraft_spacing::{Field as Metric, glyph_metric};
 use serde_json::Value;
 
 use self::lists::{Lists, What};
@@ -18,7 +19,7 @@ use crate::app::plain_text;
 use crate::app::tongue::Tongue;
 use crate::places::change::recipe::{Make, Recipe, ending_of};
 use crate::places::change::skipped::{Report, Why};
-use crate::places::change::steps::{Height, Kind, MAX_STEPS, Side, Sort, Step, Way, is_corner_name, replaces};
+use crate::places::change::steps::{Height, Kind, MAX_STEPS, PATTERNS, Side, Sort, Step, Way, is_corner_name, replaces};
 use crate::places::change::{Batch, BatchWords, File, Who, masters_of};
 use crate::places::kit::panel::{
     Button, Choice, HeadIcon, IconButton, List, MenuRow, Number, Row, RowTurn, Section, Segment, Slider, Text, Turn, banner, body_and_foot, check,
@@ -190,6 +191,10 @@ fn wrong(ui: &Ui, cx: &PlaceCx<'_>, batch: &Batch, words: &BatchWords) -> Option
     if let Some(name) = batch.lacks() {
         return Some((Icon::Fault, words.lacking.fill(&[("glyph", name)])));
     }
+    // Where no glyph is listed, the view says it.
+    if batch.waits() && !batch.all().is_empty() {
+        return Some((Icon::Warning, words.not_drawn.fill(&[("glyphs", PATTERNS.join(", ").as_str())])));
+    }
     let ended = batch.stopped_at().filter(|_| !batch.asks())?;
     Some((Icon::Warning, words.search_ended.fill(&[("glyph", ended)])))
 }
@@ -253,9 +258,10 @@ fn steps(ui: &mut Ui, cx: &mut PlaceCx<'_>, recipe: &mut Recipe, lists: &mut Lis
     ui.painter().hline(above.x_range(), above.top() + 0.5, Look::of(ui).rule());
     // An accent makes the letters themselves.
     let new = recipe.makes_new();
-    let offered = |kinds: &[Kind]| -> Vec<MenuRow> {
-        kinds.iter().map(|kind| MenuRow::new(kind.id(), kind.title(words)).off(new && *kind == Kind::Accent)).collect()
-    };
+    // A step for every master would have Auto Space change the others too, one that is spaced already among them.
+    let single = recipe.one_weight && recipe.spaces() && cx.view.doc.font.masters.len() > 1;
+    let off = |kind: Kind| (new && kind == Kind::Accent) || (single && kind.takes_every_master());
+    let offered = |kinds: &[Kind]| -> Vec<MenuRow> { kinds.iter().map(|kind| MenuRow::new(kind.id(), kind.title(words)).off(off(*kind))).collect() };
     let (usual, more) = Kind::ALL.split_at(Kind::USUAL);
     let mut kinds = offered(usual);
     kinds.push(MenuRow::Line);
@@ -388,8 +394,14 @@ fn space(
 
     let _ = row(ui, words.spaced_like.as_str());
     let own = |name: &str| step.like.iter().any(|like| like == name);
+    // Of the master in use: between two of them the letter on the canvas is a blend.
+    let at = cx.view.weight().and_then(|w| w.nearest()).or(font.masters.first().map(|m| m.id.as_str()));
+    let side = |name: &str, field: Metric| {
+        let glyph = font.glyph(name)?;
+        glyph_metric(font, glyph, glyph.layer(at?)?, field).ok().flatten()
+    };
     let chip = |name: &str| {
-        let sides = cx.view.get(name).sides;
+        let sides = side(name, Metric::Left).zip(side(name, Metric::Right));
         let under = sides.map(|(left, right)| format!("{} {}", number(left), number(right))).unwrap_or_default();
         let out = if own(name) { words.remove_glyph.as_str().to_string() } else { String::new() };
         Chip { name: name.into(), under, out, ..Chip::default() }

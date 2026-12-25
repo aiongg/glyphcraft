@@ -306,12 +306,10 @@ impl Asked<'_> {
         let own = |id: &str| metrics_source(font, id).is_none_or(|source| source.id == id);
         let masters: Vec<&str> = asked.map(|master| master.id.as_str()).filter(|id| own(id)).collect();
         let does = |glyph: &Glyph| {
-            let props = glyph_props(glyph, &data, false);
-            let (category, sub) = (props.category.as_deref(), props.sub_category.as_deref());
             if glyph.info.locked {
                 return Does::No(Why::Locked);
             }
-            if (category, sub) == (Some("Mark"), Some("Nonspacing")) {
+            if has_no_width(glyph, &data) {
                 return Does::No(Why::Told(Stop::NoWidth, String::new()));
             }
             // One master it can be spaced in is enough: the run tells what it left in the others.
@@ -321,13 +319,19 @@ impl Asked<'_> {
                 Some(Some(why)) if whys.all(|why| why.is_some()) => return Does::No(why),
                 Some(_) => {}
             }
-            let letter = glyph.export && matches!(category, Some("Letter" | "Number"));
+            let letter = glyph.export && matches!(glyph_props(glyph, &data, false).category.as_deref(), Some("Letter" | "Number"));
             Does::In(if letter { Group::On } else { Group::OtherGlyphs })
         };
         // Corner shapes and the like are no glyphs of a text.
         let names = self.question.names.iter().filter(|name| self.chosen() || !name.starts_with('_'));
         Ok(names.filter_map(|name| Some(Found { glyph: Arc::clone(name), does: does(font.glyph(name)?) })).collect())
     }
+}
+
+/// Whether `glyph` is an accent, which takes no room of its own.
+pub fn has_no_width(glyph: &Glyph, data: &GlyphData) -> bool {
+    let props = glyph_props(glyph, data, false);
+    (props.category.as_deref(), props.sub_category.as_deref()) == (Some("Mark"), Some("Nonspacing"))
 }
 
 /// Why no sidebearing of `glyph` can be set in `master`; `None` when one of them can, the other one being linked at most.

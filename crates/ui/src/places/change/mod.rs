@@ -10,6 +10,7 @@
 //! | [`skipped`] | the glyphs a run leaves as they are, and why |
 //! | [`trial`] | the run that shows what the button will do |
 
+mod linked;
 pub mod plan;
 pub mod recipe;
 pub mod run;
@@ -481,7 +482,10 @@ fn work(session: &mut Session, desk: &Desk, order: &Order, pairs: &[Pair]) -> Re
         }
         let (did, left) = notes.outcome(&before, &after, pair, &order.masters, &changing);
         changed += usize::from(did);
-        skipped.extend(left);
+        // What gives the others their spacing keeps its own, and nobody has to be told.
+        let meant =
+            |left: &Skipped| matches!(left.why.as_slice(), [(Why::NoChange, _)]) && order.recipe.steps.iter().all(|step| step.keeps(&pair.to));
+        skipped.extend(left.filter(|left| !meant(left)));
     }
     Ok(Outcome { ran, font: after, wrong, changed, skipped })
 }
@@ -708,13 +712,13 @@ impl Batch {
         let at = (doc.id, doc.revision);
         let outlines = self.recipe.steps.iter().any(Step::needs_outlines);
         let finds = self.recipe.finds();
-        let masters = if finds { masters_of(&self.recipe, cx) } else { Vec::new() };
+        let masters = if finds || self.recipe.spaces() { masters_of(&self.recipe, cx) } else { Vec::new() };
         let mut waits = false;
         let mut steps: Vec<(usize, Step)> = Vec::new();
-        for (nth, step) in self.recipe.steps.iter().enumerate().filter(|(_, step)| finds && step.kind.finds() && !step.idle()) {
+        for (nth, step) in self.recipe.steps.iter().enumerate().filter(|(_, step)| step.kind.finds() && !step.idle()) {
             if step.waits(&doc.font, &masters) {
                 waits = true;
-            } else {
+            } else if finds {
                 steps.push((nth, step.asked()));
             }
         }
@@ -1003,7 +1007,7 @@ impl Batch {
 
     /// Whether [`Batch::go`] does something now.
     pub fn can_go(&self) -> bool {
-        self.work.is_none() && self.landing.is_none() && self.count() > 0 && self.is_whole()
+        self.work.is_none() && self.landing.is_none() && self.count() > 0 && !self.waits() && self.is_whole()
     }
 
     /// Whether the steps have what they need, and the glyphs are known for them.
@@ -1280,6 +1284,31 @@ mod tests {
         batch.set(recipe(Step { white: Some(0.0), ..Step::new(Does::Space, 10.0) }));
         answered(&mut t, &mut batch);
         assert!(!batch.waits() && batch.can_go() && batch.count() == 1);
+
+        // Copies wait for it too, and the view has them meanwhile.
+        let copies = |step: Step| Recipe { make: Make::New { ending: ".alt".into() }, steps: vec![step], ..Recipe::default() };
+        batch.set(copies(Step::new(Does::Space, 10.0)));
+        answered(&mut t, &mut batch);
+        assert!(batch.waits() && !batch.can_go() && batch.count() > 0);
+        batch.set(copies(Step { white: Some(0.0), ..Step::new(Does::Space, 10.0) }));
+        answered(&mut t, &mut batch);
+        assert!(!batch.waits() && batch.can_go());
+    }
+
+    /// Without a distance the letters the others follow stay on purpose; another glyph that is spaced like them already is
+    /// told of.
+    #[test]
+    fn the_letters_the_others_follow_are_no_skipped_glyphs() {
+        let mut session = testing::font();
+        session.execute("spacing.setRightSidebearing", &json!({"glyphs": ["h"], "value": 100})).unwrap();
+        let recipe = Recipe { steps: vec![Step::new(Does::Space, 0.0)], one_weight: true, ..Recipe::default() };
+        let names = ["n", "o", "h", "H"].map(Arc::<str>::from);
+        let list = recipe::pairs(session.font().unwrap(), None, &recipe, &names).list;
+        let order = Order { recipe, masters: vec!["m01".into()], sample: Vec::new(), takes: Arc::default() };
+        let out = work(&mut session, &Desk::alone(), &order, &list).unwrap();
+        assert_eq!((out.changed, out.skipped), (1, Vec::new()));
+        let out = work(&mut session, &Desk::alone(), &order, &list).unwrap();
+        assert_eq!((out.changed, out.skipped), (0, vec![Skipped::new(&"h".into(), Why::NoChange)]));
     }
 
     /// The landing closes the view of the recipe and the glyphs the run was begun with, and none that shows others.

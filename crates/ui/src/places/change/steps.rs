@@ -2,10 +2,11 @@
 
 use std::collections::HashSet;
 
+use craft::behavior::kurbo::Shape as _;
 use glyphcraft_engine::settings::UserSettings;
 use glyphcraft_model::attach::{is_brush_name, is_cap_name, is_segment_name};
 use glyphcraft_model::glyphdata::GlyphData;
-use glyphcraft_model::{Font, Glyph, Layer};
+use glyphcraft_model::{Font, Glyph, Layer, metric};
 use glyphcraft_spacing::{derives_metrics_with, metrics_source};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
@@ -511,11 +512,19 @@ impl Step {
 
     fn grounds<'m>(&self, font: &Font, masters: &'m [String]) -> Grounds<'m> {
         let drawn = |name: &str, id: &str| font.glyph(name).and_then(|glyph| glyph.layer(id)).is_some_and(|layer| !layer.shapes.is_empty());
+        // The command measures up to the x-height. A quote ends above it and gives nothing to follow.
+        let reaches = |name: &str, id: &str| {
+            let (Some(glyph), Ok(master)) = (font.glyph(name), font.master(id)) else { return false };
+            let (low, high) = (font.metric_pos(master, metric::BASELINE, 0.0), font.metric_pos(master, metric::X_HEIGHT, 500.0));
+            let outline = font.outline_of(glyph, id).ok().filter(|outline| !outline.elements().is_empty());
+            outline.map(|outline| outline.bounding_box()).is_some_and(|ink| ink.y0 < high && ink.y1 > low)
+        };
+        let follows = |id: &str| PATTERNS.iter().any(|name| drawn(name, id)) || self.like.iter().any(|name| reaches(name, id));
         let mut out = Grounds::default();
         for id in masters {
             let list = if metrics_source(font, id).is_some_and(|source| source.id != *id) {
                 &mut out.bound
-            } else if self.way != Way::Optical || self.patterns().any(|name| drawn(name, id)) {
+            } else if self.way != Way::Optical || follows(id) {
                 &mut out.ready
             } else {
                 &mut out.bare
@@ -532,6 +541,11 @@ impl Step {
         }
         let Grounds { ready, bare, .. } = self.grounds(font, masters);
         ready.is_empty() && !bare.is_empty()
+    }
+
+    /// Whether it leaves `name` as it is on purpose: without a distance the glyphs the others follow stay as they are spaced.
+    pub fn keeps(&self, name: &str) -> bool {
+        self.kind == Kind::Space && self.way == Way::Optical && self.a == 0.0 && self.patterns().any(|own| own == name)
     }
 
     /// Whether it does nothing in `masters` until somebody gives it the white.
@@ -561,6 +575,8 @@ impl Step {
         let mut put = |key: &str, value: Value| params.insert(key.to_string(), value);
         put("glyphs", json!(glyphs));
         put("method", json!(self.way.method()));
+        // A letter that holds a shape of one of them, placed by hand, keeps its drawing.
+        put("keepComposites", json!(true));
         if ready.is_empty() {
             if bare.is_empty() {
                 return None;
@@ -903,6 +919,9 @@ mod tests {
             Ok(())
         };
         session.edit("undraw", undraw).unwrap();
+        // It stands above the height at which the command measures.
+        let high = json!({"glyph": "x", "layer": "m02", "x": 50, "y": 550, "width": 100, "height": 150});
+        session.execute("path.addRectangle", &high).unwrap();
         session
     }
 
@@ -924,6 +943,7 @@ mod tests {
                 Some(json!({"method": "optical", "masters": ["m01", "m02"], "references": ["h"]})),
             ),
             (Step { a: 12.0, ..new() }, bold, None),
+            (Step { like: vec!["x".into()], ..new() }, bold, None),
             (Step { a: 12.0, white: Some(40.0), ..new() }, bold, Some(json!({"method": "optical", "masters": ["m02"], "area": 40.0}))),
             (Step { white: Some(0.0), ..new() }, bold, Some(json!({"method": "optical", "masters": ["m02"], "area": 0.0}))),
             (Step { way: Way::Tight, a: 12.0, ..new() }, both, Some(json!({"method": "tight", "masters": ["m01", "m02"]}))),
@@ -934,6 +954,7 @@ mod tests {
             let waits = params.is_none();
             let command = params.map(|mut params| {
                 params["glyphs"] = json!(["n", "h"]);
+                params["keepComposites"] = json!(true);
                 ("spacing.autoSpace", params)
             });
             assert_eq!(giving(&step, font, &["n", "h", "gone"], &[], &masters), command, "{step:?} in {masters:?}");
