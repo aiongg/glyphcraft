@@ -184,7 +184,8 @@ impl Run {
         let id = if dice.below(12) == 0 { dice.below(60) as u64 } else { text.id };
         let (len, row) = (text.items.len(), text.row_id(dice.below(text.places().count())).unwrap());
         let visit = dice.flip().then(|| self.state.next_id() + dice.below(3) as u64);
-        let act = match dice.below(27) {
+        let before = (edit.letter().cloned(), edit.waits().cloned(), self.state.doc(doc).unwrap().desk(!second).glyph().clone());
+        let act = match dice.below(30) {
             0..=3 => EditAct::Write { text: id, range: dice.range(len), items: letters(&dice.typed()) },
             4 | 5 => EditAct::WriteLines { text: id, range: dice.range(len), items: letters(&dice.typed()) },
             6 => EditAct::Rest,
@@ -208,10 +209,38 @@ impl Run {
                 EditAct::Hold { spot, letter: text.items.item_glyph(spot.item).map(Arc::from) }
             }
             25 => [EditAct::WorkIn(id), EditAct::Choose(id), EditAct::LetGo, EditAct::Deselect, EditAct::Types(dice.flip())][dice.below(5)].clone(),
-            _ if dice.flip() => EditAct::ForLetter(dice.name().into()),
-            _ => EditAct::Wait(Waits::Letter(dice.name().into())),
+            26 => [EditAct::ForLetter(dice.name().into()), EditAct::ForLetterShaped { plain: dice.flip() }][dice.below(2)].clone(),
+            27 | 28 => {
+                let held = dice.flip().then(|| Spot { text: id, item: dice.below(len + 2), nth: 0 });
+                EditAct::LaidOut { held, letter: dice.flip().then(|| dice.name().into()) }
+            }
+            _ => {
+                let (glyph, at) = (dice.name().into(), dice.flip().then(|| dice.stand(&font)));
+                let word = Waits::Word { glyph, word: "AB".into(), item: dice.below(3), features: Vec::new(), at };
+                [EditAct::Wait(word), EditAct::Wait(Waits::Letter(dice.name().into())), EditAct::StopWaiting][dice.below(3)].clone()
+            }
         };
         self.act(nth, Action::Edit { doc, second, act });
+        if self.layout.edits(second) && self.layout.linked && self.layout.second.is_some() {
+            self.led(nth, second, before);
+        }
+    }
+
+    /// After something was done in Edit the linked side shows its letter or waits for it. It stays as it is while a letter from there waits in
+    /// Edit, as that comes, and where Edit has the same letter as before.
+    fn led(&self, nth: usize, second: bool, before: (Option<Arc<str>>, Option<Waits>, Arc<str>)) {
+        let (letter, waits, shown) = before;
+        let doc = self.state.doc(DOCS[nth]).unwrap();
+        let (edit, other) = (doc.desk(second).edit().unwrap(), doc.desk(!second));
+        let waits_still = matches!(edit.waits(), Some(Waits::Letter(_)));
+        let comes = matches!((&waits, edit.letter()), (Some(Waits::Letter(asked)), Some(now)) if asked == now);
+        if waits_still || comes {
+            assert_eq!(*other.glyph(), shown, "{self}: a letter went back");
+        } else if edit.letter() != letter.as_ref() {
+            let waiting = other.edit().and_then(|edit| edit.waits()).map(|(Waits::Word { glyph, .. } | Waits::Letter(glyph))| glyph);
+            let waiting = waiting.filter(|_| self.layout.edits(!second));
+            assert!(Some(other.glyph()) == edit.letter() || waiting == edit.letter(), "{self}: the linked side shows another letter");
+        }
     }
 
     fn tab(&mut self, nth: usize) {
@@ -223,7 +252,7 @@ impl Run {
         typed.replace(0..0, letters(&dice.typed())).unwrap();
         typed.set_cursor(dice.below(4));
         let layer = ["m0", "m1", "x1", "x2"][dice.below(4)].to_string();
-        let act = match dice.below(12) {
+        let act = match dice.below(13) {
             0 | 1 => TabAct::New { text: typed, shows: dice.below(4) != 0 },
             2 => TabAct::Show(dice.flip().then_some(id)),
             3 => TabAct::Close(id),
@@ -234,6 +263,7 @@ impl Run {
             8 => TabAct::Layers(vec![(dice.name(), layer)]),
             9 => TabAct::ItemLayers(vec![(dice.below(4), dice.flip().then_some(layer))]),
             10 => TabAct::Side(if dice.flip() { LayerSide::Background } else { LayerSide::Foreground }),
+            11 => TabAct::Rows(vec![layer]),
             _ if dice.flip() => TabAct::Cells { selected: vec![dice.name(), dice.name()], anchor: Some(dice.name()) },
             _ => TabAct::Select { selection: Selection::from_items([Part::Point(0, dice.below(3))]), focus: None, image: false },
         };

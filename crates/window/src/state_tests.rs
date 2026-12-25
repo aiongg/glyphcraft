@@ -138,6 +138,11 @@ fn a_letter_goes_over_to_the_linked_side_and_not_back() {
     window.edit(hold(other, "B"));
     assert_eq!(screen(&window), ("B".into(), false), "picked again in Edit");
     pick(&mut window);
+    window.edit(EditAct::Hold { spot: Spot { text: other, item: 9, nth: 0 }, letter: Some("B".into()) });
+    assert_eq!(screen(&window), ("C".into(), true), "nothing is there to hold");
+    pick(&mut window);
+    window.edit(EditAct::LaidOut { held: None, letter: Some("A".into()) });
+    assert_eq!((&**window.desk(false).glyph(), screen(&window)), ("A", ("C".into(), true)), "corrected while a letter waits");
     window.edit(hold(one, "C"));
     assert_eq!(screen(&window), ("C".into(), true), "Edit answers");
     assert_eq!((&**window.desk(false).glyph(), window.canvas().waits()), ("C", None));
@@ -165,6 +170,32 @@ fn an_edit_without_texts_has_a_place_and_a_letter() {
     assert_eq!(read(&window)[0], (400.0, "B".to_string()), "the first side stays where it was led");
 }
 
+/// Edit says in every pass where its line stands and what is held. The linked screen stands there, and keeps the letter that was picked in it.
+#[test]
+fn a_line_that_is_told_again_and_again_goes_nowhere() {
+    use Shown::{Edit, Screen};
+    let mut window = window(alone(Screen));
+    window.act(&Action::Closed { doc: DOC });
+    window.act(&Action::Opened { doc: DOC, first: "A".into() });
+    window.layout = beside(Screen, Edit, true);
+    window.act(&Action::Glyph { doc: DOC, second: false, glyph: "C".into(), one: true });
+    // Where a master stands, which the line does not name.
+    let line = |visit, carried, to| Action::Line { doc: DOC, second: true, at: at(&[to]), glyph: Some("B".into()), visit, carried };
+    let opened = window.desk(true).visit();
+    assert!(window.act(&line(None, false, 900.0)) && !window.act(&line(None, false, 900.0)));
+    let visit = window.desk(true).visit();
+    assert_eq!((read(&window), window.desk(false).picked()), (sides((900.0, "C"), (900.0, "B")), true));
+    assert!(visit != opened && window.desk(false).visit() == visit);
+    window.act(&line(None, true, 800.0));
+    assert_eq!((read(&window)[0].0, window.desk(false).visit()), (800.0, visit), "carried along");
+    window.act(&line(Some(visit + 5), false, 800.0));
+    assert_eq!(window.desk(false).visit(), visit + 5, "to where it stands");
+
+    // One that has its texts stands where these say.
+    let mut window = self::window(alone(Edit));
+    assert!(!window.act(&Action::Line { doc: DOC, second: false, at: at(&[400.0]), glyph: None, visit: None, carried: false }));
+}
+
 /// What the window does in every pass ends neither a drag nor a wait, and a text that is offered for a letter is that whatever else is
 /// done meanwhile.
 #[test]
@@ -176,12 +207,22 @@ fn a_pass_in_which_nothing_happens_ends_nothing() {
     window.edit(EditAct::ForLetter("C".into()));
     window.edit(EditAct::Drag { text, row: window.row(text, 0), to: at(&[400.0]), visit: None });
     window.edit(EditAct::Wait(Waits::Letter("B".into())));
-    for act in
-        [EditAct::Sweep, EditAct::Types(false), EditAct::Rest, EditAct::LaidOut { held: None, letter: None }, EditAct::Fit { from: 1.0, to: 2.0 }]
-    {
+    for act in [
+        EditAct::Sweep,
+        EditAct::Types(true),
+        EditAct::Types(false),
+        EditAct::Rest,
+        EditAct::LaidOut { held: None, letter: None },
+        EditAct::Fit { from: 1.0, to: 2.0 },
+    ] {
         window.edit(act.clone());
         assert!(window.stack().dragged().is_some() && window.canvas().waits().is_some(), "{act:?}");
     }
+    // A word that another place opens comes with another tool.
+    window.edit(EditAct::Types(true));
+    window.edit(EditAct::Wait(Waits::Word { glyph: "B".into(), word: "AB".into(), item: 1, features: Vec::new(), at: None }));
+    window.edit(EditAct::Types(false));
+    assert!(matches!(window.canvas().waits(), Some(Waits::Word { .. })));
     window.edit(EditAct::EndDrag);
     window.edit(EditAct::Wait(Waits::Letter("B".into())));
     window.edit(EditAct::EndDrag);

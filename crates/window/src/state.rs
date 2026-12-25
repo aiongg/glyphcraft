@@ -42,7 +42,7 @@ impl Layout {
         if second { self.second } else { Some(self.first) }
     }
 
-    fn edits(&self, second: Second) -> bool {
+    pub(crate) fn edits(&self, second: Second) -> bool {
         self.shown(second) == Some(Shown::Edit)
     }
 
@@ -209,6 +209,19 @@ pub enum Action {
         glyph: Arc<str>,
         one: bool,
     },
+    /// What an Edit without texts here says of its line in use: until the state has the texts of Edit, the window has them. Nothing
+    /// goes over to the other side; [`Action::Glyph`] is for that.
+    Line {
+        doc: DocId,
+        second: Second,
+        /// As it is: a line that a master came to stand under has none.
+        at: Stand,
+        glyph: Option<Arc<str>>,
+        /// The number that was given for this going already. Without one, another place than before is a going.
+        visit: Option<u64>,
+        /// Only the font changed since the last time: nobody went anywhere.
+        carried: bool,
+    },
     /// Edit shows in this font for the first time, with these texts ([`Stack::opened`]).
     Texts {
         doc: DocId,
@@ -308,6 +321,22 @@ impl State {
                 let desk = doc.desk_mut(*second);
                 (desk.glyph, desk.picked) = (Arc::clone(glyph), *one);
                 doc.pass_letter(layout, *second);
+            }
+            Action::Line { doc, second, at, glyph, visit, carried } => {
+                let (Some(doc), Some(font)) = (docs.get_mut(doc), facts.font) else { return };
+                if !layout.edits(*second) || doc.has_line(layout, *second) {
+                    return;
+                }
+                let desk = doc.desk_mut(*second);
+                let at = at.clone().fitted(font);
+                if visit.is_some() || (!carried && at != desk.at) {
+                    desk.visit = ids.give_as(*visit);
+                }
+                (desk.at, desk.picked) = (at, false);
+                if let Some(glyph) = glyph.as_ref().filter(|name| font.glyph(name).is_some()) {
+                    desk.glyph = Arc::clone(glyph);
+                }
+                doc.follow(layout, ids, true);
             }
             Action::Texts { doc, second, texts, own, given } => {
                 let (Some(doc), Some(font)) = (docs.get_mut(doc), facts.font) else { return };

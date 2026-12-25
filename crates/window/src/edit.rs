@@ -129,7 +129,7 @@ pub enum EditAct {
     Choose(TextId),
     LetGo,
     Deselect,
-    /// The tool that is on types, or no longer: what one has in hand is the caret.
+    /// The tool that is on types, or no longer: what one has in hand is the caret. The window tells it in every pass.
     Types(bool),
     /// The texts are shaped: this is what stands where the held letter was looked for. Nobody asked for it, so what waits
     /// goes on waiting.
@@ -157,7 +157,7 @@ impl EditAct {
     /// Whether the window does it by itself, beside what the person does: a drag that runs and what waits go on.
     fn is_aside(&self) -> bool {
         use EditAct::*;
-        matches!(self, Rest | Measured | Fit { .. } | LaidOut { .. } | Wait(_) | ForLetter(_) | ForLetterShaped { .. } | Noted { .. })
+        matches!(self, Rest | Measured | Fit { .. } | Types(_) | LaidOut { .. } | Wait(_) | ForLetter(_) | ForLetterShaped { .. } | Noted { .. })
     }
 }
 
@@ -281,15 +281,22 @@ impl Edit {
     }
 
     /// Whether the linked side goes over to the letter of this one, which `act` made of `before`: where it is another letter, and
-    /// where one was picked, though it be the same again. A letter that came from there does not go back.
+    /// where one was picked, though it be the same again. A letter that came from there does not go back, and while one from there
+    /// waits nothing does: what the person does ends the wait, so the rest is what the window corrects.
     pub(crate) fn leads(&self, before: &Edit, act: &EditAct) -> bool {
         let picked = match act {
-            EditAct::Hold { spot, .. } => self.hand.held.is_some_and(|held| held.text == spot.text),
-            EditAct::Offer(offer) => offer.hold.is_some(),
+            EditAct::Hold { spot, .. } => self.can_hold(*spot),
+            // Each offered text has a new number, so what is held in it was picked with it.
+            EditAct::Offer(_) => self.hand.held.is_some_and(|held| Some(held.text) == self.strip_id()),
             _ => false,
         };
+        let waits = matches!(self.waits, Some(Waits::Letter(_)));
         let answers = matches!((&before.waits, &self.hand.letter), (Some(Waits::Letter(asked)), Some(now)) if asked == now);
-        !answers && (picked || self.hand.letter != before.hand.letter)
+        !waits && !answers && (picked || self.hand.letter != before.hand.letter)
+    }
+
+    fn can_hold(&self, spot: Spot) -> bool {
+        self.texts.get(spot.text).is_some_and(|text| spot.item <= text.items.len())
     }
 
     /// The linked side went over to the letter `name`.
@@ -304,10 +311,9 @@ impl Edit {
 
     pub(crate) fn act(&mut self, act: &EditAct, with: &mut With<'_>) {
         let goes_on = matches!(act, EditAct::Drag { text, row, .. } if self.texts.dragged() == Some((*text, *row)));
-        // The window sends these in every pass, and mostly there is nothing to do.
+        // The window sends these in every pass, and mostly they have nothing to do.
         let idle = match act {
             EditAct::Sweep => !self.texts.litter(self.stays()),
-            EditAct::Types(on) => *on == self.hand.types,
             EditAct::EndDrag => self.texts.dragged().is_none(),
             _ => false,
         };
@@ -417,7 +423,7 @@ impl Edit {
             EditAct::CancelDrag => self.texts.cancel_drag(),
             EditAct::Step { redo } => self.step(*redo, with),
             EditAct::Hold { spot, letter } => {
-                if self.texts.get(spot.text).is_some_and(|text| spot.item <= text.items.len()) {
+                if self.can_hold(*spot) {
                     self.hold(*spot);
                     self.show_letter(letter.as_ref(), with.font);
                 }

@@ -211,7 +211,9 @@ impl Tabs {
                     let id = ids.give();
                     let glyph = text.current_glyph().or_else(|| (0..text.len()).find_map(|item| text.item_glyph(item)));
                     let (glyph, master) = (glyph.map(str::to_string), self.live().master.clone());
-                    self.tabs.push(Tab { id, glyph, text: Shared::new(text.clone()), master, ..Tab::default() });
+                    let mut tab = Tab { id, glyph, text: Shared::new(text.clone()), master, ..Tab::default() };
+                    tab.retarget(font);
+                    self.tabs.push(tab);
                     if *shows {
                         self.show(Some(id));
                     }
@@ -349,9 +351,12 @@ impl Tabs {
         // Whether the tab is left without glyphs.
         let follow = |tab: &mut Tab| -> bool {
             let mut text = Text::clone(&tab.text);
-            let own = |text: &Text| text.edited_index().and_then(|item| text.layer(item)).map(str::to_string);
-            let edited = own(&text);
+            let own = |text: &Text| {
+                let item = text.edited_index()?;
+                Some((text.item_glyph(item)?.to_string(), text.layer(item)?.to_string()))
+            };
             names::rename(&mut text, names);
+            let edited = own(&text);
             let mut dropped = names::remove(&mut text, &gone);
             if let Some(name) = tab.glyph.take() {
                 let name = names.now(&name).to_string();
@@ -373,8 +378,9 @@ impl Tabs {
             }
             let master = tab.current_master(after).map(|master| master.id.clone());
             let layers = std::mem::take(&mut tab.layers);
-            // That of a glyph that is gone stays, for when Undo brings it back.
-            let layers = layers.into_iter().map(|(name, id)| (names.now(&name).to_string(), id));
+            // That of a glyph that is gone stays, for when Undo brings it back, unless another glyph gets its name.
+            let is_free = |name: &str| before.glyph(name).is_some() || names.was(name) == name;
+            let layers = layers.into_iter().filter(|(name, _)| is_free(name)).map(|(name, id)| (names.now(&name).to_string(), id));
             let layers = layers.filter_map(|(name, id)| match instead(&name, &id) {
                 Some(home) => home.filter(|home| Some(home) != master.as_ref()).map(|home| (name, home)),
                 None => Some((name, id)),

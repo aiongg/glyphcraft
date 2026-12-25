@@ -208,6 +208,19 @@ fn table(base: &Font) -> Vec<Row> {
             &[("picks", "C=m0")],
         ),
         row(
+            "a letter that a layer is picked for is removed",
+            vec![(glyphs(&[a, b, d]), &[])],
+            &[("tabs", "B: A B=b2; B: B")],
+            &[("tabs", "B: A B=b2; B: B")],
+        ),
+        row(
+            "a letter gets the name of one that is gone, and a layer called as its was",
+            vec![(glyphs(&[a, b, ("D", c.1)]), &[]), (glyphs(&[a, b, c]), &[("D", "C")])],
+            &[("picks", ""), ("tabs", "B: A B=b2; B: B")],
+            // The text of Edit named the gone letter, and so the other one while that had its name.
+            &[("letters", "AB|D\nB"), ("picks", ""), ("tabs", "B: A B=b2; B: B")],
+        ),
+        row(
             "a master is removed, and its layers with it",
             vec![(without_bold(), &[])],
             &[("lines", "100,30 | 100,18 | 100,50"), ("rows", ""), ("selected", "B m0: 0"), ("stands", "100,18"), ("tabs", "B: A B C; B: B")],
