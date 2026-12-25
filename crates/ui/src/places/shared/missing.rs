@@ -101,6 +101,8 @@ pub struct Cause {
     /// The path it is about, counted from 1, and what a person sees in it.
     pub path: usize,
     pub outline: Outline,
+    /// Where the path begins elsewhere: the node of the named drawing at which it begins in the other.
+    pub begin: Option<usize>,
     /// How many paths, components or nodes the named drawing has, and the other.
     pub count: u64,
     pub others: u64,
@@ -370,6 +372,7 @@ impl Watch {
         let mut steps = told.get(if turned { "repairAgainst" } else { "repair" }).and_then(Value::as_array).cloned().unwrap_or_default();
         let at = told.get("shape").and_then(Value::as_u64).and_then(|at| usize::try_from(at).ok()).unwrap_or_default();
         let path = first.shapes.iter().take(at.saturating_add(1)).filter(|shape| matches!(shape, Shape::Path(_))).count().max(1);
+        let begin = told.get(if turned { "beginAgainst" } else { "begin" }).and_then(Value::as_u64).and_then(|node| usize::try_from(node).ok());
         let made = components(named).next().is_some() && !named.shapes.iter().any(|shape| matches!(shape, Shape::Path(_)));
         let mut parts: Vec<Part> = Vec::new();
         for name in components(if made { named } else { other }) {
@@ -400,6 +403,7 @@ impl Watch {
             path,
             // The named drawing is the one that may run the wrong way.
             outline: Outline::of(other, path - 1),
+            begin,
             count,
             others,
             made,
@@ -462,6 +466,7 @@ fn undrawn(font: &Font, glyph: &Glyph) -> Option<Cause> {
         against: Against::Rest,
         path: 1,
         outline: Outline::default(),
+        begin: None,
         count: 0,
         others: 0,
         made: false,

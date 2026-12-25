@@ -27,7 +27,7 @@ use glyphcraft_tools::{Overlay, OverlayKind, Sign};
 
 use crate::canvas::layers::PaintCx;
 use crate::canvas::paint::fill_shapes;
-use crate::canvas::paint::nodes::selected;
+use crate::canvas::paint::nodes::{selected, start_direction};
 
 /// Points sampled along each piece of a selected segment.
 const SEGMENT_SAMPLES: usize = 24;
@@ -162,13 +162,13 @@ pub fn selection_shapes(cx: &PaintCx<'_>) -> Vec<Shape> {
         .iter()
         .filter(|(s, _)| shown(cx, *s))
         .filter_map(|&(s, n)| match glyph.layer.shapes.get(s)? {
-            ModelShape::Path(p) => p.nodes.get(n),
+            ModelShape::Path(p) => p.nodes.get(n).map(|node| (node, start_direction(p, n, &cx.camera))),
             _ => None,
         })
-        .map(|node| (cx.camera.to_screen(node.point()), node.on_curve(), node.smooth));
+        .map(|(node, begins)| (cx.camera.to_screen(node.point()), node, begins));
     match &cx.tokens.hollow {
         Some(mark) => {
-            let full = nodes.filter(|(at, ..)| usable(*at)).map(|(at, on, smooth)| selected(at, on, smooth, cx.tokens, mark));
+            let full = nodes.filter(|(at, ..)| usable(*at)).map(|(at, node, begins)| selected(at, node, begins, cx.tokens, mark));
             full.chain(extra.filter(|p| usable(*p)).map(ring)).collect()
         }
         None => nodes.map(|(at, ..)| at).chain(extra).filter(|p| usable(*p)).map(ring).collect(),

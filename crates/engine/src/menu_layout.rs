@@ -346,7 +346,17 @@ const VIEW: &[Entry] = &[
     Row("view.fitAllLines"),
     Row("view.zoomToActualSize"),
     Line,
-    Menu("Nodes", &[Row("view.showNodesInForeground"), Row("view.showNodesInBackground"), Row("view.showExtraNodes"), Line, Row("view.showIndexes")]),
+    Menu(
+        "Nodes",
+        &[
+            Row("view.showNodesInForeground"),
+            Row("view.showNodesInBackground"),
+            Row("view.showExtraNodes"),
+            Row("view.showPathDirection"),
+            Line,
+            Row("view.showIndexes"),
+        ],
+    ),
     Row("view.showMetrics"),
     Row("view.showGuides"),
     Row("view.showRulers"),

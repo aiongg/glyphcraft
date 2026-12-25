@@ -66,6 +66,7 @@ Edit is the place where one types, draws, spaces and kerns on the same texts. Th
 - **A letter without a picture** never leaves a silent gap. One that is not drawn yet has the sign of the window's font,
   pale, on the baseline and as high as the font's own heights say; one whose masters
   don't match shows pale, as the nearest master has it, and the strip under the canvas has it in a dashed frame with a sign.
+  A style that can be calculated and comes out broken shows as it is, in the strip with the sign alone.
 
 ### Colors
 
@@ -399,6 +400,12 @@ A tool writes its part in `Tool::options` with the parts of `bar.rs`; those of t
 What a drawing tool reads from the bar is a field of `ToolOptions` (`tools/src/options.rs`), set by the command
 `tool.options` without an undo step.
 Rapid Pen and Spiro Pen have the kinds of node first: a held key gives its own kind, and the bar shows it meanwhile.
+
+**The start node** of a path is an arrowhead in path direction in place of its square or circle, on open paths too
+(`canvas/paint/nodes.rs`). Path Direction in the eye adds a small arrowhead in the middle of every segment
+(`canvas/paint/directions.rs`). Where the masters don't match because of one of the two, the drawing of the named master
+shows it in `warn` (`drawing/unlike.rs`): the arrowheads of a path that runs the other way, also with Path Direction off;
+the edge of a start node that stands elsewhere, and a dashed ring at the node where the other masters begin.
 
 **With little room**, the em between 120 and 240 points high on the screen, nodes and anchors are smaller (`look::small`),
 only the handles of selected nodes show, and the name of an anchor only under the pointer or when it is selected.

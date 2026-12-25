@@ -54,6 +54,8 @@ pub struct Display {
     pub nodes: bool,
     pub nodes_in_background: bool,
     pub extra_nodes: bool,
+    /// An arrowhead in the middle of every segment (`view.showPathDirection`).
+    pub path_direction: bool,
     pub metrics: bool,
     pub metrics_names: bool,
     pub background: bool,
@@ -81,6 +83,17 @@ pub struct Display {
     pub color: bool,
     /// The Measurement tool writes the place of every point and the steps between them beside its ruler.
     pub coordinates: bool,
+    /// The path of the edited layer that keeps the masters from matching, where its start node or its direction does.
+    pub unlike: Option<Unlike>,
+}
+
+/// How a path of the edited layer differs from the same path in the other masters; `shape` is its place among the shapes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Unlike {
+    /// It runs the other way.
+    Direction { shape: usize },
+    /// It begins elsewhere: in the others at the node `begin` of this one.
+    Start { shape: usize, begin: Option<usize> },
 }
 
 impl Default for Display {
@@ -89,6 +102,7 @@ impl Default for Display {
             nodes: true,
             nodes_in_background: false,
             extra_nodes: false,
+            path_direction: false,
             metrics: true,
             metrics_names: false,
             background: true,
@@ -107,6 +121,7 @@ impl Default for Display {
             match_when_editing: false,
             color: true,
             coordinates: true,
+            unlike: None,
         }
     }
 }

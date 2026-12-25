@@ -9,7 +9,7 @@ use std::sync::Arc;
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
 use egui::{Align, Align2, Galley, Id, Painter, Rect, ScrollArea, Shape, Stroke, StrokeKind, Ui, Vec2, pos2, vec2};
-use glyphcraft_model::axes;
+use glyphcraft_model::{Font, axes};
 use serde_json::json;
 
 use super::blend::{self, Bad};
@@ -357,6 +357,12 @@ fn columns(ui: &mut Ui, rect: Rect, id: Id, axis: &Axis, bad: &[Bad], made: &dyn
         let drawn = stop.weight.and_then(|weight| view.doc.weights.get(weight)).and_then(|w| w.drawn.as_deref());
         let key = drawn.and_then(|id| view.doc.font.masters.iter().position(|m| m.id == id)).filter(|nth| *nth < 9);
         let whose = named_master.or(bad.first().map(|bad| bad.master.as_str()));
+        // A style that comes out broken shows as it is calculated.
+        let distorted = told.as_ref().is_some_and(|told| told.distorts && is_one_of(&view.doc.font, &told.distorted, &weight));
+        if blocked.is_some() || distorted {
+            let sign = Rect::from_min_size(pos2(cell.right() - SIGN - gap::XS, cell.top() + gap::XS), Vec2::splat(SIGN));
+            icon::paint(&clip, sign, Icon::Warning, SIGN, look.warn);
+        }
         if let Some(part) = &blocked {
             let why = match &told {
                 Some(told) => Env::of(ui).words::<MissingWords>().style(&Env::of(ui).words::<PartWords>(), &called, told, &view.doc),
@@ -367,8 +373,9 @@ fn columns(ui: &mut Ui, rect: Rect, id: Id, axis: &Axis, bad: &[Bad], made: &dyn
             };
             response = response.on_hover_text(why);
             around(&clip, cell, Stroke::new(1.0, look.edge));
-            let sign = Rect::from_min_size(pos2(cell.right() - SIGN - gap::XS, cell.top() + gap::XS), Vec2::splat(SIGN));
-            icon::paint(&clip, sign, Icon::Warning, SIGN, look.warn);
+        } else if let Some(told) = told.as_ref().filter(|_| distorted) {
+            let why = Env::of(ui).words::<MissingWords>().style(&Env::of(ui).words::<PartWords>(), &called, told, &view.doc);
+            response = response.on_hover_text(why);
         } else if let Some(nth) = key {
             response = response.on_hover_text(format!("{called} {}", shortcut(ui.ctx(), &format!("Ctrl {}", nth + 1))));
         } else if words != stop.name || widths.get(i).is_some_and(|name| *name > most) {
@@ -399,6 +406,12 @@ fn columns(ui: &mut Ui, rect: Rect, id: Id, axis: &Axis, bad: &[Bad], made: &dyn
         }
     });
     went.or(to)
+}
+
+/// Whether one of the `styles`, by their place in the font, stands at `weight`.
+fn is_one_of(font: &Font, styles: &[usize], weight: &Weight) -> bool {
+    let here = |location: &[f64]| weight.location.iter().enumerate().all(|(i, v)| (axes::design_value(location, i) - v).abs() < APART);
+    styles.iter().filter_map(|i| font.instances.get(*i)).any(|style| here(&style.location))
 }
 
 /// A dashed frame in `cell`.

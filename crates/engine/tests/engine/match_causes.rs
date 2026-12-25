@@ -127,6 +127,34 @@ fn every_cause_names_the_master_that_differs_from_the_others_and_its_repair_sett
     }
 }
 
+/// A path that begins elsewhere comes with the node at which the others begin it, in each of two masters where either may
+/// be the wrong one.
+#[test]
+fn a_start_elsewhere_names_the_node_where_the_others_begin() {
+    let fault = CASES.into_iter().find(|(cause, ..)| *cause == "start").unwrap().2;
+    let start = |path: &Path| path.nodes[path.start()].point();
+    for count in [2, 3] {
+        let mut s = with_fault(count, 1, fault);
+        let told = causes(&mut s).remove(0);
+        let shape = told["shape"].as_u64().unwrap() as usize;
+        for (layer, node, wrong) in [("layer", "begin", true), ("against", "beginAgainst", false)] {
+            if count == 3 && !wrong {
+                assert!(told.get(node).is_none(), "{told}");
+                continue;
+            }
+            let id = told[layer].as_str().unwrap();
+            let at: usize = id[1..].parse().unwrap();
+            let glyph = s.font().unwrap().glyph("xx").unwrap().clone();
+            let Shape::Path(path) = &glyph.layers.iter().find(|l| l.id == id).unwrap().shapes[shape] else { panic!("a path") };
+            let there = path.nodes[told[node].as_u64().unwrap() as usize].point();
+            // The faulty drawing is asked for the right start; the right one for where the faulty one begins.
+            let Shape::Path(faulty) = &fault(good(at))[shape] else { panic!("a path") };
+            let expected = if at == 1 { start(&good(at)[shape]) } else { start(faulty) };
+            assert_eq!(there, expected, "{count} masters, {node}: {told}");
+        }
+    }
+}
+
 /// Of two masters neither is the wrong one: both are named, and either can follow the other.
 #[test]
 fn of_two_masters_either_can_be_repaired() {

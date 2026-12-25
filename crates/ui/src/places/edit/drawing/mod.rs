@@ -11,6 +11,7 @@
 //! | [`build`] | what an empty letter can be built from |
 //! | [`rules`] | the rulers, and pulling guides out of them |
 //! | [`stays`] | why a part does not move, at the pointer |
+//! | [`unlike`] | the path that keeps the masters from matching by its start node or its direction |
 //! | [`pane`] | what Properties shows of a glyph |
 
 pub(crate) mod build;
@@ -22,6 +23,7 @@ mod rules;
 mod sight;
 mod stays;
 pub(crate) mod stems;
+mod unlike;
 
 pub use self::peeks::{change_every, select_tool, selects, several};
 
@@ -46,6 +48,7 @@ use crate::canvas::camera::Camera;
 use crate::canvas::text;
 use crate::canvas::tools::{ToolInput, bridge};
 use crate::places::kit;
+use crate::places::shared::missing;
 use crate::places::tokens::Look;
 use crate::places::weights::stem::Stems;
 use crate::places::{PlaceCx, Press, used};
@@ -263,6 +266,7 @@ impl Draw {
             }
         };
         let em = cx.view.em();
+        let told = missing::of(ui.ctx(), cx.slot, &cx.focus.glyph);
         let GlyphCraftApp { view, models, sent, active_tool, tools, overlays, .. } = cx.old_window();
         let mut tokens = look::tokens(&models.canvas_tokens, look, view.display.rulers);
         tokens.master_canvas = None;
@@ -290,11 +294,15 @@ impl Draw {
         display.background &= sketch;
         // The numbers of the held points stand in the pane: the ruler tells those of its line only.
         display.coordinates = false;
+        display.unlike =
+            told.filter(|_| !(text::text_mode(view) || view.edit_background)).and_then(|told| unlike::of(&told, models.canvas.glyph.as_ref()?));
         if self.clean {
             display = canvas::Display {
                 nodes: false,
                 nodes_in_background: false,
                 extra_nodes: false,
+                path_direction: false,
+                unlike: None,
                 anchors: false,
                 bounding_box: false,
                 guides: false,
@@ -310,7 +318,15 @@ impl Draw {
             };
         }
         if hints_only {
-            display = canvas::Display { nodes: false, extra_nodes: false, anchors: false, bounding_box: false, ..display };
+            display = canvas::Display {
+                nodes: false,
+                extra_nodes: false,
+                path_direction: false,
+                unlike: None,
+                anchors: false,
+                bounding_box: false,
+                ..display
+            };
         }
         let mut props = canvas::CanvasProps {
             view: &mut view.canvas,

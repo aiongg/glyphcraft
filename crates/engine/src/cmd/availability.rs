@@ -49,6 +49,7 @@ pub const SWITCHES: &[&str] = &[
     "view.showNodesInForeground",
     "view.showNodesInBackground",
     "view.showExtraNodes",
+    "view.showPathDirection",
     "view.showMetrics",
     "view.showMetricsNames",
     "view.showInfo",

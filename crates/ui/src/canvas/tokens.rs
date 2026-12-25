@@ -136,7 +136,8 @@ pub struct Tokens {
 
 /// Marks with an edge: a square for a corner, a circle for a smooth node, a small circle for a handle, a diamond for an
 /// anchor, all with the same inside. A selected one is filled with the tools' `selection`, without a ring. The start of
-/// a path, metric lines under a node and its zones are not marked, and the inside of the edited glyph is tinted.
+/// a path is an arrowhead in its direction in place of the square or circle. Metric lines under a node and its zones are
+/// not marked, and the inside of the edited glyph is tinted.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Hollow {
     pub inside: Color32,
@@ -152,6 +153,8 @@ pub struct Hollow {
     pub anchor_name: Color32,
     /// The inside of the edited glyph.
     pub glyph: Color32,
+    /// What keeps the masters from matching ([`super::Unlike`]).
+    pub warn: Color32,
     /// The glyph is small: handles only at selected nodes, and the name of an anchor only under the pointer or when it is
     /// selected.
     pub apart: bool,

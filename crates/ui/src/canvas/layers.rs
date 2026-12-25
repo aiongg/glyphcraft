@@ -87,6 +87,7 @@ pub const LAYERS: &[PaintLayer] = &[
     PaintLayer { id: "auditHighlights", paint: overlays::audit::highlights },
     PaintLayer { id: "masterCompatibility", paint: super::compatibility::paint },
     PaintLayer { id: "selectedSegments", paint: tools::overlays::segments },
+    PaintLayer { id: "pathDirections", paint: paint::directions::paint },
     PaintLayer { id: "nodes", paint: paint::nodes::paint },
     PaintLayer { id: "anchors", paint: paint::anchors::paint },
     PaintLayer { id: "annotations", paint: overlays::annotations::annotations },
