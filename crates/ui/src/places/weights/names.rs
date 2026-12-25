@@ -55,6 +55,12 @@ pub fn free(font: &Font, name: &str) -> String {
     if taken(font, name) { format!("{name}{OPEN}") } else { name.to_string() }
 }
 
+/// The name of a drawing, for the style it becomes: left open where a style has it.
+pub fn of_drawing(font: &Font, name: &str) -> String {
+    let has = font.instances.iter().any(|i| i.kind.is_none() && i.name.eq_ignore_ascii_case(name));
+    if has { format!("{name}{OPEN}") } else { name.to_string() }
+}
+
 /// The usual name for a style at the value `value`, left open where the font has it. A style is never called after its number.
 pub fn suggest(font: &Font, value: f64) -> String {
     free(font, nearest(value).1)
