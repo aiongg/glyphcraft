@@ -542,7 +542,7 @@ kind = "engine"
 params = "{mark: name} → {mark, letters: [{glyph, group, form, holds?, locked?, reason?}]}"
 area = "components"
 milestone = "M6"
-summary = "Query: the letters known to carry a mark, those of the font and those it lacks, each with the form of the mark it would get and whether it lacks it, is missing, holds another form, is drawn its own way, lacks its letter or has it already. Our own command."
+summary = "Query: the letters known to carry a mark, those of the font and those it lacks, each with the form of the mark it would get and whether it lacks it, is missing, holds another form, is drawn its own way, lacks its letter, cannot be given it or has it already. Our own command."
 ref = "Reusing Shapes › Components › Building Composites"
 status = "inferred"
 own = true
@@ -568,6 +568,7 @@ status = "inferred"
 own = true
 notes = "`crates/engine/src/cmd/mark_places.rs`."
 guesses = [
+  "A mark that has no attaching anchor, that another glyph uses and that no letter places on the side it belongs to is not given: a new anchor would move it there, and without one it would stand beside each letter.",
   "Without `glyphs` the letters that lack the mark or are missing get it; a letter with another form of it changes only when named.",
   "A letter whose accent is drawn stays as it is.",
   "Parts without anchors to meet by get the default ones of Set Anchors, unless that would move an accent placed by hand in another glyph.",

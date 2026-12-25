@@ -6,14 +6,15 @@
 //! with the mark, whether or not the font has it. The recipe also says which form of the mark the letter takes (the
 //! `.case` one on a capital), unless the form itself was named (`acutecomb.001`). A letter whose accent is drawn, or
 //! that is built of other parts, is left alone. Nothing that is there moves: a letter gets the component and, where the
-//! mark and the letter have nothing to meet by, the default anchors.
+//! mark and the letter have nothing to meet by, the default anchors. A mark that cannot get its anchor, because that would
+//! move it in another glyph, and that no other letter places, is not given: it would stand beside every such letter.
 
 use std::collections::HashSet;
 
 use glyphcraft_components::align;
-use glyphcraft_components::{compose, first_places};
+use glyphcraft_components::{ComponentIndex, compose, first_places};
 use glyphcraft_model::glyphdata::GlyphData;
-use glyphcraft_model::{Component, Font, Glyph, Layer, MAX_GLYPHS, Shape, Transform, insert_by_sort_key};
+use glyphcraft_model::{Alignment, Component, Font, Glyph, Layer, MAX_GLYPHS, Shape, Transform, insert_by_sort_key};
 use serde_json::{Map, Value, json};
 
 use super::glyph_set::fresh_glyph;
@@ -28,7 +29,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Letters That Take a Mark",
             [],
             None,
-            "{mark: name} the letters known to carry the mark: those of the font in its order, then those it lacks. `group` is \"lacks\" (holds its letter without the mark), \"missing\" (not in the font, or nothing drawn), \"otherAccent\" (holds another form of the mark), \"ownDrawing\" (drawn or built otherwise), \"letterMissing\" (the font lacks a glyph it is built of) or \"has\". `form` is the form of the mark the letter would get, `holds` the other one it has now → {mark, letters: [{glyph, group, form, holds?, locked?, reason?}]}",
+            "{mark: name} the letters known to carry the mark: those of the font in its order, then those it lacks. `group` is \"lacks\" (holds its letter without the mark), \"missing\" (not in the font, or nothing drawn), \"otherAccent\" (holds another form of the mark), \"ownDrawing\" (drawn or built otherwise), \"letterMissing\" (the font lacks a glyph it is built of), \"notPossible\" (the mark cannot be given; `reason` says why) or \"has\". `form` is the form of the mark the letter would get, `holds` the other one it has now → {mark, letters: [{glyph, group, form, holds?, locked?, reason?}]}",
             has_doc,
             mark_places
         ),
@@ -207,6 +208,28 @@ impl<'a> Look<'a> {
         if all(State::Empty) { Group::Missing } else { Group::Lacks }
     }
 
+    /// Refuses a letter on which the mark would stand beside: it has no anchor of its own, another glyph uses it, so it
+    /// got none ([`first_places::ready_parts`]), and no letter says where it goes.
+    fn held_somewhere(&self, font: &Font, letter: &Letter) -> std::result::Result<(), String> {
+        let Some(glyph) = font.glyph(&letter.name) else { return Ok(()) };
+        // What is placed by hand stays where it is, whatever form it is pointed at.
+        let changes = |layer: &Layer| match self.state(letter, layer) {
+            State::Empty | State::Bare => true,
+            State::Other => {
+                layer.shapes.iter().any(|s| matches!(s, Shape::Component(c) if self.is_form(&c.glyph) && c.info.alignment != Alignment::Disabled))
+            }
+            State::Has | State::Drawn => false,
+        };
+        for layer in glyph.layers.iter().filter(|l| l.is_master_layer() && changes(l)) {
+            let Some(mark) = first_places::unplaced_mark(font, self.data, &letter.name, &letter.parts, &layer.master) else { continue };
+            let users = ComponentIndex::new(font);
+            if let Some(user) = users.direct_users(mark).iter().find(|user| **user != letter.name) {
+                return Err(format!("`{mark}` has no anchor of its own, and `{user}` uses it: give it its anchor first"));
+            }
+        }
+        Ok(())
+    }
+
     /// Gives `letter` the mark in `font`: whether the glyph is new to it.
     fn give(&self, font: &mut Font, letter: &Letter) -> std::result::Result<bool, String> {
         let new = font.glyph(&letter.name).is_none();
@@ -217,6 +240,7 @@ impl<'a> Look<'a> {
             insert_by_sort_key(font, self.data, vec![glyph]).map_err(|e| e.to_string())?;
         }
         first_places::ready_parts(font, self.data, &letter.name, &letter.parts).map_err(|e| e.to_string())?;
+        self.held_somewhere(font, letter)?;
         let built = compose::composite_glyph(font, self.data, &letter.name, &letter.parts).map_err(|e| e.to_string())?;
         let Some(old) = font.glyph(&letter.name) else { return Err(format!("there is no glyph `{}`", letter.name)) };
         let mut glyph = Glyph::clone(old);
@@ -233,12 +257,18 @@ impl<'a> Look<'a> {
                 State::Bare => {
                     for &slot in &letter.slots {
                         let Some(part) = letter.parts.get(slot) else { continue };
-                        // Where it stands in a letter built anew, for a mark that meets no anchor.
-                        let at = composite.shapes.get(slot).and_then(|s| if let Shape::Component(c) = s { Some(c.transform) } else { None });
                         let mut component = Component::new(part.as_str(), 0.0, 0.0);
-                        component.transform = at.unwrap_or_default();
+                        // As in a letter built anew: where it stands for a mark that meets no anchor, and by hand
+                        // where other letters have it elsewhere than alignment would.
+                        if let Some(Shape::Component(built)) = composite.shapes.get(slot) {
+                            component.transform = built.transform;
+                            component.info.alignment = built.info.alignment;
+                        }
+                        let aligned = component.info.alignment != Alignment::Disabled;
                         layer.shapes.push(Shape::Component(component));
-                        appended.push((layer.id.clone(), layer.shapes.len().saturating_sub(1)));
+                        if aligned {
+                            appended.push((layer.id.clone(), layer.shapes.len().saturating_sub(1)));
+                        }
                     }
                 }
                 State::Other => {
@@ -290,7 +320,7 @@ fn mark_places(s: &mut Session, v: &Value) -> Result<Value> {
             let mut out = Map::new();
             out.insert("glyph".into(), json!(letter.name));
             out.insert("form".into(), json!(letter.slots.first().and_then(|&i| letter.parts.get(i))));
-            let (group, holds, reason) = match look.group(letter) {
+            let (mut group, holds, mut reason) = match look.group(letter) {
                 Group::Lacks => ("lacks", None, None),
                 Group::Missing => ("missing", None, None),
                 Group::Other(held) => ("otherAccent", Some(held), None),
@@ -298,6 +328,12 @@ fn mark_places(s: &mut Session, v: &Value) -> Result<Value> {
                 Group::NoLetter(why) => ("letterMissing", None, Some(why)),
                 Group::Has => ("has", None, None),
             };
+            // Whether it can be given is found by giving it, to a copy of the font.
+            if matches!(group, "lacks" | "missing" | "otherAccent")
+                && let Err(why) = look.give(&mut Font::clone(font), letter)
+            {
+                (group, reason) = ("notPossible", Some(why));
+            }
             out.insert("group".into(), json!(group));
             if let Some(held) = holds {
                 out.insert("holds".into(), json!(held));

@@ -430,6 +430,20 @@ fn plans(font: &Font, data: &GlyphData, name: &str, parts: &[String], marks: &[b
     out
 }
 
+/// The first of `parts` that is a mark with no anchor to attach by and with no other letter to say where it goes
+/// ([`plans`]): built now, the letter `name` would have it beside itself in `master`.
+pub fn unplaced_mark<'p>(font: &Font, data: &GlyphData, name: &str, parts: &'p [String], master: &str) -> Option<&'p str> {
+    let marks: Vec<bool> = parts.iter().enumerate().map(|(i, p)| i > 0 && is_mark(font, data, p)).collect();
+    if !marks.contains(&true) {
+        return None;
+    }
+    let plans = plans(font, data, name, parts, &marks);
+    parts.iter().zip(&marks).zip(&plans).find_map(|((part, mark), plan)| {
+        let lacks = !names(font, data, part, master).iter().any(|n| target(n).is_some());
+        (*mark && lacks && matches!(plan, Plan::Anchors)).then_some(part.as_str())
+    })
+}
+
 /// `glyph`, just built from `parts` and aligned, with the marks where the other letters of the font have them ([`plans`]). Where alignment would move them again, the layer keeps its components in place, as the letters
 /// of an opened font do.
 pub(crate) fn as_in_other_letters(
