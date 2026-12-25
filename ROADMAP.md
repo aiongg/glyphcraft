@@ -1219,6 +1219,9 @@ on, so the engine track, where oracles prove correctness, goes first.
 
 ## Shipped so far
 
+- **MOCK.5, names of the color labels** (not built or tested yet): To check, To redraw, Done, Blue and Purple are five full labels
+  in Glyphs (color in the grid, row at the left, table, right click, smart sets), Masters and Properties, each with one name
+  everywhere. Settings › Appearance › Names of labels gives them names of the person's own (`appearance.labelName.orange`, …).
 - **SMOOTH.1, super-smooth nodes between two curves** (M3.27): a marked node stays where it is drawn, and the outline passes the line
   between its two handles where the curvature of both curves is equal, while one drags, between masters and in every export.
   `path.toggleSuperSmooth` (`Alt+Shift+Return`, `Shift`+double-click, the node menu, Properties). The canvas draws a star, the drawn
