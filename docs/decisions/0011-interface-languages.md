@@ -40,15 +40,15 @@ A message no template fits is tried in parts: its lines, what `; ` joins, and wh
 `: `. So `{file}: {why}` needs no row. The report leaves out templates with no words of their own, which would catch each
 other's messages. A message that takes 400 lookups or more shows in English.
 
-A part of a message can read like a name of the app: `Bold` is a word of the window, and a style of the font. So a text
-with a plain row, the kind that names have, counts only where the code knows that it is the app's: for a whole message, and
-for a value whose placeholder says so. A part found by its `: `, `; `, line or commas stays as it is when it has a plain
-row, also where an `@msg` row has the same text. In front of the first `: ` of the status line three things are ours: the
-label of a command, the title of a dialog (`plain_text::is_ours`; both also with "in Bold Only" after them), and what a
-batch calls itself. They show translated (`plain_text::step_name`, as in the history), also in a template that has a
-placeholder there, whatever its kind: `{title}: done`. The name of the open font, and those of its masters, styles, axes
-and glyphs, stay
-even then.
+A part of a message can read like a name of the app: `Bold` is a word of the window, and a style of the font. So a
+text with a plain row, the kind that names have, counts only where the code knows that it is the app's: for a whole
+message, and for a value whose placeholder says so. A part found by its `: `, `; `, line or commas stays as it is when
+it has a plain row, also where an `@msg` row has the same text. In front of the first `: ` of the status line these
+are ours: the label of a command, the title of a dialog, which can be the words of the button that opens it, the label
+of an action of a dialog (`plain_text::is_ours`; all also with "in Bold Only" after them), and what a batch calls
+itself. They show translated (`plain_text::step_name`, as in the history), also in a template that has a placeholder
+there, whatever its kind: `{title}: done`. The name of the open font, and those of its masters, styles, axes and
+glyphs, stay even then.
 
 What remains: a layer, a group, a class or a feature with exactly the name of a command, and a style with one in a message
 about a font that is not in front. It shows under the translated name of the command where a message begins with it.

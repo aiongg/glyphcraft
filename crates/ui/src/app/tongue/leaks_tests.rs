@@ -30,8 +30,8 @@ fn controls(t: &mut TestApp) -> Vec<(String, String)> {
     all["elements"].as_array().unwrap().iter().filter(press).filter_map(|e| Some((e["id"].as_str()?.to_owned(), name(e)))).collect()
 }
 
-/// Presses the controls of every place, and returns how many.
-fn press_everything(t: &mut TestApp) -> usize {
+/// Presses the controls of every place, looks with `after` at what each press left, and returns how many it pressed.
+fn press_everything(t: &mut TestApp, after: impl Fn(&mut TestApp, &str)) -> usize {
     let mut pressed = 0;
     for place in PLACES.iter().filter(|place| place.shows) {
         testing::go(t, json!({"place": place.id, "glyph": "n"}));
@@ -42,6 +42,7 @@ fn press_everything(t: &mut TestApp) -> usize {
             let Some((id, _)) = controls(t).into_iter().find(|(_, now)| now == name) else { continue };
             t.call("ui.click", json!({"element": id}));
             t.frames(2);
+            after(t, name);
             t.call("ui.key", json!({"key": "Escape"}));
             pressed += 1;
         }
@@ -81,7 +82,11 @@ fn no_translated_text_comes_back_into_the_app() {
     let shown = t.ok("ui.elements", json!({"limit": 2000}));
     assert!(!with_signs(&shown, &[MARK]).is_empty(), "the window speaks the test language: {shown}");
 
-    let pressed = press_everything(&mut t);
+    // `ui.inspect` tells what a place said last, which stays in the language it was said in.
+    let pressed = press_everything(&mut t, |t, name| {
+        let state = t.call("app.state", json!({}));
+        assert_eq!(with_signs(&state, &[MARK]), Vec::<String>::new(), "after {name}");
+    });
     assert!(pressed > 50, "{pressed} controls pressed");
 
     assert_none(&mut t, &[MARK]);
@@ -97,8 +102,14 @@ fn no_marks_of_direction_come_back_into_the_app() {
         t.ok("engine.execute", json!({"command": "font.master.set", "params": {"masters": [{"id": id}], "name": format!("שחור{nth}")}}));
     }
     t.frames(2);
-    press_everything(&mut t);
-    assert_none(&mut t, &['\u{2068}', '\u{2069}']);
+    let marks = ['\u{2068}', '\u{2069}'];
+    press_everything(&mut t, |t, name| {
+        for method in ["app.state", "ui.inspect"] {
+            let reply = t.call(method, json!({}));
+            assert_eq!(with_signs(&reply, &marks), Vec::<String>::new(), "{method} after {name}");
+        }
+    });
+    assert_none(&mut t, &marks);
 }
 
 /// A person changes the language with a dialog open and a value half typed: the value stays, and the words around it change.

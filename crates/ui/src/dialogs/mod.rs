@@ -233,12 +233,13 @@ pub fn find(id: &str) -> Option<DialogSpec> {
     filters_with_params().into_iter().find(|(command, _)| generated_id(command) == id).map(|(command, title)| generated(command, title))
 }
 
-/// The title of every dialog.
+/// The title of every dialog and the labels of its actions.
 pub fn titles() -> Vec<&'static str> {
     let specs = SPECS.iter().flat_map(|specs| specs.iter());
     let with_tabs = specs.flat_map(|spec| {
         let tabs = if let Fields::Tabs(list) = spec.fields { list } else { &[] };
-        std::iter::once(spec.title).chain(tabs.iter().map(|tab| tab.dialog.title))
+        let all = std::iter::once((spec.title, spec.actions)).chain(tabs.iter().map(|tab| (tab.dialog.title, tab.dialog.actions)));
+        all.flat_map(|(title, actions)| std::iter::once(title).chain(actions.iter().map(|action| action.label)))
     });
     with_tabs.chain(filters_with_params().into_iter().map(|(_, title)| title)).collect()
 }

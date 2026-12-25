@@ -14,8 +14,8 @@ use serde_json::{Value, json};
 use super::loss_question::{pending, post};
 use super::windows;
 use crate::app::GlyphCraftApp;
-use crate::app::notices::counted;
 use crate::app::file_questions::{IncludesQuestion, Question};
+use crate::app::notices::counted;
 use crate::app::tongue::Tongue;
 
 craft::ui::words! {

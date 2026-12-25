@@ -21,17 +21,18 @@ pub(super) fn label_of(id: &str) -> Option<&'static str> {
     label.map(|label| label.trim_end_matches('…'))
 }
 
-/// The labels of all commands and the titles of the dialogs, as the engine writes them and as the window does, without a
-/// final "…".
+/// Every name the app writes in front of a colon: the labels of all commands, the titles of the dialogs, those they take from
+/// the button that opens them, and the labels of their actions; as the engine writes them and as the window does, without a final "…".
 static OURS: LazyLock<HashSet<String>> = LazyLock::new(|| {
     let engine = glyphcraft_engine::command_specs().iter().map(|c| (c.id, c.label));
     let window = crate::shell::commands::MODULES.iter().flat_map(|module| module.commands).map(|c| (c.id, c.label));
     let labels = engine.chain(window).flat_map(|(id, label)| [label.to_owned(), names::label(id, label).into_owned()]);
     let titles = crate::dialogs::titles().into_iter().flat_map(|title| [title.to_owned(), names::step(title).into_owned()]);
-    labels.chain(titles).map(|name| name.trim_end_matches('…').to_owned()).collect()
+    let buttons = crate::places::glyphs::dialog_titles();
+    labels.chain(titles).chain(buttons).map(|name| name.trim_end_matches('…').to_owned()).collect()
 });
 
-/// Whether `text` is the label of a command or the title of a dialog. A word of the app that is neither, such as Bold, may
+/// Whether `text` is the label of a command, or the title or an action of a dialog. A word of the app that is neither, such as Bold, may
 /// be the name of something in a font.
 pub fn is_ours(text: &str) -> bool {
     OURS.contains(text.trim_end_matches('…'))

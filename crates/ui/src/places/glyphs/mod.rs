@@ -39,7 +39,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use craft::ui::runtime::commands::CommandRef;
-use craft::ui::runtime::env::Env;
+use craft::ui::runtime::env::{Env, WordSet as _};
 use craft::ui::runtime::windows::WindowHost;
 use egui::{Align, Key, Layout, PointerButton, Pos2, Response, Ui, pos2};
 use serde_json::{Value, json};
@@ -350,6 +350,12 @@ fn fill(text: &str, name: &str, value: &str) -> String {
     craft::i18n::fmt(text, &[(name, value)])
 }
 
+/// The words of buttons that stand over the dialogs they open, in English.
+pub fn dialog_titles() -> [String; 3] {
+    let words = GlyphsWords::english();
+    [&words.new_set, &words.make_set, &words.new_folder].map(|title| title.as_str().to_owned())
+}
+
 impl Glyphs {
     fn style(&self) -> Style {
         Style { size: self.size, caption: self.caption, way: self.way, turn: self.table.turn, colors: self.colors }
@@ -576,7 +582,7 @@ impl Glyphs {
     }
 
     /// Asks for the name of a new set with the letters `names`; `name` stands there already, and the words of the
-    /// `button`, in English, over it. The set is kept on this computer.
+    /// `button`, in English and one of [`dialog_titles`], over it. The set is kept on this computer.
     pub(in crate::places) fn make_set_of(names: &[Arc<str>], name: Option<&str>, button: &str, cx: &mut PlaceCx<'_>) {
         let mut params = json!({ "glyphs": strings(names).join(" ") });
         if let Some(name) = name {

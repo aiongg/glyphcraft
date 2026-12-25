@@ -410,6 +410,9 @@ impl Tongue {
         let mut english = back.get(shown).cloned().unwrap_or_default();
         if let Some(bare) = shown.strip_suffix('…') {
             english.extend(back.get(bare).into_iter().flatten().map(|text| format!("{text}…")));
+        } else {
+            let long = back.get(&format!("{shown}…"));
+            english.extend(long.into_iter().flatten().map(|text| text.trim_end_matches('…').to_owned()));
         }
         let said = self.said.lock().unwrap_or_else(PoisonError::into_inner);
         english.extend(said.iter().filter(|(_, as_shown)| as_shown.as_ref() == shown).map(|(text, _)| text.clone()));
@@ -425,9 +428,13 @@ fn name_in<'a>(i18n: &'a I18n, lang: Lang, id: &str, english: &'a str) -> Option
     if whole != english {
         return Some(Cow::Borrowed(whole));
     }
-    let bare = english.strip_suffix('…')?;
-    let shown = i18n.t(lang, bare);
-    (shown != bare).then(|| Cow::Owned(format!("{shown}…")))
+    if let Some(bare) = english.strip_suffix('…') {
+        let shown = i18n.t(lang, bare);
+        return (shown != bare).then(|| Cow::Owned(format!("{shown}…")));
+    }
+    let long = format!("{english}…");
+    let shown = i18n.t(lang, &long);
+    (shown != long).then(|| Cow::Owned(shown.trim_end_matches('…').trim_end().to_owned()))
 }
 
 /// Whose words a text is.
@@ -505,7 +512,7 @@ impl Work<'_> {
                 ValueKind::Title => plain_text::is_ours(value).then(|| self.translated(value, Whose::Ours, depth)).flatten(),
                 ValueKind::Word(ours) => ours.contains(&value).then(|| self.translated(value, Whose::Ours, depth)).flatten(),
                 ValueKind::Number => number(i18n, value),
-                ValueKind::List => self.parts(value, ", ", depth),
+                ValueKind::List => self.parts(value, if value.contains("; ") { "; " } else { ", " }, depth),
             };
             Some(format!("{}{}{}", VALUE[0], shown.as_deref().unwrap_or(value), VALUE[1]))
         };

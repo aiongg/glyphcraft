@@ -21,6 +21,10 @@ const GERMAN: &str = "@id\tlanguage.name\tDeutsch\n\
     @msg\t{title}: the font has no axes\t{title}: Schrift ohne Achsen\n\
     @msg\t{title}: done\t{title}: fertig\n\
     @msg\tAdd {name}\t{name} hinzufügen\n\
+    \tNew Set…\tNeuer Satz…\n\
+    \tCopy Matches\tTreffer kopieren\n\
+    @msg\t{label}: copied\t{label}: kopiert\n\
+    @msg\tnot kept ({list})\tnicht behalten ({list})\n\
     \t{command} in {master} Only\t{command} nur in {master}\n\
     \t“{name}”\t„{name}“\n\
     \t{command}: {why}\t{command} – {why}\n\
@@ -86,6 +90,9 @@ fn messages_of_every_shape_are_translated() {
         ("Make Arc: select a glyph first", "Bogen bilden: zuerst eine Glyphe wählen"),
         ("Make Arc: the font has no axes", "Bogen bilden: Schrift ohne Achsen"),
         ("Make Arc: done", "Bogen bilden: fertig"),
+        ("New Set: done", "Neuer Satz: fertig"),
+        ("Copy Matches: copied", "Treffer kopieren: kopiert"),
+        ("not kept (liga: a value, too large; kern: no such file)", "nicht behalten (liga: a value, too large; kern – die Datei fehlt)"),
         ("Make Arc: wrote 1200 files", "Bogen bilden: 1.200 Dateien geschrieben"),
         ("Make Arc: no such file", "Bogen bilden – die Datei fehlt"),
         ("Make Arc in Bold Only: done", "Bogen bilden nur in Bold: fertig"),
@@ -185,6 +192,8 @@ fn one_row_serves_a_name_with_and_without_an_ellipsis() {
     let t = tongue("de", GERMAN);
     assert_eq!((t.name("Export Font"), t.name("Export Font…")), ("Schrift exportieren".into(), "Schrift exportieren…".into()));
     assert_eq!(t.name("Export Fonts…"), "Export Fonts…");
+    assert_eq!((t.name("New Set"), t.name("New Set…")), ("Neuer Satz".into(), "Neuer Satz…".into()));
+    assert_eq!(t.english_of("Neuer Satz"), ["New Set"]);
     assert_eq!(t.english_of("Schrift exportieren…"), ["Export Font…"]);
     let _ = t.message("node is locked");
     assert_eq!(t.english_of("node ist gesperrt"), ["node is locked"]);

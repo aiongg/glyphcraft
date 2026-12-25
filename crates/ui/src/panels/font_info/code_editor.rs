@@ -177,18 +177,22 @@ fn refusal(ui: &mut Ui, id: u64, why: &str, sent: &mut Vec<Msg>) {
     });
 }
 
+/// What an entry of `kind` without a name is called.
+pub fn unnamed(words: &CodeEditorWords, kind: EntryKind) -> &str {
+    match kind {
+        EntryKind::Prefix => words.prefix.as_str(),
+        EntryKind::Class => words.class.as_str(),
+        EntryKind::Feature => words.feature.as_str(),
+    }
+}
+
 /// Lists the typed codes of `list` that no field shows: those of entries that are gone, and of the others but `shown`.
 /// Returns the entry the person wants to see.
 pub fn unkept(ui: &mut Ui, list: &[UnkeptModel], shown: Option<&EntryKey>, sent: &mut Vec<Msg>) -> Option<EntryKey> {
     let (words, t) = (Env::of(ui).words::<CodeEditorWords>(), Tongue::of(ui));
     let mut wanted = None;
     for text in list.iter().filter(|text| text.gone || shown != Some(&text.key)) {
-        let name = match text.key.kind {
-            _ if !text.key.name.trim().is_empty() => text.key.name.as_str(),
-            EntryKind::Prefix => words.prefix.as_str(),
-            EntryKind::Class => words.class.as_str(),
-            EntryKind::Feature => words.feature.as_str(),
-        };
+        let name = if text.key.name.trim().is_empty() { unnamed(&words, text.key.kind) } else { &text.key.name };
         Text::new(format!("{name}: {}", plain_text::refusal(&t, &text.why, None))).tone(Tone::Bad).show(ui);
         Row::new().id_salt(("glyphcraftFeatureCode.unkept", text.id)).show(ui, |ui, _| {
             if Button::new(words.discard.clone()).id_salt(("glyphcraftFeatureCode.discardOther", text.id)).show(ui).clicked() {

@@ -23,6 +23,8 @@
 
 use std::sync::Arc;
 
+use std::borrow::Cow;
+
 use craft::ui::runtime::commands::CommandRef;
 use egui::Id;
 use glyphcraft_engine::Session;
@@ -210,6 +212,10 @@ pub struct Unkept {
     /// The file or the entry, after the document's title when another one shows.
     pub name: String,
     pub why: String,
+    /// The title of the document, when another one shows.
+    title: Option<String>,
+    /// The kind of an entry without a name: `name` then has the English word for it.
+    nameless: Option<EntryKind>,
     document: u64,
     of: Of,
 }
@@ -227,13 +233,23 @@ impl Unkept {
     }
 
     fn entry(session: &Session, draft: &FeatureDraft, why: String) -> Unkept {
-        Unkept::new(session, draft.document, draft.key.said(), Of::Entry(draft.id), why)
+        let nameless = Some(draft.key.kind).filter(|_| draft.key.name.trim().is_empty());
+        Unkept { nameless, ..Unkept::new(session, draft.document, draft.key.said(), Of::Entry(draft.id), why) }
     }
 
     fn new(session: &Session, document: u64, own: &str, of: Of, why: String) -> Unkept {
         let other = session.documents().iter().find(|d| d.id == document && session.active().is_none_or(|active| active.id != document));
         let name = other.map_or_else(|| own.to_string(), |doc| format!("{}: {own}", doc.title));
-        Unkept { name, why, document, of }
+        Unkept { name, why, title: other.map(|doc| doc.title.clone()), nameless: None, document, of }
+    }
+
+    /// The name for the window, where `word` gives what an entry without one is called.
+    pub fn named<'a>(&'a self, word: impl Fn(EntryKind) -> &'a str) -> Cow<'a, str> {
+        match (self.nameless.map(word), &self.title) {
+            (None, _) => Cow::Borrowed(&self.name),
+            (Some(own), None) => Cow::Borrowed(own),
+            (Some(own), Some(title)) => Cow::Owned(format!("{title}: {own}")),
+        }
     }
 
     fn line(&self) -> String {
