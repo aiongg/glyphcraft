@@ -181,6 +181,15 @@ fn the_list_filter_editor_gives_the_settings_its_commands_give() {
     assert!(form::open_command(&mut app, &json!({"dialog": "dialog.listFilterEditor", "params": {"filter": "filters/Gone"}})).is_err());
 }
 
+#[test]
+fn typing_in_new_folder_replaces_the_offered_name() {
+    let app = Rc::new(RefCell::new(app()));
+    open(&mut app.borrow_mut(), json!({"command": "fontView.addFilterFolder"}));
+    let mut fixture = window(&app);
+    fixture.type_text("My folder").settle();
+    assert_eq!(field(&form::inspect(&app.borrow()), "name")["value"], "My folder");
+}
+
 /// Every missing glyph starts selected; clicks, Shift-clicks and Cmd-clicks in the list pick rows; Cancel puts back the very font, and Generate is
 /// one undo step that adds the selected glyphs as the command does.
 #[test]

@@ -24,7 +24,7 @@ use serde_json::{Map, Value};
 
 use super::fields::{Field, shown as in_language};
 use super::form::{self, OpenDialog};
-use super::windows;
+use super::{sidebar_filters, windows};
 use crate::app::GlyphCraftApp;
 use crate::app::plain_text;
 use crate::app::tongue::Tongue;
@@ -144,7 +144,9 @@ impl FormView {
                     params.push(Param::section(Label::from(heading.into_owned())));
                 }
             }
-            params.push(field.param(t));
+            let param = field.param(t);
+            // Its name is only an offer: typing replaces it, as when a set is renamed.
+            params.push(if self.id == sidebar_filters::NEW_FOLDER { param.select_on_focus() } else { param });
         }
         params
     }
