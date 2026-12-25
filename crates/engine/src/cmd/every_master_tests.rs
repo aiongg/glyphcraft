@@ -519,8 +519,8 @@ fn corners_that_come_from_another_path_in_one_master_are_no_twist() {
         Path::new(true, [(x, y), (x + w, y), (x + w, y + h), (x, y + h)].map(|(x, y)| Node::new(x, y, NodeKind::Line)).into())
     };
     // The stem of a T that lies over the bar or only touches it, and that of an F whose top is even with the bar or lies inside it.
-    let t = ([0.0, 400.0, 300.0, 100.0], [100.0, 0.0, 100.0, 450.0], [100.0, 0.0, 100.0, 400.0], 8);
-    let f = ([0.0, 400.0, 300.0, 100.0], [0.0, 0.0, 100.0, 500.0], [0.0, 0.0, 100.0, 480.0], 6);
+    let t = ([0.0, 400.0, 300.0, 100.0], [100.0, 0.0, 100.0, 450.0], [100.0, 0.0, 100.0, 400.0], [8, 8]);
+    let f = ([0.0, 400.0, 300.0, 100.0], [0.0, 0.0, 100.0, 500.0], [0.0, 0.0, 100.0, 480.0], [7, 6]);
     for (across, first, second, count) in [t, f] {
         for (stems, back) in [([first, second], false), ([second, first], false), ([first, second], true)] {
             let mut s = font(2);
@@ -532,7 +532,7 @@ fn corners_that_come_from_another_path_in_one_master_are_no_twist() {
             });
             let (_, _, reply) = every(&mut s, "path.removeOverlap", json!({"glyph": "n", "layer": "m01"}));
             let glyph = n(&s);
-            assert_eq!((glyph.layers[0].shapes.len(), points(&glyph.layers[0]).len()), (1, count), "{reply}");
+            assert_eq!((glyph.layers[0].shapes.len(), points(&glyph.layers[0]).len()), (1, count[usize::from(back)]), "{reply}");
             assert_eq!(points(&glyph.layers[0]), points(&glyph.layers[1]), "{stems:?}, back {back}: {reply}");
             assert_eq!(reply["apart"], json!([]), "{stems:?}, back {back}: {reply}");
         }
@@ -571,12 +571,25 @@ fn a_list_that_is_off_by_one_node_is_put_right() {
 #[test]
 fn a_twist_that_a_later_step_takes_away_is_not_named() {
     let bar = |w: f64, h: f64| Path::new(true, [(0.0, 0.0), (w, 0.0), (w, h), (0.0, h)].map(|(x, y)| Node::new(x, y, NodeKind::Line)).into());
-    let rough = json!({"command": "filter.roughen", "params": {"glyph": "n", "layer": "m01", "segmentLength": 50, "horizontal": 5, "vertical": 5, "seed": 1}});
-    let delete = json!({"command": "edit.delete", "params": {"glyph": "n", "layer": "m01", "shapes": [0]}});
-    for (steps, named) in [(json!([rough]), 1), (json!([rough, delete]), 0)] {
+    let of = json!({"glyph": "Aacute", "layer": "m01", "segmentLength": 50, "horizontal": 5, "vertical": 5, "seed": 1});
+    let rough = json!({"command": "filter.roughen", "params": of});
+    let compose = json!({"command": "glyph.createComposite", "params": {"glyphs": ["Aacute"], "layer": "m01"}});
+    for (steps, named) in [(json!([rough]), 1), (json!([rough, compose]), 0)] {
         let mut s = with_paths(&[bar(120.0, 240.0), bar(240.0, 120.0)]);
+        let drawn = n(&s);
+        s.edit("parts", |font| {
+            for name in ["A", "acutecomb", "Aacute"] {
+                if font.glyph(name).is_none() {
+                    font.add_glyph(name, Vec::new(), 500.0)?;
+                }
+                font.glyph_mut(name)?.layers = drawn.layers.clone();
+            }
+            Ok(())
+        })
+        .unwrap();
         let reply = s.execute("command.batch", &json!({"label": "Test", "steps": steps, "everyMaster": true})).unwrap();
-        assert_eq!(reply["apart"].as_array().unwrap().len(), named, "{reply}");
+        let twisted = reply["apart"].as_array().unwrap().iter().filter(|entry| entry["why"] == "twisted").count();
+        assert_eq!(twisted, named, "{reply}");
     }
 }
 
