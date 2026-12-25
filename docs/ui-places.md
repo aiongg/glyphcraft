@@ -264,7 +264,8 @@ one comes back to the window.
   value given takes the place of the one in the font, so join them.
 - **How the place looks** (page, tool, sizes, folds, switches): `save` and `restore`, on this computer. It is part of the
   arrangement, so a named workspace has it too: nothing in it may be of a font or typed by the person. The state of one
-  place has at most 8 KB.
+  place has at most 8 KB. The one path of a file in it is that of the text file of Proof, since each side has its own: a request
+  hands over none outside its folders (`work::without_outside`).
 - **Work kept on this computer** (own texts, what was looked at, recipes, files compared, folders): `work` and
   `take_work`, outside every arrangement. Taking, saving or deleting a workspace leaves it alone.
   - A new part needs a row in `PARTS` (`frame/work.rs`): its name `<place>.<thing>`, where `ui.inspect` shows it in the
@@ -386,6 +387,13 @@ the ranking by speakers are the owner's decision; keep them.
   several levels, whichever part comes first) and, among letters without case, what stands on the same part. Lists of
   letters show the groups (`LetterWords::finds`); Enter and Search (Ctrl K) take only the letters.
 
+- **The five color labels** (`shared/labels.rs`) have one set of names in the whole window: To check, To redraw, Done, Blue,
+  Purple, or the name the person gave one in Settings. Take them from `LabelNames::of(ui)` or `cx.app.labels`, and read a
+  glyph's color with `Marked::of`. The colors of a file that are near a label read as that label; pink, the grays and a color
+  of its own are none of them and show as themselves, with the name of the color. Giving a label leaves a glyph alone whose
+  color reads as it already (`labels::without`). In the rules of a smart set a label of several colors is a group with a rule for
+  each, drawn as one rule (`label_node`, `label_in` in `glyphs/rules.rs`); a rule with one color finds that color alone.
+
 ### Sets of letters
 
 - **Ready-made sets** come from the glyph data (`glyphData.glyphSets`), one per script marked as the one to begin with. They
@@ -465,6 +473,8 @@ the ranking by speakers are the owner's decision; keep them.
 - **A second place beside the first** and arrangements kept under a name exist as data (`frame/arrange.rs`,
   View › Split Window, `places.go {second}`, `places.arrange`). Window › Workspace saves, takes and deletes the kept ones, and Search finds them.
   There is room for 64, with 304 KB together.
+- **Templates of Proof** (`proof/templates.rs`) are part of the work, `proof.templates`: `places.proofTemplate` takes, keeps and
+  deletes them on both sides at once (`Places::keep_work`). A template names the text file by its path.
 - **What the settings file has of the window** (`ui.json`, under `places`): `last`, the arrangement as it was left;
   `named`, the workspaces; `work`; `languages`; `places`, where each font was last. An entry that cannot be read costs
   only itself. Files with the work inside the arrangements open too: that of `last` goes over into `work`, and of a named

@@ -374,6 +374,7 @@ glyphData.lookup
 glyphData.search
 glyphData.characterInfo
 glyphData.productionName
+glyph.reorder
 fontView.queryGlyphs
 fontView.addSmartFilter
 fontView.addListFilter
