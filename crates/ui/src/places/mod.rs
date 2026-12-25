@@ -56,8 +56,8 @@ use serde_json::{Value, json};
 use crate::app::{GlyphCraftApp, Msg, Preview};
 use crate::shell::line_work::LinesNow;
 use edit::checks::repairs::{Pressed, Repairs};
+use edit::asked::{InUse, LineRow, Wish};
 use edit::kern::groups::Gone;
-use edit::window::Focus;
 use shared::doc::Doc;
 use shared::ink::Ink;
 use shared::languages::Chosen;
@@ -196,9 +196,17 @@ pub trait Place {
         None
     }
 
-    /// The strip of the axes under this place, or a key that chooses a master, is about to lead the held weight elsewhere, or
-    /// that of a side this one is linked to. The place counts from then on, also where one stands there already.
-    fn led(&mut self) {}
+    /// The line in use and where it stands, for the place whose lines have places of their own on the axes. It is asked before
+    /// anything is laid out, as soon as the window read the font `doc`.
+    fn line(&self, doc: &Rc<Doc>) -> Option<InUse> {
+        let _ = doc;
+        None
+    }
+
+    /// Something outside the canvas asks for a place, or for a letter ([`Place::line`]).
+    fn lead(&mut self, wish: Wish, cx: &mut PlaceCx<'_>) {
+        let _ = (wish, cx);
+    }
 
     /// A key was pressed. `true` when it was for this place; the window's own keys come after. Delete and Backspace come only
     /// while the middle is the part of the window used last ([`used`]).
@@ -268,6 +276,13 @@ pub trait Place {
     fn typed(&mut self, ui: &Ui, text: &str, handed: bool, cx: &mut PlaceCx<'_>) -> bool {
         let _ = (ui, text, handed, cx);
         false
+    }
+
+    /// The window read the font `doc`: what this place remembers by its place on the axes, or by the number of something in the
+    /// font, goes along. Every place that was made is told, also one that does not show. `open`: a change of the font is still
+    /// shown while it is made.
+    fn carry(&mut self, doc: &Rc<Doc>, open: bool) {
+        let _ = (doc, open);
     }
 
     /// The window read the font `doc`. Each place that shows makes ready here what it keeps for each font, before
@@ -395,8 +410,9 @@ pub struct Reads<'a> {
     pub settings: &'a UserSettings,
     /// The languages the person chose for the font.
     pub languages: Option<&'a [String]>,
-    /// The weight a text begins at that nobody gave one.
-    pub weight: Option<&'a Weight>,
+    /// Where the side stands, and the letter it shows: a text begins there that has neither.
+    pub at: &'a Stand,
+    pub glyph: &'a Arc<str>,
 }
 
 /// What a person looked at in a place when they ask for a letter to be drawn ([`PlaceCx::open_in_edit`]).
@@ -445,8 +461,8 @@ pub enum Ask {
         at: Value,
         stand: Option<Stand>,
     },
-    /// Lead the line in use to a place that the row of weights does not have ([`PlaceCx::move_to`]).
-    Stand(Stand),
+    /// Lead the Edit that says where this side stands ([`Place::lead`]).
+    Lead(Wish),
     /// Say something for a moment.
     Say(String),
     /// The same of a step that was just made, with a button that takes it back.
@@ -475,18 +491,20 @@ pub struct PlaceCx<'a> {
     pub view: View,
     /// The letter this place shows; in Edit the held one. Change it with [`PlaceCx::hold`].
     pub glyph: Arc<str>,
-    /// The place on the axes is that of a line in Edit: this is Edit, or a screen that is linked beside it.
-    led: bool,
-    /// The place on the axes where it is that of a side ([`frame::sides::Side`]).
+    /// The line whose place this is: this is Edit, or a screen that is linked beside it.
+    line: Option<LineRow>,
+    /// Where this place stands on the axes; `view` is the font there.
     at: Stand,
+    /// As [`frame::sides::Side::visit`].
+    visit: u64,
+    /// Where somebody asked for what is opened now, for Edit ([`Place::open`]).
+    asked: Option<Stand>,
     /// As [`frame::sides::Side::picked`].
     picked: bool,
     /// The letter goes on to the side that is linked to this one.
     passes: bool,
     /// The letter is the held one of Edit: this is Edit, or a window in front of it.
     edits: bool,
-    /// What Edit follows ([`edit::window`]), for nothing outside of Edit.
-    focus: &'a mut Focus,
     pub ink: &'a Ink,
     rows: &'a Rows,
     /// The languages the person chose for the font.
@@ -733,12 +751,11 @@ impl PlaceCx<'_> {
             self.picked &= self.edits;
             return;
         }
-        if !self.edits {
-            self.show_letter(name);
+        self.show_letter(name);
+        if self.edits {
+            self.asks.push(Ask::Lead(Wish::Bring(name.into())));
+        } else {
             (self.picked, self.passes) = (one, true);
-        }
-        if self.led {
-            self.lead_letter(name);
         }
     }
 
@@ -757,28 +774,71 @@ impl PlaceCx<'_> {
         }
     }
 
-    /// Where this place stands on the axes. A place that was asked for in this call and comes after it counts already.
+    /// Where this place stands on the axes. A place that was asked for in this call counts already.
     pub fn stand(&self) -> Stand {
-        let pending = self.asks.iter().rev().find_map(|ask| if let Ask::Stand(to) = ask { Some(to.clone()) } else { None });
-        let now = || if self.led { self.view.weight().map(Stand::of).unwrap_or_default() } else { self.at.clone() };
-        pending.unwrap_or_else(now)
+        self.at.clone()
+    }
+
+    /// Which going to a place on the axes this one is, told by a number. Going elsewhere and back gives another one, so what is
+    /// chosen for as long as one stays keeps the number it was chosen in. A change of the font that takes the place along
+    /// leaves the number.
+    pub fn visit(&self) -> u64 {
+        self.visit
     }
 
     /// Whether the place on the axes is that of a line in Edit.
     pub fn is_led(&self) -> bool {
-        self.led
+        self.line.is_some()
     }
 
-    /// Goes to another place on the axes. In Edit, and in a screen that is linked beside it, that leads the line in use.
+    /// Goes to another place on the axes. In Edit, and in a screen that is linked beside it, the line in use goes there. One can
+    /// go to where one stands already: that counts as well ([`PlaceCx::visit`]).
     pub fn move_to(&mut self, to: Stand) {
+        self.go_to(to, false);
+    }
+
+    /// [`PlaceCx::move_to`] while a value is dragged, once in every pass. A line shows the place, and has it when the drag ends.
+    pub fn drag_to(&mut self, to: Stand) {
+        self.go_to(to, true);
+    }
+
+    fn go_to(&mut self, to: Stand, drag: bool) {
         let to = to.settled(&self.view.doc.font);
-        if self.led {
-            self.lead_line(to);
-        } else if to != self.at {
+        self.visit = frame::sides::new_visit();
+        if self.line.is_some() {
+            self.asks.push(Ask::Lead(Wish::Move { line: self.line, to: to.clone(), drag, visit: self.visit }));
+        }
+        self.at_place(to);
+    }
+
+    /// The line that is dragged goes back to where it was.
+    pub fn drag_back(&mut self) {
+        if self.line.is_some() {
+            self.asks.push(Ask::Lead(Wish::Back));
+        }
+    }
+
+    fn at_place(&mut self, to: Stand) {
+        if to != self.at {
             self.end();
             self.view = self.view_at(&to);
             self.at = to;
         }
+    }
+
+    /// The canvas of Edit says which line is in use, and where it stands: all that is read and written through this value from
+    /// now on is of that line. `glyph` is the held letter; without one the letter stays.
+    pub(in crate::places::edit) fn stands(&mut self, now: &InUse) {
+        self.line = Some(now.line);
+        self.at_place(now.at.clone());
+        if let Some(glyph) = &now.glyph {
+            self.show_letter(glyph);
+        }
+    }
+
+    /// Where the thing is to be opened that Edit is asked for ([`Place::open`]). It is said once.
+    pub(in crate::places::edit) fn take_asked(&mut self) -> Option<Stand> {
+        self.asked.take()
     }
 
     /// [`PlaceCx::move_to`] to where the master `id` is drawn.
