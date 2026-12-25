@@ -12,7 +12,7 @@
 use std::cell::OnceCell;
 use std::collections::{HashMap, HashSet};
 
-use glyphcraft_hinting::{InFile, Renumbered};
+use glyphcraft_hinting::{Instead, Renumbered, Source, Ways};
 use glyphcraft_model::fc_keys::STORED_SELECTIONS;
 use glyphcraft_model::plist::{Array, Dict, Num, Number, Str, Value as PValue};
 use glyphcraft_model::{Font, Glyph, Kept, Layer, LayerParts, LayerSide, MAX_NAME_LEN};
@@ -260,8 +260,6 @@ struct Pair<'a> {
     now: &'a Layer,
     /// What went where; `None` when every number still names the same. Worked out when it is asked for.
     kept: OnceCell<Option<Kept<'a>>>,
-    /// Which shapes are those of the file the edit took parts of ([`InFile::drawn`]).
-    drawn: Option<&'a [Vec<bool>; 2]>,
 }
 
 /// What becomes of something a stored selection names.
@@ -272,42 +270,22 @@ enum Went<T> {
     Away,
 }
 
-/// Something a stored selection names that was there before an edit.
-struct Found<T> {
-    /// Where it is now.
-    at: Option<(LayerSide, T)>,
-    /// Whether the shape that has its old index now is the one the file has there ([`InFile`]).
-    as_in_file: bool,
-}
-
-impl<T> Found<T> {
-    /// For a list that is on the side `side` now: what is on the other one is gone from it. With `in_file` the list says the same in
-    /// the file, and what is gone stands where the drawing is the file's.
-    fn onto(self, side: LayerSide, in_file: bool) -> Went<T> {
-        match self.at {
-            Some((there, now)) if there == side => Went::To(now),
-            _ if in_file && self.as_in_file => Went::Nowhere,
-            _ => Went::Away,
-        }
-    }
-}
+/// Where something is that a stored selection named; `None` when it is gone.
+type Found<T> = Option<(LayerSide, T)>;
 
 impl<'a> Pair<'a> {
-    /// What became of something in the shape `shape` of the side `side`; `same` is where it was.
-    fn found<T>(&self, side: LayerSide, shape: usize, same: T, at: impl Fn(&Kept<'a>) -> Option<(LayerSide, T)>) -> Found<T> {
+    /// What became of something on the side `side`; `same` is where it was.
+    fn found<T>(&self, side: LayerSide, same: T, at: impl Fn(&Kept<'a>) -> Found<T>) -> Found<T> {
         let kept = self.kept.get_or_init(|| (!Kept::is_all(self.was, self.now)).then(|| Kept::numbered(self.was, self.now)));
-        let at = kept.as_ref().map_or(Some((side, same)), at);
-        let drawn = self.drawn.map(|[front, back]| if side == LayerSide::Foreground { front } else { back });
-        Found { at, as_in_file: drawn.is_some_and(|drawn| drawn.get(shape) == Some(&true)) }
+        kept.as_ref().map_or(Some((side, same)), at)
     }
 }
 
 impl<'a> Layers<'a> {
-    fn of(was: &'a Glyph, now: &'a Glyph, first: Option<&str>, in_file: &'a InFile) -> Layers<'a> {
-        let drawn = in_file.drawn.get(&now.name);
+    fn of(was: &'a Glyph, now: &'a Glyph, first: Option<&str>) -> Layers<'a> {
         let pair = |layer: &'a Layer| {
             let now = now.layers.iter().find(|now| now.id == layer.id)?;
-            Some(Pair { was: layer, now, kept: OnceCell::new(), drawn: drawn.and_then(|layers| layers.get(&now.id)) })
+            Some(Pair { was: layer, now, kept: OnceCell::new() })
         };
         let mut pairs: Vec<Pair<'a>> = was.layers.iter().filter_map(pair).collect();
         pairs.sort_by_key(|pair| Some(pair.was.id.as_str()) != first);
@@ -322,12 +300,12 @@ impl<'a> Layers<'a> {
     /// `None` for a node that no layer had.
     fn node(&self, side: LayerSide, (shape, node): (usize, usize)) -> Option<Found<(usize, usize)>> {
         let pair = self.first(side, |parts| parts.node(shape, node).is_some())?;
-        Some(pair.found(side, shape, (shape, node), |kept| kept.node(side, shape, node).map(|(side, shape, node)| (side, (shape, node)))))
+        Some(pair.found(side, (shape, node), |kept| kept.node(side, shape, node).map(|(side, shape, node)| (side, (shape, node)))))
     }
 
     fn shape(&self, side: LayerSide, shape: usize) -> Option<Found<usize>> {
         let pair = self.first(side, |parts| parts.shapes.get(shape).is_some())?;
-        Some(pair.found(side, shape, shape, |kept| kept.shape(side, shape)))
+        Some(pair.found(side, shape, |kept| kept.shape(side, shape)))
     }
 
     /// Whether some layer had one of these on its side `side`.
@@ -346,7 +324,7 @@ impl<'a> Layers<'a> {
         let is_back = is_background(entry) || !self.had(LayerSide::Foreground, &nodes, &shapes) && self.had(LayerSide::Background, &nodes, &shapes);
         let (side, other) = if is_back { (LayerSide::Background, LayerSide::Foreground) } else { (LayerSide::Foreground, LayerSide::Background) };
         fn on<T>(found: Option<Found<T>>) -> Option<LayerSide> {
-            found?.at.map(|(side, _)| side)
+            found.flatten().map(|(side, _)| side)
         }
         let mut now =
             nodes.iter().filter_map(|at| on(self.node(side, *at))).chain(shapes.iter().filter_map(|at| on(self.shape(side, *at)))).peekable();
@@ -369,15 +347,15 @@ fn plist_pair(v: &PValue) -> Option<(usize, usize)> {
 
 /// What an entry says of nodes and components, whatever form a file gives its numbers.
 #[derive(PartialEq)]
-pub(crate) struct Said {
-    pub name: Option<String>,
+struct Said {
+    name: Option<String>,
     nodes: Vec<Option<(usize, usize)>>,
     components: Vec<Option<usize>>,
     background: bool,
 }
 
 /// [`Said`] for each stored selection of `glyph`.
-pub(crate) fn said(glyph: &Glyph) -> Vec<Said> {
+fn said(glyph: &Glyph) -> Vec<Said> {
     let list = glyph.info.user_data.get(STORED_SELECTIONS).and_then(PValue::as_array);
     let one = |entry: &PValue| Said {
         name: entry.as_dict().and_then(|d| d.get("name")).and_then(PValue::as_str).map(str::to_string),
@@ -432,7 +410,6 @@ pub(crate) fn follow(old: &Font, next: &mut Font, done: &Renumbered) {
         return;
     }
     let first = old.masters.first().map(|master| master.id.as_str());
-    let index = |i: usize| PValue::Number(Number::int(i64::try_from(i).unwrap_or(i64::MAX)));
     let entries = |glyph: &'_ Glyph| -> Option<Vec<PValue>> {
         let list = glyph.info.user_data.get(STORED_SELECTIONS).and_then(PValue::as_array)?;
         (!list.items.is_empty()).then(|| list.items.clone())
@@ -450,19 +427,26 @@ pub(crate) fn follow(old: &Font, next: &mut Font, done: &Renumbered) {
                 by_name.entry(name).or_insert(entry);
             }
         }
-        let layers = Layers::of(was, glyph, first, &done.in_file);
-        let same_in_file = done.in_file.selections.get(&glyph.name);
+        let layers = Layers::of(was, glyph, first);
         let mut changed = false;
         for entry in &mut items {
             let Some(name) = name(entry) else { continue };
             let Some(before) = by_name.get(&name).copied() else { continue };
             let (side, to) = layers.sides(before);
-            let in_file = side == to && same_in_file.is_some_and(|names| names.contains(&name));
-            let node = |at: (usize, usize)| layers.node(side, at).map_or(Went::Nowhere, |found| found.onto(to, in_file));
-            let shape = |at: usize| layers.shape(side, at).map_or(Went::Nowhere, |found| found.onto(to, in_file));
-            let pair = |(shape, node): (usize, usize)| PValue::Array(Array { items: vec![index(shape), index(node)], ..Array::default() });
-            let nodes = followed(listed(entry, "nodes"), listed(before, "nodes"), plist_pair, node, pair);
-            let components = followed(listed(entry, "components"), listed(before, "components"), plist_index, shape, index);
+            let in_file = &done.in_file.selections;
+            let instead = if side == to && !in_file.is_empty() { in_file.get(&(glyph.name.clone(), name)) } else { None };
+            // On the other side it is gone from the list, unless the file has it.
+            fn onto<T>(found: Option<Found<T>>, to: LayerSide, in_file: Option<T>) -> Went<T> {
+                match found {
+                    None => Went::Nowhere,
+                    Some(Some((there, now))) if there == to => Went::To(now),
+                    Some(_) => in_file.map_or(Went::Away, Went::To),
+                }
+            }
+            let node = |at: (usize, usize)| onto(layers.node(side, at), to, instead.and_then(|instead| instead.nodes.get(&at).copied()));
+            let shape = |at: usize| onto(layers.shape(side, at), to, instead.and_then(|instead| instead.shapes.get(&at).copied()));
+            let nodes = followed(listed(entry, "nodes"), listed(before, "nodes"), plist_pair, node, write_pair);
+            let components = followed(listed(entry, "components"), listed(before, "components"), plist_index, shape, write_index);
             let PValue::Dict(d) = entry else { continue };
             if side != to {
                 changed = true;
@@ -472,25 +456,110 @@ pub(crate) fn follow(old: &Font, next: &mut Font, done: &Renumbered) {
                     _ => d.insert(SIDE, PValue::String(Str::new(BACKGROUND))),
                 }
             }
-            for (key, list) in [("nodes", nodes), ("components", components)] {
-                let Some(list) = list else { continue };
-                changed = true;
-                if !list.is_empty() {
-                    d.insert(key, PValue::Array(Array { items: list, ..Array::default() }));
-                } else if let Some(at) = d.entries.iter().position(|(k, _)| k.as_str() == key) {
-                    d.remove_at(at);
+            changed |= put_lists(d, nodes, components);
+        }
+        if changed {
+            edits.push((i, items));
+        }
+    }
+    put_entries(next, edits);
+}
+
+fn write_index(i: usize) -> PValue {
+    PValue::Number(Number::int(i64::try_from(i).unwrap_or(i64::MAX)))
+}
+
+fn write_pair((shape, node): (usize, usize)) -> PValue {
+    PValue::Array(Array { items: vec![write_index(shape), write_index(node)], ..Array::default() })
+}
+
+/// Gives an entry the lists that changed, and says whether one did. An empty one goes.
+fn put_lists(entry: &mut Dict, nodes: Option<Vec<PValue>>, components: Option<Vec<PValue>>) -> bool {
+    let mut changed = false;
+    for (key, list) in [("nodes", nodes), ("components", components)] {
+        let Some(list) = list else { continue };
+        changed = true;
+        if !list.is_empty() {
+            entry.insert(key, PValue::Array(Array { items: list, ..Array::default() }));
+        } else if let Some(at) = entry.entries.iter().position(|(k, _)| k.as_str() == key) {
+            entry.remove_at(at);
+        }
+    }
+    changed
+}
+
+/// Puts lists of entries in the place of those of `font`, by the index of the glyph.
+fn put_entries(font: &mut Font, edits: Vec<(usize, Vec<PValue>)>) {
+    for (i, items) in edits {
+        if let Some(mut glyph) = font.glyphs.get_mut_at(i) {
+            glyph.info.user_data.0.insert(STORED_SELECTIONS, PValue::Array(Array { items, ..Array::default() }));
+        }
+    }
+}
+
+/// Brings the stored selections `next`, which takes parts of `source` into `old`, has from there to the numbers of its drawing. Of the
+/// others, which follow their nodes ([`follow`]), `done` gets where the file has what lost its node. An entry goes by the first layer
+/// that has what it names, as in [`follow`].
+pub(crate) fn settle(old: &Font, next: &mut Font, source: &Source<'_>, done: &mut Renumbered) {
+    let first = old.masters.first().map(|master| master.id.as_str());
+    let mut edits: Vec<(usize, Vec<PValue>)> = Vec::new();
+    for (i, glyph) in next.glyphs.as_arcs().iter().enumerate() {
+        let Some(was) = glyphcraft_hinting::changed_from(old, i, glyph, done) else { continue };
+        let Some(list) = glyph.info.user_data.get(STORED_SELECTIONS).and_then(PValue::as_array).filter(|list| !list.items.is_empty()) else {
+            continue;
+        };
+        let of_file = source.glyphs.contains(&glyph.name);
+        let layer_before = |now: &Layer| was.layers.iter().find(|was| was.id == now.id);
+        if of_file {
+            done.put_back(&glyph.name, "");
+        } else if glyph.layers.iter().all(|now| layer_before(now).is_some_and(|was| Kept::is_all(was, now))) {
+            continue;
+        }
+        let theirs = if of_file { Vec::new() } else { source.file.glyph(&glyph.name).map(|there| said(there)).unwrap_or_default() };
+        let before = source.base.and_then(|base| base.glyph(&glyph.name)).map(|there| said(there)).unwrap_or_default();
+        let says = said(glyph);
+        if !of_file && !says.iter().any(|one| theirs.contains(one)) {
+            continue;
+        }
+        let mut layers: Vec<&Layer> = glyph.layers.iter().collect();
+        layers.sort_by_key(|layer| Some(layer.id.as_str()) != first);
+        let ways: Vec<Ways<'_>> = layers.into_iter().map(|now| Ways::new(source, &glyph.name, layer_before(now), now)).collect();
+        let mut items = list.items.clone();
+        let mut changed = false;
+        for (entry, says) in items.iter_mut().zip(&says) {
+            if !of_file && !theirs.contains(says) {
+                continue;
+            }
+            let unchanged = before.contains(says);
+            let node_on = |side, at: (usize, usize)| ways.iter().find_map(|ways| ways.node_of_file(side, at, unchanged));
+            let shape_on = |side, at: usize| ways.iter().find_map(|ways| ways.shape_of_file(side, at, unchanged));
+            let names_on = |side| {
+                says.nodes.iter().flatten().any(|at| node_on(side, *at).is_some())
+                    || says.components.iter().flatten().any(|at| shape_on(side, *at).is_some())
+            };
+            // One that a file holds without a side may have been stored from the background alone.
+            let is_back = says.background || !names_on(LayerSide::Foreground) && names_on(LayerSide::Background);
+            let side = if is_back { LayerSide::Background } else { LayerSide::Foreground };
+            if of_file {
+                fn onto<T>(found: Option<Option<T>>) -> Went<T> {
+                    found.map_or(Went::Nowhere, |at| at.map_or(Went::Away, Went::To))
                 }
+                let (nodes, components) = (listed(entry, "nodes"), listed(entry, "components"));
+                let nodes = followed(nodes, nodes, plist_pair, |at| onto(node_on(side, at)), write_pair);
+                let components = followed(components, components, plist_index, |at| onto(shape_on(side, at)), write_index);
+                let PValue::Dict(entry) = entry else { continue };
+                changed |= put_lists(entry, nodes, components);
+            } else if let Some(name) = &says.name {
+                let nodes = says.nodes.iter().flatten().filter_map(|at| Some((*at, node_on(side, *at)??))).collect();
+                let shapes = says.components.iter().flatten().filter_map(|at| Some((*at, shape_on(side, *at)??))).collect();
+                done.in_file.selections.entry((glyph.name.clone(), name.clone())).or_insert(Instead { nodes, shapes });
             }
         }
         if changed {
             edits.push((i, items));
         }
     }
-    for (i, items) in edits {
-        if let Some(mut glyph) = next.glyphs.get_mut_at(i) {
-            glyph.info.user_data.0.insert(STORED_SELECTIONS, PValue::Array(Array { items, ..Array::default() }));
-        }
-    }
+    put_entries(next, edits);
 }
 
 fn store(s: &mut Session, v: &Value) -> Result<Value> {
