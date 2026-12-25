@@ -12,6 +12,7 @@ use serde_json::{Value, json};
 
 use super::asked::Wish;
 use super::ligature::{Before, Made, Span, is_on, with};
+use super::texts::Spot;
 use super::{Edit, font_step, item};
 use crate::places::{Place, PlaceCx};
 
@@ -52,26 +53,35 @@ impl Form {
     }
 }
 
+/// A form that was put into a line before one could see whether the letter becomes it there.
+pub(super) struct Doubt {
+    font: u64,
+    /// The step that made the form.
+    step: u64,
+    spot: Spot,
+    made: Arc<str>,
+}
+
 impl Edit {
     /// Make Alternate made `copies` (`[{glyph, copy}]`). That of the held letter shows in its place, where the letter stands. For
     /// other letters Edit goes to the first one.
     pub(super) fn alternates_made(&mut self, copies: &Value, cx: &mut PlaceCx<'_>) {
         self.begin(cx);
         self.canvas.lay(cx);
+        self.ligatures.doubt = None;
         let copy = |it: &Value| Some((it.get("glyph")?.as_str()?.to_string(), it.get("copy")?.as_str()?.to_string()));
         let copies: Vec<(String, String)> = copies.as_array().into_iter().flatten().filter_map(copy).collect();
         let held = self.canvas.held().map(|(_, letter)| Arc::clone(&letter.name));
         let own = copies.iter().find(|(from, _)| held.as_deref() == Some(from.as_str()));
         if own.is_some_and(|(_, made)| self.show_alternate(made, cx)) {
-            return;
+            return self.settle_alternate(cx);
         }
         if let Some((_, first)) = copies.first() {
             self.lead(Wish::Bring { name: Arc::from(first.as_str()), at: None }, cx);
         }
     }
 
-    /// Shows the form `made` of the held letter in its place, and holds it. `false`, with the line as it was, where the letter
-    /// doesn't become it there.
+    /// Shows the form `made` of the held letter in its place, and holds it. `false` where that can't be tried.
     fn show_alternate(&mut self, made: &str, cx: &mut PlaceCx<'_>) -> bool {
         if !self.draws_letters() {
             return false;
@@ -89,18 +99,40 @@ impl Edit {
         let shown = form.shown_in(&features);
         let before = Before { button: self.button, held: self.canvas.held_spot(), range: None, features };
         let (font, step) = (cx.view.doc.id, font_step(cx));
-        let mut done = Made { font, span, items, instead, before, step, features: shown, undone: false };
+        let done = Made { font, span, items, instead, before, step, features: shown, undone: false };
         if let Some(new) = done.instead.clone() {
             self.canvas.put_instead(done.span.text, done.span.items.clone(), new);
         }
         self.show_ligature(&done, cx);
-        if self.canvas.held().is_some_and(|(_, letter)| *letter.name == *made) {
-            self.keep_made(done);
-            return true;
+        self.ligatures.doubt = self.canvas.held_spot().map(|spot| Doubt { font, step, spot, made: Arc::from(made) });
+        self.keep_made(done);
+        true
+    }
+
+    /// Looks whether the letter became its new form, once the line is laid out with the font that has it: that font is built
+    /// beside the window. Where another rule has the letter first, the line is put back as it was, and Edit goes to the form.
+    pub(super) fn settle_alternate(&mut self, cx: &mut PlaceCx<'_>) {
+        let Some(doubt) = self.ligatures.doubt.take() else { return };
+        // The step was undone, or one went on to something else.
+        if cx.view.doc.id != doubt.font || font_step(cx) != doubt.step || self.canvas.held_spot() != Some(doubt.spot) {
+            return;
         }
-        // Another rule of the line has the letter first.
+        if !self.canvas.whole {
+            self.ligatures.doubt = Some(doubt);
+            return;
+        }
+        if self.canvas.held().is_some_and(|(_, letter)| letter.name == doubt.made) {
+            return;
+        }
+        let Some(mut done) = self.ligatures.made.pop_if(|made| made.font == doubt.font && made.step == doubt.step && !made.undone) else { return };
+        // Somebody switched a feature meanwhile, or wrote in the line.
+        if self.canvas.features_of((done.span.text, done.span.row)) != done.features.as_slice() {
+            self.ligatures.made.push(done);
+            return;
+        }
         done.undone = true;
-        self.turn_ligature(&done, cx);
-        false
+        if self.turn_ligature(&done, cx) {
+            self.lead(Wish::Bring { name: doubt.made, at: None }, cx);
+        }
     }
 }

@@ -2983,6 +2983,7 @@ impl Place for Edit {
         self.canvas.go_on(types, cx);
         self.arrive(cx);
         self.follow_ligature(cx);
+        self.settle_alternate(cx);
         if let Some(changed) = self.canvas.out_of_sight(cx) {
             // A line that shows the drawing that changed is taken, else the letter comes in one that stands there.
             // A word that was opened meanwhile still comes.

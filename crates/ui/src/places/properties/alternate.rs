@@ -1,6 +1,7 @@
 //! The section Alternate: the letter a glyph is a form of, and the feature that shows it, in the line on the canvas
-//! (`docs/ui-canvas.md` › Alternates). A letter that has forms keeps the section with their features, so that the same place
-//! switches a form on again.
+//! (`docs/ui-canvas.md` › Alternates). A form that shows without it, as one that was put into the line by itself, has the name of
+//! the feature and no chip, which would change the other letters only. A letter that has forms keeps the section with their
+//! features, so that the same place switches a form on again.
 
 use std::sync::Arc;
 
@@ -65,28 +66,30 @@ impl Alternate {
                 way = from(ui, cx, &words, std::slice::from_ref(&form.of));
             }
             let doc = std::rc::Rc::clone(&cx.view.doc);
-            let Some((canvas, place)) = line else {
-                if let Some(form) = &found.is {
-                    let rect = row(ui, words.feature.as_str());
-                    let side = kit::Way::of(rect);
-                    let feature = effects::title_in(&Tongue::of(ui), &doc, &form.feature);
-                    say(ui, side.pos(rect.left_center()), side.anchor(Align2::LEFT_CENTER), &feature, font(part::TEXT), Look::of(ui).ink);
-                }
+            let now = line.as_ref().map(|(canvas, place)| canvas.features_of(*place).to_vec());
+            let on = |form: &&Form| now.as_ref().is_some_and(|now| is_on(now, &form.feature));
+            if let Some(form) = found.is.as_ref().filter(|form| !on(form)) {
+                let rect = row(ui, words.feature.as_str());
+                let side = kit::Way::of(rect);
+                let feature = effects::title_in(&Tongue::of(ui), &doc, &form.feature);
+                say(ui, side.pos(rect.left_center()), side.anchor(Align2::LEFT_CENTER), &feature, font(part::TEXT), Look::of(ui).ink);
+            }
+            let forms: Vec<&Form> = found.is.iter().filter(on).chain(&found.has).collect();
+            let (Some((canvas, place)), Some(now)) = (line, &now) else { return };
+            if forms.is_empty() {
                 return;
-            };
-            let now = canvas.features_of(place).to_vec();
-            let forms: Vec<&Form> = found.is.iter().chain(&found.has).collect();
+            }
             let mut chips: Vec<Feature<'_>> = Vec::new();
             for form in &forms {
                 let tag = form.feature.as_str();
                 if !chips.iter().any(|chip| chip.tag == tag) {
-                    chips.push(Feature { tag, own: effects::own_name(&doc, tag), on: is_on(&now, tag), stale: false });
+                    chips.push(Feature { tag, own: effects::own_name(&doc, tag), on: is_on(now, tag), stale: false });
                 }
             }
             let rect = row(ui, words.in_line.as_str());
             let pressed = down_from(ui, rect, |ui| feature_chips(ui, cx, &chips, &|_, _| {}));
             let Some(form) = pressed.switch.and_then(|tag| forms.iter().find(|form| form.feature == tag)) else { return };
-            let features = if is_on(&now, &form.feature) { with(&now, &form.feature, false) } else { form.shown_in(&now) };
+            let features = if is_on(now, &form.feature) { with(now, &form.feature, false) } else { form.shown_in(now) };
             canvas.set_features(place.0, place.1, features);
         });
         way

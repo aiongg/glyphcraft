@@ -234,7 +234,9 @@ impl Made {
 pub struct Ligatures {
     asked: Option<Asked>,
     /// The last ones, oldest first.
-    made: Vec<Made>,
+    pub(super) made: Vec<Made>,
+    /// The alternate in a line that is not laid out with it yet.
+    pub(super) doubt: Option<super::alternate::Doubt>,
 }
 
 impl Canvas {

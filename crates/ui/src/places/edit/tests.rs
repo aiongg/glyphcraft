@@ -170,7 +170,7 @@ fn a_letter_keeps_its_place_through_a_change_before_it() {
     assert_eq!(followed(&items("ho"), &[], 1), 0);
 }
 
-/// The other form one asked for is what one wants to draw: Edit goes to it, and one undo takes it back.
+/// The other form one asked for is what one wants to draw: Edit holds it, and one undo takes it back.
 #[test]
 fn edit_goes_to_the_alternate_one_makes() {
     let mut t = edit();

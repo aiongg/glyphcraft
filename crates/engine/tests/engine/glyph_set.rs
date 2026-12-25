@@ -333,6 +333,47 @@ fn an_alternate_is_read_by_its_glyph_and_by_its_letter() {
     assert!(s.execute("glyph.alternate", &json!({"glyph": "nothing"})).is_err());
 }
 
+/// Of rules by hand only those count that show a form wherever the letter stands: not the second glyph of a choice, nor a rule for
+/// one script. A set hides another by where its rule stands, not by its number.
+#[test]
+fn an_alternate_is_read_from_rules_written_by_hand() {
+    let mut s = Fixture::Drawn.session();
+    for name in ["O.x", "O.y", "O.z", "A.x"] {
+        run(&mut s, "glyph.newGlyph", json!({"name": name}));
+    }
+    for (tag, code) in
+        [("ss05", "script cyrl; sub O by O.z;"), ("ss02", "sub [A O] by [A.x O.x];"), ("ss01", "sub O by O.z;"), ("salt", "sub O from [O.x O.y];")]
+    {
+        run(&mut s, "font.features.addFeature", json!({"tag": tag, "code": code}));
+    }
+    let x = json!({"glyph": "O.x", "of": "O", "feature": "ss02", "over": []});
+    let z = json!({"glyph": "O.z", "of": "O", "feature": "ss01", "over": ["ss02"]});
+    assert_eq!(run(&mut s, "glyph.alternate", json!({"glyph": "O.x"}))["alternate"], x);
+    assert_eq!(run(&mut s, "glyph.alternate", json!({"glyph": "O.y"}))["alternate"], Value::Null, "salt shows O.x");
+    assert_eq!(run(&mut s, "glyph.alternate", json!({"glyph": "O"}))["forms"], json!([x, z]));
+    assert_eq!(run(&mut s, "glyph.alternate", json!({"glyph": "A.x"}))["alternate"]["of"], "A");
+}
+
+/// A letter that very many features change is told of with a part of them.
+#[test]
+fn the_forms_of_a_letter_have_a_limit() {
+    let mut s = Fixture::Drawn.session();
+    s.edit("features", |f| {
+        let one = |at: usize| Snippet {
+            name: format!("x{at:03}"),
+            code: format!("sub A by {};", if at % 2 == 0 { "O" } else { "H" }),
+            ..Default::default()
+        };
+        Arc::make_mut(&mut f.features).features.extend((0..900).map(one));
+        Ok(())
+    })
+    .unwrap();
+    let read = run(&mut s, "glyph.alternate", json!({"glyph": "A"}));
+    let forms = read["forms"].as_array().unwrap();
+    assert_eq!(forms.len(), 64);
+    assert!(forms.iter().all(|form| form["over"].as_array().unwrap().len() <= 64));
+}
+
 /// A set written by hand keeps its code and gets a rule; one that has a rule for the letter, one that is turned off and
 /// one with a name of its own are left alone.
 #[test]
