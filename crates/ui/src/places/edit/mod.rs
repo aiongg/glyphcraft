@@ -77,11 +77,11 @@ use glyphcraft_textlayout::Item;
 use glyphcraft_tools::Selection;
 use serde_json::{Map, Value, json};
 
+use self::asked::{InUse, LineRow, Wish};
 use self::eye::Eye;
 use self::frame::rail::{self, SLOTS};
 use self::hit::Hit;
 use self::lay::{Around, Block, Laid, Letter, Line};
-use self::asked::{InUse, LineRow, Wish};
 use self::texts::{Known, LEADS, Offer, Own, RECORD, RowId, SIZES, Spot, Stack, Text, TextId};
 use self::tool::{Phase, Pointer, TOOLS, Tool};
 use super::kit;
@@ -2203,11 +2203,7 @@ impl Edit {
 
     /// Has the texts of `doc` wait here, made anew where anything they were made of is another by now.
     fn arrive_with(&mut self, doc: &Rc<Doc>, with: &Reads<'_>) {
-        let of = MadeOf {
-            font: Arc::clone(&doc.font),
-            settings: with.settings.revision(),
-            languages: with.languages.map(<[String]>::to_vec),
-        };
+        let of = MadeOf { font: Arc::clone(&doc.font), settings: with.settings.revision(), languages: with.languages.map(<[String]>::to_vec) };
         if !self.arrived.as_ref().is_some_and(|there| there.of.is(&of)) {
             self.arrived = Some(Arrived { of, canvas: self.bring(doc, with) });
         }

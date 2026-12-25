@@ -60,9 +60,9 @@ use serde_json::{Value, json};
 
 use self::arrange::{Arrangement, Beside, Setups, SlotSetup, Visits};
 use self::sides::Side;
+use super::edit::asked::Wish;
 use super::edit::checks::repairs::Repairs;
 use super::edit::frame::{self as edit_frame, Dock};
-use super::edit::asked::Wish;
 use super::edit::kern::groups::GoneWords;
 use super::kit::{self, Way};
 use super::shared::doc::Doc;

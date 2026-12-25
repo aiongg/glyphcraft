@@ -55,8 +55,8 @@ use serde_json::{Value, json};
 
 use crate::app::{GlyphCraftApp, Msg, Preview};
 use crate::shell::line_work::LinesNow;
-use edit::checks::repairs::{Pressed, Repairs};
 use edit::asked::{InUse, LineRow, Wish};
+use edit::checks::repairs::{Pressed, Repairs};
 use edit::kern::groups::Gone;
 use shared::doc::Doc;
 use shared::ink::Ink;
