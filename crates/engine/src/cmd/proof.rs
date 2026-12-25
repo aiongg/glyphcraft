@@ -1152,7 +1152,7 @@ fn parse_features(p: &Params<'_>, list: &[String]) -> Result<Vec<([u8; 4], u32)>
         .collect()
 }
 
-fn language_tag(p: &Params<'_>, tag: &str) -> Result<String> {
+pub(super) fn language_tag(p: &Params<'_>, tag: &str) -> Result<String> {
     if !tag.is_empty() && tag.len() <= 35 && tag.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') {
         Ok(tag.to_string())
     } else {
