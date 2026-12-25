@@ -431,7 +431,8 @@ fn a_word_waits_until_the_person_goes_on() {
 #[test]
 fn the_last_letter_counts_after_a_wait() {
     // The items of the word n o h. A step of the linked side goes by the name, one here by the item.
-    let (linked, here): (fn(usize) -> (bool, usize), fn(usize) -> (bool, usize)) = (|item| (true, item), |item| (false, item));
+    type Step = fn(usize) -> (bool, usize);
+    let (linked, here): (Step, Step) = (|item| (true, item), |item| (false, item));
     let cases = [
         vec![linked(1)],
         vec![linked(1), linked(0)],

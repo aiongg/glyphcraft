@@ -40,7 +40,7 @@ fn canvas(t: &TestApp) -> (Option<String>, Option<String>) {
 fn after(t: &TestApp, name: &str) -> String {
     let font = t.app.session.font().unwrap();
     let at = font.glyphs.position(name).unwrap();
-    font.glyphs.iter().nth(at + 1).unwrap().name.clone()
+    font.glyphs[at + 1].name.clone()
 }
 
 #[test]

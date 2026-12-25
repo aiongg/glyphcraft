@@ -760,11 +760,11 @@ fn put_style_behind(t: &mut TestApp, name: &str) {
     let id = style_box(t, name).unwrap_or_else(|| panic!("W opens no list with `{name}`"));
     t.ok("ui.click", json!({"element": id}));
     t.frames(4);
-    let held = held_letter(&t);
+    let held = held_letter(t);
     key(t, "Escape", json!({}));
     t.frames(4);
     assert!(style_box(t, name).is_none(), "Escape closes the list");
-    assert_eq!(held_letter(&t), held);
+    assert_eq!(held_letter(t), held);
     assert!(found(t, "Path 1").is_some(), "the glyph stays open: Layers still shows it");
 }
 

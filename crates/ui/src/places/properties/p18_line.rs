@@ -244,10 +244,10 @@ fn places(ui: &mut Ui, id: TextId, canvas: &mut Canvas, cx: &mut PlaceCx<'_>, wo
             let rect = one(ui);
             List::new(words.style.as_str(), Some(&held), &choices).show(ui, rect)
         });
-        if let Some(weight) = picked {
-            if let Some(to) = doc.weights.get(weight) {
-                canvas.lead_line(id, Stand::of(to), false, cx);
-            }
+        if let Some(weight) = picked
+            && let Some(to) = doc.weights.get(weight)
+        {
+            canvas.lead_line(id, Stand::of(to), false, cx);
         }
         return;
     }
