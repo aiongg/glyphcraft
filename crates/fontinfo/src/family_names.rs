@@ -90,8 +90,8 @@ fn form_of_entry(head: &str) -> Option<Form> {
     form_of_id(crate::value::entry_number(head.split_whitespace().next()?)?)
 }
 
-/// The language of a Name Table Entry with the numbers `head`, or of a record with these numbers; `None` where it is
-/// English or not stated, so that the name stands for all languages.
+/// The language of a Name Table Entry or a record with these numbers; `None` where it is US English (on the Macintosh
+/// platform, English) or not stated, so that the name stands for all languages.
 fn entry_language(platform: Option<u16>, language: Option<u16>) -> Option<String> {
     let (platform, language) = (platform?, language?);
     (!matches!((platform, language), (0, _) | (1, 0) | (3, 0x409))).then(|| format!("language {language}"))
