@@ -374,7 +374,7 @@ fn font_instance_placement_names_the_axes_an_export_extrapolates_on() {
     let w = warnings(&out);
     assert_eq!(w.len(), 11, "{out}");
     assert!(w[10].starts_with("and 2 more"), "{out}");
-    refused(&mut s, "font.instance.setAxisLocation", json!({"instances": [0], "location": [1, 2, 3]}), "3 entries");
+    refused(&mut s, "font.instance.setAxisLocation", json!({"instances": [0], "location": [1, 2, 3]}), "3 against 2");
     refused(&mut s, "font.instance.setAxisLocation", json!({"instances": [0], "location": [null]}), "names no axis");
     refused(&mut s, "font.instance.setAxisLocation", json!({"instances": [0], "location": "wght"}), "object of tags or a list");
 }
