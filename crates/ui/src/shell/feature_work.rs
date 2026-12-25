@@ -17,7 +17,9 @@
 //!   asks ([`ask`]; the button is busy meanwhile). The job runs all of `font.features.compile` but the keeping of its
 //!   result (`glyphcraft_engine::feature_state::compile_ahead`). When it lands on the revision it read,
 //!   `font.features.compile` runs on the window's thread and takes that result. An edit in between stops the check of the
-//!   targets before the next one and starts the compile again; so does the Compile button for another master. An included
+//!   targets before the next one and starts the compile again; so does the Compile button for another master. The active
+//!   document is compiled, one compile at a time. A document that is left before the compile it needs has landed is owed
+//!   it (`FeatureWork::owed`), and gets it once it is the active one again and has stood still. An included
 //!   file that another program changed counts as new code once the window looked at the disk again
 //!   (`glyphcraft_engine::kept_files`).
 //! - **Instance compile.** While the Exports tab shows one instance with feature-code parameters, that instance's code
@@ -25,6 +27,7 @@
 //!   compiled yet, after the pause when the document changed. A result of a revision or an instance no longer shown is
 //!   dropped. The answer goes to the view state (`ExportsView::problems`), which the tab shows under the parameters.
 
+use std::collections::{BTreeSet, HashMap};
 use std::sync::{Arc, Mutex};
 
 use glyphcraft_engine::cmd::features_check::{CheckContext, check_context, check_font, compile_instance};
@@ -100,11 +103,13 @@ pub struct FeatureWork {
     check: Option<((FeatureDraft, CheckOn), Landing<Result<Value, String>>)>,
     /// What the answer in `FeaturesView::checked` was read from.
     checked_on: Option<CheckOn>,
-    /// New code waits for a compile.
-    compile_wanted: bool,
-    /// The active document, its feature entries, the texts of its included files and what stands for all of these
-    /// ([`Reads`]) as last seen.
-    entries: Option<(u64, Arc<Features>, IncludeTexts, Option<u64>)>,
+    /// The open documents that wait for a compile, by id: of new code, or in place of one that was dropped. A document
+    /// goes when its compile starts, and comes back when the result is dropped; a compile that fails is not tried again.
+    owed: BTreeSet<u64>,
+    /// The feature entries of each open document and the changed texts of its included files, as last seen.
+    codes: HashMap<u64, (Arc<Features>, IncludeTexts)>,
+    /// The active document and what stands for its included files ([`Reads`]), as last seen.
+    files: Option<(u64, Option<u64>)>,
     /// The document and its state last seen while a compile waits, and the time it was first seen.
     still: Option<((u64, Reads), f64)>,
     /// The document and its state last asked whether the last compile still describes it, the time it was first seen, and
@@ -125,6 +130,11 @@ pub struct FeatureWork {
 }
 
 impl FeatureWork {
+    /// Whether the document `id` waits for a compile.
+    fn owes(&self, id: Option<u64>) -> bool {
+        id.is_some_and(|id| self.owed.contains(&id))
+    }
+
     /// Takes the wait out of the pauses, as if they had passed: for tests, which do not wait.
     #[cfg(test)]
     pub fn skip_pauses(&mut self) {
@@ -153,7 +163,7 @@ const KEEP_CODE: [&str; 3] = ["font.features.compile", "font.features.setNotes",
 pub fn after_run(app: &mut GlyphCraftApp, id: &str) {
     let changes = id.starts_with("font.features.") && !KEEP_CODE.contains(&id) && glyphcraft_engine::find_command(id).is_some_and(|c| c.journal);
     if changes {
-        app.feature_work.compile_wanted = true;
+        want(app);
     }
 }
 
@@ -166,21 +176,35 @@ fn same_code(a: &Features, b: &Features) -> bool {
     same(&a.prefixes, &b.prefixes) && same(&a.classes, &b.classes) && same(&a.features, &b.features)
 }
 
-/// Feature entries and included files of the document that changed since the last look are compiled in the background, however they
-/// changed: an undo, a macro, an agent's command or another program. A document looked at for the first time is left as it is.
+/// Feature entries and included files that changed since the last look are compiled in the background, however they changed: an
+/// undo, a macro, an agent's command or another program. That holds for the entries of every open document, since a command
+/// can change one that is not the active one. A document looked at for the first time is left as it is.
 fn watch_entries(app: &mut GlyphCraftApp) {
-    let now = app.session.active().map(|d| (d.id, Arc::clone(&d.font.features), d.changed_includes().clone(), reads(&app.session, d).1));
-    let work = &mut app.feature_work;
-    let changed = match (&work.entries, &now) {
-        (Some((seen, before, read, files)), Some((id, entries, texts, files_now))) if seen == id => {
-            read != texts || files != files_now || (!Arc::ptr_eq(before, entries) && !same_code(before, entries))
+    let (session, work) = (&app.session, &mut app.feature_work);
+    let open = |id: &u64| session.documents().iter().any(|doc| doc.id == *id);
+    work.owed.retain(open);
+    work.codes.retain(|id, _| open(id));
+    for doc in session.documents() {
+        let (entries, texts) = (&doc.font.features, doc.changed_includes());
+        if let Some((before, read)) = work.codes.get(&doc.id) {
+            let same_texts = read == texts;
+            if same_texts && Arc::ptr_eq(before, entries) {
+                continue;
+            }
+            if !same_texts || !same_code(before, entries) {
+                work.owed.insert(doc.id);
+            }
         }
-        _ => false,
-    };
-    if changed {
-        work.compile_wanted = true;
+        work.codes.insert(doc.id, (Arc::clone(entries), texts.clone()));
     }
-    work.entries = now;
+    let now = session.active().map(|doc| (doc.id, reads(session, doc).1));
+    if let (Some((seen, before)), Some((id, files))) = (work.files, now)
+        && seen == id
+        && before != files
+    {
+        work.owed.insert(id);
+    }
+    work.files = now;
 }
 
 /// Wants a compile when the last one no longer describes the active document, or may not (`Standing::Unsure`: the automatic
@@ -214,7 +238,9 @@ fn watch_last_compile(app: &mut GlyphCraftApp, now: f64) -> Result<Option<f64>, 
 
 /// Compiles the active document's code in the background once it stands still, without a notice when it is done.
 pub fn want(app: &mut GlyphCraftApp) {
-    app.feature_work.compile_wanted = true;
+    if let Some(doc) = app.session.active() {
+        app.feature_work.owed.insert(doc.id);
+    }
 }
 
 /// Compiles the active document's current master in the background now: the Features tab's Compile button. A compile
@@ -229,7 +255,6 @@ pub fn ask(app: &mut GlyphCraftApp) -> Result<(), String> {
     check_context(&app.session).map_err(|e| e.to_string())?;
     app.feature_work.asked = Some((id, master));
     if app.feature_work.compile.is_none() {
-        app.feature_work.compile_wanted = false;
         app.feature_work.still = None;
         start_compile(app);
     } else {
@@ -355,8 +380,9 @@ fn run_check(font: &glyphcraft_engine::model::Font, cx: &CheckContext, params: &
 
 fn step_compile(app: &mut GlyphCraftApp, now: f64) -> Option<f64> {
     let active = app.session.active().map(|d| (d.id, reads(&app.session, d)));
-    if app.feature_work.asked.as_ref().is_some_and(|(id, _)| active.map(|a| a.0) != Some(*id)) {
-        app.feature_work.asked = None;
+    let shown = active.map(|(id, _)| id);
+    if let Some((left, _)) = app.feature_work.asked.take_if(|(id, _)| shown != Some(*id)) {
+        app.feature_work.owed.insert(left);
     }
     stop_unwanted(app);
     if let Some((key, token, landing)) = &app.feature_work.compile
@@ -368,37 +394,29 @@ fn step_compile(app: &mut GlyphCraftApp, now: f64) -> Option<f64> {
         let files = app.session.active().map(|d| app.session.includes_seen(d).key);
         let overtaken = result.as_ref().is_some_and(|made| Some(made.state.includes) != files);
         if active != Some((key.0, key.1)) || overtaken || (stopped && app.feature_work.asked.is_none()) {
-            app.feature_work.compile_wanted = true;
-            // The compile that is made now may be of another document, and the one this was of is in doubt still.
-            app.feature_work.doubted = None;
+            app.feature_work.owed.insert(key.0);
         } else if !stopped {
             land_compile(app, key, result);
         }
-        if app.feature_work.asked.is_some() && !app.feature_work.compile_wanted {
-            // The compile that landed, or was stopped, was of another master.
+        if app.feature_work.asked.is_some() && !app.feature_work.owes(shown) {
+            // The compile that landed, or was stopped, was of another master or another document.
             start_compile(app);
         }
     }
     if app.feature_work.compile.is_some() {
         return Some(POLL);
     }
-    if !app.feature_work.compile_wanted {
+    if !app.feature_work.owes(shown) {
         app.feature_work.still = None;
         match watch_last_compile(app, now) {
             // The document stood still long enough while it was in doubt.
-            Ok(Some(since)) => {
-                app.feature_work.compile_wanted = true;
-                app.feature_work.still = active.map(|active| (active, since));
-            }
+            Ok(Some(since)) => app.feature_work.still = active.map(|active| (active, since)),
             Ok(None) => return None,
             Err(wait) => return Some(wait),
         }
     }
+    let active = active?;
     let work = &mut app.feature_work;
-    let Some(active) = active else {
-        work.compile_wanted = false;
-        return None;
-    };
     if work.still.as_ref().is_none_or(|(seen, _)| *seen != active) {
         work.still = Some((active, now));
     }
@@ -407,7 +425,6 @@ fn step_compile(app: &mut GlyphCraftApp, now: f64) -> Option<f64> {
     if wait > 0.0 {
         return Some(wait.max(POLL));
     }
-    work.compile_wanted = false;
     work.still = None;
     start_compile(app);
     app.feature_work.compile.is_some().then_some(POLL)
@@ -453,6 +470,7 @@ fn start_compile(app: &mut GlyphCraftApp) {
     let asked = app.feature_work.asked.take();
     let Some(doc) = app.session.active() else { return };
     let (id, revision, font) = (doc.id, doc.revision, Arc::clone(&doc.font));
+    app.feature_work.owed.remove(&id);
     let asked_master = asked.filter(|(d, _)| *d == id).map(|(_, m)| m);
     let Some(master) = asked_master.clone().or_else(|| crate::shell::masters::current_master_id(&font, app.view.tab())) else { return };
     let Ok(cx) = check_context(&app.session) else { return };

@@ -248,6 +248,41 @@ fn a_rule_is_checked_without_writing_the_automatic_code() {
     }
 }
 
+/// The stored automatic code may be of an earlier state of the font: a rule is refused only for what is wrong beside the code
+/// an export writes, also where a name the font has no more was in a class.
+#[test]
+fn a_rule_that_fits_the_automatic_class_of_an_export_is_taken() {
+    for stored in ["A B", "A B gone"] {
+        let mut s = font();
+        // An export writes the class for all the capitals of the font.
+        let small: Vec<String> = ('a'..='z').map(|c| format!("{c}.sc")).collect();
+        for name in &small {
+            if s.font().unwrap().glyphs.get(name).is_none() {
+                run(&mut s, "glyph.newGlyph", json!({"name": name}));
+            }
+        }
+        run(&mut s, "font.features.addClass", json!({"name": "Uppercase", "code": stored}));
+        run(&mut s, "font.features.addClass", json!({"name": "Small", "code": small.join(" ")}));
+        s.edit("automatic", |font| {
+            Arc::make_mut(&mut font.features).classes.iter_mut().filter(|e| e.name == "Uppercase").for_each(|e| e.automatic = true);
+            Ok(())
+        })
+        .unwrap();
+        let written = s.automatic_code_of(s.doc().unwrap()).count();
+        let uneven = json!({"feature": "c2sc", "input": ["@Uppercase"], "results": [["a.sc", "b.sc", "c.sc"]]});
+        refused(&mut s, "font.features.addRule", uneven, "the same number of glyphs");
+        let added = run(&mut s, "font.features.addRule", json!({"feature": "c2sc", "input": ["@Uppercase"], "results": ["@Small"]}));
+        assert_eq!(added["text"], "sub @Uppercase by @Small;", "{stored}");
+        let set = run(&mut s, "font.features.setRule", json!({"id": added["id"], "before": ["a"]}));
+        assert_eq!(set["warnings"], json!([]), "{stored}");
+        assert_eq!(s.automatic_code_of(s.doc().unwrap()).count(), written, "nothing is kept of a check");
+        let class = s.font().unwrap().features.classes.iter().find(|e| e.name == "Uppercase").unwrap().code.clone();
+        assert_eq!(class, stored, "the stored code stays as it is");
+        assert_eq!(run(&mut s, "font.features.compile", json!({}))["ok"], true, "{stored}");
+        run(&mut s, "font.features.removeRules", json!({"ids": [set["id"]]}));
+    }
+}
+
 #[test]
 fn an_included_file_stays_and_is_no_rule() {
     let mut s = font();

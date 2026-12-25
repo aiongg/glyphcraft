@@ -68,6 +68,15 @@ impl CheckTarget {
             CheckTarget::Variable => "variable font".to_string(),
         }
     }
+
+    /// The build whose automatic code the target has; `None` for the variable font of a font without a master.
+    fn built(&self, font: &Font) -> Option<glyphcraft_model::Target> {
+        match self {
+            CheckTarget::Master(id) => Some(glyphcraft_model::Target::Master(id.clone())),
+            CheckTarget::Instance(i) => Some(glyphcraft_model::Target::Instance(*i)),
+            CheckTarget::Variable => origin(font).map(|m| glyphcraft_model::Target::Master(m.id.clone())),
+        }
+    }
 }
 
 /// One error or warning and the targets it occurs in, as indices into [`TargetCheck::targets`].
@@ -177,33 +186,51 @@ pub fn check_targets(font: &Font, features: &Features, cx: &CheckContext, target
 /// Checks `next`, an edit of the entries of `font`, for `targets` as [`check_targets`] does, but writes no automatic code:
 /// that may take longer than a command of the window may. The automatic entries which the edit leaves alone are compiled as
 /// an export wrote them last for `font`, where that is kept, else as the font stores them. What is wrong in them is not
-/// reported: an export writes them anew, and the compile after the edit tells. It hides nothing that is wrong in the
-/// other entries, since the code is then compiled again without those places.
-pub(super) fn check_edit(font: &Font, next: &Features, cx: &CheckContext, targets: &[CheckTarget]) -> Result<TargetCheck> {
-    let mut untouched = Untouched::new(font, next, cx);
+/// reported: an export writes them anew, and the compile after the edit tells. The code is then compiled again without
+/// those places, at most [`MAX_CUTS`] times, so that they hide no error of the other entries; what is still wrong in them
+/// after that may.
+///
+/// Automatic code of an earlier state of the font can put an error into the entries that go by it: what is found here may
+/// not be there in an export where [`writes_anew`] says so, and [`check_targets`] tells. `cuts` hands what one check took
+/// out to the next one of the same automatic code.
+pub(super) fn check_edit(font: &Font, next: &Features, cx: &CheckContext, targets: &[CheckTarget], cuts: &mut Cuts) -> Result<TargetCheck> {
+    let mut untouched = Untouched::new(font, next, cx, cuts);
     let edited = Font { features: Arc::new(next.clone()), ..font.clone() };
+    let (mut check, mut wrong) = run_targets(&edited, cx, Some(&untouched), targets.to_vec())?;
     for _ in 0..MAX_CUTS {
-        let (check, wrong) = run_targets(&edited, cx, Some(&untouched), targets.to_vec())?;
         if !untouched.cut(&wrong) {
-            return Ok(check);
+            break;
         }
+        (check, wrong) = run_targets(&edited, cx, Some(&untouched), targets.to_vec())?;
     }
-    Ok(run_targets(&edited, cx, Some(&untouched), targets.to_vec())?.0)
+    untouched.keep_cuts(cuts);
+    Ok(check)
 }
 
 /// How often [`check_edit`] compiles without the places that were wrong in automatic code: what one compile finds can hide
 /// what the next one finds.
 const MAX_CUTS: usize = 3;
 
+/// The code of automatic entries without the places that were wrong in it, by the code as it was.
+pub(super) type Cuts = HashMap<(EntryKind, String), String>;
+
+/// Whether an export of one of `targets` writes automatic ones of `entries`, edited ones of `font`, anew.
+pub(super) fn writes_anew(font: &Font, entries: &Features, targets: &[CheckTarget]) -> bool {
+    let kinds = [EntryKind::Prefix, EntryKind::Class, EntryKind::Feature];
+    kinds.into_iter().any(|kind| group(entries, kind).iter().any(|e| e.automatic))
+        && targets.iter().filter_map(|target| target.built(font)).any(|built| written_anew_at(font, &built))
+}
+
 /// The automatic entries that an edit leaves as the font has them.
 struct Untouched {
     /// The edited entries, with these as [`check_edit`] compiles them.
     made: Arc<Features>,
-    entries: Vec<EntryRef>,
+    /// Each with its code before anything was cut out.
+    entries: Vec<(EntryRef, String)>,
 }
 
 impl Untouched {
-    fn new(font: &Font, next: &Features, cx: &CheckContext) -> Self {
+    fn new(font: &Font, next: &Features, cx: &CheckContext, cuts: &Cuts) -> Self {
         let kept = cx.automatic.known(font, &cx.glyph_data, None).flatten();
         let (mut made, mut entries) = (next.clone(), Vec::new());
         for kind in [EntryKind::Prefix, EntryKind::Class, EntryKind::Feature] {
@@ -216,20 +243,34 @@ impl Untouched {
                 if !before.iter().any(|e| e.automatic && e.name == entry.name && e.code == entry.code) {
                     continue;
                 }
-                entries.push(EntryRef { kind, index });
-                let Some(kept) = &kept else { continue };
-                match group(&kept.features, kind).iter().filter(|e| e.automatic && e.name == entry.name).nth(nth) {
-                    Some(written) => entry.code.clone_from(&written.code),
-                    // An export leaves it out.
-                    None => entry.disabled = true,
+                if let Some(kept) = &kept {
+                    match group(&kept.features, kind).iter().filter(|e| e.automatic && e.name == entry.name).nth(nth) {
+                        Some(written) => entry.code.clone_from(&written.code),
+                        // An export leaves it out.
+                        None => entry.disabled = true,
+                    }
                 }
+                let uncut = (kind, entry.code.clone());
+                if let Some(cut) = cuts.get(&uncut) {
+                    entry.code.clone_from(cut);
+                }
+                entries.push((EntryRef { kind, index }, uncut.1));
             }
         }
         Self { made: Arc::new(made), entries }
     }
 
     fn holds(&self, d: &EntryDiagnostic) -> bool {
-        d.place.as_ref().is_some_and(|place| self.entries.contains(&place.entry))
+        d.place.as_ref().is_some_and(|place| self.entries.iter().any(|(entry, _)| *entry == place.entry))
+    }
+
+    /// Adds what was cut out to `cuts`.
+    fn keep_cuts(self, cuts: &mut Cuts) {
+        for (at, uncut) in self.entries {
+            if let Some(entry) = group(&self.made, at.kind).get(at.index).filter(|entry| entry.code != uncut) {
+                cuts.insert((at.kind, uncut), entry.code.clone());
+            }
+        }
     }
 
     /// Takes the places `wrong` out of the code: a name out of a class, the lines out of a prefix or a feature, where the
@@ -337,11 +378,7 @@ impl Run<'_> {
     /// The diagnostics of `target`, placed in the stored entries.
     fn target(&mut self, target: &CheckTarget) -> Vec<EntryDiagnostic> {
         let (font, stored, cx) = (self.font, self.font.features.as_ref(), self.cx);
-        let built = match target {
-            CheckTarget::Master(id) => Some(glyphcraft_model::Target::Master(id.clone())),
-            CheckTarget::Instance(i) => Some(glyphcraft_model::Target::Instance(*i)),
-            CheckTarget::Variable => origin(font).map(|m| glyphcraft_model::Target::Master(m.id.clone())),
-        };
+        let built = target.built(font);
         let untouched = self.untouched.filter(|_| built.as_ref().is_some_and(|built| written_anew_at(font, built)));
         let entries = match (untouched, &built) {
             (Some(untouched), _) => Entries::compiled_as(stored, Arc::clone(&untouched.made)),
