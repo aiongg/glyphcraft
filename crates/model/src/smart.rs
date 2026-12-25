@@ -59,7 +59,7 @@ pub fn draw_smart_components(font: &Font) -> (Font, SmartOutlines) {
                 continue;
             }
             let draws = draws_left.min(MAX_SMART_DRAWS_PER_LAYER);
-            let mut ctx = Ctx { font, chain: Vec::new(), nodes_left: MAX_OUTLINE_ELEMENTS, draws_left: draws, notes: Vec::new() };
+            let mut ctx = Ctx { font, chain: Vec::new(), nodes_left: MAX_OUTLINE_ELEMENTS, draws_left: draws, read: 0, notes: Vec::new() };
             let (shapes, drawn) = ctx.draw_layer(layer);
             draws_left -= draws - ctx.draws_left;
             for n in ctx.notes {
@@ -88,10 +88,23 @@ pub fn draw_smart_components(font: &Font) -> (Font, SmartOutlines) {
 /// glyph is not a smart glyph, maps no layer to a pole, or has one pole layer for the master
 /// (it is drawn as a plain component). Each smart component drawn, nested ones included, takes one from `draws_left`.
 pub fn component_shapes(font: &Font, c: &Component, master: &str, draws_left: &mut usize) -> Result<Option<Vec<Shape>>, String> {
+    component_shapes_counted(font, c, master, draws_left, &mut 0)
+}
+
+/// [`component_shapes`], adding to `read` what it reads: the nodes and shapes of every pole layer, and the steps of placing
+/// those layers, also where nothing is drawn or the drawing fails.
+pub(crate) fn component_shapes_counted(
+    font: &Font,
+    c: &Component,
+    master: &str,
+    draws_left: &mut usize,
+    read: &mut usize,
+) -> Result<Option<Vec<Shape>>, String> {
     let Some(base) = font.glyphs.get(&c.glyph).filter(|g| !g.info.parts.is_empty()) else { return Ok(None) };
-    let mut ctx = Ctx { font, chain: Vec::new(), nodes_left: MAX_OUTLINE_ELEMENTS, draws_left: *draws_left, notes: Vec::new() };
+    let mut ctx = Ctx { font, chain: Vec::new(), nodes_left: MAX_OUTLINE_ELEMENTS, draws_left: *draws_left, read: 0, notes: Vec::new() };
     let result = ctx.instantiate(base, c, master);
     *draws_left = ctx.draws_left;
+    *read = read.saturating_add(ctx.read);
     result
 }
 
@@ -135,6 +148,8 @@ struct Ctx<'a> {
     chain: Vec<&'a str>,
     nodes_left: usize,
     draws_left: usize,
+    /// What was read so far. It has no limit of its own.
+    read: usize,
     notes: Vec<String>,
 }
 
@@ -156,7 +171,9 @@ impl<'a> Ctx<'a> {
         let mut tail = Vec::new();
         let mut drawn = 0;
         for shape in source {
+            self.count(1);
             let Shape::Component(c) = shape else {
+                self.count(if let Shape::Path(p) = shape { p.nodes.len() } else { 0 });
                 out.push(shape.clone());
                 continue;
             };
@@ -180,6 +197,10 @@ impl<'a> Ctx<'a> {
         (out, drawn)
     }
 
+    fn count(&mut self, units: usize) {
+        self.read = self.read.saturating_add(units);
+    }
+
     /// The outlines of the smart component `c` of `base` in master `master`; `None` when the
     /// glyph has one pole layer there (it stays a plain component).
     fn instantiate(&mut self, base: &'a Glyph, c: &Component, master: &str) -> Result<Option<Vec<Shape>>, String> {
@@ -194,6 +215,7 @@ impl<'a> Ctx<'a> {
         })?;
         // A pinned component is drawn from its own master, and so are the components in it.
         let read = c.pinned_layer(base).map_or(master, |l| l.master.as_str());
+        self.count(anchor_interpolation_cost(base, c, read, 0));
         let Some(Interpolation { poles, model, at }) = interpolation(base, c, read)? else { return Ok(None) };
 
         // Nested smart components first; then the nodes of every path, in order.
@@ -210,6 +232,8 @@ impl<'a> Ctx<'a> {
                     .collect()
             })
             .collect();
+        // What nested components drew is read once more.
+        self.count(coordinates.iter().fold(0, |n, row| n.saturating_add(row.len() / 2)));
         let count = coordinates.first().map_or(0, Vec::len);
         self.nodes_left = self.nodes_left.checked_sub(count / 2).ok_or_else(too_large)?;
         let values = model.interpolate(&at, &coordinates).map_err(|_| "its pole layers do not have the same number of nodes".to_string())?;

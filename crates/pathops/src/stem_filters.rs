@@ -216,10 +216,10 @@ impl ChangeXHeight {
 
 /// The contours as rings (closed ones with at least two nodes; `None` for the rest), their parts
 /// and their fill.
-struct Loaded {
-    rings: Vec<Option<Ring>>,
-    parts: Vec<Part>,
-    ink: BezPath,
+pub(crate) struct Loaded {
+    pub rings: Vec<Option<Ring>>,
+    pub parts: Vec<Part>,
+    pub ink: BezPath,
 }
 
 pub(crate) fn path_seg(piece: &Piece) -> PathSeg {
@@ -230,7 +230,7 @@ pub(crate) fn path_seg(piece: &Piece) -> PathSeg {
     }
 }
 
-fn load(contours: &[Contour]) -> Result<Loaded, PathOpError> {
+pub(crate) fn load(contours: &[Contour]) -> Result<Loaded, PathOpError> {
     let total: usize = contours.iter().map(|c| c.nodes.len()).sum();
     if total > MAX_NODES {
         return Err(PathOpError::TooManyNodes(total));
