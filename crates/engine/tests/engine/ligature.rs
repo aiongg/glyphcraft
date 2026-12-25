@@ -325,3 +325,109 @@ fn added_glyphs_get_their_ligature_rules_when_asked() {
     assert!(all_code(&s, "dlig").contains("sub t t by t_t;"), "{:?}", code(&s, "dlig"));
     assert!(all_code(&s, "liga").contains("sub f f i by f_f_i;"), "{:?}", code(&s, "liga"));
 }
+
+/// With `t t` joined by an earlier lookup, a rule for `t t t` never meets three of them: it needs one for `t_t t`.
+#[test]
+fn a_longer_ligature_applies_behind_a_shorter_one() {
+    let both: &[&[u8; 4]] = &[b"liga", b"dlig"];
+    // The short one is there first, in a feature that comes earlier.
+    let mut s = font(&["t_t"]);
+    run(&mut s, "font.features.addFeature", json!({"tag": "dlig", "code": "sub t t by t_t;"}));
+    run(&mut s, "font.features.addFeature", json!({"tag": "liga", "code": "sub f i by x;"}));
+    let r = one_step(&mut s, "glyph.makeLigature", json!({"letters": ["t", "t", "t"]}));
+    let long = r["glyph"].as_str().unwrap().to_string();
+    assert_eq!(shaped(&s, "ttt", both), [long.as_str()], "{:?}", s.font().unwrap().features);
+    assert_eq!(shaped(&s, "ttt", &[b"liga"]), [long.as_str()]);
+    assert_eq!(shaped(&s, "tt", both), ["t_t"]);
+    // Asked again, it is there, and its letters are the three.
+    let again = make(&mut s, &["t", "t", "t"]);
+    assert_eq!((&again["glyph"], &again["made"]), (&json!(long), &json!(false)));
+    assert_eq!(run(&mut s, "glyph.ligature", json!({"glyph": long}))["ligature"]["letters"], json!(["t", "t", "t"]));
+
+    // The long one is there first, and the new short one comes before it.
+    let mut s = font(&["x.long"]);
+    run(&mut s, "font.features.addFeature", json!({"tag": "dlig", "code": "sub f i by x;"}));
+    run(&mut s, "font.features.addFeature", json!({"tag": "liga", "code": "sub t t t by x.long;"}));
+    run(&mut s, "glyph.makeLigature", json!({"letters": ["t", "t"], "feature": "dlig"}));
+    assert_eq!(shaped(&s, "tt", both), ["t_t"], "{:?}", s.font().unwrap().features);
+    assert_eq!(shaped(&s, "ttt", both), ["x.long"], "{:?}", s.font().unwrap().features);
+
+    // In one lookup the longest one wins by itself, and no rule is written for it.
+    let mut s = font(&[]);
+    make(&mut s, &["f", "f"]);
+    make(&mut s, &["f", "f", "i"]);
+    assert_eq!(shaped(&s, "ffi", &[b"liga"]), ["f_f_i"]);
+    assert!(!all_code(&s, "liga").contains("sub f_f"), "{:?}", code(&s, "liga"));
+}
+
+#[test]
+fn a_ligature_with_an_alternate_applies_behind_one_of_its_plain_letters() {
+    let on: &[&[u8; 4]] = &[b"liga", b"ss01"];
+    let mut s = font(&["t.ss01"]);
+    run(&mut s, "font.features.addFeature", json!({"tag": "ss01", "code": "sub t by t.ss01;"}));
+    make(&mut s, &["f", "f"]);
+    let name = make(&mut s, &["f", "f", "t.ss01"])["glyph"].as_str().unwrap().to_string();
+    assert_eq!(shaped(&s, "fft", on), [name.as_str()], "{:?}", s.font().unwrap().features);
+
+    // `f t` is one glyph before the alternate is made: nothing can join `f t.ss01`.
+    let mut s = font(&["t.ss01"]);
+    run(&mut s, "font.features.addFeature", json!({"tag": "ss01", "code": "sub t by t.ss01;"}));
+    make(&mut s, &["f", "t"]);
+    refused(&mut s, "glyph.makeLigature", json!({"letters": ["f", "t.ss01"]}));
+}
+
+#[test]
+fn moving_a_ligature_keeps_every_letter_its_rule_takes_and_the_longer_ones() {
+    let both: &[&[u8; 4]] = &[b"liga", b"dlig"];
+    let mut s = font(&["x.alt"]);
+    run(&mut s, "font.features.addFeature", json!({"tag": "liga", "code": "sub [f k] i by x.alt;"}));
+    one_step(&mut s, "glyph.setLigatureFeature", json!({"glyph": "x.alt", "feature": "dlig"}));
+    for text in ["fi", "ki"] {
+        assert_eq!(shaped(&s, text, both), ["x.alt"], "{text}: {:?}", code(&s, "dlig"));
+        assert_eq!(shaped(&s, text, &[b"liga"]).len(), 2, "{text}: {:?}", code(&s, "liga"));
+    }
+
+    let mut s = font(&[]);
+    make(&mut s, &["t", "t"]);
+    make(&mut s, &["t", "t", "t"]);
+    run(&mut s, "glyph.setLigatureFeature", json!({"glyph": "t_t.liga", "feature": "dlig"}));
+    assert_eq!(shaped(&s, "ttt", both), ["t_t_t.liga"], "{:?}", s.font().unwrap().features);
+    assert_eq!(shaped(&s, "tt", both), ["t_t"]);
+
+    // A rule for certain places only would stay behind.
+    for rule in ["sub t' t' o by x.alt;", "sub t t by x.alt;\nscript latn;\nlanguage DEU;\nsub f i by x.alt;"] {
+        let mut s = font(&["x.alt"]);
+        run(&mut s, "font.features.addFeature", json!({"tag": "liga", "code": rule}));
+        refused(&mut s, "glyph.setLigatureFeature", json!({"glyph": "x.alt", "feature": "dlig"}));
+    }
+}
+
+#[test]
+fn added_ligatures_leave_rules_by_hand_and_come_in_all_at_once() {
+    // A rule by hand joins the letters already.
+    let mut s = font(&[]);
+    run(&mut s, "font.features.addFeature", json!({"tag": "hlig", "code": "sub T h by x;"}));
+    run(&mut s, "glyph.addGlyphs", json!({"text": "T_h", "ligatures": true}));
+    assert!(code(&s, "dlig").is_empty(), "{:?}", code(&s, "dlig"));
+
+    // Many, into code written by hand.
+    let names: Vec<String> = ('a'..='z').flat_map(|a| ('a'..='l').map(move |b| format!("{a}_{b}.liga"))).collect();
+    let mut s = font(&[]);
+    run(&mut s, "font.features.addFeature", json!({"tag": "liga", "code": "sub X Y by Z;"}));
+    let r = one_step(&mut s, "glyph.addGlyphs", json!({"text": names.join(" "), "ligatures": true}));
+    assert_eq!(r["added"].as_array().unwrap().len(), names.len());
+    let liga = code(&s, "liga");
+    assert_eq!((liga.len(), liga[0].1.matches("sub ").count()), (1, names.len() + 1));
+    assert!(liga[0].1.contains("sub X Y by Z;"));
+    assert_eq!(shaped(&s, "zl", &[b"liga"]), ["z_l.liga"]);
+
+    // A feature that is turned off takes none; the glyphs come in, and the message says so.
+    let mut s = font(&[]);
+    run(&mut s, "font.features.addFeature", json!({"tag": "liga", "code": "sub X Y by Z;"}));
+    run(&mut s, "font.features.setDisabled", json!({"entries": [{"kind": "feature", "name": "liga"}], "disabled": true}));
+    let before = Arc::clone(&s.font().unwrap().features);
+    let r = run(&mut s, "glyph.addGlyphs", json!({"text": "t_t.liga", "ligatures": true}));
+    assert!(s.font().unwrap().glyph("t_t.liga").is_some());
+    assert_eq!(*s.font().unwrap().features, *before);
+    assert!(r["warnings"].to_string().contains("liga"), "{r}");
+}
