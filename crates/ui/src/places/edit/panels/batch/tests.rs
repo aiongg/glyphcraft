@@ -897,20 +897,17 @@ fn auto_space_takes_the_white_where_nothing_is_drawn_to_follow() {
 /// spaced already would be spaced again.
 #[test]
 fn a_step_for_every_master_does_not_join_auto_space_for_one() {
-    let mut t = panel();
-    let mut offered = |one: bool| {
+    let offered = |one: bool| {
+        let mut t = panel();
         keeps(&mut t, &json!({"steps": [{"kind": "space", "a": 0}], "one_weight": one}));
         press(&mut t, "Add Step");
         let all = t.ok("ui.elements", json!({"limit": 2000}));
         let all = all["elements"].as_array().unwrap();
-        let rows = ["Add Accent", "Replace Component", "Slant"].map(|name| {
+        ["Add Accent", "Replace Component", "Change Spacing"].map(|name| {
             let mut rows = all.iter().filter(|e| e["label"] == name).peekable();
             assert!(rows.peek().is_some(), "{name}");
             rows.all(|row| row["enabled"] != false)
-        });
-        t.ok("ui.key", json!({"key": "Escape"}));
-        t.frames(4);
-        rows
+        })
     };
     assert_eq!(offered(true), [false, false, true]);
     assert_eq!(offered(false), [true, true, true]);

@@ -355,8 +355,8 @@ pub fn carry_out(session: &mut Session, desk: &Desk, order: &Order, pairs: &[Pai
     Ok((runner.ran, runner.notes))
 }
 
-/// Brings the sides in line that are linked to what Auto Space changed since `before`, as the tool Spacing does: also those of
-/// glyphs the recipe is not for.
+/// Brings the glyphs in line that are linked to what Auto Space changed since `before`, also those the recipe is not for. Such a
+/// glyph gets the value of every key it has in that master, not only of the one that reads the change.
 fn follow_links(runner: &mut Runner<'_>, before: &Font) -> Result<(), String> {
     for master in runner.masters {
         let (font, data) = (runner.font()?, runner.data());
