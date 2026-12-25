@@ -120,7 +120,7 @@ fn reshape_segment(s: &mut Session, v: &Value) -> Result<Value> {
 /// Reshapes the segment of `path` from `start` to `end` with `handles` so that its point at `t` lands on `to`. Returns
 /// whether a point moved. The handles are lengthened from where the outline has a super-smooth end.
 fn reshape(path: &mut Path, start: usize, handles: &Curve, end: usize, t: f64, to: Point, step: f64) -> std::result::Result<bool, String> {
-    let (new, changed) = keeping_look(path, |path| {
+    let (new, changed) = keeping_look(path, step, |path| {
         let mut new = path.clone();
         reshape_settled(&mut new, start, handles, end, t, to, step).map(|changed| (new, changed))
     })?;

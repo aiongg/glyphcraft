@@ -718,7 +718,7 @@ fn duplicate_in(parts: &mut LayerPartsMut, t: &Targets, points: &BTreeMap<usize,
             hosts.push(Host { from: s, to: first + new_shapes.len(), part: None });
             new_shapes.push(Shape::Path(whole));
         } else {
-            for (copy, nodes) in super::ops::selected_segments(path, set) {
+            for (copy, nodes) in super::ops::selected_segments(path, set, step) {
                 let part = nodes.map(|nodes| (path.closed, path.nodes.len(), nodes));
                 hosts.push(Host { from: s, to: first + new_shapes.len(), part });
                 new_shapes.push(Shape::Path(copy));

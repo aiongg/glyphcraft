@@ -225,6 +225,7 @@ fn read(layer: &Layer, width: f64, v: &Value) -> Result<(Vec<Stem>, Form), Strin
 }
 
 fn hints_of(layer: &Layer, stems: &[Stem]) -> Vec<PsHint> {
+    let layer = &*layer.resolved();
     stems.iter().map(|s| stem_hint(layer, s.horizontal, s.lb, s.rt)).collect()
 }
 

@@ -127,3 +127,21 @@ fn decomposing_keeps_the_outline_and_the_marks_it_can() {
         assert!(close(&before, &font.outline("a", "m01").unwrap()), "{kind} on {node}: the outline stays");
     }
 }
+
+/// A mark that waits beside a line comes back to its own node, not to another one at the same place.
+#[test]
+fn a_waiting_mark_comes_back_to_its_own_node() {
+    let node = |(x, y, kind): (f64, f64, NodeKind)| Node::new(x, y, kind);
+    let (off, on, line) = (NodeKind::OffCurve, NodeKind::Curve, NodeKind::Line);
+    let mut waiting = Path::new(true, [(0.0, 0.0, line), (100.0, 0.0, off), (200.0, 100.0, off), (200.0, 200.0, on)].map(node).to_vec());
+    waiting.nodes[3].set_super_smooth(true);
+    let other = Path::new(true, [(200.0, 200.0, line), (300.0, 200.0, line), (300.0, 300.0, line)].map(node).to_vec());
+    let handle = Path::new(true, [(500.0, 0.0, line), (200.0, 200.0, off), (600.0, 100.0, off), (600.0, 0.0, on)].map(node).to_vec());
+    let mut layer = Layer::new("m01", 600.0);
+    layer.shapes = [&waiting, &other, &handle].map(|p| Shape::Path(p.clone())).to_vec();
+    let before = layer.shapes.clone();
+    let marks = Marks::take(&mut layer, BTreeSet::from([0, 1, 2]));
+    assert!(!layer.shapes.iter().any(|s| matches!(s, Shape::Path(p) if p.has_super_smooth())));
+    marks.put_back(&mut layer.shapes, &[0, 1, 2]);
+    assert_eq!(layer.shapes, before);
+}

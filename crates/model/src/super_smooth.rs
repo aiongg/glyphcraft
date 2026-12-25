@@ -84,7 +84,7 @@ impl Path {
     }
 
     /// The node `by` places after `at` (before it, when negative), round a closed path.
-    fn beside(&self, at: usize, by: isize) -> Option<&Node> {
+    pub(crate) fn beside(&self, at: usize, by: isize) -> Option<&Node> {
         let to = at.checked_add_signed(by).filter(|to| *to < self.nodes.len());
         let to = match to {
             Some(to) => to,

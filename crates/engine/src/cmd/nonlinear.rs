@@ -393,7 +393,11 @@ fn warp_layer(w: &mut Warp, layer: &mut Layer) -> std::result::Result<Option<Str
             // Where a super-smooth node is in the outline is what the map takes along; it is super-smooth there too.
             let mut mapped = path.settled().into_owned();
             let nodes = w.path(&mapped)?;
-            if nodes != mapped.nodes {
+            // A place in the outline is hardly ever on the grid: rounding it is no change of the drawing.
+            let still =
+                |(now, was): (&Node, &Node)| now.point() == if was.is_super_smooth() { round_point(was.point(), w.step) } else { was.point() };
+            let as_drawn = path.has_super_smooth() && nodes.len() == mapped.nodes.len() && nodes.iter().zip(&mapped.nodes).all(still);
+            if !as_drawn && nodes != mapped.nodes {
                 mapped.nodes = nodes;
                 clear_woken(path, &mut mapped);
                 new_paths.push((i, mapped.nodes));

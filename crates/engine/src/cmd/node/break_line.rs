@@ -304,7 +304,7 @@ fn apply(
         let marks = Marks::of([old]);
         let nodes = split(&mut path, places, step)?;
         if !opens {
-            marks.put(&mut path);
+            marks.put(&mut path, step);
             picked.extend(nodes.iter().map(|&n| (shapes.len(), n)));
             shapes.push(Shape::Path(path));
             continue;
@@ -312,7 +312,7 @@ fn apply(
         let (closed, pieces) = (path.closed, open(&path, &nodes));
         let last = pieces.len().saturating_sub(1);
         for (k, mut piece) in pieces.into_iter().enumerate() {
-            marks.put(&mut piece);
+            marks.put(&mut piece, step);
             // The two ends an open path had are not new.
             if closed || k > 0 {
                 picked.push((shapes.len(), 0));

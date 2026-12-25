@@ -195,7 +195,7 @@ fn rebuild(path: &Path, out: &BTreeMap<usize, (Segment, Replacement)>) -> (Path,
 /// and so is every cut on a malformed segment. Returns the new path and the new nodes' indices.
 fn split_path(path: &Path, cuts: &BTreeMap<usize, Vec<f64>>, step: f64) -> (Path, Vec<usize>) {
     let (mut out, fresh) = split_settled(&path.settled(), cuts, step);
-    Marks::of([path]).put(&mut out);
+    Marks::of([path]).put(&mut out, step);
     (out, fresh)
 }
 
@@ -818,7 +818,7 @@ fn arc_segment(path: &mut Path, end: usize, step: f64) -> std::result::Result<()
             n.smooth = true;
         }
     }
-    marks.put(path);
+    marks.put(path, step);
     Ok(())
 }
 

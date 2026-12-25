@@ -207,6 +207,7 @@ fn per_path(
     made: (CornerKind, f64),
     f: impl Fn(&po::Contour, &[usize]) -> std::result::Result<ch::Changed, po::PathOpError>,
 ) -> Result<Vec<(usize, usize)>> {
+    let step = grid(s.font()?);
     s.edit(label, |font| {
         t.edit_layer(font, |layer| {
             let mut parts = layer.parts_mut(t.side);
@@ -226,7 +227,7 @@ fn per_path(
                 let mut cut = to_path(&changed.contour, &read);
                 let corners: Vec<usize> = nodes.into_iter().filter(|n| corner_fit(&contour, *n).is_some()).collect();
                 remember(&read, &mut cut, &corners, made.0, |corner| fitting(&read, corner, made.0, made.1));
-                Marks::of([&*path]).put(&mut cut);
+                Marks::of([&*path]).put(&mut cut, step);
                 *path = cut;
                 out.extend(changed.nodes.iter().map(|&n| (shape, n)));
             }
@@ -329,7 +330,7 @@ fn replace_with_corner(s: &mut Session, v: &Value) -> Result<Value> {
                 })?;
                 let mut new = to_path(&changed.contour, &read);
                 drop_gone(&mut new, &changed.nodes);
-                Marks::of([&*path]).put(&mut new);
+                Marks::of([&*path]).put(&mut new, step);
                 *path = new;
                 out.extend(changed.nodes.iter().map(|&n| (shape, n)));
             }

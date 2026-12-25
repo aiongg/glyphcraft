@@ -289,7 +289,7 @@ fn filter_layer(
         }
         let rounds = look && !picked.is_empty();
         let sharp: Vec<Option<Path>> = slots.iter().map(|s| path_at(&read, *s).filter(|_| rounds).cloned()).collect();
-        write_back(p, layer, &read, &slots, &sources, out)?;
+        write_back(p, layer, (read.as_slice(), cx.grid), &slots, &sources, out)?;
         for (c, (slot, sharp)) in slots.iter().zip(sharp).enumerate() {
             let Some(sharp) = sharp else { continue };
             let corners: Vec<usize> = picked
@@ -366,12 +366,19 @@ pub(super) fn stays_locked(shapes: &[Shape], slots: &[usize], source: Option<usi
     }
 }
 
-/// Replaces the filtered paths of `layer` with `out`, made from `read`, the shapes in the form the filter read. With as many results as inputs, each takes
+/// Replaces the filtered paths of `layer` with `out`, made from `read`, the shapes in the form the filter read, on the grid of `step`. With as many results as inputs, each takes
 /// its input's place; otherwise all of them take the place of the first input. A path keeps the
 /// attributes and identifier of the input its first surviving node came from (the first such
 /// result only) and its lock ([`stays_locked`]), and a surviving node keeps its name and user
 /// data. A path that comes back as it was read is the drawn one, super-smooth nodes included.
-fn write_back(p: &Params, layer: &mut Layer, read: &[Shape], slots: &[usize], sources: &[(usize, usize)], out: Vec<Contour>) -> Result<()> {
+fn write_back(
+    p: &Params,
+    layer: &mut Layer,
+    (read, step): (&[Shape], f64),
+    slots: &[usize],
+    sources: &[(usize, usize)],
+    out: Vec<Contour>,
+) -> Result<()> {
     let old = |s: usize| path_at(read, s);
     let marks = Marks::of(slots.iter().filter_map(|&s| path_at(&layer.shapes, s)));
     let mut claimed = HashSet::new();
@@ -402,7 +409,7 @@ fn write_back(p: &Params, layer: &mut Layer, read: &[Shape], slots: &[usize], so
             }
             path.nodes.push(node);
         }
-        marks.put(&mut path);
+        marks.put(&mut path, step);
         if let Some((read, drawn)) = first.and_then(|s| Some((old(s)?, path_at(&layer.shapes, s)?))) {
             as_drawn(&mut path, read, drawn);
         }

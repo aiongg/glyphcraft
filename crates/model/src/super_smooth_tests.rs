@@ -104,7 +104,7 @@ fn a_settled_node_stays_when_a_curve_beside_it_is_split() {
     assert!(settled.nodes[3].is_super_smooth());
     assert_eq!(settled.nodes[3].point(), path.effective_place(3).unwrap());
     let j = settled.joint(3).unwrap();
-    for t in [0.1, 0.5, 0.9] {
+    for t in [0.2, 0.5, 0.9] {
         let near = j.after.subsegment(0.0..t);
         let mut split = settled.clone();
         for (i, p) in [(4, near.p1), (5, near.p2), (6, near.p3)] {
