@@ -667,8 +667,8 @@ fn probe_links(placed: &[Placed], layers: &[&Layer], current: &Layer, points: &B
     let shapes: Vec<Vec<(usize, &Shape)>> = members.iter().map(|(_, _, l)| outline_shapes(l)).collect();
     let own = outline_shapes(current);
     let start = |s: &Shape| if let Shape::Path(p) = s { p.start() } else { 0 };
-    let starts: Vec<Vec<usize>> = shapes.iter().map(|list| list.iter().map(|(_, s)| start(*s)).collect()).collect();
-    let own_starts: Vec<usize> = own.iter().map(|(_, s)| start(*s)).collect();
+    let starts: Vec<Vec<usize>> = shapes.iter().map(|list| list.iter().map(|(_, s)| start(s)).collect()).collect();
+    let own_starts: Vec<usize> = own.iter().map(|(_, s)| start(s)).collect();
     let per_link = members.len().saturating_sub(1).max(1);
     let mut out = Vec::new();
     for &(shape, node) in points.iter().take(MAX_LINES / per_link) {

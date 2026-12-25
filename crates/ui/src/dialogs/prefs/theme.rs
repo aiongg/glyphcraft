@@ -93,7 +93,8 @@ pub fn show(ui: &mut Ui, tiles: &Tiles, item: Item, state: &State, w: &PrefsWord
             // A long name is cut below the picture; the tooltip has all of it.
             let response = response.on_hover_text(tile.name.as_str());
             let picture = Rect::from_min_size(at.min, vec2(WIDE, HIGH));
-            paint(ui, picture, &tile.looks[usize::from(dark)], chosen, response.has_focus());
+            let [in_light, in_dark] = &tile.looks;
+            paint(ui, picture, if dark { in_dark } else { in_light }, chosen, response.has_focus());
             let line = pos2(at.left(), picture.bottom() + NAME / 2.0);
             kit::lay_line(ui, line, &tile.name, font(part::TEXT), Look::of(ui).text, WIDE);
             if response.clicked() && !chosen {

@@ -233,7 +233,7 @@ impl Unkept {
     }
 
     fn entry(session: &Session, draft: &FeatureDraft, why: String) -> Unkept {
-        let nameless = Some(draft.key.kind).filter(|_| draft.key.name.trim().is_empty());
+        let nameless = draft.key.name.trim().is_empty().then_some(draft.key.kind);
         Unkept { nameless, ..Unkept::new(session, draft.document, draft.key.said(), Of::Entry(draft.id), why) }
     }
 

@@ -97,6 +97,9 @@ struct Rows {
     own_profiles: bool,
 }
 
+/// A scope and a language, and what can be added there.
+type Adds = ((Scope, Option<u64>), Rc<Vec<Add>>);
+
 /// What the page remembers.
 #[derive(Default)]
 pub struct More {
@@ -106,7 +109,7 @@ pub struct More {
     master: Option<Which>,
     style: Option<Which>,
     /// For a scope and a language.
-    adds: Option<((Scope, Option<u64>), Rc<Vec<Add>>)>,
+    adds: Option<Adds>,
     shown: Option<Rc<Rows>>,
     /// What one was led to and the font does not have yet: it stands over the rows with a button that adds it.
     offer: Option<String>,

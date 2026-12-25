@@ -533,7 +533,7 @@ impl Kern {
     }
 
     /// The held pair as the list has it, when it was chosen there. One that was offered stands on the canvas a little later.
-    fn from_list(&self, canvas: &Canvas, cx: &PlaceCx<'_>) -> Option<&Pair> {
+    fn led_by_list(&self, canvas: &Canvas, cx: &PlaceCx<'_>) -> Option<&Pair> {
         let led = self.list.led.as_ref().filter(|_| self.list.shown.is_some())?;
         let coming = self.list.going.as_ref().is_some_and(|(pair, since)| pair == led && cx.now() - since < list::COMING);
         let held = || self.target(canvas).is_some_and(|t| alike(&t.view, &t.pair, led));
@@ -542,7 +542,7 @@ impl Kern {
 
     /// Goes to the pair before or after the held one: in the list when it was chosen there, else in the lines.
     fn walk(&mut self, by: isize, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
-        if let Some(led) = self.from_list(canvas, cx).cloned() {
+        if let Some(led) = self.led_by_list(canvas, cx).cloned() {
             // On from the row of the held pair, whichever others were chosen since.
             self.list.chosen.only(&led);
             self.next_row(by, false, canvas, cx);
@@ -554,7 +554,7 @@ impl Kern {
     /// Marks the held pair as checked and goes to the one after it.
     fn check_next(&mut self, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
         self.finish(cx);
-        let pair = self.from_list(canvas, cx).cloned().or_else(|| self.target(canvas).map(|t| t.pair));
+        let pair = self.led_by_list(canvas, cx).cloned().or_else(|| self.target(canvas).map(|t| t.pair));
         let Some(pair) = pair else { return };
         // Pairs no font kerns are no work to be checked.
         if reading::reads(&cx.view, &pair).is_some() {

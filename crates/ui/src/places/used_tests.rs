@@ -18,6 +18,11 @@ use crate::places::testing::{choose, chord, drag, go, key, masters, numbers, pre
 use crate::testing::TestApp;
 use crate::testing::native::NativeApp;
 
+/// Opens the app.
+type Start = fn() -> TestApp;
+/// One thing that is done in the app.
+type Step = fn(&mut TestApp);
+
 fn run(t: &mut TestApp, command: &str, params: Value) {
     t.ok("engine.execute", json!({"command": command, "params": params}));
     t.frames(3);
@@ -367,7 +372,7 @@ fn undo(t: &mut TestApp) {
 /// canvas, until something is picked again.
 #[test]
 fn delete_takes_the_very_thing_that_was_picked_or_nothing() {
-    let between: [(&str, fn(&mut TestApp)); 5] = [
+    let between: [(&str, Step); 5] = [
         ("another weight", turn_weight),
         ("another glyph", turn_glyph),
         ("undo", undo),
@@ -488,7 +493,7 @@ fn delete_takes_what_is_selected_in_the_panel_used_last() {
 /// Nothing is selected in what one pressed: neither the pair nor the glyph on the canvas goes, with the key or the command.
 #[test]
 fn delete_never_goes_from_a_panel_to_the_canvas() {
-    let presses: [(&str, fn(&mut TestApp)); 4] = [
+    let presses: [(&str, Step); 4] = [
         ("a group, which is asked about", |_| {}),
         ("a tab of Kerning", |t| press(t, "Collisions")),
         ("a trash can that is off", |t| {
@@ -528,7 +533,7 @@ fn the_command_delete_is_for_the_panel_too() {
 /// in the panel.
 #[test]
 fn after_the_canvas_was_used_delete_acts_there() {
-    let ways: [(&str, fn(&mut TestApp)); 2] = [
+    let ways: [(&str, Step); 2] = [
         ("a press on the gap", |t| {
             let gap = rect(t, "\u{2212}30 at the gap");
             click(t, pos2(gap.center().x, gap.top() - 30.0), &[]);
@@ -571,7 +576,7 @@ fn typing() -> TestApp {
 /// first key after it moves the caret, takes a letter or writes one.
 #[test]
 fn a_press_in_a_panel_leaves_the_keyboard_with_the_text() {
-    let presses: [(&str, fn(&mut TestApp)); 4] = [
+    let presses: [(&str, Step); 4] = [
         ("a trash can that is off", use_layers),
         ("the empty room of a panel", |t| {
             let trash = rect(t, "Delete Layer").center();
@@ -837,7 +842,7 @@ fn corner(app: &GlyphCraftApp) -> Option<f64> {
 /// What is always selected, or shows what the canvas has selected, stays after a press on something else in its panel.
 #[test]
 fn delete_takes_nothing_that_was_not_picked() {
-    let cases: [(&str, fn() -> TestApp, fn(&mut TestApp)); 6] = [
+    let cases: [(&str, Start, Step); 6] = [
         ("a style after a press on its tab", || lists("masters"), |t| click_first(t, "Styles")),
         ("an axis after a press on its tab", || lists("masters"), |t| click_first(t, "Axes")),
         (
@@ -915,7 +920,7 @@ fn select_all_after_a_press_in_layers_leaves_the_layer_to_the_canvas() {
 /// A panel that is no longer drawn is not what was used last: it was closed, or one went to another place and came back.
 #[test]
 fn delete_is_the_canvas_s_once_the_panel_is_gone() {
-    let ways: [(&str, fn(&mut TestApp)); 2] = [
+    let ways: [(&str, Step); 2] = [
         ("closed", |t| run(t, "window.togglePanel", json!({"panel": "edit.layers", "show": false}))),
         ("another place", |t| {
             go(t, json!({"place": "weights"}));
@@ -956,7 +961,7 @@ fn delete_on_the_canvas_beside_a_panel_that_came_out_of_its_icon() {
 /// Delete and moves with the arrows, once, and nobody has to press on the canvas.
 #[test]
 fn a_panel_that_comes_out_of_its_icon_leaves_the_keys_to_the_canvas() {
-    let opened: [(&str, fn(&mut TestApp)); 2] = [("its icon", |t| click_first(t, "Palettes")), ("a command", |t| panel(t, "edit.palettes", true))];
+    let opened: [(&str, Step); 2] = [("its icon", |t| click_first(t, "Palettes")), ("a command", |t| panel(t, "edit.palettes", true))];
     let mut wrong = Vec::new();
     for (by, open) in opened {
         for first in [true, false] {
@@ -988,7 +993,7 @@ fn a_panel_that_comes_out_of_its_icon_leaves_the_keys_to_the_canvas() {
 /// After Select All a field that is pressed and a question that opens have the keyboard: the canvas asks for it no more.
 #[test]
 fn a_field_and_a_question_keep_the_keys_after_select_all() {
-    let takes: [(&str, fn(&mut TestApp)); 2] = [
+    let takes: [(&str, Step); 2] = [
         ("a field", |t| {
             let field = rect(t, "Find glyph").center();
             tap(t, field);

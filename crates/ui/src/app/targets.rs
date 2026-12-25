@@ -320,7 +320,7 @@ pub(crate) fn no_drawing(weight: &str) -> String {
 /// [`off_between`] for a command as it was fired. One that names its glyph or master itself says what it changes, and runs.
 pub(crate) fn between_masters(app: &GlyphCraftApp, fired: &CommandRef) -> Option<String> {
     let names = |key: &&str| fired.params.get(*key).is_some_and(|value| !value.is_null());
-    if ["glyph", "glyphs", "layer", "layers", "master"].iter().any(|key| names(key)) || text::text_mode(&app.view) {
+    if ["glyph", "glyphs", "layer", "layers", "master"].iter().any(names) || text::text_mode(&app.view) {
         return None;
     }
     // What is pasted is decided once the clipboard is read ([`super::clipboard::paste_msg`]).

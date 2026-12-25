@@ -316,7 +316,7 @@ fn alternates_notice(t: &Tongue, id: &str, reply: &Value) -> Option<String> {
     let feature = reply.get("feature").and_then(Value::as_str).filter(|_| id == ALTERNATE)?;
     let names: Vec<&str> = reply.get("glyphs")?.as_array()?.iter().filter_map(Value::as_str).collect();
     let set = feature.trim_start_matches("ss").trim_start_matches('0');
-    let names = Some(listed(&names)).filter(|_| !names.is_empty())?;
+    let names = (!names.is_empty()).then(|| listed(&names))?;
     Some(t.words::<NoticeWords>().alternates.fill(&[("set", set), ("feature", feature), ("names", names.as_str())]))
 }
 
