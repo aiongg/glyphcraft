@@ -6,14 +6,19 @@
 //! | The copy | [`Opens`] |
 //! |---|---|
 //! | a component of a letter | [`Opens::InLine`]: the letter has a place in text |
-//! | a component of a mark, or of a glyph without export and character, that its place alone puts there | [`Opens::InPlace`] |
-//! | the same, where the place can't be undone (scaled to nothing) or the copy is bent | [`Opens::Alone`] |
+//! | a component of a mark, or of a glyph without export and character, whose place can be undone | [`Opens::InPlace`] |
+//! | the same, scaled to nothing | [`Opens::Alone`] |
+//! | a corner, cap, segment or brush that its place alone puts there, but for the rounding to whole units | [`Opens::InPlace`] |
+//! | one that the fitting bends, cuts or stretches, that is scaled to nothing, or that can't be fitted | [`Opens::Alone`] |
 //!
-//! An attachment has no place yet: [`copy_at`] answers `None` for a hint.
+//! The place of an attachment is the one the fitting gives it ([`glyphcraft_model::attach::placed`]) with all the others of the
+//! layer: a cap moves the nodes that a corner beside it stands on. What is fitted onto a node of the copy afterwards, such as a corner
+//! on the end of a segment, takes nothing from its place.
 
 use glyphcraft_geom::Affine;
 use glyphcraft_glyphdata::{GlyphData, SubCategory};
-use glyphcraft_model::{Font, Layer, Shape};
+use glyphcraft_model::attach::{Placed, placed, used_glyph};
+use glyphcraft_model::{Font, Glyph, Layer, Shape};
 
 use crate::compose::is_mark;
 
@@ -55,9 +60,16 @@ pub enum Opens {
     InLine,
 }
 
-/// The copy at `at` in `layer`; `None` for what is no copy, and where `font` lacks the original.
+/// The copy at `at` in `layer`; `None` for what is no copy, where `font` lacks the original, and for an attachment that can't be
+/// fitted. For an attachment the whole layer is fitted: [`attached_copies`] gives them all at that price.
 pub fn copy_at(font: &Font, layer: &Layer, at: At) -> Option<PlacedCopy> {
-    let At::Shape(shape) = at else { return None };
+    let shape = match at {
+        At::Shape(shape) => shape,
+        At::Hint(hint) => {
+            attached(font, layer, hint)?;
+            return copy_of(font, layer, placed(font, layer).into_iter().find(|place| place.hint == hint)?);
+        }
+    };
     let Shape::Component(component) = layer.shapes.get(shape)? else { return None };
     let original = font.glyph(&component.glyph)?;
     let drawn = component.pinned_layer(original).or_else(|| original.layer(&layer.master));
@@ -66,9 +78,37 @@ pub fn copy_at(font: &Font, layer: &Layer, at: At) -> Option<PlacedCopy> {
     Some(PlacedCopy { glyph: original.name.clone(), by: component.affine(), off: 0.0, hangs })
 }
 
+/// The corners, caps, segments and brushes of `layer` that are fitted, in the order of the hints.
+pub fn attached_copies(font: &Font, layer: &Layer) -> Vec<(At, PlacedCopy)> {
+    placed(font, layer).into_iter().filter_map(|place| Some((At::Hint(place.hint), copy_of(font, layer, place)?))).collect()
+}
+
+/// The kind of the attachment at `hint` ([`used_glyph`]) and its glyph; `None` for another hint and where `font` lacks the glyph.
+fn attached<'f>(font: &'f Font, layer: &Layer, hint: usize) -> Option<(&'static str, &'f Glyph)> {
+    let (kind, name) = used_glyph(layer.info.hints.get(hint)?)?;
+    let glyph: &Glyph = font.glyph(name)?;
+    Some((kind, glyph))
+}
+
+/// The attachment that the fitting put at `place`.
+fn copy_of(font: &Font, layer: &Layer, place: Placed) -> Option<PlacedCopy> {
+    let (kind, original) = attached(font, layer, place.hint)?;
+    let names: &[&str] = match kind {
+        "corner" => &["origin", "left", "right"],
+        "cap" => &["node1", "node2", "origin"],
+        _ => &["start", "end"],
+    };
+    let anchors = original.layer(&layer.master).map(|drawn| drawn.anchors.as_slice()).unwrap_or_default();
+    let hangs = anchors.iter().map(|anchor| &anchor.name).filter(|name| names.contains(&name.as_str())).cloned().collect();
+    Some(PlacedCopy { glyph: original.name.clone(), by: place.by, off: place.off, hangs })
+}
+
 /// How the original of the copy at `at` in `layer` opens. What is no copy opens nothing in place.
 pub fn opens(font: &Font, data: &GlyphData, layer: &Layer, at: At) -> Opens {
-    let Some(copy) = copy_at(font, layer, at) else { return Opens::InLine };
+    let Some(copy) = copy_at(font, layer, at) else {
+        let unfitted = matches!(at, At::Hint(hint) if attached(font, layer, hint).is_some());
+        return if unfitted { Opens::Alone } else { Opens::InLine };
+    };
     // The glyphs of attachments have no place in text, whatever their names say.
     if matches!(at, At::Shape(_)) && !is_part(font, data, &copy.glyph) {
         return Opens::InLine;
