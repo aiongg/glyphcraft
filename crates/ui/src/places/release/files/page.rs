@@ -6,7 +6,6 @@ use std::sync::Arc;
 
 use craft::ui::runtime::env::Env;
 use egui::{Color32, Rect, Ui, pos2, vec2};
-use serde_json::json;
 
 use super::stops::head;
 use super::{FOLDERS, Files, FilesWords, Outcome, breaks, label, plan, steps, varies, version};

@@ -1,5 +1,5 @@
 //! Features that are no entry of the font: those in files its code includes, and those written in its shared code. The
-//! rules of both show like those of an entry; the files are never written.
+//! rules of both show like those of an entry; the text of a whole file is in [`super::included`].
 
 use std::collections::HashSet;
 use std::rc::Rc;

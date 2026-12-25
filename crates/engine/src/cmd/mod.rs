@@ -79,6 +79,7 @@ mod features_entries;
 pub mod features_expand;
 mod features_find;
 mod features_highlight;
+mod features_included;
 pub mod features_io;
 mod features_rules;
 mod features_rules_edit;
@@ -352,10 +353,12 @@ use serde::Serialize;
 use serde_json::Value;
 
 pub use self::autokern::{GROUP_DEPTH_SHARE, GROUP_DIFFERENCE};
-pub(crate) use self::file::keep_file_notes;
+pub(crate) use self::edit::in_document;
+pub(crate) use self::file::{keep_file_notes, of_active};
 pub use self::file_params::{FileAccess, FileForm, FileParam};
 pub use self::image::file_pixel_size;
 pub use self::registry::{CommandTable, Hooks, Install, SlotInit};
+pub(crate) use self::shared::source_feature_dir;
 pub(crate) use self::text_preview_fonts::note_export;
 use crate::params::TargetKind;
 use crate::{Result, Session};
@@ -678,6 +681,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     variation_sequences::specs,
     features_compile::specs,
     features_check::specs,
+    features_included::specs,
     smart::specs,
     rules_schema::specs,
     actions_plan::specs,

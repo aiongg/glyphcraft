@@ -126,10 +126,10 @@ pub fn paragraph(ui: &mut Ui, text: &str, colour: Color32) -> Response {
 
 impl Rules {
     /// Follows the font and the chosen entry. `automatic`: the app writes the entry. `filed`: it is no entry, but a feature
-    /// of that name in a file or in shared code.
-    pub fn sync(&mut self, entry: &EntryKey, automatic: bool, filed: bool, cx: &mut PlaceCx<'_>) {
-        if self.of.as_ref() != Some(entry) || self.filed != filed {
-            self.filed = filed;
+    /// of that name in a file or in shared code, and this counts the readings of the included files.
+    pub fn sync(&mut self, entry: &EntryKey, automatic: bool, filed: Option<u64>, cx: &mut PlaceCx<'_>) {
+        if self.of.as_ref() != Some(entry) || self.filed != filed.is_some() {
+            self.filed = filed.is_some();
             self.of = Some(entry.clone());
             self.chosen = None;
             self.next = None;
