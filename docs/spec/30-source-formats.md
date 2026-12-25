@@ -305,10 +305,14 @@ without either has its master's name.
 | 3 | `familyName`, and `familyNames` among the properties | `name`, and `styleNames` among the properties |
 | 4 | `familyNames` | `styleNames`; a `name` key counts where `styleNames` has no default value, and stays as written until a rename |
 
-- A document whose version has one place has one name, and the field and the default value both say it. Two kinds of document can still
-  have two: a UFO, which has both places whatever version its `.glyphs` file will get, and a native file of an earlier build. They
-  become one, by the default value, when the document is saved as a `.glyphs` file, also in the version it has (`join_names`). A line
-  names the name that goes.
+- A document whose version has one place has one name, and the field and the default value both say it. A font whose names are two gets
+  one, by the default value, before a document has it or is compared with it (`names_in`), and a line names the name that goes:
+  - a native file of an earlier build when it is opened. The document counts as changed then, since the file still has two;
+  - the other font of a merge or a comparison, in the version of the document. What the version has no place for is no difference;
+  - the file on disk, the document as it was saved and what the file held before, when another program changed the file;
+  - an earlier version of the file that comes back into the document.
+- A UFO has both places whatever version its `.glyphs` file will get. Its names become one when it is saved as a `.glyphs` file, as do
+  two names in any other font that is saved as one (`join_names`), with a line.
 - Names and masks go by the version of the document, not by the one its kept values are in. They change when the version
   does, in Font Settings or for a save (`set_format_version`).
 - When a document gets version 2 or 4, the field takes the default value, so that an export names the same as before. A line names
@@ -317,8 +321,8 @@ without either has its master's name.
 - In a document with one name, an edit of either place is one of both (`follow_names`). A field made empty takes the default value with
   it. An edit of the default value leaves the other languages as they are. In version 3 the places are two: a new name in the field
   leaves an export as it is where the property states another one.
-- Names taken from another document, by a merge or from the file on disk, are joined as that document exports them: where both places are
-  new, the default value is the name, with a line (`follow_merged_names`).
+- After a merge of single changes the same rule holds: each of the two fonts had one name, so where the places differ then, the one
+  that came is the name of both.
 - Other languages stay. Version 4 gets the field as the default value beside them.
 - Version 2 has a place for one value of any other name: the default one, else the first that says something. Every other value is
   named, and also a single one for another language, which is written as the default. An instance's `familyNames`,

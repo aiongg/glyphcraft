@@ -16,7 +16,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use glyphcraft_compile::hinted_instance_font;
-use glyphcraft_fontinfo::warnings::family_of;
+use glyphcraft_fontinfo::warnings::own_family;
 use glyphcraft_fontinfo::{MAX_FIELD_BYTES, MAX_INSTANCES, MAX_MASTERS, target};
 use glyphcraft_interp::instance::{master_weights, options_for};
 use glyphcraft_interp::params::set_axis_mappings;
@@ -597,11 +597,10 @@ pub(super) fn generated_font(p: &Params, font: &Font, index: usize, round_kernin
         }
         crate::linked::unmark(&mut m.user_data);
     }
-    let family = family_of(font, inst).to_string();
-    if !family.is_empty() {
-        // The font's own Family Names stand for another family where the instance has one of its own.
+    // A family of the instance's own takes the place of the font's Family Names too.
+    if let Some(family) = own_family(inst).filter(|family| !family.is_empty()) {
         let mut before = Font { family_name: String::new(), ..out.clone() };
-        out.family_name = family;
+        out.family_name = family.to_string();
         glyphcraft_io_glyphs::follow_names(&mut before, &mut out);
     }
     glyphcraft_io_ufo::public_info::apply(font, index, &mut out, None, &mut notes);
@@ -617,6 +616,9 @@ pub(super) fn generated_font(p: &Params, font: &Font, index: usize, round_kernin
     if font.info.params.0.iter().any(|prm| MASTER_NAMING_FONT_PARAMS.contains(&prm.name.as_str())) {
         Arc::make_mut(&mut out.info).params.0.retain(|prm| !MASTER_NAMING_FONT_PARAMS.contains(&prm.name.as_str()));
     }
+    // The font can be one read from a file, which no document has joined the names of.
+    let (out, names) = glyphcraft_io_glyphs::names_in(&out, &out);
+    notes.extend(names.into_iter().map(|line| line.text));
     out.check()?;
     Ok((out, notes))
 }

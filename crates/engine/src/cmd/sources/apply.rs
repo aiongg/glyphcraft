@@ -11,6 +11,7 @@
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
+use glyphcraft_io_glyphs::NameLine;
 use glyphcraft_model::{Axis, AxisId, Font, Glyph, GlyphTable, Instance, KernWrite, Master, MetricId, NumberId, PerAxis, Renamed, Shape, StemId};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -28,7 +29,8 @@ fn stale(c: &Change) -> EngineError {
 
 /// A copy of `a` with the `chosen` changes of `diff` (a comparison of `a` with `b`) applied, and what
 /// to tell the user about it. A glyph that comes into another kerning group keeps what its own pairs gave it, as with
-/// every other command, unless the value is the one `b` has; `command` is the one that asks.
+/// every other command, unless the value is the one `b` has; `command` is the one that asks. Both fonts have the names of `a`'s
+/// format version ([`glyphcraft_io_glyphs::names_in`]).
 pub(super) fn apply(command: &'static str, a: &Font, b: &Font, diff: &Diff, chosen: &[&Change]) -> Result<(Font, Vec<String>)> {
     let b = &*b.with_ids_of(&[a]);
     let mut font = a.clone();
@@ -266,6 +268,19 @@ fn recombine(template: &[Shape], paths: Vec<Shape>, components: Vec<Shape>) -> V
     out.extend(p);
     out.extend(c);
     out
+}
+
+/// Of `lines`, what giving `b` the names of the other font's version said, the ones about names that `chosen` takes from `b`.
+pub(super) fn taken_names(lines: &[NameLine], b: &Font, chosen: &[&Change]) -> Vec<String> {
+    let takes = |c: &Change, instance: Option<usize>| match (&c.place, instance) {
+        (Place::Info(name), None) => *name == "familyName",
+        (Place::Record { list: List::Properties, b: Some(i), .. }, None) => b.info.properties.0.get(*i).is_some_and(|p| p.key == "familyNames"),
+        (Place::Record { list: List::Instances, b: Some(i), field, .. }, Some(at)) => {
+            *i == at && field.as_deref().is_none_or(|field| matches!(field, "name" | "properties"))
+        }
+        _ => false,
+    };
+    lines.iter().filter(|line| chosen.iter().any(|c| takes(c, line.instance))).map(|line| line.text.clone()).collect()
 }
 
 /// The glyphs of `a` that the `chosen` changes give the name of their counterpart in `b`.

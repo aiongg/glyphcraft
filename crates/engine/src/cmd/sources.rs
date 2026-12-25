@@ -22,6 +22,8 @@ mod tests;
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
+#[cfg(not(target_arch = "wasm32"))]
+use glyphcraft_io_glyphs::names_in;
 use glyphcraft_model::Font;
 #[cfg(not(target_arch = "wasm32"))]
 use glyphcraft_model::Glyph;
@@ -61,7 +63,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Merge Sources",
             [],
             None,
-            "{base: path, other: path, take: [id] | \"all\", parts?: [string], glyphs?: [item], tolerance?: number, output?: path, outputDir?: path, inPlace?: bool, noClobber?: bool} compare BASE with OTHER as source.diff does (parts, glyphs and tolerance as there) and apply the chosen changes from OTHER to a copy of BASE: the ids source.diff returned, or \"all\". The result is checked and written in BASE's format to output (or BASE.merged in outputDir or beside BASE); BASE itself is replaced only with inPlace, and OTHER never. All or nothing: an id that is not among the changes as the sources are now (one of them changed since the comparison) refuses the whole merge, and so does a result that is not a consistent font; then nothing is written. A designspace is not written where its UFOs would replace BASE's (unless inPlace) or OTHER's. An intermediate layer the merge puts where another source of its glyph stands is left out of interpolation, as glyph.setSourceActive does it, with a warning, and masters it puts at one place are named in one. The instances that an export puts into one style-linked family stay in one when the merge gives an instance or the family another name, unless everything is taken → {applied: [id], output: path, format, losses, warnings?: [string]}",
+            "{base: path, other: path, take: [id] | \"all\", parts?: [string], glyphs?: [item], tolerance?: number, output?: path, outputDir?: path, inPlace?: bool, noClobber?: bool} compare BASE with OTHER as source.diff does (parts, glyphs and tolerance as there) and apply the chosen changes from OTHER to a copy of BASE: the ids source.diff returned, or \"all\". The result is checked and written in BASE's format to output (or BASE.merged in outputDir or beside BASE); BASE itself is replaced only with inPlace, and OTHER never. All or nothing: an id that is not among the changes as the sources are now (one of them changed since the comparison) refuses the whole merge, and so does a result that is not a consistent font; then nothing is written. A designspace is not written where its UFOs would replace BASE's (unless inPlace) or OTHER's. An intermediate layer the merge puts where another source of its glyph stands is left out of interpolation, as glyph.setSourceActive does it, with a warning, and masters it puts at one place are named in one. The instances that an export puts into one style-linked family stay in one when the merge gives an instance or the family another name, unless everything is taken. Where BASE's format version has one place for a name and a font has two, both are compared by the one an export takes, and a warning names one that goes → {applied: [id], output: path, format, losses, warnings?: [string]}",
             always,
             merge
         ).files(const { &[FileParam::read("base"), FileParam::read("other"), FileParam::write("output"), FileParam::write("outputDir")] }).writes_files(),
@@ -149,6 +151,7 @@ fn diff(_: &mut Session, p: &Value) -> Result<Value> {
     let p = Params::new("source.diff", p)?;
     let (a, _) = load_source(std::path::Path::new(p.str("a")?))?;
     let (b, _) = load_source(std::path::Path::new(p.str("b")?))?;
+    let ((a, _), (b, _)) = (names_in(&a, &a), names_in(&b, &a));
     let opts = options(&p, &[&a, &b])?;
     let d = compare::diff(&a, &b, &opts)?;
     let changes: Vec<Value> = d.changes.iter().map(Change::to_json).collect();
@@ -188,6 +191,7 @@ fn compare_with_file(s: &mut Session, p: &Value) -> Result<Value> {
     let path = std::path::PathBuf::from(p.str("path")?);
     let (b, _) = load_source(&path)?;
     let font = s.font()?;
+    let (b, _) = names_in(&b, font);
     let opts = options(&p, &[font, &b])?;
     let d = compare::diff(font, &b, &opts)?;
     let changes: Vec<Value> = d.changes.iter().map(Change::to_json).collect();
@@ -201,6 +205,7 @@ fn merge_from_file(s: &mut Session, p: &Value) -> Result<Value> {
     let take = take(&p)?;
     let (other, _) = load_source(&path)?;
     let base = s.font()?;
+    let (other, names) = names_in(&other, base);
     let opts = options(&p, &[base, &other])?;
     let d = compare::diff(base, &other, &opts)?;
     let mut chosen = chosen(
@@ -210,6 +215,7 @@ fn merge_from_file(s: &mut Session, p: &Value) -> Result<Value> {
     )?;
     let skipped = leave_locked(base, &other, &mut chosen);
     let (mut merged, mut warnings) = apply::apply(p.command(), base, &other, &d, &chosen)?;
+    warnings.extend(apply::taken_names(&names, &other, &chosen));
     let renamed = apply::renamed(base, &other, &chosen);
     warnings.extend(crate::locks::keep(&mut merged, base, &renamed));
     merged
@@ -317,6 +323,7 @@ fn merge(_: &mut Session, p: &Value) -> Result<Value> {
             }
         }
     }
+    let ((base, own_names), (other, names)) = (names_in(&base, &base), names_in(&other, &base));
     let opts = options(&p, &[&base, &other])?;
     let d = compare::diff(&base, &other, &opts)?;
     let chosen = chosen(
@@ -324,7 +331,10 @@ fn merge(_: &mut Session, p: &Value) -> Result<Value> {
         &take,
         "is not among the changes from BASE to OTHER as they are now (one of them changed since it was listed, or the parts or glyphs differ): nothing was written",
     )?;
-    let (merged, warnings) = apply::apply(p.command(), &base, &other, &d, &chosen)?;
+    let (merged, mut warnings) = apply::apply(p.command(), &base, &other, &d, &chosen)?;
+    // The names of BASE that go are not in the result, whatever is taken from OTHER.
+    warnings.extend(own_names.into_iter().map(|line| line.text));
+    warnings.extend(apply::taken_names(&names, &other, &chosen));
     merged.check().map_err(|e| EngineError::Interaction(format!("the merged source would not be a consistent font ({e}): nothing was written")))?;
     if req.no_clobber && !req.in_place && glyphcraft_format::output::exists(&out_path) {
         return Err(EngineError::Io(format!("{} exists and noClobber is set", out_path.display())));

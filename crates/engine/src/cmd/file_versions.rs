@@ -68,6 +68,9 @@ fn revert_to(s: &mut Session, v: &Value) -> Result<Value> {
     let (font, warnings) = glyphcraft_format::load_reporting(&bytes).map_err(|e| p.bad(format!("the version cannot be read: {e}")))?;
     let glyphs = font.glyphs.len();
     let before = Arc::clone(&s.doc()?.font);
+    // The document can have another format version now than the file had then.
+    let (font, names) = glyphcraft_io_glyphs::names_in(&font, &before);
+    let warnings: Vec<String> = warnings.into_iter().chain(names.into_iter().map(|line| line.text)).collect();
     let renamed = renames_to(s.doc()?, &font);
     s.edit_told("Revert To Version", |f, told| {
         (told.renames, told.stands, told.lock) = (renamed, true, Lock::MayOpen);
