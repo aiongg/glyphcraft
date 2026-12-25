@@ -190,13 +190,6 @@ impl Whole {
         self.count
     }
 
-    /// As it is once a repair of `other` left `left` of those.
-    pub fn after(&mut self, other: &Whole, left: usize) {
-        if (&self.check, self.about, self.grade) == (&other.check, other.about, other.grade) {
-            self.count = left;
-        }
-    }
-
     /// How many are still there, by the `reply` of the call that was to repair them.
     pub fn left(&self, reply: &Value) -> usize {
         let (drawn, writing) = self.by;
@@ -475,6 +468,53 @@ pub fn before(kind: &Kind, letters: Option<&[usize]>) -> Digest {
         there.filter(|letter| letter.fixable == 0 && !letter.ignored).map(|letter| &letter.name),
         whole.then(|| Whole { check: kind.check.clone(), about: kind.about, grade: kind.grade, by: kind.by, count: kind.count }),
     )
+}
+
+/// What a press of Fix is about, to be found again when another repair came before it.
+#[derive(Clone, Debug)]
+pub struct Chosen {
+    key: KindKey,
+    /// The names of its letters, when it is about letters.
+    names: Option<BTreeSet<Arc<str>>>,
+    scopes: Vec<Scope>,
+}
+
+impl Chosen {
+    /// `letters` of `kind`, as [`fix`] takes them, which a look at `scopes` finds.
+    pub fn of(kind: &Kind, letters: Option<&[usize]>, scopes: Vec<Scope>) -> Chosen {
+        let letters = letters.filter(|_| kind.about == About::Letters);
+        let names = letters.map(|letters| letters.iter().filter_map(|i| Some(Arc::clone(&kind.letters.get(*i)?.name))).collect());
+        Chosen { key: kind.key(), names, scopes }
+    }
+
+    /// The call that repairs what is there of it in the font `session` holds, and what is known before that call; `None` when
+    /// nothing of it can be repaired there.
+    pub fn look(&self, session: &mut Session, desk: &Desk) -> Result<Option<(Value, Digest)>, String> {
+        let mut kinds = Vec::new();
+        for scope in &self.scopes {
+            kinds.extend(look(session, desk, scope, None)?.kinds);
+        }
+        Ok(self.among(&kinds))
+    }
+
+    /// As [`Chosen::look`], for what a look found. Masters that don't match can do so for another reason by then.
+    pub fn among(&self, kinds: &[Arc<Kind>]) -> Option<(Value, Digest)> {
+        let (check, about, grade) = &self.key;
+        let same = |kind: &&Arc<Kind>| (kind.about, kind.grade) == (*about, *grade) && digest::fault(&kind.check) == digest::fault(check);
+        let mut found = kinds.iter().filter(same);
+        let mut kind = Kind::clone(found.next()?);
+        for other in found {
+            kind.letters.extend(other.letters.iter().cloned());
+            kind.count += other.count;
+        }
+        let chosen = |names: &BTreeSet<Arc<str>>| -> Vec<usize> {
+            let there = kind.letters.iter().enumerate().filter(|(_, letter)| names.contains(&letter.name));
+            there.map(|(i, _)| i).collect()
+        };
+        let letters = self.names.as_ref().map(chosen);
+        let (call, names) = fix(&kind, letters.as_deref());
+        (letters.is_none() || !names.is_empty()).then(|| (call, before(&kind, letters.as_deref())))
+    }
 }
 
 /// What the button of one kind does, tried on a copy of the font.

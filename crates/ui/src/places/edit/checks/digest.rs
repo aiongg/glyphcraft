@@ -63,13 +63,6 @@ impl Digest {
         Digest { whole, stays, ..Digest::default() }
     }
 
-    /// The press before this one landed, and `told` says what it did.
-    pub fn follow(&mut self, told: &Digest) {
-        if let (Some(whole), Some(other)) = (&mut self.whole, &told.whole) {
-            whole.after(other, told.rest);
-        }
-    }
-
     /// Adds what the next `call` did, by its `reply`. What stays is what the checks still find: the reply only gives the
     /// reasons, also for what a later step repaired all the same.
     pub fn add(&mut self, call: &Value, reply: &Value) {
@@ -248,7 +241,7 @@ fn risen(before: &[Arc<Kind>], after: &[Arc<Kind>]) -> Rises {
 }
 
 /// What tells the fault behind `check` from others of a glyph: masters that don't match are one, whichever check finds it.
-fn fault(check: &str) -> &str {
+pub fn fault(check: &str) -> &str {
     if blending::unmatched(check) { "unmatched" } else { check }
 }
 
@@ -279,7 +272,7 @@ mod tests {
     use craft::ui::runtime::env::WordSet as _;
     use serde_json::json;
 
-    use super::super::found::{self, Writing};
+    use super::super::found::{self, Chosen, Writing};
     use super::*;
 
     fn read(digest: &Digest) -> String {
@@ -379,10 +372,11 @@ mod tests {
         }
     }
 
-    /// What a look finds: the check, the glyph, and whether Fix All may repair it.
+    /// What a look finds: the check, the glyph, and whether Fix All may repair it. That of z has no repair.
     fn kinds(found: &[(&str, &str, bool)]) -> Vec<Arc<Kind>> {
         let result = |(check, glyph, safe): &(&str, &str, bool)| {
-            let fix = json!({"available": true, "safe": safe});
+            let mends = *glyph != "z";
+            let fix = json!({"available": mends, "safe": mends && *safe});
             json!({"id": "r", "check": check, "severity": "fail", "message": "m", "location": {"glyph": glyph}, "fix": fix})
         };
         let results: Vec<Value> = found.iter().map(result).collect();
@@ -398,6 +392,14 @@ mod tests {
             })
         };
         apart.iter().map(result).collect()
+    }
+
+    /// What is known before the call of a Fix pressed for all of the one kind in `pressed`, and that call, in a font where a
+    /// look finds `there`.
+    fn fix(pressed: &[Arc<Kind>], there: &[Arc<Kind>]) -> Option<(Value, Digest)> {
+        let [kind] = pressed else { panic!("{pressed:?}") };
+        let letters: Vec<usize> = (0..kind.letters.len()).collect();
+        Chosen::of(kind, (kind.about == About::Letters).then_some(&letters[..]), Vec::new()).among(there)
     }
 
     #[derive(Clone, Copy, Debug, PartialEq)]
@@ -483,12 +485,15 @@ mod tests {
                                 match press {
                                     Press::Fix | Press::FixAll => digest.add(&call(&asked), &reply),
                                     Press::Behind => {
-                                        // The first repaired h, which this press asked for as well.
-                                        let mut first = Digest::default();
-                                        first.add(&call(&["h"]), &replies(&["h"], &[], &[]));
-                                        digest.follow(&first);
-                                        asked.push("h");
-                                        digest.add(&call(&asked), &reply);
+                                        // The first settled h and z, which this press was about as well.
+                                        let pressed: Vec<(&str, &str, bool)> =
+                                            asked.iter().chain(&["h", "z"]).map(|glyph| (check, *glyph, true)).collect();
+                                        let mut there = vec![("o", later)];
+                                        there.extend(e.then_some(("e", check)));
+                                        let there: Vec<(&str, &str, bool)> = there.iter().map(|(glyph, check)| (*check, *glyph, true)).collect();
+                                        let (anew, before) = fix(&kinds(&pressed), &kinds(&there)).unwrap();
+                                        digest = before;
+                                        digest.add(&anew, &reply);
                                     }
                                     Press::TwoRounds => {
                                         digest.add(&call(&asked), &replies(&["e"], &skipped, &[("o", check)]));
@@ -526,7 +531,51 @@ mod tests {
                 }
             }
         }
-        // There were two, and one more that does no harm. `first` is how many the press before left; it was of the same kind.
+        // A step for many glyphs, here o and e, names none. z has no repair, and `still` is whether its fault is there.
+        let held = json!({"glyph": "o", "held": "locked"});
+        for (stays, skipped, still, wanted) in [
+            (false, vec![], false, "Fixed in 2 glyphs."),
+            (false, vec![], true, "Fixed in 2 glyphs. Not fixed in 1: Fix can't repair that."),
+            (true, vec![], false, "Fixed in 1 glyph. Not fixed in 1: Fix can't repair that."),
+            (true, vec![held.clone()], false, "Fixed in 1 glyph. Not fixed in 1: locked."),
+            (true, vec![held.clone()], true, "Fixed in 1 glyph. Not fixed in 1: locked. Not fixed in 1: Fix can't repair that."),
+        ] {
+            let found = |glyphs: &[&str]| kinds(&glyphs.iter().map(|glyph| (TWICE, *glyph, true)).collect::<Vec<(&str, &str, bool)>>());
+            let call = |glyphs: &[&str]| json!({"checks": [TWICE], "glyphs": glyphs});
+            let reply = |stays: bool| {
+                let mut reply = replies(&[], &skipped, if stays { &[("o", TWICE)] } else { &[] });
+                reply["applied"] = json!([{"fix": "f"}]);
+                reply
+            };
+            for press in PRESSES {
+                let there = if still { found(&["o", "e", "z"]) } else { found(&["o", "e"]) };
+                let digest = match press {
+                    Press::Fix | Press::Behind => {
+                        // The repair before settled h, and z where it is not there any more.
+                        let pressed = if press == Press::Behind { found(&["o", "e", "h", "z"]) } else { there.clone() };
+                        let (call, mut digest) = fix(&pressed, &there).unwrap();
+                        digest.add(&call, &reply(stays));
+                        digest
+                    }
+                    // Fix All leaves out what has no repair.
+                    Press::FixAll | Press::TwoRounds if still => continue,
+                    Press::FixAll | Press::TwoRounds => {
+                        let mut digest = Digest::default();
+                        if press == Press::TwoRounds {
+                            digest.add(&call(&["o", "e"]), &reply(true));
+                            digest.add(&call(&["o"]), &reply(stays));
+                        } else {
+                            digest.add(&call(&["o", "e"]), &reply(stays));
+                        }
+                        digest.settle(&there, &if stays { found(&["o"]) } else { Vec::new() });
+                        digest
+                    }
+                };
+                assert_eq!(read(&digest), wanted, "a step without a glyph, stays {stays}, z {still}, {press:?}");
+            }
+        }
+        // Faults in no glyph: there were two, and one more that does no harm.
+        const THREE: &[f64] = &[300.0, 200.0, 100.0];
         const TWO: &[f64] = &[200.0, 100.0, 0.0];
         const ONE: &[f64] = &[200.0, 0.0];
         const NONE: &[f64] = &[0.0];
@@ -542,24 +591,71 @@ mod tests {
                 reply["remaining"]["results"] = loose_results(&place, apart);
                 reply
             };
-            let kind = look(TWO);
-            let [kind] = kind.as_slice() else { panic!("{kind:?}") };
-            let call = asks(&[]);
-            for (first, left, wanted) in [
-                (None, TWO, "Nothing could be fixed"),
-                (None, ONE, "Fixed in part: 1 left."),
-                (None, NONE, "Fixed."),
-                (Some(ONE), ONE, "Nothing could be fixed"),
-                (Some(ONE), NONE, "Fixed."),
+            // What was there when Fix began: fewer than at the press where another repair came before it, of whatever kind.
+            for (there, left, wanted) in [
+                (TWO, TWO, "Nothing could be fixed"),
+                (TWO, ONE, "Fixed in part: 1 left."),
+                (TWO, NONE, "Fixed."),
+                (ONE, ONE, "Nothing could be fixed"),
+                (ONE, NONE, "Fixed."),
+                (NONE, NONE, "Nothing could be fixed"),
             ] {
-                let mut digest = found::before(kind, None);
-                if let Some(first) = first {
-                    let mut told = found::before(kind, None);
-                    told.add(&call, &reply(&[], first));
-                    digest.follow(&told);
+                let digest = fix(&look(TWO), &look(there)).map_or_else(Digest::default, |(call, mut digest)| {
+                    digest.add(&call, &reply(&[], left));
+                    digest
+                });
+                assert_eq!((read(&digest).as_str(), digest.changed()), (wanted, wanted.starts_with("Fixed")), "{place}, {there:?}, {left:?}");
+            }
+            // Beside a new fault, and beside o, which is locked.
+            for left in [ONE, NONE] {
+                for new in [false, true] {
+                    for locked in [false, true] {
+                        for press in PRESSES {
+                            let glyphs: &[(&str, &str)] = if locked { &[("o", TWICE)] } else { &[] };
+                            let reply = |apart: &[f64]| {
+                                let mut reply = replies(&[], if locked { std::slice::from_ref(&held) } else { &[] }, glyphs);
+                                reply["applied"] = json!([{"fix": "f"}]);
+                                if new {
+                                    reply["raised"] = json!([{"glyph": "o", "check": OPEN, "label": "Open", "before": 0, "after": 1}]);
+                                }
+                                if let (Value::Array(all), Value::Array(loose)) = (&mut reply["remaining"]["results"], loose_results(&place, apart)) {
+                                    all.extend(loose);
+                                }
+                                reply
+                            };
+                            let digest = match press {
+                                Press::Fix | Press::Behind => {
+                                    let pressed = if press == Press::Behind { THREE } else { TWO };
+                                    let (call, mut digest) = fix(&look(pressed), &look(TWO)).unwrap();
+                                    digest.add(&call, &reply(left));
+                                    digest
+                                }
+                                Press::FixAll | Press::TwoRounds => {
+                                    let mut digest = Digest::default();
+                                    let call = json!({"checks": ["check.metrics.hheaMatchesTypo", TWICE]});
+                                    if press == Press::TwoRounds {
+                                        digest.add(&call, &reply(ONE));
+                                    }
+                                    digest.add(&call, &reply(left));
+                                    let o: Vec<(&str, &str, bool)> = glyphs.iter().map(|(glyph, check)| (*check, *glyph, true)).collect();
+                                    let (mut before, mut after) = (look(TWO), look(left));
+                                    before.extend(kinds(&o));
+                                    after.extend(kinds(&o));
+                                    after.extend(kinds(if new { &[(OPEN, "o", false)] } else { &[] }));
+                                    digest.settle(&before, &after);
+                                    digest
+                                }
+                            };
+                            let wanted = [
+                                if left == ONE { "Fixed in part: 1 left." } else { "Fixed." },
+                                if locked { "Not fixed in 1: locked." } else { "" },
+                                if new { "New: Open paths (1)." } else { "" },
+                            ];
+                            let wanted = wanted.into_iter().filter(|part| !part.is_empty()).collect::<Vec<&str>>().join(" ");
+                            assert_eq!(read(&digest), wanted, "{place}, {left:?}, new {new}, locked {locked}, {press:?}");
+                        }
+                    }
                 }
-                digest.add(&call, &reply(&[], left));
-                assert_eq!((read(&digest).as_str(), digest.changed()), (wanted, wanted.starts_with("Fixed")), "{place}, {first:?}, {left:?}");
             }
             // Fix All, alone and beside a glyph.
             for (applied, left, wanted) in [
@@ -569,7 +665,7 @@ mod tests {
                 (O, NONE, "Fixed in 1 glyph."),
             ] {
                 let mut digest = Digest::default();
-                digest.add(&call, &reply(applied, left));
+                digest.add(&asks(&[]), &reply(applied, left));
                 digest.settle(&look(TWO), &look(left));
                 assert_eq!(read(&digest), wanted, "{place}, {applied:?}, {left:?}");
             }

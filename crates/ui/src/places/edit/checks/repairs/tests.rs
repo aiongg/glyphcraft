@@ -7,7 +7,7 @@ use std::time::Duration;
 use glyphcraft_model::{Font, Shape};
 use serde_json::{Value, json};
 
-use super::{Desk, Digest, Pressed, Ready, Running, Scope};
+use super::{Anew, Chosen, Desk, Digest, Pressed, Ready, Running, Scope, found};
 use crate::places::testing::{font, go, said, started};
 use crate::testing::TestApp;
 
@@ -77,7 +77,7 @@ fn press(t: &mut TestApp, all: bool) -> (Option<Desk>, Box<dyn FnOnce()>) {
     let made = repaired(t, &calls);
     let ready = all.then(|| Ready { at: t.app.session.active().unwrap().revision, font: Arc::clone(&made.1), told: made.0.clone() });
     let mut places = t.app.places.take().unwrap();
-    places.repairs.press(&t.app, Pressed { label: "Fix".into(), calls, scopes: Vec::new(), told: Digest::default(), ready });
+    places.repairs.press(&t.app, Pressed { label: "Fix".into(), calls, anew: Anew::Calls, told: Digest::default(), ready });
     let mut out: (Option<Desk>, Box<dyn FnOnce()>) = (None, Box::new(|| {}));
     if !all {
         let (running, land) = Running::held();
@@ -158,7 +158,7 @@ fn repairs_pressed_one_after_the_other_all_land() {
     let mut places = t.app.places.take().unwrap();
     for check in ["check.outlines.openPath", "check.outlines.openPath"] {
         let calls = vec![json!({"checks": [check], "safeOnly": false, "keepOriginal": "none"})];
-        places.repairs.press(&t.app, Pressed { label: "Fix".into(), calls, scopes: Vec::new(), told: Digest::default(), ready: None });
+        places.repairs.press(&t.app, Pressed { label: "Fix".into(), calls, anew: Anew::Calls, told: Digest::default(), ready: None });
     }
     t.app.places = Some(places);
     for _ in 0..600 {
@@ -197,7 +197,7 @@ fn fix_all_of_a_font_that_was_not_tried_is_tried_first() {
     let id = t.app.session.active().unwrap().id;
     let steps = state(&t, id).unwrap().1;
     let mut places = t.app.places.take().unwrap();
-    let pressed = Pressed { label: "Fix All".into(), calls: Vec::new(), scopes: vec![Scope::Source], told: Digest::default(), ready: None };
+    let pressed = Pressed { label: "Fix All".into(), calls: Vec::new(), anew: Anew::All(vec![Scope::Source]), told: Digest::default(), ready: None };
     places.repairs.press(&t.app, pressed);
     t.app.places = Some(places);
     for _ in 0..600 {
@@ -210,4 +210,53 @@ fn fix_all_of_a_font_that_was_not_tried_is_tried_first() {
     assert_eq!(state(&t, id).unwrap().1, steps + 1);
     let told = said(&mut t);
     assert!(told.as_str().is_some_and(|told| told.starts_with("Fixed in 1 glyph.")), "{told}");
+}
+
+/// Fix behind another repair looks for its kind again: of n and o, which it was pressed for, only o is still open.
+#[test]
+fn fix_behind_another_repair_is_about_what_is_still_there() {
+    let mut t = faulty();
+    t.app
+        .session
+        .edit("another open line", |font| {
+            for layer in &mut font.glyph_mut("o")?.layers {
+                if let Some(Shape::Path(path)) = layer.shapes.first_mut() {
+                    path.closed = false;
+                }
+            }
+            Ok(())
+        })
+        .unwrap();
+    let id = t.app.session.active().unwrap().id;
+    let steps = state(&t, id).unwrap().1;
+    let mut away = t.app.session.detached().unwrap().session();
+    let kinds = found::look(&mut away, &Desk::alone(), &Scope::Source, None).unwrap().kinds;
+    let kind = kinds.iter().find(|kind| kind.check == "check.outlines.openPath").unwrap();
+    let letters: Vec<usize> = (0..kind.letters.len()).collect();
+    assert_eq!(letters.len(), 2);
+    let mut places = t.app.places.take().unwrap();
+    let first = json!({"checks": ["check.outlines.openPath"], "glyphs": ["n"], "safeOnly": false, "keepOriginal": "none"});
+    let chosen = Chosen::of(kind, Some(&letters), vec![Scope::Source]);
+    // Without calls of its own the second repairs only what it finds.
+    for (calls, anew) in [(vec![first], Anew::Calls), (Vec::new(), Anew::One(chosen))] {
+        places.repairs.press(&t.app, Pressed { label: "Fix".into(), calls, anew, told: Digest::default(), ready: None });
+    }
+    t.app.places = Some(places);
+    for _ in 0..600 {
+        t.frame();
+        if t.app.places.as_ref().unwrap().repairs.queue.is_empty() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let (font, count) = state(&t, id).unwrap();
+    assert_eq!((count, said(&mut t).as_str()), (steps + 2, Some("Fixed in 1 glyph.")));
+    let o = font.glyph("o").unwrap();
+    assert!(
+        closed(&font)
+            && o.layers
+                .iter()
+                .filter(|layer| layer.is_master_layer())
+                .all(|layer| matches!(layer.shapes.first(), Some(Shape::Path(path)) if path.closed))
+    );
 }

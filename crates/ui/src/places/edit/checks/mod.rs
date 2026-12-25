@@ -47,10 +47,10 @@ use glyphcraft_engine::Session;
 use serde_json::{Value, json};
 
 use self::digest::Digest;
-use self::found::{About, Alone, Found, Kind, KindKey, Profiles, Repair, Scope, Start, Tried};
+use self::found::{About, Alone, Chosen, Found, Kind, KindKey, Profiles, Repair, Scope, Start, Tried};
 use self::list::{List, ListKey, Row};
 use self::plain::PlainWords;
-use self::repairs::{Pressed, Ready};
+use self::repairs::{Anew, Pressed, Ready};
 use crate::app::Msg;
 use crate::app::tongue::Tongue;
 use crate::places::kit::panel::MenuRow;
@@ -417,6 +417,14 @@ impl Checks {
         self.alone.halt(|_| true);
     }
 
+    /// The looks that find again what the list shows. In a large font only the held letter was looked at.
+    fn scopes(&self, cx: &PlaceCx<'_>) -> Vec<Scope> {
+        let letter = self.here() && found::large(&cx.view.doc.font);
+        let mut scopes = vec![if letter { Scope::Letter(Arc::clone(&cx.glyph)) } else { Scope::Source }];
+        scopes.extend(known(&self.files, cx.view.doc.id).map(|_| Scope::Files));
+        scopes
+    }
+
     /// Tries Fix All once what there is to repair in the font `at` is known; in a large font only for the held letter.
     fn attempt(&mut self, ctx: &Context, cx: &mut PlaceCx<'_>, at: At) {
         let listed = self.shown.is_some_and(|shown| is_recent(ctx, shown));
@@ -668,7 +676,8 @@ impl Checks {
                     // The trial made the same font already.
                     let made = self.alone(&kind).filter(|(alone, fresh)| *fresh && alone.call == params).map(|(alone, _)| alone);
                     let ready = made.and_then(|alone| Some(Ready { at: cx.view.doc.revision, font: alone.font.clone()?, told: alone.told.clone() }));
-                    cx.repair(Pressed { label, calls: vec![params], scopes: Vec::new(), told, ready });
+                    let anew = Anew::One(Chosen::of(&kind, letters.as_deref(), self.scopes(cx)));
+                    cx.repair(Pressed { label, calls: vec![params], anew, told, ready });
                 }
             }
             Act::FixAll(tried) => {
@@ -677,7 +686,7 @@ impl Checks {
                     // The button can be pressed only while the trial is of the font as it is.
                     let Tried { calls, scopes, font, told, .. } = tried;
                     let ready = font.map(|font| Ready { at: cx.view.doc.revision, font, told });
-                    cx.repair(Pressed { label, calls, scopes, told: Digest::default(), ready });
+                    cx.repair(Pressed { label, calls, anew: Anew::All(scopes), told: Digest::default(), ready });
                     return;
                 }
                 self.asks = Some((tried.told, Vec::new()));
