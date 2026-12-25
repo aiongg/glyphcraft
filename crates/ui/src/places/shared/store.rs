@@ -329,6 +329,11 @@ impl View {
         }
     }
 
+    /// [`View::shown_at`] at the weight of this view.
+    pub fn shown(&self, name: &str) -> (Rc<Drawn>, Option<Arc<str>>) {
+        self.weight().map_or_else(|| (self.store.nothing(), None), |weight| self.shown_at(weight, name))
+    }
+
     /// Whether [`View::get`] gives the letter `name` as the font has it now, and not one from before or an empty one.
     pub fn ready(&self, name: &str) -> bool {
         self.weight().is_none_or(|weight| self.store.ready(&self.doc.font, weight, name))
