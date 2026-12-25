@@ -291,6 +291,8 @@ glyphcraft-cli mcp --automation-read-root /work/fonts --automation-write-root /w
   - Commands that run steps or open files no parameter names (`script.run` and the other macro
     commands, `file.openRecent`, `url.open`, `url.show`) are refused, and `list_commands` leaves
     them out. Run the steps one by one, or with `command.batch`.
+  - `plugin.installFromFile` and `pluginManager.install` install script modules and no macros: the person would run a macro as
+    their own.
   - `app.recoverDocuments` is refused and left out too: the copies of unsaved work lie in the
     app's own folder and name the files they came from. The person at the computer answers for
     them.
