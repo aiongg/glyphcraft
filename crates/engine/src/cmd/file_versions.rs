@@ -103,7 +103,7 @@ fn revert_to_saved(s: &mut Session, v: &Value) -> Result<Value> {
     let _ = Params::new("file.revertToSaved", v)?;
     let (doc, before, saved) = (s.doc()?.id, Arc::clone(&s.doc()?.font), Arc::clone(&s.doc()?.saved));
     let glyphs = saved.glyphs.len();
-    let renamed = glyph_renames::reversed(&s.doc()?.since_saved.pairs());
+    let renamed = glyph_renames::reversed(&s.doc()?.renames_since_saved());
     s.edit_renaming("Revert to Saved", |f, renames| {
         *f = glyphcraft_model::Font::clone(&saved);
         *renames = renamed;

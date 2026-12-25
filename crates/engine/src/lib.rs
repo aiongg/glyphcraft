@@ -527,11 +527,26 @@ impl DocState {
         self.since_saved = Arc::default();
     }
 
-    /// Keeps count of the glyphs a change of the document's font renamed, or a step done again.
+    /// Keeps count of the glyphs an undo step renamed, as it is made or done again.
     pub(crate) fn note_renames(&mut self, renames: &[Renamed]) {
         if !renames.is_empty() {
             Arc::make_mut(&mut self.since_saved).add(renames, &self.saved);
         }
+    }
+
+    /// [`DocState::note_renames`] for an edit of a running batch, which counts once the batch ends: undo takes the batch
+    /// back as one step.
+    fn note_batch_renames(&mut self, renames: &[Renamed]) {
+        if !renames.is_empty() {
+            Arc::make_mut(&mut self.since_saved).add_to_batch(renames);
+        }
+    }
+
+    /// The glyphs renamed since the document was saved, those of a running batch too, the saved name first.
+    pub(crate) fn renames_since_saved(&self) -> Arc<[Renamed]> {
+        let mut since = SinceSaved::clone(&self.since_saved);
+        since.end_batch(&self.saved);
+        since.pairs()
     }
 
     /// Takes back [`DocState::note_renames`] for an undone step.
@@ -985,7 +1000,11 @@ impl Session {
         doc.bump_revision();
         if !previewing {
             text_session::follow_glyphs(doc, &before, &renames);
-            doc.note_renames(&renames);
+            if self.batch.is_some() {
+                doc.note_batch_renames(&renames);
+            } else {
+                doc.note_renames(&renames);
+            }
         }
         if !renames.is_empty() {
             self.renumbered.rename_sides(&renames);
@@ -1101,13 +1120,12 @@ impl Session {
         if outer {
             let finished = self.batch.take();
             let budget = self.undo_budget();
-            if out.is_ok()
-                && let Some(batch) = finished
-            {
+            if let Some(batch) = finished {
                 for b in batch.before {
                     let Some(i) = self.position_of(b.doc) else { continue };
                     let Some(doc) = self.docs.get_mut(i) else { continue };
-                    if doc.font.same_as(&b.font) && b.includes.is_empty() {
+                    Arc::make_mut(&mut doc.since_saved).end_batch(&doc.saved);
+                    if out.is_err() || doc.font.same_as(&b.font) && b.includes.is_empty() {
                         continue;
                     }
                     let dropped = push_undo(doc, batch.label.clone(), b.font, b.revision, b.renames.pairs(), budget);

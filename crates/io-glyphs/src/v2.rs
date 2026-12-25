@@ -711,7 +711,10 @@ fn read_node(v: &Value) -> Option<Node> {
         if !attr.starts_with('{') {
             return None;
         }
-        let value = glyphcraft_plist::openstep::parse_value(attr).ok()?;
+        let mut value = glyphcraft_plist::openstep::parse_value(attr).ok()?;
+        if let Value::Dict(d) = &mut value {
+            crate::unread::drop_records(d);
+        }
         let info = crate::shape::node_attr_fields(&value, 2).unwrap_or_else(|| {
             let mut i = NodeInfo::default();
             i.extra.push(Family::Glyphs, "attr", value);
@@ -859,9 +862,7 @@ pub(crate) fn write_font(font: &Font) -> Result<Dict> {
     e.push(("versionMinor".into(), int(font.version_minor)));
     let masters = font.masters.iter().map(|m| write_master(font, m)).collect::<Result<Vec<_>>>()?;
     let instances = font.instances.iter().map(|i| write_instance(i, font.axes.len())).collect::<Result<Vec<_>>>()?;
-    // The reader counts the axis keys of the instances it cannot read as well.
-    let unread = crate::unread::items(&font.extra, "instances");
-    let stated = slots_used(&masters, instances.iter().chain(unread.into_iter().map(|(_, v)| v)));
+    let stated = stated_axes(font, &masters, &instances);
     push_font_info(&mut e, font, stated)?;
     e.push(("fontMaster".into(), list(masters)));
     e.push(("glyphs".into(), list(font.glyphs.iter().map(|g| write_glyph(g).map(Value::Dict)).collect::<Result<_>>()?)));
@@ -1057,6 +1058,13 @@ fn slots_used<'a>(masters: &'a [Value], instances: impl Iterator<Item = &'a Valu
     masters.iter().map(|m| stated(m, &MASTER_SLOTS)).chain(instances.map(|i| stated(i, &INSTANCE_SLOTS))).max().unwrap_or(0)
 }
 
+/// How many axes the reader finds stated in the file of `font` with these masters and instances: it
+/// counts the axis keys of the instances it cannot read as well.
+fn stated_axes(font: &Font, masters: &[Value], instances: &[Value]) -> usize {
+    let unread = crate::unread::items(&font.extra, "instances");
+    slots_used(masters, instances.iter().chain(unread.into_iter().map(|(_, v)| v)))
+}
+
 fn default_axes(n: usize) -> Vec<Axis> {
     SLOT_AXES.iter().take(n).map(|(name, tag)| Axis { name: (*name).into(), tag: (*tag).into(), ..Default::default() }).collect()
 }
@@ -1117,17 +1125,14 @@ fn axes_param_value(axes: &[Axis]) -> Value {
 }
 
 /// The font's parameters as version 2 writes them: the `Axes` parameter is rewritten only when the
-/// axes no longer match what it says, or without one the axes the reader makes of the `stated` axis
-/// keys alone ([`axes_of`]). An axis whose value every master and instance leaves out as the default
+/// axes no longer match what it says, or without one it can read the axes the reader makes of the
+/// `stated` axis keys alone ([`axes_of`]). An axis whose value every master and instance leaves out as the default
 /// has no key, so the parameter has to name it (`docs/spec/30-source-formats.md` § 2.2, Fixed axes).
 fn params_with_axes(font: &Font, stated: usize) -> Result<std::borrow::Cow<'_, Params>> {
     if font.axes.len() > SLOTS {
         return Err(GlyphsError::Unsupported(format!("{} axes in format version 2, which holds {SLOTS}", font.axes.len())));
     }
-    let expected = match font.info.params.get("Axes") {
-        Some(param) => axes_from_param(param).unwrap_or_else(|| default_axes(font.axes.len())),
-        None => default_axes(stated),
-    };
+    let expected = font.info.params.get("Axes").and_then(axes_from_param).unwrap_or_else(|| default_axes(stated));
     if same_axes(&font.axes, &expected) {
         return Ok(std::borrow::Cow::Borrowed(&font.info.params));
     }
@@ -1149,9 +1154,20 @@ fn same_axes(a: &[Axis], b: &[Axis]) -> bool {
     a.len() == b.len() && a.iter().zip(b).all(|(a, b)| (&a.name, &a.tag, a.hidden) == (&b.name, &b.tag, b.hidden))
 }
 
-/// Whether the font's axes replace an `Axes` parameter that could not be read.
+/// Whether the font has an `Axes` parameter that cannot be read.
+pub(crate) fn has_unread_axes(font: &Font) -> bool {
+    font.info.params.get("Axes").is_some_and(|v| axes_from_param(v).is_none())
+}
+
+/// Whether the font's axes replace an `Axes` parameter that could not be read ([`params_with_axes`]).
 pub(crate) fn replaces_unread_axes(font: &Font) -> bool {
-    font.info.params.get("Axes").is_some_and(|v| axes_from_param(v).is_none()) && !same_axes(&font.axes, &default_axes(font.axes.len()))
+    let stated = || -> Result<usize> {
+        let masters = font.masters.iter().map(|m| write_master(font, m)).collect::<Result<Vec<_>>>()?;
+        let instances = font.instances.iter().map(|i| write_instance(i, font.axes.len())).collect::<Result<Vec<_>>>()?;
+        Ok(stated_axes(font, &masters, &instances))
+    };
+    // A font that cannot be written loses nothing: its save fails.
+    has_unread_axes(font) && stated().is_ok_and(|n| !same_axes(&font.axes, &default_axes(n)))
 }
 
 /// The number of horizontal and vertical stems, when every master has the same numbers and each

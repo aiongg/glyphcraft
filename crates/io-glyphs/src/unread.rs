@@ -4,24 +4,34 @@
 //! | Read | Kept | Written |
 //! |---|---|---|
 //! | an item of a list | in the object's extra data under [`UNREAD_KEY`] and the list's key, by its place in the list | at its place, or at the end of a list that is shorter now |
-//! | a value of a kerning table (or a side or master without pairs) | the same, as a table of those values alone | in the table, unless the font has the pair |
+//! | a value of a kerning table, or what stands where a side or master belongs | the same, as a table of those values alone | in the table, unless the font has the pair |
 //! | an item of `axes`, `stems` or `numbers`, whose place the masters' value lists count | in an unnamed axis, stem or number ([`raw_item`]) | in its place, while nothing is set on it |
-//! | a list of plain values (`stemValues`), a dictionary (`attr`) | whole, under its own key | until the field is set: [`losses`] then names it |
+//! | a key of an axis, a list of plain values (`stemValues`), a dictionary (`attr`), a value that is not the list or dictionary it should be | whole, under its own key | until the field is set |
 //!
-//! [`warn`] names all of it on opening. A list with such an item also keeps its layout
+//! Beside a list of values that count the font's definitions stands how many there were
+//! ([`count_definitions`]): after one is removed, nobody can say which value was its.
+//!
+//! The format versions have some lists under different keys, and version 2 has no place for others
+//! ([`key_in`]): [`for_version`] moves the kept parts, or leaves them out.
+//!
+//! [`warn`] names on opening everything in this table that the reader kept, and [`losses`] before a
+//! save what that save leaves out or replaces. A list with an unread item also keeps its layout
 //! ([`crate::LAYOUT_KEY`]), so a file saved without an edit of the list has it as it was.
 
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::fmt;
+use std::sync::Arc;
 
 use glyphcraft_model::{Axis, Extra, Family, Font, Instance, Layer, Master, NumberDef, StemDef};
-use glyphcraft_plist::{Dict, Layout, Str, Value};
+use glyphcraft_plist::{Dict, Layout, Num, Str, Value};
 
 use crate::lenient::MAX_WARNINGS;
-use crate::{keep_layout, list, take};
+use crate::{int, keep_layout, list, take};
 
 /// The prefix of the key under which an object keeps the unread part of the list or table of that
-/// key: `{<place>: item}` for a list, the table without what was read for one of [`TABLES`].
+/// key: `{<place>: item}` for a list, the table without what was read for one of [`TABLES`]. A number
+/// for a list kept whole ([`count_definitions`]).
 const UNREAD_KEY: &str = "com.glyphcraft.glyphsUnread.";
 /// The entry of an axis, stem or number that holds the unread item it stands for.
 const ITEM: &str = "com.glyphcraft.glyphsUnreadItem";
@@ -32,12 +42,32 @@ const TABLES: [&str; 5] = ["kerning", "vertKerning", "kerningLTR", "kerningRTL",
 /// How many places a warning about a list names.
 const PLACES_NAMED: usize = 5;
 
-/// Whether an extra entry is a record of this module, which no file has.
+/// Whether an extra entry is a record of this module, which no file gets.
 pub(crate) fn is_record(key: &str) -> bool {
     key.starts_with(UNREAD_KEY) || key == ITEM
 }
 
+/// The unread parts an object keeps, with the key of the list or table each is from.
+fn parts(extra: &Extra) -> impl Iterator<Item = (&str, &Dict)> {
+    extra.of(Family::Glyphs).filter_map(|e| Some((e.key.as_str().strip_prefix(UNREAD_KEY)?, e.value.as_dict()?)))
+}
+
 // ── reading ────────────────────────────────────────────────────────────────────────────────────
+
+/// Takes entries with the keys of this module's records out of a document as parsed: they would be
+/// taken for what the reader kept, and written into lists that then do not read. User data is not
+/// looked at, and stays.
+pub(crate) fn drop_records(d: &mut Dict) {
+    fn within(v: &mut Value) {
+        match v {
+            Value::Dict(d) => drop_records(d),
+            Value::Array(a) => a.items.iter_mut().for_each(within),
+            _ => {}
+        }
+    }
+    d.entries.retain(|(k, _)| !is_record(k.as_str()));
+    d.entries.iter_mut().filter(|(k, _)| k.as_str() != "userData").for_each(|(_, v)| within(v));
+}
 
 /// The items of the list under `key` that `read` gives, each with whether the writer writes the
 /// same text for it; the others are kept. An empty list stays as written. `layout`: whether a list
@@ -95,7 +125,97 @@ pub(crate) fn item_extra(raw: &Value) -> Extra {
     extra
 }
 
+/// The masters' lists of values that count definitions of the font, with how many of those it has.
+/// Version 2 has other lists, which make its definitions.
+fn definitions(font: &Font) -> [(&'static str, usize); 4] {
+    [("axesValues", font.axes.len()), ("metricValues", font.metrics.len()), ("stemValues", font.stems.len()), ("numberValues", font.numbers.len())]
+}
+
+/// Keeps beside each of these lists that could not be read how many definitions the file has.
+pub(crate) fn count_definitions(font: &mut Font) {
+    let counts = definitions(font);
+    let unread = |m: &Master, key: &str| m.extra.get(Family::Glyphs, key).is_some_and(says_something);
+    if font.source.glyphs_version == Some(2) || !font.masters.iter().any(|m| counts.iter().any(|(key, _)| unread(m, key))) {
+        return;
+    }
+    for m in Arc::make_mut(&mut font.masters) {
+        for (key, n) in counts {
+            if unread(m, key)
+                && let Ok(n) = i64::try_from(n)
+            {
+                m.extra.push(Family::Glyphs, format!("{UNREAD_KEY}{key}"), int(n));
+            }
+        }
+    }
+}
+
 // ── writing ────────────────────────────────────────────────────────────────────────────────────
+
+/// The key under which `version` has the list or table `key` of another version, `None` when it has
+/// none or its items say something else there: a guide's position and reference have other keys in
+/// version 2. `of_font`: of the font itself, whose `properties` are single keys in version 2.
+fn key_in(key: &str, of_font: bool, version: u32) -> Option<&str> {
+    let v2 = version == 2;
+    match key {
+        "kerning" | "kerningLTR" => Some(if v2 { "kerning" } else { "kerningLTR" }),
+        "vertKerning" | "kerningVertical" => Some(if v2 { "vertKerning" } else { "kerningVertical" }),
+        "guides" | "kerningRTL" | "tags" if v2 => None,
+        "properties" if v2 && of_font => None,
+        "guideLines" if !v2 => None,
+        _ => Some(key),
+    }
+}
+
+/// Whether `version` has not every unread part of `extra` under the key it is kept for.
+fn moves(extra: &Extra, of_font: bool, version: u32) -> bool {
+    parts(extra).any(|(key, _)| key_in(key, of_font, version) != Some(key))
+}
+
+/// Gives the unread parts of `extra` the keys of `version` ([`key_in`]).
+fn rekey(extra: &mut Extra, of_font: bool, version: u32) {
+    if !moves(extra, of_font, version) {
+        return;
+    }
+    let mut out = Extra::new();
+    for e in extra.iter() {
+        let part = e.key.as_str().strip_prefix(UNREAD_KEY).filter(|_| e.family == Family::Glyphs);
+        match part.map(|key| key_in(key, of_font, version)) {
+            None => out.push(e.family, e.key.clone(), e.value.clone()),
+            Some(Some(key)) => out.push(e.family, format!("{UNREAD_KEY}{key}"), e.value.clone()),
+            Some(None) => {}
+        }
+    }
+    *extra = out;
+}
+
+/// The document with its unread parts under the keys `version` has for them, without those it has no
+/// place for, which [`losses`] names.
+pub(crate) fn for_version(font: &Font, version: u32) -> Cow<'_, Font> {
+    let mut out = Cow::Borrowed(font);
+    if moves(&font.extra, true, version) {
+        rekey(Arc::make_mut(&mut out.to_mut().extra), true, version);
+    }
+    if font.masters.iter().any(|m| moves(&m.extra, false, version)) {
+        for m in Arc::make_mut(&mut out.to_mut().masters) {
+            rekey(&mut m.extra, false, version);
+        }
+    }
+    let in_layer = |l: &Layer| moves(&l.extra, false, version) || l.info.background.as_ref().is_some_and(|b| moves(&b.extra, false, version));
+    for (i, g) in font.glyphs.iter().enumerate() {
+        if !moves(&g.extra, false, version) && !g.layers.iter().any(in_layer) {
+            continue;
+        }
+        let Some(mut g) = out.to_mut().glyphs.get_mut_at(i) else { continue };
+        rekey(&mut g.extra, false, version);
+        for l in g.layers.iter_mut().filter(|l| in_layer(l)) {
+            rekey(&mut l.extra, false, version);
+            if let Some(b) = l.info.background.as_mut() {
+                rekey(&mut b.extra, false, version);
+            }
+        }
+    }
+    out
+}
 
 /// The unread items of the list `key`, by place.
 pub(crate) fn items<'a>(extra: &'a Extra, key: &str) -> Vec<(usize, &'a Value)> {
@@ -211,6 +331,8 @@ pub(crate) fn kept_number(n: &NumberDef) -> Option<&Value> {
 #[derive(Clone, Copy)]
 enum Place<'a> {
     Font,
+    /// With its place in the list.
+    Axis(usize, &'a Axis),
     Master(&'a Master),
     Instance(&'a Instance),
     Snippet(&'a str),
@@ -223,6 +345,8 @@ impl fmt::Display for Place<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Place::Font => write!(f, "the font"),
+            Place::Axis(i, a) if a.name.is_empty() => write!(f, "axis number {}", i.saturating_add(1)),
+            Place::Axis(_, a) => write!(f, "axis `{}`", a.name),
             Place::Master(m) => write!(f, "master `{}`", if m.name.is_empty() { &m.id } else { &m.name }),
             Place::Instance(i) => write!(f, "instance `{}`", i.name),
             Place::Snippet(name) => write!(f, "feature code `{name}`"),
@@ -263,10 +387,15 @@ fn each<'a>(font: &'a Font, version: u32, visit: &mut dyn FnMut(Place<'a>, &'a E
         ]);
     }
     if version >= 4 {
-        // Written beside the font's own ([`merge`]).
-        keys.push((KERNING_CONTEXT, false));
+        // A dictionary is written beside the font's own contexts ([`merge`]).
+        let is_dict = font.extra.get(Family::Glyphs, KERNING_CONTEXT).is_some_and(|v| v.as_dict().is_some());
+        keys.push((KERNING_CONTEXT, !kerning.context.is_empty() && !is_dict));
     }
     visit(Place::Font, &font.extra, &keys);
+    let [name, tag, hidden] = if v2 { ["Name", "Tag", "Hidden"] } else { ["name", "tag", "hidden"] };
+    for (i, a) in font.axes.iter().enumerate().filter(|(_, a)| !a.extra.is_empty()) {
+        visit(Place::Axis(i, a), &a.extra, &[(name, !a.name.is_empty()), (tag, !a.tag.is_empty()), (hidden, a.hidden)]);
+    }
     for s in features.prefixes.iter().chain(&features.classes).chain(&features.features) {
         visit(Place::Snippet(&s.name), &s.extra, &[]);
     }
@@ -350,56 +479,124 @@ fn stand_ins(font: &Font) -> impl Iterator<Item = (&'static str, usize, bool)> {
     axes.chain(stems).chain(numbers)
 }
 
-/// Adds a warning for each list and table the reader could not read, or not all of.
+/// Adds a warning for everything the reader could not read and keeps (the table at the top).
 pub(crate) fn warn(font: &Font, warnings: &mut Vec<String>) {
     let version = font.source.glyphs_version.unwrap_or(3);
     let mut found = Vec::new();
+    let mut add = |line: String| {
+        if found.len() < MAX_WARNINGS {
+            found.push(line);
+        }
+    };
     each(font, version, &mut |place, extra, keys| {
-        for e in extra.of(Family::Glyphs) {
-            if found.len() >= MAX_WARNINGS {
-                return;
-            }
-            let Some(key) = e.key.as_str().strip_prefix(UNREAD_KEY) else { continue };
+        for (key, part) in parts(extra) {
             if TABLES.contains(&key) {
-                found.push(format!("{place}: some values of `{key}` could not be read and are kept as the file has them"));
+                add(format!("{place}: some values of `{key}` could not be read and are kept as the file has them"));
                 continue;
             }
-            let places: Vec<usize> = items(extra, key).into_iter().map(|(i, _)| i.saturating_add(1)).collect();
+            let places: Vec<usize> = by_place(part).into_iter().map(|(i, _)| i.saturating_add(1)).collect();
             let named: Vec<String> = places.iter().take(PLACES_NAMED).map(usize::to_string).collect();
             let more = if places.len() > PLACES_NAMED { ", …" } else { "" };
-            found.push(format!(
+            add(format!(
                 "{place}: {} of the items in the list `{key}` could not be read and are kept as the file has them (number {}{more})",
                 places.len(),
                 named.join(", ")
             ));
         }
         for (key, set) in keys {
-            let unread = |v: &Value| says_something(v) && (matches!(v, Value::Array(_)) || *key == KERNING_CONTEXT || TABLES.contains(key));
-            if !set && found.len() < MAX_WARNINGS && extra.get(Family::Glyphs, key).is_some_and(unread) {
-                found.push(format!("{place}: `{key}` could not be read and is kept as the file has it"));
+            if !set && extra.get(Family::Glyphs, key).is_some_and(says_something) {
+                add(format!("{place}: `{key}` could not be read and is kept as the file has it"));
             }
         }
     });
     for (list, i, _) in stand_ins(font) {
-        if found.len() < MAX_WARNINGS {
-            found.push(format!("the font: number {} in the list `{list}` could not be read and is kept as the file has it, without a name", i + 1));
-        }
+        add(format!("the font: number {} in the list `{list}` could not be read and is kept as the file has it, without a name", i + 1));
+    }
+    if version == 2 && crate::v2::has_unread_axes(font) {
+        add("the font: the custom parameter `Axes` could not be read and is kept as the file has it".into());
+    }
+    if version != 2 && !font.source.glyphs_v2_kerning && font.extra.get(Family::Glyphs, crate::V2_KERNING).is_some_and(says_something) {
+        add("the font: `kerning`, which is a key of format version 2, was not read and is kept as the file has it".into());
     }
     warnings.append(&mut found);
 }
 
-/// What the file has that could not be read and that saving in `version` replaces, one line each.
+/// How many values of `kept` have another in `written`, so that [`add_missing`] leaves them out.
+fn replaced(written: &Dict, kept: &Dict) -> usize {
+    let written = written.lookup();
+    let count = |(key, value): &(Str, Value)| match (written.get(key.as_str()), value) {
+        (None, _) => 0,
+        (Some(Value::Dict(written)), Value::Dict(kept)) => replaced(written, kept),
+        (Some(_), _) => 1,
+    };
+    kept.entries.iter().map(count).sum()
+}
+
+/// The kerning tables `version` writes, with how many of their unread values pairs of the font
+/// replace.
+fn replaced_kerning(font: &Font, version: u32) -> Vec<(&'static str, usize)> {
+    let k = &font.kerning;
+    let tables = if version == 2 {
+        vec![("kerning", &k.ltr), ("vertKerning", &k.vertical)]
+    } else {
+        vec![("kerningLTR", &k.ltr), ("kerningRTL", &k.rtl), ("kerningVertical", &k.vertical)]
+    };
+    let mut out = Vec::new();
+    for (key, table) in tables {
+        let kept = parts(&font.extra).find(|(k, _)| key_in(k, true, version) == Some(key));
+        if let Some((_, kept)) = kept
+            && let Ok(Value::Dict(written)) = crate::write_kern_table(table)
+        {
+            out.push((key, replaced(&written, kept)));
+        }
+    }
+    if version >= 4
+        && let Some(Value::Dict(kept)) = font.extra.get(Family::Glyphs, KERNING_CONTEXT)
+        && let Ok(Value::Dict(written)) = crate::write_kern_context(&k.context)
+    {
+        out.push((KERNING_CONTEXT, replaced(&written, kept)));
+    }
+    out
+}
+
+/// What the file has that could not be read and that saving in `version` leaves out, replaces or
+/// parts from what it belongs to, one line each.
 pub(crate) fn losses(font: &Font, version: u32) -> Vec<String> {
     let mut out = Vec::new();
     let mut more = 0usize;
     let mut add = |line: String| if out.len() < MAX_WARNINGS { out.push(line) } else { more = more.saturating_add(1) };
+    let counts = definitions(font);
     each(font, version, &mut |place, extra, keys| {
+        let of_font = matches!(place, Place::Font);
+        for (key, _) in parts(extra).filter(|(key, _)| key_in(key, of_font, version).is_none()) {
+            add(format!("{place}: what could not be read of `{key}`, which format version {version} has no place for"));
+        }
         for (key, set) in keys {
-            if *set && extra.get(Family::Glyphs, key).is_some_and(says_something) {
+            if !extra.get(Family::Glyphs, key).is_some_and(says_something) {
+                continue;
+            }
+            // One of a key the object has twice gives way to the unread part of the other.
+            if *set || parts(extra).any(|(k, _)| key_in(k, of_font, version) == Some(*key)) {
                 add(format!("{place}: `{key}` as the file had it, which could not be read and which the values set since replace"));
+                continue;
+            }
+            let was = match extra.get(Family::Glyphs, &format!("{UNREAD_KEY}{key}")).and_then(Value::as_num) {
+                Some(Num::Int(n)) => usize::try_from(n).ok(),
+                _ => None,
+            };
+            let now = counts.iter().find(|(k, _)| k == key).map(|(_, n)| *n);
+            if let (Some(was), Some(now)) = (was, now)
+                && now < was
+            {
+                add(format!(
+                    "{place}: which value of `{key}` belongs to what: the list could not be read and has the values of {was}, and the font has {now} now"
+                ));
             }
         }
     });
+    for (key, n) in replaced_kerning(font, version).into_iter().filter(|(_, n)| *n > 0) {
+        add(format!("the font: values of `{key}` as the file had them, which could not be read and which the pairs set since replace ({n})"));
+    }
     for (list, i, kept) in stand_ins(font) {
         // Version 2 holds the axes' items in its parameter; it has stems without names, and no numbers.
         if !kept || (version == 2 && list != "axes") {

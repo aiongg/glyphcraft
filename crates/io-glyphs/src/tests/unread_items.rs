@@ -145,6 +145,41 @@ fn kerning_that_cannot_be_read_stays_beside_the_pairs() {
     Arc::make_mut(&mut back.kerning).ltr.set("m01", "A", "V", -8.0);
     let out = write(&back).unwrap();
     assert!(out.contains("V = -8;") && !out.contains("odd") && out.contains("B = 5;"), "{out}");
+    assert!(info_losses(&back).iter().any(|l| l.contains("values of `kerningLTR`") && l.contains("(1)")), "{:?}", info_losses(&back));
+}
+
+#[test]
+fn unread_kerning_and_guides_go_to_version_2_and_back_or_are_named() {
+    let tables = "kerningLTR = {\nm01 = {\nA = {\nT = -30;\nV = odd;\n};\n};\n};\nkerningRTL = {\nm01 = {\nA = {\nV = five;\n};\n};\n};\n\
+                  kerningVertical = {\nm01 = {\nA = {\nB = six;\n};\n};\n};\n";
+    let text = replaced(V3, "metrics = (", &format!("{tables}metrics = ("));
+    let text = replaced(&text, "layerId = m01;", "guides = (\n{\npos = (10,0);\n},\n{\npos = 5;\n}\n);\nlayerId = m01;");
+    let mut font = read(&text).unwrap();
+    assert!(font.kerning.rtl.is_empty() && font.kerning.vertical.is_empty());
+    assert_eq!(write(&font).unwrap(), text);
+    font.source.glyphs_version = Some(2);
+    let lost: Vec<String> = info_losses(&font).into_iter().filter(|l| l.contains("could not be read")).collect();
+    assert!(lost.len() == 2 && lost[0].contains("the font") && lost[0].contains("`kerningRTL`"), "{lost:?}");
+    assert!(lost[1].contains("glyph `A`, layer `m01`") && lost[1].contains("`guides`"), "{lost:?}");
+    let v2 = write(&font).unwrap();
+    assert!(
+        v2.contains("\nkerning = {\nm01 = {\nA = {\nT = -30;\nV = odd;\n};") && v2.contains("\nvertKerning = {\nm01 = {\nA = {\nB = six;"),
+        "{v2}"
+    );
+    assert!(v2.contains("position = \"{10, 0}\";"), "{v2}");
+    for gone in ["kerningLTR", "kerningRTL", "kerningVertical", "guides", "pos = 5;"] {
+        assert!(!v2.contains(gone), "{gone}: {v2}");
+    }
+    let mut back = read(&v2).unwrap();
+    assert_eq!(back.kerning.ltr.get("m01", "A", "T"), Some(-30.0));
+    back.source.glyphs_version = Some(3);
+    assert!(!info_losses(&back).iter().any(|l| l.contains("could not be read")), "{:?}", info_losses(&back));
+    let v3 = write(&back).unwrap();
+    assert!(
+        v3.contains("kerningLTR = {\nm01 = {\nA = {\nT = -30;\nV = odd;") && v3.contains("kerningVertical = {\nm01 = {\nA = {\nB = six;"),
+        "{v3}"
+    );
+    assert!(!v3.contains("\nkerning = {") && !v3.contains("vertKerning"), "{v3}");
 }
 
 #[test]
@@ -156,6 +191,13 @@ fn contextual_kerning_that_cannot_be_read_stays_beside_new_contexts() {
     for kept in ["m01 = -20;", "m02 = odd;", "B = {\nm01 = 4;\n};"] {
         assert!(out.contains(kept), "{kept}: {out}");
     }
+    // Where no dictionary stands, new contexts replace it.
+    let whole = "kerningContext = {\n\"A V | T\" = {\nm01 = -20;\nm02 = 12.5;\n};\nT = {\nm02 = -8;\n};\n};";
+    let (mut font, warnings) = read_reporting(&replaced(V4_CONTEXT, whole, "kerningContext = odd;")).unwrap();
+    assert!(warnings.iter().any(|w| w.contains("`kerningContext`")), "{warnings:?}");
+    assert!(info_losses(&font).is_empty(), "{:?}", info_losses(&font));
+    Arc::make_mut(&mut font.kerning).context.push(KernContext { context: "B".into(), values: vec![("m01".into(), 4.0)] });
+    assert!(info_losses(&font).iter().any(|l| l.contains("`kerningContext`")), "{:?}", info_losses(&font));
 }
 
 #[test]
@@ -195,6 +237,36 @@ fn a_value_list_that_cannot_be_read_is_named_before_values_replace_it() {
     assert_eq!(write(&font).unwrap(), text);
     Arc::make_mut(&mut font.masters)[0].stem_values = vec![1.0, 2.0];
     assert!(info_losses(&font).iter().any(|l| l.contains("master `Regular`: `stemValues`")), "{:?}", info_losses(&font));
+}
+
+#[test]
+fn a_value_list_that_cannot_be_read_is_named_once_a_definition_is_removed() {
+    let text = replaced(V3, "name = Regular;\n", "name = Regular;\nstemValues = (\n10,\nodd\n);\n");
+    let text = replaced(&text, "unitsPerEm", "stems = (\n{\nname = a;\n},\n{\nname = b;\n}\n);\nunitsPerEm");
+    let mut font = read(&text).unwrap();
+    assert_eq!(write(&font).unwrap(), text);
+    let named = |f: &Font| info_losses(f).iter().filter(|l| l.contains("which value of `stemValues`")).count();
+    assert_eq!(named(&font), 0);
+    Arc::make_mut(&mut font.stems).remove(0);
+    assert_eq!(named(&font), 1, "{:?}", info_losses(&font));
+}
+
+#[test]
+fn a_file_with_the_keys_of_the_records_is_read_without_them() {
+    let record = "com.glyphcraft.glyphsUnread.glyphs = {\n0 = odd;\n};\n";
+    let font = read(&replaced(V3, "familyName", &format!("{record}familyName"))).unwrap();
+    assert_eq!(write(&font).unwrap(), V3);
+}
+
+#[test]
+fn what_stands_where_no_list_belongs_is_named_on_opening() {
+    let text = replaced(V3, "layerId = m01;", "attr = {\nsbixSize = odd;\n};\nlayerId = m01;");
+    let text = replaced(&text, "metrics = (", "instances = {\na = 1;\n};\nkerning = {\nm01 = none;\n};\nmetrics = (");
+    let (font, warnings) = read_reporting(&text).unwrap();
+    assert_eq!(write(&font).unwrap(), text);
+    for key in ["`attr`", "`instances`", "`kerning`"] {
+        assert_eq!(warnings.iter().filter(|w| w.contains(key)).count(), 1, "{key}: {warnings:?}");
+    }
 }
 
 #[test]
