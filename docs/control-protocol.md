@@ -130,13 +130,11 @@ files are read from both and written to the second. Each is a whole path; with a
 The app's settings folder is never written to, also when it lies inside. The folders go on holding for what a request began
 after the switch is off. `agent.folders` gives them.
 
-**What a request can't do.** No command changes these settings. A request that clicks on the page can turn agents off
-and nothing else. It can't cancel Settings in which the person changed what agents may do: they stay open.
-
-**Typing into fields.** End what you type with Enter or Tab (`ui.key`), or with a click elsewhere. A text a request left in a
-field is thrown away when the person ends the typing. Once the person changed it, it is theirs; on the page AI Agents only
-when nothing of the request's text is left in it. Some dialogs of the window with panels have fields of their own, for names,
-letters and numbers, which enter the text all the same. The rule holds under `--automation-read-root` and `--automation-write-root` too.
+**What a request can't do.** No command changes these settings. While Settings are open in the window with places, every method that
+presses, types or chooses in the window (`ui.click`, `ui.text`, `ui.set`, `ui.menu.invoke`…) is refused, and input that is still on its
+way is dropped: only the person uses Settings. Pictures and lists of the window still work, and so do commands. `app.settings` with
+`{"open": false}` closes Settings, and `settings.set` changes the other settings. A request can't cancel Settings in which the
+person changed what agents may do: they stay open. The same holds under `--automation-read-root` and `--automation-write-root`.
 
 **Long calls.** A request gets one reply, within a minute, and `cancelKey` and `progress` are not read. For a command that may
 take longer:
