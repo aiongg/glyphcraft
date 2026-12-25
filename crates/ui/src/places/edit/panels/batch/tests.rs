@@ -331,7 +331,7 @@ fn glyphs_opens_the_panel_for_its_selection() {
     t.frames.screen(vec2(1440.0, 1600.0));
     let come = |t: &mut TestApp| {
         go(t, json!({"place": "glyphs", "glyph": "n"}));
-        select_cells(&mut t, &["n", "o"]);
+        select_cells(t, &["n", "o"]);
         t.app.view_changed();
         t.frames(6);
         let cell = called(t, "n").pop().expect("n stands in the grid").0;

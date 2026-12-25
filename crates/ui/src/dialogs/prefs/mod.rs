@@ -261,7 +261,7 @@ impl StackDialog for PrefsDialog {
 
 /// Where the window notes that it was drawn.
 fn drawn() -> egui::Id {
-    egui::Id::new("glyphcraft.prefs.drawn")
+    egui::Id::unique("glyphcraft.prefs.drawn")
 }
 
 /// Whether the window was drawn since it was last asked.

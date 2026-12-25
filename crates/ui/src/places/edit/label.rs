@@ -299,7 +299,7 @@ impl Edit {
                     full = true;
                     continue;
                 };
-                act = new.and_then(|weight| doc.weights.get(weight)).map(|weight| Act::Weight(id, Place::of(weight))).or(act);
+                act = new.and_then(|weight| doc.weights.get(weight)).map(|weight| Act::Weight(id, weight.stand())).or(act);
                 x = right + gap::S;
             }
         }

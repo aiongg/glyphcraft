@@ -585,7 +585,7 @@ fn a_last_weight_of_another_width_goes_on_from_the_drawing_of_its_width() {
     let row = {
         go(&mut t, json!({"place": "weights", "glyph": "o", "axes": {"wdth": 75}}));
         // The row where the window stands, not the one where the font starts from.
-        let view = t.app.places.as_ref().unwrap().view_of(false).unwrap();
+        let view = t.app.places.as_ref().unwrap().view_of(&t.app.view.state, false).unwrap();
         view.doc.weights.iter().position(|w| w.drawn.as_deref() == Some("m04")).unwrap()
     };
     go(&mut t, json!({"place": "weights", "glyph": "o", "axes": {"wdth": 75}, "weight": row}));
