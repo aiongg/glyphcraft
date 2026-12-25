@@ -16,7 +16,9 @@
 //!    A UFO master with a feature file of its own compiles that file, a static instance the file of
 //!    the default source of its part of the discrete axes, and a variable font the masters' files
 //!    merged (`glyphcraft_features::per_master`).
-//! 2. Tokens, lowering and assembly into one feature file (`glyphcraft_features::assemble`).
+//! 2. Tokens, lowering and assembly into one feature file (`glyphcraft_features::assemble`). The
+//!    compiler takes out the rules that need a glyph of the source this font is made without
+//!    (`compile.rulesWithoutGlyphs`), and a warning lists them.
 //! 3. The first pass (`glyphcraft_fea::first_pass`): `GSUB` alone, the code's language systems
 //!    and the features it declares with or without an `# Automatic Code` marker.
 //! 4. The implicit features (`glyphcraft_features::implicit`): the kern writer with the code's
@@ -37,7 +39,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use glyphcraft_fea::{CompileRequest, Compiled as FeaCompiled, Diagnostic, GlyphOrder, Severity};
+use glyphcraft_fea::{CompileRequest, Compiled as FeaCompiled, Diagnostic, GlyphOrder, LeftOutRule, Severity};
 use glyphcraft_features::assemble::ExpandedLines;
 use glyphcraft_features::implicit::{ImplicitRequest, generated};
 use glyphcraft_features::marks::contextual as contextual_marks;
@@ -196,6 +198,8 @@ pub struct LayoutInput<'a> {
     /// The source the target was resolved from (its entries, kerning, anchors and number
     /// values); `None` for a resolved font compiled on its own, which has no feature code.
     pub font: Option<&'a Font>,
+    /// The font with every glyph of the source, when `font` holds only some of them.
+    pub whole: Option<&'a Font>,
     /// The glyph database for token values, Update and the mark writer.
     pub data: Option<&'a GlyphData>,
     pub resolved: &'a Resolved,
@@ -276,6 +280,76 @@ fn describe(entries: &Features, d: &EntryDiagnostic) -> String {
     format!("feature code: {}{}", d.message(), place.unwrap_or_default())
 }
 
+/// Most rules that warning lists.
+const MAX_LISTED_RULES: usize = 100;
+
+/// Whether `warning` is the one about the rules a font lost with the glyphs it is made without.
+pub fn tells_rules_left_out(warning: &str) -> bool {
+    let line = warning.lines().next().unwrap_or_default();
+    line.split(' ').next().and_then(|count| count.parse().ok()).is_some_and(|count| left_out_line(count) == line)
+}
+
+/// The first line of the warning of [`rules_left_out`], each form a whole text for the translators.
+fn left_out_line(count: usize) -> String {
+    match count {
+        1 => "1 rule left out: it needs glyphs that aren't exported".to_string(),
+        n => format!("{n} rules left out: they need glyphs that aren't exported"),
+    }
+}
+
+/// One warning about `rules`, which the compiler left out: how many, then a line for each with its
+/// place and what it lacks.
+fn rules_left_out(entries: &Features, map: &SourceMap, rules: &[LeftOutRule]) -> Option<String> {
+    if rules.is_empty() {
+        return None;
+    }
+    let mut text = left_out_line(rules.len());
+    for rule in rules.iter().take(MAX_LISTED_RULES) {
+        text.push('\n');
+        // Text a pass wrote has no place in the entries.
+        if let Some(place) = map.locate(&rule.file, rule.span.clone()) {
+            let (list, kind) = match place.entry.kind {
+                EntryKind::Prefix => (&entries.prefixes, "prefix"),
+                EntryKind::Class => (&entries.classes, "class"),
+                EntryKind::Feature => (&entries.features, "feature"),
+            };
+            if let Some(entry) = list.get(place.entry.index) {
+                let line = entry.code.get(..place.range.start).map_or(0, |before| before.matches('\n').count()).saturating_add(1);
+                let name = if entry.name.is_empty() { String::new() } else { format!(" {}", entry.name) };
+                text.push_str(&format!("{kind}{name}, line {line}: "));
+            }
+        }
+        text.push_str(&format!("{} ({})", rule.text, rule.needs.join(", ")));
+    }
+    if rules.len() > MAX_LISTED_RULES {
+        text.push_str(&format!("\nand {} more", rules.len().saturating_sub(MAX_LISTED_RULES)));
+    }
+    Some(text)
+}
+
+/// The warning about the rules that a font of `glyphs`, made at `resolved`'s master of `font`, loses
+/// with the other glyphs of `font` (what [`build`] warns of), without its other tables. `None` when
+/// there are none, or when the code does not compile, which its own check reports.
+pub(crate) fn rules_left_out_of(font: &Font, resolved: &Resolved, glyphs: Vec<ResolvedGlyph>, options: &crate::Options) -> Option<String> {
+    let data = crate::compile_glyph_data(options);
+    let input = LayoutInput {
+        font: Some(font),
+        whole: None,
+        data: data.as_deref(),
+        resolved,
+        order: &glyphs,
+        edits: &ExportEdits::default(),
+        first_name_id: 256,
+        include_dir: options.feature_dir.as_deref(),
+        include_check: options.include_check.as_ref(),
+        variable: None,
+        feature_axes: None,
+    };
+    let mut warnings = Vec::new();
+    build(&input, &LayoutOptions { gpos: false, implicit: false, ..LayoutOptions::default() }, &mut warnings).ok()?;
+    warnings.into_iter().find(|warning| tells_rules_left_out(warning))
+}
+
 /// Compiles the feature code of `input`'s target with the generated kerning and mark
 /// attachment. A source without feature code, kerning or anchors gives no tables.
 pub fn build(input: &LayoutInput, opts: &LayoutOptions, warnings: &mut Vec<String>) -> Result<LayoutTables, CompileError> {
@@ -295,6 +369,9 @@ pub fn build(input: &LayoutInput, opts: &LayoutOptions, warnings: &mut Vec<Strin
         }
         Some(Err(e)) => warnings.push(format!("the feature code cannot name glyphs by CID: the CID-keyed data cannot be read: {e}")),
         _ => {}
+    }
+    if let Some(font) = input.whole.or(input.font) {
+        glyph_order = glyphcraft_features::left_out::with_left_out(glyph_order, font, input.data);
     }
 
     // Steps 1 and 2: the assembled code, when the source has any.
@@ -584,6 +661,7 @@ pub fn build(input: &LayoutInput, opts: &LayoutOptions, warnings: &mut Vec<Strin
     }
     let diagnostics: Vec<EntryDiagnostic> = compiled.warnings.iter().map(|d| map.map(d.clone())).collect();
     warnings.extend(diagnostics.iter().map(|d| describe(&entries, d)));
+    warnings.extend(rules_left_out(&entries, map, &compiled.left_out));
     let declared = first.features.iter().map(|(tag, _)| *tag).collect();
     let debg = compiled.lookup_debug.as_ref().map(|debug| {
         // The entries' files exist only during the compile: their lookups are placed in the
