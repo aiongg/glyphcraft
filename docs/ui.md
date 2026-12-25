@@ -216,9 +216,11 @@ to a command, a projection, the close decision) is a plain test on `GlyphCraftAp
   master, the picked layers and rows and the edited side, further the showing tab (`None`: Font View), the closed ones (at most
   `MAX_CLOSED_TABS`; at most `MAX_TABS` open) and Font View's selected glyphs. `ViewState::tabs` reads those of the font that
   shows and `ViewState::tab` the *live* one: the showing tab, or while Font View shows, the tab shown last.
-  `GlyphCraftApp::tab` with a `TabAct` is the only way to change them. How a tab is seen is beside the state: `canvas`,
-  `text`'s layout options and features and `preview.area_open` of `ViewState`, and the selection in `GlyphCraftApp::tools`,
-  are the live tab's, and `TabViews` (`shell/tabs.rs`) keeps them for the others; `tabs::show_live` exchanges the two. Code that opens
+  `GlyphCraftApp::tab` with a `TabAct` is the only way to change them. What is selected in the drawing is part of a tab too:
+  `ViewState::selected` reads it, and `GlyphCraftApp::select`, `focus`, `select_image` and `edit_selected` change it. The state
+  holds it by ids and works the numbers out again after each change of the font. How a tab is seen is beside the state: `canvas`,
+  `text`'s layout options and features and `preview.area_open` of `ViewState`, and what `GlyphCraftApp::tools` remembers of the
+  selection around the undo steps, are the live tab's, and `TabViews` (`shell/tabs.rs`) keeps them for the others; `tabs::show_live` exchanges the two. Code that opens
   glyphs for editing calls `tabs::edit_glyphs` (the tab holding exactly those glyphs, else a new one),
   `tabs::open_glyphs` (always a new tab) or `tabs::show_glyph` (the live tab); `app.font_view_shows()` says whether
   Font View is the showing tab. Each open document has its own tab set (`tabs::follow_document`, run when a
@@ -284,7 +286,7 @@ to a command, a projection, the close decision) is a plain test on `GlyphCraftAp
 - **Tools.** The slot holds `canvas::tools::bridge::ToolBridge`. It posts the canvas's press, drags,
   hover and keys as `Msg::Tool`; `drain` runs `glyphcraft_tools::Toolbox` on them
   (`canvas/tools/apply.rs`) and applies its answer before the next message, so each event sees what
-  the one before it did. The selection lives in `GlyphCraftApp::tools` (the engine never stores it);
+  the one before it did. The selection is part of the tab in the state of the window (the engine never stores it);
   the selection and the tool's overlays paint as layers (`canvas/tools/overlays.rs`). A menu or key
   command run without parameters gets its targets from the selection (`canvas/tools/targets.rs`).
 - **Space Center preview.** `panels/space_center/preview.rs` is a second craft `Canvas` whose document is the laid-out
