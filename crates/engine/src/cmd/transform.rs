@@ -2218,7 +2218,7 @@ impl Transformations {
 }
 
 /// Reads the settings of `path.transformations` and its copy commands from parameters.
-fn transformations_from_params(p: &Params) -> Result<Transformations> {
+pub(super) fn transformations_from_params(p: &Params) -> Result<Transformations> {
     let num = |o: &Map<String, Value>, key: &str, name: &str| -> Result<Option<f64>> {
         match o.get(key).filter(|v| !v.is_null()) {
             None => Ok(None),
@@ -2408,7 +2408,7 @@ const ORDER_DIFFERS: &str = "the export slants before it scales, Transformations
 /// filter parameter runs on every exported glyph, so one string can make up for the origin and
 /// the advance only when the correction is the same on each of their layers. When it is not, `t`
 /// comes back as it is, with the reason.
-fn matching_export(s: &Session, t: &Transformations) -> (Transformations, Option<&'static str>) {
+pub(super) fn matching_export(s: &Session, t: &Transformations) -> (Transformations, Option<&'static str>) {
     let as_is = |why| (t.clone(), why);
     let Origin::Metric(height) = t.origin else { return as_is(None) };
     let (shown, exported) = (t.linear(), t.linear_export());

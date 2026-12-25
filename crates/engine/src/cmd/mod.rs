@@ -318,6 +318,7 @@ mod export_check;
 pub mod export_profiles;
 mod export_results;
 pub mod export_settings;
+pub mod export_setup;
 mod expressions;
 pub mod external_changes;
 mod file_helpers;
@@ -601,6 +602,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     compile_export::specs,
     export_check::specs,
     export_settings::specs,
+    export_setup::specs,
     test_install::specs,
     all_masters::specs,
     export_results::specs,

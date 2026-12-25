@@ -86,6 +86,7 @@ craft::ui::words! {
         /// The format, and the row of the font with all masters in one file.
         variable: "glyphcraftReleaseFiles.variable" = "Variable font";
         web: "glyphcraftReleaseFiles.web" = "Web (WOFF2)";
+        web_woff: "glyphcraftReleaseFiles.webWoff" = "Web (WOFF)";
         web_variable: "glyphcraftReleaseFiles.webVariable" = "Variable (WOFF2)";
         variable_settings: "glyphcraftReleaseFiles.variableSettings" = "Variable Font Settings";
         styles: "glyphcraftReleaseFiles.styles" = "Instances";
@@ -166,24 +167,29 @@ pub struct Formats {
     pub print: bool,
     pub whole: bool,
     pub web: bool,
+    pub woff: bool,
     pub web_whole: bool,
+    /// The files of all weights have CFF2 outlines, not TrueType.
+    pub cff2: bool,
 }
 
 impl Default for Formats {
     fn default() -> Self {
-        Formats { computers: true, print: false, whole: true, web: true, web_whole: false }
+        Formats { computers: true, print: false, whole: true, web: true, woff: false, web_whole: false, cff2: false }
     }
 }
 
 impl Formats {
     /// The formats by the names they are kept under.
-    fn all(&mut self) -> [(&'static str, &mut bool); 5] {
+    fn all(&mut self) -> [(&'static str, &mut bool); 7] {
         [
             ("computers", &mut self.computers),
             ("print", &mut self.print),
             ("whole", &mut self.whole),
             ("web", &mut self.web),
+            ("woff", &mut self.woff),
             ("webWhole", &mut self.web_whole),
+            ("cff2", &mut self.cff2),
         ]
     }
 }
@@ -230,7 +236,7 @@ struct Step {
 impl Step {
     /// It makes one file of all weights.
     fn whole(&self) -> bool {
-        self.format == "variable"
+        self.format.starts_with("variable")
     }
 
     /// The parameters of `font.compile` and `font.compilePlan`, with `more` beside them.
@@ -247,17 +253,19 @@ impl Step {
 
 /// The runs that write `formats`; `vary`: the font has several weights to put in one file.
 fn steps(formats: Formats, vary: bool) -> Vec<Step> {
-    let containers =
-        |plain: bool, web: bool| -> Vec<&'static str> { [(plain, "plain"), (web, "woff2")].iter().filter(|c| c.0).map(|c| c.1).collect() };
+    let containers = |plain: bool, woff: bool, woff2: bool| -> Vec<&'static str> {
+        [(plain, "plain"), (woff, "woff"), (woff2, "woff2")].iter().filter(|c| c.0).map(|c| c.1).collect()
+    };
     let mut out = Vec::new();
-    if formats.computers || formats.web {
-        out.push(Step { format: "ttf", containers: containers(formats.computers, formats.web) });
+    if formats.computers || formats.woff || formats.web {
+        out.push(Step { format: "ttf", containers: containers(formats.computers, formats.woff, formats.web) });
     }
     if formats.print {
-        out.push(Step { format: "otf", containers: containers(true, false) });
+        out.push(Step { format: "otf", containers: containers(true, false, false) });
     }
     if vary && (formats.whole || formats.web_whole) {
-        out.push(Step { format: "variable", containers: containers(formats.whole, formats.web_whole) });
+        let format = if formats.cff2 { "variable-cff2" } else { "variable" };
+        out.push(Step { format, containers: containers(formats.whole, false, formats.web_whole) });
     }
     out
 }
@@ -1069,11 +1077,16 @@ mod tests {
 
     #[test]
     fn the_formats_become_one_run_each_and_one_weight_has_no_file_of_all_weights() {
-        let all = Formats { computers: true, print: true, whole: true, web: true, web_whole: true };
+        let all = Formats { computers: true, print: true, whole: true, web: true, woff: true, web_whole: true, cff2: false };
         let named = |f: Formats, vary: bool| steps(f, vary).iter().map(|s| format!("{} {}", s.format, s.containers.join("+"))).collect::<Vec<_>>();
-        assert_eq!(named(all, true), ["ttf plain+woff2", "otf plain", "variable plain+woff2"]);
-        assert_eq!(named(all, false), ["ttf plain+woff2", "otf plain"]);
-        let web = Formats { computers: false, print: false, whole: false, web: false, web_whole: true };
+        assert_eq!(named(all, true), ["ttf plain+woff+woff2", "otf plain", "variable plain+woff2"]);
+        assert_eq!(named(all, false), ["ttf plain+woff+woff2", "otf plain"]);
+        let cff2 = Formats { cff2: true, ..all };
+        assert_eq!(named(cff2, true)[2], "variable-cff2 plain+woff2");
+        assert!(steps(cff2, true).iter().map(Step::whole).eq([false, false, true]));
+        let none = Formats { computers: false, print: false, whole: false, web: false, woff: false, web_whole: false, cff2: false };
+        assert_eq!(named(Formats { woff: true, ..none }, false), ["ttf woff"]);
+        let web = Formats { web_whole: true, ..none };
         assert_eq!((named(web, true), named(web, false)), (vec!["variable woff2".to_string()], Vec::new()));
     }
 
@@ -1164,7 +1177,7 @@ mod tests {
             Ok(())
         })
         .unwrap();
-        let steps = steps(Formats { computers: true, print: false, whole: false, web: false, web_whole: false }, false);
+        let steps = steps(Formats { whole: false, web: false, ..Formats::default() }, false);
         let folder = dir.to_str().unwrap().to_string();
         let order =
             Order { steps, styles: vec![0, 1], halted: vec![1], folder, options: Options::default(), without: Vec::new(), breaking: Vec::new() };
