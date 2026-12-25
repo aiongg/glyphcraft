@@ -159,6 +159,8 @@ impl Stand {
 mod tests {
     #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 
+    use std::sync::Arc;
+
     use super::*;
 
     /// A font with these axes and a master at each of `places`, called `m0`, `m1` …; it starts from the first.
