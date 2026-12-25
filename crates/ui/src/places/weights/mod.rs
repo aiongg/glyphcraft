@@ -418,8 +418,17 @@ impl Weights {
         let here = ui.ctx().memory(|m| m.focused()).is_none_or(|id| id == canvas.id);
         let space = here && cx.active && self.typing.is_none() && pan::space(ui.ctx());
         let was = self.zoom;
-        self.pan.read(ui, canvas, space, &mut self.zoom, &Sizes { range: ZOOM, usual: 1.0, actual });
+        self.pan.read(ui, canvas, space, &mut self.zoom, &Sizes { range: ZOOM, actual });
         (was, self.zoom)
+    }
+
+    /// A mode that comes up shows its letters in the usual view.
+    fn begin_view(&mut self) {
+        if self.zoom_of != self.mode {
+            self.zoom_of = self.mode;
+            self.zoom = 1.0;
+            self.pan.begin();
+        }
     }
 
     /// The word the person typed, else one the font has.
@@ -547,11 +556,7 @@ impl Place for Weights {
         if self.faults.work(cx) {
             ui.ctx().request_repaint();
         }
-        if self.zoom_of != self.mode {
-            self.zoom_of = self.mode;
-            self.zoom = 1.0;
-            self.pan.back();
-        }
+        self.begin_view();
         match self.mode {
             Mode::Letter => self.one_letter(ui, canvas, cx),
             Mode::Word => self.one_word(ui, canvas, cx),
@@ -677,10 +682,11 @@ impl Place for Weights {
         }
     }
 
-    fn view(&mut self, what: Move, _: &mut PlaceCx<'_>) -> bool {
+    fn view(&mut self, what: Move, cx: &mut PlaceCx<'_>) -> bool {
         let letters = self.mode != Mode::Masters;
-        if letters {
-            self.pan.ask(what);
+        if letters && cx.view.doc.font.glyph(&cx.glyph).is_some() {
+            self.begin_view();
+            self.pan.go(what, &mut self.zoom, &ZOOM, 1.0);
         }
         letters
     }
