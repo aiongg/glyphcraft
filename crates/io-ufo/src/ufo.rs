@@ -1990,6 +1990,16 @@ pub(crate) fn write_master(font: &Font, target: &Target<'_>) -> Result<Files> {
         {
             value = read_info.get(key).cloned();
         }
+        // What only the default master's file states stays there, also with another value.
+        if !is_default
+            && from_ufo
+            && !design::KEYS.contains(&key)
+            && value.as_ref() == default_now.get(key)
+            && default_info.get(key).is_some()
+            && read_info.get(key).is_none()
+        {
+            value = None;
+        }
         patch(&mut info, key, value);
     }
     // Style-map names the font's instance left to be computed are not written, as in fontmake's

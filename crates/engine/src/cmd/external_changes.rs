@@ -285,10 +285,12 @@ fn review(s: &mut Session, v: &Value) -> Result<Value> {
             let mut next = merge(&cur, &disk, &diff, picks);
             warnings.extend(super::merged_layers::settle_places(&cur, &mut next));
             // A list of styles taken from the file counts as it is.
+            let everything = picks.count(&diff) == diff.items();
             if picks.parts.contains("info") && !picks.parts.contains("instances") {
-                let everything = picks.count(&diff) == diff.items();
                 let links = super::style_links::StyleLinks::of(&cur);
                 warnings.extend(links.follow_merge(&mut next, &[], everything.then_some(&disk)));
+            } else if !everything {
+                warnings.extend(glyphcraft_fontinfo::family_names::follow(&cur, &mut next));
             }
             keep_all_own_values(p.command(), &mut next, &cur, &Along::Version(&Version::of_same(&disk)))?;
             replace_font(s, i, "Accept External Changes", next)?;

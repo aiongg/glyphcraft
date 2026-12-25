@@ -6,7 +6,7 @@
 //! - in a name for people, `News` itself or `News` and a space before more (`News Bold`, not `Newsreader`);
 //! - in a PostScript name, the family name without what a PostScript name cannot hold, and then the end, a sign, a capital
 //!   or a digit: `News-Bold`, `News16pt-Bold`, not `Newsreader-Bold`. A digit after a digit and a capital after a capital
-//!   begin no new word (`Font1` in `Font12`);
+//!   begin no new word (`Font1` in `Font12`). In a name of the greatest length the family name may be cut short;
 //! - in a unique identifier, one of its parts between semicolons, as either.
 //!
 //! Every other name was chosen on its own and stays.
@@ -30,6 +30,10 @@ const FAMILY_NAMES: &str = "familyNames";
 const NAME_ENTRY: &str = "Name Table Entry";
 /// The user data in which a designspace states font information in the keys of a UFO.
 const PUBLIC_INFO: &str = "public.fontInfo";
+/// The name records in it.
+const NAME_RECORDS: &str = "openTypeNameRecords";
+/// The name of the Macintosh font family, which no exported font has.
+const FOND_NAME: &str = "macintoshFONDName";
 
 /// How a name holds the family name.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -61,7 +65,7 @@ fn form_of(key: &str) -> Option<Form> {
         | "openTypeNameCompatibleFullName"
         | "postscriptFullNames"
         | "postscriptFullName"
-        | "macintoshFONDName"
+        | FOND_NAME
         | "Variable Font Family Name" => Form::Plain,
         "postscriptFontName" | "postscriptFontNames" | "variablePostscriptFontName" => Form::PostScript,
         "variationsPostScriptNamePrefix" => Form::Prefix,
@@ -70,15 +74,20 @@ fn form_of(key: &str) -> Option<Form> {
     })
 }
 
-/// How the name of a Name Table Entry with the numbers `head` before its semicolon holds the family name. The other name
-/// IDs of a family have fields of their own and cannot be given there.
-fn form_of_entry(head: &str) -> Option<Form> {
-    match crate::value::entry_number(head.split_whitespace().next()?)? {
-        4 | 16 | 18 | 21 => Some(Form::Plain),
-        20 => Some(Form::PostScript),
+/// How the name with the name ID `id` holds the family name.
+fn form_of_id(id: u16) -> Option<Form> {
+    match id {
+        1 | 4 | 16 | 18 | 21 => Some(Form::Plain),
+        3 => Some(Form::Unique),
+        6 | 20 => Some(Form::PostScript),
         25 => Some(Form::Prefix),
         _ => None,
     }
+}
+
+/// [`form_of_id`] of a Name Table Entry with the numbers `head` before its semicolon.
+fn form_of_entry(head: &str) -> Option<Form> {
+    form_of_id(crate::value::entry_number(head.split_whitespace().next()?)?)
 }
 
 /// The family name as names of `form` hold it.
@@ -105,6 +114,17 @@ fn rest_of<'a>(form: Form, name: &'a str, family: &str) -> Option<&'a str> {
     new_word.then_some(rest)
 }
 
+/// [`rest_of`], also of a name of the greatest length for whose end the family name was cut short ([`renamed`]).
+fn made_from<'a>(form: Form, name: &'a str, family: &str) -> Option<&'a str> {
+    rest_of(form, name, family).or_else(|| {
+        if !matches!(form, Form::PostScript | Form::Prefix) || name.chars().count() != MAX_POSTSCRIPT_NAME {
+            return None;
+        }
+        let cut: String = name.chars().zip(family.chars()).take_while(|(a, b)| a == b).map(|(a, _)| a).collect();
+        rest_of(form, name, &cut)
+    })
+}
+
 /// Whether `name` goes with the family name `family`: made from it, or the shorter family name it is made from itself
 /// (`Lato` beside `Lato Light`). A name with text tokens is not judged.
 fn goes_with(form: Form, name: &str, family: &str) -> bool {
@@ -114,7 +134,7 @@ fn goes_with(form: Form, name: &str, family: &str) -> bool {
     form == Form::Unique
         || name.trim().is_empty()
         || name.contains("{{{")
-        || rest_of(form, name, &family).is_some()
+        || made_from(form, name, &family).is_some()
         || rest_of(form, &family, own).is_some()
 }
 
@@ -130,8 +150,8 @@ fn renamed(form: Form, name: &str, from: &str, to: &str) -> Option<String> {
         return Some(name.split(';').zip(new).map(|(old, new)| new.unwrap_or_else(|| old.to_string())).collect::<Vec<_>>().join(";"));
     }
     let (from, to) = (held_as(form, from), held_as(form, to));
-    let rest = rest_of(form, name, &from)?;
-    if to.is_empty() || (rest_of(form, &to, &from).is_some() && rest_of(form, name, &to).is_some()) {
+    let rest = made_from(form, name, &from)?;
+    if to.is_empty() || (rest_of(form, &to, &from).is_some() && made_from(form, name, &to).is_some()) {
         return None;
     }
     let new = match form {
@@ -152,6 +172,8 @@ struct Kept<'a> {
     /// Its language, when it is not the one of all languages.
     language: Option<&'a str>,
     text: String,
+    /// It is in a parameter that is switched off.
+    off: bool,
 }
 
 /// Whether a property, a parameter or user data under `key` can hold a name [`each`] visits.
@@ -164,7 +186,7 @@ fn each(properties: &mut Properties, params: &mut Params, user_data: &mut UserDa
     for p in &mut properties.0 {
         let Some(form) = form_of(&p.key) else { continue };
         let mut ask = |language: Option<&str>, text: &mut String| {
-            if let Some(new) = change(&Kept { form, key: &p.key, language, text: text.clone() }) {
+            if let Some(new) = change(&Kept { form, key: &p.key, language, text: text.clone(), off: false }) {
                 *text = new;
             }
         };
@@ -175,26 +197,32 @@ fn each(properties: &mut Properties, params: &mut Params, user_data: &mut UserDa
     }
     for p in params.0.iter_mut().filter(|p| holds_names(&p.name)) {
         let mut value = p.value.clone();
-        let mut changed = false;
+        let (mut changed, off) = (false, p.disabled);
         let mut ask = |language: Option<&str>, value: &mut Value| {
             let Value::String(text) = &*value else { return };
             let text = text.as_str();
             let new = if p.name == NAME_ENTRY {
                 let Some((head, name)) = text.split_once(';') else { return };
                 let Some(form) = form_of_entry(head) else { return };
-                let new = change(&Kept { form, key: NAME_ENTRY, language, text: name.trim().to_string() });
+                let new = change(&Kept { form, key: NAME_ENTRY, language, text: name.trim().to_string(), off });
                 new.map(|new| format!("{head}; {new}"))
             } else {
                 let Some(form) = form_of(&p.name) else { return };
-                change(&Kept { form, key: &p.name, language, text: text.to_string() })
+                change(&Kept { form, key: &p.name, language, text: text.to_string(), off })
             };
             if let Some(new) = new {
                 *value = Value::String(Str::new(new));
                 changed = true;
             }
         };
-        if let Value::Dict(languages) = &mut value {
-            languages.entries.iter_mut().for_each(|(language, value)| ask(other_language(language.as_str()), value));
+        if let Value::Array(languages) = &mut value {
+            for item in &mut languages.items {
+                let Value::Dict(item) = item else { continue };
+                let Some(language) = item.get("language").and_then(Value::as_str).map(str::to_string) else { continue };
+                if let Some(value) = item.get_mut("value") {
+                    ask(other_language(&language), value);
+                }
+            }
         } else {
             ask(None, &mut value);
         }
@@ -203,11 +231,27 @@ fn each(properties: &mut Properties, params: &mut Params, user_data: &mut UserDa
         }
     }
     if let Some((_, Value::Dict(info))) = user_data.0.entries.iter_mut().find(|(key, _)| key.as_str() == PUBLIC_INFO) {
-        for (key, value) in &mut info.entries {
-            let (Some(form), Value::String(text)) = (form_of(key.as_str()), &*value) else { continue };
-            let new = change(&Kept { form, key: key.as_str(), language: None, text: text.as_str().to_string() });
+        let mut ask = |form: Form, key: &str, value: &mut Value| {
+            let Value::String(text) = &*value else { return };
+            let new = change(&Kept { form, key, language: None, text: text.as_str().to_string(), off: false });
             if let Some(new) = new {
                 *value = Value::String(Str::new(new));
+            }
+        };
+        for (key, value) in &mut info.entries {
+            if let Some(form) = form_of(key.as_str()) {
+                ask(form, key.as_str(), value);
+            } else if key.as_str() == NAME_RECORDS
+                && let Value::Array(records) = value
+            {
+                for record in &mut records.items {
+                    let Value::Dict(record) = record else { continue };
+                    let id = record.get("nameID").and_then(Value::as_num).map(|id| id.as_f64());
+                    let form = (0..=25).find(|known| id == Some(f64::from(*known))).and_then(form_of_id);
+                    if let (Some(form), Some(name)) = (form, record.get_mut("string")) {
+                        ask(form, NAME_RECORDS, name);
+                    }
+                }
             }
         }
     }
@@ -270,7 +314,7 @@ impl Listed {
 }
 
 /// After an edit gave the font another family name: every name that is made from the old one ([`crate::family_names`])
-/// and that the edit left as it was gets the new one in its place, in every language, in `font`, its masters and its export
+/// and that has the text it had before gets the new one in its place, in every language, in `font`, its masters and its export
 /// entries. `before` is the font before the edit, its export entries in the order they have in `font`; its drawings are not
 /// read. Without a new family name nothing changes.
 ///
@@ -292,7 +336,7 @@ pub fn follow(before: &Font, font: &mut Font) -> Vec<String> {
         let mut out = HashMap::new();
         look_at(now.0, now.1, now.2, &mut |name| {
             let id = id_of(name);
-            // What the edit wrote itself is the user's word.
+            // A name the edit wrote anew is the user's word.
             if !stood.contains(&id) {
                 return;
             }
@@ -351,7 +395,7 @@ pub fn follow(before: &Font, font: &mut Font) -> Vec<String> {
 }
 
 /// What Font Info says under the family name when the font or a master keeps names for all languages that do not go with it.
-/// `familyNames` is left out: it is there to give the family another spelling.
+/// `familyNames` is left out: it is there to give the family another spelling. So are names no exported font has.
 pub(crate) fn apart(font: &Font) -> Option<String> {
     let family = font.family_name.trim();
     if family.is_empty() {
@@ -361,7 +405,8 @@ pub(crate) fn apart(font: &Font) -> Option<String> {
     let mut judge = |places: Places<'_>, of: &str| {
         look_at(places.0, places.1, places.2, &mut |name| {
             // A family name without a letter of a PostScript name says nothing about one.
-            let judged = name.language.is_none() && name.key != FAMILY_NAMES && !held_as(name.form, family).is_empty();
+            let shown = !name.off && !matches!(name.key, FAMILY_NAMES | FOND_NAME);
+            let judged = shown && name.language.is_none() && !held_as(name.form, family).is_empty();
             if judged && !goes_with(name.form, &name.text, family) {
                 listed.add(name, of);
             }
@@ -376,6 +421,7 @@ pub(crate) fn apart(font: &Font) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    use glyphcraft_model::plist::Array;
     use glyphcraft_model::{Instance, Localized, Master, Param, Property};
 
     use super::*;
@@ -435,6 +481,8 @@ mod tests {
             (ps, "News-Bold", "News", "Le(c)tör/%", "Lectr-Bold"),
             (ps, "News-Bold", "News", "ข่าว", "News-Bold"),
             (ps, "News-Bold", "News", long.as_str(), shortened.as_str()),
+            (ps, shortened.as_str(), long.as_str(), "Lector", "Lector-Bold"),
+            (ps, shortened.as_str(), long.as_str(), "News", "News-Bold"),
             (ps, whole.as_str(), "News", "Lector", whole.as_str()),
             (ps, "-Bold", "ข่าว", "Lector", "-Bold"),
             (prefix, "BigNewsVar", "Big-News", "Lector-2", "Lector2Var"),
@@ -465,11 +513,15 @@ mod tests {
         let info = Arc::make_mut(&mut before.info);
         let values = vec![localized("dflt", "News"), localized("DEU", "News Schrift"), localized("THA", "ข่าว")];
         info.properties.0.push(Property { key: FAMILY_NAMES.into(), value: PropertyValue::Localized(values), extra: Default::default() });
-        for entry in ["16 3 1 0x407; News", "9; News"] {
+        for entry in ["16 3 1 0x407; News", "9; News", "1 3 1 1033; News", "3; 1.0;NONE;News-Bold", "6 1 0 0; News-Bold"] {
             info.params.0.push(Param::new(NAME_ENTRY, Value::String(entry.into())));
         }
         let mut stated = glyphcraft_model::plist::Dict::new();
         stated.insert("postscriptFontName", Value::String("News-VF".into()));
+        let mut record = glyphcraft_model::plist::Dict::new();
+        record.insert("nameID", Value::Number(glyphcraft_model::plist::Number::int(6)));
+        record.insert("string", Value::String("News-Mac".into()));
+        stated.insert(NAME_RECORDS, Value::Array(Array { items: vec![Value::Dict(record)], ..Default::default() }));
         info.user_data.0.insert(PUBLIC_INFO, Value::Dict(stated));
         let mut font = Font { family_name: "Lector".into(), ..before.clone() };
         let said = follow(&before, &mut font);
@@ -477,9 +529,12 @@ mod tests {
         let Some(PropertyValue::Localized(values)) = font.info.properties.get(FAMILY_NAMES).map(|p| &p.value) else { panic!() };
         assert_eq!(values.iter().map(|l| l.value.as_str()).collect::<Vec<_>>(), ["Lector", "Lector Schrift", "ข่าว"]);
         let entries: Vec<&str> = font.info.params.all(NAME_ENTRY).filter_map(Value::as_str).collect();
-        assert_eq!(entries, ["16 3 1 0x407; Lector", "9; News"], "name ID 9 is the designer");
+        let expected = ["16 3 1 0x407; Lector", "9; News", "1 3 1 1033; Lector", "3; 1.0;NONE;Lector-Bold", "6 1 0 0; Lector-Bold"];
+        assert_eq!(entries, expected, "name ID 9 is the designer");
         let stated = font.info.user_data.get(PUBLIC_INFO).and_then(Value::as_dict).unwrap();
         assert_eq!(stated.get("postscriptFontName").and_then(Value::as_str), Some("Lector-VF"));
+        let record = stated.get(NAME_RECORDS).and_then(Value::as_array).and_then(|a| a.items.first()).and_then(Value::as_dict).unwrap();
+        assert_eq!(record.get("string").and_then(Value::as_str), Some("Lector-Mac"));
         assert!(matches!(&said[..], [one] if one.contains("familyNames in THA `ข่าว` of the font")), "{said:?}");
         assert_eq!(apart(&font), None, "another spelling of the family is no fault");
 
@@ -497,8 +552,15 @@ mod tests {
         master.properties.set("preferredFamilyNames", "Lato", true);
         master.properties.set("postscriptFontName", "Lato-Light", false);
         master.properties.set("postscriptFullName", "{{{familyName}}} One", false);
+        // Neither is in an exported font.
+        master.params.0.push(Param { disabled: true, ..Param::new("postscriptFontName", Value::String("Old-Light".into())) });
+        master.params.0.push(Param::new(FOND_NAME, Value::String("Old".into())));
         font.masters = Arc::new(vec![master]);
         assert_eq!(apart(&font), None, "the family of all weights beside the one of this weight");
+        let long = Font { family_name: "B".repeat(70), ..Font::default() };
+        let mut cut = long.clone();
+        Arc::make_mut(&mut cut.info).properties.set("postscriptFontName", &format!("{}-Bold", "B".repeat(58)), false);
+        assert_eq!(apart(&cut), None, "a family name cut short for the length of a PostScript name");
         for name in ["Other", "Latoya"] {
             Arc::make_mut(&mut font.masters)[0].properties.set("preferredFamilyNames", name, true);
             let said = apart(&font).unwrap();
