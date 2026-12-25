@@ -457,6 +457,8 @@ fn use_as_master(s: &mut Session, p: &Value) -> Result<Value> {
             let mut restored = chosen.clone();
             copies.place(glyph, [&chosen], &mut restored);
             restored.id = master.clone();
+            // The nodes of each layer are counted by themselves: which one is which of the master's is found by where they are.
+            restored.forget_ids();
             told.done.put_back(glyph, &master);
             match mi.and_then(|mi| g.layers.get(mi).cloned()) {
                 Some(old) => {
