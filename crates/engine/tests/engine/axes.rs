@@ -278,7 +278,7 @@ fn font_axes_reorder_permutes_every_list() {
     refused(&mut s, "font.axes.reorder", json!({"order": [0, 0]}), "twice");
     refused(&mut s, "font.axes.reorder", json!({"order": [0, 2]}), "not an axis index");
 
-    refused(&mut s, "font.axes.reorder", json!({"order": ["wght"]}), "each of");
+    refused(&mut s, "font.axes.reorder", json!({"order": ["wght"]}), "one entry for each axis of the font: it has 1 for 2");
     refused(&mut s, "font.axes.reorder", json!({"order": ["wght", "wght"]}), "twice");
     refused(&mut s, "font.axes.reorder", json!({"order": ["wght", "slnt"]}), "no axis `slnt`");
     let before = Arc::clone(&s.doc().unwrap().font);
