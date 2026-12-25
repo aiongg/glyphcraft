@@ -466,6 +466,7 @@ fn listed_layers_are_made_together_where_one_is_missing_or_stands_alone() {
         glyph.layers.push(kept);
         let mut less = glyph.layers.clone();
         less.remove(0);
+        drop(glyph);
         font.glyph_mut("o")?.layers = less;
         Ok(())
     })
