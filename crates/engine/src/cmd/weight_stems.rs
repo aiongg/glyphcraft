@@ -303,7 +303,9 @@ fn even_stems(s: &mut Session, v: &Value) -> Result<Value> {
         }
         let count = inside.len() as f64 + 1.0;
         let mut before = *low;
-        for (i, from) in inside.into_iter().enumerate() {
+        let mut found_for = Vec::with_capacity(inside.len());
+        let mut said = Vec::with_capacity(inside.len());
+        for (i, from) in inside.iter().copied().enumerate() {
             let part = (i as f64 + 1.0) / count;
             let wanted = if by == "units" { first + (last - first) * part } else { first * (last / first).powf(part) };
             let was = meter.at(s, from)?;
@@ -316,12 +318,17 @@ fn even_stems(s: &mut Session, v: &Value) -> Result<Value> {
             step.insert("instances".into(), json!(here));
             step.insert("names".into(), json!(names));
             step.insert("from".into(), json!(from));
-            step.insert("to".into(), json!(found.map(|(to, _)| to)));
             step.insert("was".into(), json!(was.map(hundredths)));
             step.insert("wanted".into(), json!(hundredths(wanted)));
+            before = found.map_or(from, |(to, _)| to);
+            found_for.push(found);
+            said.push(step);
+        }
+        keep_order(&inside, &mut found_for);
+        for ((from, found), mut step) in inside.into_iter().zip(found_for).zip(said) {
+            step.insert("to".into(), json!(found.map(|(to, _)| to)));
             if let Some((to, reached)) = found {
                 step.insert("reached".into(), json!(hundredths(reached)));
-                before = to;
                 if (to - from).abs() >= APART {
                     moves.push(json!({ "from": from, "to": to }));
                 }
@@ -330,6 +337,19 @@ fn even_stems(s: &mut Session, v: &Value) -> Result<Value> {
         }
     }
     Ok(json!({ "glyph": meter.glyph, "axis": meter.tag, "strokes": meter.strokes(), "by": by, "steps": steps, "moves": moves }))
+}
+
+/// Takes back the places found that would reach the next style up, where that one stays or goes: the styles
+/// keep their order, and `font.instance.setPlaces` refuses moves that don't. `styles` are the places between two
+/// masters, ascending, and `found` the place and thickness found for each.
+fn keep_order(styles: &[f64], found: &mut [Option<(f64, f64)>]) {
+    let mut above = f64::INFINITY;
+    for (from, found) in styles.iter().zip(found).rev() {
+        if found.is_some_and(|(to, _)| to > above - APART) {
+            *found = None;
+        }
+        above = found.map_or(*from, |(to, _)| to);
+    }
 }
 
 /// Where `v` goes.
@@ -421,4 +441,31 @@ fn set_places(s: &mut Session, v: &Value) -> Result<Value> {
         Ok(changed)
     })?;
     Ok(json!({ "axis": tag, "instances": changed, "mapping": mapping }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::keep_order;
+
+    /// A proposal may not reach a style that stays: Move Styles refuses that.
+    #[test]
+    fn a_proposed_place_stays_below_the_next_style() {
+        let to = |at: f64| Some((at, 0.0));
+        for (found, kept) in [
+            // Onto a style that stays, and past it.
+            (vec![to(400.0), None], vec![None, None]),
+            (vec![to(450.0), None], vec![None, None]),
+            // The next one goes on: the place is free.
+            (vec![to(400.0), to(500.0)], vec![to(400.0), to(500.0)]),
+            // Short of it.
+            (vec![to(250.0), None], vec![to(250.0), None]),
+        ] {
+            let mut found = found;
+            keep_order(&[300.0, 400.0], &mut found);
+            assert_eq!(found, kept);
+        }
+        let mut found = vec![to(400.0), to(500.0), None];
+        keep_order(&[300.0, 400.0, 500.0], &mut found);
+        assert_eq!(found, [None, None, None], "both counted on the top style moving");
+    }
 }
