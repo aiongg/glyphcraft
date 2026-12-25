@@ -68,6 +68,9 @@ const PER_PASS: usize = 1_500;
 const MOST: usize = 20_000;
 /// So many shapes are kept that two forms of a glyph have in common.
 const KEPT: usize = 20_000;
+/// So many passes after one came back to Edit the panel may take to be drawn: beside its icon it stands over the canvas and
+/// comes after it.
+const BACK: u8 = 4;
 /// Two places closer than this, in font units, are the same.
 const SAME: f64 = 1e-6;
 
@@ -92,6 +95,8 @@ pub struct Show {
     /// Whether the panel showed in the pass before; `None` before the first one, so that a panel that is there from the start
     /// with a recipe that was kept does not cover the canvas.
     showed: Option<bool>,
+    /// The passes left of [`BACK`].
+    back: u8,
     /// What the panel was set to in the pass before.
     was: Option<(Recipe, Who)>,
     /// Something led to the panel with a step.
@@ -112,6 +117,7 @@ impl Default for Show {
         Show {
             open: None,
             showed: None,
+            back: 0,
             was: None,
             asked: false,
             form: Form::Grid,
@@ -176,6 +182,13 @@ impl State {
         true
     }
 
+    /// Another place shows now: the view closes. Coming back is not opening the panel, so it stays closed.
+    pub fn hidden(&mut self) {
+        self.close_view();
+        self.batch.end_trial();
+        self.view.back = BACK;
+    }
+
     /// Closes the view and the panel; the font stays as it is.
     pub fn leave(&mut self, cx: &mut PlaceCx<'_>) {
         if self.close_view() {
@@ -192,8 +205,17 @@ impl State {
     /// opened now.
     fn turn(&mut self, ui: &Ui, large: bool, cx: &mut PlaceCx<'_>) -> bool {
         // The panels are those of the first side: beside it nobody could change this recipe.
-        let shows = !cx.second && (cx.old_window().view.panel_in_front(DEF.panel()) || is_recent(ui.ctx(), self.seen));
+        let there = !cx.second && (cx.old_window().view.panel_in_front(DEF.panel()) || is_recent(ui.ctx(), self.seen));
         let view = &mut self.view;
+        let waits = !there && !cx.second && view.back > 0 && view.showed == Some(true);
+        view.back = if there { 0 } else { view.back.saturating_sub(1) };
+        if waits {
+            ui.ctx().request_repaint();
+        }
+        let shows = there || waits;
+        if cx.second {
+            view.asked = false;
+        }
         let now = (self.batch.recipe().clone(), self.batch.who.clone());
         let does = does(&now.0);
         let came = view.showed.replace(shows) == Some(false);

@@ -3104,7 +3104,7 @@ impl Place for Edit {
     fn hidden(&mut self) {
         self.arrived = None;
         self.checks.stop();
-        self.panels.batch.batch.end_trial();
+        self.panels.batch.hidden();
     }
 
     fn answer(&mut self, tag: &'static str, out: &Result<Value, String>, cx: &mut PlaceCx<'_>) {

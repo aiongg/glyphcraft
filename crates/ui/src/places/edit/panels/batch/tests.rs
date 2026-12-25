@@ -356,6 +356,11 @@ fn the_view_opens_with_a_step_and_escape_or_a_tool_closes_it() {
     go(&mut t, json!({"place": "edit", "glyph": "n", "tool": "kern"}));
     t.frames(4);
     assert!(!view_shows(&mut t) && control(&mut t, "Add Step").is_some());
+    // Another place and back is not opening the panel.
+    go(&mut t, json!({"place": "proof"}));
+    go(&mut t, json!({"place": "edit"}));
+    t.frames(6);
+    assert!(!view_shows(&mut t) && control(&mut t, "Add Step").is_some());
 
     // The Text tool comes by a command of the older window.
     shows_panel(&mut t, false);
@@ -367,7 +372,32 @@ fn the_view_opens_with_a_step_and_escape_or_a_tool_closes_it() {
     assert!(*t.app.session.font().unwrap() == font && steps(&t) == before);
 }
 
-/// With Edit on both sides the panel is the first one's, and so is the view: a recipe of the second side covers nothing.
+/// Drops an image on the canvas and gives what came of it: how many commands, and what was said.
+fn drop_image(t: &mut TestApp) -> (usize, String) {
+    t.app.sent.clear();
+    t.app.status.clear();
+    crate::canvas::images::drop::place(&mut t.app, &[std::env::temp_dir().join("n.png")]);
+    (std::mem::take(&mut t.app.sent).len(), t.app.status.clone())
+}
+
+/// A dropped image goes into the glyph of Edit also while Glyphs beside it has the keys, so the view keeps it out then too.
+#[test]
+fn a_dropped_image_waits_also_when_the_place_beside_has_the_keys() {
+    let mut t = panel();
+    go(&mut t, json!({"place": "glyphs", "second": true}));
+    let drop = |t: &mut TestApp| {
+        t.app.places.as_mut().unwrap().on_second = true;
+        t.frames(4);
+        drop_image(t)
+    };
+    assert_eq!(drop(&mut t).0, 1, "without the view it goes into the glyph");
+    add(&mut t, "Slant");
+    assert!(view_shows(&mut t));
+    assert_eq!(drop(&mut t), (0, WHY.to_string()));
+}
+
+/// With Edit on both sides the panel is the first one's, and so is the view: a recipe of the second side covers nothing, and
+/// what is dropped there while it has the keys goes into its glyph.
 #[test]
 fn only_the_side_with_the_panel_has_the_view() {
     let mut t = panel();
@@ -382,6 +412,11 @@ fn only_the_side_with_the_panel_has_the_view() {
     t.frames(4);
     shows_panel(&mut t, true);
     assert_eq!(called(&mut t, "Show Changes").len(), 1);
+    for (second, runs) in [(true, 1), (false, 0)] {
+        t.app.places.as_mut().unwrap().on_second = second;
+        t.frames(4);
+        assert_eq!(drop_image(&mut t).0, runs, "second: {second}");
+    }
 }
 
 /// The canvas is out of sight: what is selected there can be neither deleted nor cut, moved or replaced, and no key takes
@@ -417,10 +452,7 @@ fn no_key_reaches_the_canvas_under_the_view() {
     assert_eq!(crate::places::testing::said(&mut t), json!(WHY));
     assert!(t.app.tools.selection == selected && view_shows(&mut t));
 
-    t.app.sent.clear();
-    t.app.status.clear();
-    crate::canvas::images::drop::place(&mut t.app, &[std::env::temp_dir().join("n.png")]);
-    assert!(t.app.sent.is_empty() && t.app.status == WHY, "{}", t.app.status);
+    assert_eq!(drop_image(&mut t), (0, WHY.to_string()));
 }
 
 /// A glyph that was left out stays as it is and the button counts the others. The run that was shown is the one that lands:

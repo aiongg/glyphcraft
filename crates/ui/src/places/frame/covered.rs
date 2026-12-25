@@ -1,6 +1,7 @@
 //! Commands while something lies over the place that has the keys, as the view of Batch Edit does over the canvas: the glyph
 //! under it is out of sight, so no key, no menu row, no answer of Search and no dropped image changes the font or what is
-//! selected there. A control somebody presses is in sight, and what it is about with it.
+//! selected there. A control somebody presses is in sight, and what it is about with it. What somebody asked for before it lay
+//! there still arrives: files that were being chosen, a clipboard that was being read.
 
 use craft::ui::runtime::commands::{CommandRef, FireSource};
 use craft::ui::runtime::env::WordSet as _;
@@ -9,6 +10,7 @@ use glyphcraft_engine::find_command;
 use super::{Places, lent};
 use crate::app::GlyphCraftApp;
 use crate::places::change::BatchWords;
+use crate::places::commands::edit_side;
 use crate::places::used;
 
 /// The commands of the engine that keep a journal and still leave the glyphs alone begin with one of these.
@@ -26,10 +28,15 @@ fn is_under(id: &str) -> bool {
     CLIPBOARD.contains(&id) || used::is_for_canvas(id) || used::DELETES.contains(&id) || find_command(id).is_some_and(|spec| spec.journal)
 }
 
-/// Whether something lies over the place that has the keys.
+/// Whether something lies over the place of a side.
+fn covers(places: &mut Places, app: &mut GlyphCraftApp, second: bool) -> bool {
+    places.with(app, second, |made, _| made.covers()).unwrap_or(false)
+}
+
+/// Whether something lies over the place that has the keys: the commands take their glyphs from it.
 fn is_covered(places: &mut Places, app: &mut GlyphCraftApp) -> bool {
     let second = places.on_second && places.second.is_some();
-    places.with(app, second, |made, _| made.covers()).unwrap_or(false)
+    covers(places, app, second)
 }
 
 fn say_why(app: &mut GlyphCraftApp) {
@@ -58,9 +65,10 @@ pub(super) fn keeps_answer(places: &mut Places, app: &mut GlyphCraftApp, command
     covered
 }
 
-/// Whether files that were dropped on the canvas must not go into its glyph now, and says why.
+/// Whether files that were dropped on the canvas must not go into its glyph now, and says why. They go into the glyph of an
+/// Edit also while the place beside it has the keys.
 pub fn keeps_files(app: &mut GlyphCraftApp) -> bool {
-    let covered = lent(app, is_covered);
+    let covered = lent(app, |places, app| edit_side(places).is_some_and(|second| covers(places, app, second)));
     if covered {
         say_why(app);
     }
