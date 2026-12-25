@@ -507,7 +507,8 @@ fn links_between_styles_follow_a_new_name_and_go_with_a_removed_style() {
     let set = |instances: Value, name: &str| ("font.instance.set", json!({"instances": instances, "styleName": name}));
     let remove = |instances: Value| ("font.instance.remove", json!({"instances": instances}));
     const LIGHT: Linked = ("Light", false, false, None);
-    let cases: Vec<(&str, Vec<Linked>, (&str, Value), Vec<Linked>)> = vec![
+    type Case<'a> = (&'a str, Vec<Linked>, (&'a str, Value), Vec<Linked>);
+    let cases: Vec<Case> = vec![
         (
             "a new name",
             vec![LIGHT, ("Heavy", true, false, Some("Light")), ("Light Italic", false, true, Some("Light"))],

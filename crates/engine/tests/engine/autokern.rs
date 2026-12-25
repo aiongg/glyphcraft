@@ -353,7 +353,7 @@ fn kerning_auto_kern_measures_letters_that_stand_apart_and_not_the_joined_form_o
         run(&mut s, "glyph.newGlyph", json!({"name": name}));
         draw(&mut s, name, &[rect(left, 0.0, 180.0, 600.0)], 200.0 + left);
     }
-    let ask = |second: &str| json!({"pairs": [["beh-ar.init", second]], "direction": "rtl", "separation": 120, "round": 1, "apply": false});
+    let ask = |second: &str| json!({"pairs": [["beh-ar.init", second]], "direction": "rtl", "round": 1, "apply": false});
     let alone = run(&mut s, "kerning.autoKern", ask("alef-ar"))["pairs"][0]["value"].clone();
     assert!(alone.as_f64().is_some_and(|v| v != 0.0), "{alone}");
     // The member named like the group is the one it is measured on.

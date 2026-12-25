@@ -14,7 +14,8 @@ use glyphcraft_engine::cmd::text_preview_lines::{LineText, LinesAsk, lines, line
 use glyphcraft_engine::live_lines::builds;
 use glyphcraft_engine::model::plist::Value;
 use glyphcraft_engine::model::{
-    Anchor, Axis, Component, Family, Font, Glyph, GlyphTable, Instance, Layer, Master, Path, Shape, Snippet, SourceFormat,
+    Anchor, Axis, Component, Family, Font, Glyph, GlyphTable, Instance, Layer, Master, PartProperty, Path, Shape, SmartPole, SmartValue, Snippet,
+    SourceFormat,
 };
 use glyphcraft_engine::preview_shapers::{build_options, shaper_of};
 use glyphcraft_textlayout::strings::{Look, Reach, Shown, StringGlyph, StringLine, shape_string};
@@ -631,4 +632,85 @@ fn a_letter_a_feature_puts_in_has_the_width_of_its_form_for_a_range() {
     })
     .unwrap();
     assert_eq!(widths(&mut s, &black), row(1100.0, 640.0), "beside a letter that cannot be made");
+}
+
+/// Marks sit on a letter at the anchors of what is drawn there, in the shaped line and in the glyphs alike: a pinned part
+/// passes on those of its own layer, a smart one those at its value, and an ordinary one beside them those of its glyph,
+/// which has a drawing between the masters. The letter itself sits on nothing: its accent makes no mark of it.
+#[test]
+fn marks_sit_at_the_anchors_of_the_parts_that_are_drawn() {
+    let smart = |value: f64| {
+        let mut part = Component::new("_bar", 0.0, 0.0);
+        part.info.smart_values = vec![SmartValue { property: "Width".into(), value }];
+        part
+    };
+    let pinned = |name: &str, x: f64, y: f64| {
+        let mut part = Component::new(name, x, y);
+        part.info.master_id = Some("black".into());
+        part
+    };
+    let base = || Component::new("a", 0.0, 0.0);
+    let accent = || Component::new("acutecomb", 130.0, 20.0);
+    // The parts in Thin and in Black, then where the marks below and above sit in Thin and at 400.
+    type Case = (&'static str, [[Component; 2]; 2], [[(f64, f64); 2]; 2]);
+    let cases: [Case; 3] = [
+        (
+            "pinned",
+            [[pinned("a", 0.0, 0.0), accent()], [pinned("a", 0.0, 0.0), accent()]],
+            [[(290.0, 80.0), (230.0, 720.0)], [(290.0, 80.0), (245.0, 750.0)]],
+        ),
+        ("smart", [[smart(25.0), accent()], [smart(75.0), accent()]], [[(150.0, 0.0), (230.0, 720.0)], [(187.5, 0.0), (245.0, 750.0)]]),
+        (
+            "ordinary beside pinned",
+            [[base(), pinned("acutecomb", 130.0, 20.0)], [base(), pinned("acutecomb", 130.0, 20.0)]],
+            [[(250.0, 0.0), (270.0, 800.0)], [(300.0, 130.0), (270.0, 800.0)]],
+        ),
+    ];
+    for (case, parts, places) in cases {
+        let mut f = font();
+        let mut bar = Glyph::new("_bar");
+        bar.info.parts = vec![PartProperty {
+            name: "Width".into(),
+            bottom_value: 0.0,
+            top_value: 100.0,
+            bottom_name: None,
+            top_name: None,
+            extra: Default::default(),
+        }];
+        for master in MASTERS {
+            for (top, wide) in [(false, 100.0), (true, 300.0)] {
+                let mut l = Layer::new(master, 500.0);
+                l.id = if top { format!("{master}-wide") } else { master.into() };
+                l.info.attrs.smart_poles = vec![SmartPole { property: "Width".into(), top }];
+                l.shapes = vec![Shape::Path(Path::rect(0.0, 0.0, wide, 500.0))];
+                l.anchors = vec![Anchor::new("bottom", wide, 0.0)];
+                bar.layers.push(l);
+            }
+        }
+        f.glyphs.push(bar);
+        {
+            let mut a = f.glyph_mut("a").unwrap();
+            let mut between = a.layers[0].clone();
+            between.id = "between".into();
+            between.info.attrs.coordinates = vec![Some(400.0)];
+            between.anchors = vec![Anchor::new("top", 265.0, 550.0), Anchor::new("bottom", 300.0, 130.0)];
+            a.layers.push(between);
+        }
+        for (layer, parts) in f.glyph_mut("aacute").unwrap().layers.iter_mut().zip(parts) {
+            layer.shapes = parts.into_iter().map(Shape::Component).collect();
+        }
+        let mut s = Session::new();
+        s.add_document(f, None).unwrap();
+        let names = ["a", "aacute", "dotbelowcomb", "acutecomb"].map(String::from).to_vec();
+        for (place, want) in [(Place::Master("thin".into()), 0), (Place::Location(vec![400.0]), 1), (Place::Instance(0), 1)] {
+            let out = lines(&mut s, &LinesAsk::new(vec![LineText::Glyphs(names.clone())], place.clone())).unwrap();
+            let glyphs = &out.lines[0].glyphs;
+            assert!(glyphs[..2].iter().all(|g| g.on.is_none()), "{case}, {place:?}: {glyphs:?}");
+            for (mark, at) in glyphs[2..].iter().zip(places[want]) {
+                let on = mark.on.as_ref().unwrap_or_else(|| panic!("{case}, {place:?}: {glyphs:?}"));
+                let off = (on.anchor_at.0 - at.0).abs().max((on.anchor_at.1 - at.1).abs());
+                assert!(on.glyph == 1 && off <= 1.0, "{case}, {place:?}: {on:?}, not {at:?}");
+            }
+        }
+    }
 }

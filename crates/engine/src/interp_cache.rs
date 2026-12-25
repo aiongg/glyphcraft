@@ -54,6 +54,7 @@ use std::sync::Arc;
 use glyphcraft_color::export::has_color_layers;
 use glyphcraft_compile::CompileError;
 use glyphcraft_compile::color::variable::interpolate_color_layers;
+use glyphcraft_components::propagate::{needs_layers, pass_part_anchors};
 use glyphcraft_interp::compat::{check_glyph, scope};
 use glyphcraft_interp::doc_rules::DocRules;
 use glyphcraft_interp::instance::{instance_font_with_notes, instance_glyphs, instance_rules, is_drawn, options_for};
@@ -61,11 +62,9 @@ use glyphcraft_interp::{
     Compat, Designspace, GlyphSources, InterpError, InterpOptions, MAX_AXES, MAX_COORDINATE, MasterPairs, MismatchKind, ModelCache,
 };
 use glyphcraft_model::attach::used_glyph;
-use glyphcraft_model::pinned::is_redirected;
+use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::smart_stuff::draw_smart_stuff;
-use glyphcraft_model::{
-    Component, Font, Glyph, GlyphTable, Instance, KernFirst, KernTable, Kerning, Layer, MAX_COMPONENT_DEPTH, Master, MasterKerning, Shape,
-};
+use glyphcraft_model::{Font, Glyph, GlyphTable, Instance, KernFirst, KernTable, Kerning, Layer, MAX_COMPONENT_DEPTH, Master, MasterKerning, Shape};
 
 use crate::EngineError;
 
@@ -477,29 +476,7 @@ impl InterpCache {
         let options = options_for(&probe, instance)?;
         probe.kerning = Arc::new(kerning_between(font, &names));
         probe.glyphs = subset(font, &names);
-        let view = match instance_font_with_notes(&probe, instance, &options) {
-            Ok((view, _)) => view,
-            Err(InterpError::Cancelled) => return Err(InterpError::Cancelled),
-            // One glyph that cannot be interpolated does not take the others with it.
-            Err(_) => {
-                let mut shells = probe.clone();
-                shells.glyphs =
-                    GlyphTable::from_glyphs(probe.glyphs.iter().map(|g| Arc::new(Glyph { layers: Vec::new(), ..Glyph::clone(g) })).collect());
-                let (mut view, _) = instance_font_with_notes(&shells, instance, &options)?;
-                let mut drawn = Vec::new();
-                for g in probe.glyphs.iter() {
-                    let layers = match interpolate_glyphs(&probe, instance, &options, std::slice::from_ref(&g.name)) {
-                        Ok(layers) => layers,
-                        Err(InterpError::Cancelled) => return Err(InterpError::Cancelled),
-                        Err(_) => continue,
-                    };
-                    let Some((_, layer)) = layers.into_iter().next() else { continue };
-                    drawn.push(Arc::new(Glyph { layers: vec![layer], ..Glyph::clone(g) }));
-                }
-                view.glyphs = GlyphTable::from_glyphs(drawn);
-                view
-            }
-        };
+        let view = view_of(&probe, instance, &options)?;
         let view = Arc::new(view);
         while self.location_views.len() >= MAX_LOCATION_VIEWS {
             self.location_views.pop_front();
@@ -943,12 +920,60 @@ fn changed_glyphs(old: &Font, new: &Font) -> Changed {
     out
 }
 
-/// Whether a layer of `glyph` has a smart component or one that is drawn from another layer than its own master's. Such a
-/// component needs the layers of its base glyph, and a font at one location has only one of each glyph.
-fn needs_layers(font: &Font, glyph: &Glyph) -> bool {
-    let is_smart = |c: &Component| font.glyph(&c.glyph).is_some_and(|base| !base.info.parts.is_empty());
-    let needs = |l: &Layer, s: &Shape| matches!(s, Shape::Component(c) if is_smart(c) || is_redirected(font, c, l));
-    glyph.layers.iter().any(|l| l.shapes.iter().any(|s| needs(l, s)))
+/// `probe` at its instance. One glyph that cannot be interpolated does not take the others with it.
+fn view_of(probe: &Font, instance: usize, options: &InterpOptions) -> Result<Font, InterpError> {
+    match instance_font_with_notes(probe, instance, options) {
+        Ok((view, _)) => Ok(view),
+        Err(InterpError::Cancelled) => Err(InterpError::Cancelled),
+        Err(_) => {
+            let mut shells = probe.clone();
+            shells.glyphs = GlyphTable::from_glyphs(probe.glyphs.iter().map(|g| Arc::new(Glyph { layers: Vec::new(), ..Glyph::clone(g) })).collect());
+            let (mut view, _) = instance_font_with_notes(&shells, instance, options)?;
+            let mut drawn = Vec::new();
+            for g in probe.glyphs.iter() {
+                let layers = match interpolate_glyphs(probe, instance, options, std::slice::from_ref(&g.name)) {
+                    Ok(layers) => layers,
+                    Err(InterpError::Cancelled) => return Err(InterpError::Cancelled),
+                    Err(_) => continue,
+                };
+                let Some((_, layer)) = layers.into_iter().next() else { continue };
+                drawn.push(Arc::new(Glyph { layers: vec![layer], ..Glyph::clone(g) }));
+            }
+            view.glyphs = GlyphTable::from_glyphs(drawn);
+            Ok(view)
+        }
+    }
+}
+
+/// `names` of `font` and what they are made of at `place`, as the anchors of their components are read there: every
+/// component is still one, and what smart and pinned ones pass on is in the glyphs. `None` at a master, and when none of
+/// them has such a part: a view then says the same.
+pub(crate) fn anchors_at(
+    font: &Font,
+    data: &GlyphData,
+    place: &crate::cmd::preview_line::Place,
+    names: &[String],
+) -> Result<Option<Font>, InterpError> {
+    use crate::cmd::preview_line::Place;
+    if matches!(place, Place::Master(_)) {
+        return Ok(None);
+    }
+    let names = with_components(font, names);
+    let hosts: Vec<String> = names.iter().filter(|n| font.glyphs.get(n).is_some_and(|g| needs_layers(font, g))).cloned().collect();
+    if hosts.is_empty() {
+        return Ok(None);
+    }
+    let glyphs = GlyphTable::from_glyphs(names.iter().filter_map(|n| font.glyphs.get(n).cloned()).collect());
+    let reduced = Font { glyphs, kerning: Arc::default(), ..Font::clone(font) };
+    let mut passed = reduced.clone();
+    pass_part_anchors(&reduced, Some(data), &mut passed, &hosts);
+    let (probe, instance) = match place {
+        Place::Location(at) => probe_at(&passed, at),
+        Place::Instance(i) => (passed, *i),
+        Place::Master(_) => return Ok(None),
+    };
+    let options = options_for(&probe, instance)?;
+    view_of(&probe, instance, &options).map(Some)
 }
 
 /// The glyphs `names` of `font` alone, with the components that need the layers of their base glyphs drawn as paths in
@@ -978,12 +1003,17 @@ fn subset(font: &Font, names: &[String]) -> GlyphTable {
 }
 
 /// What drawing the parts of `hosts` reads: the hosts, their components, and what the hints of all of those attach with its
-/// components. A glyph can be there twice.
-fn parts_read(font: &Font, hosts: &[String]) -> Vec<String> {
+/// components. A glyph can be there twice. A picture of a letter between masters is out of date once one of them changed. Names the font lacks are among them.
+pub fn parts_read(font: &Font, hosts: &[String]) -> Vec<String> {
     let mut read = with_components(font, hosts);
     let hints = read.iter().filter_map(|n| font.glyphs.get(n)).flat_map(|g| &g.layers).flat_map(|l| l.info.hints.iter());
     let attached: Vec<String> = hints.filter_map(used_glyph).map(|(_, name)| name.to_string()).collect();
     read.extend(with_components(font, &attached));
+    let used = read.iter().filter_map(|n| font.glyphs.get(n)).flat_map(|g| &g.layers).flat_map(|l| &l.shapes);
+    let used = used.filter_map(|s| if let Shape::Component(c) = s { Some(&c.glyph) } else { None });
+    let lacks: HashSet<&String> = used.chain(&attached).filter(|n| font.glyphs.get(n).is_none()).collect();
+    let lacks: Vec<String> = lacks.into_iter().cloned().collect();
+    read.extend(lacks);
     read
 }
 
@@ -1211,7 +1241,7 @@ impl SessionInterpExt for crate::Session {
 mod tests {
     use glyphcraft_geom::Shape as _;
     use glyphcraft_model::plist::Value;
-    use glyphcraft_model::{Axis, Family, PartProperty, Path, SmartPole, SmartValue, SourceFormat};
+    use glyphcraft_model::{Axis, Component, Family, PartProperty, Path, SmartPole, SmartValue, SourceFormat};
 
     use super::*;
 

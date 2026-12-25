@@ -846,10 +846,10 @@ fn paste(s: &mut Session, p: &Value) -> Result<Value> {
     // The name of the master whose foreground was shown.
     let mut shown_in: Option<String> = None;
     if let Some(text) = super::glyph_set::glyphs_text(&p)? {
-        if p.bool_or("intoGlyph", false)? {
-            if let Some((fragment, master)) = super::glyph_set::drawing(text).map_err(|why| p.bad(why))? {
-                (whole, shown_in) = (Some(fragment), master);
-            }
+        if p.bool_or("intoGlyph", false)?
+            && let Some((fragment, master)) = super::glyph_set::drawing(text).map_err(|why| p.bad(why))?
+        {
+            (whole, shown_in) = (Some(fragment), master);
         }
         if whole.is_none() {
             return super::glyph_set::paste_glyphs(s, &p, text);

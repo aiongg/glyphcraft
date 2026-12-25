@@ -57,6 +57,7 @@ mod quadratic;
 #[cfg(test)]
 mod reference_tests;
 mod simplify;
+pub mod stem_ends;
 pub mod stem_filters;
 pub mod stems;
 mod stroke;

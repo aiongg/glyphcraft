@@ -83,7 +83,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 use glyphcraft_glyphdata::{Category, GlyphData, SubCategory};
-use glyphcraft_model::pinned::{LocationSources, intermediate_location, is_outline_layer};
+use glyphcraft_model::pinned::{LocationSources, intermediate_location, is_outline_layer, is_redirected};
 use glyphcraft_model::{Anchor, Axis, Component, Font, FontInfo, Glyph, Layer, Master, Shape, param_flag, smart};
 
 use crate::align::in_range;
@@ -267,6 +267,66 @@ pub fn effective_anchors_of_layers(font: &Font, data: Option<&GlyphData>, wanted
         });
     }
     LayerAnchors { anchors, failed: run.failed }
+}
+
+/// Whether a layer of `glyph` has a smart component or one that is drawn from another layer than its own master's. Such a
+/// component needs the layers of its base glyph, and a font at one location has only one of each glyph.
+pub fn needs_layers(font: &Font, glyph: &Glyph) -> bool {
+    glyph.layers.iter().any(|l| l.shapes.iter().any(|s| shape_needs_layers(font, l, s)))
+}
+
+fn shape_needs_layers(font: &Font, layer: &Layer, shape: &Shape) -> bool {
+    let Shape::Component(c) = shape else { return false };
+    font.glyph(&c.glyph).is_some_and(|base| !base.info.parts.is_empty()) || is_redirected(font, c, layer)
+}
+
+/// Writes into the glyphs `hosts` of `to` the anchors that smart components and components drawn from another layer pass
+/// on to them in `font`, for a font that is interpolated: at one location such a component has the one layer its base
+/// glyph has there, and passes on that one's anchors. The other components pass theirs on at the location, where their
+/// base glyphs can have drawings of their own.
+///
+/// A stored anchor goes before one passed on, so nothing is written where that would take another anchor away: an anchor
+/// that some layer of the host does not have, `_top` and its like in a glyph that is no mark, and in a mark unless it
+/// covers all that is passed on, because a mark with anchors of its own takes none from its components.
+pub fn pass_part_anchors(font: &Font, data: Option<&GlyphData>, to: &mut Font, hosts: &[String]) {
+    let mut run = Run::new(font, data);
+    run.whole_master = true;
+    for host in hosts.iter().filter_map(|name| font.glyph(name)) {
+        let layers: Vec<&Layer> = host.layers.iter().filter(|l| is_outline_layer(l)).collect();
+        let shapes = layers.iter().flat_map(|l| l.shapes.iter().enumerate().map(move |(i, s)| (i, *l, s)));
+        let parts: HashSet<usize> = shapes.filter(|(_, l, s)| shape_needs_layers(font, l, s)).map(|(i, ..)| i).collect();
+        if parts.is_empty() {
+            continue;
+        }
+        let Ok(lists) = layers.iter().map(|l| run.layer_anchors(&host.name, &l.id)).collect::<Result<Vec<_>, _>>() else { continue };
+        let mark = run.kind(host).mark;
+        let everywhere = |name: &str| lists.iter().all(|list| list.iter().any(|a| a.name == name));
+        let by_part = |a: &&EffectiveAnchor| matches!(&a.source, AnchorSource::Component { component, .. } if parts.contains(component));
+        let names: HashSet<&str> = lists
+            .iter()
+            .flat_map(|list| list.iter())
+            .filter(by_part)
+            .map(|a| a.name.as_str())
+            .filter(|name| everywhere(name) && (mark || !name.starts_with('_')))
+            .collect();
+        let left_out = |a: &EffectiveAnchor| a.source != AnchorSource::Own && !names.contains(a.name.as_str());
+        if names.is_empty() || (mark && lists.iter().any(|list| list.iter().any(left_out))) {
+            continue;
+        }
+        let Ok(mut glyph) = to.glyph_mut(&host.name) else { continue };
+        for (layer, list) in layers.iter().zip(&lists) {
+            let Some(layer) = glyph.layers.iter_mut().find(|l| l.id == layer.id) else { continue };
+            // Stored anchors are read from the glyph's origin anchor.
+            let (ox, oy) = layer.anchors.iter().rfind(|a| a.name == "*origin").map_or((0.0, 0.0), |a| (a.x, a.y));
+            for a in list.iter().filter(|a| names.contains(a.name.as_str())) {
+                let (x, y) = (a.x + ox, a.y + oy);
+                match layer.anchors.iter_mut().rfind(|own| own.name == a.name) {
+                    Some(own) => (own.x, own.y) = (x, y),
+                    None => layer.anchors.push(Anchor::new(a.name.clone(), x, y)),
+                }
+            }
+        }
+    }
 }
 
 /// What [`effective_anchors_of_layers`] works out.

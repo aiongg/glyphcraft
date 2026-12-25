@@ -124,6 +124,7 @@ mod hint_tt_more;
 mod hoi;
 mod hoi_describe;
 mod hold_parts;
+mod holds;
 mod holes;
 mod image;
 pub mod import_drawings;
@@ -153,6 +154,9 @@ pub mod layers_menu;
 pub mod layers_rows;
 mod licences;
 mod loss_report;
+mod mark_decision;
+mod mark_giving;
+mod mark_places;
 mod master_refs;
 mod master_set;
 pub mod masters;
@@ -184,6 +188,7 @@ mod recent;
 mod recovery;
 mod reference_font;
 mod rename_code;
+mod replace_part;
 mod result_notice;
 mod sample_strings;
 mod scale_upm;
@@ -271,6 +276,7 @@ pub mod variation_tools;
 mod variations_file;
 // M13 command modules (M13.1 skeleton; each package fills its own file).
 mod actions_plan;
+mod add_shape;
 mod attach_cap;
 mod attach_clipboard;
 mod attach_segment;
@@ -334,6 +340,7 @@ mod script;
 mod script_module;
 mod segment_reshape;
 mod selections;
+mod shape_places;
 mod stat_labels;
 pub mod status;
 pub(crate) mod stem_filters;
@@ -788,6 +795,8 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     format_module::specs,
     url::specs,
     detect::specs,
+    shape_places::specs,
+    add_shape::specs,
     expressions::specs,
     construction::specs,
     related::specs,
@@ -838,6 +847,8 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     tt_debug::specs,
     metrics_files::specs,
     component::specs,
+    replace_part::specs,
+    mark_places::specs,
     overlay::specs,
     files_store::specs,
     file_picker::specs,
