@@ -2644,6 +2644,7 @@ ref = "Font Info › Features › Editing Feature Code"
 status = "inferred"
 guesses = [
   "A tag is offered as generatable when one of our generators can write an entry of that name in this font; the Add Feature picker in the running app would settle which tags it marks.",
+  "A tag whose generated rules all lead to a glyph drawn like the one they take is not offered as generatable; for the features about spacing another width is enough, and a glyph that is not drawn yet counts as different.",
 ]
 
 [[command]]
