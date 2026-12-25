@@ -666,7 +666,10 @@ fn audit(argv: &[String]) -> Outcome {
     }
     let [input] = p.positional.as_slice() else { return Err(usage("--fix takes one source, or font files")) };
     source_outputs(&p)?;
-    io::open(&mut s, input)?;
+    let opened = io::read(&mut s, input)?;
+    if !o.quiet {
+        io::warn_of(input, &opened);
+    }
     let doc = exec(&mut s, "audit.run", &Value::Object(q.clone()))?;
     let mut f = q.clone();
     f.remove("minSeverity");
@@ -863,7 +866,10 @@ fn outlines_of(s: &mut Session, p: &args::Parsed, input: &str, mut call: Map<Str
         call.insert("target".into(), json!(input));
         return exec(s, "audit.checkOutlines", &Value::Object(call));
     }
-    io::open(s, input)?;
+    let opened = io::read(s, input)?;
+    if !quiet {
+        io::warn_of(input, &opened);
+    }
     let mut kept = None;
     let mut before = Map::new();
     if ufo {

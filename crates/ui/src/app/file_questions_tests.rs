@@ -9,7 +9,7 @@ use glyphcraft_engine::Session;
 use glyphcraft_model::{Axis, Font, Node, NodeKind, Path as Outline, PerAxis, Shape};
 use serde_json::{Value, json};
 
-use super::state;
+use super::{loss, state};
 use crate::app::{APP, GlyphCraftApp, Msg, close, open_report};
 use crate::testing::TestApp;
 
@@ -335,4 +335,18 @@ fn the_dialogs_and_the_notice_show() {
     assert_eq!((&report["open"], &report["notice"]), (&json!(false), &json!(false)), "{report}");
     assert_eq!(t.app.view.file_questions.first(), None);
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The report names at most 256 glyphs and counts the rest; the window names fewer still.
+#[test]
+fn a_loss_says_how_many_glyphs_it_does_not_name() {
+    let names = |n: usize| (0..n).map(|i| format!("g{i}")).collect::<Vec<_>>();
+    let more = |entry: Value| {
+        let loss = loss(&entry);
+        (loss.named.len(), loss.more)
+    };
+    assert_eq!(more(json!({"what": "keys", "entries": 3000, "glyphs": names(256), "glyphCount": 3000})), (100, 2900));
+    assert_eq!(more(json!({"what": "keys", "entries": 101, "glyphs": names(101)})), (100, 1));
+    assert_eq!(more(json!({"what": "keys", "entries": 2, "glyphs": names(2)})), (2, 0));
+    assert_eq!(more(json!({"what": "keys", "entries": 1})), (0, 0));
 }

@@ -401,9 +401,10 @@ fn hint_with_reference(
     }
     let mut params = shared.clone();
     // Glyph selectors resolve against the reference, whose glyph list the run takes.
+    let mut opened = Value::Null;
     if selection.is_some() || overlaps.is_some() {
         let mut session = Session::new();
-        open(&mut session, reference, parsed.value("face"))?;
+        opened = read(&mut session, reference, parsed.value("face"))?;
         if let Some(sel) = selection {
             let (key, names) = sel.resolve(&mut session, reference)?;
             params.insert(key.into(), json!(names));
@@ -445,8 +446,12 @@ fn hint_with_reference(
     let mut session = Session::new();
     let result = execute(&mut session, "autohint.ps.referenceFont", &Value::Object(params)).map_err(|f| {
         let read: Vec<&str> = std::iter::once(reference).chain(parsed.positional.iter().map(String::as_str)).collect();
+        io::warn_of(reference, &opened);
         judged(&read, f)
     })?;
+    // The command says some of them itself, after the name of the file.
+    let own: Vec<&str> = io::warnings_of(&result).filter_map(|w| w.strip_prefix(reference)?.strip_prefix(": ")).collect();
+    io::with_input(reference, || io::warnings_of(&opened).filter(|w| !own.contains(w)).for_each(warn));
     let mut warnings: Vec<&str> = result.get("warnings").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).collect();
     if parsed.switch("json") {
         // One line per file, the reference first; a warning goes with the file it names, else with
@@ -914,6 +919,13 @@ pub(super) fn save(session: &mut Session, target: &Target) -> Outcome {
 /// Opens `input` (a collection member with `face`) as the session's document, and says what the
 /// reader left out or replaced.
 pub(super) fn open(session: &mut Session, input: &str, face: Option<&str>) -> Result<Value, Failure> {
+    let opened = read(session, input, face)?;
+    io::warn_of(input, &opened);
+    Ok(opened)
+}
+
+/// [`open`] for a command that gives the reader's warnings itself: they are in the answer.
+fn read(session: &mut Session, input: &str, face: Option<&str>) -> Result<Value, Failure> {
     let mut params = Map::new();
     params.insert("path".into(), json!(input));
     // The hinted font keeps the glyph names the input gives (see `io::open`).
@@ -924,9 +936,7 @@ pub(super) fn open(session: &mut Session, input: &str, face: Option<&str>) -> Re
     if let Some(face) = face {
         params.insert("face".into(), json!(io::face_number(input, face)?));
     }
-    let opened = session.execute("file.open", &Value::Object(params)).map_err(|e| Failure::Input(format!("{input}: {e}")))?;
-    io::warn_of(input, &opened);
-    Ok(opened)
+    session.execute("file.open", &Value::Object(params)).map_err(|e| Failure::Input(format!("{input}: {e}")))
 }
 
 fn print_done(done: &Done, list_glyphs: bool) -> Outcome {

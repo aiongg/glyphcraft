@@ -81,7 +81,8 @@ fn format_name(words: &LossQuestionWords, t: &Tongue, question: &LossQuestion) -
     let name = match question.format.as_str() {
         "ufo" => "UFO",
         "ufoz" => "UFOZ",
-        "designspace" => ".designspace",
+        // The report's version is that of its UFOs.
+        "designspace" => return ".designspace".to_owned(),
         "glyphs" => ".glyphs",
         "glyphspackage" => ".glyphspackage",
         "glyphcraft" => return ".glyphcraft".to_owned(),

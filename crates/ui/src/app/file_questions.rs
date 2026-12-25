@@ -415,6 +415,9 @@ fn loss(entry: &Value) -> Loss {
     let of = |key: &'static str| entry.get(key).and_then(Value::as_array).filter(|l| !l.is_empty()).map(|l| (key, l));
     let (key, list) = ["items", "files", "glyphs"].into_iter().find_map(of).unzip();
     let names: Vec<&str> = list.into_iter().flatten().filter_map(Value::as_str).collect();
+    // The report names only some of very many glyphs.
+    let counted = entry.get("glyphCount").and_then(Value::as_u64).and_then(|n| usize::try_from(n).ok()).filter(|_| key == Some("glyphs"));
+    let total = counted.unwrap_or(0).max(names.len());
     let mut details = names.iter().take(MAX_DETAILS).copied().collect::<Vec<_>>().join(", ");
     if names.len() > MAX_DETAILS {
         details.push_str(", …");
@@ -425,7 +428,7 @@ fn loss(entry: &Value) -> Loss {
         details,
         named: names.iter().take(MAX_NAMED).map(|name| (*name).to_owned()).collect(),
         items: key == Some("items"),
-        more: names.len().saturating_sub(MAX_NAMED),
+        more: total.saturating_sub(names.len().min(MAX_NAMED)),
     }
 }
 

@@ -287,13 +287,14 @@ fn compile(args: &[String]) -> Outcome {
             session.settings_mut().set(DISABLE_ALIGNMENT_FOR_IMPORTED, json!(true)).map_err(|e| usage(e.to_string()))?;
         }
         let opened = io::read(&mut session, source)?;
-        if !plan {
-            check_own_source(&mut session, source, &params)?;
+        let checked = if plan { Ok(()) } else { check_own_source(&mut session, source, &params) };
+        let built = checked.and_then(|()| stage("compile", || execute(&mut session, command, &params)));
+        if params.get("warnings") == Some(&json!("none")) {
+            return built;
         }
-        let mut result = stage("compile", || execute(&mut session, command, &params))?;
-        if params.get("warnings") != Some(&json!("none")) {
-            io::add_read_warnings(&mut result, &opened);
-        }
+        // What the reader left out can be why a compile fails.
+        let mut result = built.inspect_err(|_| io::warn_of(source, &opened))?;
+        io::add_read_warnings(&mut result, &opened);
         Ok(result)
     };
     if let [source] = sources.as_slice() {
