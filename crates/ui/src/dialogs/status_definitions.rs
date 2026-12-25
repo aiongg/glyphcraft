@@ -2,7 +2,8 @@
 //! `font.setStatusDefinitions`.
 //!
 //! Its one field, `statuses`, is the whole list as OK sends it, each colour as `#RRGGBBAA`:
-//! `[{code, name, color, isDefault}]`. It opens on the font's definitions. Each status is a row of its name, code,
+//! `[{code, name, color, isDefault}]`; a colour finer than eight bits also keeps its four numbers as `exact`, which OK
+//! sends while the colour is left as it was. It opens on the font's definitions. Each status is a row of its name, code,
 //! colour, a Default checkbox (ticking one unticks the others) and Remove; Add Status adds one with the next free
 //! code. Nothing changes while the dialog is open (run on OK): OK runs the command once, one undo step, and a list the
 //! command refuses (a code or name used twice) keeps the dialog open with the message. Cancel changes nothing.
@@ -65,24 +66,39 @@ pub struct Entry {
     pub name: String,
     pub color: Rgba8,
     pub is_default: bool,
+    /// The font's own numbers where eight bits don't hold them.
+    pub exact: Option<[f64; 4]>,
+}
+
+/// A colour from four numbers from 0 to 1, in the eight bits the row shows.
+fn bytes(color: [f64; 4]) -> Rgba8 {
+    color.map(|c| (c.clamp(0.0, 1.0) * 255.0).round() as u8)
+}
+
+fn unit(c: u8) -> f64 {
+    f64::from(c) / 255.0
 }
 
 impl Entry {
     fn of(def: &StatusDef) -> Entry {
-        let byte = |c: f64| (c.clamp(0.0, 1.0) * 255.0).round() as u8;
-        let [r, g, b, a] = def.color;
-        Entry { code: def.code, name: def.name.clone(), color: [byte(r), byte(g), byte(b), byte(a)], is_default: def.is_default }
+        let color = bytes(def.color);
+        let exact = (color.map(unit) != def.color).then_some(def.color);
+        Entry { code: def.code, name: def.name.clone(), color, is_default: def.is_default, exact }
     }
 
     fn to_json(&self) -> Value {
-        json!({"code": self.code, "name": self.name, "color": hex(self.color), "isDefault": self.is_default})
+        let mut out = json!({"code": self.code, "name": self.name, "color": hex(self.color), "isDefault": self.is_default});
+        if let (Some(exact), Some(out)) = (self.exact, out.as_object_mut()) {
+            out.insert("exact".into(), json!(exact));
+        }
+        out
     }
 
     /// The entry as `font.setStatusDefinitions` takes it: the colour as four numbers from 0 to 1.
     fn to_param(&self) -> Value {
-        let unit = |c: u8| f64::from(c) / 255.0;
-        let [r, g, b, a] = self.color;
-        json!({"code": self.code, "name": self.name, "color": [unit(r), unit(g), unit(b), unit(a)], "isDefault": self.is_default})
+        // A picked colour no longer rounds from the old numbers.
+        let color = self.exact.filter(|exact| bytes(*exact) == self.color).unwrap_or_else(|| self.color.map(unit));
+        json!({"code": self.code, "name": self.name, "color": color, "isDefault": self.is_default})
     }
 
     fn parse(v: &Value) -> Result<Entry, String> {
@@ -98,7 +114,9 @@ impl Entry {
             Some(Value::Bool(b)) => *b,
             Some(_) => return Err("`isDefault` must be true or false".into()),
         };
-        Ok(Entry { code, name: name.to_string(), color, is_default })
+        let exact = v.get("exact").and_then(|e| serde_json::from_value::<[f64; 4]>(e.clone()).ok());
+        let exact = exact.filter(|e| e.iter().all(|c| (0.0..=1.0).contains(c)));
+        Ok(Entry { code, name: name.to_string(), color, is_default, exact })
     }
 }
 
@@ -159,7 +177,7 @@ pub fn added(list: &[Entry]) -> Entry {
         }
         n += 1;
     };
-    Entry { code, name, color: NEW_COLOR, is_default: false }
+    Entry { code, name, color: NEW_COLOR, is_default: false, exact: None }
 }
 
 /// One edit the rows made.
@@ -313,6 +331,28 @@ mod tests {
         let shown = form::open_command(&mut by_dialog, &open).unwrap();
         assert_eq!(shown["fields"][0]["value"], list);
         form::cancel(&mut by_dialog).unwrap();
+    }
+
+    /// A colour finer than eight bits stays as stored unless its own field is edited.
+    #[test]
+    fn a_colour_left_alone_keeps_its_numbers() {
+        let mut app = app();
+        let statuses = json!([{"code": 0, "name": "Draft", "color": [0.123, 0.5, 0.7, 1.0]}]);
+        app.run_now(Msg::run("font.setStatusDefinitions", json!({"statuses": statuses})), false).unwrap();
+        let open = json!({"command": "font.setStatusDefinitions", "params": {}});
+        let shown = form::open_command(&mut app, &open).unwrap();
+        let mut list = shown["fields"][0]["value"].clone();
+        list[0]["name"] = json!("Sketch");
+        form::set(&mut app, "statuses", &list).unwrap();
+        form::confirm(&mut app).unwrap();
+        assert_eq!(definitions(app.session.font().unwrap())[0].color, [0.123, 0.5, 0.7, 1.0]);
+
+        let shown = form::open_command(&mut app, &open).unwrap();
+        let mut list = shown["fields"][0]["value"].clone();
+        list[0]["color"] = json!("#000000FF");
+        form::set(&mut app, "statuses", &list).unwrap();
+        form::confirm(&mut app).unwrap();
+        assert_eq!(definitions(app.session.font().unwrap())[0].color, [0.0, 0.0, 0.0, 1.0]);
     }
 
     /// A list the command refuses keeps the dialog open and the font as it was.
