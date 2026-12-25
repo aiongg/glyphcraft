@@ -246,8 +246,10 @@ pub fn input(app: &mut GlyphCraftApp, input: BitmapInput) -> Result<(), String> 
         BitmapInput::Press { at, alt } => press(app, at, alt),
         BitmapInput::Move(at) => moved(app, at),
         BitmapInput::Release(at) => {
-            // The release ends the stroke, also when its last step is refused.
-            if let Err(error) = moved(app, at) {
+            // The release ends the stroke, also when its last step is refused: the one it brings, or the one that
+            // brought the pointer here, so the preview is asked for once more.
+            let shown = moved(app, at).and_then(|()| if app.session.interaction().is_some() { preview_stroke(app) } else { Ok(()) });
+            if let Err(error) = shown {
                 cancel_stroke(app);
                 return Err(error);
             }
@@ -342,8 +344,14 @@ fn moved(app: &mut GlyphCraftApp, at: [f64; 2]) -> Result<(), String> {
     if after == before {
         return Ok(());
     }
+    preview_stroke(app)
+}
+
+/// Previews the stroke as it is.
+fn preview_stroke(app: &mut GlyphCraftApp) -> Result<(), String> {
+    let Some((stroke, glyph, strike)) = app.view.bitmap_editor.stroke.as_ref() else { return Ok(()) };
     // A shift back to where it started previews the bitmap as it was.
-    let result = match after {
+    let result = match stroke.params(glyph, strike_param(*strike)) {
         Some(params) => app.session.preview("bitmap.setPixels", &params),
         None => {
             let (x, y) = stroke.origin();
