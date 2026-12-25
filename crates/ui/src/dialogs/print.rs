@@ -1240,11 +1240,21 @@ mod tests {
         assert!(!app.printing.open && app.printing.pages.is_none() && app.printing.making.is_none());
     }
 
-    /// Why there are no pages is for whom they were to be made.
+    /// How the pages came out is for whom they were made: a request is told the same of the person's whether there are some or
+    /// not.
     #[test]
-    fn why_the_persons_pages_failed_is_not_told_to_a_request() {
+    fn how_the_persons_pages_came_out_is_not_told_to_a_request() {
         let request = Scope::request(file_access::AutomationRoots::new(Some(&std::env::temp_dir()), None).unwrap());
         let mut app = app_with_pages();
+        let shown = |app: &GlyphCraftApp| {
+            let mut state = Map::new();
+            request.run(|| inspect(app, &mut state));
+            state["print"].clone()
+        };
+        let good = shown(&app);
+        execute(&mut app, json!({"master": "No such master"})).unwrap();
+        assert_eq!(shown(&app), good);
+        assert_eq!((&good["open"], &good["pages"], &good["making"]), (&json!(true), &Value::Null, &Value::Null), "{good}");
         for (whose, hidden) in [(Scope::PERSON, true), (request.clone(), false)] {
             whose.run(|| execute(&mut app, json!({"master": "No such master"}))).unwrap();
             let told = |asks: &Scope| {

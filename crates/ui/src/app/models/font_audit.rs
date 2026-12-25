@@ -327,7 +327,8 @@ pub fn project(model: &mut Tracked<FontAuditModel>, kept: &mut Kept, cx: &mut Pr
             "files"
         } else if now.is_none() {
             "inactive"
-        } else if now != Some((run.revision, run.includes)) {
+        } else if now.is_some_and(|(revision, includes)| revision != run.revision || (run.reader.is_free() && includes != run.includes)) {
+            // A run made for a confined request has its own number for the included files. Fix and Ignore run it again first.
             "changed"
         } else {
             ""

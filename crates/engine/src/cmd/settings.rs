@@ -52,7 +52,8 @@ pub fn specs() -> Vec<CommandSpec> {
             "{} every preference as TOML text: a [settings] table with one quoted id per line, and a comment above each saying what it takes and its default. The ids other commands write are left out → {text}",
             always,
             export_text
-        ),
+        )
+        .own_text(const { &["text"] }),
         cmd!(
             "settings.importText",
             "Import Settings from Text",

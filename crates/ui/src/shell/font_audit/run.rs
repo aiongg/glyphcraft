@@ -1,6 +1,6 @@
 //! The result document the Font Audit panel lists, and how its filters list it.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 
 use craft::ui::contract::PlainData;
 use glyphcraft_engine::file_access::Reader;
@@ -190,6 +190,12 @@ impl Item {
         })
     }
 
+    /// What the result says and of what, without its id, which is its position in the run.
+    fn says(&self) -> (&str, &str, String) {
+        let part = |key: &str| self.raw.get(key).map(Value::to_string).unwrap_or_default();
+        (&self.check, &self.message, part("location") + &part("data"))
+    }
+
     /// The glyph, else the table, else the font: the place column.
     pub fn place(&self) -> String {
         self.glyph.clone().or_else(|| self.table.clone()).unwrap_or_else(|| "font".into())
@@ -323,6 +329,16 @@ impl Run {
 
     pub fn item(&self, id: &str) -> Option<&Item> {
         self.items.get(*self.index.get(id)?)
+    }
+
+    /// The id in `new`, another run of the same audit, of each result here that it gives too, by the id here. Results that
+    /// say the same are paired in their order.
+    pub fn ids_in(&self, new: &Run) -> HashMap<&str, String> {
+        let mut there: HashMap<_, VecDeque<&str>> = HashMap::with_capacity(new.items.len());
+        for item in &new.items {
+            there.entry(item.says()).or_default().push_back(&item.id);
+        }
+        self.items.iter().filter_map(|item| Some((item.id.as_str(), there.get_mut(&item.says())?.pop_front()?.to_string()))).collect()
     }
 
     fn group_of(&self, item: &Item) -> &str {

@@ -175,13 +175,17 @@ read_to_string, read_dir}`, writes through `glyphcraft_format::output`. `Scope` 
 (`Scope::PERSON`) or a request (`Scope::request(roots)`); a host that forwards an agent's requests runs each one in the
 request's scope, and hands `file_access::scope()` to work that runs later or on another thread.
 
-An answer to a confined request may tell nothing of a file outside. A host that carries requests keeps to three rules:
+An answer to a confined request may tell nothing of a file outside. A host that carries requests keeps to these rules:
 
 - Every answer and every error passes through `file_access::tell(command, result)`, and a progress message through
   `told_error`. They leave out the paths outside the roots. They cannot know what else tells of a file, such as that it
   exists or has changed: whatever finds that out asks `file_access::may_tell(path)` first.
+- They cut the font's own texts too, unless the command names the reply's values that hold them (`CommandSpec::own_text`).
+  A command that gives back a text it can also be given needs that mark. One that hands on the answers of other commands
+  passes each through `told` with that command's id, and marks the value that holds them.
 - What is kept for a later look knows for whom it was made: a build in a `PerReader`, which gives each reader their own,
-  and a text beside its `Reader`, shown through `as_told`. `Reader::here()` is the one the thread works for.
+  and a text beside its `Reader`, shown through `as_told`. `Reader::here()` is the one the thread works for. Where
+  `Reader::tells_here()` says no, the whole answer has one shape: a count, a kind or whether there is an error tells too.
 - What the host works out to show the person runs in `Scope::PERSON`, also right after a request.
 
 Details: the module's documentation and `docs/mcp.md` § Confining file access.

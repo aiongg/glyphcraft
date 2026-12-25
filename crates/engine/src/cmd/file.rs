@@ -511,7 +511,11 @@ fn write_document(
     let changed = changed_since_read(doc, &path);
     if matches!(force, Force::No | Force::Path) && changed {
         let why = if doc.recovered { " or holds something else than this recovered document" } else { "" };
-        let what = format!("{} changed on disk since it was opened{why}", path.display());
+        let what = if doc.tells_of_files() {
+            format!("{} changed on disk since it was opened{why}", path.display())
+        } else {
+            format!("{} may have changed on disk: some of this font's files lie where this session is told nothing", path.display())
+        };
         return Err(p.bad(format!("{what}; save elsewhere, or pass force: true to overwrite")));
     }
     let mut layer_report = None;

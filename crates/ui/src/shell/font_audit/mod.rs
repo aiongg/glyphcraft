@@ -15,10 +15,11 @@
 //! | `audit.editProfile`, `audit.closeProfileDialog` | the Audit Profile dialog (`profile.rs`) |
 //!
 //! The panel keeps the result document of its last run ([`run::Run`]). The engine keeps the last run of each open
-//! document too, and its result ids are what `audit.fix` and `audit.ignoreIssue` take. Live audit and agents can
-//! replace the engine's run, so before a fix or an ignore the panel compares the two by their run ids and, when they
-//! differ, runs its own parameters again first: on an unchanged font that gives the same ids. A fix of the kept run
-//! names its run id, so the engine refuses it when another run replaced that one in between.
+//! document too, one for each reader, and its result ids are what `audit.fix` and `audit.ignoreIssue` take. Live audit
+//! can replace the engine's run, and a run an agent asked for is not kept for the person. So before a fix or an ignore the
+//! panel compares the two by their run ids and, when they differ, runs its own parameters again first and finds the chosen
+//! results in the new run by what they say ([`settle`]): ids are positions, and can name other results there. The fix
+//! names the run id, so the engine refuses it when another run replaced that one in between.
 //!
 //! A run in steps runs on the UI thread, one `audit.step` per frame ([`logic`]), so it works the same on the web.
 
@@ -138,7 +139,7 @@ const COMMANDS: &[UiCommand] = &[
         label: "Fix Audit Results",
         menu: &[],
         shortcut: None,
-        params: "{results?: [result id] (default the selected results that have a fix), safeOnly?: bool = false, preview?: bool (the results and safeOnly of the fix preview: Apply)} runs audit.fix on those results of the panel's run, then runs the audit again. When the engine's kept run is no longer the panel's, the panel's parameters run again first",
+        params: "{results?: [result id] (default the selected results that have a fix), safeOnly?: bool = false, preview?: bool (the results and safeOnly of the fix preview: Apply)} runs audit.fix on those results of the panel's run, then runs the audit again. When the engine's kept run is not the panel's, the panel's parameters run again first; refused when a chosen result is not in the new run",
     },
     UiCommand {
         id: "audit.panel.ignore",
@@ -684,6 +685,7 @@ fn preview_fix(app: &mut GlyphCraftApp, p: &Map<String, Value>) -> Result<(), St
         return Err("no selected result has a fix".into());
     }
     bring_font(app, &run)?;
+    let (run, ids) = settle(app, run, ids)?;
     let mut fix = Map::new();
     fix.insert("results".into(), json!(ids));
     fix.insert("safeOnly".into(), json!(safe_only));
@@ -765,6 +767,24 @@ fn again(app: &mut GlyphCraftApp) -> Result<(), String> {
     panel_run(app, &Map::from_iter([("again".to_string(), json!(true))]))
 }
 
+/// `run` and `ids` as the engine keeps them for whoever acts. Where it keeps another run, the panel's parameters run again
+/// and each result is found in the new run by what it says. The panel's selection moves along. Refused when one of `ids`
+/// is not there any more: the new run is listed, to choose from again.
+fn settle(app: &mut GlyphCraftApp, run: Arc<Run>, ids: Vec<String>) -> Result<(Arc<Run>, Vec<String>), String> {
+    if kept_matches(app, &run, &ids) {
+        return Ok((run, ids));
+    }
+    let (selected, current) = (app.view.font_audit.selected.clone(), app.view.font_audit.current.clone());
+    again(app)?;
+    let new = kept_run(app)?;
+    let moved = run.ids_in(&new);
+    let st = &mut app.view.font_audit;
+    st.selected = selected.iter().filter_map(|id| moved.get(id.as_str()).cloned()).collect();
+    st.current = current.and_then(|id| moved.get(id.as_str()).cloned());
+    let ids = ids.iter().map(|id| moved.get(id.as_str()).cloned()).collect::<Option<Vec<String>>>();
+    Ok((new, ids.ok_or("the audit ran again and no longer gives every chosen result: choose from the new results")?))
+}
+
 /// `steps` as one engine command: the command itself when there is one step, else a `command.batch`.
 fn one_step(label: &str, mut steps: Vec<(&'static str, Value)>) -> Option<Msg> {
     if steps.len() <= 1 {
@@ -794,16 +814,13 @@ fn fix(app: &mut GlyphCraftApp, p: &Map<String, Value>) -> Result<(), String> {
         return Err("no selected result has a fix".into());
     }
     bring_font(app, &run)?;
+    let (run, ids) = settle(app, run, ids)?;
     let mut params = Map::new();
     params.insert("results".into(), json!(ids));
     params.insert("safeOnly".into(), json!(safe_only));
-    if kept_matches(app, &run, &ids) {
-        // Naming the run makes the fix refuse when another run replaced it in between.
-        if let Some(id) = &run.run_id {
-            params.insert("runId".into(), json!(id));
-        }
-    } else {
-        again(app)?;
+    // Naming the run makes the fix refuse when another run replaced it in between.
+    if let Some(id) = &run.run_id {
+        params.insert("runId".into(), json!(id));
     }
     app.apply_msg(Msg::run("audit.fix", Value::Object(params)))?;
     again(app)
@@ -818,9 +835,7 @@ fn ignore(app: &mut GlyphCraftApp, p: &Map<String, Value>) -> Result<(), String>
     let reason = string(p, "reason")?.unwrap_or_else(|| app.view.font_audit.reason.clone());
     let reason: String = reason.trim().chars().take(MAX_TEXT).collect();
     bring_font(app, &run)?;
-    if !kept_matches(app, &run, &ids) {
-        again(app)?;
-    }
+    let (_, ids) = settle(app, run, ids)?;
     let steps = ids
         .into_iter()
         .map(|id| {

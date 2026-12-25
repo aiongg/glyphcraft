@@ -497,9 +497,18 @@ fn a_failure_of_the_persons_is_not_told_to_a_request() {
     t.frames(12);
     let whole = told(&mut t);
     assert!(whole.len() >= 3 && whole.iter().all(|text| text.contains("private")), "without roots: {whole:?}");
+    // A command of theirs that succeeds, and a failure that is no command's.
+    t.app.sent.push(Msg::run("glyph.newGlyph", json!({"name": "theirs"})));
+    t.frames(3);
+    t.app.control.events.error("/private/x.fea is locked");
     folders.confine(&mut t);
     let confined = told(&mut t);
-    assert_eq!(confined, vec![super::TO_THE_PERSON.to_string(); whole.len()]);
+    assert!(!confined.is_empty() && confined.iter().all(|text| text.is_empty() || text == super::TO_THE_PERSON), "{confined:?}");
+    let events = t.ok("events.list", json!({}))["events"].clone();
+    let commands: Vec<&Value> = events.as_array().unwrap().iter().filter(|e| e["kind"] == "command").collect();
+    let ran = |id: &str| commands.iter().any(|e| e["command"] == id);
+    assert!(ran("file.saveAs") && ran("glyph.newGlyph"), "{events}");
+    assert!(commands.iter().all(|e| e.get("ok").is_none() && e.get("error").is_none()), "nor which of the two failed: {events}");
 }
 
 /// Every method, asked after the person used files outside, in the engine and in the windows, some without success: no
@@ -584,8 +593,8 @@ fn a_failure_of_an_answer_is_for_whom_pressed_its_button() {
         assert!(said.contains("was not saved"), "{said}");
         assert!(!t.app.closing.is_open());
         let events = t.ok("events.list", json!({}))["events"].clone();
-        let failed: Vec<&str> = events.as_array().unwrap().iter().filter_map(|e| e["error"].as_str()).collect();
-        assert!(failed.len() >= 2 && failed.iter().all(|error| (*error == super::TO_THE_PERSON) == hidden), "{events}");
+        let failed = events.as_array().unwrap().iter().filter(|e| e["error"].is_string() || e["ok"] == false).count();
+        assert!(if hidden { failed == 0 } else { failed >= 2 }, "{events}");
         let status = t.ok("ui.inspect", json!({}))["status"].clone();
         let own = request.run(|| glyphcraft_engine::file_access::told_error(said));
         assert_eq!(status, if hidden { json!(super::TO_THE_PERSON) } else { json!(own) });

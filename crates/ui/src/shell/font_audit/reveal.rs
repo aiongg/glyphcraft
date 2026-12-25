@@ -20,7 +20,8 @@ fn run(app: &mut GlyphCraftApp, id: &str, params: Value) -> Result<(), String> {
     app.apply_msg(GlyphCraftApp::route(CommandRef::with_params(id, params)))
 }
 
-/// The panel's run: its own, else the document's last `audit.run`, which becomes the panel's.
+/// The panel's run: its own, else the document's last `audit.run`, which becomes the panel's unless the panel lists
+/// somebody else's.
 fn ensure_run(app: &mut GlyphCraftApp) -> Result<Arc<Run>, String> {
     if let Some(run) = told_run(&app.view.font_audit) {
         return Ok(Arc::clone(run));
@@ -37,8 +38,16 @@ fn ensure_run(app: &mut GlyphCraftApp) -> Result<Arc<Run>, String> {
     params.insert("includeIgnored".into(), json!(true));
     let checks = check_catalogue(app);
     let run = Arc::new(Run::read(report, doc, "font".into(), Value::Object(params), true, checks));
-    app.view.font_audit.run = Some(Arc::clone(&run));
+    if !lists_somebody_elses(app) {
+        app.view.font_audit.run = Some(Arc::clone(&run));
+    }
     Ok(run)
+}
+
+/// Whether the panel lists a run whoever acts may not be told of. It stays, with what is selected in it.
+fn lists_somebody_elses(app: &GlyphCraftApp) -> bool {
+    let st = &app.view.font_audit;
+    st.run.is_some() && told_run(st).is_none()
 }
 
 /// The Font Info tab that holds `field` (`master.…`, `instance.…`, `font.…`).
@@ -157,9 +166,11 @@ pub fn reveal(app: &mut GlyphCraftApp, p: &Map<String, Value>, id: &str) -> Resu
         }
         _ => return Err("the result names no glyph and no Font Info field: its value is made when the font is compiled".into()),
     }
-    let st = &mut app.view.font_audit;
-    st.current = Some(id.to_string());
-    st.selected = vec![id.to_string()];
+    if !lists_somebody_elses(app) {
+        let st = &mut app.view.font_audit;
+        st.current = Some(id.to_string());
+        st.selected = vec![id.to_string()];
+    }
     Ok(())
 }
 
@@ -178,6 +189,9 @@ pub fn step(app: &mut GlyphCraftApp, p: &Map<String, Value>, forward: bool) -> R
         Some("glyph") => true,
         Some(other) => return Err(format!("`scope` must be \"font\" or \"glyph\", got \"{}\"", quoted(other))),
     };
+    if lists_somebody_elses(app) {
+        return Err("the Font Audit panel lists a run of somebody else: run audit.panel.run, or name a result to audit.revealIssue".into());
+    }
     let run = ensure_run(app)?;
     let glyph = current_glyph(app);
     let listed = super::run::listing(&run, &app.view.font_audit.filter, glyph.as_deref());

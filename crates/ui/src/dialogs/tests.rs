@@ -148,23 +148,38 @@ fn number_fields_follow_the_field_rules() {
     assert!(font(&app).same_as(&direct(params.take())));
 }
 
-/// Why the person's preview failed may name files outside the roots; a request's own failure it is told.
+/// A dialog the person opened, or changed after a request did, is theirs: a request reads none of its values, changes
+/// nothing in it and does not confirm it. It may cancel it.
 #[test]
-fn why_the_persons_dialog_failed_is_not_told_to_a_request() {
+fn a_request_works_on_its_own_dialog_only() {
     use glyphcraft_engine::file_access::{AutomationRoots, Scope};
-    let mut app = square_app();
-    open_round_corners(&mut app);
     let request = Scope::request(AutomationRoots::new(Some(&std::env::temp_dir()), None).unwrap());
-    for (whose, hidden) in [(Scope::PERSON, true), (request.clone(), false)] {
-        whose.run(|| app.dialogs.open.as_mut().unwrap().fail(Some("/private/x.fea is locked".into())));
-        let mut told = |asks: &Scope| {
-            asks.run(|| [call(&mut app, "ui.dialog.inspect", json!({}))["error"].to_string(), fails(&mut app, "ui.dialog.confirm", json!({}))])
-        };
-        assert!(told(&Scope::PERSON).iter().all(|text| text.contains("/private/x.fea")));
-        for text in told(&request) {
-            assert_eq!((text.contains("/private/x.fea"), text.contains(control::TO_THE_PERSON)), (!hidden, hidden), "{text}");
-        }
+    let set = |app: &mut GlyphCraftApp, value: f64| control::dispatch(app, "ui.dialog.set", &json!({"field": "radius", "value": value}));
+
+    let mut app = square_app();
+    request.run(|| open_round_corners(&mut app));
+    request.run(|| set(&mut app, 21.0)).unwrap();
+    assert!(request.run(|| call(&mut app, "ui.dialog.inspect", json!({}))).to_string().contains("21"), "its own");
+
+    set(&mut app, 37.0).unwrap();
+    let before = font(&app);
+    let steps = undo_steps(&app);
+    let shown = request.run(|| call(&mut app, "ui.dialog.inspect", json!({})));
+    assert_eq!((&shown["open"], &shown["fields"], &shown["params"]), (&json!(true), &json!([]), &Value::Null), "{shown}");
+    assert!(!shown.to_string().contains("37"), "{shown}");
+    for (method, params) in
+        [("ui.dialog.set", json!({"field": "radius", "value": 5})), ("ui.dialog.confirm", json!({})), ("ui.dialog.click", json!({"id": "ok"}))]
+    {
+        let why = request.run(|| fails(&mut app, method, params));
+        assert!(why.contains("the person's"), "{method}: {why}");
     }
+    let pressed = request.run(|| call(&mut app, "ui.dialog.key", json!({"key": "Return"})));
+    assert!(pressed["open"] == true && pressed["error"].as_str().is_some_and(|why| why.contains("the person's")), "{pressed}");
+    assert_eq!(request.run(|| call(&mut app, "ui.dialog.text", json!({"text": "5"})))["field"], false);
+    assert!(call(&mut app, "ui.dialog.inspect", json!({})).to_string().contains("37"), "the person's value stands");
+    assert!(font(&app).same_as(&before) && undo_steps(&app) == steps, "nothing ran");
+    request.run(|| call(&mut app, "ui.dialog.cancel", json!({})));
+    assert_eq!(call(&mut app, "ui.dialog.inspect", json!({}))["open"], false);
 }
 
 #[test]
