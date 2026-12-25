@@ -385,8 +385,11 @@ There the pass writes what keeps the rules that stay acting as they did:
   lookup and the lines of `aalt` that name the feature. Its class and anchor definitions stay, since later code
   may use them, and so do the `script`, `language` and `lookupflag` statements of a lookup block in a feature,
   which hold for the rules behind the block.
-- A contextual rule that only called such lookups becomes an `ignore` rule. The patterns of an `except`
-  rule that goes stay.
+- A contextual rule that only called such lookups becomes an `ignore` rule, for substitutions and for positions. So
+  does a contextual substitution that loses its result and nothing else (`sub a' b by a.sc;` becomes
+  `ignore sub a' b;`). Where only some glyphs of a class lose theirs, an `ignore` rule for those stands behind it.
+  A reverse chaining rule replaces such a glyph by itself. A positioning rule has no other result to lose: without
+  its marks it lacks a place in its sequence, and goes. The patterns of an `except` rule that goes stay.
 - `lookupflag` with a mark class or filtering set that has no glyph left becomes `IgnoreMarks`,
   which skips the same marks.
 - The compiler puts neighboring rules of one type and with one set of flags into one lookup, of which only one
@@ -404,7 +407,11 @@ There the pass writes what keeps the rules that stay acting as they did:
 - A script or language has a record only by a feature with rules for it. When the last one goes, and text of
   it would get the features of the default language or script, an `ignore` rule of `.notdef` stays in its place,
   with the feature block around it (`records.rs`). What `# Automatic Code` or an included file adds is not
-  known there, so the rule may be written without need.
+  known there, so the rule may be written without need. In the source it goes into an entry written by hand: an
+  automatic entry is written anew, so none is relied on to keep the record either. A language that only automatic
+  entries had rules for loses its record with them.
+- Remove Glyph reads the entries that are on without those that are off, as a compile does. What an entry that is
+  off loses is worked out with all of them.
 
 In rewritten text a name that no glyph has and classes of different sizes in a substitution that replaces one for
 one, counted with the missing glyphs, stay errors, and a statement that cannot be read stays with its block. A rule

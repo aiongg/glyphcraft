@@ -2,6 +2,7 @@
 //! What the text of the code loses without some glyphs is what the same code compiles to without those rules.
 //! `cut_tests.rs` has what a font's tables lose.
 
+use std::collections::HashSet;
 use std::sync::OnceLock;
 
 use crate::*;
@@ -66,11 +67,11 @@ fn code_loses_what_needs_a_missing_glyph_and_nothing_else() {
             &[],
         ),
         ("feature akhn { sub ka-deva by a; sub a by c; } akhn;", "feature akhn { sub a by c; } akhn;", &["sub ka-deva by a;"]),
-        // Without its rule `except` still keeps the later ones from applying; without its patterns the rule stays one
-        // in context.
+        // Without its rule `except` still keeps the later ones from applying, and the rule does so without its
+        // result; without its patterns the rule stays one in context.
         (
             "feature calt { except a b sub b by b.sc; sub b' by c; } calt;",
-            "feature calt { ignore sub a' b; sub b' by c; } calt;",
+            "feature calt { ignore sub a' b; ignore sub b'; sub b' by c; } calt;",
             &["sub b by b.sc;"],
         ),
         ("feature calt { sub c by a; except b.sc a sub a by b; } calt;", "feature calt { sub c by a; sub a' by b; } calt;", &[]),
@@ -92,8 +93,14 @@ fn rules_stay_in_the_lookups_they_were_in() {
     let cases: &[(&str, &str, &[&str])] = &[
         // A rule of another type, in both tables.
         (
-            "feature ccmp { sub f i by a; sub b' c by b.sc; sub a c by c.sc; } ccmp;",
+            "feature ccmp { sub f i by a; sub b.sc' c by b; sub a c by c.sc; } ccmp;",
             "feature ccmp { lookup x { sub f i by a; } x; lookup y { sub a c by c.sc; } y; } ccmp;",
+            &["sub b.sc' c by b;"],
+        ),
+        // One that loses its result alone still stands between them.
+        (
+            "feature ccmp { sub f i by a; sub b' c by b.sc; sub a c by c.sc; } ccmp;",
+            "feature ccmp { sub f i by a; ignore sub b' c; sub a c by c.sc; } ccmp;",
             &["sub b' c by b.sc;"],
         ),
         (
@@ -234,7 +241,8 @@ fn lookups_are_kept_apart_in_the_source() {
     let ends = |code: &str, lookup_per_rule_type: bool| {
         let mut files = VirtualFiles::new("features.fea", code).unwrap();
         files.insert("x.fea", "sub c by d;").unwrap();
-        let cut = left_out_rules(&files, order(), &Limits::default(), lookup_per_rule_type).unwrap_or_else(|d| panic!("{code}: {d:#?}"));
+        let cut =
+            left_out_rules(&files, order(), &Limits::default(), lookup_per_rule_type, &HashSet::new()).unwrap_or_else(|d| panic!("{code}: {d:#?}"));
         cut.edits.iter().flat_map(|(_, edits)| edits).filter(|(_, with)| with.contains("lookup_end_") || with.contains("ignore")).count()
     };
     let body = "sub a by b; sub f i by f_i; sub b by c;";
@@ -247,8 +255,8 @@ fn lookups_are_kept_apart_in_the_source() {
         assert_eq!((ends(code, true), ends(code, false)), (*count, 0), "{code}");
     }
     for (body, count) in [
-        ("sub a by b; sub b' c by b.sc; include(x.fea); sub b by c;", 1),
-        ("sub a by b; include(x.fea); sub b' c by b.sc; sub b by c;", 1),
+        ("sub a by b; sub b.sc' c by b; include(x.fea); sub b by c;", 1),
+        ("sub a by b; include(x.fea); sub b.sc' c by b; sub b by c;", 1),
         ("sub a by b; include(x.fea); sub b by b.sc; sub b by c;", 0),
         ("sub a by b; include(x.fea); sub b by c;", 0),
         ("lookup l { sub a by b; ignore sub b.sc' c; include(x.fea); sub b by c; } l;", 1),
@@ -330,7 +338,7 @@ fn what_is_written_stays_within_the_limits() {
     let code = format!("@x = [{}];\n@y = [{}];\nfeature ss01 {{\n{rules}}} ss01;", names('x', 100).join(" "), names('y', 100).join(" "));
     let files = VirtualFiles::new("features.fea", &code).unwrap();
     let cut = |limits: Limits| {
-        left_out_rules(&files, &order, &limits, false)
+        left_out_rules(&files, &order, &limits, false, &HashSet::new())
             .map(|cut| cut.edits.iter().flat_map(|(_, edits)| edits).map(|(_, with)| with.len()).sum::<usize>())
     };
     let few = cut(Limits { class_members: 1_000, ..Limits::NATIVE }).unwrap_err();
@@ -377,7 +385,7 @@ fn a_feature_left_out_whole_still_counts_as_written() {
 fn a_language_keeps_the_record_its_text_is_shaped_with() {
     let written = |code: &str| {
         let files = VirtualFiles::new("features.fea", code).unwrap();
-        let cut = left_out_rules(&files, order(), &Limits::default(), false).unwrap_or_else(|d| panic!("{code}: {d:#?}"));
+        let cut = left_out_rules(&files, order(), &Limits::default(), false, &HashSet::new()).unwrap_or_else(|d| panic!("{code}: {d:#?}"));
         let mut out = String::new();
         let mut from = 0;
         for (range, with) in cut.edits.iter().flat_map(|(_, edits)| edits) {
@@ -414,4 +422,61 @@ fn a_language_keeps_the_record_its_text_is_shaped_with() {
     ] {
         assert_eq!(written(&format!("{liga} {code}")), format!("{liga} {want}").trim_end(), "{code}");
     }
+}
+
+/// A contextual rule that loses only its result still keeps the later rules of its lookup from the glyphs in its context.
+#[test]
+fn a_contextual_rule_without_its_result_still_stops_others() {
+    let cases = [
+        ("sub a' b by b.sc;", "ignore sub a' b;"),
+        ("sub c f' i' a by f_i;", "ignore sub c f' i' a;"),
+        ("sub a' b by c b.sc;", "ignore sub a' b;"),
+        ("sub a' [b b.sc] from [b.sc f_i];", "ignore sub a' [b];"),
+        ("sub [a b]' c by b.sc;", "ignore sub [a b]' c;"),
+        ("substitute \\a' b by b.sc;", "ignore substitute \\a' b;"),
+        // Some glyphs of a class, by name or in place, beside others in the context.
+        ("sub [a b]' c by [a.sc b.sc];", "sub [a]' c by [a.sc]; ignore sub b' c;"),
+        (
+            "@l = [a b c]; @s = [b.sc b.sc c.sc]; sub @l [d b.sc @l] @l' by @s;",
+            "@l = [a b c]; @s = [c.sc]; sub @l [d @l] [c]' by [c.sc]; ignore sub @l [d @l] [a b]';",
+        ),
+        ("sub [b.sc a]' c by [a b.sc];", "ignore sub [a]' c;"),
+        // Without a place it could never apply.
+        ("sub b.sc' c by b.sc;", ""),
+        ("sub a' b.sc by b.sc;", ""),
+        // `except` marks the glyphs of its rule.
+        ("except a c sub a c by b.sc;", "ignore sub a' c; ignore sub a' c';"),
+        ("except b.sc c sub [a b] by [a.sc b.sc];", "sub [a]' by [a.sc]; ignore sub b';"),
+        // A reverse rule leaves the glyph as it is.
+        ("rsub a' b by b.sc;", "rsub a' b by a;"),
+        ("rsub [a b]' [b b.sc] by b.sc;", "rsub [a b]' [b] by [a b];"),
+        ("rsub [a b b.sc]' b by [a.sc b.sc c];", "rsub [a b]' b by [a.sc b];"),
+        ("rsub a' b.sc by b.sc;", ""),
+    ];
+    for (code, same_as) in cases {
+        // Another rule keeps the feature, and is of the lookup.
+        let after = if code.contains("rsub") { "rsub [a b]' by c;" } else { "sub [a b f]' by c;" };
+        let gsub = |code: &str| {
+            let code = format!("feature calt {{ {code} {after} }} calt;");
+            compiled(&code).unwrap_or_else(|d| panic!("{code}: {d:#?}")).gsub
+        };
+        assert_eq!(gsub(code), gsub(same_as), "{code}");
+    }
+}
+
+/// Rules in files that are written anew neither keep a language's record nor are written to keep it.
+#[test]
+fn a_file_written_anew_keeps_no_record() {
+    let own = "script latn;\nlanguage TRK;\n";
+    let mut files = VirtualFiles::new("features.fea", "include(auto.fea);\ninclude(hand.fea);").unwrap();
+    let auto =
+        format!("languagesystem latn dflt;\nfeature liga {{ sub a c by d; }} liga;\nfeature locl {{ {own}sub a by b.sc;\nsub f by i; }} locl;");
+    files.insert("auto.fea", &auto).unwrap();
+    files.insert("hand.fea", &format!("feature ss01 {{ {own}sub b by b.sc; }} ss01;")).unwrap();
+    let kept = |remade: &[&str]| {
+        let cut = left_out_rules(&files, order(), &Limits::default(), false, &remade.iter().copied().collect()).unwrap();
+        cut.edits.into_iter().filter(|(_, edits)| edits.iter().any(|(_, with)| with.contains("ignore"))).map(|(path, _)| path).collect::<Vec<_>>()
+    };
+    assert_eq!(kept(&[]), Vec::<String>::new());
+    assert_eq!(kept(&["auto.fea"]), ["hand.fea"]);
 }
