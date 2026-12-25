@@ -650,8 +650,8 @@ impl Place for Weights {
     }
 
     /// `view`: a list, or the view of one glyph or of a word. `problems`: the names of glyphs, for a list of problems with only
-    /// their rows. `master`: the layer id of the drawing to select, whose list comes to the front in the lists. `node`: a node of the glyph that gets a ring, by its place
-    /// `at` where every axis stands at `location`.
+    /// their rows. `master`: the layer id of the drawing to select; in the lists, that of the masters comes to the front. `node`:
+    /// a node of the glyph that gets a ring, by its place `at` where every axis stands at `location`.
     fn open(&mut self, at: &Value, cx: &mut PlaceCx<'_>) {
         match at.get("view").and_then(Value::as_str) {
             Some("letter") => self.mode = Mode::Letter,
