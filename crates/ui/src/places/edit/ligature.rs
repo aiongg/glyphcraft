@@ -239,9 +239,43 @@ impl Canvas {
         [next.and_then(|l| with(held.items.start..l.items.end)), previous.and_then(|l| with(l.items.start..held.items.end))]
     }
 
+    /// The held letter among those of its line, in the order one reads, without the marks on letters. One the font lacks has an
+    /// empty name.
+    pub fn held_among(&self) -> Option<(Vec<Arc<str>>, usize)> {
+        let (line, held) = self.held()?;
+        let mut some: Vec<&Letter> = line.letters.iter().filter(|l| l.on.is_none() && !l.is_around()).collect();
+        if held.to_left {
+            some.reverse();
+        }
+        some.sort_by_key(|l| l.items.start);
+        let at = some.iter().position(|l| std::ptr::eq(*l, held))?;
+        Some((some.iter().map(|l| Arc::clone(&l.name)).collect(), at))
+    }
+
+    /// The text and the line of the held letter.
+    pub fn held_row(&self) -> Option<(TextId, usize)> {
+        self.held().map(|(line, _)| (line.text, line.row))
+    }
+
+    /// The features of a line of a text.
+    pub fn features_of(&self, (text, row): (TextId, usize)) -> &[String] {
+        self.stack.get(text).map_or(&[], |text| text.features_of(row))
+    }
+
     /// Gives a line other features. What one has in hand stays where it is on the screen.
     pub fn set_features(&mut self, id: TextId, row: usize, features: Vec<String>) {
         self.look(id, |text| text.set_features_of(row, features));
+    }
+
+    /// A ligature that was put at the place `item` of a text has its feature on in that line.
+    pub(super) fn brings(&mut self, id: TextId, item: usize, name: &str, cx: &mut PlaceCx<'_>) {
+        let reply = cx.query("glyph.ligature", &json!({ "glyph": name })).unwrap_or_default();
+        let Some(tag) = reply.get("ligature").and_then(|it| it.get("feature")).and_then(Value::as_str) else { return };
+        let Some(row) = self.stack.get(id).map(|text| text.row_of(item)) else { return };
+        let now = self.features_of((id, row)).to_vec();
+        if !is_on(&now, tag) {
+            self.set_features(id, row, with(&now, tag, true));
+        }
     }
 
     /// Switches `tag` on in the line of the held letter.

@@ -619,7 +619,8 @@ fn set_feature(s: &mut Session, v: &Value) -> Result<Value> {
     if from.as_deref() == Some(to) {
         return Ok(json!({"glyph": was, "was": was, "letters": letters, "feature": to, "from": from, "off": off(to)}));
     }
-    if let Some(why) = found.iter().find_map(|f| f.why.clone()).or_else(|| turned_off(s.font()?, to)) {
+    let refused = turned_off(s.font()?, to);
+    if let Some(why) = found.iter().find_map(|f| f.why.clone()).or(refused) {
         return Err(p.bad(why));
     }
     // A name generated code reads as a ligature would put it back where it was.

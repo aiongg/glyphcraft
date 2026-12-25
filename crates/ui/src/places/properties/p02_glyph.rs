@@ -27,6 +27,7 @@ use egui::{Rect, Ui};
 use glyphcraft_model::{Glyph, Layer};
 use serde_json::{Value, json};
 
+use super::ligature::Ligature;
 use super::p28_groups::{Groups, Went, picture};
 use super::{Of, Thing};
 use crate::places::edit::Canvas;
@@ -270,6 +271,7 @@ pub(super) struct OneGlyph {
     parts: parts::Parts,
     pub(super) facts: facts::Facts,
     kin: kin::Kin,
+    ligature: Ligature,
 }
 
 impl OneGlyph {
@@ -294,8 +296,8 @@ impl OneGlyph {
         let paint = |ui: &Ui, rect: Rect| picture(ui, &view, ink, name, (rect, HEAD));
         what(ui, Kind::Paint(&paint), name, &code, Vec::new());
 
+        let mut way = self.ligature.of_glyph(ui, cx, name, of.canvas.as_deref_mut());
         self.spacing.section(ui, cx, &names, &to);
-        let mut way = None;
         match self.groups.section(ui, cx, &names) {
             Some(Went::Glyph(member)) => way = Some(Way::Member(Arc::clone(name), member)),
             Some(Went::Groups) => show_groups(of, name, cx),

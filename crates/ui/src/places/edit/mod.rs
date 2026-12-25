@@ -710,6 +710,7 @@ impl Canvas {
             let _ = text.replace(0..0, vec![new]);
         });
         self.stack.rest();
+        self.brings(id, 0, name, cx);
         self.hold(Spot { text: id, item: 0, nth: 0 }, cx);
         self.reveal_held();
         true
@@ -728,6 +729,7 @@ impl Canvas {
             let _ = text.replace(items, vec![new]);
         });
         self.stack.rest();
+        self.brings(spot.text, at, name, cx);
         Some(Spot { text: spot.text, item: at, nth: 0 })
     }
 
@@ -3473,6 +3475,8 @@ pub(crate) fn refused(cx: &mut PlaceCx<'_>, why: &str) -> String {
 mod axes_tests;
 #[cfg(test)]
 mod between_tests;
+#[cfg(test)]
+mod ligature_tests;
 #[cfg(test)]
 mod place_tests;
 #[cfg(test)]

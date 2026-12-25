@@ -9,6 +9,7 @@ use craft::ui::runtime::env::Env;
 use egui::Ui;
 use glyphcraft_model::axes;
 
+use super::ligature::Ligature;
 use super::{Of, Thing};
 use crate::places::PlaceCx;
 use crate::places::edit::Canvas;
@@ -89,6 +90,7 @@ pub struct Form {
     /// What the features do to letters, for the hints of their chips.
     effects: Effects,
     finder: Finder,
+    ligature: Ligature,
 }
 
 impl Form {
@@ -110,6 +112,12 @@ impl Form {
             }
             Some(_) => return canvas.remove_text(id, cx),
             None => {}
+        }
+        let selected = text.items.selection();
+        if let Ok(span) = canvas.span(&cx.view.doc, id, selected)
+            && let Some(way) = self.ligature.of_letters(ui, cx, &span, canvas)
+        {
+            return way.go(Some(canvas), cx);
         }
         measures(ui, &text, canvas, cx, &words);
         places(ui, id, canvas, cx, &words);
