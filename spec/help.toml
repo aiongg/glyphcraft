@@ -329,6 +329,7 @@
 "view.featureCodes" = "Switches the feature buttons between names and four-letter codes."
 "places.go" = "Shows a place, such as Edit or Proof, at a glyph or a page."
 "places.arrange" = "Arranges the places and panels of the window, or keeps the arrangement as a workspace under a name."
+"places.proofTemplate" = "Keeps the settings of Proof as a template, or applies or deletes one."
 "view.leftPane" = "Shows or hides the pane at the left."
 "view.rightPane" = "Shows or hides the pane at the right."
 "places.makeShape" = "Makes a corner shape, a stroke end or a component from the drawing you select in Edit, and links equal drawings of the glyph to it."
