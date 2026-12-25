@@ -106,6 +106,11 @@ impl Made {
         }
     }
 
+    /// The document it is a row of.
+    pub fn document(&self) -> u64 {
+        self.document
+    }
+
     /// Whether it is what [`Made::new`] makes of the same.
     pub fn is_of(&self, doc: &Doc, beside: &Beside, held: Option<&Held>) -> bool {
         let font = &doc.font;

@@ -9,7 +9,6 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use glyphcraft_engine::interp::Designspace;
-use glyphcraft_model::axes;
 
 use super::doc::{Doc, Made};
 use super::stand::{Stand, same};
@@ -46,11 +45,18 @@ impl Rows {
         if let Some(weight) = weight_at(&row, &stand) {
             return of(row, weight);
         }
-        let value = now.along.map_or(0.0, |along| axes::design_value(stand.values(), along));
-        let held = Held { value, master: stand.master().map(str::to_string) };
+        let held = Held { place: stand.values().to_vec(), master: stand.master().map(str::to_string) };
         let row = self.row(now, &beside, Some(&held), &space);
-        let weight = weight_at(&row, &stand).unwrap_or(row.start);
+        // Never another weight in its place: what is read and written would be of that one.
+        let weight = weight_at(&row, &stand).unwrap_or(row.weights.len());
         of(row, weight)
+    }
+
+    /// The window read the font `now`: what is of another font or of this one as it was before goes.
+    pub fn go_on(&self, now: &Rc<Doc>) {
+        let kept = &mut *self.kept.borrow_mut();
+        kept.docs.retain(|doc| doc.is_state_of(now));
+        kept.rows.retain(|made| made.document() == now.id);
     }
 
     fn row(&self, now: &Rc<Doc>, beside: &Beside, held: Option<&Held>, space: &impl Fn() -> Option<Arc<Designspace>>) -> Rc<Doc> {

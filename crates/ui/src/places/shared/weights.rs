@@ -29,8 +29,9 @@ pub type Beside = BTreeMap<String, f64>;
 /// A place that a row has in any case ([`of`]).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Held {
-    /// The design value on the axis the row runs along.
-    pub value: f64,
+    /// A design value for each axis of the font, inside those of its masters. The row stands there on the axes it does not run
+    /// along too: a font with two axes of one tag has places that no [`Beside`] can name.
+    pub place: Vec<f64>,
     /// The master one stands at. Of several at one spot the row shows this one. In a font without axes it is the place.
     pub master: Option<String>,
 }
@@ -226,7 +227,7 @@ pub fn moved(font: &Font, held: &Weight, axis: usize, v: f64) -> Weight {
 }
 
 /// The further axes of `font`, with the row at `beside`.
-fn scales(font: &Font, along: usize, home: &[f64], beside: &Beside) -> Vec<Scale> {
+fn scales(font: &Font, along: usize, home: &[f64], beside: &Beside, held: Option<&Held>) -> Vec<Scale> {
     let mut out = Vec::new();
     for (i, axis) in font.axes.iter().enumerate().filter(|(i, _)| *i != along) {
         let mut stops: Vec<f64> = font.masters.iter().map(|m| axes::design_value(&m.location, i)).collect();
@@ -234,7 +235,13 @@ fn scales(font: &Font, along: usize, home: &[f64], beside: &Beside) -> Vec<Scale
         stops.dedup_by(|a, b| (*a - *b).abs() < APART);
         let (Some(low), Some(high), Some(home)) = (stops.first().copied(), stops.last().copied(), home.get(i).copied()) else { continue };
         if stops.len() > 1 {
-            let at = beside.get(&axis.tag).copied().filter(|v| v.is_finite()).unwrap_or(home).clamp(low, high);
+            let at = held
+                .and_then(|held| held.place.get(i))
+                .or_else(|| beside.get(&axis.tag))
+                .copied()
+                .filter(|v| v.is_finite())
+                .unwrap_or(home)
+                .clamp(low, high);
             out.push(Scale { axis: i, tag: axis.tag.clone(), name: axis.name.clone(), at, home, stops, map: axes::mapping(font, i) });
         }
     }
@@ -262,7 +269,7 @@ pub fn of(font: &Font, designspace: Option<&Designspace>, beside: &Beside, held:
         return Row { weights: spread(list), names, start, along: None, passing: None, scales: Vec::new() };
     };
     let origin_at: Vec<f64> = (0..font.axes.len()).map(|i| axes::design_value(&origin.location, i)).collect();
-    let scales = scales(font, axis, &origin_at, beside);
+    let scales = scales(font, axis, &origin_at, beside, held);
     // Where the row stands.
     let mut home = origin_at.clone();
     for scale in &scales {
@@ -331,8 +338,9 @@ pub fn of(font: &Font, designspace: Option<&Designspace>, beside: &Beside, held:
         let name = number(axes::mapping(font, axis).to_user(v));
         list.push(Weight { name, location, drawn: None, along: 0.0, blend: Vec::new() });
     }
-    let stands = stands.or(held.filter(|held| hold(font, &mut list, (axis, &home), held)).map(|held| held.value));
-    let is_held = |w: &Weight| held.is_some_and(|held| w.location.get(axis).is_some_and(|v| (v - held.value).abs() < APART));
+    let stands = stands.or(held.and_then(|held| hold(font, &mut list, (axis, &home), held)));
+    let held = held.and_then(|held| held.place.get(axis)).copied();
+    let is_held = |w: &Weight| held.zip(w.location.get(axis)).is_some_and(|(held, v)| (v - held).abs() < APART);
     let at = |w: &Weight| w.location.get(axis).copied().unwrap_or_default();
     list.sort_by(|a, b| at(a).total_cmp(&at(b)));
     let (low, high) = (list.first().map_or(0.0, at), list.last().map_or(0.0, at));
@@ -359,26 +367,28 @@ pub fn of(font: &Font, designspace: Option<&Designspace>, beside: &Beside, held:
     Row { weights: list, names, start, along: Some(axis), passing, scales }
 }
 
-/// Has `list`, a row along `axis` whose further axes are at `home`, stand at `held`. `true` for a weight that came into it.
-fn hold(font: &Font, list: &mut Vec<Weight>, (axis, home): (usize, &[f64]), held: &Held) -> bool {
+/// Has `list`, a row along `axis` whose further axes are at `home`, stand at `held`. Returns where on the axis that is when it is
+/// a place in passing: one between two others with no style and no drawing.
+fn hold(font: &Font, list: &mut Vec<Weight>, (axis, home): (usize, &[f64]), held: &Held) -> Option<f64> {
+    let value = held.place.get(axis).copied()?;
     let mut location = home.to_vec();
-    let Some(slot) = location.get_mut(axis) else { return false };
-    *slot = held.value;
+    *location.get_mut(axis)? = value;
     let there = |at: &[f64]| (0..location.len()).all(|i| (axes::design_value(at, i) - location.get(i).copied().unwrap_or_default()).abs() < APART);
     let mut masters = font.masters.iter().filter(|m| there(&m.location));
     let asked = masters.clone().find(|m| Some(&m.id) == held.master.as_ref());
-    if let Some(weight) = list.iter_mut().find(|w| w.location.get(axis).is_some_and(|v| (v - held.value).abs() < APART)) {
+    if let Some(weight) = list.iter_mut().find(|w| w.location.get(axis).is_some_and(|v| (v - value).abs() < APART)) {
         if let Some(master) = asked.filter(|m| weight.drawn.as_ref() != Some(&m.id)) {
             (weight.name, weight.drawn) = (font.master_name(master).to_string(), Some(master.id.clone()));
         }
-        return false;
+        return None;
     }
     let master = asked.or_else(|| masters.next());
     let style = || font.instances.iter().find(|i| i.kind.is_none() && there(&i.location)).map(|i| i.name.clone());
     let name = style().or_else(|| master.map(|m| font.master_name(m).to_string()));
-    let name = name.unwrap_or_else(|| number(axes::mapping(font, axis).to_user(held.value)));
+    let passes = name.is_none() && between(list, value, axis);
+    let name = name.unwrap_or_else(|| number(axes::mapping(font, axis).to_user(value)));
     list.push(Weight { name, location, drawn: master.map(|m| m.id.clone()), along: 0.0, blend: Vec::new() });
-    true
+    passes.then_some(value)
 }
 
 /// Whether `name` has the words of `short` in it, one after the other: `Narrow Bold` says `Bold`, `Condensed` does not say

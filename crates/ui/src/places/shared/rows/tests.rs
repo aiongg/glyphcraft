@@ -6,6 +6,7 @@ use std::rc::Rc;
 
 use glyphcraft_engine::Session;
 use glyphcraft_engine::interp_cache::SessionInterpExt as _;
+use glyphcraft_model::Font;
 use serde_json::json;
 
 use super::*;
@@ -59,8 +60,8 @@ fn every_place_has_a_weight_in_its_row() {
         (None, (f64::midpoint(a.0, b.0), f64::midpoint(a.1, b.1)))
     };
     type Case<'a> = (&'a [f64], (Option<String>, (f64, f64)));
-    type Font<'a> = (&'a [&'a str], &'a [&'a [f64]], Vec<Case<'a>>);
-    let fonts: Vec<Font<'_>> = vec![
+    type Of<'a> = (&'a [&'a str], &'a [&'a [f64]], Vec<Case<'a>>);
+    let fonts: Vec<Of<'_>> = vec![
         (&["wght"], &[&[400.0], &[700.0]], vec![(&[400.0], whole(0)), (&[700.0], whole(1)), (&[550.0], half(0, 1))]),
         // No drawing at the corner 700, 72.
         (
@@ -154,4 +155,47 @@ fn places_that_differ_in_weight_alone_share_a_row_that_outlasts_a_change_of_the_
     let moved = desk.at(&[500.0, 72.0], None);
     assert!(!Rc::ptr_eq(&moved.doc.weights, &now.doc.weights));
     assert_ne!(moved.weight().unwrap().blend, now.weight().unwrap().blend);
+}
+
+/// Places that no name of an axis tells apart, or whose masters say nothing of what is between them, are places all the same.
+#[test]
+fn a_place_is_never_answered_with_another_one() {
+    let twice: (&[&str], &[&[f64]]) =
+        (&["wght", "GRAD", "GRAD"], &[&[400.0, 0.0, 0.0], &[700.0, 0.0, 0.0], &[400.0, 100.0, 0.0], &[400.0, 0.0, 100.0]]);
+    let mut desk = Desk::new(font_at(twice.0, twice.1));
+    for (i, at) in twice.1.iter().enumerate() {
+        let view = desk.at(at, None);
+        assert_eq!((place(&view), desk.n(&view)), ((at.to_vec(), Some(format!("m{i}"))), n_at(i)));
+    }
+    for at in [[400.0, 40.0, 0.0], [550.0, 100.0, 0.0], [700.0, 0.0, 100.0]] {
+        assert_eq!(place(&desk.at(&at, None)), (at.to_vec(), None));
+    }
+}
+
+/// Only a place between two others that has no name of its own is there in passing: the strip leaves it out of its stops.
+#[test]
+fn a_place_with_a_drawing_or_past_the_ends_is_a_stop_of_the_row() {
+    let far: Vec<[f64; 1]> = (0..45).map(|i| [100.0 + 10.0 * f64::from(i)]).collect();
+    let places: Vec<&[f64]> = far.iter().map(|at| at.as_slice()).collect();
+    let mut desk = Desk::new(font_at(&["wght"], &places));
+    assert_eq!(desk.at(&[540.0], None).doc.passing, None);
+    let view = desk.at(&[105.0], None);
+    assert_eq!(view.doc.passing, Some(view.weight));
+    // At 72 there are Light and Medium, and 700 lies past both.
+    let mut desk = Desk::new(font_at(&["wght", "opsz"], &[&[400.0, 18.0], &[700.0, 18.0], &[400.0, 72.0], &[500.0, 72.0]]));
+    let view = desk.at(&[700.0, 72.0], None);
+    assert_eq!((place(&view), view.doc.passing), ((vec![700.0, 72.0], None), None));
+}
+
+#[test]
+fn the_rows_of_another_font_go() {
+    let mut desk = Desk::new(font_at(&["wght"], &[&[400.0], &[700.0]]));
+    desk.at(&[500.0], None);
+    let other = Desk::new(font_at(&["wght"], &[&[400.0], &[700.0]]));
+    let font = Font::clone(&other.doc.font);
+    desk.session.add_document(font, None).unwrap();
+    desk.doc = Doc::read(&mut desk.session, None).unwrap();
+    desk.rows.go_on(&desk.doc);
+    let kept = desk.rows.kept.borrow();
+    assert!(kept.docs.is_empty() && kept.rows.is_empty());
 }

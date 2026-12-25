@@ -270,9 +270,9 @@ pub trait Place {
         false
     }
 
-    /// The window read the font `doc`. A place that keeps something of its own for each font goes over to that of this one here,
-    /// before anybody asks for it. It is called at the beginning of every pass for all places that were made, also those that
-    /// don't show, so it does nothing for a font it knows.
+    /// The window read the font `doc`. The place that shows on a side makes ready here what it keeps for each font, before
+    /// anybody asks for it. It is called whenever the window reads, also for a font that another one takes the place of before
+    /// the place shows it, so nothing of the font before may be lost here.
     fn read(&mut self, doc: &Rc<Doc>, with: &Reads<'_>) {
         let _ = (doc, with);
     }
@@ -398,8 +398,6 @@ pub trait Place {
 
 /// What a place can go by when the window reads a font ([`Place::read`]).
 pub struct Reads<'a> {
-    /// The documents that are open.
-    pub open: &'a [u64],
     pub settings: &'a UserSettings,
     /// The languages the person chose for the font.
     pub languages: Option<&'a [String]>,

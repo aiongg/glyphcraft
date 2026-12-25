@@ -301,6 +301,11 @@ impl Words {
         self.first_of(with.settings, doc, with.languages, false)
     }
 
+    /// Chooses the word of [`Words::first`] anew the next time.
+    pub fn forget_first(&mut self) {
+        self.first = None;
+    }
+
     fn first_of(&mut self, settings: &UserSettings, doc: &Doc, languages: Option<&[String]>, changing: bool) -> String {
         if let Some(first) = self.first.as_mut().filter(|f| f.document == doc.id && f.languages.as_deref() == languages) {
             let drawn = |c: char| doc.letter(c).and_then(|name| doc.font.glyph(name)).is_some_and(|g| is_drawn(g));

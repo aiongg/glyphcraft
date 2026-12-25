@@ -1087,12 +1087,14 @@ impl Places {
         self.bring(app, &doc);
     }
 
-    /// Has every place go over to the font that was read, those that don't show too ([`Place::read`]).
+    /// Tells the places that show of the font that was read ([`Place::read`]).
     fn bring(&mut self, app: &GlyphCraftApp, doc: &Rc<Doc>) {
-        let open: Vec<u64> = app.session.documents().iter().map(|doc| doc.id).collect();
-        let with = Reads { open: &open, settings: app.session.settings(), languages: self.languages.now(), weight: doc.weights.get(doc.start) };
+        self.rows.go_on(doc);
+        let with = Reads { settings: app.session.settings(), languages: self.languages.now(), weight: doc.weights.get(doc.start) };
         for slot in std::iter::once(&mut self.first).chain(&mut self.second) {
-            slot.made.values_mut().for_each(|place| place.read(doc, &with));
+            if let Some(place) = slot.made.get_mut(slot.place) {
+                place.read(doc, &with);
+            }
         }
     }
 

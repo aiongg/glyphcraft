@@ -1118,6 +1118,20 @@ fn a_line_keeps_its_name_and_no_other_one_gets_it() {
     stack.part(id, 0..13);
     let parted: Vec<u64> = stack.mine().iter().filter(|text| text.id != copy).flat_map(|text| rows(&stack, text.id)).collect();
     assert_eq!(parted, all);
+    // Broken over a selection of several rows: what is chosen goes with its rows, and each end keeps its own.
+    let long = stack.add(0, Text::new(items("ab\ncd\nef"), At::default(), 80.0), None).unwrap();
+    let of = rows(&stack, long);
+    stack.caret(long, 1, 7);
+    let lower = stack.split(0, long).unwrap();
+    assert_eq!((rows(&stack, long), rows(&stack, lower)), (vec![of[0]], vec![of[2]]));
+    // At the beginning an empty line comes over it, and an offered one becomes a person's with its rows.
+    stack.caret(long, 0, 0);
+    let over = stack.split(0, long).unwrap();
+    assert!(rows(&stack, long) == [of[0]] && rows(&stack, over) != [of[0]]);
+    stack.offer(Offer { by: "letter", name: String::new(), text: stack.get(long).unwrap().clone(), hold: None });
+    let offered = stack.strip().unwrap().text.id;
+    let named = rows(&stack, offered);
+    assert!(named != [of[0]] && stack.keep(0) == Some(offered) && rows(&stack, offered) == named);
     let mut names: Vec<u64> = stack.mine().iter().flat_map(|text| rows(&stack, text.id).into_iter().chain([text.id])).collect();
     let many = names.len();
     names.sort_unstable();
