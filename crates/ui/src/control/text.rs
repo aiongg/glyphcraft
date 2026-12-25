@@ -13,7 +13,8 @@ const MAX_CHARS: usize = 4096;
 pub const METHODS: &[(&str, Method)] = &[("ui.text", text)];
 
 /// `{text}` → `{field: true}` when a dialog field or a focused text field took it, `{place: true}`
-/// when it went to the window with places, else `{typed: bool}` (false outside text mode).
+/// when it went to the window with places, `{typed: false, dialog: true}` when a dialog with no field holds the
+/// window, else `{typed: bool}` (false outside text mode).
 fn text(app: &mut GlyphCraftApp, params: &Value) -> Result<Value, String> {
     const M: &str = "ui.text";
     let text = params.get("text").and_then(Value::as_str).ok_or_else(|| format!("{M}: `text` is required"))?;
@@ -34,6 +35,10 @@ fn text(app: &mut GlyphCraftApp, params: &Value) -> Result<Value, String> {
         host.inject_text(host.key_window(), text);
         app.control.queued += 1;
         return Ok(json!({"field": true}));
+    }
+    // A dialog that waits for an answer holds the window: nothing behind it is typed into.
+    if app.dialogs.modal || app.dialogs.open.is_some() {
+        return Ok(json!({"typed": false, "dialog": true}));
     }
     if !crate::canvas::text::text_mode(&app.view) {
         // A place that types reads the characters of its window.
