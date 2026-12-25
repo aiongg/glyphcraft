@@ -280,6 +280,27 @@ fn an_end_typed_inside_the_axis_cuts_it_there() {
     assert_eq!(s.doc().unwrap().history.undo.len(), undos, "the end it has is no change");
 }
 
+/// Bold is drawn past the end in each of these, and Hairline lay past the other end before.
+#[test]
+fn an_end_typed_switches_off_what_it_leaves_out_whatever_the_map_is() {
+    let mut font = family();
+    Arc::make_mut(&mut font.instances).push(Instance { name: "Hairline".into(), location: vec![5.0], ..Instance::default() });
+
+    // Falling: the heaviest drawing stands at the lowest number.
+    let mut s = open(font);
+    write_map(&mut s, &[(-190.0, 190.0), (-80.0, 80.0), (-20.0, 20.0)]);
+    run(&mut s, "font.axes.setEnds", json!({"axis": "wght", "minimum": -80}));
+    assert_eq!(map(&s), [(-80.0, 80.0), (-20.0, 20.0)]);
+    assert_eq!(exported(&s), ["ExtraLight", "Light", "Regular", "Hairline"]);
+
+    // From the styles: the map has no parameter before.
+    let mut s = open(family());
+    let regular = ends(&s, 0).1;
+    run(&mut s, "font.axes.setEnds", json!({"axis": "wght", "maximum": regular}));
+    assert_eq!(map(&s).last(), Some(&(regular, 80.0)));
+    assert_eq!(exported(&s), ["ExtraLight", "Light", "Regular"]);
+}
+
 /// As a font that was opened so has it: nobody deleted a master.
 #[test]
 fn an_end_past_the_last_master_is_brought_back_to_it() {
@@ -309,6 +330,7 @@ fn a_stated_range_is_typed_in_the_same_way() {
     let mut s = open(font);
     run(&mut s, "font.axes.setEnds", json!({"axis": "wght", "maximum": 100}));
     assert_eq!((ends(&s, 0), map(&s)), ((20.0, 80.0, 100.0), Vec::new()), "in design coordinates it needs no map");
+    assert_eq!(exported(&s), ["ExtraLight", "Light", "Regular"]);
     run(&mut s, "edit.undo", json!({}));
     run(&mut s, "font.axes.setEnds", json!({"axis": "wght", "maximum": 700}));
     assert_eq!((ends(&s, 0), map(&s)), ((20.0, 80.0, 700.0), vec![(20.0, 20.0), (80.0, 80.0), (700.0, 190.0)]));
