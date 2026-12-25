@@ -5,14 +5,14 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
-use egui::{Rect, pos2};
+use egui::{Rect, pos2, vec2};
 use glyphcraft_engine::Session;
 use serde_json::{Value, json};
 
 use super::stands::carried;
 use super::texts::{At, RECORD, Spot, TextId};
 use super::{Canvas, PlaceCx};
-use crate::places::testing::{OPTICAL, chord, found, go, key, masters, optical, press, sides, two_axes};
+use crate::places::testing::{OPTICAL, chord, found, go, key, masters, optical, press, sides, swipe, two_axes};
 use crate::testing::TestApp;
 
 /// Where the three lines of [`three`] stand, by weight and optical size, and the masters there.
@@ -39,7 +39,12 @@ fn opened(mut s: Session, texts: &Value, mut at: Value) -> TestApp {
 
 /// Where the weights of the lines are, as a save writes it.
 fn lines(t: &TestApp) -> Vec<Vec<f64>> {
-    let state = crate::places::frame::work::whole("edit", t.app.places.as_ref().unwrap().first.made["edit"].as_ref());
+    lines_in(&t.app.places.as_ref().unwrap().first)
+}
+
+/// [`lines`] of one side of the window.
+fn lines_in(side: &crate::places::frame::Slot) -> Vec<Vec<f64>> {
+    let state = crate::places::frame::work::whole("edit", side.made["edit"].as_ref());
     let place = |text: &Value| text["weight"]["at"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect();
     state["texts"]["texts"].as_array().unwrap().iter().map(place).collect()
 }
@@ -392,8 +397,7 @@ fn a_letter_asked_for_at_a_place_moves_no_other_line() {
     type Way = fn(&mut TestApp, &str, [f64; 2]);
     let ways: [(&str, Way); 3] = [
         ("a command", |t, letter, at| {
-            let weight = usize::from(at[0] > 500.0);
-            go(t, json!({"place": "edit", "glyph": letter, "fit": false, "axes": {"opsz": at[1]}, "weight": weight}));
+            go(t, json!({"place": "edit", "glyph": letter, "fit": false, "axes": {"wght": at[0], "opsz": at[1]}}));
         }),
         ("the letter and the place in one pass, as in Compare", |t, letter, at| {
             let mut places = t.app.places.take().unwrap();
@@ -420,34 +424,129 @@ fn a_letter_asked_for_at_a_place_moves_no_other_line() {
             let mut t = opened(optical(), &texts, json!({"glyph": from}));
             way(&mut t, letter, at);
             t.frames(8);
-            if name.starts_with("the letter and") && letter == "n" {
-                // Only the place changed: that is for the line in use.
-                assert_eq!(lines(&t), with(0, at), "{name}, {letter} at {at:?}");
-                continue;
-            }
             assert_eq!((lines(&t), window(&t)), (lines_then, at.to_vec()), "{name}, {letter} at {at:?}");
             assert_eq!(&*t.app.places.as_ref().unwrap().first.focus.glyph, letter, "{name}");
         }
     }
 }
 
-/// Undo of a drawing out of sight goes to the line that stands at that drawing and leads no other line there.
+/// The same where every line has what is asked for: the held letter itself, a letter in its word, a word without that letter, a
+/// pair. The line that stands at the place is taken. Where none does, the one in use goes there, or the last one that was.
 #[test]
-fn undo_goes_to_the_line_at_the_drawing_that_changed() {
-    let (mut t, mut canvas, ids) = canvas(&three());
+fn of_several_lines_with_the_same_word_the_one_at_the_place_is_taken() {
+    let line = |at: [f64; 2]| json!({"text": "no", "size": 30.0, "weight": {"name": "", "at": at, "axes": true}});
+    let texts = json!({"texts": PLACES.map(line)});
+    let nowhere = [900.0, 72.0];
+    fn with(t: &mut TestApp, f: impl FnOnce(&mut PlaceCx<'_>)) {
+        let mut places = t.app.places.take().unwrap();
+        places.with(&mut t.app, false, |_, cx| f(cx));
+        t.app.places = Some(places);
+    }
+    fn seen(t: &mut TestApp, item: usize, at: [f64; 2]) {
+        let seen = crate::places::Seen { place: Some(at.to_vec()), word: Some(("no".into(), item)), ..crate::places::Seen::letter(&Arc::from("n")) };
+        with(t, |cx| cx.open_in_edit(seen));
+    }
+    type Way = fn(&mut TestApp, [f64; 2]);
+    let ways: [(&str, Way); 4] = [
+        ("the held letter, as in Compare", |t, at| {
+            with(t, |cx| {
+                cx.hold("n");
+                cx.hold_at(&at);
+            });
+        }),
+        ("a letter in its word", |t, at| seen(t, 0, at)),
+        ("a word without the letter", |t, at| seen(t, 7, at)),
+        ("a pair", |t, at| go(t, json!({"place": "edit", "tool": "kern", "pair": ["n", "o"], "axes": {"wght": at[0], "opsz": at[1]}}))),
+    ];
+    for (name, way) in ways {
+        let ask = |t: &mut TestApp, at: [f64; 2]| {
+            way(t, at);
+            t.frames(8);
+            let mut then = PLACES;
+            if at == nowhere {
+                then[0] = at;
+            }
+            assert_eq!((lines(t), window(t)), (then.map(|at| at.to_vec()).to_vec(), at.to_vec()), "{name} at {at:?}");
+        };
+        let mut t = opened(optical(), &texts, json!({"glyph": "n"}));
+        for at in [PLACES[1], PLACES[2], PLACES[0], nowhere] {
+            ask(&mut t, at);
+        }
+        for at in [PLACES[1], nowhere] {
+            let mut t = opened(optical(), &texts, json!({"glyph": "n"}));
+            click_empty(&mut t);
+            ask(&mut t, at);
+        }
+    }
+}
+
+/// Two linked sides that both show Edit hold the same letter at the same place, each in its own line there.
+#[test]
+fn two_linked_sides_with_edit_move_no_line_of_each_other() {
+    let line = |at: [f64; 2]| json!({"text": "no", "size": 30.0, "weight": {"name": "", "at": at, "axes": true}});
+    let mut t = opened(optical(), &json!({"texts": PLACES.map(line)}), json!({"glyph": "n"}));
+    go(&mut t, json!({"place": "edit", "glyph": "n", "fit": false, "second": true}));
+    t.frames(6);
+    for (at, second) in [(PLACES[1], false), (PLACES[2], false), (PLACES[0], true), (PLACES[2], true)] {
+        go(&mut t, json!({"place": "edit", "glyph": "n", "fit": false, "second": second, "axes": {"wght": at[0], "opsz": at[1]}}));
+        t.frames(8);
+        let places = t.app.places.as_ref().unwrap();
+        assert_eq!(
+            (lines(&t), lines_in(places.second.as_ref().unwrap())),
+            (PLACES.map(|at| at.to_vec()).to_vec(), PLACES.map(|at| at.to_vec()).to_vec())
+        );
+        assert_eq!(window(&t), at, "second: {second}");
+    }
+}
+
+/// The row of the letter that was asked for goes to the place, also where another row of its line stands there with another letter.
+/// The letter one holds stays the held one where its line stands there already.
+#[test]
+fn a_line_that_is_led_somewhere_keeps_the_held_letter() {
+    let weight = |v: f64| json!({"weight": {"name": "", "at": [v, 18.0], "axes": true}});
+    let mut texts = three();
+    texts["texts"][0]["text"] = json!("n\nh");
+    texts["texts"][0]["lines"] = json!({"0": weight(100.0), "1": weight(900.0)});
+    texts["texts"][1]["text"] = json!("hh");
+    let (mut t, mut canvas, ids) = canvas(&texts);
     pass(&mut t, |cx| {
         canvas.hold(first(ids[0]), cx);
-        for (letter, line, master) in [("H", 2, "m05"), ("n", 0, "m01")] {
-            let mut before = (*cx.view.doc.font).clone();
-            before.glyph_mut(letter).unwrap().layers.iter_mut().find(|layer| layer.id == master).unwrap().width += 1.0;
-            let changed = super::undone::changes(&before, &cx.view.doc.font).pop().unwrap();
-            assert!(canvas.go_where(&changed.name, |line| changed.is_in(&line.view), cx));
-            canvas.show_changed(&changed, cx);
-            assert_eq!((canvas.in_use(), here(cx).0), (Some(ids[line]), PLACES[line].to_vec()));
-        }
+        let there = canvas.stands.view(&At { name: String::new(), location: vec![900.0, 18.0] }, cx);
+        canvas.lead_to(&there, cx);
+        let rows = [0, 1].map(|row| canvas.stack.get(ids[0]).unwrap().at_of(row).location.clone());
+        assert_eq!(rows, [[900.0, 18.0], [900.0, 18.0]]);
+        assert_eq!((canvas.held_spot(), here(cx).0), (Some(first(ids[0])), vec![900.0, 18.0]));
+
+        let second = Spot { item: 1, ..first(ids[1]) };
+        canvas.hold(second, cx);
+        let here = cx.view.clone();
+        assert!(canvas.go_at("h", &here, cx));
+        assert_eq!(canvas.held_spot(), Some(second), "not the first h of the line");
     });
-    pass(&mut t, |cx| canvas.follow(false, false, cx));
-    assert_eq!(of(&canvas), PLACES);
+}
+
+/// Undo of a drawing out of sight goes to the line that stands at that drawing, and leads no other line there: not the one in use,
+/// which has the letter too.
+#[test]
+fn undo_goes_to_the_line_at_the_drawing_that_changed() {
+    let line = |text: &str, at: [f64; 2]| json!({"text": text, "size": 30.0, "weight": {"name": "", "at": at, "axes": true}});
+    let places = [[100.0, 72.0], [100.0, 18.0], [900.0, 6.0]];
+    // Many rows under them: the view goes no further than to where half the paper is empty.
+    let under = format!("h{}", "\nh".repeat(25));
+    let texts = json!({"texts": [line("H", places[0]), line("nH", places[1]), line(&under, places[2])]});
+    let mut t = opened(optical(), &texts, json!({"glyph": "n"}));
+    assert_eq!(window(&t), places[1]);
+    t.ok(
+        "engine.execute",
+        json!({"command": "path.addRectangle", "params": {"glyph": "H", "layer": "m05", "x": 0, "y": 600, "width": 50, "height": 50}}),
+    );
+    t.frames(3);
+    let at = t.app.view.canvas.rect.center();
+    swipe(&mut t, at, vec2(0.0, -3000.0));
+    chord(&mut t, "z");
+    t.frames(8);
+    assert_eq!((lines(&t), window(&t)), (places.map(|at| at.to_vec()).to_vec(), places[0].to_vec()));
+    assert_eq!(&*t.app.places.as_ref().unwrap().first.focus.glyph, "H");
 }
 
 /// The place on every axis is kept with the line. In a font of an older build only the weight counted, and all lines stood at

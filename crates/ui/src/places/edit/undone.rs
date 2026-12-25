@@ -33,7 +33,7 @@ impl Changed {
     }
 }
 
-pub(super) fn changes(before: &Font, now: &Font) -> Vec<Changed> {
+fn changes(before: &Font, now: &Font) -> Vec<Changed> {
     let mut out = Vec::new();
     for glyph in now.glyphs.iter() {
         let old = before.glyphs.get(&glyph.name);

@@ -392,6 +392,8 @@ pub struct Focus {
     /// The place in the row of weights of this side of the window. Another row has another weight there: what is remembered
     /// of the weight goes by [`View::key`].
     pub weight: usize,
+    /// Counts up whenever somebody asks for a letter, the held one too: with another weight, that asks for the letter there.
+    pub asked: u64,
 }
 
 /// What a person looked at in a place when they ask for a letter to be drawn ([`PlaceCx::open_in_edit`]).
@@ -700,7 +702,11 @@ impl PlaceCx<'_> {
 
     /// Holds the letter `name`, if the font has it.
     pub fn hold(&mut self, name: &str) {
-        if *self.focus.glyph != *name && self.view.doc.font.glyph(name).is_some() {
+        if self.view.doc.font.glyph(name).is_none() {
+            return;
+        }
+        self.focus.asked = self.focus.asked.wrapping_add(1);
+        if *self.focus.glyph != *name {
             self.end();
             self.focus.glyph = name.into();
         }

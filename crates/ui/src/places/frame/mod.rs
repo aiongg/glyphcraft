@@ -137,7 +137,7 @@ impl Slot {
             id: Id::unique(("places.slot", n)),
             place,
             made: BTreeMap::new(),
-            focus: Focus { glyph: "".into(), weight: 0 },
+            focus: Focus { glyph: "".into(), weight: 0, asked: 0 },
             parts: Parts::ALL,
             blend: blend::Blend::default(),
         };

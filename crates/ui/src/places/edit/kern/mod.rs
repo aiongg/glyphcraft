@@ -844,19 +844,18 @@ impl Kern {
         }
     }
 
-    /// The first gap with this pair, taken and shown: in the line in use, else in another one at the same weight, where the pair
-    /// stands as it does here. Without one the pair is offered.
+    /// The first gap with this pair, taken and shown: in a line at the weight of the window, which is the one the pair was asked
+    /// for at, and among those in the text in use; else in another row of that text. Without one the pair is offered.
     fn go_to(&mut self, pair: &Pair, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
         let laid = Rc::clone(&canvas.laid);
-        let now = canvas.text().and_then(|text| laid.lines.iter().find(|line| line.text == text.id)).map(|line| (line.text, line.view.key()));
-        let find = |here: bool| {
-            let lines = laid.lines.iter().enumerate();
-            let mut lines = lines
-                .filter(|(_, line)| now.as_ref().is_none_or(|(text, weight)| if here { line.text == *text } else { line.view.key() == *weight }));
-            lines.find_map(|(l, line)| Some((l, (0..line.gaps.len()).find(|g| pair_of(line, *g).as_ref() == Some(pair))?)))
-        };
-        match find(true).or_else(|| find(false)) {
-            Some((l, g)) => {
+        let (now, key) = (canvas.text().map(|text| text.id), cx.view.key());
+        let gaps = laid.lines.iter().enumerate().filter_map(|(l, line)| {
+            let (away, other) = (line.view.key() != key, Some(line.text) != now);
+            let gap = (0..line.gaps.len()).filter(|_| !(away && other)).find(|g| pair_of(line, *g).as_ref() == Some(pair))?;
+            Some(((away, other), l, gap))
+        });
+        match gaps.min_by_key(|(rank, ..)| *rank) {
+            Some((_, l, g)) => {
                 self.hold_gap(l, g, canvas, cx);
                 if let Some(area) = laid.lines.get(l).and_then(|line| area_of(line, g)) {
                     canvas.reveal(area);
