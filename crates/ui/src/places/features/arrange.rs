@@ -234,7 +234,11 @@ impl FeaturesPlace {
                 }
             }
             if kind == EntryKind::Feature {
-                let filed = self.files.list.iter().filter(|f| self.pane.finds(&[f.tag.as_str(), effects::name(&f.tag)]));
+                let filed = self
+                    .files
+                    .list
+                    .iter()
+                    .filter(|f| self.pane.finds(&[f.tag.as_str(), effects::name(&f.tag), &effects::name_in(&cx.app.tongue, &f.tag)]));
                 out.extend(filed.map(|f| Row::Filed(f.tag.clone())));
             }
         }
@@ -463,7 +467,7 @@ impl FeaturesPlace {
                 if written.len() > 1 {
                     let step = |k: &EntryKey| json!({ "command": "font.features.updateEntry", "params": k.params() });
                     let steps: Vec<Value> = written.into_iter().map(step).collect();
-                    cx.run("command.batch", json!({ "label": words.update.as_str(), "steps": steps }));
+                    cx.run("command.batch", json!({ "label": PaneWords::english().update.as_str(), "steps": steps }));
                 } else if let Some(key) = written.pop() {
                     cx.run("font.features.updateEntry", Value::Object(key.params()));
                 }

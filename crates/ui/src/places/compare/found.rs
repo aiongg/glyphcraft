@@ -130,7 +130,10 @@ pub enum About {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Fact {
     pub about: About,
+    /// In English where it is a word of ours: the names of properties and of heights.
     pub what: String,
+    /// The name of the master a height belongs to.
+    pub at: Option<String>,
     pub then: Option<String>,
     pub now: Option<String>,
 }
@@ -316,13 +319,18 @@ fn first_off(a: &str, b: &str) -> (String, String) {
     (of(&x), of(&y))
 }
 
+/// What a [`Fact`] says of the file of a style, in English.
+pub const EXPORTED: &str = "exported";
+pub const NOT_EXPORTED: &str = "not exported";
+
 fn facts(now: &Font, then: &Font, masters: &[(String, String)]) -> Vec<Fact> {
     let mut out: Vec<Fact> = Vec::new();
-    let mut add = |about: About, what: String, then: Option<String>, now: Option<String>| {
+    let mut add_at = |about: About, (what, at): (String, Option<String>), then: Option<String>, now: Option<String>| {
         if then != now && out.len() < MAX_FACTS {
-            out.push(Fact { about, what, then, now });
+            out.push(Fact { about, what, at, then, now });
         }
     };
+    let mut add = |about: About, what: String, then: Option<String>, now: Option<String>| add_at(about, (what, None), then, now);
     add(About::Name, "Family".into(), Some(short(&then.family_name)), Some(short(&now.family_name)));
     let version = |f: &Font| Some(format!("{}.{:03}", f.version_major, f.version_minor));
     add(About::Name, "Version".into(), version(then), version(now));
@@ -343,10 +351,11 @@ fn facts(now: &Font, then: &Font, masters: &[(String, String)]) -> Vec<Fact> {
             let text = |v: Option<glyphcraft_model::MetricValue>| v.map(|v| crate::places::kit::number(v.pos));
             // A compiled font states only some heights.
             if y.is_some() {
-                add(About::Height, format!("{}, {}", def.kind, now.master_name(a)), text(y), text(x));
+                add_at(About::Height, (def.kind.clone(), Some(now.master_name(a).to_string())), text(y), text(x));
             }
         }
     }
+    let mut add = |about: About, what: String, then: Option<String>, now: Option<String>| add_at(about, (what, None), then, now);
     let lists = |f: &Font| -> [(About, Vec<String>); 2] {
         let weights = f.masters.iter().map(|m| f.master_name(m).to_string()).collect();
         [(About::Weight, weights), (About::Style, f.instances.iter().map(|i| i.name.clone()).collect())]
@@ -371,7 +380,7 @@ fn facts(now: &Font, then: &Font, masters: &[(String, String)]) -> Vec<Fact> {
         if !met.insert((new.name.as_str(), kind)) {
             continue;
         }
-        let file = |i: &Instance| Some(if i.exports { "exported" } else { "not exported" }.to_string());
+        let file = |i: &Instance| Some(if i.exports { EXPORTED } else { NOT_EXPORTED }.to_string());
         add(About::Style, short(&new.name), file(old), file(new));
         // A compiled font can count its axes in other units.
         if now.axes == then.axes {

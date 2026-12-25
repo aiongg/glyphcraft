@@ -23,7 +23,62 @@ pub use icon::Icon;
 pub use sign::{badge, badge_size, mark, mark_width, sign};
 pub use text::{lay, lay_line, number, say, tell_cut, write_line};
 
+use std::borrow::Cow;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, PoisonError};
+
+use craft::ui::runtime::env::Env;
 use egui::{Id, Rect, Response, Role, Sense, Ui, UiBuilder, WidgetInfo};
+
+use crate::app::tongue::Tongue;
+
+craft::ui::words! {
+    /// What the controls put together of the words they are given.
+    pub struct KitWords {
+        /// The name of a control with its value after it.
+        named: template "glyphcraftKit.named" = "{name}: {value}";
+        /// The name of a sign with what it says.
+        told: template "glyphcraftKit.told" = "{name}, {value}";
+        /// The name of one of several controls that are called alike.
+        numbered: template "glyphcraftKit.numbered" = "{name} {n}";
+        /// A number with its unit.
+        measured: template "glyphcraftKit.measured" = "{value} {unit}";
+        /// What a button does, in one master: `Add Anchor in Regular Only`.
+        limited: template "glyphcraftKit.limited" = "{what} {only}";
+    }
+}
+
+/// `name` with `value` after it, as a control that holds a value is called.
+pub fn named(ui: &Ui, name: &str, value: &str) -> String {
+    Env::of(ui).words::<KitWords>().named.fill(&[("name", name), ("value", value)])
+}
+
+/// The most words [`key`] keeps; the next one starts over.
+const KEPT_WORDS: usize = 4096;
+
+/// The words of [`key`] by what is drawn, and the language they are kept for.
+type KeptWords = (Option<u64>, HashMap<String, String>);
+
+/// `words`, which are drawn in the language of the window, for an `Id`: in English, so that a control keeps its `Id`, and
+/// with it the keyboard and what is typed, when the language changes. Not for names out of the font, which could be a word
+/// of the window too.
+pub fn key<'a>(ui: &Ui, words: &'a str) -> Cow<'a, str> {
+    let t = Tongue::of(ui);
+    if t.is_english() {
+        return Cow::Borrowed(words);
+    }
+    let kept = ui.data_mut(|d| Arc::clone(d.get_temp_mut_or_default::<Arc<Mutex<KeptWords>>>(Id::unique("places.kit.words"))));
+    let mut kept = kept.lock().unwrap_or_else(PoisonError::into_inner);
+    if kept.0 != t.generation() || kept.1.len() >= KEPT_WORDS {
+        *kept = (t.generation(), HashMap::new());
+    }
+    if let Some(english) = kept.1.get(words) {
+        return Cow::Owned(english.clone());
+    }
+    let english = t.english_of(words).into_iter().min().unwrap_or_else(|| words.to_string());
+    kept.1.insert(words.to_string(), english.clone());
+    Cow::Owned(english)
+}
 
 /// A place to press in `rect`, called `name`.
 pub fn press(ui: &Ui, rect: Rect, id: Id, name: &str, enabled: bool) -> Response {

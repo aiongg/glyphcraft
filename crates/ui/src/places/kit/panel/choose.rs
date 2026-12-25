@@ -2,6 +2,7 @@
 
 use craft::ui::contract::{Entry, Trigger};
 use craft::ui::menu::Menu;
+use craft::ui::runtime::env::Env;
 use craft_ext::ui::runtime::shown::passes;
 use egui::{Align2, Color32, CursorIcon, Id, Key, Rect, Response, Role, Sense, Stroke, StrokeKind, Ui, Vec2, WidgetInfo, pos2, vec2};
 
@@ -9,7 +10,7 @@ use super::super::controls::{focus_ring, shortcut};
 use super::super::field::{Shape, Typed, picked, typed_in, typed_live};
 use super::super::icon::{self, Icon};
 use super::super::text::{lay_in, say};
-use super::super::{press, press_on};
+use super::super::{KitWords, key, named, press, press_on};
 use super::popover::find_list_at;
 use super::{FindPick, MIXED, PATIENCE, Row, bare_field, faded, field_frame, tip};
 use crate::places::tokens::{AS_IT_IS, Look, bold, font, part, size};
@@ -103,7 +104,7 @@ impl<'a, T: Clone + PartialEq> List<'a, T> {
         let look = Look::of(ui);
         let chosen = self.now.and_then(|now| self.choices.iter().position(|choice| choice.value == *now));
         let words = chosen.and_then(|nth| self.choices.get(nth)).map_or(MIXED, |choice| choice.words.as_str());
-        let id = ui.scope_id().with(("panel.list", self.name));
+        let id = ui.scope_id().with(("panel.list", key(ui, self.name)));
         let response = press(ui, rect, id, self.name, !self.off);
         response.widget_info(|| {
             let mut info = WidgetInfo::labeled(Role::ComboBox, !self.off, self.name);
@@ -126,7 +127,7 @@ impl<'a, T: Clone + PartialEq> List<'a, T> {
             return None;
         }
         // A value the list has no room for is told by the tooltip, after the name.
-        let told = if cut { format!("{}: {words}", self.name) } else { self.name.to_string() };
+        let told = if cut { named(ui, self.name, words) } else { self.name.to_string() };
         let nth = if self.find.is_empty() { self.menu(ui, &response, chosen) } else { self.found(ui, &response, chosen) };
         tip(ui, response, &told, self.key);
         nth.filter(|nth| Some(*nth) != chosen).and_then(|nth| self.choices.get(nth)).map(|choice| choice.value.clone())
@@ -327,7 +328,7 @@ impl<'a> Text<'a> {
     /// when a press beside the text asks for the keyboard.
     fn framed(self, ui: &mut Ui, rect: Rect, dash: &str, field: impl FnOnce(&mut Ui, Rect, Id, bool) -> Typed) -> (Typed, Option<String>) {
         let look = Look::of(ui);
-        let id = ui.scope_id().with(("panel.text", self.name));
+        let id = ui.scope_id().with(("panel.text", key(ui, self.name)));
         let quiet = faded(look.quiet, self.off);
         let held = ui.data(|d| d.get_temp::<bool>(id)).unwrap_or(false);
         let over = ui.rect_contains_pointer(rect);
@@ -356,7 +357,7 @@ impl<'a> Text<'a> {
                 super::super::write_line(ui, pos2(left, rect.center().y), words, font(part::TEXT), ink, inner.right() - left)
             };
             ui.data_mut(|d| d.remove::<bool>(id));
-            let told = if cut { format!("{}: {words}", self.name) } else { self.name.to_string() };
+            let told = if cut { named(ui, self.name, words) } else { self.name.to_string() };
             tip(ui, response, &told, self.key);
             return (Typed::default(), None);
         }
@@ -446,7 +447,7 @@ pub fn segments<T: Copy + PartialEq>(ui: &mut Ui, rect: Rect, now: Option<T>, al
         let at = Rect::from_min_size(pos2(left, inner.top()), vec2(wide, inner.height()));
         let on = now == Some(one.value);
         // The first segment tells the group from another one with the same words in the panel.
-        let id = ui.scope_id().with(("panel.segment", all.first().map(|first| first.name), nth, one.name));
+        let id = ui.scope_id().with(("panel.segment", all.first().map(|first| key(ui, first.name)), nth, key(ui, one.name)));
         let response = press_on(ui, at, id, one.name, !one.off, on);
         if on {
             ui.painter().rect(at, part::SWATCH_CORNER, look.paper, Stroke::new(1.0, look.edge), StrokeKind::Outside);
@@ -478,7 +479,7 @@ pub fn switch(ui: &mut Ui, name: &str, on: Option<bool>, off: bool) -> Option<bo
     let look = Look::of(ui);
     let rect = super::one(ui);
     let lit = on == Some(true);
-    let response = press_on(ui, rect, ui.scope_id().with(("panel.switch", name)), name, !off, lit);
+    let response = press_on(ui, rect, ui.scope_id().with(("panel.switch", key(ui, name))), name, !off, lit);
     let [wide, high] = part::SWITCH;
     let track = Rect::from_center_size(pos2(rect.right() - wide / 2.0, rect.center().y), vec2(wide, high));
     ui.painter().rect_filled(track, high / 2.0, faded(if lit { look.hold } else { look.track }, off));
@@ -505,7 +506,7 @@ fn named(ui: &Ui, rect: Rect, name: &str, response: Response, off: bool) -> Resp
 
 /// The box of a check in `rect`, which is the room to press. Gives what it is to be.
 pub fn check_at(ui: &mut Ui, rect: Rect, name: &str, on: Option<bool>, off: bool) -> Option<bool> {
-    let response = press_on(ui, rect, ui.scope_id().with(("panel.check", name)), name, !off, on == Some(true));
+    let response = press_on(ui, rect, ui.scope_id().with(("panel.check", key(ui, name))), name, !off, on == Some(true));
     check_box(ui, rect.center(), &response, on, off, Look::of(ui).track);
     let clicked = response.clicked();
     tip(ui, response, name, "");
@@ -540,7 +541,7 @@ fn check_box(ui: &Ui, middle: egui::Pos2, response: &Response, on: Option<bool>,
 /// A row with a check before `name`: whether it takes part. Gives what it is to be.
 pub fn check(ui: &mut Ui, name: &str, on: Option<bool>, off: bool) -> Option<bool> {
     let rect = ui.allocate_space(vec2(ui.available_width(), part::check())).1;
-    let response = press_on(ui, rect, ui.scope_id().with(("panel.check", name)), name, !off, on == Some(true));
+    let response = press_on(ui, rect, ui.scope_id().with(("panel.check", key(ui, name))), name, !off, on == Some(true));
     check_box(ui, pos2(rect.left() + part::BOX / 2.0, rect.center().y), &response, on, off, Look::of(ui).track);
     let words = Rect::from_min_max(pos2(rect.left() + part::BOX + part::INSET, rect.top()), rect.max);
     named(ui, words, name, response, off).clicked().then_some(on != Some(true))
@@ -576,7 +577,7 @@ pub fn chips(ui: &mut Ui, all: &[(&str, bool)]) -> Option<usize> {
         // The weight is the same in every state, so that a chip keeps its width.
         let laid = lay_in(ui.painter(), words, bold(part::TEXT), ink, area.width() - 2.0 * part::M);
         let rect = wrapped(&mut at, (area.left(), area.right()), laid.size().x.ceil() + 2.0 * part::M);
-        let response = press_on(ui, rect, ui.scope_id().with(("panel.chip", nth, *words)), words, true, *on);
+        let response = press_on(ui, rect, ui.scope_id().with(("panel.chip", nth, key(ui, words))), words, true, *on);
         let ground = match (*on, response.hovered()) {
             (true, _) => look.soft,
             (_, true) => look.hover,
@@ -624,7 +625,7 @@ pub fn tags(ui: &mut Ui, all: &[String], add: &str, remove: &str) -> Option<Tag>
         ui.painter().rect_filled(rect, look.radius_chip, look.hover);
         ui.painter().galley(Align2::LEFT_CENTER.anchor_size(pos2(rect.left() + part::M, rect.center().y), laid.size()).min, laid, look.text);
         let cross = Rect::from_center_size(pos2(rect.right() - 3.0 - CROSS_ROOM / 2.0, rect.center().y), Vec2::splat(CROSS_ROOM));
-        let response = press(ui, cross, ui.scope_id().with(("panel.tag", nth, words)), &format!("{remove}: {words}"), true);
+        let response = press(ui, cross, ui.scope_id().with(("panel.tag", nth, words)), &named(ui, remove, words), true);
         if response.hovered() {
             ui.painter().rect_filled(cross, part::SWATCH_CORNER, look.track);
         }
@@ -680,7 +681,7 @@ pub fn labels(ui: &mut Ui, names: &[&str; 6], now: Option<u8>) -> Option<u8> {
 pub fn swatch(ui: &mut Ui, rect: Rect, name: &str, colour: Color32, on: bool) -> Response {
     let look = Look::of(ui);
     let at = Rect::from_center_size(rect.center(), Vec2::splat(part::SWATCH));
-    let response = press_on(ui, at, ui.scope_id().with(("panel.swatch", name)), name, true, on);
+    let response = press_on(ui, at, ui.scope_id().with(("panel.swatch", key(ui, name))), name, true, on);
     ui.painter().rect(at, part::SWATCH_CORNER, colour, Stroke::new(1.0, look.edge), StrokeKind::Inside);
     if on {
         ui.painter().rect_stroke(at.expand(1.0), part::SWATCH_CORNER + 1.0, Stroke::new(2.0, look.hold), StrokeKind::Outside);
@@ -698,12 +699,20 @@ pub fn reference(ui: &mut Ui, rect: Rect, name: &str, now: Option<usize>, off: b
     let inner = all.shrink(part::XS);
     let third = inner.width() / 3.0;
     let [small, large] = part::REFERENCE_DOTS;
+    let words = Env::of(ui).words::<KitWords>();
     let mut pressed = None;
     for nth in 0..9_usize {
         let (row, column) = (nth / 3, nth % 3);
         let at = Rect::from_min_size(inner.min + vec2(column as f32 * third, row as f32 * third), Vec2::splat(third));
         let on = now == Some(nth);
-        let response = press_on(ui, at, ui.scope_id().with(("panel.reference", name, nth)), &format!("{name} {}", nth + 1), !off, on);
+        let response = press_on(
+            ui,
+            at,
+            ui.scope_id().with(("panel.reference", key(ui, name), nth)),
+            &words.numbered.fill(&[("name", name), ("n", (nth + 1).to_string().as_str())]),
+            !off,
+            on,
+        );
         let lit = on || (!off && response.hovered());
         ui.painter().circle_filled(at.center(), if on { large } else { small }, faded(if lit { look.hold } else { look.between }, off));
         focus_ring(ui, &response, at, look);

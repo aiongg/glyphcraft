@@ -10,6 +10,8 @@ use serde_json::Value;
 
 use super::BatchWords;
 use super::recipe::Pair;
+use crate::app::plain_text;
+use crate::app::tongue::Tongue;
 
 /// Most characters of a reason in the row of a glyph; its tooltip has all of it.
 const BRIEF: usize = 24;
@@ -39,7 +41,7 @@ pub enum Why {
     /// The steps leave it as it was.
     NoChange,
     NotMade,
-    /// What the command said.
+    /// What the command said, in English until [`Report::drawn`].
     Said(String),
 }
 
@@ -62,7 +64,10 @@ impl Why {
         }
     }
 
-    fn said(text: &str) -> Why {
+    /// As the window shows it: what a command said in the language of `t`, with a capital.
+    fn drawn(&self, t: &Tongue) -> Why {
+        let Why::Said(text) = self else { return self.clone() };
+        let text = plain_text::refusal(t, text, None);
         let mut rest = text.chars();
         let first = rest.next().map(|c| c.to_uppercase().to_string()).unwrap_or_default();
         Why::Said(first + rest.as_str())
@@ -86,7 +91,7 @@ impl Skipped {
     pub fn lines(&self, words: &BatchWords) -> Vec<String> {
         let line = |(why, masters): &(Why, Vec<String>)| {
             let why = why.words(words);
-            if masters.is_empty() { why.to_string() } else { format!("{}: {why}", masters.join(", ")) }
+            if masters.is_empty() { why.to_string() } else { words.of_masters.fill(&[("names", masters.join(", ").as_str()), ("why", why)]) }
         };
         self.why.iter().map(line).collect()
     }
@@ -131,7 +136,7 @@ fn reason(command: &str, glyph: &Glyph, font: &Font, layer: &str, (said, making)
         return Why::Aligned;
     }
     let outlines = if on_outlines(command) { without_paths(layer) } else { None };
-    outlines.or_else(|| layer.shapes.is_empty().then_some(Why::Empty)).unwrap_or_else(|| said.map_or(Why::Empty, Why::said))
+    outlines.or_else(|| layer.shapes.is_empty().then_some(Why::Empty)).unwrap_or_else(|| said.map_or(Why::Empty, |text| Why::Said(text.to_string())))
 }
 
 /// What the steps left out: for each glyph the ids of the masters and why.
@@ -241,6 +246,12 @@ pub struct Report {
 }
 
 impl Report {
+    /// The report as the window shows it in the language of `t`.
+    pub fn drawn(&self, t: &Tongue) -> Report {
+        let one = |s: &Skipped| Skipped { glyph: Arc::clone(&s.glyph), why: s.why.iter().map(|(why, at)| (why.drawn(t), at.clone())).collect() };
+        Report { new: self.new, changed: self.changed, skipped: self.skipped.iter().map(one).collect() }
+    }
+
     pub fn words(&self, words: &BatchWords) -> String {
         let changed = self.changed.to_string();
         if self.skipped.is_empty() {

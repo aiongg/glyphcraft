@@ -822,7 +822,7 @@ pub fn empty(ui: &mut Ui, words: &str) {
 pub fn drop_zone(ui: &mut Ui, icon: Icon, words: &str) -> Response {
     let look = Look::of(ui);
     let rect = ui.allocate_space(vec2(ui.available_width(), part::DROP)).1;
-    let response = super::super::press(ui, rect, ui.scope_id().with(("panel.drop", words)), words, true);
+    let response = super::super::press(ui, rect, ui.scope_id().with(("panel.drop", super::super::key(ui, words))), words, true);
     let files = ui.input(|i| !i.raw.hovered_files.is_empty());
     if response.hovered() || files {
         ui.painter().rect_filled(rect, look.radius, if files { look.soft } else { look.hover });

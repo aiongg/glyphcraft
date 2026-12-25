@@ -8,14 +8,15 @@ use std::ops::RangeInclusive;
 
 use craft::ui::contract::{Entry, Trigger};
 use craft::ui::menu::Menu;
+use craft::ui::runtime::env::Env;
 use craft_ext::ui::runtime::shown::passes;
 use egui::{Align2, Color32, CursorIcon, Id, Key, Rect, Response, Role, Sense, Ui, WidgetInfo, pos2, vec2};
 
 use super::super::controls::shortcut;
 use super::super::field::{Shape, picked, typed_number_in};
 use super::super::icon::{self, Icon};
-use super::super::press;
 use super::super::text::{lay_in, say};
+use super::super::{KitWords, key, press};
 use super::{IconButton, MIXED, PATIENCE, Turn, bare_field, faded, field_frame, salted};
 use crate::places::tokens::{Look, font, part};
 
@@ -235,14 +236,14 @@ impl<'a> Number<'a> {
 
     /// [`Number::show`], and which row of [`Number::more`] was picked.
     pub fn show_more(self, ui: &mut Ui, rect: Rect) -> (Option<Turn<f64>>, Option<usize>) {
-        let id = ui.scope_id().with(("panel.number", self.name)).with("more");
+        let id = ui.scope_id().with(("panel.number", key(ui, self.name))).with("more");
         let turn = self.show(ui, rect);
         (turn, ui.data_mut(|d| d.remove_temp::<usize>(id)))
     }
 
     /// [`Number::show`], and what was entered when it is not a number: a formula such as `= n + 10`.
     pub fn show_text(self, ui: &mut Ui, rect: Rect) -> (Option<Turn<f64>>, Option<String>) {
-        let id = ui.scope_id().with(("panel.number", self.name));
+        let id = ui.scope_id().with(("panel.number", key(ui, self.name)));
         let phase = ui.data(|d| d.get_temp::<Phase>(id));
         if self.off {
             ui.data_mut(|d| d.remove::<Phase>(id));
@@ -483,8 +484,10 @@ impl<'a> Number<'a> {
             ui.painter().rect_filled(at.shrink(1.0), look.radius_chip, look.hover);
             icon::paint(ui.painter(), at, Icon::Down, part::CHEVRON, look.quiet);
         }
+        let kit = Env::of(ui).words::<KitWords>();
         let entry = |(nth, v): (usize, &f64)| {
-            let words = if self.unit.is_empty() { self.written(*v) } else { format!("{} {}", self.written(*v), self.unit) };
+            let words =
+                if self.unit.is_empty() { self.written(*v) } else { kit.measured.fill(&[("value", self.written(*v).as_str()), ("unit", self.unit)]) };
             Entry::new(nth, words).checked(self.value == Some(*v))
         };
         let mut entries: Vec<Entry<usize>> = self.common.iter().enumerate().map(entry).collect();
@@ -576,7 +579,7 @@ impl<'a> Slider<'a> {
     pub fn track(&self, ui: &Ui, rect: Rect) -> Option<Turn<f64>> {
         let look = Look::of(ui);
         let number = &self.number;
-        let id = ui.scope_id().with(("panel.slider", number.name));
+        let id = ui.scope_id().with(("panel.slider", key(ui, number.name)));
         let response = ui.interact(rect, id, if number.off { Sense::hover() } else { Sense::click_and_drag() });
         let (from, to) = (rect.left() + part::THUMB, rect.right() - part::THUMB);
         let x = |share: f64| from + (to - from) * share as f32;
