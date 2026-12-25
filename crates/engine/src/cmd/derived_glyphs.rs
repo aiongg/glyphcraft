@@ -1129,15 +1129,19 @@ fn add_small_caps(s: &mut Session, v: &Value) -> Result<Value> {
 // ── glyph.addSubSuperscripts ────────────────────────────────────────────────────────────────────
 
 /// How high the figures stand on `master`: the top of one, else of seven, which are flat where
-/// round figures overshoot; those the copies are made from come before the font's own. Without
-/// either, the cap height.
+/// round figures overshoot. Those the copies are made from come first, then the same variant of
+/// them as another figure's (`one.lf` beside `six.lf`), then the font's own. Without any, the cap
+/// height.
 fn figure_height(font: &Font, cps: &HashMap<u32, String>, plans: &[Plan], master: &Master) -> Option<f64> {
     let flat: Vec<&str> = ['1', '7'].iter().filter_map(|c| cps.get(&u32::from(*c))).map(String::as_str).collect();
     let sources = || plans.iter().map(|pl| pl.source.as_str());
     let plain = sources().filter(|s| flat.contains(s));
     let variants = sources().filter(|s| s.split_once('.').is_some_and(|(base, _)| flat.contains(&base)));
+    let beside: Vec<String> =
+        sources().filter_map(|s| s.split_once('.')).flat_map(|(_, end)| flat.iter().map(move |f| format!("{f}.{end}"))).collect();
     plain
         .chain(variants)
+        .chain(beside.iter().map(String::as_str))
         .chain(flat.iter().copied())
         .filter_map(|name| font.outline(name, &master.id).ok())
         .filter(|outline| !outline.elements().is_empty())

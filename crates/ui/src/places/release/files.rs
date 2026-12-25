@@ -868,7 +868,9 @@ impl Files {
     /// Whether what shows was found for the font or the choices as they were: the new answer is not there yet.
     fn stale(&self, cx: &PlaceCx<'_>) -> bool {
         let shows = self.plan.last().is_some() || self.plan.failure().is_some();
-        self.running.is_none() && shows && !self.plan.fresh(&self.question(cx))
+        let now = self.question(cx);
+        let current = self.plan.fresh(&now) || self.plan.known().is_some_and(|(of, _)| of.anywhere() == now.anywhere());
+        self.running.is_none() && shows && !current
     }
 
     fn question(&self, cx: &PlaceCx<'_>) -> Question {

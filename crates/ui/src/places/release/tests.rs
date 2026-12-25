@@ -654,7 +654,7 @@ fn an_old_result_says_it_is_checked_again_and_a_press_waits_for_the_new_one() {
     t.frames(1);
     assert!(t.frames.texts().iter().any(|run| run.text.starts_with("Checking again")));
     click(&mut t, "Export After Checking");
-    assert!(files(&dir).is_empty(), "nothing is written before the check is through");
+    assert!(files(&dir).is_empty() && !there(&mut t, "Export Anyway"), "nothing is asked or written before the check is through");
     // The new result asks about the letters without a drawing, then the files are written.
     wait(&mut t, "Export Anyway");
     click(&mut t, "Export Anyway");

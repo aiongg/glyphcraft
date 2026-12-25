@@ -10,7 +10,8 @@ use serde_json::{Value, json};
 use super::{FeaturesWords, fill};
 use crate::shell::font_info_tabs::{EntryKey, EntryKind};
 
-/// What the fractions lack. A glyph with nothing drawn in it is lacking too: in a fraction it is a gap.
+/// What the fractions lack. A glyph with nothing drawn in it is lacking too: in a fraction it is a gap. One drawn in
+/// any layer counts as there: making it again would replace what is drawn in the other masters.
 #[derive(Debug, PartialEq)]
 pub struct Lack {
     /// The drawn figures without a numerator, and those without a denominator.

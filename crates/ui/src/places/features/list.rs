@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 use super::arrange::{Act, PaneWords, SUGGESTED, section};
 use super::files::{Known, unnamed};
 use super::line::try_features;
-use super::{FeaturesPlace, FeaturesWords, Ready, picture};
+use super::{FeaturesPlace, FeaturesWords, Ready, figures, picture};
 use crate::app::models::font_features::{EntryRow, FeaturesModel};
 use crate::app::tongue::Tongue;
 use crate::places::PlaceCx;
@@ -328,7 +328,8 @@ impl FeaturesPlace {
         let lit = chosen || ui.rect_contains_pointer(next_row(ui));
         let sample = self.effects.of(&row.name).filter(|_| feature);
         let forms = self.suggested.of(&row.name).filter(|_| feature && row.disabled);
-        let lacking = figures::lack(&cx.view.doc.font, &key).map(|lack| lack.lines(words).join("\n"));
+        // A feature switched off keeps its own sign; its open entry still says what is lacking.
+        let lacking = figures::lack(&cx.view.doc.font, &key).filter(|_| !row.disabled).map(|lack| lack.lines(words).join("\n"));
         let paint = |ui: &Ui, rect: Rect| match forms {
             Some(forms) => picture::small(ui, rect, (&cx.view, cx.ink), &forms.few, GLYPHS, look.ink),
             None => example(ui, rect, sample, cx, look.ink),
