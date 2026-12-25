@@ -18,17 +18,17 @@ pub mod targets;
 pub mod tokens;
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::{Arc, Weak};
+use std::sync::Arc;
 
 use craft::behavior::CursorIcon;
-use glyphcraft_editing::past::{Live, Parked, Past, found_again};
+use glyphcraft_editing::past::{Live, Parked, Past};
 use glyphcraft_editing::{EditTarget, SceneOptions};
 use glyphcraft_engine::Session;
 use glyphcraft_engine::model::glyphdata::GlyphData;
 use glyphcraft_engine::model::{Font, Glyph, Layer, LayerSide, Master};
 use glyphcraft_tools::options::Measures;
 use glyphcraft_tools::toolbox::Keyboard;
-use glyphcraft_tools::{KeyEvent, Modifiers, Output, Overlay, OverlayKind, PointerEvent, PointerKind, Scene, Selection, ToolOptions, Toolbox};
+use glyphcraft_tools::{Held, KeyEvent, Modifiers, Output, Overlay, OverlayKind, PointerEvent, PointerKind, Scene, Selection, ToolOptions, Toolbox};
 
 use crate::app::carry::Names;
 use crate::app::{GlyphCraftApp, ViewState};
@@ -164,11 +164,23 @@ pub struct Tools {
 /// The nodes last selected in a glyph.
 #[derive(Debug)]
 struct Nodes {
-    points: BTreeSet<(usize, usize)>,
+    held: Held,
     /// The layer they are on.
     layer: String,
-    /// The glyph as it was then.
-    glyph: Weak<Glyph>,
+}
+
+impl Nodes {
+    fn of(glyph: &Glyph, layer: &str, points: &BTreeSet<(usize, usize)>) -> Option<Nodes> {
+        let selection = Selection { points: points.clone(), ..Selection::default() };
+        let held = Held::of(&selection, glyph.layers.iter().find(|one| one.id == layer)?, LayerSide::Foreground, &[]);
+        Some(Nodes { held, layer: layer.to_string() })
+    }
+
+    /// Their numbers in `glyph`; `None` unless all are there.
+    fn on(&self, glyph: &Glyph) -> Option<BTreeSet<(usize, usize)>> {
+        let layer = glyph.layers.iter().find(|one| one.id == self.layer)?;
+        Some(self.held.on(layer, LayerSide::Foreground, &[]).points).filter(|points| points.len() == self.held.count_of_nodes())
+    }
 }
 
 /// Most glyphs whose last node selection is remembered.
@@ -250,11 +262,16 @@ impl Tools {
     pub fn remembered(&self, document: u64, glyph: &Arc<Glyph>) -> Option<BTreeSet<(usize, usize)>> {
         let of = |t: &&Target| t.document == Some(document) && t.glyph == glyph.name && t.side == LayerSide::Foreground;
         let shown = self.target.as_ref().filter(of);
-        let found = if let Some(target) = shown {
-            found_again(self.past.glyph()?, glyph, &target.layer, LayerSide::Foreground, &self.selection.points)
-        } else {
-            let nodes = self.nodes.get(&(document, glyph.name.clone()))?;
-            found_again(&nodes.glyph.upgrade()?, glyph, &nodes.layer, LayerSide::Foreground, &nodes.points)
+        let found = match shown {
+            Some(target) => {
+                let was = self.past.glyph()?;
+                if Arc::ptr_eq(was, glyph) {
+                    Some(self.selection.points.clone())
+                } else {
+                    Nodes::of(was, &target.layer, &self.selection.points)?.on(glyph)
+                }
+            }
+            None => self.nodes.get(&(document, glyph.name.clone()))?.on(glyph),
         };
         found.filter(|points| !points.is_empty())
     }
@@ -271,8 +288,9 @@ impl Tools {
             self.nodes.remove(&key);
             return;
         };
-        if self.nodes.len() < MAX_REMEMBERED || self.nodes.contains_key(&key) {
-            let nodes = Nodes { points: self.selection.points.clone(), layer: target.layer.clone(), glyph: Arc::downgrade(glyph) };
+        if (self.nodes.len() < MAX_REMEMBERED || self.nodes.contains_key(&key))
+            && let Some(nodes) = Nodes::of(glyph, &target.layer, &self.selection.points)
+        {
             self.nodes.insert(key, nodes);
         }
     }
@@ -475,6 +493,13 @@ pub fn active_layer<'a>(font: &'a Font, view: &ViewState) -> Option<&'a Layer> {
 /// The active layer's master, else the current master: its metric lines, zones and curve tension apply.
 pub fn active_master<'a>(font: &'a Font, view: &ViewState) -> Option<&'a Master> {
     glyphcraft_editing::target::active_master(font, &edit_target(font, view, None))
+}
+
+/// `selection`, which is of what the canvas edits now, by ids; an empty one where no layer is edited.
+pub fn held(app: &GlyphCraftApp, selection: &Selection) -> Held {
+    let Some((font, layer)) = app.session.font().ok().and_then(|font| Some((font, active_layer(font, &app.view)?))) else { return Held::default() };
+    let global = active_master(font, &app.view).map(|master| master.guides.as_slice()).unwrap_or_default();
+    Held::of(selection, layer, side(&app.view), global)
 }
 
 /// What the canvas edits now: the edited glyph's active layer, on the edited side.

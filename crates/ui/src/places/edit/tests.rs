@@ -662,6 +662,23 @@ fn a_small_letter_opens_with_a_double_click_and_with_a_part_chosen_in_a_panel() 
     }
 }
 
+/// An edit that gives the chosen part of a small letter another number chooses nothing: the letter stays as small as it is.
+#[test]
+fn a_small_letter_does_not_come_near_when_its_chosen_part_gets_another_number() {
+    let mut t = edit_of(with_text("no", 200.0));
+    run(&mut t, "path.addRectangle", json!({"glyph": "n", "x": 0, "y": 600, "width": 50, "height": 20}));
+    press(&mut t, "Path 1");
+    let on = on_screen(&t, 250.0, 250.0);
+    let by = 100.0 / stands(&t).0;
+    pinch(&mut t, on, by as f32);
+    let (em, chosen) = (stands(&t).0, t.app.tools.selection.clone());
+    assert!((em - 100.0).abs() < 2.0 && !chosen.is_empty(), "{em} {chosen:?}");
+    run(&mut t, "glyph.setShapeOrder", json!({"glyph": "n", "order": [1, 0]}));
+    let now = &t.app.tools.selection;
+    assert!(!now.is_empty() && *now != chosen, "{chosen:?} {now:?}");
+    assert!((stands(&t).0 - em).abs() < 1.0, "{em} {}", stands(&t).0);
+}
+
 /// A glyph the exported font lacks or no character reaches stands in its line as itself: a click holds it, and the letter after
 /// it stands behind its width.
 #[test]

@@ -8,9 +8,10 @@
 //! name stay together ([`StyleLinks::follow_merge`]). The caller checks that the result is a
 //! consistent font before writing anything.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
+use glyphcraft_hinting::Source;
 use glyphcraft_model::{Axis, AxisId, Font, Glyph, GlyphTable, Instance, KernWrite, Master, MetricId, NumberId, PerAxis, Renamed, Shape, StemId};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -158,8 +159,8 @@ pub(super) fn apply(command: &'static str, a: &Font, b: &Font, diff: &Diff, chos
 }
 
 /// `item` with its field `field` taken from `from` (left out when `from` has none, which is the
-/// field's default). The way through JSON gives everything that goes by the numbers of definitions the numbers 1, 2, 3 …: `keep` gives
-/// it (first) what the item (second) and `from` (third) have of that.
+/// field's default). The way through JSON gives everything that goes by the numbers of definitions the numbers 1, 2, 3 … and takes the
+/// ids of guides away: `keep` gives it (first) what the item (second) and `from` (third) have of that.
 fn set_field<T: Clone + Serialize + DeserializeOwned>(item: &T, from: &T, field: &str, keep: impl Fn(&mut T, &T, &T, &str)) -> Result<T> {
     let mut v = to_json(item)?;
     let w = to_json(from)?;
@@ -178,7 +179,7 @@ fn set_field<T: Clone + Serialize + DeserializeOwned>(item: &T, from: &T, field:
     Ok(set)
 }
 
-/// `keep` of [`set_field`] for a record that has nothing by the numbers of definitions.
+/// `keep` of [`set_field`] for a record that has nothing by the numbers of definitions and nothing with an id.
 fn keep_none<T>(_: &mut T, _: &T, _: &T, _: &str) {}
 
 fn keep_place_of_style(set: &mut Instance, item: &Instance, from: &Instance, field: &str) {
@@ -191,6 +192,8 @@ fn keep_values_of_master(set: &mut Master, item: &Master, from: &Master, field: 
     set.metric_values = of("metricValues").metric_values.clone();
     set.stem_values = of("stem_values").stem_values.clone();
     set.number_values = of("number_values").number_values.clone();
+    // With their ids: those of `from` have none.
+    set.guides = of("guides").guides.clone();
 }
 
 /// The list `base` with the chosen record changes applied, and for each resulting item its index
@@ -281,6 +284,34 @@ pub(super) fn renamed(a: &Font, b: &Font, chosen: &[&Change]) -> Vec<Renamed> {
             _ => None,
         })
         .collect()
+}
+
+/// `b` as the file from which the `chosen` changes come into `a`, with what they take whose numbers name nodes.
+pub(super) fn source<'f>(a: &Font, b: &'f Font, diff: &Diff, chosen: &[&Change]) -> Source<'f> {
+    let renamed: HashMap<String, String> = renamed(a, b, chosen).into_iter().map(|one| (one.from, one.to)).collect();
+    let mut source = Source {
+        file: b,
+        base: None,
+        masters: b.masters.iter().map(|m| (diff.masters.a_id(&m.id), m.id.clone())).collect(),
+        glyphs: HashSet::new(),
+        lines: HashSet::new(),
+    };
+    for c in chosen {
+        match &c.place {
+            Place::GlyphField { a: i, field: "info", .. } => {
+                let name = a.glyphs.as_arcs().get(*i).map(|glyph| glyph.name.clone());
+                source.glyphs.extend(name.map(|name| renamed.get(&name).cloned().unwrap_or(name)));
+            }
+            Place::Record { list: List::Masters, a: Some(i), b: Some(_), field } if field.as_deref().is_none_or(|field| field == "user_data") => {
+                source.lines.extend(a.masters.get(*i).map(|master| master.id.clone()));
+            }
+            Place::Record { list: List::Masters, a: None, b: Some(j), field: None } => {
+                source.lines.extend(b.masters.get(*j).map(|master| diff.masters.a_id(&master.id)));
+            }
+            _ => {}
+        }
+    }
+    source
 }
 
 fn split(shapes: &[Shape]) -> (Vec<Shape>, Vec<Shape>) {
