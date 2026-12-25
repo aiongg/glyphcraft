@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use glyphcraft_engine::Session;
 use glyphcraft_engine::model::corner::{CornerHint, CornerTarget, corner_hint};
-use glyphcraft_engine::model::{Background, Component, Font, Layer, Node, NodeKind, Path, Shape};
+use glyphcraft_engine::model::{Axis, Background, Component, Font, Layer, Node, NodeKind, Path, Shape};
 use glyphcraft_hinting::{
     Direction, Edge, NodeOrder, NodeRef, PsHint, StemRef, TtInstruction, TtKind, TtPoint, ZoneRef, ps_hints, set_ps_hints, set_tt_instructions,
     tt_instructions,
@@ -188,9 +188,7 @@ fn a_corner_component_follows_its_path_when_a_shape_is_added_before_it() {
         drop(g);
         f
     };
-    let (out, report) =
-        glyphcraft_hinting::remap_after_edit(&before, after, glyphcraft_hinting::RemapMode::Edit, &glyphcraft_hinting::Renumbered::default())
-            .unwrap();
+    let (out, report) = glyphcraft_hinting::remap_after_edit(&before, after, &glyphcraft_hinting::Renumbered::default()).unwrap();
     assert!(report.is_empty());
     let l = out.glyph("I").unwrap().layer("m01").unwrap();
     let c = l.info.hints.iter().find_map(|h| corner_hint(h).ok().flatten()).unwrap();
@@ -291,6 +289,111 @@ fn remove_overlap_remaps_by_place_and_moves_instructions_to_the_new_crossings() 
     assert_eq!(tt_place(&s, t[1].target), (200.0, 300.0), "the intersection becomes the crossing's node");
     assert_eq!(tt_place(&s, t[2].target), (200.0, 700.0));
     assert_eq!(out["hintUpkeep"]["moved"], json!(2), "{out}");
+}
+
+/// Where the TrueType instructions of glyph `I` on `layer` are; `None` for one that is not on a node.
+fn tt_places(s: &Session, layer: &str) -> Vec<Option<(f64, f64)>> {
+    let layer = s.font().unwrap().glyph("I").unwrap().layer(layer).unwrap().clone();
+    let place = |t: TtInstruction| match t.target {
+        TtPoint::Node(r) => r.check(&layer).ok().map(|n| (n.x, n.y)),
+        _ => None,
+    };
+    tt_instructions(&layer).unwrap().into_iter().map(|(_, t)| place(t)).collect()
+}
+
+/// Glyph `I` with `paths` on master `m01`, and with `wider` and the same instructions on master `m02`.
+fn two_masters(paths: Vec<Path>, wider: Vec<Path>, targets: &[TtPoint]) -> Session {
+    let snap = |target: &TtPoint| TtInstruction::new(TtKind::Snap { zone: ZoneRef::Auto }, Direction::Vertical, *target);
+    let mut s = session(paths, &[], &targets.iter().map(snap).collect::<Vec<_>>());
+    s.edit("second master", |font| {
+        Arc::make_mut(&mut font.axes).push(Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() });
+        let mut second = font.default_master()?.clone();
+        (second.id, second.name, second.location) = ("m02".into(), "Bold".into(), vec![100.0]);
+        let masters = Arc::make_mut(&mut font.masters);
+        masters[0].location = vec![0.0];
+        masters.push(second);
+        let mut g = font.glyph_mut("I")?;
+        let mut layer = g.layer_mut("m01").unwrap().clone();
+        (layer.id, layer.master) = ("m02".into(), "m02".into());
+        layer.shapes = wider.into_iter().map(Shape::Path).collect();
+        g.layers.push(layer);
+        Ok(())
+    })
+    .unwrap();
+    s
+}
+
+/// Every command that combines paths moves the instructions as Remove Overlap does, run by itself and as a step for all masters.
+#[test]
+fn instructions_move_to_the_crossings_whatever_combined_the_paths() {
+    let bar = |right: f64| Path::new(true, vec![line(150.0, 300.0), line(right, 300.0), line(right, 400.0), line(150.0, 400.0)]);
+    let crossed = |stem: f64, right: f64| vec![Path::rect(100.0, 0.0, stem, 700.0), bar(right)];
+    // The edge that ends at (100, 0) goes on to (110, 0), and the one up from (100, -10) crosses it.
+    let open = |x: f64| vec![Path::new(true, vec![line(0.0, 0.0), line(x + 10.0, 0.0), line(x, -10.0), line(x, 100.0), line(0.0, 100.0)])];
+    let crossing = TtPoint::Intersection { a: NodeRef::new(0, 2), b: NodeRef::new(1, 1) };
+    // The command, what is instructed, and where that is afterwards on both masters. The bar's nodes 0 and 1 are its left and
+    // right end: the stem covers the one, and the other goes with the bar.
+    let (thin, bold) = ((200.0, 300.0), (220.0, 300.0));
+    let both = |target: TtPoint| (crossed(200.0, 300.0), crossed(220.0, 320.0), vec![target, crossing], vec![thin, thin], vec![bold, bold]);
+    let corner = (open(100.0), open(120.0), vec![tt_node(0, 1), tt_node(0, 2)], vec![(100.0, 0.0); 2], vec![(120.0, 0.0); 2]);
+    let table = [
+        ("path.removeOverlap", both(tt_node(1, 0))),
+        ("path.removeOverlapForAllMasters", both(tt_node(1, 0))),
+        ("transform.booleanUnion", both(tt_node(1, 0))),
+        ("transform.booleanSubtract", both(tt_node(1, 1))),
+        ("transform.booleanIntersect", both(tt_node(1, 1))),
+        ("transform.booleanExclude", both(crossing)),
+        ("path.eraseOpenCorners", corner),
+    ];
+    for (id, (paths, wider, targets, on_first, on_second)) in table {
+        let on = |places: &[(f64, f64)]| places.iter().copied().map(Some).collect::<Vec<_>>();
+        let mut s = two_masters(paths, wider, &targets);
+        let before = s.doc().unwrap().font.clone();
+        let params = if id.ends_with("Masters") { json!({"glyph": "I"}) } else { json!({"glyph": "I", "layer": "m01"}) };
+        let out = run_undoable(&mut s, id, params.clone());
+        assert_eq!(tt_places(&s, "m01"), on(&on_first), "{id}: {out}");
+        assert_eq!(out["hintUpkeep"], json!({"removed": [], "unlinked": 0, "moved": if id.ends_with("Masters") { 4 } else { 2 }}), "{id}");
+
+        s.execute("edit.undo", &json!({})).unwrap();
+        assert!(Arc::ptr_eq(&s.doc().unwrap().font, &before), "{id}: undone");
+        let step = json!({"steps": [{"command": id, "params": params}], "everyMaster": true});
+        let out = run_undoable(&mut s, "command.batch", step);
+        assert_eq!(tt_places(&s, "m01"), on(&on_first), "{id} as a step: {out}");
+        assert_eq!(tt_places(&s, "m02"), on(&on_second), "{id} as a step, second master: {out}");
+    }
+}
+
+/// What a command says of a side it combined goes with a rename, and is gone when the layer is put back.
+#[test]
+fn only_a_side_that_was_combined_moves_its_instructions() {
+    use glyphcraft_engine::model::{LayerSide, Renamed};
+    let s = two_masters(
+        vec![Path::rect(100.0, 0.0, 200.0, 700.0), Path::rect(150.0, 300.0, 300.0, 400.0)],
+        vec![Path::rect(100.0, 0.0, 220.0, 700.0), Path::rect(150.0, 300.0, 320.0, 400.0)],
+        &[tt_node(1, 0)],
+    );
+    let before = s.font().unwrap().clone();
+    let mut after = before.clone();
+    {
+        let mut g = after.glyph_mut("I").unwrap();
+        for (layer, stem, right) in [("m01", 200.0, 300.0), ("m02", 220.0, 320.0)] {
+            let outline = [(100.0, 0.0), (stem, 0.0), (stem, 300.0), (right, 300.0), (right, 400.0), (stem, 400.0), (stem, 700.0), (100.0, 700.0)];
+            g.layer_mut(layer).unwrap().shapes = vec![Shape::Path(Path::new(true, outline.map(|(x, y)| line(x, y)).to_vec()))];
+        }
+    }
+    let moved = |says: &glyphcraft_hinting::Renumbered| {
+        let (_, report) = glyphcraft_hinting::remap_after_edit(&before, after.clone(), says).unwrap();
+        (report.moved, report.removed.len())
+    };
+    let mut says = glyphcraft_hinting::Renumbered::default();
+    assert_eq!(moved(&says), (0, 2));
+    says.insert_merged("H", "m01", LayerSide::Foreground);
+    says.insert_merged("I", "m02", LayerSide::Background);
+    assert_eq!(moved(&says), (0, 2), "another glyph and another side");
+    says.rename_sides(&[Renamed { from: "H".into(), to: "I".into() }]);
+    assert_eq!(moved(&says), (1, 1));
+    says.forget("I", "m01");
+    assert_eq!(moved(&says), (0, 2), "the layer is as it was again");
 }
 
 #[test]
@@ -395,7 +498,7 @@ fn read_tree(dir: &std::path::Path, root: &std::path::Path, out: &mut glyphcraft
 #[ignore = "speed measure"]
 fn upkeep_per_edit_on_inter() {
     use glyphcraft_engine::model::Font;
-    use glyphcraft_hinting::{RemapMode, remap_after_edit};
+    use glyphcraft_hinting::remap_after_edit;
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../corpus/inter/src/Inter-Roman.glyphspackage");
     if !dir.is_dir() {
         return;
@@ -436,7 +539,7 @@ fn upkeep_per_edit_on_inter() {
         for _ in 0..EDITS {
             let next = after.clone();
             let t = std::time::Instant::now();
-            let (out, _) = remap_after_edit(&before, next, RemapMode::Edit, &Default::default()).unwrap();
+            let (out, _) = remap_after_edit(&before, next, &Default::default()).unwrap();
             total += t.elapsed();
             changed = !out.glyph("n").is_some_and(|g| Arc::ptr_eq(g, after.glyph("n").unwrap()));
         }

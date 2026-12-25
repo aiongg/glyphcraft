@@ -2661,10 +2661,12 @@ fn fix_glyph(s: &mut Session, run: &Run, groups: &[Group], how: &How, guard: &Gu
             work::check()?;
             let font = s.doc()?.font.clone();
             let earlier: Vec<Done> = layers.iter().map(|w| w.done.clone()).collect();
+            let hints = s.begin_hint_step();
             for layer in &mut layers {
                 fix_step(s, run, n, layer, how, report)?;
             }
             if how.dry || layers.iter().zip(&earlier).all(|(w, then)| w.done.steps.len() == then.steps.len()) {
+                s.end_hint_step(hints, true);
                 continue;
             }
             let now = s.doc()?.font.clone();
@@ -2681,12 +2683,14 @@ fn fix_glyph(s: &mut Session, run: &Run, groups: &[Group], how: &How, guard: &Gu
                     harms.remove(fix);
                     seen = Some(after);
                     changed = true;
+                    s.end_hint_step(hints, true);
                     continue;
                 }
                 seen = Some(then);
                 harm
             };
             s.doc_mut()?.font = font;
+            s.end_hint_step(hints, false);
             for (layer, then) in layers.iter_mut().zip(earlier) {
                 layer.done = then;
             }
@@ -2743,17 +2747,22 @@ fn fix_step(s: &mut Session, run: &Run, n: usize, layer: &mut LayerWork, how: &H
         return Ok(());
     }
     let (font, done) = (s.doc()?.font.clone(), layer.done.clone());
+    let hints = s.begin_hint_step();
     match run_step(s, run, fix, &checks, layer, how, report) {
         Err(EngineError::Cancelled) => Err(EngineError::Cancelled),
         Err(e) => {
             s.doc_mut()?.font = font;
+            s.end_hint_step(hints, false);
             layer.done = done;
             layer.checks.clear();
             let (g, l) = (layer.group.glyph.as_str(), layer.group.layer.as_str());
             report.skip(Some(g), Some(l), None, Some(fix), format!("the fix failed and changed nothing: {e}"));
             Ok(())
         }
-        Ok(()) => Ok(()),
+        Ok(()) => {
+            s.end_hint_step(hints, true);
+            Ok(())
+        }
     }
 }
 
