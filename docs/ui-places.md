@@ -77,8 +77,11 @@ it; the editor (`panels/font_info/code_editor.rs`) only says how its typing ende
 - While a text is held, nothing works at a place of the shown text in the code of the font: no snippet, no Replace in this
   entry, no jump to an error and no mark.
 - Escape leaves the field, and the font gets the text.
-- `file.close` from the control channel asks nothing: it closes a document without unsaved changes together with what is
-  typed for it, and its reply does not mention the text. A request that saves writes the font without the text.
+- A request (the control channel, an agent) gives no text, since the person may be in the middle of a word. For it such a text
+  is unsaved work: `file.close` and `app.quit` are refused with the entry's name, or with `discard` throw the text away and list
+  it as `discardedTyped`. `file.save` and `file.saveAs` write the font without the text, leave it in its field and list it as
+  `stillTyped`. The window tells the engine what it holds (`Session::with_held_texts`), so this also holds for these commands as
+  steps of a batch or macro.
 
 ## Included feature files
 

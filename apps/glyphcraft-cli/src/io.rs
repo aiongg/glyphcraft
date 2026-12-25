@@ -895,7 +895,7 @@ pub fn execute(session: &mut Session, id: &str, params: &Value) -> Result<Value,
     stage(id, || session.execute(id, params)).map_err(|e| match e {
         // Commands that only change the window live in the app, not in the engine.
         glyphcraft_engine::EngineError::UnknownCommand(_) => Failure::Failed(format!(
-            "{e} (if it is a window or view command, it needs the running app: drive it over the control channel or `glyphcraft-cli mcp --connect`)"
+            "{e} (if it is a window or view command, it needs the open window: `glyphcraft-cli run --connect`, or `glyphcraft-cli mcp`)"
         )),
         other => engine_failure(&other),
     })
@@ -928,15 +928,20 @@ fn with_causes(error: &dyn std::error::Error) -> String {
     text
 }
 
-/// Opens `path` as the session's document. The command line keeps the glyph names the file
+/// The parameters of `file.open` for `path`. The command line keeps the glyph names the file
 /// gives, as the reference compilers do: what it writes names glyphs as its input did.
-pub fn open(session: &mut Session, path: &str) -> Result<Value, Failure> {
-    detail(&format!("opening {path}"));
+pub fn open_params(path: &str) -> Value {
     let mut params = json!({"path": path, "keepGlyphNames": true});
     if let (Some(layer), Some(p)) = (layer(), params.as_object_mut()) {
         p.insert("layer".into(), json!(layer));
     }
-    let result = stage("file.open", || session.execute("file.open", &params)).map_err(|e| Failure::Input(with_causes(&e)))?;
+    params
+}
+
+/// Opens `path` as the session's document.
+pub fn open(session: &mut Session, path: &str) -> Result<Value, Failure> {
+    detail(&format!("opening {path}"));
+    let result = stage("file.open", || session.execute("file.open", &open_params(path))).map_err(|e| Failure::Input(with_causes(&e)))?;
     FONT_NAME.with(|n| n.replace(postscript_name(session)));
     detail("opened");
     Ok(result)

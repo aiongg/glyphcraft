@@ -4,7 +4,14 @@
 /// The examples of every subcommand, by name.
 pub const EXAMPLES: &[(&str, &[&str])] = &[
     ("commands", &["commands outline", "commands --cli --json"]),
-    ("run", &[r#"run --cmd glyph.newGlyph --params {"name":"A.alt"} --export Font.ttf"#, "run --in Font.glyphcraft --script steps.json --save"]),
+    (
+        "run",
+        &[
+            r#"run --cmd glyph.newGlyph --params {"name":"A.alt"} --export Font.ttf"#,
+            "run --in Font.glyphcraft --script steps.json --save",
+            "run --connect --script steps.json",
+        ],
+    ),
     ("convert", &["convert Font.glyphs Font.designspace", "convert Font.ufo Font.ttf --timestamp 0"]),
     ("compile", &["compile Font.glyphcraft", "compile Font.designspace --format variable --container woff2 --output-dir fonts"]),
     ("info", &["info Font.ttf", "info Font.ttc --face Sample-Bold --section names,metrics --json"]),
@@ -17,7 +24,7 @@ pub const EXAMPLES: &[(&str, &[&str])] = &[
             "glyphs reorder Font.ttf --order-file order.txt --in-place",
         ],
     ),
-    ("mcp", &["mcp --headless", "mcp --connect 127.0.0.1:7985 --read-only"]),
+    ("mcp", &["mcp", "mcp --headless", "mcp --connect 127.0.0.1:7985 --read-only"]),
     ("control", &["control --listen 7985", "control --headless --read-only"]),
     ("oracle", &["oracle Font.glyphs --against fontc", "oracle --corpus --json"]),
     ("dump", &["dump Font.ttf -t head -t name", "dump Font.ttf -o Font.ttx"]),

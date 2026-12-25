@@ -1,23 +1,24 @@
-//! `glyphcraft-cli run` (row `run`): engine commands by id, headless, given on the command line or
+//! `glyphcraft-cli run` (row `run`): engine commands by id, headless or in the open window, given on the command line or
 //! read from a script file.
 
 use super::Subcommand;
 use super::run_session::{self, Host};
-use crate::io::{self, Failure, Outcome, execute, open, out, usage};
-use crate::{args, options_file, user_settings};
-use glyphcraft_engine::Session;
+use crate::io::{self, Failure, Outcome, out, usage};
+use crate::{agents, args, options_file, user_settings};
 use glyphcraft_engine::file_access::AutomationRoots;
-use glyphcraft_mcp::Headless;
+use glyphcraft_engine::format::output;
+use glyphcraft_engine::{Session, settings_file};
+use glyphcraft_mcp::{Headless, Window};
 use serde_json::{Value, json};
 use std::cell::RefCell;
 use std::path::Path;
 use std::rc::Rc;
 
 pub const SUBCOMMAND: Subcommand =
-    Subcommand { name: "run", summary: "Run engine commands headless on a source", usage: USAGE, options: &[], actions: &[], run };
+    Subcommand { name: "run", summary: "Run engine commands on a source, or in the open window", usage: USAGE, options: &[], actions: &[], run };
 
 const USAGE: &str = "\
-  glyphcraft-cli run [--in FILE]... [--cmd ID [--params JSON | --params-file FILE]]...
+  glyphcraft-cli run [--connect] [--in FILE]... [--cmd ID [--params JSON | --params-file FILE]]...
                     [--script FILE]... [--keep-going] [--undo-group LABEL] [--session]
                     [--automation-read-root DIR] [--automation-write-root DIR]
                     [--save [FILE]] [--export FILE]... [--settings-dir DIR]
@@ -27,6 +28,12 @@ const USAGE: &str = "\
       in .toml.
       --in is repeatable: every file opens, the last one is the document the steps run on, and
       document.activate switches.
+      --connect runs the steps in the open GlyphCraft window, which must let agents in (Settings ›
+      AI Agents), inside the folders chosen there. Without --in they run on the font it shows.
+      The person sees every step and can undo it. --in, --save and --export name files as from
+      this folder; a relative path inside --params or a script is one of the app's own folder, so
+      write whole paths there. A `glyphcraft-cli` line runs here as always. It opens no app, and
+      does not go with --session, --settings-dir, --dry-run or --no-clobber.
       --undo-group LABEL runs all the engine steps as one command.batch: one undo step labeled
       LABEL, and when a step fails none of them takes effect. It cannot be combined with
       --keep-going or with subcommand lines in a script.
@@ -54,6 +61,7 @@ const USAGE: &str = "\
 /// The option spellings of `run`, which reads its own arguments.
 const SPELLINGS: &[&str] = &[
     "--help",
+    "--connect",
     "--in",
     "--cmd",
     "--params",
@@ -104,6 +112,7 @@ type Planned = (Option<String>, Step);
 
 fn run(args: &[String]) -> Outcome {
     let args = args::own_args(args, SPELLINGS, VALUED)?;
+    let mut connect = false;
     let mut inputs: Vec<String> = Vec::new();
     let mut steps: Vec<Planned> = Vec::new();
     // The `--cmd` step that a `--params` would set.
@@ -128,6 +137,7 @@ fn run(args: &[String]) -> Outcome {
         let flag = arg.as_str();
         match flag {
             "-h" | "--help" => return out(&super::help(&SUBCOMMAND)),
+            "--connect" => connect = true,
             "--in" => {
                 let path = it.next().ok_or_else(|| usage("--in needs a file"))?;
                 not_the_requests("--in", path)?;
@@ -180,6 +190,17 @@ fn run(args: &[String]) -> Outcome {
             other => return Err(usage(format!("unknown run option `{other}`"))),
         }
     }
+    if connect {
+        let headless = [
+            (session, "--session"),
+            (settings_dir.is_some(), "--settings-dir"),
+            (output::dry_run(), "--dry-run"),
+            (output::no_clobber(), "--no-clobber"),
+        ];
+        if let Some((_, option)) = headless.iter().find(|(given, _)| *given) {
+            return Err(usage(format!("--connect runs the steps in the open window, where {option} does not apply")));
+        }
+    }
     if undo_group.is_some() {
         if keep_going {
             return Err(usage("--undo-group keeps nothing when a step fails; it cannot be combined with --keep-going"));
@@ -200,11 +221,21 @@ fn run(args: &[String]) -> Outcome {
     if let Some(roots) = &roots {
         io::note(&roots.describe());
     }
+    let will_write = save.is_some() || !exports.is_empty();
+    if connect {
+        // The window works in a folder of its own.
+        for path in inputs.iter_mut().chain(save.as_mut().and_then(Option::as_mut)).chain(&mut exports) {
+            *path = whole_path(path)?;
+        }
+        let dir = settings_file::settings_dir().ok_or_else(|| Failure::Failed("there is no settings folder, by which the window is found".into()))?;
+        let mut window = agents::open_window(&dir).map_err(Failure::Failed)?;
+        run_steps(&mut window, &inputs, &steps, keep_going, undo_group.as_deref(), will_write)?;
+        return finish(&mut window, save, exports);
+    }
     // The session is shared so that --session can serve requests on it and the run can still save it.
     let host: Host = Rc::new(RefCell::new(Headless::new()));
     // Before the document opens, so the user's glyph data names its glyphs.
     let mut folder = user_settings::open(&mut host.borrow_mut().0, settings_dir.as_deref());
-    let will_write = save.is_some() || !exports.is_empty();
     let result = (|| {
         run_steps(&mut host.borrow_mut().0, &inputs, &steps, keep_going, undo_group.as_deref(), will_write)?;
         if session {
@@ -216,15 +247,61 @@ fn run(args: &[String]) -> Outcome {
     result
 }
 
-/// Opens `inputs` (else a new font) in `session` and runs the steps on the last one opened. With
+/// What the steps run in.
+trait Steps {
+    /// Before the steps of a run that opens no file.
+    fn begin(&mut self) -> Outcome;
+    fn open(&mut self, path: &str) -> Outcome;
+    fn execute(&mut self, id: &str, params: &Value) -> Result<Value, Failure>;
+}
+
+impl Steps for Session {
+    fn begin(&mut self) -> Outcome {
+        io::execute(self, "file.new", &json!({})).map(|_| ())
+    }
+    fn open(&mut self, path: &str) -> Outcome {
+        io::open(self, path).map(|_| ())
+    }
+    fn execute(&mut self, id: &str, params: &Value) -> Result<Value, Failure> {
+        io::execute(self, id, params)
+    }
+}
+
+impl Steps for Window {
+    /// The steps run on the font the window shows.
+    fn begin(&mut self) -> Outcome {
+        Ok(())
+    }
+    fn open(&mut self, path: &str) -> Outcome {
+        io::detail(&format!("opening {path} in the window"));
+        io::stage("file.open", || self.call("engine.execute", &json!({"command": "file.open", "params": io::open_params(path)})))
+            .map(|_| ())
+            .map_err(Failure::Input)
+    }
+    fn execute(&mut self, id: &str, params: &Value) -> Result<Value, Failure> {
+        io::debug(&format!("running {id} in the window"));
+        io::stage(id, || self.call("engine.execute", &json!({"command": id, "params": params}))).map_err(Failure::Failed)
+    }
+}
+
+/// `path` as the window needs it, which has another working directory.
+fn whole_path(path: &str) -> Result<String, Failure> {
+    if path == "-" {
+        return Err(usage("--connect: the window cannot use this command's standard input and output (-): give a file"));
+    }
+    let whole = std::path::absolute(path).map_err(|e| Failure::Input(format!("{path}: {e}")))?;
+    whole.into_os_string().into_string().map_err(|_| Failure::Input(format!("{path}: the folder's name is not Unicode")))
+}
+
+/// Opens `inputs` (else what [`Steps::begin`] gives) in `session` and runs the steps on the last one opened. With
 /// `undo_group` the engine steps are one `command.batch` of that label. `will_write` says whether a
 /// save or export follows, for the message of a run that failed.
-fn run_steps(session: &mut Session, inputs: &[String], steps: &[Planned], keep_going: bool, undo_group: Option<&str>, will_write: bool) -> Outcome {
+fn run_steps(session: &mut dyn Steps, inputs: &[String], steps: &[Planned], keep_going: bool, undo_group: Option<&str>, will_write: bool) -> Outcome {
     if inputs.is_empty() {
-        execute(session, "file.new", &json!({}))?;
+        session.begin()?;
     }
     for path in inputs {
-        open(session, path)?;
+        session.open(path)?;
     }
     if let Some(label) = undo_group {
         return run_group(session, steps, label);
@@ -271,7 +348,7 @@ fn run_steps(session: &mut Session, inputs: &[String], steps: &[Planned], keep_g
 
 /// Runs the engine `steps` as one `command.batch` and prints one result line per step. When a step
 /// fails the batch takes none of them.
-fn run_group(session: &mut Session, steps: &[Planned], label: &str) -> Outcome {
+fn run_group(session: &mut dyn Steps, steps: &[Planned], label: &str) -> Outcome {
     let mut batch = Vec::with_capacity(steps.len());
     for (_, step) in steps {
         if let Step::Engine { id, params } = step {
@@ -281,7 +358,8 @@ fn run_group(session: &mut Session, steps: &[Planned], label: &str) -> Outcome {
     if batch.is_empty() {
         return Ok(());
     }
-    let result = execute(session, "command.batch", &json!({"label": label, "steps": batch}))
+    let result = session
+        .execute("command.batch", &json!({"label": label, "steps": batch}))
         .map_err(|failure| prefixed(failure, "the steps were undone, nothing was kept: "))?;
     let results = result.get("results").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
     for (step, result) in batch.iter().zip(results) {
@@ -291,13 +369,13 @@ fn run_group(session: &mut Session, steps: &[Planned], label: &str) -> Outcome {
 }
 
 /// Saves and exports the document after a run whose steps all succeeded.
-fn finish(session: &mut Session, save: Option<Option<String>>, exports: Vec<String>) -> Outcome {
+fn finish(session: &mut dyn Steps, save: Option<Option<String>>, exports: Vec<String>) -> Outcome {
     if let Some(path) = save {
-        let result = execute(session, "file.save", &io::save_params(json!({"path": path})))?;
+        let result = session.execute("file.save", &io::save_params(json!({"path": path})))?;
         out(&json!({"command": "file.save", "result": result}).to_string())?;
     }
     for path in exports {
-        let result = execute(session, "file.exportStatic", &json!({"destination": path}))?;
+        let result = session.execute("file.exportStatic", &json!({"destination": path}))?;
         out(&json!({"command": "file.exportStatic", "result": result}).to_string())?;
     }
     Ok(())
@@ -352,10 +430,10 @@ fn read_script(path: &str) -> Result<Vec<Planned>, Failure> {
 }
 
 /// Runs one step: an engine command prints its result line; a subcommand prints what it prints.
-fn run_step(session: &mut Session, step: &Step) -> Outcome {
+fn run_step(session: &mut dyn Steps, step: &Step) -> Outcome {
     match step {
         Step::Engine { id, params } => {
-            let result = execute(session, id, params)?;
+            let result = session.execute(id, params)?;
             out(&json!({"command": id, "result": result}).to_string())
         }
         Step::Cli(words) => {
