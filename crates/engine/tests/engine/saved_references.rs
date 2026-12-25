@@ -734,10 +734,69 @@ fn changed_by_another(path: &std::path::Path, knows_links: bool, adds_guide: boo
     held(&mut other)
 }
 
-/// Nodes and a component that are named were moved in the file, and their paths and the letter got more behind them: neither a place nor
-/// an index says which they are, but the numbers do, which are what they were.
+/// What another program did to the letter: whether it knows links, the drawing, what everything is on when that is accepted, and how
+/// many of the links outside of the drawing are lost with a message.
+struct Moved {
+    what: &'static str,
+    knows_links: bool,
+    change: fn(&mut Layer),
+    expected: Vec<&'static str>,
+    lost: usize,
+}
+
+/// Moves named nodes of both paths, and the component.
+fn move_some(layer: &mut Layer) {
+    for (shape, at, x, y) in [(0, 1, 212.0, -10.0), (2, 1, 412.0, -10.0), (2, 3, 290.0, 515.0)] {
+        let Shape::Path(path) = &mut layer.shapes[shape] else { panic!("not a path") };
+        (path.nodes[at].x, path.nodes[at].y) = (x, y);
+    }
+    layer.shapes[1] = Shape::Component(Component { id: layer.shapes[1].id(), ..Component::new("B", 40.0, 5.0) });
+}
+
+/// Nodes that were only moved in the file keep all that names them. Where their path got or lost a node as well, nothing says for certain
+/// which node is which: the links are gone, with a message, and none is on another node.
 #[test]
-fn what_was_moved_in_the_file_keeps_its_links_though_more_was_drawn() {
+fn what_was_moved_in_the_file_keeps_its_links_or_loses_them_and_never_gets_others() {
+    let mut moved = ALL;
+    for (was, now) in
+        [("stem 300 500", "stem 290 515"), ("global 300 500", "global 290 515"), ("line 200 0", "line 212 -10"), ("stored 400 0", "stored 412 -10")]
+    {
+        *moved.iter_mut().find(|one| **one == was).unwrap() = now;
+    }
+    let cases = [
+        Moved { what: "moved", knows_links: true, change: move_some, expected: moved.to_vec(), lost: 0 },
+        Moved {
+            what: "moved, and more was drawn",
+            knows_links: true,
+            change: |layer| {
+                move_some(layer);
+                for shape in [0, 2] {
+                    let Shape::Path(path) = &mut layer.shapes[shape] else { panic!("not a path") };
+                    path.nodes.push(Node::new(path.nodes[0].x, 250.0, NodeKind::Line));
+                }
+                layer.shapes.push(Shape::Component(Component::new("B", 90.0, 0.0)));
+            },
+            expected: vec!["stem 300 0", "stem 290 515", "snap 200 700", "corner 400 500", "guide 100 700", "stored 100 0"],
+            lost: 2,
+        },
+        Moved {
+            what: "both paths shifted, a node inserted in one and deleted in the other",
+            knows_links: false,
+            change: |layer| {
+                for shape in [0, 2] {
+                    let Shape::Path(path) = &mut layer.shapes[shape] else { panic!("not a path") };
+                    path.nodes.iter_mut().for_each(|node| node.x += 10.0);
+                    if shape == 0 {
+                        path.nodes.insert(1, Node::new(160.0, 0.0, NodeKind::Line));
+                    } else {
+                        path.nodes.remove(1);
+                    }
+                }
+            },
+            expected: vec!["stem 310 0", "stem 310 500", "snap 210 700", "corner 410 500", "guide 110 700", "stored B"],
+            lost: 2,
+        },
+    ];
     let (layer_alone, masters_alone) = (json!([{"glyph": "A", "layer": "m01"}]), json!([{"part": "masters"}]));
     let takes = [
         (false, vec![json!("all")]),
@@ -746,36 +805,22 @@ fn what_was_moved_in_the_file_keeps_its_links_though_more_was_drawn() {
         (true, vec![masters_alone.clone(), layer_alone.clone()]),
         (true, vec![layer_alone, masters_alone]),
     ];
-    for (n, (adds_guide, steps)) in takes.into_iter().enumerate() {
-        let (dir, path, mut s) = saved(&format!("moved-{n}"));
-        let theirs = changed_by_another(&path, true, adds_guide, |layer| {
-            for (shape, nodes) in [(0, vec![(1, 212.0, -10.0)]), (2, vec![(1, 412.0, -10.0), (3, 290.0, 515.0)])] {
-                let Shape::Path(path) = &mut layer.shapes[shape] else { panic!("not a path") };
-                nodes.into_iter().for_each(|(at, x, y)| (path.nodes[at].x, path.nodes[at].y) = (x, y));
-                path.nodes.push(Node::new(path.nodes[0].x, 250.0, NodeKind::Line));
+    for (nth, Moved { what, knows_links, change, expected, lost }) in cases.into_iter().enumerate() {
+        for (n, (adds_guide, steps)) in takes.iter().enumerate() {
+            let (dir, path, mut s) = saved(&format!("moved-{nth}-{n}"));
+            changed_by_another(&path, knows_links, *adds_guide, change);
+            let mut removed = 0;
+            for accept in steps {
+                let reply = run(&mut s, "file.reviewExternalChanges", json!({ "accept": accept }));
+                removed += reply["hintUpkeep"]["removed"].as_array().map_or(0, Vec::len);
             }
-            layer.shapes[1] = Shape::Component(Component { id: layer.shapes[1].id(), ..Component::new("B", 40.0, 5.0) });
-            layer.shapes.push(Shape::Component(Component::new("B", 90.0, 0.0)));
-        });
-        let mut expected = ALL.map(str::to_string);
-        for (was, now) in [
-            ("stem 300 500", "stem 290 515"),
-            ("global 300 500", "global 290 515"),
-            ("line 200 0", "line 212 -10"),
-            ("stored 400 0", "stored 412 -10"),
-        ] {
-            *expected.iter_mut().find(|one| one.as_str() == was).unwrap() = now.into();
+            assert_eq!(held(&mut s), expected, "{what}, {steps:?}");
+            // Masters taken after the drawing bring the links once more, and lose them again.
+            assert!(removed >= lost && (lost > 0 || removed == 0), "{what}, {steps:?}: {removed} messages");
+            run(&mut s, "path.insertNode", json!({"glyph": "A", "segment": [0, 2]}));
+            assert_eq!(held(&mut s), expected, "an edit after {what}, {steps:?}");
+            let _ = std::fs::remove_dir_all(&dir);
         }
-        assert_eq!(theirs, expected);
-        for accept in &steps {
-            run(&mut s, "file.reviewExternalChanges", json!({ "accept": accept }));
-        }
-        assert_eq!(held(&mut s), expected, "{steps:?}");
-        let stored = s.query("edit.getStoredSelections", &json!({"glyph": "A"})).unwrap();
-        assert_eq!(stored["selections"][0]["shapes"], json!([1]));
-        run(&mut s, "path.insertNode", json!({"glyph": "A", "segment": [0, 1]}));
-        assert_eq!(held(&mut s), expected, "an edit after {steps:?}");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }
 
