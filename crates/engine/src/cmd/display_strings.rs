@@ -42,7 +42,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "{} the active document's display strings → {strings: [string], written: bool} (written: false when the Write DisplayStrings parameter is off, so saving leaves them out)",
             has_doc,
             get_strings
-        ),
+        ).own_text(const { &["strings"] }),
         cmd!(
             "editView.openDisplayStrings",
             "Open Display Strings",
@@ -60,7 +60,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "{tabs?: [id] (default: every tab with a text, ids that are whole numbers first and by value, then the others by name)} replace the active document's display strings with the texts of these tabs, one string per tab in the order given; a tab without a text is refused. It is document state the file keeps, not an undo step, and an unmodified document stays unmodified. When the Write DisplayStrings parameter is off, the document is left with no display strings → {strings: [string], changed: bool, written: bool}",
             has_doc,
             store_strings
-        ).on_showing_tab(no_tabs),
+        ).own_text(const { &["strings"] }).on_showing_tab(no_tabs),
     ]
 }
 

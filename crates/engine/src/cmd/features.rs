@@ -145,7 +145,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "{kind: \"prefix\"|\"class\"|\"feature\", name: string, index?, notes: string (\"\" clears)} the free-text note kept with one entry → {kind, name, index, notes}",
             has_doc,
             set_notes
-        ),
+        ).own_text(const { &["notes"] }),
         cmd!(
             "font.features.update",
             "Update",

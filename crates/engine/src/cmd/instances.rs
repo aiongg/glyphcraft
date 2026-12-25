@@ -52,7 +52,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "{instance: id|name|index} one instance or variable font setting: the fields of font.instance.list plus visible, properties ({key: text, or {language: text} when localized}) and customParameters ([{name, value, enabled}]) → {instance: {…}}",
             has_doc,
             get
-        ),
+        ).own_text(const { &["properties"] }),
         cmd!(
             "font.instance.set",
             "Edit Instance",

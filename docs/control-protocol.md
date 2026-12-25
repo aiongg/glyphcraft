@@ -111,15 +111,18 @@ as a user, or in a container, that can reach only those files.
   root is set, a request finds the same whatever it was:
   - `status` of `ui.inspect` and `app.state`, `places.said`, `warnings` of `openReport`, `why` of `fileQuestion` and
     `error` of `print` hold one fixed sentence. `print` has no `pages`, `font` and `making`.
-  - `exportResults` is as before the first export, and `file.exportResults` is refused. The table viewer is empty, and
-    `fontAudit` has no run.
-  - `actions` gives the steps, which are worked out from the open font, without the preview.
+  - `exportResults` is as before the first export, `file.exportResults` is refused, and its row in `ui.menu.list` is greyed
+    out. The table viewer is empty, and `fontAudit` has no run.
+  - `actions` has no preview, and neither the person's action set nor the scope that came with it: a set can come from a
+    file. A request can neither change, run nor save that set.
   - `events.list` says which commands of the person's ran, without `ok` and `error`. An `error` event has the fixed
-    sentence.
+    sentence. That a font was saved shows in its `document` event and its title.
 
   A request still gets its own failures, in its reply.
-- A dialog the person opened or changed is theirs: a request can cancel it, and neither set nor confirm it.
-  `ui.dialog.inspect` gives its name and no fields. A macro
+- A dialog the person opened or changed is theirs: a request can cancel it, and neither set nor confirm it. `ui.text`,
+  `ui.key` and `ui.set` are refused while it is open. `ui.dialog.inspect` gives its name and no fields. What the person
+  enters in a dialog while a request's clicks or keys are still at work in the window is not taken: the dialog shows what it
+  held and says so. A macro
   recording with a step of the person's cannot be stopped by a request, only dropped with `action` `cancel`.
 - Two things a request can still see:
   - `ui.elements` and `ui.screenshot` show the window as the person sees it. The first leaves out paths outside, a

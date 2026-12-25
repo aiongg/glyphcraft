@@ -5,6 +5,7 @@ use serde_json::{Value, json};
 
 use super::*;
 use crate::params::Params;
+use crate::settings_text::told;
 
 pub fn specs() -> Vec<CommandSpec> {
     vec![
@@ -80,27 +81,6 @@ fn get(s: &mut Session, v: &Value) -> Result<Value> {
     }
 }
 
-/// The `value` of setting `id` without its entries that name a file or folder outside the automation roots: the recent
-/// documents, the documents export settings are kept for, and the lines of the extension sources.
-fn told(id: &str, value: Value) -> Value {
-    use crate::file_access::{current, may_tell, told_error};
-    use crate::settings::Reserved;
-    if current().is_none() {
-        return value;
-    }
-    let inside = |path: Option<&Value>| path.and_then(Value::as_str).is_some_and(|path| may_tell(std::path::Path::new(path)));
-    match value {
-        Value::Array(items) if id == Reserved::RecentDocuments.id() => Value::Array(items.into_iter().filter(|path| inside(Some(path))).collect()),
-        Value::Array(items) if id == Reserved::ExportSettings.id() => {
-            Value::Array(items.into_iter().filter(|item| inside(item.get("path"))).collect())
-        }
-        Value::String(text) if id == crate::extension_index::SOURCES_SETTING => {
-            json!(text.lines().filter(|line| told_error(line.to_string()) == *line).collect::<Vec<_>>().join("\n"))
-        }
-        other => other,
-    }
-}
-
 fn schema(s: &mut Session, v: &Value) -> Result<Value> {
     use crate::settings::{DefaultValue, Reserved, SCREEN, SECTIONS, SETTINGS, UserSettings};
     Params::new("settings.schema", v)?;
@@ -131,7 +111,7 @@ fn schema(s: &mut Session, v: &Value) -> Result<Value> {
                 if let DefaultValue::Setting(other) = def.default {
                     m.insert("defaultFrom".into(), json!(other));
                 }
-                m.insert("value".into(), store.get(def.id).unwrap_or(Value::Null));
+                m.insert("value".into(), told(def.id, store.get(def.id).unwrap_or(Value::Null)));
                 m.insert("isSet".into(), json!(store.stored().contains_key(def.id)));
             }
             entry
@@ -192,7 +172,7 @@ fn set(s: &mut Session, v: &Value) -> Result<Value> {
     let value = v.get("value").cloned().ok_or_else(|| p.bad("`value` is required (null returns the setting to its default)"))?;
     confined(&id, &value).map_err(|e| p.bad(e))?;
     s.settings_mut().set(&id, value).map_err(|e| p.bad(e.to_string()))?;
-    let value = s.settings().get(&id).map_err(|e| p.bad(e.to_string()))?;
+    let value = told(&id, s.settings().get(&id).map_err(|e| p.bad(e.to_string()))?);
     Ok(json!({ "id": id, "value": value }))
 }
 
