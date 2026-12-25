@@ -19,6 +19,7 @@ use serde_json::Value;
 use super::super::kerning_group_edits::{Along, Version, keep_all_own_values};
 use super::compare::{Change, Diff, Dir, List, Place, glyph_at, map_glyph, mapped_context, to_json};
 use crate::cmd::merged_layers::settle_places;
+use crate::cmd::metric_defs::{JoinedReferences, ReferenceLists};
 use crate::cmd::style_links::StyleLinks;
 use crate::{EngineError, Result};
 
@@ -28,9 +29,11 @@ fn stale(c: &Change) -> EngineError {
 
 /// A copy of `a` with the `chosen` changes of `diff` (a comparison of `a` with `b`) applied, and what
 /// to tell the user about it. A glyph that comes into another kerning group keeps what its own pairs gave it, as with
-/// every other command, unless the value is the one `b` has; `command` is the one that asks.
-pub(super) fn apply(command: &'static str, a: &Font, b: &Font, diff: &Diff, chosen: &[&Change]) -> Result<(Font, Vec<String>)> {
-    let b = &*b.with_ids_of(&[a]);
+/// every other command, unless the value is the one `b` has; `command` is the one that asks. Also `b` as it was taken from: with the
+/// numbers of `a`, and with TrueType instructions that name zones and stems of the result.
+pub(super) fn apply(command: &'static str, a: &Font, b: &Font, diff: &Diff, chosen: &[&Change]) -> Result<(Font, Vec<String>, Font)> {
+    let mut file = b.with_ids_of(&[a]).into_owned();
+    let b = &file.clone();
     let mut font = a.clone();
     let of = |list: List| -> Vec<&Change> {
         chosen
@@ -119,7 +122,13 @@ pub(super) fn apply(command: &'static str, a: &Font, b: &Font, diff: &Diff, chos
         Arc::make_mut(&mut font.info).params.0 = list;
     }
 
-    glyphs(&mut font, b, diff, chosen)?;
+    // The masters, the parameters and the lists are the result's by now, and the glyphs still those of `a`.
+    let mut references = JoinedReferences::default();
+    let lists = ReferenceLists::of(&font);
+    references.point(&mut font, &ReferenceLists::of(a), &lists)?;
+    references.point(&mut file, &ReferenceLists::of(b), &lists)?;
+    glyphs(&mut font, &file, diff, chosen)?;
+    let missing = references.finish(&mut font, &mut file)?;
     kerning(&mut font, b, diff, chosen)?;
 
     let sel = of(List::Prefixes);
@@ -145,7 +154,8 @@ pub(super) fn apply(command: &'static str, a: &Font, b: &Font, diff: &Diff, chos
     if !removed_masters.is_empty() {
         drop_masters(&mut font, &removed_masters);
     }
-    let mut warnings = settle_places(a, &mut font);
+    let mut warnings = missing;
+    warnings.extend(settle_places(a, &mut font));
     let mut links = StyleLinks::of(a);
     if let Some(from) = styles {
         links = links.in_order(&from, &font);
@@ -154,7 +164,7 @@ pub(super) fn apply(command: &'static str, a: &Font, b: &Font, diff: &Diff, chos
     let masters = b.masters.iter().map(|m| (diff.masters.a_id(&m.id), m.id.clone())).collect();
     let version = Version { font: b, masters, names: HashMap::new() };
     keep_all_own_values(command, &mut font, a, &Along::Version(&version))?;
-    Ok((font, warnings))
+    Ok((font, warnings, file))
 }
 
 /// `item` with its field `field` taken from `from` (left out when `from` has none, which is the
