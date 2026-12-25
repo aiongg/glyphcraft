@@ -31,8 +31,9 @@ use glyphcraft_compile::info::{DEFAULT_LANGUAGES, StyleFamily, linked_family, na
 use glyphcraft_fontinfo::made_names::follow_style_names;
 use glyphcraft_fontinfo::target::instance_name;
 use glyphcraft_fontinfo::warnings::family_of;
+use glyphcraft_model::master_lists::{FAMILY_NAMES, default_text};
 use glyphcraft_model::plist::{Str, Value as PlistValue};
-use glyphcraft_model::{Font, Instance, PropertyValue, is_ufo_family};
+use glyphcraft_model::{Font, Instance, PropertyValue, SourceFormat, is_ufo_family, stated_name};
 use serde_json::{Value, json};
 
 use super::instances::is_static;
@@ -241,6 +242,21 @@ pub(super) fn with_warnings(mut out: Value, warnings: Vec<String>) -> Value {
     out
 }
 
+/// A `.glyphs` file of version 4 holds the font's family name as the text of `familyNames` for all languages. So an edit that
+/// gives the font another such text there names the family, unless it gives the family name as well.
+fn follow_family_property(before: &Font, font: &mut Font) {
+    let is_glyphs = matches!(font.source.format, SourceFormat::Glyphs | SourceFormat::GlyphsPackage);
+    if !is_glyphs || font.source.glyphs_version.is_none_or(|version| version < 4) {
+        return;
+    }
+    let stated = |font: &Font| font.info.properties.get(FAMILY_NAMES).and_then(default_text).map(|name| stated_name(name).to_string());
+    if let Some(name) =
+        stated(font).filter(|name| !name.is_empty() && font.family_name == before.family_name && Some(name) != stated(before).as_ref())
+    {
+        font.family_name = name;
+    }
+}
+
 /// Whether the field or parameter `key` names a style or its family in an export, over the entry's name and
 /// the font's family name.
 pub(super) fn is_name(key: &str) -> bool {
@@ -318,6 +334,7 @@ impl StyleLinks {
     #[must_use]
     pub(super) fn follow_merge(&self, font: &mut Font, said: &[usize], all_of: Option<&Font>) -> Vec<String> {
         if all_of.is_none() {
+            follow_family_property(&self.before, font);
             follow_style_names(&self.before, font);
         }
         let mut warnings = self.link(font, said, all_of);
