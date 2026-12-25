@@ -29,7 +29,7 @@ pub(super) enum Open {
 
 /// Shows the dialog called `title`, kept under `id` and `wide` points wide inside. Gives what `body` gave, and whether its
 /// cross or Escape closed it.
-pub(in crate::places) fn show<R>(ui: &mut Ui, id: &'static str, title: &str, wide: f32, mut body: impl FnMut(&mut Ui) -> R) -> (Option<R>, bool) {
+pub(crate) fn show<R>(ui: &mut Ui, id: &'static str, title: &str, wide: f32, mut body: impl FnMut(&mut Ui) -> R) -> (Option<R>, bool) {
     let dialog = Dialog::new(title.to_string()).id_salt(id).opened(Bind::given(true)).roomy(true).title_rule(false);
     // The margin of the frame is for the title: the kit's body has its own, and the line above the buttons goes from edge
     // to edge.

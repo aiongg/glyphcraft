@@ -7,8 +7,8 @@
 //! | [`parts`] | words, buttons and bars of the middle |
 //! | [`work`] | exports and checks on threads of their own |
 //!
-//! Names, credits and line spacing stand in Font Info (`info`). The number of errors is that of the panel Checks of
-//! Edit (`edit::checks`), with the faults of the files that would be written.
+//! Names, credits and line spacing stand in Font Info (`info`). What stops the files is the engine's; everything else that
+//! the panel Checks of Edit (`edit::checks`) finds in the font and its files is counted beside it.
 
 use std::path::PathBuf;
 
@@ -33,14 +33,14 @@ craft::ui::words! {
     }
 }
 
-/// What the bar over the panel says of errors.
+/// What the panel says of the findings that stop no file.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Errors {
+pub enum Others {
     /// They are being looked for.
     Looking,
     /// Nobody looked: a large font, or one that cannot be checked.
     Unknown,
-    /// So many in the panel Checks, for the font and for its files.
+    /// So many of the panel Checks, for the font and for its files.
     Found { font: usize, files: usize },
 }
 
@@ -61,7 +61,7 @@ pub struct Release {
     /// The checks of the font and its files.
     checks: Checks,
     /// What the checks found last, in which font. It stays while they run again.
-    found: Option<(u64, Errors)>,
+    found: Option<(u64, Others)>,
 }
 
 impl Release {
@@ -76,21 +76,19 @@ impl Release {
         }
     }
 
-    /// How many errors there are: the number of the panel Checks, or what stops the files where that finds none.
-    fn errors(&mut self, cx: &PlaceCx<'_>) -> Errors {
+    /// What the panel Checks finds beside what stops the files.
+    fn others(&mut self, cx: &PlaceCx<'_>) -> Others {
         let id = cx.view.doc.id;
         let state = self.checks.state(cx);
-        match state {
-            State::Errors { font, files } => self.found = Some((id, Errors::Found { font, files })),
-            State::Failed => self.found = None,
-            State::Waiting | State::Looking => {}
+        if matches!(state, State::Known | State::Failed) {
+            let files = &self.files;
+            let found = self.checks.faults_but(cx, |check, letter| files.stopped_by(check, letter));
+            // Files that could not be made, though nothing here says why: nobody knows what is wrong in them.
+            let found = found.filter(|_| state == State::Known || files.stopped());
+            self.found = found.map(|(font, files)| (id, Others::Found { font, files }));
         }
         let known = self.found.filter(|(of, _)| *of == id).map(|(_, found)| found);
-        match (known, self.files.stopped_by()) {
-            (None, _) if state == State::Looking => Errors::Looking,
-            (None | Some(Errors::Found { font: 0, files: 0 }), files) if files > 0 => Errors::Found { font: 0, files },
-            (known, _) => known.unwrap_or(Errors::Unknown),
-        }
+        known.unwrap_or(if state == State::Looking { Others::Looking } else { Others::Unknown })
     }
 }
 
@@ -111,8 +109,8 @@ impl Place for Release {
     }
 
     fn right(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
-        let errors = self.errors(cx);
-        self.files.right(ui, cx, &title(ui), errors);
+        let others = self.others(cx);
+        self.files.right(ui, cx, &title(ui), others);
     }
 
     fn key(&mut self, ui: &Ui, press: Press, cx: &mut PlaceCx<'_>) -> bool {
@@ -134,7 +132,7 @@ impl Place for Release {
         self.enter(cx);
         match at.get("page").and_then(Value::as_str) {
             Some(page @ ("names" | "credits" | "lines")) => cx.fire(CommandRef::with_params("font.info", json!({ "page": page }))),
-            Some("checks") => files::show_errors(cx),
+            Some("checks") => files::show_checks(cx),
             Some("letters") => cx.go(super::glyphs::DEF.id, json!({})),
             _ => {}
         }

@@ -1361,6 +1361,23 @@ pub(crate) fn go_to_made(app: &mut GlyphCraftApp, name: &str) {
     }
 }
 
+/// Letters came into the font from outside the places, and are chosen: Glyphs shows them, or Font View in the window with
+/// panels.
+pub(crate) fn show_letters(app: &mut GlyphCraftApp) {
+    let command = match &app.places {
+        None if app.font_view_shows() => return,
+        None => CommandRef::new("fontView.show"),
+        Some(places) => {
+            let glyphs = super::glyphs::DEF.id;
+            if places.first.place == glyphs || places.second.as_ref().is_some_and(|slot| slot.place == glyphs) {
+                return;
+            }
+            CommandRef::with_params("places.go", json!({ "place": glyphs, "second": places.on_second && places.second.is_some() }))
+        }
+    };
+    app.sent.push(Msg::Shell(command));
+}
+
 /// Something from outside the places is about to run (a menu, a shortcut, the control channel, a dialog). What the
 /// places have under way ends first, in the queue before it, and the old window's models follow once, since dialogs
 /// read them.

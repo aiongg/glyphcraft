@@ -237,9 +237,9 @@ pub(crate) fn app(setup: Option<fn(&mut Session)>, places: bool) -> TestApp {
     t
 }
 
-/// Every dialog of [`super::MODULES`]; `dir` holds the font collection `Two.ttc`.
+/// Every dialog of [`super::MODULES`]; `dir` holds the font collection `Two.ttc` and the drawing `home.svg`.
 fn modules(dir: &Path) -> Vec<Row> {
-    let (ttc, designspace) = (dir.join("Two.ttc"), dir.join("Font.designspace"));
+    let (ttc, designspace, svg) = (dir.join("Two.ttc"), dir.join("Font.designspace"), dir.join("home.svg"));
     let mut rows = vec![
         info("FieldPicker", "fieldPicker", ""),
         info("ParameterPicker", "parameterPicker", ""),
@@ -293,6 +293,7 @@ fn modules(dir: &Path) -> Vec<Row> {
             t.app.view.extensions.external.reviewing = true;
         })),
         shell("ManagerDialog", "window.pluginManager", json!({})),
+        shell("ImportOutlinesDialog", "dialog.importOutlines", json!({"files": [svg]})),
         shell("AxisMappingsDialog", "axisMappings.showDialog", json!({})),
         tool_window(shell("CrossAxisDialog", "window.crossAxisMappings", json!({}))),
         shell("PrintDialog", "file.print", json!({})),
@@ -549,10 +550,12 @@ fn types(dir: &Path, found: &mut BTreeSet<String>) {
     }
 }
 
-/// A new folder with the font collection the rows open.
+/// A new folder with the font collection and the drawing the rows open.
 fn folder(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("glyphcraft-ui-closing-{name}-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("home.svg"), r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 11L12 3l9 8v10H3z"/></svg>"#)
+        .unwrap();
     let mut s = Session::with_document();
     let (ttf, ttc) = (dir.join("One.ttf"), dir.join("Two.ttc"));
     s.execute("file.exportStatic", &json!({"destination": ttf, "timestamp": 0})).unwrap();

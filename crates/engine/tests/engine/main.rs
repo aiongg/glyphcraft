@@ -219,6 +219,7 @@ mod host_surfaces;
 mod hostile_params;
 mod image;
 mod image_carry;
+mod import_drawings;
 mod import_naming;
 mod indic_positional;
 mod info_edit_row;

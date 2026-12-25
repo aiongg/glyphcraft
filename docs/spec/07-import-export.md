@@ -251,7 +251,23 @@ GlyphCraft's choices where the handbook is silent:
 - Place: a drawing whose box is as high as the letter field, from the master's descender to its
   ascender, was drawn in that field and keeps its place in it. The page of any other drawing says
   nothing about the letter, so its lowest point goes on the baseline. Sideways nothing moves.
-- Several files chosen in Edit View go into the glyphs their names match, as in Font View.
+- Files chosen in the app go to the window Import Outlines (`dialog.importOutlines`) before anything
+  is added. There they become glyphs of their own in every
+  master (`file.importOutlines` with `as`; `file.importPlan` tells the same without a change):
+  - Size: the artboard from the descender to the ascender (so the icons of a set keep their sizes to
+    each other), the drawing to the cap height or the x-height, or a unit of the file for a unit of
+    the font. A drawing without an artboard is as high as a capital.
+  - Width: the artboard's, or the drawing's with a sidebearing on both sides.
+  - Icons are symbols with codes from E001 on, past those the font has. Glyphs take code and
+    category from their names, which are the files'.
+  - A name the font has: the drawing replaces the one there (intermediate, alternate, color and smart
+    layers of the old one go, anchors and kept versions stay), or the file becomes `name.1`, or stays
+    out. "Names in Use" sets that for all such files at once.
+  - One file, while an unlocked glyph is open for editing, starts as "Part of" that glyph (`as: part`).
+    It is drawn after the shapes of the layer in use, and the glyph keeps its name, code and category.
+    It goes into every master with Edit All Masters, and also while the glyph has no drawing in any
+    master, so that no style becomes unavailable. "Keep Width" leaves the advance width; the artboard's
+    left edge goes to 0, and with "Original Units" nothing moves sideways.
 - Imported paths are added after the layer's shapes and rounded to the grid, as a paste is.
 - A file that cannot be read is listed in `failed` and the others are imported. The command fails
   only when no file was imported and at least one failed.

@@ -92,7 +92,7 @@ milestone = "M9"
 summary = "Compiles one variable font per variable font setting, or one from a default setting when the font defines none. Output is TrueType-flavoured unless `outlines: cff2` asks for CFF2 (an addition of ours; the dialog offers TrueType only); container formats and destination work as for static export. Headless form of the dialog's Variable Fonts tab."
 ref = "Import & Export › Exporting Font Files › Exporting Variable Fonts"
 status = "handbook"
-notes = "Documented, not yet observed. Built in M9.5 (`glyphcraft_compile::var::compile_variable`); the command line runs it as `compile --variable`. CFF2 (`outlines: cff2`, M9.13) writes an .otf file; the command line runs it as `compile --variable --format otf`. The dialog's test-install option is the app's (M9.23), not this command's. Alternate layers (M9.8) and variable kerning and marks (M9.9) are not in the font yet; `GPOS` comes from the origin master. M2.20: a refused font fails with every problem file.exportCheck finds. H2.cmpl.1: the compatibility check covers the glyphs left after Export, Keep and Remove Glyphs (compatibility.exportBlocked)."
+notes = "Documented, not yet observed. Built in M9.5 (`glyphcraft_compile::var::compile_variable`); the command line runs it as `compile --variable`. CFF2 (`outlines: cff2`, M9.13) writes an .otf file; the command line runs it as `compile --variable --format otf`. The dialog's test-install option is the app's (M9.23), not this command's. Alternate layers (M9.8) and variable kerning and marks (M9.9) are not in the font yet; `GPOS` comes from the origin master. M2.20: a refused font fails with every problem file.exportCheck finds. H2.cmpl.1: the compatibility check covers the glyphs left after Export, Keep and Remove Glyphs (compatibility.exportBlocked). A font with an axis that turns back (past its last master, or by its mapping) is not written: it is in `skipped` with `error` true, the axes and the names of its files, an older file stays, and the other fonts are written; the command fails when none is left (docs/spec/10-interpolation.md § 10.1). Tests: `crates/engine/tests/engine/export_check.rs`."
 guesses = [
   "A glyph that has no layer for the origin master does not vary and keeps the origin's empty outline, with a warning; exporting such a font from the reference app would settle it.",
   "An intermediate layer that lies outside the axes of a variable font setting (one that disables masters) is left out of that font, with a note; exporting such a setting from the reference app would settle it.",
@@ -121,10 +121,10 @@ label = "Check Export"
 menu = []
 shortcut = ""
 kind = "engine"
-params = '{document?: title or path, tab?: "otf"|"variable", params?: {…}} → {tab, document, ok, errors: [{kind, message, glyph?, layer?, character?, position?, codepoint?, glyphs?, entry?, line?, column?, instances?, masters?}], more?, skipped, warnings, files}'
+params = '{document?: title or path, tab?: "otf"|"variable", params?: {…}} → {tab, document, ok, errors: [{kind, message, glyph?, layer?, character?, position?, codepoint?, glyphs?, entry?, line?, column?, axis?, instances?, masters?}], more?, skipped, warnings, files}'
 area = "compile"
 milestone = "M2"
-summary = "What would stop an export of a document, or keep one of its fonts from being written, all at once and without writing anything: glyph names, code points on two glyphs, incompatible layers, feature code, and whatever else decides a font's glyphs and tables. The export commands list the same problems when they fail. `warnings` also names each custom parameter that has no effect in this kind of export or is not supported."
+summary = "What would stop an export of a document, or keep one of its fonts from being written, all at once and without writing anything: glyph names, code points on two glyphs, incompatible layers, axes that turn back in a variable font, feature code, and whatever else decides a font's glyphs and tables. The export commands list the same problems when they fail. `warnings` also names each custom parameter that has no effect in this kind of export or is not supported."
 ref = "GlyphCraft addition"
 status = "docs"
 notes = "H4.cmpl.1: on the Variable Fonts tab the feature code is compiled as the variable export compiles it (variable syntax lowered for the variable font, number tokens of metric statements read at every master) and once for each master's own font; an error of the variable compile lists in `masters` the masters whose code meets it, when that is not every master. Errors only a master's own font meets (a `variation` block, which a static font cannot hold) are not listed. Test: `crates/engine/tests/engine/export_check.rs`."
@@ -1042,17 +1042,61 @@ label = "Outlines…"
 menu = ["File", "Import"]
 shortcut = ""
 kind = "engine"
-params = "{files: [paths], glyphs?: [names], layer?: id, side?: foreground|background, onMissingGlyph?: add|skip, scale?: unscaled|em} → {imported: [{file, glyph, paths, notes?}], added: [names], unmatched: [files], failed: [{file, error}]}"
+params = "{files: [paths], glyphs?: [names], layer?: id, side?: foreground|background, onMissingGlyph?: add|skip, scale?: unscaled|em, as?: icons|glyphs|part, size?: artboard|capHeight|xHeight|original, width?: artboard|sidebearings|keep, sidebearings?: number, unicodeFrom?: hex|number|none, names?: [name|null], existing?: replace|add|skip|[these or null], allMasters?: bool} → {imported: [{file, glyph, paths, unicode?, layers?, notes?}], added: [names], replaced?: [names], leftOut?: [files], unmatched: [files], failed: [{file, error}], selection?}"
 area = "import-export"
 milestone = "M3"
 summary = "Imports the vector paths of PDF, EPS or SVG files as glyph outlines. From Font View several files are matched to glyphs by file name; from Edit View one file goes into the current glyph. With an explicit glyph parameter the file-name matching is bypassed."
 ref = "Import & Export › Importing Font Data › Importing Outlines"
 status = "handbook"
-notes = "SVG, EPS and PDF files import (EPS through the fixed PostScript subset of the SVG crate's EPS reader, PDF through `glyphcraft-io-pdf`, each recognised by its header). A PDF gives the paths of its first page. A drawing whose box (an SVG's `viewBox`, or its width and height; a PDF's crop box, else its media box; an EPS's bounding box) is within one unit as high as the letter field, from descender to ascender, keeps its place in it; any other one is moved until its lowest point is on the baseline. `scale: em` fits the drawing's box to the em, and points are rounded to the grid as a paste does. File › Import › Outlines… in the desktop app opens the system file chooser (SVG, PDF and EPS files, several at once) and imports them as the person's run, so dialog.importOutlinesMissingGlyph can follow; without a chooser it says to run the command with `files`. From Edit View one file goes into the current glyph, on the layer and the side being edited; several go by their names into the current master. In the places window that holds in Edit and Draw; the other places go by names. A file whose glyph is locked is listed in `skipped`; the other files are imported."
+notes = "SVG, EPS and PDF files import (EPS through the fixed PostScript subset of the SVG crate's EPS reader, PDF through `glyphcraft-io-pdf`, each recognised by its header). A PDF gives the paths of its first page. A drawing whose box (an SVG's `viewBox`, or its width and height; a PDF's crop box, else its media box; an EPS's bounding box) is within one unit as high as the letter field, from descender to ascender, keeps its place in it; any other one is moved until its lowest point is on the baseline. `scale: em` fits the drawing's box to the em, and points are rounded to the grid as a paste does. File › Import › Outlines… in the desktop app opens the system file chooser (SVG, PDF and EPS files, several at once) and imports them as the person's run, so dialog.importOutlinesMissingGlyph can follow; without a chooser it says to run the command with `files`. Files chosen there show in the window `dialog.importOutlines` first; from Edit View one file starts as a part of the current glyph, on the layer and the side being edited (`as: part`). With `as: icons` or `glyphs` the files become glyphs of their own in every master, one undo step: icons get the category Symbol and codes from E001 on, glyphs the code and category of their names (`crates/engine/src/cmd/import_drawings.rs`). A drawing filled by the even-odd rule keeps its holes there. A file whose glyph is locked is listed in `skipped`; the other files are imported."
 guesses = [
   "An SVG reads as one font unit per SVG unit, a PDF or EPS as one per point; the handbook does not say how a drawing is scaled.",
   "A drawing as high as the letter field keeps its place in it, any other one stands on the baseline; the handbook does not say where a drawing lands.",
+  "A part of a glyph that keeps its width has the left edge of its artboard at 0, or its own place across in original units; where a reference app puts it is not known.",
 ]
+
+[[command]]
+id = "file.importPlan"
+label = "Plan Import"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{files: [paths], as?, size?, width?, sidebearings?, unicodeFrom?, names?, existing?, glyphs?, layer?, side?, allMasters?, master?: id} → {as, size, width, sidebearings, unicodeFrom?, glyphs?, layer?, side?, allMasters?, count: number, items: [{file, name, exists?, addAs?, existing?, glyph?, replaces?, unicode?, advance?, bounds?, notes?, error?}]}"
+area = "import-export"
+milestone = "M3"
+summary = "What file.importOutlines with `as` would make of drawing files, without a change: the settings that suit them, and for each file its glyph, code, width and place. The query behind the window dialog.importOutlines."
+ref = "GlyphCraft design"
+status = "docs"
+guesses = [
+  "Files are icons unless at least half of them are named after one character or `uni` and a code; a name that is taken is replaced where its glyph has nothing drawn and gets a number behind it elsewhere.",
+  "A drawing without an artboard is as high as a capital with 50 units of 1000 on both sides; how a reference app sizes an icon is not known.",
+]
+
+[[command]]
+id = "dialog.importOutlines"
+label = "Import Outlines…"
+menu = []
+shortcut = ""
+kind = "ui"
+params = "{files: [paths], open?: bool}"
+area = "import-export"
+milestone = "M3"
+summary = "Opens the window Import Outlines for drawing files: each as it will stand in the font, with the size, width, names and codes to choose before anything is added."
+ref = "GlyphCraft design"
+status = "docs"
+notes = "File › Import › Outlines… opens it for the files chosen there. With one file and an unlocked glyph open for editing it starts at Part of that glyph."
+
+[[panel]]
+id = "dialog.importOutlines"
+label = "Import Outlines"
+location = "dialog"
+controls = ["Import as: Icons or Glyphs; with one file and an open glyph also Part of it, as the first", "Size: Artboard to Em, Drawing to Cap Height, Drawing to x-Height or Original Units", "Width: Artboard, or Drawing plus Sidebearings with their number; for a part also Keep Width", "Unicode from: a code, or None; for Icons only", "each file's picture between baseline, cap height and descender, with its name and code", "for a part the glyph's drawing pale and the new one black over it, without a name field", "Names in Use, with two or more taken names: Replace, Add Beside or Leave Out for all of them", "a name that is taken: Replace, Add as name.1 or Leave Out", "Import: file.importOutlines with `as`"]
+area = "import-export"
+milestone = "M3"
+summary = "Sizes and names drawing files before they become glyphs."
+ref = "GlyphCraft design"
+status = "docs"
+notes = "`crates/ui/src/dialogs/import_outlines.rs`; the plan, the sizes and the names are the engine's (file.importPlan). After the import Glyphs shows with the new glyphs selected; after that of a part its paths are selected on the canvas. Size and Width of a part start as last chosen while the app runs."
 
 [[panel]]
 id = "dialog.importOutlinesMissingGlyph"
@@ -1094,6 +1138,7 @@ ref = "Import & Export › Importing Font Data › Importing Outlines"
 status = "handbook"
 guesses = [
   "A single file imported in Edit View is appended to the active layer; the handbook does not say whether existing shapes are kept or which layer receives them.",
+  "It goes into every master with Edit All Masters, and while the glyph has no drawing in any master, so that no style becomes unavailable.",
 ]
 
 [[behavior]]
