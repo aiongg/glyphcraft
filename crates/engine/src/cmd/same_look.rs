@@ -1,57 +1,57 @@
-//! Whether a layer draws after an edit what it drew before it, asked of the font as it is once the command has ended: the parts
-//! that got their first drawing have their anchors, and what is aligned stands where alignment puts it.
+//! Whether a layer draws after an edit what it drew before it. The caller asks this of the font as it is once the command has
+//! ended ([`crate::followed`]): the parts that got their first drawing have their anchors, and what is aligned stands where
+//! alignment puts it.
+//!
+//! - What cannot be drawn (a component of a glyph that the font lacks or that contains itself, a damaged path) is compared by
+//!   what it is and where it stands. The rest of the layer is compared as drawn.
+//! - What was not seen is never the same: past a limit the answer is [`Look::Unknown`].
 
-use glyphcraft_components::expressions::follow_changes;
-use glyphcraft_components::first_places::{drawn_now, follow_drawings};
+use glyphcraft_components::MAX_COMPONENT_DEPTH;
 use glyphcraft_components::propagate::{BaseRead, base_read};
-use glyphcraft_components::{ComponentsError, MAX_COMPONENT_DEPTH};
 use glyphcraft_geom::{Affine, BezPath, PathSeg, Piece};
 use glyphcraft_model::attach::{fit_layer, fitting_cost};
-use glyphcraft_model::glyphdata::GlyphData;
-use glyphcraft_model::{Font, Glyph, Layer, Shape};
+use glyphcraft_model::{Font, Glyph, Layer, MAX_OUTLINE_ELEMENTS, ModelError, Path, Shape};
 
 use super::drawn_shape::Compared;
 use super::shape_places::{FIT_WORK, spend};
 
-/// `new`, which a running command made of `old`, as the session leaves it when the command ends (`Session::realign_after`).
-pub(super) fn settled(old: &Font, new: &Font, data: &GlyphData) -> Result<Font, ComponentsError> {
-    let drawn = drawn_now(old, new);
-    let followed = if drawn.is_empty() { None } else { follow_drawings(old, new, data, &drawn) };
-    follow_changes(old, followed.unwrap_or_else(|| new.clone()))
-}
+/// How far the numbers that turn and scale what cannot be drawn may differ.
+const TURNED: f64 = 1e-6;
 
 /// How a layer compares with what it was.
 #[derive(Debug, PartialEq)]
 pub(super) enum Look {
-    /// Within the limit, or it could not be drawn before either.
+    /// Within the limit.
     Same,
     /// Why it looks different.
     Other(String),
-    /// The work was spent before it was known.
+    /// It could not be compared: the work is spent, or the layer draws too much.
     Unknown,
 }
 
 /// Whether the layer `id` of `glyph` draws in `new` what it draws in `old`, with the same width, each within `limit` units.
 pub(super) fn look(old: &Font, new: &Font, glyph: &str, id: &str, limit: f64, work: &mut usize) -> Look {
-    let Some((was_in, was)) = find(old, glyph, id) else { return Look::Same };
+    let Some((was_in, was)) = find(old, glyph, id) else { return Look::Unknown };
     let Some((now_in, now)) = find(new, glyph, id) else { return Look::Other("the layer would be gone".into()) };
-    if (was.width - now.width).abs() > limit {
+    if !near(was.width, now.width, limit) {
         return Look::Other(format!("the width would change from {:.1} to {:.1}", was.width, now.width));
     }
-    let Some(before) = drawing(old, was_in, was, work) else { return if *work == 0 { Look::Unknown } else { Look::Same } };
-    let Some(after) = drawing(new, now_in, now, work) else {
-        return if *work == 0 { Look::Unknown } else { Look::Other("it could not be drawn".into()) };
-    };
-    match Compared::between(pieces(&before), pieces(&after), work).and_then(|c| c.off(work)) {
+    let Some(before) = drawing(old, was_in, was, work) else { return Look::Unknown };
+    let Some(after) = drawing(new, now_in, now, work) else { return Look::Unknown };
+    match same_lost(&before.lost, after.lost, limit, work) {
+        None => return Look::Unknown,
+        Some(false) => return Look::Other("a part that cannot be drawn would stand elsewhere".into()),
+        Some(true) => {}
+    }
+    match Compared::between(pieces(&before.outline), pieces(&after.outline), work).and_then(|c| c.off(work)) {
         Some(off) if off <= limit => Look::Same,
         Some(off) => Look::Other(format!("the outline would come out {off:.1} units different")),
-        None if *work == 0 => Look::Unknown,
-        None => Look::Same,
+        None => Look::Unknown,
     }
 }
 
 fn find<'f>(font: &'f Font, glyph: &str, id: &str) -> Option<(&'f Glyph, &'f Layer)> {
-    let glyph = font.glyph(glyph)?;
+    let glyph: &Glyph = font.glyph(glyph)?;
     Some((glyph, glyph.layers.iter().find(|l| l.id == id)?))
 }
 
@@ -64,41 +64,137 @@ fn pieces(path: &BezPath) -> Vec<Piece> {
     path.segments().map(piece).collect()
 }
 
-/// What `layer` of `glyph` draws. On an intermediate layer a component shows its glyph's layer at that place, where it has one;
-/// [`Font::layer_outline_of`] reads the master's. `None` when it cannot be drawn or `work` is spent, which is then 0.
-fn drawing(font: &Font, glyph: &Glyph, layer: &Layer, work: &mut usize) -> Option<BezPath> {
-    let mut out = BezPath::new();
-    add(font, glyph, layer, Affine::IDENTITY, 0, &mut out, work)?;
-    Some(out)
+/// Whether two numbers are within `limit`, or the same one that is no number.
+fn near(a: f64, b: f64, limit: f64) -> bool {
+    a == b || (a.is_nan() && b.is_nan()) || (a - b).abs() <= limit
 }
 
-fn add(font: &Font, glyph: &Glyph, layer: &Layer, place: Affine, depth: usize, out: &mut BezPath, work: &mut usize) -> Option<()> {
-    if depth > MAX_COMPONENT_DEPTH {
-        return None;
+/// Something that cannot be drawn.
+#[derive(Clone, Debug, PartialEq)]
+enum Thing {
+    /// A component of this glyph.
+    Glyph(String),
+    /// A path, by the bits of its nodes.
+    Path(Vec<(u64, u64)>),
+}
+
+/// Something that cannot be drawn, and where it stands on the layer.
+type Lost = (Thing, Affine);
+
+/// Whether the two lists hold the same things at the same places, in whatever order. `None` when `work` is spent.
+fn same_lost(before: &[Lost], mut after: Vec<Lost>, limit: f64, work: &mut usize) -> Option<bool> {
+    spend(work, before.len().saturating_mul(after.len()).saturating_add(1)).then_some(())?;
+    let stands = |a: &Affine, b: &Affine| {
+        let limits = [TURNED, TURNED, TURNED, TURNED, limit, limit];
+        a.as_coeffs().into_iter().zip(b.as_coeffs()).zip(limits).all(|((a, b), limit)| near(a, b, limit))
+    };
+    for (thing, place) in before {
+        let Some(at) = after.iter().position(|(other, there)| other == thing && stands(place, there)) else { return Some(false) };
+        after.swap_remove(at);
     }
-    let mut put = |path: BezPath, work: &mut usize| spend(work, path.elements().len().saturating_add(1)).then(|| out.extend(place * path));
+    Some(after.is_empty())
+}
+
+/// What a layer draws, and what of it cannot be drawn.
+struct Drawing {
+    outline: BezPath,
+    lost: Vec<Lost>,
+}
+
+/// What `layer` of `glyph` draws. On an intermediate layer a component shows its glyph's layer at that place, where it has one;
+/// [`Font::layer_outline_of`] reads the master's. `None` when `work` is spent, which is then 0, and when the layer draws more
+/// than [`MAX_OUTLINE_ELEMENTS`].
+fn drawing(font: &Font, glyph: &Glyph, layer: &Layer, work: &mut usize) -> Option<Drawing> {
+    let mut drawer =
+        Drawer { font, out: Drawing { outline: BezPath::new(), lost: Vec::new() }, room: MAX_OUTLINE_ELEMENTS, work, within: Vec::new() };
     if layer.is_master_layer() {
-        return put(font.layer_outline_of(glyph, layer).ok()?, work);
-    }
-    spend(work, fitting_cost(font, layer).saturating_mul(FIT_WORK).saturating_add(layer.shapes.len()).saturating_add(1)).then_some(())?;
-    // As the outline of a master leaves out what cannot be fitted.
-    let fitted = fit_layer(font, layer).ok().flatten().map(|fit| fit.shapes);
-    for shape in fitted.as_ref().unwrap_or(&layer.shapes) {
-        match shape {
-            Shape::Path(path) => put(path.to_bez().ok()?, work)?,
-            Shape::Component(c) => {
-                let base = font.glyph(&c.glyph)?;
-                match base_read(font, base, layer, c) {
-                    Some(BaseRead::Layer(read)) if !read.is_master_layer() && base.info.parts.is_empty() => {
-                        let mut part = BezPath::new();
-                        add(font, base, read, c.affine(), depth + 1, &mut part, work)?;
-                        put(part, work)?;
-                    }
-                    _ => put(font.component_outline(c, &layer.master).ok()?, work)?,
-                }
+        match font.layer_outline_of(glyph, layer) {
+            Ok(outline) => {
+                drawer.put(outline)?;
+                return Some(drawer.out);
             }
-            Shape::Image(_) | Shape::Raw(_) => {}
+            Err(ModelError::OutlineTooLarge(_)) => return None,
+            // Shape by shape, for what of it can be drawn.
+            Err(_) => {}
         }
     }
-    Some(())
+    drawer.add(glyph, layer, Affine::IDENTITY)?;
+    Some(drawer.out)
 }
+
+struct Drawer<'a> {
+    font: &'a Font,
+    out: Drawing,
+    /// How many more elements the outline may get, over all components.
+    room: usize,
+    work: &'a mut usize,
+    /// The layers that are being drawn, each within the one before it.
+    within: Vec<&'a Layer>,
+}
+
+impl<'a> Drawer<'a> {
+    fn put(&mut self, path: BezPath) -> Option<()> {
+        self.room = self.room.checked_sub(path.elements().len())?;
+        spend(self.work, path.elements().len().saturating_add(1)).then_some(())?;
+        self.out.outline.extend(path);
+        Some(())
+    }
+
+    fn add(&mut self, glyph: &'a Glyph, layer: &'a Layer, place: Affine) -> Option<()> {
+        let font = self.font;
+        let cost = fitting_cost(font, layer).saturating_mul(FIT_WORK).saturating_add(layer.shapes.len()).saturating_add(1);
+        spend(self.work, cost).then_some(())?;
+        self.within.push(layer);
+        // As the outline of a master leaves out what cannot be fitted.
+        let fitted = fit_layer(font, layer).ok().flatten().map(|fit| fit.shapes);
+        for shape in fitted.as_ref().unwrap_or(&layer.shapes) {
+            match shape {
+                Shape::Path(path) => match path.to_bez() {
+                    Ok(drawn) => self.put(place * drawn)?,
+                    Err(_) => self.out.lost.push((Thing::Path(bits(path)), place)),
+                },
+                Shape::Component(c) => {
+                    let stands = place * c.affine();
+                    let lost = (Thing::Glyph(c.glyph.clone()), stands);
+                    let Some(base) = font.glyph(&c.glyph) else {
+                        self.out.lost.push(lost);
+                        continue;
+                    };
+                    let read = match base_read(font, base, layer, c) {
+                        Some(BaseRead::Layer(read)) if base.info.parts.is_empty() => Some(read),
+                        _ => None,
+                    };
+                    if read.is_none_or(Layer::is_master_layer) {
+                        let (drawn, cost) = font.component_outline_counted(c, &layer.master);
+                        spend(self.work, cost.saturating_add(1)).then_some(())?;
+                        match drawn {
+                            Ok(drawn) => {
+                                self.put(place * drawn)?;
+                                continue;
+                            }
+                            Err(ModelError::OutlineTooLarge(_)) => return None,
+                            Err(_) => {}
+                        }
+                    }
+                    match read {
+                        Some(read) if self.within.len() <= MAX_COMPONENT_DEPTH && !self.within.iter().any(|l| std::ptr::eq(*l, read)) => {
+                            self.add(base, read, stands)?;
+                        }
+                        _ => self.out.lost.push(lost),
+                    }
+                }
+                Shape::Image(_) | Shape::Raw(_) => {}
+            }
+        }
+        self.within.pop();
+        Some(())
+    }
+}
+
+fn bits(path: &Path) -> Vec<(u64, u64)> {
+    path.nodes.iter().map(|n| (n.x.to_bits(), n.y.to_bits())).collect()
+}
+
+#[cfg(test)]
+#[path = "same_look_tests.rs"]
+mod tests;

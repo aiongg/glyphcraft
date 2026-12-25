@@ -11,12 +11,15 @@
 //!   font has drawn that one differently, it becomes a variant, acutecomb.001. An accent gets its anchors as Set Anchors
 //!   gives them, with the attaching one where the letter holds it, and so does the letter below when it has none
 //!   ([`give_anchors`]). Anchors placed by hand stay as they are. An accent stands once in a letter, so no equal drawings are
-//!   looked for. Other letters that show the accent where nothing holds it are named ([`astray`]).
+//!   looked for.
+//! - **Other glyphs are named where they change**: letters that show the accent where nothing holds it ([`astray`]), and
+//!   glyphs whose parts follow the new anchors ([`shifted`]).
 
 use std::collections::{BTreeSet, HashSet};
+use std::sync::Arc;
 
 use glyphcraft_components::AnchorCache;
-use glyphcraft_components::align::anchored_place;
+use glyphcraft_components::align::{anchored_place, anchored_places};
 use glyphcraft_components::compose::{composition_of, is_mark, path_to};
 use glyphcraft_components::default_anchors::{default_anchor_names, font_anchors};
 use glyphcraft_components::first_places::{given_empty, moves_placed_parts};
@@ -36,9 +39,10 @@ use super::detect::{base_outline, component, contour, dressed, replace_paths, ro
 use super::every_master::blends_with;
 use super::make_shape::CLOSE;
 use super::node::differs;
-use super::same_look::{Look, look, settled};
+use super::same_look::{Look, look};
 use super::shared::{hint_shapes_on, renumber_hints};
 use super::*;
+use crate::followed;
 use crate::params::{Params, Targets};
 
 const PART: &str = "_part.";
@@ -589,15 +593,22 @@ fn keep_look(
             }
             settle(&mut next, glyph, ids, tol, &mut off)?;
         }
-        let done = match settled(old, &next, data) {
+        let done = match followed(old, &next, data) {
             Ok(done) => done,
             Err(e) => return Ok(Err(format!("the parts cannot be aligned: {e}"))),
         };
         let mut work = MAX_LOOK_WORK;
-        let other = ids.iter().find_map(|id| match look(old, &done, glyph, id, CLOSE + MEASURED, &mut work) {
-            Look::Other(why) => Some((id, why)),
-            Look::Same | Look::Unknown => None,
-        });
+        let (mut other, mut unseen) = (None, false);
+        for id in ids {
+            match look(old, &done, glyph, id, CLOSE + MEASURED, &mut work) {
+                Look::Same => {}
+                Look::Unknown => unseen = true,
+                Look::Other(reason) => {
+                    other = Some((id, reason));
+                    break;
+                }
+            }
+        }
         if let Some((id, reason)) = other {
             if why.is_empty() {
                 let layer = old.glyph(glyph).and_then(|g| g.layers.iter().find(|l| l.id == *id));
@@ -605,12 +616,12 @@ fn keep_look(
             }
             continue;
         }
-        if work == 0 {
+        if unseen {
             if tol != Some(0.0) {
                 // Not seen, so the way that moves the least.
                 continue;
             }
-            off.push("the glyph has too many points to compare it with what it was".to_string());
+            off.push("the glyph has too many points to compare it with what it was: check how it looks".to_string());
         }
         warnings.append(&mut off);
         *font = next;
@@ -619,23 +630,51 @@ fn keep_look(
     Ok(Err(why))
 }
 
-/// The letters of `new` that show the new drawing of the accent `name` where no anchor holds it, or whose width it changed; the
-/// layers `ids` of `glyph` are left out.
-fn astray(old: &Font, new: &Font, name: &str, glyph: &str, ids: &[String]) -> Vec<String> {
-    let is_off = |user: &Glyph, layer: &Layer| {
-        let shows = |s: &Shape| matches!(s, Shape::Component(c) if c.glyph == name);
-        if !layer.is_source_layer() || (user.name == glyph && ids.contains(&layer.id)) || !layer.shapes.iter().any(shows) {
+/// The letters of `new` that show the new drawing of the accent `name` where no anchor holds it; the layers `ids` of `glyph`
+/// are left out.
+fn astray(new: &Font, name: &str, glyph: &str, ids: &[String]) -> Vec<String> {
+    let mut cache = AnchorCache::new();
+    let mut is_off = |user: &Glyph, layer: &Layer| {
+        let parts = layer.shapes.iter().enumerate().filter_map(|(i, s)| if let Shape::Component(c) = s { Some((i, c)) } else { None });
+        let shown: Vec<(usize, &Component)> = parts.filter(|(_, c)| c.glyph == name).collect();
+        if !layer.is_source_layer() || (user.name == glyph && ids.contains(&layer.id)) || shown.is_empty() {
             return false;
         }
-        let was = old.glyph(&user.name).and_then(|g| g.layers.iter().find(|l| l.id == layer.id));
-        let stands = |i: usize, c: &Component| match anchored_place(new, &user.name, &layer.id, i) {
-            Ok(Some(at)) => (at.to_vec2() - c.affine().translation()).hypot() <= CLOSE,
-            _ => false,
+        let places = anchored_places(new, user, layer, &mut cache).unwrap_or_default();
+        let stands = |i: usize, c: &Component| {
+            let place = places.iter().find(|(shape, _)| *shape == i);
+            place.is_some_and(|(_, at)| (at.to_vec2() - c.affine().translation()).hypot() <= CLOSE)
         };
-        was.is_some_and(|was| (was.width - layer.width).abs() > CLOSE)
-            || layer.shapes.iter().enumerate().any(|(i, s)| matches!(s, Shape::Component(c) if c.glyph == name && !stands(i, c)))
+        shown.into_iter().any(|(i, c)| !stands(i, c))
     };
     new.glyphs.iter().filter(|user| user.layers.iter().any(|l| is_off(user, l))).map(|user| user.name.clone()).collect()
+}
+
+/// The glyphs in which a part stands elsewhere in `new` than in `old`, or whose width is another one: they are built on what got
+/// anchors. A part that drew nothing in `old` may move. The glyph `part` and the layers `ids` of `glyph` are left out.
+fn shifted(old: &Font, new: &Font, part: &str, glyph: &str, ids: &[String]) -> Vec<String> {
+    let drew = |c: &Component| old.glyph(&c.glyph).is_some_and(|g| has_drawing(g));
+    let moved = |a: &Component, b: &Component| {
+        let apart = |(a, b): (f64, f64)| (a - b).abs() > MEASURED;
+        a.glyph == b.glyph && drew(a) && a.affine().as_coeffs().into_iter().zip(b.affine().as_coeffs()).any(apart)
+    };
+    let differs = |was: &Layer, now: &Layer| {
+        let parts = |(a, b): (&Shape, &Shape)| matches!((a, b), (Shape::Component(a), Shape::Component(b)) if moved(a, b));
+        (was.width - now.width).abs() > MEASURED || was.shapes.iter().zip(&now.shapes).any(parts)
+    };
+    let is_shifted = |now: &Arc<Glyph>| {
+        let Some(was) = old.glyph(&now.name).filter(|was| now.name != part && !Arc::ptr_eq(was, now)) else { return false };
+        let others = now.layers.iter().filter(|l| now.name != glyph || !ids.contains(&l.id));
+        others.filter_map(|l| Some((was.layers.iter().find(|w| w.id == l.id)?, l))).any(|(was, now)| differs(was, now))
+    };
+    new.glyphs.iter().filter(|g| is_shifted(g)).map(|g| g.name.clone()).collect()
+}
+
+/// The first of `names`, and how many more there are.
+fn some_of(names: &[String]) -> String {
+    let named = names.iter().take(MAX_NAMED).map(String::as_str).collect::<Vec<_>>().join(", ");
+    let more = names.len().saturating_sub(MAX_NAMED);
+    if more > 0 { format!("{named} and {more} more") } else { named }
 }
 
 // ── The command ─────────────────────────────────────────────────────────────────────────────────
@@ -794,13 +833,14 @@ fn make(font: &mut Font, data: &GlyphData, p: &Params, t: &Targets, own: bool, d
     let ids: Vec<String> = taken.iter().map(|t| t.layer.id.clone()).collect();
     let settled = keep_look(font, &old, data, &glyph.name, &part, &ids, &mut warnings)?.map_err(|why| p.bad(why))?;
     if part.accent && part.make != Make::Known {
-        let letters = astray(&old, &settled, &part.name, &glyph.name, &ids);
+        let letters = astray(&settled, &part.name, &glyph.name, &ids);
         if !letters.is_empty() {
-            let more = letters.len().saturating_sub(MAX_NAMED);
-            let named = letters.iter().take(MAX_NAMED).map(String::as_str).collect::<Vec<_>>().join(", ");
-            let rest = if more > 0 { format!(" and {more} more") } else { String::new() };
-            warnings.push(format!("`{}` shows where no anchor holds it, or gives another width, in {named}{rest}", part.name));
+            warnings.push(format!("`{}` shows where no anchor holds it in {}", part.name, some_of(&letters)));
         }
+    }
+    let others = shifted(&old, &settled, &part.name, &glyph.name, &ids);
+    if !others.is_empty() {
+        warnings.push(format!("parts move, or the width changes, in {}", some_of(&others)));
     }
     let components = taken.into_iter().next().map(|t| t.placed).unwrap_or_default();
     Ok(Made { created: part.make == Make::New, name: part.name, layer: id, components, not_linked, skipped, warnings })

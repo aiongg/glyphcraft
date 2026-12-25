@@ -795,10 +795,25 @@ fn a_drawn_serif_stays_where_the_shape_does_not_fit() {
         let Shape::Path(p) = &mut g.layers[layer].shapes[0] else { panic!("no path") };
         p
     }
+    /// One more node on the left side of the stem, 200 above its foot, and the node below it at `below` in each master.
+    fn on_the_stem(g: &mut Glyph, below: [(f64, f64); 2]) {
+        for (layer, (x, y)) in below.into_iter().enumerate() {
+            let nodes = &mut path(g, layer).nodes;
+            nodes.insert(6, Node::new(50.0, 200.0, NodeKind::Line));
+            (nodes[7].x, nodes[7].y) = (x, y);
+        }
+    }
+    /// An intermediate layer drawn as the light master.
+    fn between(g: &mut Glyph) {
+        let mut middle = g.layers[0].clone();
+        middle.id = "middle".into();
+        middle.info.attrs.coordinates = vec![Some(500.0)];
+        g.layers.push(middle);
+    }
     let nothing: Change = |_| {};
     // The change, the shape, more parameters, how many places take it, and why the others do not, with their first nodes afterwards.
     type Case = (Change, &'static str, Value, u64, &'static [(&'static str, u64)]);
-    let cases: [Case; 6] = [
+    let cases: [Case; 9] = [
         // Two of them are too large for the light stem.
         (nothing, "_corner.large", json!({}), 0, &[("short", 0), ("short", 1)]),
         (nothing, "_corner.right", json!({}), 1, &[("rightOnly", 0)]),
@@ -820,6 +835,32 @@ fn a_drawn_serif_stays_where_the_shape_does_not_fit() {
             1,
             &[("bent", 0)],
         ),
+        // The node above the serif is on the stem in the light master and a part of the serif in the bold one.
+        (|g| on_the_stem(g, [(50.0, 40.0), (20.0, 60.0)]), "_corner.serif", json!({}), 1, &[("unlike", 0)]),
+        // So it is on an intermediate layer, where no end is looked for.
+        (
+            |g| {
+                on_the_stem(g, [(50.0, 40.0); 2]);
+                between(g);
+                let node = &mut path(g, 2).nodes[7];
+                (node.x, node.y) = (35.0, 50.0);
+            },
+            "_corner.serif",
+            json!({}),
+            1,
+            &[("unlike", 0)],
+        ),
+        // Drawn alike on all three, both feet take the shape.
+        (
+            |g| {
+                on_the_stem(g, [(50.0, 40.0); 2]);
+                between(g);
+            },
+            "_corner.serif",
+            json!({}),
+            2,
+            &[],
+        ),
     ];
     for (change, shape, more, places, left) in cases {
         let mut font = session().font().unwrap().clone();
@@ -827,6 +868,11 @@ fn a_drawn_serif_stays_where_the_shape_does_not_fit() {
         let mut s = Session::new();
         s.add_document(font, None).unwrap();
         let was = layer(&s, "T", "light").shapes.clone();
+        // The query names the layer that has another drawing.
+        let r = run(&mut s, "glyph.shapePlaces", json!({"shape": shape, "height": "baseline", "glyphs": ["T"]}));
+        let unlike = r["glyphs"][0]["places"].as_array().unwrap().iter().filter(|p| p.get("unlike").is_some()).count();
+        let other = left.iter().filter(|(why, _)| ["unlike", "bent"].contains(why)).count();
+        assert_eq!(unlike, other, "{left:?}: {r}");
         let mut p = json!({"shape": shape, "height": "baseline", "glyphs": ["T"], "replace": true});
         p.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
         let r = run(&mut s, "glyph.addShape", p);
