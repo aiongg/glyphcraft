@@ -681,26 +681,47 @@ pub struct Note {
     from: Vec<Option<usize>>,
 }
 
-/// For each of `mine` the one of `known` that it is, which `here` has as they are saved. None is two of them, and those that are gone
-/// come last.
+/// For each of `mine` the one of `known` that it is, which `here` has as they are saved. None is two of them. One that another canvas took
+/// out is the very line that shows here still, and no other that is like it: that was typed since.
 fn met(known: &[Known], here: &[Value], mine: &[(Value, &Shared<Text>)]) -> Vec<Option<usize>> {
     let mut free: Vec<(usize, &Known, &Value)> = known.iter().zip(here).enumerate().map(|(at, (known, here))| (at, known, here)).collect();
-    let find = mine.iter().map(|(saved, text)| {
-        let same = free.iter().enumerate().filter(|(_, (_, _, here))| *here == saved);
-        let (nth, _) = same.min_by_key(|(_, (_, known, _))| (known.gone, known.here.id != text.id))?;
+    let mut take = |saved: &Value, fits: &dyn Fn(&Known) -> bool| {
+        let nth = free.iter().position(|(_, known, here)| *here == saved && fits(known))?;
         Some(free.remove(nth).0)
-    });
-    find.collect()
+    };
+    let mut met: Vec<Option<usize>> = mine.iter().map(|(saved, text)| take(saved, &|known: &Known| known.here.id == text.id)).collect();
+    let is_there = |known: &Known| !known.gone;
+    // Where one of two went elsewhere and the other one here, the one that is left is that of the font.
+    for (at, (saved, _)) in met.iter_mut().zip(mine) {
+        let gone = at.and_then(|at| known.get(at)).is_some_and(|known| known.gone);
+        if gone && let Some(other) = take(saved, &is_there) {
+            *at = Some(other);
+        }
+    }
+    for (at, (saved, _)) in met.iter_mut().zip(mine).filter(|(at, _)| at.is_none()) {
+        *at = take(saved, &is_there);
+    }
+    met
 }
 
-/// For each of `there` the one of `known` that stands there in the font. None is two of them.
-fn stood(known: &[Known], there: &[Value]) -> Vec<Option<usize>> {
-    let mut free: Vec<(usize, &Known)> = known.iter().enumerate().filter(|(_, known)| !known.gone).collect();
-    let find = there.iter().map(|text| {
-        let nth = free.iter().position(|(_, known)| *known.there == *text)?;
-        Some(free.remove(nth).0)
-    });
-    find.collect()
+/// For each of `there` the one of `known` that stands there in the font: as it was noted last, or as it is `held` now, for the font can be
+/// an earlier version again. None is two of them. Names that were exchanged can make one of the other: what was noted counts first, unless
+/// more of them are found the other way.
+fn stood(known: &[Known], held: &[Value], there: &[Value]) -> Vec<Option<usize>> {
+    let pair = |held_first: bool| {
+        let mut free: Vec<(usize, &Known, &Value)> = known.iter().zip(held).enumerate().map(|(at, (known, held))| (at, known, held)).collect();
+        free.retain(|(_, known, _)| !known.gone);
+        let mut stood = vec![None; there.len()];
+        for by_held in [held_first, !held_first] {
+            for (at, text) in stood.iter_mut().zip(there).filter(|(at, _)| at.is_none()) {
+                let nth = free.iter().position(|(_, known, held)| if by_held { *held == text } else { *known.there == *text });
+                *at = nth.map(|nth| free.remove(nth).0);
+            }
+        }
+        (stood, free.len())
+    };
+    let ((noted, missed), (again, missed_again)) = (pair(false), pair(true));
+    if missed_again < missed { again } else { noted }
 }
 
 /// The texts for `font` to hold that holds `there`, from a canvas that has `mine` ([`Stack::kept`]) and knew `known`. Of texts that are
@@ -726,7 +747,7 @@ pub fn joined(font: &Font, known: &[Known], mine: &[Shared<Text>], there: &Value
         }
     }
     let own = texts.len();
-    for (nth, (text, at)) in list(there).iter().zip(stood(known, list(there))).enumerate() {
+    for (nth, (text, at)) in list(there).iter().zip(stood(known, &held, list(there))).enumerate() {
         if let Some(held) = at.and_then(|at| held.get(at)) {
             // It is among those from here, or was taken out here.
             if let Some((_, from)) = texts.iter_mut().take(own).find(|(text, from)| from.is_none() && text == held) {
@@ -747,9 +768,9 @@ pub fn joined(font: &Font, known: &[Known], mine: &[Shared<Text>], there: &Value
 
 /// Where a known text is in the font while [`follow`] goes through a note.
 #[derive(Clone, Copy, PartialEq)]
-enum Place {
-    /// It stood there before.
-    Stood,
+enum Place<'a> {
+    /// It stood there before, as this.
+    Stood(&'a Value),
     /// It did not, though no canvas took it out.
     Absent,
     /// Another canvas had taken it out.
@@ -758,17 +779,17 @@ enum Place {
     Told,
 }
 
-struct Entry {
+struct Entry<'a> {
     known: Known,
     held: Value,
-    /// A text here is this one. Else it was taken out here.
-    shows: bool,
-    place: Place,
+    /// The text here that is this one. Without one it was taken out here.
+    shows: Option<&'a Shared<Text>>,
+    place: Place<'a>,
 }
 
-impl Entry {
+impl Entry<'_> {
     fn stood_as(&self, text: &Value) -> bool {
-        self.place == Place::Stood && *self.known.there == *text
+        matches!(self.place, Place::Stood(there) if there == text)
     }
 
     /// The font has it, as `text`.
@@ -782,6 +803,17 @@ impl Entry {
     fn goes(&mut self) {
         (self.known.gone, self.place) = (true, Place::Told);
     }
+
+    /// What is known of it from now on. Of one that is gone from the font there is nothing to know unless that very line shows here:
+    /// another one like it was typed since.
+    fn told(mut self) -> Option<Known> {
+        match self.shows {
+            Some(text) if !self.known.gone || text.id == self.known.here.id => self.known.here = Shared::clone(text),
+            _ if self.known.gone => return None,
+            _ => {}
+        }
+        Some(self.known)
+    }
 }
 
 /// Brings `known` up to date for a canvas that has `mine`, after a canvas noted `note` in `font`. A canvas that notes its texts once more
@@ -791,7 +823,8 @@ pub fn follow(font: &Font, known: &mut Vec<Known>, mine: &[Shared<Text>], note: 
     let codes = Codes::of(font);
     let mine: Vec<(Value, &Shared<Text>)> = mine.iter().map(|text| (text.saved(&codes), text)).collect();
     let here: Vec<Value> = known.iter().map(|known| known.here.saved(&codes)).collect();
-    let (met, stood) = (met(known, &here, &mine), stood(known, before));
+    let held: Vec<Value> = known.iter().map(|known| known.held(&codes)).collect();
+    let (met, stood) = (met(known, &here, &mine), stood(known, &held, before));
 
     // The texts here that are none of the known ones. Each as the font gets it, and with what it is written as.
     let mut new: Vec<(Value, &Shared<Text>, Shared<Text>)> = Vec::new();
@@ -801,43 +834,42 @@ pub fn follow(font: &Font, known: &mut Vec<Known>, mine: &[Shared<Text>], note: 
         new.push((like.map_or_else(|| saved.clone(), |like| like.held(&codes)), *text, Shared::clone(was)));
     }
     let mut entries: Vec<Entry> = Vec::new();
-    for (at, known) in std::mem::take(known).into_iter().enumerate() {
-        let place = match (known.gone, stood.contains(&Some(at))) {
-            (true, _) => Place::Away,
-            (false, true) => Place::Stood,
-            (false, false) => Place::Absent,
-        };
-        let mut entry = Entry { held: known.held(&codes), known, shows: met.contains(&Some(at)), place };
-        if !entry.shows
+    for (at, (known, held)) in std::mem::take(known).into_iter().zip(held).enumerate() {
+        let there = stood.iter().position(|stood| *stood == Some(at)).and_then(|nth| before.get(nth));
+        let place = if known.gone { Place::Away } else { there.map_or(Place::Absent, Place::Stood) };
+        let shows = met.iter().position(|met| *met == Some(at)).and_then(|nth| mine.get(nth)).map(|(_, text)| *text);
+        let mut entry = Entry { known, held, shows, place };
+        if entry.shows.is_none()
             && !entry.known.gone
             && let Some(nth) = new.iter().position(|(text, ..)| *text == entry.held)
         {
             // It was taken out and written again.
-            entry.known.here = Shared::clone(new.remove(nth).1);
-            entry.shows = true;
+            entry.shows = Some(new.remove(nth).1);
         }
         // Of one that is neither here nor in the font there is nothing left to say.
-        if entry.shows || place == Place::Stood {
+        if entry.shows.is_some() || there.is_some() {
             entries.push(entry);
         }
     }
 
     // Texts of the font that are the same can't be told from each other: of those, one goes that was taken out here too, else one that
     // this canvas never had, else one that shows here.
-    let mut same: Vec<Value> = Vec::new();
-    for entry in entries.iter().filter(|entry| entry.place == Place::Stood) {
-        if !same.contains(&entry.known.there) {
-            same.push(Value::clone(&entry.known.there));
+    let mut same: Vec<&Value> = Vec::new();
+    for entry in &entries {
+        if let Place::Stood(text) = entry.place
+            && !same.contains(&text)
+        {
+            same.push(text);
         }
     }
-    for text in &same {
+    for text in same {
         let from = now.iter().zip(&note.from).filter(|(_, from)| from.and_then(|nth| before.get(nth)) == Some(text));
         let mut stay: Vec<&Value> = from.map(|(now, _)| now).collect();
         let had = before.iter().filter(|before| *before == text).count();
         let own = entries.iter().filter(|entry| entry.stood_as(text)).count();
-        let taken = entries.iter().filter(|entry| entry.stood_as(text) && !entry.shows).count();
+        let taken = entries.iter().filter(|entry| entry.stood_as(text) && entry.shows.is_none()).count();
         let lost = had.saturating_sub(stay.len());
-        entries.iter_mut().filter(|entry| entry.stood_as(text) && !entry.shows).take(lost).for_each(Entry::goes);
+        entries.iter_mut().filter(|entry| entry.stood_as(text) && entry.shows.is_none()).take(lost).for_each(Entry::goes);
         let lost = lost.saturating_sub(taken).saturating_sub(had.saturating_sub(own));
         entries.iter_mut().rev().filter(|entry| entry.stood_as(text)).take(lost).for_each(Entry::goes);
         // The canvas that noted them wrote those it knew as they are now, and left the others as they stood.
@@ -864,7 +896,7 @@ pub fn follow(font: &Font, known: &mut Vec<Known>, mine: &[Shared<Text>], note: 
             entry.stands(text);
         }
     }
-    known.extend(entries.into_iter().filter(|entry| entry.shows || !entry.known.gone).map(|entry| entry.known));
+    known.extend(entries.into_iter().filter_map(Entry::told));
     known.append(&mut added);
 }
 

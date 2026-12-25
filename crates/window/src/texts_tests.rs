@@ -298,11 +298,6 @@ fn lines_that_are_the_same_are_counted() {
     let glyphs = |names: [&str; 3]| Arc::new(with_glyphs(&font(&["wght"], &[&[100.0], &[900.0]]), &names.map(|name| (name, none))));
     let before = glyphs(["A", "B", "C"]);
     let renamed = glyphs(["D", "B", "C"]);
-    let words = |texts: &Value| {
-        let mut all: Vec<String> = texts["texts"].as_array().unwrap().iter().map(|text| text["text"].as_str().unwrap().trim().to_string()).collect();
-        all.sort_unstable();
-        all.join(" ")
-    };
     type Does = fn(&mut Window, bool);
     let act = |window: &mut Window, second, act| window.act(&Action::Edit { doc: DOC, second, act });
     let first = |window: &Window, second| window.desk(second).edit().unwrap().texts().mine()[0].id;
@@ -351,6 +346,79 @@ fn lines_that_are_the_same_are_counted() {
                 assert_eq!(words(&saved(&mut window, &there)), expected, "{what}, saved again");
             }
         }
+    }
+}
+
+/// The words of the texts a font holds.
+fn words(texts: &Value) -> String {
+    let mut all: Vec<&str> = texts["texts"].as_array().unwrap().iter().map(|text| text["text"].as_str().unwrap().trim()).collect();
+    all.sort_unstable();
+    all.join(" ")
+}
+
+/// The letters got other names, the texts were saved, and the font is the version from before that again, with the texts it had then: each
+/// line is there once, also where letters exchanged their names or one has that of the next.
+#[test]
+fn a_font_that_is_an_earlier_version_again_has_each_line_once() {
+    let none: &[(&str, &str)] = &[];
+    let glyphs = |names: &[&str]| {
+        let glyphs: Vec<(&str, &[(&str, &str)])> = names.iter().map(|name| (*name, none)).collect();
+        Arc::new(with_glyphs(&font(&["wght"], &[&[100.0], &[900.0]]), &glyphs))
+    };
+    let before = glyphs(&["A", "B"]);
+    let cases: [(&str, Arc<Font>, &[(&str, &str)]); 3] = [
+        ("another name", glyphs(&["D", "B"]), &[("A", "D")]),
+        ("exchanged", glyphs(&["A", "B"]), &[("A", "B"), ("B", "A")]),
+        ("the name of the next", glyphs(&["B", "C"]), &[("A", "B"), ("B", "C")]),
+    ];
+    for (what, after, renames) in cases {
+        let back: Vec<(&str, &str)> = renames.iter().map(|(from, to)| (*to, *from)).collect();
+        for sides in [1, 2] {
+            let mut window = Window::new(&before);
+            window.layout = Layout { first: Shown::Edit, second: (sides == 2).then_some(Shown::Edit), linked: false };
+            let texts: Vec<Text> = ["A", "B"].map(|name| Text::new(letters(name), at(&[400.0]), 80.0)).to_vec();
+            window.texts(texts.clone());
+            let own = window.stack().kept(&before);
+            for second in [false, true].into_iter().take(sides) {
+                window.act(&Action::Texts { doc: DOC, second, texts: texts.clone(), own: Some(own.clone()), given: false });
+            }
+            window.tell(&before, &after, renames, false);
+            assert_ne!(saved(&mut window, &own), own, "{what}");
+            window.tell(&after, &before, &back, false);
+            let there = saved(&mut window, &own);
+            assert_eq!(words(&there), "/A /B", "{what}, sides: {sides}");
+            assert_eq!(words(&saved(&mut window, &there)), "/A /B", "{what}, sides: {sides}, saved again");
+        }
+    }
+}
+
+/// One side took a line out that the other one still shows. That line is not saved again, also when it is taken out there and comes back
+/// with Undo. One that is typed anew is, though it says the same.
+#[test]
+fn a_line_that_is_typed_again_is_saved_though_the_other_side_took_one_like_it_out() {
+    let base = Arc::new(with_glyphs(&font(&["wght"], &[&[100.0], &[900.0]]), &[("A", &[]), ("B", &[])]));
+    for (typed, saved_between) in [(true, true), (true, false), (false, true), (false, false)] {
+        let mut window = Window::new(&base);
+        window.layout = Layout { first: Shown::Edit, second: Some(Shown::Edit), linked: false };
+        let texts: Vec<Text> = ["A", "B"].map(|name| Text::new(letters(name), at(&[400.0]), 80.0)).to_vec();
+        window.texts(texts.clone());
+        let own = window.stack().kept(&base);
+        for second in [false, true] {
+            window.act(&Action::Texts { doc: DOC, second, texts: texts.clone(), own: Some(own.clone()), given: false });
+        }
+        let top = |window: &Window, second| window.desk(second).edit().unwrap().texts().mine()[0].id;
+        let one = top(&window, false);
+        window.edit(EditAct::Remove(one));
+        let there = if saved_between { saved(&mut window, &own) } else { own };
+        let other = top(&window, true);
+        window.act(&Action::Edit { doc: DOC, second: true, act: EditAct::Remove(other) });
+        let again = if typed { EditAct::Add { text: texts[0].clone(), at: None } } else { EditAct::Step { redo: false, alone: false } };
+        window.act(&Action::Edit { doc: DOC, second: true, act: again });
+        assert_eq!(window.desk(true).edit().unwrap().texts().mine().len(), 2);
+        let there = saved(&mut window, &there);
+        let what = format!("typed: {typed}, saved between: {saved_between}");
+        assert_eq!(words(&there), if typed { "/A /B" } else { "/B" }, "{what}");
+        assert_eq!(words(&saved(&mut window, &there)), words(&there), "{what}, saved again");
     }
 }
 
