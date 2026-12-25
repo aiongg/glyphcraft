@@ -17,6 +17,7 @@ use glyphcraft_model::{Font, LayerParts, NodeKind, Path};
 use serde_json::{Value, json};
 
 use super::common::grid;
+use super::keep_marks::{handles_for, outline_place};
 use super::node::group;
 use super::*;
 use crate::params::{Params, TargetKind as K, Targets};
@@ -153,9 +154,16 @@ impl Frame {
 /// A named curve segment: its path, the indices of its handles, and its geometry.
 struct Named {
     shape: usize,
+    start: usize,
     end: usize,
     handles: (usize, usize),
     frame: Frame,
+}
+
+/// The geometry of the cubic segment from the node `start` to the node `end` of `path`, as the outline has it.
+fn frame(path: &Path, start: usize, handles: (usize, usize), end: usize) -> Option<Frame> {
+    let at = |i: usize| outline_place(path, i);
+    Frame::new(at(start)?, at(handles.0)?, at(handles.1)?, at(end)?)
 }
 
 /// Why [`named`] finds nothing: `t` names quadratic segments, or no curve.
@@ -190,10 +198,8 @@ fn named(parts: LayerParts, t: &Targets) -> Vec<Named> {
             if !chosen {
                 continue;
             }
-            let at = |i: usize| path.nodes.get(i).map(|n| n.point());
-            let (Some(p0), Some(h1), Some(h2), Some(p3)) = (at(seg.start), at(a), at(b), at(seg.end)) else { continue };
-            if let Some(frame) = Frame::new(p0, h1, h2, p3) {
-                out.push(Named { shape: s, end: seg.end, handles: (a, b), frame });
+            if let Some(frame) = frame(path, seg.start, (a, b), seg.end) {
+                out.push(Named { shape: s, start: seg.start, end: seg.end, handles: (a, b), frame });
             }
         }
     }
@@ -292,13 +298,25 @@ fn change(s: &mut Session, p: &Params, label: &str, t: &Targets, new: impl Fn(f6
                 return Err(p.bad(nothing_named(layer.parts(t.side), t)));
             }
             let mut parts = layer.parts_mut(t.side);
-            for n in &list {
-                let (a, b) = n.frame.percents();
-                let (a, b) = new(a, b);
-                let (h1, h2) = n.frame.handles(percent_value(a), percent_value(b));
-                let Some(path) = parts.path_mut(n.shape) else { continue };
-                set(path, n.handles.0, round_point(h1, step));
-                set(path, n.handles.1, round_point(h2, step));
+            for named in list.chunk_by(|a, b| a.shape == b.shape) {
+                let Some(path) = named.first().and_then(|n| parts.path_mut(n.shape)) else { continue };
+                let wanted: Vec<(&Named, (f64, f64))> = named
+                    .iter()
+                    .map(|n| {
+                        let (a, b) = n.frame.percents();
+                        (n, new(a, b))
+                    })
+                    .collect();
+                let handles = handles_for(path, |path| {
+                    let of = |(n, (a, b)): &(&Named, (f64, f64))| {
+                        let (h1, h2) = frame(path, n.start, n.handles, n.end)?.handles(percent_value(*a), percent_value(*b));
+                        Some([(n.handles.0, h1), (n.handles.1, h2)])
+                    };
+                    wanted.iter().filter_map(of).flatten().collect()
+                });
+                for (i, to) in handles {
+                    set(path, i, round_point(to, step));
+                }
             }
             Ok(list.len())
         })

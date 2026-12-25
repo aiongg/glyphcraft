@@ -102,7 +102,7 @@ fn hostile_strikes_are_left_out_and_the_font_still_opens() {
     let d = crate::decompile(&with_tables(&base, &[(b"EBLC", eblc), (b"EBDT", ebdt)]), None).unwrap();
     let names: Vec<&str> = d.font.bitmap_strikes[0].glyphs.iter().map(|g| g.glyph.as_str()).collect();
     assert_eq!(names, ["A"]);
-    assert!(d.warnings.iter().any(|w| w.contains("1 images could not be read")), "{:?}", d.warnings);
+    assert!(d.warnings.iter().any(|w| w.contains("1 image could not be read")), "{:?}", d.warnings);
 
     // A depth the model has no place for.
     let (eblc, ebdt) = tables(a, b, a, 3);

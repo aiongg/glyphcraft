@@ -7,6 +7,8 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use glyphcraft_components::AnchorCache;
+use glyphcraft_components::align::{Before, align_layer_after};
 use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::guide_follow::{BothGuides, follow_width};
 use glyphcraft_model::{Alignment, Font, Glyph, KernGroups, Layer, MetricsKeys, Shape, SourceFormat};
@@ -694,6 +696,14 @@ fn plan_glyph(mode: Mode, want: &Wanted, lsb: Option<f64>, rsb: Option<f64>, wid
     }
 }
 
+/// The layer of `glyph` with the id `layer` as alignment leaves it, with the gaps between its bases that it had in `before`;
+/// `None` when nothing would change or it cannot be aligned.
+pub(super) fn realigned_since(before: &Font, font: &Font, data: &GlyphData, glyph: &str, layer: &str) -> Option<Layer> {
+    let glyph = font.glyph(glyph)?;
+    let layer = glyph.layers.iter().find(|l| l.id == layer)?;
+    align_layer_after(&mut Before::new(before), font, glyph, layer, &mut AnchorCache::new(data)).ok().flatten()
+}
+
 /// Applies the metrics `source` gives to layer `master` of each glyph. A composite aligned
 /// automatically (`import.metricsBreaksAutoAlignment`) is first aligned with its new bases and the
 /// file's keys; values that differ from that switch its components' alignment off, unless `keep`
@@ -758,8 +768,9 @@ fn import_glyph_metrics(
         }
     }
     let afm_source = matches!(source, Source::Afm(_));
+    let before = Font::clone(font);
     let mut unaligned: Vec<String> = Vec::new();
-    for slot in spacing::update_order(font, &slots) {
+    for slot in spacing::update_order(font, data, &slots) {
         let Some(&want) = last.get(slot.glyph.as_str()) else { continue };
         let Some(g) = font.glyph(want.glyph) else { continue };
         let Some(layer) = g.layers.iter().find(|l| l.id == master) else {
@@ -774,13 +785,13 @@ fn import_glyph_metrics(
         // A composite aligned automatically is compared with what alignment gives it once its
         // bases have their new metrics and its own keys are in (an offset key changes it).
         let original = g.clone();
-        let aligned = spacing::derives_metrics(font, layer);
+        let aligned = spacing::derives_metrics(font, data, g, layer);
         if aligned {
             {
                 let mut gm = font.glyph_mut(want.glyph)?;
                 set_keys(&mut gm, master, &keys);
             }
-            if let Ok(Some(realigned)) = glyphcraft_components::align::align_layer(font, data, want.glyph, master)
+            if let Some(realigned) = realigned_since(&before, font, data, want.glyph, master)
                 && let Some(l) = font.glyph_mut(want.glyph)?.layers.iter_mut().find(|l| l.id == master)
             {
                 *l = realigned;

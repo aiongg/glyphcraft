@@ -42,8 +42,8 @@ use std::sync::Arc;
 
 use glyphcraft_model::plist::{Array, Dict, Layout, Number, Str, Value};
 use glyphcraft_model::{
-    AlignmentZone, Component, Family, Font, FontInfo, Glyph, GlyphTable, Hint, Layer, MAX_COORDINATE, MAX_GLYPHS, Master, MetricDef, MetricValue,
-    Shape, Source, SourceFormat, StemDef, Transform, UPM_RANGE, metric,
+    AlignmentZone, Component, Defs, Family, Font, FontInfo, Glyph, GlyphTable, Hint, Keyed, Layer, MAX_COORDINATE, MAX_GLYPHS, Master, MetricDef,
+    MetricValue, Shape, Source, SourceFormat, StemDef, Transform, UPM_RANGE, metric,
 };
 use skrifa::outline::OutlinePen;
 use skrifa::raw::ps::encoding::PredefinedEncoding;
@@ -339,10 +339,18 @@ pub fn read_type1_with(bytes: &[u8], warnings: &mut Vec<String>, max_ops: usize,
         });
     }
     if !failed.is_empty() {
-        warnings.push(format!("{} glyphs could not be read in full: {}", failed.len(), list(&failed)));
+        warnings.push(format!(
+            "{} {glyphs} could not be read in full: {}",
+            failed.len(),
+            list(&failed),
+            glyphs = glyphcraft_model::noun(failed.len(), "glyph", "glyphs")
+        ));
     }
     if uncountered > 0 {
-        warnings.push(format!("the counter hints of {uncountered} glyphs were not kept"));
+        warnings.push(format!(
+            "the counter hints of {uncountered} {glyphs} were not kept",
+            glyphs = glyphcraft_model::noun(uncountered, "glyph", "glyphs")
+        ));
     }
     Ok(font)
 }
@@ -994,7 +1002,11 @@ fn parse_private(
                 }
                 charstrings = read;
                 if !whole {
-                    warnings.push(format!("the CharStrings dictionary breaks off after {} glyphs; the rest were not read", charstrings.len()));
+                    warnings.push(format!(
+                        "the CharStrings dictionary breaks off after {} {glyphs}; the rest were not read",
+                        charstrings.len(),
+                        glyphs = glyphcraft_model::noun(charstrings.len(), "glyph", "glyphs")
+                    ));
                 }
                 break;
             }
@@ -1863,7 +1875,7 @@ fn hint(horizontal: bool, kind: &str, place: (f64, f64)) -> Hint {
     }
     d.insert("place", Value::Array(Array { items: vec![number(place.0), number(place.1)], layout: Layout::Compact, ..Default::default() }));
     d.insert("type", Value::String(Str::new(kind)));
-    Hint { family: Family::Glyphs, value: Value::Dict(d) }
+    Hint::new(Family::Glyphs, Value::Dict(d))
 }
 
 /// The distinct stems of a glyph as layer hints, in first-seen order; counter hints are left out.
@@ -1974,6 +1986,7 @@ pub fn to_font(ps: &PsFont, mut warnings: Vec<String>) -> Result<Decompiled, Dec
                 };
                 for (glyph, dx, dy) in [(base, 0.0, 0.0), (accent, *adx, *ady)] {
                     layer.shapes.push(Shape::Component(Component {
+                        id: Default::default(),
                         glyph: glyph.clone(),
                         transform: Transform::Matrix([1.0, 0.0, 0.0, 1.0, dx, dy]),
                         info: Default::default(),
@@ -2003,7 +2016,14 @@ pub fn to_font(ps: &PsFont, mut warnings: Vec<String>) -> Result<Decompiled, Dec
         glyphs.push(glyph);
     }
     if seac_missing > 0 {
-        warnings.push(format!("{seac_missing} accented glyphs name a base or accent the font lacks; they were left empty"));
+        warnings.push(format!(
+            "{seac_missing} accented {glyphs} left empty",
+            glyphs = glyphcraft_model::noun(
+                seac_missing,
+                "glyph names a base or accent the font lacks; it was",
+                "glyphs name a base or accent the font lacks; they were"
+            )
+        ));
     }
 
     let top = &ps.top;
@@ -2031,15 +2051,16 @@ pub fn to_font(ps: &PsFont, mut warnings: Vec<String>) -> Result<Decompiled, Dec
         .unwrap_or_else(|| "Regular".into());
 
     let (defs, values, zones) = metrics(ps, &glyphs);
-    let mut master = Master { id: MASTER.into(), name: clean_name(&style), metric_values: values, zones, ..Default::default() };
+    let mut master = Master { id: MASTER.into(), name: clean_name(&style), metric_values: Keyed::as_read(values), zones, ..Default::default() };
     let p = &ps.private;
-    let mut stems = Vec::new();
+    let (mut stems, mut widths) = (Vec::new(), Vec::new());
     for (horizontal, snaps, std) in [(true, &p.stem_snap_h, p.std_hw), (false, &p.stem_snap_v, p.std_vw)] {
         for (i, w) in stem_widths(snaps, std).into_iter().enumerate() {
             stems.push(StemDef { name: format!("{}Stem{i}", if horizontal { 'h' } else { 'v' }), horizontal, ..Default::default() });
-            master.stem_values.push(w);
+            widths.push(w);
         }
     }
+    master.stem_values = Keyed::as_read(widths);
     for (key, v) in [("blueScale", p.blue_scale), ("blueShift", p.blue_shift), ("blueFuzz", p.blue_fuzz)] {
         if let Some(v) = v {
             master.params.set(key, number(v));
@@ -2112,9 +2133,9 @@ pub fn to_font(ps: &PsFont, mut warnings: Vec<String>) -> Result<Decompiled, Dec
         version_major: (thousandths / 1000.0).floor().min(f64::from(u16::MAX)) as u16,
         version_minor: (thousandths % 1000.0) as u16,
         axes: Default::default(),
-        metrics: Arc::new(defs),
-        stems: Arc::new(stems),
-        numbers: Arc::default(),
+        metrics: defs.into(),
+        stems: stems.into(),
+        numbers: Defs::default(),
         masters: Arc::new(vec![master]),
         instances: Arc::default(),
         glyphs: GlyphTable::from_glyphs(glyphs.into_iter().map(Arc::new).collect()),
@@ -2401,7 +2422,7 @@ mod tests {
         let text = two_glyphs("");
         let (ps, warnings) = read_text(text.split("100 0 rlineto").next().unwrap());
         assert_eq!(ps.glyphs.len(), 1);
-        assert!(warnings.iter().any(|w| w.contains("breaks off after 1 glyphs")), "{warnings:?}");
+        assert!(warnings.iter().any(|w| w.contains("breaks off after 1 glyph;")), "{warnings:?}");
     }
 
     #[test]
@@ -2431,7 +2452,7 @@ mod tests {
         let (font, params) = (&d.font, &d.font.info.params);
         assert_eq!((font.version_major, font.version_minor), (2, 0));
         assert_eq!(font.family_name, "Text Bold", "the family name is blank");
-        assert_eq!(font.masters[0].stem_values, [50.0, 40.0, 80.0]);
+        assert_eq!(*font.masters[0].stem_values.in_order(&font.stems), [50.0, 40.0, 80.0]);
         let int = |v: i64| Value::Number(Number::int(v));
         for (key, v) in [("postscriptIsFixedPitch", 1), ("underlinePosition", -120), ("underlineThickness", 60), ("postscriptForceBold", 1)] {
             assert_eq!(params.get(key), Some(&int(v)), "{key}");

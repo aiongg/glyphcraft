@@ -332,6 +332,38 @@ pub fn snap_along(scene: &Scene, view: &View, p: Point, axis: HoldAxis, moving: 
     }
 }
 
+/// Whether the way from `from` to `to` is nearer to a slant of `slant` sideways for one up than to the horizontal and the
+/// vertical.
+pub fn nearest_to_slant(from: Point, to: Point, slant: f64) -> bool {
+    let (dx, dy) = (to.x - from.x, to.y - from.y);
+    slant != 0.0 && slant.is_finite() && (dx - slant * dy).abs() / slant.hypot(1.0) < dx.abs().min(dy.abs())
+}
+
+/// Snaps the height of `p`, which a drag holds on the slant through `from`: to a metric line, then to the height of a node
+/// that stays. The point stays on the slant.
+pub fn snap_on_slant(scene: &Scene, view: &View, from: Point, p: Point, slant: f64, moving: &Moving, distance: f64) -> Snap {
+    let at = |y: f64| Point::new(from.x + slant * (y - from.y), y);
+    let to = at(p.y);
+    let tol = view.units(distance);
+    if !finite(to) || !tol.is_finite() || tol <= 0.0 {
+        return Snap::none(to);
+    }
+    let width = if scene.layer.width.is_finite() { scene.layer.width } else { 0.0 };
+    if let Some(y) = nearest_value(p.y, scene.metric_lines.iter().copied(), tol) {
+        let point = at(y);
+        let lines = vec![(Point::new(point.x.min(0.0), y), Point::new(point.x.max(width), y))];
+        return Snap { point, kind: Some(SnapKind::Metric), node: None, marker: None, lines, held: [true; 2] };
+    }
+    let near = still_nodes(scene, moving).map(|q| ((q.y - p.y).abs(), q)).filter(|(d, _)| *d <= tol);
+    match near.reduce(|a, b| if b.0 < a.0 { b } else { a }) {
+        Some((_, q)) => {
+            let point = at(q.y);
+            Snap { point, kind: Some(SnapKind::Align), node: None, marker: None, lines: vec![(q, point)], held: [true; 2] }
+        }
+        None => Snap::none(to),
+    }
+}
+
 /// How far, as a multiple of the snap distance, a component's node shows as a snap marker during a drag.
 pub const COMPONENT_MARKER_REACH: f64 = 4.0;
 /// Most component node markers one drag shows.

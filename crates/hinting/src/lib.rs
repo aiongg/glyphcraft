@@ -15,7 +15,7 @@
 //! | [`choices`] | H4.q.5 | the zone and stem choices the Instructor's pop-ups offer, [`choices::stem_choices`] |
 //! | [`settings`] | M10.2 | [`HintSettings`] of a master or instance, parameter names, defaults |
 //! | [`validate`] | M10.2 | [`validate_font_hints`]: the zone and stem rules |
-//! | [`remap`] | M10.3 | [`remap_after_edit`]: node references kept right after edits |
+//! | [`remap`] | M10.3 | [`follow_layers`], [`follow_masters`]: node references kept right after edits |
 //! | [`replay`] | M10.6 | [`TouchedState::replay`]: which points are touched after n instructions; [`unmet_needs`] |
 //! | [`point_map`] | M10.1 | the [`PointMap`] trait the compiler implements |
 //! | [`tt_font`] | M10.17 | [`CvtLayout`], [`FontPrograms`], [`font_programs`] |
@@ -31,7 +31,7 @@
 //! parameters. There is no new model field.
 //!
 //! Who calls what: commands (`engine/src/cmd/hint_*.rs`) read and write through [`ps`], [`tt`]
-//! and [`settings`]; the engine runs [`remap_after_edit`] after every font-changing command, in
+//! and [`settings`]; the engine runs [`follow_layers`] and [`follow_masters`] at the end of every edit, in
 //! the same undo step; the compiler (`compile/src/cff_hints.rs`, `tt_hints.rs`) reads
 //! [`HintSettings`], resolves hints through [`PointMap`] and calls [`font_programs`],
 //! [`glyph_program`] and [`autohint_tt`]; PostScript autohinting is `glyphcraft-autohint`.
@@ -50,7 +50,10 @@ pub mod remap;
 mod remap_guides;
 pub mod replay;
 pub mod settings;
+pub mod shape_refs;
 pub mod stem_choice;
+#[cfg(test)]
+mod super_smooth_tests;
 pub mod tt;
 pub mod tt_auto;
 pub mod tt_font;
@@ -71,11 +74,13 @@ pub use noderef::{Edge, NodeOrder, NodeRef, TtPoint};
 pub use point_map::{PointMap, VecPointMap};
 pub use ps::{PsHint, PsHintKind, ps_hints, set_ps_hints};
 pub use remap::{
-    RemapMode, RemapReport, Renumbered, ShapeNode, certain_nodes, follows_nodes, listed_like, remap_after_edit, remap_layer, renumber_side,
+    InFile, Instead, RemapMode, RemapReport, Renumbered, Source, Upkeep, Ways, changed_from, follow_layers, follow_masters, follows_nodes,
+    listed_like, remap_after_edit, remap_layer, settle_layers, settle_masters,
 };
+pub use remap_guides::metric_place;
 pub use replay::{TouchedState, unmet_needs};
 pub use settings::{DeltaDir, Deltas, HintSettings, PsZone, TtStem, TtZone};
-pub use tt::{Direction, Rounding, StemRef, TtInstruction, TtKind, ZoneRef, set_tt_instructions, tt_instructions};
+pub use tt::{Direction, Rounding, StemRef, TtInstruction, TtKind, ZoneRef, set_tt_instructions, tt_instruction_ids, tt_instructions};
 pub use tt_auto::{
     AutoGlyph, AutoHints, MeasuredZones, PointShift, TtAutohintOptions, autohint_fpgm, autohint_glyph, autohint_prep, autohint_tt,
     drop_unmeasured_zones, prepare_settings, prepare_settings_with, shift_program, shifts_as_deltas, zone_reach,

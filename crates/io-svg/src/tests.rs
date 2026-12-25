@@ -407,3 +407,30 @@ fn file_names_map_to_glyph_names() {
     assert_eq!(glyph_name_for_file("C:\\art\\a.SVG"), "a");
     assert_eq!(glyph_name_for_file(".svg"), ".svg");
 }
+
+/// The SVG text has the outline, which other programs draw; the fragment beside it has the node as it was drawn.
+#[test]
+fn a_super_smooth_node_is_copied_as_it_is_drawn_and_shown_as_the_outline_has_it() {
+    let points = [(-300.0, 300.0), (-300.0, 120.0), (-100.0, 0.0), (0.0, 0.0), (250.0, 0.0), (400.0, 150.0), (400.0, 400.0)];
+    let kind = |i: usize| {
+        if i == 0 {
+            NodeKind::Line
+        } else if i.is_multiple_of(3) {
+            NodeKind::Curve
+        } else {
+            NodeKind::OffCurve
+        }
+    };
+    let mut path = Path::new(false, points.iter().enumerate().map(|(i, p)| Node::new(p.0, p.1, kind(i))).collect());
+    path.nodes[3].set_super_smooth(true);
+
+    let fragment = Fragment { shapes: vec![FragmentShape::Path(path.clone())], ..Default::default() };
+    assert_eq!(clipboard::decode(&clipboard::encode(&fragment).unwrap()).unwrap().shapes, fragment.shapes);
+
+    let place = path.effective_place(3).unwrap();
+    assert!(place.x > 60.0, "{place:?}");
+    let text = shapes_to_svg(&[Shape::Path(path)], &|_: &Component| None, None).unwrap();
+    let out = read_svg(text.as_bytes(), UNSCALED).unwrap();
+    let node = &out.paths[0].nodes[3];
+    assert!(near(node.x, place.x, 0.01) && near(node.y, place.y, 0.01), "{node:?} in {text}");
+}

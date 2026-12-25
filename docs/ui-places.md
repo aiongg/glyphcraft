@@ -119,7 +119,7 @@ one comes back to the window.
 | `key` | what a plain key does here. Name the key in the tooltip of the control that does the same, or in its row of a menu |
 | `read` | making ready what you keep for each font, before anybody asks for it: called whenever the window reads the font while the place shows. Another font may come before you show this one, so give nothing up here |
 | `line`, `lead` | for the place whose lines have places of their own on the axes, which is Edit: the line in use and where it stands, and what the strip, a command or the linked side asks of it (`edit/asked.rs`) |
-| `carry` | taking along what you remember by its place on the axes or by its number in the font. Every place that was made is told of each font that is read, also one that does not show |
+| `carry` | taking along what you remember by its place on the axes, by a glyph's name or by its number in the font. Every place that was made is told of each change of the font once, in their order, with the font before and after (`FontChange`), also one that does not show. What has an id needs nothing; a row without one goes through `carry::row_in`, when `carry::moves_rows` says so |
 | `another_font` | forgetting what is picked, open or half typed in the font of before: another one came to the front. Every place that was made is told, also one that does not show, after its `settle` |
 | `open` | going to a thing of this place, from `cx.go("edit", json!({"tool": "space", "glyph": "n", "side": "left"}))` |
 | `settle` | forgetting your drag: the window made the change you had open an undo step |
@@ -307,6 +307,14 @@ Add to them rather than making a second one.
 | `cx.ink.letter(…)` | fills a letter at any size and keeps the fill |
 | `cx.section(…)` | a section of the right pane that folds |
 
+### Chips of features
+
+Wherever one switches features of a text, the buttons are `kit/panel/features.rs`: `feature_chips` draws them, and
+`head` and `head_pressed` are the buttons of their section. A place gives each feature's tag, the font's name for it,
+whether it is on and whether its code is out of date. The part has the order, the short names, the hint, the right click
+and the setting of "Show Codes"; a panel with chips adds `codes_row` to its menu. A chip's id comes from its tag and its
+accessible name is the full name, so both are the same while it shows the code.
+
 ### Lists of languages
 
 Every place that lists languages takes `cx.language_list()` (`shared/language_list.rs`) and keeps one `Finder`. The rule and
@@ -357,10 +365,11 @@ the ranking by speakers are the owner's decision; keep them.
   a second after another one goes on with it (`Glyphs::sign`): both go into the search field, which has the keyboard from
   there on. In such a name figures and `.` count as signs. Enter opens the first letter found of those
   that show; Escape empties the field and gives the keyboard back to the letters.
-- **A letter the font lacks** is added by Enter, over the letters and in the search field, and the line under the letters
-  says so before (`Glyphs::says_adds`), only while Enter does it where the keyboard is. What a person may not have wanted
-  is told with `PlaceCx::say_undo`: its button takes that step back while it is the last one. What a place says in
-  `Place::answer` stands in the place of the notice of the command, unless the command failed.
+- **A letter the font lacks** is added by Enter, over the letters and in the search field. While Enter does it where the
+  keyboard is, a button under the letters names what is added and does the same (`Glyphs::says_adds`), unless Properties
+  shows with its own button for it. What a person may
+  not have wanted is told with `PlaceCx::say_undo`: its button takes that step back while it is the last one. What a
+  place says in `Place::answer` stands in the place of the notice of the command, unless the command failed.
 - **Enter and Space on the paper count as a click** for egui: ask `canvas.clicked_by(PointerButton::Primary)` for a press.
 - **A letter in a cell** stands where `cell::stand` says: on the line, or in the middle of the cell when it would leave it.
 - **A search field owns what is typed for it.** What comes after the press on it, or after the key that asks for it, waits

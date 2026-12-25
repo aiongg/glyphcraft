@@ -370,9 +370,9 @@ fn an_anchor_that_peaks_between_the_layers_is_warned_about() {
     };
     let bent = font("(250 wght=500:340 wght=900:350)");
     assert_eq!(anchors_of(&bent, "a"), [("top".to_string(), 250.0, 500.0)]);
-    assert!(bent.warnings.iter().any(|w| w.starts_with("1 anchor coordinates that also change between")), "{:?}", bent.warnings);
+    assert!(bent.warnings.iter().any(|w| w.starts_with("1 anchor coordinate that also changes between")), "{:?}", bent.warnings);
     let straight = font("(250 wght=900:350)");
-    assert!(!straight.warnings.iter().any(|w| w.contains("anchor coordinates")), "{:?}", straight.warnings);
+    assert!(!straight.warnings.iter().any(|w| w.contains("anchor coordinate")), "{:?}", straight.warnings);
 }
 
 /// `FIRST` attaches the acute to `a`, `SECOND` the acute and the grave to `b`: the grave must not

@@ -102,6 +102,32 @@ fn vertical_origin_setter_takes_numbers_and_keys() {
 }
 
 #[test]
+fn reset_gives_the_default_back_and_takes_the_key_away() {
+    let mut s = session();
+    let default = vertical(&s, "n");
+    run(&mut s, "spacing.setVerticalWidth", json!({"glyphs": ["o"], "value": 1100}));
+    run(&mut s, "spacing.setVerticalOrigin", json!({"glyphs": ["n"], "value": -50}));
+    run(&mut s, "spacing.setVerticalWidth", json!({"glyphs": ["n"], "value": "=o-100"}));
+    run(&mut s, "spacing.setVerticalWidth", json!({"glyphs": ["n"], "value": "==o"}));
+    let out = undo_restores(&mut s, "spacing.setVerticalWidth", json!({"glyphs": ["n"], "reset": true}));
+    assert_eq!(out["values"]["n"].as_f64(), Some(default.3), "{out}");
+    let glyph = s.font().unwrap().glyph("n").unwrap().clone();
+    let keys = (&glyph.info.metrics_keys.vert_width, &glyph.layers[0].info.metrics_keys.vert_width);
+    assert_eq!((glyph.layers[0].info.vert_width, keys), (None, (&None, &None)));
+    assert_eq!(m(&s, "n", Field::VertOrigin), -50.0, "the origin is a field of its own");
+    undo_restores(&mut s, "spacing.setVerticalOrigin", json!({"glyphs": ["n"], "reset": true}));
+    assert_eq!(vertical(&s, "n"), default);
+    // Nothing left to take away: no undo step.
+    let steps = s.doc().unwrap().history.undo.len();
+    run(&mut s, "spacing.setVerticalOrigin", json!({"glyphs": ["n"], "reset": true}));
+    assert_eq!(s.doc().unwrap().history.undo.len(), steps);
+    refused(&mut s, "spacing.setVerticalOrigin", json!({"glyphs": ["n"], "value": 1, "reset": true}));
+    run(&mut s, "glyph.toggleLocked", json!({"glyphs": ["o"], "locked": true}));
+    let out = run(&mut s, "spacing.setVerticalWidth", json!({"glyphs": ["n", "o"], "reset": true}));
+    assert_eq!((&out["skipped"], m(&s, "o", Field::VertWidth)), (&json!(["o"]), 1100.0), "a locked glyph keeps its number");
+}
+
+#[test]
 fn update_metrics_sets_a_stale_vertical_width_key() {
     let mut s = session();
     run(&mut s, "spacing.setVerticalWidth", json!({"glyphs": ["n"], "value": "o"}));

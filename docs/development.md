@@ -10,7 +10,7 @@ cargo nextest run -p glyphcraft-engine kerning_pairs::          # the same with 
 cargo test --profile measure -p glyphcraft-oracle --features oracle --test kern -- --ignored   # speed measures and oracle runs
 cargo run -p glyphcraft                           # the desktop app (docs/ui.md), with a new font
 cargo run -p glyphcraft -- file.glyphcraft --control 7985   # + the JSON control channel
-cargo run -p glyphcraft-cli -- commands           # the command catalogue as JSON
+cargo run -p glyphcraft-cli -- commands           # the command catalog as JSON
 cargo run -p glyphcraft-cli -- run --cmd glyph.newGlyph --params '{"name":"A.alt"}' --export out.ttf
 cargo run -p glyphcraft-cli -- mcp --headless     # the MCP server on stdio
 cargo xtask testfonts [--out DIR]                # synthetic test fonts as .glyphs files for the reference-app checks (default plan/local/testfonts/)

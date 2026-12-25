@@ -93,10 +93,12 @@ impl Segment {
     }
 }
 
-/// The segments of `path`, the shape at index `shape`. Segments with unusable coordinates
+/// The segments of `path`, the shape at index `shape`, as the outline has them: they start and end where it passes the
+/// super-smooth nodes, so what is hit on them is what is seen. Segments with unusable coordinates
 /// (not numbers, beyond the model's limit) or too many handles are left out; a malformed run of
 /// nodes becomes straight pieces through its points, so it can still be hit.
 pub fn segments(shape: usize, path: &Path) -> Vec<Segment> {
+    let path = path.resolved();
     let nodes = &path.nodes;
     let count = nodes.len();
     let mut out = Vec::new();

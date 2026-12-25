@@ -122,7 +122,7 @@ fn a_glyph_removed_on_disk_takes_the_documents_sequences_for_it_along() {
     for (selector, glyph) in [("FE00", "B"), ("FE01", "Z")] {
         run(&mut s, "font.variationSequences.add", json!({ "base": "0041", "selector": selector, "glyph": glyph }));
     }
-    other_program(&path, &[("glyph.removeGlyph", json!({ "glyphs": ["B"], "confirm": false }))]);
+    other_program(&path, &[("glyph.removeGlyph", json!({ "glyphs": ["B"] }))]);
     run(&mut s, "file.reviewExternalChanges", json!({ "accept": [{ "glyph": "B" }] }));
     let font = s.font().unwrap();
     assert!(font.glyph("B").is_none());

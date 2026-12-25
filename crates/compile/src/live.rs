@@ -575,9 +575,9 @@ fn same_settings(a: &Font, b: &Font) -> bool {
         && a.family_name == b.family_name
         && a.source == b.source
         && a.axes == b.axes
-        && same(&a.metrics, &b.metrics)
-        && same(&a.stems, &b.stems)
-        && same(&a.numbers, &b.numbers)
+        && a.metrics == b.metrics
+        && a.stems == b.stems
+        && a.numbers == b.numbers
         && same(&a.masters, &b.masters)
         && same(&a.instances, &b.instances)
         && same(&a.info, &b.info)

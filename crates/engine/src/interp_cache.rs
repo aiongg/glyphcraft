@@ -749,7 +749,7 @@ fn interpolate_glyphs(font: &Font, instance: usize, options: &InterpOptions, nam
 }
 
 /// The glyphs `layer` is drawn with: those its components use, and those its corners, caps, segments and brushes attach.
-fn parts_of(layer: &Layer) -> impl Iterator<Item = &str> {
+pub(crate) fn parts_of(layer: &Layer) -> impl Iterator<Item = &str> {
     let components = layer.shapes.iter().filter_map(|shape| if let Shape::Component(c) = shape { Some(c.glyph.as_str()) } else { None });
     components.chain(layer.info.hints.iter().filter_map(used_glyph).map(|(_, name)| name))
 }
@@ -878,9 +878,9 @@ fn same_font_level(a: &Font, b: &Font) -> bool {
         && same(&a.masters, &b.masters)
         && same(&a.instances, &b.instances)
         && same(&a.info, &b.info)
-        && same(&a.metrics, &b.metrics)
-        && same(&a.stems, &b.stems)
-        && same(&a.numbers, &b.numbers)
+        && a.metrics == b.metrics
+        && a.stems == b.stems
+        && a.numbers == b.numbers
 }
 
 /// Whether two fonts of the same font level ([`same_font_level`]) are also alike in the rest of what

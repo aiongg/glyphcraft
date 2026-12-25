@@ -170,7 +170,10 @@ pub fn read(location: FontData<'_>, data: FontData<'_>, names: &[String], warnin
             }
         };
         if skipped > 0 {
-            warnings.push(format!("bitmap strike {label}: {skipped} images could not be read and were left out"));
+            warnings.push(format!(
+                "bitmap strike {label}: {skipped} {images} left out",
+                images = glyphcraft_model::noun(skipped, "image could not be read and was", "images could not be read and were")
+            ));
         }
         if strike.glyphs.is_empty() {
             warnings.push(format!("bitmap strike {label} was left out: it has no image for a glyph of the font"));

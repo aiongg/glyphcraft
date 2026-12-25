@@ -39,8 +39,8 @@
 //! session's modules reach this stage through [`ModuleScope`](crate::extensions::ModuleScope), which `Session::execute` enters
 //! for each command, also for each step of a command that runs others.
 //!
-//! Before Filter decomposes, each composite of the target master is given the anchors it would
-//! have inherited from its components, so mark attachment survives the decomposition (not for
+//! Before Filter decomposes, each glyph with a component in the target master, a smart one
+//! included, is given the anchors it would have inherited from its components, so mark attachment survives the decomposition (not for
 //! UFO-family sources, whose propagation follows their own filter list).
 //!
 //! `Autohinting`, the app function the handbook lists among the filter strings, is not a filter
@@ -64,7 +64,8 @@
 //!
 //! File › Export, `font.compile`, the CLI, the control channel and the oracle harness all build
 //! through `cmd::compile::build`, which calls [`linked`] once and [`job_fonts`] for every job;
-//! `font.compilePlan` calls the same two.
+//! `font.compilePlan` calls the same two. What shows or checks an exported font without writing one
+//! compiles it with [`compile_exported`].
 //!
 //! Rows: `Filter`, `PreFilter`, the `filter.customParameter.*` rows (`.autohinting`: M10.31),
 //! `export.instanceExportFolder` (M7.10); `Import Font`, `Import Master` (M7.12); `Scale to UPM`
@@ -78,7 +79,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use glyphcraft_compile::export_params::DISABLE_AUTOMATIC;
-use glyphcraft_compile::{CompileError, Flavour, Options};
+use glyphcraft_compile::{CompileError, Compiled, Flavour, Options};
 use glyphcraft_geom::{Affine, Point};
 use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::plist::{Num, Number, Value as PValue};
@@ -188,6 +189,29 @@ pub(crate) fn job_fonts<'f>(
     }))
 }
 
+/// The font the export writes for `job` in `flavour`, made in memory from the document `font`: for
+/// what shows or checks an exported font without writing one (the audit's binary checks, a
+/// document's proof, `textPreview.render`). The document's linked sources are taken as they were last
+/// read, and an external autohinter is not run. A filter module a Filter string names is looked
+/// for in the [`ModuleScope`] in force.
+pub(crate) fn compile_exported(font: &Font, job: &Job, flavour: Flavour, options: &Options, data: &Arc<GlyphData>) -> Result<Compiled> {
+    // The filter strings of the command-backed filters need the command tables.
+    crate::cmd::install()?;
+    font.check()?;
+    let mut warnings = Vec::new();
+    let plain = glyphcraft_model::alternates::in_plain_form(font);
+    let filtered = glyphcraft_compile::source_filters::apply(plain.as_ref().unwrap_or(font), &mut warnings)?;
+    let font: &Font = &filtered;
+    let prepared = glyphcraft_compile::prepare_source(font, &mut warnings);
+    let JobFonts { source, drawn } = job_fonts(font, &prepared, job, options, &StepContext { data }, &mut warnings)??;
+    let resolved = glyphcraft_compile::drawing::resolve(&drawn, &job.target)?;
+    let options = glyphcraft_compile::with_instance_feature_axes(options, font, &job.target);
+    let mut compiled = glyphcraft_compile::compile_resolved_from(&source, resolved, flavour, &options)?;
+    warnings.append(&mut compiled.warnings);
+    compiled.warnings = warnings;
+    Ok(compiled)
+}
+
 /// A font the steps changed.
 struct Stepped {
     source: Font,
@@ -270,7 +294,8 @@ fn run_steps(
         if let Some(d) = &mut drawn {
             bake_origin(d, &master);
         }
-        let decomposed = decompose_master(&source, drawn, &master, ctx.data, !disabled, warnings);
+        let inherited = if disabled { Inherited::new() } else { inherited_anchors(&source, &master, ctx.data, warnings) };
+        let decomposed = decompose_master(&source, drawn, &master, &inherited, warnings);
         source = run_filters(decomposed, &master, &post, warnings)?;
         // Nothing is left to draw in it.
         drawn = None;
@@ -420,9 +445,16 @@ impl VariableSteps<'_> {
             bake_origin_where(&mut placed, |l| l.is_master_layer() || is_special(l));
             out = Cow::Owned(placed);
             let drawn = decompose_special_layers(&out, specials, notes);
+            // Decomposing the first master draws the smart components of every master, which then
+            // pass on nothing.
+            let mut inherited = Vec::with_capacity(specials.len());
             for (master, _) in specials {
                 crate::work::check()?;
-                let decomposed = decompose_master(&out, None, master, self.data, self.propagates, notes);
+                inherited.push(if self.propagates { inherited_anchors(&out, master, self.data, notes) } else { Inherited::new() });
+            }
+            for ((master, _), inherited) in specials.iter().zip(&inherited) {
+                crate::work::check()?;
+                let decomposed = decompose_master(&out, None, master, inherited, notes);
                 out = Cow::Owned(run_filters(decomposed, master, post, notes)?);
             }
             for (master, layers) in specials {
@@ -813,7 +845,7 @@ fn run_module(s: &mut crate::Session, master: &str, step: &ModuleStep, warnings:
                 continue;
             }
             let Some(layer) = glyph.layer(master) else { continue };
-            match module_filter::run_on_layer(&step.plugin, font, glyph, layer, &step.params) {
+            match module_filter::run_on_layer(&step.plugin, font, glyph, &layer.resolved(), &step.params) {
                 Ok((new, _log)) => changed.push((glyph.name.clone(), new)),
                 Err(e) => {
                     warnings.push(format!("the {} parameter \"{}\" was not used: on `{}`, {e}", step.param, step.text, glyph.name));
@@ -1106,12 +1138,11 @@ fn bake_origin_where(font: &mut Font, baked: impl Fn(&Layer) -> bool) {
 // ── decomposition before Filter ─────────────────────────────────────────────────────────────────
 
 /// `font` as Filter strings see it: corner and smart components drawn, then every component of
-/// the master layers of `master` replaced by the outlines it stands for, each composite keeping
-/// the anchors it inherited when the export `propagates` them. `drawn` is `font` with the corner
+/// the master layers of `master` replaced by the outlines it stands for, each glyph of
+/// `inherited` with the anchors given there. `drawn` is `font` with the corner
 /// and smart components drawn, when the caller has it. A glyph whose components cannot be
 /// resolved keeps them, with a warning.
-fn decompose_master(font: &Font, drawn: Option<Font>, master: &str, data: &GlyphData, propagates: bool, warnings: &mut Vec<String>) -> Font {
-    let inherited = if propagates { inherited_anchors(font, master, data, warnings) } else { None };
+fn decompose_master(font: &Font, drawn: Option<Font>, master: &str, inherited: &Inherited, warnings: &mut Vec<String>) -> Font {
     let mut out = drawn.unwrap_or_else(|| glyphcraft_compile::prepare_source(font, warnings).into_owned());
     let mut budget = MAX_DECOMPOSED_ELEMENTS;
     let mut changes: Vec<(usize, Vec<Shape>)> = Vec::new();
@@ -1146,28 +1177,44 @@ fn decompose_master(font: &Font, drawn: Option<Font>, master: &str, data: &Glyph
     }
     for (i, shapes) in changes {
         let Some(mut g) = out.glyphs.get_mut_at(i) else { continue };
-        let anchors = inherited.as_ref().and_then(|map| map.get(&g.name)).cloned();
         if let Some(layer) = g.layer_mut(master) {
             layer.shapes = shapes;
-            if let Some(anchors) = anchors {
-                layer.anchors = anchors;
-            }
+        }
+    }
+    // Also where no component was left to decompose: a smart component is drawn before that.
+    for i in 0..out.glyphs.len() {
+        let Some(anchors) = out.glyphs.as_arcs().get(i).and_then(|g| inherited.get(&g.name)) else { continue };
+        if let Some(mut g) = out.glyphs.get_mut_at(i)
+            && let Some(layer) = g.layer_mut(master)
+        {
+            layer.anchors.clone_from(anchors);
         }
     }
     out
 }
 
-/// The anchors each glyph of `master` has once its components pass theirs on, by glyph name;
-/// `None` for a UFO-family source or when they cannot be worked out (with a warning).
-fn inherited_anchors(font: &Font, master: &str, data: &GlyphData, warnings: &mut Vec<String>) -> Option<HashMap<String, Vec<Anchor>>> {
+/// Anchors by glyph name.
+type Inherited = HashMap<String, Vec<Anchor>>;
+
+/// The anchors each glyph with a component in its layer of `master` has once its components, smart
+/// ones included, pass theirs on. `font` still has these components. Empty for a UFO-family source
+/// or when the anchors cannot be worked out (with a warning).
+fn inherited_anchors(font: &Font, master: &str, data: &GlyphData, warnings: &mut Vec<String>) -> Inherited {
     if glyphcraft_model::is_ufo_family(font.source.format) {
-        return None;
+        return Inherited::new();
     }
+    let has_component =
+        |name: &str| font.glyph(name).and_then(|g| g.layer(master)).is_some_and(|l| l.shapes.iter().any(|s| matches!(s, Shape::Component(_))));
     match glyphcraft_components::propagate::effective_anchors_for_master_with(font, Some(data), master) {
-        Ok(m) => Some(m.anchors.into_iter().map(|(name, list)| (name, list.into_iter().map(|a| Anchor::new(a.name, a.x, a.y)).collect())).collect()),
+        Ok(m) => m
+            .anchors
+            .into_iter()
+            .filter(|(name, _)| has_component(name))
+            .map(|(name, list)| (name, list.into_iter().map(|a| Anchor::new(a.name, a.x, a.y)).collect()))
+            .collect(),
         Err(e) => {
             warnings.push(format!("composites decomposed for the Filter parameters keep only their own anchors: {e}"));
-            None
+            Inherited::new()
         }
     }
 }

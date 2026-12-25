@@ -153,7 +153,7 @@ impl Problem {
         match self {
             Problem::Name => "no glyph name",
             Problem::Identifier => "identifiers that are repeated or not valid, which are not used",
-            Problem::Color => "colours that are not four numbers from 0 to 1, which are not used",
+            Problem::Color => "colors that are not four numbers from 0 to 1, which are not used",
             Problem::Angle => "guideline angles that are not between 0 and 360",
             Problem::Guideline => "a guideline with a value that is not a number, which is kept as written and not used",
             Problem::Repeated => "a second advance, note, image, outline or lib, which is not used",
@@ -1096,7 +1096,7 @@ enum OutlineItem {
 fn raw_shape(el: &Element) -> Shape {
     let mut text = String::new();
     el.write(&mut text);
-    Shape::Raw(RawShape { family: Family::Ufo, value: s(&text) })
+    Shape::Raw(RawShape::new(Family::Ufo, s(&text)))
 }
 
 fn read_outline_child(el: &Element, format: u32, at: &str, style: &Style, checks: &mut Checks) -> Result<OutlineItem> {
@@ -1129,7 +1129,13 @@ fn read_outline_child(el: &Element, format: u32, at: &str, style: &Style, checks
             for (slot, (name, default)) in m.iter_mut().zip(TRANSFORM) {
                 *slot = bounded(el, name, at)?.unwrap_or(default);
             }
-            let mut c = Component { glyph: base.to_string(), transform: Transform::Matrix(m), info: Default::default(), extra: Extra::new() };
+            let mut c = Component {
+                id: Default::default(),
+                glyph: base.to_string(),
+                transform: Transform::Matrix(m),
+                info: Default::default(),
+                extra: Extra::new(),
+            };
             let ids = format >= 2;
             if ids && let Some(i) = checks.identifier(&mut c.extra, el.attr("identifier")) {
                 c.info.identifier = Some(i);
@@ -1476,6 +1482,9 @@ fn order_children(children: &mut Vec<Element>, x: &Extra) {
 fn write_shape(shape: &Shape, style: &Style, glyph: &str, format: u32, ids: &mut HashSet<String>) -> Result<Element> {
     match shape {
         Shape::Path(p) => {
+            // A super-smooth node is an ordinary one where the outline passes it; what gives it back
+            // is in the lib (`shapedata`).
+            let p = &*p.resolved();
             let mut contour = contour_el(p, format);
             if format >= 2 {
                 allow(&mut contour, ids);
@@ -1856,7 +1865,7 @@ hello
     #[test]
     fn a_shape_another_format_kept_is_left_out() {
         let mut l = Layer::new("m", 500.0);
-        l.shapes.push(Shape::Raw(RawShape { family: Family::Glyphs, value: s("{closed = 1;}") }));
+        l.shapes.push(Shape::Raw(RawShape::new(Family::Glyphs, s("{closed = 1;}"))));
         let head = Head { name: "a", unicodes: &[], note: "", mark_color: MarkColor::Keep, vertical_origin: None, height: None, lib_keys: &NO_KEYS };
         let out = write(head, &l, 2, &Style::fonttools()).unwrap();
         assert!(!out.contains("<outline"), "{out}");

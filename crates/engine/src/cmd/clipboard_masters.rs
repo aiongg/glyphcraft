@@ -157,7 +157,7 @@ fn drawn_there(font: &Font, (glyph, layer): (&Glyph, &Layer), t: &Targets, own: 
     let mut count = 0usize;
     for other in matching {
         let parts = other.parts(LayerSide::Foreground);
-        let shapes = super::clipboard::picked(parts, t).shapes;
+        let shapes = super::clipboard::picked(parts, t, super::common::grid(font)).shapes;
         let anchors: Vec<Anchor> = parts.anchors.iter().filter(|anchor| names.contains(anchor.name.as_str())).cloned().collect();
         count = count.saturating_add(size(&shapes)).saturating_add(anchors.len());
         if count > most.parts {

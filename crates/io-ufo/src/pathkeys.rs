@@ -338,7 +338,7 @@ mod tests {
 
         let back = ufo::read(&files).unwrap();
         let (l, was) = (&back.glyph("A").unwrap().layers[0], &font.glyph("A").unwrap().layers[0]);
-        assert_eq!(l.shapes, was.shapes, "strokes, the mask, colours and the lock come back");
+        assert_eq!(l.shapes, was.shapes, "strokes, the mask, colors and the lock come back");
         assert_eq!(l.info.background.as_ref().unwrap().shapes, was.info.background.as_ref().unwrap().shapes);
         assert!(l.info.user_data.is_empty(), "{:?}", l.info.user_data);
         assert_eq!(ufo::write(&back).unwrap(), files, "it comes back unchanged");

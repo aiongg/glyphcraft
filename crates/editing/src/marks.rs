@@ -70,7 +70,7 @@ pub fn compat_ends(font: &Font, edit: &EditTarget) -> Vec<CompatEnd> {
         .filter_map(|end| {
             let shape = end.shape?;
             let beside = placed.layers.get(end.placed).filter(|l| !l.current && !l.layer.is_empty())?;
-            Some(CompatEnd { at: end.at, placed: end.placed, layer: beside.layer.clone(), shape })
+            Some(CompatEnd { at: end.at, layer: beside.layer.clone(), shape })
         })
         .collect()
 }
@@ -91,6 +91,8 @@ pub fn tt_badges(session: &mut Session, edit: &EditTarget) -> Vec<TtBadge> {
         Some([a, b]) => Some((usize::try_from(a.as_u64()?).ok()?, usize::try_from(b.as_u64()?).ok()?)),
         _ => None,
     };
+    let layer = session.font().ok().and_then(|font| font.glyph(&target.glyph)?.layers.iter().find(|layer| layer.id == target.layer));
+    let ids = layer.map(glyphcraft_engine::hinting::tt_instruction_ids).unwrap_or_default();
     let list = items.get("instructions").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
     list.iter()
         .filter_map(|ins| {
@@ -102,6 +104,7 @@ pub fn tt_badges(session: &mut Session, edit: &EditTarget) -> Vec<TtBadge> {
             let referenced = ins.get("references").and_then(Value::as_array).is_some_and(|r| !r.is_empty());
             Some(TtBadge {
                 index,
+                id: ids.get(index).copied().unwrap_or_default(),
                 anchor,
                 horizontal: ins.get("direction").and_then(Value::as_str) == Some("horizontal"),
                 offset: !(matches!(kind, "stem" | "tripleStem" | "shift") && referenced),

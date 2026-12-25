@@ -125,6 +125,21 @@ impl<'l> Drawn<'l> {
         Some((self.segments.get(*self.ending.get(&run.first)?)?, self.segments.get(*self.starting.get(&last)?)?))
     }
 
+    /// What `run` is drawn as: the end of a stroke where the outline comes and goes along two sides that run alike, else a
+    /// corner.
+    pub fn kind(&self, run: &Run) -> Result<Kind, Reason> {
+        const LOST: Reason = "the drawing needs an outline on both sides";
+        let (arrives, leaves) = self.sides(run).ok_or(LOST)?;
+        let way = |points: Vec<Point>, from: Point| points.into_iter().find(|p| *p != from).and_then(|p| unit(p - from));
+        let mut before = controls(arrives.pieces.last().ok_or(LOST)?);
+        before.reverse();
+        let after = controls(leaves.pieces.first().ok_or(LOST)?);
+        let back = before.first().copied().and_then(|from| way(before, from));
+        let on = after.first().copied().and_then(|from| way(after, from));
+        let (back, on) = back.zip(on).ok_or(LOST)?;
+        Ok(if back.dot(on) >= ALIKE.to_radians().cos() { Kind::Cap } else { Kind::Corner })
+    }
+
     /// Where the plain outline has its nodes in place of `run`: one for a corner, two for a stroke end.
     pub fn plain(&self, run: &Run, kind: Kind) -> Result<Vec<Point>, Reason> {
         const LOST: Reason = "the drawing needs an outline on both sides";
@@ -277,6 +292,9 @@ fn corner(arrives: Line, leaves: Line) -> Result<Point, Reason> {
     const NONE: Reason = "the lines beside the selected nodes do not meet in a corner in front of them";
     let (a, b) = unit(arrives.p1 - arrives.p0).zip(unit(leaves.p1 - leaves.p0)).ok_or(NONE)?;
     if a.cross(b).abs() < APART.to_radians().sin() {
+        if a.dot(b) > 0.0 {
+            return Err(NONE);
+        }
         return Err("the lines beside the selected nodes run alike and do not meet in a corner: make a stroke end of them");
     }
     let at = arrives.crossing_point(leaves).ok_or(NONE)?;

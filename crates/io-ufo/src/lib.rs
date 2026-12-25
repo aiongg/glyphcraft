@@ -49,6 +49,8 @@ pub mod pskeys;
 pub mod public_info;
 mod shapedata;
 mod shapekeys;
+#[cfg(test)]
+mod super_smooth_tests;
 pub mod ttkeys;
 pub mod ufo;
 mod ufo1;

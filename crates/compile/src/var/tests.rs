@@ -17,9 +17,11 @@ use skrifa::{FontRef, MetadataProvider};
 
 use super::*;
 
+mod feature_axes;
 mod interpolatable;
 mod locations;
 mod strokes;
+mod super_smooth;
 mod threads;
 
 fn rect(w: f64) -> Shape {
@@ -827,7 +829,7 @@ fn feature_code_names_start_above_the_axis_and_instance_names() {
     let code = "featureNames { name \"Swash\"; };\nsub a by b;".to_string();
     Arc::make_mut(&mut f.features).features.push(Snippet { name: "ss01".into(), code, ..Default::default() });
     let v = build(&f, None);
-    assert!(!v.compiled.warnings.iter().any(|w| w.contains("were left out")), "{:?}", v.compiled.warnings);
+    assert!(!v.compiled.warnings.iter().any(|w| w.contains("left out")), "{:?}", v.compiled.warnings);
 
     let font = FontRef::new(&v.compiled.bytes).unwrap();
     let name = font.name().unwrap();

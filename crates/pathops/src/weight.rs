@@ -6,13 +6,17 @@
 //! the part of the change it takes. Both sides of a smooth node take the smaller one, and so do the two ends of a straight
 //! line and all upright or level lines that lie on one coordinate and run the same way: else a stem would lean.
 //!
+//! The notch between a stem and the arch that comes out of it is no counter ([`Track::notch`]): it ends in a point and is
+//! open on the other side, so nothing closes when both edges take the whole change; the point only moves along the stem.
+//! Were it one, the stem would stay thinner than the arch, since the whole edge takes the smallest part.
+//!
 //! What the factors cannot prevent is found afterwards by [`flaws`].
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use glyphcraft_geom::{Line, ParamCurve, PathSeg, Point, Rect, Vec2};
 
-use crate::contour::{Contour, Ring, Seg, angle_degrees, round_to_grid};
+use crate::contour::{Contour, Ring, Seg, angle_degrees, dist_to_segment, round_to_grid};
 use crate::stem_filters::path_seg;
 use crate::{PathOpError, stems};
 
@@ -34,6 +38,10 @@ const AS_GOOD_AS_SMOOTH_DEGREES: f64 = 2.0;
 const STRETCH: (f64, f64) = (0.1, 4.0);
 /// A segment that runs along an axis for less than this part of its length says nothing about the stretch on that axis.
 const ALONG: f64 = 0.3;
+/// How far the outline turns at least at the open end of a notch, in degrees.
+const OUTER_CORNER_DEGREES: f64 = 45.0;
+/// How near an outline a point lies on it, in font units.
+const ON_OUTLINE: f64 = 0.01;
 /// How far beside an edge its two sides are tested, in font units.
 const BESIDE: f64 = 0.5;
 /// The side of a loop that counts as a flaw, as a part of the em.
@@ -130,6 +138,34 @@ impl<'r> Track<'r> {
 
     fn meets_smoothly(&self, j: usize) -> bool {
         self.angle(j).is_some_and(|degrees| degrees <= SMOOTH_DEGREES)
+    }
+
+    /// The degrees by which the path turns towards the ink at node `j`; below 0 it turns away, and the white has the corner.
+    fn turn(&self, j: usize, outward: f64) -> Option<f64> {
+        let (a, b) = (self.ring.tangent_in(j)?, self.ring.tangent_out(j)?);
+        Some((a.cross(b) * outward).atan2(a.dot(b)).to_degrees())
+    }
+
+    /// Whether the white at node `j` is a notch: an acute corner that opens to the outside, as between a stem and the arch
+    /// that comes out of it. One of its two edges is straight and ends in an outer corner of the ink; the sides of a
+    /// counter end in corners of the white, or go on smoothly. Beside a curve that edge has to be a stem: a level bar
+    /// above a bowl, as in an e, closes an opening that needs its room.
+    fn notch(&self, j: usize, outward: f64) -> bool {
+        if self.turn(j, outward).is_none_or(|turn| turn >= -90.0) {
+            return false;
+        }
+        let next = self.ring.next(j);
+        let edges = [(Some(j), self.ring.prev(j)), (next, next)];
+        let is_straight = |segment: Option<usize>| segment.is_some_and(|s| self.straight(s));
+        let both = edges.iter().all(|(segment, _)| is_straight(*segment));
+        let stands = |segment: Option<usize>| {
+            segment.is_some_and(|s| {
+                let (a, b) = self.ends(s);
+                (b.y - a.y).abs() >= (b.x - a.x).abs()
+            })
+        };
+        let ends_outside = |end: Option<usize>| end.and_then(|end| self.turn(end, outward)).is_some_and(|turn| turn >= OUTER_CORNER_DEGREES);
+        edges.into_iter().any(|(segment, end)| is_straight(segment) && (both || stands(segment)) && ends_outside(end))
     }
 
     /// The degrees by which the path turns at node `j`.
@@ -261,9 +297,18 @@ impl<'r> Weigh<'r> {
             let n = ring.len();
             let open: Vec<bool> = (0..n).map(|j| !inside(c, j)).collect();
             let is_open = |j: Option<usize>| j.and_then(|j| open.get(j)).copied().unwrap_or(false);
+            let own = track.lines();
+            let notches: Vec<bool> = (0..n).map(|j| track.notch(j, outward)).collect();
+            let is_notch = |j: Option<usize>| j.and_then(|j| notches.get(j)).copied().unwrap_or(false);
             let (mut rooms, mut tucked) = (Vec::with_capacity(n), Vec::with_capacity(n));
             for j in 0..n {
                 let mut list = Vec::new();
+                // The other edges of the notches at the two ends of the segment.
+                let beside = [(ring.prev(j), ring.prev(j)), (Some(j), ring.next(j))].map(|(node, edge)| edge.filter(|_| is_notch(node)));
+                let in_notch = |at: Point| {
+                    let mut lines = own.iter().filter(|(segment, _)| beside.contains(&Some(*segment)));
+                    lines.any(|(_, l)| dist_to_segment(at, l.p0, l.p1) < ON_OUTLINE)
+                };
                 for (t, share) in ROOM.into_iter().filter(|_| is_open(Some(j))) {
                     let Some((from, tangent)) = track.along(j, t) else { continue };
                     let out = Vec2::new(tangent.y, -tangent.x) * outward;
@@ -276,7 +321,11 @@ impl<'r> Weigh<'r> {
                         return None;
                     }
                     let to = push / far;
-                    let Some(free) = room(&lines, from, to, push.dot(out) > 0.0).filter(|d| d.is_finite()) else { continue };
+                    let growing = push.dot(out) > 0.0;
+                    let Some(free) = room(&lines, from, to, growing).filter(|d| d.is_finite()) else { continue };
+                    if growing && in_notch(from + to * free) {
+                        continue;
+                    }
                     list.push(Room { push: far, most: free * share, from: from.x, to: from.x + to.x * free, across: to.x });
                 }
                 rooms.push(list);
@@ -853,4 +902,44 @@ pub fn flaws(before: &[Contour], after: &[Contour], em: f64, work: &mut usize) -
         }
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::contour::contours_from_bez;
+    use glyphcraft_geom::BezPath;
+
+    #[test]
+    fn a_notch_is_a_corner_at_a_stem_or_between_two_straight_strokes() {
+        // The shape, whether its ink lies left of the path, and its notches.
+        #[allow(clippy::type_complexity)]
+        let table: [(&str, &str, bool, &[(f64, f64)]); 5] = [
+            (
+                "n with a foot and a round arch",
+                "M50 0 L110 0 L110 8 L100 10 L100 380 C100 440 130 460 170 460 C230 460 250 430 250 380 L250 0 L300 0 L300 390 C300 470 260 510 200 510 C160 510 120 490 100 440 L100 500 L50 500 Z",
+                true,
+                &[(100.0, 440.0)],
+            ),
+            ("two arches", "M0 0 L300 0 L300 100 C300 200 200 200 150 100 C100 200 0 200 0 100 Z", true, &[]),
+            (
+                "the opening of an e",
+                "M310 250 L100 250 C120 150 160 60 300 70 L300 20 C120 -20 30 100 30 250 C30 400 90 480 170 480 C260 480 310 400 310 250 Z",
+                false,
+                &[],
+            ),
+            ("z", "M0 0 L300 0 L300 50 L80 50 L290 450 L290 500 L10 500 L10 450 L210 450 L0 50 Z", true, &[(80.0, 50.0), (210.0, 450.0)]),
+            ("the counter of an A", "M0 0 L50 200 L100 0 Z", true, &[]),
+        ];
+        for (name, svg, ink_left, notches) in table {
+            let contours = contours_from_bez(&BezPath::from_svg(svg).unwrap());
+            let ring = Ring::from_contour(&contours[0]).unwrap();
+            let track = Track::new(&ring);
+            let outward = if ink_left { 1.0 } else { -1.0 };
+            let mut found: Vec<(f64, f64)> =
+                (0..ring.len()).filter(|j| track.notch(*j, outward)).map(|j| track.node(j)).map(|p| (p.x, p.y)).collect();
+            found.sort_by(|a, b| a.0.total_cmp(&b.0));
+            assert_eq!(found, notches, "{name}");
+        }
+    }
 }

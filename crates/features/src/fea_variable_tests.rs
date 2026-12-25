@@ -254,7 +254,7 @@ fn a_condition_over_part_of_a_wide_axis_stays_a_condition() {
         external: AxisRange { minimum: -10.0, default: 0.0, maximum: 10.0 },
         map: Vec::new(),
     };
-    let wide = FeatureAxes { axes: vec![axis], masters: Vec::new() };
+    let wide = FeatureAxes { axes: vec![axis], masters: Vec::new(), part: None };
     let text = variable("feature rvrn {\ncondition -1 < XXXX < 1;\nsub a by b;\n} rvrn;", &wide).unwrap();
     assert!(text.contains("XXXX -1 1;") && text.contains("variation rvrn conditionset_1"), "{text}");
     // A condition over the whole axis constrains nothing: its rules join the feature.
@@ -288,11 +288,22 @@ fn masters_missing_number_values_read_zero() {
     use glyphcraft_model::{Axis, Master, NumberDef};
     let mut font = Font::new("Numbers");
     font.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
-    font.numbers =
-        Arc::new(vec![NumberDef { name: "gap".into(), extra: Default::default() }, NumberDef { name: "kern".into(), extra: Default::default() }]);
+    font.numbers = vec![NumberDef { name: "gap".into(), ..Default::default() }, NumberDef { name: "kern".into(), ..Default::default() }].into();
     font.masters = Arc::new(vec![
-        Master { id: "a".into(), name: "A".into(), location: PerAxis::as_read(vec![100.0]), number_values: vec![10.0], ..Master::default() },
-        Master { id: "b".into(), name: "B".into(), location: PerAxis::as_read(vec![900.0]), number_values: vec![30.0, 4.0], ..Master::default() },
+        Master {
+            id: "a".into(),
+            name: "A".into(),
+            location: PerAxis::as_read(vec![100.0]),
+            number_values: glyphcraft_model::Keyed::as_read(vec![10.0]),
+            ..Master::default()
+        },
+        Master {
+            id: "b".into(),
+            name: "B".into(),
+            location: PerAxis::as_read(vec![900.0]),
+            number_values: glyphcraft_model::Keyed::as_read(vec![30.0, 4.0]),
+            ..Master::default()
+        },
     ]);
     let axes = FeatureAxes::from_font(&font);
     assert_eq!(axes.masters[0].numbers, vec![("gap".to_string(), 10.0), ("kern".to_string(), 0.0)]);
@@ -362,7 +373,7 @@ fn a_static_value_on_an_axis_whose_internal_values_fall() {
         external: AxisRange { minimum: 300.0, default: 300.0, maximum: 700.0 },
         map: vec![(300.0, 100.0), (700.0, 50.0)],
     };
-    let axes = FeatureAxes { axes: vec![axis], masters: Vec::new() };
+    let axes = FeatureAxes { axes: vec![axis], masters: Vec::new(), part: None };
     let code = "feature kern { pos a b 10 (wght:50) 20; } kern;";
     for (place, value) in [(100.0, "10"), (75.0, "15"), (50.0, "20"), (40.0, "20")] {
         let text = at(code, &axes, &[place]);
@@ -556,7 +567,7 @@ impl glyphcraft_fea::FeaVariations for Wght {
 fn weight() -> FeatureAxes {
     let range = AxisRange { minimum: 400.0, default: 400.0, maximum: 900.0 };
     let axis = FeatureAxis { tag: "wght".into(), name: "Weight".into(), internal: range, external: range, map: Vec::new() };
-    FeatureAxes { axes: vec![axis], masters: Vec::new() }
+    FeatureAxes { axes: vec![axis], masters: Vec::new(), part: None }
 }
 
 /// The `GSUB` table of `code`, for the variable font or one without axes.

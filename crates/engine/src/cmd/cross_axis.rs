@@ -560,8 +560,8 @@ fn anchors_by_name(layer: &Layer) -> HashMap<&str, &Anchor> {
     out
 }
 
-/// `a` with its numbers moved `t` of the way to `b`'s; the first difference when they do not
-/// correspond. Images and shapes the model keeps unread stay as `a` has them.
+/// `a` with its numbers moved `t` of the way to `b`'s, the paths as their outlines have them; the first difference when they do
+/// not correspond. Images and shapes the model keeps unread stay as `a` has them.
 fn interpolate_layer(a: &Layer, b: &Layer, t: f64) -> std::result::Result<Layer, String> {
     if a.shapes.len() != b.shapes.len() {
         return Err(format!(
@@ -579,7 +579,8 @@ fn interpolate_layer(a: &Layer, b: &Layer, t: f64) -> std::result::Result<Layer,
         return Err(format!("anchor `{name}` is in the second font only"));
     }
     let mut blend = Blend { t, bad: None };
-    let mut out = a.clone();
+    let mut out = a.resolved().into_owned();
+    let drawn_b = b.resolved();
     out.width = blend.at(a.width, b.width);
     if let (Some(x), Some(y)) = (a.info.vert_width, b.info.vert_width) {
         out.info.vert_width = Some(blend.at(x, y));
@@ -587,7 +588,7 @@ fn interpolate_layer(a: &Layer, b: &Layer, t: f64) -> std::result::Result<Layer,
     if let (Some(x), Some(y)) = (a.info.vert_origin, b.info.vert_origin) {
         out.info.vert_origin = Some(blend.at(x, y));
     }
-    for (i, (shape, other)) in out.shapes.iter_mut().zip(&b.shapes).enumerate() {
+    for (i, (shape, other)) in out.shapes.iter_mut().zip(&drawn_b.shapes).enumerate() {
         let n = i + 1;
         match (shape, other) {
             (Shape::Path(p), Shape::Path(q)) => {
@@ -625,6 +626,7 @@ fn interpolate_layer(a: &Layer, b: &Layer, t: f64) -> std::result::Result<Layer,
         }
     }
     blend.check("the outline")?;
+    glyphcraft_interp::marks::put_back(&mut out, &[a, b]);
     Ok(out)
 }
 
@@ -633,18 +635,18 @@ fn interpolate_layer(a: &Layer, b: &Layer, t: f64) -> std::result::Result<Layer,
 fn interpolate_master(a: &Font, ma: &Master, b: &Font, mb: &Master, t: f64) -> std::result::Result<Master, String> {
     let mut blend = Blend { t, bad: None };
     let mut out = ma.clone();
-    for (i, def) in a.metrics.iter().enumerate() {
-        let Some(j) = b.metrics.iter().position(|d| d.kind == def.kind && d.name == def.name && d.filter == def.filter) else { continue };
-        let (Some(x), Some(y)) = (ma.metric_values.get(i).copied(), mb.metric_values.get(j).copied()) else { continue };
-        if let Some(slot) = out.metric_values.get_mut(i) {
+    for def in a.metrics.iter() {
+        let Some(other) = b.metrics.iter().find(|d| d.kind == def.kind && d.name == def.name && d.filter == def.filter) else { continue };
+        let (Some(x), Some(y)) = (ma.metric_values.on(def.id).copied(), mb.metric_values.on(other.id).copied()) else { continue };
+        if let Some(slot) = out.metric_values.on_mut(def.id) {
             slot.pos = blend.at(x.pos, y.pos);
             slot.over = blend.at(x.over, y.over);
         }
     }
-    for (i, def) in a.stems.iter().enumerate() {
-        let Some(j) = b.stems.iter().position(|d| d.name == def.name && d.horizontal == def.horizontal) else { continue };
-        let (Some(x), Some(y)) = (ma.stem_values.get(i).copied(), mb.stem_values.get(j).copied()) else { continue };
-        if let Some(slot) = out.stem_values.get_mut(i) {
+    for def in a.stems.iter() {
+        let Some(other) = b.stems.iter().find(|d| d.name == def.name && d.horizontal == def.horizontal) else { continue };
+        let (Some(x), Some(y)) = (ma.stem_values.on(def.id).copied(), mb.stem_values.on(other.id).copied()) else { continue };
+        if let Some(slot) = out.stem_values.on_mut(def.id) {
             *slot = blend.at(x, y);
         }
     }

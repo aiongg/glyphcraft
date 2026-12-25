@@ -393,6 +393,21 @@ fn compose(s: &mut Session, composite: &str, base: &str, dx: f64, width: f64) {
     .unwrap();
 }
 
+/// The arch of `h` is `n`, placed by hand beside a stem of its own. When `n` gets other sides, `keepComposites` leaves the
+/// drawing of `h` as it was.
+#[test]
+fn a_letter_with_a_part_placed_by_hand_keeps_its_drawing() {
+    for (keep, right) in [(true, 120.0), (false, 170.0)] {
+        let mut s = Session::with_document();
+        draw(&mut s, "n", rect(50.0, 0.0, 450.0, 500.0), 480.0);
+        compose(&mut s, "h", "n", 130.0, 700.0);
+        run(&mut s, "path.addPath", json!({"glyph": "h", "nodes": rect(50.0, 0.0, 130.0, 700.0)}));
+        assert_eq!(lrw(&s, "h"), (50.0, 120.0, 700.0));
+        undo_restores(&mut s, "spacing.autoSpace", json!({"glyphs": ["n"], "method": "tight", "keepComposites": keep}));
+        assert_eq!((lrw(&s, "n"), lrw(&s, "h")), ((0.0, 0.0, 400.0), (50.0, right, 700.0)));
+    }
+}
+
 /// Moving `n` moves it in `a` and `b` too, whichever order the call names them in.
 #[test]
 fn composites_placed_by_hand_end_up_with_the_values_reported() {

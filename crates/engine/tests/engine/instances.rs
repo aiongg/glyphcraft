@@ -379,16 +379,17 @@ fn font_instance_duplicate_names_each_copy_and_undoes_in_one_step() {
 }
 
 #[test]
-fn font_instance_duplicate_renames_the_style_names_property_and_warns_of_shared_file_names() {
+fn font_instance_duplicate_renames_the_style_names_property_and_a_chosen_postscript_name() {
     let mut light = instance("");
     light.properties.set("styleNames", "Light", true);
-    light.properties.set("postscriptFontName", "TestSans-Light", false);
+    light.properties.set("postscriptFontName", "Chosen-Light", false);
     let mut s = font(vec![light]);
     let out = run(&mut s, "font.instance.duplicate", json!({"instances": [0]}));
     assert_eq!(out["names"], json!(["Light copy"]));
-    assert!(out["warnings"][0].as_str().unwrap().contains("PostScript name"), "{out}");
+    assert_eq!(out["warnings"], json!([]), "{out}");
     let copy = run(&mut s, "font.instance.get", json!({"instance": "Light copy"}));
     assert_eq!(copy["instance"]["properties"]["styleNames"], json!({"dflt": "Light copy"}));
+    assert_eq!(copy["instance"]["properties"]["postscriptFontName"], "Chosen-Lightcopy");
     assert_eq!(run(&mut s, "font.instance.get", json!({"instance": "Light"}))["instance"]["index"], 0);
 }
 

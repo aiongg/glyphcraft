@@ -95,9 +95,9 @@ pub fn between(old: &Font, new: &Font) -> Changes {
     }
     let parts = [
         ("axes", old.axes == *axes),
-        ("metrics", same(&old.metrics, metrics)),
-        ("stems", same(&old.stems, stems)),
-        ("numbers", same(&old.numbers, numbers)),
+        ("metrics", old.metrics == *metrics),
+        ("stems", old.stems == *stems),
+        ("numbers", old.numbers == *numbers),
         ("masters", same(&old.masters, masters)),
         ("instances", same(&old.instances, instances)),
         ("info", same(&old.info, info)),

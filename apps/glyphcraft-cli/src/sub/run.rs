@@ -27,7 +27,7 @@ const USAGE: &str = "\
       in .toml.
       --in is repeatable: every file opens, the last one is the document the steps run on, and
       document.activate switches.
-      --undo-group LABEL runs all the engine steps as one command.batch: one undo step labelled
+      --undo-group LABEL runs all the engine steps as one command.batch: one undo step labeled
       LABEL, and when a step fails none of them takes effect. It cannot be combined with
       --keep-going or with subcommand lines in a script.
       --session reads requests from standard input after the steps, one JSON line each, and

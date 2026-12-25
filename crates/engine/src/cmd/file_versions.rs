@@ -68,18 +68,21 @@ fn revert_to(s: &mut Session, v: &Value) -> Result<Value> {
     let (font, warnings) = glyphcraft_format::load_reporting(&bytes).map_err(|e| p.bad(format!("the version cannot be read: {e}")))?;
     let glyphs = font.glyphs.len();
     let before = Arc::clone(&s.doc()?.font);
+    // The document can have another format version now than the file had then.
+    let (font, names) = glyphcraft_io_glyphs::names_in(&font, &before);
+    let warnings: Vec<String> = warnings.into_iter().chain(names.into_iter().map(|line| line.text)).collect();
     let renamed = renames_to(s.doc()?, &font);
-    s.edit_with("Revert To Version", Lock::MayOpen, |f, renames| {
-        *renames = renamed;
+    s.edit_told("Revert To Version", |f, told| {
+        (told.renames, told.stands, told.lock) = (renamed, true, Lock::MayOpen);
         // The document keeps the format its file has.
         let format = f.source.clone();
         *f = font.with_ids_of(&[f]).into_owned();
         f.source = format;
         Ok(())
     })?;
+    s.replaced_the_font(&before);
     let (doc, after) = (s.doc()?.id, Arc::clone(&s.doc()?.font));
     s.note_file(doc, before, after);
-    s.hints_as_put_back(doc);
     Ok(json!({"version": id, "glyphs": glyphs, "warnings": warnings}))
 }
 
@@ -147,16 +150,17 @@ fn revert_to_saved(s: &mut Session, v: &Value) -> Result<Value> {
     let (doc, before, saved) = (s.doc()?.id, Arc::clone(&s.doc()?.font), Arc::clone(&s.doc()?.saved));
     let glyphs = saved.glyphs.len();
     let renamed = glyph_renames::reversed(&s.doc()?.renames_since_saved());
-    s.edit_with("Revert to Saved", Lock::MayOpen, |f, renames| {
+    s.edit_told("Revert to Saved", |f, told| {
+        told.lock = Lock::MayOpen;
         *f = glyphcraft_model::Font::clone(&saved);
-        *renames = renamed;
+        (told.renames, told.stands) = (renamed, true);
         Ok(())
     })?;
+    s.replaced_the_font(&before);
     // The same font as the saved one, so the document counts as unchanged.
     let now = s.doc_mut()?;
     now.font = Arc::clone(&saved);
     now.set_saved(Arc::clone(&saved));
     s.note_file(doc, before, saved);
-    s.hints_as_put_back(doc);
     Ok(json!({"glyphs": glyphs}))
 }
