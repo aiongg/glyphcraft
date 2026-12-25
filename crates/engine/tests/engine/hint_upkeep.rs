@@ -323,6 +323,93 @@ fn two_masters(paths: Vec<Path>, wider: Vec<Path>, targets: &[TtPoint]) -> Sessi
     s
 }
 
+/// A step that moves the hints stored as positions leaves the references to nodes to the upkeep.
+#[test]
+fn a_batch_that_moves_stored_hints_and_merges_paths_keeps_the_references() {
+    let bar = Path::new(true, vec![line(150.0, 300.0), line(300.0, 300.0), line(300.0, 400.0), line(150.0, 400.0)]);
+    let snap = |target| TtInstruction::new(TtKind::Snap { zone: ZoneRef::Auto }, Direction::Vertical, target);
+    let mut s = session(
+        vec![Path::rect(100.0, 0.0, 200.0, 700.0), bar],
+        &[PsHint::stem(false, Edge::Value(100.0), Edge::Value(200.0))],
+        &[snap(tt_node(0, 2)), snap(tt_node(1, 1))],
+    );
+    let steps = json!([
+        {"command": "path.removeOverlap", "params": {"glyph": "I"}},
+        {"command": "spacing.setLeftSidebearing", "params": {"glyphs": ["I"], "value": 110}},
+    ]);
+    let out = run_undoable(&mut s, "command.batch", json!({"steps": steps}));
+    assert_eq!(layer(&s).shapes.len(), 1);
+    assert_eq!(ps(&s)[0].edges(&layer(&s)).unwrap(), (110.0, 210.0), "the stored stem");
+    assert_eq!(tt_places(&s, "m01"), [Some((210.0, 700.0)), Some((310.0, 300.0))], "{out}");
+}
+
+/// The references are followed past stored hints that moved or were left out, and left alone where the command wrote them.
+#[test]
+fn only_references_the_command_wrote_are_left_alone() {
+    let snap = |n: usize| TtInstruction::new(TtKind::Snap { zone: ZoneRef::Auto }, Direction::Vertical, tt_node(0, n));
+    let stored = |x: f64| PsHint::stem(false, Edge::Value(x), Edge::Value(x + 100.0));
+    let with = |nodes: &[(f64, f64)], hints: &[PsHint], on: usize| {
+        let path = Path::new(true, nodes.iter().map(|&(x, y)| line(x, y)).collect());
+        layer(&session(vec![path], hints, &[snap(on)]))
+    };
+    let corners = [(100.0, 0.0), (200.0, 0.0), (200.0, 700.0), (100.0, 700.0)];
+    let more = [corners[0], (150.0, 0.0), corners[1], corners[2], corners[3]];
+    let old = with(&corners, &[stored(100.0), stored(400.0)], 2);
+    let table = [
+        ("as they were", vec![stored(100.0), stored(400.0)], 2, Some(3)),
+        ("moved", vec![stored(110.0), stored(410.0)], 2, Some(3)),
+        ("one left out", vec![stored(410.0)], 2, Some(3)),
+        ("all left out", vec![], 2, Some(3)),
+        ("a new hint", vec![stored(100.0), stored(400.0), stored(500.0)], 2, None),
+        ("the reference written", vec![stored(110.0), stored(410.0)], 3, None),
+    ];
+    for (what, hints, on, expected) in table {
+        let new = with(&more, &hints, on);
+        let out = glyphcraft_hinting::remap_layer(&old, &new, "I", glyphcraft_hinting::RemapMode::Edit, &mut Default::default());
+        let target = out.as_ref().map(|l| tt_instructions(l).unwrap()[0].1.target);
+        assert_eq!(target, expected.map(|n| tt_node(0, n)), "{what}");
+        assert!(out.is_none_or(|l| ps_hints(&l).unwrap().len() == hints.len()), "{what}");
+    }
+}
+
+/// Every layer a move matches takes the hints stored as positions along, when all its paths move.
+#[test]
+fn a_matched_move_takes_the_stored_hints_of_each_layer_along() {
+    let edges = |s: &Session, id: &str| {
+        let l = s.font().unwrap().glyph("I").unwrap().layer(id).unwrap().clone();
+        ps_hints(&l).unwrap()[0].1.edges(&l).unwrap()
+    };
+    let off = |x: f64, y: f64| Node::new(x, y, NodeKind::OffCurve);
+    let dot = || Path::new(true, vec![off(0.0, 800.0), off(50.0, 850.0), off(0.0, 900.0), off(-50.0, 850.0)]);
+    // The dot reaches from x -37.5 to 37.5.
+    let whole = json!({"shapes": [0, 1]});
+    let stem_only = json!({"points": [[0, 0], [0, 1], [0, 2], [0, 3]]});
+    let table = [
+        ("selection.move", json!({"dx": 10, "dy": 0}), &whole, 10.0),
+        ("selection.setPosition", json!({"x": -27.5}), &whole, 10.0),
+        // The dot has no node on the curve, and stays.
+        ("selection.move", json!({"dx": 10, "dy": 0}), &stem_only, 0.0),
+    ];
+    for (id, by, what, moved) in table {
+        let mut s = two_masters(vec![Path::rect(100.0, 0.0, 200.0, 700.0), dot()], vec![Path::rect(100.0, 0.0, 220.0, 700.0), dot()], &[]);
+        s.edit("stored hints", |font| {
+            let mut g = font.glyph_mut("I")?;
+            for (id, right) in [("m01", 200.0), ("m02", 220.0)] {
+                set_ps_hints(g.layer_mut(id).unwrap(), &[PsHint::stem(false, Edge::Value(100.0), Edge::Value(right))]).unwrap();
+            }
+            Ok(())
+        })
+        .unwrap();
+        let mut params = json!({"glyph": "I", "layer": "m01", "matchLayers": true});
+        for more in [&by, what] {
+            params.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        }
+        s.execute(id, &params).unwrap();
+        assert_eq!(edges(&s, "m01"), (100.0 + moved, 200.0 + moved), "{params}");
+        assert_eq!(edges(&s, "m02"), (100.0 + moved, 220.0 + moved), "{params}");
+    }
+}
+
 /// Every command that combines paths moves the instructions as Remove Overlap does, run by itself and as a step for all masters.
 #[test]
 fn instructions_move_to_the_crossings_whatever_combined_the_paths() {

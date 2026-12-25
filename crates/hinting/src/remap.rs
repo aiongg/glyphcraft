@@ -44,7 +44,7 @@
 //! Power-guide links follow their nodes by the same steps (`remap_guides`).
 //!
 //! Left alone: layers and backgrounds without hints, those whose stored hints the command changed
-//! (a command that edits hints keeps its own references right), those the command lists in
+//! other than by moving those stored as positions (a command that edits hints keeps its own references right), those the command lists in
 //! [`Renumbered`] (it renumbered them itself, with [`renumber_side`]), references that dangled
 //! before the edit, and hints that do not parse. A layer that needs no change keeps its value; a font
 //! that needs none comes back as given.
@@ -65,7 +65,7 @@ use std::sync::Arc;
 use glyphcraft_model::attach;
 use glyphcraft_model::corner::{CornerTarget, corner_hint, is_corner};
 use glyphcraft_model::plist::Value;
-use glyphcraft_model::{Background, Font, Glyph, Hint, Layer, LayerSide, Node, NodeKind, Path, Renamed, Shape};
+use glyphcraft_model::{Background, Font, Glyph, Hint, Layer, LayerSide, Node, NodeKind, Path, Renamed, Shape, hint_place};
 
 use crate::noderef::{Syntax, put};
 use crate::{Edge, HintingError, MAX_LAYER_HINTS, NodeOrder, NodeRef, PsHint, TtInstruction, TtKind, TtPoint};
@@ -397,7 +397,7 @@ impl Known<'_> {
 /// [`remap_background`], with what the command knows of its edit.
 fn background(old: &Layer, new: &Layer, glyph: &str, mode: RemapMode, known: Option<Known<'_>>, report: &mut RemapReport) -> Option<Layer> {
     let (was, now) = (old.info.background.as_ref()?, new.info.background.as_ref()?);
-    if now.hints.is_empty() || was.hints != now.hints || was.shapes == now.shapes {
+    if now.hints.is_empty() || was.shapes == now.shapes {
         return None;
     }
     // The hint readers work on a layer: a stand-in holding the background's shapes and hints.
@@ -414,6 +414,30 @@ fn background(old: &Layer, new: &Layer, glyph: &str, mode: RemapMode, known: Opt
     Some(out)
 }
 
+/// `old` with the hints as the edit left them, whose references still count in the nodes of `old`; `None`
+/// when the edit changed them in another way than [`hint_place::map`] does: a hint that is
+/// stored as a position moves, or is left out where it has no place any more.
+fn with_hints_of<'a>(old: &'a Layer, new: &Layer) -> Option<Cow<'a, Layer>> {
+    if old.info.hints == new.info.hints {
+        return Some(Cow::Borrowed(old));
+    }
+    let stored = |hint: &Hint| hint_place::get(hint).is_some();
+    let mut before = old.info.hints.iter();
+    for hint in &new.info.hints {
+        // The hints between this one and the last are left out.
+        let found = before.find(|was| hint_place::same_but_place(was, hint) || !stored(was))?;
+        if !hint_place::same_but_place(found, hint) {
+            return None;
+        }
+    }
+    if !before.all(stored) {
+        return None;
+    }
+    let mut out = old.clone();
+    out.info.hints.clone_from(&new.info.hints);
+    Some(Cow::Owned(out))
+}
+
 /// [`remap_layer`] for a layer or a background's stand-in; `place` names it in messages. `known`:
 /// what the command says of its edit ([`renumber_side`], [`listed_like`]).
 fn remap_hints(
@@ -425,9 +449,8 @@ fn remap_hints(
     known: Option<Known<'_>>,
     report: &mut RemapReport,
 ) -> Option<Layer> {
-    if old.info.hints != new.info.hints {
-        return None;
-    }
+    let listed = with_hints_of(old, new)?;
+    let old: &Layer = &listed;
     let (old_paths, new_paths) = (paths(old), paths(new));
     let (old_slots, new_slots) = (path_slots(old), path_slots(new));
     // An attachment's origin counts shapes, so it changes when only the shapes around a path do.
@@ -596,7 +619,7 @@ fn remap_hints(
         return None;
     }
     let mut out = new.clone();
-    // The hints of `new` are `old`'s (checked above), so the indexes line up.
+    // `old` has the hints of `new` ([`with_hints_of`]), so the indexes line up.
     let hints = std::mem::take(&mut out.info.hints);
     out.info.hints = hints
         .into_iter()

@@ -48,12 +48,14 @@ pub fn get(hint: &Hint) -> Option<(f64, f64)> {
 /// `false` when the hint has no place in the changed drawing and is to be left out: a stem keeps
 /// its direction only where its lines stay horizontal or vertical, so a vertical stem ends with a
 /// slant to the right and every stem with a turn. A mirrored stem keeps its lower edge first, and
-/// a top ghost hint turned upside down is a bottom one.
+/// a top ghost hint turned upside down is a bottom one. A stem with one edge on a node keeps its
+/// numbers in the order they have: the edge they stand for is their sum, or the first of them.
 pub fn map<E>(hint: &mut Hint, m: Affine, mut round: impl FnMut(f64) -> Result<f64, E>) -> Result<bool, E> {
     let Some((position, width)) = get(hint) else { return Ok(true) };
     let Value::Dict(d) = &mut hint.value else { return Ok(true) };
     let [xx, yx, xy, yy, dx, dy] = m.as_coeffs();
     let ghost = ghost(d);
+    let linked = d.get("origin").is_some() || d.get("target").is_some();
     let height = ghost.is_some() || d.get("horizontal").and_then(param_flag).unwrap_or(false);
     let (across, factor, shift) = if height { (yx, yy, dy) } else { (xy, xx, dx) };
     if across.abs() > EPSILON || factor.abs() <= EPSILON {
@@ -68,7 +70,7 @@ pub fn map<E>(hint: &mut Hint, m: Affine, mut round: impl FnMut(f64) -> Result<f
         Some(_) => (first, width),
         None => {
             let second = round((position + width) * factor + shift)?;
-            if factor < 0.0 { (second, first - second) } else { (first, second - first) }
+            if factor < 0.0 && !linked { (second, first - second) } else { (first, second - first) }
         }
     };
     if new != (position, width)
@@ -80,6 +82,22 @@ pub fn map<E>(hint: &mut Hint, m: Affine, mut round: impl FnMut(f64) -> Result<f
         }
     }
     Ok(true)
+}
+
+/// Whether `a` and `b` are the same hint but for its position and what [`map`] changes with it, the
+/// side of a ghost hint.
+pub fn same_but_place(a: &Hint, b: &Hint) -> bool {
+    if a == b {
+        return true;
+    }
+    let (Some(x), Some(y)) = (a.value.as_dict(), b.value.as_dict()) else { return false };
+    if a.family != b.family || get(a).is_none() || get(b).is_none() {
+        return false;
+    }
+    let ghosts = ghost(x).is_some() && ghost(y).is_some();
+    let maps = |key: &str| key == "place" || (ghosts && (key == "type" || key == "target"));
+    let rest = |d: &Dict| d.entries.iter().filter(|(key, _)| !maps(key.as_str())).cloned().collect::<Vec<_>>();
+    rest(x) == rest(y)
 }
 
 /// Whether the hint is a ghost hint, and if so whether of a top edge.
@@ -147,6 +165,27 @@ mod tests {
         let slant = [1.0, 0.0, 0.2, 1.0, 0.0, 0.0];
         assert_eq!((place(stem, slant), place(upright, slant)), (Some((100.0, 80.0)), None));
         assert_eq!(place(stem, [0.0, 1.0, -1.0, 0.0, 0.0, 0.0]), None);
+    }
+
+    #[test]
+    fn a_stem_with_one_edge_on_a_node_keeps_the_other_edge() {
+        let over = [-1.0, 0.0, 0.0, 1.0, 600.0, 0.0];
+        // The number is the edge at 100 + 80, and at 100.
+        assert_eq!(place("{origin = (0, 1); place = (100, 80); type = Stem;}", over).map(|(p, w)| p + w), Some(420.0));
+        assert_eq!(place("{place = (100, 0); target = (0, 1); type = Stem;}", over), Some((500.0, 0.0)));
+    }
+
+    #[test]
+    fn hints_that_differ_by_their_position_alone() {
+        let same = |a: &str, b: &str| {
+            let hint = |text: &str| Hint { family: Family::Glyphs, value: parse_value(text).unwrap() };
+            same_but_place(&hint(a), &hint(b))
+        };
+        assert!(same("{place = (100, 80); type = Stem;}", "{place = (120, 80); type = Stem;}"));
+        assert!(!same("{place = (100, 80); type = Stem;}", "{horizontal = 1; place = (120, 80); type = Stem;}"));
+        assert!(!same("{origin = (0, 1); place = (100, 0); type = Stem;}", "{origin = (0, 2); place = (100, 0); type = Stem;}"));
+        assert!(!same("{origin = (0, 1); type = Stem;}", "{place = (100, 0); type = Stem;}"));
+        assert!(same("{place = (0, -20); target = down; type = TopGhost;}", "{place = (9, 21); target = up; type = BottomGhost;}"));
     }
 
     #[test]

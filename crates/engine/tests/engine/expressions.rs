@@ -189,7 +189,7 @@ fn follow_changes_per_edit_on_inter() {
         hook += t.elapsed();
         assert!(out.same_as(&after));
         let t = std::time::Instant::now();
-        let _ = glyphcraft_components::metrics::realign(&before, Font::clone(&after)).unwrap();
+        let _ = glyphcraft_components::metrics::realign(&before, Font::clone(&after), &data).unwrap();
         realign += t.elapsed();
     }
     println!(
