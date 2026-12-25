@@ -933,6 +933,33 @@ fn by_target(s: &mut Session) -> Vec<(String, Vec<String>)> {
         .collect()
 }
 
+/// An instance away from the masters has the parameters of the origin master, so its automatic code is compiled as
+/// stored where that master says so: the check finds what the export does, for every master as the origin.
+#[test]
+fn an_instance_between_the_masters_takes_update_features_from_the_origin() {
+    use glyphcraft_compile::{CompileError, Flavour, Options, compile};
+    use glyphcraft_engine::cmd::features_targets::CheckTarget;
+    use glyphcraft_model::Target;
+    use glyphcraft_model::plist::{Str, Value as Plist};
+    for (origin, as_stored) in [("m01", true), ("m02", false)] {
+        let mut s = two_masters();
+        s.edit("outdated code", |font| {
+            let code = "sub gone gone by gone_gone;".into();
+            Arc::make_mut(&mut font.features).features =
+                vec![glyphcraft_model::Snippet { name: "dlig".into(), code, automatic: true, ..Default::default() }];
+            Arc::make_mut(&mut font.masters)[0].params.set("Update Features", Plist::Bool(false));
+            Arc::make_mut(&mut font.info).params.set("Variable Font Origin", Plist::String(Str::new(origin)));
+            Ok(())
+        })
+        .unwrap();
+        let font = Arc::clone(&s.doc().unwrap().font);
+        let found = check_targets(&font, &font.features, &check_context(&s).unwrap(), vec![CheckTarget::Instance(0)]).unwrap().found;
+        assert_eq!(found.iter().any(|d| d.found.diagnostic.is_error()), as_stored, "{origin}: {found:?}");
+        let export = compile(&font, &Target::Instance(0), Flavour::TrueType, &Options::default());
+        assert_eq!(matches!(export, Err(CompileError::Features(_))), as_stored, "{origin}: {:?}", export.err());
+    }
+}
+
 /// Targets whose code assembles to the same text compile once; the variable font, whose values vary, apart.
 #[test]
 fn equal_targets_compile_once() {

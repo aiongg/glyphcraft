@@ -14,7 +14,7 @@ use glyphcraft_compile::preview::{PreviewFont, PreviewKind, instance_layout_font
 use glyphcraft_compile::{CompileError, DataRef, Options};
 use glyphcraft_textlayout::{PreviewShaper, shaping::Tag};
 
-use crate::feature_state::{SessionFeaturesExt as _, SharedBuild, build_previews};
+use crate::feature_state::{SessionFeaturesExt as _, SharedBuild, Standing, build_previews};
 use crate::file_access::PerReader;
 use crate::{EngineError, Result, Session};
 
@@ -102,7 +102,7 @@ fn build(s: &Session, place: &PreviewPlace, full: bool) -> Result<std::result::R
     if !full
         && let Some(state) = s.feature_state()
         && state.master == *master
-        && state.is_current(s, doc)
+        && state.standing(s, doc) == Standing::Current
         && let Some(preview) = &state.preview
     {
         return Ok(shaper_of(preview));

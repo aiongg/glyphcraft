@@ -31,7 +31,7 @@ use glyphcraft_fea::FeatureSummary;
 use glyphcraft_features::EntryDiagnostic;
 use glyphcraft_model::Font;
 
-use crate::cmd::features_targets::{TargetCheck, targets_key};
+use crate::cmd::features_targets::{TargetCheck, TargetsKey, targets_key};
 use crate::cmd::registry::SlotInit;
 use crate::file_access::{PerReader, Reader};
 use crate::{DocState, Session};
@@ -55,35 +55,61 @@ pub struct FeatureState {
     /// The hash of the compiler's input: the assembled files, the glyph order with the code
     /// points, the master and the include folder.
     pub source_hash: u64,
+    /// [`FeatureState::source_hash`] with the entries as they are stored, where an export writes the automatic ones anew;
+    /// it tells a change of the font without writing them. Zero when they do not assemble.
+    pub stored_hash: u64,
     /// The hash of the stored code of every entry, which the diagnostics' places are ranges of.
     pub code_hash: u64,
     /// The included files the compile read ([`crate::kept_files::IncludesSeen::key`]).
     pub includes: u64,
 }
 
+/// What a document's last compile says of the document as it is now.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Standing {
+    /// It describes the document.
+    Current,
+    /// Everything that is known is as the compile read it, but the automatic code an export writes would have to be
+    /// written again to tell whether it is the same (after an added anchor, say). The next compile tells.
+    Unsure,
+    /// The document moved on.
+    Outdated,
+}
+
 impl FeatureState {
-    /// The compile describes the document as it is now: it read this revision and the included files as they are, or the
-    /// compiler's input is the one it read ([`FeatureState::source_hash`]). The answer for a later revision is kept per
-    /// document, so asking again each frame assembles the code once per edit.
+    /// The compile describes the document as it is now, as far as is known ([`Standing::Unsure`] counts). The places of
+    /// its diagnostics are right in the stored code.
     pub fn is_current(&self, s: &Session, doc: &DocState) -> bool {
+        self.standing(s, doc) != Standing::Outdated
+    }
+
+    /// Whether the compile describes the document as it is now: it read this revision and the included files as they are,
+    /// or the compiler's input is the one it read ([`FeatureState::source_hash`]). The answer for a later revision is kept
+    /// per document, so asking again each frame assembles the code once per edit, and once more when automatic code was
+    /// written since, which may settle it.
+    pub fn standing(&self, s: &Session, doc: &DocState) -> Standing {
         let includes = s.includes_seen(doc).key;
         if self.revision == doc.revision && self.includes == includes {
-            return true;
+            return Standing::Current;
         }
         // Zero: the code did not assemble, and nothing was hashed.
         if self.source_hash == 0 {
-            return false;
+            return Standing::Outdated;
         }
         let answers = found(s).map(|f| f.answers.clone()).unwrap_or_default();
+        let written = s.automatic_code_of(doc).count();
         let key = (doc.revision, self.source_hash, includes);
-        if let Some(known) = answers.lock().ok().and_then(|a| a.get(&doc.id).filter(|(k, _)| *k == key).map(|(_, same)| *same)) {
+        let answered = |(k, count, standing): &(AnswerKey, u64, Standing)| {
+            (*k == key && (*standing != Standing::Unsure || *count == written)).then_some(*standing)
+        };
+        if let Some(known) = answers.lock().ok().and_then(|a| a.get(&doc.id).and_then(answered)) {
             return known;
         }
-        let same = crate::cmd::features_compile::input_hash(s, doc, &self.master) == Some((self.source_hash, self.code_hash));
+        let standing = crate::cmd::features_compile::standing(s, doc, self);
         if let Ok(mut a) = answers.lock() {
-            a.insert(doc.id, (key, same));
+            a.insert(doc.id, (key, written, standing));
         }
-        same
+        standing
     }
 
     pub fn has_errors(&self) -> bool {
@@ -143,8 +169,11 @@ pub fn build_previews(font: &Font, master: &str, options: &Options) -> Result<Pr
     glyphcraft_compile::preview::layout_fonts_with(font, master, options)
 }
 
-/// Whether a document's last compile still describes it, by document id: for (revision, source hash, included files).
-type Answers = Arc<Mutex<HashMap<u64, ((u64, u64, u64), bool)>>>;
+/// What an answer is for: (revision, source hash, included files).
+type AnswerKey = (u64, u64, u64);
+
+/// Whether a document's last compile still describes it, by document id, with how often automatic code had been written.
+type Answers = Arc<Mutex<HashMap<u64, (AnswerKey, u64, Standing)>>>;
 
 /// A compile of one document revision and master done before `font.features.compile` asks for it
 /// ([`compile_ahead`]); the command of that revision and master takes it instead of compiling.
@@ -187,14 +216,14 @@ struct KeptTargets {
     /// The document revision the check read.
     revision: u64,
     /// `targets_key` of the font it read.
-    key: Option<u64>,
+    key: Option<TargetsKey>,
     /// The included files, on disk and changed in the document, when it was made ([`crate::kept_files::IncludesSeen::key`]).
     includes: u64,
     check: Arc<TargetCheck>,
 }
 
-/// By document id: the revision checked and the one asked about, and the answer.
-type TargetAnswers = Arc<Mutex<HashMap<u64, ((u64, u64), bool)>>>;
+/// By document id: the revision checked, the one asked about and how often automatic code had been written, and the answer.
+type TargetAnswers = Arc<Mutex<HashMap<u64, ((u64, u64, u64), bool)>>>;
 
 /// The features area's session slot.
 #[derive(Default)]
@@ -213,7 +242,7 @@ struct Found {
     states: HashMap<u64, Arc<FeatureState>>,
     /// The last check of every target of each document.
     targets: HashMap<u64, KeptTargets>,
-    /// Whether a document's check still describes it, by document id: for (revision checked, revision asked about).
+    /// Whether a document's check still describes it, by document id.
     target_answers: TargetAnswers,
     /// The last compile done ahead of `font.features.compile`.
     ahead: Option<Arc<AheadCompile>>,
@@ -252,9 +281,9 @@ pub trait SessionFeaturesExt {
     /// The store of preview builds that `font.features.compile` and Text Preview share.
     fn preview_builds(&self) -> PreviewBuilds;
 
-    /// The store of the automatic code last written as an export writes it, which every build and check of the feature
-    /// code reads.
-    fn automatic_code(&self) -> AutomaticCode;
+    /// The automatic code last written for `doc` as an export writes it, which every build and check of its feature code
+    /// reads.
+    fn automatic_code_of(&self, doc: &DocState) -> AutomaticCode;
 
     /// The active document's last feature compile, if it has one.
     fn feature_state(&self) -> Option<Arc<FeatureState>>;
@@ -288,8 +317,16 @@ pub trait SessionFeaturesExt {
 
 impl Session {
     /// [`targets_key`] of the document as it is now.
-    fn targets_key(&self, doc: &DocState) -> Option<u64> {
-        targets_key(&doc.font, &self.glyph_data_of(doc).ok()?, &self.automatic_code())
+    fn targets_key(&self, doc: &DocState) -> Option<TargetsKey> {
+        targets_key(&doc.font, &self.glyph_data_of(doc).ok()?, &self.automatic_code_of(doc))
+    }
+
+    /// Lets go of the fonts that the automatic code of closed documents was written for.
+    pub(crate) fn drop_closed_automatic_code(&self) {
+        let open: Vec<u64> = self.documents().iter().map(|d| d.id).collect();
+        if let Some(slot) = self.slot::<FeaturesSlot>() {
+            slot.automatic.retain(&open);
+        }
     }
 }
 
@@ -298,8 +335,8 @@ impl SessionFeaturesExt for Session {
         self.slot::<FeaturesSlot>().map(|f| f.preview_builds.clone()).unwrap_or_default()
     }
 
-    fn automatic_code(&self) -> AutomaticCode {
-        self.slot::<FeaturesSlot>().map(|f| f.automatic.clone()).unwrap_or_default()
+    fn automatic_code_of(&self, doc: &DocState) -> AutomaticCode {
+        self.slot::<FeaturesSlot>().map(|f| f.automatic.of_document(doc.id)).unwrap_or_default()
     }
 
     fn feature_state(&self) -> Option<Arc<FeatureState>> {
@@ -314,6 +351,8 @@ impl SessionFeaturesExt for Session {
         let open: Vec<u64> = self.documents().iter().map(|d| d.id).collect();
         let slot = self.slot_mut::<FeaturesSlot>();
         slot.preview_builds.retain(&open);
+        // A build that landed after its document was closed left its result.
+        slot.automatic.retain(&open);
         slot.found.all_mut().for_each(|found| found.retain(&open));
         let found = slot.found.get_mut();
         // A later compile of the same revision may read changed included files.
@@ -366,12 +405,12 @@ impl SessionFeaturesExt for Session {
             return Some(Arc::clone(&kept.check));
         }
         let wanted = kept.key?;
-        let asked = (kept.revision, doc.revision);
+        let asked = (kept.revision, doc.revision, self.automatic_code_of(doc).count());
         let known = slot.target_answers.lock().ok().and_then(|a| a.get(&doc.id).filter(|(k, _)| *k == asked).map(|(_, same)| *same));
         let same = match known {
             Some(same) => same,
             None => {
-                let same = self.targets_key(doc) == Some(wanted);
+                let same = self.targets_key(doc).is_some_and(|now| now.stands_for(&wanted));
                 if let Ok(mut answers) = slot.target_answers.lock() {
                     answers.insert(doc.id, (asked, same));
                 }
@@ -401,6 +440,7 @@ mod tests {
                 diagnostics: Vec::new(),
                 preview_message: None,
                 source_hash: 0,
+                stored_hash: 0,
                 code_hash: 0,
                 includes: 0,
             },

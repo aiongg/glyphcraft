@@ -87,7 +87,7 @@ pub fn check_context(s: &Session) -> Result<CheckContext> {
         include_dir: doc.path.as_deref().and_then(super::shared::source_feature_dir),
         include_texts: doc.changed_includes().clone(),
         includes_key: s.includes_seen(doc).key,
-        automatic: s.automatic_code(),
+        automatic: s.automatic_code_of(doc),
     })
 }
 
@@ -113,6 +113,8 @@ pub fn check_font(font: &Font, cx: &CheckContext, raw: &Value) -> Result<Value> 
     snippet.code = code.to_string();
     // The draft stands as it is typed, also in an entry that is generated.
     snippet.automatic = false;
+    // What is written for the draft does not take the place of the stored entries' code.
+    let cx = &CheckContext { automatic: cx.automatic.aside(), ..cx.clone() };
     let drafted = Font { features: Arc::new(features), ..font.clone() };
     let features = drafted.features.as_ref();
     if let Some((targets, _)) = targets_param(&p, font)? {

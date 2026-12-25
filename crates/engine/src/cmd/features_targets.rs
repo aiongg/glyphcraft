@@ -22,7 +22,7 @@ use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::Arc;
 
-use glyphcraft_compile::automatic::{AutomaticCode, written_anew_at};
+use glyphcraft_compile::automatic::{AutomaticCode, origin, written_anew_at};
 use glyphcraft_fea::{CompileRequest, Diagnostic, FeaVariations, GlyphOrder, MAX_DIAGNOSTICS, Severity};
 use glyphcraft_features::params::apply_instance_params;
 use glyphcraft_features::var_info::{StaticLocation, VariableFeatures};
@@ -167,13 +167,12 @@ pub fn check_targets(font: &Font, features: &Features, cx: &CheckContext, mut ta
     let skipped = targets.len().saturating_sub(MAX_TARGETS);
     targets.truncate(MAX_TARGETS);
     let mut out = TargetCheck { skipped, ..TargetCheck::default() };
-    // The automatic code goes by the entries checked.
-    let checked = if std::ptr::eq(features, font.features.as_ref()) {
-        Cow::Borrowed(font)
-    } else {
-        Cow::Owned(Font { features: Arc::new(features.clone()), ..font.clone() })
-    };
-    let font = checked.as_ref();
+    // The automatic code goes by the entries checked, and that of others is kept apart from the stored ones'.
+    let others = (!std::ptr::eq(features, font.features.as_ref())).then(|| {
+        let font = Font { features: Arc::new(features.clone()), ..font.clone() };
+        (font, CheckContext { automatic: cx.automatic.aside(), ..cx.clone() })
+    });
+    let (font, cx) = others.as_ref().map_or((font, cx), |(font, cx)| (font, cx));
     let order = match compiler_order(font, &cx.glyph_data) {
         Ok(order) => order,
         Err(d) => {
@@ -231,8 +230,7 @@ impl Run<'_> {
         let built = match target {
             CheckTarget::Master(id) => Some(glyphcraft_model::Target::Master(id.clone())),
             CheckTarget::Instance(i) => Some(glyphcraft_model::Target::Instance(*i)),
-            // The variable font is built from the first master's parameters.
-            CheckTarget::Variable => font.masters.first().map(|m| glyphcraft_model::Target::Master(m.id.clone())),
+            CheckTarget::Variable => origin(font).map(|m| glyphcraft_model::Target::Master(m.id.clone())),
         };
         let entries = match &built {
             Some(built) => Entries::exported(font, built, &cx.glyph_data, &cx.automatic),
@@ -434,9 +432,25 @@ pub(super) fn names_json(check: &TargetCheck) -> Value {
     json!(check.targets.iter().map(|(_, name)| name.as_str()).collect::<Vec<_>>())
 }
 
+/// What the check of every target reads ([`targets_key`]).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct TargetsKey {
+    /// The font with its entries as they are stored.
+    font: u64,
+    /// The automatic code as an export writes it; `None` where it would have to be written to know it.
+    written: Option<u64>,
+}
+
+impl TargetsKey {
+    /// Nothing says that a check of the one is not a check of the other.
+    pub fn stands_for(&self, other: &Self) -> bool {
+        self.font == other.font && self.written.zip(other.written).is_none_or(|(a, b)| a == b)
+    }
+}
+
 /// A hash of what the check of every target reads, apart from outlines and metrics; `None` when the code has tokens,
-/// which may read those, and when the automatic code as an export writes it is not kept in `automatic`.
-pub(crate) fn targets_key(font: &Font, data: &Arc<GlyphData>, automatic: &AutomaticCode) -> Option<u64> {
+/// which may read those.
+pub(crate) fn targets_key(font: &Font, data: &Arc<GlyphData>, automatic: &AutomaticCode) -> Option<TargetsKey> {
     if uses_tokens(&font.features) {
         return None;
     }
@@ -451,14 +465,15 @@ pub(crate) fn targets_key(font: &Font, data: &Arc<GlyphData>, automatic: &Automa
     let instances = (0..font.instances.len()).map(glyphcraft_model::Target::Instance);
     let anew: Vec<bool> = masters.chain(instances).map(|target| written_anew_at(font, &target)).collect();
     anew.hash(&mut hasher);
-    if anew.contains(&true)
-        && let Some(written) = automatic.known(font, data, None)?
-    {
-        for list in [&written.features.prefixes, &written.features.classes, &written.features.features] {
+    let written = if anew.contains(&true) { automatic.known(font, data, None) } else { Some(None) };
+    let written = written.map(|written| {
+        let mut hasher = DefaultHasher::new();
+        for list in written.iter().flat_map(|w| [&w.features.prefixes, &w.features.classes, &w.features.features]) {
             list.len().hash(&mut hasher);
             list.iter().for_each(|e| (&e.name, &e.code).hash(&mut hasher));
         }
-    }
+        hasher.finish()
+    });
     for g in font.glyphs.as_arcs() {
         (&g.name, g.export, &g.unicodes).hash(&mut hasher);
     }
@@ -476,5 +491,5 @@ pub(crate) fn targets_key(font: &Font, data: &Arc<GlyphData>, automatic: &Automa
         format!("{:?}", inst.params).hash(&mut hasher);
     }
     format!("{:?}", font.axes).hash(&mut hasher);
-    Some(hasher.finish())
+    Some(TargetsKey { font: hasher.finish(), written })
 }
