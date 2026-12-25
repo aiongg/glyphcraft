@@ -82,6 +82,30 @@ impl TextFile {
         self.due = self.path.clone().map(|path| Due { path, scope: self.scope.clone(), picked: false });
     }
 
+    /// Another text was chosen since: a file that is still being read does not take its place.
+    pub fn let_go(&mut self) {
+        let picked = |due: &Due| due.picked;
+        if self.due.as_ref().or(self.job.as_ref().map(|(due, _)| due)).is_some_and(picked) {
+            self.stay();
+        }
+    }
+
+    /// The file of before stays, and is read if that was not done.
+    fn stay(&mut self) {
+        (self.due, self.job) = (None, None);
+        if self.read.is_none() {
+            self.again();
+        }
+    }
+
+    /// Reads the file at `path` until what is given back is called with its text.
+    #[cfg(test)]
+    pub fn choose_slowly(&mut self, path: &str) -> impl FnOnce(Result<Contents, String>) + use<> {
+        let (running, land) = Running::held();
+        self.job = Some((Due { path: path.into(), scope: Scope::PERSON, picked: true }, running));
+        land
+    }
+
     /// Goes on with the reading; `shows`: the page is to have the text of the file. A file of the person's waits while a
     /// request confined to folders acted last: it is read once the person did something.
     pub fn step(&mut self, shows: bool, cx: &mut PlaceCx<'_>) -> Option<Landed> {
@@ -109,7 +133,10 @@ impl TextFile {
                 (self.path, self.scope, self.read) = (Some(due.path), due.scope, Some(contents));
                 Landed::There { picked, whole }
             }
-            Err(why) if picked => Landed::Refused(why),
+            Err(why) if picked => {
+                self.stay();
+                Landed::Refused(why)
+            }
             Err(_) => {
                 self.read = None;
                 Landed::Lost(name(&due.path))

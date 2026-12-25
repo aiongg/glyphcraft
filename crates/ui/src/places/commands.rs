@@ -701,7 +701,10 @@ fn kept_workspaces(places: &mut Places, p: &Value) -> Result<Option<arrange::Arr
     }
     let window = match string(p, "name")? {
         Some(name) => Some(places.setups.find(name).ok_or("there is no workspace with this name")?),
-        None => p.get("window").map(arrange::Arrangement::read).map(work::without_outside),
+        None => p.get("window").map(arrange::Arrangement::read).map(|window| {
+            let file = |second: bool| Some(places.slot(second)?.made.get(super::proof::DEF.id)?.save().get("file")?.clone());
+            work::without_outside(window, [false, true].map(file))
+        }),
     };
     if let Some(name) = string(p, "saveAs")? {
         let given = window.clone().map_or_else(|| places.arrangement(), arrange::Arrangement::without_work);

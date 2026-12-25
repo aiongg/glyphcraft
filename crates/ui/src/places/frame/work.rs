@@ -18,7 +18,7 @@ use crate::places::compare;
 use crate::places::edit::kern::seen;
 use crate::places::edit::texts::MAX_TEXTS;
 use crate::places::edit::words::MOST as MAX_OWN;
-use crate::places::proof::templates;
+use crate::places::proof::{self, templates, text_file};
 use crate::places::{Place, def, moved};
 
 /// What is kept when both sides have a part, and when it is too large.
@@ -489,18 +489,23 @@ pub fn inside_roots(mut found: Vec<Found>) -> Vec<Found> {
     found
 }
 
-/// `window` as a request hands it over: without the text files outside the automation roots, which Proof would open for the
-/// person later.
-pub fn without_outside(mut window: Arrangement) -> Arrangement {
+/// `window` as a request hands it over. Proof would open its text files for the person later, so none stays that lies outside
+/// the automation roots. A request that read the window was not told such a file: where Proof lacks it, it is `now`, the one
+/// the Proof of the first and of the second side has.
+pub fn without_outside(mut window: Arrangement, now: [Option<Value>; 2]) -> Arrangement {
     if file_access::current().is_none() {
         return window;
     }
-    for slot in std::iter::once(&mut window.first).chain(window.second.as_mut()) {
-        if let Some(proof) = slot.states.get_mut(crate::places::proof::DEF.id).and_then(Value::as_object_mut)
-            && proof.get("file").and_then(Value::as_str).is_some_and(|file| file_access::check_read(Path::new(file)).is_err())
-        {
-            proof.remove("file");
+    for (slot, now) in std::iter::once(&mut window.first).chain(window.second.as_mut()).zip(now) {
+        let Some(proof) = slot.states.get_mut(proof::DEF.id).and_then(Value::as_object_mut) else { continue };
+        let text = |key: &str| proof.get(key).and_then(Value::as_str);
+        if text("file").is_some_and(|file| text_file::path(file).is_ok_and(|file| file_access::check_read(&file).is_ok())) {
+            continue;
         }
+        if text("text") != Some("file") && !proof.contains_key("file") {
+            continue;
+        }
+        proof.insert("file".to_string(), now.unwrap_or_default());
     }
     window
 }

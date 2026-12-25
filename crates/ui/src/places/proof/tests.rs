@@ -798,6 +798,55 @@ fn both_sides_keep_their_files_and_those_of_the_person_wait_for_the_person() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A request that hands back the window as it read it, in which it was not told the files of the person's, takes none away.
+#[test]
+fn the_files_of_the_person_stay_when_a_request_hands_the_window_back() {
+    let dir = std::env::temp_dir().join(format!("glyphcraft-ui-proof-back-{}", std::process::id()));
+    let (mut t, files) = two_files(&dir);
+    let told = |t: &mut TestApp| t.ok("ui.inspect", json!({}))["places"]["window"].clone();
+    let window = told(&mut t);
+    assert!(!window.to_string().contains("One.txt"), "{window}");
+    t.ok("engine.execute", json!({"command": "places.arrange", "params": {"window": window}}));
+    t.frames(6);
+    assert_eq!([shows_file(&t, "first"), shows_file(&t, "second")], [json!(["file", files[0]]), json!(["file", files[1]])]);
+    let window = told(&mut t);
+    assert!(!window.to_string().contains("One.txt"), "{window}");
+    t.by_person();
+    until(&mut t, |t| (lines(t, "ooo").len(), lines(t, "nono").len()) == (1, 1));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A file that takes long to read does not take the place of a text or a template one chose since.
+#[test]
+fn a_slow_file_gives_way_to_what_was_chosen_after_it() {
+    use super::text_file::Contents;
+    use super::{Proof, ProofWords, Wording};
+    use crate::places::PlaceCx;
+
+    let mut t = started();
+    go(&mut t, json!({"place": "proof"}));
+    let mut places = t.app.places.take().unwrap();
+    let since: [(fn(&mut Proof, &mut PlaceCx<'_>), Wording); 4] = [
+        (|_, _| {}, Wording::File),
+        (|proof, _| proof.take(Wording::Capitals), Wording::Capitals),
+        (|proof, _| proof.take(Wording::Own), Wording::Own),
+        (|proof, cx| proof.apply(&json!({"text": "capitals"}), cx), Wording::Capitals),
+    ];
+    for (choose, shows) in since {
+        let mut proof = Proof::default();
+        let land = proof.file.choose_slowly("/Slow.txt");
+        let done = places.with(&mut t.app, false, |_, cx| {
+            proof.follow_file(cx, &ProofWords::english());
+            choose(&mut proof, cx);
+            land(Ok(Contents { text: "ooo".into(), whole: true }));
+            proof.follow_file(cx, &ProofWords::english());
+        });
+        assert!(done.is_some());
+        assert_eq!((proof.wording, proof.file.name().is_some()), (shows, shows == Wording::File));
+    }
+    t.app.places = Some(places);
+}
+
 /// A template with a file outside the folders of a request is refused, and nothing changes.
 #[test]
 fn a_request_applies_no_template_with_a_file_from_elsewhere() {

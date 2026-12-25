@@ -451,7 +451,7 @@ impl Proof {
                     }
                     (self.wording, self.mark) = (Wording::File, None);
                 }
-                if !whole {
+                if !whole && (picked || shows) {
                     cx.say(words.file_long.as_str());
                 }
             }
@@ -626,12 +626,15 @@ impl Proof {
         if wording == Wording::File {
             // It may have changed since.
             self.file.again();
+        } else {
+            self.file.let_go();
         }
     }
 
     /// Takes the settings of a template. An instance the font lacks leaves the held one, and a switch of a feature it lacks
     /// waits for a font that has it.
     fn apply(&mut self, template: &Value, cx: &mut PlaceCx<'_>) {
+        self.file.let_go();
         // What a template leaves out is as at first.
         (self.page, self.wording, self.format, self.paper) = (Page::default(), Wording::default(), Format::default(), Paper::default());
         (self.language, self.mine, self.from, self.mark) = (None, None, None, None);
