@@ -72,6 +72,12 @@ craft::ui::words! {
         outline: "glyphcraftCanvasLayers.outline" = "Outline";
         picture: "glyphcraftCanvasLayers.picture" = "Picture";
         color: "glyphcraftCanvasLayers.color" = "Color";
+        /// What a special drawing is when it is neither of the two below: an end of a property of a smart glyph, or one with
+        /// attributes the app does not know.
+        smart: "glyphcraftCanvasLayers.smart" = "Smart";
+        other: "glyphcraftCanvasLayers.other" = "Other";
+        end_min: template "glyphcraftCanvasLayers.endMin" = "{property} min";
+        end_max: template "glyphcraftCanvasLayers.endMax" = "{property} max";
         /// The two kinds of special drawings.
         intermediate: "glyphcraftCanvasLayers.intermediate" = "Intermediate";
         range: "glyphcraftCanvasLayers.range" = "Range";
@@ -447,7 +453,7 @@ impl Layers {
         let master = cx.view.weight().and_then(|w| w.drawn.as_deref());
         let layer = |id: &str| glyph.layers.iter().find(|l| l.id == id && Some(l.master.as_str()) == master);
         match row {
-            Chosen::Range(id) => layer(id).is_some_and(is_special),
+            Chosen::Range(id) => layer(id).is_some_and(has_place),
             Chosen::Color(id) => layer(id).is_some(),
             Chosen::Behind(at) => at.parse::<usize>().is_ok_and(|at| at < self.behind.entries.len()),
             _ => true,
@@ -589,8 +595,23 @@ pub(super) fn is_version(layer: &Layer) -> bool {
     !layer.is_master_layer() && layer.info.attrs.is_empty() && !is_drawing_layer(layer)
 }
 
+// Every layer of a master has exactly one row in the tree: the drawing, a version, a layer to draw on, a color layer, or
+// else a special drawing.
+
+/// A color layer that is nothing else. One that is also in between, ranged or an end of a property is a special drawing.
+pub(super) fn is_color_row(layer: &Layer) -> bool {
+    let a = &layer.info.attrs;
+    !layer.is_master_layer() && act::is_color(layer) && !has_place(layer) && a.smart_poles.is_empty()
+}
+
+/// Whatever has attributes and no other row.
 pub(super) fn is_special(layer: &Layer) -> bool {
-    !layer.is_master_layer() && (!layer.info.attrs.coordinates.is_empty() || !layer.info.attrs.axis_rules.is_empty())
+    !layer.is_master_layer() && !layer.info.attrs.is_empty() && !is_color_row(layer)
+}
+
+/// Whether `layer` stands in between or over a range: what Properties has numbers for.
+pub(super) fn has_place(layer: &Layer) -> bool {
+    !layer.info.attrs.coordinates.is_empty() || !layer.info.attrs.axis_rules.is_empty()
 }
 
 /// The color of the layers to draw on, on the canvas and in the tree.

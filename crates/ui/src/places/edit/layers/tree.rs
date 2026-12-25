@@ -10,7 +10,7 @@ use glyphcraft_engine::cmd::{drawing_group, is_drawing_layer};
 use glyphcraft_model::{Font, Glyph, Layer, Master, Shape, fc_keys};
 
 use super::special::{self, Reach};
-use super::{Layers, PaneWords, behind, is_special, is_version, name_of, own_color, peek, shown};
+use super::{Layers, PaneWords, behind, is_color_row, is_special, is_version, name_of, own_color, peek, shown};
 use crate::app::tongue::Tongue;
 use crate::places::PlaceCx;
 use crate::places::edit::color::{ColorWords, Paint, gaps, name_of as color_name};
@@ -21,9 +21,9 @@ use crate::places::tokens::{Look, part};
 use crate::places::used::{self, Thing};
 
 /// Most versions, shapes of one drawing, special drawings and drawings whose shapes are kept.
-const VERSIONS: usize = 200;
+/// The most layers of a glyph, as the commands that add one have it: each has a row.
+const LAYERS: usize = 4096;
 const SHAPES: usize = 64;
-const SPECIALS: usize = 32;
 const KEPT: usize = 32;
 /// Seconds a closed row is dragged over until it opens.
 const SPRING: f64 = 0.6;
@@ -193,7 +193,7 @@ pub(super) fn locked(layer: &Layer) -> Option<bool> {
 
 /// The kept versions of the drawing of `master`, the newest first.
 pub(super) fn versions<'a>(glyph: &'a Glyph, master: &str) -> Vec<&'a Layer> {
-    glyph.layers.iter().filter(|l| l.master == master && is_version(l)).rev().take(VERSIONS).collect()
+    glyph.layers.iter().filter(|l| l.master == master && is_version(l)).rev().take(LAYERS).collect()
 }
 
 impl Layers {
@@ -265,7 +265,7 @@ impl Layers {
             self.shapes(&mut out, cx, font, glyph, own, words);
         }
 
-        for layer in glyph.layers.iter().filter(|l| l.master == master && is_special(l)).take(SPECIALS) {
+        for layer in glyph.layers.iter().filter(|l| l.master == master && is_special(l)).take(LAYERS) {
             let (name, value) = special::name(font, reaches, layer, words);
             let mut item = Item::new(Key::Special(layer.id.clone()), 0, name);
             item.value = value;
@@ -304,14 +304,16 @@ impl Layers {
         let Some(here) = self.color.here(cx, look) else { return };
         let layers = here.layers();
         let gaps = gaps(&here.font, &here.glyph);
-        if layers.is_empty() && gaps.is_empty() {
+        // One that is also a special drawing has its row there.
+        let listed = || layers.iter().enumerate().filter(|(_, (l, _))| is_color_row(l));
+        if listed().next().is_none() && gaps.is_empty() {
             return;
         }
         let words = Env::of(ui).words::<ColorWords>();
         let title = Env::of(ui).words::<PaneWords>();
         let mut group = Item::new(Key::Colors, 0, title.color.as_str());
-        group.fold = (!layers.is_empty()).then(|| self.open(&Key::Colors));
-        group.eye = group.fold.map(|_| layers.iter().any(|(l, _)| !self.color.hides(&l.id)));
+        group.fold = listed().next().map(|_| self.open(&Key::Colors));
+        group.eye = group.fold.map(|_| listed().any(|(_, (l, _))| !self.color.hides(&l.id)));
         // The masters that lack color layers another one has.
         group.value = gaps.iter().map(|gap| format!("{}: +{}", gap.weight, gap.missing)).collect::<Vec<_>>().join(", ");
         if gaps.iter().any(|gap| !gap.steps.is_empty()) {
@@ -324,7 +326,7 @@ impl Layers {
             return;
         }
         // Painted first at the bottom.
-        for (i, (layer, kind)) in layers.iter().enumerate().rev() {
+        for (i, (layer, kind)) in listed().rev() {
             let color = Paint::of_layer(kind).and_then(|p| here.scheme.shade(p, look.ink));
             let mut item = Item::new(Key::Color(layer.id.clone()), 1, color_name(&words, i, kind));
             item.eye = Some(!self.color.hides(&layer.id));

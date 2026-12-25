@@ -11,7 +11,7 @@ use glyphcraft_engine::Session;
 use glyphcraft_engine::cmd::{drawing_group, is_drawing_layer};
 use glyphcraft_engine::color::layers::{ColorLayerKind, kind};
 use glyphcraft_engine::imagery::{self, Rgba8};
-use glyphcraft_model::{Color, Dimension, GradientKind, Layer, Shape, ShapeAttrs};
+use glyphcraft_model::{AxisRule, Color, Dimension, GradientKind, Layer, LayerAttrs, PaletteEntry, PerAxis, Shape, ShapeAttrs, SmartPole};
 use serde_json::{Value, json};
 
 use super::special::version_name;
@@ -1497,4 +1497,71 @@ fn the_drawing_of_a_color_glyph_says_that_it_is_the_fallback() {
     t.ok("engine.execute", json!({"command": "layer.convertToColorPalette", "params": params}));
     t.frames(4);
     assert!(said(&mut t));
+}
+
+#[test]
+fn every_kind_of_layer_has_one_row_and_a_press_on_it_opens_that_drawing() {
+    type Kind = (&'static str, fn(&mut LayerAttrs));
+    fn between(a: &mut LayerAttrs) {
+        a.coordinates = PerAxis::as_read(vec![Some(300.0)]);
+    }
+    let kinds: [Kind; 9] = [
+        ("version", |_| {}),
+        ("in between", between),
+        ("range", |a| a.axis_rules = PerAxis::as_read(vec![AxisRule { min: Some(600.0), max: None }])),
+        ("palette", |a| a.color_palette = Some(PaletteEntry::Index(0))),
+        ("full color", |a| a.full_color = true),
+        ("svg", |a| a.svg = true),
+        ("bitmap", |a| a.sbix_size = Some(128)),
+        ("smart end", |a| a.smart_poles = vec![SmartPole { property: "Width".into(), top: true }]),
+        ("color in between", |a| {
+            a.color_palette = Some(PaletteEntry::Index(1));
+            between(a);
+        }),
+    ];
+    let mut t = at(LIGHT);
+    // And one to draw on, which is no matter of attributes.
+    press(&mut t, "New Layer");
+    t.frames(6);
+    t.app
+        .session
+        .edit("every kind of layer", |font| {
+            let mut g = font.glyph_mut("n")?;
+            let own = g.layers.first().cloned().unwrap();
+            for (name, set) in kinds {
+                let mut layer = own.clone();
+                layer.id = name.into();
+                layer.info.name = Some(name.into());
+                set(&mut layer.info.attrs);
+                g.layers.push(layer);
+            }
+            Ok(())
+        })
+        .unwrap();
+    t.frames(8);
+    assert!(paint(&mut t).iter().any(|s| matches!(s, egui::Shape::Text(text) if text.galley.text() == "Width max")));
+
+    let drawing = row(&mut t, "n");
+    let mut opened = Vec::new();
+    for i in 0.. {
+        // Back to the drawing, so that a row that opens nothing counts for no layer.
+        choose(&mut t, "n");
+        t.frames(30);
+        let signs = elements(&mut t)
+            .into_iter()
+            .filter(|e| ["Hide Layer", "Show Layer", "Lock Layer", "Unlock Layer"].iter().any(|sign| e["label"] == *sign));
+        let mut lines: Vec<f32> = signs.map(|e| place(&e).center()).filter(|at| drawing.x_range().contains(at.x)).map(|at| at.y).collect();
+        lines.sort_by(f32::total_cmp);
+        lines.dedup_by(|a, b| (*a - *b).abs() < 2.0);
+        let Some(y) = lines.get(i) else { break };
+        t.ok("ui.click", json!({"x": drawing.center().x, "y": y}));
+        t.frames(6);
+        let font = t.app.session.font().unwrap();
+        let shown = crate::shell::masters::shown_layer(font, t.app.view.tab(), font.glyph("n").unwrap());
+        opened.push(shown.unwrap().id.clone());
+    }
+    let master = layers(&t)[0].id.clone();
+    for layer in layers(&t).iter().filter(|l| l.master == master && !l.is_master_layer()) {
+        assert_eq!(opened.iter().filter(|id| **id == layer.id).count(), 1, "{}: {opened:?}", name_of(layer));
+    }
 }
