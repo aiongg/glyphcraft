@@ -6,7 +6,7 @@ Each entry is a choice GlyphCraft made where no written source says what the ref
 
 To add a guess, append a sentence to the row's `guesses` list and run `cargo xtask guesses`. A live command whose status is `inferred` or `memory` must have at least one entry, unless its row says `own = true` (no counterpart in the reference app). **Live** is yes when the row is a command registered in the engine or the shell; it is – for other row kinds.
 
-**4725 guesses on 2187 rows (941 of them live commands).**
+**4727 guesses on 2187 rows (941 of them live commands).**
 
 ## `00-app-basics.toml`
 
@@ -20,6 +20,7 @@ To add a guess, append a sentence to the row's `guesses` list and run `cargo xta
 | `edit.cut` | M3 | inferred | yes | What Cut puts on the clipboard (our JSON text with an SVG flavour) is our format; the reference's clipboard content is not documented. |
 | `edit.copy` | M3 | inferred | yes | The clipboard text is our JSON format with an SVG flavour; what the reference puts on the clipboard is not documented. |
 | `edit.copy` | M3 | inferred | yes | The GLIF flavour holds the copied outlines, components, anchors and local guides in a layer as wide as the copied one, under the glyph's name, without code points; which text the reference writes for a copied glyph is not documented. |
+| `edit.copy` | M3 | inferred | yes | With nothing selected in the open glyph, Copy in Edit View copies the whole glyph, as in Font View; no source says what the reference copies then. |
 | `edit.copyAttributes` | M3 | docs | yes | The attributes are the stroke's width, height, position, join, caps and cap axis, the fill flag, the fill and stroke colours, gradient, shadows and mask of a path, and the type and name of a node; no source lists them. |
 | `edit.copyAttributes` | M3 | docs | yes | The items are in the Edit menu; the release notes name only a sidebar. |
 | `edit.copyAttributes` | M3 | docs | yes | One selected node copies the node's attributes; a whole path, several nodes or a handle copy the path's. |
@@ -1025,6 +1026,7 @@ To add a guess, append a sentence to the row's `guesses` list and run `cargo xta
 | `dialog.addGlyphsExisting` (panel) | M4 | handbook | – | The buttons sit Cancel, Replace, Keep Existing from left to right, Keep Existing the default (Return). Settled by observation. |
 | `dialog.missingGlyphs` (panel) | M4 | handbook | – | Every missing glyph starts chosen, so Generate right away adds them all. Settled by opening the reference's list and pressing Generate. |
 | `dialog.pasteSpecial` (panel) | M4 | handbook | – | The dialog opens on Glyphs With Same Name with All Data ticked. Settled by observation. |
+| `dialog.pasteSpecial` (panel) | M4 | handbook | – | With one copied glyph and one other to paste over it opens on Selected Glyphs, since the glyph of the same name is not meant. |
 | `dialog.removeGlyph` (panel) | M4 | handbook | – | Decompose is the default button because it keeps other glyphs' outlines; observing the reference dialog would settle it. |
 | `dialog.removeGlyph` (panel) | M4 | handbook | – | With components to answer, the buttons sit Cancel, Remove, Decompose from left to right. Settled by observation. |
 | `dialog.removeGlyph` (panel) | M4 | handbook | – | The metrics-key question is a second pop-up menu in the same dialog (Dissolve first) instead of a second dialog. Settled by observation. |

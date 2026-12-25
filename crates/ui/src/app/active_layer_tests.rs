@@ -104,6 +104,23 @@ fn one_glyph_menu_and_paste_special_follow_the_layer_the_layers_panel_picked() {
     assert_eq!(open.params["params"]["master"], json!(first_master(&app)), "{}", open.params);
 }
 
+/// On the canvas with nothing selected Copy names the glyph and the drawing of it that shows.
+#[test]
+fn copy_on_the_canvas_names_the_shown_drawing_of_the_glyph() {
+    let mut app = two_master_app();
+    let copy = |app: &mut GlyphCraftApp| {
+        let Ok(Some(Msg::Run(copy))) = app.fired(CommandRef::new("edit.copy")) else { panic!("Copy runs a command") };
+        copy.params
+    };
+    let first = first_master(&app);
+    assert_eq!(copy(&mut app), json!({"glyphs": ["A"], "layer": first}));
+    app.view.edit_background = true;
+    assert_eq!(copy(&mut app), json!({"glyphs": ["A"], "layer": first, "side": "background"}));
+    app.view.edit_background = false;
+    shell(&mut app, "layers.select", json!({"layer": "bk"}));
+    assert_eq!(copy(&mut app), json!({"glyphs": ["A"], "layer": "bk"}));
+}
+
 #[test]
 fn a_drawing_pastes_into_the_shown_layer() {
     let mut app = two_master_app();

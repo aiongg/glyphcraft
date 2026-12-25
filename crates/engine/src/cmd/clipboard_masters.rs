@@ -62,8 +62,8 @@ pub(super) struct Others {
 }
 
 /// What the other layers of `glyph` that match `layer` have of the things `t` names, of which `own` are those of `layer`.
-/// `document` is the id of the document that `font` is in.
-pub(super) fn others((font, document): (&Font, u64), glyph: &Glyph, layer: &Layer, t: &Targets, own: &Fragment) -> Others {
+/// `document` is the id of the document that `font` is in, where it is known.
+pub(super) fn others((font, document): (&Font, Option<u64>), glyph: &Glyph, layer: &Layer, t: &Targets, own: &Fragment) -> Others {
     let source = t.side == LayerSide::Foreground && layer.is_source_layer() && font.masters.len() > 1;
     if !source || (own.shapes.is_empty() && own.anchors.is_empty()) {
         return Others::default();
@@ -80,7 +80,7 @@ pub(super) fn others((font, document): (&Font, u64), glyph: &Glyph, layer: &Laye
     let master = |master: &Master| FragmentMaster { id: master.id.clone(), location: location_of(font, master) };
     let masters = FragmentMasters {
         glyph: Some(glyph.name.clone()),
-        document: Some(document),
+        document,
         axes: font.axes.iter().map(|axis| axis.tag.clone()).collect(),
         masters: font.masters.iter().map(master).collect(),
         from,

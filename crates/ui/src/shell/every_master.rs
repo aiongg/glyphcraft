@@ -90,8 +90,8 @@ craft::ui::words! {
         only: "glyphcraftEveryMaster.only" = "In {master} Only";
         /// Cut or Paste for one master where no drawing has the keys.
         no_drawing: "glyphcraftEveryMaster.noDrawing" = "Cut and Paste in one master need a drawing. Open a glyph in Edit first.";
-        /// Paste for one master, when glyphs were copied and not shapes.
-        whole_glyphs: "glyphcraftEveryMaster.wholeGlyphs" = "Whole glyphs were copied. They can’t be pasted into one master.";
+        /// Paste for one master, when more than one glyph was copied.
+        several_glyphs: "glyphcraftEveryMaster.severalGlyphs" = "Several glyphs were copied. They can’t be pasted into one master.";
         /// After the name of a command.
         only_in: "glyphcraftEveryMaster.onlyIn" = "in {master} Only";
         /// A paste, of which the copy has nothing for this master; `{names}` are glyphs.
@@ -247,9 +247,9 @@ pub fn only_in(master: &str) -> String {
     EveryMasterWords::english().only_in.as_str().replace("{master}", master)
 }
 
-/// Why copied glyphs are not pasted into one master.
-pub fn whole_glyphs() -> String {
-    EveryMasterWords::english().whole_glyphs.as_str().to_string()
+/// Why several copied glyphs are not pasted into one master: they are added to the font.
+pub fn several_glyphs() -> String {
+    EveryMasterWords::english().several_glyphs.as_str().to_string()
 }
 
 /// Runs the command that `command` names on the master in use.

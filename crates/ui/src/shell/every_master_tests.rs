@@ -7,6 +7,7 @@ use craft::ui::runtime::commands::CommandRef;
 use glyphcraft_engine::Session;
 use glyphcraft_engine::interp::{Designspace, missing};
 use glyphcraft_engine::model::{Font, Glyph, Layer, Shape};
+use glyphcraft_tools::{Item, Selection};
 use serde_json::{Value, json};
 
 use super::{ONLY, for_chosen, keep, left_out, offered};
@@ -731,6 +732,87 @@ fn cut_and_paste_in_one_master_only() {
     }
 }
 
+/// Fires Edit › Copy or Cut without parameters, as its key does, and gives the text for the clipboard.
+fn fire(t: &mut TestApp, id: &str) -> String {
+    t.app.clipboard.out = None;
+    t.app.fire(CommandRef::new(id.to_string()));
+    t.app.drain();
+    t.app.clipboard.out.clone().unwrap_or_else(|| panic!("{id}: {}", t.app.status))
+}
+
+/// With nothing selected in the open glyph Copy is for the whole glyph, with something selected for that alone. Cut and a Copy that
+/// names its glyph are for the drawing.
+#[test]
+fn copy_with_nothing_selected_is_for_the_whole_glyph() {
+    let mut t = opened();
+    let read = |text: &str| -> Value { serde_json::from_str(text).unwrap() };
+    let whole = read(&fire(&mut t, "edit.copy"));
+    assert_eq!((&whole["format"], &whole["activeLayer"]), (&json!("glyphcraft-glyphs"), &json!("m01")));
+    assert_eq!(whole["glyphs"][0]["glyph"]["layers"].as_array().unwrap().len(), 3);
+
+    for items in [vec![Item::Shape(1)], vec![Item::Point(0, 0), Item::Point(0, 1)], vec![Item::Anchor("top".into())]] {
+        t.app.tools.selection = Selection::from_items(items.clone());
+        let part = read(&fire(&mut t, "edit.copy"));
+        assert_eq!(part["format"], "glyphcraft-clipboard", "{items:?}");
+        let count = |key: &str| part[key].as_array().map_or(0, Vec::len);
+        assert_eq!(count("shapes") + count("anchors"), 1, "{items:?}");
+    }
+    t.app.tools.selection = Selection::new();
+    assert_eq!(read(&fire(&mut t, "edit.cut"))["format"], "glyphcraft-clipboard");
+    run(&mut t, CommandRef::new("edit.undo"));
+    clip(&mut t, "edit.copy", &json!({}));
+    assert_eq!(read(t.app.clipboard.out.as_deref().unwrap())["format"], "glyphcraft-clipboard");
+}
+
+/// A glyph copied whole, in Edit or in Glyphs, brings its drawing to the glyph open in Edit, by the rules of every copy; in one
+/// master only when asked; and to Glyphs a glyph.
+#[test]
+fn a_whole_glyph_pastes_by_where_the_paste_is_made() {
+    let mut t = opened();
+    clear(&mut t, "n", 2);
+    let from_edit = fire(&mut t, "edit.copy");
+    let from_glyphs = json!({"glyphs": ["n"], "master": "m01"});
+    let from_glyphs = t.app.session.execute("edit.copy", &from_glyphs).unwrap()["json"].as_str().unwrap().to_string();
+    let big = |t: &TestApp| Arc::clone(t.app.session.font().unwrap().glyph("H").unwrap());
+    let cases: [(bool, bool, &[&str], &str); 3] = [
+        (true, false, &["m01", "m02", "m03"], "Pasted in 3 masters. Black got the same as Regular."),
+        (false, false, &["m01", "m02"], "Pasted in 2 of 3 masters. The copy has nothing for Black."),
+        (true, true, &["m01"], "Pasted in Regular only. Medium is unavailable."),
+    ];
+    for text in [&from_edit, &from_glyphs] {
+        for (on, only, masters, words) in cases {
+            let mut t = opened();
+            switch(&mut t, on);
+            clear(&mut t, "n", 2);
+            clear(&mut t, "H", 0);
+            go(&mut t, json!({"place": "edit", "glyph": "H"}));
+            let before = big(&t);
+            t.app.clipboard.only = only.then(|| "m01".to_string());
+            let msg = paste_msg(&mut t.app, text, PasteKind::Paste).unwrap();
+            t.app.sent.push(msg);
+            t.frames(3);
+            let after = big(&t);
+            assert_eq!(changed(&before, &after), masters, "the switch {on}: {}", t.app.status);
+            assert_eq!(said(&mut t), words, "the switch {on}");
+            assert_eq!(after.kern_groups, before.kern_groups);
+            assert!(after.layers.iter().zip(&before.layers).all(|(now, was)| now.width == was.width));
+        }
+    }
+
+    // Paste Special over another glyph begins with Selected Glyphs.
+    for (glyph, mode) in [("H", json!("selected")), ("n", Value::Null)] {
+        go(&mut t, json!({"place": "edit", "glyph": glyph}));
+        let Msg::Shell(open) = paste_msg(&mut t.app, &from_edit, PasteKind::Special).unwrap() else { panic!("no dialog") };
+        assert_eq!((&open.params["params"]["targets"], &open.params["params"]["mode"]), (&json!([glyph]), &mode));
+    }
+
+    go(&mut t, json!({"place": "glyphs", "glyph": "H"}));
+    let msg = paste_msg(&mut t.app, &from_edit, PasteKind::Paste).unwrap();
+    t.app.sent.push(msg);
+    t.frames(3);
+    assert!(t.app.session.font().unwrap().glyph("n.001").is_some(), "{}", t.app.status);
+}
+
 /// Component from Selection takes nothing from a master that is built differently, where another shape stands at that place,
 /// and names it before the new glyph is made.
 #[test]
@@ -769,8 +851,8 @@ fn the_menus_offer_the_second_way_for_the_master_in_use() {
     assert!(refused.is_err() && t.app.clipboard.request.is_none(), "{refused:?}");
     go(&mut t, json!({"place": "edit", "glyph": "n"}));
     t.app.clipboard.only = Some("m01".into());
-    let glyphs = t.app.session.execute("edit.copy", &json!({"glyphs": ["n"]})).unwrap()["json"].as_str().unwrap().to_string();
-    assert!(paste_msg(&mut t.app, &glyphs, PasteKind::Paste).is_err(), "whole glyphs are for all masters");
+    let glyphs = t.app.session.execute("edit.copy", &json!({"glyphs": ["n", "o"]})).unwrap()["json"].as_str().unwrap().to_string();
+    assert!(paste_msg(&mut t.app, &glyphs, PasteKind::Paste).is_err(), "several glyphs are for the font");
     assert!(paste_msg(&mut t.app, &glyphs, PasteKind::Paste).is_ok());
     for (id, there) in [
         ("glyph.decomposeGlyph", true),

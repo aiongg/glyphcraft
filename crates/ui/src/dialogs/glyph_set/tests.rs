@@ -152,7 +152,7 @@ fn paste_special_and_find_and_replace_run_their_commands() {
     assert_eq!(asked["params"]["targets"], json!(["B"]), "{asked}");
     assert!(asked["params"].get("allMasters").is_none(), "All Masters goes to As Components only");
     let master = asked["params"]["master"].clone();
-    call(&mut app, "ui.dialog.set", json!({"field": "mode", "value": "selected"}));
+    assert_eq!(asked["params"]["mode"], "selected", "one glyph over one other: {asked}");
     call(&mut app, "ui.dialog.confirm", json!({}));
     let params = json!({"text": text, "mode": "selected", "parts": ["all"], "targets": ["B"], "master": master});
     assert_eq!(shapes(&app, "B"), 1, "B took A's square");

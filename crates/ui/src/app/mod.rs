@@ -1170,6 +1170,7 @@ impl GlyphCraftApp {
                     return Err(why);
                 }
                 let targeted = self.with_targets(fired.clone());
+                let targeted = clipboard::whole_glyph(self, &fired, targeted);
                 let Some(command) = clipboard::fired(self, targeted) else { return Ok(None) };
                 let chosen = self.targets_chosen();
                 // A batch is no target list for the dialog, which then reads the selection itself.

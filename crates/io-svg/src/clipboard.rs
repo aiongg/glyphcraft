@@ -306,7 +306,8 @@ pub fn looks_like_fragment(text: &str) -> bool {
     text.trim_start().starts_with('{') && text.contains(FRAGMENT_FORMAT)
 }
 
-fn check(f: &Fragment) -> Result<(), ClipboardError> {
+/// Whether [`decode`] takes what `f` holds: for a fragment that is made of other text from outside.
+pub fn check(f: &Fragment) -> Result<(), ClipboardError> {
     // The nodes of all layers count together.
     let mut nodes = 0usize;
     check_parts(&f.shapes, &f.anchors, &mut nodes)?;

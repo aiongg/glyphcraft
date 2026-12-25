@@ -247,6 +247,16 @@ says how each goes to the other masters.
   three. Two empty masters match, whatever anchors they have. So a glyph that is empty in every master gets the shape in all of
   them, and in one that is drawn in one master only the empty ones are left alone. A glyph of the same name in another document
   is another glyph.
+- Copy with nothing selected in the open glyph copies the whole glyph, as Copy in Glyphs does: every master, the spacing, the anchors
+  and the kerning groups. It knows which drawing was shown: the layer, and whether it was the background.
+  - Paste in Edit adds that drawing to the open glyph, by the rules here; the width, the kerning groups and all else of the glyph
+    stay. Of a glyph copied in Glyphs it is the drawing of the master in use there. A glyph that draws nothing where it was copied
+    changes nothing, and the message says so. Several glyphs copied in Glyphs are added to the font.
+  - Paste Special replaces the whole glyph, in Edit and in Glyphs. With one copied glyph and one other to paste over, it begins with
+    Selected Glyphs, otherwise with Glyphs With Same Name.
+  - Paste in Glyphs adds a glyph.
+- With something selected in the glyph Copy is for that alone, and with letters selected as text for the text. Cut with nothing
+  selected takes all that is drawn from the master in use, and copies the drawing, not the whole glyph.
 - Cut in Regular Only takes from Regular and copies from every master that matches, so a later Paste goes by the same rules.
 - The master in use gets the copied shape when the copy has none of its own for it.
 - A master that can't take its shape, as when it would lie out of range there, is left alone and named, and the others get theirs.

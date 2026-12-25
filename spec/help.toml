@@ -41,7 +41,7 @@
 "edit.redo" = "Applies again the change you last undid."
 "edit.clearHistory" = "Drops all undo and redo steps of the font. The font stays as it is."
 "edit.cut" = "Copies the selected parts of a glyph and then deletes them."
-"edit.copy" = "Copies the selected parts of a glyph, or the selected glyphs, to the clipboard."
+"edit.copy" = "Copies the selected parts of a glyph, the whole glyph when nothing in it is selected, or the selected glyphs, to the clipboard."
 "edit.paste" = "Adds what is on the clipboard to the current layer: outlines, glyphs, vector drawings or text."
 "edit.pasteAfter" = "Adds copied glyphs after what the layer already holds and widens it, so that they line up like a word."
 "edit.pasteSpecial" = "Pastes copied glyphs over existing ones by name, onto your selection or as components, taking only the parts you choose."
