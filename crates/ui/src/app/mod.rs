@@ -1591,11 +1591,7 @@ impl ShellApp for GlyphCraftApp {
         }
         self.catalog.speak(&self.tongue);
         native_menu::sync(self, ctx);
-        if self.closing.take_close_window() {
-            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-        }
-        let dialog = self.view.settings.open || crate::dialogs::windows::modal_open(ctx);
-        self.closing.lapse(dialog);
+        close::settle(self, ctx);
     }
 
     fn ui(&mut self, ui: &mut egui::Ui) {
