@@ -32,7 +32,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use craft::host::Host;
 use craft::i18n::{CalendarDate, DateStyle, DateTime, Lang};
 use craft::ui::runtime::env::Env;
-use egui::{Id, Rect, Response, Role, Sense, Ui, UiBuilder, WidgetInfo};
+use egui::{Event, Id, IdSalt, Key, Modifiers, Rect, Response, Role, Sense, Ui, UiBuilder, WidgetInfo};
 
 use crate::app::tongue::Tongue;
 
@@ -95,7 +95,7 @@ pub fn key<'a>(ui: &Ui, words: &'a str) -> Cow<'a, str> {
     if let Some(english) = kept.1.get(words) {
         return Cow::Owned(english.clone());
     }
-    let english = t.english_of(words).into_iter().min().unwrap_or_else(|| words.to_string());
+    let english = t.key_of(words);
     kept.1.insert(words.to_string(), english.clone());
     Cow::Owned(english)
 }
@@ -139,7 +139,77 @@ pub fn keeps_keys(ctx: &egui::Context, id: egui::Id) -> bool {
     ctx.data(|d| d.get_temp::<egui::Id>(keeper())) == Some(id)
 }
 
+/// Hands the keys that went down to `takes`, for a control that has the keyboard and reads them itself, each with what was held
+/// as it went down: by the end of a slow pass Shift may be up again. A key it says `true` to is the control's own: neither it
+/// nor what it types is heard by anything else, such as the canvas.
+pub fn take_keys(ui: &Ui, mut takes: impl FnMut(Key, Modifiers) -> bool) {
+    ui.input_mut(|i| {
+        let mut taken = false;
+        i.events.retain(|event| match event {
+            Event::Key { key, pressed: true, modifiers, .. } => {
+                taken = takes(*key, *modifiers);
+                !taken
+            }
+            // What a key types comes right after it.
+            Event::Text(_) => !std::mem::take(&mut taken),
+            _ => {
+                taken = false;
+                true
+            }
+        });
+    });
+}
+
 /// Scroll bars of `ui` without a track: on light paper the theme's track is darker than the handle on it.
 pub fn bare_scroll(ui: &mut Ui) {
     ui.visuals_mut().extreme_bg_color = egui::Color32::TRANSPARENT;
+}
+
+/// The id of the scroll area `id` in the body of a popover or a dialog. craft measures such a body in a run of its own before
+/// the one that shows, in the same pass and often at another place, and egui paints a warning over a scroll area whose id it
+/// meets at two places in a pass. So each measuring run of a pass has another id, and only the run that shows has `id`.
+pub fn scroll_id(ui: &Ui, id: impl std::hash::Hash + std::fmt::Debug) -> IdSalt {
+    let id = IdSalt::new(id);
+    if !ui.is_sizing_pass() {
+        return id;
+    }
+    let pass = ui.ctx().cumulative_pass_nr();
+    let key = ui.scope_id().with(("scroll area measured", id));
+    // Counted from nothing in each pass, so that egui keeps the state of a few and not of every run there was.
+    let nth = ui.data(|d| d.get_temp::<(u64, u32)>(key)).filter(|(last, _)| *last == pass).map_or(0, |(_, nth)| nth.saturating_add(1));
+    ui.data_mut(|d| d.insert_temp(key, (pass, nth)));
+    IdSalt::new(("measured", id, nth))
+}
+
+#[cfg(test)]
+mod tests {
+    use egui::{Context, Event, Key, Modifiers, RawInput};
+
+    use super::take_keys;
+
+    /// With a key goes the character it types, and nothing else. Shift counts as it was when the key went down.
+    #[test]
+    fn a_key_a_control_takes_is_heard_by_nothing_else() {
+        let down = |key, modifiers| Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers };
+        let text = |text: &str| Event::Text(text.into());
+        let others = [down(Key::A, Modifiers::NONE), text("a"), text(" ")];
+        let mut events = vec![down(Key::Space, Modifiers::NONE), text(" ")];
+        events.extend(others.clone());
+        events.push(down(Key::ArrowLeft, Modifiers::SHIFT));
+        let up = Event::ModifiersChanged(Modifiers::NONE);
+        events.push(up.clone());
+        let (mut heard, mut left) = (Vec::new(), Vec::new());
+        let mut output = Context::default().run_ui(RawInput { events, ..RawInput::default() }, |ui| {
+            // egui may run a pass twice.
+            (heard, left) = (Vec::new(), Vec::new());
+            take_keys(ui, |key, held| {
+                heard.push((key, held.shift));
+                key != Key::A
+            });
+            left.extend(ui.input(|i| i.events.clone()));
+        });
+        output.textures_delta.clear();
+        assert_eq!(heard, [(Key::Space, false), (Key::A, false), (Key::ArrowLeft, true)]);
+        assert_eq!(left, others.into_iter().chain([up]).collect::<Vec<_>>());
+    }
 }

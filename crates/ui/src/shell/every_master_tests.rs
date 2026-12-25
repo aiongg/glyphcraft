@@ -80,9 +80,11 @@ fn calculates(t: &TestApp) -> bool {
     missing::styles(font, &Designspace::new(font).unwrap(), "n").is_empty()
 }
 
+type Case = (&'static str, Value, Option<(&'static str, Value)>);
+
 /// The commands of the list, each with what it gets besides the glyph and the layer, and what is done before it in every
 /// master.
-fn cases() -> Vec<(&'static str, Value, Option<(&'static str, Value)>)> {
+fn cases() -> Vec<Case> {
     vec![
         ("anchor.add", json!({"name": "bottom", "x": 100, "y": 0}), None),
         ("anchor.remove", json!({"anchors": ["top"]}), None),
@@ -232,7 +234,7 @@ fn the_window_says_which_masters_changed() {
 /// say.
 #[test]
 fn a_master_whose_nodes_no_longer_pair_up_is_named() {
-    for (other, first) in [(false, " in 3 masters."), (true, " in 2 of 3 masters. Medium doesn’t match.")] {
+    for (other, first) in [(false, " in 3 masters."), (true, " in 2 of 3 masters. Black doesn’t match.")] {
         let mut t = opened();
         t.app
             .session
@@ -297,7 +299,15 @@ fn the_glyphs_that_were_left_out_are_a_press_away() {
 /// A locked glyph is not among those that changed, and a locked component does not take its glyph out of them.
 #[test]
 fn what_is_locked_is_not_said_to_have_changed() {
-    let lock = |t: &mut TestApp, glyph: &str| t.app.session.edit("lock", |font| Ok(font.glyph_mut(glyph)?.info.locked = true)).unwrap();
+    let lock = |t: &mut TestApp, glyph: &str| {
+        t.app
+            .session
+            .edit("lock", |font| {
+                font.glyph_mut(glyph)?.info.locked = true;
+                Ok(())
+            })
+            .unwrap()
+    };
     let flip = |glyphs: Value| CommandRef::with_params("transform.mirrorHorizontal", json!({"glyphs": glyphs, "layer": "m01"}));
     let mut t = opened();
     lock(&mut t, "o");
@@ -348,7 +358,7 @@ fn a_locked_part_is_named_with_its_master() {
     let layers_show = |t: &mut TestApp| {
         let all = t.ok("ui.elements", json!({"limit": 2000}));
         let elements = all["elements"].as_array().unwrap();
-        elements.iter().any(|e| e["label"] == "Unlock Layer") && elements.iter().any(|e| e["label"] == "o" && e["selected"] == true)
+        elements.iter().any(|e| e["label"] == "Unlock Layer") && elements.iter().any(|e| e["label"] == "o" && e["toggled"] == true)
     };
     let mut t = opened();
     lock(&mut t, 1);
@@ -391,8 +401,10 @@ fn the_message_of_a_locked_part_is_drawn_in_the_language_of_the_window() {
     t.frames(2);
     run(&mut t, CommandRef::with_params("transform.mirrorHorizontal", json!({"glyphs": ["n"], "layer": "m01"})));
     assert_eq!(t.app.status, "Flipped in 3 masters. The letter o is locked in Bold and stays as it is.");
-    let shown = said(&mut t);
-    let shown = shown.as_str().unwrap();
+    t.frames(10);
+    // `ui.inspect` tells a program the English; this is what a person reads.
+    let shown = t.frames.texts().iter().find(|run| run.text.contains("Flipped") && run.text.contains("Bold"));
+    let shown = shown.expect("the message is drawn").text.clone();
     // The test language stands in brackets around every translated text.
     let mut depth = 0_i32;
     let mut outside = String::new();
@@ -405,7 +417,6 @@ fn the_message_of_a_locked_part_is_drawn_in_the_language_of_the_window() {
         }
     }
     assert_eq!(outside, "", "{shown}");
-    assert!(shown.contains("Bold"), "{shown}");
 }
 
 /// Also in a font with one master a command says that all it could change is locked.
@@ -534,7 +545,7 @@ fn a_batch_for_chosen_masters_goes_to_no_other() {
         let mut t = opened();
         t.ok("engine.execute", json!({"command": "edit.toggleMatchWhenEditing", "params": {"on": on}}));
         let before = n(&t);
-        let steps = json!([{"command": "path.reverseContours", "params": {"glyphs": ["n"], "layers": ["m02"]}}]);
+        let steps = json!([{"command": "path.reverseContours", "params": {"glyphs": ["n"], "layer": "m02"}}]);
         run(&mut t, for_chosen(CommandRef::with_params("command.batch", json!({"label": "Test", "steps": steps}))));
         assert_eq!(changed(&before, &n(&t)), ["m02"], "the switch {on}: {}", t.app.status);
     }
@@ -545,7 +556,8 @@ fn a_batch_for_chosen_masters_goes_to_no_other() {
 fn the_right_click_keeps_a_dialog_to_the_master_in_use() {
     use glyphcraft_tools::{Item, Selection};
     let mut t = opened();
-    t.app.tools.selection = Selection::from_items([Item::Shape(1)]);
+    // A path is selected by its nodes: the click on its lower edge keeps them.
+    t.app.tools.selection = Selection::from_items((0..4).map(|node| Item::Point(1, node)));
     let before = n(&t);
     t.ok("ui.contextMenu.list", json!({"x": 480, "y": -40}));
     t.ok("ui.contextMenu.invoke", json!({"command": ONLY, "value": "glyph.componentFromSelection"}));
@@ -573,11 +585,17 @@ fn drawn(glyph: &Glyph) -> Vec<Vec<String>> {
     glyph.layers.iter().map(on).collect()
 }
 
-/// Runs a clipboard command on n at the first master, as its menu row does.
-fn clip(t: &mut TestApp, id: &str, more: &Value) {
+/// Runs a clipboard command on n at the first master, as its menu row does, and gives the text for the clipboard, which the next
+/// frame hands to the system.
+fn clip(t: &mut TestApp, id: &str, more: &Value) -> String {
     let mut params = json!({"glyph": "n", "layer": "m01"});
     params.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
-    run(t, CommandRef::with_params(id.to_string(), params));
+    t.app.clipboard.out = None;
+    t.app.sent.push(Msg::Run(CommandRef::with_params(id.to_string(), params)));
+    t.app.drain();
+    let out = t.app.clipboard.out.clone().unwrap_or_default();
+    t.frames(3);
+    out
 }
 
 /// Cut takes from every master and Paste gives each its own back, whatever was cut and whether Edit All Masters is on or off. Each is
@@ -590,11 +608,10 @@ fn cut_and_paste_leave_every_master_as_it_was() {
             let mut t = opened();
             t.ok("engine.execute", json!({"command": "edit.toggleMatchWhenEditing", "params": {"on": on}}));
             let (before, began) = (n(&t), steps(&t));
-            clip(&mut t, "edit.cut", cut);
+            let text = clip(&mut t, "edit.cut", cut);
             let less = n(&t);
             assert_eq!(changed(&before, &less), ["m01", "m02", "m03"], "{cut}, the switch {on}: {}", t.app.status);
             assert_eq!((said(&mut t), steps(&t)), (json!("Cut in 3 masters"), began + 1), "{cut}, the switch {on}");
-            let text = t.app.clipboard.out.clone().expect("the cut reached the clipboard");
             clip(&mut t, "edit.paste", &json!({"text": text, "holes": true}));
             assert_eq!(drawn(&n(&t)), drawn(&before), "{cut}, the switch {on}: {}", t.app.status);
             assert_eq!((said(&mut t), steps(&t)), (json!("Pasted in 3 masters"), began + 2), "{cut}, the switch {on}");
@@ -612,11 +629,16 @@ fn cut_and_paste_leave_every_master_as_it_was() {
 fn a_paste_draws_nothing_in_a_master_that_was_empty() {
     let mut t = opened();
     t.ok("engine.execute", json!({"command": "edit.toggleMatchWhenEditing", "params": {"on": true}}));
-    t.app.session.edit("empty", |font| Ok(font.glyph_mut("n")?.layers[2].shapes.clear())).unwrap();
+    t.app
+        .session
+        .edit("empty", |font| {
+            font.glyph_mut("n")?.layers[2].shapes.clear();
+            Ok(())
+        })
+        .unwrap();
     t.frames(2);
     let before = n(&t);
-    clip(&mut t, "edit.cut", &json!({"shapes": [0, 1, 2]}));
-    let text = t.app.clipboard.out.clone().expect("the cut reached the clipboard");
+    let text = clip(&mut t, "edit.cut", &json!({"shapes": [0, 1, 2]}));
     clip(&mut t, "edit.paste", &json!({"text": text}));
     assert_eq!(drawn(&n(&t)), drawn(&before), "{}", t.app.status);
     assert_eq!(said(&mut t), "Pasted in 1 of 3 masters. The copy has nothing for Black.");
@@ -650,11 +672,12 @@ fn switch(t: &mut TestApp, on: bool) {
 }
 
 /// A cut that is kept to Regular copies from the other masters too, so a plain Paste brings nothing to one that had nothing, though it
-/// matches Regular once the part is gone.
+/// matches Regular once the part is gone. The path comes back after the component, so Black, where it stands before it, still
+/// doesn't match, and of the two masters that were left alone the message names that one.
 #[test]
 fn a_cut_in_one_master_brings_nothing_to_the_others() {
     for on in [false, true] {
-        for (all, lacks) in [(true, "Black"), (false, "Bold")] {
+        for (all, why) in [(true, "The copy has nothing for Black."), (false, "Black doesn’t match.")] {
             let mut t = opened();
             switch(&mut t, on);
             let cut = if all {
@@ -665,12 +688,11 @@ fn a_cut_in_one_master_brings_nothing_to_the_others() {
                 json!({"shapes": [1], "matchLayers": false})
             };
             let before = n(&t);
-            clip(&mut t, "edit.cut", &cut);
-            assert_eq!(changed(&before, &n(&t)), ["m01"], "{lacks}, the switch {on}");
-            let text = t.app.clipboard.out.clone().expect("the cut reached the clipboard");
+            let text = clip(&mut t, "edit.cut", &cut);
+            assert_eq!(changed(&before, &n(&t)), ["m01"], "{cut}, the switch {on}");
             clip(&mut t, "edit.paste", &json!({"text": text}));
-            assert_eq!(drawn(&n(&t)), drawn(&before), "{lacks}, the switch {on}: {}", t.app.status);
-            assert_eq!(said(&mut t), format!("Pasted in 1 of 3 masters. The copy has nothing for {lacks}."), "the switch {on}");
+            assert_eq!(drawn(&n(&t)), drawn(&before), "{cut}, the switch {on}: {}", t.app.status);
+            assert_eq!(said(&mut t), format!("Pasted in 1 of 3 masters. {why}"), "{cut}, the switch {on}");
         }
     }
 }
@@ -692,8 +714,7 @@ fn in_another_glyph_the_switch_fills_the_masters_that_match() {
         switch(&mut t, on);
         clear(&mut t, "n", 2);
         clear(&mut t, "H", first);
-        clip(&mut t, "edit.copy", &json!({"shapes": [1]}));
-        let text = t.app.clipboard.out.clone().expect("the copy reached the clipboard");
+        let text = clip(&mut t, "edit.copy", &json!({"shapes": [1]}));
         let big = |t: &TestApp| Arc::clone(t.app.session.font().unwrap().glyph("H").unwrap());
         let before = big(&t);
         run(&mut t, CommandRef::with_params("edit.paste", json!({"glyph": "H", "layer": "m01", "text": text})));
@@ -726,8 +747,7 @@ fn a_filled_master_keeps_its_anchor() {
         };
         t.app.session.edit("anchors", edit).unwrap();
         t.frames(2);
-        clip(&mut t, "edit.copy", &parts);
-        let text = t.app.clipboard.out.clone().expect("the copy reached the clipboard");
+        let text = clip(&mut t, "edit.copy", &parts);
         run(&mut t, CommandRef::with_params("edit.paste", json!({"glyph": "H", "layer": "m01", "text": text})));
         let big = Arc::clone(t.app.session.font().unwrap().glyph("H").unwrap());
         assert_eq!(big.layers[2].anchors, [Anchor::new("top", 11.0, 602.0)], "{parts}");
@@ -749,8 +769,7 @@ fn a_paste_of_what_is_there_says_that_nothing_changed() {
     };
     t.app.session.edit("anchors", edit).unwrap();
     t.frames(2);
-    clip(&mut t, "edit.copy", &json!({"anchors": ["top"]}));
-    let text = t.app.clipboard.out.clone().expect("the copy reached the clipboard");
+    let text = clip(&mut t, "edit.copy", &json!({"anchors": ["top"]}));
     let big = |t: &TestApp| Arc::clone(t.app.session.font().unwrap().glyph("H").unwrap());
     let before = big(&t);
     run(&mut t, CommandRef::with_params("edit.paste", json!({"glyph": "H", "layer": "m03", "text": text})));
@@ -767,8 +786,7 @@ fn a_paste_goes_by_the_switch_as_it_is() {
     {
         let mut t = opened();
         clear(&mut t, "n", 2);
-        clip(&mut t, "edit.copy", &json!({"shapes": [1]}));
-        let text = t.app.clipboard.out.clone().expect("the copy reached the clipboard");
+        let text = clip(&mut t, "edit.copy", &json!({"shapes": [1]}));
         switch(&mut t, on);
         run(&mut t, CommandRef::with_params("edit.paste", json!({"glyph": "H", "layer": "m01", "text": text, "fillOthers": !on})));
         assert_eq!(said(&mut t), words);
@@ -859,8 +877,7 @@ fn a_paste_in_one_master_offers_the_others_only_what_the_copy_has() {
         if !has {
             without_the_second(&mut t, &[1, 2]);
         }
-        clip(&mut t, "edit.copy", &json!({"shapes": [1]}));
-        let text = t.app.clipboard.out.clone().expect("the copy reached the clipboard");
+        let text = clip(&mut t, "edit.copy", &json!({"shapes": [1]}));
         if !has {
             // Now all of them match.
             without_the_second(&mut t, &[0]);
@@ -880,8 +897,7 @@ fn the_offer_after_a_paste_in_one_master_knows_the_open_fonts() {
         let mut t = opened();
         switch(&mut t, true);
         without_the_second(&mut t, &[1, 2]);
-        clip(&mut t, "edit.copy", &json!({"shapes": [1]}));
-        let text = t.app.clipboard.out.clone().expect("the copy reached the clipboard");
+        let text = clip(&mut t, "edit.copy", &json!({"shapes": [1]}));
         if elsewhere {
             let font = t.app.session.font().unwrap().clone();
             t.app.session.add_document(font, None).unwrap();
@@ -902,8 +918,7 @@ fn the_offer_after_a_paste_in_one_master_knows_the_open_fonts() {
 fn a_paste_that_changes_another_master_only_says_so() {
     let mut t = opened();
     let before = n(&t);
-    clip(&mut t, "edit.copy", &json!({"anchors": ["top"]}));
-    let text = t.app.clipboard.out.clone().expect("the copy reached the clipboard");
+    let text = clip(&mut t, "edit.copy", &json!({"anchors": ["top"]}));
     t.app.session.execute("edit.delete", &json!({"glyph": "n", "layer": "m02", "anchors": ["top"]})).unwrap();
     clip(&mut t, "edit.paste", &json!({"text": text}));
     assert_eq!(drawn(&n(&t)), drawn(&before), "{}", t.app.status);
@@ -915,8 +930,7 @@ fn a_paste_that_changes_another_master_only_says_so() {
 #[test]
 fn a_paste_goes_by_what_was_copied() {
     let mut t = opened();
-    clip(&mut t, "edit.copy", &json!({"shapes": [1]}));
-    let own = t.app.clipboard.out.clone().expect("the copy reached the clipboard");
+    let own = clip(&mut t, "edit.copy", &json!({"shapes": [1]}));
     let kept = json!({"text": own, "matchLayers": false});
     let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 50 50"><path d="M0 0H50V50H0Z"/></svg>"#;
     let last = |t: &TestApp| -> Vec<String> { n(t).layers.iter().map(|layer| format!("{:?}", layer.shapes.last())).collect() };
@@ -947,8 +961,7 @@ fn cut_and_paste_in_one_master_only() {
     assert_eq!(changed(&before, &n(&t)), ["m01"], "{}", t.app.status);
     run(&mut t, CommandRef::new("edit.undo"));
 
-    clip(&mut t, "edit.copy", &json!({"shapes": [1]}));
-    let text = t.app.clipboard.out.clone().unwrap();
+    let text = clip(&mut t, "edit.copy", &json!({"shapes": [1]}));
     for all in [false, true] {
         if all {
             assert!(crate::app::clipboard::fired(&mut t.app, CommandRef::new("edit.paste")).is_none());
@@ -993,8 +1006,7 @@ fn copy_with_nothing_selected_is_for_the_whole_glyph() {
     t.app.tools.selection = Selection::new();
     assert_eq!(read(&fire(&mut t, "edit.cut"))["format"], "glyphcraft-clipboard");
     run(&mut t, CommandRef::new("edit.undo"));
-    clip(&mut t, "edit.copy", &json!({}));
-    assert_eq!(read(t.app.clipboard.out.as_deref().unwrap())["format"], "glyphcraft-clipboard");
+    assert_eq!(read(&clip(&mut t, "edit.copy", &json!({})))["format"], "glyphcraft-clipboard");
 }
 
 /// A glyph copied whole, in Edit or in Glyphs, brings its drawing to the glyph open in Edit, by the rules of every copy; in one
@@ -1010,7 +1022,8 @@ fn a_whole_glyph_pastes_by_where_the_paste_is_made() {
     let cases: [(bool, bool, &[&str], &str); 3] = [
         (true, false, &["m01", "m02", "m03"], "Pasted in 3 masters. Black got the same drawing as Regular."),
         (false, false, &["m01", "m02"], "Pasted in 2 of 3 masters. The copy has nothing for Black."),
-        (true, true, &["m01"], "Pasted in Regular only. Medium is unavailable."),
+        // The others are empty, so that Medium is calculated without them.
+        (true, true, &["m01"], "Pasted in Regular only"),
     ];
     for text in [&from_edit, &from_glyphs] {
         for (on, only, masters, words) in cases {

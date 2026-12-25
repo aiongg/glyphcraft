@@ -38,7 +38,7 @@ const MAX_MASTER_IDS: usize = 1_000;
 /// designspace is built from the first font asked about, on the first call: keep one only while
 /// the font's axes, masters and info stay.
 #[derive(Default)]
-pub(crate) struct KeyInterp {
+pub struct KeyInterp {
     designspace: OnceCell<std::result::Result<Designspace, String>>,
 }
 

@@ -2,11 +2,15 @@
 //! at the left with a search field above it, the shown section at the right, Cancel and OK below. The window without
 //! places keeps its own (`dialogs/settings.rs`); both read and write the same settings.
 //!
+//! craft pads the title row and the body alike, by its roomy padding; the lines of the window go from edge to edge, so
+//! the body takes the margin back and draws the line under the title itself.
+//!
 //! A change acts at once. OK keeps the changes; Cancel, Escape and the close box put the settings back as they were when
 //! the window opened (`app.settings {cancel: true}`). Escape in a field leaves the field first, and during a drag it gives up
-//! the drag. A row whose value differs from its default has Reset beside it, but for the two sets of themes, where one picks
-//! another; the sign beside the section's title resets the section, the themes too. Below [`NARROW`] points the list is a
-//! field at the top.
+//! the drag. In the search field Escape empties the field, and in an empty one it cancels; Down and Enter go to the first
+//! thing found. A control that gets the keyboard scrolls into view. A row whose value differs from its default has Reset
+//! beside it, but for the two sets of themes, where one picks another; the sign beside the section's title resets the
+//! section, the themes too. Below [`NARROW`] points the list is a field at the top.
 //!
 //! | Module | Holds |
 //! |---|---|
@@ -21,6 +25,7 @@
 pub mod canvas;
 pub mod lists;
 pub mod model;
+pub mod other;
 pub mod page;
 pub mod rows;
 pub mod table;
@@ -36,13 +41,15 @@ use craft::ui::dialog::{Dialog, DialogHost, DialogId, DialogResult, DialogStack,
 use craft::ui::runtime::env::Env;
 use craft::ui::runtime::keys;
 use craft::ui::runtime::overlay::{Backdrop, CloseReason};
-use egui::{Align2, Layout, Rect, Role, ScrollArea, Sense, Ui, Vec2, WidgetInfo, pos2, vec2};
+use egui::{Align2, Key, Layout, Rect, Role, ScrollArea, Sense, Ui, Vec2, WidgetInfo, pos2, vec2};
 use serde_json::{Value, json};
 
 use self::model::Model;
 use self::table::Page;
 use self::words::PrefsWords;
+use super::languages::LanguagesWords;
 use super::windows;
+use super::word_lists::WordListsWords;
 use crate::app::suite::Suite;
 use crate::app::{GlyphCraftApp, Msg};
 use crate::places::kit::panel::{self, Button, Choice, DialogPress, List, Text};
@@ -51,6 +58,13 @@ use crate::places::tokens::{Look, bold, font, part};
 
 /// The size the window opens at.
 const SIZE: Vec2 = vec2(760.0, 620.0);
+/// The least size of the window: a list still shows rows.
+const LEAST: Vec2 = vec2(360.0, 400.0);
+/// More than craft's title row and pads take of [`SIZE`].
+const HEAD: f32 = 80.0;
+/// The room at the two sides of a section, from the line of the list and to the edge of the window.
+const PAGE_START: f32 = 20.0;
+const PAGE_END: f32 = part::L;
 /// The width of the list of sections.
 const LIST: f32 = 184.0;
 /// Narrower than this the list is a field at the top.
@@ -75,6 +89,14 @@ pub enum Asked {
 pub struct Local {
     /// What is typed into the search field.
     pub find: String,
+    /// The search field had the keyboard in the pass before.
+    pub find_held: bool,
+    /// The search field asks for the keyboard until it has it.
+    pub take_find: bool,
+    /// Down or Enter in the search field: after this pass the keyboard goes to the first thing found.
+    pub to_found: Option<u64>,
+    /// Escape in the empty search field: the window closes as for Cancel.
+    pub cancel: bool,
     /// The pictures of the themes.
     pub tiles: theme::Tiles,
     /// The text field of the Extensions section's Add.
@@ -168,19 +190,40 @@ impl StackDialog for PrefsDialog {
         }
         let w = Env::of(ui).words::<PrefsWords>();
         let title = if cfg!(target_os = "macos") { w.title.clone() } else { w.title_pc.clone() };
-        let dialog = Dialog::new(title).id_salt("glyphcraft.prefs").opened(Bind::given(true)).title_rule(true).backdrop(Backdrop::None);
-        let dialog = dialog.escape_leaves_fields(true);
+        let dialog = Dialog::new(title).id_salt("glyphcraft.prefs").opened(Bind::given(true)).roomy(true).title_rule(false);
+        let dialog = dialog.backdrop(Backdrop::None).escape_leaves_fields(true);
+        let margin = Env::of(ui).tokens.space.pad.roomy;
         let PrefsDialog { model, local, outbox, asked, .. } = self;
         let mut press = None;
         // An Escape during a drag is the drag's, also where craft hands it to the dialog.
         let dragged = rows::drags(local.drag.as_ref());
-        let shown = windows::listing(ui, "settings", SIZE)(dialog).show(ui, |ui, _| {
+        // A scrolling body gets a room taller than the window, with the foot below what shows: the parts that can be
+        // long scroll by themselves.
+        let dialog = windows::listing(ui, "settings", SIZE)(dialog).overlay(|overlay| overlay.body_scroll(false).min_size(LEAST));
+        let shown = dialog.show(ui, |ui, cx| {
             ui.spacing_mut().item_spacing = Vec2::ZERO;
             if !ui.is_sizing_pass() && !keys::escape_places(ui.ctx()).is_empty() {
                 give_up(ui, local, outbox);
             }
-            press = body(ui, model, local, &w, outbox, asked);
+            // What shows of the body with its bottom margin: down to the end of the dialog, and of the window.
+            let room = ui.available_rect_before_wrap();
+            let bottom = (cx.rect.bottom() + margin).min(ui.ctx().content_rect().bottom());
+            if ui.is_sizing_pass() || !bottom.is_finite() || bottom <= room.top() {
+                press = body(ui, model, local, &w, outbox, asked);
+                return;
+            }
+            // craft clips at the margin that the window takes back.
+            let mut clip = ui.clip_rect();
+            clip.min.x -= margin;
+            clip.max += Vec2::splat(margin);
+            ui.set_clip_rect(clip);
+            ui.allocate_rect(Rect::from_min_max(room.min, pos2(room.right(), (bottom - margin).max(room.top()))), Sense::hover());
+            let whole = Rect::from_min_max(pos2(room.left() - margin, room.top()), pos2(room.right() + margin, bottom));
+            press = kit::part(ui, whole, "prefs.room", Layout::top_down(egui::Align::Min), |ui| body(ui, model, local, &w, outbox, asked));
         });
+        if std::mem::take(&mut local.cancel) {
+            return Some(DialogResult::Cancel);
+        }
         match shown.output.closed {
             Some(CloseReason::Escape) if dragged => give_up(ui, local, outbox),
             Some(_) => return Some(DialogResult::Cancel),
@@ -206,7 +249,7 @@ pub fn body(ui: &mut Ui, model: &Model, local: &mut Local, w: &PrefsWords, sent:
     let look = Look::of(ui);
     let mut room = ui.available_rect_before_wrap();
     if !room.is_finite() || ui.is_sizing_pass() {
-        room = Rect::from_min_size(room.min, SIZE);
+        room = Rect::from_min_size(room.min, vec2(SIZE.x, SIZE.y - HEAD));
         ui.allocate_rect(room, Sense::hover());
         return None;
     }
@@ -217,7 +260,7 @@ pub fn body(ui: &mut Ui, model: &Model, local: &mut Local, w: &PrefsWords, sent:
     let above = Rect::from_min_max(logical.min, pos2(logical.right(), foot.top()));
     let narrow = room.width() < NARROW;
     let (list, content) = if narrow {
-        let top = Rect::from_min_size(above.min, vec2(above.width(), 2.0 * (part::field() + part::S) + part::S));
+        let top = Rect::from_min_size(above.min, vec2(above.width(), 2.0 * part::field() + 2.0 * part::M + part::S));
         (top, Rect::from_min_max(pos2(above.left(), top.bottom()), above.max))
     } else {
         let list = Rect::from_min_size(above.min, vec2(LIST, above.height()));
@@ -228,6 +271,7 @@ pub fn body(ui: &mut Ui, model: &Model, local: &mut Local, w: &PrefsWords, sent:
     kit::part(ui, way.rect(content), "prefs.page", Layout::top_down(egui::Align::Min), |ui| {
         content_of(ui, model, local, w, sent, asked);
     });
+    ui.painter().hline(room.x_range(), room.top() + 0.5, look.rule());
     let mut press = None;
     kit::part(ui, foot, "prefs.foot", Layout::top_down(egui::Align::Min), |ui| {
         press = panel::dialog_foot(ui, None, Button::new(w.cancel.as_str()), Button::new(w.ok.as_str()));
@@ -242,10 +286,10 @@ pub fn body(ui: &mut Ui, model: &Model, local: &mut Local, w: &PrefsWords, sent:
 /// The search field and the list of sections; in a narrow window a field to pick a section.
 fn sections(ui: &mut Ui, model: &Model, local: &mut Local, w: &PrefsWords, narrow: bool, sent: &mut Vec<Msg>) {
     let look = Look::of(ui);
-    let pad = part::M;
-    let at = ui.allocate_space(vec2(ui.available_width(), part::field() + part::S + part::S)).1;
+    let pad = part::L;
+    let at = ui.allocate_space(vec2(ui.available_width(), part::field() + 2.0 * part::M)).1;
     let field = Rect::from_center_size(at.center(), vec2((at.width() - 2.0 * pad).max(1.0), part::field()));
-    let _ = Text::new(w.find.as_str(), None).icon(Icon::Find).placeholder(w.find.as_str()).limit(MAX_FIND).live(ui, field, &mut local.find);
+    search(ui, field, local, w);
     if narrow {
         let at = ui.allocate_space(vec2(ui.available_width(), part::field() + part::S)).1;
         let field = Rect::from_center_size(at.center(), vec2((at.width() - 2.0 * pad).max(1.0), part::field()));
@@ -257,7 +301,7 @@ fn sections(ui: &mut Ui, model: &Model, local: &mut Local, w: &PrefsWords, narro
         }
         return;
     }
-    ScrollArea::vertical().id_salt("prefs.sections").auto_shrink([false, false]).show(ui, |ui| {
+    ScrollArea::vertical().id_salt(kit::scroll_id(ui, "prefs.sections")).auto_shrink([false, false]).show(ui, |ui| {
         ui.spacing_mut().item_spacing = Vec2::ZERO;
         for page in Page::ALL {
             if page.starts_group() {
@@ -285,57 +329,121 @@ fn sections(ui: &mut Ui, model: &Model, local: &mut Local, w: &PrefsWords, narro
                 sent.push(pick(page));
             }
         }
+        rows::follow_focus(ui);
     });
+}
+
+/// The search field, with its own Escape, Down and Enter.
+fn search(ui: &mut Ui, at: Rect, local: &mut Local, w: &PrefsWords) {
+    let (held, empty) = (local.find_held, local.find.is_empty());
+    let text = Text::new(w.find.as_str(), None).icon(Icon::Find).placeholder(w.find.as_str()).limit(MAX_FIND);
+    let typed = text.take(local.take_find).live(ui, at, &mut local.find);
+    local.find_held = typed.has_focus;
+    local.take_find &= !typed.has_focus;
+    if !held {
+        return;
+    }
+    if !keys::escape_places(ui.ctx()).is_empty() {
+        // The field puts back what it had when the keyboard came to it, which is not what Escape is for here.
+        local.find.clear();
+        local.cancel = empty;
+        local.take_find = !empty;
+        ui.ctx().request_repaint();
+    } else if !local.find.trim().is_empty() && ui.input(|i| i.key_pressed(Key::ArrowDown) || i.key_pressed(Key::Enter)) {
+        local.to_found = Some(ui.ctx().cumulative_pass_nr());
+        ui.ctx().request_repaint();
+    }
 }
 
 /// The title with its reset, and the section or the rows found.
 fn content_of(ui: &mut Ui, model: &Model, local: &mut Local, w: &PrefsWords, sent: &mut Vec<Msg>, asked: &mut Vec<Asked>) {
-    let look = Look::of(ui);
-    let pad = part::DIALOG_SIDE;
     let searching = !local.find.trim().is_empty();
-    let head = ui.allocate_space(vec2(ui.available_width(), rows::ROW + part::M)).1;
-    let inner = head.shrink2(vec2(pad, 0.0));
-    let way = Way::of(inner);
+    // A search has no section, so no title either.
     if !searching {
-        let at = way.pos(pos2(inner.left(), inner.center().y));
-        kit::say(ui, at, way.anchor(Align2::LEFT_CENTER), model.page.title(w), bold(part::TEXT), look.text);
-        if model.page.resettable() {
-            let side = rows::SLOT;
-            let button = Rect::from_center_size(pos2(inner.right() - side / 2.0, inner.center().y), vec2(side, side));
-            if panel::IconButton::new(Icon::Reset, w.reset_section.as_str()).show(ui, way.rect(button)).clicked() {
-                sent.extend(table::reset_page(model.page, &model.state));
-            }
-        }
+        title_row(ui, model, w, sent);
     }
     let shown = (!searching).then_some(model.page);
     let fresh = local.shown != shown;
     local.shown = shown;
-    let lists = !searching && matches!(model.page, Page::Keys | Page::SampleTexts | Page::WordLists | Page::Languages);
-    let mut scroll = ScrollArea::vertical().id_salt("prefs.body").auto_shrink([false, false]);
-    if fresh {
-        scroll = scroll.vertical_scroll_offset(0.0);
-    }
-    let room = ui.available_rect_before_wrap().shrink2(vec2(pad, 0.0));
-    if lists {
-        // They scroll their own parts.
+    let room = ui.available_rect_before_wrap();
+    if !searching && matches!(model.page, Page::SampleTexts | Page::WordLists | Page::Languages) {
+        // Their lines go from edge to edge, and they scroll their own parts.
         kit::part(ui, room, ("prefs.lists", model.page), Layout::top_down(egui::Align::Min), |ui| {
             page::show(ui, model, local, w, sent, asked);
         });
         return;
     }
-    kit::part(ui, ui.available_rect_before_wrap(), "prefs.scrolled", Layout::top_down(egui::Align::Min), |ui| {
+    let (left, right) = if Way::of(room).turns() { (PAGE_END, PAGE_START) } else { (PAGE_START, PAGE_END) };
+    if !searching && model.page == Page::Keys {
+        let at = Rect::from_min_max(pos2(room.left() + left, room.top()), pos2(room.right() - right, room.bottom()));
+        kit::part(ui, at, "prefs.shortcuts", Layout::top_down(egui::Align::Min), |ui| {
+            page::show(ui, model, local, w, sent, asked);
+        });
+        return;
+    }
+    let mut scroll = ScrollArea::vertical().id_salt(kit::scroll_id(ui, "prefs.body")).auto_shrink([false, false]);
+    if fresh {
+        scroll = scroll.vertical_scroll_offset(0.0);
+    }
+    kit::part(ui, room, "prefs.scrolled", Layout::top_down(egui::Align::Min), |ui| {
         scroll.show(ui, |ui| {
-            let wide = (ui.available_width() - 2.0 * pad).max(1.0);
-            let top = ui.cursor().top();
-            let left = ui.max_rect().left() + pad;
-            let at = Rect::from_min_size(pos2(left, top), vec2(wide, f32::INFINITY));
+            let wide = (ui.available_width() - left - right).max(1.0);
+            let at = Rect::from_min_size(pos2(ui.max_rect().left() + left, ui.cursor().top()), vec2(wide, f32::INFINITY));
             let mut child = ui.new_child(egui::UiBuilder::new().max_rect(at).layout(Layout::top_down(egui::Align::Min)));
             child.spacing_mut().item_spacing = Vec2::ZERO;
+            // The controls of the page are those that come after the ones there are now.
+            let before = child.memory(|m| m.focus_candidates().len());
             page::show(&mut child, model, local, w, sent, asked);
+            if local.to_found.is_some_and(|asked| child.ctx().cumulative_pass_nr() > asked) {
+                local.to_found = None;
+                if let Some(first) = child.memory(|m| m.focus_candidates().get(before).map(|c| c.id)) {
+                    child.memory_mut(|m| m.request_focus(first));
+                    child.ctx().request_repaint();
+                }
+            }
             let used = child.min_rect().height() + part::L;
             ui.allocate_space(vec2(ui.available_width(), used));
+            rows::follow_focus(ui);
         });
     });
+}
+
+/// The name of the shown section, the "i" that says what its list is for, and Reset for the section, which is off until
+/// one of its values differs from its default.
+fn title_row(ui: &mut Ui, model: &Model, w: &PrefsWords, sent: &mut Vec<Msg>) {
+    let look = Look::of(ui);
+    let head = ui.allocate_space(vec2(ui.available_width(), rows::ROW + part::M)).1;
+    let outer = Way::of(head);
+    let inner = outer.rect(Rect::from_min_max(pos2(head.left() + PAGE_START, head.top()), pos2(head.right() - PAGE_END, head.bottom())));
+    let way = Way::of(inner);
+    let at = way.pos(pos2(inner.left(), inner.center().y));
+    let title = kit::say(ui, at, way.anchor(Align2::LEFT_CENTER), model.page.title(w), bold(part::TEXT), look.text);
+    let help = match model.page {
+        Page::WordLists => Some(Env::of(ui).words::<WordListsWords>().note.as_str().to_string()),
+        Page::Languages => Some(Env::of(ui).words::<LanguagesWords>().note.as_str().to_string()),
+        _ => None,
+    };
+    if let Some(help) = help {
+        let x = if way.turns() { title.left() - 14.0 } else { title.right() + 14.0 };
+        let at = Rect::from_center_size(pos2(x, inner.center().y), vec2(16.0, 16.0));
+        let response = ui.interact(at, ui.scope_id().with("prefs.about"), Sense::hover());
+        response.widget_info(|| WidgetInfo::labeled(Role::Label, true, &help));
+        kit::icon::paint(ui.painter(), at, Icon::Info, 16.0, look.quiet);
+        response.on_hover_text(help);
+    }
+    if model.page.resettable() {
+        let differs = match model.page {
+            Page::Keys => model.own_shortcuts,
+            page => table::page_differs(page, &model.state),
+        };
+        let side = rows::SLOT;
+        let at = way.rect(Rect::from_center_size(pos2(inner.right() - side / 2.0, inner.center().y), vec2(side, side)));
+        let button = panel::IconButton::new(Icon::Reset, w.reset_section.as_str());
+        let button = if differs { button } else { button.off(true).quiet() };
+        if button.show(ui, at).clicked() {
+            sent.extend(table::reset_page(model.page, &model.state));
+        }
+    }
 }
 
 /// Opens the window while the app asks for it, refreshes it, posts what the person did and closes it when the app
@@ -364,6 +472,7 @@ pub fn run(host: &mut DialogHost, app: &mut GlyphCraftApp) {
             }
             None if super::queued(app, "app.settings") => {}
             None => {
+                app.view.settings.lost_shortcut.clear();
                 let mut dialog = PrefsDialog::new(Model::of(app));
                 dialog.sync(app);
                 host.open(dialog);

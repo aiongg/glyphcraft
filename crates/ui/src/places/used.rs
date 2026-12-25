@@ -39,7 +39,7 @@ use craft::ui::runtime::focus::focus_in_run;
 use craft::ui::runtime::keys;
 use craft::ui::runtime::overlay;
 use craft::ui::runtime::windows::WindowHost;
-use egui::{Context, Event, Id, Key, Order, Pos2, Rect, Ui, ViewportId};
+use egui::{Context, Event, Id, Key, Order, Pos2, Rect, Ui, ViewportId, ViewportIdMap};
 
 use super::kit;
 use crate::dialogs::windows::modal_open;
@@ -175,6 +175,18 @@ struct Used {
     walked: bool,
     /// A key that goes from control to control came in the pass before: some move the keyboard within the pass.
     steps: bool,
+    /// The same of the windows of floating panels, each with a keyboard of its own.
+    windows: ViewportIdMap<There>,
+}
+
+/// The keyboard in the window of a floating panel.
+#[derive(Clone, Copy, Default)]
+struct There {
+    focus: Option<Id>,
+    /// The person went to `focus` with keys.
+    walked: bool,
+    /// The last pass of the window in which a key came that goes from control to control.
+    steps: Option<u64>,
 }
 
 /// The keys of a pass that move the keyboard.
@@ -419,6 +431,8 @@ pub fn middle(ctx: &Context) {
     with(ctx, |used| {
         used.turn_to(None);
         (used.asks, used.walked) = (ASKS, false);
+        // From here on a key in those windows goes on from what was done on the canvas.
+        used.windows.values_mut().for_each(|there| there.walked = false);
     });
 }
 
@@ -426,6 +440,26 @@ pub fn middle(ctx: &Context) {
 pub fn walked(ctx: &Context) -> bool {
     let focused = ctx.memory(|m| m.focused());
     with(ctx, |used| used.walked && used.focus == focused)
+}
+
+/// [`walked`] for the window of a floating panel, the one that runs. Call it in each of its passes, once a panel is drawn.
+pub fn walked_there(ctx: &Context) -> bool {
+    let (window, pass, focused) = (ctx.viewport_id(), ctx.cumulative_pass_nr(), ctx.memory(|m| m.focused()));
+    let (steps, pressed) = (Steps::of(ctx).any, ctx.input(|i| i.pointer.any_pressed()));
+    with(ctx, |used| {
+        let there = used.windows.entry(window).or_default();
+        if steps {
+            there.steps = Some(pass);
+        }
+        let stepped = there.steps.is_some_and(|at| pass.saturating_sub(at) <= 1);
+        if pressed {
+            there.walked = false;
+        } else if there.focus != focused {
+            there.walked = focused.is_some() && (stepped || there.walked);
+        }
+        there.focus = focused;
+        there.walked
+    })
 }
 
 /// A panel opens or closes beside the canvas, by a command or with a press on its icon. That is no use of the panel: while

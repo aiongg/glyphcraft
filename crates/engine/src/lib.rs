@@ -36,6 +36,7 @@ pub mod dialog;
 pub mod edit_tabs;
 pub mod events;
 pub(crate) mod export_steps;
+pub use cmd::metrics_keys::KeyInterp;
 pub use export_steps::filtered_master;
 pub mod extension_index;
 pub mod extension_sync;

@@ -271,14 +271,14 @@ observe = [
 
 [[command]]
 id = "glyph.newGlyph"
-label = "New Glyph"
+label = "New Glyph…"
 menu = ["Glyph"]
 shortcut = "Cmd+Alt+Shift+N"
 kind = "engine"
 params = "{name?: string, unicodes?: [hex | number], width?: number}"
 area = "font-view"
 milestone = "M4"
-summary = "Adds one empty glyph called newGlyph. The plus button at the bottom left of Font View runs the same command. The source does not say what name is used when newGlyph already exists."
+summary = "Adds one empty glyph, called newGlyph when no name is given; in the window with places a dialog asks for a name, a character or a code first. The plus button at the bottom left of Font View runs the same command. The source does not say what name is used when newGlyph already exists."
 ref = "Font View › Adding New Glyphs › Adding a Single Glyph"
 status = "handbook"
 notes = "The tutorial \"Adding glyphs to your font\" (glyphsapp.com/learn) adds that the new glyph's name is selected for typing, and that a typed legacy name or character becomes the nice name on Return; the shell's inline rename runs glyph.rename. Documented, not yet observed."

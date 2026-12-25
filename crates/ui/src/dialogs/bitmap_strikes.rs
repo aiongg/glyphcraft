@@ -11,6 +11,7 @@ use glyphcraft_engine::model::strike::{BitmapStrike, valid_depth};
 use serde_json::{Map, Value, json};
 
 use super::fields::Field;
+use super::layers::short_choice;
 use super::spec::{DialogSpec, Fields, Shaped, Tab};
 
 const SET: &str = "bitmap.setStrikes";
@@ -100,7 +101,7 @@ fn set_fields(session: &Session) -> Vec<Field> {
         default: json!(first),
         ..Field::text("add", "Add Sizes", MAX_SIZES_TEXT, "The sizes to add, in pixels per em, separated by commas")
     });
-    fields.push(Field::choice(
+    fields.push(short_choice(
         "depth",
         "Pixels",
         &[("1", "Black and White"), ("2", "4 Grays"), ("4", "16 Grays"), ("8", "256 Grays")],

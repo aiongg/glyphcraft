@@ -421,7 +421,7 @@ fn escape_in_a_long_text_stores_what_was_typed() {
         assert!(given().is_empty(), "{stored:?}: nothing was typed");
         fixture.click(&field).key(Key::A, Modifiers::COMMAND).type_text("# one").settle();
         fixture.key(Key::Escape, Modifiers::NONE).settle();
-        assert_eq!(given(), [stored.clone()]);
+        assert_eq!(given(), std::slice::from_ref(&stored));
         assert!(fixture.focused_stop().is_none(), "{stored:?}: Escape leaves the field");
     }
 }

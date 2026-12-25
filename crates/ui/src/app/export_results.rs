@@ -9,12 +9,13 @@
 use std::path::PathBuf;
 
 use craft::ui::runtime::commands::CommandRef;
-use glyphcraft_engine::{DocState, EngineError};
+use glyphcraft_engine::{DocState, EngineError, file_access};
 use serde_json::{Map, Value, json};
 
 use super::notices::{Told, counted, of_command};
 use super::tongue::Tongue;
 use super::{GlyphCraftApp, Msg};
+use crate::control::as_told;
 use crate::shell::commands::{Module, UiCommand};
 use crate::shell::font_info_tabs::EntryKey;
 use crate::shell::params;
@@ -120,6 +121,8 @@ pub struct ExportResults {
     pub open: bool,
     /// Tells one export's rows from the next one's.
     pub serial: u64,
+    /// The person's export, not one a request pressed the buttons of: its texts are not for requests confined to folders.
+    persons: bool,
 }
 
 impl ExportResults {
@@ -295,6 +298,7 @@ fn keep(app: &mut GlyphCraftApp, id: &str, rows: Vec<Row>) {
     let results = &mut app.view.export_results;
     results.serial = results.serial.saturating_add(1);
     results.title = label(id).to_string();
+    results.persons = file_access::current().is_none();
     results.open = rows.iter().any(|r| r.group != Group::File);
     results.rows = rows;
     app.view_changed();
@@ -380,6 +384,10 @@ fn character(code: &str, line: usize, column: usize) -> usize {
 
 /// Shows what row `at` is about.
 fn reveal(app: &mut GlyphCraftApp, at: usize) -> Result<(), String> {
+    // What becomes of it would tell a request what the row hides from it ([`inspect`]).
+    if app.view.export_results.persons && file_access::current().is_some() {
+        return Err("these are the results of an export of the person's: a request confined to folders cannot reveal them".into());
+    }
     let row = app.view.export_results.rows.get(at).ok_or_else(|| format!("the export results have no row {at}"))?;
     let target = row.target.clone().ok_or("this row names no glyph, feature code or file")?;
     let run = |app: &mut GlyphCraftApp, id: &str, params: Value| app.apply_msg(GlyphCraftApp::route(CommandRef::with_params(id, params)));
@@ -440,7 +448,10 @@ pub fn inspect(app: &GlyphCraftApp, out: &mut Map<String, Value>) {
     let rows: Vec<Value> = results
         .rows
         .iter()
-        .map(|r| json!({ "group": r.group.id(), "subject": r.subject, "text": r.text, "reveals": r.target.as_ref().map(Target::id) }))
+        .map(|r| {
+            let (subject, text) = (as_told(&r.subject, results.persons), as_told(&r.text, results.persons));
+            json!({ "group": r.group.id(), "subject": subject, "text": text, "reveals": r.target.as_ref().map(Target::id) })
+        })
         .collect();
     out.insert("exportResults".into(), json!({ "open": results.open, "title": results.title, "rows": rows }));
 }

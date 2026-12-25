@@ -60,10 +60,18 @@ fn reverse(layer: &str) -> Value {
 #[test]
 fn masters_that_match_change_and_the_others_are_named() {
     let same = |s: &mut Session| _ = s;
-    let empty = |s: &mut Session| s.edit("empty", |f| Ok(f.glyph_mut("n")?.layers[1].shapes.clear())).unwrap();
+    let empty = |s: &mut Session| {
+        s.edit("empty", |f| {
+            f.glyph_mut("n")?.layers[1].shapes.clear();
+            Ok(())
+        })
+        .unwrap()
+    };
     let more = |s: &mut Session| _ = s.execute("path.insertNode", &json!({"glyph": "n", "layer": "m02", "segment": [0, 1]})).unwrap();
     type Change = fn(&mut Session);
-    let cases: [(usize, Change, &[&str], &[(&str, &str)]); 4] = [
+    /// Masters, the change, the layers that change and those that are skipped with the reason.
+    type Case<'a> = (usize, Change, &'a [&'a str], &'a [(&'a str, &'a str)]);
+    let cases: [Case; 4] = [
         (1, same, &["m01"], &[]),
         (3, same, &["m01", "m02", "m03"], &[]),
         (3, empty, &["m01", "m03"], &[("m02", "empty")]),
@@ -787,7 +795,11 @@ fn a_counter_that_crosses_the_edge_in_one_master_still_matches() {
 #[test]
 fn anchors_are_not_set_where_nothing_is_drawn() {
     let mut s = font(3);
-    s.edit("no Master 3", |f| Ok(f.glyph_mut("n")?.layers.truncate(2))).unwrap();
+    s.edit("no Master 3", |f| {
+        f.glyph_mut("n")?.layers.truncate(2);
+        Ok(())
+    })
+    .unwrap();
     let (_, skipped, _) = every(&mut s, "glyph.setAnchors", json!({"glyphs": ["n"], "layer": "m01"}));
     assert_eq!(skipped, [("m03".to_string(), "empty".to_string())]);
     assert_eq!(n(&s).layers.len(), 2);

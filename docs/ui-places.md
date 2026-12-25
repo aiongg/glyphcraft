@@ -189,9 +189,11 @@ one comes back to the window.
     icon by a press or a command: the panel is not used yet. A field that is typed in, a menu, a dialog and a list with
     `kit::keep_keys` keep it. One who opens the panel with a key on its icon goes on in the panel.
   - Tab, F6 and the arrows use the part they lead to, as a press does. On a control reached in this way Delete never takes
-    anything of the drawing (`used::walked`).
+    anything of the drawing (`used::walked`, and `used::walked_there` in the window of a panel).
   - A key from the window of a panel has `Press::handed`: the canvas did not hear it, whatever has the keyboard in the main
     window. A place that reads keys of its own from the input takes these in `Place::key` and `Place::typed`.
+    `Press::control` says that a control in that window had the keyboard: an arrow does not move the drawing then.
+  - A control that reads keys itself takes them out of the input (`kit::take_keys`), so that nothing else acts on them too.
   - In a pane or panel the key deletes only the very thing the person picked there, while the panel shows it as selected. A
     pick is a `used::Thing`: everything that names what the pressed row stands for (the id of a master or a layer, a color
     with its palette; for several rows all of them). Say it with `used::picks(ui.ctx(), thing)` for a press on a row, once or

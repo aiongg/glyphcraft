@@ -23,6 +23,7 @@ use egui::{Response, Ui};
 use serde_json::{Map, Value, json};
 
 use crate::app::tongue::Tongue;
+use crate::places::kit::scroll_id;
 
 /// Most fields one dialog may have (a schema read from the engine is capped by it).
 pub const MAX_FIELDS: usize = 64;
@@ -544,7 +545,8 @@ impl Field {
             Kind::Choice { choices, labels } => {
                 let text = |i: usize, word: &str| Label::from(self.shown_choice(t, word, choice_label(labels, i, word)).into_owned());
                 let options = choices.iter().enumerate().map(|(i, word)| (word.clone(), text(i, word))).collect();
-                Param::new(self.key.clone(), label, ParamKind::choice(options, self.default.as_str().map(str::to_string)))
+                // The window of a dialog is low: a share of its height, craft's rule, is a row or two.
+                Param::new(self.key.clone(), label, ParamKind::choice(options, self.default.as_str().map(str::to_string))).lists_every_option()
             }
             Kind::Folder => Param::new(self.key.clone(), label, ParamKind::text("")).browse(PathKind::Folder),
             Kind::File { save: true, .. } => Param::new(self.key.clone(), label, ParamKind::text("")).browse(PathKind::SaveFile),
@@ -626,7 +628,7 @@ fn custom_row(ui: &mut Ui, fields: &mut DialogFields, cx: &mut CustomContext, fi
         Kind::List { rows, .. } => {
             // It scrolls by itself, so that what stands over it stays in view.
             let high = f32::from(LIST_ROWS) * ui.text_style_height(&egui::TextStyle::Body) * 1.25;
-            let scroll = egui::ScrollArea::vertical().id_salt(("glyphcraftDialogRows", field.key.as_str())).max_height(high);
+            let scroll = egui::ScrollArea::vertical().id_salt(scroll_id(ui, ("glyphcraftDialogRows", field.key.as_str()))).max_height(high);
             let lines: Vec<Cow<'_, str>> = rows.iter().map(|row| field.shown_choice(&t, row, row)).collect();
             return scroll.show(ui, |ui| Text::new(Label::from(lines.join("\n"))).show(ui)).inner;
         }

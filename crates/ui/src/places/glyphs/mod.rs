@@ -1140,6 +1140,7 @@ impl Place for Glyphs {
                 ui.ctx().request_repaint();
             }
         }
+        let before = Rc::clone(&self.known.own);
         if self.known.own_is_old(cx) || (rests && self.known.own_is_stale(cx)) {
             self.known.read_own(cx);
         }
@@ -1147,6 +1148,14 @@ impl Place for Glyphs {
             self.own_due -= 1;
             self.known.read_own(cx);
             ui.ctx().request_repaint();
+        }
+        // A set that got another name, or stands in a folder that did, goes on showing.
+        for set in std::iter::once(&mut self.show.set).chain(&mut self.show.also) {
+            if let Set::Own(path) = set
+                && let Some(now) = data::renamed(&before, &self.known.own, path)
+            {
+                *path = now;
+            }
         }
         if !self.known.has(&self.show.set) {
             self.show.set = Set::All;
@@ -1335,6 +1344,10 @@ impl Place for Glyphs {
         self.showed = false;
         if !self.lead.is_empty() {
             self.grid.reveal = Some(Arc::clone(&self.lead));
+        }
+        // Letters that came into the font from outside the places: `{"choose": [names]}` chooses them.
+        if let Some(names) = at.get("choose").and_then(Value::as_array) {
+            self.arrived = names.iter().filter_map(Value::as_str).map(Arc::from).collect();
         }
         // `{"add": true}` opens Add Glyphs, `"languages"` and `"sets"` at that tab of it.
         self.asked = at.get("add").is_some();

@@ -19,6 +19,9 @@ use crate::places::kit::panel::MenuRow;
 use crate::places::tokens::{part, size};
 use crate::shell::dock::{PanelId, PanelWords};
 
+/// Why a panel's icon has a dot, if it has one.
+pub type Dot = fn(&mut Edit, &Ui, &mut PlaceCx<'_>) -> Option<String>;
+
 /// A panel of Edit.
 #[derive(Clone, Copy)]
 pub struct PanelDef {
@@ -47,7 +50,7 @@ pub struct PanelDef {
     pub tabs: Option<fn(&mut Edit, &mut Ui)>,
     /// Why its icon has a dot, as the few words after its title in the tooltip ("2 findings"); `None` for no dot. Asked in
     /// every pass while the panel stands in a column of icons, whether it is open or not.
-    pub dot: Option<fn(&mut Edit, &Ui, &mut PlaceCx<'_>) -> Option<String>>,
+    pub dot: Option<Dot>,
 }
 
 /// Where a panel stands at first.

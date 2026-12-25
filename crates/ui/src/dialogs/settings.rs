@@ -29,7 +29,7 @@ use std::sync::LazyLock;
 
 use craft::ui::buttons::Button;
 use craft::ui::choice::{Checkbox, Segmented};
-use craft::ui::contract::{Bind, Entry, Gap, Props as _, Show as _, ShowContainer as _, Sizing};
+use craft::ui::contract::{Bind, Entry, Gap, Props as _, Show as _, ShowContainer as _};
 use craft::ui::dialog::{DialogHost, DialogId, DialogResult, DialogStack, PromptChoice, StackDialog, StandardPrompt, dialog_id};
 use craft::ui::display::{Shade, Text};
 use craft::ui::form::Field;
@@ -41,7 +41,6 @@ use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
 use craft::ui::runtime::overlay::Backdrop;
 use craft::ui::style::TypeRole;
-use craft::ui::text::TextField;
 use egui::{Ui, Vec2, vec2};
 use glyphcraft_engine::cmd::sharing::{self, ENABLE_SETTING};
 use glyphcraft_engine::settings::{SCREEN, SectionDef};
@@ -49,6 +48,7 @@ use serde_json::{Value, json};
 
 use super::extension_indexes;
 use super::languages::{self, LanguagesModel};
+use super::sample_strings;
 use super::settings_appearance::{self, AppearanceModel};
 use super::settings_look::LookGroup;
 use super::settings_rows::{self, Values, group, named, note, set};
@@ -343,9 +343,11 @@ fn sample_strings(ui: &mut Ui, model: &SettingsModel, sent: &mut Vec<Msg>, words
         }
         let can_remove = model.group < model.groups.len();
         if Button::new(words.remove_group.clone()).enabled(can_remove).show(ui).clicked() && can_remove {
+            sample_strings::forget_held(ui.ctx());
             sent.push(shell("settings.removeSampleStringGroup", json!({ "group": model.group })));
         }
         if Button::new(words.defaults.clone()).show(ui).clicked() {
+            sample_strings::forget_held(ui.ctx());
             sent.push(shell("settings.resetSampleStrings", json!({})));
         }
     });
@@ -360,13 +362,7 @@ fn sample_strings(ui: &mut Ui, model: &SettingsModel, sent: &mut Vec<Msg>, words
     if group != shown {
         sent.push(shell("app.settings", json!({ "group": group })));
     }
-    let Some(g) = model.groups.get(shown) else { return };
-    let text = g.strings.join("\n");
-    let lines = g.strings.len().clamp(4, 16);
-    if let Some(typed) = TextField::new(words.strings.clone(), Bind::given(text)).lines(lines).sizing(Sizing::FillWidth).show(ui).events.committed() {
-        let strings: Vec<&str> = typed.lines().filter(|l| !l.is_empty()).collect();
-        sent.push(shell("settings.setSampleStrings", json!({ "group": shown, "strings": strings })));
-    }
+    sample_strings::strings_field(ui, &model.groups, shown, words.strings.clone(), 4, sent);
 }
 
 pub(super) fn sharing_section(ui: &mut Ui, model: &SharingModel, sent: &mut Vec<Msg>, words: &SettingsWords) {

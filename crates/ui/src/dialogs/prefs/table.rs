@@ -98,8 +98,8 @@ impl Page {
             Page::SampleTexts => "sample strings texts pangram groups",
             Page::WordLists => "words spacing kerning proof",
             Page::Languages => "letters alphabet marks script",
-            Page::Devices => "external preview phone address",
-            Page::Extensions => "extension plugin index sources log terminal",
+            Page::Devices => "external preview phone address show other devices network browser",
+            Page::Extensions => "extension plugin manager scripts modules folder index sources log terminal",
             _ => "",
         }
     }
@@ -441,7 +441,8 @@ impl Item {
     pub fn shows(self, state: &State) -> bool {
         match self {
             Item::Sidebearings => Item::Method.value(state) == json!("custom"),
-            Item::LightTheme => state.shown.mode != ModeChoice::Dark,
+            // While the paper stays light in dark mode, the light theme colours it there too.
+            Item::LightTheme => state.shown.mode != ModeChoice::Dark || Item::Paper.value(state) == json!(true),
             Item::DarkTheme => state.shown.mode != ModeChoice::Light,
             _ => true,
         }
@@ -601,6 +602,11 @@ impl Item {
             _ => self.setting().map(|id| set(id, Value::Null)).into_iter().collect(),
         }
     }
+}
+
+/// Whether [`reset_page`] would change a row of `page`. The keyboard shortcuts are no rows.
+pub fn page_differs(page: Page, state: &State) -> bool {
+    Item::ALL.into_iter().any(|item| item.page() == page && item.resettable() && item != Item::AppliesTo && item.differs(state))
 }
 
 /// The commands that give every row of `page` its default.

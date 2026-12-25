@@ -12,6 +12,10 @@ _Updated: 2026-12-23: the UI packages (UI.1 to UI.12 and UI.14) and plan36 round
   nothing outside `storytold` and has never run. The version is
   0.1.0-alpha.1. The window's id is `ai.storyteller.glyphcraft`, files opened from the Finder reach the app, and a release
   build for Windows opens no console window; the last two are not tried on their platforms.
+- **ENG.1 (one shape in many glyphs): engine part done.** `glyph.shapePlaces` and `glyph.addShape`
+  (`crates/engine/src/cmd/shape_places.rs`, `add_shape.rs`, on `crates/pathops/src/stem_ends.rs`). Not done: the window, the
+  replacement of a serif that is only drawn, and mirroring a corner glyph that is drawn for the right foot (the fitting in
+  `crates/model/src/corner.rs` would cut the stem at the wrong place, so both commands refuse it there).
 - **UI.20 (the new window): built, behind `--new-window` and the setting `appearance.newWindow`.** The window with panels stays
   the default until the owner has worked with the new one.
   - Eight screens in one frame: Start, Glyphs, Edit, Marks, Features, Masters, Proof and Export. Edit has the lines of text, the

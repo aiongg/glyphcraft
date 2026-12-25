@@ -49,6 +49,7 @@ pub const INSPECT: &[Inspect] = &[
 /// `{}` → `{tool, glyph, panels, canvas: {zoom, center, rect}, status, closing, unsaved, pendingInput}`, plus
 /// the keys of [`INSPECT`].
 fn inspect(app: &mut GlyphCraftApp, _: &Value) -> Result<Value, String> {
+    let status = super::status(app);
     let canvas = &app.view.canvas;
     let rect = canvas.rect;
     let rect = if rect.is_finite() { json!([rect.min.x, rect.min.y, rect.max.x, rect.max.y]) } else { Value::Null };
@@ -59,7 +60,7 @@ fn inspect(app: &mut GlyphCraftApp, _: &Value) -> Result<Value, String> {
     state.insert("glyph".into(), json!(app.models.glyph_metrics.glyph));
     state.insert("panels".into(), json!(panels));
     state.insert("canvas".into(), json!({"zoom": canvas.zoom, "center": [canvas.center.x, canvas.center.y], "rect": rect}));
-    state.insert("status".into(), json!(app.status));
+    state.insert("status".into(), json!(status));
     state.insert("closing".into(), json!(format!("{:?}", app.closing)));
     state.insert("unsaved".into(), json!(app.has_unsaved_changes()));
     state.insert("pendingInput".into(), json!(pending));

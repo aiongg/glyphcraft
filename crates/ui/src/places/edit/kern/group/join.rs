@@ -230,7 +230,7 @@ fn differ(ui: &mut Ui, (state, all): (&Joining, &[Difference]), (view, ink): (&V
         done.all = panel::segments(ui, way.rect(field(head)), same, &[Segment::words(false, a.as_str()), Segment::words(true, b.as_str())]);
 
         kit::bare_scroll(ui);
-        let scroll = ScrollArea::vertical().id_salt("join differences").max_height(ROWS).auto_shrink([false, true]);
+        let scroll = ScrollArea::vertical().id_salt(kit::scroll_id(ui, "join differences")).max_height(ROWS).auto_shrink([false, true]);
         scroll.show_rows(ui, ROW, all.len(), |ui, seen| {
             for nth in seen {
                 let row = ui.allocate_space(vec2(ui.available_width(), ROW)).1;

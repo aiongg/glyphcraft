@@ -3,7 +3,6 @@
 use craft::i18n::WordSet as _;
 use craft::theme::variant::Tone;
 use craft::theme_store::AppearanceAction;
-use craft::ui::buttons::Button as CraftButton;
 use craft::ui::contract::{Gap, Props as _, Show as _, ShowContainer as _};
 use craft::ui::layout_components::Stack;
 use craft::ui::notices::{Notice, NoticeAction, NoticeLayout};
@@ -14,12 +13,12 @@ use serde_json::json;
 use super::model::Model;
 use super::table::{Item, Page};
 use super::words::PrefsWords;
-use super::{Asked, Local, canvas, lists, pick, rows, shell, theme};
+use super::{Asked, Local, canvas, lists, other, pick, rows, shell, theme};
 use crate::app::Msg;
 use crate::app::tongue::Tongue;
 use crate::dialogs::settings_look::LookWords;
 use crate::dialogs::settings_shortcuts::ShortcutSettingsWords;
-use crate::dialogs::{extension_indexes, settings, settings_text};
+use crate::dialogs::settings_text;
 use crate::places::kit::panel::{Button, Row, RowTurn};
 use crate::places::kit::{self, Way};
 use crate::places::tokens::{Look, font, part};
@@ -30,21 +29,12 @@ pub fn show(ui: &mut Ui, model: &Model, local: &mut Local, w: &PrefsWords, sent:
         return;
     }
     match model.page {
-        Page::Keys => keys(ui, local, sent),
+        Page::Keys => keys(ui, model, local, w, sent),
         Page::SampleTexts => lists::sample_texts(ui, model, sent),
         Page::WordLists => lists::word_lists(ui, model, sent),
         Page::Languages => lists::languages(ui, model, sent),
-        Page::Devices => family(ui, "prefs.devices", |ui| {
-            let words = Env::of(ui).words::<settings::SettingsWords>();
-            settings::sharing_section(ui, &model.sharing, sent, &words);
-        }),
-        Page::Extensions => family(ui, "prefs.extensions", |ui| {
-            extension_indexes::show(ui, &model.indexes, &mut local.new_index, sent);
-            let words = Env::of(ui).words::<settings::SettingsWords>();
-            if CraftButton::new(words.open_manager.clone()).show(ui).clicked() {
-                sent.push(shell("window.pluginManager", json!({})));
-            }
-        }),
+        Page::Devices => other::devices(ui, model, w, sent),
+        Page::Extensions => other::extensions(ui, model, local, w, sent),
         page => {
             if page == Page::Theme {
                 theme_notices(ui, model, asked);
@@ -140,13 +130,28 @@ fn theme_notices(ui: &mut Ui, model: &Model, asked: &mut Vec<Asked>) {
 }
 
 /// The Keyboard Shortcuts page, with Import and Export below it.
-fn keys(ui: &mut Ui, local: &mut Local, sent: &mut Vec<Msg>) {
+fn keys(ui: &mut Ui, model: &Model, local: &mut Local, w: &PrefsWords, sent: &mut Vec<Msg>) {
     let words = Env::of(ui).words::<ShortcutSettingsWords>();
     let room = ui.available_rect_before_wrap();
     ui.allocate_rect(room, egui::Sense::hover());
     let bar = part::field() + 2.0 * part::S;
-    let above = Rect::from_min_max(room.min, pos2(room.right(), (room.bottom() - bar).max(room.top())));
-    let below = Rect::from_min_max(pos2(room.left(), above.bottom()), room.max);
+    let below = Rect::from_min_max(pos2(room.left(), (room.bottom() - bar).max(room.top())), room.max);
+    // The command a reset just took a shortcut from is named under the table.
+    let note = if model.lost_shortcut.is_empty() { 0.0 } else { part::field() };
+    let above = Rect::from_min_max(room.min, pos2(room.right(), (below.top() - note).max(room.top())));
+    if !model.lost_shortcut.is_empty() {
+        let t = Tongue::of(ui);
+        let said = match model.lost_shortcut.as_slice() {
+            [command] => w.lost_shortcut.fill(&[("command", &t.name(command))]),
+            commands => {
+                let names: Vec<String> = commands.iter().map(|command| t.name(command).into_owned()).collect();
+                w.lost_shortcuts.fill(&[("commands", &names.join(", "))])
+            }
+        };
+        let line = Rect::from_min_max(pos2(room.left(), above.bottom()), pos2(room.right(), below.top()));
+        let look = Look::of(ui);
+        kit::lay_line(ui, line.left_center(), &said, font(part::TEXT), look.text, line.width());
+    }
     kit::part(ui, above, "prefs.keys", Layout::top_down(egui::Align::Min), |ui| {
         ui.spacing_mut().item_spacing = vec2(part::S, part::S);
         sent.extend(local.shortcuts.show(ui));
@@ -197,7 +202,7 @@ fn found(ui: &mut Ui, model: &Model, local: &mut Local, w: &PrefsWords, sent: &m
                 return;
             }
         } else {
-            rows::heading(ui, page.title(w));
+            rows::found_heading(ui, page.title(w));
             grouped(ui, model, local, w, &items, sent, asked);
         }
     }

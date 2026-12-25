@@ -184,7 +184,7 @@ pub fn ready(view: &View, (which, sides): (Which, Sides), held: usize, stems: &S
         Plain {
             stem,
             counter: stem_width::counter(&letter.outline).filter(|_| strokes),
-            side: Some((letter.left() + letter.right()) / 2.0).filter(|_| strokes),
+            side: strokes.then(|| (letter.left() + letter.right()) / 2.0),
         }
     });
     let label = step_name(WeightsWords::english().add_step.as_str(), "name", &plan.name);

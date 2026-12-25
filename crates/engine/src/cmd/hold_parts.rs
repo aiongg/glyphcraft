@@ -9,8 +9,8 @@
 use std::collections::HashSet;
 
 use glyphcraft_components::align::aligned_components;
-use glyphcraft_model::{Font, MAX_COORDINATE, Shape, Transform};
-use glyphcraft_spacing::derives_metrics;
+use glyphcraft_model::{Font, Layer, MAX_COORDINATE, Shape, Transform};
+use glyphcraft_spacing::{derives_metrics, layer_location};
 
 use super::common::in_range;
 
@@ -20,7 +20,7 @@ pub(super) fn hold_parts(font: &mut Font, moved: &str, layer: &str, dx: f64) -> 
     if dx == 0.0 {
         return Ok(());
     }
-    for (name, shapes) in placed_by_hand(font, moved, layer) {
+    for (name, layer, shapes) in placed_by_hand(font, moved, layer) {
         let mut glyph = font.glyph_mut(&name).map_err(|e| e.to_string())?;
         let Some(layer) = glyph.layers.iter_mut().find(|l| l.id == layer) else { continue };
         for shape in shapes {
@@ -43,11 +43,25 @@ pub(super) fn hold_parts(font: &mut Font, moved: &str, layer: &str, dx: f64) -> 
 
 /// The components on `layer` that are not aligned and whose shape moves with the outline of `moved`, by glyph and place
 /// among its shapes: those of `moved`, and those of a glyph that alignment lays out from it.
-fn placed_by_hand(font: &Font, moved: &str, layer: &str) -> Vec<(String, Vec<usize>)> {
+fn placed_by_hand(font: &Font, moved: &str, layer: &str) -> Vec<(String, String, Vec<usize>)> {
+    // Master layers share their ids from glyph to glyph; an intermediate layer is another's by the place it stands at.
+    let of = font.glyph(moved).and_then(|g| g.layers.iter().find(|l| l.id == layer)).filter(|l| !l.is_master_layer() && l.is_source_layer());
+    let there = of.and_then(|of| layer_location(font, of));
+    let stands_there = |l: &Layer| {
+        of.is_some_and(|of| {
+            !l.is_master_layer()
+                && l.is_source_layer()
+                && of.info.attrs.axis_rules == l.info.attrs.axis_rules
+                && match &there {
+                    Some(at) => layer_location(font, l).as_ref() == Some(at),
+                    None => l.master == of.master && layer_location(font, l).is_none(),
+                }
+        })
+    };
     let composites: Vec<_> = font
         .glyphs
         .iter()
-        .filter_map(|glyph| Some((glyph, glyph.layers.iter().find(|l| l.id == layer)?)))
+        .filter_map(|glyph| Some((glyph, glyph.layers.iter().find(|l| l.id == layer || stands_there(l))?)))
         .filter(|(_, l)| l.shapes.iter().any(|s| matches!(s, Shape::Component(_))))
         .collect();
     let mut out = Vec::new();
@@ -73,7 +87,7 @@ fn placed_by_hand(font: &Font, moved: &str, layer: &str) -> Vec<(String, Vec<usi
             let aligned: HashSet<usize> = aligned_components(font, l).into_iter().map(|(i, _)| i).collect();
             let free: Vec<usize> = uses.into_iter().filter(|i| !aligned.contains(i)).collect();
             if !free.is_empty() {
-                out.push((glyph.name.clone(), free));
+                out.push((glyph.name.clone(), l.id.clone(), free));
             }
         }
     }

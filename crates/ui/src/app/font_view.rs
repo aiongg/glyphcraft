@@ -316,7 +316,7 @@ fn alternates_notice(t: &Tongue, id: &str, reply: &Value) -> Option<String> {
     let feature = reply.get("feature").and_then(Value::as_str).filter(|_| id == ALTERNATE)?;
     let names: Vec<&str> = reply.get("glyphs")?.as_array()?.iter().filter_map(Value::as_str).collect();
     let set = feature.trim_start_matches("ss").trim_start_matches('0');
-    let names = Some(listed(&names)).filter(|_| !names.is_empty())?;
+    let names = (!names.is_empty()).then(|| listed(&names))?;
     Some(t.words::<NoticeWords>().alternates.fill(&[("set", set), ("feature", feature), ("names", names.as_str())]))
 }
 
@@ -351,7 +351,7 @@ fn listed(names: &[&str]) -> String {
 
 /// The status message for `reply` of a command that ran on several glyphs: the locked ones among those it lists under
 /// `skipped`, as names or as objects with a `glyph`.
-pub(super) fn locked_notice(t: &Tongue, font: &glyphcraft_engine::model::Font, reply: &Value) -> Option<String> {
+pub(crate) fn locked_notice(t: &Tongue, font: &glyphcraft_engine::model::Font, reply: &Value) -> Option<String> {
     let batched = reply.get("results").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
     let skipped = std::iter::once(reply).chain(batched).filter_map(|r| r.get("skipped").and_then(Value::as_array)).flatten();
     let mut seen = HashSet::new();

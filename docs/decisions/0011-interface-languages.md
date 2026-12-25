@@ -40,8 +40,9 @@ A message no template fits is tried in parts: its lines, what `; ` joins, and wh
 `: `. So `{file}: {why}` needs no row. The report leaves out templates with no words of their own, such as `{a} and {b}`
 (`tongue::own_words`), which would catch each other's messages and the names of files. A part that nobody knows to be the
 app's, as in front of a colon, counts by a template that catches a name only when that has two words of its own: `Add {name}`
-would change a file called `Add on.json`. A value of digits alone is no name. A placeholder for a number, such as `{count}`,
-fits only a number, or a sentence where it ends the template after `: `. A message that takes 400 lookups or more shows in English.
+would change a file called `Add on.json`. Digits are no name in a template with more than one value. A placeholder for a
+number, such as `{count}`, fits a number, one with its word (`2 links`) beside another value, a key in backticks, or a
+sentence where it ends the template after `: `. A message that takes 400 lookups or more shows in English.
 
 A part of a message can read like a name of the app: `Bold` is a word of the window, and a style of the font. So a
 text with a plain row, the kind that names have, counts only where the code knows that it is the app's: for a whole
@@ -106,6 +107,10 @@ where the history draws it. It has no marks of direction either: craft's `fill` 
 English that leaves the drawing code goes through `notices::plain` or is filled with `fmt_plain`. The system's file picker gets its title and the names of its filters translated: it is drawn
 outside the window, and nothing of them comes back.
 
+A control of the kit makes its `Id` from the English behind the name it draws (`kit::key`), so it keeps the keyboard and what is
+typed when the language changes. Two English names with one translation cannot be told apart that way: such a control may get
+another `Id` at the change.
+
 What the window keeps between frames (what it says, the fault at a field, a note) is the English text or its parts, never
 a translation, so that it follows a change of language. A test runs the window in the test language and looks for its
 brackets in the journal, in undo steps and in parameters.
@@ -163,6 +168,8 @@ be pressed. In a window from the left `Way` gives back what it was given, to the
 - `icons::TURN` names the icons that point along the way one reads or show the window: the closed fold, "becomes", the
   panes, lists. Every other icon stays as it is: undo and redo, tools, sidebearings, alignment.
 - `way::as_it_is` draws a part from the left in every language.
+- A part nests its areas in the same way in both directions. Otherwise its controls get other ids, and a field loses the
+  keyboard when the language is changed while one types in it.
 
 ### What never mirrors
 

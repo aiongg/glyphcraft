@@ -6,7 +6,7 @@ use super::super::controls::focus_ring;
 use super::super::icon::{self, Icon};
 use super::super::text::{lay, lay_in, say};
 use super::super::way::{self, Way};
-use super::super::{part as room, press_on};
+use super::super::{part as room, press_on, take_keys};
 use super::{IconButton, MenuRow, Reach, form, menu, salted};
 use crate::app::tongue::Tongue;
 use crate::places::tokens::{Look, bold, font, part, size};
@@ -356,7 +356,14 @@ fn row_of_tabs(ui: &mut Ui, id: Id, all: &[&str], front: usize, more: (&str, &[M
             let response = ui.interact(tab, id, Sense::focusable_noninteractive());
             response.widget_info(|| WidgetInfo::selected(Role::Button, true, on, words));
             let hovered = ui.rect_contains_pointer(tab);
-            let chosen = response.has_focus() && ui.input(|i| i.key_pressed(Key::Enter) || i.key_pressed(Key::Space));
+            let mut chosen = false;
+            if response.has_focus() {
+                take_keys(ui, |key, _| {
+                    let presses = matches!(key, Key::Enter | Key::Space);
+                    chosen |= presses;
+                    presses
+                });
+            }
             let clicked = chosen || (hovered && ui.input(|i| i.pointer.primary_clicked()));
             if hovered {
                 ui.ctx().set_cursor_icon(CursorIcon::PointingHand);

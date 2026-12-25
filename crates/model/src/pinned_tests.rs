@@ -95,3 +95,41 @@ fn a_pinned_cycle_is_kept_with_a_reason() {
     let (_, report) = draw_pinned_components(&font);
     assert!(report.kept.iter().any(|k| k.contains("nest")), "{:?}", report.kept);
 }
+
+/// What a component at a location reads is counted when its masters do not match, and so is the fitting of the caps in its
+/// glyph.
+#[test]
+fn what_a_component_reads_is_counted() {
+    let mut font = font();
+    font.axes = std::sync::Arc::new(vec![crate::Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }]);
+    for (m, at) in std::sync::Arc::make_mut(&mut font.masters).iter_mut().zip([0.0, 100.0]) {
+        m.location = vec![at];
+    }
+    let line = |i: u32| crate::Node::new(f64::from(i), f64::from(i % 7), crate::NodeKind::Line);
+    let long = || Shape::Path(Path::new(true, (0..2000).map(line).collect()));
+    let mut c = Component::new("bar", 0.0, 0.0);
+    c.set_location(&BTreeMap::from([("wght".to_string(), 50.0)]));
+    let (drawn, spent) = font.component_outline_counted(&c, "m01");
+    assert_eq!(drawn.unwrap().bounding_box().width(), 200.0);
+    assert!(spent < 500, "{spent}");
+    font.glyph_mut("bar").unwrap().layers[1].shapes = vec![long()];
+    let (_, spent) = font.component_outline_counted(&c, "m01");
+    assert!(spent >= 2000, "{spent}");
+
+    font.add_glyph("_cap.none", Vec::new(), 0.0).unwrap();
+    {
+        let mut g = font.glyph_mut("bar").unwrap();
+        g.layers[0].shapes = vec![long()];
+        g.layers[0].info.hints = (0..100).map(|n| crate::attach::CapHint::new("_cap.none", 0, n * 3).to_hint()).collect();
+    }
+    let (_, spent) = font.component_outline_counted(&Component::new("bar", 0.0, 0.0), "m01");
+    assert!(spent >= 100 * 2000, "{spent}");
+    // Each cap reads every layer of its glyph.
+    {
+        let mut g = font.glyph_mut("_cap.none").unwrap();
+        let empty = g.layers[0].clone();
+        g.layers.extend((0..500).map(|i| crate::Layer { id: format!("more{i}"), ..empty.clone() }));
+    }
+    let (_, more) = font.component_outline_counted(&Component::new("bar", 0.0, 0.0), "m01");
+    assert!(more >= spent + 100 * 500, "{more} after {spent}");
+}

@@ -36,7 +36,7 @@ pub const COMMANDS: &[UiCommand] = &[
         label: "Quit GlyphCraft",
         menu: &["File"],
         shortcut: Some("Cmd+Q"),
-        params: "{discard?: bool} close the window and quit. Refused while a document or project has unsaved changes, unless discard is true; in the window the menu item and Cmd+Q ask about each one instead (window.closePrompt)",
+        params: "{discard?: bool} close the window and quit. Refused while a document or project has unsaved changes, unless discard is true, and while typed feature code can't go into its font: then a question about it opens (window.fileQuestion; proceed quits without it). In the window the menu item and Cmd+Q ask about each one instead (window.closePrompt)",
     },
     UiCommand {
         id: "window.closePrompt",
@@ -87,12 +87,15 @@ pub struct ClosePrompt {
     /// Every document was answered, or `app.quit` was told to discard: the next close request goes through, unless
     /// something outside `discarded` has unsaved changes by then.
     approved: bool,
-    /// The documents answered Don't Save before quitting, or left unsaved by `app.quit` with `discard`.
-    discarded: Vec<Item>,
+    /// The documents answered Don't Save before quitting, or left unsaved by `app.quit` with `discard`, each at the
+    /// revision it had: one that changed since is asked about again.
+    discarded: Vec<(Item, u64)>,
     /// The next answer comes from the question's own buttons, which this one pressed, and is carried out for them. Its Save
     /// may open the save picker. An answer from anywhere else never does: a picker would hold a control request until
     /// someone answers it.
     pub from_window: Option<Scope>,
+    /// What the question was about whose button was pressed: the answer is for nothing else.
+    pub pressed_for: Option<(Purpose, Item)>,
     /// "Apply to All" was ticked: the same answer goes to each document left, for the one who gave it.
     pub apply_all: Option<(Answer, Scope)>,
     /// The document whose save waits for the save picker, or for the answer about the data its format leaves out.
@@ -124,6 +127,16 @@ impl ClosePrompt {
         Some((first, title(session, first).unwrap_or_default(), asking.queue.len().saturating_sub(1)))
     }
 
+    /// Whether `item` was left unsaved on purpose as it is now.
+    fn is_discarded(&self, session: &Session, item: Item) -> bool {
+        revision(session, item).is_some_and(|now| self.discarded.contains(&(item, now)))
+    }
+
+    /// What the question is about now.
+    pub fn asked(&self) -> Option<(Purpose, Item)> {
+        self.asking.as_ref().and_then(|asking| Some((asking.purpose, *asking.queue.first()?)))
+    }
+
     /// The purpose of the open question.
     pub fn purpose(&self) -> Option<Purpose> {
         self.asking.as_ref().map(|a| a.purpose)
@@ -149,11 +162,26 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     match command.id.as_str() {
         "app.quit" => {
             let discard = params::flag(p, "discard")?.unwrap_or(false);
-            let unsaved = unsaved(&app.session);
-            if !discard && !unsaved.is_empty() {
-                return Err(format!("{} unsaved changes: save first, or pass discard: true", named(&app.session, &unsaved)));
+            let left = unsaved(&app.session);
+            if !discard && !left.is_empty() {
+                return Err(format!("{} unsaved changes: save first, or pass discard: true", named(&app.session, &left)));
             }
-            app.closing.discarded = unsaved;
+            // Before the window closes the documents get what is typed ([`close_requested`]). `discard` is also for a
+            // document that has no other change than that; without it the question comes. A text its font can't take is
+            // asked about either way: the answer quits.
+            if super::typed::hold(app, command, None) {
+                let next = matches!(app.view.file_questions.first(), Some((_, super::file_questions::Question::Typed(_))));
+                if !app.view.file_questions.asks_typed() {
+                    return Err(format!(
+                        "{}. Too many questions are open to ask about it: answer them with window.fileQuestion, then quit again",
+                        app.status
+                    ));
+                }
+                let after = if next { "" } else { ", after the question that is open already" };
+                return Err(format!("{}. The window asks about it{after}: answer with window.fileQuestion", app.status));
+            }
+            let left = if discard { unsaved(&app.session) } else { left };
+            app.closing.discarded = left.into_iter().filter_map(|item| Some((item, revision(&app.session, item)?))).collect();
             quit(app);
             Ok(())
         }
@@ -217,7 +245,7 @@ pub fn close_requested(app: &mut GlyphCraftApp) -> CloseDecision {
     }
     let prompt = &app.closing;
     // Once every document is answered, only work changed since is asked about.
-    let left: Vec<Item> = unsaved(&app.session).into_iter().filter(|i| !(prompt.approved && prompt.discarded.contains(i))).collect();
+    let left: Vec<Item> = unsaved(&app.session).into_iter().filter(|i| !(prompt.approved && prompt.is_discarded(&app.session, *i))).collect();
     if left.is_empty() {
         return CloseDecision::Close;
     }
@@ -280,6 +308,14 @@ fn is_unsaved(session: &Session, item: Item) -> bool {
     }
 }
 
+/// The number of the last change of `item`.
+fn revision(session: &Session, item: Item) -> Option<u64> {
+    match item {
+        Item::Font(id) => session.documents().iter().find(|d| d.id == id).map(|d| d.revision),
+        Item::Project(id) => session.projects().iter().find(|p| p.id == id).map(|p| p.revision),
+    }
+}
+
 fn title(session: &Session, item: Item) -> Option<String> {
     match item {
         Item::Font(id) => session.documents().iter().find(|d| d.id == id).map(|d| d.title.clone()),
@@ -314,6 +350,8 @@ fn start(app: &mut GlyphCraftApp, purpose: Purpose, queue: Vec<Item>) {
 }
 
 fn ask(app: &mut GlyphCraftApp, purpose: Purpose, queue: Vec<Item>) {
+    // "Apply to All" was for the documents of the question it was ticked in.
+    app.closing.apply_all = None;
     app.closing.asking = Some(Asking { purpose, queue });
     show_first(app);
 }
@@ -355,7 +393,7 @@ fn prune(app: &mut GlyphCraftApp) {
 /// Every document asked about before quitting is answered: the window closes, unless a document not answered
 /// Don't Save has unsaved changes by now, which is asked about next.
 fn quit_or_ask(app: &mut GlyphCraftApp) {
-    let left: Vec<Item> = unsaved(&app.session).into_iter().filter(|i| !app.closing.discarded.contains(i)).collect();
+    let left: Vec<Item> = unsaved(&app.session).into_iter().filter(|i| !app.closing.is_discarded(&app.session, *i)).collect();
     if left.is_empty() {
         quit(app);
     } else {
@@ -377,8 +415,17 @@ fn cancel(app: &mut GlyphCraftApp) {
 }
 
 fn answer(app: &mut GlyphCraftApp, answer: Answer, strict: bool) -> Result<(), String> {
+    let pressed_for = app.closing.pressed_for.take();
     match app.closing.from_window.take() {
-        Some(whose) => whose.run(|| carry_out(app, answer, strict, true)),
+        Some(whose) => {
+            if pressed_for.is_some() {
+                prune(app);
+                if app.closing.asked() != pressed_for {
+                    return Ok(());
+                }
+            }
+            whose.run(|| carry_out(app, answer, strict, true))
+        }
         None => carry_out(app, answer, strict, false),
     }
 }
@@ -430,8 +477,11 @@ fn carry_out(app: &mut GlyphCraftApp, answer: Answer, strict: bool, from_window:
 /// `item` was answered: File › Close closes it, and the question moves to the next document.
 fn advance(app: &mut GlyphCraftApp, item: Item, answer: Answer) -> Result<(), String> {
     let Some(purpose) = app.closing.purpose() else { return Ok(()) };
-    if answer == Answer::DontSave && purpose == Purpose::Quit && !app.closing.discarded.contains(&item) {
-        app.closing.discarded.push(item);
+    if answer == Answer::DontSave
+        && purpose == Purpose::Quit
+        && let Some(now) = revision(&app.session, item)
+    {
+        app.closing.discarded.push((item, now));
     }
     if purpose == Purpose::Close
         && let Item::Font(id) = item
@@ -602,6 +652,39 @@ mod tests {
         answer(&mut app, "cancel").unwrap();
         assert!(!app.closing.is_open() && !app.closing.take_close_window());
         assert_eq!(app.session.documents().len(), 2, "nothing was closed");
+    }
+
+    /// Don't Save is for the document as it was then, and Apply to All for the documents of its question.
+    #[test]
+    fn a_document_changed_after_its_answer_is_asked_about_again() {
+        let mut app = app_with_two_edited_fonts();
+        let _ = app.close_requested();
+        let first = super::state(&app)["document"].clone();
+        answer(&mut app, "dontSave").unwrap();
+        app.closing.apply_all = Some((super::Answer::DontSave, super::Scope::PERSON));
+        app.run_now(Msg::run("document.activate", json!({"index": 0})), false).unwrap();
+        app.run_now(Msg::run("glyph.newGlyph", json!({"name": "a.three"})), false).unwrap();
+        answer(&mut app, "dontSave").unwrap();
+        let again = super::state(&app);
+        assert_eq!((&again["open"], &again["document"]), (&json!(true), &first), "{again}");
+        assert!(app.closing.apply_all.is_none() && !app.closing.quitting());
+        answer(&mut app, "dontSave").unwrap();
+        assert!(app.closing.take_close_window() && matches!(app.close_requested(), CloseDecision::Close));
+    }
+
+    /// A button pressed in the question about one document does not answer the one that is open by then.
+    #[test]
+    fn a_button_answers_only_what_it_was_pressed_for() {
+        let mut app = app_with_two_edited_fonts();
+        let second = super::Item::Font(app.session.active().unwrap().id);
+        assert!(super::fired(&mut app, &CommandRef::with_params("file.close", json!({}))));
+        app.closing.from_window = Some(super::Scope::PERSON);
+        app.closing.pressed_for = Some((super::Purpose::Close, second));
+        let _ = app.close_requested();
+        let asked = super::state(&app);
+        answer(&mut app, "dontSave").unwrap();
+        assert_eq!(super::state(&app), asked, "the question before quitting is not answered");
+        assert_eq!(asked["purpose"], json!("quit"));
     }
 
     /// Whose button was pressed holds for that one answer, also when it fails.

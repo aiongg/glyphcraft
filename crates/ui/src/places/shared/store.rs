@@ -13,7 +13,7 @@
 //! range too, so that every place shows the form a font has there. [`View::own`] gives the drawing of the master, for
 //! what reads or sets its numbers.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -22,9 +22,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use craft::behavior::kurbo::{BezPath, Rect, Shape as _};
 use glyphcraft_engine::Session;
 use glyphcraft_engine::cmd::stroke::shown_outline;
-use glyphcraft_engine::interp_cache::{SessionInterpExt as _, unblended};
+use glyphcraft_engine::interp_cache::{SessionInterpExt as _, parts_read, unblended};
 use glyphcraft_model::alternates::switches_at;
-use glyphcraft_model::{Font, Glyph, Shape, axes, metric};
+use glyphcraft_model::{Font, Glyph, axes, metric};
 
 use super::doc::Doc;
 use super::weights::Weight;
@@ -33,8 +33,6 @@ use super::weights::Weight;
 const MAX_KEPT: usize = 60_000;
 /// Most letters interpolated in one go.
 const BATCH: usize = 400;
-/// How deep parts are followed.
-const DEPTH: usize = 12;
 
 /// Why a letter has no picture at a weight.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -110,8 +108,7 @@ impl WeightKey {
 
 struct Kept {
     drawn: Rc<Drawn>,
-    /// The glyph and every glyph it is made of.
-    made_of: Vec<Arc<Glyph>>,
+    made_of: Parts,
     /// The masters it was read with.
     masters: usize,
 }
@@ -131,6 +128,10 @@ pub struct Store {
     wishes: RefCell<Vec<Wish>>,
     /// The letters between masters that were asked for since the last [`Store::renew`].
     asked: RefCell<HashSet<(At, Arc<str>)>>,
+    /// Those that were asked for between the two calls of [`Store::renew`] before that: what a whole pass asks for.
+    earlier: RefCell<HashSet<(At, Arc<str>)>>,
+    /// A letter that a pass could not show was made in the middle of it, by [`Store::follow`].
+    missed: Cell<bool>,
     /// Where the weights one holds stood at the last [`Store::renew`], one for each slot.
     held: RefCell<Vec<Vec<f64>>>,
     empty: RefCell<Option<Rc<Drawn>>>,
@@ -139,7 +140,7 @@ pub struct Store {
 impl Kept {
     /// Whether the letter is still as `font` has it.
     fn holds(&self, font: &Font) -> bool {
-        self.masters == masters_of(font) && self.made_of.iter().all(|g| font.glyph(&g.name).is_some_and(|now| Arc::ptr_eq(now, g)))
+        self.masters == masters_of(font) && self.made_of.stand_in(font)
     }
 }
 
@@ -151,18 +152,30 @@ fn key(weight: &Weight) -> At {
     }
 }
 
-/// `glyph` and every glyph it is made of, in any of its layers, into `out`; `depth` is 0 for the glyph itself.
-pub fn parts(font: &Font, glyph: &Arc<Glyph>, depth: usize, out: &mut Vec<Arc<Glyph>>) {
-    if depth > DEPTH || out.iter().any(|g| Arc::ptr_eq(g, glyph)) {
-        return;
-    }
-    out.push(Arc::clone(glyph));
-    for shape in glyph.layers.iter().flat_map(|l| &l.shapes) {
-        if let Shape::Component(c) = shape
-            && let Some(part) = font.glyph(&c.glyph)
-        {
-            parts(font, part, depth + 1, out);
+/// What a picture of a glyph was drawn from.
+#[derive(Default)]
+pub struct Parts {
+    /// The glyph, then every glyph it is made of, in any of its layers, with the corners, caps and brushes on them.
+    pub glyphs: Vec<Arc<Glyph>>,
+    /// Those of them the font lacks.
+    lacks: Vec<String>,
+}
+
+impl Parts {
+    pub fn of(font: &Font, glyph: &Glyph) -> Parts {
+        let mut parts = Parts::default();
+        for name in parts_read(font, std::slice::from_ref(&glyph.name)) {
+            match font.glyph(&name) {
+                Some(part) => parts.glyphs.push(Arc::clone(part)),
+                None => parts.lacks.push(name),
+            }
         }
+        parts
+    }
+
+    /// Whether all of it is in `font` as it was.
+    pub fn stand_in(&self, font: &Font) -> bool {
+        self.glyphs.iter().all(|g| font.glyph(&g.name).is_some_and(|now| Arc::ptr_eq(now, g))) && self.lacks.iter().all(|n| font.glyph(n).is_none())
     }
 }
 
@@ -197,6 +210,25 @@ impl Store {
     /// was asked for at the old value of an axis goes along on it, such as the letter at the ends of another axis.
     pub fn renew(&self, session: &mut Session, held: Vec<Vec<f64>>) {
         let asked = std::mem::take(&mut *self.asked.borrow_mut());
+        self.go_along(session, &asked, held);
+        self.earlier.replace(asked);
+    }
+
+    /// [`Store::renew`] for a held weight that moves in the middle of a pass: what is drawn after it finds its letters, and the
+    /// pass need not run again.
+    pub fn follow(&self, session: &mut Session, held: Vec<Vec<f64>>) {
+        // They are made here with the others, but what asked for them has been drawn without them. Two places can each move
+        // their weight in one pass.
+        let missed = self.missed.get() || !self.wishes.borrow().is_empty();
+        let mut asked = self.asked.borrow().clone();
+        asked.extend(self.earlier.borrow().iter().cloned());
+        self.go_along(session, &asked, held);
+        if missed {
+            self.missed.set(true);
+        }
+    }
+
+    fn go_along(&self, session: &mut Session, asked: &HashSet<(At, Arc<str>)>, held: Vec<Vec<f64>>) {
         let before = self.held.replace(held.clone());
         if asked.is_empty() {
             return;
@@ -205,20 +237,20 @@ impl Store {
         {
             let kept = self.kept.borrow();
             let mut wishes = self.wishes.borrow_mut();
-            for (at, name) in asked {
+            for key in asked {
+                let (at, name) = key;
                 let location: Vec<f64> = at.iter().copied().map(f64::from_bits).collect();
                 for there in before.iter().zip(&held).filter_map(|(from, to)| gone_on(&location, from, to)) {
-                    let key: (At, Arc<str>) = (there.iter().map(|v| v.to_bits()).collect(), Arc::clone(&name));
+                    let key: (At, Arc<str>) = (there.iter().map(|v| v.to_bits()).collect(), Arc::clone(name));
                     let same = |i: usize, master: &[f64]| axes::design_value(master, i) == axes::design_value(&there, i);
                     // A drawn weight is read from its master.
                     let drawn = font.masters.iter().any(|m| (0..there.len()).all(|i| same(i, &m.location)));
                     if !drawn && !kept.get(&key).is_some_and(|k| k.holds(&font)) {
-                        wishes.push(Wish { location: there, name: Arc::clone(&name), master: None });
+                        wishes.push(Wish { location: there, name: Arc::clone(name), master: None });
                     }
                 }
-                let key = (at, name);
-                if kept.get(&key).is_some_and(|k| !k.holds(&font)) {
-                    wishes.push(Wish { location, name: key.1, master: None });
+                if kept.get(key).is_some_and(|k| !k.holds(&font)) {
+                    wishes.push(Wish { location, name: Arc::clone(name), master: None });
                 }
             }
         }
@@ -227,11 +259,12 @@ impl Store {
 
     /// Makes the letters [`View::get`] could not answer. `true` when there were any: the pass is worth running again.
     pub fn fulfil(&self, session: &mut Session) -> bool {
+        let missed = self.missed.take();
         let mut wishes = std::mem::take(&mut *self.wishes.borrow_mut());
         if wishes.is_empty() {
-            return false;
+            return missed;
         }
-        let Ok(font) = session.doc().map(|d| Arc::clone(&d.font)) else { return false };
+        let Ok(font) = session.doc().map(|d| Arc::clone(&d.font)) else { return missed };
         wishes.sort_by(|a, b| {
             a.location
                 .partial_cmp(&b.location)
@@ -264,8 +297,7 @@ impl Store {
             let width = there.layer(&master.id)?.width;
             Some(Drawn::new(shown_outline(view, there, &master.id).unwrap_or_default(), width))
         });
-        let mut made_of = Vec::new();
-        parts(font, glyph, 0, &mut made_of);
+        let made_of = Parts::of(font, glyph);
         let lacks = unblended(font, view, name).map(Lacks::Blend);
         let drawn = match master {
             Some(master) if made.is_none() || lacks.is_some() => own(font, glyph, master),
@@ -305,8 +337,7 @@ impl Store {
             kept.clear();
         }
         let drawn = Rc::new(own(font, glyph, master));
-        let mut made_of = Vec::new();
-        parts(font, glyph, 0, &mut made_of);
+        let made_of = Parts::of(font, glyph);
         kept.insert(at, Kept { drawn: Rc::clone(&drawn), made_of, masters: masters_of(font) });
         drawn
     }
@@ -459,6 +490,9 @@ impl View {
 mod tests {
     #![allow(clippy::unwrap_used)]
 
+    use glyphcraft_model::corner::CornerHint;
+    use glyphcraft_model::{Component, GlyphTable, Layer, Shape};
+
     use super::*;
     use crate::places::shared::weights::Beside;
     use crate::places::testing::two_axes;
@@ -504,5 +538,81 @@ mod tests {
         let made = store.kept.borrow().len();
         at(&mut s, 75.0);
         assert_eq!(store.kept.borrow().len(), made, "the drawings are read from their masters");
+    }
+
+    /// The row of weights moves the held one after it drew itself, and the canvas is drawn after the row: it finds its letters,
+    /// those the row does not show too. A letter that was missing before the move has the pass run again all the same.
+    #[test]
+    fn the_letters_of_a_weight_that_moves_in_a_pass_are_made_before_the_canvas_asks() {
+        let mut s = two_axes();
+        let store = Rc::new(Store::default());
+        let at = |s: &mut Session, breadth: f64| {
+            let doc = Doc::read_at(s, None, &Beside::from([("wdth".to_string(), breadth)])).unwrap();
+            let held = vec![doc.weights[0].location.clone()];
+            (View { doc, weight: 0, store: Rc::clone(&store) }, held)
+        };
+        let (mut row, held) = at(&mut s, 95.0);
+        store.renew(&mut s, held);
+        row.get("n");
+        row.get("o");
+        assert!(store.fulfil(&mut s), "nobody asked for them yet");
+        for breadth in [90.0, 85.0, 80.0] {
+            store.renew(&mut s, vec![row.doc.weights[0].location.clone()]);
+            row.get("n");
+            let (canvas, held) = at(&mut s, breadth);
+            store.follow(&mut s, held);
+            for name in ["n", "o"] {
+                assert!(canvas.get(name).width > 0.0, "{breadth}: {name}");
+            }
+            assert!(!store.fulfil(&mut s), "{breadth}: the pass runs once");
+            row = canvas;
+        }
+        row.get("h");
+        let (_, held) = at(&mut s, 78.0);
+        store.follow(&mut s, held);
+        let (_, held) = at(&mut s, 76.0);
+        store.follow(&mut s, held);
+        assert!(store.fulfil(&mut s), "h was drawn before it was made, and the second move does not forget it");
+        assert!(!store.fulfil(&mut s));
+    }
+
+    /// A kept picture goes once anything it was drawn from changes: a part, a corner on the letter, one on a part.
+    #[test]
+    fn a_kept_letter_goes_with_its_parts_and_their_corners() {
+        let glyph = |name: &str, part: Option<&str>, corner: Option<&str>| {
+            let mut layer = Layer::new("m", 500.0);
+            layer.shapes = part.map(|part| Shape::Component(Component::new(part, 0.0, 0.0))).into_iter().collect();
+            layer.info.hints = corner.map(|corner| CornerHint::new(corner, 0, 0).to_hint()).into_iter().collect();
+            let mut glyph = Glyph::new(name);
+            glyph.layers = vec![layer];
+            Arc::new(glyph)
+        };
+        let glyphs = vec![
+            glyph("letter", Some("part"), Some("_corner.letter")),
+            glyph("part", None, Some("_corner.part")),
+            glyph("_corner.letter", None, None),
+            glyph("_corner.part", None, None),
+            glyph("other", None, None),
+            glyph("bare", Some("absent"), Some("_corner.absent")),
+        ];
+        let font = Font { glyphs: GlyphTable::from_glyphs(glyphs), ..Font::new("Parts") };
+        let kept = Kept {
+            drawn: Rc::new(Drawn::new(BezPath::new(), 0.0)),
+            made_of: Parts::of(&font, font.glyph("letter").unwrap()),
+            masters: masters_of(&font),
+        };
+        assert!(kept.holds(&font));
+        for (name, holds) in [("letter", false), ("part", false), ("_corner.letter", false), ("_corner.part", false), ("other", true)] {
+            let mut edited = font.clone();
+            edited.glyph_mut(name).unwrap().layers[0].width += 10.0;
+            assert_eq!(kept.holds(&edited), holds, "{name}");
+        }
+        let made_of = Parts::of(&font, font.glyph("bare").unwrap());
+        let kept = Kept { made_of, ..kept };
+        for (name, holds) in [("absent", false), ("_corner.absent", false), ("new", true)] {
+            let mut edited = font.clone();
+            edited.glyphs.push(Arc::unwrap_or_clone(glyph(name, None, None)));
+            assert_eq!(kept.holds(&edited), holds, "{name} comes in");
+        }
     }
 }

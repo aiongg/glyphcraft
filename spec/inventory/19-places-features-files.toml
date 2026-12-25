@@ -12,8 +12,12 @@ params = "{include?: string}"
 area = "features"
 milestone = "M5"
 summary = "Lists the files on disk the feature code includes, directly or through another file, with what is changed and not written, what changed on disk since, and why one can't be read or changed. With a name it gives that file's text and the last compile's problems in it."
+notes = "`file.questions`, the save commands, `file.close` and `font.features.writeIncluded` give a request that may read only some folders a changed file it may not read under the name the code gives it, or as `an included file that may not be read` when the code that names it may not be read either. It never gets the path of such a file, nor whether it is there or changed on disk."
 ref = "docs/ui-places.md"
 status = "inferred"
+guesses = [
+  "The text of an included file can be changed here and is kept beside the font until it is written; what the reference offers for the text of included files has not been observed.",
+]
 
 [[command]]
 id = "font.features.setIncluded"
@@ -39,8 +43,12 @@ params = "{includes?: [string], force?: bool | [string]}"
 area = "features"
 milestone = "M5"
 summary = "Writes the changed texts of included files to disk, all or those named. Every file is checked before the first is written; one that changed on disk since it was read is replaced only when `force` names it. When a file cannot be written all the same, the others are, and the error names both."
+notes = "A changed file the request may not read is refused with one fixed sentence, whatever is on disk there."
 ref = "docs/ui-places.md"
 status = "inferred"
+guesses = [
+  "Changed included files are written by a step of their own, all checked before the first is written, and one that changed on disk only when it is named; whether the reference writes included files at all has not been observed.",
+]
 
 [[behavior]]
 id = "features.includedFiles.edit"

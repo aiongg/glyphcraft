@@ -128,7 +128,7 @@ fn past(font: &Font) -> Vec<Past> {
         let end = if low { range.minimum } else { range.maximum };
         let own = (end - fault.to).abs() <= APART;
         let turns = fault.kind == AxisFaultKind::Mapping;
-        Past::Axis { axis: fault.axis, why: fault.message, turns, end: Some((low, fault.from)).filter(|_| own && !turns) }
+        Past::Axis { axis: fault.axis, why: fault.message, turns, end: (own && !turns).then_some((low, fault.from)) }
     });
     let exported: Vec<usize> = font.instances.iter().enumerate().filter(|(_, s)| s.exports && s.kind.is_none()).map(|(i, _)| i).collect();
     let beyond = instances_beyond_masters(font, &exported);

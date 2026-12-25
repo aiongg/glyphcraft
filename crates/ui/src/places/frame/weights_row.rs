@@ -176,6 +176,8 @@ pub fn show(ui: &mut Ui, row: Rect, places: &mut Places, app: &mut GlyphCraftApp
     {
         *slot = v;
         places.stand(app, second, &location);
+        // The canvas is drawn after the row, at the new place.
+        places.store.follow(&mut app.session, places.held_places());
         ui.ctx().request_repaint();
     }
 }

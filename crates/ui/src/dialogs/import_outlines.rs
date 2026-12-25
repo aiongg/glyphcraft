@@ -473,7 +473,7 @@ fn pictures(ui: &mut Ui, work: &mut Work, words: &ImportOutlinesWords, done: &mu
     let shown = lines.clamp(1, ROWS) as f32 * high;
     kit::bare_scroll(ui);
     ui.spacing_mut().item_spacing = Vec2::ZERO;
-    let area = ScrollArea::vertical().id_salt("importOutlines.files").max_height(shown).auto_shrink([false, true]);
+    let area = ScrollArea::vertical().id_salt(kit::scroll_id(ui, "importOutlines.files")).max_height(shown).auto_shrink([false, true]);
     area.show_rows(ui, high, lines, |ui, seen| {
         for line in seen {
             let row = ui.allocate_space(vec2(ui.available_width(), high)).1;
@@ -572,8 +572,11 @@ fn paint(ui: &Ui, room: Rect, at: usize, item: &Item, work: &Work) {
     if !(scale.is_finite() && scale > 0.0) {
         return;
     }
-    let high = |y: f64| room.top() + MARGIN + (metrics.ascender - y) as f32 * scale;
     let painter = ui.painter().with_clip_rect(ui.clip_rect().intersect(room));
+    // The baseline lies on a whole pixel, and everything is measured from there.
+    let pixels = painter.pixels_per_point();
+    let base = ((room.top() + MARGIN + metrics.ascender as f32 * scale) * pixels).round() / pixels;
+    let high = |y: f64| base - y as f32 * scale;
     let [light, dark] = work.stand.lines;
     let color = if look.dark { dark } else { light };
     let stage = Stage { origin: pos2(room.left(), high(0.0)), scale };
@@ -615,15 +618,17 @@ impl StackDialog for ImportOutlinesDialog {
         dialog_id("glyphcraftImportOutlines")
     }
 
-    fn show(&mut self, ui: &mut Ui, _: &DialogStack) -> Option<DialogResult<Msg>> {
+    fn show(&mut self, ui: &mut Ui, stack: &DialogStack) -> Option<DialogResult<Msg>> {
         if self.closing {
             return Some(DialogResult::Cancel);
         }
         let words = Env::of(ui).words::<ImportOutlinesWords>();
+        let top = stack.is_top(self.id());
         let work = &mut self.work;
         work.plan_again();
         let wide = WIDE.min(ui.ctx().content_rect().width() - 2.0 * part::DIALOG_SIDE);
-        let (done, closed) = dialog::show(ui, "importOutlines", words.title.as_str(), wide, |ui| view(ui, work, &words));
+        let title = words.title.as_str();
+        let (done, closed) = dialog::show_stacked(ui, "importOutlines", title, wide, top, |ui| view(ui, work, &words));
         let mut done = done.unwrap_or_default();
         work.take(&mut done);
         if closed || done.press == Some(DialogPress::Cancel) {
@@ -669,9 +674,10 @@ pub fn run(host: &mut DialogHost, app: &mut GlyphCraftApp) {
 
 /// After a person's import of files as glyphs of their own, which are chosen then, Glyphs shows them.
 pub fn after_run(app: &mut GlyphCraftApp, command: &str, result: &Value) {
-    let some = |key: &str| result.get(key).and_then(Value::as_array).is_some_and(|names| !names.is_empty());
-    if command == IMPORT && result.get("replaced").is_some() && (some("added") || some("replaced")) {
-        crate::places::frame::show_letters(app);
+    let names = |key: &str| result.get(key).and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str);
+    let made: Vec<&str> = names("added").chain(names("replaced")).collect();
+    if command == IMPORT && result.get("replaced").is_some() && !made.is_empty() {
+        crate::places::frame::show_letters(app, &made);
     }
 }
 
@@ -829,7 +835,8 @@ mod tests {
     #[test]
     fn a_part_follows_the_switch_and_the_lock() {
         let mut t = editing();
-        t.app.view.display.match_when_editing = true;
+        t.ok("engine.execute", json!({"command": "edit.toggleMatchWhenEditing", "params": {"on": true}}));
+        t.frames(2);
         let (done, before) = (steps(&t), n(&t));
         let dir = show(&mut t, "part-all", &["home.svg"]);
         press(&mut t, "Import into n");

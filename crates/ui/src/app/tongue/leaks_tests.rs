@@ -116,7 +116,7 @@ fn no_marks_of_direction_come_back_into_the_app() {
 #[test]
 fn a_switch_keeps_the_dialog_and_what_is_typed() {
     let mut t = testing::window();
-    t.ok("ui.menu.invoke", json!({"id": "glyph.newGlyph"}));
+    t.ok("ui.menu.invoke", json!({"command": "glyph.newGlyph"}));
     t.frames(4);
     let fields = |t: &mut TestApp| {
         let all = t.ok("ui.elements", json!({"role": "textInput", "limit": 2000}));

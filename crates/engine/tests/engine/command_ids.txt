@@ -909,6 +909,8 @@ url.show
 url.open
 font.detectComposites
 path.detectComponent
+glyph.shapePlaces
+glyph.addShape
 anchor.setExpressions
 anchor.removeExpressions
 glyph.setAutoLayerRecipe

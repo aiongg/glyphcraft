@@ -245,7 +245,7 @@ impl StackDialog for ActionsDialog {
         let ActionsDialog { model, local, outbox, open, .. } = self;
         let dialog = Dialog::new(words.title.clone()).opened(Bind::bound(open)).modeless().resizable(true);
         let shown = windows::tool(ui, "actions", dialog).show(ui, |ui, cx| {
-            view(ui, model, local, outbox);
+            windows::own_room(ui, |ui| view(ui, model, local, outbox));
             windows::own_keys(ui, cx);
         });
         shown.output.closed.map(|_| DialogResult::Ok(()))

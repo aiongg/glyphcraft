@@ -166,7 +166,7 @@ impl Found {
     }
 }
 
-fn show_language(id: &str) -> Msg {
+pub(super) fn show_language(id: &str) -> Msg {
     Msg::Shell(CommandRef::with_params("app.settings", json!({ "section": SECTION, "language": id })))
 }
 
@@ -193,32 +193,65 @@ pub(super) fn note(ui: &mut Ui) {
     Text::new(words.note.clone()).role(TypeRole::Caption).shade(Shade::Muted).show(ui);
 }
 
-/// The search field and the list of languages, at most `max_rows` rows at once. Gives the place of the shown language.
-pub(super) fn finder(ui: &mut Ui, model: &LanguagesModel, max_rows: u16, sent: &mut Vec<Msg>) -> Option<usize> {
-    let (words, t) = (Env::of(ui).words::<LanguagesWords>(), Tongue::of(ui));
+/// What the search field leaves of the list.
+pub(super) struct Searched {
+    /// The places in [`LanguagesModel::languages`] of the ones the list holds.
+    pub(super) places: Arc<Vec<usize>>,
+    /// The place of the language that shows.
+    pub(super) shown: Option<usize>,
+    /// How many languages stand below the usual ones; `None` when the list has no row for them.
+    more: Option<usize>,
+    /// Whether those show too.
+    open: bool,
+    kept: egui::Id,
+}
+
+impl Searched {
+    /// What the row that shows and hides the less usual languages says, when there is one.
+    pub(super) fn more_row(&self, words: &LanguagesWords, t: &Tongue) -> Option<String> {
+        let count = self.more?;
+        Some(if self.open { words.fewer.as_str().to_string() } else { words.more.fill(&[("count", &t.count(count))]) })
+    }
+
+    /// Shows the ones below the usual ones too, or leaves them out again.
+    pub(super) fn toggle(&self, ctx: &egui::Context) {
+        ctx.data_mut(|data| data.get_temp_mut_or_default::<Found>(self.kept).finder.open ^= true);
+        ctx.request_repaint();
+    }
+}
+
+/// The search field, as wide as the room when `fill`, and what it leaves of the list.
+pub(super) fn search(ui: &mut Ui, model: &LanguagesModel, fill: bool) -> Searched {
+    let words = Env::of(ui).words::<LanguagesWords>();
     let kept = ui.scope_id().with("found languages");
     let mut found = ui.ctx().data(|data| data.get_temp::<Found>(kept)).unwrap_or_default();
     let mut typed = found.typed.clone();
-    let _ = TextField::search(words.search.clone(), Bind::bound(&mut typed)).placeholder(words.search.clone()).limit(MAX_SEARCH).show(ui);
+    let field = TextField::search(words.search.clone(), Bind::bound(&mut typed)).placeholder(words.search.clone()).limit(MAX_SEARCH);
+    let field = if fill { field.sizing(Sizing::FillWidth) } else { field };
+    let _ = field.show(ui);
     found.refresh(model, &typed);
     let places = Arc::clone(&found.places);
+    let shown = model.languages.iter().position(|l| l.id == model.shown).or_else(|| places.first().copied());
+    let (more, open) = (found.more, found.finder.open);
+    ui.ctx().data_mut(|data| data.insert_temp(kept, found));
+    Searched { places, shown, more, open, kept }
+}
 
-    let languages = &model.languages;
-    let shown = languages.iter().position(|l| l.id == model.shown).or_else(|| places.first().copied());
-    if places.is_empty() {
+/// The search field and the list of languages, at most `max_rows` rows at once. Gives the place of the shown language.
+fn finder(ui: &mut Ui, model: &LanguagesModel, max_rows: u16, sent: &mut Vec<Msg>) -> Option<usize> {
+    let (words, t) = (Env::of(ui).words::<LanguagesWords>(), Tongue::of(ui));
+    let searched = search(ui, model, false);
+    if searched.places.is_empty() {
         Text::new(words.nothing.clone()).shade(Shade::Muted).show(ui);
     } else {
-        list(ui, model, &places, shown, max_rows, &words, sent);
+        list(ui, model, &searched.places, searched.shown, max_rows, &words, sent);
     }
-    if let Some(count) = found.more {
-        let title = if found.finder.open { words.fewer.as_str().to_string() } else { words.more.fill(&[("count", &t.count(count))]) };
-        if Button::new(title).show(ui).clicked() {
-            found.finder.open = !found.finder.open;
-            ui.ctx().request_repaint();
-        }
+    if let Some(title) = searched.more_row(&words, &t)
+        && Button::new(title).show(ui).clicked()
+    {
+        searched.toggle(ui.ctx());
     }
-    ui.ctx().data_mut(|data| data.insert_temp(kept, found));
-    shown
+    searched.shown
 }
 
 /// Add Language and Remove Language.

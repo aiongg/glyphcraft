@@ -326,11 +326,8 @@ impl Rules {
                 typing |= has;
             }
         };
-        if way::from_right() {
-            ui.with_layout(Layout::top_down(Align::Min), |ui| scroll.show(ui, show));
-        } else {
-            scroll.show(ui, show);
-        }
+        // In a layout of its own both ways: the fields have the same ids and keep the keyboard when the window turns.
+        ui.with_layout(Layout::top_down(Align::Min), |ui| scroll.show(ui, show));
         let enter = ui.input(|i| i.key_pressed(Key::Enter));
         if enter && (typing || self.typing) && self.want.is_some() {
             act = Some(Act::Keep);

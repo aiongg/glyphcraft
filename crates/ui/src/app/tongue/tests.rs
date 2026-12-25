@@ -177,6 +177,34 @@ fn backwards_from_a_row_for_one_command() {
     assert!(t.english_of("Deutsch").is_empty(), "language.name");
 }
 
+/// The `Id` of a control is made of its English name, so it is the same in every language: also where a region shows the word
+/// of its language, where a value stands in the name, and in the test language, which has no catalog.
+#[test]
+fn a_control_is_known_by_its_english_name_in_every_language() {
+    let names = ["Quince row", "Medlar row", "Stem of n", "Stem of Kvittenrad", "Not in a catalog", "a – b"];
+    let both = [
+        ("sv", "\tQuince row\tKvittenrad\n\tMedlar row\tMispelrad\n\tStem of {letter}\tStam i {letter}\n\t{command}: {why}\t{command} – {why}\n"),
+        ("sv-fi", "\tMedlar row\tMispelraden\n"),
+    ];
+    let i18n = Arc::new(only(both.map(|(code, text)| Extra { code: code.into(), text: text.into() }).into()));
+    for (code, shown) in [("sv", "Mispelrad"), ("sv-fi", "Mispelraden"), ("pseudo", "⟦Medlar row⟧")] {
+        let lang = i18n.from_code(code).expect("the catalog is offered");
+        let host = Host::builder(APP).i18n(Arc::clone(&i18n)).lang(lang).build();
+        let t = Tongue::new(&host);
+        assert_eq!(t.name("Medlar row"), shown);
+        for name in names {
+            let drawn = match name.strip_prefix("Stem of ") {
+                Some(letter) => craft::i18n::fmt(&t.name("Stem of {letter}"), &[("letter", letter)]),
+                None => t.name(name).into_owned(),
+            };
+            assert_eq!(t.key_of(&drawn), name, "{code}: {drawn}");
+        }
+    }
+    // The word of the language that the region has another one for is a name out of the font there.
+    let lang = i18n.from_code("sv-fi").expect("the catalog is offered");
+    assert!(Tongue::new(&Host::builder(APP).i18n(i18n).lang(lang).build()).english_of("Mispelrad").is_empty());
+}
+
 /// In English the window says what the control channel says.
 #[test]
 fn english_is_the_text_itself() {
@@ -244,6 +272,8 @@ fn a_template_that_fits_by_chance_changes_no_name() {
          @msg\tstep {step}: {why}\tSchritt {step}: {why}\n\
          @msg\tlayer at {at}: {n}\tEbene bei {at}: {n}\n\
          @msg\tClean Up {count}\t{count} aufräumen\n\
+         @msg\t{count} of guide {k} removed\t{count} von Linie {k} entfernt\n\
+         @msg\t{n} of glyph `{name}`\t{n} der Glyphe `{name}`\n\
          @msg\tno such file\tdie Datei fehlt\n",
     );
     for (text, shown) in [
@@ -251,7 +281,11 @@ fn a_template_that_fits_by_chance_changes_no_name() {
         ("a.json: step Black: no such file", "a.json: step Black: die Datei fehlt"),
         ("a.json: layer at 3: no such file", "a.json: Ebene bei 3: die Datei fehlt"),
         ("Clean Up Italics: no such file", "Clean Up Italics: die Datei fehlt"),
+        ("Clean Up 3 Stems: no such file", "Clean Up 3 Stems: die Datei fehlt"),
         ("Clean Up 3", "3 aufräumen"),
+        ("Add 2: no such file", "Add 2: die Datei fehlt"),
+        ("a.ufo: 2 links of guide 0 removed", "a.ufo: 2 links von Linie 0 entfernt"),
+        ("a.ufo: `a` › `b` of glyph `n`", "a.ufo: `a` › `b` der Glyphe `n`"),
         ("/x/Black and White.json: no such file", "/x/Black and White.json: die Datei fehlt"),
         ("Light in Dark: no such file", "Light in Dark: die Datei fehlt"),
         ("Add on.json: no such file", "Add on.json: die Datei fehlt"),

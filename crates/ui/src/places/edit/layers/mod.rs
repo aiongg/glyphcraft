@@ -230,6 +230,8 @@ pub struct Layers {
     pictures: tree::Pictures,
     /// The row whose values Properties shows, when it has a form. `None` for what Properties reads from the canvas.
     pub selected: Option<Chosen>,
+    /// The layer of [`Layers::selected`] once the canvas showed it: the canvas goes there only after the pass of the press.
+    been: Option<String>,
     /// The glyph as it was when the drag of a number in Properties began.
     before: Option<Arc<Glyph>>,
     /// The glyph as it was before a color layer was made paler ([`fills::Fills::fade`]).
@@ -268,6 +270,7 @@ impl Default for Layers {
             find: String::new(),
             pictures: tree::Pictures::default(),
             selected: None,
+            been: None,
             before: None,
             strong: None,
             color: Colors::default(),
@@ -315,8 +318,9 @@ impl Layers {
             self.selected = None;
             self.rows.clear();
         }
-        // Nor does a layer that is gone, or one of another weight, stay among the rows.
         let font = Arc::clone(&cx.view.doc.font);
+        self.leave_with_canvas(&font, cx);
+        // Nor does a layer that is gone, or one of another weight, stay among the rows.
         let drawn = cx.view.weight().and_then(|w| w.drawn.clone());
         if let Some((glyph, master)) = font.glyph(&cx.focus.glyph).zip(drawn.as_deref()) {
             let there = |id: &str| id == master || glyph.layers.iter().any(|l| l.id == id && l.master == master);
@@ -367,6 +371,22 @@ impl Layers {
             (self.selected, self.shape) = (None, None);
             self.led = Some((lead.layer.clone(), false));
             self.rows = lead.shapes.iter().map(|at| Key::Shape(lead.layer.clone(), *at)).collect();
+        }
+    }
+
+    /// A row whose layer the canvas showed is left once the canvas shows another one, as after a press in the strip on the weight
+    /// that layer belongs to.
+    fn leave_with_canvas(&mut self, font: &Font, cx: &mut PlaceCx<'_>) {
+        let Some(Chosen::Range(id) | Chosen::Color(id)) = &self.selected else {
+            self.been = None;
+            return;
+        };
+        let on = font.glyph(&cx.focus.glyph).and_then(|glyph| shown(font, cx, glyph));
+        if on.as_ref() == Some(id) {
+            self.been = on;
+        } else if self.been.as_ref() == Some(id) {
+            (self.selected, self.been) = (None, None);
+            self.rows.clear();
         }
     }
 

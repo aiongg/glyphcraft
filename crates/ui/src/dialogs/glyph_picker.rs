@@ -373,6 +373,7 @@ fn targets(app: &GlyphCraftApp, p: &Value, purpose: Purpose) -> Result<Map<Strin
                     m.insert(key.into(), v);
                 }
             }
+            m.insert("mirrored".into(), json!("auto"));
         }
         Purpose::AddCap => {
             let given = list("points")?;
@@ -915,7 +916,7 @@ mod tests {
     #[test]
     fn new_makes_a_glyph_of_the_kind_and_opens_it() {
         let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
-        app.run_now(Msg::run("glyph.newGlyph", json!({ "name": "n" })), false).expect("a new glyph");
+        // A new font has the letter n.
         for (query, name) in [("", "_corner.new"), ("serif", "_corner.serif"), ("_corner.serif", "_corner.serif.001")] {
             app.view.glyph = Some("n".into());
             let open = json!({"purpose": "cornerGlyph", "glyph": "n", "corners": [0], "query": query, "new": true});

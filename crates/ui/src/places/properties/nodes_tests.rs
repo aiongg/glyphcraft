@@ -241,6 +241,21 @@ fn a_corner_gets_a_shape_that_is_flipped_and_removed() {
     assert_eq!(hints(&t), [0, 0]);
 }
 
+/// The right foot gets the same shape as the left one, mirrored and turned with the foot, in both masters.
+#[test]
+fn a_shape_on_the_right_foot_is_mirrored_by_itself() {
+    let mut t = edit();
+    let right = drawn(&t, 0).into_iter().filter(|at| at.1 == 0.0).max_by(|a, b| a.0.total_cmp(&b.0)).unwrap();
+    hold_at(&mut t, right.0, right.1);
+    tap(&mut t, "Add Corner Shape");
+    tap(&mut t, "Slab serif");
+    for master in [0, 1] {
+        let hint = glyphcraft_model::corner::corner_hint(&layer(&t, master).info.hints[0]).unwrap().unwrap();
+        assert_eq!((hint.scale.x, hint.scale.y), (-1.0, 1.0), "master {master}");
+        assert_eq!(hint.alignment, glyphcraft_model::corner::CornerAlignment::Right, "master {master}");
+    }
+}
+
 /// A round shape beside the box in both masters, with its first node selected.
 fn round(t: &mut TestApp) {
     for master in masters(&t.app.session) {
