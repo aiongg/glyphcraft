@@ -61,7 +61,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Overlay Fonts…",
             ["Font"],
             None,
-            "{layers: [{font: index|title|path (an open document: its position, title or the path it was opened from), master?: id|name|index (default: the first master), color?: \"#RRGGBB\"|\"#RRGGBBAA\" (default: opaque black), opacity?: number 0 to 1 (default: 1), offset?: [x, y] (default: [0, 0]), scale?: number above 0, at most 100 (default: 1)}] (from the bottom up, at most 256), output: colorLayers|masters} stack the matching glyphs (by name) of the sources into a new untitled document. The bottom source supplies font info, features, glyph records, metrics and kerning; glyphs only other sources have are added. Outlines are copied with components resolved to paths, scaled about the origin (after scaling to the bottom source's units per em) and moved by the offset; the bottom source's scale also applies to widths, vertical metrics and kerning. colorLayers: one master whose master layers hold every source's outlines, plus one Color Palette layer per source that draws the glyph, painting in palette row = the source's position, and one palette of the sources' colors (alpha × opacity). masters: one master per source, named after it, each with the bottom source's widths, metrics and kerning. No source changes → {title, document: index, output, glyphs: count, masters: [{id, name, source}], palette?: [\"#RRGGBBAA\"] (colorLayers), warnings: [string]}",
+            "{layers: [{font: index|title|path|reference (an open document: its position, its title, the path it was opened from or its reference), master?: id|name|index (default: the first master), color?: \"#RRGGBB\"|\"#RRGGBBAA\" (default: opaque black), opacity?: number 0 to 1 (default: 1), offset?: [x, y] (default: [0, 0]), scale?: number above 0, at most 100 (default: 1)}] (from the bottom up, at most 256), output: colorLayers|masters} stack the matching glyphs (by name) of the sources into a new untitled document. The bottom source supplies font info, features, glyph records, metrics and kerning; glyphs only other sources have are added. Outlines are copied with components resolved to paths, scaled about the origin (after scaling to the bottom source's units per em) and moved by the offset; the bottom source's scale also applies to widths, vertical metrics and kerning. colorLayers: one master whose master layers hold every source's outlines, plus one Color Palette layer per source that draws the glyph, painting in palette row = the source's position, and one palette of the sources' colors (alpha × opacity). masters: one master per source, named after it, each with the bottom source's widths, metrics and kerning. No source changes → {title, document: index, output, glyphs: count, masters: [{id, name, source}], palette?: [\"#RRGGBBAA\"] (colorLayers), warnings: [string]}",
             has_doc,
             overlay_fonts
         ),
@@ -133,7 +133,7 @@ fn sources(s: &Session, p: &Params) -> Result<Vec<Source>> {
         let obj = item.as_object().ok_or_else(|| p.bad(format!("`{at}` must be an object {{font, master?, color?, opacity?, offset?, scale?}}")))?;
         let field = |name: &str| obj.get(name).filter(|v| !v.is_null());
         let doc_ref = field("font").ok_or_else(|| p.bad(format!("`{at}.font` is required")))?;
-        let doc = super::compare::document_index(s, p, &format!("{at}.font"), doc_ref)?;
+        let doc = super::shared::document_index(s, p, &format!("{at}.font"), doc_ref)?;
         let d = s.documents().get(doc).ok_or(EngineError::NoDocument)?;
         let font = Arc::clone(&d.font);
         let master = match field("master") {
@@ -521,10 +521,14 @@ const MAX_DEFAULT_SOURCES: usize = 8;
 
 fn overlay_defaults(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("font.overlayDefaults", v)?;
-    let layers: Vec<Value> = (0..s.documents().len().min(MAX_DEFAULT_SOURCES))
-        .map(|i| {
+    let layers: Vec<Value> = s
+        .documents()
+        .iter()
+        .take(MAX_DEFAULT_SOURCES)
+        .enumerate()
+        .map(|(i, d)| {
             let color = SOURCE_COLORS.get(i % SOURCE_COLORS.len()).copied().unwrap_or("#000000FF");
-            json!({"font": i, "color": color, "opacity": 1.0, "scale": 1.0, "offset": [0.0, 0.0]})
+            json!({"font": crate::doc_ref::of(d.id), "color": color, "opacity": 1.0, "scale": 1.0, "offset": [0.0, 0.0]})
         })
         .collect();
     let glyphs: Vec<String> = match p.opt_str("glyph")? {

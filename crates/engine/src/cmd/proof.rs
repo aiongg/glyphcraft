@@ -396,8 +396,8 @@ impl RunFont {
     }
 }
 
-/// The fonts the `runs` of `p` name, each once, in the order of first use: an open document's title
-/// or path, else a font file.
+/// The fonts the `runs` of `p` name, each once, in the order of first use: an open document
+/// ([`crate::doc_ref`]), else a font file.
 fn run_fonts_of(s: &Session, p: &Value) -> Result<Vec<RunFont>> {
     let bad = |message: String| EngineError::BadParams { command: "font.proof".into(), message };
     let mut names: Vec<&str> = Vec::new();
@@ -409,13 +409,11 @@ fn run_fonts_of(s: &Session, p: &Value) -> Result<Vec<RunFont>> {
             }
         }
     }
-    let docs = s.documents();
     names
         .into_iter()
         .map(|name| {
-            let open =
-                docs.iter().find(|d| d.title == name).or_else(|| docs.iter().find(|d| d.path.as_deref().is_some_and(|path| path == Path::new(name))));
-            let source = match open {
+            let open = crate::doc_ref::find_text(s, name).map_err(|e| bad(format!("a run's font: {e}")))?;
+            let source = match open.and_then(|id| s.documents().iter().find(|d| d.id == id)) {
                 Some(doc) => RunSource::Document(Source::from_doc(s, doc)?),
                 None => {
                     let input = file_io::read_input(Path::new(name))

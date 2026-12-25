@@ -103,7 +103,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Merge Fonts to Masters",
             ["Font"],
             None,
-            "{fonts: [document title | path] (2 to 256), family?: string} open a new font with one master for each font given. Each font needs one master and the same units per em. Each is placed by its weight class (the `weightClass` parameter of its master or font, else its first static instance's class; 400 when it has none) on a `wght` axis and by its width class (as a percentage: 100 is normal) on a `wdth` axis; an axis is made only for a class the fonts differ in, and two fonts at the same place are refused. The new font is a copy of the first one with every font's master (metric, stem and number values matched by definition), glyph layers (background and special layers included; an intermediate or alternate layer on an axis the new font does not have, or has at another place for its font, becomes a backup layer), kerning and one static instance at its master; a glyph some fonts lack has no layer for their masters. A glyph is in the kerning groups it has in the first font that has it: where another font groups it differently, that font's group kerning becomes pairs of glyphs with the same values. Images name the same files on disk. The rules and location labels of a designspace and every Axis Location are left out → {title, axes: [tag], masters: [{id, name, location: {tag: number}}], instances: number, glyphs: number, warnings: [string]}",
+            "{fonts: [document title, path or reference] (2 to 256), family?: string} open a new font with one master for each font given. Each font needs one master and the same units per em. Each is placed by its weight class (the `weightClass` parameter of its master or font, else its first static instance's class; 400 when it has none) on a `wght` axis and by its width class (as a percentage: 100 is normal) on a `wdth` axis; an axis is made only for a class the fonts differ in, and two fonts at the same place are refused. The new font is a copy of the first one with every font's master (metric, stem and number values matched by definition), glyph layers (background and special layers included; an intermediate or alternate layer on an axis the new font does not have, or has at another place for its font, becomes a backup layer), kerning and one static instance at its master; a glyph some fonts lack has no layer for their masters. A glyph is in the kerning groups it has in the first font that has it: where another font groups it differently, that font's group kerning becomes pairs of glyphs with the same values. Images name the same files on disk. The rules and location labels of a designspace and every Axis Location are left out → {title, axes: [tag], masters: [{id, name, location: {tag: number}}], instances: number, glyphs: number, warnings: [string]}",
             always,
             merge_fonts_to_masters
         )
@@ -842,11 +842,11 @@ fn add_variation(s: &mut Session, v: &Value) -> Result<Value> {
 
 // ── font.mergeFontsToMasters ────────────────────────────────────────────────────────────────────
 
-/// The font of an open document named by title or path, else of the font file `r`, for a document
+/// The font of the open document `r`, the parameter `what`, names, else of the font file `r`, for a document
 /// that was never saved: its images name their files on disk. The second is how many image files
 /// have no place on disk.
-fn font_ref(s: &Session, r: &str) -> Result<(Arc<Font>, usize)> {
-    if let Some(d) = s.documents().iter().find(|d| d.title == r || d.path.as_deref().is_some_and(|p| p == std::path::Path::new(r))) {
+fn font_ref(s: &Session, p: &Params, what: &str, r: &str) -> Result<(Arc<Font>, usize)> {
+    if let Some(d) = super::shared::open_document(s, p, what, r)? {
         return Ok(with_images_on_disk(&d.font, ImageBase::of(d)));
     }
     #[cfg(not(target_arch = "wasm32"))]
@@ -882,13 +882,14 @@ fn merge_fonts_to_masters(s: &mut Session, v: &Value) -> Result<Value> {
     let mut fonts = Vec::with_capacity(refs.len());
     let mut warnings = Vec::new();
     for r in &refs {
-        let (font, unfiled) = font_ref(s, r)?;
+        let (font, unfiled) = font_ref(s, &p, "fonts", r)?;
+        let label = crate::doc_ref::spoken(s, r);
         if unfiled > 0 {
             warnings.push(format!(
-                "`{r}`: {unfiled} image files are in a compressed or unsaved UFO, so its images of them name no file here; save that font as a .ufo folder or a .designspace first"
+                "`{label}`: {unfiled} image files are in a compressed or unsaved UFO, so its images of them name no file here; save that font as a .ufo folder or a .designspace first"
             ));
         }
-        fonts.push((r.to_string(), font));
+        fonts.push((label, font));
     }
     let (mut merged, notes) = merge_with_notes(&fonts).map_err(|e| p.bad(e))?;
     warnings.extend(notes);
