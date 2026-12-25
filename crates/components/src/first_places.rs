@@ -87,10 +87,21 @@ fn note<'p>(list: &mut Vec<&'p str>, part: &'p str) {
 /// Gives the parts of the letter `name`, which is about to be built from `parts` in `font`, the default anchors they need
 /// to meet; see the module doc. Returns the glyphs that got some.
 pub fn ready_parts(font: &mut Font, data: &GlyphData, name: &str, parts: &[String]) -> Result<Vec<String>, ComponentsError> {
+    let (next, given) = with_default_anchors(font, data, &lacking_parts(font, data, name, parts))?;
+    if given.is_empty() || moves_placed_parts(font, data, &next, &given, name) {
+        return Ok(Vec::new());
+    }
+    *font = next;
+    Ok(given)
+}
+
+/// Those of `parts`, of which the letter `name` is about to be built, that need default anchors to meet; see the module doc.
+/// Whether they can get them, [`with_default_anchors`] says.
+pub fn lacking_parts(font: &Font, data: &GlyphData, name: &str, parts: &[String]) -> Vec<String> {
     let mut lacking: Vec<&str> = Vec::new();
     let marks: Vec<bool> = parts.iter().enumerate().map(|(i, p)| i > 0 && is_mark(font, data, p)).collect();
     if !marks.contains(&true) {
-        return Ok(Vec::new());
+        return Vec::new();
     }
     let plans = plans(font, data, name, parts, &marks);
     for master in font.masters.iter() {
@@ -123,9 +134,15 @@ pub fn ready_parts(font: &mut Font, data: &GlyphData, name: &str, parts: &[Strin
             offered.extend(own.into_iter().filter(|n| target(n).is_none()));
         }
     }
+    lacking.into_iter().map(str::to_string).collect()
+}
+
+/// `font` with the default anchors on each of `parts` that is not locked, and which of them got some: a mark on every
+/// master, another glyph on those where it is drawn.
+pub fn with_default_anchors(font: &Font, data: &GlyphData, parts: &[String]) -> Result<(Font, Vec<String>), ComponentsError> {
     let mut next = font.clone();
     let mut given: Vec<String> = Vec::new();
-    for part in lacking {
+    for part in parts {
         let Some(glyph) = font.glyph(part).filter(|g| !g.info.locked) else { continue };
         let mut some = false;
         let mark = is_mark(font, data, part);
@@ -137,14 +154,10 @@ pub fn ready_parts(font: &mut Font, data: &GlyphData, name: &str, parts: &[Strin
             }
         }
         if some {
-            given.push(part.to_string());
+            given.push(part.clone());
         }
     }
-    if given.is_empty() || moves_placed_parts(font, data, &next, &given, name) {
-        return Ok(Vec::new());
-    }
-    *font = next;
-    Ok(given)
+    Ok((next, given))
 }
 
 /// Where a mark stands from its letter, by master id.
@@ -223,20 +236,33 @@ fn over_an_earlier(font: &Font, layer: &Layer, at: usize) -> bool {
 /// leaves alone, a mark without a place that was moved from the baseline, or one that lies over its letter although it
 /// only follows the advance. One that alignment put beside its letter for want of an anchor was placed by nobody.
 pub fn placed(font: &Font, glyph: &Glyph, layer: &Layer, at: usize, cache: &mut AnchorCache) -> bool {
-    if align::component_alignment(font, layer, at).is_none() {
-        return true;
+    placed_among(font, glyph, layer, &[at], cache).contains(&at)
+}
+
+/// Those of the components `shapes` of `layer` that are [`placed`]. The layer is laid out once for all of them.
+pub fn placed_among(font: &Font, glyph: &Glyph, layer: &Layer, shapes: &[usize], cache: &mut AnchorCache) -> Vec<usize> {
+    let aligned: HashSet<usize> = align::aligned_components(font, layer).into_iter().map(|(at, _)| at).collect();
+    if !shapes.iter().any(|at| aligned.contains(at)) {
+        return shapes.to_vec();
     }
     let now = align::layer_alignment(font, glyph, layer, cache).unwrap_or_default();
-    if now.unattached.contains(&at) {
-        return match layer.shapes.get(at) {
-            Some(Shape::Component(c)) => {
-                let [.., y] = c.affine().as_coeffs();
-                y != 0.0
-            }
-            _ => false,
-        };
-    }
-    !now.attachments.iter().any(|a| a.shape == at) && over_an_earlier(font, layer, at)
+    let (unattached, attached): (HashSet<usize>, HashSet<usize>) =
+        (now.unattached.into_iter().collect(), now.attachments.iter().map(|a| a.shape).collect());
+    let off_the_baseline = |at: usize| {
+        let Some(Shape::Component(c)) = layer.shapes.get(at) else { return false };
+        let [.., y] = c.affine().as_coeffs();
+        y != 0.0
+    };
+    let is_placed = |at: &usize| {
+        if !aligned.contains(at) {
+            true
+        } else if unattached.contains(at) {
+            off_the_baseline(*at)
+        } else {
+            !attached.contains(at) && over_an_earlier(font, layer, *at)
+        }
+    };
+    shapes.iter().copied().filter(is_placed).collect()
 }
 
 /// Where `glyph` has the mark `mark` from `base`, if it is made of the two alone and places the mark on the side `side` in

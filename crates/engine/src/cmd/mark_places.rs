@@ -5,22 +5,22 @@
 //! A letter is known by its recipe ([`compose::composition_of`]): the font's glyphs, and every character Unicode builds
 //! with the mark, whether or not the font has it. The recipe also says which form of the mark the letter takes (the
 //! `.case` one on a capital), unless the form itself was named (`acutecomb.001`). A letter whose accent is drawn, or
-//! that is built of other parts, is left alone. Nothing that is there moves: a letter gets the component and, where the
-//! mark and the letter have nothing to meet by, the default anchors. Whether the mark then stands on its letter is judged
-//! by the result, and a letter on which it does not is left as it was ([`super::mark_giving`]).
+//! that is built of other parts, is left alone. A letter gets the component and, where the mark and the letter have nothing
+//! to meet by, the default anchors. Which letters get it is decided by the font that would come of it: the mark stands on
+//! its letter, what stood on another form of it goes along, and nothing else that is there changes, in any glyph
+//! ([`super::mark_decision`]). A letter with which that is not so is left as it was.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
-use glyphcraft_components::{compose, first_places};
+use glyphcraft_components::compose;
 use glyphcraft_model::glyphdata::GlyphData;
-use glyphcraft_model::{Font, Glyph, Layer, MAX_GLYPHS, Shape, insert_by_sort_key};
+use glyphcraft_model::{Font, Layer, MAX_GLYPHS, Shape};
 use serde_json::{Map, Value, json};
 
-use super::glyph_set::fresh_glyph;
-use super::mark_giving::Giving;
+use super::mark_decision::give;
 use super::{CommandSpec, cmd, has_doc};
 use crate::params::Params;
-use crate::{Result, Session};
+use crate::{EngineError, Result, Session};
 
 pub fn specs() -> Vec<CommandSpec> {
     vec![
@@ -29,7 +29,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Letters That Take a Mark",
             [],
             None,
-            "{mark: name} the letters known to carry the mark: those of the font in its order, then those it lacks. `group` is \"lacks\" (holds its letter without the mark), \"missing\" (not in the font, or nothing drawn), \"otherAccent\" (holds another form of the mark), \"ownDrawing\" (drawn or built otherwise), \"letterMissing\" (the font lacks a glyph it is built of), \"notPossible\" (the mark cannot be given; `reason` says why) or \"has\". `form` is the form of the mark the letter would get, `holds` the other one it has now; `waits` says what drawing the mark would wait for → {mark, letters: [{glyph, group, form, holds?, locked?, reason?, waits?}]}",
+            "{mark: name} the letters known to carry the mark: those of the font in its order, then those it lacks. `group` is \"lacks\" (holds its letter without the mark), \"missing\" (not in the font, or nothing drawn), \"otherAccent\" (holds another form of the mark), \"ownDrawing\" (drawn or built otherwise), \"letterMissing\" (the font lacks a glyph it is built of), \"notPossible\" (the mark cannot be given; `reason` says why) or \"has\". `form` is the form of the mark the letter would get, `holds` the other one it has now; `waits` says what drawing the mark would wait for. What is possible is found for all \"lacks\" and \"missing\" letters together, as glyph.addMark gives it by default, and for the \"otherAccent\" ones with them; a locked letter is not tried → {mark, letters: [{glyph, group, form, holds?, locked?, reason?, waits?}]}",
             has_doc,
             mark_places
         ),
@@ -38,7 +38,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Add Accent",
             [],
             None,
-            "{mark: name, glyphs?: [names] (default every letter glyph.markPlaces groups as \"lacks\" or \"missing\", locked ones aside)} gives the mark to the letters, in one undo step. A letter the font lacks is added; one that holds its letter alone gets the mark component on each of its master and intermediate layers, on its anchor; one that holds another form of the mark, only when named here, has that component pointed at the new form. `mark` names a plain mark, and each letter takes the form its recipe prefers, or a form with a suffix, and each takes exactly that. A letter whose accent is drawn stays as it is, and so does one on which the mark would neither stand on an anchor nor where other letters have it, or would come under a mark that is there. A letter whose base has nothing drawn yet gets the mark, which goes on its anchor with the first outline; `waiting` names those among the added and changed → {mark, added: [names], changed: [names], waiting: [{glyph, reason}], skipped: [{glyph, reason}]}",
+            "{mark: name, glyphs?: [names] (default every letter glyph.markPlaces groups as \"lacks\" or \"missing\", locked ones aside)} gives the mark to the letters, in one undo step. A letter the font lacks is added; one that holds its letter alone gets the mark component on each of its master and intermediate layers, on its anchor; one that holds another form of the mark, only when named here, has that component pointed at the new form. `mark` names a plain mark, and each letter takes the form its recipe prefers, or a form with a suffix, and each takes exactly that. A letter whose accent is drawn stays as it is, and so does one on which the mark would neither stand on an anchor nor where other letters have it, or would come under a mark that is there, or where another part, a width or another glyph would change; `skipped` says why. A letter and a mark without anchors for each other get the default ones where that changes no other glyph. Automatic alignment is turned off for the parts of a layer that is given the mark where alignment would move another part or change the width. A letter whose base has nothing drawn yet gets the mark, which goes on its anchor with the first outline; `waiting` names those among the added and changed → {mark, added: [names], changed: [names], waiting: [{glyph, reason}], skipped: [{glyph, reason}]}",
             has_doc,
             add_mark
         ),
@@ -57,11 +57,23 @@ struct Mark {
 pub(super) struct Letter {
     pub name: String,
     /// Its code point, for a letter that is not in the font.
-    code: Option<u32>,
+    pub code: Option<u32>,
     /// What it is built of, the letter first, with the form of the mark it would get.
     pub parts: Vec<String>,
     /// Which of the parts are the mark.
     pub slots: Vec<usize>,
+}
+
+impl Letter {
+    /// The form of the mark it gets.
+    pub fn form(&self) -> &str {
+        self.slots.first().and_then(|&i| self.parts.get(i)).map_or("", String::as_str)
+    }
+
+    /// Whether `part` is the mark it gets.
+    pub fn is_the_mark(&self, part: &str) -> bool {
+        self.slots.iter().any(|&i| self.parts.get(i).is_some_and(|p| p == part))
+    }
 }
 
 /// What a source layer holds, against the recipe.
@@ -86,16 +98,8 @@ enum Group {
     Has,
 }
 
-/// A letter that got the mark.
-struct Given {
-    /// The glyph is new to the font.
-    new: bool,
-    /// What drawing the mark waits for.
-    waits: Option<String>,
-}
-
 pub(super) struct Look<'a> {
-    font: &'a Font,
+    pub font: &'a Font,
     pub data: &'a GlyphData,
     mark: Mark,
 }
@@ -215,31 +219,6 @@ impl<'a> Look<'a> {
         }
         if all(State::Empty) { Group::Missing } else { Group::Lacks }
     }
-
-    /// Gives `letter` the mark in `font`. An error leaves `font` half done.
-    fn give(&self, font: &mut Font, letter: &Letter) -> std::result::Result<Given, String> {
-        let before = font.clone();
-        let new = font.glyph(&letter.name).is_none();
-        if new {
-            let taken = |code: &u32| font.glyphs.iter().any(|g| g.unicodes.contains(code));
-            let codes: Vec<u32> = letter.code.filter(|c| !taken(c)).into_iter().collect();
-            let glyph = fresh_glyph(font, self.data, &letter.name, &codes);
-            insert_by_sort_key(font, self.data, vec![glyph]).map_err(|e| e.to_string())?;
-        }
-        first_places::ready_parts(font, self.data, &letter.name, &letter.parts).map_err(|e| e.to_string())?;
-        let mut giving = Giving::new(self, &before, font, letter)?;
-        let Some(old) = font.glyph(&letter.name).cloned() else { return Err(format!("there is no glyph `{}`", letter.name)) };
-        let mut glyph = Glyph::clone(&old);
-        for layer in glyph.layers.iter_mut().filter(|l| l.is_source_layer()) {
-            giving.fill(font, &old, layer)?;
-        }
-        {
-            let mut slot = font.glyph_mut(&letter.name).map_err(|e| e.to_string())?;
-            *slot = glyph;
-        }
-        let waits = giving.check(font)?;
-        Ok(Given { new, waits })
-    }
 }
 
 /// The character of a glyph: its code point in the font, else the one the database gives its name without the suffix.
@@ -253,47 +232,82 @@ fn mark_places(s: &mut Session, v: &Value) -> Result<Value> {
     let data = s.glyph_data()?;
     let font = s.font()?;
     let look = Look::new(&p, font, &data)?;
-    let letters: Vec<Value> = look
-        .letters()
-        .iter()
-        .map(|letter| {
-            crate::work::check()?;
-            let mut out = Map::new();
-            out.insert("glyph".into(), json!(letter.name));
-            out.insert("form".into(), json!(letter.slots.first().and_then(|&i| letter.parts.get(i))));
-            let (mut group, holds, mut reason) = match look.group(letter) {
-                Group::Lacks => ("lacks", None, None),
-                Group::Missing => ("missing", None, None),
-                Group::Other(held) => ("otherAccent", Some(held), None),
-                Group::Own(why) => ("ownDrawing", None, Some(why)),
-                Group::NoLetter(why) => ("letterMissing", None, Some(why)),
-                Group::Has => ("has", None, None),
-            };
-            let mut waits = None;
-            // Whether it can be given is found by giving it, to a copy of the font.
-            if matches!(group, "lacks" | "missing" | "otherAccent") {
-                match look.give(&mut Font::clone(font), letter) {
-                    Ok(given) => waits = given.waits,
-                    Err(why) => (group, reason) = ("notPossible", Some(why)),
-                }
+    let letters = look.letters();
+    let locked = |letter: &Letter| font.glyph(&letter.name).is_some_and(|g| g.info.locked);
+    let groups: Vec<Group> = letters.iter().map(|letter| look.group(letter)).collect();
+    let verdicts = verdicts(&look, letters.iter().zip(&groups).filter(|(letter, _)| !locked(letter)))?;
+    let entry = |(letter, group): (&Letter, &Group)| {
+        let mut out = Map::new();
+        out.insert("glyph".into(), json!(letter.name));
+        out.insert("form".into(), json!(letter.form()));
+        let (mut group, holds, mut reason) = match group {
+            Group::Lacks => ("lacks", None, None),
+            Group::Missing => ("missing", None, None),
+            Group::Other(held) => ("otherAccent", Some(held), None),
+            Group::Own(why) => ("ownDrawing", None, Some(why)),
+            Group::NoLetter(why) => ("letterMissing", None, Some(why)),
+            Group::Has => ("has", None, None),
+        };
+        let mut waits = None;
+        match verdicts.get(letter.name.as_str()) {
+            Some(Told::Waits(what)) => waits = Some(what),
+            Some(Told::NotPossible(why)) => (group, reason) = ("notPossible", Some(why)),
+            None => {}
+        }
+        out.insert("group".into(), json!(group));
+        for (key, told) in [("holds", holds), ("reason", reason), ("waits", waits)] {
+            if let Some(told) = told {
+                out.insert(key.into(), json!(told));
             }
-            out.insert("group".into(), json!(group));
-            if let Some(held) = holds {
-                out.insert("holds".into(), json!(held));
+        }
+        if locked(letter) {
+            out.insert("locked".into(), json!(true));
+        }
+        Value::Object(out)
+    };
+    let list: Vec<Value> = letters.iter().zip(&groups).map(entry).collect();
+    Ok(json!({"mark": look.mark.name, "letters": list}))
+}
+
+/// What there is to say of a letter that would be given the mark.
+enum Told {
+    Waits(String),
+    NotPossible(String),
+}
+
+/// What comes of giving the mark to `letters`: to those that lack it, and once more with those that have another form, for
+/// these. By name, without those there is nothing to say of.
+fn verdicts<'l>(look: &Look, letters: impl Iterator<Item = (&'l Letter, &'l Group)>) -> Result<HashMap<String, Told>> {
+    let (mut lacking, mut others): (Vec<&Letter>, Vec<&Letter>) = (Vec::new(), Vec::new());
+    for (letter, group) in letters {
+        match group {
+            Group::Lacks | Group::Missing => lacking.push(letter),
+            Group::Other(_) => others.push(letter),
+            _ => {}
+        }
+    }
+    let mut out = HashMap::new();
+    let mut tell = |letters: &[&Letter], of: &[&Letter]| -> Result<()> {
+        if of.is_empty() {
+            return Ok(());
+        }
+        let names: HashSet<&str> = of.iter().map(|l| l.name.as_str()).collect();
+        let told: Vec<(String, Told)> = match give(look, letters) {
+            Ok(given) => {
+                let skipped = given.skipped.into_iter().map(|(name, why)| (name, Told::NotPossible(why)));
+                skipped.chain(given.waiting.into_iter().map(|(name, what)| (name, Told::Waits(what)))).collect()
             }
-            if let Some(why) = reason {
-                out.insert("reason".into(), json!(why));
-            }
-            if let Some(what) = waits {
-                out.insert("waits".into(), json!(what));
-            }
-            if font.glyph(&letter.name).is_some_and(|g| g.info.locked) {
-                out.insert("locked".into(), json!(true));
-            }
-            Ok(Value::Object(out))
-        })
-        .collect::<Result<_>>()?;
-    Ok(json!({"mark": look.mark.name, "letters": letters}))
+            // The command would fail as a whole.
+            Err(EngineError::Disabled(_, why)) => names.iter().map(|name| (name.to_string(), Told::NotPossible(why.clone()))).collect(),
+            Err(e) => return Err(e),
+        };
+        out.extend(told.into_iter().filter(|(name, _)| names.contains(name.as_str())));
+        Ok(())
+    };
+    tell(&lacking, &lacking)?;
+    let all: Vec<&Letter> = lacking.iter().chain(&others).copied().collect();
+    tell(&all, &others)?;
+    Ok(out)
 }
 
 fn add_mark(s: &mut Session, v: &Value) -> Result<Value> {
@@ -306,52 +320,41 @@ fn add_mark(s: &mut Session, v: &Value) -> Result<Value> {
         return Err(p.bad(format!("`glyphs` holds more than {MAX_GLYPHS} names")));
     }
     let letters = look.letters();
-    let mut skipped = Vec::new();
-    let mut skip = |name: &str, reason: String| skipped.push(json!({"glyph": name, "reason": reason}));
+    let mut skipped: Vec<(String, String)> = Vec::new();
     let locked = |name: &str| font.glyph(name).is_some_and(|g| g.info.locked);
-    let wanted: Vec<&Letter> = match named {
+    let mut wanted: Vec<&Letter> = Vec::new();
+    match named {
         Some(names) => {
             let mut seen = HashSet::new();
-            let by_name: std::collections::HashMap<&str, &Letter> = letters.iter().map(|l| (l.name.as_str(), l)).collect();
-            let mut out = Vec::new();
+            let by_name: HashMap<&str, &Letter> = letters.iter().map(|l| (l.name.as_str(), l)).collect();
             for name in names.into_iter().filter(|n| seen.insert(*n)) {
-                match by_name.get(name) {
-                    Some(letter) => out.push(*letter),
-                    None => skip(name, format!("it is not known to carry `{}`", look.mark.name)),
-                }
-            }
-            out
-        }
-        None => letters.iter().filter(|l| !locked(&l.name) && matches!(look.group(l), Group::Lacks | Group::Missing)).collect(),
-    };
-    let mut next = Font::clone(&font);
-    let (mut added, mut changed, mut waiting) = (Vec::new(), Vec::new(), Vec::new());
-    for letter in wanted {
-        crate::work::check()?;
-        match look.group(letter) {
-            _ if locked(&letter.name) => skip(&letter.name, "it is locked".to_string()),
-            Group::Has => skip(&letter.name, "it has the mark already".to_string()),
-            Group::Own(why) | Group::NoLetter(why) => skip(&letter.name, why),
-            Group::Lacks | Group::Missing | Group::Other(_) => {
-                // One that fails leaves no trace, not even an anchor on a part.
-                let mut trial = next.clone();
-                match look.give(&mut trial, letter) {
-                    Ok(given) => {
-                        next = trial;
-                        if let Some(reason) = given.waits {
-                            waiting.push(json!({"glyph": letter.name, "reason": reason}));
+                let why = match by_name.get(name) {
+                    None => format!("it is not known to carry `{}`", look.mark.name),
+                    Some(_) if locked(name) => "it is locked".to_string(),
+                    Some(letter) => match look.group(letter) {
+                        Group::Has => "it has the mark already".to_string(),
+                        Group::Own(why) | Group::NoLetter(why) => why,
+                        Group::Lacks | Group::Missing | Group::Other(_) => {
+                            wanted.push(letter);
+                            continue;
                         }
-                        if given.new { added.push(letter.name.clone()) } else { changed.push(letter.name.clone()) }
-                    }
-                    Err(reason) => skip(&letter.name, reason),
-                }
+                    },
+                };
+                skipped.push((name.to_string(), why));
             }
         }
+        None => wanted.extend(letters.iter().filter(|l| !locked(&l.name) && matches!(look.group(l), Group::Lacks | Group::Missing))),
     }
-    super::bitmap_region::reference_composites(&mut next, &added);
-    s.edit("Add Accent", |f| {
-        *f = next;
-        Ok(())
-    })?;
-    Ok(json!({"mark": look.mark.name, "added": added, "changed": changed, "waiting": waiting, "skipped": skipped}))
+    let given = give(&look, &wanted)?;
+    skipped.extend(given.skipped);
+    if !(given.added.is_empty() && given.changed.is_empty()) {
+        s.edit("Add Accent", |f| {
+            *f = given.font;
+            Ok(())
+        })?;
+    }
+    let told =
+        |list: Vec<(String, String)>| -> Vec<Value> { list.into_iter().map(|(glyph, reason)| json!({"glyph": glyph, "reason": reason})).collect() };
+    let (waiting, skipped) = (told(given.waiting), told(skipped));
+    Ok(json!({"mark": look.mark.name, "added": given.added, "changed": given.changed, "waiting": waiting, "skipped": skipped}))
 }

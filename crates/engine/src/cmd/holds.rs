@@ -7,6 +7,8 @@
 //! the `top` of the letter and drops onto the circumflex: it stands on an anchor of that name, and has lost its hold. What
 //! the change put in place of another part, or added, counts as the same: standing on that is what was asked for.
 
+use std::collections::HashMap;
+
 use glyphcraft_components::align::{self, Hold, Step};
 use glyphcraft_model::{Font, Layer, Shape};
 
@@ -14,8 +16,8 @@ use glyphcraft_model::{Font, Layer, Shape};
 pub(super) enum Change<'a> {
     /// Parts have the glyph `to` for another one, at the same place in the list of shapes.
     Part { to: &'a str },
-    /// The glyph `letter` got the mark `form`, or has it for another form.
-    Mark { letter: &'a str, form: &'a str },
+    /// The glyphs named here each got the mark given with them, or have it for another form of it.
+    Marks(&'a HashMap<String, String>),
 }
 
 impl Change<'_> {
@@ -27,9 +29,10 @@ impl Change<'_> {
         let mut host = host;
         for at in 0..was.by.len().max(now.by.len()) {
             let (Some(old), Some(new)) = (was.by.get(at), now.by.get(at)) else { return false };
-            match self {
-                Change::Part { to } if new.glyph == *to => return true,
-                Change::Mark { letter, form } if host == *letter => {
+            let form = if let Change::Marks(forms) = self { forms.get(host) } else { None };
+            match (self, form) {
+                (Change::Part { to }, _) if new.glyph == *to => return true,
+                (_, Some(form)) => {
                     if new.glyph == *form {
                         return true;
                     }
