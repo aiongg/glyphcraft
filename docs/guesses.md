@@ -6,7 +6,7 @@ Each entry is a choice GlyphCraft made where no written source says what the ref
 
 To add a guess, append a sentence to the row's `guesses` list and run `cargo xtask guesses`. A live command whose status is `inferred` or `memory` must have at least one entry, unless its row says `own = true` (no counterpart in the reference app). **Live** is yes when the row is a command registered in the engine or the shell; it is – for other row kinds.
 
-**4728 guesses on 2187 rows (941 of them live commands).**
+**4729 guesses on 2187 rows (941 of them live commands).**
 
 ## `00-app-basics.toml`
 
@@ -4502,6 +4502,7 @@ To add a guess, append a sentence to the row's `guesses` list and run `cargo xta
 | `glyph.addSmallCaps` | M13 | docs | yes | An automatic feature with the tag is regenerated rather than edited, so substitutions to a suffix the feature generator does not know are not written there; a test with the reference's automatic features would settle whether it should warn. |
 | `glyph.addSubSuperscripts` | M13 | docs | yes | The raise of 450 units is read per 1000 units of the em and scaled to the font's units per em; running the command on a 2048-unit font in the reference would settle it. |
 | `glyph.addSubSuperscripts` | M13 | docs | yes | subs and sinf default to a drop of 150 units per 1000 and dnom to no shift, where the reference has one raise for every feature; the reference documents no subscript default. |
+| `glyph.addSubSuperscripts` | M13 | docs | yes | numr defaults, on each master, to the figures' height (the top of one, else of seven, else the cap height) times one minus the scale, so the top of a numerator stands at the top of the figures; without any of them it takes the raise of 450 units per 1000. |
 | `glyph.addSubSuperscripts` | M13 | docs | yes | Without glyphs, the figures zero to nine are used, as in the reference's example; the reference always works on the Font View selection. |
 | `glyph.addSubSuperscripts` | M13 | docs | yes | A suffix without a leading dot gets one (sups gives one.sups); the reference's handling of a bare extension would settle it. |
 | `filter.nonLinearTransform` | M13 | docs | yes | The expressions use the shared expression grammar (M13.16) with the names x, y, width, xHeight, capHeight, ascender, descender, unitsPerEm and pi; FontForge's own grammar is not followed. Settled by user demand for its syntax. |
