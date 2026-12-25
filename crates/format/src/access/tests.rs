@@ -175,6 +175,12 @@ fn a_way_back_into_the_root_does_not_tell_what_is_outside() {
     for path in ["in/sub/../a.glyphs", "in/../in/a.glyphs", "in/sub/../../in/sub/../a.glyphs", "in/alias/../x.fea"] {
         assert_eq!(check(path), Ok(()), "{path}");
     }
+    // From a folder of the one root into the other: beside it, and inside it.
+    let write = |roots: &AutomationRoots, path: &str| roots.check(&format!("{}/{path}", base.display()), Access::Write);
+    assert_eq!((write(&roots, "in/sub/../../out/x.ttf"), check("out/../in/a.glyphs")), (Ok(()), Ok(())));
+    let nested = AutomationRoots::new(Some(&base.join("in")), Some(&base.join("in/deep"))).unwrap().unwrap();
+    assert_eq!(write(&nested, "in/sub/../deep/x.ttf"), Ok(()));
+    assert!(write(&nested, "outside/../in/deep/x.ttf").is_err());
     let up = "../".repeat(std::env::current_dir().unwrap().components().count());
     assert_eq!(roots.check(&format!("{up}{}/in/a.glyphs", base.strip_prefix("/").unwrap().display()), Access::Read), Ok(()));
     let _ = std::fs::remove_dir_all(base);
