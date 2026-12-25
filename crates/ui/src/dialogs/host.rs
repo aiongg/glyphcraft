@@ -269,7 +269,8 @@ pub fn view(ui: &mut Ui, v: &FormView, rows: &mut DialogFields) -> Shown {
         let action = &mut action;
         dialog = dialog.footer_extra(move |ui| {
             let more = icons::button("more").label(label.clone()).show(ui);
-            if let Some(id) = Menu::new(label.clone()).opened_by(&more, Trigger::Click).pick(ui, &actions).picked {
+            let menu = Menu::new(label.clone()).opened_by(&more, Trigger::Click);
+            if let Some(id) = windows::own_room(ui, |ui| menu.pick(ui, &actions).picked) {
                 *action = Some(id);
             }
         });
@@ -300,7 +301,7 @@ pub fn view(ui: &mut Ui, v: &FormView, rows: &mut DialogFields) -> Shown {
             let said = Env::of(ui).words::<EveryWeightWords>();
             let _ = Text::new(said.alone.clone()).show(ui);
         }
-        let out = ParamRows::new(title.clone(), &params, Bind::bound(&mut *fields)).show(ui);
+        let out = windows::own_room(ui, |ui| ParamRows::new(title.clone(), &params, Bind::bound(&mut *fields)).show(ui));
         if let Some(path) = out.path {
             events.push(Event::Choose(path.key));
         }

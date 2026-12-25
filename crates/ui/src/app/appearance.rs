@@ -14,6 +14,7 @@ use craft::ui::runtime::env::{Env, RootEnv, ThemeScope};
 use egui::{Id, Ui, UiBuilder};
 use glyphcraft_engine::settings::UserSettings;
 
+use crate::dialogs::windows;
 use crate::places::theme;
 
 /// Always use Light Mode for Font View.
@@ -38,11 +39,12 @@ pub fn system_dark(root: &RootEnv, ctx: &egui::Context) -> bool {
 /// Runs `add` in the look of the window where `ui` is in a view that is kept light under a dark window; elsewhere in `ui`
 /// itself. craft hands the theme of a `Ui` on to every layer opened from it, so what opens a menu, a popover or a dialog
 /// opens it in here: only the paper and what is drawn on it is light. `opener` is an id of the thing that opens, one per
-/// opener in a pass. `add` may draw nothing into the `Ui` it gets but what has a layer of its own.
+/// opener in a pass. `add` may draw nothing into the `Ui` it gets but what has a layer of its own. What opens has the whole
+/// window ([`windows::own_room`]).
 pub fn in_window<R>(ui: &mut Ui, opener: Id, add: impl FnOnce(&mut Ui) -> R) -> R {
     let ctx = ui.ctx().clone();
     if Env::of(ui).view().mode() == Env::of_root(&ctx).view().mode() {
-        return add(ui);
+        return windows::own_room(ui, add);
     }
     let mut builder = UiBuilder::new().layer_id(ui.layer_id()).max_rect(ui.max_rect());
     if ui.is_sizing_pass() {

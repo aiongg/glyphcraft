@@ -21,6 +21,8 @@
 //! Afterwards the person may push it over the edge. A window at the size of its content grows with it, when the body says how
 //! much there is ([`fits`]).
 //!
+//! What opens in such a window has all of it for itself, however low it is ([`own_room`]).
+//!
 //! A window one works beside opens once the menu it was chosen from, or a question over the main window, has faded
 //! ([`waits`]). The window that had the keyboard when a question came up has it again after the question
 //! ([`note_question`]).
@@ -35,10 +37,11 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use craft::behavior::placement::Placement;
 use craft::host::target::WindowState;
+use craft::ui::contract::overlay::PopupRegion;
 use craft::ui::contract::{BodyCx, SaveKey};
 use craft::ui::dialog::Dialog;
 use craft::ui::runtime::commands::{CommandRef, FireSource};
-use craft::ui::runtime::env::WindowKey;
+use craft::ui::runtime::env::{Env, WindowKey, with_values};
 use craft::ui::runtime::focus;
 use craft::ui::runtime::keys;
 use craft::ui::runtime::overlay;
@@ -279,6 +282,23 @@ fn placement(ctx: &Context, rect: Rect) -> Option<Placement> {
 /// Whether the body of `ui` runs in a window of its own.
 pub fn is_apart(ui: &Ui) -> bool {
     ui.ctx().viewport_id() != ViewportId::ROOT
+}
+
+/// Draws `add` so that the lists, menus and popovers it opens have the whole window `ui` is in. craft keeps them under the
+/// bars of the main window, and in the body of another window it still keeps them below that line, in points of the
+/// other window: a low one would be left with a strip at its foot.
+pub fn own_room<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
+    if !is_apart(ui) || Env::of(ui).get::<PopupRegion>().0.is_none() {
+        return add(ui);
+    }
+    let whole = PopupRegion::new(None);
+    with_values(
+        ui,
+        |values| {
+            values.set(whole);
+        },
+        add,
+    )
 }
 
 /// The keys in the window of a dialog one works beside, and [`note_key`]. Call it after the body. Escape in a text field
