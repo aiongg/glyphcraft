@@ -654,10 +654,16 @@ fn shapes_and_nodes_are_listed_by_where_they_stand() {
     }
 }
 
-/// Where as many nodes come out in both masters, but one more here and one less there, the other master is put back as it was and
-/// named.
+/// Has the nodes alone decide from here on whether masters pair up, as for a command without a check halfway. For the running test.
+fn by_nodes_alone() {
+    super::between::LIMIT.set(None);
+}
+
+/// Where as many nodes come out in both masters, but one more here and one less there, and the nodes alone decide, the other master
+/// is put back as it was and named.
 #[test]
 fn a_master_whose_nodes_may_not_pair_up_stays_as_it_was() {
+    by_nodes_alone();
     let lines = |points: &[(f64, f64)]| Path::new(true, points.iter().map(|&(x, y)| Node::new(x, y, NodeKind::Line)).collect());
     let bars =
         |bars: &[[f64; 4]]| -> Vec<Path> { bars.iter().map(|&[x, y, w, h]| lines(&[(x, y), (x + w, y), (x + w, y + h), (x, y + h)])).collect() };
@@ -867,6 +873,7 @@ fn ink_is_lost_halfway_only_where_the_nodes_do_not_pair_up() {
 /// What an earlier step of the batch did to a master that is put back stays.
 #[test]
 fn only_what_the_step_did_is_put_back() {
+    by_nodes_alone();
     let bars = |bars: &[[f64; 4]]| -> Vec<Shape> {
         let bar = |&[x, y, w, h]: &[f64; 4]| [(x, y), (x + w, y), (x + w, y + h), (x, y + h)].map(|(x, y)| Node::new(x, y, NodeKind::Line));
         bars.iter().map(|at| Shape::Path(Path::new(true, bar(at).to_vec()))).collect()
