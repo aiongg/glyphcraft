@@ -13,6 +13,7 @@
 //! | `font.info.pasteRows`: `skipped` | `glyphcraftNotice.skipped`: each skipped row key once, with its first reason |
 //! | `font.features.compile`: `errors`, `warnings`, `targetErrors`, `targetWarnings` | `glyphcraftNotice.compiled`: how many errors and warnings |
 //! | `font.features.update`: `added`, `updated`, `removed` | `glyphcraftNotice.updated`: how many entries it added, changed and removed |
+//! | `file.importFeatures`: `features`, `replaced`, `sharedTags`, `tagsLeftOut` | `glyphcraftNotice.featuresImported`: which features came in, took the place of the font's, stand twice now or stayed out |
 //! | `color.generateDarkPalette`: `palette`, `name` | `glyphcraftNotice.darkPalette`: the new palette's number and name |
 //! | any command: `formatWarnings`, else `warnings` | `glyphcraftNotice.firstWarning`: the first warning and how many follow |
 //! | any command, last: `skipped` (also in batch `results`) naming locked glyphs of the active font | `glyphcraftNotice.locked` |
@@ -30,6 +31,8 @@ use crate::params::Params;
 
 /// Most names or items a notice spells out; more are shown as `…`.
 pub const MAX_NOTICE_NAMES: usize = 20;
+/// Most feature tags read from one list of a reply.
+const MAX_TAGS: usize = 1_000;
 /// Most glyphs `selectGlyphs` lists.
 pub const MAX_SELECT_GLYPHS: usize = 100_000;
 /// Most entries read from one list of a reply.
@@ -73,7 +76,7 @@ pub fn specs() -> Vec<CommandSpec> {
         "Describe Command Result",
         [],
         None,
-        "{command: id, params?: object (the parameters it ran with; read for the steps of command.batch), reply: value (what it returned)} what the window says and selects after the command ran: a status notice for the glyphs it skipped or left locked or incompatible, the glyphs it added, the errors and warnings of Compile, the entries Update changed, a new dark palette and the first format warning; and the glyphs to select in Font View (New Glyph, Add Glyphs, Generate Missing Glyphs, Add to Font, Duplicate, Make an Alternate, Paste of glyphs, Paste Special, Import Outlines with `as`). The reply is read leniently: what it lacks is left out. → {notice?: {key: catalog key, args: object, text: English sentence}, selectGlyphs?: [names]}",
+        "{command: id, params?: object (the parameters it ran with; read for the steps of command.batch), reply: value (what it returned)} what the window says and selects after the command ran: a status notice for the glyphs it skipped or left locked or incompatible, the glyphs it added, the errors and warnings of Compile, the entries Update changed, the features an import added, replaced or left out, a new dark palette and the first format warning; and the glyphs to select in Font View (New Glyph, Add Glyphs, Generate Missing Glyphs, Add to Font, Duplicate, Make an Alternate, Paste of glyphs, Paste Special, Import Outlines with `as`). The reply is read leniently: what it lacks is left out. → {notice?: {key: catalog key, args: object, text: English sentence}, selectGlyphs?: [names]}",
         always,
         describe_result
     )]
@@ -284,6 +287,7 @@ fn notice(id: &str, reply: &Value) -> Option<Notice> {
     match id {
         "font.features.compile" => Some(compiled(reply)),
         "font.features.update" => Some(updated(reply)),
+        "file.importFeatures" => imported_features(reply),
         "glyph.makeAlternate" => alternates(reply),
         "font.info.pasteRows" => skipped_rows(id, reply),
         "color.generateDarkPalette" => dark_palette(reply),
@@ -397,6 +401,50 @@ fn updated(reply: &Value) -> Notice {
         args: json!({"command": command, "added": added, "changed": changed, "removed": removed}),
         text: format!("{command}: {said}"),
     }
+}
+
+/// `Import Features: added smcp; replaced liga`. `None` for a run that only asked.
+fn imported_features(reply: &Value) -> Option<Notice> {
+    let counts = reply.get("counts")?;
+    let tags = |key: &str| -> Vec<String> { list(reply, key).filter_map(Value::as_str).take(MAX_TAGS).map(|tag| cut(tag, MAX_NAME_LEN)).collect() };
+    let (replaced, twice, kept) = (tags("replaced"), tags("sharedTags"), tags("tagsLeftOut"));
+    let mut added: Vec<String> = Vec::new();
+    for tag in tags("features") {
+        if ![&replaced, &twice, &added].iter().any(|list| list.contains(&tag)) {
+            added.push(tag);
+        }
+    }
+    let shown = |tags: &[String]| {
+        let more = if tags.len() > MAX_NOTICE_NAMES { ", …" } else { "" };
+        format!("{}{more}", tags.iter().take(MAX_NOTICE_NAMES).cloned().collect::<Vec<_>>().join(", "))
+    };
+    let mut parts = Vec::new();
+    if !added.is_empty() {
+        parts.push(format!("added {}", shown(&added)));
+    }
+    if !replaced.is_empty() {
+        parts.push(format!("replaced {}", shown(&replaced)));
+    }
+    if !twice.is_empty() {
+        parts.push(format!("the font and the file both have {}: both apply", shown(&twice)));
+    }
+    if !kept.is_empty() {
+        parts.push(format!("kept the font's own {}", shown(&kept)));
+    }
+    let count = |key: &str| counts.get(key).and_then(Value::as_u64).unwrap_or(0);
+    let others = count("prefixes").saturating_add(count("classes"));
+    if parts.is_empty() {
+        parts.push(match others {
+            0 => "the font has all of it already".to_string(),
+            1 => "1 entry added".to_string(),
+            n => format!("{n} entries added"),
+        });
+    }
+    Some(Notice {
+        key: "glyphcraftNotice.featuresImported",
+        args: json!({"added": added, "replaced": replaced, "twice": twice, "kept": kept, "others": others}),
+        text: format!("Import Features: {}", parts.join("; ")),
+    })
 }
 
 /// `Added dark palette 2: Dark`.

@@ -12,6 +12,7 @@
 //! | `file.removeTestInstalls`: `removed`, `kept` | how many fonts were deleted and how many stayed |
 //! | `font.features.compile`: `errors`, `warnings`, `targetErrors`, `targetWarnings` | how many errors and warnings the code has |
 //! | `font.features.update`: `added`, `updated`, `removed` | how many entries it added, changed and removed |
+//! | `file.importFeatures`: `features`, `replaced`, `sharedTags`, `tagsLeftOut`, `counts` | which features came in, took the place of the font's, stand twice now or stayed out |
 //! | `document.compareWithFile`: `same` | that nothing differs |
 //! | `file.exportEncodingFile`, `font.exportNamelist`: `skippedCount` | how many glyphs the file leaves out |
 //! | a macro, an action set or macro text run: `named`, `changed` | the letters it names itself and changed, or that it changed nothing |
@@ -66,6 +67,17 @@ craft::ui::words! {
         kept: count "glyphcraftNotice.kept" = "{n} kept" | "{n} kept";
         nothing_to_update: "glyphcraftNotice.nothingToUpdate" = "every automatic entry is up to date";
         same: "glyphcraftNotice.same" = "the font and the file do not differ";
+        /// What an import of feature code did: a list of the parts below.
+        features_imported: template "glyphcraftNotice.featuresImported" = "Import Features: {list}";
+        features_added: template "glyphcraftNotice.featuresAdded" = "added {tags}";
+        features_replaced: template "glyphcraftNotice.featuresReplaced" = "replaced {tags}";
+        /// Features the font has twice after the import.
+        features_twice: template "glyphcraftNotice.featuresTwice" = "the font and the file both have {tags}: both apply";
+        /// Features of the file that did not come in.
+        features_kept: template "glyphcraftNotice.featuresKept" = "kept the font's own {tags}";
+        /// How many classes and pieces of shared code came in, when no feature did.
+        entries_in: count "glyphcraftNotice.featureEntriesIn" = "{n} entry added" | "{n} entries added";
+        features_known: "glyphcraftNotice.featuresKnown" = "the font has all of it already";
         /// How many glyphs a written list leaves out.
         left_out: count "glyphcraftNotice.leftOutOfFile" =
             "{n} glyph left out: the file cannot hold its name" | "{n} glyphs left out: the file cannot hold their names";
@@ -221,6 +233,9 @@ pub fn written(t: &Tongue, font: Option<&Font>, id: &str, reply: &Value) -> Opti
     if id == "font.features.update" {
         return Some(updated(t, reply));
     }
+    if id == "file.importFeatures" {
+        return imported_features(t, reply);
+    }
     if super::menus_dynamic::runs_macro(id) {
         return named_letters(t, reply).or_else(|| format_warning(t, font, reply));
     }
@@ -363,6 +378,39 @@ fn updated(t: &Tongue, reply: &Value) -> String {
     of_command(t, "font.features.update", &text)
 }
 
+/// `Import Features: added smcp, replaced liga`. `None` for a run that only asked.
+fn imported_features(t: &Tongue, reply: &Value) -> Option<String> {
+    let counts = reply.get("counts")?;
+    let words = t.words::<ReplyNoticeWords>();
+    let tags = |key: &str| -> Vec<&str> { reply.get(key).and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).collect() };
+    let (replaced, twice, kept) = (tags("replaced"), tags("sharedTags"), tags("tagsLeftOut"));
+    let mut added: Vec<&str> = Vec::new();
+    for tag in tags("features") {
+        if ![&replaced, &twice, &added].iter().any(|list| list.contains(&tag)) {
+            added.push(tag);
+        }
+    }
+    let list = |tags: &[&str]| {
+        let mut shown: Vec<&str> = tags.iter().copied().take(MAX_NOTICE_NAMES).collect();
+        if tags.len() > MAX_NOTICE_NAMES {
+            shown.push("…");
+        }
+        shown.join(", ")
+    };
+    let parts =
+        [(&added, &words.features_added), (&replaced, &words.features_replaced), (&twice, &words.features_twice), (&kept, &words.features_kept)];
+    let mut parts: Vec<String> =
+        parts.into_iter().filter(|(tags, _)| !tags.is_empty()).map(|(tags, word)| word.fill(&[("tags", list(tags).as_str())])).collect();
+    if parts.is_empty() {
+        let count = |key: &str| counts.get(key).and_then(Value::as_u64).and_then(|n| usize::try_from(n).ok()).unwrap_or(0);
+        parts.push(match count("prefixes").saturating_add(count("classes")) {
+            0 => words.features_known.as_str().to_string(),
+            n => counted(t, &words.entries_in, n),
+        });
+    }
+    Some(words.features_imported.fill(&[("list", parts.join("; ").as_str())]))
+}
+
 /// `Added dark palette 2: Dark`.
 fn dark_palette(t: &Tongue, reply: &Value) -> Option<String> {
     let index = reply.get("palette")?.as_u64()?.to_string();
@@ -440,6 +488,24 @@ mod tests {
         for (reply, said) in table {
             assert_eq!(notice("path.toggleSuperSmooth", &reply), said, "{reply}");
         }
+    }
+
+    /// An import of feature code says what became of the features the font had; one that only asks says nothing yet.
+    #[test]
+    fn an_import_of_features_says_what_it_did() {
+        let said = |reply: serde_json::Value| notice("file.importFeatures", &reply);
+        let reply = json!({
+            "counts": {"prefixes": 0, "classes": 1, "features": 4},
+            "features": ["liga", "locl", "smcp", "liga"],
+            "replaced": ["liga"],
+            "sharedTags": ["locl"],
+            "tagsLeftOut": ["case"],
+        });
+        let text = "Import Features: added smcp; replaced liga; the font and the file both have locl: both apply; kept the font's own case";
+        assert_eq!(said(reply).as_deref(), Some(text));
+        let nothing = json!({"counts": {"prefixes": 0, "classes": 0, "features": 0}, "features": []});
+        assert_eq!(said(nothing).as_deref(), Some("Import Features: the font has all of it already"));
+        assert_eq!(said(json!({"sameTags": [{"tag": "liga"}], "missingGlyphs": []})), None);
     }
 
     /// Generate Dark Palette from its Font menu row adds a palette and says so in the status line.

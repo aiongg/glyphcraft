@@ -609,6 +609,75 @@ pub fn mapping(font: &Font, i: usize) -> Mapping {
     mapping
 }
 
+/// How far apart two user values are at most that a person reads as one.
+const SAME_VALUE: f64 = 0.01;
+
+/// The design value of `user` by `pairs`, `(user, design)` sorted by user value. Beyond them their end segments go on.
+fn drawn_out(pairs: &[(f64, f64)], user: f64) -> f64 {
+    let end = match pairs {
+        [first, second, ..] if user < first.0 => Some((*second, *first)),
+        [.., second, last] if user > last.0 => Some((*second, *last)),
+        _ => None,
+    };
+    match end {
+        Some((from, to)) if from.0 != to.0 => to.1 + (user - to.0) * (to.1 - from.1) / (to.0 - from.0),
+        _ => piecewise_linear_map(user, pairs),
+    }
+}
+
+/// `v` without the digits that say nothing on an axis whose drawings lie `spread` apart: two decimals, and five on an axis from
+/// 0 to 1, where a hundredth is many user units.
+fn tidy(v: f64, spread: f64) -> f64 {
+    let steps = if spread > 0.0 && spread < 10.0 { 1e5 } else { 100.0 };
+    (v * steps).round() / steps
+}
+
+/// The design value on axis `i` at which `master`, once it is one of the masters of `font`, has the user value `user`. Its own
+/// value is kept where it has it there already.
+///
+/// The `Axis Mappings` parameter holds whatever masters the font has; the caller takes it as far as the new one. Every other
+/// map follows from the masters and the instances, so each place that may be right is tried with the master in the font: the
+/// others have to keep their user values too.
+pub fn design_for_user(font: &Font, i: usize, master: &Master, user: f64) -> f64 {
+    let own = master.location.design(&font.axes, i);
+    let Some(axis) = font.axes.get(i).filter(|_| user.is_finite()) else { return own };
+    let map = mapping(font, i);
+    // The styles show the scale of the axis where the font has one master only.
+    let designs = font.masters.iter().map(|m| m.location.design(&font.axes, i)).chain(map.pairs().iter().map(|(_, design)| *design));
+    let designs = designs.chain(active_instances(font).map(|inst| inst.location.design(&font.axes, i)));
+    let spread = ends(designs).map_or(0.0, |(low, high)| high - low);
+    let tidy = |v: f64| tidy(v, spread);
+    if mapping_parameter(font, &axis.tag).is_some_and(|pairs| !pairs.is_empty()) {
+        return if (map.to_user(own) - user).abs() < SAME_VALUE { own } else { tidy(drawn_out(map.pairs(), user)) };
+    }
+    let mut with = font.clone();
+    let mut off = |design: f64| {
+        let mut new = master.clone();
+        new.location.set(axis.id, design);
+        with.masters = font.masters.iter().cloned().chain([new]).collect::<Vec<_>>().into();
+        let then = mapping(&with, i);
+        let moved = |m: &Master| (then.to_user(m.location.design(&font.axes, i)) - map.to_user(m.location.design(&font.axes, i))).abs();
+        (then.to_user(design) - user).abs() + font.masters.iter().map(moved).sum::<f64>()
+    };
+    let instances = as_sorted_map(active_instances(font).map(|inst| (instance_user_value(font, i, inst), inst.location.design(&font.axes, i))));
+    let by_instances = if instances.is_empty() { user } else { drawn_out(&instances, user) };
+    // Of two places that are as good, not the one where another master stands: two at one place leave nothing between them.
+    let beside = |m: &&Master| (0..font.axes.len()).all(|k| k == i || same(m.location.design(&font.axes, k), master.location.design(&font.axes, k)));
+    let held: Vec<f64> = font.masters.iter().filter(beside).map(|m| m.location.design(&font.axes, i)).collect();
+    let is_held = |design: f64| held.iter().any(|at| same(*at, design));
+    let mut best = (off(own), own);
+    for design in [by_instances, drawn_out(map.pairs(), user), user].map(tidy) {
+        if best.0 < SAME_VALUE {
+            break;
+        }
+        let there = off(design);
+        if there < best.0 || (there - best.0 < SAME_VALUE && is_held(best.1) && !is_held(design)) {
+            best = (there, design);
+        }
+    }
+    best.1
+}
+
 /// Where an instance sits on axis `i` in user coordinates once the axis is mapped: its location
 /// through [`mapping`]; its own weight or width class or `Axis Location` on a weight or width axis
 /// whose map does not come from all the instances, as glyphsLib keeps those classes apart.
@@ -1219,6 +1288,31 @@ mod tests {
         Arc::make_mut(&mut f.instances).push(inst("Light", 41.0));
         let light = fixed(300.0 - 400.0 / 49.0);
         assert_eq!(mapping(&f, 0).pairs(), [(light, 40.0), (300.0, 41.0), (700.0, 90.0)], "the last Light instance counts");
+    }
+
+    /// A master from another font, on axes of its own scale.
+    #[test]
+    fn a_new_master_stands_at_its_user_value_and_not_on_another_one() {
+        let inst = |class: f64, at: f64| Instance {
+            location: PerAxis::as_read(vec![at]),
+            weight_class: Some(StyleClass::Number(class)),
+            ..Default::default()
+        };
+        let from = |at: f64| Master { id: "new".into(), location: PerAxis::as_read(vec![at]), ..Default::default() };
+        // On an axis from 0 to 1 a hundredth is 8 user units.
+        let mut fine = font(&[("Weight", "wght")], &[("Thin", &[0.0]), ("Black", &[1.0])]);
+        fine.instances = Arc::new(vec![inst(100.0, 0.0), inst(900.0, 1.0)]);
+        let at = design_for_user(&fine, 0, &from(0.9), 433.0);
+        assert!((at - 0.41625).abs() < 1e-4, "{at}");
+        // So it is where Thin is the only master and the styles alone reach 1.
+        let mut thin = font(&[("Weight", "wght")], &[("Thin", &[0.0])]);
+        thin.instances = fine.instances.clone();
+        let at = design_for_user(&thin, 0, &from(0.9), 433.0);
+        assert!((at - 0.41625).abs() < 1e-4, "{at}");
+        // Regular alone, at 100: a Bold of 700 fits as badly there as at 700, where nothing stands.
+        let mut one = font(&[("Weight", "wght")], &[("Regular", &[100.0])]);
+        one.instances = Arc::new(vec![inst(400.0, 100.0)]);
+        assert_eq!(design_for_user(&one, 0, &from(100.0), 700.0), 700.0);
     }
 
     #[test]

@@ -480,21 +480,37 @@ fn a_drawing_does_not_begin_again_from_drawings_that_do_not_blend() {
     assert_eq!(steps(&t), before);
 }
 
+/// Gives l strokes as thick as `l` says in every weight, in an advance of 400 and 50 from its left, and o strokes as thick
+/// as `o` says, 90 from its left, or nothing where that is 0.
+fn with_strokes(t: &mut TestApp, l: &[i32], o: &[i32]) {
+    let ids = masters(&t.app.session);
+    let s = &mut t.app.session;
+    for (i, layer) in ids.iter().enumerate() {
+        s.execute("path.addRectangle", &json!({"glyph": "l", "layer": layer, "x": 50, "y": 0, "width": l[i], "height": 700})).unwrap();
+        s.execute("spacing.setWidth", &json!({"glyphs": ["l"], "layer": layer, "value": 400})).unwrap();
+        if !s.font().unwrap().glyph("o").unwrap().layers[i].shapes.is_empty() {
+            s.execute("edit.delete", &json!({"glyph": "o", "layer": layer, "shapes": [0]})).unwrap();
+        }
+        if o[i] > 0 {
+            s.execute("path.addRectangle", &json!({"glyph": "o", "layer": layer, "x": 90, "y": 0, "width": o[i], "height": 500})).unwrap();
+            s.execute("spacing.setWidth", &json!({"glyphs": ["o"], "layer": layer, "value": 400})).unwrap();
+        }
+    }
+    s.execute("glyph.setUnicodes", &json!({"glyphs": ["l"], "unicodes": ["006C"]})).unwrap();
+    t.frames(4);
+}
+
+/// [`boxes`] to the unit.
+fn rounded(t: &TestApp, glyph: &str) -> Vec<(f64, f64, f64)> {
+    boxes(t, glyph).into_iter().map(|(wide, left, right)| (wide.round(), left.round(), right.round())).collect()
+}
+
 /// l is 40 units thick in Regular and 200 in Bold, with the same room at its left and 160 less at its right. A Bold o
 /// that begins again from a Regular one of 60 units changes as l does.
 #[test]
 fn a_bold_that_begins_again_is_as_bold_as_the_letters_that_blend() {
     let mut t = started();
-    let ids = masters(&t.app.session);
-    for (layer, width) in ids.iter().zip([40, 200]) {
-        let s = &mut t.app.session;
-        s.execute("path.addRectangle", &json!({"glyph": "l", "layer": layer, "x": 50, "y": 0, "width": width, "height": 700})).unwrap();
-        s.execute("spacing.setWidth", &json!({"glyphs": ["l"], "layer": layer, "value": 400})).unwrap();
-        s.execute("edit.delete", &json!({"glyph": "o", "layer": layer, "shapes": [0]})).unwrap();
-        s.execute("path.addRectangle", &json!({"glyph": "o", "layer": layer, "x": 90, "y": 0, "width": 60, "height": 500})).unwrap();
-        s.execute("spacing.setWidth", &json!({"glyphs": ["o"], "layer": layer, "value": 400})).unwrap();
-    }
-    t.app.session.execute("glyph.setUnicodes", &json!({"glyphs": ["l"], "unicodes": ["006C"]})).unwrap();
+    with_strokes(&mut t, &[40, 200], &[60, 60]);
     let mut t = with_another_shape(t);
     let before = steps(&t);
     fix(&mut t);
@@ -503,28 +519,208 @@ fn a_bold_that_begins_again_is_as_bold_as_the_letters_that_blend() {
     assert_eq!(boxes(&t, "o"), [(60.0, 90.0, 250.0), (220.0, 90.0, 90.0)]);
 }
 
-/// Black is the last weight, and the line from Regular through Bold would give l 220 units there, where it has 240, and a
-/// right side of 130, where it has 110. An o that would get 150 units on its own line gets 20 more, and 20 less beside it.
+/// Black is the last weight. It is made from Bold, the nearest, and changes as l does from there: 40 units more, all of them
+/// from its right side. The line from Regular through Bold would give it 80 more.
 #[test]
-fn a_last_weight_that_begins_again_is_as_bold_as_the_letters_that_blend() {
+fn a_last_weight_that_begins_again_goes_on_from_the_nearest_as_the_letters_that_blend_do() {
     let mut t = drawn_in(&[0, 1], 2);
-    for (i, layer) in masters(&t.app.session).iter().enumerate() {
-        let s = &mut t.app.session;
-        s.execute("path.addRectangle", &json!({"glyph": "l", "layer": layer, "x": 50, "y": 0, "width": ([40, 200, 240][i]), "height": 700})).unwrap();
-        s.execute("spacing.setWidth", &json!({"glyphs": ["l"], "layer": layer, "value": 400})).unwrap();
-        if i < 2 {
-            s.execute("edit.delete", &json!({"glyph": "o", "layer": layer, "shapes": [0]})).unwrap();
-            s.execute("path.addRectangle", &json!({"glyph": "o", "layer": layer, "x": 90, "y": 0, "width": ([60, 140][i]), "height": 500})).unwrap();
-            s.execute("spacing.setWidth", &json!({"glyphs": ["o"], "layer": layer, "value": 400})).unwrap();
-        }
-    }
-    t.app.session.execute("glyph.setUnicodes", &json!({"glyphs": ["l"], "unicodes": ["006C"]})).unwrap();
-    t.frames(4);
+    with_strokes(&mut t, &[40, 200, 240], &[60, 140, 0]);
     let before = steps(&t);
     click(&mut t, "Redraw from Other Masters");
     assert_eq!(steps(&t), before + 1);
-    let (wide, left, right) = boxes(&t, "o")[2];
-    assert_eq!((wide.round(), left.round(), right.round()), (170.0, 90.0, 140.0));
+    assert_eq!(rounded(&t, "o")[2], (180.0, 90.0, 130.0));
+}
+
+/// An o that is left in Regular alone gets its Bold as l has it, and its Black from that Bold: each bolder than the one before.
+#[test]
+fn a_letter_left_in_one_weight_gets_the_others_in_their_order() {
+    let mut t = drawn_in(&[0], 0);
+    with_strokes(&mut t, &[40, 200, 240], &[60, 0, 0]);
+    click(&mut t, "Redraw from Other Masters");
+    click(&mut t, "Redraw from Other Masters");
+    assert_eq!(rounded(&t, "o"), [(60.0, 90.0, 250.0), (220.0, 90.0, 90.0), (260.0, 90.0, 50.0)]);
+}
+
+/// A Bold as thin as the Regular was not drawn for its weight, and an l that is thinner in Black says that o would be too. Either
+/// way the two weights are named, and nothing is made.
+#[test]
+fn a_drawing_that_would_not_stand_in_the_order_of_the_weights_is_not_made() {
+    for (l, o, why) in
+        [([40, 200, 240], [140, 140, 0], "Bold is no bolder than Regular"), ([40, 200, 180], [60, 140, 0], "Black would be no bolder than Bold")]
+    {
+        let mut t = drawn_in(&[0, 1], 2);
+        with_strokes(&mut t, &l, &o);
+        let before = steps(&t);
+        let button = element(&mut t, why);
+        t.call("ui.click", json!({"element": button}));
+        t.frames(4);
+        assert_eq!((steps(&t), boxes_or_none(&t, "o", 2)), (before, None), "{why}");
+    }
+}
+
+/// No other letter is there to say how the font changes, so Black would be carried on from Regular and Bold, which are as thick
+/// as each other.
+#[test]
+fn a_drawing_is_not_carried_on_from_two_that_are_as_bold_as_each_other() {
+    let mut t = drawn_in(&[0, 1], 2);
+    with_strokes(&mut t, &[40, 200, 240], &[140, 140, 0]);
+    let rest: Vec<String> = t.app.session.font().unwrap().glyphs.iter().map(|g| g.name.to_string()).filter(|name| name != "o").collect();
+    t.app.session.execute("glyph.removeGlyph", &json!({"glyphs": rest, "components": "decompose", "metricsKeys": "dissolve"})).unwrap();
+    t.frames(4);
+    let before = steps(&t);
+    let button = element(&mut t, "Bold is no bolder than Regular");
+    t.call("ui.click", json!({"element": button}));
+    t.frames(4);
+    assert_eq!((steps(&t), boxes_or_none(&t, "o", 2)), (before, None));
+}
+
+/// With a second axis too, a Narrow Bold goes on from the Narrow Light as l does. The Bold of o at the usual width is as thin as
+/// its Light, and says nothing of it.
+#[test]
+fn a_last_weight_of_another_width_goes_on_from_the_drawing_of_its_width() {
+    let mut t = started();
+    t.app.session = two_axes();
+    t.frames(3);
+    with_strokes(&mut t, &[40, 200, 40, 200], &[60, 60, 60, 0]);
+    let row = {
+        go(&mut t, json!({"place": "weights", "glyph": "o", "axes": {"wdth": 75}}));
+        let weights = &t.app.places.as_ref().unwrap().doc.as_ref().unwrap().weights;
+        weights.iter().position(|w| w.drawn.as_deref() == Some("m04")).unwrap()
+    };
+    go(&mut t, json!({"place": "weights", "glyph": "o", "axes": {"wdth": 75}, "weight": row}));
+    let before = steps(&t);
+    click(&mut t, "Redraw from Other Masters");
+    assert_eq!((steps(&t), rounded(&t, "o")[3]), (before + 1, (220.0, 90.0, 90.0)));
+}
+
+/// The box of a letter in one drawing, `None` for an empty one.
+fn boxes_or_none(t: &TestApp, glyph: &str, layer: usize) -> Option<usize> {
+    let font = t.app.session.font().unwrap();
+    Some(font.glyph(glyph).unwrap().layers[layer].shapes.len()).filter(|n| *n > 0)
+}
+
+/// A number would take the place of the link, in every weight of the letter.
+#[test]
+fn a_side_that_follows_another_letter_still_does_once_the_drawing_begins_again() {
+    use glyphcraft_spacing::{Field, effective_key};
+    let mut t = drawn_in(&[0, 1], 2);
+    with_strokes(&mut t, &[40, 200, 240], &[60, 140, 0]);
+    let black = masters(&t.app.session)[2].clone();
+    let s = &mut t.app.session;
+    s.execute("spacing.setLeftSidebearing", &json!({"glyphs": ["l"], "layer": black, "value": 30})).unwrap();
+    s.edit("a link", |font| {
+        font.glyph_mut("o")?.info.metrics_keys.left = Some("=l".into());
+        Ok(())
+    })
+    .unwrap();
+    t.frames(4);
+    click(&mut t, "Redraw from Other Masters");
+    assert_eq!(rounded(&t, "o")[2].1, 30.0);
+    let font = t.app.session.font().unwrap();
+    let o = font.glyph("o").unwrap();
+    assert!(o.layers.iter().all(|layer| effective_key(o, layer, Field::Left).is_some()));
+}
+
+/// An o that is a bar across an l, 400 wide in Regular and Bold and not drawn in Black. l has strokes as thick as `l` says and is
+/// 480 wide in Black.
+fn a_bar_across_l(l: &[i32]) -> TestApp {
+    let mut t = drawn_in(&[0, 1], 2);
+    with_strokes(&mut t, l, &[0, 0, 0]);
+    let ids = masters(&t.app.session);
+    let s = &mut t.app.session;
+    s.execute("spacing.setWidth", &json!({"glyphs": ["l"], "layer": ids[2], "value": 480})).unwrap();
+    for layer in &ids[..2] {
+        s.execute("path.addRectangle", &json!({"glyph": "o", "layer": layer, "x": 300, "y": 200, "width": 60, "height": 60})).unwrap();
+        s.execute("spacing.setWidth", &json!({"glyphs": ["o"], "layer": layer, "value": 400})).unwrap();
+    }
+    s.edit("an l in it", |font| {
+        for layer in font.glyph_mut("o")?.layers.iter_mut().take(2) {
+            layer.shapes.push(Shape::Component(Component::new("l", 0.0, 0.0)));
+        }
+        Ok(())
+    })
+    .unwrap();
+    t.frames(4);
+    t
+}
+
+/// A glyph `name` with a path in every weight and the parts `parts`.
+fn drawn_as(t: &mut TestApp, name: &str, parts: &[&str]) {
+    let s = &mut t.app.session;
+    s.execute("glyph.newGlyph", &json!({"name": name})).unwrap();
+    for layer in masters(s) {
+        s.execute("path.addRectangle", &json!({"glyph": name, "layer": layer, "x": 50, "y": 250, "width": 100, "height": 40})).unwrap();
+    }
+    s.edit("its parts", |font| {
+        for layer in &mut font.glyph_mut(name)?.layers {
+            layer.shapes.extend(parts.iter().map(|part| Shape::Component(Component::new(part, 0.0, 0.0))));
+        }
+        Ok(())
+    })
+    .unwrap();
+}
+
+/// The l in it is as bold as l is and stays where it is; the bar across it goes along with the room, which is that of l. So it
+/// is with a hyphen before the l, which is as thick in every weight and says nothing of a letter.
+#[test]
+fn a_letter_of_another_one_and_a_path_takes_its_room_from_that_one() {
+    for hyphen in [false, true] {
+        let mut t = a_bar_across_l(&[40, 200, 240]);
+        if hyphen {
+            drawn_as(&mut t, "hyphen", &[]);
+            t.app
+                .session
+                .edit("a hyphen before the l", |font| {
+                    for layer in font.glyph_mut("o")?.layers.iter_mut().take(2) {
+                        layer.shapes.insert(0, Shape::Component(Component::new("hyphen", 0.0, 0.0)));
+                    }
+                    Ok(())
+                })
+                .unwrap();
+            t.frames(4);
+        }
+        click(&mut t, "Redraw from Other Masters");
+        let font = t.app.session.font().unwrap();
+        let black = &font.glyph("o").unwrap().layers[2];
+        let shapes = black.shapes.get(usize::from(hyphen)..).unwrap();
+        let [Shape::Path(bar), Shape::Component(l)] = shapes else { panic!("{:?}", black.shapes) };
+        let middle = bar.nodes.iter().map(|n| n.x).sum::<f64>() / bar.nodes.len() as f64;
+        assert_eq!((black.width, l.affine().as_coeffs()[4]), (480.0, 0.0), "{hyphen}");
+        assert!((middle - 396.0).abs() <= 2.0, "330 of 400 is 396 of 480, not {middle}");
+    }
+}
+
+/// An l that is not drawn in Black yet, or no bolder there than in Bold, says nothing of the bar and the room. That it is not
+/// drawn counts as well where it stands in a part that has a path of its own.
+#[test]
+fn a_letter_of_another_one_waits_until_that_one_is_drawn_for_the_weight() {
+    let undrawn = "l is not drawn in Black";
+    for (drawn, within, why) in [(false, false, undrawn), (false, true, undrawn), (true, false, "In l, Black is no bolder than Bold")] {
+        let mut t = a_bar_across_l(&[40, 200, 200]);
+        if within {
+            drawn_as(&mut t, "lbar", &["l"]);
+            t.app
+                .session
+                .edit("the l within a part", |font| {
+                    for layer in font.glyph_mut("o")?.layers.iter_mut().take(2) {
+                        layer.shapes.pop();
+                        layer.shapes.push(Shape::Component(Component::new("lbar", 0.0, 0.0)));
+                    }
+                    Ok(())
+                })
+                .unwrap();
+        }
+        if !drawn {
+            let black = masters(&t.app.session)[2].clone();
+            t.app.session.execute("edit.delete", &json!({"glyph": "l", "layer": black, "shapes": [0]})).unwrap();
+            t.frames(4);
+        }
+        let before = steps(&t);
+        let button = element(&mut t, why);
+        t.call("ui.click", json!({"element": button}));
+        t.frames(4);
+        assert_eq!((steps(&t), boxes_or_none(&t, "o", 2)), (before, None), "{why}, {within}");
+    }
 }
 
 #[test]
@@ -1302,6 +1498,24 @@ fn a_drawing_becomes_a_style_under_its_own_name() {
     assert_eq!(&*last, "Add Regular");
 }
 
+/// A style that is called Regular already lies at another place: the name of the drawing is left open, and nothing is added
+/// until the person has typed one.
+#[test]
+fn a_drawing_whose_name_a_style_has_waits_for_a_name() {
+    let mut t = started();
+    t.app.session.execute("font.instance.add", &json!({"styleName": "Regular", "axes": {"wght": 700}})).unwrap();
+    go(&mut t, json!({"place": "weights", "glyph": "n", "weight": 0, "view": "masters"}));
+    let before = steps(&t);
+    click(&mut t, "Add Style");
+    assert_eq!((shows(&mut t, "Name of the New Style"), steps(&t)), (true, before));
+    t.ok("ui.text", json!({"text": "Book"}));
+    key(&mut t, "Return", json!({}));
+    t.frames(3);
+    let styles: Vec<_> =
+        t.app.session.font().unwrap().instances.iter().map(|i| (i.name.clone(), i.location.design(&t.app.session.font().unwrap().axes, 0))).collect();
+    assert!(styles.contains(&("Book".to_string(), 100.0)), "{styles:?}");
+}
+
 /// Light is a style at 700, and Regular, Medium and Bold are there: the other usual weights between the masters get a style.
 #[test]
 fn styles_from_the_axes_never_share_a_name() {
@@ -1374,6 +1588,81 @@ fn a_font_with_one_weight_gets_a_second_one() {
     assert_ne!(sides(&t, "n", 0), sides(&t, "n", 1), "its strokes are thicker");
     assert_eq!(steps(&t), before + 1);
     assert_eq!(t.ok("ui.inspect", json!({}))["places"]["first"]["weight"], json!(1), "the new weight is held");
+}
+
+/// The styles of a font by name and place.
+fn styles_at(t: &TestApp) -> Vec<(String, f64)> {
+    t.app.session.font().unwrap().instances.iter().map(|i| (i.name.clone(), i.location.design(&t.app.session.font().unwrap().axes, 0))).collect()
+}
+
+/// The only drawing lies at 90, and a style says that Bold is 700 at 170: the new drawing is that Bold, and no second one comes.
+#[test]
+fn a_heavier_weight_is_the_style_that_stands_there() {
+    let mut t = started();
+    for (command, params) in [
+        ("font.instance.remove", json!({"instances": [0]})),
+        ("font.master.remove", json!({"masters": [1]})),
+        ("font.master.set", json!({"masters": [{"index": 0}], "axes": {"wght": 90}})),
+        ("font.instance.add", json!({"styleName": "Regular", "axes": {"wght": 90}, "weightClass": 400})),
+        ("font.instance.add", json!({"styleName": "Fat", "axes": {"wght": 170}, "weightClass": 700})),
+    ] {
+        t.app.session.execute(command, &params).unwrap();
+    }
+    go(&mut t, json!({"place": "weights", "glyph": "n", "view": "masters"}));
+    let (before, styles) = (steps(&t), styles_at(&t));
+    pick(&mut t, "Add Master", "Heavier: Fat");
+    let font = t.app.session.font().unwrap().clone();
+    assert_eq!((font.masters.len(), font.masters[1].name.as_str(), font.masters[1].location.design(&font.axes, 0)), (2, "Fat", 170.0));
+    assert_eq!((styles_at(&t), steps(&t)), (styles, before + 1));
+    assert_ne!(sides(&t, "n", 0), sides(&t, "n", 1), "its strokes are thicker");
+    assert_eq!(t.ok("ui.inspect", json!({}))["places"]["first"]["weight"], json!(1), "the new weight is held");
+    assert!(said(&mut t).to_string().contains("Fat was a calculated instance. It has its own master now."), "{}", said(&mut t));
+}
+
+/// Beyond several drawings too; a style of another width is another one.
+#[test]
+fn a_weight_beyond_the_drawings_is_the_style_that_stands_there() {
+    let mut t = started();
+    t.app.session = two_axes();
+    t.app.session.execute("font.instance.remove", &json!({"instances": [0]})).unwrap();
+    for (name, wdth) in [("Narrow Extra", 75), ("Extra", 100)] {
+        let params = json!({"styleName": name, "axes": {"wght": 1000, "wdth": wdth}, "weightClass": 1000});
+        t.app.session.execute("font.instance.add", &params).unwrap();
+    }
+    t.frames(3);
+    go(&mut t, json!({"place": "weights", "glyph": "n", "view": "masters"}));
+    let styles = styles_at(&t);
+    pick(&mut t, "Add Master", "Heavier: Extra");
+    let font = t.app.session.font().unwrap().clone();
+    let new = font.masters.last().unwrap();
+    assert_eq!((font.masters.len(), new.name.as_str(), new.location.in_order(&font.axes).into_owned()), (5, "Extra", vec![1000.0, 100.0]));
+    assert_eq!(styles_at(&t), styles);
+}
+
+/// The font's own map ends at its last drawing: 400 lies at 80 and 700 at 150. A style past it keeps the number it states, and
+/// the map gets that one; one that states another number is another weight, wherever the map would take it.
+#[test]
+fn a_style_past_the_end_of_the_map_has_the_number_it_states() {
+    use glyphcraft_model::axes::mapping_parameter;
+    for (style, class, at, offered, styles) in [("Fat", 800, 173.0, "Heavier: Fat", 1), ("Black", 900, 250.0, "Heavier: ExtraBold", 2)] {
+        let mut t = started();
+        for (command, params) in [
+            ("font.instance.remove", json!({"instances": [0]})),
+            ("font.master.set", json!({"masters": [{"index": 0}], "axes": {"wght": 80}})),
+            ("font.master.set", json!({"masters": [{"index": 1}], "axes": {"wght": 150}})),
+            ("axisMappings.addPoint", json!({"axis": "wght", "internal": 80, "external": 400})),
+            ("axisMappings.addPoint", json!({"axis": "wght", "internal": 150, "external": 700})),
+            ("font.instance.add", json!({"styleName": style, "axes": {"wght": at}, "weightClass": class})),
+        ] {
+            t.app.session.execute(command, &params).unwrap();
+        }
+        assert_eq!(mapping_parameter(t.app.session.font().unwrap(), "wght").unwrap(), [(400.0, 80.0), (700.0, 150.0)]);
+        go(&mut t, json!({"place": "weights", "glyph": "n", "view": "masters"}));
+        pick(&mut t, "Add Master", offered);
+        let font = t.app.session.font().unwrap().clone();
+        assert_eq!(mapping_parameter(&font, "wght").unwrap(), [(400.0, 80.0), (700.0, 150.0), (800.0, 173.0)], "{style}");
+        assert_eq!((font.masters.len(), font.masters[2].location.design(&font.axes, 0), font.instances.len()), (3, 173.0, styles), "{style}");
+    }
 }
 
 /// The stems of n are 100 units thick, 100 apart and 50 from either side. Bold would be 73 units thicker, and only 27 would be

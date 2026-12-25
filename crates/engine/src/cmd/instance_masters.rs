@@ -19,11 +19,13 @@ use glyphcraft_compile::hinted_instance_font;
 use glyphcraft_fontinfo::warnings::family_of;
 use glyphcraft_fontinfo::{MAX_FIELD_BYTES, MAX_INSTANCES, MAX_MASTERS, target};
 use glyphcraft_interp::instance::{master_weights, options_for};
+use glyphcraft_interp::params::set_axis_mappings;
 use glyphcraft_interp::{Designspace, GlyphSources, InterpOptions, MAX_GENERATED_INSTANCES};
 #[cfg(not(target_arch = "wasm32"))]
 use glyphcraft_io_ufo::ufo::FilesFrom;
 #[cfg(not(target_arch = "wasm32"))]
 use glyphcraft_model::SourceFormat;
+use glyphcraft_model::axes::{design_for_user, mapping, mapping_parameter};
 use glyphcraft_model::{Family, Font, Instance, Kerning, Layer, Master, MetricValue};
 use serde_json::json;
 
@@ -80,7 +82,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Add Other Font",
             [],
             None,
-            "{sources: [{font: index|title|path|reference, master: id|name|index}]} copy masters of open documents (font: the document's position in the session, its title, the path it was opened from or its reference) into the active document, each added at the end of the master list as one undo step. A copy keeps its name, metrics (matched by kind and name; a metric the active font lacks is left out, one the other font lacks takes the active font's first master's value), stems and numbers (matched by name), custom parameters, the master layer of every glyph both fonts have (its images name the same files, or a copy of the file in the active font's UFO) and its kerning; the kerning of a group whose glyphs the active font groups differently becomes pairs of glyphs with the same values. Glyphs only the other font has are not added; glyphs it lacks get an empty layer. Coordinates are matched by axis tag, 0 for an axis the other font lacks. An intermediate layer a glyph has where a new master stands is left out of interpolation, as glyph.setSourceActive does it, with a warning → {masters: [{index, id, name, from: {document, master}}], warnings: [string]}",
+            "{sources: [{font: index|title|path|reference, master: id|name|index}]} copy masters of open documents (font: the document's position in the session, its title, the path it was opened from or its reference) into the active document, each added at the end of the master list as one undo step. A copy keeps its name, metrics (matched by kind and name; a metric the active font lacks is left out, one the other font lacks takes the active font's first master's value), stems and numbers (matched by name), custom parameters, the master layer of every glyph both fonts have (its images name the same files, or a copy of the file in the active font's UFO) and its kerning; the kerning of a group whose glyphs the active font groups differently becomes pairs of glyphs with the same values. Glyphs only the other font has are not added; glyphs it lacks get an empty layer. Coordinates are matched by axis tag, 0 for an axis the other font lacks: the master stands where the active font's axis map gives it the value it has by the map of its own font, and an Axis Mappings parameter that ends before it is taken as far. An intermediate layer a glyph has where a new master stands is left out of interpolation, as glyph.setSourceActive does it, with a warning → {masters: [{index, id, name, from: {document, master}}], warnings: [string]}",
             has_doc,
             add_from_other_font
         ),
@@ -354,7 +356,33 @@ fn add_variable_font_setting(s: &mut Session, v: &Value) -> Result<Value> {
 
 // ── Add Other Font ──────────────────────────────────────────────────────────────────────────────
 
-/// A master of `other` made into a master of `font` with id `id`.
+/// The user value of `m`, a master of `font`, on every axis, by the axis's tag.
+fn user_values(font: &Font, m: &Master) -> Vec<(String, f64)> {
+    font.axes.iter().enumerate().map(|(i, axis)| (axis.tag.clone(), mapping(font, i).to_user(m.location.design(&font.axes, i)))).collect()
+}
+
+/// Takes the `Axis Mappings` of `font` as far as `master`, which lies where the maps go on beyond their ends: a variable font
+/// ends where its map does. Returns what could not be done.
+fn map_reaches(font: &mut Font, master: &Master, users: &[(String, f64)]) -> Vec<String> {
+    let mut left = Vec::new();
+    for (tag, user) in users {
+        let Some(i) = font.axes.iter().position(|a| a.tag == *tag) else { continue };
+        let Some(mut points) = mapping_parameter(font, tag).filter(|points| !points.is_empty()) else { continue };
+        if points.iter().any(|p| p.0 <= *user) && points.iter().any(|p| p.0 >= *user) {
+            continue;
+        }
+        points.push((*user, master.location.design(&font.axes, i)));
+        points.sort_by(|a, b| a.0.total_cmp(&b.0));
+        match set_axis_mappings(&font.info.params, tag, &points) {
+            Ok(params) => Arc::make_mut(&mut font.info).params = params,
+            Err(e) => left.push(format!("the axis mapping of `{tag}` does not reach master `{}`: {e}", master.name)),
+        }
+    }
+    left
+}
+
+/// A master of `other` made into a master of `font` with id `id`. It stands where it has the same user values there as in its
+/// own font: both may map their axes in ways of their own.
 fn imported_master(font: &Font, other: &Font, m: &Master, id: &str) -> Result<Master> {
     let first = font.default_master()?;
     let metric_values: Vec<MetricValue> = font
@@ -404,6 +432,13 @@ fn imported_master(font: &Font, other: &Font, m: &Master, id: &str) -> Result<Ma
     out.metric_values = metric_values;
     out.stem_values = stem_values;
     out.number_values = number_values;
+    for (tag, user) in user_values(other, m) {
+        let Some(i) = font.axes.iter().position(|a| a.tag == tag) else { continue };
+        let at = design_for_user(font, i, &out, user);
+        if let Some(axis) = font.axes.get(i) {
+            out.location.set(axis.id, at);
+        }
+    }
     crate::linked::unmark(&mut out.user_data);
     // Its place among the files of the other font's designspace.
     out.extra.remove(Family::Designspace, "filename");
@@ -518,6 +553,8 @@ fn add_from_other_font(s: &mut Session, v: &Value) -> Result<Value> {
         let mut left_out = Vec::new();
         for (other, from, _, master, kerning) in plan {
             let id = master.id.clone();
+            let users = other.master(&from).map_or_else(|_| Vec::new(), |m| user_values(&other, m));
+            left_out.extend(map_reaches(font, &master, &users));
             let other = other.with_ids_of(&[&*font]);
             let mut copies = Copies::new(&other, font, &data);
             Arc::make_mut(&mut font.masters).push(master);
