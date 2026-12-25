@@ -596,7 +596,8 @@ pub(super) fn is_version(layer: &Layer) -> bool {
 }
 
 /// A special drawing. Every layer of a master has a row: the drawing, a version, a layer to draw on, a color layer, or
-/// else here, whatever its attributes. A color layer that is in between or ranged is here as well, for its numbers.
+/// else here, whatever its attributes. A color layer that is in between or ranged is here as well, for its numbers. Color
+/// rows end at 1,024 of a weight, the limit of the color drawing.
 pub(super) fn is_special(layer: &Layer) -> bool {
     !layer.is_master_layer() && !layer.info.attrs.is_empty() && (has_place(layer) || !act::is_color(layer))
 }
