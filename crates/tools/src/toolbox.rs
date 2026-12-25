@@ -24,6 +24,7 @@ use crate::drawn::Drawn;
 use crate::event::{Key, KeyEvent, Modifiers, PointerEvent, PointerKind};
 use crate::keymap::edit_view_key;
 use crate::output::{Action, Invocation, Output, Overlay};
+use crate::scene::Scene;
 use crate::select::SelectTool;
 use crate::tool::{Context, TOOLS, Tool, make_tool};
 
@@ -305,6 +306,14 @@ impl Toolbox {
     }
 
     /// Cancels the gesture of the current tool and drops a temporary tool.
+    /// [`Tool::follow`] for every tool there is.
+    pub fn follow(&mut self, scene: &Scene<'_>) {
+        for tool in [self.temporary.as_mut(), self.held.as_mut(), Some(&mut self.active)].into_iter().flatten() {
+            tool.follow(scene);
+        }
+    }
+
+    /// [`Tool::cancel`] of every tool there is.
     pub fn cancel(&mut self) -> Output {
         let mut out = self.end_temporary();
         out.extend(self.end_held());

@@ -39,6 +39,7 @@ use crate::draw::params;
 use crate::event::{Key, KeyEvent, Modifiers, PointerEvent, PointerKind};
 use crate::geometry::{dist, finite};
 use crate::output::{Invocation, Output, Overlay, OverlayKind};
+use crate::scene::Scene;
 use crate::stroked::{self, curved};
 use crate::tool::{Context, Tool, ToolSettings};
 
@@ -507,7 +508,13 @@ impl Tool for RapidTool {
         }
     }
 
-    fn key(&mut self, _cx: &Context<'_>, ev: &KeyEvent) -> Output {
+    fn follow(&mut self, scene: &Scene<'_>) {
+        (self.target, self.shapes) = (scene.target(), scene.layer.shapes.len());
+        self.quadratic = self.settings.options.quadratic.unwrap_or_else(|| scene.draws_quadratic());
+    }
+
+    fn key(&mut self, cx: &Context<'_>, ev: &KeyEvent) -> Output {
+        self.follow(cx.scene);
         if !ev.pressed || self.nodes.is_empty() {
             return Output::default();
         }
