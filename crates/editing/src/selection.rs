@@ -112,7 +112,9 @@ impl KeptSelection {
     /// `edit` resolves to another target than the last [`KeptSelection::sync`] found.
     pub fn follow(&mut self, session: &Session, edit: &mut EditTarget) {
         let now = session.font().ok().and_then(|font| resolve(font, edit));
-        if now == self.target && self.past.follow(session, self.target.as_ref(), &mut self.selection, &mut edit.focus) {
+        if now != self.target {
+            self.past.look(session);
+        } else if self.past.follow(session, self.target.as_ref(), &mut self.selection, &mut edit.focus) {
             self.recheck();
         }
     }

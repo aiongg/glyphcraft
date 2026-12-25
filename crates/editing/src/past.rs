@@ -36,7 +36,7 @@ struct State {
     masters: Weak<Vec<Master>>,
     selection: Selection,
     focus: Option<Vec<usize>>,
-    /// The drawing its target had when it was last seen: it has not come back, it was there all along.
+    /// Its target has had this drawing ever since it was last selected in: it has not come back, it was there all along.
     newest: bool,
 }
 
@@ -106,6 +106,7 @@ impl Past {
     ///
     /// Returns whether it changed them.
     pub fn follow(&mut self, session: &Session, target: Option<&Target>, selection: &mut Selection, focus: &mut Option<Vec<usize>>) -> bool {
+        self.look(session);
         let Some(mut seen) = target.and_then(|target| Seen::of(session, target, selection, focus.as_ref())) else {
             self.now = None;
             return false;
@@ -149,6 +150,17 @@ impl Past {
         changed
     }
 
+    /// Marks the drawings the active document does not have now: when one is there again, undo, redo or a cancelled drag
+    /// brought it back. [`Past::follow`] looks too; without it, call this before and after each command, also for a
+    /// selection that does not show.
+    pub fn look(&mut self, session: &Session) {
+        let Some(doc) = session.active() else { return };
+        for state in self.states.iter_mut().filter(|state| state.newest && state.document == doc.id) {
+            state.newest = std::ptr::eq(state.masters.as_ptr(), Arc::as_ptr(&doc.font.masters))
+                && doc.font.glyph(&state.target.glyph).is_some_and(|glyph| std::ptr::eq(state.glyph.as_ptr(), Arc::as_ptr(glyph)));
+        }
+    }
+
     /// `selection` replaces the current one, and its numbers are of the drawing the next command makes. What was selected
     /// until now stays the selection of the drawing as it is. [`Past::settle`] ends the wait.
     pub fn expect_next(&mut self, selection: Selection) {
@@ -187,11 +199,9 @@ impl Past {
     /// Keeps the selection on glyph `old` after it was renamed `new`. The drawings before that keep the old name, under
     /// which undo brings them back.
     pub fn rename_glyph(&mut self, old: &str, new: &str) {
-        let Some(now) = &mut self.now else { return };
-        for state in self.states.iter_mut().filter(|state| state.document == now.document && state.target.glyph == old) {
-            state.newest = false;
-        }
-        if now.target.glyph == old {
+        if let Some(now) = &mut self.now
+            && now.target.glyph == old
+        {
             now.target.glyph = new.to_string();
         }
     }

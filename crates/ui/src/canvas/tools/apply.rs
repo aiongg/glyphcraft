@@ -230,10 +230,17 @@ pub fn sync(app: &mut GlyphCraftApp) {
 }
 
 /// Brings the selection in line with the font without checking it: before a command runs and after it. Where another
-/// target is edited now than [`sync`] last found, that has to come first.
+/// target is edited now than [`sync`] last found, that has to come first. The tabs that do not show see which drawings
+/// come and go.
 pub fn follow(app: &mut GlyphCraftApp) {
     if super::target(&app.session, &app.view) == app.tools.target {
         app.tools.follow(&app.session);
+    } else {
+        app.tools.past.look(&app.session);
+    }
+    let tabs = &mut app.view.tabs;
+    for tab in tabs.tabs.iter_mut().chain(tabs.closed.iter_mut().map(|(_, tab)| tab)) {
+        tab.state.selection.look(&app.session);
     }
 }
 

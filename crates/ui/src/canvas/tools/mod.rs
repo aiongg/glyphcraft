@@ -220,6 +220,11 @@ impl ParkedSelection {
         &self.selection
     }
 
+    /// [`Past::look`], while another tab shows.
+    pub fn look(&mut self, session: &Session) {
+        self.past.look(session);
+    }
+
     /// Keeps the selection on glyph `old` after it was renamed `new`.
     pub fn rename_glyph(&mut self, old: &str, new: &str) {
         rename_target(&mut self.target, old, new);
@@ -280,7 +285,7 @@ impl Tools {
     }
 
     /// Selects `selection`, whose numbers are of the drawing the command makes that runs next. Undo brings back what is
-    /// selected now.
+    /// selected now. A view posts [`ViewMsg::SelectForNext`](crate::app::ViewMsg::SelectForNext) right before the command.
     pub fn select_for_next(&mut self, session: &Session, selection: Selection) {
         self.follow(session);
         self.expect_next(selection);

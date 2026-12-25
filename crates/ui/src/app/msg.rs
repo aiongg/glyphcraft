@@ -2,6 +2,7 @@
 
 use craft::ui::rails::LastUsed;
 use craft::ui::runtime::commands::CommandRef;
+use glyphcraft_tools::Selection;
 
 use crate::canvas::tools::ToolInput;
 use crate::shell::dock::PanelId;
@@ -53,6 +54,9 @@ pub enum ViewMsg {
     SelectTool(&'static str),
     /// The tool each rail slot showed last, as the rail reports it.
     ToolsLastUsed(LastUsed<&'static str>),
+    /// Select this, whose numbers are of the drawing the next message's command makes
+    /// ([`Tools::select_for_next`](crate::canvas::tools::Tools::select_for_next)). Post it right before that command.
+    SelectForNext(Box<Selection>),
     /// Show this glyph in the glyph panels.
     SelectGlyph(String),
     /// Show or hide a panel.

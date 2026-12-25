@@ -424,6 +424,26 @@ fn undo_brings_back_the_selection_of_its_own_document_and_side() {
     assert_eq!(kept.selection, points(&[(0, 1)]));
 }
 
+/// A glyph that undo brings back, after it was removed or renamed, has its selection again.
+#[test]
+fn a_glyph_that_comes_back_has_its_selection_again() {
+    for (id, params) in
+        [("glyph.removeGlyph", json!({"glyphs": ["A"]})), ("glyph.rename", json!({"glyph": "A", "newName": "A.x", "updateInfo": false}))]
+    {
+        let mut s = session();
+        let (mut edit, mut kept) = (edit_a(), KeptSelection::default());
+        kept.sync(&s, &mut edit, SceneOptions::default());
+        kept.selection = points(&[(0, 1)]);
+        for step in [None, Some((id, params)), Some(("edit.undo", json!({})))] {
+            if let Some((id, params)) = step {
+                run(&mut s, id, params);
+            }
+            kept.sync(&s, &mut edit, SceneOptions::default());
+        }
+        assert_eq!(kept.selection, points(&[(0, 1)]), "{id}");
+    }
+}
+
 /// A command that was given no layer worked on the first master's: its reply is no selection for another layer.
 #[test]
 fn a_reply_without_a_layer_is_of_the_first_master() {

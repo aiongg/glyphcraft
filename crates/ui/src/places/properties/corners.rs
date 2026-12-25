@@ -134,8 +134,8 @@ impl Corners {
             // Pictures of a corner of the drawing, from left to right in every language.
             if let Some(kind) = as_it_is(|| segments(ui, rect, now, &segs)).filter(|kind| now != Some(*kind)) {
                 let size = kind.map(|kind| self.size(kind, hand));
-                cx.edit(command(hand, std::slice::from_ref(&hand.layer_id), nodes, (kind, size)));
-                select(cx, hand, nodes, kind, size);
+                let command = command(hand, std::slice::from_ref(&hand.layer_id), nodes, (kind, size));
+                cx.edit_selecting(command, corners_after(hand, nodes, kind, size));
             } else if let Some(Some(kind)) = now {
                 let own = std::slice::from_ref(&hand.layer_id);
                 let to: Vec<String> = if hand.all_masters {
@@ -190,8 +190,8 @@ fn command(hand: &Hand, layers: &[String], nodes: &[At], (kind, size): (Option<C
     batch(name(kind, &NodeWords::english()), steps)
 }
 
-/// Selects the corners at `nodes` as they are once [`command`] ran.
-fn select(cx: &mut PlaceCx<'_>, hand: &Hand, nodes: &[At], kind: Option<CornerKind>, size: Option<f64>) {
+/// The corners at `nodes` as they are once [`command`] ran.
+fn corners_after(hand: &Hand, nodes: &[At], kind: Option<CornerKind>, size: Option<f64>) -> Selection {
     let shapes: BTreeSet<usize> = nodes.iter().map(|at| at.0).collect();
     let mut items = Vec::new();
     for shape in shapes {
@@ -200,6 +200,5 @@ fn select(cx: &mut PlaceCx<'_>, hand: &Hand, nodes: &[At], kind: Option<CornerKi
         let after = corner_made::nodes_after(hand.font(), path, own, kind, size.unwrap_or(1.0));
         items.extend(after.into_iter().map(|node| Item::Point(shape, node)));
     }
-    let app = cx.old_window();
-    app.tools.select_for_next(&app.session, Selection::from_items(items));
+    Selection::from_items(items)
 }

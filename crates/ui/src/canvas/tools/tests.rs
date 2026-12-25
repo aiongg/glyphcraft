@@ -225,6 +225,59 @@ fn a_selection_made_for_a_command_that_does_nothing_is_taken_back() {
     assert_eq!(selection(&app), json!({"points": [[0, 2]]}));
 }
 
+/// A selection made for a command waits for that one, not for another that was sent before it, whether that one changes
+/// the drawing or fails.
+#[test]
+fn a_selection_goes_with_its_own_command() {
+    for (glyph, was) in [("A", json!({})), ("no such glyph", json!({"points": [[0, 2]]}))] {
+        let mut app = edit_app();
+        shell(&mut app, "selection.set", json!({"points": [[0, 2]]}));
+        app.sent.push(Msg::run("edit.delete", json!({"glyph": glyph, "points": [[0, 0]]})));
+        app.sent.push(Msg::View(ViewMsg::SelectForNext(Box::new(glyphcraft_tools::Selection::from_items([glyphcraft_tools::Item::Point(1, 1)])))));
+        app.sent.push(Msg::run("glyph.addComponent", json!({"glyph": "A", "component": "B"})));
+        app.drain();
+        app.status.clear();
+        assert_eq!(selection(&app), json!({"points": [[1, 1]]}), "{glyph}");
+        run(&mut app, "edit.undo", json!({}));
+        assert_eq!(selection(&app), was, "{glyph}");
+    }
+}
+
+/// Undo and redo of a rename bring back what was selected under the name that comes back.
+#[test]
+fn a_rename_undone_and_done_again_keeps_both_selections() {
+    let mut app = edit_app();
+    shell(&mut app, "view.newTab", json!({"glyphs": ["A", "B"]}));
+    shell(&mut app, "selection.set", json!({"points": [[0, 2]]}));
+    run(&mut app, "glyph.rename", json!({"glyph": "A", "newName": "A.x", "updateInfo": false}));
+    assert_eq!(selection(&app), json!({"points": [[0, 2]]}));
+    shell(&mut app, "selection.set", json!({"points": [[0, 1]]}));
+    run(&mut app, "edit.undo", json!({}));
+    show_glyph(&mut app, "A");
+    assert_eq!(selection(&app), json!({"points": [[0, 2]]}));
+    run(&mut app, "edit.redo", json!({}));
+    show_glyph(&mut app, "A.x");
+    assert_eq!(selection(&app), json!({"points": [[0, 1]]}));
+}
+
+/// Each tab brings back its own selection, also when the edit and its undo ran in another tab.
+#[test]
+fn each_tab_has_its_own_past() {
+    let mut app = edit_app();
+    shell(&mut app, "selection.set", json!({"points": [[0, 1]]}));
+    show_glyph(&mut app, "B");
+    shell(&mut app, "view.newTab", json!({"glyphs": ["A"]}));
+    assert!(app.tools.selection.is_empty(), "a new tab starts with nothing selected");
+    shell(&mut app, "selection.set", json!({"points": [[0, 3]]}));
+    run(&mut app, "selection.move", json!({"glyph": "A", "points": [[0, 3]], "dx": 10, "dy": 0}));
+    run(&mut app, "edit.undo", json!({}));
+    assert_eq!(selection(&app), json!({"points": [[0, 3]]}));
+    shell(&mut app, "view.showTab", json!({"index": 2}));
+    assert!(app.tools.selection.is_empty(), "B shows there");
+    show_glyph(&mut app, "A");
+    assert_eq!(selection(&app), json!({"points": [[0, 1]]}));
+}
+
 /// The nodes remembered for Font View are the same nodes after the glyph was changed there.
 #[test]
 fn remembered_nodes_follow_the_glyph() {

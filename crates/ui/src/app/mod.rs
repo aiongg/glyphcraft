@@ -676,7 +676,12 @@ impl GlyphCraftApp {
         }
         let command = msg.command_id().map(str::to_owned);
         let watches = crate::places::frame::old_window::watch(self);
+        let selects = matches!(msg, Msg::View(ViewMsg::SelectForNext(_)));
         let result = self.apply_now(msg, ask_files, origin);
+        if !selects {
+            // A selection made for this message's command goes when the command changed nothing, failed or did not run.
+            self.tools.settle();
+        }
         crate::places::frame::old_window::go_along(self, watches);
         match command {
             Some(id) => {
@@ -814,7 +819,6 @@ impl GlyphCraftApp {
                 let reply = match result {
                     Ok(reply) => reply,
                     Err(e) => {
-                        self.tools.settle();
                         if first_name.is_some() {
                             first_name::give_back(&mut self.session);
                         }
@@ -1173,6 +1177,7 @@ impl GlyphCraftApp {
                     *self.view.tools_last_used = last_used;
                 }
             }
+            ViewMsg::SelectForNext(selection) => self.tools.select_for_next(&self.session, *selection),
             ViewMsg::SelectGlyph(glyph) => self.view.glyph = Some(glyph),
             ViewMsg::TogglePanel(panel) => dock::toggle(&mut self.view.workspace, panel),
             ViewMsg::LayerMenu(row) => self.view.layers.menu_row = row,
