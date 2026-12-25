@@ -221,7 +221,7 @@ fn selected(app: &GlyphCraftApp) -> Result<Part, String> {
         return Err(no_drawing(&weight));
     }
     let glyph = edited_glyph(font, &app.view).and_then(|name| font.glyph(name)).ok_or(SELECT)?;
-    let layer = shown_layer(font, &app.view.layers, glyph).ok_or(SELECT)?;
+    let layer = shown_layer(font, app.view.tab(), glyph).ok_or(SELECT)?;
     let side = side(&app.view);
     let uses = uses(&side_view(layer, side), side, &app.tools.selection);
     if side == LayerSide::Background && !uses.is_empty() {
@@ -252,7 +252,7 @@ fn named(app: &GlyphCraftApp, p: &Value) -> Result<Option<Part>, String> {
     let glyph = font.glyph(name).ok_or_else(|| format!("no glyph is named `{}`", quoted(name)))?;
     let layer = match string(p, "layer")? {
         Some(id) => glyph.layers.iter().find(|l| l.id == id).ok_or_else(|| format!("the glyph has no layer `{}`", quoted(id)))?,
-        None => shown_layer(font, &app.view.layers, glyph).ok_or("the glyph has no master layer")?,
+        None => shown_layer(font, app.view.tab(), glyph).ok_or("the glyph has no master layer")?,
     };
     let components = rows(p, "components", layer.shapes.len())?.unwrap_or_default();
     let hints = rows(p, "hints", layer.info.hints.len())?.unwrap_or_default();

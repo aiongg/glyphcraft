@@ -133,12 +133,12 @@ fn layer_selection_masters_and_filters() {
     shell(&mut app, "layers.hideBackupLayers", json!({"on": true}));
     assert_eq!(app.models.layers.shown, ["m02"]);
 
-    let before = app.view.layers.clone();
+    let before = (app.view.layers.clone(), app.view.tab().clone());
     shell(&mut app, "view.selectMaster", json!({"master": 2}));
     assert!(app.status.starts_with("view.selectMaster"), "{}", app.status);
     shell(&mut app, "layers.select", json!({"layer": "nope"}));
     assert!(app.status.starts_with("layers.select"), "{}", app.status);
-    assert_eq!(app.view.layers, before, "a command that fails changes nothing");
+    assert_eq!((app.view.layers.clone(), app.view.tab().clone()), before, "a command that fails changes nothing");
 }
 
 /// The panel posts what its rows and buttons ask for: a click on a row selects that layer, New Backup Layer backs up
@@ -251,7 +251,7 @@ fn the_font_view_selection_shares_rows_and_changes_together() {
     let two = app.models.layers.all[1].id.clone();
     shell(&mut app, "layers.select", json!({"layer": two}));
     assert_eq!(app.models.layers.selection, std::slice::from_ref(&two));
-    assert!(app.view.layers.layers.is_empty(), "a click in Font View picks the row only");
+    assert!(app.view.tab().layers.is_empty(), "a click in Font View picks the row only");
     press(&mut app, "Delete Layer");
     assert_eq!((layers(&app, "A"), layers(&app, "B")), (5, 2));
     app.session.execute("edit.undo", &json!({})).unwrap();
@@ -272,7 +272,7 @@ fn a_click_shows_the_text_selection_in_the_layer() {
     assert_eq!(row.name, "two");
     shell(&mut app, "layers.select", json!({"layer": row.id}));
     assert!(app.status.is_empty(), "{}", app.status);
-    let shown = |glyph: &str| app.view.layers.layers.get(glyph).map(String::as_str);
+    let shown = |glyph: &str| app.view.tab().layers.get(glyph).map(String::as_str);
     assert_eq!((shown("A"), shown("B")), (Some(row.layer_in(0)), Some(row.layer_in(1))));
     assert_ne!(row.layer_in(0), row.layer_in(1));
     assert_eq!(app.models.layers.active_layer.as_deref(), Some(row.id.as_str()));

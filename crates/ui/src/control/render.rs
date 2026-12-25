@@ -36,7 +36,7 @@ fn render(app: &mut GlyphCraftApp, params: &Value) -> Result<Value, String> {
         args.insert("glyphs".into(), json!(shown));
     }
     if ["master", "instance", "location", "layer"].iter().all(|k| given(k).is_none())
-        && let Some(master) = crate::shell::masters::current_master(font, &app.view.layers)
+        && let Some(master) = crate::shell::masters::current_master(font, app.view.tab())
     {
         args.insert("master".into(), json!(master.id));
     }

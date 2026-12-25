@@ -211,7 +211,7 @@ pub fn preview_master(font: &glyphcraft_engine::model::Font, view: &crate::app::
         .master
         .clone()
         .filter(|m| font.masters.iter().any(|x| x.id == *m))
-        .or_else(|| super::masters::current_master(font, &view.layers).map(|m| m.id.clone()))
+        .or_else(|| super::masters::current_master(font, view.tab()).map(|m| m.id.clone()))
 }
 
 fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {

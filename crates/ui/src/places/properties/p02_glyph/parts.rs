@@ -44,7 +44,7 @@ pub(crate) struct Parts {
 /// Selects `item` on the canvas, in the drawing in front.
 fn select(cx: &mut PlaceCx<'_>, item: Item) {
     let app = cx.old_window();
-    if !app.view.edit_background {
+    if !app.view.edits_background() {
         app.tools.selection = Selection::from_items([item]);
     }
 }

@@ -3,6 +3,8 @@
 //! edits each in that layer. In the window with places the weights stand under each other in the strip of Edit instead.
 
 use craft::ui::runtime::commands::CommandRef;
+use glyphcraft_textlayout::Text;
+use glyphcraft_window::tabs::TabAct;
 use serde_json::{Value, json};
 
 use super::commands::{Module, UiCommand};
@@ -26,7 +28,7 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     if app.places.is_some() {
         return crate::places::commands::every_weight(app, string(&command.params, "glyph")?);
     }
-    if app.view.tabs.font_view_shows() {
+    if app.view.tabs().font_view_shows() {
         return Err("Show All Masters works in an Edit View tab: open a glyph first".into());
     }
     let font = app.session.font().map_err(|e| e.to_string())?;
@@ -48,20 +50,19 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
         crate::canvas::text::hold_shown_glyph(app);
     }
     let font = app.session.font().map_err(|e| e.to_string())?;
-    let mut next = app.view.text.clone();
+    let mut next = Text::clone(&app.view.tab().text);
     let edited = next.edited_index().ok_or("the edit view shows no glyph")?;
-    let current = next.current().map(str::to_string);
+    let current = next.current_glyph().map(str::to_string);
     let at = edited.saturating_add(1);
     let item = crate::canvas::text::commands::glyph_item(font, &name);
-    next.text.insert(at, vec![item; layers.len()]).map_err(|e| e.to_string())?;
+    next.insert(at, vec![item; layers.len()]).map_err(|e| e.to_string())?;
     for (index, layer) in (at..).zip(&layers) {
-        next.text.set_layer(index, Some(layer));
+        next.set_layer(index, Some(layer));
     }
     // The edited glyph stays the edited one.
-    next.text.set_cursor(edited);
-    next.text.set_current_glyph(current.as_deref());
-    app.view.text = next;
-    crate::canvas::text::follow(app);
+    next.set_cursor(edited);
+    next.set_current_glyph(current.as_deref());
+    app.tab(TabAct::Text { text: next, goes: true });
     Ok(())
 }
 
@@ -140,7 +141,7 @@ mod tests {
     }
 
     fn own(app: &GlyphCraftApp) -> Vec<Option<String>> {
-        let text = &app.view.text.text;
+        let text = &app.view.tab().text;
         (0..text.len()).map(|i| text.layer(i).map(str::to_string)).collect()
     }
 
@@ -153,7 +154,7 @@ mod tests {
         let (mut app, first, second) = app();
         shell(&mut app, "edit.showAllMasters", json!({}));
         assert_eq!(own(&app), [None, Some(first.clone()), Some(second), Some("mid".into())], "masters, then the intermediate layer, no backup");
-        assert_eq!(app.view.text.text.cursor(), 0);
+        assert_eq!(app.view.tab().text.cursor(), 0);
         assert_eq!(active(&app), first, "the edited glyph stays edited");
 
         let model = &app.models.text;
@@ -193,7 +194,7 @@ mod tests {
         // The Layers panel and the master icons change this item alone; text edits keep the others' layers.
         shell(&mut app, "layers.select", json!({"layer": "bk"}));
         assert_eq!((active(&app), own(&app)[2].clone()), ("bk".to_string(), Some("bk".to_string())));
-        assert!(app.view.layers.layers.is_empty(), "the glyph's other items follow the current master");
+        assert!(app.view.tab().layers.is_empty(), "the glyph's other items follow the current master");
         shell(&mut app, "view.selectMaster", json!({"master": 0}));
         assert_eq!(own(&app), [None, Some(first.clone()), Some(first.clone()), Some("mid".into())]);
         shell(&mut app, "editView.insertText", json!({"glyphs": ["o"], "at": 0}));

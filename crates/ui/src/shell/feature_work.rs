@@ -34,6 +34,7 @@ use glyphcraft_engine::model::glyphdata::GlyphData;
 use glyphcraft_engine::model::{Features, Font, Snippet};
 use glyphcraft_engine::work::{self, Token};
 use glyphcraft_engine::{DocState, Session};
+use glyphcraft_window::tabs::Tab;
 use serde_json::{Value, json};
 
 use crate::app::{GlyphCraftApp, Msg};
@@ -187,7 +188,7 @@ pub fn ask(app: &mut GlyphCraftApp) -> Result<(), String> {
     // read files too many to follow is not taken then (`step_compile`).
     app.session.look_at_all(doc);
     let id = doc.id;
-    let master = crate::shell::masters::current_master_id(&doc.font, &app.view.layers).ok_or("the font has no master")?;
+    let master = crate::shell::masters::current_master_id(&doc.font, app.view.tab()).ok_or("the font has no master")?;
     check_context(&app.session).map_err(|e| e.to_string())?;
     app.feature_work.asked = Some((id, master));
     if app.feature_work.compile.is_none() {
@@ -280,7 +281,7 @@ fn check_on(app: &GlyphCraftApp) -> Option<CheckOn> {
         document: doc.id,
         revision: doc.revision,
         includes: app.session.includes_seen(doc).key,
-        master: crate::shell::masters::current_master_id(&doc.font, &app.view.layers),
+        master: crate::shell::masters::current_master_id(&doc.font, app.view.tab()),
         glyph_data: app.session.glyph_data_of(doc).ok()?,
     })
 }
@@ -406,7 +407,7 @@ fn start_compile(app: &mut GlyphCraftApp) {
     let Some(doc) = app.session.active() else { return };
     let (id, revision, font) = (doc.id, doc.revision, Arc::clone(&doc.font));
     let asked_master = asked.filter(|(d, _)| *d == id).map(|(_, m)| m);
-    let Some(master) = asked_master.clone().or_else(|| crate::shell::masters::current_master_id(&font, &app.view.layers)) else { return };
+    let Some(master) = asked_master.clone().or_else(|| crate::shell::masters::current_master_id(&font, app.view.tab())) else { return };
     let Ok(cx) = check_context(&app.session) else { return };
     app.feature_work.asked = asked_master.map(|m| (id, m));
     let previous = app.session.feature_state_of(id);
@@ -433,13 +434,13 @@ fn start_compile(app: &mut GlyphCraftApp) {
 }
 
 /// The build the expanded-code view shows: the one picked, else the current master, also when the one picked is gone.
-pub fn expand_target(font: &Font, layers: &crate::shell::masters::LayersView, picked: Option<&ExpandTarget>) -> Option<ExpandTarget> {
+pub fn expand_target(font: &Font, tab: &Tab, picked: Option<&ExpandTarget>) -> Option<ExpandTarget> {
     let there = picked.filter(|t| match t {
         ExpandTarget::Master(id) => font.masters.iter().any(|m| m.id == *id),
         ExpandTarget::Instance(at) => font.instances.get(*at).is_some_and(|i| i.kind.is_none()),
         ExpandTarget::Variable => true,
     });
-    there.cloned().or_else(|| crate::shell::masters::current_master_id(font, layers).map(ExpandTarget::Master))
+    there.cloned().or_else(|| crate::shell::masters::current_master_id(font, tab).map(ExpandTarget::Master))
 }
 
 /// What the Features tab's expanded-code view needs, while it shows.
@@ -449,7 +450,7 @@ fn wanted_expansion(app: &GlyphCraftApp) -> Option<ExpandKey> {
     }
     let shown = app.view.font_info.features.expanded.as_ref()?;
     let doc = app.session.active()?;
-    Some((doc.id, reads(&app.session, doc), expand_target(&doc.font, &app.view.layers, shown.target.as_ref())?, shown.generated))
+    Some((doc.id, reads(&app.session, doc), expand_target(&doc.font, app.view.tab(), shown.target.as_ref())?, shown.generated))
 }
 
 fn step_expand(app: &mut GlyphCraftApp, now: f64) -> Option<f64> {

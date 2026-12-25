@@ -119,7 +119,7 @@ fn selected(app: &GlyphCraftApp) -> Result<Question, String> {
         return Err(no_drawing(&weight));
     }
     let glyph = edited_glyph(font, &app.view).and_then(|name| font.glyph(name)).ok_or(SELECT)?;
-    let layer = shown_layer(font, &app.view.layers, glyph).ok_or(SELECT)?;
+    let layer = shown_layer(font, app.view.tab(), glyph).ok_or(SELECT)?;
     let side = side(&app.view);
     let question = drawn(app, glyph, &side_view(layer, side), &app.tools.selection)?;
     if side == LayerSide::Background { Err(BACKGROUND.into()) } else { Ok(question) }

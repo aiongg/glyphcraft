@@ -243,7 +243,7 @@ fn list_params(cx: &ProjectCx<'_>, master: &str) -> String {
         p.insert("side".into(), json!(s));
     }
     if search.selected_glyphs_only {
-        p.insert("glyphs".into(), json!(cx.view.font_view.selected));
+        p.insert("glyphs".into(), json!(cx.view.tabs().selected()));
     }
     Value::Object(p).to_string()
 }
@@ -277,7 +277,7 @@ pub fn project(model: &mut Tracked<KerningWindowModel>, cx: &mut ProjectCx<'_>) 
     let direction = direction(cx.view);
     let kerning = &cx.view.kerning;
     let doc = cx.session.active().map(|d| (d.id, d.revision));
-    let current = cx.session.font().ok().and_then(|f| crate::shell::masters::current_master(f, &cx.view.layers)).map(|m| m.id.clone());
+    let current = cx.session.font().ok().and_then(|f| crate::shell::masters::current_master(f, cx.view.tab())).map(|m| m.id.clone());
     let mut next = (**model).clone();
     next.search = kerning.search.clone();
     next.sort = kerning.sort;
@@ -313,7 +313,7 @@ pub fn project(model: &mut Tracked<KerningWindowModel>, cx: &mut ProjectCx<'_>) 
                 listed_anew = false;
             }
             None => {
-                next.rows = read(font, direction, &asked.source, &kerning.search, kerning.sort, &cx.view.font_view.selected);
+                next.rows = read(font, direction, &asked.source, &kerning.search, kerning.sort, cx.view.tabs().selected());
                 next.total = count(font, direction, &asked.source);
             }
         }

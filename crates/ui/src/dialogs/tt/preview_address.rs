@@ -127,7 +127,7 @@ pub fn close(app: &mut GlyphCraftApp) {
 fn sample_text(app: &GlyphCraftApp, given: Option<&str>) -> Result<(String, usize), String> {
     match given {
         Some(text) => Ok((hinting_preview::given_text(text)?, 0)),
-        None => hinting_preview::sample_text(app.session.font().map_err(|e| e.to_string())?, &app.view.text.text),
+        None => hinting_preview::sample_text(app.session.font().map_err(|e| e.to_string())?, &app.view.tab().text),
     }
 }
 

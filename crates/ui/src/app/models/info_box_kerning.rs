@@ -164,15 +164,16 @@ pub fn kern_box(cx: &mut ProjectCx<'_>) -> Option<KernBox> {
         return None;
     }
     let edit = &cx.view.text;
-    let glyph = edit.current()?.to_string();
-    let index = edit.edited_index()?;
+    let text = &cx.view.tab().text;
+    let glyph = text.current_glyph()?.to_string();
+    let index = text.edited_index()?;
     // The items of a pair and their master, when both are glyphs shown in it.
     let items = |first: Option<usize>| -> Option<(String, String, String)> {
         let first = first?;
         let second = first.checked_add(1)?;
-        let master = edit.item_master(font, &cx.view.layers, first)?;
-        let same = edit.item_master(font, &cx.view.layers, second)?.id == master.id;
-        same.then_some((edit.item_glyph(first)?.to_string(), edit.item_glyph(second)?.to_string(), master.id.clone()))
+        let master = crate::canvas::text::item_master(font, cx.view.tab(), first)?;
+        let same = crate::canvas::text::item_master(font, cx.view.tab(), second)?.id == master.id;
+        same.then_some((text.item_glyph(first)?.to_string(), text.item_glyph(second)?.to_string(), master.id.clone()))
     };
     let (before, after) = (items(index.checked_sub(1)), items(Some(index)));
     let writing = edit.direction;

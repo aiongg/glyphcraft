@@ -248,9 +248,9 @@ fn info_box_edits_run_the_commands_and_cancel_changes_nothing() {
     assert_eq!(layer(&app), before, "Cancel changes nothing");
 
     shell(&mut app, "segmentComponent.editGlyph", json!({ "segmentComponent": SEGMENT }));
-    assert_eq!(app.view.glyph.as_deref(), Some("_segment.peak"));
+    assert_eq!(app.view.tab().glyph.as_deref(), Some("_segment.peak"));
     shell(&mut app, "brush.editGlyph", json!({"glyph": "A", "brush": BRUSH}));
-    assert_eq!(app.view.glyph.as_deref(), Some("_brush.bar"));
+    assert_eq!(app.view.tab().glyph.as_deref(), Some("_brush.bar"));
 }
 
 /// The Add pickers of the three kinds each list only the glyphs of their kind, and a pick runs the kind's `add`.

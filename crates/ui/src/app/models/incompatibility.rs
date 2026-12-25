@@ -125,7 +125,7 @@ pub fn project(
     }
     let mut line = String::new();
     scan.edited_waiting = false;
-    if cx.view.tabs.font_view_shows() {
+    if cx.view.tabs().font_view_shows() {
         // The one selected glyph's reason.
         if let [row] = font_view.selected.as_slice()
             && let Some(GlyphRow { name, compat: CellCompat::Differs(reason), .. }) = font_view.rows.get(*row)

@@ -60,7 +60,7 @@ fn drawn(app: &GlyphCraftApp, layer: fn(&PaintCx<'_>) -> Drawn) -> Drawn {
         model: &app.models.canvas,
         tokens: &app.models.canvas_tokens,
         display: app.view.display,
-        edit_background: app.view.edit_background,
+        edit_background: app.view.edits_background(),
         words: &words,
         tools: &app.tools.view,
         text: &app.models.text,

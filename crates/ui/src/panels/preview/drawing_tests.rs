@@ -8,6 +8,7 @@ use craft::host::Host;
 use craft::ui::runtime::commands::CommandRef;
 use glyphcraft_engine::Session;
 use glyphcraft_model::{Axis, Glyph, GlyphTable, Instance, Layer, Path, PerAxis, Shape};
+use glyphcraft_window::tabs::TabAct;
 use serde_json::{Value, json};
 
 use super::*;
@@ -140,7 +141,7 @@ fn colour_glyphs_draw_in_the_strip_inverted_turned_and_for_all_instances() {
     let (red, blue) = (Color32::from_rgb(255, 0, 0), Color32::from_rgb(0, 0, 255));
     assert!(app.models.preview_area.colors.is_empty() && !shows(&app, red), "the master layer is shown");
 
-    app.view.layers.layers.insert("a".into(), layer);
+    app.tab(TabAct::Layers(vec![("a".into(), layer)]));
     app.view_changed();
     app.project();
     assert_eq!(app.models.preview_area.colors.len(), 1);

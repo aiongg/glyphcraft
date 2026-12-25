@@ -153,7 +153,7 @@ pub fn picked(app: &GlyphCraftApp, command: CommandRef) -> CommandRef {
     let files = given.and_then(|m| m.get("files")).and_then(Value::as_array);
     let paths: Vec<PathBuf> = files.into_iter().flatten().filter_map(Value::as_str).map(PathBuf::from).collect();
     let params = if app.font_view_shows() {
-        font_view_params(app, &app.view.font_view.selected, &paths)
+        font_view_params(app, app.view.tabs().selected(), &paths)
     } else if app.targets_chosen() {
         canvas_params(app, &paths)
     } else {
@@ -170,7 +170,7 @@ pub fn picked(app: &GlyphCraftApp, command: CommandRef) -> CommandRef {
 fn font_view_params(app: &GlyphCraftApp, selected: &[String], paths: &[PathBuf]) -> Option<Value> {
     let files = image_paths(paths.iter().map(PathBuf::as_path));
     let font = app.session.font().ok()?;
-    let master = &crate::shell::masters::current_master(font, &app.view.layers)?.id;
+    let master = &crate::shell::masters::current_master(font, app.view.tab())?.id;
     let glyphs: Vec<&String> = selected.iter().filter(|name| font.glyph(name).is_some()).collect();
     match files.as_slice() {
         [] => None,

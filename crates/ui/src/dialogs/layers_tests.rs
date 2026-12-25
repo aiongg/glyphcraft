@@ -135,6 +135,6 @@ fn compare_layers_selects_the_glyphs_that_differ() {
     call(&mut app, "ui.dialog.set", json!({"field": "secondLayer", "value": "name:old"}));
     call(&mut app, "ui.dialog.confirm", json!({}));
     app.drain();
-    assert_eq!(app.view.font_view.selected, ["C"]);
+    assert_eq!(app.view.tabs().selected(), ["C"]);
     assert!(app.status.contains("1 glyph differs: C"), "{}", app.status);
 }

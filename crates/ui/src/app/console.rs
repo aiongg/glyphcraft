@@ -482,7 +482,7 @@ mod tests {
         app.status.clear();
         app.sent.push(console(json!({ "line": "editView.setText {\"glyphs\": [\"a.alt\", \"a.alt\"]}" })));
         app.drain();
-        assert_eq!((app.status.as_str(), app.view.text.text.len()), ("", 2), "the text of the tab that shows");
+        assert_eq!((app.status.as_str(), app.view.tab().text.len()), ("", 2), "the text of the tab that shows");
 
         app.sent.push(console(json!({ "clear": true, "copy": true })));
         app.drain();

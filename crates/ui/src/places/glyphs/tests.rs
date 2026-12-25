@@ -30,7 +30,7 @@ fn first(t: &mut TestApp) -> Value {
 }
 
 fn chosen(t: &TestApp) -> Vec<String> {
-    t.app.view.font_view.selected.clone()
+    t.app.view.tabs().selected().to_vec()
 }
 
 /// The controls called exactly `name`, from left to right.
@@ -233,7 +233,7 @@ fn glyphs_and_edit_stand_beside_each_other() {
     t.frames(4);
     assert!(chosen(&t).len() > 50, "{:?}", chosen(&t));
     assert_eq!(there(&mut t).0, json!("glyphs"));
-    assert!(!t.app.view.tabs.font_view_shows(), "Edit has its letter back");
+    assert!(!t.app.view.tabs().font_view_shows(), "Edit has its letter back");
 }
 
 /// Enter opens the letter in the Edit that shows beside, and the keys go there.

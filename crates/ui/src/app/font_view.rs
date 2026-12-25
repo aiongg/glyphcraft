@@ -8,6 +8,7 @@ use std::collections::{HashMap, HashSet};
 use craft::ui::contract::PlainData;
 use craft::ui::runtime::commands::CommandRef;
 use glyphcraft_engine::model::glyph_order;
+use glyphcraft_window::tabs::TabAct;
 use serde_json::{Map, Value, json};
 
 use super::GlyphCraftApp;
@@ -497,7 +498,7 @@ fn selection_after(id: &str, visible: Vec<String>, selected: &[String]) -> Vec<S
 impl GlyphCraftApp {
     /// Whether Font View is the document area's showing tab.
     pub fn font_view_shows(&self) -> bool {
-        self.view.tabs.font_view_shows()
+        self.view.tabs().font_view_shows()
     }
 
     /// What follows engine command `command` that returned `reply`: a new glyph becomes the Font View selection;
@@ -549,15 +550,14 @@ impl GlyphCraftApp {
     pub(crate) fn select_and_reveal(&mut self, glyphs: Vec<String>) {
         let fv = &mut self.view.font_view;
         fv.reveal = glyphs.first().cloned();
-        fv.anchor = glyphs.last().cloned();
-        fv.selected = glyphs;
         fv.draft = None;
+        self.tab(TabAct::Cells { anchor: glyphs.last().cloned(), selected: glyphs });
         self.view_revision += 1;
     }
 
     /// The glyphs Font View lists, in the order it shows them.
     pub fn visible_glyphs(&mut self) -> Result<Vec<String>, String> {
-        let master = self.session.font().ok().and_then(|f| crate::shell::masters::current_master_id(f, &self.view.layers)).unwrap_or_default();
+        let master = self.session.font().ok().and_then(|f| crate::shell::masters::current_master_id(f, self.view.tab())).unwrap_or_default();
         let query = self.view.font_view.query();
         let mut names: Vec<String> = match query {
             Some(query) => super::models::font_view::query_names(&mut ProjectCx { session: &mut self.session, view: &self.view }, query, &master)?,
@@ -580,30 +580,26 @@ impl GlyphCraftApp {
     /// those that were not selected (`fontView.selectAllScope`, `fontView.deselectAll`, `fontView.invertSelection`).
     pub(crate) fn select_in_font_view(&mut self, id: &str) -> Result<(), String> {
         let visible = if id == "edit.deselectAll" { Vec::new() } else { self.visible_glyphs()? };
-        let selected = selection_after(id, visible, &self.view.font_view.selected);
-        let fv = &mut self.view.font_view;
-        fv.anchor = selected.last().cloned();
-        fv.selected = selected;
-        fv.draft = None;
+        let selected = selection_after(id, visible, self.view.tabs().selected());
+        self.tab(TabAct::Cells { anchor: selected.last().cloned(), selected });
+        self.view.font_view.draft = None;
         self.view_revision += 1;
         Ok(())
     }
 
     /// Drops the selected glyphs the font no longer has.
     pub(super) fn prune_font_view_selection(&mut self) {
-        let Ok(font) = self.session.font() else {
-            self.view.font_view.selected.clear();
-            return;
-        };
+        let Ok(font) = self.session.font() else { return };
         let known: HashSet<&str> = font.glyphs.iter().map(|g| g.name.as_str()).collect();
-        let before = self.view.font_view.selected.len();
-        let kept: Vec<String> = self.view.font_view.selected.iter().filter(|n| known.contains(n.as_str())).cloned().collect();
+        let before = self.view.tabs().selected().len();
+        let kept: Vec<String> = self.view.tabs().selected().iter().filter(|n| known.contains(n.as_str())).cloned().collect();
         let gone = self.view.font_view.reveal.as_deref().is_some_and(|n| !known.contains(n));
         if gone {
             self.view.font_view.reveal = None;
         }
         if kept.len() != before {
-            self.view.font_view.selected = kept;
+            let anchor = self.view.tabs().anchor().map(str::to_string);
+            self.tab(TabAct::Cells { selected: kept, anchor });
             self.view_revision += 1;
         }
     }

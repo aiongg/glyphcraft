@@ -13,6 +13,8 @@ use craft::ui::runtime::commands::CommandRef;
 use glyphcraft_engine::cmd::pair_list::{MAX_PAIR_LIST_BYTES, PairListRow, builtin, parse_pair_list, read_pair_list_file};
 use glyphcraft_engine::model::Font;
 use glyphcraft_spacing::kerning::{Position, facing, members};
+use glyphcraft_textlayout::Text;
+use glyphcraft_window::tabs::TabAct;
 use serde_json::{Map, Value, json};
 
 use super::commands::{Module, UiCommand};
@@ -342,7 +344,7 @@ fn step_member(app: &mut GlyphCraftApp, p: &Value) -> Result<(), String> {
         Some("previous") => false,
         Some(other) => return Err(format!("`direction` must be next or previous, got `{}`", quoted(other))),
     };
-    let text = &app.view.text;
+    let text = &app.view.tab().text;
     let current = text.edited_index().filter(|i| *i > 0).ok_or("the edit view has no pair at the current glyph")?;
     let (Some(left), Some(right)) = (text.item_glyph(current - 1), text.item_glyph(current)) else {
         return Err("the edit view has no pair at the current glyph".into());
@@ -351,7 +353,7 @@ fn step_member(app: &mut GlyphCraftApp, p: &Value) -> Result<(), String> {
         Position::First => (current - 1, left.to_string()),
         Position::Second => (current, right.to_string()),
     };
-    let side = facing(text.direction.layout(), position);
+    let side = facing(app.view.text.direction.layout(), position);
     let font = app.session.font().map_err(|e| e.to_string())?;
     let group = font
         .glyph(&glyph)
@@ -367,11 +369,10 @@ fn step_member(app: &mut GlyphCraftApp, p: &Value) -> Result<(), String> {
     };
     let member = list.get(next).map(|m| m.to_string()).ok_or_else(|| format!("the group `{}` has no members", quoted(&group)))?;
     let replacement = crate::canvas::text::commands::glyph_item(font, &member);
-    let mut edited = app.view.text.clone();
-    edited.text.replace(item..item + 1, vec![replacement]).map_err(|e| e.to_string())?;
-    edited.text.set_cursor(current);
-    app.view.text = edited;
-    crate::canvas::text::follow(app);
+    let mut edited = Text::clone(&app.view.tab().text);
+    edited.replace(item..item + 1, vec![replacement]).map_err(|e| e.to_string())?;
+    edited.set_cursor(current);
+    app.tab(TabAct::Text { text: edited, goes: true });
     Ok(())
 }
 

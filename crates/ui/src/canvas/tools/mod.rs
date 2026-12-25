@@ -426,9 +426,10 @@ impl Tools {
 /// What the canvas asks to edit: the shown glyph, the layer the Layers panel or the edited text item picked for it, the
 /// current master, the edited side and the path focus.
 pub fn edit_target(font: &Font, view: &ViewState, focus: Option<&Vec<usize>>) -> EditTarget {
-    let mut edit = EditTarget { glyph: view.glyph.clone(), layer: None, master: view.layers.master.clone(), side: side(view), focus: focus.cloned() };
+    let mut edit =
+        EditTarget { glyph: view.tab().glyph.clone(), layer: None, master: view.tab().master.clone(), side: side(view), focus: focus.cloned() };
     let glyph = glyphcraft_editing::target::edited_glyph(font, &edit).and_then(|name| font.glyph(name));
-    edit.layer = glyph.and_then(|g| masters::shown_layer(font, &view.layers, g)).map(|l| l.id.clone());
+    edit.layer = glyph.and_then(|g| masters::shown_layer(font, view.tab(), g)).map(|l| l.id.clone());
     edit
 }
 
@@ -448,12 +449,12 @@ pub fn scene_options(view: &ViewState) -> SceneOptions {
 
 /// The glyph the canvas edits: the shown one, else the font's first.
 pub fn edited_glyph<'a>(font: &'a Font, view: &ViewState) -> Option<&'a str> {
-    glyphcraft_editing::target::edited_glyph(font, &EditTarget { glyph: view.glyph.clone(), ..EditTarget::default() })
+    glyphcraft_editing::target::edited_glyph(font, &EditTarget { glyph: view.tab().glyph.clone(), ..EditTarget::default() })
 }
 
 /// The edited side of the layer.
 pub fn side(view: &ViewState) -> LayerSide {
-    if view.edit_background { LayerSide::Background } else { LayerSide::Foreground }
+    if view.edits_background() { LayerSide::Background } else { LayerSide::Foreground }
 }
 
 /// The active layer: the edited glyph's layer the Layers panel picked (`layers.select`), else its layer of the

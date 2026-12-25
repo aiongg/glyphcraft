@@ -179,7 +179,7 @@ fn select_instructions(app: &mut GlyphCraftApp, params: &Value) -> Result<(), St
         Some("toggle") => Mode::Toggle,
         Some(other) => return Err(format!("unknown mode `{other}`; the modes are replace, add, remove and toggle")),
     };
-    if app.view.edit_background {
+    if app.view.edits_background() {
         return Err("instructions belong to the foreground; the background is being edited".into());
     }
     let target = crate::canvas::tools::target(&app.session, &app.view).filter(|_| !app.font_view_shows()).ok_or("no glyph is being edited")?;

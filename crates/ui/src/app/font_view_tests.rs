@@ -85,7 +85,7 @@ fn shell_commands_change_what_the_model_shows() {
     assert_eq!(selected(&app), ["A", "C"]);
 
     shell(&mut app, "view.editSelectedGlyphs", json!({}));
-    assert_eq!(app.view.glyph.as_deref(), Some("A"), "the selection opens in Edit View");
+    assert_eq!(app.view.tab().glyph.as_deref(), Some("A"), "the selection opens in Edit View");
 }
 
 /// The search narrows the shown glyphs through the engine's query, and clearing it shows them all again.
@@ -167,7 +167,7 @@ fn a_new_glyph_is_selected_and_a_removed_one_deselected() {
     assert_eq!(selected(&app), ["newGlyph"], "{}", app.status);
     app.sent.push(Msg::run("glyph.removeGlyph", json!({"glyphs": ["newGlyph"], "confirm": true})));
     app.drain();
-    assert!(app.view.font_view.selected.is_empty(), "{}", app.status);
+    assert!(app.view.tabs().selected().is_empty(), "{}", app.status);
 }
 
 /// Tidy up and Round Coordinates name the glyphs they left incompatible; other commands and empty lists say nothing.

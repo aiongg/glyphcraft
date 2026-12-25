@@ -252,7 +252,7 @@ pub struct OverlayState {
 fn defaults(app: &GlyphCraftApp) -> Settings {
     let fonts = doc_ref::choices(&app.session, |_| true).into_iter().take(MAX_DEFAULT_SOURCES);
     let sources = fonts.enumerate().map(|(at, (font, _))| Source::new(font, at)).collect();
-    let glyphs = match &app.view.glyph {
+    let glyphs = match &app.view.tab().glyph {
         Some(glyph) => glyph.clone(),
         None => app.session.font().map(|f| f.glyphs.iter().take(3).map(|g| g.name.as_str()).collect::<Vec<_>>().join(" ")).unwrap_or_default(),
     };

@@ -12,6 +12,7 @@ use glyphcraft_engine::Session;
 use glyphcraft_engine::model::{Layer, Shape};
 use glyphcraft_geom::Point;
 use glyphcraft_tools::{Item, Selection};
+use glyphcraft_window::tabs::TabAct;
 use serde_json::{Value, json};
 
 use super::BATCH;
@@ -89,7 +90,7 @@ fn select_text(app: &mut GlyphCraftApp) {
     app.sent.push(Msg::View(ViewMsg::SelectTool(TEXT_TOOL)));
     app.drain();
     shell(app, "editView.setText", json!({"glyphs": ["A", "B", "C"]}));
-    assert!(app.view.text.text.set_layer(1, Some("bk")));
+    assert!(app.tab(TabAct::ItemLayers(vec![(1, Some("bk".into()))])));
     shell(app, "editView.setCursor", json!({"index": 0, "selectionLength": 2}));
 }
 

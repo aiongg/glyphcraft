@@ -9,6 +9,7 @@ use std::collections::HashSet;
 
 use craft::behavior::dock::PanelState;
 use craft::ui::runtime::commands::CommandRef;
+use glyphcraft_window::tabs::TabAct;
 use serde_json::{Map, Value, json};
 
 use super::commands::{Module, UiCommand};
@@ -124,7 +125,7 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
 /// With Edit View showing and one global guide selected alone on the canvas: the guide's address and its stored
 /// filter, which the guide scope dialog opens with (`guides.globalScopeFilter`).
 fn global_guide_scope(app: &GlyphCraftApp) -> Option<Map<String, Value>> {
-    if app.view.tabs.font_view_shows() {
+    if app.view.tabs().font_view_shows() {
         return None;
     }
     let selection = &app.tools.selection;
@@ -145,7 +146,7 @@ fn global_guide_scope(app: &GlyphCraftApp) -> Option<Map<String, Value>> {
 /// The command Info for Selection stands for in Edit View's edit mode: Smart Component Settings with a smart component
 /// selected, Smart Glyph Settings with nothing selected in a smart glyph (one with properties, or named for one).
 fn smart_settings(app: &GlyphCraftApp) -> Option<&'static str> {
-    if app.view.tabs.font_view_shows() || crate::canvas::text::text_mode(&app.view) {
+    if app.view.tabs().font_view_shows() || crate::canvas::text::text_mode(&app.view) {
         return None;
     }
     let font = app.session.font().ok()?;
@@ -236,18 +237,17 @@ fn apply(app: &mut GlyphCraftApp, entries: Vec<Vec<String>>) -> Result<(), Strin
         query.insert("search".into(), search);
     }
     if !query.is_empty() {
-        let master = app.session.font().ok().and_then(|f| crate::shell::masters::current_master(f, &app.view.layers)).map(|m| m.id.clone());
+        let master = app.session.font().ok().and_then(|f| crate::shell::masters::current_master(f, app.view.tab())).map(|m| m.id.clone());
         if let Some(master) = master {
             query.insert("master".into(), json!(master));
         }
         let result = app.session.query("fontView.queryGlyphs", &Value::Object(query)).map_err(|e| e.to_string())?;
         let shown: HashSet<&str> =
             result.get("glyphs").and_then(Value::as_array).map(|l| l.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
-        let fv = &mut app.view.font_view;
-        fv.selected.retain(|n| shown.contains(n.as_str()));
-        if fv.anchor.as_ref().is_some_and(|a| !shown.contains(a.as_str())) {
-            fv.anchor = None;
-        }
+        let tabs = app.view.tabs();
+        let selected: Vec<String> = tabs.selected().iter().filter(|n| shown.contains(n.as_str())).cloned().collect();
+        let anchor = tabs.anchor().filter(|a| shown.contains(*a)).map(str::to_string);
+        app.tab(TabAct::Cells { selected, anchor });
     }
     app.view.font_view.entries = value;
     Ok(())

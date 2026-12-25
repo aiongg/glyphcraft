@@ -9,7 +9,9 @@ use craft::menu::{Item, ItemKind, Node};
 use craft::ui::runtime::commands::CommandRef;
 use glyphcraft_engine::Session;
 use glyphcraft_engine::model::Font;
+use glyphcraft_model::LayerSide;
 use glyphcraft_tools::{Item as Selected, Selection};
+use glyphcraft_window::tabs::TabAct;
 use serde_json::{Value, json};
 
 use crate::app::clipboard::{self, PasteKind};
@@ -346,7 +348,7 @@ fn the_selected_glyphs_box_without_a_selection_changes_nothing() {
     let mut app = app();
     app.run_request(Msg::Shell(CommandRef::with_params("fontView.show", json!({})))).unwrap();
     app.drain();
-    app.view.font_view.selected.clear();
+    app.tab(TabAct::Cells { selected: Vec::new(), anchor: None });
     choose(&mut app, "audit.checkOutlines");
     set(&mut app, "selectedGlyphs", json!(true));
     let refused = super::form::confirm(&mut app).unwrap_err();
@@ -359,7 +361,7 @@ fn the_selected_glyphs_box_without_a_selection_changes_nothing() {
 #[test]
 fn foreground_commands_are_off_while_the_background_is_edited() {
     let mut app = app();
-    app.view.edit_background = true;
+    app.tab(TabAct::Side(LayerSide::Background));
     app.drain();
     for id in ["component.copyTransformation", "filter.nonLinearTransform"] {
         let why = crate::app::menu_states::greyed(&app).into_iter().find(|(row, _)| *row == id).map(|(_, why)| why);

@@ -422,7 +422,7 @@ mod tests {
         // Opening a glyph activates its document and shows the glyph.
         app.run_now(shell("compareFamily.openGlyph", json!({"document": 1, "glyph": "A"})), false).unwrap();
         assert_eq!(app.session.active().unwrap().id, app.session.documents()[1].id);
-        assert_eq!(app.view.glyph.as_deref(), Some("A"));
+        assert_eq!(app.view.tab().glyph.as_deref(), Some("A"));
         assert!(app.run_now(shell("compareFamily.openGlyph", json!({"document": 1, "glyph": "Nonesuch"})), false).is_err());
     }
 }

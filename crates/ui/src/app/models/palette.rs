@@ -310,7 +310,7 @@ pub fn project(models: &mut PaletteModels, cx: &mut ProjectCx<'_>, tools: &Tools
     let edit = Edit::read(cx, tools);
     let described = describe(cx, edit.as_ref());
     let mut info = info_box(cx, edit.as_ref(), described.as_ref(), tools.toolbox.hoi_picks());
-    if !cx.view.tabs.font_view_shows() {
+    if !cx.view.tabs().font_view_shows() {
         info.ps_hint = super::hint_canvas::ps_hint_box(cx, &tools.selection);
         info.tt = super::hint_canvas::tt_box(cx);
     }
@@ -320,7 +320,7 @@ pub fn project(models: &mut PaletteModels, cx: &mut ProjectCx<'_>, tools: &Tools
         let mut targets = serde_json::Map::new();
         targets.insert("glyph".into(), Value::from(e.glyph.clone()));
         targets.insert("layer".into(), Value::from(e.layer.clone()));
-        if cx.view.edit_background {
+        if cx.view.edits_background() {
             targets.insert("side".into(), Value::from("background"));
         }
         super::image_box::image_box(cx.session, &targets, cx.view.palette.image_size_locked)
@@ -368,7 +368,7 @@ const TARGETED: &[&str] = &[
 impl Edit {
     /// `None` without a glyph being edited: with Font View in front, the glyph behind it is not.
     fn read(cx: &ProjectCx<'_>, tools: &Tools) -> Option<Edit> {
-        if cx.view.tabs.font_view_shows() {
+        if cx.view.tabs().font_view_shows() {
             return None;
         }
         let font = cx.session.font().ok()?;
@@ -418,7 +418,7 @@ fn info_box(cx: &mut ProjectCx<'_>, edit: Option<&Edit>, described: Option<&Valu
     // Component setters act on the foreground only.
     if let Ok(font) = cx.session.font()
         && let Some(layer) = font.glyph(&edit.glyph).and_then(|g| g.layers.iter().find(|l| l.id == edit.layer))
-        && !cx.view.edit_background
+        && !cx.view.edits_background()
     {
         let data = cx.session.glyph_data().ok();
         b.component = components::component_box(font, data.as_deref(), &edit.glyph, layer, &edit.selection);
@@ -428,7 +428,7 @@ fn info_box(cx: &mut ProjectCx<'_>, edit: Option<&Edit>, described: Option<&Valu
         b.segment = components::segment_box(font, &edit.glyph, layer, &edit.selection, false);
         b.brush = components::segment_box(font, &edit.glyph, layer, &edit.selection, true);
     }
-    if !cx.view.edit_background {
+    if !cx.view.edits_background() {
         b.hoi = cx.session.font().ok().and_then(|font| {
             if knobs.is_empty() {
                 super::hoi::hoi_of(font, &edit.glyph, &edit.layer, &edit.selection.points)
@@ -442,7 +442,7 @@ fn info_box(cx: &mut ProjectCx<'_>, edit: Option<&Edit>, described: Option<&Valu
 
 /// The Smart Component controls for the selected smart components of the edited side.
 fn smart(cx: &ProjectCx<'_>, tools: &Tools) -> Option<SmartModel> {
-    if cx.view.tabs.font_view_shows() {
+    if cx.view.tabs().font_view_shows() {
         return None;
     }
     let font = cx.session.font().ok()?;
@@ -517,9 +517,9 @@ fn text_selection_glyphs(cx: &ProjectCx<'_>) -> Vec<String> {
     if !crate::canvas::text::text_mode(cx.view) {
         return Vec::new();
     }
-    let text = &cx.view.text;
+    let text = &cx.view.tab().text;
     let mut names: Vec<String> = Vec::new();
-    for index in text.text.selection().take(MAX_SELECTED_ITEMS) {
+    for index in text.selection().take(MAX_SELECTED_ITEMS) {
         if let Some(name) = text.item_glyph(index)
             && !names.iter().any(|n| n == name)
         {
@@ -600,7 +600,7 @@ fn transform(cx: &ProjectCx<'_>, edit: Option<&Edit>) -> TransformModel {
         origin: s.origin_param().to_string(),
         targets,
         align: edit.is_some() && !several,
-        font_view: cx.view.tabs.font_view_shows(),
+        font_view: cx.view.tabs().font_view_shows(),
         boolean,
         corners: edit
             .filter(|_| !several)
@@ -659,7 +659,7 @@ fn font_view_fit_curve(cx: &ProjectCx<'_>, tools: &Tools) -> (Option<Targets>, u
 
 fn fit_curve(cx: &mut ProjectCx<'_>, edit: Option<&Edit>, tools: &Tools) -> FitCurveModel {
     let [min, max] = fit_curve_range_of(cx.session, cx.view);
-    if cx.view.tabs.font_view_shows() {
+    if cx.view.tabs().font_view_shows() {
         let (targets, skipped) = font_view_fit_curve(cx, tools);
         return FitCurveModel { min, max, targets, font_view: true, skipped, percent: None };
     }

@@ -45,6 +45,7 @@ use craft::ui::text::TextField;
 use egui::{Rect, Ui, pos2};
 use glyphcraft_engine::cmd::stroke::shown_outline;
 use glyphcraft_engine::model::{Font, attach, metric};
+use glyphcraft_window::tabs::TabAct;
 use serde_json::{Map, Value, json};
 
 use super::windows;
@@ -379,7 +380,7 @@ fn targets(app: &GlyphCraftApp, p: &Value, purpose: Purpose) -> Result<Map<Strin
         Some(id) => g.layers.iter().find(|l| l.id == id).ok_or_else(|| format!("glyph `{glyph}` has no layer `{}`", quoted(id)))?,
         None => match edited {
             Some(l) => l,
-            None => shown_layer(font, &app.view.layers, g).ok_or_else(|| format!("glyph `{glyph}` has no master layer"))?,
+            None => shown_layer(font, app.view.tab(), g).ok_or_else(|| format!("glyph `{glyph}` has no master layer"))?,
         },
     };
     let mut m = Map::new();
@@ -514,7 +515,7 @@ fn open(app: &GlyphCraftApp, p: &Value, purpose: Purpose) -> Result<PickerState,
     }
     let targets = targets(app, p, purpose)?;
     // The selection of a background that is being edited is no part of the foreground.
-    let elsewhere = app.view.edit_background && !has_targets(p);
+    let elsewhere = app.view.edits_background() && !has_targets(p);
     let from = if elsewhere || for_one_master(app, p, &targets) { None } else { replaced(app, purpose, &targets) };
     Ok(PickerState { purpose, targets, from, ..PickerState::default() })
 }
@@ -628,7 +629,7 @@ fn make(app: &mut GlyphCraftApp, st: &PickerState) -> Result<(), String> {
     let free = std::iter::once(base.clone()).chain(numbered).find(|name| font.glyph(name).is_none());
     let name = free.ok_or("no name is free")?;
     app.run_now(Msg::run("glyph.newGlyph", json!({ "name": name })), false)?;
-    app.view.glyph = Some(name);
+    app.tab(TabAct::Glyph(name));
     app.view.components.picker = None;
     Ok(())
 }
@@ -944,6 +945,7 @@ mod tests {
     use craft::host::Host;
     use craft::ui::runtime::commands::CommandRef;
     use glyphcraft_engine::Session;
+    use glyphcraft_window::tabs::TabAct;
     use serde_json::json;
 
     use crate::app::{APP, GlyphCraftApp, Msg};
@@ -1002,7 +1004,7 @@ mod tests {
         for name in ["acutecomb", "Aacute"] {
             app.run_now(Msg::run("glyph.newGlyph", json!({ "name": name })), false).expect("a new glyph");
         }
-        app.view.glyph = Some("Aacute".into());
+        app.tab(TabAct::Glyph("Aacute".into()));
         let open = CommandRef::with_params(super::COMMAND, json!({"purpose": "addComponent", "query": "acute"}));
         app.apply_msg(Msg::Shell(open)).expect("the picker opens");
         let st = app.view.components.picker.clone().expect("an open picker");
@@ -1020,10 +1022,10 @@ mod tests {
         let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
         // A new font has the letter n.
         for (query, name) in [("", "_corner.new"), ("serif", "_corner.serif"), ("_corner.serif", "_corner.serif.001")] {
-            app.view.glyph = Some("n".into());
+            app.tab(TabAct::Glyph("n".into()));
             let open = json!({"purpose": "cornerGlyph", "glyph": "n", "corners": [0], "query": query, "new": true});
             app.apply_msg(Msg::Shell(CommandRef::with_params(super::COMMAND, open))).expect("a new corner");
-            assert_eq!(app.view.glyph.as_deref(), Some(name));
+            assert_eq!(app.view.tab().glyph.as_deref(), Some(name));
             assert!(app.session.font().expect("a font").glyph(name).is_some() && app.view.components.picker.is_none());
         }
     }

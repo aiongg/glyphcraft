@@ -106,11 +106,11 @@ fn part_sign(font: &Font, data: Option<&GlyphData>, base: &str) -> Option<PartSi
 
 pub fn project(model: &mut Tracked<CanvasModel>, files: &mut crate::canvas::color::ColorFiles, cx: &mut ProjectCx<'_>) {
     let glyph = cx.session.font().ok().and_then(|font| crate::canvas::tools::edited_glyph(font, cx.view)).map(str::to_string);
-    let side = if cx.view.edit_background { LayerSide::Background } else { LayerSide::Foreground };
+    let side = if cx.view.edits_background() { LayerSide::Background } else { LayerSide::Foreground };
     let data = cx.session.glyph_data().ok();
     let edited = cx.session.font().ok().and_then(|font| Some((font, font.glyph(glyph.as_deref()?)?))).and_then(|(font, glyph)| {
-        let layer = masters::shown_layer(font, &cx.view.layers, glyph)?;
-        let master = masters::layer_master(font, &cx.view.layers, layer)?;
+        let layer = masters::shown_layer(font, cx.view.tab(), glyph)?;
+        let master = masters::layer_master(font, cx.view.tab(), layer)?;
         edited_glyph(font, data.as_deref(), glyph, layer, master, side)
     });
     let hoi = cx.session.font().ok().and_then(|font| super::hoi::marks(font, cx.view));
@@ -121,7 +121,7 @@ pub fn project(model: &mut Tracked<CanvasModel>, files: &mut crate::canvas::colo
 
 /// Brings the outline at the previews' location up to date.
 pub fn project_location(model: &mut Tracked<CanvasModel>, cx: &mut ProjectCx<'_>) {
-    let shows = cx.view.display.outline_at_location && !cx.view.tabs.font_view_shows();
+    let shows = cx.view.display.outline_at_location && !cx.view.tabs().font_view_shows();
     let outline = if shows { location_outline(cx) } else { None };
     if model.at_location != outline {
         model.edit(|m| m.at_location = outline);

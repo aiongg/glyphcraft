@@ -224,7 +224,7 @@ impl Models {
             .session
             .font()
             .ok()
-            .and_then(|font| crate::shell::masters::current_master(font, &cx.view.layers))
+            .and_then(|font| crate::shell::masters::current_master(font, cx.view.tab()))
             .and_then(|master| crate::canvas::tokens::master_background(master, dark));
         self.hint_tokens = crate::canvas::hinting::tokens::HintTokens::with_opacity(self.canvas_tokens.guide_opacity);
         time("font_view", || font_view::project(&mut self.font_view, &mut self.font_view_outlines, &mut self.color_files, cx));

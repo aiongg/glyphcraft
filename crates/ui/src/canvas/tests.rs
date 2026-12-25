@@ -61,7 +61,7 @@ fn painted(app: &GlyphCraftApp, layer: fn(&PaintCx<'_>) -> Vec<Shape>) -> Vec<Sh
         model: &app.models.canvas,
         tokens: &app.models.canvas_tokens,
         display: super::text::display(&app.view),
-        edit_background: app.view.edit_background,
+        edit_background: app.view.edits_background(),
         words: &words,
         tools: &app.tools.view,
         text: &app.models.text,
@@ -674,10 +674,10 @@ fn the_mark_cloud_shows_what_the_built_font_places() {
 #[test]
 fn the_users_of_a_glyph_open_in_a_tab() {
     let mut app = components_app();
-    let tabs = app.view.tabs.tabs.len();
+    let tabs = app.view.tabs().tabs().len();
     shell(&mut app, "glyph.showGlyphsUsingAsComponent", json!({"glyph": "base"}));
-    assert_eq!(app.view.tabs.tabs.len(), tabs + 1);
-    let shown: Vec<&str> = (0..app.view.text.text.len()).filter_map(|i| app.view.text.item_glyph(i)).collect();
+    assert_eq!(app.view.tabs().tabs().len(), tabs + 1);
+    let shown: Vec<&str> = (0..app.view.tab().text.len()).filter_map(|i| app.view.tab().text.item_glyph(i)).collect();
     assert_eq!(shown, ["A", "comp"]);
     app.sent.push(Msg::Shell(CommandRef::with_params("glyph.showGlyphsUsingAsComponent", json!({"glyph": "comp"}))));
     app.drain();

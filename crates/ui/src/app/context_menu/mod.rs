@@ -1082,7 +1082,7 @@ fn ui_enabled(app: &GlyphCraftApp, id: &str) -> Result<(), String> {
         "path.focusOnSelectedPath" if selection.points.is_empty() => Err("select a point of the paths to focus on first".into()),
         make::MAKE => make::lacks(app).map_or(Ok(()), Err),
         doors::ADD | doors::REPLACE => doors::lacks(app, id).map_or(Ok(()), Err),
-        COLOR_SHAPE if app.view.edit_background => Err("go back from the sketch to the drawing first".into()),
+        COLOR_SHAPE if app.view.edits_background() => Err("go back from the sketch to the drawing first".into()),
         "path.clearFocusOnPaths" if app.tools.focus.is_none() => Err("no path has the focus".into()),
         GUIDE_PROPERTIES if selection.guides.len() != 1 => Err("select one guide first".into()),
         EDIT_ANCHOR_NAME if selection.anchors.len() != 1 => Err("select one anchor first".into()),

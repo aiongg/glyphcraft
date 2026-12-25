@@ -6,6 +6,7 @@ use std::sync::Arc;
 use craft::host::Host;
 use glyphcraft_engine::Session;
 use glyphcraft_engine::model::{Font, Layer};
+use glyphcraft_window::tabs::TabAct;
 use serde_json::{Value, json};
 
 use crate::app::{APP, GlyphCraftApp, Msg};
@@ -75,7 +76,7 @@ fn the_metrics_file_tab_opens_on_the_current_master_and_equals_the_command() {
     std::fs::write(&file, text).unwrap();
 
     let mut app = two_masters();
-    app.view.layers.master = Some("m02".into());
+    app.tab(TabAct::Master("m02".into()));
     let before = font(&app);
     let opened = form_open(&mut app, json!({"command": "file.importMetrics"}));
     assert_eq!(opened["dialog"], "dialog.importMetricsFile", "the menu item opens the file tab");

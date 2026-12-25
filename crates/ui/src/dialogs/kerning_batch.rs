@@ -275,7 +275,7 @@ pub fn command(kind: Batch) -> &'static str {
 }
 
 fn selected_glyphs(app: &GlyphCraftApp) -> Result<Vec<String>, String> {
-    let selected = app.view.font_view.selected.clone();
+    let selected = app.view.tabs().selected().to_vec();
     if selected.is_empty() { Err("select glyphs in Font View first".into()) } else { Ok(selected) }
 }
 
@@ -500,7 +500,7 @@ impl BatchDialog {
             Source::Chosen
         } else if rows_selected {
             Source::Window
-        } else if app.view.font_view.selected.len() > 1 {
+        } else if app.view.tabs().selected().len() > 1 {
             Source::FontView
         } else {
             Source::All
@@ -858,6 +858,7 @@ mod tests {
     use craft::host::Host;
     use craft::ui::runtime::commands::CommandRef;
     use glyphcraft_engine::Session;
+    use glyphcraft_window::tabs::TabAct;
 
     use super::*;
     use crate::app::{APP, Msg};
@@ -921,7 +922,7 @@ mod tests {
         assert_eq!(pairs(&mut app, Batch::AutoKern, &s).unwrap(), named(&[("T", "@o"), ("A", "V")]));
         assert_eq!(pairs(&mut app, Batch::Distance, &s).unwrap(), None, "the command takes every stored pair");
 
-        app.view.font_view.selected = vec!["T".into(), "o".into()];
+        app.tab(TabAct::Cells { selected: vec!["T".into(), "o".into()], anchor: None });
         s.source = Source::FontView;
         assert_eq!(pairs(&mut app, Batch::AutoKern, &s).unwrap(), named(&[("T", "T"), ("T", "o"), ("o", "T"), ("o", "o")]));
         s.source = Source::Typed;
@@ -969,7 +970,7 @@ mod tests {
     #[test]
     fn apply_stores_the_ticked_rows_of_the_preview() {
         let mut app = app();
-        app.view.font_view.selected = vec!["T".into(), "o".into()];
+        app.tab(TabAct::Cells { selected: vec!["T".into(), "o".into()], anchor: None });
         let before = stored(&mut app);
         let mut dialog = BatchDialog::new(Batch::Distance, Given::default(), &mut app);
         dialog.settings.source = Source::FontView;

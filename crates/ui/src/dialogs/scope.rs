@@ -16,7 +16,8 @@ pub fn field() -> Field {
 
 /// The glyphs the box stands for, as the dialog's `glyphs` target ([`super::spec::DialogSpec::from_window`]).
 pub fn from_window(app: &GlyphCraftApp) -> Map<String, Value> {
-    let glyphs: Vec<String> = if app.font_view_shows() { app.view.font_view.selected.clone() } else { app.view.glyph.iter().cloned().collect() };
+    let glyphs: Vec<String> =
+        if app.font_view_shows() { app.view.tabs().selected().to_vec() } else { app.view.tab().glyph.iter().cloned().collect() };
     if glyphs.is_empty() { Map::new() } else { Map::from_iter([("glyphs".to_string(), json!(glyphs))]) }
 }
 

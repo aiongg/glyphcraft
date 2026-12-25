@@ -1,7 +1,9 @@
 //! The row that makes a part of the drawing: its name and count in all four places, why it is off, and what is there afterwards.
 #![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
 
+use glyphcraft_model::LayerSide;
 use glyphcraft_tools::Item;
+use glyphcraft_window::tabs::TabAct;
 
 use super::*;
 use crate::places::doors;
@@ -172,9 +174,9 @@ fn a_row_that_is_off_says_why() {
     assert!(lacks(&t.app).unwrap().contains("plain already"));
 
     hold(&mut t, "i", nodes(FOOT));
-    t.app.view.edit_background = true;
+    t.app.tab(TabAct::Side(LayerSide::Background));
     assert!(lacks(&t.app).is_some());
-    t.app.view.edit_background = false;
+    t.app.tab(TabAct::Side(LayerSide::Foreground));
     run(&mut t, "glyph.toggleLocked", json!({"glyphs": ["i"]}));
     hold(&mut t, "i", nodes(FOOT));
     assert!(lacks(&t.app).unwrap().contains("locked"));

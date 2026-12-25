@@ -157,7 +157,7 @@ pub fn project_selections(
     *seen = Some(key);
     let (glyph, layer) = (shown_glyph(cx), shown_layer(cx));
     // Font View's cells draw the foreground, whatever the canvas behind it edits.
-    let side = if cx.view.tabs.font_view_shows() { LayerSide::Foreground } else { tools::side(cx.view) }.as_str().to_string();
+    let side = if cx.view.tabs().font_view_shows() { LayerSide::Foreground } else { tools::side(cx.view) }.as_str().to_string();
     let mut value = SelectionsModel { glyph: glyph.clone(), layer: layer.clone(), side: side.clone(), ..SelectionsModel::default() };
     if let (Some(glyph), Some(layer), true) = (glyph, layer, shows(cx, PanelId::Selections)) {
         let found = cx.session.query("edit.getStoredSelections", &json!({ "glyph": glyph, "layer": layer, "side": side })).unwrap_or(Value::Null);
@@ -177,7 +177,7 @@ pub fn project_selections(
 
 /// The canvas selection, when the canvas edits `layer` of `glyph`.
 fn canvas_selection(cx: &ProjectCx<'_>, tools: &Tools, glyph: &str, layer: &str) -> Option<SelectionLists> {
-    if cx.view.tabs.font_view_shows() {
+    if cx.view.tabs().font_view_shows() {
         return None;
     }
     let font = cx.session.font().ok()?;

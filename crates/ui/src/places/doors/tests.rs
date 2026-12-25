@@ -3,7 +3,9 @@
 
 use std::sync::Arc;
 
+use glyphcraft_model::LayerSide;
 use glyphcraft_tools::{Item, Selection};
+use glyphcraft_window::tabs::TabAct;
 
 use super::*;
 use crate::places::testing::{font, go, masters, started, steps};
@@ -249,7 +251,7 @@ fn the_right_click_in_the_background_says_why() {
         })
         .unwrap();
     hold(&mut t, "pair", &[Item::Shape(0)]);
-    t.app.view.edit_background = true;
+    t.app.tab(TabAct::Side(LayerSide::Background));
     let rows = right_click(&t, &[crate::app::context_menu::COMPONENT]);
     for id in [ADD, REPLACE] {
         assert!(rows.contains(&(id, Some(BACKGROUND.into()))), "{rows:?}");
@@ -273,7 +275,7 @@ fn the_background_has_no_door() {
     let master = masters(&t.app.session)[0].clone();
     run(&mut t, "path.selectionToBackground", json!({"glyph": "n", "layer": master, "side": "foreground"}));
     hold(&mut t, "n", &[MARK]);
-    t.app.view.edit_background = true;
+    t.app.tab(TabAct::Side(LayerSide::Background));
     assert_eq!(ask(&mut t, ADD), Err(BACKGROUND.into()));
     assert_eq!(ask(&mut t, REPLACE), Err(BACKGROUND.into()));
 }

@@ -226,7 +226,7 @@ pub fn fired(app: &mut GlyphCraftApp, command: CommandRef) -> Option<CommandRef>
         }
         COPY if is_empty(&command.params) && in_font_view(app) => {
             let mut m = Map::new();
-            m.insert("glyphs".into(), json!(app.view.font_view.selected));
+            m.insert("glyphs".into(), json!(app.view.tabs().selected()));
             if let Some(master) = font_view_master(app) {
                 m.insert("master".into(), json!(master));
             }
@@ -307,13 +307,13 @@ fn holds_info_rows(text: &str) -> bool {
 
 /// Font View shows with glyphs selected: copying and pasting act on whole glyphs.
 fn in_font_view(app: &GlyphCraftApp) -> bool {
-    !app.view.font_view.selected.is_empty() && app.font_view_shows()
+    !app.view.tabs().selected().is_empty() && app.font_view_shows()
 }
 
 /// Font View's master: the current master (`view.selectMaster`).
 pub(crate) fn font_view_master(app: &GlyphCraftApp) -> Option<String> {
     let font = app.session.font().ok()?;
-    crate::shell::masters::current_master(font, &app.view.layers).map(|m| m.id.clone())
+    crate::shell::masters::current_master(font, app.view.tab()).map(|m| m.id.clone())
 }
 
 /// The master of the layer the canvas shows (the Layers panel's pick), else the current master.
@@ -400,7 +400,7 @@ pub fn paste_msg(app: &mut GlyphCraftApp, text: &str, kind: PasteKind) -> Result
         }
         // With no glyph chosen the copied glyphs go over the glyphs of their names, not over the font's first glyph.
         let targets: Vec<String> = if in_font_view(app) {
-            app.view.font_view.selected.clone()
+            app.view.tabs().selected().to_vec()
         } else if app.targets_chosen() {
             crate::canvas::tools::target(&app.session, &app.view).map(|t| t.glyph).into_iter().collect()
         } else {

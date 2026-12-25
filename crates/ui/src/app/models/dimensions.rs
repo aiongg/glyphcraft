@@ -40,8 +40,8 @@ pub fn project(model: &mut Tracked<DimensionsModel>, cx: &mut ProjectCx<'_>) {
     let mut query = Map::new();
     query.insert("master".into(), json!(master));
     // Several glyphs selected in Font View share the notepad of the first one's script.
-    let font_view = cx.view.tabs.font_view_shows();
-    if let Some(glyph) = shown_glyph(cx).or_else(|| cx.view.font_view.selected.first().filter(|_| font_view).cloned()) {
+    let font_view = cx.view.tabs().font_view_shows();
+    if let Some(glyph) = shown_glyph(cx).or_else(|| cx.view.tabs().selected().first().filter(|_| font_view).cloned()) {
         query.insert("glyph".into(), json!(glyph));
     }
     let Ok(reply) = cx.session.query("dimensions.getValues", &Value::Object(query)) else {

@@ -61,6 +61,7 @@ mod tests {
     use craft::host::Host;
     use craft::ui::runtime::commands::CommandRef;
     use glyphcraft_engine::Session;
+    use glyphcraft_window::tabs::TabAct;
     use serde_json::json;
 
     use crate::app::{APP, GlyphCraftApp};
@@ -73,7 +74,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("names.txt");
         let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
-        app.view.glyph = Some("B".into());
+        app.tab(TabAct::Glyph("B".into()));
         let mut written = |command: &str, field: &str, on: bool| {
             app.fire(CommandRef::new(command));
             form::set(&mut app, "path", &json!(file.to_string_lossy())).unwrap();

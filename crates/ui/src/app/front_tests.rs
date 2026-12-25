@@ -108,18 +108,18 @@ fn what_was_posted_waits_with_its_font_over_several_switches() {
 #[test]
 fn the_view_state_of_a_message_goes_to_its_font() {
     let mut app = app();
-    let tabs = app.view.tabs.tabs.len();
+    let tabs = app.view.tabs().tabs().len();
     app.sent.extend([
         activate(1),
         Msg::Shell(CommandRef::with_params("view.newTab", json!({"glyphs": ["B"]}))),
         Msg::View(ViewMsg::SelectGlyph("C".into())),
     ]);
     app.drain();
-    assert!(app.view.tabs.tabs.is_empty(), "the second font has no tab: {}", app.status);
-    assert_ne!(app.view.glyph.as_deref(), Some("C"));
+    assert!(app.view.tabs().tabs().is_empty(), "the second font has no tab: {}", app.status);
+    assert_ne!(app.view.tab().glyph.as_deref(), Some("C"));
     app.sent.push(activate(0));
     app.drain();
-    assert_eq!((app.view.tabs.tabs.len(), app.view.glyph.as_deref()), (tabs + 1, Some("C")));
+    assert_eq!((app.view.tabs().tabs().len(), app.view.tab().glyph.as_deref()), (tabs + 1, Some("C")));
 }
 
 #[test]

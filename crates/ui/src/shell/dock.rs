@@ -723,7 +723,7 @@ pub fn show(ui: &mut Ui, app: &mut GlyphCraftApp) {
             model: &models.canvas,
             tokens: &models.canvas_tokens,
             display,
-            edit_background: view.edit_background,
+            edit_background: view.edits_background(),
             tools: &tools.view,
             text: &models.text,
             compatibility: &models.compatibility,

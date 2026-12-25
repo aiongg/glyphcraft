@@ -293,7 +293,7 @@ fn the_glyphs_that_were_left_out_are_a_press_away() {
     crate::places::testing::press(&mut t, "Show 4 Glyphs");
     t.frames(3);
     assert_eq!(t.app.places.as_ref().unwrap().active().place, crate::places::glyphs::DEF.id);
-    assert_eq!(t.app.view.font_view.selected, ["H", "h", "n", "o"]);
+    assert_eq!(t.app.view.tabs().selected(), ["H", "h", "n", "o"]);
     assert_eq!(super::in_use(&t.app).map(|(_, name)| name).as_deref(), Some("Bold"));
 }
 
