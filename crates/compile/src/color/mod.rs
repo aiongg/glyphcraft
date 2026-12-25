@@ -150,8 +150,7 @@ pub fn variable_plan(font: Option<&Font>, master: &str, switches: &Switches, mas
         plan.cpal = None;
     }
     if let Some(colr) = plan.colr.as_mut() {
-        let others: Vec<(String, Vec<f64>)> =
-            masters.iter().filter(|m| m.id != master).map(|m| (m.id.clone(), m.location.in_order(&font.axes).into_owned())).collect();
+        let others: Vec<(String, Vec<f64>)> = masters.iter().filter(|m| m.id != master).map(|m| (m.id.clone(), m.location.clone())).collect();
         let variation = variable::variation(font, colr, master, &others, &mut plan.problems);
         if colr.glyphs.iter().any(|g| variation.varies(&g.glyph, &g.paint)) {
             colr.version = ColrVersion::V1;

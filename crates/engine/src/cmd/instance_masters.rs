@@ -24,7 +24,6 @@ use glyphcraft_interp::{Designspace, GlyphSources, InterpOptions, MAX_GENERATED_
 use glyphcraft_io_ufo::ufo::FilesFrom;
 #[cfg(not(target_arch = "wasm32"))]
 use glyphcraft_model::SourceFormat;
-use glyphcraft_model::axes::design_value;
 use glyphcraft_model::{Family, Font, Instance, Kerning, Layer, Master, MetricValue};
 use serde_json::json;
 
