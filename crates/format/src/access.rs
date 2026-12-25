@@ -49,14 +49,17 @@ impl Access {
     }
 }
 
-/// The folders automation may read and write; a root left out grants no access of its kind.
-#[derive(Debug)]
+/// The folders automation may read and write; a kind without a root grants no access of its kind.
+#[derive(Debug, PartialEq, Eq)]
 pub struct AutomationRoots {
-    read: Option<Root>,
+    /// Folders files may be read from; the first is the one people chose for it.
+    read: Vec<Root>,
     write: Option<Root>,
+    /// A folder nothing may be written in, also inside the write root (links followed).
+    kept: Option<PathBuf>,
 }
 
-#[derive(Debug)]
+#[derive(Debug, PartialEq, Eq)]
 struct Root {
     /// The folder made absolute, links followed: what paths are compared with.
     resolved: PathBuf,
@@ -82,14 +85,36 @@ impl AutomationRoots {
         if read.is_none() && write.is_none() {
             return Ok(None);
         }
-        let read = read.map(|p| Root::open(p, Access::Read)).transpose()?;
+        let read = read.map(|p| Root::open(p, Access::Read)).transpose()?.into_iter().collect();
         let write = write.map(|p| Root::open(p, Access::Write)).transpose()?;
-        Ok(Some(Arc::new(Self { read, write })))
+        Ok(Some(Arc::new(Self { read, write, kept: None })))
     }
 
-    /// The read root, absolute with its links followed.
+    /// The roots of agents a person let in: `read` for reading, `write` for writing and for reading what was written
+    /// there. Without a folder they grant nothing, never everything. Nothing may be written in `kept`, the app's settings
+    /// folder, also when `write` holds it: what agents may do is saved there.
+    pub fn for_agents(read: Option<&Path>, write: Option<&Path>, kept: Option<&Path>) -> Result<Arc<Self>, String> {
+        let mut folders = read.map(|p| Root::open(p, Access::Read)).transpose()?.into_iter().collect::<Vec<_>>();
+        let write = write.map(|p| Root::open(p, Access::Write)).transpose()?;
+        if let Some(root) = &write
+            && !folders.iter().any(|folder| inside(&root.resolved, &folder.resolved))
+        {
+            folders.push(Root { resolved: root.resolved.clone(), shown: root.shown.clone() });
+        }
+        let kept = match kept {
+            // A folder that doesn't exist yet counts as it will once it is made.
+            Some(dir) => {
+                let unsure = || format!("the settings folder {} cannot be kept from agents", dir.display());
+                Some(dir.to_str().and_then(|text| resolve(text).ok().flatten()).ok_or_else(unsure)?)
+            }
+            None => None,
+        };
+        Ok(Arc::new(Self { read: folders, write, kept }))
+    }
+
+    /// The first read root, absolute with its links followed.
     pub fn read_root(&self) -> Option<&Path> {
-        self.read.as_ref().map(|r| r.shown.as_path())
+        self.read.first().map(|r| r.shown.as_path())
     }
 
     /// The write root, absolute with its links followed.
@@ -110,16 +135,22 @@ impl AutomationRoots {
 
     /// `path` absolute with its links followed, when it lies inside the root of `access`.
     pub fn resolved(&self, path: &str, access: Access) -> Result<PathBuf, String> {
-        let root = match access {
-            Access::Read => self.read.as_ref(),
-            Access::Write => self.write.as_ref(),
+        let roots = match access {
+            Access::Read => self.read.as_slice(),
+            Access::Write => self.write.as_slice(),
         };
-        let Some(Root { resolved: folder, shown }) = root else {
+        let Some(first) = roots.first() else {
             return Err(format!("automation filesystem access is not granted: {} authority is absent: {path}", access.word()));
         };
+        let kept = |resolved: &Path| access == Access::Write && self.kept.as_ref().is_some_and(|kept| inside(resolved, kept));
         match resolve(path)? {
-            Some(resolved) if inside(&resolved, folder) && self.climbs_from_known(path) => Ok(resolved),
-            _ => Err(format!("automation path rejected: outside the {} root {}, or it cannot be followed: {path}", access.word(), shown.display())),
+            Some(resolved) if roots.iter().any(|root| inside(&resolved, &root.resolved)) && !kept(&resolved) && self.climbs_from_known(path) => {
+                Ok(resolved)
+            }
+            _ => {
+                let shown = first.shown.display();
+                Err(format!("automation path rejected: outside the {} root {shown}, or it cannot be followed: {path}", access.word()))
+            }
         }
     }
 
