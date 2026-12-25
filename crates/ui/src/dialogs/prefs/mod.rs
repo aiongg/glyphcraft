@@ -346,7 +346,8 @@ fn search(ui: &mut Ui, at: Rect, local: &mut Local, w: &PrefsWords) {
     if !held {
         return;
     }
-    if !keys::escape_places(ui.ctx()).is_empty() {
+    // The field may have the keyboard while a slider or a number is dragged, and an Escape then is the drag's.
+    if local.drag.is_none() && !keys::escape_places(ui.ctx()).is_empty() {
         // The field puts back what it had when the keyboard came to it, which is not what Escape is for here.
         local.find.clear();
         local.cancel = empty;
