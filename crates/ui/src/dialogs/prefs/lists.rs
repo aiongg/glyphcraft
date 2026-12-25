@@ -156,7 +156,7 @@ impl Rows<'_> {
                     }
                 }
             });
-            kept.offset = drawn.state.offset().y;
+            kept.offset = drawn.state.clamped_offset().y;
         });
         if let Some(now) = held {
             let (up, down) = ui.input_mut(|i| (i.consume_key(Modifiers::NONE, Key::ArrowUp), i.consume_key(Modifiers::NONE, Key::ArrowDown)));
