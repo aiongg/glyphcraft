@@ -655,11 +655,12 @@ fn switch(t: &mut TestApp, on: bool) {
 }
 
 /// A cut that is kept to Regular copies from the other masters too, so a plain Paste brings nothing to one that had nothing, though it
-/// matches Regular once the part is gone.
+/// matches Regular once the part is gone. The path comes back after the component, so Black, where it stands before it, still
+/// doesn't match, and of the two masters that were left alone the message names that one.
 #[test]
 fn a_cut_in_one_master_brings_nothing_to_the_others() {
     for on in [false, true] {
-        for (all, lacks) in [(true, "Black"), (false, "Bold")] {
+        for (all, why) in [(true, "The copy has nothing for Black."), (false, "Black doesn’t match.")] {
             let mut t = opened();
             switch(&mut t, on);
             let cut = if all {
@@ -671,10 +672,10 @@ fn a_cut_in_one_master_brings_nothing_to_the_others() {
             };
             let before = n(&t);
             let text = clip(&mut t, "edit.cut", &cut);
-            assert_eq!(changed(&before, &n(&t)), ["m01"], "{lacks}, the switch {on}");
+            assert_eq!(changed(&before, &n(&t)), ["m01"], "{cut}, the switch {on}");
             clip(&mut t, "edit.paste", &json!({"text": text}));
-            assert_eq!(drawn(&n(&t)), drawn(&before), "{lacks}, the switch {on}: {}", t.app.status);
-            assert_eq!(said(&mut t), format!("Pasted in 1 of 3 masters. The copy has nothing for {lacks}."), "the switch {on}");
+            assert_eq!(drawn(&n(&t)), drawn(&before), "{cut}, the switch {on}: {}", t.app.status);
+            assert_eq!(said(&mut t), format!("Pasted in 1 of 3 masters. {why}"), "{cut}, the switch {on}");
         }
     }
 }

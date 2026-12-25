@@ -13,6 +13,8 @@ use serde_json::{Value, json};
 
 use super::made_up::{self, Rng};
 use super::{BATCH, Open, layer_at, message};
+use crate::app::font_view::locked_notice;
+use crate::app::tongue::Tongue;
 
 const CASES: u64 = 120;
 
@@ -95,7 +97,9 @@ fn check(seed: u64, blanks: &[Arc<Font>]) -> Result<(), String> {
     if !changed.is_empty() && (words.is_empty() || words.starts_with("Nothing changed.")) && id == "path.correctPathDirection" {
         return fail("something changed");
     }
-    if id == "path.correctPathDirection" && words.is_empty() {
+    // Of a glyph that is locked as a whole the window speaks by itself.
+    let locked = || locked_notice(&Tongue::default(), &after, &reply);
+    if id == "path.correctPathDirection" && words.is_empty() && locked().is_none() {
         return fail("it says nothing");
     }
     // The masters, an alternate as the one it is drawn for.
