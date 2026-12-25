@@ -282,7 +282,12 @@ pub(crate) fn follow_in_masters(old: &Font, new: &mut Font, done: &Renumbered, c
             let found = follow(links, had, |link| match change(link) {
                 None => Went::Nowhere,
                 Some(Change::Removed) => Went::Away,
-                Some(Change::Drawn(kept)) => went(kept, link, LayerSide::Foreground, LayerSide::Foreground),
+                Some(Change::Drawn(kept)) => match kept.node(LayerSide::Foreground, link.shape, link.node) {
+                    // The drawing was swapped with the background. The link has no way to say so and keeps its number, which is
+                    // right again once they are swapped back.
+                    Some((LayerSide::Background, ..)) => Went::Nowhere,
+                    _ => went(kept, link, LayerSide::Foreground, LayerSide::Foreground),
+                },
             });
             let Some((links, away)) = found else { continue };
             let mut gone: BTreeMap<&str, (usize, bool)> = BTreeMap::new();

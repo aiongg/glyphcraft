@@ -18,6 +18,9 @@
 //! | a corner, cap or segment component, a brush | it is removed and reported |
 //! | a guide or a metric line | the link is dropped and reported (`remap_guides`) |
 //!
+//! The global guides and metric lines name nodes of the foreground: while the drawing is swapped with the background, their links
+//! keep their numbers.
+//!
 //! Where an edit removes overlaps ([`Renumbered::overlap`], [`RemapMode::OverlapRemoval`]), a TrueType instruction and a corner on a
 //! node that is gone move to the nearest on-curve node the edit made, and so do those on an intersection of two segments that did not
 //! both stay what they were (the handbook's rule for Remove Overlaps at export, `hinting.tt.export.overlapRemovalMovesHints`).
