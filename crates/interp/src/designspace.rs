@@ -497,6 +497,27 @@ impl Designspace {
         Ok(UserLocation(location.0.iter().zip(&self.axes).map(|(v, a)| a.to_external(*v)).collect()))
     }
 
+    /// `location` in the coordinates a model of the masters is made in. They are the normalized ones, except on an axis that has
+    /// masters on one side of the origin at most: there the longer side measures both. Each side of the normalized ones is
+    /// measured by its own length, and what a model carries on past the origin, to a side without a master, would go too far
+    /// or not far enough by the ratio of the two.
+    pub(crate) fn to_model(&self, location: &Location) -> Result<NormLocation, InterpError> {
+        let mut out = self.to_normalized(location)?;
+        for (i, ((slot, v), axis)) in out.0.iter_mut().zip(&location.0).zip(&self.axes).enumerate() {
+            let (lo, origin, hi) = axis.oriented();
+            let (mut below, mut above) = (false, false);
+            for v in self.masters.iter().filter_map(|m| m.location.0.get(i)).map(|v| axis.sign() * v).filter(|v| !same(*v, origin)) {
+                below |= v < origin;
+                above |= v > origin;
+            }
+            let longer = (origin - lo).max(hi - origin);
+            if longer > 0.0 && !(below && above) {
+                *slot = (axis.sign() * v - origin) / longer;
+            }
+        }
+        Ok(out)
+    }
+
     /// `location` in internal coordinates, through each axis's map.
     pub fn to_internal(&self, location: &UserLocation) -> Result<Location, InterpError> {
         self.check_location(&location.0)?;

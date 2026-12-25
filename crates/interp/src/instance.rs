@@ -211,9 +211,9 @@ fn bound_weights(
         return Err(InterpError::OutsideDesignspace { what: "the location".into() });
     }
     let masters = || designspace.masters().iter().zip(&bound);
-    let locations = masters().filter(|(_, b)| **b).map(|(m, _)| designspace.to_normalized(&m.location)).collect::<Result<Vec<_>, _>>()?;
+    let locations = masters().filter(|(_, b)| **b).map(|(m, _)| designspace.to_model(&m.location)).collect::<Result<Vec<_>, _>>()?;
     let model = cache.get(&locations, options.extrapolate)?;
-    let at = designspace.to_normalized(location)?;
+    let at = designspace.to_model(location)?;
     let mut scalars = clean(model.master_scalars(&at.0)).into_iter();
     Ok(masters().map(|(m, b)| (m.id.clone(), if *b { scalars.next().unwrap_or(0.0) } else { 0.0 })).collect())
 }
@@ -227,9 +227,9 @@ fn master_weights_cached(
     if beyond_masters(designspace, location) && !options.extrapolate {
         return Err(InterpError::OutsideDesignspace { what: "the location".into() });
     }
-    let locations = designspace.masters().iter().map(|m| designspace.to_normalized(&m.location)).collect::<Result<Vec<_>, _>>()?;
+    let locations = designspace.masters().iter().map(|m| designspace.to_model(&m.location)).collect::<Result<Vec<_>, _>>()?;
     let model = cache.get(&locations, options.extrapolate)?;
-    let at = designspace.to_normalized(location)?;
+    let at = designspace.to_model(location)?;
     Ok(designspace.masters().iter().map(|m| m.id.clone()).zip(clean(model.master_scalars(&at.0))).collect())
 }
 
@@ -1120,11 +1120,11 @@ fn glyph_inputs<'g>(
             if beyond_masters(designspace, &at.x) && !options.extrapolate {
                 return Err(InterpError::OutsideDesignspace { what: format!("glyph `{}` at the instance", glyph.name) });
             }
-            let locations = chosen.iter().map(|s| designspace.to_normalized(&s.location)).collect::<Result<Vec<_>, _>>()?;
+            let locations = chosen.iter().map(|s| designspace.to_model(&s.location)).collect::<Result<Vec<_>, _>>()?;
             let model = cache.get(&locations, options.extrapolate)?;
-            let x = clean(model.master_scalars(&designspace.to_normalized(&at.x)?.0));
+            let x = clean(model.master_scalars(&designspace.to_model(&at.x)?.0));
             let y = match &at.y {
-                Some(y) => clean(model.master_scalars(&designspace.to_normalized(y)?.0)),
+                Some(y) => clean(model.master_scalars(&designspace.to_model(y)?.0)),
                 None => x.clone(),
             };
             Weights { x, y }
@@ -1158,7 +1158,7 @@ fn apply_hoi(designspace: &Designspace, layers: &[&Layer], locations: &[Location
     }
     let resolved: Vec<Cow<Layer>> = layers.iter().map(|l| l.resolved()).collect();
     let layers: Vec<&Layer> = resolved.iter().map(|l| &**l).collect();
-    let normalized = locations.iter().map(|l| designspace.to_normalized(l).map(|n| n.0)).collect::<Result<Vec<_>, _>>()?;
+    let normalized = locations.iter().map(|l| designspace.to_model(l).map(|n| n.0)).collect::<Result<Vec<_>, _>>()?;
     let tags: Vec<&str> = designspace.axes().iter().map(|a| a.tag.as_str()).collect();
     hoi::apply(out, &layers, &normalized, &weights.x, &weights.y, &tags)
 }
@@ -2545,6 +2545,46 @@ mod tests {
             got.sort_by(|a, b| a.0.cmp(b.0));
             assert_eq!(got, want, "instance {at}");
             assert!(notes.iter().any(|n| n.contains("two anchors of one name") && n.contains("`n`")), "{notes:?}");
+        }
+    }
+
+    /// A mapping that goes on past the masters, on one side or on both, changes no instance: a stem goes on at the pace it has
+    /// between the masters, on either side of the origin and with an intermediate layer too.
+    #[test]
+    fn an_axis_mapping_past_the_masters_leaves_the_pace_as_it_is() {
+        let build = |ends: &[(f64, f64)], origin: &str, brace: bool, at: f64| {
+            let mut n = glyph("n", vec![layer("thin", "thin", vec![rect(100.0)]), layer("black", "black", vec![rect(300.0)])]);
+            if brace {
+                let mut middle = layer("middle", "thin", vec![rect(250.0)]);
+                middle.info.attrs.coordinates = PerAxis::as_read(vec![Some(500.0)]);
+                n.layers.push(middle);
+            }
+            let masters = vec![master("thin", "Thin", &[200.0]), master("black", "Black", &[700.0])];
+            let mut font = font_with(&[("Weight", "wght")], masters, vec![instance("I", at)], vec![n]);
+            let info = Arc::make_mut(&mut font.info);
+            info.params.set(glyphcraft_model::axes::ORIGIN, Value::String(Str::new(origin)));
+            if !ends.is_empty() {
+                info.params = crate::params::set_axis_mappings(&info.params, "wght", ends).unwrap();
+            }
+            rect_width(&instance_font(&font, 0, &InterpOptions::default()).unwrap(), "n")
+        };
+        let maps: [&[(f64, f64)]; 4] = [
+            &[],
+            &[(100.0, 150.0), (200.0, 200.0), (700.0, 700.0)],
+            &[(200.0, 200.0), (700.0, 700.0), (900.0, 760.0)],
+            &[(1.0, 150.0), (200.0, 200.0), (700.0, 700.0), (900.0, 1400.0)],
+        ];
+        for origin in ["thin", "black"] {
+            for map in maps {
+                for (at, plain, with_brace) in [(150.0, 80.0, 75.0), (300.0, 140.0, 150.0), (750.0, 320.0, 312.5)] {
+                    let near = |brace: bool, wanted: f64| {
+                        let got = build(map, origin, brace, at);
+                        assert!((got - wanted).abs() < 1e-6, "origin {origin}, {map:?}, at {at}, brace {brace}: {got}, not {wanted}");
+                    };
+                    near(false, plain);
+                    near(true, with_brace);
+                }
+            }
         }
     }
 
