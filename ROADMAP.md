@@ -1213,6 +1213,12 @@ on, so the engine track, where oracles prove correctness, goes first.
 
 ## Shipped so far
 
+- **SMOOTH.1, super-smooth nodes between two curves** (M3.27): a marked node stays where it is drawn, and the outline passes the line
+  between its two handles where the curvature of both curves is equal, while one drags, between masters and in every export.
+  `path.toggleSuperSmooth` (`Alt+Shift+Return`, `Shift`+double-click, the node menu, Properties). The canvas draws a star, the drawn
+  path in gray and a dot where the outline passes. `.glyphs` and UFO files get an ordinary node there and give the mark back as long
+  as no other app moved it. A node where the curves bend to opposite sides, or one that would end up at its handle, stays ordinary.
+  That the reference slides the node the same way is a guess. Beside a line: not built, its construction is unknown.
 - **ENG.3, one part in many glyphs** (engine only, no window for it yet): `component.replaceInGlyphs` exchanges a component, corner,
   cap, segment component or brush in every glyph that uses it; `glyph.markPlaces` lists the letters that carry a mark and
   `glyph.addMark` gives it to them; `distance` on `spacing.autoSpace` shifts the first spacing from that of n or H. A glyph on which
