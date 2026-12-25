@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use craft::ui::runtime::env::Env;
 use egui::{Align, Align2, Layout, Pos2, Rect, Role, Sense, Ui, WidgetInfo, pos2, vec2};
-use glyphcraft_model::ColorLabel;
+use glyphcraft_model::{ColorLabel, Font, Glyph};
 use serde_json::{Value, json};
 
 use super::cell::{self, Cell};
@@ -158,6 +158,16 @@ struct Laid {
     revision: u64,
     captions: bool,
     size: u32,
+    /// The master whose widths the rows are made from, and the em they are scaled by.
+    start: Option<String>,
+    em: u64,
+}
+
+/// Whether every letter of `new` is as wide as in `old` at the master the rows are measured at.
+fn same_widths(old: &Arc<Font>, new: &Arc<Font>, start: Option<&str>) -> bool {
+    let width = |g: &Glyph| start.and_then(|m| g.layer(m)).or(g.layers.first()).map(|l| l.width.to_bits());
+    let (a, b) = (old.glyphs.as_arcs(), new.glyphs.as_arcs());
+    Arc::ptr_eq(old, new) || (a.len() == b.len() && a.iter().zip(b).all(|(a, b)| Arc::ptr_eq(a, b) || width(a) == width(b)))
 }
 
 /// The list's state: one per place that shows it.
@@ -168,6 +178,8 @@ pub struct Letters {
     rows: Vec<Row>,
     height: f32,
     laid: Option<Laid>,
+    /// The font the rows were measured in, and the order, held so that no other can come to its address.
+    of: Option<(Arc<Font>, Rc<Order>)>,
     /// Bring the held letter into view in the next pass.
     reveal: Option<Arc<str>>,
     /// The letter last held here, to notice when it changes from outside.
@@ -386,6 +398,9 @@ impl Letters {
 
     fn lay_out(&mut self, view: &View, width: f32, words: &LetterWords, captions: bool) {
         let marked = matches!(self.set, Set::Mark(_));
+        // The advance as drawn at the weight the font starts from: reading it costs no outline, and the rows stay
+        // where they are when the weight changes.
+        let start = view.doc.weights.get(view.doc.start).and_then(|w| w.drawn.clone());
         let laid = Laid {
             order: Rc::as_ptr(&view.doc.order) as usize,
             width: width.to_bits(),
@@ -394,8 +409,12 @@ impl Letters {
             revision: if marked { view.doc.revision } else { 0 },
             captions,
             size: self.letter().to_bits(),
+            start: start.clone(),
+            em: view.em().to_bits(),
         };
-        if self.laid.as_ref() == Some(&laid) {
+        let as_wide = self.of.as_ref().is_some_and(|(font, _)| same_widths(font, &view.doc.font, start.as_deref()));
+        self.of = Some((Arc::clone(&view.doc.font), Rc::clone(&view.doc.order)));
+        if as_wide && self.laid.as_ref() == Some(&laid) {
             return;
         }
         self.laid = Some(laid);
@@ -410,9 +429,6 @@ impl Letters {
             None => room / (room / (LETTER * 0.94)).floor().max(1.0),
         };
         let scale = self.scale(view);
-        // The advance as drawn at the weight the font starts from: reading it costs no outline, and the rows stay
-        // where they are when the weight changes.
-        let start = view.doc.weights.get(view.doc.start).and_then(|w| w.drawn.clone());
         let advance = |entry: usize| -> f32 {
             let glyph = view.doc.order.entries.get(entry).and_then(|e| view.doc.font.glyph(&e.name));
             let layer = glyph.and_then(|g| start.as_deref().and_then(|m| g.layer(m)).or(g.layers.first()));
@@ -565,5 +581,27 @@ impl Letters {
         let i = list.iter().position(|e| *e == at)?;
         let to = i.saturating_add_signed(by).min(list.len().saturating_sub(1));
         list.get(to).and_then(|e| order.entries.get(*e)).map(|e| Arc::clone(&e.name))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+
+    /// The rows are made anew for another width and for nothing else that changes a letter.
+    #[test]
+    fn another_width_is_seen_and_another_drawing_is_not() {
+        let mut font = Font::new("Widths");
+        font.add_glyph("o", vec![0x6F], 500.0).unwrap();
+        let start = font.masters.first().map(|m| m.id.clone()).unwrap();
+        let old = Arc::new(font);
+        let (mut colored, mut wider) = ((*old).clone(), (*old).clone());
+        colored.glyph_mut("o").unwrap().info.category = Some("Letter".into());
+        wider.glyph_mut("o").unwrap().layers[0].width = 900.0;
+        for (new, same) in [(Arc::clone(&old), true), (Arc::new(colored), true), (Arc::new(wider), false)] {
+            assert_eq!(same_widths(&old, &new, Some(&start)), same);
+        }
     }
 }
