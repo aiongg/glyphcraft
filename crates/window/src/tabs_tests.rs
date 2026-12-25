@@ -1,5 +1,5 @@
 //! What is selected in the tabs, as the font changes and other tabs and drawings show.
-#![allow(clippy::unwrap_used, clippy::indexing_slicing)]
+#![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
 
 use std::sync::Arc;
 
@@ -183,6 +183,47 @@ fn an_edit_elsewhere_leaves_the_selection_alone() {
     }
     window.tell(&other, &edited(&base), &[], false);
     assert_eq!(read(&window).0, [(2, 1)]);
+}
+
+/// A drawing that looks as it did can have other things in it, as a file has that is read again, or the same ones in another order.
+/// What is selected are the things.
+#[test]
+fn things_that_look_the_same_are_told_apart() {
+    let [Shape::Path(one), Shape::Path(mut other)] = paths() else { panic!("two paths") };
+    for (node, like) in other.nodes.iter_mut().zip(&one.nodes) {
+        (node.x, node.y) = (like.x, like.y);
+    }
+    let shapes = [one, other].map(Shape::Path);
+    assert_eq!(shapes[0], shapes[1]);
+    let of = |shapes: Vec<Shape>| Arc::new(each_layer(&base(), |layer| layer.shapes = shapes.clone()));
+    let font = of(shapes.to_vec());
+    let swapped = of(shapes.iter().rev().cloned().collect());
+    let unknown = shapes.clone().map(|shape| {
+        let Shape::Path(mut path) = shape else { panic!("a path") };
+        path.id = Default::default();
+        path.nodes.iter_mut().for_each(|node| node.id = Default::default());
+        Shape::Path(path)
+    });
+    let read_again = of(unknown.to_vec());
+    let cases = [
+        ("the same ones", of(shapes.to_vec()), (vec![(0, 0), (0, 2)], Some(vec![0]))),
+        ("in another order", swapped, (vec![(1, 0), (1, 2)], Some(vec![1]))),
+        ("other ones", read_again, (Vec::new(), None)),
+    ];
+    for (what, after, expected) in cases {
+        for open in [true, false] {
+            let mut window = window(&font);
+            window.tab(select(None, &[(0, 0), (0, 2)], false));
+            assert_eq!(*font, *after, "{what}");
+            window.tell(&font, &after, &[], open);
+            assert_eq!(read(&window), expected, "{what}, shown: {open}");
+        }
+        // What is selected for the next command waits until the drawing looks different.
+        let mut window = window(&font);
+        window.tab(select(None, &[(0, 0), (0, 2)], true));
+        window.tell(&font, &after, &[], false);
+        assert!(live(&window).is_ahead(), "{what}");
+    }
 }
 
 /// A letter shows the drawing of the master again, also one that has none there.

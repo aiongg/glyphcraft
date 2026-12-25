@@ -49,6 +49,12 @@ struct Drawing<'f> {
 }
 
 impl Drawing<'_> {
+    /// Whether both are one in memory, as they are when something else in the font changed.
+    fn is(&self, other: &Drawing<'_>) -> bool {
+        Arc::ptr_eq(self.glyph, other.glyph) && std::ptr::eq(self.guides, other.guides)
+    }
+
+    /// Whether both look the same. The things in them can be other ones all the same: their ids are not compared.
     fn same_as(&self, other: &Drawing<'_>) -> bool {
         (Arc::ptr_eq(self.glyph, other.glyph) || self.glyph == other.glyph) && self.guides == other.guides
     }
@@ -136,7 +142,8 @@ impl Selected {
         let now = target.drawing(&change.after);
         let was = target.drawing_of(&change.before, names.was(&target.glyph));
         // `change.before` is the font at the beginning of a change, not the one shown last.
-        if !self.shown && was.zip(now).is_some_and(|(was, now)| was.same_as(&now)) {
+        let seen = was.zip(now).filter(|_| !self.shown);
+        if seen.is_some_and(|(was, now)| was.is(&now) || (self.is_ahead() && was.same_as(&now))) {
             return None;
         }
         if self.is_ahead() {
@@ -148,10 +155,14 @@ impl Selected {
             Some(Drawing { layer, guides, .. }) => (self.held.on(layer, target.side, guides), self.in_focus.paths_on(layer, target.side)),
             None => Default::default(),
         };
+        let focus = Some(paths).filter(|paths| !paths.is_empty());
+        if selection == self.selection && focus == self.focus && seen.is_some_and(|(was, now)| was.same_as(&now)) {
+            return None;
+        }
         Some(Selected {
             target: Some(target.clone()),
             selection,
-            focus: Some(paths).filter(|paths| !paths.is_empty()),
+            focus,
             image: self.image,
             held: self.held.clone(),
             in_focus: self.in_focus.clone(),
