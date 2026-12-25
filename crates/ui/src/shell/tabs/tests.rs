@@ -227,6 +227,11 @@ fn renamed_and_removed_glyphs_follow_into_the_tabs() {
     assert_eq!(opened(&app), vec!["/x.first/x.two".to_string(), "/x.three".into()]);
     assert_eq!(app.view.glyph.as_deref(), Some("x.first"), "the edited glyph follows its new name");
 
+    app.run_now(Msg::run("edit.undo", json!({})), false).unwrap();
+    assert_eq!(opened(&app), vec!["/x.one/x.two".to_string(), "/x.three".into()], "Undo gives the old name back");
+    app.run_now(Msg::run("edit.redo", json!({})), false).unwrap();
+    assert_eq!(opened(&app), vec!["/x.first/x.two".to_string(), "/x.three".into()]);
+
     app.run_now(Msg::run("glyph.removeGlyph", json!({"glyphs": ["x.two"]})), false).unwrap();
     assert_eq!(opened(&app), vec!["/x.first".to_string(), "/x.three".into()]);
     assert!(app.view.tabs.closed.is_empty(), "the closed tab that held only x.two is forgotten");

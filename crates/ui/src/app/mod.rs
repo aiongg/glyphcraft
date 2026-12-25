@@ -569,6 +569,7 @@ impl GlyphCraftApp {
         crate::control::note_status(self);
         // Before the messages: the click that closed the field may have changed what is edited.
         crate::canvas::anchor_editor::finish(self);
+        crate::canvas::annotation_editor::finish_first(self);
         let mut failed = typed::follow(self);
         // No other font can come to the front during a drag or over a dialog with a preview: answers wait for its end.
         // A change a place has open ends with the message.
@@ -616,6 +617,8 @@ impl GlyphCraftApp {
             crate::canvas::tools::apply::sync(self);
             crate::canvas::text::sync(self);
             self.tools.refresh();
+            let spacing = crate::shell::space_center::shows(self);
+            self.space_preview.end_if_hidden(spacing);
         });
         // After the tabs, which enter a name typed in the font of before.
         crate::canvas::anchor_editor::drop_stale(self);

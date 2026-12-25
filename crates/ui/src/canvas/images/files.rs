@@ -353,7 +353,41 @@ pub fn shrunk(image: &Rgba8, max_side: u32) -> Option<Rgba8> {
 
 #[cfg(test)]
 mod tests {
+    use craft::host::{Host, ManualJobs};
+    use glyphcraft_engine::Session;
+
     use super::*;
+    use crate::canvas::images::tests::{png, temp_dir};
+
+    /// A file being decoded is not decoded a second time, and what a job finds goes to its own document only.
+    #[test]
+    fn one_job_for_a_file_of_a_document() {
+        let dir = temp_dir("one-job");
+        // Past the size decoded at once.
+        let path = png(&dir, "big.png", 2049, 2048).to_string_lossy().into_owned();
+        let assets = Session::with_document().assets();
+        let jobs = Arc::new(ManualJobs::new());
+        let host = Host::builder(crate::app::APP).jobs(Arc::<ManualJobs>::clone(&jobs)).build();
+        let mut cache = ImageFiles::default();
+        cache.follow(Some(1));
+        for _ in 0..2 {
+            assert!(matches!(cache.get(&assets, &path, Some(&host), None), Loaded::Pending { .. }));
+        }
+        assert_eq!(jobs.waiting(), 1);
+
+        // Another document names a file the same way.
+        cache.follow(Some(2));
+        cache.get(&assets, &path, Some(&host), None);
+        assert_eq!(jobs.waiting(), 2);
+        assert!(jobs.run_next());
+        cache.collect();
+        assert!(cache.peek(&path).is_none(), "the first document's picture is not this one's");
+        assert!(jobs.run_next());
+        cache.collect();
+        assert!(matches!(cache.peek(&path), Some(Loaded::Ready { .. })));
+        assert!(!cache.busy());
+        let _ = std::fs::remove_dir_all(dir);
+    }
 
     /// A job that lands after another document came to the front says nothing of that one's file of the same name.
     #[test]

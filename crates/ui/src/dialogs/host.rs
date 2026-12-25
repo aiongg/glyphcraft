@@ -367,8 +367,14 @@ pub fn run(host: &mut DialogHost, app: &mut GlyphCraftApp) {
     {
         app.status = e;
     }
-    let events = host.get_mut::<SpecDialog>().filter(|d| !d.closing).map(SpecDialog::take_events).unwrap_or_default();
+    // What the person did belongs to the dialog it was done in, not to one opened since.
+    let open = app.dialogs.open.as_ref().map(|d| d.serial);
+    let shown = host.get_mut::<SpecDialog>().filter(|d| !d.closing && Some(d.view.serial) == open);
+    let events = shown.map(SpecDialog::take_events).unwrap_or_default();
     for event in events {
+        if app.dialogs.open.as_ref().map(|d| d.serial) != open {
+            break;
+        }
         if let Err(e) = apply(app, event) {
             app.status = e;
         }
@@ -399,5 +405,35 @@ fn apply(app: &mut GlyphCraftApp, event: Event) -> Result<(), String> {
         Event::Choose(key) => form::choose(app, &key, false),
         Event::Confirm => form::confirm_by_person(app).map(drop),
         Event::Third => form::third_by_person(app).map(drop),
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use std::sync::Arc;
+
+    use craft::host::Host;
+    use craft::ui::dialog::DialogHost;
+    use glyphcraft_engine::Session;
+    use serde_json::json;
+
+    use super::{Event, SpecDialog, run};
+    use crate::app::{APP, GlyphCraftApp};
+    use crate::dialogs::form;
+
+    /// OK pressed in one dialog does not answer the dialog that replaced it before the press was applied.
+    #[test]
+    fn an_answer_stays_with_its_dialog() {
+        let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
+        let mut host = DialogHost::new();
+        let open = json!({"command": "font.setStatusDefinitions", "params": {}});
+        form::open_command(&mut app, &open).unwrap();
+        run(&mut host, &mut app);
+        host.get_mut::<SpecDialog>().unwrap().events.push(Event::Confirm);
+        form::cancel(&mut app).unwrap();
+        form::open_command(&mut app, &open).unwrap();
+        run(&mut host, &mut app);
+        assert!(app.dialogs.open.is_some());
     }
 }

@@ -94,6 +94,22 @@ fn the_pencil_toggles_and_draws_in_one_step() {
     assert_eq!(level(&b, 1, 1, 1), 1);
 }
 
+/// A release the engine refuses ends the stroke all the same, and the next edit runs.
+#[test]
+fn a_refused_release_ends_the_stroke() {
+    let mut app = app();
+    let press = BitmapInput::Press { at: at(0, 3), alt: false };
+    let far = at(2_000, 3);
+    // Also when the pointer was there already and the step to it was refused.
+    for steps in [vec![press, BitmapInput::Release(far)], vec![press, BitmapInput::Move(far), BitmapInput::Release(far)]] {
+        let before = bitmap(&app, 1);
+        gesture(&mut app, &steps);
+        assert!(app.view.bitmap_editor.stroke.is_none());
+        assert!(app.session.interaction().is_none());
+        assert_eq!(bitmap(&app, 1), before, "nothing of the refused stroke is kept");
+    }
+}
+
 /// Line: the pixels between the press and the release are drawn, and the pixels the pointer passed on the way are
 /// not.
 #[test]
