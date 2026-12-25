@@ -79,6 +79,7 @@
 //! sidebearings_at_height(font: &Font, layer: &Layer, y: f64) -> Result<Option<(f64, f64)>, EvalError>
 //! measure::measured_outline(font: &Font, layer: &Layer) -> Result<BezPath, EvalError>
 //! glyph_metric / glyph_sidebearings_at_height / measure::glyph_measured_outline: the same, given the layer's glyph too
+//! outline_sidebearings(font: &Font, glyph: &Glyph, layer: &Layer, path: &BezPath) -> Result<Option<(f64, f64)>, EvalError>
 //! measure::crossings(path: &BezPath, y: f64) -> Option<(f64, f64)>;  measure::slant_at(font: &Font, glyph: &Glyph, layer: &Layer, y: f64) -> f64
 //! optical::white(profile: &SideProfile, line: f64, slope: f64) -> Option<Vec<f64>>;  optical::gap(right: &[f64], left: &[f64], rows: Range<usize>, least: f64, most: f64) -> Option<f64>
 //! profile::profiles(outline: &BezPath, band: Band, step: f64) -> Result<(SideProfile, SideProfile), ProfileError>
@@ -131,7 +132,7 @@ pub use eval::{
 };
 pub use keys::{Body, Entry, Key, KeyError, KeyErrorKind, Op, Operation, Scope, parse_field, parse_stored};
 pub use link::{LINK_WITH_FIRST_MASTER, LINK_WITH_MASTER, metrics_source};
-pub use measure::{glyph_metric, glyph_sidebearings_at_height, metric, sidebearings_at_height};
+pub use measure::{glyph_metric, glyph_sidebearings_at_height, metric, outline_sidebearings, sidebearings_at_height};
 pub use sync::{
     Finding, Problem, Slot, SyncCache, in_sync_with, scan, scan_glyph, scan_glyph_with, scan_with, update_batches_with, update_order,
     update_order_with,
