@@ -324,49 +324,106 @@ fn font_order_is_the_order_of_the_export() {
     assert_eq!(order(json!(["h", "n", "o", "H"])), ["h", "n", "o", "H"]);
 }
 
-/// In Font order a drag from a selected glyph moves the selected ones, Escape gives it up, and a drag from any other glyph
-/// draws the frame that selects.
-#[test]
-fn glyphs_are_dragged_to_another_place_in_the_font_order() {
+/// Glyphs in Font order.
+fn in_font_order() -> TestApp {
     let mut t = glyphs();
     display(&mut t, &["Sort by", "Font order"]);
     t.ok("ui.key", json!({"key": "Escape"}));
     t.frames(3);
-    let cell = |t: &mut TestApp, name: &str| -> Rect {
-        let ids = called(t, name);
-        ids.iter().map(|id| rect_of(t, id)).find(|rect| rect.left() > size::LEFT).unwrap_or_else(|| panic!("no {name}"))
-    };
-    let order = |t: &TestApp| -> String {
-        let font = t.app.session.font().unwrap();
-        font.glyphs.iter().map(|g| g.name.as_str()).filter(|name| ["l", "m", "n", "o", "p", "q"].contains(name)).collect()
-    };
-    let m = called(&mut t, "m").into_iter().find(|id| rect_of(&mut t, id).left() > size::LEFT).unwrap();
+    t
+}
+
+/// The cell of the glyph `name` in the grid.
+fn cell(t: &mut TestApp, name: &str) -> (String, Rect) {
+    let cells: Vec<(String, Rect)> = called(t, name).into_iter().map(|id| (id.clone(), rect_of(t, &id))).collect();
+    cells.into_iter().find(|(_, rect)| rect.left() > size::LEFT).unwrap_or_else(|| panic!("no {name}"))
+}
+
+/// The glyphs l to q in the order of the font.
+fn l_to_q(t: &TestApp) -> String {
+    let font = t.app.session.font().unwrap();
+    font.glyphs.iter().map(|g| g.name.as_str()).filter(|name| ["l", "m", "n", "o", "p", "q"].contains(name)).collect()
+}
+
+/// The main button goes down or up at `pos`.
+fn button(pos: Pos2, pressed: bool) -> Event {
+    Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE }
+}
+
+/// In Font order a drag from a selected glyph moves the selected ones, Escape gives it up, and a drag from any other glyph
+/// draws the frame that selects.
+#[test]
+fn glyphs_are_dragged_to_another_place_in_the_font_order() {
+    let mut t = in_font_order();
+    let (m, from) = cell(&mut t, "m");
     click(&mut t, &m);
     key(&mut t, "ArrowRight", json!({"shift": true}));
-    assert_eq!((order(&t).as_str(), chosen(&t)), ("lmnopq", vec!["m".to_string(), "n".to_string()]));
-    let (from, onto, before) = (cell(&mut t, "m").center(), cell(&mut t, "p"), steps(&t));
+    assert_eq!((l_to_q(&t).as_str(), chosen(&t)), ("lmnopq", vec!["m".to_string(), "n".to_string()]));
+    let (from, onto, before) = (from.center(), cell(&mut t, "p").1, steps(&t));
     assert_eq!(hover(&mut t, from), CursorIcon::Grab);
     assert_ne!(hover(&mut t, onto.center()), CursorIcon::Grab);
     drag(&mut t, PointerButton::Primary, from, onto.center() + vec2(onto.width() / 4.0, 0.0));
-    assert_eq!((order(&t).as_str(), steps(&t)), ("lopmnq", before + 1));
+    assert_eq!((l_to_q(&t).as_str(), steps(&t)), ("lopmnq", before + 1));
     assert_eq!(chosen(&t), ["m", "n"]);
 
-    let from = cell(&mut t, "o").center();
+    let from = cell(&mut t, "o").1.center();
     drag(&mut t, PointerButton::Primary, from, from + vec2(8.0, 8.0));
-    assert_eq!((order(&t).as_str(), chosen(&t), steps(&t)), ("lopmnq", vec!["o".to_string()], before + 1));
+    assert_eq!((l_to_q(&t).as_str(), chosen(&t), steps(&t)), ("lopmnq", vec!["o".to_string()], before + 1));
 
-    let to = cell(&mut t, "q").right_center() - vec2(4.0, 0.0);
-    let press = |pos: Pos2, pressed| Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
+    let to = cell(&mut t, "q").1.right_center() - vec2(4.0, 0.0);
     t.frame_with(vec![Event::PointerMoved(from)]);
-    t.frame_with(vec![press(from, true)]);
+    t.frame_with(vec![button(from, true)]);
     t.frame_with(vec![Event::PointerMoved(from.lerp(to, 0.5))]);
     t.frame_with(vec![Event::PointerMoved(to)]);
     let escape = |pressed| Event::Key { key: Key::Escape, physical_key: None, pressed, repeat: false, modifiers: Modifiers::NONE };
     t.frame_with(vec![escape(true)]);
     t.frame_with(vec![escape(false)]);
-    t.frame_with(vec![press(to, false)]);
+    t.frame_with(vec![button(to, false)]);
     t.frames(3);
-    assert_eq!((order(&t).as_str(), chosen(&t), steps(&t)), ("lopmnq", vec!["o".to_string()], before + 1));
+    assert_eq!((l_to_q(&t).as_str(), chosen(&t), steps(&t)), ("lopmnq", vec!["o".to_string()], before + 1));
+}
+
+/// egui calls a press a drag when it is held for long: without a way of the pointer it stays a click.
+#[test]
+fn a_long_press_on_a_selected_glyph_moves_nothing() {
+    let mut t = in_font_order();
+    let (m, at) = cell(&mut t, "m");
+    click(&mut t, &m);
+    let (p, _) = cell(&mut t, "p");
+    t.ok("ui.click", json!({"element": p, "mods": ["cmd"]}));
+    t.frames(3);
+    assert_eq!(chosen(&t), ["m", "p"]);
+    let (at, before) = (at.center() + vec2(4.0, 0.0), steps(&t));
+    t.frame_with(vec![Event::PointerMoved(at)]);
+    t.frame_with(vec![button(at, true)]);
+    t.frames.advance(1.0);
+    t.frames(3);
+    assert_eq!(chosen(&t), ["m", "p"]);
+    t.frame_with(vec![button(at, false)]);
+    t.frames(3);
+    assert_eq!((l_to_q(&t).as_str(), chosen(&t), steps(&t)), ("lmnopq", vec!["m".to_string()], before));
+}
+
+/// A glyph that is taken out of the font during the drag is not dragged any more; the others go on.
+#[test]
+fn a_drag_goes_on_without_a_glyph_that_is_removed_meanwhile() {
+    let mut t = in_font_order();
+    let (m, from) = cell(&mut t, "m");
+    click(&mut t, &m);
+    key(&mut t, "ArrowRight", json!({"shift": true}));
+    let (from, onto) = (from.center(), cell(&mut t, "p").1);
+    let to = onto.center() + vec2(onto.width() / 4.0, 0.0);
+    t.frame_with(vec![Event::PointerMoved(from)]);
+    t.frame_with(vec![button(from, true)]);
+    t.frame_with(vec![Event::PointerMoved(from.lerp(to, 0.5))]);
+    t.frame_with(vec![Event::PointerMoved(to)]);
+    let params = json!({"glyphs": ["m"], "components": "remove", "metricsKeys": "dissolve"});
+    t.ok("engine.execute", json!({"command": "glyph.removeGlyph", "params": params}));
+    t.frames(3);
+    // Where p stood stands q now.
+    t.frame_with(vec![button(to, false)]);
+    t.frames(3);
+    assert_eq!(l_to_q(&t), "lopqn");
 }
 
 #[test]

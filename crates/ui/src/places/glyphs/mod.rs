@@ -736,6 +736,7 @@ impl Glyphs {
             }
         }
         self.table.carry(names);
+        self.grid.carry_moving(names);
     }
 
     /// Another font shows: nothing of the last one stays chosen.

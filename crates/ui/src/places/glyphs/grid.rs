@@ -606,7 +606,7 @@ impl Grid {
                             let on = picked.contains(cell.item.name());
                             let signs = (extra.stale.contains(cell.item.name()), extra.unmatched.contains(cell.item.name()));
                             let opacity = ui.opacity();
-                            if self.moving.is_some() && movable(&cell.item, picked) {
+                            if self.moves() && movable(&cell.item, picked) {
                                 ui.set_opacity(opacity * PALE);
                             }
                             letter(ui, cx, rect, i, &cell.item, style, cap, on, signs, words, &mut hits);

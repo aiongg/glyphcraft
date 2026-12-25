@@ -7,7 +7,8 @@ use std::sync::Arc;
 use egui::{CursorIcon, Id, LayerId, Order, PointerButton, Pos2, Rect, Response, Stroke, StrokeKind, Ui, UiBuilder, Vec2, pos2, vec2};
 
 use super::data::Item;
-use super::grid::{BASE, Cell, Grid, Hit, TALL, scale_of, scroll_at_edge};
+use super::grid::{BASE, Cell, Grid, Hit, How, TALL, scale_of, scroll_at_edge};
+use crate::app::carry::Names;
 use crate::app::tongue::Tongue;
 use crate::places::PlaceCx;
 use crate::places::kit::{self, gives_up, say};
@@ -31,8 +32,16 @@ const CORNER: f32 = 7.0;
 pub struct Moving {
     /// All of them, in the order they stand.
     glyphs: Vec<Arc<str>>,
-    /// Where the pointer was last, on the screen.
+    /// The one that was pressed.
+    held: Arc<str>,
+    /// Where the button went down and where the pointer was last, on the screen.
+    from: Pos2,
     at: Pos2,
+    /// The pointer went farther than a click may. egui calls a press a drag too when it is only held for long.
+    begun: bool,
+    /// The glyph beside which the bar stood last, and whether it was taken out of the font since.
+    onto: Option<Arc<str>>,
+    lost: bool,
 }
 
 /// Whether a drag can take the letter along: the font has it, it is one of `picked`, and it is not `.notdef`.
@@ -53,11 +62,27 @@ impl Grid {
     /// The move that begins with a press at `at`, in the grid's own points, which is `pointer` on the screen. `None` where the
     /// drag selects.
     pub(super) fn begin_move(&self, at: Pos2, pointer: Pos2, picked: &HashSet<Arc<str>>) -> Option<Moving> {
-        self.grip(at, picked)?;
+        let held = Arc::clone(self.grip(at, picked)?.item.name());
         let mut seen = HashSet::new();
         let going = self.items().filter(|item| movable(item, picked)).map(Item::name);
         let glyphs = going.filter(|name| seen.insert(Arc::clone(name))).cloned().collect();
-        Some(Moving { glyphs, at: pointer })
+        Some(Moving { glyphs, held, from: pointer, at: pointer, begun: false, onto: None, lost: false })
+    }
+
+    /// The font changed during a drag: its glyphs go by their new names, and those that are gone are not dragged any more.
+    pub(super) fn carry_moving(&mut self, names: &Names<'_>) {
+        let Some(moving) = &mut self.moving else { return };
+        moving.glyphs.retain(|name| !names.is_gone(name));
+        moving.lost |= moving.onto.as_ref().is_some_and(|name| names.is_gone(name));
+        moving.glyphs.iter_mut().chain([&mut moving.held]).chain(&mut moving.onto).for_each(|name| names.shared(name));
+        if moving.glyphs.is_empty() {
+            self.moving = None;
+        }
+    }
+
+    /// Whether glyphs are on their way, and not only pressed.
+    pub(super) fn moves(&self) -> bool {
+        self.moving.as_ref().is_some_and(|moving| moving.begun)
     }
 
     /// The hand over a glyph that a drag would move.
@@ -89,19 +114,33 @@ impl Grid {
             return;
         }
         moving.at = ui.input(|i| i.pointer.latest_pos()).unwrap_or(moving.at);
+        moving.begun |= moving.at.distance(moving.from) > ui.ctx().options(|o| o.input_options.max_click_dist);
+        let (up, down) = (canvas.drag_stopped_by(PointerButton::Primary), canvas.dragged_by(PointerButton::Primary));
+        if !moving.begun {
+            if up && let Some(i) = self.place_of(&moving.held) {
+                hits.push(Hit::Press(i, How::Alone));
+            } else if down {
+                ui.ctx().set_cursor_icon(CursorIcon::Grab);
+                self.moving = Some(moving);
+            }
+            return;
+        }
         let over = ui.clip_rect().contains(moving.at);
         let landing = if over { self.landing((way.pos(moving.at) - origin).to_pos2()) } else { None };
-        if canvas.drag_stopped_by(PointerButton::Primary) {
-            if let Some((i, after)) = landing
+        if up {
+            if !moving.lost
+                && let Some((i, after)) = landing
                 && let Some((side, beside)) = self.beside(i.saturating_add(usize::from(after)), &moving.glyphs)
             {
                 hits.push(Hit::Move(moving.glyphs, side, beside));
             }
             return;
         }
-        if !canvas.dragged_by(PointerButton::Primary) {
+        if !down {
             return;
         }
+        moving.onto = landing.and_then(|(i, _)| self.item(i)).map(|item| Arc::clone(item.name()));
+        moving.lost = false;
         if let Some((i, after)) = landing
             && let (Some(cell), Some(row)) = (self.cells.get(i), self.row_of(i))
         {
