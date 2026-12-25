@@ -361,7 +361,7 @@ fn controls(piece: &Piece) -> Vec<Point> {
     }
 }
 
-pub(super) fn has_length(piece: &Piece) -> bool {
+fn has_length(piece: &Piece) -> bool {
     controls(piece).windows(2).any(|w| w.first() != w.last())
 }
 
