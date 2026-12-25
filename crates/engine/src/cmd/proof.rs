@@ -779,8 +779,6 @@ fn write_made(p: &Params<'_>, made: Vec<Made>, extra: &Extras, log: &[String], r
         file_io::check_output(path, req)?;
     }
     let write = |path: &Path, bytes: &[u8]| -> Result<()> {
-        // Before its folder is made: this notes what a failure has to put back.
-        glyphcraft_format::output::check_clobber(path)?;
         if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty() && !d.exists()) {
             glyphcraft_format::output::create_dir_all(dir).map_err(|e| EngineError::Io(format!("cannot create {}: {e}", dir.display())))?;
         }

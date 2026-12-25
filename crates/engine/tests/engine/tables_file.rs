@@ -56,6 +56,26 @@ fn a_failed_extraction_puts_back_what_it_wrote() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// `feat` and `Feat` are two tables, and one file on some file systems.
+#[test]
+fn tables_whose_tags_differ_only_in_case_get_files_of_their_own() {
+    let dir = temp("case");
+    let (mut s, ttf) = font(&dir);
+    let add = ["feat", "Feat"].map(|tag| {
+        let file = dir.join(format!("{}.bin", if tag == "feat" { "one" } else { "two" }));
+        std::fs::write(&file, tag).unwrap();
+        format!("{tag}={}", file.display())
+    });
+    let both = dir.join("Both.ttf");
+    run(&mut s, "tables.edit", json!({ "font": ttf, "add": add, "output": both }));
+    let r = run(&mut s, "tables.extract", json!({ "font": both, "tables": ["feat", "Feat"], "outputDir": dir.join("out") }));
+    for (at, (name, text)) in [("Both.feat", "feat"), ("Both.Feat_2", "Feat")].into_iter().enumerate() {
+        assert_eq!(r["files"][at]["path"], json!(dir.join("out").join(name)), "{r}");
+        assert_eq!(std::fs::read_to_string(dir.join("out").join(name)).unwrap(), text);
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 #[test]
 fn tables_extract_add_delete_and_edit_work_on_files() {
     let dir = temp("edit");

@@ -396,8 +396,6 @@ fn font_has(fonts: &[&Font], i: usize, name: &str) -> bool {
 
 /// Saves a member's document to its output: over its own file when that is where it came from.
 fn write_member(member: &mut Member, layer: Option<&str>) -> Result<()> {
-    // Before its folder is made: this notes what a failure has to put back.
-    glyphcraft_format::output::check_clobber(&member.output)?;
     if let Some(dir) = member.output.parent().filter(|d| !d.as_os_str().is_empty() && !d.exists()) {
         file_io::check_write(dir)?;
         glyphcraft_format::output::create_dir_all(dir).map_err(|e| EngineError::Io(format!("cannot create {}: {e}", dir.display())))?;

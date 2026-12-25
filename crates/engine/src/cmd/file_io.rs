@@ -304,8 +304,6 @@ pub fn extras(kind: InputKind, bytes: &[u8]) -> glyphcraft_container::Extras {
 /// parameter the command checks before it runs.
 pub fn write_output(path: &Path, bytes: &[u8], req: &OutputRequest) -> Result<()> {
     check_output(path, req)?;
-    // Before any folder is made: this also notes what a failed [`write_together`] has to put back.
-    output::check_clobber(path)?;
     let created = create_output_dir(req)?;
     let written = glyphcraft_format::write_atomic(path, bytes);
     if written.is_err() {
@@ -335,9 +333,9 @@ pub fn check_font_output(path: &Path, req: &OutputRequest) -> Result<()> {
     Ok(())
 }
 
-/// Runs `write`, which writes several files that belong together. When it fails, the files it wrote on
-/// the disk are put back as they were and the folders made for them are removed; the error names any
-/// file that could not be put back and may differ now ([`glyphcraft_format::rollback`]).
+/// Runs `write`, which writes several files that belong together. When it fails, the files it wrote,
+/// created or removed on the disk are put back as they were and the folders it made are removed; the
+/// error names any that could not be, and where its original is ([`glyphcraft_format::rollback`]).
 ///
 /// What stays off the disk ([`output::diverted`]) is not taken back: a file written to a held place,
 /// which in the browser is every file, keeps the new content, and what a dry run recorded stays
@@ -534,34 +532,21 @@ fn write_tree(root: &Path, target: &Path, files: &std::collections::BTreeMap<Str
     Ok(())
 }
 
-/// Moves every staged output into place. A staged folder is swapped in: the folder it replaces
-/// is moved aside first, then removed. If one cannot be moved, the ones after it are discarded and
-/// those before it put back as they were; the error names any that could not be.
+/// Moves every staged output into place. If one cannot be moved, the ones after it are discarded and
+/// those before it put back as they were ([`write_together`]).
 #[cfg(not(target_arch = "wasm32"))]
 pub fn commit(staged: &[Staged]) -> Result<()> {
-    undone(glyphcraft_format::rollback::atomic(|| move_all(staged)))
+    write_together(|| move_all(staged))
 }
 
 /// The error of a failed [`glyphcraft_format::rollback::atomic`] run, naming what was not put back.
-pub(super) fn undone<T>(run: std::result::Result<T, (EngineError, Vec<PathBuf>)>) -> Result<T> {
+fn undone<T>(run: std::result::Result<T, (EngineError, Vec<glyphcraft_format::rollback::Left>)>) -> Result<T> {
     run.map_err(|(e, left)| {
         if left.is_empty() {
             return e;
         }
-        EngineError::Io(format!("{e}; {}", not_put_back(&left)))
+        EngineError::Io(format!("{e}; {}", glyphcraft_format::rollback::names(&left)))
     })
-}
-
-/// Names the files `left`, which [`glyphcraft_format::rollback::Journal::undo`] did not put back.
-pub(super) fn not_put_back(left: &[PathBuf]) -> String {
-    /// Most files named.
-    const NAMED: usize = 20;
-    let names: Vec<String> = left.iter().take(NAMED).map(|f| f.display().to_string()).collect();
-    let more = match left.len().saturating_sub(names.len()) {
-        0 => String::new(),
-        more => format!(", {more} more"),
-    };
-    format!("these files could not be put back and may have changed: {}{more}", names.join(", "))
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -574,31 +559,12 @@ fn move_all(staged: &[Staged]) -> Result<()> {
         if output::diverted(&s.target) {
             continue;
         }
-        let moved = if s.folder { swap_folder(s) } else { std::fs::rename(&s.temp, &s.target) };
-        if let Err(e) = moved {
+        if let Err(e) = output::put(&s.temp, &s.target) {
             discard(staged.get(i..).unwrap_or_default());
             return Err(EngineError::Io(format!("cannot write {}: {e}", s.target.display())));
         }
         glyphcraft_format::written::record(&s.target);
     }
-    Ok(())
-}
-
-/// Puts a staged folder in place of its target, which is set aside and removed once the new
-/// folder is there; when the move fails, the old folder is put back.
-#[cfg(not(target_arch = "wasm32"))]
-fn swap_folder(s: &Staged) -> std::io::Result<()> {
-    if std::fs::symlink_metadata(&s.target).is_err() {
-        return std::fs::rename(&s.temp, &s.target);
-    }
-    let name = s.target.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "instance".into());
-    let aside = s.target.with_file_name(format!(".{name}.{}.old", std::process::id()));
-    std::fs::rename(&s.target, &aside)?;
-    if let Err(e) = std::fs::rename(&s.temp, &s.target) {
-        let _ = std::fs::rename(&aside, &s.target);
-        return Err(e);
-    }
-    let _ = std::fs::remove_dir_all(&aside);
     Ok(())
 }
 

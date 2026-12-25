@@ -1,96 +1,97 @@
-//! Takes back the files a run wrote, for a batch that fails or is cancelled.
+//! Takes back what a run did to files, for a batch that fails or is cancelled.
 //!
-//! Every writer asks [`crate::output::check_clobber`] before it touches a path; that call tells the journal
-//! ([`note`]) what was there. While [`collect`] runs, the journal keeps the first state it saw of each path:
-//! absent, a file's bytes, or a folder's files. [`Journal::undo`] puts that state back. Dropping the journal
-//! keeps what was written.
+//! Every change of the disk goes through [`crate::write_atomic`] or a function of [`crate::output`]
+//! ([`put`](crate::output::put) for what was staged). Each tells the journal here about its one path, right before the
+//! change and right after it ([`changing`]). [`collect`] keeps the journal of a run, [`atomic`] undoes it when the run
+//! fails, and dropping it keeps what the run did. The rules of [`Journal::undo`]:
 //!
-//! `undo` touches only what differs: a file that holds the same is left alone, one that does not is replaced
-//! whole through a temporary file beside it, and in a folder only what was not there before is removed. The
-//! folder itself and links stay. What cannot be put back stays as it is, `undo` names it and goes on with the
-//! rest.
-//!
-//! Limits: what was there is kept in memory up to [`MAX_BACKUP_BYTES`] and [`MAX_BACKUP_FILES`]. A path beyond
-//! them and a folder deeper than [`MAX_DEPTH`] are not restored; `undo` names them unless it can tell that they
-//! did not change. What a link inside a folder leads to is kept only when it is written to by its own path.
+//! - Only paths the run itself wrote, created or removed are touched. Whatever else is in the same folders stays, also
+//!   what another program added there meanwhile.
+//! - No original is destroyed before the run around it has succeeded. A small file is kept in memory, a larger one and a
+//!   folder that was replaced as a whole under another name on the disk. A change whose original cannot be kept is refused.
+//! - A path is put back only while it holds what the run left there, or nothing. Any other path stays as it is, and so
+//!   does one that cannot be written. [`Left`] names it, and where its original is.
 
 use std::cell::RefCell;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::fmt;
+use std::io;
 use std::path::{Component, Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::SystemTime;
 
-/// Most bytes of earlier files kept in memory by one journal.
+/// Most bytes of earlier files kept in memory by one journal; further ones are kept on the disk.
 pub const MAX_BACKUP_BYTES: usize = 256 << 20;
-/// Most earlier files kept by one journal.
-pub const MAX_BACKUP_FILES: usize = 100_000;
-/// Deepest folder level backed up.
-pub const MAX_DEPTH: usize = 8;
+/// Most files and folders looked at in one folder put in place.
+const MAX_TREE: usize = 1 << 20;
+/// Most links followed from one path.
+const MAX_LINKS: usize = 40;
+/// Most names tried for an original kept on the disk.
+const MAX_TRIES: usize = 1_000;
+/// Most characters of a file's name in the name its original is kept under.
+const MAX_NAME: usize = 50;
+/// Most paths [`names`] names.
+const MAX_NAMED: usize = 20;
 
-/// What was at a path before the first write.
-enum Before {
-    /// Nothing: undo removes what is there now.
-    Absent,
-    /// A folder that did not exist and was created for a file below it: undo removes it if it is empty.
-    AbsentFolder,
-    File(Vec<u8>),
-    Folder(Tree),
-    /// Too large, too deep or not a plain file or folder: undo leaves it, and says so when its stamps differ or
-    /// it has none.
-    Unsaved(Option<Vec<Stamp>>),
+/// What is at a path, as far as it shows whether something changed.
+#[derive(Clone, Debug, PartialEq)]
+enum Stamp {
+    Nothing,
+    File {
+        size: u64,
+        modified: SystemTime,
+        inode: u64,
+    },
+    /// A folder without what is in it, by its inode.
+    Folder(u64),
+    Link(PathBuf),
+    /// A folder with everything in it, by path relative to it (itself under the empty path).
+    Tree(BTreeMap<PathBuf, Stamp>),
 }
 
-/// What was in a folder, by path relative to it.
-#[derive(Default)]
-struct Tree {
-    files: Vec<(PathBuf, Vec<u8>)>,
-    /// Each after the one it is in.
-    folders: Vec<PathBuf>,
-    /// The links, each with where it leads.
-    links: Vec<(PathBuf, PathBuf)>,
+/// What a change found at its path.
+enum Was {
+    Nothing,
+    File {
+        bytes: Vec<u8>,
+        mode: std::fs::Permissions,
+    },
+    Folder(std::fs::Permissions),
+    Link(PathBuf),
+    /// A file or folder that is kept under this name.
+    Aside(PathBuf),
 }
 
-/// What tells whether a file or folder changed, without its content.
-#[derive(PartialEq)]
-struct Stamp {
-    path: PathBuf,
-    /// Size, time of the last change and inode of a file; `None` for a folder and for a link to nothing.
-    file: Option<(u64, SystemTime, u64)>,
+/// The changes of one path, from the first to the last.
+struct Entry {
+    /// The path as the run named it.
+    shown: PathBuf,
+    /// Where it is, with the links on the way followed.
+    place: PathBuf,
+    was: Was,
+    before: Stamp,
+    /// What the run left there; `None` when that is not known.
+    after: Option<Stamp>,
 }
 
-#[derive(Default)]
+/// By place, what a change found there and what stands for it since its undo: the same content in a new file.
+type Restored = HashMap<PathBuf, (Stamp, Stamp)>;
+
 struct State {
-    entries: Vec<(PathBuf, Before)>,
-    seen: BTreeSet<PathBuf>,
-    /// The noted paths whose undo also puts back everything below them.
-    whole: BTreeSet<PathBuf>,
-    /// The links inside noted folders: what is behind them is not part of the folder.
-    links: BTreeSet<PathBuf>,
+    entries: Vec<Entry>,
+    /// The last entry of each place.
+    last: HashMap<PathBuf, usize>,
+    /// What runs inside this one put back.
+    restored: Restored,
+    /// Bytes kept in memory.
     bytes: usize,
-    files: usize,
+    /// Most bytes kept there.
+    limit: usize,
 }
 
-impl State {
-    /// Whether the undo of a noted folder also puts back `key`.
-    fn covers(&self, key: &Path) -> bool {
-        // `a/..` is not in `a`.
-        if key.components().any(|c| c == Component::ParentDir) || key.ancestors().any(|a| self.links.contains(a)) {
-            return false;
-        }
-        key.ancestors().skip(1).any(|a| self.whole.contains(a))
-    }
-
-    fn add(&mut self, key: PathBuf, before: Before) {
-        match &before {
-            Before::Absent => {
-                self.whole.insert(key.clone());
-            }
-            Before::Folder(tree) => {
-                self.whole.insert(key.clone());
-                self.links.extend(tree.links.iter().map(|(rel, _)| key.join(rel)));
-            }
-            Before::AbsentFolder | Before::File(_) | Before::Unsaved(_) => {}
-        }
-        self.entries.push((key, before));
+impl Default for State {
+    fn default() -> Self {
+        State { entries: Vec::new(), last: HashMap::new(), restored: Restored::new(), bytes: 0, limit: MAX_BACKUP_BYTES }
     }
 }
 
@@ -98,165 +99,504 @@ thread_local! {
     static JOURNAL: RefCell<Option<State>> = const { RefCell::new(None) };
 }
 
-/// What [`collect`] kept; [`Journal::undo`] takes the writes back.
+/// A path that [`Journal::undo`] did not put back.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Left {
+    pub path: PathBuf,
+    /// Where its original is; `None` when there was none, or it is lost.
+    pub kept: Option<PathBuf>,
+}
+
+impl fmt::Display for Left {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}", self.path.display())?;
+        match &self.kept {
+            Some(kept) => write!(f, " (the original is {})", kept.display()),
+            None => Ok(()),
+        }
+    }
+}
+
+/// Says which paths were left, for an error message.
+pub fn names(left: &[Left]) -> String {
+    let named: Vec<String> = left.iter().take(MAX_NAMED).map(Left::to_string).collect();
+    let more = match left.len().saturating_sub(named.len()) {
+        0 => String::new(),
+        more => format!(", {more} more"),
+    };
+    format!("these files could not be put back and may have changed: {}{more}", named.join(", "))
+}
+
+/// What [`collect`] kept; [`Journal::undo`] takes the changes back.
 pub struct Journal(State);
 
 impl Journal {
-    /// Whether no path was noted.
+    /// Whether nothing was changed.
     pub fn is_empty(&self) -> bool {
         self.0.entries.is_empty()
     }
 
-    /// Puts every noted path back as it was, last noted first. Returns the paths that could not be put back and
-    /// may differ from what was there.
-    pub fn undo(self) -> Vec<PathBuf> {
-        let mut left = Vec::new();
-        for (path, before) in self.0.entries.into_iter().rev() {
-            let done = match before {
-                Before::Absent => remove(&path),
-                Before::AbsentFolder => remove_empty_folder(&path),
-                Before::File(bytes) => restore_file(&path, &bytes),
-                Before::Folder(tree) => {
-                    restore_folder(&path, &tree, &mut left);
-                    true
-                }
-                Before::Unsaved(was) => was.is_some() && stamps(&path) == was,
-            };
-            if !done {
-                left.push(path);
-            }
-        }
-        left.sort();
-        left.dedup();
-        left
+    /// Puts back every path the run changed, the last change first. Returns those that it left.
+    pub fn undo(mut self) -> Vec<Left> {
+        std::mem::take(&mut self.0).undo().0
     }
 }
 
-/// Puts back what collected before.
+impl Drop for Journal {
+    /// The run is done: its originals are not needed any more.
+    fn drop(&mut self) {
+        for entry in &self.0.entries {
+            if let Was::Aside(aside) = &entry.was {
+                discard(aside);
+            }
+        }
+    }
+}
+
+/// Puts back what collected before. A journal nobody took is that of a run that panicked: it is undone.
 struct Restore(Option<State>);
 
 impl Drop for Restore {
     fn drop(&mut self) {
         let before = self.0.take();
-        JOURNAL.with(|j| {
-            if let Ok(mut j) = j.try_borrow_mut() {
-                *j = before;
-            }
-        });
+        let stopped = JOURNAL.with(|j| j.try_borrow_mut().ok().and_then(|mut j| std::mem::replace(&mut *j, before)));
+        if let Some(state) = stopped {
+            let _ = state.undo();
+        }
     }
 }
 
-/// Runs `f` and keeps the state of every path it writes. Nothing is put back until [`Journal::undo`].
+/// Runs `f` and keeps the journal of what it changes. Nothing is put back until [`Journal::undo`].
 pub fn collect<T>(f: impl FnOnce() -> T) -> (T, Journal) {
-    let _restore = Restore(JOURNAL.with(|j| j.replace(Some(State::default()))));
+    collect_within(MAX_BACKUP_BYTES, f)
+}
+
+fn collect_within<T>(limit: usize, f: impl FnOnce() -> T) -> (T, Journal) {
+    let _restore = Restore(JOURNAL.with(|j| j.replace(Some(State { limit, ..State::default() }))));
     let out = f();
     let state = JOURNAL.with(|j| j.take()).unwrap_or_default();
     (out, Journal(state))
 }
 
-/// Runs `f`, which writes several files that belong together. When it fails, every path it wrote is put
-/// back; the error then comes with those that could not be. When it succeeds, a [`collect`] around this
-/// call knows what it wrote.
-pub fn atomic<T, E>(f: impl FnOnce() -> Result<T, E>) -> Result<T, (E, Vec<PathBuf>)> {
-    let (out, journal) = collect(f);
+/// Runs `f`, which changes several files that belong together. When it fails, every path it changed is put
+/// back; the error then comes with those that were left. When it succeeds, a [`collect`] around this call
+/// can still take the changes back.
+pub fn atomic<T, E>(f: impl FnOnce() -> Result<T, E>) -> Result<T, (E, Vec<Left>)> {
+    atomic_within(MAX_BACKUP_BYTES, f)
+}
+
+fn atomic_within<T, E>(limit: usize, f: impl FnOnce() -> Result<T, E>) -> Result<T, (E, Vec<Left>)> {
+    let (out, mut journal) = collect_within(limit, f);
     match out {
         Ok(v) => {
             JOURNAL.with(|j| {
                 if let Ok(mut j) = j.try_borrow_mut()
                     && let Some(outer) = j.as_mut()
                 {
-                    outer.bytes = outer.bytes.saturating_add(journal.0.bytes);
-                    outer.files = outer.files.saturating_add(journal.0.files);
-                    for (path, before) in journal.0.entries {
-                        if !outer.covers(&path) && outer.seen.insert(path.clone()) {
-                            outer.add(path, before);
-                        }
-                    }
+                    outer.append(std::mem::take(&mut journal.0));
                 }
             });
             Ok(v)
         }
-        Err(e) => Err((e, journal.undo())),
+        Err(e) => {
+            let (left, restored) = std::mem::take(&mut journal.0).undo();
+            JOURNAL.with(|j| {
+                if let Ok(mut j) = j.try_borrow_mut()
+                    && let Some(outer) = j.as_mut()
+                {
+                    outer.note_restored(restored);
+                }
+            });
+            Err((e, left))
+        }
     }
 }
 
-/// Tells the journal that `path` is about to be written. The first note of a path keeps its state.
-pub(crate) fn note(path: &Path) {
-    if crate::output::diverted(path) {
-        return;
+/// Runs `change`, which writes, creates or removes what is at `path`, and nothing else. `through`: it follows a link at
+/// `path`, as a write does. Refused, before `change` runs, when what is there cannot be kept.
+pub(crate) fn changing<T>(path: &Path, through: bool, change: impl FnOnce() -> T) -> io::Result<T> {
+    let at = begin(path, through)?;
+    let out = change();
+    if at.is_some() {
+        settle(at, left_at(path, through));
     }
-    JOURNAL.with(|j| {
-        let Ok(mut j) = j.try_borrow_mut() else { return };
-        let Some(state) = j.as_mut() else { return };
-        let Ok(key) = std::path::absolute(path) else { return };
-        if state.covers(&key) || !state.seen.insert(key.clone()) {
-            return;
+    Ok(out)
+}
+
+/// Creates the folder `path`. One that another program made meanwhile is not the run's.
+pub(crate) fn create_dir(path: &Path) -> io::Result<()> {
+    let at = begin(path, false)?;
+    let made = std::fs::create_dir(path);
+    if made.is_ok() {
+        settle(at, left_at(path, false));
+    } else if let Some(at) = at {
+        with_state(|state| state.forget(at));
+    }
+    made
+}
+
+/// What is at `path` right after a change; `None` when that cannot be told.
+fn left_at(path: &Path, through: bool) -> Option<Stamp> {
+    std::path::absolute(path).and_then(|path| place(&path, through)).and_then(|place| stamp(&place)).ok()
+}
+
+/// Notes what the run left at the path of entry `at`.
+fn settle(at: Option<usize>, now: Option<Stamp>) {
+    with_state(|state| {
+        if let Some(entry) = at.and_then(|at| state.entries.get_mut(at)) {
+            entry.after = now;
         }
-        let before = match std::fs::symlink_metadata(&key) {
-            Err(_) => {
-                // The folders the write will create go with it, if nothing else is put in them.
-                let missing: Vec<PathBuf> =
-                    key.ancestors().skip(1).take_while(|a| !a.as_os_str().is_empty() && !a.exists()).map(Path::to_path_buf).collect();
-                for folder in missing.into_iter().rev() {
-                    if state.seen.insert(folder.clone()) {
-                        state.add(folder, Before::AbsentFolder);
-                    }
-                }
-                Before::Absent
-            }
-            Ok(_) => back_up(state, &key),
-        };
-        state.add(key, before);
     });
 }
 
-fn back_up(state: &mut State, path: &Path) -> Before {
-    let (bytes, files) = (state.bytes, state.files);
-    // A link is followed, as the writers do.
-    let saved = match std::fs::metadata(path) {
-        Ok(meta) if meta.is_file() => read_capped(state, path).map(Before::File),
-        Ok(meta) if meta.is_dir() => {
-            let mut tree = Tree::default();
-            walk(state, path, Path::new(""), 0, &mut tree).then_some(Before::Folder(tree))
-        }
-        _ => None,
+/// Moves the staged file or folder `temp` to `target`, in the place of what is there. A folder it replaces is kept beside
+/// it until the run is done. Only for a run that keeps a journal.
+pub(crate) fn move_in(temp: &Path, target: &Path) -> io::Result<()> {
+    // Moving it changes none of this, and nobody else's change of the target gets into it.
+    let new = tree(temp)?;
+    if !matches!(new, Stamp::Tree(_)) {
+        let at = begin(target, false)?;
+        std::fs::rename(temp, target)?;
+        settle(at, Some(new));
+        return Ok(());
+    }
+    let shown = std::path::absolute(target)?;
+    let place = place(&shown, false)?;
+    let before = stamp(&place)?;
+    let was = if before == Stamp::Nothing {
+        Was::Nothing
+    } else {
+        let aside = free_name(&place)?;
+        std::fs::rename(&place, &aside)?;
+        Was::Aside(aside)
     };
-    saved.unwrap_or_else(|| {
-        // What was read of it is dropped.
-        state.bytes = bytes;
-        state.files = files;
-        Before::Unsaved(stamps(path))
-    })
+    // From here on the undo puts the original back, also when the move fails.
+    let entry = Entry { shown, place: place.clone(), was, before, after: Some(Stamp::Nothing) };
+    let at = with_state(|state| state.push(entry));
+    std::fs::rename(temp, &place)?;
+    settle(at, Some(new));
+    Ok(())
 }
 
-/// The stamps of `path` and everything below it, by path; `None` when they would not show every change.
-fn stamps(path: &Path) -> Option<Vec<Stamp>> {
-    let mut all = Vec::new();
-    let mut open = vec![path.to_path_buf()];
-    while let Some(at) = open.pop() {
-        let link = std::fs::symlink_metadata(&at).ok()?.is_symlink();
-        let file = match std::fs::metadata(&at) {
-            Ok(meta) if meta.is_dir() => {
-                // A folder behind a link can lead back here.
-                if link && at != path {
-                    return None;
-                }
-                for entry in std::fs::read_dir(&at).ok()? {
-                    if all.len().saturating_add(open.len()) >= MAX_BACKUP_FILES {
-                        return None;
-                    }
-                    open.push(entry.ok()?.path());
-                }
-                None
-            }
-            Ok(meta) => Some((meta.len(), meta.modified().ok()?, inode(&meta))),
-            Err(_) if link => None,
-            Err(_) => return None,
-        };
-        all.push(Stamp { path: at, file });
+fn with_state<T>(f: impl FnOnce(&mut State) -> T) -> Option<T> {
+    JOURNAL.with(|j| j.try_borrow_mut().ok().and_then(|mut j| j.as_mut().map(f)))
+}
+
+/// Keeps what is at `path` before it is changed, unless it is what the run left there itself. Answers the entry of the
+/// path, or `None` when no journal is kept.
+fn begin(path: &Path, through: bool) -> io::Result<Option<usize>> {
+    let kept = with_state(|state| -> io::Result<usize> {
+        let shown = std::path::absolute(path)?;
+        let place = place(&shown, through)?;
+        let before = stamp(&place)?;
+        if let Some(&at) = state.last.get(&place)
+            && let Some(Entry { after: Some(after), .. }) = state.entries.get(at)
+            && same(after, &before, &place, &state.restored)
+        {
+            return Ok(at);
+        }
+        let was = state.keep(&place, &before)?;
+        Ok(state.push(Entry { shown, place, was, after: Some(before.clone()), before }))
+    });
+    kept.transpose().map_err(|e| io::Error::new(e.kind(), format!("cannot keep what is at {} while it is changed: {e}", path.display())))
+}
+
+impl State {
+    fn push(&mut self, entry: Entry) -> usize {
+        let at = self.entries.len();
+        self.last.insert(entry.place.clone(), at);
+        self.entries.push(entry);
+        at
     }
-    all.sort_by(|a, b| a.path.cmp(&b.path));
-    Some(all)
+
+    /// Drops entry `at`, the last one, if the run changed nothing there.
+    fn forget(&mut self, at: usize) {
+        let unchanged = |entry: &Entry| entry.after.as_ref() == Some(&entry.before);
+        if at.saturating_add(1) == self.entries.len()
+            && self.entries.last().is_some_and(unchanged)
+            && let Some(entry) = self.entries.pop()
+        {
+            self.last.remove(&entry.place);
+        }
+    }
+
+    /// Keeps what is at `place`, whose stamp is `now`.
+    fn keep(&mut self, place: &Path, now: &Stamp) -> io::Result<Was> {
+        let size = match now {
+            Stamp::Nothing => return Ok(Was::Nothing),
+            Stamp::Link(target) => return Ok(Was::Link(target.clone())),
+            Stamp::Folder(_) | Stamp::Tree(_) => return Ok(Was::Folder(std::fs::symlink_metadata(place)?.permissions())),
+            Stamp::File { size, .. } => usize::try_from(*size).unwrap_or(usize::MAX),
+        };
+        let meta = std::fs::symlink_metadata(place)?;
+        if !meta.is_file() {
+            return Err(io::Error::other("it is no plain file"));
+        }
+        if self.bytes.saturating_add(size) <= self.limit
+            && let Ok(bytes) = std::fs::read(place)
+        {
+            self.bytes = self.bytes.saturating_add(bytes.len());
+            return Ok(Was::File { bytes, mode: meta.permissions() });
+        }
+        let aside = free_name(place)?;
+        // Every writer puts a new file in the place of the old one, so a second name keeps the old one as it is.
+        if std::fs::hard_link(place, &aside).is_err()
+            && let Err(e) = std::fs::copy(place, &aside)
+        {
+            let _ = std::fs::remove_file(&aside);
+            return Err(e);
+        }
+        Ok(Was::Aside(aside))
+    }
+
+    /// Takes over the changes of a finished run inside this one.
+    fn append(&mut self, inner: State) {
+        self.note_restored(inner.restored);
+        self.bytes = self.bytes.saturating_add(inner.bytes);
+        for entry in inner.entries {
+            self.push(entry);
+        }
+    }
+
+    fn note_restored(&mut self, restored: Restored) {
+        for (place, (was, is)) in restored {
+            note_restored(&mut self.restored, place, was, is);
+        }
+    }
+
+    /// Puts every path back. Answers those that it left, and what it put back.
+    fn undo(self) -> (Vec<Left>, Restored) {
+        let mut left = Vec::new();
+        let mut restored = self.restored;
+        for entry in self.entries.into_iter().rev() {
+            match entry.undo(&restored) {
+                Ok(()) => {
+                    if let Ok(now) = stamp(&entry.place) {
+                        note_restored(&mut restored, entry.place, entry.before, now);
+                    }
+                }
+                Err(e) => left.push(e),
+            }
+        }
+        left.sort();
+        left.dedup();
+        (left, restored)
+    }
+}
+
+fn note_restored(all: &mut Restored, place: PathBuf, was: Stamp, is: Stamp) {
+    // Put back again: it still stands for what it stood for.
+    let was = match all.get(&place) {
+        Some((first, then)) if *then == was => first.clone(),
+        _ => was,
+    };
+    all.insert(place, (was, is));
+}
+
+/// Whether `now`, at `place`, is the `expected` one or what was put back for it.
+fn same(expected: &Stamp, now: &Stamp, place: &Path, restored: &Restored) -> bool {
+    if let (Stamp::Tree(expected), Stamp::Tree(now)) = (expected, now) {
+        let paths: BTreeSet<&PathBuf> = expected.keys().chain(now.keys()).collect();
+        return paths.into_iter().all(|rel| {
+            let at = if rel.as_os_str().is_empty() { place.to_path_buf() } else { place.join(rel) };
+            same(expected.get(rel).unwrap_or(&Stamp::Nothing), now.get(rel).unwrap_or(&Stamp::Nothing), &at, restored)
+        });
+    }
+    expected == now || restored.get(place).is_some_and(|(was, is)| was == expected && is == now)
+}
+
+impl Entry {
+    /// Puts the path back as the first change found it.
+    fn undo(&self, restored: &Restored) -> Result<(), Left> {
+        let whole = matches!(self.after, Some(Stamp::Tree(_)));
+        let Ok(now) = (if whole { tree(&self.place) } else { stamp(&self.place) }) else { return Err(self.left()) };
+        // A folder that was moved aside is not there any more, whatever has its name.
+        let moved = matches!((&self.was, &self.before), (Was::Aside(_), Stamp::Folder(_)));
+        if (now == self.before && !moved) || self.stands(&now) {
+            if let Was::Aside(aside) = &self.was {
+                discard(aside);
+            }
+            return Ok(());
+        }
+        let own = self.after.as_ref().is_some_and(|after| same(after, &now, &self.place, restored));
+        if (own || now == Stamp::Nothing) && self.put_back(&now).is_ok() { Ok(()) } else { Err(self.left()) }
+    }
+
+    /// Whether `now`, which is at the path, is as good as what was there.
+    fn stands(&self, now: &Stamp) -> bool {
+        match (&self.was, now) {
+            (Was::File { bytes, mode }, Stamp::File { size, .. }) => {
+                usize::try_from(*size).is_ok_and(|size| size == bytes.len())
+                    && std::fs::symlink_metadata(&self.place).is_ok_and(|m| m.permissions() == *mode)
+                    && std::fs::read(&self.place).is_ok_and(|now| now == *bytes)
+            }
+            (Was::Folder(_), Stamp::Folder(_)) => true,
+            _ => false,
+        }
+    }
+
+    /// Replaces `now`, what the run left there, by what was there.
+    fn put_back(&self, now: &Stamp) -> io::Result<()> {
+        let place = &self.place;
+        match now {
+            Stamp::Nothing => {}
+            // Replaced in one step.
+            Stamp::File { .. } if matches!((&self.was, &self.before), (Was::File { .. }, _) | (Was::Aside(_), Stamp::File { .. })) => {}
+            Stamp::File { .. } | Stamp::Link(_) => std::fs::remove_file(place)?,
+            // Fails when something is in it that the run did not make.
+            Stamp::Folder(_) => std::fs::remove_dir(place)?,
+            Stamp::Tree(_) => std::fs::remove_dir_all(place)?,
+        }
+        if let (false, Some(folder)) = (matches!(self.was, Was::Nothing), place.parent()) {
+            std::fs::create_dir_all(folder)?;
+        }
+        match &self.was {
+            Was::Nothing => Ok(()),
+            Was::File { bytes, mode } => {
+                replace(place, bytes)?;
+                set_mode(place, mode)
+            }
+            Was::Folder(mode) => {
+                std::fs::create_dir(place)?;
+                set_mode(place, mode)
+            }
+            Was::Link(target) => link(target, place),
+            Was::Aside(aside) => std::fs::rename(aside, place),
+        }
+    }
+
+    /// The path as one that was left, its original on the disk.
+    fn left(&self) -> Left {
+        let kept = match &self.was {
+            Was::Aside(aside) => std::fs::symlink_metadata(aside).is_ok().then(|| aside.clone()),
+            Was::File { bytes, .. } => free_name(&self.place).ok().filter(|name| std::fs::write(name, bytes).inspect_err(|_| discard(name)).is_ok()),
+            Was::Nothing | Was::Folder(_) | Was::Link(_) => None,
+        };
+        Left { path: self.shown.clone(), kept }
+    }
+}
+
+fn set_mode(place: &Path, mode: &std::fs::Permissions) -> io::Result<()> {
+    if std::fs::symlink_metadata(place)?.permissions() == *mode { Ok(()) } else { std::fs::set_permissions(place, mode.clone()) }
+}
+
+/// Not [`crate::write_atomic`], which asks whether it may.
+#[cfg(not(target_arch = "wasm32"))]
+fn replace(place: &Path, bytes: &[u8]) -> io::Result<()> {
+    match craft_atomic::atomic_write(place, bytes) {
+        Err(e) if !craft_atomic::written_but_not_flushed(&e) => Err(e),
+        _ => Ok(()),
+    }
+}
+
+/// The browser writes only to held paths, which have no journal.
+#[cfg(target_arch = "wasm32")]
+fn replace(_: &Path, _: &[u8]) -> io::Result<()> {
+    Err(io::ErrorKind::Unsupported.into())
+}
+
+#[cfg(unix)]
+fn link(target: &Path, place: &Path) -> io::Result<()> {
+    std::os::unix::fs::symlink(target, place)
+}
+
+#[cfg(not(unix))]
+fn link(_: &Path, _: &Path) -> io::Result<()> {
+    Err(io::ErrorKind::Unsupported.into())
+}
+
+/// Removes an original that is not needed. One that cannot be removed stays.
+fn discard(aside: &Path) {
+    let folder = std::fs::symlink_metadata(aside).is_ok_and(|m| m.is_dir());
+    let _ = if folder { std::fs::remove_dir_all(aside) } else { std::fs::remove_file(aside) };
+}
+
+/// A free name to keep the original of `place` under: beside it, but never inside a font that is a folder, whose files
+/// are all read.
+fn free_name(place: &Path) -> io::Result<PathBuf> {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    let font = |a: &&Path| a.extension().is_some_and(|e| e.eq_ignore_ascii_case("ufo") || e.eq_ignore_ascii_case("glyphspackage"));
+    let beside = place.ancestors().skip(1).filter(font).last().unwrap_or(place);
+    let name: String = place.file_name().unwrap_or_default().to_string_lossy().chars().take(MAX_NAME).collect();
+    for _ in 0..MAX_TRIES {
+        let n = NEXT.fetch_add(1, Ordering::Relaxed);
+        let free = beside.with_file_name(format!(".{name}.{}-{n}.old", std::process::id()));
+        if stamp(&free)? == Stamp::Nothing {
+            return Ok(free);
+        }
+    }
+    Err(io::ErrorKind::AlreadyExists.into())
+}
+
+/// Where `path` is, one spelling per place: the links on the way followed, and with `through` one at its end.
+fn place(path: &Path, through: bool) -> io::Result<PathBuf> {
+    let mut path = path.to_path_buf();
+    for _ in 0..MAX_LINKS {
+        let at = match (path.parent(), path.file_name()) {
+            (Some(folder), Some(name)) => real(folder).join(name),
+            _ => real(&path),
+        };
+        match std::fs::read_link(&at) {
+            Ok(target) if through => path = at.parent().map_or_else(|| target.clone(), |folder| folder.join(&target)),
+            _ => return Ok(at),
+        }
+    }
+    Err(io::Error::other("too many links"))
+}
+
+/// The folder `path` without links; what is not there yet is taken as it is spelled.
+fn real(path: &Path) -> PathBuf {
+    let mut missing = Vec::new();
+    for above in path.ancestors() {
+        if let Ok(there) = std::fs::canonicalize(above) {
+            return missing.into_iter().rev().fold(there, |mut at, part| {
+                match part {
+                    Component::Normal(name) => at.push(name),
+                    Component::ParentDir => {
+                        at.pop();
+                    }
+                    _ => {}
+                }
+                at
+            });
+        }
+        missing.extend(above.components().next_back());
+    }
+    path.to_path_buf()
+}
+
+fn stamp(place: &Path) -> io::Result<Stamp> {
+    match std::fs::symlink_metadata(place) {
+        Ok(meta) if meta.is_symlink() => Ok(Stamp::Link(std::fs::read_link(place)?)),
+        Ok(meta) if meta.is_dir() => Ok(Stamp::Folder(inode(&meta))),
+        Ok(meta) => Ok(Stamp::File { size: meta.len(), modified: meta.modified()?, inode: inode(&meta) }),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Stamp::Nothing),
+        Err(e) => Err(e),
+    }
+}
+
+/// The stamp of `place` with everything in it, if it is a folder.
+fn tree(place: &Path) -> io::Result<Stamp> {
+    let top = stamp(place)?;
+    if !matches!(top, Stamp::Folder(_)) {
+        return Ok(top);
+    }
+    let mut all = BTreeMap::from([(PathBuf::new(), top)]);
+    let mut open = vec![PathBuf::new()];
+    while let Some(folder) = open.pop() {
+        for entry in std::fs::read_dir(place.join(&folder))? {
+            let rel = folder.join(entry?.file_name());
+            let at = stamp(&place.join(&rel))?;
+            if matches!(at, Stamp::Folder(_)) {
+                open.push(rel.clone());
+            }
+            all.insert(rel, at);
+            if all.len() > MAX_TREE {
+                return Err(io::Error::other(format!("{} holds more than {MAX_TREE} files", place.display())));
+            }
+        }
+    }
+    Ok(Stamp::Tree(all))
 }
 
 #[cfg(unix)]
@@ -269,378 +609,6 @@ fn inode(_: &std::fs::Metadata) -> u64 {
     0
 }
 
-fn read_capped(state: &mut State, path: &Path) -> Option<Vec<u8>> {
-    let size = usize::try_from(std::fs::metadata(path).ok()?.len()).ok()?;
-    if state.files >= MAX_BACKUP_FILES || state.bytes.checked_add(size)? > MAX_BACKUP_BYTES {
-        return None;
-    }
-    let bytes = std::fs::read(path).ok()?;
-    state.files += 1;
-    state.bytes = state.bytes.saturating_add(bytes.len());
-    Some(bytes)
-}
-
-fn walk(state: &mut State, root: &Path, rel: &Path, depth: usize, tree: &mut Tree) -> bool {
-    if depth > MAX_DEPTH {
-        return false;
-    }
-    let Ok(read) = std::fs::read_dir(root.join(rel)) else { return false };
-    for entry in read {
-        let Ok(entry) = entry else { return false };
-        let Ok(kind) = entry.file_type() else { return false };
-        let at = rel.join(entry.file_name());
-        if kind.is_dir() {
-            tree.folders.push(at.clone());
-            if !walk(state, root, &at, depth + 1, tree) {
-                return false;
-            }
-        } else if kind.is_file() {
-            match read_capped(state, &root.join(&at)) {
-                Some(bytes) => tree.files.push((at, bytes)),
-                None => return false,
-            }
-        } else if kind.is_symlink() {
-            let Ok(target) = std::fs::read_link(root.join(&at)) else { return false };
-            tree.links.push((at, target));
-        } else {
-            return false;
-        }
-    }
-    true
-}
-
-fn remove(path: &Path) -> bool {
-    match std::fs::symlink_metadata(path) {
-        Err(_) => true,
-        Ok(m) if m.is_dir() => std::fs::remove_dir_all(path).is_ok(),
-        Ok(_) => std::fs::remove_file(path).is_ok(),
-    }
-}
-
-fn remove_empty_folder(path: &Path) -> bool {
-    // A folder that is gone, or holds something else now, is not this journal's to remove.
-    std::fs::remove_dir(path).is_ok() || !path.exists() || std::fs::read_dir(path).is_ok_and(|mut r| r.next().is_some())
-}
-
-/// Gives the file at `path` the content `bytes`, whole or not at all: what is there stays when it cannot be replaced.
-fn restore_file(path: &Path, bytes: &[u8]) -> bool {
-    let holds = || std::fs::read(path).is_ok_and(|now| now == bytes);
-    // A replacement can fail after the file is in place.
-    holds() || replace(path, bytes).is_ok() || holds()
-}
-
-/// Not [`crate::write_atomic`], which asks and tells the journal.
-#[cfg(not(target_arch = "wasm32"))]
-fn replace(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    craft_atomic::atomic_write(path, bytes)
-}
-
-/// The browser writes only to held paths, which are not noted.
-#[cfg(target_arch = "wasm32")]
-fn replace(_: &Path, _: &[u8]) -> std::io::Result<()> {
-    Err(std::io::ErrorKind::Unsupported.into())
-}
-
-/// Puts the folder `path` back as `tree`, touching only what differs. Adds to `left` what could not be put back.
-fn restore_folder(path: &Path, tree: &Tree, left: &mut Vec<PathBuf>) {
-    if !path.is_dir() && std::fs::create_dir_all(path).is_err() {
-        left.push(path.to_path_buf());
-        return;
-    }
-    let kept = Kept {
-        files: tree.files.iter().map(|(rel, _)| rel.as_path()).collect(),
-        folders: tree.folders.iter().map(PathBuf::as_path).collect(),
-        links: tree.links.iter().map(|(rel, _)| rel.as_path()).collect(),
-    };
-    // First, since something new can have the name of what was there.
-    remove_new(path, Path::new(""), 0, &kept, left);
-    for rel in &tree.folders {
-        let at = path.join(rel);
-        if !at.is_dir() && std::fs::create_dir(&at).is_err() {
-            left.push(at);
-        }
-    }
-    for (rel, bytes) in &tree.files {
-        let at = path.join(rel);
-        if !restore_file(&at, bytes) {
-            left.push(at);
-        }
-    }
-    for (rel, target) in &tree.links {
-        let at = path.join(rel);
-        if !std::fs::read_link(&at).is_ok_and(|now| now == *target) {
-            left.push(at);
-        }
-    }
-}
-
-/// The paths of a [`Tree`].
-struct Kept<'a> {
-    files: BTreeSet<&'a Path>,
-    folders: BTreeSet<&'a Path>,
-    links: BTreeSet<&'a Path>,
-}
-
-/// Removes the files and folders under `root/rel` that `kept` does not have. No writer makes links, so none is removed.
-fn remove_new(root: &Path, rel: &Path, depth: usize, kept: &Kept<'_>, left: &mut Vec<PathBuf>) {
-    let folder = root.join(rel);
-    let entries = std::fs::read_dir(&folder).and_then(|read| read.collect::<std::io::Result<Vec<_>>>());
-    let Some(entries) = entries.ok().filter(|_| depth <= MAX_DEPTH) else {
-        left.push(folder);
-        return;
-    };
-    for entry in entries {
-        let at = rel.join(entry.file_name());
-        let Ok(kind) = entry.file_type() else {
-            left.push(root.join(at));
-            continue;
-        };
-        if kind.is_symlink() || kept.links.contains(at.as_path()) {
-            continue;
-        }
-        let removed = if kind.is_dir() {
-            remove_new(root, &at, depth + 1, kept, left);
-            kept.folders.contains(at.as_path()) || std::fs::remove_dir(root.join(&at)).is_ok()
-        } else {
-            kept.files.contains(at.as_path()) || std::fs::remove_file(root.join(&at)).is_ok()
-        };
-        if !removed {
-            left.push(root.join(at));
-        }
-    }
-}
-
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn undo_removes_new_files_and_folders_and_restores_replaced_ones() {
-        let dir = std::env::temp_dir().join(format!("glyphcraft-rollback-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(dir.join("old.ufo/glyphs")).unwrap();
-        std::fs::write(dir.join("old.ufo/glyphs/a.glif"), b"one").unwrap();
-        std::fs::write(dir.join("kept.txt"), b"before").unwrap();
-
-        let ((), journal) = collect(|| {
-            note(&dir.join("kept.txt"));
-            std::fs::write(dir.join("kept.txt"), b"after").unwrap();
-            note(&dir.join("old.ufo"));
-            std::fs::remove_dir_all(dir.join("old.ufo")).unwrap();
-            std::fs::create_dir_all(dir.join("old.ufo")).unwrap();
-            note(&dir.join("out/deeper/new.bin"));
-            std::fs::create_dir_all(dir.join("out/deeper")).unwrap();
-            std::fs::write(dir.join("out/deeper/new.bin"), b"x").unwrap();
-            // Noting a path twice keeps the first state.
-            note(&dir.join("kept.txt"));
-        });
-        assert!(!journal.is_empty());
-        assert!(journal.undo().is_empty());
-        assert_eq!(std::fs::read(dir.join("kept.txt")).unwrap(), b"before");
-        assert_eq!(std::fs::read(dir.join("old.ufo/glyphs/a.glif")).unwrap(), b"one");
-        assert!(!dir.join("out").exists());
-        std::fs::remove_dir_all(&dir).unwrap();
-    }
-
-    #[test]
-    fn atomic_puts_back_a_failed_run_and_tells_the_journal_around_a_finished_one() {
-        let dir = std::env::temp_dir().join(format!("glyphcraft-rollback-atomic-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        let (a, b) = (dir.join("a.txt"), dir.join("b.txt"));
-        std::fs::write(&a, b"old").unwrap();
-        let write = |fail: bool| {
-            atomic(|| {
-                note(&a);
-                std::fs::write(&a, b"new").unwrap();
-                note(&b);
-                std::fs::write(&b, b"made").unwrap();
-                if fail { Err("stop") } else { Ok(()) }
-            })
-        };
-        assert_eq!(write(true), Err(("stop", Vec::new())));
-        assert_eq!(std::fs::read(&a).unwrap(), b"old");
-        assert!(!b.exists());
-
-        let (done, journal) = collect(|| write(false));
-        assert_eq!(done, Ok(()));
-        assert_eq!(std::fs::read(&a).unwrap(), b"new");
-        assert!(journal.undo().is_empty());
-        assert_eq!(std::fs::read(&a).unwrap(), b"old", "the run around it takes the files back");
-        assert!(!b.exists());
-        std::fs::remove_dir_all(&dir).unwrap();
-    }
-
-    /// An empty folder for one test.
-    fn scratch(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("glyphcraft-rollback-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        dir
-    }
-
-    /// A UFO at `path` with three files.
-    fn ufo(path: &Path) {
-        std::fs::create_dir_all(path.join("glyphs")).unwrap();
-        for (rel, text) in [("metainfo.plist", "meta"), ("lib.plist", "lib"), ("glyphs/a.glif", "one")] {
-            std::fs::write(path.join(rel), text).unwrap();
-        }
-    }
-
-    /// The run changes, removes and adds files, and cannot write to `glyphs`.
-    #[cfg(unix)]
-    #[test]
-    fn a_folder_with_a_read_only_part_is_put_back_by_what_differs() {
-        use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};
-        let dir = scratch("read-only");
-        let path = dir.join("a.ufo");
-        ufo(&path);
-        let glyphs = path.join("glyphs");
-        std::fs::set_permissions(&glyphs, std::fs::Permissions::from_mode(0o555)).unwrap();
-        let inode = |rel: &str| std::fs::metadata(path.join(rel)).unwrap().ino();
-        let (root, glyph) = (inode(""), inode("glyphs/a.glif"));
-        let failed = atomic(|| {
-            note(&path);
-            std::fs::write(path.join("lib.plist"), b"changed").unwrap();
-            std::fs::remove_file(path.join("metainfo.plist")).unwrap();
-            std::fs::create_dir_all(path.join("data/new")).unwrap();
-            std::fs::write(path.join("data/new/x"), b"x").unwrap();
-            // Refused, unless the test runs as root.
-            let _ = std::fs::write(glyphs.join("b.glif"), b"two");
-            Err::<(), _>("stop")
-        });
-        let kept = [("metainfo.plist", "meta"), ("lib.plist", "lib"), ("glyphs/a.glif", "one")]
-            .map(|(rel, text)| std::fs::read(path.join(rel)).is_ok_and(|now| now == text.as_bytes()));
-        let same = (inode(""), inode("glyphs/a.glif"));
-        let mode = std::fs::metadata(&glyphs).unwrap().permissions().mode() & 0o777;
-        std::fs::set_permissions(&glyphs, std::fs::Permissions::from_mode(0o755)).unwrap();
-        assert_eq!(failed, Err(("stop", Vec::new())));
-        assert_eq!((kept, mode), ([true; 3], 0o555));
-        assert_eq!(same, (root, glyph), "what did not change is not written again");
-        assert!(!path.join("data").exists() && !glyphs.join("b.glif").exists());
-        std::fs::remove_dir_all(&dir).unwrap();
-    }
-
-    /// A file that cannot be put back is named, and those after it are put back all the same.
-    #[cfg(unix)]
-    #[test]
-    fn one_file_that_cannot_be_put_back_does_not_stop_the_others() {
-        use std::os::unix::fs::PermissionsExt as _;
-        let dir = scratch("one-fails");
-        let path = dir.join("a.ufo");
-        ufo(&path);
-        let glyphs = path.join("glyphs");
-        let ((), journal) = collect(|| {
-            note(&path);
-            for rel in ["glyphs/a.glif", "lib.plist", "metainfo.plist"] {
-                std::fs::write(path.join(rel), b"changed").unwrap();
-            }
-            std::fs::set_permissions(&glyphs, std::fs::Permissions::from_mode(0o555)).unwrap();
-        });
-        let bound = std::fs::write(glyphs.join("probe"), b"").is_err();
-        let left = journal.undo();
-        std::fs::set_permissions(&glyphs, std::fs::Permissions::from_mode(0o755)).unwrap();
-        // Root may write any folder.
-        if bound {
-            assert_eq!(left, [std::path::absolute(glyphs.join("a.glif")).unwrap()]);
-            assert_eq!(std::fs::read(glyphs.join("a.glif")).unwrap(), b"changed", "what is there stays whole");
-        }
-        assert_eq!(std::fs::read(path.join("lib.plist")).unwrap(), b"lib");
-        assert_eq!(std::fs::read(path.join("metainfo.plist")).unwrap(), b"meta");
-        std::fs::remove_dir_all(&dir).unwrap();
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn links_to_a_folder_and_inside_it_stay_links() {
-        use std::os::unix::fs::symlink;
-        let dir = scratch("links");
-        let (real, link, shared) = (dir.join("real.ufo"), dir.join("link.ufo"), dir.join("shared.fea"));
-        ufo(&real);
-        std::fs::write(&shared, b"fea").unwrap();
-        symlink(&shared, real.join("features.fea")).unwrap();
-        symlink(&real, &link).unwrap();
-        let ((), journal) = collect(|| {
-            note(&link);
-            std::fs::write(link.join("lib.plist"), b"changed").unwrap();
-            std::fs::write(link.join("groups.plist"), b"new").unwrap();
-            // Behind a link: the folder's backup does not have it.
-            note(&link.join("features.fea"));
-            std::fs::write(link.join("features.fea"), b"changed").unwrap();
-        });
-        assert_eq!(journal.undo(), Vec::<PathBuf>::new());
-        assert_eq!(std::fs::read_link(&link).unwrap(), real);
-        assert_eq!(std::fs::read_link(real.join("features.fea")).unwrap(), shared);
-        assert_eq!(std::fs::read(&shared).unwrap(), b"fea");
-        assert_eq!(std::fs::read(real.join("lib.plist")).unwrap(), b"lib");
-        assert!(!real.join("groups.plist").exists());
-        std::fs::remove_dir_all(&dir).unwrap();
-    }
-
-    /// Whoever has the file open while it is put back never sees it cut short.
-    #[cfg(unix)]
-    #[test]
-    fn a_file_is_put_back_whole_and_through_its_link() {
-        use std::io::Read as _;
-        let dir = scratch("whole");
-        let (real, link) = (dir.join("real.ttf"), dir.join("link.ttf"));
-        std::fs::write(&real, b"before").unwrap();
-        std::os::unix::fs::symlink(&real, &link).unwrap();
-        let ((), journal) = collect(|| {
-            note(&link);
-            std::fs::write(&link, b"after").unwrap();
-        });
-        let mut open = std::fs::File::open(&real).unwrap();
-        assert!(journal.undo().is_empty());
-        let mut seen = Vec::new();
-        open.read_to_end(&mut seen).unwrap();
-        assert_eq!(seen, b"after", "the file is replaced, not cut and written again");
-        assert_eq!(std::fs::read(&real).unwrap(), b"before");
-        assert_eq!(std::fs::read_link(&link).unwrap(), real);
-        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 2, "no temporary file is left behind");
-        std::fs::remove_dir_all(&dir).unwrap();
-    }
-
-    /// Too deep to be kept: named only when something in it changed.
-    #[test]
-    fn a_path_that_was_not_kept_is_named_only_when_it_changed() {
-        let dir = scratch("unsaved");
-        let deep = (0..=MAX_DEPTH + 1).fold(dir.join("a.ufo"), |at, _| at.join("in"));
-        std::fs::create_dir_all(&deep).unwrap();
-        std::fs::write(deep.join("x"), b"one").unwrap();
-        let noted = |change: bool| {
-            let ((), journal) = collect(|| {
-                note(&dir.join("a.ufo"));
-                if change {
-                    std::fs::write(deep.join("x"), b"three").unwrap();
-                }
-            });
-            journal.undo()
-        };
-        assert_eq!(noted(false), Vec::<PathBuf>::new());
-        assert_eq!(noted(true), [std::path::absolute(dir.join("a.ufo")).unwrap()]);
-        std::fs::remove_dir_all(&dir).unwrap();
-    }
-
-    /// The files of a kept folder are not kept a second time, which would use up the limit.
-    #[test]
-    fn a_path_in_a_kept_folder_is_kept_once() {
-        let dir = scratch("once");
-        ufo(&dir.join("a.ufo"));
-        let ((), journal) = collect(|| {
-            note(&dir.join("a.ufo"));
-            note(&dir.join("a.ufo/glyphs/a.glif"));
-            note(&dir.join("a.ufo/../b.txt"));
-        });
-        assert_eq!(journal.0.entries.len(), 2);
-        assert_eq!(journal.0.files, 3);
-        std::fs::remove_dir_all(&dir).unwrap();
-    }
-
-    #[test]
-    fn nothing_is_noted_outside_collect() {
-        note(Path::new("/nonexistent/x"));
-        let ((), journal) = collect(|| {});
-        assert!(journal.is_empty());
-    }
-}
+#[path = "rollback_tests.rs"]
+mod tests;

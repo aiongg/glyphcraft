@@ -473,11 +473,11 @@ fn decompress(_: &mut Session, p: &Value) -> Result<Value> {
     let mut taken: Vec<(String, PathBuf)> = vec![("the input".into(), resolved(&input.path))];
     let named = std::iter::once(("the output".to_string(), &out)).chain(blocks.iter().map(|b| (format!("`{}`", b.0), &b.1)));
     for (what, target) in named {
-        let here = resolved(target);
-        if let Some((other, _)) = taken.iter().find(|(_, t)| *t == here) {
+        let (here, key) = (resolved(target), file_io::output_key(target, false));
+        if let Some((other, _)) = taken.iter().find(|(_, t)| *t == here || *t == key) {
             return Err(p.bad(format!("{what} {} is the same file as {other}", target.display())));
         }
-        taken.push((what, here));
+        taken.push((what, key));
     }
     if req.no_clobber {
         for target in std::iter::once(&out).chain(blocks.iter().map(|b| &b.1)) {
