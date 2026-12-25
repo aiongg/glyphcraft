@@ -59,6 +59,7 @@ pub mod signature;
 pub mod smart;
 pub mod smart_stuff;
 pub mod strike;
+pub mod super_smooth;
 pub mod ufo_classes;
 pub mod ufo_instance;
 pub mod ufo_kept;
