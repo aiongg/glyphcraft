@@ -7,7 +7,7 @@
 //! | Tidy up Paths, Round Coordinates (and their All Masters forms), also as steps of `command.batch`: `incompatible` | `glyphcraftNotice.incompatible`: the glyphs no longer compatible across masters |
 //! | `widthKept` (also in batch `results`), as Copy Layer to Layer gives it | `glyphcraftNotice.widthKept`: the glyphs whose layer kept its width |
 //! | the commands that add glyphs (Add Glyphs, Generate Missing Glyphs, Add to Font, Duplicate, Paste of glyphs, Paste Special) | `glyphcraftNotice.addedGlyphs`: how many glyphs were added, replaced, renamed, already there and skipped, then the first format warning |
-//! | Make an Alternate | `glyphcraftNotice.alternates`: the forms that were made and the stylistic set that switches them on |
+//! | Make Alternate | `glyphcraftNotice.alternates`: the forms that were made and the stylistic set that switches them on |
 //! | Match Masters, Relocate Start Points, the two glyph Autohints, Set Component Transform and Anchor, the edits that take `matchLayers`, the commands "in All Masters": `skipped` | `glyphcraftNotice.skipped`: each skipped glyph or component base, with its reason |
 //! | the transformations: `freed` | `glyphcraftNotice.freed`: the components that were aligned automatically are placed by hand from now on |
 //! | `font.info.pasteRows`: `skipped` | `glyphcraftNotice.skipped`: each skipped row key once, with its first reason |
@@ -73,7 +73,7 @@ pub fn specs() -> Vec<CommandSpec> {
         "Describe Command Result",
         [],
         None,
-        "{command: id, params?: object (the parameters it ran with; read for the steps of command.batch), reply: value (what it returned)} what the window says and selects after the command ran: a status notice for the glyphs it skipped or left locked or incompatible, the glyphs it added, the errors and warnings of Compile, the entries Update changed, a new dark palette and the first format warning; and the glyphs to select in Font View (New Glyph, Add Glyphs, Generate Missing Glyphs, Add to Font, Duplicate, Make an Alternate, Paste of glyphs, Paste Special, Import Outlines with `as`). The reply is read leniently: what it lacks is left out. → {notice?: {key: catalog key, args: object, text: English sentence}, selectGlyphs?: [names]}",
+        "{command: id, params?: object (the parameters it ran with; read for the steps of command.batch), reply: value (what it returned)} what the window says and selects after the command ran: a status notice for the glyphs it skipped or left locked or incompatible, the glyphs it added, the errors and warnings of Compile, the entries Update changed, a new dark palette and the first format warning; and the glyphs to select in Font View (New Glyph, Add Glyphs, Generate Missing Glyphs, Add to Font, Duplicate, Make Alternate, Paste of glyphs, Paste Special, Import Outlines with `as`). The reply is read leniently: what it lacks is left out. → {notice?: {key: catalog key, args: object, text: English sentence}, selectGlyphs?: [names]}",
         always,
         describe_result
     )]

@@ -46,7 +46,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Add Feature Rule",
             [],
             None,
-            "{feature: tag (made when the font has none) | above: rule id | below: rule id, input: [letter] (what changes; a letter is a glyph name, \"@Class\" or a list of them), results?: [letter] (one for several, several for one, or one for one; [] takes the letters away; needed unless exception), choice?: bool (default false: the results are one list to choose from), before?: [letter], after?: [letter] (change it only beside these), exception?: bool (default false: leave the letters as they are beside before and after), script?: tag, language?: tag (with script; default: every language), maker?: string (default \"Features\": the part of the app the rule belongs to), takeOver?: bool (default false: make a generated feature one written by hand)} write a rule into the feature's code, between comments that name its maker: a rule beside certain letters before the general ones, a longer one before a shorter one; above and below put it beside a rule instead. A rule of the app that changes a letter an exception before it keeps is marked and stands in the lookup of the exception, so that it keeps to it; warnings name the rules on which an exception has no effect. The rest of the code stays as it is. The code is compiled first; when it does not compile, nothing changes and the message says why → {id, entry: {kind, name, index}, range: [from, to], line, column, text, warnings: [string], added: bool (the feature is new), tookOver: bool, disabled: bool (the feature is turned off)}",
+            "{feature: tag (made when the font has none) | above: rule id | below: rule id, behind?: tag (with feature: the rule runs after those of this feature. It goes into code written by hand that stands behind it; when the feature has none there, a second entry of the feature is added at the end. With the same tag: beside the generated code), input: [letter] (what changes; a letter is a glyph name, \"@Class\" or a list of them), results?: [letter] (one for several, several for one, or one for one; [] takes the letters away; needed unless exception), choice?: bool (default false: the results are one list to choose from), before?: [letter], after?: [letter] (change it only beside these), exception?: bool (default false: leave the letters as they are beside before and after), script?: tag, language?: tag (with script; default: every language), maker?: string (default \"Features\": the part of the app the rule belongs to), takeOver?: bool (default false: make a generated feature one written by hand)} write a rule into the feature's code, between comments that name its maker: a rule beside certain letters before the general ones, a longer one before a shorter one; above and below put it beside a rule instead. A rule of the app that changes a letter an exception before it keeps is marked and stands in the lookup of the exception, so that it keeps to it; warnings name the rules on which an exception has no effect. The rest of the code stays as it is. The code is compiled first; when it does not compile, nothing changes and the message says why → {id, entry: {kind, name, index}, range: [from, to], line, column, text, warnings: [string], added: bool (the feature is new), tookOver: bool, disabled: bool (the feature is turned off)}",
             has_doc,
             add_rule
         ),
@@ -414,6 +414,21 @@ pub(super) fn store(s: &mut Session, label: &str, next: Features) -> Result<()> 
     })
 }
 
+/// The entry of the feature `name` a new rule goes into; `None`: a new one at the end.
+fn place_in(p: &Params, features: &Features, name: &str) -> Result<Option<usize>> {
+    let entries = &features.features;
+    let Some(behind) = p.opt_str("behind")? else {
+        // Of several entries of one name, one that is written by hand.
+        let of_name = |automatic: bool| entries.iter().position(|e| e.name == name && (automatic || !e.automatic));
+        return Ok(of_name(false).or_else(|| of_name(true)));
+    };
+    if let Some(problem) = name_problem(EntryKind::Feature, behind) {
+        return Err(p.bad(format!("`behind`: {problem}")));
+    }
+    let last = entries.iter().rposition(|e| e.name == behind && (behind != name || e.automatic));
+    Ok(entries.iter().enumerate().position(|(i, e)| e.name == name && !e.automatic && !e.disabled && last.is_none_or(|last| i > last)))
+}
+
 fn add_rule(s: &mut Session, raw: &Value) -> Result<Value> {
     let p = Params::new("font.features.addRule", raw)?;
     let font = s.font()?;
@@ -431,6 +446,9 @@ fn add_rule(s: &mut Session, raw: &Value) -> Result<Value> {
     let (script, language) = (tag(&p, "script")?, tag(&p, "language")?);
     if language.is_some() && script.is_none() {
         return Err(p.bad("`language` needs `script`"));
+    }
+    if p.get("behind").is_some() && p.get("feature").is_none() {
+        return Err(p.bad("`behind` needs `feature`"));
     }
     // The rules of a script for every language.
     let language = language.filter(|l| *l != "dflt");
@@ -455,15 +473,13 @@ fn add_rule(s: &mut Session, raw: &Value) -> Result<Value> {
             if let Some(problem) = name_problem(EntryKind::Feature, name) {
                 return Err(p.bad(problem));
             }
-            // Of several entries of one name, one that is written by hand.
-            let of_name = |automatic: bool| next.features.iter().position(|e| e.name == name && (automatic || !e.automatic));
-            let index = match of_name(false).or_else(|| of_name(true)) {
+            let index = match place_in(&p, &next, name)? {
                 Some(index) => index,
                 None => {
                     if entry_count(&next) >= MAX_ENTRIES {
                         return Err(p.bad(format!("the font already has {MAX_ENTRIES} prefixes, classes and features")));
                     }
-                    added = true;
+                    added = !next.features.iter().any(|e| e.name == name);
                     next.features.push(Snippet { name: name.to_string(), ..Snippet::default() });
                     next.features.len().saturating_sub(1)
                 }

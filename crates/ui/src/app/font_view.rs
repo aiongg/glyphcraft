@@ -313,7 +313,7 @@ pub fn incompatible_notice(t: &Tongue, id: &str, reply: &Value) -> Option<String
     Some(t.words::<NoticeWords>().incompatible.fill(&[("names", listed(&names).as_str())]))
 }
 
-/// `Stylistic Set 1 (ss01): O.ss01, A.ss01`: the forms Make an Alternate made and the feature that switches them on.
+/// `Stylistic Set 1 (ss01): O.ss01, A.ss01`: the forms Make Alternate made and the feature that switches them on.
 fn alternates_notice(t: &Tongue, id: &str, reply: &Value) -> Option<String> {
     let feature = reply.get("feature").and_then(Value::as_str).filter(|_| id == ALTERNATE)?;
     let names: Vec<&str> = reply.get("glyphs")?.as_array()?.iter().filter_map(Value::as_str).collect();
