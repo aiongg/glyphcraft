@@ -786,7 +786,7 @@ To add a guess, append a sentence to the row's `guesses` list and run `cargo xta
 | `edit.pasteSpecial` | M4 | handbook | yes | Leaving the background out keeps the target's background on every layer the paste replaces, in All Data and Content of Active Layer alike, gives added glyphs none, and leaves the layer's background image to follow the layer. Settled by pasting in the reference with the option off. |
 | `edit.pasteSpecial` | M4 | handbook | yes | Selected Glyphs pairs the copied glyphs, in copy order, with the selected targets in glyph order. Settled by observation (05 question 18). |
 | `edit.pasteSpecial` | M4 | handbook | yes | Content of Active Layer writes into the target's layer for the master Font View shows. Settled by observation (05 question 18). |
-| `edit.pasteSpecial` | M4 | handbook | yes | Copied masters are matched to the target's by id, then by name, then by position; layers of an unmatched master are not pasted. Settled by pasting between fonts with different masters. |
+| `edit.pasteSpecial` | M4 | handbook | yes | Copied masters are matched to the target's by their place on the same axes and their name, then by a name each font has once, then by place, then by name, and by id only in the document they were copied in; where nothing matches, by their order. Layers of an unmatched master are not pasted. Settled by pasting between fonts with different masters. |
 | `edit.pasteSpecial` | M4 | handbook | yes | An intermediate or alternate layer goes onto the axes with the tags it was copied with, in whatever order this font has them; a value on an axis this font lacks has no effect. Settled by pasting between fonts with the same axes in another order. |
 | `edit.pasteSpecial` | M4 | handbook | yes | An intermediate layer that would be where a master of the target or a copied layer is becomes a backup layer. Settled by pasting between fonts whose masters are at other places. |
 | `edit.pasteSpecial` | M4 | handbook | yes | All Data keeps the target's name and code points. Settled by observation. |
@@ -1040,7 +1040,7 @@ To add a guess, append a sentence to the row's `guesses` list and run `cargo xta
 | `dialog.smartFilterEditor` (panel) | M4 | handbook | – | Besides Alt-click on `+`, every row keeps a separate `…` button that adds a group without Alt. Settled by observing whether the reference's editor shows a dots button while Option is up. |
 | `dialog.smartFilterEditor` (panel) | M4 | handbook | – | A new smart filter is named New Filter, or New Filter 2 and so on when the name is taken. Settled by adding a smart filter in the reference. |
 | `dialog.listFilterEditor` (panel) | M4 | handbook | – | A new list filter is named New List, or New List 2 and so on when the name is taken. Settled by adding a list filter in the reference. |
-| `dialog.languagesList` (panel) | M4 | handbook | – | The checklist offers every script the language data lists and the default ones, alphabetically. Settled by opening the reference's list. |
+| `dialog.languagesList` (panel) | M4 | handbook | – | The checklist offers every script of the built-in languages and of the person's own, and the default ones, alphabetically. Settled by opening the reference's list. |
 
 ## `06-font-info.toml`
 
@@ -4622,7 +4622,7 @@ To add a guess, append a sentence to the row's `guesses` list and run `cargo xta
 | `edit.pasteAfter` | M13 | docs | yes | Glyphs copied in a font of other units per em are scaled to this font's, advance widths included, as edit.paste scales them; `scale: false` pastes the numbers as they are. |
 | `edit.pasteAfter` | M13 | docs | yes | Only whole copied glyphs paste after; a drawing fragment copied from a layer has no advance width and is refused. Pasting a selection from an outline window in the secondary reference would settle it. |
 | `edit.pasteAfter` | M13 | docs | yes | Paths and components are pasted; anchors are not, so a word glyph does not get several anchors of one name. The secondary reference's result with anchored glyphs would settle it. |
-| `edit.pasteAfter` | M13 | docs | yes | Each copied glyph gives its layer of the target's master (by id, else by name, else the master shown when copying), as edit.paste matches masters. |
+| `edit.pasteAfter` | M13 | docs | yes | Each copied glyph gives its layer of the target's master, matched as edit.pasteSpecial matches masters, else that of the master shown when copying. |
 | `file.print` | M13 | docs | yes | The ladder has 15 sizes from 72 to 4 points (72, 60, 48, 36, 30, 24, 18, 14, 12, 10, 9, 8, 7, 6, 4); the reference names its ends only. |
 | `file.print` | M13 | docs | yes | The waterfall and the one-glyph-per-page layouts take the Font View selection, or every glyph (the proof's own sample for the waterfall) when nothing is selected; the reference prints the selection. |
 | `file.print` | M13 | docs | yes | Pages default to US Letter, upright, with a title line; a page larger than the printer's paper is shrunk onto it. |

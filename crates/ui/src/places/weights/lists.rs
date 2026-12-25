@@ -187,7 +187,7 @@ impl Listing {
             };
             let blend = match &drawn {
                 Some(id) => vec![(id.clone(), 1.0)],
-                None => cx.blend(&location),
+                None => cx.style_blend(instance, &location),
             };
             out.styles.push(row(Pick::Style(i), family::name_of(instance), location, drawn, blend, instance.exports));
         }

@@ -1,5 +1,5 @@
-//! The letters of the page in their colors, as Edit paints them. The palette is the one for the paper they stand on: on
-//! dark paper the first for dark backgrounds, else the first.
+//! The letters of the page in their colors, as Edit paints them. The palette is the one for the paper they stand on, of the
+//! palettes of the weight they are drawn in: on dark paper the first for dark backgrounds, else the first.
 
 use std::rc::Rc;
 use std::sync::Arc;
@@ -13,7 +13,7 @@ use glyphcraft_textlayout::preview::Source;
 use super::set::{Letter, SetLine};
 use crate::canvas::color::{ColorArt, paint, swatch};
 use crate::places::PlaceCx;
-use crate::places::edit::color::paint::{Art, Setting, dark_palette};
+use crate::places::edit::color::paint::{Art, Setting};
 use crate::places::shared::weights::Weight;
 
 /// What was read of a font.
@@ -21,8 +21,6 @@ struct Read {
     font: Arc<Font>,
     /// Some letter has colors.
     some: bool,
-    /// The first palette for dark backgrounds.
-    dark: Option<usize>,
 }
 
 #[derive(Default)]
@@ -38,7 +36,7 @@ impl Colors {
     pub fn some(&mut self, font: &Arc<Font>) -> bool {
         if !self.read.as_ref().is_some_and(|read| Arc::ptr_eq(&read.font, font)) {
             let some = font.glyphs.iter().any(|glyph| glyph_color(glyph) != GlyphColor::None);
-            self.read = Some(Read { font: Arc::clone(font), some, dark: dark_palette(font, None) });
+            self.read = Some(Read { font: Arc::clone(font), some });
         }
         self.read.as_ref().is_some_and(|read| read.some)
     }
@@ -49,8 +47,7 @@ impl Colors {
         if self.black || !self.some(&font) {
             return;
         }
-        let palette = self.read.as_ref().and_then(|read| read.dark).filter(|_| dark).unwrap_or(0);
-        self.art.begin(cx.view.doc.id, &font, cx.view.doc.files, Setting { palette, ink, dark });
+        self.art.begin(cx.view.doc.id, &font, cx.view.doc.files, Setting { palette: None, ink, dark });
     }
 
     /// Finds the colors of the letters of `lines` at a weight.

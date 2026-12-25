@@ -92,7 +92,7 @@ fn stems_of(font: &Font, masters: &[String], sample: &[Arc<str>]) -> Stems {
         found.sort_by(f64::total_cmp);
         let stated = || {
             let master = font.masters.iter().find(|m| m.id == *id)?;
-            font.stem_widths(master, false).into_iter().find(|v| v.is_finite() && *v > 0.0)
+            font.first_stem(master, false)
         };
         found.get(found.len() / 2).copied().or_else(stated)
     };

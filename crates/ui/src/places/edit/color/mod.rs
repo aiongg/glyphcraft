@@ -40,7 +40,7 @@ use serde_json::{Value, json};
 use self::files::Asked;
 use self::lead::Carry;
 pub use self::lead::Lead;
-use self::paint::{Art, Letters, Setting};
+use self::paint::{Art, Letters, Setting, shown_palette};
 use self::popover::Pick;
 use super::layers::{batch, step};
 use crate::canvas::camera::Camera;
@@ -515,9 +515,7 @@ impl Colors {
             self.read = Some(Read { font: Arc::clone(font), master: master.to_string(), palettes, info, names, own: has_own(font, master) });
         }
         let read = self.read.as_ref()?;
-        let last = read.palettes.palettes().len().saturating_sub(1);
-        let dark = || read.info.iter().position(|p| p.dark).filter(|_| look.dark);
-        let shown = self.wish.or_else(dark).unwrap_or(0).min(last);
+        let shown = shown_palette(&read.info, read.palettes.palettes().len(), self.wish, look.dark);
         let (palettes, info, names) = (Rc::clone(&read.palettes), Rc::clone(&read.info), Rc::clone(&read.names));
         Some(Scheme { palettes, info, names, shown, own: read.own.then(|| master.to_string()) })
     }
@@ -706,7 +704,7 @@ impl Colors {
         // Between two drawings the palettes of the nearer one apply.
         let master = cx.view.weight().and_then(|w| w.nearest().map(str::to_string));
         let palette = master.and_then(|m| self.scheme(&font, &m, look)).map_or(0, |scheme| scheme.shown);
-        self.art.begin(cx.view.doc.id, &cx.view.doc.font, cx.view.doc.files, Setting { palette, ink: look.ink, dark: look.dark });
+        self.art.begin(cx.view.doc.id, &cx.view.doc.font, cx.view.doc.files, Setting { palette: Some(palette), ink: look.ink, dark: look.dark });
     }
 
     /// The drawings of letters in color.

@@ -97,12 +97,7 @@ impl Reference {
         let font: Font = return Err(format!("{path}: the web app cannot read font files"));
         #[cfg(not(target_arch = "wasm32"))]
         let (font, _) = glyphcraft_engine::io::open(Path::new(path), None).map_err(|e| e.to_string())?;
-        let mut by_code = BTreeMap::new();
-        for g in font.glyphs.iter() {
-            for &u in &g.unicodes {
-                by_code.entry(u).or_insert_with(|| g.name.clone());
-            }
-        }
+        let by_code = font.encoded_glyphs().into_iter().map(|(code, glyph)| (code, glyph.name.clone())).collect();
         Ok(Self { path: path.to_string(), font, by_code, stamp })
     }
 

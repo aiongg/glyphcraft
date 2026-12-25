@@ -347,7 +347,7 @@ milestone = "M4"
 summary = "Deletes the selected glyphs after a confirmation dialog (Remove / Cancel). Applies to glyphs selected in Font View, to the glyph being edited in Edit View and to a Text-tool selection; the minus button at the bottom left of Font View does the same. Follow-up choices cover glyphs used as components and metrics keys that point at a deleted glyph."
 ref = "Font View › Deleting Glyphs"
 status = "handbook"
-notes = "Corner, cap, segment and brush glyphs count as used too: `usedAsAttachment` lists their users and `components` answers for them (removeGlyph.usedAsComponent). The answers are parameters: without a needed `components` or `metricsKeys` answer the command refuses and names it; `confirm: false` changes nothing and returns what the dialog asks about (removeGlyph.confirm), with the prefixes, classes and features written by hand that name a removed glyph (`usedInCode`). With featureCode remove, which the dialog offers first, the rules that need the glyph leave that code in the same undo step, as an export without the glyph leaves them out (compile.rulesWithoutGlyphs); by default the code stays as it is. Kerning pairs that name a removed glyph stay, as obsolete pairs until Clean Up removes them (kerning.obsoletePairs). Group membership leaves with the glyph. Documented, not yet observed. Release notes: deleting glyphs also clears width keys that name them (version 3, build 3091, updates.glyphsapp.com/Glyphs3.4-3434.html); GlyphCraft covers every metric field."
+notes = "Corner, cap, segment and brush glyphs count as used too: `usedAsAttachment` lists their users and `components` answers for them (removeGlyph.usedAsComponent). The answers are parameters: without a needed `components` or `metricsKeys` answer the command refuses and names it; `confirm: false` changes nothing and returns what the dialog asks about (removeGlyph.confirm), with the prefixes, classes and features written by hand that name a removed glyph (`usedInCode`). With featureCode remove, which the dialog offers first, the rules that need the glyph leave that code in the same undo step, as an export without the glyph leaves them out (compile.rulesWithoutGlyphs); by default the code stays as it is. Kerning pairs that name a removed glyph stay, as obsolete pairs until Clean Up removes them (kerning.obsoletePairs). Group membership leaves with the glyph, and so do its entries in the ignore list of the audit. Documented, not yet observed. Release notes: deleting glyphs also clears width keys that name them (version 3, build 3091, updates.glyphsapp.com/Glyphs3.4-3434.html); GlyphCraft covers every metric field."
 guesses = [
   "Decompose replaces each component of a removed glyph with that glyph's shapes from the matching layer; components inside it that point at glyphs that stay remain components. Settled by observation.",
   "A metrics key points at a glyph when its formula starts with that glyph's name (=H, =|H, =O-4); the longest leading name that is a glyph wins, since names may contain hyphens. Settled by observation.",
@@ -490,7 +490,7 @@ guesses = [
   "Leaving the background out keeps the target's background on every layer the paste replaces, in All Data and Content of Active Layer alike, gives added glyphs none, and leaves the layer's background image to follow the layer. Settled by pasting in the reference with the option off.",
   "Selected Glyphs pairs the copied glyphs, in copy order, with the selected targets in glyph order. Settled by observation (05 question 18).",
   "Content of Active Layer writes into the target's layer for the master Font View shows. Settled by observation (05 question 18).",
-  "Copied masters are matched to the target's by id, then by name, then by position; layers of an unmatched master are not pasted. Settled by pasting between fonts with different masters.",
+  "Copied masters are matched to the target's by their place on the same axes and their name, then by a name each font has once, then by place, then by name, and by id only in the document they were copied in; where nothing matches, by their order. Layers of an unmatched master are not pasted. Settled by pasting between fonts with different masters.",
   "An intermediate or alternate layer goes onto the axes with the tags it was copied with, in whatever order this font has them; a value on an axis this font lacks has no effect. Settled by pasting between fonts with the same axes in another order.",
   "An intermediate layer that would be where a master of the target or a copied layer is becomes a backup layer. Settled by pasting between fonts whose masters are at other places.",
   "All Data keeps the target's name and code points. Settled by observation.",
@@ -1938,7 +1938,7 @@ summary = "Checklist opened from the plus button beside the Languages heading, s
 ref = "Font View › Filtering Font View › Languages"
 status = "handbook"
 guesses = [
-  "The checklist offers every script the language data lists and the default ones, alphabetically. Settled by opening the reference's list.",
+  "The checklist offers every script of the built-in languages and of the person's own, and the default ones, alphabetically. Settled by opening the reference's list.",
 ]
 observe = [
   "Press + beside Languages: write down which scripts are offered and in which order.",

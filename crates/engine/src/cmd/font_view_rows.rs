@@ -13,7 +13,6 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use glyphcraft_fontinfo::target;
-use glyphcraft_geom::Shape as _;
 use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::{
     ColorLabel, Font, Glyph, GlyphProps, MAX_GLYPHS, Prop, PropSource, PropsCache, Shape, glyph_order, glyph_order_sections, glyph_props,
@@ -202,9 +201,12 @@ impl Column {
         Column::ALL.iter().chain(&Column::VERTICAL).map(|c| c.id()).collect::<Vec<_>>().join(", ")
     }
 
-    /// The vertical metric a column shows.
-    fn vertical_field(self) -> Option<Field> {
+    /// The metric a column shows.
+    fn metric_field(self) -> Option<Field> {
         Some(match self {
+            Column::Lsb => Field::Left,
+            Column::Rsb => Field::Right,
+            Column::Width => Field::Width,
             Column::Tsb => Field::Top,
             Column::Bsb => Field::Bottom,
             Column::VertWidth => Field::VertWidth,
@@ -215,7 +217,7 @@ impl Column {
 
     /// Numbers are drawn flush to the end.
     pub(super) fn is_numeric(self) -> bool {
-        matches!(self, Column::Id | Column::Lsb | Column::Rsb | Column::Width) || self.vertical_field().is_some()
+        self == Column::Id || self.metric_field().is_some()
     }
 }
 
@@ -537,26 +539,10 @@ impl Cell<'_> {
         }
     }
 
-    /// The metric columns' values in the master.
+    /// The metric columns' values in the master, measured as the spacing commands that set them measure.
     fn number(&self, column: Column) -> Option<f64> {
         let layer = self.glyph.layer(self.master)?;
-        if let Some(field) = column.vertical_field() {
-            return glyphcraft_spacing::glyph_metric(self.font, self.glyph, layer, field).ok().flatten().filter(|n| n.is_finite());
-        }
-        if column == Column::Width {
-            return Some(layer.width).filter(|n| n.is_finite());
-        }
-        let outline = self.font.outline_of(self.glyph, self.master).ok()?;
-        if outline.elements().is_empty() {
-            return None;
-        }
-        let bounds = outline.bounding_box();
-        match column {
-            Column::Lsb => Some(bounds.x0),
-            Column::Rsb => Some(layer.width - bounds.x1),
-            _ => None,
-        }
-        .filter(|n| n.is_finite())
+        glyphcraft_spacing::glyph_metric(self.font, self.glyph, layer, column.metric_field()?).ok().flatten().filter(|n| n.is_finite())
     }
 
     fn sort_value(&self, column: Column) -> SortValue {

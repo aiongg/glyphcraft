@@ -289,15 +289,10 @@ fn items(p: &Params, font: &Font, warnings: &mut Vec<String>) -> Result<Vec<Item
         out.push(Item::glyph(name));
     }
     if !text.is_empty() {
-        let mut map: HashMap<u32, &str> = HashMap::new();
-        for g in font.glyphs.iter() {
-            for u in &g.unicodes {
-                map.entry(*u).or_insert(g.name.as_str());
-            }
-        }
+        let map = font.encoded_glyphs();
         for ch in text.chars().filter(|c| !c.is_control()) {
             match map.get(&u32::from(ch)) {
-                Some(name) => out.push(Item::Glyph { name: Arc::from(*name), typed: Some(ch) }),
+                Some(g) => out.push(Item::Glyph { name: Arc::from(g.name.as_str()), typed: Some(ch) }),
                 None => warnings.push(format!("no glyph has the character U+{:04X}", u32::from(ch))),
             }
         }

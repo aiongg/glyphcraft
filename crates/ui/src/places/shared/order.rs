@@ -271,10 +271,11 @@ impl Order {
         self.entries.iter().filter(|e| e.kind != Kind::Blank)
     }
 
-    /// Whether `glyph` would stand where `old` does: nothing the order reads differs.
+    /// Whether `glyph` would stand where `old` does: nothing the order or the map of characters reads differs.
     pub fn same(old: &Glyph, glyph: &Glyph) -> bool {
         old.name == glyph.name
             && old.unicodes == glyph.unicodes
+            && old.export == glyph.export
             && old.info.category == glyph.info.category
             && old.info.sub_category == glyph.info.sub_category
             && old.info.case == glyph.info.case

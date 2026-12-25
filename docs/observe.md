@@ -1831,7 +1831,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: Leaving the background out keeps the target's background on every layer the paste replaces, in All Data and Content of Active Layer alike, gives added glyphs none, and leaves the layer's background image to follow the layer. Settled by pasting in the reference with the option off.
   - Guess: Selected Glyphs pairs the copied glyphs, in copy order, with the selected targets in glyph order. Settled by observation (05 question 18).
   - Guess: Content of Active Layer writes into the target's layer for the master Font View shows. Settled by observation (05 question 18).
-  - Guess: Copied masters are matched to the target's by id, then by name, then by position; layers of an unmatched master are not pasted. Settled by pasting between fonts with different masters.
+  - Guess: Copied masters are matched to the target's by their place on the same axes and their name, then by a name each font has once, then by place, then by name, and by id only in the document they were copied in; where nothing matches, by their order. Layers of an unmatched master are not pasted. Settled by pasting between fonts with different masters.
   - Guess: An intermediate layer that would be where a master of the target or a copied layer is becomes a backup layer. Settled by pasting between fonts whose masters are at other places.
   - Guess: All Data keeps the target's name and code points. Settled by observation.
   - Guess: In Edit View's text mode Paste Special (menu item or the paste key with Option) is refused with a message instead of typing the clipboard's text; the Edit menu of the running reference app in text mode settles it.
@@ -2092,7 +2092,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: A new list filter is named New List, or New List 2 and so on when the name is taken. Settled by adding a list filter in the reference.
   - Observe: Add two list filters without naming them and write down both names.
 - [ ] `dialog.languagesList` (panel, M4, handbook): Languages List
-  - Guess: The checklist offers every script the language data lists and the default ones, alphabetically. Settled by opening the reference's list.
+  - Guess: The checklist offers every script of the built-in languages and of the person's own, and the default ones, alphabetically. Settled by opening the reference's list.
   - Observe: Press + beside Languages: write down which scripts are offered and in which order.
 - [ ] `regex.engine` (behavior, M4, inferred): GlyphCraft uses the Rust `regex` crate: the documented subset is fully covered,…
   - Guess: Patterns use the Rust regex crate, which has no look-around and no back-references inside a pattern; the reference's engine may accept them. Settled by observation.
@@ -3854,7 +3854,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: Glyphs copied in a font of other units per em are scaled to this font's, advance widths included, as edit.paste scales them; `scale: false` pastes the numbers as they are.
   - Guess: Only whole copied glyphs paste after; a drawing fragment copied from a layer has no advance width and is refused. Pasting a selection from an outline window in the secondary reference would settle it.
   - Guess: Paths and components are pasted; anchors are not, so a word glyph does not get several anchors of one name. The secondary reference's result with anchored glyphs would settle it.
-  - Guess: Each copied glyph gives its layer of the target's master (by id, else by name, else the master shown when copying), as edit.paste matches masters.
+  - Guess: Each copied glyph gives its layer of the target's master, matched as edit.pasteSpecial matches masters, else that of the master shown when copying.
 - [ ] `view.setFontViewStrike` (M13, docs, live): Show Strike in Font View
   - Guess: Without `depth` the strike of that size with the fewest bits per pixel is shown.
   - Guess: A pixel is `magnification` points (1 by default), shrunk to fit when the strike's line band or the bitmap's advance would not fit 80% of the cell; the strike's ascent and descent (else four fifths of the em above the baseline) set the band, centred in the cell. FontForge's font view at a strike's size would settle the placement.

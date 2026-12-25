@@ -12,7 +12,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use craft::behavior::kurbo::{BezPath, PathEl, Point, Shape as _};
+use craft::behavior::kurbo::{BezPath, PathEl, Point};
 use craft::ui::contract::{PlainData, Tracked};
 use glyphcraft_engine::cmd::status;
 use glyphcraft_engine::cmd::stroke::shown_outline;
@@ -20,6 +20,7 @@ use glyphcraft_engine::interp_cache::parts_read;
 use glyphcraft_engine::model::glyphdata::GlyphData;
 use glyphcraft_engine::model::strike::BitmapStrike;
 use glyphcraft_engine::model::{ColorLabel, Font, Glyph, GlyphProps, Prop, PropSource, Shape, glyph_order, glyph_props, keeps_alternates, metric};
+use glyphcraft_spacing::{Field, glyph_metric};
 use serde_json::Value;
 
 use super::ProjectCx;
@@ -539,20 +540,13 @@ impl Cell<'_> {
     /// The metric columns' values in the shown master.
     fn number(&self, column: Column) -> Option<f64> {
         let layer = self.glyph.layer(self.master)?;
-        if column == Column::Width {
-            return Some(layer.width);
-        }
-        let outline = self.font.outline_of(self.glyph, self.master).ok()?;
-        if outline.elements().is_empty() {
-            return None;
-        }
-        let bounds = outline.bounding_box();
-        match column {
-            Column::Lsb => Some(bounds.x0),
-            Column::Rsb => Some(layer.width - bounds.x1),
-            _ => None,
-        }
-        .filter(|n| n.is_finite())
+        let field = match column {
+            Column::Lsb => Field::Left,
+            Column::Rsb => Field::Right,
+            Column::Width => Field::Width,
+            _ => return None,
+        };
+        glyph_metric(self.font, self.glyph, layer, field).ok().flatten().filter(|n| n.is_finite())
     }
 
     fn sort_value(&self, column: Column) -> SortValue {
