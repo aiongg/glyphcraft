@@ -441,7 +441,7 @@ pub(super) fn get_derived_metrics(s: &mut Session, v: &Value) -> Result<Value> {
     if !spacing::derives_metrics(font, &s.glyph_data()?, g, l) {
         return Ok(out);
     }
-    let derived = match glyphcraft_components::metrics::derived_metrics(font, &s.glyph_data()?, name, &id) {
+    let derived = match glyphcraft_components::metrics::derived_metrics(font, &*s.glyph_data()?, name, &id) {
         Ok(Some(d)) => d,
         Ok(None) => return Ok(out),
         Err(e) => {

@@ -106,16 +106,16 @@ pub fn specs() -> Vec<CommandSpec> {
         ),
         cmd!(
             "audit.ignoreIssue",
-            "Ignore Issue",
+            "Ignore Problem",
             [],
             None,
-            "{result?: result id (from the last audit.run), check?: id, glyph?: name, master?: id, location?: {key: text | number | [text | number]}, reason?: string} adds an entry to the open document's ignore list, as one undo step: from a result (its check, glyph, master and table-level location) or from `check` with an optional glyph, master and location. An entry without a glyph covers the check in the whole font; one without a master covers every master. Matching results are hidden and do not count toward the exit status. Ignoring the same issue again replaces its reason and date → {entry: {check, glyph?, master?, location?, reason?, date?}, added: bool, entries: count}",
+            "{result?: result id (from the last audit.run), check?: id, glyph?: name, master?: id, location?: {key: text | number | [text | number]}, reason?: string} adds an entry to the open document's ignore list, as one undo step: from a result (its check, glyph, master and table-level location) or from `check` with an optional glyph, master and location. An entry without a glyph covers the check in the whole font; one without a master covers every master. Matching results are hidden and do not count toward the exit status. Ignoring the same problem again replaces its reason and date → {entry: {check, glyph?, master?, location?, reason?, date?}, added: bool, entries: count}",
             has_doc,
             ignore_issue
         ),
         cmd!(
             "audit.unignoreIssue",
-            "Stop Ignoring Issue",
+            "Stop Ignoring Problem",
             [],
             None,
             "{check: id, glyph?: name, fontWide?: bool, master?: id, location?: object} removes from the open document's ignore list the entries of `check` that name this glyph, master and location; a key left out matches any entry. `fontWide: true` removes only entries that name no glyph. Refused when no entry matches → {removed: count, entries: count}",
@@ -124,10 +124,10 @@ pub fn specs() -> Vec<CommandSpec> {
         ),
         cmd!(
             query "audit.listIgnored",
-            "List Ignored Issues",
+            "List Ignored Problems",
             [],
             None,
-            "{} the open document's ignore list with the reason and date of each entry and whether the issue still occurs in the last audit.run: true, false, or null when no run is kept or the run did not include the check → {entries: [{check, glyph?, master?, location?, reason?, date?, occurs: bool | null}], checkedAgainstRun: bool, problems?: [text]}",
+            "{} the open document's ignore list with the reason and date of each entry and whether the problem still occurs in the last audit.run: true, false, or null when no run is kept or the run did not include the check → {entries: [{check, glyph?, master?, location?, reason?, date?, occurs: bool | null}], checkedAgainstRun: bool, problems?: [text]}",
             has_doc,
             list_ignored
         ),
@@ -825,7 +825,7 @@ fn ignore_issue(s: &mut Session, v: &Value) -> Result<Value> {
             true
         }
     };
-    write_settings(s, "Ignore Issue", &doc)?;
+    write_settings(s, "Ignore Problem", &doc)?;
     Ok(json!({"entry": entry_json(&entry), "added": added, "entries": doc.ignored.len()}))
 }
 
@@ -856,9 +856,9 @@ fn unignore_issue(s: &mut Session, v: &Value) -> Result<Value> {
     });
     let removed = before.saturating_sub(doc.ignored.len());
     if removed == 0 {
-        return Err(p.bad(format!("no ignored issue of `{check}` matches")));
+        return Err(p.bad(format!("no ignored problem of `{check}` matches")));
     }
-    write_settings(s, "Stop Ignoring Issue", &doc)?;
+    write_settings(s, "Stop Ignoring Problem", &doc)?;
     Ok(json!({"removed": removed, "entries": doc.ignored.len()}))
 }
 

@@ -481,7 +481,7 @@ guesses = ["Adding, removing or renaming a TT zone or stem writes the TTFZones o
 
 [[command]]
 id = "hint.tt.removeZone"
-label = "Remove Zone"
+label = "Delete Zone"
 menu = []
 shortcut = ""
 kind = "engine"
@@ -642,7 +642,7 @@ notes = "M10.5: adds the stem to every master with the same values (guess on hin
 
 [[command]]
 id = "hint.tt.removeStemDefinition"
-label = "Remove Stem"
+label = "Delete Stem"
 menu = []
 shortcut = ""
 kind = "engine"

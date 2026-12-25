@@ -380,7 +380,7 @@ impl Plan {
 }
 
 fn incompatible(p: &Params, layer: &str) -> EngineError {
-    p.bad(format!("the edit would leave layer {layer} incompatible with the edited one; edit the layers one at a time"))
+    p.bad(format!("after the edit, layer {layer} would no longer match the edited one; edit the layers one at a time"))
 }
 
 /// What `e` says, without the name of the command.

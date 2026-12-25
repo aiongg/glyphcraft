@@ -34,7 +34,7 @@ const COMMANDS: &[UiCommand] = &[
     },
     UiCommand {
         id: "font.info.exports.select",
-        label: "Select Exports",
+        label: "Select Instances",
         menu: &[],
         shortcut: None,
         params: "{instances: [index]} select entries of the Exports tab's list; the fields at the right edit every selected entry. An empty list selects the first entry",

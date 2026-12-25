@@ -2881,7 +2881,7 @@ notes = "Our own headless form of moving an anchor. Coordinates are rounded to t
 
 [[command]]
 id = "anchor.remove"
-label = "Remove"
+label = "Delete"
 menu = []
 shortcut = ""
 kind = "engine"
@@ -2892,9 +2892,9 @@ summary = "Removes the named anchors from a layer, the headless form of selectin
 ref = "Edit View › Adding, Editing, & Removing Anchors"
 status = "inferred"
 own = true
-notes = "Our own headless form of selecting anchors and pressing Delete. A locked anchor refuses it. The canvas context menu of an anchor offers it for the selected anchors, as Remove Anchor or Remove Anchors."
+notes = "Our own headless form of selecting anchors and pressing Delete. A locked anchor refuses it. The canvas context menu of an anchor offers it for the selected anchors, as Delete Anchor or Delete Anchors."
 guesses = [
-  "The anchor's context menu holds Edit Anchor Name and Remove Anchor; a secondary click on an anchor in the reference app settles it.",
+  "The anchor's context menu holds Edit Anchor Name and Delete Anchor; a secondary click on an anchor in the reference app settles it.",
 ]
 
 [[command]]
@@ -3403,7 +3403,7 @@ guesses = [
 
 [[command]]
 id = "guide.remove"
-label = "Remove"
+label = "Delete"
 menu = []
 context = ["canvas.guide"]
 shortcut = ""
@@ -3411,7 +3411,7 @@ kind = "engine"
 params = "{glyph: name, layer?: id, side?: foreground|background, guides: [{scope: local|global, index}]} → {removed: count, selection}"
 area = "guides-metrics"
 milestone = "M3"
-summary = "Removes guides. Our own command; the chapter does not say how a guide is deleted (presumably the Delete key on a selected guide)."
+summary = "Deletes guides. Our own command; the chapter does not say how a guide is deleted (presumably the Delete key on a selected guide)."
 ref = "Edit View › Local & Global Guides"
 status = "inferred"
 guesses = [

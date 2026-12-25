@@ -1551,7 +1551,7 @@ own = true
 
 [[command]]
 id = "textPreview.setStyle"
-label = "Preview Font Style"
+label = "Preview Master or Instance"
 menu = []
 shortcut = ""
 kind = "ui"

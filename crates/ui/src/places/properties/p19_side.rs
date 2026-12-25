@@ -56,8 +56,8 @@ craft::ui::words! {
         unknown: "glyphcraftSide.unknown" = "Glyph not found";
         loops: "glyphcraftSide.loops" = "Glyphs already linked";
         locked: "glyphcraftSide.locked" = "Sidebearing locked";
-        kept: template "glyphcraftSide.kept" = "Kept as a number: {value}";
-        lacks: template "glyphcraftSide.lacks" = "{letter}: no layer at this weight";
+        kept: template "glyphcraftSide.kept" = "Not linked, set to {value}";
+        lacks: template "glyphcraftSide.lacks" = "{letter}: no layer in this master";
     }
 }
 

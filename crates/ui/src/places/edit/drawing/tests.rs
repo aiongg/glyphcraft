@@ -135,9 +135,9 @@ fn the_numbers_under_the_letter_set_its_sides_and_its_width() {
     assert_eq!(sides(&t, "n", 0), (70.0, 600.0));
     assert_eq!(steps(&t), before + 2);
     enter(&mut t, "Width", "=o");
-    assert_eq!([0, 1].map(|master| sides(&t, "n", master).1), [0, 1].map(|master| sides(&t, "o", master).1), "in every weight");
+    assert_eq!([0, 1].map(|master| sides(&t, "n", master).1), [0, 1].map(|master| sides(&t, "o", master).1), "in every master");
     enter(&mut t, "Width", "=(n + H) / 2");
-    assert_eq!(said(&mut t), "Kept as a number: 550");
+    assert_eq!(said(&mut t), "Not linked, set to 550");
     assert_eq!(sides(&t, "n", 0).1, 550.0);
 }
 
@@ -653,8 +653,8 @@ fn a_part_follows_the_arrows_as_it_follows_a_drag() {
     hold(&mut t, [Item::Shape(0)]);
     key(&mut t, "ArrowUp", json!({}));
     assert_eq!((placed(&t, "alone", 0), steps(&t)), (was, before));
-    assert!(found(&mut t, "Placed for you.").is_some());
-    press(&mut t, "Move it freely");
+    assert!(found(&mut t, "Placed automatically").is_some());
+    press(&mut t, "Disable Automatic Alignment");
     key(&mut t, "ArrowUp", json!({}));
     let now = placed(&t, "alone", 0);
     assert_eq!((now[0].0, now[1].0), ((was[0].0.0, was[0].0.1 + 1.0), was[1].0));
@@ -694,11 +694,11 @@ fn a_part_held_by_a_mark_place_says_so_when_it_is_dragged() {
         assert_eq!(was.map(|p| p.0), [(0.0, -20.0); 2], "{case}");
         drag_from(&mut t, 175.0, 560.0);
         assert_eq!((placed(&t, "signed", 1), steps(&t)), (was, before), "{case}");
-        assert!(found(&mut t, "Held by top.").is_some(), "{case}");
-        press(&mut t, "Move it freely");
+        assert!(found(&mut t, "Placed by anchor top").is_some(), "{case}");
+        press(&mut t, "Disable Automatic Alignment");
         let reaches = every && matches;
         assert_eq!((placed(&t, "signed", 1).map(|p| p.1), steps(&t)), ([true, reaches], before + 1), "{case}");
-        assert!(found(&mut t, "Held by top.").is_none(), "{case}");
+        assert!(found(&mut t, "Placed by anchor top").is_none(), "{case}");
         drag_from(&mut t, 175.0, 560.0);
         let now = placed(&t, "signed", 1);
         assert_ne!(now[0].0, was[0].0, "{case}");
@@ -887,7 +887,7 @@ fn an_empty_letter_offers_what_it_can_be_built_from() {
         t.frames(6);
         let all = t.ok("ui.elements", json!({"limit": 1000}));
         let labels = all["elements"].as_array().unwrap().iter().filter_map(|e| e["label"].as_str().map(str::to_string));
-        labels.filter(|l| l.ends_with("and build") || l.starts_with("Build from")).collect::<Vec<_>>()
+        labels.filter(|l| l.ends_with("and Create Composite") || l.starts_with("Create from")).collect::<Vec<_>>()
     };
     let parts = |t: &TestApp, glyph: &str| {
         let font = t.app.session.font().unwrap();
@@ -897,13 +897,13 @@ fn an_empty_letter_offers_what_it_can_be_built_from() {
     };
     assert!(at(&mut t, "zhe-cy").is_empty(), "nothing is known for it");
 
-    assert_eq!(at(&mut t, "o-cy"), ["Build from o"]);
-    tap(&mut t, "Build from o");
+    assert_eq!(at(&mut t, "o-cy"), ["Create from o"]);
+    tap(&mut t, "Create from o");
     assert_eq!(parts(&t, "o-cy"), [["o"], ["o"]]);
 
-    assert_eq!(at(&mut t, "oacute"), ["Add acute accent and build"]);
+    assert_eq!(at(&mut t, "oacute"), ["Add acute accent and Create Composite"]);
     let before = steps(&t);
-    tap(&mut t, "Add acute accent and build");
+    tap(&mut t, "Add acute accent and Create Composite");
     assert_eq!((parts(&t, "oacute"), steps(&t)), (vec![vec!["o".to_string(), "acutecomb".to_string()]; 2], before + 1));
     assert!(said(&mut t).to_string().contains("acute accent"));
 }
@@ -915,8 +915,8 @@ fn an_accent_that_is_not_drawn_is_a_small_sign_and_the_message_opens_it() {
     // The letter, its button, the accent, its character, what stands in the box (the accent alone, or its number), and
     // whether it stands there at every size.
     for (letter, button, mark, sign, told, always) in [
-        ("oacute", "Add acute accent and build", "acutecomb", '\u{301}', "\u{B4}", true),
-        ("odotbelow", "Add dot below and build", "dotbelowcomb", '\u{323}', "U+0323", false),
+        ("oacute", "Add acute accent and Create Composite", "acutecomb", '\u{301}', "\u{B4}", true),
+        ("odotbelow", "Add dot below and Create Composite", "dotbelowcomb", '\u{323}', "U+0323", false),
     ] {
         let mut t = high("n");
         t.ok("engine.execute", json!({"command": "glyph.newGlyph", "params": {"name": letter}}));

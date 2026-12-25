@@ -161,7 +161,7 @@ pub fn component_targets(font: Option<&Font>, scene: &Scene, selection: &Selecti
 /// The label the item shows in place of its command's; `None` for the command's own.
 pub fn label(scene: &Scene, selection: &Selection, id: &str) -> Option<&'static str> {
     if id == "anchor.remove" {
-        return Some(if selection.anchors.len() > 1 { "Remove Anchors" } else { "Remove Anchor" });
+        return Some(if selection.anchors.len() > 1 { "Delete Anchors" } else { "Delete Anchor" });
     }
     if id == doors::ADD {
         return Some("Add to Other Glyphs…");

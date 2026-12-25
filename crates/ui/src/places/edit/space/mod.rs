@@ -80,7 +80,7 @@ craft::ui::words! {
         aligned: "glyphcraftEditSpace.aligned" = "Space comes from {base}";
         /// Said when a change at a weight between drawings begins.
         changed_in: "glyphcraftEditSpace.changedIn" = "Changed in {weights}";
-        lacks: "glyphcraftEditSpace.lacks" = "{letter}: no layer at this weight";
+        lacks: "glyphcraftEditSpace.lacks" = "{letter}: no layer in this master";
         space_of: "glyphcraftEditSpace.spaceOf" = "Space of {letter}";
         unknown: "glyphcraftEditSpace.unknown" = "No such glyph";
         /// The switch of the small numbers under all letters.
@@ -101,10 +101,10 @@ craft::ui::words! {
         /// The sign at a side that no longer has the room of the one it follows.
         set_to: "glyphcraftEditSpace.setTo" = "Set to {value}";
         /// Beside the held letter while a drag changes all its drawings; and what the keys for it do.
-        every_weight: "glyphcraftEditSpace.everyWeight" = "every weight";
-        loops: "glyphcraftEditSpace.loops" = "It follows this one already";
+        every_weight: "glyphcraftEditSpace.everyWeight" = "every master";
+        loops: "glyphcraftEditSpace.loops" = "Already follows this glyph";
         /// Said of a sum with letters in it that no side can follow.
-        kept: "glyphcraftEditSpace.kept" = "Kept as a number: {value}";
+        kept: "glyphcraftEditSpace.kept" = "Not linked, set to {value}";
         cannot: "glyphcraftEditSpace.cannot" = "This side is locked";
     }
 }

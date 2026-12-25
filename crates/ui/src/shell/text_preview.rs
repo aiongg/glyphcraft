@@ -83,10 +83,10 @@ const COMMANDS: &[UiCommand] = &[
     },
     UiCommand {
         id: "textPreview.setStyle",
-        label: "Preview Font Style",
+        label: "Preview Master or Instance",
         menu: &[],
         shortcut: None,
-        params: "{instance?: name | index into styles} the style the preview draws: a master, or an instance at a master's location. Without instance the preview follows the current master",
+        params: "{instance?: name | index into styles} what the preview draws: a master, or an instance at a master's location. Without instance the preview follows the current master",
     },
     UiCommand {
         id: "textPreview.setFontSize",

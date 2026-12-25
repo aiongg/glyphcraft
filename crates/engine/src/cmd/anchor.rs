@@ -84,10 +84,10 @@ pub fn specs() -> Vec<CommandSpec> {
         .targets(ONE_ANCHOR),
         cmd!(
             "anchor.remove",
-            "Remove",
+            "Delete",
             [],
             None,
-            "{glyph: name, layer?: id, side?: \"foreground\" | \"background\", anchors: [names]} remove the named anchors from the layer. A locked anchor or glyph refuses it → {removed: count, selection: {glyph, layer}}",
+            "{glyph: name, layer?: id, side?: \"foreground\" | \"background\", anchors: [names]} delete the named anchors of the layer. A locked anchor or glyph refuses it → {removed: count, selection: {glyph, layer}}",
             has_doc,
             remove
         )
@@ -117,7 +117,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Reset Anchors",
             ["Glyph"],
             Some("Cmd+Shift+U"),
-            "{glyph?: name, glyphs?: [names] (one of the two), layer?: id (default: the first master's layer), layers?: [ids]} remove every anchor of each glyph's layer except the locked ones and add the default anchors the layer then lacks in their default places, as glyph.setAnchors places them on an empty layer. Locked glyphs and glyphs without the layer are skipped and listed → {glyphs: [names changed], added: count, removed: count, skipped: [{glyph, layer?, reason}]}",
+            "{glyph?: name, glyphs?: [names] (one of the two), layer?: id (default: the first master's layer), layers?: [ids]} delete every anchor of each glyph's layer except the locked ones and add the default anchors the layer then lacks in their default places, as glyph.setAnchors places them on an empty layer. Locked glyphs and glyphs without the layer are skipped and listed → {glyphs: [names changed], added: count, removed: count, skipped: [{glyph, layer?, reason}]}",
             has_doc,
             reset_anchors
         )
@@ -354,7 +354,7 @@ fn remove(s: &mut Session, v: &Value) -> Result<Value> {
         return Err(p.bad("`anchors` is required and must name at least one anchor"));
     }
     if !(t.points.is_empty() && t.segments.is_empty() && t.shapes.is_empty() && t.guides.is_empty() && t.annotations.is_empty()) {
-        return Err(p.bad("removes anchors only: give `anchors` and no other target list"));
+        return Err(p.bad("deletes anchors only: give `anchors` and no other target list"));
     }
     let font = s.font()?;
     let r = t.resolve(font)?;
@@ -362,7 +362,7 @@ fn remove(s: &mut Session, v: &Value) -> Result<Value> {
         return Err(locked_anchor(&p, &a.name));
     }
     t.layer = Some(r.layer.id.clone());
-    let removed = s.edit("Remove Anchors", |font| {
+    let removed = s.edit("Delete Anchors", |font| {
         t.edit_layer(font, |l| {
             let anchors = l.parts_mut(t.side).anchors;
             let before = anchors.len();

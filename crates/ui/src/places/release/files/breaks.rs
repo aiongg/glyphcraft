@@ -103,7 +103,7 @@ fn read(reply: &Value, made: impl Fn(usize) -> bool) -> Vec<Break> {
 /// Whether `warning` of an export says that one of `glyphs` breaks, which a row says already.
 pub(super) fn told(warning: &str, glyphs: &[Arc<str>]) -> bool {
     let named = warning.strip_prefix("glyph `").and_then(|rest| rest.split_once('`'));
-    let breaks = |does: &str| [" folds between its drawings", " turns inside out between its drawings"].iter().any(|how| does.starts_with(how));
+    let breaks = |does: &str| [" folds between its masters", " turns inside out between its masters"].iter().any(|how| does.starts_with(how));
     named.is_some_and(|(glyph, does)| breaks(does) && glyphs.iter().any(|name| **name == *glyph))
 }
 
@@ -231,7 +231,7 @@ mod tests {
     /// The line under the last export goes for a glyph that has a row, and for no other.
     #[test]
     fn a_warning_that_a_row_says_already_is_not_told_twice() {
-        let line = |glyph: &str| format!("glyph `{glyph}` folds between its drawings: path 1 begins at another node");
+        let line = |glyph: &str| format!("glyph `{glyph}` folds between its masters: path 1 begins at another node");
         let rows = [Arc::from("exclamdown")];
         assert!(told(&line("exclamdown"), &rows) && !told(&line("a"), &rows));
         assert!(!told("glyph `exclamdown`: 1 open path was left out", &rows));

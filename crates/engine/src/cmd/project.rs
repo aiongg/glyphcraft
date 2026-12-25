@@ -104,7 +104,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Edit Instance",
             [],
             None,
-            "{project?: id|path|title, instance: id|name|index, instances?: [id|name|index], changes: {active?, styleName?, weightClass?, widthClass?, axes?, isBold?, isItalic?, linkStyle?, fields?: [{action: \"set\"|\"remove\"|\"setLanguage\"|\"removeLanguage\", key: string, value?: any, language?: string}], customParameters?: [{action: \"add\"|\"set\"|\"remove\", name: string, index?: integer, value?: any, enabled?: bool}]}} change one project instance (instance), or the same change to several at once (instances, instead of instance), as Font Info › Exports changes an export: the property keys are those of font.instance.set, each General field edit is font.info.set, removeField, setLocalizedValue or removeLocalizedValue and each custom parameter edit is font.customParameters.add, set or remove on the instance or instances, in order. All of it is checked before anything changes → {project, changed: [keys], warnings}",
+            "{project?: id|path|title, instance: id|name|index, instances?: [id|name|index], changes: {active?, styleName?, weightClass?, widthClass?, axes?, isBold?, isItalic?, linkStyle?, fields?: [{action: \"set\"|\"remove\"|\"setLanguage\"|\"removeLanguage\", key: string, value?: any, language?: string}], customParameters?: [{action: \"add\"|\"set\"|\"remove\", name: string, index?: integer, value?: any, enabled?: bool}]}} change one project instance (instance), or the same change to several at once (instances, instead of instance), as Font Info › Exports changes an instance: the property keys are those of font.instance.set, each General field edit is font.info.set, removeField, setLocalizedValue or removeLocalizedValue and each custom parameter edit is font.customParameters.add, set or remove on the instance or instances, in order. All of it is checked before anything changes → {project, changed: [keys], warnings}",
             has_project,
             edit_instance
         ),
@@ -113,7 +113,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Edit Project Row",
             [],
             None,
-            "{project?: id|path|title, instances: [id|name|index], row: {kind: 'field'|'param', key: string, occurrence?: integer}, edit: {kind: 'value'|'enabled'|'remove'|'addLanguage'|'removeLanguage'|'changeLanguage', value?, language?, to?, entry?}, dryRun?: bool} one edit of a General field or custom parameter row of the selected project instances, as font.info.editRow makes it on a font's exports (the same edit kinds and value rules) → {project, changed: bool, steps: [{command, params}], warnings: [text]}",
+            "{project?: id|path|title, instances: [id|name|index], row: {kind: 'field'|'param', key: string, occurrence?: integer}, edit: {kind: 'value'|'enabled'|'remove'|'addLanguage'|'removeLanguage'|'changeLanguage', value?, language?, to?, entry?}, dryRun?: bool} one edit of a General field or custom parameter row of the selected project instances, as font.info.editRow makes it on a font's instances (the same edit kinds and value rules) → {project, changed: bool, steps: [{command, params}], warnings: [text]}",
             has_project,
             edit_row
         ),

@@ -791,7 +791,7 @@ fn set_transform(s: &mut Session, v: &Value) -> Result<Value> {
     // The engine places an aligned component again after an edit of the layer: reply with that place. A layer that cannot
     // be aligned is left as the edit made it, and the edit stands.
     if !std::sync::Arc::ptr_eq(&font, &s.doc()?.font) {
-        let placed = align::aligned_placement(s.font()?, &s.glyph_data()?, &t.glyph, &r.layer.id).unwrap_or_default();
+        let placed = align::aligned_placement(s.font()?, &*s.glyph_data()?, &t.glyph, &r.layer.id).unwrap_or_default();
         if let Some(a) = placed.into_iter().find(|a| a.shape == i) {
             transform = a.transform;
         }

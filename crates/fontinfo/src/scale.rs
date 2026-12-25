@@ -102,7 +102,7 @@ pub fn scale_font_reporting(font: &Font, units_per_em: u16) -> Result<(Font, Vec
 
     if !out.instances.is_empty() {
         for (i, inst) in Arc::make_mut(&mut out.instances).iter_mut().enumerate() {
-            let what = if inst.name.is_empty() { format!("export #{i}") } else { format!("export `{}`", inst.name) };
+            let what = if inst.name.is_empty() { format!("instance #{i}") } else { format!("instance `{}`", inst.name) };
             scaler.params(&mut inst.params, &what)?;
         }
     }

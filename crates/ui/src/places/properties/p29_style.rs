@@ -22,7 +22,7 @@ use crate::places::weights::{family, names};
 craft::ui::words! {
     /// The words of the form of a style.
     pub struct StyleWords {
-        style: "glyphcraftStyleForm.style" = "Style";
+        style: "glyphcraftStyleForm.style" = "Instance";
         name: "glyphcraftStyleForm.name" = "Name";
         export: "glyphcraftStyleForm.export" = "Export";
         location: "glyphcraftStyleForm.location" = "Location";
@@ -41,8 +41,8 @@ craft::ui::words! {
         extra_expanded: "glyphcraftStyleForm.extraExpanded" = "ExtraExpanded";
         ultra_expanded: "glyphcraftStyleForm.ultraExpanded" = "UltraExpanded";
         /// The undo steps.
-        rename: "glyphcraftStyleForm.rename" = "Rename Style";
-        move_style: "glyphcraftStyleForm.move" = "Move Style";
+        rename: "glyphcraftStyleForm.rename" = "Rename Instance";
+        move_style: "glyphcraftStyleForm.move" = "Move Instance";
         link: "glyphcraftStyleForm.link" = "Set Bold Style";
         unlink: "glyphcraftStyleForm.unlink" = "Remove Bold Style";
     }

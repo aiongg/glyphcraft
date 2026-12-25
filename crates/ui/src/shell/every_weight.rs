@@ -45,7 +45,7 @@ const LOCKED_PART: &str = "the component is locked";
 craft::ui::words! {
     /// What a dialog says that the switch does not reach.
     pub struct EveryWeightWords {
-        alone: "glyphcraftEveryWeight.alone" = "Changes this weight only";
+        alone: "glyphcraftEveryWeight.alone" = "Changes this master only";
         /// The weights that did not take a change, each with the reason.
         left_out: template "glyphcraftEveryWeight.leftOut" = "Not changed: {list}";
     }

@@ -87,7 +87,7 @@ fn a_change_from_outside_is_told_in_a_line_and_taken_in() {
         change(&path, "o", 1234);
         focus(&mut t);
         assert!(told(&t) && !shows(&t), "{places}");
-        press(&mut t, "Take In");
+        press(&mut t, "Load Changes");
         assert_eq!(width(&t, "o"), 1234.0, "{places}: {}", t.app.status);
         assert!(!told(&t) && !shows(&t), "{places}");
         focus(&mut t);
@@ -147,8 +147,8 @@ fn a_file_written_without_a_command_is_looked_at() {
 /// not told again, though the next save asks.
 #[test]
 fn review_opens_the_list_and_so_does_take_in_over_own_work() {
-    for button in ["Review…", "Take In"] {
-        let (dir, path, mut t) = app(if button == "Take In" { "own" } else { "review" }, true);
+    for button in ["Review…", "Load Changes"] {
+        let (dir, path, mut t) = app(if button == "Load Changes" { "own" } else { "review" }, true);
         set_width(&mut t, "o", 777);
         change(&path, "o", 1234);
         focus(&mut t);
@@ -257,7 +257,7 @@ fn of_two_changed_fonts_the_active_one_is_told_first() {
     focus(&mut t);
     let name = |t: &TestApp| t.app.disk_watch.as_ref().unwrap().shown(&t.app.session).map(|s| s.file.clone());
     assert_eq!(name(&t), Some(second));
-    press(&mut t, "Take In");
+    press(&mut t, "Load Changes");
     assert_eq!(name(&t), Some(path));
     assert!(told(&t));
     let documents: Value = t.ok("engine.execute", json!({"command": "file.changedOnDisk", "params": {}}));

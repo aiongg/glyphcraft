@@ -90,7 +90,7 @@ craft::ui::words! {
         down: "glyphcraftGlyphForm.down" = "Top to bottom";
         down_to_right: "glyphcraftGlyphForm.downToRight" = "Top to bottom, left to right";
         note: "glyphcraftGlyphForm.note" = "Note";
-        add_note: "glyphcraftGlyphForm.addNote" = "Add note";
+        add_note: "glyphcraftGlyphForm.addNote" = "Add Note";
         /// Parts and anchors. `add_anchor` and `delete_anchor` are also undo steps.
         components: "glyphcraftGlyphForm.components" = "Components";
         add_component: "glyphcraftGlyphForm.addComponent" = "Add Component";
@@ -108,11 +108,11 @@ craft::ui::words! {
         right: "glyphcraftGlyphForm.right" = "Right sidebearing";
         /// The glyphs built from this one; `using` is what their list is called in Glyphs.
         used_in: "glyphcraftGlyphForm.usedIn" = "Used in";
-        using: template "glyphcraftGlyphForm.using" = "Using {glyph}";
+        using: template "glyphcraftGlyphForm.using" = "Glyphs using {glyph}";
         in_grid: "glyphcraftGlyphForm.inGrid" = "Show in Grid";
         similar: "glyphcraftGlyphForm.similar" = "Similar glyphs";
         /// What the glyphs are similar in.
-        similar_in: "glyphcraftGlyphForm.similarIn" = "Similar in";
+        similar_in: "glyphcraftGlyphForm.similarIn" = "Similar by";
         same_left: "glyphcraftGlyphForm.sameLeft" = "Same left side";
         same_right: "glyphcraftGlyphForm.sameRight" = "Same right side";
         same_width: "glyphcraftGlyphForm.sameWidth" = "Same width";
