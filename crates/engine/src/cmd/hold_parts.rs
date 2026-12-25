@@ -3,12 +3,13 @@
 //!
 //! A left sidebearing moves the outline of its glyph. A component placed by hand stands at a stored position, so its shape
 //! moves along, away from what is drawn beside it: the arch of an `h` leaves its stem when `n` gets more room. Moving the
-//! component back by as much leaves the drawing as it was. A layer aligned automatically is laid out anew instead, so its
-//! drawing moves with its base, and so do the shapes made of it.
+//! component back by as much leaves the drawing as it was. A component aligned automatically is laid out anew instead, so
+//! its drawing moves with its base, and so do the shapes made of a glyph that begins with it.
 
 use std::collections::HashSet;
 
-use glyphcraft_components::align::aligned_components;
+use glyphcraft_components::align::{aligned_components, kept_in_place};
+use glyphcraft_components::propagate::AnchorCache;
 use glyphcraft_model::{Font, Layer, MAX_COORDINATE, Shape, Transform};
 use glyphcraft_spacing::{derives_metrics, layer_location};
 
@@ -41,7 +42,7 @@ pub(super) fn hold_parts(font: &mut Font, moved: &str, layer: &str, dx: f64) -> 
     Ok(())
 }
 
-/// The components on `layer` that are not aligned and whose shape moves with the outline of `moved`, by glyph and place
+/// The components on `layer` that alignment leaves in their place and whose shape moves with the outline of `moved`, by glyph and place
 /// among its shapes: those of `moved`, and those of a glyph that alignment lays out from it.
 fn placed_by_hand(font: &Font, moved: &str, layer: &str) -> Vec<(String, String, Vec<usize>)> {
     // Master layers share their ids from glyph to glyph; an intermediate layer is another's by the place it stands at.
@@ -65,6 +66,7 @@ fn placed_by_hand(font: &Font, moved: &str, layer: &str) -> Vec<(String, String,
         .filter(|(_, l)| l.shapes.iter().any(|s| matches!(s, Shape::Component(_))))
         .collect();
     let mut out = Vec::new();
+    let mut cache = AnchorCache::new();
     let mut seen: HashSet<&str> = HashSet::from([moved]);
     let mut queue = vec![moved];
     while let Some(base) = queue.pop() {
@@ -82,10 +84,13 @@ fn placed_by_hand(font: &Font, moved: &str, layer: &str) -> Vec<(String, String,
                 if leads && seen.insert(glyph.name.as_str()) {
                     queue.push(glyph.name.as_str());
                 }
-                continue;
             }
-            let aligned: HashSet<usize> = aligned_components(font, l).into_iter().map(|(i, _)| i).collect();
-            let free: Vec<usize> = uses.into_iter().filter(|i| !aligned.contains(i)).collect();
+            // A layer that cannot be laid out keeps every place; only what is not aligned is known to be placed by hand.
+            let kept = kept_in_place(font, glyph, l, &mut cache).unwrap_or_else(|_| {
+                let aligned: HashSet<usize> = aligned_components(font, l).into_iter().map(|(i, _)| i).collect();
+                (0..l.shapes.len()).filter(|i| !aligned.contains(i)).collect()
+            });
+            let free: Vec<usize> = uses.into_iter().filter(|i| kept.contains(i)).collect();
             if !free.is_empty() {
                 out.push((glyph.name.clone(), l.id.clone(), free));
             }

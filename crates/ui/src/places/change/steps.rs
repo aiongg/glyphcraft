@@ -1,7 +1,7 @@
 //! The steps of a recipe: what each does, its numbers, and the commands it becomes.
 
-use glyphcraft_engine::components::align::is_aligned;
 use glyphcraft_model::{Font, Layer};
+use glyphcraft_spacing::derives_metrics;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -260,7 +260,7 @@ impl Step {
         match (self.kind, self.way) {
             (Kind::Thickness, Way::Percent) if stem.is_none() => without_paths(layer).or(Some(Why::NoStem)),
             (Kind::Size, Way::Keep | Way::Thinner) if stem.is_none() && without_paths(layer).is_none() => Some(Why::NoStem),
-            (Kind::OneWidth, _) if is_aligned(font, layer) => Some(Why::Aligned),
+            (Kind::OneWidth, _) if derives_metrics(font, layer) => Some(Why::Aligned),
             (kind, _) => {
                 let outlines = matches!(
                     kind,
@@ -361,7 +361,7 @@ pub fn commands(step: &Step, font: &Font, glyphs: &[String], stems: &mut Stems) 
                 // Automatic alignment gives a letter made of parts its width.
                 let free = |name: &&String| {
                     let layer = font.glyph(name).and_then(|g| g.layer(layer));
-                    layer.is_some_and(|l| !is_aligned(font, l))
+                    layer.is_some_and(|l| !derives_metrics(font, l))
                 };
                 let own: Vec<&String> = glyphs.iter().filter(free).collect();
                 if !own.is_empty() {

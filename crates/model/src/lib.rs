@@ -13,6 +13,7 @@
 #![forbid(unsafe_code)]
 
 mod address;
+pub mod aligned_row;
 pub mod alternates;
 pub mod attach;
 pub mod axes;

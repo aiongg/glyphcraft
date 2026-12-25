@@ -134,7 +134,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Enable Automatic Alignment",
             [],
             None,
-            "{glyph: name, layer?: id, components?: [index] (default every component of the layer)} aligns the components again and places them: decided by the layer on a layer of components only, forced on a layer that has paths. A locked component whose alignment is off is refused (unlock it first), and so is a font whose Disable Automatic Alignment setting is on → {glyph, layer, components: [index]}",
+            "{glyph: name, layer?: id, components?: [index] (default every component of the layer)} aligns the components again and places them: decided by the layer on a layer of aligned components only, forced on a layer that has paths or another component placed by hand. A locked component whose alignment is off is refused (unlock it first), and so is a font whose Disable Automatic Alignment setting is on → {glyph, layer, components: [index]}",
             has_doc,
             enable_alignment
         )
@@ -1022,10 +1022,15 @@ fn set_flags(s: &mut Session, v: &Value, id: &'static str, label: &str, flag: Fl
             return Err(p.bad(format!("component {i} is locked: unlock it to align it")));
         }
     }
-    // Enabling aligns the component whatever the layer holds: a path on the layer, or a drawn
-    // shape kept as read, turns the layer's own rule off, so the component is forced there.
-    let has_paths = r.layer.shapes.iter().any(|s| matches!(s, Shape::Path(_) | Shape::Raw(_)));
-    let enabled = if has_paths { Alignment::Forced } else { Alignment::Default };
+    // Enabling aligns the component whatever the layer holds: a path on the layer, a drawn shape
+    // kept as read, or another component left placed by hand turns the layer's own rule off, so the
+    // component is forced there.
+    let forced = r.layer.shapes.iter().enumerate().any(|(i, s)| match s {
+        Shape::Path(_) | Shape::Raw(_) => true,
+        Shape::Component(c) => c.info.alignment == Alignment::Disabled && !list.contains(&i) && !align::is_painted_pixel(c),
+        Shape::Image(_) => false,
+    });
+    let enabled = if forced { Alignment::Forced } else { Alignment::Default };
     let layer_id = r.layer.id.clone();
     s.edit(label, |f| {
         t.edit_layer(f, |layer| {

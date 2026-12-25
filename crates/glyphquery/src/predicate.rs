@@ -25,6 +25,7 @@ use std::fmt;
 use glyphcraft_cff::BoundsPen;
 use glyphcraft_geom::{PathSeg, Point};
 use glyphcraft_glyphdata::is_blank;
+use glyphcraft_model::aligned_row::derives_width;
 use glyphcraft_model::{Alignment, Font, Glyph, GlyphProps, Layer, Shape};
 
 use regex::{Regex, RegexBuilder};
@@ -839,13 +840,9 @@ fn flag(f: Flag, g: &Glyph, font: &Font) -> bool {
         Flag::Locked => g.info.locked,
         Flag::HasAlignedWidth => {
             let mut masters = g.layers.iter().filter(|l| l.is_master_layer()).peekable();
-            masters.peek().is_some() && masters.all(|l| layer_aligned(font, l) && !layer_has_paths(l))
+            masters.peek().is_some() && masters.all(|l| derives_width(font, l))
         }
     }
-}
-
-fn layer_has_paths(layer: &Layer) -> bool {
-    layer.shapes.iter().any(|s| matches!(s, Shape::Path(_) | Shape::Raw(_)))
 }
 
 /// The characters `glyph` stands for: its first code point, else the code points the glyph data
