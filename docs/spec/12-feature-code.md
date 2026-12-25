@@ -53,7 +53,7 @@ exports right. The font's stored code stays as it is, and the Features tab shows
 code; one in automatic code that differs from the stored code has no place, and its message starts with the entry's name.
 `crates/compile/src/automatic.rs` keeps the last code written and says what it goes by.
 
-A question of the window never writes automatic code, and neither does the check of an edited rule (§ 14). After an edit that may change it (an added anchor, component or
+A question of the window never writes automatic code, and the check of an edited rule only before it refuses one (§ 14). After an edit that may change it (an added anchor, component or
 kerning pair, a drawing the code goes by) the last compile still counts, and the window compiles again once the document
 stands still. It does so too after any other change that the last compile no longer describes, such as a renamed glyph.
 
@@ -974,11 +974,14 @@ Each command changes one stretch of one entry, one undo step; every other byte s
   quotes the compiler. Where the stored code has errors already, only one in the rule itself does,
   so that broken code can be mended. Warnings about the rule come back in
   `warnings`, for example that another rule for the same letter loses its effect. An entry that is
-  turned off is compiled for the check as if it were on. The check writes no automatic code: the
-  automatic entries that the edit leaves alone are compiled as an export wrote them last for the
-  font, where that is kept, else as they are stored. An error in them refuses nothing and hides no
-  error of the other entries: the code is compiled again without the lines it is in, at most three
-  times. The compile after the edit reports what is wrong in them.
+  turned off is compiled for the check as if it were on. An edit that is taken needs no automatic
+  code written: the automatic entries that the edit leaves alone are compiled as an export wrote them
+  last for the font, where that is kept, else as they are stored. An error in them refuses nothing:
+  the code is compiled again without the lines it is in, at most three times, so that it hides no
+  error of the other entries. The compile after the edit reports what is wrong in them. Before an edit
+  is refused, the code is compiled with the automatic entries written anew, as an export builds it,
+  and only an error found there refuses it: a class of an earlier state of the font may be shorter
+  than the one it gets.
 - **Generated code** is refused with the reason: Update would write it anew. `takeOver` makes the
   entry one written by hand in the same undo step.
 
