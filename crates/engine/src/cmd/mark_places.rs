@@ -11,6 +11,7 @@
 //! ([`super::mark_decision`]). A letter with which that is not so is left as it was.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use glyphcraft_components::compose;
 use glyphcraft_model::glyphdata::GlyphData;
@@ -171,6 +172,14 @@ impl<'a> Look<'a> {
         out
     }
 
+    /// The ids of the masters for which each part of `letter` has a layer. Without a layer of its own there, the letter lacks
+    /// the mark as on an empty one; for the other masters it needs none.
+    pub fn masters_of(&self, letter: &Letter) -> impl Iterator<Item = &'a str> + use<'a> {
+        let font: &'a Font = self.font;
+        let parts: Vec<Option<&'a Arc<Glyph>>> = letter.parts.iter().map(|part| font.glyph(part)).collect();
+        font.masters.iter().map(|m| m.id.as_str()).filter(move |id| parts.iter().all(|part| part.is_some_and(|g| g.layer(id).is_some())))
+    }
+
     pub fn state(&self, letter: &Letter, layer: &Layer) -> State {
         if layer.shapes.is_empty() {
             return State::Empty;
@@ -193,7 +202,7 @@ impl<'a> Look<'a> {
         let states: Vec<(State, &Layer)> =
             glyph.map(|g| g.layers.iter().filter(|l| l.is_source_layer()).map(|l| (self.state(letter, l), l)).collect()).unwrap_or_default();
         let all = |state: State| states.iter().all(|(s, _)| *s == state);
-        let everywhere = glyph.is_some_and(|g| has_every_master(self.font, g));
+        let everywhere = self.masters_of(letter).all(|master| glyph.is_some_and(|g| g.layer(master).is_some()));
         if everywhere && !states.is_empty() && all(State::Has) {
             return Group::Has;
         }
@@ -220,11 +229,6 @@ impl<'a> Look<'a> {
         }
         if all(State::Empty) { Group::Missing } else { Group::Lacks }
     }
-}
-
-/// Whether `glyph` has a layer for each master of `font`. Where it has none, it lacks the mark as on an empty one.
-pub(super) fn has_every_master(font: &Font, glyph: &Glyph) -> bool {
-    font.masters.iter().all(|master| glyph.layer(&master.id).is_some())
 }
 
 /// The character of a glyph: its code point in the font, else the one the database gives its name without the suffix.

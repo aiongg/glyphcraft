@@ -29,7 +29,7 @@ use super::bitmap_region::reference_composites;
 use super::glyph_set::fresh_glyph;
 use super::holds::{Change, layer_name, lost_hold};
 use super::mark_giving::{Giving, ROUNDING, aligning, apart, glyph_of, goes_under_another, placing};
-use super::mark_places::{Letter, Look, State, has_every_master};
+use super::mark_places::{Letter, Look, State};
 use crate::{EngineError, Result, work};
 
 /// What became of the letters, in the order they were named.
@@ -157,9 +157,7 @@ impl<'l> Decision<'l> {
                 work::check()?;
                 let (Some(was), Some(now)) = (start.glyph(&name), result.glyph(&name)) else { continue };
                 let layers: HashSet<String> = differing(was, now).map(|(was, ..)| was.id.clone()).collect();
-                // What a letter loses in itself is judged with its mark on it.
-                let named = || self.letters.iter().any(|w| w.letter.name == name);
-                if !layers.is_empty() || !named() && lost_hold(&Change::Marks(&no_marks), start, &result, &name).map_err(internal)?.is_some() {
+                if !layers.is_empty() || lost_hold(&Change::Marks(&no_marks), start, &result, &name).map_err(internal)?.is_some() {
                     let of = built_of(start, &name, &|part| given.iter().any(|g| g == part));
                     self.moved.insert(name, Moved { layers, of });
                 }
@@ -247,7 +245,7 @@ impl<'l> Decision<'l> {
             let was = start.glyph(&letter.name);
             // The parts of a letter that is one itself have their anchors in `font`.
             let old = match font.glyph(&letter.name) {
-                Some(glyph) => with_every_master(&font, glyph),
+                Some(glyph) => with_layers_for(glyph, look.masters_of(letter)),
                 None => {
                     let code: Vec<u32> = letter.code.filter(|c| taken.insert(*c)).into_iter().collect();
                     fresh_glyph(&font, look.data, &letter.name, &code)
@@ -277,6 +275,9 @@ impl<'l> Decision<'l> {
     fn put_on(&self, font: &Font, on: &Font, letter: &'l Letter, old: &Glyph) -> std::result::Result<(Giving<'l>, Glyph), String> {
         let mut giving = Giving::new(self.look, font, letter)?;
         let mut glyph = old.clone();
+        if !glyph.layers.iter().any(Layer::is_source_layer) {
+            return Err("there is no master for which each of its parts has a layer".to_string());
+        }
         for layer in glyph.layers.iter_mut().filter(|l| l.is_source_layer()) {
             giving.fill(font, on, old, layer)?;
         }
@@ -366,18 +367,19 @@ impl<'l> Decision<'l> {
                 Ok(Some(aligned)) => difference(old, &aligned).is_none(),
                 Err(_) => false,
             };
-            let may_move = || -> Result<bool> {
-                let held: HashSet<usize> = held_by(start, was, old).unwrap_or_default().iter().map(|h| h.shape).collect();
-                let free: Vec<usize> = d.parts.iter().copied().filter(|part| !held.contains(part)).collect();
-                if free.is_empty() || !is_new {
-                    return Ok(free.is_empty());
-                }
-                let holds = held_by(result, now, new).map_err(internal)?;
-                let on_another = |part: &usize| holds.iter().any(|h| h.shape == *part && !comes_from_empty(result, new, h, empty));
-                Ok(!free.iter().any(on_another) && placed_among(start, was, old, &free, &mut AnchorCache::new()).is_empty())
-            };
-            if d.shapes || !is_new && (d.width || d.anchors) || !stood() || !may_move()? {
+            if d.shapes || !stood() {
                 return Ok(Some((new, d)));
+            }
+            let held: HashSet<usize> = held_by(start, was, old).unwrap_or_default().iter().map(|h| h.shape).collect();
+            let mut parts: Vec<usize> = d.parts.iter().copied().filter(|part| !held.contains(part)).collect();
+            if is_new && !parts.is_empty() {
+                let holds = held_by(result, now, new).map_err(internal)?;
+                let by_hand = placed_among(start, was, old, &parts, &mut AnchorCache::new());
+                let on_another = |part: &usize| holds.iter().any(|h| h.shape == *part && !comes_from_empty(result, new, h, empty));
+                parts.retain(|part| by_hand.contains(part) || on_another(part));
+            }
+            if !parts.is_empty() || !is_new && (d.width || d.anchors) {
+                return Ok(Some((new, Difference { parts, ..d })));
             }
         }
         Ok(None)
@@ -394,7 +396,8 @@ impl<'l> Decision<'l> {
                 continue;
             }
             let has = |glyph: &Glyph| {
-                has_every_master(result, glyph)
+                self.look.masters_of(letter).all(|master| glyph.layer(master).is_some())
+                    && glyph.layers.iter().any(Layer::is_source_layer)
                     && glyph.layers.iter().filter(|l| l.is_source_layer()).all(|l| self.look.state(letter, l) == State::Has)
             };
             if !result.glyph(&letter.name).is_some_and(|g| has(g)) {
@@ -483,12 +486,12 @@ fn reached(was: &Font, now: &Font) -> Vec<String> {
     out
 }
 
-/// `glyph` with a layer for each master of `font` that it has none for: it holds nothing there.
-fn with_every_master(font: &Font, glyph: &Glyph) -> Glyph {
+/// `glyph` with a layer for each of `masters` that it has none for: it holds nothing there.
+fn with_layers_for<'a>(glyph: &Glyph, masters: impl Iterator<Item = &'a str>) -> Glyph {
     let mut out = glyph.clone();
-    for master in font.masters.iter() {
-        if out.layer(&master.id).is_none() {
-            out.layers.push(Layer::new(master.id.as_str(), 0.0));
+    for master in masters {
+        if out.layer(master).is_none() {
+            out.layers.push(Layer::new(master, 0.0));
         }
     }
     out
