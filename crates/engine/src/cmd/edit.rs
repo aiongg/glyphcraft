@@ -131,6 +131,7 @@ fn travel(doc: &mut DocState, n: usize, redoing: bool, renamed: &mut GlyphRename
             path: doc.path.clone(),
             revision: doc.revision,
             renames: step.renames,
+            one_edit: step.one_edit,
             includes,
             approx_bytes,
         };

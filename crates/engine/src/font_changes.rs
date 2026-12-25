@@ -42,6 +42,9 @@ pub struct FontChange {
     pub after: Arc<Font>,
     /// The glyphs with another name in `after`. One that is in neither list of names was removed or is new.
     pub renames: Arc<[Renamed]>,
+    /// One edit made it, or it is the undo or redo of a step one edit made. An entry of a list that has another value then is
+    /// the same entry. After several edits, and whenever it is not known, it can have been removed and another one added.
+    pub one_edit: bool,
     /// What happened to the undo steps, oldest first; none for a preview.
     pub steps: Vec<StepChange>,
     pub kind: ChangeKind,
@@ -51,14 +54,30 @@ impl FontChange {
     /// `doc` has a new font, made of `before` with `renames`. `steps`: the place of the last thing that had happened to its
     /// steps before that ([`DocState::last_step_change`]).
     pub(crate) fn made(doc: &DocState, before: Arc<Font>, renames: Arc<[Renamed]>, steps: u64) -> FontChange {
-        let steps = doc.step_changes(steps).iter().map(|(_, change)| *change).collect();
-        FontChange { document: doc.id, before, after: Arc::clone(&doc.font), renames, steps, kind: ChangeKind::Edit }
+        let steps: Vec<StepChange> = doc.step_changes(steps).iter().map(|(_, change)| *change).collect();
+        let one_edit = match steps.as_slice() {
+            [StepChange::Made(step) | StepChange::Undone(step) | StepChange::Redone(step)] => {
+                // The step the change is about is the last one of its list.
+                let newest = [doc.history.undo.last(), doc.history.redo.last()];
+                newest.into_iter().flatten().any(|entry| entry.step == *step && entry.one_edit)
+            }
+            _ => false,
+        };
+        FontChange { document: doc.id, before, after: Arc::clone(&doc.font), renames, one_edit, steps, kind: ChangeKind::Edit }
     }
 
     /// The interaction on `doc` ended, and it has the font again that it had at the beginning.
     pub(crate) fn cancelled(doc: &DocState) -> FontChange {
         let font = || Arc::clone(&doc.font);
-        FontChange { document: doc.id, before: font(), after: font(), renames: Arc::default(), steps: Vec::new(), kind: ChangeKind::Cancel }
+        FontChange {
+            document: doc.id,
+            before: font(),
+            after: font(),
+            renames: Arc::default(),
+            one_edit: false,
+            steps: Vec::new(),
+            kind: ChangeKind::Cancel,
+        }
     }
 }
 
@@ -87,6 +106,7 @@ impl Changes {
                 last.after = change.after;
                 last.renames = renames.pairs();
                 last.steps.extend(change.steps);
+                last.one_edit = false;
                 last.kind = ChangeKind::Edit;
                 return;
             }

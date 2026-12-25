@@ -333,7 +333,17 @@ fn push_numbered(
 ) -> Option<String> {
     let approx_bytes = unshared_bytes(&before, &doc.font).saturating_add(glyph_renames::approx_bytes(&renames));
     let includes = include_files::IncludeTexts::default();
-    doc.history.undo.push(HistoryEntry { step, label, font: before, path: doc.path.clone(), revision, renames, includes, approx_bytes });
+    doc.history.undo.push(HistoryEntry {
+        step,
+        label,
+        font: before,
+        path: doc.path.clone(),
+        revision,
+        renames,
+        one_edit: false,
+        includes,
+        approx_bytes,
+    });
     doc.steps.note(StepChange::Made(step));
     if doc.history.undo.len() > UNDO_LIMIT {
         let extra = doc.history.undo.len() - UNDO_LIMIT;
@@ -444,6 +454,9 @@ pub struct HistoryEntry {
     pub revision: u64,
     /// The glyphs the step renamed, the name before the change first, in the undo and in the redo list alike.
     pub renames: Arc<[Renamed]>,
+    /// One edit made it. A step can hold any number of them ([`Session::one_step`]), and one that takes the place of the whole
+    /// font counts as many.
+    pub one_edit: bool,
     /// The included files the step changed, as they were while `font` was current.
     pub includes: include_files::IncludeTexts,
     /// The bytes this step holds that the font which replaced it does not share ([`unshared_bytes`]), its renames' and
@@ -458,6 +471,13 @@ pub struct History {
 }
 
 impl History {
+    /// Says of the newest undo step whether one edit made it.
+    fn newest_is_one_edit(&mut self, one_edit: bool) {
+        if let Some(step) = self.undo.last_mut() {
+            step.one_edit = one_edit;
+        }
+    }
+
     /// The bytes all undo and redo steps are counted to hold.
     pub fn approx_bytes(&self) -> usize {
         self.undo.iter().chain(&self.redo).fold(0usize, |sum, e| sum.saturating_add(e.approx_bytes))
@@ -786,6 +806,8 @@ struct Interaction {
     last: Option<(String, Value)>,
     /// The glyphs that preview renamed.
     renames: Arc<[Renamed]>,
+    /// That preview made one edit.
+    one_edit: bool,
     /// That preview named another document or project than the active one.
     elsewhere: bool,
 }
@@ -805,6 +827,8 @@ pub(crate) struct BatchDoc {
     pub(crate) revision: u64,
     /// The glyphs the batch renamed in it so far.
     pub(crate) renames: GlyphRenames,
+    /// The batch made one edit of it so far ([`HistoryEntry::one_edit`]).
+    pub(crate) one_edit: bool,
     /// The included files the batch changed in it so far, as they were before.
     pub(crate) includes: include_files::IncludeTexts,
 }
@@ -813,8 +837,14 @@ impl Batch {
     /// Records a change of document `doc`, whose font was `font` at `revision`, that renamed `renames`.
     fn changed(&mut self, doc: u64, font: Arc<Font>, revision: u64, renames: &[Renamed]) {
         match self.before.iter_mut().find(|b| b.doc == doc) {
-            Some(b) => b.renames.add(renames),
-            None => self.before.push(BatchDoc { doc, font, revision, renames: GlyphRenames::of(renames), includes: Default::default() }),
+            Some(b) => {
+                b.renames.add(renames);
+                b.one_edit = false;
+            }
+            None => {
+                let renames = GlyphRenames::of(renames);
+                self.before.push(BatchDoc { doc, font, revision, renames, one_edit: true, includes: Default::default() });
+            }
         }
     }
 }
@@ -1013,6 +1043,7 @@ impl Session {
             None => {
                 let renames = GlyphRenames::of(&renames).pairs();
                 let dropped = push_undo(doc, label.into(), Arc::clone(&before), revision, Arc::clone(&renames), budget);
+                doc.history.newest_is_one_edit(true);
                 if alone {
                     self.font_changes.note(FontChange::made(doc, before, renames, steps));
                 }
@@ -1022,6 +1053,19 @@ impl Session {
             }
         }
         Ok(out)
+    }
+
+    /// The edit just made took the place of the whole font: what stands in one of its lists now need not be what stood there.
+    pub(crate) fn replaced_the_font(&mut self) {
+        let Some(id) = self.active().map(|doc| doc.id) else { return };
+        match &mut self.batch {
+            Some(batch) => batch.before.iter_mut().filter(|b| b.doc == id).for_each(|b| b.one_edit = false),
+            None => {
+                if let Ok(doc) = self.doc_mut() {
+                    doc.history.newest_is_one_edit(false);
+                }
+            }
+        }
     }
 
     /// The active document's newest undo step, when it is the last thing that happened: no batch is running and no
@@ -1106,6 +1150,7 @@ impl Session {
         doc.history.undo.truncate(keep);
         if let Some(step) = doc.history.undo.last_mut() {
             step.renames = renames.pairs();
+            step.one_edit = false;
             step.includes = includes;
             doc.steps.note(StepChange::FoldedInto(step.step));
         }
@@ -1140,6 +1185,7 @@ impl Session {
                     }
                     let (steps, renames) = (doc.last_step_change(), b.renames.pairs());
                     let dropped = push_undo(doc, batch.label.clone(), Arc::clone(&b.font), b.revision, Arc::clone(&renames), budget);
+                    doc.history.newest_is_one_edit(b.one_edit);
                     include_files::note(doc, b.includes);
                     if self.depth == 0 {
                         self.font_changes.note(FontChange::made(doc, b.font, renames, steps));
@@ -1709,6 +1755,7 @@ impl Session {
             revision: doc.revision,
             last: None,
             renames: Arc::default(),
+            one_edit: false,
             elsewhere: false,
         });
         self.events.interaction("begun", label, id, serde_json::Map::new());
@@ -1773,7 +1820,7 @@ impl Session {
                 Ok(())
             }
         });
-        let renames = self.batch.take().and_then(|b| b.before.into_iter().find(|b| b.doc == doc_id)).map(|b| b.renames.pairs());
+        let made = self.batch.take().and_then(|b| b.before.into_iter().find(|b| b.doc == doc_id));
         let doc = self.docs.get_mut(i).ok_or(EngineError::NoDocument)?;
         if let Some(it) = &mut self.interaction {
             it.furthest.go_on_from(doc.ids);
@@ -1782,14 +1829,23 @@ impl Session {
             Ok(value) => {
                 doc.revision = if Arc::ptr_eq(&doc.font, &shown) { shown_revision } else { next_revision() };
                 let changed = changes::between(&before, &doc.font);
-                let renames = renames.unwrap_or_default();
+                let (renames, one_edit) = made.map(|made| (made.renames.pairs(), made.one_edit)).unwrap_or_default();
                 if let Some(it) = &mut self.interaction {
                     it.last = Some((id.to_string(), params.clone()));
                     it.renames = Arc::clone(&renames);
+                    it.one_edit = one_edit;
                     it.elsewhere = self.elsewhere;
                 }
                 let after = Arc::clone(&doc.font);
-                self.font_changes.note(FontChange { document: doc_id, before, after, renames, steps: Vec::new(), kind: ChangeKind::Preview });
+                self.font_changes.note(FontChange {
+                    document: doc_id,
+                    before,
+                    after,
+                    renames,
+                    one_edit,
+                    steps: Vec::new(),
+                    kind: ChangeKind::Preview,
+                });
                 let mut fields = serde_json::Map::new();
                 fields.insert("command".into(), json!(id));
                 fields.insert("changes".into(), changed.to_json());
@@ -1876,6 +1932,7 @@ impl Session {
         let step = if later { undo_steps::next_number() } else { it.step };
         let steps = doc.last_step_change();
         let dropped = push_numbered(doc, step, it.label, Arc::clone(&it.before), it.revision, Arc::clone(&it.renames), budget);
+        doc.history.newest_is_one_edit(it.one_edit);
         self.font_changes.note(FontChange { kind: ChangeKind::Commit, ..FontChange::made(doc, it.before, it.renames, steps) });
         if let Some(dropped) = dropped {
             self.note_dropped(dropped);
