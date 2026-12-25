@@ -73,6 +73,13 @@ _Updated: 2026-12-23: the UI packages (UI.1 to UI.12 and UI.14) and plan36 round
   work it out. A save after one
   edit writes the glyph's files. The choices are guesses in the rows `open.appliesNamingScheme` and
   `open.alignsCompositeMetrics`.
+- **What automatic alignment places (ALIGN.2): built, not compared with the reference app.** Alignment that is left to the layer
+  covers letters and numbers. A component of punctuation, a mark or a symbol that hangs on no anchor counts as placed by hand
+  (`Kind` in `crates/components/src/align.rs`, `components.autoAlignMixed`), so an edit of `period` leaves `colon` alone; Enable
+  Automatic Alignment on it stores a forced alignment, which places every category. A component alone on its layer gives the width
+  and keeps its height. The rule was measured on about 60 public sources; `corpus_alignment` compares our places with theirs.
+  - Open: the reference app counts the kerning between bases that stand side by side, and ours leaves it out
+    (`components.multipleBasesSetSideBySide`). Glyph data loaded by a command aligns nothing again until the next edit.
 - **The window (UI.1 to UI.14, on craft-libs 8f2543c): the technical base for a redesign.** The owner wants a design pass
   over the whole window before outside users see it. What was built is in `ROADMAP.md`, Shipped so far.
   - Rules the code keeps: a dialog closes with Escape, its × and its cancel button (module doc of
