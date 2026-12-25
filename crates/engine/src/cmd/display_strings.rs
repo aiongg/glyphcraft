@@ -60,7 +60,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "{tabs?: [id] (default: every tab with a text, ids that are whole numbers first and by value, then the others by name)} replace the active document's display strings with the texts of these tabs, one string per tab in the order given; a tab without a text is refused. It is document state the file keeps, not an undo step, and an unmodified document stays unmodified. When the Write DisplayStrings parameter is off, the document is left with no display strings → {strings: [string], changed: bool, written: bool}",
             has_doc,
             store_strings
-        ),
+        ).on_showing_tab(no_tabs),
     ]
 }
 
@@ -134,10 +134,19 @@ pub(super) fn open_tabs(s: &mut Session) -> Result<OpenedTabs> {
     Ok((tabs, warnings))
 }
 
+/// Whether the parameters leave out which tabs are meant ([`CommandSpec::showing_tab`]).
+fn no_tabs(params: &Value) -> bool {
+    params.get("tabs").is_none_or(Value::is_null)
+}
+
 fn store_strings(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("editView.storeDisplayStrings", v)?;
     let tabs = match p.opt_array("tabs")? {
-        None => s.text_tabs(),
+        None => {
+            // A window has the texts of its tabs itself.
+            s.shown_tab("editView.storeDisplayStrings")?;
+            s.text_tabs()
+        }
         Some(list) if list.len() > MAX_TEXT_SESSIONS => return Err(p.bad(format!("`tabs` holds at most {MAX_TEXT_SESSIONS} ids"))),
         Some(list) => list.iter().map(|id| tab_id(&p, "tabs", id)).collect::<Result<Vec<String>>>()?,
     };

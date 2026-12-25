@@ -7,17 +7,19 @@
 use std::ops::Range;
 
 use craft::ui::runtime::commands::CommandRef;
+use glyphcraft_engine::edit_tabs::{EditTab, PreviewSettings, Shows};
 use glyphcraft_engine::model::{Font, MAX_COORDINATE};
-use glyphcraft_engine::prelude::SessionTextExt;
-use glyphcraft_engine::text_session::{TextSession, WINDOW_TAB, names_window_tab};
+use glyphcraft_engine::text_session::{SampleChoice, TabFeatures, TextSession, WINDOW_TAB, names_window_tab};
 pub(crate) use glyphcraft_engine::text_session::{glyph_item, parse_items as items};
 use glyphcraft_spacing::kerning::{Position, facing, members};
 use glyphcraft_textlayout::Item;
 use serde_json::{Map, Value, json};
 
+use super::features::Features;
 use super::{EditText, TEXT_TOOL};
 use crate::app::GlyphCraftApp;
 use crate::shell::commands::{Module, UiCommand};
+use crate::shell::preview;
 
 pub const MODULE: Module = Module { commands: COMMANDS, run };
 
@@ -186,8 +188,10 @@ fn string<'a>(p: &'a Map<String, Value>, key: &str) -> Result<Option<&'a str>, S
     }
 }
 
-/// The engine's text commands, which the window runs on the live tab's text.
-pub const ENGINE_TEXT: &[&str] = &[
+/// The engine's commands on the tab that shows, when they name none, that the window hands its live tab to
+/// ([`before_engine`]). [`NOT_HERE`] has the others: together they are the commands with
+/// `glyphcraft_engine::CommandSpec::showing_tab`.
+pub const ON_LIVE_TAB: &[&str] = &[
     "editView.insertText",
     "editView.setText",
     "editView.getText",
@@ -201,23 +205,58 @@ pub const ENGINE_TEXT: &[&str] = &[
     "editView.nextVisibleGlyph",
     "editView.setWritingDirection",
     "kerning.setMode",
+    "editView.copyText",
+    "editView.pasteText",
+    "editView.setFeature",
+    "editView.clearTabFeatures",
+    "editView.setTabLocalizedForms",
+    "editView.featureList",
+    "editView.showPairInTab",
+    "editView.setSampleText",
+    "editView.stepSampleText",
+    "editView.layout",
+    "editView.hit",
+    "editView.kerningContext",
+    "preview.editViewLine",
+    "preview.line",
+    "preview.render",
 ];
 
-/// Whether `params` of a command of [`ENGINE_TEXT`] name a tab of the engine's: the command then works on the engine's text of that tab, which
-/// the window does not show, alike by itself and as a step. Else it is on the text of the tab that shows.
-pub fn names_tab(params: &Value) -> bool {
-    params.get("tab").is_some_and(|tab| !tab.is_null()) && !names_window_tab(params)
+/// The engine's commands on the tab that shows, when they name none, that are refused then, and why.
+pub const NOT_HERE: &[(&str, &str)] = &[
+    ("editView.pointer", "the window's canvas takes the pointer itself: send ui.pointer"),
+    ("editView.key", "the window takes the keys itself: send ui.key"),
+    ("editView.storeDisplayStrings", "the window stores the texts of its tabs itself as it saves: send file.save"),
+];
+
+/// The commands of [`ON_LIVE_TAB`] that put a sample string in place of the text.
+const SAMPLES: &[&str] = &["editView.setSampleText", "editView.stepSampleText"];
+
+/// Whether the engine command `id` with `params` works on the tab that shows, because the parameters name none.
+pub fn on_showing_tab(id: &str, params: &Value) -> bool {
+    glyphcraft_engine::find_command(id).and_then(|command| command.showing_tab).is_some_and(|leaves| leaves(params))
 }
 
-/// Refuses a command on a tab of the window's own that it does not reach: a text command takes the one that shows, any
+/// Refuses a command on a tab of the window's own that it does not reach: one of [`ON_LIVE_TAB`] takes the one that shows, any
 /// other command none.
 pub fn check_tab(app: &GlyphCraftApp, id: &str, params: &Value) -> Result<(), String> {
-    let Some(tab) = params.get("tab").and_then(Value::as_str).filter(|_| names_window_tab(params)) else { return Ok(()) };
-    if !ENGINE_TEXT.contains(&id) {
-        return Err(format!("`{id}` does not reach `{tab}`, a tab of the window's own"));
+    let live = ON_LIVE_TAB.contains(&id);
+    let named = params.get("tab").and_then(Value::as_str).filter(|_| names_window_tab(params));
+    if let Some(tab) = named {
+        if !live {
+            return Err(format!("`{id}` does not reach `{tab}`, a tab of the window's own"));
+        }
+        if tab != window_tab(app.view.tabs.live()) {
+            return Err(format!("`{tab}` is not the tab that shows: show it with view.showTab first"));
+        }
+    } else if !on_showing_tab(id, params) {
+        return Ok(());
+    } else if !live {
+        let why = NOT_HERE.iter().find(|(other, _)| *other == id).map_or("the window does not hand that one over", |(_, why)| *why);
+        return Err(format!("`{id}` works on the tab that shows when it names none, and {why}"));
     }
-    if tab != window_tab(app.view.tabs.live()) {
-        return Err(format!("`{tab}` is not the tab that shows: show it with view.showTab first"));
+    if id == "editView.setWritingDirection" && params.get("bidi") == Some(&Value::Bool(true)) {
+        return Err("the window lays each line out in one direction: `bidi` can only be on in a `tab` of the engine's".into());
     }
     Ok(())
 }
@@ -227,44 +266,99 @@ fn window_tab(tab: Option<u64>) -> String {
     format!("{WINDOW_TAB}{}", tab.unwrap_or(0))
 }
 
-/// Before an engine text command that names no tab: the live tab's text, made to show the edited glyph, goes to the
-/// engine under the window's tab id, which `params` gets, and Font View's list goes into a visible-glyph step. Returns
-/// that tab id, for [`after_engine`]. A command that names its own `tab` works on the engine's text of that tab alone.
+/// Whether the engine command `id` may change the text, and is no query.
+fn edits(id: &str) -> bool {
+    glyphcraft_engine::find_command(id).is_some_and(|command| command.journal)
+}
+
+/// Before an engine command of [`ON_LIVE_TAB`] that leaves its tab to the one that shows: the live tab goes to the engine under
+/// the window's tab id, with its text as it shows (`editView.getText` alone gives the text behind a glyph that shows by itself)
+/// and how it draws. One that may change the text makes the text show the edited glyph first, and gets the tab id in `params`,
+/// by which a recording knows it; a visible-glyph step gets Font View's list. Returns the tab id, for [`after_engine`]. A
+/// command that names its own `tab` works on the engine's text of that tab alone.
 pub fn before_engine(app: &mut GlyphCraftApp, id: &str, params: &mut Value) -> Option<String> {
-    if !ENGINE_TEXT.contains(&id) || names_tab(params) {
+    if !ON_LIVE_TAB.contains(&id) || !(on_showing_tab(id, params) || names_window_tab(params)) {
         return None;
     }
-    if id != "editView.getText"
-        && let Ok(font) = app.session.font()
-        && !super::shows_text(font, &app.view)
-    {
+    if edits(id) {
         super::hold_shown_glyph(app);
     }
     let tab = window_tab(app.view.tabs.live());
+    let alone = if id == "editView.getText" { None } else { super::shown_alone(app) };
+    let state = &app.view.text;
+    let sample = state.samples.current.and_then(|index| {
+        let string = crate::dialogs::sample_strings::groups(&app.session).into_iter().flat_map(|group| group.strings).nth(index)?;
+        Some(SampleChoice { index, string })
+    });
+    let session = TextSession {
+        text: alone.unwrap_or_else(|| state.text.clone()),
+        direction: state.direction,
+        kerning: state.kerning,
+        features: TabFeatures {
+            active: state.features.active.clone(),
+            localized: state.features.localized,
+            script: state.features.script.clone(),
+            language: state.features.language.clone(),
+        },
+        sample,
+        ..TextSession::default()
+    };
     let map = params.as_object_mut()?;
-    map.insert("tab".into(), json!(tab));
+    let drawn = drawn(app);
+    app.session.lend_tab(&tab, session, drawn).ok()?;
+    if edits(id) {
+        map.insert("tab".into(), json!(tab));
+    }
     if id.ends_with("VisibleGlyph") && !map.contains_key("listed") {
         let listed: Vec<&str> = app.models.font_view.rows.iter().map(|r| r.name.as_str()).collect();
         map.insert("listed".into(), json!(listed));
     }
-    let state = &app.view.text;
-    let session = TextSession { text: state.text.clone(), direction: state.direction, kerning: state.kerning, ..TextSession::default() };
-    app.session.put_text_session(&tab, session).ok()?;
     Some(tab)
 }
 
-/// After the engine text command `id` ran on the window's tab `tab`: the engine's text comes back to the live tab when
-/// the command succeeded, and the shown glyph follows its current glyph. The engine keeps no copy.
+/// The master, the layers and the previews of the live tab, as the engine keeps those of its own.
+fn drawn(app: &GlyphCraftApp) -> EditTab {
+    let view = &app.view.layers;
+    let layers = view.layers.iter().map(|(glyph, layer)| (glyph.clone(), layer.clone(), view.homes.get(layer).unwrap_or(layer).clone()));
+    let preview = |target| {
+        let (options, shows) = (app.view.preview.options(target), app.view.preview.shows(target));
+        PreviewSettings {
+            shows: match shows {
+                preview::Shows::Master => Shows::Master,
+                preview::Shows::Instance(name) => Shows::Instance(name.clone()),
+                preview::Shows::All => Shows::All,
+                preview::Shows::Location => Shows::Location(app.view.preview.location.clone()),
+            },
+            invert: options.invert,
+            flip: options.flip,
+            blur: options.blur(),
+            offset: options.offset(),
+            always_center: options.always_center,
+        }
+    };
+    let mut tab = EditTab::of_window(view.master.clone(), layers);
+    tab.area = preview(preview::Target::Area);
+    tab.panel = preview(preview::Target::Panel);
+    tab
+}
+
+/// After the engine command `id` ran on the window's tab `tab`: what a command that is no query did to the text comes back to
+/// the live tab when it succeeded, and the shown glyph follows the text's current glyph. The engine keeps no copy.
 pub fn after_engine(app: &mut GlyphCraftApp, id: &str, tab: &str, ok: bool) {
-    let Some(session) = app.session.take_text_session(tab) else { return };
-    if !ok || id == "editView.getText" {
+    let Some(session) = app.session.take_back_tab(tab) else { return };
+    if !ok || !edits(id) {
         return;
     }
     let state = &mut app.view.text;
     state.text = session.text;
     state.direction = session.direction;
     state.kerning = session.kerning;
-    if id == "editView.setText" {
+    let TabFeatures { active, localized, script, language } = session.features;
+    state.features = Features { active, localized, script, language };
+    if SAMPLES.contains(&id) {
+        state.samples.current = session.sample.map(|sample| sample.index);
+    }
+    if id == "editView.setText" || SAMPLES.contains(&id) {
         state.fit_pending = true;
     }
     super::follow(app);

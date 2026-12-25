@@ -136,22 +136,23 @@ pub fn find(id: &str) -> Option<(&'static Module, &'static UiCommand)> {
 }
 
 /// Whether the window runs the command `id` with `params` itself, or takes part in it: its own commands, the engine's that it
-/// runs on state of its own ([`own`]), the text commands on the tab that shows, and whatever names a tab of the window. The engine refuses a batch, macro or
-/// script with such a step (`Session::set_host_steps`): it would run the step on what it keeps for hosts without this
-/// window, and the window would not follow.
+/// runs on state of its own ([`own`]) or answers with it ([`super::getters::completed`]), those on the tab that shows (their
+/// parameters name none), and whatever names a tab of the window. The engine refuses a batch, macro or script with such a
+/// step (`Session::set_host_steps`): it would run the step on what it keeps for hosts without this window, and the window
+/// would not follow.
 pub fn runs_itself(id: &str, params: &Value) -> bool {
     static SHELL: LazyLock<HashSet<&'static str>> =
         LazyLock::new(|| MODULES.iter().flat_map(|module| module.commands).map(|command| command.id).collect());
     if glyphcraft_engine::text_session::names_window_tab(params) {
         return true;
     }
-    if crate::canvas::text::commands::ENGINE_TEXT.contains(&id) {
-        return !crate::canvas::text::commands::names_tab(params);
+    if glyphcraft_engine::find_command(id).is_some_and(|command| command.showing_tab.is_some()) {
+        return crate::canvas::text::commands::on_showing_tab(id, params);
     }
     // The engine runs these though they stand among the window's; the window reads what they changed.
     let engines = || glyphcraft_engine::view_state::switch_key(id).is_some() || super::settings::ENGINE_SAMPLE_STRINGS.contains(&id);
-    // The window's tabs stand in the reply to `tabs.list`.
-    matches!(id, crate::dialogs::form::OPEN | "tabs.list")
+    id == crate::dialogs::form::OPEN
+        || super::getters::completed(id).is_some()
         || own(id).is_some()
         || id.starts_with(catalog::TOOL_PREFIX) && catalog::kind(id) != Kind::Engine
         || SHELL.contains(id) && !engines()
@@ -202,8 +203,8 @@ pub fn own(id: &str) -> Option<Handler> {
 
 /// Runs the shell command `command`.
 pub fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
-    // The text commands the edit view ran as shell commands are the engine's now; they run on the live tab's text.
-    if crate::canvas::text::commands::ENGINE_TEXT.contains(&command.id.as_str()) {
+    // The engine's, on the live tab.
+    if crate::canvas::text::commands::ON_LIVE_TAB.contains(&command.id.as_str()) {
         return app.apply_msg(crate::app::Msg::Run(command.clone()));
     }
     let checked = checked(app, command)?;
@@ -288,12 +289,13 @@ mod tests {
             "tool.draw",
             "dialog.open",
             "tabs.list",
+            "view.getDisplayOptions",
+            "editView.pasteText",
+            "preview.render",
         ] {
             assert!(runs_itself(id, &json!({})), "{id}");
         }
-        for id in
-            ["glyph.newGlyph", "command.batch", "script.run", "view.showNodes", "view.getDisplayOptions", "settings.setSampleStrings", "no.such"]
-        {
+        for id in ["glyph.newGlyph", "command.batch", "script.run", "view.showNodes", "settings.setSampleStrings", "no.such"] {
             assert!(!runs_itself(id, &json!({})), "{id}");
         }
         for (params, windows) in [
@@ -304,6 +306,14 @@ mod tests {
             (json!({"tab": "window:1"}), true),
         ] {
             assert_eq!(runs_itself("editView.setText", &params), windows, "{params}");
+        }
+        for (params, windows) in [
+            (json!({"text": "A"}), true),
+            (json!({"master": 0}), true),
+            (json!({"text": "A", "master": 0}), false),
+            (json!({"glyphs": ["A"], "instance": 0}), false),
+        ] {
+            assert_eq!(runs_itself("preview.render", &params), windows, "{params}");
         }
     }
 }

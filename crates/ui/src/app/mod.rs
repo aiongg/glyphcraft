@@ -845,10 +845,9 @@ impl GlyphCraftApp {
                 if command.id == "font.features.setCode" {
                     typed::settled(self);
                 }
-                let reply = match command.id.as_str() {
-                    "view.getDisplayOptions" => crate::shell::getters::display_options(self, reply),
-                    "tabs.list" => crate::shell::getters::tabs(self),
-                    _ => reply,
+                let reply = match crate::shell::getters::completed(&command.id) {
+                    Some(complete) => complete(self, reply),
+                    None => reply,
                 };
                 let switched = crate::shell::tabs::follow_document(self);
                 crate::shell::tabs::upkeep::after_command(self, &command.id, &params, &reply, before, switched);
@@ -938,7 +937,7 @@ impl GlyphCraftApp {
                 if let Some(get) = crate::shell::getters::find(&command.id) {
                     return Ok(get(self));
                 }
-                if crate::canvas::text::commands::ENGINE_TEXT.contains(&command.id.as_str()) {
+                if crate::canvas::text::commands::ON_LIVE_TAB.contains(&command.id.as_str()) {
                     return self.apply_now(Msg::Run(command), ask_files, origin);
                 }
                 if crate::shell::switches::is_engines(&command.id) {
