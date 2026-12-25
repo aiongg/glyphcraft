@@ -224,6 +224,20 @@ fn a_language_without_a_catalog_is_the_computers() {
     assert!(names.starts_with(&["Computer".into(), "English".into()]) && names.contains(&"正體中文".into()), "{names:?}");
 }
 
+/// Two sentences have one full stop between them, whatever the language ends a sentence with and also behind a name from right to
+/// left.
+#[test]
+fn a_sentence_is_joined_to_the_next_with_one_full_stop() {
+    use crate::shell::every_master::and_then;
+    let t = tongue("hi", "\t{done}. {more}\t{done}। {more}\n");
+    let joined = |first: &str| crate::app::notices::plain(and_then(&t, first, "Mehr।"));
+    assert_eq!(joined("Fertig"), "Fertig। Mehr।");
+    assert_eq!(joined("Fertig।"), "Fertig। Mehr।");
+    assert_eq!(joined("Fertig."), "Fertig. Mehr।");
+    assert_eq!(joined("\u{2068}שחור.\u{2069}"), "שחור. Mehr।");
+    assert_eq!(and_then(&Tongue::default(), "Cut", "More."), "Cut. More.");
+}
+
 /// Without a face of the system, as in a browser, Chinese and Japanese show only with a face that ships; without one their
 /// rows in Settings are off.
 #[test]
