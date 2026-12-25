@@ -43,7 +43,7 @@ use glyphcraft_geom::{Affine, BezPath, Point};
 
 use glyphcraft_glyphdata::GlyphData;
 
-use crate::master_lists::{SELECTION_FLAGS, Stated};
+use crate::master_lists::{SELECTION_FLAGS, Stated, merged_names, states_records};
 use crate::param_names::{self, ParamKey, STYLE_FLAGS, canonical_params};
 use crate::{AlignmentZone, Font, Glyph, Layer, Master, ModelError, Params, Properties, Shape, SourceFormat, metric, param_flag};
 
@@ -766,7 +766,11 @@ fn is_on(v: &glyphcraft_plist::Value) -> bool {
 /// font's parameter and for the master's, and never clears it (fontc reads the font's only, which
 /// gives the same bit).
 fn overlay(properties: &mut Properties, params: &mut Params, own_properties: &Properties, own_params: &Params, whole: bool) {
-    for p in &own_properties.0 {
+    let records = whole && states_records(own_properties, own_params);
+    if whole {
+        *properties = merged_names(properties, own_properties, records);
+    }
+    for p in own_properties.0.iter().filter(|_| !whole) {
         match properties.0.iter_mut().find(|q| q.key == p.key) {
             Some(q) => *q = p.clone(),
             None => properties.0.push(p.clone()),
@@ -778,7 +782,7 @@ fn overlay(properties: &mut Properties, params: &mut Params, own_properties: &Pr
         }
     }
     let own_params = canonical_params(own_params);
-    let stated = Stated::of(own_params.0.iter().filter(|p| !p.disabled).map(|p| p.name.as_str()), whole);
+    let stated = Stated::of(own_params.0.iter().filter(|p| !p.disabled).map(|p| p.name.as_str()), whole).with_records(records);
     let on: Vec<&str> = SELECTION_FLAGS.into_iter().filter(|name| params.0.iter().any(|q| q.name == *name && is_on(&q.value))).collect();
     let kept_on = |p: &crate::Param| stated.keeps_flags_on() && on.contains(&p.name.as_str()) && !is_on(&p.value);
     let own: Vec<&crate::Param> = own_params.0.iter().filter(|p| !p.disabled && !kept_on(p)).collect();

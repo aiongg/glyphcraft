@@ -61,6 +61,7 @@ use std::sync::Arc;
 
 use glyphcraft_geom::parallel;
 use glyphcraft_geom::variation::{VariationError, VariationModel};
+use glyphcraft_model::master_lists::is_list_part;
 use glyphcraft_model::param_names::{STYLE_FLAGS, by_name, catalogue_name};
 use glyphcraft_model::plist::{Array, Dict, Number, Value};
 use glyphcraft_model::{

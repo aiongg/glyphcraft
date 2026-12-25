@@ -8,15 +8,17 @@
 //!   (glyphsLib's `OS2CodePageRangesParamHandler`, Apache-2.0, sets the whole list).
 //! - **Selection bits** in a UFO: a master states each part that differs, a flag that is off included, which turns the
 //!   font's off. In a `.glyphs` file the bits of every level add up (glyphsLib's `OS2SelectionParamHandler`).
-//! - **Name records** in a UFO: the entries of a master take the place of all of the font's. In a `.glyphs` file the
-//!   entries of every level add up (glyphsLib's `NameRecordParamHandler`).
+//! - **Name records** in a UFO: the records of a master, entries and other languages of a name alike, take the place of all
+//!   of the font's ([`states_records`]). In a `.glyphs` file the entries of every level add up (glyphsLib's
+//!   `NameRecordParamHandler`), and a name of a master takes the place of the font's in all languages.
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use glyphcraft_plist::{Number, Value};
+use glyphcraft_plist::{Array, Number, Str, Value};
 
-use crate::{Family, Font, Param, Property, PropertyValue, param_flag};
+use crate::ufo_instance::NAMES;
+use crate::{DEFAULT_LANGUAGE, Family, Font, FontInfo, LANGUAGES, Localized, Master, Param, Params, Properties, Property, PropertyValue, param_flag};
 
 pub const NAME_ENTRY: &str = "Name Table Entry";
 /// The name records of a UFO that are kept as written; empty, a list of none.
@@ -39,7 +41,8 @@ pub fn is_list_part(name: &str) -> bool {
 }
 
 /// The key (designspace family) in the font's [`crate::Extra`] of a font whose masters state each part of a list that
-/// differs from the font's. A font that an older version saved has none: its masters state only the parts that differ.
+/// differs from the font's. A UFO or designspace that an older version saved as a native file has none: its masters state only
+/// the parts that differ.
 const STATED_WHOLE: &str = "listsStatedWhole";
 
 /// Whether the masters of `font` state their lists part by part ([`STATED_WHOLE`]).
@@ -55,8 +58,94 @@ pub fn mark_stated_whole(extra: &mut crate::Extra) {
 /// The selection bits of a UFO that are kept as written.
 pub const SELECTION: &str = "openTypeOS2Selection";
 
+/// Languages whose value is a name's default rather than a record.
+const DEFAULT_LANGUAGES: [&str; 3] = [DEFAULT_LANGUAGE, "default", "ENG"];
+/// The family name's other languages have a property of their own.
+const FAMILY_NAMES: &str = "familyNames";
+const FAMILY_NAME_ID: u16 = 1;
+
 fn is_on(p: &Param, name: &str) -> bool {
     !p.disabled && p.name == name
+}
+
+fn is_default(l: &Localized) -> bool {
+    DEFAULT_LANGUAGES.contains(&l.language.as_str())
+}
+
+/// The values of a name in other languages than its default, which a UFO holds as name records.
+pub fn other_languages(p: &Property) -> impl Iterator<Item = &Localized> {
+    let values = match &p.value {
+        PropertyValue::Localized(values) => values.as_slice(),
+        PropertyValue::Single(_) => &[],
+    };
+    values.iter().filter(|l| !is_default(l))
+}
+
+/// Whether the properties and parameters of a level state name records of a UFO: entries, a list as written (one of none
+/// too), or another language of a name.
+pub fn states_records(properties: &Properties, params: &Params) -> bool {
+    params.0.iter().any(|p| is_on(p, NAME_ENTRY) || is_on(p, NAME_RECORDS)) || properties.0.iter().any(|p| other_languages(p).next().is_some())
+}
+
+/// The names of a master of a UFO or a designspace: its own over the font's. The other languages of all names are those of its
+/// own records where it has some (`own_records`), else the font's.
+pub fn merged_names(font: &Properties, own: &Properties, own_records: bool) -> Properties {
+    let merged = |p: &Property| {
+        let stated = own.get(&p.key);
+        if stated.is_none() && !own_records {
+            return Some(p.clone());
+        }
+        let (theirs, ours) = match (&p.value, stated.map(|q| &q.value)) {
+            (PropertyValue::Localized(theirs), Some(PropertyValue::Localized(ours))) => (theirs, ours.as_slice()),
+            (PropertyValue::Localized(theirs), None) => (theirs, &[][..]),
+            _ => return Some(stated.unwrap_or(p).clone()),
+        };
+        let defaults = if ours.iter().any(is_default) { ours } else { theirs.as_slice() };
+        let others = if own_records { ours } else { theirs.as_slice() };
+        let values: Vec<Localized> = defaults.iter().filter(|l| is_default(l)).chain(others.iter().filter(|l| !is_default(l))).cloned().collect();
+        let extra = stated.unwrap_or(p).extra.clone();
+        (!values.is_empty()).then(|| Property { key: p.key.clone(), value: PropertyValue::Localized(values), extra })
+    };
+    let new = own.0.iter().filter(|p| font.get(&p.key).is_none()).cloned();
+    Properties(font.0.iter().filter_map(merged).chain(new).collect())
+}
+
+/// The name records of the font as entries of the name table. `skip` says of which names the other languages are left out.
+pub fn records_of(info: &FontInfo, skip: impl Fn(&str) -> bool) -> Vec<Param> {
+    let mut out = Vec::new();
+    for p in info.properties.0.iter().filter(|p| !skip(&p.key)) {
+        let id = if p.key == FAMILY_NAMES { Some(FAMILY_NAME_ID) } else { NAMES.iter().find(|(_, key, ..)| *key == p.key).and_then(|n| n.3) };
+        for l in other_languages(p) {
+            let language = LANGUAGES.iter().find(|(tag, _)| *tag == l.language).map(|(_, n)| *n);
+            if let (Some(id), Some(language)) = (id, language) {
+                out.push(Param::new(NAME_ENTRY, Value::String(Str::new(format!("{id} 3 1 {language}; {}", l.value)))));
+            }
+        }
+    }
+    out.extend(info.params.0.iter().filter(|p| is_on(p, NAME_ENTRY)).cloned());
+    out
+}
+
+/// Makes a master, whose entries so far add up with those of the font and whose names take the place of the font's in all
+/// languages, state every record it has, as a master of a UFO does. Whether anything changed.
+pub fn state_records(info: &FontInfo, properties: &Properties, params: &mut Params) -> bool {
+    let of_font = |key: &str| info.properties.get(key).map(|p| other_languages(p).collect::<Vec<_>>()).unwrap_or_default();
+    let differs = params.0.iter().any(|p| is_on(p, NAME_ENTRY)) || properties.0.iter().any(|p| other_languages(p).ne(of_font(&p.key)));
+    if !differs {
+        return false;
+    }
+    let ids = |p: &Param| p.value.as_str().and_then(|text| text.split_once(';')).map(|(ids, _)| ids.trim().to_string());
+    let own: Vec<Option<String>> = params.0.iter().filter(|p| is_on(p, NAME_ENTRY)).map(ids).collect();
+    let mut rows = records_of(info, |key| properties.get(key).is_some());
+    rows.retain(|p| !own.contains(&ids(p)));
+    let mut changed = !rows.is_empty();
+    let at = params.0.iter().position(|p| is_on(p, NAME_ENTRY)).unwrap_or(params.0.len());
+    params.0.splice(at..at, rows);
+    if !states_records(properties, params) {
+        params.0.push(Param::new(NAME_RECORDS, Value::Array(Array::default())));
+        changed = true;
+    }
+    changed
 }
 
 /// Which parameters of the font give way to the lists that a more specific level states, beside those of the same name.
@@ -88,6 +177,13 @@ impl Stated {
         out
     }
 
+    /// The same where the level also has name records in the other languages of its names ([`states_records`]).
+    #[must_use]
+    pub fn with_records(mut self, records: bool) -> Self {
+        self.records |= records;
+        self
+    }
+
     /// Whether the font's parameter `name` gives way to these lists, whatever parameters have its own name.
     pub fn covers(self, name: &str) -> bool {
         match name {
@@ -111,20 +207,18 @@ impl Stated {
 
 /// What to tell about master `m` of `font`, a UFO or a designspace that an older version saved: such a file states only
 /// the parts of a list that differ, and where a part of the font's list gives way now it once counted too.
-pub fn taken_over(font: &Font, m: &crate::Master) -> Vec<String> {
+pub fn taken_over(font: &Font, m: &Master) -> Vec<String> {
     if are_stated_whole(font) {
         return Vec::new();
     }
-    let has = |params: &crate::Params, wanted: &[&str]| {
-        params.0.iter().any(|p| !p.disabled && wanted.contains(&crate::param_names::catalogue_name(&p.name).as_ref()))
-    };
+    let has = |params: &Params, name: &str| params.0.iter().any(|p| !p.disabled && crate::param_names::catalogue_name(&p.name) == name);
     let label = font.master_label(m);
     let mut out = Vec::new();
-    if has(&m.params, &[CODE_PAGES]) && !has(&m.params, &[CODE_PAGE_REST]) && has(&font.info.params, &[CODE_PAGE_REST]) {
+    if has(&m.params, CODE_PAGES) && !has(&m.params, CODE_PAGE_REST) && has(&font.info.params, CODE_PAGE_REST) {
         out.push(format!("the code pages of master `{label}` take the place of the font's, so the font's `{CODE_PAGE_REST}` is not used"));
     }
-    if has(&m.params, &[NAME_ENTRY]) && has(&font.info.params, &[NAME_ENTRY]) {
-        out.push(format!("the `{NAME_ENTRY}` parameters of master `{label}` take the place of the font's, which are not used"));
+    if states_records(&m.properties, &m.params) && states_records(&font.info.properties, &font.info.params) {
+        out.push(format!("the name records of master `{label}` take the place of the font's, which are not used"));
     }
     out
 }
@@ -134,86 +228,85 @@ pub fn taken_over(font: &Font, m: &crate::Master) -> Vec<String> {
 pub fn into_ufo(font: &mut Font) -> bool {
     let info = Arc::clone(&font.info);
     let mut changed = false;
-    for name in ADDED_PARAMS {
-        let rows: Vec<Param> = info.params.0.iter().filter(|p| is_on(p, name)).cloned().collect();
-        if rows.is_empty() || !font.masters.iter().any(|m| m.params.0.iter().any(|p| is_on(p, name))) {
-            continue;
+    for i in 0..font.masters.len() {
+        // A copy of the masters is made only for one that changes.
+        let Some(m) = font.masters.get(i) else { continue };
+        let mut params = m.params.clone();
+        let mut differs = state_records(&info, &m.properties, &mut params);
+        if let Some(at) = params.0.iter().position(|p| is_on(p, PREVENT_NAME)) {
+            let rows: Vec<Param> = info.params.0.iter().filter(|p| is_on(p, PREVENT_NAME)).cloned().collect();
+            differs |= !rows.is_empty();
+            params.0.splice(at..at, rows);
         }
-        for m in Arc::make_mut(&mut font.masters) {
-            // Of two entries with the same numbers the later one counts.
-            if let Some(at) = m.params.0.iter().position(|p| is_on(p, name)) {
-                m.params.0.splice(at..at, rows.iter().cloned());
+        for name in SELECTION_FLAGS {
+            if info.params.get(name).and_then(param_flag) == Some(true) {
+                let before = params.0.len();
+                params.0.retain(|p| !is_on(p, name) || param_flag(&p.value) == Some(true));
+                differs |= params.0.len() != before;
             }
         }
-        changed = true;
-    }
-    for name in SELECTION_FLAGS {
-        let on = info.params.get(name).and_then(param_flag) == Some(true);
-        let off = |p: &Param| is_on(p, name) && param_flag(&p.value) != Some(true);
-        if !on || !font.masters.iter().any(|m| m.params.0.iter().any(off)) {
-            continue;
+        if differs && let Some(m) = Arc::make_mut(&mut font.masters).get_mut(i) {
+            m.params = params;
+            changed = true;
         }
-        for m in Arc::make_mut(&mut font.masters) {
-            m.params.0.retain(|p| !off(p));
-        }
-        changed = true;
     }
     changed
 }
 
-/// Before a UFO or a designspace becomes a `.glyphs` file, where the rows and flags of the font and a master add up: a list
-/// that some master states otherwise goes from the font to the masters that state none, and so do the other languages of a
-/// name. Whether anything changed.
+/// Before a UFO or a designspace becomes a `.glyphs` file, where the rows and flags of the font and a master add up and a name
+/// of a master stands for all languages: a list that some master states otherwise goes from the font to the masters that state
+/// none, and each master states a name that differs from the font's in some language. Whether anything changed.
 pub fn into_glyphs(font: &mut Font) -> bool {
     let mut changed = false;
-    let mut hand_down = |font: &mut Font, name: &str, states: &dyn Fn(&Param) -> bool| {
+    // What each master has, before anything moves.
+    let names: Vec<Properties> =
+        font.masters.iter().map(|m| merged_names(&font.info.properties, &m.properties, states_records(&m.properties, &m.params))).collect();
+    let mut hand_down = |font: &mut Font, name: &str, states: &dyn Fn(&Master) -> bool| {
         let rows: Vec<Param> = font.info.params.0.iter().filter(|p| is_on(p, name)).cloned().collect();
-        if rows.is_empty() || !font.masters.iter().any(|m| m.params.0.iter().any(states)) {
+        if rows.is_empty() || !font.masters.iter().any(states) {
             return;
         }
         Arc::make_mut(&mut font.info).params.0.retain(|p| !is_on(p, name));
         for m in Arc::make_mut(&mut font.masters) {
-            if !m.params.0.iter().any(states) {
+            if !states(m) {
                 m.params.0.extend(rows.iter().cloned());
             }
         }
         changed = true;
     };
-    hand_down(font, NAME_ENTRY, &|p| is_on(p, NAME_ENTRY) || is_on(p, NAME_RECORDS));
-    hand_down(font, PREVENT_NAME, &|p| is_on(p, PREVENT_NAME));
-    hand_down(font, SELECTION_REST, &|p| is_on(p, SELECTION_REST));
+    let has = |m: &Master, name: &str| m.params.0.iter().any(|p| is_on(p, name));
+    hand_down(font, NAME_ENTRY, &|m| states_records(&m.properties, &m.params));
+    hand_down(font, PREVENT_NAME, &|m| has(m, PREVENT_NAME));
+    hand_down(font, SELECTION_REST, &|m| has(m, SELECTION_REST));
     for name in SELECTION_FLAGS {
         // A master that turns the flag on as well needs nothing.
         if font.masters.iter().any(|m| m.params.0.iter().any(|p| is_on(p, name) && param_flag(&p.value) != Some(true))) {
-            hand_down(font, name, &|p| is_on(p, name));
+            hand_down(font, name, &|m| has(m, name));
         }
+    }
+    // A name that some master has in no language goes from the font to the masters that have it.
+    let absent = |key: &str| names.iter().any(|own| own.get(key).is_none());
+    let gone: BTreeSet<String> = font.info.properties.0.iter().filter(|p| absent(&p.key)).map(|p| p.key.clone()).collect();
+    let info = Arc::clone(&font.info);
+    for (i, names) in names.iter().enumerate() {
+        let own = font.masters.get(i).map(|m| m.properties.clone()).unwrap_or_default();
+        let states = |p: &&Property| own.get(&p.key).is_some() || gone.contains(&p.key) || info.properties.get(&p.key) != Some(p);
+        let stated = Properties(names.0.iter().filter(states).cloned().collect());
+        if stated != own
+            && let Some(m) = Arc::make_mut(&mut font.masters).get_mut(i)
+        {
+            m.properties = stated;
+            changed = true;
+        }
+    }
+    if !gone.is_empty() {
+        Arc::make_mut(&mut font.info).properties.0.retain(|p| !gone.contains(&p.key));
+        changed = true;
     }
     // A list of none says so only to a UFO.
     let none = |p: &Param| p.name == NAME_RECORDS && p.value.as_array().is_some_and(|a| a.items.is_empty());
     if font.masters.iter().any(|m| m.params.0.iter().any(none)) {
         Arc::make_mut(&mut font.masters).iter_mut().for_each(|m| m.params.0.retain(|p| !none(p)));
-        changed = true;
-    }
-    // Nor does a name without a value: the font's other languages go to the masters that have them.
-    let no_value = |p: &Property| matches!(&p.value, PropertyValue::Localized(v) if v.is_empty());
-    let keys: BTreeSet<String> = font.masters.iter().flat_map(|m| m.properties.0.iter()).filter(|p| no_value(p)).map(|p| p.key.clone()).collect();
-    for key in keys {
-        let whole = font.info.properties.get(&key).cloned();
-        if let Some(p) = Arc::make_mut(&mut font.info).properties.0.iter_mut().find(|p| p.key == key)
-            && let PropertyValue::Localized(values) = &mut p.value
-        {
-            values.retain(|l| ["dflt", "default", "ENG"].contains(&l.language.as_str()));
-        }
-        Arc::make_mut(&mut font.info).properties.0.retain(|p| p.key != key || !no_value(p));
-        for m in Arc::make_mut(&mut font.masters) {
-            match m.properties.0.iter().position(|p| p.key == key) {
-                Some(at) if m.properties.0.get(at).is_some_and(no_value) => {
-                    m.properties.0.remove(at);
-                }
-                Some(_) => {}
-                None => m.properties.0.extend(whole.iter().cloned()),
-            }
-        }
         changed = true;
     }
     changed

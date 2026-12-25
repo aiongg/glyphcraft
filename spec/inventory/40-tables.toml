@@ -745,7 +745,6 @@ status = "docs"
 guesses = [
   "Values of a wrong type, and master design values (blue values, stem snaps, guidelines), are left out with a warning; ufo2ft sets whatever it is given.",
   "The designspace's styleName and style-map names never replace an instance's: an instance here always has a style name of its own.",
-  "openTypeOS2Selection does not turn off Use Typo Metrics or Has WWS Names when the sources turn them on.",
 ]
 
 [[behavior]]

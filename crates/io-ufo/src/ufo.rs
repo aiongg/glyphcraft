@@ -1331,6 +1331,8 @@ pub(crate) fn read_plain(files: &Files) -> Result<(Font, Vec<String>)> {
         bitmap_strikes: Arc::default(),
         extra: Arc::default(),
     };
+    // A master added to it later states its lists whole.
+    glyphcraft_model::master_lists::mark_stated_whole(Arc::make_mut(&mut font.extra));
     let mut warnings = r.warnings;
     warnings.extend(crate::shapedata::read(&mut font));
     glyphkeys::read(&mut font, &master_id);
@@ -2017,6 +2019,13 @@ pub(crate) fn write_master(font: &Font, target: &Target<'_>) -> Result<Files> {
             value = None;
         }
         patch(&mut info, key, value);
+    }
+    // A master without a list that the default one has says so, or a reader takes the default's. An empty list of code pages
+    // is not the same as none, which has them counted from the characters.
+    for key in [fontinfo::SELECTION, fontinfo::RECORDS] {
+        if !is_default && default_now.contains_key(key) && !mine_now.contains_key(key) && info.get(key).is_none() {
+            patch(&mut info, key, Some(Value::Array(glyphcraft_plist::Array::default())));
+        }
     }
     // Style-map names the font's instance left to be computed are not written, as in fontmake's
     // instance UFOs.

@@ -6,9 +6,9 @@
 //! designspace's own dictionary goes over the interpolated values and under the instance's names;
 //! the instance's goes over everything, the OS/2 classes its location gives included.
 
-use glyphcraft_model::master_lists::{NAME_ENTRY, NAME_RECORDS};
+use glyphcraft_model::master_lists::{NAME_ENTRY, state_records};
 use glyphcraft_model::plist::{Dict, Value};
-use glyphcraft_model::{DEFAULT_LANGUAGE, Font, Instance, Localized, Property, PropertyValue, is_ufo_family, metric};
+use glyphcraft_model::{DEFAULT_LANGUAGE, Font, Instance, Localized, Param, Property, PropertyValue, is_ufo_family, metric};
 
 use crate::fontinfo::{self, Info};
 
@@ -49,6 +49,13 @@ pub fn apply(source: &Font, instance: usize, made: &mut Font, on_instance: Optio
     }
     if let Some(own) = dict(inst.user_data.get(KEY)) {
         lay(own, made, on_instance, "the instance's", warnings);
+    }
+    // Names and records went in beside the font's.
+    let info = std::sync::Arc::clone(&made.info);
+    if is_ufo_family(made.source.format)
+        && let Some(master) = std::sync::Arc::make_mut(&mut made.masters).first_mut()
+    {
+        state_records(&info, &master.properties, &mut master.params);
     }
 }
 
@@ -154,11 +161,6 @@ fn fields(dict: &Dict, made: &mut Font, on_instance: Option<usize>, info: &Info,
     }
     let shared = std::sync::Arc::clone(&made.info);
     if let Some(master) = std::sync::Arc::make_mut(&mut made.masters).first_mut() {
-        // Records go in by their ids, and a master that states some no longer has the font's.
-        let states = |p: &glyphcraft_model::Param| !p.disabled && [NAME_ENTRY, NAME_RECORDS].contains(&p.name.as_str());
-        if info.params.0.iter().any(states) && !master.params.0.iter().any(states) {
-            master.params.0.extend(shared.params.0.iter().filter(|p| !p.disabled && p.name == NAME_ENTRY).cloned());
-        }
         put(&mut master.properties.0, &mut master.params.0, &properties, info, |key| shared.properties.0.iter().find(|p| p.key == key).cloned());
     }
     if let Some(i) = on_instance
@@ -171,13 +173,7 @@ fn fields(dict: &Dict, made: &mut Font, on_instance: Option<usize>, info: &Info,
 /// Puts `new` properties and the parameters of `info` in place of those of the same key, or of
 /// the same UFO key. A name keeps its other languages (`fallback` gives the property `own` does
 /// not have); a name record replaces the one with the same ids.
-fn put(
-    own: &mut Vec<Property>,
-    params: &mut Vec<glyphcraft_model::Param>,
-    new: &[Property],
-    info: &Info,
-    fallback: impl Fn(&str) -> Option<Property>,
-) {
+fn put(own: &mut Vec<Property>, params: &mut Vec<Param>, new: &[Property], info: &Info, fallback: impl Fn(&str) -> Option<Property>) {
     for p in new {
         let old = own.iter().find(|q| q.key == p.key).cloned().or_else(|| fallback(&p.key));
         let merged = old.map_or_else(|| p.clone(), |old| merge(old, p));
