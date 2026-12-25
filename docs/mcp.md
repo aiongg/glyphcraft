@@ -304,6 +304,8 @@ glyphcraft-cli mcp --automation-read-root /work/fonts --automation-write-root /w
     `file.changedOnDisk`, a font with a file outside is saved over its own file only with `force`, whether or not it
     changed, and its versions are neither listed nor brought back. `settings.get` and
     `settings.schema` leave such places out of a setting, and `settings.exportText` leaves out the whole setting.
+  - In the desktop app, what an agent typed or set in a dialog reaches only the agent's folders, also when the person presses
+    OK, until the person changes that field.
   - In the desktop app, how the person's own exports, previews and dialogs came out is not told either: see
     [Control protocol](control-protocol.md#confining-file-access).
   - Glyphs an open font has already taken in from a linked font outside (Import Font) are part of that font, and are read
