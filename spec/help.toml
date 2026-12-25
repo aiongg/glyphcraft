@@ -263,6 +263,7 @@
 "view.zoomIn" = "Zooms in one step."
 "view.zoomOut" = "Zooms out one step."
 "view.zoomToActiveLayer" = "Fits the glyph you are editing into the window."
+"view.fitAllLines" = "Shows all lines of text on the canvas."
 "view.zoomToActualSize" = "Shows one font unit as one point on screen."
 "view.showNodes" = "Shows or hides points and handles."
 "view.showNodesInForeground" = "Shows or hides the points of the outline you are editing."

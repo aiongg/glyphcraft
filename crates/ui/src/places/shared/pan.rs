@@ -9,7 +9,8 @@
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::ops::RangeInclusive;
 
-use egui::{CursorIcon, Key, Modifiers, Order, PointerButton, Pos2, Rect, Response, Ui, Vec2, pos2, vec2};
+use craft::ui::runtime::keys;
+use egui::{Context, CursorIcon, Key, Modifiers, Order, PointerButton, Pos2, Rect, Response, Ui, Vec2, pos2, vec2};
 
 use super::line::Stage;
 use crate::places::{PlaceCx, Press};
@@ -26,6 +27,8 @@ pub enum Move {
     Out,
     /// The usual view.
     Back,
+    /// All there is.
+    All,
     /// One font unit in a point.
     Actual,
 }
@@ -37,7 +40,7 @@ impl Move {
         match self {
             Move::In => Some(step),
             Move::Out => Some(1.0 / step),
-            Move::Back | Move::Actual => None,
+            Move::Back | Move::All | Move::Actual => None,
         }
     }
 }
@@ -129,6 +132,11 @@ pub fn pinch(ui: &Ui, rect: Rect) -> Option<f32> {
     over(ui, rect)?;
     let by = ui.input(|i| i.zoom_delta());
     (by != 1.0 && by.is_finite() && by > 0.0).then_some(by)
+}
+
+/// Whether Space is down. egui's own list of the keys that are down lacks one that the canvas of the drawing tools took.
+pub fn space(ctx: &Context) -> bool {
+    keys::key_down(ctx, craft::keymap::Key::Space)
 }
 
 /// Page Up and Page Down scroll the list `ui` stands in, while no field has the keyboard.
@@ -267,7 +275,7 @@ impl Pan {
             let line = self.shown.map_or(canvas.rect.center().y, |s| s.mark.y + self.off.y);
             let at = here.unwrap_or(pos2(canvas.rect.center().x, line));
             match asked {
-                Move::Back => {
+                Move::Back | Move::All => {
                     self.back();
                     *size = sizes.usual;
                     by = None;

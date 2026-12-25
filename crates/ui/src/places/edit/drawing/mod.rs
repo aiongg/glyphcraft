@@ -223,17 +223,17 @@ impl Draw {
 
 impl Draw {
     /// The canvas of today with its tools, and over it the numbers, the stems and the rulers, inside a text of Edit. The
-    /// canvas is opaque: what Edit painted (the other letters, the height lines) comes in [`Layers::below`].
-    pub fn drawing(&mut self, ui: &mut Ui, paper: Id, cx: &mut PlaceCx<'_>, layers: &mut Layers) {
+    /// canvas is opaque: what Edit painted (the other letters, the height lines) comes in [`Layers::below`]. While Space is
+    /// held (`clean`) only the letters show.
+    pub fn drawing(&mut self, ui: &mut Ui, paper: Id, clean: bool, cx: &mut PlaceCx<'_>, layers: &mut Layers) {
         let look = Look::of(ui);
         self.over = false;
         let room = ui.max_rect();
         let active = cx.active;
         let focused = ui.ctx().memory(|m| m.focused());
-        let here = focused.is_none() || focused == self.canvas || focused == Some(paper);
         let app = cx.old_window();
         self.types = canvas::text::text_mode(&app.view);
-        self.clean = here && active && !self.types && ui.input(|i| i.key_down(Key::Space));
+        self.clean = clean && !self.types;
         // Delete is the canvas's only while it is what was used last, in the slot one works in, and no menu or popover is open
         // over it.
         let covered = used::menu_open(ui.ctx());
@@ -291,7 +291,23 @@ impl Draw {
         // The numbers of the held points stand in the pane: the ruler tells those of its line only.
         display.coordinates = false;
         if self.clean {
-            display = canvas::Display { nodes: false, anchors: false, guides: false, info: false, ..display };
+            display = canvas::Display {
+                nodes: false,
+                nodes_in_background: false,
+                extra_nodes: false,
+                anchors: false,
+                bounding_box: false,
+                guides: false,
+                annotations: false,
+                info: false,
+                hints: false,
+                master_compatibility: false,
+                outline_at_location: false,
+                background: false,
+                image: false,
+                fill_preview: colors.is_none(),
+                ..display
+            };
         }
         if hints_only {
             display = canvas::Display { nodes: false, extra_nodes: false, anchors: false, bounding_box: false, ..display };
@@ -421,6 +437,11 @@ impl Draw {
         // The canvas stays at the weight the drawing belongs to.
         cx.hold_drawing(&master);
         self.at_layer = Some((held, layer.to_string()));
+    }
+
+    /// What has the keyboard while one draws.
+    pub fn board(&self) -> Option<Id> {
+        self.canvas
     }
 
     /// Whether the thickness of the strokes shows.
