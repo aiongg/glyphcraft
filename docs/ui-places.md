@@ -122,7 +122,7 @@ one comes back to the window.
 | `open` | going to a thing of this place, from `cx.go("edit", json!({"tool": "space", "glyph": "n", "side": "left"}))` |
 | `settle` | forgetting your drag: the window made the change you had open an undo step |
 | `hidden` | stopping what works for you on other threads: the slot shows another place now |
-| `answer` | the reply to a command you gave to `cx.ask` |
+| `answer` | the reply to a command you gave to `cx.ask`, over the font the command ran in. Once that font is closed it is a refusal |
 | `save`, `restore` | how this place looks: the page, the tool, sizes, folds. The arrangement of the window and every named workspace keep it |
 | `work`, `take_work` | the work this computer keeps, in named parts: typed texts, marks, recipes, paths. The window keeps it once |
 | `notes`, `noted` | what the place noted about a font by itself, such as the kerning pairs one checked, and what a font took |
