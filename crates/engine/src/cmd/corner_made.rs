@@ -479,7 +479,7 @@ fn recut(
 ) -> std::result::Result<Option<(Path, Vec<usize>)>, po::PathOpError> {
     let mut made = recut_settled(&path.settled(), nodes, kind, size, step)?;
     if let Some((made, _)) = &mut made {
-        Marks::of([path]).put(made);
+        Marks::of([path]).put(made, step);
     }
     Ok(made)
 }

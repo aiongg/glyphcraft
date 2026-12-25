@@ -39,7 +39,9 @@ type Edit = fn(&mut Path);
 fn a_mark_stays_where_it_still_means_the_same() {
     let drawn = path();
     let place = drawn.effective_place(3).unwrap();
-    // The edit of the settled path, and where the marked node is after it; `None`: it is ordinary, where the outline was.
+    let on_grid = round_point(place, 1.0);
+    assert!(on_grid != place);
+    // The edit of the settled path, and where the marked node is after it; `None`: it is ordinary, on the grid where the outline was.
     let table: [(&str, Edit, Option<Point>); 7] = [
         ("nothing", |_| {}, Some(Point::ZERO)),
         ("another node", |p| p.nodes[9].x += 10.0, Some(Point::ZERO)),
@@ -56,11 +58,11 @@ fn a_mark_stays_where_it_still_means_the_same() {
         if what == "a corner" {
             made.nodes[2].y = 40.0;
         }
-        Marks::of([&drawn]).put(&mut made);
+        Marks::of([&drawn]).put(&mut made, 1.0);
         let marked: Vec<Point> = made.nodes.iter().filter(|n| n.is_super_smooth()).map(Node::point).collect();
         assert_eq!(marked, wanted.into_iter().collect::<Vec<_>>(), "{what}");
         if wanted.is_none() && what != "moved far from its place" {
-            assert!(made.nodes.iter().any(|n| n.point() == place), "{what}");
+            assert!(made.nodes.iter().any(|n| n.point() == on_grid), "{what}");
         }
     }
 }
@@ -72,7 +74,7 @@ fn a_waiting_mark_is_not_woken() {
     line.nodes.drain(1..3);
     line.nodes[1].kind = NodeKind::Line;
     let same = |p: &Path| (p.clone(), ());
-    let (kept, ()) = keeping_look(&line, |p| Ok::<_, ()>(same(p))).unwrap();
+    let (kept, ()) = keeping_look(&line, 1.0, |p| Ok::<_, ()>(same(p))).unwrap();
     assert_eq!(kept, line);
     let curved = |p: &Path| {
         let mut out = path();
@@ -80,7 +82,7 @@ fn a_waiting_mark_is_not_woken() {
         out.nodes[3].kind = NodeKind::Curve;
         out
     };
-    let (made, ()) = keeping_look(&line, |p| Ok::<_, ()>((curved(p), ()))).unwrap();
+    let (made, ()) = keeping_look(&line, 1.0, |p| Ok::<_, ()>((curved(p), ()))).unwrap();
     assert!(!made.has_super_smooth());
     let mut made = curved(&line);
     clear_woken(&line, &mut made);

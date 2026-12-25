@@ -121,7 +121,7 @@ fn erase_in_path(path: &Path, asked: Option<&[(usize, Point)]>, step: f64) -> Re
         count += 1;
     }
     // A corner that was erased beside a super-smooth node cut its curve; a path without corners stays as it is drawn.
-    Marks::of([path]).put(&mut out);
+    Marks::of([path]).put(&mut out, step);
     Ok((out, count, left.into_iter().map(|(n, _)| n).collect()))
 }
 

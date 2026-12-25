@@ -2,13 +2,13 @@
 //!
 //! - A command that rewrites part of a path and keeps its look reads [`Path::settled`], and [`Marks::put`] looks after the marks of
 //!   what it made: a node whose handles are what they were goes back to where it was drawn, and a mark that would move the outline,
-//!   or has no more meaning, goes.
+//!   or has no more meaning, goes. Such a node stands on the grid then, near where the outline passed it.
 //! - A command that makes a new outline from paths reads [`Path::resolved`], whose nodes have no marks. A path it leaves as it is
 //!   gets its drawn nodes back with [`as_drawn`].
 //! - A command that measures the outline and moves the nodes one for one moves the drawn ones with [`follow`].
 
 use std::borrow::Cow;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use glyphcraft_geom::{Point, round_point};
 use glyphcraft_model::{Node, Path, Shape};
@@ -18,6 +18,9 @@ use glyphcraft_model::{Node, Path, Shape};
 const NEAR: f64 = 0.5;
 /// Most marked nodes at one place, and most starts of one path, that are compared.
 const MAX_ALIKE: usize = 8;
+/// Most rounds of [`handles_for`], and how far a handle moves at most in one that ends it.
+const MOST_ROUNDS: usize = 64;
+const STILL: f64 = 1e-3;
 
 fn key(p: Point) -> (u64, u64) {
     // `+ 0.0` turns a negative zero into zero.
@@ -75,7 +78,8 @@ impl Marks {
     }
 
     /// Looks after the marks of `path`, which a command made from the settled forms of the paths the marks were read from.
-    pub(crate) fn put(&self, path: &mut Path) {
+    /// `step` is the grid's.
+    pub(crate) fn put(&self, path: &mut Path, step: f64) {
         if !path.has_super_smooth() {
             return;
         }
@@ -105,6 +109,11 @@ impl Marks {
             } else if !stays || (!node.smooth && before.first().is_none_or(|mark| mark.drawn.smooth || mark.placed)) {
                 // A node of a corner that was cut, or an end of a path that was opened, is among these.
                 node.set_super_smooth(false);
+                // One without a place was not moved off its own.
+                if before.first().is_none_or(|mark| mark.placed) {
+                    let to = round_point(at, step);
+                    (node.x, node.y) = (to.x, to.y);
+                }
             }
         }
     }
@@ -123,9 +132,9 @@ pub(crate) fn settled_shapes(shapes: &[Shape]) -> Cow<'_, [Shape]> {
 }
 
 /// Runs `edit`, which keeps the look of a path, on `path`, and looks after the marks.
-pub(crate) fn keeping_look<T, E>(path: &Path, edit: impl FnOnce(&Path) -> Result<(Path, T), E>) -> Result<(Path, T), E> {
+pub(crate) fn keeping_look<T, E>(path: &Path, step: f64, edit: impl FnOnce(&Path) -> Result<(Path, T), E>) -> Result<(Path, T), E> {
     let (mut out, more) = edit(&path.settled())?;
-    Marks::of([path]).put(&mut out);
+    Marks::of([path]).put(&mut out, step);
     Ok((out, more))
 }
 
@@ -174,6 +183,31 @@ pub(crate) fn as_drawn(path: &mut Path, read: &Path, drawn: &Path) -> bool {
 pub(crate) fn outline_place(path: &Path, at: usize) -> Option<Point> {
     let node = path.nodes.get(at)?;
     Some(if node.is_super_smooth() { path.effective_place(at).unwrap_or(node.point()) } else { node.point() })
+}
+
+/// The new places of handles that `measure` works out from the ends of their curves in the outline ([`outline_place`]), by node
+/// index. The handles of a super-smooth node decide where the outline passes it, so `measure` reads the path again with the
+/// handles it gave until they stay where they are.
+pub(crate) fn handles_for(path: &Path, measure: impl Fn(&Path) -> Vec<(usize, Point)>) -> BTreeMap<usize, Point> {
+    let mut found: BTreeMap<usize, Point> = measure(path).into_iter().collect();
+    if !path.has_super_smooth() {
+        return found;
+    }
+    let mut now = path.clone();
+    for _ in 0..MOST_ROUNDS {
+        let mut far = 0.0f64;
+        for (&i, to) in &found {
+            if let Some(node) = now.nodes.get_mut(i) {
+                far = far.max(node.point().distance(*to));
+                (node.x, node.y) = (to.x, to.y);
+            }
+        }
+        if far <= STILL {
+            break;
+        }
+        found.extend(measure(&now));
+    }
+    found
 }
 
 /// Moves `node` as a command moves the place `from` the outline has it at to `to`. A node drawn elsewhere keeps its distance from

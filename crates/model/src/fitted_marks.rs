@@ -1,7 +1,7 @@
 //! The super-smooth nodes of paths that corners, caps and segment components become part of.
 //!
 //! A fit cuts the segments beside its node and rounds what it cuts, so it starts from the path as
-//! the outline has it. A mark comes back where the node and the handles its place depends on are as
+//! the outline has it. A mark comes back where the node and the points its place depends on are as
 //! they were: there the outline stays the same. The other nodes are ordinary, at the place where the
 //! outline passed them.
 
@@ -18,18 +18,21 @@ fn place(p: Point) -> Place {
     (p.x.to_bits(), p.y.to_bits())
 }
 
-/// The node `at` with the four handles its effective place depends on; `None` for the handles when
-/// it is not between two curves.
-fn surroundings(path: &Path, at: usize) -> Option<(Place, Option<[Place; 4]>)> {
-    let node = path.nodes.get(at)?;
-    let handles = path.joint(at).map(|j| [j.before.p1, j.before.p2, j.after.p1, j.after.p2].map(place));
-    Some((place(node.point()), handles))
+/// The on-curve node `at` with the four handles its effective place depends on; when it is not
+/// between two curves, with the points beside it.
+fn surroundings(path: &Path, at: usize) -> Option<(Place, Vec<Option<Place>>)> {
+    let node = path.nodes.get(at).filter(|n| n.on_curve())?;
+    let beside = match path.joint(at) {
+        Some(j) => [j.before.p1, j.before.p2, j.after.p1, j.after.p2].map(|p| Some(place(p))).to_vec(),
+        None => [-1, 1].map(|by| path.beside(at, by).map(|n| place(n.point()))).to_vec(),
+    };
+    Some((place(node.point()), beside))
 }
 
 /// The marks taken off the paths of a layer that a fit changes.
 pub(crate) struct Marks {
     touched: BTreeSet<usize>,
-    nodes: BTreeSet<(Place, Option<[Place; 4]>)>,
+    nodes: BTreeSet<(Place, Vec<Option<Place>>)>,
 }
 
 impl Marks {

@@ -180,8 +180,11 @@ fn a_node_that_becomes_a_corner_an_end_or_gets_a_curve_is_ordinary() {
         let mut p = json!({"glyph": "e", "layer": "thin"});
         p.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
         run(&mut s, id, p);
-        let now: Vec<usize> = paths(&s, "thin").iter().flat_map(marks).collect();
-        assert_eq!(now, left, "{id}");
+        let now = paths(&s, "thin");
+        assert_eq!(now.iter().flat_map(marks).collect::<Vec<usize>>(), left, "{id}");
+        for node in now.iter().flat_map(|p| &p.nodes).filter(|n| !n.is_super_smooth()) {
+            assert_eq!((node.x.fract(), node.y.fract()), (0.0, 0.0), "{id}: on the grid");
+        }
     }
 }
 
@@ -274,4 +277,48 @@ fn the_display_lists_where_the_outline_passes_a_marked_node() {
     let shown = run(&mut s, "layer.display", json!({"glyph": "e", "layer": "thin", "nodeMarks": true}));
     let place = marked(0.0, 0.0).effective_place(3).unwrap();
     assert_eq!(shown["nodeMarks"]["superSmooth"], json!([{"node": [0, 3], "place": [place.x, place.y]}]));
+}
+
+/// The handles of a marked node decide where the outline passes it, and with it what a percentage of their curve is.
+#[test]
+fn a_handle_length_beside_a_marked_node_is_the_one_asked_for() {
+    let curve = json!({"glyph": "e", "layer": "thin", "segments": [[0, 6]]});
+    let with = |key: &str, value: f64| {
+        let mut p = curve.clone();
+        p[key] = json!(value);
+        p
+    };
+    for (id, params) in [("fitCurve.setHandleLength", with("percent", 80.0)), ("path.setCurveTension", with("tension", 80.0))] {
+        let mut s = one(marked(0.0, 0.0));
+        run(&mut s, id, params.clone());
+        let read = run(&mut s, "fitCurve.getHandleLength", curve.clone());
+        let percents: Vec<f64> = read["segments"][0]["percents"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect();
+        assert!(percents.iter().all(|p| (p - 80.0).abs() < 1.0), "{id}: {percents:?}");
+        let first = paths(&s, "thin").remove(0);
+        run(&mut s, id, params);
+        let again = paths(&s, "thin").remove(0);
+        let far = first.nodes.iter().zip(&again.nodes).map(|(a, b)| a.point().distance(b.point())).fold(0.0, f64::max);
+        assert!(far <= 1.5, "{id} again: {far}");
+    }
+}
+
+#[test]
+fn a_map_that_moves_nothing_leaves_a_marked_node_as_it_is_drawn() {
+    let mut s = one(marked(0.0, 0.0));
+    let params = json!({"glyph": "e", "layer": "thin", "x": "x", "y": "y"});
+    // It may say that nothing moved.
+    let _ = s.execute("filter.nonLinearTransform", &params);
+    assert_eq!(paths(&s, "thin"), [marked(0.0, 0.0)]);
+}
+
+#[test]
+fn a_marked_node_slides_as_far_as_its_place_in_the_outline() {
+    let mut s = one(marked(0.0, 0.0));
+    let from = marked(0.0, 0.0).effective_place(3).unwrap();
+    let out = run(&mut s, "path.slideNode", json!({"glyph": "e", "layer": "thin", "node": [0, 3], "distance": 40.0}));
+    let to = Point::new(out["node"][0].as_f64().unwrap(), out["node"][1].as_f64().unwrap());
+    let node = paths(&s, "thin")[0].nodes[3].clone();
+    let by = to - from;
+    assert_eq!((node.x, node.y), (by.x.round(), by.y.round()));
+    assert!(node.is_super_smooth() && by.x > 30.0, "{by:?}");
 }

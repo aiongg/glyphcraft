@@ -15,6 +15,8 @@ use glyphcraft_tools::drag_aids::slide_moves_at;
 use glyphcraft_tools::segment::{Piece, Segment, segments};
 use serde_json::{Value, json};
 
+use super::common::grid;
+use super::keep_marks::follow;
 use super::*;
 use crate::params::{Params, TargetKind as K, Targets};
 
@@ -213,14 +215,14 @@ fn slide_node(s: &mut Session, v: &Value) -> Result<Value> {
     };
     let moved = moves.len();
     let at = moves.first().map(|m| m.2);
+    let step = grid(s.font()?);
     s.edit("Slide Node", |font| {
         t.edit_layer(font, |layer| {
             let mut parts = layer.parts_mut(t.side);
             let path = parts.path_mut(shape).ok_or_else(|| p.bad(format!("shape {shape} is not a path of the layer")))?;
-            for &((_, i), _, to) in &moves {
+            for &((_, i), from, to) in &moves {
                 let point = path.nodes.get_mut(i).ok_or_else(|| p.bad(format!("there is no point [{shape}, {i}]")))?;
-                point.x = to.x;
-                point.y = to.y;
+                follow(point, from, to, step);
             }
             Ok(())
         })
