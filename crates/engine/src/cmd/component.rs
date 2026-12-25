@@ -908,7 +908,7 @@ fn move_components(s: &mut Session, v: &Value) -> Result<Value> {
 /// Why the component cannot attach by the anchor `name`; `None` when it can: the name of one of its own underscore
 /// anchors without the underscore, or that name with a suffix. A flipped component's anchors have the names its flips
 /// give them.
-fn anchor_refusal(p: &Params, font: &Font, data: &GlyphData, layer: &Layer, c: &Component, name: &str) -> Result<Option<String>> {
+pub(super) fn anchor_refusal(p: &Params, font: &Font, data: &GlyphData, layer: &Layer, c: &Component, name: &str) -> Result<Option<String>> {
     // The base layer the component draws and attaches by, as propagation picks it.
     let Some(base) = font.glyph(&c.glyph) else { return Ok(Some(format!("the component's glyph `{}` does not exist", c.glyph))) };
     let Some(from) = base_layer(font, base, layer, c) else {

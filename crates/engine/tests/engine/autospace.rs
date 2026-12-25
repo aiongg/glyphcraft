@@ -434,3 +434,91 @@ fn a_copied_vertical_advance_replaces_the_key_of_its_field() {
     assert_eq!(g.layers[0].info.vert_width, Some(700.0));
     assert_eq!((&g.info.metrics_keys.vert_width, &g.layers[0].info.metrics_keys.vert_width), (&None, &None), "an old key would undo the copy");
 }
+
+/// Two masters with n and H spaced differently in each, b and E to be spaced after them.
+fn two_masters() -> (Session, [String; 2]) {
+    let mut s = Session::with_document();
+    run(&mut s, "font.axes.add", json!({}));
+    run(&mut s, "font.master.add", json!({"name": "Bold"}));
+    let ids: Vec<String> = s.font().unwrap().masters.iter().map(|m| m.id.clone()).collect();
+    for (id, stem) in ids.iter().zip([(60.0, 440.0), (80.0, 480.0)]) {
+        for (glyph, top, side) in [("n", 500.0, stem.0), ("H", 700.0, stem.0 + 10.0), ("b", 500.0, 100.0), ("E", 700.0, 100.0)] {
+            let nodes = rect(side, 0.0, if side == 100.0 { 300.0 } else { stem.1 }, top);
+            run(&mut s, "path.addPath", json!({"glyph": glyph, "layer": id, "nodes": nodes}));
+            run(&mut s, "spacing.setWidth", json!({"glyphs": [glyph], "layer": id, "value": 500}));
+        }
+    }
+    (s, [ids[0].clone(), ids[1].clone()])
+}
+
+/// `(left, right)` of a glyph's layer.
+fn sides(s: &Session, glyph: &str, master: &str) -> (f64, f64) {
+    let f = s.font().unwrap();
+    let l = f.glyph(glyph).unwrap().layers.iter().find(|l| l.id == master).unwrap();
+    let m = |field| metric(f, l, field).unwrap().unwrap();
+    (m(Field::Left), m(Field::Right))
+}
+
+#[test]
+fn a_distance_is_added_to_what_the_controls_have_in_each_master() {
+    for model in ["classes", "area"] {
+        let (mut s, ids) = two_masters();
+        let call = json!({"glyphs": ["n", "H", "b", "E"], "model": model});
+        run(&mut s, "spacing.autoSpace", call.clone());
+        let plain: Vec<_> = ids.iter().flat_map(|id| ["n", "H", "b", "E"].map(|g| sides(&s, g, id))).collect();
+        run(&mut s, "edit.undo", json!({}));
+        let mut with = call.clone();
+        with["distance"] = json!(12);
+        undo_restores(&mut s, "spacing.autoSpace", with);
+        let moved: Vec<_> = ids.iter().flat_map(|id| ["n", "H", "b", "E"].map(|g| sides(&s, g, id))).collect();
+        // Rounding to whole units may take one off.
+        for (was, now) in plain.iter().zip(&moved) {
+            assert!((now.0 - was.0 - 12.0).abs() <= 1.0 && (now.1 - was.1 - 12.0).abs() <= 1.0, "{model}: {was:?} {now:?}");
+        }
+        assert_ne!(plain.first(), plain.get(4), "{model}: each master from its own n");
+    }
+}
+
+#[test]
+fn a_distance_moves_the_reference_glyphs_from_where_they_are() {
+    let (mut s, ids) = two_masters();
+    let was: Vec<_> = ids.iter().flat_map(|id| ["n", "H"].map(|g| sides(&s, g, id))).collect();
+    run(&mut s, "spacing.autoSpace", json!({"glyphs": ["n", "H"], "distance": -7}));
+    let now: Vec<_> = ids.iter().flat_map(|id| ["n", "H"].map(|g| sides(&s, g, id))).collect();
+    assert_eq!(now, was.iter().map(|(l, r)| (l - 7.0, r - 7.0)).collect::<Vec<_>>());
+}
+
+#[test]
+fn a_master_without_controls_is_left_out_of_a_distance_and_named() {
+    let (mut s, ids) = two_masters();
+    for glyph in ["n", "H"] {
+        s.edit("undraw", |f| {
+            f.glyph_mut(glyph)?.layer_mut(&ids[1]).unwrap().shapes.clear();
+            Ok(())
+        })
+        .unwrap();
+    }
+    let before = sides(&s, "b", &ids[1]);
+    let out = run(&mut s, "spacing.autoSpace", json!({"glyphs": ["b"], "distance": 10}));
+    assert_eq!(out["glyphs"], json!(["b"]));
+    assert_eq!(sides(&s, "b", &ids[1]), before);
+    let left_out = out["skipped"].as_array().unwrap().iter().find(|e| e["layer"] == json!(ids[1])).unwrap();
+    assert!(left_out["reason"].as_str().unwrap().contains("Bold"), "{out}");
+}
+
+#[test]
+fn a_distance_is_refused_where_it_has_nothing_to_differ_from() {
+    let (mut s, _) = two_masters();
+    for extra in
+        [json!({"area": 40}), json!({"separation": 80}), json!({"method": "tight"}), json!({"method": "custom"}), json!({"distance": 100_000})]
+    {
+        let mut call = json!({"glyphs": ["b"], "distance": 10});
+        call.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        refused(&mut s, "spacing.autoSpace", call);
+    }
+    // Zero is as if it were not given.
+    run(&mut s, "spacing.autoSpace", json!({"glyphs": ["b"], "distance": 0, "method": "tight"}));
+    run(&mut s, "settings.set", json!({"id": "spacing.autoSpaceMethod", "value": "tight"}));
+    let e = refused(&mut s, "spacing.autoSpace", json!({"glyphs": ["b"], "distance": 10}));
+    assert!(e.contains("spacing.autoSpaceMethod"), "{e}");
+}

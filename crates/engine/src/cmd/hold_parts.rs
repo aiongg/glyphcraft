@@ -10,7 +10,7 @@ use std::collections::HashSet;
 
 use glyphcraft_components::align::aligned_components;
 use glyphcraft_model::{Font, Layer, MAX_COORDINATE, Shape, Transform};
-use glyphcraft_spacing::derives_metrics;
+use glyphcraft_spacing::{derives_metrics, layer_location};
 
 use super::common::in_range;
 
@@ -46,10 +46,16 @@ pub(super) fn hold_parts(font: &mut Font, moved: &str, layer: &str, dx: f64) -> 
 fn placed_by_hand(font: &Font, moved: &str, layer: &str) -> Vec<(String, String, Vec<usize>)> {
     // Master layers share their ids from glyph to glyph; an intermediate layer is another's by the place it stands at.
     let of = font.glyph(moved).and_then(|g| g.layers.iter().find(|l| l.id == layer)).filter(|l| !l.is_master_layer() && l.is_source_layer());
+    let there = of.and_then(|of| layer_location(font, of));
     let stands_there = |l: &Layer| {
         of.is_some_and(|of| {
-            let (a, b) = (&of.info.attrs, &l.info.attrs);
-            !l.is_master_layer() && l.is_source_layer() && l.master == of.master && a.coordinates == b.coordinates && a.axis_rules == b.axis_rules
+            !l.is_master_layer()
+                && l.is_source_layer()
+                && of.info.attrs.axis_rules == l.info.attrs.axis_rules
+                && match &there {
+                    Some(at) => layer_location(font, l).as_ref() == Some(at),
+                    None => l.master == of.master && layer_location(font, l).is_none(),
+                }
         })
     };
     let composites: Vec<_> = font
