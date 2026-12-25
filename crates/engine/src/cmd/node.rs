@@ -348,6 +348,11 @@ fn is_open_end(path: &Path, n: usize) -> bool {
     !path.closed && (n == 0 || n + 1 == path.nodes.len()) && ops::on(path, n)
 }
 
+/// What `t` names, copied where it stands, with what sits on it. The returned targets name the copies.
+pub(super) fn duplicate(font: &mut Font, data: &glyphcraft_model::glyphdata::GlyphData, t: &Targets, step: f64) -> Result<Targets> {
+    moving::apply(font, data, t, Vec2::ZERO, Mode::Normal, true, step, false)
+}
+
 // ── Moving ──────────────────────────────────────────────────────────────────────────────────────
 
 fn selection_move(s: &mut Session, v: &Value) -> Result<Value> {

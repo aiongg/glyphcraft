@@ -102,6 +102,8 @@ pub struct ToolOptions {
     pub shape_height: f64,
     /// Points that are drawn or dragged snap to other points and to lines.
     pub snap: bool,
+    /// Rotate and Scale transform a duplicate and leave the original.
+    pub transform_copy: bool,
 }
 
 impl ToolOptions {
@@ -156,6 +158,7 @@ impl Default for ToolOptions {
             shape_width: 100.0,
             shape_height: 100.0,
             snap: true,
+            transform_copy: false,
         }
     }
 }
