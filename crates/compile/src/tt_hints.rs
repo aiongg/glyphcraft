@@ -36,7 +36,7 @@
 //! static instance at an intermediate layer's location takes that layer's instructions.
 
 use std::borrow::Cow;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use glyphcraft_hinting::control::ControlInstructions;
@@ -447,7 +447,41 @@ pub fn tt_hinting(
     if !settings.export_tt_hints {
         return Ok(None);
     }
-    hinting_with(source, settings, order, outlines, options, win_metrics, fs_type, variable, warnings)
+    // The autohinter hints a joined glyph as any outline.
+    let by_hand = !autohinted(&settings, options);
+    let made = hinting_with(source, settings, order, outlines, options, win_metrics, fs_type, variable, warnings)?;
+    if by_hand && let Some(made) = &made {
+        warn_joined_without_programs(order, outlines, made, warnings);
+    }
+    Ok(made)
+}
+
+/// Names the composites that became one outline because their components overlap and have no
+/// program for it, while a component has one, which would have hinted it in the composite.
+fn warn_joined_without_programs(order: &[ResolvedGlyph], outlines: &[Prepared], made: &TtHinting, warnings: &mut Vec<String>) {
+    let with_program: HashSet<usize> = made
+        .glyphs
+        .iter()
+        .filter(|(_, g)| !g.instructions.is_empty())
+        .map(|(gid, _)| *gid)
+        .chain(made.composites.iter().map(|(gid, _)| *gid))
+        .collect();
+    let joined = |gid: usize| {
+        let composite = order.get(gid).is_some_and(|g| !g.components.is_empty() && !crate::outline::must_decompose(g, crate::Flavour::TrueType));
+        composite && !matches!(outlines.get(gid), None | Some(Prepared::Empty | Prepared::Composite { .. }))
+    };
+    let index: HashMap<&str, usize> = order.iter().enumerate().map(|(i, g)| (g.name.as_str(), i)).collect();
+    let mut reached = HashSet::new();
+    crate::overlapping::each_user(order, &index, with_program.iter().copied().collect(), |gid| reached.insert(gid));
+    let mut lost: Vec<usize> = reached.into_iter().filter(|gid| !with_program.contains(gid) && joined(*gid)).collect();
+    lost.sort_unstable();
+    let lost: Vec<&str> = lost.into_iter().filter_map(|gid| order.get(gid)).map(|g| g.name.as_str()).collect();
+    if !lost.is_empty() {
+        warnings.push(format!(
+            "the components of {} overlap and were joined into one outline, which has no TrueType instructions, though glyphs it was made from have; the parameter Keep Overlapping Components keeps the components with their instructions",
+            names(&lost)
+        ));
+    }
 }
 
 /// The autohinter's TrueType hinting of a compiled font's own outlines (row
@@ -1134,6 +1168,9 @@ fn own_program(
         // Outline preparation drops a contour of one point (the `.ttfautohint` glyph has one), so
         // only an empty outline without such points has nothing to instruct.
         None if matches!(prepared, Prepared::Empty) => OwnProgram::Absent,
+        None if layer.shapes.iter().any(|s| matches!(s, glyphcraft_model::Shape::Component(_))) => {
+            OwnProgram::Unwritable("its components are written as contours, whose points the program does not number".to_string())
+        }
         None => OwnProgram::Unwritable("its outline is not the font's quadratic points".to_string()),
     }
 }
