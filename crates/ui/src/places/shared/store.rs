@@ -469,6 +469,9 @@ impl View {
 mod tests {
     #![allow(clippy::unwrap_used)]
 
+    use glyphcraft_model::corner::CornerHint;
+    use glyphcraft_model::{Component, GlyphTable, Layer, Shape};
+
     use super::*;
     use crate::places::shared::weights::Beside;
     use crate::places::testing::two_axes;
@@ -551,14 +554,6 @@ mod tests {
         assert!(store.fulfil(&mut s), "h was drawn before it was made, and the second move does not forget it");
         assert!(!store.fulfil(&mut s));
     }
-}
-
-#[cfg(test)]
-mod tests {
-    use glyphcraft_model::corner::CornerHint;
-    use glyphcraft_model::{Component, GlyphTable, Layer, Shape};
-
-    use super::*;
 
     /// A kept picture goes once anything it was drawn from changes: a part, a corner on the letter, one on a part.
     #[test]
