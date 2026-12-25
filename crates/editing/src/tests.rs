@@ -277,6 +277,25 @@ fn the_kept_selection_empties_when_the_glyph_or_side_changes() {
     assert_eq!(kept.target().map(|t| t.glyph.as_str()), Some("B"));
 }
 
+#[test]
+fn the_kept_selection_empties_when_another_font_with_the_same_glyph_and_layer_becomes_active() {
+    let mut s = session();
+    run(&mut s, "file.new", json!({}));
+    run(&mut s, "path.addRectangle", json!({"glyph": "A", "x": 0, "y": 0, "width": 50, "height": 50}));
+    run(&mut s, "document.activate", json!({"index": 0}));
+    let (mut edit, mut kept) = (edit_a(), KeptSelection::default());
+    kept.sync(&s, &mut edit, SceneOptions::default());
+    kept.selection = points(&[(0, 0)]);
+    let first = kept.target().cloned().unwrap();
+
+    run(&mut s, "document.activate", json!({"index": 1}));
+    let left = kept.sync(&s, &mut edit, SceneOptions::default()).expect("the target is of another font");
+    assert_eq!((left.target.as_ref(), left.selection), (Some(&first), points(&[(0, 0)])));
+    let second = kept.target().unwrap();
+    assert_eq!((&second.glyph, &second.layer, second.side), (&first.glyph, &first.layer, first.side), "only the font tells them apart");
+    assert!(kept.selection.is_empty());
+}
+
 /// The marks of the interpolation tool name a node as the commands take it, on the edited layer, though the layer below
 /// keeps the curve and may list the path from another node on.
 #[test]
