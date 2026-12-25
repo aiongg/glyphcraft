@@ -510,6 +510,73 @@ fn what_stands_beside_a_known_block_comes_in() {
     }
 }
 
+/// A plain feature that the font has in shared code still takes the place of the font's own entry, which would work beside it.
+#[test]
+fn a_feature_the_font_has_in_shared_code_replaces_its_entry() {
+    let text = "feature calt {\n  sub a by b;\n} calt;";
+    let mut f = Font::new("Features Test");
+    let fx = Arc::make_mut(&mut f.features);
+    fx.prefixes = vec![snippet("Forms", text)];
+    fx.features = vec![snippet("calt", "sub c by d;"), Snippet { disabled: true, ..snippet("calt", "sub d by c;") }];
+    let mut s = session(f);
+    let r = run(&mut s, "file.importFeatures", json!({"text": text, "onSameTag": "replace"}));
+    assert_eq!(r["replaced"], json!(["calt"]), "{r}");
+    let fx = features(&s);
+    assert_eq!(fx.features.iter().map(|entry| entry.code.as_str()).collect::<Vec<_>>(), ["sub d by c;"]);
+    assert_eq!((fx.prefixes.len(), fx.prefixes[0].code.as_str()), (1, text));
+}
+
+/// A turned-off feature stays turned off in a file that is not all in the form a UFO has, and replaces nothing.
+#[test]
+fn a_turned_off_feature_beside_an_anon_block_replaces_nothing() {
+    for end in ["\n", "\r\n"] {
+        let mut f = Font::new("Features Test");
+        Arc::make_mut(&mut f.features).features = vec![snippet("liga", "sub f i by fi;")];
+        let mut s = session(f);
+        let text = "anon TEST {\nx\n} TEST;\n\nfeature liga {\n# disabled\n#sub f l by fl;\n} liga;\n".replace('\n', end);
+        run(&mut s, "file.importFeatures", json!({"text": text, "onSameTag": "replace"}));
+        let entries: Vec<(bool, String)> = features(&s).features.iter().map(|entry| (entry.disabled, entry.code.clone())).collect();
+        assert_eq!(entries, [(false, "sub f i by fi;".to_string()), (true, "sub f l by fl;".to_string())], "{end:?}");
+    }
+}
+
+/// What stands beside the language systems of a file comes in once, whatever language systems the font has.
+#[test]
+fn what_stands_beside_language_systems_comes_in_once() {
+    let systems = |list: &[&str]| list.iter().map(|system| format!("languagesystem {system};\n")).collect::<String>();
+    let lookup = "lookup L {\n  sub a by b;\n} L;";
+    let fonts: [&[&str]; 4] = [&[], &["latn dflt"], &["DFLT dflt", "latn dflt"], &["DFLT dflt", "latn dflt", "cyrl dflt"]];
+    let files: [&[&str]; 3] = [&["DFLT dflt"], &["DFLT dflt", "latn dflt"], &["DFLT dflt", "grek dflt"]];
+    for have in fonts {
+        for file in files {
+            for (before, after) in [("# My font\n", ""), ("", lookup), ("# My font\n", lookup), ("", "")] {
+                for how in ["add", "replace", "leaveOut"] {
+                    let mut f = Font::new("Features Test");
+                    if !have.is_empty() {
+                        Arc::make_mut(&mut f.features).prefixes = vec![snippet("Languagesystems", &systems(have))];
+                    }
+                    let mut s = session(f);
+                    let text = format!("{before}{}{after}\nfeature liga {{\n  sub f i by fi;\n}} liga;\n", systems(file));
+                    let mut import = || {
+                        run(&mut s, "file.importFeatures", json!({"text": text, "onSameTag": how}));
+                        features(&s)
+                    };
+                    let (once, twice) = (import(), import());
+                    let at = format!("{how}: {have:?} and {file:?}, {before:?} {after:?}");
+                    assert_eq!(once, twice, "{at}");
+                    let shared = once.prefixes.iter().map(|entry| entry.code.as_str()).collect::<String>();
+                    for part in [before, after].into_iter().filter(|part| !part.is_empty()) {
+                        assert_eq!(shared.matches(part.trim()).count(), 1, "{at}: {shared}");
+                    }
+                    for system in have.iter().chain(file).filter(|system| have.is_empty() || **system != "DFLT dflt") {
+                        assert_eq!(shared.matches(&format!("languagesystem {system};")).count(), 1, "{at}: {shared}");
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// The names of a stylistic set are part of it, also where they do not stand in its code.
 #[test]
 fn a_stylistic_set_with_another_name_is_another_one() {

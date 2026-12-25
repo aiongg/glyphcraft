@@ -623,8 +623,15 @@ fn is_tag(tag: &str) -> bool {
 }
 
 /// A `feature tag { … } tag;` block as an entry. A block with `useExtension`, a closing tag
-/// that differs, or anything else in its head is not one.
+/// that differs, or anything else in its head is not one. One that is turned off, as the UFO writer writes it, stays
+/// turned off: read as code it would be a feature of nothing but comments, and would replace one that works.
 fn as_feature(stmt: &str) -> Option<Snippet> {
+    if stmt.contains("# disabled") {
+        let mut written = ufo_features::read(&format!("{}\n", stmt.replace("\r\n", "\n")));
+        if let Some(feature) = written.features.pop().filter(|feature| feature.disabled && is_tag(&feature.name)) {
+            return Some(feature);
+        }
+    }
     let open = stmt.find('{')?;
     let close = stmt.rfind('}')?;
     if close < open {
@@ -876,35 +883,47 @@ fn language_systems(code: &str) -> Vec<(String, std::ops::Range<usize>)> {
     out
 }
 
-/// Takes the `languagesystem` statements out of `new` that the enabled prefixes `have` state already, and
-/// `DFLT dflt` where they state any: it has to be the first of all. A prefix of nothing else goes with them.
-fn leave_languages_out(have: &[Snippet], new: &mut Vec<Snippet>, left_out: &mut Vec<String>) {
-    let have: HashSet<String> = have.iter().filter(|p| !p.disabled).flat_map(|p| language_systems(&p.code)).map(|(system, _)| system).collect();
-    if have.is_empty() {
-        return;
+/// The language systems that code added after the enabled prefixes `have` must not state: those they state, and
+/// `DFLT dflt` where they state any, since it has to be the first of all.
+fn languages_of(have: &[Snippet]) -> HashSet<String> {
+    let stated = have.iter().filter(|p| !p.disabled).flat_map(|p| language_systems(&p.code));
+    let mut out: HashSet<String> = stated.map(|(system, _)| system).collect();
+    if !out.is_empty() {
+        out.insert("DFLT dflt".to_string());
     }
+    out
+}
+
+/// `code` without its `languagesystem` statements for `systems`, and those it had; `None` when it has none of them.
+fn without_languages(code: &str, systems: &HashSet<String>) -> Option<(String, Vec<String>)> {
+    if systems.is_empty() {
+        return None;
+    }
+    let (mut out, mut at, mut taken) = (String::with_capacity(code.len()), 0, Vec::new());
+    for (system, range) in language_systems(code).into_iter().filter(|(system, _)| systems.contains(system)) {
+        out.push_str(code.get(at..range.start).unwrap_or_default());
+        at = range.end;
+        // Its line goes too when nothing else stands on it.
+        if out.is_empty() || out.ends_with('\n') {
+            at += code.get(at..).map_or(0, |rest| usize::from(rest.starts_with('\n')));
+        }
+        taken.push(system);
+    }
+    if taken.is_empty() {
+        return None;
+    }
+    out.push_str(code.get(at..).unwrap_or_default());
+    Some((out, taken))
+}
+
+/// Takes the `languagesystem` statements out of `new` that can't stand after the prefixes `have` ([`languages_of`]). A prefix
+/// of nothing else goes with them.
+fn leave_languages_out(have: &[Snippet], new: &mut Vec<Snippet>, left_out: &mut Vec<String>) {
+    let have = languages_of(have);
     new.retain_mut(|prefix| {
-        if prefix.disabled {
-            return true;
-        }
-        let mut out = String::with_capacity(prefix.code.len());
-        let mut at = 0;
-        for (system, range) in language_systems(&prefix.code) {
-            if have.contains(&system) || system == "DFLT dflt" {
-                out.push_str(prefix.code.get(at..range.start).unwrap_or_default());
-                at = range.end;
-                // Its line goes too when nothing else stands on it.
-                if out.is_empty() || out.ends_with('\n') {
-                    at += prefix.code.get(at..).map_or(0, |rest| usize::from(rest.starts_with('\n')));
-                }
-                report(left_out, &system);
-            }
-        }
-        if at == 0 {
-            return true;
-        }
-        out.push_str(prefix.code.get(at..).unwrap_or_default());
-        prefix.code = out;
+        let Some((code, taken)) = without_languages(&prefix.code, &have).filter(|_| !prefix.disabled) else { return true };
+        taken.iter().for_each(|system| report(left_out, system));
+        prefix.code = code;
         !plain_code(&prefix.code).is_empty()
     });
 }
@@ -1035,8 +1054,10 @@ fn cut(entry: &mut Snippet, rest: bool, goes: impl Fn(&str, &str) -> bool) -> bo
 struct Sought {
     /// `None` for a name that the file defines twice: it is never found.
     classes: HashMap<String, Option<(bool, String)>>,
-    /// Shared code ([`shared_code`]), and whether it is turned off.
+    /// Shared code ([`Sought::said`]), and whether it is turned off.
     prefixes: HashSet<(bool, String)>,
+    /// The language systems of the font ([`languages_of`]).
+    languages: HashSet<String>,
     /// Features as a whole, and the single parts of them.
     features: HashMap<String, Vec<Part>>,
     parts: HashSet<(String, Part)>,
@@ -1045,15 +1066,26 @@ struct Sought {
 }
 
 impl Sought {
-    fn new(new: &Features) -> Self {
+    /// What is sought of the file `new` in a font with the shared code `have`.
+    fn new(new: &Features, have: &[Snippet]) -> Self {
+        let languages = languages_of(have);
         let features: HashMap<String, Vec<Part>> = features_by_tag(new).into_iter().map(|(tag, parts)| (tag.to_string(), parts)).collect();
         Self {
             classes: classes_by_name(&new.classes).into_iter().map(|(name, class)| (name.to_string(), class)).collect(),
-            prefixes: new.prefixes.iter().map(|p| (p.disabled, plain_code(&shared_code(p)))).collect(),
+            prefixes: new.prefixes.iter().map(|p| (p.disabled, Self::said(p, &languages))).collect(),
+            languages,
             parts: features.iter().flat_map(|(tag, parts)| parts.iter().map(|part| (tag.clone(), part.clone()))).collect(),
             features,
             font_classes: HashSet::new(),
         }
+    }
+
+    /// What `entry` says as shared code ([`shared_code`]), without the language systems `languages`: those the font has are left
+    /// out of a file one by one, so what stood beside them stands alone in the font after an import.
+    fn said(entry: &Snippet, languages: &HashSet<String>) -> String {
+        let code = shared_code(entry);
+        let rest = if entry.disabled { None } else { without_languages(&code, languages) };
+        plain_code(&rest.map_or(code, |(rest, _)| rest))
     }
 
     /// Strikes off what `form` has: classes of the same name and list, shared code that says the same, under any name, and
@@ -1068,7 +1100,7 @@ impl Sought {
         }
         let mut run = String::new();
         for prefix in &form.prefixes {
-            let code = plain_code(&shared_code(prefix));
+            let code = Self::said(prefix, &self.languages);
             if !prefix.disabled && prefix.name != MORX_PREFIX {
                 run.push_str(&code);
             }
@@ -1085,7 +1117,7 @@ impl Sought {
                 self.parts.remove(&(tag.to_string(), part));
             }
         }
-        // A prefix that is one feature block says nothing beside it.
+        // A prefix that is one feature block says nothing beside it, and neither do language systems the font has.
         let shared = self.prefixes.iter().any(|(_, code)| !code.is_empty());
         shared || !(self.classes.is_empty() && self.features.is_empty())
     }
@@ -1149,7 +1181,9 @@ impl Sought {
 
         new.prefixes.retain_mut(|prefix| {
             let rest = shared_code(prefix);
-            let rest_known = !own(&rest) && !self.prefixes.contains(&(prefix.disabled, plain_code(&rest)));
+            let said = Self::said(prefix, &self.languages);
+            let only_languages = said.is_empty() && !rest.trim().is_empty();
+            let rest_known = !own(&rest) && (only_languages || !self.prefixes.contains(&(prefix.disabled, said)));
             if rest_known && !rest.trim().is_empty() {
                 report(&mut known.prefixes, &prefix.name);
                 language_systems(&rest).iter().for_each(|(system, _)| report(&mut known.languages, system));
@@ -1160,15 +1194,16 @@ impl Sought {
     }
 
     /// Takes the single parts that were found out of the features of `new`: beside those of the font they would stand in it twice.
-    /// Comes after [`Sought::leave_known_out`]. Gives the tags of the blocks it took out.
+    /// Comes after [`Sought::leave_known_out`]. Gives the tags of what it took out that is turned on.
     fn leave_parts_out(&self, new: &mut Features, known: &mut Known) -> Vec<String> {
         let other = self.other_classes(&new.classes);
         let own = |code: &str| class_names(code).into_iter().any(|name| other.contains(name));
         let there = |tag: &str, code: &str, part: Part| !own(code) && !self.parts.contains(&(tag.to_string(), part));
-        let (mut tags, mut blocks): (Vec<String>, Vec<String>) = Default::default();
+        let (mut off, mut on): (Vec<String>, Vec<String>) = Default::default();
         new.features.retain(|entry| {
             let stays = !there(&entry.name, &entry.code, Part::of_entry(entry));
             if !stays {
+                let tags = if entry.disabled { &mut off } else { &mut on };
                 tags.push(entry.name.clone());
             }
             stays
@@ -1178,15 +1213,15 @@ impl Sought {
                 return true;
             }
             let found = feature_blocks(&prefix.code).into_iter().filter(|(tag, block)| there(tag, block, Part::of_block(block)));
-            blocks.extend(found.map(|(tag, _)| tag.to_string()));
+            on.extend(found.map(|(tag, _)| tag.to_string()));
             cut(prefix, false, |tag, block| there(tag, block, Part::of_block(block)))
         });
-        for tag in tags.iter().chain(&blocks) {
+        for tag in on.iter().chain(&off) {
             if !known.features.contains(tag) {
                 report(&mut known.features, tag);
             }
         }
-        blocks
+        on
     }
 }
 
@@ -1373,9 +1408,9 @@ struct Met {
     /// The masters whose form of the font's code was not compared ([`each_form`]).
     masters_skipped: usize,
     same: Vec<SameTag>,
-    /// The tags of blocks of the file that the font has in shared code, which can't be replaced: they stay out, and their tags
+    /// The tags of features of the file that the font has in shared code, which can't be replaced: they stay out, and their tags
     /// count among those the file brings.
-    blocks_there: Vec<String>,
+    shared_there: Vec<String>,
     /// The features that stay out because the font has them.
     left_out: Vec<String>,
     /// The glyphs `new` names and the font lacks, or why the code can't be read.
@@ -1384,8 +1419,9 @@ struct Met {
 
 /// Takes out of `new` what the font of `s` has, and with [`OnSameTag::LeaveOut`] the features it has with other code.
 fn meet(s: &Session, mut new: Features, on_same: OnSameTag) -> Result<Met> {
-    let mut sought = Sought::new(&new);
-    let masters_skipped = each_form(s, &s.font()?.features, MAX_FORM_WORK, |form| sought.look(form))?;
+    let have = &s.font()?.features;
+    let mut sought = Sought::new(&new, &have.prefixes);
+    let masters_skipped = each_form(s, have, MAX_FORM_WORK, |form| sought.look(form))?;
     let mut known = sought.leave_known_out(&mut new);
     let same = same_tags(s, &new)?;
     let mut left_out = Vec::new();
@@ -1395,24 +1431,24 @@ fn meet(s: &Session, mut new: Features, on_same: OnSameTag) -> Result<Met> {
         new.prefixes.retain_mut(|entry| entry.disabled || cut(entry, false, |tag, _| tags.contains(tag)));
         same.iter().for_each(|one| report(&mut left_out, &one.tag));
     }
-    let mut blocks_there = Vec::new();
+    let mut shared_there = Vec::new();
     if on_same == OnSameTag::Replace {
         // Shared code and what is turned off can't be replaced: that of the file comes in only where the font has other.
-        let mut stays = (*s.font()?.features).clone();
+        let mut stays = (**have).clone();
         stays.features.retain(|entry| entry.disabled);
-        let mut sought = Sought::new(&new);
+        let mut sought = Sought::new(&new, &have.prefixes);
         each_form(s, &stays, MAX_FORM_WORK, |form| sought.look(form))?;
-        blocks_there = sought.leave_parts_out(&mut new, &mut known);
+        shared_there = sought.leave_parts_out(&mut new, &mut known);
     } else if on_same != OnSameTag::Ask || same.is_empty() {
         sought.leave_parts_out(&mut new, &mut known);
     }
     let missing = missing_glyphs(s, &new)?;
-    Ok(Met { new, known, masters_skipped, same, blocks_there, left_out, missing })
+    Ok(Met { new, known, masters_skipped, same, shared_there, left_out, missing })
 }
 
 /// Puts the entries of `list` from `had` on, which an import added, in the place of the first entry before them with the same
-/// tag that is turned on, and takes the others with that tag out. The tags `blocks` are those of blocks in shared code that the
-/// file has: their entries go too. What is turned off stays, and says nothing of a tag. Gives the tags; the entries of other
+/// tag that is turned on, and takes the others with that tag out. The tags `blocks` are those of the file whose code stands in
+/// shared code: their entries go too. What is turned off stays, and says nothing of a tag. Gives the tags; the entries of other
 /// tags stay at the end.
 fn put_in_place(list: &mut Vec<Snippet>, had: usize, blocks: &[String]) -> Vec<String> {
     let added = list.split_off(had.min(list.len()));
@@ -1622,7 +1658,7 @@ fn import_features(s: &mut Session, v: &Value) -> Result<Value> {
     if new.is_empty() {
         return Err(p.bad("the file holds no feature code"));
     }
-    let Met { mut new, known, masters_skipped, same, blocks_there, left_out: tags_left_out, missing } = meet(s, new, on_same)?;
+    let Met { mut new, known, masters_skipped, same, shared_there, left_out: tags_left_out, missing } = meet(s, new, on_same)?;
     let same_listed: Vec<Value> = same.iter().take(MAX_REPORTED).map(SameTag::json).collect();
     let missing = match missing {
         Ok(missing) => missing,
@@ -1659,7 +1695,7 @@ fn import_features(s: &mut Session, v: &Value) -> Result<Value> {
     let count = new.prefixes.len() + new.classes.len() + new.features.len();
     let coming: HashSet<String> = tags_of(&new).into_iter().collect();
     let shared = new.prefixes.iter().filter(|entry| !entry.disabled).flat_map(|entry| block_tags(&entry.code));
-    let blocks: Vec<String> = shared.map(str::to_string).chain(blocks_there).collect();
+    let blocks: Vec<String> = shared.map(str::to_string).chain(shared_there).collect();
     let (mut added, replaced) = s.edit("Import Features", |font| {
         let features = std::sync::Arc::make_mut(&mut font.features);
         let have = features.prefixes.len() + features.classes.len() + features.features.len();
