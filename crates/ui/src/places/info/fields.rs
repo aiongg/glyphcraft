@@ -81,6 +81,11 @@ impl Fields {
         self.lit = None;
     }
 
+    /// The way leads to no field any more: another page or another visit came.
+    pub fn leave(&mut self) {
+        (self.seek, self.lit) = (None, None);
+    }
+
     /// The field to go to, while no pass has shown it.
     pub fn sought(&self) -> Option<&str> {
         self.seek.as_deref()

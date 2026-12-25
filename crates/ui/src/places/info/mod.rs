@@ -372,7 +372,9 @@ impl Info {
         if self.page == Page::More {
             self.more.go(at, &cx.view.doc);
         }
-        if !at.key.is_empty() {
+        if at.key.is_empty() {
+            self.fields.leave();
+        } else {
             self.fields.seek(&at.key);
         }
     }
@@ -422,6 +424,7 @@ impl Info {
             if row.show(ui).1.is_some() {
                 self.page = page;
                 self.find.clear();
+                self.fields.leave();
             }
         }
         if !(enter && typed.has_focus && searches) {
