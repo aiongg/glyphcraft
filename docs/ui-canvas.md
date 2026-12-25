@@ -201,7 +201,9 @@ menu of the panel has the stored selections (`edit/panels/stored.rs`).
   (`corner_made.rs` of the engine), which counts while the points of the corner stand to each other as it says. A corner
   without a record, as in a font of others, is one when cutting it again gives the same outline.
 - The slider of a round corner and of an ink trap ends with the largest size that changes something.
-- X, Y, W and H also take a change: `+10`, `+5%`, `105%`. `-10` is a change in W and H and a place in X and Y.
+- X, Y, W and H also take a change: `+10`, `+-10`, `+5%`, `105%`. `-10` is a change in W and H and a place in X and Y; the
+  tooltip of each field says what it takes.
+- Cmd+D copies the line that is selected, or has the caret; with a drawing it is Transform Again.
 - Things that differ show `–`.
 
 **What a panel promises**
