@@ -157,7 +157,8 @@ impl Form {
         let mut act = None;
         if feature {
             let rule_words = Env::of(ui).words::<RuleWords>();
-            let names: Vec<String> = read.languages.iter().map(|(l, _)| language::name(&rule_words, l, &self.named.list)).collect();
+            let t = &cx.app.tongue;
+            let names: Vec<String> = read.languages.iter().map(|(l, _)| language::name_in(t, &rule_words, l, &self.named.list)).collect();
             Section::new("feature.languages", words.languages.as_str()).show(ui, cx, |ui, _| {
                 act = tags(ui, &names, words.language.as_str(), words.remove_language.as_str());
             });
@@ -176,7 +177,7 @@ impl Form {
             // A feature is for a language once it has a rule for it, so the place Features begins one.
             Some(Tag::Add(text)) => {
                 let rule_words = Env::of(ui).words::<RuleWords>();
-                match language::find(&rule_words, &text, &self.named.list, &cx.view.doc.font) {
+                match language::find_in(&cx.app.tongue, &rule_words, &text, &self.named.list, &cx.view.doc.font) {
                     Some((script, language)) => cx.go(DEF.id, json!({ "script": script, "language": language })),
                     None => cx.say(words.no_language.fill(&[("name", &text)])),
                 }

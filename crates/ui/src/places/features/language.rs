@@ -76,12 +76,7 @@ fn of_entry(entry: &Snippet, out: &mut Vec<Language>) {
 }
 
 /// The language one calls `text`, by its name or its tag: one of `list`, else one of the registry in the script of the
-/// font.
-pub fn find(words: &RuleWords, text: &str, list: &[Language], font: &Font) -> Option<Language> {
-    find_in(&Tongue::default(), words, text, list, font)
-}
-
-/// [`find`] for a name in the language of `t` or in English.
+/// font. The name is in the language of `t` or in English.
 pub fn find_in(t: &Tongue, words: &RuleWords, text: &str, list: &[Language], font: &Font) -> Option<Language> {
     let text = text.trim();
     if text.is_empty() {
@@ -135,7 +130,7 @@ mod tests {
         let of = |s: &str, l: &str| (s.to_string(), l.to_string());
         assert_eq!(named(&features), [of("arab", "URD"), of("latn", ""), of("latn", "ROM")]);
         assert_eq!(name(&RuleWords::default(), &of("latn", "ROM"), &[]), "Romanian");
-        let find = |text: &str| find(&RuleWords::default(), text, &named(&features), &Font::new("Test"));
+        let find = |text: &str| find_in(&Tongue::default(), &RuleWords::default(), text, &named(&features), &Font::new("Test"));
         assert_eq!(find("urdu"), Some(of("arab", "URD")));
         assert_eq!(find("Turkish"), Some(of("arab", "TRK")), "in the first script the font names");
         assert_eq!(find("nothing"), None);

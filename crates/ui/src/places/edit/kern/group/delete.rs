@@ -13,7 +13,6 @@ use super::super::panel::draw_pair;
 use super::super::{Kern, fill, signed, values};
 use super::pairs::{Partner, read};
 use super::{GroupWords, Open};
-use crate::app::plain_text;
 use crate::places::PlaceCx;
 use crate::places::glyphs::dialog;
 use crate::places::kit::panel::{self, Button, DialogPress, MIXED, Segment, Strip};
@@ -137,7 +136,7 @@ pub(super) fn show(ui: &mut Ui, mut state: Box<Deleting>, cx: &mut PlaceCx<'_>, 
             }
             row(ui, own.exceptions.as_str(), of(2).map(|count| own.kept.text(count as u64, &number(count))), look.text);
             if let Some(why) = state.refused.as_deref() {
-                dialog::refusal(ui, &plain_text::refusal(t, why, Some(&view.doc.font)));
+                dialog::refusal(ui, why);
             }
         });
         let press = panel::dialog_foot(ui, None, Button::new(words.cancel.as_str()), Button::new(words.deleted.as_str()).off(off));

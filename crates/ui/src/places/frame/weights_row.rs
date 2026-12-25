@@ -445,14 +445,14 @@ fn style_here(doc: &Doc, held: &Weight) -> Option<CommandRef> {
 }
 
 /// The command that makes the held place a style, for a button elsewhere; `None` where it is one.
-pub fn new_style(_: &Ui, cx: &PlaceCx<'_>) -> Option<CommandRef> {
+pub fn new_style(cx: &PlaceCx<'_>) -> Option<CommandRef> {
     cx.view.weight().and_then(|held| style_here(&cx.view.doc, held))
 }
 
 /// The button at the right end that makes a style of the held weight. Gives the room under it.
 fn add_style(ui: &mut Ui, rect: Rect, cx: &mut PlaceCx<'_>) -> Rect {
     let frame = Env::of(ui).words::<FrameWords>();
-    let command = new_style(ui, cx);
+    let command = new_style(cx);
     let inside = Rect::from_min_max(pos2(rect.left(), (rect.top() + TOP).min(rect.bottom())), rect.max);
     let pressed = part(ui, inside, (cx.slot, "axes tools"), egui::Layout::top_down(Align::Center), |ui| {
         icon_button(ui, Icon::Plus, frame.add_style.as_str(), "", None, command.is_some()).clicked()

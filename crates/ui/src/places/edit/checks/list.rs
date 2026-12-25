@@ -4,7 +4,7 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use craft::ui::runtime::env::Env;
+use craft::ui::runtime::env::{Env, WordSet as _};
 use craft_ext::ui::runtime::shown::{is_recent, passes};
 use egui::{Align2, Rect, Ui, UiBuilder, pos2, vec2};
 use glyphcraft_model::Font;
@@ -178,7 +178,7 @@ impl Checks {
                 ui.ctx().request_repaint();
             }
             Some("grid") => {
-                let title = selected.map_or_else(|| words.title.as_str().to_string(), |row| self.label(&row.kind, &Tongue::of(ui)).into_owned());
+                let title = selected.map_or_else(|| ChecksWords::english().title.as_str().to_string(), |row| Self::english(&row.kind));
                 let names = selected.map_or_else(|| glyphs(&list.rows, &cx.view.doc.font), |row| glyphs([row], &cx.view.doc.font));
                 acts.push(Act::Grid(title, names));
             }
@@ -232,7 +232,7 @@ impl Checks {
                         kit::mark(ui, rect.left_center(), sign(Severity::Info), "", tint(look, Severity::Info));
                     };
                     let (_, turn) = panel::Row::new("checks.empty", title).paint(size::icon(), &paint).quiet(&count).show(ui);
-                    acts.extend(turn.map(|_| Act::Grid(title.to_string(), empty.to_vec())));
+                    acts.extend(turn.map(|_| Act::Grid(ChecksWords::english().empty.as_str().to_string(), empty.to_vec())));
                 }
                 let waits = !self.here() && !self.settled(cx) && self.agreed != Some(now(cx)) && found::large(&cx.view.doc.font);
                 if waits {
@@ -306,8 +306,7 @@ impl Checks {
         let corner = pos2(room.left() + size::icon() + part::S, room.top() + part::XS);
         let under = Way::of(room).rect(Rect::from_min_max(corner, room.max));
         let mut child = ui.new_child(UiBuilder::new().max_rect(under).id_salt(("checks.strip", row.kind.key())));
-        let t = Tongue::of(ui);
-        let more = || Act::Grid(self.label(&row.kind, &t).into_owned(), glyphs([row], &cx.view.doc.font));
+        let more = || Act::Grid(Self::english(&row.kind), glyphs([row], &cx.view.doc.font));
         if row.kind.about == About::Pairs {
             acts.extend(pairs(&mut child, cx, row).map(|pick| pick.map_or_else(more, |i| Act::Go(Arc::clone(&row.kind), Some(i)))));
         } else {

@@ -8,6 +8,7 @@ use serde_json::Value;
 
 use super::super::Edit;
 use super::super::frame::panels::{Body, PanelDef, Stands};
+use crate::app::tongue::Tongue;
 use crate::places::PlaceCx;
 use crate::places::change::recipe::{Make, Recipe, ending_of};
 use crate::places::change::skipped::Report;
@@ -94,12 +95,9 @@ fn show(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
     let mut recipe = batch.recipe().clone();
     let (going, ready, last) = (batch.progress(), batch.can_go(), batch.report(&cx.view.doc.font));
     let fresh = last.is_some() && batch.take_unseen();
-    let label = match (recipe.makes_new(), batch.count()) {
-        (true, 1) => words.add_one.as_str().to_string(),
-        (true, n) => words.add_many.fill(&[("n", n.to_string().as_str())]),
-        (false, 1) => words.change_one.as_str().to_string(),
-        (false, n) => words.change_many.fill(&[("n", n.to_string().as_str())]),
-    };
+    let count = batch.count();
+    let does = if recipe.makes_new() { &words.add } else { &words.change };
+    let label = does.text(count as u64, &Tongue::of(ui).count(count));
     let body = |ui: &mut Ui| {
         let who = which(ui, cx, batch, &mut recipe, &words);
         steps(ui, cx, &mut recipe, begun, &words);
@@ -117,7 +115,7 @@ fn show(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
         batch.who = who;
     }
     match pressed {
-        Some(Pressed::Go) => batch.go(&words, cx),
+        Some(Pressed::Go) => batch.go(cx),
         Some(Pressed::Stop) => batch.stop(),
         None => {}
     }

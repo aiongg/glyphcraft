@@ -328,7 +328,7 @@ pub fn set_group(names: &[Arc<str>], side: Side, text: &str, cx: &mut PlaceCx<'_
     p28_groups::put(cx, names, side, &group.map_or(Pick::Out, |group| Pick::Into(group.to_string())));
 }
 
-pub fn set_kind(names: &[Arc<str>], kind: KindOf, cx: &mut PlaceCx<'_>, _: &GlyphsWords) {
+pub fn set_kind(names: &[Arc<str>], kind: KindOf, cx: &mut PlaceCx<'_>) {
     let (category, case) = kind.kept();
     let names = strings(names);
     let steps = [

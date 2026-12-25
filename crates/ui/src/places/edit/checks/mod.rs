@@ -748,8 +748,7 @@ impl Checks {
                     Repair::Letters if name.is_some() => {
                         let names: Vec<Arc<str>> =
                             kind.letters.iter().filter(|letter| !letter.ignored).map(|letter| Arc::clone(&letter.name)).collect();
-                        let t = Arc::clone(&cx.app.tongue);
-                        in_grid(&self.label(kind, &t), &names, cx);
+                        in_grid(&Self::english(kind), &names, cx);
                     }
                     Repair::Letters => cx.go("glyphs", json!({})),
                     _ if LINES.contains(&kind.check.as_str()) => cx.fire(CommandRef::with_params("font.info", json!({ "page": "lines" }))),
@@ -765,6 +764,11 @@ impl Checks {
     /// What a kind is called: in our words where there are some, else as the engine calls it, in the language of `t`.
     fn label<'k>(&'k self, kind: &'k Kind, t: &'k Tongue) -> Cow<'k, str> {
         self.plain.as_ref().and_then(|plain| plain.of(kind)).map_or_else(|| t.name(&kind.label), Cow::Borrowed)
+    }
+
+    /// [`Checks::label`] in English, for the grid, which keeps the title it is given.
+    fn english(kind: &Kind) -> String {
+        PlainWords::english().of(kind).unwrap_or(&kind.label).to_string()
     }
 
     /// Remembers the points of a fault, when they are still those of the drawing that will show.
@@ -814,7 +818,7 @@ impl Checks {
     }
 }
 
-/// Shows `names` in Glyphs, under `title`.
+/// Shows `names` in Glyphs, under `title`, which is English.
 fn in_grid(title: &str, names: &[Arc<str>], cx: &mut PlaceCx<'_>) {
     let names: Vec<&str> = names.iter().map(|name| &**name).collect();
     cx.go("glyphs", json!({ "show": { "title": title, "names": names } }));

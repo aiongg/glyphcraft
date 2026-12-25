@@ -198,7 +198,7 @@ impl Form {
     fn language(&mut self, ui: &mut Ui, text: &Text, canvas: &mut Canvas, cx: &mut PlaceCx<'_>, words: &LineWords) {
         let list = cx.language_list();
         let now = text.language.as_deref();
-        let named = now.and_then(|key| list.place(key)).and_then(|place| list.all.get(place)).map(|one| one.name.as_str());
+        let named = now.and_then(|key| list.place(key)).map(|place| list.name(place));
         let rect = row(ui, words.language.as_str());
         let opener = Button::new(named.unwrap_or(words.automatic.as_str())).list(0.0).show(ui, rect);
         let finder = &mut self.finder;
@@ -262,7 +262,7 @@ fn places(ui: &mut Ui, id: TextId, canvas: &mut Canvas, cx: &mut PlaceCx<'_>, wo
     let of_weights = along.as_ref().map(|scale| scale.axis);
     let mut scales: Vec<Scale> = along.into_iter().chain(doc.scales.iter().cloned()).collect();
     scales.sort_by_key(|scale| scale.axis);
-    let style = new_style(ui, cx);
+    let style = new_style(cx);
     let add = HeadIcon::new("add", Icon::Plus, words.add_style.as_str()).off(style.is_none());
     let mut to = None;
     let pressed = Section::new("line.axes", words.axes.as_str()).empty(scales.is_empty()).icon(add).show(ui, cx, |ui, cx| {
@@ -335,7 +335,7 @@ fn languages(ui: &mut Ui, find: &str, finder: &mut Finder, list: &Arc<Listing>, 
         };
         let Some(one) = list.all.get(*place) else { return };
         let key = key_of(one);
-        let turn = Row::new(("language", *place), &one.name).on(now == Some(key.as_str())).plain().show(ui).1;
+        let turn = Row::new(("language", *place), list.name(*place)).on(now == Some(key.as_str())).plain().show(ui).1;
         if matches!(turn, Some(RowTurn::Press(_))) {
             picked = Some(Some(key));
         }

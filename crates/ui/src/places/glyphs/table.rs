@@ -870,7 +870,7 @@ impl Glyphs {
             };
             let (picked, open) = menu(ui, canvas, "table.cell", col.words(words), at, &list);
             match picked {
-                Some(Put::Kind(kind)) => fields::set_kind(&names, kind, cx, words),
+                Some(Put::Kind(kind)) => fields::set_kind(&names, kind, cx),
                 Some(Put::Mark(mark)) => self.set_mark(mark, cx),
                 Some(Put::Direction(at)) => {
                     let text = at.and_then(|i| DIRECTIONS.get(i)).copied().unwrap_or_default();

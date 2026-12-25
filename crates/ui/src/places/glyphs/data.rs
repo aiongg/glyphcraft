@@ -153,6 +153,7 @@ impl Item {
 /// A list of letters under a title that was asked for: letters like one, the ones another place sent.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Shown {
+    /// In English: it is translated where it is drawn.
     pub title: String,
     pub names: Vec<Arc<str>>,
 }
@@ -1204,7 +1205,7 @@ impl Known {
             }
             Set::Shown(shown) => {
                 let there = shown.names.iter().filter(|n| doc.font.glyph(n).is_some());
-                one(&shown.title, there.map(|n| Item::Has(Arc::clone(n))).collect())
+                one(&t.message(&shown.title), there.map(|n| Item::Has(Arc::clone(n))).collect())
             }
         }
     }

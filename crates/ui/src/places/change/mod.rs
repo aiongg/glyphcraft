@@ -119,10 +119,8 @@ craft::ui::words! {
         /// The masters a reason is about, and the reason.
         of_masters: template "glyphcraftBatch.ofMasters" = "{names}: {why}";
         // Doing it.
-        change_one: "glyphcraftBatch.changeOne" = "Change 1 Glyph";
-        change_many: template "glyphcraftBatch.changeMany" = "Change {n} Glyphs";
-        add_one: "glyphcraftBatch.addOne" = "Add 1 Glyph";
-        add_many: template "glyphcraftBatch.addMany" = "Add {n} Glyphs";
+        change: count "glyphcraftBatch.change" = "Change {n} Glyph" | "Change {n} Glyphs";
+        add: count "glyphcraftBatch.add" = "Add {n} Glyph" | "Add {n} Glyphs";
         stop: "glyphcraftBatch.stop" = "Stop";
         stopped: "glyphcraftBatch.stopped" = "Stopped";
         moved: "glyphcraftBatch.moved" = "Nothing done: the font changed";
@@ -525,7 +523,7 @@ impl Batch {
     }
 
     /// Carries the recipe out, on a thread of its own.
-    pub fn go(&mut self, _words: &BatchWords, cx: &mut PlaceCx<'_>) {
+    pub fn go(&mut self, cx: &mut PlaceCx<'_>) {
         // A press on the button also enters what was being typed.
         self.list(cx);
         if !self.can_go() {

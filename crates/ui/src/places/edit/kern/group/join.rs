@@ -10,7 +10,6 @@ use serde_json::{Value, json};
 use super::super::{Kern, fill, signed, values};
 use super::pairs::{lead_of, others_of};
 use super::{GroupWords, Open, by_letter};
-use crate::app::plain_text;
 use crate::places::PlaceCx;
 use crate::places::glyphs::dialog;
 use crate::places::kit::panel::{self, Button, DialogPress, Segment, Strip};
@@ -175,7 +174,6 @@ pub(super) fn show(ui: &mut Ui, mut state: Box<Joining>, cx: &mut PlaceCx<'_>, w
     let (view, ink) = (cx.view.clone(), cx.ink);
     // Which values differ is seen before the groups are joined.
     let off = state.differences.is_none() || state.refused.is_some();
-    let t = &cx.app.tongue;
     let (done, closed) = dialog::show(ui, "kern.groups.join", words.joined.as_str(), WIDE, |ui| {
         let mut done = Done::default();
         panel::dialog(ui, "join groups", |ui| {
@@ -189,7 +187,7 @@ pub(super) fn show(ui: &mut Ui, mut state: Box<Joining>, cx: &mut PlaceCx<'_>, w
                 done.keep = panel::switch(ui, own.keep.as_str(), Some(state.keep), false);
             }
             if let Some(why) = state.refused.as_deref() {
-                dialog::refusal(ui, &plain_text::refusal(t, why, Some(&view.doc.font)));
+                dialog::refusal(ui, why);
             }
         });
         done.press = panel::dialog_foot(ui, None, Button::new(words.cancel.as_str()), Button::new(words.joined.as_str()).off(off));

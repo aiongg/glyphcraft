@@ -106,7 +106,7 @@ pub fn call<'n>(letters: impl IntoIterator<Item = &'n Arc<str>>) -> Value {
 }
 
 /// Repairs `letters`, which the engine called matchable, as the one undo step of the button.
-pub fn fix(_ui: &Ui, cx: &mut PlaceCx<'_>, letters: &[Arc<str>]) {
+pub fn fix(cx: &mut PlaceCx<'_>, letters: &[Arc<str>]) {
     repair(cx, BlendingWords::english().step.as_str(), vec![call(letters)]);
 }
 

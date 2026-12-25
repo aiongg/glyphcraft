@@ -2382,7 +2382,7 @@ impl Place for Edit {
 
     fn key(&mut self, ui: &Ui, press: Press, cx: &mut PlaceCx<'_>) -> bool {
         if let Some(kern) = self.large_groups() {
-            return kern.large_key(ui, press, cx);
+            return kern.large_key(press, cx);
         }
         let chord = press.mods.command || press.mods.ctrl;
         if chord && press.key == Key::Z && self.canvas.undo(press.mods.shift, cx) {

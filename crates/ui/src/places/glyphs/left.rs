@@ -243,7 +243,8 @@ impl Glyphs {
         if let Set::Shown(shown) = self.show.set.clone() {
             let set = Set::Shown(Rc::clone(&shown));
             let on = self.shows(&set);
-            row(ui, set, "shown", &shown.title, shown.names.len(), shown.names.iter().take(2).cloned().collect(), on);
+            let name = Tongue::of(ui).message(&shown.title);
+            row(ui, set, "shown", &name, shown.names.len(), shown.names.iter().take(2).cloned().collect(), on);
         }
         row(ui, Set::All, "all", kinds.all.as_str(), doc.order.entries.len(), sample(&doc.order), self.shows(&Set::All));
         for (kind, range) in &doc.order.sections {

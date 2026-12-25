@@ -14,6 +14,7 @@ use super::super::frame::panels::{Body, PanelDef, Stands};
 use super::super::kern::chosen::{Chosen, Keys};
 use super::super::{Canvas, Edit, refused};
 use crate::app::document_menu;
+use crate::app::plain_text;
 use crate::app::tongue::Tongue;
 use crate::places::compare::other::With;
 use crate::places::compare::rows::{Lead, PICTURES, weight_there};
@@ -230,7 +231,8 @@ fn waiting(ui: &mut Ui, why: Option<&str>, percent: Option<&str>, words: &Compar
         };
         empty(ui, if why.is_empty() { words.stopped.as_str() } else { words.failed.as_str() });
         if !why.is_empty() {
-            empty(ui, why);
+            let why = plain_text::refusal(&Tongue::of(ui), why, None);
+            empty(ui, &why);
         }
         let rect = one(ui);
         Button::new(words.again.as_str()).show(ui, rect).clicked().then_some(Act::Again)

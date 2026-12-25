@@ -20,7 +20,7 @@ use crate::app::tongue::Tongue;
 use crate::places::PlaceCx;
 use crate::places::edit::space::alike::alike;
 use crate::places::edit::space::links::Links;
-use crate::places::kit;
+use crate::places::kit::KitWords;
 use crate::places::shared::letters::{LetterWords, mark_of};
 use crate::places::shared::line::Side;
 
@@ -166,7 +166,11 @@ impl Glyphs {
             cx.say(fill(words.like_none.as_str(), "letter", &letter));
             return;
         }
-        let title = kit::named(ui, &fill(words.like_title.as_str(), "letter", &letter), how.words(words));
+        let title = {
+            let english = GlyphsWords::english();
+            let like = fill(english.like_title.as_str(), "letter", &letter);
+            KitWords::english().named.fill(&[("name", like.as_str()), ("value", how.words(&english))])
+        };
         self.show_set(Set::Shown(Rc::new(Shown { title, names })), ui);
     }
 

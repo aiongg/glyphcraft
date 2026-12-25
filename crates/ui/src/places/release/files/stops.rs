@@ -279,7 +279,7 @@ impl Cause {
                     row.insert(0, (Button::new(&name).off(!ready), tip.tip.as_str()));
                 }
                 match buttons(ui, &row) {
-                    Some(0) if !fix.is_empty() => blending::fix(ui, cx, fix),
+                    Some(0) if !fix.is_empty() => blending::fix(cx, fix),
                     Some(_) => {
                         if let Some(first) = letters.first() {
                             show_masters(cx, first, letters, at_fault);

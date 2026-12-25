@@ -910,7 +910,7 @@ impl Glyphs {
             Set::Language(key) => self.known.covers.iter().find(|c| c.key == *key).map_or_else(|| key.clone(), |c| t.name(&c.name).into_owned()),
             Set::Ready(id) => self.known.sets_have.iter().find(|one| one.id == *id).map_or_else(|| id.clone(), |one| t.name(&one.name).into_owned()),
             Set::Own(path) => self.known.own.iter().find(|o| o.path == *path).map(|o| o.name.clone()).unwrap_or_default(),
-            Set::Shown(shown) => shown.title.clone(),
+            Set::Shown(shown) => t.message(&shown.title).into_owned(),
             Set::Tag(tag) => tag.clone(),
         }
     }
@@ -1345,7 +1345,8 @@ impl Place for Glyphs {
             self.show.set = set;
             self.sent = true;
         }
-        // Other places send lists: `{"show": {"title": "…", "names": […]}}`, with `"selected": true` to select all in it.
+        // Other places send lists: `{"show": {"title": "…", "names": […]}}`, with `"selected": true` to select all in it. The
+        // title is English.
         if let Some(show) = at.get("show") {
             let names = show.get("names").and_then(Value::as_array).into_iter().flatten();
             let names: Vec<Arc<str>> = names.filter_map(Value::as_str).map(Arc::from).collect();

@@ -274,7 +274,7 @@ impl Facts {
         let categories = categories(&words).map(|(kind, name)| Choice::new(kind, name.as_str()));
         let rect = row(ui, words.category.as_str());
         if let Some(kind) = List::new(words.category.as_str(), common.kind.as_ref(), &categories).show(ui, rect) {
-            fields::set_kind(names, kind, cx, &Env::of(ui).words::<GlyphsWords>());
+            fields::set_kind(names, kind, cx);
         }
         let scripts = scripts(&self.further_scripts(cx), &Tongue::of(ui), &words);
         let rect = row(ui, words.script.as_str());

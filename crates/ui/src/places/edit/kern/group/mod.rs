@@ -418,7 +418,7 @@ impl Kern {
     }
 
     /// A key while the large view is open, which has them all. `true` when it had use for it.
-    pub fn large_key(&mut self, _: &Ui, press: Press, cx: &mut PlaceCx<'_>) -> bool {
+    pub fn large_key(&mut self, press: Press, cx: &mut PlaceCx<'_>) -> bool {
         if self.group.dialog.is_some() {
             return true;
         }

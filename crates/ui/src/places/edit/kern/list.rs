@@ -650,7 +650,7 @@ impl Kern {
 
         if types {
             // The field opens for typing once it has the keyboard: its name is that of [`Number`].
-            let id = ui.scope_id().with(("panel.number", words.kerning.as_str()));
+            let id = ui.scope_id().with(("panel.number", kit::key(ui, words.kerning.as_str())));
             ui.memory_mut(|m| m.request_focus(id));
         }
         let number = Number::new(words.kerning.as_str(), now).range(-LARGEST..=LARGEST).off(off || !kerned);
