@@ -490,10 +490,13 @@ impl Weights {
             own.map_or_else(|| Rc::clone(&problem.fault), Rc::new)
         });
         let mend = fault.as_ref().and_then(|fault| self.mend(cx, fault));
-        // Whether the held glyph is one of several that are selected.
-        let several = {
+        // Whether the held glyph is one of several that are selected, and the drawing at fault is a master's: Batch Edit redraws
+        // those only.
+        let of_master = fault.as_ref().is_some_and(|fault| doc.font.master(&fault.layer).is_ok());
+        let several = of_master && {
+            let held = Arc::clone(&cx.glyph);
             let chosen = &cx.old_window().view.font_view.selected;
-            chosen.len() > 1 && chosen.iter().any(|name| **name == *cx.glyph)
+            chosen.len() > 1 && chosen.iter().any(|name| **name == *held)
         };
         let again = |how: &Again| match how {
             Again::Copy { of, asks: true, .. } => fill(words.copy.as_str(), "name", &named(&shared, &doc, of)),

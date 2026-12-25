@@ -105,19 +105,18 @@ impl Runner<'_> {
     }
 
     /// Runs the commands that change one drawing, all of them or none; a refusal is the reason the glyph is left.
-    fn together(&mut self, glyph: &str, master: &str, steps: &[Value]) -> Result<(), String> {
+    fn together(&mut self, glyph: &str, master: &str, steps: &[Value]) {
         let mut commands: Vec<Command> = Vec::with_capacity(steps.len());
         for step in steps {
             let id = step.get("command").and_then(Value::as_str).and_then(find_command).map(|spec| spec.id);
-            let (Some(id), Some(params)) = (id, step.get("params")) else { return Err("a step of a redraw has no command".into()) };
+            let (Some(id), Some(params)) = (id, step.get("params")) else { return self.notes.add(glyph, master, Why::NotMade) };
             commands.push((id, params.clone()));
         }
-        match self.desk.run(self.session, BATCH, &json!({ "label": BATCH, "steps": steps, "everyMaster": false })) {
+        // Not through the desk: the bar counts the glyphs.
+        match self.session.execute(BATCH, &json!({ "label": BATCH, "steps": steps, "everyMaster": false })) {
             Ok(_) => self.ran.append(&mut commands),
-            Err(why) if self.desk.stopped() => return Err(why),
-            Err(why) => self.notes.add(glyph, master, Why::Said(why)),
+            Err(why) => self.notes.add(glyph, master, Why::Said(why.to_string())),
         }
-        Ok(())
     }
 
     fn font(&self) -> Result<Arc<Font>, String> {
@@ -311,15 +310,21 @@ pub fn carry_out(session: &mut Session, desk: &Desk, order: &Order, pairs: &[Pai
     }
     let data = runner.data();
     let drawn_at = drawn_before(steps);
+    // A redraw brings parts back, which the next step that works on outlines has to meet as drawings again.
+    let mut redrawn = false;
     for (i, step) in steps.iter().enumerate() {
         desk.begin(i + 1, count);
         // What could not be made has no steps; an accent makes letters the font lacked.
         let to = there(&*runner.font()?, pairs);
-        if drawn_at == Some(i) {
+        if drawn_at == Some(i) || (redrawn && step.needs_outlines()) {
             decompose(&mut runner, order, &to)?;
+            redrawn = false;
         }
         if step.kind == Kind::Redraw {
             redraw(&mut runner, order, &to)?;
+            redrawn = true;
+            // The steps after it go by the stems that are drawn now.
+            stems = stems_of(&*runner.font()?, &order.masters, &order.sample);
             continue;
         }
         let font = runner.font()?;
@@ -392,6 +397,7 @@ fn redraw(runner: &mut Runner<'_>, order: &Order, to: &[String]) -> Result<(), S
     let [master] = order.masters.as_slice() else { return Ok(()) };
     let font = runner.font()?;
     let mut doc = None;
+    let mut done = 0;
     for round in rounds(&font, to) {
         // A glyph is made from its parts as the rounds before left them.
         doc = Doc::read(runner.session, doc.as_ref());
@@ -400,6 +406,8 @@ fn redraw(runner: &mut Runner<'_>, order: &Order, to: &[String]) -> Result<(), S
             if runner.desk.stopped() {
                 return Err(String::new());
             }
+            runner.desk.begin(done, to.len());
+            done += 1;
             let Some(glyph) = doc.font.glyph(name) else { continue };
             if glyph.info.locked {
                 runner.notes.add(name, master, Why::Locked);
@@ -411,7 +419,7 @@ fn redraw(runner: &mut Runner<'_>, order: &Order, to: &[String]) -> Result<(), S
             }
             let why = match again::of(doc, glyph, master) {
                 Again::Follows(steps) | Again::Copy { steps, asks: false, .. } => {
-                    runner.together(name, master, &steps)?;
+                    runner.together(name, master, &steps);
                     continue;
                 }
                 Again::Copy { of, .. } => again::Why::CopyOnly { of },
@@ -434,7 +442,8 @@ fn there(font: &Font, pairs: &[Pair]) -> Vec<String> {
 /// before those that work on outlines.
 fn drawn_before(steps: &[Step]) -> Option<usize> {
     let first = steps.iter().position(Step::needs_outlines)?;
-    Some(if steps.iter().take(first).any(|step| step.kind.finds()) { first } else { 0 })
+    let waits = steps.iter().take(first).any(|step| step.kind.finds() || step.kind == Kind::Redraw);
+    Some(if waits { first } else { 0 })
 }
 
 /// Makes drawings of the letters `to` that are built from letters which stay as they are, or the filters pass them by.

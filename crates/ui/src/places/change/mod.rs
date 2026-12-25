@@ -68,6 +68,8 @@ craft::ui::words! {
         replace_step: "glyphcraftBatch.replaceStep" = "Replace Component";
         replace_shape_step: "glyphcraftBatch.replaceShapeStep" = "Replace Shape";
         redraw_step: "glyphcraftBatch.redrawStep" = "Redraw from Other Masters";
+        /// A step for one master and one for all of them, which a recipe from a file can have.
+        masters_clash: "glyphcraftBatch.mastersClash" = "Steps need different masters";
         weight_step: "glyphcraftBatch.weightStep" = "Change Weight";
         width_step: "glyphcraftBatch.widthStep" = "Change Width";
         corners_step: "glyphcraftBatch.cornersStep" = "Round Corners";
@@ -633,7 +635,7 @@ impl Batch {
 
     /// The one master that changes; `None` when all of them do.
     fn one_master(&self, cx: &PlaceCx<'_>) -> Option<String> {
-        let held = cx.view.weight().and_then(|w| w.nearest()).filter(|_| self.recipe.one_weight && !self.recipe.makes_new());
+        let held = cx.view.weight().and_then(|w| w.nearest()).filter(|_| self.recipe.for_one_master() && !self.recipe.makes_new());
         held.map(|id| id.to_string())
     }
 
@@ -970,7 +972,7 @@ impl Batch {
     /// Whether the steps have what they need, and the glyphs are known for them.
     fn is_whole(&self) -> bool {
         // A step for one master and one for all of them, which only a file can put together, do not run.
-        let masters = !self.recipe.takes_one_master() || self.recipe.one_weight;
+        let masters = !self.recipe.takes_one_master() || !self.recipe.takes_every_master();
         masters && !self.recipe.idle() && !self.recipe.misfit() && !self.asks() && self.lacks().is_none()
     }
 

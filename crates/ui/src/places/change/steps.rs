@@ -716,7 +716,7 @@ mod tests {
         let odd = Step { a: f64::NAN, b: f64::INFINITY, way: Way::Units, ..Step::new(Kind::Size, 0.0) }.sound();
         assert_eq!((odd.a, odd.b, odd.way), (100.0, 0.0, Way::Keep));
         assert_eq!(Step::new(Kind::Size, 0.0).sound().a, 1.0);
-        let acts = [Kind::OneWidth, Kind::Extremes, Kind::Overlap, Kind::Hatch];
+        let acts = [Kind::OneWidth, Kind::Extremes, Kind::Overlap, Kind::Hatch, Kind::Redraw];
         for kind in Kind::ALL {
             let step = Step::neutral(kind, 500.0);
             assert_eq!(step.idle(), !acts.contains(&kind), "{kind:?}");

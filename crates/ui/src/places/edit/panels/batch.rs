@@ -183,6 +183,9 @@ fn wrong(ui: &Ui, cx: &PlaceCx<'_>, batch: &Batch, words: &BatchWords) -> Option
     if let Some(name) = batch.lacks() {
         return Some((Icon::Fault, words.lacking.fill(&[("glyph", name)])));
     }
+    if batch.recipe().takes_one_master() && batch.recipe().takes_every_master() {
+        return Some((Icon::Warning, words.masters_clash.as_str().to_string()));
+    }
     let ended = batch.stopped_at().filter(|_| !batch.asks())?;
     Some((Icon::Warning, words.search_ended.fill(&[("glyph", ended)])))
 }
@@ -212,7 +215,7 @@ fn which(ui: &mut Ui, cx: &PlaceCx<'_>, batch: &Batch, recipe: &mut Recipe, word
                 masters.remove(0);
             }
             let rect = row(ui, words.masters.as_str());
-            if let Some(one) = List::new(words.masters.as_str(), Some(&recipe.one_weight), &masters).show(ui, rect) {
+            if let Some(one) = List::new(words.masters.as_str(), Some(&recipe.for_one_master()), &masters).show(ui, rect) {
                 recipe.one_weight = one;
             }
         }

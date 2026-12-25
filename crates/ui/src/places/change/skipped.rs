@@ -15,6 +15,7 @@ use crate::app::plain_text;
 use crate::app::tongue::Tongue;
 use crate::places::weights::again;
 use crate::places::weights::compat::{CompatWords, reason as redraw_reason};
+use craft::ui::runtime::env::WordSet as _;
 
 /// Most characters of a reason in the row of a glyph; its tooltip has all of it.
 const BRIEF: usize = 24;
