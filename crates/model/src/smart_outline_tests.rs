@@ -222,3 +222,28 @@ fn what_a_smart_component_reads_is_counted() {
     assert_eq!(drawn.unwrap().bounding_box().width(), 100.0);
     assert!(spent >= 2000, "{spent}");
 }
+
+/// The poles are interpolated from the places their outlines pass at super-smooth nodes, not from the drawn ones.
+#[test]
+fn a_smart_component_is_drawn_from_the_effective_places_of_its_poles() {
+    let bowl = |width: f64, marked: bool| {
+        let off = NodeKind::OffCurve;
+        let points = [(0.0, 300.0), (0.0, 250.0), (width * 0.4, 0.0), (width * 0.5, 0.0), (width * 0.8, 0.0), (width, width * 0.2), (width, 300.0)];
+        let kinds = [NodeKind::Line, off, off, NodeKind::Curve, off, off, NodeKind::Curve];
+        let mut nodes: Vec<Node> = points.iter().zip(kinds).map(|(&(x, y), kind)| Node::new(x, y, kind)).collect();
+        nodes[3].set_super_smooth(marked);
+        nodes[3].smooth = true;
+        Path::new(true, nodes)
+    };
+    let drawn = |pole: &dyn Fn(f64) -> Path| {
+        let mut font = bar_font("Width", 200.0, 600.0);
+        for (l, width) in font.glyph_mut("_part.bar").unwrap().layers.iter_mut().zip([200.0, 600.0]) {
+            l.shapes = vec![Shape::Path(pole(width))];
+        }
+        add_user(&mut font, "Width", Some(400.0), 0.0, false);
+        font.outline("user", "m01").unwrap()
+    };
+    let marked = drawn(&|w| bowl(w, true));
+    assert_eq!(marked, drawn(&|w| bowl(w, true).resolved().into_owned()));
+    assert_ne!(marked, drawn(&|w| bowl(w, false)));
+}

@@ -1,8 +1,10 @@
 use std::collections::BTreeSet;
 
-use glyphcraft_model::{Component, Node, NodeKind, Path, Shape};
+use glyphcraft_geom::{CubicBez, ParamCurve, Point};
+use glyphcraft_model::{Component, Family, Layer, Node, NodeKind, Path, Shape};
 
-use super::certain_nodes;
+use super::{RemapMode, RemapReport, certain_nodes, node_moves, remap_layer};
+use crate::{Edge, NodeOrder, NodeRef, PsHint};
 
 type Places = &'static [(f64, f64)];
 
@@ -52,5 +54,80 @@ fn a_node_is_found_again_only_when_no_other_can_be_meant() {
     for (name, old, new, wanted, expected) in cases {
         let found = certain_nodes(&old, &new, &BTreeSet::from([wanted]));
         assert_eq!(found.get(&wanted).copied(), expected, "{name}");
+    }
+}
+
+/// A closed bowl whose node 3 is super-smooth and drawn at (0, 0); the outline passes it further right.
+fn bowl() -> Path {
+    let points = [(-300.0, 300.0), (-300.0, 250.0), (-40.0, 0.0), (0.0, 0.0), (300.0, 0.0), (400.0, 60.0), (400.0, 400.0)];
+    let kinds = [NodeKind::Line, NodeKind::OffCurve, NodeKind::OffCurve, NodeKind::Curve, NodeKind::OffCurve, NodeKind::OffCurve, NodeKind::Curve];
+    let mut nodes: Vec<Node> = points.iter().zip(kinds).map(|(&(x, y), kind)| Node::new(x, y, kind)).collect();
+    nodes[3].set_super_smooth(true);
+    Path::new(true, nodes)
+}
+
+/// `path` with its closing line split, so that later nodes are counted one on.
+fn with_a_node_before(path: &Path) -> Path {
+    let mut out = path.clone();
+    out.nodes.insert(1, Node::new(-300.0, 290.0, NodeKind::Line));
+    out
+}
+
+/// `path` with the curve from node 3 to node 6 split in the middle.
+fn split_after(path: &Path) -> Path {
+    let at = |i: usize| path.nodes[i].point();
+    let (a, b) = CubicBez::new(at(3), at(4), at(5), at(6)).subdivide();
+    let mut out = path.clone();
+    let node = |p: Point, kind| Node::new(p.x, p.y, kind);
+    let (off, on) = (NodeKind::OffCurve, NodeKind::Curve);
+    drop(out.nodes.splice(4..6, [node(a.p1, off), node(a.p2, off), node(a.p3, on), node(b.p1, off), node(b.p2, off)]));
+    out
+}
+
+/// Hints, guide links and selections stay on a super-smooth node when an edit writes it where the outline passes it.
+#[test]
+fn a_super_smooth_node_is_found_where_the_outline_passes_it() {
+    let drawn = bowl();
+    let place = drawn.effective_place(3).unwrap();
+    assert!(place.x > 100.0, "far from where it is drawn");
+    let rounded = |mut p: Path| {
+        p.nodes.iter_mut().for_each(|n| (n.x, n.y) = (n.x.round(), n.y.round()));
+        p
+    };
+    let settled = split_after(&drawn.settled());
+    let mut elsewhere = split_after(&drawn);
+    elsewhere.nodes[3].x = 40.0;
+    // What the edit made, and where the node is in it.
+    let table = [
+        ("a node inserted beside it", settled.clone(), Some(3)),
+        ("rounded to the grid", rounded(settled.clone()), Some(3)),
+        ("nodes inserted on both sides", with_a_node_before(&settled), Some(4)),
+        ("the drawing kept", with_a_node_before(&drawn), Some(4)),
+        ("replaced by the outline", with_a_node_before(&drawn.resolved()), Some(4)),
+        ("at neither place", elsewhere, None),
+    ];
+    for (what, path, expected) in table {
+        let mut old = Layer::new("m01", 600.0);
+        old.shapes = vec![Shape::Path(drawn.clone())];
+        let hint = PsHint::stem(true, Edge::Node(NodeRef::new(0, 3)), Edge::Value(50.0));
+        old.info.hints = vec![hint.to_hint(Family::Glyphs, &NodeOrder::of(&old))];
+        let mut new = old.clone();
+        new.shapes = vec![Shape::Path(path)];
+
+        let mut report = RemapReport::default();
+        let after = remap_layer(&old, &new, "a", RemapMode::Edit, &mut report);
+        let hints = crate::ps_hints(after.as_ref().unwrap_or(&new)).unwrap();
+        assert_eq!(hints[0].1.origin, expected.map_or(Edge::Value(place.y), |n| Edge::Node(NodeRef::new(0, n))), "{what}: a hint");
+        assert_eq!(report.unlinked, usize::from(expected.is_none()), "{what}");
+
+        let wanted = BTreeSet::from([(0, 3)]);
+        let moves = node_moves(&old.shapes, &new.shapes, &wanted);
+        let linked = moves.get(&(0, 3)).copied().unwrap_or(Some((0, 3)));
+        assert_eq!(linked, expected.map(|n| (0, n)), "{what}: a guide link");
+        // A selection follows only to the very place.
+        if what != "rounded to the grid" {
+            let found = certain_nodes(&old.shapes, &new.shapes, &wanted);
+            assert_eq!(found.get(&(0, 3)).copied(), expected.map(|n| (0, n)), "{what}: a selection");
+        }
     }
 }

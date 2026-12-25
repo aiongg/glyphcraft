@@ -172,10 +172,18 @@ impl<'a> Ctx<'a> {
         let mut drawn = 0;
         for shape in source {
             self.count(1);
-            let Shape::Component(c) = shape else {
-                self.count(if let Shape::Path(p) = shape { p.nodes.len() } else { 0 });
-                out.push(shape.clone());
-                continue;
+            let c = match shape {
+                Shape::Component(c) => c,
+                // Poles are interpolated from the places the outline passes.
+                Shape::Path(p) => {
+                    self.count(p.nodes.len());
+                    out.push(Shape::Path(p.resolved().into_owned()));
+                    continue;
+                }
+                _ => {
+                    out.push(shape.clone());
+                    continue;
+                }
             };
             let Some(base) = self.font.glyphs.get(&c.glyph).filter(|g| !g.info.parts.is_empty()) else {
                 out.push(shape.clone());

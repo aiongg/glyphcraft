@@ -42,7 +42,6 @@ fn a_joint_is_drawn_where_both_curvatures_are_equal() {
         (
             "a node off the line of its handles",
             [(-300.0, 300.0), (-300.0, 120.0), (-100.0, 0.0), (0.0, -20.0), (250.0, 0.0), (400.0, 150.0), (400.0, 400.0)],
-            true,
         ),
     ];
     for (what, points) in table {

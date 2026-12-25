@@ -1623,6 +1623,7 @@ fn layer_paths(layer: &Layer, glyph: &str, points: Option<&dyn PointMap>) -> Res
             out.push(Vec::new());
             continue;
         }
+        let path = path.resolved();
         let implied = beside_implied(&path.nodes);
         let pt = |(ni, (n, implied)): (usize, (&Node, bool))| {
             let r = NodeRef::new(pi, ni);

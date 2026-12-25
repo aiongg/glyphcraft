@@ -127,3 +127,32 @@ fn a_repair_reaches_every_set_a_master_layer_stands_in() {
     assert!(compatible(&fixed));
     assert_eq!(repairs.iter().map(|r| r.layer.as_str()).collect::<Vec<_>>(), ["thin", "black"]);
 }
+
+/// A mark that did nothing beside a line does nothing beside the curve made of it; other layers keep theirs.
+#[test]
+fn a_super_smooth_node_beside_a_line_stays_where_it_was() {
+    let joint = |line: bool| {
+        let handles = if line { Vec::new() } else { vec![(-300.0, 250.0, OffCurve), (-40.0, 0.0, OffCurve)] };
+        let end = [(300.0, 0.0, OffCurve), (400.0, 60.0, OffCurve), (400.0, 400.0, Curve), (0.0, 600.0, Line)];
+        let mut nodes = vec![(-300.0, 300.0, Line)];
+        nodes.extend(handles);
+        nodes.push((0.0, 0.0, if line { Line } else { Curve }));
+        nodes.extend(end);
+        let Shape::Path(mut p) = path(true, &nodes) else { unreachable!() };
+        let node = p.nodes.iter().position(|n| (n.x, n.y) == (0.0, 0.0)).unwrap();
+        p.nodes[node].set_super_smooth(true);
+        Shape::Path(p)
+    };
+    let font = pair(joint(true), joint(false));
+    let (fixed, _) = repaired(&font).unwrap();
+    assert!(compatible(&fixed));
+    let of = |font: &Font, l: usize| {
+        let Shape::Path(p) = &font.glyph("a").unwrap().layers[l].shapes[0] else { unreachable!() };
+        p.clone()
+    };
+    let thin = of(&fixed, 0);
+    assert_eq!((thin.nodes[3].point(), thin.has_super_smooth()), (Point::new(0.0, 0.0), false));
+    // As before, the outline passes the node there.
+    assert_eq!(thin.to_bez().unwrap(), thin.to_drawn_bez().unwrap());
+    assert_eq!(of(&fixed, 1), of(&font, 1));
+}
