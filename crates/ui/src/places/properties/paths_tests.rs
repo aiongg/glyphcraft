@@ -366,6 +366,8 @@ fn a_dragged_thickness_stays_with_its_path() {
         for part in 1..=4u8 {
             t.frame_with(vec![Event::PointerMoved(from + vec2(10.0 * f32::from(part), 0.0))]);
         }
+        // A value reaches the font in the frame after the one that gave it.
+        t.frame();
         let dragged = stroke(&t, 0);
         assert_ne!(dragged, Some(30.0), "the drag is under way");
         hold(&mut t, [Item::Shape(other)]);
