@@ -137,10 +137,10 @@ craft::ui::words! {
         /// After it, the first master that was left alone, and in which glyphs, as in "a, b, c and 14 more".
         differs_in: "glyphcraftEveryMaster.differsIn" = "{master} doesn’t match: {names}.";
         refused_in: "glyphcraftEveryMaster.refusedIn" = "Not possible in {master}: {names}.";
-        more: "glyphcraftEveryMaster.more" = "{names} and {count} more";
+        more: count "glyphcraftEveryMaster.more" = "{names} and {n} more" | "{names} and {n} more";
         /// The button that opens those that did not change in every master.
         show_glyph: "glyphcraftEveryMaster.showGlyph" = "Show 1 Glyph";
-        show_glyphs: "glyphcraftEveryMaster.showGlyphs" = "Show {count} Glyphs";
+        show_glyphs: count "glyphcraftEveryMaster.showGlyphs" = "Show {n} Glyphs" | "Show {n} Glyphs";
         /// Over the list it opens.
         shown: "glyphcraftEveryMaster.shown" = "Not changed in every master";
         empty: "glyphcraftEveryMaster.empty" = "Nothing is drawn in {master} yet.";
@@ -170,6 +170,8 @@ craft::ui::words! {
         redrawn: "glyphcraftEveryMaster.redrawn" = "The drawing in {master} was replaced.";
         /// What was done, then what came of it.
         both: "glyphcraftEveryMaster.both" = "{done}. {more}";
+        /// Two sentences that have their full stop. Without the space where the language has none between sentences.
+        next: "glyphcraftEveryMaster.next" = "{first} {second}";
         /// A sentence that has no full stop yet.
         full: "glyphcraftEveryMaster.full" = "{sentence}.";
         /// The same number of nodes, but not the same ones; `{master}` may be several names.
@@ -218,13 +220,42 @@ fn without_stop(text: &str) -> &str {
     text.trim_end_matches(STOPS)
 }
 
+/// `template` with whole sentences in it. They get no marks of direction, which are for names: a sentence runs as the window does,
+/// also when it begins with the name of a master.
+fn with_sentences(template: &str, values: &[(&str, &str)]) -> String {
+    let mut out = String::new();
+    let mut rest = template;
+    while let Some((before, after)) = rest.split_once('{') {
+        out.push_str(before);
+        let Some((key, after)) = after.split_once('}') else {
+            out.push('{');
+            rest = after;
+            continue;
+        };
+        out.push_str(values.iter().find(|(name, _)| *name == key).map_or("", |(_, value)| *value));
+        rest = after;
+    }
+    out.push_str(rest);
+    out
+}
+
+/// `sentence`, which has no full stop, with one.
+fn full(t: &Tongue, sentence: &str) -> String {
+    with_sentences(t.words::<EveryMasterWords>().full.as_str(), &[("sentence", sentence)])
+}
+
+/// `first` and `second`, which both have their full stop.
+fn next(t: &Tongue, first: &str, second: &str) -> String {
+    with_sentences(t.words::<EveryMasterWords>().next.as_str(), &[("first", first), ("second", second)])
+}
+
 /// The sentence `first`, which may lack its full stop, and `more` after it.
 pub fn and_then(t: &Tongue, first: &str, more: &str) -> String {
     // A value that ends the sentence may have a mark of direction behind its full stop.
     if first.trim_end_matches('\u{2069}').ends_with(STOPS) {
-        return format!("{first} {more}");
+        return next(t, first, more);
     }
-    fmt(t.words::<EveryMasterWords>().both.as_str(), &[("done", first), ("more", more)])
+    with_sentences(t.words::<EveryMasterWords>().both.as_str(), &[("done", first), ("more", more)])
 }
 
 /// Whether the engine command `id`, with the `params` its row gives it, has a second way in the menus, for one master:
@@ -579,8 +610,7 @@ fn kept(params: &Map<String, Value>) -> bool {
 fn unavailable(t: &Tongue, font: &Font, glyph: &str) -> String {
     let missing = Designspace::new(font).map(|space| missing::styles(font, &space, glyph)).unwrap_or_default();
     let names = missing.iter().map(|style| font.instances.get(style.instance).map(|style| style.name.clone()).unwrap_or_default());
-    let said = t.words::<MissingWords>().missing(&names.collect::<Vec<_>>());
-    fmt(t.words::<EveryMasterWords>().full.as_str(), &[("sentence", said.as_str())])
+    full(t, &t.words::<MissingWords>().missing(&names.collect::<Vec<_>>()))
 }
 
 /// What the history calls `command` when it was kept to one master: "Decompose Glyph in Regular Only".
@@ -696,7 +726,6 @@ fn done_in(t: &Tongue, (before, font): (&Font, &Font), doc: Option<&Doc>, open: 
     let own = layer_in(params)?;
     let name = |id: &str| font.masters.iter().find(|m| m.id == id).map(|m| font.master_label(m).to_string());
     let one = |master: &str| fmt(words.one.as_str(), &[("done", done.as_str()), ("master", master)]);
-    let full = |sentence: &str| fmt(words.full.as_str(), &[("sentence", sentence)]);
     if kept(params) {
         let one = one(&name(own)?);
         let Some(apart) = glyphs_in(params).find(|glyph| !parted(before, font, glyph, own).is_empty()) else {
@@ -764,7 +793,7 @@ fn done_in(t: &Tongue, (before, font): (&Font, &Font), doc: Option<&Doc>, open: 
         };
         let (whole, glyphs) = (t.count(whole), t.count(glyphs));
         let values = [("master", only.as_deref().unwrap_or_default()), ("whole", whole.as_str()), ("glyphs", glyphs.as_str())];
-        without_stop(&put(text.as_str(), &values)).to_string()
+        put(without_stop(text.as_str()), &values)
     });
     let first = of_several.clone();
     if let Some(told) = several(t, font, reply, (id, &done, first), (glyphs, left_out, locks.as_ref())).filter(|_| !quiet) {
@@ -784,11 +813,11 @@ fn done_in(t: &Tongue, (before, font): (&Font, &Font), doc: Option<&Doc>, open: 
             _ => words.differs.as_str(),
         };
         // Of a layer between the masters it is not said in how many masters.
-        let did = only.as_deref().filter(|_| count == 0).map_or_else(|| put(words.some.as_str(), &[]), |only| full(&one(only)));
+        let did = only.as_deref().filter(|_| count == 0).map_or_else(|| put(words.some.as_str(), &[]), |only| full(t, &one(only)));
         let put_back = unsure(t, false, reply);
         let button_undoes = put_back.is_some();
         let did = [Some(did), filled, put_back.or_else(|| Some(fmt(why, &[("master", who.as_str())])))];
-        let said = did.into_iter().flatten().collect::<Vec<_>>().join(" ");
+        let said = did.into_iter().flatten().reduce(|said, more| next(t, &said, &more)).unwrap_or_default();
         let shows = left.get("layer").and_then(Value::as_str).filter(|id| name(id).is_some());
         let show = |id: &str| {
             (fmt(words.show.as_str(), &[("master", who.as_str())]), vec![CommandRef::with_params("view.selectMaster", json!({ "master": id }))])
@@ -805,7 +834,7 @@ fn done_in(t: &Tongue, (before, font): (&Font, &Font), doc: Option<&Doc>, open: 
     let of_one = only.as_deref().filter(|_| glyphs < 2).map(one);
     let said = of_one.or(of_several).unwrap_or_else(|| put(&pattern, &[("glyphs", t.count(glyphs).as_str())]));
     // Which masters got the same as the one in use is said before anything else.
-    let with = |more: Option<String>| [Some(full(&said)), filled.clone(), more].into_iter().flatten().collect::<Vec<_>>().join(" ");
+    let with = |more: Option<String>| [filled.clone(), more].into_iter().flatten().fold(full(t, &said), |said, more| next(t, &said, &more));
     let redrawn: BTreeSet<&str> = list("replaced").filter_map(|entry| entry.get("name")?.as_str()).collect();
     if !redrawn.is_empty() {
         let names = every_name(t, &redrawn.into_iter().collect::<Vec<_>>());
@@ -908,7 +937,7 @@ fn all_right(
         return told(right);
     }
     let names = listed_names(t, &others.iter().map(String::as_str).collect::<Vec<_>>());
-    told(format!("{right} {}", fmt(words.not_checked.as_str(), &[("names", names.as_str())])))
+    told(next(t, &right, &fmt(words.not_checked.as_str(), &[("names", names.as_str())])))
 }
 
 /// Most glyphs that a message names.
@@ -944,14 +973,16 @@ fn several(
     };
     let (masters, of, whole) = (t.count(font.masters.len()), t.count(glyphs), t.count(glyphs.saturating_sub(out.len())));
     let values = [("done", done), ("count", masters.as_str()), ("glyphs", of.as_str()), ("whole", whole.as_str())];
-    let said = first.map_or_else(|| fmt(pattern.as_str(), &values), |first| fmt(words.full.as_str(), &[("sentence", first.as_str())]));
+    // The stop goes before the values come in: a name may end with one of its own.
+    let bare = first.clone().unwrap_or_else(|| fmt(without_stop(pattern.as_str()), &values));
+    let said = first.map_or_else(|| fmt(pattern.as_str(), &values), |first| full(t, &first));
     let Some(first) = left.first() else {
         // A glyph whose own words are given stands in no list of the reply.
         let whole = || Found::whole_glyphs(t, font, &out);
         let Some((why, master)) = locks.and_then(|locks| locks.in_glyphs(t, &out)).or_else(whole) else {
-            return Some(Told::new(without_stop(&said).to_string(), None));
+            return Some(Told::new(bare, None));
         };
-        return Some(Told::new(format!("{said} {why}"), Some(show(t, font, &out, master))));
+        return Some(Told::new(next(t, &said, &why), Some(show(t, font, &out, master))));
     };
     let pattern = |entry: &Value| match entry.get("why").and_then(Value::as_str) {
         Some("refused") => words.refused_in.as_str(),
@@ -963,14 +994,14 @@ fn several(
     let names = listed_names(t, &there.iter().map(String::as_str).collect::<Vec<_>>());
     let of_first = || fmt(pattern(first), &[("master", text(first, "name").unwrap_or_default().as_str()), ("names", names.as_str())]);
     let why = unsure(t, true, reply).unwrap_or_else(of_first);
-    Some(Told::new(format!("{said} {why}"), Some(show(t, font, &out, text(first, "layer")))))
+    Some(Told::new(next(t, &said, &why), Some(show(t, font, &out, text(first, "layer")))))
 }
 
 /// The first of `names` as a message lists them: "a, b, c and 14 more".
 fn listed_names(t: &Tongue, names: &[&str]) -> String {
     let first = names.iter().take(NAMED).copied().collect::<Vec<_>>().join(", ");
     match names.len().checked_sub(NAMED).filter(|more| *more > 0) {
-        Some(more) => fmt(t.words::<EveryMasterWords>().more.as_str(), &[("names", first.as_str()), ("count", t.count(more).as_str())]),
+        Some(more) => fmt(&counted(t, &t.words::<EveryMasterWords>().more, more), &[("names", first.as_str())]),
         None => first,
     }
 }
@@ -980,7 +1011,7 @@ fn show(t: &Tongue, font: &Font, glyphs: &BTreeSet<String>, master: Option<Strin
     let words = t.words::<EveryMasterWords>();
     let name = match glyphs.len() {
         1 => words.show_glyph.as_str().to_string(),
-        count => fmt(words.show_glyphs.as_str(), &[("count", t.count(count).as_str())]),
+        count => counted(t, &words.show_glyphs, count),
     };
     // A layer between the masters is none that Glyphs can show.
     let master = master.filter(|id| font.masters.iter().any(|m| m.id == *id));

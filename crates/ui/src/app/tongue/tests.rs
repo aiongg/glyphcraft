@@ -224,6 +224,35 @@ fn a_language_without_a_catalog_is_the_computers() {
     assert!(names.starts_with(&["Computer".into(), "English".into()]) && names.contains(&"正體中文".into()), "{names:?}");
 }
 
+/// A template with hardly a word of its own fits by chance: a file, a style or a macro keeps its name in front of a colon, and
+/// lines that have rows of their own are looked up.
+#[test]
+fn a_template_that_fits_by_chance_changes_no_name() {
+    let t = tongue(
+        "de",
+        "@msg\t{a} and {b}\t{a} und {b}\n\
+         @msg\t{glyph} in {name}\t{glyph} von {name}\n\
+         @msg\t{value} {unit}\t{value} {unit}\n\
+         @msg\t{sentence}.\t{sentence}.\n\
+         @msg\tAdd {name}\t{name} hinzufügen\n\
+         @msg\t{name} is locked\t{name} ist gesperrt\n\
+         @msg\tselect a glyph first\tzuerst eine Glyphe wählen\n\
+         @msg\tno such file\tdie Datei fehlt\n",
+    );
+    for (text, shown) in [
+        ("/x/Black and White.json: no such file", "/x/Black and White.json: die Datei fehlt"),
+        ("Light in Dark: no such file", "Light in Dark: die Datei fehlt"),
+        ("Add on.json: no such file", "Add on.json: die Datei fehlt"),
+        ("a.ttf: n is locked", "a.ttf: n ist gesperrt"),
+        ("select a glyph first\nno such file", "zuerst eine Glyphe wählen\ndie Datei fehlt"),
+        ("Add SemiBold", "SemiBold hinzufügen"),
+    ] {
+        assert_eq!(plain_text::said(&t, text, None, crate::app::names::step), shown, "{text}");
+    }
+    let own = ["{a} and {b}", "{value} {unit}", "In {glyph}: {cause}", "Add {name}", "{name} is locked"].map(super::own_words);
+    assert_eq!(own, [0, 0, 0, 1, 2]);
+}
+
 /// Two sentences have one full stop between them, whatever the language ends a sentence with and also behind a name from right to
 /// left.
 #[test]
@@ -236,6 +265,8 @@ fn a_sentence_is_joined_to_the_next_with_one_full_stop() {
     assert_eq!(joined("Fertig."), "Fertig. Mehr।");
     assert_eq!(joined("\u{2068}שחור.\u{2069}"), "שחור. Mehr।");
     assert_eq!(and_then(&Tongue::default(), "Cut", "More."), "Cut. More.");
+    let t = tongue("ja", "\t{first} {second}\t{first}{second}\n\t{done}. {more}\t{done}。{more}\n");
+    assert_eq!([and_then(&t, "甲。", "乙。"), and_then(&t, "甲", "乙。")], ["甲。乙。", "甲。乙。"]);
 }
 
 /// Without a face of the system, as in a browser, Chinese and Japanese show only with a face that ships; without one their
