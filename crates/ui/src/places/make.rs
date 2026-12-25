@@ -25,6 +25,9 @@ use crate::canvas::tools::{edited_glyph, side};
 use crate::shell::commands::{Module, UiCommand};
 use crate::shell::masters::shown_layer;
 
+#[cfg(test)]
+mod tests;
+
 pub const MAKE: &str = "places.makeShape";
 /// The command it stands for where whole paths are selected. That one asks for a name first; it keeps its place among the
 /// commands for one master.

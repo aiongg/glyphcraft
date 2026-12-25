@@ -1641,6 +1641,21 @@ guesses = [
 ]
 
 [[command]]
+id = "glyph.shapeFromSelection"
+label = "Shape from Selection"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{glyph: name, layer?: master id, points?: [[shape, node]], shapes?: [indices]} → {command, params, kind: corner|cap|component, name, created, linked, notLinked, skipped}"
+area = "components"
+milestone = "M6"
+summary = "Says what a drawing can become and what that gives, without a change to the font: which of `cornerComponent.fromSelection`, `capComponent.fromSelection` and `glyph.componentFromSelection` fits the selection, with what parameters, the name of the glyph, and how many equal drawings get it too. Refused with the reason where that command would refuse. Our own query."
+ref = "Reusing Shapes › Corner Components › Creating Corner Glyphs"
+status = "inferred"
+own = true
+notes = "`crates/engine/src/cmd/make_shape.rs`. Nodes make a stroke end where the outline comes and goes in opposite directions within 45 degrees, else a corner shape; all the nodes of one or more paths make a component."
+
+[[command]]
 id = "cornerComponent.fromSelection"
 label = "Make Corner Shape"
 menu = []
