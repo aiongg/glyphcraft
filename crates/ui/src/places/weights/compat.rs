@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::{Env, WordSet as _};
+use craft_ext::ui::runtime::clicks;
 use egui::{Align, Align2, Layout, Rect, ScrollArea, Stroke, Ui, Vec2, pos2, vec2};
 use glyphcraft_geom::Affine;
 use glyphcraft_model::{Font, Glyph, Shape};
@@ -300,7 +301,7 @@ fn pictures(ui: &mut Ui, cx: &PlaceCx<'_>, listing: &Listing, problem: &Problem,
             if let Some(glyph) = cx.view.doc.font.glyph(&problem.name) {
                 mark(ui, cell, place, glyph, id, fault);
             }
-            if response.double_clicked() {
+            if clicks::twice(&response) {
                 turn = Some((id.clone(), true));
             } else if response.clicked() {
                 turn = Some((id.clone(), false));

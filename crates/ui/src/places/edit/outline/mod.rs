@@ -9,6 +9,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use craft::ui::runtime::env::{Env, Label};
+use craft_ext::ui::runtime::clicks;
 use egui::{Align, Key, Layout, Modifiers, Order, Painter, PointerButton, Pos2, Rect, Ui, pos2, vec2};
 use glyphcraft_tools::{Held, PointerKind, Selection};
 use glyphcraft_window::edit::{Crop, EditAct};
@@ -285,7 +286,7 @@ impl Outline {
     /// The second click of two ends while the letter that the first one selected is on its way. Its press may have been the drawing's,
     /// of the letter before, and then the canvas does not hear of this end ([`Outline::press`]).
     fn open_on_its_way(&mut self, ui: &Ui, up: Pos2, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
-        let twice = ui.input(|i| i.pointer.button_double_clicked(PointerButton::Primary) && i.modifiers.is_none());
+        let twice = clicks::second(ui.ctx()) && ui.input(|i| i.modifiers.is_none());
         let selects = is_select(cx.old_window().view.tool);
         if !twice || !selects || canvas.is_alone() || canvas.has_part() || canvas.is_covered(up) || !canvas.eye.paper.contains(up) {
             return;
@@ -506,6 +507,7 @@ impl Tool for Outline {
             let mut exact = after;
             exact.center.y += off;
             canvas.eye.take_back(&exact, line, letter, top);
+            canvas.looks_elsewhere();
             if after.zoom == lent.zoom {
                 canvas.stop_at_the_end(&before);
             }
@@ -522,9 +524,10 @@ impl Tool for Outline {
             return;
         }
         let paper = canvas.eye.paper;
-        let (at, twice) = ui.input(|i| {
+        let twice = clicks::second(ui.ctx());
+        let at = ui.input(|i| {
             let clicked = i.pointer.primary_clicked() && i.modifiers.is_none();
-            (up.or(i.pointer.interact_pos()).filter(|_| clicked), i.pointer.button_double_clicked(PointerButton::Primary))
+            up.or(i.pointer.interact_pos()).filter(|_| clicked)
         });
         let at = at.filter(|at| paper.contains(*at) && ui.ctx().layer_id_at(*at).is_none_or(|l| l.order == Order::Background));
         // The tool begins its selection box sooner than the window calls a press a drag.

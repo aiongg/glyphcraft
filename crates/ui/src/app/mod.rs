@@ -1570,6 +1570,7 @@ impl ShellApp for GlyphCraftApp {
             timing::frame(None);
         }
         craft_ext::ui::runtime::keys::commands::install(ctx);
+        craft_ext::ui::runtime::clicks::install(ctx);
         // Edit says it for its own Text tool.
         craft_ext::ui::runtime::keys::gate::writing(ctx, crate::canvas::text::text_mode(&self.view));
         native_menu::run_clicks(self, ctx);

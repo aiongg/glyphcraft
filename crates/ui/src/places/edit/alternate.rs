@@ -137,6 +137,8 @@ impl Edit {
         let mut done = self.ligatures.made.remove(at);
         done.undone = true;
         if self.turn_ligature(&done, cx) {
+            // After redo Edit would go there once more.
+            self.canvas.undone = None;
             self.lead(Wish::Bring { name: doubt.made, at: None }, cx);
         }
     }

@@ -156,11 +156,16 @@ fn colors(t: &TestApp) -> usize {
     palette::read(t.app.session.font().unwrap(), None).unwrap().rows()
 }
 
-/// The first color of the panel Palettes: its row goes over the trash can of the panel.
+/// The first color of the panel Palettes.
 fn color(t: &mut TestApp) -> Value {
+    color_rows(t)[0].clone()
+}
+
+/// The colors of the panel Palettes: their rows go over the trash can of the panel.
+fn color_rows(t: &mut TestApp) -> Vec<Value> {
     let trash = f64::from(rect(t, "Delete Color").center().x);
     let over = |e: &&Value| e["rect"][0].as_f64().is_some_and(|x| x < trash) && e["rect"][2].as_f64().is_some_and(|x| x > trash);
-    called(t, "Color").iter().find(over).unwrap()["id"].clone()
+    called(t, "Color").iter().filter(over).map(|e| e["id"].clone()).collect()
 }
 
 /// All pairs in the panel Kerning, n o on the canvas, and h o kerned at both weights.
@@ -530,6 +535,22 @@ fn delete_takes_what_is_selected_in_the_panel_used_last() {
         }
     }
     assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// Two presses on a color open its picker, also right after a press on another color, which egui counts with them.
+#[test]
+fn two_presses_on_a_color_open_its_picker_whatever_was_pressed_before() {
+    for pause in [0.0, 1.0] {
+        let mut t = colored();
+        let rows = color_rows(&mut t);
+        let [row, other] = [0, 1].map(|nth| crate::control::shown_at(&t.app, &rows[nth]).unwrap());
+        t.frames.advance(1.0);
+        t.ok("ui.click", json!({"x": other.x, "y": other.y}));
+        t.frames.advance(pause);
+        t.ok("ui.click", json!({"x": row.x, "y": row.y, "count": 2}));
+        t.frames(4);
+        assert!(!called(&mut t, "Hex color").is_empty(), "{pause} s after the other press");
+    }
 }
 
 /// Two presses on a color open its picker. Escape closes the picker alone: the panel stays with the color that was picked, and

@@ -8,6 +8,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use craft::ui::runtime::env::Env;
+use craft_ext::ui::runtime::clicks;
 use egui::{Align, Align2, Layout, Pos2, Rect, Role, Sense, Ui, WidgetInfo, pos2, vec2};
 use glyphcraft_model::{Font, Glyph};
 use serde_json::{Value, json};
@@ -569,7 +570,7 @@ impl Letters {
                             }
                             if response.clicked() {
                                 picked = Some(Arc::clone(&entry.name));
-                                self.twice = response.double_clicked();
+                                self.twice = clicks::twice(&response);
                             }
                         }
                     }

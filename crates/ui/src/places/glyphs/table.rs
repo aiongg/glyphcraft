@@ -12,6 +12,7 @@ use craft::ui::contract::overlay::Anchor;
 use craft::ui::contract::{Bind, Entry as Choice, Props as _, ShowContainer as _};
 use craft::ui::menu::{Menu, entry_rows};
 use craft::ui::runtime::env::Env;
+use craft_ext::ui::runtime::clicks;
 use egui::{Align2, Color32, Key, Painter, Pos2, Rect, Response, Role, Sense, Stroke, StrokeKind, Ui, WidgetInfo, pos2, vec2};
 use glyphcraft_engine::cmd::status::{self, StatusDef};
 use glyphcraft_model::{Font, Glyph, GlyphProps, PropsCache};
@@ -777,7 +778,7 @@ fn picture(ui: &Ui, cx: &PlaceCx<'_>, cell: Rect, item: &Item, style: &Style, ex
 }
 
 fn pressed(ui: &Ui, response: &Response, i: usize, col: Col, hits: &mut Vec<Hit>) {
-    if col == Col::Letter && response.double_clicked() {
+    if col == Col::Letter && clicks::twice(response) {
         hits.push(Hit::Open(i));
     } else if response.clicked() {
         hits.push(Hit::Cell(i, col, How::of(ui)));

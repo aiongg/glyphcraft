@@ -3,6 +3,7 @@
 use std::hash::Hash;
 use std::sync::Arc;
 
+use craft_ext::ui::runtime::clicks;
 use craft_ext::ui::runtime::shown::passes;
 use egui::{
     Align2, Color32, Id, Modifiers, Painter, Rect, Response, Role, ScrollArea, Sense, Shape, Stroke, StrokeKind, Ui, UiBuilder, Vec2, WidgetInfo,
@@ -309,7 +310,7 @@ fn pressable(ui: &Ui, rect: Rect, id: Id, name: &str, (on, off, drags): (bool, b
 
 /// What a press on a row was.
 fn pressed(ui: &Ui, response: &Response) -> Option<RowTurn> {
-    if response.double_clicked() {
+    if clicks::twice(response) {
         Some(RowTurn::Open)
     } else if response.clicked() {
         Some(RowTurn::Press(ui.input(|i| i.modifiers)))

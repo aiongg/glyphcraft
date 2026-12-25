@@ -6,8 +6,12 @@ use std::sync::Arc;
 use craft::behavior::kurbo::Point;
 use egui::Rect;
 use glyphcraft_model::{Font, Renamed, rename_glyphs};
+use glyphcraft_textlayout::Item;
+use glyphcraft_window::edit::Edit as EditState;
+use glyphcraft_window::part::Part;
 
 use super::Canvas;
+use super::texts::{Spot, TextId};
 use crate::places::PlaceCx;
 use crate::places::shared::stand::Stand;
 use crate::places::shared::store::View;
@@ -19,6 +23,53 @@ const WAIT: u8 = 8;
 pub struct Undone {
     font: Arc<Font>,
     waits: u8,
+    /// The step put a new glyph into a line again ([`super::ligature`]). It shows there once the font that has it is built.
+    in_line: Option<InLine>,
+}
+
+/// While the step waits for its line, whatever the person goes on with ends it.
+struct InLine {
+    hand: InHand,
+    /// The last pass Edit showed its lines in.
+    pass: u64,
+}
+
+/// What the person chose of the lines. The size of the texts and the name of the held letter are not among it: the window changes
+/// those by itself.
+struct InHand {
+    held: Option<Spot>,
+    line: Option<TextId>,
+    whole_line: Option<TextId>,
+    stand: Option<Stand>,
+    /// The letters of that line: one that is picked takes the place of the held one, which leaves the spot.
+    items: Vec<Item>,
+    caret: Option<usize>,
+    part: Option<Part>,
+}
+
+impl InHand {
+    fn of(mine: &EditState) -> InHand {
+        let items = mine.text().map(|text| &text.items);
+        InHand {
+            held: mine.held(),
+            line: mine.in_use(),
+            whole_line: mine.whole_line(),
+            stand: mine.stand().cloned(),
+            items: items.map(|items| items.items().to_vec()).unwrap_or_default(),
+            caret: items.filter(|_| mine.types()).map(|items| items.cursor()),
+            part: mine.part().cloned(),
+        }
+    }
+
+    /// Whether the person still has this in hand, and asked for no other letter that is on its way.
+    fn is_still(&self, mine: &EditState) -> bool {
+        let now = InHand::of(mine);
+        // The step itself can end the typing and close what was open.
+        let caret = now.caret.is_none() || now.caret == self.caret;
+        let part = now.part.is_none() || now.part == self.part;
+        let same = (now.held, now.line, now.whole_line) == (self.held, self.line, self.whole_line);
+        same && caret && part && now.stand == self.stand && now.items == self.items && mine.waits().is_none()
+    }
 }
 
 impl Undone {
@@ -78,9 +129,35 @@ fn changes(before: &Font, now: &Font) -> Vec<Changed> {
 impl Canvas {
     /// A step of the font is taken back or done again.
     pub fn undoing(&mut self, cx: &PlaceCx<'_>) {
-        if self.undone.is_none() {
-            self.undone = Some(Undone { font: Arc::clone(&cx.view.doc.font), waits: 0 });
+        // One that waits for a line only gives way to a newer step.
+        if self.undone.as_ref().is_none_or(|undone| undone.in_line.is_some()) {
+            self.undone = Some(Undone { font: Arc::clone(&cx.view.doc.font), waits: 0, in_line: None });
         }
+    }
+
+    /// The step that is done again shows in a line, which has its new letters by now. `pass`: this one of the main window.
+    pub fn undone_in_line(&mut self, pass: u64) {
+        let hand = InHand::of(&self.mine);
+        if let Some(undone) = &mut self.undone {
+            undone.in_line = Some(InLine { hand, pass });
+        }
+    }
+
+    /// Nothing is looked for any more once the person went on while the step waited for its line: with another letter, line or
+    /// place on the axes, or in another view. Ask in every pass before the lines are laid out, which can hold another letter by
+    /// itself.
+    pub fn undone_waits(&mut self, pass: u64) {
+        let Some(line) = self.undone.as_mut().and_then(|undone| undone.in_line.as_mut()) else { return };
+        if pass.saturating_sub(line.pass) > 1 || !line.hand.is_still(&self.mine) {
+            self.undone = None;
+        } else {
+            line.pass = pass;
+        }
+    }
+
+    /// The person moved the view: a step that waits for its line does not move it back.
+    pub fn looks_elsewhere(&mut self) {
+        self.undone = self.undone.take().filter(|undone| undone.in_line.is_none());
     }
 
     /// The letter to bring once such a step is done; `None` while one of the drawings it changed shows on the paper.
@@ -90,6 +167,11 @@ impl Canvas {
         if Arc::ptr_eq(&undone.font, &now) {
             undone.waits += 1;
             self.undone = Some(undone).filter(|undone| undone.waits < WAIT);
+            return None;
+        }
+        // Until then the line has the letters from before, and the new glyph would be looked for elsewhere.
+        if undone.in_line.is_some() && !self.whole {
+            self.undone = Some(undone);
             return None;
         }
         let mut changed = changes(&undone.font, &now);
@@ -155,7 +237,7 @@ mod tests {
         })
         .unwrap();
         s.report_font_changes();
-        let mut undone = Undone { font: Arc::clone(&s.doc().unwrap().font), waits: 0 };
+        let mut undone = Undone { font: Arc::clone(&s.doc().unwrap().font), waits: 0, in_line: None };
         s.execute("glyph.rename", &json!({"glyph": "l", "newName": "ell.x"})).unwrap();
         s.execute("anchor.add", &json!({"glyph": "c", "x": 0, "y": 0})).unwrap();
         for change in s.take_font_changes() {
@@ -177,7 +259,7 @@ mod tests {
         let before = Arc::clone(&s.doc().unwrap().font);
         s.execute("glyph.removeGlyph", &json!({"glyphs": ["o"], "confirm": true})).unwrap();
         s.execute("glyph.rename", &json!({"glyph": "l", "newName": "o"})).unwrap();
-        let mut undone = Undone { font: before, waits: 0 };
+        let mut undone = Undone { font: before, waits: 0, in_line: None };
         let renamed = |from: &str, to: &str| Renamed { from: from.into(), to: to.into() };
         undone.rename(&[renamed("l", "o"), renamed("added", "added.x")]);
         assert!(changes(&undone.font, &s.doc().unwrap().font).is_empty());
