@@ -660,8 +660,12 @@ impl Glyphs {
     /// The set was made or changed: it shows.
     pub(super) fn smart_made(&mut self, reply: &Value, cx: &mut PlaceCx<'_>) {
         self.known.read_own(cx);
-        let path: Vec<String> =
+        let mut path: Vec<String> =
             reply.get("filter").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect();
+        // The engine names a set of this computer by its place among the sets alone.
+        if data::shelf_of(&path) == Shelf::Computer {
+            path.insert(0, "filters".to_string());
+        }
         if self.known.own.iter().any(|own| own.path == path) {
             self.show_every();
             self.show.set = Set::Own(path);
