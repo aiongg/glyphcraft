@@ -26,7 +26,7 @@ use super::features::{entry_count, group, group_mut, kind_name, name_problem, sn
 use super::features_check::check_context;
 use super::features_compile::{entry_json, positions, snippet_of};
 use super::features_rules::{MAX_PAGE, MAX_SET_GLYPHS, NOT_A_RULE, generated, with_sets};
-use super::features_targets::{CheckTarget, check_targets};
+use super::features_targets::{CheckTarget, check_edit};
 use super::*;
 use crate::params::Params;
 use crate::{Result, Session};
@@ -220,7 +220,7 @@ fn turned_on(features: &Features, entries: &[EntryRef]) -> Features {
 }
 
 /// Compiles `next` and refuses it when the edited rule has an error, or anything else has and the
-/// stored code compiles; `says` is what the message starts with. The warnings about the edited rule come back.
+/// stored code compiles, automatic entries aside ([`check_edit`]); `says` is what the message starts with. The warnings about the edited rule come back.
 pub(super) fn accept(s: &Session, p: &Params, next: &Features, edits: &[EditedEntry], says: &str) -> Result<Vec<String>> {
     let font = s.font()?;
     let cx = check_context(s)?;
@@ -234,13 +234,13 @@ pub(super) fn accept(s: &Session, p: &Params, next: &Features, edits: &[EditedEn
         })
     };
     let compiled = turned_on(next, &entries);
-    let found = check_targets(font, &compiled, &cx, builds.clone())?.found;
+    let found = check_edit(font, &compiled, &cx, &builds)?.found;
     let errors = || found.iter().map(|f| &f.found).filter(|d| d.diagnostic.is_error());
     if let Some(d) = errors().find(|d| in_rule(d)) {
         return Err(p.bad(refusal(&compiled, says, d, true)));
     }
     if let Some(d) = errors().next() {
-        let before = check_targets(font, &turned_on(&font.features, &entries), &cx, builds)?.found;
+        let before = check_edit(font, &turned_on(&font.features, &entries), &cx, &builds)?.found;
         // One error can hide others, so what else is wrong with broken code says nothing of the edit.
         if !before.iter().any(|f| f.found.diagnostic.is_error()) {
             return Err(p.bad(refusal(&compiled, says, d, false)));

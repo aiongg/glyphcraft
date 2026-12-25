@@ -740,11 +740,20 @@ fn summarize(out: &mut Vec<FeatureSummary>, table: LayoutTable, scripts: &Script
 /// fea-rs's warning of a FontRevision without three decimals; [`crate::advice`] gives it with the value.
 const REVISION_DECIMALS: &str = "version number should have exactly three decimal places";
 
+/// fea-rs's warnings of the texts a `cvParameters` block leaves out. The feature file format has
+/// each of them optional.
+const LEFT_OUT_VARIANT_TEXTS: [&str; 4] = [
+    "missing 'FeatUiLabelNameIdKw' node",
+    "missing 'FeatUiTooltipTextNameIdKw' node",
+    "missing 'SampleTextNameId' node",
+    "missing 'ParamUiLabelNameId' node",
+];
+
 /// fea-rs's messages with the path of the file each is in.
 fn convert(tree: &ParseTree, set: &DiagnosticSet, max: usize) -> Vec<Diagnostic> {
     set.diagnostics()
         .iter()
-        .filter(|d| d.text() != REVISION_DECIMALS)
+        .filter(|d| d.text() != REVISION_DECIMALS && !LEFT_OUT_VARIANT_TEXTS.contains(&d.text()))
         .take(max)
         .map(|d| {
             let file = tree.get_source(d.message.file).map(|s| s.path().to_string_lossy().into_owned()).unwrap_or_default();
@@ -819,6 +828,7 @@ impl<'a> Remap<'a> {
     fn convert(&self, set: &DiagnosticSet, max: usize) -> Vec<Diagnostic> {
         set.diagnostics()
             .iter()
+            .filter(|d| !LEFT_OUT_VARIANT_TEXTS.contains(&d.text()))
             .take(max)
             .filter_map(|d| {
                 let severity = if d.is_error() { Severity::Error } else { Severity::Warning };

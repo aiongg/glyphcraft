@@ -471,6 +471,14 @@ fn run_with(order: &GlyphOrder, code: &str) -> Result<Compiled, Vec<Diagnostic>>
 }
 
 #[test]
+fn fea_a_variant_block_may_leave_any_of_its_texts_out() {
+    for text in ["FeatUILabelNameID", "SampleTextNameID"] {
+        let c = ok(&format!("feature cv01 {{ cvParameters {{ {text} {{ name \"Open a\"; }}; }}; sub a by a.alt; }} cv01;"));
+        assert!(!warns(&c, "missing '"), "{text}: {:#?}", c.warnings);
+    }
+}
+
+#[test]
 fn fea_cid_and_ranges_name_the_glyphs_of_a_cid_keyed_font() {
     let cids = order().with_cids([("a", 1), ("b", 2), ("c", 3), ("d", 5), ("e", 101)]);
     let same = |by_cid: &str, by_name: &str| {

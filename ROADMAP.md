@@ -1475,7 +1475,8 @@ on, so the engine track, where oracles prove correctness, goes first.
   applies masks and removes overlaps (unless the `removeOverlap` option keeps them), each glyph
   under a time limit; a glyph that runs out of time keeps its overlaps, with a warning. File ›
   Export opens the Export dialog (OTF and UFO tabs). A failing export writes nothing: the files are staged and
-  renamed only when every font is built. `convert` also writes `.otf`, `.woff` and `.woff2`.
+  renamed only when every font is built. `file.exportWebPage` writes a page without a script beside the files, to try them
+  in a browser (written, not built or tested yet). `convert` also writes `.otf`, `.woff` and `.woff2`.
   The same source and timestamp give the same bytes (`crates/engine/tests/engine/determinism.rs`).
 - **Oracle harness:** `crates/oracle` and `glyphcraft-cli oracle`: GlyphCraft's build and fontc's
   or fontmake's (TrueType, or CFF from fontmake) of the same master, compared per table after

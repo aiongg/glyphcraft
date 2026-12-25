@@ -5,6 +5,8 @@
 use std::sync::Arc;
 
 use glyphcraft_compile::preview::{PreviewKind, layout_font};
+use glyphcraft_engine::feature_state::SessionFeaturesExt as _;
+use glyphcraft_engine::model::Snippet;
 use glyphcraft_engine::{EngineError, Session};
 use glyphcraft_shaping::{FeatureSetting, ShapeRequest, ShapingFont, Tag, shape};
 use serde_json::{Value, json};
@@ -207,6 +209,43 @@ fn code_with_errors_can_be_mended_rule_by_rule() {
     run(&mut s, "font.features.removeRules", json!({"ids": [broken[0]["id"]]}));
     assert_eq!(code(&mut s, "ss01"), "sub b by d;\n");
     assert_eq!(run(&mut s, "font.features.compile", json!({}))["ok"], true);
+}
+
+/// The check of an edited rule writes no automatic code. Where that is of an earlier state of the font, or lists a feature
+/// that goes with the edit, it refuses no rule, and it hides no error of one: the length of a class is compared only in
+/// code whose names are all right.
+#[test]
+fn a_rule_is_checked_without_writing_the_automatic_code() {
+    let mut s = font();
+    feature(&mut s, "liga", "sub f by gone;\nsub f i by f_i;");
+    make_automatic(&mut s, "liga");
+    let written = |s: &Session| s.automatic_code_of(s.doc().unwrap()).count();
+    for kept in [false, true] {
+        if kept {
+            assert_eq!(run(&mut s, "font.features.compile", json!({}))["ok"], true, "an export writes the code anew");
+        }
+        let before = written(&s);
+        let added = run(&mut s, "font.features.addRule", json!({"feature": "ss02", "input": ["a"], "results": ["b"]}));
+        refused(&mut s, "font.features.addRule", json!({"feature": "ss02", "input": ["@Nowhere"], "results": ["b"]}), "does not compile");
+        let uneven = json!({"feature": "ss02", "input": [["c", "d"]], "results": [["a.alt", "a.sc", "a.swsh"]]});
+        refused(&mut s, "font.features.addRule", uneven, "does not compile");
+        s.edit("aalt", |font| {
+            let aalt = Snippet { name: "aalt".into(), code: "feature ss02;".into(), automatic: true, ..Snippet::default() };
+            Arc::make_mut(&mut font.features).features.insert(0, aalt);
+            Ok(())
+        })
+        .unwrap();
+        let id = rules(&mut s, json!({"feature": "ss02"}))[0]["id"].clone();
+        assert!(added["id"].is_string());
+        let removed = run(&mut s, "font.features.removeRules", json!({"ids": [id]}));
+        assert_eq!(removed["removedEntries"], json!([{"kind": "feature", "name": "ss02"}]));
+        assert_eq!(written(&s), before, "kept: {kept}");
+        s.edit("no aalt", |font| {
+            Arc::make_mut(&mut font.features).features.retain(|e| e.name != "aalt");
+            Ok(())
+        })
+        .unwrap();
+    }
 }
 
 #[test]

@@ -18,6 +18,7 @@ use glyphcraft_engine::model::{
     Anchor, Axis, Component, Family, Font, Glyph, GlyphTable, Instance, Layer, Master, PartProperty, Path, Shape, SmartPole, SmartValue, Snippet,
     SourceFormat,
 };
+use glyphcraft_engine::prelude::*;
 use glyphcraft_engine::preview_shapers::{build_options, shaper_of};
 use glyphcraft_textlayout::strings::{Look, Reach, Shown, StringGlyph, StringLine, shape_string};
 use serde_json::json;
@@ -234,6 +235,112 @@ fn a_live_line_is_the_full_builds_line() {
         }
         check(&mut s, &format!("{what}, undone"));
         assert_eq!(builds(&s), edited, "{what}: a side on top and undo take no build");
+    }
+}
+
+/// Beside automatic feature code too: a value, a pair and an outline take no build, and where the stored code did not
+/// follow a new or a renamed glyph a line is shaped as an export writes the code.
+#[test]
+fn a_line_follows_the_automatic_code_an_export_writes() {
+    let mut f = font();
+    let features = Arc::make_mut(&mut f.features);
+    features.features[0].automatic = true;
+    let systems = Snippet { name: "Languagesystems".into(), code: "languagesystem DFLT dflt;\n".into(), automatic: true, ..Snippet::default() };
+    features.prefixes.push(systems);
+    let mut s = Session::new();
+    s.add_document(f, None).unwrap();
+    check(&mut s, "as opened");
+    assert_eq!(names(&mut s, "fi"), ["f_i"]);
+    let opened = builds(&s);
+    for (what, _, edit) in
+        EDITS.iter().filter(|(what, ..)| ["an outline", "a kerning value of groups", "a new pair in a kerned script"].contains(what))
+    {
+        s.edit(what, |f| {
+            edit(f);
+            Ok(())
+        })
+        .unwrap();
+        check(&mut s, what);
+        assert_eq!(builds(&s), opened, "{what}");
+    }
+    // A ligature that the stored code does not have, and one that it has and an export no longer writes.
+    s.edit("a ligature", |f| {
+        f.glyphs.push(glyph("f_f", None, 610.0, &[]));
+        Ok(())
+    })
+    .unwrap();
+    check(&mut s, "a ligature");
+    assert_eq!(names(&mut s, "ff"), ["f_f"]);
+    s.edit("a rename", |f| {
+        f.glyphs.get_mut("f").unwrap().name = "eff".into();
+        Ok(())
+    })
+    .unwrap();
+    check(&mut s, "a rename");
+    assert_eq!(names(&mut s, "fi"), ["eff", "i"]);
+}
+
+/// The glyphs a live line of `text` shows in the first master.
+fn names(s: &mut Session, text: &str) -> Vec<String> {
+    let ask = LinesAsk::new(vec![LineText::Text(text.into())], Place::Master("thin".into()));
+    lines(s, &ask).unwrap().lines[0].glyphs.iter().map(|g| name_of(&g.shown)).collect()
+}
+
+/// A window's question writes no automatic code. The drawings of figures that say in which style the plain ones are
+/// drawn take a build, which writes it; no other drawing does.
+#[test]
+fn a_window_asks_for_lines_without_writing_the_automatic_code() {
+    let mut f = font();
+    Arc::make_mut(&mut f.features).features[0].automatic = true;
+    for (name, unicode) in [("zero", Some('0')), ("zero.lf", None), ("zero.tf", None)] {
+        f.glyphs.push(glyph(name, unicode, 540.0, &[]));
+    }
+    let mut s = Session::new();
+    s.add_document(f, None).unwrap();
+    let place = Place::Master("thin".into());
+    let ask = LinesAsk::new(texts(), place.clone());
+    lines(&mut s, &ask).unwrap();
+    let written = |s: &Session| s.automatic_code_of(s.doc().unwrap()).count();
+    let opened = written(&s);
+    for (name, answered) in [("A", true), ("zero.lf", false)] {
+        s.edit("an outline", |f| {
+            layer(&mut f.glyphs.get_mut(name).unwrap(), "thin").shapes = vec![Shape::Path(Path::rect(0.0, 0.0, 9.0, 9.0))];
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(lines_now(&mut s, &ask).unwrap().is_ok(), answered, "{name}");
+        assert_eq!(written(&s), opened, "{name}");
+    }
+    let live = lines(&mut s, &ask).unwrap();
+    assert!(written(&s) > opened);
+    assert_eq!(places_of(&live.lines), places_of(&from_a_full_build(&s, &place, &texts())));
+}
+
+/// The language systems that automatic code lists are those of the scripts that kern in any master. A line of the first
+/// master stands after a pair that only that one got, of a script it kerned before; the first pair of a script in another
+/// master takes a build, whatever the first master kerns.
+#[test]
+fn a_first_pair_in_another_master_takes_a_build_where_automatic_code_lists_the_scripts() {
+    let mut f = font();
+    let listed = "languagesystem DFLT dflt;\nlanguagesystem latn dflt;\n".into();
+    let prefix = Snippet { name: "Languagesystems".into(), code: listed, automatic: true, ..Snippet::default() };
+    Arc::make_mut(&mut f.features).prefixes.push(prefix);
+    let mut s = Session::new();
+    s.add_document(f, None).unwrap();
+    let place = Place::Master("thin".into());
+    let ask = LinesAsk::new(texts(), place.clone());
+    lines(&mut s, &ask).unwrap();
+    for (master, first, second, answered) in
+        [("thin", "O", "@MMK_R_V", true), ("black", "Ge-cy", "Ve-cy", false), ("thin", "Ge-cy", "Ve-cy", false), ("thin", "Ve-cy", "Ge-cy", true)]
+    {
+        s.edit("a pair", |f| {
+            Arc::make_mut(&mut f.kerning).ltr.set(master, first, second, -25.0);
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(lines_now(&mut s, &ask).unwrap().is_ok(), answered, "{first} {second} in {master}");
+        let live = lines(&mut s, &ask).unwrap();
+        assert_eq!(places_of(&live.lines), places_of(&from_a_full_build(&s, &place, &texts())), "{first} {second} in {master}");
     }
 }
 

@@ -43,7 +43,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, OnceLock};
 
 use glyphcraft_model::glyphdata::GlyphData;
-use glyphcraft_model::{Features, Font, Glyph, GlyphProps, Snippet, glyph_props};
+use glyphcraft_model::{Features, Font, Glyph, GlyphProps, Shape, Snippet, glyph_props};
 
 use crate::lower::{TopLevel, top_level};
 use crate::source_map::{EntryKind, EntryRef};
@@ -233,6 +233,21 @@ pub struct AutoContext {
     plain_figures: OnceLock<Option<figures::Style>>,
 }
 
+/// What the generators measure ([`AutoContext::measured`]), by glyph name.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Measured {
+    /// The whole drawing and the width, in every master.
+    pub drawings: HashSet<String>,
+    /// The width and where the anchors stand, in the first master.
+    pub places: HashSet<String>,
+}
+
+impl Measured {
+    pub fn is_empty(&self) -> bool {
+        self.drawings.is_empty() && self.places.is_empty()
+    }
+}
+
 /// The exporting glyphs of `font`, or those of `glyphs` it has, each once.
 fn chosen_glyphs<'a>(font: &'a Font, glyphs: Option<&[String]>) -> Vec<&'a Glyph> {
     match glyphs {
@@ -335,7 +350,31 @@ impl AutoContext {
         &self.existing
     }
 
-    /// The production name, width and anchors of `name`, when known.
+    /// The glyphs whose drawings, widths or anchor places the generators go by. Everything else they read is what the
+    /// glyphs, their anchors and their components are called, and which glyphs kern. A generator that begins to
+    /// measure a glyph names it here.
+    pub fn measured(&self) -> Measured {
+        let mut out = Measured { drawings: figures::measured(self).into_iter().map(str::to_string).collect(), places: HashSet::new() };
+        // A drawing holds those of its components.
+        let mut todo: Vec<String> = out.drawings.iter().cloned().collect();
+        while let Some(name) = todo.pop() {
+            let Some(glyph) = self.font.as_ref().and_then(|font| font.glyphs.get(&name)) else { continue };
+            for shape in glyph.layers.iter().flat_map(|l| &l.shapes) {
+                if let Shape::Component(c) = shape
+                    && out.drawings.insert(c.glyph.clone())
+                {
+                    todo.push(c.glyph.clone());
+                }
+            }
+        }
+        if self.existing.features.iter().any(|e| e.automatic && e.name == "pres") {
+            out.places = indic_positional::measured(self).into_iter().map(str::to_string).collect();
+        }
+        out
+    }
+
+    /// The production name, width and anchors of `name`, when known. A generator that goes by the width or where an
+    /// anchor stands names the glyph in [`AutoContext::measured`].
     pub fn shape(&self, name: &str) -> Option<&AutoShape> {
         self.shapes.get(name)
     }
