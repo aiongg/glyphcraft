@@ -141,6 +141,26 @@ fn the_menu_replaces_a_component_in_this_glyph() {
     assert_eq!(steps(&t), before + 1);
 }
 
+/// A node is in another form with Edit All Masters on, and the shape that hangs on it can be replaced there as well.
+#[test]
+fn the_menu_of_a_node_replaces_its_shape_in_every_form() {
+    let mut t = edit("n");
+    hold(&mut t, [Item::Point(0, 0)]);
+    tap(&mut t, "Add Corner Shape");
+    tap(&mut t, "Slab serif");
+    for every in [false, true] {
+        every_master(&mut t, every);
+        hold(&mut t, [Item::Point(0, 0)]);
+        tap(&mut t, "Panel Menu");
+        press(&mut t, "Replace Corner Shape\u{2026}");
+        t.frames(4);
+        let from = t.app.view.components.picker.as_ref().and_then(|p| p.from.clone());
+        assert_eq!(from.as_deref(), Some("_corner.slabSerif"), "{every}");
+        run(&mut t, crate::dialogs::glyph_picker::COMMAND, json!({"open": false}));
+        t.frames(4);
+    }
+}
+
 /// The letter pair, n beside o in both masters, with its o held. `off` says where that o is placed by hand, in Regular and
 /// in Bold, and Bold has an h besides unless it `matches`; `every` is Edit All Masters.
 fn pair_held(matches: bool, off: [bool; 2], every: bool) -> TestApp {

@@ -750,8 +750,9 @@ pub fn sections(app: &GlyphCraftApp, kinds: &[&'static str]) -> Vec<Section> {
         _ if text_mode && !glyph_item(id) => false,
         // Only Edit, in the window with places, has the panels it leads to.
         _ if id == COLOR_SHAPE && !app.places.as_ref().is_some_and(Places::docks) => false,
-        // Replace takes its place where Edit shows, for every glyph as well.
-        _ if id == SET_BASE_GLYPH && in_edit => false,
+        // Replace takes its place where Edit shows, for every glyph as well. It refuses parts of different kinds, of which this
+        // one changes the components.
+        _ if id == SET_BASE_GLYPH && in_edit && !doors::mixed(app) => false,
         _ if matches!(id, doors::ADD | doors::REPLACE) => {
             in_edit && scene.as_ref().is_some_and(|(scene, selection)| doors::kind(&scene.layer, scene.side, selection).is_some())
         }

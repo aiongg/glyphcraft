@@ -172,9 +172,17 @@ fn a_locked_glyph_gives_its_shape_and_keeps_it() {
             Ok(())
         })
         .unwrap();
-    hold(&mut t, "i", &[FOOT]);
-    assert!(ask(&mut t, ADD).is_ok());
-    assert_eq!(ask(&mut t, REPLACE), Err("the glyph is locked: unlock it first".into()));
+    for (items, height, side) in [
+        (vec![FOOT], "baseline", "both"),
+        (vec![HEAD_LEFT], "xHeight", "left"),
+        (vec![HEAD_RIGHT], "xHeight", "right"),
+        (vec![HEAD_LEFT, HEAD_RIGHT], "xHeight", "both"),
+    ] {
+        hold(&mut t, "i", &items);
+        let step = ask(&mut t, ADD).unwrap().params["step"].clone();
+        assert_eq!((&step["height"], &step["side"]), (&json!(height), &json!(side)), "{items:?}");
+        assert_eq!(ask(&mut t, REPLACE), Err("the glyph is locked: unlock it first".into()));
+    }
 
     let master = masters(&t.app.session)[0].clone();
     run(&mut t, "component.lock", json!({"glyph": "n", "layer": master, "components": [2]}));
@@ -183,6 +191,60 @@ fn a_locked_glyph_gives_its_shape_and_keeps_it() {
     assert_eq!(run_door(&mut t, REPLACE, named(json!([2]))), Err("the component is locked: unlock it first".into()));
     let both = run_door(&mut t, REPLACE, named(json!([1, 2]))).unwrap();
     assert_eq!(both.params["components"], json!([1]), "the locked one stays");
+}
+
+/// The places are looked for on closed paths only; on an open one the drawing says the side.
+#[test]
+fn a_shape_on_an_open_path_keeps_its_side() {
+    let mut t = drawn();
+    draw(&mut t, "r", false, &[(130.0, 0.0), (130.0, 500.0), (50.0, 500.0), (50.0, 0.0)]);
+    for node in [2, 1] {
+        run(&mut t, "cornerComponent.add", json!({"glyph": "r", "points": [[0, node]], "corner": "_corner.serif"}));
+    }
+    for (nth, side) in [(0, "left"), (1, "right")] {
+        hold(&mut t, "r", &[Item::Hint(nth)]);
+        let step = ask(&mut t, ADD).unwrap().params["step"].clone();
+        assert_eq!((&step["height"], &step["side"]), (&json!("xHeight"), &json!(side)));
+    }
+}
+
+/// The rows of the right click on `kinds`, by command.
+fn right_click(t: &TestApp, kinds: &[&'static str]) -> Vec<(&'static str, Option<String>)> {
+    let sections = crate::app::context_menu::sections(&t.app, kinds);
+    sections.into_iter().flat_map(|s| s.items).map(|i| (i.command, i.disabled_reason)).collect()
+}
+
+/// The right click looks for the part in the drawing that is edited: here the foreground has nothing at its place.
+#[test]
+fn the_right_click_in_the_background_says_why() {
+    let mut t = drawn();
+    run(&mut t, "glyph.newGlyph", json!({"name": "pair"}));
+    run(&mut t, "glyph.addComponent", json!({"glyph": "pair", "component": "o", "allMasters": true}));
+    let master = masters(&t.app.session)[0].clone();
+    run(&mut t, "path.selectionToBackground", json!({"glyph": "pair", "layer": master, "side": "foreground"}));
+    t.app
+        .session
+        .edit("clear", |font| {
+            font.glyph_mut("pair")?.layers.iter_mut().for_each(|layer| layer.shapes.clear());
+            Ok(())
+        })
+        .unwrap();
+    hold(&mut t, "pair", &[Item::Shape(0)]);
+    t.app.view.edit_background = true;
+    let rows = right_click(&t, &[crate::app::context_menu::COMPONENT]);
+    for id in [ADD, REPLACE] {
+        assert!(rows.contains(&(id, Some(BACKGROUND.into()))), "{rows:?}");
+    }
+}
+
+/// Replace takes parts of one kind. With a serif held as well, Change Component Glyph is the way to the component.
+#[test]
+fn the_right_click_on_parts_of_two_kinds_still_changes_the_component() {
+    let mut t = drawn();
+    run(&mut t, "glyph.addComponent", json!({"glyph": "i", "component": "o", "allMasters": true}));
+    hold(&mut t, "i", &[Item::Shape(1), FOOT]);
+    let rows = right_click(&t, &[crate::app::context_menu::COMPONENT]);
+    assert!(rows.contains(&(REPLACE, Some(KINDS.into()))) && rows.contains(&("component.setBaseGlyph", None)), "{rows:?}");
 }
 
 /// A part of the background is in no other glyph's drawing.
@@ -203,6 +265,8 @@ fn the_side_and_the_font_in_front_count() {
     let mut t = drawn();
     hold(&mut t, "n", &[MARK]);
     go(&mut t, json!({"place": "edit", "glyph": "l", "second": true}));
+    t.app.places.as_mut().unwrap().on_second = true;
+    t.frames(4);
     t.app.tools.selection = Selection::from_items([CAP]);
     let step = ask(&mut t, ADD).unwrap().params["step"].clone();
     assert_eq!((&step["part"], &step["source"]), (&json!("_cap.flat"), &json!("l")));
@@ -274,6 +338,12 @@ fn the_picker_replaces_here_or_everywhere() {
     picker(&mut t, open.params.clone()).unwrap();
     let Some(Msg::Run(here)) = picker(&mut t, json!({"select": "H", "pick": true})).unwrap() else { panic!("no command") };
     assert_eq!((here.id.as_str(), &here.params["glyph"], &here.params["base"]), ("component.setBaseGlyph", &json!("n"), &json!("H")));
+
+    // The font changed under it.
+    picker(&mut t, open.params.clone()).unwrap();
+    t.app.view.components.picker.as_mut().unwrap().from = Some("gone".into());
+    assert!(picker(&mut t, json!({"select": "H", "everywhere": true})).is_err());
+    assert!(t.app.view.components.picker.is_some(), "it stays open");
 
     // Parts that draw with different glyphs, and a pick for one master, have no other glyphs.
     for params in [json!({"components": [1, 2]}), json!({"components": [1], "matchLayers": false})] {

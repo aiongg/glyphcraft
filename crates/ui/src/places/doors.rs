@@ -1,6 +1,7 @@
 //! The ways from a part that is selected into Batch Edit: Add to Other Glyphs, for a corner shape, a stroke end or an accent,
 //! and Replace, for every kind of part. The menu bar, the right click, Properties, Layers and Search all fire the two commands
-//! here, so what they open and why a row is grey can't differ.
+//! here, and why a row is grey is decided here. The row of a component in Layers, and the form of components in Properties,
+//! are about those components, whatever else is selected.
 //!
 //! A door changes nothing in the font. Add to Other Glyphs sends `places.go` with the step for the view of Batch Edit; Replace
 //! opens the glyph picker, whose All Glyphs… does the same with the glyph that was chosen, and whose This Glyph replaces the
@@ -11,9 +12,9 @@ use glyphcraft_engine::components::compose::is_mark;
 use glyphcraft_engine::model::attach::{is_cap_name, used_glyph};
 use glyphcraft_engine::model::corner::{CornerTarget, corner_hint};
 use glyphcraft_engine::model::shown_metrics::SHOULDER_HEIGHT;
-use glyphcraft_engine::model::{Font, Glyph, Hint, Layer, LayerSide, Shape, attach, metric};
-use glyphcraft_tools::Selection;
+use glyphcraft_engine::model::{Font, Glyph, Hint, Layer, LayerSide, Path, Shape, attach, metric};
 use glyphcraft_tools::attachment::{self, AttachmentKind};
+use glyphcraft_tools::{Selection, side_view};
 use serde_json::{Map, Value, json};
 
 use super::commands::edit_side;
@@ -172,17 +173,17 @@ fn uses_at(shapes: &[Shape], hints: &[Hint], components: &[usize], on: &[usize])
     components.iter().filter_map(component).chain(on.iter().filter_map(hung)).collect()
 }
 
-/// The parts among what is selected on `side` of `layer`: the components, and what hangs on the outline, else what hangs on
-/// the selected nodes. Only the foreground has things that hang.
+/// The parts among what is selected in `layer`, which is the drawing as [`side_view`] gives it for `side`: the components, and
+/// what hangs on the outline, else what hangs on the selected nodes. Only the foreground has things that hang.
 fn uses(layer: &Layer, side: LayerSide, selection: &Selection) -> Vec<Use> {
     let components: Vec<usize> = selection.shapes.iter().copied().collect();
     let on = if side == LayerSide::Foreground { hung(layer, selection) } else { Vec::new() };
-    uses_at(layer.parts(side).shapes, &layer.info.hints, &components, &on)
+    uses_at(&layer.shapes, &layer.info.hints, &components, &on)
 }
 
 /// The places among the hints of `layer` of what hangs on the outline and is selected, else of what hangs on the selected
 /// nodes.
-pub fn hung(layer: &Layer, selection: &Selection) -> Vec<usize> {
+fn hung(layer: &Layer, selection: &Selection) -> Vec<usize> {
     let hangs = |i: &usize| layer.info.hints.get(*i).and_then(Kind::of).is_some();
     let mut on: Vec<usize> = selection.hints.iter().copied().filter(hangs).collect();
     if on.is_empty() {
@@ -196,7 +197,15 @@ pub fn hung(layer: &Layer, selection: &Selection) -> Vec<usize> {
     on
 }
 
-/// What the first part among what is selected on `side` of `layer` is; `None` when there is none.
+/// The parts that are selected in the foreground of `layer`, as the parameters of a door name them.
+pub fn held(layer: &Layer, selection: &Selection) -> Value {
+    let (components, hints): (Vec<Use>, Vec<Use>) =
+        uses(layer, LayerSide::Foreground, selection).into_iter().partition(|(kind, ..)| *kind == Kind::Component);
+    let at = |uses: Vec<Use>| uses.into_iter().map(|(.., i)| i).collect::<Vec<usize>>();
+    json!({ "components": at(components), "hints": at(hints) })
+}
+
+/// What the first part among what is selected in `layer`, the drawing as `side` shows it, is; `None` when there is none.
 pub fn kind(layer: &Layer, side: LayerSide, selection: &Selection) -> Option<Kind> {
     uses(layer, side, selection).first().map(|(kind, ..)| *kind)
 }
@@ -213,11 +222,16 @@ fn selected(app: &GlyphCraftApp) -> Result<Part, String> {
     let glyph = edited_glyph(font, &app.view).and_then(|name| font.glyph(name)).ok_or(SELECT)?;
     let layer = shown_layer(font, &app.view.layers, glyph).ok_or(SELECT)?;
     let side = side(&app.view);
-    let uses = uses(layer, side, &app.tools.selection);
+    let uses = uses(&side_view(layer, side), side, &app.tools.selection);
     if side == LayerSide::Background && !uses.is_empty() {
         return Err(BACKGROUND.into());
     }
     Part::one(&glyph.name, &layer.id, uses)
+}
+
+/// Whether parts of different kinds are selected, which no door takes together.
+pub fn mixed(app: &GlyphCraftApp) -> bool {
+    selected(app).is_err_and(|why| why == KINDS)
 }
 
 /// The part `p` names; `None` when it names none.
@@ -312,11 +326,11 @@ impl Rows {
         Rows::of(app, kind, &if side == LayerSide::Background { Err(BACKGROUND.into()) } else { part })
     }
 
-    /// The rows of what hangs on the outline and is selected in the foreground of `layer`; `None` when nothing does.
-    pub fn hung(app: &GlyphCraftApp, font: &Font, glyph: &str, layer: &Layer, selection: &Selection) -> Option<Rows> {
-        let on = hung(layer, selection);
-        let kind = layer.info.hints.get(*on.first()?).and_then(Kind::of)?;
-        Some(Rows::of(app, kind, &Part::at(font, glyph, &layer.id, &[], &on)))
+    /// The rows of the parts that are selected in the foreground of `layer`; `None` when none is.
+    pub fn held(app: &GlyphCraftApp, glyph: &str, layer: &Layer, selection: &Selection) -> Option<Rows> {
+        let uses = uses(layer, LayerSide::Foreground, selection);
+        let kind = uses.first().map(|(kind, ..)| *kind)?;
+        Some(Rows::of(app, kind, &Part::one(glyph, &layer.id, uses)))
     }
 
     /// Their ids are those of the commands.
@@ -391,13 +405,14 @@ fn added(app: &mut GlyphCraftApp, part: &Part) -> Value {
     step
 }
 
-/// Where a corner shape or a stroke end hangs.
+/// Where corner shapes or stroke ends hang.
 struct Hangs {
-    /// The nodes it hangs on, by path and node.
-    nodes: Vec<(usize, usize)>,
+    /// The nodes they hang on, by path and node, and the side of the stem each is on as far as the drawing tells. Only
+    /// those at the height of the first count.
+    nodes: Vec<((usize, usize), Option<&'static str>)>,
     /// The heights of `glyph.shapePlaces`, the one whose line is nearest first.
     heights: Vec<&'static str>,
-    /// The master whose own drawing it hangs in; another drawing of it has other nodes than the query looks at.
+    /// The master whose own drawing they hang in; another drawing of it has other nodes than the query looks at.
     master: Option<String>,
 }
 
@@ -405,8 +420,7 @@ impl Hangs {
     fn of(font: &Font, part: &Part) -> Option<Hangs> {
         let glyph = font.glyph(&part.glyph)?;
         let layer = glyph.layers.iter().find(|l| l.id == part.layer)?;
-        let nodes: Vec<((usize, usize), f64)> = part.at.iter().filter_map(|i| node_of(layer, layer.info.hints.get(*i)?)).collect();
-        let (_, y) = *nodes.first()?;
+        let hung: Vec<Hung> = part.at.iter().filter_map(|i| node_of(layer, layer.info.hints.get(*i)?)).collect();
         let master = font.master(&layer.master).ok()?;
         let line = |kind: &str| font.metric(master, kind).map(|v| v.pos);
         // Of lines that are equally near the first counts. A line without a value stands at 0, after the baseline.
@@ -421,27 +435,47 @@ impl Hangs {
         if !is_capital(glyph) {
             lines.swap(3, 4);
         }
-        let mut near: Vec<(&'static str, f64)> = lines.into_iter().filter_map(|(height, at)| Some((height, (y - at?).abs()))).collect();
-        near.sort_by(|a, b| a.1.total_cmp(&b.1));
-        let mut heights: Vec<&'static str> = Vec::new();
-        for (height, _) in near {
-            if !heights.contains(&height) {
-                heights.push(height);
+        let nearest = |y: f64| {
+            let mut near: Vec<(&'static str, f64)> = lines.iter().filter_map(|&(height, at)| Some((height, (y - at?).abs()))).collect();
+            near.sort_by(|a, b| a.1.total_cmp(&b.1));
+            let mut heights: Vec<&'static str> = Vec::new();
+            for (height, _) in near {
+                if !heights.contains(&height) {
+                    heights.push(height);
+                }
             }
-        }
-        let master = layer.is_master_layer().then(|| master.id.clone());
-        Some(Hangs { nodes: nodes.into_iter().map(|(node, _)| node).collect(), heights, master })
+            heights
+        };
+        let heights = nearest(hung.first()?.y);
+        let level = hung.into_iter().filter(|one| nearest(one.y).first() == heights.first());
+        let nodes = level.map(|one| (one.node, one.side)).collect();
+        Some(Hangs { nodes, heights, master: layer.is_master_layer().then(|| master.id.clone()) })
     }
 
-    /// The sides of the places in `found`, an answer of `glyph.shapePlaces`, that stand on one of the nodes.
-    fn sides(&self, found: &Value) -> Vec<String> {
+    /// The side of each node by `found`, an answer of `glyph.shapePlaces`, else by the drawing; `None` when no place in it
+    /// stands on one of them.
+    fn sides(&self, found: &Value) -> Option<Vec<&'static str>> {
         let glyphs = found.get("glyphs").and_then(Value::as_array).into_iter().flatten();
-        let places = glyphs.filter_map(|g| g.get("places").and_then(Value::as_array)).flatten();
-        let here = |place: &&Value| {
-            let on = place.get("nodes").and_then(Value::as_array).into_iter().flatten();
-            on.into_iter().any(|node| self.nodes.iter().any(|&(path, nth)| *node == json!([path, nth])))
+        let places: Vec<&Value> = glyphs.filter_map(|g| g.get("places").and_then(Value::as_array)).flatten().collect();
+        let place = |(path, nth): (usize, usize)| {
+            let node = json!([path, nth]);
+            places.iter().find(|place| place.get("nodes").and_then(Value::as_array).is_some_and(|nodes| nodes.contains(&node)))
         };
-        places.filter(here).filter_map(|place| place.get("side").and_then(Value::as_str).map(str::to_string)).collect()
+        let there: Vec<_> = self.nodes.iter().map(|(node, _)| place(*node)).collect();
+        if there.iter().all(Option::is_none) {
+            return None;
+        }
+        let side = |place: &Value| match place.get("side").and_then(Value::as_str) {
+            Some("left") => "left",
+            Some("right") => "right",
+            _ => "both",
+        };
+        Some(there.into_iter().zip(&self.nodes).map(|(place, (_, drawn))| place.map_or(drawn.unwrap_or("both"), |p| side(p))).collect())
+    }
+
+    /// The side of each node by the drawing.
+    fn drawn(&self) -> Vec<&'static str> {
+        self.nodes.iter().map(|(_, side)| side.unwrap_or("both")).collect()
     }
 }
 
@@ -450,36 +484,64 @@ fn is_capital(glyph: &Glyph) -> bool {
     sign.or_else(|| glyph.name.chars().next()).is_some_and(char::is_uppercase)
 }
 
-/// The node of `layer` the corner shape or stroke end `hint` hangs on, and its height.
-fn node_of(layer: &Layer, hint: &Hint) -> Option<((usize, usize), f64)> {
-    let (shape, node) = match corner_hint(hint).ok().flatten() {
+/// The node a corner shape or a stroke end hangs on.
+struct Hung {
+    /// Path and node.
+    node: (usize, usize),
+    y: f64,
+    /// `None` where the drawing doesn't tell, and for a crossing of two paths, which is no end of a stem.
+    side: Option<&'static str>,
+}
+
+fn node_of(layer: &Layer, hint: &Hint) -> Option<Hung> {
+    let (shape, node, crossing) = match corner_hint(hint).ok().flatten() {
         Some(corner) => match corner.target {
-            CornerTarget::Node { shape, node } | CornerTarget::Intersection { shape, node, .. } => (shape, node),
+            CornerTarget::Node { shape, node } => (shape, node, false),
+            CornerTarget::Intersection { shape, node, .. } => (shape, node, true),
         },
-        None => attach::cap_hint(hint).ok().flatten().map(|cap| (cap.shape, cap.node))?,
+        None => attach::cap_hint(hint).ok().flatten().map(|cap| (cap.shape, cap.node, false))?,
     };
     let Some(Shape::Path(path)) = layer.shapes.get(shape) else { return None };
     // A hint counts the nodes of a closed path with the start node last.
     let nth = if path.closed { node.checked_add(1)?.checked_rem(path.nodes.len())? } else { node };
-    Some(((shape, nth), path.nodes.get(nth)?.y))
+    let side = if crossing { None } else { side_of(path, nth) };
+    Some(Hung { node: (shape, nth), y: path.nodes.get(nth)?.y, side })
 }
 
-/// The height and the side `part` hangs at. The query that finds the places in other glyphs says so where it knows the place;
-/// else the line nearest to the node counts. Feet and capitals have a shape on both sides, and so has what hangs on both here.
+/// The side of its stem that the node `nth` of `path` is on. The level edge at the end of a stem leads across it, so it leads
+/// to the right from the left side. `None` where no edge at the node is nearer to level than to upright.
+fn side_of(path: &Path, nth: usize) -> Option<&'static str> {
+    let node = path.nodes.get(nth)?;
+    let last = path.nodes.len().checked_sub(1)?;
+    let before = if nth > 0 { nth.checked_sub(1) } else { path.closed.then_some(last) };
+    let after = if nth < last { nth.checked_add(1) } else { path.closed.then_some(0) };
+    let ways = [before, after].into_iter().flatten().filter_map(|i| path.nodes.get(i)).map(|to| (to.x - node.x, to.y - node.y));
+    let steep = |way: &(f64, f64)| (way.1 / way.0).abs();
+    let level = ways.filter(|(x, y)| x.abs() > y.abs()).min_by(|a, b| steep(a).total_cmp(&steep(b)))?;
+    Some(if level.0 > 0.0 { "left" } else { "right" })
+}
+
+/// The side of the step at `height` for shapes on `sides`: feet and capitals have a shape on both, and so has what hangs on
+/// both here.
+fn side_at(height: &str, sides: &[&'static str]) -> &'static str {
+    match sides {
+        [first, rest @ ..] if matches!(height, "xHeight" | "ascender") && rest.iter().all(|side| side == first) => *first,
+        _ => "both",
+    }
+}
+
+/// The height and the side `part` hangs at. The query that finds the places in other glyphs says so where it knows the place.
+/// It knows none in a locked glyph, on an open path or in a drawing that is no master's: there the line nearest to the node
+/// counts, and the way the outline goes from it.
 fn stands(app: &mut GlyphCraftApp, part: &Part) -> (&'static str, &'static str) {
     let Some(hangs) = app.session.font().ok().and_then(|font| Hangs::of(font, part)) else { return ("baseline", "both") };
     for &height in hangs.heights.iter().filter(|_| hangs.master.is_some()) {
         let asked = json!({ "shape": part.name, "height": height, "glyphs": [part.glyph], "layer": hangs.master });
         let Ok(found) = app.session.query("glyph.shapePlaces", &asked) else { continue };
-        let sides = hangs.sides(&found);
-        let Some(first) = sides.first() else { continue };
-        let side = match first.as_str() {
-            _ if !matches!(height, "xHeight" | "ascender") || sides.iter().any(|side| side != first) => "both",
-            "left" => "left",
-            "right" => "right",
-            _ => "both",
-        };
-        return (height, side);
+        if let Some(sides) = hangs.sides(&found) {
+            return (height, side_at(height, &sides));
+        }
     }
-    (hangs.heights.first().copied().unwrap_or("baseline"), "both")
+    let height = hangs.heights.first().copied().unwrap_or("baseline");
+    (height, side_at(height, &hangs.drawn()))
 }

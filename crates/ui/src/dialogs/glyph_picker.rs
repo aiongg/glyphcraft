@@ -247,11 +247,16 @@ impl PickerState {
     }
 
     /// The command that opens Batch Edit to put the highlighted result in place of [`Self::from`] in every glyph.
-    pub fn everywhere(&self) -> Result<Msg, String> {
+    pub fn everywhere(&self, app: &GlyphCraftApp) -> Result<Msg, String> {
         let from = self.replaced().ok_or("`everywhere` needs parts that all draw with one glyph of the font, in the window with places")?;
         let part = self.selected.as_deref().ok_or("no result is highlighted")?;
         if part == from {
             return Err(format!("choose another glyph than `{}`", quoted(from)));
+        }
+        // The font may have changed since the picker opened.
+        let font = app.session.font().map_err(|e| e.to_string())?;
+        if let Some(gone) = [from, part].into_iter().find(|name| font.glyph(name).is_none()) {
+            return Err(format!("no glyph is named `{}`", quoted(gone)));
         }
         Ok(Msg::Shell(doors::batch_edit(&json!({ "kind": "replace", "from": from, "part": part }))))
     }
@@ -598,7 +603,8 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     }
     let everywhere = flag(p, "everywhere")? == Some(true);
     if everywhere || flag(p, "pick")? == Some(true) {
-        app.sent.push(if everywhere { next.everywhere()? } else { next.pick()? });
+        let command = if everywhere { next.everywhere(app)? } else { next.pick()? };
+        app.sent.push(command);
         app.view.components.picker = None;
         return Ok(());
     }
@@ -863,7 +869,7 @@ pub fn run_dialog(host: &mut DialogHost, app: &mut GlyphCraftApp) {
                 app.view_changed();
                 return;
             }
-            match if everywhere { st.everywhere() } else { st.pick() } {
+            match if everywhere { st.everywhere(app) } else { st.pick() } {
                 Ok(msg) => app.sent.push(msg),
                 Err(e) => app.status = e,
             }

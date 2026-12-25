@@ -75,11 +75,13 @@ use egui::Ui;
 use glyphcraft_model::{Glyph, Shape};
 
 use super::PlaceCx;
+use super::doors::Rows;
 use super::edit::Canvas;
 use super::edit::kern::Kern;
 use super::edit::texts::TextId;
 use super::kit::panel;
 use super::shared::line::Side;
+use crate::app::tongue::Tongue;
 
 /// What is selected. What stands in it is what the form needs and cannot read from the font, the held glyph and the
 /// selection on the canvas.
@@ -196,6 +198,8 @@ macro_rules! forms {
         #[derive(Default)]
         pub struct Properties {
             $($file: $file::Form,)*
+            /// The rows of the parts that are selected in the form of nodes or paths.
+            doors: Option<Rows>,
         }
 
         impl Properties {
@@ -204,6 +208,7 @@ macro_rules! forms {
                 match thing {
                     $(Thing::$thing { .. } => self.$file.show(ui, of, cx),)*
                 }
+                self.doors = shapes::rows(of, cx);
                 after(ui, of, cx);
             }
         }
@@ -287,8 +292,7 @@ impl Properties {
         match thing {
             Thing::Component => self.p11_component.menu.rows(ui),
             Thing::Smart => self.p12_smart.menu.rows(ui),
-            Thing::Corner => self.p04_corner.menu(ui),
-            _ => Vec::new(),
+            _ => self.doors.as_ref().map(|doors| doors.show(&Tongue::of(ui)).into()).unwrap_or_default(),
         }
     }
 
@@ -296,8 +300,7 @@ impl Properties {
     pub fn picked(id: &str, of: &Of<'_>, cx: &mut PlaceCx<'_>) {
         match of.thing {
             Thing::Component | Thing::Smart => p11_component::picked(id, of, cx),
-            Thing::Corner => shapes::picked(id, of, cx),
-            _ => {}
+            _ => shapes::picked(id, of, cx),
         }
     }
 

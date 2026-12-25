@@ -10,9 +10,9 @@ use glyphcraft_model::attach::CAP_PREFIX;
 use glyphcraft_model::{Font, Hint, Layer, LayerSide, Node, NodeKind, Path};
 use serde_json::{Map, Value, json};
 
-use super::Of;
 use super::hand::{Hand, batch, step};
 use super::nodes::{NodeWords, Nodes, everywhere, is_end, is_still, matched};
+use super::{Of, Thing};
 use crate::app::models::components;
 use crate::places::PlaceCx;
 use crate::places::doors::{self, Rows};
@@ -213,16 +213,22 @@ fn outline(font: &Font, name: &str) -> Option<BezPath> {
 pub(super) struct Shapes {
     /// The list behind + is open.
     adding: bool,
-    /// The rows behind the three dots of the panel, while something hangs there.
-    pub(super) doors: Option<Rows>,
 }
 
-/// One of the rows of [`Shapes::doors`] was picked.
+/// The rows behind the three dots of the panel for the parts that are selected, by themselves or with the nodes they hang on.
+pub(super) fn rows(of: &Of<'_>, cx: &mut PlaceCx<'_>) -> Option<Rows> {
+    let drawn = matches!(of.thing, Thing::Corner | Thing::Smooth | Thing::EveryMaster | Thing::Nodes | Thing::Path | Thing::OpenPath | Thing::Paths);
+    let hand = if drawn { Hand::of(of.canvas.as_deref(), cx)? } else { return None };
+    let layer = hand.layer().filter(|_| hand.side == LayerSide::Foreground)?;
+    Rows::held(cx.old_window(), &hand.glyph, layer, &hand.selection)
+}
+
+/// One of [`rows`] was picked.
 pub(super) fn picked(id: &str, of: &Of<'_>, cx: &mut PlaceCx<'_>) {
     let Some(hand) = Hand::of(of.canvas.as_deref(), cx) else { return };
     let Some(layer) = hand.layer() else { return };
     if matches!(id, doors::ADD | doors::REPLACE) {
-        cx.run(id, hand.own(&json!({ "hints": doors::hung(layer, &hand.selection) })));
+        cx.run(id, hand.own(&doors::held(layer, &hand.selection)));
     }
 }
 
@@ -232,8 +238,6 @@ impl Shapes {
     pub(super) fn show(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, hand: &Hand, (at, off): (Option<(usize, usize)>, bool), nodes: &mut Nodes) {
         let words = Env::of(ui).words::<NodeWords>();
         let hung = hung(hand);
-        let layer = hand.layer().filter(|_| hand.side == LayerSide::Foreground);
-        self.doors = layer.and_then(|layer| Rows::hung(cx.old_window(), hand.font(), &hand.glyph, layer, &hand.selection));
         let still = off || at.is_some_and(|at| is_still(hand, at));
         // A corner needs a segment on both sides.
         let takes = at.filter(|at| hand.side == LayerSide::Foreground && hand.path(at.0).is_some_and(|path| !is_end(path, at.1)));
