@@ -72,7 +72,7 @@ craft::ui::words! {
         unlike: "glyphcraftCompatibility.unlike" = "No letter shows how it should change";
         no_part: template "glyphcraftCompatibility.noPart" = "{part} is not drawn in {weight}";
         /// Why one of many glyphs is not redrawn: it would lose its drawing for a plain copy.
-        copy_only: template "glyphcraftCompatibility.copyOnly" = "Only as a copy of {name}";
+        copy_only: template "glyphcraftCompatibility.copyOnly" = "Would only copy {name}";
         check: "glyphcraftCompatibility.check" = "Check Again";
         grid: "glyphcraftCompatibility.grid" = "Show in Grid";
         next: "glyphcraftCompatibility.next" = "Next Problem";
@@ -501,7 +501,7 @@ impl Weights {
         };
         let mends: Option<MenuRow> = mend.as_ref().map(|mend| match mend {
             Mend::Now(_) => MenuRow::new("fix", words.fix.as_str()).off(!ready),
-            Mend::Again(_) if several => MenuRow::new("redraw", shared.repair_again.as_str()).off(!ready),
+            Mend::Again(_) if several => MenuRow::new("redraw", shared.repair_several.as_str()).off(!ready),
             Mend::Again(how) => MenuRow::new("redraw", again(how)).off(!ready || matches!(**how, Again::Not(_))),
         });
         let own_rows: Vec<MenuRow> = fault.as_ref().map_or_else(Vec::new, |fault| {
@@ -528,6 +528,7 @@ impl Weights {
         let past = self.past(cx);
         let reveal = std::mem::take(&mut self.reveal);
         let redraw = shared.repair_again.as_str();
+        let redraw_several = shared.repair_several.as_str();
         // The row over the others takes the first place where only some glyphs are shown.
         let part_only = self.only.is_some() && !problems.is_empty();
         // Why it cannot be drawn again.
@@ -545,7 +546,7 @@ impl Weights {
                 _ if selected != Some(nth) => fault.repair(&english).map(|_| fix().off(!ready)).into_iter().collect(),
                 (Some(Mend::Now(_)), _) => vec![fix().off(!ready)],
                 // Several are redrawn in Batch Edit, which says of each what it cannot do.
-                (Some(Mend::Again(_)), _) if several => vec![HeadIcon::new("redraw", Icon::Fix, redraw).off(!ready)],
+                (Some(Mend::Again(_)), _) if several => vec![HeadIcon::new("redraw", Icon::Fix, redraw_several).off(!ready)],
                 (Some(Mend::Again(how)), row) => match (&**how, row) {
                     // It says why instead of what it would do.
                     (Again::Not(_), _) => vec![HeadIcon::new("redraw", Icon::Fix, &why).off(true)],
