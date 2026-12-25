@@ -118,7 +118,7 @@ impl Art {
         }
         if !self.font.as_ref().is_some_and(|f| Arc::ptr_eq(f, font)) {
             // The palettes stand in the info of the font or of its weights.
-            let same = |f: &Arc<Font>| Arc::ptr_eq(&f.masters, &font.masters) && Arc::ptr_eq(&f.info, &font.info) && Arc::ptr_eq(&f.axes, &font.axes);
+            let same = |f: &Arc<Font>| Arc::ptr_eq(&f.masters, &font.masters) && Arc::ptr_eq(&f.info, &font.info) && f.axes.shares(&font.axes);
             if !self.font.as_ref().is_some_and(same) {
                 self.between.clear();
             }

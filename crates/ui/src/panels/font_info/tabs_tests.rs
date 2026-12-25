@@ -634,6 +634,49 @@ fn added_and_moved_entries_are_selected() {
     assert_eq!(app.models.font_info.exports.selected, vec![had + added.len()]);
 }
 
+/// What is selected is a master or an export and not its place in the list, so the next edit goes to it also after Undo, and to
+/// none of another font.
+#[test]
+fn a_selection_stays_with_its_masters_and_exports() {
+    let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
+    let run = |app: &mut GlyphCraftApp, id: &str, params: Value| {
+        app.sent.push(Msg::run(id, params));
+        app.drain();
+        assert!(app.status.is_empty(), "{id}: {}", app.status);
+    };
+    app.sent.push(shell("font.info", json!({ "tab": "masters" })));
+    run(&mut app, "font.master.add", json!({ "name": "Bold" }));
+    run(&mut app, "font.master.add", json!({ "name": "Black" }));
+    let last = app.session.font().expect("a font").masters.len() - 1;
+    // It is moved to the front, and undone.
+    run(&mut app, "font.master.reorder", json!({ "masters": [last], "toIndex": 0 }));
+    assert_eq!(app.models.font_info.masters_tab.selected, vec![0]);
+    run(&mut app, "edit.undo", json!({}));
+    assert_eq!(app.models.font_info.masters_tab.selected, vec![last], "after undo");
+    run(&mut app, "edit.redo", json!({}));
+    assert_eq!(app.models.font_info.masters_tab.selected, vec![0], "after redo");
+
+    app.sent.push(shell("font.info.selectTab", json!({ "tab": "exports" })));
+    while app.session.font().expect("a font").instances.len() < 3 {
+        run(&mut app, "font.instance.add", json!({}));
+    }
+    app.sent.push(shell("font.info.exports.select", json!({ "instances": [2, 1] })));
+    app.drain();
+    run(&mut app, "font.instance.reorder", json!({ "instances": [2], "toIndex": 0 }));
+    assert_eq!(app.models.font_info.exports.selected, vec![0]);
+    run(&mut app, "edit.undo", json!({}));
+    assert_eq!(app.models.font_info.exports.selected, vec![2], "after undo");
+    // One before it goes, from elsewhere.
+    app.session.execute("font.instance.remove", &json!({ "instances": [0] })).expect("one goes");
+    app.drain();
+    assert_eq!(app.models.font_info.exports.selected, vec![1], "after one before it went");
+
+    let font = app.session.font().expect("a font").clone();
+    app.session.add_document(font, None).expect("a second font");
+    app.drain();
+    assert_eq!(app.models.font_info.exports.selected, vec![0], "another font shows its first export");
+}
+
 /// Three parameters of one export are copied and pasted on five others as one undo step, through the same commands the
 /// Edit menu's Copy and Paste run; Cmd+Delete removes the selected rows.
 #[test]

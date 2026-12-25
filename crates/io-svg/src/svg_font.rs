@@ -348,7 +348,7 @@ pub fn read_svg_font(data: &[u8]) -> Result<SvgFont, SvgError> {
         units_per_em,
         version_major: 1,
         version_minor: 0,
-        axes: Arc::default(),
+        axes: Default::default(),
         metrics: Arc::new(defs),
         stems: Arc::default(),
         numbers: Arc::default(),

@@ -294,7 +294,7 @@ fn mono() -> TestApp {
     let codes: Vec<u32> = (0x61..=0x7A).collect();
     let mut s = font_of(&codes, &[]);
     s.edit("a second weight", |font| {
-        Arc::make_mut(&mut font.axes).push(Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() });
+        font.axes.edit().push(Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() });
         Arc::make_mut(&mut font.instances).push(Instance { name: "Medium".into(), location: vec![500.0], ..Instance::default() });
         let mut bold = font.default_master()?.clone();
         (bold.id, bold.name, bold.location) = ("m02".into(), "Bold".into(), vec![900.0]);

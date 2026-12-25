@@ -237,7 +237,7 @@ fn a_location_in_a_narrowed_range_is_drawn_from_the_variable_fonts_origin() {
         ("boldwide", 900.0, 100.0, 400.0),
     ];
     let mut f = two_masters();
-    f.axes = Arc::new(vec![axis("Weight", "wght", 100.0, 400.0, 900.0), axis("Width", "wdth", 75.0, 75.0, 100.0)]);
+    f.axes = vec![axis("Weight", "wght", 100.0, 400.0, 900.0), axis("Width", "wdth", 75.0, 75.0, 100.0)].into();
     let masters =
         places.iter().map(|&(id, wght, wdth, _)| Master { id: id.into(), name: id.into(), location: vec![wght, wdth], ..Master::default() });
     f.masters = Arc::new(masters.collect());

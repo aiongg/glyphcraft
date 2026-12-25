@@ -67,7 +67,7 @@ fn stem(master: &str, stem_right: f64, width: f64) -> Layer {
 /// units wide in Regular and 200 in Bold.
 pub(crate) fn two_masters(regular: f64, bold: f64) -> Font {
     let mut f = Font::new("Vary Sans");
-    f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }]);
+    f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }].into();
     let mut masters = (*f.masters).clone();
     masters[0].location = vec![regular];
     let mut b = masters[0].clone();
@@ -431,7 +431,7 @@ fn special_layers_of_merged_fonts_follow_the_new_axes() {
     // Light has two axes in another order than the merged font, which has Weight only.
     let mut light = static_font("Light", 300, 160.0, 260.0);
     let axis = |name: &str, tag: &str| Axis { name: name.into(), tag: tag.into(), ..Default::default() };
-    light.axes = Arc::new(vec![axis("Width", "wdth"), axis("Weight", "wght")]);
+    light.axes = vec![axis("Width", "wdth"), axis("Weight", "wght")].into();
     Arc::make_mut(&mut light.masters)[0].location = vec![100.0, 300.0];
     let layer = |id: &str, coordinates: &[Option<f64>], rules: &[(Option<f64>, Option<f64>)]| {
         let mut l = stem("m01", 200.0, 300.0);
@@ -477,7 +477,7 @@ fn special_layers_of_merged_fonts_follow_the_new_axes() {
 
     // On a Weight axis with other coordinates, 130 is no place on the new one.
     let mut other = static_font("Light", 300, 160.0, 260.0);
-    other.axes = Arc::new(vec![axis("Weight", "wght")]);
+    other.axes = vec![axis("Weight", "wght")].into();
     Arc::make_mut(&mut other.masters)[0].location = vec![40.0];
     other.glyph_mut("I").unwrap().layers.push(layer("weight", &[Some(130.0)], &[]));
     let merged = merge_fonts(&[("Light".into(), Arc::new(other)), ("Bold".into(), Arc::new(static_font("Bold", 700, 320.0, 420.0)))]).unwrap();
@@ -486,7 +486,7 @@ fn special_layers_of_merged_fonts_follow_the_new_axes() {
     // Both fonts draw 500, and Light draws 700, where Bold is: one drawing is used at a place, the others are backup layers.
     let with = |name: &str, weight: i64, own: &[(&str, f64)]| {
         let mut f = static_font(name, weight, 160.0, 260.0);
-        f.axes = Arc::new(vec![axis("Weight", "wght")]);
+        f.axes = vec![axis("Weight", "wght")].into();
         Arc::make_mut(&mut f.masters)[0].location = vec![weight as f64];
         f.glyph_mut("I").unwrap().layers.extend(own.iter().map(|(id, at)| layer(id, &[Some(*at)], &[])));
         (name.to_string(), Arc::new(f))
@@ -537,7 +537,7 @@ fn kerning_of_merged_fonts_with_other_groups_keeps_its_values() {
 #[test]
 fn a_merged_font_leaves_the_designspace_of_the_first_font_behind() {
     let mut light = static_font("Light", 300, 160.0, 260.0);
-    light.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }]);
+    light.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }].into();
     let document = "<designspace format=\"5.0\"><axes><axis tag=\"wght\" name=\"Weight\" minimum=\"1\" maximum=\"9\" default=\"1\"/></axes>\
          <rules><rule name=\"heavy\"><conditionset><condition name=\"Weight\" minimum=\"5\"/></conditionset><sub name=\"I\" with=\"space\"/></rule>\
          </rules></designspace>";

@@ -653,7 +653,7 @@ mod tests {
             &[line(0.0, 0.0), off(100.0, -20.0), off(200.0, -20.0), (400.0, 0.0, NodeKind::Curve), line(400.0, 700.0), line(0.0, 650.0)],
         );
         let mut font = Font::new("Fix");
-        font.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
+        font.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
         let master = |id: &str, at: f64| Master { id: id.into(), name: id.into(), location: vec![at], ..Master::default() };
         font.masters = Arc::new(vec![master("thin", 100.0), master("black", 900.0)]);
         let mut a = Glyph::new("a");

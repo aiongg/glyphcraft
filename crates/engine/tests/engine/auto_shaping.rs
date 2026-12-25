@@ -262,7 +262,7 @@ fn hebrew_marks_attach_and_pairs_kern() {
 fn marks_attach_in_a_kerned_script_of_a_variable_font() {
     let mut s = kerned(true, &[]);
     s.edit("a second master", |font| {
-        font.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
+        font.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
         let masters = Arc::make_mut(&mut font.masters);
         masters[0].location = vec![100.0];
         let (light, bold) = (masters[0].id.clone(), Master { id: "bold".into(), name: "Bold".into(), location: vec![900.0], ..masters[0].clone() });

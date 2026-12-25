@@ -22,7 +22,7 @@ const GERMAN: u16 = 0x407;
 /// Thin (German Dünn), Bold at 700 (German Fett), Bold at 900 (no translation) and a setting.
 fn font() -> Font {
     let mut f = Font::new("Lang Test");
-    f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), label_names: vec![german("Gewicht")], ..Axis::default() }]);
+    f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), label_names: vec![german("Gewicht")], ..Axis::default() }].into();
     f.masters = Arc::new(vec![
         Master { id: "thin".into(), name: "Thin".into(), location: vec![100.0], ..Master::default() },
         Master { id: "black".into(), name: "Black".into(), location: vec![900.0], ..Master::default() },
@@ -122,7 +122,7 @@ fn font_instance_names_lists_the_records_the_font_gets() {
 #[test]
 fn stat_labels_are_translated_and_the_elided_fallback_is_the_designspace_s() {
     let mut f = font();
-    Arc::make_mut(&mut f.axes)[0].labels = vec![
+    f.axes.edit()[0].labels = vec![
         AxisLabel { name: "Thin".into(), user_value: 100.0, names: vec![german("Dünn")], ..AxisLabel::default() },
         AxisLabel { name: "Black".into(), user_value: 900.0, ..AxisLabel::default() },
     ];
@@ -144,7 +144,7 @@ fn stat_labels_are_translated_and_the_elided_fallback_is_the_designspace_s() {
 #[test]
 fn a_language_without_a_windows_id_is_left_out_with_a_warning() {
     let mut f = font();
-    Arc::make_mut(&mut f.axes)[0].label_names = vec![LangName { language: "tlh".into(), name: "ugh".into() }, german("Gewicht")];
+    f.axes.edit()[0].label_names = vec![LangName { language: "tlh".into(), name: "ugh".into() }, german("Gewicht")];
     let out = build(&f);
     assert!(out.compiled.warnings.iter().any(|w| w.contains("`tlh`")), "{:?}", out.compiled.warnings);
     let names = records(&out.compiled.bytes);

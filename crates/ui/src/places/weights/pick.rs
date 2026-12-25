@@ -19,14 +19,13 @@
 
 use std::sync::Arc;
 
-use glyphcraft_model::{Axis, Font, Instance};
+use glyphcraft_model::{AxisId, Font, StyleId};
 
 use super::lists::{Listing, Pick, Tab};
 use super::{Mode, Weights, family};
 use crate::places::PlaceCx;
 use crate::places::properties::Thing;
 use crate::places::shared::doc::Doc;
-use crate::places::shared::followed::{followed, only};
 use crate::places::shared::stand::{Stand, same};
 use crate::places::shared::weights::Weight;
 
@@ -35,31 +34,40 @@ use crate::places::shared::weights::Weight;
 pub(super) enum What {
     /// A master, by its id.
     Master(String),
-    /// A style, by its place among the instances of the font it is read with. [`Chosen::carry`] goes along with it from one
-    /// state of the font to the next, so it is never the place it had before.
-    Style(usize),
-    /// An axis, by its place among those of the font it is read with, kept as that of a style is.
-    Axis(usize),
+    Style(StyleId),
+    Axis(AxisId),
     /// A drawing in the views of a glyph and of a word. The place says which one it is, so it stays selected when one draws or
     /// deletes it, and not when its place goes. `layer` is what it had then, for a glyph that has two drawings of its own at one place.
-    Drawing { place: Stand, layer: Option<String> },
+    Drawing {
+        place: Stand,
+        layer: Option<String>,
+    },
 }
 
 impl What {
-    fn of(row: &Pick) -> What {
-        match row {
+    /// What the row `row` of the lists of `font` stands for. `None` for a row the font has no longer.
+    fn of(row: &Pick, font: &Font) -> Option<What> {
+        Some(match row {
             Pick::Master(id) => What::Master(id.clone()),
-            Pick::Style(i) => What::Style(*i),
-            Pick::Axis(i) => What::Axis(*i),
+            Pick::Style(i) => What::Style(font.instances.get(*i)?.style_id),
+            Pick::Axis(i) => What::Axis(font.axes.get(*i)?.id),
+        })
+    }
+
+    /// The row of the lists of `font` it has. `None` for a drawing, and for what the font does not have.
+    fn row(&self, font: &Font) -> Option<Pick> {
+        match self {
+            What::Master(id) => font.master(id).is_ok().then(|| Pick::Master(id.clone())),
+            What::Style(id) => font.instances.iter().position(|style| style.style_id == *id).map(Pick::Style),
+            What::Axis(id) => font.axes.iter().position(|axis| axis.id == *id).map(Pick::Axis),
+            What::Drawing { .. } => None,
         }
     }
 
-    /// The same thing once the font `before` became `now`. `None` when it is gone, or nothing tells which one it is.
+    /// The same thing once the font `before` became `now`. `None` when it is gone.
     fn carried(&self, before: &Font, now: &Font) -> Option<What> {
         match self {
-            What::Master(id) => now.master(id).is_ok().then(|| self.clone()),
-            What::Style(i) => same_style(&before.instances, &now.instances, *i).map(What::Style),
-            What::Axis(i) => same_axis(&before.axes, &now.axes, *i).map(What::Axis),
+            What::Master(_) | What::Style(_) | What::Axis(_) => self.row(now).map(|_| self.clone()),
             What::Drawing { place, layer } => same_place(place, before, now).map(|place| What::Drawing { place, layer: layer.clone() }),
         }
     }
@@ -71,34 +79,6 @@ impl What {
             What::Axis(_) => false,
         }
     }
-}
-
-/// Where the style at the place `i` of `before` stands in `now`. Few formats give a style an id; without one it is told as
-/// [`followed`] says.
-fn same_style(before: &Arc<Vec<Instance>>, now: &Arc<Vec<Instance>>, i: usize) -> Option<usize> {
-    let own = before.get(i)?;
-    if Arc::ptr_eq(before, now) {
-        return Some(i);
-    }
-    if own.id.is_some() && only(before, |one| one.id == own.id).is_some() {
-        return only(now, |one| one.id == own.id);
-    }
-    let called = |one: &Instance, own: &Instance| !own.name.trim().is_empty() && one.name == own.name;
-    followed(before, now, i, called, |one, own| one.name == own.name || family::same(&one.location, &own.location))
-}
-
-/// Where the axis at the place `i` of `before` stands in `now`.
-fn same_axis(before: &Arc<Vec<Axis>>, now: &Arc<Vec<Axis>>, i: usize) -> Option<usize> {
-    let own = before.get(i)?;
-    if Arc::ptr_eq(before, now) {
-        return Some(i);
-    }
-    // Two axes that are equal may have changed places, and the masters stand elsewhere on each.
-    if before == now && only(before, |one| one == own).is_none() {
-        return None;
-    }
-    let called = |one: &Axis, own: &Axis| one.tag == own.tag && one.name == own.name;
-    followed(before, now, i, called, |one, own| one.tag == own.tag || one.name == own.name)
 }
 
 /// The place of a drawing once the font `before` became `now`. A drawing at a master goes along with it and is gone with it. One
@@ -143,8 +123,8 @@ impl Chosen {
         one.now.1.as_ref().filter(|what| counts && (!what.has_place() || one.visit == cx.visit()))
     }
 
-    /// The window read the font `doc`: the pick goes along with its thing. One that is gone, or is no longer told from others,
-    /// is no pick when Undo brings it back. While a change is `open`, the next preview may bring it back.
+    /// The window read the font `doc`: the pick goes along with its thing. One that is gone is no pick when Undo
+    /// brings it back. While a change is `open`, the next preview may bring it back.
     pub(super) fn carry(&mut self, doc: &Doc, open: bool) {
         let Some(mut one) = self.one.take().filter(|one| one.doc == doc.id) else { return };
         if !Arc::ptr_eq(&one.now.0, &doc.font) {
@@ -178,17 +158,12 @@ fn standing(tab: Tab, cx: &PlaceCx<'_>, listing: &Listing) -> Option<Pick> {
 impl Weights {
     /// The row of the list in front that a person picked. One picked in another list or view is none here.
     fn picked(&self, cx: &PlaceCx<'_>, listing: &Listing) -> Option<Pick> {
-        let (tab, row) = match self.chosen.now(cx)? {
-            What::Master(id) => (Tab::Masters, Pick::Master(id.clone())),
-            What::Style(i) => (Tab::Styles, Pick::Style(*i)),
-            What::Axis(i) => (Tab::Axes, Pick::Axis(*i)),
-            What::Drawing { .. } => return None,
-        };
+        let row = self.chosen.now(cx)?.row(&cx.view.doc.font)?;
         let listed = match &row {
             Pick::Master(_) | Pick::Style(_) => listing.of(&row).is_some(),
-            Pick::Axis(i) => cx.view.doc.font.axes.get(*i).is_some(),
+            Pick::Axis(_) => true,
         };
-        (tab == self.lists.tab && listed).then_some(row)
+        (row.tab() == self.lists.tab && listed).then_some(row)
     }
 
     /// The row of the list in front that is marked, and that all commands on a row are for.
@@ -252,25 +227,18 @@ impl Weights {
 
     /// Selects a row, whose list comes to the front, and goes to the place of a master or a style.
     pub(super) fn pick_row(&mut self, row: &Pick, cx: &mut PlaceCx<'_>, listing: &Listing) {
-        self.lists.tab = match row {
-            Pick::Master(_) => Tab::Masters,
-            Pick::Style(_) => Tab::Styles,
-            Pick::Axis(_) => Tab::Axes,
-        };
-        match row {
-            Pick::Master(_) | Pick::Style(_) => {
-                let Some(listed) = listing.of(row) else { return };
-                cx.move_to(Stand::of(&listed.weight));
-            }
-            Pick::Axis(i) if cx.view.doc.font.axes.get(*i).is_none() => return,
-            Pick::Axis(_) => {}
+        self.lists.tab = row.tab();
+        let Some(what) = What::of(row, &cx.view.doc.font) else { return };
+        if what.has_place() {
+            let Some(listed) = listing.of(row) else { return };
+            cx.move_to(Stand::of(&listed.weight));
         }
-        self.chosen.set(What::of(row), cx);
+        self.chosen.set(what, cx);
     }
 
     /// The marked row `row` stays selected through a change of its place, or of the place where one stands.
     pub(super) fn keep(&mut self, row: Option<&Pick>, cx: &PlaceCx<'_>) {
-        if let Some(what) = row.map(What::of)
+        if let Some(what) = row.and_then(|row| What::of(row, &cx.view.doc.font))
             && self.chosen.now(cx) != Some(&what)
         {
             self.chosen.set(what, cx);

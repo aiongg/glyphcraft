@@ -865,7 +865,7 @@ mod tests {
         // their instances.
         let mut f = font();
         f.source.format = SourceFormat::Designspace;
-        Arc::make_mut(&mut f.axes).push(crate::Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() });
+        f.axes.edit().push(crate::Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() });
         let panose = |first: i64| Value::Array(glyphcraft_plist::Array { items: (first..first + 10).map(int).collect(), ..Default::default() });
         Arc::make_mut(&mut f.info).params.0.push(Param::new("panose", panose(2)));
         let masters = Arc::make_mut(&mut f.masters);
@@ -921,7 +921,7 @@ mod tests {
     #[test]
     fn axes_resolve_to_the_targets_user_location() {
         let mut f = font();
-        Arc::make_mut(&mut f.axes).push(crate::Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() });
+        f.axes.edit().push(crate::Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() });
         Arc::make_mut(&mut f.masters)[0].location = vec![700.0];
         let r = f.resolve(&f.default_target().unwrap()).unwrap();
         assert_eq!(r.axes, [ResolvedAxis { tag: "wght".into(), user: 700.0, variable: false }]);

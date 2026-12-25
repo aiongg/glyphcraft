@@ -449,7 +449,7 @@ fn the_break_character_is_the_space_with_or_without_one() {
 
 fn two_masters() -> Font {
     let mut f = sample();
-    f.axes = Arc::new(vec![glyphcraft_model::Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }]);
+    f.axes = vec![glyphcraft_model::Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }].into();
     let masters = Arc::make_mut(&mut f.masters);
     masters[0].location = vec![100.0];
     let mut bold = masters[0].clone();

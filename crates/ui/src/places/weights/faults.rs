@@ -352,8 +352,7 @@ impl Faults {
         if self.font.as_ref().is_some_and(|f| Arc::ptr_eq(f, font)) {
             return;
         }
-        let same =
-            |f: &Arc<Font>| Arc::ptr_eq(&f.masters, &font.masters) && Arc::ptr_eq(&f.axes, &font.axes) && Arc::ptr_eq(&f.instances, &font.instances);
+        let same = |f: &Arc<Font>| Arc::ptr_eq(&f.masters, &font.masters) && f.axes.shares(&font.axes) && Arc::ptr_eq(&f.instances, &font.instances);
         if !self.font.as_ref().is_some_and(same) {
             self.known.clear();
             self.tried = None;

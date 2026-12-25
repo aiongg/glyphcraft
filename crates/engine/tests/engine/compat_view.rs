@@ -21,7 +21,7 @@ fn pentagon() -> Shape {
 /// `count` masters on a weight axis (ids `m0`, `m1`, …; names `M0`, …); glyph `n` takes its layers from `layers`.
 fn session(count: usize, layers: impl Fn(&str) -> Vec<Layer>) -> Session {
     let mut f = Font::new("View");
-    f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
+    f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
     f.masters = Arc::new(
         (0..count).map(|i| Master { id: format!("m{i}"), name: format!("M{i}"), location: vec![100.0 + i as f64], ..Master::default() }).collect(),
     );

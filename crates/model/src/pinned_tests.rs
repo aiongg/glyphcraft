@@ -101,7 +101,7 @@ fn a_pinned_cycle_is_kept_with_a_reason() {
 #[test]
 fn what_a_component_reads_is_counted() {
     let mut font = font();
-    font.axes = std::sync::Arc::new(vec![crate::Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }]);
+    font.axes = vec![crate::Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }].into();
     for (m, at) in std::sync::Arc::make_mut(&mut font.masters).iter_mut().zip([0.0, 100.0]) {
         m.location = vec![at];
     }

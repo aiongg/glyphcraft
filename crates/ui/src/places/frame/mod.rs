@@ -66,6 +66,7 @@ use super::edit::asked::Wish;
 use super::edit::checks::repairs::Repairs;
 use super::edit::frame::{self as edit_frame, Dock, Handed};
 use super::edit::kern::groups::GoneWords;
+use super::follow::Answer;
 use super::kit::{self, Way};
 use super::shared::doc::Doc;
 use super::shared::ink::Ink;
@@ -75,7 +76,7 @@ use super::shared::rows::Rows;
 use super::shared::stand::Stand;
 use super::shared::store::{Store, View};
 use super::tokens::{Look, gap, size};
-use super::{Ask, Parts, Place, PlaceCx, PlaceDef, Press, Question, Reads, def};
+use super::{Ask, Parts, Place, PlaceCx, PlaceDef, Press, Reads, def};
 use super::{info, moved, used};
 use crate::app::{GlyphCraftApp, Msg, Preview, timing};
 
@@ -285,7 +286,7 @@ pub struct Places {
     /// The repairs one pressed for in Checks.
     pub(in crate::places) repairs: Repairs,
     /// Replies on their way to the places that asked.
-    pub(crate) answers: Vec<(Question, Result<Value, String>)>,
+    pub(crate) answers: Vec<Answer>,
     /// The view models of the old window are read by something that shows, or a command from outside the places ran.
     pub old_models_due: bool,
     slots_made: u64,
@@ -723,9 +724,10 @@ impl Places {
         }
     }
 
-    /// Hands the replies that came to the places that asked for them.
+    /// Hands the replies that came to the places that asked for them, and has them do what was to follow. Nothing that was to
+    /// follow outlives this call ([`super::follow`]).
     fn deliver(&mut self, app: &mut GlyphCraftApp, ui: &Ui) {
-        for (question, out) in std::mem::take(&mut self.answers) {
+        for Answer { question, out, ran } in std::mem::take(&mut self.answers) {
             if let Some(gone) = question.gone {
                 if out.is_ok() {
                     let words = gone.told(&Env::of(ui).words::<GoneWords>(), &app.tongue);
@@ -734,8 +736,22 @@ impl Places {
                 continue;
             }
             let second = self.second.as_ref().is_some_and(|s| s.id == question.slot);
-            if second || self.first.id == question.slot {
+            if !second && self.first.id != question.slot {
+                continue;
+            }
+            if !question.tag.is_empty() {
                 self.with_place(app, second, question.place, |made, cx| made.answer(question.tag, &out, cx));
+            }
+            let (Some(then), Ok(reply)) = (question.then, &out) else { continue };
+            // The font that shows is the one the command left, and nobody has gone elsewhere.
+            let as_left = ran
+                .is_some_and(|(id, font)| id == question.doc && self.doc.as_ref().is_some_and(|doc| doc.id == id && Arc::ptr_eq(&doc.font, &font)));
+            let shows = self.slot(second).is_some_and(|slot| slot.place == question.place);
+            if as_left
+                && shows
+                && let Some(what) = then.made(&question.command, reply)
+            {
+                self.with_place(app, second, question.place, |made, cx| made.follow(then, &what, reply, cx));
             }
         }
     }

@@ -25,7 +25,6 @@ use crate::places::PlaceCx;
 use crate::places::kit::panel::{HeadIcon, MenuRow, Row, RowTurn, Section, body_and_foot, foot, list, tabs};
 use crate::places::kit::{self, Icon, number};
 use crate::places::shared::doc::Doc;
-use crate::places::shared::followed::only;
 use crate::places::shared::scripts;
 use crate::places::shared::weights::Weight;
 use crate::places::tokens::{Look, part};
@@ -124,6 +123,17 @@ pub enum Pick {
     Axis(usize),
 }
 
+impl Pick {
+    /// The list it is a row of.
+    pub(super) fn tab(&self) -> Tab {
+        match self {
+            Pick::Master(_) => Tab::Masters,
+            Pick::Style(_) => Tab::Styles,
+            Pick::Axis(_) => Tab::Axes,
+        }
+    }
+}
+
 /// A row of the masters or of the styles.
 #[derive(Debug)]
 pub struct Listed {
@@ -211,12 +221,8 @@ pub struct Lists {
     read: Option<(Arc<Font>, Rc<Listing>)>,
     /// The letter before the names, for one state of the font.
     letter: Option<(Arc<Font>, Option<Arc<str>>)>,
-    /// The font and its masters when one was to come: the new one is selected once it is there.
-    before: Option<(u64, Vec<String>)>,
-    /// The place of a style that was to come.
-    next: Option<Vec<f64>>,
-    /// The document and its font when an axis was to come, and the tag of that.
-    next_axis: Option<(u64, Arc<Font>, String)>,
+    /// The document and its font when a row was to come to a list: the new one is selected once it is there.
+    coming: Option<(u64, Arc<Font>, Tab)>,
     /// The row that is dragged to another place in its list, by its place there in this font.
     dragged: Option<(Arc<Font>, usize)>,
     renaming: Option<Renaming>,
@@ -240,10 +246,7 @@ impl Lists {
     pub(super) fn listing(&mut self, cx: &mut PlaceCx<'_>) -> Rc<Listing> {
         let font = Arc::clone(&cx.view.doc.font);
         let same = |a: &Font, b: &Font| {
-            Arc::ptr_eq(&a.masters, &b.masters)
-                && Arc::ptr_eq(&a.instances, &b.instances)
-                && Arc::ptr_eq(&a.axes, &b.axes)
-                && Arc::ptr_eq(&a.info, &b.info)
+            Arc::ptr_eq(&a.masters, &b.masters) && Arc::ptr_eq(&a.instances, &b.instances) && a.axes.shares(&b.axes) && Arc::ptr_eq(&a.info, &b.info)
         };
         if let Some((_, listing)) = self.read.as_ref().filter(|(seen, _)| same(seen, &font)) {
             return Rc::clone(listing);
@@ -265,29 +268,19 @@ impl Lists {
         }
     }
 
-    /// The master, the style or the axis that was to come, once it is there. It is said once.
-    fn arrived(&mut self, doc: &Doc, listing: &Listing) -> Option<Pick> {
-        if let Some((id, known)) = &self.before {
-            let other = *id != doc.id;
-            let new = doc.font.masters.iter().find(|m| !known.contains(&m.id)).map(|m| m.id.clone());
-            if other || new.is_some() {
-                self.before = None;
-            }
-            if let Some(new) = new.filter(|_| !other) {
-                return Some(Pick::Master(new));
-            }
+    /// The row that was to come: the first of its list that the font did not have. The change it comes with is the next one;
+    /// without it, it does not come.
+    fn arrived(&mut self, doc: &Doc) -> Option<Pick> {
+        let (id, before, tab) = self.coming.take_if(|(_, before, _)| !Arc::ptr_eq(before, &doc.font))?;
+        if id != doc.id {
+            return None;
         }
-        // The change it comes with is the next one; without it, it does not come.
-        if let Some((id, _, tag)) = self.next_axis.take_if(|(_, before, _)| !Arc::ptr_eq(before, &doc.font))
-            && id == doc.id
-            && let Some(i) = only(&doc.font.axes, |axis| axis.tag == tag)
-        {
-            return Some(Pick::Axis(i));
+        let font = &doc.font;
+        match tab {
+            Tab::Masters => font.masters.iter().find(|one| before.master(&one.id).is_err()).map(|one| Pick::Master(one.id.clone())),
+            Tab::Styles => font.instances.iter().position(|one| before.instances.iter().all(|had| had.style_id != one.style_id)).map(Pick::Style),
+            Tab::Axes => font.axes.iter().position(|one| before.axes.iter().all(|had| had.id != one.id)).map(Pick::Axis),
         }
-        let place = self.next.as_ref()?;
-        let row = listing.styles.iter().find(|row| family::same(&row.weight.location, place))?.pick.clone();
-        self.next = None;
-        Some(row)
     }
 
     /// The rows of the front list, of which `marked` is selected.
@@ -462,7 +455,7 @@ impl Weights {
         let listing = self.lists.listing(cx);
         let doc = &cx.view.doc;
         self.lists.renaming.take_if(|one| one.doc != doc.id || doc.font.master(&one.id).is_err());
-        if let Some(row) = self.lists.arrived(&cx.view.doc, &listing) {
+        if let Some(row) = self.lists.arrived(&cx.view.doc) {
             self.pick_row(&row, cx, &listing);
         }
         listing
@@ -660,27 +653,27 @@ impl Weights {
         match id {
             "here" => {
                 if let Some(Pick::Style(i)) = calculated(cx, listing).map(|row| &row.pick) {
-                    self.expect_master(&doc);
+                    self.expect(Tab::Masters, &doc);
                     cx.run("font.instance.toMaster", json!({ "instance": { "index": i } }));
                 }
             }
             "here.master" => {
                 let family = self.family(cx);
                 if let Some((name, command)) = bare_place(cx, &family) {
-                    self.expect_master(&doc);
+                    self.expect(Tab::Masters, &doc);
                     cx.edit(add::drawn(&command, &name));
                 }
             }
             "between.master" => match add::ready(&cx.view, (Which::Between, Sides::Give), cx.view.weight, &self.stems, &cx.app.tongue) {
                 Some(Ok((plan, command))) => {
-                    self.expect_master(&doc);
+                    self.expect(Tab::Masters, &doc);
                     cx.edit(add::drawn(&command, &plan.name));
                 }
                 Some(Err(why)) => cx.say(why),
                 None => {}
             },
             "font" => {
-                self.expect_master(&doc);
+                self.expect(Tab::Masters, &doc);
                 cx.run("dialog.open", json!({ "dialog": "fontInfo.addOtherFont", "params": {} }));
             }
             "rename" => {
@@ -693,7 +686,7 @@ impl Weights {
             "style" => {
                 let family = self.family(cx);
                 if let Some((_, command)) = add::here(&doc, &family, cx.view.weight) {
-                    self.lists.next = cx.view.weight().map(|w| w.location.clone());
+                    self.expect(Tab::Styles, &doc);
                     cx.edit(command);
                 }
             }
@@ -729,16 +722,16 @@ impl Weights {
                     if start != 0.0 {
                         steps.push(step("font.setMasterLocations", json!({ "axis": tag, "offset": start })));
                     }
-                    self.lists.next_axis = Some((doc.id, Arc::clone(&doc.font), tag.to_string()));
+                    self.expect(Tab::Axes, &doc);
                     cx.edit(batch(english.add_axis.as_str().trim_end_matches('…'), steps));
                 }
             }
         }
     }
 
-    /// Selects the master that comes next.
-    fn expect_master(&mut self, doc: &Doc) {
-        self.lists.before = Some((doc.id, doc.font.masters.iter().map(|m| m.id.clone()).collect()));
+    /// Selects the row that comes to the list `tab` next.
+    fn expect(&mut self, tab: Tab, doc: &Doc) {
+        self.lists.coming = Some((doc.id, Arc::clone(&doc.font), tab));
     }
 
     fn duplicate(&mut self, cx: &mut PlaceCx<'_>, doc: &Doc, listing: &Listing) {
@@ -752,7 +745,7 @@ impl Weights {
         if let Some((tag, v)) = beside(doc, &family::full(font, &master.location)) {
             crate::places::put(&mut copy, "axes", json!({ tag: v }));
         }
-        self.expect_master(doc);
+        self.expect(Tab::Masters, doc);
         // The copy comes after its master.
         let steps = vec![step("font.master.duplicate", copy), step("font.master.set", values)];
         cx.edit(batch(english.duplicate.as_str(), steps));

@@ -666,7 +666,7 @@ mod tests {
     /// Masters Light and Bold; glyph `n` of `light` and `bold` squares, 200 units apart.
     fn font(light: usize, bold: usize) -> Font {
         let mut f = Font::new("Compat");
-        f.axes = std::sync::Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
+        f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
         let master = |id: &str, at: f64| Master { id: id.into(), name: id.into(), location: vec![at], ..Master::default() };
         f.masters = std::sync::Arc::new(vec![master("Light", 30.0), master("Bold", 120.0)]);
         let mut g = Glyph::new("n");

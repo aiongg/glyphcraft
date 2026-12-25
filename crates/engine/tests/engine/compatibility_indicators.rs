@@ -31,7 +31,7 @@ fn glyph(name: &str, thin: Vec<Shape>, black: Vec<Shape>) -> Arc<Glyph> {
 /// `o` one box on each.
 fn session() -> Session {
     let mut f = Font::new("Compat");
-    f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
+    f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
     f.masters = Arc::new(
         [("thin", 100.0), ("black", 900.0)]
             .iter()

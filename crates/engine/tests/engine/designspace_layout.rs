@@ -76,7 +76,7 @@ fn master_dir_takes_a_layer_source_with_its_ufo() {
     let dir = temp("layer-source");
     let mut font = Font::new("Duo");
     let axis = glyphcraft_engine::model::Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() };
-    Arc::make_mut(&mut font.axes).push(axis);
+    font.axes.edit().push(axis);
     let mut heavy = font.masters[0].clone();
     heavy.id = "m02".into();
     heavy.name = "Heavy".into();

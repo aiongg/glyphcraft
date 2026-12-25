@@ -129,7 +129,7 @@ fn autohint_ps_run_leaves_hinted_layers_unless_hint_all() {
 fn special_session() -> Session {
     let mut s = session();
     s.edit("special layers", |font| {
-        Arc::make_mut(&mut font.axes).push(Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() });
+        font.axes.edit().push(Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() });
         let masters = Arc::make_mut(&mut font.masters);
         masters[0].location = vec![100.0];
         let mut bold = masters[0].clone();

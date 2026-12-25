@@ -307,7 +307,7 @@ fn audit_fix_puts_the_shapes_of_a_master_in_the_proposed_contour_order() {
     let small = || Shape::Path(Path::rect(0.0, 0.0, 100.0, 100.0));
     let big = |grow: f64| Shape::Path(Path::rect(200.0, 0.0, 500.0 + grow, 300.0 + grow));
     s.edit("setup", |font| {
-        font.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }]);
+        font.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }].into();
         let masters = Arc::make_mut(&mut font.masters);
         masters.truncate(1);
         masters[0].location = vec![400.0];
@@ -392,7 +392,7 @@ fn audit_fix_reverses_a_path_that_runs_the_other_way_in_a_master() {
     // The same outline 10% larger, drawn the other way round from another node.
     let bold = [(440.0, 220.0), (330.0, 0.0), (0.0, 0.0), (-55.0, 165.0), (165.0, 385.0)];
     s.edit("setup", |font| {
-        font.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }]);
+        font.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }].into();
         let masters = Arc::make_mut(&mut font.masters);
         masters.truncate(1);
         masters[0].location = vec![400.0];
@@ -426,7 +426,7 @@ fn three_weights(shapes: [Vec<Shape>; 3]) -> Session {
     use std::sync::Arc;
     let mut s = Session::with_document();
     s.edit("setup", |font| {
-        font.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }]);
+        font.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }].into();
         let masters = Arc::make_mut(&mut font.masters);
         masters.truncate(1);
         masters[0].location = vec![400.0];
@@ -922,7 +922,7 @@ fn audit_fix_reaches_every_result_of_a_glyph_check_over_the_result_cap() {
     let small = || Shape::Path(Path::rect(0.0, 0.0, 100.0, 100.0));
     let big = |grow: f64| Shape::Path(Path::rect(200.0, 0.0, 500.0 + grow, 300.0 + grow));
     s.edit("setup", |font| {
-        font.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }]);
+        font.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }].into();
         let masters = Arc::make_mut(&mut font.masters);
         masters.truncate(1);
         masters[0].location = vec![400.0];

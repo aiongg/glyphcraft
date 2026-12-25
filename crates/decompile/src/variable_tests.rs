@@ -651,7 +651,7 @@ fn compiled(f: &Font) -> Vec<u8> {
 /// The font of [`kerned_two_masters`].
 fn two_kerned_masters(widen: f64) -> Font {
     let mut f = Font::new("Kern Test");
-    f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
+    f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
     f.masters = Arc::new(vec![
         Master { id: "thin".into(), name: "Thin".into(), location: vec![100.0], ..Master::default() },
         Master { id: "black".into(), name: "Black".into(), location: vec![900.0], ..Master::default() },
@@ -773,7 +773,7 @@ fn design_coordinates_normalize_back_to_the_fonts_own_values() {
 fn metrics_and_vertical_metrics_follow_the_masters() {
     use glyphcraft_model::plist::{Number, Value};
     let mut f = Font::new("Vertical");
-    f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
+    f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
     f.masters = Arc::new(vec![
         Master { id: "thin".into(), name: "Thin".into(), location: vec![100.0], ..Master::default() },
         Master { id: "black".into(), name: "Black".into(), location: vec![900.0], ..Master::default() },
@@ -837,7 +837,7 @@ mod hinting {
     /// 300 in the second, the only glyph that varies.
     fn two_masters() -> Font {
         let mut f = Font::new("Hint Var");
-        f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }]);
+        f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }].into();
         let masters = Arc::make_mut(&mut f.masters);
         masters[0].location = vec![100.0];
         let mut bold = masters[0].clone();

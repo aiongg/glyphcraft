@@ -363,14 +363,14 @@ impl Info {
         }
     }
 
-    fn go(&mut self, at: &Where) {
+    fn go(&mut self, at: &Where, cx: &PlaceCx<'_>) {
         self.find.clone_from(&at.find);
         self.at = 0;
         if let Some(page) = at.page {
             self.page = page;
         }
         if self.page == Page::More {
-            self.more.go(at);
+            self.more.go(at, &cx.view.doc);
         }
         if !at.key.is_empty() {
             self.fields.seek(&at.key);
@@ -525,7 +525,7 @@ impl Place for Info {
             });
         }
         match going {
-            Some(Goal::Info(at)) => self.go(&at),
+            Some(Goal::Info(at)) => self.go(&at, cx),
             // The window closes for it.
             Some(Goal::Place(place, at)) => cx.go(place, at),
             _ => return,
@@ -536,7 +536,7 @@ impl Place for Info {
     /// `at` is a [`Where`].
     fn open(&mut self, at: &Value, cx: &mut PlaceCx<'_>) {
         self.enter(cx);
-        self.go(&Where::read(at));
+        self.go(&Where::read(at), cx);
     }
 
     fn answer(&mut self, tag: &'static str, out: &Result<Value, String>, _: &mut PlaceCx<'_>) {

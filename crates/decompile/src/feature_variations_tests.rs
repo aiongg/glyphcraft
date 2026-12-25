@@ -32,7 +32,7 @@ fn glyph(name: &str, unicode: u32, layers: Vec<Layer>) -> Glyph {
 /// with `a` (as in the variable compile's own tests).
 pub(crate) fn with_alternates() -> Font {
     let mut f = Font::new("Var Test");
-    f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
+    f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
     f.masters = Arc::new(vec![
         Master { id: "thin".into(), name: "Thin".into(), location: vec![100.0], ..Master::default() },
         Master { id: "black".into(), name: "Black".into(), location: vec![900.0], ..Master::default() },

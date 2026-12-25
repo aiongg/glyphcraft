@@ -595,12 +595,7 @@ mod tests {
 
         // The masters at another value of a discrete axis have no part in the set.
         let mut split = f.clone();
-        Arc::make_mut(&mut split.axes).push(glyphcraft_model::Axis {
-            name: "Italic".into(),
-            tag: "ital".into(),
-            values: vec![0.0, 1.0],
-            ..Default::default()
-        });
+        split.axes.edit().push(glyphcraft_model::Axis { name: "Italic".into(), tag: "ital".into(), values: vec![0.0, 1.0], ..Default::default() });
         for m in Arc::make_mut(&mut split.masters) {
             m.location.push(0.0);
         }

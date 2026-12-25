@@ -491,6 +491,8 @@ pub struct DocState {
     /// The font as it is on disk (for a new document: as it was created). Undoing back to it
     /// makes the document unmodified again.
     pub saved: Arc<Font>,
+    /// The numbers its axes and styles got so far. Undo leaves the count as it is.
+    pub(crate) ids: glyphcraft_model::Ids,
     /// What the file on disk looked like when it was last read or written, so a save notices a
     /// change made by something else in between.
     pub stamp: Option<io::Stamp>,
@@ -747,6 +749,11 @@ struct Interaction {
     doc: u64,
     /// The font when it began; every preview starts from it.
     before: Arc<Font>,
+    /// The numbers the axes and styles of the document had got then. Every preview counts on from there, so that a new axis
+    /// has the same number in each of them.
+    ids: glyphcraft_model::Ids,
+    /// How far any of the previews counted.
+    furthest: glyphcraft_model::Ids,
     /// The document's revision then.
     revision: u64,
     /// The last preview that succeeded: what the commit journals.
@@ -854,7 +861,9 @@ impl Session {
     }
 
     /// [`Session::add_document`] for a font already known to be valid.
-    pub(crate) fn push_document(&mut self, font: Font, path: Option<PathBuf>) {
+    pub(crate) fn push_document(&mut self, mut font: Font, path: Option<PathBuf>) {
+        let mut ids = glyphcraft_model::Ids::default();
+        ids.number(&mut font, None);
         let title = match &path {
             Some(p) => p.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default(),
             None => {
@@ -869,6 +878,7 @@ impl Session {
             id: self.next_id,
             saved: font.clone(),
             font,
+            ids,
             history: History::default(),
             path,
             title,
@@ -949,6 +959,7 @@ impl Session {
         if next.same_as(&doc.font) {
             return Ok(out);
         }
+        doc.ids.number(&mut next, Some(&doc.font));
         if let Some(name) = locked_glyph_changed(&next, &doc.font) {
             return Err(EngineError::Locked(name));
         }
@@ -1627,6 +1638,8 @@ impl Session {
             label: label.into(),
             doc: id,
             before: doc.font.clone(),
+            ids: doc.ids,
+            furthest: doc.ids,
             revision: doc.revision,
             last: None,
             renames: Arc::default(),
@@ -1658,8 +1671,8 @@ impl Session {
 
     /// [`Session::preview`], for the open dialog too.
     pub(crate) fn preview_now(&mut self, id: &str, params: &Value) -> Result<Value> {
-        let (doc_id, before, label) = match &self.interaction {
-            Some(i) => (i.doc, i.before.clone(), i.label.clone()),
+        let (doc_id, before, ids, label) = match &self.interaction {
+            Some(i) => (i.doc, i.before.clone(), i.ids, i.label.clone()),
             None => return Err(EngineError::Interaction("no interaction is running: begin one first".into())),
         };
         let spec = cmd::registry::lookup(id)?;
@@ -1674,6 +1687,7 @@ impl Session {
         let views = self.docs.get(i).map(DocState::kept_views);
         let doc = self.docs.get_mut(i).ok_or(EngineError::NoDocument)?;
         let (shown, shown_revision) = (std::mem::replace(&mut doc.font, before.clone()), doc.revision);
+        doc.ids = ids;
         let count = self.docs.len();
         // The batch state keeps `edit` from recording undo steps; it is discarded afterwards.
         self.batch = Some(Batch { label: "".into(), before: Vec::new() });
@@ -1689,6 +1703,9 @@ impl Session {
         });
         let renames = self.batch.take().and_then(|b| b.before.into_iter().find(|b| b.doc == doc_id)).map(|b| b.renames.pairs());
         let doc = self.docs.get_mut(i).ok_or(EngineError::NoDocument)?;
+        if let Some(it) = &mut self.interaction {
+            it.furthest.go_on_from(doc.ids);
+        }
         match result {
             Ok(value) => {
                 doc.revision = if Arc::ptr_eq(&doc.font, &shown) { shown_revision } else { next_revision() };
@@ -1756,6 +1773,7 @@ impl Session {
         let stamp = self.stamp();
         let budget = self.undo_budget();
         let doc = self.docs.get_mut(i).ok_or(EngineError::NoDocument)?;
+        doc.ids.go_on_from(it.furthest);
         if Arc::ptr_eq(&doc.font, &it.before) || doc.font.same_as(&it.before) {
             doc.font = it.before;
             return Ok(false);
@@ -1809,11 +1827,12 @@ impl Session {
     pub(crate) fn cancel_now(&mut self) -> Result<()> {
         let it = self.interaction.take().ok_or_else(|| EngineError::Interaction("no interaction is running".into()))?;
         self.events.interaction("cancelled", &it.label, it.doc, serde_json::Map::new());
-        if let Some(doc) = self.position_of(it.doc).and_then(|i| self.docs.get_mut(i))
-            && !Arc::ptr_eq(&doc.font, &it.before)
-        {
-            doc.font = it.before;
-            doc.bump_revision();
+        if let Some(doc) = self.position_of(it.doc).and_then(|i| self.docs.get_mut(i)) {
+            doc.ids.go_on_from(it.furthest);
+            if !Arc::ptr_eq(&doc.font, &it.before) {
+                doc.font = it.before;
+                doc.bump_revision();
+            }
         }
         Ok(())
     }

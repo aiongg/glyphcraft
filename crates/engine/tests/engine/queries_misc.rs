@@ -139,7 +139,7 @@ fn expand_text_tokens_in_the_open_font_changes_nothing() {
 
 fn weight_session() -> Session {
     let mut f = Font::new("Axis Test");
-    f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
+    f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
     let template = f.masters[0].clone();
     f.masters = Arc::new(vec![
         Master { id: "thin".into(), name: "Thin".into(), location: vec![100.0], ..template.clone() },

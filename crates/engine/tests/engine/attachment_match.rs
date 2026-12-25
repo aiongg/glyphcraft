@@ -51,7 +51,7 @@ fn glyph(name: &str, width: f64, anchors: &[(&str, f64)], shapes: impl Fn(&str) 
 /// pentagon on Regular, so Regular never matches.
 fn session() -> Session {
     let mut f = Font::new("Attached");
-    f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
+    f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
     let master = |id: &str, w: f64| Master { id: id.into(), name: id.to_uppercase(), location: vec![w], ..Master::default() };
     f.masters = Arc::new(vec![master("thin", 100.0), master("regular", 400.0), master("black", 900.0)]);
     let cap = |_: &str| vec![lines(false, &[(0.0, 20.0), (-40.0, -30.0), (100.0, -30.0), (100.0, 20.0)])];

@@ -213,7 +213,7 @@ mod tests {
         let axis = |name: &str, tag: &str| Axis { name: name.into(), tag: tag.into(), ..Axis::default() };
         let master = |name: &str, at: [f64; 2]| Master { id: name.into(), name: name.into(), location: at.to_vec(), ..Master::default() };
         let named = |name: &str, at: [f64; 2]| Instance { name: name.into(), location: at.to_vec(), exports: true, ..Instance::default() };
-        font.axes = Arc::new(vec![axis("Weight", "wght"), axis("Width", "wdth")]);
+        font.axes = vec![axis("Weight", "wght"), axis("Width", "wdth")].into();
         font.masters = Arc::new(vec![master("Light", [300.0, 100.0]), master("Bold", [700.0, 100.0]), master("Light Condensed", [300.0, 75.0])]);
         let mut setting = Instance { name: "VF".into(), kind: Some("variable".into()), ..Instance::default() };
         setting.params.set(glyphcraft_interp::params::DISABLE_MASTERS, Value::String(Str::new("Light Condensed")));

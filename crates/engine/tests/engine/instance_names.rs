@@ -20,7 +20,7 @@ fn run(s: &mut Session, id: &str, p: Value) -> Value {
 /// Two masters on a weight axis, three instances and a variable font setting.
 fn family() -> Font {
     let mut f = Font::new("Slice Sans");
-    f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }]);
+    f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }].into();
     let mut masters = (*f.masters).clone();
     masters[0].location = vec![400.0];
     let mut bold = masters[0].clone();

@@ -24,7 +24,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use glyphcraft_model::{Axis, Font, Master};
+use glyphcraft_model::{Axes, Font, Master};
 use glyphcraft_textlayout::{Item, PLACEHOLDER, PreviewShaper, Text as Items};
 use serde_json::{Map, Value, json};
 
@@ -629,18 +629,18 @@ type Noted = HashMap<(TextId, u64), Places>;
 /// The masters and axes of a font, and the places while it had them.
 struct Left {
     masters: Arc<Vec<Master>>,
-    axes: Arc<Vec<Axis>>,
+    axes: Axes,
     places: Noted,
 }
 
 impl Left {
     fn is_of(&self, font: &Font) -> bool {
-        Arc::ptr_eq(&self.masters, &font.masters) && Arc::ptr_eq(&self.axes, &font.axes)
+        Arc::ptr_eq(&self.masters, &font.masters) && self.axes.shares(&font.axes)
     }
 }
 
 fn same_masters(a: &Font, b: &Font) -> bool {
-    Arc::ptr_eq(&a.masters, &b.masters) && Arc::ptr_eq(&a.axes, &b.axes)
+    Arc::ptr_eq(&a.masters, &b.masters) && a.axes.shares(&b.axes)
 }
 
 /// A value of a line that is being dragged. The line shows it, and is still at the place it had: a save writes that one.
@@ -896,7 +896,7 @@ impl Stack {
         if self.left.len() >= MAX_STEPS {
             self.left.remove(0);
         }
-        self.left.push(Left { masters: Arc::clone(&font.masters), axes: Arc::clone(&font.axes), places });
+        self.left.push(Left { masters: Arc::clone(&font.masters), axes: font.axes.clone(), places });
     }
 
     /// Takes all places to the font `now`: from those `known` in another font, else from where they are, in the font `before`.

@@ -10,9 +10,11 @@ use std::sync::Arc;
 use glyphcraft_geom::{BezPath, Point};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
+use crate::axis_list::Axes;
 use crate::features::{Features, Group};
 use crate::glyph::{Component, Glyph, Layer, Path, Shape};
 use crate::glyph_info::check_glyph_info;
+use crate::ids::{AxisId, StyleId};
 use crate::info::{Params, Properties, UserData};
 use crate::kerning::Kerning;
 use crate::layer_info::check_layer_info;
@@ -250,8 +252,14 @@ pub enum StyleClass {
 ///
 /// The user-to-design map of the axes is the font's `Axis Mappings` parameter, as in the
 /// reference's format; [`crate::axes`] derives what a source does not state.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+///
+/// Two are equal when they say the same, whichever axes of their documents they are.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Axis {
+    /// Which axis of its document this is, whatever it is called and wherever it stands
+    /// ([`crate::ids`]).
+    #[serde(skip)]
+    pub id: AxisId,
     pub name: String,
     /// The OpenType axis tag. A source may write a longer one, whose first four characters are
     /// the exported tag.
@@ -276,6 +284,21 @@ pub struct Axis {
     pub ordering: Option<u32>,
     #[serde(default, skip_serializing_if = "Extra::is_empty")]
     pub extra: Extra,
+}
+
+impl PartialEq for Axis {
+    fn eq(&self, other: &Self) -> bool {
+        let Self { id: _, name, tag, hidden, range, values, label_names, labels, ordering, extra } = self;
+        *name == other.name
+            && *tag == other.tag
+            && *hidden == other.hidden
+            && *range == other.range
+            && *values == other.values
+            && *label_names == other.label_names
+            && *labels == other.labels
+            && *ordering == other.ordering
+            && *extra == other.extra
+    }
 }
 
 /// An axis's minimum, default and maximum in user coordinates.
@@ -317,8 +340,14 @@ pub struct AxisLabel {
 }
 
 /// A named instance: a static font to export, or another export setting.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+///
+/// Two are equal when they say the same, whichever entries of their documents they are.
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Instance {
+    /// Which entry of its document this is, whatever it is called and wherever it stands
+    /// ([`crate::ids`]).
+    #[serde(skip)]
+    pub style_id: StyleId,
     /// The style name (may be empty: format version 4 keeps it among the instance's properties).
     #[serde(default)]
     pub name: String,
@@ -334,7 +363,8 @@ pub struct Instance {
     pub params: Params,
     #[serde(default, skip_serializing_if = "UserData::is_empty")]
     pub user_data: UserData,
-    /// The instance's id (format version 4).
+    /// The name the file gives the entry (format version 4), which is data. Which entry this is
+    /// says [`Instance::style_id`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub id: Option<String>,
     /// What the instance makes, as the reference names it (`variable` for a variable font's
@@ -368,6 +398,50 @@ pub struct Instance {
     pub extra: Extra,
 }
 
+impl PartialEq for Instance {
+    fn eq(&self, other: &Self) -> bool {
+        let Self {
+            style_id: _,
+            name,
+            location,
+            exports,
+            properties,
+            params,
+            user_data,
+            id,
+            kind,
+            visible,
+            weight_class,
+            width_class,
+            is_bold,
+            is_italic,
+            link_style,
+            interpolation,
+            manual_interpolation,
+            style_map_stated,
+            extra,
+        } = self;
+        *name == other.name
+            && *location == other.location
+            && *exports == other.exports
+            && *properties == other.properties
+            && *params == other.params
+            && *user_data == other.user_data
+            && *id == other.id
+            && *kind == other.kind
+            && *visible == other.visible
+            && *weight_class == other.weight_class
+            && *width_class == other.width_class
+            && *is_bold == other.is_bold
+            && *is_italic == other.is_italic
+            && *link_style == other.link_style
+            && *interpolation == other.interpolation
+            && *manual_interpolation == other.manual_interpolation
+            && *style_map_stated == other.style_map_stated
+            && *extra == other.extra
+    }
+}
+
 /// Which of the two style-map names (family, style) a source states. The others are computed:
 /// compilers derive them from the style name, and a UFO leaves them out.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -381,6 +455,7 @@ pub struct StyleMapStated {
 impl Default for Instance {
     fn default() -> Self {
         Self {
+            style_id: StyleId::default(),
             name: String::new(),
             location: Vec::new(),
             exports: true,
@@ -561,8 +636,8 @@ pub struct Font {
     pub version_major: u16,
     #[serde(default)]
     pub version_minor: u16,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub axes: Arc<Vec<Axis>>,
+    #[serde(default, skip_serializing_if = "Axes::is_empty")]
+    pub axes: Axes,
     #[serde(default)]
     pub metrics: Arc<Vec<MetricDef>>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -863,7 +938,7 @@ impl Font {
             units_per_em: 1000,
             version_major: 1,
             version_minor: 0,
-            axes: Arc::default(),
+            axes: Default::default(),
             metrics: Arc::new(defs.iter().map(|k| MetricDef::new(k)).collect()),
             stems: Arc::default(),
             numbers: Arc::default(),
@@ -1231,7 +1306,7 @@ impl Font {
                 }
             }
         }
-        if changed(&self.axes, before.map(|b| &b.axes)) {
+        if before.is_none_or(|b| !self.axes.shares(&b.axes)) {
             for a in self.axes.iter() {
                 let range = a.range.iter().flat_map(|r| [r.minimum, r.default, r.maximum]);
                 let labels = a.labels.iter().flat_map(|l| [Some(l.user_value), l.user_minimum, l.user_maximum, l.linked_user_value]).flatten();
@@ -1333,7 +1408,7 @@ impl Font {
             && arc_eq(&self.groups, &before.groups)
             && arc_eq(&self.display_strings, &before.display_strings)
             && self.note == before.note
-            && arc_eq(&self.axes, &before.axes)
+            && self.axes == before.axes
             && arc_eq(&self.instances, &before.instances)
             && arc_eq(&self.info, &before.info)
             && (Arc::ptr_eq(&self.glyphs.order, &before.glyphs.order)
