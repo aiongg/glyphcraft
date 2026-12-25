@@ -30,15 +30,22 @@ thread_local! {
     static MARK: Cell<u64> = const { Cell::new(0) };
 }
 
-/// Another number than before when this thread changed files in between, also when what it did ended in a panic.
+/// Another number than before when this thread changed files in between, or may have ([`touched`]), also when what it did
+/// ended in a panic.
 pub fn mark() -> u64 {
     MARK.get()
+}
+
+/// Moves [`mark`] for a write that failed: a file can be in its place all the same, as when only the flush of its folder
+/// fails. Nothing is collected.
+pub fn touched() {
+    MARK.set(MARK.get().wrapping_add(1));
 }
 
 /// Notes that `path` (a file, or a folder that lost files) was changed, while something collects ([`collect`]).
 pub fn record(path: &Path) {
     crate::output::note_written(path);
-    MARK.set(MARK.get().wrapping_add(1));
+    touched();
     WRITTEN.with(|written| {
         if let Ok(mut written) = written.try_borrow_mut()
             && let Some(written) = written.as_mut()

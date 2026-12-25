@@ -48,7 +48,8 @@ _Updated: 2026-12-23: the UI packages (UI.1 to UI.12 and UI.14) and plan36 round
   note beside Automatic alignment in Properties speaks of masters, not of intermediate or alternate layers.
 - **Files beside the font: one rule for everything that is kept.** Previews, colors, drawn fonts, compiled features and checks
   are used only while the image, SVG and included files are as they were (`crates/engine/src/kept_files.rs`). Open:
-  `font.glyphArtwork` with `since` does not notice a color file changed on disk; placed images are read again at each focus; with
+  `font.glyphArtwork` with `since` does not notice a color file changed on disk; placed images are read again at each focus
+  and with another document, so one the app itself replaces stays as it was on the canvas until then; with
   more than 256 included files, or 4 MB of them, every edit makes the last compile out of date, and a change on disk counts
   only once the code changes or the font is compiled
   (`font.features.compile`), and a proof with layout tables is compiled each time.
