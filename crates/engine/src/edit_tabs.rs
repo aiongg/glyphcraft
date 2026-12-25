@@ -351,7 +351,8 @@ impl Session {
 
     /// The tab that shows, by its text session's id, for `command`, whose parameters name none; `None` while none shows.
     /// Refused for a command whose entry does not say that it asks ([`crate::CommandSpec::showing_tab`]), in every host, and
-    /// in a window that has not handed its tab over: the strip here says nothing about what shows there.
+    /// in a window that has not handed its tab over: the strip here says nothing about what shows there. The commands reach
+    /// the strip only through this, but for those that a window runs itself (`tests/engine/edit_tabs.rs` has the list).
     pub(crate) fn shown_tab(&self, command: &str) -> Result<Option<String>> {
         if crate::find_command(command).is_none_or(|spec| spec.showing_tab.is_none()) {
             return Err(EngineError::Internal(format!(

@@ -122,7 +122,8 @@ What follows them when a parameter is left out:
   `fillPreview` together with the active `tool`.
 - `layer.displayAids`: `aids` and `beamY`.
 - `editView.layout`: `groupMembers` and `measurement`; `editView.pointer`: `measurementLine`.
-- `menus.bar` and `commands.availability`: the check marks.
+- `menus.bar` and `commands.availability`: the check marks; in the window not that of Edit Background, which the window
+  holds.
 - The headless pointer tools: what shows and can be hit, Lock Outline, the snapping suggestions.
 
 Commands that edit never read them: `matchLayers` stays a parameter that the caller passes while Match When Editing is

@@ -188,49 +188,64 @@ fn string<'a>(p: &'a Map<String, Value>, key: &str) -> Result<Option<&'a str>, S
     }
 }
 
+/// What a command sets in the live tab.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Part {
+    /// The text with its cursor and current glyph. The shown glyph follows.
+    Text,
+    Direction,
+    Kerning,
+    Features,
+    /// The sample string chosen last.
+    Sample,
+}
+
 /// The engine's commands on the tab that shows, when they name none, that the window hands its live tab to
-/// ([`before_engine`]). [`NOT_HERE`] has the others: together they are the commands with
-/// `glyphcraft_engine::CommandSpec::showing_tab`.
-pub const ON_LIVE_TAB: &[&str] = &[
-    "editView.insertText",
-    "editView.setText",
-    "editView.getText",
-    "editView.setCursor",
-    "editView.moveCursor",
-    "editView.delete",
-    "edit.addPlaceholder",
-    "editView.previousGlyph",
-    "editView.nextGlyph",
-    "editView.previousVisibleGlyph",
-    "editView.nextVisibleGlyph",
-    "editView.setWritingDirection",
-    "kerning.setMode",
-    "editView.copyText",
-    "editView.pasteText",
-    "editView.setFeature",
-    "editView.clearTabFeatures",
-    "editView.setTabLocalizedForms",
-    "editView.featureList",
-    "editView.showPairInTab",
-    "editView.setSampleText",
-    "editView.stepSampleText",
-    "editView.layout",
-    "editView.hit",
-    "editView.kerningContext",
-    "preview.editViewLine",
-    "preview.line",
-    "preview.render",
+/// ([`before_engine`]), each with what it sets there, which is all that comes back ([`after_engine`]); a query sets nothing.
+/// [`NOT_HERE`] has the others: together they are the commands with `glyphcraft_engine::CommandSpec::showing_tab`.
+pub const ON_LIVE_TAB: &[(&str, &[Part])] = &[
+    ("editView.insertText", &[Part::Text]),
+    ("editView.setText", &[Part::Text]),
+    ("editView.getText", &[]),
+    ("editView.setCursor", &[Part::Text]),
+    ("editView.moveCursor", &[Part::Text]),
+    ("editView.delete", &[Part::Text]),
+    ("edit.addPlaceholder", &[Part::Text]),
+    ("editView.previousGlyph", &[Part::Text]),
+    ("editView.nextGlyph", &[Part::Text]),
+    ("editView.previousVisibleGlyph", &[Part::Text]),
+    ("editView.nextVisibleGlyph", &[Part::Text]),
+    ("editView.setWritingDirection", &[Part::Direction]),
+    ("kerning.setMode", &[Part::Kerning]),
+    ("editView.copyText", &[]),
+    ("editView.pasteText", &[Part::Text]),
+    ("editView.setFeature", &[Part::Features]),
+    ("editView.clearTabFeatures", &[Part::Features]),
+    ("editView.setTabLocalizedForms", &[Part::Features]),
+    ("editView.featureList", &[]),
+    ("editView.showPairInTab", &[Part::Text, Part::Direction]),
+    ("editView.setSampleText", &[Part::Text, Part::Sample]),
+    ("editView.stepSampleText", &[Part::Text, Part::Sample]),
+    ("editView.layout", &[]),
+    ("editView.hit", &[]),
+    ("editView.kerningContext", &[]),
+    ("preview.editViewLine", &[]),
+    ("preview.line", &[]),
+    ("preview.render", &[]),
 ];
+
+/// What the command `id` sets in the live tab; `None` when it is not one of [`ON_LIVE_TAB`].
+pub fn on_live_tab(id: &str) -> Option<&'static [Part]> {
+    ON_LIVE_TAB.iter().find(|(command, _)| *command == id).map(|(_, parts)| *parts)
+}
 
 /// The engine's commands on the tab that shows, when they name none, that are refused then, and why.
 pub const NOT_HERE: &[(&str, &str)] = &[
     ("editView.pointer", "the window's canvas takes the pointer itself: send ui.pointer"),
     ("editView.key", "the window takes the keys itself: send ui.key"),
+    ("editView.openDisplayStrings", "the window opens them itself with their file: send view.newTab with a `text`"),
     ("editView.storeDisplayStrings", "the window stores the texts of its tabs itself as it saves: send file.save"),
 ];
-
-/// The commands of [`ON_LIVE_TAB`] that put a sample string in place of the text.
-const SAMPLES: &[&str] = &["editView.setSampleText", "editView.stepSampleText"];
 
 /// Whether the engine command `id` with `params` works on the tab that shows, because the parameters name none.
 pub fn on_showing_tab(id: &str, params: &Value) -> bool {
@@ -240,7 +255,7 @@ pub fn on_showing_tab(id: &str, params: &Value) -> bool {
 /// Refuses a command on a tab of the window's own that it does not reach: one of [`ON_LIVE_TAB`] takes the one that shows, any
 /// other command none.
 pub fn check_tab(app: &GlyphCraftApp, id: &str, params: &Value) -> Result<(), String> {
-    let live = ON_LIVE_TAB.contains(&id);
+    let live = on_live_tab(id).is_some();
     let named = params.get("tab").and_then(Value::as_str).filter(|_| names_window_tab(params));
     if let Some(tab) = named {
         if !live {
@@ -266,23 +281,13 @@ fn window_tab(tab: Option<u64>) -> String {
     format!("{WINDOW_TAB}{}", tab.unwrap_or(0))
 }
 
-/// Whether the engine command `id` may change the text, and is no query.
-fn edits(id: &str) -> bool {
-    glyphcraft_engine::find_command(id).is_some_and(|command| command.journal)
-}
-
 /// Before an engine command of [`ON_LIVE_TAB`] that leaves its tab to the one that shows: the live tab goes to the engine under
 /// the window's tab id, with its text as it shows (`editView.getText` alone gives the text behind a glyph that shows by itself)
-/// and how it draws. One that may change the text makes the text show the edited glyph first, and gets the tab id in `params`,
+/// and how it draws. Nothing changes in the window: the command may fail. One that sets something gets the tab id in `params`,
 /// by which a recording knows it; a visible-glyph step gets Font View's list. Returns the tab id, for [`after_engine`]. A
 /// command that names its own `tab` works on the engine's text of that tab alone.
 pub fn before_engine(app: &mut GlyphCraftApp, id: &str, params: &mut Value) -> Option<String> {
-    if !ON_LIVE_TAB.contains(&id) || !(on_showing_tab(id, params) || names_window_tab(params)) {
-        return None;
-    }
-    if edits(id) {
-        super::hold_shown_glyph(app);
-    }
+    let parts = on_live_tab(id).filter(|_| on_showing_tab(id, params) || names_window_tab(params))?;
     let tab = window_tab(app.view.tabs.live());
     let alone = if id == "editView.getText" { None } else { super::shown_alone(app) };
     let state = &app.view.text;
@@ -301,12 +306,13 @@ pub fn before_engine(app: &mut GlyphCraftApp, id: &str, params: &mut Value) -> O
             language: state.features.language.clone(),
         },
         sample,
+        measurement_height: state.measurement_height,
         ..TextSession::default()
     };
     let map = params.as_object_mut()?;
     let drawn = drawn(app);
     app.session.lend_tab(&tab, session, drawn).ok()?;
-    if edits(id) {
+    if !parts.is_empty() {
         map.insert("tab".into(), json!(tab));
     }
     if id.ends_with("VisibleGlyph") && !map.contains_key("listed") {
@@ -342,24 +348,34 @@ fn drawn(app: &GlyphCraftApp) -> EditTab {
     tab
 }
 
-/// After the engine command `id` ran on the window's tab `tab`: what a command that is no query did to the text comes back to
-/// the live tab when it succeeded, and the shown glyph follows the text's current glyph. The engine keeps no copy.
+/// After the engine command `id` ran on the window's tab `tab`: when it succeeded, what it sets ([`ON_LIVE_TAB`]) comes back
+/// to the live tab. The engine keeps no copy.
 pub fn after_engine(app: &mut GlyphCraftApp, id: &str, tab: &str, ok: bool) {
     let Some(session) = app.session.take_back_tab(tab) else { return };
-    if !ok || !edits(id) {
-        return;
-    }
+    let Some(parts) = on_live_tab(id).filter(|parts| ok && !parts.is_empty()) else { return };
+    let sets = |part: Part| parts.contains(&part);
     let state = &mut app.view.text;
-    state.text = session.text;
-    state.direction = session.direction;
-    state.kerning = session.kerning;
-    let TabFeatures { active, localized, script, language } = session.features;
-    state.features = Features { active, localized, script, language };
-    if SAMPLES.contains(&id) {
+    if sets(Part::Direction) {
+        state.direction = session.direction;
+    }
+    if sets(Part::Kerning) {
+        state.kerning = session.kerning;
+    }
+    if sets(Part::Features) {
+        let TabFeatures { active, localized, script, language } = session.features;
+        state.features = Features { active, localized, script, language };
+    }
+    if sets(Part::Sample) {
         state.samples.current = session.sample.map(|sample| sample.index);
     }
-    if id == "editView.setText" || SAMPLES.contains(&id) {
+    if id == "editView.setText" || sets(Part::Sample) {
         state.fit_pending = true;
     }
-    super::follow(app);
+    if sets(Part::Text) {
+        state.text = session.text;
+        super::follow(app);
+    } else {
+        state.touch();
+        app.view_changed();
+    }
 }

@@ -409,9 +409,9 @@ pub struct CommandSpec {
     /// Writes to disk: through a write parameter in [`CommandSpec::files`], `inPlace`, or a
     /// place the parameters do not name (the document's own file, a stored destination).
     pub writes_files: bool,
-    /// For a command that works on the Edit View tab that shows when its parameters name none: whether these leave it to that
-    /// tab. A command without this gets no tab from the engine (`Session::shown_tab`). A window goes by it to hand its own tab
-    /// over, or to refuse.
+    /// For a command that works on the Edit View tab that shows, or on the tabs beside it, when its parameters name none:
+    /// whether these leave it to them. A command without this gets no tab from the engine (`Session::shown_tab`). A window
+    /// goes by it to hand its own tab over, or to refuse.
     pub showing_tab: Option<fn(&Value) -> bool>,
 }
 

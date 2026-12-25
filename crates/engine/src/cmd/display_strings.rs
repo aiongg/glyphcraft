@@ -51,7 +51,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "{} make one Edit View tab from each of the active document's display strings, in order, at the end of the tab strip and with the cursor at the start; what shows stays showing. The new tabs' ids are the whole numbers after the highest one in use; tabs that exist stay as they are. A string of more than 10,000 items is cut to the first 10,000, one that cannot be read (a glyph name over the length limit) makes no tab, and strings past 256 tabs per document make none → {tabs: [{tab, string: its place among the display strings, from 0}], warnings: [string]}",
             has_doc,
             open_strings
-        ),
+        ).on_showing_tab(|_| true),
         cmd!(
             "editView.storeDisplayStrings",
             "Store Display Strings",
@@ -91,6 +91,8 @@ fn get_strings(s: &mut Session, v: &Value) -> Result<Value> {
 
 fn open_strings(s: &mut Session, v: &Value) -> Result<Value> {
     Params::new("editView.openDisplayStrings", v)?;
+    // A window opens tabs of its own: the strip here is not the one that shows.
+    s.shown_tab("editView.openDisplayStrings")?;
     let (tabs, warnings) = open_tabs(s)?;
     let tabs: Vec<Value> = tabs.into_iter().map(|(tab, string)| json!({"tab": tab.to_string(), "string": string})).collect();
     Ok(json!({"tabs": tabs, "warnings": warnings}))

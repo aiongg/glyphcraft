@@ -204,7 +204,7 @@ pub fn own(id: &str) -> Option<Handler> {
 /// Runs the shell command `command`.
 pub fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     // The engine's, on the live tab.
-    if crate::canvas::text::commands::ON_LIVE_TAB.contains(&command.id.as_str()) {
+    if crate::canvas::text::commands::on_live_tab(&command.id).is_some() {
         return app.apply_msg(crate::app::Msg::Run(command.clone()));
     }
     let checked = checked(app, command)?;

@@ -4,7 +4,7 @@
 use glyphcraft_engine::prelude::SessionTextExt;
 use serde_json::{Value, json};
 
-use super::commands::{NOT_HERE, ON_LIVE_TAB};
+use super::commands::{NOT_HERE, ON_LIVE_TAB, on_live_tab};
 use crate::places::testing::{masters, optical};
 use crate::shell::getters::COMPLETED;
 use crate::testing::TestApp;
@@ -55,10 +55,11 @@ fn a_command_that_names_no_tab_gets_the_one_that_shows_or_is_refused() {
         ("preview.render", json!({}), |r, master| r["master"] == master && r["glyphs"] == json!(["n", "h", "o"])),
         ("editView.pointer", json!({"events": [{"kind": "down", "x": 0, "y": 0}]}), tab),
         ("editView.key", json!({"key": "Right"}), tab),
+        ("editView.openDisplayStrings", json!({}), tab),
         ("editView.storeDisplayStrings", json!({}), tab),
     ];
     let mut known: Vec<&str> = glyphcraft_engine::command_specs().iter().filter(|c| c.showing_tab.is_some()).map(|c| c.id).collect();
-    let mut sides: Vec<&str> = ON_LIVE_TAB.iter().copied().chain(NOT_HERE.iter().map(|(id, _)| *id)).collect();
+    let mut sides: Vec<&str> = ON_LIVE_TAB.iter().map(|(id, _)| *id).chain(NOT_HERE.iter().map(|(id, _)| *id)).collect();
     let mut sent: Vec<&str> = table.iter().map(|(id, ..)| *id).collect();
     for ids in [&mut known, &mut sides, &mut sent] {
         ids.sort_unstable();
@@ -95,7 +96,9 @@ fn a_command_that_names_no_tab_gets_the_one_that_shows_or_is_refused() {
             let reply = t.ok("engine.execute", sent);
             assert!(right(&reply, &master), "{id}: {reply}");
             let shown = &t.app.view.text;
-            if glyphcraft_engine::find_command(id).unwrap().journal {
+            let query = !glyphcraft_engine::find_command(id).unwrap().journal;
+            assert_eq!(on_live_tab(id).unwrap().is_empty(), query, "{id}: what it sets");
+            if !query {
                 assert_eq!(reply["cursor"], shown.text.cursor(), "{id}");
                 assert_eq!((&reply["direction"], &reply["kerning"]), (&json!(shown.direction.name()), &json!(shown.kerning.name())), "{id}");
                 let now = t.ok("engine.execute", json!({"command": "editView.getText"}));
@@ -123,4 +126,47 @@ fn a_command_that_names_no_tab_gets_the_one_that_shows_or_is_refused() {
     run(&mut t, "command.batch", json!({"steps": [{"command": "preview.line", "params": named(&first)}]}));
     let both_ways = json!({"command": "editView.setWritingDirection", "params": {"bidi": true}});
     assert!(t.error("engine.execute", both_ways).contains("lays each line out in one direction"));
+}
+
+/// H shows by itself and the tab's text, n h o, stands behind it. A command that fails changes nothing in the window, and one
+/// that sets something else than the text leaves the text and H.
+#[test]
+fn a_command_on_the_tab_that_shows_changes_what_it_sets_and_nothing_when_it_fails() {
+    let mut t = TestApp::with(optical());
+    run(&mut t, "editView.setText", json!({"glyphs": ["n", "h", "o"]}));
+    t.app.view.glyph = Some("H".into());
+    let before = t.app.view.text.clone();
+    let state = |t: &TestApp| {
+        let text = &t.app.view.text;
+        (text.text.clone(), text.direction, text.kerning, text.features.clone(), text.samples.clone(), t.app.view.glyph.clone())
+    };
+    let kept = state(&t);
+    for (id, params) in [
+        ("editView.pasteText", json!({"text": "{\"format\": 1}"})),
+        ("editView.insertText", json!({})),
+        ("editView.setCursor", json!({"index": 9})),
+        ("editView.setWritingDirection", json!({"direction": "up"})),
+        ("kerning.setMode", json!({"mode": "no"})),
+        ("editView.setFeature", json!({"tag": "too long"})),
+        ("editView.setTabLocalizedForms", json!({"on": 1})),
+        ("editView.showPairInTab", json!({"left": "no such", "right": "h"})),
+        ("editView.setSampleText", json!({"index": 1_000_000})),
+    ] {
+        t.error("engine.execute", json!({"command": id, "params": params}));
+        assert_eq!(state(&t), kept, "{id}");
+    }
+
+    run(&mut t, "editView.setFeature", json!({"tag": "smcp"}));
+    run(&mut t, "editView.setTabLocalizedForms", json!({"on": true, "script": "latn"}));
+    run(&mut t, "editView.setWritingDirection", json!({"direction": "rtl"}));
+    run(&mut t, "kerning.setMode", json!({"mode": "none"}));
+    let (now, features) = (&t.app.view.text, &t.app.view.text.features);
+    assert_eq!((&now.text, t.app.view.glyph.as_deref()), (&before.text, Some("H")));
+    assert_eq!((features.active.join(" "), features.localized, features.script.as_deref()), ("smcp".into(), true, Some("latn")));
+    assert_eq!((now.direction.name(), now.kerning.name()), ("rtl", "none"));
+
+    // A text command goes on from what shows.
+    run(&mut t, "editView.setCursor", json!({"index": 1}));
+    let reply = t.ok("engine.execute", json!({"command": "editView.pasteText", "params": {"text": "n"}}));
+    assert_eq!((&reply["items"], t.app.view.text.text.len()), (&json!(["H", "n"]), 2));
 }
