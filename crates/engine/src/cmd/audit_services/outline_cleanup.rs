@@ -37,13 +37,17 @@ pub(super) fn clean_up(layer: &mut Layer, original: Option<&Layer>, decimal: boo
             node.x = round(node.x, decimal);
             node.y = round(node.y, decimal);
         }
-        let mut whole = path.settled().into_owned();
-        let gone = merge_short_segments(&mut whole);
-        if gone > 0 {
+        if !path.has_super_smooth() {
+            merged += merge_short_segments(path);
+            continue;
+        }
+        let settled = path.settled().into_owned();
+        let mut whole = settled.clone();
+        merged += merge_short_segments(&mut whole);
+        if whole != settled {
             Marks::of([&*path]).put(&mut whole);
             *path = whole;
         }
-        merged += gone;
     }
     if keep_order && let Some(original) = original {
         let old: Vec<&Path> = original

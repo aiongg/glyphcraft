@@ -3,7 +3,8 @@
 
 use super::*;
 use crate::{
-    ComponentInfo, ComponentInfoBox, GlyphInfo, GlyphInfoBox, LayerAttrs, LayerInfo, LayerInfoBox, PartProperty, Path, SmartPole, SmartValue,
+    ComponentInfo, ComponentInfoBox, GlyphInfo, GlyphInfoBox, LayerAttrs, LayerInfo, LayerInfoBox, Node, NodeKind, PartProperty, Path, SmartPole,
+    SmartValue,
 };
 use glyphcraft_geom::{PathEl, Point, Rect, Shape as _};
 

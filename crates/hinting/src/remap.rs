@@ -20,9 +20,11 @@
 //! keeps its links on the nodes that moved rather than on the nodes that landed on their old
 //! places.
 //!
-//! A super-smooth node counts as being where the outline passes it when an on-curve node is there after
-//! the edit and none at the place it was drawn at: an edit that splits a curve beside it, or replaces the
-//! outline, writes the node there.
+//! A super-smooth node has two places: where it was drawn, and where the outline passed it. An edit that
+//! splits a curve beside it, or replaces the outline, writes it at the second one. Where on-curve nodes
+//! are at both after the edit, the one in the same path decides, then the one with more of its handles,
+//! then a super-smooth one, then the place in the outline. A node of another path that has none of these
+//! is not the node that was drawn.
 //!
 //! A node not found is gone. A PostScript end on a gone node becomes a number, the node's last y
 //! (horizontal hints) or x (vertical hints). A TrueType instruction on a gone node is removed and
@@ -71,6 +73,7 @@ use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
+use glyphcraft_geom::Point;
 use glyphcraft_model::attach;
 use glyphcraft_model::corner::{CornerTarget, corner_hint, is_corner};
 use glyphcraft_model::plist::Value;
@@ -582,6 +585,7 @@ fn remap_hints(
         local.moved += usize::from(reattached);
         edits.insert(c.index, Some(value));
     }
+    let outline = old.resolved();
     for (index, mut h) in ps {
         let horizontal = h.horizontal;
         let mut changed = reordered;
@@ -593,7 +597,7 @@ fn remap_hints(
                     changed = true;
                 }
                 Some(None) => {
-                    if let Some(node) = r.resolve(&old.resolved()) {
+                    if let Some(node) = r.resolve(&outline) {
                         *edge = Edge::Value(if horizontal { node.y } else { node.x });
                         local.unlinked += 1;
                         changed = true;
@@ -800,37 +804,44 @@ fn same_nodes(a: &Path, b: &Path) -> bool {
     std::ptr::eq(a, b) || (a.nodes.len() == b.nodes.len() && a.nodes.iter().zip(&b.nodes).all(|(m, n)| m.kind == n.kind && same_place(m, n)))
 }
 
-/// `old` with each super-smooth node at its effective place where an on-curve node of `new` is there
-/// and none is where the node was drawn (module doc).
+/// `old` with each super-smooth node at the one of its two places where it is to be looked for in `new` (module doc).
 fn at_found_places<'a>(old: &[&'a Path], new: &[&Path]) -> Vec<Cow<'a, Path>> {
     if !old.iter().any(|p| p.has_super_smooth()) {
         return old.iter().map(|p| Cow::Borrowed(*p)).collect();
     }
     let grid = grid_of(new);
-    let found = |x: f64, y: f64, within: f64| {
-        let (cx, cy) = cell(x, y);
-        let mut cells = (-1..=1i64).flat_map(|dx| (-1..=1i64).map(move |dy| (cx.saturating_add(dx), cy.saturating_add(dy))));
-        cells.any(|at| {
-            grid.get(&at).into_iter().flatten().any(|r| {
-                let node = new.get(r.path).and_then(|p| p.nodes.get(r.node));
-                node.is_some_and(|n| on_curve(n) && (n.x - x).abs() <= within && (n.y - y).abs() <= within)
+    let in_order = old.len() == new.len();
+    // How well the nodes of `new` at `place` answer for the node `at` of the path `pi`: in the same path, with how many of
+    // its handles, and super-smooth.
+    let best = |pi: usize, at: usize, place: Point| {
+        let handles = old.get(pi).map(|p| neighbours(p, at)).unwrap_or_default();
+        let (cx, cy) = cell(place.x, place.y);
+        let cells = (-1..=1i64).flat_map(move |dx| (-1..=1i64).map(move |dy| (cx.saturating_add(dx), cy.saturating_add(dy))));
+        let nodes = cells.filter_map(|at| grid.get(&at)).flatten();
+        nodes
+            .filter_map(|r| {
+                let path = new.get(r.path)?;
+                let node = path.nodes.get(r.node)?;
+                let there = on_curve(node) && (node.x - place.x).abs() <= NEAR && (node.y - place.y).abs() <= NEAR;
+                let beside = neighbours(path, r.node);
+                let kept = handles.iter().flatten().filter(|h| beside.iter().flatten().any(|n| same_place(n, h))).count();
+                there.then_some((in_order && r.path == pi, kept, node.is_super_smooth()))
             })
-        })
+            .max()
     };
-    let placed = |path: &&'a Path| {
+    let placed = |(pi, path): (usize, &&'a Path)| {
         let mut out = Cow::Borrowed(*path);
         for (at, node) in path.nodes.iter().enumerate().filter(|(_, n)| n.is_super_smooth()) {
             let Ok(to) = path.effective_place(at) else { continue };
-            if !found(node.x, node.y, SAME)
-                && found(to.x, to.y, NEAR)
-                && let Some(node) = out.to_mut().nodes.get_mut(at)
-            {
+            let (drawn, passed) = (best(pi, at, node.point()), best(pi, at, to));
+            let there = drawn == Some((false, 0, false)) || (passed.is_some() && passed >= drawn);
+            if there && let Some(node) = out.to_mut().nodes.get_mut(at) {
                 node.move_to(to);
             }
         }
         out
     };
-    old.iter().map(placed).collect()
+    old.iter().enumerate().map(placed).collect()
 }
 
 /// The new index of each path of `old` where `new` has more paths, those of `old` with the same nodes
