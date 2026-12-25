@@ -410,7 +410,7 @@ fn field<'a>(label: &Label, above: bool) -> Field<'a> {
 fn line(ui: &mut Ui, label: &Label, held: &str, salt: (&str, &str), above: bool) -> Option<String> {
     let mut typed = None;
     field(label, above).show(ui, |ui, _| {
-        let field = TextField::new(label.clone(), Bind::given(held.to_string())).limit(MAX_NAME_CHARS).id_salt(salt);
+        let field = TextField::new(label.clone(), Bind::given(held.to_string())).select_on_focus().limit(MAX_NAME_CHARS).id_salt(salt);
         let field = if above { field.sizing(Sizing::FillWidth) } else { field };
         typed = field.show(ui).events.committed().cloned();
     });

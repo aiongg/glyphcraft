@@ -133,6 +133,37 @@ fn an_arrangement_is_kept_under_a_name_and_comes_back() {
 }
 
 #[test]
+fn a_call_that_fails_removes_no_workspace() {
+    let mut t = window();
+    t.ok("engine.execute", json!({"command": "places.arrange", "params": {"saveAs": "Two"}}));
+    for params in [json!({"remove": "Two", "name": "Typo"}), json!({"remove": "Two", "saveAs": " "})] {
+        t.error("engine.execute", json!({"command": "places.arrange", "params": params.clone()}));
+        assert!(t.app.places.as_ref().is_some_and(|places| places.setups.find("Two").is_some()), "{params}");
+    }
+}
+
+#[test]
+fn a_call_that_cannot_keep_the_window_leaves_it_as_it_is() {
+    let mut t = window();
+    go(&mut t, json!({"place": "edit", "second": true}));
+    t.ok("engine.execute", json!({"command": "places.arrange", "params": {"saveAs": "Two"}}));
+    let other = json!({"first": {"place": "marks"}});
+    let shown = |t: &TestApp| {
+        let places = t.app.places.as_ref().unwrap();
+        (places.arrangement(), places.first.id, places.setups.named.clone())
+    };
+    t.frames(4);
+    let before = shown(&t);
+    for params in [json!({"window": other, "saveAs": " "}), json!({"name": "Two", "saveAs": " "})] {
+        t.error("engine.execute", json!({"command": "places.arrange", "params": params.clone()}));
+        assert_eq!(shown(&t), before, "{params}");
+    }
+    t.ok("engine.execute", json!({"command": "places.arrange", "params": {"window": other, "saveAs": "Marks"}}));
+    let (now, _, named) = shown(&t);
+    assert_eq!((now.first.place.as_str(), now.second.is_none(), named.len()), ("marks", true, 2));
+}
+
+#[test]
 fn a_menu_command_acts_on_the_letter_and_the_weight_one_holds() {
     let mut t = started();
     go(&mut t, json!({"place": "weights", "glyph": "o", "weight": 2}));
@@ -495,6 +526,42 @@ fn the_pane_rows_show_and_hide_one_pane() {
     assert_eq!(row(&mut t, "view.rightPane"), (json!(true), json!(true)));
 }
 
+/// The row in View and Search put a second place beside the one that shows and take it away; it comes back while all panes
+/// are hidden, and one that is named stands in it.
+#[test]
+fn a_second_place_opens_from_the_menu_and_from_search() {
+    let mut t = window();
+    go(&mut t, json!({"place": "edit"}));
+    let two = |t: &TestApp| {
+        let places = t.app.places.as_ref().unwrap();
+        (places.first.place, places.second.as_ref().filter(|_| places.is_split()).map(|slot| slot.place))
+    };
+    let choose = |t: &mut TestApp| {
+        t.ok("ui.menu.invoke", json!({"command": "view.splitWindow"}));
+        t.frames(3);
+    };
+    choose(&mut t);
+    assert_eq!(two(&t), ("edit", Some("glyphs")));
+    t.ok("engine.execute", json!({"command": "view.splitWindow", "params": {"place": "weights"}}));
+    t.frames(3);
+    assert_eq!(two(&t), ("edit", Some("weights")));
+
+    key(&mut t, "Backslash", json!({}));
+    assert_eq!(two(&t), ("edit", None), "hidden with all panes");
+    choose(&mut t);
+    assert_eq!(two(&t), ("edit", Some("weights")), "what stood there comes back");
+    choose(&mut t);
+    assert!(t.app.places.as_ref().unwrap().second.is_none());
+
+    let names = answers(&mut t, "side by side");
+    assert!(names.iter().any(|name| name.starts_with("Split Window")), "{names:?}");
+    key(&mut t, "Escape", json!({}));
+    go(&mut t, json!({"place": "glyphs", "glyph": "o"}));
+    choose(&mut t);
+    assert_eq!(two(&t), ("glyphs", Some("edit")));
+    assert_eq!(&*t.app.places.as_ref().unwrap().glyph_of(true), "o", "the glyph that was picked, not the one Edit was left at");
+}
+
 /// The words of a place about its command stand in the place of the notice; those about a failure do not.
 #[test]
 fn what_a_place_says_of_its_command_stands_for_the_notice() {
@@ -820,7 +887,7 @@ fn the_languages_chosen_for_a_font_outlive_the_window() {
     assert_eq!(again.languages.now(), places.languages.now());
 }
 
-/// Work that is too large to keep is said once, with the place it is of.
+/// Work that is too large to keep is said once, with the place it is of and what it is.
 #[test]
 fn work_that_does_not_fit_is_said_once() {
     let mut t = window();
@@ -830,7 +897,9 @@ fn work_that_does_not_fit_is_said_once() {
         t.app.places.as_mut().unwrap().first.made.get_mut("edit").unwrap().take_work("edit.own", &own);
         let kept = t.app.places.as_ref().unwrap().stored_value()["work"]["edit.own"].as_array().unwrap().len();
         t.frames(2);
-        let said = t.ok("ui.inspect", json!({}))["places"]["said"].as_str().is_some_and(|said| said.contains("holds more than"));
+        let said = t.ok("ui.inspect", json!({}))["places"]["said"]
+            .as_str()
+            .is_some_and(|said| said.contains("(your sample texts) has more texts and settings than"));
         t.app.places.as_mut().unwrap().said = None;
         (kept, said)
     };
@@ -980,7 +1049,7 @@ fn the_scale_of_a_second_axis_leads_to_its_drawings_and_between_them() {
     drag(&mut t, PointerButton::Primary, pos2(left, y), pos2(middle, y));
     t.frames(3);
     let (drawn, at, name, count) = held(&t);
-    assert_eq!((drawn, name.as_str(), count), (None, "Bold", 3), "calculated, with every weight of the usual width");
+    assert_eq!((drawn, name.as_str(), count), (None, "Bold", 3), "calculated, with every master of the usual width");
     assert!(at[0] == 900.0 && at[1] > 80.0 && at[1] < 95.0, "{at:?}");
     go(&mut t, json!({"place": "edit", "axes": {"wdth": 100}}));
     assert_eq!(held(&t).0.as_deref(), Some("m02"), "and back");
@@ -1116,7 +1185,7 @@ fn a_sign_at_a_weight_that_does_not_blend_shows_the_points_and_leads_to_the_repa
     let found = crate::places::testing::found;
     let mut t = started();
     go(&mut t, json!({"place": "glyphs", "glyph": "n", "weight": 0}));
-    let sign = "Does not blend";
+    let sign = "Doesn’t match";
     assert!(found(&mut t, sign).is_none());
     t.app.session.execute("path.addRectangle", &json!({"glyph": "n", "layer": "m02", "x": 600, "y": 0, "width": 40, "height": 90})).unwrap();
     t.frames(3);

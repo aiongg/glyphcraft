@@ -10,10 +10,10 @@
 
 use craft::ui::runtime::commands::CommandRef;
 use glyphcraft_engine::cmd::special_layers::{Begins, begins_from, keeps_its_parts};
-use glyphcraft_engine::components::align::is_aligned;
 use glyphcraft_engine::interp::instance::is_drawn;
 use glyphcraft_engine::stem_width;
 use glyphcraft_model::{Font, Glyph, Layer, Shape, axes};
+use glyphcraft_spacing::derives_metrics;
 use serde_json::{Value, json};
 
 use super::add::LEVEL;
@@ -93,7 +93,7 @@ pub fn of(doc: &Doc, glyph: &Glyph, layer: &str) -> Again {
     // Parts bring the weight of their own letters; only the room they stand in is the other drawing's.
     if !own.shapes.iter().any(|s| matches!(s, Shape::Path(_))) {
         if let Some(from) = &copied
-            && (!is_aligned(font, own) || keeps_its_parts(font, glyph, own))
+            && (!derives_metrics(font, own) || doc.data.as_deref().is_some_and(|data| keeps_its_parts(font, data, glyph, own)))
             && let Some(more) = first_part(own).and_then(|part| Some(font.glyph(part)?.layer(layer)?.width - font.glyph(part)?.layer(from)?.width))
         {
             steps.push(step("spacing.setWidth", json!({ "glyphs": [name], "layer": layer, "value": (own.width + more).max(0.0).round() })));
@@ -117,7 +117,7 @@ pub fn of(doc: &Doc, glyph: &Glyph, layer: &str) -> Again {
         }
     }
     // A side that follows another letter follows it again.
-    let links = Links::read(font);
+    let links = Links::read_at(font, Some(layer));
     if [Side::Left, Side::Right].iter().any(|side| links.of(name, *side).is_some()) {
         steps.push(step("glyph.updateMetrics", json!({ "glyphs": [name], "layer": layer, "keepComposites": true })));
     }

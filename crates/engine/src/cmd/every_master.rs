@@ -21,6 +21,7 @@
 //!   names nodes, paths or components needs the same lists; one on the whole drawing may meet a path whose list begins
 //!   at another node.
 //! - A layer that cannot take the step is left alone too, listed with `why: "refused"`, and the others get it.
+//!   The commands of the Knife and a paste ([`ALL_OR_NONE`]) are refused as a whole instead.
 //! - Nodes, paths and components are the same by their place in the list. An anchor is found by its name, a corner, cap or
 //!   segment component or brush by its kind and the nodes it sits on ([`super::attachment_match`]). A layer that has
 //!   the anchor already which a step adds, or lacks the one it removes, is as it should be and is not listed.
@@ -52,7 +53,12 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
+<<<<<<< HEAD
 use glyphcraft_hinting::Upkeep;
+||||||| merged common ancestors
+use glyphcraft_hinting::Renumbered;
+=======
+>>>>>>> e40686b
 use glyphcraft_interp::labels::layer_title;
 use glyphcraft_model::{Font, Glyph, Layer, Shape};
 use serde_json::{Map, Value, json};
@@ -113,6 +119,10 @@ const SETTLED: &[(&str, &str)] = &[
     ("path.reverseContours", "path.reverseContours"),
     ("segmentComponent.add", "segmentComponent.add"),
 ];
+
+/// The settled commands that change nothing when the others can't take them, not even the layer in hand: cut in one master alone, a
+/// glyph has no weights between them.
+const ALL_OR_NONE: &[&str] = &[PASTE, "path.addNodesAtLine", "path.cutWithLine", "path.openAtLine"];
 
 /// The commands that mean the same on each master built the same way, by the same indices and values.
 const REPEATED: &[&str] = &[
@@ -545,7 +555,13 @@ impl EveryMaster {
         let reply = s.execute(id, params)?;
         let changes = !s.font()?.same_as(font);
         put_font(s, font)?;
+<<<<<<< HEAD
         s.upkeep = Upkeep::default();
+||||||| merged common ancestors
+        s.renumbered = Renumbered::default();
+=======
+        s.renumbered.clear();
+>>>>>>> e40686b
         self.reasons.clear();
         Ok(if changes { json!({ "glyphs": [], "skipped": [], "locked": true }) } else { reply })
     }
@@ -554,8 +570,18 @@ impl EveryMaster {
     fn unmark(&mut self, s: &mut Session, marks: Marks) -> Result<()> {
         let left = marks.take_off(s)?;
         self.twisted.extend(left.twisted);
+<<<<<<< HEAD
         for (glyph, layer) in &left.unsure {
             self.keep_reason(glyph, layer, UNSURE);
+||||||| merged common ancestors
+        for (glyph, layer) in left.unsure {
+            s.renumbered.forget(&glyph, &layer);
+            self.keep_reason(&glyph, &layer, UNSURE);
+=======
+        for (glyph, layer) in left.unsure {
+            s.hints_as_before(&glyph, &layer);
+            self.keep_reason(&glyph, &layer, UNSURE);
+>>>>>>> e40686b
         }
         s.upkeep.forget(&left.unsure.into_iter().collect());
         Ok(())
@@ -660,12 +686,34 @@ impl EveryMaster {
                 }
             }
         }
+<<<<<<< HEAD
         // What the step says of hints it removed is not so for a layer that is as it was.
+||||||| merged common ancestors
+        // What the step says of hints it renumbered is not so for a layer that is as it was.
+=======
+        // What the step says of hints it renumbered and paths it combined is not so for a layer that is as it was.
+>>>>>>> e40686b
         let undone: Vec<&Part> = if left { back.clone() } else { parts.iter().collect() };
+<<<<<<< HEAD
         let layers = |part: &&Part| {
             part.take.iter().chain((!left).then_some(&part.own)).map(|id| (part.glyph.to_string(), id.to_string())).collect::<Vec<_>>()
         };
         s.upkeep.forget(&undone.iter().flat_map(layers).collect());
+||||||| merged common ancestors
+        for part in undone {
+            part.take.iter().for_each(|layer| s.renumbered.forget(&part.glyph, layer));
+            if !left {
+                s.renumbered.forget(&part.glyph, &part.own);
+            }
+        }
+=======
+        for part in undone {
+            part.take.iter().for_each(|layer| s.hints_as_before(&part.glyph, layer));
+            if !left {
+                s.hints_as_before(&part.glyph, &part.own);
+            }
+        }
+>>>>>>> e40686b
         if back.is_empty() {
             return Ok(());
         }
@@ -817,8 +865,8 @@ impl EveryMaster {
                 self.because(&reply);
                 Ok(reply)
             }
-            // On its own, the layer in hand would get the shape of the master that was copied.
-            Err(e) if id == PASTE => Err(e),
+            // Pasted on its own, the layer in hand would get the shape of the master that was copied.
+            Err(e) if ALL_OR_NONE.contains(&id) => Err(e),
             Err(e) => {
                 // The command cannot be done with the others in view, or not at all: then this fails as well.
                 let reply = s.execute(id, &Value::Object(alone.clone()))?;
@@ -1155,6 +1203,31 @@ fn put_font(s: &mut Session, font: &Arc<Font>) -> Result<()> {
     Ok(())
 }
 
+<<<<<<< HEAD
+||||||| merged common ancestors
+/// Runs `step`, one that builds, with a list of its own for the layers whose hints it renumbers itself
+/// ([`Session::hints_renumbered`]), and adds that list to the one of the steps before: a layer that gets its drawing back comes
+/// off the step's own. Such a step renames no glyph.
+fn with_own_numbers<T>(s: &mut Session, step: impl FnOnce(&mut Session) -> Result<T>) -> Result<T> {
+    let earlier = std::mem::take(&mut s.renumbered);
+    let out = step(s);
+    let own = std::mem::replace(&mut s.renumbered, earlier);
+    s.hints_renumbered(own);
+    out
+}
+
+=======
+/// Runs `step`, one that builds, with lists of its own for the layers whose hints it renumbers itself and those whose paths it
+/// combines ([`Session::hints_renumbered`]), and adds them to those of the steps before: a layer that gets its drawing back
+/// comes off the step's own. Such a step renames no glyph.
+fn with_own_numbers<T>(s: &mut Session, step: impl FnOnce(&mut Session) -> Result<T>) -> Result<T> {
+    let earlier = s.begin_hint_step();
+    let out = step(s);
+    s.end_hint_step(earlier, true);
+    out
+}
+
+>>>>>>> e40686b
 /// What a lock is on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Lock {

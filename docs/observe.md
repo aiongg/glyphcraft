@@ -1831,7 +1831,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: Leaving the background out keeps the target's background on every layer the paste replaces, in All Data and Content of Active Layer alike, gives added glyphs none, and leaves the layer's background image to follow the layer. Settled by pasting in the reference with the option off.
   - Guess: Selected Glyphs pairs the copied glyphs, in copy order, with the selected targets in glyph order. Settled by observation (05 question 18).
   - Guess: Content of Active Layer writes into the target's layer for the master Font View shows. Settled by observation (05 question 18).
-  - Guess: Copied masters are matched to the target's by id, then by name, then by position; layers of an unmatched master are not pasted. Settled by pasting between fonts with different masters.
+  - Guess: Copied masters are matched to the target's by their place on the same axes and their name, then by a name each font has once, then by place, then by name, and by id only in the document they were copied in; where nothing matches, by their order. Layers of an unmatched master are not pasted. Settled by pasting between fonts with different masters.
   - Guess: An intermediate layer that would be where a master of the target or a copied layer is becomes a backup layer. Settled by pasting between fonts whose masters are at other places.
   - Guess: All Data keeps the target's name and code points. Settled by observation.
   - Guess: In Edit View's text mode Paste Special (menu item or the paste key with Option) is refused with a message instead of typing the clipboard's text; the Edit menu of the running reference app in text mode settles it.
@@ -2092,7 +2092,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: A new list filter is named New List, or New List 2 and so on when the name is taken. Settled by adding a list filter in the reference.
   - Observe: Add two list filters without naming them and write down both names.
 - [ ] `dialog.languagesList` (panel, M4, handbook): Languages List
-  - Guess: The checklist offers every script the language data lists and the default ones, alphabetically. Settled by opening the reference's list.
+  - Guess: The checklist offers every script of the built-in languages and of the person's own, and the default ones, alphabetically. Settled by opening the reference's list.
   - Observe: Press + beside Languages: write down which scripts are offered and in which order.
 - [ ] `regex.engine` (behavior, M4, inferred): GlyphCraft uses the Rust `regex` crate: the documented subset is fully covered,…
   - Guess: Patterns use the Rust regex crate, which has no look-around and no back-references inside a pattern; the reference's engine may accept them. Settled by observation.
@@ -2453,7 +2453,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: The reference app documents no parameter for this; the name and behaviour are GlyphCraft's own (decided, Q68).
 - [ ] `font.compile` (M2, docs, live): Compile Fonts
   - Guess: --cmap-v reads the vertical Unicode CMap as a Unicode CMap of the font's collection and adds the code points it gives a glyph's CID that no glyph has from --cid-cmap; the reference's use of the vertical CMap is not documented beyond its path.
-  - Guess: --keep-outline-table keeps the CFF or CFF2 table of a compiled source only while the built glyph order equals the opened one; otherwise the built table stays, with a warning. The other tables are built from the model.
+  - Guess: --keep-outline-table keeps the CFF or CFF2 table of a compiled source only while the built glyph order, the outlines and the advances equal the opened ones; otherwise the built table stays, with a warning. The other tables are built from the model.
   - Guess: --lookup-final-names without --apply-goadb takes a glyph's code points from the final name (as the third column or a uniXXXX/uXXXXX name reads) instead of the source name.
   - Guess: --show-final-names names glyphs by their final name in the project compile's warnings and errors; messages from other stages keep the names those stages use.
   - Guess: Several masters with an axis and no formats build a variable TTF, as fontc does; fontmake builds static masters there. A static-only parameter, a project compile or a .otf destination file keeps the static default.
@@ -2464,7 +2464,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: transformations runs before components are drawn in even without pre, so a glyph it leaves out moves with a component it reaches in both outline formats; ufo2ft moves it in a TrueType font and leaves it in a CFF font, where the component is contours by then.
   - Guess: An entry with an option the filter does not have, or a value it cannot use, is left out with a warning; ufo2ft stops the build.
   - Guess: A slant does not change the advance; ufo2ft adds the slanted advance height to it.
-  - Guess: A stem hint stored as a position, and interpolation curves on nodes, are left out of transformed layers; the vertical origin is kept.
+  - Guess: A stem hint stored as a position, and the points that interpolation curves on nodes are drawn by, are transformed with the outline; a hint of a stem that ends neither upright nor level is left out. The vertical origin is kept.
   - Guess: A dotted circle listed for one master of a font is drawn on all of them, so that they stay compatible.
   - Guess: sortContours without pre compares the contours before the curve conversion, so TrueType and CFF fonts get the same order; ufo2ft compares the converted contours of a TrueType font.
 - [ ] `compile.removeOverlapsStatic` (behavior, M2, docs): fontmake removes overlaps by default when building static fonts and skips it…
@@ -3038,7 +3038,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: Two layers match when their advance widths, their paths (closed or open, node count, each node's kind and position) and their components (glyph and placement) agree in order; anchors, hints and images are not compared. Watching the secondary reference compare layers with different anchors would settle it.
   - Guess: The tolerance applies on each axis to node positions, advance widths and component offsets, and defaults to 0; component scale, rotation and slant must match exactly. The secondary reference's dialog would settle it.
 - [ ] `edit.copyLayerToLayer` (M13, docs, live): Copy Layer to Layer…
-  - Guess: The mode defaults to replace, and replace keeps the target's images; widths, anchors and the background are not copied. The secondary reference's dialog defaults would settle it.
+  - Guess: The mode defaults to replace, and replace keeps the target's images; anchors and the background are not copied. The width comes along with a drawing into a layer in which nothing is drawn; one with a drawing keeps its width, and the glyphs whose widths differ are named. The secondary reference's dialog defaults would settle it.
   - Guess: A glyph without one of the two layers is skipped and listed rather than refusing the command. The secondary reference has font-wide layers, so nothing there settles it.
   - Guess: The dialog lists the masters and the names of the glyphs' other layers; a name stands for each glyph's first layer of that name that is not a master layer, else for the master called so.
 - [ ] `guide.setAppearance` (M13, docs, live): Guide Color and Magnetism
@@ -3472,6 +3472,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
 - [ ] `glyph.addSubSuperscripts` (M13, docs, live): Add Subscripts / Superscripts…
   - Guess: The raise of 450 units is read per 1000 units of the em and scaled to the font's units per em; running the command on a 2048-unit font in the reference would settle it.
   - Guess: subs and sinf default to a drop of 150 units per 1000 and dnom to no shift, where the reference has one raise for every feature; the reference documents no subscript default.
+  - Guess: numr defaults, on each master, to the figures' height (the top of one, else of seven, else the cap height) times one minus the scale, so the top of a numerator stands at the top of the figures; without any of them it takes the raise of 450 units per 1000.
   - Guess: Without glyphs, the figures zero to nine are used, as in the reference's example; the reference always works on the Font View selection.
   - Guess: A suffix without a leading dot gets one (sups gives one.sups); the reference's handling of a bare extension would settle it.
   - Observe: Select the figures of a test font, run Add Subscripts/Superscripts with the defaults and feature sups, and record the copies' names, heights, offsets and stem widths, and the lookup.
@@ -3854,7 +3855,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: Glyphs copied in a font of other units per em are scaled to this font's, advance widths included, as edit.paste scales them; `scale: false` pastes the numbers as they are.
   - Guess: Only whole copied glyphs paste after; a drawing fragment copied from a layer has no advance width and is refused. Pasting a selection from an outline window in the secondary reference would settle it.
   - Guess: Paths and components are pasted; anchors are not, so a word glyph does not get several anchors of one name. The secondary reference's result with anchored glyphs would settle it.
-  - Guess: Each copied glyph gives its layer of the target's master (by id, else by name, else the master shown when copying), as edit.paste matches masters.
+  - Guess: Each copied glyph gives its layer of the target's master, matched as edit.pasteSpecial matches masters, else that of the master shown when copying.
 - [ ] `view.setFontViewStrike` (M13, docs, live): Show Strike in Font View
   - Guess: Without `depth` the strike of that size with the fewest bits per pixel is shown.
   - Guess: A pixel is `magnification` points (1 by default), shrunk to fit when the strike's line band or the bitmap's advance would not fit 80% of the cell; the strike's ascent and descent (else four fifths of the em above the baseline) set the band, centred in the cell. FontForge's font view at a strike's size would settle the placement.
@@ -4010,7 +4011,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
 - [ ] `font.info.scaleToUnitsPerEm` (M7, handbook, live): Scale Font to Units per Em
   - Guess: Scaling by new/old covers every layer of every glyph (paths, component offsets but not component scales, anchors, guides with their thickness and markers, hints, backgrounds, special layers), the advance widths and vertical metrics, master metric positions and zone sizes, stems, kerning, global guides, and the custom parameters whose catalogue entry is measured in units (typoAscender, hheaAscender, winAscent, underlinePosition and the like; a value for one script such as `greek: 705` keeps its script), the UFO lengths that have no catalogue entry (caret offsets, blue and stem lists, default and nominal widths) and Family Alignment Zones; metrics keys, italic angles and percentages are kept; the reference app on a font holding all of these settles the list.
   - Guess: Scaled coordinates are rounded to the font's grid (none when the grid spacing is 0), and a scale that would put a coordinate beyond ±32768 is refused; the reference app settles the rounding.
-  - Guess: A placed image keeps its place over the scaled outline (its position is scaled and its own scale multiplied by the factor), stroke widths (one that would round to 0 keeps its unrounded value), shadow offsets and blurs, the intermediate points and centres of higher-order interpolation, and the positions and widths of hints not attached to nodes are scaled, and named number values are kept; the reference app on a font holding these settles it.
+  - Guess: A placed image keeps its place over the scaled outline (its position is scaled and its own scale multiplied by the factor), stroke widths (also one written as text and a node's own; one that would round to 0 keeps its unrounded value), shadow offsets and blurs, the intermediate points and centres of higher-order interpolation, and the positions and widths of hints not attached to nodes are scaled, and named number values are kept; the reference app on a font holding these settles it.
   - Guess: Shapes the model keeps as stored (shape groups, quartic, Hobby and spiral paths) are scaled in their stored form: the first two numbers of each node, `pos`, the offset of `transform`, numeric stroke widths and the same keys in nested shapes; one whose data does not read keeps its size and is named in the warnings. The reference app on a font with a quartic path and a shape group settles it.
   - Guess: A font with a locked glyph is refused naming the glyph, as every other edit of a locked glyph is; the reference app settles whether it scales locked glyphs.
   - Observe: In font A (m7-one), click the double arrow beside Units per Em, scale to 2048 and save: note which of outlines, component offsets, anchors, the guide, kerning, metrics, zones, stems and typoAscender changed, and how half units were rounded.
@@ -4440,7 +4441,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
 - [ ] `font.features.complete` (M8, inferred, live): Complete Feature Code
   - Guess: Completion offers glyphs in rules, classes after @, lookups after `lookup`, number values after $ and inside ${…}, registered feature tags after `feature` and statement keywords (then glyphs) at the start of a statement, exact-case matches first; typing in each of these places in the reference app would settle its lists.
 - [ ] `font.features.previewName` (M8, handbook, live): Preview Glyph or Class
-  - Guess: A class entry wins over a class of the same name defined in code, and the first definition in code wins over later ones.
+  - Guess: An enabled class entry wins over a class of the same name defined in code, and the first definition in code wins over later ones.
   - Guess: Alt-clicking a lookup name shows its first 50 rules, whitespace collapsed and each cut at 300 characters.
   - Observe: In F1 (Latin features), Alt-click a class defined in the prefix, a markClass class and a lookup name in the code editor: note what each popover shows.
 - [ ] `font.features.highlight` (M8, inferred, live): Color Feature Code
@@ -6729,6 +6730,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: With points, only their places and whether each is smooth go back, in one layer of one glyph, where the shape has the same points in both; the secondary reference has nothing like it.
   - Guess: A reverted glyph keeps its layers of masters added since the save and leaves out the saved ones of masters deleted since; the secondary reference has no masters, so nothing there settles it.
   - Guess: An intermediate layer that comes back where a master added since stands is left out of interpolation, with a warning; the secondary reference has no masters, so nothing there settles it.
+  - Guess: A deleted glyph comes back with its variation sequences and bitmaps, also where a new glyph took its name and has none of these; deleting a glyph with a bitmap in the secondary reference and reverting it would settle it.
 - [ ] `bitmap.importStrikes` (M13, docs, live): Bitmap Strikes from File…
   - Guess: The menu item asks for the files with a file chooser and adds their strikes; importing as backgrounds is left to the command line.
   - Guess: A bitmap goes to the glyph whose code point is its code when the file's codes are Unicode, else to the glyph of its name; the summary names both keys but not their order. Importing a BDF whose names and codes disagree into the secondary reference would settle it.

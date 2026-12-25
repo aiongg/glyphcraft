@@ -54,7 +54,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Replace with Corner",
             ["Path", "Nodes"],
             None,
-            "{glyph: name, layer?: id, side?, segments?: [[shape, node]] (or segment: [shape, node]), shapes?: [index] (open paths)} deletes each segment, or the gap between the ends of each open path in `shapes`, and extends the two neighbouring segments along their end directions to the point where they meet, which becomes one corner node (the open path becomes closed). One segment or gap per path. Refused when the neighbours are within 5° of parallel or meet behind the segment → {selection: {glyph, layer, points}} (the corner nodes)",
+            "{glyph: name, layer?: id, side?, segments?: [[shape, node]] (or segment: [shape, node]), shapes?: [index] (open paths)} deletes each segment, or the gap between the ends of each open path in `shapes`, and extends the two neighboring segments along their end directions to the point where they meet, which becomes one corner node (the open path becomes closed). One segment or gap per path. Refused when the neighbors are within 5° of parallel or meet behind the segment → {selection: {glyph, layer, points}} (the corner nodes)",
             has_doc,
             replace_with_corner
         )
@@ -265,9 +265,7 @@ pub fn default_ink_trap_width(font: &Font, master: &Master) -> f64 {
 
 /// Half the master's first vertical stem (or its first horizontal one), else a share of the em.
 pub fn default_loop_size(font: &Font, master: &Master) -> f64 {
-    let half = |horizontal: bool| {
-        font.stem_widths(master, horizontal).first().map(|v| v / 2.0).filter(|v| v.is_finite() && *v > 0.0 && *v <= ch::MAX_LOOP_SIZE)
-    };
+    let half = |horizontal: bool| font.first_stem(master, horizontal).map(|v| v / 2.0).filter(|v| *v > 0.0 && *v <= ch::MAX_LOOP_SIZE);
     half(false).or_else(|| half(true)).unwrap_or_else(|| em_share(font, DEFAULT_LOOP_SHARE))
 }
 

@@ -38,14 +38,13 @@ fn single_master_fonts(session: &Session) -> OpenFonts {
 }
 
 fn blend_fields(session: &Session) -> Vec<Field> {
-    let fonts = single_master_fonts(session);
-    let (choices, labels) = (&fonts.choices, &fonts.labels);
+    let OpenFonts { choices, labels } = &single_master_fonts(session);
     let font = |key: &str, label: &str, at: usize, doc: &str| Field {
         key: key.into(),
         label: label.into(),
         default: choices.get(at).or(choices.first()).map_or(Value::Null, |c| json!(c)),
         kind: Kind::Choice { choices: choices.clone(), labels: labels.clone() },
-        doc: format!("{doc}{}", fonts.note()),
+        doc: doc.into(),
         group: None,
         blocks_ok: false,
         same_as: None,
@@ -66,9 +65,8 @@ fn blend_fields(session: &Session) -> Vec<Field> {
 }
 
 fn blend_given(session: &Session, given: &Map<String, Value>) -> Result<Map<String, Value>, String> {
-    let fonts = single_master_fonts(session);
-    if fonts.choices.len() < 2 {
-        return Err(format!("Interpolate Fonts: open two fonts with one master each{}", fonts.note()));
+    if single_master_fonts(session).choices.len() < 2 {
+        return Err("Interpolate Fonts: open two fonts with one master each".into());
     }
     Ok(given.clone())
 }
@@ -143,7 +141,8 @@ mod tests {
         fields.into_iter().map(|f| (f.key, f.default)).collect()
     }
 
-    /// A font the command would take for another, of the same title, is no choice; saved ones are told apart by path.
+    /// Fonts of one title are all offered, with labels that differ, and each choice is the font it says, also when one was
+    /// never saved or has the title of another.
     #[test]
     fn fonts_of_one_title_are_not_confused() {
         use glyphcraft_engine::model::Font;
@@ -154,17 +153,11 @@ mod tests {
         let untitled = s.doc().unwrap().title.clone();
         s.add_document(Font::new("Four"), Some(format!("/fonts/{untitled}.glyphs").into())).unwrap();
         let fonts = single_master_fonts(&s);
-        assert_eq!(fonts.choices.len(), 4, "{fonts:?}");
-        assert_eq!(fonts.labels[..2], fonts.choices[..2], "told apart by path");
-        assert!(!fonts.left_out);
-
-        let mut s = Session::new();
-        s.add_document(Font::new("Five"), Some(format!("/fonts/{untitled}.glyphs").into())).unwrap();
-        s.add_document(Font::new("Six"), None).unwrap();
-        assert_eq!(s.doc().unwrap().title, untitled);
-        let fonts = single_master_fonts(&s);
-        assert_eq!((fonts.choices.len(), fonts.left_out), (1, true), "the title names the first font: {fonts:?}");
-        assert!(blend_given(&s, &Map::new()).is_err_and(|e| e.contains("save it")));
+        assert_eq!(fonts.labels.iter().collect::<std::collections::HashSet<_>>().len(), 4, "{fonts:?}");
+        assert_eq!(fonts.labels[..2], ["/fonts/a/Sans.glyphs", "/fonts/b/Sans.glyphs"]);
+        for (choice, doc) in fonts.choices.iter().zip(s.documents()) {
+            assert_eq!(glyphcraft_engine::doc_ref::find(&s, &json!(choice)), Ok(doc.id), "{fonts:?}");
+        }
     }
 
     /// Each dialog opens on parameters its command takes.

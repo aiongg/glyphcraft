@@ -159,6 +159,20 @@ fn files_that_failed_to_load_are_removed_by_the_name_they_are_listed_under() {
 }
 
 #[test]
+fn a_module_written_over_a_file_that_failed_is_not_removed_by_that_name() {
+    let (mut s, data) = with_folders("plugins-over-failed", false);
+    std::fs::create_dir_all(modules(&data)).unwrap();
+    std::fs::write(modules(&data).join("broken.wasm"), b"\0asm junk").unwrap();
+    extensions::poll_folders(s.extensions_mut());
+    let p = json!({"dataBase64": b64(&square_filter(ID, "1")), "name": "broken.wasm", "replace": true});
+    run(&mut s, "plugin.installFromFile", p);
+    // Before the next poll of the folder.
+    assert!(run(&mut s, "pluginManager.list", json!({}))["failed"].as_array().unwrap().is_empty());
+    err(&mut s, "pluginManager.remove", json!({"id": "broken.wasm"}));
+    assert!(modules(&data).join("broken.wasm").is_file(), "the new module's file stays");
+}
+
+#[test]
 fn turning_on_a_folder_file_replaces_an_installed_module_only_with_replace() {
     let (mut s, data) = with_folders("plugins-second-copy", false);
     run(&mut s, "plugin.installFromFile", json!({"dataBase64": b64(&square_filter(ID, "1")), "name": "square.wasm"}));

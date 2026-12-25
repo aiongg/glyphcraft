@@ -552,7 +552,11 @@ fn remove(s: &mut Session, raw: &Value) -> Result<Value> {
     }
     let f = &s.font()?.features;
     if list.len() > entry_count(f) {
-        return Err(p.bad(format!("`entries` names {} entries, more than the font has", list.len())));
+        return Err(p.bad(format!(
+            "`entries` names {} {entries}, more than the font has",
+            list.len(),
+            entries = glyphcraft_model::noun(list.len(), "entry", "entries")
+        )));
     }
     let mut refs = Vec::new();
     for item in list {
@@ -616,7 +620,12 @@ fn reorder(s: &mut Session, raw: &Value) -> Result<Value> {
     let order = p.array("order")?;
     let entries = group(&s.font()?.features, kind);
     if order.len() != entries.len() {
-        return Err(p.bad(format!("`order` has {} entries; the group has {}, and each must be listed once", order.len(), entries.len())));
+        return Err(p.bad(format!(
+            "`order` has {} {entries}; the group has {}, and each must be listed once",
+            order.len(),
+            entries.len(),
+            entries = glyphcraft_model::noun(order.len(), "entry", "entries")
+        )));
     }
     let mut used = vec![false; entries.len()];
     let mut picked = Vec::with_capacity(order.len());
@@ -699,7 +708,7 @@ fn set_automatic(s: &mut Session, raw: &Value) -> Result<Value> {
     }
     let cx = if automatic { Some(auto_context(s, &p)?) } else { None };
     let command = p.command();
-    let code = s.edit("Generate Feature Automatically", |font| {
+    let code = s.edit(if automatic { "Turn On Automatic Update" } else { "Turn Off Automatic Update" }, |font| {
         let features = Arc::make_mut(&mut font.features);
         snippet_mut(features, entry, command)?.automatic = automatic;
         if let Some(cx) = &cx {

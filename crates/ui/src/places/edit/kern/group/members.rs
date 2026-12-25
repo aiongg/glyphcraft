@@ -16,17 +16,11 @@ use crate::places::kit::text::lay_in;
 use crate::places::kit::{self, Icon, Way, icon, say};
 use crate::places::properties::p28_groups::{ALIKE, Both, Group, Pick, group_side};
 use crate::places::shared::cell::{self, Cell};
+use crate::places::shared::grid::{AROUND, GAP, Grid, NAME};
 use crate::places::shared::line::Side;
 use crate::places::tokens::{Look, bold, font, part, size};
 
-/// A cell is so many times as wide and as high as its glyph is large, at least this wide, with the line of its name below.
-const WIDE: f32 = 1.45;
-const HIGH: f32 = 1.5;
-const LEAST: f32 = 64.0;
-const NAME: f32 = 20.0;
-/// The room between two cells, around the grid, and the height of the head over the similar glyphs.
-const GAP: f32 = 2.0;
-const AROUND: f32 = 8.0;
+/// The height of the head over the similar glyphs.
 const HEAD: f32 = 34.0;
 /// Most glyphs that are compared with the one the group goes by, and most that show.
 const COMPARED: usize = 1_000;
@@ -34,42 +28,6 @@ const SIMILAR: usize = 16;
 
 /// The similar glyphs of a group: the font, the glyph the group goes by and the side they were looked for, and their names.
 pub(super) type Near = (Arc<Font>, Arc<str>, Side, Rc<Vec<Arc<str>>>);
-
-/// Where the cells stand.
-struct Grid {
-    cell: egui::Vec2,
-    /// How many stand beside each other, and how far their middles are from each other.
-    across: usize,
-    step: egui::Vec2,
-}
-
-impl Grid {
-    fn new(size: f32, room: f32) -> Grid {
-        let cell = vec2((size * WIDE).round().max(LEAST), (size * HIGH).round() + NAME);
-        let room = (room - 2.0 * AROUND).max(cell.x);
-        let across = ((room + GAP) / (cell.x + GAP)).floor().max(1.0);
-        Grid { cell, across: across as usize, step: vec2((room + GAP) / across, cell.y + GAP) }
-    }
-
-    fn high(&self, count: usize) -> f32 {
-        count.div_ceil(self.across.max(1)) as f32 * self.step.y
-    }
-
-    /// The room of the cell at the place `nth`, from the corner of the grid, counted from the left.
-    fn at(&self, nth: usize) -> Rect {
-        let across = self.across.max(1);
-        let min = vec2((nth % across) as f32 * self.step.x + (self.step.x - GAP - self.cell.x) / 2.0, (nth / across) as f32 * self.step.y);
-        Rect::from_min_size(min.to_pos2(), self.cell)
-    }
-
-    /// The places of the cells between two heights.
-    fn seen(&self, from: f32, to: f32, count: usize) -> std::ops::Range<usize> {
-        let row = |y: f32| (y / self.step.y).max(0.0).floor() as usize;
-        let across = self.across.max(1);
-        let end = row(to).saturating_add(1).saturating_mul(across).min(count);
-        row(from).saturating_mul(across).min(end)..end
-    }
-}
 
 impl Page {
     pub(super) fn grid(&mut self, ui: &mut Ui, all: &Both, cx: &mut PlaceCx<'_>, words: &GroupWords) {
@@ -165,7 +123,7 @@ impl Page {
         }
         let there = all.of(self.side);
         let is_in = |name: &str| there.of(name).and_then(|nth| there.groups.get(nth)).is_some_and(|of: &Group| of.name == group.name);
-        let others = doc.order.entries.iter().filter(|entry| has_own_shape(entry) && !is_in(&entry.name));
+        let others = doc.order.entries.iter().filter(|entry| has_own_shape(&doc, entry) && !is_in(&entry.name));
         let glyphs: Vec<&str> = others.map(|entry| &*entry.name).take(COMPARED).collect();
         let mut names = Vec::new();
         if !glyphs.is_empty() {

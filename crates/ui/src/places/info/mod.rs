@@ -372,7 +372,9 @@ impl Info {
         if self.page == Page::More {
             self.more.go(at, &cx.view.doc);
         }
-        if !at.key.is_empty() {
+        if at.key.is_empty() {
+            self.fields.leave();
+        } else {
             self.fields.seek(&at.key);
         }
     }
@@ -383,7 +385,11 @@ impl Info {
         match page {
             Page::Names => names::open(cx, known_names(&self.named), &env.words::<names::NamesWords>()),
             Page::Credits => credits::open(cx, &env.words::<credits::CreditsWords>()),
-            Page::Lines => lines::open(cx, self.lines.last(), &env.words::<lines::LinesWords>()),
+            Page::Lines => {
+                // A count of another state of the font would be read as one of this.
+                let now = (cx.view.doc.id, cx.view.doc.revision);
+                lines::open(cx, self.lines.last().filter(|_| self.lines.fresh(&now)), &env.words::<lines::LinesWords>())
+            }
             _ => None,
         }
     }
@@ -422,6 +428,7 @@ impl Info {
             if row.show(ui).1.is_some() {
                 self.page = page;
                 self.find.clear();
+                self.fields.leave();
             }
         }
         if !(enter && typed.has_focus && searches) {
@@ -537,6 +544,10 @@ impl Place for Info {
     fn open(&mut self, at: &Value, cx: &mut PlaceCx<'_>) {
         self.enter(cx);
         self.go(&Where::read(at), cx);
+    }
+
+    fn another_font(&mut self) {
+        self.fields.another_font();
     }
 
     fn answer(&mut self, tag: &'static str, out: &Result<Value, String>, _: &mut PlaceCx<'_>) {

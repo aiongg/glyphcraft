@@ -20,7 +20,7 @@ const COMMANDS: &[UiCommand] = &[UiCommand {
     label: "Compare Fonts in List",
     menu: &["Window"],
     shortcut: None,
-    params: "{fonts?: [fontRef] (positions in the open-document list, titles or paths; default every open document), property?: \"width\" | \"lsb\" | \"rsb\" | \"nodes\" | \"paths\" | \"components\" | \"anchors\" | \"unicodes\" (default the last one shown, else width), onlyDifferences?: bool (default the last choice, else false)} shows a table with one row per glyph and one column per font, showing the property in each font's first master; rows whose values differ are marked, and onlyDifferences hides the others. ui.inspect reports it under compareInList",
+    params: "{fonts?: [fontRef] (positions in the open-document list, titles, paths or references; default every open document), property?: \"width\" | \"lsb\" | \"rsb\" | \"nodes\" | \"paths\" | \"components\" | \"anchors\" | \"unicodes\" (default the last one shown, else width), onlyDifferences?: bool (default the last choice, else false)} shows a table with one row per glyph and one column per font, showing the property in each font's first master; rows whose values differ are marked, and onlyDifferences hides the others. ui.inspect reports it under compareInList",
 }];
 
 /// The panel's state, in `ViewState::compare_in_list`.

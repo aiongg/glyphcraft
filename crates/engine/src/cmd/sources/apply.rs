@@ -297,6 +297,7 @@ fn slot<'a>(list: &'a mut [Option<Arc<Glyph>>], i: usize, c: &Change) -> Result<
 fn glyphs(font: &mut Font, b: &Font, diff: &Diff, chosen: &[&Change]) -> Result<()> {
     let mut list: Vec<Option<Arc<Glyph>>> = font.glyphs.as_arcs().iter().cloned().map(Some).collect();
     let mut added: Vec<(Arc<Glyph>, usize)> = Vec::new();
+    let mut gone: BTreeSet<String> = BTreeSet::new();
     let mut reorder = false;
     let mut touched = false;
     for c in chosen {
@@ -304,7 +305,9 @@ fn glyphs(font: &mut Font, b: &Font, diff: &Diff, chosen: &[&Change]) -> Result<
         match &c.place {
             Place::Order(List::Glyphs) => reorder = true,
             Place::Record { list: List::Glyphs, a: Some(i), b: None, field: None } => {
-                *list.get_mut(*i).ok_or_else(|| stale(c))? = None;
+                if let Some(g) = list.get_mut(*i).ok_or_else(|| stale(c))?.take() {
+                    gone.insert(g.name.clone());
+                }
             }
             Place::Record { list: List::Glyphs, a: None, b: Some(j), field: None } => {
                 added.push((Arc::new(map_glyph(b_glyph(*j)?, &diff.masters)), *j));
@@ -373,6 +376,8 @@ fn glyphs(font: &mut Font, b: &Font, diff: &Diff, chosen: &[&Change]) -> Result<
         }
     }
     font.glyphs = GlyphTable::from_glyphs(out.into_iter().map(|(g, _)| g).collect());
+    gone.retain(|name| font.glyph(name).is_none());
+    font.forget_glyphs(|name| gone.contains(name));
     Ok(())
 }
 

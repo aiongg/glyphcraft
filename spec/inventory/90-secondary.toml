@@ -461,7 +461,7 @@ label = "Set Corner"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{glyph, layer?, side?, points: [[shape, node]], kind: sharp | round | inkTrap | open | loop, size?: number}"
+params = "{glyph: name, layer?, side?, points: [[shape, node]], kind: sharp | round | inkTrap | open | loop, size?: number}"
 area = "path-ops"
 milestone = "M13"
 summary = "Makes a corner sharp, round, open, or one with an ink trap or a loop, of a size. A corner that was cut earlier changes as a whole, by any of its nodes, also after the font was saved and opened."
@@ -2535,7 +2535,7 @@ summary = "Combines several open static fonts of one family into a single multi-
 ref = "FontLab 8 What's new › Families & variation › Variation (Merge Fonts to Masters)"
 status = "docs"
 origin = "fontlab"
-notes = "Documented in the secondary reference's release notes, not yet observed. Built (M9.36): a fontRef is an open document's title or path, anything else is read as a font file. Each font needs one master and the same units per em. A font's place is its weight class (the weightClass parameter of its master or font, else its first static instance's class, else 400) on `wght` and its width class, as a percentage, on `wdth`; an axis is made only for a class the fonts differ in, and two fonts at the same place are refused. The new font opens as an untitled document: a copy of the first font with every font's master (metric, stem and number values matched by definition), every layer tied to that master (backgrounds and special layers included), its kerning, and one static instance at each master. The first font's Axis Mappings, Virtual Master, Local Interpolation, cross-axis mappings, location labels and kept designspace document, and every Axis Location, are left out: they speak of the fonts' own axes; a warning names a font whose designspace has rules. Intermediate coordinates, alternate ranges and component locations carry over on an axis whose tag the merged font has too, when the font's master is at the same coordinate there. A glyph has the kerning groups of the first font that has it; the kerning of a font that groups its glyphs differently becomes pairs of glyphs with the same values, with a warning. Images name their files on disk. The menu item opens its dialog (dialog.mergeFontsToMasters)."
+notes = "Documented in the secondary reference's release notes, not yet observed. Built (M9.36): a fontRef is an open document's title, path or reference, anything else is read as a font file. Each font needs one master and the same units per em. A font's place is its weight class (the weightClass parameter of its master or font, else its first static instance's class, else 400) on `wght` and its width class, as a percentage, on `wdth`; an axis is made only for a class the fonts differ in, and two fonts at the same place are refused. The new font opens as an untitled document: a copy of the first font with every font's master (metric, stem and number values matched by definition), every layer tied to that master (backgrounds and special layers included), its kerning, and one static instance at each master. The first font's Axis Mappings, Virtual Master, Local Interpolation, cross-axis mappings, location labels and kept designspace document, and every Axis Location, are left out: they speak of the fonts' own axes; a warning names a font whose designspace has rules. Intermediate coordinates, alternate ranges and component locations carry over on an axis whose tag the merged font has too, when the font's master is at the same coordinate there. A glyph has the kerning groups of the first font that has it; the kerning of a font that groups its glyphs differently becomes pairs of glyphs with the same values, with a warning. Images name their files on disk. The menu item opens its dialog (dialog.mergeFontsToMasters)."
 guesses = [
   "The axes come from the weight and width classes, with the weight class value and the width class percentage as design coordinates; the secondary reference's result on fonts with weight classes 300, 400 and 700 would settle it.",
   "Each font also becomes a static instance at its master, so the merged font still exports every input; the secondary reference's instance list after a merge would settle it.",
@@ -2656,7 +2656,7 @@ summary = "Shows a location of the design space in a preview and the views that 
 ref = "Fontra reference › Editor › Panels › Designspace"
 status = "docs"
 origin = "fontra"
-notes = "Built (M9.52) in crates/ui/src/shell/axis_sweep.rs. The location is kept per window, as internal coordinates by axis tag; the preview's choice becomes Location (preview.setInstance). A location may lie between instances and masters; the line draws at most 200 different glyphs, as while an axis is animated. The Text Preview has no such choice: it draws built fonts."
+notes = "Built (M9.52) in crates/ui/src/shell/axis_sweep.rs. Each preview keeps its own location in the window, as internal coordinates by axis tag; the preview's choice becomes Location (preview.setInstance). A location may lie between instances and masters; the line draws at most 200 different glyphs, as while an axis is animated. The Text Preview has no such choice: it draws built fonts."
 guesses = [
   "A slider runs over the axis' external range, and a typed coordinate beyond it is held to its end; the secondary reference's sliders would settle both.",
   "Without a target the preview the Glyph Sources panel follows changes: the Preview Area, or the Preview Panel while only that is open.",
@@ -2932,7 +2932,7 @@ label = "Export Fonts As…"
 menu = ["File"]
 shortcut = ""
 kind = "engine"
-params = "{fonts?: [title or path], profiles: [name], destination?: path, bySource?: bool, installTemporarily?: bool, timestamp?: number|'now', strict?: bool}"
+params = "{fonts?: [title, path or reference], profiles: [name], destination?: path, bySource?: bool, installTemporarily?: bool, timestamp?: number|'now', strict?: bool}"
 area = "compile"
 milestone = "M13"
 summary = "Exports every listed open font through every listed export profile in one run, into per-profile subfolders of the destination or next to each source file, and can install the results until the application quits."
@@ -3146,7 +3146,7 @@ summary = "Shows the glyph list with one column per selected open font for a cho
 ref = "FontLab 8 What's new › Glyphs & fonts › Font window (Font comparison)"
 status = "docs"
 origin = "fontlab"
-notes = "Documented, not yet observed. A window with one row per glyph (the first font's order, then other fonts' extra glyphs) and one column per font; properties width, lsb, rsb, nodes, paths, components, anchors and unicodes, read from each font's first master; rows that differ are highlighted and Only Differences hides the rest; the property and Only Differences are kept for the next run when not given. The table is built again when a compared font changes. A fontRef is a position in the open-document list, a title or a path; at most 64 fonts. This is not the two-document Compare Fonts window."
+notes = "Documented, not yet observed. A window with one row per glyph (the first font's order, then other fonts' extra glyphs) and one column per font; properties width, lsb, rsb, nodes, paths, components, anchors and unicodes, read from each font's first master; rows that differ are highlighted and Only Differences hides the rest; the property and Only Differences are kept for the next run when not given. The table is built again when a compared font changes. A fontRef is a position in the open-document list, a title, a path or a reference; at most 64 fonts. This is not the two-document Compare Fonts window."
 guesses = [
   "Each font is read in its first master, and without `fonts` every open document is compared; FontLab's Font window comparison mode would settle which master and fonts it uses.",
   "Measured values are rounded to hundredths of a unit before rows are marked as differing; the reference's own comparison display would settle the precision.",
@@ -3197,7 +3197,7 @@ observe = [
 
 [[command]]
 id = "audit.selectGlyphsWithIssue"
-label = "Select Glyphs with This Issue"
+label = "Select Glyphs with This Problem"
 menu = []
 shortcut = ""
 kind = "ui"
@@ -3212,7 +3212,7 @@ notes = "Moved from M12 to M13 by the M12 planning pass: a secondary-reference f
 
 [[command]]
 id = "audit.glyphsWithIssue"
-label = "Glyphs with This Issue"
+label = "Glyphs with This Problem"
 menu = []
 shortcut = ""
 kind = "engine"
@@ -3231,7 +3231,7 @@ guesses = [
 
 [[command]]
 id = "audit.quickOutlineErrors"
-label = "Quick Outline Errors"
+label = "Quick Outline Problems"
 menu = []
 shortcut = ""
 kind = "engine"
@@ -3798,10 +3798,11 @@ summary = "Creates scaled and vertically shifted copies of the selected glyphs u
 ref = "FontForge dialogs › Stylistic Transformations › Add Subscripts/Superscripts"
 status = "docs"
 origin = "fontforge"
-notes = "Documented in the reference's user manual, not yet observed: the originals stay; each copy takes the indicated extension (zero.superior); one lookup in the chosen feature maps each original to its copy; defaults scale 2/3, stems 3/4, raise 450 units. GlyphCraft: stems change by (stemScale − scale) × the reference stem of H (else I) for capitals and figures, of n (else l) for lowercase, with Change Weight (lcg) keeping the copy's baseline and top; the substitution lines go into a hand-written feature, a new one, or an automatic feature's regeneration, never twice; a composite takes the width of its derived base and centres its accents on it again, as in glyph.addSmallCaps."
+notes = "Documented in the reference's user manual, not yet observed: the originals stay; each copy takes the indicated extension (zero.superior); one lookup in the chosen feature maps each original to its copy; defaults scale 2/3, stems 3/4, raise 450 units. GlyphCraft: stems change by (stemScale − scale) × the reference stem of H (else I) for capitals and figures, of n (else l) for lowercase, with Change Weight (lcg) keeping the copy's baseline and top; the substitution lines go into a hand-written feature, a new one, or an automatic feature's regeneration, never twice; a composite takes the width of its derived base and centres its accents on it again, as in glyph.addSmallCaps. The reference raises every feature by the same 450 units, which puts figures scaled to two thirds well above the figures they are made from; numerators are to hang from the figures' top, so without a shift numr takes its raise from each master's own figures."
 guesses = [
   "The raise of 450 units is read per 1000 units of the em and scaled to the font's units per em; running the command on a 2048-unit font in the reference would settle it.",
   "subs and sinf default to a drop of 150 units per 1000 and dnom to no shift, where the reference has one raise for every feature; the reference documents no subscript default.",
+  "numr defaults, on each master, to the figures' height (the top of one, else of seven, else the cap height) times one minus the scale, so the top of a numerator stands at the top of the figures; without any of them it takes the raise of 450 units per 1000.",
   "Without glyphs, the figures zero to nine are used, as in the reference's example; the reference always works on the Font View selection.",
   "A suffix without a leading dot gets one (sups gives one.sups); the reference's handling of a bare extension would settle it.",
 ]
@@ -3928,8 +3929,8 @@ summary = "Glyph-level comparison of two fonts, sources or binaries, complementi
 ref = "FontForge Element menu › Compare Fonts"
 status = "docs"
 origin = "fontforge"
-notes = "Kept in M12 by the M12 planning pass: it is the glyph part of source.diff, behind `glyphcraft-cli sources diff` (package M12.37). Built in M12.37 for glyphSet, outlines and names on open documents (by title or path), sources and compiled fonts; H.cli.11 adds bitmaps (strikes matched by size and depth, then glyph bitmaps by name, flattened, as pixels or advance differences), substitutions (GSUB single, multiple, alternate and ligature rules under their first input glyph) and positioning (the GPOS pair, mark and cursive rules of the layout normaliser), read from a compiled font's own tables or from the font compiled in memory. Contextual, chaining and reverse chaining rules are listed under each glyph they can start at, with their context as glyph sets and what the lookups they call do to its glyphs, so subtable formats, class numbers and lookup indices do not count; when the rules of a font pass the limits of work or text, neither font's contextual rules are compared and skippedLookups counts them. The layout is compared at every master both fonts have (at most 128, and as many as the work limits allow; a warning says when some are left out), or at the two default masters when none match: a variable font is read at the master's location with its feature variations and deltas applied, and a source with several masters is compiled once as a variable font, or at each master, with a warning, when its masters do not make one (without a warning when it has a discrete axis). A difference that shows only between masters is not found. The command has no menu item until the comparison window (M13) gives it a dialog; in the secondary reference it sits in the Edit menu (Element menu, Compare Fonts). With `differencesToBackground`, a locked glyph is skipped and listed in `skipped`."
-guesses = ["A fontRef is an open document's title or path; anything else is read as a file path. The secondary reference's documentation of its font selector would settle it.", "Near matching without a tolerance uses 1 unit, and giving a tolerance alone turns near matching on; the secondary reference's default would settle it.", "differencesToBackground replaces the shapes of the background of A's matched master layer with B's shapes and keeps the background's other contents; the secondary reference's behaviour on a glyph with a background would settle it.", "Without `what` the comparison covers glyphSet, outlines and names; bitmaps, substitutions and positioning are compared only when asked for, since two of them compile both fonts. The secondary reference's default selection would settle it.", "Substitution and positioning rules are compared as text per glyph, so the same behaviour written as differently split lookups or with different lookup flags counts as a difference only where the flattened rules differ; the secondary reference's report on such fonts would settle what it counts.", "A difference in layout is reported once, with the masters it is at; the secondary reference's report on fonts with several masters would settle it.", "Contextual rules both fonts have but try in another order, or hold in differently split lookups, are reported as orderDiffers, although the order can make no difference to any text; the secondary reference's report on such fonts would settle it."]
+notes = "Kept in M12 by the M12 planning pass: it is the glyph part of source.diff, behind `glyphcraft-cli sources diff` (package M12.37). Built in M12.37 for glyphSet, outlines and names on open documents (by title, path or reference), sources and compiled fonts; H.cli.11 adds bitmaps (strikes matched by size and depth, then glyph bitmaps by name, flattened, as pixels or advance differences), substitutions (GSUB single, multiple, alternate and ligature rules under their first input glyph) and positioning (the GPOS pair, mark and cursive rules of the layout normaliser), read from a compiled font's own tables or from the font compiled in memory. Contextual, chaining and reverse chaining rules are listed under each glyph they can start at, with their context as glyph sets and what the lookups they call do to its glyphs, so subtable formats, class numbers and lookup indices do not count; when the rules of a font pass the limits of work or text, neither font's contextual rules are compared and skippedLookups counts them. The layout is compared at every master both fonts have (at most 128, and as many as the work limits allow; a warning says when some are left out), or at the two default masters when none match: a variable font is read at the master's location with its feature variations and deltas applied, and a source with several masters is compiled once as a variable font, or at each master, with a warning, when its masters do not make one (without a warning when it has a discrete axis). A difference that shows only between masters is not found. The command has no menu item until the comparison window (M13) gives it a dialog; in the secondary reference it sits in the Edit menu (Element menu, Compare Fonts). With `differencesToBackground`, a locked glyph is skipped and listed in `skipped`."
+guesses = ["A fontRef is an open document's title, path or reference; anything else is read as a file path. The secondary reference's documentation of its font selector would settle it.", "Near matching without a tolerance uses 1 unit, and giving a tolerance alone turns near matching on; the secondary reference's default would settle it.", "differencesToBackground replaces the shapes of the background of A's matched master layer with B's shapes and keeps the background's other contents; the secondary reference's behaviour on a glyph with a background would settle it.", "Without `what` the comparison covers glyphSet, outlines and names; bitmaps, substitutions and positioning are compared only when asked for, since two of them compile both fonts. The secondary reference's default selection would settle it.", "Substitution and positioning rules are compared as text per glyph, so the same behaviour written as differently split lookups or with different lookup flags counts as a difference only where the flattened rules differ; the secondary reference's report on such fonts would settle what it counts.", "A difference in layout is reported once, with the masters it is at; the secondary reference's report on fonts with several masters would settle it.", "Contextual rules both fonts have but try in another order, or hold in differently split lookups, are reported as orderDiffers, although the order can make no difference to any text; the secondary reference's report on such fonts would settle it."]
 
 [[command]]
 id = "font.compareLayers"
@@ -3956,14 +3957,14 @@ label = "Interpolate Fonts…"
 menu = ["Font"]
 shortcut = ""
 kind = "engine"
-params = "{a: fontRef | path, b: fontRef | path, amount: percent} → {title, glyphs, amount}"
+params = "{a: fontRef | path, b: fontRef | path, amount: percent} → {title, glyphs, amount, warnings?}"
 area = "interpolation"
 milestone = "M13"
 summary = "Builds a new font between, or beyond, two compatible single-master fonts: 50 gives the midpoint, values above 100 or below 0 extrapolate. Both fonts need the same glyphs with matching contours, points and components."
 ref = "FontForge Element menu › Interpolate Fonts"
 status = "docs"
 origin = "fontforge"
-notes = "Documented in the secondary reference's manual, not yet observed. Built (M13.48): a fontRef is an open document's title or path, anything else is read as a font file. The new font opens as an untitled document: a copy of the first font with each glyph's master layer (width, nodes, component placement, smart values, anchors), the master's metrics, stems and zones, and the kerning interpolated as a·(1 − t) + b·t. Fonts with another number of masters, other units per em, another glyph set, or a glyph whose shapes or anchors do not correspond are refused with the first difference, and nothing opens. The menu item opens dialog.interpolateFonts (M7.35)."
+notes = "Documented in the secondary reference's manual, not yet observed. Built (M13.48): a fontRef is an open document's title, path or reference, anything else is read as a font file. The new font opens as an untitled document: a copy of the first font with each glyph's master layer (width, nodes, component placement, smart values, anchors), the master's metrics, stems and zones, and the kerning interpolated as a·(1 − t) + b·t. Fonts with another number of masters, other units per em, another glyph set, or a glyph whose shapes or anchors do not correspond are refused with the first difference, and nothing opens. The layers of both fonts beside the master layers are not in the new font: warnings gives for each font how many and names them by glyph, at most five glyphs. The menu item opens dialog.interpolateFonts (M7.35)."
 guesses = [
   "Fonts that differ anywhere are refused with the first difference, rather than leaving out the glyphs that do not match; the secondary reference's handling of a partly compatible pair would settle it.",
   "The new font keeps only the master layer of each glyph, and its family name, Font Info, features and other data are the first font's; the secondary reference's result on two fonts with different names and extra layers would settle it.",
@@ -4018,13 +4019,14 @@ summary = "Restores the selected glyphs to their state in the saved source file,
 ref = "FontForge File menu › Revert Glyph"
 status = "docs"
 origin = "fontforge"
-notes = "Documented in the secondary reference's manual, not yet observed. GlyphCraft restores from the copy of the file it last read or wrote, not from a fresh read of the disk; changes made on disk by another program are file.reviewExternalChanges' work. A locked glyph whose layers or metrics keys the saved file would change is skipped and listed in `skipped`. A component that the saved file has elsewhere than alignment would put it goes back to its place there."
+notes = "Documented in the secondary reference's manual, not yet observed. GlyphCraft restores from the copy of the file it last read or wrote, not from a fresh read of the disk; changes made on disk by another program are file.reviewExternalChanges' work. A locked glyph whose layers or metrics keys the saved file would change is skipped and listed in `skipped`, and a lock set since the save stays. A component that the saved file has elsewhere than alignment would put it goes back to its place there."
 guesses = [
   "Without glyphs, every glyph that differs from the saved file is reverted; glyphs added since the save are left alone and naming one is refused. Reverting a glyph added since the save in the secondary reference would settle it.",
   "With layers, a layer added since the save is removed and a deleted one is put back. The secondary reference reverts whole glyphs only, so nothing there settles it.",
   "With points, only their places and whether each is smooth go back, in one layer of one glyph, where the shape has the same points in both; the secondary reference has nothing like it.",
   "A reverted glyph keeps its layers of masters added since the save and leaves out the saved ones of masters deleted since; the secondary reference has no masters, so nothing there settles it.",
   "An intermediate layer that comes back where a master added since stands is left out of interpolation, with a warning; the secondary reference has no masters, so nothing there settles it.",
+  "A deleted glyph comes back with its variation sequences and bitmaps, also where a new glyph took its name and has none of these; deleting a glyph with a bitmap in the secondary reference and reverting it would settle it.",
 ]
 
 [[command]]
@@ -4060,13 +4062,13 @@ kind = "engine"
 params = "{glyphs?, from: id | fromName: name, to: id | toName: name, mode?: 'replace' | 'append', points?: [[shape, node]]}"
 area = "layers"
 milestone = "M13"
-summary = "Copies the paths and components of one layer into another for all selected glyphs, either replacing the target's contents or adding to them."
+summary = "Copies the paths and components of one layer into another for all selected glyphs, either replacing the target's contents or adding to them. The width comes along with a drawing that goes where nothing is drawn yet."
 ref = "FontForge Edit menu › Copy Layer To Layer"
 status = "docs"
 origin = "fontforge"
 notes = "Documented in the secondary reference's manual, not yet observed. A locked glyph whose layer would change is skipped and listed in `skipped`."
 guesses = [
-  "The mode defaults to replace, and replace keeps the target's images; widths, anchors and the background are not copied. The secondary reference's dialog defaults would settle it.",
+  "The mode defaults to replace, and replace keeps the target's images; anchors and the background are not copied. The width comes along with a drawing into a layer in which nothing is drawn; one with a drawing keeps its width, and the glyphs whose widths differ are named. The secondary reference's dialog defaults would settle it.",
   "A glyph without one of the two layers is skipped and listed rather than refusing the command. The secondary reference has font-wide layers, so nothing there settles it.",
   "The dialog lists the masters and the names of the glyphs' other layers; a name stands for each glyph's first layer of that name that is not a master layer, else for the master called so.",
 ]
@@ -4132,7 +4134,7 @@ guesses = [
   "Glyphs copied in a font of other units per em are scaled to this font's, advance widths included, as edit.paste scales them; `scale: false` pastes the numbers as they are.",
   "Only whole copied glyphs paste after; a drawing fragment copied from a layer has no advance width and is refused. Pasting a selection from an outline window in the secondary reference would settle it.",
   "Paths and components are pasted; anchors are not, so a word glyph does not get several anchors of one name. The secondary reference's result with anchored glyphs would settle it.",
-  "Each copied glyph gives its layer of the target's master (by id, else by name, else the master shown when copying), as edit.paste matches masters.",
+  "Each copied glyph gives its layer of the target's master, matched as edit.pasteSpecial matches masters, else that of the master shown when copying.",
 ]
 
 [[command]]
@@ -5050,7 +5052,7 @@ guesses = [
   "Progress and cancel: per side, one unit per glyph profile read and one per glyph grouped; a cancel stops and changes nothing. Our choice.",
   "Two glyphs fall in one group while the root mean square of their side profiles' differences over the band stays under maxDifference (by default 1.5% of the em, our choice); FontForge does not describe its grouping rule.",
   "Each profile is compared as its depth inward from the side's extreme, clipped to `depth`, or to `depthShare` of the x-height (default 0.4: past the serifs, which cover most of a depth of 0.2, where H and X count as alike; on the corpus measure, docs/plans/M13.md § \"M13.21c\", shares from 10% to 50% agree with the sources' groups about equally well); rows inside the x-height (cap height) where only one glyph has ink count as the full clipping depth, rows in the overshoot zones where only one has ink are left out. Glyphs of a script other than Latin, Greek, Cyrillic, Armenian and Coptic, glyphs the glyph data does not know, and all glyphs of a master whose x-height or cap height is missing or 0 are compared over their whole height, each script for itself, where a row with ink in only one counts from 2% of the em beyond the other's ink; the depth is then a share of half the em if there is no x-height. Over several masters the largest difference counts. No group is made where the depth is at most 1.41 times maxDifference, as sides that differ in half of their rows would count as alike.",
-  "Glyphs are taken in glyph order; each joins the group whose members all lie within maxDifference (the closest such group), else starts one, and lowercase never shares a group with capitals and figures, nor a side where an Arabic form joins the next letter with a free one.",
+  "Glyphs are taken in glyph order; each joins the group whose members all lie within maxDifference (the closest such group), else starts one, and lowercase never shares a group with capitals and figures, nor a side where an Arabic form joins the next letter with a free one. A glyph that is a copy of another of the glyphs (in every master only that one as a component, neither scaled, turned nor raised) is not compared and joins the group of that one, whatever the case of the two.",
   "A group of two or more glyphs is named after its first member (`.2`, `.3`… when another glyph keeps that name); a glyph left alone gets no group and keeps what it has.",
   "Without `replaceExisting`, glyphs that have a group on a side keep it and are left out of that side; `apply` defaults to false, so the call proposes until told to apply.",
 ]
@@ -5346,7 +5348,7 @@ label = "Edit CID Sub-fonts"
 menu = ["Font", "CID"]
 shortcut = ""
 kind = "engine"
-params = "{insert?: 'blank' | open document title | path, name?: string, remove?: name, show?: name, supplement?: number, private?: {subfont: name, values: {key: number | [number] | bool | null}}}"
+params = "{insert?: 'blank' | open document title or reference | path, name?: string, remove?: name, show?: name, supplement?: number, private?: {subfont: name, values: {key: number | [number] | bool | null}}}"
 area = "font-info"
 milestone = "M13"
 summary = "Manages the sub-fonts (font dictionaries) of a CID-keyed font: adds an existing font or an empty one as a sub-font, removes one, switches which one Font View shows, and changes the supplement number. Each sub-font carries its own hinting settings."
@@ -5762,7 +5764,7 @@ label = "Review External Changes…"
 menu = ["File"]
 shortcut = ""
 kind = "ui"
-params = "{font?: number, action?: 'review' | 'updateAll' | 'takeIn' | 'rejectAll' | 'acceptSelected' | 'showText' | 'selectFont' | 'tick' | 'close', glyph?: name, index?: number, keys?: [item key], on?: bool}"
+params = "{font?: index|title|path|reference, action?: 'review' | 'updateAll' | 'takeIn' | 'rejectAll' | 'acceptSelected' | 'showText' | 'selectFont' | 'tick' | 'close', glyph?: name, index?: number, keys?: [item key], on?: bool}"
 area = "import-export"
 milestone = "M13"
 summary = "Shows the External Changes window for the open documents whose files changed on disk; its actions answer the window as its buttons do."
@@ -5777,14 +5779,14 @@ label = "Review External Changes"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{font?: number | path, accept?: [{glyph: name, layer?: id, attributes?: bool} | {part: name}] | 'all' | 'none', glyph?: name}"
+params = "{font?: number | title | path | reference, accept?: [{glyph: name, layer?: id, attributes?: bool} | {part: name}] | 'all' | 'none', glyph?: name}"
 area = "import-export"
 milestone = "M13"
 summary = "Lists what another program changed in an open document's files since the document last read or wrote them, by layer and glyph plus font-level data, and takes the accepted items into the open document as one undoable step. Without accept it only reports."
 ref = "RoboFont reference › External Changes window"
 status = "docs"
 origin = "robofont"
-notes = "Documented in the reference's public manual, not yet observed. The glyph text difference returns at most 20000 lines; a longer one is listed cut, with textTruncated and a warning. The comparison is three-way by model equality (the document, the file as it was last read or written here, the file as it is), so what a save here wrote is no change, and the document's own unsaved edits are never offered as changes; items both sides changed are marked conflict. M12's source diff can replace the model comparison when it lands. A review that leaves nothing out refreshes the document's stamp, so file.save writes without asking; after a refusal file.save refuses until force: true. The menu item is dialog.externalChanges. An accepted change to the layers or metrics keys of a locked glyph is skipped, listed in `skipped` and counted as rejected. Where an accepted layer or master puts two sources of a glyph at one place, the intermediate layer that comes later is left out of interpolation, with a warning, as in source.merge."
+notes = "Documented in the reference's public manual, not yet observed. The glyph text difference returns at most 20000 lines; a longer one is listed cut, with textTruncated and a warning. The comparison is three-way by model equality (the document, the file as it was last read or written here, the file as it is), so what a save here wrote is no change, and the document's own unsaved edits are never offered as changes; items both sides changed are marked conflict. M12's source diff can replace the model comparison when it lands. A review that leaves nothing out refreshes the document's stamp, so file.save writes without asking; after a refusal file.save refuses until force: true. The menu item is dialog.externalChanges. An accepted change to the layers or metrics keys of a locked glyph is skipped, listed in `skipped` and counted as rejected. Its other attributes are taken, but it stays locked when the file has it unlocked, and `warnings` names it. Where an accepted layer or master puts two sources of a glyph at one place, the intermediate layer that comes later is left out of interpolation, with a warning, as in source.merge."
 guesses = [
   "The document's own unsaved edits are kept and never listed, so Update All merges rather than reloads; the manual speaks of taking the incoming change, and a document with unsaved edits in the reference settles whether it keeps them.",
   "Font-level data is grouped into ten parts (info, axes, masters, instances, kerning, features, groups, glyph order, bitmap strikes, other), each accepted whole; the manual mentions font-level data without saying how finely it is split.",
@@ -6084,7 +6086,7 @@ label = "Status Definitions…"
 menu = ["Font"]
 shortcut = ""
 kind = "engine"
-params = "{statuses: [{code: number, name: string, color: color, isDefault?: bool}]}"
+params = "{statuses: [{code: number, name: string, color: color, isDefault?: bool, was?: number}]}"
 area = "font-view"
 milestone = "M13"
 summary = "Defines the project's list of development statuses (for example draft, review, final), each with a code, a name and a colour, one of them being the default for new work. Unlike free colour labels these have agreed names stored in the font."
@@ -6095,7 +6097,8 @@ notes = "Documented (Font menu › Status definitions) but not yet observed in t
 guesses = [
   "The definitions are stored in the font's user data as a list of code, name, colour and default flag; Fontra's storage is not documented.",
   "Two definitions with the same code or the same name, or more than one default, are refused; checking the reference's Status definitions panel would settle it.",
-  "Redefining the list keeps every glyph's stored code, even one the new list lacks (such glyphs show no tint); renaming or deleting a status in the reference app would settle it.",
+  "Redefining the list keeps every glyph's stored code, even one the new list lacks (such glyphs show no tint); deleting a status in the reference app would settle it.",
+  "A status given another number takes its glyphs with it, locked ones too, in the same undo step; renumbering a status in the reference app would settle it.",
 ]
 
 [[command]]

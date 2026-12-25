@@ -11,7 +11,7 @@ use craft::ui::canvas::{CanvasTool, ToolContext, ToolPointer};
 use craft::ui::runtime::commands::CommandRef;
 use egui::{Pos2, Rect, vec2};
 use glyphcraft_engine::Session;
-use glyphcraft_engine::model::{Layer, NodeKind, Shape};
+use glyphcraft_engine::model::{Dimension, Layer, NodeKind, Shape};
 use glyphcraft_tools::{Key, KeyEvent, Modifiers, PointerEvent, PointerKind};
 use serde_json::{Value, json};
 
@@ -71,6 +71,27 @@ fn pointer(app: &mut GlyphCraftApp, events: Value) -> Value {
 
 fn selection(app: &GlyphCraftApp) -> Value {
     serde_json::to_value(&app.tools.selection).unwrap()
+}
+
+#[test]
+fn an_open_contour_is_not_added_to_another_font_when_a_tool_is_picked_with_the_switch() {
+    let mut app = edit_app();
+    run(&mut app, "file.new", json!({}));
+    shell(&mut app, "view.newTab", json!({"text": "A"}));
+    run(&mut app, "document.activate", json!({"index": 0}));
+    app.sent.push(Msg::View(ViewMsg::SelectTool("rapid")));
+    app.drain();
+    for (x, y) in [(400, 500), (500, 600), (600, 500)] {
+        pointer(&mut app, json!([{"kind": "down", "x": x, "y": y}, {"kind": "up", "x": x, "y": y}]));
+    }
+    app.sent.push(Msg::run("document.activate", json!({"index": 1})));
+    app.sent.push(Msg::View(ViewMsg::SelectTool("select")));
+    app.drain();
+    assert_eq!(app.status, glyphcraft_editing::selection::NOT_ADDED);
+    assert_eq!(layer(&app).shapes.len(), 0);
+    app.status.clear();
+    run(&mut app, "document.activate", json!({"index": 0}));
+    assert_eq!(layer(&app).shapes.len(), 2);
 }
 
 /// A press, a drag and a release on a node move it like `selection.move`, as one undo step; Escape in the middle
@@ -373,6 +394,23 @@ fn a_tab_left_during_an_interaction_keeps_its_node() {
     assert!(app.tools.selection.is_empty());
     shell(&mut app, "view.showTab", json!({"index": 3}));
     app.session.cancel().unwrap();
+    shell(&mut app, "view.showTab", json!({"index": 2}));
+    assert_eq!((selection(&app), held(&app)), (json!({"points": [[0, 1]]}), vec![(300.0, 100.0)]));
+}
+
+/// A drag of a tool that is still open when another tab is shown ends without a change, and its tab keeps what was
+/// selected before it.
+#[test]
+fn a_drag_ends_with_its_tab() {
+    let mut app = two_tabs();
+    shell(&mut app, "selection.set", json!({"points": [[0, 1]]}));
+    let before = layer(&app);
+    let delete = CommandRef::with_params("edit.delete", json!({"glyph": "A", "points": [[0, 1]]}));
+    app.apply_msg(Msg::Preview(Preview::Begin("drag".into()))).unwrap();
+    app.apply_msg(Msg::Preview(Preview::Update(delete))).unwrap();
+    assert_ne!(layer(&app), before);
+    shell(&mut app, "view.showTab", json!({"index": 3}));
+    assert_eq!((app.session.interaction(), layer(&app)), (None, before));
     shell(&mut app, "view.showTab", json!({"index": 2}));
     assert_eq!((selection(&app), held(&app)), (json!({"points": [[0, 1]]}), vec![(300.0, 100.0)]));
 }
@@ -868,4 +906,26 @@ fn a_copied_corner_pastes_onto_selected_nodes_and_mirrors_in_place() {
     let hint = font.glyph("A").unwrap().layer(&master).unwrap().info.hints[0].clone();
     let corner = glyphcraft_engine::model::corner::corner_hint(&hint).unwrap().unwrap();
     assert!(corner.scale.x < 0.0, "the corner is mirrored: {:?}", corner.scale);
+}
+
+/// Leaving a drawing tool adds what it has drawn, with its stroke, to the layer as it is then, also when an Undo came
+/// just before in the same pass.
+#[test]
+fn a_tool_left_right_after_undo_strokes_the_path_it_adds() {
+    let mut app = edit_app();
+    app.sent.push(Msg::View(ViewMsg::SelectTool("spiro")));
+    app.drain();
+    shell(&mut app, "tool.options", json!({"asStroke": true, "stroke": 40}));
+    run(&mut app, "path.addRectangle", json!({"glyph": "A", "x": 700, "y": 500, "width": 50, "height": 50}));
+    for (x, y) in [(400.0, 500.0), (500.0, 600.0), (600.0, 500.0)] {
+        press_and_release(&mut app, x, y);
+    }
+    app.sent.push(Msg::run("edit.undo", json!({})));
+    app.sent.push(Msg::View(ViewMsg::SelectTool("select")));
+    app.drain();
+    assert!(app.status.is_empty(), "{}", app.status);
+    match layer(&app).shapes.as_slice() {
+        [_, _, Shape::Path(drawn)] => assert_eq!(drawn.info.attrs.stroke_width, Some(Dimension::Number(40.0))),
+        other => panic!("the square, the line and the drawn path: {other:?}"),
+    }
 }

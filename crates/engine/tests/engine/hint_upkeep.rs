@@ -7,7 +7,8 @@ use std::sync::Arc;
 
 use glyphcraft_engine::Session;
 use glyphcraft_engine::model::corner::{CornerHint, CornerTarget, corner_hint};
-use glyphcraft_engine::model::{Background, Component, Font, Layer, Node, NodeKind, Path, Shape};
+use glyphcraft_engine::model::guide_data::{self, Link};
+use glyphcraft_engine::model::{Axis, Background, Component, Font, Guide, Layer, Node, NodeKind, Path, Shape};
 use glyphcraft_hinting::{
     Direction, Edge, NodeOrder, NodeRef, PsHint, StemRef, TtInstruction, TtKind, TtPoint, ZoneRef, ps_hints, set_ps_hints, set_tt_instructions,
     tt_instructions,
@@ -188,9 +189,7 @@ fn a_corner_component_follows_its_path_when_a_shape_is_added_before_it() {
         drop(g);
         f
     };
-    let (out, report) =
-        glyphcraft_hinting::remap_after_edit(&before, after, glyphcraft_hinting::RemapMode::Edit, &glyphcraft_hinting::Renumbered::default())
-            .unwrap();
+    let (out, report) = glyphcraft_hinting::remap_after_edit(&before, after, &glyphcraft_hinting::Renumbered::default()).unwrap();
     assert!(report.is_empty());
     let l = out.glyph("I").unwrap().layer("m01").unwrap();
     let c = l.info.hints.iter().find_map(|h| corner_hint(h).ok().flatten()).unwrap();
@@ -291,6 +290,312 @@ fn remove_overlap_remaps_by_place_and_moves_instructions_to_the_new_crossings() 
     assert_eq!(tt_place(&s, t[1].target), (200.0, 300.0), "the intersection becomes the crossing's node");
     assert_eq!(tt_place(&s, t[2].target), (200.0, 700.0));
     assert_eq!(out["hintUpkeep"]["moved"], json!(2), "{out}");
+}
+
+/// Where the TrueType instructions of glyph `I` on `layer` are; `None` for one that is not on a node.
+fn tt_places(s: &Session, layer: &str) -> Vec<Option<(f64, f64)>> {
+    let layer = s.font().unwrap().glyph("I").unwrap().layer(layer).unwrap().clone();
+    let place = |t: TtInstruction| match t.target {
+        TtPoint::Node(r) => r.check(&layer).ok().map(|n| (n.x, n.y)),
+        _ => None,
+    };
+    tt_instructions(&layer).unwrap().into_iter().map(|(_, t)| place(t)).collect()
+}
+
+/// Glyph `I` with `paths` on master `m01`, and with `wider` and the same instructions on master `m02`.
+fn two_masters(paths: Vec<Path>, wider: Vec<Path>, targets: &[TtPoint]) -> Session {
+    let snap = |target: &TtPoint| TtInstruction::new(TtKind::Snap { zone: ZoneRef::Auto }, Direction::Vertical, *target);
+    let mut s = session(paths, &[], &targets.iter().map(snap).collect::<Vec<_>>());
+    s.edit("second master", |font| {
+        font.axes.edit().push(Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() });
+        let (light, bold) = (font.axes.at([0.0]), font.axes.at([100.0]));
+        let mut second = font.default_master()?.clone();
+        (second.id, second.name, second.location) = ("m02".into(), "Bold".into(), bold);
+        let masters = Arc::make_mut(&mut font.masters);
+        masters[0].location = light;
+        masters.push(second);
+        let mut g = font.glyph_mut("I")?;
+        let mut layer = g.layer_mut("m01").unwrap().clone();
+        (layer.id, layer.master) = ("m02".into(), "m02".into());
+        layer.shapes = wider.into_iter().map(Shape::Path).collect();
+        g.layers.push(layer);
+        Ok(())
+    })
+    .unwrap();
+    s
+}
+
+/// A step that moves the hints stored as positions leaves the references to nodes to the upkeep.
+#[test]
+fn a_batch_that_moves_stored_hints_and_merges_paths_keeps_the_references() {
+    let bar = Path::new(true, vec![line(150.0, 300.0), line(300.0, 300.0), line(300.0, 400.0), line(150.0, 400.0)]);
+    let snap = |target| TtInstruction::new(TtKind::Snap { zone: ZoneRef::Auto }, Direction::Vertical, target);
+    let mut s = session(
+        vec![Path::rect(100.0, 0.0, 200.0, 700.0), bar],
+        &[PsHint::stem(false, Edge::Value(100.0), Edge::Value(200.0))],
+        &[snap(tt_node(0, 2)), snap(tt_node(1, 1))],
+    );
+    let steps = json!([
+        {"command": "path.removeOverlap", "params": {"glyph": "I"}},
+        {"command": "spacing.setLeftSidebearing", "params": {"glyphs": ["I"], "value": 110}},
+    ]);
+    let out = run_undoable(&mut s, "command.batch", json!({"steps": steps}));
+    assert_eq!(layer(&s).shapes.len(), 1);
+    assert_eq!(ps(&s)[0].edges(&layer(&s)).unwrap(), (110.0, 210.0), "the stored stem");
+    assert_eq!(tt_places(&s, "m01"), [Some((210.0, 700.0)), Some((310.0, 300.0))], "{out}");
+}
+
+/// The references follow each step of a batch or a macro by itself: one step adds nodes and another moves the outline, so that
+/// no node is where it was, with a hint stored as a position (which the move changes) and without one.
+#[test]
+fn references_follow_each_step_of_a_batch() {
+    let step = |id: &str, params: Value| json!({"command": id, "params": params});
+    // The first adds (150, 700) before the node at (100, 700), the second (150, 0) before the one at (200, 0).
+    let top = || step("path.insertNode", json!({"glyph": "I", "segment": [0, 3]}));
+    let foot = || step("path.insertNode", json!({"glyph": "I", "segment": [0, 1]}));
+    let shift = || step("spacing.setLeftSidebearing", json!({"glyphs": ["I"], "value": 110}));
+    let batch = |steps: Vec<Value>| json!({"steps": steps});
+    let table = [
+        ("nodes, then the move", batch(vec![top(), shift()])),
+        ("the move, then nodes", batch(vec![shift(), top()])),
+        ("nodes on both sides of the move", batch(vec![top(), shift(), foot()])),
+        ("a batch in a batch", batch(vec![step("command.batch", batch(vec![top(), shift()])), foot()])),
+        ("for all masters", json!({"steps": [top(), shift(), foot()], "everyMaster": true})),
+    ];
+    let places = [Some((210.0, 0.0)), Some((110.0, 700.0))];
+    for stored in [false, true] {
+        let ps_hint = PsHint::stem(false, Edge::Value(100.0), Edge::Value(200.0));
+        let snap = |n: usize| TtInstruction::new(TtKind::Snap { zone: ZoneRef::Auto }, Direction::Vertical, tt_node(0, n));
+        let start =
+            || session(vec![Path::rect(100.0, 0.0, 200.0, 700.0)], if stored { std::slice::from_ref(&ps_hint) } else { &[] }, &[snap(1), snap(3)]);
+        for (what, steps) in &table {
+            let mut s = start();
+            let out = run_undoable(&mut s, "command.batch", steps.clone());
+            assert_eq!(tt_places(&s, "m01"), places, "{what}, stored {stored}: {out}");
+            assert!(out.get("hintUpkeep").is_none(), "{what}, stored {stored}: {out}");
+            if stored {
+                assert_eq!(ps(&s)[0].edges(&layer(&s)).unwrap(), (110.0, 210.0), "{what}: the stored stem");
+            }
+        }
+        let mut s = start();
+        let steps = [top(), shift()];
+        let macro_of = json!({"format": "glyphcraft.macro", "version": 1, "title": "Both", "description": "", "steps": steps});
+        let out = run_undoable(&mut s, "script.run", json!({"macro": macro_of}));
+        assert_eq!(tt_places(&s, "m01"), places, "a macro, stored {stored}: {out}");
+    }
+}
+
+/// What a step removed is reported, whatever the steps after it do.
+#[test]
+fn a_batch_reports_what_each_step_removed() {
+    let mut s = stem();
+    // The same outline again: at the end every node is back where it was.
+    let nodes = json!([{"x": 100, "y": 0}, {"x": 200, "y": 0}, {"x": 200, "y": 700}, {"x": 100, "y": 700}]);
+    let steps = json!([
+        {"command": "edit.delete", "params": {"glyph": "I", "shapes": [0]}},
+        {"command": "path.addPath", "params": {"glyph": "I", "nodes": nodes, "closed": true}},
+    ]);
+    let out = run_undoable(&mut s, "command.batch", json!({"steps": steps}));
+    assert_eq!(layer(&s).shapes.len(), 1);
+    assert_eq!(out["hintUpkeep"]["removed"].as_array().map(Vec::len), Some(1), "{out}");
+    assert!(tt(&s).is_empty(), "{out}");
+}
+
+/// The commands Add Variation runs on the copy are followed one by one too, although the font before it has no such layer.
+#[test]
+fn references_follow_the_commands_of_a_new_variation() {
+    let snap = TtInstruction::new(TtKind::Snap { zone: ZoneRef::Auto }, Direction::Vertical, tt_node(0, 3));
+    let mut s = session(vec![Path::rect(100.0, 0.0, 200.0, 700.0)], &[], &[snap]);
+    let commands = json!([
+        {"command": "path.insertNode", "params": {"glyph": "I", "layer": "$master", "segment": [0, 3]}},
+        {"command": "path.insertNode", "params": {"glyph": "I", "layer": "$master", "segment": [0, 1]}},
+    ]);
+    let out = run_undoable(&mut s, "font.addVariation", json!({"axis": {"tag": "wdth", "name": "Width"}, "location": 75, "commands": commands}));
+    let id = out["master"]["id"].as_str().unwrap().to_string();
+    let Shape::Path(path) = s.font().unwrap().glyph("I").unwrap().layer(&id).unwrap().shapes[0].clone() else { panic!("no path") };
+    assert_eq!(path.nodes.len(), 6);
+    assert_eq!(tt_places(&s, &id), [Some((100.0, 700.0))], "{out}");
+    assert_eq!(tt_places(&s, "m01"), [Some((100.0, 700.0))], "{out}");
+}
+
+/// A drawing that is put in place of another brings its own hints and guides, which stay on its nodes although those of both
+/// read the same: nothing is followed from the drawing that went.
+#[test]
+fn a_drawing_put_back_keeps_its_own_references() {
+    let snap = TtInstruction::new(TtKind::Snap { zone: ZoneRef::Auto }, Direction::Vertical, tt_node(0, 1));
+    let other = Path::new(true, [(110.0, 0.0), (210.0, 0.0), (210.0, 700.0), (160.0, 700.0), (110.0, 700.0)].map(|(x, y)| line(x, y)).to_vec());
+    let mut guide = Guide { x: 100.0, angle: 90.0, ..Guide::default() };
+    guide_data::set_links(&mut guide, &[Link::local(0, 1)]).unwrap();
+    let start = || {
+        let mut s = session(vec![Path::rect(100.0, 0.0, 200.0, 700.0)], &[], std::slice::from_ref(&snap));
+        s.edit("the other drawing", |font| {
+            let mut g = font.glyph_mut("I")?;
+            g.layer_mut("m01").unwrap().info.guides = vec![guide.clone()];
+            let mut backup = g.layer_mut("m01").unwrap().clone();
+            (backup.id, backup.shapes) = ("kept".into(), vec![Shape::Path(other.clone())]);
+            let (shapes, info) = (backup.shapes.clone(), backup.info.clone());
+            let background = Background { shapes: shapes.clone(), hints: info.hints.clone(), guides: info.guides.clone(), ..Default::default() };
+            g.layer_mut("m01").unwrap().info.background = Some(background);
+            g.layers.push(backup);
+            drop(g);
+            let mut copied = font.glyph_mut("l")?;
+            let layer = copied.layer_mut("m01").unwrap();
+            (layer.shapes, layer.info) = (shapes, info);
+            Ok(())
+        })
+        .unwrap();
+        s
+    };
+    let links = |s: &Session| guide_data::links(&layer(s).info.guides[0]);
+    let add = json!({"command": "path.insertNode", "params": {"glyph": "I", "segment": [0, 3]}});
+    let copied = start().execute("edit.copy", &json!({"glyphs": ["l"]})).unwrap()["json"].clone();
+    for (id, params) in [
+        ("path.swapWithBackground", json!({"glyph": "I", "layer": "m01"})),
+        ("layers.useAsMaster", json!({"glyphs": ["I"], "layer": "kept"})),
+        ("edit.pasteSpecial", json!({"mode": "selected", "targets": ["I"], "json": copied})),
+    ] {
+        let mut s = start();
+        let out = run_undoable(&mut s, id, params.clone());
+        assert_eq!(tt_places(&s, "m01"), [Some((210.0, 0.0))], "{id}: {out}");
+        assert_eq!(links(&s), [Link::local(0, 1)], "{id}: {out}");
+        assert!(out.get("hintUpkeep").is_none(), "{id}: {out}");
+        let mut s = start();
+        let out = run_undoable(&mut s, "command.batch", json!({"steps": [add, {"command": id, "params": params}]}));
+        assert_eq!(tt_places(&s, "m01"), [Some((210.0, 0.0))], "{id} after another step: {out}");
+    }
+
+    let dir = std::env::temp_dir().join(format!("glyphcraft-engine-hints-put-back-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut s = session(vec![Path::rect(100.0, 0.0, 200.0, 700.0)], &[], &[snap]);
+    s.execute("file.saveAs", &json!({"path": dir.join("font.glyphcraft").to_string_lossy()})).unwrap();
+    for (id, params) in [
+        ("file.revertToSaved", json!({})),
+        ("file.revertGlyph", json!({"glyphs": ["I"]})),
+        ("file.revertGlyph", json!({"glyphs": ["I"], "layers": ["m01"]})),
+    ] {
+        s.execute("path.insertNode", &json!({"glyph": "I", "segment": [0, 3]})).unwrap();
+        s.execute("spacing.setLeftSidebearing", &json!({"glyphs": ["I"], "value": 110})).unwrap();
+        let out = run_undoable(&mut s, id, params.clone());
+        assert_eq!(tt_places(&s, "m01"), [Some((200.0, 0.0))], "{id} {params}: {out}");
+        assert!(out.get("hintUpkeep").is_none(), "{id} {params}: {out}");
+    }
+    // The deletion's report goes with the deletion.
+    let steps = json!([{"command": "edit.delete", "params": {"glyph": "I", "points": [[0, 1]]}}, {"command": "file.revertToSaved"}, add]);
+    let out = s.execute("command.batch", &json!({"steps": steps})).unwrap();
+    assert_eq!(tt_places(&s, "m01"), [Some((200.0, 0.0))], "{out}");
+    assert!(out.get("hintUpkeep").is_none(), "{out}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Every layer a move matches takes the hints stored as positions along, when all its paths move.
+#[test]
+fn a_matched_move_takes_the_stored_hints_of_each_layer_along() {
+    let edges = |s: &Session, id: &str| {
+        let l = s.font().unwrap().glyph("I").unwrap().layer(id).unwrap().clone();
+        ps_hints(&l).unwrap()[0].1.edges(&l).unwrap()
+    };
+    let off = |x: f64, y: f64| Node::new(x, y, NodeKind::OffCurve);
+    let dot = || Path::new(true, vec![off(0.0, 800.0), off(50.0, 850.0), off(0.0, 900.0), off(-50.0, 850.0)]);
+    // The dot reaches from x -37.5 to 37.5.
+    let whole = json!({"shapes": [0, 1]});
+    let stem_only = json!({"points": [[0, 0], [0, 1], [0, 2], [0, 3]]});
+    let table = [
+        ("selection.move", json!({"dx": 10, "dy": 0}), &whole, 10.0),
+        ("selection.setPosition", json!({"x": -27.5}), &whole, 10.0),
+        // The dot has no node on the curve, and stays.
+        ("selection.move", json!({"dx": 10, "dy": 0}), &stem_only, 0.0),
+    ];
+    for (id, by, what, moved) in table {
+        let mut s = two_masters(vec![Path::rect(100.0, 0.0, 200.0, 700.0), dot()], vec![Path::rect(100.0, 0.0, 220.0, 700.0), dot()], &[]);
+        s.edit("stored hints", |font| {
+            let mut g = font.glyph_mut("I")?;
+            for (id, right) in [("m01", 200.0), ("m02", 220.0)] {
+                set_ps_hints(g.layer_mut(id).unwrap(), &[PsHint::stem(false, Edge::Value(100.0), Edge::Value(right))]).unwrap();
+            }
+            Ok(())
+        })
+        .unwrap();
+        let mut params = json!({"glyph": "I", "layer": "m01", "matchLayers": true});
+        for more in [&by, what] {
+            params.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        }
+        s.execute(id, &params).unwrap();
+        assert_eq!(edges(&s, "m01"), (100.0 + moved, 200.0 + moved), "{params}");
+        assert_eq!(edges(&s, "m02"), (100.0 + moved, 220.0 + moved), "{params}");
+    }
+}
+
+/// Every command that combines paths moves the instructions as Remove Overlap does, run by itself and as a step for all masters.
+#[test]
+fn instructions_move_to_the_crossings_whatever_combined_the_paths() {
+    let bar = |right: f64| Path::new(true, vec![line(150.0, 300.0), line(right, 300.0), line(right, 400.0), line(150.0, 400.0)]);
+    let crossed = |stem: f64, right: f64| vec![Path::rect(100.0, 0.0, stem, 700.0), bar(right)];
+    // The edge that ends at (100, 0) goes on to (110, 0), and the one up from (100, -10) crosses it.
+    let open = |x: f64| vec![Path::new(true, vec![line(0.0, 0.0), line(x + 10.0, 0.0), line(x, -10.0), line(x, 100.0), line(0.0, 100.0)])];
+    let crossing = TtPoint::Intersection { a: NodeRef::new(0, 2), b: NodeRef::new(1, 1) };
+    // The command, what is instructed, and where that is afterwards on both masters. The bar's nodes 0 and 1 are its left and
+    // right end: the stem covers the one, and the other goes with the bar.
+    let (thin, bold) = ((200.0, 300.0), (220.0, 300.0));
+    let both = |target: TtPoint| (crossed(200.0, 300.0), crossed(220.0, 320.0), vec![target, crossing], vec![thin, thin], vec![bold, bold]);
+    let corner = (open(100.0), open(120.0), vec![tt_node(0, 1), tt_node(0, 2)], vec![(100.0, 0.0); 2], vec![(120.0, 0.0); 2]);
+    let table = [
+        ("path.removeOverlap", both(tt_node(1, 0))),
+        ("path.removeOverlapForAllMasters", both(tt_node(1, 0))),
+        ("transform.booleanUnion", both(tt_node(1, 0))),
+        ("transform.booleanSubtract", both(tt_node(1, 1))),
+        ("transform.booleanIntersect", both(tt_node(1, 1))),
+        ("transform.booleanExclude", both(crossing)),
+        ("path.eraseOpenCorners", corner),
+    ];
+    for (id, (paths, wider, targets, on_first, on_second)) in table {
+        let on = |places: &[(f64, f64)]| places.iter().copied().map(Some).collect::<Vec<_>>();
+        let mut s = two_masters(paths, wider, &targets);
+        let before = s.doc().unwrap().font.clone();
+        let params = if id.ends_with("Masters") { json!({"glyph": "I"}) } else { json!({"glyph": "I", "layer": "m01"}) };
+        let out = run_undoable(&mut s, id, params.clone());
+        assert_eq!(tt_places(&s, "m01"), on(&on_first), "{id}: {out}");
+        assert_eq!(out["hintUpkeep"], json!({"removed": [], "unlinked": 0, "moved": if id.ends_with("Masters") { 4 } else { 2 }}), "{id}");
+
+        s.execute("edit.undo", &json!({})).unwrap();
+        assert!(Arc::ptr_eq(&s.doc().unwrap().font, &before), "{id}: undone");
+        let step = json!({"steps": [{"command": id, "params": params}], "everyMaster": true});
+        let out = run_undoable(&mut s, "command.batch", step);
+        assert_eq!(tt_places(&s, "m01"), on(&on_first), "{id} as a step: {out}");
+        assert_eq!(tt_places(&s, "m02"), on(&on_second), "{id} as a step, second master: {out}");
+    }
+}
+
+/// What a command says of a side it combined goes with a rename, and is gone when the layer is put back.
+#[test]
+fn only_a_side_that_was_combined_moves_its_instructions() {
+    use glyphcraft_engine::model::{LayerSide, Renamed};
+    let s = two_masters(
+        vec![Path::rect(100.0, 0.0, 200.0, 700.0), Path::rect(150.0, 300.0, 300.0, 400.0)],
+        vec![Path::rect(100.0, 0.0, 220.0, 700.0), Path::rect(150.0, 300.0, 320.0, 400.0)],
+        &[tt_node(1, 0)],
+    );
+    let before = s.font().unwrap().clone();
+    let mut after = before.clone();
+    {
+        let mut g = after.glyph_mut("I").unwrap();
+        for (layer, stem, right) in [("m01", 200.0, 300.0), ("m02", 220.0, 320.0)] {
+            let outline = [(100.0, 0.0), (stem, 0.0), (stem, 300.0), (right, 300.0), (right, 400.0), (stem, 400.0), (stem, 700.0), (100.0, 700.0)];
+            g.layer_mut(layer).unwrap().shapes = vec![Shape::Path(Path::new(true, outline.map(|(x, y)| line(x, y)).to_vec()))];
+        }
+    }
+    let moved = |says: &glyphcraft_hinting::Renumbered| {
+        let (_, report) = glyphcraft_hinting::remap_after_edit(&before, after.clone(), says).unwrap();
+        (report.moved, report.removed.len())
+    };
+    let mut says = glyphcraft_hinting::Renumbered::default();
+    assert_eq!(moved(&says), (0, 2));
+    says.insert_merged("H", "m01", LayerSide::Foreground);
+    says.insert_merged("I", "m02", LayerSide::Background);
+    assert_eq!(moved(&says), (0, 2), "another glyph and another side");
+    says.rename_sides(&[Renamed { from: "H".into(), to: "I".into() }]);
+    assert_eq!(moved(&says), (1, 1));
+    says.forget("I", "m01");
+    assert_eq!(moved(&says), (0, 2), "the layer is as it was again");
 }
 
 #[test]
@@ -395,7 +700,7 @@ fn read_tree(dir: &std::path::Path, root: &std::path::Path, out: &mut glyphcraft
 #[ignore = "speed measure"]
 fn upkeep_per_edit_on_inter() {
     use glyphcraft_engine::model::Font;
-    use glyphcraft_hinting::{RemapMode, remap_after_edit};
+    use glyphcraft_hinting::remap_after_edit;
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../corpus/inter/src/Inter-Roman.glyphspackage");
     if !dir.is_dir() {
         return;
@@ -436,7 +741,7 @@ fn upkeep_per_edit_on_inter() {
         for _ in 0..EDITS {
             let next = after.clone();
             let t = std::time::Instant::now();
-            let (out, _) = remap_after_edit(&before, next, RemapMode::Edit, &Default::default()).unwrap();
+            let (out, _) = remap_after_edit(&before, next, &Default::default()).unwrap();
             total += t.elapsed();
             changed = !out.glyph("n").is_some_and(|g| Arc::ptr_eq(g, after.glyph("n").unwrap()));
         }

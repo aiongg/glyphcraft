@@ -263,6 +263,17 @@ is listed under Open questions and cross-referenced as (Q-n).
   sidebearing. (`components.autoAlignMetricsOffsetKeys`)
 - **AM-5** A single-component composite takes its metrics from that one component (stated through
   the examples Alpha/A/A-cy and nine from a flipped six). (`components.autoAlignSingleComponent`)
+- **AM-6** On a layer where some components are aligned and some are placed by hand (measured on public
+  sources, not stated by the handbook; `components.autoAlignMixed`):
+  - The aligned bases stand side by side from the left edge, and the end of that row is the width. A
+    component placed by hand adds nothing to it, and a base placed by hand ends the row: a later base
+    stays where it is.
+  - Beside a component placed by hand, a base with alignment 0 is not in the row. Only one with 1
+    (forced) or 3 (horizontal) is.
+  - When the first component is not in the row, the width is the designer's: no edit of a base changes
+    it, it can be typed, and metrics keys apply. A key such as `=+20` is then a number and no offset
+    (`metricsKey.constant`).
+  - Aligned marks follow their anchors in every case, also on a base placed by hand.
 
 ### 5.3 Anchor pairing and component placement (AP)
 
@@ -300,7 +311,7 @@ Shape order is the order components were added; it is the only ordering the rule
   is as wide as from the leftmost to the rightmost advance box of its bases. One that joins towards the
   left, as in a right-to-left ligature, is moved right with its marks, so that it starts at 0 (or where
   the bases before it end) plus the left offset; components that are not aligned stay where they are,
-  and so does a chain whose first base is not aligned (ours).
+  and so does a chain whose first base is not in the row of AM-6 (ours).
   (`components.exitEntryAnchorsConnectBases`) (Q-6)
 - **AP-9** Anchors named `top` and `bottom` of a component's glyph propagate to the composite: the
   composite behaves as if it had those anchors, for further composition and for mark attachment.
@@ -744,7 +755,8 @@ Alignment and anchors
 - **Q-9** Vertical placement of a base. **Answered (ours, corpus):** offset (0, 0) for the first
   base, its scale, slant and rotation kept (`components.autoAlignBaseThenMarks`).
 - **Q-10** Where alignment is stored. **Answered (format):** per component, as `alignment`: −1 off,
-  0 decided by the layer (AA-1, AA-2), 1 forced, 3 horizontal only. Enable stores 0 or 1 (ours,
+  0 decided by the layer (AA-1, AA-2), 1 forced, 3 horizontal only. Enable stores 0, or 1 beside a
+  path or a component that stays placed by hand (ours,
   `component.enableAutomaticAlignment`). Corpus: 7,097 components with 1, 6,041 with −1, none with 3.
 - **Q-11** Positions after a path is added. **Answered (format, handbook):** they stay as stored;
   the file always holds placed positions (`components.pathOnLayerDisablesAutoAlign`).
@@ -848,11 +860,11 @@ Pixel tool
 
 Export
 
-- **Q-38** How overlap is tested for keeping TrueType components. **Answered (oracle):** neither
-  oracle tests overlap; both keep every component that is not mixed with contours, not out of the
-  F2Dot14 range and not different between masters, transformed and nested ones included. GlyphCraft
-  does the same since M2 and M3, and keeps that default (the owner's answer to
-  `docs/plans/M6.md` § 7, question 5), which departs from what the texts of Keep Overlapping
-  Components and Keep Transformed Components imply (`docs/spec/40-compile.md` § 4a).
+- **Q-38** How overlap is tested for keeping TrueType components. **Ours:** two components overlap
+  when they share more than one square unit, each drawn in full (`compile.overlappingComponents`,
+  `docs/spec/40-compile.md` § 3.8). Neither oracle tests overlap; both keep every component that is
+  not mixed with contours, not out of the F2Dot14 range and not different between masters,
+  transformed and nested ones included. GlyphCraft keeps the same ones but for those that overlap
+  under Remove Overlap. What the handbook says of the other cases differs (§ 4a there).
 - **Q-39** Composites referencing a non-exporting glyph. **Answered (oracle, M2):** that component
   is inlined with its transform composed (`export.underscoreGlyphsOmitted`).

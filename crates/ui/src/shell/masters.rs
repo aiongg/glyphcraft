@@ -284,8 +284,13 @@ fn select_layer(app: &mut GlyphCraftApp, params: &Value) -> Result<(), String> {
             }
         }
         Some(Extend::Toggle) => {
-            if next.selection.is_empty() {
-                next.selection.extend(model::shown_rows(&mut app.session, &app.view).and_then(|(_, active)| active));
+            // As the panel shows it: a row the filters hide is not selected.
+            if let Some((rows, active)) = model::shown_rows(&mut app.session, &app.view) {
+                let shown = |id: &String| rows.iter().any(|r| r.id == *id);
+                next.selection.retain(shown);
+                if next.selection.is_empty() {
+                    next.selection.extend(active.filter(shown));
+                }
             }
             match next.selection.iter().position(|l| *l == layer) {
                 Some(at) => {

@@ -17,6 +17,7 @@ use glyphcraft_engine::model::{Features, Snippet, StyleId};
 use serde_json::{Map, Value, json};
 
 use super::commands::{Module, UiCommand};
+use super::feature_work::Reads;
 use super::picked::Picked;
 use crate::app::GlyphCraftApp;
 use crate::app::clipboard::PasteKind;
@@ -33,7 +34,7 @@ const COMMANDS: &[UiCommand] = &[
     },
     UiCommand {
         id: "font.info.exports.select",
-        label: "Select Exports",
+        label: "Select Instances",
         menu: &[],
         shortcut: None,
         params: "{instances: [index]} select entries of the Exports tab's list; the fields at the right edit every selected entry. An empty list selects the first entry",
@@ -281,8 +282,8 @@ pub struct ExpandedView {
     pub query: String,
 }
 
-/// What an expansion reads: the document's id and revision, the build, and whether with the generated features.
-pub type ExpandKey = (u64, u64, ExpandTarget, bool);
+/// What an expansion reads: the document's id, its state, the build, and whether with the generated features.
+pub type ExpandKey = (u64, Reads, ExpandTarget, bool);
 
 /// What `font.features.expandCode` gave.
 #[derive(Clone, Debug, PartialEq)]
@@ -418,9 +419,9 @@ pub struct ExportedNames {
 /// What the compile of one instance's code found in its feature-code parameters.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct InstanceProblems {
-    /// The document, its revision and the instance's index the compile read.
+    /// The document, its state and the instance's index the compile read.
     pub doc: u64,
-    pub revision: u64,
+    pub reads: Reads,
     pub instance: usize,
     pub params: Vec<ParamProblem>,
 }

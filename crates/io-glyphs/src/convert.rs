@@ -9,34 +9,50 @@
 //!
 //! An instance's weight and width classes are names in version 2 (`weightClass = Bold`) and numbers
 //! from version 3 on (`700`); [`convert`] rewrites those the format documents name.
+//!
+//! A reader keeps a value it did read beside the field too, when the file spells it in a way the
+//! writer would not (version 2's `active = 0`, `unicode = 41`, a transform with other spacing).
+//! Another version would take that spelling for a key of its own or for something else, so
+//! [`convert`] takes it out and the field alone is written.
+//!
+//! What the reader kept without reading it cannot be rewritten: [`convert`] names each such value.
 
 use std::sync::Arc;
 
 use crate::shape::MASK_MODE;
-use glyphcraft_model::{Family, Font, Hint, Image, Layer, Shape, ShapeAttrs, StyleClass};
+use crate::shape_places;
+use glyphcraft_model::{Anchor, Extra, Family, Font, Glyph, Hint, Image, Layer, Shape, ShapeAttrs, StyleClass};
 use glyphcraft_plist::{Array, Dict, Number, Str, Value};
 
 /// Version 2's weight classes with the numbers of later versions (`GlyphsFileFormatv2.md`; the
 /// numbers are glyphsLib's `WEIGHT_CODES`, Apache-2.0). The first name of a number is written.
-const WEIGHTS: [(&str, f64); 9] = [
+/// Names are read by their letters and digits alone, in either case ([`class_name`]).
+const WEIGHTS: [(&str, f64); 15] = [
     ("Thin", 100.0),
+    ("Hairline", 100.0),
     ("ExtraLight", 200.0),
+    ("UltraLight", 200.0),
     ("Light", 300.0),
     ("Regular", 400.0),
+    ("Normal", 400.0),
     ("Medium", 500.0),
     ("SemiBold", 600.0),
+    ("DemiBold", 600.0),
     ("Bold", 700.0),
     ("ExtraBold", 800.0),
+    ("UltraBold", 800.0),
     ("Black", 900.0),
+    ("Heavy", 900.0),
 ];
 /// Version 2's width classes, as [`WEIGHTS`].
-const WIDTHS: [(&str, f64); 10] = [
+const WIDTHS: [(&str, f64); 11] = [
     ("Ultra Condensed", 1.0),
     ("Extra Condensed", 2.0),
     ("Condensed", 3.0),
     ("SemiCondensed", 4.0),
     ("Medium (normal)", 5.0),
     ("Medium", 5.0),
+    ("Normal", 5.0),
     ("Semi Expanded", 6.0),
     ("Expanded", 7.0),
     ("Extra Expanded", 8.0),
@@ -44,41 +60,121 @@ const WIDTHS: [(&str, f64); 10] = [
 ];
 
 /// Prepares `font`, read from a file of format version `from`, for writing in the version its
-/// `source.glyphs_version` names (3 when it names none). Returns one line per kind of value left
-/// out, for the loss report.
+/// `source.glyphs_version` names (3 when it names none). Returns the lines for the loss report: one
+/// for each value the file had that no field holds, and one per kind of value left out.
 pub fn convert(font: &mut Font, from: u32) -> Vec<String> {
     let to = font.source.glyphs_version.unwrap_or(3);
     if from == to {
         return Vec::new();
     }
-    let mut out = Vec::new();
+    let mut out = crate::unread::not_read(font, from, to);
+    if from >= 4 && font.instances.iter().any(|i| has_entry(&i.extra, |key, _| key == "name")) {
+        // It says that a version 4 file has the name under this key and not among the properties.
+        for i in Arc::make_mut(&mut font.instances) {
+            drop_entries(&mut i.extra, |key, _| key == "name");
+        }
+    }
     if (from == 2) != (to == 2) {
         out.extend(convert_classes(font, to));
+        drop_spellings(font, from);
+        out.extend(crate::lenient::convert_unset(font, to));
     }
     let rule = Rule { hints: (from == 2) != (to == 2), raw: from == 2 || to == 2 || from > to, to };
-    let (mut hints, mut shapes) = (0usize, 0usize);
+    let mut hints = 0usize;
     for i in 0..font.glyphs.len() {
         if !font.glyphs.as_arcs().get(i).is_some_and(|g| g.layers.iter().any(|l| rule.touches(l))) {
             continue;
         }
         let Some(mut g) = font.glyphs.get_mut_at(i) else { continue };
         for l in g.layers.iter_mut() {
-            let (h, s) = rule.apply(l);
-            hints += h;
-            shapes += s;
+            hints += rule.hints_of(l);
         }
     }
+    let gone = if rule.raw { shape_places::arrange(font, |shapes| shape_places::without(shapes, is_raw)) } else { shape_places::Gone::default() };
     if hints > 0 {
         out.push(format!("hints that version {to} has no form for, kept from the version {from} file ({hints})"));
     }
-    if shapes > 0 {
-        out.push(format!("shapes kept as the version {from} file wrote them, which version {to} cannot read ({shapes})"));
+    if gone.shapes > 0 {
+        out.push(format!("shapes kept as the version {from} file wrote them, which version {to} cannot read ({})", gone.shapes));
     }
+    out.extend(gone.lines());
     out
 }
 
+/// Takes out the spellings of version `from` kept beside the fields they were read into, whether or
+/// not the field still has that value.
+fn drop_spellings(font: &mut Font, from: u32) {
+    let v2 = from == 2;
+    if v2 {
+        // A master's name stays beside the field where its name parts give the same one.
+        // A slot without an axis is in no field, and stays.
+        let axes = font.axes.len();
+        let slot = |keys: &[&str], key: &str, v: &Value| v.as_num().is_some() && keys.iter().take(axes).any(|k| *k == key);
+        for m in Arc::make_mut(&mut font.masters) {
+            drop_entries(&mut m.extra, |key, v| {
+                (key == "name" && v.as_str().is_some_and(crate::usable_name)) || slot(&crate::v2::MASTER_SLOTS, key, v)
+            });
+        }
+        for i in Arc::make_mut(&mut font.instances) {
+            drop_entries(&mut i.extra, |key, v| matches!(key, "active" | "exports") || slot(&crate::v2::INSTANCE_SLOTS, key, v));
+        }
+    }
+    let unicode = |key: &str, v: &Value| key == "unicode" && reads_as_code_points(v, from);
+    // Version 2's keys of a component's transform and an anchor's position, as strings of numbers.
+    let numbers = |v: &Value, n: usize| v2 && v.as_str().is_some_and(|s| crate::v2::braced_numbers(s, n).is_some());
+    let transform = |key: &str, v: &Value| key == "transform" && numbers(v, 6);
+    let position = |key: &str, v: &Value| key == "position" && numbers(v, 2);
+    let in_side = |shapes: &[Shape], anchors: &[Anchor]| {
+        shapes.iter().any(|s| matches!(s, Shape::Component(c) if has_entry(&c.extra, transform)))
+            || anchors.iter().any(|a| has_entry(&a.extra, position))
+    };
+    let in_layer = |l: &Layer| in_side(&l.shapes, &l.anchors) || l.info.background.as_ref().is_some_and(|b| in_side(&b.shapes, &b.anchors));
+    let clean = |shapes: &mut [Shape], anchors: &mut [Anchor]| {
+        for s in shapes {
+            if let Shape::Component(c) = s {
+                drop_entries(&mut c.extra, transform);
+            }
+        }
+        for a in anchors {
+            drop_entries(&mut a.extra, position);
+        }
+    };
+    let in_glyph = |g: &Glyph| has_entry(&g.extra, unicode) || (v2 && g.layers.iter().any(in_layer));
+    for i in 0..font.glyphs.len() {
+        if !font.glyphs.as_arcs().get(i).is_some_and(|g| in_glyph(g)) {
+            continue;
+        }
+        let Some(mut g) = font.glyphs.get_mut_at(i) else { continue };
+        drop_entries(&mut g.extra, unicode);
+        for l in g.layers.iter_mut().filter(|l| in_layer(l)) {
+            clean(&mut l.shapes, &mut l.anchors);
+            if let Some(b) = l.info.background.as_mut() {
+                clean(&mut b.shapes, &mut b.anchors);
+            }
+        }
+    }
+}
+
+/// Whether a reader of version `from` takes `v` for a glyph's code points.
+pub(crate) fn reads_as_code_points(v: &Value, from: u32) -> bool {
+    let read = if from == 2 { crate::v2::hex_code_points } else { crate::code_points };
+    read(v).is_some()
+}
+
+/// Whether `extra` has a `.glyphs` entry that `is` says yes to.
+fn has_entry(extra: &Extra, is: impl Fn(&str, &Value) -> bool) -> bool {
+    extra.of(Family::Glyphs).any(|e| is(e.key.as_str(), &e.value))
+}
+
+/// Takes the `.glyphs` entries out that `is` says yes to.
+fn drop_entries(extra: &mut Extra, is: impl Fn(&str, &Value) -> bool) {
+    if has_entry(extra, &is) {
+        extra.retain(|e| e.family != Family::Glyphs || !is(e.key.as_str(), &e.value));
+    }
+}
+
 /// Rewrites the instances' weight and width classes for version `to`. A class without a form
-/// there stays as it is; one line for each such number in version 2, which has only names.
+/// there stays as it is, with a line for it.
 fn convert_classes(font: &mut Font, to: u32) -> Vec<String> {
     let mut lost = Vec::new();
     for i in Arc::make_mut(&mut font.instances) {
@@ -91,9 +187,12 @@ fn convert_classes(font: &mut Font, to: u32) -> Vec<String> {
                         continue;
                     }
                 },
-                Some(StyleClass::Name(name)) if to != 2 => match table.iter().find(|(k, _)| k == name) {
-                    Some((_, v)) => StyleClass::Number(*v),
-                    None => continue,
+                Some(StyleClass::Name(name)) if to != 2 => match class_number(name, table) {
+                    Some(n) => StyleClass::Number(n),
+                    None => {
+                        lost.push(format!("instance `{}`: {what} class `{name}`, which has no number in version {to} (written as the name)", i.name));
+                        continue;
+                    }
                 },
                 _ => continue,
             };
@@ -101,6 +200,18 @@ fn convert_classes(font: &mut Font, to: u32) -> Vec<String> {
         }
     }
     lost
+}
+
+/// The number of a class version 2 names, or states as a number in text.
+fn class_number(name: &str, table: &[(&str, f64)]) -> Option<f64> {
+    let wanted = class_name(name);
+    let named = table.iter().find(|(known, _)| class_name(known) == wanted).map(|(_, n)| *n);
+    named.or_else(|| name.trim().parse::<u16>().ok().map(f64::from))
+}
+
+/// A class name as it is compared: sources differ in spaces and capitals (`Semi Bold`, `semibold`).
+fn class_name(name: &str) -> String {
+    name.chars().filter(char::is_ascii_alphanumeric).map(|c| c.to_ascii_lowercase()).collect()
 }
 
 /// Keeps what each mask does when a document of version `from` is written as version `to`.
@@ -202,16 +313,20 @@ pub fn images_to_layer_images(font: &mut Font) -> Vec<String> {
         }
         let Some(mut g) = font.glyphs.get_mut_at(i) else { continue };
         for l in g.layers.iter_mut() {
-            let (m, d) = take_image_shapes(&mut l.shapes, &mut l.info.image);
+            let (m, d) = image_of_shapes(&l.shapes, &mut l.info.image);
             moved += m;
             dropped += d;
             if let Some(b) = l.info.background.as_mut() {
-                let (m, d) = take_image_shapes(&mut b.shapes, &mut b.image);
+                let (m, d) = image_of_shapes(&b.shapes, &mut b.image);
                 moved += m;
                 dropped += d;
             }
         }
     }
+    if moved + dropped == 0 {
+        return Vec::new();
+    }
+    let gone = shape_places::arrange(font, |shapes| shape_places::without(shapes, |s| matches!(s, Shape::Image(_))));
     let mut out = Vec::new();
     if moved > 0 {
         out.push(format!("images among the shapes, written as the layer image, which reads back as a layer image and not as a shape ({moved})"));
@@ -219,6 +334,7 @@ pub fn images_to_layer_images(font: &mut Font) -> Vec<String> {
     if dropped > 0 {
         out.push(format!("images among the shapes beyond the one the layer image holds, left out ({dropped})"));
     }
+    out.extend(gone.lines());
     out
 }
 
@@ -227,23 +343,19 @@ fn has_image_shape(l: &Layer) -> bool {
     l.shapes.iter().chain(bg.into_iter().flat_map(|b| b.shapes.iter())).any(|s| matches!(s, Shape::Image(_)))
 }
 
-/// Takes the image shapes out of `shapes`: the first goes into `slot` when it is empty; how many
-/// went there and how many were left out.
-fn take_image_shapes(shapes: &mut Vec<Shape>, slot: &mut Option<Image>) -> (usize, usize) {
-    let (mut moved, mut dropped) = (0, 0);
-    let mut kept = Vec::with_capacity(shapes.len());
-    for s in std::mem::take(shapes) {
-        match s {
-            Shape::Image(i) if slot.is_none() => {
-                *slot = Some(*i);
-                moved += 1;
-            }
-            Shape::Image(_) => dropped += 1,
-            other => kept.push(other),
-        }
-    }
-    *shapes = kept;
-    (moved, dropped)
+/// Puts the first image shape into `slot` when that is empty; how many go there and how many are
+/// left out.
+fn image_of_shapes(shapes: &[Shape], slot: &mut Option<Image>) -> (usize, usize) {
+    let mut images = shapes.iter().filter_map(|s| if let Shape::Image(i) = s { Some(i) } else { None });
+    let moved = if slot.is_none()
+        && let Some(first) = images.next()
+    {
+        *slot = Some((**first).clone());
+        1
+    } else {
+        0
+    };
+    (moved, images.count())
 }
 
 struct Rule {
@@ -257,31 +369,14 @@ struct Rule {
 impl Rule {
     fn touches(&self, l: &Layer) -> bool {
         let bg = l.info.background.as_ref();
-        let hints = l.info.hints.iter().chain(bg.into_iter().flat_map(|b| b.hints.iter()));
-        let shapes = l.shapes.iter().chain(bg.into_iter().flat_map(|b| b.shapes.iter()));
-        (self.hints && hints.into_iter().any(|h| h.family == Family::Glyphs)) || (self.raw && shapes.into_iter().any(is_raw))
+        let mut hints = l.info.hints.iter().chain(bg.into_iter().flat_map(|b| b.hints.iter()));
+        self.hints && hints.any(|h| h.family == Family::Glyphs)
     }
 
-    /// Converts the layer's hints and drops its raw shapes; how many of each it left out.
-    fn apply(&self, l: &mut Layer) -> (usize, usize) {
-        let (mut hints, mut shapes) = (0, 0);
-        if self.hints {
-            hints += self.hints_in(&mut l.info.hints);
-            if let Some(b) = l.info.background.as_mut() {
-                hints += self.hints_in(&mut b.hints);
-            }
-        }
-        if self.raw {
-            let before = l.shapes.len();
-            l.shapes.retain(|s| !is_raw(s));
-            shapes += before - l.shapes.len();
-            if let Some(b) = l.info.background.as_mut() {
-                let before = b.shapes.len();
-                b.shapes.retain(|s| !is_raw(s));
-                shapes += before - b.shapes.len();
-            }
-        }
-        (hints, shapes)
+    /// Converts the hints of the layer and its background; how many have no form and were left out.
+    fn hints_of(&self, l: &mut Layer) -> usize {
+        let hints = self.hints_in(&mut l.info.hints);
+        hints.saturating_add(l.info.background.as_mut().map_or(0, |b| self.hints_in(&mut b.hints)))
     }
 
     /// A hint in the version's form. Its `settings`, a dictionary in every version, stay as they are.

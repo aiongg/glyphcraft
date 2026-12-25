@@ -223,8 +223,8 @@ pub fn reply(model: &FeaturesModel) -> Value {
 }
 
 /// The identity of the document's last feature compile: a new compile gives a new one.
-pub fn compile_stamp(session: &Session) -> Option<(u64, u64, bool)> {
-    session.feature_state().map(|s| (s.revision, s.source_hash, s.preview.is_some()))
+pub fn compile_stamp(session: &Session) -> Option<(u64, u64, u64, bool)> {
+    session.feature_state().map(|s| (s.revision, s.source_hash, s.includes, s.preview.is_some()))
 }
 
 /// The preview font a layout of `features` shapes with, when any feature is on and a compile made one.

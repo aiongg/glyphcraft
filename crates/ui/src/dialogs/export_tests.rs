@@ -365,8 +365,8 @@ fn the_profile_dialog_shows_the_compile_groups() {
 fn export_fonts_as_offers_the_fonts_and_next_to_each_source() {
     let mut app = drawn();
     let opened = form::open_command(&mut app, &json!({"dialog": "dialog.exportFontsAs"})).unwrap();
-    let title = app.session.doc().unwrap().title.clone();
-    assert_eq!(opened["params"]["fonts"], json!([title]));
+    let active = glyphcraft_engine::doc_ref::of(app.session.doc().unwrap().id);
+    assert_eq!(opened["params"]["fonts"], json!([active]));
     assert!(opened["params"].get("bySource").is_none(), "unticked, the export folder is the destination");
     call(&mut app, "ui.dialog.set", json!({"field": "bySource", "value": true}));
     let ticked = call(&mut app, "ui.dialog.inspect", json!({}));

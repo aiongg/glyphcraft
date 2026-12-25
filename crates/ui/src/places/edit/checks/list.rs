@@ -255,7 +255,10 @@ impl Checks {
         // In a list about one letter the buttons are about that letter alone. An entry of the ignored names no pair.
         let (one, pairs) = (self.here(), kind.about == About::Pairs);
         let letter = if one && !pairs { row.letters.first().copied() } else { None };
-        let mut icons = vec![HeadIcon::new("fix", Icon::Fix, words.fix.as_str()).off(self.fixable(row) == 0)];
+        let mut icons = Vec::new();
+        if self.fixable(row) > 0 {
+            icons.push(HeadIcon::new("fix", Icon::Fix, words.fix.as_str()));
+        }
         if !row.ignored() {
             // The engine keeps no ignore list for a check of the window.
             let own = kind.check == super::unattached::CHECK;
@@ -273,7 +276,7 @@ impl Checks {
         let label = self.label(kind, &t);
         let line = panel::Row::new(("fault", &key), &label).paint(size::icon(), &paint).quiet(&count).icons(icons);
         let line = line.on(selected).off(self.pending(row));
-        let (_, turn) = if row.ignored() {
+        let (response, turn) = if row.ignored() {
             ui.push_id(("checks.ignored", &key), |ui| {
                 ui.multiply_opacity(part::HIDDEN);
                 line.show(ui)
@@ -282,6 +285,9 @@ impl Checks {
         } else {
             line.show(ui)
         };
+        if let Some(why) = self.unfixed(row, words) {
+            response.on_hover_text(why);
+        }
         if selected && row.shown().any(|(_, letter)| !letter.dents.is_empty()) {
             self.dents(ui, cx, words, row, acts);
         } else if selected {

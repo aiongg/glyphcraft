@@ -6,6 +6,7 @@
 
 use serde_json::{Value, json};
 
+use super::Tongue;
 use crate::places::{PLACES, testing};
 use crate::testing::TestApp;
 
@@ -110,6 +111,18 @@ fn no_marks_of_direction_come_back_into_the_app() {
         }
     });
     assert_none(&mut t, &marks);
+}
+
+/// What a view draws through [`Tongue::of`] follows the setting, as the tables of `words!` do.
+#[test]
+fn the_views_speak_the_language_of_the_window() {
+    let mut t = testing::window();
+    for (language, shown) in [("en", "Undo"), ("pseudo", "⟦Undo⟧"), ("en", "Undo")] {
+        speak(&mut t, language);
+        let of_views = Tongue::of_ctx(&t.frames.ctx);
+        assert_eq!(of_views.name("Undo"), shown, "{language}");
+        assert_eq!(of_views.generation(), t.app.tongue.generation(), "{language}");
+    }
 }
 
 /// A person changes the language with a dialog open and a value half typed: the value stays, and the words around it change.

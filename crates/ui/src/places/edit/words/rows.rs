@@ -59,6 +59,8 @@ pub struct Dress<'a> {
 /// What the lines were made for.
 struct Of {
     font: Arc<Font>,
+    /// The files the feature code includes.
+    includes: u64,
     weight: WeightKey,
 }
 
@@ -167,10 +169,10 @@ impl Lines {
     fn shape(&mut self, cx: &mut PlaceCx<'_>, seen: &[Seen]) {
         let doc = Rc::clone(&cx.view.doc);
         let weight = cx.view.key();
-        let same = |of: &Of| Arc::ptr_eq(&of.font, &doc.font) && of.weight == weight;
+        let same = |of: &Of| Arc::ptr_eq(&of.font, &doc.font) && of.includes == doc.includes && of.weight == weight;
         if !self.of.as_ref().is_some_and(same) || self.kept.len() > KEPT {
             self.kept.clear();
-            self.of = Some(Of { font: Arc::clone(&doc.font), weight });
+            self.of = Some(Of { font: Arc::clone(&doc.font), includes: doc.includes, weight });
         }
         self.before.clear();
         let new: Vec<&Seen> = seen.iter().filter(|(_, spelled, _)| !self.kept.contains_key(spelled)).collect();

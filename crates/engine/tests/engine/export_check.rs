@@ -83,7 +83,7 @@ fn an_incompatible_instance_stops_a_static_export() {
             _ => json!({ "destination": out, "timestamp": 0 }),
         };
         let error = s.execute(command, &params).unwrap_err().to_string();
-        assert!(error.contains("`A`") && error.contains("not compatible"), "{command}: {error}");
+        assert!(error.contains("`A`") && error.contains("do not match"), "{command}: {error}");
         assert!(!out.exists(), "{command} wrote something");
     }
     let check = run(&mut s, "file.exportCheck", json!({}));
@@ -126,7 +126,7 @@ fn a_path_that_runs_the_other_way_round_is_the_first_warning_of_an_export() {
         let out = run(&mut s, command, params.clone());
         assert_eq!(told(&out), 1, "{command} {params}: {out}");
         let first = out["warnings"][0].as_str().unwrap();
-        assert!(first.starts_with("glyph `A` turns inside out between its drawings: shape 1 runs the other way round"), "{command}: {out}");
+        assert!(first.starts_with("glyph `A` turns inside out between its masters: shape 1 runs the other way round"), "{command}: {out}");
         assert!(out.get("ok").is_none_or(|ok| ok == &json!(true)), "{command} {params}: {out}");
     }
     run(&mut s, "audit.fix", json!({ "checks": [CHECK], "glyphs": ["A"], "safeOnly": false, "keepOriginal": "none" }));
@@ -179,7 +179,7 @@ fn a_path_that_folds_is_the_first_warning_of_an_export() {
     for (command, tab) in [("file.exportStatic", "otf"), ("file.exportVariable", "variable")] {
         let out = run(&mut s, command, json!({ "destination": dir.join(tab), "timestamp": 0 }));
         assert_eq!(folds(&out), 1, "{command}: {out}");
-        assert!(out["warnings"][0].as_str().unwrap().starts_with("glyph `A` folds between its drawings: shape 1 begins"), "{command}: {out}");
+        assert!(out["warnings"][0].as_str().unwrap().starts_with("glyph `A` folds between its masters: shape 1 begins"), "{command}: {out}");
         let check = run(&mut s, "file.exportCheck", json!({ "tab": tab }));
         assert_eq!((&check["ok"], folds(&check)), (&json!(true), 1), "{command}: {check}");
     }

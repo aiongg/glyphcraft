@@ -369,12 +369,12 @@ pub struct TtBox {
 /// The names of the TT stems that apply to `glyph` and suit Stem instructions of `direction`: a vertical Stem
 /// instruction measures a horizontal stem, and the other way round.
 pub fn stem_names_for(font: &Font, settings: &HintSettings, glyph: &str, direction: Direction) -> Vec<String> {
+    let names = settings.stem_references();
     settings
         .tt_stems_for(font, glyph)
         .into_iter()
-        .filter_map(|i| settings.tt_stems.get(i))
-        .filter(|st| st.horizontal == (direction == Direction::Vertical))
-        .map(|st| st.name.clone())
+        .filter(|&i| settings.tt_stems.get(i).is_some_and(|st| st.horizontal == (direction == Direction::Vertical)))
+        .filter_map(|i| names.get(i).cloned())
         .collect()
 }
 
@@ -389,7 +389,7 @@ pub fn stem_choices(font: &Font, glyph: &str, layer: &str, chosen: &std::collect
         return Vec::new();
     }
     let settings = HintSettings::for_master(font, &main_master(font)).ok();
-    let stem_name = |i: usize| settings.as_ref().and_then(|s| s.tt_stems.get(i)).map(|z| z.name.clone());
+    let stem_name = |i: usize| settings.as_ref().and_then(|s| s.stem_reference(i));
     let current = shared(selected.iter().filter_map(|t| match &t.kind {
         TtKind::Stem { stem: StemRef::Auto, .. } => Some(Choice::Auto),
         TtKind::Stem { stem: StemRef::NoStem, .. } => Some(Choice::None),
@@ -435,8 +435,8 @@ pub fn tt_box(cx: &mut ProjectCx<'_>) -> Option<TtBox> {
     let deltas = of(|k| matches!(k, TtKind::Delta { .. }));
     let rounded = of(|k| !matches!(k, TtKind::Delta { .. }));
     let settings = HintSettings::for_master(font, &main_master(font)).ok();
-    let zone_name = |i: usize| settings.as_ref().and_then(|s| s.tt_zones.get(i)).map_or_else(|| format!("{}", i + 1), |z| z.name.clone());
-    let stem_name = |i: usize| settings.as_ref().and_then(|s| s.tt_stems.get(i)).map_or_else(|| format!("{}", i + 1), |z| z.name.clone());
+    let zone_name = |i: usize| settings.as_ref().and_then(|s| s.zone_reference(i)).unwrap_or_else(|| format!("{}", i + 1));
+    let stem_name = |i: usize| settings.as_ref().and_then(|s| s.stem_reference(i)).unwrap_or_else(|| format!("{}", i + 1));
     let zone = shared(selected.iter().filter_map(|(_, t)| match &t.kind {
         TtKind::Snap { zone } => Some(match zone {
             ZoneRef::Auto => Choice::Auto,
@@ -458,7 +458,8 @@ pub fn tt_box(cx: &mut ProjectCx<'_>) -> Option<TtBox> {
     let direction_of = |pick: fn(&TtKind) -> bool| shared(selected.iter().filter(|(_, t)| pick(&t.kind)).map(|(_, t)| t.direction));
     let zones = match (&settings, direction_of(|k| matches!(k, TtKind::Snap { .. }))) {
         (Some(s), Some(Direction::Vertical)) => {
-            s.tt_zones_for(font, &target.glyph).into_iter().filter_map(|i| s.tt_zones.get(i)).map(|z| z.name.clone()).collect()
+            let names = s.zone_references();
+            s.tt_zones_for(font, &target.glyph).into_iter().filter_map(|i| names.get(i).cloned()).collect()
         }
         _ => Vec::new(),
     };

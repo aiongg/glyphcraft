@@ -62,7 +62,6 @@ impl Desk {
     }
 
     /// A desk no window looks at.
-    #[cfg(test)]
     pub fn alone() -> Desk {
         let shared = Shared { progress: Progress::default(), token: Token::new(), stopped: false };
         Desk { shared: Arc::new(Mutex::new(shared)), wake: None }
@@ -155,6 +154,11 @@ impl<R: Send + 'static> Running<R> {
         };
         scope.run(|| crate::jobs::spawn(&app.host, name, run));
         Some(Running { desk, landing })
+    }
+
+    /// Work that is over and made `made`.
+    pub fn over(made: R) -> Running<R> {
+        Running { desk: Desk::alone(), landing: Arc::new(Mutex::new(Some(Ok(made)))) }
     }
 
     /// Work that ends once the second part is called with what it made.

@@ -349,16 +349,19 @@ fn as_sorted_map(pairs: impl IntoIterator<Item = (f64, f64)>) -> Vec<(f64, f64)>
     out
 }
 
-/// [`as_sorted_map`] where the first of equal keys wins, for reading a map backwards.
-fn as_sorted_map_first(pairs: impl IntoIterator<Item = (f64, f64)>) -> Vec<(f64, f64)> {
-    let mut all: Vec<(f64, f64)> = pairs.into_iter().filter(|(k, v)| k.is_finite() && v.is_finite()).collect();
-    all.sort_by(|a, b| (a.0 + 0.0).total_cmp(&(b.0 + 0.0)));
-    let mut out: Vec<(f64, f64)> = Vec::with_capacity(all.len());
-    for (k, v) in all {
-        if out.last().is_none_or(|slot| slot.0 != k) {
-            out.push((k, v));
-        }
+/// `pairs` (`(user, design)`, sorted by user value) to be read backwards by [`piecewise_linear_map`]:
+/// `(design, user)`, sorted by design value. Every user value of a design value is kept, in the order
+/// of the map, so the values on each side of a flat piece run from its own end, and the first answers
+/// for that design value (fontTools' `AxisDescriptor.map_backward`, fontdrasil's `PiecewiseLinearMap::reverse`).
+/// That is the lowest user value where the design values rise with the user values, and the highest where they
+/// fall. fontTools takes the lowest there too, and so runs the values beside the flat piece from its far end.
+/// Pairs that are not finite are left out.
+fn read_backwards(pairs: &[(f64, f64)]) -> Vec<(f64, f64)> {
+    let mut out: Vec<(f64, f64)> = pairs.iter().map(|(u, d)| (*d, *u)).filter(|(d, u)| d.is_finite() && u.is_finite()).collect();
+    if out.first().zip(out.last()).is_some_and(|(first, last)| last.0 < first.0) {
+        out.reverse();
     }
+    out.sort_by(|a, b| (a.0 + 0.0).total_cmp(&(b.0 + 0.0)));
     out
 }
 
@@ -375,8 +378,7 @@ pub fn mapping_parameter(font: &Font, tag: &str) -> Option<Vec<(f64, f64)>> {
 pub struct Mapping {
     /// `(user, design)`, sorted by user value; never empty.
     pairs: Vec<(f64, f64)>,
-    /// `pairs` read backwards: `(design, user)`, sorted by design value, the first pair winning
-    /// where two share a design value.
+    /// `pairs` as [`read_backwards`] gives them.
     inverse: Vec<(f64, f64)>,
     pub default: f64,
     /// The instances state user values the map does not give back: it was not made from all of
@@ -387,7 +389,7 @@ pub struct Mapping {
 impl Mapping {
     /// The map of `pairs` (`(user, design)`, sorted by user value) with user default `default`.
     pub fn new(pairs: Vec<(f64, f64)>, default: f64) -> Mapping {
-        let inverse = as_sorted_map_first(pairs.iter().map(|(u, d)| (*d, *u)));
+        let inverse = read_backwards(&pairs);
         Mapping { pairs, inverse, default, unmapped: false }
     }
 
@@ -418,8 +420,21 @@ impl Mapping {
         piecewise_linear_map(user, &self.pairs)
     }
 
-    /// The user value of a design value (the map read backwards, the first pair winning where two
-    /// share a design value, as in fontc's and fontmake's variable fonts).
+    /// Whether the design values fall as the user values rise.
+    pub fn falls(&self) -> bool {
+        self.pairs.first().zip(self.pairs.last()).is_some_and(|(first, last)| last.1 < first.1)
+    }
+
+    /// The lowest and the highest user value of a design value: two where the map is flat there. Beyond the points they
+    /// go on away from the map, also where it falls ([`Mapping::to_user`] turns back there).
+    pub fn user_ends(&self, design: f64) -> (f64, f64) {
+        let user = if self.falls() { stated_user_value(self, design) } else { self.to_user(design) };
+        let there = self.pairs.iter().filter(|(_, d)| same(*d, design)).map(|(u, _)| *u);
+        there.fold((user, user), |(lowest, highest), u| (lowest.min(u), highest.max(u)))
+    }
+
+    /// The user value of a design value. Of several that share it, the lowest where the map rises, as in fontc's and
+    /// fontmake's variable fonts, and the highest where it falls ([`read_backwards`]).
     pub fn to_user(&self, design: f64) -> f64 {
         piecewise_linear_map(design, &self.inverse)
     }
@@ -444,7 +459,7 @@ fn fixed(v: f64) -> f64 {
 
 /// The user value `pairs` interpolates to at `design`, as `fvar` stores it.
 fn interpolated_user(pairs: &[(f64, f64)], design: f64) -> f64 {
-    fixed(piecewise_linear_map(design, &as_sorted_map(pairs.iter().map(|(u, d)| (*d, *u)))))
+    fixed(piecewise_linear_map(design, &read_backwards(pairs)))
 }
 
 /// The lowest and the highest of `values`.
@@ -554,7 +569,7 @@ pub fn mapping(font: &Font, i: usize) -> Mapping {
     let Some(axis) = font.axes.get(i) else { return Mapping::new(vec![(0.0, 0.0)], 0.0) };
     let regular = origin(font);
     let regular_design = regular.map_or(0.0, |m| m.location.design(&font.axes, i));
-    let reverse_default = |pairs: &[(f64, f64)]| piecewise_linear_map(regular_design, &as_sorted_map(pairs.iter().map(|(u, d)| (*d, *u))));
+    let reverse_default = |pairs: &[(f64, f64)]| piecewise_linear_map(regular_design, &read_backwards(pairs));
     let designs: Vec<f64> = font.masters.iter().map(|m| m.location.design(&font.axes, i)).collect();
     let mut unmapped = false;
     let (pairs, default) = if let Some(pairs) = mapping_parameter(font, &axis.tag).filter(|p| !p.is_empty()) {
@@ -654,7 +669,7 @@ fn with_default(font: &Font, i: usize, r: AxisRange) -> AxisRange {
     if (piecewise_linear_map(r.default, &map) - design).abs() <= SAME_PLACE {
         return r;
     }
-    let default = piecewise_linear_map(design, &as_sorted_map(map.iter().map(|(u, d)| (*d, *u))));
+    let default = piecewise_linear_map(design, &read_backwards(&map));
     if !default.is_finite() {
         return r;
     }
@@ -763,11 +778,18 @@ fn widened(font: &Font, before: &Font, i: usize) -> Option<(AxisRange, Vec<(f64,
         if wider.maximum > range.maximum && wider.maximum > last.0 {
             points.push((wider.maximum, last.1 - (wider.maximum - last.0)));
         }
+        // A full map takes no point, and an end without its point would lead to another place.
         if map.pairs.len() + points.len() > MAX_MAPPING_POINTS {
-            points.clear();
+            for (user, _) in points.drain(..) {
+                if user < range.minimum {
+                    wider.minimum = range.minimum;
+                } else {
+                    wider.maximum = range.maximum;
+                }
+            }
         }
     }
-    Some((wider, points))
+    (wider != range).then_some((wider, points))
 }
 
 /// Adds `points` (`(user, design)`) to the `Axis Mappings` of the axis tagged `tag`, which has some.
@@ -793,7 +815,8 @@ fn add_mapping_points(font: &mut Font, tag: &str, points: &[(f64, f64)]) {
 /// What was outside before the edit and still is where it was changes nothing, so a document that
 /// states a narrower range than its sources need keeps it until one of them moves. A range never gets
 /// smaller, its default stays, and an axis without a stated range gets none. Left alone too: an axis
-/// whose range the edit itself changed, and a discrete axis, which has a list of values.
+/// whose range the edit itself changed, a discrete axis, which has a list of values, and an end that
+/// needs a point in a falling axis map that has no room for one.
 ///
 /// An instance beyond every master widens nothing. A variable font has no drawing to go on to there:
 /// its outlines would return to the default towards the new end.
@@ -1056,6 +1079,22 @@ mod tests {
     }
 
     #[test]
+    fn a_stated_range_stays_where_its_full_falling_map_takes_no_new_end() {
+        for (len, widens) in [(MAX_MAPPING_POINTS - 1, true), (MAX_MAPPING_POINTS, false)] {
+            let users: Vec<String> = (0..len).map(|k| (400 + k).to_string()).collect();
+            let map: Vec<(&str, f64)> = users.iter().zip(0i32..).map(|(u, k)| (u.as_str(), 1000.0 - f64::from(k))).collect();
+            let low = map.last().unwrap().1;
+            let last = 400.0 + (1000.0 - low);
+            let before = stated((400.0, 400.0, last), &map, &[1000.0, low]);
+            let mut f = stated((400.0, 400.0, last), &map, &[1000.0, 700.0]);
+            widen_stated_ranges(&mut f, &before);
+            let maximum = if widens { last + (low - 700.0) } else { last };
+            assert_eq!(ends_of(&f), (400.0, 400.0, maximum), "{len} points");
+            assert_eq!(stated_map(&f, 0).pairs().len(), MAX_MAPPING_POINTS, "{len} points");
+        }
+    }
+
+    #[test]
     fn only_a_style_the_masters_reach_widens_a_stated_range() {
         let style = |at: f64| Instance { name: "Style".into(), location: PerAxis::as_read(vec![at]), ..Default::default() };
         // A document whose heaviest source lies outside the range it states.
@@ -1130,6 +1169,32 @@ mod tests {
         let m = Mapping::new(vec![(100.0, 10.0), (200.0, 30.0), (300.0, 30.0)], 100.0);
         assert_eq!(m.to_user(30.0), 200.0, "the first point wins backwards");
         assert_eq!(m.to_user(20.0), 150.0);
+    }
+
+    /// A map with a flat piece in it, read backwards. Where it rises the values are those of fontTools'
+    /// `AxisDescriptor.map_backward`.
+    #[test]
+    fn a_flat_piece_read_backwards_keeps_both_its_ends() {
+        let points = vec![(100.0, 10.0), (200.0, 30.0), (300.0, 30.0), (400.0, 40.0)];
+        let m = Mapping::new(points.clone(), 100.0);
+        for (design, user) in [(20.0, 150.0), (30.0, 200.0), (35.0, 350.0), (40.0, 400.0)] {
+            assert_eq!(m.to_user(design), user, "design {design}");
+            assert_eq!(m.to_design(user), design, "user {user}");
+        }
+        let ends_flat = Mapping::new(points[..3].to_vec(), 100.0);
+        assert_eq!(ends_flat.to_user(60.0), 330.0, "past a flat end the values go on from its last point");
+        // Where the design values fall, each side of the flat piece runs from its own end too.
+        let falling = Mapping::new(vec![(100.0, 40.0), (200.0, 30.0), (300.0, 30.0), (400.0, 10.0)], 100.0);
+        for (design, user) in [(40.0, 100.0), (35.0, 150.0), (30.0, 300.0), (20.0, 350.0), (10.0, 400.0)] {
+            assert_eq!(falling.to_user(design), user, "design {design}");
+            assert_eq!(falling.to_design(user), design, "user {user}");
+        }
+        // The default of the map is what the map says of the origin master.
+        let mut f = font(&[("Weight", "wght")], &[("Light", &[10.0]), ("Regular", &[30.0]), ("Bold", &[40.0])]);
+        Arc::make_mut(&mut f.info).params.0.push(mappings("wght", &[("100", 10.0), ("200", 30.0), ("300", 30.0), ("400", 40.0)]));
+        assert_eq!(origin(&f).unwrap().id, "m1");
+        let made = mapping(&f, 0);
+        assert_eq!((made.default, made.to_user(30.0), range(&f, 0).default), (200.0, 200.0, 200.0));
     }
 
     #[test]

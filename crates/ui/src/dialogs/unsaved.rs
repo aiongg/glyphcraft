@@ -46,7 +46,7 @@ fn close(host: &mut DialogHost, app: &mut GlyphCraftApp) {
 
 pub fn run(host: &mut DialogHost, app: &mut GlyphCraftApp) {
     // An answer on its way comes first: it may be for the document asked about now.
-    let pending = app.sent.iter().any(|m| matches!(m, Msg::Shell(c) if c.id == "window.closePrompt"));
+    let pending = crate::app::front::waiting(app).any(|m| matches!(m, Msg::Shell(c) if c.id == "window.closePrompt"));
     let current = if app.closing.saving() || pending { None } else { app.closing.current(&app.session) };
     let current = app.closing.purpose().zip(current);
     if let Some(result) = host.take::<HostedUnsavedChangesDialog>() {

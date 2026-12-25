@@ -28,7 +28,7 @@ use glyphcraft_engine::model::glyphdata::GlyphData;
 use glyphcraft_engine::model::{Font, Glyph, Layer, LayerSide, Master};
 use glyphcraft_tools::options::Measures;
 use glyphcraft_tools::toolbox::Keyboard;
-use glyphcraft_tools::{KeyEvent, Modifiers, Overlay, OverlayKind, PointerEvent, PointerKind, Scene, Selection, ToolOptions, Toolbox};
+use glyphcraft_tools::{KeyEvent, Modifiers, Output, Overlay, OverlayKind, PointerEvent, PointerKind, Scene, Selection, ToolOptions, Toolbox};
 
 use crate::app::{GlyphCraftApp, ViewState};
 use crate::shell::masters;
@@ -56,7 +56,7 @@ impl ToolInput {
     }
 }
 
-/// What the selection belongs to: the edited glyph, its active layer and the edited side.
+/// What the selection belongs to: the document, the edited glyph, its active layer and the edited side.
 pub use glyphcraft_editing::Target;
 
 /// What the canvas's tool layers paint.
@@ -112,7 +112,7 @@ pub struct Tools {
     pub options: ToolOptions,
     pub selection: Selection,
     pub focus: Option<Vec<usize>>,
-    /// The glyph, layer and side the selection belongs to.
+    /// The document, glyph, layer and side the selection belongs to.
     target: Option<Target>,
     /// The selection when the running interaction began: put back when it is cancelled. `Some` while an interaction
     /// a tool began runs.
@@ -125,6 +125,12 @@ pub struct Tools {
     pub by_tool: bool,
     /// That Backspace works now.
     pub by_key: bool,
+    /// The document the tools were last brought in line with, which what they have open belongs to.
+    document: Option<u64>,
+    /// The glyph, layer and side they were brought in line with then.
+    drawn_at: Option<Target>,
+    /// What a gesture that ended with its tab ([`Tools::park`]) finished, such as a contour drawn so far: [`apply::take_up`] adds it.
+    ended: Output,
     /// The document revision the selection was last checked against.
     checked: Option<(u64, u64)>,
     /// The selection as the last check left it: another one is looked through for what is locked.
@@ -179,6 +185,9 @@ impl Default for Tools {
             left_out: None,
             by_tool: false,
             by_key: false,
+            document: None,
+            drawn_at: None,
+            ended: Output::default(),
             checked: None,
             vetted: Selection::new(),
             shown: None,
@@ -238,8 +247,8 @@ impl Tools {
     /// The nodes last selected in the edit view in `glyph` of document `document`, by shape and node, as `glyph` is now;
     /// `None` when none were, when the selection was last cleared there, or when one of them can't be found any more.
     pub fn remembered(&self, document: u64, glyph: &Arc<Glyph>) -> Option<BTreeSet<(usize, usize)>> {
-        let shown = self.target.as_ref().filter(|t| t.glyph == glyph.name && t.side == LayerSide::Foreground);
-        let shown = shown.filter(|_| self.checked.is_some_and(|(id, _)| id == document));
+        let of = |t: &&Target| t.document == Some(document) && t.glyph == glyph.name && t.side == LayerSide::Foreground;
+        let shown = self.target.as_ref().filter(of);
         let found = if let Some(target) = shown {
             found_again(self.past.glyph()?, glyph, &target.layer, LayerSide::Foreground, &self.selection.points)
         } else {
@@ -251,7 +260,8 @@ impl Tools {
 
     /// Remembers the nodes selected in the glyph the selection belongs to, before it leaves that glyph.
     fn remember(&mut self) {
-        let (Some(target), Some((document, _))) = (&self.target, self.checked) else { return };
+        let Some(target) = &self.target else { return };
+        let Some(document) = target.document else { return };
         if target.side != LayerSide::Foreground {
             return;
         }
@@ -308,10 +318,14 @@ impl Tools {
         self.shown = None;
     }
 
-    /// Takes the selection out, leaving none: its tab `tab` goes behind another. A running interaction is not cancelled
-    /// here: the tab keeps what was selected before the previews.
+    /// Takes the selection out, leaving none: its tab `tab` goes behind another, or its font does. A gesture in progress, a
+    /// path being drawn and what a tool has picked end here: the tab that comes may edit a target of its own that
+    /// [`apply::sync`] finds unchanged. A running interaction is not cancelled: the tab keeps what was selected before the
+    /// previews.
     pub fn park(&mut self, session: &Session, tab: Option<u64>) -> ParkedSelection {
         self.remember();
+        let ended = self.toolbox.cancel();
+        self.ended.extend(ended);
         self.checked = None;
         self.before = None;
         let live = Live { selection: &mut self.selection, focus: &mut self.focus, image: &mut self.image };
@@ -330,6 +344,7 @@ impl Tools {
     pub fn rename_glyph(&mut self, old: &str, new: &str) {
         rename_target(&mut self.target, old, new);
         self.past.rename_glyph(old, new);
+        rename_target(&mut self.drawn_at, old, new);
         let Some((document, _)) = self.checked else { return };
         if let Some(points) = self.nodes.remove(&(document, old.to_string())) {
             self.nodes.insert((document, new.to_string()), points);
@@ -399,7 +414,7 @@ impl Tools {
         self.before.is_some()
     }
 
-    /// The glyph, layer and side the selection belongs to.
+    /// The document, glyph, layer and side the selection belongs to.
     pub fn target(&self) -> Option<&Target> {
         self.target.as_ref()
     }
@@ -451,8 +466,7 @@ pub fn active_master<'a>(font: &'a Font, view: &ViewState) -> Option<&'a Master>
 
 /// What the canvas edits now: the edited glyph's active layer, on the edited side.
 pub fn target(session: &Session, view: &ViewState) -> Option<Target> {
-    let font = session.font().ok()?;
-    glyphcraft_editing::target::resolve(font, &edit_target(font, view, None))
+    glyphcraft_editing::target::resolve_active(session, &edit_target(session.font().ok()?, view, None))
 }
 
 /// From this height of the em on the screen on, in points, every handle of a glyph and the names of its anchors show.

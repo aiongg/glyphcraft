@@ -105,6 +105,36 @@ impl HoiTiming {
 }
 
 impl HoiCurve {
+    /// The point the curve is drawn by, in glyph coordinates: an intermediate point or a rotation's
+    /// own centre. It is a place in the drawing, so what moves the node moves it. `None` for an
+    /// automatic centre and for a timing, whose values are shares of the way between the layers.
+    pub fn position_mut(&mut self) -> Option<(&mut f64, &mut f64)> {
+        match self {
+            HoiCurve::Point { x, y } | HoiCurve::Rotation { center: Some(HoiCenter::At { x, y }), .. } => Some((x, y)),
+            HoiCurve::Rotation { .. } | HoiCurve::Timing(_) => None,
+        }
+    }
+
+    /// Turns over what the curve says about its sides, for a drawing that is mirrored: the
+    /// direction of a rotation, and the side of the line a timing's amplitudes lie on.
+    pub fn mirror(&mut self) {
+        match self {
+            HoiCurve::Point { .. } => {}
+            HoiCurve::Rotation { direction, .. } => {
+                *direction = direction.map(|d| match d {
+                    HoiDirection::Clockwise => HoiDirection::CounterClockwise,
+                    HoiDirection::CounterClockwise => HoiDirection::Clockwise,
+                });
+            }
+            HoiCurve::Timing(t) => {
+                for amplitude in [&mut t.lower_amplitude, &mut t.upper_amplitude].into_iter().flatten() {
+                    // From 0, so that none stays 0 and does not become -0.
+                    *amplitude = 0.0 - *amplitude;
+                }
+            }
+        }
+    }
+
     fn numbers(&self) -> Vec<f64> {
         match self {
             HoiCurve::Point { x, y } | HoiCurve::Rotation { center: Some(HoiCenter::At { x, y }), .. } => vec![*x, *y],

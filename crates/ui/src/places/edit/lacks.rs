@@ -39,7 +39,7 @@ craft::ui::words! {
     pub struct LacksWords {
         /// A button; {letter} is the character.
         add: template "glyphcraftEditLacks.add" = "Add {letter}";
-        add_all: count "glyphcraftEditLacks.addAll" = "Add all {n}" | "Add all {n}";
+        add_all: count "glyphcraftEditLacks.addAll" = "Add {n} Glyph" | "Add All {n} Glyphs";
     }
 }
 
@@ -55,6 +55,13 @@ pub struct Lacks {
     adding: Option<Adding>,
     /// The words of the notice, for the answer that comes between two passes.
     words: Option<Arc<GlyphsWords>>,
+}
+
+impl Lacks {
+    /// Another font is in front: what was pressed for the one before is not added to it.
+    pub fn another_font(&mut self) {
+        self.adding = None;
+    }
 }
 
 /// The character `letter` stands for, when the font lacks it and it can be added.

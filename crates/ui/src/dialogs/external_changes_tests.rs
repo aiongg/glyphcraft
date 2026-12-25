@@ -71,3 +71,29 @@ fn a_click_on_a_change_does_not_untick_the_others() {
     t.frames(4);
     assert!(t.app.view.extensions.external.unticked.is_empty());
 }
+
+/// A press on a row's box unticks it, and the next one ticks it again.
+#[test]
+fn a_box_is_unticked_and_ticked_again() {
+    let mut t = TestApp::new();
+    t.frames.screen(vec2(1000.0, 700.0));
+    t.frames(2);
+    let external = &mut t.app.view.extensions.external;
+    external.lines = (0..3).map(item).collect();
+    external.open = true;
+    external.reviewing = true;
+    t.frames(4);
+    let second = |t: &mut TestApp| {
+        let all = t.ok("ui.elements", json!({"limit": 2000}));
+        let boxes: Vec<_> = all["elements"].as_array().into_iter().flatten().filter(|e| e["role"] == "checkBox").cloned().collect();
+        assert_eq!(boxes.len(), 3, "{all}");
+        boxes.get(1).cloned().unwrap_or_default()
+    };
+    for unticked in [vec!["l:m01:changed001"], vec![]] {
+        let id = second(&mut t)["id"].clone();
+        t.ok("ui.click", json!({"element": id}));
+        t.frames(4);
+        assert_eq!(t.app.view.extensions.external.unticked.iter().collect::<Vec<_>>(), unticked);
+        assert_eq!(second(&mut t)["toggled"] == true, unticked.is_empty());
+    }
+}

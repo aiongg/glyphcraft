@@ -154,6 +154,7 @@ fn convert_to_palette(s: &mut Session, v: &Value) -> Result<Value> {
 fn add_layer(s: &mut Session, p: &Params, kind: ColorLayerKind, finish: impl FnOnce(&mut Layer, &MasterInfo) -> Result<()>) -> Result<Value> {
     let glyph = p.str("glyph")?.to_string();
     let from = p.str("layer")?.to_string();
+    let data = s.glyph_data()?;
     s.edit("Add Color Layer", |font: &mut Font| {
         let g = font.glyph(&glyph).ok_or_else(|| p.bad(format!("there is no glyph `{glyph}`")))?;
         crate::check_unlocked(g)?;
@@ -167,7 +168,7 @@ fn add_layer(s: &mut Session, p: &Params, kind: ColorLayerKind, finish: impl FnO
             ColorLayerKind::Palette(_) | ColorLayerKind::FullColor => source.clone(),
             ColorLayerKind::IColor(_) | ColorLayerKind::Svg => Layer::new(source.master.clone(), master.width),
         };
-        Copies::new(font, font).place(&glyph, [source], &mut layer);
+        Copies::new(font, font, &data).place(&glyph, [source], &mut layer);
         layer.id = super::layers::new_layer_id(&format!("{from}/color/{}", g.layers.len()), |id| g.layers.iter().any(|l| l.id == id))
             .ok_or_else(|| p.bad("no free layer id"))?;
         layer.info.name = None;

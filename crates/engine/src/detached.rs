@@ -3,6 +3,7 @@
 
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::AtomicU64;
 
 use glyphcraft_model::Font;
 
@@ -21,6 +22,8 @@ pub struct Detached {
     user_groups: Option<Arc<glyphcraft_glyphquery::Groups>>,
     clock: Option<Clock>,
     export_outside: bool,
+    /// Tells the session of the files that are written here.
+    written: Arc<AtomicU64>,
 }
 
 impl Session {
@@ -56,11 +59,17 @@ impl Session {
             user_groups: self.user_groups.clone(),
             clock: self.clock.clone(),
             export_outside: self.export_outside,
+            written: self.assets.looks.written(),
         }
     }
 }
 
 impl Detached {
+    /// The same document with `font`, what a session of an earlier copy made of it.
+    pub fn with_font(self, font: Arc<Font>) -> Detached {
+        Detached { font, ..self }
+    }
+
     /// A session with this document alone. What it changes stays in it.
     pub fn session(self) -> Session {
         let mut s = Session::new();
@@ -69,6 +78,7 @@ impl Detached {
         s.user_groups = self.user_groups;
         s.clock = self.clock;
         s.export_outside = self.export_outside;
+        s.assets.looks = crate::kept_files::KeptLooks::telling(self.written);
         s.push_numbered_document(Arc::unwrap_or_clone(self.font), self.ids, None);
         if let Ok(doc) = s.doc_mut() {
             doc.path = self.path;

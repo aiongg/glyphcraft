@@ -9,6 +9,7 @@
 use std::collections::HashSet;
 
 use glyphcraft_geom::round_to_grid;
+use glyphcraft_hinting::Renumbered;
 use glyphcraft_model::{Anchor, Background, Font, Layer, LayerSide, Shape, Transform};
 use serde_json::{Value, json};
 
@@ -71,7 +72,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Assign Background…",
             ["Path"],
             None,
-            "{file?: path (a font source) | font?: index|title|path (an open document); default: this font, which keeps a copy of the current outlines, glyphs?: [names] (default: every glyph), master?: id (default: every master), masterMap?: {master id: the source master's id or name}, onUnmatchedMaster?: \"position\" | \"ask\" (default position), scale?: bool (default true)} replace the shapes and anchors of the master layers' backgrounds with the foreground of the glyph of the same name in the source. A master takes the source master `masterMap` gives it, else the one of the same name, else the one at the same position, else the first. Outlines of a source with other units per em are scaled to this font's; `scale: false` copies the numbers as they are. With `ask` nothing changes when a master has no source master of its name and none in `masterMap`: the reply lists those masters. Glyphs the source lacks, and locked glyphs, are skipped and listed → {glyphs: [names], skipped: [{glyph, layer?, reason}], unmatched?: [{master, name, source: the source master's id by position}], scaled?: {from, to}, warnings?: [text]}",
+            "{file?: path (a font source) | font?: index|title|path|reference (an open document); default: this font, which keeps a copy of the current outlines, glyphs?: [names] (default: every glyph), master?: id (default: every master), masterMap?: {master id: the source master's id or name}, onUnmatchedMaster?: \"position\" | \"ask\" (default position), scale?: bool (default true)} replace the shapes and anchors of the master layers' backgrounds with the foreground of the glyph of the same name in the source. A master takes the source master `masterMap` gives it, else the one of the same name, else the one at the same position, else the first. Outlines of a source with other units per em are scaled to this font's; `scale: false` copies the numbers as they are. With `ask` nothing changes when a master has no source master of its name and none in `masterMap`: the reply lists those masters. Glyphs the source lacks, and locked glyphs, are skipped and listed → {glyphs: [names], skipped: [{glyph, layer?, reason}], unmatched?: [{master, name, source: the source master's id by position}], scaled?: {from, to}, warnings?: [text]}",
             has_doc,
             assign_background
         ).files(const { &[FileParam::read("file")] })
@@ -212,12 +213,16 @@ fn swap_with_background(s: &mut Session, p: &Value) -> Result<Value> {
     let p = Params::new("path.swapWithBackground", p)?;
     no_lists(&p)?;
     let scope = scope(&p, s.font()?)?;
+    // Each side's hints and guides come with its shapes, so they are on their nodes as they are.
+    let mut done = Renumbered::default();
     let out = s.edit("Swap with Background", |font| {
-        each_layer(font, &scope, "path.swapWithBackground", |_, layer| {
+        each_layer(font, &scope, "path.swapWithBackground", |glyph, layer| {
             swap(layer);
+            done.insert_replaced(glyph, &layer.id);
             Ok(None)
         })
     })?;
+    s.hints_renumbered(done);
     let mut v = out.to_json();
     if let (true, [glyph], [layer], Some(o)) = (scope.single, scope.glyphs.as_slice(), scope.layers.as_slice(), v.as_object_mut()) {
         o.insert("selection".into(), Targets::new("path.swapWithBackground", glyph.clone(), Some(layer.clone())).to_json());
@@ -341,7 +346,7 @@ fn assign_source(s: &Session, p: &Params) -> Result<Font> {
         (Some(_), Some(_)) => return Err(p.bad("give only one of `file` and `font`")),
         (Some(path), None) => open_file(path)?,
         (None, Some(v)) => {
-            let index = super::compare::document_index(s, p, "font", v)?;
+            let index = super::shared::document_index(s, p, "font", v)?;
             let doc = s.documents().get(index).ok_or(crate::EngineError::NoDocument)?;
             Font::clone(&doc.font)
         }
@@ -459,7 +464,12 @@ fn shape_kind(s: &Shape) -> &'static str {
 /// The foreground shapes moved `t` of the way to the background's, or why they do not match.
 fn blend_shapes(fg: &[Shape], bg: &[Shape], t: f64, step: f64) -> std::result::Result<Vec<Shape>, String> {
     if fg.len() != bg.len() {
-        return Err(format!("the foreground has {} shapes and the background {}", fg.len(), bg.len()));
+        return Err(format!(
+            "the foreground has {} {shapes} and the background {}",
+            fg.len(),
+            bg.len(),
+            shapes = glyphcraft_model::noun(fg.len(), "shape", "shapes")
+        ));
     }
     let mut out = Vec::with_capacity(fg.len());
     for (i, (a, b)) in fg.iter().zip(bg).enumerate() {
@@ -469,7 +479,12 @@ fn blend_shapes(fg: &[Shape], bg: &[Shape], t: f64, step: f64) -> std::result::R
                     return Err(format!("path {i} is closed on one side and open on the other"));
                 }
                 if pa.nodes.len() != pb.nodes.len() {
-                    return Err(format!("path {i} has {} nodes in the foreground and {} in the background", pa.nodes.len(), pb.nodes.len()));
+                    return Err(format!(
+                        "path {i} has {} {nodes} in the foreground and {} in the background",
+                        pa.nodes.len(),
+                        pb.nodes.len(),
+                        nodes = glyphcraft_model::noun(pa.nodes.len(), "node", "nodes")
+                    ));
                 }
                 let mut path = pa.clone();
                 for (j, (n, m)) in pa.indices_from_start().zip(path.from_start_mut().zip(pb.from_start())) {

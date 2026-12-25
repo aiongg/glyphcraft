@@ -19,7 +19,14 @@ use glyphcraft_components::align::{AlignMode, aligned_components};
 use glyphcraft_geom::{BezPath, Shape as _};
 use glyphcraft_hinting::Renumbered;
 use glyphcraft_interp::places::Places;
+<<<<<<< HEAD
 use glyphcraft_model::{Font, Glyph, KernGroups, KernWrite, Layer, Master, Shape, SourceFormat, axes};
+||||||| merged common ancestors
+use glyphcraft_model::{Font, Glyph, KernGroups, KernWrite, Layer, LayerSide, Master, Shape, SourceFormat, axes};
+=======
+use glyphcraft_model::glyphdata::GlyphData;
+use glyphcraft_model::{Font, Glyph, KernGroups, KernWrite, Layer, Master, Shape, SourceFormat};
+>>>>>>> e40686b
 use glyphcraft_spacing::kerning::{Direction, GroupSide, Position, Side, facing, members};
 
 use crate::cmd::merged_layers::leave_out_crowded;
@@ -142,9 +149,22 @@ impl What {
     }
 }
 
-/// The drawings both fonts have, in the order of the font: by place and name, by place, by name; a single drawing goes
+/// The drawings both fonts have, in the order of the font: by place and name, by a single name, by place, by name; a drawing alone goes
 /// with a single one, and with nothing in common the ones both fonts start from do. The id here, the id there.
 pub fn masters(now: &Font, then: &Font) -> Vec<(String, String)> {
+    let found = masters_in_common(now, then, false);
+    if found.is_empty()
+        && let (Ok(a), Ok(b)) = (now.default_master(), then.default_master())
+    {
+        return vec![(a.id.clone(), b.id.clone())];
+    }
+    found
+}
+
+/// The masters both fonts have, each once, in the order of `now`: by place and name, by a name each font has once, by place, by
+/// name: two fonts need not measure their places alike. The id here, the id there. An id says something only when both are one document, where it comes first: fonts that have nothing to do with each
+/// other all begin at `m01`.
+pub(crate) fn masters_in_common(now: &Font, then: &Font, one_document: bool) -> Vec<(String, String)> {
     let axes_alike = !now.axes.is_empty() && now.axes.len() == then.axes.len() && now.axes.iter().zip(then.axes.iter()).all(|(a, b)| a.tag == b.tag);
     let place = |a: &Master, b: &Master| {
         axes_alike && (0..now.axes.len()).all(|i| (a.location.design(&now.axes, i) - b.location.design(&then.axes, i)).abs() < EXACT)
@@ -152,14 +172,19 @@ pub fn masters(now: &Font, then: &Font) -> Vec<(String, String)> {
     let name = |a: &Master, b: &Master| now.master_name(a).eq_ignore_ascii_case(then.master_name(b));
     let mut used: HashSet<&str> = HashSet::new();
     let mut found: HashMap<&str, &str> = HashMap::new();
-    for pass in 0..3 {
+    let once = |a: &Master, b: &Master| {
+        name(a, b) && now.masters.iter().filter(|x| name(x, b)).count() == 1 && then.masters.iter().filter(|x| name(a, x)).count() == 1
+    };
+    for pass in usize::from(!one_document)..5 {
         for a in now.masters.iter() {
             if found.contains_key(a.id.as_str()) {
                 continue;
             }
             let fits = |b: &Master| match pass {
-                0 => place(a, b) && name(a, b),
-                1 => place(a, b),
+                0 => a.id == b.id,
+                1 => place(a, b) && name(a, b),
+                2 => once(a, b),
+                3 => place(a, b),
                 _ => name(a, b),
             };
             let b = then.masters.iter().find(|b| !used.contains(b.id.as_str()) && fits(b));
@@ -168,11 +193,6 @@ pub fn masters(now: &Font, then: &Font) -> Vec<(String, String)> {
                 found.insert(a.id.as_str(), b.id.as_str());
             }
         }
-    }
-    if found.is_empty()
-        && let (Ok(a), Ok(b)) = (now.default_master(), then.default_master())
-    {
-        found.insert(a.id.as_str(), b.id.as_str());
     }
     now.masters.iter().filter_map(|a| found.get(a.id.as_str()).map(|b| (a.id.clone(), (*b).to_string()))).collect()
 }
@@ -260,7 +280,7 @@ impl<'f> Matched<'f> {
 
     /// In what the letter `a` differs from `b` of the other font by itself, and at which drawings. `black` counts down
     /// the letters whose black is compared closely.
-    pub fn what(&self, a: &Arc<Glyph>, b: &Arc<Glyph>, black: &mut usize) -> (What, Vec<String>) {
+    pub fn what(&self, data: &GlyphData, a: &Arc<Glyph>, b: &Arc<Glyph>, black: &mut usize) -> (What, Vec<String>) {
         let mut all = What { codes: a.name != b.name || !same_codes(&a.unicodes, &b.unicodes), ..What::default() };
         let mut at = Vec::new();
         if Arc::ptr_eq(a, b) {
@@ -283,7 +303,7 @@ impl<'f> Matched<'f> {
                         space: off.0.abs() > self.near || (x.width - y.width).abs() > self.near,
                         ..What::default()
                     };
-                    if (what.drawn || what.moved || what.space) && self.rounded(x, y) {
+                    if (what.drawn || what.moved || what.space) && self.rounded(data, x, y) {
                         (what, off) = (What::default(), (0.0, 0.0));
                     }
                     What { anchors: !self.loose && anchors_differ(x, y, off), ..what }
@@ -301,9 +321,9 @@ impl<'f> Matched<'f> {
 
     /// Whether the layers `x` here and `y` there differ by no more than rounding, where automatic alignment places
     /// everything on both. A file states whole units and alignment works them out: taking `y` would give `x` again.
-    fn rounded(&self, x: &Layer, y: &Layer) -> bool {
+    fn rounded(&self, data: &GlyphData, x: &Layer, y: &Layer) -> bool {
         let follows = |font: &Font, layer: &Layer| {
-            let aligned = aligned_components(font, layer);
+            let aligned = aligned_components(font, data, layer);
             !layer.shapes.is_empty() && aligned.len() == layer.shapes.len() && aligned.iter().all(|(_, mode)| *mode != AlignMode::Horizontal)
         };
         let by = ROUNDING - EXACT;
@@ -404,7 +424,7 @@ impl Matched<'_> {
     /// What comes along when the letters the other font calls `chosen` are taken, `with_parts` or without those they are
     /// made of, at the drawing `only` of the font or at all of them. `kin` says that both are the same font at different
     /// times: then the layers beside the drawings come too. A name the other font lacks is passed over.
-    pub fn plan<'n>(&self, chosen: impl IntoIterator<Item = &'n str>, with_parts: bool, only: Option<&str>, kin: bool) -> Plan {
+    pub fn plan<'n>(&self, data: &GlyphData, chosen: impl IntoIterator<Item = &'n str>, with_parts: bool, only: Option<&str>, kin: bool) -> Plan {
         let mut out = Plan::default();
         let mut black = BLACK;
         // Whether a letter that is taken gets the layers beside its drawings too, as `take` does it.
@@ -422,7 +442,7 @@ impl Matched<'_> {
                     out.locked.push(here.name.clone());
                     continue;
                 }
-                if self.what(here, old, &mut black).0.matters() {
+                if self.what(data, here, old, &mut black).0.matters() {
                     changed.insert(&here.name);
                 }
             }
@@ -441,7 +461,7 @@ impl Matched<'_> {
                     out.along.push(old.name.clone());
                     continue;
                 };
-                let differs = self.what(here, old, &mut black).0.matters();
+                let differs = self.what(data, here, old, &mut black).0.matters();
                 names.push((old.name.as_str(), differs && !here.info.locked && layered(false)));
                 if !differs {
                     continue;
@@ -456,7 +476,7 @@ impl Matched<'_> {
         }
         if !changed.is_empty() {
             out.follow = followers(self.now, &changed);
-            out.held = self.held(&out, only, &mut black);
+            out.held = self.held(data, &out, only, &mut black);
             let held: HashSet<&str> = out.held.iter().map(|there| self.name_here(there)).collect();
             out.follow.retain(|name| !held.contains(name.as_str()));
         }
@@ -464,7 +484,7 @@ impl Matched<'_> {
     }
 
     /// [`Plan::held`] of a plan with its letters and those that follow, at the drawing `only` or at all of them.
-    fn held(&self, plan: &Plan, only: Option<&str>, black: &mut usize) -> Vec<String> {
+    fn held(&self, data: &GlyphData, plan: &Plan, only: Option<&str>, black: &mut usize) -> Vec<String> {
         // A compiled font says nothing of alignment.
         if self.loose || plan.follow.is_empty() {
             return Vec::new();
@@ -472,10 +492,10 @@ impl Matched<'_> {
         let follow: HashSet<&str> = plan.follow.iter().map(String::as_str).collect();
         // Those hold what they need by themselves.
         let taken: HashSet<&str> = plan.letters.iter().map(String::as_str).collect();
-        let mut copies = Copies::new(self.then, self.now);
+        let mut copies = Copies::new(self.then, self.now, data);
         let mut out = Vec::new();
         for (here, old) in self.both.iter().filter(|(here, old)| follow.contains(here.name.as_str()) && !taken.contains(old.name.as_str())) {
-            let what = self.what(here, old, black).0;
+            let what = self.what(data, here, old, black).0;
             if here.info.locked || what.drawn || what.moved || what.space {
                 continue;
             }
@@ -502,12 +522,18 @@ impl Matched<'_> {
     /// Takes the letters of `plan` over into `font`, the font [`Matched::now`] on its way to change, whose numbers the axes of
     /// [`Matched::then`] have: at the drawing `only`
     /// of it, or at all of them. `kin` says that both are the same font at different times, so that everything else a
+<<<<<<< HEAD
     /// letter holds comes back with it. Returns the layers that came whole, with their hints and guides, and the letters with a layer that
+||||||| merged common ancestors
+    /// letter holds comes back with it. Returns the layers whose hints came with them, and the letters with a layer that
+=======
+    /// letter holds comes back with it. Returns the layers whose hints and guides came with them, and the letters with a layer that
+>>>>>>> e40686b
     /// comes back where another source of the letter stands by now: that layer is left out of interpolation.
-    pub(crate) fn take(&self, font: &mut Font, plan: &Plan, only: Option<&str>, kin: bool) -> (Renumbered, Vec<String>) {
+    pub(crate) fn take(&self, font: &mut Font, data: &GlyphData, plan: &Plan, only: Option<&str>, kin: bool) -> (Renumbered, Vec<String>) {
         let keyed = image_carry::keyed(self.then);
         let from = keyed.as_ref().unwrap_or(self.then);
-        let copies = Copies::new(self.then, self.now);
+        let copies = Copies::new(self.then, self.now, data);
         let mut taking = Taking { matched: self, from, kin, copies, places: Places::of(font), done: Renumbered::default(), left_out: Vec::new() };
         let mut codes: HashSet<u32> = font.glyphs.iter().flat_map(|g| g.unicodes.iter().copied()).collect();
         // Parts first: a letter that is added needs what it is made of.
@@ -623,7 +649,13 @@ impl Taking<'_, '_> {
     fn put(&mut self, glyph: &mut Glyph, old: &Glyph, here: &str, there: &str) {
         let Some(layer) = old.layer(there) else { return };
         let layer = self.layer(old, layer, here, here);
+<<<<<<< HEAD
         self.done.put_back(&glyph.name, here);
+||||||| merged common ancestors
+        self.note(&glyph.name, here);
+=======
+        self.done.insert_replaced(&glyph.name, here);
+>>>>>>> e40686b
         match glyph.layer_mut(here) {
             Some(mine) => *mine = layer,
             None => glyph.layers.push(layer),
@@ -636,7 +668,13 @@ impl Taking<'_, '_> {
         for layer in old.layers.iter().filter(|l| !l.is_master_layer()) {
             let Some(master) = self.master_here(&layer.master).map(str::to_string) else { continue };
             let layer = self.layer(old, layer, &layer.id, &master);
+<<<<<<< HEAD
             self.done.put_back(&glyph.name, &layer.id);
+||||||| merged common ancestors
+            self.note(&glyph.name, &layer.id);
+=======
+            self.done.insert_replaced(&glyph.name, &layer.id);
+>>>>>>> e40686b
             glyph.layers.push(layer);
         }
         // The layers under the other masters were there before.

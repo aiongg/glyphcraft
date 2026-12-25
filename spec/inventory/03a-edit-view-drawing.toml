@@ -1443,7 +1443,7 @@ milestone = "M3"
 summary = "Rotates the current selection freehand about an origin the user places with a click."
 ref = "Edit View › Scaling & Rotating"
 status = "handbook"
-notes = "Video \"Design Amazing Fonts | The Best Beginners tutorial to Glyphs 3 and Type Design\" (channel of playlist PLcxk4zxYs459_dJ3WFzEkjdVFjd3sEWp8, https://www.youtube.com/watch?v=VGe96Qjlvvc; it shows Glyphs 3, not Glyphs 4), 12:25–12:30: with the Rotate tool, a drag rotates the selected rectangle about a pivot at the selection's centre, with a line drawn from the pivot to the pointer. Not shown: setting the origin with a click, Shift. Built in M3.5: a click sends transform.setOrigin {point}, which places the reference point and keeps the Palette's origin mode; a drag runs transform.rotateCounterclockwise in one interaction about the reference point, or about the centre of the selection's box while none is placed (as the video shows). With nothing selected the drag turns the whole layer, as the Palette does. Setting the origin with a click and Shift follow the handbook and are not yet observed. M3.20: the drag shows the angle beside the pointer (`15°`)."
+notes = "Video \"Design Amazing Fonts | The Best Beginners tutorial to Glyphs 3 and Type Design\" (channel of playlist PLcxk4zxYs459_dJ3WFzEkjdVFjd3sEWp8, https://www.youtube.com/watch?v=VGe96Qjlvvc; it shows Glyphs 3, not Glyphs 4), 12:25–12:30: with the Rotate tool, a drag rotates the selected rectangle about a pivot at the selection's centre, with a line drawn from the pivot to the pointer. Not shown: setting the origin with a click, Shift. Built in M3.5: a click sends transform.setOrigin with mode reference and the point, which places the reference point and makes it the origin of the other transformations; a drag runs transform.rotateCounterclockwise in one interaction about that origin: the placed point, or a point of the selection's box, its centre at first (as the video shows). With nothing selected the drag turns the whole layer, as the Palette does. Setting the origin with a click and Shift follow the handbook and are not yet observed. M3.20: the drag shows the angle beside the pointer (`15°`)."
 guesses = [
   "The rotation badge shows the counter-clockwise angle in whole degrees.",
 ]
@@ -1466,7 +1466,7 @@ milestone = "M3"
 summary = "Scales the current selection freehand about an origin the user places with a click."
 ref = "Edit View › Scaling & Rotating"
 status = "handbook"
-notes = "Built in M3.5: a click places the reference point as for the Rotate tool; a drag runs transform.scale about it (or about the centre of the selection's box while none is placed). Each axis scales by the pointer's distance from the origin over the press's; an axis on which the press lies within the drag threshold of the origin keeps its size. Shift gives both axes the factor that differs more from 1. With nothing selected, the whole layer. Documented in the handbook, not yet observed. M3.20: the drag shows both percentages beside the pointer (`120.0%/80.0%`)."
+notes = "Built in M3.5: a click places the reference point as for the Rotate tool; a drag runs transform.scale about the origin, as the Rotate tool. Each axis scales by the pointer's distance from the origin over the press's; an axis on which the press lies within the drag threshold of the origin keeps its size. Shift gives both axes the factor that differs more from 1. With nothing selected, the whole layer. Documented in the handbook, not yet observed. M3.20: the drag shows both percentages beside the pointer (`120.0%/80.0%`)."
 guesses = [
   "The Scale tool's badge shows the horizontal and vertical percentages, without the new size.",
 ]
@@ -1927,14 +1927,14 @@ kind = "engine"
 params = "{glyph: name, layer?: id (whose addresses are given), side?, from: [x, y], to: [x, y], shapes?: [index] (default every path)} → {selection, matched: [{glyph, layer}], skipped: [{glyph, layer, reason}]}"
 area = "drawing"
 milestone = "M3"
-summary = "The Knife on every compatible layer of the glyph: each is cut at the places on its paths where the line cuts the edited one. A master or intermediate layer whose shapes or node types differ is left alone and named."
+summary = "The Knife on every compatible layer of the glyph: each is cut on the segments the line cuts in the edited one. A level or upright cut stays so in each, and where one has no such place nothing is cut. A master or intermediate layer whose shapes or node types differ is left alone and named."
 ref = "Release notes 4.1 (4100), build 4002"
 status = "docs"
 notes = "Release notes of the reference app (updates.glyphsapp.com/Glyphs4.1-4100.html), build 4002; build 3821: forms for all masters act on compatible layers only. The same edit by the same addresses on every other master, intermediate and alternate layer with the edited layer's shapes and node types, in one undo step (`crates/engine/src/cmd/node/matching.rs`, shared with `matchLayers`); an edit that one layer cannot take, or that would leave one incompatible, is refused whole. It is the Alt alternate of `path.cutWithLine` in the menus and the Knife tool."
 guesses = [
   "The release note's word is Cut; it is read as the Knife's cut.",
   "Holding Alt at the end of a Knife drag cuts all masters.",
-  "The other layers are cut at the same places of the same segments, not along the same line.",
+  "The other layers are cut on the same segments, not along the same line: at the same share of each, or where a level or upright line crosses them when the cut is level or upright.",
 ]
 observe = [
   "Cut a stem with the Knife holding Option at the release, and note whether the other masters are cut, and along which line.",
@@ -2881,7 +2881,7 @@ notes = "Our own headless form of moving an anchor. Coordinates are rounded to t
 
 [[command]]
 id = "anchor.remove"
-label = "Remove"
+label = "Delete"
 menu = []
 shortcut = ""
 kind = "engine"
@@ -2892,9 +2892,9 @@ summary = "Removes the named anchors from a layer, the headless form of selectin
 ref = "Edit View › Adding, Editing, & Removing Anchors"
 status = "inferred"
 own = true
-notes = "Our own headless form of selecting anchors and pressing Delete. A locked anchor refuses it. The canvas context menu of an anchor offers it for the selected anchors, as Remove Anchor or Remove Anchors."
+notes = "Our own headless form of selecting anchors and pressing Delete. A locked anchor refuses it. The canvas context menu of an anchor offers it for the selected anchors, as Delete Anchor or Delete Anchors."
 guesses = [
-  "The anchor's context menu holds Edit Anchor Name and Remove Anchor; a secondary click on an anchor in the reference app settles it.",
+  "The anchor's context menu holds Edit Anchor Name and Delete Anchor; a secondary click on an anchor in the reference app settles it.",
 ]
 
 [[command]]
@@ -3327,7 +3327,7 @@ status = "handbook"
 
 [[command]]
 id = "guide.lock"
-label = "Lock Guides"
+label = "Lock Guide"
 menu = []
 context = ["canvas.guide"]
 shortcut = ""
@@ -3403,7 +3403,7 @@ guesses = [
 
 [[command]]
 id = "guide.remove"
-label = "Remove"
+label = "Delete"
 menu = []
 context = ["canvas.guide"]
 shortcut = ""
@@ -3411,7 +3411,7 @@ kind = "engine"
 params = "{glyph: name, layer?: id, side?: foreground|background, guides: [{scope: local|global, index}]} → {removed: count, selection}"
 area = "guides-metrics"
 milestone = "M3"
-summary = "Removes guides. Our own command; the chapter does not say how a guide is deleted (presumably the Delete key on a selected guide)."
+summary = "Deletes guides. Our own command; the chapter does not say how a guide is deleted (presumably the Delete key on a selected guide)."
 ref = "Edit View › Local & Global Guides"
 status = "inferred"
 guesses = [

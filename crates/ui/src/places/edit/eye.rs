@@ -110,6 +110,17 @@ impl Eye {
         off
     }
 
+    /// Has `letter` stand as `view` shows it, with the same point in the middle also where one can't zoom that far.
+    pub fn follow(&mut self, view: &CanvasView, line: &Line, letter: &Letter, top: f64) {
+        let (zoom, half) = ((view.zoom / line.scale).clamp(*ZOOM.start(), *ZOOM.end()), self.paper.size() / 2.0);
+        let x = line.left + (letter.x + view.center.x) * line.scale;
+        let y = line.base + (view.center.y - top - letter.y) * line.scale;
+        let at = Point::new(x - f64::from(half.x) / zoom, y - f64::from(half.y) / zoom);
+        if zoom.is_finite() && at.x.is_finite() && at.y.is_finite() {
+            (self.zoom, self.at) = (zoom, at);
+        }
+    }
+
     /// Takes over what the person did to the view of today's canvas while it drew `letter`.
     pub fn take_back(&mut self, view: &CanvasView, line: &Line, letter: &Letter, top: f64) {
         let zoom = view.zoom / line.scale;

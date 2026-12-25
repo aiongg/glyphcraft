@@ -31,6 +31,8 @@ use crate::app::{GlyphCraftApp, ViewState};
 use crate::canvas::text::TabText;
 use crate::canvas::tools::ParkedSelection;
 
+mod open;
+mod picks;
 pub mod upkeep;
 
 /// Most Edit View tabs open at once.
@@ -96,6 +98,7 @@ struct DocumentTabs {
     master: Option<String>,
     selected: Vec<String>,
     anchor: Option<String>,
+    picks: picks::Picks,
 }
 
 /// The Edit View tabs of the active document, and the tab sets of the other open documents.
@@ -114,12 +117,23 @@ pub struct EditTabs {
     document: Option<u64>,
     /// The tab sets of the other open documents, by document id.
     others: BTreeMap<u64, DocumentTabs>,
+    /// The glyph renames seen, for Undo and Redo.
+    renamed: upkeep::Renamed,
 }
 
 impl Default for EditTabs {
     /// A window opens on Font View with no Edit View tab.
     fn default() -> Self {
-        EditTabs { tabs: Vec::new(), active: None, live: None, closed: Vec::new(), next_id: 1, document: None, others: BTreeMap::new() }
+        EditTabs {
+            tabs: Vec::new(),
+            active: None,
+            live: None,
+            closed: Vec::new(),
+            next_id: 1,
+            document: None,
+            others: BTreeMap::new(),
+            renamed: upkeep::Renamed::default(),
+        }
     }
 }
 
@@ -214,11 +228,10 @@ pub(crate) fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), S
 fn position(p: &Map<String, Value>, key: &str, positions: usize) -> Result<Option<usize>, String> {
     let Some(value) = p.get(key).filter(|v| !v.is_null()) else { return Ok(None) };
     let n = value.as_u64().ok_or_else(|| format!("`{key}` must be a tab position (1 is Font View)"))?;
-    usize::try_from(n)
-        .ok()
-        .filter(|i| (1..=positions).contains(i))
-        .map(Some)
-        .ok_or_else(|| format!("there is no tab at position {n} (1 is Font View; {positions} positions now)"))
+    usize::try_from(n).ok().filter(|i| (1..=positions).contains(i)).map(Some).ok_or_else(|| {
+        let word = glyphcraft_model::noun(positions, "position", "positions");
+        format!("there is no tab at position {n} (1 is Font View; {positions} {word} now)")
+    })
 }
 
 /// `view.newTab`: the glyphs the parameters name, else the showing tab's edited glyph, else Font View's selection.
@@ -253,6 +266,11 @@ pub(crate) fn edit_glyphs(app: &mut GlyphCraftApp, glyphs: &[String]) -> Result<
     match holding.map(|t| t.id) {
         Some(id) => {
             show(app, Some(id));
+            // The canvas may have gone to a glyph that is not in the tab's text.
+            if !app.view.glyph.as_ref().is_some_and(|shown| glyphs.contains(shown)) {
+                app.view.glyph = glyphs.first().cloned();
+                app.view_changed();
+            }
             Ok(())
         }
         None => open(app, text),
@@ -387,10 +405,14 @@ pub(crate) fn follow_document(app: &mut GlyphCraftApp) -> bool {
         }
         _ => {}
     }
+    open::end(app, shown);
+    crate::app::front::changed(app, shown);
     // The live tab's state goes back into its tab, so the set is whole while it is put away.
     let state = take_live(app);
     let selected = std::mem::take(&mut app.view.font_view.selected);
     let anchor = app.view.font_view.anchor.take();
+    let mut picks = picks::Picks::default();
+    picks.swap(&mut app.view);
     let tabs = &mut app.view.tabs;
     let live = tabs.live.and_then(|id| tabs.tabs.iter_mut().find(|t| t.id == id));
     let master = match live {
@@ -408,6 +430,7 @@ pub(crate) fn follow_document(app: &mut GlyphCraftApp) -> bool {
         master,
         selected,
         anchor,
+        picks,
     };
     if let Some(shown) = shown
         && open.contains(&shown)
@@ -415,7 +438,7 @@ pub(crate) fn follow_document(app: &mut GlyphCraftApp) -> bool {
         tabs.others.insert(shown, kept);
     }
     // A document shown for the first time opens on Font View.
-    let back = active.and_then(|now| tabs.others.remove(&now)).unwrap_or_default();
+    let mut back = active.and_then(|now| tabs.others.remove(&now)).unwrap_or_default();
     tabs.tabs = back.tabs;
     tabs.active = back.active.filter(|id| tabs.tabs.iter().any(|t| t.id == *id));
     tabs.closed = back.closed;
@@ -433,12 +456,48 @@ pub(crate) fn follow_document(app: &mut GlyphCraftApp) -> bool {
             app.view.layers.master = back.master;
         }
     }
+    back.picks.swap(&mut app.view);
+    super::kerning_tools::follow_document(app);
     app.view_changed();
     true
 }
 
+/// The glyphs selected in Font View of the session's active document, also while the window shows another one
+/// (`dialogs::fonts`).
+pub(crate) fn selected(app: &GlyphCraftApp) -> &[String] {
+    let tabs = &app.view.tabs;
+    let active = app.session.active().map(|doc| doc.id);
+    if tabs.document == active {
+        return &app.view.font_view.selected;
+    }
+    active.and_then(|id| tabs.others.get(&id)).map_or(&[], |kept| &kept.selected)
+}
+
+/// The master the glyphs of `font`, the session's active one, are drawn in, as for [`selected`].
+pub(crate) fn master_of(app: &GlyphCraftApp, font: &Font) -> Option<String> {
+    let tabs = &app.view.tabs;
+    let active = app.session.active().map(|doc| doc.id);
+    let picked = if tabs.document == active {
+        app.view.layers.master.as_ref()
+    } else {
+        active.and_then(|id| tabs.others.get(&id)).and_then(|kept| {
+            let live = kept.live.and_then(|id| kept.tabs.iter().find(|tab| tab.id == id));
+            live.map_or(kept.master.as_ref(), |tab| tab.state.master.as_ref())
+        })
+    };
+    let known = picked.filter(|id| font.masters.iter().any(|master| master.id == **id));
+    known.cloned().or_else(|| font.masters.first().map(|master| master.id.clone()))
+}
+
 /// Takes the edit-view fields out of the view state, leaving fresh ones.
 fn take_live(app: &mut GlyphCraftApp) -> TabState {
+    // Parking ends the gesture of a tool, and nothing else would end the change it has open. The drags of an image and of
+    // a color's knob open theirs the same way.
+    if app.tools.changes() && app.session.interaction().is_some() {
+        let _ = app.session.cancel();
+    }
+    app.images.let_go();
+    app.knobs = Default::default();
     let selection = app.tools.park(&app.session, app.view.tabs.live());
     let view = &mut app.view;
     view.layers.item = None;
@@ -561,6 +620,9 @@ pub fn inspect(app: &GlyphCraftApp, state: &mut Map<String, Value>) {
     state.insert("closedTabs".into(), json!(view.tabs.closed.len()));
 }
 
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
+mod fonts_tests;
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic)]
 mod tests;

@@ -5,8 +5,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use craft::ui::runtime::commands::CommandRef;
-use glyphcraft_engine::interp::instance::master_weights;
-use glyphcraft_engine::interp::{Designspace, InterpOptions, Location};
+use glyphcraft_engine::interp::Designspace;
 use glyphcraft_model::{Font, Instance, Master, PerAxis, axes, is_ufo_family};
 use serde_json::{Value, json};
 
@@ -16,7 +15,7 @@ use super::{WeightsWords, ends, fill};
 use crate::app::tongue::Tongue;
 use crate::places::PlaceCx;
 use crate::places::shared::doc::Doc;
-use crate::places::shared::weights::Weight;
+use crate::places::shared::weights::{Weight, blend_at};
 
 /// Most styles the list shows.
 const MAX_STYLES: usize = 400;
@@ -112,9 +111,7 @@ impl Family {
             style.weight.blend = match (&style.weight.drawn, there, &space) {
                 (Some(id), ..) => vec![(id.clone(), 1.0)],
                 (None, Some(there), _) => there.blend.clone(),
-                (None, None, Some(space)) => {
-                    master_weights(space, &Location(style.weight.location.clone()), &InterpOptions::default()).unwrap_or_default()
-                }
+                (None, None, Some(space)) => blend_at(font, space, &style.weight.location),
                 (None, None, None) => Vec::new(),
             };
         }

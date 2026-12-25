@@ -46,7 +46,7 @@ fn hash_of(value: impl Hash) -> u64 {
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct InstanceKey {
     doc: u64,
-    compile: (u64, u64, bool),
+    compile: (u64, u64, u64, bool),
     instance: usize,
     settings: u64,
 }
@@ -204,16 +204,16 @@ fn start(job: Job, session: &Session, host: &Host) -> Result<(Option<InstanceKey
     Ok((key, landing))
 }
 
-/// The colour drawings of one document revision.
+/// The colour drawings of one document revision and state of its image and SVG files.
 #[derive(Default)]
 pub struct ArtCache {
-    of: Option<(u64, u64)>,
+    of: Option<(u64, u64, u64)>,
     arts: HashMap<u64, Option<Arc<ColorArt>>>,
 }
 
 impl ArtCache {
-    /// Empties the cache when the document or its revision is another one.
-    pub fn follow(&mut self, of: (u64, u64)) {
+    /// Empties the cache when the document, its revision or the state of its files is another one.
+    pub fn follow(&mut self, of: (u64, u64, u64)) {
         if self.of != Some(of) {
             *self = ArtCache { of: Some(of), arts: HashMap::new() };
         }
@@ -251,12 +251,13 @@ impl<'a> LineColors<'a> {
         files: &'a mut ColorFiles,
         arts: &'a mut ArtCache,
     ) -> LineColors<'a> {
+        let assets = session.files_seen();
         files.follow(session.active().map(|d| d.id));
         if let Some(d) = session.active() {
-            arts.follow((d.id, d.revision));
+            arts.follow((d.id, d.revision, assets.number()));
         }
         let key = hash_of((format!("{mode:?}"), hash_of(place), text.map(f32::to_bits)));
-        LineColors { mode, font, key, text, assets: session.assets(), files, arts }
+        LineColors { mode, font, key, text, assets, files, arts }
     }
 
     /// The drawing of `name`, from its layer `exact` itself when that is given.

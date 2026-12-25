@@ -132,6 +132,8 @@ pub struct Panel {
     spaced: Texts,
     /// The row that was pressed last.
     on: Option<String>,
+    /// The text written on the canvas last, and the letters it was written as ([`set_of`]).
+    put: Option<(String, Vec<Item>)>,
     lines: Lines,
     /// What the menu and a file that was chosen say.
     says: Option<Arc<TextPanelWords>>,
@@ -150,6 +152,7 @@ impl Default for Panel {
             kept: Texts::new(RECORD, LONGEST),
             spaced: Texts::new(SPACED, LONGEST),
             on: None,
+            put: None,
             lines: Lines::default(),
             says: None,
         }
@@ -173,6 +176,20 @@ pub fn picked(edit: &mut Edit, row: &'static str, cx: &mut PlaceCx<'_>) {
         }
         _ => {}
     }
+}
+
+/// The letters of `items` that a line keeps however it is broken: all but its spaces and breaks.
+fn set_of(items: &[Item]) -> impl Iterator<Item = &Item> {
+    items.iter().filter(|item| !matches!(item, Item::LineBreak | Item::Missing(' ') | Item::Glyph { typed: Some(' '), .. }))
+}
+
+/// Whether the letters `put` stand side by side in a text of the canvas.
+fn stands(canvas: &Canvas, put: &[Item]) -> bool {
+    put.is_empty()
+        || canvas.stack.texts().any(|text| {
+            let there: Vec<&Item> = set_of(text.items.items()).collect();
+            there.windows(put.len()).any(|run| run.iter().copied().eq(put))
+        })
 }
 
 /// The panel, as the list of panels has it.
@@ -226,6 +243,11 @@ fn spelled(doc: &Doc, row: &str, held: Option<&Held>) -> String {
 }
 
 impl Panel {
+    /// Another font is in front, which may keep the same text.
+    pub fn another_font(&mut self) {
+        self.on = None;
+    }
+
     fn show(&mut self, ui: &mut Ui, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
         let words = Env::of(ui).words::<TextPanelWords>();
         self.says = Some(Arc::clone(&words));
@@ -263,6 +285,8 @@ impl Panel {
         let typed = self.find.trim().to_string();
         let room = !typed.is_empty() && typed.chars().count() <= LONGEST && mine.len() < MOST && !mine.contains(&typed);
         let on = self.on.clone().filter(|on| self.source == Source::Mine && mine.contains(on));
+        // The row is marked while its letters stand on the canvas: an undo or typing can take them.
+        let marked = self.put.as_ref().filter(|(_, put)| stands(canvas, put)).map(|(row, _)| row.clone());
         let (pressed, act) = body_and_foot(
             ui,
             "text",
@@ -270,7 +294,7 @@ impl Panel {
                 if rows.is_empty() {
                     Section::bare(ui, "text.empty", |ui| empty(ui, words.keep.as_str()));
                 }
-                let dress = Dress { held: held.as_ref().map(|held| &held.item), marked: true, on: self.on.as_deref(), add: words.add_line.as_str() };
+                let dress = Dress { held: held.as_ref().map(|held| &held.item), marked: true, on: marked.as_deref(), add: words.add_line.as_str() };
                 self.lines.show(ui, cx, self.source as usize, &rows, dress)
             },
             |ui| {
@@ -301,18 +325,26 @@ impl Panel {
         let held = held(canvas, &doc).map(|held| held.item);
         let mut items = filled(doc.items(text, MAX_TEXT), held.as_ref());
         items.retain(|item| !matches!(item, Item::Glyph { name, .. } if doc.font.glyph(name).is_none()));
+        self.put = None;
         if items.is_empty() {
             cx.say(words.lacking.as_str());
             return false;
         }
+        let put = (text.to_string(), set_of(&items).cloned().collect());
         let blank = canvas.in_use().filter(|id| canvas.stack.get(*id).is_some_and(|text| text.items.is_empty()));
         let id = if let Some(id) = blank {
-            canvas.write(id, cx, |text| {
-                if text.replace(0..0, items) {
+            let mut taken = false;
+            let written = canvas.write(id, cx, |text| {
+                taken = text.replace(0..0, items);
+                if taken {
                     wrap(text);
                 }
             });
             canvas.stack.rest();
+            if !(written && taken) {
+                cx.say(words.full.as_str());
+                return false;
+            }
             Some(id)
         } else {
             canvas.keep(cx);
@@ -335,6 +367,7 @@ impl Panel {
             cx.say(words.full.as_str());
             return false;
         };
+        self.put = Some(put);
         let is_held = |item: &Item| match (item, &held) {
             (Item::Glyph { name, .. }, Some(Item::Glyph { name: held, .. })) => name == held,
             _ => false,
@@ -420,7 +453,7 @@ impl Panel {
 
     /// The sample strings, read again when they or the letters of the font changed. One the font lacks most letters of is
     /// left out.
-    fn samples(&mut self, cx: &PlaceCx<'_>) -> Rc<Vec<String>> {
+    pub fn samples(&mut self, cx: &PlaceCx<'_>) -> Rc<Vec<String>> {
         let (settings, doc) = (cx.app.session.settings(), &cx.view.doc);
         let same = |s: &&Samples| s.settings == settings.revision() && Rc::ptr_eq(&s.order, &doc.order);
         if let Some(samples) = self.samples.as_ref().filter(same) {

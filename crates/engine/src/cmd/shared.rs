@@ -5,11 +5,18 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 
+use glyphcraft_geom::Affine;
 pub(crate) use glyphcraft_hinting::shape_refs::{hint_shapes, move_hint_origin, move_hint_shapes as remap_hint};
 use glyphcraft_hinting::{Renumbered, metric_place};
+use glyphcraft_model::drawing::{self, Change, NodeAt, NoteMut, PartAt};
+use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::guide_data::{Link, MetricLine, line_links, links};
 use glyphcraft_model::guide_follow::{self, BothGuides, Reference};
-use glyphcraft_model::{Font, Guide, Hint, Layer, LayerSide, MAX_COORDINATE, MAX_LAYER_HINTS, Master, Path, Renamed, Shape, ShapeId, Transform};
+use glyphcraft_model::plist::{Num, Number, Str, Value as Plist};
+use glyphcraft_model::{
+    Font, Guide, Hint, HoiCurve, Layer, LayerSide, MAX_COORDINATE, MAX_LAYER_HINTS, Master, Path, RawShape, Renamed, Shape, ShapeId, Transform,
+    hint_place,
+};
 use glyphcraft_spacing::kerning::Direction;
 use glyphcraft_spacing::metrics_source;
 
@@ -262,10 +269,9 @@ pub(crate) fn note_lists_of_file(old: &Font, next: &mut Font, source: &Source<'_
 
 // ── Moving a layer ───────────────────────────────────────────────────────────────────────────
 
-/// Moves everything drawn in a layer sideways by `dx`: outlines, components, images, anchors,
-/// guides, annotations, the placed image and the background. Hints stay as they are. Fails when a
-/// coordinate would leave the model's range or a shape cannot be moved, and then leaves the
-/// layer as it was. `both` says whether guides referenced to both sidebearings move too.
+/// Moves everything drawn in a layer sideways by `dx`, the background and the placed images too
+/// ([`drawing`]). Fails when a coordinate would leave the model's range or a shape cannot be moved,
+/// and then leaves the layer as it was. `both` says whether guides referenced to both sidebearings move too.
 pub(crate) fn shift_layer(layer: &mut Layer, dx: f64, both: BothGuides) -> std::result::Result<(), String> {
     shift(layer, dx, |r| r == Reference::Both && both == BothGuides::Keep)
 }
@@ -283,65 +289,88 @@ fn shift(layer: &mut Layer, dx: f64, kept: impl Fn(Reference) -> bool) -> std::r
         return Ok(());
     }
     let mut moved = layer.clone();
-    shift_in_place(&mut moved, dx, &kept)?;
+    drawing::change_layer(&mut moved, &mut Sideways { dx, kept })?;
     *layer = moved;
     Ok(())
 }
 
-fn shift_guides(guides: &mut [Guide], dx: f64, kept: &impl Fn(Reference) -> bool) -> std::result::Result<(), String> {
-    for g in guides.iter_mut().filter(|g| !kept(guide_follow::reference(g))) {
-        shift_x(&mut g.x, dx)?;
-    }
-    Ok(())
+/// Everything a layer holds, moved by `dx`, but for the guides whose reference `kept` names. The
+/// advances are lengths, and stay.
+struct Sideways<K> {
+    dx: f64,
+    kept: K,
 }
 
-fn shift_in_place(layer: &mut Layer, dx: f64, kept: &impl Fn(Reference) -> bool) -> std::result::Result<(), String> {
-    shift_shapes(&mut layer.shapes, dx)?;
-    for a in &mut layer.anchors {
-        shift_x(&mut a.x, dx)?;
+type Moved = std::result::Result<(), String>;
+
+impl<K: Fn(Reference) -> bool> Change for Sideways<K> {
+    type Error = String;
+
+    fn width(&mut self, _width: &mut f64) -> Moved {
+        Ok(())
     }
-    if layer.info.is_default() {
-        return Ok(());
+
+    fn vert_width(&mut self, _height: &mut f64) -> Moved {
+        Ok(())
     }
-    let info = &mut *layer.info;
-    shift_guides(&mut info.guides, dx, kept)?;
-    for a in &mut info.annotations {
-        shift_x(&mut a.x, dx)?;
+
+    fn vert_origin(&mut self, _origin: &mut f64) -> Moved {
+        Ok(())
     }
-    if let Some(img) = &mut info.image {
-        shift_transform(&mut img.transform, dx)?;
+
+    fn node(&mut self, _at: NodeAt, x: &mut f64, _y: &mut f64) -> Moved {
+        shift_x(x, self.dx)
     }
-    if let Some(b) = &mut info.background {
-        shift_shapes(&mut b.shapes, dx)?;
-        for a in &mut b.anchors {
-            shift_x(&mut a.x, dx)?;
-        }
-        shift_guides(&mut b.guides, dx, kept)?;
-        for a in &mut b.annotations {
-            shift_x(&mut a.x, dx)?;
-        }
-        if let Some(img) = &mut b.image {
-            shift_transform(&mut img.transform, dx)?;
-        }
+
+    fn curve(&mut self, _at: NodeAt, curve: &mut HoiCurve) -> Moved {
+        curve.position_mut().map_or(Ok(()), |(x, _)| shift_x(x, self.dx))
     }
-    Ok(())
+
+    fn node_widths(&mut self, _at: NodeAt, _widths: &mut [f64; 2]) -> Moved {
+        Ok(())
+    }
+
+    fn component(&mut self, _at: PartAt, _base: &str, placement: &mut Transform) -> Moved {
+        shift_transform(placement, self.dx)
+    }
+
+    fn image(&mut self, _side: LayerSide, _shape: Option<usize>, placement: &mut Transform) -> Moved {
+        shift_transform(placement, self.dx)
+    }
+
+    /// Its points are not in the model, so it cannot follow the rest.
+    fn raw(&mut self, _at: PartAt, _shape: &mut RawShape) -> Moved {
+        Err("the layer holds a shape of a kind that cannot be moved yet".into())
+    }
+
+    fn stroke(&mut self, _at: PartAt, _size: &mut f64) -> Moved {
+        Ok(())
+    }
+
+    fn shadow(&mut self, _at: PartAt, _blur: &mut f64, _offset: &mut [f64; 2]) -> Moved {
+        Ok(())
+    }
+
+    fn anchor(&mut self, _at: PartAt, x: &mut f64, _y: &mut f64) -> Moved {
+        shift_x(x, self.dx)
+    }
+
+    fn guide(&mut self, _at: PartAt, guide: &mut Guide) -> Moved {
+        if (self.kept)(guide_follow::reference(guide)) { Ok(()) } else { shift_x(&mut guide.x, self.dx) }
+    }
+
+    fn hint(&mut self, _at: PartAt, hint: &mut Hint) -> std::result::Result<bool, String> {
+        hint_place::map(hint, Affine::translate((self.dx, 0.0)), |v| if in_range(v) { Ok(v) } else { Err(beyond(v)) })
+    }
+
+    fn annotation(&mut self, _at: PartAt, note: NoteMut<'_>) -> Moved {
+        shift_x(note.x, self.dx)
+    }
 }
 
-fn shift_shapes(shapes: &mut [Shape], dx: f64) -> std::result::Result<(), String> {
-    for shape in shapes {
-        match shape {
-            Shape::Path(path) => {
-                for n in &mut path.nodes {
-                    shift_x(&mut n.x, dx)?;
-                }
-            }
-            Shape::Component(c) => shift_transform(&mut c.transform, dx)?,
-            Shape::Image(img) => shift_transform(&mut img.transform, dx)?,
-            // Its points are not in the model, so it cannot follow the rest.
-            Shape::Raw(_) => return Err("the layer holds a shape of a kind that cannot be moved yet".into()),
-        }
-    }
-    Ok(())
+/// Why nothing goes to `x`.
+fn beyond(x: f64) -> String {
+    format!("the change puts a point at x = {x}, beyond ±{MAX_COORDINATE}")
 }
 
 fn shift_transform(t: &mut Transform, dx: f64) -> std::result::Result<(), String> {
@@ -354,7 +383,7 @@ fn shift_transform(t: &mut Transform, dx: f64) -> std::result::Result<(), String
 fn shift_x(x: &mut f64, dx: f64) -> std::result::Result<(), String> {
     let v = *x + dx;
     if !in_range(v) {
-        return Err(format!("the change puts a point at x = {v}, beyond ±{MAX_COORDINATE}"));
+        return Err(beyond(v));
     }
     *x = v;
     Ok(())
@@ -435,6 +464,45 @@ pub(crate) fn source_feature_dir(path: &std::path::Path) -> Option<std::path::Pa
 
 // ── Open documents ───────────────────────────────────────────────────────────────────────────
 
+/// The position of the open document that `v`, the parameter `what`, names ([`crate::doc_ref`]).
+pub(crate) fn document_index(s: &Session, p: &Params, what: &str, v: &serde_json::Value) -> Result<usize> {
+    let id = crate::doc_ref::find(s, v).map_err(|e| p.bad(format!("`{what}`: {e}")))?;
+    s.position_of(id).ok_or(crate::EngineError::NoDocument)
+}
+
+/// The open document that `text`, the parameter `what`, names. `None` when none has that title or path: it may be a file.
+pub(crate) fn open_document<'a>(s: &'a Session, p: &Params, what: &str, text: &str) -> Result<Option<&'a crate::DocState>> {
+    let id = crate::doc_ref::find_text(s, text).map_err(|e| p.bad(format!("`{what}`: {e}")))?;
+    Ok(id.and_then(|id| s.documents().iter().find(|d| d.id == id)))
+}
+
+/// The fonts the list `key` names; one name that stands alone is a list of one.
+pub(crate) fn font_list<'a>(p: &Params<'a>, key: &str) -> Result<Option<&'a [serde_json::Value]>> {
+    match p.get(key) {
+        Some(one @ serde_json::Value::String(_)) => Ok(Some(std::slice::from_ref(one))),
+        _ => Ok(p.opt_array(key)?.map(Vec::as_slice)),
+    }
+}
+
+/// [`font_list`] without positions: a number is refused, as in [`named_or_active`].
+pub(crate) fn font_names<'a>(p: &Params<'a>, key: &str) -> Result<Option<&'a [serde_json::Value]>> {
+    match font_list(p, key)? {
+        Some(fonts) if !fonts.iter().all(serde_json::Value::is_string) => {
+            Err(p.bad(format!("`{key}` holds titles, paths or references of open fonts")))
+        }
+        fonts => Ok(fonts),
+    }
+}
+
+/// The document a query reads: the open one the parameter `what` names, else the active one. A number is refused: in
+/// `document` other commands read it as an id, elsewhere it is a position.
+pub(crate) fn named_or_active<'a>(s: &'a Session, p: &Params, what: &str) -> Result<&'a crate::DocState> {
+    match p.opt_str(what)? {
+        None => s.doc(),
+        Some(text) => s.documents().get(document_index(s, p, what, &text.into())?).ok_or(crate::EngineError::NoDocument),
+    }
+}
+
 /// The position of the open document that was opened from (or saved to) `path`, comparing the
 /// paths as the file system resolves them.
 pub(crate) fn find_open(s: &Session, path: &std::path::Path) -> Option<usize> {
@@ -462,10 +530,10 @@ pub(crate) const DISABLE_ALIGNMENT_FOR_IMPORTED: &str = "user.disableAutomaticAl
 /// What opening an imported font does about its composites (`open.alignsCompositeMetrics`,
 /// `components.importedFilesDisableAutoAlignSetting`): nothing moves, and alignment is limited or
 /// turned off where it would move something ([`crate::stated_placement::keep`]). Returns the font and how many
-/// glyphs that is.
+/// glyphs that is. `data` is the glyph data the document has once it is open.
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
-pub(crate) fn keep_placement(s: &Session, font: Font) -> (Font, usize) {
-    crate::stated_placement::keep(s.settings().get_bool(DISABLE_ALIGNMENT_FOR_IMPORTED) == Some(true), font)
+pub(crate) fn keep_placement(s: &Session, data: &GlyphData, font: Font) -> (Font, usize) {
+    crate::stated_placement::keep(s.settings().get_bool(DISABLE_ALIGNMENT_FOR_IMPORTED) == Some(true), data, font)
 }
 
 /// `font`, read from a file for a command that writes a file, with the alignment of an imported

@@ -31,7 +31,7 @@ use glyphcraft_plist::openstep::{self, Dialect};
 use glyphcraft_plist::{Array, Dict, Layout, Str, Value};
 
 use crate::lenient::MAX_WARNINGS;
-use crate::{GlyphsError, Result, bad, read_root, take, write_root};
+use crate::{GlyphsError, Result, bad, read_root, take, unread, write_root};
 
 /// A package's files: relative path (with `/`) → contents.
 pub type Files = BTreeMap<String, Vec<u8>>;
@@ -270,7 +270,9 @@ pub fn read_package_reporting(files: &Files) -> Result<(Font, Vec<String>)> {
         let features = Arc::make_mut(&mut font.features);
         let lists = [&mut features.prefixes, &mut features.classes, &mut features.features];
         let mut names = FeatureFileNames::new(files.keys().filter(|p| !consumed.contains(p)));
-        for ((list, (_, _, prefix)), read_names) in lists.into_iter().zip(FEATURE_LISTS).zip(&feature_files) {
+        for ((list, (list_key, _, prefix)), read_names) in lists.into_iter().zip(FEATURE_LISTS).zip(&feature_files) {
+            let places = unread::places(&font.extra, list_key);
+            let read_names = read_names.iter().enumerate().filter(|(i, _)| !places.contains(i)).map(|(_, name)| name);
             for (snippet, read_name) in list.iter_mut().zip(read_names) {
                 let (name, by_rule) = names.next(prefix, &snippet.name, read_name.as_deref());
                 if !by_rule {
@@ -328,7 +330,10 @@ pub fn write_package(font: &Font) -> Result<Files> {
         let mut names = FeatureFileNames::new(font.files.0.keys());
         for (snippets, (list_key, _, prefix)) in lists.into_iter().zip(FEATURE_LISTS) {
             let Some(Value::Array(items)) = root.get_mut(list_key) else { continue };
-            for (item, snippet) in items.items.iter_mut().zip(snippets.iter()) {
+            // An item that could not be read has its code in the list, not in a file.
+            let places = unread::written_places(&font.extra, list_key, snippets.len());
+            let items = items.items.iter_mut().enumerate().filter(|(i, _)| !places.contains(i)).map(|(_, item)| item);
+            for (item, snippet) in items.zip(snippets.iter()) {
                 let Value::Dict(d) = item else { continue };
                 let Some(Value::String(code)) = take(d, "code") else { continue };
                 let (name, _) = names.next(prefix, &snippet.name, snippet.file_name.as_deref());

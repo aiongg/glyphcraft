@@ -49,12 +49,17 @@ fn refuse(message: String) -> EngineError {
     EngineError::BadParams { command: "file.open".into(), message }
 }
 
+fn check_count(count: usize) -> Result<()> {
+    if !(2..=MAX_FACES).contains(&count) {
+        return Err(refuse(format!("`faces` must name 2 to {MAX_FACES} members of the collection")));
+    }
+    Ok(())
+}
+
 /// The first member with the other members added as masters, on a Weight axis, a Width axis or
 /// both, wherever the members' classes differ. Each master's name is its member's style name.
 pub(super) fn merge(mut members: Vec<Member>) -> Result<(Font, Vec<String>)> {
-    if members.len() < 2 || members.len() > MAX_FACES {
-        return Err(refuse(format!("`faces` must name 2 to {MAX_FACES} members of the collection")));
-    }
+    check_count(members.len())?;
     let first = members.remove(0);
     let (base_face, mut font) = (first.face, first.font);
     let mut seen = vec![(first.weight, first.width)];
@@ -149,7 +154,7 @@ pub(super) fn merge(mut members: Vec<Member>) -> Result<(Font, Vec<String>)> {
         masters.push(Master {
             id: id.clone(),
             name,
-            location: place(m.weight, m.width),
+            location: PerAxis::as_read(place(m.weight, m.width)),
             metric_values: values,
             stem_values: if stems { own.stem_values.clone() } else { Vec::new() },
             number_values: if numbers { own.number_values.clone() } else { Vec::new() },
@@ -205,6 +210,8 @@ fn compatible(base: &Font, base_face: u32, m: &Member) -> Result<()> {
 
 /// The members `faces` of the collection at `path` as one font with a master each.
 pub(super) fn open(path: &std::path::Path, faces: &[u32]) -> Result<(Font, Vec<String>)> {
+    // Before any member is read: each one costs a whole parse.
+    check_count(faces.len())?;
     if !super::collection::is_collection_file(path) {
         return Err(refuse(format!("{} is not a font collection, so it has no `faces`", path.display())));
     }

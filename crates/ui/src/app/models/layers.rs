@@ -193,10 +193,11 @@ fn layers(session: &mut Session, view: &ViewState) -> Option<LayersModel> {
     let (glyphs, all) = panel_rows(session, view)?;
     let font = session.font().ok()?;
     let (active_layer, active_master) = active(font, view, &glyphs, &all);
-    let shown = filtered(&all, view, active_master.as_deref()).map(|r| r.id.clone()).collect();
-    let mut selection: Vec<String> = view.layers.selection.iter().filter(|id| all.iter().any(|r| r.id == **id)).cloned().collect();
+    let shown: Vec<String> = filtered(&all, view, active_master.as_deref()).map(|r| r.id.clone()).collect();
+    // The buttons and the row menu act on the selection, so a row the filters hide is not part of it.
+    let mut selection: Vec<String> = view.layers.selection.iter().filter(|id| shown.contains(id)).cloned().collect();
     if selection.is_empty() {
-        selection.extend(active_layer.clone());
+        selection.extend(active_layer.clone().filter(|id| shown.contains(id)));
     }
     Some(LayersModel {
         glyphs,

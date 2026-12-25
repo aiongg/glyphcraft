@@ -177,6 +177,16 @@ fn location(p: &Params, font: &Font) -> Result<BTreeMap<String, f64>> {
     Ok(out)
 }
 
+/// The parameters that say what a preview's line is drawn in.
+const PLACE: &[&str] = &["master", "instance", "location", "target", "layer", "layers"];
+
+/// Whether the parameters of `preview.line` or `preview.render` leave the text or what it is drawn in to the tab that shows
+/// ([`CommandSpec::showing_tab`]). With both given only the look (`invert`, `flip`, `blur`) can be left out.
+pub(super) fn leaves_out(params: &Value) -> bool {
+    let given = |keys: &[&str]| keys.iter().any(|key| params.get(*key).is_some_and(|value| !value.is_null()));
+    !given(&["text", "glyphs", "layer"]) || !given(PLACE)
+}
+
 /// Which query asks [`from_showing_tab`].
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Asks {
@@ -191,18 +201,23 @@ pub(super) enum Asks {
 ///   Forms, each unless given.
 /// - No `master`, `instance`, `location` and no line `target` (nor a render's layers): what the tab's preview shows.
 /// - A render's `invert`, `flip` and `blur`.
+///
+/// The tab of a window is there only while the window hands it over ([`Session::lend_tab`]); without it the call is refused
+/// when it [`leaves_out`] the text or the place, and else has its own look or the plain one.
 pub(super) fn from_showing_tab(s: &Session, id: &'static str, v: &Value, asks: Asks) -> Result<(Value, Vec<String>)> {
     let p = Params::new(id, v)?;
     let preview = which(&p, "settings")?;
     let mut warnings = Vec::new();
     let given = |key: &str| p.get(key).is_some();
-    let Some(tab_id) = s.showing_tab() else { return Ok((v.clone(), warnings)) };
-    let name = tab_id.to_string();
+    if s.tabs_are_the_windows() && !leaves_out(v) {
+        return Ok((v.clone(), warnings));
+    }
+    let Some(name) = s.shown_tab(id)? else { return Ok((v.clone(), warnings)) };
     let (Some(tab), font) = (s.edit_tab(&name), s.font()?) else { return Ok((v.clone(), warnings)) };
     let settings = tab.preview(preview);
     let mut out = v.as_object().cloned().unwrap_or_default();
 
-    let own_place = ["master", "instance", "location", "target", "layer", "layers"].iter().any(|key| given(key));
+    let own_place = PLACE.iter().any(|key| given(key));
     if !own_place {
         place(font, tab.current_master(font).map(|m| m.id.as_str()), &settings.shows, asks, &mut out, &mut warnings);
     }

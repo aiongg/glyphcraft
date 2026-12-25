@@ -49,10 +49,10 @@ craft::ui::words! {
         line: "glyphcraftEditPreview.line" = "Selected line";
         all_lines: "glyphcraftEditPreview.allLines" = "All lines";
         mine: "glyphcraftEditPreview.mine" = "My texts";
-        style: "glyphcraftEditPreview.style" = "Preview style";
+        style: "glyphcraftEditPreview.style" = "Preview instance";
         /// The style that is the one of the text on the canvas.
-        same_style: "glyphcraftEditPreview.sameStyle" = "Current Style";
-        all_styles: "glyphcraftEditPreview.allStyles" = "All Styles";
+        same_style: "glyphcraftEditPreview.sameStyle" = "Current Instance";
+        all_styles: "glyphcraftEditPreview.allStyles" = "All Instances";
         size: "glyphcraftEditPreview.size" = "Size";
         inverted: "glyphcraftEditPreview.inverted" = "Invert";
         turned: "glyphcraftEditPreview.turned" = "Turn Upside Down";
@@ -377,7 +377,8 @@ impl Preview {
         }
 
         let id = canvas.text().map(|text| text.id);
-        let of = Of { texts: canvas.stack.revision, text: id, source: self.source, mine, style: self.style.clone() };
+        let stand = (self.source == Source::Mine && id.is_none()).then(|| cx.stand());
+        let of = Of { texts: canvas.stack.revision, text: id, source: self.source, mine, style: self.style.clone(), stand };
         let doc = Rc::clone(&cx.view.doc);
         if !self.page.is_of(&of, &doc) {
             let text = self.text(canvas, &of.mine, cx);
@@ -442,7 +443,7 @@ impl Preview {
     fn draw(&self, [wide, high]: [f32; 2], shown: Shown, look: &Look, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) -> Option<ColorImage> {
         let Shown { from, grid, points, blur, ink, paper } = shown;
         canvas.layers.color.begin(look, cx);
-        let assets = cx.old_window().session.assets();
+        let assets: Arc<dyn glyphcraft_engine::color::AssetStore> = cx.old_window().session.files_seen();
         let sheet = Sheet {
             laid: &self.page.laid,
             fit: self.pixels.then_some(&self.fit),

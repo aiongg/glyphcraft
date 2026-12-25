@@ -42,6 +42,7 @@
 //!   compatible is reported; layers with an open path are left out.
 
 use std::borrow::Cow;
+use std::cell::OnceCell;
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 
@@ -53,7 +54,7 @@ use glyphcraft_model::{Font, Glyph, Layer, Node, Shape};
 use crate::designspace::{Designspace, variable_settings};
 use crate::labels::layer_title;
 use crate::params::{self, enforce_compatibility};
-use crate::regions;
+use crate::regions::{self, SettingLimits};
 use crate::sources::{GlyphSources, Source};
 use crate::{ANGLE_WARNING_DEGREES, MAX_INSTANCES};
 
@@ -101,12 +102,14 @@ pub enum MismatchKind {
 impl fmt::Display for MismatchKind {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            MismatchKind::ShapeCount { a, b } => write!(f, "{a} shapes against {b}"),
+            MismatchKind::ShapeCount { a, b } => write!(f, "{a} {shapes} against {b}", shapes = glyphcraft_model::noun(a, "shape", "shapes")),
             MismatchKind::ShapeKind { shape } => write!(f, "shape {} is a path in one and a component in the other", shape + 1),
-            MismatchKind::NodeCount { shape, a, b } => write!(f, "shape {} has {a} nodes against {b}", shape + 1),
+            MismatchKind::NodeCount { shape, a, b } => {
+                write!(f, "shape {} has {a} {nodes} against {b}", shape + 1, nodes = glyphcraft_model::noun(a, "node", "nodes"))
+            }
             MismatchKind::SegmentType { shape, node } => write!(f, "shape {} has different segments at node {}", shape + 1, node + 1),
             MismatchKind::ComponentGlyph { shape, a, b } => write!(f, "shape {} is a component of `{a}` against one of `{b}`", shape + 1),
-            MismatchKind::AnchorCount { a, b } => write!(f, "{a} anchors against {b}"),
+            MismatchKind::AnchorCount { a, b } => write!(f, "{a} {anchors} against {b}", anchors = glyphcraft_model::noun(a, "anchor", "anchors")),
             MismatchKind::AnchorName { name } => write!(f, "only one has the anchor `{name}`"),
             MismatchKind::Attachment { kind, glyph, shape, node, difference } => {
                 write!(f, "with the {kind} `{glyph}` on node {} of shape {} fitted, {difference}", node + 1, shape + 1)
@@ -565,8 +568,56 @@ fn turn(u: (f64, f64), v: (f64, f64)) -> Option<f64> {
     Some(d.abs())
 }
 
+/// The masters the variable font settings of a font need, the same for every sub-space of its designspace.
+#[derive(Default)]
+struct SettingMasters {
+    needed: HashSet<String>,
+    /// A setting whose designspace cannot be built needs them all.
+    all: bool,
+}
+
+impl SettingMasters {
+    fn of(font: &Font) -> Self {
+        let mut out = Self::default();
+        let settings = variable_settings(font);
+        if settings.is_empty() {
+            return out;
+        }
+        let document = regions::kept_document(font);
+        let limits = SettingLimits::new(font, document.as_ref());
+        // Settings that disable the same masters, carry the same Axis Mappings and take the same of each axis have the
+        // same masters: each such designspace is built once.
+        let mut built: HashSet<(Vec<String>, Option<String>, String)> = HashSet::new();
+        for i in settings.into_iter().filter(|i| *i < MAX_INSTANCES) {
+            let Some(inst) = font.instances.get(i) else { continue };
+            let Ok(taken) = limits.of(i) else {
+                out.all = true;
+                continue;
+            };
+            let mut disabled = params::disabled_masters(inst);
+            disabled.sort();
+            disabled.dedup();
+            let mappings = inst.params.get(params::AXIS_MAPPINGS).map(|v| format!("{v:?}"));
+            if !built.insert((disabled, mappings, format!("{taken:?}"))) {
+                continue;
+            }
+            match Designspace::for_setting_within(font, i, || Ok(taken)) {
+                Ok(ds) if ds.masters().len() >= 2 => out.needed.extend(ds.masters().iter().map(|m| m.id.clone())),
+                Ok(_) => {}
+                Err(_) => out.all = true,
+            }
+        }
+        out
+    }
+}
+
 /// The compatibility scope of `font` in `designspace`.
 pub fn scope(font: &Font, designspace: &Designspace) -> MasterPairs {
+    scope_with(font, designspace, &OnceCell::new())
+}
+
+/// [`scope`], with the masters of the settings worked out when they are first needed.
+fn scope_with(font: &Font, designspace: &Designspace, settings: &OnceCell<SettingMasters>) -> MasterPairs {
     // The whole designspace of a font with discrete axes: each sub-space has its own scope.
     if regions::has_discrete_axes(font)
         && designspace.pinned().is_empty()
@@ -576,7 +627,7 @@ pub fn scope(font: &Font, designspace: &Designspace) -> MasterPairs {
         let mut indicators = true;
         for at in spaces {
             let Ok(ds) = Designspace::for_discrete(font, &at) else { continue };
-            let part = scope(font, &ds);
+            let part = scope_with(font, &ds, settings);
             indicators = part.indicators;
             needed.extend(part.masters);
         }
@@ -596,38 +647,18 @@ pub fn scope(font: &Font, designspace: &Designspace) -> MasterPairs {
             *n = true;
         }
     };
-    let settings: HashSet<usize> = variable_settings(font).into_iter().collect();
+    let settings = settings.get_or_init(|| SettingMasters::of(font));
+    for id in &settings.needed {
+        mark(id);
+    }
+    if settings.all && ids.len() >= 2 {
+        for id in &ids {
+            mark(id);
+        }
+    }
     let model = master_model(designspace);
-    // Settings that disable the same masters and carry the same Axis Mappings have the same
-    // masters: each such designspace is built once.
-    let mut setting_masters: HashMap<(Vec<String>, Option<String>), Vec<String>> = HashMap::new();
     for i in 0..font.instances.len().min(MAX_INSTANCES) {
-        if settings.contains(&i) {
-            let key = font.instances.get(i).map(|inst| {
-                let mut disabled = params::disabled_masters(inst);
-                disabled.sort();
-                disabled.dedup();
-                (disabled, inst.params.get(params::AXIS_MAPPINGS).map(|v| format!("{v:?}")))
-            });
-            let cached = key.as_ref().and_then(|k| setting_masters.get(k)).cloned();
-            let masters: Vec<String> = match cached {
-                Some(m) => m,
-                None => {
-                    let m: Vec<String> = match Designspace::for_setting(font, i) {
-                        Ok(ds) => ds.masters().iter().map(|m| m.id.clone()).collect(),
-                        Err(_) => ids.iter().map(|s| s.to_string()).collect(),
-                    };
-                    if let Some(k) = key {
-                        setting_masters.insert(k, m.clone());
-                    }
-                    m
-                }
-            };
-            if masters.len() >= 2 {
-                for m in &masters {
-                    mark(m);
-                }
-            }
+        if font.instances.get(i).is_some_and(|inst| inst.kind.as_deref() == Some("variable")) {
             continue;
         }
         if font.instances.get(i).is_some_and(|inst| !designspace.admits_location(&inst.location.in_order(&font.axes))) {
@@ -666,7 +697,7 @@ mod tests {
     use glyphcraft_model::attach::{CapHint, insert_all};
     use glyphcraft_model::corner::CornerHint;
     use glyphcraft_model::plist::Value;
-    use glyphcraft_model::{Anchor, Component, Instance, Layer, Node, NodeKind, Path, PerAxis, Shape};
+    use glyphcraft_model::{Anchor, Component, Family, Instance, Layer, Node, NodeKind, Path, PerAxis, Shape};
 
     use super::*;
     use crate::designspace::Location;
@@ -1013,6 +1044,27 @@ mod tests {
         assert_eq!(scope(&font, &ds).masters, ["thin", "regular"], "a master disabled by its id is not needed");
     }
 
+    /// Two settings without parameters, one for each value of a discrete axis, need the masters of both.
+    #[test]
+    fn settings_at_other_values_of_a_discrete_axis_have_masters_of_their_own() {
+        let at = |id: &str, weight: f64, italic: f64| master(id, id, &[weight, italic]);
+        let masters = vec![at("thin", 100.0, 0.0), at("bold", 700.0, 0.0), at("thin italic", 100.0, 1.0), at("bold italic", 700.0, 1.0)];
+        let setting = |italic: f64| Instance {
+            name: format!("VF {italic}"),
+            kind: Some("variable".into()),
+            location: PerAxis::as_read(vec![100.0, italic]),
+            ..Instance::default()
+        };
+        let all = ["thin", "bold", "thin italic", "bold italic"];
+        for (settings, needed) in [(vec![0.0, 1.0], &all[..]), (vec![1.0, 0.0], &all[..]), (vec![0.0], &all[..2]), (vec![1.0], &all[2..])] {
+            let instances = settings.iter().map(|italic| setting(*italic)).collect();
+            let mut font = font_with(&[("Weight", "wght"), ("Italic", "ital")], masters.clone(), instances, Vec::new());
+            font.axes.edit()[1].values = vec![0.0, 1.0];
+            let ds = Designspace::new(&font).unwrap();
+            assert_eq!(scope(&font, &ds).masters, needed, "{settings:?}");
+        }
+    }
+
     #[test]
     fn many_settings_and_instances_finish_quickly() {
         // Thousands of settings over thousands of instances: building every setting's
@@ -1030,5 +1082,38 @@ mod tests {
         let font = font_with(&[("Weight", "wght")], masters, instances, Vec::new());
         let ds = Designspace::new(&font).unwrap();
         assert_eq!(scope(&font, &ds).masters, ["thin", "regular", "black"]);
+    }
+
+    /// Thousands of settings that differ in what the designspace document takes of the axes: reading the document, or mapping
+    /// an axis from every instance, once for each would not finish.
+    #[test]
+    fn many_settings_of_a_document_finish_quickly() {
+        let at = |id: &str, weight: f64, italic: f64| master(id, id, &[weight, italic]);
+        let masters = vec![
+            at("thin", 100.0, 0.0),
+            at("bold", 700.0, 0.0),
+            at("thin italic", 100.0, 1.0),
+            at("bold italic", 700.0, 1.0),
+            at("thin steep", 100.0, 2.0),
+            at("bold steep", 700.0, 2.0),
+        ];
+        let mut elements = String::new();
+        // The upright instances alone need no italic master, and nothing needs the steep ones.
+        let mut instances: Vec<Instance> = (0..2_000)
+            .map(|k| Instance { name: format!("Light {k}"), location: PerAxis::as_read(vec![250.0, 0.0]), ..Instance::default() })
+            .collect();
+        for k in 0..2_000 {
+            instances.push(Instance { name: format!("VF {k}"), kind: Some("variable".into()), ..Instance::default() });
+            elements += &format!(
+                r#"<variable-font name="VF {k}"><axis-subsets><axis-subset name="Weight"/><axis-subset name="Italic" uservalue="{}"/></axis-subsets></variable-font>"#,
+                k % 2
+            );
+        }
+        let mut font = font_with(&[("Weight", "wght"), ("Italic", "ital")], masters, instances, Vec::new());
+        font.axes.edit()[1].values = vec![0.0, 1.0, 2.0];
+        let document = format!(r#"<designspace format="5.0"><variable-fonts>{elements}</variable-fonts></designspace>"#);
+        Arc::make_mut(&mut font.extra).push(Family::Designspace, "document", Value::String(document.as_str().into()));
+        let ds = Designspace::new(&font).unwrap();
+        assert_eq!(scope(&font, &ds).masters, ["thin", "bold", "thin italic", "bold italic"]);
     }
 }

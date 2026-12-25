@@ -472,6 +472,35 @@ fn master_param(f: &mut Font, master: usize, name: &str, v: glyphcraft_model::pl
     Arc::make_mut(&mut f.masters)[master].params.0.push(glyphcraft_model::Param::new(name, v));
 }
 
+/// Where the master layer it follows carries a range, the `[]` layer beside it has the width and the height, read from the
+/// source as from its plain form.
+#[test]
+fn a_linked_master_takes_the_advances_of_the_normal_drawing() {
+    use glyphcraft_model::AxisRule;
+    let mut f = two_masters();
+    let mut a = f.glyph_mut("A").unwrap();
+    let mut normal = a.layers[0].clone();
+    normal.id = "normal".into();
+    normal.info.attrs.axis_rules = PerAxis::as_read(vec![AxisRule::default()]);
+    normal.width = 640.0;
+    normal.info.vert_width = Some(1000.0);
+    a.layers[0].info.attrs.axis_rules = PerAxis::as_read(vec![AxisRule { min: Some(120.0), ..AxisRule::default() }]);
+    a.layers[0].info.vert_width = Some(900.0);
+    a.layers[1].info.vert_width = Some(950.0);
+    a.layers[1].info.vert_origin = Some(30.0);
+    a.layers.push(normal);
+    drop(a);
+    master_param(&mut f, 1, "Link Metrics With First Master", glyphcraft_model::plist::Value::Bool(true));
+    let plain = glyphcraft_model::alternates::in_plain_form(&f).unwrap();
+    for font in [&f, &plain] {
+        let of = |master: &str| glyphcraft_model::link::stated_vertical(font, font.glyph("A").unwrap(), master);
+        assert_eq!((of("m01"), of("m02")), ((Some(1000.0), None), (Some(1000.0), Some(30.0))));
+        let resolved = drawing::resolve(font, &Target::Master("m02".into())).unwrap();
+        let a = resolved.glyphs.iter().find(|g| g.name == "A").unwrap();
+        assert_eq!((a.width, a.vert_width, a.vert_origin), (640.0, Some(1000.0), Some(30.0)));
+    }
+}
+
 #[test]
 fn a_linked_master_compiles_the_advances_of_the_master_it_follows() {
     use glyphcraft_model::plist::{Number, Value as PValue};
@@ -513,8 +542,8 @@ fn a_linked_master_compiles_the_advances_of_the_master_it_follows() {
         assert_eq!(vmtx.side_bearing(gid_of(&out, "A")), Some(60), "{what}: origin 40 below the ascender");
         let a = f.glyph("A").unwrap();
         let brace = a.layers.iter().find(|l| l.id == "brace").unwrap();
-        assert_eq!(drawing::metrics_layer(&f, a, brace).width, 810.0, "{what}");
-        assert_eq!(drawing::metrics_layer(&f, a, &a.layers[1]).width, 620.0, "{what}");
+        assert_eq!(glyphcraft_model::link::metrics_layer(&f, a, brace).width, 810.0, "{what}");
+        assert_eq!(glyphcraft_model::link::metrics_layer(&f, a, &a.layers[1]).width, 620.0, "{what}");
         // The master it follows compiles as before.
         let first = compile(&f, &Target::Master("m01".into()), Flavour::TrueType, &Options::default()).unwrap();
         assert_eq!(FontRef::new(&first.bytes).unwrap().hmtx().unwrap().advance(gid_of(&first, "A")), Some(620));
@@ -853,6 +882,7 @@ fn settings() -> Settings {
         drop_implied: true,
         max_expanded: MAX_EXPANDED_ELEMENTS,
         remove_overlap: false,
+        overlapping: crate::overlapping::OverlappingComponents::Leave,
         overlap_time_limit: glyphcraft_pathops::TIME_LIMIT,
         single_precision: false,
     }
@@ -872,7 +902,7 @@ fn decomposition_follows_the_reference_rules() {
     let kind = |p: &Prepared| match p {
         Prepared::Empty => "empty",
         Prepared::Simple(_) => "simple",
-        Prepared::Composite(_) => "composite",
+        Prepared::Composite { .. } => "composite",
         Prepared::Points(_) => "points",
         Prepared::Cubic(_) => "cubic",
     };
@@ -1176,7 +1206,8 @@ fn use_my_metrics_goes_on_the_first_component_with_the_advance() {
     c.layers[0].shapes.push(Shape::Component(Component::new("A", 0.0, 30.0)));
     c.layers[0].shapes.push(Shape::Component(Component::new("A", 0.0, 0.0)));
     drop(c);
-    let out = compile_sample(&f);
+    // The two overlap, and would be joined.
+    let out = compile_ttf(&f, &Options { remove_overlap: false, ..Options::default() }).unwrap();
     let font = FontRef::new(&out.bytes).unwrap();
     let flags = |name: &str| -> Vec<bool> {
         let Some(RawGlyph::Composite(c)) = raw(&font, gid_of(&out, name)) else { panic!("{name}") };

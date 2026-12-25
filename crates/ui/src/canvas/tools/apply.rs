@@ -1,6 +1,6 @@
 //! The app side of the tools: input in, the toolbox's answer carried out in order.
 //!
-//! 1. [`sync`] drops what no longer applies: a selection of another glyph, layer or side, what an edit removed, a
+//! 1. [`sync`] drops what no longer applies: a selection of another font, glyph, layer or side, what an edit removed, a
 //!    gesture whose interaction ended elsewhere (an undo). After an undo or redo that changed the glyph the selection is the
 //!    one it had then.
 //! 2. The toolbox runs with the edited glyph's scene, the selection and the canvas's view as it is now.
@@ -8,15 +8,17 @@
 //!    undo step) or `Preview::Cancel` (the font and the selection as they were). Commands go out as `Msg::Run`, or as
 //!    the shell or tool message their id names; the Primitives tool's `dialog.primitiveMeasurements` opens that dialog.
 
+use craft::behavior::CanvasView;
 use craft::behavior::kurbo::Point as KPoint;
 use craft::ui::runtime::commands::CommandRef;
 use glyphcraft_engine::Session;
 use glyphcraft_engine::cmd::corner_made;
+use glyphcraft_engine::cmd::transform::tool_origin;
 use glyphcraft_engine::model::{Font, Path};
 use glyphcraft_geom::Point;
 use glyphcraft_tools::{
-    Action, Context, Hit, Item, Modifiers, Output, PointerEvent, PointerKind, Rulers, Selection, ToolSettings, Toolbox, View, ViewChange, guide_drag,
-    hit_test_with_corners, pick_test,
+    Action, Context, Hit, Item, Modifiers, Output, PointerEvent, PointerKind, Rulers, Scene, Selection, ToolSettings, Toolbox, View, ViewChange,
+    guide_drag, hit_test_with_corners, pick_test,
 };
 use serde_json::Value;
 
@@ -42,18 +44,24 @@ pub fn tools_view(camera: &Camera) -> View {
     View::new(camera.scale(), Point::new(f64::from(origin.x), f64::from(origin.y)))
 }
 
-/// The settings the tools work with: distances from the tokens, arrow steps and curve tension from the font, drag
-/// aids from the user settings.
-fn settings(session: &Session, font: &Font, app: &GlyphCraftApp) -> ToolSettings {
+/// The settings the tools work with on `scene`: distances from the tokens, arrow steps and curve tension from the font, drag
+/// aids from the user settings, and the origin of the transformations.
+fn settings(session: &Session, font: &Font, app: &GlyphCraftApp, scene: &Scene<'_>) -> ToolSettings {
     let t = ToolTokens::standard();
     let curve_tension = super::active_master(font, &app.view)
         .map_or(glyphcraft_tools::rapid::DEFAULT_TENSION, |m| glyphcraft_engine::cmd::tension::master_tension(font, &m.id));
+    let origin = if app.tools.toolbox.goes_about_origin() {
+        let data = session.glyph_data().ok();
+        tool_origin(&app.view.palette.transform.origin_param(), font, data.as_deref(), scene, &app.tools.selection)
+    } else {
+        Default::default()
+    };
     ToolSettings {
         hit_tolerance: f64::from(t.hit_tolerance),
         snap_distance: if app.tools.options.snap { f64::from(t.snap_distance) } else { 0.0 },
         drag_threshold: f64::from(t.drag_threshold),
         bounding_box: app.view.display.bounding_box,
-        reference: app.view.palette.transform.point.filter(|p| p.iter().all(|v| v.is_finite())).map(|[x, y]| Point::new(x, y)),
+        origin,
         tunni_lines: app.overlays.switches.tunni_lines,
         curve_tension,
         tt_direction: app.view.hinting.instructor.direction,
@@ -133,7 +141,7 @@ fn with_tool<R>(app: &mut GlyphCraftApp, f: impl FnOnce(&mut Toolbox, &Context<'
     scene.hoi = crate::app::models::hoi::marks(font, &app.view);
     super::hide_handles(&mut scene, app);
     scene.suggest = crate::canvas::overlays::suggest::suggest(&app.session, font, &app.view, app.overlays.switches.suggest);
-    let settings = settings(&app.session, font, app);
+    let settings = settings(&app.session, font, app, &scene);
     let cx = Context { scene: &scene, view, selection: &app.tools.selection, settings };
     Ok(f(&mut app.tools.toolbox, &cx))
 }
@@ -157,17 +165,26 @@ pub fn pick_knob(app: &mut GlyphCraftApp, pos: Point) -> bool {
     true
 }
 
-/// Brings the tools in line with the app before they see an event.
-pub fn sync(app: &mut GlyphCraftApp) {
+/// Ends what the tools have open where they no longer work, and takes up the glyph that shows. Whatever empties the
+/// toolbox comes here first, so nothing is added to another font.
+pub(crate) fn take_up(app: &mut GlyphCraftApp) {
     let target = super::target(&app.session, &app.view);
-    crate::canvas::compatibility::sync(app);
-    if target != app.tools.target {
-        // Another glyph, layer or side: a gesture in progress ends without touching the new one.
-        let _ = app.tools.toolbox.cancel();
+    let document = app.session.active().map(|d| d.id);
+    // Where the tools worked last, which a tab that comes to the front does not bring back with its selection.
+    let drawn_in = std::mem::replace(&mut app.tools.document, document);
+    let drawn_at = std::mem::replace(&mut app.tools.drawn_at, target.clone());
+    let elsewhere = drawn_in != document;
+    let moved = elsewhere || drawn_at != target;
+    let mut left = std::mem::take(&mut app.tools.ended);
+    if moved {
+        // Another font, glyph, layer or side: a gesture in progress ends without touching the new one.
+        left.extend(app.tools.toolbox.cancel());
         app.compat_press = None;
         if app.tools.before.take().is_some() && app.session.interaction().is_some() {
             let _ = app.session.cancel();
         }
+    }
+    if target != app.tools.target {
         app.tools.remember();
         app.tools.past.leave(&app.session, app.view.tabs.live());
         let old = app.tools.target.take();
@@ -177,6 +194,13 @@ pub fn sync(app: &mut GlyphCraftApp) {
         app.tools.image = false;
         app.tools.target = target;
     }
+    finish(app, left, elsewhere);
+}
+
+/// Brings the tools in line with the app before they see an event.
+pub fn sync(app: &mut GlyphCraftApp) {
+    crate::canvas::compatibility::sync(app);
+    take_up(app);
     if app.tools.before.is_some() && app.session.interaction().is_none() {
         // The interaction ended elsewhere: the gesture ends, and [`follow`] brings back what was selected when it began.
         let _ = app.tools.toolbox.cancel();
@@ -192,6 +216,7 @@ pub fn sync(app: &mut GlyphCraftApp) {
         if let Ok(font) = app.session.font()
             && let Some(mut scene) = scene(font, app.session.glyph_data().ok().as_deref(), &app.view, None)
         {
+            app.tools.toolbox.follow(&scene);
             glyphcraft_editing::selection::retain_valid(&scene, &mut app.tools.selection, &mut app.tools.focus);
             glyphcraft_editing::selection::retain_shown(&mut scene, &mut app.tools.selection, app.tools.focus.as_ref());
         }
@@ -240,6 +265,29 @@ pub fn follow(app: &mut GlyphCraftApp) {
     } else {
         app.tools.past.read_steps(&app.session, tab);
     }
+}
+
+/// Adds what leaving finished, such as a contour drawn so far. Its command names the glyph and the layer but not the
+/// document, so it is not run once another one shows.
+fn finish(app: &mut GlyphCraftApp, mut left: Output, elsewhere: bool) {
+    left.actions.retain(|action| matches!(action, Action::Run { .. }));
+    if left.actions.is_empty() {
+        return;
+    }
+    if elsewhere {
+        app.status = glyphcraft_editing::selection::NOT_ADDED.to_string();
+        app.status_failed = true;
+        return;
+    }
+    // It is a tool's work, for the master it was drawn in. What it adds is not selected where one is now.
+    let by_tool = std::mem::replace(&mut app.tools.by_tool, true);
+    let selection = app.tools.selection.clone();
+    if let Some(error) = apply(app, left).pop() {
+        app.status = error;
+        app.status_failed = true;
+    }
+    app.tools.selection = selection;
+    app.tools.by_tool = by_tool;
 }
 
 /// Hands `input` to the toolbox and carries out its answer; the shortcut of a macro or a filter module runs that
@@ -410,7 +458,7 @@ pub fn apply(app: &mut GlyphCraftApp, out: Output) -> Vec<String> {
                 continue;
             }
             Action::View { change } => {
-                view_change(app, change);
+                view_change(app, &change);
                 continue;
             }
         };
@@ -488,6 +536,14 @@ pub fn preview(app: &mut GlyphCraftApp, step: Preview) -> Result<(), String> {
 
 /// Makes `tool` the toolbox's tool; a gesture in progress is cancelled.
 pub fn select_tool(app: &mut GlyphCraftApp, tool: &'static str) -> Result<(), String> {
+    take_up(app);
+    // The tool that is left adds what it has drawn to the layer as it is now, which an Undo or a script in the same pass
+    // may have changed. Where another layer shows meanwhile, [`take_up`] has ended the gesture.
+    if let Ok(font) = app.session.font()
+        && let Some(scene) = scene(font, app.session.glyph_data().ok().as_deref(), &app.view, None)
+    {
+        app.tools.toolbox.follow(&scene);
+    }
     let switch = app.tools.toolbox.select(tool)?;
     apply(app, switch.output).pop().map_or(Ok(()), Err)
 }
@@ -517,11 +573,18 @@ fn after_command(app: &mut GlyphCraftApp, selection: Option<Selection>) {
     follow(app);
 }
 
-/// Moves the canvas view as a tool asked.
-fn view_change(app: &mut GlyphCraftApp, change: ViewChange) {
-    let camera = camera(app);
-    let view = &mut app.view.canvas;
-    match change {
+/// Moves the canvas view as a tool asked: the one that the rest of this pass's input was measured in, and that of the place
+/// the canvas is drawn in, which has it from then on.
+fn view_change(app: &mut GlyphCraftApp, change: &ViewChange) {
+    let top = camera(app).top;
+    move_view(&mut app.view.canvas, change, top);
+    crate::places::frame::view_moved(app, change);
+}
+
+/// `view` after `change`. `top`: the font y at the top of its document ([`Camera`]).
+pub fn move_view(view: &mut CanvasView, change: &ViewChange, top: f64) {
+    let camera = Camera::new(*view, top);
+    match *change {
         ViewChange::Pan { dx, dy } => {
             if dx.is_finite() && dy.is_finite() {
                 view.center -= view.unmap_vec(egui::vec2(dx as f32, dy as f32));

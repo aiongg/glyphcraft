@@ -562,3 +562,15 @@ fn an_empty_line_stands_where_the_only_offered_one_did() {
         assert_eq!((of(&canvas), here(cx).0), (vec![PLACES[2].to_vec()], PLACES[2].to_vec()));
     });
 }
+
+/// The value under a line, and what is said below it, stands whole on the paper while the line ends on it, with and without a
+/// row over the lower part.
+#[test]
+fn what_stands_under_a_line_is_not_cut_off_by_the_end_of_the_paper() {
+    let mut edit = Edit::default();
+    edit.canvas.eye.paper = Rect::from_min_max(pos2(0.0, 0.0), pos2(500.0, 400.0));
+    for (covered, expected) in [(0.0, [300.0, 376.0, 405.0]), (20.0, [300.0, 356.0, 405.0])] {
+        edit.canvas.covered = covered;
+        assert_eq!([300.0, 395.0, 405.0].map(|y| edit.canvas.uncovered(y, 24.0)), expected, "{covered}");
+    }
+}

@@ -140,10 +140,10 @@ fn a_change_between_the_drawings_names_those_it_goes_to() {
     key(&mut t, "ArrowLeft", json!({}));
     assert!(!said(&mut t).to_string().contains("Changed in"), "at a drawn weight");
     key(&mut t, "Delete", json!({}));
-    assert!(found(&mut t, "Weights that change").is_none());
+    assert!(found(&mut t, "Masters that change").is_none());
     go(&mut t, json!({"place": "edit", "axes": {"wdth": 88}, "weight": 0}));
     t.frames(4);
-    assert!(found(&mut t, "Weights that change: Regular, Narrow Regular").is_some());
+    assert!(found(&mut t, "Masters that change: Regular, Narrow Regular").is_some());
     for (how, value) in [("arrow", Some(-10.0)), ("typed", Some(-50.0)), ("none", None)] {
         let before = steps(&t);
         match how {
@@ -163,7 +163,7 @@ fn a_change_between_the_drawings_names_those_it_goes_to() {
 fn a_gap_is_dragged_at_once_and_one_undo_takes_the_drag_back() {
     let mut t = started(font(), "n", "o");
     let before = steps(&t);
-    let value = rect(&mut t, "0 at the gap");
+    let value = rect(&mut t, "Kerning 0");
     let from = pos2(value.center().x, value.top() - 40.0);
     drag(&mut t, PointerButton::Primary, from, pos2(from.x + 30.0, from.y));
     assert!(kern(&t, "n", "o", 0).is_some_and(|v| v > 0.0 && v % 2.0 == 0.0), "{:?}", kern(&t, "n", "o", 0));
@@ -195,7 +195,7 @@ fn kerned(texts: Value) -> TestApp {
 #[test]
 fn every_kerned_gap_shows_its_value_and_is_dragged_there() {
     let mut t = kerned(json!([{"text": "nonoh", "size": 200}]));
-    let held = rect(&mut t, "\u{2212}30 at the gap");
+    let held = rect(&mut t, "Kerning \u{2212}30");
     let mut row: Vec<_> =
         t.frames.texts().iter().filter(|run| held.y_range().contains(run.rect.center().y) && run.rect.right() > held.left()).collect();
     row.sort_by(|a, b| a.rect.left().total_cmp(&b.rect.left()));
@@ -213,7 +213,7 @@ fn a_line_that_is_not_in_use_has_no_values() {
     let mut t = kerned(json!([{"text": "no", "size": 100}, {"text": "no", "size": 100}]));
     let mut tops = Vec::new();
     for _ in 0..2 {
-        let held = rect(&mut t, "\u{2212}30 at the gap");
+        let held = rect(&mut t, "Kerning \u{2212}30");
         let over = |x: f32| (x - held.center().x).abs() < 3.0;
         assert_eq!(t.frames.texts().iter().filter(|run| run.text == "\u{2212}30" && over(run.rect.center().x)).count(), 1);
         tops.push(held.top());
@@ -257,7 +257,7 @@ fn a_letter_that_kerns_alone_is_one_step_whatever_the_value() {
 #[test]
 fn the_pointer_takes_the_gap_between_the_middles_of_two_letters() {
     let mut t = started(font(), "n", "o");
-    let held = rect(&mut t, "0 at the gap").center();
+    let held = rect(&mut t, "Kerning 0").center();
     let over = |x: f32| pos2(x, held.y - 40.0);
     for off in [-20.0, -10.0, 0.0, 10.0, 20.0] {
         assert_eq!(hover(&mut t, over(held.x + off)), CursorIcon::ResizeHorizontal, "{off}");
@@ -266,11 +266,11 @@ fn the_pointer_takes_the_gap_between_the_middles_of_two_letters() {
     let mut taken = Vec::new();
     for off in [80.0, -80.0] {
         go(&mut t, json!({"place": "edit", "tool": "kern", "pair": ["n", "o"]}));
-        let from = rect(&mut t, "0 at the gap").center().x;
+        let from = rect(&mut t, "Kerning 0").center().x;
         let at = over(from + off);
         if hover(&mut t, at) == CursorIcon::ResizeHorizontal {
             drag(&mut t, PointerButton::Primary, at, at);
-            let now = rect(&mut t, "0 at the gap").center().x;
+            let now = rect(&mut t, "Kerning 0").center().x;
             assert!((now - at.x).abs() < off.abs(), "{from} {} {now}", at.x);
             taken.push(now);
         }
@@ -289,12 +289,12 @@ fn kerning_of_another_weight_is_locked() {
     })
     .unwrap();
     let mut t = started(s, "n", "o");
-    let gap = rect(&mut t, "0 at the gap").center();
+    let gap = rect(&mut t, "Kerning 0").center();
     let at = pos2(gap.x, gap.y - 40.0);
     assert_eq!(hover(&mut t, at), CursorIcon::ResizeHorizontal);
     let before = steps(&t);
     chord(&mut t, "2");
-    let gap = rect(&mut t, "0 at the gap").center();
+    let gap = rect(&mut t, "Kerning 0").center();
     assert_eq!(hover(&mut t, pos2(gap.x, gap.y - 40.0)), CursorIcon::Default);
     assert!(found(&mut t, "Kerning of ").is_some());
     key(&mut t, "ArrowLeft", json!({}));
@@ -449,7 +449,7 @@ fn groups_come_from_the_shapes_and_keep_the_pairs() {
     press(&mut t, "Groups from Shapes…");
     t.frames(4);
     assert_eq!((group_of(&t, "n"), steps(&t)), (None, before), "the dialog asks first");
-    press(&mut t, "Create 1 Group");
+    press(&mut t, "Create 2 Groups");
     assert!(group_of(&t, "n").is_some() && group_of(&t, "h") == group_of(&t, "n"));
     assert_eq!((kern(&t, "n", "o", 0), kern(&t, "h", "o", 0)), (Some(-30.0), Some(-30.0)));
     assert_eq!(steps(&t), before + 1);

@@ -133,9 +133,10 @@ pub fn problems(font: &Font) -> Vec<Problem> {
     match Designspace::new(font) {
         Ok(ds) => {
             axes_without_range(&ds, &mut out);
-            let falling: Vec<(usize, String)> = ds.axes().iter().filter_map(|a| Some((a.font_axis, a.falling_map_warning()?))).collect();
-            out.extend(ds.warnings().iter().map(|w| match falling.iter().find(|(_, warning)| warning == w) {
-                Some((axis, _)) => Problem::new(MAPPING_FALLS, sentence(w)).axis(*axis),
+            let mut falling: Vec<(usize, String)> = ds.axes().iter().filter_map(|a| Some((a.font_axis, a.falling_map_warning()?))).collect();
+            // Axes of one name can warn in the same words: each warning takes one axis, in the order of both.
+            out.extend(ds.warnings().iter().map(|w| match falling.iter().position(|(_, warning)| warning == w) {
+                Some(at) => Problem::new(MAPPING_FALLS, sentence(w)).axis(falling.remove(at).0),
                 None => Problem::new(MAPPING_IGNORED, sentence(w)),
             }));
             virtual_masters(font, &ds, &mut out);
@@ -520,6 +521,19 @@ mod tests {
         assert!(CODES.contains(&MAPPING_FALLS) && found[0].message.starts_with("The mapping of axis Weight falls"), "{found:?}");
         map(&mut f, &[(300.0, 50.0), (700.0, 100.0)]);
         assert_eq!(codes(&f), [] as [&str; 0]);
+    }
+
+    #[test]
+    fn falling_mappings_in_the_same_words_are_each_a_problem_of_their_own_axis() {
+        let mut f =
+            font(&[("Weight", "wdth"), ("Weight", "wght")], &[("Light", &[100.0, 100.0]), ("Bold", &[100.0, 50.0]), ("Wide", &[50.0, 100.0])]);
+        f.instances = Arc::new(Vec::new());
+        for tag in ["wdth", "wght"] {
+            let set = params::set_axis_mappings(&f.info.params, tag, &[(300.0, 100.0), (700.0, 50.0)]).unwrap();
+            Arc::make_mut(&mut f.info).params = set;
+        }
+        let found = problems(&f);
+        assert_eq!(found.iter().map(|p| (p.code, p.axis)).collect::<Vec<_>>(), [(MAPPING_FALLS, Some(0)), (MAPPING_FALLS, Some(1))], "{found:?}");
     }
 
     /// An axis that goes on past its last master is named once for the font, and for a setting whose own mapping does it.

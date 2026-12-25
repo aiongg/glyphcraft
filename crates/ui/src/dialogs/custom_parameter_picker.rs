@@ -48,8 +48,8 @@ const MAX_PARAMETERS: usize = 2048;
 /// Rows the list shows before it scrolls: the dialog body scrolls too, so the list must be capped.
 const LIST_ROWS: u16 = 12;
 
-const NAME: ColumnKey = ColumnKey::new("name");
-const KIND: ColumnKey = ColumnKey::new("kind");
+const NAME_COLUMN: ColumnKey = ColumnKey::new("name");
+const KIND_COLUMN: ColumnKey = ColumnKey::new("kind");
 
 /// One parameter the picker offers.
 #[derive(Clone, Debug, PartialEq)]
@@ -60,6 +60,9 @@ pub struct ParamChoice {
     /// `bool`, `number`, `string`, `list`, `dict` or `localized`.
     pub kind: String,
 }
+
+/// The picker's row in the table of dialogs.
+pub(super) const NAME: &str = "parameterPicker";
 
 /// The picker: what it adds to, the search, the parameters it lists and the selected ones (positions in `choices`).
 pub struct ParameterPicker {
@@ -162,8 +165,8 @@ impl StackDialog for ParameterPicker {
                     Text::new(plain_text::refusal(&t, error, None)).show(ui);
                 }
                 let columns = vec![
-                    ColumnSpec::new(NAME, words.name.clone(), ColumnWidth::Content),
-                    ColumnSpec::new(KIND, words.kind.clone(), ColumnWidth::Content),
+                    ColumnSpec::new(NAME_COLUMN, words.name.clone(), ColumnWidth::Content),
+                    ColumnSpec::new(KIND_COLUMN, words.kind.clone(), ColumnWidth::Content),
                 ];
                 let positions: Vec<usize> = (0..list.len()).collect();
                 let source = keyed(&positions, |at| *at).with_text(|at| Cow::Owned(list.get(*at).map_or_else(String::new, |c| c.name.clone())));
@@ -174,7 +177,7 @@ impl StackDialog for ParameterPicker {
                     .empty(words.none.clone())
                     .show_items(ui, &source, &mut |at, icx| {
                         let Some(choice) = list.get(*at) else { return ListRow::new("") };
-                        ListRow::new(choice.name.clone()).cells(icx.cells()).cell(KIND, t.name(&choice.kind).into_owned())
+                        ListRow::new(choice.name.clone()).cells(icx.cells()).cell(KIND_COLUMN, t.name(&choice.kind).into_owned())
                     });
                 if let Some(described) = selection.items.last().and_then(|at| list.get(*at)) {
                     Text::new(t.name(&described.summary).into_owned()).shade(Shade::Muted).show(ui);
@@ -197,6 +200,8 @@ pub fn run(host: &mut DialogHost, app: &mut GlyphCraftApp) {
         host.open(picker);
     }
     if let Some((project, instances)) = app.view.project.picker.take() {
+        // Its answer names the project.
+        app.dialog_fonts.forget(NAME);
         host.open(ParameterPicker::for_project(project, instances));
     }
     if let Some(picker) = host.get_mut::<ParameterPicker>()

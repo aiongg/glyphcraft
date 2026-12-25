@@ -21,7 +21,7 @@ pub fn specs() -> Vec<CommandSpec> {
         "Merge Compiled Masters",
         [],
         None,
-        "{input: path, masterFinder?: string, variableFonts?: regex|[string], containers?: [\"plain\"|\"woff\"|\"woff2\"], excludeTables?: [tag], optimizeDeltas?: bool, dropImpliedOncurves?: bool, timestamp?: \"keep\"|\"now\"|int, format?: \"variable\"|\"variable-cff2\", output?: path, outputDir?: path, noClobber?: bool} builds variable fonts from the compiled masters of a designspace: TrueType masters give a variable TrueType font, CFF masters a CFF2 one (.otf), and format refuses masters of the other kind. input is the designspace; its UFOs are not read. Each source's master is the file the source names when that is a font or TTX file, else the file the masterFinder pattern names from the source's file name ({fullname}, {dirname}, {basename}, {stem}, {ext}; default master_ttf_interpolatable/{stem}.ttf; relative paths are relative to the designspace's folder); a source that is a layer has the stem {stem}-{layer}. The default master is copied and gets fvar, avar, gvar and cvar (TrueType) or CFF2 in place of CFF (CFF: outlines, hints and Private DICT blended; post names the glyphs), HVAR, VVAR, MVAR and, from the designspace's rules, GSUB feature variations; GPOS values and anchors and GDEF ligature carets that differ between the masters become variation indices into a store in GDEF; STAT comes from the axis labels, else from the default master, else lists the axes. A glyph or metric varies between the masters that have it, so sparse masters work. TrueType instructions are kept when the masters share them and are left out with a warning otherwise. Refused: outlines that do not match (the message names the glyphs), TrueType mixed with CFF masters, CID-keyed CFF and CFF2 masters, seac glyphs, GPOS or GDEF tables whose lookups, features, glyph classes, mark sets or caret counts differ, and GSUB, BASE or version 1 COLR tables that are not the same in every full master. excludeTables leaves tables out, and the check of those with them. variableFonts picks variable fonts of the designspace by name (default: all). optimizeDeltas false writes every gvar delta. dropImpliedOncurves removes on-curve points halfway between their neighbours at every location (TrueType only). timestamp sets head.modified (default SOURCE_DATE_EPOCH, else now; keep: the default master's). Files are named after the variable font, or <designspace>-VF, in outputDir or beside the designspace; output names one file, whose extension chooses the container when containers does not → {fonts: [{instance, source, format, outlines, masters: [string], warnings, files: [{name, container, bytes, path}]}], warnings}",
+        "{input: path, masterFinder?: string, variableFonts?: regex|[string], containers?: [\"plain\"|\"woff\"|\"woff2\"], excludeTables?: [tag], optimizeDeltas?: bool, dropImpliedOncurves?: bool, timestamp?: \"keep\"|\"now\"|int, format?: \"variable\"|\"variable-cff2\", output?: path, outputDir?: path, noClobber?: bool} builds variable fonts from the compiled masters of a designspace: TrueType masters give a variable TrueType font, CFF masters a CFF2 one (.otf), and format refuses masters of the other kind. input is the designspace; its UFOs are not read. Each source's master is the file the source names when that is a font or TTX file, else the file the masterFinder pattern names from the source's file name ({fullname}, {dirname}, {basename}, {stem}, {ext}; default master_ttf_interpolatable/{stem}.ttf; relative paths are relative to the designspace's folder); a source that is a layer has the stem {stem}-{layer}. The default master is copied and gets fvar, avar, gvar and cvar (TrueType) or CFF2 in place of CFF (CFF: outlines, hints and Private DICT blended; post names the glyphs), HVAR, VVAR, MVAR and, from the designspace's rules, GSUB feature variations; GPOS values and anchors and GDEF ligature carets that differ between the masters become variation indices into a store in GDEF; STAT comes from the axis labels, else from the default master, else lists the axes. A glyph or metric varies between the masters that have it, so sparse masters work. TrueType instructions are kept when the masters share them and are left out with a warning otherwise. Refused: outlines that do not match (the message names the glyphs), TrueType mixed with CFF masters, CID-keyed CFF and CFF2 masters, seac glyphs, GPOS or GDEF tables whose lookups, features, glyph classes, mark sets or caret counts differ, and GSUB, BASE or version 1 COLR tables that are not the same in every full master. excludeTables leaves tables out, and the check of those with them. variableFonts picks variable fonts of the designspace by name (default: all). optimizeDeltas false writes every gvar delta. dropImpliedOncurves removes on-curve points halfway between their neighbors at every location (TrueType only). timestamp sets head.modified (default SOURCE_DATE_EPOCH, else now; keep: the default master's). Files are named after the variable font, or <designspace>-VF, in outputDir or beside the designspace; output names one file, whose extension chooses the container when containers does not → {fonts: [{instance, source, format, outlines, masters: [string], warnings, files: [{name, container, bytes, path}]}], warnings}",
         always,
         merge_masters
     )
@@ -149,14 +149,7 @@ mod native {
             match named {
                 None => pick.stem.clone_from(&whole),
                 Some(false) => pick.stem = pick.label.replace(['/', '\\', ':'], "-"),
-                Some(true) => {
-                    for ext in [".ttf", ".otf", ".{ext}"] {
-                        if let Some(stem) = pick.stem.strip_suffix(ext) {
-                            pick.stem = stem.to_string();
-                            break;
-                        }
-                    }
-                }
+                Some(true) => {}
             }
             if pick.stem.trim_matches(['.', ' ']).is_empty() {
                 return Err(p.bad("a variable font of the designspace has no name a file can take"));
@@ -178,6 +171,7 @@ mod native {
         let dir = req.output_dir.clone().unwrap_or_else(|| source_dir(input).to_path_buf());
         let named = req.output.clone().map_or(Dest::Memory, Dest::File).extension();
         let mut outs: Vec<PathBuf> = Vec::new();
+        let mut claimed = HashSet::new();
         // The files of the run that must stay: the designspace and every master.
         let mut read: HashSet<PathBuf> = HashSet::from([file_io::resolved(input)]);
         let mut fonts = Vec::with_capacity(picks.len());
@@ -198,9 +192,7 @@ mod native {
                     Some(out) => out.clone(),
                     None => dir.join(format!("{}.{}", pick.stem, container.extension(flavour))),
                 };
-                if outs.contains(&out) {
-                    return Err(p.bad(format!("two variable fonts would both be written to {}", out.display())));
-                }
+                file_io::claim_output(&mut claimed, &out, "variable fonts").map_err(|e| p.bad(e))?;
                 file_io::check_write(&out)?;
                 if req.no_clobber && out.exists() {
                     return Err(EngineError::Io(format!("{} exists and noClobber is set", out.display())));
@@ -252,11 +244,12 @@ mod native {
             return Err(p.bad("`dropImpliedOncurves` applies to TrueType outlines, and the masters are CFF fonts"));
         }
         let cross_axis = avar::cross_axis_mappings(font, &ds, &mut warnings);
-        let instances = fvar::named_instances(font, &ds, &mut warnings)?;
+        let named = var::names::with_instance_names(font, &mut warnings);
+        let instances = fvar::named_instances(&named, &ds, &mut warnings)?;
         // The labels a designspace states win over the default master's own table.
         let default = masters.iter().find(|m| m.location.iter().all(|v| *v == 0.0));
         let labelled = !font.info.location_labels.is_empty() || font.axes.iter().any(|a| !a.labels.is_empty());
-        let stat = if labelled || default.is_none_or(|m| m.font.get(*b"STAT").is_none()) { stat::stat_input(font, &ds)? } else { None };
+        let stat = if labelled || default.is_none_or(|m| m.font.get(*b"STAT").is_none()) { stat::stat_input(&named, &ds)? } else { None };
         warnings.extend(stat.iter().flat_map(|s| s.warnings.iter().cloned()));
         let rules = rules(p, font, &ds, &mut warnings)?;
         let features = if rules.is_empty() { Vec::new() } else { featvar::feature_tags(font, &mut warnings) };
@@ -295,7 +288,9 @@ mod native {
         }
         for a in ds.axes() {
             let stated = font.axes.get(a.font_axis).and_then(|x| x.range).map(|r| r.default);
-            if let Some(stated) = stated.filter(|d| (d - a.external.default).abs() > SAME_DEFAULT) {
+            // Where the axis's map is flat, another user value can stand for the default source.
+            let elsewhere = |d: f64| (d - a.external.default).abs() > SAME_DEFAULT && (a.map.to_design(d) - a.internal.default).abs() > SAME_DEFAULT;
+            if let Some(stated) = stated.filter(|d| elsewhere(*d)) {
                 return Err(p.bad(format!("no source is at the default location: the axis {} has the default {stated}", a.name)));
             }
         }

@@ -17,8 +17,6 @@ use super::values::{Pair, row};
 use crate::places::frame::work::written;
 use crate::places::shared::store::View;
 
-/// Most bytes the marks take in the settings file, as JSON; the oldest go first.
-const MAX_TEXT: usize = 48 * 1024;
 /// Most bytes the marks take in the font, as the font's record counts them.
 const MAX_NOTE: usize = 200 * 1024;
 /// The name of the marks in the font's record.
@@ -98,9 +96,9 @@ impl Lines {
     }
 }
 
-/// The marks of two texts of [`Seen::write`] in one, in `room` bytes: those of `now` count and stand before those of
-/// `before`, so the oldest go when there are too many. What cannot be read is left out.
-pub fn join(now: &Value, before: &Value, room: usize) -> Value {
+/// The marks of two texts of [`Seen::write`] in one: those of `now` count and stand before those of `before`. What cannot be
+/// read is left out.
+pub fn join(now: &Value, before: &Value) -> Value {
     let mut fonts: Vec<(&str, Vec<&str>)> = Vec::new();
     let mut known: HashSet<(usize, &str)> = HashSet::new();
     for text in [now, before].into_iter().filter_map(Value::as_str) {
@@ -119,13 +117,22 @@ pub fn join(now: &Value, before: &Value, room: usize) -> Value {
             }
         }
     }
-    let mut out = Lines::new(room);
+    let mut out = String::new();
     for (font, lines) in fonts {
-        if !out.push(&format!("F{font}\n")) || !lines.iter().all(|line| out.push(&format!("{line}\n"))) {
-            break;
+        out.push_str(&format!("F{font}\n"));
+        for line in lines {
+            out.push_str(&format!("{line}\n"));
         }
     }
-    Value::String(out.text)
+    Value::String(out)
+}
+
+/// Of the marks of a text of [`Seen::write`] the newest, which stand first, as many as fit in `room` bytes, and whether those
+/// are all.
+pub fn cut(marks: &Value, room: usize) -> (Value, bool) {
+    let mut out = Lines::new(room);
+    let whole = marks.as_str().unwrap_or_default().lines().all(|line| out.push(&format!("{line}\n")));
+    (Value::String(out.text), whole)
 }
 
 fn key(pair: &Pair) -> String {
@@ -225,26 +232,22 @@ impl Seen {
         self.set(view, pair, GONE);
     }
 
-    /// Every mark as text.
+    /// Every mark as text. Whoever keeps it cuts it to the room there is ([`cut`]), and says so.
     pub fn write(&self) -> String {
         self.text.borrow_mut().get_or_insert_with(|| self.make()).clone()
     }
 
     fn make(&self) -> String {
-        let mut out = Lines::new(MAX_TEXT);
+        let mut out = String::new();
         for marks in self.fonts.iter().rev() {
-            if !out.push(&format!("F{}\n", marks.font)) {
-                break;
-            }
+            out.push_str(&format!("F{}\n", marks.font));
             let mut pairs: Vec<_> = marks.pairs.iter().filter(|(k, _)| !k.contains('\n')).collect();
             pairs.sort_by(|a, b| b.1.1.cmp(&a.1.1).then_with(|| a.0.cmp(b.0)));
             for (pair, (values, _)) in pairs {
-                if !out.push(&format!("{values:x}\t{pair}\n")) {
-                    break;
-                }
+                out.push_str(&format!("{values:x}\t{pair}\n"));
             }
         }
-        out.text
+        out
     }
 
     /// Takes the marks of `text` in, beside the ones there are. What cannot be read is left out.
@@ -290,8 +293,13 @@ impl Seen {
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used)]
 mod tests {
+    use serde_json::json;
+
     use super::*;
+
+    const ROOM: usize = 48 * 1024;
 
     #[test]
     fn marks_survive_being_written_and_the_newest_are_kept() {
@@ -304,14 +312,16 @@ mod tests {
             let clock = seen.clock;
             seen.fonts[0].pairs.insert(format!("glyph{i}\to"), (i, clock));
         }
-        let text = seen.write();
-        assert!(text.len() <= MAX_TEXT);
+        let (text, whole) = cut(&json!(seen.write()), ROOM);
+        assert!(!whole && text.to_string().len() <= ROOM);
+        let text = text.as_str().unwrap();
         let mut back = Seen::default();
-        back.read(&text);
+        back.read(text);
         assert_eq!(back.fonts[0].font, "Frost\u{e9}");
         assert_eq!(back.fonts[0].pairs.get("glyph5999\to").map(|m| m.0), Some(5_999));
         assert!(!back.fonts[0].pairs.contains_key("glyph0\to"), "the oldest went");
         assert_eq!(back.write(), text, "the order stays");
+        assert_eq!(cut(&json!(text), ROOM), (json!(text), true));
         back.read("nonsense\n\tx\nFother\nzz\ta\tb\n");
         assert_eq!(back.fonts.len(), 2);
     }
@@ -322,10 +332,11 @@ mod tests {
         let now = text(&["FOne", "1\ta\tb", "2\ta\tc"]);
         let before = text(&["FTwo", "7\tx\ty", "nonsense", "FOne", "9\ta\tb", "3\ta\td"]);
         let both = text(&["FOne", "1\ta\tb", "2\ta\tc", "3\ta\td", "FTwo", "7\tx\ty"]);
-        assert_eq!(join(&now, &before, MAX_TEXT), both);
-        assert_eq!(join(&now, &Value::Null, MAX_TEXT), now);
+        assert_eq!(join(&now, &before), both);
+        assert_eq!(join(&now, &Value::Null), now);
         // Tabs and line ends take two bytes each.
-        assert_eq!(join(&now, &before, 2 + 6 + 9 + 9), now);
-        assert_eq!(join(&now, &before, 2 + 6 + 9 + 8), text(&["FOne", "1\ta\tb"]));
+        assert_eq!(cut(&both, 2 + 6 + 9 + 9), (now.clone(), false));
+        assert_eq!(cut(&now, 2 + 6 + 9 + 9), (now, true));
+        assert_eq!(cut(&both, 2 + 6 + 9 + 8), (text(&["FOne", "1\ta\tb"]), false));
     }
 }

@@ -3,6 +3,9 @@
 // Integration tests may unwrap and panic, unlike shipped code (AGENTS.md › Never crash).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
+use std::collections::BTreeSet;
+use std::path::Path;
+
 use glyphcraft_engine::Session;
 use glyphcraft_engine::prelude::*;
 use serde_json::{Value, json};
@@ -320,4 +323,118 @@ fn display_strings_open_in_the_strip() {
     run(&mut s, "editView.openDisplayStrings", json!({}));
     assert_eq!(strip(&mut s), (vec![1, 2], None));
     assert_eq!(tab(&mut s, 2)["glyph"], "C");
+}
+
+/// The commands whose `tab` is a page of a dialog.
+const OF_DIALOGS: &[&str] = &["dialog.describe", "dialog.open"];
+
+/// A command whose parameters may leave out the tab says so in its entry, by which a window hands its own over or refuses.
+/// In a session of a window that handed none over, none of these commands goes on to a tab of the engine's.
+#[test]
+fn a_command_that_may_name_no_tab_says_so_and_finds_none_in_a_window() {
+    let of_showing: Vec<_> = glyphcraft_engine::command_specs().iter().filter_map(|c| Some((c, c.showing_tab?))).collect();
+    for command in glyphcraft_engine::command_specs().iter().filter(|c| c.params.contains("tab?: id") && !OF_DIALOGS.contains(&c.id)) {
+        let leaves = command.showing_tab.unwrap_or_else(|| panic!("{}: `CommandSpec::on_showing_tab`", command.id));
+        assert!(leaves(&json!({})) && leaves(&Value::Null) && leaves(&json!({"tab": null})), "{}", command.id);
+        assert!(!leaves(&json!({"tab": "1"})) && !leaves(&json!({"tab": 1})), "{}", command.id);
+    }
+
+    let (mut s, ..) = two_masters();
+    let one = json!({"tab": "1", "text": "A", "tabs": ["1"], "master": 0});
+    s.execute("editView.setText", &one).unwrap();
+    s.set_host_steps(|_, _| false);
+    let before = s.text_session("1").cloned();
+    for (command, leaves) in &of_showing {
+        // `text` for the one that reads it before it looks for its tab.
+        let params = json!({"text": "A"});
+        assert!(leaves(&params), "{}", command.id);
+        assert_eq!(leaves(&one), command.id == "editView.openDisplayStrings", "{}: it can name no tab", command.id);
+        let error = s.execute(command.id, &params).unwrap_err().to_string();
+        assert!(error.contains("the window's own"), "{}: {error}", command.id);
+        assert_eq!((s.text_tabs(), s.text_session("1").cloned()), (vec!["1".to_string()], before.clone()), "{}", command.id);
+    }
+}
+
+/// Without a window the side that the tab edits is the session's; in a window it is the window's, and no check mark says so.
+#[test]
+fn the_check_mark_of_edit_background_is_left_out_in_a_window() {
+    let (mut s, ..) = two_masters();
+    run(&mut s, "view.newTab", json!({"glyphs": ["A"]}));
+    run(&mut s, "path.editBackground", json!({"on": true}));
+    let marks = |s: &mut Session| {
+        let switches = s.query("commands.availability", &json!({"ids": []})).unwrap()["switches"].clone();
+        let bar = s.query("menus.bar", &json!({})).unwrap()["menus"].clone();
+        let rows: Vec<Value> = bar.as_array().unwrap().iter().flat_map(|menu| menu["rows"].as_array().unwrap().clone()).collect();
+        let mark = |rows: &[Value], key: &str| rows.iter().find(|row| row[key] == "path.editBackground").unwrap().get("checked").cloned();
+        [mark(switches.as_array().unwrap(), "id"), mark(&rows, "command")]
+    };
+    assert_eq!(marks(&mut s), [Some(json!(true)), Some(json!(true))]);
+    s.set_host_steps(|_, _| false);
+    assert_eq!(marks(&mut s), [None, None]);
+}
+
+/// The functions of the commands that use the engine's own tab strip directly, by file.
+const ON_THE_STRIP: &[(&str, &[&str])] = &[
+    // Leaves it out in a window.
+    ("availability.rs", &["switch_state"]),
+    // `open_strings` and `store_strings` ask `Session::shown_tab` first; `open_tabs` is theirs and that of `url.show`.
+    ("display_strings.rs", &["open_strings", "open_tabs", "store_strings"]),
+    // Commands that a window runs itself: `hint.tt.selectInstructions`, `preview.*`, the tab commands and `url.show`.
+    ("hint_view.rs", &["select_instructions"]),
+    ("tab_previews.rs", &["change"]),
+    (
+        "tabs.rs",
+        &[
+            "current_tab",
+            "edit_background",
+            "edit_glyphs",
+            "edited_item",
+            "list",
+            "new_tab",
+            "reopen",
+            "select_layer",
+            "select_master",
+            "showing",
+            "strip_change",
+        ],
+    ),
+    // Goes on from `Session::shown_tab`.
+    ("text.rs", &["tab"]),
+    ("url.rs", &["listed_tab", "show"]),
+];
+
+/// A command asks `Session::shown_tab` for the tab that shows, which knows of windows. One that reaches the engine's strip in
+/// another way would work on tabs that a window does not show: the functions that do are the ones above.
+#[test]
+fn commands_reach_the_tab_strip_through_shown_tab() {
+    const DIRECT: &[&str] =
+        &["showing_tab()", "edit_tabs()", "DEFAULT_TAB", "text_tabs()", "change_tabs(", "add_tab(", "open_tabs(", "current_tab(", "<DocTabs>"];
+    fn read(dir: &Path, root: &Path, found: &mut BTreeSet<(String, String)>) {
+        for path in std::fs::read_dir(dir).unwrap().map(|entry| entry.unwrap().path()) {
+            if path.is_dir() {
+                read(&path, root, found);
+            } else if path.extension().is_some_and(|x| x == "rs") {
+                let file = path.strip_prefix(root).unwrap().to_string_lossy().replace('\\', "/");
+                let mut function = String::new();
+                for line in std::fs::read_to_string(&path).unwrap().lines().map(str::trim_start) {
+                    if line.starts_with("//") || line.starts_with("use ") {
+                        continue;
+                    }
+                    let declared = line.split_once("fn ").filter(|(before, _)| before.is_empty() || before.ends_with(' '));
+                    if let Some((_, name)) = declared {
+                        function = name.chars().take_while(|c| c.is_alphanumeric() || *c == '_').collect();
+                    }
+                    if DIRECT.iter().any(|word| line.contains(word)) {
+                        found.insert((file.clone(), function.clone()));
+                    }
+                }
+            }
+        }
+    }
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/cmd");
+    let mut found = BTreeSet::new();
+    read(&root, &root, &mut found);
+    let named = |(file, functions): &(&str, &[&str])| functions.iter().map(|f| (file.to_string(), f.to_string())).collect::<Vec<_>>();
+    let listed: BTreeSet<(String, String)> = ON_THE_STRIP.iter().flat_map(named).collect();
+    assert_eq!(found, listed, "left: what the source has; ask Session::shown_tab instead");
 }
