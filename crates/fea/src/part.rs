@@ -21,9 +21,9 @@ use std::ops::Range;
 use write_fonts_052::tables::layout::{ConditionSet, FeatureVariations};
 
 use crate::Tag;
-use crate::lift::{Kind, Place, Tok, anonymous_block, next_token, word};
+use crate::lift::{Kind, Place, Tok, anonymous_block, first_include_places, include_places, next_token, word};
 use crate::provider::condition_key;
-use crate::resolve::Loaded;
+use crate::resolve::{Loaded, byte_order_mark};
 use crate::variations::{Info, Kept};
 
 /// A condition: its axis and its limits in user values.
@@ -81,54 +81,81 @@ pub fn defines(code: &str) -> bool {
     false
 }
 
-/// The rewrites of the condition sets and `variation` blocks of `files`, by file and in order. `places` says where each file
-/// stands among the includes.
-pub(crate) fn cut_sets(
-    files: &Loaded,
-    places: &HashMap<String, Place>,
-    info: &Info,
-    overlaid: &[crate::ConditionBlock],
-) -> HashMap<String, Vec<Replacement>> {
+/// The conditions of a set in an order of their own, to compare it with others.
+type Key = Vec<(Tag, u64, u64)>;
+
+fn key(conditions: &[Condition]) -> Key {
+    // Adding zero makes one zero of the two.
+    let mut out: Key = conditions.iter().map(|(tag, low, high)| (*tag, (low + 0.0).to_bits(), (high + 0.0).to_bits())).collect();
+    out.sort_unstable();
+    out
+}
+
+/// The rewrites of the condition sets and `variation` blocks of `files`, by file and in order.
+pub(crate) fn cut_sets(root: &str, files: &Loaded, info: &Info, overlaid: &[crate::ConditionBlock]) -> HashMap<String, Vec<Replacement>> {
     let (mut sets, mut blocks) = (Vec::new(), Vec::new());
     for (file, text) in files.iter().filter(|(_, text)| text.contains("conditionset") || text.contains("variation")) {
         read(file, text, &mut sets, &mut blocks);
     }
     let mut edits: HashMap<String, Vec<Replacement>> = HashMap::new();
     let Some((axis, lowest, highest)) = info.ranged_axis() else { return edits };
-    let ours: Vec<Vec<Condition>> = overlaid.iter().flat_map(|block| &block.regions).map(|region| in_order(region)).collect();
+    let ours: HashSet<Key> = overlaid.iter().flat_map(|block| &block.regions).map(|region| key(region)).collect();
+    let keys: Vec<Option<Key>> = sets.iter().map(|set| set.conditions.as_deref().map(key).filter(|key| !ours.contains(key))).collect();
     let mut cuts: Vec<Cut> = sets
         .iter()
-        .map(|set| match &set.conditions {
-            Some(conditions) if !ours.contains(&in_order(conditions)) => cut(conditions, info, (axis, lowest, highest)),
+        .zip(&keys)
+        .map(|(set, key)| match &set.conditions {
+            Some(conditions) if key.is_some() => cut(conditions, info, (axis, lowest, highest)),
             _ => Cut::AsWritten,
         })
         .collect();
 
-    // The first use of each set, in code order; the later of two definitions of a name is the one that holds.
-    let by_name: HashMap<&str, usize> = sets.iter().enumerate().map(|(i, set)| (set.name.as_str(), i)).collect();
-    let place = |block: &Block| {
-        let mut place = places.get(&block.file).cloned().unwrap_or_default();
-        place.push(block.whole.start);
-        place
+    // A file can be included several times; its first and its last place count.
+    let (first, last) = (first_include_places(root, files), include_places(root, files));
+    let places = |file: &str, at: usize| {
+        [&first, &last].map(|places| {
+            let mut place = places.get(file).cloned().unwrap_or_default();
+            place.push(at);
+            place
+        })
     };
-    blocks.sort_by_cached_key(place);
-    let mut met: Vec<(Vec<Condition>, Vec<Condition>)> = Vec::new();
+    // A block takes the last definition of its set ahead of it.
+    let mut definitions: HashMap<&str, Vec<(Place, usize)>> = HashMap::new();
+    for (i, set) in sets.iter().enumerate() {
+        let known = definitions.entry(set.name.as_str()).or_default();
+        known.extend(places(&set.file, set.body.start).map(|place| (place, i)));
+    }
+    for known in definitions.values_mut() {
+        known.sort_unstable();
+    }
+    let ahead = |name: &str, place: &Place| {
+        let known = definitions.get(name)?;
+        known.partition_point(|(at, _)| at < place).checked_sub(1).and_then(|i| known.get(i)).map(|(_, set)| *set)
+    };
+    // The blocks in the order of their first use, each with its set at both places.
+    let mut uses: Vec<(Place, [Option<usize>; 2], &Block)> = Vec::with_capacity(blocks.len());
+    for block in &blocks {
+        let at = places(&block.file, block.whole.start);
+        let taken = [0, 1].map(|n| at.get(n).and_then(|place| ahead(&block.set, place)));
+        let [place, _] = at;
+        uses.push((place, taken, block));
+    }
+    uses.sort_by(|a, b| a.0.cmp(&b.0));
+
+    let mut met: HashMap<Key, &Key> = HashMap::new();
     let mut seen: HashSet<usize> = HashSet::new();
-    for i in blocks.iter().filter_map(|block| by_name.get(block.set.as_str())) {
-        let Some((conditions, cut)) = sets.get(*i).and_then(|set| set.conditions.as_ref()).zip(cuts.get_mut(*i)) else { continue };
-        let written = in_order(conditions);
-        if !seen.insert(*i) || ours.contains(&written) {
+    for i in uses.iter().flat_map(|(_, taken, _)| taken).flatten() {
+        let Some((written, cut)) = keys.get(*i).and_then(Option::as_ref).zip(cuts.get_mut(*i)) else { continue };
+        if !seen.insert(*i) {
             continue;
         }
         let here = match &*cut {
             Cut::AsWritten => written.clone(),
             Cut::Never => continue,
-            Cut::To(conditions) => in_order(conditions),
+            Cut::To(conditions) => key(conditions),
         };
-        match met.iter().find(|(known, _)| *known == here) {
-            Some((_, first)) if *first != written => *cut = Cut::Never,
-            Some(_) => {}
-            None => met.push((here, written)),
+        if *met.entry(here).or_insert(written) != written {
+            *cut = Cut::Never;
         }
     }
 
@@ -141,8 +168,8 @@ pub(crate) fn cut_sets(
         let text: String = conditions.iter().map(|(tag, low, high)| format!(" {} {low} {high};", tag.to_string().trim_end())).collect();
         edits.entry(set.file.clone()).or_default().push((set.body.clone(), text + " "));
     }
-    for block in blocks.iter().filter(|block| !block.defines) {
-        let never = by_name.get(block.set.as_str()).and_then(|i| cuts.get(*i)).is_some_and(|cut| *cut == Cut::Never);
+    for (_, taken, block) in uses.iter().filter(|(_, _, block)| !block.defines) {
+        let never = taken.iter().all(|set| set.and_then(|i| cuts.get(i)).is_some_and(|cut| *cut == Cut::Never));
         let Some(text) = files.get(&block.file).and_then(|text| text.get(block.whole.clone())).filter(|_| never) else { continue };
         edits.entry(block.file.clone()).or_default().push((block.whole.clone(), crate::lift::blank(text)));
     }
@@ -150,12 +177,6 @@ pub(crate) fn cut_sets(
         edits.sort_by_key(|(range, _)| range.start);
     }
     edits
-}
-
-fn in_order(conditions: &[Condition]) -> Vec<Condition> {
-    let mut out = conditions.to_vec();
-    out.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)).then(a.2.total_cmp(&b.2)));
-    out
 }
 
 /// What a set of `conditions` comes to; `full` is an axis of the font with its range.
@@ -183,7 +204,7 @@ fn cut(conditions: &[Condition], info: &Info, full: Condition) -> Cut {
 /// refuses it.
 fn read(file: &str, text: &str, sets: &mut Vec<Set>, blocks: &mut Vec<Block>) {
     let bytes = text.as_bytes();
-    let mut pos = 0;
+    let mut pos = byte_order_mark(text);
     // The statement so far, up to its first brace.
     let mut head: Vec<Tok> = Vec::new();
     while let Some(tok) = next_token(bytes, pos) {
@@ -280,4 +301,18 @@ pub(crate) fn drop_never(variations: &mut FeatureVariations) -> bool {
     let never = |set: &ConditionSet| condition_key(set).iter().any(|(_, low, high)| low > high);
     variations.feature_variation_records.retain(|record| !record.condition_set.as_ref().is_some_and(|set| never(set)));
     variations.feature_variation_records.is_empty()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_byte_order_mark_does_not_hide_the_first_block() {
+        let (mut sets, mut blocks) = (Vec::new(), Vec::new());
+        read("a.fea", "\u{feff}conditionset heavy { wght 500 900; } heavy;", &mut sets, &mut blocks);
+        read("b.fea", "\u{feff}variation rvrn heavy { sub a by b; } rvrn;", &mut sets, &mut blocks);
+        assert_eq!(sets.first().and_then(|set| set.conditions.clone()), Some(vec![(Tag::new(b"wght"), 500.0, 900.0)]));
+        assert_eq!(blocks.first().map(|block| block.set.as_str()), Some("heavy"));
+    }
 }

@@ -7,7 +7,7 @@
 //! implementation; number values asked for at every master location.
 
 use std::borrow::Cow;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use fontdrasil::coords::{CoordConverter, DesignCoord, NormalizedCoord, NormalizedLocation, UserCoord};
 use write_fonts_052::tables::variations::VariationRegion;
@@ -241,8 +241,9 @@ impl<'a> Info<'a> {
     }
 
     /// `scalar`, whose locations mean the design, over the font's own axes: its value at the ends and the default of every axis
-    /// it varies on, and wherever it changes its slope between them. The font interpolates between those as the design does,
-    /// but for rounding. As it is for the font of a whole design, and where it is given in the font's coordinates.
+    /// it varies on, and wherever it changes its slope between them, for axes it varies on together in every combination. The font
+    /// interpolates between those as the design does, but for rounding. As it is for the font of a whole design, and where it is
+    /// given in the font's coordinates.
     pub(crate) fn native<'s>(&self, scalar: &'s Scalar) -> Result<Cow<'s, Scalar>, String> {
         let own = scalar.values.iter().any(|(location, _)| location.iter().any(|c| c.unit == Unit::Font));
         if self.designs.is_empty() || own {
@@ -263,8 +264,8 @@ impl<'a> Info<'a> {
 
         // Where the design stands on the axes the font does not have.
         let still: Vec<(Tag, f64)> = self.pinned.iter().filter_map(|(tag, at)| Some((*tag, design.normalized_design(*tag, *at)?))).collect();
-        // The locations, in the font's coordinates and in the design's.
-        let mut places: Vec<(Coordinates, Vec<(Tag, f64)>)> = vec![(Vec::new(), still)];
+        // The axes of the font it varies on, each with the points where its slope can change.
+        let mut varying: Vec<(&fontdrasil::types::Axis, Vec<f64>)> = Vec::new();
         for axis in &self.axes {
             let tents = || metric.deltas.iter().flat_map(|(region, _)| &region.0).filter(|a| a.axis == axis.tag && a.peak != 0.0);
             if tents().next().is_none() {
@@ -281,23 +282,61 @@ impl<'a> Info<'a> {
                     points.push(n);
                 }
             }
-            if places.len().saturating_mul(points.len()) > crate::lift::MAX_SCALAR_LOCATIONS {
-                return Err(format!("a variable value has more than {} locations in this part of the design", crate::lift::MAX_SCALAR_LOCATIONS));
-            }
-            let mut next = Vec::with_capacity(places.len().saturating_mul(points.len()));
-            for (location, there) in &places {
-                for n in &points {
-                    let (mut location, mut there) = (location.clone(), there.clone());
-                    if *n != 0.0 {
-                        location.push(Coordinate { tag: axis.tag, value: *n, unit: Unit::Font, nudge: 0 });
+            varying.push((axis, points));
+        }
+        // The axes that some region varies on together. The value is a sum over them, so axes that never meet need no location
+        // that names both.
+        let mut together: Vec<Vec<usize>> = Vec::with_capacity(metric.deltas.len());
+        for (region, _) in &metric.deltas {
+            let on = |(axis, points): &(&fontdrasil::types::Axis, Vec<f64>)| {
+                points.len() > 1 && region.0.iter().any(|a| a.axis == axis.tag && a.peak != 0.0)
+            };
+            together.push(varying.iter().enumerate().filter_map(|(i, v)| on(v).then_some(i)).collect());
+        }
+        together.sort_unstable();
+        together.dedup();
+        let too_many = || format!("a variable value has more than {} locations in this part of the design", crate::lift::MAX_SCALAR_LOCATIONS);
+        // The places: a point beside the default for some of the axes. The default stands first.
+        let mut places: Vec<Vec<(usize, f64)>> = vec![Vec::new()];
+        let mut seen: HashSet<Vec<(usize, u64)>> = HashSet::from([Vec::new()]);
+        for axes in &together {
+            let mut grid: Vec<Vec<(usize, f64)>> = vec![Vec::new()];
+            for i in axes {
+                let points = varying.get(*i).map(|(_, points)| points.as_slice()).unwrap_or_default();
+                if grid.len().saturating_mul(points.len()) > crate::lift::MAX_SCALAR_LOCATIONS {
+                    return Err(too_many());
+                }
+                let mut next = Vec::with_capacity(grid.len().saturating_mul(points.len()));
+                for place in &grid {
+                    for n in points {
+                        let mut place = place.clone();
+                        place.extend((*n != 0.0).then_some((*i, *n)));
+                        next.push(place);
                     }
-                    there.extend(self.in_design(design, axis, *n).map(|v| (axis.tag, v)));
-                    next.push((location, there));
+                }
+                grid = next;
+            }
+            for place in grid {
+                if seen.insert(place.iter().map(|(i, n)| (*i, n.to_bits())).collect()) {
+                    places.push(place);
                 }
             }
-            places = next;
+            if places.len() > crate::lift::MAX_SCALAR_LOCATIONS {
+                return Err(too_many());
+            }
         }
-        let mut values: Vec<(Coordinates, i16)> = places.into_iter().map(|(location, there)| (location, metric.at(&there))).collect();
+        let value = |place: Vec<(usize, f64)>| {
+            let coordinate = |(i, n): &(usize, f64)| Some(Coordinate { tag: varying.get(*i)?.0.tag, value: *n, unit: Unit::Font, nudge: 0 });
+            let location: Coordinates = place.iter().filter_map(coordinate).collect();
+            // The place in the design, whose default can be another one.
+            let mut there = still.clone();
+            for (i, (axis, _)) in varying.iter().enumerate() {
+                let n = place.iter().find(|(on, _)| *on == i).map_or(0.0, |(_, n)| *n);
+                there.extend(self.in_design(design, axis, n).map(|v| (axis.tag, v)));
+            }
+            (location, metric.at(&there))
+        };
+        let mut values: Vec<(Coordinates, i16)> = places.into_iter().map(value).collect();
         if values.iter().all(|(_, v)| values.first().is_some_and(|(_, first)| first == v)) {
             values.truncate(1);
         }

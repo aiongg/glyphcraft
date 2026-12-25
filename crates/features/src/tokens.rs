@@ -576,7 +576,7 @@ impl<'v> Evaluator<'v> {
     /// between masters (`token.numberValue.variable`): in a metric statement `$name` stays as
     /// written, for the feature compiler to resolve at every master, unless the compiler would not
     /// read it as a name (a keyword such as `mark`, or one that starts with a digit); anything else
-    /// is evaluated at each master and written as a variable value in user coordinates. `None`:
+    /// is evaluated at each master and written as a variable value ([`FeatureAxes::master_scalar`]). `None`:
     /// expand it to its value at the origin, as everywhere else.
     fn variable_text(&self, code: &str, token: &Token, place: Option<Place>) -> Result<Option<String>, String> {
         let (Some(axes), Some(place)) = (self.axes.as_ref(), place) else { return Ok(None) };
