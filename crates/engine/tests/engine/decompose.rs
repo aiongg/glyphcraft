@@ -658,6 +658,12 @@ fn capitals() -> (Session, Vec<String>) {
         }
         // Its corner glyph is not in this font.
         f.remove_glyph("Aacute.alt")?;
+        // An `*origin` that moves the drawing of one master only.
+        for (id, x) in [(&ids[0], 30.0), (&ids[1], 0.0)] {
+            let mut g = f.glyph_mut("Aacute")?;
+            let l = g.layers.iter_mut().find(|l| l.id == *id).unwrap();
+            l.anchors.push(Anchor::new("*origin", x, x / 2.0));
+        }
         let class = Snippet { name: "Uppercase".into(), code: "A Aacute".into(), automatic: true, ..Snippet::default() };
         Arc::make_mut(&mut f.features).classes.push(class);
         Ok(())
@@ -703,4 +709,24 @@ fn a_base_that_stays_after_the_accent_is_removed_stays_a_component() {
         let shapes = &layer(s.font().unwrap(), "Aacute", id).shapes;
         assert!(matches!(shapes.first(), Some(Shape::Component(c)) if c.glyph == "A"), "{id}: {shapes:?}");
     }
+}
+
+#[test]
+fn a_generated_class_that_goes_is_named_with_the_rules_that_use_it() {
+    let (mut s, _) = capitals();
+    s.edit("rule", |f| {
+        let rule = Snippet { name: "ss01".into(), code: "sub a by @Uppercase;".into(), ..Snippet::default() };
+        Arc::make_mut(&mut f.features).features.push(rule);
+        Ok(())
+    })
+    .unwrap();
+    let mut capitals: Vec<String> = ('A'..='Z').map(String::from).collect();
+    capitals.push("Aacute".into());
+    let asked = run(&mut s, "glyph.removeGlyph", json!({"glyphs": capitals, "confirm": false}));
+    let named = asked["usedInCode"].as_array().unwrap();
+    assert!(named.iter().any(|u| u["name"] == "@Uppercase" && u["place"].as_str().unwrap().contains("ss01")), "{asked}");
+    let done = run(&mut s, "glyph.removeGlyph", json!({"glyphs": capitals, "components": "decompose", "featureCode": "keep"}));
+    let warnings = done["warnings"].as_array().unwrap();
+    let of_class = warnings.iter().filter(|w| w.as_str().unwrap().starts_with("`@Uppercase`")).count();
+    assert_eq!(of_class, 1, "{done}");
 }

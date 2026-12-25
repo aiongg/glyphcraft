@@ -1,6 +1,6 @@
 //! Glyph menu: adding and removing glyphs, code points, locking.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use glyphcraft_components::align::align_layer;
@@ -12,7 +12,7 @@ use glyphcraft_hinting::{RemapMode, RemapReport, Renumbered, remap_layer};
 use glyphcraft_model::attach::{self, used_glyph};
 use glyphcraft_model::corner::{self, CornerHint, CornerTarget};
 use glyphcraft_model::glyphdata::GlyphData;
-use glyphcraft_model::{Anchor, Features, Font, Hint, Layer, LayerSide, MAX_OUTLINE_ELEMENTS, MetricsKeys, Shape};
+use glyphcraft_model::{Anchor, Features, Font, GlyphReference, Hint, Layer, LayerSide, MAX_OUTLINE_ELEMENTS, MetricsKeys, Shape};
 use serde_json::{Value, json};
 
 use super::shared::renumber_hints;
@@ -484,6 +484,29 @@ fn generated_without(font: &Font, data: &GlyphData, doomed: &HashSet<&str>) -> s
     Ok(Some(out))
 }
 
+/// One sentence for each name of `named` that hand-written code still uses after a removal.
+fn still_named(named: &[GlyphReference]) -> Vec<String> {
+    let mut names: Vec<&str> = Vec::new();
+    let mut places: HashMap<&str, Vec<&str>> = HashMap::new();
+    for u in named {
+        let at = places.entry(u.name.as_str()).or_default();
+        if at.is_empty() {
+            names.push(&u.name);
+        }
+        at.push(&u.place);
+    }
+    let line = |name: &str| {
+        let at = places.get(name).map(Vec::as_slice).unwrap_or_default();
+        let shown = at.iter().take(3).copied().collect::<Vec<_>>().join(", ");
+        let more = match at.len().saturating_sub(3) {
+            0 => String::new(),
+            n => format!(" and {n} more"),
+        };
+        format!("`{name}` is gone, but the feature code still names it: {shown}{more}")
+    };
+    names.into_iter().map(line).collect()
+}
+
 fn remove_glyph(s: &mut Session, p: &Value) -> Result<Value> {
     let p = Params::new("glyph.removeGlyph", p)?;
     let font = s.font()?;
@@ -529,8 +552,17 @@ fn remove_glyph(s: &mut Session, p: &Value) -> Result<Value> {
         })
         .collect();
     if !confirm {
+        let mut named = rename_code::named_by_hand(font, &doomed);
+        // Also the generated classes that go with the glyphs.
+        let mut without = font.clone();
+        for name in &names {
+            without.remove_glyph(name)?;
+        }
+        if let Ok(Some(new)) = generated_without(&without, &*s.glyph_data()?, &doomed) {
+            named.extend(rename_code::lost_classes_by_hand(&without, &new));
+        }
         return Ok(
-            json!({"removed": [], "usedAsComponent": uses_json, "usedAsAttachment": attachments_json, "metricsKeys": keys_json, "usedInCode": rename_code::references(&rename_code::named_by_hand(font, &doomed)), "needs": needs}),
+            json!({"removed": [], "usedAsComponent": uses_json, "usedAsAttachment": attachments_json, "metricsKeys": keys_json, "usedInCode": rename_code::references(&named), "needs": needs}),
         );
     }
     if !needs.is_empty() {
@@ -601,6 +633,15 @@ fn remove_glyph(s: &mut Session, p: &Value) -> Result<Value> {
         None
     };
     let (new_features, rules) = code.map(|code| (Some(code.features), code.rules)).unwrap_or_default();
+    // What the hand-written code, as it will be, still names of the glyphs.
+    let mut named = match &new_features {
+        Some(features) => {
+            let mut cut = font.clone();
+            cut.features = Arc::new(features.clone());
+            rename_code::named_by_hand(&cut, &doomed)
+        }
+        None => rename_code::named_by_hand(font, &doomed),
+    };
     let dissolving: Vec<&KeyUse> = if dissolve == Some(true) { keys.iter().collect() } else { Vec::new() };
     s.edit("Remove Glyph", |font| {
         apply_rewrites(font, &rewrites, &anchors)?;
@@ -624,7 +665,10 @@ fn remove_glyph(s: &mut Session, p: &Value) -> Result<Value> {
             font.features = Arc::new(features);
         }
         match generated_without(font, &data, &doomed) {
-            Ok(Some(features)) => font.features = Arc::new(features),
+            Ok(Some(features)) => {
+                named.extend(rename_code::lost_classes_by_hand(font, &features));
+                font.features = Arc::new(features);
+            }
             Ok(None) => {}
             Err(why) => warnings.push(format!("the generated feature code still names removed glyphs: {why}")),
         }
@@ -633,6 +677,7 @@ fn remove_glyph(s: &mut Session, p: &Value) -> Result<Value> {
     s.hints_renumbered(done);
     let mut out =
         json!({"removed": names, "usedAsComponent": uses_json, "usedAsAttachment": attachments_json, "metricsKeys": keys_json, "needs": []});
+    warnings.extend(still_named(&named));
     if !warnings.is_empty()
         && let Some(out) = out.as_object_mut()
     {
