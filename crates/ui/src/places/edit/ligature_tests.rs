@@ -43,7 +43,7 @@ fn invoke(t: &mut TestApp, command: &str) {
 }
 
 fn held(t: &TestApp) -> String {
-    t.app.places.as_ref().unwrap().glyph_of(false).to_string()
+    t.app.places.as_ref().unwrap().glyph_of(&t.app.view.state, false).to_string()
 }
 
 fn has(t: &TestApp, glyph: &str) -> bool {

@@ -736,8 +736,8 @@ fn the_row_of_an_accent_opens_it_over_the_letter() {
     go(&mut t, json!({"place": "edit", "glyph": "n"}));
     t.frames(6);
     pick_in(&mut t, "acutecomb", "Edit Base Glyph");
-    let line = t.app.places.as_ref().unwrap().in_use(false).unwrap();
-    assert_eq!((line.letter.as_deref(), line.glyph.as_deref()), (Some("n"), Some("acutecomb")));
+    let edit = t.edit(false);
+    assert_eq!((edit.letter().map(|name| &**name), edit.glyph().map(|name| &**name)), (Some("n"), Some("acutecomb")));
 }
 
 #[test]

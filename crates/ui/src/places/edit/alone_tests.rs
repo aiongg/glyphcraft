@@ -153,9 +153,9 @@ fn the_lines_come_back_as_they_stood() {
 fn escape_goes_from_the_nodes_over_the_tool_to_the_lines() {
     let mut t = alone("no", "n");
     chord(&mut t, "a");
-    assert!(!t.app.tools.selection.is_empty());
+    assert!(!t.app.view.selected().selection.is_empty());
     key(&mut t, "Escape", json!({}));
-    assert!(t.app.tools.selection.is_empty() && is_alone(&t), "the nodes first");
+    assert!(t.app.view.selected().selection.is_empty() && is_alone(&t), "the nodes first");
     key(&mut t, "p", json!({}));
     key(&mut t, "Escape", json!({}));
     assert_eq!((t.app.view.tool, is_alone(&t)), ("select", true), "then the tool");

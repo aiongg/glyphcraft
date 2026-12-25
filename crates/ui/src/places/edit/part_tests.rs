@@ -98,9 +98,14 @@ fn open(t: &mut TestApp, params: Value) {
 type Now = (String, String, String, bool);
 
 fn now_on(t: &TestApp, second: bool) -> Now {
-    let line = t.app.places.as_ref().unwrap().in_use(second).unwrap();
-    let canvas = t.app.view.glyph.clone().unwrap();
-    (line.letter.unwrap().to_string(), line.glyph.unwrap().to_string(), canvas, t.app.view.stands().is_some())
+    let (letter, glyph) = in_line(t, second);
+    (letter, glyph, t.app.view.tab().glyph.clone().unwrap(), t.app.view.stands().is_some())
+}
+
+/// The letter in the line of a side, and the glyph that is edited there.
+fn in_line(t: &TestApp, second: bool) -> (String, String) {
+    let edit = t.edit(second);
+    (edit.letter().unwrap().to_string(), edit.glyph().unwrap().to_string())
 }
 
 fn now(t: &TestApp) -> Now {
@@ -121,7 +126,7 @@ fn on_screen(t: &TestApp, x: f64, y: f64) -> Pos2 {
 }
 
 fn select(t: &mut TestApp, item: Item) {
-    t.app.tools.selection = Selection::from_items([item]);
+    t.app.select(Selection::from_items([item]));
     t.frames(4);
 }
 
@@ -270,7 +275,7 @@ fn escape_leads_back_level_by_level() {
     let same = |a: (f64, Point), b: (f64, Point)| (a.0 / b.0 - 1.0).abs() < 1e-6 && (a.1 - b.1).hypot() < 0.1;
     let before = view(&t);
     open(&mut t, json!({"component": 1}));
-    assert!(t.app.tools.selection.is_empty());
+    assert!(t.app.view.selected().selection.is_empty());
     open(&mut t, json!({"component": 1}));
     assert_eq!(now(&t), inside("acutecomb"));
     let deep = t.app.view.stands().unwrap().clone();
@@ -282,7 +287,7 @@ fn escape_leads_back_level_by_level() {
     let escape = |t: &mut TestApp| {
         key(t, "Escape", json!({}));
         t.frames(4);
-        (now(t), t.app.tools.selection.clone())
+        (now(t), t.app.view.selected().selection.clone())
     };
     let shape = Selection::from_items([Item::Shape(1)]);
     assert_eq!(escape(&mut t), (inside("acutecomb"), Selection::new()));
@@ -363,9 +368,8 @@ fn tools_that_work_on_the_letter_close_it_and_the_hand_does_not() {
         let mut t = accent();
         go(&mut t, json!({"place": "edit", "tool": tool}));
         t.frames(4);
-        let line = t.app.places.as_ref().unwrap().in_use(false).unwrap();
         let expected = if stays { "acutecomb" } else { LETTER };
-        assert_eq!((line.letter.as_deref(), line.glyph.as_deref()), (Some(LETTER), Some(expected)), "{tool}");
+        assert_eq!(in_line(&t, false), (LETTER.to_string(), expected.to_string()), "{tool}");
         assert_eq!(t.app.view.stands().is_some(), stays, "{tool}");
     }
 }
@@ -378,8 +382,7 @@ fn the_linked_side_stays_on_the_letter() {
     let active = t.app.places.as_ref().unwrap().active_side();
     open(&mut t, json!({"component": 1}));
     assert_eq!(now_on(&t, active), inside("acutecomb"));
-    let other = t.app.places.as_ref().unwrap().in_use(!active).unwrap();
-    assert_eq!((other.letter.as_deref(), other.glyph.as_deref()), (Some(LETTER), Some(LETTER)));
+    assert_eq!(in_line(&t, !active), (LETTER.to_string(), LETTER.to_string()));
 }
 
 #[test]
@@ -529,7 +532,7 @@ fn the_bar_names_what_is_open_shows_its_users_and_closes_it() {
     };
     for expected in [inside("mark.on"), itself(LETTER)] {
         close(&mut t);
-        assert_eq!((now(&t), &t.app.tools.selection), (expected, &Selection::from_items([Item::Shape(1)])));
+        assert_eq!((now(&t), &t.app.view.selected().selection), (expected, &Selection::from_items([Item::Shape(1)])));
     }
     assert!(found(&mut t, "In 1 glyph").is_none());
 
@@ -585,7 +588,7 @@ fn a_double_click_beside_the_accent_closes_it() {
         t.ok("ui.click", json!({"x": at.x, "y": at.y, "count": 2}));
         t.frames(6);
         assert_eq!((now(&t), labels(&mut t)), (itself(LETTER), 1), "on the paper: {on_paper}");
-        assert_eq!(t.app.tools.selection, Selection::from_items([Item::Shape(1)]));
+        assert_eq!(t.app.view.selected().selection, Selection::from_items([Item::Shape(1)]));
     }
 }
 
@@ -594,14 +597,14 @@ fn a_double_click_beside_the_accent_closes_it() {
 fn the_list_of_components_opens_its_own_while_the_background_is_edited() {
     let mut t = opened("acutecomb", MOVED);
     run(&mut t, "path.editBackground", json!({"on": true}));
-    assert!(t.app.view.edit_background);
+    assert!(t.app.view.edits_background());
     list(&mut t, "", MOVED);
     assert_eq!(now(&t), inside("acutecomb"));
     key(&mut t, "Escape", json!({}));
     t.frames(4);
     // The canvas left the background as the accent opened, so the letter shows its components again.
     let back = (itself(LETTER), Selection::from_items([Item::Shape(1)]));
-    assert_eq!((now(&t), t.app.tools.selection.clone()), back, "the component is selected again");
+    assert_eq!((now(&t), t.app.view.selected().selection.clone()), back, "the component is selected again");
 }
 
 /// Properties are those of the node of the accent, not of what has its number in the letter.
