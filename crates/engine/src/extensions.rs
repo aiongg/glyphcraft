@@ -758,7 +758,7 @@ pub(crate) fn names_another(command: &str, params: &Value, document: Option<u64>
 }
 
 /// Where the parameters of `command` hold the steps it runs, as the keys that lead there.
-fn steps_at(command: &str) -> &'static [&'static str] {
+pub(crate) fn steps_at(command: &str) -> &'static [&'static str] {
     match command {
         "command.batch" => &["steps"],
         "script.run" => &["macro", "steps"],

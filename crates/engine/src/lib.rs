@@ -33,6 +33,7 @@ pub mod color_drawing;
 pub mod crash_reports;
 mod detached;
 pub mod dialog;
+pub mod doc_ref;
 pub mod edit_tabs;
 pub mod events;
 pub(crate) mod export_steps;
