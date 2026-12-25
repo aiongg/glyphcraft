@@ -524,7 +524,8 @@ fn letter(text: &str) -> &str {
 /// is changed and in conflict, and what the file holds. It holds A at first.
 #[test]
 fn a_text_is_told_from_the_file_after_any_sequence_of_edits_writes_undo_and_saves() {
-    let rows: [(&[&str], (&str, bool, bool, &str)); 23] = [
+    type Row<'a> = (&'a [&'a str], (&'a str, bool, bool, &'a str));
+    let rows: [Row; 23] = [
         (&["edit B", "write", "undo"], ("A", true, false, "B")),
         (&["edit B", "write", "undo", "write", "redo"], ("B", true, false, "A")),
         (&["edit B", "theirs C", "undo"], ("C", false, false, "C")),
