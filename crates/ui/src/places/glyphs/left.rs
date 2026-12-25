@@ -26,7 +26,7 @@ use crate::places::shared::letters::LetterWords;
 use crate::places::shared::mine::{self, Shelf};
 use crate::places::shared::order::{Kind, Order};
 use crate::places::shared::ready_sets::{ReadyWords, share};
-use crate::places::tokens::{Look, gap, part, size};
+use crate::places::tokens::{Look, gap, of_the_font, part, size};
 
 /// The room of the letters before the name of a row, and their size.
 const BEFORE: f32 = 26.0;
@@ -314,7 +314,7 @@ impl Glyphs {
                 }
                 for (def, count) in &facts.own {
                     let set = Set::Status(def.code);
-                    let colour = data::tint(def.color);
+                    let colour = of_the_font(def.color);
                     let paint = |ui: &Ui, rect: Rect| dot(ui, rect, colour);
                     let quiet = Tongue::of(ui).count(*count);
                     let row = Row::new(("own status", def.code), &def.name).paint(BEFORE, &paint).quiet(&quiet).on(self.shows(&set));
