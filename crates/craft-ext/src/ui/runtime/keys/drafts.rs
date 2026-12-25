@@ -86,10 +86,10 @@ fn with<R>(ctx: &Context, f: impl FnOnce(&mut Drafts) -> R) -> R {
 pub fn typed(ctx: &Context, window: ViewportId) {
     with(ctx, |drafts| {
         let stands = Stage::Stands { without: 0 };
-        match drafts.list.iter_mut().find(|draft| draft.window == window) {
-            Some(draft) => draft.stage = stands,
-            None if drafts.list.len() < MOST => drafts.list.push(Draft { window, frame: 0, stage: stands }),
-            None => {}
+        if let Some(draft) = drafts.list.iter_mut().find(|draft| draft.window == window) {
+            draft.stage = stands;
+        } else if drafts.list.len() < MOST {
+            drafts.list.push(Draft { window, frame: 0, stage: stands });
         }
     });
 }
