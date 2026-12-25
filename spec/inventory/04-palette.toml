@@ -961,6 +961,24 @@ status = "inferred"
 own = true
 
 [[command]]
+id = "transform.each"
+label = "Transform Each"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{glyph: name, layer?: id, side?: foreground|background, points?: [[shape, node]], segments?: [[shape, node]], shapes?: [index], anchors?: [name], guides?: [{scope: \"local\" | \"global\", index}], annotations?: [index], scaleX?: percent, scaleY?: percent, rotate?: degrees, moveX?: number, moveY?: number, matchLayers?: bool}"
+area = "drawing"
+milestone = "M3"
+summary = "Scales and turns every selected object about its own center, then moves it, in one undo step. The objects are those of the align buttons. Our own; from the menu of the panel Transform."
+ref = "docs/ui-canvas.md"
+status = "inferred"
+own = true
+guesses = [
+  "A path takes the paths inside it along, so a letter with a counter is one object; two such letters in one drawing each turn about the middle of their own box.",
+  "A node by itself stays where it is and turns or scales its handles.",
+]
+
+[[command]]
 id = "transform.alignLeft"
 label = "Align Left"
 menu = []

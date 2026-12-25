@@ -245,6 +245,25 @@ guesses = [
 ]
 
 [[command]]
+id = "path.alignNodesToExtremes"
+label = "Align Nodes to Extremes"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{glyph, layer?, side?, points?: [[shape, node]], glyph: name} or {glyphs, layer? | layers?}"
+area = "path-ops"
+milestone = "M13"
+summary = "Moves each selected smooth node onto the extreme of the curve beside it, with its handles exactly horizontal or vertical, and fits the two curves to the outline there was. All smooth nodes of the layer when nothing is selected. Our own; from the menu of the tab Align in the panel Transform."
+ref = "docs/ui-canvas.md"
+status = "inferred"
+own = true
+guesses = [
+  "No source says what a command of this name does; ours moves a node that is there, and Add Extremes adds one.",
+  "An extreme is beside a node within two fifths of the curve from it, so a node halfway between two extremes, as on a circle turned by 45 degrees, stays where it is.",
+  "A node stays, and is listed, where the new curves would run more than 2 units and more than 1 percent of the length of the two curves (from node to node) from the old ones.",
+]
+
+[[command]]
 id = "path.togglePowerNudge"
 label = "Power Nudge"
 menu = ["Path"]
@@ -3745,6 +3764,18 @@ summary = "Options dialog of Condense / Extend, previewed live."
 ref = "FontForge dialogs › Stylistic Transformations › Condense/Extend"
 status = "inferred"
 origin = "fontforge"
+
+[[panel]]
+id = "dialog.transformEach"
+label = "Transform Each"
+location = "dialog"
+controls = ["Horizontal and vertical scale fields", "Angle field", "X and Y move fields"]
+area = "drawing"
+milestone = "M3"
+summary = "Options dialog of Transform Each, previewed live, opened from the menu of the panel Transform. It opens on a change of nothing. Our own."
+ref = "docs/ui-canvas.md"
+status = "inferred"
+own = true
 
 [[panel]]
 id = "dialog.simplifyPath"

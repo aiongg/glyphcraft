@@ -532,8 +532,7 @@ pub fn apply(app: &mut GlyphCraftApp, out: Output) -> Vec<String> {
         let msg = match action {
             // In Edit the options bar has the size of the shape a click makes.
             Action::Run { invocation } if invocation.id == crate::dialogs::primitive_measurements::CLICK && app.places.is_some() => {
-                match crate::dialogs::primitive_measurements::sized(&invocation.params, app.tools.options.shape_width, app.tools.options.shape_height)
-                {
+                match crate::dialogs::primitive_measurements::sized(&invocation.params, &app.tools.options) {
                     Some(command) => Msg::Run(command),
                     None => continue,
                 }
@@ -600,7 +599,8 @@ pub fn preview(app: &mut GlyphCraftApp, step: Preview) -> Result<(), String> {
             app.tools.left_out = every.as_ref().and_then(every_weight::Everywhere::notice);
             let asked = command.id.clone();
             let command = every.map_or(command, |every| every.command);
-            let params = if command.params.is_null() { serde_json::json!({}) } else { command.params.clone() };
+            let mut params = if command.params.is_null() { serde_json::json!({}) } else { command.params.clone() };
+            super::options::off_grid(app, &command.id, &mut params);
             let value = timing::time("preview", || app.session.preview(&command.id, &params)).map_err(|e| format!("{}: {e}", command.id))?;
             // Of a command made on every weight, the edited one tells what is selected.
             let own = if command.id == asked { Some(&value) } else { value.pointer("/results/0") };

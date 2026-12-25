@@ -39,6 +39,34 @@ fn pixels(s: &Session, glyph: &str) -> Vec<(f64, f64)> {
         .collect()
 }
 
+/// Round pixels are components of a glyph of their own, and a cell holds one pixel, square or round.
+#[test]
+fn round_pixels_stand_beside_square_ones() {
+    let mut s = Session::with_document();
+    run(&mut s, "font.settings.set", json!({"gridSpacing": 50}));
+    run(&mut s, "pixel.addPixelGlyph", json!({}));
+    let paint = |cells: Value, round: bool| json!({"glyph": "A", "cells": cells, "round": round});
+    run(&mut s, "pixel.setPixels", paint(json!([[0, 0]]), false));
+    let missing = run(&mut s, "pixel.setPixels", paint(json!([[1, 0]]), true));
+    assert_eq!((&missing["pixelGlyphMissing"], &missing["round"]), (&json!(true), &json!(true)));
+
+    assert_eq!(run(&mut s, "pixel.addPixelGlyph", json!({"round": true}))["name"], "pixel.round");
+    let font = s.font().unwrap();
+    let [Shape::Path(circle)] = font.glyph("pixel.round").unwrap().layers[0].shapes.as_slice() else { panic!("a circle") };
+    let ons: Vec<(f64, f64)> = circle.nodes.iter().filter(|n| n.on_curve()).map(|n| (n.x, n.y)).collect();
+    assert_eq!(ons, [(25.0, 0.0), (50.0, 25.0), (25.0, 50.0), (0.0, 25.0)]);
+
+    let names = |s: &Session| -> Vec<String> {
+        let shapes = &s.font().unwrap().glyph("A").unwrap().layers[0].shapes;
+        shapes.iter().filter_map(|shape| if let Shape::Component(c) = shape { Some(c.glyph.to_string()) } else { None }).collect()
+    };
+    run(&mut s, "pixel.setPixels", json!({"glyph": "A", "cells": [[0, 0], [1, 0]], "mode": "add", "round": true}));
+    assert_eq!(names(&s), ["pixel", "pixel.round"], "a filled cell stays as it is");
+    run(&mut s, "pixel.setPixels", paint(json!([[0, 0], [1, 0]]), true));
+    assert_eq!(names(&s), Vec::<String>::new(), "a stroke from a filled cell clears both kinds");
+    assert!(run_err(&mut s, "pixel.setPixels", json!({"glyph": "pixel.round", "cells": [[0, 0]], "round": true})).contains("contain itself"));
+}
+
 #[test]
 fn pixels_are_painted_toggled_and_removed_on_the_grid() {
     let mut s = Session::with_document();

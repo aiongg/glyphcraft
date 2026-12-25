@@ -540,3 +540,57 @@ fn harmonize_handles_divides_the_handle_lengths_and_keeps_the_node_and_their_sum
     run_err(&mut s, "path.harmonizeHandles", json!({"glyph": "A", "order": "g4"}));
     run_err(&mut s, "path.harmonizeHandles", json!({"glyph": "A", "points": [[0, 40]]}));
 }
+
+#[test]
+fn align_nodes_to_extremes_moves_a_smooth_node_onto_the_extreme_beside_it() {
+    let smooth = |x: f64, y: f64| json!({"x": x, "y": y, "type": "curve", "smooth": true});
+    let off = |x: f64, y: f64| node(x, y, "offcurve");
+    // A circle of radius 100 about (200, 200) whose first node stands 20 degrees above its right extreme.
+    let turned = json!([
+        smooth(294.0, 234.0),
+        off(280.0, 274.0),
+        off(242.0, 300.0),
+        smooth(200.0, 300.0),
+        off(145.0, 300.0),
+        off(100.0, 255.0),
+        smooth(100.0, 200.0),
+        off(100.0, 145.0),
+        off(145.0, 100.0),
+        smooth(200.0, 100.0),
+        off(269.0, 100.0),
+        off(318.0, 169.0)
+    ]);
+    let all = json!({"points": [[0, 0], [0, 3]]});
+    let o = on_the_addressed_layer_only(&[(turned.clone(), true)], "path.alignNodesToExtremes", all);
+    let o = xy(&o, 0);
+    assert!(near(o[0], (300.0, 200.0), 1.0), "the node is at the extreme: {o:?}");
+    assert_eq!((o[1].0, o[11].0), (o[0].0, o[0].0), "both handles are upright: {o:?}");
+    assert!(near(o[1], (300.0, 255.0), 3.0) && near(o[11], (300.0, 145.0), 3.0), "the shape stays a circle: {o:?}");
+    assert_eq!(&o[3..10], &[(200.0, 300.0), (145.0, 300.0), (100.0, 255.0), (100.0, 200.0), (100.0, 145.0), (145.0, 100.0), (200.0, 100.0)]);
+
+    // A curve that rises all the way has no extreme beside its smooth node: that is listed, and is no failure.
+    let rising = json!([
+        node(0.0, 0.0, "line"),
+        off(10.0, 50.0),
+        off(70.0, 70.0),
+        smooth(100.0, 100.0),
+        off(130.0, 130.0),
+        off(190.0, 150.0),
+        node(200.0, 200.0, "curve")
+    ]);
+    let (mut s, _) = fixture(&[(turned.clone(), true), (rising, false)]);
+    let r = run(&mut s, "path.alignNodesToExtremes", json!({"glyph": "A"}));
+    assert_eq!((&r["aligned"], &r["unchanged"][0]["node"]), (&json!(1), &json!([1, 3])), "{r}");
+    let steps = undo_steps(&s);
+    let r = run(&mut s, "path.alignNodesToExtremes", json!({"glyph": "A"}));
+    assert_eq!(r["aligned"], json!(0), "a second run finds every node in place: {r}");
+    assert_eq!(undo_steps(&s), steps);
+
+    // The same node is smooth in one master and a corner in the other: the step changes the first and leaves the second.
+    let (mut s, ids) = fixture(&[(turned, true)]);
+    let corner = json!({"glyph": "A", "layer": ids[1], "points": [[0, 0]], "to": "corner"});
+    run(&mut s, "path.toggleNodeType", corner);
+    let step = |layer: &str| json!({"command": "path.alignNodesToExtremes", "params": {"glyph": "A", "layer": layer, "points": [[0, 0]]}});
+    let r = run(&mut s, "command.batch", json!({"steps": [step(&ids[0]), step(&ids[1])]}));
+    assert_eq!((&r["results"][0]["aligned"], &r["results"][1]["aligned"]), (&json!(1), &json!(0)), "{r}");
+}

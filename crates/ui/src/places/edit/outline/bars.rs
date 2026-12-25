@@ -491,11 +491,10 @@ fn pixel(ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &ToolBarWords) {
     if let Some(turn) = number(ui, field.common(&[20.0, 25.0, 50.0, 100.0]), COMMON) {
         follow(cx, ToolBarWords::english().pixel.as_str(), turn, |to| CommandRef::with_params("font.settings.set", json!({ "gridSpacing": to })));
     }
-    let forms = [
-        Segment::icon(false, Icon::TipSquare, words.square_pixel.as_str()),
-        Segment::icon(true, Icon::TipRound, words.round_pixel.as_str()).off(true),
-    ];
-    let _ = icons(ui, Some(false), &forms);
+    let forms = [Segment::icon(false, Icon::TipSquare, words.square_pixel.as_str()), Segment::icon(true, Icon::TipRound, words.round_pixel.as_str())];
+    if let Some(to) = icons(ui, Some(bar::options(cx).pixel_round), &forms) {
+        set(cx, "pixelRound", json!(to));
+    }
 }
 
 fn shapes(ui: &mut Ui, button: &str, cx: &mut PlaceCx<'_>, words: &ToolBarWords) -> Option<Pick> {
@@ -508,8 +507,8 @@ fn shapes(ui: &mut Ui, button: &str, cx: &mut PlaceCx<'_>, words: &ToolBarWords)
     option(ui, cx, "shapeWidth", wide, set.shape_width, FIELD);
     let high = Number::new(words.height.as_str(), Some(set.shape_height)).letter("H").range(ToolOptions::SHAPE);
     option(ui, cx, "shapeHeight", high, set.shape_height, FIELD);
-    // No command draws a rectangle with round corners.
-    let _ = number(ui, Number::new(words.radius.as_str(), Some(0.0)).icon(Icon::Round).off(true), FIELD);
+    let round = Number::new(words.radius.as_str(), Some(set.shape_radius)).icon(Icon::Round).range(ToolOptions::RADIUS);
+    option(ui, cx, "shapeRadius", round.off(now == "oval"), set.shape_radius, FIELD);
     other.map(Pick::Button)
 }
 
