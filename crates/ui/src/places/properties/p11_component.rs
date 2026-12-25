@@ -1,13 +1,17 @@
 //! A component, or several (card P11, [`Thing::Component`](super::Thing::Component)): the anchor it hangs on, automatic
 //! alignment, position, scale and angle. What a smart component has too (card P12) is `pub(super)` here.
 //!
-//! The anchor and automatic alignment are what a component is: with Edit All Masters they go to every master, by the
-//! components each has in the same place. The rest are numbers.
+//! The anchor is what a component is: with Edit All Masters it goes to every master, by the components each has in the
+//! same place. Automatic alignment reaches the masters a position reaches, those built as the held drawing is: the window
+//! takes the step to them and names the others ([`crate::shell::every_weight`]).
+
+use std::collections::BTreeSet;
 
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::{Env, WordSet as _};
 use egui::{Rect, Ui, pos2};
-use glyphcraft_model::{Layer, Shape};
+use glyphcraft_engine::cmd::all_layers::{LayerMatch, layer_match};
+use glyphcraft_model::{Alignment, Layer, LayerSide, Shape};
 use serde_json::{Map, Value, json};
 
 use super::Of;
@@ -15,7 +19,7 @@ use super::hand::{Hand, batch, step};
 use crate::app::models::component_state::{ComponentState, component_state};
 use crate::app::models::components::{ComponentBox, component_box};
 use crate::places::kit::panel::{
-    Button, Choice, HeadIcon, IconButton, Kind, List, MenuRow, Number, Section, Turn, follow, one, pair, row, salted, switch, what,
+    Button, Choice, HeadIcon, IconButton, Kind, List, MenuRow, Number, Section, Turn, follow, one, pair, row, salted, switch_noted, what,
 };
 use crate::places::kit::{Icon, Way};
 use crate::places::shared::axis_names;
@@ -42,6 +46,9 @@ craft::ui::words! {
         reset: "glyphcraftComponentForm.reset" = "Reset Scale and Rotation";
         anchor: "glyphcraftComponentForm.anchor" = "Anchor";
         aligned: "glyphcraftComponentForm.aligned" = "Automatic alignment";
+        /// Beside that switch: the one or two masters in which it is off.
+        off_in: template "glyphcraftComponentForm.offIn" = "Off in {master}";
+        off_in_masters: count "glyphcraftComponentForm.offInMasters" = "Off in {n} master" | "Off in {n} masters";
         position: "glyphcraftComponentForm.position" = "Position";
         x: "glyphcraftComponentForm.x" = "Horizontal position";
         y: "glyphcraftComponentForm.y" = "Vertical position";
@@ -66,6 +73,9 @@ craft::ui::words! {
 const LARGEST: f64 = 10_000.0;
 const STEEPEST: f64 = 89.0;
 
+const ENABLE: &str = "component.enableAutomaticAlignment";
+const DISABLE: &str = "component.disableAutomaticAlignment";
+
 /// The components that are selected.
 pub(super) struct Parts {
     pub hand: Hand,
@@ -73,7 +83,7 @@ pub(super) struct Parts {
     placing: Placing,
 }
 
-/// Whether they are aligned automatically, in every master a change of that goes to.
+/// Whether they are aligned automatically, in every layer a change of that goes to.
 #[derive(Clone, Copy, Default)]
 struct Placing {
     /// `None` where they or the masters differ.
@@ -86,7 +96,7 @@ struct Placing {
 impl Placing {
     fn of(hand: &Hand, part: &ComponentBox) -> Placing {
         let (mut all, mut none, mut some, mut free) = (false, false, false, false);
-        for layer in hand.drawings(|layer| are_components(layer, &part.components)) {
+        for layer in reached(hand) {
             let state = component_state(hand.font(), layer, &part.components);
             free |= !state.alignable.is_empty();
             match state.aligned.len() {
@@ -98,6 +108,35 @@ impl Placing {
         let on = if some || (all && none) { None } else { Some(all) };
         Placing { on, free, can: free || on == Some(true) }
     }
+}
+
+/// The drawings a change of alignment reaches: the held one, and with Edit All Masters the masters built as it is.
+fn reached(hand: &Hand) -> Vec<&Layer> {
+    let Some(held) = hand.layer() else { return Vec::new() };
+    hand.drawings(|layer| layer_match(layer, held, LayerSide::Foreground) == LayerMatch::Matched)
+}
+
+/// The names of the masters in which one of `list` is off, among those that have the same glyphs at these places; none
+/// when it is off in every one of them.
+fn off_in<'a>(hand: &'a Hand, list: &[usize]) -> Vec<&'a str> {
+    let (Some(glyph), Some(held)) = (hand.glyph(), hand.layer()) else { return Vec::new() };
+    if !held.is_master_layer() || hand.side != LayerSide::Foreground {
+        return Vec::new();
+    }
+    let base = |layer: &'a Layer, i: usize| if let Some(Shape::Component(c)) = layer.shapes.get(i) { Some(c.glyph.as_str()) } else { None };
+    let (mut masters, mut off) = (0, Vec::new());
+    for master in &hand.font().masters {
+        let Some(layer) = glyph.layer(&master.id) else { continue };
+        if !list.iter().all(|&i| base(layer, i) == base(held, i)) {
+            continue;
+        }
+        masters += 1;
+        let state = component_state(hand.font(), layer, list);
+        if state.aligned.len() < state.count {
+            off.push(master.name.as_str());
+        }
+    }
+    if off.len() == masters { Vec::new() } else { off }
 }
 
 /// Whether every one of `list` is a component in `layer`.
@@ -174,13 +213,40 @@ impl Parts {
     }
 
     pub fn aligned(&self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &ComponentWords) {
-        let english = ComponentWords::english();
-        let label = english.aligned.as_str();
-        match switch(ui, words.aligned.as_str(), self.placing.on, !self.placing.can) {
+        let off = off_in(&self.hand, &self.part.components);
+        let note = match off.len() {
+            0 => String::new(),
+            1 | 2 => words.off_in.fill(&[("master", off.join(", ").as_str())]),
+            n => words.off_in_masters.text(n as u64, &cx.app.tongue.count(n)),
+        };
+        match switch_noted(ui, words.aligned.as_str(), &note, self.placing.on, !self.placing.can) {
             // Where components or masters differ, the others are aligned too.
-            Some(true) if self.placing.free => self.each(cx, label, "component.enableAutomaticAlignment", |state| state.alignable),
-            Some(_) => self.each(cx, label, "component.disableAutomaticAlignment", |state| state.aligned),
+            Some(true) if self.placing.free => self.align(cx, ENABLE, &self.among(|_, state| state.alignable)),
+            Some(_) => self.align(cx, DISABLE, &self.among(|_, state| state.aligned)),
             None => {}
+        }
+    }
+
+    /// Those of the components that `which` takes on one of the drawings alignment reaches.
+    fn among(&self, which: impl Fn(&Layer, ComponentState) -> Vec<usize>) -> Vec<usize> {
+        let state = |layer: &Layer| component_state(self.hand.font(), layer, &self.part.components);
+        let all: BTreeSet<usize> = reached(&self.hand).into_iter().flat_map(|layer| which(layer, state(layer))).collect();
+        all.into_iter().collect()
+    }
+
+    /// Those that were switched off and can be aligned again.
+    fn switched_off(&self) -> Vec<usize> {
+        self.among(|layer, state| {
+            let off = |i: &usize| matches!(layer.shapes.get(*i), Some(Shape::Component(c)) if c.info.alignment == Alignment::Disabled);
+            state.alignable.into_iter().filter(off).collect()
+        })
+    }
+
+    /// `id` on the held drawing alone: with Edit All Masters the window takes the step to the other drawings it reaches.
+    fn align(&self, cx: &mut PlaceCx<'_>, id: &str, list: &[usize]) {
+        if !list.is_empty() {
+            let step = step(id, self.hand.own(&json!({ "components": list })));
+            cx.edit(batch(ComponentWords::english().aligned.as_str(), vec![step]));
         }
     }
 
@@ -365,7 +431,12 @@ impl Form {
             parts.anchor(ui, cx, words);
             parts.aligned(ui, cx, words);
         });
-        Section::new("component.position", words.position.as_str()).show(ui, cx, |ui, cx| {
+        let off = parts.switched_off();
+        let mut position = Section::new("component.position", words.position.as_str());
+        if !off.is_empty() {
+            position = position.icon(HeadIcon::new("reset", Icon::Reset, words.reset_value.as_str()));
+        }
+        let pressed = position.show(ui, cx, |ui, cx| {
             parts.place(ui, cx, words);
             self.scale(ui, cx, &parts, words);
             let ([rotation, slant], _) = pair(ui);
@@ -379,6 +450,9 @@ impl Form {
                 follow(cx, ComponentWords::english().slanted.as_str(), turn, |v| parts.set(&[("slant", v)]));
             }
         });
+        if pressed == Some("reset") {
+            parts.align(cx, ENABLE, &off);
+        }
         parts.source(ui, cx, words);
         Section::bare(ui, "component.apart", |ui| parts.decompose(ui, cx, words));
     }
