@@ -278,13 +278,13 @@ mod tests {
         for text in ["<designspace><rules><rule><sub name=\"a\"", "<designspace ><rules><rule><sub name='b' with='c' /></rule></rules></designspace>"]
         {
             let mut f = font(text);
-            let r = crate::rename_glyphs(&mut f, &pairs(&[("a", "x")])).unwrap();
+            let r = crate::rename_glyphs(&mut f, &pairs(&[("a", "a.new")])).unwrap();
             assert_eq!((document(&f), r.updated.len()), (text, 0));
         }
         let rules = "<designspace><rules><rule name=\"BRACKET.a\"><sub name=\"a\" with=\"a.alt\"/></rule></rules></designspace>";
         let mut f = font(rules);
         Arc::make_mut(&mut f.extra).insert(Family::Designspace, RAISED, Value::Bool(true));
-        let r = crate::rename_glyphs(&mut f, &pairs(&[("a", "x")])).unwrap();
+        let r = crate::rename_glyphs(&mut f, &pairs(&[("a", "a.new")])).unwrap();
         assert_eq!((document(&f), r.updated.len()), (rules, 0));
     }
 
