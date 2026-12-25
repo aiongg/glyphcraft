@@ -8,6 +8,7 @@ use glyphcraft_model::Features;
 use serde_json::{Value, json};
 
 use super::due;
+use super::figures;
 use super::files::Filed;
 use super::words::RuleWords;
 use super::{FeaturesPlace, FeaturesWords, fill};
@@ -86,6 +87,24 @@ impl FeaturesPlace {
                 cx.edit(command);
             }
             top = rect.bottom();
+        }
+
+        if let Some(lack) = figures::lack(&cx.view.doc.font, &entry.key) {
+            let width = room.width() - 2.0 * part::L;
+            for line in lack.lines(&words) {
+                lay_line(ui, pos2(room.left() + part::L, top + part::S + PROBLEM / 2.0), &line, font(part::TEXT), look.warn, width);
+                top += PROBLEM;
+            }
+            if let Some(command) = lack.make(&entry.key) {
+                top += part::S;
+                let button = Button::new(words.make_small_figures.as_str()).icon(Icon::Plus);
+                let rect = Way::of(room).rect(Rect::from_min_size(pos2(room.left() + part::L, top), vec2(button.width(ui), part::field())));
+                if button.show(ui, rect).clicked() {
+                    self.rules.cancel();
+                    cx.edit(command);
+                }
+                top = rect.bottom();
+            }
         }
 
         let list = problems(model, entry);

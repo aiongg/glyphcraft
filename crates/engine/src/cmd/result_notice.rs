@@ -73,7 +73,7 @@ pub fn specs() -> Vec<CommandSpec> {
         "Describe Command Result",
         [],
         None,
-        "{command: id, params?: object (the parameters it ran with; read for the steps of command.batch), reply: value (what it returned)} what the window says and selects after the command ran: a status notice for the glyphs it skipped or left locked or incompatible, the glyphs it added, the errors and warnings of Compile, the entries Update changed, a new dark palette and the first format warning; and the glyphs to select in Font View (New Glyph, Add Glyphs, Generate Missing Glyphs, Add to Font, Duplicate, Make an Alternate, Paste of glyphs, Paste Special, Import Outlines with `as`). The reply is read leniently: what it lacks is left out. → {notice?: {key: catalogue key, args: object, text: English sentence}, selectGlyphs?: [names]}",
+        "{command: id, params?: object (the parameters it ran with; read for the steps of command.batch), reply: value (what it returned)} what the window says and selects after the command ran: a status notice for the glyphs it skipped or left locked or incompatible, the glyphs it added, the errors and warnings of Compile, the entries Update changed, a new dark palette and the first format warning; and the glyphs to select in Font View (New Glyph, Add Glyphs, Generate Missing Glyphs, Add to Font, Duplicate, Make an Alternate, Paste of glyphs, Paste Special, Import Outlines with `as`). The reply is read leniently: what it lacks is left out. → {notice?: {key: catalog key, args: object, text: English sentence}, selectGlyphs?: [names]}",
         always,
         describe_result
     )]
@@ -172,7 +172,7 @@ fn incompatible_after(id: &str, params: &Value, reply: &Value) -> Option<Notice>
     } else {
         return None;
     };
-    (!names.is_empty()).then(|| names_notice("glyphcraftNotice.incompatible", "No longer compatible across masters", &names))
+    (!names.is_empty()).then(|| names_notice("glyphcraftNotice.incompatible", "Masters no longer match", &names))
 }
 
 /// The glyphs whose layer took a drawing and kept its own width, from the reply or from a batch's results.
@@ -417,7 +417,11 @@ fn format_warning(reply: &Value) -> Option<Notice> {
     let mut texts = entries.iter().take(MAX_REPLY_ENTRIES).filter_map(Value::as_str);
     let first = cut(texts.next()?, MAX_NOTICE_TEXT);
     let more = texts.count();
-    let text = if more == 0 { first.clone() } else { format!("{first} (+{more} more warnings)") };
+    let text = if more == 0 {
+        first.clone()
+    } else {
+        format!("{first} (+{more} {warnings})", warnings = glyphcraft_model::noun(more, "more warning", "more warnings"))
+    };
     Some(Notice { key: "glyphcraftNotice.firstWarning", args: json!({"first": first, "more": more}), text })
 }
 

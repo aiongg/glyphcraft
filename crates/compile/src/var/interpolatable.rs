@@ -303,6 +303,7 @@ fn compile_masters_at(font: &Font, at: &[f64], flavour: Flavour, options: &Optio
 fn master_options(options: &Options) -> Options {
     let mut out = options.clone();
     out.remove_overlap = false;
+    out.components.leave_overlapping = true;
     out.drop_implied_on_curves = false;
     out.use_my_metrics = false;
     out.hinting = crate::HintingOptions { autohint: false, strip: true };
@@ -373,7 +374,7 @@ impl Shared {
         let alone = if glyphs.iter().all(|g| self.index.contains_key(&g.name)) {
             Vec::new()
         } else {
-            outline::prepare_filtered(glyphs, settings, &self.filters, warnings)?
+            outline::prepare_filtered(glyphs, settings, &self.filters, &HashSet::new(), warnings)?
         };
         glyphs
             .iter()
@@ -413,10 +414,10 @@ impl Shared {
         let pairs = |flat: Vec<f64>| -> Vec<(f64, f64)> { flat.as_chunks().0.iter().map(|&[x, y]| (x, y)).collect() };
         Ok(match outline {
             Prepared::Empty => Prepared::Empty,
-            Prepared::Composite(_) if own.is_some() => outline::composite(g)?,
-            Prepared::Composite(components) => {
+            Prepared::Composite { .. } if own.is_some() => outline::composite(g)?,
+            Prepared::Composite { components, .. } => {
                 let values: Vec<Vec<f64>> = made.points.iter().map(|ps| ps.iter().flat_map(|p| [p.0, p.1]).collect()).collect();
-                Prepared::Composite(moved(components, &pairs(at_slot(&values))))
+                Prepared::Composite { components: moved(components, &pairs(at_slot(&values))), overlaps: false }
             }
             Prepared::Points(simple) => {
                 let values: Vec<Vec<f64>> = made.points.iter().map(|ps| ps.iter().flat_map(|p| [p.0, p.1]).collect()).collect();
@@ -452,7 +453,7 @@ impl Shared {
         for &i in &own {
             let Some((_, g)) = self.glyphs.get(i).and_then(|g| source.glyph(&g.name)) else { continue };
             let outline = self.outline(i, slot, sources, g)?;
-            if let Prepared::Composite(components) = &outline {
+            if let Prepared::Composite { components, .. } = &outline {
                 bases.extend(components.iter().filter_map(|c| self.index.get(&c.base).copied()));
             }
             drawn.insert(i, (g.clone(), outline));

@@ -415,6 +415,13 @@ pub trait AuditServices {
         Err(Unavailable::new("the anchors a glyph takes over from its components are not available here"))
     }
 
+    /// The metrics keys of `glyph` that are out of sync, unlinked or in error. Nothing interpolates here: a key on an
+    /// intermediate layer reads a glyph without a drawing there on the layer's master. An implementer that interpolates
+    /// overrides it.
+    fn metrics_sync(&self, font: &Font, glyph: &Glyph) -> Vec<glyphcraft_spacing::Finding> {
+        glyphcraft_spacing::scan_glyph(font, glyph)
+    }
+
     /// Reads the files `font` was opened from again, strictly, and lists what is wrong with them
     /// (at most [`MAX_SOURCE_FILE_ISSUES`]). Unavailable when the source has no files on disk.
     fn check_source_files(&self, font: &Font) -> Result<Vec<SourceFileIssue>, Unavailable> {

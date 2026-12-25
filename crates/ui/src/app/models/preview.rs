@@ -209,7 +209,7 @@ fn build(session: &mut Session, view: &ViewState, target: Target, with: &mut Lin
     let (text, edited, is_text) = line_text(font, view)?;
     let chosen = drawn(font, &shows);
     let drawn = match &designspace {
-        Some(ds) => Drawn::Location(location_of(font, ds, view, &shows).into_iter().map(f64::to_bits).collect()),
+        Some(ds) => Drawn::Location(location_of(font, ds, view, target).into_iter().map(f64::to_bits).collect()),
         None => chosen.clone(),
     };
     let instances: Vec<InstanceEntry> = (0..font.instances.len())

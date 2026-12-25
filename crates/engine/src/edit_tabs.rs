@@ -5,6 +5,9 @@
 //! A tab's id is also the id of its text session ([`crate::text_session`]), written as a number: the `editView.*`
 //! commands work on the tab's text, and on the showing tab's when they name none. A closed tab keeps its text with it.
 //!
+//! A window keeps its tabs itself, and the strip of its session stays empty. For a command on the tab that shows it hands
+//! that one over ([`Session::lend_tab`]); any other command that asks for it is refused (`Session::shown_tab`).
+//!
 //! The strip is a document extension ([`crate::slots`]): a failing command rolls it back with its document, undo leaves
 //! it alone, and closing the document drops it. Nothing here is written to a file. When an edit, undo or redo renames or
 //! removes glyphs, the tabs follow ([`follow_glyphs`]). A picked layer or master that is gone is found when it is read:
@@ -18,7 +21,7 @@ use glyphcraft_textlayout::Item;
 use crate::prelude::SessionTextExt;
 use crate::tabs::{TabError, TabSet};
 use crate::text_session::{Fates, TextSession};
-use crate::{DocState, Result, Session};
+use crate::{DocState, EngineError, Result, Session};
 
 /// The commands that change the tab strip alone; none can be an interaction's preview.
 pub(crate) const TAB_COMMANDS: &[&str] = &[
@@ -114,6 +117,13 @@ pub struct EditTab {
 }
 
 impl EditTab {
+    /// A window's tab, which draws in `master`, and each glyph that `layers` names in the layer after it, whose master comes
+    /// last.
+    pub fn of_window(master: Option<String>, layers: impl IntoIterator<Item = (String, String, String)>) -> Self {
+        let layers = layers.into_iter().map(|(glyph, layer, home)| (glyph, Picked { layer, home })).collect();
+        EditTab { master, layers, ..EditTab::default() }
+    }
+
     /// A tab that draws in `master`.
     fn in_master(master: Option<String>) -> Self {
         EditTab { master, ..EditTab::default() }
@@ -164,6 +174,13 @@ impl EditTab {
 
 fn current_master<'f>(font: &'f Font, picked: Option<&str>) -> Option<&'f Master> {
     picked.and_then(|id| font.masters.iter().find(|m| m.id == id)).or_else(|| font.masters.first())
+}
+
+/// The tab of a window that a command works on, for as long as it runs ([`Session::lend_tab`]).
+struct WindowTab {
+    /// The id of its text session.
+    id: String,
+    view: EditTab,
 }
 
 /// The tab strip of one document.
@@ -297,6 +314,9 @@ impl Session {
 
     /// The Edit View tab `tab` of the active document, by its text session's id.
     pub fn edit_tab(&self, tab: &str) -> Option<&EditTab> {
+        if let Some(window) = self.window_tab().filter(|window| window.id == tab) {
+            return Some(&window.view);
+        }
         let id = tab.parse::<u64>().ok().filter(|id| id.to_string() == tab)?;
         self.edit_tabs()?.strip.tab(id).map(|t| &t.payload)
     }
@@ -304,6 +324,51 @@ impl Session {
     /// The showing Edit View tab's id; `None` while Font View shows.
     pub fn showing_tab(&self) -> Option<u64> {
         self.edit_tabs()?.strip.active()
+    }
+
+    /// Hands the tab that shows in a window over for the command that runs next: `tab` is its id
+    /// ([`crate::text_session::WINDOW_TAB`]), `text` its text and `view` how it draws. [`Session::take_back_tab`] ends that.
+    pub fn lend_tab(&mut self, tab: &str, text: TextSession, view: EditTab) -> Result<()> {
+        self.put_text_session(tab, text)?;
+        self.doc_mut()?.set_ext(WindowTab { id: tab.to_string(), view });
+        Ok(())
+    }
+
+    /// Ends [`Session::lend_tab`]: the text of `tab` as the command left it.
+    pub fn take_back_tab(&mut self, tab: &str) -> Option<TextSession> {
+        self.doc_mut().ok()?.remove_ext::<WindowTab>();
+        self.take_text_session(tab)
+    }
+
+    fn window_tab(&self) -> Option<&WindowTab> {
+        self.active()?.ext::<WindowTab>()
+    }
+
+    /// Whether the tabs that show are a window's, which has handed none over.
+    pub(crate) fn tabs_are_the_windows(&self) -> bool {
+        self.host_steps.is_some() && self.window_tab().is_none()
+    }
+
+    /// The tab that shows, by its text session's id, for `command`, whose parameters name none; `None` while none shows.
+    /// Refused for a command whose entry does not say that it asks ([`crate::CommandSpec::showing_tab`]), in every host, and
+    /// in a window that has not handed its tab over: the strip here says nothing about what shows there. The commands reach
+    /// the strip only through this, but for those that a window runs itself (`tests/engine/edit_tabs.rs` has the list).
+    pub(crate) fn shown_tab(&self, command: &str) -> Result<Option<String>> {
+        if crate::find_command(command).is_none_or(|spec| spec.showing_tab.is_none()) {
+            return Err(EngineError::Internal(format!(
+                "`{command}` works on the tab that shows, and its entry does not say so (`CommandSpec::on_showing_tab`)"
+            )));
+        }
+        if self.tabs_are_the_windows() {
+            return Err(EngineError::BadParams {
+                command: command.into(),
+                message: "its parameters name no tab, and the one that shows is the window's own".into(),
+            });
+        }
+        Ok(match self.window_tab() {
+            Some(window) => Some(window.id.clone()),
+            None => self.showing_tab().map(|id| id.to_string()),
+        })
     }
 
     /// What the Edit View tab `id` of the active document edits; `None` when its text has no glyph of the font.

@@ -10,9 +10,9 @@ use super::edit::batch;
 use super::{Show, Weights, WeightsWords, add, names, step_name};
 use crate::places::PlaceCx;
 use crate::places::edit::space::links::{self, Entered};
+use crate::places::follow::Then;
 use crate::places::kit::{self, number};
 use crate::places::shared::line::Side;
-use crate::places::shared::stand::Stand;
 use crate::places::tokens::{Look, size};
 
 /// The room of the slider, wide and narrow.
@@ -70,21 +70,11 @@ impl Weights {
             let class = axis.shown(now).round().clamp(1.0, 1000.0);
             let name = names::suggest(&doc.font, class);
             let mut steps = add::of_drawings(&doc.font);
+            let made = steps.len();
             steps.extend(add::named_style(&doc.font, &name, add::places(&doc.font, &axis.weight(now).location), class));
             self.finish(cx);
-            self.hold_next = Some(now);
-            cx.edit(batch(&step_name(WeightsWords::english().add_step.as_str(), "name", &name), steps));
-        }
-    }
-
-    /// Holds the weight that was asked for once the row has it.
-    pub(super) fn hold_asked(&mut self, cx: &mut PlaceCx<'_>) {
-        let Some((v, axis)) = self.hold_next.zip(Axis::of(&cx.view.doc)) else { return };
-        let found = cx.view.doc.weights.iter().find(|w| (axis.value(w) - v).abs() < APART).map(Stand::of);
-        if let Some(to) = found {
-            self.hold_next = None;
-            self.lists.follow = true;
-            cx.move_to(to);
+            let command = batch(&step_name(WeightsWords::english().add_step.as_str(), "name", &name), steps);
+            cx.run_then("", command, Then::Hold(made));
         }
     }
 }

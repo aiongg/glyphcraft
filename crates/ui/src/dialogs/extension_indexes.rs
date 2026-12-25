@@ -41,7 +41,7 @@ craft::ui::words! {
         log: "glyphcraftExtensionIndexes.log" = "Also write the extension log to standard error";
         heading: "glyphcraftExtensionIndexes.heading" = "Extension indexes";
         empty: "glyphcraftExtensionIndexes.empty" = "No index yet: add a full path to an index file or an https:// URL.";
-        entries: count "glyphcraftExtensionIndexes.entries" = "{n} entries" | "{n} entries";
+        entries: count "glyphcraftExtensionIndexes.entries" = "{n} entry" | "{n} entries";
         downloading: "glyphcraftExtensionIndexes.downloading" = "Downloading…";
         unread: "glyphcraftExtensionIndexes.unread" = "Not read yet";
         automatic: "glyphcraftExtensionIndexes.automatic" = "Automatic updates";

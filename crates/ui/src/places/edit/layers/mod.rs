@@ -78,7 +78,7 @@ craft::ui::words! {
         to: "glyphcraftCanvasLayers.to" = "To";
         from_on: template "glyphcraftCanvasLayers.fromOn" = "From: {axis}";
         to_on: template "glyphcraftCanvasLayers.toOn" = "To: {axis}";
-        place_on: template "glyphcraftCanvasLayers.placeOn" = "Place: {axis}";
+        place_on: template "glyphcraftCanvasLayers.placeOn" = "Position: {axis}";
         to_version: "glyphcraftCanvasLayers.toVersion" = "Turn into Version";
         use_letter: "glyphcraftCanvasLayers.useLetter" = "Move to Top";
         use_points: count "glyphcraftCanvasLayers.usePoints" = "Use {n} Node" | "Use {n} Nodes";
@@ -92,8 +92,8 @@ craft::ui::words! {
         unreadable: template "glyphcraftCanvasLayers.unreadable" = "{file} cannot be read";
         same_as_saved: "glyphcraftCanvasLayers.sameAsSaved" = "Same as saved";
         no_related: "glyphcraftCanvasLayers.noRelated" = "No related glyph";
-        no_styles: "glyphcraftCanvasLayers.noStyles" = "No other style";
-        no_style_behind: "glyphcraftCanvasLayers.noStyleBehind" = "No style in Background";
+        no_styles: "glyphcraftCanvasLayers.noStyles" = "No other instance";
+        no_style_behind: "glyphcraftCanvasLayers.noStyleBehind" = "No instance in Background";
         /// Copy to Other Masters while the canvas shows a version, a range or a layer to draw on.
         only_drawing: "glyphcraftCanvasLayers.onlyDrawing" = "Select the glyph in Layers: only its drawing is copied to other masters";
         copy_to_background: "glyphcraftCanvasLayers.copyToBackground" = "Copy to Background";
@@ -126,7 +126,7 @@ craft::ui::words! {
         /// The sign of the drawing that goes into the font file.
         exported: "glyphcraftCanvasLayers.exported" = "Exported";
         add_glyph: "glyphcraftCanvasLayers.addGlyph" = "Add Glyph to Background";
-        add_style: "glyphcraftCanvasLayers.addStyle" = "Add Style to Background";
+        add_style: "glyphcraftCanvasLayers.addStyle" = "Add Instance to Background";
         add_picture: "glyphcraftCanvasLayers.addPicture" = "Add Picture to Background";
         add_color: "glyphcraftCanvasLayers.addColor" = "Add Color Layer";
         add_full_color: "glyphcraftCanvasLayers.addFullColor" = "Add Full-Color Layer";
@@ -149,7 +149,7 @@ craft::ui::words! {
         rename_version: "glyphcraftLayerSteps.renameVersion" = "Rename Version";
         rename_layer: "glyphcraftLayerSteps.renameLayer" = "Rename Layer";
         change_range: "glyphcraftLayerSteps.changeRange" = "Change Range";
-        change_place: "glyphcraftLayerSteps.changePlace" = "Change Place";
+        change_place: "glyphcraftLayerSteps.changePlace" = "Change Position";
         move_picture: "glyphcraftLayerSteps.movePicture" = "Move Picture";
         rotate_picture: "glyphcraftLayerSteps.rotatePicture" = "Rotate Picture";
         scale_picture: "glyphcraftLayerSteps.scalePicture" = "Scale Picture";
@@ -306,6 +306,7 @@ impl Layers {
     pub fn pass(&mut self, ui: &Ui, cx: &mut PlaceCx<'_>) {
         self.follow(cx);
         self.show_wanted(ui, cx);
+        self.behind.look(cx.app.session.files_seen());
         self.put_chosen(ui, cx);
         if ui.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::WindowFocused(true)))) {
             self.behind.reread();

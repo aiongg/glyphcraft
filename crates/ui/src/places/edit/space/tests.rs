@@ -8,11 +8,13 @@ use glyphcraft_engine::Session;
 use glyphcraft_engine::interp::instance::{interpolate_layer, master_weights};
 use glyphcraft_engine::interp::sources::{GlyphSources, set_inactive};
 use glyphcraft_engine::interp::{Designspace, InterpOptions, Location};
-use glyphcraft_model::{Anchor, Axis, AxisRule, Component, Instance, Shape};
-use glyphcraft_spacing::{Field, glyph_metric};
+use glyphcraft_model::{Anchor, Axis, AxisRule, Component, Font, Instance, PerAxis, Shape};
+use glyphcraft_spacing::keys::Scope;
+use glyphcraft_spacing::{Field, effective_key, glyph_metric};
 use serde_json::{Value, json};
 
 use super::agree;
+use super::both_sides;
 use super::compare::Compare;
 use super::paint::{places, shares};
 use super::sides::{self as rules, Kind};
@@ -58,6 +60,19 @@ fn arrows_move_the_held_side_and_its_followers() {
     chord(&mut t, "z");
     chord(&mut t, "z");
     assert_eq!((sides(&t, "n", 0), sides(&t, "h", 0)), (n, h));
+}
+
+/// Between masters the sides are rarely whole; the numbers under the letters of the list are, so that those of two cells
+/// stay apart.
+#[test]
+fn the_numbers_under_the_letters_have_no_decimals_between_masters() {
+    let mut t = opened("n");
+    go(&mut t, json!({"place": "edit", "axes": {"wght": 333}}));
+    let view = t.app.places.as_ref().unwrap().view_of(false).unwrap();
+    let n = view.get("n");
+    assert!(n.left().fract() != 0.0 || n.right().fract() != 0.0, "{} {}", n.left(), n.right());
+    let said = both_sides(&view, "n");
+    assert!(!said.contains('.'), "{said}");
 }
 
 /// Up and Down go from one side to the other, Shift takes ten units, and Tab goes on to the next letter, with Shift back.
@@ -211,7 +226,8 @@ fn a_joined_side_is_known_by_its_form_and_its_anchors() {
 fn what_cannot_be_spaced_says_why() {
     let mut s = font_of(&[0x61], &[0x20]);
     let weight = weight(&masters(&s)[0]);
-    let kind = |font: &glyphcraft_model::Font, name: &str, stands, mono| rules::kind(font, &weight, name, stands, mono);
+    let data = s.glyph_data().unwrap();
+    let kind = |font: &glyphcraft_model::Font, name: &str, stands, mono| rules::kind(font, Some(&*data), &weight, name, stands, mono);
     let font = s.font().unwrap();
     assert_eq!(kind(font, "uni0061", true, false), Kind::Free);
     assert_eq!(kind(font, "uni0061", false, false), Kind::Mark);
@@ -294,12 +310,12 @@ fn mono() -> TestApp {
     let codes: Vec<u32> = (0x61..=0x7A).collect();
     let mut s = font_of(&codes, &[]);
     s.edit("a second weight", |font| {
-        Arc::make_mut(&mut font.axes).push(Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() });
-        Arc::make_mut(&mut font.instances).push(Instance { name: "Medium".into(), location: vec![500.0], ..Instance::default() });
+        font.axes.edit().push(Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() });
+        Arc::make_mut(&mut font.instances).push(Instance { name: "Medium".into(), location: PerAxis::as_read(vec![500.0]), ..Instance::default() });
         let mut bold = font.default_master()?.clone();
-        (bold.id, bold.name, bold.location) = ("m02".into(), "Bold".into(), vec![900.0]);
+        (bold.id, bold.name, bold.location) = ("m02".into(), "Bold".into(), PerAxis::as_read(vec![900.0]));
         let masters = Arc::make_mut(&mut font.masters);
-        masters[0].location = vec![100.0];
+        masters[0].location = PerAxis::as_read(vec![100.0]);
         masters.push(bold);
         let names: Vec<String> = font.glyphs.iter().map(|g| g.name.clone()).collect();
         for name in names {
@@ -410,12 +426,10 @@ fn a_typed_sum_counts_with_the_sides_and_widths_of_letters() {
     let mut t = opened("o");
     enter(&mut t, "Left of ", "= (n + o) / 2");
     assert_eq!(sides(&t, "o", 0).0, 45.0);
-    assert_eq!(said(&mut t), "Kept as a number: 45");
+    assert_eq!(said(&mut t), "Not linked, set to 45");
     let s = font();
     let font = s.font().unwrap();
-    let ids = masters(&s);
-    let blend = vec![(ids[0].clone(), 0.5), (ids[1].clone(), 0.5)];
-    let between = Weight { drawn: None, blend, ..weight(&ids[0]) };
+    let between = between_masters(&s, &[500.0]);
     let sum = |text: &str| rules::sum(font, &between, Field::Width, text, |n| font.glyph(n).map(|g| g.name.as_str().into()));
     assert_eq!(sum("n * 2"), Some(1020.0), "480 and 540");
     for wrong in ["n + none", "n / 0", "(n", ""] {
@@ -431,13 +445,13 @@ fn a_width_and_a_multiple_of_a_side_follow_a_letter_until_a_number_is_typed() {
     let widths = |t: &TestApp, glyph: &str| [0, 1].map(|master| sides(t, glyph, master).1);
     let before = steps(&t);
     enter(&mut t, "Advance width", "=n");
-    assert_eq!((widths(&t, "o"), steps(&t)), (widths(&t, "n"), before + 1), "in every weight");
+    assert_eq!((widths(&t, "o"), steps(&t)), (widths(&t, "n"), before + 1), "in every master");
     hold(&mut t, "n");
     enter(&mut t, "Right of ", "45");
     assert_eq!(widths(&t, "n")[0], 495.0);
     assert_eq!(widths(&t, "o"), widths(&t, "n"), "it goes along");
     enter(&mut t, "Advance width", "=o");
-    assert_eq!(said(&mut t), "It follows this one already");
+    assert_eq!(said(&mut t), "Already follows this glyph");
     hold(&mut t, "o");
     enter(&mut t, "Advance width", "496");
     hold(&mut t, "n");
@@ -486,7 +500,7 @@ fn letters_whose_links_cross_change_in_one_step() {
     let names = |all: [&str; 2]| all.map(Arc::<str>::from);
     let base = |s: &glyphcraft_engine::Session| {
         let font = s.font().unwrap().clone();
-        rules::Base { links: std::rc::Rc::new(links::Links::read(&font)), font: Arc::new(font) }
+        rules::Base { links: std::rc::Rc::new(links::Links::read(&font)), font: Arc::new(font), data: s.glyph_data().ok() }
     };
 
     let mut s = keyed(&[(LEFT, "h", "=o"), (RIGHT, "h", "=n"), (WIDTH, "o", "=n")]);
@@ -555,7 +569,7 @@ fn a_side_that_would_follow_itself_does_not() {
     go(&mut t, json!({"place": "edit", "tool": "space", "glyph": "n", "side": "right"}));
     let before = steps(&t);
     enter(&mut t, "Right of ", "=o");
-    assert_eq!((said(&mut t), steps(&t)), (json!("It follows this one already"), before));
+    assert_eq!((said(&mut t), steps(&t)), (json!("Already follows this glyph"), before));
 }
 
 /// Moving the drawing inside a width that follows another one leaves the width as it is.
@@ -567,7 +581,7 @@ fn a_drawing_moves_inside_a_width_that_follows() {
         s.execute("spacing.setWidth", &json!({"glyphs": ["o"], "layer": id, "value": "=n"})).unwrap();
     }
     let font = s.font().unwrap().clone();
-    let base = rules::Base { links: std::rc::Rc::new(links::Links::read(&font)), font: Arc::new(font) };
+    let base = rules::Base { links: std::rc::Rc::new(links::Links::read(&font)), font: Arc::new(font), data: s.glyph_data().ok() };
     let command = rules::slide(&base, &Kind::Free, &weight(&ids[0]), "o", 7.0, "Space of o");
     s.execute(&command.id, &command.params).unwrap();
     let font = s.font().unwrap();
@@ -675,6 +689,127 @@ fn a_drawing_without_a_key_is_left_alone() {
     assert_eq!((agree::asked(font, &weight(&ids[0]), "h", Side::Left), agree::asked(font, &bold, "h", Side::Left)), (Some(80.0), None));
 }
 
+/// A key of one drawing links that drawing alone.
+#[test]
+fn a_key_of_one_drawing_is_no_link_of_another() {
+    let mut s = font();
+    let ids = masters(&s);
+    s.edit("no key", |font| {
+        font.glyph_mut("h")?.info.metrics_keys = Default::default();
+        Ok(())
+    })
+    .unwrap();
+    s.execute("spacing.setLeftSidebearing", &json!({"glyphs": ["h"], "layer": ids[0], "value": "==n"})).unwrap();
+    let font = s.font().unwrap();
+    let followed = |master: &str| links::Links::read_at(font, Some(master)).root("h", Side::Left).0;
+    assert_eq!((&*followed(&ids[0]), &*followed(&ids[1])), ("n", "h"));
+}
+
+/// What a key of the left side says, as far as the tests of a drag tell keys apart.
+fn left_key(font: &Font, master: &str) -> Option<(Scope, &'static str)> {
+    let glyph = font.glyph("h").unwrap();
+    let (scope, text) = effective_key(glyph, links::layer(glyph, master).unwrap(), links::field(Side::Left))?;
+    let what = if text.contains('*') {
+        "times"
+    } else if text.ends_with("+10") {
+        "more"
+    } else {
+        "same"
+    };
+    Some((scope, what))
+}
+
+fn left(s: &Session, master: &str) -> f64 {
+    let font = s.font().unwrap();
+    let glyph = font.glyph("h").unwrap();
+    glyph_metric(font, glyph, links::layer(glyph, master).unwrap(), links::field(Side::Left)).unwrap().unwrap()
+}
+
+/// An h with the key `letters` for its left side and the keys `drawings` on its two masters.
+fn keys_of_h(letters: Option<&str>, drawings: [Option<&str>; 2]) -> Session {
+    let mut s = font();
+    let ids = masters(&s);
+    s.edit("no key", |font| {
+        let mut h = font.glyph_mut("h")?;
+        h.info.metrics_keys = Default::default();
+        h.layers.iter_mut().for_each(|layer| layer.info.metrics_keys = Default::default());
+        Ok(())
+    })
+    .unwrap();
+    let mut set = |master: &str, key: String| {
+        s.execute("spacing.setLeftSidebearing", &json!({"glyphs": ["h"], "layer": master, "value": key})).unwrap();
+    };
+    if let Some(key) = letters {
+        ids.iter().for_each(|id| set(id, format!("={key}")));
+    }
+    for (id, key) in ids.iter().zip(drawings) {
+        if let Some(key) = key {
+            set(id, format!("=={key}"));
+        }
+    }
+    s
+}
+
+/// Each drawing changes by the key it goes by, whatever the other one goes by and at whatever weight.
+#[test]
+fn a_drag_changes_each_drawing_by_its_own_key() {
+    let keys = [None, Some("n"), Some("n*2")];
+    for letters in keys {
+        for drawings in keys.into_iter().flat_map(|a| keys.map(|b| [a, b])) {
+            for at in ["first", "second", "between", "every"] {
+                let mut s = keys_of_h(letters, drawings);
+                let ids = masters(&s);
+                let weight = match at {
+                    "first" => weight(&ids[0]),
+                    "second" => weight(&ids[1]),
+                    "between" => between_masters(&s, &[500.0]),
+                    _ => rules::every(s.font().unwrap(), &weight(&ids[0])),
+                };
+                let reached = [at != "second", at != "first"];
+                let takes = |i: usize| drawings[i].is_none() && letters.is_some();
+                let taken = (0..2).any(|i| reached[i] && takes(i));
+                let (moves, released) = (letters == Some("n") && taken, letters == Some("n*2") && taken);
+                let gives_way = letters.is_some() && !released;
+                let before = [left(&s, &ids[0]), left(&s, &ids[1])];
+
+                let font = s.font().unwrap();
+                let found = links::Links::read_at(font, weight.nearest());
+                let change = links::shift(font, &found, &weight, "h", Side::Left, 10.0, "drag");
+                s.execute("command.batch", &change.params).unwrap();
+
+                for i in 0..2 {
+                    let say = format!("letter {letters:?}, drawings {drawings:?}, at {at}, drawing {i}");
+                    let more = if reached[i] || moves && takes(i) { 10.0 } else { 0.0 };
+                    assert_eq!(left(&s, &ids[i]), before[i] + more, "{say}");
+                    let key = match drawings[i] {
+                        Some("n") => Some((Scope::Local, if reached[i] { "more" } else { "same" })),
+                        Some(_) => Some((Scope::Local, "times")).filter(|_| !reached[i] || gives_way),
+                        None => match letters {
+                            Some("n") => Some((Scope::Glyph, if moves { "more" } else { "same" })),
+                            Some(_) => Some((Scope::Glyph, "times")).filter(|_| !released),
+                            None => None,
+                        },
+                    };
+                    assert_eq!(left_key(s.font().unwrap(), &ids[i]), key, "{say}");
+                }
+            }
+        }
+    }
+}
+
+/// A side that is let stand alone is only moved, whatever key it still has.
+#[test]
+fn a_side_that_stands_alone_is_only_moved() {
+    let mut s = keys_of_h(None, [Some("n"), None]);
+    let first = masters(&s)[0].clone();
+    let before = left(&s, &first);
+    let font = s.font().unwrap();
+    let found = links::Links::read_at(font, Some(&first)).without("h", Side::Left);
+    let change = links::shift(font, &found, &weight(&first), "h", Side::Left, 10.0, "drag");
+    s.execute("command.batch", &change.params).unwrap();
+    assert_eq!((left(&s, &first), left_key(s.font().unwrap(), &first)), (before + 10.0, Some((Scope::Local, "same"))));
+}
+
 /// Tab ends one number and goes to the next, over the end of the letter to the one after it; Shift with Tab goes back.
 #[test]
 fn tab_goes_from_number_to_number_through_the_word() {
@@ -698,6 +833,29 @@ fn tab_goes_from_number_to_number_through_the_word() {
     key(&mut t, "Tab", json!({"shift": true}));
     write(&mut t, "40", "Return", false);
     assert_eq!((sides(&t, "o", 0), sides(&t, "n", 0).0), ((60.0, 520.0), 70.0));
+}
+
+/// A number that is hidden while it is typed into takes its field with it: Tab goes on, and it comes back closed.
+#[test]
+fn a_hidden_number_is_not_typed_into() {
+    let mut t = opened("o");
+    press(&mut t, "Right of o");
+    // A script takes the drawing away, and with it the numbers of the sides.
+    t.app
+        .session
+        .edit("nothing drawn", |font| {
+            for layer in &mut font.glyph_mut("o")?.layers {
+                layer.shapes.clear();
+            }
+            Ok(())
+        })
+        .unwrap();
+    t.frames(4);
+    let n = sides(&t, "n", 0);
+    key(&mut t, "Tab", json!({}));
+    key(&mut t, "ArrowRight", json!({}));
+    run_over(&mut t);
+    assert_ne!(sides(&t, "n", 0), n, "Tab went on to the next letter, which is the one the arrow changes");
 }
 
 /// Up and Down move the number in a field at once, by 1, 10 and 100; a run of them is one step, also after typing.
@@ -942,7 +1100,7 @@ fn a_number_of_the_bar_is_dragged_as_one_step() {
 
 fn based(s: &Session) -> rules::Base {
     let font = s.font().unwrap().clone();
-    rules::Base { links: std::rc::Rc::new(links::Links::read(&font)), font: Arc::new(font) }
+    rules::Base { links: std::rc::Rc::new(links::Links::read(&font)), font: Arc::new(font), data: s.glyph_data().ok() }
 }
 
 /// The drawing of `name` that the export calculates at `location`, and its left side, right side and width.
@@ -968,10 +1126,11 @@ fn intermediate(s: &mut Session, id: &str, location: &[f64], counts: bool, names
     s.edit("an intermediate layer", |font| {
         for name in names {
             let master = font.default_master()?.id.clone();
+            let axes = font.axes.clone();
             let mut glyph = font.glyph_mut(name)?;
             let mut layer = glyph.layer(&master).unwrap().clone();
             layer.id = format!("{name}-{id}");
-            layer.info.attrs.coordinates = location.iter().map(|v| Some(*v)).collect();
+            layer.info.attrs.coordinates = axes.at(location.iter().map(|v| Some(*v)));
             set_inactive(&mut layer, !counts);
             glyph.layers.push(layer);
         }
@@ -1093,7 +1252,7 @@ fn a_follower_in_an_alternate_range_gets_the_typed_number() {
             let mut glyph = font.glyph_mut(name)?;
             let mut layer = glyph.layer(&master).unwrap().clone();
             layer.id = format!("{name}-alt");
-            layer.info.attrs.axis_rules = vec![AxisRule { min: Some(400.0), max: None }];
+            layer.info.attrs.axis_rules = PerAxis::as_read(vec![AxisRule { min: Some(400.0), max: None }]);
             glyph.layers.push(layer);
         }
         Ok(())

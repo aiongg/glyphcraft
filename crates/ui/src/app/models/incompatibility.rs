@@ -153,6 +153,7 @@ fn told(glyph: &str, reason: &str) -> String {
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic)]
 mod tests {
+    use glyphcraft_model::PerAxis;
     use std::sync::Arc;
 
     use craft::host::Host;
@@ -177,7 +178,11 @@ mod tests {
         run("font.master.setAxisLocation", json!({"masters": [1], "location": [120]}));
         s.edit("glyphs", |font| {
             let masters: Vec<String> = font.masters.iter().map(|m| m.id.clone()).collect();
-            font.instances = Arc::new(vec![glyphcraft_engine::model::Instance { name: "Medium".into(), location: vec![70.0], ..Default::default() }]);
+            font.instances = Arc::new(vec![glyphcraft_engine::model::Instance {
+                name: "Medium".into(),
+                location: PerAxis::as_read(vec![70.0]),
+                ..Default::default()
+            }]);
             let names = ["n".to_string(), "o".to_string()].into_iter().chain((0..extra).map(|i| format!("x{i}")));
             for name in names {
                 let mut g = Glyph::new(name.clone());
@@ -251,7 +256,7 @@ mod tests {
         let masters = app.session.font().unwrap().masters.clone();
         let reason = app.models.compatibility.reason.clone();
         assert!(reason.starts_with(&format!("n cannot interpolate: {} and {}", masters[0].name, masters[1].name)), "the layers' names: {reason}");
-        assert!(reason.ends_with("differ: 1 shapes against 2"), "{reason}");
+        assert!(reason.ends_with("differ: 1 shape against 2"), "{reason}");
 
         app.session
             .edit("mend", |font| {
@@ -273,7 +278,7 @@ mod tests {
         let mut app = app(0);
         shell(&mut app, "fontView.show", json!({}));
         settle(&mut app);
-        assert!(matches!(cell(&app, "n"), CellCompat::Differs(r) if r.contains("1 shapes against 2")));
+        assert!(matches!(cell(&app, "n"), CellCompat::Differs(r) if r.contains("1 shape against 2")));
         assert_eq!(cell(&app, "o"), CellCompat::Fine);
         shell(&mut app, "fontView.setSelection", json!({"glyphs": ["n"]}));
         assert!(app.models.compatibility.reason.starts_with("n cannot interpolate: "), "{}", app.models.compatibility.reason);

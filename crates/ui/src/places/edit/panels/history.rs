@@ -58,6 +58,13 @@ pub struct State {
     clearing: bool,
 }
 
+impl State {
+    /// Another font is in front: the question was about the steps of the one before.
+    pub fn another_font(&mut self) {
+        self.clearing = false;
+    }
+}
+
 /// What a row shows of a step beside its name.
 #[derive(Debug, PartialEq)]
 struct Step {

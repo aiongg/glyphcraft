@@ -2,8 +2,11 @@
 //! documents, built with `compare_table` while the panel shows, again only when a compared document, the property or
 //! Only Differences changes.
 
+use std::collections::HashMap;
+
 use craft::ui::contract::{PlainData, Tracked};
 use glyphcraft_engine::cmd::encodings::compare_table;
+use glyphcraft_engine::{DocState, doc_ref};
 use glyphcraft_model::Font;
 use serde_json::Value;
 
@@ -25,10 +28,8 @@ pub struct CompareListRow {
 /// What the Compare Fonts in List panel shows.
 #[derive(PlainData, Clone, Debug, Default, PartialEq)]
 pub struct CompareListModel {
-    /// The compared documents' titles, in column order.
+    /// The compared documents' titles, or what tells two of one title apart, in column order.
     pub fonts: Vec<String>,
-    /// Their positions in the open-document list, for the commands the panel posts.
-    pub positions: Vec<usize>,
     /// A `COMPARE_PROPERTIES` id.
     pub property: String,
     pub only_differences: bool,
@@ -61,17 +62,16 @@ pub fn project(model: &mut Tracked<CompareListModel>, cx: &mut ProjectCx<'_>) {
         return;
     }
     let st = &cx.view.compare_in_list;
-    let docs: Vec<(usize, &glyphcraft_engine::DocState)> =
-        st.docs.iter().filter_map(|id| cx.session.documents().iter().enumerate().find(|(_, d)| d.id == *id)).collect();
-    let built: Vec<(u64, u64)> = docs.iter().map(|(_, d)| (d.id, d.revision)).collect();
-    let positions: Vec<usize> = docs.iter().map(|(i, _)| *i).collect();
-    if model.built == built && model.property == st.property && model.only_differences == st.only_differences && model.positions == positions {
+    let labelled = doc_ref::choices(cx.session, |_| true).into_iter().zip(cx.session.documents()).map(|((_, label), d)| (d.id, (label, d)));
+    let mut open: HashMap<u64, (String, &DocState)> = labelled.collect();
+    let (titles, docs): (Vec<String>, Vec<&DocState>) = st.docs.iter().filter_map(|id| open.remove(id)).unzip();
+    let built: Vec<(u64, u64)> = docs.iter().map(|d| (d.id, d.revision)).collect();
+    if model.built == built && model.property == st.property && model.only_differences == st.only_differences && model.fonts == titles {
         return;
     }
-    let fonts: Vec<&Font> = docs.iter().map(|(_, d)| d.font.as_ref()).collect();
+    let fonts: Vec<&Font> = docs.iter().map(|d| d.font.as_ref()).collect();
     let mut next = CompareListModel {
-        fonts: docs.iter().map(|(_, d)| d.title.clone()).collect(),
-        positions,
+        fonts: titles,
         property: st.property.clone(),
         only_differences: st.only_differences,
         built,

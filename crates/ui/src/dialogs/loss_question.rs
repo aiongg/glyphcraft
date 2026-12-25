@@ -162,5 +162,5 @@ pub(super) fn post(app: &mut GlyphCraftApp, params: Value) {
 
 /// Whether an answer was posted that the app has not taken yet.
 pub(super) fn pending(app: &GlyphCraftApp) -> bool {
-    app.sent.iter().any(|m| matches!(m, Msg::Shell(c) if c.id == "window.fileQuestion"))
+    crate::app::front::waiting(app).any(|m| matches!(m, Msg::Shell(c) if c.id == "window.fileQuestion"))
 }

@@ -8,14 +8,18 @@ use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
+use glyphcraft_hinting::Renumbered;
 use glyphcraft_interp::instance::is_drawn;
 use glyphcraft_interp::places::Places;
 use glyphcraft_model::guide_follow::BothGuides;
-use glyphcraft_model::{Font, Glyph, Layer, MAX_COORDINATE, MAX_GLYPHS, ModelError, Shape};
-use serde::Deserialize;
+use glyphcraft_model::strike::MAX_ALL_STRIKES_BYTES;
+use glyphcraft_model::{
+    BitmapStrike, Font, Glyph, GlyphTable, Layer, MAX_COORDINATE, MAX_GLYPHS, MAX_VARIATION_SEQUENCES, ModelError, Shape, StrikeGlyph,
+};
 use serde_json::{Value, json};
 
 use super::common::locked_entry;
+use super::glyph_set::GlyphClip;
 use super::kerning_group_edits::{Along, Version, keep_all_own_values};
 use super::merged_layers::{leave_out_crowded, left_out};
 use super::paste_scale::{self, PasteScale};
@@ -27,12 +31,6 @@ use crate::stated_placement::Copies;
 
 /// Most layer ids one `file.revertGlyph` call takes.
 const MAX_LAYER_IDS: usize = 4096;
-/// Largest copied-glyphs text `edit.pasteAfter` reads, in bytes (as `edit.paste` allows).
-const MAX_CLIP_BYTES: usize = 64 << 20;
-/// Most masters the copied-glyphs text may describe.
-const MAX_CLIP_MASTERS: usize = 4096;
-/// The newest copied-glyphs version `edit.pasteAfter` reads.
-const CLIP_VERSION: u32 = 1;
 /// Most differences `font.compareLayers` describes in `details`; `different` lists them all.
 const MAX_DETAILS: usize = 10_000;
 /// Two transform coefficients (scale, rotation, slant) closer than this are equal.
@@ -45,7 +43,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Revert Glyph",
             ["File"],
             None,
-            "{glyphs?: [names] (default: every glyph that differs from the saved file), layers?: [layer ids], points?: [[shape, node]] (with one glyph and one layer)} puts the glyphs back as they are in the saved file (for a document never saved: as it was created), as one undo step; every other unsaved change stays. Without `layers` the whole glyph is restored, and a glyph deleted since the save comes back at its saved position. With `layers` only those layers of each glyph are restored: a layer added since the save is removed, one deleted is put back, and glyphs that have none of the layers are left alone. Layers of masters added since the save stay, and those of masters deleted since are left out. An intermediate layer that comes back where another source of the glyph stands by now, as a master added since, is left out of interpolation, as glyph.setSourceActive does it, with a warning. With `points` only the places of these points go back, and whether each is smooth; refused where the shape has other points in the saved file. A named glyph the saved file lacks is refused. Glyphs added since the save are never touched. A locked glyph whose layers or metrics keys would change is skipped → {reverted: [names], unchanged: [names], skipped: [{glyph, reason}], warnings?: [string]}",
+            "{glyphs?: [names] (default: every glyph that differs from the saved file), layers?: [layer ids], points?: [[shape, node]] (with one glyph and one layer)} puts the glyphs back as they are in the saved file (for a document never saved: as it was created), as one undo step; every other unsaved change stays. Without `layers` the whole glyph is restored, and a glyph deleted since the save comes back behind the glyph it follows in the saved file, or the nearest one before that which is still there. What went with a deleted glyph, its variation sequences, its bitmaps and the references to them, comes back too, also for a new glyph that has its name and none of these; a strike that cannot take the bitmaps is named in warnings. With `layers` only those layers of each glyph are restored: a layer added since the save is removed, one deleted is put back, and glyphs that have none of the layers are left alone. Layers of masters added since the save stay, and those of masters deleted since are left out. An intermediate layer that comes back where another source of the glyph stands by now, as a master added since, is left out of interpolation, as glyph.setSourceActive does it, with a warning. With `points` only the places of these points go back, and whether each is smooth; refused where the shape has other points in the saved file. A named glyph the saved file lacks is refused. Glyphs added since the save are never touched. A locked glyph whose layers or metrics keys would change is skipped, and a lock set since the save stays → {reverted: [names], unchanged: [names], skipped: [{glyph, reason}], warnings?: [string]}",
             has_doc,
             revert_glyph
         )
@@ -65,7 +63,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Paste After",
             ["Edit", "Copy and Paste"],
             None,
-            "{glyph: name, layer?: id (default: the first master's layer), json?: string, text?: string, scale?: bool (default true)} pastes copied glyphs (the text edit.copy returns with `glyphs`) into the layer after its content: each copied glyph's paths and components are moved right by the layer's advance width, then the advance grows by that glyph's width, so several copied glyphs line up as a word. Each copied glyph gives its layer of the same master (by id, else by name), else of the master shown when copying, else its first master layer. Images and shapes the model keeps unread are left out. Glyphs copied in a font of other units per em are scaled to this font's, as edit.paste scales them; `scale: false` pastes the numbers as they are. A component of the glyph itself, a component loop, or a locked glyph refuses it; a drawing fragment is refused: copy whole glyphs → {pasted: [names], width: the new advance, skipped?: shapes left out, scaled?: {from, to} (units per em), selection}",
+            "{glyph: name, layer?: id (default: the first master's layer), json?: string, text?: string, scale?: bool (default true)} pastes copied glyphs (the text edit.copy returns with `glyphs`) into the layer after its content: each copied glyph's paths and components are moved right by the layer's advance width, then the advance grows by that glyph's width, so several copied glyphs line up as a word. Each copied glyph gives its layer of the same master (by place on the axes, else by name; in the font it was copied in, by id), else of the master shown when copying, else its first master layer. Images and shapes the model keeps unread are left out. Glyphs copied in a font of other units per em are scaled to this font's, as edit.paste scales them; `scale: false` pastes the numbers as they are. A component of the glyph itself, a component loop, or a locked glyph refuses it; a drawing fragment is refused: copy whole glyphs → {pasted: [names], width: the new advance, skipped?: shapes left out, scaled?: {from, to} (units per em), selection}",
             has_doc,
             paste_after
         )
@@ -145,7 +143,12 @@ fn is_outline(shape: &Shape) -> bool {
 /// layers have to be as many, and those of the points paths with the same points, on the curve and off it.
 fn with_points(to: &Layer, from: &Layer, points: &[(usize, usize)]) -> std::result::Result<Vec<Shape>, String> {
     if to.shapes.len() != from.shapes.len() {
-        return Err(format!("the layer has {} shapes against {}", to.shapes.len(), from.shapes.len()));
+        return Err(format!(
+            "the layer has {} {shapes} against {}",
+            to.shapes.len(),
+            from.shapes.len(),
+            shapes = glyphcraft_model::noun(to.shapes.len(), "shape", "shapes")
+        ));
     }
     let mut shapes = to.shapes.clone();
     // By shape, the point of `from` that goes with a point of `to`.
@@ -171,19 +174,20 @@ fn with_points(to: &Layer, from: &Layer, points: &[(usize, usize)]) -> std::resu
 
 /// What one glyph's revert does.
 enum Revert {
-    /// Replace the glyph; with a position, put a deleted one back there.
-    Whole { glyph: Glyph, restore_at: Option<usize> },
+    /// Replace the glyph, or put a deleted one back.
+    Whole { glyph: Glyph, deleted: bool },
     /// Restore some layers.
     Layers { name: String, layers: Vec<Layer> },
 }
 
 /// `old`, a glyph of `saved`, as `font` can hold it: without layers of masters deleted since the save, and with a layer for
-/// each master added since, the one `current` has or, for a deleted glyph, an empty one.
+/// each master added since, the one `current` has or, for a deleted glyph, an empty one. A glyph locked in `font` stays so.
 fn restored(font: &Font, saved: &Font, old: &Glyph, current: Option<&Glyph>) -> Glyph {
     let mut glyph = old.clone();
     glyph.layers.retain(|l| font.master(&l.master).is_ok());
     match current {
         Some(current) => {
+            glyph.info.locked |= current.info.locked;
             for (i, layer) in current.layers.iter().enumerate() {
                 if saved.master(&layer.master).is_err() {
                     glyph.layers.insert(i.min(glyph.layers.len()), layer.clone());
@@ -199,6 +203,116 @@ fn restored(font: &Font, saved: &Font, old: &Glyph, current: Option<&Glyph>) -> 
     glyph
 }
 
+/// Puts the deleted glyphs `back` into `font`: each right behind the nearest glyph before it in the saved order that the
+/// font has, so that no glyph deleted or added since the save shifts it. One without such a glyph goes before the first
+/// saved glyph that is there.
+fn put_back(font: &mut Font, saved: &Font, back: Vec<Glyph>) {
+    if back.is_empty() {
+        return;
+    }
+    let mut back: HashMap<String, Glyph> = back.into_iter().map(|g| (g.name.clone(), g)).collect();
+    let mut front: Vec<Arc<Glyph>> = Vec::new();
+    let mut behind: HashMap<usize, Vec<Arc<Glyph>>> = HashMap::new();
+    let (mut first, mut last): (Option<usize>, Option<usize>) = (None, None);
+    for g in saved.glyphs.iter() {
+        if let Some(glyph) = back.remove(&g.name) {
+            let place = match last {
+                Some(at) => behind.entry(at).or_default(),
+                None => &mut front,
+            };
+            place.push(Arc::new(glyph));
+        } else if let Some(at) = font.glyphs.position(&g.name) {
+            first = first.or(Some(at));
+            last = Some(at);
+        }
+    }
+    let mut glyphs = Vec::with_capacity(font.glyphs.len());
+    for (i, g) in font.glyphs.iter().enumerate() {
+        if first == Some(i) {
+            glyphs.append(&mut front);
+        }
+        glyphs.push(Arc::clone(g));
+        glyphs.extend(behind.remove(&i).unwrap_or_default());
+    }
+    glyphs.append(&mut front);
+    font.glyphs = GlyphTable::from_glyphs(glyphs);
+}
+
+/// The names `font` has a variation sequence, a bitmap or a reference to a bitmap for.
+fn named_beside_glyphs(font: &Font) -> HashSet<&str> {
+    let strikes = font.bitmap_strikes.iter().flat_map(|s| &s.glyphs);
+    let bitmaps = strikes.flat_map(|g| std::iter::once(g.glyph.as_str()).chain(g.references.iter().map(|r| r.glyph.as_str())));
+    font.info.variation_sequences.iter().map(|s| s.glyph.as_str()).chain(bitmaps).collect()
+}
+
+/// Gives the glyphs `names`, which are as in `saved` again, what [`Font::forget_glyphs`] took when they were removed: their
+/// variation sequences, but for a pair that selects another glyph by now, their bitmaps, and the references to these in
+/// the bitmaps of other glyphs that are otherwise as saved. Answers the strikes that cannot take the bitmaps, by size.
+fn bring_along(font: &mut Font, saved: &Font, names: &HashSet<String>) -> Vec<String> {
+    for sequence in saved.info.variation_sequences.iter().filter(|s| names.contains(&s.glyph)) {
+        let list = &font.info.variation_sequences;
+        if list.len() < MAX_VARIATION_SEQUENCES
+            && let Err(at) = list.binary_search_by_key(&(sequence.selector, sequence.base), |s| (s.selector, s.base))
+        {
+            Arc::make_mut(&mut font.info).variation_sequences.insert(at, sequence.clone());
+        }
+    }
+    let mut full = Vec::new();
+    for old in saved.bitmap_strikes.iter() {
+        // A font has one strike of a size and depth; one deleted since the save stays deleted.
+        let Some(at) = font.bitmap_strikes.iter().position(|s| (s.ppem, s.depth) == (old.ppem, old.depth)) else { continue };
+        let Some(next) = font.bitmap_strikes.get(at).and_then(|now| with_bitmaps(now, old, names)) else { continue };
+        let others = font.bitmap_strikes.iter().enumerate().filter(|(i, _)| *i != at);
+        let bytes = others.fold(next.bytes(), |n, (_, s)| n.saturating_add(s.bytes()));
+        // What was drawn since can leave no room, or make a loop of references.
+        if bytes > MAX_ALL_STRIKES_BYTES || next.check().is_err() {
+            full.push(old.label());
+        } else if let Some(slot) = Arc::make_mut(&mut font.bitmap_strikes).get_mut(at) {
+            *slot = next;
+        }
+    }
+    full
+}
+
+/// `now` with the bitmaps `old`, the saved strike, has for `names`, each behind the one it follows there, and with the
+/// references to them. `None` when `old` has neither.
+fn with_bitmaps(now: &BitmapStrike, old: &BitmapStrike, names: &HashSet<String>) -> Option<BitmapStrike> {
+    if !old.glyphs.iter().any(|g| names.contains(&g.glyph) || g.references.iter().any(|r| names.contains(&r.glyph))) {
+        return None;
+    }
+    let place: HashMap<&str, usize> = now.glyphs.iter().enumerate().map(|(i, g)| (g.glyph.as_str(), i)).collect();
+    let had: HashSet<&str> = old.glyphs.iter().map(|g| g.glyph.as_str()).collect();
+    // A reference to another bitmap deleted since is left out.
+    let there = |name: &str| place.contains_key(name) || !had.contains(name);
+    let mut next = now.clone();
+    let mut front = Vec::new();
+    let mut behind: HashMap<usize, Vec<StrikeGlyph>> = HashMap::new();
+    let mut last = None;
+    for g in &old.glyphs {
+        let mut whole = g.clone();
+        whole.references.retain(|r| names.contains(&r.glyph) || there(&r.glyph));
+        if let Some(&at) = place.get(g.glyph.as_str()) {
+            last = Some(at);
+            let mut cut = whole.clone();
+            cut.references.retain(|r| !names.contains(&r.glyph));
+            if let Some(slot) = next.glyphs.get_mut(at).filter(|slot| **slot == cut) {
+                *slot = whole;
+            }
+        } else if names.contains(&g.glyph) {
+            match last {
+                Some(at) => behind.entry(at).or_default().push(whole),
+                None => front.push(whole),
+            }
+        }
+    }
+    for (i, g) in std::mem::take(&mut next.glyphs).into_iter().enumerate() {
+        front.push(g);
+        front.extend(behind.remove(&i).unwrap_or_default());
+    }
+    next.glyphs = front;
+    Some(next)
+}
+
 /// The layers `glyph` has as `old`, a glyph of the saved font, keep their components where they are there.
 fn placed_as_saved(copies: &mut Copies, old: &Glyph, glyph: &mut Glyph) {
     for layer in &mut glyph.layers {
@@ -211,7 +325,9 @@ fn placed_as_saved(copies: &mut Copies, old: &Glyph, glyph: &mut Glyph) {
 fn revert_glyph(s: &mut Session, p: &Value) -> Result<Value> {
     let p = Params::new("file.revertGlyph", p)?;
     let saved = Arc::clone(&s.doc()?.saved);
+    let data = s.glyph_data()?;
     let font = s.font()?;
+    let saved = &*saved.for_state(font);
 
     let names: Vec<String> = match p.opt_strings("glyphs")? {
         Some(list) => {
@@ -250,7 +366,7 @@ fn revert_glyph(s: &mut Session, p: &Value) -> Result<Value> {
         return Err(p.bad("`points` go with one glyph in `glyphs` and one layer in `layers`"));
     }
 
-    let mut copies = Copies::new(&saved, font);
+    let mut copies = Copies::new(saved, font, &data);
     let places = Places::of(font);
     // The glyphs with a layer that comes back to a place taken since.
     let mut crowded: Vec<String> = Vec::new();
@@ -259,12 +375,14 @@ fn revert_glyph(s: &mut Session, p: &Value) -> Result<Value> {
     let mut unchanged = Vec::new();
     let mut skipped = Vec::new();
     let mut any_layer = false;
+    // A glyph that is there may be a new one with the name of a removed one: nothing that goes with a glyph names it then.
+    let (named, named_when_saved) = (named_beside_glyphs(font), named_beside_glyphs(&saved));
     for name in &names {
         let Some(old) = saved.glyph(name) else { continue };
         let current = font.glyph(name);
         match &layer_ids {
             None => {
-                let mut glyph = restored(font, &saved, old, current.map(|g| &**g));
+                let mut glyph = restored(font, saved, old, current.map(|g| &**g));
                 let left = leave_out_crowded(&places, &mut glyph.layers, |l| saved.master(&l.master).is_ok());
                 let same = |glyph: &Glyph| current.is_some_and(|g| **g == *glyph);
                 let mut unchanged_now = same(&glyph);
@@ -272,17 +390,16 @@ fn revert_glyph(s: &mut Session, p: &Value) -> Result<Value> {
                     placed_as_saved(&mut copies, old, &mut glyph);
                     unchanged_now = same(&glyph);
                 }
-                if unchanged_now {
+                if unchanged_now && (named.contains(name.as_str()) || !named_when_saved.contains(name.as_str())) {
                     unchanged.push(name.clone());
                     continue;
                 }
-                // A lock guards the drawing; the glyph's other data goes back.
+                // A lock guards the drawing; the glyph's other data goes back, all but the lock itself.
                 if current.is_some_and(|g| g.info.locked && (g.layers != glyph.layers || g.info.metrics_keys != glyph.info.metrics_keys)) {
                     skipped.push(locked_entry(name));
                     continue;
                 }
-                let restore_at = if current.is_some() { None } else { Some(saved.glyphs.position(name).unwrap_or(usize::MAX)) };
-                plan.push(Revert::Whole { glyph, restore_at });
+                plan.push(Revert::Whole { glyph, deleted: current.is_none() });
                 reverted.push(name.clone());
                 if left {
                     crowded.push(name.clone());
@@ -352,25 +469,56 @@ fn revert_glyph(s: &mut Session, p: &Value) -> Result<Value> {
         return Err(p.bad(format!("none of the glyphs has the layers {ids:?}, in the document or in the saved file")));
     }
 
+    let along: HashSet<String> = plan
+        .iter()
+        .filter_map(|r| match r {
+            Revert::Whole { glyph, deleted } if *deleted || !named.contains(glyph.name.as_str()) => Some(glyph.name.clone()),
+            _ => None,
+        })
+        .collect();
+    let mut no_bitmaps = Vec::new();
     if !plan.is_empty() {
+        // The hints and guides of a layer that comes back come with its drawing. Points that come back alone leave the layer
+        // its own, which follow its nodes.
+        let mut done = Renumbered::default();
+        for r in &plan {
+            match r {
+                Revert::Whole { glyph, .. } => glyph.layers.iter().for_each(|l| done.insert_replaced(&glyph.name, &l.id)),
+                Revert::Layers { name, .. } if points.is_none() => {
+                    layer_ids.iter().flatten().for_each(|id| done.insert_replaced(name, id));
+                }
+                Revert::Layers { .. } => {}
+            }
+        }
         s.edit("Revert Glyph", |font| {
             let before = font.clone();
+            let mut back = Vec::new();
             for r in plan {
                 match r {
-                    Revert::Whole { glyph, restore_at: None } => {
+                    Revert::Whole { glyph, deleted: true } => back.push(glyph),
+                    Revert::Whole { glyph, deleted: false } => {
                         let name = glyph.name.clone();
                         *font.glyph_mut(&name)? = glyph;
                     }
-                    Revert::Whole { glyph, restore_at: Some(at) } => font.glyphs.insert(at, glyph),
                     Revert::Layers { name, layers } => font.glyph_mut(&name)?.layers = layers,
                 }
             }
-            keep_all_own_values(p.command(), font, &before, &Along::Version(&Version::of_same(&saved)))
+            put_back(font, saved, back);
+            no_bitmaps = bring_along(font, saved, &along);
+            keep_all_own_values(p.command(), font, &before, &Along::Version(&Version::of_same(saved)))
         })?;
+        s.hints_renumbered(done);
     }
     let mut out = json!({"reverted": reverted, "unchanged": unchanged, "skipped": skipped});
-    if let (Some(warning), Some(o)) = (left_out(&crowded), out.as_object_mut()) {
-        o.insert("warnings".into(), json!([warning]));
+    let mut warnings: Vec<String> = left_out(&crowded).into_iter().collect();
+    if !no_bitmaps.is_empty() {
+        warnings.push(format!(
+            "the bitmaps of the reverted glyphs do not fit into the strikes {} as they are now: they did not come back",
+            no_bitmaps.join(", ")
+        ));
+    }
+    if let (false, Some(o)) = (warnings.is_empty(), out.as_object_mut()) {
+        o.insert("warnings".into(), json!(warnings));
     }
     Ok(out)
 }
@@ -396,7 +544,8 @@ fn copy_layer_to_layer(s: &mut Session, p: &Value) -> Result<Value> {
     let font = s.font()?;
     let names = glyph_names(&p, font)?;
 
-    let mut copies = Copies::new(font, font);
+    let data = s.glyph_data()?;
+    let mut copies = Copies::new(font, font, &data);
     // Each glyph with the id of the layer that takes the shapes, and the width that layer gets.
     let mut plan: Vec<(String, String, Vec<Shape>, f64)> = Vec::new();
     let mut width_kept: Vec<String> = Vec::new();
@@ -469,71 +618,20 @@ fn copy_layer_to_layer(s: &mut Session, p: &Value) -> Result<Value> {
 
 // ── Paste After ─────────────────────────────────────────────────────────────────────────────────
 
-/// The part of the copied-glyphs text (`edit.copy` with `glyphs`) that Paste After reads.
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct Clip {
-    format: String,
-    version: u32,
-    #[serde(default)]
-    units_per_em: Option<u16>,
-    #[serde(default)]
-    glyphs_version: Option<u32>,
-    #[serde(default)]
-    masters: Vec<ClipMaster>,
-    #[serde(default)]
-    active_master: Option<String>,
-    glyphs: Vec<ClipGlyph>,
-}
-
-#[derive(Deserialize)]
-struct ClipMaster {
-    id: String,
-    #[serde(default)]
-    name: String,
-}
-
-#[derive(Deserialize)]
-struct ClipGlyph {
-    glyph: Glyph,
-}
-
-fn read_clip(p: &Params) -> Result<Clip> {
-    let text = match super::glyph_set::glyphs_text(p)? {
-        Some(t) => t,
+fn read_clip(p: &Params) -> Result<GlyphClip> {
+    match super::glyph_set::glyphs_text(p)? {
+        Some(text) => super::glyph_set::decode(p, text),
         None if p.get("json").is_some() || p.get("text").is_some() => {
-            return Err(p.bad("Paste After takes whole copied glyphs (edit.copy with `glyphs`), not a drawing"));
+            Err(p.bad("Paste After takes whole copied glyphs (edit.copy with `glyphs`), not a drawing"))
         }
-        None => return Err(p.bad("nothing to paste: give the copied glyphs in `json` or `text`")),
-    };
-    if text.len() > MAX_CLIP_BYTES {
-        return Err(p.bad(format!("the copied glyphs are {} bytes; at most {MAX_CLIP_BYTES} are allowed", text.len())));
+        None => Err(p.bad("nothing to paste: give the copied glyphs in `json` or `text`")),
     }
-    let clip: Clip = serde_json::from_str(text).map_err(|e| p.bad(format!("the copied glyphs cannot be read: {e}")))?;
-    if clip.format != super::glyph_set::GLYPHS_FORMAT {
-        return Err(p.bad("the clipboard text does not hold copied glyphs"));
-    }
-    if clip.version > CLIP_VERSION {
-        return Err(p.bad(format!("the copied glyphs are version {}; this build reads up to {CLIP_VERSION}", clip.version)));
-    }
-    if clip.glyphs.is_empty() {
-        return Err(p.bad("the clipboard text holds no glyphs"));
-    }
-    if clip.glyphs.len() > MAX_GLYPHS {
-        return Err(p.bad(format!("the clipboard text holds {} glyphs; at most {MAX_GLYPHS} are allowed", clip.glyphs.len())));
-    }
-    if clip.masters.len() > MAX_CLIP_MASTERS {
-        return Err(p.bad(format!("the clipboard text describes {} masters; at most {MAX_CLIP_MASTERS} are allowed", clip.masters.len())));
-    }
-    Ok(clip)
 }
 
-/// The layer of a copied glyph that pastes into a layer of `master_id` (named `master_name`).
-fn source_layer<'g>(clip: &Clip, glyph: &'g Glyph, master_id: &str, master_name: &str) -> Option<&'g Layer> {
+/// The layer of a copied glyph that pastes into a layer of the master that is `same` in the copy.
+fn source_layer<'g>(clip: &GlyphClip, glyph: &'g Glyph, same: Option<&str>) -> Option<&'g Layer> {
     let master_layer = |id: &str| glyph.layers.iter().find(|l| l.is_master_layer() && l.id == id);
-    let same_id = clip.masters.iter().any(|m| m.id == master_id).then_some(master_id);
-    let same_name = clip.masters.iter().find(|m| !m.name.is_empty() && m.name == master_name).map(|m| m.id.as_str());
-    [same_id, same_name, clip.active_master.as_deref()]
+    [same, clip.active_master.as_deref()]
         .into_iter()
         .flatten()
         .find_map(master_layer)
@@ -553,13 +651,15 @@ fn paste_after(s: &mut Session, p: &Value) -> Result<Value> {
     let (layer_id, master_id) = (r.layer.id.clone(), r.layer.master.clone());
     let mut width = r.layer.width;
     let first_shape = r.layer.shapes.len();
+    let common = clip.masters_in_common(s)?;
+    let same = common.iter().find(|(here, _)| *here == master_id).map(|(_, copied)| copied.as_str());
 
     let scale = PasteScale::new(&p, clip.units_per_em, font)?;
     let mut added: Vec<Shape> = Vec::new();
     let mut pasted = Vec::with_capacity(clip.glyphs.len());
     let mut skipped = 0usize;
     for c in &clip.glyphs {
-        let Some(src) = source_layer(&clip, &c.glyph, &master_id, &r.master.name) else {
+        let Some(src) = source_layer(&clip, &c.glyph, same) else {
             skipped = skipped.saturating_add(1);
             continue;
         };
@@ -670,7 +770,7 @@ fn layer_difference(a: &Layer, b: &Layer, tol: f64) -> Option<String> {
     let sa: Vec<&Shape> = a.shapes.iter().filter(|s| is_outline(s)).collect();
     let sb: Vec<&Shape> = b.shapes.iter().filter(|s| is_outline(s)).collect();
     if sa.len() != sb.len() {
-        return Some(format!("{} shapes against {}", sa.len(), sb.len()));
+        return Some(format!("{} {shapes} against {}", sa.len(), sb.len(), shapes = glyphcraft_model::noun(sa.len(), "shape", "shapes")));
     }
     for (i, (x, y)) in sa.iter().zip(&sb).enumerate() {
         match (x, y) {
@@ -679,7 +779,12 @@ fn layer_difference(a: &Layer, b: &Layer, tol: f64) -> Option<String> {
                     return Some(format!("path {i} is open in one layer and closed in the other"));
                 }
                 if pa.nodes.len() != pb.nodes.len() {
-                    return Some(format!("path {i} has {} nodes against {}", pa.nodes.len(), pb.nodes.len()));
+                    return Some(format!(
+                        "path {i} has {} {nodes} against {}",
+                        pa.nodes.len(),
+                        pb.nodes.len(),
+                        nodes = glyphcraft_model::noun(pa.nodes.len(), "node", "nodes")
+                    ));
                 }
                 for (j, (na, nb)) in pa.indices_from_start().zip(pa.from_start().zip(pb.from_start())) {
                     if na.kind != nb.kind {

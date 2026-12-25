@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 use super::found::{large, troubled};
 use crate::app::APP;
 use crate::places::release::work::Desk;
-use crate::places::testing::{found, go, hover, press, rect, started, steps, written};
+use crate::places::testing::{found, go, hover, press, rect, said, started, steps, written};
 use crate::shell::font_info_tabs::{EntryKey, EntryKind};
 use crate::testing::TestApp;
 
@@ -244,15 +244,96 @@ fn a_fault_shows_its_glyphs_leads_there_and_is_repaired_in_one_step() {
     assert!(wait(&mut t, |t| found(t, FAULT).is_none()), "what is repaired leaves the list");
 }
 
+/// Edit at h, with a node of o that lies on another one in Regular alone: without it the weights no longer match.
+fn uneven(letters: &[&str]) -> TestApp {
+    let mut t = untidy(letters, "h");
+    t.app
+        .session
+        .edit("a node in each weight", |font| {
+            for (layer, halfway) in font.glyph_mut("o")?.layers.iter_mut().zip([0.0, 0.5]) {
+                if let Some(Shape::Path(path)) = layer.shapes.first_mut() {
+                    let (a, b) = (path.nodes[0].clone(), &path.nodes[1]);
+                    let node = Node::new(a.x + (b.x - a.x) * halfway, a.y + (b.y - a.y) * halfway, NodeKind::Line);
+                    path.nodes.insert(1, node);
+                }
+            }
+            Ok(())
+        })
+        .unwrap();
+    t
+}
+
+/// Whether the row `row` has Fix under the pointer, which rests on it afterwards.
+fn fixes(t: &mut TestApp, row: &str) -> bool {
+    let row = rect(t, row);
+    hover(t, row.center());
+    t.frames(2);
+    buttons(t, "Fix").into_iter().any(|(_, at)| row.contains(at.center()))
+}
+
+/// Also while a macro takes the repair down.
+#[test]
+fn a_repair_says_how_many_glyphs_it_repaired_and_why_the_others_stay() {
+    for recorded in [false, true] {
+        let mut t = uneven(&["n"]);
+        if recorded {
+            t.ok("ui.menu.invoke", json!({"command": "script.recordMacro"}));
+            go(&mut t, json!({"place": "edit", "glyph": "h", "tool": "select"}));
+        }
+        open(&mut t);
+        assert!(wait(&mut t, |t| counts(t, DETAIL, 3)), "two of n, one of o");
+        icon(&mut t, DETAIL, "Fix");
+        let words = "Fixed in 1 glyph. Not fixed in 1: the masters would no longer match.";
+        assert!(wait(&mut t, |t| said(t) == words), "recorded: {recorded}, {}", said(&mut t));
+    }
+}
+
+/// Handles that cross have no repair at all. That of the node would be taken back, which the trial finds out; the row says why.
+#[test]
+fn a_row_has_fix_only_where_something_can_be_repaired() {
+    use NodeKind::{Curve, Line, OffCurve};
+    const CROSSED: &str = "Crossed handles";
+    let mut t = uneven(&[]);
+    t.app
+        .session
+        .edit("handles that cross", |font| {
+            let nodes =
+                [(0.0, -200.0, Line), (100.0, -200.0, Line), (100.0, 0.0, Line), (0.0, 100.0, OffCurve), (51.0, 50.0, OffCurve), (0.0, 0.0, Curve)];
+            for layer in &mut font.glyph_mut("n")?.layers {
+                layer.shapes = vec![Shape::Path(Path::new(true, nodes.map(|(x, y, kind)| Node::new(x, y, kind)).to_vec()))];
+            }
+            Ok(())
+        })
+        .unwrap();
+    open(&mut t);
+    assert!(wait(&mut t, |t| counts(t, CROSSED, 2)));
+    assert!(!fixes(&mut t, CROSSED));
+    assert!(wait(&mut t, |t| !fixes(t, DETAIL)));
+    t.frames.advance(2.0);
+    t.frames(3);
+    assert!(t.frames.texts().iter().any(|run| run.text.starts_with("Not fixed: the masters would no longer match")));
+}
+
 /// A node of o is smooth in Regular and in Bold and makes a corner between them: its line names the glyph and both masters,
 /// and a press shows the place halfway, with a ring around the node.
 #[test]
 fn a_kink_is_named_with_its_masters_and_leads_to_the_place_between_them() {
+    use NodeKind::Line;
+    let corners = [(20.0, 100.0), (70.0, 100.0), (70.0, 150.0), (20.0, 150.0)];
+    let square = |corners: &[(f64, f64)]| Path::new(true, corners.iter().map(|&(x, y)| Node::new(x, y, Line)).collect());
+    assert!(ring_at_a_kink(None), "a ring around the node");
+    assert!(ring_at_a_kink(Some([square(&corners), square(&corners)])), "with a second path that blends");
+    assert!(!ring_at_a_kink(Some([square(&corners), square(&corners[..3])])), "no ring where the letter has no drawing");
+}
+
+/// Presses the line of a kink in o, which has the paths `beside` next to the one that kinks, and looks where it leads. Whether
+/// the column of the place between the drawings has a ring.
+fn ring_at_a_kink(beside: Option<[Path; 2]>) -> bool {
     use NodeKind::{Curve, Line, OffCurve};
     const KINK: &str = "Kink between masters";
     let mut t = started();
     let bow = |before: (f64, f64), after: (f64, f64)| {
-        let ends = [(300.0, 100.0, OffCurve), (300.0, 200.0, Curve), (-100.0, 200.0, Line), (-100.0, 100.0, OffCurve)];
+        let ends = [(200.0, 100.0, OffCurve), (200.0, 200.0, Curve), (-100.0, 200.0, Line), (-100.0, 100.0, OffCurve)];
         let nodes = [(0.0, 0.0, Curve), (after.0, after.1, OffCurve)].into_iter().chain(ends).chain([(before.0, before.1, OffCurve)]);
         Path::new(true, nodes.map(|(x, y, kind)| Node::new(x, y, kind)).collect())
     };
@@ -260,8 +341,11 @@ fn a_kink_is_named_with_its_masters_and_leads_to_the_place_between_them() {
     t.app
         .session
         .edit("bows", |font| {
-            for (layer, path) in font.glyph_mut("o")?.layers.iter_mut().zip(drawn) {
-                layer.shapes = vec![Shape::Path(path)];
+            for (i, (layer, path)) in font.glyph_mut("o")?.layers.iter_mut().zip(drawn).enumerate() {
+                // So narrow that the node is near the middle of its column, with the outline or without.
+                layer.width = 100.0;
+                let more = beside.as_ref().map(|paths| paths[i].clone());
+                layer.shapes = std::iter::once(path).chain(more).map(Shape::Path).collect();
             }
             Ok(())
         })
@@ -287,8 +371,9 @@ fn a_kink_is_named_with_its_masters_and_leads_to_the_place_between_them() {
     t.frame();
     let mut paint = t.frames.take_paint().unwrap();
     paint.textures_delta.clear();
-    let ring = |shape: &egui::Shape| matches!(shape, egui::Shape::Circle(c) if c.radius == 13.0);
-    assert!(paint.shapes.iter().any(|s| ring(&s.shape)), "a ring around the node");
+    // The button stands in the middle of the column; the drawings beside it may have rings of their own.
+    let column = rect(&mut t, "Draw Here").x_range();
+    paint.shapes.iter().any(|s| matches!(&s.shape, egui::Shape::Circle(c) if c.radius == 13.0 && column.contains(c.center.x)))
 }
 
 /// An o whose hole is drawn the same way round as the shape around it, in both weights.
@@ -356,6 +441,33 @@ fn a_fault_is_ignored_in_one_glyph_or_in_all_and_comes_back_with_the_ignored() {
     assert!(wait(&mut t, |t| found(t, FAULT).is_some()));
     icon(&mut t, FAULT, "Stop Ignoring");
     assert!(wait(&mut t, |t| counts(t, FAULT, 4)));
+}
+
+/// Stop Ignoring on the row of a letter takes back what was ignored for the whole font alone: the own entry of another
+/// letter stays.
+#[test]
+fn stop_ignoring_in_one_glyph_keeps_the_entries_of_the_others() {
+    let mut t = faulty(&["n", "o"], "n");
+    open(&mut t);
+    assert!(wait(&mut t, |t| counts(t, FAULT, 4)));
+    about(&mut t, "Glyph");
+    assert!(counts(&mut t, FAULT, 2));
+    icon(&mut t, FAULT, "Ignore");
+    assert!(wait(&mut t, |t| found(t, FAULT).is_none()));
+    about(&mut t, "Font");
+    icon(&mut t, FAULT, "Ignore");
+    assert!(wait(&mut t, |t| found(t, FAULT).is_none()));
+
+    go(&mut t, json!({"place": "edit", "glyph": "o"}));
+    about(&mut t, "Glyph");
+    panel_menu(&mut t);
+    press(&mut t, "Show Ignored");
+    assert!(wait(&mut t, |t| found(t, FAULT).is_some()));
+    icon(&mut t, FAULT, "Stop Ignoring");
+    t.frames(20);
+    let listed = t.app.session.execute("audit.listIgnored", &json!({})).unwrap();
+    let entries = listed["entries"].as_array().unwrap();
+    assert_eq!(entries.iter().map(|e| e["glyph"].as_str()).collect::<Vec<_>>(), [Some("n")], "{listed}");
 }
 
 #[test]

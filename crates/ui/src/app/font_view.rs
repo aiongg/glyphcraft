@@ -278,7 +278,7 @@ craft::ui::words! {
     /// The status notices the app layer writes after a command.
     pub struct NoticeWords {
         /// After Tidy up Paths or Round Coordinates: the glyphs whose masters no longer interpolate.
-        incompatible: template "glyphcraftNotice.incompatible" = "No longer compatible across masters: {names}";
+        incompatible: template "glyphcraftNotice.incompatible" = "Masters no longer match: {names}";
         /// The glyphs whose layer took a drawing of another layer and kept its own width.
         width_kept: template "glyphcraftNotice.widthKept" = "Width left as it was: {names}";
         /// The locked glyphs a command on several glyphs left out.

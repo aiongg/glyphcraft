@@ -99,7 +99,7 @@ craft::ui::words! {
         pairs_change: count "glyphcraftKerningBatch.pairsChange" = "{n} pair changes" | "{n} pairs change";
         pairs_go: count "glyphcraftKerningBatch.pairsGo" = "{n} pair is removed" | "{n} pairs are removed";
         skipped: count "glyphcraftKerningBatch.skipped" = "{n} skipped" | "{n} skipped";
-        kept: count "glyphcraftKerningBatch.kept" = "{n} keep their value" | "{n} keep their value";
+        kept: count "glyphcraftKerningBatch.kept" = "{n} keeps its value" | "{n} keep their value";
         listed: count "glyphcraftKerningBatch.listed" = "{n} listed" | "{n} listed";
         done: "glyphcraftKerningBatch.done" = "Applied.";
         stale: "glyphcraftKerningBatch.stale" = "The font changed since the preview; preview again.";
@@ -827,21 +827,26 @@ impl StackDialog for BatchDialog {
 /// Opens the dialog a shell command asked for and does what its buttons ask.
 pub fn run(host: &mut DialogHost, app: &mut GlyphCraftApp) {
     let _ = host.take::<BatchDialog>();
-    if let Some(kind) = app.view.kerning.batch.take()
-        && host.get_mut::<BatchDialog>().is_none()
-    {
+    if let Some(kind) = app.view.kerning.batch.take() {
         let given = std::mem::take(&mut app.view.kerning.batch_given);
-        host.open(BatchDialog::new(kind, given, app));
+        // A request that names something replaces the open dialog; a bare one keeps what was set in it.
+        if given != Given::default() || host.get_mut::<BatchDialog>().is_none() {
+            host.open(BatchDialog::new(kind, given, app));
+        }
     }
     let Some(dialog) = host.get_mut::<BatchDialog>() else {
         app.view.kerning.batch_open = None;
         return;
     };
     app.view.kerning.batch_open = Some(dialog.kind);
-    match dialog.request.take() {
-        Some(Ask::Preview) => dialog.preview(app),
-        Some(Ask::Apply) => dialog.apply(app),
-        None => {}
+    let Some(request) = dialog.request.take() else { return };
+    if let Err(error) = super::fonts::act(app) {
+        dialog.note = error;
+        return;
+    }
+    match request {
+        Ask::Preview => dialog.preview(app),
+        Ask::Apply => dialog.apply(app),
     }
 }
 
@@ -887,6 +892,24 @@ mod tests {
         Some(pairs.iter().map(|(l, r)| (l.to_string(), r.to_string())).collect())
     }
 
+    /// A request that names pairs replaces the open dialog; a bare one keeps what was set in it.
+    #[test]
+    fn a_request_for_pairs_replaces_the_open_dialog() {
+        let mut app = app();
+        let mut host = DialogHost::new();
+        let mut ask = |app: &mut GlyphCraftApp, pairs: &[(&str, &str)], set: Option<Source>| {
+            app.view.kerning.batch = Some(Batch::Distance);
+            app.view.kerning.batch_given = Given { pairs: named(pairs).unwrap(), ..Given::default() };
+            run(&mut host, app);
+            let dialog = host.get_mut::<BatchDialog>().unwrap();
+            dialog.settings.source = set.unwrap_or(dialog.settings.source);
+            dialog.settings.source
+        };
+        ask(&mut app, &[], Some(Source::Typed));
+        assert!(ask(&mut app, &[], None) == Source::Typed);
+        assert!(ask(&mut app, &[("T", "o")], None) == Source::Chosen);
+    }
+
     /// Each source gives the pairs it names.
     #[test]
     fn each_source_gives_its_pairs() {
@@ -916,6 +939,29 @@ mod tests {
         shell(&mut app, "kerning.loadPairList", json!({"text": "o c\nc T\n", "list": "pairs"}));
         s.source = Source::List;
         assert_eq!(pairs(&mut app, Batch::AutoKern, &s).unwrap(), named(&[("o", "c"), ("c", "T")]));
+    }
+
+    /// The rows chosen in the Kerning window are parked with their font. A press in the dialog of that font takes them, not
+    /// those of the font in front.
+    #[test]
+    fn a_press_takes_the_rows_of_the_dialogs_font() {
+        use crate::dialogs::fonts;
+        let mut app = app();
+        let twin = glyphcraft_model::Font::clone(app.session.font().unwrap());
+        app.session.add_document(twin, None).unwrap();
+        app.session.execute("document.activate", &json!({"index": 0})).unwrap();
+        app.drain();
+        shell(&mut app, "window.kerning", json!({"select": [{"left": "T", "right": "@o"}]}));
+        shell(&mut app, "dialog.autoKern", json!({}));
+        app.sent.push(Msg::run("document.activate", json!({"index": 1})));
+        app.drain();
+        app.status.clear();
+        shell(&mut app, "window.kerning", json!({"select": [{"left": "A", "right": "V"}]}));
+        let taken = fonts::with(&mut app, "kerningBatch", |app| {
+            fonts::act(app)?;
+            pairs(app, Batch::AutoKern, &Settings::default())
+        });
+        assert_eq!(taken.unwrap().unwrap(), named(&[("T", "@o")]));
     }
 
     /// Kern to Distance previews without storing; Apply stores the ticked rows in one undo step and leaves the unticked

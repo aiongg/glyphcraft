@@ -444,6 +444,7 @@ fn commands(command: &CommandRef, param: &str, fill: Fill, answer: Picked, faile
         // The browser hands a saved file out as a download: nothing is left to run.
         Picked::Cancelled | Picked::Downloaded(_) => {}
         Picked::Failed(why) => failed.push(format!("{}: {why}", command.id)),
+        Picked::Contents(files) if files.len() == 1 => failed.push(format!("{}: this build cannot open a file the browser read", command.id)),
         Picked::Contents(files) => failed.push(format!("{}: this build cannot open files the browser read ({} files)", command.id, files.len())),
         other => failed.push(format!("{}: no file picker ({other:?})", command.id)),
     }

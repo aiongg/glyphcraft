@@ -58,13 +58,19 @@ pub fn units_per_em(upm: u16) -> Vec<String> {
 /// The warnings of the Font tab's fields, in field order.
 pub fn font(font: &Font) -> Vec<Warning> {
     let mut out: Vec<Warning> = family_name(&font.family_name).map(|m| Warning::new("familyName", m)).into_iter().collect();
+    out.extend(crate::family_names::apart(font).map(|m| Warning::new("familyName", m)));
     out.extend(units_per_em(font.units_per_em).into_iter().map(|m| Warning::new("unitsPerEm", m)));
     out
 }
 
-/// The family name an instance exports with: its own familyNames field, else the font's.
+/// The family name an instance exports with: its own familyNames field, else its familyName parameter (where files
+/// of format 2 hold the field), else the font's.
 pub fn family_of<'a>(font: &'a Font, inst: &'a Instance) -> &'a str {
-    inst.properties.value("familyNames").or_else(|| inst.properties.value("familyName")).unwrap_or(font.family_name.as_str())
+    inst.properties
+        .value("familyNames")
+        .or_else(|| inst.properties.value("familyName"))
+        .or_else(|| inst.params.get("familyName").and_then(|v| v.as_str()))
+        .unwrap_or(font.family_name.as_str())
 }
 
 /// Whether the instance carries an abbreviated PostScript name.
@@ -184,6 +190,20 @@ mod tests {
         setting.kind = Some("variable".into());
         let fields: Vec<&str> = instance(&f, &setting).iter().map(|w| w.field).collect();
         assert_eq!(fields, ["styleName"], "a variable font setting has no linking or class");
+    }
+
+    #[test]
+    fn a_family_named_by_a_parameter_is_the_instances_family() {
+        let mut f = Font::new("Test Sans");
+        let mut regular = named("Regular");
+        regular.properties.set("familyNames", "Other Sans", true);
+        let mut italic = named("Italic");
+        italic.is_italic = true;
+        italic.link_style = Some("Regular".into());
+        italic.params.set("familyName", glyphcraft_model::plist::Value::String("Other Sans".into()));
+        f.instances = Arc::new(vec![regular, italic.clone()]);
+        assert_eq!(family_of(&f, &italic), "Other Sans");
+        assert_eq!(style_link(&f, &italic), None);
     }
 
     #[test]

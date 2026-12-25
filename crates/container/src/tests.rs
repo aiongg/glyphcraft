@@ -406,6 +406,59 @@ fn collection() -> Vec<u8> {
     sfnt::assemble_collection(1, &list, &data).unwrap()
 }
 
+/// A `glyf` that is laid out again gets short offsets, which `head` says; a font that shares the
+/// `head` and keeps its `glyf` still has long ones.
+#[test]
+fn a_head_two_fonts_of_a_collection_share_fits_the_loca_of_both() {
+    use crate::woff2::glyf::test_glyphs::simple;
+    let square: &[(i32, i32, bool)] = &[(0, 0, true), (0, 700, true), (500, 700, true), (500, 0, true)];
+    let bar: &[(i32, i32, bool)] = &[(0, 0, true), (0, 90, true), (500, 90, true)];
+    let padded = |mut glyph: Vec<u8>| {
+        glyph.resize(glyph.len().next_multiple_of(4), 0);
+        glyph
+    };
+    let mut cubic = simple(&[square, square, bar], &[], false, None);
+    // The flag of the first point: after the header, three contour ends and the program's length.
+    cubic[10 + 6 + 2] |= 0x80;
+    let glyfs = [simple(&[square], &[], false, None), simple(&[square, bar], &[], false, None), cubic, simple(&[bar], &[], false, None)].map(padded);
+    let head = |mark: u8| {
+        let mut h = head_table();
+        h[50..52].copy_from_slice(&1u16.to_be_bytes());
+        h[35] = mark;
+        h
+    };
+    let mut hhea = vec![0u8; 36];
+    hhea[35] = 1;
+    let mut data: Vec<(Tag, Vec<u8>)> = vec![(*b"maxp", vec![0, 0, 0x50, 0, 0, 1]), (*b"hhea", hhea), (*b"hmtx", vec![1, 244, 0, 0])];
+    data.extend((1..=3).map(|mark| (*b"head", head(mark))));
+    for g in &glyfs {
+        data.push((*b"loca", [0u32.to_be_bytes(), u32::try_from(g.len()).unwrap().to_be_bytes()].concat()));
+        data.push((*b"glyf", g.clone()));
+    }
+    // The first font may not change the `head` it shares with the last but one, so the second may not change its own, nor the third.
+    let fonts = [(0, 0), (0, 1), (1, 1), (2, 0), (3, 2)].map(|(glyf, head)| sfnt::Member {
+        flavor: sfnt::TRUETYPE,
+        tables: vec![(*b"maxp", 0), (*b"hhea", 1), (*b"hmtx", 2), (*b"head", 3 + head), (*b"loca", 6 + 2 * glyf), (*b"glyf", 7 + 2 * glyf)],
+    });
+    let list: Vec<Table<'_>> = data.iter().map(|(tag, data)| Table { tag: *tag, data }).collect();
+    let ttc = sfnt::assemble_collection(1, &fonts, &list).unwrap();
+    for options in [Options::default(), Options::all_transforms()] {
+        let w = woff2::encode(&ttc, &options).unwrap();
+        let formats: Vec<u8> = members(&woff2::decode(&w).unwrap().sfnt)
+            .iter()
+            .zip([0, 0, 1, 2, 3])
+            .map(|((_, tables), glyph)| {
+                let get = |tag: &[u8; 4]| &tables.iter().find(|(t, _)| t == tag).unwrap().1;
+                let long = get(b"head")[51];
+                assert_eq!(get(b"loca").len(), if long == 1 { 8 } else { 4 }, "font of glyph {glyph}");
+                assert_eq!(get(b"glyf"), &glyfs[glyph]);
+                long
+            })
+            .collect();
+        assert_eq!(formats, [1, 1, 1, 1, 0], "only the last font shares its head with no other");
+    }
+}
+
 #[test]
 fn woff2_collections_round_trip() {
     let ttc = collection();

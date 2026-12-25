@@ -56,7 +56,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Harmonize Handles",
             ["Path", "Curves"],
             None,
-            "{glyph: name, layer?: id, side?, points?: [[shape, node]]} or {glyphs: [names], layer?: id | layers?: [ids]}, order?: \"g2\" | \"g3\" = \"g2\". Keeps each smooth node in `points` (every smooth node of the layer when there is no list) where it is and divides the length of its two handles, their sum unchanged, so the curvature on both sides is equal. Order g3 also changes the lengths of the two neighbouring handles, along their own directions, so the rate of curvature change is equal too → {glyphs, skipped, nodes: count, unchanged: [{glyph, layer, node: [shape, node], reason}], selection?}",
+            "{glyph: name, layer?: id, side?, points?: [[shape, node]]} or {glyphs: [names], layer?: id | layers?: [ids]}, order?: \"g2\" | \"g3\" = \"g2\". Keeps each smooth node in `points` (every smooth node of the layer when there is no list) where it is and divides the length of its two handles, their sum unchanged, so the curvature on both sides is equal. Order g3 also changes the lengths of the two neighboring handles, along their own directions, so the rate of curvature change is equal too → {glyphs, skipped, nodes: count, unchanged: [{glyph, layer, node: [shape, node], reason}], selection?}",
             has_doc,
             harmonize_handles
         )

@@ -37,9 +37,9 @@ craft::ui::words! {
         edit_glyph: "glyphcraftLayerForms.editGlyph" = "Edit Glyph";
         background: "glyphcraftLayerForms.background" = "Background";
         glyph: "glyphcraftLayerForms.glyph" = "Glyph";
-        style: "glyphcraftLayerForms.style" = "Style";
+        style: "glyphcraftLayerForms.style" = "Instance";
         /// The row for the style one draws in, in the list of the styles.
-        current: "glyphcraftLayerForms.current" = "Current Style";
+        current: "glyphcraftLayerForms.current" = "Current Instance";
         align: "glyphcraftLayerForms.align" = "Align";
         align_left: "glyphcraftLayerForms.alignLeft" = "Align left sides";
         align_centers: "glyphcraftLayerForms.alignCenters" = "Align centers";

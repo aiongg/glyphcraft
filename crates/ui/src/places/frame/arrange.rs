@@ -30,7 +30,7 @@ const MAX_LANGUAGES: usize = 48 * 1024;
 const MAX_PLACES: usize = 48 * 1024;
 /// The same of the panels of the window with panels (`shell::kept_layout`), which stand beside all this in the file.
 pub const MAX_PANELS: usize = 48 * 1024;
-/// The most bytes the layout of the window takes when every part is at its limit: 685 KB of work, 304 of setups, 192 of the
+/// The most bytes the layout of the window takes when every part is at its limit: 973 KB of work, 304 of setups, 192 of the
 /// other four, and one for what stands around them. The app's layout file takes 2 MB.
 pub const MAX_LAYOUT: usize = MAX_WORK + MAX_NAMED + MAX_LAST + MAX_LANGUAGES + MAX_PLACES + MAX_PANELS + 1024;
 
@@ -143,6 +143,12 @@ impl Arrangement {
 
     pub fn write(&self) -> Value {
         serde_json::to_value(self).unwrap_or(Value::Null)
+    }
+
+    /// Without the work that stands in it, as a setup is kept ([`Setups::save`]).
+    pub fn without_work(mut self) -> Arrangement {
+        work::lift(&mut self);
+        self
     }
 
     /// Edit stands where a place it took over stood, with the tool that does its work. What these places kept of how they

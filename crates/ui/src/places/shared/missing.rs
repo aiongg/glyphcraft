@@ -23,6 +23,7 @@ use glyphcraft_engine::interp::instance::is_drawn;
 use glyphcraft_engine::interp::labels::layer_title;
 use glyphcraft_engine::interp::missing;
 use glyphcraft_engine::interp_cache::SessionInterpExt as _;
+use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::{Font, Glyph, Layer, NodeKind, Path, Shape};
 use serde_json::{Value, json};
 
@@ -244,7 +245,7 @@ impl Watch {
     fn is_as_seen(&self, font: &Font) -> bool {
         self.font.as_ref().is_some_and(|seen| {
             Arc::ptr_eq(&seen.masters, &font.masters)
-                && Arc::ptr_eq(&seen.axes, &font.axes)
+                && seen.axes.shares(&font.axes)
                 && Arc::ptr_eq(&seen.instances, &font.instances)
                 && Arc::ptr_eq(&seen.info, &font.info)
                 && seen.glyphs.len() == font.glyphs.len()
@@ -426,7 +427,7 @@ pub fn cause_of(doc: &Doc, glyph: &Glyph, told: &Value, changed: impl FnOnce(&La
         && let (None, Some(extra)) = (lacks, extra)
     {
         // A repair never takes a component away.
-        steps = add_to_others(&doc.font, glyph, named, (against != Against::Rest).then_some(other), extra).unwrap_or_default();
+        steps = add_to_others(&doc.font, doc.data.as_deref(), glyph, named, (against != Against::Rest).then_some(other), extra).unwrap_or_default();
     }
     Some(Cause {
         kind,
@@ -532,8 +533,8 @@ fn one_segment(glyph: &Glyph, named: &Layer, other: &Layer, at: usize) -> Option
 
 /// The steps that add the component `extra`, which `named` has, to `other`, or to every drawing that lacks it. `None` where
 /// it would not come to stand by itself, or where another component differs too.
-fn add_to_others(font: &Font, glyph: &Glyph, named: &Layer, other: Option<&Layer>, extra: &str) -> Option<Vec<Value>> {
-    let placed = align::aligned_components(font, named);
+fn add_to_others(font: &Font, data: Option<&GlyphData>, glyph: &Glyph, named: &Layer, other: Option<&Layer>, extra: &str) -> Option<Vec<Value>> {
+    let placed = align::aligned_components_with(font, data, named);
     let is_extra = |i: &usize| matches!(named.shapes.get(*i), Some(Shape::Component(c)) if c.glyph == extra);
     if !placed.iter().any(|(i, _)| is_extra(i)) {
         return None;

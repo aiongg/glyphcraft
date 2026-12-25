@@ -335,8 +335,8 @@ impl Kern {
         }
         let text = canvas.like(items, cx);
         let text = if breaks { text.with_numbers() } else { text };
-        let depth = super::super::depth(cx);
-        let Some(id) = canvas.stack.add(depth, text, None) else {
+        let font_step = super::super::font_step(cx);
+        let Some(id) = canvas.stack.add(font_step, text, None) else {
             cx.say(words.no_line.as_str());
             return;
         };

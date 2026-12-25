@@ -272,7 +272,8 @@ fn glyph_sets(param: Option<LayerParam>, groups: &[GlyphLayers]) -> Vec<Map<Stri
 /// One `command.batch` that runs `spec` with each set of parameters.
 pub(crate) fn batch(spec: &CommandSpec, sets: impl IntoIterator<Item = Map<String, Value>>) -> CommandRef {
     let steps: Vec<Value> = sets.into_iter().map(|params| json!({"command": spec.id, "params": params})).collect();
-    CommandRef::with_params(BATCH, json!({"label": spec.label, "steps": steps}))
+    let label = steps.first().and_then(|step| glyphcraft_engine::step_names::label(spec.id, step.get("params")?)).unwrap_or(spec.label);
+    CommandRef::with_params(BATCH, json!({"label": label, "steps": steps}))
 }
 
 /// The parameters of each step of `command` when it is a batch of runs of `id` ([`on_glyphs`]), else its own when it

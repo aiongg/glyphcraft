@@ -169,6 +169,35 @@ fn commands_that_reach_past_the_font_can_be_neither_allowed_nor_run() {
     }
 }
 
+/// Steps that show only as the run goes on: those a script works out, and those an earlier step's result names.
+#[test]
+fn a_step_the_host_runs_itself_undoes_a_run_that_could_not_be_looked_into() {
+    let new = |name: &str| json!({"command": "glyph.newGlyph", "params": {"name": name}});
+    let mut s = Session::with_document();
+    let font = s.font().unwrap();
+    let (glyph, layer) = (font.glyphs.iter().next().unwrap().name.clone(), font.masters[0].id.clone());
+    let select = json!({"command": "layers.select", "params": {"glyphs": [glyph], "layer": layer}});
+    install_returning(&mut s, &["glyph.newGlyph", "layers.select"], &json!({"steps": [new("x.alt"), select]}));
+    run(&mut s, "script.allowCommands", json!({"module": ID}));
+    let script = json!({"command": "script.run", "params": {"module": ID}});
+    let given = json!({"command": {"$step": 1, "pointer": "/name"}, "params": {"glyphs": [glyph], "layer": layer}});
+    let named = json!({"macro": {"steps": [new("layers.select"), {"command": "command.batch", "params": {"steps": [given]}}]}});
+
+    s.set_host_steps(|id, _| id == "layers.select");
+    let before = (s.font().unwrap().clone(), undo_labels(&s));
+    for (id, params) in [
+        ("script.run", json!({"module": ID})),
+        ("command.batch", json!({"steps": [new("y.alt"), script]})),
+        ("script.run", named.clone()),
+        ("command.batch", json!({"steps": [new("y.alt"), {"command": "script.run", "params": named}]})),
+    ] {
+        let e = err(&mut s, id, params.clone());
+        assert!(e.contains("`layers.select`") && e.contains("send it by itself"), "{params}: {e}");
+        assert_eq!((s.font().unwrap(), undo_labels(&s)), (&before.0, before.1.clone()), "{params}");
+    }
+    run(&mut s, "script.run", json!({"module": ID, "dryRun": true}));
+}
+
 #[test]
 fn hostile_scripts_change_nothing() {
     let add = |name: &str| json!({"command": "glyph.newGlyph", "params": {"name": name}});

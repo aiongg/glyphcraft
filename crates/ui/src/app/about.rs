@@ -26,6 +26,14 @@ impl About {
         session.projects().iter().find(|p| p.id == id).map(|p| About::Project { id, title: p.title.clone() })
     }
 
+    /// The id of the font; `None` for a project.
+    pub(crate) fn font(&self) -> Option<u64> {
+        match self {
+            About::Font { id, .. } => Some(*id),
+            About::Project { .. } => None,
+        }
+    }
+
     pub(crate) fn is_open(&self, session: &Session) -> bool {
         match self {
             About::Font { id, .. } => session.documents().iter().any(|d| d.id == *id),

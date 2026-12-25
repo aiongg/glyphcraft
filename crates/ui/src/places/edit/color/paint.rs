@@ -10,7 +10,7 @@ use egui::Color32;
 use glyphcraft_engine::Session;
 use glyphcraft_engine::color::AssetStore;
 use glyphcraft_engine::color::layers::{self as kinds, ColorLayerKind, GlyphColor, glyph_color};
-use glyphcraft_engine::color::palette;
+use glyphcraft_engine::color::palette::{self, PaletteInfo};
 use glyphcraft_engine::interp_cache::SessionInterpExt as _;
 use glyphcraft_model::{Font, Glyph, Layer};
 
@@ -28,16 +28,26 @@ const BATCH: usize = 400;
 /// How letters are painted.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Setting {
-    pub palette: usize,
+    /// The palette somebody chose; without one each drawing shows the palette of its own for what it stands on
+    /// ([`shown_palette`]).
+    pub palette: Option<usize>,
     /// The text color.
     pub ink: Color32,
     pub dark: bool,
 }
 
-/// The first palette for dark backgrounds, of the palettes that apply to `master` or of the font's.
-pub fn dark_palette(font: &Font, master: Option<&str>) -> Option<usize> {
-    let info = palette::stored(font, master).ok().flatten().map(palette::palette_info).unwrap_or_default();
-    info.iter().position(|p| p.dark)
+/// The palette that shows of `count` palettes that `info` describes: the chosen one, else on a dark background the first
+/// for dark backgrounds, else the first.
+pub fn shown_palette(info: &[PaletteInfo], count: usize, chosen: Option<usize>, dark: bool) -> usize {
+    let for_dark = || info.iter().position(|p| p.dark).filter(|_| dark);
+    chosen.or_else(for_dark).unwrap_or(0).min(count.saturating_sub(1))
+}
+
+/// [`shown_palette`] of the palettes that apply to `master`.
+fn palette_of(font: &Font, master: &str, setting: Setting) -> usize {
+    let info = palette::stored(font, Some(master)).ok().flatten().map(palette::palette_info).unwrap_or_default();
+    let count = palette::read(font, Some(master)).map_or(0, |p| p.palettes().len());
+    shown_palette(&info, count, setting.palette, setting.dark)
 }
 
 struct Kept {
@@ -98,7 +108,9 @@ pub struct Art {
     files: ColorFiles,
     font: Option<Arc<Font>>,
     setting: Option<Setting>,
-    /// Counts the changes of the font and of the setting.
+    /// The state of the image and SVG files ([`crate::places::shared::doc::Doc::files`]).
+    beside: u64,
+    /// Counts the changes of the font, of the setting and of the files.
     turn: u64,
     weights: HashMap<String, Weight>,
     /// The letters between the drawings, by the bits of their place on the axes.
@@ -108,17 +120,17 @@ pub struct Art {
 
 impl Art {
     /// Before letters are asked for in a pass.
-    pub fn begin(&mut self, doc: u64, font: &Arc<Font>, setting: Setting) {
+    pub fn begin(&mut self, doc: u64, font: &Arc<Font>, beside: u64, setting: Setting) {
         self.files.follow(Some(doc));
-        if self.setting != Some(setting) {
-            self.setting = Some(setting);
+        if (self.setting, self.beside) != (Some(setting), beside) {
+            (self.setting, self.beside) = (Some(setting), beside);
             self.weights.clear();
             self.between.clear();
             self.turn += 1;
         }
         if !self.font.as_ref().is_some_and(|f| Arc::ptr_eq(f, font)) {
             // The palettes stand in the info of the font or of its weights.
-            let same = |f: &Arc<Font>| Arc::ptr_eq(&f.masters, &font.masters) && Arc::ptr_eq(&f.info, &font.info) && Arc::ptr_eq(&f.axes, &font.axes);
+            let same = |f: &Arc<Font>| Arc::ptr_eq(&f.masters, &font.masters) && Arc::ptr_eq(&f.info, &font.info) && f.axes.shares(&font.axes);
             if !self.font.as_ref().is_some_and(same) {
                 self.between.clear();
             }
@@ -133,10 +145,11 @@ impl Art {
             return;
         }
         let (mode, stamp) = (cell_mode(font, master, setting.dark), stamp(font, master));
-        let last = palette::read(font, Some(master)).map_or(0, |p| p.palettes().len().saturating_sub(1));
-        let before = self.weights.remove(master).filter(|w| w.mode == mode && w.stamp == stamp && w.letters.0.len() + w.alone.len() < MAX_KEPT);
+        let palette = palette_of(font, master, setting);
+        let same = |w: &Weight| w.mode == mode && w.stamp == stamp && w.palette == palette;
+        let before = self.weights.remove(master).filter(|w| same(w) && w.letters.0.len() + w.alone.len() < MAX_KEPT);
         let (letters, alone) = before.map(|w| (w.letters, w.alone)).unwrap_or_default();
-        self.weights.insert(master.to_string(), Weight { turn: self.turn, mode, stamp, palette: setting.palette.min(last), letters, alone });
+        self.weights.insert(master.to_string(), Weight { turn: self.turn, mode, stamp, palette, letters, alone });
     }
 
     /// Finds the color drawing of a letter at a weight.
@@ -184,9 +197,8 @@ impl Art {
                 let view = all.clone().or_else(|| session.location_color_view(location, std::slice::from_ref(name)).ok());
                 let art = view.and_then(|view| {
                     let master = view.masters.first()?.id.clone();
-                    let last = palette::read(&view, Some(&master)).map_or(0, |p| p.palettes().len().saturating_sub(1));
                     let text = swatch::text(setting.ink);
-                    let mut sources = Sources { assets, files: &mut self.files, text, palette: setting.palette.min(last) };
+                    let mut sources = Sources { assets, files: &mut self.files, text, palette: palette_of(&view, &master, setting) };
                     cell_color(&view, view.glyph(name)?, &Mode::Layers { master, kind: ColorLayerKind::FullColor }, &mut sources)
                 });
                 if let Some(glyph) = font.glyph(name) {

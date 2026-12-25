@@ -8,7 +8,6 @@ mod options;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use craft::behavior::CanvasView;
 use craft::ui::runtime::env::{Env, Label};
 use egui::{Align, Key, Layout, Order, Painter, PointerButton, Pos2, Rect, Ui, pos2, vec2};
 use glyphcraft_tools::Selection;
@@ -75,7 +74,6 @@ pub const DEF: ToolDef = ToolDef {
             lit: false,
             note: "annotationText",
             tried: None,
-            left: None,
             parts: None,
             pressed: None,
         })
@@ -126,23 +124,10 @@ struct Outline {
     note: &'static str,
     /// The letter and the weight between two drawings one tried to draw at.
     tried: Option<(Arc<str>, WeightKey)>,
-    /// How today's canvas was left in the last pass.
-    left: Option<Left>,
     /// The held letter in the last pass, and what was selected in it.
     parts: Option<(Spot, Selection)>,
     /// Where the button went down last on the paper.
     pressed: Option<Pos2>,
-}
-
-/// The view of today's canvas at the end of a pass, and what it was made from.
-struct Left {
-    held: Spot,
-    eye: Eye,
-    view: CanvasView,
-    /// What [`Eye::to_pixels`] gave for it.
-    off: f64,
-    /// Its hand or its zoom was on.
-    moves: bool,
 }
 
 /// The button that stands for a tool of today's canvas.
@@ -160,11 +145,6 @@ fn button_of(tool: &str) -> Option<&'static str> {
 /// Whether the weight one holds lies between two drawings and has none of its own.
 pub fn is_between(cx: &PlaceCx<'_>) -> bool {
     cx.view.weight().is_some_and(|weight| weight.drawn.is_none())
-}
-
-/// Whether today's canvas moves its view with the pointer now: while Space or Ctrl+Space is held.
-fn moves(cx: &mut PlaceCx<'_>) -> bool {
-    matches!(cx.old_window().tools.toolbox.active_id(), "hand" | "zoom")
 }
 
 /// Whether the held letter has a drawing at the weight one holds. A font may leave a letter out of a weight it draws; then
@@ -236,29 +216,6 @@ impl Outline {
         shows
     }
 
-    /// Takes over what the hand or the zoom of today's canvas did to its view: that arrives after the pass one dragged in.
-    fn take_view(&mut self, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
-        let Some(left) = self.left.take() else { return };
-        let same = canvas.held_spot() == Some(left.held) && canvas.eye == left.eye;
-        if !same || !(left.moves || moves(cx)) {
-            return;
-        }
-        let app = cx.old_window();
-        let (mut view, top) = (app.view.canvas, app.models.canvas.glyph.as_ref().map(|g| g.ascender));
-        if view.zoom == left.view.zoom && view.center == left.view.center {
-            return;
-        }
-        view.center.y += left.off;
-        let mut eye = canvas.eye;
-        if let (Some(top), Some((line, letter))) = (top, canvas.held()) {
-            eye.take_back(&view, line, letter, top);
-        }
-        let before = std::mem::replace(&mut canvas.eye, eye);
-        if view.zoom == left.view.zoom {
-            canvas.stop_at_the_end(&before);
-        }
-    }
-
     /// Whether the held letter is one of the font and too small to aim at.
     fn is_small(canvas: &Canvas) -> bool {
         canvas.held().is_some_and(|(line, letter)| letter.missing.is_none() && canvas.points(line) < AIM)
@@ -311,14 +268,31 @@ impl Outline {
         let desk = canvas.desk().shrink(gap::M);
         let x = (foot.x - room.x / 2.0).min(desk.right() - room.x).max(desk.left());
         let y = (foot.y + gap::S).min(desk.bottom() - room.y).max(desk.top());
-        let pressed = kit::part(ui, Rect::from_min_size(pos2(x, y), room), "draw here", Layout::left_to_right(Align::Center), |ui| {
-            kit::button(ui, &words, true, true).clicked()
-        });
+        let at = clear_of(Rect::from_min_size(pos2(x, y), room), &canvas.labelled, desk);
+        let pressed = kit::part(ui, at, "draw here", Layout::left_to_right(Align::Center), |ui| kit::button(ui, &words, true, true).clicked());
         if pressed {
             self.tried = None;
             canvas.layers.draw_between(ui, cx);
         }
     }
+}
+
+/// `rect` moved off `taken`, what stands over the canvas already: to the right of it, such as of Add Line under the last
+/// line, else, where `desk` has no room there, over it, such as over the label of the next line. In a paper too small for
+/// both it stays on it.
+pub(in crate::places::edit) fn clear_of(rect: Rect, taken: &[Rect], desk: Rect) -> Rect {
+    let mut at = rect;
+    // Each turn leaves one of them behind.
+    for _ in taken {
+        let Some(other) = taken.iter().find(|other| other.intersects(at)) else { break };
+        let right = other.right() + gap::S;
+        at = if right + at.width() <= desk.right() {
+            Rect::from_min_size(pos2(right, at.top()), at.size())
+        } else {
+            Rect::from_min_size(pos2(at.left(), (other.top() - gap::S - at.height()).max(desk.top())), at.size())
+        };
+    }
+    at
 }
 
 /// The letter whose black a press was on. The one whose room it was in counts too with `room` set, when it has nothing drawn,
@@ -363,7 +337,9 @@ impl Tool for Outline {
         self.show_for("", cx);
         self.draw.settle();
         (self.button, self.seen, self.ready, self.waits) = (None, None, false, 0);
-        (self.tried, self.left, self.parts, self.pressed) = (None, None, None, None);
+        (self.tried, self.parts, self.pressed) = (None, None, None);
+        // The marks on the letter this tool holds: another tool can hold another one.
+        cx.old_window().tools.cloud.beside.clear();
     }
 
     fn button(&self) -> Option<&'static str> {
@@ -383,7 +359,6 @@ impl Tool for Outline {
                 self.show_for(button, cx);
             }
         }
-        self.take_view(canvas, cx);
         self.follow_parts(ui, canvas, cx);
         self.ready = self.point(ui, canvas, cx);
     }
@@ -468,7 +443,6 @@ impl Tool for Outline {
             }
             ui.ctx().request_repaint();
         }
-        self.left = Some(Left { held, eye: canvas.eye, view: after, off, moves: moves(cx) });
         // Another letter of any text opens with a click ([`next_spot`], [`spot_at`]), while one selects or hints.
         let app = cx.old_window();
         if !(selects(app.view.tool) || app.view.tool == glyphcraft_tools::hint::ID) {

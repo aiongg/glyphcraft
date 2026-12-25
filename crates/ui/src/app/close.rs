@@ -8,7 +8,8 @@
 //! asked about before the window closes.
 //!
 //! What is typed and not in its document yet goes there first; when that can't be, a question about it comes before this one
-//! (`app/typed.rs`).
+//! (`app/typed.rs`). Before quitting it names the unsaved scripts too that a restart would lose, also when no document has
+//! changes.
 //!
 //! What the person fires in the window (a menu item, a shortcut) opens the question ([`fired`]). Run as commands,
 //! `app.quit` and `file.close` refuse unsaved work unless `discard` is true. `window.closePrompt` reports and answers
@@ -20,6 +21,7 @@ use glyphcraft_engine::Session;
 use glyphcraft_engine::file_access::Scope;
 use serde_json::{Value, json};
 
+use super::script_texts::Waiting;
 use super::{GlyphCraftApp, Msg};
 use crate::shell::commands::{Module, UiCommand};
 use crate::shell::params;
@@ -36,7 +38,7 @@ pub const COMMANDS: &[UiCommand] = &[
         label: "Quit GlyphCraft",
         menu: &["File"],
         shortcut: Some("Cmd+Q"),
-        params: "{discard?: bool} close the window and quit. Refused while a document or project has unsaved changes, unless discard is true, and while typed feature code can't go into its font: then a question about it opens (window.fileQuestion; proceed quits without it). In the window the menu item and Cmd+Q ask about each one instead (window.closePrompt)",
+        params: "{discard?: bool} close the window and quit. Refused while a document or project has unsaved changes, unless discard is true, and while typed feature code can't go into its font or there is no room to keep an unsaved script: then a question about it opens (window.fileQuestion; proceed quits without it). In the window the menu item and Cmd+Q ask about each one instead (window.closePrompt)",
     },
     UiCommand {
         id: "window.closePrompt",
@@ -81,7 +83,7 @@ struct Asking {
 }
 
 /// The question's state, kept by the app between frames.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct ClosePrompt {
     asking: Option<Asking>,
     /// Every document was answered, or `app.quit` was told to discard: the next close request goes through, unless
@@ -90,6 +92,8 @@ pub struct ClosePrompt {
     /// The documents answered Don't Save before quitting, or left unsaved by `app.quit` with `discard`, each at the
     /// revision it had: one that changed since is asked about again.
     discarded: Vec<(Item, u64)>,
+    /// The unsaved scripts the person quits without, as they were then.
+    without: Vec<Waiting>,
     /// The next answer comes from the question's own buttons, which this one pressed, and is carried out for them. Its Save
     /// may open the save picker. An answer from anywhere else never does: a picker would hold a control request until
     /// someone answers it.
@@ -147,6 +151,16 @@ impl ClosePrompt {
         std::mem::take(&mut self.close_window)
     }
 
+    /// The person quits without `scripts`, which a restart loses.
+    pub(super) fn leave(&mut self, scripts: Vec<Waiting>) {
+        self.without.extend(scripts);
+    }
+
+    /// The person does not quit: the next time every script a restart would lose is named.
+    pub(super) fn stay(&mut self) {
+        self.without.clear();
+    }
+
     /// The window stays open: the next close asks about every document with unsaved changes.
     fn keep_window(&mut self) {
         self.approved = false;
@@ -200,8 +214,8 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
 }
 
 /// A command the person fired from a menu item or shortcut: `app.quit` or `file.close` with unsaved work to ask
-/// about, or typed text that can't be kept, opens a question and returns true. Any other command, nothing unsaved or `discard: true` returns false
-/// and runs as given.
+/// about, typed text that can't be kept, or for Quit an unsaved script that can't, opens a question and returns true. Any other
+/// command, nothing unsaved or `discard: true` returns false and runs as given.
 pub fn fired(app: &mut GlyphCraftApp, command: &CommandRef) -> bool {
     if command.params.get("discard").and_then(Value::as_bool) == Some(true) {
         return false;
@@ -257,6 +271,14 @@ pub fn close_requested(app: &mut GlyphCraftApp) -> CloseDecision {
         start(app, Purpose::Quit, left);
     }
     CloseDecision::Hold
+}
+
+/// The unsaved scripts to ask about before quitting: a restart loses them, and the person did not say yet to go on without
+/// them as they are now.
+pub(super) fn scripts_to_ask(app: &GlyphCraftApp) -> Vec<Waiting> {
+    let mut lost = super::user_store::lost_scripts(app);
+    lost.retain(|script| !app.closing.without.contains(script));
+    lost
 }
 
 /// After every `drain`: a save the question started through the save picker, or that asked about data the format
@@ -366,7 +388,7 @@ fn show_first(app: &mut GlyphCraftApp) {
 }
 
 /// Makes the document `id` the active one.
-pub(super) fn activate(app: &mut GlyphCraftApp, id: u64) -> Result<(), String> {
+pub(crate) fn activate(app: &mut GlyphCraftApp, id: u64) -> Result<(), String> {
     if app.session.active().is_some_and(|d| d.id == id) {
         return Ok(());
     }
@@ -412,6 +434,7 @@ fn quit(app: &mut GlyphCraftApp) {
 fn cancel(app: &mut GlyphCraftApp) {
     app.closing.asking = None;
     app.closing.keep_window();
+    app.closing.stay();
 }
 
 fn answer(app: &mut GlyphCraftApp, answer: Answer, strict: bool) -> Result<(), String> {
@@ -695,6 +718,46 @@ mod tests {
         app.closing.from_window = Some(super::Scope::PERSON);
         answer(&mut app, "perhaps").unwrap_err();
         assert!(app.closing.from_window.is_none());
+    }
+
+    /// The unsaved scripts a restart would lose are named before quitting, in either window and also when no font has changes.
+    /// What is said of them holds for them as they are then.
+    #[test]
+    fn quitting_asks_about_the_scripts_there_is_no_room_to_keep() {
+        let old = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
+        assert!(!old.has_unsaved_changes());
+        for mut app in [old, crate::places::testing::window().app] {
+            let large = |letter: &str| letter.repeat(200 * 1024);
+            let console = &mut app.view.commands.console;
+            console.editor = large("a");
+            console.open_text(large("b"), Default::default()).unwrap();
+            // The text differs from the file it was opened from. It comes first, and leaves no room for the other one.
+            console.editor.push('b');
+            let asked = |app: &GlyphCraftApp| {
+                let question = crate::app::file_questions::state(app);
+                (question["open"].clone(), question["command"].clone(), question["scripts"].clone())
+            };
+            let first = (json!(true), json!("app.quit"), json!(["Untitled Script"]));
+            let say = |app: &mut GlyphCraftApp, answer: &str| {
+                app.run_now(Msg::Shell(CommandRef::with_params("window.fileQuestion", json!({ "answer": answer }))), false).unwrap();
+            };
+            for go_on in ["cancel", "proceed"] {
+                assert!(matches!(app.close_requested(), CloseDecision::Hold));
+                assert_eq!(asked(&app), first);
+                assert!(!app.closing.is_open(), "it comes before the question about the documents");
+                say(&mut app, go_on);
+                assert_eq!(asked(&app).0, json!(false));
+            }
+            while app.closing.is_open() {
+                answer(&mut app, "dontSave").unwrap();
+            }
+            assert!(app.closing.quitting() && matches!(app.close_requested(), CloseDecision::Close), "{}", app.status);
+
+            // The other one takes the room now.
+            app.view.commands.console.choose(&crate::app::script_texts::Which::Loose(1), Default::default()).unwrap();
+            assert!(matches!(app.close_requested(), CloseDecision::Hold));
+            assert_eq!(asked(&app).2, json!(["Untitled Script 2"]));
+        }
     }
 
     /// `app.quit` refuses unsaved work unless told to discard it; File › Close fired on a modified document asks.

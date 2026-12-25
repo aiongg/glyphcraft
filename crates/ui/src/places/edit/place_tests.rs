@@ -2,6 +2,7 @@
 //! which two things happen at once.
 #![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
 
+use glyphcraft_model::PerAxis;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -498,7 +499,7 @@ fn a_line_from_a_file_goes_along_with_its_master() {
     let _ = std::fs::remove_dir_all(&dir);
     assert_eq!(lines(&t), PLACES);
     let moved = |font: &mut glyphcraft_model::Font| {
-        Arc::make_mut(&mut font.masters)[3].location = vec![800.0, 6.0];
+        Arc::make_mut(&mut font.masters)[3].location = PerAxis::as_read(vec![800.0, 6.0]);
         Ok(())
     };
     t.app.session.edit("a master goes elsewhere", moved).unwrap();

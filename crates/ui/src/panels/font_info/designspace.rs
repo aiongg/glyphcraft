@@ -48,7 +48,7 @@ craft::ui::words! {
         table: "glyphcraftDesignspace.table" = "Masters and instances";
         name: "glyphcraftDesignspace.name" = "Name";
         external: "glyphcraftDesignspace.external" = "External";
-        more: count "glyphcraftDesignspace.more" = "{n} more problems" | "{n} more problems";
+        more: count "glyphcraftDesignspace.more" = "{n} more problem" | "{n} more problems";
         none: "glyphcraftDesignspace.none" = "The font has no master.";
     }
 }
@@ -403,7 +403,7 @@ mod tests {
         app.drain();
         assert!(app.status.is_empty(), "{}", app.status);
         assert_eq!(app.session.doc().unwrap().history.undo.len(), steps + 1);
-        assert_eq!(app.session.font().unwrap().masters[1].location, [700.0, 80.0]);
+        assert_eq!(*app.session.font().unwrap().masters[1].location.in_order(&app.session.font().unwrap().axes), [700.0, 80.0]);
         assert!(place(PointKind::Virtual(0), &to).is_none());
     }
 
@@ -418,7 +418,14 @@ mod tests {
         let m = model(&app);
         assert!(m.problems.iter().any(|p| p.code == "masters-share-location" && p.message.contains("Black")), "{:?}", m.problems);
         assert_eq!(m.points.iter().filter(|p| p.problem).count(), 2);
-        let copy = app.session.font().unwrap().masters.iter().rposition(|m| m.location == [900.0, 100.0]).unwrap();
+        let copy = app
+            .session
+            .font()
+            .unwrap()
+            .masters
+            .iter()
+            .rposition(|m| *m.location.in_order(&app.session.font().unwrap().axes) == [900.0, 100.0])
+            .unwrap();
         app.run_now(Msg::run("font.master.setAxisLocation", json!({"masters": [copy], "location": [900, 60]})), false).unwrap();
         app.drain();
         assert!(!shared(&app), "{:?}", model(&app).problems);

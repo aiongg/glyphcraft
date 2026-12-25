@@ -455,3 +455,44 @@ fn a_refused_list_value_stays_in_its_cell() {
     shell(&mut app, "fontView.setSelection", json!({"glyphs": ["C"]}));
     assert_eq!(app.models.font_view.draft, None);
 }
+
+/// A cell's outline goes by every glyph it is drawn from, however deep.
+#[test]
+fn an_edit_at_the_end_of_a_long_chain_of_components_redraws_the_cell() {
+    use glyphcraft_engine::model::{Component, Shape};
+
+    let mut app = app();
+    let chain = ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L"];
+    let link = |font: &mut glyphcraft_engine::model::Font| {
+        for pair in chain.windows(2) {
+            if let [host, part] = pair
+                && let Ok(mut glyph) = font.glyph_mut(host)
+            {
+                for layer in &mut glyph.layers {
+                    layer.shapes = vec![Shape::Component(Component::new(*part, 0.0, 0.0))];
+                }
+            }
+        }
+        Ok(())
+    };
+    app.session.edit("chain", link).unwrap();
+    app.drain();
+    let reach = |app: &GlyphCraftApp| app.models.font_view.rows.iter().find(|r| r.name == "A").map(|r| r.reach);
+    let before = reach(&app);
+    app.session.execute("path.addRectangle", &json!({"glyph": "L", "x": 0, "y": 0, "width": 100, "height": 900})).unwrap();
+    app.drain();
+    assert_ne!(reach(&app), before);
+}
+
+/// The rows of View › Font View Strike carry the magnification that is shown, also when only that changed.
+#[test]
+fn the_strike_rows_follow_the_magnification() {
+    let mut app = app();
+    app.session.execute("bitmap.setStrikes", &json!({"add": [{"ppem": 12}]})).unwrap();
+    for magnification in [1, 4] {
+        shell(&mut app, "view.setFontViewStrike", json!({"strike": {"ppem": 12}, "magnification": magnification}));
+        crate::app::menus_dynamic::refresh(&mut app);
+        let menu = format!("{:?}", *app.catalog.menu);
+        assert!(menu.contains(&format!("\"magnification\": Number({magnification})")), "{magnification}");
+    }
+}

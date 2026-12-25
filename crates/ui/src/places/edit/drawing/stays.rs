@@ -8,6 +8,7 @@ use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::{Env, WordSet as _};
 use egui::{Area, Frame, Key, Margin, Order, Pos2, Rect, Ui, vec2};
 use glyphcraft_engine::components::align::{Standing, standing};
+use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::{Font, Glyph, Layer, Shape};
 use glyphcraft_tools::{Item, Key as ToolKey};
 use serde_json::json;
@@ -40,11 +41,11 @@ fn only(app: &GlyphCraftApp) -> Option<usize> {
 }
 
 /// What keeps the unlocked component `shape` of `layer` where it is: the name of an anchor, or that it is alone.
-fn keeper(font: &Font, glyph: &Glyph, layer: &Layer, shape: usize) -> Option<Option<String>> {
+fn keeper(font: &Font, data: &GlyphData, glyph: &Glyph, layer: &Layer, shape: usize) -> Option<Option<String>> {
     if !matches!(layer.shapes.get(shape), Some(Shape::Component(part)) if !part.info.locked) {
         return None;
     }
-    match standing(font, glyph, layer).ok()?.into_iter().find(|(i, _)| *i == shape)?.1 {
+    match standing(font, data, glyph, layer).ok()?.into_iter().find(|(i, _)| *i == shape)?.1 {
         Standing::Held(name) => Some(Some(name)),
         Standing::Alone => Some(None),
         Standing::Beside => None,
@@ -71,7 +72,8 @@ impl Draw {
         if glyph.info.locked {
             return;
         }
-        let Some(by) = keeper(font, glyph, layer, shape) else { return };
+        let Ok(data) = app.session.glyph_data() else { return };
+        let Some(by) = keeper(font, &data, glyph, layer, shape) else { return };
         let camera = app.models.canvas.glyph.as_ref().map(|g| Camera::new(app.view.canvas, g.ascender));
         let part = if let Some(Shape::Component(part)) = layer.shapes.get(shape) { font.component_outline(part, &layer.master).ok() } else { None };
         let corner = part.filter(|p| !p.elements().is_empty()).zip(camera).map(|(outline, camera)| {
@@ -96,7 +98,8 @@ impl Draw {
         if glyph.info.locked {
             return;
         }
-        self.stays = keeper(font, glyph, layer, shape).map(|by| Stays { letter, layer: layer.id.clone(), shape, by, at });
+        let Ok(data) = app.session.glyph_data() else { return };
+        self.stays = keeper(font, &data, glyph, layer, shape).map(|by| Stays { letter, layer: layer.id.clone(), shape, by, at });
     }
 
     /// Shows why a part did not move until something else is held or pressed. Returns whether the pointer is on it.

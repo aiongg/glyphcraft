@@ -14,8 +14,8 @@
 //!
 //! Nothing runs until the confirm button; Cancel changes nothing. File fields take a typed path or Choose….
 
-use glyphcraft_engine::Session;
 use glyphcraft_engine::cmd::features_io::{MissingGlyph, missing_in_import};
+use glyphcraft_engine::{Session, doc_ref};
 use serde_json::{Map, Value, json};
 
 use super::export::master_field;
@@ -108,14 +108,14 @@ fn file_fields(session: &Session) -> Vec<Field> {
     ]
 }
 
-/// The other open documents as a pop-up: the value is the document's index, empty for a file.
+/// The other open documents as a pop-up: the value is the document's reference, empty for a file.
 fn document_field(session: &Session) -> Field {
     let active = session.doc().map(|d| d.id).ok();
     let mut choices = vec![String::new()];
     let mut labels = vec!["The file below".to_string()];
-    for (i, d) in session.documents().iter().enumerate().filter(|(_, d)| Some(d.id) != active).take(MAX_CHOICES.saturating_sub(1)) {
-        choices.push(i.to_string());
-        labels.push(d.title.clone());
+    for (reference, label) in doc_ref::choices(session, |d| Some(d.id) != active).into_iter().take(MAX_CHOICES.saturating_sub(1)) {
+        choices.push(reference);
+        labels.push(label);
     }
     Field {
         key: "sourceDocument".into(),
@@ -206,9 +206,9 @@ fn given_scope(given: &Map<String, Value>, out: &mut Map<String, Value>) {
 
 fn font_params(values: &Map<String, Value>) -> Map<String, Value> {
     let mut out = Map::new();
-    match values.get("sourceDocument").and_then(Value::as_str).and_then(|i| i.parse::<u64>().ok()) {
-        Some(i) => {
-            out.insert("sourceDocument".into(), json!(i));
+    match values.get("sourceDocument").and_then(Value::as_str).filter(|font| !font.is_empty()) {
+        Some(font) => {
+            out.insert("sourceDocument".into(), json!(font));
         }
         None => text_param(values, "file", &mut out),
     }
@@ -221,13 +221,6 @@ fn font_params(values: &Map<String, Value>) -> Map<String, Value> {
 
 fn font_given(_: &Session, given: &Map<String, Value>) -> Result<Map<String, Value>, String> {
     let mut out = given.clone();
-    match given.get("sourceDocument") {
-        Some(Value::Number(n)) => {
-            out.insert("sourceDocument".into(), json!(n.to_string()));
-        }
-        Some(Value::String(_)) | None => {}
-        Some(_) => return Err("`sourceDocument` must be the index of an open document".into()),
-    }
     if let Some(v) = out.remove("importKerning") {
         out.insert("kerningValues".into(), v);
     }

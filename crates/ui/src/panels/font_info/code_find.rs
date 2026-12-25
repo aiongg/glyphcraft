@@ -39,7 +39,7 @@ craft::ui::words! {
         all_entries: "glyphcraftFeatureFind.allEntries" = "All Entries";
         close: "glyphcraftFeatureFind.close" = "Close Find";
         no_matches: "glyphcraftFeatureFind.noMatches" = "No matches";
-        matches: count "glyphcraftFeatureFind.matches" = "{n} matches" | "{n} matches";
+        matches: count "glyphcraftFeatureFind.matches" = "{n} match" | "{n} matches";
         /// When the search stopped at its limit.
         more_matches: template "glyphcraftFeatureFind.moreMatches" = "{n}+ matches";
         /// The matches in all entries, then those in the shown one.

@@ -19,6 +19,7 @@ use glyphcraft_components::default_anchors::font_anchors;
 use glyphcraft_components::own_names::OwnNames;
 use glyphcraft_components::{MAX_ANCHOR_NAME_LEN, MAX_LAYER_ANCHORS};
 use glyphcraft_geom::{Affine, Point, Vec2, round_to_grid};
+use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::{Anchor, Font, Layer, LayerSide, MAX_COORDINATE, Shape, shown_metrics};
 use serde_json::{Value, json};
 
@@ -83,10 +84,10 @@ pub fn specs() -> Vec<CommandSpec> {
         .targets(ONE_ANCHOR),
         cmd!(
             "anchor.remove",
-            "Remove",
+            "Delete",
             [],
             None,
-            "{glyph: name, layer?: id, side?: \"foreground\" | \"background\", anchors: [names]} remove the named anchors from the layer. A locked anchor or glyph refuses it → {removed: count, selection: {glyph, layer}}",
+            "{glyph: name, layer?: id, side?: \"foreground\" | \"background\", anchors: [names]} delete the named anchors of the layer. A locked anchor or glyph refuses it → {removed: count, selection: {glyph, layer}}",
             has_doc,
             remove
         )
@@ -116,7 +117,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Reset Anchors",
             ["Glyph"],
             Some("Cmd+Shift+U"),
-            "{glyph?: name, glyphs?: [names] (one of the two), layer?: id (default: the first master's layer), layers?: [ids]} remove every anchor of each glyph's layer except the locked ones and add the default anchors the layer then lacks in their default places, as glyph.setAnchors places them on an empty layer. Locked glyphs and glyphs without the layer are skipped and listed → {glyphs: [names changed], added: count, removed: count, skipped: [{glyph, layer?, reason}]}",
+            "{glyph?: name, glyphs?: [names] (one of the two), layer?: id (default: the first master's layer), layers?: [ids]} delete every anchor of each glyph's layer except the locked ones and add the default anchors the layer then lacks in their default places, as glyph.setAnchors places them on an empty layer. Locked glyphs and glyphs without the layer are skipped and listed → {glyphs: [names changed], added: count, removed: count, skipped: [{glyph, layer?, reason}]}",
             has_doc,
             reset_anchors
         )
@@ -353,7 +354,7 @@ fn remove(s: &mut Session, v: &Value) -> Result<Value> {
         return Err(p.bad("`anchors` is required and must name at least one anchor"));
     }
     if !(t.points.is_empty() && t.segments.is_empty() && t.shapes.is_empty() && t.guides.is_empty() && t.annotations.is_empty()) {
-        return Err(p.bad("removes anchors only: give `anchors` and no other target list"));
+        return Err(p.bad("deletes anchors only: give `anchors` and no other target list"));
     }
     let font = s.font()?;
     let r = t.resolve(font)?;
@@ -361,7 +362,7 @@ fn remove(s: &mut Session, v: &Value) -> Result<Value> {
         return Err(locked_anchor(&p, &a.name));
     }
     t.layer = Some(r.layer.id.clone());
-    let removed = s.edit("Remove Anchors", |font| {
+    let removed = s.edit("Delete Anchors", |font| {
         t.edit_layer(font, |l| {
             let anchors = l.parts_mut(t.side).anchors;
             let before = anchors.len();
@@ -475,15 +476,15 @@ fn default_anchors(s: &mut Session, p: &Params, label: &str, reset: bool, all_ma
 /// Path › Align Selection when the selection is one anchor with one or two points (the anchor
 /// goes above the point, or between the two, along the italic angle) or one component with one
 /// node (the component's origin point goes onto the node). `None` for any other selection.
-pub(super) fn align_special(font: &mut Font, p: &Params, t: &Targets) -> Result<Option<Value>> {
+pub(super) fn align_special(font: &mut Font, data: &GlyphData, p: &Params, t: &Targets) -> Result<Option<Value>> {
     if !(t.segments.is_empty() && t.guides.is_empty() && t.annotations.is_empty()) {
         return Ok(None);
     }
     match (t.anchors.as_slice(), t.shapes.as_slice(), t.points.len()) {
-        ([anchor], [], 1 | 2) => align_anchor(font, p, t, anchor).map(Some),
+        ([anchor], [], 1 | 2) => align_anchor(font, data, p, t, anchor).map(Some),
         ([], [shape], 1) => {
             let is_component = matches!(t.resolve(font)?.parts.shapes.get(*shape), Some(Shape::Component(_)));
-            if is_component { align_component(font, p, t, *shape).map(Some) } else { Ok(None) }
+            if is_component { align_component(font, data, p, t, *shape).map(Some) } else { Ok(None) }
         }
         _ => Ok(None),
     }
@@ -491,7 +492,7 @@ pub(super) fn align_special(font: &mut Font, p: &Params, t: &Targets) -> Result<
 
 /// The anchor moves horizontally onto the line through the point (or the two points' midpoint)
 /// at the master's italic angle; the points stay.
-fn align_anchor(font: &mut Font, p: &Params, t: &Targets, name: &str) -> Result<Value> {
+fn align_anchor(font: &mut Font, data: &GlyphData, p: &Params, t: &Targets, name: &str) -> Result<Value> {
     let step = grid(font);
     let r = t.resolve(font)?;
     let (_, a) = r.parts.anchor(name).ok_or_else(|| p.bad(format!("`anchors`: the layer has no anchor `{name}`")))?;
@@ -501,7 +502,7 @@ fn align_anchor(font: &mut Font, p: &Params, t: &Targets, name: &str) -> Result<
     let points: Vec<Point> = t.points.iter().filter_map(|(s, n)| r.parts.node(*s, *n).map(|n| n.point())).collect();
     let count = points.len().max(1) as f64;
     let mid = points.iter().fold(Point::ZERO, |sum, q| sum + q.to_vec2() / count);
-    let angle = shown_metrics::glyph_italic_angle(font, r.master, Some(r.glyph), None).unwrap_or(0.0);
+    let angle = shown_metrics::glyph_italic_angle(font, r.master, Some(r.glyph), Some(data)).unwrap_or(0.0);
     let lean = if angle.is_finite() && angle.abs() < MAX_ITALIC_ANGLE { angle.to_radians().tan() } else { 0.0 };
     let x = round_to_grid(mid.x + (a.y - mid.y) * lean, step);
     if !in_range(x) {
@@ -520,7 +521,7 @@ fn align_anchor(font: &mut Font, p: &Params, t: &Targets, name: &str) -> Result<
 }
 
 /// The component at `shape` moves so its origin point lands on the selected node; the node stays.
-fn align_component(font: &mut Font, p: &Params, t: &Targets, shape: usize) -> Result<Value> {
+fn align_component(font: &mut Font, data: &GlyphData, p: &Params, t: &Targets, shape: usize) -> Result<Value> {
     let step = grid(font);
     let r = t.resolve(font)?;
     let Some(Shape::Component(c)) = r.parts.shapes.get(shape) else {
@@ -534,13 +535,13 @@ fn align_component(font: &mut Font, p: &Params, t: &Targets, shape: usize) -> Re
     if c.info.locked {
         return Err(p.bad(format!("component {shape} is locked: unlock it to move it")));
     }
-    if t.side == LayerSide::Foreground && glyphcraft_components::align::component_alignment(font, r.layer, shape).is_some() {
+    if t.side == LayerSide::Foreground && glyphcraft_components::align::component_alignment(font, data, r.layer, shape).is_some() {
         return Err(p.bad(format!("component {shape} is placed by automatic alignment: turn alignment off for it to move it")));
     }
     let pinned = font.glyph(&c.glyph).and_then(|g| c.pinned_layer(g));
     let master = pinned.map_or(r.layer.master.as_str(), |l| l.master.as_str());
     let base = pinned.or_else(|| font.glyph(&c.glyph).and_then(|g| g.layer(master)));
-    let origin = c.affine() * component_origin(font, &c.glyph, base, master);
+    let origin = c.affine() * component_origin(font, data, &c.glyph, base, master);
     let to = node.point();
     let d: Vec2 = to - origin;
     if !(d.x.is_finite() && d.y.is_finite()) {
@@ -559,14 +560,14 @@ fn align_component(font: &mut Font, p: &Params, t: &Targets, shape: usize) -> Re
 /// x = 0. On a slanted master the left sidebearing line leans at the italic angle from the
 /// baseline at x = 0, and the origin point is on the baseline below where that line reaches half
 /// the x-height, as Align Selection slants anchors.
-fn component_origin(font: &Font, glyph: &str, base: Option<&Layer>, master: &str) -> Point {
+fn component_origin(font: &Font, data: &GlyphData, glyph: &str, base: Option<&Layer>, master: &str) -> Point {
     let anchor = base.and_then(|l| l.anchors.iter().rfind(|a| a.name == ORIGIN_ANCHOR)).filter(|a| in_range(a.x) && in_range(a.y));
     if let Some(a) = anchor {
         return Point::new(a.x, a.y);
     }
     let Ok(m) = font.master(master) else { return Point::ZERO };
     let metrics = master_metrics(font, m);
-    let angle = shown_metrics::glyph_italic_angle(font, m, font.glyph(glyph).map(|g| &**g), None).unwrap_or(0.0);
+    let angle = shown_metrics::glyph_italic_angle(font, m, font.glyph(glyph).map(|g| &**g), Some(data)).unwrap_or(0.0);
     if !(angle.is_finite() && angle.abs() < MAX_ITALIC_ANGLE && metrics.x_height.is_finite()) {
         return Point::ZERO;
     }

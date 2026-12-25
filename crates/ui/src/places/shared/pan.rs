@@ -1,7 +1,7 @@
 //! Moving and zooming the letters on the paper by hand, the same in every place that shows them large.
 //!
-//! A place works out where its letters usually stand. [`Pan::read`] takes the wheel, the trackpad, a drag with Space, the
-//! hand or the middle button and the commands of the View menu, and [`Pan::place`] says where the letters stand after
+//! A place works out where its letters usually stand. [`Pan::read`] takes the wheel, the trackpad and a drag with Space, the
+//! hand or the middle button, [`Pan::go`] the commands of the View menu, and [`Pan::place`] says where the letters stand after
 //! them. All that hangs on the [`Stage`] follows: numbers, bands, handles and what a press hits.
 //!
 //! Edit has an eye of its own (`edit::eye`), and the canvas of the family under its drawing tools.
@@ -20,8 +20,8 @@ const KEEP: f32 = 48.0;
 /// The part of a list that Page Up and Page Down go on by.
 const PAGE: f32 = 0.9;
 
-/// What a command of the View menu asks.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// What a view command asks.
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Move {
     In,
     Out,
@@ -31,16 +31,73 @@ pub enum Move {
     All,
     /// One font unit in a point.
     Actual,
+    /// A view given in numbers, for the letter open on the canvas of Edit.
+    To(Aim),
+}
+
+/// A view in numbers: places are points of the edited letter in its font units, `y` up.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Aim {
+    /// So many points for a font unit, with `center` in the middle of the paper when it is given.
+    Zoom { zoom: f64, center: Option<[f64; 2]> },
+    /// The rectangle `[x, y, width, height]` fills the paper.
+    Rect([f64; 4]),
+    /// What is given of the place stands in the middle of the paper; then all moves by so many points, right and down.
+    Scroll { x: Option<f64>, y: Option<f64>, by: [f64; 2] },
+}
+
+/// Why a place did not carry out a view command.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Off {
+    /// It has no view for this command.
+    NoView,
+    /// The command is about a letter or a line, and none is there.
+    NoLetter,
+    /// The command is about another letter than the one that is open.
+    OtherLetter,
+    /// Something lies over the whole canvas.
+    Covered,
+    /// So many commands wait already for a letter that is on its way.
+    Full(usize),
+}
+
+impl std::fmt::Display for Off {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Off::NoView => f.write_str("Edit does not show"),
+            Off::NoLetter => f.write_str("no glyph is open on the canvas of Edit"),
+            Off::OtherLetter => f.write_str("Edit did not open the glyph this is about"),
+            Off::Covered => f.write_str("the large view of the kerning groups covers the canvas of Edit"),
+            Off::Full(many) => write!(f, "{many} view commands wait already for the glyph that is being opened"),
+        }
+    }
+}
+
+impl Aim {
+    /// Whether it names a place in the letter.
+    pub fn names_place(self) -> bool {
+        !matches!(self, Aim::Zoom { center: None, .. } | Aim::Scroll { x: None, y: None, .. })
+    }
+
+    /// Whether nothing of the view before is left in it.
+    pub fn is_whole(self) -> bool {
+        matches!(self, Aim::Zoom { center: Some(_), .. } | Aim::Rect(_))
+    }
 }
 
 impl Move {
+    /// Whether it names a place in the letter that is open.
+    pub fn names_place(self) -> bool {
+        matches!(self, Move::To(aim) if aim.names_place())
+    }
+
     /// The factor of one step in or out; `None` for the others.
     pub fn factor(self) -> Option<f32> {
         let step = crate::shell::view::ZOOM_STEP as f32;
         match self {
             Move::In => Some(step),
             Move::Out => Some(1.0 / step),
-            Move::Back | Move::All | Move::Actual => None,
+            Move::Back | Move::All | Move::Actual | Move::To(_) => None,
         }
     }
 }
@@ -48,7 +105,6 @@ impl Move {
 /// The sizes of the letters in a place, as its slider has them.
 pub struct Sizes {
     pub range: RangeInclusive<f32>,
-    pub usual: f32,
     /// The size at which a font unit takes a point.
     pub actual: f32,
 }
@@ -97,6 +153,17 @@ struct Drag {
     off: Vec2,
 }
 
+/// What a command of the View menu goes by: letters in cells as they last stood on the paper.
+#[derive(Clone, Copy)]
+struct Seen {
+    /// The point a zoom keeps in place: under the pointer, or the middle of the paper.
+    at: Pos2,
+    /// That point from the middle of its cell.
+    kept: Vec2,
+    /// [`Sizes::actual`].
+    actual: f32,
+}
+
 /// The view of one place.
 #[derive(Default)]
 pub struct Pan {
@@ -113,7 +180,7 @@ pub struct Pan {
     busy: bool,
     /// The scroll under way began with Alt, and zooms to its end.
     alt: bool,
-    asked: Option<Move>,
+    seen: Option<Seen>,
     /// The point a zoom of this pass keeps in place.
     at: Option<Pos2>,
     shown: Option<Shown>,
@@ -174,9 +241,44 @@ impl Pan {
         self.busy
     }
 
-    /// Takes a command of the View menu, for the next [`Pan::read`].
-    pub fn ask(&mut self, what: Move) {
-        self.asked = Some(what);
+    /// Carries out a command of the View menu for letters in cells ([`Pan::place_cells`]), at once: about the pointer, or the
+    /// middle of the paper without it. A zoom changes `size`. One to the actual size does nothing before the letters stood on
+    /// the paper.
+    pub fn go(&mut self, what: Move, size: &mut f32, range: &RangeInclusive<f32>, usual: f32) {
+        let by = match what {
+            Move::Back | Move::All => {
+                self.back();
+                *size = usual;
+                return;
+            }
+            Move::Actual => self.seen.map(|seen| seen.actual / *size),
+            Move::In | Move::Out => what.factor(),
+            // Only Edit has a letter open that the numbers are of.
+            Move::To(_) => None,
+        };
+        let Some(by) = by.filter(|by| by.is_finite() && *by > 0.0) else { return };
+        let (was, off) = (*size, self.off);
+        self.zoom(size, by, range);
+        if *size != was && was > 0.0 {
+            let kept = self.seen.map_or(Vec2::ZERO, |seen| seen.kept);
+            self.off = kept + (off - kept) * (*size / was);
+            // A drag under way goes on from there.
+            if let Some(drag) = &mut self.drag {
+                drag.off += self.off - off;
+            }
+        }
+    }
+
+    /// Makes `size` so many times as large, within `range`. A size that is outside already goes no further out.
+    fn zoom(&mut self, size: &mut f32, by: f32, range: &RangeInclusive<f32>) {
+        self.take(size);
+        *size = (*size * by).clamp(range.start().min(*size), range.end().max(*size));
+    }
+
+    /// Other letters come up, in the usual view.
+    pub fn begin(&mut self) {
+        self.back();
+        self.seen = None;
     }
 
     /// H takes the hand up and puts it down, Escape puts it down. `true` when the key was for the hand.
@@ -270,31 +372,15 @@ impl Pan {
                 self.off += scroll;
             }
         }
-        if let Some(asked) = self.asked.take() {
-            // Without the pointer on the paper the letters grow where they stand.
-            let line = self.shown.map_or(canvas.rect.center().y, |s| s.mark.y + self.off.y);
-            let at = here.unwrap_or(pos2(canvas.rect.center().x, line));
-            match asked {
-                Move::Back | Move::All => {
-                    self.back();
-                    *size = sizes.usual;
-                    by = None;
-                }
-                Move::Actual => {
-                    self.take(size);
-                    by = Some((at, sizes.actual / *size));
-                }
-                Move::In | Move::Out => by = asked.factor().map(|f| (at, f)),
-            }
-        }
         if let Some((at, by)) = by.filter(|(_, by)| by.is_finite() && *by > 0.0) {
-            self.take(size);
-            let new = (*size * by).clamp(sizes.range.start().min(*size), sizes.range.end().max(*size));
-            if new != *size {
-                *size = new;
+            let was = *size;
+            self.zoom(size, by, &sizes.range);
+            if *size != was {
                 self.at = Some(at);
             }
         }
+        // Without the pointer on the paper the letters grow where they stand.
+        self.seen = Some(Seen { at: here.unwrap_or(canvas.rect.center()), kept: Vec2::ZERO, actual: sizes.actual });
     }
 
     /// Where the letters of `scene` stand on `paper`. A view the person moved stays: through edits, another weight and
@@ -346,6 +432,9 @@ impl Pan {
     /// the pointer's place in its cell. `middle` gives the middle of the cell at a point; `room` is a cell and `all` what
     /// stands in it at the usual size, both from its middle.
     pub fn place_cells(&mut self, (was, zoom): (f32, f32), room: Rect, all: Rect, middle: impl Fn(Pos2) -> Option<Pos2>) {
+        if let Some(seen) = &mut self.seen {
+            seen.kept = middle(seen.at).map_or(Vec2::ZERO, |middle| seen.at - middle);
+        }
         if !self.moved {
             self.off = Vec2::ZERO;
             return;
@@ -434,5 +523,29 @@ mod tests {
         let after = pan.in_cell(usual, middle, 2.0);
         let there = |s: &Stage| ((at - s.origin) / s.scale).round();
         assert_eq!((there(&before), after.scale), (there(&after), 0.8));
+    }
+
+    /// Of two commands in one pass the second goes on from the first, also while the view is dragged.
+    #[test]
+    fn a_command_zooms_at_once_about_the_point_the_last_pass_had() {
+        let (mut pan, middle, at) = (moved(vec2(10.0, 0.0)), pos2(200.0, 300.0), pos2(260.0, 250.0));
+        let (room, all) = (Rect::from_center_size(Pos2::ZERO, vec2(400.0, 600.0)), Rect::from_center_size(Pos2::ZERO, vec2(200.0, 300.0)));
+        let usual = Stage { origin: pos2(120.0, 400.0), scale: 0.4 };
+        let (mut size, range) = (1.0, 0.25..=20.0);
+        pan.go(Move::Actual, &mut size, &range, 1.0);
+        assert_eq!(size, 1.0, "nothing was measured yet");
+        pan.seen = Some(Seen { at, kept: Vec2::ZERO, actual: 2.5 });
+        pan.place_cells((1.0, 1.0), room, all, |_| Some(middle));
+        pan.drag = Some(Drag { button: PointerButton::Primary, from: at, off: pan.off });
+        let there = |s: &Stage| ((at - s.origin) / s.scale).round();
+        let before = there(&pan.in_cell(usual, middle, 1.0));
+        for (what, then) in [(Move::In, Move::In.factor().unwrap()), (Move::Actual, 2.5)] {
+            pan.go(what, &mut size, &range, 1.0);
+            assert!((size - then).abs() < 0.001, "{what:?}: {size}");
+            assert_eq!(there(&pan.in_cell(usual, middle, size)), before, "{what:?}");
+            assert_eq!(pan.drag.map(|drag| drag.off), Some(pan.off), "{what:?}");
+        }
+        pan.go(Move::Back, &mut size, &range, 1.0);
+        assert_eq!((size, pan.moved, pan.off), (1.0, false, Vec2::ZERO));
     }
 }

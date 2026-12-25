@@ -78,7 +78,7 @@ pub(super) const CHECKS: &[CheckSpec] = &[
     CheckSpec {
         id: "check.variations.pathCount",
         label: "Path count differs between masters",
-        description: "A glyph has a different number of paths in a master than in its neighbour toward the default master.",
+        description: "A glyph has a different number of paths in a master than in its neighbor toward the default master.",
         codes: &["path-count"],
         run: Runner::Source(compat::path_count),
         ..BASE

@@ -23,17 +23,18 @@ pub fn shared<T: PartialEq>(mut values: impl Iterator<Item = T>) -> Option<T> {
 
 /// The names of the TT zones that apply to `glyph` (Snap instructions use them in the vertical direction only).
 pub fn zone_names_for(font: &Font, settings: &HintSettings, glyph: &str) -> Vec<String> {
-    settings.tt_zones_for(font, glyph).into_iter().filter_map(|i| settings.tt_zones.get(i)).map(|z| z.name.clone()).collect()
+    let names = settings.zone_references();
+    settings.tt_zones_for(font, glyph).into_iter().filter_map(|i| names.get(i).cloned()).collect()
 }
 
 /// The name of TT zone `index`, or its 1-based number when the settings have none there.
 pub fn zone_name(settings: Option<&HintSettings>, index: usize) -> String {
-    settings.and_then(|s| s.tt_zones.get(index)).map_or_else(|| format!("{}", index + 1), |z| z.name.clone())
+    settings.and_then(|s| s.zone_reference(index)).unwrap_or_else(|| format!("{}", index + 1))
 }
 
 /// The name of TT stem `index`, or its 1-based number when the settings have none there.
 pub fn stem_name(settings: Option<&HintSettings>, index: usize) -> String {
-    settings.and_then(|s| s.tt_stems.get(index)).map_or_else(|| format!("{}", index + 1), |z| z.name.clone())
+    settings.and_then(|s| s.stem_reference(index)).unwrap_or_else(|| format!("{}", index + 1))
 }
 
 /// The zone choice of a Snap instruction.

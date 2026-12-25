@@ -35,7 +35,7 @@ craft::ui::words! {
         one_handle: "glyphcraftToolKeys.oneHandle" = "One handle";
         handle_length: "glyphcraftToolKeys.handleLength" = "Handle length";
         move_node: "glyphcraftToolKeys.moveNode" = "Move the node";
-        last_node: "glyphcraftToolKeys.lastNode" = "Remove the last node";
+        last_node: "glyphcraftToolKeys.lastNode" = "Delete the last node";
         end_path: "glyphcraftToolKeys.endPath" = "End the path";
         corner: "glyphcraftToolKeys.corner" = "Corner";
         loose: "glyphcraftToolKeys.loose" = "Loose curve";
@@ -52,7 +52,7 @@ craft::ui::words! {
         every_master: "glyphcraftToolKeys.everyMaster" = "Every master";
         straight: "glyphcraftToolKeys.straight" = "Horizontal or vertical";
         select: "glyphcraftToolKeys.select" = "Select";
-        remove_line: "glyphcraftToolKeys.removeLine" = "Remove the line";
+        remove_line: "glyphcraftToolKeys.removeLine" = "Delete the line";
         away: "glyphcraftToolKeys.away" = "Zoom out";
         /// The hand does it, not a key.
         drag: "glyphcraftToolKeys.drag" = "Drag";
@@ -101,9 +101,9 @@ craft::ui::words! {
         other_side: "glyphcraftScreenKeys.otherSide" = "Other side";
         next_glyph: "glyphcraftScreenKeys.nextGlyph" = "Next glyph";
         every_master: "glyphcraftScreenKeys.everyMaster" = "Every master";
-        next_row: "glyphcraftScreenKeys.nextRow" = "Next master or style";
+        next_row: "glyphcraftScreenKeys.nextRow" = "Next master or instance";
         master_or_glyph: "glyphcraftScreenKeys.masterOrGlyph" = "Next master or glyph";
-        next_repair: "glyphcraftScreenKeys.nextRepair" = "Next to repair";
+        next_repair: "glyphcraftScreenKeys.nextRepair" = "Next problem";
         draw: "glyphcraftScreenKeys.draw" = "Draw";
         next_feature: "glyphcraftScreenKeys.nextFeature" = "Next feature or rule";
         to_rules: "glyphcraftScreenKeys.toRules" = "To the rules";
@@ -114,7 +114,7 @@ craft::ui::words! {
         add_feature: "glyphcraftScreenKeys.addFeature" = "Add a feature";
         order: "glyphcraftScreenKeys.order" = "Earlier or later";
         change_rule: "glyphcraftScreenKeys.changeRule" = "Edit or keep the rule";
-        remove_rule: "glyphcraftScreenKeys.removeRule" = "Remove the rule";
+        remove_rule: "glyphcraftScreenKeys.removeRule" = "Delete the rule";
         next_page: "glyphcraftScreenKeys.nextPage" = "Next page";
         write_files: "glyphcraftScreenKeys.writeFiles" = "Export the files";
         next_difference: "glyphcraftScreenKeys.nextDifference" = "Next difference";
