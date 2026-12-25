@@ -10,19 +10,23 @@ use egui::{Painter, Pos2, Stroke, Vec2, vec2};
 use glyphcraft_engine::cmd::stroke::shown_layer_outline;
 use glyphcraft_engine::color::AssetStore;
 use glyphcraft_engine::components::placed::{At, stands_alone};
+use glyphcraft_engine::model::glyphdata::GlyphData;
 use glyphcraft_model::attach::used_glyph;
 use glyphcraft_model::{Font, Glyph, Node, Path, Shape};
+use glyphcraft_tools::placeholder_box;
 use glyphcraft_window::part::{Host, Part, walk};
 
 use super::bar;
+use crate::app::models::canvas::{PartSign, part_sign};
 use crate::canvas::color::{ColorArt, paint as color_paint, swatch};
+use crate::canvas::paint::components::write_sign;
 use crate::places::PlaceCx;
 use crate::places::edit::color::UNDER;
 use crate::places::edit::outline::AIM;
 use crate::places::edit::{Canvas, NEAR};
 use crate::places::shared::ink::Ink;
 use crate::places::shared::store::Drawn;
-use crate::places::tokens::{Look, gap};
+use crate::places::tokens::{Look, gap, size};
 
 /// What is opened comes so near that its longer side has at least this many points on the screen.
 const CLOSE: f64 = 150.0;
@@ -31,6 +35,11 @@ const CROSS: f32 = 9.0;
 /// How long each side of the stem is that is hinted at, in points.
 const STEM: f32 = 48.0;
 const FOOT_LINE: f32 = 1.5;
+/// The most parts of one letter that a sign stands for.
+const MAX_SIGNS: usize = 16;
+
+/// The character of a part that has nothing to draw, and its box in the units of the letter.
+type Sign = (PartSign, [Point; 4]);
 
 /// What an [`Around`] was found for.
 #[derive(PartialEq)]
@@ -52,6 +61,7 @@ pub(super) struct Around {
     plain: Rc<Drawn>,
     /// Those with colors, and their units to those of the letter.
     colors: Vec<(Affine, Arc<ColorArt>)>,
+    signs: Vec<Sign>,
     foot: Option<Foot>,
 }
 
@@ -129,6 +139,21 @@ fn without(host: &Host<'_>) -> Glyph {
     glyph
 }
 
+/// The parts of `changed` that have nothing to draw where `host` does, such as one without a drawing in this master, and
+/// whose character stands in their place, as on the letter that is drawn.
+fn signs(font: &Font, data: Option<&GlyphData>, host: &Host<'_>, changed: &Glyph) -> Vec<Sign> {
+    let nth = host.glyph.layers.iter().position(|layer| std::ptr::eq(layer, host.layer));
+    let shapes = nth.and_then(|nth| changed.layers.get(nth)).into_iter().flat_map(|layer| &layer.shapes);
+    let parts = shapes.filter_map(|shape| if let Shape::Component(part) = shape { Some(part) } else { None });
+    let master = &host.layer.master;
+    parts
+        .filter_map(|part| Some((part, part_sign(font, data, &part.glyph)?)))
+        .filter(|(part, _)| font.component_outline(part, master).is_ok_and(|outline| outline.elements().is_empty()))
+        .map(|(part, sign)| (sign, placeholder_box(font, part, master).map(|p| host.by * Point::new(p.x, p.y))))
+        .take(MAX_SIGNS)
+        .collect()
+}
+
 /// What `changed`, the glyph of `host` made by [`without`], draws where `host` does, in the units of the letter.
 fn outline(font: &Font, host: &Host<'_>, changed: &Glyph) -> BezPath {
     let nth = host.glyph.layers.iter().position(|layer| std::ptr::eq(layer, host.layer));
@@ -164,10 +189,12 @@ impl Canvas {
         if let Some(before) = before.as_ref()
             && before.key == key
         {
-            return Some(Around { key, plain: Rc::clone(&before.plain), colors: before.colors.clone(), foot: before.foot.clone() });
+            let (colors, signs, foot) = (before.colors.clone(), before.signs.clone(), before.foot.clone());
+            return Some(Around { key, plain: Rc::clone(&before.plain), colors, signs, foot });
         }
         let font = Arc::clone(&cx.view.doc.font);
         let assets: Arc<dyn AssetStore> = cx.old_window().session.files_seen();
+        let data = cx.old_window().session.glyph_data().ok();
         // Only this field is borrowed: the colors above are still in hand.
         let fits = &self.part_view.fits;
         let way = walk(&key.part, &font, &key.root, &key.master, &|glyph, layer| fits.of(&font, glyph, layer));
@@ -176,11 +203,13 @@ impl Canvas {
             let kept = cx.old_window().tools.changes() || self.keeps_place();
             return before.filter(|_| kept);
         }
-        let (mut plain, mut colors) = (BezPath::new(), Vec::new());
+        let (mut plain, mut colors, mut undrawn) = (BezPath::new(), Vec::new(), Vec::new());
         let hidden = way.alone.iter().rposition(|alone| *alone).map_or(0, |level| level + 1);
         let foot = way.hosts.last().filter(|_| way.alone.last() == Some(&true)).and_then(|host| Foot::of(&font, host));
         for host in way.hosts.iter().skip(hidden) {
             let changed = without(host);
+            let room = MAX_SIGNS.saturating_sub(undrawn.len());
+            undrawn.extend(signs(&font, data.as_deref(), host, &changed).into_iter().take(room));
             // Colors are those of the master. Another drawing, such as a version, has none.
             let colored = !black && host.layer.is_master_layer();
             match colored.then(|| art.changed(&changed, &host.layer.master, assets.as_ref())).flatten() {
@@ -194,7 +223,7 @@ impl Canvas {
         }
         // While one draws in it the letter around stays as it is, and so does its mesh ([`Ink`]).
         let same = before.map(|before| before.plain).filter(|before| before.outline == plain && before.width == width);
-        Some(Around { key, plain: same.unwrap_or_else(|| Rc::new(Drawn::new(plain, width))), colors, foot })
+        Some(Around { key, plain: same.unwrap_or_else(|| Rc::new(Drawn::new(plain, width))), colors, signs: undrawn, foot })
     }
 
     /// Paints the held letter around what is open in it, with its origin at `at`, `scale` points to a unit: pale, and in full while
@@ -207,6 +236,12 @@ impl Canvas {
         let to_screen = Affine::new([f64::from(scale), 0.0, 0.0, -f64::from(scale), f64::from(at.x), f64::from(at.y)]);
         for (by, art) in &around.colors {
             color_paint::draw_tinted(painter, art, to_screen * *by, swatch::text(look.ink), swatch::faint(tint));
+        }
+        for (sign, corners) in around.signs.iter().filter(|_| !self.clean) {
+            let corners = corners.map(|p| at + vec2(p.x as f32, -p.y as f32) * scale);
+            painter.add(egui::Shape::closed_line(corners.to_vec(), Stroke::new(1.0, look.pale)));
+            let (room, em) = (egui::Rect::from_points(&corners), sign.em as f32 * scale);
+            write_sign(painter, sign, room, (em, look.pale), (size::CAPTION, look.quiet));
         }
         if let Some(foot) = around.foot.as_ref().filter(|_| !self.clean) {
             foot.paint(painter, look, (at, scale));
@@ -291,6 +326,22 @@ mod tests {
         assert_eq!(names(&changed.layers[1]), [some("o"), some("n"), None]);
         assert_eq!(names(&changed.layers[2]), [None, some("h")], "the one with the same number");
         assert_eq!(outline(font, &host, &changed).bounding_box(), Area::new(50.0, 0.0, 470.0, 500.0), "the o alone, moved");
+    }
+
+    #[test]
+    fn a_part_with_nothing_to_draw_keeps_its_sign_in_the_letter() {
+        let session = font();
+        let (font, master) = (session.font().unwrap(), masters(&session).remove(0));
+        let mut font = Font::clone(font);
+        let mut base = Glyph::new("empty");
+        base.unicodes = vec![0x65];
+        font.glyphs.push(base);
+        let mut glyph = Glyph::clone(font.glyph("n").unwrap());
+        let shapes = vec![Shape::Component(Component::new("empty", 0.0, 0.0)), Shape::Component(Component::new("o", 0.0, 0.0))];
+        glyph.layers = vec![Layer { shapes, ..Layer::new(master.as_str(), 500.0) }];
+        let host = Host { glyph: &glyph, layer: &glyph.layers[0], at: At::Shape(1), by: Affine::IDENTITY };
+        let found: Vec<char> = signs(&font, None, &host, &without(&host)).iter().map(|(sign, _)| sign.character).collect();
+        assert_eq!(found, ['e']);
     }
 
     #[test]

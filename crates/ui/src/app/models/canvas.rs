@@ -97,7 +97,7 @@ pub struct PartSign {
 }
 
 /// The sign of the empty glyph `base`; `None` for one without a character that shows.
-fn part_sign(font: &Font, data: Option<&GlyphData>, base: &str) -> Option<PartSign> {
+pub(crate) fn part_sign(font: &Font, data: Option<&GlyphData>, base: &str) -> Option<PartSign> {
     let codes = &font.glyph(base)?.unicodes;
     let code = codes.first().copied().filter(|code| !is_blank(*code))?;
     let category = data.and_then(|data| data.lookup(base, codes).category).map(|c| c.value);

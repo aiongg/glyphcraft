@@ -26,7 +26,7 @@ use crate::app::catalog::SELECT_TOOL;
 use crate::canvas::hinting::INSTRUCTOR;
 use crate::canvas::tools::ToolInput;
 use crate::canvas::tools::tokens::ToolTokens;
-use crate::places::edit::drawing::{Cropped, Draw, is_select, on_image, select_tool, selects, takes_press};
+use crate::places::edit::drawing::{Cropped, Draw, is_select, on_component, on_image, select_tool, selects, takes_press};
 use crate::places::kit::{self, Icon};
 use crate::places::shared::store::WeightKey;
 use crate::places::shared::weights::Weight;
@@ -531,7 +531,8 @@ impl Tool for Outline {
         let dragged = |at: Pos2| from.filter(|from| from.distance(at) >= ToolTokens::standard().drag_threshold);
         let Some(at) = at else { return };
         let came = self.came.take() == Some(held);
-        if twice && canvas.has_part() && !canvas.is_covered(at) && !self.draw.takes_click(app, at) && !takes_press(app, at) {
+        if twice && canvas.has_part() && !canvas.is_covered(at) && !self.draw.takes_click(app, at) && !takes_press(app, at) && !on_component(app, at)
+        {
             // Beside what is open inside the letter. The tool would take the click for one on the glyph that comes back, whose units are
             // others.
             app.sent.retain(|msg| !matches!(msg, Msg::Tool(ToolInput::Pointer(_))));
@@ -551,7 +552,7 @@ impl Tool for Outline {
                 ui.ctx().request_repaint();
                 return;
             }
-            if inside && !takes_press(app, at) {
+            if inside && !takes_press(app, at) && !on_component(app, at) {
                 canvas.go_alone(cx);
                 ui.ctx().request_repaint();
                 return;

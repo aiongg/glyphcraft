@@ -19,7 +19,7 @@
 //! edited (`components.liveUpdateFromBaseGlyph`).
 
 use craft::behavior::CanvasView;
-use egui::{Align2, Color32, FontId, Rect, Shape, Stroke};
+use egui::{Align2, Color32, FontId, Painter, Rect, Shape, Stroke};
 use glyphcraft_geom::Point;
 
 use super::super::camera::Camera;
@@ -60,15 +60,21 @@ pub fn paint(cx: &PaintCx<'_>) {
 /// mark in the middle, and a number there as large as a label, in a box that has room for it.
 fn paint_sign(cx: &PaintCx<'_>, sign: &PartSign, corners: [[f64; 2]; 4]) {
     let Some(points) = corners.iter().map(|p| screen(cx, *p)).collect::<Option<Vec<_>>>() else { return };
-    let room = Rect::from_points(&points);
     let (size, colour) = ((sign.em * cx.camera.scale()) as f32, cx.tokens.component_to_draw);
-    let written = cell::boxed(cx.painter, sign.character);
+    let number = (cx.tokens.label_size, cx.tokens.component_to_draw_number);
+    write_sign(cx.painter, sign, Rect::from_points(&points), (size, colour), number);
+}
+
+/// Writes `sign` in `room`, the box of its part, `size` points per em; a character the window's font lacks as its number,
+/// `label` points high.
+pub fn write_sign(painter: &Painter, sign: &PartSign, room: Rect, (size, colour): (f32, Color32), (label, number): (f32, Color32)) {
+    let written = cell::boxed(painter, sign.character);
     if cell::is_number(&written) {
-        cell::put_number(cx.painter, &written, room, cx.tokens.label_size, cx.tokens.component_to_draw_number);
+        cell::put_number(painter, &written, room, label, number);
     } else if sign.mark {
-        cell::put_middle(cx.painter, &written, room, size, colour);
+        cell::put_middle(painter, &written, room, size, colour);
     } else {
-        cell::put_sign(cx.painter, &written, room.center_bottom(), size, room.width(), colour);
+        cell::put_sign(painter, &written, room.center_bottom(), size, room.width(), colour);
     }
 }
 
