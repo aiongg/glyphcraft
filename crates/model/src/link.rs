@@ -28,8 +28,8 @@ pub fn metrics_source<'a>(font: &'a Font, master: &str) -> Option<&'a Master> {
 }
 
 /// The layer that gives `glyph` its advances in the master `master`, and the glyph's own there. The first is the glyph's layer
-/// of the master that `master` takes its metrics from ([`metrics_source`]), or its own when that master has none for it. Both are
-/// the ones with the normal drawing ([`normal_layer`]), also in a font that is not in plain form.
+/// of the master that `master` takes its metrics from ([`metrics_source`]), or its own when that master has none for it. Both
+/// are the ones with the normal drawing ([`normal_layer`]), also in a font that is not in plain form.
 fn advance_layers<'a>(font: &Font, glyph: &'a Glyph, master: &str) -> Option<(&'a Layer, &'a Layer)> {
     let own = normal_layer(glyph, master)?;
     let source = metrics_source(font, master).and_then(|source| normal_layer(glyph, &source.id));
@@ -47,17 +47,17 @@ pub fn metrics_layer<'a>(font: &Font, glyph: &'a Glyph, layer: &'a Layer) -> &'a
     advance_layers(font, glyph, &layer.master).map_or(layer, |(source, _)| source)
 }
 
-/// The vertical width and the vertical origin an exported font has for `glyph` in the master `master`, where a layer states them:
-/// those of its [`metrics_layer`], and the glyph's own for one that is not stated there, as fontc does.
+/// The vertical width and the vertical origin an exported font has for `glyph` in the master `master`, where a layer states
+/// them: those of its [`metrics_layer`], and the glyph's own for one that is not stated there, as fontc does.
 pub fn stated_vertical(font: &Font, glyph: &Glyph, master: &str) -> (Option<f64>, Option<f64>) {
     let Some((source, own)) = advance_layers(font, glyph, master) else { return (None, None) };
     (source.info.vert_width.or(own.info.vert_width), source.info.vert_origin.or(own.info.vert_origin))
 }
 
-/// `layer` of `glyph` with the width of its [`metrics_layer`] and its [`stated_vertical`] metrics, when it is a layer of a master
-/// that takes its metrics from another one.
+/// `layer` of `glyph`; where it is a master layer of a master that takes its metrics from another, with the width of its
+/// [`metrics_layer`] and its [`stated_vertical`] metrics.
 pub fn with_linked_metrics<'a>(font: &Font, glyph: &'a Glyph, layer: &'a Layer) -> Cow<'a, Layer> {
-    if !layer.is_master_layer() || metrics_source(font, &layer.master).is_none_or(|s| s.id == layer.master) {
+    if !layer.is_master_layer() || metrics_source(font, &layer.master).is_none_or(|source| source.id == layer.master) {
         return Cow::Borrowed(layer);
     }
     let mut out = layer.clone();

@@ -11,7 +11,7 @@
 //! [`resolve`] is [`Font::resolve`] with that composite in place of the shapes of every layer
 //! that has a stroke or a mask; the compiler's later stages (decomposition, overlap removal) see
 //! only contours and components. It also gives the glyphs of a master with linked metrics the
-//! advances of the master it follows ([`with_linked_metrics`]), and the resolved parameters the underline
+//! advances of the master it follows ([`metrics_layer`]), and the resolved parameters the underline
 //! position a UFO's lib states for `post` ([`POST_UNDERLINE_POSITION`]).
 
 use std::borrow::Cow;
@@ -19,7 +19,7 @@ use std::collections::HashMap;
 
 use glyphcraft_geom::{BezPath, PathEl, Point};
 use glyphcraft_model::attach::fitted_glyph;
-use glyphcraft_model::link::{metrics_source, stated_vertical, with_linked_metrics};
+use glyphcraft_model::link::{metrics_layer, metrics_source, stated_vertical};
 use glyphcraft_model::plist::{Number, Value as Plist};
 use glyphcraft_model::smart::{MAX_SMART_DRAWS_PER_LAYER, component_shapes};
 use glyphcraft_model::{
@@ -325,7 +325,7 @@ pub(crate) fn public_info_note(mut skipped: Vec<String>) -> Option<String> {
     (!skipped.is_empty()).then(|| format!("public.fontInfo keys that were not applied: {}", skipped.join(", ")))
 }
 
-/// Gives each resolved glyph the width of the master it follows ([`with_linked_metrics`]) and its [`stated_vertical`] metrics.
+/// Gives each resolved glyph the width of the master it follows ([`metrics_layer`]) and its [`stated_vertical`] metrics.
 fn link_metrics(font: &Font, resolved: &mut Resolved) {
     if metrics_source(font, &resolved.master).is_none_or(|s| s.id == resolved.master) {
         return;
@@ -333,7 +333,7 @@ fn link_metrics(font: &Font, resolved: &mut Resolved) {
     for out in &mut resolved.glyphs {
         let Some(glyph) = font.glyph(&out.name) else { continue };
         let Some(own) = glyph.layer(&resolved.master) else { continue };
-        out.width = with_linked_metrics(font, glyph, own).width;
+        out.width = metrics_layer(font, glyph, own).width;
         (out.vert_width, out.vert_origin) = stated_vertical(font, glyph, &resolved.master);
     }
 }

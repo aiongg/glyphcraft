@@ -168,6 +168,13 @@ impl<'a> MasterValues<'a> {
         self
     }
 
+    /// [`MasterValues::for_variable_font`] of the variable font whose masters `layout` holds, so that the code is read
+    /// against the axes `crate::var_info::VariableFeatures::new` compiles it with.
+    pub fn for_layout(self, layout: &crate::var_layout::VarLayout) -> Self {
+        let (axes, location) = (FeatureAxes::of_layout(self.font, layout), self.location());
+        self.with_feature_axes(axes, location).for_variable_font()
+    }
+
     /// Reads anchors from `source` (propagated anchors) before the layers' stored ones.
     pub fn with_anchors(mut self, source: AnchorSource<'a>) -> Self {
         self.anchors = Some(source);
