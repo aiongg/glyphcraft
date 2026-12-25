@@ -84,6 +84,33 @@ fn pointer(app: &mut GlyphCraftApp, kind: PointerKind, x: f64, y: f64) {
     app.drain();
 }
 
+/// The open field stays on its note when a script removes an earlier one, and ends when its note goes.
+#[test]
+fn a_text_note_that_is_gone_ends_its_field() {
+    let mut app = edit_app();
+    shell(&mut app, "annotation.setTool", json!({"tool": "text"}));
+    for (x, y) in [(500.0, 500.0), (900.0, 300.0)] {
+        pointer(&mut app, PointerKind::Down, x, y);
+        pointer(&mut app, PointerKind::Up, x, y);
+        if let Some(note) = app.overlays.note.as_mut()
+            && x < 600.0
+        {
+            note.text = "first".into();
+            note.done = true;
+            app.drain();
+        }
+    }
+    let note = app.overlays.note.clone().expect("the field of the second note");
+    assert_eq!(note.index, 1);
+    let delete = json!({"glyph": note.glyph, "layer": note.layer, "annotations": [0]});
+    run(&mut app, "annotation.delete", delete.clone());
+    super::refresh(&mut app);
+    assert_eq!(app.overlays.note.as_ref().map(|n| n.index), Some(0));
+    run(&mut app, "annotation.delete", delete);
+    super::refresh(&mut app);
+    assert!(app.overlays.note.is_none());
+}
+
 /// A guide referenced to the right sidebearing is drawn at the width plus its offset, and moves with the width.
 #[test]
 fn a_right_referenced_guide_is_drawn_from_the_right_edge() {

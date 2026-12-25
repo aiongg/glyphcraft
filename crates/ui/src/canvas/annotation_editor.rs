@@ -11,7 +11,7 @@ use craft::ui::popover::Popover;
 use craft::ui::runtime::env::Env;
 use craft::ui::text::TextField;
 use egui::{Id, Pos2, Ui};
-use glyphcraft_engine::model::LayerSide;
+use glyphcraft_engine::model::{Annotation, LayerSide};
 use glyphcraft_geom::Point;
 use glyphcraft_tools::PointerKind;
 use glyphcraft_tools::annotate::{Kind, hits};
@@ -148,8 +148,27 @@ pub fn takes(app: &mut GlyphCraftApp, kind: PointerKind) -> bool {
     app.overlays.ends_note
 }
 
-/// Finishes the note whose field closed. Runs in `drain`'s pass, after the messages.
+/// The note's place in its layer now: its own, or where the removal of other notes moved it. `None` when it is gone.
+fn place(app: &GlyphCraftApp, note: &NoteEdit) -> Option<usize> {
+    let glyph = app.session.font().ok()?.glyph(&note.glyph)?;
+    let annotations = glyph.layers.iter().find(|l| l.id == note.layer)?.parts(note.side).annotations;
+    let [x, y] = note.position;
+    let there = |a: &Annotation| a.x == x && a.y == y;
+    if annotations.get(note.index).is_some_and(there) {
+        return Some(note.index);
+    }
+    annotations.iter().position(|a| there(a) && a.text.as_deref().unwrap_or_default() == note.original)
+}
+
+/// Keeps the field on its note, ending an edit whose note is gone, then finishes the note whose field closed. Runs in
+/// `drain`'s pass, after the messages.
 pub fn finish(app: &mut GlyphCraftApp) {
+    if let Some(mut note) = app.overlays.note.take()
+        && let Some(index) = place(app, &note)
+    {
+        note.index = index;
+        app.overlays.note = Some(note);
+    }
     let Some(note) = app.overlays.note.take_if(|note| note.done) else { return };
     let revision = app.session.active().map(|d| (d.id, d.revision));
     for msg in plan(&note, revision) {
