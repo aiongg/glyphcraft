@@ -65,3 +65,22 @@ status = "inferred"
 guesses = [
   "On Windows it is the Fonts folder of the vendor under Common Files; no current documentation was found. To check on Windows.",
 ]
+
+[[command]]
+id = "file.exportWebPage"
+label = "Export Test Page for the Web"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{files: [path], output?: path, language?: string, sample?: string, line?: string, words?: {styles?, variable?, size?, features?, dark?, text?, reset?, sizes?, characters?}, featureNames?: {tag: name}} → {path, name, bytes, fonts, warnings}"
+area = "proofing"
+milestone = "M12"
+summary = "Writes an HTML page without a script beside exported font files, where anybody can try them in a browser: own text, styles, steps on the axes, sizes, features, characters and the CSS for a page of one's own. It links the files by relative paths."
+ref = "docs/ui-canvas.md"
+status = "inferred"
+own = true
+guesses = [
+  "The page is called FAMILY-Test.html and replaces the one from before. Our choice; nothing to settle.",
+  "A font file that cannot be read or linked is left out with a warning, and the page shows the others. Our choice; nothing to settle.",
+  "An axis has the places of the instances as steps, or five even ones where there are fewer than 2 or more than 20. There is no slider: without a script a browser does not give its value to the font. Our choice; nothing to settle.",
+]

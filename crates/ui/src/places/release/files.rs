@@ -10,7 +10,8 @@
 //! The list of files and what stops them come from the engine's plan and check, worked out again when the font, the
 //! formats, the checks of the styles or the folder change. Those checks count for the export only: the copy of the font
 //! that is written has them as its switches, and the font keeps its own. Writing runs `font.compile` once per kind of
-//! file; each run writes all its files or none.
+//! file; each run writes all its files or none. The page to try the font in a browser is made last, of the files that were
+//! written.
 
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
@@ -21,15 +22,19 @@ use craft::host::PickRequest;
 use craft::ui::runtime::env::{Env, WordSet as _};
 use egui::Ui;
 use glyphcraft_engine::Session;
+use glyphcraft_engine::cmd::web_page;
+use glyphcraft_engine::features::registry;
 use glyphcraft_engine::file_access::{self, Scope};
 use glyphcraft_model::{Font, Instance};
 use serde_json::{Map, Value, json};
 
 use super::work::{Checked, Desk, Running};
-use crate::app::tongue::Tongue;
+use crate::app::tongue::{Tongue, host_of};
 use crate::places::PlaceCx;
 use crate::places::kit;
+use crate::places::proof::{Page, effects, texts as samples};
 use crate::places::shared::doc::Doc;
+use crate::places::shared::words::Words;
 use crate::places::tokens::{Look, size};
 use crate::places::weights::family;
 
@@ -109,6 +114,19 @@ craft::ui::words! {
         options: "glyphcraftReleaseFiles.options" = "Options";
         overlaps: "glyphcraftReleaseFiles.overlaps" = "Remove overlaps";
         hint: "glyphcraftReleaseFiles.hint" = "Hint automatically";
+        /// The option that puts a page to try the font beside the files, and the button that opens it.
+        web_page: "glyphcraftReleaseFiles.webPage" = "Test page for the web";
+        open_page: "glyphcraftReleaseFiles.openPage" = "Open Test Page";
+        /// The words on that page: the choices, the sections, and the field for one's own text.
+        page_styles: "glyphcraftReleaseFiles.pageStyles" = "Styles";
+        page_variable: "glyphcraftReleaseFiles.pageVariable" = "Variable";
+        page_size: "glyphcraftReleaseFiles.pageSize" = "Size";
+        page_features: "glyphcraftReleaseFiles.pageFeatures" = "Features";
+        page_dark: "glyphcraftReleaseFiles.pageDark" = "Dark";
+        page_text: "glyphcraftReleaseFiles.pageText" = "Your text";
+        page_reset: "glyphcraftReleaseFiles.pageReset" = "Reset";
+        page_sizes: "glyphcraftReleaseFiles.pageSizes" = "Sizes";
+        page_characters: "glyphcraftReleaseFiles.pageCharacters" = "Characters";
         folder: "glyphcraftReleaseFiles.folder" = "Folder";
         choose: "glyphcraftReleaseFiles.choose" = "Choose Folder…";
         folder_title: "glyphcraftReleaseFiles.folderTitle" = "Export Folder";
@@ -171,6 +189,12 @@ const PATH: usize = 1_000;
 const NAMED: usize = 12;
 /// How faint what was found before the last change is drawn.
 const STALE: f32 = 0.5;
+/// Most features the test page gets names for, the longest name of one, and the longest family name its sample begins with,
+/// in characters.
+const FEATURES: usize = 1_000;
+const NAME: usize = 200;
+/// About the most characters of a row of the test page.
+const ROW: usize = 60;
 
 /// Which files a person asked for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -211,21 +235,23 @@ impl Formats {
 pub struct Options {
     pub overlaps: bool,
     pub hint: bool,
+    /// A page to try the font in a browser goes beside the files.
+    pub page: bool,
 }
 
 impl Default for Options {
     fn default() -> Self {
-        Options { overlaps: true, hint: false }
+        Options { overlaps: true, hint: false, page: false }
     }
 }
 
 impl Options {
     /// The options by the names they are kept under, beside the formats.
-    fn all(&mut self) -> [(&'static str, &mut bool); 2] {
-        [("overlaps", &mut self.overlaps), ("hint", &mut self.hint)]
+    fn all(&mut self) -> [(&'static str, &mut bool); 3] {
+        [("overlaps", &mut self.overlaps), ("hint", &mut self.hint), ("testPage", &mut self.page)]
     }
 
-    /// What they add to the parameters of `font.compile`: nothing as they begin.
+    /// What they add to the parameters of `font.compile`: nothing as they begin. The page is no matter of the compiler.
     fn params(self) -> Map<String, Value> {
         let mut out = Map::new();
         if !self.overlaps {
@@ -357,6 +383,8 @@ struct Plan {
     matchable: BTreeSet<Arc<str>>,
     /// How many of the files are in the folder already.
     there: usize,
+    /// The test page is in the folder already.
+    page_there: bool,
     /// The letters that would be in the files without a drawing.
     empty: Vec<Arc<str>>,
     /// What the files lose of the feature code because letters it needs aren't exported: for each kind of loss a line
@@ -523,6 +551,7 @@ fn plan(session: &mut Session, desk: &Desk, mut asked: Vec<Step>, styles: &[usiz
     out.empty = super::letters::empty(session);
     if let Some(folder) = folder {
         out.there = out.written().filter(|file| folder.join(&file.name).exists()).count();
+        out.page_there = session.font().is_ok_and(|font| folder.join(web_page::file_name(&font.family_name)).exists());
     }
     out
 }
@@ -539,6 +568,8 @@ struct Written {
 #[derive(Clone, Debug, Default, PartialEq)]
 struct Outcome {
     files: Vec<Written>,
+    /// The test page, which is among the files too.
+    page: Option<PathBuf>,
     /// What to look at, each once.
     warnings: Vec<String>,
     errors: Vec<String>,
@@ -582,10 +613,33 @@ impl Outcome {
     fn take(&mut self, out: Result<Value, String>, desk: &Desk) {
         match out {
             Ok(reply) => self.read(&reply),
-            Err(_) if desk.stopped() => self.stopped = true,
+            Err(message) => self.failed(message, desk),
+        }
+    }
+
+    /// Takes the reply of the command that wrote the test page.
+    fn take_page(&mut self, out: Result<Value, String>, desk: &Desk) {
+        let reply = match out {
+            Ok(reply) => reply,
+            Err(message) => return self.failed(message, desk),
+        };
+        let path = PathBuf::from(text(&reply, "path"));
+        let bytes = reply.get("bytes").and_then(Value::as_u64).unwrap_or(0);
+        self.files.push(Written { name: text(&reply, "name"), path: path.clone(), bytes });
+        self.page = Some(path);
+        for warning in texts(&reply, "warnings") {
+            if !self.warnings.contains(&warning) {
+                self.warnings.push(warning);
+            }
+        }
+    }
+
+    fn failed(&mut self, message: String, desk: &Desk) {
+        if desk.stopped() {
+            self.stopped = true;
+        } else if !self.errors.contains(&message) {
             // Every file of a run can fail for one reason.
-            Err(message) if self.errors.contains(&message) => {}
-            Err(message) => self.errors.push(message),
+            self.errors.push(message);
         }
     }
 }
@@ -614,6 +668,12 @@ fn list_scripts(session: &mut Session) {
     }
 }
 
+/// The test page: its name, and the parameters of `file.exportWebPage` beside the files.
+struct PageOrder {
+    name: String,
+    params: Map<String, Value>,
+}
+
 /// What is written, of which styles, where, how, and without which glyphs.
 struct Order {
     steps: Vec<Step>,
@@ -625,12 +685,14 @@ struct Order {
     without: Vec<Arc<str>>,
     /// The letters that break and have a row that says so.
     breaking: Vec<Arc<str>>,
+    page: Option<PageOrder>,
 }
 
 /// Carries out `order`: `session` is a copy, so the font keeps the glyphs that are left out. A run that fails or is stopped
-/// writes nothing; the ones before it stay.
+/// writes nothing; the ones before it stay. The test page is made of the files there are at the end. After a stop there is
+/// none, and one from before stays as it is.
 fn write(session: &mut Session, desk: &Desk, order: &Order) -> Outcome {
-    let Order { steps, styles, halted, folder, options, without, breaking } = order;
+    let Order { steps, styles, halted, folder, options, without, breaking, page } = order;
     let mut out = Outcome::default();
     if steps.iter().any(|step| !step.whole())
         && let Ok(font) = session.font()
@@ -645,8 +707,9 @@ fn write(session: &mut Session, desk: &Desk, order: &Order) -> Outcome {
         }
     }
     list_scripts(session);
+    let all = steps.len() + usize::from(page.is_some());
     for (nth, step) in steps.iter().enumerate() {
-        desk.begin(nth, steps.len());
+        desk.begin(nth, all);
         let mut more = options.params();
         more.insert("destination".into(), json!(folder));
         if !step.whole() {
@@ -660,8 +723,24 @@ fn write(session: &mut Session, desk: &Desk, order: &Order) -> Outcome {
             break;
         }
     }
+    if let Some(page) = page {
+        desk.begin(steps.len(), all);
+        add_page(session, desk, page, folder, &mut out);
+    }
     out.warnings.retain(|warning| !breaks::told(warning, breaking));
     out
+}
+
+/// Writes the test page of the files in `out` into `folder`, unless the export was stopped or wrote none.
+fn add_page(session: &mut Session, desk: &Desk, page: &PageOrder, folder: &str, out: &mut Outcome) {
+    if out.stopped || out.files.is_empty() {
+        return;
+    }
+    let mut params = page.params.clone();
+    params.insert("files".into(), out.files.iter().map(|file| Value::from(file.path.to_string_lossy())).collect());
+    params.insert("output".into(), json!(Path::new(folder).join(&page.name)));
+    let reply = desk.run(session, "file.exportWebPage", &Value::Object(params));
+    out.take_page(reply, desk);
 }
 
 /// `styles` without those in `out`.
@@ -765,6 +844,8 @@ pub struct Files {
     family: family::Kept,
     /// When it was last looked whether the test fonts are still there, in the window's seconds.
     looked: f64,
+    /// The words the sample of the test page is made of.
+    sample: Words,
 }
 
 /// Files to write, for whoever asked for them.
@@ -991,11 +1072,55 @@ impl Files {
         }
         let without = if decided == Some(true) { plan.empty.clone() } else { Vec::new() };
         let (steps, halted, breaking) = (plan.steps.clone(), plan.halted.clone(), plan.breaking());
-        let order = Order { steps, styles: question.styles, halted, folder: String::new(), options: self.options, without, breaking };
+        let page = self.options.page.then(|| self.page_order(ui, cx));
+        let order = Order { steps, styles: question.styles, halted, folder: String::new(), options: self.options, without, breaking, page };
         match self.folder.clone() {
             Some(folder) => self.start(cx, order, &folder),
             None => self.pick(ui, cx, true),
         }
+    }
+
+    /// The test page in the language of the window, with the sample text Proof has for the font and the names the features
+    /// have in the app.
+    fn page_order(&mut self, ui: &Ui, cx: &PlaceCx<'_>) -> PageOrder {
+        let words = Env::of(ui).words::<FilesWords>();
+        let doc = &cx.view.doc;
+        let mut params = Map::new();
+        let language = host_of(ui).and_then(|host| Some(host.i18n()?.code(host.lang()).to_string()));
+        params.insert("language".into(), json!(language.unwrap_or_else(|| "en".to_string())));
+        let said = json!({
+            "styles": words.page_styles.as_str(),
+            "variable": words.page_variable.as_str(),
+            "size": words.page_size.as_str(),
+            "features": words.page_features.as_str(),
+            "dark": words.page_dark.as_str(),
+            "text": words.page_text.as_str(),
+            "reset": words.page_reset.as_str(),
+            "sizes": words.page_sizes.as_str(),
+            "characters": words.page_characters.as_str(),
+        });
+        params.insert("words".into(), said);
+
+        let t = Tongue::of(ui);
+        let own = doc.font.features.features.iter().filter(|entry| !entry.disabled).map(|entry| entry.name.trim());
+        let known = registry::all().iter().map(|feature| feature.tag);
+        let tags: BTreeSet<&str> = own.chain(known).filter(|tag| registry::optional(tag)).take(FEATURES).collect();
+        let named = |tag: &str| (tag.to_string(), Value::String(effects::title_in(&t, doc, tag).chars().take(NAME).collect()));
+        params.insert("featureNames".into(), Value::Object(tags.into_iter().map(named).collect()));
+
+        let drawn = self.sample.drawn(cx);
+        let phrase = samples::phrase(&samples::first(doc, Page::Text, &drawn), true);
+        let family = doc.font.family_name.trim();
+        let shows = family.chars().all(|c| c.is_whitespace() || drawn.letters.contains(&c)) && family.chars().nth(NAME).is_none();
+        let sample = [family, phrase.as_str()].into_iter().skip(usize::from(!shows)).filter(|part| !part.is_empty()).collect::<Vec<_>>();
+        // Without letters the command finds a sample in the files.
+        if !sample.is_empty() {
+            params.insert("sample".into(), json!(sample.join("\n")));
+        }
+        if !phrase.is_empty() {
+            params.insert("line".into(), json!(samples::beginning(&phrase, ROW)));
+        }
+        PageOrder { name: web_page::file_name(&doc.font.family_name), params }
     }
 
     /// Carries out `order` in `folder`.
@@ -1227,10 +1352,71 @@ mod tests {
         .unwrap();
         let steps = steps(Formats { whole: false, web: false, ..Formats::default() }, false);
         let folder = dir.to_str().unwrap().to_string();
-        let order =
-            Order { steps, styles: vec![0, 1], halted: vec![1], folder, options: Options::default(), without: Vec::new(), breaking: Vec::new() };
+        let order = Order {
+            steps,
+            styles: vec![0, 1],
+            halted: vec![1],
+            folder,
+            options: Options::default(),
+            without: Vec::new(),
+            breaking: Vec::new(),
+            page: None,
+        };
         let out = write(&mut s, &Desk::alone(), &order);
         assert_eq!((out.files.len(), out.left_out, out.errors), (1, vec!["Bold".to_string()], Vec::new()));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The page is made of the files there are. After a stop, and without files, the one of the last export stays.
+    #[test]
+    fn the_test_page_is_made_last_and_not_after_a_stop() {
+        let dir = std::env::temp_dir().join(format!("glyphcraft-ui-tests-page-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut s = Session::with_document();
+        s.edit("styles", |font| {
+            font.family_name = "Harbor".into();
+            font.instances = Arc::new(["Light", "Bold"].map(|name| Instance { name: name.into(), ..Instance::default() }).to_vec());
+            Ok(())
+        })
+        .unwrap();
+        let order = |halted: Vec<usize>| Order {
+            steps: steps(Formats { whole: false, web: false, ..Formats::default() }, false),
+            styles: vec![0, 1],
+            halted,
+            folder: dir.to_str().unwrap().to_string(),
+            options: Options::default(),
+            without: Vec::new(),
+            breaking: Vec::new(),
+            page: Some(PageOrder { name: "Harbor-Test.html".into(), params: Map::new() }),
+        };
+        let page = dir.join("Harbor-Test.html");
+        let out = write(&mut s, &Desk::alone(), &order(vec![1]));
+        assert_eq!((out.files.len(), out.page.as_deref(), out.errors.len()), (2, Some(page.as_path()), 0));
+        let html = std::fs::read_to_string(&page).unwrap();
+        assert!(html.contains("Light.ttf") && !html.contains("Bold.ttf"));
+
+        std::fs::write(&page, "old").unwrap();
+        let fonts = || Outcome { files: out.files.iter().filter(|file| file.path != page).cloned().collect(), ..Outcome::default() };
+        let folder = dir.to_str().unwrap();
+        let new = || PageOrder { name: "Harbor-Test.html".into(), params: Map::new() };
+        // Stopped after the fonts were written, and while the page is made.
+        let mut after = Outcome { stopped: true, ..fonts() };
+        add_page(&mut s, &Desk::alone(), &new(), folder, &mut after);
+        assert_eq!((after.files.len(), after.page), (1, None));
+        let mut during = fonts();
+        let stopped = Desk::alone();
+        stopped.stop();
+        add_page(&mut s, &stopped, &new(), folder, &mut during);
+        assert_eq!((during.stopped, during.files.len(), during.page, during.errors), (true, 1, None, Vec::new()));
+        assert_eq!(std::fs::read(&page).unwrap(), b"old");
+
+        let stopped = Desk::alone();
+        stopped.stop();
+        let out = write(&mut s, &stopped, &order(Vec::new()));
+        assert_eq!((out.stopped, out.files.len(), out.page), (true, 0, None));
+        let none = write(&mut s, &Desk::alone(), &Order { steps: Vec::new(), ..order(Vec::new()) });
+        assert_eq!((none.page, none.errors), (None, Vec::new()));
+        assert_eq!(std::fs::read(&page).unwrap(), b"old");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -1238,7 +1424,7 @@ mod tests {
     #[test]
     fn only_an_option_that_was_changed_goes_to_the_compiler() {
         assert!(Options::default().params().is_empty());
-        let changed = Options { overlaps: false, hint: true }.params();
+        let changed = Options { overlaps: false, hint: true, page: true }.params();
         assert_eq!(Value::Object(changed), json!({ "outlines": { "removeOverlaps": false }, "autohint": true }));
     }
 
@@ -1258,7 +1444,7 @@ mod tests {
     fn formats_and_folders_are_kept_and_nonsense_is_left_alone() {
         let mut files = Files { file: Some("/a/My.glyphs".into()), ..Files::default() };
         files.formats.print = true;
-        files.options = Options { overlaps: false, hint: true };
+        files.options = Options { overlaps: false, hint: true, page: true };
         files.set_folder("/out".into());
         let mut again = Files::default();
         again.restore(&files.save());

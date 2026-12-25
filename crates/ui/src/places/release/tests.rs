@@ -3,11 +3,12 @@
 
 use glyphcraft_model::PerAxis;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use craft::host::{Host, Picked, ScriptedFiles};
 use craft::ui::runtime::commands::CommandRef;
+use craft_ext::platform::open::Opener;
 use glyphcraft_engine::cmd::export_setup::DesignFontFolder;
 use glyphcraft_engine::file_access::AutomationRoots;
 use serde_json::json;
@@ -93,6 +94,37 @@ fn one_button_writes_every_format_into_the_folder() {
     wait(&mut t, "Files exported: 4");
     assert_eq!(files(&dir), ["Harbor-Medium.otf", "Harbor-Medium.ttf", "Harbor-Medium.woff2", "HarborVF.ttf"]);
     assert_eq!(steps(&t), before, "writing files changes nothing in the font");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The page in the browser opened last.
+static OPENED: Mutex<Option<PathBuf>> = Mutex::new(None);
+
+fn opened(page: &Path) -> Result<(), String> {
+    *OPENED.lock().unwrap() = Some(page.to_path_buf());
+    Ok(())
+}
+
+/// The switch is off at first. The button and the list count the page like the font files, which it links.
+#[test]
+fn a_test_page_goes_beside_the_files_and_opens_in_the_browser() {
+    let dir = folder("page");
+    let mut t = harbor();
+    t.app.opener = Opener::new(None, None).with_page(opened);
+    export(&mut t, &dir);
+    wait(&mut t, "Export 3 Files");
+    click(&mut t, "Test page for the web");
+    wait(&mut t, "Export 4 Files");
+    assert!(there(&mut t, "Harbor-Test.html"));
+    click(&mut t, "Export 4 Files");
+    click(&mut t, "Export Anyway");
+    wait(&mut t, "Files exported: 4");
+    assert_eq!(files(&dir), ["Harbor-Medium.ttf", "Harbor-Medium.woff2", "Harbor-Test.html", "HarborVF.ttf"]);
+    let page = std::fs::read_to_string(dir.join("Harbor-Test.html")).unwrap();
+    assert!(page.contains("url(\"Harbor-Medium.woff2\")") && page.contains("url(\"HarborVF.ttf\")"), "{page}");
+    assert!(!page.contains("Harbor-Medium.ttf"), "one entry for the style");
+    click(&mut t, "Open Test Page");
+    assert_eq!(OPENED.lock().unwrap().take(), Some(dir.join("Harbor-Test.html")));
     let _ = std::fs::remove_dir_all(&dir);
 }
 

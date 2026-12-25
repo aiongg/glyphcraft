@@ -62,9 +62,8 @@ impl Alternate {
         let title = Env::of(ui).words::<AlternateWords>();
         let words = Env::of(ui).words::<LigatureWords>();
         Section::new("glyph.alternate", title.alternate.as_str()).show(ui, cx, |ui, cx| {
-            if let Some(form) = &found.is {
-                way = from(ui, cx, &words, std::slice::from_ref(&form.of));
-            }
+            // The row stands there for the letter itself too, so that the chips keep their place when one is pressed.
+            way = from(ui, cx, &words, std::slice::from_ref(found.is.as_ref().map_or(name, |form| &form.of)));
             let doc = std::rc::Rc::clone(&cx.view.doc);
             let now = line.as_ref().map(|(canvas, place)| canvas.features_of(*place).to_vec());
             let on = |form: &&Form| now.as_ref().is_some_and(|now| is_on(now, &form.feature));
@@ -90,7 +89,7 @@ impl Alternate {
             let pressed = down_from(ui, rect, |ui| feature_chips(ui, cx, &chips, &|_, _| {}));
             let Some(form) = pressed.switch.and_then(|tag| forms.iter().find(|form| form.feature == tag)) else { return };
             let features = if is_on(now, &form.feature) { with(now, &form.feature, false) } else { form.shown_in(now) };
-            canvas.set_features(place.0, place.1, features, cx);
+            canvas.switch_features(place, features, cx);
         });
         way
     }

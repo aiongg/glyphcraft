@@ -4,8 +4,8 @@
 //! Commands: `font.features.compile`, `listErrors`, `applyFix`, `jumpToError`, `showErrorDetails`,
 //! `complete`, `previewName`, and the row of `evaluateToken` (`features_expand`).
 //!
-//! Compile assembles the entries for one master (tokens expanded, extensions lowered) and
-//! builds the preview fonts (`crate::feature_state::build_previews`): one run of the feature
+//! Compile assembles the entries for one master (the automatic ones written anew where an export
+//! does, `glyphcraft_compile::automatic`; tokens expanded, extensions lowered) and builds the preview fonts (`crate::feature_state::build_previews`): one run of the feature
 //! compiler over the whole code, substitutions and positioning, with the generated kerning and
 //! marks, gives Edit View's font, Text Preview's font and the diagnostics. The result, errors
 //! mapped to the entries, is the document's feature state. Compiling the same input again (the
@@ -35,6 +35,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use glyphcraft_compile::CompileError;
+use glyphcraft_compile::automatic::{AutomaticCode, Written, written_anew_at};
 use glyphcraft_compile::live::{Included, feature_code};
 use glyphcraft_compile::preview::{self, PreviewBuild, PreviewFont, PreviewKind};
 use glyphcraft_fea::{CompileRequest, Diagnostic, GlyphOrder, LayoutTable, MAX_DIAGNOSTICS, MAX_GLYPHS, Severity};
@@ -43,7 +44,7 @@ use glyphcraft_features::left_out::with_left_out;
 use glyphcraft_features::tokens;
 use glyphcraft_features::var_info::StaticLocation;
 use glyphcraft_features::{
-    EntryDiagnostic, EntryKind, EntryRef, FeatureError, MAX_ENTRY_BYTES, MasterValues, SourceMap, Target, TargetValues, assemble,
+    EntryDiagnostic, EntryKind, EntryRef, FeatureError, MAX_ENTRY_BYTES, MasterValues, SourceMap, Target, TargetValues, assemble, stored_place,
 };
 use glyphcraft_model::cid::CidFont;
 use glyphcraft_model::glyphdata::GlyphData;
@@ -53,7 +54,7 @@ use serde_json::{Value, json};
 use super::features_check::CheckContext;
 use super::features_targets::{TargetDiagnostic, all_targets, check_targets, count, names_json, targets_json, targets_param};
 use super::*;
-use crate::feature_state::{AheadCompile, FeatureState, PreviewBuilds, SharedBuild};
+use crate::feature_state::{AheadCompile, FeatureState, PreviewBuilds, SharedBuild, Standing};
 use crate::params::Params;
 use crate::prelude::*;
 use crate::{EngineError, Result, Session};
@@ -510,9 +511,55 @@ pub(super) fn request_diagnostic(message: impl Into<String>) -> EntryDiagnostic 
     EntryDiagnostic { place: None, diagnostic: Diagnostic::request(Severity::Error, message) }
 }
 
+/// The entries a check compiles: as the font stores them, which diagnostics are placed in, and as an export compiles
+/// them, with the automatic ones written anew (`glyphcraft_compile::automatic`).
+pub(crate) struct Entries<'a> {
+    stored: &'a Features,
+    /// `None`: an export compiles them as stored.
+    written: Option<Arc<Features>>,
+}
+
+impl<'a> Entries<'a> {
+    /// The entries of `font` as an export of `target` compiles them, before the parameters of an instance apply.
+    pub fn exported(font: &'a Font, target: &glyphcraft_model::Target, data: &Arc<GlyphData>, automatic: &AutomaticCode) -> Self {
+        let written = if written_anew_at(font, target) { automatic.written(font, data, None) } else { None };
+        Self::with(&font.features, written)
+    }
+
+    /// [`Entries::exported`] from the automatic code that is kept; `None` when it would have to be written.
+    fn known(font: &'a Font, target: &glyphcraft_model::Target, data: &Arc<GlyphData>, automatic: &AutomaticCode) -> Option<Self> {
+        let written = if written_anew_at(font, target) { automatic.known(font, data, None)? } else { None };
+        Some(Self::with(&font.features, written))
+    }
+
+    fn with(stored: &'a Features, written: Option<Arc<Written>>) -> Self {
+        Entries { stored, written: written.map(|w| Arc::clone(&w.features)) }
+    }
+
+    /// `stored` compiled as `made`.
+    pub fn compiled_as(stored: &'a Features, made: Arc<Features>) -> Self {
+        Entries { stored, written: Some(made) }
+    }
+
+    /// `features` compiled as they are.
+    pub fn as_stored(features: &'a Features) -> Self {
+        Entries { stored: features, written: None }
+    }
+
+    /// The entries as they are compiled.
+    pub fn made(&self) -> &Features {
+        self.written.as_deref().unwrap_or(self.stored)
+    }
+
+    /// `d`, placed in the entries as they are compiled, placed in the stored ones.
+    pub fn place(&self, d: EntryDiagnostic) -> EntryDiagnostic {
+        if self.written.is_some() { stored_place(self.stored, self.made(), d) } else { d }
+    }
+}
+
 /// The assembled code of one master, ready for the compiler, and the hash of the compiler's input.
 pub(crate) struct Prepared {
-    /// Places the compiler's diagnostics in the entries.
+    /// Places the compiler's diagnostics in the entries as they are compiled ([`Entries::place`]).
     pub map: SourceMap,
     pub files: glyphcraft_fea::VirtualFiles,
     /// [`FeatureState::source_hash`]: the assembled files, the glyph order with the code points, the master, the include
@@ -524,17 +571,17 @@ pub(crate) struct Prepared {
     pub keyed: bool,
 }
 
-/// Assembles `features` for `master` and hashes what the compiler reads, and apart from it the stored code: the
+/// Assembles `entries` for `master` and hashes what the compiler reads, and apart from it the stored code: the
 /// diagnostics' places are ranges of the stored code, which can change where the assembled code does not (a token
 /// written out as its value).
 pub(crate) fn prepare(
     font: &Font,
-    features: &Features,
+    entries: &Entries<'_>,
     master: &str,
     from: &Includes<'_>,
     values: &MasterValues,
 ) -> std::result::Result<Prepared, FeatureError> {
-    let assembly = assemble(font, features, &Target::Master(master.to_string()), values)?;
+    let assembly = assemble(font, entries.made(), &Target::Master(master.to_string()), values)?;
     let mut files = assembly.files;
     let include_dir = from.dir;
     if let Some(dir) = include_dir {
@@ -583,7 +630,7 @@ pub(crate) fn prepare(
     // Zero marks a state that compiled nothing.
     let hash = hasher.finish().max(1);
     let mut stored = DefaultHasher::new();
-    for entry in features.prefixes.iter().chain(&features.classes).chain(&features.features) {
+    for entry in entries.stored.prefixes.iter().chain(&entries.stored.classes).chain(&entries.stored.features) {
         entry.code.hash(&mut stored);
     }
     Ok(Prepared { map: assembly.map, files, hash, code_hash: stored.finish(), keyed })
@@ -594,16 +641,25 @@ pub(super) fn includes_others(files: &glyphcraft_fea::VirtualFiles) -> bool {
     files.iter().any(|(_, text)| include_names(text).any(|name| files.get(name).is_none()))
 }
 
-/// The hashes [`prepare`] gives for the document as it is now and `master`, the compiler's input and the stored code;
-/// `None` when the code does not assemble or an included file is not in the hash.
-pub(crate) fn input_hash(s: &Session, doc: &crate::DocState, master: &str) -> Option<(u64, u64)> {
+/// Whether `state` describes the document as it is now, by the hashes [`prepare`] gives: `Outdated` also when the code
+/// does not assemble or an included file is not in the hash. Automatic code is not written for it, since that takes
+/// longer than a question of the window may.
+pub(crate) fn standing(s: &Session, doc: &crate::DocState, state: &FeatureState) -> Standing {
     let include_dir = doc.path.as_deref().and_then(super::shared::source_feature_dir);
-    let data = s.glyph_data_of(doc).ok()?;
+    let Ok(data) = s.glyph_data_of(doc) else { return Standing::Outdated };
     let font = doc.font.as_ref();
-    let values = glyphcraft_compile::token_values(font, &data, master).ok()?;
+    let Ok(values) = glyphcraft_compile::token_values(font, &data, &state.master) else { return Standing::Outdated };
     let from = Includes { dir: include_dir.as_deref(), texts: doc.changed_includes() };
-    let prepared = prepare(font, &font.features, master, &from, &values).ok()?;
-    prepared.keyed.then_some((prepared.hash, prepared.code_hash))
+    let hashes = |entries: &Entries<'_>| {
+        let prepared = prepare(font, entries, &state.master, &from, &values).ok()?;
+        prepared.keyed.then_some((prepared.hash, prepared.code_hash))
+    };
+    let target = glyphcraft_model::Target::Master(state.master.clone());
+    match Entries::known(font, &target, &data, &s.automatic_code_of(doc)) {
+        Some(entries) if hashes(&entries) == Some((state.source_hash, state.code_hash)) => Standing::Current,
+        None if hashes(&Entries::as_stored(&font.features)) == Some((state.stored_hash, state.code_hash)) => Standing::Unsure,
+        _ => Standing::Outdated,
+    }
 }
 
 fn compile(s: &mut Session, raw: &Value) -> Result<Value> {
@@ -736,25 +792,48 @@ fn compile_state(
         feature_dir: cx.include_dir.clone(),
         include_check: crate::file_access::include_check(),
         include_texts: cx.include_texts.clone(),
+        automatic: cx.automatic.clone(),
         ..glyphcraft_compile::Options::default()
     };
+    let entries = Entries::exported(font, &glyphcraft_model::Target::Master(master.to_string()), &cx.glyph_data, &cx.automatic);
 
     let mut cached = false;
     let mut preview_message = None;
-    let mut state = match prepare(font, &font.features, master, &cx.includes(), &values) {
-        Err(FeatureError::Code(diagnostics)) => FeatureState { master: master.to_string(), diagnostics, ..FeatureState::default() },
+    let mut state = match prepare(font, &entries, master, &cx.includes(), &values) {
+        Err(FeatureError::Code(found)) => {
+            let diagnostics = found.into_iter().map(|d| entries.place(d)).collect();
+            FeatureState { master: master.to_string(), diagnostics, ..FeatureState::default() }
+        }
         Err(e @ (FeatureError::NotYetImplemented(_) | FeatureError::Unsupported(_))) => return Err(feature_error(p, e)),
         Err(other) => {
             FeatureState { master: master.to_string(), diagnostics: vec![request_diagnostic(other.to_string())], ..FeatureState::default() }
         }
         Ok(Prepared { map, files, hash, code_hash, keyed: includes_keyed }) => {
+            let stored_hash = match &entries.written {
+                Some(_) => prepare(font, &Entries::as_stored(&font.features), master, &cx.includes(), &values).map_or(0, |stored| stored.hash),
+                None => hash,
+            };
             let key = BuildKey { doc: of.doc, revision, master: of.master, includes: cx.includes_key, force: of.force };
             match previous.filter(|prev| !of.force && includes_keyed && prev.source_hash == hash && prev.master == master) {
                 Some(prev) => {
                     cached = true;
                     // The stored code may differ where the assembled code does not (a token
-                    // replaced by its value), so the places are mapped again.
-                    let diagnostics: Vec<EntryDiagnostic> = prev.diagnostics.iter().map(|d| map.map(d.diagnostic.clone())).collect();
+                    // replaced by its value, an Update), so the places are mapped again. A message
+                    // about code that was not stored names its entry, which it does again only
+                    // while that is so.
+                    let again = |d: &EntryDiagnostic| {
+                        if prev.code_hash == code_hash {
+                            return d.clone();
+                        }
+                        let mut found = map.map(d.diagnostic.clone());
+                        let entry = found.place.as_ref().filter(|_| d.place.is_none()).and_then(|place| snippet_of(entries.made(), place.entry));
+                        let said = entry.and_then(|e| found.diagnostic.message.strip_prefix(&e.name)?.strip_prefix(": ")).map(str::to_string);
+                        if let Some(said) = said {
+                            found.diagnostic.message = said;
+                        }
+                        entries.place(found)
+                    };
+                    let diagnostics: Vec<EntryDiagnostic> = prev.diagnostics.iter().map(again).collect();
                     // The compiled features depend only on the hashed code and glyph order; the
                     // preview font also holds outlines and widths, so it is reused only from the
                     // same revision of the document.
@@ -769,13 +848,14 @@ fn compile_state(
                             Err(_) => build_preview(font, master, &preview_options, &mut preview_message),
                         }
                     };
-                    FeatureState { diagnostics, preview, code_hash, ..prev.as_ref().clone() }
+                    FeatureState { diagnostics, preview, code_hash, stored_hash, ..prev.as_ref().clone() }
                 }
                 None => match compiler_order(font, &cx.glyph_data) {
                     Err(d) => FeatureState {
                         master: master.to_string(),
                         diagnostics: vec![EntryDiagnostic { place: None, diagnostic: d }],
                         source_hash: hash,
+                        stored_hash,
                         code_hash,
                         ..FeatureState::default()
                     },
@@ -792,8 +872,8 @@ fn compile_state(
                                 let mut request = CompileRequest::new(&files, &order);
                                 request.instance = at.as_ref().map(StaticLocation::instance);
                                 let (features, diagnostics): (_, Vec<EntryDiagnostic>) = match glyphcraft_fea::compile(&request) {
-                                    Ok(compiled) => (compiled.features, compiled.warnings.into_iter().map(|d| map.map(d)).collect()),
-                                    Err(found) => (Vec::new(), found.into_iter().map(|d| map.map(d)).collect()),
+                                    Ok(compiled) => (compiled.features, compiled.warnings.into_iter().map(|d| entries.place(map.map(d))).collect()),
+                                    Err(found) => (Vec::new(), found.into_iter().map(|d| entries.place(map.map(d))).collect()),
                                 };
                                 let errors = diagnostics.iter().any(|d| d.diagnostic.is_error());
                                 let preview = if errors { None } else { build_preview(font, master, &preview_options, &mut preview_message) };
@@ -806,6 +886,7 @@ fn compile_state(
                             features,
                             diagnostics,
                             source_hash: hash,
+                            stored_hash,
                             code_hash,
                             ..FeatureState::default()
                         }

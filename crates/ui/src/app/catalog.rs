@@ -200,12 +200,12 @@ impl Catalog {
 
     /// Has the menus ready in the language of `t` before they are drawn ([`Self::drawn_menu`]).
     pub fn speak(&mut self, t: &Tongue) {
-        if t.is_english() {
-            self.drawn = None;
-            return;
-        }
         let key = (self.menu.revision(), t.generation());
         if self.drawn.as_ref().is_some_and(|(of, _)| *of == key) {
+            return;
+        }
+        if t.is_english() {
+            self.drawn = Some((key, Tracked::new(super::menu_drawn::in_english(&self.menu, t))));
             return;
         }
         // The Script menu has the folders of the macros.
@@ -215,7 +215,8 @@ impl Catalog {
         self.drawn = Some((key, Tracked::new(bar)));
     }
 
-    /// The menu bar as the window and the Mac draw it. [`Self::menu`] is in English, for whoever asks for names.
+    /// The menu bar as the window and the Mac draw it. [`Self::menu`] has the English names, and the
+    /// reasons as the engine gives them.
     pub fn drawn_menu(&self) -> &Tracked<MenuBar> {
         self.drawn.as_ref().map_or(&self.menu, |(_, bar)| bar)
     }

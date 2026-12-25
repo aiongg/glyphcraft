@@ -438,6 +438,7 @@
 "font.instance.editVariableFontSetting" = "Changes the name, the file name or the masters of a variable font."
 "filter.addToExport" = "Keeps changes as filters of instances, so that export makes them without changing the drawings."
 "file.designAppsFontFolder" = "Says where design apps read fonts from without installing them."
+"file.exportWebPage" = "Writes a web page beside exported font files where anybody can try them in a browser."
 "file.removeTestInstalls" = "Deletes the fonts that test installs put in your font folder. A font file that changed since then is kept."
 "component.setTransform" = "Sets the position, scale, slant or rotation of components."
 "component.setBaseGlyph" = "Points components at a different glyph while keeping their placement and settings."

@@ -23,7 +23,8 @@ Edit is the place where one types, draws, spaces and kerns on the same texts. Th
   on the axes takes the lines along that stand at it, and Undo brings them back (`Action::Changed` in `crates/window`).
 - **A line moves only when somebody moves that line**: with the strip, the key of a master, a number at its label or in
   Properties (`Canvas::lead_line`), all of which end in `Canvas::move_to`. There is no way to lead all lines at once. Opening a
-  letter, a pair or a word at a place moves none (below).
+  letter, a pair or a word at a place moves none (below). Undo and Redo of a drawing out of sight are the exception: where no line
+  stands at that drawing, a line that has the letter goes there (`PlaceCx::move_to`), without an undo step.
 - **A text whose rows have places of their own** (Show All Masters): on an axis where all rows have the same value a change moves
   all of them. Where they differ, a row that stands at the new place is held instead, and without one the held row goes there
   (`Stack::move_to`). A drag counts at its end: until then the row shows the value and passes over the others
@@ -166,8 +167,8 @@ do not move on the screen.
 - **Undo brings back** the selected letters, the tool and the features of the line, and redo the ligature
   (`Edit::follow_ligature`). A line that was written in since is left alone.
 - **The section Ligature** is the first one of a ligature: its letters, its feature, and the chip of that feature in the line.
-  While the chip is off, the letters show, and the section stays on each of them. Another feature moves the rule and goes on
-  in the line.
+  While the chip is off, the letters show, and the section stays on each of them. The chip moves neither the line, which
+  stays before the held letter (`Canvas::switch_features`), nor itself. Another feature moves the rule and goes on in the line.
 - **A ligature that is put into a line** from a panel brings its feature along (`Canvas::brings`),
   where that is one of `liga`, `dlig`, `hlig` and `rlig`. `frac` of a fraction would change the figures of the whole line.
 
@@ -182,7 +183,7 @@ do not move on the screen.
   line is put back as it was, and Edit goes to the new glyph. So it does with another tool, and for glyphs of which none is held.
 - **Undo and redo** change the line with the font, by the same list as for ligatures (`ligature::Made`).
 - **The section Alternate** has the letter it is a form of and the chip of its feature in the line. A letter that has forms shows
-  the chips of all their features, so that the place that switched a form off switches it on again. A form that shows while its
+  itself in that row and the chips of all their features, so that the place that switched a form off switches it on again. A form that shows while its
   feature is off, as one put into the line by itself, has the name of the feature and no chip. Features a reader doesn't
   switch, as `calt`, are not among them.
 
@@ -754,7 +755,7 @@ for it shows its letters unshaped (`Text::plain`) until somebody writes in it.
 stands there and has it is taken, the row in use before others (`Canvas::away`); where none does, it comes in an offered line
 at that place. No line moves. This holds for the letter one has already, for a letter in its word (`Canvas::go_in_word`) and
 for a pair (`Kern::go_to`), whoever asks: a panel of Edit (`Canvas::open_letter`), Checks, Proof, Masters or a command. Undo of
-a change out of sight goes the same way to the drawing that changed. A master chosen without a letter, on the strip, in
+a change out of sight goes to a line at the drawing that changed, else takes a line that has the letter there, else offers one. A master chosen without a letter, on the strip, in
 Properties or on a screen that is linked beside Edit, moves the line in use; on a screen that is not linked, or that shows
 instead of Edit, it moves none.
 

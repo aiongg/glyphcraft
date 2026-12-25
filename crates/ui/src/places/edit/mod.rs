@@ -3086,9 +3086,16 @@ impl Place for Edit {
                 self.canvas.leave_part(cx);
             }
             cx.old_window().tools.go_to_changed();
-            // A line that shows the drawing that changed is taken, else the letter comes in one that stands there.
-            if !self.canvas.go_where(&changed.name, |line| changed.is_in(&line.view), cx) {
-                self.canvas.aim = changed.place(&cx.view.doc.font);
+            // A line that shows the drawing that changed is taken, else one that has the letter goes there, which is no step of its
+            // own. Without either the letter comes in an offered line there.
+            let to = changed.place(&cx.view.doc.font);
+            let shows = self.canvas.go_where(&changed.name, |line| changed.is_in(&line.view), cx);
+            let goes = !shows && to.is_some() && self.canvas.go_where(&changed.name, |_| true, cx);
+            if let Some(to) = to.clone().filter(|_| goes) {
+                cx.move_to(to);
+            }
+            if !shows && !goes {
+                self.canvas.aim = to;
                 self.tool(|tool, canvas| tool.bring(&changed.name, canvas, cx));
                 self.canvas.aim = None;
             }

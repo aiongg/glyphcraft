@@ -103,7 +103,7 @@ pub(crate) fn write(face: &Face<'_>, gids: &[u32], options: &ProofOptions, embed
     if !axes.is_empty() {
         controls.push_str("<fieldset id=\"axes\"><legend>Axes</legend>\n");
         for (i, axis) in axes.iter().enumerate() {
-            let stops = axis_stops(axis.min, axis.default, axis.max);
+            let stops = axis_stops(axis.min, axis.default, axis.max, AXIS_STOPS);
             let wanted = options.location.iter().find(|(t, _)| String::from_utf8_lossy(t) == axis.tag).map(|(_, v)| *v).unwrap_or(axis.default);
             let chosen = nearest(&stops, wanted);
             push(&mut css, format_args!("body{{--a{i}:{}}}\n", num(stops.get(chosen).copied().unwrap_or(axis.default))));
@@ -231,15 +231,16 @@ fn sizes(sizes: &[f64]) -> Result<Vec<f64>, ProofError> {
 }
 
 /// A tag that can go into CSS and HTML as it is: one to four letters and digits, then spaces.
-fn css_safe_tag(tag: &str) -> bool {
+pub(crate) fn css_safe_tag(tag: &str) -> bool {
     let t = tag.trim_end_matches(' ');
     !t.is_empty() && tag.len() <= 4 && t.bytes().all(|b| b.is_ascii_alphanumeric())
 }
 
-/// `AXIS_STOPS` evenly spaced values from `min` to `max`, with `default` added, rounded to
+/// `count` (at least two) evenly spaced values from `min` to `max`, with `default` added, rounded to
 /// thousandths, sorted, each once.
-fn axis_stops(min: f64, default: f64, max: f64) -> Vec<f64> {
-    let mut stops: Vec<f64> = (0..AXIS_STOPS).map(|i| min + (max - min) * i as f64 / (AXIS_STOPS - 1) as f64).collect();
+pub(crate) fn axis_stops(min: f64, default: f64, max: f64, count: usize) -> Vec<f64> {
+    let gaps = count.saturating_sub(1).max(1) as f64;
+    let mut stops: Vec<f64> = (0..count).map(|i| min + (max - min) * i as f64 / gaps).collect();
     stops.push(default.clamp(min, max));
     let mut stops: Vec<f64> = stops.into_iter().map(|v| (v * 1000.0).round() / 1000.0).collect();
     stops.sort_by(f64::total_cmp);
@@ -247,7 +248,7 @@ fn axis_stops(min: f64, default: f64, max: f64) -> Vec<f64> {
     stops
 }
 
-fn nearest(stops: &[f64], value: f64) -> usize {
+pub(crate) fn nearest(stops: &[f64], value: f64) -> usize {
     stops.iter().enumerate().min_by(|a, b| (a.1 - value).abs().total_cmp(&(b.1 - value).abs())).map(|(i, _)| i).unwrap_or(0)
 }
 
@@ -257,12 +258,12 @@ mod tests {
 
     #[test]
     fn axis_stops_include_the_ends_and_the_default() {
-        let stops = axis_stops(100.0, 450.0, 900.0);
+        let stops = axis_stops(100.0, 450.0, 900.0, AXIS_STOPS);
         assert_eq!(stops.first(), Some(&100.0));
         assert_eq!(stops.last(), Some(&900.0));
         assert!(stops.contains(&450.0));
         assert_eq!(stops.len(), 10, "nine even stops plus the default between them");
-        assert_eq!(axis_stops(0.0, 0.0, 0.0), vec![0.0]);
+        assert_eq!(axis_stops(0.0, 0.0, 0.0, AXIS_STOPS), vec![0.0]);
         assert_eq!(nearest(&stops, 420.0), stops.iter().position(|v| *v == 400.0).unwrap());
         assert!(css_safe_tag("ss01") && css_safe_tag("cvt ") && !css_safe_tag("a\"b ") && !css_safe_tag("    "));
     }

@@ -630,6 +630,36 @@ fn undo_goes_to_the_line_at_the_drawing_that_changed() {
     assert_eq!(&*t.app.places.as_ref().unwrap().glyph_of(&t.app.view.state, false), "H");
 }
 
+/// Where no line stands at the drawing, the one that has the letter goes there and none is added, whether that line is in use or
+/// not. It is no step of its own: Redo and Undo after it are those of the drawing.
+#[test]
+fn undo_leads_the_line_with_the_letter_to_the_drawing_that_changed() {
+    let line = |text: &str, at: [f64; 2]| json!({"text": text, "size": 30.0, "weight": {"name": "", "at": at, "axes": true}});
+    let texts = json!({"texts": [line("o", PLACES[1]), line("nH", PLACES[0])]});
+    for (glyph, nth) in [("H", 0), ("n", 0), ("o", 1)] {
+        let at = PLACES[nth];
+        let mut t = opened(optical(), &texts, json!({"glyph": glyph, "axes": {"wght": at[0], "opsz": at[1]}}));
+        assert_eq!(window(&t), at, "{glyph}");
+        let shapes = |t: &TestApp| {
+            let glyph = t.app.session.font().unwrap().glyph("H").unwrap();
+            glyph.layers.iter().find(|layer| layer.id == "m05").unwrap().shapes.len()
+        };
+        let before = shapes(&t);
+        t.ok(
+            "engine.execute",
+            json!({"command": "path.addRectangle", "params": {"glyph": "H", "layer": "m05", "x": 0, "y": 600, "width": 50, "height": 50}}),
+        );
+        t.frames(3);
+        let led = [PLACES[1].to_vec(), PLACES[2].to_vec()];
+        for (redo, expected) in [(false, before), (true, before + 1), (false, before)] {
+            key(&mut t, "z", json!({"cmd": true, "shift": redo}));
+            t.frames(8);
+            assert_eq!((lines(&t), window(&t), shapes(&t)), (led.to_vec(), PLACES[2].to_vec(), expected), "{glyph}, redo {redo}");
+            assert_eq!(&*t.app.places.as_ref().unwrap().glyph_of(&t.app.view.state, false), "H", "{glyph}");
+        }
+    }
+}
+
 /// The place on every axis is kept with the line. In a font of an older build only the weight counted, and all lines stood at
 /// one place.
 #[test]

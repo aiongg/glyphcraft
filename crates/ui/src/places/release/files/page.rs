@@ -7,6 +7,7 @@ use std::sync::Arc;
 use craft::i18n::Lang;
 use craft::ui::runtime::env::Env;
 use egui::{Color32, Rect, Ui, pos2, vec2};
+use glyphcraft_engine::cmd::web_page;
 
 use super::stops::head;
 use super::{FOLDERS, Files, FilesWords, Outcome, STALE, breaks, label, plan, steps, varies, version};
@@ -96,7 +97,7 @@ impl Files {
                 false => words.installed.fill(&[("font", cx.view.doc.font.family_name.as_str())]),
             };
             came_of(ui, out, &ended, words);
-            show_folder(ui, cx, out.installed.first(), words);
+            ways_on(ui, cx, out.installed.first(), None, words);
         });
     }
 
@@ -112,7 +113,7 @@ impl Files {
             if last.of != version(cx) {
                 parts::note(ui, words.changed.as_str());
             }
-            show_folder(ui, cx, out.files.first().map(|file| &file.path), words);
+            ways_on(ui, cx, out.files.first().map(|file| &file.path), out.page.as_ref(), words);
         });
     }
 
@@ -126,6 +127,8 @@ impl Files {
         let written = self.last.as_ref().filter(|last| last.of == version(cx)).map(|last| last.outcome.files.as_slice()).unwrap_or_default();
         let (plan, folder, failure) = (self.plan.last(), &self.folder, self.plan.failure());
         let count = plan.map_or(0, |plan| plan.written().count());
+        let page = (self.options.page && count > 0).then(|| web_page::file_name(&doc.font.family_name));
+        let count = count + usize::from(page.is_some());
         Section::new("export.files", words.files.as_str()).count(count).show(ui, cx, |ui, cx| {
             if !asked {
                 panel::empty(ui, words.no_format.as_str());
@@ -143,7 +146,7 @@ impl Files {
                 panel::empty(ui, if fresh { words.no_files.as_str() } else { words.checking.as_str() });
                 return;
             }
-            let said = match plan.there {
+            let said = match plan.there + usize::from(page.is_some() && plan.page_there) {
                 _ if !fresh => words.checking_again.as_str().to_string(),
                 0 => String::new(),
                 there => words.there.fill(&[("n", t.count(there).as_str())]),
@@ -151,6 +154,8 @@ impl Files {
             if folder.is_some() || !fresh {
                 panel::over_list(ui, &folder.as_ref().map(|folder| folder.to_string_lossy()).unwrap_or_default(), &said);
             }
+            let size_of =
+                |ui: &Ui, name: &str| written.iter().find(|one| one.name == name).map(|one| weigh(ui, one.bytes, words)).unwrap_or_default();
             let letters = parts::own_letters(&doc, SAMPLE).unwrap_or_else(|| vec![Arc::clone(&cx.glyph)]);
             panel::list(ui, |ui| {
                 if !fresh {
@@ -177,12 +182,7 @@ impl Files {
                     let why = file.why.as_ref().map(|why| why.says(&t, &doc, plan, words));
                     let said = why.as_deref().unwrap_or_default();
                     let warns = plan.warns(&file.style, words).filter(|_| why.is_none());
-                    let size = written
-                        .iter()
-                        .find(|one| one.name == *name)
-                        .filter(|_| why.is_none())
-                        .map(|one| weigh(ui, one.bytes, words))
-                        .unwrap_or_default();
+                    let size = if why.is_none() { size_of(ui, name) } else { String::new() };
                     let face = font(part::TEXT);
                     let wide = kit::lay(ui.painter(), said, face.clone(), ink).size().x.ceil().min(ui.available_width() / 2.0);
                     let named = |ui: &Ui, room: Rect| kit::lay_line(ui, room.left_center(), name, face.clone(), ink, room.width());
@@ -198,6 +198,12 @@ impl Files {
                     if why.is_some() {
                         let _ = response.on_hover_text(said);
                     }
+                }
+                if let Some(page) = &page {
+                    // It begins where the names over it do, and has no style to show.
+                    let bare = |_: &Ui, _: Rect| {};
+                    let size = size_of(ui, page);
+                    let _ = Row::new(("file", "page"), page).high(part::file()).paint(SAMPLE_WIDE, &bare).quiet(&size).show(ui);
                 }
             });
             and_more(ui, plan.files.len(), SHOWN, words);
@@ -266,11 +272,19 @@ fn came_of(ui: &mut Ui, out: &Outcome, ended: &str, words: &FilesWords) {
     and_more(ui, out.warnings.len(), MESSAGES, words);
 }
 
-/// The button that shows the folder `file` is in, where the system can.
-fn show_folder(ui: &mut Ui, cx: &mut PlaceCx<'_>, file: Option<&PathBuf>, words: &FilesWords) {
-    let Some(file) = file.filter(|_| cx.old_window().opener.can_reveal()) else { return };
-    let pressed = side_by_side(ui, std::iter::once(Button::new(words.show.as_str()))).is_some();
-    if pressed && let Err(why) = cx.old_window().opener.reveal(file) {
+/// The buttons that show the folder `file` is in and open the test page, each where there is one and the system can.
+fn ways_on(ui: &mut Ui, cx: &mut PlaceCx<'_>, file: Option<&PathBuf>, page: Option<&PathBuf>, words: &FilesWords) {
+    let opener = cx.old_window().opener;
+    let folder = file.filter(|_| opener.can_reveal()).map(|file| (words.show.as_str(), file, false));
+    let page = page.filter(|_| opener.can_open_page()).map(|page| (words.open_page.as_str(), page, true));
+    let ways: Vec<(&str, &PathBuf, bool)> = folder.into_iter().chain(page).collect();
+    if ways.is_empty() {
+        return;
+    }
+    let pressed = side_by_side(ui, ways.iter().map(|(name, ..)| Button::new(name))).and_then(|nth| ways.get(nth));
+    let Some((_, path, opens)) = pressed else { return };
+    let done = if *opens { opener.open_page(path) } else { opener.reveal(path) };
+    if let Err(why) = done {
         cx.say(plain_text::refusal(&Tongue::of(ui), &why, None));
     }
 }

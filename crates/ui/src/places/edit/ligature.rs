@@ -331,6 +331,16 @@ impl Canvas {
         self.look(id, Look::Features(row, features), cx);
     }
 
+    /// Gives the line of the held letter other features, which may join that letter with others, take it apart or give it another
+    /// form: the place before it stays.
+    pub fn switch_features(&mut self, (id, row): (TextId, usize), features: Vec<String>, cx: &mut PlaceCx<'_>) {
+        let before = self.held().filter(|(line, _)| (line.text, line.row) == (id, row)).map(|(_, letter)| letter.items.start);
+        if let Some(start) = before {
+            self.stay_before((id, row), start);
+        }
+        self.set_features(id, row, features, cx);
+    }
+
     /// Whether `items` stand from the item `start` of a text on, in its line `row`.
     fn stands(&self, (id, row): (TextId, usize), start: usize, items: &[Item]) -> bool {
         let there =
