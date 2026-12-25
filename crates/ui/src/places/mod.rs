@@ -301,6 +301,13 @@ pub trait Place {
         None
     }
 
+    /// Copy, Cut, Paste or Delete (`id`) was asked for with nothing named. `true` when the place holds something else
+    /// than a drawing or a text that the command is about, such as a kerning pair: it has done what there is to do.
+    fn edit_held(&mut self, id: &str, cx: &mut PlaceCx<'_>) -> bool {
+        let _ = (id, cx);
+        false
+    }
+
     /// Whether Paste goes to the caret of a text ([`Place::paste_text`]).
     fn takes_text(&self) -> bool {
         false

@@ -3348,6 +3348,10 @@ impl Place for Edit {
         self.tool(|tool, canvas| tool.copy(takes, canvas, cx))
     }
 
+    fn edit_held(&mut self, id: &str, cx: &mut PlaceCx<'_>) -> bool {
+        self.tool(|tool, canvas| tool.edit_held(id, canvas, cx)).unwrap_or(false)
+    }
+
     fn paste_text(&mut self, text: &str, cx: &mut PlaceCx<'_>) {
         if self.takes_text() {
             self.tool(|tool, canvas| tool.typed(text, canvas, cx));
