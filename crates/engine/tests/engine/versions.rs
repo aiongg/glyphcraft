@@ -190,6 +190,31 @@ fn a_version_is_refused_when_a_locked_glyph_uses_another_glyph_there() {
 }
 
 #[test]
+fn a_save_that_changes_nothing_keeps_no_version_after_a_removal() {
+    let named = |name: &str| json!({"name": name});
+    let cases = [
+        ("font.axes", json!({"name": "Weight", "tag": "wght"}), json!({"name": "Width", "tag": "wdth"}), json!({"axis": 0})),
+        ("font.metrics", json!({"category": "x-height", "name": "Small"}), json!({"category": "x-height", "name": "Large"}), json!({"metric": 0})),
+        ("font.stems", json!({"orientation": "vertical", "name": "thin"}), json!({"orientation": "vertical", "name": "thick"}), json!({"stem": 0})),
+        ("font.numbers", named("gap"), named("shift"), json!({"number": 0})),
+    ];
+    for (list, first, second, gone) in cases {
+        let dir = folder(&format!("removal-{list}"));
+        let mut s = saved(&dir, true);
+        s.execute(&format!("{list}.add"), &first).unwrap();
+        s.execute(&format!("{list}.add"), &second).unwrap();
+        s.execute("file.save", &json!({})).unwrap();
+        s.execute("file.save", &json!({})).unwrap();
+        assert_eq!(versions_of(&mut s).len(), 1, "{list}: the second save changes nothing");
+        s.execute(&format!("{list}.remove"), &gone).unwrap();
+        s.execute("file.save", &json!({})).unwrap();
+        assert_eq!(versions_of(&mut s).len(), 2, "{list}: the removal is a change");
+        s.execute("file.save", &json!({})).unwrap();
+        assert_eq!(versions_of(&mut s).len(), 2, "{list}: the save after it is none");
+    }
+}
+
+#[test]
 fn nothing_is_kept_with_use_versions_off() {
     let dir = folder("off");
     let mut s = saved(&dir, false);

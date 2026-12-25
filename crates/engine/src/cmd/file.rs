@@ -686,7 +686,9 @@ fn keep_version(s: &Session, path: &std::path::Path, next: &Font) -> Option<Stri
     let through = own.and_then(|doc| doc.ext::<crate::OpenedThrough>());
     let (previous, _) = super::external_changes::read_original(s, path, through).ok()?;
     let data = crate::project::glyph_data_for(&s.user_glyph_data, &previous, path, &mut Vec::new()).ok()?;
-    if crate::stated_placement::comparable(&previous, &data).same_as(&crate::stated_placement::comparable(next, &data)) {
+    // The axes of the document may have other numbers than those of a font just read.
+    let (previous_read, next_read) = (crate::stated_placement::comparable(&previous, &data), crate::stated_placement::comparable(next, &data));
+    if previous_read.as_file().same_as(&next_read.as_file()) {
         return None;
     }
     crate::versions::keep(dir, path, &previous, &crate::versions::Limits::default()).err()
