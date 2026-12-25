@@ -67,7 +67,7 @@ use craft::ui::runtime::env::Env;
 use craft::ui::runtime::focus::{self, FocusTarget};
 use craft::ui::runtime::windows::WindowHost;
 use egui::layers::ShapeIdx;
-use egui::{Align2, Event, Id, Key, LayerId, Modifiers, Painter, PointerButton, Pos2, Rect, Response, Shape, Stroke, Ui, Vec2, pos2, vec2};
+use egui::{Align2, Color32, Event, Id, Key, LayerId, Modifiers, Painter, PointerButton, Pos2, Rect, Response, Shape, Stroke, Ui, Vec2, pos2, vec2};
 use glyphcraft_engine::color::layers::{GlyphColor, glyph_color};
 use glyphcraft_engine::{DocState, font_record};
 use glyphcraft_model::{Font, metric};
@@ -100,6 +100,7 @@ use crate::app::catalog::SELECT_TOOL;
 use crate::app::timing::time;
 use crate::canvas::color::swatch;
 use crate::canvas::text::TEXT_TOOL;
+use crate::canvas::tokens as canvas_tokens;
 use crate::dialogs::windows::modal_open;
 use crate::places::used;
 
@@ -1464,9 +1465,13 @@ impl Canvas {
         other.then_some(glyph)
     }
 
-    /// The band and the edge of the line in use, and the height lines where `heights` and the text have them.
-    fn paint_ground(&self, painter: &Painter, look: &Look, heights: bool) {
+    /// The band and the edge of the line in use, and the height lines in the color `heights` where the text has them. `ground`:
+    /// the color the person chose for the canvas.
+    fn paint_ground(&self, painter: &Painter, look: &Look, heights: Option<Color32>, ground: Option<Color32>) {
         let paper = self.eye.paper;
+        if let Some(ground) = ground {
+            painter.rect_filled(paper, 0.0, ground);
+        }
         let y = |y: f64| self.eye.to_screen((0.0, y).into()).y;
         let used = self.in_use();
         if let Some(block) = self.laid.blocks.iter().find(|b| Some(b.text) == used) {
@@ -1475,12 +1480,12 @@ impl Canvas {
         }
         let seen = self.laid.seen(&self.eye);
         for line in self.laid.lines.get(seen).unwrap_or_default() {
-            if !(heights && Some(line.text) == used && self.stack.get(line.text).is_some_and(|text| text.heights)) {
-                continue;
-            }
+            let shows = Some(line.text) == used && self.stack.get(line.text).is_some_and(|text| text.heights);
+            let Some(color) = heights.filter(|_| shows) else { continue };
             let stage = self.eye.stage(line, 0.0);
             for height in line.heights.iter() {
-                painter.hline(paper.x_range(), stage.point(0.0, *height).y.round() + 0.5, Stroke::new(1.0, look.hair));
+                let (y, thick) = stage.height_line(*height, painter.pixels_per_point());
+                painter.hline(paper.x_range(), y, Stroke::new(thick, color));
             }
         }
         // Over the height lines.
@@ -2312,9 +2317,12 @@ impl Place for Edit {
         let ink = cx.ink;
         let painter = ui.painter().clone();
         let open = self.canvas.held_spot().filter(|_| draws);
-        let heights = cx.old_window().view.display.metrics;
+        let app = cx.old_window();
+        let settings = app.session.settings();
+        let heights = app.view.display.metrics.then(|| canvas_tokens::metric_line(settings, look));
+        let ground = canvas_tokens::chosen(settings, "canvas", look.dark);
         let first = painter.add(Shape::Noop);
-        self.canvas.paint_ground(&painter, look, heights);
+        self.canvas.paint_ground(&painter, look, heights, ground);
         if let Some(tool) = self.tools.get(self.on).filter(|_| !space) {
             tool.under(&painter, look, &self.canvas);
             tool.behind(&painter, look, ink, &self.canvas);

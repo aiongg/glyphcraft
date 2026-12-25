@@ -74,6 +74,11 @@ fn run() -> Result<(), String> {
         }
     }
     let out = out.ok_or("--out FILE is missing")?;
+    for folder in [folder("texts"), folder("additions")] {
+        if !folder.is_dir() {
+            return Err(format!("{} is missing: start this program with `cargo run`", folder.display()));
+        }
+    }
     // `--filter-platform` given twice resolves for both.
     let packages = shipped(&metadata(&platforms)?)?;
     let text = report(&packages)?;
@@ -227,9 +232,10 @@ fn repository_texts(repository: &str) -> Option<PathBuf> {
     (plain(owner) && plain(name)).then(|| folder("texts").join(owner).join(name))
 }
 
-/// A folder beside this program.
+/// A folder beside this program's source. `cargo run` and `cargo test` say where that is. The path from the compilation is
+/// that of another checkout when two share a target folder: Cargo does not compile the program again for the second.
 fn folder(name: &str) -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join(name)
+    std::env::var_os("CARGO_MANIFEST_DIR").map_or_else(|| env!("CARGO_MANIFEST_DIR").into(), PathBuf::from).join(name)
 }
 
 fn children(dir: &Path) -> Vec<PathBuf> {

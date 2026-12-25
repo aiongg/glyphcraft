@@ -45,6 +45,7 @@ mod build;
 pub mod cff;
 pub mod cff_hints;
 pub mod cid;
+pub mod cmap;
 pub mod color;
 pub mod components_opt;
 pub mod cubic;
@@ -156,7 +157,9 @@ pub enum CompileError {
     Glyph { glyph: String, message: String },
     #[error("U+{codepoint:04X} is mapped to both `{first}` and `{second}`")]
     DuplicateCodepoint { codepoint: u32, first: String, second: String },
-    #[error("the font would have {0} glyphs, `.notdef` included; a font holds at most 65,535")]
+    #[error(
+        "the font would have {0} glyphs, `.notdef` included; a font holds at most 65,535: leave some out with the Remove Glyphs parameter, or divide them over two exports"
+    )]
     TooManyGlyphs(usize),
     #[error("cannot build the `{table}` table: {message}")]
     Table { table: &'static str, message: String },

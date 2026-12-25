@@ -974,7 +974,7 @@ fn run_plans(
     {
         let font = s.font()?;
         if font.glyphs.len().saturating_add(plans.len()) > MAX_GLYPHS {
-            return Err(p.bad(format!("the font would hold more than {MAX_GLYPHS} glyphs")));
+            return Err(p.bad(glyphcraft_model::ModelError::TooManyGlyphs.to_string()));
         }
         build(p, font, &plans, &masters, derived_name, &mut made)?;
     }

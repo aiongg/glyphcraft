@@ -12,9 +12,12 @@
 //! The design is in `docs/spec/30-source-formats.md` › Unknown keys in a native file.
 
 use std::collections::{BTreeMap, HashSet};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Mutex, PoisonError};
 
 use glyphcraft_model::plist::{Str, Value as Plist, openstep};
-use glyphcraft_model::{Extra, Family, Font};
+use glyphcraft_model::{Extra, Family};
+use serde::de::DeserializeOwned;
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value};
@@ -26,7 +29,31 @@ const HEADER_KEY: &str = "com.glyphcraft.unknownHeader.";
 /// The field of an object that holds its entries.
 const EXTRA: &str = "extra";
 /// The most unknown keys a file may have; one with more is refused, not read without them.
-const MAX_UNKNOWN: usize = 1_000_000;
+pub const MAX_UNKNOWN: usize = 1_000_000;
+/// The longest JSON made into a tree to keep the unknown keys in it: a tree takes many times the memory of its text.
+/// This is a glyph of some 500,000 nodes. In anything longer the unknown keys are lost, and said to be.
+pub const MAX_TREE: usize = 32 << 20;
+/// Of trees of longer text than this there is one at a time, on however many threads a file is read.
+const SMALL_TREE: usize = 256 << 10;
+
+/// What the readers of the parts of one file share.
+pub struct Budget {
+    /// The unknown keys that may still be kept.
+    keys: AtomicUsize,
+    /// Held while a larger tree is there.
+    tree: Mutex<()>,
+}
+
+impl Budget {
+    pub fn new() -> Budget {
+        Budget { keys: AtomicUsize::new(MAX_UNKNOWN), tree: Mutex::new(()) }
+    }
+
+    /// Whether one more key may be kept.
+    fn take(&self) -> bool {
+        self.keys.try_update(Ordering::Relaxed, Ordering::Relaxed, |left| left.checked_sub(1)).is_ok()
+    }
+}
 /// The most kinds of lost key listed one by one.
 const MAX_LOST_LINES: usize = 50;
 
@@ -97,12 +124,12 @@ fn describe(path: &[Seen]) -> String {
     words.collect::<Vec<_>>().join(".")
 }
 
-/// The font, and the keys its deserialisers skipped.
-fn read<'de, D: Deserializer<'de>>(d: D) -> Result<(Font, Vec<Vec<Seen>>), D::Error> {
+/// The font or glyph, and the keys its deserialisers skipped.
+fn read<'de, T: Deserialize<'de>, D: Deserializer<'de>>(d: D, budget: &Budget) -> Result<(T, Vec<Vec<Seen>>), D::Error> {
     let mut skipped = Vec::new();
     let mut too_many = false;
-    let font: Font = serde_ignored::deserialize(d, |path: serde_ignored::Path<'_>| {
-        if skipped.len() < MAX_UNKNOWN {
+    let item: T = serde_ignored::deserialize(d, |path: serde_ignored::Path<'_>| {
+        if !too_many && budget.take() {
             skipped.push(seen(&path));
         } else {
             too_many = true;
@@ -111,7 +138,7 @@ fn read<'de, D: Deserializer<'de>>(d: D) -> Result<(Font, Vec<Vec<Seen>>), D::Er
     if too_many {
         return Err(D::Error::custom(format!("more than {MAX_UNKNOWN} keys this build does not know")));
     }
-    Ok((font, skipped))
+    Ok((item, skipped))
 }
 
 /// The one member of an enum's object.
@@ -202,7 +229,7 @@ impl Unknown {
 }
 
 /// One line for each kind of place whose keys are lost.
-fn lost_lines(lost: impl IntoIterator<Item = String>) -> Vec<String> {
+pub fn lost_lines(lost: impl IntoIterator<Item = String>) -> Vec<String> {
     let mut counts: BTreeMap<String, usize> = BTreeMap::new();
     for l in lost {
         *counts.entry(l).or_default() += 1;
@@ -219,25 +246,30 @@ fn lost_lines(lost: impl IntoIterator<Item = String>) -> Vec<String> {
     out
 }
 
-/// Reads the font's JSON, with the keys this build does not know folded into it, and a line for each
-/// kind of key that has no place.
-pub fn parse(json: &str) -> Result<(Font, Vec<String>), serde_json::Error> {
-    let mut d = serde_json::Deserializer::from_str(json);
-    let (font, skipped) = read(&mut d)?;
-    d.end()?;
-    if skipped.is_empty() {
-        return Ok((font, Vec::new()));
-    }
-    let tree: Value = serde_json::from_str(json)?;
-    match fold(tree, &skipped) {
-        Ok(folded) => Ok(folded),
-        // The font reads without them, so the file opens.
-        Err(_) => Ok((font, lost_lines(skipped.iter().map(|p| describe(p))))),
-    }
+/// What [`parse`] read.
+pub struct Parsed<T> {
+    pub item: T,
+    /// The keys that have no place, in words ([`describe`]).
+    pub lost: Vec<String>,
 }
 
-/// Folds the skipped keys into `tree` and reads the font from it.
-fn fold(mut tree: Value, skipped: &[Vec<Seen>]) -> Result<(Font, Vec<String>), serde_json::Error> {
+/// Reads the JSON of a font, or of one glyph, with the keys this build does not know folded into it.
+pub fn parse<T: DeserializeOwned>(json: &str, budget: &Budget) -> Result<Parsed<T>, serde_json::Error> {
+    let mut d = serde_json::Deserializer::from_str(json);
+    let (item, skipped) = read(&mut d, budget)?;
+    d.end()?;
+    if skipped.is_empty() {
+        return Ok(Parsed { item, lost: Vec::new() });
+    }
+    let _alone = (json.len() > SMALL_TREE).then(|| budget.tree.lock().unwrap_or_else(PoisonError::into_inner));
+    let folded = if json.len() > MAX_TREE { None } else { fold(serde_json::from_str(json)?, &skipped).ok() };
+    // It reads without them, so the file opens.
+    let (item, lost) = folded.unwrap_or_else(|| (item, skipped.iter().map(|p| describe(p)).collect()));
+    Ok(Parsed { item, lost })
+}
+
+/// Folds the skipped keys into `tree` and reads the font or glyph from it.
+fn fold<T: DeserializeOwned>(mut tree: Value, skipped: &[Vec<Seen>]) -> Result<(T, Vec<String>), serde_json::Error> {
     let mut lost = Vec::new();
     let mut pending = Vec::new();
     let mut taken = HashSet::new();
@@ -262,9 +294,10 @@ fn fold(mut tree: Value, skipped: &[Vec<Seen>]) -> Result<(Font, Vec<String>), s
         for u in &pending {
             u.place(&mut tree)?;
         }
-        let (font, skipped) = read(&tree)?;
+        // The keys put in the tree were counted when they were first read.
+        let (item, skipped) = read(&tree, &Budget::new())?;
         if skipped.is_empty() {
-            return Ok((font, lost_lines(lost)));
+            return Ok((item, lost));
         }
         let mut without: HashSet<Vec<Step>> = HashSet::new();
         for path in &skipped {
@@ -293,18 +326,18 @@ fn fold(mut tree: Value, skipped: &[Vec<Seen>]) -> Result<(Font, Vec<String>), s
 
 // ── writing ────────────────────────────────────────────────────────────────────────────────────
 
-/// The font as JSON, every folded key back in its place. What is written reads back: where a key
-/// put back would make the file unreadable (its object was replaced by another kind), the entry
-/// stays folded in the file.
-pub fn to_value(font: &Font) -> Result<Value, serde_json::Error> {
+/// The font, or one glyph of it, as JSON, every folded key back in its place. What is written reads back: where a key
+/// put back would make the file unreadable (its object was replaced by another kind, or `valid` refuses what it reads
+/// as), the entry stays folded in the file.
+pub fn to_value<T: Serialize + DeserializeOwned>(item: &T, valid: impl Fn(&T) -> bool) -> Result<Value, serde_json::Error> {
     // First with the objects around a key made again where they are left out for being empty.
     for create in [true, false] {
-        let mut v = serde_json::to_value(font)?;
-        if !lift(&mut v, create) || Font::deserialize(&v).is_ok_and(|f| f.check().is_ok()) {
+        let mut v = serde_json::to_value(item)?;
+        if !lift(&mut v, create) || T::deserialize(&v).is_ok_and(|item| valid(&item)) {
             return Ok(v);
         }
     }
-    serde_json::to_value(font)
+    serde_json::to_value(item)
 }
 
 /// The path and value of a folded key; `None` for any other entry.
@@ -371,17 +404,11 @@ fn put(map: &mut Map<String, Value>, path: &[String], value: Value, create: bool
     }
 }
 
-/// `font` without its folded keys, those beside `font` included, and their number.
-pub fn without(font: &Font) -> Result<(Font, usize), serde_json::Error> {
-    let mut v = serde_json::to_value(font)?;
+/// `item` without its folded keys, those beside `font` included, and their number; `None` when it has none.
+pub fn without<T: Serialize + DeserializeOwned>(item: &T) -> Result<Option<(T, usize)>, serde_json::Error> {
+    let mut v = serde_json::to_value(item)?;
     let dropped = strip(&mut v);
-    if dropped == 0 {
-        return Ok((font.clone(), 0));
-    }
-    let mut out = Font::deserialize(&v)?;
-    // Not part of the JSON.
-    out.source.compressed = font.source.compressed;
-    Ok((out, dropped))
+    if dropped == 0 { Ok(None) } else { T::deserialize(&v).map(|bare| Some((bare, dropped))) }
 }
 
 /// Removes the folded keys from `v` and everything in it; their number.
@@ -445,11 +472,21 @@ pub fn take_header(font: &mut Value) -> Vec<(String, Value)> {
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
 mod tests {
-    use glyphcraft_model::{Axis, AxisRange, Component, Group, Shape, Transform};
+    use glyphcraft_model::{Axis, AxisRange, Component, Font, Group, Shape, Transform};
     use serde_json::json;
 
     use super::*;
     use crate::{load, load_reporting, save};
+
+    /// The limit is that of the file, however many parts it is read in.
+    #[test]
+    fn the_parts_of_a_file_share_the_limit_of_unknown_keys() {
+        let budget = Budget { keys: AtomicUsize::new(3), tree: Mutex::new(()) };
+        let glyph = r#"{"name": "a", "layers": [], "new1": 1, "new2": 2}"#;
+        assert!(parse::<glyphcraft_model::Glyph>(glyph, &budget).is_ok());
+        let error = parse::<glyphcraft_model::Glyph>(glyph, &budget).err().unwrap().to_string();
+        assert!(error.contains("keys this build does not know"), "{error}");
+    }
 
     /// A font with every kind of object the tests put a key in, as the file's JSON.
     fn file() -> Value {

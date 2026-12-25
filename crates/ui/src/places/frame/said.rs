@@ -18,6 +18,7 @@ use serde_json::json;
 
 use super::{FrameWords, Places};
 use crate::app::GlyphCraftApp;
+use crate::app::recovery::NOT_COPIED;
 use crate::places::kit::{self, Icon, icon};
 use crate::places::tokens::{Look, bold, font, gap, size};
 
@@ -131,10 +132,10 @@ impl Said {
         Said { undoes, runs: told.button, ..Said::passing(told.words, now) }
     }
 
-    /// What the app's status line `text` says in `words`. Of the failures, `failed`, one of a file stays: work may not
-    /// be kept.
+    /// What the app's status line `text` says in `words`. Of the failures, `failed`, one of a file stays, and that there
+    /// is no safety copy: work may not be kept.
     pub fn status(text: &str, words: String, failed: bool, now: f64) -> Said {
-        let stays = failed && ["file.", "project."].iter().any(|files| text.starts_with(files));
+        let stays = failed && ["file.", "project.", NOT_COPIED].iter().any(|files| text.starts_with(files));
         Said { goes: if stays { Goes::ByCross } else { Goes::ByItself }, ..Said::passing(words, now) }
     }
 
@@ -310,6 +311,8 @@ mod tests {
         assert_eq!([long.over(18.0, false, false), long.over(19.1, false, false)], [false, true]);
         let lost = Said::status("file.save: the disk is full", "Save: the disk is full".into(), true, 10.0);
         assert!(!lost.over(1000.0, true, false));
+        let no_copy = format!("{} the disk is full", super::NOT_COPIED);
+        assert!(!Said::status(&no_copy, no_copy.clone(), true, 10.0).over(1000.0, true, false));
         let added = Said::undoable("h was added".into(), Some((1, 5)), 10.0);
         assert_eq!(
             [added.over(19.9, false, false), added.over(11.0, true, false), added.over(20.1, false, false)],
