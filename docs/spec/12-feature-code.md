@@ -56,6 +56,8 @@ code; one in automatic code that differs from the stored code has no place, and 
 A question of the window never writes automatic code, and the check of an edited rule only before it refuses one (§ 14). After an edit that may change it (an added anchor, component or
 kerning pair, a drawing the code goes by) the last compile still counts, and the window compiles again once the document
 stands still. It does so too after any other change that the last compile no longer describes, such as a renamed glyph.
+Only the document shown is compiled, one compile at a time. One that is left before its compile landed, or whose code
+changes while another one is shown, is compiled once it is shown again.
 
 Every export command and the code editor's compile read `include` files from the same folder: the
 folder that holds the UFO (for a designspace, its first UFO), else the source file's folder. Under

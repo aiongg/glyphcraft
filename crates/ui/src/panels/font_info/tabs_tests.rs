@@ -329,6 +329,89 @@ fn a_compile_dropped_for_another_document_is_made_when_its_own_is_shown_again() 
     }
 }
 
+/// A document without a compile gets the one it is owed once it is shown again, whether it was left within the pause, while
+/// the compile ran or before its result landed, and also when its code changed while another document was shown. Each gets
+/// its own, once, and the document shown meanwhile is not compiled for it.
+#[test]
+fn a_document_that_was_never_compiled_gets_the_compile_it_is_owed() {
+    use crate::shell::feature_work::step;
+    use glyphcraft_engine::feature_state::SessionFeaturesExt as _;
+    let jobs = Arc::new(craft::host::ManualJobs::new());
+    let host = Host::builder(APP).jobs(Arc::<craft::host::ManualJobs>::clone(&jobs)).build();
+    let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(host));
+    let add = || Msg::run("font.features.addFeature", json!({ "tag": "liga", "automatic": false, "code": "sub a by b;" }));
+    let run = |app: &mut GlyphCraftApp, from: f64| {
+        for now in [from, from + 0.6, from + 0.7] {
+            step(app, now);
+            jobs.run_all();
+        }
+        step(app, from + 0.8);
+    };
+    let show = |app: &mut GlyphCraftApp, index: usize| {
+        app.run_now(Msg::run("document.activate", json!({ "index": index })), false).expect("shown");
+    };
+    let is_compiled = |app: &GlyphCraftApp, index: usize| {
+        let doc = &app.session.documents()[index];
+        app.session.feature_state_of(doc.id).is_some_and(|state| state.revision == doc.revision)
+    };
+    app.sent.push(add());
+    app.drain();
+    run(&mut app, 1.0);
+    assert!(is_compiled(&app, 0));
+    let first = app.session.feature_state().expect("compiled");
+
+    let empty = Session::with_document().font().expect("a font").clone();
+    let moments = ["within the pause", "while it runs", "before it lands"];
+    for (at, left) in moments.into_iter().enumerate() {
+        let (index, from) = (at + 1, 100.0 * (at + 1) as f64);
+        app.session.add_document(empty.clone(), None).expect("added");
+        show(&mut app, index);
+        run(&mut app, from);
+        assert!(app.session.feature_state().is_none(), "{left}: a document that is opened is left as it is");
+        app.sent.push(add());
+        app.drain();
+        step(&mut app, from + 10.0);
+        if left != "within the pause" {
+            step(&mut app, from + 10.6);
+        }
+        if left == "before it lands" {
+            jobs.run_all();
+        }
+        show(&mut app, 0);
+        run(&mut app, from + 20.0);
+        run(&mut app, from + 30.0);
+        assert!(!is_compiled(&app, index), "{left}: only the document shown is compiled");
+    }
+    assert!(app.session.feature_state().is_some_and(|state| Arc::ptr_eq(&state, &first)), "nothing changed in the first one");
+    for index in 1..=moments.len() {
+        let from = 1000.0 * index as f64;
+        show(&mut app, index);
+        run(&mut app, from);
+        assert!(is_compiled(&app, index), "left {}: compiled", moments[index - 1]);
+        assert!((index + 1..=moments.len()).all(|later| !is_compiled(&app, later)), "one at a time");
+        let state = app.session.feature_state().expect("compiled");
+        run(&mut app, from + 10.0);
+        assert!(app.session.feature_state().is_some_and(|now| Arc::ptr_eq(&now, &state)), "once");
+    }
+
+    // The code of two documents changes while the first one is shown.
+    show(&mut app, 0);
+    run(&mut app, 5000.0);
+    for index in [1, 2] {
+        let id = app.session.documents()[index].id;
+        app.session.clear_feature_state(id);
+        let code = json!({ "document": id, "kind": "feature", "name": "liga", "code": "sub b by a;" });
+        app.session.execute("font.features.setCode", &code).expect("changed");
+    }
+    run(&mut app, 5010.0);
+    for index in [1, 2] {
+        assert!(!is_compiled(&app, index));
+        show(&mut app, index);
+        run(&mut app, 6000.0 + 100.0 * index as f64);
+        assert!(is_compiled(&app, index), "changed while another one was shown");
+    }
+}
+
 /// The Compile button's compile runs as a job with the button busy until it lands; an edit while it runs drops the
 /// result and the code is compiled again once the document stands still.
 #[test]
