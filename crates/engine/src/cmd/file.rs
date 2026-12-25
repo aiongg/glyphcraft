@@ -618,7 +618,7 @@ fn write_document(
     doc.title = path.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| doc.title.clone());
     let after = layered.filter(|own| !own.same_as(&font)).map_or_else(|| font.clone(), Arc::new);
     let before = std::mem::replace(&mut doc.font, Arc::clone(&after));
-    doc.saved = font;
+    doc.set_saved(font);
     let unsaved = doc.modified();
     doc.set_ext(crate::WrittenUfos(ufos));
     doc.set_file_format(format.source());

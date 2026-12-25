@@ -307,7 +307,12 @@ fn review(s: &mut Session, v: &Value) -> Result<Value> {
         // difference between the two.
         let since = compare(base_read, &saved_read, &saved_read, &disk_read);
         let followed = if since.is_empty() { saved } else { Arc::new(merge(&saved, &disk, &since, &Picks::all(&since))) };
-        doc.saved = if same || same_font_but_notes(&followed, &doc.font) { doc.font.clone() } else { followed };
+        if same || same_font_but_notes(&followed, &doc.font) {
+            doc.set_saved(doc.font.clone());
+        } else {
+            // Its glyphs keep the names they had, but for what the file changed.
+            doc.saved = followed;
+        }
         doc.recovered &= !same;
         let saved_is_file = if Arc::ptr_eq(&doc.saved, &doc.font) { same } else { same_font_but_notes(&alike(&doc.saved), &disk_read) };
         if saved_is_file {

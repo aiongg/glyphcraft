@@ -666,7 +666,8 @@ pub(super) fn static_element(font: &Font, inst: &Instance, names: &[String], axe
 }
 
 /// A new `<variable-font>` element: the whole range of every axis, as glyphsLib writes it.
-pub(super) fn variable_element(font: &Font, inst: &Instance, names: &[String]) -> Element {
+/// `axes` are the axes as the document states them.
+pub(super) fn variable_element(font: &Font, inst: &Instance, names: &[String], axes: &[AxisInfo]) -> Element {
     let filename = inst.params.get(FILE_NAME).and_then(Value::as_str).map_or_else(|| default_vf_filename(inst, &font.family_name), str::to_string);
     let mut el = Element::new("variable-font").with_attr("name", &inst.name).with_attr("filename", filename);
     // fontTools refuses a variable font without the list; an empty one passes.
@@ -674,11 +675,12 @@ pub(super) fn variable_element(font: &Font, inst: &Instance, names: &[String]) -
     for (i, n) in names.iter().enumerate() {
         let mut subset = Element::new("axis-subset").with_attr("name", n);
         // A discrete axis takes one value: fontTools refuses a subset that names no value.
-        if let Some(axis) = font.axes.get(i).filter(|a| !a.values.is_empty()) {
-            let value = match inst.location.get(i) {
-                Some(&design) => glyphcraft_model::axes::mapping(font, i).to_user(design),
-                None => axis.range.map_or_else(|| axis.values.first().copied().unwrap_or(0.0), |r| r.default),
-            };
+        if font.axes.get(i).is_some_and(|a| !a.values.is_empty())
+            && let Some(axis) = axes.get(i)
+        {
+            // A user coordinate: designspaceLib finds the sources of the value through the axis's `<map>`.
+            let map = Mapping::new(axis.map.clone(), axis.user_default);
+            let value = inst.location.get(i).map_or(axis.user_default, |&design| map.to_user(design));
             subset.set_attr("uservalue", value.to_string());
         }
         subsets = subsets.with_child(subset);
@@ -828,7 +830,15 @@ pub(super) fn patch_static(el: &mut Element, kept: &Instance, model: &Instance, 
         el.set_attr("filename", file);
     }
     let linking = |i: &Instance| (i.is_bold, i.is_italic, i.link_style.clone());
-    let changed = if had_map { stylemap(kept, &kept_family) != stylemap(model, &family) } else { linking(kept) != linking(model) };
+    // A style-map name the instance states in a parameter, which only the attributes hold.
+    let stated = |i: &Instance, param: &str| i.params.get(param).and_then(Value::as_str).filter(|s| !s.trim().is_empty()).map(str::to_string);
+    let newly_stated = |param: &str| stated(model, param).is_some_and(|name| stated(kept, param) != Some(name));
+    let changed = if had_map {
+        stylemap(kept, &kept_family) != stylemap(model, &family)
+    } else {
+        // Names the element leaves out stay out while only the names they are made of change.
+        linking(kept) != linking(model) || [STYLE_MAP_FAMILY, STYLE_MAP_STYLE].into_iter().any(newly_stated)
+    };
     if changed {
         let (smfn, smsn) = stylemap(model, &family);
         el.set_attr("stylemapfamilyname", smfn);

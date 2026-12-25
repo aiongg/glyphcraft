@@ -96,7 +96,7 @@ pub use cmd::audit::AuditMemory;
 pub use cmd::audit_services::NOT_COMPILED as AUDIT_NOT_COMPILED;
 pub use cmd::{CommandInfo, CommandSpec, command_specs, find_command};
 pub use detached::Detached;
-use glyph_renames::GlyphRenames;
+use glyph_renames::{GlyphRenames, SinceSaved};
 pub use glyphcraft_color as color;
 pub use glyphcraft_compile as compile;
 pub use glyphcraft_components as components;
@@ -491,6 +491,8 @@ pub struct DocState {
     /// The font as it is on disk (for a new document: as it was created). Undoing back to it
     /// makes the document unmodified again.
     pub saved: Arc<Font>,
+    /// The glyphs renamed since `saved`.
+    pub(crate) since_saved: Arc<SinceSaved>,
     /// What the file on disk looked like when it was last read or written, so a save notices a
     /// change made by something else in between.
     pub stamp: Option<io::Stamp>,
@@ -517,6 +519,26 @@ impl DocState {
     /// Marks the document as changed: it gets a revision number not used before.
     pub(crate) fn bump_revision(&mut self) {
         self.revision = next_revision();
+    }
+
+    /// Makes `font` the saved font, whose glyphs have the names of the document's.
+    pub(crate) fn set_saved(&mut self, font: Arc<Font>) {
+        self.saved = font;
+        self.since_saved = Arc::default();
+    }
+
+    /// Keeps count of the glyphs a change of the document's font renamed, or a step done again.
+    pub(crate) fn note_renames(&mut self, renames: &[Renamed]) {
+        if !renames.is_empty() {
+            Arc::make_mut(&mut self.since_saved).add(renames, &self.saved);
+        }
+    }
+
+    /// Takes back [`DocState::note_renames`] for an undone step.
+    pub(crate) fn undo_renames(&mut self, renames: &[Renamed]) {
+        if !renames.is_empty() {
+            Arc::make_mut(&mut self.since_saved).undo(renames, &self.saved);
+        }
     }
 
     /// Whether the document holds unsaved work: a change of its font, or of the text of a file its feature code includes.
@@ -868,6 +890,7 @@ impl Session {
         self.docs.push(DocState {
             id: self.next_id,
             saved: font.clone(),
+            since_saved: Arc::default(),
             font,
             history: History::default(),
             path,
@@ -962,6 +985,7 @@ impl Session {
         doc.bump_revision();
         if !previewing {
             text_session::follow_glyphs(doc, &before, &renames);
+            doc.note_renames(&renames);
         }
         if !renames.is_empty() {
             self.renumbered.rename_sides(&renames);
@@ -1032,6 +1056,7 @@ impl Session {
         let steps: Vec<HistoryEntry> = doc.history.undo.drain(keep..).collect();
         for step in steps.iter().rev() {
             doc.includes.swap(&step.includes);
+            doc.undo_renames(&step.renames);
         }
         let Some(first) = steps.into_iter().next() else { return Ok(()) };
         let ufo = glyphcraft_model::is_ufo_family(doc.file_format());
@@ -1775,6 +1800,7 @@ impl Session {
             }
         }
         text_session::follow_glyphs(doc, &it.before, &it.renames);
+        doc.note_renames(&it.renames);
         let marked = it.last.as_ref().and_then(|(id, params)| cmd::macro_chosen::mark(&it.before, &self.extensions, id, params));
         if let Some(dropped) = push_undo(doc, it.label, it.before, it.revision, it.renames, budget) {
             self.note_dropped(dropped);
