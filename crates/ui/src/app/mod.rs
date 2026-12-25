@@ -877,6 +877,9 @@ impl GlyphCraftApp {
                 let asked = command.id.clone();
                 let command = every.map_or(command, |every| every.command);
                 let mut params = if command.params.is_null() { json!({}) } else { command.params.clone() };
+                if origin == Origin::Person {
+                    crate::canvas::tools::options::off_grid(self, &command.id, &mut params);
+                }
                 // The new window has no tabs: it keeps its lines in a record of its own, and the texts of the file stay.
                 if self.places.is_none() && matches!(command.id.as_str(), "file.save" | "file.saveAs") {
                     crate::shell::tabs::upkeep::store_display_strings(self);
@@ -1102,7 +1105,8 @@ impl GlyphCraftApp {
             _ if !self.change_open => Ok(()),
             Preview::Update(command) => {
                 let command = every_weight::everywhere(self, &command).map_or(command, |every| every.command);
-                let params = if command.params.is_null() { json!({}) } else { command.params };
+                let mut params = if command.params.is_null() { json!({}) } else { command.params };
+                crate::canvas::tools::options::off_grid(self, &command.id, &mut params);
                 timing::time("preview", || self.session.preview(&command.id, &params)).map(drop).map_err(|e| format!("{}: {e}", command.id))
             }
             Preview::Commit => self.end_change(),

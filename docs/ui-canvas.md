@@ -657,8 +657,9 @@ held hint or instruction, as it does with the curve of a point under Curve inter
 
 **The options bar** (`edit/bar.rs`) has the options of the tool at the left, which scroll sideways in a narrow window, and
 at the right the same five buttons for every tool: Edit All Masters (with its name beside it where the window is wide), Show Stems, Snap to Grid, Snap to Outlines, the eye.
-They are settings of the window. Snap to Grid is off: every command rounds to the grid of the font (`common::grid`), which
-is set in Font Info.
+They are settings of the window. While Snap to Grid is off, the window adds `snapToGrid: false` to every edit by hand
+(`canvas/tools/options.rs`), and the command leaves points where they are put (`engine/src/cmd/off_grid.rs`). The grid of
+the font, set in Font Info, stays as it is, and commands on a list of glyphs, filters and requests of agents keep to it.
 A tool writes its part in `Tool::options` with the parts of `bar.rs`; those of the drawing tools are in `outline/bars.rs`.
 What a drawing tool reads from the bar is a field of `ToolOptions` (`tools/src/options.rs`), set by the command
 `tool.options` without an undo step.

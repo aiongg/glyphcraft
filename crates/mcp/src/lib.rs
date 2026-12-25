@@ -657,7 +657,7 @@ impl Server {
         }
         if detail {
             let list = all.get_mut("commands").and_then(Value::as_array_mut).ok_or("the command catalog has no `commands` list")?;
-            list.iter_mut().for_each(glyphcraft_engine::params_doc::add_detail);
+            list.iter_mut().for_each(glyphcraft_engine::cmd::add_detail);
         }
         Ok(all)
     }

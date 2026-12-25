@@ -22,7 +22,7 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::sync::Arc;
 
 use glyphcraft_components::align::released_components;
-use glyphcraft_geom::{Point, Rect, Shape as _, Vec2, round_point};
+use glyphcraft_geom::{Point, Rect, Shape as _, Vec2, round_point, round_to_grid};
 use glyphcraft_model::guide_follow::placed_x;
 use glyphcraft_model::{Alignment, Font, Layer, LayerPartsMut, LayerSide, MAX_COORDINATE, Node, NodeKind, Path, Shape};
 use serde_json::{Map, Value, json};
@@ -241,7 +241,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Add Rectangle",
             [],
             None,
-            "{glyph: name, layer?: id, side?, x: number, y: number, width: number, height: number (not 0), fromCenter?: bool, holes?: bool = false} appends a closed rectangle with its corner (or with fromCenter its center) at (x, y), counter-clockwise from the bottom left, corners rounded to the grid; with holes it runs against the closed path it lies wholly inside, so that it is a hole there, or filled inside a hole. A locked glyph refuses it → {shape: index, selection}",
+            "{glyph: name, layer?: id, side?, x: number, y: number, width: number, height: number (not 0), radius?: number >= 0 (default 0), fromCenter?: bool, holes?: bool = false} appends a closed rectangle with its corner (or with fromCenter its center) at (x, y), counter-clockwise from the bottom left, corners rounded to the grid; radius rounds its four corners with quarter circles, at most up to half the shorter side, with smooth nodes where the curves begin and end; with holes it runs against the closed path it lies wholly inside, so that it is a hole there, or filled inside a hole. A locked glyph refuses it → {shape: index, selection}",
             has_doc,
             add_rectangle
         )
@@ -1448,6 +1448,57 @@ fn ellipse(x0: f64, y0: f64, x1: f64, y1: f64, step: f64) -> Path {
     )
 }
 
+/// The rectangle from `a`, its bottom left corner, to `b`, with corners of `radius`. A side that the corners use up has one
+/// node in its middle. A radius below one step of the grid gives sharp corners.
+fn rounded_rect(a: Point, b: Point, radius: f64, step: f64) -> Path {
+    let half = Vec2::new((b.x - a.x) / 2.0, (b.y - a.y) / 2.0);
+    let most = half.x.min(half.y);
+    let r = round_to_grid(radius, step).min(most);
+    if r <= 0.0 || r < step {
+        return Path::rect(a.x, a.y, b.x, b.y);
+    }
+    // Where the straight part of a side begins and ends: at one place when there is none.
+    let ends = |low: f64, high: f64, half: f64| {
+        let middle = round_to_grid(low + half, step);
+        if r >= half { (middle, middle) } else { (round_to_grid(low + r, step), round_to_grid(high - r, step)) }
+    };
+    let ((left, right), (low, high)) = (ends(a.x, b.x, half.x), ends(a.y, b.y, half.y));
+    let mut nodes = Vec::with_capacity(16);
+    let mut push = |x: f64, y: f64, kind: NodeKind| {
+        let mut n = Node::new(x, y, kind);
+        n.smooth = kind != NodeKind::OffCurve;
+        nodes.push(n);
+    };
+    // From the end of a side round the corner to the next side.
+    let handle = |from: f64, corner: f64| round_to_grid(from + (corner - from) * KAPPA, step);
+    let (on, line, off) = (NodeKind::Curve, NodeKind::Line, NodeKind::OffCurve);
+    push(left, a.y, on);
+    if right > left {
+        push(right, a.y, line);
+    }
+    push(handle(right, b.x), a.y, off);
+    push(b.x, handle(low, a.y), off);
+    push(b.x, low, on);
+    if high > low {
+        push(b.x, high, line);
+    }
+    push(b.x, handle(high, b.y), off);
+    push(handle(right, b.x), b.y, off);
+    push(right, b.y, on);
+    if right > left {
+        push(left, b.y, line);
+    }
+    push(handle(left, a.x), b.y, off);
+    push(a.x, handle(high, b.y), off);
+    push(a.x, high, on);
+    if high > low {
+        push(a.x, low, line);
+    }
+    push(a.x, handle(low, a.y), off);
+    push(handle(left, a.x), a.y, off);
+    Path::new(true, nodes)
+}
+
 fn add_primitive(s: &mut Session, v: &Value, command: &'static str, is_ellipse: bool) -> Result<Value> {
     let p = Params::new(command, v)?;
     let glyph = p.str("glyph")?.to_string();
@@ -1466,12 +1517,16 @@ fn add_primitive(s: &mut Session, v: &Value, command: &'static str, is_ellipse: 
     };
     let curve = super::path::curve_param(&p)?;
     let holes = p.bool_or("holes", false)?;
+    let radius = if is_ellipse { 0.0 } else { p.opt_f64("radius")?.unwrap_or(0.0) };
+    if radius < 0.0 {
+        return Err(p.bad("`radius` must not be negative"));
+    }
     let font_quadratic = s.font()?.draws_quadratic();
     let path = if is_ellipse {
         ellipse(x0, y0, x1, y1, step)
     } else {
         let (a, b) = (round_point(Point::new(x0, y0), step), round_point(Point::new(x1, y1), step));
-        Path::rect(a.x, a.y, b.x, b.y)
+        rounded_rect(a, b, radius, step)
     };
     t.layer = Some(layer.clone());
     let data = s.glyph_data().ok();

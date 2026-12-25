@@ -508,8 +508,8 @@ fn shapes(ui: &mut Ui, button: &str, cx: &mut PlaceCx<'_>, words: &ToolBarWords)
     option(ui, cx, "shapeWidth", wide, set.shape_width, FIELD);
     let high = Number::new(words.height.as_str(), Some(set.shape_height)).letter("H").range(ToolOptions::SHAPE);
     option(ui, cx, "shapeHeight", high, set.shape_height, FIELD);
-    // No command draws a rectangle with round corners.
-    let _ = number(ui, Number::new(words.radius.as_str(), Some(0.0)).icon(Icon::Round).off(true), FIELD);
+    let round = Number::new(words.radius.as_str(), Some(set.shape_radius)).icon(Icon::Round).range(ToolOptions::RADIUS);
+    option(ui, cx, "shapeRadius", round.off(now == "oval"), set.shape_radius, FIELD);
     other.map(Pick::Button)
 }
 

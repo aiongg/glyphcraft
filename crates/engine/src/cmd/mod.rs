@@ -182,6 +182,7 @@ mod mirror_attached;
 mod new_document;
 mod node;
 mod numbers;
+pub mod off_grid;
 mod palette;
 mod palette_dark;
 mod palette_set;
@@ -555,10 +556,29 @@ impl CommandSpec {
         let mut info = self.info(s);
         info.help = crate::help::text(self.id);
         let doc = crate::params_doc::parse(self.params);
-        info.param_keys = Some(doc.param_keys_json());
+        let (mut keys, mut schema) = (doc.param_keys_json(), doc.input_schema());
+        off_grid::describe(self.id, &mut keys, &mut schema);
+        info.param_keys = Some(keys);
         info.result_keys = Some(doc.result_keys_json());
-        info.input_schema = Some(doc.input_schema());
+        info.input_schema = Some(schema);
         info
+    }
+}
+
+/// [`crate::params_doc::add_detail`] for the entry of a command, with the parameter of [`off_grid`].
+pub fn add_detail(entry: &mut Value) {
+    if entry.get("inputSchema").is_some() {
+        return;
+    }
+    crate::params_doc::add_detail(entry);
+    let Some(id) = entry.get("id").and_then(Value::as_str).map(str::to_string) else { return };
+    let (Some(Value::Array(mut keys)), Some(mut schema)) = (entry.get("paramKeys").cloned(), entry.get("inputSchema").cloned()) else {
+        return;
+    };
+    off_grid::describe(&id, &mut keys, &mut schema);
+    if let Some(entry) = entry.as_object_mut() {
+        entry.insert("paramKeys".into(), Value::Array(keys));
+        entry.insert("inputSchema".into(), schema);
     }
 }
 
