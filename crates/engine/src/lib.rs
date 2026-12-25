@@ -15,8 +15,9 @@
 //! outer command decides what its transaction is.
 //!
 //! A locked glyph refuses every edit of its drawing (decision 0004 item 7): [`Session::edit`]
-//! rejects a change to the layers or metrics keys of a glyph that was locked, whichever command
-//! makes it, and [`check_unlocked`] lets a command refuse early with the same message.
+//! rejects a change to the layers or metrics keys of a glyph that was locked, and taking its lock
+//! off, whichever command makes it (`locks`); [`check_unlocked`] lets a command refuse early with
+//! the same message.
 //!
 //! A drag or a dialog preview is one *interaction* ([`Session::begin`], [`Session::preview`],
 //! [`Session::commit`], [`Session::cancel`]): previews run on the snapshot taken at the start
@@ -33,6 +34,7 @@ pub mod color_drawing;
 pub mod crash_reports;
 mod detached;
 pub mod dialog;
+pub mod doc_ref;
 pub mod edit_tabs;
 pub mod events;
 pub(crate) mod export_steps;
@@ -56,6 +58,7 @@ pub mod joined_letters;
 pub mod kept_files;
 pub(crate) mod linked;
 pub mod live_lines;
+pub(crate) mod locks;
 pub mod log;
 pub mod macros;
 pub mod menu_layout;
@@ -118,6 +121,7 @@ use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::{Font, PropsCache, Renamed};
 pub use glyphcraft_pathops as pathops;
 pub use glyphcraft_plugins as plugins;
+use locks::Lock;
 use serde_json::{Value, json};
 use undo_steps::StepChange;
 
@@ -351,31 +355,6 @@ fn push_numbered(
             steps(r, "redo")
         )),
     }
-}
-
-/// The first glyph that was locked in `before` and whose drawing (layers or metrics keys)
-/// differs in `next`. Unlocking, renaming, re-encoding or removing a locked glyph is allowed;
-/// kerning is font data. Only glyphs `next` no longer shares with `before` are looked into.
-fn locked_glyph_changed(next: &Font, before: &Font) -> Option<String> {
-    let (new, old) = (next.glyphs.as_arcs(), before.glyphs.as_arcs());
-    if std::ptr::eq(new, old) {
-        return None;
-    }
-    for (i, g) in new.iter().enumerate() {
-        let was = match old.get(i) {
-            Some(b) if Arc::ptr_eq(b, g) => continue,
-            Some(b) if b.name == g.name => b,
-            _ => match before.glyph(&g.name) {
-                Some(b) if Arc::ptr_eq(b, g) => continue,
-                Some(b) => b,
-                None => continue,
-            },
-        };
-        if was.info.locked && (was.layers != g.layers || was.info.metrics_keys != g.info.metrics_keys) {
-            return Some(was.name.clone());
-        }
-    }
-    None
 }
 
 /// Most labels of each history list `document.inspect` shows; `edit.history` lists more.
@@ -978,6 +957,11 @@ impl Session {
     /// text sessions show renamed glyphs under their new names and lose removed ones, and undo goes by the list too;
     /// a rename missing from it counts as a glyph removed and another added.
     pub(crate) fn edit_renaming<T>(&mut self, label: &str, f: impl FnOnce(&mut Font, &mut Vec<Renamed>) -> Result<T>) -> Result<T> {
+        self.edit_with(label, Lock::Stays, f)
+    }
+
+    /// [`Session::edit_renaming`] that says whether the edit may take the lock off a glyph ([`locks`]).
+    pub(crate) fn edit_with<T>(&mut self, label: &str, lock: Lock, f: impl FnOnce(&mut Font, &mut Vec<Renamed>) -> Result<T>) -> Result<T> {
         let i = self.active.filter(|i| *i < self.docs.len()).ok_or(EngineError::NoDocument)?;
         let stamp = self.stamp();
         let budget = self.undo_budget();
@@ -994,7 +978,7 @@ impl Session {
             return Ok(out);
         }
         doc.ids.number(&mut next, Some(&doc.font));
-        if let Some(name) = locked_glyph_changed(&next, &doc.font) {
+        if let Some(name) = locks::broken(&next, &doc.font, &renames, lock) {
             return Err(EngineError::Locked(name));
         }
         if let Some(stamp) = stamp
@@ -1349,7 +1333,7 @@ impl Session {
     }
 
     /// The position of the document with this id.
-    pub(crate) fn position_of(&self, id: u64) -> Option<usize> {
+    pub fn position_of(&self, id: u64) -> Option<usize> {
         self.docs.iter().position(|d| d.id == id)
     }
 
@@ -1531,6 +1515,9 @@ impl Session {
         self.docs.iter_mut().for_each(|doc| doc.includes.begin_command());
         // Read before the command runs: it may rename or remove what is chosen.
         let marked = (record && spec.journal).then(|| cmd::macro_chosen::mark(self.font().ok()?, &self.extensions, id, params)).flatten();
+        // Named before the command runs too: it may close a font or save it under another name.
+        let named = doc_ref::lasting(&self.docs, id, params);
+        let marked = marked.map(|m| doc_ref::lasting(&self.docs, id, &m).into_owned());
         // Snapshot for rollback. It copies pointers and labels, no glyph data, but it does walk
         // each document's history, so queries (which change nothing) skip it.
         let snapshot = spec.journal.then(|| {
@@ -1580,7 +1567,8 @@ impl Session {
         });
         if record {
             let window = self.host_steps.is_some();
-            let run = extensions::Ran { command: id, params, marked, journal: spec.journal, elsewhere: self.elsewhere, window };
+            let (journal, elsewhere) = (spec.journal, self.elsewhere);
+            let run = extensions::Ran { command: id, params: &named, docs: &self.docs, marked, journal, elsewhere, window };
             if let Some(left_out) = self.extensions.after_command(run, &result) {
                 self.events.error(&left_out);
             }
@@ -1892,7 +1880,10 @@ impl Session {
             // The interaction counts as one top-level command, its last preview's: the command
             // log and a running macro recording see it once.
             let (command, params) = (&entry.0, &entry.1);
-            let run = extensions::Ran { command, params, marked, journal: true, elsewhere: it.elsewhere, window: self.host_steps.is_some() };
+            let named = doc_ref::lasting(&self.docs, command, params);
+            let marked = marked.map(|m| doc_ref::lasting(&self.docs, command, &m).into_owned());
+            let (elsewhere, window) = (it.elsewhere, self.host_steps.is_some());
+            let run = extensions::Ran { command, params: &named, docs: &self.docs, marked, journal: true, elsewhere, window };
             if let Some(left_out) = self.extensions.after_command(run, &Ok(Value::Null)) {
                 self.events.error(&left_out);
             }

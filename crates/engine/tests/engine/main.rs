@@ -182,6 +182,7 @@ mod font_info_rows;
 mod font_record;
 mod font_view;
 mod font_view_rows;
+mod fonts_by_id;
 mod format_modules;
 mod format_warnings;
 mod geometry_helpers;

@@ -80,7 +80,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Add Other Font",
             [],
             None,
-            "{sources: [{font: index|title|path, master: id|name|index}]} copy masters of open documents (font: the document's position in the session, its title or the path it was opened from) into the active document, each added at the end of the master list as one undo step. A copy keeps its name, metrics (matched by kind and name; a metric the active font lacks is left out, one the other font lacks takes the active font's first master's value), stems and numbers (matched by name), custom parameters, the master layer of every glyph both fonts have (its images name the same files, or a copy of the file in the active font's UFO) and its kerning; the kerning of a group whose glyphs the active font groups differently becomes pairs of glyphs with the same values. Glyphs only the other font has are not added; glyphs it lacks get an empty layer. Coordinates are matched by axis tag, 0 for an axis the other font lacks. An intermediate layer a glyph has where a new master stands is left out of interpolation, as glyph.setSourceActive does it, with a warning → {masters: [{index, id, name, from: {document, master}}], warnings: [string]}",
+            "{sources: [{font: index|title|path|reference, master: id|name|index}]} copy masters of open documents (font: the document's position in the session, its title, the path it was opened from or its reference) into the active document, each added at the end of the master list as one undo step. A copy keeps its name, metrics (matched by kind and name; a metric the active font lacks is left out, one the other font lacks takes the active font's first master's value), stems and numbers (matched by name), custom parameters, the master layer of every glyph both fonts have (its images name the same files, or a copy of the file in the active font's UFO) and its kerning; the kerning of a group whose glyphs the active font groups differently becomes pairs of glyphs with the same values. Glyphs only the other font has are not added; glyphs it lacks get an empty layer. Coordinates are matched by axis tag, 0 for an axis the other font lacks. An intermediate layer a glyph has where a new master stands is left out of interpolation, as glyph.setSourceActive does it, with a warning → {masters: [{index, id, name, from: {document, master}}], warnings: [string]}",
             has_doc,
             add_from_other_font
         ),
@@ -351,24 +351,6 @@ fn add_variable_font_setting(s: &mut Session, v: &Value) -> Result<Value> {
 
 // ── Add Other Font ──────────────────────────────────────────────────────────────────────────────
 
-/// An open document named by its position, its title or the path it was opened from.
-fn document_index(s: &Session, p: &Params, what: &str, v: &Value) -> Result<usize> {
-    let docs = s.documents();
-    match v {
-        Value::Number(n) => n
-            .as_u64()
-            .and_then(|i| usize::try_from(i).ok())
-            .filter(|i| *i < docs.len())
-            .ok_or_else(|| p.bad(format!("`{what}`: there is no open document {n}"))),
-        Value::String(name) => docs
-            .iter()
-            .position(|d| d.title == *name || d.path.as_deref().is_some_and(|path| path == std::path::Path::new(name)))
-            .or_else(|| super::shared::find_open(s, std::path::Path::new(name)))
-            .ok_or_else(|| p.bad(format!("`{what}`: no open document is called or saved as `{name}`"))),
-        _ => Err(p.bad(format!("`{what}` must be an open document's position, title or path"))),
-    }
-}
-
 /// A master of `other` made into a master of `font` with id `id`.
 fn imported_master(font: &Font, other: &Font, m: &Master, id: &str) -> Result<Master> {
     let first = font.default_master()?;
@@ -446,7 +428,7 @@ fn add_from_other_font(s: &mut Session, v: &Value) -> Result<Value> {
     for (n, entry) in list.iter().enumerate() {
         let obj = entry.as_object().ok_or_else(|| p.bad(format!("`sources[{n}]` must be an object {{font, master}}")))?;
         let doc_ref = obj.get("font").ok_or_else(|| p.bad(format!("`sources[{n}].font` is required")))?;
-        let doc = document_index(s, &p, &format!("sources[{n}].font"), doc_ref)?;
+        let doc = super::shared::document_index(s, &p, &format!("sources[{n}].font"), doc_ref)?;
         let from = s.documents().get(doc).ok_or(EngineError::NoDocument)?;
         let into = s.doc()?;
         let mut copy = crate::image_carry::keyed(&from.font).unwrap_or_else(|| Font::clone(&from.font));

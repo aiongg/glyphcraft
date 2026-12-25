@@ -752,6 +752,57 @@ fn a_recovered_document_adopts_its_copy_and_keeps_its_file_safe() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// Two runs that list the same copy: the first opens it and has it from then on. The other opens a copy of its own or
+/// discards what it was asked about, and neither touches the work of the first.
+#[test]
+fn a_copy_two_runs_were_offered_stays_with_the_one_that_took_it() {
+    let start = |dir: &Path| {
+        let mut s = Session::new();
+        s.recovery_start(Some(Box::new(Copies::at(dir).unwrap())));
+        s
+    };
+    let work = |s: &Session| Arc::clone(&s.active().unwrap().font);
+    for answer in ["recover", "discard"] {
+        let dir = folder(&format!("two-runs-{answer}"));
+        let mut gone = edited("leftGlyph");
+        gone.recovery_start(Some(Box::new(Copies::at(&dir).unwrap())));
+        copy_now(&mut gone);
+        drop(gone);
+
+        let (mut one, mut other) = (start(&dir), start(&dir));
+        let key = pending(&mut one)[0]["key"].clone();
+        assert_eq!(pending(&mut other)[0]["key"], key, "both are offered the copy");
+        one.execute("app.recoverDocuments", &json!({"key": key, "answer": "recover"})).unwrap();
+        one.execute("glyph.newGlyph", &json!({"name": "byOne"})).unwrap();
+        other.execute("app.recoverDocuments", &json!({"key": key, "answer": answer})).unwrap();
+        let mut kept = vec![work(&one)];
+        if answer == "recover" {
+            other.execute("glyph.newGlyph", &json!({"name": "byOther"})).unwrap();
+            kept.push(work(&other));
+        }
+        copy_now(&mut one);
+        copy_now(&mut other);
+        drop(one);
+        drop(other);
+
+        let mut next = start(&dir);
+        let left = pending(&mut next);
+        assert_eq!(left.len(), kept.len(), "{answer}: {left:?}");
+        let found: Vec<Arc<_>> = left
+            .iter()
+            .map(|copy| {
+                next.execute("app.recoverDocuments", &json!({"key": copy["key"], "answer": "recover"})).unwrap();
+                work(&next)
+            })
+            .collect();
+        for font in &kept {
+            assert!(found.iter().any(|f| **f == **font), "{answer}: the work of a run is lost");
+        }
+        drop(next);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
 /// While automation roots are in force the copies are neither listed nor answered for, alone or in a batch, and the
 /// refusal names no path. The copies stay, and without roots they are offered as before.
 #[test]

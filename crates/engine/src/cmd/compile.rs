@@ -666,10 +666,15 @@ fn font_json(f: &FontOut, with_data: bool) -> Value {
             v
         })
         .collect();
-    json!({
+    let mut out = json!({
         "instance": f.job.label, "source": f.job.source, "format": format_name(f.flavour), "outlines": outlines_name(f.flavour),
         "glyphs": f.glyph_order.len(), "warnings": f.warnings, "files": files,
-    })
+    });
+    // Two instances can have one name.
+    if let (Target::Instance(i), Value::Object(m)) = (&f.job.target, &mut out) {
+        m.insert("instanceIndex".into(), json!(i));
+    }
+    out
 }
 
 /// Where built files go while a command runs.

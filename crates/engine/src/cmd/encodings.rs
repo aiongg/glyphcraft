@@ -130,7 +130,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Compare Fonts Table",
             [],
             None,
-            "{property: \"width\" | \"lsb\" | \"rsb\" | \"nodes\" | \"paths\" | \"components\" | \"anchors\" | \"unicodes\", fonts?: [open documents: positions, titles or paths] (default every open document, at most 64), onlyDifferences?: bool (default false), master?: string (a master's name, looked up in each font; a font without it is read in its first master; default every font's first master), from?: number (default 0), count?: number (default 500, at most 10000)} one row per glyph name any of the fonts has, one value per font (null where it has none). `total` counts the rows after onlyDifferences; `masters` says which master each font was read in, with `fallback: true` where the font lacks the one asked for → {fonts: [titles], masters: [{name, fallback}], property, total, from, rows: [{glyph, values, differ}]}",
+            "{property: \"width\" | \"lsb\" | \"rsb\" | \"nodes\" | \"paths\" | \"components\" | \"anchors\" | \"unicodes\", fonts?: [open documents: positions, titles, paths or references] (default every open document, at most 64), onlyDifferences?: bool (default false), master?: string (a master's name, looked up in each font; a font without it is read in its first master; default every font's first master), from?: number (default 0), count?: number (default 500, at most 10000)} one row per glyph name any of the fonts has, one value per font (null where it has none). `total` counts the rows after onlyDifferences; `masters` says which master each font was read in, with `fallback: true` where the font lacks the one asked for → {fonts: [titles], masters: [{name, fallback}], property, total, from, rows: [{glyph, values, differ}]}",
             has_doc,
             compare_fonts_table
         ),
@@ -984,32 +984,25 @@ pub struct CompareRow {
     pub differ: bool,
 }
 
-/// The documents `refs` names: positions in the open-document list, titles or file paths. `None`
+/// The documents `refs` names, as [`crate::doc_ref`] reads them. `None`
 /// is every open document. Refuses an unknown, repeated or excess reference.
 pub fn resolve_documents(s: &Session, refs: Option<&Value>) -> std::result::Result<Vec<u64>, String> {
     let docs = s.documents();
     let Some(refs) = refs.filter(|v| !v.is_null()) else {
         return Ok(docs.iter().take(MAX_COMPARE_FONTS).map(|d| d.id).collect());
     };
-    let list = refs.as_array().ok_or("`fonts` must be a list of open documents (positions, titles or paths)")?;
+    let list = refs.as_array().ok_or("`fonts` must be a list of open documents (positions, titles, paths or references)")?;
     if list.len() > MAX_COMPARE_FONTS {
         return Err(format!("`fonts` holds {} documents; at most {MAX_COMPARE_FONTS} are compared", list.len()));
     }
     let mut out = Vec::with_capacity(list.len());
     for r in list {
-        let doc = match r {
-            Value::Number(n) => n.as_u64().and_then(|i| usize::try_from(i).ok()).and_then(|i| docs.get(i)),
-            Value::String(t) => docs
-                .iter()
-                .find(|d| d.title == *t)
-                .or_else(|| docs.iter().find(|d| d.path.as_deref().is_some_and(|p| p.to_string_lossy() == t.as_str()))),
-            _ => None,
-        };
-        let doc = doc.ok_or_else(|| format!("{r} is not an open document"))?;
-        if out.contains(&doc.id) {
-            return Err(format!("{r} is listed twice"));
+        let id = crate::doc_ref::find(s, r)?;
+        if out.contains(&id) {
+            let title = docs.iter().find(|d| d.id == id).map_or("", |d| d.title.as_str());
+            return Err(format!("`{title}` is listed twice"));
         }
-        out.push(doc.id);
+        out.push(id);
     }
     Ok(out)
 }

@@ -285,6 +285,8 @@ pub struct ExtensionState {
 pub(crate) struct Ran<'a> {
     pub(crate) command: &'a str,
     pub(crate) params: &'a Value,
+    /// The open documents, for the names of those that an earlier run was given.
+    pub(crate) docs: &'a [crate::DocState],
     /// Its parameters with `$chosen` for what was chosen as it ran (`cmd::macro_chosen::mark`).
     pub(crate) marked: Option<Value>,
     /// It changes the font.
@@ -317,7 +319,8 @@ impl ExtensionState {
     /// named another is not recorded; what to tell the person about it is returned. One on the text of a tab in the window is
     /// not recorded either, and only counted: there is one for every key.
     pub(crate) fn after_command(&mut self, run: Ran<'_>, result: &crate::Result<Value>) -> Option<String> {
-        let Ran { command, params, marked, journal, elsewhere, window } = run;
+        let Ran { command, params, docs, marked, journal, elsewhere, window } = run;
+        let lasting = |params: &Value| crate::doc_ref::lasting(docs, "script.run", params).into_owned();
         let own = if window { without_window_tabs(params) } else { std::borrow::Cow::Borrowed(params) };
         let logged = for_log(command, own.as_ref());
         let logged = without_index_passwords(command, logged.as_ref());
@@ -349,9 +352,9 @@ impl ExtensionState {
                         if let (Some(now), Value::Object(run)) = (now, &mut run) {
                             run.insert("chosen".into(), now.clone());
                         }
-                        recording.record("script.run", without_session_params("script.run", &run).as_ref());
+                        recording.record("script.run", without_session_params("script.run", &lasting(&run)).as_ref());
                     }
-                    Some(LastRun::Module(params)) => recording.record("script.run", without_session_params("script.run", params).as_ref()),
+                    Some(LastRun::Module(params)) => recording.record("script.run", without_session_params("script.run", &lasting(params)).as_ref()),
                     None => {}
                 }
             } else {
@@ -767,7 +770,7 @@ pub(crate) fn names_another(command: &str, params: &Value, document: Option<u64>
 }
 
 /// Where the parameters of `command` hold the steps it runs, as the keys that lead there.
-fn steps_at(command: &str) -> &'static [&'static str] {
+pub(crate) fn steps_at(command: &str) -> &'static [&'static str] {
     match command {
         "command.batch" => &["steps"],
         "script.run" => &["macro", "steps"],

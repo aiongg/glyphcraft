@@ -19,6 +19,7 @@ use craft::ui::runtime::env::{Env, Label};
 use craft::ui::table::Table;
 use egui::Ui;
 use glyphcraft_engine::cmd::encodings::COMPARE_PROPERTIES;
+use glyphcraft_engine::doc_ref;
 use serde_json::{Value, json};
 
 use crate::app::Msg;
@@ -81,7 +82,8 @@ fn view(props: &mut Props<'_>, ui: &mut Ui) {
 
 /// `font.compareInTable` on the compared fonts with `extra` added.
 fn rerun(model: &CompareListModel, extra: (&str, Value)) -> Msg {
-    let mut params = json!({ "fonts": model.positions });
+    let fonts: Vec<String> = model.built.iter().map(|(id, _)| doc_ref::of(*id)).collect();
+    let mut params = json!({ "fonts": fonts });
     if let Some(map) = params.as_object_mut() {
         map.insert(extra.0.to_string(), extra.1);
     }
@@ -201,7 +203,7 @@ mod tests {
         };
         let model = Tracked::new(CompareListModel {
             fonts: vec!["Regular".into(), "Bold".into()],
-            positions: vec![0, 1],
+            built: vec![(7, 0), (9, 0)],
             property: "width".into(),
             rows: vec![row("A", "600", Some("640"), true), row("B", "500", None, true)],
             total: 2,
@@ -219,7 +221,7 @@ mod tests {
         assert!(fixture.by_label("Bold").is_some(), "a column per font");
         let only = fixture.by_label("Only Differences").expect("the Only Differences box");
         fixture.click(&only).settle();
-        assert_eq!(*posted.borrow(), vec![shell("font.compareInTable", json!({"fonts": [0, 1], "onlyDifferences": true}))]);
+        assert_eq!(*posted.borrow(), vec![shell("font.compareInTable", json!({"fonts": ["document:7", "document:9"], "onlyDifferences": true}))]);
     }
 
     /// The command shows the panel with a width column per font; another property, Only Differences and a refused

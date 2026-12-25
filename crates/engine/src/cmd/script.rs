@@ -590,7 +590,9 @@ fn save_in_folder(s: &mut Session, p: &Params, name: &str, m: &Macro, replace: b
 }
 
 fn save_action_set(s: &mut Session, value: &Value) -> Result<Value> {
-    let p = Params::new("script.saveActionSet", value)?;
+    // Another session gives the ids of the open fonts to other fonts.
+    let value = crate::doc_ref::lasting(s.documents(), "script.saveActionSet", value);
+    let p = Params::new("script.saveActionSet", &value)?;
     let name = p.str("name")?;
     check_name(&p, name)?;
     let mut set = Map::new();

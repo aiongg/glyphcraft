@@ -406,7 +406,7 @@ fn overlay_fonts_takes_source_rows_of_the_stated_shape() {
     let d = run(&mut s, "dialog.describe", json!({"command": "font.overlayFonts"}));
     assert_eq!(field(&d, "layers")["custom"], "overlaySources");
     assert!(field(&d, "layers")["row"]["font"].is_string(), "{d}");
-    assert_eq!(d["values"]["layers"][0]["font"], 0);
+    assert_eq!(d["values"]["layers"][0]["font"], glyphcraft_engine::doc_ref::of(s.doc().unwrap().id));
 
     for bad in [
         json!([]),

@@ -224,10 +224,19 @@ impl Session {
             Some(Value::String(name)) => {
                 let wanted = Path::new(name);
                 let want = canonical(wanted);
-                docs.iter()
-                    .position(|d| d.path.as_deref().is_some_and(|p| p == wanted || (want.is_some() && canonical(p) == want)))
-                    .or_else(|| docs.iter().position(|d| d.title == *name))
-                    .ok_or_else(|| format!("no open project is called or saved as `{name}`"))
+                let saved = docs.iter().position(|d| d.path.as_deref().is_some_and(|p| p == wanted || (want.is_some() && canonical(p) == want)));
+                if let Some(at) = saved {
+                    return Ok(at);
+                }
+                let titled: Vec<usize> = docs.iter().enumerate().filter(|(_, d)| d.title == *name).map(|(i, _)| i).collect();
+                match titled.as_slice() {
+                    [] => Err(format!("no open project is called or saved as `{name}`")),
+                    [at] => Ok(*at),
+                    several => {
+                        let ids: Vec<String> = several.iter().take(8).filter_map(|i| docs.get(*i)).map(|d| d.id.to_string()).collect();
+                        Err(format!("{} open projects are called `{name}`: give the id of one ({})", several.len(), ids.join(", ")))
+                    }
+                }
             }
             Some(other) => Err(format!("`project` is a project id, a path or a title, not {other}")),
         }

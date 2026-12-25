@@ -109,7 +109,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Export Fonts As…",
             ["File"],
             None,
-            "{fonts?: [title or path] (default: the active document), profiles: [name], destination?: folder, bySource?: bool, installTemporarily?: bool, timestamp?: number|\"now\", strict?: bool} export every listed open font through every listed export profile in one run: each profile's fonts go into its output subfolder of the destination, or with bySource: true of the folder that holds each font's source file (give one or the other). Each profile builds the font's exportable instances as file.exportAll does, in the profile's outline format and containers, with its overlap removal, when its cbdt setting is on the CBDT and CBLC bitmap tables from the iColor layers, and when its autohint is on autohinting as file.exportStatic's autohint does; strict (default true): an instance whose glyphs have incompatible layers stops the whole run, naming the glyph; false skips and lists it. A profile with compile settings is built by font.compile's own code with the parameters they map to, so it writes what that font.compile call writes (its file names and folders included). A designspace without axes is refused when it states a location, or when it has two or more sources and instances to build. Two profiles that would write the same file are refused. A failing export writes nothing. installTemporarily (installing the fonts until the app quits) is not supported yet → {profiles: [{profile, documents: [{title, destination, fonts, skipped}]}], written, warnings}",
+            "{fonts?: [title, path or reference] (default: the active document), profiles: [name], destination?: folder, bySource?: bool, installTemporarily?: bool, timestamp?: number|\"now\", strict?: bool} export every listed open font through every listed export profile in one run: each profile's fonts go into its output subfolder of the destination, or with bySource: true of the folder that holds each font's source file (give one or the other). Each profile builds the font's exportable instances as file.exportAll does, in the profile's outline format and containers, with its overlap removal, when its cbdt setting is on the CBDT and CBLC bitmap tables from the iColor layers, and when its autohint is on autohinting as file.exportStatic's autohint does; strict (default true): an instance whose glyphs have incompatible layers stops the whole run, naming the glyph; false skips and lists it. A profile with compile settings is built by font.compile's own code with the parameters they map to, so it writes what that font.compile call writes (its file names and folders included). A designspace without axes is refused when it states a location, or when it has two or more sources and instances to build. Two profiles that would write the same file are refused. A failing export writes nothing. installTemporarily (installing the fonts until the app quits) is not supported yet → {profiles: [{profile, documents: [{title, destination, fonts, skipped}]}], written, warnings}",
             has_doc,
             export_with_profiles
         ).files(const { &[FileParam::write("destination")] }).writes_files(),
@@ -588,23 +588,17 @@ fn with_active<T>(s: &mut Session, i: usize, f: impl FnOnce(&mut Session) -> Res
     out
 }
 
-/// The documents `fonts` names (titles or paths), else the active one, as indices.
+/// The documents `fonts` names, else the active one, as positions.
 fn chosen_documents(s: &Session, p: &Params) -> Result<Vec<usize>> {
-    let docs = s.documents();
-    let Some(names) = p.opt_strings("fonts")? else {
-        let active = s.active().ok_or(EngineError::NoDocument)?;
-        let i = docs.iter().position(|d| std::ptr::eq(d, active)).ok_or(EngineError::NoDocument)?;
-        return Ok(vec![i]);
+    let Some(names) = super::shared::font_list(p, "fonts")? else {
+        return Ok(vec![s.position_of(s.doc()?.id).ok_or(EngineError::NoDocument)?]);
     };
     if names.len() > MAX_FONT_REFS {
         return Err(p.bad(format!("`fonts` names more than {MAX_FONT_REFS} fonts")));
     }
     let mut out = Vec::new();
     for name in names {
-        let i = docs
-            .iter()
-            .position(|d| d.title == name || d.path.as_deref().is_some_and(|path| path == Path::new(name)))
-            .ok_or_else(|| p.bad(format!("no open document is called or saved as `{name}`")))?;
+        let i = super::shared::document_index(s, p, "fonts", name)?;
         if !out.contains(&i) {
             out.push(i);
         }
@@ -769,7 +763,7 @@ fn export_with_profiles(s: &mut Session, v: &Value) -> Result<Value> {
                     }
                 }
                 documents.push(json!({
-                    "title": doc.title, "destination": dest_path.to_string_lossy(),
+                    "title": doc.title, "documentId": doc.id, "destination": dest_path.to_string_lossy(),
                     "fonts": report.fonts_json(false), "skipped": report.skipped,
                 }));
             }
@@ -784,7 +778,7 @@ fn export_with_profiles(s: &mut Session, v: &Value) -> Result<Value> {
         let mut sink = Sink::new(&Dest::Folder(dest_path.clone()), false, s.export_outside())?;
         for i in members {
             let doc = s.documents().get(i).ok_or(EngineError::NoDocument)?;
-            let (title, font) = (doc.title.clone(), doc.font.clone());
+            let (id, title, font) = (doc.id, doc.title.clone(), doc.font.clone());
             let mut params = compile_params(plan, group, &font, timestamp, &dest_path);
             if let Value::Object(m) = &mut params {
                 m.insert("strict".into(), Value::Bool(strict));
@@ -807,7 +801,7 @@ fn export_with_profiles(s: &mut Session, v: &Value) -> Result<Value> {
             skipped_all.extend(items(&skipped).cloned());
             if let Some(list) = per_plan.get_mut(pi) {
                 list.push(json!({
-                    "title": title, "destination": dest_path.to_string_lossy(),
+                    "title": title, "documentId": id, "destination": dest_path.to_string_lossy(),
                     "fonts": fonts, "skipped": skipped,
                 }));
             }
