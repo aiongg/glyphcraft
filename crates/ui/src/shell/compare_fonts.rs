@@ -110,7 +110,7 @@ pub fn side_value(document: u64, master: &str) -> Value {
 }
 
 /// One side's parameters for `compareFonts.diff`: what the command was given, the rest from `side`.
-fn side_params(app: &GlyphCraftApp, given: Option<&Value>, side: &CompareSide) -> Value {
+fn side_params(given: Option<&Value>, side: &CompareSide) -> Value {
     let given = match given.filter(|v| !v.is_null()) {
         None => None,
         Some(Value::Object(m)) => Some(m),
@@ -175,8 +175,8 @@ fn choose_sides(app: &mut GlyphCraftApp, p: &Value) -> Result<(), String> {
     let left = still_open(app, st.left.as_ref()).unwrap_or(left_default);
     let right = still_open(app, st.right.as_ref()).unwrap_or(right_default);
     let params = json!({
-        "left": side_params(app, p.get("left"), &left),
-        "right": side_params(app, p.get("right"), &right),
+        "left": side_params(p.get("left"), &left),
+        "right": side_params(p.get("right"), &right),
         "categories": ["fontInfo"],
     });
     let out = app.session.query("compareFonts.diff", &params).map_err(|e| e.to_string())?;
