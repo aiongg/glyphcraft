@@ -18,6 +18,7 @@ pub fn mirror(app: &mut GlyphCraftApp) {
         path_direction: now.path_direction,
         metrics: now.metrics,
         metrics_names: now.metrics_names,
+        alignment_zones: now.alignment_zones,
         background: now.background,
         anchors: now.anchors,
         bounding_box: now.bounding_box,
