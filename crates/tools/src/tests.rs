@@ -1482,7 +1482,7 @@ fn what_is_locked_cannot_be_selected() {
             }
             let mut scene = Scene::new("A", "m01", &layer);
             scene.global_guides = &global;
-            scene.add_component(3, &Path::rect(600.0, 0.0, 100.0, 100.0).to_bez().unwrap(), false);
+            scene.add_component(3, &Path::rect(600.0, 0.0, 700.0, 100.0).to_bez().unwrap(), false);
             let mut kept = Selection::from_items([item.clone(), Item::Point(0, 0)]);
             kept.retain_shown(&scene);
             assert!(kept.contains(&Item::Point(0, 0)), "{name}: the rest stays selected");

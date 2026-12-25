@@ -590,7 +590,8 @@ master (`crates/interp/src/reach.rs`):
   virtual master.
 - **Typing an end** (`font.axes.setEnds`): up to the point beside it the end keeps its internal
   coordinate and only gets the new number. At that point or inside it, and anywhere inside it where the
-  axis goes past the last master, the axis is cut at the number.
+  axis goes past the last master or has a stated range and no mapping (its numbers are internal
+  coordinates then), the axis is cut at the number, also where a master is drawn further out.
 - In both cases the exported static instances that lie beyond now are switched off for export, in the
   same undo step. None is deleted, and one that lay beyond before stays as it was.
 - **A master placed further out** later has the axis go on to it, by the external values the instances up
