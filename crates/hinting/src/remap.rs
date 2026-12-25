@@ -10,7 +10,8 @@
 //! edit that inserted a node before the first one keeps both. A hint the edit added stands as a whole.
 //!
 //! A node that became one with another, as where overlapping paths are united or open ends are joined, is that one
-//! ([`Kept::node`]). A super-smooth node was where the outline passed it, and not where it was drawn. What becomes of a reference whose node is gone, or is on the other side of the layer now:
+//! ([`Kept::node`]). A super-smooth node was where the outline passed it, and not where it was drawn. What becomes of a reference
+//! whose node is gone, or is on the other side of the layer now:
 //!
 //! | It is in | Then |
 //! |---|---|
