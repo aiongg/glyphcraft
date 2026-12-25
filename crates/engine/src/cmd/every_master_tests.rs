@@ -512,19 +512,72 @@ fn the_nodes_of_every_master_pair_up_after_correct_path_direction() {
     }
 }
 
-/// A stem that lies over the bar in one master and only touches it in the other gives the same corners in both: no other nodes.
+/// Where two paths meet, a corner belongs to the one or the other by how far each reaches in that master: no other nodes.
 #[test]
-fn corners_that_are_new_in_one_master_only_are_no_twist() {
-    let bar = |x: f64, y: f64, w: f64, h: f64| {
+fn corners_that_come_from_another_path_in_one_master_are_no_twist() {
+    let bar = |[x, y, w, h]: [f64; 4]| {
         Path::new(true, [(x, y), (x + w, y), (x + w, y + h), (x, y + h)].map(|(x, y)| Node::new(x, y, NodeKind::Line)).into())
     };
-    let mut s = font(2);
-    each(&mut s, |nth, layer| {
-        layer.shapes = vec![Shape::Path(bar(0.0, 400.0, 300.0, 100.0)), Shape::Path(bar(100.0, 0.0, 100.0, [450.0, 400.0][nth]))];
-    });
-    let (_, _, reply) = every(&mut s, "path.removeOverlap", json!({"glyph": "n", "layer": "m01"}));
-    assert_eq!((n(&s).layers[0].shapes.len(), points(&n(&s).layers[1]).len()), (1, 8), "{reply}");
-    assert_eq!(reply["apart"], json!([]), "{reply}");
+    // The stem of a T that lies over the bar or only touches it, and that of an F whose top is even with the bar or lies inside it.
+    let t = ([0.0, 400.0, 300.0, 100.0], [100.0, 0.0, 100.0, 450.0], [100.0, 0.0, 100.0, 400.0], 8);
+    let f = ([0.0, 400.0, 300.0, 100.0], [0.0, 0.0, 100.0, 500.0], [0.0, 0.0, 100.0, 480.0], 6);
+    for (across, first, second, count) in [t, f] {
+        for (stems, back) in [([first, second], false), ([second, first], false), ([first, second], true)] {
+            let mut s = font(2);
+            each(&mut s, |nth, layer| {
+                layer.shapes = vec![Shape::Path(bar(across)), Shape::Path(bar(stems[nth]))];
+                if back {
+                    layer.shapes.reverse();
+                }
+            });
+            let (_, _, reply) = every(&mut s, "path.removeOverlap", json!({"glyph": "n", "layer": "m01"}));
+            let glyph = n(&s);
+            assert_eq!((glyph.layers[0].shapes.len(), points(&glyph.layers[0]).len()), (1, count), "{reply}");
+            assert_eq!(points(&glyph.layers[0]), points(&glyph.layers[1]), "{stems:?}, back {back}: {reply}");
+            assert_eq!(reply["apart"], json!([]), "{stems:?}, back {back}: {reply}");
+        }
+    }
+}
+
+/// However many nodes a path has, a list that is off by one node is put right, also of a path without nodes on the curve.
+#[test]
+fn a_list_that_is_off_by_one_node_is_put_right() {
+    let round = |count: usize, kind: NodeKind| {
+        let at = |nth: usize| std::f64::consts::TAU * nth as f64 / count as f64;
+        Path::new(true, (0..count).map(|nth| Node::new((300.0 * at(nth).cos()).round(), (290.0 * at(nth).sin()).round(), kind)).collect())
+    };
+    let dent = |mut path: Path| {
+        path.nodes[1].x += 40.0;
+        path
+    };
+    for own in [round(8, NodeKind::Line), round(64, NodeKind::Line), round(200, NodeKind::Line), dent(round(6, NodeKind::OffCurve))] {
+        for back in [false, true] {
+            for from in [1, own.nodes.len() / 2, own.nodes.len() - 1] {
+                let mut other = own.clone();
+                if back {
+                    other.reverse();
+                }
+                other.nodes.rotate_left(from);
+                let mut s = with_paths(&[own.clone(), other]);
+                let (_, _, reply) = every(&mut s, "path.correctPathDirection", json!({"glyph": "n", "layer": "m01"}));
+                let glyph = n(&s);
+                assert_eq!(points(&glyph.layers[0]), points(&glyph.layers[1]), "{} nodes, back {back}, from {from}: {reply}", own.nodes.len());
+            }
+        }
+    }
+}
+
+/// Nodes that no longer pair up are not spoken of when a later step of the same batch took the paths away.
+#[test]
+fn a_twist_that_a_later_step_takes_away_is_not_named() {
+    let bar = |w: f64, h: f64| Path::new(true, [(0.0, 0.0), (w, 0.0), (w, h), (0.0, h)].map(|(x, y)| Node::new(x, y, NodeKind::Line)).into());
+    let rough = json!({"command": "filter.roughen", "params": {"glyph": "n", "layer": "m01", "segmentLength": 50, "horizontal": 5, "vertical": 5, "seed": 1}});
+    let delete = json!({"command": "edit.delete", "params": {"glyph": "n", "layer": "m01", "shapes": [0]}});
+    for (steps, named) in [(json!([rough]), 1), (json!([rough, delete]), 0)] {
+        let mut s = with_paths(&[bar(120.0, 240.0), bar(240.0, 120.0)]);
+        let reply = s.execute("command.batch", &json!({"label": "Test", "steps": steps, "everyMaster": true})).unwrap();
+        assert_eq!(reply["apart"].as_array().unwrap().len(), named, "{reply}");
+    }
 }
 
 /// Two masters that come out with as many nodes by chance, but not with the same ones, are named, and no mark stays in the font.
