@@ -223,6 +223,7 @@ pub fn view(font: &Font, glyph: &Glyph, current: &Layer, points: &BTreeSet<(usiz
             let Some(MismatchKind::Attachment { kind, glyph, shape, node, .. }) = attachment_difference(layer, other, &fitted) else {
                 continue;
             };
+            let Some(shape) = view_shape(layer, shape) else { continue };
             // Stored differences are marked segment by segment already.
             for s in view.segments.iter_mut().filter(|s| s.shape == shape && (s.start == node || s.end == node)) {
                 if s.state != SegmentState::Incompatible {
@@ -329,6 +330,14 @@ fn is_outline(s: &Shape) -> bool {
 /// shapes.
 fn outline_shapes(layer: &Layer) -> Vec<(usize, &Shape)> {
     layer.shapes.iter().enumerate().filter(|(_, s)| is_outline(s)).take(MAX_LINKED).collect()
+}
+
+/// The view's number for the shape an attachment's `shape` counts. The check counts unread shapes too, which the
+/// view does not draw.
+fn view_shape(layer: &Layer, shape: usize) -> Option<usize> {
+    let mut all = layer.shapes.iter().filter(|s| !matches!(s, Shape::Image(_)));
+    let before = all.by_ref().take(shape).filter(|s| is_outline(s)).count();
+    all.next().filter(|s| is_outline(s)).map(|_| before)
 }
 
 fn place_layer(font: &Font, layer: &Layer, p: &Placed, others: &[&Layer], current: bool, budget: &mut Budget) -> ViewLayer {
@@ -702,7 +711,9 @@ mod tests {
     use std::collections::BTreeSet;
     use std::sync::Arc;
 
-    use glyphcraft_model::{Axis, Font, Glyph, GlyphTable, Layer, Master, Path, Shape};
+    use glyphcraft_model::corner::CornerHint;
+    use glyphcraft_model::plist::Value;
+    use glyphcraft_model::{Axis, Family, Font, Glyph, GlyphTable, Layer, Master, Node, NodeKind, Path, RawShape, Shape};
 
     use super::{LinkKind, MAX_LINES, MAX_LINKED, MAX_PLACED, SegmentState, view};
 
@@ -744,6 +755,32 @@ mod tests {
         assert_eq!(v.probe.len(), 2);
         assert!(v.probe.iter().all(|l| l.kind == LinkKind::Node && l.ends.len() == 2));
         assert_eq!((v.probe[1].ends[1].at.x, v.probe[1].ends[1].at.y), (dx, dy), "M1 has no second shape");
+    }
+
+    /// An unread shape before the host path counts in the check's numbers and is not drawn.
+    #[test]
+    fn a_corner_behind_an_unread_shape_marks_its_own_path() {
+        let mut f = font(2, &[2]);
+        {
+            let mut n = f.glyph_mut("n").unwrap();
+            for l in &mut n.layers {
+                l.shapes.insert(0, Shape::Raw(RawShape { family: Family::Ufo, value: Value::String("kept".into()) }));
+            }
+            n.layers[1].info.hints.push(CornerHint::new("_corner.a", 2, 3).to_hint());
+        }
+        let mut corner = Glyph::new("_corner.a");
+        for i in 0..2 {
+            let mut l = Layer::new(format!("m{i}"), 600.0);
+            let points = [(0.0, 30.0), (-30.0, 30.0), (-30.0, 0.0), (15.0, 0.0)];
+            let nodes = points.iter().map(|&(x, y)| Node::new(x, y, NodeKind::Line)).collect();
+            l.shapes = vec![Shape::Path(Path::new(false, nodes))];
+            corner.layers.push(l);
+        }
+        f.glyphs.push(corner);
+        let glyph = f.glyph("n").unwrap();
+        let v = view(&f, glyph, &glyph.layers[1], &BTreeSet::new());
+        let marked: Vec<usize> = v.layers[1].segments.iter().filter(|s| s.state == SegmentState::Incompatible).map(|s| s.shape).collect();
+        assert!(!marked.is_empty() && marked.iter().all(|&s| s == 1), "{marked:?}");
     }
 
     #[test]
