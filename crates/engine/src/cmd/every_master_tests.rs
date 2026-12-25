@@ -92,13 +92,12 @@ fn a_step_that_names_nodes_needs_lists_that_begin_alike() {
         let mut glyph = f.glyph_mut("n")?;
         for (nth, layer) in glyph.layers.iter_mut().enumerate() {
             let Shape::Path(path) = &mut layer.shapes[0] else { panic!("no path") };
-            let mut handle = path.nodes[1].clone();
+            let mut handle = path.nodes[3].clone();
             handle.kind = NodeKind::OffCurve;
-            let other = handle.clone();
-            path.nodes[2].kind = NodeKind::Curve;
-            path.nodes.splice(2..2, [handle, other]);
+            path.nodes[0].kind = NodeKind::Curve;
+            path.nodes.extend([handle.clone(), handle]);
             if nth == 1 {
-                path.nodes.rotate_left(2);
+                path.nodes.rotate_right(2);
             }
         }
         Ok(())
@@ -163,7 +162,7 @@ fn results_that_differ_stay_and_are_named() {
         s.execute("path.addRectangle", &json!({"glyph": "n", "layer": layer, "x": x, "y": 100, "width": 100, "height": 100})).unwrap();
     }
     let (_, skipped, reply) = every(&mut s, "path.removeOverlap", json!({"glyph": "n", "layer": "m01"}));
-    assert_eq!(skipped, []);
+    assert_eq!(skipped, [("m02".to_string(), "refused".to_string())], "nothing overlaps there");
     assert_eq!(reply["apart"][0]["layer"], "m02", "{reply}");
 }
 
@@ -469,7 +468,7 @@ fn a_locked_glyph_is_left_alone_in_every_master() {
     let mut s = font(2);
     let drawn = n(&s);
     s.edit("locked", |font| {
-        font.add_glyph("o", Vec::new(), 500.0)?;
+        // The new font has an o.
         let mut o = font.glyph_mut("o")?;
         o.layers = drawn.layers.clone();
         o.info.locked = true;
@@ -808,7 +807,9 @@ fn several_glyphs_go_each_by_its_own_locks() {
     let drawn = n(&s);
     s.edit("two more", |font| {
         for (name, locked) in [("o", &[1][..]), ("p", &[])] {
-            font.add_glyph(name, Vec::new(), 500.0)?;
+            if font.glyph(name).is_none() {
+                font.add_glyph(name, Vec::new(), 500.0)?;
+            }
             let mut glyph = font.glyph_mut(name)?;
             glyph.layers = drawn.layers.clone();
             for (nth, layer) in glyph.layers.iter_mut().enumerate() {

@@ -276,11 +276,7 @@ fn locked(shape: &Shape) -> bool {
 
 /// Runs `case` and checks what holds for each. Whether it changed something, or what is wrong, a word for it first.
 fn check(s: &mut Session, case: &Case) -> std::result::Result<bool, String> {
-    s.edit("Case", |font| {
-        *font = Font::clone(&case.font);
-        Ok(())
-    })
-    .unwrap();
+    put_font(s, &case.font).unwrap();
     let before = Arc::clone(&s.doc().unwrap().font);
     let undo = undo_steps(s);
     let steps: Vec<Value> = case.steps.iter().map(|(id, params)| json!({"command": id, "params": params})).collect();
@@ -459,11 +455,7 @@ fn alone(
             if skipped.contains(&(name.to_string(), was.id.clone())) {
                 continue;
             }
-            s.edit("Case", |font| {
-                *font = Font::clone(before);
-                Ok(())
-            })
-            .unwrap();
+            put_font(s, &Arc::new(before.clone())).unwrap();
             let mut params = params.clone();
             params.insert("layer".into(), json!(was.id));
             let ran = s.execute(id, &Value::Object(params)).is_ok();
@@ -476,11 +468,7 @@ fn alone(
         }
     }
     if each_way {
-        s.edit("Case", |font| {
-            *font = Font::clone(after);
-            Ok(())
-        })
-        .unwrap();
+        put_font(s, &Arc::new(after.clone())).unwrap();
         let first = Arc::clone(&s.doc().unwrap().font);
         s.execute("command.batch", &json!({"steps": [{"command": id, "params": params}], "everyMaster": true})).unwrap();
         if !s.font().unwrap().same_as(&first) {
