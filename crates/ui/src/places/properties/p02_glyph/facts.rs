@@ -9,7 +9,7 @@ use std::sync::Arc;
 use craft::ui::runtime::env::{Env, Label, WordSet as _};
 use egui::{Align2, Rect, Ui, Vec2, pos2};
 use glyphcraft_engine::cmd::status;
-use glyphcraft_model::{ColorLabel, Font, Glyph, GlyphInfo};
+use glyphcraft_model::{Font, Glyph, GlyphInfo};
 use serde_json::{Value, json};
 
 use super::super::p28_groups::{down_from, picture};
@@ -21,6 +21,7 @@ use crate::places::glyphs::pane::{KindOf, codes_of};
 use crate::places::kit::icon::{self, Icon};
 use crate::places::kit::panel::{Choice, IconButton, List, Section, Tag, Text, labels, one, row, switch, tags};
 use crate::places::kit::{Way, say};
+use crate::places::shared::labels::{LabelNames, Marked, given};
 use crate::places::tokens::{Look, font, part, size};
 use crate::places::{Ask, PlaceCx};
 
@@ -56,9 +57,6 @@ fn usual_scripts(words: &GlyphFormWords) -> [(&'static str, &Label); 8] {
         ("", &words.common),
     ]
 }
-
-/// What `glyph.setColorLabel` calls the color labels.
-const LABELS: [Option<&str>; 6] = [None, Some("orange"), Some("red"), Some("darkGreen"), Some("blue"), Some("purple")];
 
 /// Which way a glyph is read, as the font keeps it.
 fn directions(words: &GlyphFormWords) -> [(&'static str, &Label); 6] {
@@ -110,19 +108,6 @@ pub(crate) struct Facts {
 
 fn strings(names: &[Arc<str>]) -> Vec<&str> {
     names.iter().map(|name| &**name).collect()
-}
-
-/// The place of a color label in [`LABELS`]; `None` for a color that is not among them.
-fn label_place(label: Option<&ColorLabel>) -> Option<u8> {
-    match label {
-        None => Some(0),
-        Some(ColorLabel::Index(1..=3)) => Some(1),
-        Some(ColorLabel::Index(0)) => Some(2),
-        Some(ColorLabel::Index(4 | 5)) => Some(3),
-        Some(ColorLabel::Index(6 | 7)) => Some(4),
-        Some(ColorLabel::Index(8 | 9)) => Some(5),
-        Some(_) => None,
-    }
 }
 
 /// The first glyph beside `name` that has one of `codes`, when `name` does not have that one already.
@@ -283,11 +268,11 @@ impl Facts {
             fields::set_script(names, &script, cx);
         }
         let rect = row(ui, words.label.as_str());
-        let label = same(names.iter().map(|name| label_place(doc.font.glyph(name).and_then(|glyph| glyph.info.color.as_ref())))).flatten();
-        let colors = [&words.no_label, &words.orange, &words.red, &words.green, &words.blue, &words.purple].map(|name| name.as_str());
-        if let Some(nth) = down_from(ui, rect, |ui| labels(ui, &colors, label)) {
-            let color = LABELS.get(usize::from(nth)).copied().flatten();
-            cx.run("glyph.setColorLabel", json!({ "glyphs": glyphs, "color": color }));
+        let marked = same(names.iter().map(|name| Marked::of(doc.font.glyph(name).and_then(|glyph| glyph.info.color.as_ref()))));
+        let called = LabelNames::of(ui);
+        let (dots, now) = called.dots(marked, Look::of(ui));
+        if let Some(nth) = down_from(ui, rect, |ui| labels(ui, &dots, now)) {
+            cx.run("glyph.setColorLabel", json!({ "glyphs": glyphs, "color": given(nth) }));
         }
         let defs = status::definitions(&doc.font);
         if !defs.is_empty() {

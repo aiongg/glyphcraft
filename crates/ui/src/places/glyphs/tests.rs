@@ -4,14 +4,14 @@
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::testing::input::key_press;
 use egui::{Event, Key, Modifiers, PointerButton, Rect, pos2};
-use glyphcraft_engine::model::Shape;
+use glyphcraft_engine::model::{ColorLabel, Shape};
 use serde_json::{Value, json};
 
 use super::data::{Cover, covers_of, drawn_in, suggested};
 use super::pane::KindOf;
 use crate::places::Place as _;
 use crate::places::shared::doc::Doc;
-use crate::places::shared::letters::mark_of;
+use crate::places::shared::labels::{COLORS, mark_of};
 use crate::places::testing::{
     characters, element, enter, font_of, go, hover, kept, key, press, rect, reveal, said, sides, started, steps, wheel, written,
 };
@@ -198,7 +198,7 @@ fn several_letters_are_marked_in_one_step_and_shown_by_their_mark() {
     key(&mut t, "h", json!({}));
     key(&mut t, "ArrowRight", json!({"shift": true}));
     assert_eq!(chosen(&t), ["h", "i"]);
-    let dot = called(&mut t, "Green").pop().unwrap();
+    let dot = called(&mut t, "Done").pop().unwrap();
     reveal(&mut t, &json!(dot));
     click(&mut t, &dot);
     let font = t.app.session.font().unwrap();
@@ -206,6 +206,37 @@ fn several_letters_are_marked_in_one_step_and_shown_by_their_mark() {
     assert_eq!((marks, steps(&t)), ([Some(2), Some(2), None], before + 1));
     press_row(&mut t, "Done");
     assert_eq!((called(&mut t, "o").len(), called(&mut t, "i").is_empty()), (0, false), "only the marked ones show");
+}
+
+/// Each label is given in Properties and called the same at the left, in the table and in Properties; a color outside them
+/// shows as itself and is no label.
+#[test]
+fn all_five_labels_are_given_and_have_one_name_everywhere() {
+    let mut t = glyphs();
+    let letters = ["b", "c", "d", "e", "f"];
+    let names = ["To check", "To redraw", "Done", "Blue", "Purple"];
+    for (letter, name) in letters.into_iter().zip(names) {
+        go(&mut t, json!({"place": "glyphs", "glyph": letter}));
+        let dot = called(&mut t, name).pop().unwrap();
+        reveal(&mut t, &json!(dot));
+        click(&mut t, &dot);
+    }
+    let kept = |t: &TestApp, name: &str| t.app.session.font().unwrap().glyph(name).unwrap().info.color;
+    assert_eq!(letters.map(|letter| kept(&t, letter)), COLORS.map(|(color, _)| Some(ColorLabel::Index(color))));
+    t.ok("engine.execute", json!({"command": "glyph.setColorLabel", "params": {"glyphs": ["g"], "color": "pink"}}));
+    let mut state = saved(&t, "glyphs");
+    state["way"] = json!("table");
+    state["table"]["columns"] = json!(["name", "color"]);
+    t.app.places.as_mut().unwrap().first.made.get_mut("glyphs").unwrap().restore(&state);
+    t.frames(4);
+    for (letter, name) in letters.into_iter().zip(names) {
+        press_row(&mut t, name);
+        let cells = called(&mut t, &format!("{letter} Label: {name}")).len();
+        assert_eq!((cells, called(&mut t, "g").len()), (1, 0), "{name}");
+    }
+    go(&mut t, json!({"place": "glyphs", "glyph": "g"}));
+    assert_eq!(called(&mut t, "Pink").len(), 1, "its own dot in Properties");
+    assert_eq!(mark_of(kept(&t, "g").as_ref()), None);
 }
 
 #[test]

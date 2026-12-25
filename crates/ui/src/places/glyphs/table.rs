@@ -32,7 +32,7 @@ use crate::places::kit::way::{self, Way as Reads};
 use crate::places::kit::{self, Icon, KitWords, icon, number, press, say};
 use crate::places::properties::p02_glyph::{facts::Taken, hex, shown_codes};
 use crate::places::shared::cell::{Cell, pale, stand, stands};
-use crate::places::shared::letters::{LetterWords, mark_of};
+use crate::places::shared::labels::{LABELS, LabelNames, Marked};
 use crate::places::shared::line::Side;
 use crate::places::shared::order::Order;
 use crate::places::shared::store::WeightKey;
@@ -243,10 +243,21 @@ enum Put {
     Direction(Option<usize>),
 }
 
+/// The rows of a menu that gives a label: none, each of them, and the color outside the labels that is there, which can't be
+/// given again. `now` is what the glyphs have, `None` while they differ; `put` makes the value of a row.
+pub fn label_choices<T>(labels: &LabelNames, now: Option<Marked>, put: impl Fn(Option<usize>) -> T) -> Vec<Choice<T>> {
+    let mut list = vec![Choice::new(put(None), labels.none().to_string()).checked(now == Some(Marked::No))];
+    list.extend((0..LABELS).map(|m| Choice::new(put(Some(m)), labels.label(m).to_string()).checked(now == Some(Marked::Label(m)))));
+    if let Some(other @ Marked::Other(_)) = now {
+        list.push(Choice::new(put(None), labels.text(other).to_string()).checked(true).enabled(false));
+    }
+    list
+}
+
 /// What the rows are drawn with, beside the font.
 pub struct Extra<'a> {
     pub table: &'a Table,
-    pub kinds: &'a LetterWords,
+    pub labels: &'a LabelNames,
     /// The letters with a side that no longer agrees with what it follows.
     pub stale: &'a HashSet<Arc<str>>,
     /// The letters whose masters don't match.
@@ -314,7 +325,7 @@ fn text_of(value: Option<&String>) -> String {
 }
 
 /// The text of a cell that the letter itself has, without its room.
-fn text(col: Col, glyph: &Glyph, props: Option<&GlyphProps>, words: &GlyphsWords, kinds: &LetterWords) -> String {
+fn text(col: Col, glyph: &Glyph, props: Option<&GlyphProps>, words: &GlyphsWords, labels: &LabelNames) -> String {
     let info = &glyph.info;
     match col {
         Col::Name => glyph.name.clone(),
@@ -329,7 +340,7 @@ fn text(col: Col, glyph: &Glyph, props: Option<&GlyphProps>, words: &GlyphsWords
         Col::SortName => props.map(|p| text_of(p.sort_name.value.as_ref())).unwrap_or_default(),
         Col::FileName => props.map(|p| text_of(p.production_name.value.as_ref())).unwrap_or_default(),
         Col::Tags => info.tags.join(", "),
-        Col::State => mark_of(info.color.as_ref()).map(|m| kinds.mark(m).to_string()).unwrap_or_default(),
+        Col::State => labels.text(Marked::of(info.color.as_ref())).to_string(),
         Col::Note => info.note.replace(['\n', '\r'], " "),
         Col::Parts => parts_of(glyph).join(" "),
         // To the minute.
@@ -576,7 +587,7 @@ impl Table {
                     Col::Left | Col::Width | Col::Right => room(cx, item, col),
                     Col::Code if let Some(taken) = taken => hex(&taken.codes),
                     Col::Own => glyph.map(|g| self.status_name(g)).unwrap_or_default(),
-                    _ => glyph.map(|g| text(col, g, props.map(|p| &**p), words, extra.kinds)).unwrap_or_default(),
+                    _ => glyph.map(|g| text(col, g, props.map(|p| &**p), words, extra.labels)).unwrap_or_default(),
                 };
                 self.write(ui, cx, cell, i, writing, &shown, words, hits);
                 continue;
@@ -587,8 +598,8 @@ impl Table {
                 (Col::Name, None) => item.name().to_string(),
                 (Col::Own, Some(glyph)) => self.status_name(glyph),
                 (Col::Left | Col::Width | Col::Right, Some(_)) => room(cx, item, col),
-                (Col::Changed, Some(glyph)) => kit::date(&cx.app.host, &text(col, glyph, None, words, extra.kinds)),
-                (_, Some(glyph)) => text(col, glyph, props.map(|p| &**p), words, extra.kinds),
+                (Col::Changed, Some(glyph)) => kit::date(&cx.app.host, &text(col, glyph, None, words, extra.labels)),
+                (_, Some(glyph)) => text(col, glyph, props.map(|p| &**p), words, extra.labels),
                 (_, None) => String::new(),
             };
             let response = ui.interact(cell, ui.scope_id().with(("cell", i, col)), Sense::click());
@@ -625,10 +636,10 @@ impl Table {
                 }
                 Col::State => {
                     let reads = Reads::of(cell);
-                    let mark = glyph.and_then(|g| mark_of(g.info.color.as_ref())).and_then(|m| look.marks.get(m));
+                    let mark = glyph.and_then(|g| Marked::of(g.info.color.as_ref()).color(look));
                     let mut rest = cell;
                     if let Some(mark) = mark {
-                        ui.painter().circle_filled(reads.pos(pos2(cell.left() + gap::S + 4.0, cell.center().y)), 4.0, *mark);
+                        ui.painter().circle_filled(reads.pos(pos2(cell.left() + gap::S + 4.0, cell.center().y)), 4.0, mark);
                         rest.min.x += gap::M;
                     }
                     if extra.stale.contains(item.name()) {
@@ -893,7 +904,7 @@ impl Glyphs {
     }
 
     /// The menus of the table: the values of a cell, and the columns.
-    pub(super) fn table_menus(&mut self, ui: &mut Ui, canvas: &Response, cx: &mut PlaceCx<'_>, words: &GlyphsWords, kinds: &LetterWords) {
+    pub(super) fn table_menus(&mut self, ui: &mut Ui, canvas: &Response, cx: &mut PlaceCx<'_>, words: &GlyphsWords) {
         if let Some((col, at)) = self.table.choice {
             let names = self.real(cx);
             let font = Arc::clone(&cx.view.doc.font);
@@ -920,10 +931,8 @@ impl Glyphs {
                     none.into_iter().chain(defs.iter().map(one)).collect()
                 }
                 _ => {
-                    let now = same(glyphs().map(|g| mark_of(g.info.color.as_ref())));
-                    let none = Choice::new(Put::Mark(None), kinds.no_mark.as_str().to_string()).checked(now == Some(None));
-                    let mark = |m: usize| Choice::new(Put::Mark(Some(m)), kinds.mark(m).to_string()).checked(now == Some(Some(m)));
-                    std::iter::once(none).chain((0..3).map(mark)).collect()
+                    let now = same(glyphs().map(|g| Marked::of(g.info.color.as_ref())));
+                    label_choices(&cx.app.labels, now, Put::Mark)
                 }
             };
             let (picked, open) = menu(ui, canvas, "table.cell", col.words(words), at, &list);

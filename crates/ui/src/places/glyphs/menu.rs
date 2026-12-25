@@ -8,13 +8,15 @@ use craft::ui::contract::overlay::Anchor;
 use craft::ui::contract::{Bind, Entry as Choice, Props as _, ShowContainer as _};
 use craft::ui::menu::{Menu, entry_rows};
 use craft::ui::runtime::commands::CommandRef;
-use craft::ui::runtime::env::{Env, WordSet as _};
+use craft::ui::runtime::env::WordSet as _;
 use egui::{Response, Ui};
 use glyphcraft_model::attach::used_glyph;
 use glyphcraft_model::{Font, Glyph, Layer, Shape};
 use serde_json::json;
 
 use super::data::{Set, Shown, width_of};
+use super::fields::same;
+use super::table::label_choices;
 use super::{Glyphs, GlyphsWords};
 use crate::app::appearance::in_window;
 use crate::app::notices::counted;
@@ -23,7 +25,7 @@ use crate::places::PlaceCx;
 use crate::places::edit::space::alike::alike;
 use crate::places::edit::space::links::Links;
 use crate::places::kit::KitWords;
-use crate::places::shared::letters::{LetterWords, mark_of};
+use crate::places::shared::labels::Marked;
 use crate::places::shared::line::Side;
 
 /// In what a letter is like another.
@@ -182,14 +184,13 @@ impl Glyphs {
 
     pub(super) fn letter_menu(&mut self, ui: &mut Ui, canvas: &Response, cx: &mut PlaceCx<'_>, words: &GlyphsWords) {
         let Some(at) = self.menu else { return };
-        let marks = Env::of(ui).words::<LetterWords>();
         let names = self.real(cx);
         let font = Arc::clone(&cx.view.doc.font);
         let glyphs: Vec<&Arc<Glyph>> = names.iter().filter_map(|n| font.glyph(n)).collect();
         let entry = |what: Do, words: &str| Choice::new(what, words.to_string());
         let one = names.len() == 1;
-        let mark = glyphs.first().map(|g| mark_of(g.info.color.as_ref()));
-        let mark = mark.filter(|m| glyphs.iter().all(|g| mark_of(g.info.color.as_ref()) == *m));
+        let marked = same(glyphs.iter().map(|g| Marked::of(g.info.color.as_ref())));
+        let labels = Arc::clone(&cx.app.labels);
         let exports = glyphs.iter().all(|g| g.export);
         let stale = names.iter().filter(|n| self.known.stale.contains(*n)).count();
         let mut open = true;
@@ -211,9 +212,7 @@ impl Glyphs {
                 first.push(Choice::separator());
                 let mut picked = rows(ui, &first);
                 let _ = Menu::submenu_row(ui, words.mark.as_str().to_string(), |ui, _| {
-                    let mut list = vec![entry(Do::Mark(None), marks.no_mark.as_str()).checked(mark == Some(None))];
-                    list.extend((0..3).map(|m| entry(Do::Mark(Some(m)), marks.mark(m)).checked(mark == Some(Some(m)))));
-                    picked = picked.or(rows(ui, &list));
+                    picked = picked.or(rows(ui, &label_choices(&labels, marked, Do::Mark)));
                 });
                 let mut middle = vec![entry(Do::Export(!exports), words.in_files.as_str()).checked(exports), Choice::separator()];
                 middle.push(entry(Do::Rename, words.rename.as_str()));

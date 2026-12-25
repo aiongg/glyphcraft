@@ -21,6 +21,7 @@ use crate::places::PlaceCx;
 use crate::places::kit::panel::{self, HeadIcon, MenuRow, Row, Section};
 use crate::places::kit::{self, Icon, Way, icon};
 use crate::places::shared::cell;
+use crate::places::shared::labels::LabelNames;
 use crate::places::shared::language_list::Row as Listed;
 use crate::places::shared::letters::LetterWords;
 use crate::places::shared::mine::{self, Shelf};
@@ -153,7 +154,7 @@ impl Glyphs {
                 self.languages(ui, cx, &words);
                 self.ready(ui, cx, &words);
                 self.states(ui, cx, &words);
-                self.labels(ui, cx, &words, &kinds);
+                self.labels(ui, cx, &words);
                 self.own_sets(ui, cx, &words);
                 self.tags_in_use(ui, cx, &words);
             },
@@ -183,7 +184,7 @@ impl Glyphs {
                 let names: Vec<Arc<str>> = self.grid.items().map(|item| Arc::clone(item.name())).collect();
                 let kinds = Env::of(ui).words::<LetterWords>();
                 // What is kept is in English.
-                let name = self.set_name(&self.show.set, words, &kinds, &Tongue::default());
+                let name = self.set_name(&self.show.set, words, &kinds, &LabelNames::default(), &Tongue::default());
                 Self::make_set_of(&names, Some(&name), GlyphsWords::english().new_set.as_str(), cx);
             }
             "set" => Self::make_set_of(&[], None, GlyphsWords::english().new_set.as_str(), cx),
@@ -334,17 +335,17 @@ impl Glyphs {
         }
     }
 
-    fn labels(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &GlyphsWords, kinds: &LetterWords) {
+    fn labels(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &GlyphsWords) {
         let facts = Rc::clone(&self.known.facts);
-        let marks = Look::of(ui).marks;
+        let (names, colors) = (LabelNames::of(ui), Look::of(ui).labels());
         let mut go = None;
         Section::new("glyphs.labels", words.labels.as_str()).show(ui, cx, |ui, _| {
             panel::list(ui, |ui| {
-                for (i, (count, colour)) in facts.marks.iter().zip(marks).enumerate() {
+                for (i, (count, colour)) in facts.marks.iter().zip(colors).enumerate() {
                     let set = Set::Mark(i);
                     let paint = |ui: &Ui, rect: Rect| dot(ui, rect, colour);
                     let quiet = Tongue::of(ui).count(*count);
-                    let row = Row::new(("label", i), kinds.mark(i)).paint(BEFORE, &paint).quiet(&quiet).on(self.shows(&set));
+                    let row = Row::new(("label", i), names.label(i)).paint(BEFORE, &paint).quiet(&quiet).on(self.shows(&set));
                     if row.show(ui).0.clicked() {
                         go = Some(set);
                     }

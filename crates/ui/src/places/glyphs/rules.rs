@@ -22,7 +22,7 @@ use crate::app::tongue::Tongue;
 use crate::dialogs::sidebar_filters::new_set_name;
 use crate::places::kit::panel::{self, Button, Choice, DialogPress, IconButton, List, Segment, Text};
 use crate::places::kit::{self, Icon, Way};
-use crate::places::shared::letters::LetterWords;
+use crate::places::shared::labels::{COLORS, LabelNames};
 use crate::places::shared::mine::{self, Shelf};
 use crate::places::tokens::part;
 use crate::places::{PlaceCx, put};
@@ -315,9 +315,6 @@ impl RuleWords {
     }
 }
 
-/// The labels by the color each is kept as: orange, red and dark green, as `glyph.setColorLabel` numbers them.
-const COLORS: [(u8, usize); 3] = [(1, 0), (0, 1), (5, 2)];
-
 /// The color a rule about labels looks for.
 fn mark_in(rule: &Rule) -> Option<u8> {
     if let RuleValue::Number(n) = rule.value { Some(n as u8) } else { None }
@@ -326,7 +323,7 @@ fn mark_in(rule: &Rule) -> Option<u8> {
 /// What the rows are drawn with.
 struct Page<'a> {
     words: &'a RuleWords,
-    kinds: &'a LetterWords,
+    labels: &'a LabelNames,
     /// The day a rule about changes begins with.
     day: &'a str,
     /// The tree takes more rules.
@@ -537,8 +534,8 @@ impl Page<'_> {
         let all = std::iter::once(None).chain(COLORS.iter().map(|(color, _)| Some(*color))).chain(other.map(Some));
         let called = |color: Option<u8>| {
             let Some(color) = color else { return self.words.nothing.as_str().to_string() };
-            let known = COLORS.iter().find(|(known, _)| *known == color);
-            known.map_or_else(|| color.to_string(), |(_, mark)| self.kinds.mark(*mark).to_string())
+            let known = COLORS.iter().position(|(known, _)| *known == color);
+            known.map_or_else(|| self.labels.color(color), |nth| self.labels.label(nth)).to_string()
         };
         let choices: Vec<Choice<Option<u8>>> = all.map(|color| Choice::new(color, called(color))).collect();
         if let Some(picked) = List::new(self.words.value.as_str(), Some(&color), &choices).show(ui, rect) {
@@ -578,7 +575,7 @@ impl Glyphs {
 
     pub(super) fn smart_dialog(&mut self, ui: &mut Ui, mut smart: Box<Smart>, cx: &mut PlaceCx<'_>, glyphs: &GlyphsWords) -> Option<Box<Smart>> {
         let words = Env::of(ui).words::<RuleWords>();
-        let kinds = Env::of(ui).words::<LetterWords>();
+        let labels = LabelNames::of(ui);
         let font = Arc::clone(&cx.view.doc.font);
         let read = smart.tree.compile().is_ok();
         if read && !smart.found.as_ref().is_some_and(|f| Arc::ptr_eq(&f.font, &font) && f.tree == smart.tree) {
@@ -590,7 +587,7 @@ impl Glyphs {
             _ => String::new(),
         };
         let day = self.known.facts.day.clone().unwrap_or_else(|| LONG_AGO.to_string());
-        let page = Page { words: &words, kinds: &kinds, day: &day, room: count(&smart.tree) < MAX_RULES };
+        let page = Page { words: &words, labels: &labels, day: &day, room: count(&smart.tree) < MAX_RULES };
         let now = &*smart;
         let (title, main) = if now.own.is_some() { (&words.change, &words.save) } else { (&words.title, &words.add_set) };
         let off = !read || now.waits || now.tree.rules.is_empty() || now.name.trim().is_empty();

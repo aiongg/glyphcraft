@@ -73,16 +73,10 @@ craft::ui::words! {
         han: "glyphcraftGlyphForm.han" = "Han";
         /// The script of what every script uses, such as figures.
         common: "glyphcraftGlyphForm.common" = "Common";
-        /// The color label, and its colors.
+        /// The color label.
         label: "glyphcraftGlyphForm.label" = "Label";
-        no_label: "glyphcraftGlyphForm.noLabel" = "No Label";
         status: "glyphcraftGlyphForm.status" = "Status";
         no_status: "glyphcraftGlyphForm.noStatus" = "No Status";
-        orange: "glyphcraftGlyphForm.orange" = "Orange";
-        red: "glyphcraftGlyphForm.red" = "Red";
-        green: "glyphcraftGlyphForm.green" = "Green";
-        blue: "glyphcraftGlyphForm.blue" = "Blue";
-        purple: "glyphcraftGlyphForm.purple" = "Purple";
         tags: "glyphcraftGlyphForm.tags" = "Tags";
         add_tag: "glyphcraftGlyphForm.addTag" = "Add Tag";
         remove_tag: "glyphcraftGlyphForm.removeTag" = "Remove Tag";

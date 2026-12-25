@@ -427,6 +427,8 @@ pub struct GlyphCraftApp {
     pub(crate) window: Option<egui::Context>,
     /// From the English of the app and the engine to what the window shows (`tongue`).
     pub tongue: Arc<tongue::Tongue>,
+    /// What the color labels of glyphs are called.
+    pub labels: Arc<crate::places::shared::labels::LabelNames>,
     /// The last notice in the language of the window, beside its English in `status`.
     pub told: Option<notices::Told>,
     /// The language whose faces the window has (`tongue`).
@@ -539,6 +541,7 @@ impl GlyphCraftApp {
             export_names: Default::default(),
             window: None,
             tongue: Default::default(),
+            labels: Default::default(),
             told: None,
             faces_for: None,
             places: None,
@@ -1516,6 +1519,7 @@ impl ShellApp for GlyphCraftApp {
     fn frame_input(&mut self) -> FrameInput {
         native_menu::poll(self);
         tongue::follow(self);
+        crate::places::shared::labels::follow(self);
         // In the window with places the paper moves under the pointer, also while a number in a pane has the keyboard.
         let root = self.root.clone().tooltips(self.tooltips.show).pointer_scoped_field_wheel(self.places.is_some());
         let mut input = FrameInput::new(root).host(Arc::clone(&self.host)).commands(self.command_input());

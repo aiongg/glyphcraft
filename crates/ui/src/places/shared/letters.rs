@@ -9,12 +9,13 @@ use std::sync::Arc;
 
 use craft::ui::runtime::env::Env;
 use egui::{Align, Align2, Layout, Pos2, Rect, Role, Sense, Ui, WidgetInfo, pos2, vec2};
-use glyphcraft_model::{ColorLabel, Font, Glyph};
+use glyphcraft_model::{Font, Glyph};
 use serde_json::{Value, json};
 
 use super::cell::{self, Cell};
 use super::doc::Doc;
 use super::ink::Ink;
+use super::labels::{LABELS, LabelNames, Marked, mark_of};
 use super::order::{Kind, Order};
 use super::store::View;
 use crate::app::tongue::Tongue;
@@ -45,10 +46,6 @@ craft::ui::words! {
         alternate: "glyphcraftLetters.alternate" = "Alternates";
         mark: "glyphcraftLetters.mark" = "Marks";
         other: "glyphcraftLetters.other" = "Others";
-        to_check: "glyphcraftLetters.toCheck" = "To check";
-        redraw: "glyphcraftLetters.redraw" = "To redraw";
-        done: "glyphcraftLetters.done" = "Done";
-        no_mark: "glyphcraftLetters.noMark" = "No mark";
         glyph_size: "glyphcraftLetters.glyphSize" = "Glyph size";
         reset_size: "glyphcraftLetters.resetSize" = "Reset Size";
     }
@@ -85,27 +82,6 @@ impl LetterWords {
         let mut out = vec![(title.as_str().to_string(), found.letters)];
         out.extend(more.into_iter().filter(|(_, list)| !list.is_empty()));
         out
-    }
-
-    pub fn mark(&self, mark: usize) -> &str {
-        match mark {
-            0 => self.to_check.as_str(),
-            1 => self.redraw.as_str(),
-            _ => self.done.as_str(),
-        }
-    }
-}
-
-/// The colour labels the three marks are kept as, in the order of [`Look::marks`]: what `glyph.setColorLabel` takes.
-pub const MARK_LABELS: [&str; 3] = ["orange", "red", "darkGreen"];
-
-/// Which of the three marks a glyph's colour label reads as.
-pub fn mark_of(label: Option<&ColorLabel>) -> Option<usize> {
-    match label? {
-        ColorLabel::Index(0) => Some(1),
-        ColorLabel::Index(1..=3) => Some(0),
-        ColorLabel::Index(4 | 5) => Some(2),
-        _ => None,
     }
 }
 
@@ -168,6 +144,7 @@ struct Laid {
     em: u64,
     /// The language the titles are in ([`Tongue::generation`]).
     tongue: Option<u64>,
+    labels: Arc<LabelNames>,
 }
 
 /// Whether every letter of `new` takes the room it took in `old`: `wide` says of an advance at the master the rows are
@@ -244,9 +221,10 @@ impl Letters {
         self.twice &= first.is_none();
         ui.allocate_space(vec2(width, gap::M + 30.0 + gap::S));
         let line = ui.allocate_space(vec2(width, part::field())).1.shrink2(vec2(part::SIDE, 0.0));
-        self.sets(ui, line, view, &words);
+        let labels = LabelNames::of(ui);
+        self.sets(ui, line, view, &words, &labels);
         ui.add_space(gap::S);
-        self.lay_out(view, width, &words, caption.is_some(), Tongue::of(ui).generation());
+        self.lay_out(view, width, &words, labels, caption.is_some(), Tongue::of(ui).generation());
         if self.held.as_ref() != Some(held) {
             self.held = Some(Arc::clone(held));
             self.reveal.get_or_insert_with(|| Arc::clone(held));
@@ -398,12 +376,12 @@ impl Letters {
         (tall + if captions { CAPTION } else { 0.0 } + 2.0, tall)
     }
 
-    fn sets(&mut self, ui: &mut Ui, field: Rect, view: &View, words: &LetterWords) {
+    fn sets(&mut self, ui: &mut Ui, field: Rect, view: &View, words: &LetterWords, labels: &LabelNames) {
         let order = &view.doc.order;
         let t = Tongue::of(ui);
         let mut choices = vec![Choice::new(Set::All, words.all.as_str())];
         choices.extend(order.sections.iter().map(|(kind, range)| Choice::new(Set::Kind(*kind), words.kind(*kind)).note(t.count(range.len()))));
-        choices.extend((0..MARK_LABELS.len()).map(|m| Choice::new(Set::Mark(m), words.mark(m))));
+        choices.extend((0..LABELS).map(|m| Choice::new(Set::Mark(m), labels.label(m))));
         if let Some(set) = List::new(words.sets.as_str(), Some(&self.set), &choices).show(ui, field) {
             self.set = set;
             self.reveal = self.held.clone();
@@ -411,7 +389,7 @@ impl Letters {
     }
 
     /// The letters shown, by section.
-    fn shown(&self, view: &View, words: &LetterWords) -> Vec<(String, Vec<usize>)> {
+    fn shown(&self, view: &View, words: &LetterWords, labels: &LabelNames) -> Vec<(String, Vec<usize>)> {
         let order: &Order = &view.doc.order;
         if !self.find.trim().is_empty() {
             return words.finds(&view.doc, &self.find, FOUND);
@@ -424,14 +402,14 @@ impl Letters {
             Set::Mark(mark) => {
                 let has = |name: &str| view.doc.font.glyph(name).is_some_and(|g| mark_of(g.info.color.as_ref()) == Some(mark));
                 let list: Vec<usize> = order.entries.iter().enumerate().filter(|(_, e)| has(&e.name)).map(|(i, _)| i).collect();
-                let title = if list.is_empty() { words.empty.as_str() } else { words.mark(mark) };
+                let title = if list.is_empty() { words.empty.as_str() } else { labels.label(mark) };
                 vec![(title.to_string(), list)]
             }
         }
     }
 
     /// `tongue`: the language of `words`.
-    fn lay_out(&mut self, view: &View, width: f32, words: &LetterWords, captions: bool, tongue: Option<u64>) {
+    fn lay_out(&mut self, view: &View, width: f32, words: &LetterWords, labels: Arc<LabelNames>, captions: bool, tongue: Option<u64>) {
         let marked = matches!(self.set, Set::Mark(_));
         // The advance as drawn at the weight the font starts from: reading it costs no outline, and the rows stay
         // where they are when the weight changes.
@@ -447,6 +425,7 @@ impl Letters {
             start: start.clone(),
             em: view.em().to_bits(),
             tongue,
+            labels: Arc::clone(&labels),
         };
         let (scale, past) = self.measure;
         let as_wide = self.of.as_ref().is_some_and(|(font, _)| same_room(font, &view.doc.font, start.as_deref(), |w| w as f32 * scale > past));
@@ -476,7 +455,7 @@ impl Letters {
         };
         let (step, _) = self.step(captions);
         let mut y = 2.0;
-        for (title, list) in self.shown(view, words) {
+        for (title, list) in self.shown(view, words, &labels) {
             self.rows.push(Row::Head { y, title });
             y += HEAD;
             let mut cells: Vec<Place> = Vec::new();
@@ -575,7 +554,7 @@ impl Letters {
                             let base = if tall == letter { letter * 0.7 } else { letter * 1.1 };
                             let at = Cell { room, base: rect.top() + base, scale };
                             cell::letter(ui.painter(), look, view, ink, &entry.name, at, look.ink);
-                            let mark = view.doc.font.glyph(&entry.name).and_then(|g| mark_of(g.info.color.as_ref())).and_then(|m| look.marks.get(m));
+                            let mark = view.doc.font.glyph(&entry.name).and_then(|g| Marked::of(g.info.color.as_ref()).color(look));
                             if let Some(caption) = caption {
                                 let words = caption(view, &entry.name);
                                 let shift = if mark.is_some() { 5.0 } else { 0.0 };
@@ -583,10 +562,10 @@ impl Letters {
                                 let text =
                                     say(ui, own.pos(at), Align2::CENTER_CENTER, &words, font(size::CAPTION), if on { look.hold } else { look.quiet });
                                 if let Some(mark) = mark {
-                                    ui.painter().circle_filled(own.pos(pos2(own.rect(text).left() - 7.0, at.y)), 3.0, *mark);
+                                    ui.painter().circle_filled(own.pos(pos2(own.rect(text).left() - 7.0, at.y)), 3.0, mark);
                                 }
                             } else if let Some(mark) = mark {
-                                ui.painter().circle_filled(own.pos(pos2(rect.right() - 8.0, rect.top() + 8.0)), 3.0, *mark);
+                                ui.painter().circle_filled(own.pos(pos2(rect.right() - 8.0, rect.top() + 8.0)), 3.0, mark);
                             }
                             if response.clicked() {
                                 picked = Some(Arc::clone(&entry.name));

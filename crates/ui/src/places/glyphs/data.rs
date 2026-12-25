@@ -30,9 +30,10 @@ use crate::app::tongue::Tongue;
 use crate::places::PlaceCx;
 use crate::places::kit;
 use crate::places::shared::doc::Doc;
+use crate::places::shared::labels::{LABELS, mark_of};
 use crate::places::shared::language_list::{key_of, plain_id};
 use crate::places::shared::languages::MAX_FOLLOWED;
-use crate::places::shared::letters::{LetterWords, mark_of};
+use crate::places::shared::letters::LetterWords;
 use crate::places::shared::mine::Shelf;
 use crate::places::shared::order::{Kind, Order, blank, separator};
 use crate::places::shared::ready_sets::{Ready, ReadySet};
@@ -261,7 +262,8 @@ impl Section {
 /// How many letters are in which state.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Facts {
-    pub marks: [usize; 3],
+    /// By label, in their order.
+    pub marks: [usize; LABELS],
     pub noted: usize,
     pub off: usize,
     /// Glyphs with no outline and no component in any drawing, the blanks left out.
@@ -1234,7 +1236,7 @@ impl Known {
                 let title = if lacks.is_empty() { words.nothing_missing.as_str() } else { words.missing_group.as_str() };
                 vec![Section::new(title, lacks)]
             }
-            Set::Mark(mark) => one(kinds.mark(*mark), has(&|g| mark_of(g.info.color.as_ref()) == Some(*mark))),
+            Set::Mark(mark) => one(cx.app.labels.label(*mark), has(&|g| mark_of(g.info.color.as_ref()) == Some(*mark))),
             Set::Noted => one(words.noted.as_str(), has(&|g| !g.info.note.trim().is_empty())),
             Set::Off => one(words.off.as_str(), has(&|g| !g.export)),
             Set::Empty => one(words.empty.as_str(), has(&is_empty)),
