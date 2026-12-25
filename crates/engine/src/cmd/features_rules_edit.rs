@@ -15,6 +15,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ops::Range;
 use std::sync::Arc;
 
+use glyphcraft_compile::automatic::AutomaticCode;
 use glyphcraft_features::rules::edit::{self, Beside, Change, Edited, Parts, Target};
 use glyphcraft_features::rules::holds::Exceptions;
 use glyphcraft_features::rules::{self, EntryRules, MAX_MAKER, MAX_RULES, Rule, RuleKind};
@@ -23,10 +24,10 @@ use glyphcraft_model::{Features, Font, Snippet};
 use serde_json::{Value, json};
 
 use super::features::{entry_count, group, group_mut, kind_name, name_problem, snippet_mut};
-use super::features_check::check_context;
+use super::features_check::{CheckContext, check_context};
 use super::features_compile::{entry_json, positions, snippet_of};
 use super::features_rules::{MAX_PAGE, MAX_SET_GLYPHS, NOT_A_RULE, generated, with_sets};
-use super::features_targets::{CheckTarget, check_edit};
+use super::features_targets::{CheckTarget, Cuts, TargetCheck, check_edit, check_targets, writes_anew};
 use super::*;
 use crate::params::Params;
 use crate::{Result, Session};
@@ -219,35 +220,60 @@ fn turned_on(features: &Features, entries: &[EntryRef]) -> Features {
     out
 }
 
+/// Whether `d` is in a rule that `edits` names.
+fn in_rule(edits: &[EditedEntry], d: &EntryDiagnostic) -> bool {
+    edits.iter().any(|(entry, rule)| match (&d.place, rule) {
+        (Some(place), Some(rule)) => place.entry == *entry && place.range.start < rule.end && place.range.end >= rule.start,
+        _ => false,
+    })
+}
+
+/// What `check` finds in `next`, an edit of the entries `stored`, and why that refuses it, if it does.
+fn judge(
+    stored: &Features,
+    next: &Features,
+    edits: &[EditedEntry],
+    says: &str,
+    mut check: impl FnMut(&Features) -> Result<TargetCheck>,
+) -> Result<(TargetCheck, Option<String>)> {
+    let found = check(next)?;
+    let errors = || found.found.iter().map(|f| &f.found).filter(|d| d.diagnostic.is_error());
+    let mut why = errors().find(|d| in_rule(edits, d)).map(|d| refusal(next, says, d, true));
+    if why.is_none()
+        && let Some(d) = errors().next()
+    {
+        // One error can hide others, so what else is wrong with broken code says nothing of the edit.
+        let broken = check(stored)?.found.iter().any(|f| f.found.diagnostic.is_error());
+        why = (!broken).then(|| refusal(next, says, d, false));
+    }
+    Ok((found, why))
+}
+
 /// Compiles `next` and refuses it when the edited rule has an error, or anything else has and the
-/// stored code compiles, automatic entries aside ([`check_edit`]); `says` is what the message starts with. The warnings about the edited rule come back.
+/// stored code compiles; `says` is what the message starts with. The warnings about the edited rule come back.
+///
+/// An edit that compiles beside the automatic code as it is kept or stored is taken ([`check_edit`]), and nothing writes
+/// that code. What would refuse one may come from automatic code of an earlier state of the font, so the code as an export
+/// builds it, its automatic entries written anew, has the last word ([`check_targets`]).
 pub(super) fn accept(s: &Session, p: &Params, next: &Features, edits: &[EditedEntry], says: &str) -> Result<Vec<String>> {
     let font = s.font()?;
     let cx = check_context(s)?;
     let mut entries: Vec<EntryRef> = edits.iter().map(|(entry, _)| *entry).collect();
     entries.dedup();
     let builds = builds(font, next, &entries)?;
-    let in_rule = |d: &EntryDiagnostic| {
-        edits.iter().any(|(entry, rule)| match (&d.place, rule) {
-            (Some(place), Some(rule)) => place.entry == *entry && place.range.start < rule.end && place.range.end >= rule.start,
-            _ => false,
-        })
-    };
-    let compiled = turned_on(next, &entries);
-    let found = check_edit(font, &compiled, &cx, &builds)?.found;
-    let errors = || found.iter().map(|f| &f.found).filter(|d| d.diagnostic.is_error());
-    if let Some(d) = errors().find(|d| in_rule(d)) {
-        return Err(p.bad(refusal(&compiled, says, d, true)));
+    let (stored, compiled) = (turned_on(&font.features, &entries), turned_on(next, &entries));
+    let mut cuts = Cuts::new();
+    let (mut found, mut why) = judge(&stored, &compiled, edits, says, |features| check_edit(font, features, &cx, &builds, &mut cuts))?;
+    if why.is_some() && writes_anew(font, &compiled, &builds) {
+        // A store of its own: the code written here is of an edit the font may not take.
+        let anew = CheckContext { automatic: AutomaticCode::default(), ..cx.clone() };
+        (found, why) = judge(&stored, &compiled, edits, says, |features| check_targets(font, features, &anew, builds.clone()))?;
     }
-    if let Some(d) = errors().next() {
-        let before = check_edit(font, &turned_on(&font.features, &entries), &cx, &builds)?.found;
-        // One error can hide others, so what else is wrong with broken code says nothing of the edit.
-        if !before.iter().any(|f| f.found.diagnostic.is_error()) {
-            return Err(p.bad(refusal(&compiled, says, d, false)));
-        }
+    if let Some(why) = why {
+        return Err(p.bad(why));
     }
     let mut warnings: Vec<String> = Vec::new();
-    for d in found.iter().map(|f| &f.found).filter(|d| !d.diagnostic.is_error() && in_rule(d)) {
+    for d in found.found.iter().map(|f| &f.found).filter(|d| !d.diagnostic.is_error() && in_rule(edits, d)) {
         if !warnings.iter().any(|w| w == d.message()) {
             warnings.push(d.message().to_string());
         }
