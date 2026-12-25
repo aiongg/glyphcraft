@@ -670,6 +670,22 @@ fn an_own_set_moves_between_the_font_and_the_computer_and_undo_loses_nothing() {
     assert_eq!((kept(&t, "glyphs.sets"), on_computer(&t)), (in_font, vec!["Rounds".to_string()]), "the computer keeps its own");
 }
 
+/// A script can take the computer's copy away while the window still has it as one that stands back.
+#[test]
+fn a_set_taken_out_of_the_font_is_on_the_computer_also_when_its_copy_there_went() {
+    let mut t = glyphs();
+    let set = |folder: Value| json!({"name": "Rounds", "glyphs": ["o"], "folder": folder});
+    t.ok("engine.execute", json!({"command": "fontView.addListFilter", "params": {"name": "Rounds", "glyphs": ["o"]}}));
+    t.ok("engine.execute", json!({"command": "fontView.addListFilter", "params": set(json!("fontFilters"))}));
+    t.frames(3);
+    t.ok("engine.execute", json!({"command": "fontView.removeFilter", "params": {"filter": ["filters", "Rounds"]}}));
+    t.frames(3);
+    assert!(on_computer(&t).is_empty());
+    press_row(&mut t, "Rounds");
+    row_menu(&mut t, "Rounds", "Take out of this font");
+    assert_eq!((kept(&t, "glyphs.sets"), on_computer(&t)), (Value::Null, vec!["Rounds".to_string()]));
+}
+
 /// Every letter with whether something is in it, by its name.
 fn letters(t: &TestApp) -> std::collections::BTreeMap<String, bool> {
     let filled = |g: &glyphcraft_model::Glyph| g.layers.iter().any(|l| !l.shapes.is_empty());
