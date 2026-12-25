@@ -24,7 +24,7 @@ use glyphcraft_fontinfo::names::names_of;
 use glyphcraft_interp::Designspace;
 use glyphcraft_model::axes::{design_value, whole};
 use glyphcraft_model::plist::{Dict, Num, Str, Value as Plist};
-use glyphcraft_model::{Family, Font, Param, Shape, fc_keys};
+use glyphcraft_model::{Family, Font, Layer, Param, Shape, fc_keys};
 
 use crate::Result;
 
@@ -455,6 +455,21 @@ fn edit_shape(shape: &mut Shape, edit: TagEdit) {
     }
 }
 
+/// The curves and component locations of `layer` and its background.
+pub(super) fn edit_layer(layer: &mut Layer, edit: TagEdit) {
+    let tag = edit.tag();
+    for shape in layer.shapes.iter_mut().filter(|s| shape_names(s, tag)) {
+        edit_shape(shape, edit);
+    }
+    if layer.info.background.as_ref().is_some_and(|b| b.shapes.iter().any(|s| shape_names(s, tag)))
+        && let Some(b) = &mut layer.info.background
+    {
+        for shape in b.shapes.iter_mut().filter(|s| shape_names(s, tag)) {
+            edit_shape(shape, edit);
+        }
+    }
+}
+
 /// The curves and component locations in every layer and background. Glyphs that name the axis
 /// nowhere stay shared.
 pub(super) fn edit_glyphs(font: &mut Font, edit: TagEdit) {
@@ -467,16 +482,7 @@ pub(super) fn edit_glyphs(font: &mut Font, edit: TagEdit) {
         }
         let Some(mut g) = font.glyphs.get_mut_at(gi) else { continue };
         for l in &mut g.layers {
-            for shape in l.shapes.iter_mut().filter(|s| shape_names(s, tag)) {
-                edit_shape(shape, edit);
-            }
-            if l.info.background.as_ref().is_some_and(|b| named(&b.shapes))
-                && let Some(b) = &mut l.info.background
-            {
-                for shape in b.shapes.iter_mut().filter(|s| shape_names(s, tag)) {
-                    edit_shape(shape, edit);
-                }
-            }
+            edit_layer(l, edit);
         }
     }
 }

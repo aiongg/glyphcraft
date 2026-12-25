@@ -47,6 +47,8 @@ craft::ui::words! {
         scaled: template "glyphcraftFromFont.scaled" = "Scaled from {n} units per em";
         /// The masters of the open font the other one has none for, and the master of the other font they get.
         drawn_as: template "glyphcraftFromFont.drawnAs" = "Drawn as {from}: {masters}";
+        /// At a glyph that was left out and comes all the same: `glyph` is made of it.
+        needed: template "glyphcraftFromFont.needed" = "{name}: needed by {glyph}";
     }
 }
 
@@ -141,7 +143,11 @@ impl Offer {
             let first = glyphs.len();
             let entries = order.entries.get(places.clone()).unwrap_or_default();
             glyphs.extend(entries.iter().filter(|entry| lacks.contains(&*entry.name)).map(|entry| {
-                let shapes = font.glyph(&entry.name).and_then(|glyph| glyph.layer(&start)).map(|layer| layer.shapes.as_slice()).unwrap_or_default();
+                let shapes = font
+                    .glyph(&entry.name)
+                    .and_then(|glyph| glyph.layer(&start).or_else(|| glyph.layers.first()))
+                    .map(|layer| layer.shapes.as_slice())
+                    .unwrap_or_default();
                 let built = !shapes.is_empty() && shapes.iter().all(|shape| matches!(shape, Shape::Component(_)));
                 Offered { name: Arc::clone(&entry.name), built, empty: shapes.is_empty() }
             }));
@@ -158,11 +164,20 @@ impl Offer {
         Offer { font: Arc::clone(font), file, data, scaled, masters, start, drawn_as, glyphs, kinds }
     }
 
-    /// What comes into the font when `chosen` are added: those, and the components of them that it lacks.
-    fn coming<'n>(&self, into: &Font, chosen: impl Iterator<Item = &'n str>) -> HashSet<String> {
+    /// What comes into the font when `chosen` are added.
+    fn coming<'n>(&self, into: &Font, chosen: impl Iterator<Item = &'n str>) -> Coming {
         let plan = Matched::of(into, &self.font).plan(&self.data, chosen, Parts::Missing, None, false);
-        plan.letters.into_iter().chain(plan.along).collect()
+        Coming { names: plan.letters.into_iter().chain(plan.along).collect(), needed_by: plan.needed_by }
     }
+}
+
+/// What comes into the font.
+#[derive(Default)]
+struct Coming {
+    /// The glyphs that were chosen, and the parts of them that the font lacks.
+    names: HashSet<String>,
+    /// For each of those parts a glyph that is made of it.
+    needed_by: HashMap<String, String>,
 }
 
 type Job = Running<Result<Offer, String>>;
@@ -180,8 +195,8 @@ pub(super) struct Giving {
     offer: Option<(Asked, Result<Offer, String>)>,
     /// The glyphs one left out.
     without: HashSet<Arc<str>>,
-    /// The names of what comes ([`Offer::coming`]); `None` when what is left out changed.
-    coming: Option<Rc<HashSet<String>>>,
+    /// What comes ([`Offer::coming`]); `None` when what is left out changed.
+    coming: Option<Rc<Coming>>,
     /// The glyphs as they were drawn for the preview, at the master `drawn_at`.
     drawn: HashMap<Arc<str>, Rc<Drawn>>,
     drawn_at: String,
@@ -198,6 +213,9 @@ impl Giving {
 
     pub(super) fn refused(&mut self, why: &str) {
         (self.refused, self.waits) = (Some(why.to_string()), false);
+        // A file may have other glyphs by now.
+        self.turn = self.turn.wrapping_add(1);
+        self.coming = None;
     }
 
     fn choose(&mut self, from: Giver) {
@@ -271,7 +289,7 @@ impl Giving {
     }
 
     /// Works out what comes, once per change of what is left out or of a font.
-    fn count(&mut self) -> Rc<HashSet<String>> {
+    fn count(&mut self) -> Rc<Coming> {
         if let Some(coming) = &self.coming {
             return Rc::clone(coming);
         }
@@ -368,12 +386,12 @@ impl Glyphs {
             giving.drawn.clear();
             giving.drawn_at.clone_from(&master);
         }
-        let comes = |glyph: &&Offered| coming.contains(&*glyph.name);
+        let comes = |glyph: &&Offered| coming.names.contains(&*glyph.name);
         let those = || offer.into_iter().flat_map(|offer| &offer.glyphs).filter(comes);
         let built = fill(words.from_components.as_str(), "count", &t.count(those().filter(|glyph| glyph.built).count()));
         let empty = fill(words.empty.as_str(), "count", &t.count(those().filter(|glyph| glyph.empty).count()));
-        let main = counted(&t, &words.add, coming.len());
-        let off = coming.is_empty() || !fresh || giving.waits;
+        let main = counted(&t, &words.add, coming.names.len());
+        let off = coming.names.is_empty() || !fresh || giving.waits;
         // Why the engine refused, or why the file cannot be read.
         let unread = || shown.and_then(|(_, offer)| offer.as_ref().err()).filter(|why| fresh && !why.is_empty());
         let why = giving.refused.as_ref().or_else(unread).cloned();
@@ -393,8 +411,8 @@ impl Glyphs {
                 done.from = panel::segments(ui, rect, Some(Source::Font), &segments);
                 let rect = panel::row(ui, own.font.as_str());
                 done.pick = List::new(own.font.as_str(), now.as_ref(), &choices).show(ui, rect);
-                done.kind = kinds(ui, offer, without, &words, &kind_words);
-                done.glyph = preview(ui, offer, &coming, &master, (ink, &mut *drawn), nothing);
+                done.kind = kinds(ui, offer, (&*coming, without), &words, &kind_words);
+                done.glyph = preview(ui, offer, (&*coming, without), &master, (ink, &mut *drawn), (&*own, nothing));
                 counts(ui, &built, &empty);
                 if !notes.is_empty() {
                     let line = ui.allocate_space(vec2(ui.available_width(), size::line(18.0))).1;
@@ -448,11 +466,13 @@ impl Giving {
         let names: Vec<&str> = offer.font.glyphs.iter().map(|glyph| glyph.name.as_str()).filter(|name| chosen.contains(name)).collect();
         let mut params = Map::new();
         match &of.from {
-            Giver::Open(id) => _ = params.insert("document".into(), json!(doc_ref::of(*id))),
+            Giver::Open(id) => _ = params.insert("sourceDocument".into(), json!(doc_ref::of(*id))),
             Giver::File(path) => _ = params.insert("path".into(), json!(path.to_string_lossy())),
         }
         params.insert("glyphs".into(), json!(names));
         params.insert("parts".into(), json!("missing"));
+        // The file may have changed since it was read, and so may what goes together.
+        params.insert("onExisting".into(), json!("keep"));
         if let Some(file) = &offer.file {
             cx.old_window().session.lend_font(file);
         }
@@ -461,9 +481,16 @@ impl Giving {
     }
 }
 
-/// The kinds of glyphs the font lacks, each with how many. A dash stands before one of which some are left out. Gives the
-/// place of the one pressed, and whether its glyphs are to be left out.
-fn kinds(ui: &mut Ui, offer: Option<&Offer>, without: &HashSet<Arc<str>>, words: &AddWords, called: &LetterWords) -> Option<(usize, bool)> {
+/// The kinds of glyphs the font lacks, each with how many. A dash stands before one of which some do not come. Gives the
+/// place of the one pressed, and whether its glyphs are to be left out: they are taken in again when one of them is `without`,
+/// also where all of them come because others need them.
+fn kinds(
+    ui: &mut Ui,
+    offer: Option<&Offer>,
+    (coming, without): (&Coming, &HashSet<Arc<str>>),
+    words: &AddWords,
+    called: &LetterWords,
+) -> Option<(usize, bool)> {
     let mut pressed = None;
     let t = Tongue::of(ui);
     let high = ROWS * part::row();
@@ -473,7 +500,7 @@ fn kinds(ui: &mut Ui, offer: Option<&Offer>, without: &HashSet<Arc<str>>, words:
         panel::long_list(ui, ("add", Source::Font as u8), high, all.len(), |ui, nth| {
             let Some((kind, places)) = all.get(nth) else { return };
             let glyphs = offer.and_then(|offer| offer.glyphs.get(places.clone())).unwrap_or_default();
-            let out = glyphs.iter().filter(|glyph| without.contains(&glyph.name)).count();
+            let out = glyphs.iter().filter(|glyph| !coming.names.contains(&*glyph.name)).count();
             let on = match out {
                 0 => Some(true),
                 out if out == glyphs.len() => Some(false),
@@ -482,7 +509,7 @@ fn kinds(ui: &mut Ui, offer: Option<&Offer>, without: &HashSet<Arc<str>>, words:
             let quiet = fill(words.lacks.as_str(), "count", &t.count(glyphs.len()));
             let (_, turn) = Row::new(("add", called.kind(*kind)), called.kind(*kind)).plain().check(on).quiet(&quiet).show(ui);
             if matches!(turn, Some(RowTurn::Press(_) | RowTurn::Open | RowTurn::Check(_))) {
-                pressed = Some((nth, on == Some(true)));
+                pressed = Some((nth, on == Some(true) && !glyphs.iter().any(|glyph| without.contains(&glyph.name))));
             }
         });
     });
@@ -494,17 +521,17 @@ fn kinds(ui: &mut Ui, offer: Option<&Offer>, without: &HashSet<Arc<str>>, words:
 fn preview(
     ui: &mut Ui,
     offer: Option<&Offer>,
-    coming: &HashSet<String>,
+    (coming, without): (&Coming, &HashSet<Arc<str>>),
     master: &str,
     (ink, drawn): (&Ink, &mut HashMap<Arc<str>, Rc<Drawn>>),
-    nothing: &str,
+    (words, nothing): (&FromFontWords, &str),
 ) -> Option<(usize, bool)> {
     let look = Look::of(ui);
     let mut pressed = None;
     let glyphs = offer.map(|offer| offer.glyphs.as_slice()).unwrap_or_default();
     cells(ui, glyphs.len(), nothing, |ui, rect, nth| {
         let (Some(offer), Some(glyph)) = (offer, glyphs.get(nth)) else { return };
-        let on = coming.contains(&*glyph.name);
+        let on = coming.names.contains(&*glyph.name);
         let response = press_on(ui, rect, ui.scope_id().with(("offered", &glyph.name)), &glyph.name, true, on);
         if response.hovered() {
             ui.painter().rect_filled(rect, look.radius_chip, look.hover);
@@ -527,8 +554,11 @@ fn preview(
             }
             None => name_in(ui, rect, &glyph.name, colour),
         }
-        if response.on_hover_text(&*glyph.name).clicked() {
-            pressed = Some((nth, on));
+        // One that was left out and is needed is taken in again by a press.
+        let needed = coming.needed_by.get(&*glyph.name).filter(|_| without.contains(&glyph.name));
+        let tip = needed.map_or_else(|| glyph.name.to_string(), |by| words.needed.fill(&[("name", &*glyph.name), ("glyph", by.as_str())]));
+        if response.on_hover_text(tip).clicked() {
+            pressed = Some((nth, on && needed.is_none()));
         }
     });
     pressed

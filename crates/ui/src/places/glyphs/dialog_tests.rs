@@ -2,6 +2,7 @@
 #![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
 
 use craft::ui::runtime::commands::CommandRef;
+use glyphcraft_model::{Component, Shape};
 use glyphcraft_window::tabs::TabAct;
 use serde_json::{Value, json};
 
@@ -112,6 +113,34 @@ fn from_font_adds_the_drawn_glyphs_of_another_open_font_and_of_a_file() {
     until_reads(&mut t, "Add 2 Glyphs");
     press(&mut t, "Add 2 Glyphs");
     assert_eq!((has(&t, "h"), has(&t, "H"), steps(&t)), (true, true, before + 2));
+}
+
+/// H is made of o here, so o comes also while it is left out.
+#[test]
+fn a_kind_that_was_left_out_and_is_needed_is_taken_in_again() {
+    let mut t = glyphs();
+    let session = &mut t.app.session;
+    session
+        .edit("H from o", |font| {
+            for layer in &mut font.glyph_mut("H")?.layers {
+                layer.shapes = vec![Shape::Component(Component::new("o", 0.0, 0.0))];
+            }
+            Ok(())
+        })
+        .unwrap();
+    open_beside(&mut t);
+    for name in ["H", "o"] {
+        t.ok("engine.execute", json!({"command": "glyph.removeGlyph", "params": {"glyphs": [name]}}));
+    }
+    t.frames(4);
+    go(&mut t, json!({"place": "glyphs", "add": "font"}));
+    until_reads(&mut t, "Add 2 Glyphs");
+    press(&mut t, "Lowercase");
+    assert!(reads(&t, "Add 2 Glyphs"), "H needs it");
+    press(&mut t, "Lowercase");
+    press(&mut t, "Uppercase");
+    press(&mut t, "Add 1 Glyph");
+    assert_eq!((has(&t, "o"), has(&t, "H")), (true, false));
 }
 
 #[test]

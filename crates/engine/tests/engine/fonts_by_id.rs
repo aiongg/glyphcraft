@@ -281,6 +281,7 @@ fn cases() -> Vec<Case> {
         case("compareFonts.useRight", "left.document", |f, _| use_side(f, "Own"), as_it_is),
         case("compareFonts.useRight", "right.document", |f, _| use_side("Own", f), as_it_is),
         case("file.exportAll", "documents[]", |f, out| json!({"documents": [f], "destination": out, "timestamp": 0}), as_it_is),
+        case("document.takeFrom", "sourceDocument", |f, _| json!({"sourceDocument": f, "glyphs": ["A"]}), as_it_is),
         case("file.exportCheck", "document", |f, _| json!({ "document": f }), with_own_glyphs),
         case("file.exportSettings", "document", |f, _| json!({ "document": f }), exported),
         case(
