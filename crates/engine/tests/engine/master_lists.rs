@@ -499,8 +499,10 @@ fn a_change_of_format_keeps_what_each_master_exports() {
     assert_eq!(first[1], Lists { pages: vec![2], selection: vec![7], names: vec!["300 Font".into(), "301 Bold".into()] });
     let mut s = Session::new();
     s.add_document(font, None).unwrap();
-    for file in ["A.designspace", "B.glyphs", "C.designspace"] {
+    // A folder each: the UFOs of the two designspaces have the same names, and a save replaces none it did not read.
+    for file in ["a/A.designspace", "b/B.glyphs", "c/C.designspace"] {
         let path = dir.join(file);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         run(&mut s, "file.saveAs", json!({"path": path}));
         assert_eq!(lists(s.font().unwrap()), first, "saved as {file}");
         s = Session::new();
