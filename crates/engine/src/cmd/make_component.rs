@@ -25,7 +25,7 @@ use glyphcraft_components::default_anchors::{default_anchor_names, font_anchors}
 use glyphcraft_components::first_places::{given_empty, moves_placed_parts};
 use glyphcraft_components::own_names::OwnNames;
 use glyphcraft_components::propagate::{BaseRead, base_read};
-use glyphcraft_geom::{Affine, Rect, Shape as _, round_to_grid};
+use glyphcraft_geom::{Affine, Point, Rect, Shape as _, round_to_grid};
 use glyphcraft_hinting::Renumbered;
 use glyphcraft_interp::labels::layer_title;
 use glyphcraft_model::glyphdata::GlyphData;
@@ -53,7 +53,7 @@ const MAX_EQUAL_WORK: usize = 200_000_000;
 /// Work units the layers may take to be compared with what they were ([`look`]).
 const MAX_LOOK_WORK: usize = 1_000_000_000;
 /// How exactly a distance is measured, on the safe side.
-const MEASURED: f64 = 1e-3;
+pub(super) const MEASURED: f64 = 1e-3;
 /// Most letters named in one warning.
 const MAX_NAMED: usize = 8;
 
@@ -130,16 +130,20 @@ fn accent_of(font: &Font, data: &GlyphData, glyph: &Glyph, layer: &Layer, picked
     }
     let own = extent(font, glyph, layer, |i| picked.contains(&i))?;
     let rest = extent(font, glyph, layer, |i| !picked.contains(&i))?;
-    let middle = own.center();
     let names = default_anchor_names(font, data, &accent);
     let side = names.iter().find_map(|n| n.strip_prefix('_'))?;
-    let beside = match side {
-        "top" => middle.y > rest.y1,
-        "bottom" | "ogonek" => middle.y < rest.y0,
-        "topright" | "topleft" => middle.y > rest.y1 || middle.x > rest.x1 || middle.x < rest.x0,
-        _ => false,
-    };
-    beside.then_some(accent)
+    (is_beside(side, own.center(), rest) == Some(true)).then_some(accent)
+}
+
+/// Whether the middle of a drawing lies on the side `side` of the box `rest`, by the name of the anchor there. `None` for a side that
+/// does not lie beside the letter.
+pub(super) fn is_beside(side: &str, middle: Point, rest: Rect) -> Option<bool> {
+    match side {
+        "top" => Some(middle.y > rest.y1),
+        "bottom" | "ogonek" => Some(middle.y < rest.y0),
+        "topright" | "topleft" => Some(middle.y > rest.y1 || middle.x > rest.x1 || middle.x < rest.x0),
+        _ => None,
+    }
 }
 
 /// The box of the shapes of `layer` that `keep` names; `None` where they draw nothing.
@@ -196,7 +200,7 @@ fn all_plain(take: &[&Layer], picked: &BTreeSet<usize>) -> bool {
     picked.iter().all(|&at| is_plain(take, &hung, at))
 }
 
-fn is_locked(layer: &Layer, at: usize) -> bool {
+pub(super) fn is_locked(layer: &Layer, at: usize) -> bool {
     matches!(layer.shapes.get(at), Some(Shape::Path(path)) if path.info.locked || path.nodes.iter().any(|n| n.locked))
 }
 

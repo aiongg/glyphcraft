@@ -26,14 +26,15 @@ pub fn specs() -> Vec<CommandSpec> {
     )]
 }
 
-/// Which glyphs give up another shape.
-enum Replace {
+/// Which glyphs give up what is at the place: the parameter `replace`.
+pub(super) enum Replace {
     All(bool),
     These(HashSet<String>),
 }
 
 impl Replace {
-    fn parse(p: &Params, glyphs: &[String]) -> Result<Replace> {
+    /// `glyphs` are the glyphs the command names.
+    pub fn parse(p: &Params, glyphs: &[String]) -> Result<Replace> {
         match p.get("replace") {
             None => Ok(Replace::All(false)),
             Some(Value::Bool(all)) => Ok(Replace::All(*all)),
@@ -48,7 +49,7 @@ impl Replace {
         }
     }
 
-    fn takes(&self, glyph: &str) -> bool {
+    pub fn takes(&self, glyph: &str) -> bool {
         match self {
             Replace::All(all) => *all,
             Replace::These(names) => names.contains(glyph),

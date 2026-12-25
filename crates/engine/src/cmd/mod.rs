@@ -157,6 +157,7 @@ mod loss_report;
 mod mark_decision;
 mod mark_giving;
 mod mark_places;
+mod mark_replace;
 mod master_refs;
 mod master_set;
 pub mod masters;

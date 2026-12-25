@@ -82,7 +82,7 @@
 "glyph.createComposite" = "Replaces the outlines of a glyph with the components its character is normally built from."
 "glyph.addFormForCapitals" = "Adds a form of a mark for capitals, which begins as a copy of it. Capitals that are built with the mark take the form in every master."
 "glyph.createCompositeAllMasters" = "Builds the glyph from its usual components on every master."
-"glyph.addMark" = "Gives an accent to all letters that are known to have it, and adds the letters the font lacks. A letter whose accent is drawn stays as it is."
+"glyph.addMark" = "Gives an accent to all letters that are known to have it, and adds the letters the font lacks. A letter whose accent is drawn stays as it is, unless you name it and ask for the drawing to be replaced."
 "glyph.addComponent" = "Places another glyph inside this one as a component."
 "glyph.addComponentAllMasters" = "Places another glyph inside this one as a component on every master."
 "glyph.decomposeGlyph" = "Turns the components of the layer into ordinary paths."

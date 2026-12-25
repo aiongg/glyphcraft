@@ -36,8 +36,13 @@ pub(super) fn look(old: &Font, new: &Font, glyph: &str, id: &str, limit: f64, wo
     if !near(was.width, now.width, limit) {
         return Look::Other(format!("the width would change from {:.1} to {:.1}", was.width, now.width));
     }
-    let Some(before) = drawing(old, was_in, was, work) else { return Look::Unknown };
-    let Some(after) = drawing(new, now_in, now, work) else { return Look::Unknown };
+    compare((old, was_in, was), (new, now_in, now), limit, work)
+}
+
+/// Whether a layer of a glyph draws within `limit` units what another one does, each in its font. The widths are not compared.
+pub(super) fn compare(was: (&Font, &Glyph, &Layer), now: (&Font, &Glyph, &Layer), limit: f64, work: &mut usize) -> Look {
+    let Some(before) = drawing(was.0, was.1, was.2, work) else { return Look::Unknown };
+    let Some(after) = drawing(now.0, now.1, now.2, work) else { return Look::Unknown };
     match same_lost(&before.lost, after.lost, limit, work) {
         None => return Look::Unknown,
         Some(false) => return Look::Other("a part that cannot be drawn would stand elsewhere".into()),
@@ -55,7 +60,7 @@ fn find<'f>(font: &'f Font, glyph: &str, id: &str) -> Option<(&'f Glyph, &'f Lay
     Some((glyph, glyph.layers.iter().find(|l| l.id == id)?))
 }
 
-fn pieces(path: &BezPath) -> Vec<Piece> {
+pub(super) fn pieces(path: &BezPath) -> Vec<Piece> {
     let piece = |s| match s {
         PathSeg::Line(l) => Piece::Line(l),
         PathSeg::Quad(q) => Piece::Quad(q),
@@ -71,7 +76,7 @@ fn near(a: f64, b: f64, limit: f64) -> bool {
 
 /// Something that cannot be drawn.
 #[derive(Clone, Debug, PartialEq)]
-enum Thing {
+pub(super) enum Thing {
     /// A component of this glyph.
     Glyph(String),
     /// A path, by the bits of its nodes.
@@ -79,7 +84,7 @@ enum Thing {
 }
 
 /// Something that cannot be drawn, and where it stands on the layer.
-type Lost = (Thing, Affine);
+pub(super) type Lost = (Thing, Affine);
 
 /// Whether the two lists hold the same things at the same places, in whatever order. `None` when `work` is spent.
 fn same_lost(before: &[Lost], mut after: Vec<Lost>, limit: f64, work: &mut usize) -> Option<bool> {
@@ -96,15 +101,15 @@ fn same_lost(before: &[Lost], mut after: Vec<Lost>, limit: f64, work: &mut usize
 }
 
 /// What a layer draws, and what of it cannot be drawn.
-struct Drawing {
-    outline: BezPath,
-    lost: Vec<Lost>,
+pub(super) struct Drawing {
+    pub outline: BezPath,
+    pub lost: Vec<Lost>,
 }
 
 /// What `layer` of `glyph` draws. On an intermediate layer a component shows its glyph's layer at that place, where it has one;
 /// [`Font::layer_outline_of`] reads the master's. `None` when `work` is spent, which is then 0, and when the layer draws more
 /// than [`MAX_OUTLINE_ELEMENTS`].
-fn drawing(font: &Font, glyph: &Glyph, layer: &Layer, work: &mut usize) -> Option<Drawing> {
+pub(super) fn drawing(font: &Font, glyph: &Glyph, layer: &Layer, work: &mut usize) -> Option<Drawing> {
     let mut drawer =
         Drawer { font, out: Drawing { outline: BezPath::new(), lost: Vec::new() }, room: MAX_OUTLINE_ELEMENTS, work, within: Vec::new() };
     if layer.is_master_layer() {

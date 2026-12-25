@@ -101,7 +101,7 @@ params = "{glyph: name, layer?: id, shapes?: [indices], name?: string, masters?:
 context = ["canvas"]
 area = "components"
 milestone = "M6"
-summary = "Moves the selected paths and components of a layer into a new glyph with the given name and puts a component referencing that glyph in their place. In the UI it first asks for the name, then appends the new glyph to the current Edit View tab and makes it the active glyph. Also offered in the canvas context menu. Every master whose shapes and node types match those of the layer changes, for scripts, the CLI and MCP as in the window; one that is built differently stays as it is and is listed in `skipped` with its name, since the same index may be another shape there. `masters: own` changes the layer alone. Closed paths of the glyph with the same drawing, moved or mirrored, become components of the new glyph too, and a `_part.` glyph that draws the same already is used. An accent drawn on a letter becomes the accent of the font, with its anchors."
+summary = "Moves the selected paths and components of a layer into a new glyph with the given name and puts a component referencing that glyph in their place. In the UI it first asks for the name, then appends the new glyph to the current Edit View tab and makes it the active glyph. Also offered in the canvas context menu. Every master whose shapes and node types match those of the layer changes, for scripts, the CLI and MCP as in the window; one that is built differently stays as it is and is listed in `skipped` with its name, since the same index may be another shape there. `masters: own` changes the layer alone. Closed paths of the glyph with the same drawing, moved or mirrored, become components of the new glyph too, and a `_part.` glyph that draws the same already is used. An accent drawn on a letter becomes the accent of the font, with its anchors; `warnings` names other glyphs whose parts move or whose width changes with it."
 ref = "Reusing Shapes › Components › Turning Paths into Components"
 status = "handbook"
 notes = "Video \"Design Amazing Fonts | The Best Beginners tutorial to Glyphs 3 and Type Design\" (channel of playlist PLcxk4zxYs459_dJ3WFzEkjdVFjd3sEWp8, https://www.youtube.com/watch?v=VGe96Qjlvvc; it shows Glyphs 3, not Glyphs 4), 16:09–16:21: offered in the canvas context menu; it asks for a name and then the selected paths are replaced by a component. Not shown: the Glyph menu entry, the new glyph being added to the tab. At the same point the dialog says the change applies to all master layers (dialog.componentFromSelection). `crates/engine/src/cmd/make_component.rs`. A stroke drawn over the accent that is there already becomes a plain part, and the accent stays. Each layer is compared with what it was once the parts are aligned (`same_look.rs`), and one that is more than 1 unit different refuses the command; with more points than the comparison may take, the reply says so instead."
@@ -565,14 +565,14 @@ label = "Add Accent"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{mark: name, glyphs?: [names]} → {mark, added, changed, waiting, skipped}"
+params = "{mark: name, glyphs?: [names], replace?: bool | [names]} → {mark, added, changed, replaced, waiting, skipped}"
 area = "components"
 milestone = "M6"
-summary = "Gives a mark to the letters known to carry it, in one undo step: missing letters are added, a letter that holds its letter alone gets the mark component on every master, one with another form of the mark is changed only when named. Our own command."
+summary = "Gives a mark to the letters known to carry it, in one undo step: missing letters are added, a letter that holds its letter alone gets the mark component on every master, one with another form of the mark is changed only when named, and one whose accent is only drawn gets the mark in place of the drawing with `replace`. Our own command."
 ref = "Reusing Shapes › Components › Building Composites"
 status = "inferred"
 own = true
-notes = "`crates/engine/src/cmd/mark_places.rs`; which letters get it is decided in `mark_decision.rs`, for all of them together; the rule for one letter: `mark_giving.rs`."
+notes = "`crates/engine/src/cmd/mark_places.rs`; which letters get it is decided in `mark_decision.rs`, for all of them together; the rule for one letter: `mark_giving.rs`; how a drawn accent gives way: `mark_replace.rs`."
 guesses = [
   "In every layer the mark ends up on an anchor, or as far from its base as other letters of the font have it; else the letter stays as it was and the reason is given. Where the base has nothing drawn yet, and gets the anchor with its first outline, the mark waits for it, and the answer names the letter and that base.",
   "Where alignment would move a part that is there, move the mark or count it in the width, it is turned off for the parts of that layer, as in a letter built anew; also on a layer that had the mark already. A letter on which another part or the width would still change by more than a unit is left as it was; the parts that stood on another form of the mark follow the new one.",
@@ -582,7 +582,8 @@ guesses = [
   "A mark that goes under one the letter has on the same side is not given, since that one would have to move; on another side it is.",
   "Another form of the mark that was placed by hand keeps its place when it is exchanged.",
   "Without `glyphs` the letters that lack the mark or are missing get it; a letter with another form of it changes only when named.",
-  "A letter whose accent is drawn stays as it is.",
+  "A letter whose accent is drawn stays as it is, unless it is named and `replace` says that the drawing gives way.",
+  "A drawn accent gives way where, on every layer, the letter below is a component or is drawn within a unit of its own glyph at the same place, every other mark is a component, and what else is drawn are closed paths, each on the side of the letter where the mark goes. The drawn letter becomes a component too. Where the mark cannot be given afterwards the letter keeps its drawing.",
   "Parts without anchors to meet by get the default ones of Set Anchors, unless that would change another glyph; then the letters that need them are left as they are, and the reason names the glyph.",
   "When a letter is refused, the others are given the mark without it; if the font would then still change where it may not, nothing is given at all.",
   "The mark has to be a glyph of the font; it may still be empty.",
@@ -1576,7 +1577,7 @@ label = "Find Places for Shape"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{shape: name, height: \"baseline\" | \"xHeight\" | \"capHeight\" | \"ascender\" | \"descender\", side?: \"left\" | \"right\" | \"both\", glyphs?: [names], layer?: master id, source?: name} → {shape, height, glyphs: [{glyph, group, why?, reason?, add, places: [{nodes, side, mirrored, state, why?, reason?, detail?, layer?, drawings?: [{first, last}], width, layers}], skipped: [{layer, why, reason}]}], stopped}"
+params = "{shape: name, height: \"baseline\" | \"xHeight\" | \"capHeight\" | \"ascender\" | \"descender\", side?: \"left\" | \"right\" | \"both\", glyphs?: [names], layer?: master id, source?: name} → {shape, height, glyphs: [{glyph, group, why?, reason?, add, places: [{nodes, side, mirrored, state, why?, reason?, detail?, layer?, drawings?: [{first, last}], unlike?, width, layers}], skipped: [{layer, why, reason}]}], stopped}"
 area = "components"
 milestone = "M6"
 summary = "Query listing where a corner or cap glyph fits in many glyphs: the ends of straight stems at one height, in every master, with their corner nodes, whether the shape is mirrored there, what hangs or is drawn there now, and the reason where it cannot go. Our own command: Batch Edit shows the groups it returns."
@@ -1614,6 +1615,7 @@ notes = "ENG.1: `crates/engine/src/cmd/add_shape.rs`, through the planner of `gl
 guesses = [
   "A corner shape turns with the level edge (alignment left where that edge begins at the node, right where it ends there), so that a serif stands flat under a leaning stem.",
   "A cap gets Fit and the alignment to both sides, so that it is as wide as each stem and square to it. With `source` it has the fit and the alignment it has there, except that one aligned to neither side is aligned to both, or it would stand upside down at the other end of a stem.",
+  "A drawn serif gives way only where it has the same nodes in every layer (`unlike` in `glyph.shapePlaces` names the first layer that has others); else it stays, with the reason.",
   "The plain corner that comes back for a drawn serif is where the side of the stem, extended, meets the level edge; on a leaning stem its x is rounded to the grid.",
   "A shape that would push out another one that hangs on the layer and fits, such as a segment component on the same edge, is not added (`unfitted`).",
   "With `source`, the size the shape has there in each master is used for every glyph; its sign is not, since each corner decides whether the shape is mirrored.",
