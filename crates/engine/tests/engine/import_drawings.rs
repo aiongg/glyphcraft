@@ -1,4 +1,4 @@
-//! Drawing files that become glyphs of their own: `file.importOutlines` with `as`, and `file.importPlan`.
+//! Drawing files that become glyphs of their own, or a part of one: `file.importOutlines` with `as`, and `file.importPlan`.
 // Integration tests may unwrap and panic, unlike shipped code (AGENTS.md › Never crash).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
@@ -6,6 +6,7 @@ use std::path::Path as FilePath;
 use std::sync::Arc;
 
 use glyphcraft_engine::Session;
+use glyphcraft_engine::cmd::import_drawings::{Drawings, Existing};
 use glyphcraft_engine::model::{Axis, Font, Master, Path, Shape, metric};
 use glyphcraft_testkit::{snapshot, temp_dir};
 use serde_json::{Value, json};
@@ -174,5 +175,138 @@ fn a_name_that_is_taken_is_replaced_numbered_or_left_out() {
         assert!(s.execute("file.importOutlines", &bad).is_err(), "{bad}");
         assert_eq!(snapshot(&s), before);
     }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// [`two_masters`] with a g that is drawn in `m01` only, a locked k that is drawn there too, and an empty h.
+fn with_letters() -> Session {
+    let mut s = two_masters();
+    for (name, code) in [("g", "0067"), ("h", "0068"), ("k", "006B")] {
+        run(&mut s, "glyph.newGlyph", json!({"name": name, "unicodes": [code], "width": 640}));
+    }
+    for name in ["g", "k"] {
+        run(&mut s, "path.addRectangle", json!({"glyph": name, "layer": "m01", "x": 50, "y": 0, "width": 400, "height": 500}));
+    }
+    run(&mut s, "glyph.toggleLocked", json!({"glyphs": ["k"], "locked": true}));
+    s
+}
+
+fn widths(s: &Session, glyph: &str) -> [f64; 2] {
+    let glyph = s.font().unwrap().glyph(glyph).unwrap();
+    ["m01", "bold"].map(|layer| glyph.layer(layer).unwrap().width)
+}
+
+/// A file becomes a part of a glyph beside what is drawn there, as high as an icon would be, and the glyph keeps its width,
+/// code and category: in the master in use, in all masters when asked, each at its own height, and in all of them while the
+/// glyph is empty. The reply selects the new paths, and it is one undo step.
+#[test]
+fn a_drawing_becomes_a_part_of_a_glyph() {
+    let dir = temp_dir("import-part");
+    let icon = svg(&dir, "K-logo.svg", ARTBOARD, "M0 0H24V24H0Z");
+    let part = |glyph: &str, more: Value| {
+        let mut params = json!({"files": [icon], "as": "part", "glyphs": [glyph]});
+        params.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        params
+    };
+    let mut s = with_letters();
+    let before = snapshot(&s);
+    let plan = s.query("file.importPlan", &part("g", json!({"layer": "bold"}))).unwrap();
+    assert_eq!((&plan["as"], &plan["size"], &plan["width"], &plan["count"]), (&json!("part"), &json!("artboard"), &json!("keep"), &json!(1)));
+    let item = &plan["items"][0];
+    assert_eq!((&item["glyph"], &item["unicode"], &item["advance"]), (&json!("g"), &json!("0067"), &json!(640.0)), "{plan}");
+    assert_eq!(item["bounds"], json!([0.0, -200.0, 1100.0, 900.0]), "at the height of the layer's master");
+
+    let v = run(&mut s, "file.importOutlines", part("g", json!({"layer": "m01"})));
+    assert_eq!(
+        (&v["imported"][0]["layers"], &v["selection"]["glyph"], &v["selection"]["shapes"]),
+        (&json!(["m01"]), &json!("g"), &json!([1])),
+        "{v}"
+    );
+    assert!(v.get("replaced").is_none(), "no glyph is new: {v}");
+    assert_eq!((paths(&s, "g", "m01").len(), paths(&s, "g", "bold").len(), widths(&s, "g")), (2, 0, [640.0; 2]));
+    assert_eq!(reach(&s, "g", "m01"), [0.0, -200.0, 1000.0, 800.0]);
+    let g = s.font().unwrap().glyph("g").unwrap();
+    assert_eq!((g.unicodes.as_slice(), g.info.category.as_deref()), ([0x67].as_slice(), None));
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(snapshot(&s)["fonts"], before["fonts"]);
+
+    let v = run(&mut s, "file.importOutlines", part("g", json!({"layer": "bold", "allMasters": true, "width": "artboard"})));
+    assert_eq!(v["selection"]["shapes"], json!([0]), "the place in the layer in use: {v}");
+    assert_eq!((paths(&s, "g", "m01").len(), widths(&s, "g")), (2, [1000.0, 1100.0]));
+    assert_eq!(reach(&s, "g", "bold"), [0.0, -200.0, 1100.0, 900.0]);
+
+    run(&mut s, "file.importOutlines", part("h", json!({"layer": "bold"})));
+    assert_eq!(widths(&s, "h"), [1000.0, 1100.0], "an empty glyph gets the width of the artboard");
+    assert_eq!([reach(&s, "h", "m01"), reach(&s, "h", "bold")], [[0.0, -200.0, 1000.0, 800.0], [0.0, -200.0, 1100.0, 900.0]]);
+
+    let mut s = with_letters();
+    run(&mut s, "file.importOutlines", part("h", json!({"layer": "m01", "side": "background", "width": "artboard"})));
+    let h = s.font().unwrap().glyph("h").unwrap();
+    let behind = |layer: &str| h.layer(layer).unwrap().info.background.as_ref().map_or(0, |back| back.shapes.len());
+    assert_eq!((behind("m01"), behind("bold"), widths(&s, "h")), (1, 0, [640.0; 2]), "a background goes with no other and has no width");
+
+    let two = json!({"files": [icon, icon], "as": "part", "glyphs": ["g"]});
+    for bad in [
+        part("k", json!({})),
+        part("nothing", json!({})),
+        part("g", json!({"layer": "thin"})),
+        part("g", json!({"names": ["a"]})),
+        part("g", json!({"unicodeFrom": "E001"})),
+        two,
+        json!({"files": [icon], "as": "part"}),
+        json!({"files": [icon], "as": "icons", "width": "keep"}),
+        json!({"files": [icon], "as": "icons", "allMasters": true}),
+    ] {
+        let before = snapshot(&s);
+        assert!(s.execute("file.importOutlines", &bad).is_err(), "{bad}");
+        assert_eq!(snapshot(&s), before);
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// What `edit.copy` gives a drawing app as SVG has an artboard as small as the outline. In the units of the file it comes
+/// back at its height, and into the glyph it was copied from at its place.
+#[test]
+fn a_copied_letter_comes_back_at_its_height() {
+    let dir = temp_dir("import-copied");
+    let mut s = with_letters();
+    let copied = run(&mut s, "edit.copy", json!({"glyph": "g", "layer": "m01"}));
+    let file = dir.join("x.svg");
+    std::fs::write(&file, copied["svg"].as_str().unwrap()).unwrap();
+    let import = |glyph: &str| json!({"files": [file], "as": "part", "glyphs": [glyph], "layer": "m01", "size": "original"});
+    run(&mut s, "file.importOutlines", import("h"));
+    assert_eq!((reach(&s, "h", "m01"), widths(&s, "h")), ([0.0, 0.0, 400.0, 500.0], [400.0; 2]));
+    run(&mut s, "file.importOutlines", import("g"));
+    let (g, places) = (paths(&s, "g", "m01"), [50.0, 0.0, 450.0, 500.0]);
+    assert_eq!((g.len(), reach(&s, "g", "m01"), widths(&s, "g")), (2, places, [640.0; 2]));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// One choice for all files whose names are taken: a file that can take no other's place goes beside it, and each file can
+/// still do something else.
+#[test]
+fn names_in_use_get_one_choice_for_all() {
+    let dir = temp_dir("import-names");
+    let files = ["g.svg", "h.svg", "k.svg", "new.svg"].map(|name| svg(&dir, name, ARTBOARD, "M0 0H24V24H0Z"));
+    let s = with_letters();
+    let (font, data) = (s.font().unwrap(), s.glyph_data().unwrap());
+    let drawings = Drawings::read(files.iter().map(String::as_str));
+    let mut settings = drawings.usual(font);
+    let done = |settings: &_| {
+        let plan = drawings.plan(font, &data, settings);
+        let glyphs: Vec<Option<String>> = plan.items.iter().map(|item| item.glyph.clone()).collect();
+        (plan.done_by_all(), glyphs)
+    };
+    let names = |names: [&str; 4]| names.map(|name| (!name.is_empty()).then(|| name.to_string())).to_vec();
+    assert_eq!(done(&settings), (None, names(["g.1", "h", "k.1", "new"])), "h is empty");
+    for (every, expected) in
+        [(Existing::Replace, ["g", "h", "k.1", "new"]), (Existing::Skip, ["", "", "", "new"]), (Existing::Add, ["g.1", "h.1", "k.1", "new"])]
+    {
+        let plan = drawings.plan(font, &data, &settings);
+        settings.existing.extend(plan.for_all(every));
+        assert_eq!(done(&settings), (Some(every), names(expected)));
+    }
+    settings.existing.insert(0, Existing::Skip);
+    assert_eq!(done(&settings), (None, names(["", "h.1", "k.1", "new"])));
     let _ = std::fs::remove_dir_all(&dir);
 }

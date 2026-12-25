@@ -1495,7 +1495,7 @@ pub(super) const ROWS: &[WindowSpec] = &[
         "Import Outlines…",
         &[],
         None,
-        "{files: [paths] (SVG, PDF or EPS), open?: bool (default true; false closes the window)} shows the files as they would stand in the font, with the size, the width, the names and the codes to choose before file.importOutlines imports them as glyphs of their own (its `as`); file.importPlan gives the same without the window",
+        "{files: [paths] (SVG, PDF or EPS), open?: bool (default true; false closes the window)} shows the files as they would stand in the font, with the size, the width, the names and the codes to choose before file.importOutlines imports them as glyphs of their own, or one file as a part of the glyph that is open (its `as`); file.importPlan gives the same without the window",
     ),
     window(
         "view.filterByEncodingFile",
