@@ -550,7 +550,9 @@ fn animate(ui: &mut Ui, rect: Rect, cx: &mut PlaceCx<'_>, led: bool) -> Option<T
     };
     let along = swept(sweep.from, now - sweep.since);
     ui.data_mut(|d| match along {
-        Some(_) => d.insert_temp(id, Sweep { seen: frame, ..sweep.clone() }),
+        Some(_) => {
+            d.insert_temp(id, Sweep { seen: frame, ..sweep.clone() });
+        }
         None => d.remove::<Sweep>(id),
     });
     ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(FRAME));

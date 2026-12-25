@@ -13,8 +13,7 @@ use std::collections::BTreeMap;
 
 use craft::ui::runtime::commands::CommandRef;
 use glyphcraft_engine::interp::{AxisInfo, Designspace};
-use glyphcraft_engine::model::Font;
-use glyphcraft_engine::model::axes::design_value;
+use glyphcraft_engine::model::{Font, PerAxis};
 use glyphcraft_engine::prelude::*;
 use serde_json::Value;
 
@@ -112,11 +111,12 @@ pub fn location_of(font: &Font, designspace: &Designspace, view: &ViewState, tar
         Shows::Instance(key) => instance_index(font, key).filter(|i| is_static(font, *i)).and_then(|i| font.instances.get(i)),
         Shows::Master | Shows::All | Shows::Location => None,
     };
-    let base: &[f64] = match instance {
+    let nowhere = PerAxis::default();
+    let base: &PerAxis<f64> = match instance {
         Some(i) => &i.location,
-        None => super::masters::current_master(font, &view.layers).map_or(&[], |m| &m.location),
+        None => super::masters::current_master(font, &view.layers).map_or(&nowhere, |m| &m.location),
     };
-    let mut out: Vec<f64> = (0..font.axes.len()).map(|i| design_value(base, i)).collect();
+    let mut out: Vec<f64> = (0..font.axes.len()).map(|i| base.design(&font.axes, i)).collect();
     if *shows == Shows::Location {
         for axis in designspace.axes() {
             if let Some(slot) = out.get_mut(axis.font_axis) {

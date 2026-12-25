@@ -204,7 +204,7 @@ pub(super) fn contents(ui: &mut Ui, model: &WordListsModel, sent: &mut Vec<Msg>)
         }
     }
     let field = TextField::new(words.words.clone(), Bind::given(list.words.join(" "))).lines(LINES).limit(MAX_TEXT);
-    let left_out_at = egui::Id::new(("words left out", list.id.as_str()));
+    let left_out_at = egui::Id::unique(("words left out", list.id.as_str()));
     if let Some(typed) = field.id_salt(("word list words", list.id.as_str())).sizing(Sizing::FillWidth).show(ui).events.committed() {
         let (typed, left_out) = read(typed);
         ui.ctx().data_mut(|data| data.insert_temp(left_out_at, left_out));

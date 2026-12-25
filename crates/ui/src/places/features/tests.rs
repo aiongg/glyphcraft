@@ -1480,11 +1480,7 @@ fn a_feature_typed_by_its_tag_is_the_one_that_is_added() {
     press(&mut t, "Add Feature…");
     enter(&mut t, "Search features", "liga");
     t.frames(3);
-    assert_eq!(names(&t), ["liga"]);
-}
-
-fn names(t: &TestApp) -> Vec<String> {
-    t.app.session.font().unwrap().features.features.iter().map(|f| f.name.clone()).collect()
+    assert_eq!(names(&t, "feature"), ["liga"]);
 }
 
 fn chosen(t: &TestApp) -> Vec<String> {
@@ -1498,7 +1494,7 @@ fn the_feature_one_adds_is_chosen_and_begins_its_first_rule() {
     press(&mut t, "Add Feature…");
     enter(&mut t, "Search features", "calt");
     t.frames(4);
-    assert_eq!((names(&t), chosen(&t)), (vec!["ss01".to_string(), "calt".into()], vec!["calt".to_string()]));
+    assert_eq!((names(&t, "feature"), chosen(&t)), (vec!["ss01".to_string(), "calt".into()], vec!["calt".to_string()]));
     assert_eq!(count(&mut t, "Kind of rule"), 1);
 }
 
@@ -1513,7 +1509,7 @@ fn a_feature_that_comes_back_or_comes_from_elsewhere_leaves_what_is_chosen() {
     t.frames(4);
     run(&mut t, "edit.undo", json!({}));
     t.frames(4);
-    assert_eq!((names(&t).len(), chosen(&t)), (2, vec!["ss01".to_string()]), "Undo brought it back");
+    assert_eq!((names(&t, "feature").len(), chosen(&t)), (2, vec!["ss01".to_string()]), "Undo brought it back");
     assert_eq!(count(&mut t, "Kind of rule"), 0);
 }
 

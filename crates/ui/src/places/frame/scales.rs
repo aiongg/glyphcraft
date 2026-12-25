@@ -4,7 +4,7 @@
 //! between; a double click goes back to where the font starts from. The arrow keys go from stop to stop.
 
 use egui::{Align, CursorIcon, EventFilter, Id, Key, Layout, Modifiers, Rect, Response, Role, Sense, Stroke, Ui, WidgetInfo, pos2, vec2};
-use glyphcraft_model::{Font, axes};
+use glyphcraft_model::Font;
 
 use super::FrameWords;
 use super::blend::Bad;
