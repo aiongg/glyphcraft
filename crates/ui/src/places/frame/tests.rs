@@ -132,6 +132,16 @@ fn an_arrangement_is_kept_under_a_name_and_comes_back() {
 }
 
 #[test]
+fn a_call_that_fails_removes_no_workspace() {
+    let mut t = window();
+    t.ok("engine.execute", json!({"command": "places.arrange", "params": {"saveAs": "Two"}}));
+    for params in [json!({"remove": "Two", "name": "Typo"}), json!({"remove": "Two", "saveAs": " "})] {
+        t.error("engine.execute", json!({"command": "places.arrange", "params": params.clone()}));
+        assert!(t.app.places.as_ref().is_some_and(|places| places.setups.find("Two").is_some()), "{params}");
+    }
+}
+
+#[test]
 fn a_menu_command_acts_on_the_letter_and_the_weight_one_holds() {
     let mut t = started();
     go(&mut t, json!({"place": "weights", "glyph": "o", "weight": 2}));

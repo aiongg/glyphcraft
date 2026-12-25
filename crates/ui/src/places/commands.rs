@@ -199,23 +199,13 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
         }
         "places.arrange" => with(app, |places, app| {
             places.settle(app);
-            if let Some(name) = string(p, "remove")? {
-                places.setups.find(name).ok_or("there is no workspace with this name")?;
-                places.setups.remove(name);
+            // A removal stays only when the rest of the call succeeds too.
+            let kept = places.setups.named.clone();
+            let out = arranged(places, p);
+            if out.is_err() {
+                places.setups.named = kept;
             }
-            if let Some(name) = string(p, "name")? {
-                let window = places.setups.find(name).ok_or("there is no workspace with this name")?;
-                places.arrange(window);
-            } else if let Some(window) = p.get("window") {
-                places.arrange(arrange::Arrangement::read(window));
-            }
-            if let Some(name) = string(p, "saveAs")? {
-                let window = places.arrangement();
-                if !places.setups.save(name, &window) {
-                    return Err("a workspace needs a name, and there is room for 64 of them, 300 KB together; delete one first".into());
-                }
-            }
-            Ok(())
+            out
         }),
         TRANSFORM => transform(app),
         "view.leftPane" | "view.rightPane" => {
@@ -537,6 +527,27 @@ pub fn every_weight(app: &mut GlyphCraftApp, glyph: Option<&str>) -> Result<(), 
         places.go(app, second, super::edit::DEF.id, &serde_json::json!({ "glyph": name, "weights": true }));
         Ok(())
     })
+}
+
+/// `places.arrange` with parameters.
+fn arranged(places: &mut Places, p: &Value) -> Result<(), String> {
+    if let Some(name) = string(p, "remove")? {
+        places.setups.find(name).ok_or("there is no workspace with this name")?;
+        places.setups.remove(name);
+    }
+    if let Some(name) = string(p, "name")? {
+        let window = places.setups.find(name).ok_or("there is no workspace with this name")?;
+        places.arrange(window);
+    } else if let Some(window) = p.get("window") {
+        places.arrange(arrange::Arrangement::read(window));
+    }
+    if let Some(name) = string(p, "saveAs")? {
+        let window = places.arrangement();
+        if !places.setups.save(name, &window) {
+            return Err("a workspace needs a name, and there is room for 64 of them, 300 KB together; delete one first".into());
+        }
+    }
+    Ok(())
 }
 
 /// Runs `f` on the new window's state.
