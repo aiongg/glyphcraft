@@ -420,6 +420,19 @@ impl Mapping {
         piecewise_linear_map(user, &self.pairs)
     }
 
+    /// Whether the design values fall as the user values rise.
+    pub fn falls(&self) -> bool {
+        self.pairs.first().zip(self.pairs.last()).is_some_and(|(first, last)| last.1 < first.1)
+    }
+
+    /// The lowest and the highest user value of a design value: two where the map is flat there. Beyond the points they
+    /// go on away from the map, also where it falls ([`Mapping::to_user`] turns back there).
+    pub fn user_ends(&self, design: f64) -> (f64, f64) {
+        let user = if self.falls() { stated_user_value(self, design) } else { self.to_user(design) };
+        let there = self.pairs.iter().filter(|(_, d)| same(*d, design)).map(|(u, _)| *u);
+        there.fold((user, user), |(lowest, highest), u| (lowest.min(u), highest.max(u)))
+    }
+
     /// The user value of a design value. Of several that share it, the lowest where the map rises, as in fontc's and
     /// fontmake's variable fonts, and the highest where it falls ([`read_backwards`]).
     pub fn to_user(&self, design: f64) -> f64 {

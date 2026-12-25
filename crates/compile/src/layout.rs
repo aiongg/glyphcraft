@@ -435,8 +435,8 @@ pub fn build(input: &LayoutInput, opts: &LayoutOptions, warnings: &mut Vec<Strin
                     values = values.with_feature_axes(axes.clone(), location.clone());
                 }
                 let target = match input.variable {
-                    Some(_) => {
-                        values = values.for_variable_font();
+                    Some(variable) => {
+                        values = values.for_layout(variable.layout);
                         Target::Variable
                     }
                     None => Target::Master(resolved.master.clone()),
