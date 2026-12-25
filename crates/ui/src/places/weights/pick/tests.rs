@@ -521,8 +521,8 @@ fn what_is_marked_written_opened_and_deleted_is_one_thing_after_every_step() {
         // Another row, and another font with the same axes.
         &[(Axis("opsz"), "opsz"), (Master("m02"), "m02"), (Front(Tab::Axes), NONE)],
         &[(Axis("opsz"), "opsz"), (OtherFont, NONE), (Axis("wght"), "wght"), (FirstFont, NONE), (OtherFont, NONE)],
-        // Of two that are equal nothing says which one it is once they may have changed places.
-        &[(TwinAxis, "Light"), (Axis("opsz"), "opsz"), (SwapAxes, NONE), (Undo, NONE), (Axis("wght"), "wght"), (SwapAxes, "wght")],
+        // Of two that are equal it is the one that was pressed, wherever it goes.
+        &[(TwinAxis, "Light"), (Axis("opsz"), "opsz"), (SwapAxes, "opsz"), (Undo, "opsz"), (Axis("wght"), "wght"), (SwapAxes, "wght")],
         // The other kinds, as the axes change under them.
         &[(Style("Bold"), "Bold"), (SwapAxes, "Bold"), (Undo, "Bold"), (Redo, "Bold")],
         &[(Style("Medium"), "Medium"), (SwapAxes, "Medium"), (Undo, "Medium"), (Redo, "Medium")],
