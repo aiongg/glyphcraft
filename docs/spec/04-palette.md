@@ -212,8 +212,8 @@ separate command that does respect the origin setting (see the path editing note
 **How GlyphCraft applies them (our design).**
 
 - Every button is one affine map about the origin. The Rotate and Scale tools go about the same
-  origin: a point of the box is sent as such (`{mode: "box", boxPoint}`), so that with Edit All
-  Masters each master takes its own box, and any other origin as `[x, y]`. The knobs of the bounding
+  origin. A placed point is sent as `[x, y]`, any other origin by its name (`{mode: "box", boxPoint}`),
+  so that with Edit All Masters each master takes its own box or metric. The knobs of the bounding
   box send their own point. A drag runs the command inside an interaction, so it is one undo step.
 - `origin` takes the four modes of the table above. The shell keeps the chosen mode
   (`transform.setOrigin` is a shell command); the engine command receives it each time.
@@ -237,7 +237,7 @@ separate command that does respect the origin setting (see the path editing note
   glyph data), a metrics origin is the layer centre, and the section shows a Layer Center button
   in place of the metric heights.
 - Path › Transform has the mirrors, Rotate 180° and 90° either way, and Transform Again. They go
-  about the reference point of the panel Transform.
+  about the origin that the panel Transform sets.
 - Align and Distribute: the objects are each component, each whole path with the outermost path it
   lies in and everything in that one, so that a ring keeps its hole, each addressed on-curve node
   with its handles, each lone handle, each anchor, each guide (by the point it passes through; its

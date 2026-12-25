@@ -25,7 +25,7 @@ use glyphcraft_pathops as po;
 use glyphcraft_spacing::{SIDEBEARING_RANGE, WIDTH_RANGE};
 use glyphcraft_tools::Scene;
 pub use glyphcraft_tools::bbox::BoxPoint;
-use glyphcraft_tools::bbox::FixedPoint;
+use glyphcraft_tools::bbox::{FixedPoint, NamedOrigin};
 use serde_json::{Map, Value, json};
 
 use super::arrange::{Arrange, Edge, To};
@@ -437,27 +437,43 @@ pub fn origin_point(origin: Origin, bounds: Option<Rect>, font: &Font, master: &
     }
 }
 
-/// `origin` for the Rotate and Scale tools on the layer of `scene`: a point of the selection's box, or the place on the layer
-/// that a placed point, a metric or the center of the layer gives. A drag, the ring that marks its fixed point and the buttons
-/// share it in this way.
-pub fn fixed_point(origin: Origin, font: &Font, data: Option<&GlyphData>, scene: &Scene<'_>) -> FixedPoint {
-    match origin_for(origin, font, data, &scene.glyph) {
-        Origin::Box(point) => FixedPoint::Box(point),
-        Origin::Reference(at) => FixedPoint::At(at),
-        other => {
-            let layer = font.glyph(&scene.glyph).and_then(|g| g.layers.iter().find(|l| l.id == scene.layer_id));
-            let master = layer.and_then(|l| Some((l, font.master(&l.master).ok()?)));
-            master.map_or_else(FixedPoint::default, |(l, master)| FixedPoint::At(origin_point(other, None, font, master, l.width)))
-        }
+/// `origin` for the Rotate and Scale tools with `chosen` on the layer of `scene`: the point the transform commands go about when
+/// they are given the same origin and `chosen` as their targets.
+pub fn fixed_point(origin: Origin, font: &Font, data: Option<&GlyphData>, scene: &Scene<'_>, chosen: &glyphcraft_tools::Selection) -> FixedPoint {
+    let named = match origin {
+        Origin::Reference(at) => return FixedPoint::At(at),
+        Origin::Box(point) => NamedOrigin::Box(point),
+        Origin::Metric(m) | Origin::MetricLeft(m) => NamedOrigin::Metric(m.name()),
+        Origin::Layer => NamedOrigin::Layer,
+    };
+    FixedPoint::Found(place_of(origin_for(origin, font, data, &scene.glyph), font, scene, chosen), named)
+}
+
+/// Where `origin` is for `chosen`; `None` with nothing to transform.
+fn place_of(origin: Origin, font: &Font, scene: &Scene<'_>, chosen: &glyphcraft_tools::Selection) -> Option<Point> {
+    let targets = Value::Object(chosen.targets(scene));
+    let t = Targets::parse(&Params::new("transform.scale", &targets).ok()?).ok()?;
+    // Hints alone are no targets, and without targets a command takes the whole layer.
+    if !chosen.is_empty() && !t.has_lists() {
+        return None;
     }
+    let r = t.resolve(font).ok()?;
+    let bounds = if matches!(origin, Origin::Box(_)) {
+        // What is locked refuses the command; its box still shows where the point would be.
+        let sel = movable(&t, r.parts, r.master).unwrap_or_else(|_| selection(&t, r.parts));
+        Some(selection_box(font, r.master, r.parts, &sel)?)
+    } else {
+        None
+    };
+    Some(origin_point(origin, bounds, font, r.master, r.layer.width))
 }
 
 /// [`fixed_point`] of an `origin` parameter, as the transform commands take it; the center of the selection's box when it
 /// cannot be read.
-pub fn tool_origin(origin: &Value, font: &Font, data: Option<&GlyphData>, scene: &Scene<'_>) -> FixedPoint {
+pub fn tool_origin(origin: &Value, font: &Font, data: Option<&GlyphData>, scene: &Scene<'_>, chosen: &glyphcraft_tools::Selection) -> FixedPoint {
     let given = json!({"origin": origin});
     let read = Params::new("transform.setOrigin", &given).and_then(|p| parse_origin(&p, Origin::Box(BoxPoint::Center)));
-    read.map_or_else(|_| FixedPoint::default(), |origin| fixed_point(origin, font, data, scene))
+    fixed_point(read.unwrap_or(Origin::Box(BoxPoint::Center)), font, data, scene, chosen)
 }
 
 // ── What is transformed ────────────────────────────────────────────────────────────────────────
