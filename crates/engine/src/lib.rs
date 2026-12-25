@@ -1498,7 +1498,9 @@ impl Session {
             Ok(v)
         });
         if record {
-            let run = extensions::Ran { command: id, params, marked, journal: spec.journal, elsewhere: self.elsewhere };
+            let params = doc_ref::lasting(&self.docs, id, params);
+            let marked = marked.map(|m| doc_ref::lasting(&self.docs, id, &m).into_owned());
+            let run = extensions::Ran { command: id, params: &params, marked, journal: spec.journal, elsewhere: self.elsewhere };
             if let Some(left_out) = self.extensions.after_command(run, &result) {
                 self.events.error(&left_out);
             }
@@ -1783,7 +1785,9 @@ impl Session {
         if let Some(entry) = it.last {
             // The interaction counts as one top-level command, its last preview's: the command
             // log and a running macro recording see it once.
-            let run = extensions::Ran { command: &entry.0, params: &entry.1, marked, journal: true, elsewhere: it.elsewhere };
+            let params = doc_ref::lasting(&self.docs, &entry.0, &entry.1);
+            let marked = marked.map(|m| doc_ref::lasting(&self.docs, &entry.0, &m).into_owned());
+            let run = extensions::Ran { command: &entry.0, params: &params, marked, journal: true, elsewhere: it.elsewhere };
             if let Some(left_out) = self.extensions.after_command(run, &Ok(Value::Null)) {
                 self.events.error(&left_out);
             }

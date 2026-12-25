@@ -357,10 +357,10 @@ fn compiled_file(r: &str, open_document: bool) -> Result<Option<glyphcraft_table
     Ok(None)
 }
 
-/// An open document named by title or path, else a file read from `r`; with the open
+/// The open document `r`, the parameter `what`, names, else a file read from `r`; with the open
 /// document's id.
-fn font_ref(s: &Session, r: &str) -> Result<(Arc<Font>, Option<u64>)> {
-    if let Some(d) = s.documents().iter().find(|d| d.title == r || d.path.as_deref().is_some_and(|p| p == std::path::Path::new(r))) {
+fn font_ref(s: &Session, p: &Params, what: &str, r: &str) -> Result<(Arc<Font>, Option<u64>)> {
+    if let Some(d) = super::shared::open_document(s, p, what, r)? {
         return Ok((d.font.clone(), Some(d.id)));
     }
     #[cfg(not(target_arch = "wasm32"))]
@@ -374,8 +374,8 @@ fn font_ref(s: &Session, r: &str) -> Result<(Arc<Font>, Option<u64>)> {
 
 fn compare_glyphs(s: &mut Session, p: &Value) -> Result<Value> {
     let p = Params::new("font.compareGlyphs", p)?;
-    let (a, a_doc) = font_ref(s, p.str("a")?)?;
-    let (b, b_doc) = font_ref(s, p.str("b")?)?;
+    let (a, a_doc) = font_ref(s, &p, "a", p.str("a")?)?;
+    let (b, b_doc) = font_ref(s, &p, "b", p.str("b")?)?;
     let mut what = What::default();
     let (mut bitmaps, mut substitutions, mut positioning) = (false, false, false);
     match p.opt_strings("what")? {

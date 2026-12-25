@@ -351,24 +351,6 @@ fn add_variable_font_setting(s: &mut Session, v: &Value) -> Result<Value> {
 
 // ── Add Other Font ──────────────────────────────────────────────────────────────────────────────
 
-/// An open document named by its position, its title or the path it was opened from.
-fn document_index(s: &Session, p: &Params, what: &str, v: &Value) -> Result<usize> {
-    let docs = s.documents();
-    match v {
-        Value::Number(n) => n
-            .as_u64()
-            .and_then(|i| usize::try_from(i).ok())
-            .filter(|i| *i < docs.len())
-            .ok_or_else(|| p.bad(format!("`{what}`: there is no open document {n}"))),
-        Value::String(name) => docs
-            .iter()
-            .position(|d| d.title == *name || d.path.as_deref().is_some_and(|path| path == std::path::Path::new(name)))
-            .or_else(|| super::shared::find_open(s, std::path::Path::new(name)))
-            .ok_or_else(|| p.bad(format!("`{what}`: no open document is called or saved as `{name}`"))),
-        _ => Err(p.bad(format!("`{what}` must be an open document's position, title or path"))),
-    }
-}
-
 /// A master of `other` made into a master of `font` with id `id`.
 fn imported_master(font: &Font, other: &Font, m: &Master, id: &str) -> Result<Master> {
     let first = font.default_master()?;
@@ -446,7 +428,7 @@ fn add_from_other_font(s: &mut Session, v: &Value) -> Result<Value> {
     for (n, entry) in list.iter().enumerate() {
         let obj = entry.as_object().ok_or_else(|| p.bad(format!("`sources[{n}]` must be an object {{font, master}}")))?;
         let doc_ref = obj.get("font").ok_or_else(|| p.bad(format!("`sources[{n}].font` is required")))?;
-        let doc = document_index(s, &p, &format!("sources[{n}].font"), doc_ref)?;
+        let doc = super::shared::document_index(s, &p, &format!("sources[{n}].font"), doc_ref)?;
         let from = s.documents().get(doc).ok_or(EngineError::NoDocument)?;
         let into = s.doc()?;
         let mut copy = crate::image_carry::keyed(&from.font).unwrap_or_else(|| Font::clone(&from.font));

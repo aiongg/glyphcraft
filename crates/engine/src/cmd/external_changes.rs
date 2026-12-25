@@ -341,24 +341,11 @@ fn review(s: &mut Session, v: &Value) -> Result<Value> {
     Ok(out)
 }
 
-/// The position of the document `font` names: an index, the path it was opened from, or the
-/// active document.
+/// The position of the document `font` names, else of the active one.
 fn target(s: &Session, p: &Params) -> Result<usize> {
-    let count = s.documents().len();
     match p.get("font") {
-        None | Some(Value::Null) => {
-            let id = s.doc()?.id;
-            s.position_of(id).ok_or(EngineError::NoDocument)
-        }
-        Some(Value::Number(n)) => n
-            .as_u64()
-            .and_then(|i| usize::try_from(i).ok())
-            .filter(|i| *i < count)
-            .ok_or_else(|| p.bad(format!("`font` {n} is not an open document; {count} are open"))),
-        Some(Value::String(path)) => {
-            super::shared::find_open(s, std::path::Path::new(path)).ok_or_else(|| p.bad(format!("no open document was opened from {path}")))
-        }
-        Some(_) => Err(p.bad("`font` must be the position of an open document or the path it was opened from")),
+        None => s.position_of(s.doc()?.id).ok_or(EngineError::NoDocument),
+        Some(v) => super::shared::document_index(s, p, "font", v),
     }
 }
 

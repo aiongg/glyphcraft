@@ -300,14 +300,7 @@ pub fn specs() -> Vec<CommandSpec> {
 
 fn export_settings(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("file.exportSettings", v)?;
-    let doc = match p.opt_str("document")? {
-        None => s.doc()?,
-        Some(name) => s
-            .documents()
-            .iter()
-            .find(|d| d.title == name || d.path.as_deref().is_some_and(|path| path == std::path::Path::new(name)))
-            .ok_or_else(|| p.bad(format!("no open document is called or saved as `{name}`")))?,
-    };
+    let doc = super::shared::named_or_active(s, &p, "document")?;
     let kept = kept_for(s, doc);
     let problems = stored(s).1;
     match p.opt_str("tab")? {

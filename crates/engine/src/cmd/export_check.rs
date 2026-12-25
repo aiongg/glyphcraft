@@ -526,9 +526,7 @@ pub(super) fn refusal(subjects: &[Subject<'_>], cause: Option<EngineError>) -> E
             Err(EngineError::Cancelled) => return EngineError::Cancelled,
             Err(e) => found.add("font", e.to_string(), None, Value::Null),
         }
-        if subjects.len() > 1 {
-            found.in_document(subject.title, subject.id);
-        }
+        found.in_document(subject.title, subject.id);
     }
     if let Some((e, subject)) = cause.as_ref().zip(subjects.first()) {
         let listed = match e {
@@ -596,14 +594,7 @@ fn idle_parameters(doc: &crate::DocState, builds: impl Iterator<Item = informati
 fn export_check(s: &mut Session, v: &Value) -> Result<Value> {
     let s: &Session = s;
     let p = Params::new("file.exportCheck", v)?;
-    let doc = match p.opt_str("document")? {
-        None => s.doc()?,
-        Some(name) => s
-            .documents()
-            .iter()
-            .find(|d| d.title == name || d.path.as_deref().is_some_and(|path| path == Path::new(name)))
-            .ok_or_else(|| p.bad(format!("no open document is called or saved as `{name}`")))?,
-    };
+    let doc = super::shared::named_or_active(s, &p, "document")?;
     let given = match p.get("params") {
         None | Some(Value::Null) => json!({}),
         Some(Value::Object(m)) => Value::Object(m.clone()),

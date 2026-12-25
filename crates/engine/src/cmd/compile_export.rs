@@ -238,15 +238,12 @@ fn document_request(p: &Params, title: &str, timestamp: i64, autohinter: Option<
 fn export_all(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("file.exportAll", v)?;
     let docs = s.documents();
-    let chosen: Vec<usize> = match p.opt_strings("documents")? {
+    let chosen: Vec<usize> = match p.opt_array("documents")? {
         None => (0..docs.len()).collect(),
         Some(names) => {
             let mut out = Vec::new();
             for name in names {
-                let i = docs
-                    .iter()
-                    .position(|d| d.title == name || d.path.as_deref().is_some_and(|path| path == std::path::Path::new(name)))
-                    .ok_or_else(|| p.bad(format!("no open document is called or saved as `{name}`")))?;
+                let i = super::shared::document_index(s, &p, "documents", name)?;
                 if !out.contains(&i) {
                     out.push(i);
                 }

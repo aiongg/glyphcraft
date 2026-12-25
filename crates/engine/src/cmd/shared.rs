@@ -372,6 +372,26 @@ pub(crate) fn source_feature_dir(path: &std::path::Path) -> Option<std::path::Pa
 
 // ── Open documents ───────────────────────────────────────────────────────────────────────────
 
+/// The position of the open document that `v`, the parameter `what`, names ([`crate::doc_ref`]).
+pub(crate) fn document_index(s: &Session, p: &Params, what: &str, v: &serde_json::Value) -> Result<usize> {
+    let id = crate::doc_ref::find(s, v).map_err(|e| p.bad(format!("`{what}`: {e}")))?;
+    s.position_of(id).ok_or(crate::EngineError::NoDocument)
+}
+
+/// The open document that `text`, the parameter `what`, names. `None` when none has that title or path: it may be a file.
+pub(crate) fn open_document<'a>(s: &'a Session, p: &Params, what: &str, text: &str) -> Result<Option<&'a crate::DocState>> {
+    let id = crate::doc_ref::find_text(s, text).map_err(|e| p.bad(format!("`{what}`: {e}")))?;
+    Ok(id.and_then(|id| s.documents().iter().find(|d| d.id == id)))
+}
+
+/// The document a query reads: the open one the parameter `what` names, else the active one.
+pub(crate) fn named_or_active<'a>(s: &'a Session, p: &Params, what: &str) -> Result<&'a crate::DocState> {
+    match p.get(what) {
+        None => s.doc(),
+        Some(v) => s.documents().get(document_index(s, p, what, v)?).ok_or(crate::EngineError::NoDocument),
+    }
+}
+
 /// The position of the open document that was opened from (or saved to) `path`, comparing the
 /// paths as the file system resolves them.
 pub(crate) fn find_open(s: &Session, path: &std::path::Path) -> Option<usize> {

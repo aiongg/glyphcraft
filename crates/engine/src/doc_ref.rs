@@ -79,6 +79,14 @@ pub fn reference(s: &Session, value: &Value) -> Result<String, String> {
     find(s, value).map(of)
 }
 
+/// How messages call the font `text` names: a reference by the font's label ([`choices`]), else as given.
+pub(crate) fn spoken(s: &Session, text: &str) -> String {
+    if id_in(text).is_none() {
+        return text.to_string();
+    }
+    choices(s, |_| true).into_iter().find(|(reference, _)| reference == text).map_or_else(|| text.to_string(), |(_, label)| label)
+}
+
 fn may_be_told(path: &Path) -> bool {
     crate::file_access::check_read(path).is_ok()
 }

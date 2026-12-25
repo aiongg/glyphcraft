@@ -341,7 +341,7 @@ fn assign_source(s: &Session, p: &Params) -> Result<Font> {
         (Some(_), Some(_)) => return Err(p.bad("give only one of `file` and `font`")),
         (Some(path), None) => open_file(path)?,
         (None, Some(v)) => {
-            let index = super::compare::document_index(s, p, "font", v)?;
+            let index = super::shared::document_index(s, p, "font", v)?;
             let doc = s.documents().get(index).ok_or(crate::EngineError::NoDocument)?;
             Font::clone(&doc.font)
         }
