@@ -171,12 +171,8 @@ fn zone(p: &Params, font: &Font, text: &str) -> Result<ZoneRef> {
         "auto" => Ok(ZoneRef::Auto),
         "none" => Ok(ZoneRef::NoZone),
         name => {
-            let zones = settings(p, font)?.tt_zones;
-            zones
-                .iter()
-                .position(|z| z.name == name)
-                .map(ZoneRef::Index)
-                .ok_or_else(|| p.bad(format!("the main master has no TT zone named `{name}`")))
+            let zones = settings(p, font)?.zone_references();
+            zones.iter().position(|z| z == name).map(ZoneRef::Index).ok_or_else(|| p.bad(format!("the main master has no TT zone named `{name}`")))
         }
     }
 }
@@ -187,9 +183,13 @@ fn stem(p: &Params, font: &Font, text: &str) -> Result<(StemRef, Option<bool>)> 
         "auto" => Ok((StemRef::Auto, None)),
         "none" => Ok((StemRef::NoStem, None)),
         name => {
-            let stems = settings(p, font)?.tt_stems;
-            let i = stems.iter().position(|s| s.name == name).ok_or_else(|| p.bad(format!("the main master has no TT stem named `{name}`")))?;
-            Ok((StemRef::Index(i), stems.get(i).map(|s| s.horizontal)))
+            let settings = settings(p, font)?;
+            let i = settings
+                .stem_references()
+                .iter()
+                .position(|s| s == name)
+                .ok_or_else(|| p.bad(format!("the main master has no TT stem named `{name}`")))?;
+            Ok((StemRef::Index(i), settings.tt_stems.get(i).map(|s| s.horizontal)))
         }
     }
 }

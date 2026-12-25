@@ -42,7 +42,7 @@ use std::sync::Arc;
 use glyphcraft_hinting::control::ControlInstructions;
 use glyphcraft_hinting::imported::{ImportedProgram, imported_program, numbers_turned};
 use glyphcraft_hinting::settings::{
-    TTF_STEMS, TTF_ZONES, derived_tt_stems, derived_tt_zones, entry_names, family_tt_zones, hint_master_at, laid_out, main_master, stated_tt_counts,
+    TTF_STEMS, TTF_ZONES, derived_tt_stems, derived_tt_zones, family_tt_zones, hint_master_at, laid_out, main_master, stated_tt_counts,
     stated_tt_counts_differ,
 };
 use glyphcraft_hinting::tt::{TtSource, delta_column_key, has_tt_instructions, join_hints, same_nodes, tt_source};
@@ -1522,15 +1522,17 @@ fn set_tt_values(font: &Font, main: &str, out: &mut Font) -> Option<Vec<f64>> {
         };
         for p in m.params.0.iter_mut().filter(|p| !p.disabled) {
             let Value::Array(items) = &mut p.value else { continue };
-            let names = entry_names(&items.items, if p.name == TTF_ZONES { "zone" } else { "stem" });
-            for (item, name) in items.items.iter_mut().zip(names) {
-                let (Value::Dict(d), Some(what)) = (item, name) else { continue };
+            for (i, item) in items.items.iter_mut().enumerate() {
+                let Value::Dict(d) = item else { continue };
+                let name = d.get("name").and_then(Value::as_str).map(str::to_string);
                 if p.name == TTF_ZONES {
+                    let what = name.unwrap_or_else(|| format!("zone {}", i + 1));
                     let Some(z) = zones.iter().position(|z| z.name == what) else { continue };
                     let (Some(&at), Some(&size)) = (values.get(2 * z), values.get(2 * z + 1)) else { continue };
                     set(d, ["position", "pos"], at);
                     set(d, ["size", "size"], size);
                 } else if p.name == TTF_STEMS {
+                    let what = name.unwrap_or_else(|| format!("stem {}", i + 1));
                     let Some(s) = stems.iter().position(|s| s.name == what) else { continue };
                     let Some(&width) = values.get(2 * zones.len() + s) else { continue };
                     set(d, ["width", "size"], width);

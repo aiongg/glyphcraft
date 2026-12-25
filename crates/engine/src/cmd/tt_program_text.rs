@@ -62,7 +62,7 @@ type Names = (Vec<String>, Vec<(String, bool)>);
 
 fn names(p: &Params, font: &Font) -> Result<Names> {
     let hs = settings(p, font)?;
-    Ok((hs.tt_zones.iter().map(|z| z.name.clone()).collect(), hs.tt_stems.iter().map(|s| (s.name.clone(), s.horizontal)).collect()))
+    Ok((hs.zone_references(), hs.stem_references().into_iter().zip(hs.tt_stems.iter().map(|s| s.horizontal)).collect()))
 }
 
 fn get_program_text(s: &mut Session, v: &Value) -> Result<Value> {

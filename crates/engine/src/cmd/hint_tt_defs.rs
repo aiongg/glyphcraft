@@ -47,7 +47,7 @@
 use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
 
-use glyphcraft_hinting::settings::{TTF_STEMS, TTF_ZONES, derived_tt_stems, derived_tt_zones, entry_names, family_tt_zones, main_master};
+use glyphcraft_hinting::settings::{TTF_STEMS, TTF_ZONES, derived_tt_stems, derived_tt_zones, family_tt_zones, main_master};
 use glyphcraft_hinting::{
     DeltaDir, Deltas, Direction, HintSettings, MAX_DELTA_COLUMNS, MAX_DELTA_PPM, MAX_TT_STEMS, MAX_TT_ZONES, StemRef, TtInstruction, TtKind, TtStem,
     TtZone, ZoneRef, set_tt_instructions, tt_instructions,
@@ -423,14 +423,21 @@ fn hint_settings(p: &Params, font: &Font, master: &str) -> Result<HintSettings> 
     HintSettings::for_master(font, master).map_err(|e| p.bad(e.to_string()))
 }
 
+/// The name an entry is read under (the hinting crate's rule).
+fn stored_name(d: &Dict, index: usize, what: &str) -> String {
+    match d.get("name") {
+        Some(v) => v.as_str().map(|n| n.chars().take(MAX_NAME_LEN).collect()).unwrap_or_default(),
+        None => format!("{what} {}", index.saturating_add(1)),
+    }
+}
+
 fn load<T: Def>(p: &Params, font: &Font, master: &str) -> Result<List<T>> {
     let m = font.master(master).map_err(|_| no_master(p, master))?;
     let settings = hint_settings(p, font, master)?;
     let main = settings.main_master == master;
     let array = m.params.get(T::PARAM).and_then(PValue::as_array).cloned();
-    let names = array.as_ref().map(|a| entry_names(&a.items, T::WHAT)).unwrap_or_default();
     let mut stored: Vec<Option<(String, Dict)>> =
-        array.iter().flat_map(|a| a.items.iter()).zip(names).map(|(v, n)| v.as_dict().map(|d| (n.unwrap_or_default(), d.clone()))).collect();
+        array.iter().flat_map(|a| a.items.iter()).enumerate().map(|(i, v)| v.as_dict().map(|d| (stored_name(d, i, T::WHAT), d.clone()))).collect();
     let mut slots = Vec::new();
     for (i, def) in T::listed(&settings).iter().enumerate() {
         // The main master's list is its parameter in order; another master's is matched by name.
