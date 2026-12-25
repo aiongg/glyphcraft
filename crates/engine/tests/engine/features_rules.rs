@@ -220,6 +220,45 @@ fn an_included_file_stays_and_is_no_rule() {
     assert_eq!(code(&mut s, "ss01"), "include(nowhere.fea);\nsub b by d;\n");
 }
 
+/// The code of many UFOs is a list of files: their rules are read when asked for, and the files stay as they are.
+#[test]
+fn the_rules_of_included_files_are_read_in_the_place_of_the_statement() {
+    let folder = std::env::temp_dir().join(format!("glyphcraft-rules-included-{}", std::process::id()));
+    std::fs::create_dir_all(folder.join("features")).unwrap();
+    let smcp = "feature smcp {\n  sub [a @Low] by [a.sc a.alt];\n} smcp;";
+    std::fs::write(folder.join("all.fea"), format!("@Low = [b];\ninclude(features/caps.fea);\n{}", "feature ss01 { sub c by d; } ss01;\n")).unwrap();
+    std::fs::write(folder.join("features/caps.fea"), format!("# Capitals\n{smcp}\n")).unwrap();
+    let mut s = font();
+    run(&mut s, "font.features.addPrefix", json!({"name": "Files", "code": "include(all.fea);"}));
+    feature(&mut s, "calt", "sub a by b;");
+    let stored = s.font().unwrap().clone();
+    refused(&mut s, "font.features.rules", json!({"included": true}), "save the font");
+    let mut s = Session::new();
+    s.add_document(stored, Some(folder.join("Test.glyphcraft"))).unwrap();
+
+    // As stored the files are one statement.
+    assert_eq!(rules(&mut s, json!({"feature": "smcp"})), [] as [Value; 0]);
+    let read = run(&mut s, "font.features.rules", json!({"feature": "smcp", "included": true}));
+    let rule = &read["rules"][0];
+    assert_eq!((read["total"].clone(), read["file"].clone(), read["code"].clone()), (json!(1), json!("features/caps.fea"), json!(smcp)));
+    assert_eq!(read["files"], json!(["all.fea", "features/caps.fea"]));
+    assert_eq!(
+        (rule["input"][0]["glyphs"].clone(), rule["included"].clone(), rule["editable"].clone()),
+        (json!(["a", "b"]), json!(true), json!(false))
+    );
+    assert_eq!(rule["entry"], json!({"kind": "prefix", "name": "Files", "index": 0}));
+    refused(&mut s, "font.features.removeRules", json!({"ids": [rule["id"]]}), "there is no rule");
+    // A rule of the font's own is what it was.
+    let own = run(&mut s, "font.features.rules", json!({"feature": "calt", "included": true}));
+    assert_eq!(
+        (own["rules"][0]["editable"].clone(), own["rules"][0]["included"].clone(), own["file"].clone()),
+        (json!(true), json!(false), Value::Null)
+    );
+    std::fs::remove_file(folder.join("features/caps.fea")).unwrap();
+    refused(&mut s, "font.features.rules", json!({"included": true}), "features/caps.fea");
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
 #[test]
 fn rules_move_and_the_last_rule_of_the_app_takes_its_feature_with_it() {
     let mut s = font();
