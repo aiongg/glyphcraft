@@ -193,4 +193,38 @@ mod tests {
         set(Direction::Ltr);
         assert!(!line_from_right("حرف"));
     }
+
+    /// Things of `sizes` in a row in a room 200 wide, after some frames: where each stands in the last pass, and whether that
+    /// is where it stood in the frame before.
+    fn row(direction: Direction, sizes: &[f32]) -> (Vec<Rect>, bool) {
+        let mut frames = craft::ui::testing::Frames::new();
+        frames.screen(vec2(200.0, 60.0));
+        let (mut now, mut before) = (Vec::new(), Vec::new());
+        for _ in 0..6 {
+            before = std::mem::take(&mut now);
+            frames.frame(Vec::new(), |ui| {
+                set(direction);
+                now = scroll_row(ui, "row", |ui| {
+                    ui.spacing_mut().item_spacing = vec2(10.0, 0.0);
+                    sizes.iter().map(|wide| ui.allocate_space(vec2(*wide, 20.0)).1).collect()
+                });
+            });
+        }
+        set(Direction::Ltr);
+        (now.clone(), now == before)
+    }
+
+    #[test]
+    fn a_row_without_room_begins_at_its_right_end_and_rests_there() {
+        for sizes in [&[50.0, 60.0][..], &[90.0, 90.0, 90.0]] {
+            let (from_left, _) = row(Direction::Ltr, sizes);
+            let (from_right, rests) = row(Direction::Rtl, sizes);
+            assert!(rests, "{sizes:?}");
+            let mirrored: Vec<Rect> =
+                from_left.iter().map(|at| Rect::from_min_max(pos2(200.0 - at.right(), at.top()), pos2(200.0 - at.left(), at.bottom()))).collect();
+            for (at, wanted) in from_right.iter().zip(&mirrored) {
+                assert!((at.min - wanted.min).length() < 1.0 && (at.max - wanted.max).length() < 1.0, "{from_right:?} and not {mirrored:?}");
+            }
+        }
+    }
 }
