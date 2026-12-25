@@ -58,9 +58,7 @@ Edit is the place where one types, draws, spaces and kerns on the same texts. Th
   letter gets a line of its own.
 - **Ctrl 0** is Fit Glyph, and once more the view before it. Ctrl Shift 0 is Fit All Lines (`view.fitAllLines`).
 - **Space** held shows only the letters: no nodes, handles, anchors, guides, signs or pictures (`Canvas::clean`).
-- **Escape** ends a path that was begun or takes a measured line away (`Toolbox::open`), then
-  lets go of what is selected inside the letter, a picture too, then puts the tool down, and then lets go of the letter. A click on the empty paper
-  lets go of what is inside the letter first, too. `ONE_BY_ONE` in `edit/mod.rs` is the switch for these steps.
+- **Escape** ends a path that was begun or takes a measured line away (`Toolbox::open`), and only then puts the tool down.
 - **The way back** (`again.rs`). The letter one let go of last comes back with Enter and with every tool that draws. Until then
   Layers shows it pale, with a button.
 - **The row at the bottom** of the window has the zoom in percent and the three views to fit (`zoom.rs`), and nothing else.
@@ -368,7 +366,7 @@ the rows of that menu that do nothing here and are left out.
 
 **Another letter** opens with a click on its black, or a double click in its room. One click in the room is enough
 while no letter is open, for one that is not drawn, and in another line. In the line of the held letter a single click in the room of a letter
-lets go of the points; beside all lines a click deselects, what is selected inside the letter first.
+lets go of the points; beside all lines a click deselects everything.
 
 **Below 120 px per em** on the screen (`AIM` in `outline/mod.rs`) the held letter is not open: it stays filled, with its
 field, a click selects a letter and a drag moves nothing. A press of a tool that draws zooms in to it.
