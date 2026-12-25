@@ -519,9 +519,9 @@ fn the_panel_has_its_own_least_width() {
     assert!(rect(&mut t, "Install Test Font").top() > head.bottom());
 }
 
-/// Hand-written code that names an empty letter would not compile without it: that letter stays, the others can go.
+/// The rules of hand-written code that need an empty letter go with it, and are told after the export; the code stays.
 #[test]
-fn an_empty_letter_that_feature_code_names_stays_in_the_files() {
+fn an_empty_letter_that_feature_code_names_goes_with_its_rules() {
     let dir = folder("code");
     let mut t = started();
     let name = |t: &TestApp, code: u32| t.app.session.font().unwrap().glyphs.iter().find(|g| g.unicodes.contains(&code)).unwrap().name.clone();
@@ -530,14 +530,35 @@ fn an_empty_letter_that_feature_code_names_stays_in_the_files() {
     export(&mut t, &dir);
     wait(&mut t, "Export 3 Files");
     click(&mut t, "Export 3 Files");
-    assert!(!there(&mut t, "Leave Out"));
-    click(&mut t, "Leave Others Out");
+    click(&mut t, "Leave Out");
     wait(&mut t, "Files exported: 3");
+    assert!(there(&mut t, "1 rule left out: it needs glyphs that aren't exported"));
     let ttf = files(&dir).into_iter().find(|name| name.ends_with("Medium.ttf")).unwrap();
     let mut written = glyphcraft_engine::Session::default();
     written.execute("file.open", &json!({"path": dir.join(ttf)})).unwrap();
     let has = |code: u32| written.font().unwrap().glyphs.iter().any(|g| g.unicodes.contains(&code));
-    assert_eq!((has(0x71), has(0x70)), (true, false), "q is named, p is not");
+    assert_eq!((has(0x6E), has(0x71)), (true, false));
+    assert!(t.app.session.font().unwrap().features.features.iter().any(|f| f.code == format!("sub n by {q};")));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// What the files lose of the feature code with a letter that isn't exported stands there before the export.
+#[test]
+fn rules_that_go_with_a_letter_are_told_before_the_export() {
+    let dir = folder("rules");
+    let mut t = started();
+    let n = t.app.session.font().unwrap().glyphs.iter().find(|g| g.unicodes.contains(&0x6E)).unwrap().name.clone();
+    for (command, params) in [
+        ("glyph.newGlyph", json!({"name": "part.hidden"})),
+        ("glyph.setExport", json!({"glyphs": ["part.hidden"], "export": false})),
+        ("font.features.addFeature", json!({"tag": "ss01", "code": format!("sub {n} by part.hidden;")})),
+    ] {
+        t.app.session.execute(command, &params).unwrap();
+    }
+    export(&mut t, &dir);
+    wait(&mut t, "Export 3 Files");
+    assert!(there(&mut t, "1 rule left out: it needs glyphs that aren't exported"));
+    assert!(t.frames.texts().iter().any(|run| run.text.contains("feature ss01, line 1") && run.text.contains("part.hidden")));
     let _ = std::fs::remove_dir_all(&dir);
 }
 
