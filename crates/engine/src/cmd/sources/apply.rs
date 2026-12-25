@@ -139,7 +139,7 @@ pub(super) fn apply(
     references.point(&mut file, &ReferenceLists::of(b), &lists)?;
     if everything {
         let places: HashMap<usize, usize> = pairs(List::Glyphs).into_iter().filter_map(|(a, b)| Some((a?, b?))).collect();
-        take_unlisted(&mut font, a, |i, _, layer| {
+        take_unlisted(&mut font, a, |i, layer| {
             let j = *places.get(&i)?;
             let same = |other: &Layer| {
                 let alike = layer.is_master_layer() == other.is_master_layer() && (layer.is_master_layer() || layer.id == other.id);
