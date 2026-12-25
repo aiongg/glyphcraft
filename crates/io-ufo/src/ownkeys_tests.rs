@@ -225,7 +225,8 @@ fn two_masters() -> Font {
     f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }].into();
     f.instances = Arc::new(instances());
     for i in Arc::make_mut(&mut f.instances) {
-        i.location = PerAxis::as_read(i.location.in_order(&f.axes)[..1].to_vec());
+        // The variable font has no location.
+        i.location = PerAxis::as_read(i.location.in_order(&f.axes).iter().take(1).copied().collect());
     }
     Arc::make_mut(&mut f.masters)[0].location = PerAxis::as_read(vec![400.0]);
     let mut bold = f.masters[0].clone();
