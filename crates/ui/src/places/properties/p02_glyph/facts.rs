@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 use craft::ui::runtime::env::{Env, Label, WordSet as _};
 use egui::{Align2, Rect, Ui, Vec2, pos2};
+use glyphcraft_engine::cmd::status;
 use glyphcraft_model::{ColorLabel, Font, Glyph, GlyphInfo};
 use serde_json::{Value, json};
 
@@ -265,7 +266,7 @@ impl Facts {
         }
     }
 
-    /// Category, script, label, tags and the switch Export of `names`. A tag that is typed goes to `to`.
+    /// Category, script, label, status, tags and the switch Export of `names`. A tag that is typed goes to `to`.
     pub fn kinds(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, names: &[Arc<str>], to: &[Arc<str>]) {
         let doc = Rc::clone(&cx.view.doc);
         let common = self.common(cx, names);
@@ -287,6 +288,18 @@ impl Facts {
         if let Some(nth) = down_from(ui, rect, |ui| labels(ui, &colors, label)) {
             let color = LABELS.get(usize::from(nth)).copied().flatten();
             cx.run("glyph.setColorLabel", json!({ "glyphs": glyphs, "color": color }));
+        }
+        let defs = status::definitions(&doc.font);
+        if !defs.is_empty() {
+            let rect = row(ui, words.status.as_str());
+            let now = same(names.iter().map(|name| doc.font.glyph(name).and_then(|glyph| status::status_of(&defs, glyph)).map(|def| def.code)));
+            // Without a default one a glyph can be in none.
+            let none = (!defs.iter().any(|def| def.is_default)).then(|| Choice::new(None, words.no_status.as_str()));
+            let choices: Vec<Choice<Option<i64>>> =
+                none.into_iter().chain(defs.iter().map(|def| Choice::new(Some(def.code), def.name.as_str()))).collect();
+            if let Some(to) = List::new(words.status.as_str(), now.as_ref(), &choices).show(ui, rect) {
+                cx.run("glyph.setStatus", json!({ "glyphs": glyphs, "status": to }));
+            }
         }
         let rect = row(ui, words.tags.as_str());
         // Of several glyphs the tags that all of them have.

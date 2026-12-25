@@ -73,6 +73,8 @@ craft::ui::words! {
         /// The color label, and its colors.
         label: "glyphcraftGlyphForm.label" = "Label";
         no_label: "glyphcraftGlyphForm.noLabel" = "No Label";
+        status: "glyphcraftGlyphForm.status" = "Status";
+        no_status: "glyphcraftGlyphForm.noStatus" = "No Status";
         orange: "glyphcraftGlyphForm.orange" = "Orange";
         red: "glyphcraftGlyphForm.red" = "Red";
         green: "glyphcraftGlyphForm.green" = "Green";

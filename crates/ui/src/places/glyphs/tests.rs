@@ -287,7 +287,7 @@ fn what_display_says_shows_and_is_saved() {
     let kept = saved(&t, "glyphs");
     let of = |key: &str| kept[key].clone();
     assert_eq!((of("sort"), of("beside"), of("hideMissing"), of("labelColors")), (json!("font"), json!(true), json!(true), json!(false)));
-    assert_eq!(kept["below"], json!({"name": true, "code": false, "width": false, "sides": true}));
+    assert_eq!(kept["below"], json!({"name": true, "code": false, "width": false, "sides": true, "status": false}));
     let mut other = super::Glyphs::default();
     other.restore(&kept);
     assert_eq!(other.save(), kept);
@@ -1577,4 +1577,24 @@ fn a_folder_of_sets_is_made_takes_a_dragged_set_and_goes_without_it() {
     assert_eq!(called(&mut t, "Remove Filter: Forms").len(), 1, "and goes on showing");
     row_menu(&mut t, "Forms", "Delete Folder");
     assert_eq!(on_computer(&t), ["Rounds"], "and stays when the folder goes");
+}
+
+/// A font's own statuses stand at the left, each with the glyphs in it; a font without any has no such rows.
+#[test]
+fn the_fonts_own_statuses_stand_at_the_left_and_filter() {
+    let mut t = glyphs();
+    assert!(called(&mut t, "Proofread").is_empty());
+    let run = |t: &mut TestApp, command: &str, params: Value| {
+        t.ok("engine.execute", json!({"command": command, "params": params}));
+        t.frames(3);
+    };
+    let statuses = json!({"statuses": [{"code": 1, "name": "Proofread", "color": [0.2, 0.6, 0.2, 1]}]});
+    run(&mut t, "font.setStatusDefinitions", statuses);
+    run(&mut t, "glyph.setStatus", json!({"glyphs": ["o"], "status": "Proofread"}));
+    press_row(&mut t, "Proofread");
+    assert_eq!((called(&mut t, "o").len(), called(&mut t, "n").len()), (1, 0));
+    // The set goes with its status: all glyphs show again.
+    run(&mut t, "font.setStatusDefinitions", json!({"statuses": []}));
+    assert!(called(&mut t, "Proofread").is_empty());
+    assert_eq!(called(&mut t, "n").len(), 1);
 }
