@@ -1590,11 +1590,8 @@ fn edit_opens_at_the_letter_asked_for() {
 
 #[test]
 fn a_letter_no_text_has_is_offered_in_a_line_of_its_own() {
-    let mut t = edit();
-    key(&mut t, "t", json!({}));
-    chord(&mut t, "a");
-    t.ok("ui.text", json!({"text": "nn"}));
-    key(&mut t, "Escape", json!({}));
+    // Small enough for both lines to have their label on the paper.
+    let mut t = edit_of(with_text("nn", 100.0));
     go(&mut t, json!({"place": "edit", "glyph": "H", "fit": false}));
     t.frames(4);
     assert_eq!((written(&t), labels(&mut t), held(&t)), (vec!["nn".to_string()], 2, "H".to_string()));
@@ -1607,11 +1604,8 @@ fn a_letter_no_text_has_is_offered_in_a_line_of_its_own() {
 /// The word another place shows comes along, also where a text here has the letter; a text that has the word is used.
 #[test]
 fn a_letter_opened_from_a_word_stands_in_that_word() {
-    let mut t = edit();
-    key(&mut t, "t", json!({}));
-    chord(&mut t, "a");
-    t.ok("ui.text", json!({"text": "nn"}));
-    key(&mut t, "Escape", json!({}));
+    // Small enough for both lines to have their label on the paper.
+    let mut t = edit_of(with_text("nn", 100.0));
     let at = json!({"place": "edit", "glyph": "n", "fit": false, "word": "hon", "item": 2, "weight": 2});
     go(&mut t, at.clone());
     t.frames(6);
@@ -2366,9 +2360,10 @@ fn escape_lets_go_and_stays() {
     }
     t.frames(3);
     assert_eq!(t.app.places.as_ref().unwrap().first.place, "edit");
-    assert!(!draws(&mut t));
+    // Layers offers the glyph one let go of. Select All would select it again.
+    assert!(found(&mut t, "Edit n").is_some());
     click(&mut t, middle);
-    assert!(draws(&mut t));
+    assert!(found(&mut t, "Edit n").is_none() && draws(&mut t));
 }
 
 /// With Select, Escape lets go of the letter and takes no line away.
@@ -2525,7 +2520,6 @@ fn the_white_opens_the_same_letter_again_one_of_another_line_and_a_space() {
 
     let mut s = with_text("n o", 400.0);
     s.edit("a space", |font| {
-        font.add_glyph("space", Vec::new(), 300.0)?;
         let mut layers = font.glyph("n").map(|n| n.layers.clone()).unwrap_or_default();
         for layer in &mut layers {
             (layer.shapes, layer.width) = (Vec::new(), 300.0);
@@ -2545,10 +2539,10 @@ fn the_white_opens_the_same_letter_again_one_of_another_line_and_a_space() {
 #[test]
 fn a_number_typed_before_the_click_on_another_letter_is_kept() {
     let mut t = edit_of(with_text("no", 400.0));
+    show(&mut t, "view.showInfo");
     let at = on_screen(&t, 700.0, 600.0);
-    let id = numbers(&mut t, "Width").remove(0);
-    t.ok("ui.click", json!({"element": id}));
-    t.frames(3);
+    let number = rect(&mut t, "Width").center();
+    click(&mut t, number);
     t.ok("ui.text", json!({"text": "500"}));
     click(&mut t, at);
     assert_eq!((held(&t).as_str(), sides(&t, "n", 0).1), ("o", 500.0));

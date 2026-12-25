@@ -22,13 +22,18 @@ fn open(session: Session, glyph: &str) -> TestApp {
 }
 
 /// The same, the em `size` points high.
-fn sized(mut session: Session, glyph: &str, size: f64) -> TestApp {
+fn sized(session: Session, glyph: &str, size: f64) -> TestApp {
+    shown(session, glyph, size, true)
+}
+
+/// [`sized`]; without `fit` the letter keeps its size on the paper.
+fn shown(mut session: Session, glyph: &str, size: f64, fit: bool) -> TestApp {
     let texts = json!({"texts": [{"text": glyph, "size": size}]});
     session.execute("font.record.note", &json!({"name": RECORD, "value": texts})).unwrap();
     let mut t = TestApp::with(session);
     t.ok("engine.execute", json!({"command": "window.newWindow", "params": {"on": true}}));
     t.frames(2);
-    go(&mut t, json!({"place": "edit", "glyph": glyph}));
+    go(&mut t, json!({"place": "edit", "glyph": glyph, "fit": fit}));
     t.frames(6);
     t
 }
@@ -550,10 +555,7 @@ fn a_small_letter_has_only_the_handles_of_its_selected_node() {
             let ring = json!({"glyph": "l", "layer": master, "x": 100, "y": 0, "width": 300, "height": 500});
             s.execute("path.addEllipse", &ring).unwrap();
         }
-        let mut t = sized(s, "l", size);
-        // A small letter was fitted to the paper as it was opened.
-        t.ok("engine.execute", json!({"command": "view.zoomToActualSize", "params": {}}));
-        t.frames(4);
+        let mut t = shown(s, "l", size, false);
         let left_out = |t: &TestApp| crate::app::context_menu::scene_of(&t.app).unwrap().0.hidden_handles.len();
         hold(&mut t, []);
         assert_eq!(left_out(&t), if all { 0 } else { 8 }, "{size}: nothing selected");
@@ -737,7 +739,7 @@ fn a_form_for_a_range_of_weights_shows_at_the_master_in_it() {
         .session
         .edit("another form", |font| {
             for layer in font.glyph_mut("n")?.layers.iter_mut().filter(|l| !l.info.attrs.axis_rules.is_empty()) {
-                layer.shapes = vec![Shape::Path(glyphcraft_model::Path::rect(1000.0, 0.0, 50.0, 100.0))];
+                layer.shapes = vec![Shape::Path(glyphcraft_model::Path::rect(1000.0, 0.0, 1050.0, 100.0))];
                 layer.width = 1234.0;
             }
             let around = Shape::Component(glyphcraft_model::Component::new("n", 0.0, 0.0));
