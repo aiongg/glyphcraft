@@ -48,8 +48,7 @@ fn parent_traversal_relative_paths_and_bad_input() {
     assert_eq!(roots.check(&back, Access::Read), Ok(()), "`..` that stays inside");
     let missing = format!("{}{sep}nope{sep}..{sep}..{sep}outside{sep}x.ttf", s(base.join("out")));
     let e = roots.check(&missing, Access::Write).unwrap_err();
-    // Windows resolves `..` by name first (so does opening the file there): then it's outside.
-    assert!(e.contains("parent traversal below a folder that doesn't exist") || e.contains("outside the write root"), "{e}");
+    assert!(e.contains("outside the write root"), "`..` below a folder that doesn't exist: {e}");
     // The tests' working directory is the crate's folder: not inside the roots.
     assert!(roots.check("a.glyphs", Access::Read).unwrap_err().contains("outside the read root"));
     assert!(roots.check("", Access::Read).unwrap_err().contains("path is empty"));
@@ -96,7 +95,7 @@ fn links_are_followed_before_comparing() {
     assert!(e.contains("outside the write root"), "a folder link out: {e}");
     assert!(made(&base.join("outside/gone.ttf"), &base.join("out/dangling.ttf")));
     let e = roots.check(&s(base.join("out/dangling.ttf")), Access::Write).unwrap_err();
-    assert!(e.contains("a link that leads nowhere"), "writing would create the file outside: {e}");
+    assert!(e.contains("outside the write root"), "writing would create the file outside: {e}");
     // A link to a folder inside the root stays inside.
     assert!(made(&base.join("in/sub"), &base.join("in/alias")));
     assert_eq!(roots.check(&s(base.join("in/alias/x.glyphs")), Access::Read), Ok(()));
@@ -104,6 +103,37 @@ fn links_are_followed_before_comparing() {
     assert!(made(&base.join("in"), &base.join("in-link")));
     let linked = AutomationRoots::new(Some(&base.join("in-link")), None).unwrap().unwrap();
     assert_eq!(linked.check(&s(base.join("in/a.glyphs")), Access::Read), Ok(()));
+    let _ = std::fs::remove_dir_all(base);
+}
+
+/// The refusal of a path outside, or behind a link that leads there, is the same whatever stands at it.
+#[cfg(unix)]
+#[test]
+fn a_refusal_does_not_tell_what_is_outside() {
+    use std::os::unix::fs::symlink;
+    let (base, roots) = folders("untold");
+    let away = base.join("outside/away");
+    symlink(&away, base.join("in/link")).unwrap();
+    symlink(&away, base.join("out/link")).unwrap();
+    let states: [&dyn Fn(); 6] = [
+        &|| {},
+        &|| std::fs::write(&away, "x").unwrap(),
+        &|| std::fs::create_dir(&away).unwrap(),
+        &|| symlink(base.join("outside/secret.glyphs"), &away).unwrap(),
+        &|| symlink(base.join("outside/gone"), &away).unwrap(),
+        &|| symlink(&away, &away).unwrap(),
+    ];
+    let paths = ["outside/away", "outside/away/x.fea", "outside/away/../x.fea", "in/link", "in/link/x.fea", "in/link/../x.fea"];
+    let told = || -> Vec<_> {
+        let ask = |path: &&str| [Access::Read, Access::Write].map(|access| roots.check(&s(base.join(path)), access).unwrap_err());
+        paths.iter().chain(&["out/link", "out/link/x.fea"]).map(ask).collect()
+    };
+    let nothing = told();
+    for (i, put) in states.into_iter().enumerate() {
+        put();
+        assert_eq!(told(), nothing, "state {i}");
+        let _ = std::fs::remove_dir(&away).or_else(|_| std::fs::remove_file(&away));
+    }
     let _ = std::fs::remove_dir_all(base);
 }
 

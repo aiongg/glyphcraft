@@ -14,6 +14,9 @@
 //! absolute path is refused. A path may climb above the top of the file set: it then names a
 //! file on disk outside the include folder, which is read when the [`crate::IncludeCheck`]
 //! allows it (every file, without one).
+//!
+//! With an [`crate::IncludeCheck`], a file it refuses is as if it were not there, in every message
+//! too ([`missing`]): whether it exists, and where a link leads, is not told.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::ops::Range;
@@ -26,6 +29,12 @@ use crate::{Diagnostic, Limits, MAX_PATH_BYTES, Severity, VirtualFiles};
 
 /// The files one compile reads, by normalised path.
 pub(crate) type Loaded = Arc<BTreeMap<String, Arc<str>>>;
+
+/// Why an included file has no text: the one answer for a file that is not there and one the
+/// include check of `files` refuses.
+pub(crate) fn missing(files: &VirtualFiles) -> &'static str {
+    if files.include_check().is_some() { "not found, or may not be read" } else { "not found" }
+}
 
 /// Follows the include statements from the root file and loads every file they reach.
 pub(crate) fn load(files: &VirtualFiles, limits: &Limits) -> Result<(String, Loaded), Vec<Diagnostic>> {
@@ -56,7 +65,8 @@ fn load_as(files: &VirtualFiles, limits: &Limits, view: View) -> Result<(String,
 /// A file on disk that feature code includes, directly or through another file ([`included_files`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct IncludedFile {
-    /// Its path from the include folder, as diagnostics name it; as written when no file was found.
+    /// Its path from the include folder, as diagnostics name it; as written when no file was found
+    /// that may be read.
     pub name: String,
     /// Its path with links followed; `None` when it was not read.
     pub path: Option<PathBuf>,
@@ -64,6 +74,9 @@ pub struct IncludedFile {
     pub text: Result<Arc<str>, String>,
     /// The file is not UTF-8: `text` has U+FFFD where it could not be read.
     pub lossy: bool,
+    /// Where it was looked for when no file was found that may be read: paths from the include
+    /// folder, as `name` is for a file that was found. Empty otherwise.
+    pub tried: BTreeSet<String>,
 }
 
 /// The files on disk `files` includes, each once: those of a file in the order it names them,
@@ -76,6 +89,8 @@ pub fn included_files(files: &VirtualFiles, limits: &Limits) -> Vec<IncludedFile
     let most = limits.include_files.min(crate::MAX_INCLUDE_FILES);
     let mut out = Vec::new();
     let mut seen = BTreeSet::from([root.clone()]);
+    // Where in `out` the files are that were not found, by what the code calls them.
+    let mut unread: HashMap<String, usize> = HashMap::new();
     // The files to look into with how deep they lie, the next one last.
     let mut pending: Vec<(String, Arc<str>, usize)> = vec![(root, Arc::from(files.root_text()), 1)];
     while let Some((from, text, at)) = pending.pop() {
@@ -89,7 +104,13 @@ pub fn included_files(files: &VirtualFiles, limits: &Limits) -> Vec<IncludedFile
             }
             let Some(name) = loader.target(&from, raw) else {
                 if seen.insert(raw.to_string()) {
-                    out.push(IncludedFile { name: raw.to_string(), path: None, text: Err(format!("`{raw}` was not found")), lossy: false });
+                    unread.insert(raw.to_string(), out.len());
+                    let text = Err(loader.not_found(raw));
+                    out.push(IncludedFile { name: raw.to_string(), path: None, text, lossy: false, tried: BTreeSet::new() });
+                }
+                // Another file that names it so is looked in from its own folder.
+                if let Some(file) = unread.get(raw).and_then(|i| out.get_mut(*i)) {
+                    file.tried.extend(candidates(&loader.root_dir, &from, raw));
                 }
                 continue;
             };
@@ -101,12 +122,12 @@ pub fn included_files(files: &VirtualFiles, limits: &Limits) -> Vec<IncludedFile
                 continue;
             }
             let file = match loader.from_disk(&name) {
-                Err(why) => IncludedFile { name, path: None, text: Err(why), lossy: false },
-                Ok((real, Contents::Text(text))) => IncludedFile { name, path: Some(real), text: Ok(text), lossy: false },
+                Err(why) => IncludedFile { name, path: None, text: Err(why), lossy: false, tried: BTreeSet::new() },
+                Ok((real, Contents::Text(text))) => IncludedFile { name, path: Some(real), text: Ok(text), lossy: false, tried: BTreeSet::new() },
                 Ok((real, Contents::Bytes(bytes))) => {
                     let text = String::from_utf8_lossy(&bytes);
                     let lossy = matches!(text, std::borrow::Cow::Owned(_));
-                    IncludedFile { name, path: Some(real), text: Ok(Arc::from(&*text)), lossy }
+                    IncludedFile { name, path: Some(real), text: Ok(Arc::from(&*text)), lossy, tried: BTreeSet::new() }
                 }
             };
             if let Ok(text) = &file.text {
@@ -156,10 +177,13 @@ impl<'a> Loader<'a> {
     }
 
     /// The file the statement `include(raw)` in the file `from` names. A candidate the include
-    /// check refuses does not hide a later one it allows; when every candidate is refused, the
-    /// first that exists is taken so that reading it reports the refusal.
+    /// check refuses is passed over like one that is not there.
     fn target(&self, from: &str, raw: &str) -> Option<String> {
-        resolve(&self.root_dir, from, raw, |p| self.exists(p, true)).or_else(|| resolve(&self.root_dir, from, raw, |p| self.exists(p, false)))
+        resolve(&self.root_dir, from, raw, |p| self.exists(p))
+    }
+
+    fn not_found(&self, name: &str) -> String {
+        format!("`{name}` was {}", missing(self.files))
     }
 
     /// The expanded size of `path` and how many files deep its includes go.
@@ -213,16 +237,15 @@ impl<'a> Loader<'a> {
         Ok((size, height))
     }
 
-    /// Whether `path` names a file in the set or on disk; with `checked`, a file on disk counts
-    /// only when the include check allows it.
-    fn exists(&self, path: &str, checked: bool) -> bool {
+    /// Whether `path` names a file in the set, or one on disk that the include check allows.
+    fn exists(&self, path: &str) -> bool {
         if self.files.get(path).is_some() {
             return true;
         }
         let Some(file) = self.disk_path(path) else {
             return false;
         };
-        let check = self.files.include_check().filter(|_| checked);
+        let check = self.files.include_check();
         if let Some((real, _)) = self.files.text_for(&file) {
             return check.is_none_or(|check| check.check(&real).is_ok());
         }
@@ -252,14 +275,19 @@ impl<'a> Loader<'a> {
     /// What stands for the file on disk that `path` names, and its path with links followed.
     fn from_disk(&mut self, path: &str) -> Result<(PathBuf, Contents), String> {
         let Some(file) = self.disk_path(path) else {
-            return Err(format!("`{path}` was not found"));
+            return Err(self.not_found(path));
         };
+        let check = self.files.include_check();
         let (real, changed) = match self.files.text_for(&file) {
             Some((real, text)) => (real, Some(text)),
-            None => (file.canonicalize().map_err(|e| format!("`{path}` could not be read: {e}"))?, None),
+            None => match file.canonicalize() {
+                Ok(real) => (real, None),
+                Err(_) if check.is_some() => return Err(self.not_found(path)),
+                Err(e) => return Err(format!("`{path}` could not be read: {e}")),
+            },
         };
-        if let Some(check) = self.files.include_check() {
-            check.check(&real).map_err(|e| format!("`{path}` cannot be read: {e}"))?;
+        if check.is_some_and(|check| check.check(&real).is_err()) {
+            return Err(self.not_found(path));
         }
         let budget = self.limits.text_bytes.saturating_sub(self.files.total_bytes()).saturating_sub(self.disk_bytes);
         let too_much = format!("the feature code with its includes comes to more than {} bytes", self.limits.text_bytes);
@@ -296,8 +324,12 @@ impl<'a> Loader<'a> {
 /// The first of the candidate paths for `raw`, included from `from`, that `exists`; `None`
 /// when the path is refused or names no file.
 pub(crate) fn resolve(root_dir: &str, from: &str, raw: &str, exists: impl Fn(&str) -> bool) -> Option<String> {
-    let candidates = [normalize(root_dir, raw), normalize(parent(from), raw)];
-    candidates.into_iter().flatten().find(|p| exists(p))
+    candidates(root_dir, from, raw).find(|p| exists(p))
+}
+
+/// Where `raw`, included from `from`, is looked for, the first place first.
+fn candidates(root_dir: &str, from: &str, raw: &str) -> impl Iterator<Item = String> {
+    [normalize(root_dir, raw), normalize(parent(from), raw)].into_iter().flatten()
 }
 
 pub(crate) fn parent(path: &str) -> &str {
@@ -543,12 +575,14 @@ pub(crate) fn check_nesting(path: &str, text: &str, view: View, limit: usize) ->
 pub(crate) struct MapResolver {
     pub files: Loaded,
     pub root_dir: String,
+    /// What it says of any other file ([`missing`]).
+    pub missing: &'static str,
 }
 
 impl SourceResolver for MapResolver {
     fn get_contents(&self, path: &Path) -> Result<Arc<str>, SourceLoadError> {
         let key = path.to_string_lossy();
-        self.files.get(key.as_ref()).cloned().ok_or_else(|| SourceLoadError::new(path.to_path_buf(), "file not found"))
+        self.files.get(key.as_ref()).cloned().ok_or_else(|| SourceLoadError::new(path.to_path_buf(), format!("file {}", self.missing)))
     }
 
     fn resolve_raw_path(&self, path: &Path, included_from: Option<&Path>) -> PathBuf {

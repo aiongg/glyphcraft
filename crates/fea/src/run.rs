@@ -38,6 +38,8 @@ struct Job<'a> {
     files: Loaded,
     /// The files as written.
     sources: Loaded,
+    /// [`resolve::missing`] of the request's files.
+    missing: &'static str,
     lifted: Lifted,
     /// What the tables fea-rs builds need after that.
     dialect: Dialect,
@@ -148,6 +150,7 @@ pub(crate) fn run(req: &CompileRequest, mode: Mode) -> Result<Output, Vec<Diagno
         root,
         files: lifted.files.clone(),
         sources: files,
+        missing: resolve::missing(req.files),
         lifted,
         dialect,
         resolved,
@@ -303,7 +306,7 @@ impl Job<'_> {
     /// `files` parsed from the root file and checked against the limits.
     fn parse(&self, files: &Loaded, glyph_map: &GlyphMap, max: usize) -> Result<(ParseTree, Vec<Diagnostic>), Vec<Diagnostic>> {
         let root_dir = self.root.rsplit_once('/').map_or("", |(d, _)| d).to_string();
-        let resolver = MapResolver { files: files.clone(), root_dir };
+        let resolver = MapResolver { files: files.clone(), root_dir, missing: self.missing };
         let (tree, parsed) = fea_rs::parse::parse_root(PathBuf::from(&self.root), Some(glyph_map), Box::new(resolver))
             .map_err(|e| vec![Diagnostic::at(self.root.clone(), 0..0, Severity::Error, e.to_string())])?;
         let messages = convert(&tree, &parsed, max);
@@ -862,7 +865,7 @@ fn origins(tree: &ParseTree, root: &str, files: &Loaded, max_steps: usize) -> Op
     let code: String = tree.root().iter_tokens().map(|t| t.as_str()).collect();
     let mut join = Join {
         files,
-        resolver: MapResolver { files: files.clone(), root_dir: parent(root).to_string() },
+        resolver: MapResolver { files: files.clone(), root_dir: parent(root).to_string(), missing: "" },
         found: HashMap::new(),
         chunks: Vec::new(),
         at: 0,
