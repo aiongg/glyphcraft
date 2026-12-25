@@ -917,6 +917,29 @@ mod tests {
         assert_eq!(pairs(&mut app, Batch::AutoKern, &s).unwrap(), named(&[("o", "c"), ("c", "T")]));
     }
 
+    /// The rows chosen in the Kerning window are parked with their font. A press in the dialog of that font takes them, not
+    /// those of the font in front.
+    #[test]
+    fn a_press_takes_the_rows_of_the_dialogs_font() {
+        use crate::dialogs::fonts;
+        let mut app = app();
+        let twin = glyphcraft_model::Font::clone(app.session.font().unwrap());
+        app.session.add_document(twin, None).unwrap();
+        app.session.execute("document.activate", &json!({"index": 0})).unwrap();
+        app.drain();
+        shell(&mut app, "window.kerning", json!({"select": [{"left": "T", "right": "@o"}]}));
+        shell(&mut app, "dialog.autoKern", json!({}));
+        app.sent.push(Msg::run("document.activate", json!({"index": 1})));
+        app.drain();
+        app.status.clear();
+        shell(&mut app, "window.kerning", json!({"select": [{"left": "A", "right": "V"}]}));
+        let taken = fonts::with(&mut app, "kerningBatch", |app| {
+            fonts::act(app)?;
+            pairs(app, Batch::AutoKern, &Settings::default())
+        });
+        assert_eq!(taken.unwrap().unwrap(), named(&[("T", "@o")]));
+    }
+
     /// Kern to Distance previews without storing; Apply stores the ticked rows in one undo step and leaves the unticked
     /// one; a preview of a font that changed since is not applied.
     #[test]

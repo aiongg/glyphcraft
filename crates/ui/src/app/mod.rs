@@ -753,7 +753,7 @@ impl GlyphCraftApp {
             Msg::Ask(question) => {
                 let out = self.apply_now(GlyphCraftApp::route(question.command.clone()), ask_files, origin);
                 if let Some(places) = &mut self.places {
-                    places.answers.push((question, out.clone()));
+                    places.answered(question, out.clone(), self.session.active().map(|doc| doc.id));
                 }
                 out
             }

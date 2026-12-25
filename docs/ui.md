@@ -141,6 +141,10 @@ default (`shell::masters::current_master` and `shown_layer` give the master and 
 every keystroke. Menu rows, keys and the tool rail fire commands through the same catalog; a
 fired command becomes one of these messages in `GlyphCraftApp::output`.
 
+A posted message is for the font the window showed as it was posted, and runs in that one, whichever font is in front by
+then; the view does not have to say it (`app/front.rs`, `Posted`). A command that acts on no font goes into `FREE` or
+`FREE_AREAS` there; `window.…` with parameters is for a font unless it is in `SET_UP`, and `places.go` unless it names only the place. A new `ViewMsg` says in `front::reach` whether it is of the window, of a font, or only of the moment.
+
 A new shell command goes in its module's `COMMANDS` slice (`shell/window.rs` is the example). A
 new module adds one `Module` line to `shell::commands::MODULES`.
 
@@ -219,7 +223,10 @@ to a command, a projection, the close decision) is a plain test on `GlyphCraftAp
   Font View is the showing tab. Each open document has its own tab set (`tabs::follow_document`, run when a
   command or the drain may have switched the active document): the live tab's state goes back into its tab, the set is
   put away for its document, and the new document's set comes back with its live tab made live. A window, and each
-  document opened into it, opens on Font View with no Edit View tab; a closed document's tabs are dropped. Tests of
+  document opened into it, opens on Font View with no Edit View tab; a closed document's tabs are dropped. What is
+  picked in a panel or window beside the tabs goes along with them: a new field of `ViewState` that names something in
+  the font is one more line in `shell/tabs/picks.rs`. What is open over the canvas or half done with the pointer ends
+  in `shell/tabs/open.rs`. Tests of
   the edit view start from `GlyphCraftApp::with_edit_tab` (and `TestApp`, which uses it): the app with one Edit View tab
   showing the font's first glyph. `shell/tabs/upkeep.rs` keeps the tabs in step with the document: File › Open (and a
   URL that opens a file) adds a tab per display string behind Font View, Save and Save As write the open tabs into

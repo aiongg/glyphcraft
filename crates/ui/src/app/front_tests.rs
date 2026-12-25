@@ -142,7 +142,48 @@ fn a_step_on_the_canvas_ends_with_its_font() {
     let mut app = app();
     let before = fonts(&app);
     let press = Msg::Tool(ToolInput::Key(glyphcraft_tools::KeyEvent::press(glyphcraft_tools::Key::Right, Default::default())));
-    app.sent.extend([Msg::View(ViewMsg::SelectGlyph("A".into())), activate(1), press]);
+    let menu = Msg::View(ViewMsg::LayerMenu(Some("l1".into())));
+    app.sent.extend([Msg::View(ViewMsg::SelectGlyph("A".into())), activate(1), press, menu]);
     app.drain();
     assert!(changed(&app, &before).is_empty() && !app.status_failed, "{}", app.status);
+    assert_eq!(app.view.layers.menu_row, None, "a menu of the first font opened over the second");
+}
+
+/// What the font before left to do lends it, and does not take the next step from the font in front.
+#[test]
+fn a_step_in_the_font_in_front_runs_behind_a_loan() {
+    let mut app = app();
+    let before = fonts(&app);
+    let (id, params) = width();
+    app.sent.push(Msg::run(id, params));
+    app.session.execute("document.activate", &json!({"index": 1})).unwrap();
+    crate::shell::tabs::follow_document(&mut app);
+    app.sent.push(Msg::View(ViewMsg::LayerMenu(Some("l1".into()))));
+    app.drain();
+    assert_eq!((changed(&app, &before), front(&app)), (vec![before[0].0], Some(before[1].0)), "{}", app.status);
+    assert_eq!(app.view.layers.menu_row.as_deref(), Some("l1"));
+}
+
+/// A command of the window that names something in a font is for that font.
+#[test]
+fn a_place_is_the_windows_and_a_glyph_in_it_the_fonts() {
+    let shell = |id: &str, params: Value| reach(&Msg::Shell(CommandRef::with_params(id, params)));
+    for (id, params) in [
+        ("places.go", json!({"place": "glyphs", "choose": ["A"]})),
+        ("window.shapeOrder", json!({"glyph": "A"})),
+        ("window.spaceCenter", json!({"select": 1})),
+        ("window.kerning", json!({"edit": {"left": "A", "right": "V", "column": 0}})),
+        ("window.ttfZones", json!({"family": true})),
+        ("window.ttDebugger", json!({"action": "step"})),
+    ] {
+        assert_eq!(shell(id, params.clone()), Reach::Font, "{id} {params}");
+    }
+    for (id, params) in [
+        ("places.go", json!({"place": "glyphs", "second": true})),
+        ("window.togglePanel", json!({"panel": "layers"})),
+        ("window.project.select", json!({"rows": [0]})),
+        ("window.shapeOrder", Value::Null),
+    ] {
+        assert_eq!(shell(id, params.clone()), Reach::Window, "{id} {params}");
+    }
 }

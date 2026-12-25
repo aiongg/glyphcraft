@@ -324,6 +324,7 @@ pub fn logic(app: &mut GlyphCraftApp, ctx: &egui::Context) {
     answer_elements(app, &mut server, all);
     let mut answered = 0;
     while answered < FRAME_REQUESTS
+        && !super::waits_for_pass(app)
         && let Some(incoming) = next_request(&mut server, all)
     {
         answered += 1;

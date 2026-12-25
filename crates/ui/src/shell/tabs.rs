@@ -458,6 +458,22 @@ pub(crate) fn selected(app: &GlyphCraftApp) -> &[String] {
     active.and_then(|id| tabs.others.get(&id)).map_or(&[], |kept| &kept.selected)
 }
 
+/// The master the glyphs of `font`, the session's active one, are drawn in, as for [`selected`].
+pub(crate) fn master_of(app: &GlyphCraftApp, font: &Font) -> Option<String> {
+    let tabs = &app.view.tabs;
+    let active = app.session.active().map(|doc| doc.id);
+    let picked = if tabs.document == active {
+        app.view.layers.master.as_ref()
+    } else {
+        active.and_then(|id| tabs.others.get(&id)).and_then(|kept| {
+            let live = kept.live.and_then(|id| kept.tabs.iter().find(|tab| tab.id == id));
+            live.map_or(kept.master.as_ref(), |tab| tab.state.master.as_ref())
+        })
+    };
+    let known = picked.filter(|id| font.masters.iter().any(|master| master.id == **id));
+    known.cloned().or_else(|| font.masters.first().map(|master| master.id.clone()))
+}
+
 /// Takes the edit-view fields out of the view state, leaving fresh ones.
 fn take_live(app: &mut GlyphCraftApp) -> TabState {
     let selection = app.tools.park(&app.session, app.view.tabs.live());

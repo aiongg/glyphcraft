@@ -1,12 +1,15 @@
 //! What is typed and not entered while another font comes to the front.
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 
+use std::cell::RefCell;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use glyphcraft_model::Font;
 use serde_json::{Value, json};
 
 use crate::places::testing::{element, go, key, numbers, open_beside, sides_of, started};
+use crate::places::{Place, PlaceCx};
 use crate::testing::TestApp;
 
 /// A field for the left side of o, by the way it is found: one of a panel, and the one on the paper.
@@ -55,6 +58,49 @@ fn a_typed_value_is_entered_into_its_own_font_when_a_script_shows_another_one() 
         key(&mut t, "Return", json!({}));
         run(&mut t, "document.activate", json!({"index": 2}));
         assert!(Arc::ptr_eq(&others[0], &font(&t, 1)) && Arc::ptr_eq(&others[1], &font(&t, 2)), "{name}: another font changed");
+    }
+}
+
+/// Requests that come right behind the switch, before the window has drawn a frame, wait until the value is entered.
+#[test]
+fn a_typed_value_is_entered_before_the_next_request() {
+    for (command, params) in [("places.go", json!({"place": "weights"})), ("font.info", json!({}))] {
+        let mut t = typed(FIELDS[0].1);
+        t.ok("engine.execute", json!({"command": "document.activate", "params": {"index": 1}}));
+        t.ok("engine.execute", json!({"command": command, "params": params}));
+        assert_eq!(left(&font(&t, 0)), 70.0, "{command}: {}", t.app.status);
+    }
+}
+
+/// A reply reaches its place over the font the command ran in. Once that is closed it comes as a refusal, so that nothing
+/// waits for it.
+#[test]
+fn a_reply_comes_over_the_font_it_is_about() {
+    type Heard = Rc<RefCell<Vec<(u64, bool)>>>;
+    /// Keeps the font it is told over, and whether the reply is one.
+    struct Asking(Heard);
+    impl Place for Asking {
+        fn middle(&mut self, _: &mut egui::Ui, _: &egui::Response, _: &mut PlaceCx<'_>) {}
+        fn answer(&mut self, _: &'static str, out: &Result<Value, String>, cx: &mut PlaceCx<'_>) {
+            self.0.borrow_mut().push((cx.view.doc.id, out.is_ok()));
+        }
+    }
+    for closed in [false, true] {
+        let mut t = started();
+        open_beside(&mut t);
+        let ids: Vec<u64> = t.app.session.documents().iter().map(|doc| doc.id).collect();
+        let heard = Heard::default();
+        let mut places = t.app.places.take().unwrap();
+        places.first.made.insert("weights", Box::new(Asking(Rc::clone(&heard))));
+        places.with(&mut t.app, false, |_, cx| cx.ask("made", "glyph.newGlyph", json!({"name": "fresh"})));
+        t.app.places = Some(places);
+        t.app.drain();
+        // Not through the channel, which would draw a frame between.
+        let (command, params) = if closed { ("file.close", json!({"discard": true})) } else { ("document.activate", json!({"index": 1})) };
+        t.app.session.execute(command, &params).unwrap();
+        t.frames(4);
+        assert_eq!(*heard.borrow(), [if closed { (ids[1], false) } else { (ids[0], true) }], "closed: {closed}");
+        assert_eq!(t.app.session.active().map(|doc| doc.id), Some(ids[1]));
     }
 }
 
