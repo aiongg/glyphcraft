@@ -559,6 +559,11 @@ pub fn keep_to(app: &mut GlyphCraftApp, master: Option<(&str, &str)>) {
     for targets in std::iter::once(&mut d.targets).chain(&mut d.also) {
         every_master::keep_params(targets, master.map(|(id, _)| id));
     }
+    // What asks for the masters, as in Component from Selection.
+    for key in ["masters", "unlike"] {
+        d.fields.retain(|field| field.key != key);
+        d.values.remove(key);
+    }
     if let Some((_, name)) = master {
         d.title = format!("{} {}", d.title.trim_end_matches('…'), every_master::only_in(name));
         // The history calls the step so as well.

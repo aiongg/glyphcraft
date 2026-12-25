@@ -16,6 +16,7 @@
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::WordSet as _;
 use glyphcraft_engine::cmd::every_master::{goes, parted};
+use glyphcraft_engine::interp::{Designspace, missing};
 use glyphcraft_engine::model::Font;
 use serde_json::{Map, Value, json};
 
@@ -23,15 +24,19 @@ use super::commands::{Module, UiCommand};
 use super::every_weight::{Everywhere, stays};
 use crate::app::GlyphCraftApp;
 use crate::app::targets::BATCH;
+use crate::places::edit::missing::MissingWords;
 use crate::places::kit::panel::Reach;
 
 /// Runs a command on the master in use alone.
 pub const ONLY: &str = "glyph.inThisMasterOnly";
 
+/// This one finds the masters that match itself, and names the others in its reply.
+const FROM_SELECTION: &str = "glyph.componentFromSelection";
+
 /// What a tool does to a path that is there goes to all masters at once: one that lacked the node would no longer match.
 const AT_ONCE: &[&str] = &["path.addNodesAtLine", "path.convertNodes", "path.convertSegmentToCurve", "path.insertNode"];
 
-/// Steps of the canvas that say nothing when every master took them.
+/// Steps of the canvas that say nothing while the masters that matched still do.
 const QUIET: &[&str] = &["path.addNodesAtLine", "path.convertNodes", "path.convertSegmentToCurve", "path.insertNode", "path.makeNodeFirst"];
 
 pub const MODULE: Module = Module {
@@ -58,9 +63,10 @@ craft::ui::words! {
         one: "glyphcraftEveryMaster.one" = "{done} in {master} only";
         /// The same for several glyphs.
         glyphs_all: "glyphcraftEveryMaster.glyphsAll" = "{done} in {glyphs} glyphs, {count} masters";
-        apart: "glyphcraftEveryMaster.apart" = "The masters don't match now.";
-        empty: "glyphcraftEveryMaster.empty" = "{master} is empty.";
-        start: "glyphcraftEveryMaster.start" = "A path begins at another node in {master}.";
+        glyphs_decomposed: "glyphcraftEveryMaster.glyphsDecomposed" = "{glyphs} glyphs decomposed in {count} masters";
+        composites: "glyphcraftEveryMaster.composites" = "{glyphs} composites created in {count} masters";
+        empty: "glyphcraftEveryMaster.empty" = "Nothing is drawn in {master} yet.";
+        start: "glyphcraftEveryMaster.start" = "A shape (path) begins at another node in {master}.";
         differs: "glyphcraftEveryMaster.differs" = "{master} doesn't match.";
         show: "glyphcraftEveryMaster.show" = "Show {master}";
         in_all: "glyphcraftEveryMaster.inAll" = "{command} in All Masters";
@@ -68,6 +74,8 @@ craft::ui::words! {
         done: "glyphcraftEveryMaster.done" = "{command} done";
         composite: "glyphcraftEveryMaster.composite" = "Composite created";
         component: "glyphcraftEveryMaster.component" = "Component added";
+        made: "glyphcraftEveryMaster.made" = "Component made";
+        replaced: "glyphcraftEveryMaster.replaced" = "Component replaced";
         decomposed: "glyphcraftEveryMaster.decomposed" = "Glyph decomposed";
         part_decomposed: "glyphcraftEveryMaster.partDecomposed" = "Component decomposed";
         deleted: "glyphcraftEveryMaster.deleted" = "Deleted";
@@ -98,7 +106,7 @@ pub struct Told {
 /// it builds, whatever is selected.
 pub fn offered(id: &str, params: &Value) -> bool {
     let none = Map::new();
-    id != "edit.delete" && !id.ends_with("AllMasters") && goes(id, params.as_object().unwrap_or(&none)).is_some()
+    id == FROM_SELECTION || (id != "edit.delete" && !id.ends_with("AllMasters") && goes(id, params.as_object().unwrap_or(&none)).is_some())
 }
 
 /// Whether the menus of the window with places leave out the command `id`: a "for All Masters" of what goes to all of them
@@ -280,6 +288,8 @@ fn done(words: &EveryMasterWords, id: &str, label: &str) -> String {
     let done = match id {
         "glyph.createComposite" => &words.composite,
         "glyph.addComponent" => &words.component,
+        FROM_SELECTION => &words.made,
+        "component.setBaseGlyph" => &words.replaced,
         "glyph.decomposeGlyph" => &words.decomposed,
         "component.decompose" => &words.part_decomposed,
         "edit.delete" => &words.deleted,
@@ -304,13 +314,25 @@ fn done(words: &EveryMasterWords, id: &str, label: &str) -> String {
 /// The first step of `command` that builds, with the label of its command.
 fn first_building<'c>(command: &'c CommandRef) -> Option<(&'c str, &'c Map<String, Value>, &'static str)> {
     let sketch = |params: &Map<String, Value>| params.get("side").and_then(Value::as_str) == Some("background");
-    let (id, params) = steps(command).into_iter().find(|(id, params)| !sketch(params) && goes(id, params).is_some())?;
+    let (id, params) = steps(command).into_iter().find(|(id, params)| !sketch(params) && (*id == FROM_SELECTION || goes(id, params).is_some()))?;
     Some((id, params, glyphcraft_engine::find_command(id)?.label))
 }
 
 /// The layer that `params` name.
 fn layer_in(params: &Map<String, Value>) -> Option<&str> {
     params.get("layer").and_then(Value::as_str).or_else(|| params.get("layers")?.get(0)?.as_str())
+}
+
+/// Whether `params` keep their command to one master.
+fn kept(params: &Map<String, Value>) -> bool {
+    stays(params) || params.get("masters").and_then(Value::as_str) == Some("own")
+}
+
+/// The styles of `font` that can't be calculated for `glyph` now: "Medium and SemiBold are unavailable."
+fn unavailable(font: &Font, glyph: &str) -> String {
+    let missing = Designspace::new(font).map(|space| missing::styles(font, &space, glyph)).unwrap_or_default();
+    let names = missing.iter().map(|style| font.instances.get(style.instance).map(|style| style.name.clone()).unwrap_or_default());
+    format!("{}.", MissingWords::english().missing(&names.collect::<Vec<_>>()))
 }
 
 /// The glyphs that `params` name.
@@ -322,7 +344,7 @@ fn glyphs_in(params: &Map<String, Value>) -> impl Iterator<Item = &str> {
 /// What the history calls `command` when it was kept to one master: "Decompose Glyph in Regular Only".
 pub fn step_name(font: &Font, command: &CommandRef) -> Option<String> {
     let (id, params, label) = first_building(command)?;
-    let master = font.masters.iter().find(|m| stays(params) && Some(m.id.as_str()) == layer_in(params)).filter(|_| font.masters.len() > 1)?;
+    let master = font.masters.iter().find(|m| kept(params) && Some(m.id.as_str()) == layer_in(params)).filter(|_| font.masters.len() > 1)?;
     let name = crate::app::names::label(id, label);
     Some(format!("{} {}", name.trim_end_matches('…'), only_in(font.master_label(master))))
 }
@@ -341,29 +363,35 @@ pub fn message(before: &Font, font: &Font, asked: &CommandRef, reply: &Value) ->
     let done = done(&words, id, label);
     let own = layer_in(params)?;
     let name = |id: &str| font.masters.iter().find(|m| m.id == id).map(|m| font.master_label(m).to_string());
-    if stays(params) {
+    if kept(params) {
         let one = words.one.as_str().replace("{done}", &done).replace("{master}", &name(own)?);
-        if !glyphs_in(params).any(|glyph| !parted(before, font, glyph, own).is_empty()) {
+        let Some(apart) = glyphs_in(params).find(|glyph| !parted(before, font, glyph, own).is_empty()) else {
             return Some(Told { words: one, button: None });
-        }
+        };
         let mut again = asked.clone();
         free(&mut again);
         let button = words.in_all.as_str().replace("{command}", crate::app::names::label(id, label).trim_end_matches('…'));
         let runs = vec![CommandRef::new("edit.undo"), again];
-        return Some(Told { words: format!("{one}. {}", words.apart.as_str()), button: Some((button, runs)) });
+        return Some(Told { words: format!("{one}. {}", unavailable(font, apart)), button: Some((button, runs)) });
     }
     let list = |key: &str| reply.get(key).and_then(Value::as_array).into_iter().flatten();
-    reply.get("apart")?;
+    if id != FROM_SELECTION {
+        reply.get("apart")?;
+    }
     let master = |entry: &Value| entry.get("layer").and_then(Value::as_str).filter(|id| name(id).is_some()).map(str::to_string);
     let mut masters: std::collections::BTreeSet<String> = list("matched").filter_map(master).collect();
     masters.extend(name(own).map(|_| own.to_string()));
-    let count = masters.len();
+    let left_alone = || list("skipped").filter_map(master).count();
+    let count = if id == FROM_SELECTION { total.saturating_sub(left_alone()) } else { masters.len() };
     let put = |text: &str| text.replace("{done}", &done).replace("{count}", &count.to_string()).replace("{total}", &total.to_string());
     let undo = || Some((words.undo.as_str().to_string(), vec![CommandRef::new("edit.undo")]));
-    let apart = list("apart").next().is_some();
+    let apart = list("apart").next().and_then(|entry| entry.get("glyph")?.as_str());
     let glyphs = all.iter().map(|(_, p)| p.get("glyphs").and_then(Value::as_array).map_or(1, Vec::len)).sum::<usize>();
-    if let Some(left) = list("skipped").find(|entry| entry.get("why").is_some()) {
-        let who = left.get("name").and_then(Value::as_str).unwrap_or_default();
+    let quiet = QUIET.contains(&id);
+    // The row over the axes says already that they don't match.
+    if let Some(left) = list("skipped").filter(|_| !quiet).find(|entry| id == FROM_SELECTION || entry.get("why").is_some()) {
+        let of_master = || left.get("layer").and_then(Value::as_str).and_then(name);
+        let who = &left.get("name").and_then(Value::as_str).map(str::to_string).or_else(of_master).unwrap_or_default();
         let why = match left.get("why").and_then(Value::as_str) {
             Some("empty") => words.empty.as_str(),
             Some("start") => words.start.as_str(),
@@ -375,16 +403,27 @@ pub fn message(before: &Font, font: &Font, asked: &CommandRef, reply: &Value) ->
             |id: &str| (words.show.as_str().replace("{master}", who), vec![CommandRef::with_params("view.selectMaster", json!({ "master": id }))]);
         return Some(Told { words: said, button: shows.map(show) });
     }
-    let said = if glyphs > 1 { put(words.glyphs_all.as_str()).replace("{glyphs}", &glyphs.to_string()) } else { put(words.all.as_str()) };
-    if apart {
-        return Some(Told { words: format!("{said}. {}", words.apart.as_str()), button: undo() });
+    let pattern = match id {
+        _ if glyphs < 2 => &words.all,
+        "glyph.decomposeGlyph" => &words.glyphs_decomposed,
+        "glyph.createComposite" => &words.composites,
+        _ => &words.glyphs_all,
+    };
+    let said = put(pattern.as_str()).replace("{glyphs}", &glyphs.to_string());
+    if let Some(apart) = apart {
+        return Some(Told { words: format!("{said}. {}", unavailable(font, apart)), button: undo() });
     }
-    (count > 1 && !QUIET.contains(&id)).then_some(Told { words: said, button: None })
+    (count > 1 && !quiet).then_some(Told { words: said, button: None })
 }
 
 /// Takes the word off `command` that keeps it on its layer.
 fn free(command: &mut CommandRef) {
-    let off = |params: &mut Value| _ = params.as_object_mut().map(|params| params.remove("matchLayers"));
+    let off = |params: &mut Value| {
+        if let Some(params) = params.as_object_mut() {
+            params.remove("matchLayers");
+            params.remove("masters");
+        }
+    };
     if command.id != BATCH {
         return off(&mut command.params);
     }
