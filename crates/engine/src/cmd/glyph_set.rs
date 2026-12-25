@@ -423,7 +423,7 @@ fn add_to_font(s: &mut Session, v: &Value) -> Result<Value> {
     let data = s.glyph_data()?;
     let font = s.font()?;
     let mut seen = HashSet::new();
-    let (mut added, mut existing, mut glyphs) = (Vec::new(), Vec::new(), Vec::new());
+    let (mut existing, mut glyphs) = (Vec::new(), Vec::new());
     for name in names {
         if !seen.insert(name) {
             continue;
@@ -434,18 +434,29 @@ fn add_to_font(s: &mut Session, v: &Value) -> Result<Value> {
         }
         let code_points: Vec<u32> = data.lookup(name, &[]).unicode.map(|u| u.value).into_iter().collect();
         glyphs.push(fresh_glyph(font, &data, name, &code_points));
-        added.push(name.to_string());
     }
-    let mut next = Font::clone(font);
-    insert_by_sort_key(&mut next, &data, glyphs)?;
-    let (composed, not_composed) = auto_compose(&mut next, &data, &added);
-    join(&mut next, &data, &composed)?;
+    let mut out = store_new(s, "Add to Font", &data, glyphs)?;
+    if let Some(o) = out.as_object_mut() {
+        o.insert("existing".into(), json!(existing));
+    }
+    Ok(out)
+}
+
+/// Stores the new, empty `glyphs` at their places in the default sort order, as one undo step called `label`. Each that the
+/// glyph data describes as a composite is built from its components when the font has them all, and joins their kerning
+/// groups. The result says which: `added`, `composed`, `notComposed` and perhaps `warnings`.
+pub(super) fn store_new(s: &mut Session, label: &str, data: &GlyphData, glyphs: Vec<Glyph>) -> Result<Value> {
+    let added: Vec<String> = glyphs.iter().map(|g| g.name.clone()).collect();
+    let mut next = Font::clone(s.font()?);
+    insert_by_sort_key(&mut next, data, glyphs)?;
+    let (composed, not_composed) = auto_compose(&mut next, data, &added);
+    join(&mut next, data, &composed)?;
     let warnings = super::bitmap_region::reference_composites(&mut next, &composed);
-    s.edit("Add to Font", |f| {
+    s.edit(label, |f| {
         *f = next;
         Ok(())
     })?;
-    let mut out = json!({"added": added, "existing": existing, "composed": composed, "notComposed": not_composed});
+    let mut out = json!({"added": added, "composed": composed, "notComposed": not_composed});
     warn(&mut out, warnings);
     Ok(out)
 }

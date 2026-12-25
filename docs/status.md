@@ -59,7 +59,8 @@ _Updated: 2026-12-23: the UI packages (UI.1 to UI.12 and UI.14) and plan36 round
   users of a part again for each glyph it changes; the
   note beside Automatic alignment in Properties speaks of masters, not of intermediate or alternate layers.
 - **Kerning groups of new glyphs: written, not compiled.** Every command that builds a glyph of others puts it in the kerning
-  groups of its parts (`crates/engine/src/base_groups.rs`, which holds the rule and its exceptions; `join` is the call). Open: a
+  groups of its parts (`crates/engine/src/base_groups.rs`, which holds the rule and its exceptions; `join` is the call).
+  Generate in the sidebar builds a missing letter from its parts, as Add Glyphs does. Open: a
   glyph copied from another font in the comparison takes no groups; components added by hand give none; the reply of a
   command does not say which groups a glyph got. A letter added by Add Accent states no height of its own, so it exports with
   the default height.

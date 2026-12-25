@@ -65,6 +65,30 @@ fn every_command_that_builds_a_glyph_puts_it_in_the_groups_of_its_parts() {
     }
 }
 
+/// Generate builds a missing letter from its parts, those it adds itself among them; one whose parts the font lacks is empty,
+/// and in no group until Create Composite builds it. One undo takes everything back.
+#[test]
+fn generate_builds_missing_letters_from_their_parts() {
+    let mut s = session();
+    run(&mut s, "fontView.addListFilter", json!({"name": "Want", "glyphs": "e eacute edieresis adieresis zz ecaron caroncomb"}));
+    let before = s.doc().unwrap().font.clone();
+    let out = run(&mut s, "fontView.generateMissingGlyphs", json!({"entry": "filters/Want"}));
+    assert_eq!(out["added"], json!(["eacute", "edieresis", "adieresis", "zz", "ecaron", "caroncomb"]));
+    assert_eq!(out["composed"], json!(["eacute", "ecaron"]), "{out}");
+    let empty: Vec<&Value> = out["notComposed"].as_array().unwrap().iter().map(|n| &n["glyph"]).collect();
+    assert_eq!(empty, ["edieresis", "adieresis"], "{out}");
+    assert_eq!(["eacute", "ecaron", "edieresis"].map(|g| groups(&s, g)), [["e.l", "e.r"], ["e.l", "e.r"], ["", ""]]);
+    assert_eq!(s.font().unwrap().glyph("eacute").unwrap().layers[0].shapes.len(), 2);
+
+    run(&mut s, "glyph.newGlyph", json!({"name": "dieresiscomb"}));
+    run(&mut s, "glyph.createComposite", json!({"glyphs": ["edieresis"]}));
+    assert_eq!(groups(&s, "edieresis"), ["e.l", "e.r"]);
+    for _ in 0..3 {
+        run(&mut s, "edit.undo", json!({}));
+    }
+    assert_eq!(s.font().unwrap().glyphs, before.glyphs, "one undo step");
+}
+
 #[test]
 fn a_glyph_that_was_there_keeps_its_groups_or_none() {
     let mut s = session();
