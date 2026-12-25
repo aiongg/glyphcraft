@@ -28,6 +28,9 @@ pub fn revision(session: &Session) -> Option<(u64, u64)> {
     session.active().map(|d| (d.id, d.revision))
 }
 
+/// Said when what a tool had drawn cannot be added, since the document it was drawn in no longer shows.
+pub const NOT_ADDED: &str = "What the tool had drawn was not added: another font shows now";
+
 /// A selection with what it belongs to, kept valid as the document and the edit target change.
 #[derive(Clone, Debug, Default)]
 pub struct KeptSelection {
@@ -63,6 +66,11 @@ impl KeptSelection {
     /// the selection and `edit`'s focus are emptied and what the selection held is returned.
     /// When the active document's revision changed since the last call (an edit, undo or redo), the addresses that no
     /// longer resolve are dropped from the selection and the focus. What `options` hides leaves the selection too.
+    /// The document the selection was last checked in.
+    pub fn document(&self) -> Option<u64> {
+        self.checked.map(|(document, _)| document)
+    }
+
     pub fn sync(&mut self, session: &Session, edit: &mut EditTarget, options: SceneOptions) -> Option<Left> {
         let now = session.font().ok().and_then(|font| resolve(font, edit));
         let mut left = None;

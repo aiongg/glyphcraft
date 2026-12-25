@@ -87,6 +87,21 @@ fn an_agent_draws_h_o_n_with_the_tools_and_exports_them() {
 }
 
 #[test]
+fn a_contour_left_open_is_added_to_the_glyph_it_was_drawn_in() {
+    for tool in ["rapid", "spiro"] {
+        let (mut s, mut tools) = session();
+        call(&mut tools, &mut s, "edit.tool.select", json!({"tool": tool}));
+        call(&mut tools, &mut s, "edit.selection", json!({"glyph": "H"}));
+        for (x, y) in [(80.0, 0.0), (300.0, 500.0), (500.0, 100.0)] {
+            call(&mut tools, &mut s, "edit.pointer", events(&[("down", x, y), ("up", x, y)]));
+        }
+        assert_eq!(shapes(&s, "H"), 0, "{tool}");
+        call(&mut tools, &mut s, "edit.selection", json!({"glyph": "O"}));
+        assert_eq!((shapes(&s, "H"), shapes(&s, "O")), (1, 0), "{tool}");
+    }
+}
+
+#[test]
 fn a_cancelled_drag_leaves_the_font_pointer_equal() {
     let (mut s, mut tools) = session();
     call(&mut tools, &mut s, "edit.tool.select", json!({"tool": "rectangle"}));

@@ -273,13 +273,24 @@ impl ToolSession {
                 focus: self.edit.focus.take(),
             };
         }
+        let drawn_in = self.kept.document();
         if self.kept.sync(session, &mut self.edit, self.scene_options).is_some() {
             // Another glyph, layer or side: a gesture in progress ends without touching the new one.
-            let _ = self.toolbox.cancel();
+            let left = self.toolbox.cancel();
             self.handles.reset();
             self.image_sizes.clear();
             if self.before.take().is_some() && session.interaction().is_some() {
                 let _ = session.cancel();
+            }
+            // What leaving finishes, such as a contour drawn so far, goes where it was drawn: its command names the
+            // glyph and the layer, but not the document.
+            for action in left.actions {
+                let Action::Run { invocation } = action else { continue };
+                if drawn_in != crate::selection::revision(session).map(|(document, _)| document) {
+                    self.status = Some(crate::selection::NOT_ADDED.to_string());
+                } else if let Err(e) = self.run(session, invocation) {
+                    self.status = Some(e);
+                }
             }
         }
         if self.before.is_some() && session.interaction().is_none() {
