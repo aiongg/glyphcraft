@@ -1,5 +1,5 @@
 //! Autotrace: a layer's placed image traced into outlines ([`glyphcraft_pathops::trace`]).
-//! Row: `glyph.autotraceImage`.
+//! Rows: `glyph.autotraceImage`, and `image.getTracedOutline`, which gives the outline and changes nothing.
 //!
 //! The image file is read through the session's asset store and decoded within the trace's
 //! 64-megapixel limit; a PDF's first page is drawn to pixels first. Its pixels map into the glyph through the image's transform, counted from
@@ -9,7 +9,7 @@
 //! result as one undo step.
 
 use glyphcraft_color::AssetStore;
-use glyphcraft_geom::{Affine, Point, Vec2, round_point};
+use glyphcraft_geom::{Affine, BezPath, Point, Vec2, round_point};
 use glyphcraft_model::{Image, Layer, MAX_COORDINATE, MAX_OUTLINE_ELEMENTS, Node, NodeKind, Path, Shape};
 use glyphcraft_pathops::trace::{self, Bitmap, TraceOptions};
 use glyphcraft_pathops::{Contour, contours_from_bez};
@@ -24,6 +24,9 @@ use crate::params::{Params, TargetKind};
 const SMOOTH_DEGREES: f64 = 3.0;
 /// Most skipped glyphs quoted when nothing could be traced.
 const MAX_LISTED: usize = 5;
+/// What a trace goes by that is not told.
+pub const TRACE_THRESHOLD: f64 = trace::DEFAULT_THRESHOLD;
+pub const TRACE_SMOOTHNESS: f64 = trace::DEFAULT_SMOOTHNESS;
 
 pub fn specs() -> Vec<CommandSpec> {
     vec![
@@ -37,7 +40,44 @@ pub fn specs() -> Vec<CommandSpec> {
             autotrace
         )
         .targets(&[TargetKind::Glyphs]),
+        cmd!(
+            query "image.getTracedOutline",
+            "Get Traced Outline",
+            [],
+            None,
+            "{glyph: name, layer?: id (default: the first master's layer), threshold?: number (above 0 and below 1, default 0.5), smoothness?: number (0 to 1, default 0.25)} the outline `glyph.autotraceImage` would add for the image of this layer, in the glyph's units; the font stays as it is, and a locked glyph is traced too → {glyph, layer, contours, outline: SVG path data}",
+            has_doc,
+            traced_outline
+        ),
     ]
+}
+
+fn options_of(p: &Params) -> Result<TraceOptions> {
+    let options = TraceOptions {
+        threshold: p.opt_f64("threshold")?.unwrap_or(TRACE_THRESHOLD),
+        smoothness: p.opt_f64("smoothness")?.unwrap_or(TRACE_SMOOTHNESS),
+    };
+    options.validate().map_err(|e| p.bad(e.to_string()))?;
+    Ok(options)
+}
+
+fn traced_outline(s: &mut Session, value: &Value) -> Result<Value> {
+    let p = Params::new("image.getTracedOutline", value)?;
+    let options = options_of(&p)?;
+    let font = s.font()?;
+    let name = p.str("glyph")?;
+    let layer_id = match p.opt_str("layer")? {
+        Some(id) => id.to_string(),
+        None => font.default_master()?.id.clone(),
+    };
+    let glyph = font.glyph(name).ok_or_else(|| p.bad(format!("no glyph `{name}`")))?;
+    let layer = glyph.layers.iter().find(|l| l.id == layer_id).ok_or_else(|| p.bad(format!("glyph `{name}` has no layer `{layer_id}`")))?;
+    let paths = trace_layer(s.assets().as_ref(), layer, &options, grid(font)).map_err(|e| p.bad(e))?;
+    let mut outline = BezPath::new();
+    for path in &paths {
+        outline.extend(path.to_bez().map_err(|e| p.bad(e))?);
+    }
+    Ok(json!({ "glyph": name, "layer": layer_id, "contours": paths.len(), "outline": outline.to_svg() }))
 }
 
 /// One glyph's traced paths, waiting for the edit.
@@ -49,11 +89,7 @@ struct Traced {
 fn autotrace(s: &mut Session, value: &Value) -> Result<Value> {
     const ID: &str = "glyph.autotraceImage";
     let p = Params::new(ID, value)?;
-    let options = TraceOptions {
-        threshold: p.opt_f64("threshold")?.unwrap_or(trace::DEFAULT_THRESHOLD),
-        smoothness: p.opt_f64("smoothness")?.unwrap_or(trace::DEFAULT_SMOOTHNESS),
-    };
-    options.validate().map_err(|e| p.bad(e.to_string()))?;
+    let options = options_of(&p)?;
     let remove = p.bool_or("removeImage", false)?;
     let font = s.font()?;
     let layer_id = match p.opt_str("layer")? {

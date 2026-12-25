@@ -969,6 +969,7 @@ path.findOutlinePattern
 path.replaceOutlinePattern
 filter.nonLinearTransform
 glyph.autotraceImage
+image.getTracedOutline
 edit.storeSelection
 edit.removeStoredSelection
 edit.getStoredSelections
