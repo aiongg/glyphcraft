@@ -10,7 +10,6 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use craft::behavior::kurbo::{BezPath, Rect as Area, Shape as _};
-use glyphcraft_engine::cmd::preview_line::Place;
 use glyphcraft_engine::cmd::text_preview_lines::{LineText, LinesAsk, MAX_LINES};
 use glyphcraft_model::metric;
 use glyphcraft_textlayout::shaping::FeatureSetting;
@@ -406,7 +405,6 @@ fn feature(text: &str) -> Option<FeatureSetting> {
 /// The second value is `false` while something is still being made: until then a line stands as the last font shaped it.
 fn shape(rows: &[Row<'_>], cx: &mut PlaceCx<'_>) -> (Vec<Option<StringLine>>, bool) {
     let mut out: Vec<Option<StringLine>> = rows.iter().map(|_| None).collect();
-    let weights = Rc::clone(&cx.view.doc.weights);
     let mut whole = true;
     let mut left: Vec<usize> = (0..rows.len()).filter(|i| rows.get(*i).is_some_and(|row| !row.text.plain)).collect();
     while let Some(first) = left.first().and_then(|i| rows.get(*i)) {
@@ -415,8 +413,9 @@ fn shape(rows: &[Row<'_>], cx: &mut PlaceCx<'_>) -> (Vec<Option<StringLine>>, bo
         };
         let (same, rest): (Vec<usize>, Vec<usize>) = left.iter().copied().partition(|i| rows.get(*i).is_some_and(alike));
         left = rest;
-        let Some(weight) = weights.get(first.weight) else { continue };
-        let place = weight.drawn.clone().map_or_else(|| Place::Location(weight.location.clone()), Place::Master);
+        let puts = same.iter().filter_map(|i| rows.get(*i)).flat_map(|row| row.puts.iter());
+        let names = puts.filter_map(|put| if let Item::Glyph { name, .. } = &put.item { Some(&**name) } else { None });
+        let Some(place) = cx.view.at(first.weight).place(names) else { continue };
         let mut ask = LinesAsk::new(same.iter().filter_map(|i| rows.get(*i)).map(typed).collect(), place);
         ask.features = first.features.iter().filter_map(|f| feature(f)).collect();
         ask.rtl = first.text.rtl;

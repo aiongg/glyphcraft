@@ -136,14 +136,14 @@ pub struct Base {
 /// Those of `names` whose `side` can follow `root` from now on, each with the difference it keeps: a small one goes. And
 /// whether some would have, but for following themselves.
 pub fn joining(view: &View, links: &Links, mono: bool, root: &Edge, names: &[Arc<str>], side: Side) -> (Vec<(Edge, f64)>, bool) {
-    let own = side_of(&view.get(&root.0), root.1);
+    let own = side_of(&view.own(&root.0), root.1);
     let kin = links.kin(&root.0, root.1);
     let free = |name: &str| view.weight().is_some_and(|w| kind(&view.doc.font, w, name, true, mono) == Kind::Free);
     let mut edges: Vec<Edge> = names.iter().filter(|n| free(n)).map(|n| (Arc::clone(n), side)).filter(|e| !kin.contains(e)).collect();
     let some = !edges.is_empty();
     edges.retain(|(name, side)| !links.loops(name, Some(*side), root));
     let kept = |edge: Edge| {
-        let off = (side_of(&view.get(&edge.0), side) - own).round();
+        let off = (side_of(&view.own(&edge.0), side) - own).round();
         (edge, if off.abs() > view.em() * SMALL { off } else { 0.0 })
     };
     (edges.into_iter().map(kept).collect(), some)

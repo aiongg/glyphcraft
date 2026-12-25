@@ -7,6 +7,10 @@
 //! letters at once: [`View::get`] answers with what it has (the letter before the change, or an empty one) and notes
 //! the wish; [`Store::fulfil`] works the wishes off after the pass, and the frame runs the pass again. A letter that was
 //! asked for before and changed since is made ahead of the pass ([`Store::renew`]), so a drag lays out the window once.
+//!
+//! A letter with another form for a range of weights ([`switches_at`]) is made by the engine at a drawn weight in that
+//! range too, so that every place shows the form a font has there. [`View::own`] gives the drawing of the master, for
+//! what reads or sets its numbers.
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -16,8 +20,10 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use craft::behavior::kurbo::{BezPath, Rect, Shape as _};
 use glyphcraft_engine::Session;
+use glyphcraft_engine::cmd::preview_line::Place;
 use glyphcraft_engine::cmd::stroke::shown_outline;
 use glyphcraft_engine::interp_cache::{SessionInterpExt as _, unblended};
+use glyphcraft_model::alternates::switches_at;
 use glyphcraft_model::{Font, Glyph, Shape, axes, metric};
 
 use super::doc::Doc;
@@ -110,11 +116,19 @@ struct Kept {
     masters: usize,
 }
 
+/// A letter to make at a place on the axes. At a drawn weight, `master` is what draws it when it cannot be made there.
+#[derive(Clone, PartialEq)]
+struct Wish {
+    location: Vec<f64>,
+    name: Arc<str>,
+    master: Option<String>,
+}
+
 /// The kept letters of one document.
 #[derive(Default)]
 pub struct Store {
     kept: RefCell<HashMap<(At, Arc<str>), Kept>>,
-    wishes: RefCell<Vec<(Vec<f64>, Arc<str>)>>,
+    wishes: RefCell<Vec<Wish>>,
     /// The letters between masters that were asked for since the last [`Store::renew`].
     asked: RefCell<HashSet<(At, Arc<str>)>>,
     empty: RefCell<Option<Rc<Drawn>>>,
@@ -150,6 +164,17 @@ pub fn parts(font: &Font, glyph: &Arc<Glyph>, depth: usize, out: &mut Vec<Arc<Gl
     }
 }
 
+/// `glyph` as `master` has it, or what it lacks there.
+fn own(font: &Font, glyph: &Glyph, master: &str) -> Drawn {
+    let lacks = glyph.layer(master).is_none().then_some(Lacks::Drawing);
+    Drawn { lacks, ..Drawn::of(font, glyph, master) }
+}
+
+/// Whether `glyph` has another form at the drawn weight `weight` than its master has.
+fn switches(font: &Font, glyph: &Glyph, weight: &Weight) -> bool {
+    weight.drawn.is_some() && !weight.location.is_empty() && switches_at(font, glyph, &weight.location)
+}
+
 fn masters_of(font: &Font) -> usize {
     Arc::as_ptr(&font.masters) as usize
 }
@@ -166,7 +191,11 @@ impl Store {
         {
             let kept = self.kept.borrow();
             let changed = asked.into_iter().filter(|key| kept.get(key).is_some_and(|k| !k.holds(&font)));
-            self.wishes.borrow_mut().extend(changed.map(|(at, name)| (at.into_iter().map(f64::from_bits).collect(), name)));
+            self.wishes.borrow_mut().extend(changed.map(|(at, name)| Wish {
+                location: at.into_iter().map(f64::from_bits).collect(),
+                name,
+                master: None,
+            }));
         }
         self.fulfil(session);
     }
@@ -178,25 +207,31 @@ impl Store {
             return false;
         }
         let Ok(font) = session.doc().map(|d| Arc::clone(&d.font)) else { return false };
-        wishes.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal).then_with(|| a.1.cmp(&b.1)));
+        wishes.sort_by(|a, b| {
+            a.location
+                .partial_cmp(&b.location)
+                .unwrap_or(std::cmp::Ordering::Equal)
+                .then_with(|| a.name.cmp(&b.name))
+                .then_with(|| a.master.cmp(&b.master))
+        });
         wishes.dedup();
-        for same in wishes.chunk_by(|a, b| a.0 == b.0) {
-            let Some((location, _)) = same.first() else { continue };
+        for same in wishes.chunk_by(|a, b| a.location == b.location) {
+            let Some(Wish { location, .. }) = same.first() else { continue };
             for batch in same.chunks(BATCH) {
-                let names: Vec<String> = batch.iter().map(|(_, n)| n.to_string()).collect();
+                let names: Vec<String> = batch.iter().map(|wish| wish.name.to_string()).collect();
                 let view = session.location_drawings(location, &names).ok();
                 // One letter that cannot be interpolated must not keep the others from showing.
                 let alone = |session: &mut Session, name: &String| session.location_drawings(location, std::slice::from_ref(name)).ok();
-                for (name, (_, short)) in names.iter().zip(batch) {
+                for (name, wish) in names.iter().zip(batch) {
                     let from = view.clone().or_else(|| alone(session, name));
-                    self.keep(&font, location, short, from.as_deref());
+                    self.keep(&font, wish, from.as_deref());
                 }
             }
         }
         true
     }
 
-    fn keep(&self, font: &Font, location: &[f64], name: &Arc<str>, view: Option<&Font>) {
+    fn keep(&self, font: &Font, Wish { location, name, master }: &Wish, view: Option<&Font>) {
         let Some(glyph) = font.glyph(name) else { return };
         let made = view.and_then(|view| {
             let master = view.masters.first()?;
@@ -207,7 +242,11 @@ impl Store {
         let mut made_of = Vec::new();
         parts(font, glyph, 0, &mut made_of);
         let lacks = unblended(font, view, name).map(Lacks::Blend);
-        let drawn = Rc::new(Drawn { lacks, ..made.unwrap_or_else(|| Drawn::new(BezPath::new(), 0.0)) });
+        let drawn = match master {
+            Some(master) if made.is_none() || lacks.is_some() => own(font, glyph, master),
+            _ => Drawn { lacks, ..made.unwrap_or_else(|| Drawn::new(BezPath::new(), 0.0)) },
+        };
+        let drawn = Rc::new(drawn);
         let at = location.iter().map(|v| v.to_bits()).collect();
         let mut kept = self.kept.borrow_mut();
         if kept.len() > MAX_KEPT {
@@ -229,16 +268,18 @@ impl Store {
             return Rc::clone(&old.drawn);
         }
         let Some(master) = &weight.drawn else {
-            self.wishes.borrow_mut().push((weight.location.clone(), Arc::clone(&at.1)));
+            self.wishes.borrow_mut().push(Wish { location: weight.location.clone(), name: Arc::clone(&at.1), master: None });
             return old.map_or_else(|| self.nothing(), |k| Rc::clone(&k.drawn));
         };
+        if switches(font, glyph, weight) {
+            let wish = Wish { location: weight.location.clone(), name: Arc::clone(&at.1), master: Some(master.clone()) };
+            self.wishes.borrow_mut().push(wish);
+            return old.map_or_else(|| Rc::new(own(font, glyph, master)), |k| Rc::clone(&k.drawn));
+        }
         if kept.len() > MAX_KEPT {
             kept.clear();
         }
-        let layer = glyph.layer(master);
-        let lacks = layer.is_none().then_some(Lacks::Drawing);
-        let width = layer.map_or(0.0, |l| l.width);
-        let drawn = Rc::new(Drawn { lacks, ..Drawn::new(shown_outline(font, glyph, master).unwrap_or_default(), width) });
+        let drawn = Rc::new(own(font, glyph, master));
         let mut made_of = Vec::new();
         parts(font, glyph, 0, &mut made_of);
         kept.insert(at, Kept { drawn: Rc::clone(&drawn), made_of, masters: masters_of(font) });
@@ -247,8 +288,8 @@ impl Store {
 
     /// Whether [`Store::get`] has the letter as the font has it now. One it does not have yet is made after the pass.
     fn ready(&self, font: &Font, weight: &Weight, name: &str) -> bool {
-        weight.drawn.is_some()
-            || font.glyph(name).is_none()
+        let Some(glyph) = font.glyph(name) else { return true };
+        (weight.drawn.is_some() && !switches(font, glyph, weight))
             || self.kept.borrow().get(&(key(weight), Arc::from(name))).is_some_and(|kept| kept.holds(font))
     }
 
@@ -292,6 +333,30 @@ impl View {
     /// Whether [`View::get`] gives the letter `name` as the font has it now, and not one from before or an empty one.
     pub fn ready(&self, name: &str) -> bool {
         self.weight().is_none_or(|weight| self.store.ready(&self.doc.font, weight, name))
+    }
+
+    /// Whether [`View::get`] gives the letter `name` in another form than the master of this weight has.
+    pub fn switches(&self, name: &str) -> bool {
+        let glyph = self.weight().zip(self.doc.font.glyph(name));
+        glyph.is_some_and(|(weight, glyph)| switches(&self.doc.font, glyph, weight))
+    }
+
+    /// The letter `name` as the master of this weight has it: what a change of its sides or its width changes. As
+    /// [`View::get`] at a weight between masters.
+    pub fn own(&self, name: &str) -> Rc<Drawn> {
+        let master = self.weight().and_then(|weight| weight.drawn.as_deref());
+        match (master, self.doc.font.glyph(name)) {
+            (Some(master), Some(glyph)) if self.switches(name) => Rc::new(own(&self.doc.font, glyph, master)),
+            _ => self.get(name),
+        }
+    }
+
+    /// Where the engine shapes lines of the letters `names` for this weight: at its master, or at its place on the axes
+    /// when one of them has another form there, so that the widths are those of the drawings.
+    pub fn place<'n>(&self, names: impl IntoIterator<Item = &'n str>) -> Option<Place> {
+        let weight = self.weight()?;
+        let master = weight.drawn.clone().filter(|_| !names.into_iter().any(|name| self.switches(name)));
+        Some(master.map_or_else(|| Place::Location(weight.location.clone()), Place::Master))
     }
 
     /// The letter `name` at a place that need not stand in the row: between two weights, or at a drawing beside the row.

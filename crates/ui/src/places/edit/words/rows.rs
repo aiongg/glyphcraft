@@ -8,7 +8,6 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use egui::{Align2, Rect, Stroke, StrokeKind, Ui, pos2, vec2};
-use glyphcraft_engine::cmd::preview_line::Place;
 use glyphcraft_engine::cmd::text_preview_lines::{LineText, LinesAsk};
 use glyphcraft_model::Font;
 use glyphcraft_textlayout::Item;
@@ -170,7 +169,9 @@ impl Lines {
         self.before.clear();
         let new: Vec<&Seen> = seen.iter().filter(|(_, spelled, _)| !self.kept.contains_key(spelled)).collect();
         let Some(at) = cx.view.weight().cloned().filter(|_| !new.is_empty()) else { return };
-        let place = at.drawn.clone().map_or_else(|| Place::Location(at.location.clone()), Place::Master);
+        let items = new.iter().flat_map(|(_, _, items)| items.iter());
+        let names = items.filter_map(|item| if let Item::Glyph { name, .. } = item { Some(&**name) } else { None });
+        let Some(place) = cx.view.place(names) else { return };
         let ask = LinesAsk::new(new.iter().map(|(_, _, items)| typed(items)).collect(), place);
         let lines = match cx.lines(&ask) {
             Ok(LinesNow::Ready(lines)) => lines.lines,

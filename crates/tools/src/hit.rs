@@ -1,4 +1,4 @@
-//! What lies under the pointer.
+//! What lies under the pointer. What the canvas does not draw is not hit.
 //!
 //! Points (nodes, handles, anchors) win over segments, segments over components, components over
 //! guides. Among points the nearest wins; at equal distance a node beats an anchor and an anchor
@@ -112,7 +112,7 @@ pub fn hit_test_with_corners(scene: &Scene, view: &View, pos: Point, tolerance: 
 /// The segment nearest to `pos` within `tol` font units, and how far away it is.
 fn nearest_segment(scene: &Scene, pos: Point, tol: f64) -> Option<(f64, HitResult)> {
     let mut nearest: Option<(f64, HitResult)> = None;
-    for (shape, path) in scene.paths() {
+    for (shape, path) in scene.shown_paths() {
         let locked = scene.locked || path.info.locked;
         for seg in segments(shape, path) {
             if !near_box(pos, seg.bounds, tol) {
@@ -154,7 +154,7 @@ fn hit(scene: &Scene, view: &View, pos: Point, tolerance: f64, selecting: bool) 
             best = Some((d, rank, hit));
         }
     };
-    for (shape, path) in scene.paths() {
+    for (shape, path) in scene.shown_paths() {
         let path_locked = scene.locked || path.info.locked;
         for (node, n) in path.nodes.iter().enumerate() {
             let p = n.point();
@@ -180,7 +180,7 @@ fn hit(scene: &Scene, view: &View, pos: Point, tolerance: f64, selecting: bool) 
             }
         }
     }
-    for a in &scene.layer.anchors {
+    for a in scene.shown_anchors() {
         let p = Point::new(a.x, a.y);
         if finite(p) {
             let locked = scene.locked || a.info.locked;
@@ -215,7 +215,6 @@ fn hit(scene: &Scene, view: &View, pos: Point, tolerance: f64, selecting: bool) 
         }
     }
 
-    // Guides that are not drawn are not hit.
     if !scene.guides_shown {
         return None;
     }

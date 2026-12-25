@@ -222,6 +222,40 @@ fn the_kept_selection_drops_what_a_delete_and_an_undo_removed() {
 }
 
 #[test]
+fn what_the_view_hides_leaves_the_kept_selection_with_no_edit_in_between() {
+    let s = session();
+    let mut edit = edit_a();
+    let mut kept = KeptSelection::default();
+    let all = SceneOptions { guides: true, ..SceneOptions::default() };
+    kept.sync(&s, &mut edit, all);
+    kept.selection = points(&[(0, 0)]);
+    kept.sync(&s, &mut edit, SceneOptions { anchors: false, ..all });
+    assert_eq!(kept.selection, points(&[(0, 0)]), "other things were hidden");
+    let hidden = SceneOptions { nodes: false, ..all };
+    kept.sync(&s, &mut edit, hidden.for_tool("draw"));
+    assert_eq!(kept.selection, points(&[(0, 0)]), "the pen works on nodes that do not show");
+    kept.sync(&s, &mut edit, hidden.for_tool("select"));
+    assert!(kept.selection.is_empty());
+}
+
+#[test]
+fn a_global_guide_whose_filter_leaves_the_glyph_out_is_hidden_in_the_scene() {
+    let mut s = session();
+    let guide = |filter: Option<&str>| glyphcraft_engine::model::Guide { filter: filter.map(str::to_string), ..Default::default() };
+    s.edit("guides", |font| {
+        for master in std::sync::Arc::make_mut(&mut font.masters) {
+            master.guides = vec![guide(None), guide(Some("name == \"B\"")), guide(Some("name == \"A\""))];
+        }
+        Ok(())
+    })
+    .unwrap();
+    let data = s.glyph_data().unwrap();
+    let options = SceneOptions { guides: true, ..SceneOptions::default() };
+    let sc = scene(s.font().unwrap(), Some(&data), &edit_a(), options).unwrap();
+    assert_eq!(sc.hidden_global_guides, vec![1]);
+}
+
+#[test]
 fn the_kept_selection_empties_when_the_glyph_or_side_changes() {
     let s = session();
     let mut edit = edit_a();
