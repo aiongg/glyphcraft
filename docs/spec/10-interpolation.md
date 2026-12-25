@@ -119,6 +119,14 @@ Font Info › Exports, plus menu at the bottom left:
 
 `font.instance.setAxisLocation` sets an instance's location.
 
+**Drawings beyond the masters** (GlyphCraft's own rule, `crates/engine/src/carried_on.rs`). Instance as
+Master and `layers.reInterpolate` carry a drawing on past the outermost master by a straight line. A
+handle that gets shorter from master to master would point back there, and strokes that come nearer would
+meet. So the drawing is put on the grid, and handles that would point back are stretched with their
+segments. One that would still cross itself or close up goes three, two or one quarter of the way from
+the nearest master, else none; the reply names it in `limited` with that `share`. Between the masters
+nothing of this applies.
+
 Static instances:
 
 - One coordinate per axis (`instances.multiAxisCoordinates`).
@@ -234,6 +242,21 @@ opposite node. The nodes then lie too far apart either way for the comparison ab
 hundredth of the em squared, one of more than 1,000 nodes and a glyph with higher-order interpolation
 curves are not looked at. An ignored result of `check.variations.wrongStartPoint`
 (`audit.ignoreIssue`) keeps the export silent about that glyph.
+
+**Causes** (`causes` of `interpolation.checkCompatibility` with `startPoints`,
+`crates/engine/src/cmd/match_causes.rs`). One entry for each layer that differs from most of the others:
+what differs, the layer, the path, and the steps that repair it where nobody has to draw. Two things are
+said of glyphs whose masters do match:
+
+- `breaks`: the exported static instances that come out wrong because a path begins elsewhere, runs the
+  other way or stands in another order. An instance counts when a path loses 15% of the area that the
+  mean of its drawings has; `lost` is that part.
+- `broken`: a master that is torn where the others are not. `how` is `crosses` (the path runs across
+  itself), `closed` (next to nothing is left of it) or `handle` (a handle points back). No step repairs
+  it; the drawing has to be made again. It is looked for only in a glyph without any other cause.
+
+Where start nodes differ, the steps from start to start are added up along the row of masters, so that
+only the master that begins elsewhere is named and not the one behind it.
 
 ### 5.3 Fixes
 
