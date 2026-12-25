@@ -319,7 +319,8 @@ cargo xtask corpus --fetch    # download at the pinned commits (about 400 MB)
 | `fontc` (`resources/testdata`) | 353 small sources (`.glyphs`, packages, designspace, UFO), each isolating one compiler behaviour: with Oswald, the oracle harness's comparison set. `fea-rs/test-data`: valid and invalid feature files with their expected tables and errors (`crates/engine/tests/engine/fea_expected.rs`) |
 | `fonttools` (`Tests/`) | feature files with expected output (compared by the same test), designspaces with expected tables (`crates/oracle/tests/varlib_expected.rs`), variation-model cases, subset and merge fixtures |
 | `oswald` | one real variable family in `.glyphs`: the first whole-family comparison |
-| `inter` | a large real family in package form: performance budgets and round-trip stress |
+| `inter` | a large real family in package form: performance budgets, round-trip stress and the shape check of path operations (`cargo xtask overlap --check`) |
+| `newsreader` | a real serif family in UFO form, 18 masters with an optical size axis: the shape check of path operations |
 | `glyphssdk` | the format documents' own sample files for versions 2 and 3, single file and package |
 | `markow`, `glyphspack`, `glyphs-mcp`, `openplotfont` | the only version 4 files: one real family, one font as file and package, small documents and packages (16 files in all) |
 | `ufo2ft` (`tests/`) | ported tests of static instances, kerning, mark, cursive and `GDEF` writers, filters |

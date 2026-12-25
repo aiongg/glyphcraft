@@ -18,6 +18,10 @@
 //! tables of `docs/plans/M3.md`, and other work on the machine can stretch it many times over. The
 //! fastest of up to [`RUNS`] runs is the one to compare between two builds.
 //!
+//! `--check` is another run: it measures nothing, and checks the shape of every operation's result on
+//! the comparison set and on whole families, without a reference ([`crate::overlap_check`]). It fails
+//! when a result is wrong.
+//!
 //! Each layer is also paired with a copy of itself moved by [`SHIFT`] and with a band at half the
 //! x-height, the second operands of the difference and intersection references.
 
@@ -35,6 +39,8 @@ use glyphcraft_pathops::{
     round_to_grid, union,
 };
 use serde_json::{Value, json};
+
+use crate::overlap_check;
 
 /// The § 5 tolerance: at most this much coverage difference in one pixel…
 const MAX_PIXEL: f64 = 0.5;
@@ -121,6 +127,7 @@ pub fn run(root: &Path, args: &[&str]) -> Result<(), String> {
     let mut filter: Option<String> = None;
     let mut quadratic = false;
     let mut dump = false;
+    let mut check = false;
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match *a {
@@ -129,18 +136,33 @@ pub fn run(root: &Path, args: &[&str]) -> Result<(), String> {
             "--editor" => editor = true,
             "--quadratic" => quadratic = true,
             "--dump" => dump = true,
+            "--check" => check = true,
             "--match" => filter = Some(it.next().ok_or("--match needs text")?.to_string()),
             other => return Err(format!("overlap: unknown argument `{other}`")),
         }
     }
+    if check && (editor || quadratic || dump || !references.is_empty()) {
+        return Err("overlap: --check takes only --out and --match".into());
+    }
     std::fs::create_dir_all(&out_dir).map_err(|e| format!("{}: {e}", out_dir.display()))?;
     let corpus = root.join("corpus");
-    let sources = glyphcraft_oracle::corpus::discover(&corpus)?;
+    let mut sources = glyphcraft_oracle::corpus::discover(&corpus)?;
+    let mut load_failures = Vec::new();
+    if check {
+        for family in overlap_check::FAMILIES {
+            let path = corpus.join(family);
+            if path.exists() {
+                sources.push(path);
+            } else if filter.as_ref().is_none_or(|f| family.contains(f.as_str())) {
+                load_failures.push(format!("{family}: not there; fetch the corpus with `cargo xtask corpus --fetch`"));
+            }
+        }
+    }
     let default_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(|_| {}));
 
     let mut rows = Vec::new();
-    let mut load_failures = Vec::new();
+    let mut cases = Vec::new();
     let (mut layers_total, mut skipped_empty, mut open_paths, mut bad_paths) = (0usize, 0usize, 0usize, 0usize);
     for source in &sources {
         let rel = source.strip_prefix(&corpus).unwrap_or(source).display().to_string();
@@ -187,12 +209,31 @@ pub fn run(root: &Path, args: &[&str]) -> Result<(), String> {
                     skipped_empty += 1;
                     continue;
                 }
+                if check {
+                    cases.push(overlap_check::Case { name: format!("{rel} › {} › {}", glyph.name, layer.id), contours });
+                    continue;
+                }
                 let outcome = measure(input.clone(), editor.then(|| contours.clone()));
                 let shift = input.iter().map(|p| Affine::translate((SHIFT, SHIFT)) * p.clone()).collect();
                 let band = band(&font, &layer.master, &input);
                 rows.push(Row { source: rel.clone(), glyph: glyph.name.clone(), layer: layer.id.clone(), input, contours, shift, band, outcome });
             }
         }
+    }
+    if check {
+        let (report, right) = overlap_check::run(&cases);
+        std::panic::set_hook(default_hook);
+        let mut head = format!("checked {} layers of {layers_total}\n", cases.len());
+        for f in &load_failures {
+            writeln!(head, "  not read: {f}").ok();
+        }
+        print!("{head}{report}");
+        std::fs::write(out_dir.join("check.txt"), format!("{head}{report}")).map_err(|e| e.to_string())?;
+        return match (right, cases.is_empty()) {
+            (_, true) => Err("overlap: no layer to check".into()),
+            (false, _) => Err("overlap: some results are wrong".into()),
+            (true, _) => Ok(()),
+        };
     }
     std::panic::set_hook(default_hook);
 
