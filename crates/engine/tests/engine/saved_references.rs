@@ -596,10 +596,10 @@ fn what_another_program_did_to_the_file_leaves_everything_on_its_node() {
     }
 }
 
-/// The letter was drawn anew here with the same number for everything, and got more that names its nodes; nobody changed the file. With
-/// all of it or the outline alone taken from there, what the file has too names what it names there, also where the masters of the file
-/// have other ids, or a metric was removed here and the file, saved since, counts the others anew. What only the document has loses its
-/// nodes.
+/// The letter was drawn anew here and got more that names its nodes; nobody changed the file. With all of it or the outline alone taken
+/// from there, what says the same in the file names what it names there, also where the masters of the file have other ids, or a metric
+/// was removed here and the file, saved since, counts the others anew. What only the document has loses its nodes. So does the stem when
+/// the outline comes alone: a file counts the first node of a path last, so the node drawn here gave it another number.
 #[test]
 fn a_letter_taken_back_from_the_file_names_what_it_names_there() {
     let cases = [(true, false, false), (false, false, false), (true, true, false), (false, true, false), (true, false, true), (false, false, true)];
@@ -648,6 +648,7 @@ fn a_letter_taken_back_from_the_file_names_what_it_names_there() {
         run(&mut s, "document.mergeFromFile", json!({"path": path, "take": take}));
         let mut expected = ALL.to_vec();
         if !all {
+            expected[..2].copy_from_slice(&["stem at -20", "stem at 480"]);
             expected.push("stored B");
         }
         assert_eq!(held(&mut s), expected, "everything taken: {all}, other ids: {other_ids}, metric removed: {metric_removed}");

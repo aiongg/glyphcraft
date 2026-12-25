@@ -2,13 +2,14 @@
 //! the Rotate and Scale tools.
 //!
 //! Gestures on the box, with the Select tool and `view.showBoundingBox` on (`boundingBox.scaleKnobs`,
-//! `boundingBox.rotateOutside`):
+//! `boundingBox.skewSides`, `boundingBox.rotateOutside`):
 //!
 //! | Gesture | Result |
 //! |---|---|
 //! | drag a knob | `transform.scale` about the opposite knob; a side knob scales one axis |
 //! | `Shift` while dragging a knob | the same factor on both axes |
 //! | `Alt` while dragging a knob | about the box centre |
+//! | `Cmd` while dragging a side knob | `transform.slantRight` (top, bottom) or `transform.slantUp` (left, right): the opposite side stays, with `Alt` the box centre; a corner knob scales |
 //! | drag from just outside the box | `transform.rotateCounterclockwise` about the knob opposite the grab position |
 //! | `Alt` while rotating | about the box centre |
 //! | click just outside the box | what a click on empty canvas does: clear the selection |
@@ -49,6 +50,8 @@ const MAX_PERCENT: f64 = 1_000_000.0;
 /// Factors and angles are rounded to this many parts per unit, so float noise does not reach the
 /// font (a quarter turn is sent as exactly 90).
 const PRECISION: f64 = 1e6;
+/// The most a side knob skews, in degrees either way: short of the right angle, where the shear has no end.
+const MAX_SKEW: f64 = 89.0;
 
 /// One of the eight knobs, named by its place on the box.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -65,6 +68,11 @@ pub enum Knob {
 
 impl Knob {
     pub const ALL: [Knob; 8] = [Knob::TopLeft, Knob::Top, Knob::TopRight, Knob::Left, Knob::Right, Knob::BottomLeft, Knob::Bottom, Knob::BottomRight];
+
+    /// Whether this is the knob in the middle of a side.
+    pub fn is_side(self) -> bool {
+        matches!(self, Knob::Top | Knob::Bottom | Knob::Left | Knob::Right)
+    }
 
     /// The knob's direction from the box centre: −1, 0 or 1 on each axis (y grows upwards).
     pub fn side(self) -> (i8, i8) {
@@ -349,6 +357,22 @@ pub fn scale_invocation(scene: &Scene, selection: &Selection, (fx, fy): (f64, f6
     Invocation::new("transform.scale", Value::Object(m))
 }
 
+/// The skew of `selection` that takes the side of `knob` from `from` along itself as far as `to` is, about `origin`:
+/// `transform.slantRight` for the top and the bottom, `transform.slantUp` for the left and the right. A box without extent
+/// across that side does not skew.
+pub fn skew_invocation(scene: &Scene, selection: &Selection, knob: Knob, from: Point, to: Point, origin: Point) -> Invocation {
+    let (id, along, across) = match knob.side() {
+        (0, _) => ("transform.slantRight", to.x - from.x, from.y - origin.y),
+        _ => ("transform.slantUp", to.y - from.y, from.x - origin.x),
+    };
+    let angle = if across == 0.0 { 0.0 } else { (along / across).atan().to_degrees() };
+    let angle = if angle.is_finite() { round(angle.clamp(-MAX_SKEW, MAX_SKEW)) } else { 0.0 };
+    let mut m = selection.targets(scene);
+    m.insert("angle".into(), json!(angle));
+    m.insert("origin".into(), FixedPoint::At(origin).param());
+    Invocation::new(id, Value::Object(m))
+}
+
 /// `transform.rotateCounterclockwise` of `selection` by `degrees` about `origin`.
 pub fn rotate_invocation(scene: &Scene, selection: &Selection, degrees: f64, origin: FixedPoint) -> Invocation {
     let mut m = selection.targets(scene);
@@ -360,7 +384,7 @@ pub fn rotate_invocation(scene: &Scene, selection: &Selection, degrees: f64, ori
 /// What a press on the box took hold of.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Grab {
-    /// A knob: the drag scales.
+    /// A knob: the drag scales, or skews.
     Knob(Knob),
     /// The band just outside the box, nearest this knob: the drag rotates about the opposite one.
     Outside(Knob),
@@ -477,6 +501,9 @@ impl BoxDrag {
             Grab::Knob(k) => {
                 let from = k.point_in(self.rect);
                 let to = Point::new(from.x + pos.x - self.down.x, from.y + pos.y - self.down.y);
+                if mods.cmd && k.is_side() {
+                    return Some(skew_invocation(cx.scene, &self.selection, k, from, to, fixed));
+                }
                 let (sx, sy) = k.side();
                 let factors = scale_factors(fixed, from, to, (sx != 0, sy != 0), mods.shift, 0.0);
                 match smart_size(cx.scene, &self.selection) {
@@ -502,8 +529,9 @@ impl BoxDrag {
         Some(inv)
     }
 
-    fn label(&self) -> &'static str {
+    fn label(&self, mods: Modifiers) -> &'static str {
         match self.grab {
+            Grab::Knob(k) if mods.cmd && k.is_side() => "Skew",
             Grab::Knob(_) => "Scale",
             Grab::Outside(_) => "Rotate",
         }
@@ -516,7 +544,7 @@ impl BoxDrag {
                 return out;
             }
             self.started = true;
-            out.push(Action::Begin { label: self.label().into() });
+            out.push(Action::Begin { label: self.label(ev.mods).into() });
         }
         if let Some(inv) = self.update(cx, ev.pos, ev.mods) {
             out.push(Action::Preview { invocation: inv });
@@ -553,7 +581,7 @@ impl BoxDrag {
     }
 
     /// While dragging: beside the pointer, a knob's percentages and the new width and height, or
-    /// the angle of a turn from outside the box.
+    /// the angle of a skew or of a turn from outside the box.
     pub fn overlays(&self) -> Vec<Overlay> {
         if !self.started {
             return Vec::new();
@@ -765,13 +793,13 @@ impl Freehand {
     }
 }
 
-/// The badge of a rotate or scale preview with the pointer at `at`: the angle (`15°`), or the
+/// The badge of a rotate, skew or scale preview with the pointer at `at`: the angle (`15°`), or the
 /// two percentages (`120.0%/80.0%`) followed by the new width and height of `rect` when it is
 /// given (`360×160`). `None` for any other command.
 pub fn transform_badge(inv: &Invocation, at: Point, rect: Option<Rect>) -> Option<Overlay> {
     let number = |key: &str| inv.params.get(key).and_then(Value::as_f64);
     let text = match inv.id.as_str() {
-        "transform.rotateCounterclockwise" => format!("{}°", badge_number(number("angle")?)),
+        "transform.rotateCounterclockwise" | "transform.slantRight" | "transform.slantUp" => format!("{}°", badge_number(number("angle")?)),
         "transform.scale" => {
             let (px, py) = (number("x")?, number("y")?);
             let percents = format!("{}/{}", badge_percent(px), badge_percent(py));

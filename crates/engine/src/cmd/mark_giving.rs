@@ -24,7 +24,7 @@ use std::sync::Arc;
 use glyphcraft_components::align::{self, Hold, component_alignment, with_translation};
 use glyphcraft_components::auto_layer::layer_recipe;
 use glyphcraft_components::default_anchors::default_anchor_names;
-use glyphcraft_components::first_places::{Pairs, placed_among, said_marks, side_of};
+use glyphcraft_components::first_places::{Pairs, placed_for_any_drawing, said_marks, side_of};
 use glyphcraft_components::propagate::upright_anchors;
 use glyphcraft_components::{AnchorCache, compose};
 use glyphcraft_geom::Point;
@@ -235,7 +235,7 @@ impl<'l> Giving<'l> {
         let form = self.part(slot).to_string();
         let is_form = |shape: &Shape| matches!(shape, Shape::Component(c) if self.look.is_form(&c.glyph));
         let forms: Vec<usize> = layer.shapes.iter().enumerate().filter(|(_, shape)| is_form(shape)).map(|(i, _)| i).collect();
-        let by_hand = placed_among(self.look.font, glyph, layer, &forms, &mut AnchorCache::new(self.look.data));
+        let by_hand = placed_for_any_drawing(self.look.font, glyph, layer, &forms, &mut AnchorCache::new(self.look.data));
         let mut given = Vec::new();
         for i in forms {
             if let Some(Shape::Component(c)) = layer.shapes.get_mut(i) {

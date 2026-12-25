@@ -71,8 +71,9 @@ queries through `Session::query`, which refuses edits.
    - it is whole: a value in a sentence is a placeholder (`template "…" = "{name} is locked"`, filled with `fill`), a
      count is a `count` word (`"{n} glyph" | "{n} glyphs"`). Never join a word and a value with `format!`;
    - a name from a table of the app or the engine (a command, a check, a setting, a parameter) goes through
-     `Tongue::of(ui).name(…)`, a finished message through `Tongue::of(ui).message(…)`, and the error of a command
-     through `plain_text::refusal(&tongue, …)`. Code without a `Ui` has `app.tongue`;
+     `Tongue::of(ui).name(…)`, a finished message of the window through `Tongue::of(ui).message(…)`, and an error, a
+     warning or a note of the engine through `plain_text::refusal(&tongue, …)`, inside a sentence or behind a colon
+     through `plain_text::reason(&tongue, …)`. Code without a `Ui` has `app.tongue`;
    - only what is drawn is translated. A word in a command's parameters, in the `label` of a `command.batch`, in a
      comparison, in an `Id` or in what the app keeps is the English: `KerningWords::english().pair`;
    - names out of the font, tags, keys, paths and file formats go through neither.
@@ -279,7 +280,8 @@ to a command, a projection, the close decision) is a plain test on `GlyphCraftAp
   lists: `complete` puts the one selected node, segment, contour or guide into the parameters (`with_targets` calls it),
   and `refusal` says why the row is greyed out and why a shortcut refuses. A command that needs one word gets a row per
   word (`app/menu_variants.rs`: Same Width and Same Height). The status line and dialogs show a failed command's
-  message through `app/plain_text.rs`, which names the command by its label.
+  message through `app/plain_text.rs`, which names the command by its label, puts names in backticks into quotation
+  marks and begins a message of its own with a capital.
 - **Edit View controls.** While an Edit View tab shows, the status bar holds the Preview Area button after the
   Features menu and, at its end, the writing direction, kerning mode and zoom controls (`panels/edit_bar.rs`), read
   from the live tab each frame (`shell::bars::edit_state`).

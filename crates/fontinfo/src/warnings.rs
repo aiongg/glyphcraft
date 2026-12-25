@@ -63,14 +63,16 @@ pub fn font(font: &Font) -> Vec<Warning> {
     out
 }
 
-/// The family name an instance exports with: its own familyNames field, else its familyName parameter (where files
-/// of format 2 hold the field), else the font's.
+/// The family name an instance exports with: its own ([`own_family`]), else the font's.
 pub fn family_of<'a>(font: &'a Font, inst: &'a Instance) -> &'a str {
-    inst.properties
-        .value("familyNames")
-        .or_else(|| inst.properties.value("familyName"))
-        .or_else(|| inst.params.get("familyName").and_then(|v| v.as_str()))
-        .unwrap_or(font.family_name.as_str())
+    own_family(inst).unwrap_or(font.family_name.as_str())
+}
+
+/// The family name an instance states itself: its familyNames field, else its familyName parameter (where files of format 2
+/// hold the field).
+pub fn own_family(inst: &Instance) -> Option<&str> {
+    let property = inst.properties.value("familyNames").or_else(|| inst.properties.value("familyName"));
+    property.or_else(|| inst.params.get("familyName").and_then(|v| v.as_str()))
 }
 
 /// Whether the instance carries an abbreviated PostScript name.

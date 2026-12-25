@@ -71,12 +71,12 @@ pub(crate) fn set_v2_name(properties: &mut Properties, property: &str, v: &Value
     true
 }
 
-/// The default-language text of a property as a value, in the spelling kept for it.
-pub(crate) fn default_text(p: &Property) -> Option<Value> {
+/// The one text of a property for a place without languages ([`crate::names::one_value`]) as a value, in the spelling kept for it.
+pub(crate) fn one_text(p: &Property) -> Option<Value> {
     match &p.value {
         PropertyValue::Single(s) => Some(spelled(s, &p.extra, "value")),
         PropertyValue::Localized(values) => {
-            let l = values.iter().find(|l| l.language == glyphcraft_model::DEFAULT_LANGUAGE).or_else(|| values.first())?;
+            let l = crate::names::one_value(values)?;
             Some(spelled(&l.value, &l.extra, "value"))
         }
     }
@@ -98,8 +98,13 @@ pub(crate) fn take_params(d: &mut Dict) -> Params {
     Params(unread::take_items(d, "customParameters", false, |v| read_param(v).map(|p| (p, true))))
 }
 
+/// The value of a parameter as it is written.
+pub(crate) fn written_value(p: &Param) -> Value {
+    if p.name == glyphcraft_model::axes::AXIS_MAPPINGS { number_keys(&p.value) } else { p.value.clone() }
+}
+
 pub(crate) fn write_param(p: &Param) -> Value {
-    let value = if p.name == glyphcraft_model::axes::AXIS_MAPPINGS { number_keys(&p.value) } else { p.value.clone() };
+    let value = written_value(p);
     let mut e = vec![("name".into(), spelled(&p.name, &p.extra, "name")), ("value".into(), value)];
     if p.disabled {
         e.push(("disabled".into(), int(1)));

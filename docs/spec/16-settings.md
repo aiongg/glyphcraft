@@ -61,7 +61,7 @@ settings. The window without places keeps the one above.
   dialogs opened there stay as dark as the window.
 - General ends with New window design while the window without places exists. It shows the window that is up, takes effect
   with OK and has no Reset.
-- Not in this window: Display Unicode Value and Power Nudge (they stand in Glyphs' display options and the Path menu),
+- Not in this window: Display Unicode Value, Power Nudge and Move Along Slant (they stand in Glyphs' display options and the Path menu),
   Text View Width, the opacity of each kind of line, the colours of alignment zones and of the old Kerning window, and
   the settings stored without effect.
 

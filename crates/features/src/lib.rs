@@ -88,6 +88,7 @@ mod unicode18;
 pub mod var_info;
 pub mod var_layout;
 pub mod variable;
+pub mod variant_names;
 mod writers;
 
 use std::collections::{BTreeSet, HashMap};
