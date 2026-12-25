@@ -944,8 +944,11 @@ fn many_glyphs_go_together() {
     let drawn = n(&s);
     s.edit("many", |font| {
         for name in &names {
-            font.add_glyph(name, Vec::new(), 500.0)?;
-            font.glyph_mut(name)?.layers = drawn.layers.clone();
+            let mut glyph = Glyph::clone(&drawn);
+            glyph.name.clone_from(name);
+            glyph.unicodes.clear();
+            // Appended as they are: a new index for each would take minutes.
+            font.glyphs.push(glyph);
         }
         Ok(())
     })
