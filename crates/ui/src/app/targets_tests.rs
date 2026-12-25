@@ -3,8 +3,11 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use craft::behavior::CanvasView;
+use craft::behavior::kurbo::Point as KPoint;
 use craft::host::Host;
 use craft::ui::runtime::commands::CommandRef;
+use egui::{Pos2, Rect, vec2};
 use glyphcraft_engine::Session;
 use glyphcraft_engine::model::Layer;
 use glyphcraft_geom::Point;
@@ -263,6 +266,7 @@ fn a_picked_component_goes_into_the_font_view_selection() {
 fn the_canvas_menu_in_text_mode_acts_on_the_selected_glyphs() {
     let mut app = app();
     select_text(&mut app);
+    app.view.canvas = CanvasView::new(Rect::from_min_size(Pos2::ZERO, vec2(1000.0, 800.0)), KPoint::new(400.0, 400.0), 1.0);
     context_menu::open_canvas(&mut app, Point::new(150.0, 150.0), Space::Font).unwrap();
     let menu = app.context_menus.canvas.clone().expect("the menu");
     assert_eq!(menu.glyphs, ["A", "B"]);

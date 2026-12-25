@@ -207,7 +207,19 @@ fn save_and_quit_in_font_info_take_what_is_typed() {
     assert!(t.app.closing.is_open(), "Quit asks about the name");
     assert_eq!(state(&t), ("Haven".into(), true));
     t.ok("engine.execute", json!({"command": "window.closePrompt", "params": {"answer": "cancel"}}));
-    t.press(window, Key::W, COMMAND);
+    let back = |t: &NativeApp| t.windows() == [window] && t.focused() == window;
+    for _ in 0..90 {
+        if back(&t) && !t.app.closing.is_open() {
+            break;
+        }
+        t.frame();
+    }
+    t.frames(20);
+    assert!(back(&t), "the window has the keyboard again: {:?}, {:?}", t.windows(), t.focused());
+    for pressed in [true, false] {
+        t.window_frame(window, vec![Event::Key { key: Key::W, physical_key: Some(Key::W), pressed, repeat: false, modifiers: COMMAND }]);
+    }
+    t.frames(3);
     assert!(t.windows().is_empty(), "Close is for the window");
     assert_eq!(fonts(&t), 1);
 
@@ -463,7 +475,7 @@ fn a_window_chosen_from_a_menu_opens_after_the_menu_has_faded() {
     let file = in_main(&mut t, "File", "menuItem");
     click(&mut t, ViewportId::ROOT, file);
     t.frames(20);
-    let row = in_main(&mut t, "Font Info…", "menuItem");
+    let row = in_main(&mut t, "Font Info", "menuItem");
     let menu: Vec<egui::Id> = overlay::open_popups(&t.ctx).into_iter().map(|(id, ..)| id).collect();
     assert!(!menu.is_empty(), "the menu is open");
     t.take_commands();

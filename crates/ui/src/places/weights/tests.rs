@@ -1,7 +1,7 @@
 //! Masters, driven the way a person or an agent does.
 #![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
 
-use egui::{CursorIcon, PointerButton, Rect, pos2, vec2};
+use egui::{CursorIcon, PointerButton, Rect, ViewportId, pos2, vec2};
 use glyphcraft_engine::interp::{Designspace, GlyphSources};
 use glyphcraft_model::{Component, Instance, Node, NodeKind, Path, Shape};
 use serde_json::json;
@@ -638,6 +638,27 @@ fn an_axis_is_animated_and_ends_where_it_was() {
     let there = looks_at(&t);
     t.frames(30);
     assert!(there.0[0] > 100.0 && there == looks_at(&t), "{there:?}");
+}
+
+/// The row moves the weight and the canvas is drawn after it, with letters that were made meanwhile.
+#[test]
+fn an_animated_axis_runs_its_frames_once() {
+    let mut t = started();
+    go(&mut t, json!({"place": "edit", "glyph": "n"}));
+    click(&mut t, "Animate Axes");
+    let ctx = t.app.window.clone().unwrap();
+    let again = || ctx.cumulative_pass_nr_for(ViewportId::ROOT) - ctx.cumulative_frame_nr_for(ViewportId::ROOT);
+    let (before, mut at, mut moves) = (again(), looks_at(&t).0, 0);
+    for _ in 0..90 {
+        t.frames(1);
+        let now = looks_at(&t).0;
+        moves += u64::from(now != at);
+        at = now;
+    }
+    let twice = again() - before;
+    assert!(moves > 20, "{moves}");
+    // Where the axis leaves a drawing, its letters are asked for the first time.
+    assert!(twice * 4 < moves, "{twice} of {moves}");
 }
 
 /// Two masters at one place would leave nothing between them, so the copy stands a step beside its master.
