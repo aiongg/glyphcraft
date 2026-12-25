@@ -51,14 +51,14 @@ use glyphcraft_features::{
 };
 use glyphcraft_model::cid::CidFont;
 use glyphcraft_model::glyphdata::GlyphData;
-use glyphcraft_model::{Features, Font, Params, Resolved, ResolvedGlyph, is_ufo_family, param_flag};
+use glyphcraft_model::{Features, Font, Params, Resolved, ResolvedGlyph, SourceFormat, is_ufo_family, param_flag};
 use glyphcraft_spacing::kerning::{Direction, KernIndex};
 
 use crate::CompileError;
 use crate::export_params::{ExportEdits, automatic_disabled};
 
 /// The parameter that turns the regeneration of automatic feature code off.
-const UPDATE_FEATURES: &str = "Update Features";
+pub(crate) const UPDATE_FEATURES: &str = "Update Features";
 
 /// The parameter that merges the generated kerning lookups.
 const KEEP_KERNING_IN_ONE_LOOKUP: &str = "Keep Kerning in one Lookup";
@@ -229,16 +229,19 @@ pub fn updates_features(params: &Params) -> bool {
     params.get(UPDATE_FEATURES).and_then(param_flag) != Some(false) && !automatic_disabled(params)
 }
 
+/// Whether an export with `params` writes the automatic ones of `entries`, of a source of `format`, anew.
+pub(crate) fn writes_anew(entries: &Features, format: SourceFormat, params: &Params) -> bool {
+    let has_automatic = entries.prefixes.iter().chain(&entries.classes).chain(&entries.features).any(|e| e.automatic);
+    has_automatic && updates_features(params) && !is_ufo_family(format)
+}
+
 /// The entries compiled for `input`'s target: the automatic ones regenerated (unless off), then
 /// the instance parameters applied.
 fn entries(input: &LayoutInput, font: &Font, opts: &LayoutOptions, warnings: &mut Vec<String>) -> Result<Features, CompileError> {
     let resolved = input.resolved;
     let mut entries: Features = (*font.features).clone();
-    let has_automatic = entries.prefixes.iter().chain(&entries.classes).chain(&entries.features).any(|e| e.automatic);
     if opts.regenerate_automatic
-        && updates_features(&resolved.params)
-        && has_automatic
-        && !is_ufo_family(resolved.format)
+        && writes_anew(&entries, resolved.format, &resolved.params)
         && let Some(data) = input.data
     {
         let names: Vec<String> = input.order.iter().map(|g| g.name.clone()).collect();

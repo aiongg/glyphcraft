@@ -47,6 +47,12 @@ for step 8 because steps 3-5 change line and column positions.
 Edit View uses the same pipeline for the current master after `font.features.compile`
 (`features.menuNeedsCompile`, `features.previewScope` in the Edit View inventory).
 
+Previews and checks run step 2 as an export does: not for a UFO or designspace, and not where Update Features or
+DisableAllAutomaticBehaviour turns it off. So a glyph renamed after the last Update breaks nothing in the editor that
+exports right. The font's stored code stays as it is, and the Features tab shows it. An error is placed in the stored
+code; one in automatic code that differs from the stored code has no place, and its message starts with the entry's name.
+`crates/compile/src/automatic.rs` keeps the last code written and says what it goes by.
+
 Every export command and the code editor's compile read `include` files from the same folder: the
 folder that holds the UFO (for a designspace, its first UFO), else the source file's folder. Under
 an automation read root, an include is resolved to its real path and checked before it is opened.
