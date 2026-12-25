@@ -19,7 +19,7 @@ use glyphcraft_model::axes::{self, design_value, discrete_default};
 use glyphcraft_model::plist::{Value, xml};
 use glyphcraft_model::{Axis, AxisRule, Family, Font};
 
-use crate::designspace::{Designspace, Location, same, variable_settings};
+use crate::designspace::{Designspace, Location, end_at_origin, same, user_default, variable_settings};
 use crate::params;
 use crate::rules::RangeSet;
 use crate::sources::{AlternateSet, GlyphSources, Source};
@@ -450,7 +450,10 @@ impl Designspace {
             match *keep {
                 Keep::Point(p) => self.pinned.push((a.font_axis, p)),
                 Keep::Span { design: (lo, def, hi), user: (ulo, udef, uhi) } => {
-                    let default = if same(o, def) { udef } else { a.map.to_user(o).max(ulo).min(uhi) };
+                    let (lo, hi) = (end_at_origin(lo, o), end_at_origin(hi, o));
+                    let default = user_default(&a.map, o, [(ulo, lo), (uhi, hi)], Some(udef).filter(|_| same(o, def)));
+                    // A part inside a flat piece of the map has one design value, so nothing varies between its ends.
+                    let (ulo, uhi) = if same(lo, hi) { (default, default) } else { (ulo, uhi) };
                     a.internal = glyphcraft_model::AxisRange { minimum: lo, default: o, maximum: hi };
                     a.external = glyphcraft_model::AxisRange { minimum: ulo, default, maximum: uhi };
                     a.map.default = default;
@@ -458,8 +461,9 @@ impl Designspace {
                 }
                 Keep::All => {
                     if !same(o, a.internal.default) && !same(a.internal.minimum, a.internal.maximum) {
-                        let default = a.map.to_user(o).max(a.external.minimum).min(a.external.maximum);
-                        a.internal.default = o;
+                        let (lo, hi) = (end_at_origin(a.internal.minimum, o), end_at_origin(a.internal.maximum, o));
+                        let default = user_default(&a.map, o, [(a.external.minimum, lo), (a.external.maximum, hi)], None);
+                        a.internal = glyphcraft_model::AxisRange { minimum: lo, default: o, maximum: hi };
                         a.external.default = default;
                         a.map.default = default;
                     }
